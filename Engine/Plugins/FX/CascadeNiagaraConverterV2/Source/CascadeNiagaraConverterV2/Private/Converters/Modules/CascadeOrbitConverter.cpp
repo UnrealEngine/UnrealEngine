@@ -73,10 +73,7 @@ private:
 
 		FDistributionConversionOptions Options;
 		Options.bEvaluateSpawnOnly = OrbitOptions.bProcessDuringSpawn != 0;
-		if (OrbitOptions.bUseEmitterTime)
-		{
-			Options.CustomIndexer = CreateScriptInputLinkedParameter(TEXT("Emitter.LoopedAge"), ECascadeConvScriptInputType::Float);
-		}
+		Options.CurveIndex.Set<FName>(OrbitOptions.bUseEmitterTime ? CascadeConvPaths::Attr_EmitterLoopedAge : CascadeConvPaths::Attr_ParticlesNormalizedAge);
 		OrbitScript->SetParameter(ParamName, CreateScriptInputForDistribution(Distribution, Options));
 	}
 };

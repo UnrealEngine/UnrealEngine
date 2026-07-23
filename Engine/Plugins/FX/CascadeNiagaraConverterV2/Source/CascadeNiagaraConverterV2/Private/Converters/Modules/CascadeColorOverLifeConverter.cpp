@@ -27,8 +27,8 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_Color)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		UCascadeConvScriptInput* ColorInput = CreateScriptInputForDistribution(Module->ColorOverLife.Distribution);
-		UCascadeConvScriptInput* AlphaInput = CreateScriptInputForDistribution(Module->AlphaOverLife.Distribution);
+		UCascadeConvScriptInput* ColorInput = CreateScriptInputForDistribution(Module->ColorOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
+		UCascadeConvScriptInput* AlphaInput = CreateScriptInputForDistribution(Module->AlphaOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
 		if (Module->bClampAlpha)
 		{

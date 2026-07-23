@@ -25,6 +25,7 @@ public:
 
 		FDistributionConversionOptions Options;
 		Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_EmitterLoopedAge); // initial rotation rate is sampled at spawn by emitter time
 
 		UCascadeConvScriptInput* RotationInput = CreateScriptInputForDistribution(Module->StartRotationRate.Distribution, Options);
 		Emitter->SetParameterDirectly(TEXT("Particles.SpriteRotationRate"), RotationInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
@@ -40,8 +41,12 @@ public:
 		if (UParticleModule* MultiplyLifeModule = Args.FindModule(UParticleModuleRotationRateMultiplyLife::StaticClass()))
 		{
 			UParticleModuleRotationRateMultiplyLife* MultiplyLife = CastChecked<UParticleModuleRotationRateMultiplyLife>(MultiplyLifeModule);
+			// The MultiplyLife curve is an over-life multiplier, sampled by particle age (not the spawn emitter time above).
+			FDistributionConversionOptions MultiplyOptions;
+			MultiplyOptions.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+			MultiplyOptions.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
 			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
-			MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(MultiplyLife->LifeMultiplier.Distribution, Options));
+			MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(MultiplyLife->LifeMultiplier.Distribution, MultiplyOptions));
 			MultiplyScript->SetParameter(TEXT("B"), RotationFromSpawn);
 			RotationFromSpawn = CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Float);
 		}

@@ -61,10 +61,8 @@ public:
 			const bool bUpdate = !Param.bSpawnTimeOnly;
 
 			FDistributionConversionOptions Options;
-			if (Param.bUseEmitterTime)
-			{
-				Options.CustomIndexer = CreateScriptInputLinkedParameter(TEXT("Emitter.LoopedAge"), ECascadeConvScriptInputType::Float);
-			}
+			// Per-entry: Cascade samples this dynamic parameter by emitter time when bUseEmitterTime, else particle age.
+			Options.CurveIndex.Set<FName>(Param.bUseEmitterTime ? CascadeConvPaths::Attr_EmitterLoopedAge : CascadeConvPaths::Attr_ParticlesNormalizedAge);
 			UDistribution* ParamDistribution = Param.ParamValue.Distribution;
 
 			switch (Param.ValueMethod)

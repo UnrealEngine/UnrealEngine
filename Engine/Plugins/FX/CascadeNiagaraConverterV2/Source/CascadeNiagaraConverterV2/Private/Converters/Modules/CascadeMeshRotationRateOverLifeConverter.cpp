@@ -33,7 +33,7 @@ public:
 		if (Module->bScaleRotRate)
 		{
 			UCascadeConvScriptContext* InnerMultiply = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-			InnerMultiply->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->RotRate.Distribution));
+			InnerMultiply->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->RotRate.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
 			InnerMultiply->SetParameter(TEXT("B"), CreateScriptInputVector(FVector(360.0, 360.0, 360.0)));
 
 			UCascadeConvScriptContext* OuterMultiply = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
@@ -47,7 +47,7 @@ public:
 			// what UpdateMeshOrientation consumes; only the scaling branch above applies *360).
 			UCascadeConvScriptContext* AddScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
 			AddScript->SetParameter(TEXT("A"), CreateScriptInputLinkedParameter(TEXT("Particles.MeshRotationRate"), ECascadeConvScriptInputType::Vec3));
-			AddScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->RotRate.Distribution));
+			AddScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->RotRate.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
 			ResultInput = CreateScriptInputDynamic(AddScript, ECascadeConvScriptInputType::Vec3);
 		}
 

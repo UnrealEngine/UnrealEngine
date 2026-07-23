@@ -65,6 +65,7 @@ private:
 
 		FDistributionConversionOptions Options;
 		Options.TargetTypeWidth = ECascadeConvScriptInputType::Vec2;
+		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_EmitterLoopedAge); // initial size is sampled at spawn by emitter time
 
 		const EParticleScreenAlignment Alignment = Required->ScreenAlignment;
 		if (Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend)
@@ -97,6 +98,7 @@ private:
 		FDistributionConversionOptions Options;
 		Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;
 		Options.TargetVectorComponent = FDistributionConversionOptions::EVectorComponent::X;
+		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_EmitterLoopedAge); // initial size is sampled at spawn by emitter time
 
 		UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat), FCascadeConvScriptVersion(1, 0)));
 		ScaleScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->StartSize.Distribution, Options));
@@ -112,7 +114,7 @@ private:
 		using namespace CascadeConv;
 		UCascadeConvScriptContext* InitScript = GetInitializeScript(Emitter);
 
-		UCascadeConvScriptInput* SizeInput = CreateScriptInputForDistribution(Module->StartSize.Distribution);
+		UCascadeConvScriptInput* SizeInput = CreateScriptInputForDistribution(Module->StartSize.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 
 		InitScript->SetParameter(TEXT("Mesh Scale Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SizeScaleMode, TEXT("Non-Uniform")));
 		InitScript->SetParameter(TEXT("Mesh Scale"), SizeInput);

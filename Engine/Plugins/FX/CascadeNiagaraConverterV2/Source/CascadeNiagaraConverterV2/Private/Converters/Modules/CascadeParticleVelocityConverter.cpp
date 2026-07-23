@@ -32,7 +32,7 @@ public:
 			// deduping onto the first.
 			UCascadeConvScriptContext* AddVelocityScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocity), FCascadeConvScriptVersion(1, 2)));
 			Emitter->AddModuleScript(TEXT("AddVelocityInCone"), AddVelocityScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);
-			AddVelocityScript->SetParameter(TEXT("Velocity"), CreateScriptInputForDistribution(Module->StartVelocity.Distribution));
+			AddVelocityScript->SetParameter(TEXT("Velocity"), CreateScriptInputForDistribution(Module->StartVelocity.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 			if (bWorldSpace)
 			{
 				AddVelocityScript->SetParameter(TEXT("Rotation Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("World")));
@@ -45,7 +45,7 @@ public:
 			// Radial velocity = velocity away from a point; use AddVelocityFromPoint (which has "Velocity Strength").
 			UCascadeConvScriptContext* PointForceScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocityFromPoint)));
 			Emitter->AddModuleScript(TEXT("PointForce"), PointForceScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);
-			PointForceScript->SetParameter(TEXT("Velocity Strength"), CreateScriptInputForDistribution(Module->StartVelocityRadial.Distribution));
+			PointForceScript->SetParameter(TEXT("Velocity Strength"), CreateScriptInputForDistribution(Module->StartVelocityRadial.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 		}
 
 		if (bNeedSolver)

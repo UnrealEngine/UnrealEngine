@@ -51,6 +51,7 @@ private:
 
 		FDistributionConversionOptions Options;
 		Options.TargetVectorComponent = EComp::X;
+		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
 		UCascadeConvScriptInput* LifeInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution, Options);
 
 		// Chain stacked Size By Life modules: the first scales the base RibbonWidth, each later one scales the
@@ -81,7 +82,7 @@ private:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleMeshSize)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		UCascadeConvScriptInput* ScaleFactor = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution);
+		UCascadeConvScriptInput* ScaleFactor = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
 		// Cascade scales only the axes whose Multiply flag is set and keeps the rest at 1.0 (it does not drop the
 		// module). Reproduce its mask: ScaleFactor = curve*AxisScaleMask + AxisKeepMask (UParticleModuleSizeMultiplyLife::CompileModule).
@@ -139,6 +140,7 @@ private:
 		{
 			FDistributionConversionOptions Options;
 			Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+			Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
 			const EParticleScreenAlignment Alignment = Required->ScreenAlignment;
 			if (Alignment == PSA_Square || Alignment == PSA_FacingCameraPosition || Alignment == PSA_FacingCameraDistanceBlend)
@@ -163,6 +165,7 @@ private:
 		{
 			FDistributionConversionOptions Options;
 			Options.TargetTypeWidth = ECascadeConvScriptInputType::Vec2;
+			Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
 			const TCHAR* TargetComponentName = Module->MultiplyX ? TEXT("x") : TEXT("y");
 			Options.TargetVectorComponent = Module->MultiplyX ? EComp::X : EComp::Y;
 

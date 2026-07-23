@@ -41,7 +41,7 @@ private:
 		using namespace CascadeConv;
 
 		if (DistributionAlwaysEqualsFloat(RateDistribution, 0.0f)) { return; }
-		UCascadeConvScriptInput* RateInput = CreateScriptInputForDistribution(RateDistribution);
+		UCascadeConvScriptInput* RateInput = CreateScriptInputForDistribution(RateDistribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 
 		if (DistributionAlwaysEqualsFloat(RateScaleDistribution, 0.0f)) { return; }
 
@@ -54,7 +54,7 @@ private:
 
 		if (RateScaleDistribution != nullptr && !DistributionAlwaysEqualsFloat(RateScaleDistribution, 1.0f))
 		{
-			UCascadeConvScriptInput* RateScaleInput = CreateScriptInputForDistribution(RateScaleDistribution);
+			UCascadeConvScriptInput* RateScaleInput = CreateScriptInputForDistribution(RateScaleDistribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
 			MultiplyScript->SetParameter(TEXT("A"), RateInput);
 			MultiplyScript->SetParameter(TEXT("B"), RateScaleInput);
@@ -103,7 +103,7 @@ private:
 				// Fresh burst-scale input per burst: SetParameter takes ownership of the ClipboardFunctionInput and
 				// mutates it, so a single instance can't be shared across the per-burst multiply scripts.
 				UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
-				MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(BurstScaleDistribution));
+				MultiplyScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(BurstScaleDistribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 				MultiplyScript->SetParameter(TEXT("B"), CountInput);
 				CountInput = CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Float);
 

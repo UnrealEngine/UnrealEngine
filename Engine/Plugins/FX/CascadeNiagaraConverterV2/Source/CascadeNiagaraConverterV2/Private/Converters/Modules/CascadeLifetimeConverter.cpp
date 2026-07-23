@@ -41,7 +41,7 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_InitializeParticle), FCascadeConvScriptVersion(1, 0)),
 			ECascadeConvScriptExecutionCategory::ParticleSpawn);
 
-		UCascadeConvScriptInput* LifetimeInput = CreateScriptInputForDistribution(LifetimeDistribution);
+		UCascadeConvScriptInput* LifetimeInput = CreateScriptInputForDistribution(LifetimeDistribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 		InitializeScript->SetParameter(TEXT("Lifetime"), LifetimeInput);
 	}
 };

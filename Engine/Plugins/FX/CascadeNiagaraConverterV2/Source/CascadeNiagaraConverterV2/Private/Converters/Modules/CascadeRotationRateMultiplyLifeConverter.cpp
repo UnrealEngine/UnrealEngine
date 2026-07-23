@@ -36,6 +36,7 @@ public:
 
 		FDistributionConversionOptions Options;
 		Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;
+		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
 		UCascadeConvScriptInput* LifeMultiplierInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution, Options);
 
 		// Cascade multiplies the rotation rate by each RotationRateMultiplyLife curve. SpriteRotationRate integrates

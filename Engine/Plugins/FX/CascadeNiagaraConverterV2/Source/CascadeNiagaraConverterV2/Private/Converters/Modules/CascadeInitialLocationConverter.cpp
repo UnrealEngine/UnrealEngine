@@ -30,11 +30,11 @@ public:
 			UCascadeConvScriptContext* DivScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_DivideFloat)));
 			DivScript->SetParameter(TEXT("A"), CreateScriptInputRandomRangeFloat(0.0f, DistributeOverNPoints));
 			DivScript->SetParameter(TEXT("B"), CreateScriptInputFloat(DistributeOverNPoints));
-			Options.CustomIndexer = CreateScriptInputDynamic(DivScript, ECascadeConvScriptInputType::Float);
+			Options.CurveIndex.Set<UCascadeConvScriptInput*>(CreateScriptInputDynamic(DivScript, ECascadeConvScriptInputType::Float));
 		}
 		else
 		{
-			Options.CustomIndexer = CreateScriptInputLinkedParameter(TEXT("Emitter.LoopedAge"), ECascadeConvScriptInputType::Float);
+			Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_EmitterLoopedAge);
 		}
 
 		UCascadeConvScriptInput* PositionInput = CreateScriptInputForDistribution(Module->StartLocation.Distribution, Options);

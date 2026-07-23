@@ -28,7 +28,7 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CameraOffset)),
 			Category);
 
-		UCascadeConvScriptInput* OffsetInput = CreateScriptInputForDistribution(Module->CameraOffset.Distribution);
+		UCascadeConvScriptInput* OffsetInput = CreateScriptInputForDistribution(Module->CameraOffset.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
 		switch (Module->UpdateMethod)
 		{

@@ -24,7 +24,7 @@ namespace
 			ECascadeConvScriptExecutionCategory::EmitterUpdate);
 
 		UCascadeConvScriptContext* VecToPosScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VecToPos)));
-		VecToPosScript->SetParameter(TEXT("Input Position"), CreateScriptInputForDistribution(Distribution));
+		VecToPosScript->SetParameter(TEXT("Input Position"), CreateScriptInputForDistribution(Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 
 		BeamSetupScript->SetParameter(PositionParam, CreateScriptInputDynamic(VecToPosScript, ECascadeConvScriptInputType::Position));
 		BeamSetupScript->SetParameter(AbsoluteParam, CreateScriptInputBool(bAbsolute));

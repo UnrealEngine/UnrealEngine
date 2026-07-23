@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/Variant.h"
+
 #include "Core/CascadeNiagaraConversionTypes.h"
 
 class UCascadeConvScriptInput;
@@ -18,14 +20,17 @@ namespace CascadeConv
 	{
 		enum class EVectorComponent : uint8 { None, X, Y, Z };
 
+		FDistributionConversionOptions();
+
 		// Optional target script input width (Float/Vec2/Vec3). Unset == match the distribution's own width.
 		TOptional<ECascadeConvScriptInputType> TargetTypeWidth;
 
 		// Optional single vector component to extract. None == whole value.
 		EVectorComponent TargetVectorComponent = EVectorComponent::None;
 
-		// Optional float input driving curve/range evaluation. Null == default (Particles.NormalizedAge for curves).
-		UCascadeConvScriptInput* CustomIndexer = nullptr;
+		// How do we want to index into the curve
+		// You can provide either an FName and UCascadeConvScriptInput
+		TVariant<FName, UCascadeConvScriptInput*> CurveIndex;
 
 		// Whether to honour the distribution's locked-axes flags (recursing through a SplitVector).
 		bool bEvaluateLockedAxes = true;
@@ -63,7 +68,11 @@ namespace CascadeConv
 	UCascadeConvScriptInput* CreateScriptInputRandomRangeVector(const FVector& Min, const FVector& Max, const FDistributionConversionOptions& Options = {});
 
 	/** Create a Niagara script input mirroring the behaviour of a Cascade distribution. */
-	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, const FDistributionConversionOptions& Options = {});
+	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, const FDistributionConversionOptions& Options);
+
+	/** Convenience overload for the common case: convert a distribution specifying only the curve index attribute
+	 *  (e.g. "Emitter.LoopedAge" for spawn/emitter-time modules, "Particles.NormalizedAge" for over-life). */
+	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, FName CurveIndex);
 
 	/**
 	 * GPU-sprite emitters store initial size normalized to MaxSize (the largest component of StartSize's Max vector) and

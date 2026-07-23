@@ -47,7 +47,7 @@ public:
 		UCascadeConvScriptInput* ParticleWorldZ = VectorZ(CreateScriptInputDynamic(TransformVecScript, ECascadeConvScriptInputType::Vec3));
 
 		// Kill height, in world space: Height (* owner scale Z when bApplyPSysScale) (+ owner Z when relative).
-		UCascadeConvScriptInput* CheckHeight = CreateScriptInputForDistribution(Module->Height.Distribution);
+		UCascadeConvScriptInput* CheckHeight = CreateScriptInputForDistribution(Module->Height.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 		if (Module->bApplyPSysScale)
 		{
 			UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));

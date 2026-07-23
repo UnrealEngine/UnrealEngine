@@ -31,9 +31,7 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SolveForcesAndVelocity)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		FDistributionConversionOptions Options;
-		Options.CustomIndexer = CreateScriptInputLinkedParameter(TEXT("Emitter.LoopedAge"), ECascadeConvScriptInputType::Float);
-		UCascadeConvScriptInput* ScaleVelInput = CreateScriptInputForDistribution(Module->Scale.Distribution, Options);
+		UCascadeConvScriptInput* ScaleVelInput = CreateScriptInputForDistribution(Module->Scale.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 
 		if (Module->bApplyOwnerScale)
 		{

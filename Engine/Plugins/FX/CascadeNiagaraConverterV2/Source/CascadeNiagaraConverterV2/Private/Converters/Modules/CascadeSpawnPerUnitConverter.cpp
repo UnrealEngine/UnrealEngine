@@ -31,9 +31,7 @@ public:
 
 		// Cascade specifies "particles per unit"; Niagara specifies "distance between spawned particles", so
 		// Spawn Spacing = 1 / (SpawnPerUnit / UnitScalar).
-		FDistributionConversionOptions Options;
-		Options.CustomIndexer = CreateScriptInputLinkedParameter(TEXT("Emitter.LoopedAge"), ECascadeConvScriptInputType::Float);
-		UCascadeConvScriptInput* SpawnPerUnitInput = CreateScriptInputForDistribution(Module->SpawnPerUnit.Distribution, Options);
+		UCascadeConvScriptInput* SpawnPerUnitInput = CreateScriptInputForDistribution(Module->SpawnPerUnit.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 
 		UCascadeConvScriptContext* DivScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_DivideFloat)));
 		DivScript->SetParameter(TEXT("A"), SpawnPerUnitInput);

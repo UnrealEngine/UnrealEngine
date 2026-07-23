@@ -43,7 +43,7 @@ public:
 			{
 				const bool bDistanceField = GpuModule->CollisionMode == EParticleCollisionMode::DistanceField;
 				CollisionScript->SetParameter(TEXT("GPU Collision Type"), CreateScriptInputEnum(CascadeConvPaths::Enum_GPUCollisionType, bDistanceField ? TEXT("GPU Distance Fields") : TEXT("GPU Depth Buffer")));
-				CollisionScript->SetParameter(TEXT("Restitution"), CreateScriptInputForDistribution(GpuModule->Resilience.Distribution));
+				CollisionScript->SetParameter(TEXT("Restitution"), CreateScriptInputForDistribution(GpuModule->Resilience.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 				CollisionScript->SetParameter(TEXT("Friction"), CreateScriptInputFloat(GpuModule->Friction));
 				CollisionScript->SetParameter(TEXT("Particle Radius Scale"), CreateScriptInputFloat(GpuModule->RadiusScale));
 			}

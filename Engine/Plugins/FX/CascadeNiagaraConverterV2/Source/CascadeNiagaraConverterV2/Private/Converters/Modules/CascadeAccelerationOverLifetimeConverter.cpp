@@ -28,7 +28,7 @@ public:
 			TEXT("AccelerationOverLifetime"),
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AccelerationForce), FCascadeConvScriptVersion(1, 0)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
-		AccelScript->SetParameter(TEXT("Acceleration"), CreateScriptInputForDistribution(Module->AccelOverLife.Distribution));
+		AccelScript->SetParameter(TEXT("Acceleration"), CreateScriptInputForDistribution(Module->AccelOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
 
 		Emitter->FindOrAddModuleScript(
 			TEXT("SolveForcesAndVelocity"),

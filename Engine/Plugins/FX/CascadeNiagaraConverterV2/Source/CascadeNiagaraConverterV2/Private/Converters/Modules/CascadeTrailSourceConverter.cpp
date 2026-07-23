@@ -48,7 +48,7 @@ public:
 
 		if (!DistributionAlwaysEqualsFloat(Module->SourceStrength.Distribution, 1.0f))
 		{
-			ReceiveScript->SetParameter(TEXT("Inherited Velocity Scale"), CreateScriptInputForDistribution(Module->SourceStrength.Distribution), true, true);
+			ReceiveScript->SetParameter(TEXT("Inherited Velocity Scale"), CreateScriptInputForDistribution(Module->SourceStrength.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge), true, true);
 		}
 	}
 };

@@ -2,6 +2,7 @@
 
 #include "Converters/Modules/CascadeShapeLocationShared.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
@@ -25,6 +26,64 @@ UCascadeConvScriptContext* CascadeConvShapeLocation::AddShapeLocationScript(UCas
 	}
 
 	return ShapeScript;
+}
+
+UCascadeConvScriptInput* CascadeConvShapeLocation::BuildRadialVelocityVector(UCascadeConvScriptInput* OffsetInput, bool bLocalSpace)
+{
+	using namespace CascadeConv;
+
+	UCascadeConvScriptInput* ShapeVector = CreateScriptInputLinkedParameter(TEXT("Particles.ShapeLocation.ShapeVector"), ECascadeConvScriptInputType::Vec3);
+	if (OffsetInput == nullptr)
+	{
+		return ShapeVector;
+	}
+
+	UCascadeConvScriptContext* VelocityVectorScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
+	VelocityVectorScript->SetParameter(TEXT("A"), ShapeVector);
+	VelocityVectorScript->SetParameter(TEXT("B"), OffsetInput);
+	return CreateScriptInputDynamic(VelocityVectorScript, ECascadeConvScriptInputType::Vec3);
+}
+
+CascadeConvShapeLocation::FShapeOffset CascadeConvShapeLocation::PrepareShapeOffset(UCascadeConvEmitterContext* Emitter, UDistribution* StartLocation, bool bReuseForVelocity)
+{
+	using namespace CascadeConv;
+
+	FShapeOffset Result;
+	if (StartLocation == nullptr || DistributionAlwaysEqualsFloat(StartLocation, 0.0f))
+	{
+		return Result;
+	}
+
+	UCascadeConvScriptInput* OffsetInput = CreateScriptInputForDistribution(StartLocation, CascadeConvPaths::Attr_EmitterLoopedAge);
+
+	if (!bReuseForVelocity)
+	{
+		// Nothing else reads the offset; feed it straight into the module (no shared attribute needed).
+		Result.ModuleOffset = OffsetInput;
+		return Result;
+	}
+
+	// Velocity also needs the offset. Store it once in a shared attribute — the Set is emitted here, BEFORE the shape
+	// module is added, so it is ordered ahead of the module that reads it. Both the module and the velocity fix link to
+	// the attribute, so the distribution is evaluated once (no duplicated curve data) and both consumers get the same value.
+	Emitter->SetParameterDirectly(TEXT("Particles.ShapeLocationOffset"), OffsetInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
+	Result.ModuleOffset = CreateScriptInputLinkedParameter(TEXT("Particles.ShapeLocationOffset"), ECascadeConvScriptInputType::Vec3);
+	Result.VelocityOffset = CreateScriptInputLinkedParameter(TEXT("Particles.ShapeLocationOffset"), ECascadeConvScriptInputType::Vec3);
+	return Result;
+}
+
+void CascadeConvShapeLocation::ApplyShapeOffset(UCascadeConvScriptContext* ShapeScript, const FShapeOffset& Offset)
+{
+	using namespace CascadeConv;
+
+	if (Offset.ModuleOffset == nullptr)
+	{
+		return;
+	}
+
+	ShapeScript->SetParameter(TEXT("Offset Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_OffsetMode, TEXT("Default")));
+	ShapeScript->SetParameter(TEXT("Offset Coordinate Space"), CreateScriptInputEnum(CascadeConvPaths::Enum_CoordinateSpace, TEXT("Local")));
+	ShapeScript->SetParameter(TEXT("Offset"), Offset.ModuleOffset);
 }
 
 void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)

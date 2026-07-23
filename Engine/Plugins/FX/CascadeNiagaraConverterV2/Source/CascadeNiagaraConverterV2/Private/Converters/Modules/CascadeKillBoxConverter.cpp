@@ -31,8 +31,8 @@ public:
 
 		// Box size = upper-right (positive) - lower-left (negative).
 		UCascadeConvScriptContext* SubtractScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_SubtractVector)));
-		SubtractScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->UpperRightCorner.Distribution));
-		SubtractScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->LowerLeftCorner.Distribution));
+		SubtractScript->SetParameter(TEXT("A"), CreateScriptInputForDistribution(Module->UpperRightCorner.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+		SubtractScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->LowerLeftCorner.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 		KillVolumeScript->SetParameter(TEXT("Box Size"), CreateScriptInputDynamic(SubtractScript, ECascadeConvScriptInputType::Vec3));
 
 		if (Module->bAbsolute)

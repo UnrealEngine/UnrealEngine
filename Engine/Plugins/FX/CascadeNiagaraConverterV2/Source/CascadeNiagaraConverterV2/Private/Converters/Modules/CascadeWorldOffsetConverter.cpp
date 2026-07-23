@@ -32,12 +32,12 @@ public:
 			DivScript->SetParameter(TEXT("B"), CreateScriptInputFloat(DistributeOverNPoints));
 
 			FDistributionConversionOptions Options;
-			Options.CustomIndexer = CreateScriptInputDynamic(DivScript, ECascadeConvScriptInputType::Float);
+			Options.CurveIndex.Set<UCascadeConvScriptInput*>(CreateScriptInputDynamic(DivScript, ECascadeConvScriptInputType::Float));
 			PositionInput = CreateScriptInputForDistribution(Module->StartLocation.Distribution, Options);
 		}
 		else
 		{
-			PositionInput = CreateScriptInputForDistribution(Module->StartLocation.Distribution);
+			PositionInput = CreateScriptInputForDistribution(Module->StartLocation.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 		}
 
 		UCascadeConvScriptContext* TransformScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_TransformVector)));

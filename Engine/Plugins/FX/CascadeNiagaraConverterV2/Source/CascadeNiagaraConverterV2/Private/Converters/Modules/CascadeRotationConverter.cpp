@@ -26,7 +26,7 @@ public:
 			ECascadeConvScriptExecutionCategory::ParticleSpawn);
 
 		InitScript->SetParameter(TEXT("Sprite Rotation Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SpriteRotationMode, TEXT("Direct Normalized Angle (0-1)")));
-		InitScript->SetParameter(TEXT("Sprite Rotation Angle"), CreateScriptInputForDistribution(Module->StartRotation.Distribution));
+		InitScript->SetParameter(TEXT("Sprite Rotation Angle"), CreateScriptInputForDistribution(Module->StartRotation.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 	}
 };
 

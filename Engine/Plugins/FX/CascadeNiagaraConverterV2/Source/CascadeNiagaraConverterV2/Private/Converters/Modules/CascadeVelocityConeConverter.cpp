@@ -22,8 +22,8 @@ public:
 		UParticleModuleVelocityCone* Module = CastChecked<UParticleModuleVelocityCone>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptInput* AngleInput = CreateScriptInputForDistribution(Module->Angle.Distribution);
-		UCascadeConvScriptInput* VelocityInput = CreateScriptInputForDistribution(Module->Velocity.Distribution);
+		UCascadeConvScriptInput* AngleInput = CreateScriptInputForDistribution(Module->Angle.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
+		UCascadeConvScriptInput* VelocityInput = CreateScriptInputForDistribution(Module->Velocity.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 
 		UCascadeConvScriptContext* AddVelocityScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocity)));
 		Emitter->AddModuleScript(TEXT("AddVelocityInCone"), AddVelocityScript, ECascadeConvScriptExecutionCategory::ParticleSpawn);

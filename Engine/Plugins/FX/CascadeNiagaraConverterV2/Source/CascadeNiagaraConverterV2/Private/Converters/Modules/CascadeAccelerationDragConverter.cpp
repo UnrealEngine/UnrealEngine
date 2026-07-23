@@ -26,7 +26,7 @@ public:
 			TEXT("Drag"),
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_Drag), FCascadeConvScriptVersion(1, 1)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
-		DragScript->SetParameter(TEXT("Drag"), CreateScriptInputForDistribution(Module->DragCoefficientRaw.Distribution));
+		DragScript->SetParameter(TEXT("Drag"), CreateScriptInputForDistribution(Module->DragCoefficientRaw.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
 
 		Emitter->FindOrAddModuleScript(
 			TEXT("SolveForcesAndVelocity"),

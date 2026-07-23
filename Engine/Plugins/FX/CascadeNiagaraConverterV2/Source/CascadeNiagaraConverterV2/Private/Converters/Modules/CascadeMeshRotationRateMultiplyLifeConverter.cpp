@@ -24,7 +24,7 @@ public:
 		UParticleModuleMeshRotationRateMultiplyLife* Module = CastChecked<UParticleModuleMeshRotationRateMultiplyLife>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptInput* LifeMultiplierInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution);
+		UCascadeConvScriptInput* LifeMultiplierInput = CreateScriptInputForDistribution(Module->LifeMultiplier.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
 		if (Args.FindModule(UParticleModuleMeshRotationRate::StaticClass()) == nullptr)
 		{

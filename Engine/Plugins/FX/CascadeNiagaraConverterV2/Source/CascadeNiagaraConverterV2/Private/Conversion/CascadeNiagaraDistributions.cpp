@@ -34,6 +34,11 @@ namespace CascadeConv
 {
 	using EComp = FDistributionConversionOptions::EVectorComponent;
 
+	FDistributionConversionOptions::FDistributionConversionOptions()
+	{
+		CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
+	}
+
 	namespace
 	{
 		// A converted constant value, either a scalar or a vector.
@@ -588,6 +593,13 @@ namespace CascadeConv
 		return MakeRandomRangeFromValues(FVal::Vec(Min), FVal::Vec(Max), Options);
 	}
 
+	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, FName CurveIndex)
+	{
+		FDistributionConversionOptions Options;
+		Options.CurveIndex.Set<FName>(CurveIndex);
+		return CreateScriptInputForDistribution(Distribution, Options);
+	}
+
 	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, const FDistributionConversionOptions& InOptions)
 	{
 		FDistributionConversionOptions Options = InOptions;
@@ -816,12 +828,12 @@ namespace CascadeConv
 			FDistributionConversionOptions Opt2; // double component
 			Opt2.TargetTypeWidth = ECascadeConvScriptInputType::Float;
 			Opt2.bEvaluateLockedAxes = false;
-			Opt2.CustomIndexer = O.CustomIndexer;
+			Opt2.CurveIndex = O.CurveIndex;
 
 			FDistributionConversionOptions Opt1; // single component
 			Opt1.TargetTypeWidth = ECascadeConvScriptInputType::Float;
 			Opt1.bEvaluateLockedAxes = false;
-			Opt1.CustomIndexer = O.CustomIndexer;
+			Opt1.CurveIndex = O.CurveIndex;
 
 			const TCHAR* ChannelsName = TEXT("XY");
 			switch (LockedAxes)
@@ -841,11 +853,20 @@ namespace CascadeConv
 			return CreateScriptInputDynamic(SplitScript, ECascadeConvScriptInputType::Vec3);
 		}
 
+		UCascadeConvScriptInput* GetCurveIndexerAsScriptInput(const FDistributionConversionOptions& O)
+		{
+			if (O.CurveIndex.IsType<FName>())
+			{
+				return CreateScriptInputLinkedParameter(O.CurveIndex.Get<FName>().ToString(), ECascadeConvScriptInputType::Float);
+			}
+			return O.CurveIndex.Get<UCascadeConvScriptInput*>();
+		}
+
 		UCascadeConvScriptInput* ConvertCurve(UDistribution* Distribution, ECascadeConvDistributionType Type, ECascadeConvDistributionValueType ValueType, const FDistributionConversionOptions& O)
 		{
 			const EComp Comp = O.TargetVectorComponent;
 			const TOptional<ECascadeConvScriptInputType> Width = O.TargetTypeWidth;
-			UCascadeConvScriptInput* Indexer = O.CustomIndexer;
+			UCascadeConvScriptInput* Indexer = GetCurveIndexerAsScriptInput(O);
 
 			// Default per-vector key swizzle indices.
 			int32 AX = 0, AY = 1, AZ = 2, BX = 3, BY = 4, BZ = 5;

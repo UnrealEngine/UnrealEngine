@@ -28,8 +28,8 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_Color)),
 			ECascadeConvScriptExecutionCategory::ParticleSpawn);
 
-		UCascadeConvScriptInput* InitialColorInput = CreateScriptInputForDistribution(Module->StartColor.Distribution);
-		UCascadeConvScriptInput* InitialAlphaInput = CreateScriptInputForDistribution(Module->StartAlpha.Distribution);
+		UCascadeConvScriptInput* InitialColorInput = CreateScriptInputForDistribution(Module->StartColor.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
+		UCascadeConvScriptInput* InitialAlphaInput = CreateScriptInputForDistribution(Module->StartAlpha.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 
 		// Cascade's bClampAlpha only affects graph editing, so it is intentionally not carried over.
 

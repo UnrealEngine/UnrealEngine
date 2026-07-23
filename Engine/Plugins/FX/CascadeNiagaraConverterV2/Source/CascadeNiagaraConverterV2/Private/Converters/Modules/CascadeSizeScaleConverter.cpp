@@ -29,6 +29,7 @@ public:
 		const bool bChained = InstanceIndex > 0;
 
 		FDistributionConversionOptions Options;
+		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge); // Size Scale is an over-life scale, sampled by particle age
 		if (Emitter->FindRenderer(TEXT("RibbonRenderer")) != nullptr)
 		{
 			Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;

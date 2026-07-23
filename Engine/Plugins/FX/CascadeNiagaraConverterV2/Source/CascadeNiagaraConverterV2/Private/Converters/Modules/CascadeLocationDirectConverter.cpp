@@ -22,13 +22,14 @@ public:
 		UParticleModuleLocationDirect* Module = CastChecked<UParticleModuleLocationDirect>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptInput* LocationInput = CreateScriptInputForDistribution(Module->Location.Distribution);
+		// Cascade samples Location and ScaleFactor by particle relative time, but LocationOffset by emitter time.
+		UCascadeConvScriptInput* LocationInput = CreateScriptInputForDistribution(Module->Location.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
 		if (!DistributionAlwaysEqualsFloat(Module->LocationOffset.Distribution, 0.0f))
 		{
 			UCascadeConvScriptContext* AddScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
 			AddScript->SetParameter(TEXT("A"), LocationInput);
-			AddScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->LocationOffset.Distribution));
+			AddScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->LocationOffset.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 			LocationInput = CreateScriptInputDynamic(AddScript, ECascadeConvScriptInputType::Vec3);
 		}
 
@@ -36,7 +37,7 @@ public:
 		{
 			UCascadeConvScriptContext* MultiplyScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
 			MultiplyScript->SetParameter(TEXT("A"), LocationInput);
-			MultiplyScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->ScaleFactor.Distribution));
+			MultiplyScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(Module->ScaleFactor.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
 			LocationInput = CreateScriptInputDynamic(MultiplyScript, ECascadeConvScriptInputType::Vec3);
 		}
 

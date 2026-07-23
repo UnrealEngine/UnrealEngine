@@ -22,7 +22,7 @@ void CascadeConvMeshRotation::EnsureMeshOrientationModules(UCascadeConvEmitterCo
 	UCascadeConvScriptInput* BaseLink;
 	if (StartRotationRateDistribution != nullptr)
 	{
-		Emitter->SetParameterDirectly(TEXT("Particles.MeshRotationRateBase"), CreateScriptInputForDistribution(StartRotationRateDistribution), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		Emitter->SetParameterDirectly(TEXT("Particles.MeshRotationRateBase"), CreateScriptInputForDistribution(StartRotationRateDistribution, CascadeConvPaths::Attr_EmitterLoopedAge), ECascadeConvScriptExecutionCategory::ParticleSpawn);
 		BaseLink = CreateScriptInputLinkedParameter(TEXT("Particles.MeshRotationRateBase"), ECascadeConvScriptInputType::Vec3);
 	}
 	else

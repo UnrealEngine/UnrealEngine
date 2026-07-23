@@ -44,7 +44,7 @@ private:
 		using namespace CascadeConv;
 		if (!Module->bUseInverseSquaredFalloff && !DistributionAlwaysEqualsFloat(Module->LightExponent.Distribution, 1.0f))
 		{
-			Emitter->SetParameterDirectly(TEXT("Particles.LightExponent"), CreateScriptInputForDistribution(Module->LightExponent.Distribution), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+			Emitter->SetParameterDirectly(TEXT("Particles.LightExponent"), CreateScriptInputForDistribution(Module->LightExponent.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge), ECascadeConvScriptExecutionCategory::ParticleUpdate);
 		}
 	}
 
@@ -66,9 +66,9 @@ private:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_LightProperties)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		LightPropsScript->SetParameter(TEXT("LightColorScale"), CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution));
-		LightPropsScript->SetParameter(TEXT("LightBrightnessScale"), CreateScriptInputForDistribution(Module->BrightnessOverLife.Distribution));
-		LightPropsScript->SetParameter(TEXT("LightRadiusScale"), CreateScriptInputForDistribution(Module->RadiusScale.Distribution));
+		LightPropsScript->SetParameter(TEXT("LightColorScale"), CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
+		LightPropsScript->SetParameter(TEXT("LightBrightnessScale"), CreateScriptInputForDistribution(Module->BrightnessOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
+		LightPropsScript->SetParameter(TEXT("LightRadiusScale"), CreateScriptInputForDistribution(Module->RadiusScale.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 
 		// Light color defaults to Particles.Color; bind it to the converted Particles.LightColor instead.
 		Emitter->SetRendererBinding(LightProps, TEXT("ColorBinding"), TEXT("Particles.LightColor"), ENiagaraRendererSourceDataMode::Particles);
@@ -86,10 +86,10 @@ private:
 		WarnSpawnFraction(Module, Emitter);
 		ApplyLightExponent(Module, Emitter);
 
-		Emitter->SetParameterDirectly(TEXT("Particles.LightColor"), CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+		Emitter->SetParameterDirectly(TEXT("Particles.LightColor"), CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge), ECascadeConvScriptExecutionCategory::ParticleUpdate);
 		Emitter->SetRendererBinding(ComponentProps, TEXT("ColorBinding"), TEXT("Particles.LightColor"), ENiagaraRendererSourceDataMode::Particles);
 
-		Emitter->SetParameterDirectly(TEXT("Particles.LightRadius"), CreateScriptInputForDistribution(Module->RadiusScale.Distribution), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+		Emitter->SetParameterDirectly(TEXT("Particles.LightRadius"), CreateScriptInputForDistribution(Module->RadiusScale.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge), ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
 		// NOTE: high-quality light brightness, shadow casting and lighting channels are not converted (matches the original).
 		Emitter->AddRenderer(TEXT("LightComponentRenderer"), ComponentProps);

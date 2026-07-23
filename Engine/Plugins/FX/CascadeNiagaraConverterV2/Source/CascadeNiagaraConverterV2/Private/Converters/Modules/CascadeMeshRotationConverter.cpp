@@ -23,6 +23,7 @@ void CascadeConvMeshRotation::ApplyInitialMeshOrientation(UCascadeConvEmitterCon
 		FDistributionConversionOptions Options;
 		Options.TargetTypeWidth = ECascadeConvScriptInputType::Float;
 		Options.TargetVectorComponent = Axis;
+		Options.CurveIndex.Set<FName>(CascadeConvPaths::Attr_EmitterLoopedAge); // initial mesh rotation is sampled at spawn by emitter time
 		return CreateScriptInputForDistribution(RollPitchYaw, Options);
 	};
 

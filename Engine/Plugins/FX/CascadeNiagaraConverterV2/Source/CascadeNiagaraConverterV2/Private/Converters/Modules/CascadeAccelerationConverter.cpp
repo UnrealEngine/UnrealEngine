@@ -32,7 +32,7 @@ public:
 			AccelScript->Log(TEXT("Skipped converting b_apply_owner_scale of cascade acceleration module; niagara equivalent module does not support this mode!"), ENiagaraMessageSeverity::Warning);
 		}
 
-		UCascadeConvScriptInput* AccelInput = CreateScriptInputForDistribution(Module->Acceleration.Distribution);
+		UCascadeConvScriptInput* AccelInput = CreateScriptInputForDistribution(Module->Acceleration.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge);
 
 		Emitter->SetParameterDirectly(TEXT("Particles.Acceleration"), AccelInput, ECascadeConvScriptExecutionCategory::ParticleSpawn);
 		AccelScript->SetParameter(TEXT("Acceleration"), CreateScriptInputLinkedParameter(TEXT("Particles.Acceleration"), ECascadeConvScriptInputType::Vec3));

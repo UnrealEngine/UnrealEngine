@@ -36,7 +36,7 @@ public:
 		UParticleModuleRotationOverLifetime* Module = CastChecked<UParticleModuleRotationOverLifetime>(Args.CascadeModule);
 		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
 
-		UCascadeConvScriptInput* RotationInput = CreateScriptInputForDistribution(Module->RotationOverLife.Distribution);
+		UCascadeConvScriptInput* RotationInput = CreateScriptInputForDistribution(Module->RotationOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 		UCascadeConvScriptInput* CurRotationInput = CreateScriptInputLinkedParameter(TEXT("Particles.SpriteRotation"), ECascadeConvScriptInputType::Float);
 
 		// SpriteRotation is in degrees; the distribution value is a normalized angle (0-1). Convert only the distribution

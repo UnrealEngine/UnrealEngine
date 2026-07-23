@@ -45,9 +45,9 @@ public:
 
 		EnsureSolveForcesAndVelocity(Emitter);
 
-		Script->SetParameter(TEXT("AttractorPosition"), CreateScriptInputForDistribution(Module->Position.Distribution));
-		Script->SetParameter(TEXT("AttractionStrength"), CreateScriptInputForDistribution(Module->Strength.Distribution));
-		Script->SetParameter(TEXT("Attraction Radius"), CreateScriptInputForDistribution(Module->Range.Distribution));
+		Script->SetParameter(TEXT("AttractorPosition"), CreateScriptInputForDistribution(Module->Position.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+		Script->SetParameter(TEXT("AttractionStrength"), CreateScriptInputForDistribution(Module->Strength.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+		Script->SetParameter(TEXT("Attraction Radius"), CreateScriptInputForDistribution(Module->Range.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 		Script->SetParameter(TEXT("Falloff Exponent"), CreateScriptInputFloat(0.1f));
 	}
 };
@@ -72,10 +72,11 @@ public:
 
 		EnsureSolveForcesAndVelocity(Emitter);
 
+		// Note: This does not map correctly to Cascade see UParticleModuleAttractorLine::Update
 		Script->SetParameter(TEXT("Line Start"), CreateScriptInputVector(Module->EndPoint0));
 		Script->SetParameter(TEXT("Line End"), CreateScriptInputVector(Module->EndPoint1));
-		Script->SetParameter(TEXT("Attraction Strength"), CreateScriptInputForDistribution(Module->Strength.Distribution));
-		Script->SetParameter(TEXT("Attraction Falloff"), CreateScriptInputForDistribution(Module->Range.Distribution), true, true);
+		Script->SetParameter(TEXT("Attraction Strength"), CreateScriptInputForDistribution(Module->Strength.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+		Script->SetParameter(TEXT("Attraction Falloff"), CreateScriptInputForDistribution(Module->Range.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge), true, true);
 	}
 };
 
@@ -125,7 +126,7 @@ public:
 		EnsureSolveForcesAndVelocity(Emitter);
 
 		Script->SetParameter(TEXT("AttractorPosition"), CreateScriptInputVector(Module->Position));
-		Script->SetParameter(TEXT("AttractionStrength"), CreateScriptInputForDistribution(Module->StrengthRaw.Distribution));
+		Script->SetParameter(TEXT("AttractionStrength"), CreateScriptInputForDistribution(Module->StrengthRaw.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
 		Script->SetParameter(TEXT("Attraction Radius"), CreateScriptInputFloat(Module->Radius));
 		// Gravity falls off with distance (~inverse square).
 		Script->SetParameter(TEXT("Use Falloff"), CreateScriptInputBool(true));

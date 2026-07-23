@@ -32,20 +32,9 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ScaleColor)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		// A script input instance can't be shared across scripts (SetParameter takes ownership and mutates it), so the
-		// curve indexer must be built fresh for each distribution rather than reused via a shared Options.
-		auto MakeOptions = [&]() -> FDistributionConversionOptions
-		{
-			FDistributionConversionOptions Options;
-			if (Module->bEmitterTime)
-			{
-				Options.CustomIndexer = CreateScriptInputLinkedParameter(TEXT("Emitter.NormalizedLoopAge"), ECascadeConvScriptInputType::Float);
-			}
-			return Options;
-		};
-
-		UCascadeConvScriptInput* ColorScaleInput = CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution, MakeOptions());
-		UCascadeConvScriptInput* AlphaScaleInput = CreateScriptInputForDistribution(Module->AlphaScaleOverLife.Distribution, MakeOptions());
+		const FName DistributionIndexer = Module->bEmitterTime ? CascadeConvPaths::Attr_EmitterLoopedAge : CascadeConvPaths::Attr_ParticlesNormalizedAge;
+		UCascadeConvScriptInput* ColorScaleInput = CreateScriptInputForDistribution(Module->ColorScaleOverLife.Distribution, DistributionIndexer);
+		UCascadeConvScriptInput* AlphaScaleInput = CreateScriptInputForDistribution(Module->AlphaScaleOverLife.Distribution, DistributionIndexer);
 
 		// Chained instances scale the running colour. The first scales the initial colour, unless a ColorOverLife
 		// module is present (then it scales the live colour).

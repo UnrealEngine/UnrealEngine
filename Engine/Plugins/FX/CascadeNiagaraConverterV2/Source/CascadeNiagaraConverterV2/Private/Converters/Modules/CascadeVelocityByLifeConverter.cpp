@@ -27,7 +27,7 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SolveForcesAndVelocity)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		UCascadeConvScriptInput* VelInput = CreateScriptInputForDistribution(Module->VelOverLife.Distribution);
+		UCascadeConvScriptInput* VelInput = CreateScriptInputForDistribution(Module->VelOverLife.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge);
 
 		if (Module->bApplyOwnerScale)
 		{
