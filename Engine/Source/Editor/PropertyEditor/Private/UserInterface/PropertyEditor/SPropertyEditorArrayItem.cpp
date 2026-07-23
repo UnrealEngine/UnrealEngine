@@ -119,7 +119,9 @@ void SPropertyEditorArrayItem::Construct( const FArguments& InArgs, const TShare
 void SPropertyEditorArrayItem::GetDesiredWidth( float& OutMinDesiredWidth, float& OutMaxDesiredWidth )
 {
 	OutMinDesiredWidth = 130.0f;
-	OutMaxDesiredWidth = 500.0f;
+	// A max width of 0 is treated as unconstrained (see SConstrainedBox::ComputeDesiredSize), so the
+	// TitleProperty text can use the full value column width instead of clipping at a fixed size.
+	OutMaxDesiredWidth = 0.0f;
 }
 
 bool SPropertyEditorArrayItem::Supports( const TSharedRef< class FPropertyEditor >& PropertyEditor )
