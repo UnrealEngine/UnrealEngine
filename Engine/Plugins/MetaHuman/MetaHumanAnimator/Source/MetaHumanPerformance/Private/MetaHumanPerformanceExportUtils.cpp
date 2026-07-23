@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanPerformanceExportUtils.h"
+#include "CameraRelativeHeadPoseWriter.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/Material.h"
 #include "MetaHumanPerformance.h"
@@ -15,6 +16,7 @@
 #include "MetaHumanTrace.h"
 #include "MetaHumanDepthMeshComponent.h"
 #include "ImageSequenceUtils.h"
+#include "Misc/Optional.h"
 
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -430,6 +432,13 @@ static TAutoConsoleVariable<bool> CVarEnableRawBodyExport(
 	false,
 	TEXT("When true, exposes the Raw body animation export option in the export dialog."),
 	FConsoleVariableDelegate::CreateStatic(&OnEnableRawBodyExport),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<bool> CVarExportCameraRelativeHeadPose(
+	TEXT("mh.Performance.ExportCameraRelativeHeadPose"),
+	false,
+	TEXT("When true, exposes the camera-relative head pose animation export option and writes the pose attributes to the FBX."),
 	ECVF_Default
 );
 
@@ -2485,6 +2494,17 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			TimecodeAttributeIdentifiers.Add(AttributeIdentifier);
 		}
 
+		// Camera-relative head pose export - float attributes on the root bone (see FCameraRelativeHeadPoseWriter for 
+		// the frame semantics and transform encoding). They live on the same root bone as the timecode attributes, so
+		// they share the RemoveAllBoneTracks + root-track re-add lifecycle below. The static camera channel is keyed
+		// at construction, the head channel per frame below.
+		TOptional<UE::MetaHuman::FCameraRelativeHeadPoseWriter> CameraRelativeHeadPoseWriter;
+		if (CVarExportCameraRelativeHeadPose.GetValueOnAnyThread() && UMetaHumanPerformanceExportUtils::CanExportHeadMovement(InPerformance))
+		{
+			const FTransform CameraPoseInReferenceFrame = UE::MetaHuman::ResolveCameraPoseInReferenceFrame(InPerformance);
+			CameraRelativeHeadPoseWriter.Emplace(AnimationController, AnimSequence, RootBoneName, FloatScriptStruct, CameraPoseInReferenceFrame, bShouldTransact);
+		}
+
 		FFrameRate TimecodeRate;
 		FFrameNumber TimecodeFrame;
 
@@ -2712,6 +2732,15 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			{
 				bool bExportHeadMovement = InExportSettings->bEnableHeadMovement && CanExportHeadMovement(InPerformance);
 				AnimationCurveKeys.FindOrAdd(HeadIKControlCurveId).Add(FRichCurveKey(FrameTime, bExportHeadMovement ? 1.0f : 0.0f, 0, 0, CurveInterpolation));
+			}
+
+			// Camera-relative head transform for this frame (the solved FrameAnimData.Pose, UE space)
+			// as float attributes - distinct from the neutral-relative head control curves above. See
+			// the frame note on FCameraRelativeHeadPoseWriter. Only emitted when the export setting is
+			// enabled and the frame has a solved pose.
+			if (CameraRelativeHeadPoseWriter && FrameAnimData.Pose.IsValid())
+			{
+				CameraRelativeHeadPoseWriter->WriteHeadKey(FrameTime, FrameAnimData.Pose);
 			}
 		}
 
