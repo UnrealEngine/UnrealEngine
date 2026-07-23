@@ -7,6 +7,7 @@
 #include "Misc/Paths.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/EngineVersion.h"
+#include "HAL/IConsoleManager.h"
 #include "Widgets/SWindow.h"
 #include "Framework/Application/SlateApplication.h"
 #include "LevelEditorViewport.h"
@@ -35,6 +36,28 @@ namespace LandscapeTestUtils
 {
 	constexpr EAutomationTestFlags LandscapeTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter;
 	const FString LandscapeDailyTestTags = TEXT("[GraphicsTools][Terrain][Landscape][DailyEssential]");
+
+	// Stashes the clipboard CVar's pre-test value so it can be restored once the latent commands finish.
+	static bool GPreviousUseInProcessClipboard = false;
+
+	// Force the in-process clipboard for the duration of the test so headless Horde workers don't hit
+	// "LogWindows: OpenClipboard failed with error code 5" from Slate's per-frame paste-enablement checks.
+	static void EnableInProcessClipboard()
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Platform.UseInProcessClipboard")))
+		{
+			GPreviousUseInProcessClipboard = CVar->GetBool();
+			CVar->Set(true, ECVF_SetByConsole);
+		}
+	}
+
+	static void RestoreInProcessClipboard()
+	{
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Platform.UseInProcessClipboard")))
+		{
+			CVar->Set(GPreviousUseInProcessClipboard, ECVF_SetByConsole);
+		}
+	}
 
 	/**
 	* Finds the viewport to use for the landscape tool
@@ -228,6 +251,16 @@ bool FResetToDefaultModeCommand::Update()
 }
 
 /**
+*  Latent command restoring the clipboard CVar to its pre-test value
+*/
+DEFINE_LATENT_AUTOMATION_COMMAND(FRestoreInProcessClipboardCommand);
+bool FRestoreInProcessClipboardCommand::Update()
+{
+	LandscapeTestUtils::RestoreInProcessClipboard();
+	return true;
+}
+
+/**
 * Landscape creation / edit test
 */
 const FString LandscapeEditorTestName = TEXT("Editor.Landscape.Create and Modify New Landscape");
@@ -236,6 +269,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeEditorTest, LandscapeEditorTestName, 
 REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FLandscapeEditorTest, LandscapeEditorTestName, LandscapeTestUtils::LandscapeDailyTestTags)
 bool FLandscapeEditorTest::RunTest(const FString& Parameters)
 {
+	// Activating the Landscape mode (a legacy FEdMode) while ITF/TRS gizmos are enabled emits this by-design warning.
+	AddExpectedMessagePlain(TEXT("ITF Gizmos and Controls have been disabled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/-1);
+	LandscapeTestUtils::EnableInProcessClipboard();
+
 	// Create a new map and landscape
 	ADD_LATENT_AUTOMATION_COMMAND(FCreateNewMapWithLandscapeCommand(/* NumComponents = */ 8, /* QuadsPerComponent = */ 7));
 
@@ -244,6 +281,7 @@ bool FLandscapeEditorTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FBeginModifyLandscapeCommand());
 	ADD_LATENT_AUTOMATION_COMMAND(FEndModifyLandscapeCommand());
 	ADD_LATENT_AUTOMATION_COMMAND(FResetToDefaultModeCommand());
+	ADD_LATENT_AUTOMATION_COMMAND(FRestoreInProcessClipboardCommand());
 
 	return true;
 }
@@ -257,6 +295,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeEditorImportTest, LandscapeEditorImpo
 REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FLandscapeEditorImportTest, LandscapeEditorImportTestName, LandscapeTestUtils::LandscapeDailyTestTags)
 bool FLandscapeEditorImportTest::RunTest(const FString& Parameters)
 {
+	// Activating the Landscape mode (a legacy FEdMode) while ITF/TRS gizmos are enabled emits this by-design warning.
+	AddExpectedMessagePlain(TEXT("ITF Gizmos and Controls have been disabled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/-1);
+	LandscapeTestUtils::EnableInProcessClipboard();
+
 	// Create a new map and landscape
 	ADD_LATENT_AUTOMATION_COMMAND(FCreateNewMapWithLandscapeCommand(/* NumComponents = */ 8, /* QuadsPerComponent = */ 7));
 
@@ -272,6 +314,7 @@ bool FLandscapeEditorImportTest::RunTest(const FString& Parameters)
 
 	// Importing the landscape switches to the landscape mode
 	ADD_LATENT_AUTOMATION_COMMAND(FResetToDefaultModeCommand());
+	ADD_LATENT_AUTOMATION_COMMAND(FRestoreInProcessClipboardCommand());
 
 	return true;
 }
@@ -286,6 +329,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeEditorCreateNewLayer, LandscapeEditor
 REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FLandscapeEditorCreateNewLayer, LandscapeEditorNewLayerTestName, LandscapeTestUtils::LandscapeDailyTestTags)
 bool FLandscapeEditorCreateNewLayer::RunTest(const FString& Parameters)
 {
+	// Activating the Landscape mode (a legacy FEdMode) while ITF/TRS gizmos are enabled emits this by-design warning.
+	AddExpectedMessagePlain(TEXT("ITF Gizmos and Controls have been disabled"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, /*Occurrences=*/-1);
+	LandscapeTestUtils::EnableInProcessClipboard();
+
 	// Create a new map with landscape
 	LandscapeTestUtils::LandscapeTestCommands::CreateNewMapWithLandscape(8, 63);
 
@@ -302,6 +349,7 @@ bool FLandscapeEditorCreateNewLayer::RunTest(const FString& Parameters)
 	TestNotNull("There should be a new layer with the specified name", CurrentLandscape->GetLayerConst(LayerName));
 
 	ADD_LATENT_AUTOMATION_COMMAND(FResetToDefaultModeCommand());
+	ADD_LATENT_AUTOMATION_COMMAND(FRestoreInProcessClipboardCommand());
 
 	return true;
 }

@@ -13,6 +13,7 @@
 #include "EditorModes.h"
 #include "EditorModeManager.h"
 #include "Modules/ModuleManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Landscape.h"
 #include "LandscapeEdMode.h"
 #include "EditorModeTools.h"
@@ -35,9 +36,18 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 	const FEditorModeID LandscapeMode = FBuiltinEditorModes::EM_Landscape;
 	FEdModeLandscape* LandscapeEditMode = nullptr;
 	FModeTool* ActiveTool = nullptr;
+	bool bPrevUseInProcessClipboard = false;
 
 	BEFORE_EACH()
 	{
+		// Force the in-process clipboard for the duration of the test so headless Horde workers don't hit
+		// "LogWindows: OpenClipboard failed with error code 5" from Slate's per-frame paste-enablement checks.
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Platform.UseInProcessClipboard")))
+		{
+			bPrevUseInProcessClipboard = CVar->GetBool();
+			CVar->Set(true, ECVF_SetByConsole);
+		}
+
 		// Initialize world creation values.
 		FWorldInitializationValues InitializationValues = {};
 
@@ -207,6 +217,12 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 
 	AFTER_EACH()
 	{
+		// Restore the clipboard CVar to its pre-test value.
+		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Platform.UseInProcessClipboard")))
+		{
+			CVar->Set(bPrevUseInProcessClipboard, ECVF_SetByConsole);
+		}
+
 		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
 		// Reset the EditorMode to Default
 		const FEditorModeID DefaultMode = FBuiltinEditorModes::EM_Default;
