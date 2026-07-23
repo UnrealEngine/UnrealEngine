@@ -2129,6 +2129,10 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				const FRigVMFunction* Function = Functions[Op.CallableIndex];
 				if (Function && Function->FunctionPtr)
 				{
+#if WITH_EDITOR
+					// Name each dispatch by its rig unit so individual nodes appear in Insights.
+					TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(FunctionNames[Op.CallableIndex]);
+#endif
 					(*Function->FunctionPtr)(Context, Handles, Predicates);
 				}
 				else
