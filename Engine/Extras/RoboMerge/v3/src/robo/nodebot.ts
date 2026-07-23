@@ -2266,15 +2266,12 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					for (const [blockTargetName, blockType] of this.branch.blockAssetTargets) {
 						if (this._getBranch(blockTargetName) === action.branch) {
 
-							const edge = this.getImmediateEdge(action.branch)
-							if (!edge) {
-								throw new Error('Missing edge! ' + action.branch.name)
-							}
-
-							// Don't auto-block a paused/blocked/gated edge.
-							const autoFlow = (blockType == 'all' && info.cl > edge.lastCl && edge.isAvailable)
-							if (autoFlow || (info.userRequest && (blockType == 'all' || (!info.forceStompChanges && !info.forceCreateAShelf)))) {
-								blockAssetEdges.push([edge, action])
+							const edge = availableEdges.get(action.branch.upperName)
+							if (edge) {
+								const autoFlow = (blockType == 'all' && info.cl > edge.lastCl)
+								if (autoFlow || (info.userRequest && (blockType == 'all' || (!info.forceStompChanges && !info.forceCreateAShelf)))) {
+									blockAssetEdges.push([edge, action])
+								}
 							}
 							break
 						}
@@ -2284,13 +2281,20 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			if (blockAssetEdges.length > 0) {
 
-				let uassetSize = this.p4.sizes(`${this.branch.rootPath}.uasset@=${change.change}`, true)
-				let umapSize = this.p4.sizes(`${this.branch.rootPath}.umap@=${change.change}`, true)
+				const [uasset, umap] = await Promise.all([
+					this.p4.sizes(`${this.branch.rootPath}.uasset@=${change.change}`, true),
+					this.p4.sizes(`${this.branch.rootPath}.umap@=${change.change}`, true)
+				])
+				const assetExts: string[] = []
+				if (uasset[0].fileCount > 0) assetExts.push('uasset')
+				if (umap[0].fileCount > 0) assetExts.push('umap')
 
-				const changeContainsAssets = ((await uassetSize)[0].fileCount > 0 || (await umapSize)[0].fileCount > 0)
-
-				if (changeContainsAssets) {
+				if (assetExts.length > 0) {
 					for (const [edge, action] of blockAssetEdges) {
+						if (!(await edge.assetsWouldIntegrate(change.change, assetExts))) {
+							continue
+						}
+
 						const failure: Failure = {kind: 'Disallowed files', description: 'Changelist contains assets which are not allowed on this route'}
 						const pending: PendingChange = {change: info, action, newCl: -1}
 

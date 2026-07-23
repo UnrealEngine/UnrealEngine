@@ -8,6 +8,10 @@ import { Approval, ApprovalNonBlocking } from './tests/approval'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
 import { BlockAssetsPausedEdge } from './tests/block-assets-paused-edge'
+import { BlockAssetsFilteredByView } from './tests/block-assets-filtered-by-view'
+import { BlockAssetsMixed } from './tests/block-assets-mixed'
+import { BlockAssetsCrossServer } from './tests/block-assets-cross-server'
+import { BlockAssetsCrossServerFiltered } from './tests/block-assets-cross-server-filtered'
 import { BlockIgnore } from './tests/block-ignore'
 import { BranchspecTest } from './tests/branchspec'
 import { ChangelistFilterAllowlist } from './tests/changelist-filter-allowlist'
@@ -319,7 +323,11 @@ async function go() {
 
 		new ManyFilesBinaryStomp(p4),
 		new CrossServerBackoutRestoreForeignCl(p4, p4b),
-		new BlockAssetsPausedEdge(p4)
+		new BlockAssetsPausedEdge(p4),
+		new BlockAssetsFilteredByView(p4),
+		new BlockAssetsMixed(p4),
+		new BlockAssetsCrossServer(p4, p4b),
+		new BlockAssetsCrossServerFiltered(p4, p4b)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [
