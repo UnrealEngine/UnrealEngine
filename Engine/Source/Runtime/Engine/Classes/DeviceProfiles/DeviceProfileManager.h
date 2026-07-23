@@ -12,6 +12,7 @@
 #include "DeviceProfileMatching.h"
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/Optional.h"
 #include "DeviceProfileManager.generated.h"
 
 class UDeviceProfile;
@@ -215,6 +216,11 @@ public:
 	 */
 	ENGINE_API UDeviceProfile* GetActiveProfile() const;
 
+	/** 
+	 * @return The ordered device-profile/fragment chain currently applied by the active device profile (populated when dp.CVarApplyMode > 0; empty otherwise). 
+	 */
+	const TArray<TTuple<FName, FString>>& GetActiveDeviceProfileChain() const { return ActiveDeviceProfileChain; }
+
 	/**
 	 * Get the currently previewing device profile. Can be null.
 	 *
@@ -334,6 +340,25 @@ public:
 	 */
 	TArray<TTuple<FName, FString>> GetDPChain(const FString& DeviceProfileName, FConfigCacheIni* ConfigSystem);
 
+	/**
+	* Console-variable callback for dp.CVarApplyMode. Safely transitions the apply mode at runtime (e.g. set via
+	* hotfix as a fallback) by tearing the active profile's cvars down under the outgoing mode and re-applying them
+	* under the incoming mode, so the two modes' incompatible cvar bookkeeping never mixes. Public because its address
+	* is taken at file scope to register the cvar callback (forming a pointer to a private member is rejected by
+	* Clang/GCC even though MSVC permits it).
+	*/
+	static ENGINE_API void HandleApplyModeChanged(class IConsoleVariable* Variable);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/**
+	 * Test-only override for the resolved dp.CVarApplyMode (see CVarSetMode in the .cpp). Pass 0/1/2 to force a
+	 * specific apply mode, or an unset optional to fall back to the cvar/commandline. Setting the cvar directly would
+	 * trigger a live re-apply of the active profile via HandleApplyModeChanged; this override forces the mode for a
+	 * test without that side effect, so a test can apply a profile under a chosen mode from a clean state.
+	 */
+	static ENGINE_API void SetCVarApplyModeForTesting(TOptional<int32> Mode);
+#endif
+
 private:
 	/**
 	 * Set the active device profile - set via the device profile blueprint.
@@ -409,6 +434,10 @@ private:
 
 	// Holds the selected device profile
 	UDeviceProfile* ActiveDeviceProfile;
+
+	// The ordered DPChain that is currently active (when using dp.CVarApplyMode > 0). Used to determine
+	// if a dynamic config change modifies the chain. See GetDPChain() for data structure
+	TArray<TTuple<FName, FString>> ActiveDeviceProfileChain;
 
 	// Add to profile to get load time backup
 	static ENGINE_API FString BackupSuffix;

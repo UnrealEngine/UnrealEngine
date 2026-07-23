@@ -695,6 +695,14 @@ TArray<FString> UDeviceProfileManager::FindAllReferencedFragmentsFromMatchedRule
 TArray<FSelectedFragmentProperties> UDeviceProfileManager::FindMatchingFragments(const FString& ParentDP, FConfigCacheIni* ConfigSystem)
 {
 	FString SelectedFragments;
+
+	// this is temporary and will be removed when we move to mode 2 forever
+	extern int32 CVarSetMode();
+	if (CVarSetMode() > 0 && UDeviceProfileManager::Get().PlatformFragmentsSelected.Num() > 0)
+	{
+		return UDeviceProfileManager::Get().PlatformFragmentsSelected;
+	}
+
 #if !UE_BUILD_SHIPPING
 	// Override selected fragments with commandline specified list -DPFragments=fragmentname,fragmentname2,[taggedname]fragment,... 
 	FString DPFragmentString;

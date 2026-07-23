@@ -21,6 +21,7 @@
 
 #include "DeviceProfiles/DeviceProfileFragment.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeviceProfileManager)
 
@@ -60,7 +61,18 @@ static TAutoConsoleVariable<int32> CVarAllowScalabilityGroupsToChangeAtRuntime(
 	TEXT("dp.AllowScalabilityGroupsToChangeAtRuntime"),
 	0,
 	TEXT("If true, device profile scalability bucket cvars will be set with scalability")
-	TEXT("priority which allows them to be changed at runtime. Off by default."),
+	TEXT("priority which allows them to be changed at runtime. Off by default.\n")
+	TEXT("NOTE: CANNOT be set via DeviceProfile or -dpcvars!"),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarDeviceProfileApplyMode(
+	TEXT("dp.CVarApplyMode"),
+	0,
+	TEXT("0: Legacy mode for setting a DP: Legacy DP walking, then unset everything from old, set everything in new\n")
+	TEXT("1: Uses new DPChain walking, when changing DP cvars in a plugin, unset everything, then set everything\n")
+	TEXT("2: New DPChain walking, when setting DP cvars in a plugin, set cvars in place\n")
+	TEXT("May be changed at runtime, but unsetting and resetting DP cvars -DPApplyMode= commandline overrides the cvar."),
+	FConsoleVariableDelegate::CreateStatic(&UDeviceProfileManager::HandleApplyModeChanged),
 	ECVF_Default);
 
 TMap<FString, FString> UDeviceProfileManager::DeviceProfileScalabilityCVars;
@@ -76,17 +88,80 @@ UDeviceProfileManager* UDeviceProfileManager::DeviceProfileManagerSingleton = nu
 // didnt't create it along the way
 FDelayedAutoRegisterHelper GDPManagerSingletonHelper(EDelayedRegisterRunPhase::ObjectSystemReady, [] { UDeviceProfileManager::Get(); });
 
-static int32 CVarSetMode()
+namespace UE::CVarApplyMode
 {
-	static int32 Mode = -1;
-	if (Mode == -1)
+	// The resolved dp.CVarApplyMode. -1 until first resolved from the cvar/commandline; thereafter updated only by
+	// the safe-transition handler (UDeviceProfileManager::HandleApplyModeChanged), so a runtime change re-applies the
+	// active profile rather than leaving the two modes' incompatible cvar bookkeeping mixed.
+	static int32 ResolvedMode = -1;
+	// True while a -DPApplyMode= commandline override is in effect; locks the mode for the session.
+	static bool bForcedByCommandline = false;
+	// True while SetDeviceProfileCVars is applying a profile; used to reject reentrant mode changes.
+	static bool bIsApplyingCVars = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	// Test-only override so a single process can drive the apply mode through each value without going through a live
+	// transition (see UDeviceProfileManager::SetCVarApplyModeForTesting). Takes precedence over ResolvedMode.
+	static TOptional<int32> TestOverride;
+#endif
+
+	static void ResolveIfNeeded()
 	{
-		Mode = 0;
-		// set the CVarSetMode from commandline
-		FParse::Value(FCommandLine::Get(), TEXT("DPApplyMode="), Mode);
+		if (ResolvedMode == -1)
+		{
+			// use the cvar value by default
+			ResolvedMode = CVarDeviceProfileApplyMode.GetValueOnAnyThread();
+			// allow the cmdline to override it, and lock it for the session if so
+			int32 CommandlineMode = 0;
+			if (FParse::Value(FCommandLine::Get(), TEXT("DPApplyMode="), CommandlineMode))
+			{
+				ResolvedMode = CommandlineMode;
+				bForcedByCommandline = true;
+			}
+		}
 	}
-	return Mode;
 }
+
+static void ConditionalLoadCVars()
+{
+	static bool bHasRun = false;
+	if (!bHasRun)
+	{
+		bHasRun = true;
+
+		FString Value;
+		static int StartVal = CVarAllowScalabilityGroupsToChangeAtRuntime.GetValueOnAnyThread();
+		// Preload a cvar we rely on in the loop below
+		if (GConfig->GetString(TEXT("ConsoleVariables"), TEXT("dp.AllowScalabilityGroupsToChangeAtRuntime"), Value, *GEngineIni))
+		{
+			CVarAllowScalabilityGroupsToChangeAtRuntime.AsVariable()->Set(*Value, ECVF_SetBySystemSettingsIni);
+		}
+		static int EndVal = CVarAllowScalabilityGroupsToChangeAtRuntime.GetValueOnAnyThread();
+		if (GConfig->GetString(TEXT("ConsoleVariables"), TEXT("dp.CVarApplyMode"), Value, *GEngineIni))
+		{
+			CVarDeviceProfileApplyMode.AsVariable()->Set(*Value, ECVF_SetBySystemSettingsIni);
+		}
+	}
+}
+
+int32 CVarSetMode()
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (UE::CVarApplyMode::TestOverride.IsSet())
+	{
+		return UE::CVarApplyMode::TestOverride.GetValue();
+	}
+#endif
+
+	UE::CVarApplyMode::ResolveIfNeeded();
+	return UE::CVarApplyMode::ResolvedMode;
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void UDeviceProfileManager::SetCVarApplyModeForTesting(TOptional<int32> Mode)
+{
+	UE::CVarApplyMode::TestOverride = Mode;
+}
+#endif
 
 UDeviceProfileManager& UDeviceProfileManager::Get(bool bFromPostCDOContruct)
 {
@@ -246,30 +321,42 @@ void UpdateCVarsAfterDynamicConfig(const FConfigModificationTracker* ChangeTrack
 			UDeviceProfileManager& DPManager = UDeviceProfileManager::Get();
 			IConsoleManager& ConsoleManager = IConsoleManager::Get();
 
-			// get the set of sections the active DP cares about
-			TArray<TTuple<FName, FString>> DPChain = UDeviceProfileManager::Get().GetDPChain(DPManager.GetActiveDeviceProfileName(), GConfig);
+			// recompute the chain after the config change and compare it to the chain we last applied
+			TArray<TTuple<FName, FString>> NewChain = DPManager.GetDPChain(DPManager.GetActiveDeviceProfileName(), GConfig);
 
-			for (const auto& DP : DPChain)
+			// if the chain has changed, for safety, we wipe all previous cvars and start over
+			if (NewChain != DPManager.GetActiveDeviceProfileChain())
 			{
-				// if we updated this DP, then refresh it
-				const FName& DPName = DP.Get<0>();
-				const FString& DPSectionName = DP.Get<1>();
-				if (DeviceProfileSections->Contains(DPSectionName))
+				for (const TTuple<FName, FString>& DP : DPManager.GetActiveDeviceProfileChain())
 				{
-					// mode 1 we wipe everything then start over instead of updating in place
-					if (CVarSetMode() == 1)
+					ConsoleManager.UnsetAllConsoleVariablesWithTag(DP.Get<0>());
+				}
+				UDeviceProfileManager::InitializeCVarsForActiveDeviceProfile();
+			}
+			else
+			{
+				// since the chain didn't change, we walk over the chain and update as we go
+				for (const TTuple<FName, FString>& DP : NewChain)
+				{
+					const FName DPName = DP.Get<0>();
+					const FString& DPSectionName = DP.Get<1>();
+					if (DeviceProfileSections->Contains(DPSectionName))
 					{
-						ConsoleManager.UnsetAllConsoleVariablesWithTag(DP.Get<0>());
+						// mode 1 wipes the section's tag then re-sets using new logic; mode 2 updates in place
+						if (CVarSetMode() == 1)
+						{
+							ConsoleManager.UnsetAllConsoleVariablesWithTag(DPName);
+						}
+
+						const bool bIsFragment = DPSectionName.EndsWith(UDeviceProfileFragment::StaticClass()->GetName());
+						const UDeviceProfileManager::EDeviceProfileMode DeviceProfileMode =
+							bIsFragment ? UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleFragment : UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleDP;
+
+						// get just this DP's cvars, and then update in place
+						const FString DPNameString = DPName.ToString();
+						TMap<FName, FString> DeviceProfileCVars = DPManager.GatherDeviceProfileCVars({ &DPNameString, DeviceProfileMode });
+						ConsoleManager.BatchUpdateTag(DPName, DeviceProfileCVars);
 					}
-
-					const bool bIsFragment = DPSectionName.EndsWith(UDeviceProfileFragment::StaticClass()->GetName());
-					const UDeviceProfileManager::EDeviceProfileMode DeviceProfileMode =
-						bIsFragment ? UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleFragment : UDeviceProfileManager::EDeviceProfileMode::DPM_SetCVarsForSingleDP;
-
-					// get just this DP's cvars, and then update in place
-					const FString DPNameString = DPName.ToString();
-					TMap<FName, FString> DeviceProfileCVars = DPManager.GatherDeviceProfileCVars({ &DPNameString, DeviceProfileMode });
-					ConsoleManager.BatchUpdateTag(DPName, DeviceProfileCVars);
 				}
 			}
 		}
@@ -662,6 +749,14 @@ TMap<FName, TSet<FString>> UDeviceProfileManager::GetAllReferencedDeviceProfileC
 
 void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileName)
 {
+	// While applying, reject any reentrant dp.CVarApplyMode change (e.g. a DeviceProfile or -dpcvars trying to set it).
+	UE::CVarApplyMode::bIsApplyingCVars = true;
+	ON_SCOPE_EXIT{ UE::CVarApplyMode::bIsApplyingCVars = false; };
+
+	// reset some global state
+	DeviceProfileScalabilityCVars.Empty();
+	ConditionalLoadCVars();
+
 	if (CVarSetMode() > 0)
 	{
 		FConfigCacheIni* ConfigSystem = GConfig;
@@ -672,11 +767,8 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 		{
 			FName DPName = DP.Get<0>();
 			const FString& SectionName = DP.Get<1>();
-			EDeviceProfileMode GatherMode = EDeviceProfileMode::DPM_SetCVarsForSingleDP;
-			if (SectionName.EndsWith(UDeviceProfileFragment::StaticClass()->GetName()))
-			{
-				GatherMode = EDeviceProfileMode::DPM_SetCVarsForSingleFragment;
-			}
+			const bool bIsFragment = SectionName.EndsWith(UDeviceProfileFragment::StaticClass()->GetName());
+			const EDeviceProfileMode GatherMode = bIsFragment ? EDeviceProfileMode::DPM_SetCVarsForSingleFragment : EDeviceProfileMode::DPM_SetCVarsForSingleDP;
 
 			// get the cvars for the DP or the Fragment
 			const FString DPNameString = DPName.ToString();
@@ -689,39 +781,31 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 
 				// Cache any scalability related cvars so we can conveniently reapply them later as a way to reset the device defaults
 				bool bIsScalabilityBucket = CVarKey.StartsWith(TEXT("sg."));
-				//if (bIsScalabilityBucket && CVarAllowScalabilityGroupsToChangeAtRuntime.GetValueOnGameThread() > 0)
-				//{
-				//	DeviceProfileScalabilityCVars.Add(*CVarKey, *CVarValue);
-				//}
+				if (bIsScalabilityBucket && CVarAllowScalabilityGroupsToChangeAtRuntime.GetValueOnGameThread() > 0)
+				{
+					DeviceProfileScalabilityCVars.Add(*CVarKey, *CVarValue);
+				}
 
 				// Set by scalability or DP, depending
 				uint32 CVarPriority = bIsScalabilityBucket ? ECVF_SetByScalability : ECVF_SetByDeviceProfile;
 				UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, CVarPriority, false, true, DPName);
 			}
 		}
+
+		// remember the chain we applied so a later dynamic config change can tell whether the chain itself changed
+		UDeviceProfileManager::Get().ActiveDeviceProfileChain = DPChain;
 	}
 	else
 	{
+		// Legacy mode does not use the tagged chain; clear it so GetActiveDeviceProfileChain() stays empty in mode 0,
+		// including after a runtime transition down from a tagged mode.
+		UDeviceProfileManager::Get().ActiveDeviceProfileChain.Reset();
+
 		// walk over the parent chain, gathering the cvars this DP inherits and contains
 		TMap<FName, FString> DeviceProfileCVars = GatherDeviceProfileCVars({ &DeviceProfileName, EDeviceProfileMode::DPM_SetCVars });
 
-		// reset some global state
-		DeviceProfileScalabilityCVars.Empty();
-
 		// we should have always popped away old values by the time we get here
 		check(PushedSettings.Num() == 0);
-
-		// Preload a cvar we rely on in the loop below
-		if (const FConfigSection* Section = GConfig->GetSection(TEXT("ConsoleVariables"), false, *GEngineIni))
-		{
-			static FName AllowScalabilityAtRuntimeName = "dp.AllowScalabilityGroupsToChangeAtRuntime";
-			if (const FConfigValue* Value = Section->Find(AllowScalabilityAtRuntimeName))
-			{
-				const FString& KeyString = AllowScalabilityAtRuntimeName.ToString();
-				const FString& ValueString = Value->GetValue();
-				UE::ConfigUtilities::OnSetCVarFromIniEntry(*GEngineIni, *KeyString, *ValueString, ECVF_SetBySystemSettingsIni);
-			}
-		}
 
 		// for each DP cvar - push the old value to restore, cache ScalabiliutyGroups, and then set the values
 		for (TPair<FName, FString>& Pair : DeviceProfileCVars)
@@ -825,9 +909,9 @@ static void RestorePushedState(TMap<FString, FPushedCVarSetting>& PushedSettings
 {
 	if (CVarSetMode() > 0)
 	{
+		// unset every tag from the chain we last applied
 		IConsoleManager& ConsoleManager = IConsoleManager::Get();
-		TArray<TTuple<FName, FString>> DPChain = UDeviceProfileManager::Get().GetDPChain(UDeviceProfileManager::Get().GetActiveDeviceProfileName(), GConfig);
-		for (const auto& DP : DPChain)
+		for (const TTuple<FName, FString>& DP : UDeviceProfileManager::Get().GetActiveDeviceProfileChain())
 		{
 			ConsoleManager.UnsetAllConsoleVariablesWithTag(DP.Get<0>());
 		}
@@ -860,6 +944,59 @@ static void RestorePushedState(TMap<FString, FPushedCVarSetting>& PushedSettings
 
 		PushedSettings.Reset();
 	}
+}
+
+void UDeviceProfileManager::HandleApplyModeChanged(IConsoleVariable* Variable)
+{
+	// Device profile cvar application must run on the game thread.
+	if (!IsInGameThread())
+	{
+		UE_LOGF(LogDeviceProfileManager, Warning, "dp.CVarApplyMode change ignored - only supported on the game thread.");
+		return;
+	}
+
+	// Resolve the initial mode if this is the first time we've seen it - there is nothing applied yet to transition.
+	UE::CVarApplyMode::ResolveIfNeeded();
+
+	const int32 NewMode = Variable->GetInt();
+	if (NewMode == UE::CVarApplyMode::ResolvedMode)
+	{
+		return;
+	}
+
+	// A -DPApplyMode= commandline override locks the mode for the session.
+	if (UE::CVarApplyMode::bForcedByCommandline)
+	{
+		UE_LOGF(LogDeviceProfileManager, Warning, "dp.CVarApplyMode change to %d ignored - overridden by -DPApplyMode on the commandline.", NewMode);
+		return;
+	}
+
+	// Never transition mid-apply (a DeviceProfile or -dpcvars setting this), which would reentrantly tear down and
+	// rebuild the cvar state.
+	if (UE::CVarApplyMode::bIsApplyingCVars)
+	{
+		UE_LOGF(LogDeviceProfileManager, Warning, "dp.CVarApplyMode change to %d ignored - cannot change during device profile application.", NewMode);
+		return;
+	}
+
+	// Before any profile has been applied there is nothing to transition; just record the new mode.
+	if (DeviceProfileManagerSingleton == nullptr)
+	{
+		UE::CVarApplyMode::ResolvedMode = NewMode;
+		return;
+	}
+
+	// Safe transition: tear the active profile's cvars down under the OUTGOING mode, switch, then re-apply under the
+	// INCOMING mode. RestorePushedState returns the cvars to their pre-profile state (using the still-current mode),
+	// so the re-apply starts clean and the two modes' bookkeeping never mixes.
+	UE_LOGF(LogDeviceProfileManager, Log, "dp.CVarApplyMode transitioning %d -> %d; re-applying active device profile.", UE::CVarApplyMode::ResolvedMode, NewMode);
+	RestorePushedState(PushedSettings);
+	// RestorePushedState under the outgoing mode returns cvars to their pre-profile state: for mode 0 it also empties
+	// PushedSettings; for the tagged modes (>0) PushedSettings holds no live state. Either way, clear it so the
+	// incoming apply starts from a clean slate (mode 0's SetDeviceProfileCVars asserts PushedSettings is empty).
+	PushedSettings.Reset();
+	UE::CVarApplyMode::ResolvedMode = NewMode;
+	InitializeCVarsForActiveDeviceProfile();
 }
 
 const FSelectedFragmentProperties* UDeviceProfileManager::GetActiveDeviceProfileFragmentByTag(FName& FragmentTag) const
