@@ -114,7 +114,7 @@ R"UBAHTML(<h2>Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="clientsall"></th>
     <th class="num sort" data-key="id" title="Client id, unique per connect">Id</th><th class="sort" data-key="hint" title="Name/description the client sent when connecting">Hint</th><th class="num sort" data-key="version" title="Cache network protocol version of the client">Ver</th><th class="sort" data-key="readonly" title="readonly clients can fetch but not store">Mode</th><th class="num sort" data-key="connectedMs" title="How long the client has been connected (or was connected, for disconnected clients)">Session</th><th class="num sort" data-key="disconnectedMs" title="How long ago the client disconnected">Disconnected</th><th class="num sort" data-key="tcpConnections" title="Tcp connections the client holds right now (peak count for disconnected clients)">Connections</th>
-    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th>
+    <th class="num sort" data-key="fetchCount" title="Cache entry lookups made by the client">Fetches</th><th class="num sort" data-key="hitCount" title="Fetches that found a matching cache entry">Hits</th><th class="num sort" data-key="hitRate" title="Hits / fetches">Hit %</th><th class="num sort" data-key="storeCount" title="Cache entries stored by the client">Stores</th><th class="num sort" data-key="sentBytes" title="Bytes sent to the client">Sent</th><th class="num sort" data-key="recvBytes" title="Bytes received from the client">Received</th><th class="num sort" data-key="bytesPerStore" title="Received bytes divided by stores - clients with a high value upload huge cache entries and are the main storage/eviction pressure">Bytes/store</th>
     <th class="num sort" data-key="rttUs" title="Smoothed round trip time to the client (worst connection)">RTT</th><th class="num sort" data-key="mss" title="Tcp max segment size. ~1448 on a normal path, ~8949 when jumbo frames are active end-to-end">MSS</th><th class="num sort" data-key="wndLimPct" title="Share of send time stalled on the client's receive window (tcpi_rwnd_limited / busy). High values mean throughput is window-limited, not bandwidth-limited">Wnd stall</th><th class="num sort" data-key="bufLimPct" title="Share of send time stalled on the local send buffer (tcpi_sndbuf_limited / busy). High values mean send buffer too small. On windows servers this also includes time the application had nothing to send, so ~100% on an idle client is normal there">Buf stall</th><th class="sort" data-key="timestamps" title="Tcp timestamps (PAWS). Required for safe high throughput; without them the 32-bit sequence space limits transfer rate">TS</th><th class="num sort" data-key="retrans" title="Retransmitted segments, summed over the client's connections">Retrans</th>
     <th class="sort" data-key="message" title="Why the server dropped the client. Empty when the client disconnected normally">Message</th><th></th>
   </tr></thead>
@@ -122,10 +122,10 @@ R"UBAHTML(<h2>Throughput</h2>
 </table>
 <div id="empty">No clients</div>
 
-<h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
+<h2>Maintenance history <select id="maintcount" class="act"><option value="10">Last 10</option><option value="25">Last 25</option><option value="50">Last 50</option><option value="100">Last 100</option></select> <select id="maintrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000">2s</option><option value="5000">5s</option><option value="10000" selected>10s</option><option value="30000">30s</option></select> <button id="runmaint" class="act">Run maintenance</button> <button id="validatecas" class="act">Validate cas</button> <button id="deletebadcas" class="act" style="display:none">Delete bad cas</button> <button id="downloadcas" class="act">Download cas entry</button> <button id="deletecas" class="act">Delete cas entry</button></h2>
 <table id="mainttable">
   <thead><tr>
-    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="overwritten" title="Entries erased at store time since the previous maintenance because the same inputs produced new outputs (rebuild churn). Entries added minus overwritten is roughly the net entry growth">Overwritten</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
+    <th class="num sort" data-key="agoMs" title="When the maintenance ran">When</th><th class="num sort" data-key="bucket" title="Bucket the maintenance ran on (each bucket maintains independently)">Bucket</th><th class="num sort" data-key="durationMs" title="How long the maintenance took">Duration</th><th class="num sort" data-key="entriesAdded" title="Cache entries stored to the bucket since its previous maintenance">Entries added</th><th class="num sort" data-key="overwritten" title="Entries erased at store time since the previous maintenance because the same inputs produced new outputs (rebuild churn). Entries added minus overwritten is roughly the net entry growth">Overwritten</th><th class="num sort" data-key="addedBytes" title="Output cas bytes (compressed) published to the bucket since its previous maintenance - storage pressure caused by this bucket's stores">Added bytes</th><th class="num sort" data-key="deletedCas" title="Cas files deleted (expired, orphaned or over capacity)">Deleted cas</th><th class="num sort" data-key="deletedEntries" title="Cache entries removed">Deleted entries</th><th class="num sort" data-key="expired" title="Cache entries found older than the expiration setting">Expired</th>
     <th class="num sort" data-key="casCount" title="Total cas files (and bytes) after the run">Cas files</th><th class="num sort" data-key="entries" title="Cache entries left in the bucket after the run">Entries</th><th class="num sort" data-key="oldestMs" title="Age of the oldest cache entry (creation time) in the bucket">Oldest</th><th class="num sort" data-key="unusedMs" title="Longest time a cache entry in the bucket has been unused">Unused</th>
   </tr></thead>
   <tbody></tbody>
@@ -137,7 +137,7 @@ R"UBAHTML(<h2>Throughput</h2>
   <thead><tr>
     <th class="chk"><input type="checkbox" id="bucketsall"></th>
     <th class="num sort" data-key="index" title="Bucket number used in the server log (&quot;Bucket 6&quot;)">#</th><th class="num sort" data-key="id" title="Bucket id. The part in parentheses is the client bucket id as it appears in UBT logs (&quot;Cache bucket N used&quot;); high bits are client config flags (case sensitivity, roots, bucket version)">Id</th><th class="num sort" data-key="version" title="Path table format version">Version</th><th class="num sort" data-key="keys" title="Unique cache keys - one per cached command line">Keys</th><th class="num sort" data-key="entries" title="Cache entries - a key can hold several entries with different inputs">Entries</th><th class="num sort" data-key="entrySize" title="Total bytes of cache entry data">Entry size</th>
-    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance (buckets maintain independently when they reach zero active clients)">Last maintenance</th><th class="num sort" data-key="expirationS" title="Effective expiration used by the last maintenance run. Lower than the configured expiration when the bucket's caskey table is overflowing and maintenance had to expire more to shrink it - a signal the bucket should be split or its max table size raised">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th></th><th></th><th></th>
+    <th class="num sort" data-key="pathCount" title="File paths referenced by the bucket">Paths</th><th class="num sort" data-key="pathSize" title="Byte size of the path table">Path table</th><th class="num sort" data-key="keyCount" title="Cas keys referenced by the bucket">Cas keys</th><th class="num sort" data-key="keySize" title="Byte size of the cas key table">Key table</th><th class="num sort" data-key="lastUsedMs" title="Last time any entry in the bucket was hit or created">Last used</th><th class="num sort" data-key="lastMaintenanceMs" title="Last time this bucket ran maintenance (buckets maintain independently when they reach zero active clients)">Last maintenance</th><th class="num sort" data-key="expirationS" title="Effective expiration used by the last maintenance run. Lower than the configured expiration when the bucket's caskey table is overflowing and maintenance had to expire more to shrink it - a signal the bucket should be split or its max table size raised">Expiration</th><th class="num sort" data-key="used" title="Connected clients currently using the bucket">Active clients</th><th class="num sort" data-key="lastClient" title="Id of the last client that touched the bucket - cross reference with the clients table to see what builds populate it">Last client</th><th class="num sort" data-key="storedBytes" title="Output cas bytes (compressed) published to this bucket since boot - which buckets drive storage growth">Uploaded</th><th class="num sort" data-key="largestEntryBytes" title="Largest single cache entry (sum of its output cas bytes) stored since boot">Largest store</th><th></th><th></th><th></th>
   </tr></thead>
   <tbody></tbody>
 </table>
@@ -389,6 +389,7 @@ function renderClients(clients) {
   lastClients = clients;
   for (const c of clients) {
     c.hitRate = c.fetchCount ? c.hitCount / c.fetchCount : -1;
+    c.bytesPerStore = c.storeCount ? c.recvBytes / c.storeCount : -1;
     c.wndLimPct = c.busyUs ? c.rwndLimitedUs / c.busyUs : -1;
     c.bufLimPct = c.busyUs ? c.sndbufLimitedUs / c.busyUs : -1;
   }
@@ -413,6 +414,7 @@ function renderClients(clients) {
       fmtCount(c.fetchCount), fmtCount(c.hitCount),
       c.fetchCount ? Math.round(100 * c.hitCount / c.fetchCount) + '%' : '—',
       fmtCount(c.storeCount), fmtBytes(c.sentBytes), fmtBytes(c.recvBytes),
+      c.bytesPerStore < 0 ? '—' : fmtBytes(c.bytesPerStore),
       c.rttUs === undefined ? '—' : (c.rttUs / 1000).toFixed(1) + ' ms',
       c.mss === undefined ? '—' : c.mss,
       c.wndLimPct < 0 ? '—' : Math.round(100 * c.wndLimPct) + '%',
@@ -441,8 +443,8 @@ function renderClients(clients) {
     appendCells(tr, [
       ['num', vals[2]], ['', vals[3]], ['num', vals[4]], ['num', vals[5]], ['num', vals[6]],
       ['num', vals[7]], ['num', vals[8]], ['num', vals[9]], ['num', vals[10]], ['num', vals[11]], ['num', vals[12]],
-      ['num', vals[13]], ['num', vals[14]], ['num', vals[15]], ['num', vals[16]], ['', vals[17]], ['num', vals[18]],
-      ['', vals[19]]
+      ['num', vals[13]], ['num', vals[14]], ['num', vals[15]], ['num', vals[16]], ['num', vals[17]], ['', vals[18]],
+      ['num', vals[19]], ['', vals[20]]
     ]);
     if (c.active)
       appendButton(tr, 'Disconnect', () => action('/api/client/disconnect?' + c.id, 'Disconnect client ' + c.id + ' (' + (c.hint || 'no hint') + ')?'));
@@ -451,7 +453,7 @@ function renderClients(clients) {
     tbody.appendChild(tr);
 
     const key = c.id + (c.active ? 'a' : 'o');
-    flashChanged(tr, vals, prevClientVals.get(key), new Set([4, 5, 13]), 1); // session/disconnected/rtt change every poll
+    flashChanged(tr, vals, prevClientVals.get(key), new Set([4, 5, 14]), 1); // session/disconnected/rtt change every poll
     newPrev.set(key, vals);
   }
   prevClientVals = newPrev;
@@ -517,12 +519,14 @@ R"UBAHTML(function renderBuckets(buckets) {
     const vals = [
       b.index, b.id + ' (' + (Number(b.id) % 4294967296) + ')', b.version, fmtCount(b.keys), fmtCount(b.entries), fmtBytes(b.entrySize),
       fmtCount(b.pathCount), fmtBytes(b.pathSize), fmtCount(b.keyCount), fmtBytes(b.keySize),
-      fmtDur(b.lastUsedMs) + ' ago', lastMaint, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, b.lastClient || '—'
+      fmtDur(b.lastUsedMs) + ' ago', lastMaint, b.expirationS ? fmtDur(b.expirationS * 1000) : '—', b.used, b.lastClient || '—',
+      fmtBytes(b.storedBytes || 0), fmtBytes(b.largestEntryBytes || 0)
     ];
     appendCells(tr, [
       ['num', vals[0]], ['num', vals[1]], ['num', vals[2]], ['num', vals[3]], ['num', vals[4]],
       ['num', vals[5]], ['num', vals[6]], ['num', vals[7]], ['num', vals[8]], ['num', vals[9]],
-      ['num', vals[10]], ['num', vals[11]], ['num', vals[12]], ['num', vals[13]], ['num', vals[14]]
+      ['num', vals[10]], ['num', vals[11]], ['num', vals[12]], ['num', vals[13]], ['num', vals[14]],
+      ['num', vals[15]], ['num', vals[16]]
     ]);
     if (expirationReduced) tr.cells[13].style.color = 'var(--warning)'; // cell 0 is the checkbox
     if (b.inMaintenance) tr.style.opacity = '0.6';
@@ -773,7 +777,7 @@ function renderMaintenance(rows) {
     const tr = document.createElement('tr');
     const vals = [
       fmtWhen(m.agoMs), m.bucket !== undefined ? m.bucket : 'all', m.durationMs < 1000 ? m.durationMs + 'ms' : fmtDur(m.durationMs),
-      fmtCount(m.entriesAdded), fmtCount(m.overwritten || 0), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
+      fmtCount(m.entriesAdded), fmtCount(m.overwritten || 0), fmtBytes(m.addedBytes || 0), fmtCount(m.deletedCas), fmtCount(m.deletedEntries), fmtCount(m.expired),
       fmtCount(m.casCount) + ' (' + fmtBytes(m.casTotalBytes) + ')', fmtCount(m.entries),
       m.oldestMs ? fmtDur(m.oldestMs) : '—', m.unusedMs ? fmtDur(m.unusedMs) : '—'
     ];

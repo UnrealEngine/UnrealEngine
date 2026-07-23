@@ -2114,7 +2114,7 @@ namespace uba
 		return casEntry.verified && casEntry.exists && !casEntry.dropped;
 	}
 
-	bool StorageImpl::AddCacheRef(const CasKey& casKey)
+	bool StorageImpl::AddCacheRef(const CasKey& casKey, u64* outSize)
 	{
 		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
 		auto findIt = m_casLookup.find(casKey);
@@ -2127,6 +2127,8 @@ namespace uba
 		if (casEntry.dropped || (casEntry.verified && !casEntry.exists))
 			return false;
 		++casEntry.cacheRefCount;
+		if (outSize)
+			*outSize = casEntry.size;
 		return true;
 	}
 

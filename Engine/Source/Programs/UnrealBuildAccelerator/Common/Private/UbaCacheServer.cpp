@@ -3,6 +3,7 @@
 #include "UbaCacheServer.h"
 #include "UbaCacheBucket.h"
 #include "UbaCompactTables.h"
+#include "UbaConfig.h"
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaFileAccessor.h"
@@ -250,6 +251,15 @@ namespace uba
 
 	void CacheServerCreateInfo::Apply(Config& config)
 	{
+		const ConfigTable* tablePtr = config.GetTable(TC("CacheServer"));
+		if (!tablePtr)
+			return;
+		const ConfigTable& table = *tablePtr;
+		table.GetValueAsU64(expirationTimeSeconds, TC("ExpirationTimeSeconds"));
+		table.GetValueAsU64(bucketMaintenanceIntervalSeconds, TC("BucketMaintenanceIntervalSeconds"));
+		table.GetValueAsBytes(lowDiskEvictionLimit, TC("LowDiskEvictionLimit"));
+		table.GetValueAsBytes(maintenanceReserveSize, TC("MaintenanceReserveSize"));
+		table.GetValueAsBytes(bucketCasTableMaxSize, TC("BucketCasTableMaxSize"));
 	}
 
 	CacheServer::CacheServer(const CacheServerCreateInfo& info)
@@ -823,14 +833,17 @@ namespace uba
 	{
 		// All outputs must be referencable; an entry with a missing output cas can never serve a fetch
 		Vector<u32> takenOutputs;
+		u64 outputCasBytes = 0;
 		BinaryReader outputsReader(entry.outputCasKeyOffsets);
 		while (outputsReader.GetLeft())
 		{
 			u32 casKeyOffset = u32(outputsReader.Read7BitEncoded());
 			CasKey casKey = GetNormalizedCasKey(bucket, casKeyOffset);
-			if (m_storage.AddCacheRef(casKey))
+			u64 casSize = 0;
+			if (m_storage.AddCacheRef(casKey, &casSize))
 			{
 				takenOutputs.push_back(casKeyOffset);
+				outputCasBytes += casSize;
 				continue;
 			}
 			m_logger.Info(TC("Client %u cache entry dropped because output cas %s disappeared before entry was published"), clientId, CasKeyString(casKey).str);
@@ -887,6 +900,13 @@ namespace uba
 
 		entry.inputCasRefs.resize(refWriter.GetPosition());
 		memcpy(entry.inputCasRefs.data(), refWriter.GetData(), refWriter.GetPosition());
+
+		// Usage stats for the web page: how many cas bytes this bucket's stores bring in and the largest single entry
+		bucket.storedCasBytes += outputCasBytes;
+		bucket.storedCasBytesSinceMaintenance += outputCasBytes;
+		u64 prevLargest = bucket.largestEntryCasBytes.load();
+		while (outputCasBytes > prevLargest && !bucket.largestEntryCasBytes.compare_exchange_weak(prevLargest, outputCasBytes));
+
 		return true;
 	}
 
@@ -952,7 +972,7 @@ namespace uba
 		return false;
 	}
 
-	void CacheServer::QueueBucketMaintenance(Bucket& bucket)
+	void CacheServer::QueueBucketMaintenance(Bucket& bucket, bool highPriority)
 	{
 		if (bucket.maintenanceQueued.exchange(true))
 			return;
@@ -960,7 +980,7 @@ namespace uba
 			{
 				auto queuedGuard = MakeGuard([&]() { bucket.maintenanceQueued = false; });
 				RunBucketMaintenance(bucket, true, false);
-			}, 1, TC("BucketMaintenance"));
+			}, 1, TC("BucketMaintenance"), ColorWork, highPriority ? WorkPriority_High : WorkPriority_Normal);
 	}
 
 	// Safe to run while clients are using the bucket: the delete pass takes the same per-cache-key locks as
@@ -971,17 +991,20 @@ namespace uba
 	{
 		if (bucket.isRunningMaintenance.exchange(true))
 			return true;
-		bucket.forceMaintenance = false;
+		bool wasForced = bucket.forceMaintenance.exchange(false);
 		++m_bucketsInMaintenance;
 		auto runningGuard = MakeGuard([&]() { bucket.isRunningMaintenance = false; --m_bucketsInMaintenance; });
 
+		bool exclusive = false;
+		auto exclusiveGuard = MakeGuard([&]() { if (exclusive) bucket.activeUseLock.Leave(); });
+
 		u64 startTime = GetTime();
-		m_lastMaintenance = startTime;
 
 		u32 addsSinceMaintenance = bucket.addsSinceMaintenance;
 		bucket.addsSinceMaintenance = 0;
 		u32 overwrittenSinceMaintenance = bucket.overwrittenSinceMaintenance;
 		bucket.overwrittenSinceMaintenance = 0;
+		u64 storedCasBytesSinceMaintenance = bucket.storedCasBytesSinceMaintenance.exchange(0); // zero when adds are zero, so safe to reset before the early-out
 
 		// Consume cas keys force-deleted (capacity eviction / bad cas) since this bucket's last maintenance
 		Vector<CasKey> pendingDeletedCas;
@@ -991,7 +1014,40 @@ namespace uba
 			bucket.forceDeletedCursor = m_forceDeletedCas.size();
 		}
 
+		// Keep only keys whose cas is actually gone (a re-stored cas is valid again since content-addressed),
+		// then probe (one hash lookup per key) whether any key maps into this bucket at all. During eviction
+		// every wave pokes every bucket but most keys don't map into most buckets
+		bool foundDeletedCasKey = false;
+		{
+			u64 kept = 0;
+			for (auto& cas : pendingDeletedCas)
+			{
+				if (m_storage.CasEntryExists(cas))
+					continue;
+				pendingDeletedCas[kept++] = cas;
+				if (!foundDeletedCasKey)
+					bucket.m_casKeyTable.TraverseOffsets(cas, [&](u32) { foundDeletedCasKey = true; });
+			}
+			pendingDeletedCas.resize(kept);
+		}
+
 		u64 now = GetSystemTimeAsFileTime();
+
+		// Nothing to do? Return before allocating the maintenance context - no scan, no history row, no last-maintenance stamp
+		u64 idleLastUseTimeLimit = 0;
+		if (m_expirationTimeSeconds)
+		{
+			u64 secondsSinceCreation = GetFileTimeAsSeconds(now - m_creationTime);
+			if (secondsSinceCreation > m_expirationTimeSeconds)
+				idleLastUseTimeLimit = GetSecondsAsFileTime(secondsSinceCreation - m_expirationTimeSeconds);
+		}
+		if (!wasForced && !forceAllSteps && !foundDeletedCasKey
+			&& !addsSinceMaintenance && !overwrittenSinceMaintenance && !bucket.hasDeletedEntries
+			&& (!idleLastUseTimeLimit || (bucket.oldestUsedTime && bucket.oldestUsedTime >= idleLastUseTimeLimit))
+			&& (!m_bucketCasTableMaxSize || bucket.m_casKeyTable.GetSize() < m_bucketCasTableMaxSize))
+			return true;
+
+		m_lastMaintenance = startTime;
 
 		u32 workerCount = m_server.GetWorkerCount();
 		u32 workerCountToUse = workerCount > 0 ? workerCount - 1 : 0;
@@ -1012,14 +1068,11 @@ namespace uba
 		if (!context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, true)) // Try to use large blocks
 			context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
 
-		// Bit table with the caskey offsets that resolve to force-deleted cas keys
-		bool foundDeletedCasKey = false;
+		// Bit table with the caskey offsets that resolve to force-deleted cas keys (pendingDeletedCas already filtered above)
+		foundDeletedCasKey = false;
 		u32 deletedOffsetsCapacity = bucket.m_casKeyTable.GetSize(); // entries stored while the pass runs can reference offsets past this; those are never force-deleted
 		context.deletedOffsets.Init(context.memoryBlock, deletedOffsetsCapacity, TC("DeletedOffsets"));
 		for (auto& cas : pendingDeletedCas)
-		{
-			if (m_storage.CasEntryExists(cas)) // cas was re-stored after eviction; content-addressed, so entries referencing it are valid again
-				continue;
 			bucket.m_casKeyTable.TraverseOffsets(cas, [&](u32 casKeyOffset) // There can be multiple offsets since caskey can be the same but path different
 				{
 					if (casKeyOffset >= deletedOffsetsCapacity) // appended by a concurrent store; refers to live re-stored cas
@@ -1027,7 +1080,6 @@ namespace uba
 					foundDeletedCasKey = true;
 					context.deletedOffsets.Set(casKeyOffset);
 				});
-		}
 
 		Futex zeroRefKeysLock;
 		Vector<CasKey> zeroRefKeys;
@@ -1049,9 +1101,6 @@ namespace uba
 
 		u64 bucketOldest = 0;
 		u32 deleteIteration = 0;
-
-		bool exclusive = false;
-		auto exclusiveGuard = MakeGuard([&]() { if (exclusive) bucket.activeUseLock.Leave(); });
 
 		struct EntryListRef { CasKey key; CacheEntries* entries; };
 		Vector<EntryListRef> entryLists;
@@ -1435,6 +1484,7 @@ namespace uba
 			entry.bucketIndex = bucket.index;
 			entry.entriesAdded = addsSinceMaintenance;
 			entry.overwrittenCount = overwrittenSinceMaintenance;
+			entry.addedCasBytes = storedCasBytesSinceMaintenance;
 			entry.deletedCasCount = deletedCasCount.load();
 			entry.deletedEntryCount = deleteEntryCount.load();
 			entry.expiredEntryCount = expiredEntryCount.load();
@@ -1508,8 +1558,10 @@ namespace uba
 					bytesToEvict = Max(bytesToEvict, Min(m_lowDiskEvictionLimit - diskFreeBytes, casTotalBytes));
 			}
 
-			if (bytesToEvict)
+			if (bytesToEvict && now > m_nextEvictionTime)
 			{
+				m_nextEvictionTime = now + MsToTime(10*1000); // wave cadence; every wave pokes every bucket so don't evict every poll
+
 				// Files are deleted immediately (also for entry-referenced cas - the refs orphan and release as no-ops),
 				// so capacity is enforced even while the referencing buckets are busy. The broadcast only drives the
 				// entry cleanup at each bucket's next maintenance. Deleted entries leave the lru so no key repeats;
@@ -1575,7 +1627,11 @@ namespace uba
 
 		if (!force && !m_shouldWipe && !hasPendingBucketDeletes)
 		{
-			// Normal operation: sweep buckets and queue maintenance for the idle ones past thresholds
+			// Normal operation. Buckets going from connections to zero with changes are prioritized and queued
+			// directly in OnDisconnected; the sweep spreads everything else out (broadcast consumption, expiry,
+			// live passes on busy buckets) by queueing at most one bucket per poll, round-robin by bucket index
+			Bucket* sweepCandidate = nullptr;
+			u32 sweepCandidateDistance = ~0u;
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
@@ -1584,18 +1640,23 @@ namespace uba
 					continue;
 				if (!BucketNeedsMaintenance(bucket, nowFileTime))
 					continue;
-				if (bucket.activeUseCount == 0)
+				bool canRun = bucket.activeUseCount == 0;
+				if (!canRun)
 				{
-					QueueBucketMaintenance(bucket);
-					continue;
+					// Bucket in use (clients hold their bucket registration for the whole session even when idle in it).
+					// The lock-free delete pass can run anyway, paced by the interval; compaction waits for an idle moment
+					u64 lastMaintenance = bucket.lastMaintenanceTime;
+					u64 secondsSinceMaintenance = lastMaintenance ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastMaintenance)) : ~0ull;
+					canRun = secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds;
 				}
-				// Bucket in use (clients hold their bucket registration for the whole session even when idle in it).
-				// Run the lock-free delete pass anyway, paced by the interval; compaction waits for an idle moment
-				u64 lastMaintenance = bucket.lastMaintenanceTime;
-				u64 secondsSinceMaintenance = lastMaintenance ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastMaintenance)) : ~0ull;
-				if (secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds)
+				if (canRun)
 				{
-					QueueBucketMaintenance(bucket);
+					u32 distance = bucket.index - m_lastSweepBucketIndex - 1; // u32 wrap makes this round-robin
+					if (distance < sweepCandidateDistance)
+					{
+						sweepCandidate = &bucket;
+						sweepCandidateDistance = distance;
+					}
 					continue;
 				}
 				// Overflowing bucket that never reaches zero clients would starve; kick its clients so maintenance can run
@@ -1611,6 +1672,11 @@ namespace uba
 					for (u32 clientId : toDisconnect)
 						m_server.DisconnectClient(clientId, TC("Kicked by bucket maintenance"));
 				}
+			}
+			if (sweepCandidate)
+			{
+				m_lastSweepBucketIndex = sweepCandidate->index;
+				QueueBucketMaintenance(*sweepCandidate);
 			}
 			// Trim the force-deleted list once every bucket has consumed it (still under m_bucketsLock; same lock order as BucketNeedsMaintenance)
 			{
@@ -2699,7 +2765,7 @@ namespace uba
 			if (count)
 				continue;
 			if (BucketNeedsMaintenance(*bucket, nowFileTime))
-				QueueBucketMaintenance(*bucket);
+				QueueBucketMaintenance(*bucket, true); // high priority - hot buckets rarely reach zero clients so don't let the idle window slip away behind other work
 		}
 		u64 activeCount = m_connections.size();
 		log.Appendf(TC(" after %s (%llu active)."), TimeToText(GetTime() - c.connectTime).str, activeCount);
@@ -3264,6 +3330,8 @@ namespace uba
 			u64 lastUsedAgoMs = 0;
 			u64 lastMaintenanceAgoMs = 0;
 			u64 lastExpirationSeconds = 0;
+			u64 storedCasBytes = 0;
+			u64 largestEntryCasBytes = 0;
 			u32 used = 0;
 			u32 lastClientId = 0;
 			bool inMaintenance = false;
@@ -3290,6 +3358,8 @@ namespace uba
 			snap.lastClientId = bucket.lastClientId;
 			snap.lastMaintenanceAgoMs = agoMs(bucket.lastMaintenanceTime);
 			snap.lastExpirationSeconds = bucket.lastExpirationSeconds;
+			snap.storedCasBytes = bucket.storedCasBytes;
+			snap.largestEntryCasBytes = bucket.largestEntryCasBytes;
 			if (bucket.isRunningMaintenance) // tables may be mid-swap; only stable fields for this row
 			{
 				snap.inMaintenance = true;
@@ -3325,7 +3395,7 @@ namespace uba
 			AppendJson(out, "%s{\"id\":\"%llu\",\"index\":%u,\"version\":%u,\"keys\":%llu,\"entries\":%llu,\"entrySize\":%llu", isFirst ? "" : ",", (unsigned long long)snap.id, snap.index, snap.version, (unsigned long long)snap.keys, (unsigned long long)snap.entries, (unsigned long long)snap.entrySize);
 			AppendJson(out, ",\"pathCount\":%llu,\"pathSize\":%llu,\"keyCount\":%llu,\"keySize\":%llu,\"lastUsedMs\":%llu,\"used\":%u",
 				(unsigned long long)snap.pathCount, (unsigned long long)snap.pathSize, (unsigned long long)snap.keyCount, (unsigned long long)snap.keySize, (unsigned long long)snap.lastUsedAgoMs, snap.used);
-			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, snap.inMaintenance ? "true" : "false");
+			AppendJson(out, ",\"lastMaintenanceMs\":%llu,\"expirationS\":%llu,\"lastClient\":%u,\"storedBytes\":%llu,\"largestEntryBytes\":%llu,\"inMaintenance\":%s}", (unsigned long long)snap.lastMaintenanceAgoMs, (unsigned long long)snap.lastExpirationSeconds, snap.lastClientId, (unsigned long long)snap.storedCasBytes, (unsigned long long)snap.largestEntryCasBytes, snap.inMaintenance ? "true" : "false");
 			isFirst = false;
 		}
 		AppendJson(out, "]}");
@@ -3342,7 +3412,7 @@ namespace uba
 		{
 			if (count == maxCount)
 				break;
-			AppendJson(out, "%s{\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u,\"overwritten\":%u", count ? "," : "", (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded, entry.overwrittenCount);
+			AppendJson(out, "%s{\"agoMs\":%llu,\"durationMs\":%llu,\"entriesAdded\":%u,\"overwritten\":%u,\"addedBytes\":%llu", count ? "," : "", (unsigned long long)TimeToMs(now - entry.startTime), (unsigned long long)entry.durationMs, entry.entriesAdded, entry.overwrittenCount, (unsigned long long)entry.addedCasBytes);
 			if (entry.bucketIndex != ~0u)
 				AppendJson(out, ",\"bucket\":%u,\"bucketId\":\"%llu\"", entry.bucketIndex, (unsigned long long)entry.bucketId);
 			AppendJson(out, ",\"deletedCas\":%llu,\"deletedEntries\":%llu,\"expired\":%llu,\"casCount\":%llu,\"casTotalBytes\":%llu,\"entries\":%llu,\"oldestMs\":%llu,\"unusedMs\":%llu}",

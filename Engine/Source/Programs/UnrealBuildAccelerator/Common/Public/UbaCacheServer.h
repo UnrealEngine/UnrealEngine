@@ -93,7 +93,7 @@ namespace uba
 
 		bool RunMaintenanceInternal(const Function<bool()>& shouldExit, bool allowSave);
 		bool RunBucketMaintenance(Bucket& bucket, bool allowSave, bool forceAllSteps);
-		void QueueBucketMaintenance(Bucket& bucket);
+		void QueueBucketMaintenance(Bucket& bucket, bool highPriority = false);
 		bool BucketNeedsMaintenance(Bucket& bucket, u64 nowFileTime);
 		void RebuildBucketCasRefs(Bucket& bucket); // Parallel refcount rebuild after bucket deserialize
 		CasKey GetNormalizedCasKey(Bucket& bucket, u32 casKeyOffset);
@@ -161,6 +161,7 @@ namespace uba
 			u32 bucketIndex = ~0u;
 			u32 entriesAdded = 0;
 			u32 overwrittenCount = 0;
+			u64 addedCasBytes = 0;
 			u64 deletedCasCount = 0;
 			u64 deletedEntryCount = 0;
 			u64 expiredEntryCount = 0;
@@ -197,6 +198,8 @@ namespace uba
 
 		UnorderedSet<CasKey> m_zeroRefCasCandidates; // two-sweep gc of unreferenced cas; only touched by service loop
 		u64 m_nextStorageGcTime = 0;
+		u64 m_nextEvictionTime = 0;
+		u32 m_lastSweepBucketIndex = ~0u; // round-robin position for the one-bucket-per-poll sweep
 		u64 m_nextSaveTime = 0;
 		Atomic<u32> m_bucketsInMaintenance;
 

@@ -218,7 +218,7 @@ namespace uba
 		bool HasBeenSeen(const CasKey& casKey);
 		void ReleaseCasEntry(CasEntry& casEntry, bool dropIfZero);
 		void ReleaseCasEntryNoLock(CasEntry& casEntry, bool dropIfZero);
-		bool AddCacheRef(const CasKey& casKey);
+		bool AddCacheRef(const CasKey& casKey, u64* outSize = nullptr); // outSize returns the stored (compressed) size of the cas
 		bool ReleaseCacheRef(const CasKey& casKey);
 		bool AddCacheRefNoLock(const CasKey& casKey); // Requires m_casLookupLock held and no concurrent DropCasFile - only safe during load
 		bool ReleaseCacheRefNoLock(const CasKey& casKey);
