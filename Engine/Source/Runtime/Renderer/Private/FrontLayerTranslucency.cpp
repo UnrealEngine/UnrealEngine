@@ -14,6 +14,7 @@
 #include "Lumen/RayTracedTranslucency.h"
 #include "TextureFallbacksRDG.h"
 #include "SceneViewState.h"
+#include "Substrate/Substrate.h"
 
 DECLARE_GPU_DRAWCALL_STAT(FrontLayerTranslucencyGBuffer);
 
@@ -399,6 +400,7 @@ REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(FrontLayerTranslucencyGBufferPass, C
 
 BEGIN_SHADER_PARAMETER_STRUCT(FFrontLayerTranslucencyGBufferPassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFrontLayerTranslucencyGBufferPassUniformParameters, GBufferPass)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
 	RENDER_TARGET_BINDING_SLOTS()
@@ -542,6 +544,8 @@ void RenderFrontLayerTranslucencyGBuffer(
 	View.BeginRenderView();
 
 	FFrontLayerTranslucencyGBufferPassParameters* PassParameters = GraphBuilder.AllocParameters<FFrontLayerTranslucencyGBufferPassParameters>();
+
+	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(FrontLayerTranslucencyData.GBufferA, ERenderTargetLoadAction::ELoad, 0);
 	if (bMegaLightsSupported)
