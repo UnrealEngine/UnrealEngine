@@ -43,7 +43,7 @@ public:
 		// (uniform-correct for local-space emitters).
 		if (!(PX && PY && PZ && NX && NY && NZ))
 		{
-			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, PX, NX, PY, NY, PZ, NZ);
+			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, PX, NX, PY, NY, PZ, NZ);
 			if (!Emitter->GetLocalSpace())
 			{
 				Emitter->LogWithTitle(
@@ -63,14 +63,14 @@ public:
 
 		if (Module->Velocity)
 		{
-			UCascadeConvScriptContext* AddVelocityScript = Emitter->FindOrAddModuleScript(
+			UCascadeConvScriptContext* AddVelocityScript = Emitter->AddUniqueModuleScript(
 				TEXT("AddSphereVelocity"),
 				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocity), FCascadeConvScriptVersion(1, 2)),
 				ECascadeConvScriptExecutionCategory::ParticleSpawn);
 
 			// Radial velocity = FixShapeVector: (ShapeVector - Offset), removing the (shared) StartLocation offset baked
 			// into the shape vector. Transformed into simulation space below (VelocityScale applied first).
-			UCascadeConvScriptInput* VelocityInput = CascadeConvShapeLocation::BuildRadialVelocityVector(Offset.VelocityOffset, Emitter->GetLocalSpace());
+			UCascadeConvScriptInput* VelocityInput = CascadeConvShapeLocation::BuildRadialVelocityVector(ShapeScript, Offset.VelocityOffset, Emitter->GetLocalSpace());
 
 			// Cascade scales the radial velocity by VelocityScale (default 1.0), so only skip the multiply when it is the
 			// identity 1.0 — a scale of 0.0 must still apply (it zeroes the velocity).

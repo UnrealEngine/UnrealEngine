@@ -318,6 +318,22 @@ bool UCascadeConvScriptContext::SetParameter(FString ParameterName, UCascadeConv
 	return true;
 }
 
+void UCascadeConvScriptContext::SetModuleName(FName InModuleName)
+{
+	ModuleName = InModuleName.GetPlainNameString();
+	if (InModuleName.GetNumber() != NAME_NO_NUMBER_INTERNAL)
+	{
+		ModuleName.Appendf(TEXT("%03i"), NAME_INTERNAL_TO_EXTERNAL(InModuleName.GetNumber()));
+	}
+}
+
+FString UCascadeConvScriptContext::MakeModuleOutputParameter(const TCHAR* Context, const TCHAR* Parameter) const
+{
+	check(Context);
+	check(Parameter);
+	return FString::Printf(TEXT("%s.%s.%s"), Context, *ModuleName, Parameter);
+}
+
 const UNiagaraClipboardFunctionInput* UCascadeConvScriptContext::ExtractFunctionInput(const FString& InputName)
 {
 	const FName Name(*InputName);
@@ -349,6 +365,18 @@ void UCascadeConvEmitterContext::Cleanup()
 	RendererNameToStagedRendererPropertiesMap.Empty();
 }
 
+
+UCascadeConvScriptContext* UCascadeConvEmitterContext::AddUniqueModuleScript(FString ScriptNameString, FCascadeConvCreateScriptContextArgs CreateScriptContextArgs, ECascadeConvScriptExecutionCategory ModuleScriptExecutionCategory)
+{
+	const int32 InstanceIndex = NextModuleInstanceIndex(ScriptNameString);
+	if ( InstanceIndex > 0 )
+	{
+		ScriptNameString = FString::Printf(TEXT("%s_%d"), *ScriptNameString, InstanceIndex);
+	}
+
+	return PrivateFindOrAddModuleScript(ScriptNameString, CreateScriptContextArgs, FCascadeConvStackEntryID(ModuleScriptExecutionCategory));
+}
+
 UCascadeConvScriptContext* UCascadeConvEmitterContext::FindOrAddModuleScript(FString ScriptNameString, FCascadeConvCreateScriptContextArgs CreateScriptContextArgs, ECascadeConvScriptExecutionCategory ModuleScriptExecutionCategory)
 {
 	return PrivateFindOrAddModuleScript(ScriptNameString, CreateScriptContextArgs, FCascadeConvStackEntryID(ModuleScriptExecutionCategory));
@@ -369,6 +397,7 @@ UCascadeConvScriptContext* UCascadeConvEmitterContext::PrivateFindOrAddModuleScr
 	}
 
 	UCascadeConvScriptContext* ScriptContext = CascadeConv::CreateScriptContext(CreateScriptContextArgs);
+	ScriptContext->SetModuleName(ScriptName);
 	StackEntryAddActions.Emplace(ScriptContext, StackEntryID, ScriptName);
 	return ScriptContext;
 }

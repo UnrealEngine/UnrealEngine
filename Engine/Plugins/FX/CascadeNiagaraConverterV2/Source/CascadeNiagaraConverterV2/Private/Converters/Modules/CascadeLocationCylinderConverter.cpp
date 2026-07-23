@@ -57,7 +57,7 @@ public:
 		// Fold the shape vector into the requested octant instead (uniform-correct for local-space emitters).
 		if (!(PX && PY && PZ && NX && NY && NZ))
 		{
-			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, PX, NX, PY, NY, PZ, NZ);
+			CascadeConvShapeLocation::ApplyAxisRestrictionFold(Emitter, ShapeScript, PX, NX, PY, NY, PZ, NZ);
 			if (!Emitter->GetLocalSpace())
 			{
 				Emitter->LogWithTitle(
@@ -79,14 +79,14 @@ public:
 
 		if (Module->Velocity)
 		{
-			UCascadeConvScriptContext* AddVelocityScript = Emitter->FindOrAddModuleScript(
+			UCascadeConvScriptContext* AddVelocityScript = Emitter->AddUniqueModuleScript(
 				TEXT("AddCylinderVelocity"),
 				FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_AddVelocity), FCascadeConvScriptVersion(1, 2)),
 				ECascadeConvScriptExecutionCategory::ParticleSpawn);
 
 			// Radial velocity = FixShapeVector: (ShapeVector - Offset), removing the (shared) StartLocation offset baked
 			// into the shape vector. Transformed into simulation space below (up-axis mask/VelocityScale applied first).
-			UCascadeConvScriptInput* VelocityInput = CascadeConvShapeLocation::BuildRadialVelocityVector(Offset.VelocityOffset, Emitter->GetLocalSpace());
+			UCascadeConvScriptInput* VelocityInput = CascadeConvShapeLocation::BuildRadialVelocityVector(ShapeScript, Offset.VelocityOffset, Emitter->GetLocalSpace());
 
 			// Radial velocity zeroes the component along the cylinder's up axis (applied to the sim-space vector, matching
 			// the old converter which masked the FixShapeVector output).

@@ -24,7 +24,7 @@ namespace CascadeConvShapeLocation
 	 * exact for local-space emitters, since the shape vector is in simulation space aligned with the emitter's axes.
 	 * Shared by the sphere and cylinder location converters. Call after the ShapeLocation module is configured.
 	 */
-	void ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
+	void ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ);
 
 	/**
 	 * Build the radial-velocity base vector from Particles.ShapeLocation.ShapeVector, emulating the old converter's
@@ -34,7 +34,7 @@ namespace CascadeConvShapeLocation
 	 * mask and VelocityScale) to it, matching the old converter. OffsetInput is the same StartLocation offset fed to the
 	 * ShapeLocation module; pass null when there is no offset, in which case ShapeVector is returned unchanged.
 	 */
-	UCascadeConvScriptInput* BuildRadialVelocityVector(UCascadeConvScriptInput* OffsetInput, bool bLocalSpace);
+	UCascadeConvScriptInput* BuildRadialVelocityVector(UCascadeConvScriptContext* ShapeScript, UCascadeConvScriptInput* OffsetInput, bool bLocalSpace);
 
 	/** The prepared StartLocation offset inputs: one to feed the shape module, one for the velocity fix. Both null = no offset. */
 	struct FShapeOffset

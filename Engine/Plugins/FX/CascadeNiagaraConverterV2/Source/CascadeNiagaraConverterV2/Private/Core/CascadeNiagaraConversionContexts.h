@@ -64,6 +64,11 @@ public:
 	void SetModuleEnabled(bool bInModuleEnabled) { bModuleEnabled = bInModuleEnabled; }
 	bool GetModuleEnabled() const { return bModuleEnabled; }
 
+	void SetModuleName(FName InModuleName);
+	const FString& GetModuleName() const { return ModuleName; }
+
+	FString MakeModuleOutputParameter(const TCHAR* Context, const TCHAR* Parameter) const;
+
 	// When set, this module is pasted at its authored position without dependency fixup, so a chain of stacked
 	// same-type modules keeps its order instead of each being pinned above the previous one.
 	void SetPreserveStackOrder(bool bInPreserveStackOrder) { bPreserveStackOrder = bInPreserveStackOrder; }
@@ -89,6 +94,8 @@ private:
 
 	// Map of input variable names to their type defs, for validating inputs that are set.
 	TMap<FString, FNiagaraTypeDefinition> InputNameToTypeDefMap;
+
+	FString ModuleName;
 
 	bool bModuleEnabled = true;
 
@@ -123,6 +130,9 @@ class UCascadeConvEmitterContext : public UObject
 
 public:
 	void Cleanup();
+
+	/** Adds a module script to the conversion script as a uniquily named module. */
+	UCascadeConvScriptContext* AddUniqueModuleScript(FString ScriptNameString, FCascadeConvCreateScriptContextArgs CreateScriptContextArgs, ECascadeConvScriptExecutionCategory ModuleScriptExecutionCategory);
 
 	/** Find or add a module script conversion context by name. Created from the asset data if not already staged. */
 	UCascadeConvScriptContext* FindOrAddModuleScript(FString ScriptNameString, FCascadeConvCreateScriptContextArgs CreateScriptContextArgs, ECascadeConvScriptExecutionCategory ModuleScriptExecutionCategory);

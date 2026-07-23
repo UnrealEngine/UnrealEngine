@@ -28,11 +28,15 @@ UCascadeConvScriptContext* CascadeConvShapeLocation::AddShapeLocationScript(UCas
 	return ShapeScript;
 }
 
-UCascadeConvScriptInput* CascadeConvShapeLocation::BuildRadialVelocityVector(UCascadeConvScriptInput* OffsetInput, bool bLocalSpace)
+UCascadeConvScriptInput* CascadeConvShapeLocation::BuildRadialVelocityVector(UCascadeConvScriptContext* ShapeScript, UCascadeConvScriptInput* OffsetInput, bool bLocalSpace)
 {
 	using namespace CascadeConv;
 
-	UCascadeConvScriptInput* ShapeVector = CreateScriptInputLinkedParameter(TEXT("Particles.ShapeLocation.ShapeVector"), ECascadeConvScriptInputType::Vec3);
+	check(ShapeScript);
+
+	const FString ShapeVectorName = ShapeScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("ShapeVector"));
+
+	UCascadeConvScriptInput* ShapeVector = CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3);
 	if (OffsetInput == nullptr)
 	{
 		return ShapeVector;
@@ -86,13 +90,12 @@ void CascadeConvShapeLocation::ApplyShapeOffset(UCascadeConvScriptContext* Shape
 	ShapeScript->SetParameter(TEXT("Offset"), Offset.ModuleOffset);
 }
 
-void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
+void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterContext* Emitter, UCascadeConvScriptContext* ShapeScript, bool PX, bool NX, bool PY, bool NY, bool PZ, bool NZ)
 {
 	using namespace CascadeConv;
 
-	// A fresh linked-parameter input per use: SetParameter takes the input's ClipboardFunctionInput into the target
-	// script and mutates it (InputName etc.), so a single instance can't be shared across multiple scripts.
-	auto ShapeVec = []() -> UCascadeConvScriptInput* { return CreateScriptInputLinkedParameter(TEXT("Particles.ShapeLocation.ShapeVector"), ECascadeConvScriptInputType::Vec3); };
+	const FString ShapeVectorName = ShapeScript->MakeModuleOutputParameter(TEXT("Particles"), TEXT("ShapeVector"));
+	auto ShapeVector = [&ShapeVectorName]() { return CreateScriptInputLinkedParameter(ShapeVectorName, ECascadeConvScriptInputType::Vec3); };
 
 	auto KeepAxis = [](bool P, bool N) { return P && N; };
 	auto AbsSign = [](bool P, bool N) -> double { return (P && !N) ? 1.0 : (!P && N) ? -1.0 : 0.0; };
@@ -102,15 +105,15 @@ void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterConte
 
 	// SignPart keeps the components of fully-enabled axes; restricted axes contribute 0 here.
 	UCascadeConvScriptContext* SignPartScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-	SignPartScript->SetParameter(TEXT("A"), ShapeVec());
+	SignPartScript->SetParameter(TEXT("A"), ShapeVector());
 	SignPartScript->SetParameter(TEXT("B"), CreateScriptInputVector(SignMask));
 
 	// |component| for each one-sided axis (0 otherwise), via length((c,0,0)) since there is no componentwise abs DI.
-	auto AbsComponent = [&ShapeVec](const FVector& AxisUnit, bool bNeeded) -> UCascadeConvScriptInput*
+	auto AbsComponent = [&ShapeVector](const FVector& AxisUnit, bool bNeeded) -> UCascadeConvScriptInput*
 	{
 		if (!bNeeded) { return CreateScriptInputFloat(0.0f); }
 		UCascadeConvScriptContext* AxisScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-		AxisScript->SetParameter(TEXT("A"), ShapeVec());
+		AxisScript->SetParameter(TEXT("A"), ShapeVector());
 		AxisScript->SetParameter(TEXT("B"), CreateScriptInputVector(AxisUnit));
 		UCascadeConvScriptContext* LengthScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_VectorLengthSafe)));
 		LengthScript->SetParameter(TEXT("Vector"), CreateScriptInputDynamic(AxisScript, ECascadeConvScriptInputType::Vec3));
@@ -134,7 +137,7 @@ void CascadeConvShapeLocation::ApplyAxisRestrictionFold(UCascadeConvEmitterConte
 
 	// delta = foldedVector - ShapeVector (= foldedVector + ShapeVector * -1).
 	UCascadeConvScriptContext* NegShapeScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyVector)));
-	NegShapeScript->SetParameter(TEXT("A"), ShapeVec());
+	NegShapeScript->SetParameter(TEXT("A"), ShapeVector());
 	NegShapeScript->SetParameter(TEXT("B"), CreateScriptInputVector(FVector(-1.0, -1.0, -1.0)));
 
 	UCascadeConvScriptContext* DeltaScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_AddVector)));
