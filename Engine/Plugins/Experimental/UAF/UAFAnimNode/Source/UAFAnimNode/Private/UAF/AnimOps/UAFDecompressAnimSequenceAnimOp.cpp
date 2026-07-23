@@ -45,7 +45,14 @@ namespace UE::UAF
 	{
 		CurrentTime = Time;
 	}
-
+	
+	void FUAFDecompressAnimSequenceAnimOp::SetSampleState(float InCurrentTime, const FDeltaTimeRecord& InDeltaTimeRecord)
+	{
+		CurrentTime = InCurrentTime;
+		PreviousTime = InDeltaTimeRecord.IsPreviousValid() ? InDeltaTimeRecord.GetPrevious() : CurrentTime;
+		DeltaTimeRecord = InDeltaTimeRecord;
+	}
+	
 	void FUAFDecompressAnimSequenceAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();

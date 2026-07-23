@@ -1,0 +1,465 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
+
+#include "Animation/BlendProfile.h"
+#include "Animation/Skeleton.h"
+#include "Injection/UAFMontageComponent.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "UAF/AnimNodeCore/IUAFTransitionNode.h"
+
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
+#include "UAF/AnimNodes/Montage/UAFAnimNodeMontageTypes.h"
+#include "UAF/AnimNodes/Montage/UAFMontageAdditiveTransitionNode.h"
+#include "UAF/AnimNodes/Montage/UAFMontageBlendTransitionNode.h"
+#include "UAF/AnimNodes/Montage/UAFMontagePlayerNode.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFMontageSlotNode)
+
+namespace UE::UAF
+{
+	
+	FUAFAnimNodePtr FUAFMontageSlotNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
+	{
+		return MakeAnimNode<FUAFMontageSlotNode>(Context, *this);
+	}
+	
+	FUAFMontageSlotNode::FUAFMontageSlotNode(FUAFAnimGraphUpdateContext& Context, const FUAFMontageSlotNodeDesc& InData)
+		: FUAFAnimNode(Context)
+		, Data(InData)
+	{
+		InitializeAs<FUAFMontageSlotNode>(Context);
+		
+		AddChild(nullptr);
+		SetChildAt(SourceChildIndex, CreateInputNode(Context));
+		
+		if (Data.SlotName.IsNone())
+		{
+			UE_LOGFMT(LogAnimation, Warning, "FUAFMontageSlotContainerNode:: No slot name set. Host Object: [{0}]", GetNameSafe(Context.GetHostObject()));
+		}
+	}
+	
+	FUAFAnimNodePtr FUAFMontageSlotNode::CreateInputNode(FUAFAnimGraphUpdateContext& Context) const
+	{
+		if (Data.Input.IsValid())
+		{
+			return Data.Input.Get()->CreateInstance(Context);
+		}
+		
+		return MakeAnimNode<FUAFNullPoseNode>(Context);
+	}
+
+	void FUAFMontageSlotNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
+	{
+		SCOPED_NAMED_EVENT(AnimNode_MontageSlotContainer_PreUpdate, FColor::Red);
+		
+		if (Data.SlotName.IsNone())
+		{
+			return;
+		}
+		
+		// Prune the top-level transition if it completed last update, nested transitions self-prune.
+		PruneTransitions();
+
+		// Update the cached montage data based on the updated montages this frame
+		UpdateMontageData(Context);
+
+		// Create nodes that are required based on the updated montage data
+		UpdateNodeTree(Context);
+	}
+	
+
+	void FUAFMontageSlotNode::PruneTransitions()
+	{
+		if (!bTransitionCompleted || !HasChildren())
+		{
+			return;
+		}
+		
+		bTransitionCompleted = false;
+		if (FUAFAnimNode* CurrentSource = GetChildAt(SourceChildIndex))
+		{
+			const IUAFTransitionNode* Transition = Cast<IUAFTransitionNode>(CurrentSource);
+			IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(CurrentSource);
+			
+			if (MontageTransition == nullptr || Transition == nullptr || !Transition->IsComplete())
+			{
+				return;
+			}
+			
+			const FUAFAnimNodePtr NewSource = (MontageTransition->GetMontageTransitionState() == EUAFMontageTransitionState::BlendCompleteToSource)
+						? MontageTransition->PruneSource()
+						: MontageTransition->PruneTarget();
+					
+			SetChildAt(SourceChildIndex, NewSource);
+		}
+	}
+
+	void FUAFMontageSlotNode::UpdateMontageData(const FUAFAnimGraphUpdateContext& Context)
+	{
+		FUAFAssetInstance* VariablesOwner = Context.GetVariablesOwner();
+		FAnimNextModuleInstance* ModuleInstance = VariablesOwner ? VariablesOwner->GetRootInstance() : nullptr;
+		if (ModuleInstance == nullptr)
+		{
+			TrackedMontageData.Reset();
+			return;
+		}
+	
+		for (FActiveMontageEntry& Active : TrackedMontageData)
+		{
+			Active.bSeenThisUpdate = false;
+		}
+		
+		float TotalMontageWeight = 0.0f;
+		TotalNonAdditiveMontageWeight = 0.0f;
+		bHadActiveEntriesLastFrame = TrackedMontageData.Num() > 0;
+		
+		const FUAFMontageComponent& MontageComponent = ModuleInstance->GetOrAddComponent<FUAFMontageComponent>();
+
+		// If any montage in this slot carries a per-bone blend profile the whole slot blends per-bone.
+		const USkeleton* ProfileSkeleton = nullptr;
+		for (const FUAFMontageEvalData& EvalData : MontageComponent.GetMontageEvalData())
+		{
+			const UAnimMontage* Montage = EvalData.GetMontage();
+			if (Montage != nullptr && Montage->IsValidSlot(Data.SlotName))
+			{
+				if (const UBlendProfile* BlendProfile = EvalData.GetActiveBlendProfile())
+				{
+					if (BlendProfile->GetSkeleton() != nullptr)
+					{
+						ProfileSkeleton = BlendProfile->GetSkeleton();
+						break;
+					}
+				}
+			}
+		}
+		const bool bUsesBlendProfiles = ProfileSkeleton != nullptr;
+		const int32 NumProfileBones = bUsesBlendProfiles ? ProfileSkeleton->GetReferenceSkeleton().GetNum() : 0;
+
+		
+		TArray<float> AccumulatedBelowBoneWeight;
+		if (bUsesBlendProfiles)
+		{
+			AccumulatedBelowBoneWeight.SetNumZeroed(NumProfileBones);
+		}
+
+		for (const FUAFMontageEvalData& EvalData : MontageComponent.GetMontageEvalData())
+		{
+			const UAnimMontage* Montage = EvalData.GetMontage();
+			if (Montage == nullptr || !Montage->IsValidSlot(Data.SlotName))
+			{
+				continue;
+			}
+			
+			if (const FAnimTrack* AnimTrack = Montage->GetAnimationData(Data.SlotName))
+			{
+				const float ClampedTime = FMath::Clamp(EvalData.GetMontagePosition(), 0.f, AnimTrack->GetLength());
+				if (const FAnimSegment* AnimSegment = AnimTrack->GetSegmentAtTime(ClampedTime))
+				{
+					float AnimPosition = 0;
+					if (UAnimSequence* AnimSegmentSequence = Cast<UAnimSequence>(AnimSegment->GetAnimationData(ClampedTime, AnimPosition)))
+					{
+						const float MontageWeight = EvalData.GetBlendInfo().GetBlendedValue();
+						TotalMontageWeight += MontageWeight;
+								
+						FDeltaTimeRecord AnimSegmentDeltaTimeRecord;
+						AnimSegmentDeltaTimeRecord.Set(AnimPosition - EvalData.GetMontageDeltaTimeRecord().Delta, EvalData.GetMontageDeltaTimeRecord().Delta);
+						const bool bIsLooping = AnimSegment->LoopingCount > 1;
+						
+						// Find or create the tracked entry for this montage instance.
+						FActiveMontageEntry* MontageEntry = TrackedMontageData.FindByPredicate([EvalData](const FActiveMontageEntry& Entry)
+							{
+								return Entry.InstanceID == EvalData.GetInstanceID();
+							});
+						
+						if (MontageEntry == nullptr)
+						{
+							MontageEntry = &TrackedMontageData.Emplace_GetRef(EvalData.GetInstanceID());
+							MontageEntry->MontageName = GetFNameSafe(Montage);
+						}
+						
+						// Update entry data 
+						MontageEntry->bSeenThisUpdate = true;
+						MontageEntry->EvalData.AnimPosition = AnimPosition;
+						MontageEntry->EvalData.WeakAnimationSequence = AnimSegmentSequence;
+						MontageEntry->EvalData.DeltaTimeRecord = AnimSegmentDeltaTimeRecord;
+						MontageEntry->EvalData.bIsLooping = bIsLooping;
+						MontageEntry->BlendData.MontageWeight = MontageWeight;
+						MontageEntry->BlendData.bIsBlendingOut = (EvalData.GetBlendInfo().GetDesiredValue() == 0.0f);
+						MontageEntry->BlendData.bIsAdditive = AnimTrack->IsAdditive();
+						if (!AnimTrack->IsAdditive())
+						{
+							TotalNonAdditiveMontageWeight += MontageWeight;
+						}
+
+						// Build this montage's raw per-bone weights from its blend profile or reset them if not applicable
+						TArray<float>& BoneWeights = MontageEntry->BlendData.NormalizedBoneWeights;
+						if (bUsesBlendProfiles)
+						{
+							MontageEntry->BlendData.Skeleton = ProfileSkeleton;
+							BoneWeights.SetNumUninitialized(NumProfileBones);
+
+							const UBlendProfile* BlendProfile = EvalData.GetActiveBlendProfile();
+							if (BlendProfile != nullptr && BlendProfile->GetSkeleton() == ProfileSkeleton)
+							{
+								const EBlendProfileMode Mode = BlendProfile->GetMode();
+								const FAlphaBlend& BlendInfo = EvalData.GetBlendInfo();
+								const float BlendStartAlpha = EvalData.GetBlendStartAlpha();
+								for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
+								{
+									const float BoneFactor = BlendProfile->GetBoneBlendScale(BoneIndex);
+									BoneWeights[BoneIndex] = UBlendProfile::CalculateBoneWeight(BoneFactor, Mode, BlendInfo, BlendStartAlpha, MontageWeight, /*bInverse*/ false);
+								}
+							}
+							else
+							{
+								// No matching profile: this montage blends uniformly at the flat montage weight
+								for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
+								{
+									BoneWeights[BoneIndex] = MontageWeight;
+								}
+							}
+
+							// Add up this montage's contribution to the per-bone total (per-bone TotalNonAdditiveMontageWeight)
+							if (!AnimTrack->IsAdditive())
+							{
+								for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
+								{
+									AccumulatedBelowBoneWeight[BoneIndex] += BoneWeights[BoneIndex];
+								}
+							}
+						}
+						else
+						{
+							BoneWeights.Reset();
+							MontageEntry->BlendData.Skeleton = nullptr;
+						}
+					}
+				}
+			}
+		}
+		
+		TrackedMontageData.RemoveAll([](const FActiveMontageEntry& Entry)
+		{
+			return !Entry.bSeenThisUpdate;
+		});
+		
+		if (TotalMontageWeight > (1.f + ZERO_ANIMWEIGHT_THRESH))
+		{
+			// If we have to re-normalize the weights, we also have to recalculate the total non-additive weight
+			TotalNonAdditiveMontageWeight = 0.0f;
+			for (int32 Index = 0; Index < TrackedMontageData.Num(); ++Index)
+			{
+				TrackedMontageData[Index].BlendData.MontageWeight /= TotalMontageWeight;
+				if (!TrackedMontageData[Index].BlendData.bIsAdditive)
+				{
+					TotalNonAdditiveMontageWeight += TrackedMontageData[Index].BlendData.MontageWeight;
+				}
+			}
+		}
+		
+		// Adjust montage weights to take into account a chain of two-way blends instead of a flat overwrite/apply structure
+		float AccumulatedBelowWeight = 1.0f - FMath::Clamp(TotalNonAdditiveMontageWeight, 0.0f, 1.0f); 
+		for (FActiveMontageEntry& Entry : TrackedMontageData)
+		{
+			if (Entry.BlendData.bIsAdditive)
+			{
+				continue; 
+			}
+			
+			const float LocalAccumulatedWeight = AccumulatedBelowWeight;
+			AccumulatedBelowWeight += Entry.BlendData.MontageWeight;
+			
+			const float Denominator = Entry.BlendData.MontageWeight + LocalAccumulatedWeight;
+			const float Alpha = Denominator > ZERO_ANIMWEIGHT_THRESH ?  Entry.BlendData.MontageWeight / Denominator : 0.0f;
+
+			Entry.BlendData.MontageWeight = Alpha;
+		}
+
+		// Same adjustment and re-normalization for per bone weights if applicable
+		if (bUsesBlendProfiles)
+		{
+			for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
+			{
+				AccumulatedBelowBoneWeight[BoneIndex] = 1.0f - FMath::Clamp(AccumulatedBelowBoneWeight[BoneIndex], 0.0f, 1.0f);
+			}
+
+			for (FActiveMontageEntry& Entry : TrackedMontageData)
+			{
+				if (Entry.BlendData.bIsAdditive)
+				{
+					continue;
+				}
+				
+				if (!ensure(Entry.BlendData.NormalizedBoneWeights.Num() == NumProfileBones))
+				{
+					continue;
+				}
+				
+				for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
+				{
+					const float LocalAccumulatedBoneWeight = AccumulatedBelowBoneWeight[BoneIndex];
+					const float BoneWeight = Entry.BlendData.NormalizedBoneWeights[BoneIndex];
+					AccumulatedBelowBoneWeight[BoneIndex] += BoneWeight;
+
+					const float Denominator = BoneWeight + LocalAccumulatedBoneWeight;
+					Entry.BlendData.NormalizedBoneWeights[BoneIndex] = Denominator > ZERO_ANIMWEIGHT_THRESH ? BoneWeight / Denominator : 0.0f;
+				}
+			}
+		}
+	}
+	
+	void FUAFMontageSlotNode::UpdateNodeTree(FUAFAnimGraphUpdateContext& Context)
+	{
+		for (FActiveMontageEntry& TrackedEntry : TrackedMontageData)
+		{
+			if (TrackedEntry.bNewlyCreated)
+			{
+				TrackedEntry.bNewlyCreated = false;
+				
+				// Create a new montage player node 
+				FUAFAnimNodePtr NewMontageNode = MakeAnimNode<FUAFMontagePlayerNode>(Context, TrackedEntry.InstanceID, TrackedEntry.MontageName); 
+				
+				if (TrackedEntry.BlendData.bIsAdditive)
+				{
+					// Additive montages always sit on top of the whole stack so they layer over any non-additive montages. 
+					const FUAFAnimNodePtr CurrentChildNode = GetFirstChild();
+					SetChildAt(SourceChildIndex, nullptr);
+					
+					FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageAdditiveTransitionNode>(Context, CurrentChildNode, NewMontageNode, TrackedEntry.InstanceID);
+					SetChildAt(SourceChildIndex, NewTransition);
+				}
+				else
+				{
+					// Non-additive montages must be inserted below any additive montages so the latter can be applied on the blended result of all non-additive montages
+					// To achieve this we walk our transition until we find a non-additive one, if there are none we can set the new transition as the direct child of this node
+					IUAFMontageTransitionNode* LowestAdditiveTransitionNode = nullptr;
+					FUAFAnimNodePtr NextChildNode = GetFirstChild();
+					while (NextChildNode)
+					{
+						IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(NextChildNode);
+						if (MontageTransition == nullptr || !MontageTransition->IsAdditive())
+						{
+							// Either reached the first non-additive transition, or there are no non-additive transitions active
+							break;
+						}
+						
+						LowestAdditiveTransitionNode = MontageTransition;
+						const IUAFTransitionNode* Transition = Cast<IUAFTransitionNode>(NextChildNode);
+						NextChildNode = Transition ? Transition->GetSource() : nullptr;
+					}
+					
+					if (LowestAdditiveTransitionNode != nullptr)
+					{
+						// If we have found the lowest additive transition node we swap its source with a new non-additive transition between its previous source and the new montage
+						FUAFAnimNodePtr PreviousNonAdditiveSource = LowestAdditiveTransitionNode->SetSourceNode(nullptr);
+						const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, PreviousNonAdditiveSource, NewMontageNode, TrackedEntry.InstanceID); 
+						LowestAdditiveTransitionNode->SetSourceNode(NewTransition);
+					}
+					else
+					{
+						// If there aren't any additives active we can just wrap the child of this node in a non-additive transition node
+						SetChildAt(SourceChildIndex, nullptr);
+						FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, NextChildNode, NewMontageNode, TrackedEntry.InstanceID); 
+						SetChildAt(SourceChildIndex, NewTransition);
+					}
+				}
+			}
+		}
+		
+		// Check if we have to re-insert the input anim node into the tree because all non-additive montages no longer cover the whole pose
+		if (!FAnimWeight::IsFullWeight(TotalNonAdditiveMontageWeight) && bHadActiveEntriesLastFrame)
+		{
+			// Find the lowest transition
+			IUAFMontageTransitionNode* LowestTransitionNode = nullptr;
+			FUAFAnimNodePtr LowestChildNode = GetFirstChild();
+			while (LowestChildNode)
+			{
+				IUAFMontageTransitionNode* MontageTransition = Cast<IUAFMontageTransitionNode>(LowestChildNode);
+				if (MontageTransition == nullptr)
+				{
+					// Not a transition, so we are done
+					break;
+				}
+				
+				const IUAFTransitionNode* Transition = Cast<IUAFTransitionNode>(LowestChildNode);
+				ensure(Transition != nullptr);
+				
+				LowestTransitionNode = MontageTransition;
+				LowestChildNode = Transition ? Transition->GetSource() : nullptr;
+			}
+
+			if (const IUAFMontageDataNode* LowestMontageNode = Cast<IUAFMontageDataNode>(LowestChildNode))
+			{
+				const int32 MontageInstanceID = LowestMontageNode->GetMontageInstanceID();
+				
+				if (LowestTransitionNode)
+				{
+					const FUAFAnimNodePtr PreviousSourceNode = LowestTransitionNode->SetSourceNode(nullptr);
+					const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, CreateInputNode(Context), PreviousSourceNode, MontageInstanceID);
+					LowestTransitionNode->SetSourceNode(NewTransition);
+				}
+				else
+				{
+					SetChildAt(SourceChildIndex, nullptr);
+					const FUAFAnimNodePtr NewTransition = MakeAnimNode<FUAFMontageBlendTransitionNode>(Context, CreateInputNode(Context), LowestChildNode, MontageInstanceID);
+					SetChildAt(SourceChildIndex, NewTransition);
+				}
+			}
+		}
+	}	
+	
+	void* FUAFMontageSlotNode::GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack)
+	{
+		if (Id == IUAFTransitionContainerNode::InterfaceId)
+		{
+			return static_cast<IUAFTransitionContainerNode*>(this);
+		}
+		
+		if (Id == IUAFMontageSlotContainerNode::InterfaceId)
+		{
+			return static_cast<IUAFMontageSlotContainerNode*>(this);
+		}
+		
+		return FUAFAnimNode::GetInterface(Id, VisitorStack);
+	}
+
+	const FMontageBlendData* FUAFMontageSlotNode::GetMontageBlendData(const int32 MontageInstanceID)
+	{
+		const FActiveMontageEntry* MontageEntry = TrackedMontageData.FindByPredicate([MontageInstanceID](const FActiveMontageEntry& Entry)
+		{
+			return Entry.InstanceID == MontageInstanceID;
+		});
+		
+		return MontageEntry ? &MontageEntry->BlendData : nullptr;
+	}
+	
+	const FMontagePoseData* FUAFMontageSlotNode::GetMontagePoseData(const int32 MontageInstanceID)
+	{
+		const FActiveMontageEntry* MontageEntry = TrackedMontageData.FindByPredicate([MontageInstanceID](const FActiveMontageEntry& Entry)
+		{
+			return Entry.InstanceID == MontageInstanceID;
+		});
+		
+		return MontageEntry ? &MontageEntry->EvalData : nullptr;
+	}
+	
+	void FUAFMontageSlotNode::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)
+	{
+		bTransitionCompleted = true;
+	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFMontageSlotNode::GetDebugName() const
+	{
+		return FString::Printf(TEXT("Montage Slot: %s"), *Data.SlotName.ToString());
+	}
+
+	UStruct* FUAFMontageSlotNode::GetDebugStruct() const
+	{
+		return FUAFMontageSlotNodeDesc::StaticStruct();
+	}
+#endif
+	
+}
+
