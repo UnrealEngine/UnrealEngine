@@ -562,7 +562,7 @@ void FControlRigEditMode::Enter()
 	}
 
 	RegisterPendingFocusMode();
-	BindDirectControl();
+	UpdateDirectControlBinding();
 
 	// initialize the gizmo context
 	WeakGizmoContext = GetModeManager()->GetGizmoContext();
@@ -5742,7 +5742,14 @@ void FControlRigEditMode::OnSettingsPropertyChanged(UObject* InObject, FProperty
 		return;
 	}
 	
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor))
+	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, ClickAndDragBehavior))
+	{
+		UpdateDirectControlBinding();
+		return;
+	}
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor))
 	{
 		if (RecreateControlShapesRequired == ERecreateControlRigShape::RecreateNone)
 		{
@@ -5760,6 +5767,7 @@ void FControlRigEditMode::OnSettingsPropertyChanged(UObject* InObject, FProperty
 				}
 			}
 		}
+		return;
 	}
 }
 
@@ -7900,8 +7908,16 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 	}
 }
 
-void FControlRigEditMode::BindDirectControl()
+void FControlRigEditMode::UpdateDirectControlBinding()
 {
+	const UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();
+	const bool bDirectControlEnabled = Settings && Settings->ClickAndDragBehavior != EClickAndDragBehavior::Disabled;
+	if (!bDirectControlEnabled)
+	{
+		DirectControl.UnBind();
+		return;
+	}
+
 	DirectControl.Bind(Owner);
 	
 	auto GetSequencer = [this]()

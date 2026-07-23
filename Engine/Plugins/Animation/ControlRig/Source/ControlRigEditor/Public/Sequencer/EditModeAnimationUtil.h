@@ -175,6 +175,8 @@ private:
 /**
  * FDirectControl manages direct viewport click-and-drag control interactions by attaching to the default transform
  * gizmo's pre and post-interaction delegates.
+ * Interactions trigger while the ClickAndDrag chord is held, dragging with left mouse button.
+ * The transform gizmo is hidden during mouse interactions but remains interactive.
  * It supports the three EClickAndDragBehavior modes:
  *	- Disabled (no action)
  *	- TransientSelection (auto-unselects on release)
@@ -248,13 +250,13 @@ private:
 	FDelegateHandle PreInteractionHandle;
 	
 	// Function bound to the transform gizmo's OnPreCanInteract event, used to trigger selection before the gizmo begins interacting.
-	void OnPreCanGizmoInteract(const FGizmoInteractionDescription& InDesc);
+	void OnPreCanGizmoInteract(FGizmoInteractionDescription& InOutDesc);
 	
 	// Delegate handle for the transform gizmo's OnPostInteraction event, used to clean up selection state after the gizmo finishes interacting.
 	FDelegateHandle PostInteractionHandle;
 	
 	// Function bound to the transform gizmo's OnPostInteraction event, used to clean up selection state after the gizmo finishes interacting.
-	void OnGizmoPostInteract(const FGizmoInteractionDescription& InDesc);
+	void OnGizmoPostInteract(FGizmoInteractionDescription& InDesc);
 	
 	// Delegate handle to listen to TRS gizmo activation / deactivation.
 	FDelegateHandle GizmoChangeHandle;

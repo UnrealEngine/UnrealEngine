@@ -830,8 +830,8 @@ private:
 	// direct control system for viewport click-and-drag interactions
 	UE::AnimationEditMode::FDirectControl DirectControl;
 	
-	// binds the direct control system to the gizmo
-	void BindDirectControl();
+	// binds the direct control system to the gizmo if enabled in the settings, unbinds it otherwise
+	void UpdateDirectControlBinding();
 	
 	// This structure is used to cache the last mouse screen position and last viewport in FControlRigEditMode::MouseMove
 	// to prevent synthesized mouse movements from triggering useless hover updates. 
