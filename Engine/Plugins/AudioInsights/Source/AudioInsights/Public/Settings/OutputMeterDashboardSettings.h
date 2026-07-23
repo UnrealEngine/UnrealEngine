@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioMeterDisplayOptions.h"
+
 #include "OutputMeterDashboardSettings.generated.h"
 
 USTRUCT()
@@ -19,4 +21,7 @@ struct FOutputMeterDashboardSettings
 
 	UPROPERTY(config)
 	bool bRMSMeterCollapsed = false;
+
+	UPROPERTY(config)
+	FAudioMeterDisplayOptions RMSMeterDisplayOptions;
 };

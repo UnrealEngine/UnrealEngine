@@ -9,6 +9,7 @@
 #define UE_API AUDIOINSIGHTS_API
 
 class SSplitter;
+struct FAudioMeterDisplayOptions;
 struct FLoudnessMeterSettings;
 struct FOutputMeterDashboardSettings;
 
@@ -73,6 +74,8 @@ namespace UE::Audio::Insights
 		void OnLoudnessMeterExpansionChanged(const bool bIsExpanded);
 		void OnChannelMeterExpansionChanged(const bool bIsExpanded);
 		void OnSplitterFinishedResizing();
+
+		void HandleOnRMSMeterDisplayOptionsChanged(const FAudioMeterDisplayOptions& InDisplayOptions);
 
 		TSharedPtr<FOutputMeterTraceProvider> OutputMeterProvider;
 		TArray<TSharedPtr<IDashboardDataViewEntry>> DataViewEntries;

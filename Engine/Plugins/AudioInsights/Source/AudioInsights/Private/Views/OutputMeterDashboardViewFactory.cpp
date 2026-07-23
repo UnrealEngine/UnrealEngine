@@ -89,6 +89,12 @@ namespace UE::Audio::Insights
 		AudioInsightsSettings->UpdateSinglePropertyInConfigFile(Property, UAudioInsightsSettings::GetAudioInsightsConfigFilename());
 	}
 
+	void FOutputMeterDashboardViewFactory::HandleOnRMSMeterDisplayOptionsChanged(const FAudioMeterDisplayOptions& InDisplayOptions)
+	{
+		GetOutputMeterDashboardSettings().RMSMeterDisplayOptions = InDisplayOptions;
+		SaveOutputMeterDashboardSettings();
+	}
+
 	void FOutputMeterDashboardViewFactory::InitLoudnessMeterWidgetView()
 	{
 		using namespace AudioWidgetsCore;
@@ -409,6 +415,8 @@ namespace UE::Audio::Insights
 			bIsLoudnessMeterInitialized = true;
 		}
 
+		TSharedPtr<SAudioMeterWidget> RMSMeterWidget;
+
 		TSharedRef<SWidget> Widget = SNew(SOverlay)
 			+ SOverlay::Slot()
 			[
@@ -456,7 +464,7 @@ namespace UE::Audio::Insights
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Fill)
 						[
-							SNew(SAudioMeterWidget)
+							SAssignNew(RMSMeterWidget, SAudioMeterWidget)
 							.Orientation(EOrientation::Orient_Vertical)
 							.BackgroundColor(FLinearColor::Transparent)
 							.MeterBackgroundColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterBackgroundColor)
@@ -466,6 +474,8 @@ namespace UE::Audio::Insights
 							.MeterScaleColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleColor)
 							.MeterScaleLabelColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleLabelColor)
 							.MeterChannelInfo(TAttribute<TArray<FAudioMeterChannelInfo>>::CreateSP(this, &FOutputMeterDashboardViewFactory::GetAudioMeterChannelInfo))
+							.bEnableContextMenu(true)
+							.OnDisplayOptionsChanged(this, &FOutputMeterDashboardViewFactory::HandleOnRMSMeterDisplayOptionsChanged)
 						]
 					]
 					.InitiallyCollapsed(GetOutputMeterDashboardSettings().bRMSMeterCollapsed)
@@ -485,6 +495,8 @@ namespace UE::Audio::Insights
 		{
 			ContentSplitter->SlotAt(1).SetSizingRule(SSplitter::SizeToContent);
 		}
+
+		RMSMeterWidget->SetDisplayOptions(OutputMeterDashboardSettings.RMSMeterDisplayOptions);
 
 		return Widget;
 	}

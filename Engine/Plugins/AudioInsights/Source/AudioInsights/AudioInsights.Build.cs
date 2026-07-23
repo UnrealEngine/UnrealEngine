@@ -12,6 +12,7 @@ public class AudioInsights : ModuleRules
 		(
 			new string[]
 			{
+				"AudioWidgetsCore",
 				"Core",
 				"RewindDebuggerRuntimeInterface",
 				"TraceInsights",
@@ -25,7 +26,6 @@ public class AudioInsights : ModuleRules
 			new string[]
 			{
 				"AudioMixerCore",
-				"AudioWidgetsCore",
 				"BuildSettings",
 				"CoreUObject",
 				"DeveloperSettings",
