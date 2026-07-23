@@ -1130,11 +1130,13 @@ struct FEvaluateBaseControlRigs
 			if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundObject))
 			{
 				UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
-				if (!AnimInstance && !InOutBaseEvalData.bAnimMixerPoseProducer)
+
+				// Rebind when the layer instance is missing, or present but no longer tracking this
+				// rig: disabling a skeletal animation track on the same mesh reinitializes the
+				// shared anim instance and drops our track.
+				const bool bNeedsRebind = !AnimInstance || !AnimInstance->HasControlRigTrack(ControlRig->GetUniqueID());
+				if (bNeedsRebind && !InOutBaseEvalData.bAnimMixerPoseProducer)
 				{
-					// The ControlRigLayerInstance may have been destroyed by pre-animated state
-					// restoration during PostInstantiation (e.g. when skeletal animation entities
-					// are unlinked after a BakeToControlRig operation). Re-bind to recreate it.
 					FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
 					AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance());
 				}
@@ -2202,7 +2204,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	}
 
 	if (ControlRig->GetObjectBinding()->GetBoundObject() != FControlRigObjectBinding::GetBindableObject(BoundObject))
-	{ 
+	{
 		ControlRig->GetObjectBinding()->BindToObject(BoundObject);
 
 		TArray<FName> SelectedControls = ControlRig->CurrentControlSelection();
@@ -2298,7 +2300,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::InitializeBaseRigComponent(
 	{
 		bWasCreated = FControlRigBindingHelper::BindToSequencerInstance(ControlRig);
 	}
-	
+
 	this->AccumulatedValues.InitializeRig(Track, ControlRig);
 
 #if WITH_EDITOR
