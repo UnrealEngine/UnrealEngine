@@ -304,15 +304,19 @@ namespace UE::UAF
 
 			if (bIsSelfMirror)
 			{
-				(*BoneMap)[ASetIdx].Value = MirrorTransform((*BoneMap)[ASetIdx].Value, ParentSkelIdx, SkelIdx, ParentSkelIdx);
+				const FTransform MirroredTransform = MirrorTransform(BoneMap->GetValue(ASetIdx).Value, ParentSkelIdx, SkelIdx, ParentSkelIdx);
+				BoneMap->SetValue(ASetIdx, FBoneTransformAnimationAttribute{ MirroredTransform });
 			}
 			else
 			{
-				const FTransform OriginalAtBone = (*BoneMap)[ASetIdx].Value;
-				const FTransform OriginalAtMirror = (*BoneMap)[MirroredASetIdx].Value;
+				const FTransform OriginalAtBone = BoneMap->GetValue(ASetIdx).Value;
+				const FTransform OriginalAtMirror = BoneMap->GetValue(MirroredASetIdx).Value;
 
-				(*BoneMap)[ASetIdx].Value = MirrorTransform(OriginalAtMirror, MirroredParentSkelIdx, MirroredSkelIdx, ParentSkelIdx);
-				(*BoneMap)[MirroredASetIdx].Value = MirrorTransform(OriginalAtBone, ParentSkelIdx, SkelIdx, MirroredParentSkelIdx);
+				const FTransform MirroredAtBone = MirrorTransform(OriginalAtBone, ParentSkelIdx, SkelIdx, MirroredParentSkelIdx);
+				const FTransform MirroredAtMirror = MirrorTransform(OriginalAtMirror, MirroredParentSkelIdx, MirroredSkelIdx, ParentSkelIdx);
+
+				BoneMap->SetValue(ASetIdx, FBoneTransformAnimationAttribute{ MirroredAtMirror });
+				BoneMap->SetValue(MirroredASetIdx, FBoneTransformAnimationAttribute{ MirroredAtBone });
 			}
 		}
 	}
@@ -338,7 +342,10 @@ namespace UE::UAF
 
 			if (SrcIdx.IsValid() && DstIdx.IsValid())
 			{
-				Swap((*FloatMap)[SrcIdx].Value, (*FloatMap)[DstIdx].Value);
+				const FFloatAnimationAttribute SrcFloat = FloatMap->GetValue(SrcIdx);
+				const FFloatAnimationAttribute DstFloat = FloatMap->GetValue(DstIdx);
+				FloatMap->SetValue(DstIdx, SrcFloat);
+				FloatMap->SetValue(SrcIdx, DstFloat);
 			}
 		}
 	}
@@ -370,10 +377,11 @@ namespace UE::UAF
 		const FAttributeSetIndex RootMotionIdx = TransformTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 		if (RootMotionIdx.IsValid())
 		{
-			FTransform& RootMotion = (*TransformMap)[RootMotionIdx].Value;
+			FTransform RootMotion = TransformMap->GetValue(RootMotionIdx).Value;
 			RootMotion.SetTranslation(FAnimationRuntime::MirrorVector(RootMotion.GetTranslation(), MirrorAxis));
 			const FQuat MirroredRot = FAnimationRuntime::MirrorQuat(RootMotion.GetRotation(), MirrorAxis);
 			RootMotion.SetRotation(MirroredRot);
+			TransformMap->SetValue(RootMotionIdx, FTransformAnimationAttribute{ RootMotion });
 		}
 		
 		// @todo: Handle non-root motion attributes.

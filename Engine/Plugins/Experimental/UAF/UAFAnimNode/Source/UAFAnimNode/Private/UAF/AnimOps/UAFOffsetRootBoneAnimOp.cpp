@@ -115,7 +115,7 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 		return;
 	}
 
-	const FTransform InputBoneTransform = (*BoneMap)[RootBoneSetIndex].Value;
+	const FTransform InputBoneTransform = BoneMap->GetValue(RootBoneSetIndex).Value;
 
 	// --- Read root motion delta ---
 	FTransform RootMotionTransformDelta = FTransform::Identity;
@@ -128,7 +128,7 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 			FAttributeMappingKey RootMotionMappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
 			if (const TBoundValueMap<FTransformAnimationAttribute>* RootMotionMap = ValueBundle->Get().GetBoundValueMaps().Find<FTransformAnimationAttribute>(RootMotionMappingKey))
 			{
-				RootMotionTransformDelta = (*RootMotionMap)[RootMotionSetIndex].Value;
+				RootMotionTransformDelta = RootMotionMap->GetValue(RootMotionSetIndex).Value;
 				bHasRootMotion = true;
 			}
 		}
@@ -319,7 +319,7 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 	check(SimulatedTranslation.ContainsNaN() == false);
 
 	// Write modified root bone transform back
-	(*BoneMap)[RootBoneSetIndex].Value = TargetBoneTransform;
+	BoneMap->SetValue(RootBoneSetIndex, FBoneTransformAnimationAttribute{ TargetBoneTransform });
 
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())

@@ -81,7 +81,7 @@ void FAnimNextControlRigPoseAdapter::CopyLocalBonesFrom(const TBoundValueMap<FBo
 	for (int32 MappedBoneIndex = 0; MappedBoneIndex < NumMapped; ++MappedBoneIndex)
 	{
 		const FAttributeSetIndex BoneSetIndex(MappedPoseBoneIndices[MappedBoneIndex]);
-		TransformsStorage[SortedLocalStorageIndices[MappedBoneIndex]] = BoneTransforms[BoneSetIndex].Value;
+		TransformsStorage[SortedLocalStorageIndices[MappedBoneIndex]] = BoneTransforms.GetValue(BoneSetIndex).Value;
 	}
 }
 
@@ -163,7 +163,7 @@ void FAnimNextControlRigPoseAdapter::CopyLocalBonesTo(TBoundValueMap<FBoneTransf
 		const int32 StorageIdx = LocalPoseIndices[BoneSetIndex.GetInt()];
 		if (StorageIdx != INDEX_NONE)
 		{
-			BoneTransforms[BoneSetIndex].Value = TransformsStorage[StorageIdx];
+			BoneTransforms.SetValue(BoneSetIndex, FBoneTransformAnimationAttribute{ TransformsStorage[StorageIdx] });
 		}
 	}
 }
@@ -199,7 +199,7 @@ void FAnimNextControlRigPoseAdapter::CopyCurvesFrom(const TArray<FRigCurveElemen
 
 				// when setting the curve we need to mark it as "value set", otherwise the copy
 				// pose may reset it to unset - thus we'll loose the value that was just copied in.
-				HierarchyCurve->Set(HierarchyStorage, (*Curves)[CurveSetIndex].Value, true);
+				HierarchyCurve->Set(HierarchyStorage, Curves->GetValue(CurveSetIndex).Value, true);
 				PoseCurveToHierarchyCurve[CurveIndex] = Index;
 			}
 		}
@@ -253,7 +253,7 @@ void FAnimNextControlRigPoseAdapter::CopyCurvesTo(const URigHierarchy* Hierarchy
 			const FRigCurveElement* HierarchyCurve = HierarchyCurves[HierarchyCurveIndex];
 			if (HierarchyCurve->IsValueSet(HierarchyStorage))
 			{
-				(*Curves)[CurveSetIndex].Value = HierarchyCurve->Get(HierarchyStorage);
+				Curves->SetValue(CurveSetIndex, FFloatAnimationAttribute{ HierarchyCurve->Get(HierarchyStorage) });
 				CurvesCopied++;
 			}
 		}

@@ -393,7 +393,7 @@ namespace UE::UAF::Transformers
 				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
 				check(BaseBindingIndex.IsValid());
 
-				FTransform Result = (*BaseBoneTransforms)[BaseSetIndex].Value;
+				FTransform Result = BaseBoneTransforms->GetValue(BaseSetIndex).Value;
 
 				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
 				if (LayerSetIndex.IsValid())
@@ -404,15 +404,15 @@ namespace UE::UAF::Transformers
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = PerValueWeightFloats->GetValue(PerWeightSetIndex).Value;
 							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
 						}
 					}
 
-					Result.BlendWith((*LayerBoneTransforms)[LayerSetIndex].Value, ValueWeight);
+					Result.BlendWith(LayerBoneTransforms->GetValue(LayerSetIndex).Value, ValueWeight);
 				}
 
-				(*OutputBoneTransforms)[BaseSetIndex].Value = Result;
+				OutputBoneTransforms->SetValue(BaseSetIndex, FBoneTransformAnimationAttribute{ Result });
 			}
 		}
 
@@ -483,7 +483,7 @@ namespace UE::UAF::Transformers
 				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
 				check(BaseBindingIndex.IsValid());
 
-				float Result = (*BaseFloats)[BaseSetIndex].Value;
+				float Result = BaseFloats->GetValue(BaseSetIndex).Value;
 
 				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
 				if (LayerSetIndex.IsValid())
@@ -494,16 +494,16 @@ namespace UE::UAF::Transformers
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = PerValueWeightFloats->GetValue(PerWeightSetIndex).Value;
 							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
 						}
 					}
 
-					const float LayerValue = (*LayerFloats)[LayerSetIndex].Value;
+					const float LayerValue = LayerFloats->GetValue(LayerSetIndex).Value;
 					Result = FMath::Lerp(Result, LayerValue, ValueWeight);
 				}
 
-				(*OutputFloats)[BaseSetIndex].Value = Result;
+				OutputFloats->SetValue(BaseSetIndex, FFloatAnimationAttribute{ Result });
 			}
 		}
 
@@ -576,7 +576,7 @@ namespace UE::UAF::Transformers
 				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
 				check(BaseBindingIndex.IsValid());
 
-				int32 Result = (*BaseIntegers)[BaseSetIndex].Value;
+				int32 Result = BaseIntegers->GetValue(BaseSetIndex).Value;
 
 				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
 				if (LayerSetIndex.IsValid())
@@ -588,18 +588,18 @@ namespace UE::UAF::Transformers
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							LayerWeight = (*PerValueWeightIntegers)[PerWeightSetIndex].Value;
+							LayerWeight = PerValueWeightIntegers->GetValue(PerWeightSetIndex).Value;
 							LayerWeight = FMath::Clamp(LayerWeight, 0.0, 1.0);
 						}
 					}
 
 					double BaseWeight = 1.0 - LayerWeight;
-					const int32 LayerValue = (*LayerIntegers)[LayerSetIndex].Value;
+					const int32 LayerValue = LayerIntegers->GetValue(LayerSetIndex).Value;
 
 					Result = FMath::TruncToInt32(Result * BaseWeight + LayerValue * LayerWeight);
 				}
 
-				(*OutputIntegers)[BaseSetIndex].Value = Result;
+				OutputIntegers->SetValue(BaseSetIndex, FIntegerAnimationAttribute{ Result });
 			}
 		}
 
@@ -672,7 +672,7 @@ namespace UE::UAF::Transformers
 				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
 				check(BaseBindingIndex.IsValid());
 
-				FTransform Result = (*BaseTransforms)[BaseSetIndex].Value;
+				FTransform Result = BaseTransforms->GetValue(BaseSetIndex).Value;
 
 				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
 				if (LayerSetIndex.IsValid())
@@ -683,15 +683,15 @@ namespace UE::UAF::Transformers
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = PerValueWeightFloats->GetValue(PerWeightSetIndex).Value;
 							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
 						}
 					}
 
-					Result.BlendWith((*LayerTransforms)[LayerSetIndex].Value, ValueWeight);
+					Result.BlendWith(LayerTransforms->GetValue(LayerSetIndex).Value, ValueWeight);
 				}
 
-				(*OutputTransforms)[BaseSetIndex].Value = Result;
+				OutputTransforms->SetValue(BaseSetIndex, FTransformAnimationAttribute{ Result });
 			}
 		}
 
@@ -762,7 +762,7 @@ namespace UE::UAF::Transformers
 				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
 				check(BaseBindingIndex.IsValid());
 
-				FVector Result = (*BaseVectors)[BaseSetIndex].Value;
+				FVector Result = BaseVectors->GetValue(BaseSetIndex).Value;
 
 				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
 				if (LayerSetIndex.IsValid())
@@ -773,16 +773,16 @@ namespace UE::UAF::Transformers
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = PerValueWeightFloats->GetValue(PerWeightSetIndex).Value;
 							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
 						}
 					}
 
 					Result *= (1.0f - ValueWeight);
-					Result += (*LayerVectors)[LayerSetIndex].Value * ValueWeight;
+					Result += LayerVectors->GetValue(LayerSetIndex).Value * ValueWeight;
 				}
 
-				(*OutputVectors)[BaseSetIndex].Value = Result;
+				OutputVectors->SetValue(BaseSetIndex, FVectorAnimationAttribute{ Result });
 			}
 		}
 
@@ -858,7 +858,7 @@ namespace UE::UAF::Transformers
 				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
 				check(BaseBindingIndex.IsValid());
 
-				FQuat Result = (*BaseQuaternions)[BaseSetIndex].Value;
+				FQuat Result = BaseQuaternions->GetValue(BaseSetIndex).Value;
 
 				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
 				if (LayerSetIndex.IsValid())
@@ -869,15 +869,15 @@ namespace UE::UAF::Transformers
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = PerValueWeightFloats->GetValue(PerWeightSetIndex).Value;
 							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
 						}
 					}
 
-					Result = FQuat::FastLerp(Result, (*LayerQuaternions)[LayerSetIndex].Value, ValueWeight);
+					Result = FQuat::FastLerp(Result, LayerQuaternions->GetValue(LayerSetIndex).Value, ValueWeight);
 				}
 
-				(*OutputQuaternions)[BaseSetIndex].Value = Result;
+				OutputQuaternions->SetValue(BaseSetIndex, FQuaternionAnimationAttribute{ Result });
 			}
 		}
 

@@ -55,7 +55,7 @@ namespace UE::UAF
 					const FQuat Rotation = ((FQuat)PoseData->LocalBoneData.BoneRotations[0][RequiredBoneIdx]).GetNormalized();
 					const FVector Scale = (FVector)PoseData->LocalBoneData.BoneScales[0][RequiredBoneIdx];
 
-					(*BoneTransforms)[AttributeIdx].Value = FTransform(Rotation, Location, Scale);
+					BoneTransforms->SetValue(AttributeIdx, FBoneTransformAnimationAttribute{ FTransform(Rotation, Location, Scale) });
 				}
 			}
 
@@ -81,9 +81,9 @@ namespace UE::UAF
 							FVector LocalRootAngularVelocity = (FVector)PoseData->RootData.RootRotations[0].UnrotateVector(
 								PoseData->RootData.RootAngularVelocities[0]);
 
-							(*Map)[SetIndex].Value = FTransform(
+							Map->SetValue(SetIndex, FTransformAnimationAttribute{ FTransform(
 								FQuat::MakeFromRotationVector(DeltaTime * LocalRootAngularVelocity),
-								DeltaTime * LocalRootLinearVelocity);
+								DeltaTime * LocalRootLinearVelocity) });
 						}
 					}
 				}

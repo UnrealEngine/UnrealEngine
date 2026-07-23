@@ -112,7 +112,7 @@ namespace UE::UAF
 				const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
 				if (FAttributeSetIndex CurveIndex = TypedSet->FindIndex(AlphaSourceCurveName))
 				{
-					Alpha = (*FloatMap)[CurveIndex].Value;
+					Alpha = FloatMap->GetValue(CurveIndex).Value;
 				}
 				else
 				{

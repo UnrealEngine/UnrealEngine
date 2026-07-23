@@ -243,7 +243,9 @@ namespace Private
 					// Mesh space additives do not require fix-up
 					if (DecompressionContext.GetAdditiveType() == AAT_LocalSpaceBase)
 					{
-						OutBoneTransforms[BoneSetIndex].Value.SetRotation(SkeletonRemapping.RetargetAdditiveRotationToTargetSkeleton(TargetSkeletonBoneIndex, OutBoneTransforms[BoneSetIndex].Value.GetRotation()));
+						FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
+						BoneTransform.Value.SetRotation(SkeletonRemapping.RetargetAdditiveRotationToTargetSkeleton(TargetSkeletonBoneIndex, BoneTransform.Value.GetRotation()));
+						OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 					}
 
 					// Check what retarget mode to use for the translational retargeting for this specific bone.
@@ -258,7 +260,9 @@ namespace Private
 
 					if (RetargetMode != EBoneTranslationRetargetingMode::Skeleton)
 					{
-						OutBoneTransforms[BoneSetIndex].Value.SetTranslation(SkeletonRemapping.RetargetAdditiveTranslationToTargetSkeleton(TargetSkeletonBoneIndex, OutBoneTransforms[BoneSetIndex].Value.GetTranslation()));
+						FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
+						BoneTransform.Value.SetTranslation(SkeletonRemapping.RetargetAdditiveTranslationToTargetSkeleton(TargetSkeletonBoneIndex, BoneTransform.Value.GetTranslation()));
+						OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 					}
 				}
 			}
@@ -269,7 +273,8 @@ namespace Private
 				{
 					const int32 TargetSkeletonBoneIndex = BoneSet->GetBindingIndex(BoneSetIndex).GetInt();
 
-					OutBoneTransforms[BoneSetIndex].Value.SetRotation(SkeletonRemapping.RetargetBoneRotationToTargetSkeleton(TargetSkeletonBoneIndex, OutBoneTransforms[BoneSetIndex].Value.GetRotation()));
+					FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
+					BoneTransform.Value.SetRotation(SkeletonRemapping.RetargetBoneRotationToTargetSkeleton(TargetSkeletonBoneIndex, BoneTransform.Value.GetRotation()));
 
 					// Check what retarget mode to use for the translational retargeting for this specific bone.
 					const int32 SourceSkeletonBoneIndex = SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex);
@@ -283,8 +288,10 @@ namespace Private
 
 					if (RetargetMode != EBoneTranslationRetargetingMode::Skeleton)
 					{
-						OutBoneTransforms[BoneSetIndex].Value.SetTranslation(SkeletonRemapping.RetargetBoneTranslationToTargetSkeleton(TargetSkeletonBoneIndex, OutBoneTransforms[BoneSetIndex].Value.GetTranslation()));
+						BoneTransform.Value.SetTranslation(SkeletonRemapping.RetargetBoneTranslationToTargetSkeleton(TargetSkeletonBoneIndex, BoneTransform.Value.GetTranslation()));
 					}
+
+					OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 				}
 			}
 		}
@@ -303,11 +310,11 @@ namespace Private
 			// Once pose has been extracted, snap root bone back to first frame if we are extracting root motion.
 			if ((ExtractionContext.bExtractRootMotion && RootMotionReset.bEnableRootMotion) || RootMotionReset.bForceRootLock)
 			{
-				const FTransform& RootRefTransform = MeshRefBoneTransforms->GetData()->Value;
+				const FTransform RootRefTransform = MeshRefBoneTransforms->GetValue(FAttributeSetIndex(0)).Value;
 
-				FTransform RootTransform = OutBoneTransforms.GetData()->Value;
-				RootMotionReset.ResetRootBoneForRootMotion(RootTransform, RootRefTransform);
-				OutBoneTransforms.GetData()->Value = RootTransform;
+				FBoneTransformAnimationAttribute RootTransform = OutBoneTransforms.GetValue(FAttributeSetIndex(0));
+				RootMotionReset.ResetRootBoneForRootMotion(RootTransform.Value, RootRefTransform);
+				OutBoneTransforms.SetValue(FAttributeSetIndex(0), RootTransform);
 			}
 		}
 
@@ -332,8 +339,12 @@ namespace Private
 					if (SourceTranslationLengthSq > (UE_KINDA_SMALL_NUMBER * UE_KINDA_SMALL_NUMBER))
 					{
 						const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-						const double TargetTranslationLength = (*MeshRefBoneTransforms)[BoneSetIndex].Value.GetTranslation().Size();
-						OutBoneTransforms[BoneSetIndex].Value.ScaleTranslation(TargetTranslationLength / FMath::Sqrt(SourceTranslationLengthSq));
+						const double TargetTranslationLength = MeshRefBoneTransforms->GetValue(BoneSetIndex).Value.GetTranslation().Size();
+
+						FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
+						BoneTransform.Value.ScaleTranslation(TargetTranslationLength / FMath::Sqrt(SourceTranslationLengthSq));
+
+						OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 					}
 				}
 			}
@@ -360,13 +371,17 @@ namespace Private
 					}
 
 					const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-					const FTransform& RefPoseTransform = (*MeshRefBoneTransforms)[BoneSetIndex].Value;
+					const FBoneTransformAnimationAttribute RefPoseTransform = MeshRefBoneTransforms->GetValue(BoneSetIndex);
+
+					FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
 
 					// Apply the retargeting as if it were an additive difference between the current skeleton and the retarget skeleton. 
-					OutBoneTransforms[BoneSetIndex].Value.SetRotation(OutBoneTransforms[BoneSetIndex].Value.GetRotation() * BaseTransform.GetRotation().Inverse() * RefPoseTransform.GetRotation());
-					OutBoneTransforms[BoneSetIndex].Value.SetTranslation(OutBoneTransforms[BoneSetIndex].Value.GetTranslation() + (RefPoseTransform.GetTranslation() - BaseTransform.GetTranslation()));
-					OutBoneTransforms[BoneSetIndex].Value.SetScale3D(OutBoneTransforms[BoneSetIndex].Value.GetScale3D() * (RefPoseTransform.GetScale3D() * BaseTransform.GetSafeScaleReciprocal(BaseTransform.GetScale3D())));
-					OutBoneTransforms[BoneSetIndex].Value.NormalizeRotation();
+					BoneTransform.Value.SetRotation(BoneTransform.Value.GetRotation() * BaseTransform.GetRotation().Inverse() * RefPoseTransform.Value.GetRotation());
+					BoneTransform.Value.SetTranslation(BoneTransform.Value.GetTranslation() + (RefPoseTransform.Value.GetTranslation() - BaseTransform.GetTranslation()));
+					BoneTransform.Value.SetScale3D(BoneTransform.Value.GetScale3D() * (RefPoseTransform.Value.GetScale3D()* BaseTransform.GetSafeScaleReciprocal(BaseTransform.GetScale3D())));
+					BoneTransform.Value.NormalizeRotation();
+
+					OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 				}
 			}
 
@@ -383,7 +398,7 @@ namespace Private
 					if(AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
 					{
 						const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();
-						const FVector TargetSkelTrans = (*MeshRefBoneTransforms)[BoneSetIndex].Value.GetTranslation();
+						const FVector TargetSkelTrans = MeshRefBoneTransforms->GetValue(BoneSetIndex).Value.GetTranslation();
 						
 						// If translations are identical, we don't need to do any retargeting
 						if (!SourceSkelTrans.Equals(TargetSkelTrans, BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION))
@@ -400,14 +415,17 @@ namespace Private
 								const FQuat DeltaRotation = FQuat::FindBetweenNormals(SourceSkelTransDir, TargetSkelTransDir);
 								const float Scale = TargetSkelTransLength / SourceSkelTransLength;
 
-								FTransform& BoneTransform = OutBoneTransforms[BoneSetIndex].Value;
-								const FVector AnimatedTranslation = BoneTransform.GetTranslation();
+								FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
+
+								const FVector AnimatedTranslation = BoneTransform.Value.GetTranslation();
 								// If Translation is not animated, we can just copy the TargetTranslation. No retargeting needs to be done.
 								const FVector NewTranslation = (AnimatedTranslation - SourceSkelTrans).IsNearlyZero(BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION) ?
 									TargetSkelTrans :
 									DeltaRotation.RotateVector(AnimatedTranslation) * Scale;
 
-								BoneTransform.SetTranslation(NewTranslation);
+								BoneTransform.Value.SetTranslation(NewTranslation);
+
+								OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 							}
 						}
 					}
@@ -422,7 +440,10 @@ namespace Private
 				for (const BoneTrackPair& BonePair : SkeletonPairs)
 				{
 					const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
-					OutBoneTransforms[BoneSetIndex].Value.SetTranslation(bIsBakedAdditive ? FVector::ZeroVector : (*MeshRefBoneTransforms)[BoneSetIndex].Value.GetTranslation());
+
+					FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
+					BoneTransform.Value.SetTranslation(bIsBakedAdditive ? FVector::ZeroVector : MeshRefBoneTransforms->GetValue(BoneSetIndex).Value.GetTranslation());
+					OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 				}
 			}
 		}
@@ -446,8 +467,11 @@ namespace Private
 					if (ParentBoneSetIndex.IsValid())
 					{
 						// Propagate the rotation of our parent to maintain the same orientation in mesh space
-						const FQuat ParentRotation = OutBoneTransforms[ParentBoneSetIndex].Value.GetRotation();
-						OutBoneTransforms[BoneSetIndex].Value.SetRotation(ParentRotation);
+						const FQuat ParentRotation = OutBoneTransforms.GetValue(ParentBoneSetIndex).Value.GetRotation();
+
+						FBoneTransformAnimationAttribute BoneTransform = OutBoneTransforms.GetValue(BoneSetIndex);
+						BoneTransform.Value.SetRotation(ParentRotation);
+						OutBoneTransforms.SetValue(BoneSetIndex, BoneTransform);
 					}
 				}
 			}
@@ -494,7 +518,7 @@ namespace Private
 				// Virtual bones are part of the retarget transform pose, so if the pose has not been updated (recently) there might be a mismatch
 				if (SkeletonBoneIndex < NumRawSkeletonBones || AuthoredOnRefSkeleton.IsValidIndex(SkeletonBoneIndex))
 				{
-					OutBoneTransforms[AttributeSetIndex].Value = AuthoredOnRefSkeleton[SkeletonBoneIndex];
+					OutBoneTransforms.SetValue(AttributeSetIndex, FBoneTransformAnimationAttribute{ AuthoredOnRefSkeleton[SkeletonBoneIndex] });
 				}
 			}
 		}
@@ -856,7 +880,7 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 							if (const FAttributeSetIndex AttributeIndex = FloatSet->GetIndex(BindingIndex))
 							{
 								// This curve is within our current named set, keep it
-								(*FloatAttributes)[AttributeIndex].Value = CurveElement.Value;
+								FloatAttributes->SetValue(AttributeIndex, FFloatAnimationAttribute{ CurveElement.Value });
 							}
 							else
 							{

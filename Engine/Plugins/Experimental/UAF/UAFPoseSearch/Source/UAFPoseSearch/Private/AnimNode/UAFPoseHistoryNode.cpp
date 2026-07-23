@@ -65,12 +65,12 @@ struct FUAFComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePo
 
 		if (BoneSetIndex.IsValid())
 		{
-			ComponentSpaceTransform = (*BoneTransforms)[BoneSetIndex].Value;
+			ComponentSpaceTransform = BoneTransforms->GetValue(BoneSetIndex).Value;
 		}
 		else
 		{
 			// @todo: use the skeletal mesh reference pose instead of the skeleton one to account for retargeting
-			ComponentSpaceTransform = (*DefaultBoneTransforms)[BoneDefaultSetIndex].Value;
+			ComponentSpaceTransform = DefaultBoneTransforms->GetValue(BoneDefaultSetIndex).Value;
 		}
 
 		if (!BoneDefaultSetIndex.IsRootBone())
@@ -183,7 +183,7 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 						// This is a known, bound curve
 						if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet->GetIndex(CurveBindingIndex))
 						{
-							return (*BoundCurves)[CurveSetIndex].Value;
+							return BoundCurves->GetValue(CurveSetIndex).Value;
 						}
 						else
 						{

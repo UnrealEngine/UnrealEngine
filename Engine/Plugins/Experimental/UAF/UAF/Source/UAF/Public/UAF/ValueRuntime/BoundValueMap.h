@@ -151,12 +151,6 @@ namespace UE::UAF
 		// Both must have matching typed sets and value types
 		virtual void CopyTo(FBoundValueMap& Other) const override;
 
-		// Value accessors by index
-		[[nodiscard]] InValueType& operator[](FAttributeSetIndex Index);
-
-		// Value accessors by index
-		[[nodiscard]] const InValueType& operator[](FAttributeSetIndex Index) const;
-
 		// Typed equivalent for FBoundValueMap::SetValue
 		void SetValue(FAttributeSetIndex Index, const InValueType& Value);
 
@@ -173,6 +167,14 @@ namespace UE::UAF
 		template<class ConstructArgsType>
 		[[nodiscard]] static int32 CalculateAllocationSize(const ConstructArgsType& Args, int32 NumValues);
 
+		// Sets a value at the specified index using a value setter function
+		// The value setter (and/or caller) is responsible for validating the value type
+		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+
+		// Gets a value at the specified index using a value getter function
+		// The value getter (and/or caller) is responsible for validating the value type
+		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
+
 	protected:
 		// Constructs a map
 		TBoundValueMap(const FConstructArgs& Args, int32 AllocatedSize);
@@ -180,8 +182,6 @@ namespace UE::UAF
 		// Destroys the map and frees its memory
 		virtual ~TBoundValueMap() override;
 
-		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
-		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 		virtual void SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr) override;
 		virtual void GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const override;
 
@@ -344,20 +344,6 @@ namespace UE::UAF
 		TBoundValueMap<InValueType>& Copy = reinterpret_cast<TBoundValueMap<InValueType>&>(Other);
 
 		CopyAssignItems<InValueType>(Copy.GetData(), GetData(), NumValues);
-	}
-
-	template<class InValueType>
-	inline InValueType& TBoundValueMap<InValueType>::operator[](FAttributeSetIndex Index)
-	{
-		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
-		return GetData()[Index.GetInt()];
-	}
-
-	template<class InValueType>
-	inline const InValueType& TBoundValueMap<InValueType>::operator[](FAttributeSetIndex Index) const
-	{
-		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
-		return GetData()[Index.GetInt()];
 	}
 
 	template<class InValueType>

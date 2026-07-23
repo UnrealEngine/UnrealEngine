@@ -158,8 +158,7 @@ namespace UE::UAF
 							WeightIndex = SourceSkeletonBoneIndex.IsValid() ? SourceSkeletonBoneIndex.GetInt() : INDEX_NONE;
 						}
 					
-						(*SetWeights)[SetIndex].Value = WeightIndex != INDEX_NONE ? BoneMaskWeights[WeightIndex] : 0.0f;
-						(*SetWeights)[SetIndex].Value *= AdditiveWeight;
+						SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ WeightIndex != INDEX_NONE ? (BoneMaskWeights[WeightIndex] * AdditiveWeight) : 0.0f });
 					}
 				}
 				// Curve and attribute weights
@@ -174,8 +173,7 @@ namespace UE::UAF
 							const FAttributeSetIndex SetIndex = FloatSet->FindIndex(Curve.Name);
 							if (SetIndex.IsValid())
 							{
-								(*SetWeights)[SetIndex].Value = Curve.Value;
-								(*SetWeights)[SetIndex].Value *= ActiveAdditiveWeight;
+								SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ Curve.Value * ActiveAdditiveWeight });
 							}
 						});
 				
@@ -185,8 +183,7 @@ namespace UE::UAF
 						const FAttributeSetIndex SetIndex = FloatSet->FindIndex(AttributeWeight.Attribute.GetName());
 						if (SetIndex.IsValid())
 						{
-							(*SetWeights)[SetIndex].Value = AttributeWeight.Weight;
-							(*SetWeights)[SetIndex].Value *= AdditiveWeight;
+							SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ AttributeWeight.Weight * AdditiveWeight });
 						}
 					}
 				}
@@ -200,8 +197,7 @@ namespace UE::UAF
 						const FAttributeSetIndex SetIndex = TypedSet->FindIndex(AttributeWeight.Attribute.GetName());
 						if (SetIndex.IsValid())
 						{
-							(*SetWeights)[SetIndex].Value = AttributeWeight.Weight;
-							(*SetWeights)[SetIndex].Value *= AdditiveWeight;
+							SetWeights->SetValue(SetIndex, FFloatAnimationAttribute{ AttributeWeight.Weight * AdditiveWeight });
 						}
 					}
 				}

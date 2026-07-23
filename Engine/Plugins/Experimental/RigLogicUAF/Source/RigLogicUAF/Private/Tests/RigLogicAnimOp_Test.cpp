@@ -316,7 +316,7 @@ namespace UE::UAF::Tests
 				const FAttributeSetIndex Index = TypedSet->FindIndex(CurveName);
 				if (Index.IsValid())
 				{
-					(*FloatCurves)[Index].Value = Value;
+					FloatCurves->SetValue(Index, FFloatAnimationAttribute{ Value });
 				}
 			}
 		}
@@ -497,7 +497,7 @@ namespace UE::UAF::Tests
 				return false;
 			}
 
-			const FTransform& T = (*BoneTransforms)[SetIndex].Value;
+			const FTransform& T = BoneTransforms->GetValue(SetIndex).Value;
 			return !T.Equals(FTransform::Identity, Tolerance);
 		}
 
@@ -558,7 +558,7 @@ namespace UE::UAF::Tests
 			return;
 		}
 
-		const FTransform Posed = (*BoneTransforms)[SetIndex].Value;
+		const FTransform Posed = BoneTransforms->GetValue(SetIndex).Value;
 		const FVector T = Posed.GetTranslation();
 		const FQuat   R = Posed.GetRotation();
 		const float QuatLength = static_cast<float>(R.Size());
@@ -1020,21 +1020,21 @@ bool FRigLogicAnimOp_Fixtures_RawControlScalesLinearly::RunTest(const FString&)
 	FPoseValueBundle& NeutralIn = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(NeutralIn, Fixture);
 	Op.EvaluateValues(*Fixture.Evaluator);
-	const FTransform Neutral = (*TopBundle(*Fixture.Evaluator).FindBoneTransforms())[Fixture.DNAJointToSetIndex[0]].Value;
+	const FTransform Neutral = TopBundle(*Fixture.Evaluator).FindBoneTransforms()->GetValue(Fixture.DNAJointToSetIndex[0]).Value;
 
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& HalfIn = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(HalfIn, Fixture);
 	SetRawControlCurve(HalfIn, Fixture.RawControlNames[1], 0.5f);
 	Op.EvaluateValues(*Fixture.Evaluator);
-	const FTransform Half = (*TopBundle(*Fixture.Evaluator).FindBoneTransforms())[Fixture.DNAJointToSetIndex[0]].Value;
+	const FTransform Half = TopBundle(*Fixture.Evaluator).FindBoneTransforms()->GetValue(Fixture.DNAJointToSetIndex[0]).Value;
 
 	PushIdentityPose(*Fixture.Evaluator);
 	FPoseValueBundle& FullIn = TopBundle(*Fixture.Evaluator);
 	SeedAllRawControlsZero(FullIn, Fixture);
 	SetRawControlCurve(FullIn, Fixture.RawControlNames[1], 1.0f);
 	Op.EvaluateValues(*Fixture.Evaluator);
-	const FTransform Full = (*TopBundle(*Fixture.Evaluator).FindBoneTransforms())[Fixture.DNAJointToSetIndex[0]].Value;
+	const FTransform Full = TopBundle(*Fixture.Evaluator).FindBoneTransforms()->GetValue(Fixture.DNAJointToSetIndex[0]).Value;
 
 	const FVector NeutralT = Neutral.GetTranslation();
 	const FVector HalfDelta = Half.GetTranslation() - NeutralT;
@@ -1327,7 +1327,7 @@ bool FRigLogicAnimOp_Config_LoadJointsFalseSkipsJoints::RunTest(const FString&)
 				JointTransforms.Add(FTransform::Identity);
 				continue;
 			}
-			JointTransforms.Add((*Output.FindBoneTransforms())[SetIndex].Value);
+			JointTransforms.Add(Output.FindBoneTransforms()->GetValue(SetIndex).Value);
 		}
 		return MakeTuple(true, JointTransforms, SnapshotCurves(Output));
 	};

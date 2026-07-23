@@ -405,7 +405,7 @@ namespace UE::UAF
 
 						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 						{
-							(*DefaultValues)[ValueIndex] = FTransformAnimationAttribute{ FTransform::Identity };
+							DefaultValues->SetValue(ValueIndex, FTransformAnimationAttribute{ FTransform::Identity });
 						}
 					}
 					else if (TypedSetIt->GetType() == FFloatAnimationAttribute::StaticStruct())
@@ -417,7 +417,7 @@ namespace UE::UAF
 
 						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 						{
-							(*DefaultValues)[ValueIndex] = FFloatAnimationAttribute{ 0.0f };
+							DefaultValues->SetValue(ValueIndex, FFloatAnimationAttribute{ 0.0f });
 						}
 					}
 					else if (TypedSetIt->GetType() == FIntegerAnimationAttribute::StaticStruct())
@@ -429,7 +429,7 @@ namespace UE::UAF
 
 						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 						{
-							(*DefaultValues)[ValueIndex] = FIntegerAnimationAttribute{ 0 };
+							DefaultValues->SetValue(ValueIndex, FIntegerAnimationAttribute{ 0 });
 						}
 					}
 					else if (TypedSetIt->GetType() == FVectorAnimationAttribute::StaticStruct())
@@ -441,7 +441,7 @@ namespace UE::UAF
 
 						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 						{
-							(*DefaultValues)[ValueIndex] = FVectorAnimationAttribute{ FVector::ZeroVector };
+							DefaultValues->SetValue(ValueIndex, FVectorAnimationAttribute{ FVector::ZeroVector });
 						}
 					}
 					else if (TypedSetIt->GetType() == FQuaternionAnimationAttribute::StaticStruct())
@@ -453,7 +453,7 @@ namespace UE::UAF
 
 						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 						{
-							(*DefaultValues)[ValueIndex] = FQuaternionAnimationAttribute{ FQuat::Identity };
+							DefaultValues->SetValue(ValueIndex, FQuaternionAnimationAttribute{ FQuat::Identity });
 						}
 					}
 					else if (TypedSetIt->GetType() == FBoneTransformAnimationAttribute::StaticStruct())
@@ -478,7 +478,7 @@ namespace UE::UAF
 
 								if (MeshBoneIndex != INDEX_NONE)
 								{
-									(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[MeshBoneIndex] };
+									DefaultValues->SetValue(ValueIndex, FBoneTransformAnimationAttribute{ RefPose[MeshBoneIndex] });
 								}
 							}
 						}
@@ -489,7 +489,7 @@ namespace UE::UAF
 								FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
 								FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
 
-								(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] };
+								DefaultValues->SetValue(ValueIndex, FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] });
 							}
 						}
 

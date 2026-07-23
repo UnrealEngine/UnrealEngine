@@ -93,11 +93,11 @@ namespace UE::UAF::Tests
 
 				FFloatAnimationAttribute Value0{ 123.44f };
 				FFloatAnimationAttribute Value1{ -123.44f };
-				BoneToFloatMap[FAttributeSetIndex(0)] = Value0;
-				BoneToFloatMap[FAttributeSetIndex(1)] = Value1;
+				BoneToFloatMap.SetValue(FAttributeSetIndex(0), Value0);
+				BoneToFloatMap.SetValue(FAttributeSetIndex(1), Value1);
 
-				CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMap[FAttributeSetIndex(0)].Value == Value0.Value);
-				CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMap[FAttributeSetIndex(1)].Value == Value1.Value);
+				CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMap.GetValue(FAttributeSetIndex(0)).Value == Value0.Value);
+				CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMap.GetValue(FAttributeSetIndex(1)).Value == Value1.Value);
 
 				FFloatAnimationAttribute Value2{ -0.13544f };
 				BoneToFloatMap.SetValue(FAttributeSetIndex(2), Value2);
@@ -113,9 +113,9 @@ namespace UE::UAF::Tests
 					CHECK_MESSAGE("Unexpected set map size", BoneToFloatMapCopy.Num() == BoneToFloatMap.Num());
 					CHECK_MESSAGE("Unexpected set map value type", BoneToFloatMapCopy.GetValueType() == BoneToFloatMap.GetValueType());
 
-					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy[FAttributeSetIndex(0)].Value == Value0.Value);
-					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy[FAttributeSetIndex(1)].Value == Value1.Value);
-					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy[FAttributeSetIndex(2)].Value == Value2.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy.GetValue(FAttributeSetIndex(0)).Value == Value0.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy.GetValue(FAttributeSetIndex(1)).Value == Value1.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy.GetValue(FAttributeSetIndex(2)).Value == Value2.Value);
 
 					ReleaseBoundValueMap(&BoneToFloatMapCopy);
 				}
@@ -128,11 +128,69 @@ namespace UE::UAF::Tests
 					CHECK_MESSAGE("Unexpected set map size", BoneToFloatMapCopy.Num() == BoneToFloatMap.Num());
 					CHECK_MESSAGE("Unexpected set map value type", BoneToFloatMapCopy.GetValueType() == BoneToFloatMap.GetValueType());
 
-					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy[FAttributeSetIndex(0)].Value == Value0.Value);
-					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy[FAttributeSetIndex(1)].Value == Value1.Value);
-					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy[FAttributeSetIndex(2)].Value == Value2.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy.GetValue(FAttributeSetIndex(0)).Value == Value0.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy.GetValue(FAttributeSetIndex(1)).Value == Value1.Value);
+					CHECK_MESSAGE("Unexpected mapped value", BoneToFloatMapCopy.GetValue(FAttributeSetIndex(2)).Value == Value2.Value);
 
 					ReleaseBoundValueMap(&BoneToFloatMapCopy);
+				}
+
+				// FillWithIdentity - general template path (non-transform value type)
+				// The identity is a default-constructed value and the additive flag is ignored
+				{
+					// Seed with non-identity values so we can prove the fill overwrites them
+					for (int32 Index = 0; Index < BoneToFloatMap.Num(); ++Index)
+					{
+						BoneToFloatMap.SetValue(FAttributeSetIndex(Index), FFloatAnimationAttribute{ 13.5f + Index });
+					}
+
+					// Non-additive identity
+					BoneToFloatMap.FillWithIdentity(false);
+					for (int32 Index = 0; Index < BoneToFloatMap.Num(); ++Index)
+					{
+						CHECK_MESSAGE("Float identity should be zero", BoneToFloatMap.GetValue(FAttributeSetIndex(Index)).Value == 0.0f);
+					}
+
+					// Re-seed and verify the additive flag has no effect for non-transform types
+					for (int32 Index = 0; Index < BoneToFloatMap.Num(); ++Index)
+					{
+						BoneToFloatMap.SetValue(FAttributeSetIndex(Index), FFloatAnimationAttribute{ -7.25f - Index });
+					}
+
+					BoneToFloatMap.FillWithIdentity(true);
+					for (int32 Index = 0; Index < BoneToFloatMap.Num(); ++Index)
+					{
+						CHECK_MESSAGE("Float additive identity should be zero", BoneToFloatMap.GetValue(FAttributeSetIndex(Index)).Value == 0.0f);
+					}
+				}
+
+				// SetValueWithSetter / GetValueWithGetter - general template path (non-transform value type)
+				// These move values through a type-erased callback that also receives the map's value type
+				{
+					const float ExpectedValue = 42.5f;
+
+					bool bSetterValueTypeMatches = false;
+					BoneToFloatMap.SetValueWithSetter(FAttributeSetIndex(1),
+						[ExpectedValue, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+						{
+							bSetterValueTypeMatches = ValueType == FFloatAnimationAttribute::StaticStruct();
+							reinterpret_cast<FFloatAnimationAttribute*>(OutValuePtr)->Value = ExpectedValue;
+						});
+
+					CHECK_MESSAGE("Setter should receive the map's value type", bSetterValueTypeMatches);
+					CHECK_MESSAGE("Setter should write through to the map", BoneToFloatMap.GetValue(FAttributeSetIndex(1)).Value == ExpectedValue);
+
+					bool bGetterValueTypeMatches = false;
+					float ReadBackValue = 0.0f;
+					BoneToFloatMap.GetValueWithGetter(FAttributeSetIndex(1),
+						[&bGetterValueTypeMatches, &ReadBackValue](UScriptStruct* ValueType, const uint8* ValuePtr)
+						{
+							bGetterValueTypeMatches = ValueType == FFloatAnimationAttribute::StaticStruct();
+							ReadBackValue = reinterpret_cast<const FFloatAnimationAttribute*>(ValuePtr)->Value;
+						});
+
+					CHECK_MESSAGE("Getter should receive the map's value type", bGetterValueTypeMatches);
+					CHECK_MESSAGE("Getter should read the value set previously", ReadBackValue == ExpectedValue);
 				}
 
 				ReleaseBoundValueMap(&BoneToFloatMap);
@@ -148,11 +206,11 @@ namespace UE::UAF::Tests
 
 				FBoneTransformAnimationAttribute Value0{ FTransform::Identity };
 				FBoneTransformAnimationAttribute Value1{ FTransform(FVector(1.2, 3.4, 5.6)) };
-				BoneToTransformMap[FAttributeSetIndex(0)] = Value0;
-				BoneToTransformMap[FAttributeSetIndex(1)] = Value1;
+				BoneToTransformMap.SetValue(FAttributeSetIndex(0), Value0);
+				BoneToTransformMap.SetValue(FAttributeSetIndex(1), Value1);
 
-				CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMap[FAttributeSetIndex(0)].Value.Equals(Value0.Value));
-				CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMap[FAttributeSetIndex(1)].Value.Equals(Value1.Value));
+				CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMap.GetValue(FAttributeSetIndex(0)).Value.Equals(Value0.Value));
+				CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMap.GetValue(FAttributeSetIndex(1)).Value.Equals(Value1.Value));
 
 				FBoneTransformAnimationAttribute Value2{ FTransform(FVector(0.233, 331.54, 571.146)) };
 				BoneToTransformMap.SetValue(FAttributeSetIndex(2), Value2);
@@ -168,9 +226,9 @@ namespace UE::UAF::Tests
 					CHECK_MESSAGE("Unexpected set map size", BoneToTransformMapCopy.Num() == BoneToTransformMap.Num());
 					CHECK_MESSAGE("Unexpected set map value type", BoneToTransformMapCopy.GetValueType() == BoneToTransformMap.GetValueType());
 
-					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy[FAttributeSetIndex(2)].Value.Equals(Value2.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy.GetValue(FAttributeSetIndex(0)).Value.Equals(Value0.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy.GetValue(FAttributeSetIndex(1)).Value.Equals(Value1.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy.GetValue(FAttributeSetIndex(2)).Value.Equals(Value2.Value));
 
 					ReleaseBoundValueMap(&BoneToTransformMapCopy);
 				}
@@ -183,11 +241,76 @@ namespace UE::UAF::Tests
 					CHECK_MESSAGE("Unexpected set map size", BoneToTransformMapCopy.Num() == BoneToTransformMap.Num());
 					CHECK_MESSAGE("Unexpected set map value type", BoneToTransformMapCopy.GetValueType() == BoneToTransformMap.GetValueType());
 
-					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy[FAttributeSetIndex(2)].Value.Equals(Value2.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy.GetValue(FAttributeSetIndex(0)).Value.Equals(Value0.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy.GetValue(FAttributeSetIndex(1)).Value.Equals(Value1.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToTransformMapCopy.GetValue(FAttributeSetIndex(2)).Value.Equals(Value2.Value));
 
 					ReleaseBoundValueMap(&BoneToTransformMapCopy);
+				}
+
+				// FillWithIdentity additive
+				{
+					const bool bIsAdditive = true;
+					const FTransform Identity = FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector);
+
+					// Seed with non-identity transforms so we can prove the fill overwrites them
+					for (int32 Index = 0; Index < BoneToTransformMap.Num(); ++Index)
+					{
+						BoneToTransformMap.SetValue(FAttributeSetIndex(Index), Value1);
+					}
+
+					BoneToTransformMap.FillWithIdentity(bIsAdditive);
+
+					for (int32 Index = 0; Index < BoneToTransformMap.Num(); ++Index)
+					{
+						CHECK_MESSAGE("Bone transform identity should match identity", BoneToTransformMap.GetValue(FAttributeSetIndex(Index)).Value.Equals(Identity));
+					}
+				}
+
+				// FillWithIdentity non-additive
+				{
+					const bool bIsAdditive = false;
+					const FTransform Identity = FTransform::Identity;
+
+					// Seed with non-identity transforms so we can prove the fill overwrites them
+					for (int32 Index = 0; Index < BoneToTransformMap.Num(); ++Index)
+					{
+						BoneToTransformMap.SetValue(FAttributeSetIndex(Index), Value1);
+					}
+
+					BoneToTransformMap.FillWithIdentity(bIsAdditive);
+
+					for (int32 Index = 0; Index < BoneToTransformMap.Num(); ++Index)
+					{
+						CHECK_MESSAGE("Bone transform identity should match identity", BoneToTransformMap.GetValue(FAttributeSetIndex(Index)).Value.Equals(Identity));
+					}
+				}
+
+				// SetValueWithSetter / GetValueWithGetter
+				// The setter builds a temporary attribute that is then coerced into the internal format
+				{
+					bool bSetterValueTypeMatches = false;
+					BoneToTransformMap.SetValueWithSetter(FAttributeSetIndex(2),
+						[&Value2, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+						{
+							bSetterValueTypeMatches = ValueType == FBoneTransformAnimationAttribute::StaticStruct();
+							*reinterpret_cast<FBoneTransformAnimationAttribute*>(OutValuePtr) = Value2;
+						});
+
+					CHECK_MESSAGE("Setter should receive the map's value type", bSetterValueTypeMatches);
+					CHECK_MESSAGE("Setter should write through to the map", BoneToTransformMap.GetValue(FAttributeSetIndex(2)).Value.Equals(Value2.Value));
+
+					bool bGetterValueTypeMatches = false;
+					FBoneTransformAnimationAttribute ReadBackTransform;
+					BoneToTransformMap.GetValueWithGetter(FAttributeSetIndex(2),
+						[&bGetterValueTypeMatches, &ReadBackTransform](UScriptStruct* ValueType, const uint8* ValuePtr)
+						{
+							bGetterValueTypeMatches = ValueType == FBoneTransformAnimationAttribute::StaticStruct();
+							ReadBackTransform = *reinterpret_cast<const FBoneTransformAnimationAttribute*>(ValuePtr);
+						});
+
+					CHECK_MESSAGE("Getter should receive the map's value type", bGetterValueTypeMatches);
+					CHECK_MESSAGE("Getter should read the value set previously", ReadBackTransform.Value.Equals(Value2.Value));
 				}
 
 				ReleaseBoundValueMap(&BoneToTransformMap);
@@ -203,11 +326,11 @@ namespace UE::UAF::Tests
 
 				FStringAnimationAttribute Value0{ TEXT("FooBar") };
 				FStringAnimationAttribute Value1{ TEXT("Sweet123") };
-				BoneToStringMap[FAttributeSetIndex(0)] = Value0;
-				BoneToStringMap[FAttributeSetIndex(1)] = Value1;
+				BoneToStringMap.SetValue(FAttributeSetIndex(0), Value0);
+				BoneToStringMap.SetValue(FAttributeSetIndex(1), Value1);
 
-				CHECK_MESSAGE("Unexpected mapped value", BoneToStringMap[FAttributeSetIndex(0)].Value.Equals(Value0.Value));
-				CHECK_MESSAGE("Unexpected mapped value", BoneToStringMap[FAttributeSetIndex(1)].Value.Equals(Value1.Value));
+				CHECK_MESSAGE("Unexpected mapped value", BoneToStringMap.GetValue(FAttributeSetIndex(0)).Value.Equals(Value0.Value));
+				CHECK_MESSAGE("Unexpected mapped value", BoneToStringMap.GetValue(FAttributeSetIndex(1)).Value.Equals(Value1.Value));
 
 				FStringAnimationAttribute Value2{ TEXT("01Wow") };
 				BoneToStringMap.SetValue(FAttributeSetIndex(2), Value2);
@@ -223,9 +346,9 @@ namespace UE::UAF::Tests
 					CHECK_MESSAGE("Unexpected set map size", BoneToStringMapCopy.Num() == BoneToStringMap.Num());
 					CHECK_MESSAGE("Unexpected set map value type", BoneToStringMapCopy.GetValueType() == BoneToStringMap.GetValueType());
 
-					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy[FAttributeSetIndex(2)].Value.Equals(Value2.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy.GetValue(FAttributeSetIndex(0)).Value.Equals(Value0.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy.GetValue(FAttributeSetIndex(1)).Value.Equals(Value1.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy.GetValue(FAttributeSetIndex(2)).Value.Equals(Value2.Value));
 
 					ReleaseBoundValueMap(&BoneToStringMapCopy);
 				}
@@ -238,11 +361,69 @@ namespace UE::UAF::Tests
 					CHECK_MESSAGE("Unexpected set map size", BoneToStringMapCopy.Num() == BoneToStringMap.Num());
 					CHECK_MESSAGE("Unexpected set map value type", BoneToStringMapCopy.GetValueType() == BoneToStringMap.GetValueType());
 
-					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy[FAttributeSetIndex(0)].Value.Equals(Value0.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy[FAttributeSetIndex(1)].Value.Equals(Value1.Value));
-					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy[FAttributeSetIndex(2)].Value.Equals(Value2.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy.GetValue(FAttributeSetIndex(0)).Value.Equals(Value0.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy.GetValue(FAttributeSetIndex(1)).Value.Equals(Value1.Value));
+					CHECK_MESSAGE("Unexpected mapped value", BoneToStringMapCopy.GetValue(FAttributeSetIndex(2)).Value.Equals(Value2.Value));
 
 					ReleaseBoundValueMap(&BoneToStringMapCopy);
+				}
+
+				// FillWithIdentity - general template path (non-transform value type)
+				// The identity is a default-constructed value and the additive flag is ignored
+				{
+					// Seed with non-identity values so we can prove the fill overwrites them
+					for (int32 Index = 0; Index < BoneToStringMap.Num(); ++Index)
+					{
+						BoneToStringMap.SetValue(FAttributeSetIndex(Index), FStringAnimationAttribute{ TEXT("ABC") });
+					}
+
+					// Non-additive identity
+					BoneToStringMap.FillWithIdentity(false);
+					for (int32 Index = 0; Index < BoneToStringMap.Num(); ++Index)
+					{
+						CHECK_MESSAGE("String identity should be empty", BoneToStringMap.GetValue(FAttributeSetIndex(Index)).Value.IsEmpty());
+					}
+
+					// Re-seed and verify the additive flag has no effect for non-transform types
+					for (int32 Index = 0; Index < BoneToStringMap.Num(); ++Index)
+					{
+						BoneToStringMap.SetValue(FAttributeSetIndex(Index), FStringAnimationAttribute{ TEXT("ABC") });
+					}
+
+					BoneToStringMap.FillWithIdentity(true);
+					for (int32 Index = 0; Index < BoneToStringMap.Num(); ++Index)
+					{
+						CHECK_MESSAGE("String identity should be empty", BoneToStringMap.GetValue(FAttributeSetIndex(Index)).Value.IsEmpty());
+					}
+				}
+
+				// SetValueWithSetter / GetValueWithGetter - general template path (non-transform value type)
+				// These move values through a type-erased callback that also receives the map's value type
+				{
+					const FString ExpectedValue = TEXT("ABC");
+
+					bool bSetterValueTypeMatches = false;
+					BoneToStringMap.SetValueWithSetter(FAttributeSetIndex(1),
+						[ExpectedValue, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+						{
+							bSetterValueTypeMatches = ValueType == FStringAnimationAttribute::StaticStruct();
+							reinterpret_cast<FStringAnimationAttribute*>(OutValuePtr)->Value = ExpectedValue;
+						});
+
+					CHECK_MESSAGE("Setter should receive the map's value type", bSetterValueTypeMatches);
+					CHECK_MESSAGE("Setter should write through to the map", BoneToStringMap.GetValue(FAttributeSetIndex(1)).Value == ExpectedValue);
+
+					bool bGetterValueTypeMatches = false;
+					FString ReadBackValue;
+					BoneToStringMap.GetValueWithGetter(FAttributeSetIndex(1),
+						[&bGetterValueTypeMatches, &ReadBackValue](UScriptStruct* ValueType, const uint8* ValuePtr)
+						{
+							bGetterValueTypeMatches = ValueType == FStringAnimationAttribute::StaticStruct();
+							ReadBackValue = reinterpret_cast<const FStringAnimationAttribute*>(ValuePtr)->Value;
+						});
+
+					CHECK_MESSAGE("Getter should receive the map's value type", bGetterValueTypeMatches);
+					CHECK_MESSAGE("Getter should read the value set previously", ReadBackValue == ExpectedValue);
 				}
 
 				ReleaseBoundValueMap(&BoneToStringMap);
