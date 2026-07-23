@@ -130,7 +130,7 @@ namespace UE::UAF::Tests
 						{
 							return FString("Interpolate - 0.25 weight - expected to produce a value but received none");
 						}
-						const FQuat ExpectedValue = FQuat::FastLerp(QuatValueA, QuatValueB, 0.25f);
+						const FQuat ExpectedValue = FQuat::FastLerp(QuatValueA, QuatValueB, 0.25f).GetNormalized();
 						if (!ExpectedValue.Equals(Result->Value))
 						{
 							return FString::Printf(TEXT("Interpolate - 0.25 weight - expected %s, received %s"), *ExpectedValue.ToString(), *Result->Value.ToString());
@@ -185,7 +185,7 @@ namespace UE::UAF::Tests
 							}
 
 							// = (1-0.25)*FQuat(0,0,0,1) + 0.25*FQuat(0,0,1,0) = FQuat(0,0,0.25,0.75)
-							const FQuat ExpectedValue = FQuat::FastLerp(QuatValueA, QuatValueB, 0.25f);
+							const FQuat ExpectedValue = FQuat::FastLerp(QuatValueA, QuatValueB, 0.25f).GetNormalized();
 							if (!ExpectedValue.Equals(Result->Value))
 							{
 								return FString::Printf(TEXT("Layer - 0.25 weight, case 3 - expected %s, received %s"), *ExpectedValue.ToString(), *Result->Value.ToString());
@@ -252,8 +252,8 @@ namespace UE::UAF::Tests
 						{
 							return FString("ApplyAdditiveSpace - 0.25 weight - expected to produce a value but received none");
 						}
-						const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, QuatValueB, 0.25f).GetNormalized();
-						const FQuat ExpectedValue = QuatValueA + WeightedRotation;
+						const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, QuatValueB, 0.25f);
+						const FQuat ExpectedValue = (WeightedRotation * QuatValueA).GetNormalized();
 						if (!ExpectedValue.Equals(Result->Value))
 						{
 							return FString::Printf(TEXT("ApplyAdditiveSpace - 0.25 weight - expected %s, received %s"), *ExpectedValue.ToString(), *Result->Value.ToString());

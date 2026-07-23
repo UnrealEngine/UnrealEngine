@@ -875,6 +875,7 @@ namespace UE::UAF::Transformers
 					}
 
 					Result = FQuat::FastLerp(Result, LayerQuaternions->GetValue(LayerSetIndex).Value, ValueWeight);
+					Result.Normalize();
 				}
 
 				OutputQuaternions->SetValue(BaseSetIndex, FQuaternionAnimationAttribute{ Result });
@@ -899,6 +900,7 @@ namespace UE::UAF::Transformers
 					{
 						FQuaternionAnimationAttribute Output = *BaseValue;
 						Output.Value = FQuat::FastLerp(Output.Value, LayerValue->Value, LayerWeight);
+						Output.Value.Normalize();
 
 						OutputQuaternions->Append(Name, Output);
 					}
