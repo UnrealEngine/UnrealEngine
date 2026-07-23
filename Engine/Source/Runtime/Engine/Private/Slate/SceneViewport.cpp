@@ -1206,7 +1206,8 @@ FReply FSceneViewport::OnTouchGesture( const FGeometry& MyGeometry, const FPoint
 	CurrentReplyState = FReply::Handled();
 
 	UpdateCachedGeometry(MyGeometry);
-	UpdateCachedCursorPos( MyGeometry, GestureEvent );
+	// Deliberately NOT calling UpdateCachedCursorPos here: gestures stay transparent and must not clobber the
+	// cached cursor position that positional touch actions (e.g. PointerSelect) read.
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (FViewportClient* ClientPtr = ViewportClient)

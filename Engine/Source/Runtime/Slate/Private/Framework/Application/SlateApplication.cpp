@@ -6822,12 +6822,29 @@ bool FSlateApplication::OnControllerButtonReleased(FGamepadKeyNames::Type KeyNam
 
 bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice )
 {
-	const FVector2f CurrentCursorPosition = GetCursorPos();
+	// Native touch gestures have no OS cursor, so GetCursorPos() is (0,0); use the active touch's position so the
+	// gesture hit-tests/routes at the fingers rather than the screen origin.
+	FVector2f GesturePosition = GetCursorPos();
+	if (FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+	{
+		const TOptional<int32> UserIndex = GetUserIndexForInputDevice(DeviceId);
+		if (UserIndex.IsSet())
+		{
+			if (const TSharedPtr<FSlateUser> User = GetUser(UserIndex.GetValue()))
+			{
+				const FVector2f TouchPosition = FVector2f(User->GetPointerPosition(ETouchIndex::Touch1));
+				if (!TouchPosition.IsNearlyZero())
+				{
+					GesturePosition = TouchPosition;
+				}
+			}
+		}
+	}
 
 	FPointerEvent GestureEvent(
 		DeviceId,
-		CurrentCursorPosition,
-		CurrentCursorPosition,
+		GesturePosition,
+		GesturePosition,
 		PressedMouseButtons,
 		PlatformApplication->GetModifierKeys(),
 		GestureType,
@@ -6835,18 +6852,18 @@ bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEve
 		Delta,
 		bIsDirectionInvertedFromDevice
 	);
-	
+
 	FPointerEvent MouseWheelEvent(
 		DeviceId,
 		CursorPointerIndex,
-		CurrentCursorPosition,
-		CurrentCursorPosition,
+		GesturePosition,
+		GesturePosition,
 		PressedMouseButtons,
 		EKeys::Invalid,
 		Value,
 		PlatformApplication->GetModifierKeys()
 	);
-	
+
 	return ProcessMouseWheelOrGestureEvent( MouseWheelEvent, &GestureEvent );
 }
 

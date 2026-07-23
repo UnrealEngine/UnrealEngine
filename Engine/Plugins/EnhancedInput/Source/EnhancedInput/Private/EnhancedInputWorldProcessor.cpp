@@ -115,42 +115,47 @@ bool FEnhancedInputWorldProcessor::HandleMouseButtonDoubleClickEvent(FSlateAppli
 
 bool FEnhancedInputWorldProcessor::HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent, const FPointerEvent* InGestureEvent)
 {
-	const FKey MouseWheelKey = InWheelEvent.GetWheelDelta() < 0 ? EKeys::MouseScrollDown : EKeys::MouseScrollUp;
-
-	// Input the Mouse wheel key events (mouse scroll down or scroll up) as being pressed and released this frame
-	// The SceneViewport Inputs the Mouse Scroll Wheel buttons up and down in the same frame, this replicates that behavior
+	// Only a real wheel movement should synthesize mouse-wheel keys; a pure gesture (delta 0) must not
+	// spuriously pulse MouseScrollUp/Down. The gesture is still delivered via the base handler below.
+	if (InWheelEvent.GetWheelDelta() != 0.0f)
 	{
-		FInputKeyEventArgs PressedParams = FInputKeyEventArgs::CreateSimulated(
-			MouseWheelKey,
-			IE_Pressed,
-			1.0f,
-			0,
-			InWheelEvent.GetInputDeviceId(),
-			InWheelEvent.IsTouchEvent());
+		const FKey MouseWheelKey = InWheelEvent.GetWheelDelta() < 0 ? EKeys::MouseScrollDown : EKeys::MouseScrollUp;
 
-		PressedParams.DeltaTime = SlateApp.GetDeltaTime();
-		
-		FInputKeyEventArgs ReleasedParams = PressedParams;
-		ReleasedParams.Event = IE_Released;
+		// Input the Mouse wheel key events (mouse scroll down or scroll up) as being pressed and released this frame
+		// The SceneViewport Inputs the Mouse Scroll Wheel buttons up and down in the same frame, this replicates that behavior
+		{
+			FInputKeyEventArgs PressedParams = FInputKeyEventArgs::CreateSimulated(
+				MouseWheelKey,
+				IE_Pressed,
+				1.0f,
+				0,
+				InWheelEvent.GetInputDeviceId(),
+				InWheelEvent.IsTouchEvent());
 
-		InputKeyToSubsystem(PressedParams);
-		InputKeyToSubsystem(ReleasedParams);	
+			PressedParams.DeltaTime = SlateApp.GetDeltaTime();
+
+			FInputKeyEventArgs ReleasedParams = PressedParams;
+			ReleasedParams.Event = IE_Released;
+
+			InputKeyToSubsystem(PressedParams);
+			InputKeyToSubsystem(ReleasedParams);
+		}
+		// Input the wheel axis delta to get the MouseWheelAxis button working
+		{
+			FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
+				EKeys::MouseWheelAxis,
+				IE_Axis,
+				InWheelEvent.GetWheelDelta(),
+				1,
+				InWheelEvent.GetInputDeviceId(),
+				InWheelEvent.IsTouchEvent());
+
+			Params.DeltaTime = SlateApp.GetDeltaTime();
+
+			InputKeyToSubsystem(Params);
+		}
 	}
-	// Input the wheel axis delta to get the MouseWheelAxis button working
-	{
-		FInputKeyEventArgs Params = FInputKeyEventArgs::CreateSimulated(
-			EKeys::MouseWheelAxis,
-			IE_Axis,
-			InWheelEvent.GetWheelDelta(),
-			1,
-			InWheelEvent.GetInputDeviceId(),
-			InWheelEvent.IsTouchEvent());
 
-		Params.DeltaTime = SlateApp.GetDeltaTime();
-		
-		InputKeyToSubsystem(Params);
-	}
-	
 	return IInputProcessor::HandleMouseWheelOrGestureEvent(SlateApp, InWheelEvent, InGestureEvent);
 }
 
