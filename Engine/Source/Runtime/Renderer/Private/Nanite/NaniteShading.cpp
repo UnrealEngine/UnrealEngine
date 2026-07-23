@@ -1449,9 +1449,8 @@ static void DispatchComputeShaderBundle(
 					Dispatch.Parameters->Finish();
 					Dispatch.Shader				= bBindless ? ShadingCommand.PipelineGroup->ComputeShader : ShadingCommand.Pipeline->ComputeShader;
 					Dispatch.WorkGraphShader	= bBindless ? ShadingCommand.PipelineGroup->WorkGraphShader : ShadingCommand.Pipeline->WorkGraphShader;
-					Dispatch.Constants = ShadingCommand.PassData;
-					// Fallback-PSO platforms emulate the bundle from Dispatch.Shader and never consume this PipelineState, so don't take a verify-use it can't balance.
-					Dispatch.PipelineState = Dispatch.Shader ? FindComputePipelineState(Dispatch.Shader, !PLATFORM_USE_FALLBACK_PSO) : nullptr;
+					Dispatch.Constants 			= ShadingCommand.PassData;
+					Dispatch.PipelineState		= Dispatch.Shader ? FindComputePipelineState(Dispatch.Shader, true) : nullptr;
 
 					if (Dispatch.Shader)
 					{
