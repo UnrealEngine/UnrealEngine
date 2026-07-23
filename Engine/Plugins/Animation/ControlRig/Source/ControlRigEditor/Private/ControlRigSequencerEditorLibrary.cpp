@@ -1579,8 +1579,8 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRigFromReference(UWorld* Wo
 					Data.Tolerance = Tolerance;
 					Data.bResetControls = bResetControls;
 					Data.StartFrame = FFrameNumber(0);
-					ParamSection->LoadAnimSequenceIntoThisSection(TempAnimSequence, StartFrame, MovieScene, SkeletalMeshComp,
-						Data, DefaultInterpolation);
+					FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection(ParamSection, TempAnimSequence, StartFrame, MovieScene, SkeletalMeshComp,
+						Data, DefaultInterpolation, WeakSequencer.Pin());
 
 					//Turn Off Any Skeletal Animation Tracks
 					UMovieSceneSkeletalAnimationTrack* SkelTrack = Cast<UMovieSceneSkeletalAnimationTrack>(MovieScene->FindTrack(UMovieSceneSkeletalAnimationTrack::StaticClass(), Binding.BindingID, NAME_None));
@@ -1661,7 +1661,7 @@ bool UControlRigSequencerEditorLibrary::LoadAnimSequenceIntoControlRigSectionWit
 			Range.SetUpperBoundValue(AnimEndRange);
 			Data.AnimFrameRange = Range;
 		}
-		return Section->LoadAnimSequenceIntoThisSection(AnimSequence, StartFrame,  MovieScene, SkelMeshComp, Data, Interpolation);
+		return FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection(Section, AnimSequence, StartFrame, MovieScene, SkelMeshComp, Data, Interpolation);
 	}
 	return false;
 }

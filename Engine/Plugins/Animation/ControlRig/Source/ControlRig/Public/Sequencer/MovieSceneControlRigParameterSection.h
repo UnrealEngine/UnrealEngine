@@ -411,7 +411,10 @@ public:
 
 #if WITH_EDITOR
 	//Function to save control rig key when recording.
-	UE_API void RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bOntoSelectedControls = false);
+	//When bForceRecordAbsoluteValue is true the raw absolute ("total") control values are recorded even on
+	//an additive section (the additive scale -1 adjustment is skipped), so an editor-side pass can compute
+	//weighted additive deltas uniformly. See FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection.
+	UE_API void RecordControlRigKey(FFrameNumber FrameNumber, bool bSetDefault, EMovieSceneKeyInterpolation InInterpMode, bool bOntoSelectedControls = false, bool bForceRecordAbsoluteValue = false);
 
 	struct FLoadAnimSequenceData
 	{
@@ -423,12 +426,16 @@ public:
 		bool bResetControls = false;
 		//onto selected controls only
 		bool bOntoSelectedControls = false;
-		// retarget or not 
+		// retarget or not
 		bool bShouldRetarget = true;
 		//Frame to Insert at
 		FFrameNumber StartFrame;
 		//If set only load the animation from the specified range
 		TOptional<TRange<FFrameNumber>> AnimFrameRange;
+		//Record raw absolute ("total") control values even on an additive section (skip the additive scale -1
+		//adjustment). Used by FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection so it can convert the
+		//baked totals into weighted additive deltas via track interrogation.
+		bool bForceRecordAbsoluteValue = false;
 	};
 	
 	//Function to load an Anim Sequence into this section. It will automatically resize to the section size.

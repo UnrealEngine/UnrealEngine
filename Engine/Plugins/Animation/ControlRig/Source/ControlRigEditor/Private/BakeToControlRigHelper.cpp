@@ -210,7 +210,7 @@ FBakeToControlRigResult InitControlRigFromAnimSequence(
 	TSet<FFrameNumber> PreLoadKeyTimes;
 	FControlRigParameterTrackEditor::GatherSectionKeyTimes(ParamSection, PreLoadKeyTimes);
 
-	ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, FFrameNumber(0), MovieScene, SkelMeshComp, LoadData, DefaultInterpolation);
+	FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection(ParamSection, AnimSequence, FFrameNumber(0), MovieScene, SkelMeshComp, LoadData, DefaultInterpolation, Sequencer);
 
 	if (Sequencer)
 	{

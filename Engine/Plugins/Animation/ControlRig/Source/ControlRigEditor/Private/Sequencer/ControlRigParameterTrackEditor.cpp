@@ -1531,8 +1531,8 @@ bool FControlRigParameterTrackEditor::LoadAnimationIntoSection(const TSharedPtr<
 	TSet<FFrameNumber> PreLoadKeyTimes;
 	GatherSectionKeyTimes(ParamSection, PreLoadKeyTimes);
 
-	if (ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, FFrameNumber(0), OwnerMovieScene, SkelMeshComp,
-		Data, DefaultInterpolation))
+	if (LoadAnimSequenceIntoSection(ParamSection, AnimSequence, FFrameNumber(0), OwnerMovieScene, SkelMeshComp,
+		Data, DefaultInterpolation, SequencerPtr))
 	{
 		const TOptional<TRange<FFrameNumber>> ImportedRange = GetAddedKeyRange(ParamSection, PreLoadKeyTimes);
 		switch (ReduceType)
@@ -6157,6 +6157,93 @@ void FControlRigParameterTrackEditor::AddControlKeys(
 	EndKeying(); //fine even if we didn't BeginKeying
 }
 
+namespace UE::ControlRigEditor::Private
+{
+	// Interrogate a Control Rig parameter track at EvaluateTime and fill OutValues with the evaluated ("final") control
+	// values. When Sequencer is supplied and the project uses legacy templates, the legacy interrogation path is taken
+	// (it needs the Sequencer's evaluation-template actuators); otherwise a standalone FSystemInterrogator is used, which
+	// also works without a live Sequencer (e.g. headless Python). Returns false if interrogation could not be performed.
+	static bool InterrogateControlRigParameterValues(UMovieSceneTrack* Track, UControlRig* InControlRig, UObject* Object,
+		FFrameNumber EvaluateTime, FFrameRate TickResolution, ISequencer* Sequencer,
+		UE::MovieScene::FControlRigParameterValues& OutValues)
+	{
+		using namespace UE::MovieScene;
+
+		if (Sequencer && UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
+		{
+			UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track);
+
+			FMovieSceneInterrogationData InterrogationData;
+			Sequencer->GetEvaluationTemplate().CopyActuators(InterrogationData.GetAccumulator());
+			//use the EvaluateTime to do the evaluation, may be different than the actually time we key
+			FMovieSceneContext Context(FMovieSceneEvaluationRange(EvaluateTime, TickResolution));
+
+			const TUniquePtr<FMovieSceneEvaluationTrack>& MovieSceneEvaluationTrack = ControlRigParameterTrack->GetLegacyEvaluationTrack();
+			if (MovieSceneEvaluationTrack.IsValid())
+			{
+				MovieSceneEvaluationTrack->Interrogate(Context, InterrogationData, Object);
+			}
+			else
+			{
+				FMovieSceneEvaluationTrack EvalTrack = ControlRigParameterTrack->GenerateTrackTemplate(Track);
+				EvalTrack.Interrogate(Context, InterrogationData, Object);
+			}
+
+			// Add the legacy interrogated data to the parameter buffer
+			for (const FFloatInterrogationData& Val : InterrogationData.Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
+			{
+				OutValues.Add(Val.ParameterName, Val.Val);
+			}
+			for (const FVector2DInterrogationData& Val : InterrogationData.Iterate<FVector2DInterrogationData>(UMovieSceneControlRigParameterSection::GetVector2DInterrogationKey()))
+			{
+				FVector3f Vector((float)Val.Val.X, (float)Val.Val.Y, 0.f);
+				OutValues.Add(Val.ParameterName, Vector);
+			}
+			for (const FVectorInterrogationData& Val : InterrogationData.Iterate<FVectorInterrogationData>(UMovieSceneControlRigParameterSection::GetVectorInterrogationKey()))
+			{
+				FVector3f Vector((float)Val.Val.X, (float)Val.Val.Y, (float)Val.Val.Z);
+				OutValues.Add(Val.ParameterName, Vector);
+			}
+			for (const FEulerTransformInterrogationData& Val : InterrogationData.Iterate<FEulerTransformInterrogationData>(UMovieSceneControlRigParameterSection::GetTransformInterrogationKey()))
+			{
+				OutValues.Add(Val.ParameterName, Val.Val);
+			}
+		}
+		else
+		{
+			// Create the interrogator.
+			FSystemInterrogator Interrogator;
+			Interrogator.TrackImportedEntities(true);
+
+			TGuardValue<FEntityManager*> DebugVizGuard(GEntityManagerForDebuggingVisualizers, &Interrogator.GetLinker()->EntityManager);
+
+			// Run an interrogation on the track at the specified time.
+			FInterrogationKey InterrogationKey(FInterrogationKey::Default());
+			FInterrogationChannel InterrogationChannel = Interrogator.AllocateChannel(InControlRig, FMovieScenePropertyBinding());
+			InterrogationKey.Channel = InterrogationChannel;
+			Interrogator.ImportTrack(Track, InterrogationChannel);
+
+			Interrogator.AddInterrogation(EvaluateTime);
+			Interrogator.Update();
+
+			// Find the CR System
+			UMovieSceneControlRigParameterEvaluatorSystem* ControlRigSystem   = Interrogator.GetLinker()->FindSystem<UMovieSceneControlRigParameterEvaluatorSystem>();
+			const FControlRigParameterBuffer*              ParameterBufferPtr = ControlRigSystem ? ControlRigSystem->FindParameters(CastChecked<UMovieSceneControlRigParameterTrack>(Track)) : nullptr;
+
+			if (ParameterBufferPtr == nullptr)
+			{
+				return false;
+			}
+
+			OutValues = ParameterBufferPtr->Values;
+		}
+
+		// Make searching faster by hashing the values
+		OutValues.OptimizeForLookup();
+		return true;
+	}
+}
+
 bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(UObject* Object, UControlRig* InControlRig, FName RigControlName, UMovieSceneTrack* Track, UMovieSceneSection* SectionToKey, FFrameNumber EvaluateTime, FGeneratedTrackKeys& GeneratedTotalKeys, float Weight) const
 {
 	using namespace UE::MovieScene;
@@ -6539,6 +6626,246 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(
 			}
 			break;
 		}
+		}
+	}
+
+	return true;
+}
+
+bool FControlRigParameterTrackEditor::LoadAnimSequenceIntoSection(UMovieSceneControlRigParameterSection* ParamSection, UAnimSequence* AnimSequence,
+	const FFrameNumber& SequenceStart, UMovieScene* MovieScene, UObject* BoundObject,
+	const UMovieSceneControlRigParameterSection::FLoadAnimSequenceData& LoadData, EMovieSceneKeyInterpolation Interpolation,
+	const TSharedPtr<ISequencer>& InSequencer)
+{
+	using namespace UE::MovieScene;
+
+	if (!ParamSection || !AnimSequence || !MovieScene)
+	{
+		return false;
+	}
+
+	const FOptionalMovieSceneBlendType BlendType = ParamSection->GetBlendType();
+	const bool bIsAdditive = BlendType.IsValid() && BlendType.Get() == EMovieSceneBlendType::Additive;
+
+	UControlRig* ControlRig = ParamSection->GetControlRig();
+	UMovieSceneControlRigParameterTrack* Track = ParamSection->GetTypedOuter<UMovieSceneControlRigParameterTrack>();
+
+	// The legacy interrogation path needs a Sequencer (for its evaluation-template actuators); the modern ECS path does
+	// not. So the additive conversion is only possible when we have a control rig and track, and - in legacy-template
+	// projects - a Sequencer. Absolute/Override sections, and any case we can't interrogate, fall back to the plain bake.
+	ISequencer* SequencerPtr = InSequencer.Get();
+	const bool bNeedsSequencerForLegacy = UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate() && SequencerPtr == nullptr;
+	if (!bIsAdditive || !ControlRig || !Track || bNeedsSequencerForLegacy)
+	{
+		return ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, LoadData, Interpolation);
+	}
+
+	// 1) Bake the raw absolute ("total") values into the section. Force absolute recording so the additive scale -1
+	//    adjustment is skipped, and defer key reduction until after the additive conversion below.
+	const bool bOriginalKeyReduce = LoadData.bKeyReduce;
+	UMovieSceneControlRigParameterSection::FLoadAnimSequenceData BakeData = LoadData;
+	BakeData.bForceRecordAbsoluteValue = true;
+	BakeData.bKeyReduce = false;
+
+	// Snapshot existing key times so we only convert the keys this import adds.
+	TSet<FFrameNumber> PreLoadKeyTimes;
+	GatherSectionKeyTimes(ParamSection, PreLoadKeyTimes);
+
+	if (!ParamSection->LoadAnimSequenceIntoThisSection(AnimSequence, SequenceStart, MovieScene, BoundObject, BakeData, Interpolation))
+	{
+		return false;
+	}
+
+	// 2) Collect the frames the bake added (section/channel tick times).
+	TArray<FFrameNumber> AddedFrames;
+	{
+		TSet<FFrameNumber> PostLoadKeyTimes;
+		GatherSectionKeyTimes(ParamSection, PostLoadKeyTimes);
+		for (const FFrameNumber& Time : PostLoadKeyTimes)
+		{
+			if (!PreLoadKeyTimes.Contains(Time))
+			{
+				AddedFrames.Add(Time);
+			}
+		}
+		AddedFrames.Sort();
+	}
+
+	if (AddedFrames.Num() == 0)
+	{
+		return true;
+	}
+
+	TArrayView<FMovieSceneFloatChannel*> FloatChannels = ParamSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+	const URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+	const TConstArrayView<FRigControlElement*> Controls = ControlRig->GetAvailableControls();
+
+	// Channel-value writes are collected here and applied only after every frame has been interrogated. Interrogation
+	// reads the live channels, so mutating them mid-pass would corrupt the evaluation of later frames.
+	struct FPendingWrite
+	{
+		FMovieSceneFloatChannel* Channel = nullptr;
+		int32 KeyIndex = INDEX_NONE;
+		float Value = 0.f;
+	};
+	TArray<FPendingWrite> PendingWrites;
+
+	// Convert one baked total into a weighted additive delta and queue the write: new = (Total - Final) * Weight + Total.
+	// LocalValue == Total here because the channel currently holds the baked total at this key; for the linear additive
+	// channels this term cancels, so the stored delta reproduces Total when evaluated (matches interactive keying).
+	// bWindToTotal winds the interrogated angle into the same turn as the (continuously wound) baked total so the delta
+	// stays continuous across multi-turn rotations.
+	auto QueueAdditiveDelta = [&FloatChannels, &PendingWrites](int32 FloatChannelIndex, FFrameNumber FrameNumber, float FinalValue, float Weight, bool bWindToTotal)
+	{
+		if (!FloatChannels.IsValidIndex(FloatChannelIndex))
+		{
+			return;
+		}
+		FMovieSceneFloatChannel* Channel = FloatChannels[FloatChannelIndex];
+		TMovieSceneChannelData<FMovieSceneFloatValue> ChannelData = Channel->GetData();
+		const int32 KeyIndex = ChannelData.FindKey(FrameNumber);
+		if (KeyIndex == INDEX_NONE)
+		{
+			return;
+		}
+		const float Total = ChannelData.GetValues()[KeyIndex].Value;
+		if (bWindToTotal)
+		{
+			FMath::WindRelativeAnglesDegrees(Total, FinalValue);
+		}
+		PendingWrites.Add({ Channel, KeyIndex, (Total - FinalValue) * Weight + Total });
+	};
+
+	bool bInterrogated = true;
+	for (const FFrameNumber& FrameNumber : AddedFrames)
+	{
+		// Additive weight is the inverse of the section's evaluated weight (see MovieSceneHelpers::CalculateWeightForBlending).
+		const float Weight = MovieSceneHelpers::CalculateWeightForBlending(ParamSection, FrameNumber);
+
+		// Interrogate the track for the evaluated ("final") control values at this frame. The ECS path needs no live
+		// Sequencer; the legacy path uses SequencerPtr (guaranteed non-null above when legacy templates are in use).
+		FControlRigParameterValues ParameterValues(EControlRigParameterBufferIndexStability::Stable);
+		if (!UE::ControlRigEditor::Private::InterrogateControlRigParameterValues(Track, ControlRig, BoundObject, FrameNumber, MovieScene->GetTickResolution(), SequencerPtr, ParameterValues))
+		{
+			// Interrogation unavailable — leave the baked totals untouched rather than writing a half-converted result.
+			UE_LOGF(LogControlRigEditor, Warning, "LoadAnimSequenceIntoSection: additive conversion skipped, track interrogation was unavailable.");
+			bInterrogated = false;
+			break;
+		}
+
+		for (FRigControlElement* ControlElement : Controls)
+		{
+			if (!Hierarchy->IsAnimatable(ControlElement))
+			{
+				continue;
+			}
+
+			const FName ControlName = ControlElement->GetFName();
+			const FChannelMapInfo* pChannelIndex = ParamSection->ControlChannelMap.Find(ControlName);
+			if (!pChannelIndex)
+			{
+				continue;
+			}
+
+			// Use the per-type float channel base index (matches how RecordControlRigKey laid out the baked totals).
+			// Controls that were masked out / not keyed by the bake simply have no key here and are skipped by QueueAdditiveDelta.
+			const int32 ChannelIndex = pChannelIndex->ChannelIndex;
+			const ERigControlType ControlType = Hierarchy->GetControlType(ControlElement);
+			switch (ControlType)
+			{
+			case ERigControlType::Float:
+			case ERigControlType::ScaleFloat:
+			{
+				float Value = 0.f;
+				if (ParameterValues.Find<float>(ControlName, Value))
+				{
+					QueueAdditiveDelta(ChannelIndex, FrameNumber, Value, Weight, false);
+				}
+				break;
+			}
+			case ERigControlType::Vector2D:
+			{
+				FVector3f Value;
+				if (ParameterValues.Find(ControlName, Value))
+				{
+					QueueAdditiveDelta(ChannelIndex,     FrameNumber, Value.X, Weight, false);
+					QueueAdditiveDelta(ChannelIndex + 1, FrameNumber, Value.Y, Weight, false);
+				}
+				break;
+			}
+			case ERigControlType::Position:
+			case ERigControlType::Scale:
+			case ERigControlType::Rotator:
+			{
+				FVector3f Value;
+				if (ParameterValues.Find(ControlName, Value))
+				{
+					// Only Rotator components are angles that need winding into the baked total's turn.
+					const bool bIsRotator = ControlType == ERigControlType::Rotator;
+					QueueAdditiveDelta(ChannelIndex,     FrameNumber, Value.X, Weight, bIsRotator);
+					QueueAdditiveDelta(ChannelIndex + 1, FrameNumber, Value.Y, Weight, bIsRotator);
+					QueueAdditiveDelta(ChannelIndex + 2, FrameNumber, Value.Z, Weight, bIsRotator);
+				}
+				break;
+			}
+			case ERigControlType::Transform:
+			case ERigControlType::TransformNoScale:
+			case ERigControlType::EulerTransform:
+			{
+				FEulerTransform Value;
+				if (ParameterValues.Find(ControlName, Value))
+				{
+					const FVector3f  Pos(Value.GetLocation());
+					const FRotator3f Rot(Value.Rotator());
+
+					QueueAdditiveDelta(ChannelIndex,     FrameNumber, Pos.X, Weight, false);
+					QueueAdditiveDelta(ChannelIndex + 1, FrameNumber, Pos.Y, Weight, false);
+					QueueAdditiveDelta(ChannelIndex + 2, FrameNumber, Pos.Z, Weight, false);
+
+					QueueAdditiveDelta(ChannelIndex + 3, FrameNumber, Rot.Roll,  Weight, true);
+					QueueAdditiveDelta(ChannelIndex + 4, FrameNumber, Rot.Pitch, Weight, true);
+					QueueAdditiveDelta(ChannelIndex + 5, FrameNumber, Rot.Yaw,   Weight, true);
+
+					if (ControlType == ERigControlType::Transform || ControlType == ERigControlType::EulerTransform)
+					{
+						const FVector3f Scale(Value.GetScale3D());
+						QueueAdditiveDelta(ChannelIndex + 6, FrameNumber, Scale.X, Weight, false);
+						QueueAdditiveDelta(ChannelIndex + 7, FrameNumber, Scale.Y, Weight, false);
+						QueueAdditiveDelta(ChannelIndex + 8, FrameNumber, Scale.Z, Weight, false);
+					}
+				}
+				break;
+			}
+			default:
+				break;
+			}
+		}
+	}
+
+	// 3) Apply the queued additive deltas (only if every frame interrogated), then re-tangent (or key-reduce if asked).
+	if (bInterrogated)
+	{
+		for (const FPendingWrite& Write : PendingWrites)
+		{
+			Write.Channel->GetData().GetValues()[Write.KeyIndex].Value = Write.Value;
+		}
+	}
+
+	if (bOriginalKeyReduce)
+	{
+		FKeyDataOptimizationParams Params;
+		Params.bAutoSetInterpolation = true;
+		Params.Tolerance = LoadData.Tolerance;
+		for (FMovieSceneFloatChannel* Channel : FloatChannels)
+		{
+			Channel->Optimize(Params);
+		}
+	}
+	else
+	{
+		for (FMovieSceneFloatChannel* Channel : FloatChannels)
+		{
+			Channel->AutoSetTangents();
 		}
 	}
 
