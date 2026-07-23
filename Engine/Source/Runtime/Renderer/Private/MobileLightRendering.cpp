@@ -701,7 +701,8 @@ static void DrawInstancedSphereBucket(
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMobileLightRenderingResources.SphereVertexDeclaration;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+	// Stencil ref = lit bit, default lighting channel contributes 0 (see RenderInstancedLocalLights).
+	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1));
 
 	FMobileInstancedLocalLightVS::FParameters ParametersVS;
 	ParametersVS.View = View.ViewUniformBuffer;
@@ -736,7 +737,8 @@ static void DrawInstancedConeBucket(
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMobileLightRenderingResources.ConeVertexDeclaration;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+	// Stencil ref = lit bit, default lighting channel contributes 0 (see RenderInstancedLocalLights).
+	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1));
 
 	FMobileInstancedLocalLightVS::FParameters ParametersVS;
 	ParametersVS.View = View.ViewUniformBuffer;
@@ -820,7 +822,7 @@ void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& Vi
 	TShaderMapRef<FMobileInstancedLocalLightPS> MediumSpotPixelShader = GetInstancedPS(false, true);
 	TShaderMapRef<FMobileInstancedLocalLightPS> FarSpotPixelShader = GetInstancedPS(true, true);
 
-	// FIXME: need to test default lighting channel
+	// Scalable local lights are always on the default lighting channel (ClassifyMobileLocalLight keeps channel-using lights Near)
 	constexpr uint32 LightingChannel = 0u;
 
 	FGraphicsPipelineStateInitializer BasePSOInit;
@@ -830,9 +832,9 @@ void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& Vi
 	BasePSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
 	BasePSOInit.DepthStencilState = TStaticDepthStencilState<
 		false, CF_DepthNearOrEqual,
-		true, CF_NotEqual, SO_Keep, SO_Keep, SO_Keep, // Render where ShadingModel Mask is not zero
+		true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, // Render lit pixels on the default lighting channel
 		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-		GET_STENCIL_MOBILE_SM_MASK(0xff), 0x00>::GetRHI();
+		GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
 
 	const float SphereRadiusScale = GetInstancedSphereRadiusScale();
 
@@ -1022,9 +1024,9 @@ void MobileInstancedLocalLightGlobalPSOCollector(const FSceneTexturesConfig& Sce
 		GraphicsPSOInit.RasterizerState = bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
 			false, CF_DepthNearOrEqual,
-			true, CF_NotEqual, SO_Keep, SO_Keep, SO_Keep,
+			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
 			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-			GET_STENCIL_MOBILE_SM_MASK(0xff), 0x00>::GetRHI();
+			GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | STENCIL_LIGHTING_CHANNELS_MASK(1u << 0), 0x00>::GetRHI();
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = VertexDeclaration;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RHIVertexShader;
 		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = RHIPixelShader;

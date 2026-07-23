@@ -41,17 +41,19 @@ EMobileLocalLightSetting GetMobileForwardLocalLightSetting(EShaderPlatform Shade
 
 uint8 GetMobileShadingModelStencilValue(FMaterialShadingModelField ShadingModel)
 {
-	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit))
-	{
-		return GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
-	}
-	else if (ShadingModel.HasOnlyShadingModel(MSM_Unlit))
+	if (ShadingModel.HasOnlyShadingModel(MSM_Unlit))
 	{
 		return 0u;
 	}
 
-	// mark everyhing as MSM_DefaultLit if GBuffer CustomData is not supported
-	return MobileUsesGBufferCustomData(GMaxRHIShaderPlatform) ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
+	// Bit 2 (DEFAULTLIT) marks any lit pixel, bit 1 (SHADINGMODELS) additionally marks a non-default shading model.
+	// If GBuffer CustomData is not supported, everything is treated as MSM_DefaultLit (lit bit only).
+	if (ShadingModel.HasOnlyShadingModel(MSM_DefaultLit) || !MobileUsesGBufferCustomData(GMaxRHIShaderPlatform))
+	{
+		return GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
+	}
+
+	return GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1);
 }
 
 void SetMobileBasePassDepthState(

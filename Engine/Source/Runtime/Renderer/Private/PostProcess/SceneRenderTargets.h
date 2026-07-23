@@ -55,6 +55,8 @@
 
 // [Mobile Deferred only]
 // Store shading model into stencil [1-2] bits
+// Bit 2 (DEFAULTLIT) is set for every non-unlit (lit) pixel 
+// Bit 1 (SHADINGMODELS) additionally marks a non-default shading model
 #define GET_STENCIL_MOBILE_SM_MASK(Value)			uint8(((Value) & 0x3) << 1)
 #define STENCIL_MOBILE_SHADINGMODELS_BIT_ID			1
 #define STENCIL_MOBILE_DEFAULTLIT_BIT_ID			2

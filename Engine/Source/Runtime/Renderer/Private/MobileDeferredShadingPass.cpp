@@ -491,7 +491,9 @@ static void GetLightMaterial(const FCachedLightMaterial& DefaultLightMaterial, c
 
 uint8 PassShadingModelStencilValue(bool bEnableShadingModelSupport)
 {
-	return bEnableShadingModelSupport ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
+	// Matches GetMobileShadingModelStencilValue: custom shading models set the lit bit DEFAULTLIT plus SHADINGMODELS
+	// DefaultLit sets the lit bit only
+	return bEnableShadingModelSupport ? (GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1)) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 }
 
 static void RenderSkyLightToSky(
