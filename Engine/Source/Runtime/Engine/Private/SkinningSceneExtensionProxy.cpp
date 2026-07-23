@@ -38,90 +38,7 @@ FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(
 	bHasUnifiedBoneMap = RenderData.HasUnifiedBoneMap();
 	bHasSocketsInBoneMap = bInIncludeSocketsInBoneMap;
 
-	if (BoneTransformStorageMode == EBoneTransformStorageMode::Direct)
-	{
-		InitForDirectStorage(bAllowScaling);
-	}
-	else if (bHasUnifiedBoneMap)
-	{
-		InitForBoneMapStorage();
-	}
-}
-
-void FSkinningSceneExtensionProxy::InitForDirectStorage(bool bAllowScaling)
-{
-	check(BoneTransformStorageMode == EBoneTransformStorageMode::Direct);
-	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
-	const TArray<FTransform>& RefBonePose = RefSkeleton.GetRawRefBonePose();
-
-	TArray<FTransform> ComponentTransforms;
-	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, RefBonePose, ComponentTransforms);
-
-	const uint16 MaxRawBoneCount = uint16(RefSkeleton.GetRawBoneNum());
-	MaxBoneTransformCount = MaxRawBoneCount;
-
-	BoneHierarchy.SetNumUninitialized(MaxRawBoneCount);
-
-	bHasScale = false;
-
-	const bool bRemoveScale = !bAllowScaling;
-
-	for (int32 BoneIndex = 0; BoneIndex < MaxRawBoneCount; ++BoneIndex)
-	{
-		struct FPackedBone
-		{
-			uint32 BoneParent : 16;
-			uint32 BoneDepth : 16;
-		}
-		Packed;
-
-		const int32 ParentBoneIndex	= RefSkeleton.GetRawParentIndex(BoneIndex);
-		const int32 BoneDepth		= RefSkeleton.GetDepthBetweenBones(BoneIndex, 0);
-		Packed.BoneParent			= uint16(ParentBoneIndex);
-		Packed.BoneDepth			= uint16(BoneDepth);
-		BoneHierarchy[BoneIndex]	= *reinterpret_cast<uint32*>(&Packed);
-
-		if (bRemoveScale)
-		{
-			ComponentTransforms[BoneIndex].RemoveScaling();
-		}
-		else if (!bHasScale && !FMath::IsNearlyEqual((float)ComponentTransforms[BoneIndex].GetDeterminant(), 1.0f, UE_KINDA_SMALL_NUMBER))
-		{
-			bHasScale = true;
-		}
-	}
-
-	// TODO: Shrink/compress representation further
-	// Drop one of the rotation components (largest value) and store index in 4 bits to reconstruct
-	// 16b fixed point? Variable rate?
-	const uint32 FloatCount = GetObjectSpaceFloatCount();
-	BoneObjectSpace.SetNumUninitialized(MaxRawBoneCount * FloatCount);
-	float* WritePtr = BoneObjectSpace.GetData();
-	for (int32 BoneIndex = 0; BoneIndex < MaxRawBoneCount; ++BoneIndex)
-	{
-		const FTransform& Transform = ComponentTransforms[BoneIndex];
-		const FQuat& Rotation = Transform.GetRotation();
-		const FVector& Translation = Transform.GetTranslation();
-
-		WritePtr[0] = (float)Rotation.X;
-		WritePtr[1] = (float)Rotation.Y;
-		WritePtr[2] = (float)Rotation.Z;
-		WritePtr[3] = (float)Rotation.W;
-
-		WritePtr[4] = (float)Translation.X;
-		WritePtr[5] = (float)Translation.Y;
-		WritePtr[6] = (float)Translation.Z;
-
-		if (bHasScale)
-		{
-			const FVector& Scale = Transform.GetScale3D();
-			WritePtr[7] = (float)Scale.X;
-			WritePtr[8] = (float)Scale.Y;
-			WritePtr[9] = (float)Scale.Z;
-		}
-
-		WritePtr += FloatCount;
-	}
+	BuildLODTable(bAllowScaling);
 }
 
 void FSkinningSceneExtensionProxy::GetSocketBoneIndices(const USkinnedAsset* InSkinnedAsset, TArray<FBoneIndexType>& OutBoneIndices)
@@ -148,35 +65,109 @@ void FSkinningSceneExtensionProxy::GetSocketBoneIndices(const USkinnedAsset* InS
 	}
 }
 
-void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
+void FSkinningSceneExtensionProxy::BuildLODTable(bool bAllowScaling)
 {
-	check(BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap);
-	bHasNoValidSections = false;
-
-	MaxBoneTransformCount = 0;
 	BoneMap.Reset();
 
-	if (bHasUnifiedBoneMap)
+	// Direct storage additionally builds full-skeleton ref-pose hierarchy + object-space data.
+	if (BoneTransformStorageMode == EBoneTransformStorageMode::Direct)
 	{
-		const TConstArrayView<FBoneIndexType> UnifiedBoneMap = MeshObject->GetSkeletalMeshRenderData().GetUnifiedBoneMap();
-		MaxBoneTransformCount = UnifiedBoneMap.Num();
-		BoneMap.Append(UnifiedBoneMap.GetData(), UnifiedBoneMap.Num());
-	}
-	else
-	{
-		const TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(LODIndex);
-		for (const FSkelMeshRenderSection& Section : Sections)
+		const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
+		const TArray<FTransform>& RefBonePose = RefSkeleton.GetRawRefBonePose();
+
+		TArray<FTransform> ComponentTransforms;
+		FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, RefBonePose, ComponentTransforms);
+
+		const uint16 MaxRawBoneCount = uint16(RefSkeleton.GetRawBoneNum());
+
+		BoneHierarchy.SetNumUninitialized(MaxRawBoneCount);
+
+		bHasScale = false;
+
+		const bool bRemoveScale = !bAllowScaling;
+
+		for (int32 BoneIndex = 0; BoneIndex < MaxRawBoneCount; ++BoneIndex)
 		{
-			if (Section.IsValid())
+			struct FPackedBone
 			{
-				MaxBoneTransformCount += Section.BoneMap.Num();
+				uint32 BoneParent : 16;
+				uint32 BoneDepth : 16;
+			}
+			Packed;
+
+			const int32 ParentBoneIndex	= RefSkeleton.GetRawParentIndex(BoneIndex);
+			const int32 BoneDepth		= RefSkeleton.GetDepthBetweenBones(BoneIndex, 0);
+			Packed.BoneParent			= uint16(ParentBoneIndex);
+			Packed.BoneDepth			= uint16(BoneDepth);
+			BoneHierarchy[BoneIndex]	= *reinterpret_cast<uint32*>(&Packed);
+
+			if (bRemoveScale)
+			{
+				ComponentTransforms[BoneIndex].RemoveScaling();
+			}
+			else if (!bHasScale && !FMath::IsNearlyEqual((float)ComponentTransforms[BoneIndex].GetDeterminant(), 1.0f, UE_KINDA_SMALL_NUMBER))
+			{
+				bHasScale = true;
 			}
 		}
 
-		if (MaxBoneTransformCount > 0)
+		// TODO: Shrink/compress representation further
+		// Drop one of the rotation components (largest value) and store index in 4 bits to reconstruct
+		// 16b fixed point? Variable rate?
+		const uint32 FloatCount = GetObjectSpaceFloatCount();
+		BoneObjectSpace.SetNumUninitialized(MaxRawBoneCount * FloatCount);
+		float* WritePtr = BoneObjectSpace.GetData();
+		for (int32 BoneIndex = 0; BoneIndex < MaxRawBoneCount; ++BoneIndex)
 		{
-			BoneMap.Empty(MaxBoneTransformCount);
-			for (const FSkelMeshRenderSection& Section : Sections)
+			const FTransform& Transform = ComponentTransforms[BoneIndex];
+			const FQuat& Rotation = Transform.GetRotation();
+			const FVector& Translation = Transform.GetTranslation();
+
+			WritePtr[0] = (float)Rotation.X;
+			WritePtr[1] = (float)Rotation.Y;
+			WritePtr[2] = (float)Rotation.Z;
+			WritePtr[3] = (float)Rotation.W;
+
+			WritePtr[4] = (float)Translation.X;
+			WritePtr[5] = (float)Translation.Y;
+			WritePtr[6] = (float)Translation.Z;
+
+			if (bHasScale)
+			{
+				const FVector& Scale = Transform.GetScale3D();
+				WritePtr[7] = (float)Scale.X;
+				WritePtr[8] = (float)Scale.Y;
+				WritePtr[9] = (float)Scale.Z;
+			}
+
+			WritePtr += FloatCount;
+		}
+
+		LODTable.Emplace(0, MaxRawBoneCount, 0, false);
+		return;
+	}
+
+	TArray<FBoneIndexType> SocketBones;
+	if (bHasSocketsInBoneMap)
+	{
+		GetSocketBoneIndices(SkinnedAsset, SocketBones);
+	}
+
+	const int32 NumLODs = bHasUnifiedBoneMap ? 1 : MeshObject->GetSkeletalMeshRenderData().LODRenderData.Num();
+	LODTable.Reserve(NumLODs);
+
+	for (int32 LODTableIndex = 0; LODTableIndex < NumLODs; ++LODTableIndex)
+	{
+		const int32 BoneMapOffset = BoneMap.Num();
+
+		if (bHasUnifiedBoneMap)
+		{
+			const TConstArrayView<FBoneIndexType> UnifiedBoneMap = MeshObject->GetSkeletalMeshRenderData().GetUnifiedBoneMap();
+			BoneMap.Append(UnifiedBoneMap.GetData(), UnifiedBoneMap.Num());
+		}
+		else
+		{
+			for (const FSkelMeshRenderSection& Section : MeshObject->GetRenderSections(LODTableIndex))
 			{
 				if (Section.IsValid())
 				{
@@ -184,25 +175,36 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 				}
 			}
 		}
-	}
 
-	// Append socket bones so they have TransformIndex slots in the skinning buffer.
-	if (bHasSocketsInBoneMap)
-	{
-		TArray<FBoneIndexType> SocketBones;
-		GetSocketBoneIndices(SkinnedAsset, SocketBones);
-		for (const FBoneIndexType BoneIndex : SocketBones)
+		// Each LOD gets socket bones tacked on at the end.
+		for (const FBoneIndexType SocketBoneIndex : SocketBones)
 		{
-			BoneMap.AddUnique(BoneIndex);
-		}
-		MaxBoneTransformCount = BoneMap.Num();
-	}
+			bool bInLOD = false;
+			for (int32 FindBoneIndex = BoneMapOffset; FindBoneIndex < BoneMap.Num(); ++FindBoneIndex)
+			{
+				if (BoneMap[FindBoneIndex] == SocketBoneIndex)
+				{
+					bInLOD = true;
+					break;
+				}
+			}
 
-	if (MaxBoneTransformCount == 0)
-	{
-		MaxBoneTransformCount = 1;
-		BoneMap.Add(0);
-		bHasNoValidSections = true;
+			if (!bInLOD)
+			{
+				BoneMap.Add(SocketBoneIndex);
+			}
+		}
+
+		bool bHasNoValidSections = false;
+		int32 NumBones = BoneMap.Num() - BoneMapOffset;
+		if (!NumBones)
+		{
+			BoneMap.Add(0);
+			NumBones = 1;
+			bHasNoValidSections = true;
+		}
+
+		LODTable.Emplace(BoneMapOffset, NumBones, NumBones, bHasNoValidSections);
 	}
 }
 
@@ -214,7 +216,7 @@ const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderId() const
 
 const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderIdWithFallback() const
 {
-	if (bHasNoValidSections)
+	if (LODTable.IsValidIndex(LODIndex) && GetLODBoneData(LODIndex).bHasNoValidSections)
 	{
 		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
 		return RefPoseProviderId;
@@ -234,7 +236,7 @@ FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(
 
 	bool bSucceeded = false;
 
-	const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0 || bHasNoValidSections;
+	const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
 	if (!bForceRefPose && GetSkinnedAsset() && TransformProvider != nullptr && TransformProvider->IsEnabled())
 	{
 		TransformProviderProxy = TransformProvider->CreateRenderProxy(this);

@@ -20,6 +20,22 @@ struct FInstancedSkinnedMeshSceneProxyDesc;
 
 class FSkinningSceneExtensionProxy
 {
+	struct FLODBoneData
+	{
+		uint32 BoneMapOffset       : 31 = 0;
+		uint32 bHasNoValidSections :  1 = 0;
+		uint16 MaxTransformCount        = 0;
+		uint16 BoneMapCount             = 0;
+
+		FLODBoneData() = default;
+		FLODBoneData(uint32 InOffset, uint16 InTransformCount, uint16 InBoneMapCount, bool bInHasNoValidSections)
+			: BoneMapOffset(InOffset)
+			, bHasNoValidSections(bInHasNoValidSections ? 1u : 0u)
+			, MaxTransformCount(InTransformCount)
+			, BoneMapCount(InBoneMapCount)
+		{}
+	};
+
 public:
 	ENGINE_API FSkinningSceneExtensionProxy(
 		const FSkeletalMeshObject* InMeshObject,
@@ -41,7 +57,19 @@ public:
 
 	TConstArrayView<uint16> GetBoneMap() const
 	{
-		return BoneMap;
+		return LODIndex != InvalidLODIndex ? GetBoneMap(LODIndex) : TConstArrayView<uint16>();
+	}
+
+	TConstArrayView<uint16> GetBoneMap(int32 LOD) const
+	{
+		const FLODBoneData& Data = GetLODBoneData(LOD);
+		return MakeArrayView(BoneMap.GetData() + Data.BoneMapOffset, Data.BoneMapCount);
+	}
+
+	const FLODBoneData& GetLODBoneData(int32 LOD) const
+	{
+		check(!LODTable.IsEmpty());
+		return LODTable[FMath::Clamp(LOD, 0, LODTable.Num() - 1)];
 	}
 
 	TConstArrayView<uint32> GetBoneHierarchy() const
@@ -56,12 +84,17 @@ public:
 
 	uint32 GetMaxBoneTransformCount() const
 	{
-		return MaxBoneTransformCount;
+		return LODIndex != InvalidLODIndex ? GetMaxBoneTransformCount(LODIndex) : 0;
+	}
+
+	uint32 GetMaxBoneTransformCount(int32 LOD) const
+	{
+		return GetLODBoneData(LOD).MaxTransformCount;
 	}
 
 	uint32 GetMaxBoneMapCount() const
 	{
-		return BoneMap.Num();
+		return LODIndex != InvalidLODIndex ? GetLODBoneData(LODIndex).BoneMapCount : 0;
 	}
 
 	uint32 GetMaxBoneHierarchyCount() const
@@ -135,29 +168,21 @@ public:
 
 	virtual const FGuid& GetTransformProviderId() const;
 
-	/** Returns the provider the scene extension should dispatch through. When the proxy has
-	 *  no valid sections (bHasNoValidSections), returns the ref-pose provider regardless of
-	 *  the virtual GetTransformProviderId — the degenerate-LOD fallback policy lives here. */
+	/** Returns the provider the scene extension should dispatch through for the currently assigned LOD,
+     *  with a fallback to the RefPose provider for LODs without any valid sections. */
 	ENGINE_API const FGuid& GetTransformProviderIdWithFallback() const;
 
 private:
 	bool SetLOD(int32 InLODIndex)
 	{
-		const bool bSwap = InLODIndex != LODIndex;
-		const bool bInit = bSwap && LODIndex == InvalidLODIndex;
+		const bool bChanged = InLODIndex != LODIndex;
 		LODIndex = (uint16)InLODIndex;
-		if (bSwap && BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap && !bHasUnifiedBoneMap)
-		{
-			InitForBoneMapStorage();
-			return true;
-		}
-		// Request an update on first use as well.
-		return bInit;
+		return bChanged;
 	}
 
+	void BuildLODTable(bool bAllowScaling);
+
 protected:
-	void InitForDirectStorage(bool bAllowScaling);
-	ENGINE_API void InitForBoneMapStorage();
 
 	static const uint16 InvalidLODIndex = TNumericLimits<uint16>::Max();
 
@@ -167,9 +192,9 @@ protected:
 	TArray<uint16> BoneMap;
 	TArray<uint32> BoneHierarchy;
 	TArray<float> BoneObjectSpace;
+	TArray<FLODBoneData> LODTable;
 
 	uint32 UniqueAnimationCount         = 1u;
-	uint16 MaxBoneTransformCount        = 0u;
 	uint16 MaxBoneInfluenceCount        = 0u;
 	uint16 LODIndex                     = InvalidLODIndex;
 
@@ -178,7 +203,6 @@ protected:
 	uint8 bHasScale                     : 1 = false;
 	uint8 bHasUnifiedBoneMap            : 1 = false;
 	uint8 bHasSocketsInBoneMap          : 1 = false;
-	uint8 bHasNoValidSections           : 1 = false;
 	uint8 bUseSkeletonBatching          : 1 = false;
 	uint8 bUseInstancing                : 1 = false;
 
