@@ -53,9 +53,35 @@ function backoutVerify() {
             renderVerification(resp && resp.data);
         },
         error: function(xhr) {
-            showFatal(xhr && xhr.responseText ? xhr.responseText : 'Backout verification failed.');
+            showFatal(friendlyErrorMessage(xhr, 'Backout verification failed.'));
         }
     });
+}
+
+// Translate a jQuery ajax error into something a user can act on. Upstream
+// proxy (nginx, ALB) error pages arrive as raw HTML bodies -- never dump those
+// verbatim. A 504 in particular means the request outlived the proxy read
+// timeout; Robomerge keeps working on it, so the outcome is unknown, not failed.
+function friendlyErrorMessage(xhr, fallback) {
+    const status = xhr && xhr.status;
+    const respText = (xhr && xhr.responseText) || '';
+    const isHtmlResponse = /<html|<!doctype/i.test(respText);
+    if (isHtmlResponse || status >= 500) {
+        if (status === 504) {
+            return 'Robomerge took too long to respond and the request timed out at the proxy. '
+                + 'The backout may still be in progress -- check the changelist in Swarm before retrying.';
+        }
+        if (status === 502 || status === 503) {
+            return 'Upstream proxy returned ' + status + '. Robomerge may be restarting or unreachable -- try again in a moment.';
+        }
+        if (status >= 500) {
+            return 'Server returned ' + status + '. Try again, and report it if it keeps happening.';
+        }
+    }
+    if (respText && !isHtmlResponse) {
+        return respText;
+    }
+    return fallback;
 }
 
 function showFatal(message) {
@@ -157,23 +183,28 @@ function backoutExecute() {
         dataType: 'json',
         success: function(resp) {
             const backoutCl = resp && resp.data && resp.data.backoutCl;
-            showResult(true, backoutCl);
+            showResult('success', backoutCl);
         },
         error: function(xhr) {
-            showResult(false, xhr && xhr.responseText ? xhr.responseText : 'Backout failed.');
+            // A proxy timeout (504) is not a failure -- Robomerge is still working
+            // and may finish the backout. Report it as an unknown outcome so the
+            // user checks the CL rather than blindly resubmitting.
+            const timedOut = xhr && xhr.status === 504;
+            showResult(timedOut ? 'timeout' : 'failed', friendlyErrorMessage(xhr, 'Backout failed.'));
         }
     });
 }
 
-function showResult(success, detail) {
+// state: 'success' | 'failed' | 'timeout'. success carries the new CL number in
+// detail; the others carry a message string.
+function showResult(state, detail) {
     $('#loadingDiv').hide();
     $('#afterVerification').hide();
     $('#afterBackout').show();
-    $('#afterBackoutText')
-        .text(success ? 'Backout submitted' : 'Backout failed')
-        .addClass(success ? 'text-success' : 'text-danger');
 
-    if (success) {
+    const $text = $('#afterBackoutText').removeClass('text-success text-danger text-warning');
+    if (state === 'success') {
+        $text.text('Backout submitted').addClass('text-success');
         const cl = backoutConfig().cl;
         if (detail) {
             $('#afterBackoutDetail').html('Backout of CL ' + clMenu(cl) + ' submitted as CL ' + clMenu(detail) + '.');
@@ -182,7 +213,12 @@ function showResult(success, detail) {
             $('#afterBackoutDetail').html('Backout of CL ' + clMenu(cl) + ' submitted.');
         }
     }
+    else if (state === 'timeout') {
+        $text.text('Backout status unknown').addClass('text-warning');
+        $('#afterBackoutDetail').text(detail);
+    }
     else {
+        $text.text('Backout failed').addClass('text-danger');
         $('#afterBackoutDetail').text(detail);
     }
     $('#returnbutton').removeClass('initiallyHidden');
