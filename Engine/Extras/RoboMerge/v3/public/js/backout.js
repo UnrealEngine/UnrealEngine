@@ -9,6 +9,10 @@
 
 let backoutSwarmURL = '';
 
+function goHome() {
+    location.href = '/' + location.hash
+}
+
 function backoutConfig() {
     if (!window.BACKOUT) {
         const ds = document.body.dataset;
