@@ -84,16 +84,16 @@ TAutoConsoleVariable<int32> GVulkanAllowDynamicRenderingCVar(
 
 TAutoConsoleVariable<int32> GVulkanAllowDynamicStatesCVar(
 	TEXT("r.Vulkan.AllowDynamicStates"),
-	0,
+	15,
 	TEXT("Enables the use of VK_EXT_extended_dynamic_state1, 2, 3 and \n")
 	TEXT("VK_EXT_vertex_input_dynamic_state to reduce amount of unique pipelines. \n")
-	TEXT("0: Do not enable support for a dynamic state extensions (default)\n")
+	TEXT("0: Do not enable support for a dynamic state extensions\n")
 	TEXT("1: Enable only VK_EXT_extended_dynamic_state\n")
 	TEXT("2: Enable only VK_EXT_extended_dynamic_state2\n")
 	TEXT("4: Enable only VK_EXT_extended_dynamic_state3\n")
 	TEXT("8: Enable only VK_EXT_vertex_input_dynamic_state\n")
 	TEXT("7: Enable VK_EXT_extended_dynamic_state1,2,3.\n")
-	TEXT("15: Enable all dynamic state extensions.\n"),
+	TEXT("15: Enable all dynamic state extensions. (default)\n"),
 	ECVF_ReadOnly
 );
 
