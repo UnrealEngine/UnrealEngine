@@ -166,6 +166,32 @@ UE::UniversalObjectLocator::FResolveResult FActorLocatorFragment::Resolve(const 
 	return FResolveResultData(Result);
 }
 
+bool FActorLocatorFragment::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const void* Defaults)
+{
+	UScriptStruct* Struct = StaticStruct();
+
+	if (Ar.GetSavePackageData() && Ar.IsObjectReferenceCollector() && !Struct->UseBinarySerialization(Ar))
+	{
+		// We do not use our SoftObjectPath directly to look up the actor, because we need to handle LevelInstancing
+		// and streaming sublevels. Declare to the cook that we have a SoftObjectPath requirement on the UWorld containing
+		// the actor, but do not declare our full Path to the Actor as a cook requirement.
+		if (Path.IsValid() && !Path.GetSubPathUtf8String().IsEmpty())
+		{
+			FSoftObjectPath PathToWorld = Path.GetWithoutSubPath();
+			Ar << PathToWorld;
+
+			// Track our reference for redirector fixup but keep it out of the cook.
+			FSoftObjectPathSerializationScope EditorOnlyScope(ESoftObjectPathCollectType::EditorOnlyCollect);
+			// Serialize using default Struct serialization
+			Struct->SerializeTaggedProperties(Ar, reinterpret_cast<uint8*>(this), DefaultsStruct, static_cast<const uint8*>(Defaults));
+			return true;
+		}
+	}
+
+	// Use the default serialization path.
+	return false;
+}
+
 void FActorLocatorFragment::ToString(FStringBuilderBase& OutStringBuilder) const
 {
 	Path.AppendString(OutStringBuilder);

@@ -51,6 +51,9 @@ struct FActorLocatorFragment
 		return A.Path == B.Path;
 	}
 
+	/** Uses default struct serialization internally, but we need some SoftObjectPath scopes. */
+	ENGINE_API bool Serialize(FArchive& Ar, UStruct* DefaultsStruct, const void* Defaults);
+
 	UE::UniversalObjectLocator::FResolveResult Resolve(const UE::UniversalObjectLocator::FResolveParams& Params) const;
 	UE::UniversalObjectLocator::FInitializeResult Initialize(const UE::UniversalObjectLocator::FInitializeParams& InParams);
 
@@ -66,5 +69,6 @@ struct TStructOpsTypeTraits<FActorLocatorFragment> : public TStructOpsTypeTraits
 	enum
 	{
 		WithIdenticalViaEquality = true,
+		WithSerializer = true,
 	};
 };
