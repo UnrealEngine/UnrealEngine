@@ -399,6 +399,17 @@ public:
 		if (bRequirementsPassed)
 		{
 			AddToPNext(DeviceCreateInfo, Maintenance7Features);
+
+			const VkPhysicalDeviceMaintenance7PropertiesKHR& PhysicalDeviceMaintenance7Properties = GetDeviceExtensionProperties().PhysicalDeviceMaintenance7Properties;
+
+			UE_LOGF(LogVulkanRHI, Display, "Dynamic buffers limits (VK_KHR_maintenance7):");
+			UE_LOGF(LogVulkanRHI, Display, "- maxDescriptorSetTotalUniformBuffersDynamic: %u, maxDescriptorSetTotalStorageBuffersDynamic: %u", 
+				PhysicalDeviceMaintenance7Properties.maxDescriptorSetTotalUniformBuffersDynamic, PhysicalDeviceMaintenance7Properties.maxDescriptorSetTotalStorageBuffersDynamic);
+			UE_LOGF(LogVulkanRHI, Display, "- maxDescriptorSetTotalBuffersDynamic: %u", PhysicalDeviceMaintenance7Properties.maxDescriptorSetTotalBuffersDynamic);
+
+			UE_LOGF(LogVulkanRHI, Display, "- maxDescriptorSetUpdateAfterBindTotalUniformBuffersDynamic: %u, maxDescriptorSetUpdateAfterBindTotalStorageBuffersDynamic: %u", 
+				PhysicalDeviceMaintenance7Properties.maxDescriptorSetUpdateAfterBindTotalUniformBuffersDynamic, PhysicalDeviceMaintenance7Properties.maxDescriptorSetUpdateAfterBindTotalStorageBuffersDynamic);
+			UE_LOGF(LogVulkanRHI, Display, "- maxDescriptorSetUpdateAfterBindTotalBuffersDynamic: %u", PhysicalDeviceMaintenance7Properties.maxDescriptorSetUpdateAfterBindTotalBuffersDynamic);
 		}
 	}
 
@@ -2196,6 +2207,49 @@ public:
 	VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT GraphicsPipelineLibraryFeatures;
 };
 
+// ***** VK_KHR_pipeline_binary
+class FVulkanKHRPipelineBinaryExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanKHRPipelineBinaryExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_PIPELINE_BINARY_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(PipelineBinaryFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR);
+		AddToPNext(PhysicalDeviceFeatures2, PipelineBinaryFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (PipelineBinaryFeatures.pipelineBinaries == VK_TRUE);
+		ExtensionFlags.HasKHRPipelineBinary = bRequirementsPassed;
+	}
+
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		if (bRequirementsPassed)
+		{
+			VkPhysicalDevicePipelineBinaryPropertiesKHR& PipelineBinaryProperties = GetDeviceExtensionProperties().PipelineBinaryProperties;
+			ZeroVulkanStruct(PipelineBinaryProperties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_PROPERTIES_KHR);
+			AddToPNext(PhysicalDeviceProperties2, PipelineBinaryProperties);
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, PipelineBinaryFeatures);
+		}
+	}
+
+	VkPhysicalDevicePipelineBinaryFeaturesKHR PipelineBinaryFeatures;
+};
+
 // ***** VK_EXT_mutable_descriptor_type
 class FVulkanEXTMutableDescriptorTypeExtension : public FVulkanDeviceExtension
 {
@@ -2856,6 +2910,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMeshShaderExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTImageCompressionControlExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTGraphicsPipelineLibraryExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanKHRPipelineBinaryExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTMutableDescriptorTypeExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingExtension);			// must be kept BEFORE DynamicRenderingLocalRead!
 	ADD_CUSTOM_EXTENSION(FVulkanKHRDynamicRenderingLocalReadExtension);	// must be kept AFTER DynamicRendering!

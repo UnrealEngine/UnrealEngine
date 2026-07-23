@@ -71,6 +71,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTGraphicsPipelineLibrary : 1;
 			uint64 HasEXTDeviceGeneratedCommands : 1;
 			uint64 HasEXTDeviceAddressBindingReport : 1;
+			uint64 HasKHRPipelineBinary : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -179,6 +180,7 @@ struct FOptionalVulkanDeviceExtensionProperties
 	VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR FragmentShaderBarycentricProps;
 	VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR ComputeShaderDerivativesFeatures;
 	VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT GraphicsPipelineLibraryProperties;
+	VkPhysicalDevicePipelineBinaryPropertiesKHR PipelineBinaryProperties;
 
 	VkPhysicalDeviceMeshShaderPropertiesEXT MeshShaderProperties;
 

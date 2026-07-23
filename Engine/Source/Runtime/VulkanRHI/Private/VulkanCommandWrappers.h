@@ -331,6 +331,12 @@ struct FWrapLayer
 	static void CmdSetRenderingInputAttachmentIndicesKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkRenderingInputAttachmentIndexInfo* InputAttachmentIndexInfo) VULKAN_LAYER_BODY
 
 	static void GetDescriptorSetLayoutSupport(VkResult Result, VkDevice Device, const VkDescriptorSetLayoutCreateInfo* CreateInfo, VkDescriptorSetLayoutSupport* OutSupport) VULKAN_LAYER_BODY
+
+	static void CreatePipelineBinariesKHR(VkResult Result, VkDevice Device, const VkPipelineBinaryCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkPipelineBinaryHandlesInfoKHR* Binaries) VULKAN_LAYER_BODY
+	static void DestroyPipelineBinaryKHR(VkResult Result, VkDevice Device, VkPipelineBinaryKHR PipelineBinary, const VkAllocationCallbacks* Allocator) VULKAN_LAYER_BODY
+	static void GetPipelineKeyKHR(VkResult Result, VkDevice Device, const VkPipelineCreateInfoKHR* PipelineCreateInfo, VkPipelineBinaryKeyKHR* PipelineKey) VULKAN_LAYER_BODY
+	static void GetPipelineBinaryDataKHR(VkResult Result, VkDevice Device, const VkPipelineBinaryDataInfoKHR* Info, VkPipelineBinaryKeyKHR* PipelineBinaryKey, size_t* PipelineBinaryDataSize, void* PipelineBinaryData) VULKAN_LAYER_BODY
+	static void ReleaseCapturedPipelineDataKHR(VkResult Result, VkDevice Device, const VkReleaseCapturedPipelineDataInfoKHR* Info, const VkAllocationCallbacks* Allocator) VULKAN_LAYER_BODY
 };
 
 
@@ -2340,6 +2346,45 @@ namespace VulkanRHI
 		FWrapLayer::GetDescriptorSetLayoutSupport(VK_RESULT_MAX_ENUM, Device, CreateInfo, OutSupport);
 		VULKANAPINAMESPACE::vkGetDescriptorSetLayoutSupport(Device, CreateInfo, OutSupport);
 		FWrapLayer::GetDescriptorSetLayoutSupport(VK_SUCCESS, Device, CreateInfo, OutSupport);
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkCreatePipelineBinariesKHR(VkDevice Device, const VkPipelineBinaryCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkPipelineBinaryHandlesInfoKHR* Binaries)
+	{
+		FWrapLayer::CreatePipelineBinariesKHR(VK_RESULT_MAX_ENUM, Device, CreateInfo, Allocator, Binaries);
+		const VkResult Result = VULKANAPINAMESPACE::vkCreatePipelineBinariesKHR(Device, CreateInfo, Allocator, Binaries);
+		FWrapLayer::CreatePipelineBinariesKHR(Result, Device, CreateInfo, Allocator, Binaries);
+		return Result;
+	}
+
+	static FORCEINLINE_DEBUGGABLE void vkDestroyPipelineBinaryKHR(VkDevice Device, VkPipelineBinaryKHR PipelineBinary, const VkAllocationCallbacks* Allocator)
+	{
+		FWrapLayer::DestroyPipelineBinaryKHR(VK_RESULT_MAX_ENUM, Device, PipelineBinary, Allocator);
+		VULKANAPINAMESPACE::vkDestroyPipelineBinaryKHR(Device, PipelineBinary, Allocator);
+		FWrapLayer::DestroyPipelineBinaryKHR(VK_SUCCESS, Device, PipelineBinary, Allocator);
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkGetPipelineKeyKHR(VkDevice Device, const VkPipelineCreateInfoKHR* PipelineCreateInfo, VkPipelineBinaryKeyKHR* PipelineKey)
+	{
+		FWrapLayer::GetPipelineKeyKHR(VK_RESULT_MAX_ENUM, Device, PipelineCreateInfo, PipelineKey);
+		const VkResult Result = VULKANAPINAMESPACE::vkGetPipelineKeyKHR(Device, PipelineCreateInfo, PipelineKey);
+		FWrapLayer::GetPipelineKeyKHR(Result, Device, PipelineCreateInfo, PipelineKey);
+		return Result;
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkGetPipelineBinaryDataKHR(VkDevice Device, const VkPipelineBinaryDataInfoKHR* Info, VkPipelineBinaryKeyKHR* PipelineBinaryKey, size_t* PipelineBinaryDataSize, void* PipelineBinaryData)
+	{
+		FWrapLayer::GetPipelineBinaryDataKHR(VK_RESULT_MAX_ENUM, Device, Info, PipelineBinaryKey, PipelineBinaryDataSize, PipelineBinaryData);
+		const VkResult Result = VULKANAPINAMESPACE::vkGetPipelineBinaryDataKHR(Device, Info, PipelineBinaryKey, PipelineBinaryDataSize, PipelineBinaryData);
+		FWrapLayer::GetPipelineBinaryDataKHR(Result, Device, Info, PipelineBinaryKey, PipelineBinaryDataSize, PipelineBinaryData);
+		return Result;
+	}
+
+	static FORCEINLINE_DEBUGGABLE VkResult vkReleaseCapturedPipelineDataKHR(VkDevice Device, const VkReleaseCapturedPipelineDataInfoKHR* Info, const VkAllocationCallbacks* Allocator)
+	{
+		FWrapLayer::ReleaseCapturedPipelineDataKHR(VK_RESULT_MAX_ENUM, Device, Info, Allocator);
+		const VkResult Result = VULKANAPINAMESPACE::vkReleaseCapturedPipelineDataKHR(Device, Info, Allocator);
+		FWrapLayer::ReleaseCapturedPipelineDataKHR(Result, Device, Info, Allocator);
+		return Result;
 	}
 
 

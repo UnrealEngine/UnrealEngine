@@ -152,12 +152,6 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsCallback(VkDebugUtilsMessageSeve
 		// *** [Error:Validation(VUID-VkShaderModuleCreateInfo-pCode-04147)] vkCreateShaderModule(): The SPIR-V Extension (SPV_GOOGLE_user_type) was declared, but none of the requirements were met to use it.
 		return VK_FALSE;
 	}
-	else if (FCStringAnsi::Strstr(CallbackData->pMessage, "Cannot store to OpTypeImage, OpTypeSampler, OpTypeSampledImage, or OpTypeAccelerationStructure") != nullptr)
-	{
-		// *** [VUID-StandaloneSpirv-OpTypeImage-06924] Cannot store to OpTypeImage, OpTypeSampler, OpTypeSampledImage, or OpTypeAccelerationStructureKHR objects
-		// OpStore is called on OpTypeAccelerationStructure when they are used in bindless.  Currently no side effects from it, skip until compiler fix is integrated.
-		return VK_FALSE;
-	}
 
 	static TStaticArray<TSet<uint32>, (int32)EMsgBucket::Count> SeenCodes;
 	bool bUniqueMessages = GCVarUniqueValidationMessages->GetInt() != 0;
@@ -5295,6 +5289,65 @@ void FWrapLayer::CmdSetRenderingInputAttachmentIndicesKHR(VkResult Result, VkCom
 	}
 }
 
+void FWrapLayer::GetDescriptorSetLayoutSupport(VkResult Result, VkDevice Device, const VkDescriptorSetLayoutCreateInfo* CreateInfo, VkDescriptorSetLayoutSupport* OutSupport)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetDescriptorSetLayoutSupport()")));
+#endif
+	}
+}
+
+void FWrapLayer::CreatePipelineBinariesKHR(VkResult Result, VkDevice Device, const VkPipelineBinaryCreateInfoKHR* CreateInfo, const VkAllocationCallbacks* Allocator, VkPipelineBinaryHandlesInfoKHR* Binaries)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CreatePipelineBinariesKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::DestroyPipelineBinaryKHR(VkResult Result, VkDevice Device, VkPipelineBinaryKHR PipelineBinary, const VkAllocationCallbacks* Allocator)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("DestroyPipelineBinaryKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::GetPipelineKeyKHR(VkResult Result, VkDevice Device, const VkPipelineCreateInfoKHR* PipelineCreateInfo, VkPipelineBinaryKeyKHR* PipelineKey)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetPipelineKeyKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::GetPipelineBinaryDataKHR(VkResult Result, VkDevice Device, const VkPipelineBinaryDataInfoKHR* Info, VkPipelineBinaryKeyKHR* PipelineBinaryKey, size_t* PipelineBinaryDataSize, void* PipelineBinaryData)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("GetPipelineBinaryDataKHR()")));
+#endif
+	}
+}
+
+void FWrapLayer::ReleaseCapturedPipelineDataKHR(VkResult Result, VkDevice Device, const VkReleaseCapturedPipelineDataInfoKHR* Info, const VkAllocationCallbacks* Allocator)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("ReleaseCapturedPipelineDataKHR()")));
+#endif
+	}
+}
 
 
 

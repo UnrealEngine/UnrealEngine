@@ -301,7 +301,12 @@
 	EnumMacro(PFN_vkWriteSamplerDescriptorsEXT, vkWriteSamplerDescriptorsEXT) \
 	EnumMacro(PFN_vkCmdSetRenderingAttachmentLocationsKHR, vkCmdSetRenderingAttachmentLocationsKHR) \
 	EnumMacro(PFN_vkCmdSetRenderingInputAttachmentIndicesKHR, vkCmdSetRenderingInputAttachmentIndicesKHR) \
-	EnumMacro(PFN_vkGetDescriptorSetLayoutSupport, vkGetDescriptorSetLayoutSupport)
+	EnumMacro(PFN_vkGetDescriptorSetLayoutSupport, vkGetDescriptorSetLayoutSupport) \
+	EnumMacro(PFN_vkCreatePipelineBinariesKHR, vkCreatePipelineBinariesKHR) \
+	EnumMacro(PFN_vkDestroyPipelineBinaryKHR, vkDestroyPipelineBinaryKHR) \
+	EnumMacro(PFN_vkGetPipelineKeyKHR, vkGetPipelineKeyKHR) \
+	EnumMacro(PFN_vkGetPipelineBinaryDataKHR, vkGetPipelineBinaryDataKHR) \
+	EnumMacro(PFN_vkReleaseCapturedPipelineDataKHR, vkReleaseCapturedPipelineDataKHR)
 
 
 // List of all Vulkan entry points
