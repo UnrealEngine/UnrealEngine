@@ -244,6 +244,7 @@ class FHairEnvironmentLightingPS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FRadianceCacheInterpolationParameters, RadianceCache)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 
 		SHADER_PARAMETER(uint32, bDynamicSkyLight)
 		SHADER_PARAMETER(uint32, bHasStaticLighting)
@@ -387,6 +388,7 @@ static void AddHairStrandsEnvironmentLightingPassPS(
 	ParametersPS->ViewUniformBuffer = View.ViewUniformBuffer;
 	ParametersPS->ReflectionCaptureData = View.ReflectionCaptureUniformBuffer;
 	ParametersPS->ReflectionsParameters = CreateReflectionUniformBuffer(GraphBuilder, View);
+	ParametersPS->ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
 	
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	ParametersPS->BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);

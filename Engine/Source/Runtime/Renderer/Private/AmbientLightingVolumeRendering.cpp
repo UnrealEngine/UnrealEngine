@@ -43,6 +43,11 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeTileDebug(
 	TEXT("Debug the ambient lighting volume tiled rendering data complexity. 1: show per tile ALV count as color ; 2: same as one but also show the effect of pixel discard/clipping."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeExperimentalEnableForLumen(
+	TEXT("r.AmbientLightingVolume.Experimental.EnableForLumen"), 0,
+	TEXT("Experimental: when enabled, Ambient Lighting Volumes also modulate the sky radiance sampled by Lumen (HW and SW ray tracing). Default disabled."),
+	ECVF_RenderThreadSafe);
+
 
 static uint32 GetAmbientLightingVolumeTilePixelSize()
 {

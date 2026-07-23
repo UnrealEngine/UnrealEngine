@@ -4091,6 +4091,11 @@ void GlobalBeginCompileShader(
 		static FShaderPlatformCachedIniValue<bool> SupportAmbientLightingVolumesIniValue(TEXT("r.SupportAmbientLightingVolumes"));
 		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME, SupportAmbientLightingVolumesIniValue.Get((EShaderPlatform)Target.Platform) ? 1 : 0);
 	}
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AmbientLightingVolume.Experimental.EnableForLumen"));
+		bool bAmbientLightingVolumeExperimentalEnableForLumen = CVar && CVar->GetInt() > 0;
+		SET_SHADER_DEFINE(Input.Environment, PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN, (bSupportAmbientLightingVolumes && bAmbientLightingVolumeExperimentalEnableForLumen ? 1 : 0));
+	}
 
 	bool bSupportLocalFogVolumes = false;
 	{

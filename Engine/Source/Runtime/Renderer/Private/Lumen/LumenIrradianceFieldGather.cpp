@@ -14,6 +14,7 @@
 #include "LumenShortRangeAO.h"
 #include "SceneViewState.h"
 #include "DeferredShadingRenderer.h"
+#include "AmbientLightingVolumeRendering.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"
@@ -324,6 +325,7 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionStruct)
+		SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeUniformParameters, ALV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeAdaptiveIndices)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ProbeValid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWProbeLastUsedFrame)
@@ -651,6 +653,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct;
 		PassParameters->ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 		LumenReflections::SetupCompositeParameters(View, GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 		PassParameters->UpsampleParameters = UpsampleParameters;

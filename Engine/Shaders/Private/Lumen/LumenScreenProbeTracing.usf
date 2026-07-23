@@ -849,7 +849,7 @@ void TraceVoxels(
 					TraceHitDistance = TraceHitDistanceForSpatialFiltering = MaxTraceDistance;
 				}
 
-				ApplySkylightToTraceResult(RayWorldDirection, ProbeTraceResolution, TraceResult);
+				ApplySkylightWithALVsToTraceResult(RayWorldDirection, ProbeTraceResolution, TranslatedWorldPosition, TraceResult);
 			}
 
 			TraceResult.Lighting += GetSkylightLeaking(RayWorldDirection, TraceHitDistance);

@@ -137,7 +137,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 					FConeTraceResult TraceResult;
 					TraceResult.Lighting = TraceLightingResult.Radiance;
 					TraceResult.Transparency = Transparency;
-					ApplySkylightToTraceResult(WorldConeDirection, TraceResult);
+					ApplySkylightWithALVsToTraceResult(WorldConeDirection, TranslatedWorldPosition, TraceResult);
 					TraceLightingResult.Radiance = TraceResult.Lighting;
 				}
 			}

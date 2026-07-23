@@ -5,6 +5,7 @@
 #include "../ReflectionEnvironmentShared.ush"
 #include "../HeightFogCommon.ush"
 #include "SurfaceCache/LumenSurfaceCacheSampling.ush"
+#include "../AmbientLightingVolumes/AmbientLightingVolumeCommon.ush"
 
 #ifndef ENABLE_DYNAMIC_SKY_LIGHT
 	#define ENABLE_DYNAMIC_SKY_LIGHT 1
@@ -27,6 +28,15 @@ float TanConeAngleToRoughness(float TanConeAngle)
 {
 	//@todo DynamicGI - derive roughness from cone angle
 	return sqrt(saturate(TanConeAngle / (.5f * PI)));
+}
+
+float3 ApplyAmbientLightingVolumeTintToSky(float3 SkyRadiance, float3 TraceTranslatedWorldOrigin)
+{
+#if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME_ON_LUMEN
+	// Sample the ALV tint at the trace ORIGIN (the point being lit), matching the non-Lumen path which tints ambient at the shaded location.
+	SkyRadiance *= SampleAmbientLightingVolumesBruteForce(TraceTranslatedWorldOrigin).Tint;
+#endif
+	return SkyRadiance;
 }
 
 float SkylightPrefilterMipBias;
@@ -67,6 +77,16 @@ float3 EvaluateSkyRadiance(float3 Direction)
 	return SkyRadiance;
 }
 
+float3 EvaluateSkyRadianceWithALVs(float3 Direction, float PrefilterCubemapResolution, float3 TraceTranslatedWorldOrigin)
+{
+	return ApplyAmbientLightingVolumeTintToSky(EvaluateSkyRadiance(Direction, PrefilterCubemapResolution), TraceTranslatedWorldOrigin);
+}
+
+float3 EvaluateSkyRadianceWithALVs(float3 Direction, float3 TraceTranslatedWorldOrigin)
+{
+	return ApplyAmbientLightingVolumeTintToSky(EvaluateSkyRadiance(Direction), TraceTranslatedWorldOrigin);
+}
+
 void ApplySkylightToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, inout FConeTraceResult TraceResult)
 {
 	TraceResult.Lighting += EvaluateSkyRadiance(ConeDirection, PrefilterCubemapResolution) * TraceResult.Transparency;
@@ -76,6 +96,17 @@ void ApplySkylightToTraceResult(float3 ConeDirection, inout FConeTraceResult Tra
 { 
 	ApplySkylightToTraceResult(ConeDirection, 4096.0f, TraceResult);
 }
+
+void ApplySkylightWithALVsToTraceResult(float3 ConeDirection, float PrefilterCubemapResolution, float3 TraceTranslatedWorldOrigin, inout FConeTraceResult TraceResult)
+{
+	TraceResult.Lighting += EvaluateSkyRadianceWithALVs(ConeDirection, PrefilterCubemapResolution, TraceTranslatedWorldOrigin) * TraceResult.Transparency;
+}
+
+void ApplySkylightWithALVsToTraceResult(float3 ConeDirection, float3 TraceTranslatedWorldOrigin, inout FConeTraceResult TraceResult)
+{
+	ApplySkylightWithALVsToTraceResult(ConeDirection, 4096.0f, TraceTranslatedWorldOrigin, TraceResult);
+}
+
 
 float3 SkylightLeakingColor;
 float ReflectionSkylightLeakingAverageAlbedo;

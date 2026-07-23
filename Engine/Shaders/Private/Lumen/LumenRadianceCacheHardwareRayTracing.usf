@@ -299,7 +299,7 @@ void TraceRadianceCacheProbeTexel(
 		{
 			FConeTraceResult TraceResult = (FConeTraceResult)0;
 			TraceResult.Transparency = 1;
-			ApplySkylightToTraceResult(Ray.Direction, TraceResolution, TraceResult);
+			ApplySkylightWithALVsToTraceResult(Ray.Direction, TraceResolution, Ray.Origin, TraceResult);
 			Result.Radiance = TraceResult.Lighting;
 		}
 

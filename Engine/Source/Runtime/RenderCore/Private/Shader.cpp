@@ -2352,6 +2352,16 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("ALV"));
 		}
 	}
+	if(bSupportAmbientLightingVolumes)
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AmbientLightingVolume.Experimental.EnableForLumen"));
+		bool bSupportAmbientLightingVolumesEnableForLumen = CVar && CVar->GetBool();
+		if (bSupportAmbientLightingVolumesEnableForLumen)
+		{
+			KeyGen.AppendSeparator();
+			KeyGen.Append(TEXT("ALVLMN"));
+		}
+	}
 
 	bool bSupportLocalFogVolumes = false;
 	{

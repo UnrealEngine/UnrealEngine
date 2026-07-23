@@ -780,7 +780,7 @@ FConeTraceResult TraceForProbeTexel(FConeTraceInput TraceInput, float TraceResol
 	TraceInput.bExpandSurfaceUsingRayTimeInsteadOfMaxDistance = false;
 
 	ConeTraceLumenSceneVoxels(TraceInput, TraceResult);
-	ApplySkylightToTraceResult(TraceInput.ConeDirection, TraceResolution, TraceResult);
+	ApplySkylightWithALVsToTraceResult(TraceInput.ConeDirection, TraceResolution, TraceInput.ConeTranslatedOrigin, TraceResult);
 
 	if (CalculateIrradiance > 0)
 	{

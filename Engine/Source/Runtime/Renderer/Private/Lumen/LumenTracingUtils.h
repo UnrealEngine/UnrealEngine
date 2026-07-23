@@ -9,6 +9,7 @@
 #include "ReflectionEnvironment.h"
 #include "FogRendering.h"
 #include "HZB.h"
+#include "AmbientLightingVolumeRendering.h"
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
@@ -54,7 +55,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenCardTracingParameters, )
 	SHADER_PARAMETER(uint32, SampleHeightFogOnGI)
 	SHADER_PARAMETER(float, MinDistanceForFoggingSky)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogUniformParameters)
-
+	SHADER_PARAMETER_STRUCT(FAmbientLightingVolumeCommonParameters, ALV)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardPageLastUsedBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWCardPageHighResLastUsedBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWSurfaceCacheFeedbackBufferAllocator)

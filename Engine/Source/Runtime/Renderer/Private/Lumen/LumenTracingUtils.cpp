@@ -76,6 +76,7 @@ void GetLumenCardTracingParameters(
 	TracingParameters.SampleHeightFogOnGI = CVarLumenSampleHeightFog.GetValueOnRenderThread() > 0 && CVarLumenSampleHeightFogOnGI.GetValueOnRenderThread() > 0 ? 1u : 0u;
 	TracingParameters.MinDistanceForFoggingSky = CVarLumenMinDistanceForFoggingSky.GetValueOnRenderThread();
 	TracingParameters.FogUniformParameters = CreateFogUniformBuffer(GraphBuilder, View);
+	TracingParameters.ALV = View.AmbientLightingVolumeViewData.UniformParametersStruct.AmbientLightingVolumeCommon;
 
 	const FScene* Scene = ((const FScene*)View.Family->Scene);
 

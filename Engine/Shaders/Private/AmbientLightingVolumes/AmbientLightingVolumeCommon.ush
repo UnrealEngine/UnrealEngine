@@ -104,6 +104,47 @@ struct FAVLSample
 	float3 Tint;
 };
 
+// Returns the multiplicative tint contribution of a single ALV instance at TranslatedWorldPosition (1 = no effect).
+// Shared by the screen-tile sampler and the brute-force (Lumen) sampler so the coverage math cannot drift.
+float3 EvaluateAmbientLightingVolumeInstanceTint(FAmbientLightingVolumeGPUInstanceData ALVData, float3 TranslatedWorldPosition)
+{
+	float3 InstanceTint = 1.0f;
+
+	if (ALVData.VolumeShape == 0) // Box shape
+	{
+		const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
+		const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z));
+		const float3 AbsLocalPos = abs(LocalPos);
+		if (all(AbsLocalPos < ALVData.Scales))
+		{
+			const float3 DistToEdge = ALVData.Scales - AbsLocalPos;
+			const float3 DistToEdgeNorm = saturate(DistToEdge / ALVData.SoftTransitionDistance);
+			const float ALVInstCoverage = min3(DistToEdgeNorm.x, DistToEdgeNorm.y, DistToEdgeNorm.z);
+
+			InstanceTint = lerp(1.0f.xxx, ALVData.Tint, ALVInstCoverage.xxx);
+		}
+	}
+	else // ALVData.VolumeShape == 1, Sphere shape
+	{
+		const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
+		const float3 InvScales = 1.0f / ALVData.Scales;
+		const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z)) * InvScales;
+		const float3 AbsLocalPos = abs(LocalPos);
+		const float  LenLocalPos = length(AbsLocalPos);
+		if (LenLocalPos < 1.0f)
+		{
+			const float3 LocalSpaceRatio = (ALVData.Scales - ALVData.SoftTransitionDistance) * InvScales;
+			float3 NormLocalPos = AbsLocalPos / max(0.0001f, LenLocalPos);
+			const float CoverageTransitionSize = dot(LocalSpaceRatio, NormLocalPos * NormLocalPos);
+			const float ALVInstCoverage = saturate(1.0f - (LenLocalPos - CoverageTransitionSize) / (1.0f - CoverageTransitionSize));
+
+			InstanceTint = lerp(1.0f.xxx, ALVData.Tint, ALVInstCoverage.xxx);
+		}
+	}
+
+	return InstanceTint;
+}
+
 FAVLSample SampleAmbientLightingVolumes(float2 SVPos, float2 ViewRectMin, float3 TranslatedWorldPosition)
 {
 	const uint2 ALVPixelPos = uint2(SVPos.xy - ViewRectMin);
@@ -121,38 +162,24 @@ FAVLSample SampleAmbientLightingVolumes(float2 SVPos, float2 ViewRectMin, float3
 			const uint InstanceIndex = ALVTileDataTex[uint3(ALVTilePos, 1 + ALVIndex)];
 			const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(InstanceIndex);
 
-			if (ALVData.VolumeShape == 0) // Box shape
-			{
-				const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
-				const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z));
-				const float3 AbsLocalPos = abs(LocalPos);
-				if (all(AbsLocalPos < ALVData.Scales))
-				{
-					const float3 DistToEdge = ALVData.Scales - AbsLocalPos;
-					const float3 DistToEdgeNorm = saturate(DistToEdge / ALVData.SoftTransitionDistance);
-					const float ALVInstCoverage = min3(DistToEdgeNorm.x, DistToEdgeNorm.y, DistToEdgeNorm.z);
-
-					AVLSample.Tint *= lerp(1.0f.xxx, ALVData.Tint, ALVInstCoverage.xxx);
-				}
-			}
-			else // ALVData.VolumeShape == 1, Sphere shape
-			{
-				const float3 CenterToWorldPos = TranslatedWorldPosition - ALVData.TranslatedWorldPosition;
-				const float3 InvScales = 1.0f / ALVData.Scales;
-				const float3 LocalPos = float3(dot(CenterToWorldPos, ALVData.X), dot(CenterToWorldPos, ALVData.Y), dot(CenterToWorldPos, ALVData.Z)) * InvScales;
-				const float3 AbsLocalPos = abs(LocalPos);
-				const float  LenLocalPos = length(AbsLocalPos);
-				if (LenLocalPos < 1.0f)
-				{
-					const float3 LocalSpaceRatio = (ALVData.Scales - ALVData.SoftTransitionDistance) * InvScales;
-					float3 NormLocalPos = AbsLocalPos / max(0.0001f, LenLocalPos);
-					const float CoverageTransitionSize = dot(LocalSpaceRatio, NormLocalPos * NormLocalPos);
-					const float ALVInstCoverage = saturate(1.0f - (LenLocalPos - CoverageTransitionSize) / (1.0f - CoverageTransitionSize));
-
-					AVLSample.Tint *= lerp(1.0f.xxx, ALVData.Tint, ALVInstCoverage.xxx);
-				}
-			}
+			AVLSample.Tint *= EvaluateAmbientLightingVolumeInstanceTint(ALVData, TranslatedWorldPosition);
 		}
 	}
+	return AVLSample;
+}
+
+// Position-based brute force sampling of all ALV instances (no spatial acceleration structure). 
+// Used for lumen for r.AmbientLightingVolume.Experimental.EnableForLumen.
+FAVLSample SampleAmbientLightingVolumesBruteForce(float3 TranslatedWorldPosition)
+{
+	FAVLSample AVLSample;
+	AVLSample.Tint = 1.0f;
+
+	for (uint ALVIndex = 0; ALVIndex < ALVInstcount; ++ALVIndex)
+	{
+		const FAmbientLightingVolumeGPUInstanceData ALVData = GetAmbientLightingVolumeGPUInstanceData(ALVIndex);
+		AVLSample.Tint *= EvaluateAmbientLightingVolumeInstanceTint(ALVData, TranslatedWorldPosition);
+	}
+
 	return AVLSample;
 }
