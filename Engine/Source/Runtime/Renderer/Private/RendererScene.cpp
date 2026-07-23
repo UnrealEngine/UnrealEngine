@@ -2431,7 +2431,7 @@ void FScene::SetSkyLight(FSkyLightSceneProxy* LightProxy)
 
 			// Use the most recently enabled skylight
 			Scene->SkyLight = LightProxy;
-			
+			Scene->RealTimeSlicedReflectionCapture = FScene::FRealTimeSlicedReflectionCapture();
 			Scene->ReflectionSceneData.bSkylightHasChanged = true;
 			Scene->InvalidatePathTracedOutput();
 		});

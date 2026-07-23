@@ -1654,6 +1654,8 @@ public:
 
 	struct FRealTimeSlicedReflectionCapture
 	{
+		FRealTimeSlicedReflectionCapture(){}
+
 		/** We always enforce a complete one the first frame even with time slicing for correct start up lighting.*/
 		enum class EFirstFrameState
 		{
