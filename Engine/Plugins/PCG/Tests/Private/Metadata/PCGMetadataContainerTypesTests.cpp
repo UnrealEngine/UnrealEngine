@@ -485,7 +485,16 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 		Values[2] = FSoftObjectPath(TEXT("/Game/Self/C.C"));
 
 		void* PriorPtr = Buffer.GetOwnedMemoryPtr();
+		
+		// Clang is not happy with this, so disable the warning here
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wself-assign-overloaded"
 		Buffer = Buffer;
+#pragma clang diagnostic pop
+#else
+		Buffer = Buffer;
+#endif // __clang__
 
 		REQUIRE(Buffer.IsOwningMemory());
 		REQUIRE_EQUAL(Buffer.GetOwnedMemoryPtr(), PriorPtr);
