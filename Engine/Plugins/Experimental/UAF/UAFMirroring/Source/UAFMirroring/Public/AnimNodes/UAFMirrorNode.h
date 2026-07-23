@@ -52,7 +52,7 @@ namespace UE::UAF
 		bool bShouldMirrorPhase = true;
 		
 		// Phase offset to apply
-		UPROPERTY(EditAnywhere, Category = Propertiee, meta =(EditCondition = bShouldMirrorPhase))
+		UPROPERTY(EditAnywhere, Category = Properties, meta =(EditCondition = bShouldMirrorPhase))
 		float MirroredPhaseOffset = 0.5f;
 	
 		
