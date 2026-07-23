@@ -1433,6 +1433,25 @@ bool FControlRigEditMode::HandleBeginTransform(const FEditorViewportClient* InVi
 
 	const bool bInteractingWithControls = !InteractionScopes.IsEmpty();
 	
+	{
+		// update hovered based on interaction state
+		static const TArray<FRigElementKey> Dummy;
+		for (const auto& [ControlRig, Shapes] : ControlRigShapeActors)
+		{
+			TUniquePtr<FControlRigInteractionScope>* const& Found = ControlRig.Get() ? InteractionScopes.Find(ControlRig.Get()) : nullptr;
+			const FControlRigInteractionScope* InteractionScope = Found ? Found->Get() : nullptr;
+			const TArray<FRigElementKey>& ControlsBeingInteracted = InteractionScope ? InteractionScope->GetElementsBeingInteracted() : Dummy;
+			for (AControlRigShapeActor* ShapeActor : Shapes)
+			{
+				if (ShapeActor)
+				{
+					const bool bHovered = ControlsBeingInteracted.IsEmpty() ? false : ControlsBeingInteracted.Contains(ShapeActor->GetElementKey());
+					ShapeActor->SetHovered(bHovered);
+				}
+			}
+		}
+	}
+	
 	// do not stop if there are other selected objects that are not related to the control rig mode
 	// note that we are only interested in this value if controls are also being manipulated
 	CacheAnyOtherSelectedObjects();
