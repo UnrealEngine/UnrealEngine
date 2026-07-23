@@ -339,6 +339,11 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 #endif // WITH_MASSENTITY_DEBUG
 	}
 
+	if (!ModulesUnloadedHandle.IsValid())
+	{
+		ModulesUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FMassProcessingPhaseManager::OnModulePackagesUnloaded);
+	}
+
 	bIsAllowedToTick = true;
 
 	UE_LOGF(LogMass, Log, "FMassProcessingPhaseManager::Initialize complete. bUseProcessingQueue=%ls", UE::Mass::Tweakables::bUseProcessingQueue ? TEXT("true") : TEXT("false"));
@@ -367,6 +372,12 @@ void FMassProcessingPhaseManager::Deinitialize()
 		{
 			// empty on purpose
 		}
+	}
+
+	if (ModulesUnloadedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
+		ModulesUnloadedHandle.Reset();
 	}
 }
 
@@ -439,6 +450,8 @@ void FMassProcessingPhaseManager::Start(const TSharedRef<FMassEntityManager>& In
 
 void FMassProcessingPhaseManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	// When adding new members holding object lifetimes, make sure to also keep OnModulePackagesUnloaded in sync!
+
 	for (FMassProcessingPhase& Phase : ProcessingPhases)
 	{
 		if (Phase.PhaseProcessor)
@@ -670,6 +683,9 @@ FString FMassProcessingPhaseManager::GetName() const
 
 void FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Processor)
 {
+	// TODO: registration used to be threadable and should be made that way again.
+	check(IsInGameThread());
+
 	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
 		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
 	{
@@ -679,6 +695,9 @@ void FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Proce
 
 void FMassProcessingPhaseManager::RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor)
 {
+	// TODO: registration used to be threadable and should be made that way again.
+	check(IsInGameThread());
+
 	if (Processor->IsInitialized() == false)
 	{
 		check(EntityManager->GetOwner());
@@ -690,6 +709,9 @@ void FMassProcessingPhaseManager::RegisterDynamicProcessorInternal(TNotNull<UMas
 
 void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Processor)
 {
+	// TODO: unregistration used to be threadable and should be made that way again.
+	check(IsInGameThread());
+
 	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
 		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
 	{
@@ -699,6 +721,9 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Pro
 
 void FMassProcessingPhaseManager::UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor)
 {
+	// TODO: unregistration used to be threadable and should be made that way again.
+	check(IsInGameThread());
+
 	int32 Index = INDEX_NONE;
 	if (DynamicProcessors.Find(Processor, Index))
 	{
@@ -735,6 +760,131 @@ void FMassProcessingPhaseManager::HandlePendingDynamicProcessorOperations(const 
 	if (bWorkDone)
 	{
 		ProcessingGraphBuildStates[PhaseIndex].bProcessorsNeedRebuild = bWorkDone;
+	}
+}
+
+void FMassProcessingPhaseManager::OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMassProcessingPhaseManager::OnModulePackagesUnloaded);
+
+	check(IsInGameThread());
+	ensure(CurrentPhase == EMassProcessingPhase::MAX);
+
+	const auto IsFromUnloadedPackage = [&Packages](const UObject* Object)
+	{
+		return Object && Packages.Contains(Object->GetClass()->GetPackage());
+	};
+
+	for (int32 PhaseAsInt = 0; PhaseAsInt < static_cast<int32>(EMassProcessingPhase::MAX); ++PhaseAsInt)
+	{
+		bool bShouldRebuildProcessorsForThisPhase = false;
+
+		// Clean up PhaseProcessor children first
+		if (UMassCompositeProcessor* PhaseProcessor = ProcessingPhases[PhaseAsInt].PhaseProcessor)
+		{
+			TArray<const UMassProcessor*> ProcessorsToRemove;
+
+			for (const UMassProcessor* Processor : PhaseProcessor->GetChildProcessorsView())
+			{
+				if (IsFromUnloadedPackage(Processor))
+				{
+					UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: removed processor %ls (%ls)", *Processor->GetName(), *Processor->GetClass()->GetPackage()->GetName());
+
+					ProcessorsToRemove.Add(Processor);
+					bShouldRebuildProcessorsForThisPhase = true;
+				}
+			}
+
+			for (const UMassProcessor* Processor : ProcessorsToRemove)
+			{
+				PhaseProcessor->RemoveChildProcessor(Processor);
+			}
+		}
+
+		// Remove entries from PrunedProcessors
+		TArray<TObjectPtr<UMassProcessor>>& PrunedProcessors = ProcessingGraphBuildStates[PhaseAsInt].LastResult.PrunedProcessors;
+		for (int32 Index = PrunedProcessors.Num() - 1; Index >= 0; --Index)
+		{
+			const UMassProcessor* Processor = PrunedProcessors[Index];
+			if (IsFromUnloadedPackage(Processor))
+			{
+				UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: removed pruned processor %ls (%ls)", *Processor->GetName(), *Processor->GetClass()->GetPackage()->GetName());
+				bShouldRebuildProcessorsForThisPhase = true;
+				PrunedProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+			}
+		}
+
+		// If we find a discarded CDO in any processing phase, trigger a processors rebuild
+		if (ensure(ProcessingPhasesConfig.IsValidIndex(PhaseAsInt)))
+		{
+			for (int32 Index = ProcessingPhasesConfig[PhaseAsInt].ProcessorCDOs.Num() - 1; Index >= 0; --Index)
+			{
+				const TObjectPtr<UMassProcessor>& CDO = ProcessingPhasesConfig[PhaseAsInt].ProcessorCDOs[Index];
+
+				if (IsFromUnloadedPackage(CDO))
+				{
+					UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: removing config CDO %ls (%ls)", *CDO->GetName(), *CDO->GetClass()->GetPackage()->GetName());
+					bShouldRebuildProcessorsForThisPhase = true;
+					ProcessingPhasesConfig[PhaseAsInt].ProcessorCDOs.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+				}
+			}
+		}
+
+		// Remove entries from PendingDynamicProcessors
+		TArray<FDynamicProcessorOperation> KeptOperations;
+		FDynamicProcessorOperation Operation;
+		while (PendingDynamicProcessors[PhaseAsInt].Dequeue(Operation))
+		{
+			if (IsFromUnloadedPackage(Operation.Get<0>().Get()))
+			{
+				UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: removed pending dynamic processor %ls (%ls)", *Operation.Get<0>()->GetName(), *Operation.Get<0>()->GetClass()->GetPackage()->GetName());
+			}
+			else
+			{
+				KeptOperations.Add(MoveTemp(Operation));
+			}
+		}
+		for (FDynamicProcessorOperation& KeptOp : KeptOperations)
+		{
+			PendingDynamicProcessors[PhaseAsInt].Enqueue(MoveTemp(KeptOp));
+		}
+
+		// Trigger a rebuild if we needed it
+		if (bShouldRebuildProcessorsForThisPhase)
+		{
+			ProcessingGraphBuildStates[PhaseAsInt].bProcessorsNeedRebuild = true;
+		}
+	}
+
+	// Remove entries from DynamicProcessors
+	for (int32 Index = DynamicProcessors.Num() - 1; Index >= 0; --Index)
+	{
+		const UMassProcessor* Processor = DynamicProcessors[Index];
+		if (IsFromUnloadedPackage(Processor))
+		{
+			UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: removed dynamic processor %ls (%ls)", *Processor->GetName(), *Processor->GetClass()->GetPackage()->GetName());
+
+			const EMassProcessingPhase ProcessorPhase = Processor->GetProcessingPhase();
+			if (ProcessorPhase < EMassProcessingPhase::MAX)
+			{
+				ProcessingGraphBuildStates[static_cast<int32>(ProcessorPhase)].bProcessorsNeedRebuild = true;
+			}
+
+			DynamicProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+		}
+	}
+
+	// Remove entries from RemovedDynamicProcessors
+	for (int32 Index = RemovedDynamicProcessors.Num() - 1; Index >= 0; --Index)
+	{
+		const UMassProcessor* Processor = RemovedDynamicProcessors[Index].Get();
+		if (IsFromUnloadedPackage(Processor))
+		{
+			UE_LOGF(LogMass, Verbose, "OnModulePackagesUnloaded: removed pruned dynamic processor %ls (%ls)", *Processor->GetName(), *Processor->GetClass()->GetPackage()->GetName());
+			RemovedDynamicProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
+
+			// There is no need to rebuild processors for this because it's beeing rebuilt anyway
+		}
 	}
 }
 

@@ -295,6 +295,7 @@ protected:
 	MASSENTITY_API void OnPhaseEnd(FMassProcessingPhase& Phase);
 
 	MASSENTITY_API void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
+	MASSENTITY_API void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
 
 protected:
 	FMassProcessingPhase ProcessingPhases[static_cast<uint8>(EMassProcessingPhase::MAX)];
@@ -318,6 +319,7 @@ protected:
 	TWeakObjectPtr<UObject> Owner;
 
 	FDelegateHandle OnNewArchetypeHandle;
+	FDelegateHandle ModulesUnloadedHandle;
 
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
 	bool bIsAllowedToTick = false;
