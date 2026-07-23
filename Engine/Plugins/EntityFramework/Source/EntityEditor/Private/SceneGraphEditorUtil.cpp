@@ -501,6 +501,27 @@ void UE::SceneGraphEditorUtil::CreatePrefabFromEntities_UIAction(TArrayView<cons
 				{
 					if (UEntityPrefab* PrefabAsset = FindObjectFast<UEntityPrefab>(Package, *ClassName))
 					{
+						// Deselect sources from every selection set (level editor, prefab editor, ...) before the
+						// conversion destroys them, so no stale handles linger
+						const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+							.SetAllowHidden(true)
+							.SetChildElementInclusionMethod(ETypedElementChildInclusionMethod::Recursive);
+
+						TArray<FTypedElementHandle> Handles;
+						Handles.Reserve(Entities.Num());
+						for (TNotNull<verse::entity*> Entity : Entities)
+						{
+							if (FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, /*bAllowCreate*/false))
+							{
+								Handles.Add(MoveTemp(Handle));
+							}
+						}
+
+						for (TObjectIterator<UTypedElementSelectionSet> SelectionSetIt; SelectionSetIt; ++SelectionSetIt)
+						{
+							SelectionSetIt->DeselectElements(Handles, SelectionOptions);
+						}
+
 						if (verse::entity* PrefabInstanceEntity = UE::SceneGraphUtil::CreatePrefabFromEntities(Entities, PrefabAsset))
 						{
 							UE::SceneGraphEditorUtil::AddEntityToLevelEditorSelection(PrefabInstanceEntity);
