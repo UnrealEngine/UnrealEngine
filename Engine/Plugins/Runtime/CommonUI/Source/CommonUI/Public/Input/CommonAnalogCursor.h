@@ -176,6 +176,9 @@ private:
 	/** outstanding synthetic touch press whose release must always pair. */
 	bool bSyntheticTouchDown = false;
 
+	/** virtual-accept press was let through to the game: its release must also pass through. */
+	bool bVirtualAcceptPassThrough = false;
+
 	// Player's Virtual Cursor accessibility tuning (from the settings menu). Defaults reproduce stock behavior.
 	float VirtualPointerSpeedScale = 1.f;
 	float VirtualPointerOpacity = 1.f;

@@ -422,7 +422,8 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 			bVirtualAcceptDown = true;
 			UpdateVirtualPointerVisualState();
 		}
-		if (bIsVirtualAccept && ActionRouter.ProcessInput(InKeyEvent.GetKey(), InputEventType) == ERouteUIInputResult::Handled)
+		const ERouteUIInputResult AcceptRouteResult = bIsVirtualAccept ? ActionRouter.ProcessInput(InKeyEvent.GetKey(), InputEventType) : ERouteUIInputResult::Unhandled;
+		if (bIsVirtualAccept && AcceptRouteResult == ERouteUIInputResult::Handled)
 		{
 			return true;
 		}
@@ -470,7 +471,10 @@ bool FCommonAnalogCursor::HandleKeyDownEvent(FSlateApplication& SlateApp, const 
 					const bool bTouchHandled = SlateApp.ProcessMouseButtonDownEvent(GenWindow, TouchEvent);
 					TouchInputSubsystem.SetIsGamepadSimulatedClick(false);
 					bSyntheticTouchDown = true;
-					return bTouchHandled;
+
+					// Let the accept button also bubble to the viewport so actions bound to it fire with the click
+					bVirtualAcceptPassThrough = AcceptRouteResult == ERouteUIInputResult::Unhandled;
+					return bVirtualAcceptPassThrough ? false : bTouchHandled;
 				}
 			}
 
@@ -507,6 +511,10 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 			// Balance the router state fed by the press side (HeldKeys, hold tracking) before releasing the touch
 			const bool bRouterHandled = ActionRouter.ProcessInput(InKeyEvent.GetKey(), IE_Released) == ERouteUIInputResult::Handled;
 
+			// Pair the passthrough decided on the press side, then reset so it cannot leak into a later cycle
+			const bool bPassReleaseToGame = bVirtualAcceptPassThrough;
+			bVirtualAcceptPassThrough = false;
+
 			// A vanished user destroyed its pointer state with it, so there is no capture left to release
 			if (TSharedPtr<FSlateUser> SlateUser = SlateApp.GetUser(GetOwnerUserIndex()))
 			{
@@ -524,10 +532,10 @@ bool FCommonAnalogCursor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FK
 				InputSubsystem.SetIsGamepadSimulatedClick(true);
 				const bool bTouchUpHandled = SlateApp.ProcessMouseButtonUpEvent(TouchEvent);
 				InputSubsystem.SetIsGamepadSimulatedClick(false);
-				return bRouterHandled || bTouchUpHandled;
+				return bPassReleaseToGame ? false : (bRouterHandled || bTouchUpHandled);
 			}
 
-			return bRouterHandled;
+			return bPassReleaseToGame ? false : bRouterHandled;
 		}
 	}
 
@@ -594,7 +602,7 @@ bool FCommonAnalogCursor::HandleAnalogInputEvent(FSlateApplication& SlateApp, co
 	if (IsRelevantInput(InAnalogInputEvent))
 	{
 		bool bParentHandled = FAnalogCursor::HandleAnalogInputEvent(SlateApp, InAnalogInputEvent);
-		if (bIsAnalogMovementEnabled || IsUsingVirtualPointer())
+		if (bIsAnalogMovementEnabled)
 		{
 			return bParentHandled;
 		}
