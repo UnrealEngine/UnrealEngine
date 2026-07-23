@@ -32,7 +32,7 @@ namespace verse
 
 namespace MaterialReflection
 {
-	int32 GEnableVerseClassEditorReflection = 0;
+	int32 GEnableVerseClassEditorReflection = 1;
 	FAutoConsoleVariableRef CVarEnableVerseClassEditorReflection(
 		TEXT("Valkyrie.Materials.EnableVerseClassEditorReflection"),
 		GEnableVerseClassEditorReflection,
