@@ -42,6 +42,7 @@ namespace uba
 		virtual void SetThreadedSend(void* connection) override;
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) override;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) override;
+		virtual void SetAutoDelete(void* connection) override;
 		virtual void SetPriority(void* connection) override;
 
 		virtual bool StartListen(Logger& logger, u16 port, const tchar* ip, const ListenConnectedFunc& connectedFunc, bool linger = false) override;

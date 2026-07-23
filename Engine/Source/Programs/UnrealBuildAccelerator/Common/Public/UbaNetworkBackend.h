@@ -64,6 +64,9 @@ namespace uba
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) = 0;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) = 0;
 
+		// Backend owns cleanup after disconnect (user promises to never touch the connection again). Without this, disconnected connections are retained until DeleteConnection or backend destruction
+		virtual void SetAutoDelete(void* connection) {}
+
 		// Set priority of connection
 		virtual void SetPriority(void* connection) = 0;
 

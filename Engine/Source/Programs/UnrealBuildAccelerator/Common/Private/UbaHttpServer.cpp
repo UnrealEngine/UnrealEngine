@@ -114,6 +114,7 @@ namespace uba
 		return m_backend.StartListen(m_logger, port, nullptr, [this](void* connection, const sockaddr& remoteSocketAddr)
 		{
 			m_backend.SetAllowLessThanBodySize(connection, true);
+			m_backend.SetAutoDelete(connection); // one request per connection; without this every http request leaks a dead connection + thread stack until backend destruction
 			auto c = new Connection{*this, connection};
 			m_backend.SetDisconnectCallback(connection, c, [](void* context, const Guid& connectionUid, void* connection) { delete (Connection*)context; });
 			m_backend.SetRecvCallbacks(connection, c, 0, ReceiveHeader, ReceiveBody, TC("Receive"));

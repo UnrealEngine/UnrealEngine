@@ -170,6 +170,7 @@ namespace uba
 		Thread recvThread;
 
 		bool allowLess = false;
+		bool autoDelete = false;
 
 		// Temporary state for iocp
 		#if UBA_USE_IOCP
@@ -438,6 +439,12 @@ namespace uba
 		conn.allowLess = allow;
 	}
 
+	void NetworkBackendTcp::SetAutoDelete(void* connection)
+	{
+		auto& conn = *(Connection*)connection;
+		conn.autoDelete = true;
+	}
+
 	void NetworkBackendTcp::SetPriority(void* connection)
 	{
 		auto& conn = *(Connection*)connection;
@@ -694,6 +701,13 @@ namespace uba
 			}
 
 			SCOPED_FUTEX(m_connectionsLock, lock);
+			for (auto i=m_connections.begin(); i!=m_connections.end();) // reap auto-delete connections whose recv thread exited; each unreaped one holds an unjoined thread stack
+			{
+				if (i->autoDelete && i->socket == InvalidSocket && i->recvThread.Wait(0))
+					i = m_connections.erase(i);
+				else
+					++i;
+			}
 			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket, entry.linger);
 			auto& conn = *it;
 			#if UBA_USE_IOCP
