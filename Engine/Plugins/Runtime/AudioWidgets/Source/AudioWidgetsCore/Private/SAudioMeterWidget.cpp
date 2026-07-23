@@ -2,9 +2,57 @@
 
 #include "SAudioMeterWidget.h"
 
-#include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "InputCoreTypes.h"
+#include "Layout/WidgetPath.h"
 #include "Rendering/SlateRenderer.h"
+#include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "SAudioMeterWidget"
+
+namespace SAudioMeterWidgetPrivate
+{
+	// Domain shared by the context menu entries and the SetDisplayOptions clamps
+	constexpr int32 MinDisplayValueDb  = -160;
+	constexpr int32 MaxDisplayValueDb  = 10;
+	constexpr int32 MinDecibelsPerHash = 3;
+	constexpr int32 MaxDecibelsPerHash = 10;
+
+	TSharedRef<SWidget> MakeDisplayOptionValueEntry(
+		const int32 InMinValue,
+		const int32 InMaxValue,
+		const TAttribute<FAudioMeterDisplayOptions>& InDisplayOptions,
+		const SAudioMeterWidget::FOnDisplayOptionsChanged& InOnDisplayOptionsPreviewed,
+		const SAudioMeterWidget::FOnDisplayOptionsChanged& InOnDisplayOptionsCommitted,
+		const TFunction<int32(const FAudioMeterDisplayOptions&)>& InGetValue,
+		const TFunction<void(FAudioMeterDisplayOptions&, int32)>& InSetValue)
+	{
+		const auto ApplyValue = [InDisplayOptions, InSetValue](const int32 InValue, const SAudioMeterWidget::FOnDisplayOptionsChanged& InOnApplyDisplayOptions)
+		{
+			FAudioMeterDisplayOptions DisplayOptions = InDisplayOptions.Get();
+			InSetValue(DisplayOptions, InValue);
+
+			InOnApplyDisplayOptions.ExecuteIfBound(DisplayOptions);
+		};
+
+		return SNew(SNumericEntryBox<int32>)
+			.MinDesiredValueWidth(100.0f)
+			.MinValue(InMinValue)
+			.MaxValue(InMaxValue)
+			.MinSliderValue(InMinValue)
+			.MaxSliderValue(InMaxValue)
+			.AllowSpin(true)
+			.Value_Lambda([InDisplayOptions, InGetValue]() { return InGetValue(InDisplayOptions.Get()); })
+			.OnValueChanged_Lambda([ApplyValue, InOnDisplayOptionsPreviewed](const int32 InNewValue) { ApplyValue(InNewValue, InOnDisplayOptionsPreviewed); })
+			.OnValueCommitted_Lambda([ApplyValue, InOnDisplayOptionsCommitted](const int32 InNewValue, ETextCommit::Type) { ApplyValue(InNewValue, InOnDisplayOptionsCommitted); });
+	}
+}
 
 void SAudioMeterWidget::Construct(const SAudioMeterWidget::FArguments& InArgs)
 {
@@ -23,6 +71,9 @@ void SAudioMeterWidget::Construct(const SAudioMeterWidget::FArguments& InArgs)
 	Style = InArgs._Style;
 
 	MeterChannelInfoAttribute = InArgs._MeterChannelInfo;
+
+	bEnableContextMenu = InArgs._bEnableContextMenu;
+	OnDisplayOptionsChanged = InArgs._OnDisplayOptionsChanged;
 }
 
 int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
@@ -45,10 +96,11 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	}
  
  	// We clamp to make sure that the meter cannot go out of the meter Length.
- 	const int32 DecibelsPerHash = Style->DecibelsPerHash;
- 
- 	int32 MinValueDb = FMath::Min(static_cast<int32>(Style->ValueRangeDb.X), static_cast<int32>(Style->ValueRangeDb.Y));
- 	int32 MaxValueDb = FMath::Max(static_cast<int32>(Style->ValueRangeDb.X), static_cast<int32>(Style->ValueRangeDb.Y));
+ 	const FAudioMeterDisplayOptions DisplayOptions = GetDisplayOptions();
+ 	const int32 DecibelsPerHash = DisplayOptions.DecibelsPerHash;
+
+ 	const int32 MinValueDb = DisplayOptions.MinValueDb;
+ 	const int32 MaxValueDb = DisplayOptions.MaxValueDb;
  
  	const float ValueDeltaDb = MaxValueDb - MinValueDb;
 
@@ -70,7 +122,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
  	++LayerId;
 
 	float ScaleOffset = 0.0f;
-	if (Style->bShowScale && Style->bScaleSide)
+	if (DisplayOptions.bShowScale && DisplayOptions.bScaleSide)
 	{
 		 ScaleOffset = GetScaleHeight();
 	}
@@ -188,15 +240,17 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 	++LayerId;
 
 	// Draw the scale hash
-	if (Style->bShowScale)
+	if (DisplayOptions.bShowScale)
 	{
 		const float ScaleHashHalfWidth = 0.5f * Style->ScaleHashWidth;
 		const FVector2D HashSize(Style->ScaleHashWidth, Style->ScaleHashHeight);
 
 		const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-		// Measure the min value label size so we can right-justify if needed
+		// Measure the widest extreme value label size so we can right-justify if needed; either extreme can be the widest (e.g. "10" vs "0")
 		const FVector2D MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(MinValueDb), Style->Font);
+		const FVector2D MaxValueLabelSize = FontMeasureService->Measure(FString::FromInt(MaxValueDb), Style->Font);
+		const FVector2D WidestValueLabelSize = FVector2D::Max(MinValueLabelSize, MaxValueLabelSize);
 
 		// Get the size of the negative sign to use to offset the label text in horizontal mode
 		FVector2D NegativeSignSize = FVector2D::ZeroVector;
@@ -219,7 +273,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 
 			FVector2D HashTopLeft;
 			HashTopLeft.X = Style->MeterPadding.X + HashPixelCenter - ScaleHashHalfWidth;
-			HashTopLeft.Y = Style->bScaleSide 
+			HashTopLeft.Y = DisplayOptions.bScaleSide
 							? Style->MeterPadding.Y + ScaleOffset - Style->ScaleHashOffset - Style->ScaleHashHeight
 							: (Style->MeterSize.Y + Style->MeterPadding.Y) * NumChannels + Style->ScaleHashOffset;
 
@@ -255,8 +309,8 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 				FVector2D LabelTopLeft;
 				
 				LabelTopLeft.X = Style->MeterPadding.X + HashPixelCenter + 0.5f * LabelSize.Y;
-				LabelTopLeft.Y = Style->bScaleSide 
-								 ? Style->MeterPadding.Y - 2.0f + (MinValueLabelSize.X - LabelSize.X)
+				LabelTopLeft.Y = DisplayOptions.bScaleSide
+								 ? Style->MeterPadding.Y - 2.0f + (WidestValueLabelSize.X - LabelSize.X)
 								 : (Style->MeterSize.Y + Style->MeterPadding.Y) * NumChannels + Style->ScaleHashOffset + Style->ScaleHashHeight + 2.0f;
 				
 				// Undo the rotation for vertical right before we do the rendering of the scale value 
@@ -292,7 +346,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 					LabelTopLeft.X -= NegativeSignSize.X;
 				}
 
-				LabelTopLeft.Y = Style->bScaleSide 
+				LabelTopLeft.Y = DisplayOptions.bScaleSide
 								 ? Style->MeterPadding.Y + ScaleOffset - LabelSize.Y - Style->ScaleHashOffset - Style->ScaleHashHeight
 								 : (Style->MeterSize.Y + Style->MeterPadding.Y) * NumChannels + Style->ScaleHashOffset + Style->ScaleHashHeight + 2.0f;
 
@@ -309,7 +363,7 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 
 			}
 
-			CurrentHashValue -= Style->DecibelsPerHash;
+			CurrentHashValue -= DecibelsPerHash;
 		}
 	}
 
@@ -319,7 +373,13 @@ int32 SAudioMeterWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allott
 float SAudioMeterWidget::GetScaleHeight() const
 {
 	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	FVector2D LabelSize = FontMeasureService->Measure(FString::FromInt(-60), Style->Font);
+
+	// Either extreme can be the widest rendered hash label (e.g. "10" vs "0"), so measure both
+	const FAudioMeterDisplayOptions DisplayOptions = GetDisplayOptions();
+
+	const FVector2D MinValueLabelSize = FontMeasureService->Measure(FString::FromInt(DisplayOptions.MinValueDb), Style->Font);
+	const FVector2D MaxValueLabelSize = FontMeasureService->Measure(FString::FromInt(DisplayOptions.MaxValueDb), Style->Font);
+	const FVector2D LabelSize = FVector2D::Max(MinValueLabelSize, MaxValueLabelSize);
 
 	float ScaleHeight = Style->ScaleHashHeight + Style->ScaleHashOffset;
 
@@ -349,7 +409,7 @@ FVector2D SAudioMeterWidget::ComputeDesiredSize(float) const
 	Size.Y += Style->MeterPadding.Y;
 
 	// Add the width for the scale if it's been set to show
-	if (Style->bShowScale)
+	if (GetDisplayOptions().bShowScale)
 	{
 		Size.Y += GetScaleHeight();
 	}
@@ -421,3 +481,207 @@ void SAudioMeterWidget::SetMeterScaleLabelColor(FSlateColor InMeterScaleLabelCol
 {
 	SetAttribute(MeterScaleLabelColor, TAttribute<FSlateColor>(InMeterScaleLabelColor), EInvalidateWidgetReason::Paint);
 }
+
+FAudioMeterDisplayOptions SAudioMeterWidget::GetDisplayOptions() const
+{
+	if (DisplayOptionsOverride.IsSet())
+	{
+		return DisplayOptionsOverride.GetValue();
+	}
+
+	return FAudioMeterDisplayOptions
+	{
+		.MinValueDb      = FMath::Min(static_cast<int32>(Style->ValueRangeDb.X), static_cast<int32>(Style->ValueRangeDb.Y)),
+		.MaxValueDb      = FMath::Max(static_cast<int32>(Style->ValueRangeDb.X), static_cast<int32>(Style->ValueRangeDb.Y)),
+		.DecibelsPerHash = Style->DecibelsPerHash,
+		.bShowScale      = Style->bShowScale,
+		.bScaleSide      = Style->bScaleSide
+	};
+}
+
+void SAudioMeterWidget::SetDisplayOptions(const FAudioMeterDisplayOptions& InDisplayOptions)
+{
+	using namespace SAudioMeterWidgetPrivate;
+
+	// Clamp to the context menu's domain: unclamped values (e.g. from an ini-edited config) could hang the OnPaint hash loop or blank the meter
+	FAudioMeterDisplayOptions DisplayOptions = InDisplayOptions;
+	DisplayOptions.MinValueDb = FMath::Clamp(DisplayOptions.MinValueDb, MinDisplayValueDb, MaxDisplayValueDb - 1);
+	DisplayOptions.MaxValueDb = FMath::Clamp(DisplayOptions.MaxValueDb, DisplayOptions.MinValueDb + 1, MaxDisplayValueDb);
+	DisplayOptions.DecibelsPerHash = FMath::Clamp(DisplayOptions.DecibelsPerHash, MinDecibelsPerHash, MaxDecibelsPerHash);
+
+	DisplayOptionsOverride = DisplayOptions;
+
+	// Layout invalidation because scale visibility changes the desired size
+	Invalidate(EInvalidateWidgetReason::Layout);
+}
+
+void SAudioMeterWidget::SetEnableContextMenu(const bool bInEnableContextMenu)
+{
+	bEnableContextMenu = bInEnableContextMenu;
+}
+
+void SAudioMeterWidget::SetOnDisplayOptionsChanged(const FOnDisplayOptionsChanged& InOnDisplayOptionsChanged)
+{
+	OnDisplayOptionsChanged = InOnDisplayOptionsChanged;
+}
+
+FReply SAudioMeterWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (bEnableContextMenu && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	{
+		const FWidgetPath WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
+		const TSharedPtr<IMenu> Menu = FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MakeContextMenuWidget(), MouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+
+		if (Menu.IsValid())
+		{
+			// Snapshot for revert on dismiss: value spins (e.g. mouse wheel) preview options without ever committing them
+			MenuCommittedDisplayOptions = GetDisplayOptions();
+			Menu->GetOnMenuDismissed().AddSP(this, &SAudioMeterWidget::HandleOnContextMenuDismissed);
+		}
+
+		return FReply::Handled();
+	}
+
+	return SAudioMeterWidgetBase::OnMouseButtonUp(MyGeometry, MouseEvent);
+}
+
+void SAudioMeterWidget::HandleOnContextMenuDismissed(TSharedRef<IMenu> InMenu)
+{
+	// Re-apply the last committed options so previewed-but-uncommitted values cannot leak into a later commit
+	if (MenuCommittedDisplayOptions.IsSet())
+	{
+		SetDisplayOptions(MenuCommittedDisplayOptions.GetValue());
+		MenuCommittedDisplayOptions.Reset();
+	}
+}
+
+void SAudioMeterWidget::AddValueRangeDbMenuEntries(FMenuBuilder& InMenuBuilder, const TAttribute<FAudioMeterDisplayOptions>& InDisplayOptions, const FOnDisplayOptionsChanged& InOnDisplayOptionsPreviewed, const FOnDisplayOptionsChanged& InOnDisplayOptionsCommitted)
+{
+	using namespace SAudioMeterWidgetPrivate;
+
+	// Min dB (kept below Max dB by the setter clamp)
+	InMenuBuilder.AddWidget(
+		MakeDisplayOptionValueEntry(MinDisplayValueDb, MaxDisplayValueDb, InDisplayOptions, InOnDisplayOptionsPreviewed, InOnDisplayOptionsCommitted,
+			[](const FAudioMeterDisplayOptions& InOptions) { return InOptions.MinValueDb; },
+			[](FAudioMeterDisplayOptions& OutOptions, const int32 InMinValueDb) { OutOptions.MinValueDb = FMath::Min(InMinValueDb, OutOptions.MaxValueDb - 1); }),
+		LOCTEXT("AudioMeter_MinValueDb", "Min dB"), 
+		false /*bInNoIndent*/, 
+		true, /*bInSearchable*/
+		LOCTEXT("AudioMeter_MinValueDb_ToolTip", "Minimum displayed value of the meter scale in dB"));
+
+	// Max dB (kept above Min dB by the setter clamp)
+	InMenuBuilder.AddWidget(
+		MakeDisplayOptionValueEntry(MinDisplayValueDb, MaxDisplayValueDb, InDisplayOptions, InOnDisplayOptionsPreviewed, InOnDisplayOptionsCommitted,
+			[](const FAudioMeterDisplayOptions& InOptions) { return InOptions.MaxValueDb; },
+			[](FAudioMeterDisplayOptions& OutOptions, const int32 InMaxValueDb) { OutOptions.MaxValueDb = FMath::Max(InMaxValueDb, OutOptions.MinValueDb + 1); }),
+		LOCTEXT("AudioMeter_MaxValueDb", "Max dB"), 
+		false /*bInNoIndent*/,
+		true, /*bInSearchable*/
+		LOCTEXT("AudioMeter_MaxValueDb_ToolTip", "Maximum displayed value of the meter scale in dB"));
+}
+
+TSharedRef<SWidget> SAudioMeterWidget::MakeDisplayOptionsMenuWidget(const EOrientation InOrientation, const TAttribute<FAudioMeterDisplayOptions>& InDisplayOptions, const FOnDisplayOptionsChanged& InOnDisplayOptionsPreviewed, const FOnDisplayOptionsChanged& InOnDisplayOptionsCommitted)
+{
+	using namespace SAudioMeterWidgetPrivate;
+
+	constexpr bool bShouldCloseWindowAfterMenuSelection = false;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
+
+	MenuBuilder.BeginSection("AudioMeterDisplayOptions", LOCTEXT("AudioMeter_Settings_HeaderText", "Settings"));
+	{
+		// Min dB / Max dB
+		AddValueRangeDbMenuEntries(MenuBuilder, InDisplayOptions, InOnDisplayOptionsPreviewed, InOnDisplayOptionsCommitted);
+
+		// dB Per Hash
+		MenuBuilder.AddWidget(
+			MakeDisplayOptionValueEntry(MinDecibelsPerHash, MaxDecibelsPerHash, InDisplayOptions, InOnDisplayOptionsPreviewed, InOnDisplayOptionsCommitted,
+				[](const FAudioMeterDisplayOptions& InOptions) { return InOptions.DecibelsPerHash; },
+				[](FAudioMeterDisplayOptions& OutOptions, const int32 InDecibelsPerHash) { OutOptions.DecibelsPerHash = InDecibelsPerHash; }),
+			LOCTEXT("AudioMeter_DecibelsPerHash", "dB Per Hash"), 
+			false /*bInNoIndent*/,
+			true, /*bInSearchable*/
+			LOCTEXT("AudioMeter_DecibelsPerHash_ToolTip", "Number of decibels between scale hash marks"));
+
+		// Show Scale
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AudioMeter_ShowScale", "Show Scale"),
+			LOCTEXT("AudioMeter_ShowScale_ToolTip", "Show the dB scale hash marks and labels"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([InDisplayOptions, InOnDisplayOptionsCommitted]()
+				{
+					FAudioMeterDisplayOptions DisplayOptions = InDisplayOptions.Get();
+					DisplayOptions.bShowScale = !DisplayOptions.bShowScale;
+
+					InOnDisplayOptionsCommitted.ExecuteIfBound(DisplayOptions);
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([InDisplayOptions]() { return InDisplayOptions.Get().bShowScale; })
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+
+		// Scale Side
+		const bool bIsHorizontalOrientation = (InOrientation == Orient_Horizontal);
+
+		MenuBuilder.AddMenuEntry(
+			FUIAction(),
+			SNew(SHorizontalBox)
+			// Label
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Margin(FMargin(0.0f, 4.0f, 5.0f, 0.0f))
+				.Text(LOCTEXT("AudioMeter_ScaleSide", "Scale Side"))
+			]
+			// Scale side control
+			+ SHorizontalBox::Slot()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			.AutoWidth()
+			[
+				SNew(SSegmentedControl<bool>)
+				.OnValueChanged_Lambda([InDisplayOptions, InOnDisplayOptionsCommitted](const bool bInScaleSide)
+				{
+					FAudioMeterDisplayOptions DisplayOptions = InDisplayOptions.Get();
+					DisplayOptions.bScaleSide = bInScaleSide;
+
+					InOnDisplayOptionsCommitted.ExecuteIfBound(DisplayOptions);
+				})
+				.Value_Lambda([InDisplayOptions]() { return InDisplayOptions.Get().bScaleSide; })
+				// Top (horizontal) / Left (vertical)
+				+ SSegmentedControl<bool>::Slot(true)
+				.Text(bIsHorizontalOrientation ? LOCTEXT("AudioMeter_ScaleSide_Top", "Top") : LOCTEXT("AudioMeter_ScaleSide_Left", "Left"))
+				// Bottom (horizontal) / Right (vertical)
+				+ SSegmentedControl<bool>::Slot(false)
+				.Text(bIsHorizontalOrientation ? LOCTEXT("AudioMeter_ScaleSide_Bottom", "Bottom") : LOCTEXT("AudioMeter_ScaleSide_Right", "Right"))
+			],
+			NAME_None,
+			LOCTEXT("AudioMeter_ScaleSide_ToolTip", "Which side of the meter bars the scale is drawn on"),
+			EUserInterfaceActionType::CollapsedButton
+		);
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> SAudioMeterWidget::MakeContextMenuWidget()
+{
+	const TSharedRef<SAudioMeterWidget> SharedSelf = SharedThis(this);
+
+	return MakeDisplayOptionsMenuWidget(
+		Orientation,
+		TAttribute<FAudioMeterDisplayOptions>::CreateSP(this, &SAudioMeterWidget::GetDisplayOptions),
+		FOnDisplayOptionsChanged::CreateSP(this, &SAudioMeterWidget::SetDisplayOptions),
+		FOnDisplayOptionsChanged::CreateLambda([SharedSelf](const FAudioMeterDisplayOptions& InDisplayOptions)
+		{
+			SharedSelf->SetDisplayOptions(InDisplayOptions);
+			SharedSelf->MenuCommittedDisplayOptions = SharedSelf->GetDisplayOptions();
+			SharedSelf->OnDisplayOptionsChanged.ExecuteIfBound(SharedSelf->MenuCommittedDisplayOptions.GetValue());
+		})
+	);
+}
+
+#undef LOCTEXT_NAMESPACE

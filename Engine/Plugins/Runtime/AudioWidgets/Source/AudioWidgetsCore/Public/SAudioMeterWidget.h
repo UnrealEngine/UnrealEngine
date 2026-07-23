@@ -3,8 +3,11 @@
 #pragma once
 
 #include "AudioMeterChannelInfo.h"
+#include "AudioMeterDisplayOptions.h"
 #include "AudioMeterWidgetStyle.h"
+#include "Input/Reply.h"
 #include "Math/Color.h"
+#include "Misc/Optional.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -12,8 +15,10 @@
 
 #define UE_API AUDIOWIDGETSCORE_API
 
+class FMenuBuilder;
 class FPaintArgs;
 class FSlateWindowElementList;
+class IMenu;
 
 class SAudioMeterWidgetBase : public SLeafWidget
 {
@@ -34,6 +39,8 @@ public:
 class SAudioMeterWidget : public SAudioMeterWidgetBase
 {
 public:
+	DECLARE_DELEGATE_OneParam(FOnDisplayOptionsChanged, const FAudioMeterDisplayOptions&);
+
 	SLATE_BEGIN_ARGS(SAudioMeterWidget)
 		: _Orientation(EOrientation::Orient_Horizontal)
 		, _BackgroundColor(FLinearColor::Black)
@@ -44,6 +51,7 @@ public:
 		, _MeterScaleColor(FLinearColor::White)
 		, _MeterScaleLabelColor(FLinearColor::Gray)
 		, _Style(&FAudioMeterWidgetStyle::GetDefault())
+		, _bEnableContextMenu(false)
 	{
 	}
 
@@ -77,6 +85,12 @@ public:
 		// A value representing the audio meter value
 		SLATE_ATTRIBUTE(TArray<FAudioMeterChannelInfo>, MeterChannelInfo)
 
+		// Whether right-clicking the meter opens the display options context menu
+		SLATE_ARGUMENT(bool, bEnableContextMenu)
+
+		// Invoked when the display options are changed via the context menu
+		SLATE_EVENT(FOnDisplayOptionsChanged, OnDisplayOptionsChanged)
+
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const SAudioMeterWidget::FArguments& InDeclaration);
@@ -84,6 +98,7 @@ public:
 	UE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	UE_API virtual FVector2D ComputeDesiredSize(float) const override;
 	UE_API virtual bool ComputeVolatility() const override;
+	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	UE_API virtual TArray<FAudioMeterChannelInfo> GetMeterChannelInfo() const override;
 	UE_API virtual void SetMeterChannelInfo(const TAttribute<TArray<FAudioMeterChannelInfo>>& InMeterChannelInfo) override;
@@ -96,6 +111,15 @@ public:
 	UE_API void SetMeterClippingColor(FSlateColor InMeterPeakColor);
 	UE_API void SetMeterScaleColor(FSlateColor InMeterScaleColor);
 	UE_API void SetMeterScaleLabelColor(FSlateColor InMeterScaleLabelColor);
+
+	UE_API FAudioMeterDisplayOptions GetDisplayOptions() const;
+	UE_API void SetDisplayOptions(const FAudioMeterDisplayOptions& InDisplayOptions);
+
+	UE_API void SetEnableContextMenu(bool bInEnableContextMenu);
+	UE_API void SetOnDisplayOptionsChanged(const FOnDisplayOptionsChanged& InOnDisplayOptionsChanged);
+
+	// Appends the Min dB and Max dB menu entries, cross-clamped to keep Min below Max
+	static UE_API void AddValueRangeDbMenuEntries(FMenuBuilder& InMenuBuilder, const TAttribute<FAudioMeterDisplayOptions>& InDisplayOptions, const FOnDisplayOptionsChanged& InOnDisplayOptionsPreviewed, const FOnDisplayOptionsChanged& InOnDisplayOptionsCommitted);
 
 	UE_API float GetScaleHeight() const;
 
@@ -115,6 +139,24 @@ protected:
 	TAttribute<FSlateColor> MeterScaleLabelColor;
 
 	TAttribute<TArray<FAudioMeterChannelInfo>> MeterChannelInfoAttribute;
+
+private:
+	static TSharedRef<SWidget> MakeDisplayOptionsMenuWidget(EOrientation InOrientation, const TAttribute<FAudioMeterDisplayOptions>& InDisplayOptions, const FOnDisplayOptionsChanged& InOnDisplayOptionsPreviewed, const FOnDisplayOptionsChanged& InOnDisplayOptionsCommitted);
+
+	TSharedRef<SWidget> MakeContextMenuWidget();
+
+	void HandleOnContextMenuDismissed(TSharedRef<IMenu> InMenu);
+
+	// When set, overrides the style-derived display options for painting and desired size
+	TOptional<FAudioMeterDisplayOptions> DisplayOptionsOverride;
+
+	// Committed options snapshot while the context menu is open; re-applied on dismiss to revert uncommitted previews
+	TOptional<FAudioMeterDisplayOptions> MenuCommittedDisplayOptions;
+
+	// Whether right-clicking the meter opens the display options context menu
+	bool bEnableContextMenu = false;
+
+	FOnDisplayOptionsChanged OnDisplayOptionsChanged;
 };
 
 #undef UE_API
