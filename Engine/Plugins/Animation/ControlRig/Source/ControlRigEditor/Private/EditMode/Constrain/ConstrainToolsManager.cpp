@@ -38,6 +38,15 @@ FConstrainToolsManager::~FConstrainToolsManager()
 
 void FConstrainToolsManager::ToggleVisibility() const
 {
+	// If the tab is docked to a sidebar, toggle its drawer (expand/collapse) rather than
+	// showing/hiding the tab. When the tab is not in a sidebar, fall back to the regular
+	// show/hide behaviour.
+	if (const TSharedPtr<SDockTab> Tab = SpawnedTab.Pin(); Tab.IsValid() && Tab->IsInSidebar())
+	{
+		TabManager->TryToggleSidebarTab(FTabId(FControlRigEditModeToolkit::ConstrainingTabName));
+		return;
+	}
+
 	if (IsShowingWidget())
 	{
 		HideWidget();
