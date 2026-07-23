@@ -480,7 +480,7 @@ public:
  * @param GraphNameOrConfig   Name of the graph in [DerivedDataCacheGraphs] or a graph config.
  * @return A pointer to the new cache, or null if it failed to create.
  */
-UE_INTERNAL UE_API ICache* CreateCache(FStringView GraphNameOrConfig);
+UE_INTERNAL UE_API ICacheEx* CreateCache(FStringView GraphNameOrConfig);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

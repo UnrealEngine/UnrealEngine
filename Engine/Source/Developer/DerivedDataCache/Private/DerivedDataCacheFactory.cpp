@@ -575,7 +575,7 @@ TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName)
 	return Cache;
 }
 
-ICache* TryCreateCache(FStringView GraphNameOrConfig)
+ICacheEx* TryCreateCache(FStringView GraphNameOrConfig)
 {
 	FCacheFactory Factory;
 	if (Factory.TryCreateGraph(GraphNameOrConfig))

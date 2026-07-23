@@ -43,7 +43,7 @@ FDerivedDataCacheInterface* CreateLegacyCache(TNotNull<ICacheEx*> Cache, FShared
 
 // Implemented in DerivedDataCacheFactory.cpp
 TNotNull<ICacheEx*> CreateStaticCache(FSharedString& OutGraphName);
-ICache* TryCreateCache(FStringView GraphNameOrConfig);
+ICacheEx* TryCreateCache(FStringView GraphNameOrConfig);
 
 // Implemented in DerivedDataCacheFactory.cpp
 void LoadReplaysFromCommandLine(TArray<FCacheReplayReader>& OutReplays);
@@ -289,7 +289,7 @@ ICache* TryGetCache()
 	return Private::GDerivedDataCache;
 }
 
-ICache* CreateCache(FStringView GraphNameOrConfig)
+ICacheEx* CreateCache(FStringView GraphNameOrConfig)
 {
 	check(IsInGameThread());
 	if (Private::FDerivedDataCacheModule* Module = Private::GetModule())
