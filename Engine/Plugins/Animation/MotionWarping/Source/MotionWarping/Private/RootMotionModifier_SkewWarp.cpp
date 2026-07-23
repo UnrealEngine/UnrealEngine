@@ -8,6 +8,7 @@
 #include "MotionWarpingAdapter.h"
 #include "MotionWarpingMontageTrajectoryAdapter.h"
 #include "SceneView.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if WITH_EDITOR
 #include "Animation/AnimInstance.h"
@@ -250,6 +251,23 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 		const FQuat WarpedRotation = ExtraRootMotion.GetRotation() * WarpRotation(RootMotionDelta, RootMotionTotal, DeltaSeconds);
 		FinalRootMotion.SetRotation(WarpedRotation);
 	}
+
+#if ENABLE_VISUAL_LOG
+	if (FVisualLogger::IsRecording())
+	{
+		const AActor* Owner = GetOwnerComponent() ? GetOwnerComponent()->GetOwner() : nullptr;
+		if (Owner)
+		{
+			const FVector OrigDelta = RootMotionDelta.GetLocation();
+			const FVector WarpedDelta = FinalRootMotion.GetLocation();
+			const float OrigSize = OrigDelta.Size();
+			const float WarpedSize = WarpedDelta.Size();
+			const float WarpRatio = OrigSize > UE_KINDA_SMALL_NUMBER ? WarpedSize / OrigSize : 0.f;
+			UE_VLOG(Owner, LogMotionWarping, Verbose, TEXT("WarpDelta: %s Orig:%.2f Warped:%.2f Ratio:%.2f Pos:%.3f/[%.3f-%.3f]"),
+				*WarpTargetName.ToString(), OrigSize, WarpedSize, WarpRatio, CurrentPosition, StartTime, EndTime);
+		}
+	}
+#endif
 
 	// Debug
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
