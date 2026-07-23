@@ -342,7 +342,7 @@ ECoroutineResult task::Update(int32 State)
 	FContentScopeGuard ContentScopeGuard(_ContentScope.ToSharedRef());
 
 	// Find `Update()` function on this task's class and invoke it (TODO: Cache)
-	_State = State; // TODO: Pass this as a VM parameter to the `Update()` function?
+	TGuardValue<int32> StateGuard(_State, State);
 
 	static FName UpdateName("Update");
 	UFunction* UpdateFunction = FindFunctionChecked(UpdateName);
