@@ -54,6 +54,12 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 	workspacesByBot.set(botName, (workspacesByBot.get(botName) || new Set<string>()).add(workspaceID))
 	const changes = await p4.get_pending_changes(workspace.name) as Change[]
 
+	// Diagnostic: a client booting with leftover pending changelists is the fingerprint
+	// of a stranded-CL wedge that outlived the previous process. Log which ones up front.
+	if (changes.length > 0) {
+		logger.warn(`Cleaning ${changes.length} leftover pending changelist(s) on ${workspace.name} (CLs: ${changes.map(c => c.change).join(', ')})`)
+	}
+
 	// revert any pending changes left over from previous runs
 	for (const change of changes) {
 		const changeStr = `CL ${change.change}: ${change.desc}`

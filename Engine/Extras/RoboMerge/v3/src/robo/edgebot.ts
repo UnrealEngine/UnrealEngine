@@ -631,6 +631,34 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
+	private async logPendingClDiagnostic(workspace: string | undefined, p4: PerforceContext, context: string) {
+		if (!workspace) {
+			return
+		}
+		try {
+			const pending = await p4.get_pending_changes(workspace) as Change[]
+			if (pending.length === 0) {
+				this.edgeBotLogger.info(sanitizeError(`[integrate-diag] ${context}: no pending changelists on ${workspace}`))
+				return
+			}
+			this.edgeBotLogger.warn(sanitizeError(`[integrate-diag] ${context}: ${pending.length} pending changelist(s) on ${workspace} (a stranded one wedges this edge):`))
+			for (const cl of pending) {
+				let openCount: number | string = '?'
+				try {
+					openCount = (await p4.opened(workspace, cl.change)).length
+				}
+				catch (openErr) {
+					openCount = `unknown (${openErr})`
+				}
+				const firstLine = ('' + (cl.desc || '')).split('\n')[0]
+				this.edgeBotLogger.warn(sanitizeError(`[integrate-diag]   CL ${cl.change}: ${openCount} open file(s) -- "${firstLine}"`))
+			}
+		}
+		catch (err) {
+			this.edgeBotLogger.printException(err, sanitizeError(`[integrate-diag] ${context}: failed to enumerate pending changelists on ${workspace}`))
+		}
+	}
+
 	private async integrate(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
 		const to_integrate = info.cl
 		this._log_action(`Integrating CL ${to_integrate} to ${this.targetBranch.name}`)
@@ -696,6 +724,14 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					)
 			}
 
+			// Diagnostic: 'integration_already_in_progress' is what produces the empty
+			// "Integration error" block. Capture the stranded changelist causing it, at
+			// the moment it happens, so a recurrence is diagnosable from the log.
+			if (mode === 'integration_already_in_progress') {
+				await this.logPendingClDiagnostic(info.targetWorkspace, this.p4,
+					`integrate CL ${to_integrate} -> ${this.targetBranch.name} hit 'already integrated in pending changelist'`)
+			}
+
 			const errors = results as string[]
 			const exclusiveFiles = await this.analyzeIntegrationError(errors)
 
@@ -730,6 +766,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return new EdgeIntegrationDetails('error', description)
 		}
 		catch (err) {
+			this.edgeBotLogger.printException(err, sanitizeError(`Integration of CL ${to_integrate} to ${this.targetBranch.name} threw after opening CL ${changenum}; reverting so it cannot strand and wedge the edge`))
+			await this.logPendingClDiagnostic(info.targetWorkspace, this.p4, `after integrate threw for CL ${to_integrate} -> ${this.targetBranch.name} (own CL ${changenum})`)
 			await this.cleanupIntegrationCl(info.targetWorkspace, changenum, edgeServerAddress)
 			throw err
 		}
@@ -851,6 +889,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return new EdgeIntegrationDetails('error', description)
 		}
 		catch (err) {
+			this.edgeBotLogger.printException(err, sanitizeError(`Transfer of CL ${to_integrate} to ${this.targetBranch.name} threw after opening CL ${changenum}; reverting so it cannot strand and wedge the edge`))
+			await this.logPendingClDiagnostic(info.targetWorkspace, targetServerP4, `after transfer threw for CL ${to_integrate} -> ${this.targetBranch.name} (own CL ${changenum})`)
 			await this.cleanupIntegrationCl(info.targetWorkspace, changenum, undefined, targetServerP4)
 			throw err
 		}
