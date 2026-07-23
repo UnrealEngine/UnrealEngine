@@ -659,10 +659,7 @@ namespace uba
 			u64 mapCount = 0, mapMax = 0;
 			if (GetMemoryMapCounts(mapCount, mapMax) && mapMax)
 			{
-				constexpr u64 recommendedMapMax = 1048576;
 				v.Clear().AppendValue(mapMax);
-				if (mapMax < recommendedMapMax)
-					v.Appendf(TC(" (low, recommend %llu)"), (unsigned long long)recommendedMapMax);
 				add(TC("Max memory maps"), v.data, TC("vm.max_map_count. Every mapped cas file consumes one mapping and mmap fails with out-of-memory at the limit regardless of free ram. Raise with sysctl -w vm.max_map_count=1048576 (persist in /etc/sysctl.d)"));
 			}
 			json.Append(TCV("]}"));
