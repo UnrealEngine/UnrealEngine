@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "BuildSettings.h"
 #include "Containers/StringFwd.h"
 #include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
@@ -421,11 +422,23 @@ void FGenericCrashContext::Initialize()
 	NCached::Set(NCached::Session.LoginIdStr, *FPlatformMisc::GetLoginId());
 
 	// Unique string specifying the symbols to be used by CrashReporter
-#ifdef UE_SYMBOLS_VERSION
-	FString Symbols = FString(UE_SYMBOLS_VERSION);
-#else
-	FString Symbols = FString::Printf(TEXT("%s"), FApp::GetBuildVersion());
-#endif
+	FString Symbols;
+
+	#ifdef UE_SYMBOLS_VERSION
+	#error "Use BuildSettingsVariables and variable SymbolsVersion in targetrules instead of UE_SYMBOLS_VERSION"
+	#endif
+
+	// Custom symbol version can be set in .target.cs using 'BuildSettingsVariables.Add("SymbolVersion", Options.SymbolsVersion);'
+	TCHAR SymbolsVersionVariable[256];
+	if (BuildSettings::GetVariable(TEXT("SymbolsVersion"), SymbolsVersionVariable, UE_ARRAY_COUNT(SymbolsVersionVariable)))
+	{
+		Symbols = SymbolsVersionVariable;
+	}
+	else
+	{
+		Symbols = FString::Printf(TEXT("%s"), FApp::GetBuildVersion());
+	}
+
 	Symbols = FString::Printf(TEXT("%s-%s-%s"), *Symbols, FPlatformMisc::GetUBTPlatform(), NCached::Session.BuildConfigurationName).Replace(TEXT("+"), TEXT("*"));
 #ifdef UE_BUILD_FLAVOR
 	const FString BuildFlavor(UE_BUILD_FLAVOR);
