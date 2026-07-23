@@ -524,6 +524,7 @@ void FMassPrimitiveRenderStateHelper::PrecachePSOs()
 
 	// Clear the current request data
 	MaterialPSOPrecacheRequestIDs.Empty();
+	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
 
 	// Collect the data from the derived classes
 	FPSOPrecacheParams PSOPrecacheParams;
