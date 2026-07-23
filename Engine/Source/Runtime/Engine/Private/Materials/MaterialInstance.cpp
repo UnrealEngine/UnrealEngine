@@ -3974,21 +3974,15 @@ TSet<FMaterialParameterInfoAndType> GetParametersInfos(const TMemoryImageArray<T
 
 void UMaterialInstance::CleanUpUnusedParameters()
 {
-	TArray<const FMaterialResource*, TInlineAllocator<4>> MaterialResources;
-
-	const UMaterial* BaseMaterial = GetMaterial();
-	const UMaterialInstance* MaterialInstanceToUse = this;
-
-	if (BaseMaterial && !BaseMaterial->IsDefaultMaterial())
+	if (!bHasStaticPermutationResource)
 	{
-		// Walk up the material instance chain to the first parent that has static parameters, or the base Material
-		while (MaterialInstanceToUse && !MaterialInstanceToUse->bHasStaticPermutationResource)
-		{
-			MaterialInstanceToUse = Cast<const UMaterialInstance>(MaterialInstanceToUse->Parent);
-		}
-
-		MaterialResources = MaterialInstanceToUse ? MaterialInstanceToUse->GetCookedCacheMaterialResources() : BaseMaterial->GetCookedCacheMaterialResources();
+		// Cook order does not guarantee that Parent was cooked before child Instance.
+		// This means that parent material resources are not guaranteed to available here,  
+		// so we clean up only for MIs which have their own.
+		return;
 	}
+
+	TArray<const FMaterialResource*, TInlineAllocator<4>> MaterialResources = GetCookedCacheMaterialResources();
 
 	if (MaterialResources.Num() == 0)
 	{
