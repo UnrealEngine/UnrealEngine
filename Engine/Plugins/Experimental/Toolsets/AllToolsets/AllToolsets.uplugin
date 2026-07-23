@@ -99,6 +99,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "TextureGraphToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "UMGToolSet",
 			"Enabled": true
 		},
