@@ -1208,7 +1208,18 @@ namespace Audio
 				TOptional<FAudioEditorDeviceSettings> DeviceSettings;
 				if (FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings().IsBound())
 				{
+					// In editor the output device is chosen through the editor's audio preview settings.
 					DeviceSettings = FAudioMixerEditorDelegates::GetAudioEditorDeviceSettings().Execute();
+				}
+				else if (!AudioSettings->bUseSystemAudioDevice && !AudioSettings->AudioOutputDeviceId.IsEmpty())
+				{
+					// Non-editor builds don't bind the preview delegate, so without this a project targeting a
+					// specific output device (e.g. a fixed install that must open a particular multichannel
+					// device) always falls back to the system default. Honor the project's runtime device selection.
+					FAudioEditorDeviceSettings RuntimeDeviceSettings;
+					RuntimeDeviceSettings.bUseSystemDevice = false;
+					RuntimeDeviceSettings.DeviceId = AudioSettings->AudioOutputDeviceId;
+					DeviceSettings = RuntimeDeviceSettings;
 				}
 				if (DeviceSettings.IsSet())
 				{

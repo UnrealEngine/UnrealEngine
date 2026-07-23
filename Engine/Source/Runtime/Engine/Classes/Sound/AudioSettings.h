@@ -262,6 +262,25 @@ class UAudioSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category="Mix")
 	TArray<FDefaultAudioBusSettings> DefaultAudioBuses;
 
+	/**
+	 * When true (default), the audio mixer opens the OS default output device. In the editor the output
+	 * device is instead chosen via the editor's audio preview settings; there is no equivalent selection
+	 * in a non-editor (packaged) build, so a project that must drive a specific device — e.g. a fixed
+	 * installation using a particular multichannel output device — would always fall back
+	 * to the system default. Set this false and specify AudioOutputDeviceId to select that device in
+	 * packaged builds. Has no effect in the editor.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Audio", AdvancedDisplay)
+	bool bUseSystemAudioDevice = true;
+
+	/**
+	 * Platform device id of the output device to open in non-editor builds when bUseSystemAudioDevice is
+	 * false. This is the backend's device id string (as reported by its device enumeration) and is
+	 * therefore specific to a given machine and hardware layout.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Audio", AdvancedDisplay, meta = (EditCondition = "!bUseSystemAudioDevice"))
+	FString AudioOutputDeviceId;
+
 #if WITH_EDITORONLY_DATA
 	/** Whether or not project supports the creation of legacy audio asset types. Currently includes:
 	  * - USoundSimple
