@@ -127,6 +127,11 @@ public:
 
 	void Initialize();
 
+	// Re-bases ActorTransform to the object's current position so a subsequent evaluation
+	// doesn't apply root motion on top of the stale baseline. Used after the user manually
+	// moves and keys the object.
+	void UpdateActorTransformBaseline();
+
 public:
 
 	TWeakObjectPtr<USceneComponent> OriginalBoundObject;
