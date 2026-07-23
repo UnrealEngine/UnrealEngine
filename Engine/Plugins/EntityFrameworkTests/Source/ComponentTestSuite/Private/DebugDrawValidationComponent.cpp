@@ -165,7 +165,9 @@ namespace verse
 			DrawDebugCoordSystemHelper.Get() || DrawDebugCrosshairsHelper.Get() || DrawDebugSolidBoxHelper.Get() ||
 			DrawDebugCircleHelper.Get() || DrawDebugCameraHelper.Get() || DrawDebugSolidBoxTransformHelper.Get() ||
 			DrawDebugMeshHelper.Get() || DrawDebugAltConeHelper.Get() || DrawDebug2DDonutHelper.Get() ||
-			DrawDebugCircleArcHelper.Get() || DrawDebugSolidPlaneHelper.Get();
+			DrawDebugCircleArcHelper.Get() || DrawDebugSolidPlaneHelper.Get() ||
+			DrawDebugArrowThickHelper.Get() || DrawDebugEllipseHelper.Get() ||
+			DrawDebug2DDonutEllipseHelper.Get() || DrawDebugCircleArcDirHelper.Get();
 		const bool bNewValue = !bAnyEnabled;
 
 		DrawVLogLocation.Init(bNewValue, this);
@@ -204,6 +206,10 @@ namespace verse
 		DrawDebug2DDonutHelper.Init(bNewValue, this);
 		DrawDebugCircleArcHelper.Init(bNewValue, this);
 		DrawDebugSolidPlaneHelper.Init(bNewValue, this);
+		DrawDebugArrowThickHelper.Init(bNewValue, this);
+		DrawDebugEllipseHelper.Init(bNewValue, this);
+		DrawDebug2DDonutEllipseHelper.Init(bNewValue, this);
+		DrawDebugCircleArcDirHelper.Init(bNewValue, this);
 
 		// Reset the button so the user can click it again.
 		ToggleAllRows.Init(false, this);
@@ -804,6 +810,85 @@ namespace verse
 					DrawDebugSolidPlane(World, Plane, CellCenter(Origin, DrawDebugSolidPlaneRow, 3) + DrawDebugHelperZ, PlaneSize, RowColor(DrawDebugSolidPlaneRow, HalfAlpha),   bNotPersistent, NoLifeTime, SDPG_World);
 				}
 			}
+			// Standalone thick-shaft DrawDebugDirectionalArrow row (no VLog match). Validates the shaft / fin Thickness now routed through the sink; thick arrows previously fell back to the LineBatcher.
+			// Cols 0/1 use ThickThickness, cols 2/3 ExtraThickThickness; alpha alternates opaque / half.
+			constexpr int32 DrawDebugArrowThickRow = 22;
+			if (DrawDebugArrowThickHelper.Get())
+			{
+				if (UWorld* World = GetWorld())
+				{
+					constexpr float ThickArrowMag = 10.0f;
+					auto ArrowStart = [&](const int32 Col) { return CellCenter(Origin, DrawDebugArrowThickRow, Col) + FVector(-CellLayoutHalfExtent, 0.0, 0.0) + DrawDebugHelperZ; };
+					auto ArrowEnd = [&](const int32 Col) { return CellCenter(Origin, DrawDebugArrowThickRow, Col) + FVector(CellLayoutHalfExtent, 0.0, 0.0) + DrawDebugHelperZ; };
+					DrawDebugDirectionalArrow(World, ArrowStart(0), ArrowEnd(0), ThickArrowMag, FColor(255, 0, 0, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, static_cast<float>(ThickThickness));
+					DrawDebugDirectionalArrow(World, ArrowStart(1), ArrowEnd(1), ThickArrowMag, FColor(255, 0, 0, HalfAlpha),   bNotPersistent, NoLifeTime, SDPG_World, static_cast<float>(ThickThickness));
+					DrawDebugDirectionalArrow(World, ArrowStart(2), ArrowEnd(2), ThickArrowMag, FColor(255, 0, 0, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, static_cast<float>(ExtraThickThickness));
+					DrawDebugDirectionalArrow(World, ArrowStart(3), ArrowEnd(3), ThickArrowMag, FColor(255, 0, 0, HalfAlpha),   bNotPersistent, NoLifeTime, SDPG_World, static_cast<float>(ExtraThickThickness));
+				}
+			}
+
+			// Standalone elliptical DrawDebugCircle row (no VLog match). Non-uniform Y / Z axes (1.6 / 0.6) trace an ellipse; validates the DrawEllipse primitive non-uniform circles now route through.
+			// Cols 0/1 hairline at CircleSegments; cols 2/3 pass a degenerate segment count to A/B the >= 4 clamp.
+			// The legacy path clamps in InternalDrawDebugCircle, the sink path inside UE::DebugDraw::Ellipse; both must render the same thick 4-gon.
+			constexpr int32 DrawDebugEllipseRow = 23;
+			if (DrawDebugEllipseHelper.Get())
+			{
+				if (UWorld* World = GetWorld())
+				{
+					const FVector EllipseYAxis(1.6, 0.0, 0.0);
+					const FVector EllipseZAxis(0.0, 0.6, 0.0);
+					constexpr int32 DegenerateCircleSegments = 2;
+					DrawDebugCircle(World, CellCenter(Origin, DrawDebugEllipseRow, 0) + DrawDebugHelperZ, CircleRadius, CircleSegments, FColor(0, 255, 0, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, HairlineThickness, EllipseYAxis, EllipseZAxis, /*bDrawAxis*/false);
+					DrawDebugCircle(World, CellCenter(Origin, DrawDebugEllipseRow, 1) + DrawDebugHelperZ, CircleRadius, CircleSegments, FColor(0, 255, 0, HalfAlpha), bNotPersistent, NoLifeTime, SDPG_World, HairlineThickness, EllipseYAxis, EllipseZAxis, /*bDrawAxis*/false);
+					DrawDebugCircle(World, CellCenter(Origin, DrawDebugEllipseRow, 2) + DrawDebugHelperZ, CircleRadius, DegenerateCircleSegments, FColor(0, 255, 0, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, static_cast<float>(ExtraThickThickness), EllipseYAxis, EllipseZAxis, /*bDrawAxis*/true);
+					DrawDebugCircle(World, CellCenter(Origin, DrawDebugEllipseRow, 3) + DrawDebugHelperZ, CircleRadius, DegenerateCircleSegments, FColor(0, 255, 0, HalfAlpha), bNotPersistent, NoLifeTime, SDPG_World, static_cast<float>(ExtraThickThickness), EllipseYAxis, EllipseZAxis, /*bDrawAxis*/true);
+				}
+			}
+
+			// Standalone elliptical DrawDebug2DDonut row (no VLog match). Non-uniform matrix Y / Z scale (1.6 / 0.6) makes the rings elliptical; validates the DrawEllipse-backed donut for non-uniform scale.
+			// Cols 2/3 thicken; alpha alternates opaque / half.
+			constexpr int32 DrawDebug2DDonutEllipseRow = 24;
+			if (DrawDebug2DDonutEllipseHelper.Get())
+			{
+				if (UWorld* World = GetWorld())
+				{
+					constexpr float DonutInnerRadius = 50.0f;
+					constexpr float DonutOuterRadius = 100.0f;
+					constexpr int32 DonutSegments = 32;
+					auto MakeMatrix = [&](const int32 Col)
+						{
+							FMatrix M = FMatrix::Identity;
+							M.SetAxis(0, FVector(0.0, 0.0, 1.0));
+							M.SetAxis(1, FVector(1.6, 0.0, 0.0));
+							M.SetAxis(2, FVector(0.0, 0.6, 0.0));
+							M.SetOrigin(CellCenter(Origin, DrawDebug2DDonutEllipseRow, Col) + DrawDebugHelperZ);
+							return M;
+						};
+					DrawDebug2DDonut(World, MakeMatrix(0), DonutInnerRadius, DonutOuterRadius, DonutSegments, FColor(0, 0, 255, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, HairlineThickness);
+					DrawDebug2DDonut(World, MakeMatrix(1), DonutInnerRadius, DonutOuterRadius, DonutSegments, FColor(0, 0, 255, HalfAlpha),   bNotPersistent, NoLifeTime, SDPG_World, HairlineThickness);
+					DrawDebug2DDonut(World, MakeMatrix(2), DonutInnerRadius, DonutOuterRadius, DonutSegments, FColor(0, 0, 255, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, ExtraThickThickness);
+					DrawDebug2DDonut(World, MakeMatrix(3), DonutInnerRadius, DonutOuterRadius, DonutSegments, FColor(0, 0, 255, HalfAlpha),   bNotPersistent, NoLifeTime, SDPG_World, ExtraThickThickness);
+				}
+			}
+
+			// Standalone DrawDebugCircleArc row using the Direction overload (no VLog match). Validates the direction-basis arc path flagged in DrawDebugHelpers.cpp; the FQuat overload is covered by row 20.
+			// Cols 0/1 hairline, cols 2/3 ExtraThickThickness; alpha alternates opaque / half.
+			constexpr int32 DrawDebugCircleArcDirRow = 25;
+			if (DrawDebugCircleArcDirHelper.Get())
+			{
+				if (UWorld* World = GetWorld())
+				{
+					constexpr float ArcRadius = 100.0f;
+					constexpr float ArcHalfAngle = FMath::DegreesToRadians(45.0f);
+					constexpr int32 ArcSegments = 16;
+					const FVector ArcDirection = FVector::ForwardVector;
+					DrawDebugCircleArc(World, CellCenter(Origin, DrawDebugCircleArcDirRow, 0) + DrawDebugHelperZ, ArcRadius, ArcDirection, ArcHalfAngle, ArcSegments, FColor(255, 255, 0, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, HairlineThickness);
+					DrawDebugCircleArc(World, CellCenter(Origin, DrawDebugCircleArcDirRow, 1) + DrawDebugHelperZ, ArcRadius, ArcDirection, ArcHalfAngle, ArcSegments, FColor(255, 255, 0, HalfAlpha),   bNotPersistent, NoLifeTime, SDPG_World, HairlineThickness);
+					DrawDebugCircleArc(World, CellCenter(Origin, DrawDebugCircleArcDirRow, 2) + DrawDebugHelperZ, ArcRadius, ArcDirection, ArcHalfAngle, ArcSegments, FColor(255, 255, 0, OpaqueAlpha), bNotPersistent, NoLifeTime, SDPG_World, ExtraThickThickness);
+					DrawDebugCircleArc(World, CellCenter(Origin, DrawDebugCircleArcDirRow, 3) + DrawDebugHelperZ, ArcRadius, ArcDirection, ArcHalfAngle, ArcSegments, FColor(255, 255, 0, HalfAlpha),   bNotPersistent, NoLifeTime, SDPG_World, ExtraThickThickness);
+				}
+			}
+
 		}  // if (bDrawHelpers)
 	}
 
@@ -830,6 +915,9 @@ namespace verse
 		constexpr int32 StressSeed = 12345;
 		FRandomStream Stream(StressSeed);
 
+		// Below 255 routes every stress primitive through WD-Translucent (per-view-family camera-sorted upload); only observable on the shader pipeline.
+		const uint8 PrimitiveAlpha = static_cast<uint8>(FMath::Clamp(static_cast<int32>(StressPrimitiveAlpha.Get()), 0, 255));
+
 		// Per-primitive shape parameters are baked here so the inner loop only pays for one DrawDebug* call plus random offset / color generation.
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
@@ -841,7 +929,7 @@ namespace verse
 				static_cast<uint8>(Stream.RandRange(0, 255)),
 				static_cast<uint8>(Stream.RandRange(0, 255)),
 				static_cast<uint8>(Stream.RandRange(0, 255)),
-				255);
+				PrimitiveAlpha);
 
 			switch (PrimitiveType)
 			{

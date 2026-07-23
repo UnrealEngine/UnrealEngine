@@ -78,6 +78,10 @@ private:
 	TVal<bool> DrawDebug2DDonutHelper;
 	TVal<bool> DrawDebugCircleArcHelper;
 	TVal<bool> DrawDebugSolidPlaneHelper;
+	TVal<bool> DrawDebugArrowThickHelper;
+	TVal<bool> DrawDebugEllipseHelper;
+	TVal<bool> DrawDebug2DDonutEllipseHelper;
+	TVal<bool> DrawDebugCircleArcDirHelper;
 
 	//~ Stress / perf A/B knobs; pair with DrawDebugHelpers.UseShaderPipeline to A/B the LineBatcher vs UE::DebugDraw::* paths.
 
@@ -89,6 +93,9 @@ private:
 
 	/** Number of copies of 'StressPrimitiveType' to render within a cube of half-extent 'StressVolumeRadius' (positions sampled uniformly per axis via FRandRange). */
 	TVal<int64> StressPrimitiveCount;
+
+	/** Alpha for every stress primitive's color; below 255 routes through the WD-Translucent tier (per-view-family camera-sorted upload). */
+	TVal<int64> StressPrimitiveAlpha;
 
 	/** Radius of the sphere where to spawn the primitives */
 	TVal<double> StressVolumeRadius;

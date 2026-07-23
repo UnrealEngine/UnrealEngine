@@ -214,6 +214,26 @@ debug_draw_validation_component<native><epic_internal> := class<final_super>(com
     DrawDebugSolidPlaneHelper<native><epic_internal>:logic = true
 
     @editable
+    @tool_tip("Draw the thick-shaft DrawDebugDirectionalArrow row. Validates the shaft/fin Thickness now routed through the sink; previously thick arrows fell back to the LineBatcher.")
+    @category("DrawDebug Helper Rows")
+    DrawDebugArrowThickHelper<native><epic_internal>:logic = true
+
+    @editable
+    @tool_tip("Draw the elliptical DrawDebugCircle row (non-uniform Y/Z axes). Validates the DrawEllipse primitive; previously non-uniform circles fell back to the LineBatcher.")
+    @category("DrawDebug Helper Rows")
+    DrawDebugEllipseHelper<native><epic_internal>:logic = true
+
+    @editable
+    @tool_tip("Draw the elliptical DrawDebug2DDonut row (non-uniform Y/Z axes). Validates the DrawEllipse-backed donut rings for non-uniform scale.")
+    @category("DrawDebug Helper Rows")
+    DrawDebug2DDonutEllipseHelper<native><epic_internal>:logic = true
+
+    @editable
+    @tool_tip("Draw the DrawDebugCircleArc row using the Direction overload. Validates the direction-basis arc path (the FQuat overload is covered by DrawDebugCircleArcHelper).")
+    @category("DrawDebug Helper Rows")
+    DrawDebugCircleArcDirHelper<native><epic_internal>:logic = true
+
+    @editable
     @tool_tip("Number of times to replicate the entire grid stacked in +Z. 1 = single grid (default). Higher values scale the per-frame draw count linearly for A/B perf measurement. Pair with DrawDebugHelpers.UseShaderPipeline.")
     @category("Stress")
     StressMultiplier<native><epic_internal>:int = 1
@@ -227,6 +247,11 @@ debug_draw_validation_component<native><epic_internal> := class<final_super>(com
     @tool_tip("Number of stress primitives to draw per frame (in addition to the grid). 0 disables. Use thousands to isolate per-primitive cost.")
     @category("Stress")
     StressPrimitiveCount<native><epic_internal>:int = 0
+
+    @editable
+    @tool_tip("Alpha applied to every stress primitive's color. 255 (default) routes through the WD-Opaque tier; below 255 routes through WD-Translucent, exercising the per-view-family camera-sorted upload. Overlap primitives (high count, small volume) and compare blend order across differently-oriented viewports. Only observable on the shader pipeline - the LineBatcher fallback renders lines opaque regardless.")
+    @category("Stress")
+    StressPrimitiveAlpha<native><epic_internal>:int = 255
 
     @editable
     @tool_tip("Half-extent of the bounded cube the stress workload spawns into, in world units (cm). Positions are deterministic across runs so A/B measurements compare like for like.")
