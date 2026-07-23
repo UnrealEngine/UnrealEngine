@@ -225,7 +225,7 @@ public:
 	 */
 	virtual bool IsAsyncLoadingPackages() = 0;
 
-	virtual void NotifyConstructedDuringAsyncLoading(UObject* Object, bool bSubObject) = 0;
+	AUTORTFM_DISABLE virtual void NotifyConstructedDuringAsyncLoading(UObject* Object, bool bSubObject) = 0;
 
 	virtual void NotifyUnreachableObjects(const TArrayView<FUObjectItem*>& UnreachableObjects) = 0;
 

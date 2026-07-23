@@ -9,6 +9,7 @@
 #include "Misc/CString.h"
 #include "Misc/PackageName.h"
 #include "Misc/StringBuilder.h"
+#include "IO/IoDispatcher.h"
 #include "RequiredProgramMainCPPInclude.h" // required for ue programs
 #include "UObject/GCObject.h"
 #include "Serialization/PackageStore.h"
@@ -169,6 +170,13 @@ int RunTests(int ArgC, const char* ArgV[])
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /* bPerformFullPurge */ true);
 
 	FEngineLoop::AppPreExit();
+
+	// Shutdown the IO dispatcher if we initialized it.
+	if (FIoDispatcher::IsInitialized())
+	{
+		FIoDispatcher::Shutdown();
+	}
+
 	FModuleManager::Get().UnloadModulesAtShutdown();
 	FEngineLoop::AppExit();
 	TLazySingleton<TEventPool<EEventMode::AutoReset>>::Get().EmptyPool();

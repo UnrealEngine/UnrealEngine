@@ -1270,6 +1270,59 @@ TEST_CASE("UPackage.AsyncLoading")
 		});
 	}
 
+	SECTION("PostLoad Constructs Object In Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		TPackageScopedMaker<UMyAutoRTFMTestObjectWithPostLoad> Maker(Name);
+
+		UObject* ConstructedInPostLoad = nullptr;
+
+		AutoRTFM::TScopedGuard<UMyAutoRTFMTestObjectWithPostLoad::FPostLoadCallback*> CallbackScope(UMyAutoRTFMTestObjectWithPostLoad::PostLoadCallback, [](UMyAutoRTFMTestObjectWithPostLoad& Obj)
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>(Obj.GetPackage(), TEXT("ConstructedInPostLoadTransaction"));
+				REQUIRE(Object);
+			});
+		});
+
+		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+		REQUIRE(Package);
+		REQUIRE(Package->GetFName() == FName(*Name));
+
+		UMyAutoRTFMTestObjectWithPostLoad* const Object = FindObject<UMyAutoRTFMTestObjectWithPostLoad>(Package, ObjectName);
+		REQUIRE(Object);
+
+		ConstructedInPostLoad = FindObject<UMyAutoRTFMTestObject>(Package, TEXT("ConstructedInPostLoadTransaction"));
+		REQUIRE(ConstructedInPostLoad);
+	}
+
+	SECTION("PostLoad Constructs Object In Aborted Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		TPackageScopedMaker<UMyAutoRTFMTestObjectWithPostLoad> Maker(Name);
+
+		AutoRTFM::TScopedGuard<UMyAutoRTFMTestObjectWithPostLoad::FPostLoadCallback*> CallbackScope(UMyAutoRTFMTestObjectWithPostLoad::PostLoadCallback, [](UMyAutoRTFMTestObjectWithPostLoad& Obj)
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				UMyAutoRTFMTestObject* const Object = NewObject<UMyAutoRTFMTestObject>(Obj.GetPackage(), TEXT("ConstructedInAbortedPostLoadTransaction"));
+				REQUIRE(Object);
+				AutoRTFM::AbortTransaction();
+			});
+		});
+
+		UPackage* const Package = LoadPackage(nullptr, *Name, LOAD_None);
+		REQUIRE(Package);
+		REQUIRE(Package->GetFName() == FName(*Name));
+
+		UMyAutoRTFMTestObjectWithPostLoad* const Object = FindObject<UMyAutoRTFMTestObjectWithPostLoad>(Package, ObjectName);
+		REQUIRE(Object);
+
+		// The aborted transaction's object must not exist.
+		REQUIRE(FindObject<UMyAutoRTFMTestObject>(Package, TEXT("ConstructedInAbortedPostLoadTransaction")) == nullptr);
+	}
+
 	SECTION("PostLoad Runs Transaction")
 	{
 		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));

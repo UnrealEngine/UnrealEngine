@@ -8,6 +8,7 @@
 #include "Toggles.h"
 #include "Transaction.h"
 
+#include <atomic>
 #include <random>
 #include <tuple>
 #include <utility>
@@ -18,10 +19,15 @@ static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/API.cpp requires the compiler flag 
 namespace
 {
 // Move this to a local only and use functions to access this
+//
+// Atomic because it is written by SetAutoRTFMRuntime (typically once, early on the main thread)
+// but read from any thread, e.g. via IsAutoRTFMRuntimeEnabled -> IsIdle in the transactionally
+// safe synchronization primitives. Relaxed ordering suffices: readers only need to see *a* valid
+// state, and the state is not used to publish any other memory.
 #if UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
-int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault;
+std::atomic<int> GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault;
 #else
-int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault;
+std::atomic<int> GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault;
 #endif  // UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
 
 int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
@@ -76,10 +82,10 @@ namespace Testing
 UE_AUTORTFM_API ForTheRuntime::EAutoRTFMEnabledState ForceSetAutoRTFMRuntime(ForTheRuntime::EAutoRTFMEnabledState State)
 {
 #if UE_AUTORTFM
-	const int Original = GAutoRTFMRuntimeEnabled;
-	if (GAutoRTFMRuntimeEnabled != State)
+	const int Original = GAutoRTFMRuntimeEnabled.load(std::memory_order_relaxed);
+	if (Original != State)
 	{
-		GAutoRTFMRuntimeEnabled = State;
+		GAutoRTFMRuntimeEnabled.store(State, std::memory_order_relaxed);
 		if (GExternAPI.OnRuntimeEnabledChanged)
 		{
 			GExternAPI.OnRuntimeEnabledChanged();
@@ -134,23 +140,25 @@ bool SetAutoRTFMRuntime(EAutoRTFMEnabledState State)
 		}
 	};
 
-	auto DoIgnoreLog = [&](int State, int Stored)
+	auto DoIgnoreLog = [&](const int State, const int AutoRTFMRuntimeEnabled)
 	{
 		AUTORTFM_LOG("Ignoring changing AutoRTFM runtime state to '%s' as it was previously set to '%s'", Stringify(State),
-			Stringify(Stored));
+			Stringify(AutoRTFMRuntimeEnabled));
 	};
 
-	switch (GAutoRTFMRuntimeEnabled)
+	const int AutoRTFMRuntimeEnabled = GAutoRTFMRuntimeEnabled.load(std::memory_order_relaxed);
+
+	switch (AutoRTFMRuntimeEnabled)
 	{
 		default:
 			break;
 		case EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled:
 		case EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled:
-			DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
+			DoIgnoreLog(State, AutoRTFMRuntimeEnabled);
 			return false;
 	}
 
-	switch (GAutoRTFMRuntimeEnabled)
+	switch (AutoRTFMRuntimeEnabled)
 	{
 		default:
 			break;
@@ -160,7 +168,7 @@ bool SetAutoRTFMRuntime(EAutoRTFMEnabledState State)
 				|| (State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault)
 				|| (State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
 			{
-				DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
+				DoIgnoreLog(State, AutoRTFMRuntimeEnabled);
 				return false;
 			}
 		case EAutoRTFMEnabledState::AutoRTFM_Enabled:
@@ -168,14 +176,14 @@ bool SetAutoRTFMRuntime(EAutoRTFMEnabledState State)
 			if ((State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault)
 				|| (State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
 			{
-				DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
+				DoIgnoreLog(State, AutoRTFMRuntimeEnabled);
 				return false;
 			}
 	}
 
-	if (GAutoRTFMRuntimeEnabled != State)
+	if (AutoRTFMRuntimeEnabled != State)
 	{
-		GAutoRTFMRuntimeEnabled = State;
+		GAutoRTFMRuntimeEnabled.store(State, std::memory_order_relaxed);
 		if (GExternAPI.OnRuntimeEnabledChanged)
 		{
 			GExternAPI.OnRuntimeEnabledChanged();
@@ -193,7 +201,7 @@ bool IsAutoRTFMRuntimeEnabledInternal()
 {
 	// #noop if AutoRTFM is not compiled in
 #if UE_AUTORTFM
-	switch (GAutoRTFMRuntimeEnabled)
+	switch (GAutoRTFMRuntimeEnabled.load(std::memory_order_relaxed))
 	{
 		default:
 			return false;

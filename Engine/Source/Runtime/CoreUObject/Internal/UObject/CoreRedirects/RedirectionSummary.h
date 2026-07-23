@@ -10,6 +10,7 @@
 #include "Containers/SortedMap.h"
 #include "HAL/CriticalSection.h"
 #include "Hash/Blake3.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/NameTypes.h"
 
@@ -84,7 +85,7 @@ private:
 	 * occur on multiple threads, so we need a lock to ensure that the first thread that requests them and finds
 	 * them dirty does not cause a data race with the second thread requests them.
 	 */
-	FRWLock Lock;
+	FTransactionallySafeRWLock Lock;
 
 	FCoreRedirects::FGlobalCoreRedirectAddedEvent OnGlobalCoreRedirectAdded;
 };

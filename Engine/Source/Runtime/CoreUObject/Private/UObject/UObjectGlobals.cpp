@@ -3831,7 +3831,16 @@ UObject* StaticAllocateObject
 		if (ThreadContext.AsyncPackageLoader)
 		{
 			LLM_SCOPE(ELLMTag::AsyncLoading);
-			ThreadContext.AsyncPackageLoader->NotifyConstructedDuringAsyncLoading(Obj, bSubObject);
+
+			// `NotifyConstructedDuringAsyncLoading` is safe to be run in the open because the loader is
+			// self contained and shouldn't do any delegate soup nonsense that normally trips up our
+			// transactions. The worst case is we create a new object during a transaction, the transaction
+			// gets aborted, and we've notified the loader about a newly constructed package which will be
+			// yeeted by the GC the next time it does its thing.
+			UE_AUTORTFM_OPEN
+			{
+				ThreadContext.AsyncPackageLoader->NotifyConstructedDuringAsyncLoading(Obj, bSubObject);
+			};
 		}
 	}
 	else

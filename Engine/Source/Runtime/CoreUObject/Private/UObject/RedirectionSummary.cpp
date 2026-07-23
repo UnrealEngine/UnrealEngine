@@ -20,8 +20,8 @@ FRedirectionSummary& FRedirectionSummary::operator=(FRedirectionSummary&& Other)
 
 	// Technical correctness for holding multiple critical sections: enter the locks in the same order
 	// from all possible callsites, in this case, from two calls to operator=.
-	TOptional<FWriteScopeLock> ScopeA;
-	TOptional<FWriteScopeLock> ScopeB;
+	TOptional<UE::TWriteScopeLock<FTransactionallySafeRWLock>> ScopeA;
+	TOptional<UE::TWriteScopeLock<FTransactionallySafeRWLock>> ScopeB;
 	if (&Other < this)
 	{
 		ScopeA.Emplace(Other.Lock);
@@ -46,7 +46,7 @@ FRedirectionSummary& FRedirectionSummary::operator=(FRedirectionSummary&& Other)
 
 void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect)
 {
-	FWriteScopeLock ScopeLock(Lock);
+	UE::TWriteScopeLock ScopeLock(Lock);
 
 	if (CoreRedirect.IsPrefixMatch() && !CoreRedirect.OldName.PackageName.IsNone())
 	{
@@ -69,7 +69,7 @@ void FRedirectionSummary::Add(const FCoreRedirect& CoreRedirect)
 
 void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect)
 {
-	FWriteScopeLock ScopeLock(Lock);
+	UE::TWriteScopeLock ScopeLock(Lock);
 
 	if (CoreRedirect.IsPrefixMatch() && !CoreRedirect.OldName.PackageName.IsNone())
 	{
@@ -98,13 +98,13 @@ void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect)
 
 void FRedirectionSummary::AddObjectRedirector(const FCoreRedirect& ObjectRedirect)
 {
-	FWriteScopeLock ScopeLock(Lock);
+	UE::TWriteScopeLock ScopeLock(Lock);
 	ObjectRedirectsForPackage.FindOrAdd(ObjectRedirect.OldName.PackageName).Add(FCoreRedirect(ObjectRedirect));
 }
 
 void FRedirectionSummary::RemoveObjectRedirector(const FCoreRedirect& ObjectRedirect)
 {
-	FWriteScopeLock ScopeLock(Lock);
+	UE::TWriteScopeLock ScopeLock(Lock);
 
 	FRedirectContainer* Container = ObjectRedirectsForPackage.Find(ObjectRedirect.OldName.PackageName);
 	if (!Container)
@@ -122,7 +122,7 @@ void FRedirectionSummary::RemoveObjectRedirector(const FCoreRedirect& ObjectRedi
 void FRedirectionSummary::GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher)
 {
 	{
-		FReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 
 		const FRedirectContainer* Container = ObjectRedirectsForPackage.Find(PackageName);
 		if (!Container)
@@ -138,7 +138,7 @@ void FRedirectionSummary::GetObjectRedirectHashAffectingPackage(const FName& Pac
 	}
 
 	{
-		FWriteScopeLock WriteLock(Lock);
+		UE::TWriteScopeLock WriteLock(Lock);
 		if (FRedirectContainer* Container = ObjectRedirectsForPackage.Find(PackageName))
 		{
 			Container->AppendHashInWriteLock(Hasher);
@@ -161,7 +161,7 @@ void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>&
 	bool bNeedWriteLock = false;
 
 	{
-		FReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 		while (!bNeedWriteLock && Index < PackageNamesNum)
 		{
 			FBlake3 Hasher;
@@ -185,7 +185,7 @@ void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>&
 	if (bNeedWriteLock)
 	{
 
-		FWriteScopeLock WriteLock(Lock);
+		UE::TWriteScopeLock WriteLock(Lock);
 		while (Index < PackageNamesNum)
 		{
 			FRedirectContainer* Container = RedirectsForPackage.Find(PackageNamesData[Index]);
@@ -230,13 +230,13 @@ void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>&
 void FRedirectionSummary::AppendHashGlobal(FBlake3& Hasher)
 {
 	{
-		FReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 		if (GlobalRedirects.TryAppendHashInReadLock(Hasher))
 		{
 			return;
 		}
 	}
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 	GlobalRedirects.AppendHashInWriteLock(Hasher);
 }
 

@@ -534,9 +534,8 @@ public:
 		return !TransactionallyDeferredLoadPackages.IsEmpty() || WrappedPackageLoader->IsAsyncLoadingPackages();
 	}
 
-	void NotifyConstructedDuringAsyncLoading(UObject* Object, bool bSubObject) override
+	AUTORTFM_DISABLE void NotifyConstructedDuringAsyncLoading(UObject* Object, bool bSubObject) override
 	{
-		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 		WrappedPackageLoader->NotifyConstructedDuringAsyncLoading(Object, bSubObject);
 	}
 

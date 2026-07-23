@@ -12169,8 +12169,11 @@ void FAsyncLoadingThread2::NotifyRegistrationComplete()
 #if WITH_EDITOR
 void FAsyncLoadingThread2::OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName)
 {
-	const int32 Index = GUObjectArray.ObjectToIndex(Obj);
-	DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj);
+	UE_AUTORTFM_ONCOMMIT(this, Obj)
+	{
+		const int32 Index = GUObjectArray.ObjectToIndex(Obj);
+		DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj);
+	};
 }
 #endif
 
