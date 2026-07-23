@@ -19,6 +19,7 @@
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/SlateIMStringFilter.h"
 #include "SlateIMWidgetBase.h"
 #include "Templates/Function.h"
@@ -62,8 +63,10 @@ private:
 		bool bShouldRender = false;
 		bool bRecordLabel = false;
 		bool bRenderLabel = false;
-		int32 RecordingVerbosityIndex = 0;
-		int32 RenderingVerbosityIndex = 0;
+		// Raw caps, not combo indices: the picker cannot express NoLogging/Fatal,
+		// so the per-frame draw derives the option index from these and only writes back values the option list can represent.
+		ELogVerbosity::Type RecordingVerbosity = ELogVerbosity::NoLogging;
+		ELogVerbosity::Type RenderingVerbosity = ELogVerbosity::NoLogging;
 	};
 
 	void DrawVLogSpecificTab(float DeltaTime);

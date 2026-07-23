@@ -41,14 +41,20 @@ namespace UE::VisualLogger::Private::ControlPanel
 
 const FVector2f WindowSize(1280.0f, 820.0f);
 
+// The picker runs Error..VeryVerbose, mirroring SLogCategoryFilter's editor-side selector:
+// NoLogging is the internal "off" sentinel (the enable checkbox owns on/off) and Fatal is not a meaningful debug-filter pick.
+// Option index 0 maps onto ELogVerbosity::Error.
+// The two helpers below own the offset in both directions.
+constexpr int32 VerbosityOptionBase = static_cast<int32>(ELogVerbosity::Error);
+constexpr int32 MaxVerbosityOptionIndex = static_cast<int32>(ELogVerbosity::NumVerbosity) - 1 - VerbosityOptionBase;
+
 const TArray<FString>& GetVerbosityOptions()
 {
-	// Index == ELogVerbosity::Type so combos roundtrip with a direct cast.
 	static const TArray<FString> Options = []()
 	{
 		TArray<FString> Result;
-		Result.Reserve(ELogVerbosity::NumVerbosity);
-		for (int32 Verb = ELogVerbosity::NoLogging; Verb < ELogVerbosity::NumVerbosity; ++Verb)
+		Result.Reserve(MaxVerbosityOptionIndex + 1);
+		for (int32 Verb = VerbosityOptionBase; Verb < ELogVerbosity::NumVerbosity; ++Verb)
 		{
 			Result.Emplace(::ToString(static_cast<ELogVerbosity::Type>(Verb)));
 		}
@@ -59,8 +65,15 @@ const TArray<FString>& GetVerbosityOptions()
 
 ELogVerbosity::Type OptionIndexToVerbosity(const int32 Index)
 {
-	const int32 Clamped = FMath::Clamp(Index, 0, static_cast<int32>(ELogVerbosity::NumVerbosity) - 1);
+	const int32 Clamped = FMath::Clamp(Index + VerbosityOptionBase, VerbosityOptionBase, static_cast<int32>(ELogVerbosity::NumVerbosity) - 1);
 	return static_cast<ELogVerbosity::Type>(Clamped);
+}
+
+int32 VerbosityToOptionIndex(const ELogVerbosity::Type Verbosity)
+{
+	// NoLogging/Fatal caps clamp onto the Error option; they are unrepresentable picker states.
+	// The rows carrying them are either disabled (picker inert) or get promoted to All by the enable checkbox before the pick matters.
+	return FMath::Clamp(static_cast<int32>(Verbosity & ELogVerbosity::VerbosityMask) - VerbosityOptionBase, 0, MaxVerbosityOptionIndex);
 }
 
 // CVar row helpers: per-frame read + draw + write-back via Set(ECVF_SetByConsole) so FConsoleVariableDelegate fires.
@@ -370,8 +383,8 @@ void FVisualDebugControlPanel::RefreshSnapshot()
 		Entry.bShouldRender = State.ShouldRender();
 		Entry.bRecordLabel = State.ShouldRecordLabel();
 		Entry.bRenderLabel = State.ShouldRenderLabel();
-		Entry.RecordingVerbosityIndex = static_cast<int32>(State.GetRecordingMaxVerbosity());
-		Entry.RenderingVerbosityIndex = static_cast<int32>(State.GetRenderingMaxVerbosity());
+		Entry.RecordingVerbosity = State.GetRecordingMaxVerbosity();
+		Entry.RenderingVerbosity = State.GetRenderingMaxVerbosity();
 		Entries.Emplace(MoveTemp(Entry));
 	}
 
@@ -413,7 +426,7 @@ void FVisualDebugControlPanel::ApplyBulkRecordingVerbosity(const int32 Verbosity
 			if (Entry.bShouldRecord)
 			{
 				FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, Verbosity);
-				Entry.RecordingVerbosityIndex = VerbosityIndex;
+				Entry.RecordingVerbosity = Verbosity;
 			}
 		}
 	}
@@ -433,7 +446,7 @@ void FVisualDebugControlPanel::ApplyBulkRenderingVerbosity(const int32 Verbosity
 			if (Entry.bShouldRender)
 			{
 				FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, Verbosity);
-				Entry.RenderingVerbosityIndex = VerbosityIndex;
+				Entry.RenderingVerbosity = Verbosity;
 			}
 		}
 	}
@@ -706,11 +719,11 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 
 	const TArray<FString>& VerbosityOptions = GetVerbosityOptions();
 
-	if (!bBulkSelectionInitialized && VerbosityOptions.IsValidIndex(ELogVerbosity::Display))
+	if (!bBulkSelectionInitialized && VerbosityOptions.IsValidIndex(VerbosityToOptionIndex(ELogVerbosity::Display)))
 	{
 		// Seed bulk dropdowns to "Display" on first draw; constructor is too early (SlateIM option list not built yet).
-		BulkRecordingVerbosityIndex = static_cast<int32>(ELogVerbosity::Display);
-		BulkRenderingVerbosityIndex = static_cast<int32>(ELogVerbosity::Display);
+		BulkRecordingVerbosityIndex = VerbosityToOptionIndex(ELogVerbosity::Display);
+		BulkRenderingVerbosityIndex = VerbosityToOptionIndex(ELogVerbosity::Display);
 		bBulkSelectionInitialized = true;
 	}
 
@@ -963,9 +976,9 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 					if (SlateIM::CheckBox(Entry.bShouldRecord))
 					{
 						// Enabling a category whose cap is NoLogging would record nothing; promote it to All so the enable is meaningful (mirrors SLogCategoryFilter).
-						if (Entry.bShouldRecord && OptionIndexToVerbosity(Entry.RecordingVerbosityIndex) == ELogVerbosity::NoLogging)
+						if (Entry.bShouldRecord && Entry.RecordingVerbosity == ELogVerbosity::NoLogging)
 						{
-							Entry.RecordingVerbosityIndex = static_cast<int32>(ELogVerbosity::All);
+							Entry.RecordingVerbosity = ELogVerbosity::All;
 							FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, ELogVerbosity::All);
 						}
 						FVisualLogger::SetCategoryShouldRecord(Entry.CategoryName, Entry.bShouldRecord);
@@ -976,9 +989,13 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 						FScopedDisabled DisabledScope(!bRecordingVerbosityActive || !Entry.bShouldRecord);
 						LayoutVCenter();
 						SlateIM::MinWidth(VerbosityColumnWidth);
-						if (SlateIM::ComboBox(VerbosityOptions, Entry.RecordingVerbosityIndex, false))
+						// The index is derived per frame from the raw cap; only user picks write back,
+						// so an unrepresentable cap (NoLogging/Fatal, displayed clamped) survives until the user touches the combo.
+						int32 RecordingVerbosityIndex = VerbosityToOptionIndex(Entry.RecordingVerbosity);
+						if (SlateIM::ComboBox(VerbosityOptions, RecordingVerbosityIndex, false))
 						{
-							FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, OptionIndexToVerbosity(Entry.RecordingVerbosityIndex));
+							Entry.RecordingVerbosity = OptionIndexToVerbosity(RecordingVerbosityIndex);
+							FVisualLogger::SetCategoryRecordingVerbosity(Entry.CategoryName, Entry.RecordingVerbosity);
 						}
 					}
 
@@ -1000,9 +1017,9 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 					if (SlateIM::CheckBox(Entry.bShouldRender))
 					{
 						// Enabling a category whose cap is NoLogging would render nothing; promote it to All so the enable is meaningful (mirrors SLogCategoryFilter).
-						if (Entry.bShouldRender && OptionIndexToVerbosity(Entry.RenderingVerbosityIndex) == ELogVerbosity::NoLogging)
+						if (Entry.bShouldRender && Entry.RenderingVerbosity == ELogVerbosity::NoLogging)
 						{
-							Entry.RenderingVerbosityIndex = static_cast<int32>(ELogVerbosity::All);
+							Entry.RenderingVerbosity = ELogVerbosity::All;
 							FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, ELogVerbosity::All);
 						}
 						FVisualLogger::SetCategoryShouldRender(Entry.CategoryName, Entry.bShouldRender);
@@ -1013,9 +1030,13 @@ void FVisualDebugControlPanel::DrawVLogSpecificTab(const float DeltaTime)
 						FScopedDisabled DisabledScope(!bRenderingVerbosityActive || !Entry.bShouldRender);
 						LayoutVCenter();
 						SlateIM::MinWidth(VerbosityColumnWidth);
-						if (SlateIM::ComboBox(VerbosityOptions, Entry.RenderingVerbosityIndex, false))
+						// The index is derived per frame from the raw cap; only user picks write back,
+						// so an unrepresentable cap (NoLogging/Fatal, displayed clamped) survives until the user touches the combo.
+						int32 RenderingVerbosityIndex = VerbosityToOptionIndex(Entry.RenderingVerbosity);
+						if (SlateIM::ComboBox(VerbosityOptions, RenderingVerbosityIndex, false))
 						{
-							FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, OptionIndexToVerbosity(Entry.RenderingVerbosityIndex));
+							Entry.RenderingVerbosity = OptionIndexToVerbosity(RenderingVerbosityIndex);
+							FVisualLogger::SetCategoryRenderingVerbosity(Entry.CategoryName, Entry.RenderingVerbosity);
 						}
 					}
 
