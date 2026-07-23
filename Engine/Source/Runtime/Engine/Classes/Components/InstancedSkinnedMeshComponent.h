@@ -92,12 +92,6 @@ protected:
 	UPROPERTY(Transient)
 	FTransform PreviousComponentTransform;
 
-	/** Deterministic seed for per-instance random (PerInstanceRandom material expression). Generated once from
-	 *  the component path by InitializeInstancingRandomSeed and persisted; mixed with each instance's stable id
-	 *  so PerInstanceRandom survives swap-remove. Mirrors ISM's InstancingRandomSeed (0 = not yet initialized). */
-	UPROPERTY()
-	int32 InstancingRandomSeed = 0;
-
 	/** Screen space footprint (in primary view) cutoff which dictates the far distance the instance will play back animation. 
 	 *  Using 0.0 (the default) falls back to a global threshold, a negative value disables the cutoff.
 	 */
@@ -247,15 +241,6 @@ public:
 
 	/** Iterates on instance transform (FMatrix) */
 	ENGINE_API void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;
-
-	/** Ensure InstancingRandomSeed is set (idempotent; derives a deterministic non-zero seed from the component
-	 *  path on first call). Called from OnRegister/PostLoad so the seed is ready before render-data build. */
-	ENGINE_API void InitializeInstancingRandomSeed();
-
-	/** Fill OutRandomIDs (pre-sized to the instance count) with a stable [0,1) PerInstanceRandom per instance,
-	 *  mixing InstancingRandomSeed with each instance's stable FPrimitiveInstanceId. Order-independent, so a
-	 *  logical instance keeps its value through RemoveAtSwap. */
-	ENGINE_API void GenerateStableInstanceRandomIDs(TArray<float>& OutRandomIDs) const;
 
 	//~ Begin USkinnedMeshComponent Interface
 	virtual const Nanite::FResources* GetNaniteResources() const;
