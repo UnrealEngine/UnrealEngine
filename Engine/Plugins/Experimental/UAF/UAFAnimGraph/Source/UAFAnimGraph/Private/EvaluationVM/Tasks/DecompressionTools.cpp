@@ -1320,7 +1320,8 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 		AnimRelativeRetargetingPairs,
 		OrientAndScaleRetargetingPairs,
 		RetargetTransforms,
-		OutAnimationPoseData);
+		OutAnimationPoseData,
+		DecompressionContext.IsAdditiveAnimation());
 
 	if (bIsMeshSpaceAdditive)
 	{

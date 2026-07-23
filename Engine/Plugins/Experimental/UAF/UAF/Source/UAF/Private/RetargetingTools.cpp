@@ -289,7 +289,8 @@ namespace UE::UAF
 		BoneTrackArray& AnimRelativeRetargetingPairs,
 		BoneTrackArray& OrientAndScaleRetargetingPairs,
 		const TArray<FTransform>& SourceReferencePoseTransforms,
-		FLODPose& OutPose)
+		FLODPose& OutPose,
+		const bool bIsBakedAdditive)
 	{
 		// Anim Scale Retargeting
 		int32 const NumBonesToScaleRetarget = AnimScaleRetargetingPairs.Num();
@@ -352,7 +353,9 @@ namespace UE::UAF
 			{
 				const int32 LODBoneIndex(BonePair.AtomIndex);
 				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
-				OutPose.LocalTransformsView[LODBoneIndex].SetTranslation(OutPose.GetRefPose().GetRefPoseTransform(LODBoneIndex).GetTranslation());
+				// For baked additives the Skeleton-mode translation delta should be zero (matches FRetargetingTools::RetargetBoneTransform
+				// and the attribute-based DecompressPose path) using the ref pose translation would inject the rest-pose offset as a delta.
+				OutPose.LocalTransformsView[LODBoneIndex].SetTranslation(bIsBakedAdditive ? FVector::ZeroVector : OutPose.GetRefPose().GetRefPoseTransform(LODBoneIndex).GetTranslation());
 			}
 		}
 
