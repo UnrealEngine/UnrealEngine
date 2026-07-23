@@ -1198,6 +1198,15 @@ namespace Audio
 					OpenStreamParams.AudioDeviceId = DeviceSettings->DeviceId;
 				}
 			}
+#else
+			// Non-editor builds have no audio preview settings, so without this a project targeting a
+			// specific output device (e.g. a fixed install that must open a particular multichannel
+			// device) always falls back to the system default. Honor the project's runtime device selection.
+			if (!AudioSettings->bUseSystemAudioDevice && !AudioSettings->AudioOutputDeviceId.IsEmpty())
+			{
+				OpenStreamParams.bUseSystemAudioDevice = false;
+				OpenStreamParams.AudioDeviceId = AudioSettings->AudioOutputDeviceId;
+			}
 #endif //WITH_EDITOR
 
 			FString DefaultDeviceName = AudioMixerPlatform->GetDefaultDeviceName();

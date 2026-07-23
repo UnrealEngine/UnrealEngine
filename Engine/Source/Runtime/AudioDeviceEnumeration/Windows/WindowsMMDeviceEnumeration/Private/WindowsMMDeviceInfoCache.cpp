@@ -1003,7 +1003,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		if (bIsAggregateDeviceSupportEnabled)
+		// Use the combined check (member flag || CVar) so an aggregate device can still be resolved
+		// when support was enabled via au.Wasapi.EnableAggregateAudioDevices rather than at construction.
+		// Otherwise a device swap to a synthesized aggregate falls back to a plain endpoint.
+		if (IsAggregateDeviceSupportEnabled())
 		{
 			/** Returns the device info for an aggregate audio device. Note that this is a virtual device in that it is not
 			 *  a device returned by the OS device enumerator. It is a device synthesized for the purpose of identifying
