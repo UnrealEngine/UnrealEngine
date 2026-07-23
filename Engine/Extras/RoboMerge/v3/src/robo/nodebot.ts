@@ -2271,7 +2271,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 								throw new Error('Missing edge! ' + action.branch.name)
 							}
 
-							const autoFlow = (blockType == 'all' && info.cl > edge.lastCl)
+							// Don't auto-block a paused/blocked/gated edge.
+							const autoFlow = (blockType == 'all' && info.cl > edge.lastCl && edge.isAvailable)
 							if (autoFlow || (info.userRequest && (blockType == 'all' || (!info.forceStompChanges && !info.forceCreateAShelf)))) {
 								blockAssetEdges.push([edge, action])
 							}
