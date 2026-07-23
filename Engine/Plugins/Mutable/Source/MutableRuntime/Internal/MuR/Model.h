@@ -14,6 +14,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/MutableRuntimeModule.h"
 
+#include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
 #include "ExternalOperationProvider.h"
 #include "RomManager.h"
@@ -584,7 +585,14 @@ namespace UE::Mutable::Private
 					ResultImage = CreateImage(SizeX, SizeY, NumLODs - LOD, Format, EInitializationType::NotInitialized);
 					ResultImage->Flags = Program.ConstantImages[ConstantIndex].Flags;
 				}
-	
+
+				if (!ResultImage)
+				{
+					UE_LOGF(LogMutableCore, Error, "All mips from the constant image with id [%i] are missing or have not been loaded.", ConstantIndex);
+					Result = nullptr;
+					return;
+				}
+
 				check(ResultImage);
 
 				// Some non-block pixel formats require manual resize.
