@@ -12,6 +12,7 @@ FVector3f ComputePixelFormatQuantizationError(EPixelFormat PixelFormat)
 	switch (PixelFormat)
 	{
 	case PF_FloatR11G11B10:
+	case PF_FloatRGB:
 		ColorMantissaBits = FIntVector(6, 6, 5);
 		break;
 
