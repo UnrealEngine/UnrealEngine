@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.SourceGenerators.Annotations;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
@@ -8,103 +9,56 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Android-specific target settings
 	/// </summary>
+	[ReadOnlyWrapper]
 	public partial class AndroidTargetRules
 	{
 		/// <summary>
 		/// Enables address sanitizer (ASan)
 		/// </summary>
 		[CommandLine("-EnableASan")]
-		public bool bEnableAddressSanitizer = false;
+		public bool bEnableAddressSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables HW address sanitizer (HWASan)
 		/// </summary>
 		[CommandLine("-EnableHWASan")]
-		public bool bEnableHWAddressSanitizer = false;
+		public bool bEnableHWAddressSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables thread sanitizer (TSan)
 		/// </summary>
 		//[CommandLine("-EnableTSan")]
-		public bool bEnableThreadSanitizer = false;
+		public bool bEnableThreadSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables undefined behavior sanitizer (UBSan)
 		/// </summary>
 		[CommandLine("-EnableUBSan")]
-		public bool bEnableUndefinedBehaviorSanitizer = false;
+		public bool bEnableUndefinedBehaviorSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables minimal undefined behavior sanitizer (UBSan)
 		/// </summary>
 		[CommandLine("-EnableMinUBSan")]
-		public bool bEnableMinimalUndefinedBehaviorSanitizer = false;
+		public bool bEnableMinimalUndefinedBehaviorSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings")]
-		public bool bEnableRayTracing = false;
+		public bool bEnableRayTracing { get; set; } = false;
 
 		/// <summary>
 		/// Enables the desktop renderer.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings")]
-		public bool bSupportsVulkanSM5 = false;
+		public bool bSupportsVulkanSM5 { get; set; } = false;
 
 		/// <summary>
 		/// Enables ASIS plugin and STANDALONE support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AndroidSingleInstanceServiceEditor.AndroidSingleInstanceServiceRuntimeSettings")]
-		public bool bEnableASISPlugin = false;
-
-	}
-
-	/// <summary>
-	/// Read-only wrapper for Android-specific target settings
-	/// </summary>
-	public partial class ReadOnlyAndroidTargetRules
-	{
-		/// <summary>
-		/// The private mutable settings object
-		/// </summary>
-		private readonly AndroidTargetRules Inner;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Inner">The settings object to wrap</param>
-		public ReadOnlyAndroidTargetRules(AndroidTargetRules Inner)
-		{
-			this.Inner = Inner;
-		}
-
-		/// <summary>
-		/// Accessors for fields on the inner TargetRules instance
-		/// </summary>
-		#region Read-only accessor properties 
-#pragma warning disable CS1591
-
-		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
-
-		public bool bEnableHWAddressSanitizer => Inner.bEnableHWAddressSanitizer;
-
-		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
-
-		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
-
-		public bool bEnableMinimalUndefinedBehaviorSanitizer => Inner.bEnableMinimalUndefinedBehaviorSanitizer;
-
-		public bool bEnableRayTracing => Inner.bEnableRayTracing;
-
-		public bool bSupportsVulkanSM5 => Inner.bSupportsVulkanSM5;
-
-		public bool bEnableASISPlugin => Inner.bEnableASISPlugin;
-
-		public AndroidTargetRules TargetRules => Inner;
-
-#pragma warning restore CS1591
-		#endregion
+		public bool bEnableASISPlugin { get; set; } = false;
 	}
 
 	class AndroidArchitectureConfig : UnrealArchitectureConfig
@@ -112,7 +66,6 @@ namespace UnrealBuildTool
 		public AndroidArchitectureConfig()
 			: base(UnrealArchitectureMode.SingleTargetLinkSeparately, new[] { UnrealArch.Arm64, UnrealArch.X64 })
 		{
-
 		}
 
 		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName) => GetProjectArchitectures(ProjectFile);
@@ -582,7 +535,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static ClangToolChainOptions CreateToolChainOptions(AndroidTargetRules TargetRules)
+		public static ClangToolChainOptions CreateToolChainOptions(IReadOnlyAndroidTargetRules TargetRules)
 		{
 			ClangToolChainOptions Options = ClangToolChainOptions.None;
 			if (TargetRules.bEnableAddressSanitizer)
@@ -611,7 +564,7 @@ namespace UnrealBuildTool
 
 		public override UEToolChain CreateToolChain(ReadOnlyTargetRules Target)
 		{
-			ClangToolChainOptions Options = CreateToolChainOptions(Target.AndroidPlatform.TargetRules);
+			ClangToolChainOptions Options = CreateToolChainOptions(Target.AndroidPlatform);
 			if (Target.bAllowLTCG && Target.bPreferThinLTO)
 			{
 				Options |= ClangToolChainOptions.EnableThinLTO;

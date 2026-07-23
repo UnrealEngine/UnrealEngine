@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.SourceGenerators.Annotations;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -55,7 +56,8 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Linux-specific target settings
 	/// </summary>
-	public class LinuxTargetRules
+	[ReadOnlyWrapper]
+	public partial class LinuxTargetRules
 	{
 		/// <summary>
 		/// Constructor
@@ -70,35 +72,35 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-EnableASan")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAddressSanitizer")]
-		public bool bEnableAddressSanitizer = false;
+		public bool bEnableAddressSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables LibFuzzer
 		/// </summary>
 		[CommandLine("-EnableLibFuzzer")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableLibFuzzer")]
-		public bool bEnableLibFuzzer = false;
+		public bool bEnableLibFuzzer { get; set; } = false;
 
 		/// <summary>
 		/// Enables thread sanitizer (TSan)
 		/// </summary>
 		[CommandLine("-EnableTSan")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableThreadSanitizer")]
-		public bool bEnableThreadSanitizer = false;
+		public bool bEnableThreadSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables undefined behavior sanitizer (UBSan)
 		/// </summary>
 		[CommandLine("-EnableUBSan")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableUndefinedBehaviorSanitizer")]
-		public bool bEnableUndefinedBehaviorSanitizer = false;
+		public bool bEnableUndefinedBehaviorSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables memory sanitizer (MSan)
 		/// </summary>
 		[CommandLine("-EnableMSan")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableMemorySanitizer")]
-		public bool bEnableMemorySanitizer = false;
+		public bool bEnableMemorySanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables AutoRTFM sanitizer (AutoRTFMSan)
@@ -106,96 +108,47 @@ namespace UnrealBuildTool
 		[CommandLine("-EnableAutoRTFMSan")]
 		[CommandLine("-EnableRTFMSan")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAutoRTFMSanitizer")]
-		public bool bEnableAutoRTFMSanitizer = false;
+		public bool bEnableAutoRTFMSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Whether or not to preserve the portable symbol file produced by dump_syms
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxPlatform.LinuxTargetSettings")]
-		public bool bPreservePSYM = false;
+		public bool bPreservePSYM { get; set; } = false;
 
 		/// <summary>
 		/// Turns on tuning of debug info for LLDB
 		/// </summary>
 		[CommandLine("-EnableLLDB")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bTuneDebugInfoForLLDB")]
-		public bool bTuneDebugInfoForLLDB = false;
+		public bool bTuneDebugInfoForLLDB { get; set; } = false;
 
 		/// <summary>
 		/// Whether to globally disable calling dump_syms
 		/// </summary>
 		[CommandLine("-NoDumpSyms")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bDisableDumpSyms")]
-		public bool bDisableDumpSyms = false;
+		public bool bDisableDumpSyms { get; set; } = false;
 
 		/// <summary>
 		/// Whether to globally skip symbol stripping
 		/// </summary>
 		[CommandLine("-NoStripSymbols")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bDisableStripSymbols")]
-		public bool bDisableStripSymbols = false;
+		public bool bDisableStripSymbols { get; set; } = false;
 
 		/// <summary>
 		/// If specified along with -PGOProfile, use sample-based PGO instead of instrumented.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-LinuxSampleBasedPGO")]
-		public bool bLinuxSampleBasedPGO = false;
+		public bool bLinuxSampleBasedPGO { get; set; } = false;
 
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings", "RayTracingMode")]
-		public LinuxRayTracingRuntimeMode RayTracingMode = LinuxRayTracingRuntimeMode.Disabled;
-	}
-
-	/// <summary>
-	/// Read-only wrapper for Linux-specific target settings
-	/// </summary>
-	public class ReadOnlyLinuxTargetRules
-	{
-		private readonly LinuxTargetRules Inner;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Inner">The settings object to wrap</param>
-		public ReadOnlyLinuxTargetRules(LinuxTargetRules Inner)
-		{
-			this.Inner = Inner;
-		}
-
-		/// <summary>
-		/// Accessors for fields on the inner TargetRules instance
-		/// </summary>
-		#region Read-only accessor properties 
-#pragma warning disable CS1591
-
-		public bool bPreservePSYM => Inner.bPreservePSYM;
-
-		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
-
-		public bool bEnableLibFuzzer => Inner.bEnableLibFuzzer;
-
-		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
-
-		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
-
-		public bool bEnableMemorySanitizer => Inner.bEnableMemorySanitizer;
-
-		public bool bEnableAutoRTFMSanitizer => Inner.bEnableAutoRTFMSanitizer;
-
-		public bool bTuneDebugInfoForLLDB => Inner.bTuneDebugInfoForLLDB;
-
-		public bool bDisableDumpSyms => Inner.bDisableDumpSyms;
-		
-		public LinuxRayTracingRuntimeMode RayTracingMode => Inner.RayTracingMode;
-
-		public bool bDisableStripSymbols => Inner.bDisableStripSymbols;
-
-		public bool bLinuxSampleBasedPGO => Inner.bLinuxSampleBasedPGO;
-#pragma warning restore CS1591
-		#endregion
+		public LinuxRayTracingRuntimeMode RayTracingMode { get; set; } = LinuxRayTracingRuntimeMode.Disabled;
 	}
 
 	// Usable by both Linux and LinuxArm64 (platform passed to constructor)

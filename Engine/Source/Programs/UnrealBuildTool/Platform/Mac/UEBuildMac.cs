@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using EpicGames.SourceGenerators.Annotations;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -9,27 +10,28 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Mac-specific target settings
 	/// </summary>
-	public class MacTargetRules : AppleTargetRules
+	[ReadOnlyWrapper]
+	public partial class MacTargetRules : AppleTargetRules
 	{
 		/// <summary>
 		/// Enables LibFuzzer.
 		/// </summary>
 		[CommandLine("-EnableLibFuzzer")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableLibFuzzer")]
-		public bool bEnableLibFuzzer = false;
+		public bool bEnableLibFuzzer { get; set; } = false;
 
 		/// <summary>
 		/// Enables the generation of .dsym files. This can be disabled to enable faster iteration times during development.
 		/// </summary>
 		[CommandLine("-EnableDSYM", Value = "true")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bUseDSYMFiles")]
-		public bool bUseDSYMFiles = false;
+		public bool bUseDSYMFiles { get; set; } = false;
 
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/MacTargetPlatform.MacTargetSettings", "bEnableRayTracing")]
-		public bool bEnableRayTracing = false;
+		public bool bEnableRayTracing { get; set; } = false;
 
 		/// <summary>
 		/// When generating a project file for an editor target, forces the exe name to match the target name instead of being overridden to 'UnrealEditor'. 
@@ -59,42 +61,6 @@ namespace UnrealBuildTool
 				bEnableUndefinedBehaviorSanitizer = true;
 			}
 		}
-	}
-
-	/// <summary>
-	/// Read-only wrapper for Mac-specific target settings
-	/// </summary>
-	public class ReadOnlyMacTargetRules : ReadOnlyAppleTargetRules
-	{
-		/// <summary>
-		/// The private mutable settings object
-		/// </summary>
-		private readonly MacTargetRules Inner;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Inner">The settings object to wrap</param>
-		public ReadOnlyMacTargetRules(MacTargetRules Inner)
-			: base(Inner)
-		{
-			this.Inner = Inner;
-		}
-
-		/// <summary>
-		/// Accessors for fields on the inner TargetRules instance
-		/// </summary>
-		#region Read-only accessor properties 
-#pragma warning disable CS1591
-
-		public bool bEnableLibFuzzer => Inner.bEnableLibFuzzer;
-
-		public bool bEnableRayTracing => Inner.bEnableRayTracing;
-
-		public bool bForceTargetNameAsExeName => Inner.bForceTargetNameAsExeName;
-
-#pragma warning restore CS1591
-		#endregion
 	}
 
 	class MacArchitectureConfig : AppleArchitectureConfig

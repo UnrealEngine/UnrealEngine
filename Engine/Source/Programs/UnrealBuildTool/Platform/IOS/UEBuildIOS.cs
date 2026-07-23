@@ -2,6 +2,7 @@
 
 using System.Text;
 using EpicGames.Core;
+using EpicGames.SourceGenerators.Annotations;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -48,23 +49,24 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// IOS-specific target settings
 	/// </summary>
-	public class IOSTargetRules : AppleTargetRules
+	[ReadOnlyWrapper]
+	public partial class IOSTargetRules : AppleTargetRules
 	{
 		/// <summary>
 		///
 		/// </summary>
-		public bool bShipForBitcode = false;
+		public bool bShipForBitcode { get; set; } = false;
 
 		/// <summary>
 		/// If true, then a stub IPA will be generated when compiling is done (minimal files needed for a valid IPA).
 		/// </summary>
 		[CommandLine("-CreateStub", Value = "true")]
-		public bool bCreateStubIPA = false;
+		public bool bCreateStubIPA { get; set; } = false;
 
 		/// <summary>
 		/// Whether to generate a native Xcode project as a wrapper for the framework.
 		/// </summary>
-		public bool bGenerateFrameworkWrapperProject = false;
+		public bool bGenerateFrameworkWrapperProject { get; set; } = false;
 
 		/// <summary>
 		/// Don't generate crashlytics data
@@ -72,54 +74,54 @@ namespace UnrealBuildTool
 		[CommandLine("-alwaysgeneratedsym", Value = "true")]
 		[CommandLine("-EnableDSYM", Value = "true")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bUseDSYMFiles")]
-		public bool bGeneratedSYM = false;
+		public bool bGeneratedSYM { get; set; } = false;
 
 		/// <summary>
 		/// Don't generate crashlytics data
 		/// </summary>
 		[CommandLine("-skipcrashlytics")]
-		public bool bSkipCrashlytics = false;
+		public bool bSkipCrashlytics { get; set; } = false;
 
 		/// <summary>
 		/// Mark the build for distribution
 		/// </summary>
 		[CommandLine("-distribution")]
-		public bool bForDistribution = false;
+		public bool bForDistribution { get; set; } = false;
 
 		/// <summary>
 		/// Manual override for the provision to use. Should be a full path.
 		/// </summary>
 		[CommandLine("-ImportProvision=")]
-		public string? ImportProvision = null;
+		public string? ImportProvision { get; set; } = null;
 
 		/// <summary>
 		/// Imports the given certificate (inc private key) into a temporary keychain before signing.
 		/// </summary>
 		[CommandLine("-ImportCertificate=")]
-		public string? ImportCertificate = null;
+		public string? ImportCertificate { get; set; } = null;
 
 		/// <summary>
 		/// Password for the imported certificate
 		/// </summary>
 		[CommandLine("-ImportCertificatePassword=")]
-		public string? ImportCertificatePassword = null;
+		public string? ImportCertificatePassword { get; set; } = null;
 
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableRayTracing")]
-		public bool bEnableRayTracing = false;
+		public bool bEnableRayTracing { get; set; } = false;
 
 		/// <summary>
 		/// Whether the Metal Mobile SM6 renderer is enabled. Also implies ray tracing support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bSupportsMetalMobileSM6")]
-		public bool bSupportsMetalMobileSM6 = false;
+		public bool bSupportsMetalMobileSM6 { get; set; } = false;
 
 		/// <summary>
 		/// Cached project settings for the target (set in ResetTarget)
 		/// </summary>
-		public IOSProjectSettings? ProjectSettings = null;
+		public IOSProjectSettings? ProjectSettings { get; set; } = null;
 
 		/// <summary>
 		/// Constructor
@@ -149,50 +151,12 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Read-only wrapper for IOS-specific target settings
 	/// </summary>
-	public class ReadOnlyIOSTargetRules : ReadOnlyAppleTargetRules
+	public partial class ReadOnlyIOSTargetRules
 	{
-		/// <summary>
-		/// The private mutable settings object
-		/// </summary>
-		private readonly IOSTargetRules Inner;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Inner">The settings object to wrap</param>
-		public ReadOnlyIOSTargetRules(IOSTargetRules Inner)
-			: base(Inner)
-		{
-			this.Inner = Inner;
-		}
-
-		/// <summary>
-		/// Accessors for fields on the inner TargetRules instance
-		/// </summary>
-		#region Read-only accessor properties 
 #pragma warning disable CS1591
-		public bool bGenerateFrameworkWrapperProject => Inner.bGenerateFrameworkWrapperProject;
-
-		public bool bGeneratedSYM => Inner.bGeneratedSYM;
-
-		public bool bCreateStubIPA => Inner.bCreateStubIPA;
-
-		public bool bSkipCrashlytics => Inner.bSkipCrashlytics;
-
-		public bool bForDistribution => Inner.bForDistribution;
-
-		public string? ImportProvision => Inner.ImportProvision;
-
-		public string? ImportCertificate => Inner.ImportCertificate;
-
-		public string? ImportCertificatePassword => Inner.ImportCertificatePassword;
-
+		/// <summary>The runtime version parsed from the wrapped project settings.</summary>
 		public float RuntimeVersion => Single.Parse(Inner.ProjectSettings!.RuntimeVersion, System.Globalization.CultureInfo.InvariantCulture);
-
-		public bool bEnableRayTracing => Inner.bEnableRayTracing;
-		public bool bSupportsMetalMobileSM6 => Inner.bSupportsMetalMobileSM6;
 #pragma warning restore CS1591
-		#endregion
 	}
 
 	/// <summary>

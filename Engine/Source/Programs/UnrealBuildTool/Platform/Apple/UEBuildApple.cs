@@ -2,29 +2,30 @@
 
 using System.Text;
 using EpicGames.Core;
+using EpicGames.SourceGenerators.Annotations;
 using Microsoft.Extensions.Logging;
 
-// ReSharper disable once CheckNamespace
 namespace UnrealBuildTool
 {
 	/// <summary>
 	/// Apple-specific target settings
 	/// </summary>
-	public abstract class AppleTargetRules
-	{ 
+	[ReadOnlyWrapper]
+	public abstract partial class AppleTargetRules
+	{
 		/// <summary>
 		/// Whether to strip symbols or not (implied by Shipping config).
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-stripsymbols", Value = "true")]
-		public bool bStripSymbols = false;
+		public bool bStripSymbols { get; set; } = false;
 		
 		/// <summary>
 		/// Whether to create a ".stripped" flag file when stripping symbols or not.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-createstripflagfile", Value = "true")]
-		public bool bCreateStripFlagFile = false;
+		public bool bCreateStripFlagFile { get; set; } = false;
 
 		/// <summary>
 		/// Whether to strip symbols into a copy of the binary (preserving the original unstripped)
@@ -32,35 +33,35 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-stripSymbolsInCopy", Value = "true")]
-		public bool bStripSymbolsInCopy = false;
+		public bool bStripSymbolsInCopy { get; set; } = false;
 
 		/// <summary>
 		/// Disables clang build verification checks on static libraries
 		/// </summary>
 		[CommandLine("-skipclangvalidation", Value = "true")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bSkipClangValidation = false;
+		public bool bSkipClangValidation { get; set; } = false;
 		
 		/// <summary>
 		/// Enables address sanitizer (ASan).
 		/// </summary>
 		[CommandLine("-EnableASan")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bEnableAddressSanitizer = false;
+		public bool bEnableAddressSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables thread sanitizer (TSan).
 		/// </summary>
 		[CommandLine("-EnableTSan")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bEnableThreadSanitizer = false;
+		public bool bEnableThreadSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables undefined behavior sanitizer (UBSan).
 		/// </summary>
 		[CommandLine("-EnableUBSan")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		public bool bEnableUndefinedBehaviorSanitizer = false;
+		public bool bEnableUndefinedBehaviorSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables FAppleContactManager support by linking to the Contacts framework and adding the addressbook entitlement if needed. 
@@ -68,7 +69,7 @@ namespace UnrealBuildTool
 		/// need to use that class!
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/AppleTargetPlatform.AppleTargetSettings", "bEnableContactsManager")]
-		public bool bEnableContactsManager = false;
+		public bool bEnableContactsManager { get; set; } = false;
 
 		/// <summary>
 		/// Experimental: Enable portable toolchain for distributed compilation. Separates SDK-dependent
@@ -78,77 +79,35 @@ namespace UnrealBuildTool
 		[CommandLine("-NoPortableToolchain", Value = "false")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "bUsePortableToolchain")]
-		public bool bUsePortableToolchain = false;
+		public bool bUsePortableToolchain { get; set; } = false;
 
 		/// <summary>
 		/// Max number of slots FApplePlatformTLS::AllocTlsSlot can allocate.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "MaxNumTlsSlots")]
-		public int MaxNumTlsSlots = 0;
+		public int MaxNumTlsSlots { get; set; } = 0;
 
 		/// <summary>
 		/// Max number threads that can use FApplePlatformTLS at one time. A value of 0 or less means no cap.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
-		public int ThreadsWithTlsSlotsMax = 0;
+		public int ThreadsWithTlsSlotsMax { get; set; } = 0;
 
 		/// <summary>
 		/// Number of threads served from FApplePlatformTLS's statically reserved buffer before falling back to dynamic allocation.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
-		public int ThreadsWithTlsSlotsInitial = 128;
+		public int ThreadsWithTlsSlotsInitial { get; set; } = 128;
 
 		/// <summary>
 		/// Number of ThreadDatas allocated at a time when FApplePlatformTLS runs out of ThreadData to serve threads.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
-		public int ThreadsWithTlsSlotsBatchSize = 128;
-	}
-
-	/// <summary>
-	/// Read-only wrapper for Apple-specific target settings
-	/// </summary>
-	public class ReadOnlyAppleTargetRules
-	{
-		/// <summary>
-		/// The private mutable settings object
-		/// </summary>
-		private readonly AppleTargetRules Inner;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Inner">The settings object to wrap</param>
-		public ReadOnlyAppleTargetRules(AppleTargetRules Inner)
-		{
-			this.Inner = Inner;
-		}
-
-		/// <summary>
-		/// Accessors for fields on the inner TargetRules instance
-		/// </summary>
-
-		#region Read-only accessor properties
-#pragma warning disable CS1591
-		public bool bStripSymbols => Inner.bStripSymbols;
-		public bool bCreateStripFlagFile => Inner.bCreateStripFlagFile;
-		public bool bStripSymbolsInCopy => Inner.bStripSymbolsInCopy;
-		public bool bSkipClangValidation => Inner.bSkipClangValidation;
-		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
-		public bool bEnableThreadSanitizer => Inner.bEnableThreadSanitizer;
-		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
-		public bool bEnableContactsManager => Inner.bEnableContactsManager;
-		public bool bUsePortableToolchain => Inner.bUsePortableToolchain;
-		public int MaxNumTlsSlots => Inner.MaxNumTlsSlots;
-		public int ThreadsWithTlsSlotsMax => Inner.ThreadsWithTlsSlotsMax;
-		public int ThreadsWithTlsSlotsInitial => Inner.ThreadsWithTlsSlotsInitial;
-		public int ThreadsWithTlsSlotsBatchSize => Inner.ThreadsWithTlsSlotsBatchSize;
-#pragma warning restore CS1591
-		#endregion
+		public int ThreadsWithTlsSlotsBatchSize { get; set; } = 128;
 	}
 
 	/// <summary>
