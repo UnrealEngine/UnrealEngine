@@ -167,4 +167,11 @@ void MainPS(
 	const float4 ShadowPm = float4(InShadowColor.rgb * InShadowColor.a * ShadowAlpha, InShadowColor.a * ShadowAlpha);
 	const float4 MainPm = float4(InColor.rgb * InColor.a * MainAlpha, InColor.a * MainAlpha);
 	OutColor = ShadowPm * (1.0 - MainPm.a) + MainPm;
+
+	// Discard pixels where neither the glyph nor its shadow has coverage (below half an 8-bit alpha step).
+	// Color-wise this is a no-op (premultiplied near-zero alpha blends to nothing).
+	// On the depth-writing WorldDepth-Opaque tier it stops the empty regions of the glyph quad from writing the anchor Z.
+	// That keeps the empty regions from occluding the WorldDepth-Translucent fills behind the label's bounding rectangle.
+	// Depth lands only under visible ink (plus its sub-pixel anti-aliased fringe).
+	clip(OutColor.a - (0.5 / 255.0));
 }

@@ -117,7 +117,8 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 
 		{
 			// LogEntriesPath: connect consecutive locations with a 2 px polyline.
-			// Rendered direct from Shapes.LogEntriesPath here; the legacy proxy path's LogEntriesPath -> Lines conversion inside GetDebugShapes is dead code (every selection-change caller resets ShapesCache first).
+			// Rendered direct from Shapes.LogEntriesPath here.
+			// The legacy LogEntriesPath -> Lines conversion inside GetDebugShapes is gated on the pipeline being OFF, so Shapes.Lines can never carry a duplicate of this polyline.
 			// Drawing it here restores the connect-the-dots visualization for the per-item selection flow.
 			if (Shapes.LogEntriesPath.Num() >= 2)
 			{

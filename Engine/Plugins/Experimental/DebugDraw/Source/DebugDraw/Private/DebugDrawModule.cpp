@@ -1124,8 +1124,10 @@ namespace UE::DebugDraw::Private
 	// See the threading contract on UE::DebugDraw::Line in DebugDraw.h.
 	//
 	// AutoRTFM: shape submission may fire inside an open transaction; the fetch_add is wrapped in AutoRTFM::Open so the reservation is not rolled back on abort.
-	// Intentional: a discarded transaction leaves the slot claimed but unwritten (stale/zero-init data).
-	// Next OnEndFrame's snapshot treats it like any other lost batch - acceptable for debug-only visualization.
+	// Intentional: an aborted transaction keeps its slots claimed since they consumed capacity this frame, so demand accounting stays truthful.
+	// The closed-code slot writes that follow the reservation are rolled back on abort, leaving the range holding stale bytes from a previous frame.
+	// Left unhandled those stale bytes render as one-frame ghost shapes; the OnAbort handler zero-fills the range so leaked slots decode as degenerate, alpha-0 primitives.
+	// Registering the handler is free outside a transaction: SameAsClosed defers execution only when a transaction is open.
 	FORCEINLINE int32 ReserveLineSlots(FLinePool& Pool, const int32 Count)
 	{
 		return AutoRTFM::Open([&]() -> int32
@@ -1139,6 +1141,15 @@ namespace UE::DebugDraw::Private
 				Pool.bOverflowed.store(1, std::memory_order_relaxed);
 				return INDEX_NONE;
 			}
+			// Explicit captures because the handler runs at abort time, after this scope is gone: BaseSlot/Count by value, Pool by reference (static-duration global, stays valid).
+			// The bounds re-check guards the (frame-boundary-only) resize.
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Pool, BaseSlot, Count]
+			{
+				if (BaseSlot + Count <= Pool.Storage.Num())
+				{
+					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, Count * sizeof(FGpuLine));
+				}
+			});
 			return BaseSlot;
 		});
 	}
@@ -1154,6 +1165,15 @@ namespace UE::DebugDraw::Private
 				Pool.bOverflowed.store(1, std::memory_order_relaxed);
 				return INDEX_NONE;
 			}
+			// Same abort-time zero-fill as ReserveLineSlots; see the contract comment there.
+			// A zeroed triangle is zero-area and never rasterizes, so the NaN its fake-lighting normalize(cross(0, 0)) computes is never sampled.
+			AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([&Pool, BaseSlot, Count]
+			{
+				if (BaseSlot + Count <= Pool.Storage.Num())
+				{
+					FMemory::Memzero(Pool.Storage.GetData() + BaseSlot, Count * sizeof(FGpuTriangle));
+				}
+			});
 			return BaseSlot;
 		});
 	}
@@ -1225,8 +1245,9 @@ namespace UE::DebugDraw
 		}
 
 		// Bucket by destination pool so we issue one fetch_add per pool instead of one per line.
-		// Pool pointers are stable (static FLinePool objects). The current tier topology produces at most 4 unique line pools (WD-Opaque, WD-Translucent, AOT-Opaque, AOT-Translucent); a small linear scan beats a TMap.
-		constexpr int32 MaxBuckets = 4;
+		// Pool pointers are stable (static FLinePool objects).
+		// There is one line pool per EPoolTier (AlwaysOnTop, WorldDepthOpaque, WorldDepthTranslucent); a small linear scan beats a TMap.
+		constexpr int32 MaxBuckets = static_cast<int32>(EPoolTier::Count);
 		FLinePool* BucketPools[MaxBuckets] = {};
 		int32 BucketCounts[MaxBuckets] = {};
 		int32 NumBuckets = 0;
@@ -1247,8 +1268,8 @@ namespace UE::DebugDraw
 			int32 BucketIdx = FindBucket(Res.Pool);
 			if (BucketIdx == INDEX_NONE)
 			{
-				// Invariant: the tier topology produces at most MaxBuckets distinct line pools (WD-Opaque / WD-Translucent / AOT-Opaque / AOT-Translucent).
-				// Hitting this ensure means RouteTier or the pool table grew a new tier without updating MaxBuckets.
+				// Invariant: RouteTier maps every submission onto one of the EPoolTier line pools, so at most MaxBuckets distinct pools can appear in a batch.
+				// Hitting this ensure means a routing path returns pools outside the EPoolTier table.
 				if (!ensureMsgf(NumBuckets < MaxBuckets, TEXT("UE::DebugDraw::Lines: tier topology produced more than %d unique line pools; bucketing cannot fit. Drop excess lines instead of corrupting the batch."), MaxBuckets))
 				{
 					return;

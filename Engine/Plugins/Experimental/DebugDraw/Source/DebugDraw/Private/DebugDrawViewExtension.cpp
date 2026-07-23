@@ -392,6 +392,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	}
 	FrameTargetTexture_RT = nullptr;
 	FrameDepthTexture_RT = nullptr;
+	FrameGraphBuilder_RT = nullptr;
 	FrameAtlasPageTextures_RT.Reset();
 	bAnyAtlasPageValid_RT = false;
 
@@ -466,6 +467,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	{
 		return;
 	}
+	FrameGraphBuilder_RT = &GraphBuilder;
 
 	// Sort key for WD-Translucent uses the primary view's origin.
 	// Multi-view families (split-screen, editor viewport with asset preview) with vastly different camera positions will see slightly out-of-order overlaps
@@ -496,6 +498,7 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	// The hazard is interleaved RDG builders: if the renderer kicks two view families through different builders concurrently and our PostRenderView_RenderThread fires
 	// for the first while PostRenderViewFamily_RenderThread is still mutating these for the second, View A would draw with Family B's state.
 	// In practice the renderer issues family setup -> per-view passes -> next family in order on the render thread, so this does not happen today.
+	// FrameGraphBuilder_RT enforces it: PostRenderView ensures and skips the draw when its builder is not the one that populated this state.
 
 	// Scratch lives on FMemStack: avoids a regular-heap copy of up to ~32 MB lines + ~12 MB triangles
 	// per family per frame (default pool budget) just to feed the back-to-front sort.
@@ -717,6 +720,15 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 
 	const bool bViewAllowed = IsViewAllowed(InView);
 	if (!FrameTargetTexture_RT || !bViewAllowed)
+	{
+		return;
+	}
+
+	// The Frame*_RT RDG references are only valid inside the builder that created them; drawing with a mismatched builder would reference another family's transient resources.
+	// Skipping the draw loses one frame of debug visuals for this view, which beats RDG validation failures or reading a concurrently-mutated family state.
+	if (!ensureMsgf(FrameGraphBuilder_RT == &GraphBuilder,
+		TEXT("FDebugDrawViewExtension::PostRenderView_RenderThread: view handed a different FRDGBuilder than the one PostRenderViewFamily populated the frame state from.")
+		TEXT(" The renderer is interleaving view-family builds; per-family state must move onto the builder (or a per-family map).")))
 	{
 		return;
 	}
@@ -1025,6 +1037,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 					// Text writes one Z per label, matching the line/triangle depth-test contract. Within WD-Op text
 					// can depth-write because every quad corner shares the anchor Z (per-pixel depth-write degenerates
 					// to a single Z per glyph quad - acceptable; labels never depth-fight within a string).
+					// The PS clips zero-coverage pixels, so the depth-write only lands under visible ink; the empty quad rectangle does not occlude the WD-Translucent fills drawn after this pass.
 					if (State.bDepthTest && State.bDepthWrite)
 					{
 						GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<true,  CF_GreaterEqual>::GetRHI();

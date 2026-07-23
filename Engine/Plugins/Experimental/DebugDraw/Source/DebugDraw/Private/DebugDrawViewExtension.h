@@ -46,6 +46,14 @@ private:
 	int32 FrameLineCount_RT[NumTiers] = {};
 	int32 FrameTriangleCount_RT[NumTiers] = {};
 	FRDGTextureRef FrameTargetTexture_RT = nullptr;
+
+	/**
+	 * Builder that owns the Frame*_RT resources; PostRenderView refuses to draw when handed a different one.
+	 * Guards the interleaved-builder hazard: RDG refs are only valid within their owning builder.
+	 * If the renderer ever overlaps two families' builds, drawing view A with family B's state would reference foreign RDG resources.
+	 */
+	FRDGBuilder* FrameGraphBuilder_RT = nullptr;
+
 	/**
 	 * Frame-local depth attachment seeded from scene depth.
 	 * Bound on the WorldDepth passes so debug primitives occlude each other and are occluded by world geometry.

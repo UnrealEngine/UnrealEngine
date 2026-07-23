@@ -262,7 +262,11 @@ void AVisualLoggerRenderingActorBase::GetDebugShapes(const FVisualLogEntry& InEn
 		DebugShapes.Cones.Add(FDebugRenderSceneProxy::FCone(ConeToWorld, PointerAngle, PointerAngle, FColor::Red));
 	}
 
-	if (DebugShapes.LogEntriesPath.Num())
+	// LogEntriesPath -> Lines conversion feeds the legacy scene proxy only; the shader pipeline renders LogEntriesPath directly in EmitTimelineToSink.
+	// Converting under an active pipeline would draw the polyline twice.
+	// The gate holds per aggregation, not across a live vislog.UseShaderPipeline flip: shapes cached before a flip keep the old gate's Lines content
+	// (one-off double draw on 0->1, missing polyline on 1->0) until the next selection / visibility / filter change re-aggregates.
+	if (!UE::VisualLogger::ShaderPipeline::IsEnabled() && DebugShapes.LogEntriesPath.Num())
 	{
 		FVector Location = DebugShapes.LogEntriesPath[0];
 		for (int32 Index = 1; Index < DebugShapes.LogEntriesPath.Num(); ++Index)
