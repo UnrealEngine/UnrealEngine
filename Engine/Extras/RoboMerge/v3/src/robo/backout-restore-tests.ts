@@ -726,12 +726,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 			[JSON.stringify(e)])
 	}
 
-	// ---------------- classifyBackoutRestore: block when we can't analyze --------
-	// A confirmed [Backout] whose original we can't locate must BLOCK for human
-	// review, not slide through uncontested. (The production false-positives came
-	// from failing to find the original at all -- fixed by the #ROBOMERGE-SOURCE
-	// upstream-root resolution above -- not from blocking per se.) The kill switch
-	// and non-backout cases still proceed.
+	// ---------------- classifyBackoutRestore: accept incoming when we can't analyze
+	// A confirmed [Backout] whose original we can't locate (or is populate-sized)
+	// means we cannot establish that a stomp happened. Rather than block a human --
+	// the noise that swamped freshly-created branches, whose content traces back to
+	// the populate that made them -- accept the incoming change and let the plain
+	// backout integrate. We only block when a stomp is CONFIRMED (see the edited /
+	// mixed-candidate cases below). The kill switch and non-backout cases proceed too.
 	{
 		const mkParams = (mock: any, opts: { enabled?: boolean, isBackout?: boolean, maxFiles?: number } = {}): BackoutRestoreParams => ({
 			pending: { change: { isBackout: opts.isBackout ?? true, backoutSourceCl: 100, cl: 200, targetWorkspace: 'ws', source: '' }, newCl: 500 } as any,
@@ -745,9 +746,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 			async describe() { return { description: '', entries: [] } },
 		} as any as PerforceContext
 
-		testName = 'classify: un-analyzable backout blocks (does not slide through)'
-		const blocked = await classifyBackoutRestore(mkParams(abortMock))
-		assert(blocked.outcome === 'blocked', `expected blocked on abort, got ${blocked.outcome}`, [JSON.stringify(blocked)])
+		testName = 'classify: un-analyzable backout (original not locatable) accepts the incoming change'
+		const unlocatable = await classifyBackoutRestore(mkParams(abortMock))
+		assert(unlocatable.outcome === 'proceed', `expected proceed when the original can't be located, got ${unlocatable.outcome}`, [JSON.stringify(unlocatable)])
 
 		testName = 'classify: kill switch / disabled -> proceed'
 		const disabled = await classifyBackoutRestore(mkParams(abortMock, { enabled: false }))
@@ -757,11 +758,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const notBackout = await classifyBackoutRestore(mkParams(abortMock, { isBackout: false }))
 		assert(notBackout.outcome === 'proceed', `expected proceed for non-backout, got ${notBackout.outcome}`)
 
-		// Oversized original (e.g. a stream populate) must BLOCK, not crash. The
-		// bounded describe (-m) caps the file list; when it comes back over the
-		// limit we treat the CL as un-analyzable and block for a human instead of
-		// building a >512MB describe string that would take the node down.
-		testName = 'classify: oversized original (populate-sized) blocks'
+		// Oversized original (e.g. a stream populate) must not crash and must not
+		// block. The bounded describe (-m) caps the file list; when it comes back
+		// over the limit we can't analyze it (and describing it in full would build
+		// a >512MB string and take the node down), so we accept the incoming change
+		// instead of blocking a human.
+		testName = 'classify: oversized original (populate-sized) accepts the incoming change'
 		const oversizedMock = {
 			async opened() { return [] },
 			// Honor -m: return maxFiles entries so the bounded probe sees "oversized".
@@ -775,7 +777,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			},
 		} as any as PerforceContext
 		const oversized = await classifyBackoutRestore(mkParams(oversizedMock, { maxFiles: 3 }))
-		assert(oversized.outcome === 'blocked', `expected blocked on oversized original, got ${oversized.outcome}`, [JSON.stringify(oversized)])
+		assert(oversized.outcome === 'proceed', `expected proceed on oversized original, got ${oversized.outcome}`, [JSON.stringify(oversized)])
 	}
 
 	// ---------------- multi-hop via an intermediate stream --------------------
