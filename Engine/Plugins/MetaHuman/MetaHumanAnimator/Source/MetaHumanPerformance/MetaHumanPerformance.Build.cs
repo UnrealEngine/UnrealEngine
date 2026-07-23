@@ -83,6 +83,7 @@ public class MetaHumanPerformance : ModuleRules
 			"MetaHumanFaceAnimationSolver",
 			"MetaHumanCaptureDataEditor",
 			"MetaHumanPlatform",
+			"MetaHumanSDKRuntime",
 			"CaptureDataCore",
 			"MetaHumanCaptureUtils",
 			"CaptureDataUtils",

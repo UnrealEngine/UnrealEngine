@@ -199,4 +199,7 @@ private:
 	class USkeletalMesh* GetFaceSkeletalMesh() const;
 
 	TSharedPtr<class FMetaHumanPerformanceNotifier> ActiveNotifier;
+
+	FString FaceComponentName = TEXT("Face");
+	FString BodyComponentName = TEXT("Body");
 };

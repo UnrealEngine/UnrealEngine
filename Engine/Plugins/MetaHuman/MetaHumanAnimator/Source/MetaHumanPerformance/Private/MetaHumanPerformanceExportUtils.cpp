@@ -17,6 +17,7 @@
 #include "MetaHumanDepthMeshComponent.h"
 #include "ImageSequenceUtils.h"
 #include "Misc/Optional.h"
+#include "MetaHumanComponentBase.h"
 
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -109,8 +110,6 @@ namespace
 	static const FName HeadBoneName = TEXT("head");
 	static const FName BackwardsSolveEventName = TEXT("Backwards Solve");
 	static const FName HeadIKCurveSwitchName = TEXT("HeadControlSwitch");
-	static const FName MetaHumanFaceComponentName = TEXT("Face");
-	static const FName MetaHumanBodyComponentName = TEXT("Body");
 
 	TAutoConsoleVariable<bool> CVarExportFootContacts
 	{
@@ -1533,6 +1532,38 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 			{
 				// First set the MetaHuman offset transform
 				Add3DTransformTrackToBinding(NewMovieScene, MetaHumanBinding, ReferenceFramePose * OffsetTransform);
+
+				// Find names of face and body components
+				FName MetaHumanFaceComponentName = TEXT("Face");
+				FName MetaHumanBodyComponentName = TEXT("Body");
+
+				for (UActorComponent* Component : SpawnedMetaHuman->GetComponents())
+				{
+					if (Component->IsA(UMetaHumanComponentBase::StaticClass()))
+					{
+						UMetaHumanComponentBase* MetaHumanComponentBase = Cast<UMetaHumanComponentBase>(Component);
+
+						if (FProperty* Property = MetaHumanComponentBase->GetClass()->FindPropertyByName(FName("FaceComponentName")))
+						{
+							if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+							{
+								FString FaceComponentName;
+								StringProperty->GetValue_InContainer(MetaHumanComponentBase, &FaceComponentName);
+								MetaHumanFaceComponentName = FName(FaceComponentName);
+							}
+						}
+
+						if (FProperty* Property = MetaHumanComponentBase->GetClass()->FindPropertyByName(FName("BodyComponentName")))
+						{
+							if (FStrProperty* StringProperty = CastField<FStrProperty>(Property))
+							{
+								FString BodyComponentName;
+								StringProperty->GetValue_InContainer(MetaHumanComponentBase, &BodyComponentName);
+								MetaHumanBodyComponentName = FName(BodyComponentName);
+							}
+						}
+					}
+				}
 
 				// Update offset transform
 				if (USkeletalMeshComponent* FaceComponent = GetComponentByNameOrClass<USkeletalMeshComponent>(SpawnedMetaHuman, MetaHumanFaceComponentName))
