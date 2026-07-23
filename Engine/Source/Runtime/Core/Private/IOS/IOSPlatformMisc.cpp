@@ -2374,7 +2374,7 @@ bool FIOSPlatformMisc::CPUHasHwAesSupport()
 
 FString FIOSPlatformMisc::GetDiscardableCacheDir()
 {
-	FString CachesDirectory = FString([NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) objectAtIndex:0]) + TEXT("/");
+	FString CachesDirectory = FString(FPlatformProcess::UserCachesDir()) + TEXT("/");
 	return CachesDirectory;
 }
 

@@ -51,6 +51,33 @@ const TCHAR* FApplePlatformProcess::UserHomeDir()
 	return Result;
 }
 
+const TCHAR* FApplePlatformProcess::UserCachesDir()
+{
+	static FString CachesDir;
+	if(CachesDir.IsEmpty())
+	{
+		SCOPED_AUTORELEASE_POOL;
+		
+		NSArray* Paths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
+		NSString* CachesDirBase = [Paths objectAtIndex: 0];
+#if UE_PLATFORM_MAC
+		// On Mac we might run unsandboxed, therefore we append BundleID or ProcessName to the path
+		// in order to avoid polluting the root of the users Caches directory.
+		NSString* BundleID = [[NSBundle mainBundle] bundleIdentifier];
+		if(!BundleID)
+		{
+			BundleID = [[NSProcessInfo processInfo] processName];
+		}
+		check(BundleID);
+		
+		CachesDir = FString([CachesDirBase stringByAppendingPathComponent: BundleID]);
+#else
+		CachesDir = FString(CachesDirBase);
+#endif
+	}
+	return *CachesDir;
+}
+
 const TCHAR* FApplePlatformProcess::ApplicationSettingsDir()
 {
 	static TCHAR Result[FPlatformMisc::GetMaxPathLength()] = TEXT("");

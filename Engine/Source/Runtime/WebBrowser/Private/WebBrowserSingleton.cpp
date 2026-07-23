@@ -104,22 +104,7 @@ FString FWebBrowserSingleton::ApplicationCacheDir() const
 {
 #if PLATFORM_MAC
 	// OSX wants caches in a separate location from other app data
-	static TCHAR Result[MAC_MAX_PATH] = TEXT("");
-	if (!Result[0])
-	{
-		SCOPED_AUTORELEASE_POOL;
-		NSString *CacheBaseDir = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) objectAtIndex: 0];
-		NSString* BundleID = [[NSBundle mainBundle] bundleIdentifier];
-		if(!BundleID)
-		{
-			BundleID = [[NSProcessInfo processInfo] processName];
-		}
-		check(BundleID);
-
-		NSString* AppCacheDir = [CacheBaseDir stringByAppendingPathComponent: BundleID];
-		FPlatformString::CFStringToTCHAR((CFStringRef)AppCacheDir, Result);
-	}
-	return FString(Result);
+	return FPlatformProcess::UserCachesDir();
 #else
 	// Only store the web cache under ProjectSavedDir() if it points outside the .uproject dir (e.g. installed games or custom options set)
 	if (FPaths::ShouldSaveToUserDir())

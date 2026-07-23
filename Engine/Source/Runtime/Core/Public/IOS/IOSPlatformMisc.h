@@ -272,6 +272,7 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	static bool CPUHasHwCrcSupport();
 	static bool CPUHasHwAesSupport();
 
+	UE_DEPRECATED(6.0, "GetDiscardableCacheDir() is deprecated, please use FPlatformProcess::UserCachesDir() instead.")
 	static FString GetDiscardableCacheDir();
 
 #if !UE_BUILD_SHIPPING

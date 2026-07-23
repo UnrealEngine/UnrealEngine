@@ -472,24 +472,7 @@ struct FMacApplicationInfo
 	
 	static FString TemporaryCrashReportFolder()
 	{
-		static FString PLCrashReportFolder;
-		if(PLCrashReportFolder.IsEmpty())
-		{
-			SCOPED_AUTORELEASE_POOL;
-			
-			NSArray* Paths = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES);
-			NSString* CacheDir = [Paths objectAtIndex: 0];
-			
-			NSString* BundleID = [[NSBundle mainBundle] bundleIdentifier];
-			if(!BundleID)
-			{
-				BundleID = [[NSProcessInfo processInfo] processName];
-			}
-			check(BundleID);
-			
-			NSString* PLCrashReportFolderPath = [CacheDir stringByAppendingPathComponent: BundleID];
-			PLCrashReportFolder = FString(PLCrashReportFolderPath);
-		}
+		static FString PLCrashReportFolder = FPlatformProcess::UserCachesDir();
 		return PLCrashReportFolder;
 	}
 	

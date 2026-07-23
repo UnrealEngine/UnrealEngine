@@ -17,4 +17,5 @@ struct CORE_API FApplePlatformProcess : public FGenericPlatformProcess
 
 	// Apple specific
 	static const TCHAR* UserHomeDir();
+	static const TCHAR* UserCachesDir();
 };
