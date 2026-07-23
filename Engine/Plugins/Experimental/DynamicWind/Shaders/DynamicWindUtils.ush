@@ -225,3 +225,26 @@ bool DynamicWindInstanceOverlapsSphere(
 	const float3 Delta   = SphereCenterLocal - Closest;
 	return dot(Delta, Delta) <= SphereRadiusLocal * SphereRadiusLocal;
 }
+
+
+// Demote a fading slot: swap its AnimationIndex to cardinal, free its bitmap bit,
+// and zero all TrackSlots fields (prevents stale hash lookups and seed reads).
+void DynamicWindDemoteSlot(
+	uint SlotIndex,
+	RWStructuredBuffer<FDynamicWindTrackSlot> TrackSlots,
+	RWStructuredBuffer<uint> SlotBitmap,
+	FDynamicWindAssetInfo Asset,
+	uint RelativeSlot)
+{
+	const uint Flags          = TrackSlots[SlotIndex].Flags;
+	const uint SkinningOffset = TrackSlots[SlotIndex].SkinningDataOffset;
+	const uint CardinalIndex  = GetSlotDirectionality(Flags);
+	DynamicWindWriteAnimationIndex(SkinningOffset, CardinalIndex * 2u);
+	DynamicWindSlotFree(SlotBitmap, Asset.SlotBitmapBaseOffset, RelativeSlot);
+	TrackSlots[SlotIndex].InstanceKey          = 0u;
+	TrackSlots[SlotIndex].BoneStateOffset      = 0u;
+	TrackSlots[SlotIndex].SecondsSinceLastSeen = 0.0f;
+	TrackSlots[SlotIndex].Flags                = 0u;
+	TrackSlots[SlotIndex].SkinningDataOffset   = INVALID_INSTANCE_PAYLOAD_OFFSET;
+	TrackSlots[SlotIndex].PackedRanges         = 0u;
+}
