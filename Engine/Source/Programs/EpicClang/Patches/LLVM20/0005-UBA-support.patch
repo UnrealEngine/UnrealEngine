@@ -1,4 +1,4 @@
-Subject: UBA support
+Subject: Generate export and data files without shell redirection
 
 Several custom commands produced their output via shell stdin/stdout
 redirection or pipes: the Darwin and ELF symbol export lists, the
