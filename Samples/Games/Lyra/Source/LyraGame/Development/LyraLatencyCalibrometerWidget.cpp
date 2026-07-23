@@ -46,8 +46,8 @@ namespace LyraLatencyCalibrometer
 	}
 
 	// Lyra has no pre-existing "test" input action to piggyback on (unlike the InputSandbox screen-flash action),
-	// so the driving key is named here. "T" is unmapped by Lyra's default input config; read once at bind time.
-	static FString TestKeyName = TEXT("T");
+	// so the driving key is named here.
+	static FString TestKeyName = TEXT("LeftMouseButton");
 	static FAutoConsoleVariableRef CVarTestKey(
 		TEXT("input.latency.calibrometer.Key"),
 		TestKeyName,
@@ -58,7 +58,7 @@ namespace LyraLatencyCalibrometer
 	FKey GetTestKey()
 	{
 		const FKey Key(*TestKeyName);
-		return Key.IsValid() ? Key : EKeys::T;
+		return Key.IsValid() ? Key : EKeys::LeftMouseButton;
 	}
 }
 
