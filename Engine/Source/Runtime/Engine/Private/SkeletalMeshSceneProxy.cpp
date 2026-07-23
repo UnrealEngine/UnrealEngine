@@ -899,12 +899,8 @@ void FSkeletalMeshSceneProxy::GetStaticMeshBatch(
 
 	if (bUseGpuLodSelection)
 	{
-		BatchElement.MaxScreenSize = MeshObject->GetScreenSize(LODIndex);
-		BatchElement.MinScreenSize = 0.0f;
-		if (LODIndex < MAX_STATIC_MESH_LODS - 1)
-		{
-			BatchElement.MinScreenSize = MeshObject->GetScreenSize(LODIndex + 1);
-		}
+		BatchElement.MaxScreenSize = (LODIndex > 0)                    ? MeshObject->GetScreenSize(LODIndex)     : 0.0f;
+		BatchElement.MinScreenSize = (LODIndex + 1 < (int32)NumLODs)   ? MeshObject->GetScreenSize(LODIndex + 1) : 0.0f;
 	}
 }
 
@@ -1024,6 +1020,10 @@ FDesiredLODLevel FSkeletalMeshSceneProxy::GetDesiredLODLevel_RenderThread(const 
 {
 	const int32 LODIndex = MeshObject->GetLOD();
 	check(LODIndex >= MinLODLevel);
+	if (bRenderStatic)
+	{
+		return FDesiredLODLevel::CreateFirst(RenderData->GetFirstValidLODIdx(RenderData->CurrentFirstLODIdx));
+	}
 	return FDesiredLODLevel::CreateFixed(LODIndex);
 }
 

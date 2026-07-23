@@ -14,6 +14,7 @@
 #include "StaticMeshResources.h"
 #include "PSOPrecache.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "VertexFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialBillboardComponent)
 
@@ -426,11 +427,11 @@ void UMaterialBillboardComponent::CollectPSOPrecacheData(const FPSOPrecacheParam
 				if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
 				{
 					VtxElements.Add(FVertexElement(4, 0, VET_Float4, 14, 0));
-					VtxElements.Add(FVertexElement(5, 0, VET_UInt, 13, 0, true));
+					VtxElements.Add(InstanceCullingVertexElement(5, 13, 0));
 				}
 				else
 				{
-					VtxElements.Add(FVertexElement(4, 0, VET_UInt, 13, 0, true));
+					VtxElements.Add(InstanceCullingVertexElement(4, 13, 0));
 				}
 				ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(VFType, VtxElements));
 			}

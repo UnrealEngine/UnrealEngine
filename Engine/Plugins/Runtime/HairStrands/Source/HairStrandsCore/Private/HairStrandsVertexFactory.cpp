@@ -346,7 +346,7 @@ void THairStrandsVertexFactory<bSupportLinearSweptSpheres>::GetPSOPrecacheVertex
 	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel)
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(0, 0, VET_UInt, 13, sizeof(uint32), true));
+		Elements.Add(InstanceCullingVertexElement(0, 13, InstanceCullingVertexElementStride));
 	}
 #endif
 }

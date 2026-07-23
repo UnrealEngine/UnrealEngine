@@ -872,6 +872,15 @@ protected:
 	bool bNeedsDeclaration = true;
 };
 
+/** Default stride for an instance-culling vertex element (tightly packed VET_UInt2 = 2 × uint32). */
+inline constexpr uint32 InstanceCullingVertexElementStride = 2u * sizeof(uint32);
+
+/** Helper to add a per-instance vertex element for the instance-culling stream (carries InstanceIdOffset + IndirectArgIndex). */
+inline FVertexElement InstanceCullingVertexElement(uint8 StreamIndex, uint8 AttributeIndex, uint16 Stride = 0)
+{
+	return FVertexElement(StreamIndex, 0, VET_UInt2, AttributeIndex, Stride, true);
+}
+
 /**
 * Default PrimitiveId vertex buffer.  Contains a single index of 0.
 * This is used when the VF is used for rendering outside normal mesh passes, where there is no valid scene.

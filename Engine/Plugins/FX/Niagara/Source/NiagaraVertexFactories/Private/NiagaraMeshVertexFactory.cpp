@@ -211,7 +211,7 @@ void FNiagaraMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputSt
 	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 13, 0, true));
+		Elements.Add(InstanceCullingVertexElement(StreamIndex, 13, 0));
 	}
 #endif
 }
@@ -225,7 +225,7 @@ void FNiagaraMeshVertexFactory::GetVertexElements(ERHIFeatureLevel::Type Feature
 	if (StaticType.SupportsGPUScene(FeatureLevel) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(InOutStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
+		Elements.Add(InstanceCullingVertexElement(InOutStreams.Num(), 13, InstanceCullingVertexElementStride));
 	}
 #endif
 }

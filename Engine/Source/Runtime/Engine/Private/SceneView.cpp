@@ -2889,6 +2889,11 @@ void SetupCommonViewUniformBufferParameters(
 		(float)InViewMatrices.GetTemporalAAJitter().X, (float)InViewMatrices.GetTemporalAAJitter().Y,
 		(float)InPrevViewMatrices.GetTemporalAAJitter().X, (float)InPrevViewMatrices.GetTemporalAAJitter().Y );
 
+	ViewUniformShaderParameters.TemporalLODTranslatedWorldViewOriginZero = Inputs.TemporalLODTranslatedWorldViewOriginZero;
+	ViewUniformShaderParameters.TemporalLODTranslatedWorldViewOriginOne  = Inputs.TemporalLODTranslatedWorldViewOriginOne;
+	ViewUniformShaderParameters.TemporalLODTransitionAlpha               = Inputs.TemporalLODTransitionAlpha;
+	ViewUniformShaderParameters.TemporalLODRandomRange                   = GetInstanceCullingLODRandomRange();
+
 	ViewUniformShaderParameters.DebugViewModeMask = Inputs.DebugViewShaderMode != DVSM_None ? 1 : 0;
 	ViewUniformShaderParameters.UnlitViewmodeMask = Inputs.EngineShowFlags && ((!Inputs.EngineShowFlags->Lighting && Inputs.EngineShowFlags->UnlitViewmode) || Inputs.EngineShowFlags->PathTracing) ? 1 : 0;
 	ViewUniformShaderParameters.OutOfBoundsMask = Inputs.EngineShowFlags && Inputs.EngineShowFlags->VisualizeOutOfBoundsPixels ? 1 : 0;

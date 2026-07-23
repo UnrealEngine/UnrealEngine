@@ -446,7 +446,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 }
 
 Buffer<uint> DrawIndirectArgsBuffer;
-RWBuffer<uint> InstanceIdOffsetBufferOut;
+RWBuffer<uint2> InstanceIdOffsetBufferOut;
 RWStructuredBuffer<uint> OutputOffsetBufferOut;
 RWStructuredBuffer<uint> TmpInstanceIdOffsetBufferOut;
 uint NumIndirectArgs;
@@ -466,7 +466,7 @@ void AllocateCommandInstanceOutputSpaceCs(uint IndirectArgIndex : SV_DispatchThr
 		{
 			InterlockedAdd(OutputOffsetBufferOut[0], CommandInstanceCount, CommandInstanceOffset);
 		}
-		InstanceIdOffsetBufferOut[IndirectArgIndex] = CommandInstanceOffset;
+		InstanceIdOffsetBufferOut[IndirectArgIndex] = uint2(CommandInstanceOffset, IndirectArgIndex);
 		// Store second copy for use during output pass (as we need the first offset buffer during the actual rendering)
 		TmpInstanceIdOffsetBufferOut[IndirectArgIndex] = CommandInstanceOffset;
 	}

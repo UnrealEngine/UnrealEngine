@@ -51,7 +51,7 @@
 #include "InstanceCullingSetup.ush"
 
 StructuredBuffer<uint2> DrawCommandDescs;
-Buffer<uint> InstanceIdOffsetBuffer;
+Buffer<uint2> InstanceIdOffsetBuffer;
 StructuredBuffer<uint> ViewIds;
 
 uint NumViewIds;
@@ -60,6 +60,16 @@ uint DynamicInstanceIdMax;
 uint NumCullingViews;
 uint CurrentBatchProcessingMode;
 uint bDrawOnlySelected;
+
+struct FViewTemporalLODData
+{
+	float3 TranslatedWorldViewOriginZero;
+	float3 TranslatedWorldViewOriginOne;
+	float TransitionAlpha;
+	float LODRandomRange;
+	float bTemporalLODValid;
+};
+StructuredBuffer<FViewTemporalLODData> ViewTemporalLODData;
 
 RWStructuredBuffer<uint> InstanceIdsBufferOut;
 RWStructuredBuffer<float4> BatchedInstanceDataOut;
@@ -187,7 +197,58 @@ bool IsInstanceVisible(FPrimitiveSceneData PrimitiveData, FInstanceSceneData Ins
 		}
 
 #if CULL_INSTANCES
-		Cull.ScreenSize(DrawCommandDesc.MinScreenSize, DrawCommandDesc.MaxScreenSize);
+		float MinSS = DrawCommandDesc.MinScreenSize;
+		float MaxSS = DrawCommandDesc.MaxScreenSize;
+		bool bScreenCull = true;
+
+		// Per-instance dithered-LOD transition band check.
+		//
+		// Keep this instance in THIS LOD draw iff one of the two temporal-LOD samples (SSZero/SSOne)
+		// lands in this LOD's [MinSS,MaxSS] band. Those two samples are EXACTLY what the VS dither blends
+		// between (PerInstanceParams.z = lerp(Dither(SSZero), Dither(SSOne), alpha)), so this keeps the
+		// instance in at most its two transitioning LODs.
+		//
+		// If kept: skip the screen-size cull (bScreenCull=false) and let the VS run the dither math + clip
+		// via PerInstanceParams.y. If not kept: hard-cull (this LOD isn't in the instance's pair) rather
+		// than falling through to the un-jittered screen-size cull.
+		BRANCH
+		if (DrawCommandDesc.bMaterialUsesDitheredLODTransition && ViewTemporalLODData[ViewDataIndex].bTemporalLODValid != 0.0f)
+		{
+			const FViewTemporalLODData TemporalLOD = ViewTemporalLODData[ViewDataIndex];
+			const float SphereRadius = length(LocalBoundsExtent * InstanceData.NonUniformScale.xyz);
+			const float3 TranslatedLocation = mul(float4(LocalBoundsCenter, 1.0f), DynamicData.LocalToTranslatedWorld).xyz;
+			const float ScreenMul = max(0.5f * NaniteView.ViewToClip[0].x, 0.5f * NaniteView.ViewToClip[1].y);
+			const float TwoRScreenMul = ScreenMul * SphereRadius * 2.0f;
+
+			const float RandomLOD = TemporalLOD.LODRandomRange * InstanceData.RandomID;
+			const float DistZero = max(1.0f, length(TranslatedLocation - TemporalLOD.TranslatedWorldViewOriginZero) + RandomLOD);
+			const float DistOne  = max(1.0f, length(TranslatedLocation - TemporalLOD.TranslatedWorldViewOriginOne)  + RandomLOD);
+			const float SSZero   = TwoRScreenMul / DistZero;
+			const float SSOne    = TwoRScreenMul / DistOne;
+
+			// In-band := SS >= MinSS AND (no upper cut OR SS < MaxSS). MaxSS==0 => finest LOD (no upper cut).
+			const bool bKeepForDither =
+				(SSZero >= MinSS && (MaxSS == 0.0f || SSZero < MaxSS)) ||
+				(SSOne  >= MinSS && (MaxSS == 0.0f || SSOne  < MaxSS));
+
+			if (bKeepForDither)
+			{
+				CullingFlags |= INSTANCE_CULLING_FLAG_LOD_TRANSITION;
+				bScreenCull = false;
+			}
+			else
+			{
+				// This LOD is neither the instance's current nor lagged band -> not in its 2-LOD pair.
+				// Hard-cull here (do NOT fall through to FBoxCull, whose un-jittered SS could keep it alive).
+				Cull.bIsVisible = false;
+				bScreenCull = false;
+			}
+		}
+
+		if (bScreenCull)
+		{
+			Cull.ScreenSize(MinSS, MaxSS);
+		}
 
 		Cull.GlobalClipPlane();
 
@@ -296,7 +357,7 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 
 	// TODO: This must be read-modify-written when batching such that the final offset that is fed to the VS is correct.
 	//       Then we don't need to add the batch offset (BatchInfo.InstanceDataWriteOffset)
-	const uint InstanceDataOutputOffset = InstanceIdOffsetBuffer[Payload.IndirectArgIndex];
+	const uint InstanceDataOutputOffset = InstanceIdOffsetBuffer[Payload.IndirectArgIndex].x;
 
 	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);

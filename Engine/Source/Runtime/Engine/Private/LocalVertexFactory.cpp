@@ -436,11 +436,11 @@ void FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStreamTy
 	{
 		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
-			Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 13, 0, true));
+			Elements.Add(InstanceCullingVertexElement(StreamIndex, 13, 0));
 		}
 		else
 		{
-			Elements.Add(FVertexElement(StreamIndex, 0, VET_UInt, 1, 0, true));
+			Elements.Add(InstanceCullingVertexElement(StreamIndex, 1, 0));
 		}
 	}
 }
@@ -455,11 +455,11 @@ void FLocalVertexFactory::GetVertexElements(ERHIFeatureLevel::Type FeatureLevel,
 	{
 		if (InputStreamType == EVertexInputStreamType::Default)
 		{
-			Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, 0, true));
+			Elements.Add(InstanceCullingVertexElement(VertexStreams.Num(), 13, 0));
 		}
 		else
 		{
-			Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 1, 0, true));
+			Elements.Add(InstanceCullingVertexElement(VertexStreams.Num(), 1, 0));
 		}
 	}
 }

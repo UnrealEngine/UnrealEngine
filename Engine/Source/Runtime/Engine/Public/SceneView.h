@@ -949,6 +949,10 @@ enum ETranslucencyVolumeCascade
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, ClipToPrevClip) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FMatrix44f, ClipToPrevClipWithAA) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, TemporalAAJitter) \
+	VIEW_UNIFORM_BUFFER_MEMBER(FVector3f, TemporalLODTranslatedWorldViewOriginZero) \
+	VIEW_UNIFORM_BUFFER_MEMBER(FVector3f, TemporalLODTranslatedWorldViewOriginOne) \
+	VIEW_UNIFORM_BUFFER_MEMBER(float, TemporalLODTransitionAlpha) \
+	VIEW_UNIFORM_BUFFER_MEMBER(float, TemporalLODRandomRange) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector4f, GlobalClippingPlane) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector2f, FieldOfViewWideAngles) \
 	VIEW_UNIFORM_BUFFER_MEMBER_PER_VIEW(FVector2f, PrevFieldOfViewWideAngles) \
@@ -2795,6 +2799,8 @@ struct FSetupViewUniformParametersInputs
 {
 	static FSetupViewUniformParametersInputs Create(const FSceneView& View)
 	{
+		const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
+		const float TemporalAlpha = View.GetTemporalLODTransition();
 		return FSetupViewUniformParametersInputs
 		{
 			  .EngineShowFlags = &View.Family->EngineShowFlags
@@ -2808,6 +2814,9 @@ struct FSetupViewUniformParametersInputs
 			, .SpecularOverrideParameter = View.SpecularOverrideParameter
 			, .RoughnessOverrideParameter = View.RoughnessOverrideParameter
 			, .AmbientOcclusionOverrideParameter = View.AmbientOcclusionOverrideParameter
+			, .TemporalLODTranslatedWorldViewOriginZero = (FVector3f)(View.GetTemporalLODOrigin(0) + PreViewTranslation)
+			, .TemporalLODTranslatedWorldViewOriginOne  = (FVector3f)(View.GetTemporalLODOrigin(1) + PreViewTranslation)
+			, .TemporalLODTransitionAlpha = TemporalAlpha
 			, .DebugViewShaderMode = View.Family->GetDebugViewShaderMode()
 			, .FrameCounter = View.Family->FrameCounter
 			, .FrameNumber = View.Family->FrameNumber
@@ -2833,6 +2842,9 @@ struct FSetupViewUniformParametersInputs
 	FVector4f SpecularOverrideParameter      = FVector4f(0, 0, 0, 1);
 	FVector2f RoughnessOverrideParameter     = FVector2f(0, 1);
 	FVector2f AmbientOcclusionOverrideParameter = FVector2f(0, 1);
+	FVector3f TemporalLODTranslatedWorldViewOriginZero = FVector3f::ZeroVector;
+	FVector3f TemporalLODTranslatedWorldViewOriginOne  = FVector3f::ZeroVector;
+	float TemporalLODTransitionAlpha         = 0.0f;
 	EDebugViewShaderMode DebugViewShaderMode = EDebugViewShaderMode::DVSM_None;
 	uint64 FrameCounter                      = 0;
 	uint32 FrameNumber                       = 0;

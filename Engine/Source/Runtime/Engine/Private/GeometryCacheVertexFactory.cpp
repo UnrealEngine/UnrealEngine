@@ -260,18 +260,18 @@ void FGeometryCacheVertexVertexFactory::GetPSOPrecacheVertexFetchElements(EVerte
 				OutElements.Add(FVertexElement(5 + CoordinateIndex, 0, VET_Half4, 5 + CoordinateIndex, sizeof(FVector2f), false));
 			}
 
-			OutElements.Add(FVertexElement(9, 0, VET_UInt, 13, sizeof(uint32), true));
+			OutElements.Add(InstanceCullingVertexElement(9, 13, InstanceCullingVertexElementStride));
 
 			break;
 		}
 		case EVertexInputStreamType::PositionOnly:
 		{
-			OutElements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
+			OutElements.Add(InstanceCullingVertexElement(1, 1, InstanceCullingVertexElementStride));
 			break;
 		}
 		case EVertexInputStreamType::PositionAndNormalOnly:
 		{
-			OutElements.Add(FVertexElement(2, 0, VET_UInt, 2, sizeof(uint32), true));
+			OutElements.Add(InstanceCullingVertexElement(2, 2, InstanceCullingVertexElementStride));
 			break;
 		}
 		default:
@@ -288,7 +288,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(ERHIFeatureLevel::Type
 
 	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		OutElements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
+		OutElements.Add(InstanceCullingVertexElement(VertexStreams.Num(), 13, InstanceCullingVertexElementStride));
 	}
 }
 

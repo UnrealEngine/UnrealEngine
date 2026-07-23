@@ -320,7 +320,7 @@ void FHairCardsVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStre
 	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{ 
 		// Manual vertex fetch is available for this factory so only primitive ID stream is used
-		Elements.Add(FVertexElement(0, 0, VET_UInt, HAIR_CARDS_VF_PRIMITIVEID_STREAM_INDEX, 0, true));
+		Elements.Add(InstanceCullingVertexElement(0, HAIR_CARDS_VF_PRIMITIVEID_STREAM_INDEX, 0));
 	}
 
 	const bool bManualFetch = RHISupportsManualVertexFetch(GMaxRHIShaderPlatform);

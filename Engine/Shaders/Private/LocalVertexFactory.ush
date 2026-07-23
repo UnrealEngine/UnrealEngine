@@ -9,6 +9,7 @@
 #include "LightmapData.ush"
 #include "GpuSkinCommon.ush"
 #include "SplineMeshCommon.ush"
+#include "/Engine/Shared/InstanceCullingDefinitions.h"
 
 #include "/Engine/Generated/UniformBuffers/PrecomputedLightingBuffer.ush"
 
@@ -730,9 +731,30 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		// Note: in the old path (with a separate VF) we fetch the parameters from InstancedVFLooseParameters, but that is not possible with the shared VF
 #define InstancedVFLooseParameters LocalVF
 #endif
-		if (InstancedVFLooseParameters.InstancingViewZCompareOne.w != 0.0f)
+		BRANCH
+		if ((Intermediates.Common.SceneData.CullingFlags & INSTANCE_CULLING_FLAG_LOD_TRANSITION) != 0)
 		{
-			float RandomLOD = InstancedVFLooseParameters.InstancingViewZCompareZero.w * InstanceData.RandomID; 
+			const uint2 PackedDesc = InstanceCulling.DrawCommandDescs[Intermediates.Common.SceneData.IndirectArgIndex];
+			const float MinSS = (float)((PackedDesc.x >> DRAW_CMD_DESC_MINSS_SHIFT) & DRAW_CMD_DESC_MASK(DRAW_CMD_DESC_MINSS_BITS)) / (float)(1U << DRAW_CMD_DESC_SCREENSIZE_FRAC_SHIFT);
+			const float MaxSS = (float)((PackedDesc.x >> DRAW_CMD_DESC_MAXSS_SHIFT) & DRAW_CMD_DESC_MASK(DRAW_CMD_DESC_MAXSS_BITS)) / (float)(1U << DRAW_CMD_DESC_SCREENSIZE_FRAC_SHIFT);
+
+			const float SphereRadius = length(InstanceData.LocalBoundsExtent * InstanceData.NonUniformScale.xyz);
+			const float RandomLOD = View.TemporalLODRandomRange * InstanceData.RandomID;
+			const float DistZero = max(1.0f, length(InstanceTranslatedLocation - View.TemporalLODTranslatedWorldViewOriginZero) + RandomLOD);
+			const float DistOne  = max(1.0f, length(InstanceTranslatedLocation - View.TemporalLODTranslatedWorldViewOriginOne)  + RandomLOD);
+			const float ScreenMul = max(0.5f * ResolvedView.ViewToClip[0].x, 0.5f * ResolvedView.ViewToClip[1].y);
+			const float SSZero = (ScreenMul * SphereRadius * 2.0f) / DistZero;
+			const float SSOne  = (ScreenMul * SphereRadius * 2.0f) / DistOne;
+			const float DitherZero = ((MaxSS > 0.0f && SSZero > MaxSS) ? -1.0f : 0.0f) + ((MinSS > 0.0f && SSZero < MinSS) ? 1.0f : 0.0f);
+			const float DitherOne  = ((MaxSS > 0.0f && SSOne  > MaxSS) ? -1.0f : 0.0f) + ((MinSS > 0.0f && SSOne  < MinSS) ? 1.0f : 0.0f);
+
+			Intermediates.PerInstanceParams.z = lerp(DitherZero, DitherOne, View.TemporalLODTransitionAlpha);
+			Intermediates.PerInstanceParams.y *= abs(Intermediates.PerInstanceParams.z) < .999;
+			Intermediates.IsVisible = Intermediates.PerInstanceParams.y;
+		}
+		else if (InstancedVFLooseParameters.InstancingViewZCompareOne.w != 0.0f)
+		{
+			float RandomLOD = InstancedVFLooseParameters.InstancingViewZCompareZero.w * InstanceData.RandomID;
 			float ViewZZero = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.xyz) + RandomLOD;
 			float ViewZOne = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginOne.xyz) + RandomLOD;
 			Intermediates.PerInstanceParams.z =

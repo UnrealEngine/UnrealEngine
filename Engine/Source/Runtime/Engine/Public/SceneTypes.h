@@ -234,4 +234,5 @@ struct FPrimitiveMaterialPropertyDescriptor
 	bool bAnyMaterialHasPixelAnimation = false;
 	bool bAnyMaterialHasPerInstanceCustomData = false;
 	bool bAnyMaterialHasPerInstanceRandom = false;
+	bool bAnyMaterialHasDitheredLODTransition = false;
 };

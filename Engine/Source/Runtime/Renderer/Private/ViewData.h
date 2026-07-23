@@ -20,6 +20,15 @@ namespace Nanite
 namespace RendererViewData
 {
 
+struct FViewTemporalLODData
+{
+	FVector3f TranslatedWorldViewOriginZero = FVector3f::ZeroVector;
+	FVector3f TranslatedWorldViewOriginOne  = FVector3f::ZeroVector;
+	float TransitionAlpha = 0.0f;
+	float LODRandomRange = 0.0f;
+	float bTemporalLODValid = 0.0f;
+};
+
 BEGIN_SHADER_PARAMETER_STRUCT(FCommonParameters, RENDERER_API)
 	// InViews represents the scene renderer primary views (passed to FRendererViewDataManager constructor), and are named "InViews" to be compatible with Nanite conventions (see GetNaniteView),
 	// The buffer may also contain all the non-primary views but these are not generally accessible.
@@ -49,6 +58,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCullingShaderParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FPackedNaniteView >, InViews)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FViewTemporalLODData>, ViewTemporalLODData)
 	SHADER_PARAMETER(uint32, NumSceneRendererPrimaryViews)
 	SHADER_PARAMETER(uint32, NumCullingViews)
 END_SHADER_PARAMETER_STRUCT()
@@ -115,8 +125,10 @@ private:
 
 	std::atomic_int32_t NumRegisteredViews = {0};
 	TArray<Nanite::FPackedView> CullingViews;
+	TArray<RendererViewData::FViewTemporalLODData> ViewTemporalLODData;
 
 	FRDGBuffer* CullingViewsRDG = nullptr;
+	FRDGBuffer* ViewTemporalLODDataRDG = nullptr;
 	FRDGBuffer* PrimaryViewsRDG = nullptr;
 	int32 NumSceneRendererPrimaryViews = 0;
 	int32 InstanceMaskWordStride = 0;

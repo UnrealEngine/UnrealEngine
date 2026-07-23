@@ -1606,8 +1606,12 @@ enum class EFVisibleMeshDrawCommandFlags : uint8
 	/** If set, the instance culling machinery will pull the instance count from the primitive in FScene, making it possible to bypass MDC re-caching */
 	FetchInstanceCountFromScene = 1U << 5U,
 
-	All = MaterialUsesWorldPositionOffset | HasPrimitiveIdStreamIndex | ForceInstanceCulling | PreserveInstanceOrder | FetchInstanceCountFromScene,
-	NumBits = 6U
+	/** If set, the material uses dithered LOD transitions (USE_DITHERED_LOD_TRANSITION). The instance culling
+	 *  pass uses this to gate the per-instance LOD-transition band check in IsInstanceVisible. */
+	MaterialUsesDitheredLODTransition = 1U << 6U,
+
+	All = MaterialUsesWorldPositionOffset | HasPrimitiveIdStreamIndex | ForceInstanceCulling | PreserveInstanceOrder | FetchInstanceCountFromScene | MaterialUsesDitheredLODTransition,
+	NumBits = 7U
 };
 ENUM_CLASS_FLAGS(EFVisibleMeshDrawCommandFlags);
 static_assert(uint32(EFVisibleMeshDrawCommandFlags::All) < (1U << uint32(EFVisibleMeshDrawCommandFlags::NumBits)), "EFVisibleMeshDrawCommandFlags::NumBits too small to represent all flags in EFVisibleMeshDrawCommandFlags.");

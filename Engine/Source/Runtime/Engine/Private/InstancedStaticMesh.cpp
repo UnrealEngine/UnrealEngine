@@ -571,7 +571,7 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 
 	if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(VertexStreams.Num(), 0, VET_UInt, 13, sizeof(uint32), true));
+		Elements.Add(InstanceCullingVertexElement(VertexStreams.Num(), 13, InstanceCullingVertexElementStride));
 	}
 }
 

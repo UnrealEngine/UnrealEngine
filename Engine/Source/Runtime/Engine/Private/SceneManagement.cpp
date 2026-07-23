@@ -928,16 +928,23 @@ FLightMapInteraction FLightMapInteraction::InitVirtualTexture(
 	return Result;
 }
 
+float GetInstanceCullingLODRandomRange()
+{
+	static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("foliage.RandomLODRange"));
+	return CVar ? FMath::Max(0.0f, CVar->GetValueOnAnyThread()) : 0.0f;
+}
+
+float ComputeScreenRadiusSquaredForDistSqr(const float SphereRadius, const float DistSqr, const FMatrix& ProjMatrix)
+{
+	// M[2][3] ignores perspective foreshortening for orthographic projections.
+	const float AdjustedDistSqr = DistSqr * ProjMatrix.M[2][3];
+	const float ScreenMultiple = FMath::Max(0.5f * ProjMatrix.M[0][0], 0.5f * ProjMatrix.M[1][1]);
+	return FMath::Square(ScreenMultiple * SphereRadius) / FMath::Max(1.0f, AdjustedDistSqr);
+}
+
 float ComputeBoundsScreenRadiusSquared(const FVector4& BoundsOrigin, const float SphereRadius, const FVector4& ViewOrigin, const FMatrix& ProjMatrix)
 {
-	// ignore perspective foreshortening for orthographic projections
-	const float DistSqr = FVector::DistSquared(BoundsOrigin, ViewOrigin) * ProjMatrix.M[2][3];
-
-	// Get projection multiple accounting for view scaling.
-	const float ScreenMultiple = FMath::Max(0.5f * ProjMatrix.M[0][0], 0.5f * ProjMatrix.M[1][1]);
-
-	// Calculate screen-space projected radius
-	return FMath::Square(ScreenMultiple * SphereRadius) / FMath::Max(1.0f, DistSqr);
+	return ComputeScreenRadiusSquaredForDistSqr(SphereRadius, FVector::DistSquared(BoundsOrigin, ViewOrigin), ProjMatrix);
 }
 
 /** Runtime comparison version of ComputeTemporalLODBoundsScreenSize that avoids a square root */
@@ -1133,34 +1140,43 @@ FLODMask ComputeLODForMeshes(const TArray<class FStaticMeshBatchRelevance>& Stat
 		}
 		else
 		{
-			int32 MinLODFound = INT_MAX;
-			bool bFoundLOD = false;
 			OutScreenRadiusSquared = ComputeBoundsScreenRadiusSquared(Origin, SphereRadius, LODView);
-
-			for (int32 MeshIndex = NumMeshes - 1; MeshIndex >= 0; --MeshIndex)
-			{
-				const FStaticMeshBatchRelevance& Mesh = StaticMeshRelevances[MeshIndex];
-
-				float MeshScreenSize = Mesh.ScreenSize * ScreenSizeScale;
-				// We skip overlay material meshes as they always use base mesh LOD
-				if (FMath::Square(MeshScreenSize * 0.5f) >= OutScreenRadiusSquared && !Mesh.bOverlayMaterial)
-				{
-					LODToRender.SetLOD(Mesh.GetLODIndex());
-					bFoundLOD = true;
-					break;
-				}
-
-				MinLODFound = FMath::Min<int32>(MinLODFound, Mesh.GetLODIndex());
-			}
-			// If no LOD was found matching the screen size, use the lowest in the array instead of LOD 0, to handle non-zero MinLOD
-			if (!bFoundLOD)
-			{
-				LODToRender.SetLOD(MinLODFound);
-			}
+			LODToRender.SetLOD(ComputeLODForFootprintSq(StaticMeshRelevances, OutScreenRadiusSquared, CurFirstLODIdx, ScreenSizeScale));
 		}
 		LODToRender.ClampToFirstLOD(CurFirstLODIdx);
 	}
 	return LODToRender;
+}
+
+int32 ComputeLODForFootprintSq(const TArray<class FStaticMeshBatchRelevance>& StaticMeshRelevances, float ScreenRadiusSquared, int8 CurFirstLODIdx, float ScreenSizeScale)
+{
+	const int32 NumMeshes = StaticMeshRelevances.Num();
+	if (NumMeshes == 0)
+	{
+		return (int32)CurFirstLODIdx;
+	}
+	int32 MinLODFound = INT_MAX;
+	int32 SelectedLOD = 0;
+	bool bFoundLOD = false;
+	for (int32 MeshIndex = NumMeshes - 1; MeshIndex >= 0; --MeshIndex)
+	{
+		const FStaticMeshBatchRelevance& Mesh = StaticMeshRelevances[MeshIndex];
+		const float MeshScreenSize = Mesh.ScreenSize * ScreenSizeScale;
+		// We skip overlay material meshes as they always use base mesh LOD
+		if (FMath::Square(MeshScreenSize * 0.5f) >= ScreenRadiusSquared && !Mesh.bOverlayMaterial)
+		{
+			SelectedLOD = Mesh.GetLODIndex();
+			bFoundLOD = true;
+			break;
+		}
+		MinLODFound = FMath::Min<int32>(MinLODFound, Mesh.GetLODIndex());
+	}
+	// If no LOD was found matching the screen size, use the lowest in the array instead of LOD 0, to handle non-zero MinLOD
+	if (!bFoundLOD)
+	{
+		SelectedLOD = MinLODFound;
+	}
+	return FMath::Max<int32>(SelectedLOD, (int32)CurFirstLODIdx);
 }
 
 FLODMask ComputeLODForMeshes(const TArray<class FStaticMeshBatchRelevance>& StaticMeshRelevances, const FSceneView& View, const FVector4& BoundsOrigin, float BoundsSphereRadius, float InstanceSphereRadius, int32 ForcedLODLevel, float& OutScreenRadiusSquared, int8 CurFirstLODIdx, float ScreenSizeScale)
@@ -1175,18 +1191,49 @@ FLODMask ComputeLODForMeshes(const TArray<class FStaticMeshBatchRelevance>& Stat
 	// todo: InstanceSphereRadius isn't enough. Need to take into account maximum and minimum instance scale.
 	const FSceneView& LODView = GetLODView(View);
 	const FVector CameraPosition = LODView.ViewMatrices.GetViewOrigin();
-	const FVector BoundsOriginToCamera = CameraPosition - BoundsOrigin;
-	const float Distance = BoundsOriginToCamera.Length();
-	const FVector BoundsOriginToCameraNorm = BoundsOriginToCamera / Distance;
 	const float AdjustedBoundsSphereRadius = FMath::Max(BoundsSphereRadius - InstanceSphereRadius, 0.f);
-	const FVector FarInstanceOrigin = BoundsOrigin - AdjustedBoundsSphereRadius * BoundsOriginToCameraNorm;
-	const FVector NearInstanceOrigin = (Distance <= AdjustedBoundsSphereRadius) ? CameraPosition : (FVector)BoundsOrigin + AdjustedBoundsSphereRadius * BoundsOriginToCameraNorm;
 
-	FLODMask MaxLod = ComputeLODForMeshes(StaticMeshRelevances, View, FarInstanceOrigin, InstanceSphereRadius, -1, OutScreenRadiusSquared, CurFirstLODIdx, ScreenSizeScale, false);
-	FLODMask MinLod = ComputeLODForMeshes(StaticMeshRelevances, View, NearInstanceOrigin, InstanceSphereRadius, -1, OutScreenRadiusSquared, CurFirstLODIdx, ScreenSizeScale, false);
+	const bool bDitheredLODTransition = StaticMeshRelevances.Num() > 0 && StaticMeshRelevances[0].bDitheredLODTransition;
+
+	auto AccumOriginDistances = [&](const FVector& Origin, float& InOutMinDist, float& InOutMaxDist)
+	{
+		const float D = (Origin - BoundsOrigin).Length();
+		InOutMinDist = FMath::Min(InOutMinDist, D - AdjustedBoundsSphereRadius);
+		InOutMaxDist = FMath::Max(InOutMaxDist, D + AdjustedBoundsSphereRadius);
+	};
+
+	float MinDist = (float)UE_BIG_NUMBER;
+	float MaxDist = 0.0f;
+	AccumOriginDistances(CameraPosition, MinDist, MaxDist);
+	if (bDitheredLODTransition)
+	{
+		AccumOriginDistances(View.GetTemporalLODOrigin(0), MinDist, MaxDist);
+		AccumOriginDistances(View.GetTemporalLODOrigin(1), MinDist, MaxDist);
+	}
+	MinDist = FMath::Max(MinDist, 1.0f);
+	MaxDist = FMath::Max(MaxDist, MinDist);
+
+	if (bDitheredLODTransition)
+	{
+		MaxDist += GetInstanceCullingLODRandomRange();
+	}
+
+	const FVector ToPrimNorm = ((FVector)BoundsOrigin - CameraPosition).GetSafeNormal(UE_SMALL_NUMBER, FVector(0.0, 0.0, 1.0));
+	const FVector VirtualNearOrigin = CameraPosition + ToPrimNorm * MinDist;
+	const FVector VirtualFarOrigin  = CameraPosition + ToPrimNorm * MaxDist;
+
+	const FLODMask NearLod = ComputeLODForMeshes(StaticMeshRelevances, View, VirtualNearOrigin, InstanceSphereRadius, -1, OutScreenRadiusSquared, CurFirstLODIdx, ScreenSizeScale, false);
+	const FLODMask FarLod  = ComputeLODForMeshes(StaticMeshRelevances, View, VirtualFarOrigin,  InstanceSphereRadius, -1, OutScreenRadiusSquared, CurFirstLODIdx, ScreenSizeScale, false);
+
+	int32 LODLo = FMath::Min((int32)NearLod.LODIndex0, (int32)FarLod.LODIndex0);
+	int32 LODHi = FMath::Max((int32)NearLod.LODIndex0, (int32)FarLod.LODIndex0);
+
+	LODLo = FMath::Max(LODLo, (int32)CurFirstLODIdx);
+	LODHi = FMath::Min(LODHi, FMath::Max(0, StaticMeshRelevances.Num() - 1));
+	LODHi = FMath::Max(LODHi, LODLo);
 
 	FLODMask Result;
-	Result.SetLODRange(MinLod.LODIndex0, MaxLod.LODIndex0);
+	Result.SetLODRange(LODLo, LODHi);
 	return Result;
 }
 

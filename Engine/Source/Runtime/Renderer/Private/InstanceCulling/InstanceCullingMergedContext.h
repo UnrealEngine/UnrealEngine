@@ -51,7 +51,7 @@ public:
 	TArray<FRHIDrawIndexedIndirectParameters, SceneRenderingAllocator> IndirectArgs;
 	TArray<FUintVector2, SceneRenderingAllocator> DrawCommandDescs;
 	TArray<FInstanceCullingContext::FPayloadData, SceneRenderingAllocator> PayloadData;
-	TArray<uint32, SceneRenderingAllocator> InstanceIdOffsets;
+	TArray<FUintVector2, SceneRenderingAllocator> InstanceIdOffsets;
 	// Mobile UBO path: one entry per unique primitive
 	TArray<FInstanceCullingContext::FUniquePrimitiveInfo, SceneRenderingAllocator> UniquePrimitives;
 	TArray<FInstanceCullingContext::FCompactionData, SceneRenderingAllocator> DrawCommandCompactionData;

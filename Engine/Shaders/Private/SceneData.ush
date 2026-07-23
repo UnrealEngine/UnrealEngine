@@ -1261,14 +1261,15 @@ struct FSceneDataIntermediates
 	uint InstanceId;
 	uint ViewIndex;
 	uint CullingFlags;
-	// Index from which we load the instance info, needed for the 
 	uint InstanceIdLoadIndex;
+	uint IndirectArgIndex;
 	FInstanceSceneData InstanceData;
 	FPrimitiveSceneData Primitive;
 };
 
 // Instance culling flags
-#define INSTANCE_CULLING_FLAG_EVALUATE_WPO (1u << 0u)
+#define INSTANCE_CULLING_FLAG_EVALUATE_WPO   (1u << 0u)
+#define INSTANCE_CULLING_FLAG_LOD_TRANSITION (1u << 1u)
 
 #define INSTANCE_CULLING_FLAGS_DEFAULT (INSTANCE_CULLING_FLAG_EVALUATE_WPO)
 
@@ -1332,14 +1333,16 @@ FInstanceSceneData GetInstanceSceneDataUnchecked(uint InstanceId)
 }
 
 /**
- * Load scene data once given the inputs require.
- * InstanceIdOffset - supplied as a vertex stream with 0 instance step rate (constant for all instances)
- * DrawInstanceId - the instance ID (SV_InstanceID) in the current draw
+ * Load scene data once given the inputs required.
+ * InstanceIdOffset   - .x of the per-draw 0-step-rate vertex stream; offset into InstanceCulling.InstanceIdsBuffer
+ * IndirectArgIndex   - .y of the per-draw 0-step-rate vertex stream; index into InstanceCulling.DrawCommandDescs
+ * DrawInstanceId     - the instance ID (SV_InstanceID) in the current draw
  */
 #if VF_USE_PRIMITIVE_SCENE_DATA
-FSceneDataIntermediates GetSceneDataIntermediates(uint InstanceIdOffset, uint DrawInstanceId)
+FSceneDataIntermediates GetSceneDataIntermediates(uint InstanceIdOffset, uint IndirectArgIndex, uint DrawInstanceId)
 {
 	FSceneDataIntermediates Intermediates = (FSceneDataIntermediates)0;
+	Intermediates.IndirectArgIndex = IndirectArgIndex;
 #if SHADER_USES_PRIMITIVE_UBO
 	Intermediates = GetSceneDataIntermediatesUBO(DrawInstanceId);
 #else

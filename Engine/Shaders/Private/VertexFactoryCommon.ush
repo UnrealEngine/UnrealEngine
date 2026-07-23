@@ -34,29 +34,33 @@
 			uint DrawInstanceId : SV_InstanceID;
 
 		#define VF_GPUSCENE_GET_INTERMEDIATES(VFInput) \
-			GetSceneDataIntermediates(0u, VFInput.DrawInstanceId)
+			GetSceneDataIntermediates(0u, 0u, VFInput.DrawInstanceId)
 	#else
+		// .x = InstanceIdOffset (offset into InstanceCulling.InstanceIdsBuffer for this draw)
+		// .y = IndirectArgIndex (used by the VS to look up FDrawCommandDesc — see SceneData.ush)
 		#define VF_GPUSCENE_DECLARE_INPUT_BLOCK(Attr0) \
-			uint InstanceIdOffset : ATTRIBUTE##Attr0; \
+			uint2 InstanceIdOffsetAndArgIndex : ATTRIBUTE##Attr0; \
 			uint DrawInstanceId : SV_InstanceID;
 
 		#define VF_GPUSCENE_GET_INTERMEDIATES(VFInput) \
-			GetSceneDataIntermediates(VFInput.InstanceIdOffset, VFInput.DrawInstanceId)
+			GetSceneDataIntermediates(VFInput.InstanceIdOffsetAndArgIndex.x, VFInput.InstanceIdOffsetAndArgIndex.y, VFInput.DrawInstanceId)
 	#endif //SHADER_USES_PRIMITIVE_UBO
-	
+
 	#define VF_GPUSCENE_GET_LIGHTMAP_UV_SCALE_BIAS(VFInput, LightmapDataIndex) \
 		GetLightmapData(LightmapDataIndex, VFInput.DrawInstanceId).LightMapCoordinateScaleBias
-	
+
 	#define VF_GPUSCENE_GET_SHADOWMAP_UV_SCALE_BIAS(VFInput, LightmapDataIndex) \
 		GetLightmapData(LightmapDataIndex, VFInput.DrawInstanceId).ShadowMapCoordinateScaleBias
 
+	// _InstanceId_ here is an absolute instance index; we don't have a real IndirectArgIndex
+	// in the dynamic / RT path so we leave .y = 0 (DrawCommandDescs[0] is the safe default).
 	#define VF_GPUSCENE_SET_INPUT_FOR_RT(_VFInputOut_, _InstanceId_, _DrawInstanceId_) \
-		_VFInputOut_.InstanceIdOffset = _InstanceId_ - _DrawInstanceId_; \
+		_VFInputOut_.InstanceIdOffsetAndArgIndex = uint2(_InstanceId_ - _DrawInstanceId_, 0u); \
 		_VFInputOut_.DrawInstanceId = _DrawInstanceId_;
 
 	// GPUCULL_TODO: Makes use of DynamicDraw workaround, should instead refactor VF interfaces and provide the instance ID data directly.
 	#define VF_GPUSCENE_SET_INPUT_FOR_HAIR(_VFInputOut_, _PrimitiveId_, _DrawInstanceId_) \
-		_VFInputOut_.InstanceIdOffset = (_PrimitiveId_) | VF_TREAT_INSTANCE_ID_OFFSET_AS_PRIMITIVE_ID_FLAG;	\
+		_VFInputOut_.InstanceIdOffsetAndArgIndex = uint2((_PrimitiveId_) | VF_TREAT_INSTANCE_ID_OFFSET_AS_PRIMITIVE_ID_FLAG, 0u); \
 		_VFInputOut_.DrawInstanceId = _DrawInstanceId_;
 
 	#define VF_INSTANCED_STEREO_DECLARE_INPUT_BLOCK()

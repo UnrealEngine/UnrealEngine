@@ -17,6 +17,7 @@ struct FDrawCommandDesc
 {
 	bool bMaterialUsesWorldPositionOffset;
 	bool bMaterialAlwaysEvaluatesWorldPositionOffset;
+	bool bMaterialUsesDitheredLODTransition;
 	uint MeshLODIndex;
 	float MinScreenSize;
 	float MaxScreenSize;
@@ -26,12 +27,13 @@ struct FDrawCommandDesc
 FDrawCommandDesc UnpackDrawCommandDesc(uint2 PackedData)
 {
 	FDrawCommandDesc Desc;
-	Desc.bMaterialUsesWorldPositionOffset = (PackedData.x & 1U) != 0;
-	Desc.bMaterialAlwaysEvaluatesWorldPositionOffset = ((PackedData.x >> 1U) & 1U) != 0;
-	Desc.MeshLODIndex = (PackedData.x >> 2U) & 0xFU;
-	Desc.MinScreenSize = (float)((PackedData.x >> 6U) & 0x1FFFU) / (float)(1 << 10);
-	Desc.MaxScreenSize = (float)((PackedData.x >> 19U) & 0x1FFFU) / (float)(1 << 10);
-	Desc.DynamicMeshBoundsIndex = int(PackedData.y);
+	Desc.bMaterialUsesWorldPositionOffset             = ((PackedData.x >> DRAW_CMD_DESC_WPO_BIT) & 1U) != 0;
+	Desc.bMaterialAlwaysEvaluatesWorldPositionOffset  = ((PackedData.x >> DRAW_CMD_DESC_ALWAYS_WPO_BIT) & 1U) != 0;
+	Desc.bMaterialUsesDitheredLODTransition           = ((PackedData.x >> DRAW_CMD_DESC_DITHER_LOD_BIT) & 1U) != 0;
+	Desc.MeshLODIndex                                 = (PackedData.x >> DRAW_CMD_DESC_LODINDEX_SHIFT) & DRAW_CMD_DESC_MASK(DRAW_CMD_DESC_LODINDEX_BITS);
+	Desc.MinScreenSize                                = (float)((PackedData.x >> DRAW_CMD_DESC_MINSS_SHIFT) & DRAW_CMD_DESC_MASK(DRAW_CMD_DESC_MINSS_BITS)) / (float)(1U << DRAW_CMD_DESC_SCREENSIZE_FRAC_SHIFT);
+	Desc.MaxScreenSize                                = (float)((PackedData.x >> DRAW_CMD_DESC_MAXSS_SHIFT) & DRAW_CMD_DESC_MASK(DRAW_CMD_DESC_MAXSS_BITS)) / (float)(1U << DRAW_CMD_DESC_SCREENSIZE_FRAC_SHIFT);
+	Desc.DynamicMeshBoundsIndex                       = int(PackedData.y);
 	return Desc;
 }
 

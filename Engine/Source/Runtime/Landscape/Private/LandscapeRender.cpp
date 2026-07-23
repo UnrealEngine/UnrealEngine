@@ -3746,7 +3746,7 @@ void FLandscapeVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStre
 	if (StaticType.SupportsGPUScene(GMaxRHIFeatureLevel) 
 		&& !PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 	{
-		Elements.Add(FVertexElement(1, 0, VET_UInt, 1, sizeof(uint32), true));
+		Elements.Add(InstanceCullingVertexElement(1, 1, InstanceCullingVertexElementStride));
 	}
 }
 

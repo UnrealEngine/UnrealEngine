@@ -84,6 +84,11 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 		}
 	}
 
+	if (MaterialResource.IsDitheredLODTransition() && MeshBatch.bDitheredLODTransition)
+	{
+		SharedFlags |= EFVisibleMeshDrawCommandFlags::MaterialUsesDitheredLODTransition;
+	}
+
 	SharedMeshDrawCommand.SetStencilRef(DrawRenderState.GetStencilRef());
 	SharedMeshDrawCommand.PrimitiveType = (EPrimitiveType)MeshBatch.Type;
 

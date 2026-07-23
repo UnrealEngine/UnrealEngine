@@ -68,6 +68,7 @@ FPrimitiveMaterialPropertyDescriptor FPrimitiveComponentHelper::GetUsedMaterialP
 
 			Result.bAnyMaterialHasPerInstanceRandom = Result.bAnyMaterialHasPerInstanceRandom || CachedMaterialData.bHasPerInstanceRandom;
 			Result.bAnyMaterialHasPerInstanceCustomData = Result.bAnyMaterialHasPerInstanceCustomData || CachedMaterialData.bHasPerInstanceCustomData;
+			Result.bAnyMaterialHasDitheredLODTransition = Result.bAnyMaterialHasDitheredLODTransition || MaterialInterface->IsDitheredLODTransition();
 		}
 	}
 

@@ -25,6 +25,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FInstanceCullingGlobalUniforms, RENDERER_AP
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PageInfoBuffer)
 	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, BatchedPrimitiveData)
 	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, BatchedInstanceData)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint2>, DrawCommandDescs)
 	SHADER_PARAMETER(uint32, BufferCapacity)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -36,6 +37,7 @@ struct alignas(SHADER_PARAMETER_STRUCT_ALIGNMENT) FInstanceCullingGlobalUniforms
 	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* PageInfoBuffer = nullptr;
 	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* BatchedPrimitiveData = nullptr;
 	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* BatchedInstanceData = nullptr;
+	alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) FRHIShaderResourceView* DrawCommandDescs = nullptr;
 	uint32 BufferCapacity = 0;
 };
 
@@ -351,7 +353,7 @@ public:
 	TArray<FUintVector2, SceneRenderingAllocator> DrawCommandDescs;
 	TArray<FPayloadData, SceneRenderingAllocator> PayloadData;
 	TArray<FUniquePrimitiveInfo, SceneRenderingAllocator> UniquePrimitives;
-	TArray<uint32, SceneRenderingAllocator> InstanceIdOffsets;
+	TArray<FUintVector2, SceneRenderingAllocator> InstanceIdOffsets;
 
 	TArray<FCompactionData, SceneRenderingAllocator> DrawCommandCompactionData;
 	TArray<uint32, SceneRenderingAllocator> CompactionBlockDataIndices;

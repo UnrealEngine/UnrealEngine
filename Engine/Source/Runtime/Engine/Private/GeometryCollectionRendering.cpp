@@ -103,11 +103,11 @@ void FGeometryCollectionVertexFactory::GetPSOPrecacheVertexFetchElements(EVertex
 	{
 		if (VertexInputStreamType == EVertexInputStreamType::Default)
 		{
-			Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 13, 0, true));
+			Elements.Add(InstanceCullingVertexElement(StreamIndex++, 13, 0));
 		}
 		else
 		{
-			Elements.Add(FVertexElement(StreamIndex++, 0, VET_UInt, 1, 0, true));
+			Elements.Add(InstanceCullingVertexElement(StreamIndex++, 1, 0));
 		}
 	}
 

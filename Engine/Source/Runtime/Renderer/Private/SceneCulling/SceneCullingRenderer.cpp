@@ -400,8 +400,24 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 	const float MaxDrawDistSquared = bHasMinMaxDist ? FMath::Square(CullingInfo.MaxInstanceDrawDistance * GetCachedScalabilityCVars().ViewDistanceScale) : std::numeric_limits<float>::max();
 
 	const bool bUseExplicit = SceneCullingRenderer.bUseExplicitBounds && CullingInfo.Items[0].ExplicitBounds.Min.X < CullingInfo.Items[0].ExplicitBounds.Max.X;
-	float NearDist = std::numeric_limits<float>::max();
-	float FarDist  = 0.0f;
+	float FarDist = 0.0f;
+
+	// Conservative projection-adjusted squared-distance extremes used to derive the emitted LOD RANGE.
+	// For a dithered primitive we evaluate against BOTH temporal LOD origins as well as the current one, so
+	// the range conservatively includes every LOD the per-instance dither (which fades between the two
+	// temporal samples) can reference. The per-instance cull in BuildInstanceDrawCommands.usf then collapses
+	// each instance to its actual two LODs, so this range only needs to be a correct conservative SUPERSET.
+	const bool bDitheredLODTransition = PrimitiveSceneInfo->StaticMeshRelevances.Num() > 0 && PrimitiveSceneInfo->StaticMeshRelevances[0].bDitheredLODTransition;
+	const FVector LODOrigins[3] =
+	{
+		ViewOriginForLOD,
+		bDitheredLODTransition ? View.GetTemporalLODOrigin(0) : ViewOriginForLOD,
+		bDitheredLODTransition ? View.GetTemporalLODOrigin(1) : ViewOriginForLOD,
+	};
+	const int32 NumLODOrigins = bDitheredLODTransition ? 3 : 1;
+	float GlobalMinDistSq = std::numeric_limits<float>::max();
+	float GlobalMaxDistSq = 0.0f;
+
 	for (int32 ItemIndex = 0; ItemIndex < CullingInfo.Items.Num(); ++ItemIndex)
 	{
 		const auto& Item = CullingInfo.Items[ItemIndex];
@@ -444,8 +460,20 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 
 			HashGroupMinMaxFootprints[CullingInfo.HashGroupLODOffset + ItemIndex] = Footprint;
 
-			NearDist = FMath::Min(NearDist, MinDistance);
-			FarDist  = FMath::Max(FarDist,  MaxDistance);
+			FarDist = FMath::Max(FarDist, MaxDistance);
+
+			// Distance extremes used to derive the emitted LOD range. Seed from the current origin (computed
+			// above), then fold in the temporal origins (dither only).
+			GlobalMinDistSq = FMath::Min(GlobalMinDistSq, MinDistanceSquared);
+			GlobalMaxDistSq = FMath::Max(GlobalMaxDistSq, FMath::Square(MaxDistance));
+			for (int32 OriginIndex = 1; OriginIndex < NumLODOrigins; ++OriginIndex)
+			{
+				const float OriginMinDistSq = FMath::Max(1.0f, (float)ComputeSquaredDistanceFromBoxToPoint(CullCenter - CullExtent, CullCenter + CullExtent, LODOrigins[OriginIndex]));
+				const float OriginMinDist = FMath::Sqrt(OriginMinDistSq);
+				const float OriginMaxDist = OriginMinDist + CullBaseRadius * 2.0f;
+				GlobalMinDistSq = FMath::Min(GlobalMinDistSq, FMath::Square(OriginMinDist));
+				GlobalMaxDistSq = FMath::Max(GlobalMaxDistSq, FMath::Square(OriginMaxDist));
+			}
 		}
 	}
 
@@ -455,18 +483,31 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 		return FLODMask();
 	}
 
-	// TODO: This does not support the dithered LOD transition because that needs to take into account both potential origins to figure out the conservative min/max footprint.
-	// TODO: Refactor the LOD compute functions to be more modular and pass footprint directly.
-	const FVector ToPrimNorm = (PrimitiveBounds.Origin - ViewOriginForLOD).GetSafeNormal(UE_SMALL_NUMBER, /*return arbitrary direction since it is only used to compute a distance in the end. */ FVector(0.0, 0.0, 1.0));
-	const FVector VirtualNearOrigin = ViewOriginForLOD + ToPrimNorm * NearDist;
-	const FVector VirtualFarOrigin  = ViewOriginForLOD + ToPrimNorm * FarDist;
+	int32 LODLo;
+	int32 LODHi;
+	if (ForcedLODLevel >= 0)
+	{
+		LODLo = ForcedLODLevel;
+		LODHi = ForcedLODLevel;
+	}
+	else
+	{
+		const float FineRadiusSq   = ComputeScreenRadiusSquaredForDistSqr(InstanceSphereRadius, GlobalMinDistSq, ProjMatrix);
+		const float CoarseRadiusSq = ComputeScreenRadiusSquaredForDistSqr(InstanceSphereRadius, GlobalMaxDistSq, ProjMatrix);
+		LODLo = ComputeLODForFootprintSq(PrimitiveSceneInfo->StaticMeshRelevances, FineRadiusSq,   (int8)DesiredLODLevel.LOD, LODScale);
+		LODHi = ComputeLODForFootprintSq(PrimitiveSceneInfo->StaticMeshRelevances, CoarseRadiusSq, (int8)DesiredLODLevel.LOD, LODScale);
+		if (LODLo > LODHi)
+		{
+			Swap(LODLo, LODHi);
+		}
+	}
 
-	// Compute LOD at each virtual origin and combine into a range covering all visible cells.
-	float MeshScreenSizeSquared = 0.0f;
-	const FLODMask MinLod = ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, VirtualNearOrigin, InstanceSphereRadius, ForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, LODScale);
-	const FLODMask MaxLod = ComputeLODForMeshes(PrimitiveSceneInfo->StaticMeshRelevances, View, VirtualFarOrigin,  InstanceSphereRadius, ForcedLODLevel, MeshScreenSizeSquared, DesiredLODLevel.LOD, LODScale);
+	LODLo = FMath::Max(LODLo, (int32)DesiredLODLevel.LOD);
+	LODHi = FMath::Min(LODHi, FMath::Max(0, PrimitiveSceneInfo->StaticMeshRelevances.Num() - 1));
+	LODHi = FMath::Max(LODHi, LODLo);
+
 	FLODMask Result;
-	Result.SetLODRange(MinLod.LODIndex0, MaxLod.LODIndex0);
+	Result.SetLODRange(LODLo, LODHi);
 
 	return Result;
 }

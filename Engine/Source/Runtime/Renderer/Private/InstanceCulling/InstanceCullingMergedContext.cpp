@@ -87,7 +87,12 @@ void FInstanceCullingMergedContext::MergeBatches()
 		// InstanceIdOffsets.Append(InstanceCullingContext.InstanceIdOffsets);
 		for (int32 Index = 0; Index < InstanceCullingContext.InstanceIdOffsets.Num(); ++Index)
 		{
-			InstanceIdOffsets[BatchInfo.IndirectArgsOffset + Index] = InstanceCullingContext.InstanceIdOffsets[Index] + InstanceIdBufferOffset;
+			// .x = InstanceIdsBuffer offset (shifted by the merged-batch offset)
+			// .y = IndirectArgIndex (rebased to absolute, post-merge)
+			const FUintVector2 SrcEntry = InstanceCullingContext.InstanceIdOffsets[Index];
+			InstanceIdOffsets[BatchInfo.IndirectArgsOffset + Index] = FUintVector2(
+				SrcEntry.X + InstanceIdBufferOffset,
+				SrcEntry.Y + BatchInfo.IndirectArgsOffset);
 		}
 
 		UniquePrimitives.Append(InstanceCullingContext.UniquePrimitives);

@@ -27,6 +27,7 @@ FRendererViewDataManager::FRendererViewDataManager(FRDGBuilder& GraphBuilder, co
 		PersistentIdToIndexMapRDG = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCullingManager.PersistentIdToIndexMap"), MoveTemp(PersistentIdToIndexMap));
 	}
 	CullingShaderParameters.InViews = nullptr;
+	CullingShaderParameters.ViewTemporalLODData = nullptr;
 	CullingShaderParameters.NumCullingViews = 0;
 
 	// Create a deferred buffer and flush when all views are registered. This doesn't work when immediate mode is used, and in that case we need to re-upload partial buffers when the buffer is requested
@@ -34,6 +35,8 @@ FRendererViewDataManager::FRendererViewDataManager(FRDGBuilder& GraphBuilder, co
 	{
 		CullingViewsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("ViewData.CullingViews"), [this]() -> TArray<Nanite::FPackedView>& { return CullingViews; });
 		CullingShaderParameters.InViews = GraphBuilder.CreateSRV(CullingViewsRDG);
+		ViewTemporalLODDataRDG = CreateStructuredBuffer(GraphBuilder, TEXT("ViewData.ViewTemporalLODData"), [this]() -> TArray<RendererViewData::FViewTemporalLODData>& { return ViewTemporalLODData; });
+		CullingShaderParameters.ViewTemporalLODData = GraphBuilder.CreateSRV(ViewTemporalLODDataRDG);
 		CullingShaderParameters.NumCullingViews = NumSceneRendererPrimaryViews;
 	}
 	else
@@ -68,6 +71,7 @@ void FRendererViewDataManager::InitInstanceState(FRDGBuilder& GraphBuilder)
 void FRendererViewDataManager::AllocateViews(int32 NumViews)
 {
 	CullingViews.AddUninitialized(CullingViews.Num() + NumViews);
+	ViewTemporalLODData.SetNumZeroed(CullingViews.Num());
 }
 
 int32 FRendererViewDataManager::RegisterPrimaryView(const FViewInfo& ViewInfo)
@@ -85,7 +89,20 @@ int32 FRendererViewDataManager::RegisterPrimaryView(const FViewInfo& ViewInfo)
 	Params.SceneRendererPrimaryViewId = ViewInfo.SceneRendererPrimaryViewId;
 	Nanite::SetViewFrameIndex(&ViewInfo, Params);
 
-	return RegisterView(Params);
+	const int32 ViewIndex = RegisterView(Params);
+
+	if (ViewIndex < ViewTemporalLODData.Num())
+	{
+		const FVector PreViewTranslation = ViewInfo.ViewMatrices.GetPreViewTranslation();
+		RendererViewData::FViewTemporalLODData& Entry = ViewTemporalLODData[ViewIndex];
+		Entry.TranslatedWorldViewOriginZero = (FVector3f)(ViewInfo.GetTemporalLODOrigin(0) + PreViewTranslation);
+		Entry.TranslatedWorldViewOriginOne  = (FVector3f)(ViewInfo.GetTemporalLODOrigin(1) + PreViewTranslation);
+		Entry.TransitionAlpha               = ViewInfo.GetTemporalLODTransition();
+		Entry.LODRandomRange = GetInstanceCullingLODRandomRange();
+		Entry.bTemporalLODValid = 1.0f;
+	}
+
+	return ViewIndex;
 }
 
 int32 FRendererViewDataManager::RegisterView(const Nanite::FPackedViewParams& Params)
@@ -107,6 +124,10 @@ void FRendererViewDataManager::FlushRegisteredViews(FRDGBuilder& GraphBuilder)
 		{
 			CullingViewsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("ViewData.CullingViews"), MakeArrayView<const Nanite::FPackedView>(CullingViews.GetData(), LocalNumRegisteredViews));
 			CullingShaderParameters.InViews = GraphBuilder.CreateSRV(CullingViewsRDG);
+
+			ViewTemporalLODData.SetNumZeroed(LocalNumRegisteredViews, EAllowShrinking::No);
+			ViewTemporalLODDataRDG = CreateStructuredBuffer(GraphBuilder, TEXT("ViewData.ViewTemporalLODData"), MakeArrayView<const RendererViewData::FViewTemporalLODData>(ViewTemporalLODData.GetData(), LocalNumRegisteredViews));
+			CullingShaderParameters.ViewTemporalLODData = GraphBuilder.CreateSRV(ViewTemporalLODDataRDG);
 		}
 		CullingShaderParameters.NumCullingViews = LocalNumRegisteredViews;
 	}

@@ -356,7 +356,7 @@ bool FVertexFactory::AddPrimitiveIdStreamElement(EVertexInputStreamType InputStr
 		if (!PlatformGPUSceneUsesUniformBufferView(GMaxRHIShaderPlatform))
 		{
 			// When the VF is used for rendering in normal mesh passes, this vertex buffer and offset will be overridden
-			Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, 0u, VET_UInt, EVertexStreamUsage::Instancing), AttributeIndex, InputStreamType));
+			Elements.Add(AccessStreamComponent(FVertexStreamComponent(&GPrimitiveIdDummy, 0, 0, 0u, VET_UInt2, EVertexStreamUsage::Instancing), AttributeIndex, InputStreamType));
 			AddedStreamIndex = Elements.Last().StreamIndex;
 		}
 
@@ -405,11 +405,10 @@ void FVertexFactory::InitDeclaration(const FVertexDeclarationElementList& Elemen
 	}
 }
 
-void FPrimitiveIdDummyBuffer::InitRHI(FRHICommandListBase& RHICmdList) 
+void FPrimitiveIdDummyBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 {
-	// create a static vertex buffer
 	const FRHIBufferCreateDesc CreateDesc =
-		FRHIBufferCreateDesc::CreateVertex(TEXT("FPrimitiveIdDummyBuffer"), sizeof(uint32))
+		FRHIBufferCreateDesc::CreateVertex(TEXT("FPrimitiveIdDummyBuffer"), sizeof(FUintVector2))
 		.AddUsage(EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource)
 		.SetInitialState(ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
 
@@ -418,7 +417,7 @@ void FPrimitiveIdDummyBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 		VertexBufferRHI,
 		FRHIViewDesc::CreateBufferSRV()
 			.SetType(FRHIViewDesc::EBufferType::Typed)
-			.SetFormat(PF_R32_UINT));
+			.SetFormat(PF_R32G32_UINT));
 }
 
 TGlobalResource<FPrimitiveIdDummyBuffer> GPrimitiveIdDummy;
