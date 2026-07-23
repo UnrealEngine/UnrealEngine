@@ -2698,6 +2698,12 @@ void UAbilitySystemComponent::MonitoredTagChanged(const FGameplayTag Tag, int32 
 
 bool UAbilitySystemComponent::HasNetworkAuthorityToActivateTriggeredAbility(const FGameplayAbilitySpec &Spec) const
 {
+	// Replicated specs can have a null Ability (e.g. an unmapped object reference during replay playback)
+	if (!Spec.Ability)
+	{
+		return false;
+	}
+
 	bool bIsAuthority = IsOwnerActorAuthoritative();
 	bool bIsLocal = AbilityActorInfo->IsLocallyControlled();
 
