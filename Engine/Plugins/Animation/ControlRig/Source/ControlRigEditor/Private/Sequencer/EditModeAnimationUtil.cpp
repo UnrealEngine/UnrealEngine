@@ -422,11 +422,11 @@ UTransformGizmo* FDirectControl::FindGizmo() const
 	
 void FDirectControl::BindGizmo(UTransformGizmo* InGizmo)
 {
-	if (InGizmo)
-	{
-		PreInteractionHandle = InGizmo->OnPreCanInteract().AddRaw(this, &FDirectControl::OnPreCanGizmoInteract);
-		PostInteractionHandle = InGizmo->OnPostInteraction().AddRaw(this, &FDirectControl::OnGizmoPostInteract);
-	}
+	// if (InGizmo)
+	// {
+	// 	PreInteractionHandle = InGizmo->OnPreCanInteract().AddRaw(this, &FDirectControl::OnPreCanGizmoInteract);
+	// 	PostInteractionHandle = InGizmo->OnPostInteraction().AddRaw(this, &FDirectControl::OnGizmoPostInteract);
+	// }
 }
 
 void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& InDesc)
