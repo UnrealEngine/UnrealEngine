@@ -830,6 +830,31 @@ void TestCacheRecords(ICache& Cache, const ETestCacheRecordsFlags Flags)
 	}
 
 	{
+		INFO("Get Record w/ Value Policy Overriding Record SkipData");
+		FCacheRecordPolicyBuilder PolicyBuilder(ECachePolicy::Default | ECachePolicy::SkipData);
+		PolicyBuilder.AddValuePolicy(ValueId, ECachePolicy::Default);
+		PolicyBuilder.AddValuePolicy(Attachment1Id, ECachePolicy::Default);
+		PolicyBuilder.AddValuePolicy(Attachment2Id, ECachePolicy::Default);
+		PolicyBuilder.AddValuePolicy(Attachment3Id, ECachePolicy::None);
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.Get({{Name, Key, PolicyBuilder.Build(), UserData}}, BlockingOwner, [&](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithData(Response.Record, Value));
+			CHECK(HasValueWithData(Response.Record, Attachment1));
+			CHECK(HasValueWithData(Response.Record, Attachment2));
+			CHECK(HasValueWithNoData(Response.Record, Attachment3));
+			CHECK(HasValueWithNoData(Response.Record, Attachment4));
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
 		INFO("Get Missing Record");
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		Cache.Get({{Name, GetMissingKey(), ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCacheGetResponse&& Response)

@@ -713,6 +713,160 @@ TEST_CASE("DerivedData::Cache::QueryStoreFlags", "[DerivedData]")
 	}
 }
 
+TEST_CASE("DerivedData::Cache::LocalRemoteFlags", "[DerivedData]")
+{
+	const FCacheToTest CacheToTest = GENERATE(from_range(GCachesToTest, GCachesToTest + UE_ARRAY_COUNT(GCachesToTest)));
+	CAPTURE(CacheToTest.Name);
+	TUniquePtr<ICacheEx> Cache(CacheToTest.Create());
+	ICacheStoreOwner& StoreOwner = Cache->GetCacheStoreOwner();
+
+	ITestCacheStore* Local = CreateTestCacheStore(TEXT("Local"), StoreOwner,
+		ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+	ITestCacheStore* Remote = CreateTestCacheStore(TEXT("Remote"), StoreOwner,
+		ECacheStoreFlags::Remote | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+	const FValueId Id0 = FValueId::FromName("0");
+	const FValueWithId Value0(Id0, CreateTestValue(0));
+	const FCacheKey Key{FCacheBucket("Test"), FIoHash::HashBuffer(MakeMemoryView<uint8>({7, 7, 7}))};
+
+	const auto MakeRecord = [&Key, &Value0]
+	{
+		FCacheRecordBuilder RecordBuilder(Key);
+		RecordBuilder.AddValue(Value0);
+		return RecordBuilder.Build();
+	};
+
+	const auto PutRecord = [&Cache, &MakeRecord, &Key](ECachePolicy Policy)
+	{
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->Put({{{TEXTVIEW("PutRecord")}, MakeRecord(), Policy, 12345}}, Owner, [](FCachePutResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+		Owner.Wait();
+	};
+
+	const auto GetRecordStatus = [&Cache, &Key](ECachePolicy Policy)
+	{
+		FRequestOwner Owner(EPriority::Blocking);
+		EStatus Status = EStatus::Ok;
+		Cache->Get({{{TEXTVIEW("GetRecord")}, Key, Policy, 12345}}, Owner, [&Status](FCacheGetResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			Status = Response.Status;
+		});
+		Owner.Wait();
+		return Status;
+	};
+
+	const auto PutValueWithPolicy = [&Cache, &Key, &Value0](ECachePolicy Policy)
+	{
+		FRequestOwner Owner(EPriority::Blocking);
+		Cache->PutValue({{{TEXTVIEW("PutValue")}, Key, Value0, Policy, 12345}}, Owner, [](FCachePutValueResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			CHECK(Response.Status == EStatus::Ok);
+		});
+		Owner.Wait();
+	};
+
+	const auto GetValueStatus = [&Cache, &Key](ECachePolicy Policy)
+	{
+		FRequestOwner Owner(EPriority::Blocking);
+		EStatus Status = EStatus::Ok;
+		Cache->GetValue({{{TEXTVIEW("GetValue")}, Key, Policy, 12345}}, Owner, [&Status](FCacheGetValueResponse&& Response)
+		{
+			CHECK(Response.UserData == 12345);
+			Status = Response.Status;
+		});
+		Owner.Wait();
+		return Status;
+	};
+
+	SECTION("A record put restricted to Local is stored to and read from the local store only")
+	{
+		PutRecord(ECachePolicy::Local);
+
+		CHECK(Local->GetPutRequests().Num() == 1);
+		CHECK(Remote->GetTotalRequestCount() == 0);
+		CHECK_FALSE(Local->FindRecord(Key).IsEmpty());
+		CHECK(Remote->FindRecord(Key).IsEmpty());
+
+		CHECK(GetRecordStatus(ECachePolicy::Local) == EStatus::Ok);
+		CHECK(GetRecordStatus(ECachePolicy::Remote) == EStatus::Error);
+		CHECK(Remote->GetGetRequests().Num() == 1);
+	}
+
+	SECTION("A record put restricted to Remote is stored to and read from the remote store only")
+	{
+		PutRecord(ECachePolicy::Remote);
+
+		CHECK(Remote->GetPutRequests().Num() == 1);
+		CHECK(Local->GetTotalRequestCount() == 0);
+		CHECK_FALSE(Remote->FindRecord(Key).IsEmpty());
+		CHECK(Local->FindRecord(Key).IsEmpty());
+
+		CHECK(GetRecordStatus(ECachePolicy::Remote) == EStatus::Ok);
+		CHECK(GetRecordStatus(ECachePolicy::Local) == EStatus::Error);
+		CHECK(Local->GetGetRequests().Num() == 1);
+	}
+
+	SECTION("A record put with the default policy is stored to both")
+	{
+		PutRecord(ECachePolicy::Default);
+
+		CHECK(Local->GetPutRequests().Num() == 1);
+		CHECK(Remote->GetPutRequests().Num() == 1);
+		CHECK_FALSE(Local->FindRecord(Key).IsEmpty());
+		CHECK_FALSE(Remote->FindRecord(Key).IsEmpty());
+
+		CHECK(GetRecordStatus(ECachePolicy::Local) == EStatus::Ok);
+		CHECK(GetRecordStatus(ECachePolicy::Remote) == EStatus::Ok);
+	}
+
+	SECTION("A value put restricted to Local is stored to and read from the local store only")
+	{
+		PutValueWithPolicy(ECachePolicy::Local);
+
+		CHECK(Local->GetPutValueRequests().Num() == 1);
+		CHECK(Remote->GetTotalRequestCount() == 0);
+		CHECK(Local->FindValue(Key).HasData());
+		CHECK_FALSE(Remote->FindValue(Key).HasData());
+
+		CHECK(GetValueStatus(ECachePolicy::Local) == EStatus::Ok);
+		CHECK(GetValueStatus(ECachePolicy::Remote) == EStatus::Error);
+		CHECK(Remote->GetGetValueRequests().Num() == 1);
+	}
+
+	SECTION("A value put restricted to Remote is stored to and read from the remote store only")
+	{
+		PutValueWithPolicy(ECachePolicy::Remote);
+
+		CHECK(Remote->GetPutValueRequests().Num() == 1);
+		CHECK(Local->GetTotalRequestCount() == 0);
+		CHECK(Remote->FindValue(Key).HasData());
+		CHECK_FALSE(Local->FindValue(Key).HasData());
+
+		CHECK(GetValueStatus(ECachePolicy::Remote) == EStatus::Ok);
+		CHECK(GetValueStatus(ECachePolicy::Local) == EStatus::Error);
+		CHECK(Local->GetGetValueRequests().Num() == 1);
+	}
+
+	SECTION("A value put with the default policy is stored to both")
+	{
+		PutValueWithPolicy(ECachePolicy::Default);
+
+		CHECK(Local->GetPutValueRequests().Num() == 1);
+		CHECK(Remote->GetPutValueRequests().Num() == 1);
+		CHECK(Local->FindValue(Key).HasData());
+		CHECK(Remote->FindValue(Key).HasData());
+
+		CHECK(GetValueStatus(ECachePolicy::Local) == EStatus::Ok);
+		CHECK(GetValueStatus(ECachePolicy::Remote) == EStatus::Ok);
+	}
+}
+
 namespace ReplayTest
 {
 
