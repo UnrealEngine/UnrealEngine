@@ -160,7 +160,7 @@ struct SState
     size_t NumAssertDigestGeneratedCommands{0};
     size_t NumAssertUsedAssetsCommands{0};
     size_t NumAssertPersistenceSnapshotCommands{0};
-    size_t NumAssertIncrementalRebuildSetCommands{0};
+    size_t NumIncrementalCompilationCommands{0};
     size_t NumAssertFingerprintDeterminismCommands{0};
     size_t NumAssertBytecodeCommands{0};
     size_t NumAssertOrRuntimeError{0};
@@ -1719,7 +1719,7 @@ bool IsAssertMacroName(const CUTF8String& MacroName)
            MacroName == "assert_link_valid" || MacroName == "assert_roundtrip" ||
            MacroName == "assert_digest_generated" || MacroName == "assert_used_assets" ||
            MacroName == "assert_persistence_snapshot" || MacroName == "assert_exported_metadata" ||
-           MacroName == "assert_incremental_rebuild_set" || MacroName == "assert_fingerprint_determinism";
+           MacroName == "incremental_compilation" || MacroName == "assert_fingerprint_determinism";
 }
 
 void ProcessSnippetMacro(Verse::Vst::Macro& OuterMacroNode,
@@ -2916,6 +2916,46 @@ FVersePackageContainer MakeVersePackageContainer(const Verse::Vst::Package& Pack
     return PackageContainer;
 }
 
+// Adds/replaces packages declared by each vpackage(...) VST node in CumulativePackages, keyed by
+// package name. A package re-declared in a later phase replaces its prior entry; packages not mentioned
+// this phase keep their carried-forward source, and newly-seen packages are appended.
+void OverlayVPackages(const ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& VPackageNodes,
+                      ::TArray<FVersePackageContainer>& CumulativePackages)
+{
+    for (Verse::Vst::TNodeRef<Verse::Vst::Node> VPackageNode : VPackageNodes)
+    {
+        uLang::SBuildContext TempContext = {};
+        Verse::Vst::TNodeRef<Verse::Vst::Project> VstProject =
+            Verse::Vst::TNodeRef<Verse::Vst::Project>::New("IncrementalOverlayProject");
+        ProcessPackageMacro(VPackageNode->As<Verse::Vst::Macro>(), *VstProject, TempContext);
+
+        for (Verse::Vst::TNodeRef<Verse::Vst::Node> ProjectChild : VstProject->GetChildren())
+        {
+            FVersePackageContainer PkgContainer =
+                MakeVersePackageContainer(*ProjectChild.As<Verse::Vst::Package>());
+
+            int32 ExistingIdx = INDEX_NONE;
+            for (int32 Index = 0; Index < CumulativePackages.Num(); ++Index)
+            {
+                if (CumulativePackages[Index].Name == PkgContainer.Name)
+                {
+                    ExistingIdx = Index;
+                    break;
+                }
+            }
+
+            if (ExistingIdx == INDEX_NONE)
+            {
+                CumulativePackages.Add(MoveTemp(PkgContainer));
+            }
+            else
+            {
+                CumulativePackages[ExistingIdx] = MoveTemp(PkgContainer);
+            }
+        }
+    }
+}
+
 AUTORTFM_DISABLE bool CompileAssertProject(FVerseProjectContainer& ProjectContainer,
                                            const ESolIdeFlags Feature,
                                            const TCHAR* ProjectName,
@@ -2962,6 +3002,315 @@ AUTORTFM_DISABLE bool CompileAssertProject(FVerseProjectContainer& ProjectContai
     return false;
 #endif // WITH_VERSE_BPVM
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Incremental-compilation test harness (drives the incremental_compilation macro).
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Options parsed from the build_packages(...) macro.
+struct FBuildPackagesOptions
+{
+    // Simulates a cold process boot before this build dropping in-memory incremental state
+    bool bSimulateProcessRestart = false;
+};
+
+// Reads FNames from an array{"a", "b", ...} macro node's string-literal elements (order preserved)
+bool ParseStringLiteralArray(const Verse::Vst::Node& MaybeArrayMacro,
+                             const char* FieldDesc,
+                             const uLang::SBuildContext& BuildContext,
+                             const Verse::Vst::Node& ErrorLocus,
+                             ::TArray<FName>& OutNames)
+{
+    const Verse::Vst::Node* Cursor = &MaybeArrayMacro;
+    while (Cursor && !IsMacroIdentifier(*Cursor, "array") && Cursor->GetChildCount() == 1)
+    {
+        Cursor = &*Cursor->GetChildren()[0];
+    }
+    if (!Cursor || !IsMacroIdentifier(*Cursor, "array"))
+    {
+        ReportErrorAndDetailCorrectUsage(
+            uLang::CUTF8String("`%s` must be an `array{\"...\", ...}` of string literals.", FieldDesc),
+            BuildContext,
+            ErrorLocus);
+        return false;
+    }
+    const Verse::Vst::Macro& ArrayMacro = Cursor->As<Verse::Vst::Macro>();
+    // A well-formed array{...} is name + one clause; the clause children are the elements (array{} is empty).
+    if (ArrayMacro.GetChildCount() >= 2)
+    {
+        for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Elem : ArrayMacro.GetChildren()[1]->GetChildren())
+        {
+            const Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> Lit = Elem.As<Verse::Vst::StringLiteral>();
+            if (!Lit)
+            {
+                ReportErrorAndDetailCorrectUsage(
+                    uLang::CUTF8String("`%s` entries must be string literals.", FieldDesc), BuildContext, *Elem);
+                return false;
+            }
+            OutNames.Add(FULangConversionUtils::ULangStrToFName(Lit->GetSourceText()));
+        }
+    }
+    return true;
+}
+
+#if WITH_VERSE_BPVM
+const char* IncrementalOutcomeName(ISolarisModule::EPackageIncrementalOutcome Outcome)
+{
+    switch (Outcome)
+    {
+    case ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled:
+        return "WillBeCompiled";
+    case ISolarisModule::EPackageIncrementalOutcome::WillBeSkippedExternal:
+        return "WillBeSkippedExternal";
+    case ISolarisModule::EPackageIncrementalOutcome::WillBeSkippedLoaded:
+        return "WillBeSkippedLoaded";
+    case ISolarisModule::EPackageIncrementalOutcome::Ignored:
+        return "Ignored";
+    }
+    return "<unknown>";
+}
+
+// Persistent state for one incremental_compilation scope. build_packages() advances it via
+// AdvanceIncrementalPhase(); the expected_* checks read it
+struct FIncrementalScope
+{
+    // Cumulative source packages to compile. build_packages() overlays new packages onto this array
+    ::TArray<FVersePackageContainer> CumulativePackages;
+
+    // Persistent dev environment so the Compiled Package Registry survives between builds
+    TSharedRef<ISolarisIde> Ide;
+
+    // Package incremental build outcomes from when build_packages() was last called
+    ::TMap<FName, ISolarisModule::EPackageIncrementalOutcome> LastOutcomes;
+    FVerseProjectContainer LastProject;
+    int32 BuildCount = 0;
+
+    explicit FIncrementalScope(TSharedRef<ISolarisIde> InIde) : Ide(MoveTemp(InIde)) {}
+};
+
+// Runs the next phase for an incremental compilation test. Overlays PendingVPackages onto Scope.CumulativePackages and 
+// accumulates per-package outcomes in Scope.LastOutcomes and Scope.LastProject. 
+// Returns false on a hard build failure (the scope should stop).
+AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
+                                              const ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>& PendingVPackages,
+                                              const FBuildPackagesOptions& Options,
+                                              const uLang::SBuildContext& BuildContext,
+                                              const Verse::Vst::Macro& MacroNode)
+{
+    ISolarisModule& SolarisModule = ISolarisModule::Get();
+
+    if (Options.bSimulateProcessRestart)
+    {
+        SolarisModule.ResetIncrementalState();
+    }
+
+    OverlayVPackages(PendingVPackages, Scope.CumulativePackages);
+
+    const int32 BuildNumber = Scope.BuildCount + 1;
+
+    // Build a fresh project container from the cumulative source. On the cold build, release any previously-compiled
+    // packages so the first build genuinely compiles everything.
+    FVerseProjectContainer ProjectContainer;
+    for (const FVersePackageContainer& Pkg : Scope.CumulativePackages)
+    {
+        ProjectContainer.Packages.Add(Pkg);
+        if (Scope.BuildCount == 0)
+        {
+            SolarisModule.GetRuntime()->ReleasePackage(FName(Pkg.Name));
+        }
+    }
+
+    const uLang::SBuildParams BuildParams{._bGenerateDigests = true, ._bGenerateCode = true};
+    FSolIdeBuildSettings Settings;
+    Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
+    Settings.bPrintQualifiedCode = GState.bPrintQualifiedCode;
+    Settings.bVerbose = GState.bVerbose;
+    Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
+    Settings.MaxNumPersistentVars = MaxNumPersistentVars;
+
+    
+    ::TMap<FName, ISolarisModule::EPackageIncrementalOutcome> IncrementalizeOutcomes;
+    
+    TSharedRef<ISolIdeSourceProject> SourceProject = *SolarisModule.CreateProjectSource(
+        TEXT("IncrementalCompilationProject"),
+        ISolarisModule::EBuildMode::Incremental,
+        MakeIdeDiagnostics([](const FSolDiagnostic& D) { uLang::ReportSolDiagnostic(D); }),
+        &ProjectContainer);
+    Scope.Ide->SetSourceProject(SourceProject);
+
+    ISolarisModule::FIncrementalizeOutcome IterOutcome;
+    SolarisModule.IncrementalizeProjectSource(
+        SourceProject, BuildParams, ISolarisModule::EBuildMode::Incremental, &IterOutcome);
+
+    for (const ::TPair<FName, ISolarisModule::EPackageIncrementalOutcome>& Pair : IterOutcome.PackageOutcomes)
+    {
+        const ISolarisModule::EPackageIncrementalOutcome* Prior = IncrementalizeOutcomes.Find(Pair.Key);
+        if (Pair.Value == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled)
+        {
+            const bool bWasCompiledBefore =
+                (Prior && *Prior == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled);
+            IncrementalizeOutcomes.Add(Pair.Key, Pair.Value);
+        }
+        else if (!Prior)
+        {
+            IncrementalizeOutcomes.Add(Pair.Key, Pair.Value);
+        }
+    }
+
+    if (!Scope.Ide->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                            uLang::CUTF8String("`incremental_compilation` build %d BuildAll failed.",
+                                                BuildNumber)),
+            SGlitchLocus(&MacroNode));
+        return false;
+    }
+
+    Scope.LastOutcomes = MoveTemp(IncrementalizeOutcomes);
+    Scope.LastProject = MoveTemp(ProjectContainer);
+    ++Scope.BuildCount;
+    return true;
+}
+
+// Confirms which packages were compiled based on the Scope's LastOutcomes. Reports a diagnostic on mismatch.
+void CheckExpectedRebuildSet(const FIncrementalScope& Scope,
+                             const ::TArray<FName>& ExpectedNames,
+                             const uLang::SBuildContext& BuildContext,
+                             const Verse::Vst::Node& ErrorLocus)
+{
+    ::TSet<FName> ExpectedRebuildSet;
+    ExpectedRebuildSet.Append(ExpectedNames);
+
+    bool bMatched = true;
+    CUTF8StringBuilder MismatchBuilder;
+    for (const FVersePackageContainer& Pkg : Scope.LastProject.Packages)
+    {
+        const FName UEName(*Pkg.Name);
+        const ISolarisModule::EPackageIncrementalOutcome* PkgOutcome = Scope.LastOutcomes.Find(UEName);
+        const bool bExpectedRebuild = ExpectedRebuildSet.Contains(UEName);
+
+        if (!PkgOutcome)
+        {
+            bMatched = false;
+            MismatchBuilder.AppendFormat("\n  package `%s`: not in the build's outcome map",
+                                         FULangConversionUtils::FStringToULangStr(Pkg.Name).AsCString());
+            continue;
+        }
+
+        const bool bActualRebuild = (*PkgOutcome == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled);
+        if (bActualRebuild != bExpectedRebuild)
+        {
+            bMatched = false;
+            MismatchBuilder.AppendFormat("\n  package `%s`: expected %s, actual %s",
+                                         FULangConversionUtils::FStringToULangStr(Pkg.Name).AsCString(),
+                                         bExpectedRebuild ? "Compile" : "SkippedExternal",
+                                         IncrementalOutcomeName(*PkgOutcome));
+        }
+    }
+
+    if (!bMatched)
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`expected_rebuild_set` mismatch after build %d:%s",
+                                             Scope.BuildCount,
+                                             MismatchBuilder.AsCString())),
+            SGlitchLocus(&ErrorLocus));
+    }
+}
+
+// Confirms the union of the used-asset dependencies of the named package(s) against the expected asset-path set.
+// A named package absent from that build is a test-authoring error. Reports on mismatch.
+AUTORTFM_DISABLE void CheckExpectedUsedAssets(const FIncrementalScope& Scope,
+                                              const ::TArray<FName>& TargetPackages,
+                                              const ::TArray<FName>& ExpectedAssetPaths,
+                                              const uLang::SBuildContext& BuildContext,
+                                              const Verse::Vst::Node& ErrorLocus)
+{
+    ::TMap<FString, ::TArray<FName>> PackageAssetMap;
+    if (!Scope.Ide->GetUsedAssetDependencies(PackageAssetMap))
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`expected_used_assets`: failed to query used-asset dependencies.")),
+            SGlitchLocus(&ErrorLocus));
+        return;
+    }
+
+    ::TSet<FName> ActualUsedAssets;
+    for (const FName TargetPackage : TargetPackages)
+    {
+        const FString TargetName = TargetPackage.ToString();
+        const bool bInProject = Scope.LastProject.Packages.ContainsByPredicate(
+            [&TargetName](const FVersePackageContainer& Pkg) { return Pkg.Name == TargetName; });
+        if (!bInProject)
+        {
+            ++GState.NumErrors;
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                              uLang::CUTF8String("`expected_used_assets`: package `%s` was not built in this scope.",
+                                                 FULangConversionUtils::FNameToULangStr(TargetPackage).AsCString())),
+                SGlitchLocus(&ErrorLocus));
+            return;
+        }
+        if (const ::TArray<FName>* Used = PackageAssetMap.Find(TargetName))
+        {
+            for (const FName AssetPath : *Used)
+            {
+                ActualUsedAssets.Add(AssetPath);
+            }
+        }
+    }
+
+    ::TSet<FName> ExpectedSet;
+    ExpectedSet.Append(ExpectedAssetPaths);
+    bool bMatched = (ActualUsedAssets.Num() == ExpectedSet.Num());
+    if (bMatched)
+    {
+        for (const FName AssetPath : ActualUsedAssets)
+        {
+            if (!ExpectedSet.Contains(AssetPath))
+            {
+                bMatched = false;
+                break;
+            }
+        }
+    }
+
+    if (!bMatched)
+    {
+        CUTF8StringBuilder ErrorBuilder;
+        auto PrintContainer = [](const auto& Container, CUTF8StringBuilder& Builder) {
+            Builder.Append("[");
+            for (const FName AssetPath : Container)
+            {
+                Builder.AppendFormat("%s, ", FULangConversionUtils::FNameToULangStr(AssetPath).AsCString());
+            }
+            if (!Container.IsEmpty())
+            {
+                Builder.TrimEnd(' ');
+                Builder.TrimEnd(',');
+            }
+            Builder.Append("]");
+        };
+        ErrorBuilder.AppendFormat("\n\tExpected: ");
+        PrintContainer(ExpectedSet, ErrorBuilder);
+        ErrorBuilder.AppendFormat("\n\tActual: ");
+        PrintContainer(ActualUsedAssets, ErrorBuilder);
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`expected_used_assets` mismatch after build %d:%s",
+                                             Scope.BuildCount,
+                                             ErrorBuilder.AsCString())),
+            SGlitchLocus(&ErrorLocus));
+    }
+}
+#endif // WITH_VERSE_BPVM
 
 uLang::CUTF8StringView StripTrailingNewlines(const uLang::CUTF8StringView Text)
 {
@@ -4349,33 +4698,33 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         }
                     });
             }
-            else if (MacroName == "assert_incremental_rebuild_set")
+            else if (MacroName == "incremental_compilation")
             {
-                // Expected Usage:
-                // assert_incremental_rebuild_set
-                // {
-                //     # Phase 1: cold build of P0
-                //     vpackage(P0, /A, ?Scope:=InternalUser):
-                //         snippet:
-                //             Module<public> := module:
-                //                 Class<public> := class:
-                //                     FieldA<public>():void = {}
+                // Expected usage: an evolving project run through a sequence of incremental builds.
                 //
-                //     expected_rebuild_set := array{ "P0" }
+                //   incremental_compilation:
+                //       vpackage(P0, /A, ?Scope:=InternalUser): snippet: ...
+                //       build_packages{}                                  # compile the cumulative source (a phase)
+                //       expected_rebuild_set := array{ "P0" }             # assert the just-built rebuild set
+                //       expected_used_assets(array{"P0"}): array{ ... }   # assert P0's used-asset set
                 //
-                //     # define whatever new vpackage or same vpackage that needs changing
-                // 
-                //     # Phase 2: If no changes are found the second build should build nothing (null set expected)
-                //     expected_rebuild_set := array{ }
-                // }
-                const char* UsageMessage = "Invalid usage. Correct usage: `assert_incremental_rebuild_set { "
-                                           "<phase1> <phase2> ... }` where each phase is `vpackage(...): ... "
-                                           "expected_rebuild_set := array{\"P0\", ...}`. Implicit carry-over: "
-                                           "packages re-declared in a later phase override; un-mentioned "
-                                           "packages keep their prior source. Observation is BEFORE each "
-                                           "phase's BuildAll, so phase 1 = cold build (everything Compiled).";
+                //       vpackage(P0, /A, ?Scope:=InternalUser): snippet: ... # redeclare = overlay/edit
+                //       build_packages{}
+                //       expected_rebuild_set := array{ "P0" }
+                //
+                // vpackage(...) declarations accumulate; build_packages{} compiles the cumulative source as one
+                // phase (build_packages{simulate_process_restart} first simulates a cold process boot); each following expected_*
+                // asserts against the most recent build. Un-redeclared packages carry their prior source forward. One
+                // IDE lives for the whole scope so the Compiled Package Registry persists between builds -- that
+                // persistence is what makes compilation incremental.
+                const char* UsageMessage =
+                    "Invalid usage. Correct usage: `incremental_compilation { <stmt>... }` where each statement is a "
+                    "`vpackage(...)` declaration, a `build_packages{}` (or `build_packages{simulate_process_restart}`) barrier, "
+                    "`expected_rebuild_set := array{\"P0\", ...}`, or "
+                    "`expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`. Each `expected_*` asserts "
+                    "against the most recent `build_packages{}`.";
                 TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
-                ++GState.NumAssertIncrementalRebuildSetCommands;
+                ++GState.NumIncrementalCompilationCommands;
 
                 if (MacroNode.GetChildCount() != 2)
                 {
@@ -4390,360 +4739,206 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     return;
                 }
 
-                // Parse body into phases. Each phase is a run of vpackage(...) clauses
-                // (possibly zero, allowing carry-over-only phases) terminated by
-                // `expected_rebuild_set := array{...}`.
-                struct FFixturePhase
+                struct FIncrementalStep
                 {
-                    ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> VPackageNodes;
-                    ::TSet<FName> ExpectedRebuildSet;
-                    bool bRestartProcess = false;
+                    enum class EKind
+                    {
+                        Build,
+                        ExpectRebuildSet,
+                        ExpectUsedAssets
+                    };
+                    EKind Kind;
+                    ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> VPackages; // Build: vpackages to overlay this phase
+                    FBuildPackagesOptions BuildOptions;                        // Build
+                    ::TArray<FName> TargetPackages;                            // ExpectUsedAssets: package(s) to inspect
+                    ::TArray<FName> ExpectedNames; // ExpectRebuildSet: package names; ExpectUsedAssets: asset paths
+                    const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
-                ::TArray<FFixturePhase> Phases;
-                FFixturePhase CurrentPhase;
-                bool bPhaseParseError = false;
+                ::TArray<FIncrementalStep> Steps;
+                ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>> PendingVPackages;
+                bool bParseError = false;
+                bool bSawBuild = false;
 
                 for (Verse::Vst::TNodeRef<Verse::Vst::Node> Child : BodyClause->GetChildren())
                 {
-                    const Verse::Vst::Macro* AsMacro = Child->AsNullable<Verse::Vst::Macro>();
-                    if (AsMacro && IsMacroIdentifier(*Child, "vpackage"))
+                    if (IsMacroIdentifier(*Child, "vpackage"))
                     {
-                        CurrentPhase.VPackageNodes.Add(Child);
+                        PendingVPackages.Add(Child);
+                        continue;
+                    }
+
+                    if (IsMacroIdentifier(*Child, "build_packages"))
+                    {
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::Build;
+                        Step.VPackages = MoveTemp(PendingVPackages);
+                        PendingVPackages.Reset();
+                        Step.ErrorLocus = &*Child;
+
+                        const Verse::Vst::Macro& BuildMacro = Child->As<Verse::Vst::Macro>();
+                        if (BuildMacro.GetChildCount() >= 2)
+                        {
+                            for (const Verse::Vst::TNodeRef<Verse::Vst::Node>& Arg :
+                                 BuildMacro.GetClause(0)->GetChildren())
+                            {
+                                const Verse::Vst::Identifier* ArgId = Arg->AsNullable<Verse::Vst::Identifier>();
+                                if (ArgId && ArgId->GetSourceText() == "simulate_process_restart")
+                                {
+                                    Step.BuildOptions.bSimulateProcessRestart = true;
+                                    continue;
+                                }
+                                ReportErrorAndDetailCorrectUsage(
+                                    "Unknown `build_packages{...}` option; only `simulate_process_restart` is supported.",
+                                    BuildContext,
+                                    *Arg);
+                                bParseError = true;
+                                break;
+                            }
+                        }
+                        if (bParseError)
+                        {
+                            break;
+                        }
+
+                        Steps.Add(MoveTemp(Step));
+                        bSawBuild = true;
                         continue;
                     }
 
                     if (ValidateDefinition(*Child, "expected_rebuild_set"))
                     {
-                        const Verse::Vst::TNodeRef<Verse::Vst::Macro>& ArrayMacroNode =
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_rebuild_set` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Macro> RhsMacro =
                             Child->As<Verse::Vst::Definition>().GetOperandRight().As<Verse::Vst::Macro>();
-                        const Verse::Vst::TNodeRef<Verse::Vst::Node>& ArrayMacro = ArrayMacroNode->GetChildren()[0];
-                        if (!IsMacroIdentifier(*ArrayMacro, "array"))
+                        if (!RhsMacro || RhsMacro->GetChildCount() < 1)
                         {
                             ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
-                            bPhaseParseError = true;
+                            bParseError = true;
                             break;
                         }
 
-                        bool bArrayError = false;
-                        for (Verse::Vst::TNodeRef<Verse::Vst::Node> Elem : ArrayMacro->GetChildren()[1]->GetChildren())
-                        {
-                            Verse::Vst::TNodeRef<Verse::Vst::StringLiteral> Lit = Elem.As<Verse::Vst::StringLiteral>();
-                            if (!Lit)
-                            {
-                                ReportErrorAndDetailCorrectUsage(
-                                    "`expected_rebuild_set` entries must be string literals "
-                                    "naming packages.",
-                                    BuildContext,
-                                    *Elem);
-                                bArrayError = true;
-                                break;
-                            }
-                            CurrentPhase.ExpectedRebuildSet.Add(
-                                FULangConversionUtils::ULangStrToFName(Lit->GetSourceText()));
-                        }
-                        if (bArrayError)
-                        {
-                            bPhaseParseError = true;
-                            break;
-                        }
-
-                        Phases.Add(MoveTemp(CurrentPhase));
-                        CurrentPhase = FFixturePhase{};
-                        continue;
-                    }
-
-                    // The test has requested simulating restarting the editor/solaris process.
-                    // This simulates a cold boot where we might read from existing on disk caches
-                    if (ValidateDefinition(*Child, "restart_process"))
-                    {
-                        CurrentPhase.bRestartProcess = true;
-                        continue;
-                    }
-
-                    ReportErrorAndDetailCorrectUsage("Children of `assert_incremental_rebuild_set` body must be "
-                                                     "`vpackage(...)` clauses, `expected_rebuild_set := array{...}`, "
-                                                     "or `restart_process := true`.",
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::ExpectRebuildSet;
+                        Step.ErrorLocus = &*Child;
+                        if (!ParseStringLiteralArray(*RhsMacro->GetChildren()[0],
+                                                     "expected_rebuild_set",
                                                      BuildContext,
-                                                     *Child);
-                    bPhaseParseError = true;
+                                                     *Child,
+                                                     Step.ExpectedNames))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
+                    if (IsMacroIdentifier(*Child, "expected_used_assets"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_used_assets` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::Macro& ExpectedUsedAssetsMacro = Child->As<Verse::Vst::Macro>();
+                        if (ExpectedUsedAssetsMacro.GetChildCount() != 3 ||
+                            ExpectedUsedAssetsMacro.GetClause(0)->GetChildCount() < 1 ||
+                            ExpectedUsedAssetsMacro.GetClause(1)->GetChildCount() < 1)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::ExpectUsedAssets;
+                        Step.ErrorLocus = &*Child;
+                        if (!ParseStringLiteralArray(*ExpectedUsedAssetsMacro.GetClause(0)->GetChildren()[0],
+                                                     "expected_used_assets target package list",
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.TargetPackages) ||
+                            !ParseStringLiteralArray(*ExpectedUsedAssetsMacro.GetClause(1)->GetChildren()[0],
+                                                     "expected_used_assets",
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.ExpectedNames))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        if (Step.TargetPackages.IsEmpty())
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_used_assets` target must name at least one package.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
+                    ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                    bParseError = true;
                     break;
                 }
 
-                if (bPhaseParseError)
+                if (bParseError)
                 {
                     return;
                 }
-
-                if (Phases.IsEmpty())
+                if (!bSawBuild)
                 {
-                    ReportErrorAndDetailCorrectUsage("`assert_incremental_rebuild_set` needs at least one phase ending "
-                                                     "in `expected_rebuild_set := array{...}`.",
-                                                     BuildContext,
-                                                     MacroNode);
+                    ReportErrorAndDetailCorrectUsage(
+                        "`incremental_compilation` needs at least one `build_packages{}`.", BuildContext, MacroNode);
                     return;
                 }
-                if (!CurrentPhase.VPackageNodes.IsEmpty())
+                if (!PendingVPackages.IsEmpty())
                 {
-                    ReportErrorAndDetailCorrectUsage("Trailing `vpackage(...)` clauses after the last "
-                                                     "`expected_rebuild_set`. Each phase must end in "
-                                                     "`expected_rebuild_set := array{...}`.",
+                    ReportErrorAndDetailCorrectUsage("`vpackage(...)` declared after the last `build_packages{}` is "
+                                                     "never built; add a trailing `build_packages{}`.",
                                                      BuildContext,
                                                      MacroNode);
                     return;
                 }
 
 #if WITH_VERSE_BPVM
-                // Cumulative per-package source state across phases. A later phase's vpackage declaration overwrites 
-                // the earlier entry; previously defined packages carry their source forward.
-                ::TArray<FVersePackageContainer> CumulativePackages;
-                auto CumulativeFindIndex = [&CumulativePackages](const FString& Name) -> int32 {
-                    for (int32 i = 0; i < CumulativePackages.Num(); ++i)
-                    {
-                        if (CumulativePackages[i].Name == Name)
-                            return i;
-                    }
-                    return INDEX_NONE;
-                };
+                FIncrementalScope Scope(
+                    ISolarisModule::Get().MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage)));
 
-                ISolarisModule& SolarisModule = ISolarisModule::Get();
-                TSharedRef<ISolarisIde> SolarisIde =
-                    SolarisModule.MakeDevEnvironment(GetDefaultIdeConfig(ESolIdeFlags::WithAssetUsage));
-
-                auto OutcomeName = [](ISolarisModule::EPackageIncrementalOutcome O) -> const char* {
-                    switch (O)
-                    {
-                    case ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled:
-                        return "WillBeCompiled";
-                    case ISolarisModule::EPackageIncrementalOutcome::WillBeSkippedExternal:
-                        return "WillBeSkippedExternal";
-                    case ISolarisModule::EPackageIncrementalOutcome::WillBeSkippedLoaded:
-                        return "WillBeSkippedLoaded";
-                    case ISolarisModule::EPackageIncrementalOutcome::Ignored:
-                        return "Ignored";
-                    }
-                    return "<unknown>";
-                };
-
-                const uLang::SBuildParams BuildParams{._bGenerateDigests = true, ._bGenerateCode = true};
-                FSolIdeBuildSettings Settings;
-                Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
-                Settings.bPrintQualifiedCode = GState.bPrintQualifiedCode;
-                Settings.bVerbose = GState.bVerbose;
-                Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
-                Settings.MaxNumPersistentVars = MaxNumPersistentVars;
-
-                for (int32 PhaseIdx = 0; PhaseIdx < Phases.Num(); ++PhaseIdx)
+                for (const FIncrementalStep& Step : Steps)
                 {
-                    const FFixturePhase& Phase = Phases[PhaseIdx];
-
-                    // If simulating process restart, clear our internal state now
-                    if (Phase.bRestartProcess)
+                    bool bAbortScope = false;
+                    switch (Step.Kind)
                     {
-                        SolarisModule.ResetIncrementalState();
+                    case FIncrementalStep::EKind::Build:
+                        // A build failure means there is nothing coherent to assert against, so abort
+                        bAbortScope =
+                            !AdvanceIncrementalPhase(Scope, Step.VPackages, Step.BuildOptions, BuildContext, MacroNode);
+                        break;
+                    case FIncrementalStep::EKind::ExpectRebuildSet:
+                        CheckExpectedRebuildSet(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::ExpectUsedAssets:
+                        CheckExpectedUsedAssets(
+                            Scope, Step.TargetPackages, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                        break;
                     }
-
-                    // Overlay this phase's vpackages onto the cumulative set
-                    for (Verse::Vst::TNodeRef<Verse::Vst::Node> VPackageNode : Phase.VPackageNodes)
-                    {
-                        uLang::SBuildContext TempContext = {};
-                        Verse::Vst::TNodeRef<Verse::Vst::Project> VstProject =
-                            Verse::Vst::TNodeRef<Verse::Vst::Project>::New("AssertIncrementalRebuildSetProject");
-                        ProcessPackageMacro(VPackageNode->As<Macro>(), *VstProject, TempContext);
-
-                        for (Verse::Vst::TNodeRef<Verse::Vst::Node> ProjectChild : VstProject->GetChildren())
-                        {
-                            Verse::Vst::TNodeRef<Verse::Vst::Package> Package = ProjectChild.As<Verse::Vst::Package>();
-                            FVersePackageContainer PkgContainer;
-                            PkgContainer.Name = FULangConversionUtils::ULangStrToFString(Package->_Name);
-                            PkgContainer.DirPath = TEXT("/generated_in_memory/");
-                            PkgContainer.PackageType = Verse::FPackageName::GetPackageType(*PkgContainer.Name);
-                            PkgContainer.Settings.VerseScope = (EVersePackageScope)Package->_VerseScope;
-                            PkgContainer.Settings.bAllowExperimental = Package->_bAllowExperimental;
-                            PkgContainer.Settings.VersePath =
-                                FULangConversionUtils::ULangStrToFString(Package->_VersePath);
-                            if (Package->_VerseVersion)
-                            {
-                                PkgContainer.Settings.VerseVersion = *Package->_VerseVersion;
-                            }
-                            if (Package->_VniDestDir)
-                            {
-                                PkgContainer.Settings.VniDestDir =
-                                    FULangConversionUtils::ULangStrToFString(*Package->_VniDestDir);
-                            }
-                            for (const CUTF8String& Dep : Package->_DependencyPackages)
-                            {
-                                PkgContainer.Settings.DependencyPackages.Add(
-                                    FULangConversionUtils::ULangStrToFString(Dep));
-                            }
-
-                            CUTF8StringBuilder CodeBuilder;
-                            for (Verse::Vst::TNodeRef<Verse::Vst::Node> PackageChild : Package->GetChildren())
-                            {
-                                Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet =
-                                    PackageChild.As<Verse::Vst::Snippet>();
-                                FVerseSourceFile SourceFile;
-                                SourceFile.Filename =
-                                    PkgContainer.DirPath + FULangConversionUtils::ULangStrToFString(Snippet->_Path);
-                                CodeBuilder.Reset();
-                                Verse::VstAsCodeSourceAppend(Snippet, CodeBuilder);
-                                SourceFile.SetSourceCode({(uint8*)CodeBuilder.AsCString(), CodeBuilder.ByteLen()});
-                                PkgContainer.SourceFiles.Add(MoveTemp(SourceFile));
-                            }
-
-                            const int32 ExistingIdx = CumulativeFindIndex(PkgContainer.Name);
-                            if (ExistingIdx == INDEX_NONE)
-                            {
-                                CumulativePackages.Add(MoveTemp(PkgContainer));
-                            }
-                            else
-                            {
-                                CumulativePackages[ExistingIdx] = MoveTemp(PkgContainer);
-                            }
-                        }
-                    }
-
-                    // Build a fresh project container from the cumulative source state.
-                    FVerseProjectContainer ProjectContainer;
-                    for (const FVersePackageContainer& Pkg : CumulativePackages)
-                    {
-                        ProjectContainer.Packages.Add(Pkg);
-                        if (PhaseIdx == 0)
-                        {
-                            SolarisModule.GetRuntime()->ReleasePackage(FName(Pkg.Name));
-                        }
-                    }
-
-                    // Iterate IncrementalizeProjectSource + BuildAll until no new packages become dirty (a fixed-point 
-                    // in the compilation loop). Each iteration compiles the previously-dirty set. The next iteration 
-                    // can leverage the updated Compiled Package Registry to skip building new packages or not. 
-                    //
-                    // For body-only changes in packages this loop terminates after one iteration since no dependencies
-                    // will have digest fingerprint changes.
-                    // For interface changes this loop terminates in 2+ iterations as the changes propogate through 
-                    // dependency chains.
-                    ::TMap<FName, ISolarisModule::EPackageIncrementalOutcome> AccumulatedOutcomes;
-                    bool bPhaseError = false;
-                    constexpr int32 MaxFixedPointIters = 16; // deep dep chains
-                    int32 FixedPointIter = 0;
-                    for (; FixedPointIter < MaxFixedPointIters; ++FixedPointIter)
-                    {
-                        TSharedRef<ISolIdeSourceProject> SourceProject = *SolarisModule.CreateProjectSource(
-                            TEXT("AssertIncrementalRebuildSetProject"),
-                            ISolarisModule::EBuildMode::Incremental,
-                            MakeIdeDiagnostics([](const FSolDiagnostic& D) { uLang::ReportSolDiagnostic(D); }),
-                            &ProjectContainer);
-                        SolarisIde->SetSourceProject(SourceProject);
-
-                        ISolarisModule::FIncrementalizeOutcome IterOutcome;
-                        SolarisModule.IncrementalizeProjectSource(
-                            SourceProject, BuildParams, ISolarisModule::EBuildMode::Incremental, &IterOutcome);
-
-                        // A package marked Compiled in any iteration remains as Compiled. A package marked 
-                        // SkippedExternal counts as such if it was never upgraded to Compiled by a prior iteration
-                        bool bAnyNewlyDirty = false;
-                        for (const ::TPair<FName, ISolarisModule::EPackageIncrementalOutcome>& Pair :
-                             IterOutcome.PackageOutcomes)
-                        {
-                            const ISolarisModule::EPackageIncrementalOutcome* Prior =
-                                AccumulatedOutcomes.Find(Pair.Key);
-                            if (Pair.Value == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled)
-                            {
-                                const bool bWasCompiledBefore =
-                                    (Prior && *Prior == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled);
-                                AccumulatedOutcomes.Add(Pair.Key, Pair.Value);
-                                if (!bWasCompiledBefore)
-                                {
-                                    bAnyNewlyDirty = true;
-                                }
-                            }
-                            else if (!Prior)
-                            {
-                                AccumulatedOutcomes.Add(Pair.Key, Pair.Value);
-                            }
-                        }
-
-                        if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
-                        {
-                            ++GState.NumErrors;
-                            BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrToolchain_Injection,
-                                              uLang::CUTF8String("`assert_incremental_rebuild_set` phase %d "
-                                                                 "fixed-point iter %d BuildAll failed.",
-                                                                 PhaseIdx + 1,
-                                                                 FixedPointIter + 1)),
-                                SGlitchLocus(&MacroNode));
-                            bPhaseError = true;
-                            break;
-                        }
-
-                        if (!bAnyNewlyDirty)
-                        {
-                            break; // Nothing compiled, we are done.
-                        }
-                    }
-                    if (bPhaseError)
+                    if (bAbortScope)
                     {
                         break;
                     }
-                    if (FixedPointIter == MaxFixedPointIters)
-                    {
-                        ++GState.NumErrors;
-                        BuildContext._Diagnostics->AppendGlitch(
-                            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
-                                          uLang::CUTF8String("`assert_incremental_rebuild_set` phase %d hit the "
-                                                             "fixed-point iteration cap (%d) - dep graph likely "
-                                                             "deeper than expected; raise MaxFixedPointIters.",
-                                                             PhaseIdx + 1,
-                                                             MaxFixedPointIters)),
-                            SGlitchLocus(&MacroNode));
-                    }
-
-                    // Compare ACCUMULATED outcomes against this phase's expectation.
-                    // A package is "rebuilt" if it was Compiled in any iteration.
-                    bool bPhaseMatched = true;
-                    CUTF8StringBuilder MismatchBuilder;
-                    for (const FVersePackageContainer& Pkg : ProjectContainer.Packages)
-                    {
-                        const FName UEName(*Pkg.Name);
-                        const ISolarisModule::EPackageIncrementalOutcome* PkgOutcome = AccumulatedOutcomes.Find(UEName);
-                        const bool bExpectedRebuild = Phase.ExpectedRebuildSet.Contains(UEName);
-
-                        if (!PkgOutcome)
-                        {
-                            bPhaseMatched = false;
-                            MismatchBuilder.AppendFormat(
-                                "\n  package `%s`: not in any iteration's outcome map",
-                                FULangConversionUtils::FStringToULangStr(Pkg.Name).AsCString());
-                            continue;
-                        }
-
-                        const bool bActualRebuild =
-                            (*PkgOutcome == ISolarisModule::EPackageIncrementalOutcome::WillBeCompiled);
-                        if (bActualRebuild != bExpectedRebuild)
-                        {
-                            bPhaseMatched = false;
-                            MismatchBuilder.AppendFormat("\n  package `%s`: expected %s, actual %s",
-                                                         FULangConversionUtils::FStringToULangStr(Pkg.Name).AsCString(),
-                                                         bExpectedRebuild ? "Compile" : "SkippedExternal",
-                                                         OutcomeName(*PkgOutcome));
-                        }
-                    }
-
-                    if (!bPhaseMatched)
-                    {
-                        ++GState.NumErrors;
-                        BuildContext._Diagnostics->AppendGlitch(
-                            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
-                                          uLang::CUTF8String("`assert_incremental_rebuild_set` phase %d outcome "
-                                                             "mismatch (after %d fixed-point iter(s)):%s",
-                                                             PhaseIdx + 1,
-                                                             FixedPointIter + 1,
-                                                             MismatchBuilder.AsCString())),
-                            SGlitchLocus(&MacroNode));
-                    }
                 }
 #else  // !WITH_VERSE_BPVM
-                TraceLog("TRACE: %s: `assert_incremental_rebuild_set` skipped on this build "
+                TraceLog("TRACE: %s: `incremental_compilation` skipped on this build "
                          "(requires WITH_VERSE_BPVM).",
                          GState.CurrentSourceFilePath.AsCString());
 #endif // WITH_VERSE_BPVM
@@ -4832,44 +5027,14 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
 
                     for (Verse::Vst::TNodeRef<Verse::Vst::Node> ProjectChild : VstProject->GetChildren())
                     {
-                        Verse::Vst::TNodeRef<Verse::Vst::Package> Package = ProjectChild.As<Verse::Vst::Package>();
-                        FVersePackageContainer& PkgContainer = ProjectContainer.Packages.AddDefaulted_GetRef();
-                        PkgContainer.Name = FULangConversionUtils::ULangStrToFString(Package->_Name);
+                        FVersePackageContainer PkgContainer =
+                            MakeVersePackageContainer(*ProjectChild.As<Verse::Vst::Package>());
                         if (PackageNameStr.IsEmpty())
                         {
                             PackageNameStr = PkgContainer.Name;
                             PackageNameUE = FName(*PackageNameStr);
                         }
-                        PkgContainer.DirPath = TEXT("/generated_in_memory/");
-                        PkgContainer.PackageType = Verse::FPackageName::GetPackageType(*PkgContainer.Name);
-                        PkgContainer.Settings.VerseScope = (EVersePackageScope)Package->_VerseScope;
-                        PkgContainer.Settings.bAllowExperimental = Package->_bAllowExperimental;
-                        PkgContainer.Settings.VersePath = FULangConversionUtils::ULangStrToFString(Package->_VersePath);
-                        if (Package->_VerseVersion)
-                        {
-                            PkgContainer.Settings.VerseVersion = *Package->_VerseVersion;
-                        }
-                        if (Package->_VniDestDir)
-                        {
-                            PkgContainer.Settings.VniDestDir =
-                                FULangConversionUtils::ULangStrToFString(*Package->_VniDestDir);
-                        }
-                        for (const CUTF8String& Dep : Package->_DependencyPackages)
-                        {
-                            PkgContainer.Settings.DependencyPackages.Add(FULangConversionUtils::ULangStrToFString(Dep));
-                        }
-                        CUTF8StringBuilder CodeBuilder;
-                        for (Verse::Vst::TNodeRef<Verse::Vst::Node> PackageChild : Package->GetChildren())
-                        {
-                            Verse::Vst::TNodeRef<Verse::Vst::Snippet> Snippet = PackageChild.As<Verse::Vst::Snippet>();
-                            FVerseSourceFile SourceFile;
-                            SourceFile.Filename =
-                                PkgContainer.DirPath + FULangConversionUtils::ULangStrToFString(Snippet->_Path);
-                            CodeBuilder.Reset();
-                            Verse::VstAsCodeSourceAppend(Snippet, CodeBuilder);
-                            SourceFile.SetSourceCode({(uint8*)CodeBuilder.AsCString(), CodeBuilder.ByteLen()});
-                            PkgContainer.SourceFiles.Add(MoveTemp(SourceFile));
-                        }
+                        ProjectContainer.Packages.Add(MoveTemp(PkgContainer));
                     }
                 }
                 if (ProjectContainer.Packages.Num() == 0 || PackageNameUE.IsNone())
@@ -6873,7 +7038,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                       "to `stdout`. Implies `--test-disassembly`. WARNING: This can result in really long output!\n\n"
                       "--amalgamate-digests : Enables amalgamation of digests generated and tries to compile it, along "
                       "with writing the output to `stdout`. Implies `--incremental`.\n\n"
-                      "--test-fingerprints : Drives `assert_incremental_rebuild_set` and "
+                      "--test-fingerprints : Drives `incremental_compilation` and "
                       "`assert_fingerprint_determinism` macros. Performs multi-phase builds with source mutations "
                       "between, then asserts on the set of packages rebuilt vs skipped. Implies fingerprints-on / "
                       "incremental compilation.\n\n"
@@ -7079,7 +7244,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                        "  %zu assert_used_assets\n"
                        "  %zu assert_persistence_snapshot\n"
                        "  %zu assert_bytecode\n"
-                       "  %zu assert_incremental_rebuild_set\n"
+                       "  %zu incremental_compilation\n"
                        "  %zu assert_fingerprint_determinism\n"
                        "  %zu assert_success_or_runtime_error\n"
                        "  %zu packages had their digests amalgamated\n"
@@ -7098,7 +7263,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                        GState.NumAssertUsedAssetsCommands,
                        GState.NumAssertPersistenceSnapshotCommands,
                        GState.NumAssertBytecodeCommands,
-                       GState.NumAssertIncrementalRebuildSetCommands,
+                       GState.NumIncrementalCompilationCommands,
                        GState.NumAssertFingerprintDeterminismCommands,
                        GState.NumAssertOrRuntimeError,
                        GState.NumAmalgamated,
@@ -7113,7 +7278,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                      GState.NumAssertLinkErrorCommands + GState.NumAssertLinkValidCommands +
                      GState.NumAssertRoundtripCommands + GState.NumAssertDigestGeneratedCommands +
                      GState.NumAssertUsedAssetsCommands + GState.NumAssertPersistenceSnapshotCommands +
-                     GState.NumAssertBytecodeCommands + GState.NumAssertIncrementalRebuildSetCommands +
+                     GState.NumAssertBytecodeCommands + GState.NumIncrementalCompilationCommands +
                      GState.NumAssertFingerprintDeterminismCommands + GState.NumAssertOrRuntimeError) > 0;
                 if (!DidRunAnyAsserts)
                 {

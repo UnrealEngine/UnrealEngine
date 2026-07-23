@@ -6,7 +6,7 @@
 # Phase 1 = cold build - no prior fingerprint, so P0 is Compiled.
 # Phase 2 = same source - fingerprint matches, so P0 is SkippedExternal.
 
-assert_incremental_rebuild_set
+incremental_compilation
 {
     # Phase 1: cold build of P0
     vpackage(P0, /A, ?Scope:=InternalUser):
@@ -14,9 +14,10 @@ assert_incremental_rebuild_set
             Module<public> := module:
                 Class<public> := class:
                     FieldA<public>():void = {}
-
+    build_packages{}
     expected_rebuild_set := array{ "P0" }
 
     # Phase 2: no source changed; second build expected to be skipped
+    build_packages{}
     expected_rebuild_set := array{ }
 }

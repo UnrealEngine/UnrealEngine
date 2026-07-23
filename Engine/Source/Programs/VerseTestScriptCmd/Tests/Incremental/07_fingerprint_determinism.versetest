@@ -1,6 +1,6 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-# Fixture 07 — public-interface fingerprint determinism
+# Fixture 07 - public-interface fingerprint determinism
 #
 # Compiles the same input multiple times and asserts the PublicDigest text is
 # byte-identical across runs. Fingerprints (package and digest) must be stable 
