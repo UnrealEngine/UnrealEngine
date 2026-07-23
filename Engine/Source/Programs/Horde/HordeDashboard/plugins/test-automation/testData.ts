@@ -493,8 +493,13 @@ export class TestSessionDetails {
     preflightCommitId?: string;
     commandline?: string;
 
+    get session(): TestSessionResult | undefined { return this._session; }
+
+    @action
+    setSession(value?: TestSessionResult) { this._session = value; }
+
     @observable
-    session?: TestSessionResult;
+    private _session?: TestSessionResult;
 
     private _start: Date;
     private _duration: number;
@@ -1704,7 +1709,7 @@ export class TestDataHandler {
                     this.testTestData.set(testDataId, sessionDetails)
                     this.query(sessionDetails.streamId, sessionDetails.streamId !== this.stream).then(() => {
                         const session = this.getStatusStream(sessionDetails.streamId)?.tests.get(sessionDetails.test!)?.sessions.get(sessionDetails.meta!)?.history.find(s => s.testDataId === testDataId);
-                        sessionDetails.session = session;
+                        sessionDetails.setSession(session);
                     });
                     /// stop fetching if a valid object was pulled
                     break;
