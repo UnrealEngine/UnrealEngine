@@ -93,6 +93,18 @@ namespace UE::EntityFramework::Editor::Private
 		}
 	}
 
+	// Returns true if InstanceEntity currently owns a component of exactly ComponentClass. A replace puts a different class in the
+	// same key-type slot, so a key-type presence test (HasComponentOfType) isn't sufficient enough to check for removed components 
+	static bool HasComponentOfExactClass(verse::entity* InstanceEntity, UClass* ComponentClass)
+	{
+		if (!InstanceEntity || !ComponentClass)
+		{
+			return false;
+		}
+		const verse::component* Existing = InstanceEntity->GetComponentByType(ComponentClass);
+		return Existing && Existing->GetClass() == ComponentClass;
+	}
+
 	// Collects the classes of all components explicitly removed on a prefab entity instance.
 	static TSet<UClass*> CollectRemovedComponentClasses(verse::entity* InstanceEntity)
 	{
@@ -112,8 +124,9 @@ namespace UE::EntityFramework::Editor::Private
 					return true;
 				}
 
-				// The deletion override can exist alongside an add (if the removal was undone or re-added). Ignore if the component does exist
-				if (InstanceEntity->HasComponentOfType(verse::component::GetComponentKeyType(ComponentClass)))
+				// A Remove override can linger alongside an add (removal undone / re-added). Ignore only if the exact class is back;
+				// a replace puts a different class in the same key slot, which should still count as this class being removed
+				if (HasComponentOfExactClass(InstanceEntity, ComponentClass))
 				{
 					return true;
 				}
@@ -123,7 +136,30 @@ namespace UE::EntityFramework::Editor::Private
 			});
 		return RemovedClasses;
 	}
-	
+
+	// Returns true if FOverridableManager records a Remove override on InstanceEntity targeting a component of ComponentClass. Same source of
+	// truth as CollectRemovedComponentClasses; the component-side counterpart of HasRemoveOverrideForArchetype.
+	static bool HasRemoveOverrideForComponentClass(verse::entity* InstanceEntity, const UClass* ComponentClass)
+	{
+		if (!InstanceEntity || !ComponentClass)
+		{
+			return false;
+		}
+
+		bool bFound = false;
+		VisitRemoveOverrideSubObjects(InstanceEntity, [ComponentClass, &bFound](UObject* SubObject) -> bool
+			{
+				const verse::component* SubObjectComponent = Cast<verse::component>(SubObject);
+				if (SubObjectComponent && SubObjectComponent->GetClass() == ComponentClass)
+				{
+					bFound = true;
+					return false;
+				}
+				return true;
+			});
+		return bFound;
+	}
+
 	// Returns true if FOverridableManager records a Remove override on InstanceEntity targeting ArchetypeEntity. Same source of truth as
 	// CollectRemovedEntityArchetypes / the prefab-init reconcile path.
 	static bool HasRemoveOverrideForArchetype(verse::entity* InstanceEntity, const verse::entity* ArchetypeEntity)
@@ -496,6 +532,17 @@ void UPrefabRemovedItemsFactory::SetupQueries_RemovedComponentObservers(UE::Edit
 							// Ignore if the component is not part of the prefab class chain. Walks supers because a derived prefab's CDO
 							// only carries components declared on itself, inherited components live on the base class CDO.
 							if (!PrefabClassHierarchyHasComponent(PrefabCol->Prefab, ComponentClass))
+							{
+								return;
+							}
+
+							// OnRemove<FEntityComponentTag> also fires from transactions (e.g. undoing an add), so only ghost row a genuine
+							// authored removal: the instance must carry a Remove override for the class, and its exact class must not currently be present
+							const FTypedElementUObjectColumn* ParentObjCol = DataStorage.GetColumn<FTypedElementUObjectColumn>(ParentEntityRow);
+							verse::entity* InstanceEntity = ParentObjCol ? Cast<verse::entity>(ParentObjCol->Object.Get()) : nullptr;
+							const bool bExactComponentPresent = HasComponentOfExactClass(InstanceEntity, ComponentClass);
+							const bool bHasRemoveOverride = HasRemoveOverrideForComponentClass(InstanceEntity, ComponentClass);
+							if (!InstanceEntity || bExactComponentPresent || !bHasRemoveOverride)
 							{
 								return;
 							}

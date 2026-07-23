@@ -29,6 +29,7 @@
 #include "SceneGraphSubobjectEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "SSubobjectEditor.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "SVerseTagDisplayAndEditWidget.h"
 #include "SVerseTemplateDialog.h"
 #include "TagComponent.h"
@@ -664,6 +665,14 @@ namespace UE::EntityDetails
 		TArray<FSubobjectEditorTreeNodePtrType> MatchingNodes;
 		auto GatherNodeIfMatching = [DataStorage, this, &MatchingNodes](FSubobjectEditorTreeNodePtrType Node, const FSubobjectDataSubsystemContextData_TedsRow& ContextData) -> bool
 		{
+			// Skip removed-component ghost rows. A ghost shares its key type with the live component that replaced it, so
+			// matching by key type would select both the ghost and the live row for the one selected entity
+			const FSubobjectData* SubobjectData = Node.IsValid() ? Node->GetDataSource() : nullptr;
+			if (SubobjectData && UE::SceneGraphEditorUtil::IsRemovedComponentRow(*SubobjectData))
+			{
+				return true;
+			}
+
 			const TSubclassOf<verse::component> ComponentClass = UE::SceneGraphEditorUtil::GetRepresentedClass(*DataStorage, ContextData);
 			if (!ComponentClass.Get())
 			{
@@ -1264,6 +1273,9 @@ namespace UE::EntityDetails
 
 	TSharedRef<SWidget> FEntityDetailsSCSEditorUICustomization::ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const
 	{
+		// Track this editor so TEDS observer changes can refresh it
+		TrackedEditors.AddUnique(Editor);
+
 		// Helper that returns true if the Editor is showing an entity/entities. Optionally outputs the targeted entities.
 		auto RepresentsEntity = [Editor](TArray<verse::entity*, TInlineAllocator<1>>* EntitiesOut = nullptr) -> bool
 		{
@@ -1492,6 +1504,96 @@ namespace UE::EntityDetails
 				}
 				return FReply::Unhandled();
 			});
+	}
+
+	void FEntityDetailsSCSEditorUICustomization::RegisterTedsObservers()
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage || GhostRowAddedQuery != InvalidQueryHandle)
+		{
+			return;
+		}
+
+		// Removed-component ghost rows update data in PushCommands after the SubobjectEditor updates 
+		// Refresh the SubobjectEditor tree on FPrefabRemovedComponentColumn updates once data is up-to-date
+		GhostRowAddedQuery = DataStorage->RegisterQuery(
+			Select(
+				TEXT("Refresh entity subobject editor when a removed-component ghost row is added"),
+				FObserver::OnAdd<FPrefabRemovedComponentColumn>().SetExecutionMode(EExecutionMode::GameThread),
+				[this](IQueryContext&, RowHandle)
+					{
+						RequestSubobjectEditorRefresh();
+					})
+			.Where()
+				.None<FSceneGraphSubobjectComponent>() // Excludes the subobjecteditor's own display rows 
+			.Compile());
+
+		GhostRowRemovedQuery = DataStorage->RegisterQuery(
+			Select(
+				TEXT("Refresh entity subobject editor when a removed-component ghost row is removed"),
+				FObserver::OnRemove<FPrefabRemovedComponentColumn>().SetExecutionMode(EExecutionMode::GameThread),
+				[this](IQueryContext&, RowHandle)
+					{
+						RequestSubobjectEditorRefresh();
+					})
+			.Where()
+				.None<FSceneGraphSubobjectComponent>() // Excludes the subobjecteditor's own display rows 
+			.Compile());
+	}
+
+	void FEntityDetailsSCSEditorUICustomization::UnregisterTedsObservers()
+	{
+		using namespace UE::Editor::DataStorage;
+
+		// Cancel any queued refresh before anything can early-return; the one-shot ticker captures raw 'this'.
+		if (GhostRowRefreshTickerHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(GhostRowRefreshTickerHandle);
+			GhostRowRefreshTickerHandle.Reset();
+		}
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!DataStorage)
+		{
+			return;
+		}
+
+		if (GhostRowAddedQuery != InvalidQueryHandle)
+		{
+			DataStorage->UnregisterQuery(GhostRowAddedQuery);
+			GhostRowAddedQuery = InvalidQueryHandle;
+		}
+		if (GhostRowRemovedQuery != InvalidQueryHandle)
+		{
+			DataStorage->UnregisterQuery(GhostRowRemovedQuery);
+			GhostRowRemovedQuery = InvalidQueryHandle;
+		}
+	}
+
+	void FEntityDetailsSCSEditorUICustomization::RequestSubobjectEditorRefresh() const
+	{
+		if (GhostRowRefreshTickerHandle.IsValid())
+		{
+			return;
+		}
+
+		// Defer to next tick since some observers still need to finalize column data before the panel re-gathers components
+		GhostRowRefreshTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float) -> bool
+			{
+				GhostRowRefreshTickerHandle.Reset();
+				TrackedEditors.RemoveAll([](const TWeakPtr<SSubobjectEditor>& WeakEditor) { return !WeakEditor.IsValid(); });
+				for (const TWeakPtr<SSubobjectEditor>& WeakEditor : TrackedEditors)
+				{
+					if (TSharedPtr<SSubobjectEditor> PinnedEditor = WeakEditor.Pin())
+					{
+						PinnedEditor->UpdateTree();
+					}
+				}
+				return false;
+			}));
 	}
 
 	TSharedPtr<FEntityDetailsSCSEditorUICustomization> FEntityDetailsSCSEditorUICustomization::Instance;
@@ -2034,6 +2136,16 @@ namespace UE::EntityDetails
 					PanelExtensionSubsystem->RegisterPanelFactory("SCSEditor.NextToAddComponentButton", SCSEditorExtensionWidget);
 				}
 			}
+		}
+
+		// Register/unregister TEDS observers for the customization class
+		if (bEnable)
+		{
+			FEntityDetailsSCSEditorUICustomization::GetInstance()->RegisterTedsObservers();
+		}
+		else
+		{
+			FEntityDetailsSCSEditorUICustomization::GetInstance()->UnregisterTedsObservers();
 		}
 
 		if (FLevelEditorModule* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))

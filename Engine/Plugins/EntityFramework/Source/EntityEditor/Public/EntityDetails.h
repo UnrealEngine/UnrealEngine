@@ -5,6 +5,8 @@
 #include "EditorUndoClient.h"
 #include "IDetailCustomization.h"
 #include "ISCSEditorUICustomization.h"
+#include "DataStorage/Handles.h"
+#include "Containers/Ticker.h"
 
 #include "EntityDetails.generated.h"
 
@@ -92,6 +94,10 @@ namespace UE::EntityDetails
 		UE_API virtual bool SupportsTreeViewOverlay(const SSubobjectEditor& SubobjectEditor) const override;
 		UE_API virtual TSharedRef<SWidget> ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const override;
 		UE_API virtual bool OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const override;
+
+		/** Registers/unregisters the TEDS observers that refresh subobject editors on data changed events */
+		void RegisterTedsObservers();
+		void UnregisterTedsObservers();
 	
 	protected:
 		UE_API FEntityDetailsSCSEditorUICustomization();
@@ -104,6 +110,18 @@ namespace UE::EntityDetails
 		//~  PrePotentialTargetChange) could be alternatively stored in TEDS, but until there is a
 		//~  need to do so, it is simpler to own it in the customization
 		TArray<TWeakObjectPtr<UClass>> CachedSelectedComponentKeyTypes;
+
+		//~ Subobject editors this customization services; refreshed on TEDS observer events
+		mutable TArray<TWeakPtr<SSubobjectEditor>> TrackedEditors;
+
+		//~ Ghost rows aren't UObjects, so the normal component-edited refresh skips them. Queue our own next-tick
+		//~ UpdateTree to react to TEDS data updates instead
+		mutable FTSTicker::FDelegateHandle GhostRowRefreshTickerHandle;
+		UE::Editor::DataStorage::QueryHandle GhostRowAddedQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+		UE::Editor::DataStorage::QueryHandle GhostRowRemovedQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+
+		/** Calls UpdateTree over all TrackedEditors on next tick */
+		void RequestSubobjectEditorRefresh() const;
 	};
 }
 
