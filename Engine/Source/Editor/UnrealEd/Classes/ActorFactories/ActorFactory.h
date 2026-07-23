@@ -98,6 +98,9 @@ class UActorFactory : public UObject, public IAssetFactoryInterface
 
 	static UNREALED_API void CreateBrushForVolumeActor(AVolume* NewActor, UBrushBuilder* BrushBuilder);
 
+	/** Get the default label for the given asset without needing a factory instance. Uses the base-class logic (no factory-specific overrides). */
+	UNREALED_API static FString GetDefaultActorLabelForAsset(const UObject* Asset);
+
 protected:
 
 	/** Validates the input params for SpawnActor and returns the appropriate level to use depending on whether InLevel and/or InSpawnParams.OverrideLevel is passed : */

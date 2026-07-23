@@ -51,6 +51,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Editing, meta=( DisplayName = "Preserve Actor Scale on Replace" ))
 	uint32 bReplaceRespectsScale:1;
 
+	/** If enabled, replacing actors will update the Outliner label to match the new actor type, unless the label was manually customized. */
+	UPROPERTY(EditAnywhere, config, Category=Editing, meta=( DisplayName = "Update Actor Label on Replace" ))
+	uint32 bReplaceUpdatesActorLabel:1;
+
 	/** If enabled, will avoid relabeling actors in UUnrealEdEngine::edactPasteSelected */
 	UPROPERTY(EditAnywhere, config, Category = Editing, meta = (DisplayName = "Avoid Actor Relabel on Paste Selected"))
 	uint32 bAvoidRelabelOnPasteSelected:1;

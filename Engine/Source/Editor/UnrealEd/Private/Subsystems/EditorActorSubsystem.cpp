@@ -13,6 +13,7 @@
 #include "Components/LightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
+#include "Editor/ActorLabelUtilities.h"
 #include "Editor/GroupActor.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorScriptingHelpers.h"
@@ -2501,6 +2502,40 @@ void UEditorActorSubsystem::ReplaceActors(
 
 			// Allow actor derived classes a chance to replace properties.
 			NewActor->EditorReplacedActor(OldActor);
+
+			// Optionally update the actor label to reflect the new actor type.
+			// Only relabel if the old label was a default (class-name or asset-name + optional numeric suffix).
+			if (GetDefault<ULevelEditorMiscSettings>()->bReplaceUpdatesActorLabel)
+			{
+				FString OldLabelBase = OldActor->GetActorLabel();
+				// Only the base label is needed; the numeric index is discarded.
+				int32 OldLabelIndex = 0;
+				FActorLabelUtilities::SplitActorLabel(OldLabelBase, OldLabelIndex);
+
+				// Check if the old label matches the actor's own class-based default label.
+				bool bIsDefaultLabel = OldLabelBase.Equals(OldActor->GetDefaultActorLabel(), ESearchCase::CaseSensitive);
+
+				// Also check against labels derived from the old actor's referenced content objects
+				// (e.g. the UStaticMesh name for a StaticMeshActor, the UBlueprint name for a BP actor).
+				if (!bIsDefaultLabel)
+				{
+					TArray<UObject*> OldReferencedAssets;
+					OldActor->GetReferencedContentObjects(OldReferencedAssets);
+					for (UObject* OldReferencedAsset : OldReferencedAssets)
+					{
+						if (OldLabelBase.Equals(UActorFactory::GetDefaultActorLabelForAsset(OldReferencedAsset), ESearchCase::CaseSensitive))
+						{
+							bIsDefaultLabel = true;
+							break;
+						}
+					}
+				}
+
+				if (bIsDefaultLabel)
+				{
+					FActorLabelUtilities::SetActorLabelUnique(NewActor, UActorFactory::GetDefaultActorLabelForAsset(Asset));
+				}
+			}
 
 			// Caches information for finding the new actor using the pre-converted actor.
 			UE::EditorActorSubsystem::Private::ReattachActorsHelper::CacheActorConvert(

@@ -499,10 +499,15 @@ void UActorFactory::PostSpawnActor( UObject* Asset, AActor* NewActor)
 	UE_LOGF(LogActorFactory, Log, "Actor Factory spawned %ls as actor: %ls", *Asset->GetFullName(), *NewActor->GetFullName());
 }
 
-FString UActorFactory::GetDefaultActorLabel(UObject* Asset) const
+FString UActorFactory::GetDefaultActorLabelForAsset(const UObject* Asset)
 {
-	UClass* PotentialActorClass = nullptr;
-	if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
+	if (!Asset)
+	{
+		return FString();
+	}
+
+	const UClass* PotentialActorClass = nullptr;
+	if (const UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
 	{
 		PotentialActorClass = Blueprint->GeneratedClass;
 	}
@@ -517,6 +522,11 @@ FString UActorFactory::GetDefaultActorLabel(UObject* Asset) const
 	}
 
 	return Asset->GetName();
+}
+
+FString UActorFactory::GetDefaultActorLabel(UObject* Asset) const
+{
+	return GetDefaultActorLabelForAsset(Asset);
 }
 
 
