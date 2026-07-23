@@ -381,6 +381,40 @@ namespace uba
 #endif
 	}
 
+	bool GetMemoryMapCounts(u64& outCount, u64& outMax)
+	{
+#if PLATFORM_LINUX
+		int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return false;
+		u64 count = 0;
+		char buffer[16384];
+		while (true)
+		{
+			ssize_t len = read(fd, buffer, sizeof(buffer));
+			if (len <= 0)
+				break;
+			for (ssize_t i = 0; i != len; ++i)
+				count += buffer[i] == '\n';
+		}
+		close(fd);
+		outCount = count;
+		outMax = 0;
+		fd = open("/proc/sys/vm/max_map_count", O_RDONLY | O_CLOEXEC);
+		if (fd != -1)
+		{
+			char buf[32] = { 0 };
+			if (read(fd, buf, sizeof(buf) - 1) > 0)
+				outMax = strtoull(buf, nullptr, 10);
+			close(fd);
+		}
+		return true;
+#else
+		(void)outCount; (void)outMax;
+		return false;
+#endif
+	}
+
 	bool GetTcpTimestampsEnabled(bool& outEnabled) // PAWS depends on tcp timestamps being on
 	{
 #if PLATFORM_LINUX

@@ -42,6 +42,7 @@ namespace uba
 	FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const fmchar* name, const fmchar* hint);
 	FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u32 flProtect, u64 maxSize, const fmchar* hint);
 	u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 dwDesiredAccess, u64 offset, u64 dwNumberOfBytesToMap, bool allowDiscard = false);
+	u8* FileMapping_MapWithRetry(Logger& logger, FileMappingHandle fileMappingObject, u32 dwDesiredAccess, u64 offset, u64 dwNumberOfBytesToMap, bool allowDiscard = false); // Waits out transient map exhaustion (ENOMEM at vm.max_map_count) instead of failing. Defined in UbaCommon only - not for detours/stub
 	bool FileMapping_Commit(Logger& logger, void* address, u64 size, bool allowDiscard = false);
 	bool FileMapping_Unmap(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const fmchar* hint, bool allowDiscard = false);
 	bool FileMapping_Close(Logger& logger, FileMappingHandle h, const fmchar* hint);

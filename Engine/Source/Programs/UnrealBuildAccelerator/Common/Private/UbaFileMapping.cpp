@@ -3,8 +3,10 @@
 #include "UbaFileMapping.h"
 #include "UbaBottleneck.h"
 #include "UbaDefinitions.h"
+#include "UbaEnvironment.h"
 #include "UbaFileHandle.h"
 #include "UbaLogger.h"
+#include "UbaPlatform.h"
 #include "UbaProcessStats.h"
 
 #if !PLATFORM_WINDOWS
@@ -48,6 +50,40 @@ namespace uba
 		ExtendedTimerScope ts(stats.memoryCopy);
 		stats.memoryCopy.bytes += size;
 		memcpy(dest, source, size);
+	}
+
+	u8* FileMapping_MapWithRetry(Logger& logger, FileMappingHandle fileMappingObject, u32 desiredAccess, u64 offset, u64 bytesToMap, bool allowDiscard)
+	{
+		u8* mem = FileMapping_Map(logger, fileMappingObject, desiredAccess, offset, bytesToMap, allowDiscard);
+		if (mem)
+			return mem;
+		#if PLATFORM_WINDOWS
+		auto isExhaustion = [](u32 err) { return err == ERROR_NOT_ENOUGH_MEMORY || err == ERROR_COMMITMENT_LIMIT; };
+		#else
+		auto isExhaustion = [](u32 err) { return err == ENOMEM; };
+		#endif
+		if (!isExhaustion(GetLastError()))
+			return nullptr;
+
+		constexpr u32 maxWaitMs = 30 * 1000;
+		u64 mapCount = 0, mapMax = 0;
+		GetMemoryMapCounts(mapCount, mapMax);
+		logger.Warning(TC("Failed to map view of size %llu, out of memory. Process has %llu memory mappings (vm.max_map_count %llu). Retrying for up to %u seconds"), bytesToMap, mapCount, mapMax, maxWaitMs / 1000);
+
+		u32 sleepMs = 100;
+		for (u32 waitedMs = 0; waitedMs < maxWaitMs; waitedMs += sleepMs, sleepMs = Min(sleepMs * 2, 2000u))
+		{
+			Sleep(sleepMs);
+			mem = FileMapping_Map(logger, fileMappingObject, desiredAccess, offset, bytesToMap, allowDiscard);
+			if (mem)
+			{
+				logger.Info(TC("Map view of size %llu succeeded after %u ms"), bytesToMap, waitedMs + sleepMs);
+				return mem;
+			}
+			if (!isExhaustion(GetLastError()))
+				return nullptr;
+		}
+		return nullptr; // still exhausted; caller logs with LastErrorToText
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

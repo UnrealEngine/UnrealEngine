@@ -2102,6 +2102,18 @@ namespace uba
 		return m_casLookup.find(casKey) != m_casLookup.end();
 	}
 
+	bool StorageImpl::CasEntryExists(const CasKey& casKey)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		auto findIt = m_casLookup.find(casKey);
+		if (findIt == m_casLookup.end())
+			return false;
+		CasEntry& casEntry = findIt->second;
+		lookupLock.Leave();
+		CasEntryReadLock entryLock(casEntry);
+		return casEntry.verified && casEntry.exists && !casEntry.dropped;
+	}
+
 	bool StorageImpl::AddCacheRef(const CasKey& casKey)
 	{
 		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
@@ -3104,7 +3116,7 @@ namespace uba
 				return CasKeyZero;
 			}
 			auto fmg = MakeGuard([&]() { FileMapping_Close(m_logger, fileMapping, fileName); });
-			u8* fileData = FileMapping_Map(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
+			u8* fileData = FileMapping_MapWithRetry(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
 			if (!fileData)
 			{
 				m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), fileName, LastErrorToText().data);

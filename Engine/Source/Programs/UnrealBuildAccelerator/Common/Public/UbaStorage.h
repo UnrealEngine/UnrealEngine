@@ -222,6 +222,7 @@ namespace uba
 		bool ReleaseCacheRef(const CasKey& casKey);
 		bool AddCacheRefNoLock(const CasKey& casKey); // Requires m_casLookupLock held and no concurrent DropCasFile - only safe during load
 		bool ReleaseCacheRefNoLock(const CasKey& casKey);
+		bool CasEntryExists(const CasKey& casKey); // True if the cas file is verified present on disk
 		bool DropCasFileIfUnreferenced(const CasKey& casKey, const tchar* hint); // Requires both transfer refs and entry refs to be zero
 		bool DropCasFileEvictReferenced(const CasKey& casKey, const tchar* hint); // Deletes despite entry refs (they orphan); fails only on live transfer refs
 		bool DropCasFileInternal(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount, bool onlyIfUnreferenced, bool evictEntryReferenced);
