@@ -9,6 +9,7 @@
 #include "Modules/ModuleManager.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Chooser.h"
+#include "ProxyTable.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "UAFAnimChooser.h"
