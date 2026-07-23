@@ -902,18 +902,27 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanCommandListContext& C
 			case FVulkanShaderHeader::EAttachmentType::Depth:
 			{
 				const FVulkanView::FTextureView* PartialDepthView = nullptr;
+				VkImageLayout DepthInputLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 				if (bHasDynamicRendering)
 				{
 					FVulkanDynamicRenderingInfo* DynamicRenderingInfo = GetDynamicRenderingInfo();
 					checkf(DynamicRenderingInfo->PartialDepthAttachmentView, TEXT("Missing PartialDepthAttachmentView for input attachments!"))
 					PartialDepthView = &DynamicRenderingInfo->PartialDepthAttachmentView->GetTextureView();
+
+					// The descriptor must declare the layout the depth aspect is in during the pass, which is not
+					// always DEPTH_STENCIL_READ_ONLY_OPTIMAL: the stencil aspect can be writable while depth is
+					// fetched (e.g. light stencil culling in deferred shading subpasses).
+					if (const VkRenderingAttachmentInfo* DepthAttachment = DynamicRenderingInfo->RenderingInfo.pDepthAttachment)
+					{
+						DepthInputLayout = DepthAttachment->imageLayout;
+					}
 				}
 				else
 				{
 					PartialDepthView = &Context.GetCurrentFramebuffer()->GetPartialDepthTextureView();
 				}
 
-				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, *PartialDepthView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+				CurrentState->SetInputAttachment(ShaderStage::Pixel, AttachmentData.BindingIndex, *PartialDepthView, DepthInputLayout);
 			}
 			break;
 			default:
