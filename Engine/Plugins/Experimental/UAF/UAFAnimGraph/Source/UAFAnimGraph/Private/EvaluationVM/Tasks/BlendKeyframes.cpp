@@ -6,11 +6,6 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "Animation/InputScaleBias.h"
-#include "UAF/ValueRuntime/ValueBundle.h"
-#include "UAF/ValueRuntime/Transformers/Accumulate.h"
-#include "UAF/ValueRuntime/Transformers/Interpolate.h"
-#include "UAF/ValueRuntime/Transformers/Overwrite.h"
-#include "UAF/ValueRuntime/Transformers/Sanitize.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendKeyframes)
 
@@ -114,44 +109,6 @@ float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FKeyf
 			{
 				Alpha = InputScaleBiasClampFn(Alpha);
 			}
-		}
-	}
-
-	return FMath::Clamp(Alpha, 0.0f, 1.0f);
-}
-
-float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FValueBundle& CollectionA, const UE::UAF::FValueBundle& CollectionB) const
-{
-	using namespace UE::UAF;
-
-	float Alpha = InterpolationAlpha;
-
-	if (AlphaSourceCurveName != NAME_None && AlphaCurveInputIndex != INDEX_NONE)
-	{
-		const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-		const FValueBundle& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? CollectionA : CollectionB;
-		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey))
-		{
-			const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
-			if (FAttributeSetIndex CurveIndex = TypedSet->FindIndex(AlphaSourceCurveName))
-			{
-				Alpha = (*FloatMap)[CurveIndex].Value;
-			}
-			else
-			{
-				// Curve name wasn't found
-				Alpha = 0.0f;
-			}
-		}
-		else
-		{
-			// No float curves found
-			Alpha = 0.0f;
-		}
-
-		if (InputScaleBiasClampFn.IsSet())
-		{
-			Alpha = InputScaleBiasClampFn(Alpha);
 		}
 	}
 
