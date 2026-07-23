@@ -12,7 +12,7 @@
 // absent (deleted or never existed). Two states match iff both absent, or both
 // present with the same digest -- one rule for every p4 action.
 
-import { PerforceContext, IntegratedRecord, DescribeResult } from '../common/perforce'
+import { PerforceContext, IntegratedRecord, DescribeResult, isExecP4Error } from '../common/perforce'
 import { ContextualLogger, sanitizeError } from '../common/logger'
 import { PendingChange, Failure } from './branch-interfaces'
 import { recordBackoutRestoreDecision } from './backout-restore-log'
@@ -329,8 +329,24 @@ async function describeBounded(
 	cl: number,
 	maxFiles: number,
 	logger: ContextualLogger
-): Promise<DescribeResult | 'oversized'> {
-	const desc = await p4.describe(cl, maxFiles + 1)
+): Promise<DescribeResult | 'oversized' | null> {
+	let desc: DescribeResult
+	try {
+		desc = await p4.describe(cl, maxFiles + 1)
+	}
+	catch (err) {
+		// A CL number that doesn't exist on this server makes p4 describe throw
+		// "no such changelist". This is normal for a backout that cascaded across
+		// a server boundary: the [Backout] header carries the source server's CL
+		// number verbatim, which means nothing here. Treat it as an absent CL so
+		// the caller derives the original from the backout's own reverted
+		// revisions instead of surfacing a spurious commit failure.
+		if (isExecP4Error(err) && err[1].includes('no such changelist')) {
+			logger.info(`Backout restore: CL ${cl} does not exist on this server; treating as absent`)
+			return null
+		}
+		throw err
+	}
 	if (desc && desc.entries && desc.entries.length > maxFiles) {
 		logger.warn(sanitizeError(`Backout restore: CL ${cl} touches more than ${maxFiles} files (likely a stream populate); skipping auto-restore`))
 		return 'oversized'
@@ -443,8 +459,9 @@ export async function analyzeBackout(args: {
 	// change). In every such case, derive the source-side original from the backout
 	// CL's own reverted revisions, which are always local and valid, rather than
 	// blocking on the unusable header CL.
-	const haveXOrigEntries = !!(xOrigDesc && xOrigDesc.entries && xOrigDesc.entries.length > 0)
-	let isUnderSrcRoot = haveXOrigEntries && xOrigDesc.entries.some(e => e.depotFile.startsWith(srcRootTrimmed))
+	const xOrigHeaderEntries = (xOrigDesc && xOrigDesc.entries && xOrigDesc.entries.length > 0)
+		? xOrigDesc.entries : null
+	let isUnderSrcRoot = xOrigHeaderEntries !== null && xOrigHeaderEntries.some(e => e.depotFile.startsWith(srcRootTrimmed))
 	if (!isUnderSrcRoot) {
 		// The [Backout] header points at a CL we can't use directly here (upstream
 		// stream, or a cross-server CL number), but the backout CL itself reverts
@@ -458,8 +475,8 @@ export async function analyzeBackout(args: {
 		// works for a stream another bot manages) and find the srcRoot CL that
 		// integrated xOrig directly from it. Only possible when we have xOrig's file
 		// paths. Same-server assumption (no cross-server hop).
-		if (translated === null && haveXOrigEntries) {
-			const xOrigPaths = xOrigDesc.entries.map(e => e.depotFile)
+		if (translated === null && xOrigHeaderEntries) {
+			const xOrigPaths = xOrigHeaderEntries.map(e => e.depotFile)
 			let upstreamRoot = pickUpstreamRoot(xOrigPaths, knownStreamRoots)
 			if (!upstreamRoot) {
 				try {
@@ -471,7 +488,7 @@ export async function analyzeBackout(args: {
 				}
 			}
 			if (upstreamRoot && upstreamRoot.startsWith('//')) {
-				const upstreamPairs = xOrigDesc.entries.map(e => ({
+				const upstreamPairs = xOrigHeaderEntries.map(e => ({
 					srcFile: e.depotFile,
 					tgtFile: rebasePath(e.depotFile, upstreamRoot, srcRoot),
 				}))
@@ -497,6 +514,12 @@ export async function analyzeBackout(args: {
 			return { abortReason: `multi-hop: translated X_orig ${xOrig} still has no files under srcRoot ${srcRoot}`, originalTargetCl: null, entries: [] }
 		}
 		logger.info(`Multi-hop: continuing analysis with effective X_orig CL ${xOrig} on ${srcRootTrimmed}`)
+	}
+
+	// After anchoring, xOrigDesc is present: either the header CL described here,
+	// or we translated to a local CL and re-described it (both null-checked above).
+	if (!xOrigDesc) {
+		return { abortReason: `X_orig CL ${xOrig} has no describe result on this server`, originalTargetCl: null, entries: [] }
 	}
 
 	// Include every source action in the Y lookup (not just edit/integrate) so
