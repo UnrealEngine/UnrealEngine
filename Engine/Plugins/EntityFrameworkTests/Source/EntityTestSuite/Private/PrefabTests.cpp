@@ -86,6 +86,8 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 				{
 					AddError(FString::Format(TEXT("Could not find CVar {0} — IDO iteration will not behave as expected."), {IDOEnableCVarNames[0]}));
 				}
+				// Use console priority: the preflight environment console-sets these CVars (e.g. to disable IDOs),
+				// and any lower-priority Set would be silently ignored.
 				switch (IDOIteration)
 				{
 					case 0:
@@ -93,7 +95,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 						if (IDOEnableCVar)
 						{
 							bPreviousIDOEnableCVar = IDOEnableCVar->GetBool();
-							IDOEnableCVar->Set(false);
+							IDOEnableCVar->Set(false, ECVF_SetByConsole);
 						}
 						break;
 					}
@@ -104,7 +106,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I]))
 							{
 								PreviousIDOCvarValues[I] = Cvar->GetBool();
-								Cvar->Set(true);
+								Cvar->Set(true, ECVF_SetByConsole);
 							}
 						}
 						break;
@@ -128,7 +130,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 					{
 						if (IDOEnableCVar)
 						{
-							IDOEnableCVar->Set(bPreviousIDOEnableCVar);
+							IDOEnableCVar->Set(bPreviousIDOEnableCVar, ECVF_SetByConsole);
 						}
 						break;
 					}
@@ -138,7 +140,7 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 						{
 							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I]))
 							{
-								Cvar->Set(PreviousIDOCvarValues[I]);
+								Cvar->Set(PreviousIDOCvarValues[I], ECVF_SetByConsole);
 							}
 						}
 						break;
