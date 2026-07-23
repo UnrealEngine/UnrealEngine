@@ -5837,12 +5837,12 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 	uint64 RemainingBytes = Chunks.TotalSize;
 	int32 ChunkIdx = 0;
 
+	// Computed once so a multi-cycle flush (block rollover, throttling) keeps the urgency it started with, instead of decaying as RemainingBytes drains
+	const uint32 IadDemand = bFromDefrag ? 100 : uint32(FMath::Min(RemainingBytes * 100 / FPendingChunks::MaxPendingBytes, uint64(100)));
+
 	OutFlushedChunkCount = 0;
 	while (ChunkIdx < Chunks.Chunks.Num())
 	{
-		// Demand is relative to how full the buffer is, but also artificially boosted when defragging
-		const uint32 IadDemand = bFromDefrag ? 100 : uint32(FMath::Min(RemainingBytes * 100 / FPendingChunks::MaxPendingBytes, uint64(100)));
-
 		int32 Allowance;
 		for (;;)
 		{
@@ -6041,10 +6041,8 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		TotalJournalBytes	+= JrnlBytesWritten;
 		TotalOpCount		+= JrnlOps;
 
-		// Report post-cycle demand so the governor (and IAS) see current IAD pressure
-		const uint32 PostDemand = uint32(FMath::Min(RemainingBytes * 100 / FPendingChunks::MaxPendingBytes, uint64(100)));
 		const uint32 UnusedAllowance = uint32(FMath::Max(int64(0), int64(Allowance) - int64(CycleBytesWritten)));
-		Governor.EndWriteToInstallCache(UnusedAllowance, PostDemand);
+		Governor.EndWriteToInstallCache(UnusedAllowance, IadDemand);
 
 		if (ChunkIdx < Chunks.Chunks.Num())
 		{
