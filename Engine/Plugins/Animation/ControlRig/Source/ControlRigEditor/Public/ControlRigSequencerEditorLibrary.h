@@ -1494,6 +1494,16 @@ public:
 	static UE_API int32 DuplicateAnimLayer(int32 Index);
 
 	/**
+	* Extract the controls/objects currently selected in the editor out of the anim layer at the specified index into a
+	* new layer. For a normal layer the selected items (and their keys) are removed from the source layer. For the Base
+	* Layer (index 0) the items are duplicated into a new Override layer and only their keys are removed from the Base Layer.
+	* @param Index The index of the anim layer to extract from
+	* @return Returns index of the new layer, -1 if none created
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
+	static UE_API int32 ExtractAnimLayer(int32 Index);
+
+	/**
 	* Add anim layer from objects selected in Sequencer
 	* @return Returns Index of created anim layer
 	*/

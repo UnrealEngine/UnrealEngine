@@ -4637,6 +4637,29 @@ int32 UControlRigSequencerEditorLibrary::DuplicateAnimLayer(int32 Index)
 	return INDEX_NONE;
 }
 
+int32 UControlRigSequencerEditorLibrary::ExtractAnimLayer(int32 Index)
+{
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	if (WeakSequencer.IsValid() == false)
+	{
+		UE_LOGF(LogControlRig, Error, "ExtractAnimLayer: Need open Sequencer");
+		return INDEX_NONE;
+	}
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	{
+		if (Index != INDEX_NONE)
+		{
+			return AnimLayers->ExtractSelectedObjects(SequencerPtr.Get(), Index);
+		}
+	}
+	else
+	{
+		UE_LOGF(LogControlRig, Error, "ExtractAnimLayer: No Anim Layers on Level Sequence");
+	}
+	return INDEX_NONE;
+}
+
 int32 UControlRigSequencerEditorLibrary::AddAnimLayerFromSelection()
 {
 	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
