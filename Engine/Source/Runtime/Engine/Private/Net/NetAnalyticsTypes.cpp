@@ -223,6 +223,7 @@ void FNetConnectionPacketAnalytics::Reset()
 	NumberOfFramesWithBurstsOfPacketLoss = 0;
 	NumberOfFramesWithNoPackets = 0;
 	NumberOfTrackedFrames = 0;
+	NumberOfCongestionExperiencedEvents = 0;
 }
 
 void FNetConnectionPacketAnalytics::TrackAck(int32 PacketId)
@@ -263,6 +264,11 @@ void FNetConnectionPacketAnalytics::TrackInPacket(uint32 InPacketId, uint32 Numb
 		NumberOfMissingPackets += NumberOfMissingPacketsThisFrame;
 		LongestRunOfDroppedInPackets = FMath::Max<>(NumberOfMissingPackets, LongestRunOfDroppedInPackets);
 	}
+}
+
+void FNetConnectionPacketAnalytics::TrackCongestionExperienced()
+{
+	++NumberOfCongestionExperiencedEvents;
 }
 
 void FNetConnectionPacketAnalytics::Tick()

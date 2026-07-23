@@ -84,7 +84,7 @@ enum { MAX_PACKETID = FNetPacketNotify::SequenceNumberT::SeqNumberCount };  // P
 enum { MAX_CHSEQUENCE = 1024 }; // Power of 2 >RELIABLE_BUFFER, covering loss/misorder time.
 enum { MAX_BUNCH_HEADER_BITS = 256 };
 enum { MAX_PACKET_RELIABLE_SEQUENCE_HEADER_BITS = 32 /*PackedHeader*/ + 16 /*HistorySequence*/ + FNetPacketNotify::SequenceHistoryT::MaxSizeInBits };
-enum { MAX_PACKET_INFO_HEADER_BITS = 1 /*bHasPacketInfo*/ + NetConnectionHelper::NumBitsForJitterClockTimeInHeader + 1 /*bHasServerFrameTime*/ + 8 /*ServerFrameTime*/};
+enum { MAX_PACKET_INFO_HEADER_BITS = 1 /*bHasPacketInfo*/ + NetConnectionHelper::NumBitsForJitterClockTimeInHeader + 1 /*bHasServerFrameTime*/ + 8 /*ServerFrameTime*/ + 1 /*bCongestionExperienced*/};
 enum { MAX_PACKET_HEADER_BITS = MAX_PACKET_RELIABLE_SEQUENCE_HEADER_BITS + MAX_PACKET_INFO_HEADER_BITS  };
 enum { MAX_PACKET_TRAILER_BITS = 1 };
 
@@ -651,6 +651,9 @@ private:
 public:
 
 	bool			bLastHasServerFrameTime;
+
+	/** Set on receive when this connection drops an inbound packet due to the local per-tick processing deadline. Signalled to the peer as a congestion-experienced bit in the next outgoing packet header, then cleared. */
+	bool			bCongestionExperiencedPending = false;
 
 	// Channel table.
 
@@ -1296,7 +1299,7 @@ public:
 	* Gets a unique ID for the connection, this ID depends on the underlying connection
 	* For IP connections this is an IP Address and port, for steam this is a SteamID
 	*/
-	virtual FString RemoteAddressToString()
+	virtual FString RemoteAddressToString() const
 	{
 		if (RemoteAddr.IsValid())
 		{
@@ -1352,6 +1355,19 @@ public:
 	 * @param Count the size of the data buffer to process
 	 */
 	ENGINE_API virtual void ReceivedRawPacket(void* Data,int32 Count);
+
+	/**
+	 * Drop a packet.
+	 * When the flow controller determines that a packet should be dropped, this is used instead of ReceivedRawPacket(). Control data such as
+	 * acknowledgements may be processed, but the main packet payload should not be processed.
+	 */
+	ENGINE_API virtual void DropRawPacket(TArrayView<uint8> PacketData);
+
+	/**
+	 * Called when an inbound packet on this connection is dropped due to the local per-tick packet-processing deadline.
+	 * Latches a congestion-experienced flag that is signalled to the peer in the next outgoing packet header.
+	 */
+	ENGINE_API void OnInboundPacketDroppedDueToCongestion();
 
 	/** Send a raw bunch */
 	ENGINE_API int32 SendRawBunch(FOutBunch& Bunch, bool InAllowMerge, const FNetTraceCollector* BunchCollector);
@@ -1480,6 +1496,9 @@ public:
 	ENGINE_API virtual bool IsProxyConnection() const;
 
 private:
+	/** Handle a raw packet. If !bDeliver, only control data such as ACKs are processed, the main payload is ignored. */
+	void HandleRawPacket(TArrayView<uint8> PacketData, bool bDeliver);
+
 	void RestoreRemappedChannel(const int32 ChIndex);
 
 	bool bIsProxyConnection = false;
@@ -1771,7 +1790,7 @@ private:
 	void WriteFinalPacketInfo(FBitWriter& Writer, double PacketSentTimeInS);
 	
 	/** Read extended packet header information (ServerFrameTime) */
-	bool ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer);
+	bool ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer, bool& bOutCongestionExperienced);
 
 	/** Packet was acknowledged as delivered */
 	void ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannelsToClose);
@@ -1997,6 +2016,8 @@ private:
 	 * If this connection is in the USOCK_Closing state, check whether all reliables have been acknowledged, if so, actually Close (send control channel close bunch).
 	 */
 	void TryClosePendingGracefulClose();
+
+	TOptional<UE::Net::FCongestionController> CongestionController;
 
 protected:
 	TOptional<FNetworkCongestionControl> NetworkCongestionControl;

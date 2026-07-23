@@ -43,7 +43,7 @@ public:
 	ENGINE_API virtual TSharedPtr<const FInternetAddr> GetRemoteAddr() override;
 	ENGINE_API virtual bool ClientHasInitializedLevel( const ULevel* TestLevel ) const override;
 	ENGINE_API virtual TSharedPtr<FObjectReplicator> CreateReplicatorForNewActorChannel(UObject* Object);
-	virtual FString RemoteAddressToString() override { return TEXT("Demo"); }
+	virtual FString RemoteAddressToString() const override { return TEXT("Demo"); }
 
 	ENGINE_API virtual void NotifyActorNetGUID(UActorChannel* Channel) override;
 	ENGINE_API virtual void NotifyActorChannelCleanedUp(UActorChannel* Channel, EChannelCloseReason CloseReason) override;

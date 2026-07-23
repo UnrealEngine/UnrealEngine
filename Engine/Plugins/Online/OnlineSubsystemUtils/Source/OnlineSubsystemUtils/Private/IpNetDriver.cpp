@@ -13,6 +13,7 @@ Notes:
 #include "Engine/World.h"
 #include "UObject/Package.h"
 #include "PacketHandlers/StatelessConnectHandlerComponent.h"
+#include "Performance/EnginePerformanceTargets.h"
 #include "IpConnection.h"
 
 #include "Net/Core/Misc/PacketAudit.h"
@@ -21,6 +22,8 @@ Notes:
 #include "Sockets.h"
 #include "Serialization/ArchiveCountMem.h"
 #include "NetAddressResolution.h"
+#include <atomic>
+#include <inttypes.h>
 #include <limits> // IWYU pragma: keep
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IpNetDriver)
@@ -54,6 +57,26 @@ FAutoConsoleVariableRef GIpNetDriverLongFramePrintoutThresholdSecsCVar(
 	GIpNetDriverLongFramePrintoutThresholdSecs,
 	TEXT("Time to spend processing networking data in a single frame before an output log warning is printed (in seconds)\n")
 	TEXT(" default: 10 s"));
+
+// Atomic for quick reads in networking code. Typically no need for memory fences (use std::memory_order_relaxed). See CVar below for docs.
+static std::atomic<int32> GNetIpNetDriverMaxPerPeerProcessingTimeMilliseconds = 0;
+
+static TAutoConsoleVariable<int32> CVarNetIpNetDriverMaxPerPeerProcessingTimeMilliseconds(
+	TEXT("net.IpNetDriverMaxPerPeerProcessingTimeMilliseconds"),
+	0, // Good defaults: -2 for better frame times, or -1 for higher throughput with visible hitching (missed frame targets). 0 for unlimited.
+	TEXT("Maximum amount of time in milliseconds per source address to process incoming packets before dropping the rest. "
+		"Special values: 0: Unlimited. -1: Target frame time (CVar t.TargetFrameTimeThreshold); -2: Half the target frame time."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var)
+	{
+		GNetIpNetDriverMaxPerPeerProcessingTimeMilliseconds.store(Var->GetInt(), std::memory_order_relaxed);
+	}));
+
+TAutoConsoleVariable<bool> CVarNetIpNetDriverEnableProcessingDeadlineOnServer(
+	TEXT("net.IpNetDriverEnableProcessingDeadlineOnServer"),
+	false,
+	TEXT("Whether the per-peer packet processing deadline (net.IpNetDriverMaxPerPeerProcessingTimeMilliseconds) is applied on the server. "
+		"Off by default so enabling it server-side is a deliberate choice; when on it sheds load from any single source as a DoS mitigation. "
+		"Clients are unaffected by this CVar (they are gated only by the duration CVar)."));
 
 TAutoConsoleVariable<int32> CVarNetIpNetDriverUseReceiveThread(
 	TEXT("net.IpNetDriverUseReceiveThread"),
@@ -162,6 +185,35 @@ namespace IPNetDriverInternal
 	bool IsLongRecvError(ESocketErrors SocketError)
 	{
 		return SocketError == SE_ENETDOWN;
+	}
+
+	/**
+	* Get the maximum amount of time that should be spent processing packets received from each sender address.
+	* @return Time span (duration) or FTimespan::MaxValue() for infinite.
+	*/
+	static FTimespan GetMaxPerPeerPacketProcessingDuration()
+	{
+		const int32 ConfigDurationMilliseconds = GNetIpNetDriverMaxPerPeerProcessingTimeMilliseconds.load(std::memory_order_relaxed);
+		if (ConfigDurationMilliseconds == 0)
+		{
+			return FTimespan::MaxValue();
+		}
+		if (ConfigDurationMilliseconds < 0)
+		{
+			// Special values:
+			// -1: Target frame duration.
+			// -2: Half target frame duration.
+			// -3..(INT_MIN + 1): 1/abs(value) fraction (as for -2; thirds, quarters, etc.).
+			// INT_MIN: Infinite.
+			if (UNLIKELY(ConfigDurationMilliseconds == std::numeric_limits<decltype(ConfigDurationMilliseconds)>::min()))
+			{
+				return FTimespan::MaxValue();
+			}
+
+			return FTimespan::FromMilliseconds(FEnginePerformanceTargets::GetTargetFrameTimeThresholdMS() / (0 - ConfigDurationMilliseconds));
+		}
+
+		return FTimespan::FromMilliseconds(ConfigDurationMilliseconds);
 	}
 }
 
@@ -743,7 +795,6 @@ UIpNetDriver::UIpNetDriver(const FObjectInitializer& ObjectInitializer)
 	, ClientDesiredSocketSendBufferBytes(0x8000)
 	, RecvMultiState(nullptr)
 	, Resolver(MakePimpl<UE::Net::Private::FNetDriverAddressResolution>())
-	, IngressFlowControl(UE::Net::MakeIngressFlowController())
 {
 	using namespace IPNetDriverInternal;
 
@@ -1072,7 +1123,33 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 	bool bRetrieveTimestamps = CVarNetUseRecvTimestamps.GetValueOnAnyThread() != 0;
 
-	ApplyFlowControl();
+	const FTimespan MaxPerPeerProcessingTime = IPNetDriverInternal::GetMaxPerPeerPacketProcessingDuration();
+	// The per-peer processing deadline is opt-in on the server: enabling this DoS-mitigation path server-side is a deliberate
+	// choice (net.IpNetDriverEnableProcessingDeadlineOnServer). Clients are gated only by the duration CVar.
+	const bool bTrackProcessingTime =
+		MaxPerPeerProcessingTime != FTimespan::MaxValue() &&
+		(!IsServer() || CVarNetIpNetDriverEnableProcessingDeadlineOnServer.GetValueOnAnyThread());
+	if (bTrackProcessingTime)
+	{
+		const int32 MaxExpectedAddresses = FMath::Max<int32>(1, ClientConnections.Num());
+		// Keep the map's allocation across ticks (Reset preserves capacity) to avoid per-tick
+		// reallocation, but shrink when capacity exceeds 2x the connection count so a transient
+		// spike doesn't pin a large allocation forever. The 2x band is hysteresis to prevent
+		// realloc thrash when the connection count jitters.
+		if (PacketProcessingDurations.Max() / 2 > MaxExpectedAddresses)
+		{
+			// Shrink
+			PacketProcessingDurations.Empty(MaxExpectedAddresses);
+		}
+		else
+		{
+			// Empty & reserve without shrinking.
+			PacketProcessingDurations.Reset();
+			PacketProcessingDurations.Reserve(MaxExpectedAddresses);
+		}
+	}
+	uint32 PacketsDroppedDueToDeadline = 0;
+	uint32 PacketsConsideredForDeadline = 0;
 
 	// Process all incoming packets
 	for (FPacketIterator It(this); It; ++It)
@@ -1296,13 +1373,78 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 					It.GetCurrentPacketTimestamp(Connection);
 				}
 
-				const FDateTime PacketProcessingStartUTC = IngressFlowControl ? FDateTime::UtcNow() : FDateTime();
-				Connection->ReceivedRawPacket((uint8*)ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes());
-				if (IngressFlowControl)
+				if (bTrackProcessingTime)
 				{
-					IngressFlowControl->OnPacketProcessed(FDateTime::UtcNow() - PacketProcessingStartUTC);
+					FTimespan* PerPeerProcessingTime = PacketProcessingDurations.Find(FromAddr);
+					if (!PerPeerProcessingTime)
+					{
+						// Address must be cloned to ensure the key is not modified by subsequent Recv() calls reusing the address object.
+						PerPeerProcessingTime = &PacketProcessingDurations.Emplace(FromAddr->Clone());
+					}
+
+					++PacketsConsideredForDeadline;
+
+					if (*PerPeerProcessingTime >= MaxPerPeerProcessingTime)
+					{
+						UE_LOGF(
+							LogNet,
+							VeryVerbose,
+							"Dropping packet from %ls due to exceeding max processing time %.0f ms",
+							*FromAddr->ToString(/*bAppendPort*/ true),
+							MaxPerPeerProcessingTime.GetTotalMilliseconds());
+
+						Connection->DropRawPacket(TArrayView<uint8>(ReceivedPacket.DataView.GetMutableData(), ReceivedPacket.DataView.NumBytes()));
+						++PacketsDroppedDueToDeadline;
+
+						// Signal to the sender that we are dropping its packets due to local processing congestion (not network loss).
+						Connection->OnInboundPacketDroppedDueToCongestion();
+					}
+					else
+					{
+						const double PacketProcessingStartTimeSeconds = FPlatformTime::Seconds();
+						Connection->ReceivedRawPacket((uint8*)ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes());
+						const FTimespan ThisPacketProcessingTime = FTimespan::FromSeconds(FPlatformTime::Seconds() - PacketProcessingStartTimeSeconds);
+						*PerPeerProcessingTime += ThisPacketProcessingTime;
+					}
+				}
+				else /* !bTrackProcessingTime */
+				{
+					Connection->ReceivedRawPacket((uint8*)ReceivedPacket.DataView.GetData(), ReceivedPacket.DataView.NumBytes());
 				}
 			}
+		}
+	}
+
+	if (bTrackProcessingTime)
+	{
+		TotalPacketsDroppedDueToDeadline += PacketsDroppedDueToDeadline;
+		TotalPacketsConsideredForDeadline += PacketsConsideredForDeadline;
+
+		// Rate-limited, default-verbosity summary so deadline drops are visible on dedicated servers relying on this as a
+		// DoS mitigation, without raising log verbosity. Detailed per-packet drops remain at VeryVerbose in the loop above.
+		constexpr double DeadlineDropLogIntervalSeconds = 10.0;
+		PacketsDroppedDueToDeadlineSinceLastLog += PacketsDroppedDueToDeadline;
+		const double NowSeconds = FPlatformTime::Seconds();
+		if (LastDeadlineDropLogTimeSeconds == 0.0)
+		{
+			// Anchor the logging window at the first tracked tick so the first summary reports a meaningful interval.
+			LastDeadlineDropLogTimeSeconds = NowSeconds;
+		}
+		else if (PacketsDroppedDueToDeadlineSinceLastLog > 0 && (NowSeconds - LastDeadlineDropLogTimeSeconds) >= DeadlineDropLogIntervalSeconds)
+		{
+			// Default-visible on the server for DoS/anticheat/perf visibility; kept at Verbose on clients, where deadline drops are more likely.
+			if (IsServer())
+			{
+				UE_LOGF(LogNet, Log, "Dropped %" PRIu64 " inbound packet(s) exceeding the per-peer processing deadline in the last %.1f s.",
+					PacketsDroppedDueToDeadlineSinceLastLog, NowSeconds - LastDeadlineDropLogTimeSeconds);
+			}
+			else
+			{
+				UE_LOGF(LogNet, Verbose, "Dropped %" PRIu64 " inbound packet(s) exceeding the per-peer processing deadline in the last %.1f s.",
+					PacketsDroppedDueToDeadlineSinceLastLog, NowSeconds - LastDeadlineDropLogTimeSeconds);
+			}
+			LastDeadlineDropLogTimeSeconds = NowSeconds;
+			PacketsDroppedDueToDeadlineSinceLastLog = 0;
 		}
 	}
 
@@ -2009,16 +2151,6 @@ void UIpNetDriver::SetSocket_Internal(const TSharedPtr<FSocket>& InSocket, UE::N
 	{
 		InSetCallback();
 	}
-}
-
-void UIpNetDriver::ApplyFlowControl()
-{
-	if (!IngressFlowControl || !SocketReceiveThreadRunnable)
-	{
-		return;
-	}
-
-	IngressFlowControl->ApplyFlowControl(SocketReceiveThreadRunnable->ReceiveQueue);
 }
 
 UIpNetDriver::FReceiveThreadRunnable::FReceiveThreadRunnable(UIpNetDriver* InOwningNetDriver)

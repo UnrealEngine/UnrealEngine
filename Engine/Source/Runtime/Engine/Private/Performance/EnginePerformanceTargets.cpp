@@ -5,7 +5,7 @@
 
 //////////////////////////////////////////////////////////////////////
 
-// The maximum threshold for an 'OK' frame time in miliseconds (*cosmetic only* and used for fps/stat display, should not be used in scalability code)
+// The maximum threshold for an 'OK' frame time in milliseconds.
 // Values above this will be red, values between this and the acceptable limit will be yellow, and values below will be green.
 static TAutoConsoleVariable<float> GUnacceptableFrameTimeThresholdCVar(
 	TEXT("t.UnacceptableFrameTimeThreshold"),
@@ -14,7 +14,7 @@ static TAutoConsoleVariable<float> GUnacceptableFrameTimeThresholdCVar(
 	TEXT(" default: 50.0 ms"),
 	ECVF_Scalability);
 
-// The target threshold for frame time in miliseconds (*cosmetic only* and used for fps/stat display, should not be used in scalability code)
+// The target threshold for frame time in milliseconds.
 // Values below this will be green, values between this and the unacceptable threshold will be yellow, and values above that will be red
 TAutoConsoleVariable<float> GTargetFrameTimeThresholdCVar(
 	TEXT("t.TargetFrameTimeThreshold"),

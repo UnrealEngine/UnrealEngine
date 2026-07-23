@@ -310,6 +310,7 @@ public:
 		, NumberOfFramesWithBurstsOfPacketLoss(0)
 		, NumberOfFramesWithNoPackets(0)
 		, NumberOfTrackedFrames(0)
+		, NumberOfCongestionExperiencedEvents(0)
 	{
 	}
 
@@ -343,6 +344,12 @@ public:
 		return NumberOfTrackedFrames;
 	}
 
+	/** Number of times the peer signalled congestion (it dropped our packets due to its local processing deadline) rather than network loss. */
+	const uint32 GetNumberOfCongestionExperiencedEvents() const
+	{
+		return NumberOfCongestionExperiencedEvents;
+	}
+
 	const double GetBurstyPacketLossPerSecond(double DurationSec) const
 	{
 		return DurationSec > 0.0 ? GetNumberOfFramesWithBurstsOfPacketLoss() / DurationSec : 0.0;
@@ -358,6 +365,7 @@ private:
 	ENGINE_API void TrackAck(int32 PacketId);
 	ENGINE_API void TrackNak(int32 PacketId);
 	ENGINE_API void TrackInPacket(uint32 InPacketId, uint32 NumberOfMissingPackets);
+	ENGINE_API void TrackCongestionExperienced();
 
 	ENGINE_API void Tick();
 
@@ -376,6 +384,9 @@ private:
 	uint32 NumberOfFramesWithBurstsOfPacketLoss;
 	uint32 NumberOfFramesWithNoPackets;
 	uint64 NumberOfTrackedFrames;
+
+	/** Count of peer congestion-experienced signals (deadline drops), tracked distinctly from NAK-based loss. Not reset per-frame. */
+	uint32 NumberOfCongestionExperiencedEvents;
 };
 
 

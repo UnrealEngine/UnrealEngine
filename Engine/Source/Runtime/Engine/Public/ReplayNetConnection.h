@@ -35,7 +35,7 @@ public:
 	ENGINE_API virtual void HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection) override;
 	ENGINE_API virtual TSharedPtr<const FInternetAddr> GetRemoteAddr() override;
 	ENGINE_API virtual bool ClientHasInitializedLevel(const ULevel* TestLevel) const override;
-	virtual FString RemoteAddressToString() override { return TEXT("Replay"); }
+	virtual FString RemoteAddressToString() const override { return TEXT("Replay"); }
 	ENGINE_API virtual void CleanUp() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void NotifyActorDestroyed(AActor* Actor, bool IsSeamlessTravel = false) override;

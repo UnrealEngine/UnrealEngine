@@ -103,7 +103,12 @@ static TAutoConsoleVariable<int32> CVarDisableBandwithThrottling(TEXT("net.Disab
 #endif
 
 TAutoConsoleVariable<int32> CVarNetEnableCongestionControl(TEXT("net.EnableCongestionControl"), 0,
-	TEXT("Enables congestion control module."));
+	TEXT("Enables original congestion control module. net.CongestionControl is recommended instead."));
+
+TAutoConsoleVariable<bool> CVarCongestionControl(
+	TEXT("net.CongestionControl"),
+	false,
+	TEXT("Egress congestion control that responds to available bandwidth."));
 
 static TAutoConsoleVariable<int32> CVarLogUnhandledFaults(TEXT("net.LogUnhandledFaults"), 1,
 	TEXT("Whether or not to warn about unhandled net faults (could be deliberate, depending on implementation). 0 = off, 1 = log once, 2 = log always."));
@@ -424,6 +429,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 ,	bFlushingPacketOrderCache(false)
 {
 	NetworkCustomVersions = FNetworkVersion::GetNetworkCustomVersions();
+
+	if (CVarCongestionControl.GetValueOnAnyThread())
+	{
+		CongestionController.Emplace();
+	}
 }
 
 UNetConnection::UNetConnection(FVTableHelper& Helper)
@@ -2127,7 +2137,25 @@ void UNetConnection::InitSendBuffer()
 	ValidateSendBuffer();
 }
 
-void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
+void UNetConnection::ReceivedRawPacket(void* InData, int32 Count)
+{
+	static constexpr bool bDeliver{ true };
+	HandleRawPacket(TArrayView<uint8>(reinterpret_cast<uint8*>(InData), Count), bDeliver);
+}
+
+void UNetConnection::DropRawPacket(TArrayView<uint8> PacketData)
+{
+	static constexpr bool bDeliver{ false };
+	HandleRawPacket(PacketData, bDeliver);
+}
+
+void UNetConnection::OnInboundPacketDroppedDueToCongestion()
+{
+	// Sticky latch, cleared once written into an outgoing packet header (see WriteFinalPacketInfo).
+	bCongestionExperiencedPending = true;
+}
+
+void UNetConnection::HandleRawPacket(TArrayView<uint8> PacketData, bool bDeliver)
 {
 	using namespace UE::Net;
 
@@ -2135,7 +2163,7 @@ void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
 	// Add an opportunity for the hook to block further processing
 	bool bBlockReceive = false;
 
-	ReceivedRawPacketDel.ExecuteIfBound(InData, Count, bBlockReceive);
+	ReceivedRawPacketDel.ExecuteIfBound(PacketData.GetData(), PacketData.Num(), bBlockReceive);
 
 	if (bBlockReceive)
 	{
@@ -2151,7 +2179,8 @@ void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
 	}
 #endif
 
-	uint8* Data = (uint8*)InData;
+	uint8* Data = PacketData.GetData();
+	int32 Count = PacketData.Num();
 
 	++InTotalHandlerPackets;
 
@@ -2258,7 +2287,7 @@ void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
 
 			if (Reader.GetBitsLeft() > 0)
 			{
-				ReceivedPacket(Reader);
+				ReceivedPacket(Reader, false, bDeliver);
 
 				// Check if the out of order packet cache needs flushing
 				FlushPacketOrderCache();
@@ -2421,7 +2450,7 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 	TimeSensitive = 0;
 
 	// If there is any pending data to send, send it.
-	if (SendBuffer.GetNumBits() || HasDirtyAcks || ( Driver->GetElapsedTime() - LastSendTime > Driver->KeepAliveTime && !IsInternalAck() && GetConnectionState() != USOCK_Closed))
+	if (SendBuffer.GetNumBits() || HasDirtyAcks || bCongestionExperiencedPending || ( Driver->GetElapsedTime() - LastSendTime > Driver->KeepAliveTime && !IsInternalAck() && GetConnectionState() != USOCK_Closed))
 	{
 		// Due to the PacketHandler handshake code, servers must never send the client data,
 		// before first receiving a client control packet (which is taken as an indication of a complete handshake).
@@ -2560,6 +2589,11 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 		LastSendTime = Driver->GetElapsedTime();
 
 		const int32 PacketBytes = SendBuffer.GetNumBytes() + PacketOverhead;
+
+		if (CongestionController)
+		{
+			CongestionController->OnSend(UE::Net::FPacketId(OutPacketId), uint32(PacketBytes));
+		}
 
 		if (NetworkCongestionControl.IsSet())
 		{
@@ -2742,6 +2776,21 @@ bool UNetConnection::IsNetReady() const
 	}
 #endif
 
+	if (CongestionController)
+	{
+		const uint32 BytesAvailable = CongestionController->BytesAvailable();
+		if (BytesAvailable < MAX_PACKET_SIZE)
+		{
+			UE_LOGF(
+				LogNetTraffic,
+				Verbose,
+				"Congestion controller blocking output to %ls; only %u bytes available in congestion window",
+				*RemoteAddressToString(),
+				BytesAvailable);
+			return false;
+		}
+	}
+
 	if (NetworkCongestionControl.IsSet())
 	{
 		return NetworkCongestionControl.GetValue().IsReadyToSend(Driver->GetElapsedTime());
@@ -2783,6 +2832,11 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 	LastRecvAckTimestamp = Driver->GetElapsedTime();
 
 	PacketAnalytics.TrackAck(AckPacketId);
+
+	if (CongestionController)
+	{
+		CongestionController->OnAck(UE::Net::FPacketId(AckPacketId));
+	}
 
 	if (PackageMap)
 	{
@@ -2837,6 +2891,11 @@ void UNetConnection::ReceivedNak( int32 NakPacketId )
 	SCOPE_CYCLE_COUNTER(Stat_NetConnectionReceivedNak);
 
 	PacketAnalytics.TrackNak(NakPacketId);
+
+	if (CongestionController)
+	{
+		CongestionController->OnNak(UE::Net::FPacketId(NakPacketId));
+	}
 
 	// Update pending NetGUIDs
 	PackageMap->ReceivedNak(NakPacketId);
@@ -2927,6 +2986,12 @@ void UNetConnection::WriteDummyPacketInfo(FBitWriter& Writer)
 			uint8 DummyFrameTimeByte(0);
 			Writer << DummyFrameTimeByte;
 		}
+
+		// Reserve the congestion-experienced bit (version-gated; must stay symmetric with WriteFinalPacketInfo and ReadPacketInfo).
+		if (GetNetworkCustomVersion(FEngineNetworkCustomVersion::Guid) >= FEngineNetworkCustomVersion::CongestionExperiencedBit)
+		{
+			Writer.WriteBit(bCongestionExperiencedPending ? 1u : 0u);
+		}
 	}
 
 	bSendBufferHasDummyPacketInfo = bHasPacketInfoPayload;
@@ -2997,6 +3062,16 @@ void UNetConnection::WriteFinalPacketInfo(FBitWriter& Writer, const double Packe
 			Writer << FrameTimeByte;
 		}
 	}
+
+	// Write the congestion-experienced bit, matching the reservation in WriteDummyPacketInfo (same version gate and width).
+	if (GetNetworkCustomVersion(FEngineNetworkCustomVersion::Guid) >= FEngineNetworkCustomVersion::CongestionExperiencedBit)
+	{
+		Writer.WriteBit(bCongestionExperiencedPending ? 1u : 0u);
+	}
+
+	// The pending congestion signal (if any) is now committed to this outgoing packet; clear it.
+	// Cleared unconditionally so an older peer that never receives the bit does not leave the latch stuck set.
+	bCongestionExperiencedPending = false;
 	
 	HeaderMarkForPacketInfo.Reset();
 	
@@ -3004,9 +3079,11 @@ void UNetConnection::WriteFinalPacketInfo(FBitWriter& Writer, const double Packe
 	CurrentMark.PopWithoutClear(Writer);
 }
 
-bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer)
+bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPayload, FEngineNetworkCustomVersion::Type EngineNetVer, bool& bOutCongestionExperienced)
 {
 	using namespace UE::Net;
+
+	bOutCongestionExperienced = false;
 
 	// If this packet did not contain any packet info, nothing else to read
 	if (!bHasPacketInfoPayload)
@@ -3037,6 +3114,12 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 	{
 		uint8 RemoteInKBytesPerSecondByte = 0;
 		Reader << RemoteInKBytesPerSecondByte;
+	}
+
+	// Read the congestion-experienced bit written by the peer (symmetric with WriteDummyPacketInfo/WriteFinalPacketInfo).
+	if (EngineNetVer >= FEngineNetworkCustomVersion::CongestionExperiencedBit)
+	{
+		bOutCongestionExperienced = Reader.ReadBit() == 1u;
 	}
 
 	// limit to known size to know the size of the packet header
@@ -3144,7 +3227,7 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 
 		if (NetworkCongestionControl.IsSet())
 		{
-			NetworkCongestionControl.GetValue().OnAck({ CurrentTime, OutAckPacketId });
+			NetworkCongestionControl.GetValue().OnAck({ CurrentTime, AckId });
 		}
 	}
 
@@ -3361,7 +3444,8 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 			const int32 MissingPacketCount = PacketSequenceDelta - 1;
 
 			// If there is a gap in the Id sequence, cache the packet so they can be processed in the right order
-			if (bFillingPacketOrderCache || (bCheckForMissingSequence && MissingPacketCount > 0 && MissingPacketCount <= MaxMissingPackets))
+			if (bDispatchPacket &&
+				(bFillingPacketOrderCache || (bCheckForMissingSequence && MissingPacketCount > 0 && MissingPacketCount <= MaxMissingPackets)))
 			{
 				int32 LinearCacheIdx = PacketSequenceDelta - 1;
 				int32 CacheCapacity = PacketOrderCache->Capacity();
@@ -3495,13 +3579,28 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 		}
 
 		// Extra information associated with the header (read only after acks have been processed)
-		if (PacketSequenceDelta > 0 && !ReadPacketInfo(Reader, bHasPacketInfoPayload, PacketEngineNetVer))
+		bool bCongestionExperienced = false;
+		if (PacketSequenceDelta > 0 && !ReadPacketInfo(Reader, bHasPacketInfoPayload, PacketEngineNetVer, bCongestionExperienced))
 		{
 			UE_LOGF(LogNet, Warning, "Failed to read extra PacketHeader information");
 
 			HandleNetResultOrClose(ENetCloseResult::ReadHeaderExtraFail);
 
 			return;
+		}
+
+		// The peer signalled that it is dropping our packets due to local processing congestion (not network loss).
+		// Drive congestion backoff and record it distinctly from ordinary NAK-based loss. OnCongestionNotification is
+		// a no-op while already in a recovery period, so it does not compound with the NAK path for the same drops.
+		if (bCongestionExperienced)
+		{
+			if (CongestionController)
+			{
+				CongestionController->OnCongestionNotification();
+			}
+
+			PacketAnalytics.TrackCongestionExperienced();
+			++Driver->TotalCongestionExperiencedEvents;
 		}
 	}
 
@@ -3515,7 +3614,8 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 	const bool bIgnoreRPCs = Driver->ShouldIgnoreRPCs();
 
-	bool bSkipAck = false;
+	// Only packets that are dispatched should produce ACKs.
+	bool bSkipAck = !bDispatchPacket;
 
 	bool bHasBunchErrors = false;
 

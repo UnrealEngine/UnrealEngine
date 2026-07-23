@@ -9,7 +9,6 @@
 #include "Engine/NetDriver.h"
 #include "HAL/Runnable.h"
 #include "Containers/CircularQueue.h"
-#include "NetFlowControl.h"
 #include "SocketSubsystem.h"
 #include "Containers/SpscQueue.h"
 #include "IpNetDriver.generated.h"
@@ -250,6 +249,18 @@ public:
 	/** @return The address resolution timeout value */
 	float GetResolutionTimeoutValue() const { return ResolutionConnectionTimeout; }
 
+	/** @return Running total of inbound packets dropped in TickDispatch because per-peer packet processing exceeded the per-tick deadline */
+	uint64 GetTotalPacketsDroppedDueToDeadline() const { return TotalPacketsDroppedDueToDeadline; }
+
+	/** Reset the running total of packets dropped due to exceeding the per-tick processing deadline. */
+	void ResetTotalPacketsDroppedDueToDeadline() { TotalPacketsDroppedDueToDeadline = 0; }
+
+	/** @return Running total of inbound packets the per-tick deadline logic evaluated (processed or dropped) in TickDispatch. Denominator for the deadline-drop rate. */
+	uint64 GetTotalPacketsConsideredForDeadline() const { return TotalPacketsConsideredForDeadline; }
+
+	/** Reset the running total of packets considered by the per-tick processing deadline. */
+	void ResetTotalPacketsConsideredForDeadline() { TotalPacketsConsideredForDeadline = 0; }
+
 private:
 	/**
 	 * Whether or not a socket receive failure Error indicates a blocking error, which should 'break;' the receive loop
@@ -318,11 +329,6 @@ private:
 	 * @param InSetCallback		Callback triggered when the new socket is fully set
 	 */
 	UE_API void SetSocket_Internal(const TSharedPtr<FSocket>& InSocket, UE::Net::Private::FSetSocketComplete InSetCallback=nullptr);
-
-	/**
-	 * Apply flow control—drop packets from queue if necessary.
-	 */
-	void ApplyFlowControl();
 
 public:
 	// Callback for platform handling when networking is taking a long time in a single frame (by default over 1 second).
@@ -441,6 +447,17 @@ private:
 	/** The last time socket recreation was kicked off or completed. */
 	double LastRecreateSocketTime = 0.0;
 
+	/** Number of inbound packets dropped due to exceeding the per-tick processing time deadline. */
+	uint64 TotalPacketsDroppedDueToDeadline = 0;
+
+	/** Number of inbound packets the per-tick processing deadline logic evaluated (processed or dropped). Denominator for the deadline-drop rate. */
+	uint64 TotalPacketsConsideredForDeadline = 0;
+
+	/** Packets dropped due to the per-tick deadline, accumulated since the last rate-limited summary log. */
+	uint64 PacketsDroppedDueToDeadlineSinceLastLog = 0;
+
+	/** FPlatformTime::Seconds() when the rate-limited deadline-drop summary was last logged (0 until the first tracked tick). */
+	double LastDeadlineDropLogTimeSeconds = 0.0;
 
 	/** New IP aggregated logging entry */
 	struct FAggregatedIP
@@ -470,7 +487,12 @@ private:
 	/** NetConnection specific address resolution */
 	TPimplPtr<UE::Net::Private::FNetDriverAddressResolution> Resolver;
 
-	TUniquePtr<UE::Net::IIngressFlowControl> IngressFlowControl;
+	/**
+	 * Per-connection packet processing durations.
+	 * Only used when packet processing times are being tracked.
+	 * Class-level member to avoid one memory allocation per tick. Must be emptied explicitly before each (re)use.
+	 */
+	TMap<TSharedRef<const FInternetAddr>, FTimespan, FDefaultSetAllocator, FInternetAddrConstKeyMapFuncs<FTimespan>> PacketProcessingDurations;
 };
 
 #undef UE_API

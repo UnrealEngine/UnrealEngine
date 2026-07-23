@@ -1331,6 +1331,8 @@ public:
 	uint32 						PrevOutPacketsLost;
 	/** Total packets lost that have been sent by the server since the net driver's creation  */
 	uint32						OutTotalPacketsLost;
+	/** Total inbound packets across all connections whose sender signalled congestion (a peer dropping our packets due to its local per-tick processing deadline) since the net driver's creation */
+	uint64						TotalCongestionExperiencedEvents = 0;
 	/** Tracks the total number of voice packets sent */
 	uint32						VoicePacketsSent;
 	/** Tracks the total number of voice bytes sent */

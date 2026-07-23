@@ -57,6 +57,7 @@ struct FEngineNetworkCustomVersion
 		PawnRemoteViewPitchTo16Bit = 42,		// Bump version to support higher precision PawnRemoteViewPitch
 		CloseChildConnection = 43,				// Bump version to support closing child connections with NMT_CloseChildConnection.
 		ExplicitAckHistorySeq = 44,				// Bump version to add explicit sequence for ack history.
+		CongestionExperiencedBit = 45,			// Bump version to add a congestion-experienced bit to the packet info header (receiver signals local packet-processing-deadline drops to the sender).
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
