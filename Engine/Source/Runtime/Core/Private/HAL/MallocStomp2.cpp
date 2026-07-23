@@ -432,7 +432,7 @@ FORCENOINLINE void FMallocStomp2::Init()
 	// Sort AddressSpaceStompDataBlocks by increasing start address
 	// We use qsort rather than Algo::sort because we have an atomic in the address space block, qsort moves things with memcpy, Algo::Sort uses move operators which are explicitly removed from atomic items
 	// Its ok though as on most platforms the atomic is just a naked uint64, on some platforms it might well have locking objects, which can't be copied.
-	qsort(&AddressSpaceStompDataBlocks, InitializedBlocks, sizeof(FAddressSpaceStompDataBlock), qsort_compare_FAddressSpaceStompDataBlock);
+	qsort(&AddressSpaceStompDataBlocks, InitializedBlocks, sizeof(FAddressSpaceStompDataBlock), qsort_compare_FAddressSpaceStompDataBlock); //-V781
 
 #if !MALLOC_STOMP2_SINGLE_BLOCK_SIZE_GB
 	if (InitializedBlocks > 0)
@@ -642,7 +642,7 @@ static void MallocStomp2TestUseAfterFree(const TArray<FString>& Args)
 
 	MallocStomp2RunAfterFrames(3, [Ptr, Size]()
 	{
-		FMemory::Memzero(Ptr, Size);
+		FMemory::Memzero(Ptr, Size); //-V774
 	});
 }
 FAutoConsoleCommand GMallocStomp2TestUseAfterFree(
