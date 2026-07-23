@@ -275,12 +275,12 @@ float UKismetAnimationLibrary::K2_EndProfilingTimer(bool bLog, const FString& Lo
 
 float UKismetAnimationLibrary::CalculateDirection(const FVector& Velocity, const FRotator& BaseRotation)
 {
-	if (!Velocity.IsNearlyZero())
+	const FVector NormalizedVel = Velocity.GetSafeNormal2D();
+	if (!NormalizedVel.IsNearlyZero())
 	{
 		const FMatrix RotMatrix = FRotationMatrix(BaseRotation);
 		const FVector ForwardVector = RotMatrix.GetScaledAxis(EAxis::X);
 		const FVector RightVector = RotMatrix.GetScaledAxis(EAxis::Y);
-		const FVector NormalizedVel = Velocity.GetSafeNormal2D();
 
 		// get a cos(alpha) of forward vector vs velocity
 		const float ForwardCosAngle = static_cast<float>(FVector::DotProduct(ForwardVector, NormalizedVel));
@@ -293,6 +293,7 @@ float UKismetAnimationLibrary::CalculateDirection(const FVector& Velocity, const
 		{
 			ForwardDeltaDegree *= -1.f;
 		}
+
 
 		return ForwardDeltaDegree;
 	}

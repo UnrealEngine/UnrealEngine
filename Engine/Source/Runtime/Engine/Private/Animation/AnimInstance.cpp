@@ -4644,12 +4644,12 @@ void UAnimInstance::ClearMorphTargets()
 
 float UAnimInstance::CalculateDirection(const FVector& Velocity, const FRotator& BaseRotation) const
 {
-	if (!Velocity.IsNearlyZero())
+	const FVector NormalizedVel = Velocity.GetSafeNormal2D();
+	if (!NormalizedVel.IsNearlyZero())
 	{
 		FMatrix RotMatrix = FRotationMatrix(BaseRotation);
 		FVector ForwardVector = RotMatrix.GetScaledAxis(EAxis::X);
 		FVector RightVector = RotMatrix.GetScaledAxis(EAxis::Y);
-		FVector NormalizedVel = Velocity.GetSafeNormal2D();
 
 		// get a cos(alpha) of forward vector vs velocity
 		float ForwardCosAngle = FVector::DotProduct(ForwardVector, NormalizedVel);
