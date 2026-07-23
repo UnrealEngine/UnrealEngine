@@ -90,13 +90,16 @@ FMassEntityTemplateID UMassAgentSubsystem::RegisterAgentComponent(UMassAgentComp
 	// to the world or re-activated). In that scenario the component still carries a valid
 	// TemplateID from its previous registration. We intentionally bail out with a warning rather
 	// than re-register, because the old Mass entity handle may still be live and double-registration
-	// would create orphaned entity data. Callers that need a fresh registration should first ensure
-	// the component has been fully unregistered (TemplateID invalidated) before calling this again.
+	// would create orphaned entity data. We return the component's current TemplateID to keep the
+	// existing association intact - callers assign the returned value back to the component, so
+	// returning an invalid ID here would wipe it. Callers that need a fresh registration should
+	// first ensure the component has been fully unregistered (TemplateID invalidated) before
+	// calling this again.
 	if (AgentComp.GetTemplateID().IsValid())
 	{
 		UE_VLOG_UELOG(this, LogMassActor, Warning, TEXT("UMassAgentSubsystem::RegisterAgentComponent called while the given agent component has already been registered (Owner: %s, entity handle %s, template ID %s)")
 			, *GetNameSafe(AgentComp.GetOwner()), *AgentComp.GetEntityHandle().DebugGetDescription(), *AgentComp.GetTemplateID().ToString());
-		return FMassEntityTemplateID();
+		return AgentComp.GetTemplateID();
 	}
 
 	AActor* AgentActor = AgentComp.GetOwner();

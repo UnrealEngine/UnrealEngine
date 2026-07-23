@@ -76,14 +76,26 @@ void UMassActorSpawnerSubsystem::ConditionalDestroyActor(UWorld& World, AActor& 
 
 	// we directly call DestroyActors only if they're tied to the current world.
 	// Otherwise we rely on engine mechanics to get rid of them.
+	bool bDestroyed = false;
 	if (ActorsWorld == &World)
 	{
-		World.DestroyActor(&ActorToDestroy);
+		// note that DestroyActor can refuse, e.g. for networked actors that the local instance has no authority over
+		bDestroyed = World.DestroyActor(&ActorToDestroy);
 	}
 	else
 	{
 		ensureMsgf(ActorToDestroy.HasActorBegunPlay() == false, TEXT("Failed to destroy %s due to world mismatch, while the actor is still being valid (as indicated by HasActorBegunPlay() == true)")
 			, *ActorToDestroy.GetName());
+	}
+
+	if (bDestroyed == false)
+	{
+		// The actor remains alive and this subsystem no longer tracks it - relinquish the dormancy suppression
+		// so the agent component can register again wherever the actor ends up.
+		if (UMassAgentComponent* AgentComp = ActorToDestroy.FindComponentByClass<UMassAgentComponent>())
+		{
+			AgentComp->SetRegistrationPaused(false);
+		}
 	}
 }
 
@@ -96,6 +108,10 @@ void UMassActorSpawnerSubsystem::DestroyActor(AActor* Actor, bool bImmediate /*=
 	{
 		// All we want here it to unregister with the subsysem, not unregister the component as we want to keep it for futher usage if we put the actor in the pool.
 		AgentComp->UnregisterWithAgentSubsystem();
+		// The actor is dormant from now on (queued for destruction or heading to the pool). Suppress agent subsystem
+		// registration so that incidental component registration cycling can't re-register it as a regular agent.
+		// Registration gets resumed when the actor is fetched from the pool.
+		AgentComp->SetRegistrationPaused(true);
 	}
 
 	if(bImmediate)
@@ -129,12 +145,19 @@ bool UMassActorSpawnerSubsystem::ReleaseActorToPool(AActor* Actor)
 		UMassAgentComponent* AgentComp = Actor->FindComponentByClass<UMassAgentComponent>();
 		if (!AgentComp || AgentComp->IsReadyForPooling())
 		{
-			IMassActorPoolableInterface::Execute_PrepareForPooling(Actor);
-			Actor->SetActorHiddenInGame(true);
 			if (AgentComp)
 			{
 				AgentComp->UnregisterWithAgentSubsystem();
+				// see the matching call in DestroyActor - callers can release to pool without going through
+				// DestroyActor, so ensure the pooled actor's component won't re-register while dormant
+				// (pausing has to follow the unregistration - it's only allowed for unregistered components).
+				AgentComp->SetRegistrationPaused(true);
 			}
+			// deliberately run after the agent component got its registration paused: PrepareForPooling is
+			// blueprint-implementable, so it can indirectly cycle component registration, and with registration
+			// not paused yet that would re-register the component with the agent subsystem, defeating the dormancy
+			IMassActorPoolableInterface::Execute_PrepareForPooling(Actor);
+			Actor->SetActorHiddenInGame(true);
 
 			auto& Pool = PooledActors.FindOrAdd(Actor->GetClass());
 			checkf(Pool.Find(Actor) == INDEX_NONE, TEXT("Actor%s is already in the pool"), *AActor::GetDebugName(Actor));
@@ -256,6 +279,8 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::SpawnOrRetrieveFromPool(const FS
 
 				if (UMassAgentComponent* AgentComp = PooledActor->FindComponentByClass<UMassAgentComponent>())
 				{
+					// the actor is coming out of dormancy - registration was suspended when it entered the pool
+					AgentComp->SetRegistrationPaused(false);
 					// normally this function gets called from UMassAgentComponent::OnRegister. We need to call it manually here
 					// since we're bringing this actor our of a pool.
 					AgentComp->RegisterWithAgentSubsystem();
@@ -452,9 +477,83 @@ ESpawnRequestStatus UMassActorSpawnerSubsystem::ProcessSpawnRequestImpl(const FS
 	{
 		if (Args.Request.SpawnStatus == ESpawnRequestStatus::Succeeded && IsValid(Args.Request.SpawnedActor))
 		{
+			// bUseGUIDToNameActors enables name-based actor reuse: SpawnActor derives the actor's name from the
+			// spawn request's GUID and, if an actor of that name already exists, revives it instead of spawning
+			// a new one. Such a revived actor can still be tracked by this subsystem - sitting in the destruction
+			// queues, or in the actor pool (possible when actor pooling gets disabled via mass.spawning.actorpooling
+			// while actors are already pooled) - so it has to be removed from those. No other spawn path needs this
+			// cleanup: pool retrieval removes the actor from the pool as it hands it out, and a plain SpawnActor
+			// returns a brand new object.
+			if (UE::Mass::Actors::bUseGUIDToNameActors)
+			{
+				// remove so a later ProcessPendingDestruction doesn't pool or destroy the actor that's now live again
+				ActorsToDestroy.RemoveSingleSwap(Args.Request.SpawnedActor, EAllowShrinking::No);
+				DeactivatedActorsToDestroy.RemoveSingleSwap(Args.Request.SpawnedActor, EAllowShrinking::No);
+				// remove so a later pool retrieval doesn't hand the very same actor over to a different entity
+				if (auto* Pool = PooledActors.Find(Args.Request.SpawnedActor->GetClass()))
+				{
+					if (Pool->RemoveSingleSwap(Args.Request.SpawnedActor, EAllowShrinking::No) > 0)
+					{
+						--NumActorPooled;
+					}
+				}
+			}
+
 			if (UMassAgentComponent* AgentComp = Args.Request.SpawnedActor->FindComponentByClass<UMassAgentComponent>())
 			{
-				AgentComp->SetPuppetHandle(Args.Request.MassAgent);
+				if (AgentComp->IsEntityPendingCreation() == false && AgentComp->IsPuppet() == false
+					&& AgentComp->IsPuppetReplicationPending() == false && AgentComp->IsNetSimulating() == false)
+				{
+					// SetPuppetHandle requires the component to be in the EntityPendingCreation state. The component can
+					// end up elsewhere: component registration cycling (e.g. editor-triggered global component
+					// re-registration) while the actor sat in the pool re-registers it as a regular agent, and the next
+					// PrePhysics phase creates a full entity for it (EntityCreated); or the component never registered
+					// at all (None). Reset it back to a clean registration - unregistering destroys the stray entity
+					// if one was created.
+					UE_VLOG_UELOG(this, LogMassActor, Warning
+						, TEXT("%hs: %s's agent component expected to be in EntityPendingCreation state but is in %s (entity handle %s). Re-registering the component.")
+						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *UEnum::GetValueAsString(AgentComp->GetState())
+						, *AgentComp->GetEntityHandle().DebugGetDescription());
+
+					AgentComp->UnregisterWithAgentSubsystem();
+					// the component could still be marked dormant if the actor got fished out of the destruction
+					// queue (e.g. via name-based actor reuse) rather than the pool - resume before re-registering
+					AgentComp->SetRegistrationPaused(false);
+					AgentComp->RegisterWithAgentSubsystem();
+				}
+
+				if (AgentComp->IsEntityPendingCreation())
+				{
+					AgentComp->SetPuppetHandle(Args.Request.MassAgent);
+				}
+				else if (AgentComp->IsNetSimulating())
+				{
+					// net-simulating components (including those pending puppet replication) don't get bound here -
+					// their entity association is driven by replication: either NetID arrival (OnRep_NetID ->
+					// UMassAgentSubsystem::NotifyMassAgentComponentReplicated) or the replicated entity showing up
+					// (UMassAgentSubsystem::OnMassAgentAddedToReplication). Skipping SetPuppetHandle is the expected
+					// client-side behavior, not a failure.
+					UE_VLOG_UELOG(this, LogMassActor, Verbose
+						, TEXT("%hs: skipping SetPuppetHandle for %s's net-simulating agent component (state %s) - entity binding is driven by replication")
+						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *UEnum::GetValueAsString(AgentComp->GetState()));
+				}
+				else if (AgentComp->GetEntityHandle() != Args.Request.MassAgent)
+				{
+					// the re-registration above failed or the component is bound to a different entity - calling
+					// SetPuppetHandle in either case would trip its EntityPendingCreation-only state check. The
+					// request still completes, but the spawned actor remains bound to whatever entity it already
+					// represents rather than Args.Request.MassAgent, so make the skip loud - an unbound entity is
+					// a simulation-integrity problem, not a curiosity.
+					ensureMsgf(false
+						, TEXT("%hs: failed to make %s's agent component a puppet of entity %s - component is in state %s while EntityPendingCreation is required")
+						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *Args.Request.MassAgent.DebugGetDescription()
+						, *UEnum::GetValueAsString(AgentComp->GetState()));
+					UE_VLOG_UELOG(this, LogMassActor, Error
+						, TEXT("%hs: failed to make %s's agent component a puppet of entity %s - component is in state %s while EntityPendingCreation is required")
+						, __FUNCTION__, *GetNameSafe(Args.Request.SpawnedActor), *Args.Request.MassAgent.DebugGetDescription()
+						, *UEnum::GetValueAsString(AgentComp->GetState()));
+				}
+				// else: the component is already bound to the very entity this request represents - nothing to do
 			}
 		}
 

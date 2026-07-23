@@ -65,6 +65,25 @@ public:
 	UE_API void UnregisterWithAgentSubsystem();
 	UE_API bool IsReadyForPooling() const;
 
+	/**
+	 * Controls whether this component is allowed to register with the MassAgentSubsystem. Registration gets paused
+	 * for dormant actors (e.g. sitting in UMassActorSpawnerSubsystem's actor pool or queued for destruction) to
+	 * prevent incidental component registration cycling (like editor-triggered global component re-registration)
+	 * from re-registering the component as a regular Mass agent and creating a stray entity for it.
+	 * Pausing is only valid while the component is not registered with the MassAgentSubsystem. Note that resuming
+	 * doesn't register the component - the caller is expected to call RegisterWithAgentSubsystem explicitly.
+	 */
+	UE_API void SetRegistrationPaused(const bool bPaused);
+	bool IsRegistrationPaused() const
+	{
+		return bRegistrationPaused;
+	}
+
+	EAgentComponentState GetState() const 
+	{ 
+		return State; 
+	}
+
 	/** @todo to enforce encapsulation we could make this protected and have a UMassAgentSubsystem friend. I'm not sure I like it though. */
 
 	/** Methods handling the state for actors that needs mass entity creation*/
@@ -153,13 +172,16 @@ protected:
 
 	EAgentComponentState State;
 
-	UPROPERTY(replicatedUsing = OnRep_NetID)
-	FMassNetworkID NetID;
-	
+	/** See SetRegistrationPaused. */
+	bool bRegistrationPaused = false;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Mass")
-	uint32 bAutoRegisterInEditorMode : 1;
+	bool bAutoRegisterInEditorMode;
 #endif // WITH_EDITORONLY_DATA
+
+	UPROPERTY(replicatedUsing = OnRep_NetID)
+	FMassNetworkID NetID;
 };
 
 #undef UE_API

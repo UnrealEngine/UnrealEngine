@@ -51,8 +51,16 @@ protected:
 	// USubsystem END
 
 public:
-	/** Registers given AgentComp with the Mass Simulation, including creation of a FMassEntityHandle using 
-	 *  UMassAgentComponent.LWComponentList to determine the Archetype to use. */
+	/**
+	 * Registers given AgentComp with the Mass simulation. The composition of the entity representing the component
+	 * is determined by the component's FMassEntityConfig, from which the entity template is fetched or built.
+	 * Note that entity creation is deferred: the component is queued up and the entity will be created at the start
+	 * of the next PrePhysics Mass processing phase. Puppet components (actor-side representations of existing Mass
+	 * entities) and net-simulating components (which get their entity via replication) don't get a new entity created,
+	 * they're bound to the entity they represent instead.
+	 * @return the ID of the entity template associated with AgentComp. If AgentComp has already been registered,
+	 *	a warning gets logged, no changes are made, and the component's already-assigned template ID is returned.
+	 */
 	UE_API FMassEntityTemplateID RegisterAgentComponent(UMassAgentComponent& AgentComp);
 
 	/** Called for AgentComp that has already been registered with the Agent Manager to notify it that AgentComp's 

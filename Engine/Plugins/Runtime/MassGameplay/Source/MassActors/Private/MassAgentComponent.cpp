@@ -142,12 +142,37 @@ bool UMassAgentComponent::IsReadyForPooling() const
 
 void UMassAgentComponent::RegisterWithAgentSubsystem()
 {
+	if (bRegistrationPaused)
+	{
+		// deliberately ignoring registration attempts while paused (e.g. component registration being cycled
+		// while the owner actor is dormant in an actor pool). Whoever resumes registration is responsible for
+		// calling this function explicitly.
+		UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("%hs: ignoring, registration is paused"), __FUNCTION__);
+		return;
+	}
+
 	UMassAgentSubsystem* AgentSubsystem = UWorld::GetSubsystem<UMassAgentSubsystem>(GetWorld());
 	UE_CVLOG_UELOG(AgentSubsystem == nullptr, GetOwner(), LogMass, Error, TEXT("Unable to find UMassAgentSubsystem instance. Make sure the world is initialized"));
 	if (ensureMsgf(AgentSubsystem, TEXT("Unable to find UMassAgentSubsystem instance. Make sure the world is initialized")))
 	{
 		TemplateID = AgentSubsystem->RegisterAgentComponent(*this);
 	}
+}
+
+void UMassAgentComponent::SetRegistrationPaused(const bool bPaused)
+{
+	// during world teardown UnregisterWithAgentSubsystem early-outs without resetting State, so a stale state
+	// is expected then (same allowance as DebugCheckStateConsistency)
+	const UWorld* World = GetWorld();
+	if (!ensureMsgf(bPaused == false || State == EAgentComponentState::None || (World && World->bIsTearingDown)
+		, TEXT("%hs: pausing registration is only supported for components not registered with the agent subsystem, current state: %s")
+		, __FUNCTION__, *UEnum::GetValueAsString(State)))
+	{
+		// refuse to pause a still-registered component - honoring the request would leave the component
+		// registered with the agent subsystem yet blocked from ever re-registering
+		return;
+	}
+	bRegistrationPaused = bPaused;
 }
 
 void UMassAgentComponent::UnregisterWithAgentSubsystem()
@@ -385,7 +410,8 @@ void UMassAgentComponent::EntityCreationAborted()
 
 void UMassAgentComponent::SwitchToState(EAgentComponentState NewState)
 {
-	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("Entity[%s] %s From:%s To:%s"), *AgentHandle.DebugGetDescription(), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State), *UEnum::GetValueAsString(NewState));
+	UE_VLOG(GetOwner(), LogMass, Verbose, TEXT("Entity[%s] %s From:%s To:%s%s"), *AgentHandle.DebugGetDescription(), ANSI_TO_TCHAR(__FUNCTION__), *UEnum::GetValueAsString(State), *UEnum::GetValueAsString(NewState)
+		, bRegistrationPaused ? TEXT(" (registration paused)") : TEXT(""));
 	State = NewState;
 	DebugCheckStateConsistency();
 }
@@ -397,6 +423,24 @@ void UMassAgentComponent::DebugCheckStateConsistency()
 	{
 		// Inconsistency is expected during teardown
 		return;
+	}
+	// dormant components (registration paused) are expected to remain unregistered. The pause only gates
+	// RegisterWithAgentSubsystem, which is the sole route into the local-entity states (EntityPendingCreation,
+	// EntityCreated) - reaching one of those while paused means something bypassed the pause. Replication-driven
+	// puppet states are different: NetID replication (OnRep_NetID) is deliberately not gated - dormant actors can
+	// still receive component property updates - so those states are only reported, not treated as errors.
+	// The CVLOG fires per occurrence (the ensure reports only once per process).
+	if (bRegistrationPaused)
+	{
+		const bool bLocalEntityState = State == EAgentComponentState::EntityPendingCreation || State == EAgentComponentState::EntityCreated;
+		UE_CVLOG_UELOG(bLocalEntityState, GetOwner(), LogMass, Error
+			, TEXT("Registration-paused component acquired a locally-created entity (state %s) - something bypassed the pause gate")
+			, *UEnum::GetValueAsString(State));
+		ensureMsgf(bLocalEntityState == false
+			, TEXT("Registration-paused component acquired a locally-created entity (state %s) - something bypassed the pause gate")
+			, *UEnum::GetValueAsString(State));
+		UE_CVLOG_UELOG(bLocalEntityState == false && State != EAgentComponentState::None, GetOwner(), LogMass, Verbose
+			, TEXT("Registration-paused component entered replication-driven state %s"), *UEnum::GetValueAsString(State));
 	}
 	switch (State)
 	{
