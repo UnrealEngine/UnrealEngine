@@ -107,4 +107,8 @@ export class RoboArgs {
 	static get stompBackoutRestoreGloballyDisabled() {
 		return !!this.effective('stompBackoutRestoreGloballyDisabled', this._args.stompBackoutRestoreGloballyDisabled)
 	}
+
+	static get disableIntegrationCollisionSwallow() {
+		return !!this.effective('disableIntegrationCollisionSwallow', this._args.disableIntegrationCollisionSwallow)
+	}
 }

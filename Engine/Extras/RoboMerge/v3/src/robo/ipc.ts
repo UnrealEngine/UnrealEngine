@@ -19,6 +19,7 @@ import { getPreview } from './preview'
 import * as p4util from '../common/p4util';
 import { applyTweakable, getTweakableView } from './tweakables';
 import { getBackoutRestoreLog } from './backout-restore-log';
+import { getIntegrationCollisionLog } from './integration-collision-log';
 import { postMessageToChannel } from './notifications';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
@@ -85,6 +86,7 @@ export class IPC {
 				msg.args![1],
 				msg.args![2] as string)
 			case 'getBackoutRestoreLog': return { ...OPERATION_SUCCESS, data: getBackoutRestoreLog() }
+			case 'getIntegrationCollisionLog': return { ...OPERATION_SUCCESS, data: getIntegrationCollisionLog() }
 
 			case 'doNodeOp': return this.doOperation(
 				msg.args![0] as string,

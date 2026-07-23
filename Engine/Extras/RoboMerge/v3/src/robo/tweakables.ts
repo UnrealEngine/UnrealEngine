@@ -113,6 +113,11 @@ export const TWEAKABLES: Tweakable[] = [
 		'Disable stomp backout-restore',
 		'Kill switch for the auto-restore-on-backout logic. Turn ON to stop the new behavior immediately if it misbehaves.',
 		'ROBO_STOMP_BACKOUT_RESTORE_GLOBALLY_DISABLED'),
+	boolTweakable(
+		'disableIntegrationCollisionSwallow',
+		'Disable integration-collision swallow',
+		'By default RoboMerge swallows "already integrated in pending changelist" collisions (reclaims the stranded changelist and retries, logging each to the collision audit below). Turn ON to revert to the old behavior: raise an Integration error block instead.',
+		'ROBO_DISABLE_INTEGRATION_COLLISION_SWALLOW'),
 	intTweakable(
 		'maxStompFileCount',
 		'Max stomp file count',
