@@ -16,6 +16,7 @@
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMGraph.h"
+#include "Settings/UAFEditorUserSettings.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -27,6 +28,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/STreeView.h"
+#include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 #define LOCTEXT_NAMESPACE "FindInAnimNextRigVMAsset"
 
@@ -83,6 +85,18 @@ namespace
 		const TSharedPtr<IToolkit> ForeignToolkit = FToolkitManager::Get().FindEditorForAsset(ForeignAsset);
 		return StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(ForeignToolkit);
 	}
+
+	FDocumentTracker::EOpenDocumentCause GetFindResultOpenCause()
+	{
+		if (const UUAFEditorUserSettings* Settings = GetDefault<UUAFEditorUserSettings>())
+		{
+			if (!Settings->bAutoOpenFindResultsInSeparateTabs)
+			{
+				return FDocumentTracker::NavigatingCurrentDocument;
+			}
+		}
+		return FDocumentTracker::OpenNewDocument;
+	}
 }
 
 void FFindInAnimNextRigVMAssetResult::JumpToNode(TWeakPtr<FAssetEditorToolkit> AssetEditorToolkit, const UEdGraphNode* InNode) const
@@ -108,11 +122,7 @@ void FFindInAnimNextRigVMAssetResult::JumpToNode(TWeakPtr<FAssetEditorToolkit> A
 		return false;
 	};
 
-	// Avoid touching focus contexts owned by other modules when the graph is already up.
-	if (TryJumpInOpenEditor())
-	{
-		return;
-	}
+	const FDocumentTracker::EOpenDocumentCause OpenCause = GetFindResultOpenCause();
 
 	// Have the parent group open the right graph with full UAF context, then retry.
 	if (TSharedPtr<FFindInGraphGroupResult> ParentGroup = GetFirstParentGroup())
@@ -136,7 +146,7 @@ void FFindInAnimNextRigVMAssetResult::JumpToNode(TWeakPtr<FAssetEditorToolkit> A
 	if (WorkspaceEditor && WorkspaceContainsAsset(WorkspaceEditor, OwningAsset))
 	{
 		// Same-workspace asset: OpenObjects can surface the graph here.
-		WorkspaceEditor->OpenObjects({ EdGraph });
+		WorkspaceEditor->OpenObjects({ EdGraph }, OpenCause);
 		TryJumpInOpenEditor();
 		return;
 	}
@@ -144,7 +154,7 @@ void FFindInAnimNextRigVMAssetResult::JumpToNode(TWeakPtr<FAssetEditorToolkit> A
 	// Foreign asset (or current toolkit isn't a workspace editor): spawn the asset's own editor.
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> ForeignWorkspaceEditor = OpenForeignAssetEditor(OwningAsset))
 	{
-		ForeignWorkspaceEditor->OpenObjects({ EdGraph });
+		ForeignWorkspaceEditor->OpenObjects({ EdGraph }, OpenCause);
 	}
 	// The foreign editor registered its graph widget during construction, so the global lookup in
 	// TryJumpInOpenEditor now resolves it.
@@ -170,6 +180,8 @@ void FFindInAnimNextRigVMAssetGroupResult::SelectGroup(TWeakPtr<FAssetEditorTool
 
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorToolkit.Pin()))
 	{
+		const FDocumentTracker::EOpenDocumentCause OpenCause = GetFindResultOpenCause();
+
 		// Function-graph row: route through the shared UAF open path so the tab keeps full outliner context.
 		if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Target))
 		{
@@ -177,7 +189,7 @@ void FFindInAnimNextRigVMAssetGroupResult::SelectGroup(TWeakPtr<FAssetEditorTool
 			{
 				if (URigVMLibraryNode* FunctionDefinition = FunctionReferenceNode->LoadReferencedNode())
 				{
-					if (FUtils::OpenFunctionInWorkspace(WorkspaceEditor.ToSharedRef(), FunctionDefinition))
+					if (FUtils::OpenFunctionInWorkspace(WorkspaceEditor.ToSharedRef(), FunctionDefinition, OpenCause))
 					{
 						return;
 					}
@@ -188,7 +200,7 @@ void FFindInAnimNextRigVMAssetGroupResult::SelectGroup(TWeakPtr<FAssetEditorTool
 		// Double-clicking a function reference will open the Shared Variable instead of the function unless we explicitly open the function.
 		if (const URigVMLibraryNode* FunctionDefinition = Cast<URigVMLibraryNode>(Target))
 		{
-			if (FUtils::OpenFunctionInWorkspace(WorkspaceEditor.ToSharedRef(), FunctionDefinition))
+			if (FUtils::OpenFunctionInWorkspace(WorkspaceEditor.ToSharedRef(), FunctionDefinition, OpenCause))
 			{
 				return;
 			}
@@ -204,7 +216,7 @@ void FFindInAnimNextRigVMAssetGroupResult::SelectGroup(TWeakPtr<FAssetEditorTool
 		}
 
 		// @TODO: Make `OpenObjects` const, requires some wide but reasonable workspace refactors
-		WorkspaceEditor->OpenObjects({ const_cast<UObject*>(Target) });
+		WorkspaceEditor->OpenObjects({ const_cast<UObject*>(Target) }, OpenCause);
 		return;
 	}
 
