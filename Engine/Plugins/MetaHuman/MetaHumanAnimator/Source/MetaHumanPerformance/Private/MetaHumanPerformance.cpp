@@ -185,6 +185,11 @@ void UMetaHumanPerformance::PreEditChange(FEditPropertyChain& InPropertyAboutToC
 {
 	Super::PreEditChange(InPropertyAboutToChange);
 
+	PreEditChangeInternal();
+}
+
+void UMetaHumanPerformance::PreEditChangeInternal()
+{
 	PreviousTimecodeAlignment = TimecodeAlignment;
 	PreviousFootageCaptureData = FootageCaptureData;
 	PreviousDefaultSolver = DefaultSolver;
@@ -760,6 +765,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bVisualizeObjectChanged)
 		{
+			if (VisualizationObject)
+			{
+				FAssetData AssetData(VisualizationObject);
+
+				if (ShouldFilterVisualizationObject(AssetData))
+				{
+					VisualizationObject = nullptr;
+				}
+			}
+
 			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -3957,5 +3972,108 @@ bool UMetaHumanPerformance::HasSolverHierarchicalDefinitionsPlusChinCompressConf
 }
 #endif
 
+void UMetaHumanPerformance::ForceEditorPropertyUpdate(FName InPropertyName)
+{
+#if WITH_EDITOR
+	FProperty* TargetProperty = GetClass()->FindPropertyByName(InPropertyName);
+
+	if (TargetProperty)
+	{
+		FPropertyChangedEvent PropertyChangedEvent(TargetProperty);
+		PostEditChangeProperty(PropertyChangedEvent);
+	}
+#endif
+}
+
+#define BLUEPRINT_SETTER_WRAPPER(TYPE, PARAM) \
+void UMetaHumanPerformance::Set##PARAM(TYPE In##PARAM) \
+{ \
+	PreEditChangeInternal(); \
+	PARAM = In##PARAM; \
+	ForceEditorPropertyUpdate(GET_MEMBER_NAME_CHECKED(ThisClass, PARAM)); \
+}
+
+#define BLUEPRINT_SETGET_WRAPPER(PARAM) \
+void UMetaHumanPerformance::Set##PARAM(int32 InValue) \
+{ \
+	if (InValue >= 0) \
+	{ \
+		PreEditChangeInternal(); \
+		PARAM = InValue; \
+		ForceEditorPropertyUpdate(GET_MEMBER_NAME_CHECKED(ThisClass, PARAM)); \
+	} \
+	else \
+	{ \
+		UE_LOGF(LogMetaHumanPerformance, Error, "Value outside of range"); \
+	} \
+} \
+\
+int32 UMetaHumanPerformance::Get##PARAM() \
+{ \
+	if (PARAM <= INT_MAX) \
+	{ \
+		return int32(PARAM); \
+	} \
+	else \
+	{ \
+		UE_LOGF(LogMetaHumanPerformance, Error, "Value outside of range"); \
+		return -1; \
+	} \
+}
+
+BLUEPRINT_SETTER_WRAPPER(const FString&, Camera)
+BLUEPRINT_SETTER_WRAPPER(ETimecodeAlignment, TimecodeAlignment)
+BLUEPRINT_SETTER_WRAPPER(UObject*, VisualizationObject)
+BLUEPRINT_SETTER_WRAPPER(bool, bShowSkeleton)
+BLUEPRINT_SETTER_WRAPPER(FVector, SkeletonOffset)
+BLUEPRINT_SETTER_WRAPPER(FColor, SkeletonColor)
+BLUEPRINT_SETTER_WRAPPER(EPerformanceHeadMovementMode, HeadMovementMode)
+BLUEPRINT_SETTER_WRAPPER(bool, bAutoChooseHeadMovementReferenceFrame)
+BLUEPRINT_SETTER_WRAPPER(bool, bNeutralPoseCalibrationEnabled)
+BLUEPRINT_SETTER_WRAPPER(double, NeutralPoseCalibrationAlpha)
+BLUEPRINT_SETTER_WRAPPER(TArray<FName>, NeutralPoseCalibrationCurves)
+BLUEPRINT_SETTER_WRAPPER(UMetaHumanFaceContourTrackerAsset*, DefaultTracker)
+BLUEPRINT_SETTER_WRAPPER(UMetaHumanFaceAnimationSolver*, DefaultSolver)
+BLUEPRINT_SETTER_WRAPPER(ESolveType, SolveType)
+BLUEPRINT_SETTER_WRAPPER(bool, bEasyToEditControlCurves)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipPreview)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipFiltering)
+BLUEPRINT_SETTER_WRAPPER(bool, bFaceTracking)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipTongueSolve)
+BLUEPRINT_SETTER_WRAPPER(bool, bAutoBodyHeight)
+BLUEPRINT_SETTER_WRAPPER(float, BodyHeight)
+BLUEPRINT_SETTER_WRAPPER(float, BodyDetectionConfidence)
+BLUEPRINT_SETTER_WRAPPER(float, BodyTrackingConfidence)
+BLUEPRINT_SETTER_WRAPPER(bool, bEnableFootLocking)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipPerVertexSolve)
+BLUEPRINT_SETTER_WRAPPER(bool, bRealtimeAudio)
+BLUEPRINT_SETTER_WRAPPER(bool, bDownmixChannels)
+BLUEPRINT_SETTER_WRAPPER(bool, bGenerateBlinks)
+BLUEPRINT_SETTER_WRAPPER(EAudioDrivenAnimationOutputControls, AudioDrivenAnimationOutputControls)
+BLUEPRINT_SETTER_WRAPPER(FAudioDrivenAnimationModels, AudioDrivenAnimationModels)
+BLUEPRINT_SETTER_WRAPPER(FMonocularAnimationPipelineModels, MonocularAnimationPipelineModels)
+BLUEPRINT_SETTER_WRAPPER(bool, bHeadStabilization)
+BLUEPRINT_SETTER_WRAPPER(float, HeadAllowedRotationLeftRight)
+BLUEPRINT_SETTER_WRAPPER(float, HeadAllowedRotationUpDown)
+BLUEPRINT_SETTER_WRAPPER(EFaceUnsolvedFrameBehavior, HeadRotationHandler)
+BLUEPRINT_SETTER_WRAPPER(UMetaHumanRealtimeSmoothingParams*, MonoSmoothingParams)
+BLUEPRINT_SETTER_WRAPPER(bool, bShowFramesAsTheyAreProcessed)
+BLUEPRINT_SETTER_WRAPPER(FAudioDrivenAnimationSolveOverrides, AudioDrivenAnimationSolveOverrides)
+BLUEPRINT_SETTER_WRAPPER(EAudioDrivenAnimationMood, RealtimeAudioMood)
+BLUEPRINT_SETTER_WRAPPER(float, RealtimeAudioMoodIntensity)
+BLUEPRINT_SETTER_WRAPPER(int32, RealtimeAudioLookahead)
+BLUEPRINT_SETTER_WRAPPER(bool, bSkipDiagnostics)
+BLUEPRINT_SETTER_WRAPPER(float, MinimumDepthMapFaceCoverage)
+BLUEPRINT_SETTER_WRAPPER(float, MinimumDepthMapFaceWidth)
+BLUEPRINT_SETTER_WRAPPER(float, MaximumStereoBaselineDifferenceFromIdentity)
+BLUEPRINT_SETTER_WRAPPER(float, MaximumScaleDifferenceFromIdentity)
+BLUEPRINT_SETTER_WRAPPER(TArray<FFrameRange>, UserExcludedFrames)
+
+BLUEPRINT_SETGET_WRAPPER(HeadMovementReferenceFrame)
+BLUEPRINT_SETGET_WRAPPER(NeutralPoseCalibrationFrame)
+BLUEPRINT_SETGET_WRAPPER(AudioChannelIndex)
+
+#undef BLUEPRINT_SETTER_WRAPPER
+#undef BLUEPRINT_SETGET_WRAPPER
 
 #undef LOCTEXT_NAMESPACE

@@ -190,7 +190,7 @@ struct FFootageCaptureView
 };
 
 UENUM()
-enum class ETimecodeAlignment : int32
+enum class ETimecodeAlignment : uint8
 {
 	None            UMETA(DisplayName = "None"),
 	Absolute        UMETA(DisplayName = "Absolute"),
