@@ -36,9 +36,9 @@ namespace UE::VisualLogger::ShaderPipeline
 	/**
 	 * Per-frame emit of one timeline's cached shapes through the IDebugDrawShapeSink modular feature (same sink DrawDebug helpers and FVisualLogger immediate-render use).
 	 * No-op when no implementation is registered (DebugDraw plugin unloaded).
-	 * Walks every migrated shape array + the LogEntriesPath polyline; Canvas drives the per-label frustum pre-cull.
+	 * Walks every migrated shape array + the LogEntriesPath polyline; labels rely on the pool's published-view-set frustum cull (no per-canvas pre-cull).
 	 */
-	UE_API void EmitTimeline(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes, UCanvas* Canvas);
+	UE_API void EmitTimeline(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes);
 
 	/**
 	 * Opt this actor into the per-frame "VisLog" UDebugDrawService callback that dispatches each registered source through EmitTimeline.

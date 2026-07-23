@@ -19,8 +19,7 @@ namespace
 {
 	constexpr int CircleSegments = 24;
 
-	void EmitLabel(const UCanvas* Canvas,
-		const FVisualLogShapeElement* ElementToDraw,
+	void EmitLabel(const FVisualLogShapeElement* ElementToDraw,
 		const FVector& Position,
 		const FColor& Color,
 		const int Index,
@@ -40,18 +39,10 @@ namespace
 			return;
 		}
 
-		// Pre-cull against Canvas->SceneView->GetCullingFrustum() (the actual user-visible viewport) so off-screen labels don't reach the pool and don't compete for the top-N cap.
-		// The UDebugDrawService delegate path always supplies a Canvas with a valid SceneView during interactive editor scrub, so the Apply fallback below is a defensive guard for
-		// non-standard invocations (headless replay, future direct callers); the pool's own IsInFrustum still runs in that path (race-prone but better than nothing).
-		UE::DebugDraw::EFrustumCullPolicy Policy = UE::DebugDraw::EFrustumCullPolicy::Apply;
-		if (Canvas != nullptr && Canvas->SceneView != nullptr)
-		{
-			if (!Canvas->SceneView->GetCullingFrustum().IntersectPoint(Position))
-			{
-				return;
-			}
-			Policy = UE::DebugDraw::EFrustumCullPolicy::Skip;
-		}
+		// No per-canvas pre-cull: shapes are emitted once per frame for every viewport, so a single canvas frustum is the wrong authority.
+		// EFrustumCullPolicy::Apply defers to the label pool's published-view-set cull, which passes a label visible in ANY viewport.
+		// Known transient: the view set lags one frame, so a viewport shown THIS frame can cull its exclusive labels for that frame.
+		constexpr UE::DebugDraw::EFrustumCullPolicy Policy = UE::DebugDraw::EFrustumCullPolicy::Apply;
 
 		if (Count == 1)
 		{
@@ -137,6 +128,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 	TFunctionRef<bool (const FName&, ELogVerbosity::Type)> MatchCategoryFilters,
 	TFunctionRef<bool (const FName&)> ShouldRenderLabel,
 	const bool bRenderLogLines,
+	const bool bEmitWorldShapes,
 	UCanvas* Canvas,
 	UFont* Font,
 	UFont* MonospaceFont,
@@ -202,6 +194,13 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 		}
 	}
 
+	// World shapes and labels land in the frame-shared DebugDraw pools and render in every viewport, so the dispatcher
+	// emits them on exactly one invocation per game frame; the HUD text block above stays per viewport (canvas-bound).
+	if (!bEmitWorldShapes)
+	{
+		return;
+	}
+
 	const FVisualLogShapeElement* ElementToDraw = Entry.ElementsToDraw.GetData();
 	const int32 ElementsCount = Entry.ElementsToDraw.Num();
 
@@ -258,7 +257,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					UE::DebugDraw::SolidSphere(Point, Radius, CircleSegments, Color, Depth);
 				}
 
-				EmitLabel(Canvas, ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
+				EmitLabel(ElementToDraw, Point, Color, Index, NumPoints, bShouldRenderLabel);
 			}
 		}
 			break;
@@ -327,7 +326,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 				{
 					SegmentBatch.Add({ Location[0], Location[1], Color, Thickness, Depth });
-					EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 				}
 				UE::DebugDraw::Lines(SegmentBatch);
 			}
@@ -370,7 +369,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					{
 						UE::DebugDraw::SolidBox(WorldCenter, Extent, Rotation, Color, Depth);
 					}
-					EmitLabel(Canvas, ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, WorldCenter, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -393,7 +392,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					{
 						UE::DebugDraw::SolidCone(Origin, Direction, Length, static_cast<float>(Angles.Y), static_cast<float>(Angles.Z), CircleSegments, Color, Depth);
 					}
-					EmitLabel(Canvas, ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, Origin, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -416,7 +415,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					{
 						UE::DebugDraw::SolidCylinder(Start, End, static_cast<float>(OtherData.X), CircleSegments, Color, Depth);
 					}
-					EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -443,7 +442,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					{
 						UE::DebugDraw::SolidCapsule(Center, HalfHeight, Radius, Rotation, Color, Depth);
 					}
-					EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, Center, Color, Index / 3, ElementToDraw->Points.Num() / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -477,7 +476,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 				for (int32 Index = 0; Index + 1 < NumPoints; Index += 2, Location += 2)
 				{
 					UE::DebugDraw::Arrow(Location[0], Location[1], ArrowSize, Color, ShaftThickness, Depth);
-					EmitLabel(Canvas, ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, (Location[0] + Location[1]) * 0.5, Color, Index / 2, NumPoints / 2, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -503,7 +502,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					{
 						RenderCircle(Center, UpAxis, Radius, Thickness, Color, Depth);
 					}
-					EmitLabel(Canvas, ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, Center, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -517,7 +516,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					const FRotator AxisRot = ElementToDraw->Points[Index + 1].ToOrientationRotator();
 					const float Scale = static_cast<float>(ElementToDraw->Points[Index + 2].X);
 					UE::DebugDraw::CoordinateSystem(AxisLoc, AxisRot, Scale, Thickness, Depth);
-					EmitLabel(Canvas, ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, AxisLoc, Color, Index / 3, NumPoints / 3, bShouldRenderLabel);
 				}
 			}
 			break;
@@ -528,7 +527,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(UWorld* World,
 					, TEXT("FVisualLogEntry::AddWorldText always pushes exactly one anchor; any other count means a corrupted log entry. Got %d.")
 					, ElementToDraw->Points.Num()))
 				{
-					EmitLabel(Canvas, ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
+					EmitLabel(ElementToDraw, ElementToDraw->Points[0], Color, /*Index*/ 0, /*Count*/ 1, bShouldRenderLabel);
 				}
 			}
 			break;

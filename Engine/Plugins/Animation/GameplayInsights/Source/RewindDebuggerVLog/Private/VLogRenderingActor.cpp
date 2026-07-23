@@ -6,7 +6,6 @@
 #include "RewindDebuggerVLogSettings.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLogger/VisualLoggerUserSettings.h"
-#include "VisualLoggerShaderPipeline.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VLogRenderingActor)
 
@@ -14,7 +13,10 @@ AVLogRenderingActor::AVLogRenderingActor(const FObjectInitializer& ObjectInitial
 {
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)
 	{
-		UE::VisualLogger::ShaderPipeline::RegisterTimelineSource(*this);
+		// Deliberately NOT a ShaderPipeline timeline source: the module-level "VisLog" dispatch fires BEFORE
+		// FRewindDebuggerVLog::OnShowDebugInfo in the same broadcast (multicast delegates invoke in reverse registration
+		// order), so its once-per-frame emission would always read the shapes this actor has not been fed yet.
+		// FRewindDebuggerVLog emits this actor's aggregation directly after populating it.
 		EndFrameHandle = FCoreDelegates::OnEndFrame.AddUObject(this, &AVLogRenderingActor::OnEndFrame);
 	}
 }
@@ -24,7 +26,6 @@ AVLogRenderingActor::~AVLogRenderingActor()
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)
 	{
 		FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
-		UE::VisualLogger::ShaderPipeline::UnregisterTimelineSource(*this);
 	}
 }
 
@@ -43,7 +44,7 @@ void AVLogRenderingActor::IterateDebugShapes(TFunction<void(const FTimelineDebug
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_RewindDebugger_IterateDebugShapes);
 
-	// Non-destructive: Reset moved to OnEndFrame so every per-frame consumer (multi-viewport "VisLog" dispatches) walks the same snapshot.
+	// Non-destructive: Reset happens at OnEndFrame so the legacy scene-proxy rebuild and FRewindDebuggerVLog's direct emit walk the same snapshot.
 	Callback(DebugShapes);
 }
 

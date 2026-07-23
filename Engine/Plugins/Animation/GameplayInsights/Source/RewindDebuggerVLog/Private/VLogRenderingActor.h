@@ -23,7 +23,7 @@ public:
 	virtual bool MatchCategoryFilters(const FName& CategoryName, ELogVerbosity::Type Verbosity) const override;
 
 private:
-	/** Reset DebugShapes at frame end so every per-frame UDebugDrawService::Draw consumer ("VisLog" across multiple viewports) walks the same snapshot before it is cleared. */
+	/** Reset DebugShapes at frame end so the legacy scene-proxy rebuild and FRewindDebuggerVLog's once-per-frame direct emit both walk the same snapshot before it is cleared. */
 	void OnEndFrame();
 
 	FTimelineDebugShapes DebugShapes;

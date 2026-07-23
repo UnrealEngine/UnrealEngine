@@ -231,7 +231,7 @@ TEST_CASE_NAMED(
 	const FTransform Transform(FQuat::Identity, FVector::ZeroVector, FVector(2.0, 3.0, 0.5));
 	Shapes.Boxes.Add(FDebugRenderSceneProxy::FDebugBox(LocalBox, FColor::Red, Transform, FDebugRenderSceneProxy::EDrawType::WireMesh));
 
-	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes, /*Canvas=*/nullptr);
+	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes);
 
 	CHECK(Sink.WireBoxCalls == 1);
 	CHECK(Sink.SolidBoxCalls == 0);
@@ -258,7 +258,7 @@ TEST_CASE_NAMED(
 	AVisualLoggerRenderingActorBase::FTimelineDebugShapes Shapes;
 	Shapes.Points.Add(FDebugRenderSceneProxy::FSphere(100.0f, FVector::ZeroVector, FLinearColor::Green, FDebugRenderSceneProxy::EDrawType::Invalid));
 
-	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes, /*Canvas=*/nullptr);
+	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes);
 
 	CHECK(Sink.SolidSphereCalls == 1);
 	CHECK(Sink.WireSphereCalls == 1);
@@ -283,7 +283,7 @@ TEST_CASE_NAMED(
 	Shapes.Points.Add(FDebugRenderSceneProxy::FSphere(50.0f, FVector(100.0, 0.0, 0.0), FLinearColor::Red, FDebugRenderSceneProxy::EDrawType::WireMesh));
 	Shapes.Points.Add(FDebugRenderSceneProxy::FSphere(50.0f, FVector(200.0, 0.0, 0.0), FLinearColor::Blue, FDebugRenderSceneProxy::EDrawType::SolidMesh));
 
-	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes, /*Canvas=*/nullptr);
+	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes);
 
 	CHECK(Sink.WireSphereCalls == 1);
 	CHECK(Sink.SolidSphereCalls == 1);
@@ -305,7 +305,7 @@ TEST_CASE_NAMED(
 	FScopedTestSink SinkScope(Sink);
 
 	AVisualLoggerRenderingActorBase::FTimelineDebugShapes EmptyShapes;
-	UE::VisualLogger::ShaderPipeline::EmitTimeline(EmptyShapes, /*Canvas=*/nullptr);
+	UE::VisualLogger::ShaderPipeline::EmitTimeline(EmptyShapes);
 
 	CHECK(Sink.LineCalls == 0);
 	CHECK(Sink.WireSphereCalls == 0);
@@ -345,7 +345,7 @@ TEST_CASE_NAMED(
 	AVisualLoggerRenderingActorBase::FTimelineDebugShapes Shapes;
 	Shapes.Points.Add(FDebugRenderSceneProxy::FSphere(75.0f, FVector::ZeroVector, FLinearColor::White, FDebugRenderSceneProxy::EDrawType::WireMesh));
 
-	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes, /*Canvas=*/nullptr);
+	UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes);
 
 	REQUIRE(Sink.Spheres.Num() == 1);
 	int32 ExpectedSegments = 24;

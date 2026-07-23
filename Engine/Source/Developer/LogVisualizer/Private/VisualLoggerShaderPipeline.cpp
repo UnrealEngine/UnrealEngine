@@ -99,7 +99,7 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 
 	// Internal emit path: dispatches one timeline's shapes through an already-resolved IDebugDrawShapeSink.
 	// DispatchAllSources resolves the sink once per frame and calls this for each source; the public EmitTimeline does its own per-call cache lookup for the direct-call test path.
-	void EmitTimelineToSink(IDebugDrawShapeSink& Sink, const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes, UCanvas* Canvas)
+	void EmitTimelineToSink(IDebugDrawShapeSink& Sink, const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_EmitTimeline);
 
@@ -315,22 +315,13 @@ namespace UE::VisualLogger::ShaderPipeline::Private
 		if (Shapes.Texts.Num() > 0)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DbgDraw_VLog_Emit_Labels);
-			// Pre-cull against the canvas frustum so off-screen labels never reach the sink's GT-side check; matches EmitLabel in VisualLogEntryRenderer.cpp.
+			// No per-canvas pre-cull: the dispatch emits once per frame for every viewport, so a single canvas frustum is the wrong authority.
+			// bSkipFrustumCull=false defers to the label pool's published-view-set cull, which passes a label visible in ANY viewport.
+			// Known transient: the view set lags one frame, so a viewport shown THIS frame can cull its exclusive labels for that frame.
 			// Labels render AlwaysOnTop so they stay readable through world geometry, matching RewindDebugger replay and the immediate-render sink.
-			const FConvexVolume* CullingFrustum = (Canvas != nullptr && Canvas->SceneView != nullptr) ? &Canvas->SceneView->GetCullingFrustum() : nullptr;
-
 			for (const FDebugRenderSceneProxy::FText3d& Label : Shapes.Texts)
 			{
-				bool bSkipFrustumCull = false;
-				if (CullingFrustum != nullptr)
-				{
-					if (!CullingFrustum->IntersectPoint(Label.Location))
-					{
-						continue;
-					}
-					bSkipFrustumCull = true;
-				}
-				Sink.DrawLabel(Label.Location, Label.Text, Label.Color, bSkipFrustumCull);
+				Sink.DrawLabel(Label.Location, Label.Text, Label.Color, /*bSkipFrustumCull*/ false);
 			}
 		}
 	}
@@ -364,13 +355,13 @@ bool IsHitProxyRefreshPass(const UCanvas* Canvas)
 		&& Canvas->SceneView->Family->EngineShowFlags.HitProxies;
 }
 
-void EmitTimeline(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes, UCanvas* Canvas)
+void EmitTimeline(const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 {
-	// Public test-callable wrapper: resolves the sink per call, then delegates to Private::EmitTimelineToSink.
+	// Public wrapper for direct callers (tests, FRewindDebuggerVLog's legacy-actor emit): resolves the sink per call, then delegates to Private::EmitTimelineToSink.
 	// DispatchAllSources resolves the sink once per frame and calls EmitTimelineToSink directly so it does not pay the lookup per source.
 	if (IDebugDrawShapeSink* const Sink = UE::Debug::TryGetShapeSink())
 	{
-		Private::EmitTimelineToSink(*Sink, Shapes, Canvas);
+		Private::EmitTimelineToSink(*Sink, Shapes);
 	}
 }
 
@@ -386,6 +377,19 @@ namespace Private
 		{
 			return;
 		}
+
+		// Everything this dispatch emits lands in frame-shared pools rendered by every viewport, so emit on the first
+		// "VisLog" invocation of each game frame only; further viewports re-render the same pooled data for free.
+		// N panes otherwise alpha-blend every translucent shape and label N times and multiply pool demand by N.
+		// Checked after the hit-proxy bail so an off-screen hit-proxy refresh cannot consume the frame's one emission.
+		// FRewindDebuggerVLog::OnShowDebugInfo keeps its own equivalent gate (LastShapeEmitFrame); the two dispatchers share the
+		// pools but no aggregation state - the legacy AVLogRenderingActor is emitted by OnShowDebugInfo directly, never from here.
+		static uint64 LastEmitFrame = MAX_uint64;
+		if (LastEmitFrame == GFrameCounter)
+		{
+			return;
+		}
+		LastEmitFrame = GFrameCounter;
 
 		// Resolve the sink once for the whole dispatch; IsEnabled above already confirmed it is non-null, but re-check defensively.
 		IDebugDrawShapeSink* const Sink = UE::Debug::TryGetShapeSink();
@@ -403,9 +407,9 @@ namespace Private
 			{
 				continue;
 			}
-			Source->IterateDebugShapes([Sink, Canvas](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+			Source->IterateDebugShapes([Sink](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
 				{
-					EmitTimelineToSink(*Sink, Shapes, Canvas);
+					EmitTimelineToSink(*Sink, Shapes);
 				});
 		}
 	}

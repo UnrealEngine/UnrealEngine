@@ -19,6 +19,7 @@
 #include "TraceServices/Model/Frames.h"
 #include "Templates/UniquePtr.h"
 #include "VisualLogEntryRenderer.h"
+#include "VisualLoggerShaderPipeline.h"
 #include "VisualLogger/VisualLogger.h"
 #include "VisualLogger/VisualLoggerSettings.h"
 #include "VisualLogger/VisualLoggerTypes.h"
@@ -181,6 +182,13 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 		}
 		else
 		{
+			// Bail on the hit-proxy refresh BEFORE the once-per-frame emission gate below: a hit-proxy invocation arriving
+			// first would otherwise consume the frame's emission while RenderLogEntry's own hit-proxy check drops the shapes.
+			if (UE::VisualLogger::ShaderPipeline::IsHitProxyRefreshPass(Canvas))
+			{
+				return;
+			}
+
 			ObjectsVisited.Empty();
 			if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
 			{
@@ -206,8 +214,37 @@ void FRewindDebuggerVLog::OnShowDebugInfo(UCanvas* Canvas, APlayerController* Pl
 						RenderContext.bUseVLogActor = CVarRewindDebuggerVLogRenderUseActor.GetValueOnAnyThread() != 0;
 						RenderContext.bRenderLogLines = URewindDebuggerVLogSettings::Get()->bDrawLogEntriesOnHUD;
 
-						TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
-						AddLogEntries(RewindDebugger->GetDebuggedObjects(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas, RenderContext);
+						// World shapes and labels go to frame-shared pools rendered in every viewport: emit them on the first
+						// dispatch of each game frame only, or N VisLog panes would alpha-blend every translucent shape and label N times.
+						// HUD log lines are canvas-bound and still draw per viewport.
+						RenderContext.bEmitWorldShapes = (LastShapeEmitFrame != GFrameCounter);
+						if (RenderContext.bEmitWorldShapes)
+						{
+							LastShapeEmitFrame = GFrameCounter;
+						}
+
+						// Nothing to do for this viewport when shapes already emitted and the HUD text block is off: skip the provider walk entirely.
+						if (RenderContext.bEmitWorldShapes || RenderContext.bRenderLogLines)
+						{
+							TraceServices::FProviderReadScopeLock ProviderReadScope(*VisualLoggerProvider);
+							AddLogEntries(RewindDebugger->GetDebuggedObjects(), CurrentFrame.StartTime, CurrentFrame.EndTime, VisualLoggerProvider, Canvas, RenderContext);
+						}
+
+						// The legacy actor is deliberately not a ShaderPipeline timeline source: the module-level "VisLog" dispatch
+						// fires BEFORE this callback in the same broadcast (multicast delegates invoke in reverse registration order),
+						// so its once-per-frame emission would always read the aggregation this dispatch has not populated yet.
+						// Emit the actor's shapes directly instead, right after populating them; under the legacy scene-proxy path
+						// (vislog.UseShaderPipeline 0) the proxy rebuild triggered by AddLogEntry renders them and no emit is needed.
+						if (RenderContext.bUseVLogActor && RenderContext.bEmitWorldShapes && UE::VisualLogger::ShaderPipeline::IsEnabled())
+						{
+							if (AVLogRenderingActor* RenderingActor = GetRenderingActor())
+							{
+								RenderingActor->IterateDebugShapes([](const AVisualLoggerRenderingActorBase::FTimelineDebugShapes& Shapes)
+									{
+										UE::VisualLogger::ShaderPipeline::EmitTimeline(Shapes);
+									});
+							}
+						}
 					}
 				}
 			}
@@ -314,9 +351,13 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 	if (RenderContext.bUseVLogActor)
 	{
 		// old actor based code path
-		if (AVLogRenderingActor* RenderingActor = GetRenderingActor())
+		// The actor aggregates into the same frame-shared snapshot every viewport renders, so it gets the same once-per-frame gate.
+		if (RenderContext.bEmitWorldShapes)
 		{
-			RenderingActor->AddLogEntry(Entry);
+			if (AVLogRenderingActor* RenderingActor = GetRenderingActor())
+			{
+				RenderingActor->AddLogEntry(Entry);
+			}
 		}
 	}
 	else
@@ -327,6 +368,7 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 			&MatchCategoryFilters,
 			&ShouldRenderLabelForCategory,
 			RenderContext.bRenderLogLines,
+			RenderContext.bEmitWorldShapes,
 			Canvas,
 			RenderContext.DefaultFont,
 			RenderContext.MonospaceFont,

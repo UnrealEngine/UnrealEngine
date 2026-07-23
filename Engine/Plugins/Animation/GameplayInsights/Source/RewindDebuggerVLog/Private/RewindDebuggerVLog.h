@@ -52,6 +52,8 @@ private:
 		UFont* MonospaceFont = nullptr;
 		bool bUseVLogActor = false;
 		bool bRenderLogLines = false;
+		/** True on the first dispatch of each game frame only; world shapes and labels land in frame-shared pools rendered by every viewport, so they must be emitted exactly once. */
+		bool bEmitWorldShapes = true;
 	};
 
 	void AddLogEntries(
@@ -73,6 +75,9 @@ private:
 
 	TSet<uint64> ObjectsVisited;
 	int32 ScreenTextY = 0;
+
+	/** GFrameCounter of the last replay dispatch that emitted world shapes; gates emission to once per game frame across viewports. */
+	uint64 LastShapeEmitFrame = MAX_uint64;
 
 	FDelegateHandle DelegateHandle;
 	FDelegateHandle ToolMenuRegistrationHandle;
