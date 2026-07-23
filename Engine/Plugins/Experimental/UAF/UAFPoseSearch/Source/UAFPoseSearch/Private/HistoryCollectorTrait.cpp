@@ -129,6 +129,13 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			FMemMark Mark(FMemStack::Get());
 
 			const FLODPoseStack& Pose = (*Keyframe)->Pose;
+
+			const USkeleton* Skeleton = Pose.RefPose ? Pose.RefPose->Skeleton.Get() : nullptr;
+			if (Skeleton == nullptr)
+			{
+				return;
+			}
+
 			TArray<FBoneIndexType> BoneIndicesWithParents;
 
 			if (PoseCount != PoseHistory->GetMaxNumPoses() || SamplingInterval != PoseHistory->GetSamplingInterval())
@@ -139,9 +146,6 @@ void FAnimNextHistoryCollectorTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 			if (bCacheBones)
 			{
-				const USkeleton* Skeleton = Pose.RefPose->Skeleton.Get();
-				check(Skeleton);
-
 				BoneIndicesWithParents.Add(UE::PoseSearch::RootBoneIndexType);
 
 				for (const FBoneReference& CollectedBone : CollectedBones)
