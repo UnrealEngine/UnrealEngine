@@ -45,6 +45,9 @@ struct FProxyEntry
 	UPROPERTY(EditAnywhere, NoClear, Category = "Data")
 	TArray<FProxyStructOutput> OutputStructData;
 
+	UPROPERTY(EditAnywhere, Category = "Data")
+	FString Comment;
+
 	UE_API const FGuid GetGuid() const;
 };
 

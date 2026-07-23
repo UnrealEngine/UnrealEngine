@@ -897,6 +897,32 @@ public:
 			}));
 	}
 
+	TSharedRef<SWidget> GenerateCommentColumnWidget()
+	{
+		const bool bReadOnly = (Row->Kind == FProxyTableEditor::ERowKind::InheritedReadOnly);
+		auto GetCommentText = [this]()
+		{
+			UProxyTable* PT = Row->ProxyTable.Get();
+			return (PT && PT->Entries.IsValidIndex(Row->RowIndex)) ? FText::FromString(PT->Entries[Row->RowIndex].Comment) : FText();
+		};
+
+		return WrapWithOverrideTint(SNew(SEditableTextBox)
+			.IsEnabled(!bReadOnly)
+			.Text_Lambda(GetCommentText)
+			.ToolTipText_Lambda(GetCommentText)
+			.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType)
+			{
+				UProxyTable* PT = Row->ProxyTable.Get();
+				if (PT && PT->Entries.IsValidIndex(Row->RowIndex))
+				{
+					const FScopedTransaction Transaction(LOCTEXT("EditProxyComment", "Edit Proxy Comment"));
+					PT->Modify(true);
+					PT->Entries[Row->RowIndex].Comment = Text.ToString();
+					PT->PostEditChange();
+				}
+			}));
+	}
+
 	TSharedRef<SWidget> GenerateKeyColumnWidget()
 	{
 		// Proxy is the identity of the entry — locked on both InheritedReadOnly and
@@ -935,6 +961,7 @@ public:
 		static FName OldKey = "OldKey";
 		static FName Value = "Value";
 		static FName OverrideCol = "Override";
+		static FName CommentCol = "Comment";
 
 		if (Row->RowIndex >= 0)
 		{
@@ -949,6 +976,10 @@ public:
 			else if (ColumnName == Value)
 			{
 				return GenerateValueColumnWidget();
+			}
+			else if (ColumnName == CommentCol)
+			{
+				return GenerateCommentColumnWidget();
 			}
 			else if (ColumnName == OldKey)
 			{
@@ -1769,7 +1800,9 @@ void FProxyTableEditor::RefreshRowSelectionDetails()
 	FPropertyBagPropertyDesc OutputDescription(FName("OutputStructData"),
 		EPropertyBagContainerType::Array, EPropertyBagPropertyType::Struct, FProxyStructOutput::StaticStruct());
 
-	const TArray<FPropertyBagPropertyDesc> Descriptors = {ProxyDescription, KeyDescription, ValueDescription, OutputDescription};
+	FPropertyBagPropertyDesc CommentDescription(FName("Comment"), EPropertyBagPropertyType::String);
+
+	const TArray<FPropertyBagPropertyDesc> Descriptors = {ProxyDescription, KeyDescription, ValueDescription, OutputDescription, CommentDescription};
 
 	TArray<UObject*> DetailsObjects;
 	DetailsObjects.Reserve(SelectedRows.Num());
@@ -1807,6 +1840,8 @@ void FProxyTableEditor::RefreshRowSelectionDetails()
 						FConstStructView(FProxyStructOutput::StaticStruct(), reinterpret_cast<const uint8*>(&Output)));
 				}
 			}
+
+			Selection->Properties.SetValueString(FName("Comment"), Entry.Comment);
 		}
 
 		DetailsObjects.Add(Selection.Get());
@@ -1950,6 +1985,10 @@ void FProxyTableEditor::UpdateTableColumns()
 	HeaderRow->AddColumn(SHeaderRow::Column("Value")
 					.DefaultLabel(LOCTEXT("ValueColumnName", "Value"))
 					.ManualWidth(500));
+
+	HeaderRow->AddColumn(SHeaderRow::Column("Comment")
+					.DefaultLabel(LOCTEXT("CommentColumnName", "Comment"))
+					.ManualWidth(300));
 
 	HeaderRow->AddColumn(SHeaderRow::Column("Override")
 					.DefaultLabel(FText())
@@ -2444,6 +2483,13 @@ void FProxyTableEditor::OnObjectTransacted(UObject* InObject, const FTransaction
 					Entry.OutputStructData.Add(ElemResult.GetValue().Get<FProxyStructOutput>());
 				}
 			}
+		}
+
+		if (TValueOrError<FString, EPropertyBagResult> CommentResult =
+				RowDetails->Properties.GetValueString(FName("Comment"));
+			CommentResult.IsValid())
+		{
+			Entry.Comment = CommentResult.GetValue();
 		}
 
 		EditingTable->MarkPackageDirty();
