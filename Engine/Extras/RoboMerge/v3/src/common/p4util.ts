@@ -76,7 +76,13 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 			logger.error(`Revert failed. Will try delete anyway: ${err}`)
 		}
 
-		await p4.deleteCl(workspace, change.change, edgeServerAddress)
+		try {
+			await p4.deleteCl(workspace, change.change, edgeServerAddress)
+		}
+		catch (err) {
+			// Don't let one stuck CL abort cleanup of the rest (and the reset to #0).
+			logger.error(`Delete of pending CL ${change.change} failed; leaving it for a later cleanup: ${err}`)
+		}
 	}
 
 	logger.info(`Resetting workspace ${workspace.name} to revision 0`)

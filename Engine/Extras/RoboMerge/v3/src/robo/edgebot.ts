@@ -592,6 +592,18 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return new EdgeIntegrationDetails('nothing to do', msg)
 	}
 
+	private async cleanupIntegrationCl(workspace: string | undefined, cl: number, edgeServerAddress?: string, p4?: PerforceContext) {
+		if (!workspace || cl <= 0) {
+			return
+		}
+		try {
+			await (p4 || this.p4).revertAndDelete(workspace, cl, edgeServerAddress)
+		}
+		catch (err) {
+			this.edgeBotLogger.printException(err, `Failed to clean up integration CL ${cl} after an error`)
+		}
+	}
+
 	private async integrate(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
 		const to_integrate = info.cl
 		this._log_action(`Integrating CL ${to_integrate} to ${this.targetBranch.name}`)
@@ -606,88 +618,94 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		// create a new CL
 		const changenum = await this.p4.new_cl(info.targetWorkspace, desc, undefined, edgeServerAddress)
 
-		// try to integrate
-		const branchSpecToTarget = this.sourceBranch.branchspec.get(this.targetBranch.upperName)
-		const source : IntegrationSource = {
-			branchspec: branchSpecToTarget,
-			changelist: to_integrate,
-			depot: this.sourceBranch.depot,
-			path_from: this.sourceBranch.rootPath,
-			stream: this.sourceBranch.stream
+		try {
+			// try to integrate
+			const branchSpecToTarget = this.sourceBranch.branchspec.get(this.targetBranch.upperName)
+			const source : IntegrationSource = {
+				branchspec: branchSpecToTarget,
+				changelist: to_integrate,
+				depot: this.sourceBranch.depot,
+				path_from: this.sourceBranch.rootPath,
+				stream: this.sourceBranch.stream
+			}
+			const integTarget : IntegrationTarget = {
+				depot: this.targetBranch.depot,
+				path_to: this.targetBranch.rootPath,
+				stream: this.targetBranch.stream
+			}
+
+			// We want to do a virtual merge unless the change is going to be (or could be
+			// in userRequest/reconsider case) handed off to the user
+			const doVirtualMerge = 
+				   info.forceStompChanges 
+				|| info.sendNoShelfNotification 
+			    || (!info.userRequest && !info.forceCreateAShelf && target.mergeMode !== 'manual')
+
+			this.currentIntegrationStartTimestamp = Date.now()
+			await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
+			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, changenum, integTarget, {edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
+
+			const pending: PendingChange = {change: info, action: target, newCl: changenum}
+
+			// note: treating 'integration_already_in_progress' as an error
+			switch (mode) {
+				case 'integrated':
+					// resolve this CL
+					return await this._resolveChangelist(pending)
+
+				case 'already_integrated':
+					return await this.SkipIntegration(
+						pending,
+						edgeServerAddress,
+						`Change ${to_integrate} was not necessary in ${this.targetBranch.name}`,
+						'already_integrated'
+					)
+				case 'no_files':
+					return await this.SkipIntegration(
+						pending,
+						edgeServerAddress,
+						`Change ${to_integrate} has no files in ${this.sourceBranch.name} that map to ${this.targetBranch.name}`,
+						'no_files'
+					)
+			}
+
+			const errors = results as string[]
+			const exclusiveFiles = await this.analyzeIntegrationError(errors)
+
+			const description = errors.join('\n')
+			let failure: Failure | null = null
+
+			if (exclusiveFiles.length > 0) {
+				// will need to store the exclusive file if we want to @ people in Slack
+				const exclusiveLockUsers = Array.from(new Set(exclusiveFiles.map(exc => `${exc.user.toLowerCase()}`))).map(user => ({user, userEmail: this.p4.getEmail(user)}))
+				failure = { kind: 'Exclusive check-out', description, additionalInfo: {exclusiveLockUsers,exclusiveFiles} }
+			}
+			else {
+				failure  = { kind: 'Integration error', description }
+			}
+
+			// Revert attempt
+			if (pending.newCl > 0) {
+				await this.p4.revertAndDelete(info.targetWorkspace, pending.newCl, edgeServerAddress)
+				pending.newCl = -1
+			}
+			
+			if (!pending.change.userRequest) {
+				// Pause Edge
+				const pauseInfo = this.createEdgeBlockageInfo(failure, pending)
+				this.block(pauseInfo, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+			}
+
+			// Send to source node to facilitate notification handling
+			if (await this.sourceNode.handleMergeFailure(failure, pending)) {
+				this.gate.onBlockage()
+			}
+			return new EdgeIntegrationDetails('error', description)
 		}
-		const integTarget : IntegrationTarget = {
-			depot: this.targetBranch.depot,
-			path_to: this.targetBranch.rootPath,
-			stream: this.targetBranch.stream
+		catch (err) {
+			await this.cleanupIntegrationCl(info.targetWorkspace, changenum, edgeServerAddress)
+			throw err
 		}
-
-		// We want to do a virtual merge unless the change is going to be (or could be
-		// in userRequest/reconsider case) handed off to the user
-		const doVirtualMerge = 
-			   info.forceStompChanges 
-			|| info.sendNoShelfNotification 
-		    || (!info.userRequest && !info.forceCreateAShelf && target.mergeMode !== 'manual')
-
-		this.currentIntegrationStartTimestamp = Date.now()
-		await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
-		const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, changenum, integTarget, {edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
-
-		const pending: PendingChange = {change: info, action: target, newCl: changenum}
-
-		// note: treating 'integration_already_in_progress' as an error
-		switch (mode) {
-			case 'integrated':
-				// resolve this CL
-				return await this._resolveChangelist(pending)
-
-			case 'already_integrated':
-				return await this.SkipIntegration(
-					pending,
-					edgeServerAddress,
-					`Change ${to_integrate} was not necessary in ${this.targetBranch.name}`,
-					'already_integrated'
-				)
-			case 'no_files':
-				return await this.SkipIntegration(
-					pending,
-					edgeServerAddress,
-					`Change ${to_integrate} has no files in ${this.sourceBranch.name} that map to ${this.targetBranch.name}`,
-					'no_files'
-				)
-		}
-
-		const errors = results as string[]
-		const exclusiveFiles = await this.analyzeIntegrationError(errors)
-
-		const description = errors.join('\n')
-		let failure: Failure | null = null
-
-		if (exclusiveFiles.length > 0) {
-			// will need to store the exclusive file if we want to @ people in Slack
-			const exclusiveLockUsers = Array.from(new Set(exclusiveFiles.map(exc => `${exc.user.toLowerCase()}`))).map(user => ({user, userEmail: this.p4.getEmail(user)}))
-			failure = { kind: 'Exclusive check-out', description, additionalInfo: {exclusiveLockUsers,exclusiveFiles} }
-		}
-		else {
-			failure  = { kind: 'Integration error', description }
-		}
-
-		// Revert attempt
-		if (pending.newCl > 0) {
-			await this.p4.revertAndDelete(info.targetWorkspace, pending.newCl, edgeServerAddress)
-			pending.newCl = -1
-		}
-		
-		if (!pending.change.userRequest) {
-			// Pause Edge
-			const pauseInfo = this.createEdgeBlockageInfo(failure, pending)
-			this.block(pauseInfo, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
-		}
-
-		// Send to source node to facilitate notification handling
-		if (await this.sourceNode.handleMergeFailure(failure, pending)) {
-			this.gate.onBlockage()
-		}
-		return new EdgeIntegrationDetails('error', description)
 	}
 
 	private async transfer(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
@@ -703,91 +721,97 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		// create a new CL
 		const changenum = await targetServerP4.new_cl(info.targetWorkspace, desc)
 
-		// try to integrate
-		const branchSpecToTarget = this.sourceBranch.branchspec.get(this.targetBranch.upperName)
-		const source : IntegrationSource = {
-			branchspec: branchSpecToTarget,
-			changelist: to_integrate,
-			depot: this.sourceBranch.depot,
-			path_from: this.sourceBranch.rootPath,
-			stream: this.sourceBranch.stream
-		}
-		const integTarget : IntegrationTarget = {
-			depot: this.targetBranch.depot,
-			path_to: this.targetBranch.rootPath,
-			stream: this.targetBranch.stream
-		}
-
-		this.currentIntegrationStartTimestamp = Date.now()
-		await targetServerP4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0')
-		const failures = await this.p4.transfer(targetServerP4, info.targetWorkspace, source, changenum, integTarget, info.forceCreateAShelf)
-
-		const pending: PendingChange = {change: info, action: target, newCl: changenum}
-
-		let description = failures.join('\n')
-		let failure: Failure | null = null
-
-		if (info.forceCreateAShelf) {
-			// the user requested manual merge
-			await this.shelveNotifyAndSkip(pending, {targetServerP4})
-			
-			return new EdgeIntegrationDetails('shelved', pending.newCl)			
-		}
-		else if (failures.length == 0) {
-			// Nothing opened on the target: every file mapped outside the target view,
-			// or every op was a no-op (e.g. a delete of a file not on the client)
-			const opened = await targetServerP4.opened(info.targetWorkspace, changenum)
-			if (opened.length === 0) {
-				return await this.SkipIntegration(
-					pending,
-					undefined,
-					`Change ${to_integrate} has no files in ${this.sourceBranch.name} that map to ${this.targetBranch.name}`,
-					'no_files',
-					targetServerP4
-				)
+		try {
+			// try to integrate
+			const branchSpecToTarget = this.sourceBranch.branchspec.get(this.targetBranch.upperName)
+			const source : IntegrationSource = {
+				branchspec: branchSpecToTarget,
+				changelist: to_integrate,
+				depot: this.sourceBranch.depot,
+				path_from: this.sourceBranch.rootPath,
+				stream: this.sourceBranch.stream
+			}
+			const integTarget : IntegrationTarget = {
+				depot: this.targetBranch.depot,
+				path_to: this.targetBranch.rootPath,
+				stream: this.targetBranch.stream
 			}
 
-			// Cross-server transfer edges deliberately skip the backout-stomp restore
-			// pre-pass. There is no shared integration history across the server
-			// boundary for the analysis to anchor to -- it can never locate the
-			// original's integration on the target and would always block -- so a
-			// backout transfers like any other change.
-			const result = await this.submitChangelist(pending, 0, targetServerP4)
-			if (result.result !== 'error') {
-				return result
+			this.currentIntegrationStartTimestamp = Date.now()
+			await targetServerP4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0')
+			const failures = await this.p4.transfer(targetServerP4, info.targetWorkspace, source, changenum, integTarget, info.forceCreateAShelf)
+
+			const pending: PendingChange = {change: info, action: target, newCl: changenum}
+
+			let description = failures.join('\n')
+			let failure: Failure | null = null
+
+			if (info.forceCreateAShelf) {
+				// the user requested manual merge
+				await this.shelveNotifyAndSkip(pending, {targetServerP4})
+				
+				return new EdgeIntegrationDetails('shelved', pending.newCl)			
+			}
+			else if (failures.length == 0) {
+				// Nothing opened on the target: every file mapped outside the target view,
+				// or every op was a no-op (e.g. a delete of a file not on the client)
+				const opened = await targetServerP4.opened(info.targetWorkspace, changenum)
+				if (opened.length === 0) {
+					return await this.SkipIntegration(
+						pending,
+						undefined,
+						`Change ${to_integrate} has no files in ${this.sourceBranch.name} that map to ${this.targetBranch.name}`,
+						'no_files',
+						targetServerP4
+					)
+				}
+
+				// Cross-server transfer edges deliberately skip the backout-stomp restore
+				// pre-pass. There is no shared integration history across the server
+				// boundary for the analysis to anchor to -- it can never locate the
+				// original's integration on the target and would always block -- so a
+				// backout transfers like any other change.
+				const result = await this.submitChangelist(pending, 0, targetServerP4)
+				if (result.result !== 'error') {
+					return result
+				}
+
+				let details: string | undefined
+				const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
+				if (match)
+				{
+					details = match[1].trim()
+				}
+
+				failure = { kind: 'Commit failure', description: result.message, details }
+				description = `${failure.kind}: ${failure.description}`
+			}
+			else {
+				failure  = { kind: 'Transfer error', description }
 			}
 
-			let details: string | undefined
-			const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
-			if (match)
-			{
-				details = match[1].trim()
+			// Revert attempt
+			if (pending.newCl > 0) {
+				await targetServerP4.revertAndDelete(info.targetWorkspace, pending.newCl)
+				pending.newCl = -1
 			}
 
-			failure = { kind: 'Commit failure', description: result.message, details }
-			description = `${failure.kind}: ${failure.description}`
-		}
-		else {
-			failure  = { kind: 'Transfer error', description }
-		}
+			if (!pending.change.userRequest) {
+				// Pause Edge
+				const pauseInfo = this.createEdgeBlockageInfo(failure, pending)
+				this.block(pauseInfo, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+			}
 
-		// Revert attempt
-		if (pending.newCl > 0) {
-			await targetServerP4.revertAndDelete(info.targetWorkspace, pending.newCl)
-			pending.newCl = -1
+			// Send to source node to facilitate notification handling
+			if (await this.sourceNode.handleMergeFailure(failure, pending)) {
+				this.gate.onBlockage()
+			}
+			return new EdgeIntegrationDetails('error', description)
 		}
-
-		if (!pending.change.userRequest) {
-			// Pause Edge
-			const pauseInfo = this.createEdgeBlockageInfo(failure, pending)
-			this.block(pauseInfo, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+		catch (err) {
+			await this.cleanupIntegrationCl(info.targetWorkspace, changenum, undefined, targetServerP4)
+			throw err
 		}
-
-		// Send to source node to facilitate notification handling
-		if (await this.sourceNode.handleMergeFailure(failure, pending)) {
-			this.gate.onBlockage()
-		}
-		return new EdgeIntegrationDetails('error', description)
 	}
 
 	async revertPendingCLWithShelf(client: string, change: number, userContext: string) {
