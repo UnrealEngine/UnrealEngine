@@ -2129,6 +2129,9 @@ namespace uba
 				{
 					if (ShouldForceRunLocally(description))
 						epi.canExecuteRemotely = false;
+
+					if (ShouldRunWithoutDetour(description))
+						epi.canDetour = false;
 				}
 
 				// Used by exit payload and yamlEntries[slot].primaryOut.
