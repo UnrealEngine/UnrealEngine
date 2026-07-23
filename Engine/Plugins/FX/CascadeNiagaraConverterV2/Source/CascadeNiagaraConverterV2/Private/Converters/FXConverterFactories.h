@@ -73,6 +73,7 @@ namespace CascadeConvFactories
 	TUniquePtr<IFXModuleConverter> MakeLocationSkelVertSurfaceConverter();
 	TUniquePtr<IFXModuleConverter> MakeLocationBoneSocketConverter();
 	TUniquePtr<IFXModuleConverter> MakeSizeScaleBySpeedConverter();
+	TUniquePtr<IFXModuleConverter> MakeLocationEmitterConverter();
 	TUniquePtr<IFXModuleConverter> MakeKillBoxConverter();
 	TUniquePtr<IFXModuleConverter> MakeKillHeightConverter();
 	TUniquePtr<IFXModuleConverter> MakeAxisLockConverter();

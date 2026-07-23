@@ -67,6 +67,7 @@ void FFXConverterRegistry::RegisterAllConverters()
 	RegisterModule(MakeLocationSkelVertSurfaceConverter());
 	RegisterModule(MakeLocationBoneSocketConverter());
 	RegisterModule(MakeSizeScaleBySpeedConverter());
+	RegisterModule(MakeLocationEmitterConverter());
 	RegisterModule(MakeKillBoxConverter());
 	RegisterModule(MakeKillHeightConverter());
 	RegisterModule(MakeAxisLockConverter());
