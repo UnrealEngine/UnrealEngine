@@ -679,7 +679,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
             userIds = userIds.concat(test.customers);
         }
         if (userIds.length > 0) {
-            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => fetchedUsers.length > 0 && test.setUpdated());
+            usersInfoCache.fetchUsersInfo(userIds).then((fetchedUsers) => { if (fetchedUsers.length > 0) { test.setUpdated(); if (fetchedUsers.some(u => u?.id === test.owner)) onUpdateItem(test); } });
         }
         // reset deep link direct message state when users info changes
         setDeepLinkState(prev => ({...prev, directMessage: {}}));
@@ -789,6 +789,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                             switch(userPicker.target) {
                                 case UserType.Owner :
                                     test.owner = userId;
+                                    onUpdateItem(test);
                                     break;
                                 case UserType.Customers :
                                     if (userId) {
@@ -914,7 +915,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                                     <Text style={{cursor: 'pointer', color:textEmphasisColor(), whiteSpace: 'nowrap'}} title="change owner"
                                                         onClick={() => setUserPicker({target: UserType.Owner, defaultUser: usersInfoCache.getInfo(test.owner)})}
                                                     >{usersInfoCache.getInfo(test.owner)?.name ?? <Spinner size={SpinnerSize.xSmall} />}</Text>
-                                                    <FontIcon iconName="Cancel" style={{cursor: 'pointer', fontSize: 11, paddingLeft: 6}} title="remove" onClick={() => {test.owner = undefined}}/>
+                                                    <FontIcon iconName="Cancel" style={{cursor: 'pointer', fontSize: 11, paddingLeft: 6}} title="remove" onClick={() => {test.owner = undefined; onUpdateItem(test);}}/>
                                                 </Stack>
                                             }
                                             {!test.owner &&
