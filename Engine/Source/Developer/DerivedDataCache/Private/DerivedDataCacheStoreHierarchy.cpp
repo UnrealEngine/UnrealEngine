@@ -77,7 +77,7 @@ inline static void RequireOnComplete(TUniqueFunction<void (ResponseType&&)>& OnC
 class FCacheStoreHierarchy final : public ICacheEx, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
 public:
-	explicit FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryCacheStore** OutMemoryCache = nullptr);
+	explicit FCacheStoreHierarchy(IMemoryCacheStore** OutMemoryCache = nullptr);
 	~FCacheStoreHierarchy() final;
 
 	// ICacheStoreOwner Interface
@@ -427,11 +427,8 @@ ENUM_CLASS_FLAGS(FCacheStoreHierarchy::ECacheStoreNodeFlags);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FCacheStoreHierarchy::FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryCacheStore** OutMemoryCache)
+FCacheStoreHierarchy::FCacheStoreHierarchy(IMemoryCacheStore** OutMemoryCache)
 {
-	// Assign OutOwner before creating the memory cache because the memory cache adds itself to this owner.
-	OutOwner = this;
-
 	// Create a memory cache used to track in-flight puts. It is the first node added to the hierarchy to ensure
 	// gets query it before any persistent cache stores. This ensures concurrent callers have read-after-write
 	// visibility on puts that have not finished storing to the rest of the hierarchy.
@@ -2472,14 +2469,14 @@ uint64 FCacheStoreHierarchy::MeasureLogicalValueSize(const FValue& Value)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner)
+ICacheEx* CreateCacheStoreHierarchy()
 {
-	return new FCacheStoreHierarchy(OutOwner);
+	return new FCacheStoreHierarchy();
 }
 
-ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryCacheStore*& OutMemoryCache)
+ICacheEx* CreateCacheStoreHierarchy(IMemoryCacheStore*& OutMemoryCache)
 {
-	return new FCacheStoreHierarchy(OutOwner, &OutMemoryCache);
+	return new FCacheStoreHierarchy(&OutMemoryCache);
 }
 
 } // UE::DerivedData

@@ -47,7 +47,7 @@ namespace UE::DerivedData
 {
 
 ICacheEx* CreateCache();
-ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner);
+ICacheEx* CreateCacheStoreHierarchy();
 
 ICacheStoreOwner* CreateCacheStoreThrottle(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 ICacheStoreOwner* CreateCacheStoreDebug(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
@@ -184,12 +184,12 @@ private:
 		if (CVarUseQueue.GetValueOnGameThread())
 		{
 			Cache = CreateCache();
-			Owner = &Cache->GetCacheStoreOwner();
 		}
 		else
 		{
-			Cache = CreateCacheStoreHierarchy(Owner);
+			Cache = CreateCacheStoreHierarchy();
 		}
+		Owner = &Cache->GetCacheStoreOwner();
 
 		TStringBuilder<256> GraphConfig;
 		if (!TryFindCacheGraphConfig(ActiveGraphNameOrConfig, GraphConfig))

@@ -14,8 +14,8 @@
 namespace UE::DerivedData
 {
 
-ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner);
-ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, IMemoryCacheStore*& OutMemoryCache);
+ICacheEx* CreateCacheStoreHierarchy();
+ICacheEx* CreateCacheStoreHierarchy(IMemoryCacheStore*& OutMemoryCache);
 
 [[nodiscard]] static FValue CreateHierarchyTestValue(uint32 Value)
 {
@@ -33,7 +33,9 @@ struct FMemoryCacheFixture
 
 	FMemoryCacheFixture()
 	{
-		RootCache.Reset(CreateCacheStoreHierarchy(Owner, MemoryCache));
+		ICacheEx* Cache = CreateCacheStoreHierarchy(MemoryCache);
+		Owner = &Cache->GetCacheStoreOwner();
+		RootCache.Reset(Cache);
 	}
 };
 

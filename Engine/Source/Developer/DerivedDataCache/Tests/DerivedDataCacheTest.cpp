@@ -22,13 +22,7 @@ namespace UE::DerivedData
 {
 
 ICacheEx* CreateCache();
-ICacheEx* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner);
-
-static ICacheEx* CreateHierarchyCacheEx()
-{
-	ICacheStoreOwner* Owner = nullptr;
-	return CreateCacheStoreHierarchy(Owner);
-}
+ICacheEx* CreateCacheStoreHierarchy();
 
 struct FCacheToTest
 {
@@ -39,7 +33,7 @@ struct FCacheToTest
 static constexpr FCacheToTest GCachesToTest[] =
 {
 	//{"Cache", &CreateCache},
-	{"Hierarchy", &CreateHierarchyCacheEx},
+	{"Hierarchy", &CreateCacheStoreHierarchy},
 };
 
 [[nodiscard]] static FValue CreateTestValue(uint32 Value)
