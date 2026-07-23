@@ -553,6 +553,88 @@ export async function runTests(parentLogger: ContextualLogger) {
 			`expected one 'normal' entry (B matched A, no stomp), got ${JSON.stringify(a.entries)}`)
 	}
 
+	// ---------------- header CL number is not a valid changelist here -> derive, don't crash
+	// The case above returns an EMPTY describe for the foreign header CL. A CL number that
+	// doesn't exist on this server at all is different: p4 describe throws
+	// "NNN - no such changelist." (the [Error, output] tuple execAndParseArray throws). This
+	// is what a cross-server-transferred [Backout] hits -- its header carries the source
+	// server's CL number, absent here. Before the fix that throw escaped classifyBackoutRestore
+	// as an 'Error ... no such changelist' commit-failure block (the prod incident). analyzeBackout
+	// must swallow it and fall through to deriving the original from the backout CL, same as the
+	// empty case.
+	{
+		const HEADER = 55561321   // header CL from another server: describing it here throws
+		const DERIVED = 100
+		const XB = 200
+		const Y = 150
+		const sf = '//d/A/F', tf = '//d/B/F'
+		const mock = {
+			async describe(cl: number) {
+				if (cl === HEADER) {
+					// exactly what PerforceContext.describe surfaces for an absent CL
+					throw [new Error(`P4 Error: p4 describe ${HEADER}\n${HEADER} - no such changelist.`),
+						`${HEADER} - no such changelist.\n`]
+				}
+				if (cl === XB) return { description: '[Backout]', entries: [{ depotFile: sf, action: 'edit', rev: 3, type: 'text' }] }
+				if (cl === DERIVED) return { description: 'x', entries: [{ depotFile: sf, action: 'edit', rev: 2, type: 'text' }] }
+				return { description: '', entries: [] }
+			},
+			async fstat(_ws: any, pathArg: string) {
+				switch (String(pathArg)) {
+					case `${sf}#2`: return [{ headRev: 2, headAction: 'edit', headChange: DERIVED, headDigest: 'X', headType: 'text' }]
+					case `${sf}@${DERIVED}`:     return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${sf}@${DERIVED - 1}`: return [{ headRev: 1, headAction: 'edit', headDigest: 'v1', headType: 'text' }]
+					case `${tf}#2`: return [{ headRev: 2, headAction: 'edit', headDigest: 'X', headType: 'text' }]
+					case `${tf}#1`: return [{ headRev: 1, headAction: 'edit', headDigest: 'v1', headType: 'text' }]
+					default: return []
+				}
+			},
+			async integrated(_ws: any, depotPath: string) {
+				if (String(depotPath) === tf) return [{ change: Y, how: 'edit', toFile: tf, fromFile: sf,
+					startFromRev: '#2', endFromRev: '#2', startToRev: '#2', endToRev: '#2' }]
+				return []
+			},
+			async filelog(_ws: any, depotPath: string, begin: string, end: string) {
+				if (String(depotPath) === tf && begin === '1' && end === '#head') {
+					return [{ rev0: '2', change0: Y, action0: 'edit', rev1: '1', change1: 90, action1: 'add' }]
+				}
+				return []
+			},
+		} as any as PerforceContext
+
+		testName = 'analyzeBackout: header CL throws "no such changelist" -> derive original (no crash)'
+		const a = await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot, tgtRoot, xOrig: HEADER, xBack: XB, maxFiles: 100000, logger })
+		assert(a.abortReason === null,
+			`expected no abort (the throw must be swallowed and the original derived), got: ${a.abortReason}`, [JSON.stringify(a)])
+		assert(a.originalTargetCl === Y,
+			`expected originalTargetCl=${Y} via the derived original, got ${a.originalTargetCl}`, [JSON.stringify(a)])
+	}
+
+	// A describe that throws something OTHER than "no such changelist" must still propagate
+	// (we only special-case the absent-CL message, not every P4 error).
+	{
+		const HEADER = 777, XB = 200
+		const mock = {
+			async describe(cl: number) {
+				if (cl === HEADER) throw [new Error('P4 Error: connect: refused'), 'connect: refused\n']
+				return { description: '', entries: [] }
+			},
+			async fstat() { return [] },
+			async integrated() { return [] },
+			async filelog() { return [] },
+		} as any as PerforceContext
+
+		testName = 'analyzeBackout: describe error other than "no such changelist" propagates'
+		let threw = false
+		try {
+			await analyzeBackout({ p4Target: mock, p4Source: mock, srcRoot, tgtRoot, xOrig: HEADER, xBack: XB, maxFiles: 100000, logger })
+		}
+		catch {
+			threw = true
+		}
+		assert(threw, 'a non-"no such changelist" describe error must not be swallowed')
+	}
+
 	// ---------------- lagging integration: original's target CL exceeds xBack ----
 	// Robomerge iscan integrate the original to the target with a CL number HIGHER than 
 	// the backout's source CL (the global counter moved on). findOriginalTargetCl must

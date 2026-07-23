@@ -16,6 +16,7 @@ import { ConfirmTextResolve } from './tests/confirm-text-resolve'
 import { ConfirmTextResolveBinaryStomp } from './tests/confirm-text-resolve-binary-stomp'
 import { CrossBotTest, CrossBotTest2, ComplexCrossBot, ComplexCrossBot2, ComplexCrossBot3 } from './tests/cross-bot'
 import { CrossDepotStreamIntegration } from './tests/cross-depot-stream-integration'
+import { CrossServerBackoutRestoreForeignCl } from './tests/cross-server-backout-restore-foreign-cl'
 import { CrossServerTransfer } from './tests/cross-server-transfer'
 import { CrossServerTransferBranchspec } from './tests/cross-server-transfer-branchspec'
 import { CrossServerTransferEmpty } from './tests/cross-server-transfer-empty'
@@ -315,7 +316,8 @@ async function go() {
 		new BackoutMultiFile(p4),
 		new IgnoreUnknownTargetsNode(p4), //90
 
-		new ManyFilesBinaryStomp(p4)
+		new ManyFilesBinaryStomp(p4),
+		new CrossServerBackoutRestoreForeignCl(p4, p4b)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [
