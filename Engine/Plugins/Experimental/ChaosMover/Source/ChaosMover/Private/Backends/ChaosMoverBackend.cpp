@@ -621,9 +621,14 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		}
 	}
 
-	// If there is no explicit override object, set a few inputs based off the UpdatedComponent directly (these have no Verse/SG equivalent thus far)
-	if (!UpdatedObjectOverride)
+	if (UpdatedObjectOverride)
 	{
+		// SG components don't actually map back to the source object cleanly, so explicitly ignore the override object
+		SimInputs.CollisionQueryParams.AddIgnoredSourceObject(UpdatedObjectOverride.GetObject());
+	}
+	else
+	{
+		// If there is no explicit override object, set a few inputs based off the UpdatedComponent directly (these have no Verse/SG equivalent thus far)
 		if (USceneComponent* UpdatedComponent = MoverComp.GetUpdatedComponent())
 		{
 			if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(UpdatedComponent))
