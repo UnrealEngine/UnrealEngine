@@ -137,6 +137,9 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.TimingView", new IMAGE_BRUSH_SVG("Timing", Icon16x16));
 	Set("Icons.TimingView.ToolBar", new IMAGE_BRUSH_SVG("Timing_20", Icon20x20));
 
+	Set("Icons.ThreadsView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
+	Set("Icons.ThreadsView.ToolBar", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon20x20));
+
 	Set("Icons.TimersView", new IMAGE_BRUSH_SVG("Timer", Icon16x16));
 	Set("Icons.TimersView.ToolBar", new IMAGE_BRUSH_SVG("Timer_20", Icon20x20));
 

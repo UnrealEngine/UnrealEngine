@@ -51,6 +51,10 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 			{
 				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleTimingViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingView.ToolBar"));
 			}
+			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::ThreadsID))
+			{
+				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleThreadsViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ThreadsView.ToolBar"));
+			}
 			if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimersID))
 			{
 				Section.AddMenuEntry(FTimingProfilerCommands::Get().ToggleTimersViewVisibility, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimersView.ToolBar"));
@@ -85,7 +89,7 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 		{
 			if (Config.bUseCompactTabSpawners)
 			{
-				const FName MenuName = FName("TimingProfiler.MainToolBar.PanelSelectorMenu");
+				const FName MenuName("TimingProfiler.MainToolBar.PanelSelectorMenu");
 				const UToolMenus* ToolMenus = UToolMenus::Get();
 
 				if (ToolMenus->IsMenuRegistered(MenuName))
@@ -152,10 +156,10 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 
 	TSharedPtr<FUICommandList> CommandList = FInsightsManager::Get()->GetCommandList();
 
-	const FName ToolBarName = FName("TimingProfiler.MainToolBar");
-	const FName RightSideToolBarName = FName("TimingProfiler.RightToolBar");
+	const FName ToolBarName("TimingProfiler.MainToolBar");
+	const FName RightSideToolBarName("TimingProfiler.RightToolBar");
 	const UToolMenus* ToolMenus = UToolMenus::Get();
-		
+
 	if (!ToolMenus->IsMenuRegistered(ToolBarName))
 	{
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);

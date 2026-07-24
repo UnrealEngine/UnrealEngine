@@ -48,6 +48,12 @@ void FTimingProfilerCommands::RegisterCommands()
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord());
 
+	UI_COMMAND(ToggleThreadsViewVisibility,
+		"Threads",
+		"Toggles the visibility of the Threads view.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord());
+
 	UI_COMMAND(ToggleTimersViewVisibility,
 		"Timers",
 		"Toggles the visibility of the Timers view.",
@@ -245,6 +251,7 @@ UE_ENABLE_OPTIMIZATION_SHIP
 
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleFramesTrackVisibility, IsFramesTrackVisible, ShowHideFramesTrack)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleTimingViewVisibility, IsTimingViewVisible, ShowHideTimingView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleThreadsViewVisibility, IsThreadsViewVisible, ShowHideThreadsView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleTimersViewVisibility, IsTimersViewVisible, ShowHideTimersView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleCallersTreeViewVisibility, IsCallersTreeViewVisible, ShowHideCallersTreeView)
 INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FTimingProfilerActionManager, This, ToggleCalleesTreeViewVisibility, IsCalleesTreeViewVisible, ShowHideCalleesTreeView)

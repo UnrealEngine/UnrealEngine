@@ -18,6 +18,7 @@
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
 #include "Insights/TimingProfiler/Widgets/SStatsView.h"
+#include "Insights/TimingProfiler/Widgets/SThreadTableTreeView.h"
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 #include "Insights/TimingProfiler/Widgets/STimerTreeView.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerToolbar.h"
@@ -31,6 +32,7 @@
 const FName FTimingProfilerTabs::ToolbarID(TEXT("Toolbar")); // DEPRECATED
 const FName FTimingProfilerTabs::FramesTrackID(TEXT("Frames"));
 const FName FTimingProfilerTabs::TimingViewID(TEXT("TimingView"));
+const FName FTimingProfilerTabs::ThreadsID(TEXT("Threads"));
 const FName FTimingProfilerTabs::TimersID(TEXT("Timers"));
 const FName FTimingProfilerTabs::CallersID(TEXT("Callers"));
 const FName FTimingProfilerTabs::CalleesID(TEXT("Callees"));
@@ -68,6 +70,7 @@ STimingProfilerWindow::~STimingProfilerWindow()
 	check(CalleesTreeView == nullptr);
 	check(CallersTreeView == nullptr);
 	check(TimersView == nullptr);
+	check(ThreadsView == nullptr);
 	check(TimingView == nullptr);
 	check(FrameTrack == nullptr);
 }
@@ -91,6 +94,11 @@ void STimingProfilerWindow::Reset()
 	if (TimingView)
 	{
 		TimingView->Reset();
+	}
+
+	if (ThreadsView)
+	{
+		ThreadsView->Reset();
 	}
 
 	if (TimersView)
@@ -201,6 +209,45 @@ void STimingProfilerWindow::OnTimingViewTabClosed(TSharedRef<SDockTab> TabBeingC
 	{
 		TimingView->OnSelectionChanged().RemoveAll(this);
 		TimingView = nullptr;
+	}
+
+	RemoveOpenTab(TabBeingClosed);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Threads(const FSpawnTabArgs& Args)
+{
+	FTimingProfilerManager::Get()->SetThreadsViewVisible(true);
+
+	TSharedRef<FThreadTable> ThreadTable = MakeShared<FThreadTable>();
+	ThreadTable->Reset();
+	ThreadTable->SetDisplayName(LOCTEXT("ThreadsTabTitle", "Threads"));
+
+	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.ShouldAutosize(false)
+		.TabRole(ETabRole::PanelTab)
+		[
+			SAssignNew(ThreadsView, SThreadTableTreeView, ThreadTable)
+		];
+
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnThreadsTabClosed));
+	AddOpenTab(DockTab);
+
+	return DockTab;
+}
+END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimingProfilerWindow::OnThreadsTabClosed(TSharedRef<SDockTab> TabBeingClosed)
+{
+	FTimingProfilerManager::Get()->SetThreadsViewVisible(false);
+	if (ThreadsView)
+	{
+		ThreadsView->OnClose();
+		ThreadsView = nullptr;
 	}
 
 	RemoveOpenTab(TabBeingClosed);
@@ -404,7 +451,7 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_UserAnnotations(const FSpaw
 		.TabRole(ETabRole::PanelTab)
 		[
 			SAssignNew(UserAnnotationsPanel, SUserAnnotationsPanel)
-		.HostTimingView(TimingView)
+			.HostTimingView(TimingView)
 		];
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnUserAnnotationsTabClosed));
@@ -486,6 +533,14 @@ void STimingProfilerWindow::RegisterTabSpawners()
 			.SetGroup(Group);
 	}
 
+	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::ThreadsID))
+	{
+		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::ThreadsID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Threads))
+			.SetDisplayName(LOCTEXT("ThreadsTabTitle", "Threads"))
+			.SetIcon(FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.ThreadsView"))
+			.SetGroup(Group);
+	}
+
 	if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::TimersID))
 	{
 		TabManagerPtr->RegisterTabSpawner(FTimingProfilerTabs::TimersID, FOnSpawnTab::CreateRaw(this, &STimingProfilerWindow::SpawnTab_Timers))
@@ -548,7 +603,7 @@ void STimingProfilerWindow::RegisterTabSpawners()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<FTabManager::FLayout> STimingProfilerWindow::CreateDefaultTabLayout() const
 {
-	return FTabManager::NewLayout("InsightsTimingProfilerLayout_v1.3")
+	return FTabManager::NewLayout("InsightsTimingProfilerLayout_v1.4")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -590,6 +645,7 @@ TSharedRef<FTabManager::FLayout> STimingProfilerWindow::CreateDefaultTabLayout()
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.67f)
+					->AddTab(FTimingProfilerTabs::ThreadsID, ETabState::ClosedTab)
 					->AddTab(FTimingProfilerTabs::TimersID, ETabState::OpenedTab)
 					->AddTab(FTimingProfilerTabs::StatsCountersID, ETabState::OpenedTab)
 					->AddTab(FTimingProfilerTabs::UserAnnotationsID, ETabState::OpenedTab)

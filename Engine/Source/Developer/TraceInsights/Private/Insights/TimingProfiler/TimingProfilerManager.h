@@ -121,6 +121,11 @@ public:
 	void SetTimingViewVisible(const bool bIsVisible) { bIsTimingViewVisible = bIsVisible; }
 	void ShowHideTimingView(const bool bIsVisible);
 
+	/** @return true, if the Threads view is visible */
+	const bool IsThreadsViewVisible() const { return bIsThreadsViewVisible; }
+	void SetThreadsViewVisible(const bool bIsVisible) { bIsThreadsViewVisible = bIsVisible; }
+	void ShowHideThreadsView(const bool bIsVisible);
+
 	/** @return true, if the Timers view is visible */
 	const bool IsTimersViewVisible() const { return bIsTimersViewVisible; }
 	void SetTimersViewVisible(const bool bIsVisible) { bIsTimersViewVisible = bIsVisible; }
@@ -259,6 +264,9 @@ private:
 
 	/** If the Timing View is visible or hidden. */
 	bool bIsTimingViewVisible = false;
+
+	/** If the Threads View is visible or hidden. */
+	bool bIsThreadsViewVisible = false;
 
 	/** If the Timers View is visible or hidden. */
 	bool bIsTimersViewVisible = false;

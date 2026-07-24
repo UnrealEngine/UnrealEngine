@@ -54,6 +54,7 @@ struct FTimingProfilerTabs
 	static UE_API const FName ToolbarID; // DEPRECATED
 	static UE_API const FName FramesTrackID;
 	static UE_API const FName TimingViewID;
+	static UE_API const FName ThreadsID;
 	static UE_API const FName TimersID;
 	static UE_API const FName CallersID;
 	static UE_API const FName CalleesID;

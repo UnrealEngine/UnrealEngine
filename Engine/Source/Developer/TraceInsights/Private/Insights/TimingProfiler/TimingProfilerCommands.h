@@ -31,6 +31,9 @@ public:
 	/** Toggles visibility for the Timing View. */
 	TSharedPtr<FUICommandInfo> ToggleTimingViewVisibility;
 
+	/** Toggles visibility for the Threads View. */
+	TSharedPtr<FUICommandInfo> ToggleThreadsViewVisibility;
+
 	/** Toggles visibility for the Timers View. */
 	TSharedPtr<FUICommandInfo> ToggleTimersViewVisibility;
 
@@ -147,6 +150,7 @@ private:
 
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleFramesTrackVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleTimingViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleThreadsViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleTimersViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleCallersTreeViewVisibility)
 	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleCalleesTreeViewVisibility)

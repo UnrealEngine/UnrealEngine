@@ -22,6 +22,7 @@ namespace UE::Insights::TimingProfiler
 
 class SFrameTrack;
 class SStatsView;
+class SThreadTableTreeView;
 class STimersView;
 class STimerTreeView;
 class STimingView;
@@ -45,6 +46,7 @@ public:
 	void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
 
 	TSharedPtr<STimingView> GetTimingView() const { return TimingView; }
+	TSharedPtr<SThreadTableTreeView> GetThreadsView() const { return ThreadsView; }
 	TSharedPtr<STimersView> GetTimersView() const { return TimersView; }
 	TSharedPtr<STimerTreeView> GetCallersTreeView() const { return CallersTreeView; }
 	TSharedPtr<STimerTreeView> GetCalleesTreeView() const { return CalleesTreeView; }
@@ -77,6 +79,9 @@ private:
 	TSharedRef<SDockTab> SpawnTab_TimingView(const FSpawnTabArgs& Args);
 	void OnTimingViewTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
+	TSharedRef<SDockTab> SpawnTab_Threads(const FSpawnTabArgs& Args);
+	void OnThreadsTabClosed(TSharedRef<SDockTab> TabBeingClosed);
+
 	TSharedRef<SDockTab> SpawnTab_Timers(const FSpawnTabArgs& Args);
 	void OnTimersTabClosed(TSharedRef<SDockTab> TabBeingClosed);
 
@@ -106,6 +111,9 @@ private:
 
 	/** The Timing view (multi-track) widget */
 	TSharedPtr<STimingView> TimingView;
+
+	/** The Threads view widget. */
+	TSharedPtr<SThreadTableTreeView> ThreadsView;
 
 	/** The Timers view widget */
 	TSharedPtr<STimersView> TimersView;

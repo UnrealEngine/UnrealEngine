@@ -163,6 +163,7 @@ void FTimingProfilerManager::BindCommands()
 {
 	ActionManager.Map_ToggleFramesTrackVisibility();
 	ActionManager.Map_ToggleTimingViewVisibility();
+	ActionManager.Map_ToggleThreadsViewVisibility();
 	ActionManager.Map_ToggleTimersViewVisibility();
 	ActionManager.Map_ToggleCallersTreeViewVisibility();
 	ActionManager.Map_ToggleCalleesTreeViewVisibility();
@@ -431,6 +432,19 @@ void FTimingProfilerManager::ShowHideTimingView(const bool bIsVisible)
 	if (Wnd)
 	{
 		Wnd->ShowHideTab(FTimingProfilerTabs::TimingViewID, bIsVisible);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerManager::ShowHideThreadsView(const bool bIsVisible)
+{
+	bIsThreadsViewVisible = bIsVisible;
+
+	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
+	if (Wnd)
+	{
+		Wnd->ShowHideTab(FTimingProfilerTabs::ThreadsID, bIsVisible);
 	}
 }
 
