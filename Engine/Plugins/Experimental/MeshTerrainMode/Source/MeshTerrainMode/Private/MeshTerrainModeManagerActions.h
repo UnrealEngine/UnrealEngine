@@ -258,6 +258,7 @@ public:
 	TSharedPtr<FUICommandInfo> BeginSlopeErodeBrushTool;
 
 	TSharedPtr<FUICommandInfo> BeginCreateMegaMeshRectangleTool;
+	TSharedPtr<FUICommandInfo> BeginPlaceModifierGridTool;
 	TSharedPtr<FUICommandInfo> BeginAddModifierTool;
 	TSharedPtr<FUICommandInfo> BeginAppendModifierTool;
 

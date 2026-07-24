@@ -30,6 +30,7 @@ void FMegaMeshModelingToolCommands::RegisterCommands()
 	UI_COMMAND(BeginExpandMeshTool, "Expand", "Insert new Mesh Partition sections at section boundaries", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginCreateMegaMeshRectangleTool, "Create Rectangle", "Create a new rectangular Mesh Partition", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginAddModifierTool, "Add Modifier", "Create a new Mesh Partition modifier", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(BeginPlaceModifierGridTool, "Add Brush Grid", "Place a grid of Mesh Partition modifiers", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 //~ Modeled on ModelingToolsActions.cpp

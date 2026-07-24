@@ -387,7 +387,8 @@ void SSubmodeToolPanel::UpdateToolsPalette()
 
 	if (ensure(ActiveSubmodePtr))
 	{
-		if (TSharedPtr<SWidget> ToolHeader = ActiveSubmodePtr->GetToolPaletteHeader())
+		const TSharedPtr<SWidget> ToolHeader = ActiveSubmodePtr->GetToolPaletteHeader();
+		if (ToolHeader)
 		{
 			ToolContainer->AddSlot()
 			.HAlign(HAlign_Fill)
@@ -403,8 +404,22 @@ void SSubmodeToolPanel::UpdateToolsPalette()
 				]
 			];
 		}
-		
+
 		const TArray<FSubmodeToolPalette>& SubmodePalettes = ActiveSubmodePtr->GetToolPalettes();
+
+		// Add a separator between the header (placeables) and the tool palettes
+		if (ToolHeader && !SubmodePalettes.IsEmpty())
+		{
+			ToolContainer->AddSlot()
+			.MaxHeight(1.0f)
+			.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+			[
+				SNew(SSeparator)
+				.SeparatorImage(FMeshTerrainModeStyle::Get()->GetBrush("ToolPanel.SeparatorBrush"))
+				.Thickness(1.0f)
+			];
+		}
+
 		for (int SPaletteIndex = 0; SPaletteIndex < SubmodePalettes.Num(); SPaletteIndex++)
 		{
 			const FSubmodeToolPalette& Palette = SubmodePalettes[SPaletteIndex];

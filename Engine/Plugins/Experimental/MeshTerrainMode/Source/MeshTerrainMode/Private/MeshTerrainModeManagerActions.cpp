@@ -317,6 +317,7 @@ void FMeshTerrainModeManagerCommands::RegisterCommands()
 	UI_COMMAND(BeginSlopeErodeBrushTool, "Slope Erode", "Slope Erode", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	UI_COMMAND(BeginCreateMegaMeshRectangleTool, "Create Rectangle", "Create a new rectangular Mega Mesh", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(BeginPlaceModifierGridTool, "Add Brush Grid", "Place a grid of Mesh Partition modifiers", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginAddModifierTool, "Add Modifier", "Create a new Mega Mesh modifier", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	UI_COMMAND(BeginAddRemeshModifierTool, "Remesh", "Add Remesh Modifier", EUserInterfaceActionType::ToggleButton, FInputChord());

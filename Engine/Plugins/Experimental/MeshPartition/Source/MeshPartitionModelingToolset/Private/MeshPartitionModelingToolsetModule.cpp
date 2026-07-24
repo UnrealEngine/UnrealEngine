@@ -23,6 +23,7 @@
 #include "MeshPartitionHeightSculptTool.h"
 #include "MeshPartitionCreateMeshTool.h"
 #include "MeshPartitionPlaceModifierTool.h"
+#include "MeshPartitionPlaceModifierGridTool.h"
 
 #include "ModelingToolsEditorMode.h"
 #include "Modules/ModuleManager.h"
@@ -146,6 +147,14 @@ void FMegaMeshModelingToolsetModule::GetExtensionTools(const FExtensionToolQuery
 		ToolDesc.ToolName = LOCTEXT("MegaMeshAddModifier", "Mesh Partition Add Modifier");
 		ToolDesc.ToolCommand = FMegaMeshModelingToolCommands::Get().BeginAddModifierTool;
 		ToolDesc.ToolBuilder = NewObject<MeshPartition::UPlaceModifierToolBuilder>();
+		OutTools.Add(ToolDesc);
+	}
+
+	{
+		FExtensionToolDescription ToolDesc;
+		ToolDesc.ToolName = LOCTEXT("MegaMeshPlaceModifierGrid", "Mesh Partition Add Modifier Grid");
+		ToolDesc.ToolCommand = FMegaMeshModelingToolCommands::Get().BeginPlaceModifierGridTool;
+		ToolDesc.ToolBuilder = NewObject<MeshPartition::UPlaceModifierGridToolBuilder>();
 		OutTools.Add(ToolDesc);
 	}
 

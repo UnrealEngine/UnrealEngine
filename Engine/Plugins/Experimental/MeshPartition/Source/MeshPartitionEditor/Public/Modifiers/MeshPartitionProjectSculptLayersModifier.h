@@ -146,6 +146,8 @@ public:
 	//~  whether the "extent down/up" parameterization is most convenient...
 
 	void SetEditVolumeExtents(const FVector3d& EditExtentsIn) { EditVolumeExtents = EditExtentsIn; }
+	void SetEditExtents(const FVector2d& EditExtentsIn) { EditExtents = EditExtentsIn; }
+	void SetVerticalExtents(const float InUp, const float InDown) { VerticalExtentUp = InUp; VerticalExtentDown = InDown; }
 	
 	/** Return the name of the sculpt layer at the provided index */
 	UE_API FName GetLayerName(const int32 LayerIndex) const;

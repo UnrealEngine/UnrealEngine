@@ -71,6 +71,9 @@ FModifiersSubmode::FModifiersSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 				CreatePlaceableItem(MeshPartition::USplineRemeshModifier::StaticClass(), LOCTEXT("SplineRemeshModifier", "Spline Remesh")),
 			}
 		});
+
+	const FMeshTerrainModeManagerCommands& Commands = FMeshTerrainModeManagerCommands::Get();
+	ToolPalettes.Emplace(LOCTEXT("ToolsPaletteLabel", "Tools"), TArray<TSharedPtr<FUICommandInfo>>{ Commands.BeginPlaceModifierGridTool });
 }
 
 FName FModifiersSubmode::GetName() const
@@ -82,7 +85,7 @@ void FModifiersSubmode::Activate()
 {
 	if (FMeshTerrainModeToolkit* ModeToolkit = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Pin().Get()))
 	{
-		ModeToolkit->ShowDetailsOverlayWidget(false);
+		ModeToolkit->ShowDetailsOverlayWidget(true);
 		ModeToolkit->ShowQuickSettingsOverlayWidget(false);
 		ModeToolkit->ShowNumericalUIOverlayWidget(false);
 	}

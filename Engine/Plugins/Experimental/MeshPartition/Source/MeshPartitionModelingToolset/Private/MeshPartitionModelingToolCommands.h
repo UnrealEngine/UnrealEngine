@@ -22,6 +22,7 @@ public:
 	TSharedPtr<FUICommandInfo> BeginExpandMeshTool;
 	TSharedPtr<FUICommandInfo> BeginCreateMegaMeshRectangleTool;
 	TSharedPtr<FUICommandInfo> BeginAddModifierTool;
+	TSharedPtr<FUICommandInfo> BeginPlaceModifierGridTool;
 
 	/**
 	 * Initialize commands

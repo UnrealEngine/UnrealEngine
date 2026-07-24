@@ -173,6 +173,7 @@
 #include "MeshPartitionMergeTool.h"
 #include "MeshPartitionResectionTool.h"
 #include "MeshPartitionPlaceModifierTool.h"
+#include "MeshPartitionPlaceModifierGridTool.h"
 #include "MeshPartitionSplitTool.h"
 #include "MeshPartitionStitchTool.h"
 #include "MeshTerrainModeStylusInputHandler.h"
@@ -1102,6 +1103,7 @@ void UMeshTerrainMode::Enter()
 	CreateMegaMeshRectangleToolBuilder->ShapeType = UE::MeshPartition::UCreateMeshToolBuilder::EMakeMeshShapeType::Rectangle;
 	RegisterTool(ToolManagerCommands.BeginCreateMegaMeshRectangleTool, TEXT("BeginCreateMegaMeshRectangleTool"), CreateMegaMeshRectangleToolBuilder);
 	RegisterTool(ToolManagerCommands.BeginAddModifierTool, TEXT("BeginAddModifierTool"), NewObject<UE::MeshPartition::UPlaceModifierToolBuilder>());
+	RegisterTool(ToolManagerCommands.BeginPlaceModifierGridTool, TEXT("BeginPlaceModifierGridTool"), NewObject<UE::MeshPartition::UPlaceModifierGridToolBuilder>());
 	RegisterTool(ToolManagerCommands.BeginExpandMegaMeshTool, TEXT("BeginExpandMegaMeshTool"), NewObject<UE::MeshPartition::UExpandToolBuilder>());
 
 	auto RegisterPlaceModifierTool = [this](const TSharedPtr<FUICommandInfo>& CommandInfo, const FString& ToolIdentifier, const int32 ModifierTypeID)
