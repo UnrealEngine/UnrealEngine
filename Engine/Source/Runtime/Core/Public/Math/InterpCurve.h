@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Algo/MinElement.h"
@@ -14,6 +17,8 @@
 #include "Math/Quat.h"
 #include "Math/TwoVectors.h"
 #include "Math/InterpCurvePoint.h"
+
+class FArchive;
 
 /**
  * Template for interpolation curves.
@@ -153,7 +158,8 @@ public:
 	 *
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<( FArchive& Ar, FInterpCurve& Curve )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<( ArchiveType& Ar, FInterpCurve& Curve )
 	{
 		// NOTE: This is not used often for FInterpCurves.  Most of the time these are serialized
 		//   as inline struct properties in UnClass.cpp!
@@ -165,6 +171,13 @@ public:
 			Ar << Curve.LoopKeyOffset;
 		}
 
+		return Ar;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<( ArchiveType& Ar, FInterpCurve& Curve )
+	{
+		static_cast<FArchive&>(Ar) << Curve;
 		return Ar;
 	}
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutoRTFM/ReturnFromOpenMode.h"
+#include "Concepts/SameAs.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
@@ -10,9 +11,8 @@
 #include "Hash/CityHash.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Crc.h"
-#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayoutDecl.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 
 class FArchive;
 class FMemoryImageWriter;
@@ -239,7 +239,7 @@ public:
 	 * @param Slot The structured archive slot to serialize from or into
 	 * @param G The GUID to serialize.
 	 */
-	CORE_API friend void operator<<(FStructuredArchive::FSlot Slot, FGuid& G);
+	CORE_API friend void operator<<(FStructuredArchiveSlot Slot, FGuid& G);
 
 	bool Serialize(FArchive& Ar)
 	{
@@ -260,7 +260,8 @@ public:
 		FGuid::Parse(String, Result);
 	}
 
-	bool Serialize(FStructuredArchive::FSlot Slot)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	bool Serialize(SlotType Slot)
 	{
 		Slot << *this;
 		return true;
@@ -449,5 +450,7 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 }
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayout.h"
+#include "Serialization/StructuredArchive.h"
 #endif

@@ -2,10 +2,14 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Math/Range.h"
-#include "Serialization/Archive.h"
+
+class FArchive;
 
 
 /**
@@ -312,9 +316,17 @@ public:
 	 * @param RangeSet The range set to serialize.
 	 * @return The archive.
 	 */
-	friend class FArchive& operator<<(class FArchive& Ar, TRangeSet& RangeSet)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TRangeSet& RangeSet)
 	{
 		return Ar << RangeSet.Ranges;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TRangeSet& RangeSet)
+	{
+		static_cast<FArchive&>(Ar) << RangeSet;
+		return Ar;
 	}
 
 private:
@@ -322,3 +334,7 @@ private:
 	/** Holds the set of ranges. */
 	TArray<RangeType> Ranges;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

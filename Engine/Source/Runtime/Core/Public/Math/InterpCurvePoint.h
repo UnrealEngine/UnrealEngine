@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
@@ -12,6 +15,8 @@
 #include "Math/Quat.h"
 #include "Math/TwoVectors.h"
 #include "UObject/CoreReflectedTypeAccessors.h"
+
+class FArchive;
 
 enum EInterpCurveMode : int
 {
@@ -120,11 +125,19 @@ public:
 	 *
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<( FArchive& Ar, FInterpCurvePoint& Point )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<( ArchiveType& Ar, FInterpCurvePoint& Point )
 	{
 		Ar << Point.InVal << Point.OutVal;
 		Ar << Point.ArriveTangent << Point.LeaveTangent;
 		Ar << Point.InterpMode;
+		return Ar;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<( ArchiveType& Ar, FInterpCurvePoint& Point )
+	{
+		static_cast<FArchive&>(Ar) << Point;
 		return Ar;
 	}
 

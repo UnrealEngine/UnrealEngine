@@ -2,13 +2,17 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/DateTime.h"
 #include "Math/RangeBound.h"
 #include "Misc/FrameNumber.h"
-#include "Serialization/Archive.h"
+
+class FArchive;
 
 
 /**
@@ -732,9 +736,17 @@ public:
 	 * @param Range The range to serialize.
 	 * @return The archive.
 	 */
-	friend class FArchive& operator<<(class FArchive& Ar, TRange& Range)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TRange& Range)
 	{
 		return Ar << Range.LowerBound << Range.UpperBound;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TRange& Range)
+	{
+		static_cast<FArchive&>(Ar) << Range;
+		return Ar;
 	}
 
 	/**
@@ -879,3 +891,7 @@ DEFINE_RANGE_WRAPPER_STRUCT(FInt16Range,  int16)
 DEFINE_RANGE_WRAPPER_STRUCT(FInt32Range,  int32)
 DEFINE_RANGE_WRAPPER_STRUCT(FInt64Range,  int64)
 DEFINE_RANGE_WRAPPER_STRUCT(FFrameNumberRange, FFrameNumber)
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#endif

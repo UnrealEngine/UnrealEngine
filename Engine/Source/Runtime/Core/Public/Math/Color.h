@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
@@ -11,12 +14,11 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Crc.h"
 #include "Misc/Parse.h"
-#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayoutDecl.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "Serialization/StructuredArchiveNameHelpers.h"
-#include "Serialization/StructuredArchiveSlots.h"
 
+class FArchive;
 class FFloat16Color;
 class FMemoryImageWriter;
 class FMemoryUnfreezeContent;
@@ -147,24 +149,41 @@ struct FLinearColor
 
 	// Serializer.
 	
-	friend FArchive& operator<<(FArchive& Ar,FLinearColor& Color)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar,FLinearColor& Color)
 	{
 		return Ar << Color.R << Color.G << Color.B << Color.A;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar,FLinearColor& Color)
+	{
+		static_cast<FArchive&>(Ar) << Color;
+		return Ar;
+	}
 
-	bool Serialize( FArchive& Ar )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize( ArchiveType& Ar )
 	{
 		Ar << *this;
 		return true;
 	}
-
-	friend void operator<<(FStructuredArchive::FSlot Slot, FLinearColor& Color)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize( ArchiveType& Ar )
 	{
-		FStructuredArchive::FRecord Record = Slot.EnterRecord();
+		return Serialize(static_cast<FArchive&>(Ar));
+	}
+
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<<(SlotType Slot, FLinearColor& Color)
+	{
+		auto Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("R"), Color.R) << SA_VALUE(TEXT("G"), Color.G) << SA_VALUE(TEXT("B"), Color.B) << SA_VALUE(TEXT("A"), Color.A);
 	}
 
-	bool Serialize(FStructuredArchive::FSlot Slot)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	bool Serialize(SlotType Slot)
 	{
 		Slot << *this;
 		return true;
@@ -579,24 +598,41 @@ public:
 	}
 
 	// Serializer.
-	friend FArchive& operator<< (FArchive &Ar, FColor &Color )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<< (ArchiveType &Ar, FColor &Color )
 	{
 		return Ar << Color.DWColor();
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<< (ArchiveType &Ar, FColor &Color )
+	{
+		static_cast<FArchive&>(Ar) << Color;
+		return Ar;
+	}
 
-	bool Serialize( FArchive& Ar )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize( ArchiveType& Ar )
 	{
 		Ar << *this;
 		return true;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize( ArchiveType& Ar )
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
+	}
 
 	// Serializer.
-	friend void operator<< (FStructuredArchive::FSlot Slot, FColor &Color)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<< (SlotType Slot, FColor &Color)
 	{
 		return Slot << Color.DWColor();
 	}
 
-	bool Serialize(FStructuredArchive::FSlot Slot)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	bool Serialize(SlotType Slot)
 	{
 		Slot << *this;
 		return true;
@@ -968,5 +1004,8 @@ template <> struct TIsPODType<FDXTColor565> { enum { Value = true }; };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
 #include "Serialization/MemoryLayout.h"
+#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveSlots.h"
 #endif

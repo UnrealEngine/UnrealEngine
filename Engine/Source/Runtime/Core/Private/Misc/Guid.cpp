@@ -17,6 +17,8 @@
 #include "Misc/Char.h"
 #include "Misc/Parse.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/Archive.h"
+#include "Serialization/StructuredArchive.h"
 #include "Serialization/StructuredArchiveNameHelpers.h"
 #include "Serialization/StructuredArchiveSlots.h"
 #include "Templates/AlignmentTemplates.h"

@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/Color.h"
@@ -246,13 +249,21 @@ public:
 		return *this;
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, TSHVector& SH)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TSHVector& SH)
 	{
 		for (int32 BasisIndex = 0; BasisIndex < MaxSHBasis; BasisIndex++)
 		{
 			Ar << SH.V[BasisIndex];
 		}
 
+		return Ar;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TSHVector& SH)
+	{
+		static_cast<FArchive&>(Ar) << SH;
 		return Ar;
 	}
 
@@ -668,9 +679,17 @@ public:
 		return *this;
 	}
 
-	friend FArchive& operator<<(FArchive& Ar, TSHVectorRGB& SH)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TSHVectorRGB& SH)
 	{
 		return Ar << SH.R << SH.G << SH.B;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TSHVectorRGB& SH)
+	{
+		static_cast<FArchive&>(Ar) << SH;
+		return Ar;
 	}
 
 	/** Adds an impulse to the SH environment. */

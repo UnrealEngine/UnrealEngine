@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "Misc/Timespan.h"
-#include "Serialization/Archive.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "Templates/TypeHash.h"
 
 class FArchive;
@@ -780,9 +782,17 @@ public:
 	 * @param DateTime The date and time value to serialize.
 	 * @return The archive.
 	 */
-	friend FArchive& operator<<(FArchive& Ar, FDateTime& DateTime)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, FDateTime& DateTime)
 	{
 		return Ar << DateTime.Ticks;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, FDateTime& DateTime)
+	{
+		static_cast<FArchive&>(Ar) << DateTime;
+		return Ar;
 	}
 
 	/**
@@ -791,7 +801,8 @@ public:
 	 * @param Slot The structured archive slot to serialize from or into.
 	 * @param DateTime The date and time value to serialize.
 	 */
-	friend void operator<<(FStructuredArchive::FSlot Slot, FDateTime& DateTime)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<<(SlotType Slot, FDateTime& DateTime)
 	{
 		return Slot << DateTime.Ticks;
 	}
@@ -831,3 +842,8 @@ private:
 	/** Holds the ticks in 100 nanoseconds resolution since January 1, 0001 A.D. */
 	int64 Ticks;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/Archive.h"
+#include "Serialization/StructuredArchive.h"
+#endif

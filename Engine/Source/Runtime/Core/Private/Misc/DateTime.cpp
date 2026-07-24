@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Misc/DateTime.h"
 #include "CoreGlobals.h"
+#include "Serialization/Archive.h"
 #include "HAL/PlatformTime.h"
 #include "Templates/TypeHash.h"
 #include "UObject/PropertyPortFlags.h"

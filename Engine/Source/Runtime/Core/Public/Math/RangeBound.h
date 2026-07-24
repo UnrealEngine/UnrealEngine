@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeHash.h"
@@ -9,6 +12,8 @@
 #include "Misc/FrameNumber.h"
 #include "Misc/DateTime.h"
 #include "UObject/CoreReflectedTypeAccessors.h"
+
+class FArchive;
 
 namespace ERangeBoundTypes
 {
@@ -171,9 +176,17 @@ public:
 	 * @param Bound The bound to serialize.
 	 * @return The archive.
 	 */
-	friend class FArchive& operator<<(class FArchive& Ar, TRangeBound& Bound)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TRangeBound& Bound)
 	{
 		return Ar << (uint8&)Bound.Type << Bound.Value;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TRangeBound& Bound)
+	{
+		static_cast<FArchive&>(Ar) << Bound;
+		return Ar;
 	}
 
 	/**
