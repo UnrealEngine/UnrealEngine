@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Misc/Guid.h"
-
 #include "Algo/Transform.h"
+#include "Misc/Guid.h"
+#include "Serialization/Archive.h"
 
 enum class EMessageFlags : uint32;
 
