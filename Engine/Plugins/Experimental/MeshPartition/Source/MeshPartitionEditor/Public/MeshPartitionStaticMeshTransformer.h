@@ -199,6 +199,8 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
+	void SetUseNanite(const bool bInUseNanite) { bUseNanite = bInUseNanite; }
+
 private:
 	TArray<UStaticMesh*> CreateStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext) const;
 
