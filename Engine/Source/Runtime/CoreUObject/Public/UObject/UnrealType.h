@@ -1919,6 +1919,13 @@ class FNumericProperty : public FProperty
 
 	UE_API static int64 ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const UStruct* DefaultsStruct, const FPropertyTag& Tag);
 
+	/**
+	 * Logs a warning that a numeric conversion during tagged-property serialization lost data.
+	 * Non-template cold path shared by all TProperty_Numeric instantiations, so the log machinery
+	 * is compiled once here rather than in every conversion pair instantiation in every translation unit.
+	 */
+	UE_API static void ReportConversionDataLoss(const FProperty& Property, const FArchive& Ar, const FString& OldValue, const FString& NewValue);
+
 private:
 	virtual bool CanHoldDoubleValueInternal  (double Value) const PURE_VIRTUAL(FNumericProperty::CanHoldDoubleValueInternal,   return false;);
 	virtual bool CanHoldSignedValueInternal  (int64  Value) const PURE_VIRTUAL(FNumericProperty::CanHoldSignedValueInternal,   return false;);
@@ -1993,17 +2000,12 @@ private:
 			ToType NewValue = (ToType)OldValue;
 			Property.SetPropertyValue_InContainer(Obj, NewValue, Tag.ArrayIndex);
 
-			UE_CLOG(
-				((std::is_signed_v<FromType> || std::is_floating_point_v<FromType>) && (!std::is_signed_v<ToType> && !std::is_floating_point_v<ToType>) && OldValue < 0) || ((FromType)NewValue != OldValue),
-				LogClass,
-				Warning,
-				TEXT("Potential data loss during conversion of integer property %s of %s - was (%s) now (%s) - for package: %s"),
-				*Property.GetName(),
-				*Slot.GetUnderlyingArchive().GetArchiveName(),
-				*LexToString(OldValue),
-				*LexToString(NewValue),
-				*Slot.GetUnderlyingArchive().GetArchiveName()
-			);
+			const bool bDataLoss =
+				((std::is_signed_v<FromType> || std::is_floating_point_v<FromType>) && (!std::is_signed_v<ToType> && !std::is_floating_point_v<ToType>) && OldValue < 0) || ((FromType)NewValue != OldValue);
+			if (bDataLoss)
+			{
+				FNumericProperty::ReportConversionDataLoss(Property, Slot.GetUnderlyingArchive(), LexToString(OldValue), LexToString(NewValue));
+			}
 		}
 	};
 

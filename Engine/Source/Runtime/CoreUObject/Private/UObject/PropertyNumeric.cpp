@@ -30,6 +30,17 @@ FNumericProperty::FNumericProperty(UField* InField)
 }
 #endif // WITH_EDITORONLY_DATA
 
+void FNumericProperty::ReportConversionDataLoss(const FProperty& Property, const FArchive& Ar, const FString& OldValue, const FString& NewValue)
+{
+	UE_LOG(LogClass, Warning,
+		TEXT("Potential data loss during conversion of integer property %s of %s - was (%s) now (%s) - for package: %s"),
+		*Property.GetName(),
+		*Ar.GetArchiveName(),
+		*OldValue,
+		*NewValue,
+		*Ar.GetArchiveName());
+}
+
 int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const UStruct* DefaultsStruct, const FPropertyTag& Tag)
 {
 	//@warning: mirrors loading code in FByteProperty::SerializeItem() and FEnumProperty::SerializeItem()
