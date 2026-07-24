@@ -17639,6 +17639,14 @@ private:
                     }
                     else if (const CExprIdentifierFunction* ConstructorIdentifier = GetConstructorInvocationCallee(*Expr))
                     {
+                        if (VerseFN::UploadedAtFNVersion::RejectNonConstructorDelegation(_Context._Package->_UploadedAtFNVersion) &&
+                            !ConstructorIdentifier->_Function.IsConstructor())
+                        {
+                            AppendGlitch(
+                                *Expr,
+                                EDiagnostic::ErrSemantic_IdentifierConstructorAttribute,
+                                "Function invoked with <constructor> is not a constructor.");
+                        }
                         if (ConstructorPositiveReturnType)
                         {
                             AppendGlitch(*Expr, EDiagnostic::ErrSemantic_MultipleConstructorInvocations);
