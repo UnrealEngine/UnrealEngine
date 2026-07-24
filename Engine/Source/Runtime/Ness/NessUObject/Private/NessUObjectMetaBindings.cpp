@@ -2,6 +2,7 @@
 
 #include "NessUObjectMetaBindingsInternal.h"
 #include "NessInternalPrivateMemberPtr.h"
+#include "NessPropertyBindingFactories.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessVisitSchema.h"
 #include "Logging/StructuredLog.h"
@@ -943,27 +944,6 @@ static bool IsNativeOrTransientStruct(const UStruct* Struct)
 	return false;
 }
 
-struct FFieldBindings
-{
-	FDualStructId Bind(const FField* Property);
-	void BindFromSchema(FDualStructId Id);
-
-private:
-	FDualStructId BindEnum(FInnerPropertyId Underlying);
-	FDualStructId BindArray(FInnerPropertyId Inner);
-	FDualStructId BindSet(FInnerPropertyId Element);
-	FDualStructId BindMap(FInnerPropertyId Key, FInnerPropertyId Value);
-	FDualStructId BindOptional(FInnerPropertyId Value);
-
-	TMap<FDualStructId, FDualStructId> EnumBindings;
-	TMap<FDualStructId, FDualStructId> ArrayBindings;
-	TMap<FDualStructId, FDualStructId> SetBindings;
-	TMap<uint64, FDualStructId> MapBindings;
-	TMap<FDualStructId, FDualStructId> OptionalBindings;
-	TArray<TUniquePtr<FProperty>> DefaultProperties;
-};
-static FFieldBindings GCachedBindings;
-
 FDualStructId FFieldBindings::BindEnum(FInnerPropertyId Underlying)
 {
 	if (const FDualStructId* Cached = EnumBindings.Find(Underlying.Id))
@@ -1378,7 +1358,7 @@ bool FPropertyBagContainerTypesBinding::Diff(const FPropertyBagContainerTypes& A
 class FStructFieldBinder
 {
 public:
-	explicit FStructFieldBinder(FBindId Id, FFieldBindings& InCachedBindings = GCachedBindings)
+	explicit FStructFieldBinder(FBindId Id, FFieldBindings& InCachedBindings = GUE.Factories->Fields)
 	: CachedBindings(InCachedBindings)
 	, Owner(Id)
 	{

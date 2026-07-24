@@ -8,6 +8,7 @@
 #include "NessTypes.h"
 #include "NessUeCoreBindings.h"
 #include "Containers/Map.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ScriptDelegateFwd.h"
@@ -257,9 +258,12 @@ private:
 	FDebugIds				Debug;
 };
 
+struct FPropertyBindingFactories;
+
 struct FGlobals
 {
 	FGlobals();
+	~FGlobals();
 
 	TIdIndexer<FSensitiveName>	Names;
 	FEnumDeclarations			Enums;
@@ -277,6 +281,8 @@ struct FGlobals
 	FVerseTypenameIds			VerseTypenames;
 	//Upgrade::FHistory			Upgrades;
 	FDebugIds					Debug;
+
+	TUniquePtr<FPropertyBindingFactories>	Factories;
 };
 UE_API extern FGlobals GUE;
 
