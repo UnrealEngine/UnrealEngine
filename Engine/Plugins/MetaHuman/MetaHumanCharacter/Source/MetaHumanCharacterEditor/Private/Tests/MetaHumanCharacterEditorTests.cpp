@@ -1279,27 +1279,18 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	TMap<FName, EKeyPointType> KeyPointTypes;
 	MetaHumanCharacterSubsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, KeyPoints, KeyPointTypes);
 	
+	// Extract the target mesh via the production helper. This reads triangulated
+	// triangles from the archetype's MeshDescription (3 indices per triangle).
+	//
+	// The solver target expects a flat triangle index list, as it is consumed as
+	// Matrix3Xi (stride 3), so every 3 consecutive indices must form one triangle.
+	// MetaHuman body DNA faces are quads (4 per face), so they must be triangulated,
+	// e.g. [P0,P1,P2,P3] -> (P0,P1,P2) + (P0,P2,P3). Passing the raw quad indices
+	// produces broken triangles and makes the solve fail.
+	// GetMeshDataForConforming already returns triangulated data.
 	TArray<FVector3f> BodyVertices;
 	TArray<int32> BodyVertexIndices;
-	{
-		constexpr int32 MeshId = 0;
-		const int32 NumVertices = DNAReader->GetVertexPositionCount(MeshId);					
-		BodyVertices.SetNumUninitialized(NumVertices);
-		for (int32 i = 0; i < NumVertices; ++i)
-		{
-			BodyVertices[i] = FVector3f(DNAReader->GetVertexPosition(MeshId, i));
-		}
-		const int32 NumFaces = DNAReader->GetFaceCount(MeshId); 					
-		for (int32 FaceIndex = 0; FaceIndex < NumFaces; ++FaceIndex)
-		{
-			TArrayView<const uint32> LayoutIndices = DNAReader->GetFaceVertexLayoutIndices(MeshId, FaceIndex);
-			for (const uint32 LayoutIndex : LayoutIndices)
-			{
-				int32 PositionIndex = DNAReader->GetVertexLayout(MeshId, LayoutIndex).Position;
-				BodyVertexIndices.Add(PositionIndex);
-			}
-		}
-	}
+	UTEST_TRUE_EXPR(UMetaHumanCharacterEditorSubsystem::GetMeshDataForConforming(BodyArchetypeMesh, BodyVertices, BodyVertexIndices));
 		
 	FConformTargetParams TargetParams;
 	TargetParams.ConformTargetMesh.BodyVertices = BodyVertices;
