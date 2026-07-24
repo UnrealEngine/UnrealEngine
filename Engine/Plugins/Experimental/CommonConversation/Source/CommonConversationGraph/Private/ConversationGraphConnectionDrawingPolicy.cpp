@@ -11,31 +11,34 @@ namespace
 	// True if the conversation node feeding/receiving this pin is on the debugged execution path.
 	static bool IsConnectionEndpointOnPath(UEdGraphPin* Pin)
 	{
-		UEdGraphNode* OwningNode = Pin ? Pin->GetOwningNode() : nullptr;
-
-		if (const UConversationGraphNode* ConversationNode = Cast<UConversationGraphNode>(OwningNode))
+		if (Pin)
 		{
-			return ConversationNode->bDebuggerMarkPathActive || ConversationNode->bDebuggerMarkCurrentlyActive;
-		}
+			UEdGraphNode* OwningNode = Pin->GetOwningNode();
+			
+			if (const UConversationGraphNode* ConversationNode = Cast<UConversationGraphNode>(OwningNode))
+			{
+				return ConversationNode->bDebuggerMarkPathActive || ConversationNode->bDebuggerMarkCurrentlyActive;
+			}
 		
-		// We need to handle Knots, which are the re-route pins you can put on the graph.
-		if (const UConversationGraphNode_Knot* KnotNode = Cast<UConversationGraphNode_Knot>(OwningNode))
-		{
-			TArray<UConversationGraphNode*> RealNodes;
-			if (Pin->Direction == EGPD_Output)
+			// We need to handle Knots, which are the re-route pins you can put on the graph.
+			if (const UConversationGraphNode_Knot* KnotNode = Cast<UConversationGraphNode_Knot>(OwningNode))
 			{
-				KnotNode->GatherAllInBoundGraphNodes(RealNodes);
-			}
-			else
-			{
-				KnotNode->GatherAllOutBoundGraphNodes(RealNodes);
-			}
-
-			for (const UConversationGraphNode* RealNode : RealNodes)
-			{
-				if (RealNode && (RealNode->bDebuggerMarkPathActive || RealNode->bDebuggerMarkCurrentlyActive))
+				TArray<UConversationGraphNode*> RealNodes;
+				if (Pin->Direction == EGPD_Output)
 				{
-					return true;
+					KnotNode->GatherAllInBoundGraphNodes(RealNodes);
+				}
+				else
+				{
+					KnotNode->GatherAllOutBoundGraphNodes(RealNodes);
+				}
+
+				for (const UConversationGraphNode* RealNode : RealNodes)
+				{
+					if (RealNode && (RealNode->bDebuggerMarkPathActive || RealNode->bDebuggerMarkCurrentlyActive))
+					{
+						return true;
+					}
 				}
 			}
 		}
