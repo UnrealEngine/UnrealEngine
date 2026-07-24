@@ -22,7 +22,7 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 
 		WindowsPlatform.ModuleDefinitionFile = "Programs/Enterprise/Datasmith/DatasmithMaxExporter/DatasmithMaxExporterWithDirectLink.def";
 
-		if(StaticAnalyzer != StaticAnalyzer.None)
+		if (StaticAnalyzer == StaticAnalyzer.Clang)
 		{
 			string MaxSDKLocation = "";
 			string SDKRootEnvVar = System.Environment.GetEnvironmentVariable("UE_SDKS_ROOT");
@@ -31,12 +31,7 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 				MaxSDKLocation = Path.Combine(SDKRootEnvVar, "HostWin64", "Win64", "3dsMax");
 			}
 
-			if (!Directory.Exists(MaxSDKLocation))
-			{
-			}
-
 			WindowsPlatform.Compiler = WindowsCompiler.Clang;
-			Console.WriteLine("Skipping " + MaxSDKLocation);
 			AdditionalCompilerArguments = "-Xanalyzer,-isystem-after" + MaxSDKLocation;
 		}
 		else
