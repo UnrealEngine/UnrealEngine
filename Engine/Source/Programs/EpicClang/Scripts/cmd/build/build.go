@@ -6,10 +6,8 @@
 // Prerequisites:
 //   - Go compiler. Download from https://go.dev/doc/install
 //
-// Usage:
-//   - Run: "go run build.go"
-//
-// For additional flags run: "go run build.go --help"
+// Usage: run the build.bat (Windows) or build.sh (Linux/macOS) wrapper from any
+// directory. Pass "--help" to see the available actions and flags.
 //
 // # LLVM Source Patching
 //
@@ -36,13 +34,13 @@
 //
 //  1. Make your changes in the local LLVM source checkout.
 //  2. Commit them with a descriptive message (this becomes the patch subject).
-//  3. Run "go run build.go" - the script will export your new commit as a
-//     patch file to the P4 directory and reconcile it.
+//  3. Run build.bat (or ./build.sh). The script exports your new commit as a
+//     patch file to the P4 directory and reconciles it.
 //
 // To modify an existing patch:
 //
 //  1. Use "git rebase -i <tag>" in the local LLVM source to edit the commit.
-//  2. Run "go run build.go" - the script detects the change and updates
+//  2. Run build.bat (or ./build.sh). The script detects the change and updates
 //     the corresponding P4 patch file.
 package main
 
@@ -62,13 +60,15 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"epicgames.com/epicclang/Scripts/utils/fs"
+	"epicgames.com/epicclang/Scripts/utils/term"
+	"epicgames.com/epicclang/Scripts/utils/uepaths"
 )
 
 const (
@@ -86,7 +86,9 @@ const (
 	// drive the checkout lives on. clang's MSVC anonymous-namespace mangler
 	// hashes the main file's path verbatim and has no prefix-map equivalent, so
 	// without this two checkouts would otherwise produce byte-different binaries.
-	substDrive = "L:"
+	// The value is shared with the symbolize tool via uepaths.SubstDrive, which
+	// rewrites this prefix back to the project root when reporting source paths.
+	substDrive = uepaths.SubstDrive
 
 	// buildPIDFileName is written under paths.Intermediate immediately after
 	// substDrive is mapped, and removed on teardown. If a later run finds
@@ -276,34 +278,18 @@ type patchFile struct {
 	content string
 }
 
-// stdoutIsTerminal is true if stdout is connected to a terminal (not a pipe or file).
-var stdoutIsTerminal = func() bool {
-	var mode uint32
-	err := syscall.GetConsoleMode(syscall.Handle(os.Stdout.Fd()), &mode)
-	return err == nil
-}()
+// stdoutIsTerminal is true if stdout is connected to a terminal (not a pipe or
+// file). It aliases term.StdoutIsTerminal so existing call sites are unchanged.
+var stdoutIsTerminal = term.StdoutIsTerminal
 
 func main() {
-	enableTerminalColors()
+	term.EnableColors()
 	if err := run(); err != nil {
 		if err != errErrorAlreadyPrinted {
 			fmt.Fprintln(os.Stderr, ansiEscRed, err, ansiEscNormal)
 		}
 		os.Exit(1)
 	}
-}
-
-func enableTerminalColors() {
-	if !stdoutIsTerminal {
-		return
-	}
-	const enableVirtualTerminalProcessing = 0x0004
-	stdout := syscall.Handle(os.Stdout.Fd())
-	var mode uint32
-	syscall.GetConsoleMode(stdout, &mode)
-	syscall.MustLoadDLL("kernel32").
-		MustFindProc("SetConsoleMode").
-		Call(uintptr(stdout), uintptr(mode|enableVirtualTerminalProcessing))
 }
 
 func run() error {
@@ -322,7 +308,7 @@ func run() error {
 
 usage:
 
-  go run build.go [flags] [actions]
+  build.bat [flags] [actions]    (or ./build.sh)
 
 actions:
 
@@ -392,7 +378,7 @@ flags:
 	}
 
 	// Find the project root.
-	projectRoot, err := findProjectRoot()
+	projectRoot, err := uepaths.ProjectRoot()
 	if err != nil {
 		return err
 	}
@@ -860,7 +846,7 @@ func isProcessAlive(pid int, imageName string) (bool, error) {
 // substDrive equivalent so that paths recorded into compiled outputs are
 // stable across drives.
 func (b *Builder) realIntermediateDir(llvmVersion LLVMVersion) string {
-	return path.Join(b.paths.Intermediate, llvmVersion.name())
+	return uepaths.LLVMDir(b.paths.ProjectRoot, llvmVersion.major)
 }
 
 // returns the root intermediate directory path used to hold the source and
@@ -892,7 +878,7 @@ func (b *Builder) installDir(llvmVersion LLVMVersion, target BuildTarget, flavor
 // Use this when the path is just being passed to filesystem operations
 // (file copies, p4 ops) that don't bake it into any compiled output.
 func (b *Builder) realInstallDir(llvmVersion LLVMVersion, target BuildTarget, flavor string) string {
-	return path.Join(b.realIntermediateDir(llvmVersion), fmt.Sprintf("%v-%v", target, b.cmakeBuildType), "install", flavor)
+	return uepaths.InstallDir(b.paths.ProjectRoot, llvmVersion.major, string(target), b.cmakeBuildType, flavor)
 }
 
 // deployVersionDir returns the P4 deploy directory for the host operating
@@ -2329,23 +2315,6 @@ func findTools(rootPaths RootPaths) (Tools, error) {
 	return tools, nil
 }
 
-// returns the UE project root
-func findProjectRoot() (string, error) {
-	dir := scriptDir()
-	for dir != "." {
-		runUBT := path.Join(dir, "RunUBT.bat")
-		if isFile(runUBT) {
-			return dir, nil
-		}
-		parent := path.Dir(dir)
-		if parent == dir || dir == "." {
-			break
-		}
-		dir = parent
-	}
-	return "", fmt.Errorf("could not find project root")
-}
-
 // revision is the revision to query, e.g. "HEAD"
 func (b *Builder) revParse(repo string, revision string) (string, error) {
 	out, err := b.invoke(b.tools.git, repo, "rev-parse", "HEAD")
@@ -2776,121 +2745,16 @@ func (b *Builder) verbose(msg string, args ...any) {
 	}
 }
 
-// scriptDir returns the directory of this script function
-func scriptDir() string {
-	_, file, _, ok := runtime.Caller(1)
-	if !ok {
-		return ""
-	}
-	path := filepath.ToSlash(filepath.Dir(file))
-	// Normalize the drive letter to uppercase. runtime.Caller() may return
-	// a lowercase drive letter when invoked from certain shells (e.g. git
-	// bash / mingw), causing cmake arg hash mismatches and full rebuilds.
-	if len(path) >= 2 && path[1] == ':' {
-		path = strings.ToUpper(path[:1]) + path[1:]
-	}
-	return path
-}
-
-// returns true if a file exists at path
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	return !info.IsDir()
-}
-
-// returns true if a directory exists at path
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil {
-		return false
-	}
-	return info.IsDir()
-}
-
-// creates a new directory at path (including any missing parents) if it does
-// not already exist.
-func mkdir(path string) error {
-	if !isDir(path) {
-		if err := os.MkdirAll(path, 0777); err != nil {
-			return fmt.Errorf("failed to create directory at '%v'\n%w", path, err)
-		}
-	}
-	return nil
-}
-
-// copyFile copies the file from src to dst, creating any necessary
-// directories for the target file.
-// Will replace the existing file at dst if it already exists.
-func copyFile(dst, src string) error {
-	err := func() error {
-		if !isFile(src) {
-			return fmt.Errorf("'%v' is not a file", src)
-		}
-		dstDir := filepath.Dir(dst)
-		if !isDir(dstDir) {
-			if err := mkdir(dstDir); err != nil {
-				return err
-			}
-		}
-		srcFile, err := os.Open(src)
-		if err != nil {
-			return err
-		}
-		defer srcFile.Close()
-
-		info, err := srcFile.Stat()
-		if err != nil {
-			return err
-		}
-
-		dstFile, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0666|info.Mode()&0777)
-		if err != nil {
-			return err
-		}
-		defer dstFile.Close()
-
-		_, err = io.Copy(dstFile, srcFile)
-		return err
-	}()
-	if err != nil {
-		return fmt.Errorf("failed to copy file from '%v' to '%v':\n%w", src, dst, err)
-	}
-	return nil
-}
-
-// copyDir copies the directory and all its content from src to dst.
-// Appends to the target directory if it already exists.
-func copyDir(dst, src string) error {
-	if !isDir(src) {
-		return fmt.Errorf("'%v' is not a directory", src)
-	}
-	if isFile(dst) {
-		return fmt.Errorf("'%v' is a file", dst)
-	}
-
-	if err := mkdir(dst); err != nil {
-		return err
-	}
-
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			if err := copyFile(filepath.Join(dst, rel), path); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
+// Filesystem helpers, aliased from the shared fs package so that both this
+// build tool and the symbolize tool use one implementation. The aliases keep
+// the existing unqualified call sites (isFile, mkdir, ...) unchanged.
+var (
+	isFile   = fs.IsFile
+	isDir    = fs.IsDir
+	mkdir    = fs.Mkdir
+	copyFile = fs.CopyFile
+	copyDir  = fs.CopyDir
+)
 
 // returns a hex formatted SHA256 of the input string
 func hash(s string) string {

@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-07-17
+Last updated: 2026-07-21
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -19,17 +19,22 @@ The compiler-hosted features are documented separately:
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Out-of-Tree Sources and LLVM Patches](#out-of-tree-sources-and-llvm-patches)
-- [Building the Compiler](#building-the-compiler)
-  - [Prerequisites](#prerequisites)
-  - [Basic Usage](#basic-usage)
-  - [Actions](#actions)
-  - [Flags](#flags)
-  - [What the Build Does](#what-the-build-does)
-  - [Directory Layout](#directory-layout)
-  - [PGO (Profile-Guided Optimization)](#pgo-profile-guided-optimization)
-  - [Working on LLVM Source Changes](#working-on-llvm-source-changes)
+- [EpicClang Toolchain](#epicclang-toolchain)
+  - [Table of Contents](#table-of-contents)
+  - [Overview](#overview)
+  - [Out-of-Tree Sources and LLVM Patches](#out-of-tree-sources-and-llvm-patches)
+  - [Building the Compiler](#building-the-compiler)
+    - [Prerequisites](#prerequisites)
+    - [Basic Usage](#basic-usage)
+    - [Actions](#actions)
+    - [Flags](#flags)
+    - [What the Build Does](#what-the-build-does)
+    - [Directory Layout](#directory-layout)
+    - [PGO (Profile-Guided Optimization)](#pgo-profile-guided-optimization)
+    - [Working on LLVM Source Changes](#working-on-llvm-source-changes)
+  - [Command-Line Tools](#command-line-tools)
+    - [Symbolizing Crashes](#symbolizing-crashes)
+    - [Why go.mod and go.work](#why-gomod-and-gowork)
 
 ---
 
@@ -107,8 +112,10 @@ tree directly or by editing the patch files (see
 
 ## Building the Compiler
 
-The EpicClang compiler toolchain is built using a Go build script at
-`Engine/Source/Programs/EpicClang/build.go`.
+Build the toolchain by running the `build.bat` (Windows) or `build.sh`
+(Linux/macOS) wrapper from any directory. It drives the Go build tool that
+fetches and patches LLVM, builds the compiler for each host, and deploys the
+result.
 
 ### Prerequisites
 
@@ -122,13 +129,13 @@ engine tree.
 
 ### Basic Usage
 
-Run from anywhere within the UE project tree:
-
 ```
-go run Engine/Source/Programs/EpicClang/build.go
+build.bat                 # or ./build.sh
 ```
 
-This runs the default actions: **build**, **test**, **deploy**.
+With no arguments the wrapper runs the default actions: **build**, **test**, and
+**deploy**. The examples below use `build.bat`; `./build.sh` is the Linux/macOS
+equivalent.
 
 ### Actions
 
@@ -147,19 +154,19 @@ only those phases.
 Examples:
 ```bash
 # Full rebuild from clean
-go run build.go clean build test deploy
+build.bat clean build test deploy
 
 # Build only, no tests or deployment
-go run build.go build
+build.bat build
 
 # Run tests only (assumes a previous build exists)
-go run build.go test
+build.bat test
 
 # Deploy only (copies previously built artifacts)
-go run build.go deploy
+build.bat deploy
 
 # Generate PGO profile data
-go run build.go genpgo
+build.bat genpgo
 ```
 
 ### Flags
@@ -174,13 +181,13 @@ go run build.go genpgo
 Examples:
 ```bash
 # Debug build
-go run build.go --build DEBUG build
+build.bat --build DEBUG build
 
 # Verbose output
-go run build.go --verbose build
+build.bat --verbose build
 
 # Build specific LLVM version
-go run build.go --version 20 build
+build.bat --version 20 build
 ```
 
 ### What the Build Does
@@ -275,8 +282,17 @@ Engine/Intermediate/EpicClang/
       test/windows-x64/               # Test output (native host only)
 
 Engine/Source/Programs/EpicClang/
-  build.go                            # Build script
-  build.bat                           # Convenience wrapper around build.go
+  go.mod                              # Go module (epicgames.com/epicclang)
+  build.bat  build.sh                 # Convenience wrappers around Scripts/cmd/build
+  symbolize.bat  symbolize.sh         # Convenience wrappers around Scripts/cmd/symbolize
+  Scripts/
+    cmd/
+      build/                          # The toolchain build tool (build.bat / build.sh)
+      symbolize/                      # The crash symbolizer (symbolize.bat / symbolize.sh)
+    utils/
+      uepaths/                        # Project root + intermediate directory layout
+      fs/                             # Filesystem helpers
+      term/                           # Terminal colour handling
   CMake/                              # CMake toolchain and include-injection files
   Docs/                               # Compiler design docs (this file)
   Lit/                                # Lit test suite (AutoRTFM/ and EpicTSAN/)
@@ -307,7 +323,7 @@ Engine/Binaries/Linux/EpicClang/<version>/  # Linux deployment
 
 The build supports PGO to optimize the compiler itself:
 
-1. Run `go run build.go genpgo` to:
+1. Run `build.bat genpgo` to:
    - Build a PGO-instrumented version of Clang
    - Temporarily deploy it
    - Compile FortniteServerVkPlay for Win64 and LinuxArm64 (Shipping) to collect
@@ -330,5 +346,100 @@ commit on top of the upstream LLVM tag.
 - If **both** a source commit and its corresponding patch file have changed, the
   script errors and requires manual resolution.
 - To **add a new patch**: make your changes in the source checkout, commit them,
-  then run `go run build.go` — the script exports the new commit as a patch file
+  then run `build.bat` — the script exports the new commit as a patch file
   and reconciles it.
+
+---
+
+## Command-Line Tools
+
+The EpicClang module hosts more than one tool under `Scripts/cmd/`. Run each
+through its wrapper at the module root (`build.bat`/`build.sh`,
+`symbolize.bat`/`symbolize.sh`), which works from any directory and keeps your
+working directory, so a tool like `symbolize` reads its file argument relative to
+where you invoke it. The tools share code under `Scripts/utils/`.
+
+| Tool | Package | Wrappers | Purpose |
+|------|---------|----------|---------|
+| build | `Scripts/cmd/build` | `build.bat`, `build.sh` | Build, test, and deploy the toolchain (see [Building the Compiler](#building-the-compiler)) |
+| symbolize | `Scripts/cmd/symbolize` | `symbolize.bat`, `symbolize.sh` | Turn a crash backtrace into functions and source locations |
+
+### Symbolizing Crashes
+
+The compiler binaries deployed to P4 ship without debug symbols, so a crash in
+`EpicClang-cl.exe` prints only raw module offsets:
+
+```
+0x00007FF7014EFFBD, ...\EpicClang-cl.exe(0x00007FF6FEC40000) + 0x28AFFBD byte(s)
+```
+
+Because the toolchain is built reproducibly, the binary in the intermediate
+build tree is byte-identical to the deployed one, so the PDB the build leaves
+behind describes the same addresses. The `symbolize` tool reads each frame's
+module offset, adds the object file's preferred image base to recover the
+virtual address, and resolves it with `llvm-symbolizer` against the intermediate
+`clang.exe` and its `clang.pdb`.
+
+Save the crash text to a file and run the wrapper. It works from any directory
+and reads the crash file relative to where you run it:
+
+```
+symbolize.bat crash.txt          # or ./symbolize.sh crash.txt
+```
+
+The crash text can also be piped in on stdin. Lines that are not stack frames
+are passed through unchanged, and system-DLL frames keep the crash reporter's
+own symbol. Source locations are rewritten from the build's virtual drive back
+to the real project root so they are clickable.
+
+By default the tool detects the LLVM version and host flavor from the crashing
+module's path and symbolizes against the release build under
+`Engine/Intermediate/EpicClang/llvm-<version>/clang-release/build/<flavor>/bin`.
+Override any of these with flags:
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--version` | detect | LLVM version to symbolize against |
+| `--flavor` | detect | Build flavor, e.g. `windows-x64` |
+| `--build-type` | `release` | cmake build type the intermediate tree was built with |
+| `--obj` | derived | Object file to symbolize against (its PDB must sit beside it) |
+| `--symbolizer` | found | Path to `llvm-symbolizer` |
+
+The intermediate build must be the one that produced the crashing binary (the
+same source revision). If the local build has changed since deploy, the resolved
+locations will be wrong; the tool prints a warning when no frame resolves, which
+usually means the build does not match. Symbolization is currently supported for
+the Windows (PE/PDB) host builds only.
+
+### Why go.mod and go.work
+
+The tools under `Scripts/cmd/` share code from the packages under
+`Scripts/utils/` (project-root discovery, the intermediate directory layout,
+terminal handling, and filesystem helpers). Go lets one package import another by
+import path only when both belong to a module, so the whole EpicClang directory
+is a single module named `epicgames.com/epicclang`, declared by the `go.mod` at
+its root.
+
+That module is what lets the tools be split into packages, but it complicates
+`go run`. Go chooses the active module from the current working directory, so
+`go run ./Scripts/cmd/build` resolves the module and its shared packages only
+when the working directory is inside the module, and it fails from the repository
+root or anywhere else.
+
+Changing into the module directory first (with `cd` or `go -C`) would resolve the
+packages but break the tools that take a path. `symbolize` reads its crash file
+relative to the caller's working directory, so moving the working directory would
+make a relative path resolve against the module directory rather than where the
+user actually is.
+
+`go.work` covers both needs at once. It is a workspace file at the module root
+that names the module, and setting the `GOWORK` environment variable to its
+absolute path makes that module active regardless of the working directory. A
+tool then runs as `go run epicgames.com/epicclang/Scripts/cmd/<tool>` from any
+directory, its shared packages resolve, and because nothing changes the working
+directory a relative file argument still resolves against the caller's directory.
+
+The wrappers exist to set this up. Each derives the absolute path to `go.work`
+from its own location, exports `GOWORK`, and runs its tool by import path without
+changing directory. The EpicClang BuildGraph does the same, writing `GOWORK` into
+the environment file its build nodes pass to Go.

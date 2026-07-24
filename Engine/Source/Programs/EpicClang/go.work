@@ -1,0 +1,15 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// This workspace file exists so the EpicClang command-line tools can be launched
+// with "go run" from any working directory, not just this module directory.
+//
+// The tools live in one module (see go.mod) and import shared packages under
+// Scripts/utils, so "go run" needs this module to be the active module. Pointing
+// GOWORK at this file makes that true regardless of the caller's directory, which
+// lets a tool such as symbolize keep the caller's working directory so a relative
+// file argument still resolves against it.
+// The wrappers (build.[sh|bat], symbolize.[sh|bat]) and the EpicClang BuildGraph
+// set GOWORK to this file.
+go 1.26
+
+use .

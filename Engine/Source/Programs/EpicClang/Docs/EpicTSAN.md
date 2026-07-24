@@ -261,7 +261,7 @@ EpicTSAN is built, tested, and deployed as part of the EpicClang toolchain — s
 rules. EpicTSAN adds `0004-EpicTSAN.patch` to that series.
 
 The lit tests under `Engine/Source/Programs/EpicClang/Lit/EpicTSAN/` run with the rest
-of the suite (`go run build.go test`):
+of the suite (`build.bat test`):
 
 | Test | Covers |
 |------|--------|
