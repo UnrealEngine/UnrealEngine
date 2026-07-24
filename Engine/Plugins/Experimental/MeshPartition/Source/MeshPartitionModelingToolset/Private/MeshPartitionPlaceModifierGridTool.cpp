@@ -459,7 +459,7 @@ void UPlaceModifierGridTool::RenderGrid(IToolsContextRenderAPI* RenderAPI) const
 		// Lines along Y
 		for (int32 LineIndex = 0; LineIndex <= CountX; ++LineIndex)
 		{
-			const double LocalX = -HalfSizeX + LineIndex * (TotalSize.X / CountX);
+			const double LocalX = -HalfSizeX + LineIndex * (TotalSize.X / CountX); //-V609
 			const FVector Start = GridTransform.TransformPosition(FVector(LocalX, -HalfSizeY, LocalZ));
 			const FVector End = GridTransform.TransformPosition(FVector(LocalX, HalfSizeY, LocalZ));
 			PDI->DrawLine(Start, End, FLinearColor::Yellow, SDPG_World);
@@ -468,7 +468,7 @@ void UPlaceModifierGridTool::RenderGrid(IToolsContextRenderAPI* RenderAPI) const
 		// Lines along X
 		for (int32 LineIndex = 0; LineIndex <= CountY; ++LineIndex)
 		{
-			const double LocalY = -HalfSizeY + LineIndex * (TotalSize.Y / CountY);
+			const double LocalY = -HalfSizeY + LineIndex * (TotalSize.Y / CountY); //-V609
 			const FVector Start = GridTransform.TransformPosition(FVector(-HalfSizeX, LocalY, LocalZ));
 			const FVector End = GridTransform.TransformPosition(FVector(HalfSizeX, LocalY, LocalZ));
 			PDI->DrawLine(Start, End, FLinearColor::Yellow, SDPG_World);
@@ -478,10 +478,10 @@ void UPlaceModifierGridTool::RenderGrid(IToolsContextRenderAPI* RenderAPI) const
 	// Draw vertical edges connecting the top and bottom planes at each grid intersection
 	for (int32 LineIndexX = 0; LineIndexX <= CountX; ++LineIndexX)
 	{
-		const double LocalX = -HalfSizeX + LineIndexX * (TotalSize.X / CountX);
+		const double LocalX = -HalfSizeX + LineIndexX * (TotalSize.X / CountX); //-V609
 		for (int32 LineIndexY = 0; LineIndexY <= CountY; ++LineIndexY)
 		{
-			const double LocalY = -HalfSizeY + LineIndexY * (TotalSize.Y / CountY);
+			const double LocalY = -HalfSizeY + LineIndexY * (TotalSize.Y / CountY); //-V609
 			const FVector Start = GridTransform.TransformPosition(FVector(LocalX, LocalY, -HalfSizeZ));
 			const FVector End = GridTransform.TransformPosition(FVector(LocalX, LocalY, HalfSizeZ));
 			PDI->DrawLine(Start, End, FLinearColor::Yellow, SDPG_World);
