@@ -150,6 +150,12 @@ protected:
 	ENGINE_API bool ShouldHandleActorEvent(const AActor* Actor, bool bInUseLoadedPath) const;
 	ENGINE_API bool IsActorDescHandled(const AActor* InActor, bool bInUseLoadedPath) const;
 
+	// Update the descriptor of an existing actor, or create one for a new actor, from its loaded state
+	void UpdateOrCreateActorDesc(const AActor* InActor);
+
+	// Resync the internal (non-external) actor descriptors of a non-OFPA container from its level's live actors
+	void UpdateInternalActorDescsFromLevel(UWorld* InWorld);
+
 	// Updater for the ActorDesc which allows UpdateAction to change the pointer
 	void ReassignActorDesc(TUniquePtr<FWorldPartitionActorDesc>& DescToUpdate, TFunctionRef<void(TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)> UpdateAction);
 

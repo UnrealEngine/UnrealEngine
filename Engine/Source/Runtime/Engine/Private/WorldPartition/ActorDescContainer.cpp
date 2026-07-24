@@ -9,6 +9,7 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "Algo/Transform.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "ExternalPackageHelper.h"
 #include "UObject/ObjectSaveContext.h"
 #include "AssetRegistry/ARFilter.h"
@@ -449,6 +450,102 @@ void UActorDescContainer::UnregisterActorDescriptor(FWorldPartitionActorDesc* In
 	}
 }
 
+void UActorDescContainer::UpdateOrCreateActorDesc(const AActor* InActor)
+{
+	if (TUniquePtr<FWorldPartitionActorDesc>* ExistingActorDesc = GetActorDescriptor(InActor->GetActorGuid()))
+	{
+		// Existing actor
+		const FName OldActorName = (*ExistingActorDesc)->GetActorName();
+
+		RemoveChildActorFromParentMap(ExistingActorDesc->Get());
+
+		ReassignActorDesc(*ExistingActorDesc,
+			[InActor](TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)
+			{
+				// This changes the actor desc pointer
+				FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(InActor, ActorDesc);
+			}
+		);
+
+		// An in-place rename with a stable guid (possible for internal actors, whose package doesn't change on rename) carries a
+		// new actor name in the reassigned descriptor; keep the name map in sync
+		const FName NewActorName = (*ExistingActorDesc)->GetActorName();
+		if (OldActorName != NewActorName)
+		{
+			if (TUniquePtr<FWorldPartitionActorDesc>** OldNameEntry = ActorsByName.Find(OldActorName); OldNameEntry && (*OldNameEntry == ExistingActorDesc))
+			{
+				ActorsByName.Remove(OldActorName);
+			}
+			ActorsByName.Add(NewActorName, ExistingActorDesc);
+		}
+
+		AddChildActorToParentMap(ExistingActorDesc->Get());
+
+		PropagateActorToWorldUpdate(ExistingActorDesc->Get());
+	}
+	else
+	{
+		// New actor
+		FWorldPartitionActorDesc* AddedActorDesc = InActor->CreateActorDesc().Release();
+		RegisterActorDescriptor(AddedActorDesc);
+		OnActorDescAdded(AddedActorDesc);
+		AddChildActorToParentMap(AddedActorDesc);
+
+		PropagateActorToWorldUpdate(AddedActorDesc);
+	}
+}
+
+void UActorDescContainer::UpdateInternalActorDescsFromLevel(UWorld* InWorld)
+{
+	// This method handles non-OFPA level instances in OFPA container levels; levels without partitioning enabled would not get actor descriptors otherwise, so having descs in plain levels
+	// is limited to LevelInstances inside partitioned levels at the moment.
+	check(InWorld && InWorld->PersistentLevel);
+
+	// Gather the level's current internal actors, based on the criteria of the ActorsMetaData asset registry tag this container gathers
+	// internal actors from (see UWorld::GetExtendedAssetRegistryTagsForSave), narrowed to internal actors with !GetExternalPackage():
+	// the tag writer only runs on levels not using external actors, but individual actors can still carry an external package (e.g. mid-conversion).
+	TMap<FGuid, AActor*> InternalActors;
+	for (AActor* Actor : InWorld->PersistentLevel->Actors)
+	{
+		// SupportsExternalPackaging might seem out of place here, but its used in UWorld::GetExtendedAssetRegistryTagsForSave. It filters out actors that are transient,
+		// garbage, child actors and actors that are owned by another subsystem like foliage. The same condition is used when creating internal descs.
+		if (IsValid(Actor) && Actor->SupportsExternalPackaging() && !Actor->GetExternalPackage())
+		{
+			// Mirror Initialize's duplicated guid handling: first actor wins, others are reported
+			if (AActor* const* ExistingActor = InternalActors.Find(Actor->GetActorGuid()))
+			{
+				UE_LOGF(LogWorldPartition, Warning, "Duplicate actor guid '%ls' in level '%ls': Actor '%ls' -> Existing actor '%ls'",
+					*Actor->GetActorGuid().ToString(), *ContainerPackageName.ToString(), *Actor->GetActorNameOrLabel(), *(*ExistingActor)->GetActorNameOrLabel());
+			}
+			else
+			{
+				InternalActors.Add(Actor->GetActorGuid(), Actor);
+			}
+		}
+	}
+
+	// Remove descriptors of internal actors that no longer exist in the level before adding new ones,
+	// since internal actor names can get reused by different actors
+	TArray<FGuid> ActorDescsToRemove; // 2 passes to avoid invalidating the iterator
+	for (FActorDescList::TIterator<> ActorDescIterator(this); ActorDescIterator; ++ActorDescIterator)
+	{
+		if ((ActorDescIterator->GetActorPackage() == ContainerPackageName) && !InternalActors.Contains(ActorDescIterator->GetGuid()))
+		{
+			ActorDescsToRemove.Add(ActorDescIterator->GetGuid());
+		}
+	}
+	for (const FGuid& ActorDescToRemove : ActorDescsToRemove)
+	{
+		verify(RemoveActor(ActorDescToRemove));
+	}
+
+	// Add or update descriptors for the level's current internal actors, mirroring the external actor save handling
+	for (const TPair<FGuid, AActor*>& Actor : InternalActors)
+	{
+		UpdateOrCreateActorDesc(Actor.Value);
+	}
+}
+
 bool UActorDescContainer::ShouldHandleActorEvent(const AActor* Actor, bool bInUseLoadedPath) const
 {
 	return Actor && IsActorDescHandled(Actor, bInUseLoadedPath) && Actor->IsMainPackageActor() && Actor->GetLevel();
@@ -539,33 +636,19 @@ void UActorDescContainer::OnObjectPreSave(UObject* Object, FObjectPreSaveContext
 					}
 				}
 				
-				if (TUniquePtr<FWorldPartitionActorDesc>* ExistingActorDesc = GetActorDescriptor(Actor->GetActorGuid()))
-				{
-					// Existing actor
-					RemoveChildActorFromParentMap(ExistingActorDesc->Get());
-
-					ReassignActorDesc(*ExistingActorDesc,
-						[Actor](TUniquePtr<FWorldPartitionActorDesc>& ActorDesc)
-						{
-							// This changes the actor desc pointer
-							FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(Actor, ActorDesc);
-						}
-					);
-
-					AddChildActorToParentMap(ExistingActorDesc->Get());
-
-					PropagateActorToWorldUpdate(ExistingActorDesc->Get());
-				}
-				else
-				{
-					// New actor
-					FWorldPartitionActorDesc* AddedActorDesc = Actor->CreateActorDesc().Release();
-					RegisterActorDescriptor(AddedActorDesc);
-					OnActorDescAdded(AddedActorDesc);
-					AddChildActorToParentMap(AddedActorDesc);
-
-					PropagateActorToWorldUpdate(AddedActorDesc);
-				}
+				UpdateOrCreateActorDesc(Actor);
+			}
+		}
+		else if (UWorld* SavedWorld = Cast<UWorld>(Object))
+		{
+			// Levels that don't use external actors (non-OFPA) have no per-actor save events, and their internal actor
+			// descriptors are only gathered from the ActorsMetaData asset registry tag when the container is initialized.
+			// Resync them from the level's live actors when the container's own level package is saved.
+			if (!HasExternalContent() &&
+				SavedWorld->PersistentLevel && !SavedWorld->PersistentLevel->IsUsingExternalActors() &&
+				SavedWorld->GetPackage()->GetFName() == ContainerPackageName)
+			{
+				UpdateInternalActorDescsFromLevel(SavedWorld);
 			}
 		}
 	}
