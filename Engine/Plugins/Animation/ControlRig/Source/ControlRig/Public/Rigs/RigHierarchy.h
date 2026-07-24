@@ -5558,24 +5558,14 @@ private:
 		return GetRigHierarchyTopology().GetComponentIndexLookup();
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	// The shared pointer RigHierarchyTopology in URigHierarchy can be set from within AutoRTFM transactions. Thread-safe
-	// shared pointers set from within a transaction will only have their ref counter decremented when the transaction is
-	// committed, which can result in unexpected behavior and surface as check() failures inside URigHierarhcy.
-	//
-	// For now, RigHierarchyTopology is marked as not thread safe so that the ref counter is decremented immediately
-	// when updated in a transaction. This does mean the pointer is no longer thread safe and could result
-	// in race conditions when URigHierarchy::CopyHierarchy() is called from different threads.
-	static constexpr ESPMode RigHierarchyTopologySPMode = ESPMode::NotThreadSafe;
-#else
+	// ThreadSafe so the refcount is atomic when CopyHierarchy() shares the topology across threads.
 	static constexpr ESPMode RigHierarchyTopologySPMode = ESPMode::ThreadSafe;
-#endif
 
+	// This TSharedPtr governs lifetime; copy-on-write ownership is tracked separately by
+	// FRigHierarchyTopology::SharedInstanceCount, which stays accurate inside an AutoRTFM transaction.
 	mutable TSharedPtr<FRigHierarchyTopology, RigHierarchyTopologySPMode> RigHierarchyTopology;
 
-	// AutoRTFM delays the shared pointer's ref-count decrement until the transaction commits, so
-	// inside a transaction IsUnique() sees an inflated count and would falsely report the topology as
-	// shared. In any other execution environment the decrement is immediate, so we check uniqueness.
+	// Returns true when this hierarchy is the sole owner of the topology, so it can be mutated in place without a copy-on-write.
 	bool IsTopologyExclusivelyOwned() const;
 
 	mutable FRigHierarchyStorage RigHierarchyStorage;

@@ -11,6 +11,8 @@
 #include "Rigs/RigReusableElementStorage.h"
 #include "AutoRTFM.h"
 #include <atomic>
+#include "Misc/TransactionallySafeCriticalSection.h"
+#include "Misc/ScopeLock.h"
 
 struct FRigHierarchySerializationSettings;
 struct FRigHierarchyStorage;
@@ -112,6 +114,25 @@ public:
 	uint32 GetStorageLayoutVersion() const { return StorageLayoutVersion.GetVersion(); }
 	void ResetStorageLayoutVersion(uint32 InValue = 0) { StorageLayoutVersion.ResetVersion(InValue); }
 	void IncrementStorageLayoutVersion() { StorageLayoutVersion.IncrementVersion(); }
+
+	// Number of URigHierarchy instances sharing this topology (creator starts at 1).
+	// Mutex is held across the whole AutoRTFM transaction nest, so a reader never sees a count that a
+	// later transactional abort would undo. Recursive to allow nested hierarchy ops.
+	void AcquireSharedInstance() const
+	{
+		UE::TScopeLock Lock(SharedInstanceCountMutex);
+		++SharedInstanceCount;
+	}
+	void ReleaseSharedInstance() const
+	{
+		UE::TScopeLock Lock(SharedInstanceCountMutex);
+		--SharedInstanceCount;
+	}
+	int32 GetSharedInstanceCount() const
+	{
+		UE::TScopeLock Lock(SharedInstanceCountMutex);
+		return SharedInstanceCount;
+	}
 
 	UE_API const FRigHierarchyElementsInfo& GetElementsInfo() const;
 	UE_API FRigHierarchyElementsInfo& GetElementsInfo();
@@ -364,6 +385,9 @@ protected:
 	// topology see a consistent (hash, version) pair without manual memory_order plumbing.
 	mutable std::atomic<uint32> CachedContentHash{0};
 	mutable std::atomic<int32> CachedAtTopologyVersion{INDEX_NONE};
+
+	mutable int32 SharedInstanceCount = 1;
+	mutable FTransactionallySafeCriticalSection SharedInstanceCountMutex;
 
 	// Element counts and per-type layout metadata -- updated in lockstep with Elements
 	// to drive storage reservation and LocalAllocator sizing.
