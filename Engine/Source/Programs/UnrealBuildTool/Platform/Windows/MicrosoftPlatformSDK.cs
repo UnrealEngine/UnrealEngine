@@ -1168,7 +1168,12 @@ namespace UnrealBuildTool
 				int Rank = PreferredClangVersions.TakeWhile(x => !x.Contains(Version)).Count();
 
 				string? Error = null;
-				if (Version < MinimumClangVersion)
+				VersionNumberRange? Banned = BannedClangVersions.FirstOrDefault(x => x.Contains(Version));
+				if (Banned != null)
+				{
+					Error = $"UnrealBuildTool has banned the Clang {Banned} toolchains due to compiler issues. Please install a different toolchain such as {PreferredClangVersions.Select(x => x.Min).Max()} from LLVM.";
+				}
+				else if (Version < MinimumClangVersion)
 				{
 					Error = $"UnrealBuildTool requires at minimum the Clang {MinimumClangVersion} toolchain. Please install a later toolchain such as {PreferredClangVersions.Select(x => x.Min).Max()} from LLVM.";
 				}
@@ -1504,6 +1509,11 @@ namespace UnrealBuildTool
 		/// The default compiler version to be used, if installed. 
 		/// </summary>
 		static readonly VersionNumberRange[] PreferredClangVersions = SDK.GetVersionNumberRangeArrayFromConfig("PreferredClangVersions");
+
+		/// <summary>
+		/// Tested compiler toolchains that should not be allowed.
+		/// </summary>
+		static VersionNumberRange[] BannedClangVersions => SDK.GetVersionNumberRangeArrayFromConfig("BannedClangVersions");
 
 		/// <summary>
 		/// The minimum supported Clang compiler
