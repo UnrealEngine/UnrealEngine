@@ -236,11 +236,24 @@ FPlatformWriteMonitorGovernor::FPlatformWriteMonitorGovernor()
 {
 	IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
 
-	IPlatformWriteMonitorModule::FSubscriberConfig IasConfig;
-	IasHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAS"), IasConfig);
+	bool bUsePlatformWriteIas = true;
+	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("PlatformWriteGov.Ias.Enabled"), bUsePlatformWriteIas, GEngineIni);
 
-	IPlatformWriteMonitorModule::FSubscriberConfig IadConfig;
-	IadHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAD"), IadConfig);
+	bool bUsePlatformWriteIad = true;
+	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("PlatformWriteGov.Iad.Enabled"), bUsePlatformWriteIad, GEngineIni);
+
+
+	if (bUsePlatformWriteIas)
+	{
+		IPlatformWriteMonitorModule::FSubscriberConfig IasConfig;
+		IasHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAS"), IasConfig);
+	}
+
+	if (bUsePlatformWriteIad)
+	{
+		IPlatformWriteMonitorModule::FSubscriberConfig IadConfig;
+		IadHandle = WriteMonitor.RegisterWriteSubscriber(TEXT("IAD"), IadConfig);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -249,8 +262,14 @@ FPlatformWriteMonitorGovernor::~FPlatformWriteMonitorGovernor()
 	if (IPlatformWriteMonitorModule::IsAvailable())
 	{
 		IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
-		WriteMonitor.UnregisterWriteSubscriber(IasHandle);
-		WriteMonitor.UnregisterWriteSubscriber(IadHandle);
+		if (IasHandle != IPlatformWriteMonitorModule::InvalidSubscriberHandle)
+		{
+			WriteMonitor.UnregisterWriteSubscriber(IasHandle);
+		}
+		if (IadHandle != IPlatformWriteMonitorModule::InvalidSubscriberHandle)
+		{
+			WriteMonitor.UnregisterWriteSubscriber(IadHandle);
+		}
 	}
 }
 
@@ -268,6 +287,12 @@ void FPlatformWriteMonitorGovernor::ConfigureStreamingCache(const FConfig& InCon
 ////////////////////////////////////////////////////////////////////////////////
 int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDemandPercent, uint32 InMinAllowanceBytes, uint32 InMaxAllowanceBytes)
 {
+	// unthrottled if requested
+	if (IasHandle == IPlatformWriteMonitorModule::InvalidSubscriberHandle)
+	{
+		return MAX_int32;
+	}
+
 	// early out if there's nothing to write
 	if (InMaxAllowanceBytes == 0)
 	{
@@ -294,6 +319,12 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDema
 ////////////////////////////////////////////////////////////////////////////////
 int32 FPlatformWriteMonitorGovernor::EndWriteToStreamingCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand)
 {
+	// unthrottled if requested
+	if (IasHandle == IPlatformWriteMonitorModule::InvalidSubscriberHandle)
+	{
+		return 0;
+	}
+
 	IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
 	WriteMonitor.UpdateDemand(IasHandle, ToUrgency(InPostFlushDemand));
 	
@@ -316,6 +347,12 @@ int32 FPlatformWriteMonitorGovernor::EndWriteToStreamingCache(uint32 InUnusedAll
 ////////////////////////////////////////////////////////////////////////////////
 int32 FPlatformWriteMonitorGovernor::TryBeginWriteToInstallCache(uint32 InDemandPercent, uint32 InMinAllowanceBytes, uint32 InMaxAllowanceBytes)
 {
+	// unthrottled if requested
+	if (IadHandle == IPlatformWriteMonitorModule::InvalidSubscriberHandle)
+	{
+		return MAX_int32;
+	}
+
 	// early out if there's nothing to write
 	if (InMaxAllowanceBytes == 0)
 	{
@@ -340,6 +377,12 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToInstallCache(uint32 InDemand
 ////////////////////////////////////////////////////////////////////////////////
 int32 FPlatformWriteMonitorGovernor::EndWriteToInstallCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand)
 {
+	// unthrottled if requested
+	if (IadHandle == IPlatformWriteMonitorModule::InvalidSubscriberHandle)
+	{
+		return 0;
+	}
+
 	IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
 	WriteMonitor.UpdateDemand(IadHandle, ToUrgency(InPostFlushDemand));
 	
