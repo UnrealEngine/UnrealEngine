@@ -136,6 +136,11 @@ namespace UnrealBuildTool
 			}
 		}
 		private bool bMockEngineDefaultsPrivate { get; set; }
+		
+		/// <summary>
+		/// Test metadata, set only if it can't be set through the main TestModuleRules derived class.
+		/// </summary>
+		protected static TestModuleRules.Metadata TestMetadata = new TestModuleRules.Metadata();
 
 		/// <summary>
 		/// Constructor that explicit targets can inherit from.

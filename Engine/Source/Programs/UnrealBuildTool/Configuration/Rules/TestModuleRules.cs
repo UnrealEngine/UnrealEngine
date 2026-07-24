@@ -30,7 +30,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Check if running in test mode.
 		/// </summary>
-		protected static bool InTestMode = Environment.GetCommandLineArgs().Contains("-Mode=Test");
+		public static bool InTestMode = Environment.GetCommandLineArgs().Contains("-Mode=Test");
 
 		/// <summary>
 		/// Associated tested module of this test module.
@@ -324,6 +324,10 @@ namespace UnrealBuildTool
 				{
 					ExpandArguments.Add("PlatformGauntletArgs", TestMetadata.PlatformGauntletArgs[ValidPlatform]);
 				}
+				if (TestMetadata.ModularLinkingPlatforms.Contains(ValidPlatform))
+				{
+					ExpandArguments.Add("ModularLinking", Convert.ToString(true));
+				}
 				if (!String.IsNullOrEmpty(TestMetadata.ExtraArgs))
 				{
 					ExpandArguments.Add("ExtraArgs", Convert.ToString(TestMetadata.ExtraArgs));
@@ -569,6 +573,11 @@ namespace UnrealBuildTool
 				get => UsesCatch2Private;
 				set => UsesCatch2Private = value;
 			}
+			
+			/// <summary>
+			/// Whether to compile with modular linking. Translates to extra -Modular compilation argument.
+			/// </summary>
+			public HashSet<UnrealTargetPlatform> ModularLinkingPlatforms { get; } = [];
 
 #pragma warning disable CA2227 // Collection properties should be read only - can't break user API
 			/// <summary>
