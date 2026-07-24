@@ -115,6 +115,12 @@ public:
 	 */
 	SEMANTICSEARCH_API TSet<FName> GetSupportedClassNames() const;
 
+	/** Returns one entry per class with a directly-registered processor: the class, and whether its
+	 *  subclasses are also handled by the same processor (i.e. whether PopulateChildClassesCache
+	 *  expanded it). Unlike GetSupportedClassNames, this does not expand to those derived subclasses.
+	 */
+	SEMANTICSEARCH_API TArray<TPair<UClass*, bool>> GetSupportedRootClasses() const;
+
 	/** Returns the total number of supported assets in indexed folders. Cached; invalidated on asset registry changes. */
 	SEMANTICSEARCH_API int32 GetSupportedAssetCount() const;
 

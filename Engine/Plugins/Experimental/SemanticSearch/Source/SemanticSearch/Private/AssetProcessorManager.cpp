@@ -75,6 +75,31 @@ namespace UE::SemanticSearch
 		return Out;
 	}
 
+	TArray<TPair<UClass*, bool>> FAssetProcessorManager::GetSupportedRootClasses() const
+	{
+		TArray<TPair<UClass*, bool>> Out;
+		FReadScopeLock ReadLock(AssetTypeToProcessorLock);
+		Out.Reserve(AssetTypeToProcessor.Num());
+		for (const TPair<FTopLevelAssetPath, TSharedPtr<IAssetProcessor>>& Pair : AssetTypeToProcessor)
+		{
+			if (!Pair.Value)
+			{
+				continue;
+			}
+
+			// Derived-class entries share the root's processor but are keyed by the subclass path;
+			// only entries keyed by the processor's own supported class are root registrations.
+			UClass& RootClass = Pair.Value->GetSupportedClass();
+			if (RootClass.GetClassPathName() != Pair.Key)
+			{
+				continue;
+			}
+
+			Out.Emplace(&RootClass, Pair.Value->SupportDerivedClasses());
+		}
+		return Out;
+	}
+
 	int32 FAssetProcessorManager::GetSupportedAssetCount() const
 	{
 		if (CachedSupportedAssetCount < 0)
