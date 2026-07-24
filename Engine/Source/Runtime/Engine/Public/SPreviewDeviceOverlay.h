@@ -44,3 +44,10 @@ private:
 	TAttribute<FColor> CornerColor;
 	TAttribute<bool> DrawSafeZoneOutline;
 };
+
+namespace UE::PreviewDeviceOverlay
+{
+	// Activates the device geometry overlay and/or safe zones on the game viewport, in any configuration.
+	// Shipping strips only the command-line bootstrap, so shipped games must opt in through this call.
+	ENGINE_API void Activate(const FPreviewDeviceScreenGeometry& Geometry, int32 Orientation, bool bShowGeometryOverlay, bool bApplySafeZones);
+}

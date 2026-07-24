@@ -59,3 +59,13 @@ ENGINE_API bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreview
  * orientation to TargetOrientation (quarter turns from landscape, left edge -> top edge per turn).
  */
 ENGINE_API FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& Geometry, int32 TargetOrientation);
+
+#if WITH_EDITOR
+class IDeviceProfileSelectorModule;
+
+/**
+ * Parses a preview-device Json and mirrors the platform runtime's profile-driven safe-zone overrides
+ * Returns false when the Json has no usable geometry.
+ */
+ENGINE_API bool ResolvePreviewDeviceScreenGeometry(const FString& JsonPath, IDeviceProfileSelectorModule& DPSelector, const FString& DeviceProfileName, bool bLandscape, FPreviewDeviceScreenGeometry& OutGeometry);
+#endif // WITH_EDITOR

@@ -13,6 +13,7 @@
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Framework/Application/SlateApplication.h"
+#include "UnrealClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDevicePreviewOverlay, Log, All);
 
@@ -239,53 +240,27 @@ int32 SPreviewDeviceOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& Al
 	return Layer;
 }
 
-// The bootstrap stays out of Shipping so shipped games cannot activate the overlay from the command line.
-#if !UE_BUILD_SHIPPING
 namespace
 {
-	// Applies the previewed device's safe area and geometry overlay to games launched with -PreviewDeviceGeometryJson.
+	// Applies the previewed device's safe area and geometry overlay to a running game's viewport.
 	class FPreviewDeviceOverlayBootstrap
 	{
 	public:
-		void Init()
+		void Activate(const FPreviewDeviceScreenGeometry& InGeometry, int32 InOrientation, bool bInShowGeometry, bool bInApplySafeZones)
 		{
-			FString JsonPath;
-			// The launch pipeline strips quotes from space-less values, so stop only at whitespace: the default separators would cut paths like "device(OS12).json" at ')'.
-			const bool bHasArg = FParse::Value(FCommandLine::Get(), TEXT("PreviewDeviceGeometryJson="), JsonPath, false);
-			if (!bHasArg || JsonPath.IsEmpty())
+			if (bActive || (!bInShowGeometry && !bInApplySafeZones) || !InGeometry.IsSet())
 			{
-				return;
-			}
-			if (!ParsePreviewDeviceGeometryJson(JsonPath, Geometry) || !Geometry.IsSet())
-			{
-				UE_LOG(LogDevicePreviewOverlay, Warning, TEXT("No usable geometry in Json '%s'"), *JsonPath);
 				return;
 			}
 
+			Geometry = InGeometry;
 			// Quarter turns from landscape: 0=landscape, 1=portrait, 2=reverse landscape, 3=reverse portrait.
-			FParse::Value(FCommandLine::Get(), TEXT("PreviewDeviceOrientation="), Orientation);
-			Orientation = ((Orientation % 4) + 4) % 4;
-
-			// Inset presence doubles as the safe-zones switch; the values come from the editor's live struct
-			// (profile overrides already applied), while the shapes come from the Json.
-			FString InsetsArg;
-			if (FParse::Value(FCommandLine::Get(), TEXT("PreviewDeviceInsets="), InsetsArg, false))
-			{
-				TArray<FString> InsetValues;
-				InsetsArg.ParseIntoArray(InsetValues, TEXT(","), true);
-				if (InsetValues.Num() == 4)
-				{
-					Geometry.InsetsLeft = FCString::Atof(*InsetValues[0]);
-					Geometry.InsetsTop = FCString::Atof(*InsetValues[1]);
-					Geometry.InsetsRight = FCString::Atof(*InsetValues[2]);
-					Geometry.InsetsBottom = FCString::Atof(*InsetValues[3]);
-					bSafeZonesEnabled = true;
-				}
-			}
-
+			Orientation = ((InOrientation % 4) + 4) % 4;
+			bShowGeometry = bInShowGeometry;
+			bSafeZonesEnabled = bInApplySafeZones;
 			bActive = true;
 
-			UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Geometry parsed: orientation=%d res=%dx%d corners=%d cutouts=%d"), Orientation, Geometry.ResolutionX, Geometry.ResolutionY, Geometry.RoundedCorners.Num(), Geometry.Cutouts.Num());
+			UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Activated: orientation=%d res=%dx%d corners=%d cutouts=%d overlay=%d safezones=%d"), Orientation, Geometry.ResolutionX, Geometry.ResolutionY, Geometry.RoundedCorners.Num(), Geometry.Cutouts.Num(), bShowGeometry ? 1 : 0, bSafeZonesEnabled ? 1 : 0);
 
 			ViewportCreatedHandle = UGameViewportClient::OnViewportCreated().AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnViewportCreated);
 			FCoreDelegates::OnEnginePreExit.AddRaw(this, &FPreviewDeviceOverlayBootstrap::Shutdown);
@@ -297,6 +272,48 @@ namespace
 			}
 		}
 
+#if !UE_BUILD_SHIPPING
+		// The command-line path stays out of Shipping so shipped games cannot activate the overlay from the command line; game code must opt in through Activate.
+		void InitFromCommandLine()
+		{
+			FString JsonPath;
+			// The launch pipeline strips quotes from space-less values, so stop only at whitespace: the default separators would cut paths like "device(OS12).json" at ')'.
+			const bool bHasArg = FParse::Value(FCommandLine::Get(), TEXT("PreviewDeviceGeometryJson="), JsonPath, false);
+			if (!bHasArg || JsonPath.IsEmpty())
+			{
+				return;
+			}
+			FPreviewDeviceScreenGeometry ParsedGeometry;
+			if (!ParsePreviewDeviceGeometryJson(JsonPath, ParsedGeometry) || !ParsedGeometry.IsSet())
+			{
+				UE_LOG(LogDevicePreviewOverlay, Warning, TEXT("No usable geometry in Json '%s'"), *JsonPath);
+				return;
+			}
+
+			int32 ParsedOrientation = 0;
+			FParse::Value(FCommandLine::Get(), TEXT("PreviewDeviceOrientation="), ParsedOrientation);
+
+			// Inset presence doubles as the safe-zones switch
+			bool bParsedSafeZones = false;
+			FString InsetsArg;
+			if (FParse::Value(FCommandLine::Get(), TEXT("PreviewDeviceInsets="), InsetsArg, false))
+			{
+				TArray<FString> InsetValues;
+				InsetsArg.ParseIntoArray(InsetValues, TEXT(","), true);
+				if (InsetValues.Num() == 4)
+				{
+					ParsedGeometry.InsetsLeft = FCString::Atof(*InsetValues[0]);
+					ParsedGeometry.InsetsTop = FCString::Atof(*InsetValues[1]);
+					ParsedGeometry.InsetsRight = FCString::Atof(*InsetValues[2]);
+					ParsedGeometry.InsetsBottom = FCString::Atof(*InsetValues[3]);
+					bParsedSafeZones = true;
+				}
+			}
+
+			Activate(ParsedGeometry, ParsedOrientation, /*bInShowGeometry*/ true, bParsedSafeZones);
+		}
+#endif // !UE_BUILD_SHIPPING
+
 	private:
 		void Shutdown()
 		{
@@ -305,56 +322,109 @@ namespace
 				UGameViewportClient::OnViewportCreated().Remove(ViewportCreatedHandle);
 				ViewportCreatedHandle.Reset();
 			}
+			if (ViewportResizedHandle.IsValid())
+			{
+				FViewport::ViewportResizedEvent.Remove(ViewportResizedHandle);
+				ViewportResizedHandle.Reset();
+			}
 		}
 
 		void OnViewportCreated()
 		{
-			if (!bActive || bOverlayAdded || GEngine == nullptr || GEngine->GameViewport == nullptr)
+			if (!bActive || bAppliedToViewport || GEngine == nullptr || GEngine->GameViewport == nullptr)
 			{
 				return;
 			}
 
-			if (bSafeZonesEnabled)
+			if (bSafeZonesEnabled && !TryApplySafeZone())
 			{
-				ApplySafeZone();
+				// Cooked games need the viewport size for the display rescale, and it only arrives with the viewport's first ResizeFrame shortly after creation.
+				ViewportResizedHandle = FViewport::ViewportResizedEvent.AddRaw(this, &FPreviewDeviceOverlayBootstrap::OnViewportResized);
 			}
 
-			// No ScreenAspect: the standalone game fills its window, so the overlay tracks the full viewport too.
-			TSharedRef<SPreviewDeviceOverlay> Overlay = SNew(SPreviewDeviceOverlay)
-				.Geometry(&Geometry)
-				.ScreenOrientation(Orientation)
-				.DrawSafeZoneOutline(bSafeZonesEnabled);
-			GEngine->GameViewport->AddViewportWidgetContent(Overlay, 30000);
-			bOverlayAdded = true;
-			UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Overlay added to game viewport"));
+			if (bShowGeometry)
+			{
+				// No ScreenAspect: the game fills its window, so the overlay tracks the full viewport too.
+				TSharedRef<SPreviewDeviceOverlay> Overlay = SNew(SPreviewDeviceOverlay)
+					.Geometry(&Geometry)
+					.ScreenOrientation(Orientation)
+					.DrawSafeZoneOutline(bSafeZonesEnabled);
+				GEngine->GameViewport->AddViewportWidgetContent(Overlay, 30000);
+				UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Overlay added to game viewport"));
+			}
+			bAppliedToViewport = true;
 		}
 
-		void ApplySafeZone()
+		void OnViewportResized(FViewport* Viewport, uint32 /*Unused*/)
+		{
+			if (bActive && bSafeZonesEnabled && GEngine != nullptr && GEngine->GameViewport != nullptr && Viewport == GEngine->GameViewport->Viewport && TryApplySafeZone())
+			{
+				// One-shot: retry until the first valid size, then stop tracking.
+				FViewport::ViewportResizedEvent.Remove(ViewportResizedHandle);
+				ViewportResizedHandle.Reset();
+			}
+		}
+
+		bool TryApplySafeZone()
 		{
 			if (!FSlateApplication::IsInitialized())
 			{
-				return;
+				return false;
 			}
 
-			const FMargin SafeZone = ComputePreviewDeviceSafeZoneMargin(Geometry, Orientation);
+			FMargin SafeZone = ComputePreviewDeviceSafeZoneMargin(Geometry, Orientation);
+
+#if !WITH_EDITOR
+			// Cooked games resolve the custom safe zone ratio against the primary display, not the game window, so need to rescale the window.
+			if (GEngine == nullptr || GEngine->GameViewport == nullptr || GEngine->GameViewport->Viewport == nullptr)
+			{
+				return false;
+			}
+			const FIntPoint WindowSize = GEngine->GameViewport->Viewport->GetSizeXY();
+			FDisplayMetrics Metrics;
+			FSlateApplication::Get().GetDisplayMetrics(Metrics);
+			if (WindowSize.X <= 0 || WindowSize.Y <= 0 || Metrics.PrimaryDisplayWidth <= 0 || Metrics.PrimaryDisplayHeight <= 0)
+			{
+				return false;
+			}
+			SafeZone.Left *= (float)WindowSize.X / (float)Metrics.PrimaryDisplayWidth;
+			SafeZone.Right *= (float)WindowSize.X / (float)Metrics.PrimaryDisplayWidth;
+			SafeZone.Top *= (float)WindowSize.Y / (float)Metrics.PrimaryDisplayHeight;
+			SafeZone.Bottom *= (float)WindowSize.Y / (float)Metrics.PrimaryDisplayHeight;
+#endif // !WITH_EDITOR
+
 			FSlateApplication::Get().SetCustomSafeZone(SafeZone);
 			// SetCustomSafeZone does not notify widgets; SSafeZone only recomputes its margin on this event.
 			FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
+
+			UE_LOG(LogDevicePreviewOverlay, Display, TEXT("Safe zones applied: margins L=%.3f T=%.3f R=%.3f B=%.3f"), SafeZone.Left, SafeZone.Top, SafeZone.Right, SafeZone.Bottom);
+			return true;
 		}
 
 		FPreviewDeviceScreenGeometry Geometry;
 		int32 Orientation = 0;
+		bool bShowGeometry = false;
 		bool bSafeZonesEnabled = false;
 		bool bActive = false;
-		bool bOverlayAdded = false;
+		bool bAppliedToViewport = false;
 		FDelegateHandle ViewportCreatedHandle;
+		FDelegateHandle ViewportResizedHandle;
 	};
 
 	FPreviewDeviceOverlayBootstrap GPreviewDeviceOverlayBootstrap;
 
+#if !UE_BUILD_SHIPPING
 	FDelayedAutoRegisterHelper GPreviewDeviceOverlayBootstrapRegistrar(EDelayedRegisterRunPhase::EndOfEngineInit, []()
 	{
-		GPreviewDeviceOverlayBootstrap.Init();
+		GPreviewDeviceOverlayBootstrap.InitFromCommandLine();
 	});
-}
 #endif // !UE_BUILD_SHIPPING
+}
+
+namespace UE::PreviewDeviceOverlay
+{
+	void Activate(const FPreviewDeviceScreenGeometry& Geometry, int32 Orientation, bool bShowGeometryOverlay, bool bApplySafeZones)
+	{
+		GPreviewDeviceOverlayBootstrap.Activate(Geometry, Orientation, bShowGeometryOverlay, bApplySafeZones);
+	}
+}

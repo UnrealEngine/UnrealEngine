@@ -365,11 +365,11 @@ private:
 	/** Get the current platform's the selector module. Can return null */
 	static ENGINE_API class IDeviceProfileSelectorModule* GetDeviceProfileSelectorModule();
 
+public:
 #if ALLOW_OTHER_PLATFORM_CONFIG && WITH_EDITOR
 	/** Get another platform's selector module. Can return null */
 	static ENGINE_API class IDeviceProfileSelectorModule* GetPreviewDeviceProfileSelectorModule(class FConfigCacheIni* PreviewConfigSystem);
 #endif
-public:
 
 	static ENGINE_API class UDeviceProfileManager* DeviceProfileManagerSingleton;
 	static ENGINE_API UDeviceProfileManager& Get(bool bFromPostCDOContruct = false);

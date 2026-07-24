@@ -7065,10 +7065,9 @@ void UEditorEngine::LoadEditorFeatureLevel()
 bool UEditorEngine::SetPreviewPlatformFromDeviceJson(FName PlatformName, FString JsonFile, bool bSaveSettings, bool bPreviewShaderPlatformActive)
 {
 	FConfigCacheIni* PlatformEngineIni = FConfigCacheIni::ForPlatform(*PlatformName.ToString());
-	FString DeviceProfileSelectionModule;
-	if (PlatformEngineIni && PlatformEngineIni->GetString(TEXT("DeviceProfileManager"), TEXT("PreviewDeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
+	if (PlatformEngineIni)
 	{
-		if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
+		if (IDeviceProfileSelectorModule* DPSelectorModule = UDeviceProfileManager::GetPreviewDeviceProfileSelectorModule(PlatformEngineIni))
 		{
 			if (DPSelectorModule->IsJsonCompatible(JsonFile))
 			{
@@ -7101,11 +7100,10 @@ bool UEditorEngine::SetPreviewPlatformFromDeviceJson(FName PlatformName, FString
 							DPSelectorModule->GetSafeZones());
 
 						// Read live by the geometry overlay and the Standalone-Game forwarding; overrides mirror the device runtime.
-						if (!ParsePreviewDeviceGeometryJson(JsonFile, PreviewFeatureLevelInfo.PreviewDeviceGeometry) || !PreviewFeatureLevelInfo.PreviewDeviceGeometry.IsSet())
+						if (!ResolvePreviewDeviceScreenGeometry(JsonFile, *DPSelectorModule, DeviceProfileName, PreviewFeatureLevelInfo.GetPreviewBaseOrientation() == 0, PreviewFeatureLevelInfo.PreviewDeviceGeometry))
 						{
 							UE_LOGF(LogEditor, Display, "No usable preview device geometry in %ls; the geometry overlay will not draw.", *JsonFile);
 						}
-						DPSelectorModule->ApplyPreviewDeviceSafeZoneOverrides(PreviewFeatureLevelInfo.PreviewDeviceGeometry, DeviceProfileName, PreviewFeatureLevelInfo.GetPreviewBaseOrientation() == 0);
 
 						// Store the Json path before SetPreviewPlatform saves the settings, so the preview can be recreated on restart.
 						UEditorPerProjectUserSettings* Settings = GetMutableDefault<UEditorPerProjectUserSettings>();

@@ -7,6 +7,10 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#if WITH_EDITOR
+#include "IDeviceProfileSelectorModule.h"
+#endif
+
 bool ParsePreviewDeviceGeometryJson(const FString& JsonPath, FPreviewDeviceScreenGeometry& OutGeometry)
 {
 	FString FileContents;
@@ -83,3 +87,15 @@ FMargin ComputePreviewDeviceSafeZoneMargin(const FPreviewDeviceScreenGeometry& G
 	}
 	return SafeZone;
 }
+
+#if WITH_EDITOR
+bool ResolvePreviewDeviceScreenGeometry(const FString& JsonPath, IDeviceProfileSelectorModule& DPSelector, const FString& DeviceProfileName, bool bLandscape, FPreviewDeviceScreenGeometry& OutGeometry)
+{
+	if (!ParsePreviewDeviceGeometryJson(JsonPath, OutGeometry) || !OutGeometry.IsSet())
+	{
+		return false;
+	}
+	DPSelector.ApplyPreviewDeviceSafeZoneOverrides(OutGeometry, DeviceProfileName, bLandscape);
+	return true;
+}
+#endif // WITH_EDITOR
