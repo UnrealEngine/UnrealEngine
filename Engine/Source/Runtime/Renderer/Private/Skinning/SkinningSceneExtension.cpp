@@ -1821,7 +1821,7 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceHierarchyParameters, InstanceHierarchyParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector2>, InstanceWorkGroups)
 		SHADER_PARAMETER(float, DefaultAnimationMinScreenSize)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PrimitiveToBatch)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PrimitiveToBatch)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutBatchAnimSlotUsage)
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1933,6 +1933,8 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 
 		if (bAnimSlotUsageEnabled)
 		{
+			SceneData->FinishSkinningBufferUpload(GraphBuilder, nullptr, /*bUpdateStats*/false);
+
 			const uint32 NumBatches = FMath::Max(1u, uint32(SceneData->BatchIndexAllocator.GetMaxSize()));
 			FRDGBufferRef OutBatchAnimSlotUsage = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumBatches),

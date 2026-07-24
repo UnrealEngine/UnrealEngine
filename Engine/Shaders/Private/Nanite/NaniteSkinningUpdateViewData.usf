@@ -18,12 +18,12 @@ RWStructuredBuffer<uint2> OutInstanceWorkGroups;
 RWBuffer<uint> OutInstanceWorkArgs;
 
 #if DIM_ANIM_SLOT_USAGE
-StructuredBuffer<uint>   PrimitiveToBatch;     // persistent-primitive-index -> stable batch index (0xFFFFFFFF = unbatched)
+ByteAddressBuffer        PrimitiveToBatch;     // persistent-primitive-index -> stable batch index (0xFFFFFFFF = unbatched)
 RWStructuredBuffer<uint> OutBatchAnimSlotUsage;     // per-batch animation-slot usage (consumer reads directly, no reduce)
 
 void EmitAnimSlotUsage(FInstanceSceneData InstanceSceneData)
 {
-	const uint BatchIdx = PrimitiveToBatch[InstanceSceneData.PrimitiveId];
+	const uint BatchIdx = PrimitiveToBatch.Load(InstanceSceneData.PrimitiveId << 2u);
 	if (BatchIdx == 0xFFFFFFFFu)
 	{
 		return; // not batched
@@ -32,22 +32,9 @@ void EmitAnimSlotUsage(FInstanceSceneData InstanceSceneData)
 	const uint Slot = InstanceSceneData.SkinningData >> 1u;
 	if (Slot < 32u)
 	{
-		uint MyBit = 1u << Slot;
-		uint WaveMask = WaveActiveBitOr(MyBit);
+		const uint MyBit = 1u << Slot;
 
-		// Saturation skip: the accumulation is monotonic (bits only added; buffer cleared each frame),
-		// and each batch only has <= DIRECTIONALITY_SLICES meaningful bits, so a slot saturates after a
-		// few instances. Test with a non-atomic load and skip the serialized atomic once the bits are
-		// already present. A stale read at worst lets a redundant OR through (harmless); it can never
-		// wrongly skip an unset bit. 32-bit UAV loads are atomic on GPU, so no torn reads.
-		[branch] if (WaveActiveAllEqual(BatchIdx))
-		{
-			if (WaveIsFirstLane() && (OutBatchAnimSlotUsage[BatchIdx] & WaveMask) != WaveMask)
-			{
-				InterlockedOr(OutBatchAnimSlotUsage[BatchIdx], WaveMask);
-			}
-		}
-		else if ((OutBatchAnimSlotUsage[BatchIdx] & MyBit) != MyBit)
+		if ((OutBatchAnimSlotUsage[BatchIdx] & MyBit) != MyBit)
 		{
 			InterlockedOr(OutBatchAnimSlotUsage[BatchIdx], MyBit);
 		}
