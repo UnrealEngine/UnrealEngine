@@ -26,6 +26,7 @@ namespace UE::MovieGraph
 	namespace Private
 	{
 		class FMovieGraphCVarManager;
+		class FMovieGraphRHIResourceSnapshotter;
 	}
 }
 
@@ -36,6 +37,7 @@ class UMovieGraphPipeline : public UMoviePipelineBase
 
 public:
 	UE_API UMovieGraphPipeline();
+	UE_API virtual ~UMovieGraphPipeline() override;
 
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API void Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig);
@@ -354,6 +356,19 @@ protected:
 	/** Responsible for managing cvars throughout the lifetime of the pipeline. */
 	TSharedPtr<UE::MovieGraph::Private::FMovieGraphCVarManager> CVarManager;
 
+private:
+	/** Owns callback state used to trigger best-effort RHI resource snapshots. */
+	TUniquePtr<UE::MovieGraph::Private::FMovieGraphRHIResourceSnapshotter> RHIResourceSnapshotter;
+
+	/** The path of the last successfully written RHI resource snapshot from the explicit per-frame debug capture. Written by a render command; only read on the game thread after rendering has been flushed. */
+	TSharedRef<FString, ESPMode::ThreadSafe> LastRHIResourceSnapshotPath = MakeShared<FString, ESPMode::ThreadSafe>();
+
+#if WITH_EDITOR
+	/** Whether Render Resource Viewer should open the last successful explicit RHI resource snapshot when the render finishes. */
+	bool bOpenRHIResourceSnapshotInRenderResourceViewer = false;
+#endif
+
+protected:
 	/**
 	* A custom timestep created by the Movie Graph Pipeline to allow the time step managers to set what the delta times for the frame should be.
 	*/
