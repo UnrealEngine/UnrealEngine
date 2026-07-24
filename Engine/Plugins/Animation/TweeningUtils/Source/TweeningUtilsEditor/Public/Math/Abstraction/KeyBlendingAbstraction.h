@@ -46,6 +46,11 @@ enum class EBlendFunction : uint8
 	// Blends the selected keys (or all drawn curves, if none are selected) toward their buffered curves.
 	BlendToBuffer,
 
+	// Scales each selected key toward and past the unselected neighbor on its left or right (lands on the neighbor at
+	// half strength, overshoots to its mirror at full strength).
+	ScaleFromNeighborLeft,
+	ScaleFromNeighborRight,
+
 	// Steps for adding a new function:
 	// 1. Add the function to KeyBlendingFunctions.h (consider splitting implementation to KeyBlendingFunctions_[YourFunc].cpp).
 	// 2. Extend this enum
@@ -80,6 +85,40 @@ TWEENINGUTILSEDITOR_API	FText GetAbbreviationForBlendFunction(EBlendFunction InF
 /** @return The description of the function */
 TWEENINGUTILSEDITOR_API	FText GetDescriptionForBlendFunction(EBlendFunction InFunction);
 
+/**
+ * Which neighbor key single-key tangent flattening pivots around for a blend function.
+ * @see TTangentFlatteningTweenProxy, GetTangentFlattenSideForBlendFunction
+ */
+enum class ETweenTangentFlattenSide : uint8
+{
+	/** Pivot toward the left neighbor when the blend value is negative, the right neighbor when positive (default). */
+	FollowBlendSign,
+	/** Always pivot toward the left neighbor, regardless of the blend value's sign. */
+	Left,
+	/** Always pivot toward the right neighbor, regardless of the blend value's sign. */
+	Right
+};
+
+/**
+ * @return The neighbor that single-key tangent flattening should pivot around for InFunction.
+ * The "Scale From Neighbor" tweens always reference one fixed neighbor, so their tangents flatten toward that same
+ * neighbor regardless of the drag direction; every other function follows the blend value's sign.
+ */
+constexpr ETweenTangentFlattenSide GetTangentFlattenSideForBlendFunction(EBlendFunction InFunction)
+{
+	static_assert(
+		static_cast<int32>(EBlendFunction::Num) == 14,
+		"Decide which neighbor the newly added blend function should flatten tangents toward."
+		);
+
+	switch (InFunction)
+	{
+	case EBlendFunction::ScaleFromNeighborLeft:		return ETweenTangentFlattenSide::Left;
+	case EBlendFunction::ScaleFromNeighborRight:	return ETweenTangentFlattenSide::Right;
+	default:										return ETweenTangentFlattenSide::FollowBlendSign;
+	}
+}
+
 /** Iterates through all blend function types. */
 template<typename TCallback> requires std::is_invocable_v<TCallback, EBlendFunction>
 void ForEachBlendFunction(TCallback&& InCallback);
@@ -111,4 +150,4 @@ void ForEachBlendFunctionBreakable(TCallback&& InCallback)
 		}
 	}
 }
-}
+}

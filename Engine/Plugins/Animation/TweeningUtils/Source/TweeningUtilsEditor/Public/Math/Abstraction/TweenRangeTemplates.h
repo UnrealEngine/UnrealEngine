@@ -58,7 +58,7 @@ constexpr bool SupportsTweenRange(EBlendFunction BlendFunction)
 {
 	// This function could use SFINAE but this way is easier to generate static_assert and remind developers to implement TweenRange with.
 	static_assert(
-		static_cast<int32>(EBlendFunction::Num) == 12,
+		static_cast<int32>(EBlendFunction::Num) == 14,
 		"Does the blend function you added support TweenRange? If so, specialize TweenRange and update this function."
 		); // TweenRange is supported if all inputs to your tween function can be determined by one of the FContiguousKeyRanges::GetX functions.
 
@@ -71,6 +71,8 @@ constexpr bool SupportsTweenRange(EBlendFunction BlendFunction)
 	case EBlendFunction::BlendRelative: [[fallthrough]];
 	case EBlendFunction::SmoothRough: [[fallthrough]];
 	case EBlendFunction::EasyEase: [[fallthrough]];
+	case EBlendFunction::ScaleFromNeighborLeft: [[fallthrough]];
+	case EBlendFunction::ScaleFromNeighborRight: [[fallthrough]];
 	case EBlendFunction::BlendToTrajectory:
 		return true;
 	default: return false;
@@ -93,7 +95,7 @@ constexpr int32 NumBlendFunctionsSupportingTweenRange()
 constexpr bool SupportsExtrapolation(EBlendFunction BlendFunction)
 {
 	static_assert(
-		static_cast<int32>(EBlendFunction::Num) == 12,
+		static_cast<int32>(EBlendFunction::Num) == 14,
 		"Decide whether the new blend function should support extrapolation (scrub-outside-keys behavior)."
 		);
 
@@ -143,6 +145,34 @@ inline double TweenRange<EBlendFunction::BlendNeighbor>(
 	return TweeningUtils::Blend_Neighbor(
 		InBlendValue,
 		AllBlendedKeys.GetBeforeBlendRange(CurrentBlendRange),
+		AllBlendedKeys.GetCurrent(CurrentBlendRange, InCurrentKeyIndex),
+		AllBlendedKeys.GetAfterBlendRange(CurrentBlendRange)
+		);
+}
+
+template<>
+inline double TweenRange<EBlendFunction::ScaleFromNeighborLeft>(
+	double InBlendValue,
+	const FBlendRangesData& AllBlendedKeys, const FContiguousKeys& CurrentBlendRange,
+	int32 InCurrentKeyIndex
+)
+{
+	return TweeningUtils::Blend_ScaleFromNeighborLeft(
+		InBlendValue,
+		AllBlendedKeys.GetBeforeBlendRange(CurrentBlendRange),
+		AllBlendedKeys.GetCurrent(CurrentBlendRange, InCurrentKeyIndex)
+		);
+}
+
+template<>
+inline double TweenRange<EBlendFunction::ScaleFromNeighborRight>(
+	double InBlendValue,
+	const FBlendRangesData& AllBlendedKeys, const FContiguousKeys& CurrentBlendRange,
+	int32 InCurrentKeyIndex
+)
+{
+	return TweeningUtils::Blend_ScaleFromNeighborRight(
+		InBlendValue,
 		AllBlendedKeys.GetCurrent(CurrentBlendRange, InCurrentKeyIndex),
 		AllBlendedKeys.GetAfterBlendRange(CurrentBlendRange)
 		);
@@ -230,7 +260,7 @@ inline double TweenRange<EBlendFunction::BlendToTrajectory>(
 template <typename TCallback>
 constexpr void ForEachCurveTweenable(TCallback&& InCallback)
 {
-	static_assert(NumBlendFunctionsSupportingTweenRange() == 8, "Extend this function with the enum entry you added.");
+	static_assert(NumBlendFunctionsSupportingTweenRange() == 10, "Extend this function with the enum entry you added.");
 	InCallback.template operator()<EBlendFunction::BlendNeighbor>();
 	InCallback.template operator()<EBlendFunction::PushPull>();
 	InCallback.template operator()<EBlendFunction::BlendEase>();
@@ -238,6 +268,8 @@ constexpr void ForEachCurveTweenable(TCallback&& InCallback)
 	InCallback.template operator()<EBlendFunction::ControlsToTween>();
 	InCallback.template operator()<EBlendFunction::BlendRelative>();
 	InCallback.template operator()<EBlendFunction::SmoothRough>();
+	InCallback.template operator()<EBlendFunction::ScaleFromNeighborLeft>();
+	InCallback.template operator()<EBlendFunction::ScaleFromNeighborRight>();
 	InCallback.template operator()<EBlendFunction::BlendToTrajectory>();
 }
 }

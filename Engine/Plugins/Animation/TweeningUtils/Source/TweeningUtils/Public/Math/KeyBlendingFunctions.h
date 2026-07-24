@@ -51,7 +51,33 @@ TWEENINGUTILS_API double Blend_PushPull(double InBlendValue,
 TWEENINGUTILS_API double Blend_Neighbor(double InBlendValue,
 	const FVector2d& InBeforeBlendRange, const FVector2d& InCurrent, const FVector2d& InAfterBlendRange
 	);
-	
+
+/**
+ * Scales the current key relative to the unselected neighbor on the left (the key right before the blend range).
+ *
+ * NewY = InCurrent.Y + 2 * (InCurrent.Y - InNeighbor.Y) * InBlendValue, where InNeighbor is InBeforeBlendRange.
+ * The key 'scales' toward and past the neighbor as the slider moves left: 0 leaves the key untouched, a blend of
+ * -0.5 lands exactly on the neighbor, and -1.0 overshoots to the neighbor's mirror (2*Neighbor - Current).
+ * E.g. neighbor 10, current 20: a blend of -0.5 gives 10 and -1.0 gives 0.
+ *
+ * @return The new Y value that the current key should have.
+ */
+TWEENINGUTILS_API double Blend_ScaleFromNeighborLeft(double InBlendValue,
+	const FVector2d& InBeforeBlendRange, const FVector2d& InCurrent
+	);
+
+/**
+ * Scales the current key relative to the unselected neighbor on the right (the key right after the blend range).
+ *
+ * NewY = InCurrent.Y + 2 * (InNeighbor.Y - InCurrent.Y) * InBlendValue, where InNeighbor is InAfterBlendRange.
+ * Mirror of Blend_ScaleFromNeighborLeft: a blend of +0.5 lands on the right neighbor and +1.0 overshoots to its mirror.
+ *
+ * @return The new Y value that the current key should have.
+ */
+TWEENINGUTILS_API double Blend_ScaleFromNeighborRight(double InBlendValue,
+	const FVector2d& InCurrent, const FVector2d& InAfterBlendRange
+	);
+
 /**
  * Blend values of -1 or 1 uniformly shift all keys down or up such that the left-most or right-most keys match up with the
  * key before or after the blend range, respectively.

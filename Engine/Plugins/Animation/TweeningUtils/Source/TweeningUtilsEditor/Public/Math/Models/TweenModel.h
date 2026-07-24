@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Widgets/ETweenScaleMode.h"
 
 namespace UE::TweeningUtilsEditor
@@ -37,7 +38,15 @@ public:
 
 	virtual void SetScaleMode(ETweenScaleMode InMode) { ScaleMode = InMode; }
 	ETweenScaleMode GetScaleMode() const { return ScaleMode; }
-	
+
+	/**
+	 * @return Which neighbor key single-key tangent flattening should pivot around during BlendValues.
+	 * Defaults to FollowBlendSign (the pivot follows the blend value's sign). The "Scale From Neighbor" tweens
+	 * override this to always pivot toward their fixed neighbor.
+	 * @see TTangentFlatteningTweenProxy
+	 */
+	virtual ETweenTangentFlattenSide GetTangentFlattenSide() const { return ETweenTangentFlattenSide::FollowBlendSign; }
+
 	/**
 	 * @param InNormalizedValue Value from -1 to 1.
 	 * @return Value scaled according to the ScaleMode setting.

@@ -49,6 +49,7 @@ public:
 	//~ Begin FTweenModel Interface
 	virtual void StartBlendOperation() override;
 	virtual void BlendValues(float InNormalizedValue) override { DoBlend(InNormalizedValue); }
+	virtual TweeningUtilsEditor::ETweenTangentFlattenSide GetTangentFlattenSide() const override;
 	//~ End FTweenModel Interface
 
 private:
@@ -153,6 +154,12 @@ bool TControlRigTweenModel<BlendFunction>::BlendSingle(float InNormalizedValue)
 	const bool bBlended = DoBlend(InNormalizedValue);
 	StopBlendOperation(); // Technically unneeded but it's expected by the API so we do it in case base version changes in the future
 	return bBlended;
+}
+
+template <TweeningUtilsEditor::EBlendFunction BlendFunction>
+TweeningUtilsEditor::ETweenTangentFlattenSide TControlRigTweenModel<BlendFunction>::GetTangentFlattenSide() const
+{
+	return TweeningUtilsEditor::GetTangentFlattenSideForBlendFunction(BlendFunction);
 }
 
 template <TweeningUtilsEditor::EBlendFunction BlendFunction>

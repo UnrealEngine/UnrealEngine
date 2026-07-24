@@ -60,7 +60,7 @@ struct FStaticBlendFunctionData
 
 static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 {
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 12, "Extend this array");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 14, "Extend this array");
 	constexpr int32 Num = static_cast<int32>(EBlendFunction::Num);
 	static FStaticBlendFunctionData Data[Num] =
 	{
@@ -147,6 +147,20 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			LOCTEXT("BlendToBuffer.Abbreviation", "BB"),
 			LOCTEXT("BlendToBuffer.Description", "Blends the selected keys (or all drawn curves, if none are selected) toward their buffered curves."),
 			TEXT("BlendToBuffer")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::ScaleFromNeighborLeft, FTweeningUtilsCommands::Get().SetTweenScaleFromNeighborLeft,
+			LOCTEXT("ScaleFromNeighborLeft.Label", "Scale From Neighbor Left"),
+			LOCTEXT("ScaleFromNeighborLeft.Abbreviation", "SNL"),
+			LOCTEXT("ScaleFromNeighborLeft.Description", "Scales the selected keys toward the unselected key on their left, landing on it at half strength and overshooting at full."),
+			TEXT("ScaleFromNeighborLeft")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::ScaleFromNeighborRight, FTweeningUtilsCommands::Get().SetTweenScaleFromNeighborRight,
+			LOCTEXT("ScaleFromNeighborRight.Label", "Scale From Neighbor Right"),
+			LOCTEXT("ScaleFromNeighborRight.Abbreviation", "SNR"),
+			LOCTEXT("ScaleFromNeighborRight.Description", "Scales the selected keys toward the unselected key on their right, landing on it at half strength and overshooting at full."),
+			TEXT("ScaleFromNeighborRight")
 		)
 	};
 
