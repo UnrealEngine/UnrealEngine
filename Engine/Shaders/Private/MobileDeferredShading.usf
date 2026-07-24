@@ -429,6 +429,14 @@ void MobileRadialLightPS(
 
 float InstancedSphereRadiusScale;
 
+#ifndef INSTANCED_CONE_NUM_SIDES
+#define INSTANCED_CONE_NUM_SIDES 8
+#endif
+
+#ifndef INSTANCED_CONE_NUM_SLICES
+#define INSTANCED_CONE_NUM_SLICES 3
+#endif
+
 float3 GenerateSpotConeVertex(uint VertexId, float SphereRadius, float CosOuter)
 {
 	const int   NumSides  = INSTANCED_CONE_NUM_SIDES;
