@@ -1526,8 +1526,6 @@ assert:
     else:
         CoroUtils.GetEventLogString() = "3"
 
-# TODO(SOL-9046): BPVM fails to detect this runtime error
-verse_vm_only{
 TestRollbackNativeDefer(Task:task(void))<suspends>:int=
     # Register an open native defer, which runs and then clears itself on resume.
     Task.Await()
@@ -1537,7 +1535,6 @@ TestRollbackNativeDefer(Task:task(void))<suspends>:int=
 assert_runtime_error:
     Task := spawn{NextTick()}
     spawn{TestRollbackNativeDefer(Task)}
-} #verse_vm_only
 
 <# Test case for multiple NativeDefers being present the same time
 - Create a task from native and store the FVerseTask
