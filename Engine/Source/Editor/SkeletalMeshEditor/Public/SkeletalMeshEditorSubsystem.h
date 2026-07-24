@@ -13,6 +13,7 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSkeletalMeshEditorSubsystem, Log, All);
 
+class UClothingAssetBase;
 class USkeletalMesh;
 class USkeleton;
 class UMaterialInterface;
@@ -388,6 +389,80 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Skeleton")
 	static UE_API void GetSkeletonCurveMetaDataNames(const USkeleton* TargetSkeleton, TArray<FName>& OutNames, ESkelSubSysQueryCurvesMetatdataNamesFilter Filter);
+
+	/**
+	 * Append an existing clothing data entry (a UClothingAssetBase created and outered to SkeletalMesh) to a SkeletalMesh
+	 * The new entry is NOT bound to any section — call BindClothingDataToSection for that.
+	 *
+	 * @param SkeletalMesh       Target Skeletal Mesh.
+	 * @param ClothingData       Clothing data object to add. Must be outered to SkeletalMesh.
+	 * @param ClothingDataName   Desired name for the entry. If NAME_None, the wrapper's current name is used. If specified and already taken on the mesh, the call fails.
+	 * @param OutAssignedName    Populated on success with the entry's actual final name.
+	 * @param OutErrorMessage    Populated on failure with the reason.
+	 * @return true on success; false and OutErrorMessage set otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (Keywords = "Skeletal Mesh Add Clothing Data"))
+	static UE_API bool AddClothingData(
+		USkeletalMesh* SkeletalMesh,
+		UClothingAssetBase* ClothingData,
+		FName ClothingDataName,
+		FName& OutAssignedName,
+		FString& OutErrorMessage);
+
+	/**
+	 * Remove a clothing data entry from a SkeletalMesh by name.
+	 * Any sections that were bound to this entry are automatically unbound first.
+	 * Equivalent to deleting the entry from the Skeletal Mesh's Clothing details-panel array.
+	 *
+	 * @param SkeletalMesh       Target Skeletal Mesh.
+	 * @param ClothingDataName   Name of the entry to remove (as returned by AddClothingData).
+	 * @param OutErrorMessage    Populated on failure with the reason (e.g. entry not found).
+	 * @return true on success; false and OutErrorMessage set otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (Keywords = "Skeletal Mesh Remove Clothing Data"))
+	static UE_API bool RemoveClothingData(
+		USkeletalMesh* SkeletalMesh,
+		FName ClothingDataName,
+		FString& OutErrorMessage);
+
+	/**
+	 * Bind an existing clothing data entry (identified by name) to a specific LOD + section on the Skeletal Mesh.
+	 * Mirrors the editor "Apply Clothing Asset" section context-menu action.
+	 *
+	 * @param SkeletalMesh       Target Skeletal Mesh.
+	 * @param ClothingDataName   Name of the entry to bind (must already exist - see AddClothingData )
+	 * @param LODIndex           Skeletal Mesh LOD to bind to.
+	 * @param SectionIndex       Section within that LOD to bind to.
+	 * @param ClothingLODIndex   LOD within the clothing entry to use (0 for the base LOD).
+	 * @param OutErrorMessage    Populated on failure with the reason.
+	 * @return true on success; false and OutErrorMessage set otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (Keywords = "Skeletal Mesh Bind Clothing Section"))
+	static UE_API bool BindClothingDataToSection(
+		USkeletalMesh* SkeletalMesh,
+		FName ClothingDataName,
+		int32 LODIndex,
+		int32 SectionIndex,
+		int32 ClothingLODIndex,
+		FString& OutErrorMessage);
+
+	/**
+	 * Unbind whatever clothing is on a specific LOD + section.
+	 * Mirrors the editor "Remove Clothing Data" section context-menu action.
+	 * The corresponding clothing data entry itself remains ( see RemoveClothingData )
+	 *
+	 * @param SkeletalMesh       Target Skeletal Mesh.
+	 * @param LODIndex           Skeletal Mesh LOD to unbind.
+	 * @param SectionIndex       Section within that LOD to unbind.
+	 * @param OutErrorMessage    Populated on failure (e.g. no clothing was bound there).
+	 * @return true if a binding was removed; false with OutErrorMessage set otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (Keywords = "Skeletal Mesh Unbind Clothing Section"))
+	static UE_API bool UnbindClothingDataFromSection(
+		USkeletalMesh* SkeletalMesh,
+		int32 LODIndex,
+		int32 SectionIndex,
+		FString& OutErrorMessage);
 };
 
 #undef UE_API
