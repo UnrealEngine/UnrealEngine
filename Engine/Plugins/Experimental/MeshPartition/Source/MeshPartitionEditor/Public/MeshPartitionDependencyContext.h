@@ -79,8 +79,8 @@ public:
 	virtual void operator+=(const UObject& InObject) override;
 };
 
-// Hashes all the data, but does not collect any class or packages dependencies. 
-class FDependencyHash : public IDependencyInterface
+// Hashes all the data, but does not collect any class or packages dependencies.
+class MESHPARTITIONEDITOR_API FDependencyHash : public IDependencyInterface
 {
 public:
 	using IDependencyInterface::operator+=;
