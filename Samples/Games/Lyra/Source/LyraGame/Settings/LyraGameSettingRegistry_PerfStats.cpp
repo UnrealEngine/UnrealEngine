@@ -313,7 +313,25 @@ void ULyraGameSettingRegistry::AddPerformanceStatPage(UGameSettingCollection* Pe
 
 				StatCategory_Latency->AddSetting(Setting);
 			}
-			
+			//----------------------------------------------------------------------------------
+			{
+				UGameSettingValueDiscreteDynamic_Enum* Setting = NewObject<UGameSettingValueDiscreteDynamic_Enum>();
+				Setting->SetDevName(TEXT("AdvancedInputLatency"));
+				Setting->SetDisplayName(LOCTEXT("AdvancedInputLatency_Name", "Advanced Input Latency"));
+				Setting->SetDescriptionRichText(LOCTEXT("AdvancedInputLatency_Description", "Controls NVIDIA Reflex Low Latency mode to reduce system input latency. 'On with Boost' additionally raises GPU clocks to reduce latency further."));
+
+				Setting->SetDynamicGetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(GetAdvancedInputLatencyMode));
+				Setting->SetDynamicSetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(SetAdvancedInputLatencyMode));
+				Setting->SetDefaultValue(ELyraAdvancedInputLatencyMode::OnWithBoost);
+				Setting->AddEnumOption(ELyraAdvancedInputLatencyMode::Off, LOCTEXT("AdvancedInputLatency_Off", "Off"));
+				Setting->AddEnumOption(ELyraAdvancedInputLatencyMode::On, LOCTEXT("AdvancedInputLatency_On", "On"));
+				Setting->AddEnumOption(ELyraAdvancedInputLatencyMode::OnWithBoost, LOCTEXT("AdvancedInputLatency_OnWithBoost", "On with Boost"));
+
+				Setting->AddEditCondition(MakeShared<FGameSettingEditCondition_LatencyMarkersSupported>());
+
+				StatCategory_Latency->AddSetting(Setting);
+			}
+
 			//----------------------------------------------------------------------------------
 			{
 				ULyraSettingValueDiscrete_PerfStat* Setting = NewObject<ULyraSettingValueDiscrete_PerfStat>();

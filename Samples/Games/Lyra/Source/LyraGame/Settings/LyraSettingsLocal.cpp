@@ -8,7 +8,9 @@
 #include "CommonInputSubsystem.h"
 #include "GenericPlatform/GenericPlatformFramePacer.h"
 #include "Player/LyraLocalPlayer.h"
+#include "Features/IModularFeatures.h"
 #include "Performance/LatencyMarkerModule.h"
+#include "Performance/MaxTickRateHandlerModule.h"
 #include "Performance/LyraPerformanceStatTypes.h"
 #include "ICommonUIModule.h"
 #include "CommonUISettings.h"
@@ -646,6 +648,35 @@ void ULyraSettingsLocal::ApplyLatencyTrackingStatSetting()
 		Log,
 		TEXT("%s %d Latency Marker Module(s)"),
 		bEnableLatencyTrackingStats ? TEXT("Enabled") : TEXT("Disabled"), LatencyMarkerModules.Num());
+}
+
+void ULyraSettingsLocal::ApplyAdvancedInputLatencyModeSetting()
+{
+	TArray<IMaxTickRateHandlerModule*> MaxTickRateHandlerModules = IModularFeatures::Get().GetModularFeatureImplementations<IMaxTickRateHandlerModule>(IMaxTickRateHandlerModule::GetModularFeatureName());
+
+	for (IMaxTickRateHandlerModule* MaxTickRateHandler : MaxTickRateHandlerModules)
+	{
+		uint32 TickRateHandlerFlags = 0;
+		if (AdvancedInputLatencyMode == ELyraAdvancedInputLatencyMode::Off)
+		{
+			MaxTickRateHandler->SetEnabled(false);
+			MaxTickRateHandler->SetFlags(TickRateHandlerFlags);
+		}
+		else
+		{
+			// Flag 1: NVIDIA Ultra Low Latency (always set when enabled)
+			TickRateHandlerFlags |= 1;
+
+			// Flag 2: NVIDIA GPU Boost
+			if (AdvancedInputLatencyMode == ELyraAdvancedInputLatencyMode::OnWithBoost)
+			{
+				TickRateHandlerFlags |= 2;
+			}
+
+			MaxTickRateHandler->SetEnabled(true);
+			MaxTickRateHandler->SetFlags(TickRateHandlerFlags);
+		}
+	}
 }
 
 bool ULyraSettingsLocal::DoesPlatformSupportLatencyTrackingStats()
@@ -1294,6 +1325,8 @@ void ULyraSettingsLocal::ApplyNonResolutionSettings()
 		SetMobileFPSMode(DesiredMobileFrameRateLimit);
 		UpdateGameModeDeviceProfileAndFps();
 	}
+
+	ApplyAdvancedInputLatencyModeSetting();
 
 	PerfStatSettingsChangedEvent.Broadcast();
 }

@@ -11,6 +11,15 @@ enum class ECommonInputType : uint8;
 enum class ELyraDisplayablePerformanceStat : uint8;
 enum class ELyraStatDisplayMode : uint8;
 
+/** Controls the NVIDIA Reflex Low Latency mode driven through IMaxTickRateHandlerModule modules. */
+UENUM(BlueprintType)
+enum class ELyraAdvancedInputLatencyMode : uint8
+{
+	Off         = 0  UMETA(DisplayName = "Off"),
+	On          = 1  UMETA(DisplayName = "On"),
+	OnWithBoost = 2  UMETA(DisplayName = "On with Boost"),
+};
+
 class ULyraLocalPlayer;
 class UObject;
 class USoundControlBus;
@@ -105,9 +114,18 @@ public:
 	UFUNCTION()
 	bool GetEnableLatencyTrackingStats() const { return bEnableLatencyTrackingStats; }
 
+	// Advanced input latency (NVIDIA Reflex Low Latency mode, applied via IMaxTickRateHandlerModule)
+	UFUNCTION()
+	void SetAdvancedInputLatencyMode(ELyraAdvancedInputLatencyMode InMode) { AdvancedInputLatencyMode = InMode; }
+	UFUNCTION()
+	ELyraAdvancedInputLatencyMode GetAdvancedInputLatencyMode() const { return AdvancedInputLatencyMode; }
+
 private:
 
 	void ApplyLatencyTrackingStatSetting();
+
+	// Pushes the current AdvancedInputLatencyMode down to any registered IMaxTickRateHandlerModule modules.
+	void ApplyAdvancedInputLatencyModeSetting();
 	
 	// List of stats to display in the HUD
 	UPROPERTY(Config)
@@ -131,6 +149,10 @@ private:
 	// The default value is set to true if the platform supports it, false otherwise.
 	UPROPERTY(Config)
 	bool bEnableLatencyTrackingStats;
+
+	// Controls the NVIDIA Reflex Low Latency mode applied through IMaxTickRateHandlerModule modules. Defaults to On with Boost.
+	UPROPERTY(Config)
+	ELyraAdvancedInputLatencyMode AdvancedInputLatencyMode = ELyraAdvancedInputLatencyMode::OnWithBoost;
 
 	//////////////////////////////////////////////////////////////////
 	// Brightness/Gamma
