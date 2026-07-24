@@ -35,11 +35,15 @@ public class MeshPartition : ModuleRules
 				"MeshDescription",
 				"PhysicsCore", // for collision mesh serialization
 				"RenderCore",
-				"Renderer",
 				"RHI"
 			}
 			);
-		
+
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
+
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.AddRange(

@@ -16,13 +16,18 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"RenderCore",
-					"Renderer",
 					"InputCore",
 					"SlateCore",
 					"Slate",
 					"DeveloperSettings",
 					"RHI",
 				});
+
+			// Renderer is only reached via FViewDebugInfo under WITH_PRIMITIVE_DEBUGGER (= !UE_BUILD_SHIPPING && !UE_SERVER)
+			if (Target.Type != TargetType.Server)
+			{
+				PrivateDependencyModuleNames.Add("Renderer");
+			}
 
 			PrivateIncludePathModuleNames.Add("Settings");
 
