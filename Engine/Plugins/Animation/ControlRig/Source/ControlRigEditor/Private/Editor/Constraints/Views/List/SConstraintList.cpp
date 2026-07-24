@@ -32,6 +32,8 @@ void SConstraintList::Construct(const FArguments& InArgs, const TSharedRef<FCons
 	ListViewModel = InListViewModel;
 	ListViewModel->OnListChanged().AddSP(this, &SConstraintList::OnListChanged);
 
+	OnRequestShowDelegate = InArgs._OnRequestShow;
+	
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -316,6 +318,8 @@ void SConstraintList::OnListChanged()
 		ListView->ClearSelection();
 		ListView->SetItemSelection(ItemsToSelect, true, ESelectInfo::Direct);
 		ListView->RequestScrollIntoView(ItemsToSelect[0]);
+		
+		OnRequestShowDelegate.ExecuteIfBound();
 	}
 }
 

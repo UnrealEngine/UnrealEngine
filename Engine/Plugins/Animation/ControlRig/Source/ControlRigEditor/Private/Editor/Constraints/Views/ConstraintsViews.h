@@ -25,10 +25,7 @@ struct FConstraintsViews
 
 	explicit FConstraintsViews(const FConstraintsViewModels& InViewModels)
 		: ConstraintsEditionWidget(SNew(SConstraintsEdition, InViewModels))
-		, DuplicateConstraintNotificationView(MakeShared<FDuplicateConstraintNotificationView>(
-			InViewModels.CreationViewModel,
-			InViewModels.DisplayModeViewModel,
-			InViewModels.ListViewModel))
+		, DuplicateConstraintNotificationView(MakeShared<FDuplicateConstraintNotificationView>(InViewModels.CreationViewModel, InViewModels.ListViewModel))
 		, SocketPickingView(MakeShared<FSocketPickingView>(InViewModels.ActorPickingViewModel))
 	{}
 };

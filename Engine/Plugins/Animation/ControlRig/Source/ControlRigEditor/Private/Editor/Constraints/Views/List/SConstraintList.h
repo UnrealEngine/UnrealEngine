@@ -25,6 +25,8 @@ class SConstraintList : public SCompoundWidget
 public:
 
 	SLATE_BEGIN_ARGS(SConstraintList) {}
+		/** Invoked when the list should become visible (in case it's hidden, e.g. by an SExpandableArea). */
+		SLATE_EVENT(FSimpleDelegate, OnRequestShow)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FConstraintsListViewModel>& InListViewModel);
@@ -39,6 +41,9 @@ private:
 
 	/** List view displaying the constraints exposed by the view model. */
 	TSharedPtr<SListView<TSharedPtr<FConstraintListItem>>> ListView;
+	
+	/** Invoked when the list should become visible (in case it's hidden, e.g. by an SExpandableArea). */
+	FSimpleDelegate OnRequestShowDelegate;
 
 	/** Builds the row with the combo button used to pick which constraints to show. */
 	TSharedRef<SWidget> CreateSelectionWidgetRow();
