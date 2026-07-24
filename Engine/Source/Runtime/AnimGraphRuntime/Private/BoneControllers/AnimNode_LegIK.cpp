@@ -202,7 +202,7 @@ bool FAnimNode_LegIK::OrientLegTowardsIK(FAnimLegIKData& InLegData)
 
 	if (RotateLegByDeltaNormals(InitialDir, TargetDir, InLegData))
 	{
-#if ENABLE_ANIM_DEBUG
+#if ENABLE_ANIM_DEBUG && ENABLE_DRAW_DEBUG
 		const bool bShowDebug = (CVarAnimNodeLegIKDebug.GetValueOnAnyThread() == 1);
 		if (bShowDebug)
 		{
@@ -468,7 +468,7 @@ bool FAnimNode_LegIK::DoLegReachIK(FAnimLegIKData& InLegData)
 		CurrentTransform.SetTranslation(CurrentLink.Location);
 	}
 
-#if ENABLE_ANIM_DEBUG
+#if ENABLE_ANIM_DEBUG && ENABLE_DRAW_DEBUG
 	const bool bShowDebug = (CVarAnimNodeLegIKDebug.GetValueOnAnyThread() == 1);
 	if (bShowDebug)
 	{
@@ -821,7 +821,7 @@ bool FAnimNode_LegIK::AdjustKneeTwist(FAnimLegIKData& InLegData)
 	// Compare Axis X to see if we need a rotation to be performed
 	if (RotateLegByDeltaNormals(FootFKAxisX, FootIKAxisX, InLegData))
 	{
-#if ENABLE_ANIM_DEBUG
+#if ENABLE_ANIM_DEBUG && ENABLE_DRAW_DEBUG
 		const bool bShowDebug = (CVarAnimNodeLegIKDebug.GetValueOnAnyThread() == 1);
 		if (bShowDebug)
 		{

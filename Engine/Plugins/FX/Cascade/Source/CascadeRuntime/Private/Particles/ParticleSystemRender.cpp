@@ -845,7 +845,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 			Mesh.bCanApplyViewModeOverrides = true;
 			Mesh.bUseWireframeSelectionColoring = Proxy->IsSelected();
 			
-		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		#if UE_ENABLE_DEBUG_DRAWING
 			Mesh.VisualizeLODIndex = (int8)Proxy->GetVisualizeLODIndex();
 		#endif
 
@@ -1379,7 +1379,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 					Mesh.bCanApplyViewModeOverrides = true;
 					Mesh.bUseWireframeSelectionColoring = Proxy->IsSelected();
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 					Mesh.VisualizeLODIndex = (int8)Proxy->GetVisualizeLODIndex();
 #endif
 
@@ -2322,7 +2322,7 @@ void FDynamicBeam2EmitterData::GetDynamicMeshElementsEmitter(const FParticleSyst
 	Mesh.bCanApplyViewModeOverrides = true;
 	Mesh.bUseWireframeSelectionColoring = Proxy->IsSelected();
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 	Mesh.VisualizeLODIndex = (int8)Proxy->GetVisualizeLODIndex();
 #endif
 
@@ -5097,7 +5097,7 @@ void FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 	Mesh.bCanApplyViewModeOverrides = true;
 	Mesh.bUseWireframeSelectionColoring = Proxy->IsSelected();
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 	Mesh.VisualizeLODIndex = (int8)Proxy->GetVisualizeLODIndex();
 #endif
 

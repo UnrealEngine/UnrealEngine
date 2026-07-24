@@ -7,8 +7,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineDefines.h"
 
-#define WITH_DEBUG_VIEW_MODES (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
+#define WITH_DEBUG_VIEW_MODES UE_ENABLE_DEBUG_DRAWING
 
 struct FSlowTask;
 class UMaterialInterface;

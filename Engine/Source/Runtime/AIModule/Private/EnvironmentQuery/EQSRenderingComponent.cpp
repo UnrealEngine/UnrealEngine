@@ -337,7 +337,7 @@ void UEQSRenderingComponent::ClearStoredDebugData()
 {
 	DebugDataSolidSpheres.Reset();
 	DebugDataTexts.Reset();
-#if  USE_EQS_DEBUGGER
+#if UE_ENABLE_DEBUG_DRAWING && USE_EQS_DEBUGGER
 	EQSRenderingDebugDrawDelegateHelper.Reset();
 #endif
 	MarkRenderStateDirty();

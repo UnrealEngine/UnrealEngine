@@ -1061,7 +1061,7 @@ public:
 		Mesh.bUseForMaterial = MeshBatchType == EHairMeshBatchType::Raytracing || bUseCardsOrMeshes;
 		Mesh.bUseForDepthPass = bUseCardsOrMeshes;
 		Mesh.SegmentIndex = 0;
-		#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		#if UE_ENABLE_DEBUG_DRAWING
 		Mesh.VisualizeLODIndex = IntLODIndex;
 		#endif
 

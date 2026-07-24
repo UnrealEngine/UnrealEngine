@@ -540,10 +540,10 @@ struct FMeshBatch
 	,	bViewDependentArguments(false)
 	,	bUseForWaterInfoTextureDepth(false)
 	,	bUseForLumenSurfaceCacheCapture(false)
-#if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)
+#if UE_ENABLE_DEBUG_DRAWING
 	,	VisualizeHLODIndex(INDEX_NONE)
 #endif
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 	,	VisualizeLODIndex(INDEX_NONE)
 #endif
 	{

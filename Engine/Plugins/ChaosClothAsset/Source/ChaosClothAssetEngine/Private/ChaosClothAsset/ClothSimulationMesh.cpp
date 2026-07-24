@@ -21,7 +21,7 @@ namespace UE::Chaos::ClothAsset
 		, ClothSimulationContext(InClothSimulationContext)
 		, ManagedArrayCollections(InManagedArrayCollections)
 	{
-#if CHAOS_DEBUG_DRAW
+#if UE_ENABLE_DEBUG_DRAWING
 		const int32 ReferenceBoneIndex = GetReferenceBoneIndex();
 		const int32 UsedBoneNameIndex = ClothSimulationModel.UsedBoneIndices.Find(ReferenceBoneIndex);
 		if (ClothSimulationModel.UsedBoneNames.IsValidIndex(UsedBoneNameIndex))

@@ -18,7 +18,7 @@ namespace Chaos
 		, Asset(InAsset)
 		, SkeletalMeshComponent(InSkeletalMeshComponent)
 	{
-#if CHAOS_DEBUG_DRAW
+#if UE_ENABLE_DEBUG_DRAWING
 		const FReferenceSkeleton* const ReferenceSkeleton = &CastChecked<USkeletalMesh>(Asset->GetOuter())->GetRefSkeleton();
 		const int32 ReferenceBoneIndex = GetReferenceBoneIndex();
 		if (ReferenceSkeleton && ReferenceBoneIndex >= 0 && ReferenceBoneIndex < ReferenceSkeleton->GetNum())

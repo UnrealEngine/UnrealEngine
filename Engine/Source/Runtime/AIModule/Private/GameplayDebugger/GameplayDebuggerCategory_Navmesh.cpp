@@ -469,11 +469,11 @@ FDebugRenderSceneProxy* FGameplayDebuggerCategory_Navmesh::CreateDebugSceneProxy
 {
 	FNavMeshSceneProxy* NavMeshSceneProxy = new FNavMeshSceneProxy(InComponent, &NavmeshRenderData, true);
 
-#if WITH_RECAST && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_RECAST && UE_ENABLE_DEBUG_DRAWING
 	auto* OutDelegateHelper2 = new FNavMeshDebugDrawDelegateHelper();
 	OutDelegateHelper2->InitDelegateHelper(NavMeshSceneProxy);
 	OutDelegateHelper = OutDelegateHelper2;
-#endif // WITH_RECAST && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#endif // WITH_RECAST && UE_ENABLE_DEBUG_DRAWING
 
 	return NavMeshSceneProxy;
 }
