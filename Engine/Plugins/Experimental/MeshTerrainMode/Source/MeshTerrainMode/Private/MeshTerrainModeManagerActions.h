@@ -95,6 +95,7 @@ public:
 	TSharedPtr<FUICommandInfo> BeginSculptMeshPullKelvinBrushTool;
 	TSharedPtr<FUICommandInfo> BeginSculptMeshPullSharpKelvinBrushTool;
 	TSharedPtr<FUICommandInfo> BeginSculptMeshSmoothBrushTool;
+	TSharedPtr<FUICommandInfo> BeginSculptMeshSmoothBigBrushTool;
 	TSharedPtr<FUICommandInfo> BeginSculptMeshSmoothFillBrushTool;
 	TSharedPtr<FUICommandInfo> BeginSculptMeshOffsetBrushTool;
 	TSharedPtr<FUICommandInfo> BeginSculptMeshSculptViewBrushTool;
@@ -252,6 +253,7 @@ public:
 
 	TSharedPtr<FUICommandInfo> BeginHeightSculptBrushTool;
 	TSharedPtr<FUICommandInfo> BeginHeightSmoothBrushTool;
+	TSharedPtr<FUICommandInfo> BeginHeightBigSmoothBrushTool;
 	TSharedPtr<FUICommandInfo> BeginHeightFlattenBrushTool;
 	TSharedPtr<FUICommandInfo> BeginSlopeErodeBrushTool;
 

@@ -318,6 +318,58 @@ UClass* UE::Geometry::FHeightSmoothBrushOp::GetPropertiesClass(bool bPrimaryBrus
 	return bPrimaryBrush ? UHeightSmoothBrushOpProps::StaticClass() : USecondaryHeightSmoothBrushOpProps::StaticClass();
 }
 
+void UE::Geometry::FHeightBigSmoothBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
+	const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut)
+{
+	using namespace HeightBrushesLocals;
+
+	// Must have MultiGridData pre-computed
+	if (!ensure(MultiGridData != nullptr))
+	{
+		for (int32 Idx = 0; Idx < Vertices.Num(); ++Idx)
+		{
+			NewPositionsOut[Idx] = Mesh->GetVertex(Vertices[Idx]);
+		}
+		return;
+	}
+
+	const UHeightBigSmoothBrushOpProps* Props = GetPropertySetAs<UHeightBigSmoothBrushOpProps>();
+	const int32 Iterations = Props ? Props->Iterations : 2;
+	const float FalloffStiffness = Props ? Props->FalloffStiffness : 16.0f;
+	const float FalloffStiffnessCurve = Props ? Props->FalloffStiffnessCurve : 4.0f;
+
+	const bool bSphere = IsSphereBrush();
+	const FVector3d SphereCenter = SphereFrame.Origin;
+	const FVector3d SphereFallback = SphereFrame.Z();
+	const FVector3d PlaneDir = Stamp.LocalFrame.Z();
+
+	TArray<float> ActiveVertWeights;
+	ActiveVertWeights.SetNumUninitialized(Vertices.Num());
+	TArray<FVector3d> LockDirs;
+	LockDirs.SetNumUninitialized(Vertices.Num());
+	for (int32 Idx = 0; Idx < Vertices.Num(); ++Idx)
+	{
+		const FVector3d OrigPos = Mesh->GetVertex(Vertices[Idx]);
+		ActiveVertWeights[Idx] = static_cast<float>(EvaluateFalloff(GetFalloff(), Stamp, OrigPos));
+		LockDirs[Idx] = bSphere ? GetSphereMoveVector(SphereCenter, OrigPos, SphereFallback) : PlaneDir;
+	}
+
+	TArray<FVector3d> FullStrengthPositions;
+	UE::Geometry::BrushMultiGridSmoothing::SolveSoftDirichlet(
+		*Mesh, MultiGridData->Hierarchy, Vertices, ActiveVertWeights,
+		FalloffStiffness, /*LambdaFalloffExponent=*/(double)FalloffStiffnessCurve, FullStrengthPositions,
+		// Height bigsmooth always uses cotan weights; uniform weights can have trouble smoothing when constrained to height directions
+		/*NumVCycles=*/Iterations, /*Tol=*/0.0, /*bUseCotanWeights=*/true,
+		/*LockDirections=*/LockDirs);
+
+	const double PowerD = (double)Stamp.Power;
+	for (int32 Idx = 0; Idx < Vertices.Num(); ++Idx)
+	{
+		const FVector3d OrigPos = Mesh->GetVertex(Vertices[Idx]);
+		NewPositionsOut[Idx] = UE::Geometry::Lerp(OrigPos, FullStrengthPositions[Idx], PowerD);
+	}
+}
+
 FMeshSculptBrushOp::EReferencePlaneType UE::Geometry::FHeightFlattenBrushOp::GetReferencePlaneType() const
 {
 	if (const UMeshHeightSculptFlattenBrushOpProps* FlatOpProp = GetPropertySetAs<UMeshHeightSculptFlattenBrushOpProps>())

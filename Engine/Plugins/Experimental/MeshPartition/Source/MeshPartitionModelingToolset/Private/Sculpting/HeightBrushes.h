@@ -145,6 +145,39 @@ public:
 };
 
 
+UCLASS(MinimalAPI)
+class UHeightBigSmoothBrushOpProps : public UBaseSmoothBrushOpProps
+{
+	GENERATED_BODY()
+public:
+	/** Strength of the Brush */
+	UPROPERTY(EditAnywhere, Category = BigSmoothBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", ModelingQuickEdit, ModelingQuickSettings = 200))
+	float Strength = 0.5;
+
+	/** Amount of falloff to apply */
+	UPROPERTY(EditAnywhere, Category = BigSmoothBrush, meta = (DisplayName = "Falloff", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float Falloff = 0.5;
+
+	/** Internal solve quality. Note: Higher values don't smooth more strongly per stamp; it will just reduce any artifacts in the result. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = BigSmoothBrush, meta = (DisplayName = "Solver Iterations", ClampMin = 1, UIMax = 8))
+	int32 Iterations = 2;
+
+	/** How firmly the brush holds its outer edge to the original surface. Higher values give a 'stiffer' falloff, which may help keep better continuity at the brush boundary. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = BigSmoothBrush, meta = (ClampMin = "0.05", UIMin = "0.5", UIMax = "30.0", ClampMax = "100.0"))
+	float FalloffStiffness = 16.0f;
+
+	/** Adjusts how much of the brush's falloff area is free to move. Higher values let more of the area smooth while still easing off softly right at the edge; lower values hold more of it in place.
+	  * Works together with Falloff Stiffness. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = BigSmoothBrush, meta = (ClampMin = "1.0", UIMin = "1.0", UIMax = "4.0", ClampMax = "4.0"))
+	float FalloffStiffnessCurve = 4.0f;
+
+	virtual float GetStrength() override { return Strength; }
+	virtual void SetStrength(float NewStrength) override { Strength = FMathf::Clamp(NewStrength, 0.0f, 1.0f); }
+	virtual float GetFalloff() override { return Falloff; }
+	virtual int32 GetIterations() override { return Iterations; }
+};
+
+
 namespace UE::Geometry
 {
 class FHeightBrushOpBase : public FMeshSculptBrushOp
@@ -241,6 +274,25 @@ public:
 		const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override;
 
 	static UClass* GetPropertiesClass(bool bPrimaryBrush);
+};
+
+// Multigrid height-smoothing brush, w/ solve constrained to height ray directions
+class FHeightBigSmoothBrushOp : public FHeightBrushOpBase
+{
+public:
+	FHeightBigSmoothBrushOp(UE::MeshPartition::UHeightSculptToolProperties* HeightSculptPropertiesIn)
+		: FHeightBrushOpBase(HeightSculptPropertiesIn)
+	{}
+
+	void SetMultiGridData(const UE::Geometry::BrushMultiGridSmoothing::FBrushMultiGridData* InData) { MultiGridData = InData; }
+
+	virtual void ApplyStamp(const FDynamicMesh3* SrcMesh, const FSculptBrushStamp& Stamp,
+		const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override;
+
+	static UClass* GetPropertiesClass() { return UHeightBigSmoothBrushOpProps::StaticClass(); }
+
+private:
+	const UE::Geometry::BrushMultiGridSmoothing::FBrushMultiGridData* MultiGridData = nullptr;
 };
 
 class FHeightFlattenBrushOp : public FHeightBrushOpBase

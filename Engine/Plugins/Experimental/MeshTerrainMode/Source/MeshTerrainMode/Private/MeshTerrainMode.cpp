@@ -847,6 +847,7 @@ void UMeshTerrainMode::Enter()
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPullKelvinBrushTool, TEXT("BeginSculptMeshPullKelvinBrushTool"), (int32)EMeshVertexSculptBrushType::PullKelvin);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshPullSharpKelvinBrushTool, TEXT("BeginSculptMeshPullSharpKelvinBrushTool"), (int32)EMeshVertexSculptBrushType::PullSharpKelvin);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSmoothBrushTool, TEXT("BeginSculptMeshSmoothBrushTool"), (int32)EMeshVertexSculptBrushType::Smooth);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSmoothBigBrushTool, TEXT("BeginSculptMeshSmoothBigBrushTool"), (int32)EMeshVertexSculptBrushType::SmoothMultiGrid);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSmoothFillBrushTool, TEXT("BeginSculptMeshSmoothFillBrushTool"), (int32)EMeshVertexSculptBrushType::SmoothFill);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshOffsetBrushTool, TEXT("BeginSculptMeshOffsetBrushTool"), (int32)EMeshVertexSculptBrushType::Offset);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSculptMeshSculptViewBrushTool, TEXT("BeginSculptMeshSculptViewBrushTool"), (int32)EMeshVertexSculptBrushType::SculptView);
@@ -896,6 +897,7 @@ void UMeshTerrainMode::Enter()
 	});
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightSculptBrushTool, TEXT("BeginHeightSculptBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightSculpt);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightSmoothBrushTool, TEXT("BeginHeightSmoothBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightSmooth);
+	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightBigSmoothBrushTool, TEXT("BeginHeightBigSmoothBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightBigSmooth);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginHeightFlattenBrushTool, TEXT("BeginHeightFlattenBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::HeightFlatten);
 	RegisterHeightSculptBrushTool(ToolManagerCommands.BeginSlopeErodeBrushTool, TEXT("BeginSlopeErodeBrushTool"), (int32)UE::MeshPartition::UHeightSculptTool::EBrushType::SlopeErode);
 

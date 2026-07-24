@@ -139,6 +139,7 @@ void FMeshTerrainModeManagerCommands::RegisterCommands()
 	REGISTER_MODELING_TOOL_COMMAND_WITH_SHORTNAME(BeginSculptMeshPullKelvinBrushTool, "Grab", LOCTEXT("BeginSculptMeshPullKelvinBrushTool_short", "VSclptGrab"), "Kelvin Grab Brush");
 	REGISTER_MODELING_TOOL_COMMAND_WITH_SHORTNAME(BeginSculptMeshPullSharpKelvinBrushTool, "GrabSharp", LOCTEXT("BeginSculptMeshPullSharpKelvinBrushTool_short", "VSclptSharpGrab"), "Kelvin Sharp Grab Brush");
 	REGISTER_MODELING_TOOL_COMMAND_WITH_SHORTNAME(BeginSculptMeshSmoothBrushTool, "Smooth", LOCTEXT("BeginSculptMeshSmoothBrushTool_short", "VSclptSmooth"), "Smooth Brush");
+	REGISTER_MODELING_TOOL_COMMAND_WITH_SHORTNAME(BeginSculptMeshSmoothBigBrushTool, "BigSmooth", LOCTEXT("BeginSculptMeshSmoothBigBrushTool_short", "VSclptSmoothBig"), "Multigrid Smooth Brush");
 	REGISTER_MODELING_TOOL_COMMAND_WITH_SHORTNAME(BeginSculptMeshSmoothFillBrushTool, "SmoothFill", LOCTEXT("BeginSculptMeshSmoothFillBrushTool_short", "VSclptSmoothFill"), "Smooth Fill Brush");
 	REGISTER_MODELING_TOOL_COMMAND_WITH_SHORTNAME(BeginSculptMeshOffsetBrushTool, "SculptN", LOCTEXT("BeginSculptMeshOffsetBrushTool_short", "VSclptOffset"), "Sculpt Brush");
 	REGISTER_MODELING_TOOL_COMMAND_WITH_SHORTNAME(BeginSculptMeshSculptViewBrushTool, "SculptV", LOCTEXT("BeginSculptMeshSculptViewBrushTool_short", "VSclptSculptV"), "Sculpt to View Brush");
@@ -311,6 +312,7 @@ void FMeshTerrainModeManagerCommands::RegisterCommands()
 	
 	UI_COMMAND(BeginHeightSculptBrushTool, "Height Sculpt", "Height Sculpt", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginHeightSmoothBrushTool, "Height Smooth", "Height Smooth", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(BeginHeightBigSmoothBrushTool, "Height BigSmooth", "Height BigSmooth", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginHeightFlattenBrushTool, "Height Flatten", "Height Flatten", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(BeginSlopeErodeBrushTool, "Slope Erode", "Slope Erode", EUserInterfaceActionType::ToggleButton, FInputChord());
 

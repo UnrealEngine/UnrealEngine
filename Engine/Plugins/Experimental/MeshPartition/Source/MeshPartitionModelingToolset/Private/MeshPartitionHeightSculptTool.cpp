@@ -113,6 +113,14 @@ void UHeightSculptTool::RegisterBrushes()
 	RegisterBrushType((int32)EBrushType::SlopeErode, LOCTEXT("SlopeErodeBrush", "SlopeErode"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FSlopeErodeBrushOp>(HeightSculptProperties); }),
 		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FSlopeErodeBrushOp::GetPropertiesClass()));
+	// Height-locked multigrid smoother; uses the pre-computed cluster hierarchy
+	RegisterBrushType((int32)EBrushType::HeightBigSmooth, LOCTEXT("HeightBigSmoothBrush", "HeightBigSmooth"),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() {
+			TUniquePtr<UE::Geometry::FHeightBigSmoothBrushOp> Op = MakeUnique<UE::Geometry::FHeightBigSmoothBrushOp>(HeightSculptProperties);
+			Op->SetMultiGridData(&GetMultiGridData());
+			return Op;
+		}),
+		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FHeightBigSmoothBrushOp::GetPropertiesClass()));
 	RegisterSecondaryBrushType((int32)EBrushType::HeightSmooth, LOCTEXT("SecondarySmoothHeightBrush", "HeightSmooth"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<UE::Geometry::FHeightSmoothBrushOp>(HeightSculptProperties); }),
 		NewObject<UMeshSculptBrushOpProps>(this, UE::Geometry::FHeightSmoothBrushOp::GetPropertiesClass( false)));

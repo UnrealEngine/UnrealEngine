@@ -20,6 +20,7 @@ FSculptSubmode::FSculptSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 		//Commands.BeginSculptMeshPullKelvinBrushTool,
 		//Commands.BeginSculptMeshPullSharpKelvinBrushTool,
 		Commands.BeginSculptMeshSmoothBrushTool,
+		Commands.BeginSculptMeshSmoothBigBrushTool,
 		//Commands.BeginSculptMeshSmoothFillBrushTool,
 		//Commands.BeginSculptMeshSculptViewBrushTool,
 		//Commands.BeginSculptMeshSculptMaxBrushTool,
@@ -37,6 +38,7 @@ FSculptSubmode::FSculptSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 	{
 		Commands.BeginHeightSculptBrushTool,
 		Commands.BeginHeightSmoothBrushTool,
+		Commands.BeginHeightBigSmoothBrushTool,
 		Commands.BeginHeightFlattenBrushTool,
 		Commands.BeginSlopeErodeBrushTool,
 	};

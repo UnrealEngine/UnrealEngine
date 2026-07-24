@@ -199,6 +199,8 @@ void FMeshTerrainModeStyle::Initialize()
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshPullSharpKelvinBrushTool.Small",	new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushGrabSharp", 	Icon20x20, VertexSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshSmoothBrushTool", 					new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushSmooth", 	Icon40x40, VertexSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshSmoothBrushTool.Small", 			new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushSmooth", 	Icon20x20, VertexSculptColor));
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshSmoothBigBrushTool", 				new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushSmooth", 	Icon40x40, VertexSculptColor));
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshSmoothBigBrushTool.Small", 			new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushSmooth", 	Icon20x20, VertexSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshSmoothFillBrushTool", 				new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushSmoothFill", 	Icon40x40, VertexSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshSmoothFillBrushTool.Small", 		new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushSmoothFill", 	Icon20x20, VertexSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSculptMeshOffsetBrushTool", 					new IMAGE_BRUSH_SVG("Icons/BrushToolIcons/BrushSculptN", 	Icon40x40, VertexSculptColor));
@@ -536,6 +538,8 @@ void FMeshTerrainModeStyle::Initialize()
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightSculptBrushTool.Small",		new IMAGE_BRUSH_SVG( "Icons/HeightSculptBrush", Icon20x20, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightSmoothBrushTool",			new IMAGE_BRUSH_SVG( "Icons/HeightSmoothBrush", Icon40x40, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightSmoothBrushTool.Small",		new IMAGE_BRUSH_SVG( "Icons/HeightSmoothBrush", Icon20x20, HeightSculptColor));
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightBigSmoothBrushTool",		new IMAGE_BRUSH_SVG( "Icons/HeightSmoothBrush", Icon40x40, HeightSculptColor));
+		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightBigSmoothBrushTool.Small",	new IMAGE_BRUSH_SVG( "Icons/HeightSmoothBrush", Icon20x20, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightFlattenBrushTool",			new IMAGE_BRUSH_SVG( "Icons/HeightFlattenBrush", Icon40x40, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginHeightFlattenBrushTool.Small",	new IMAGE_BRUSH_SVG( "Icons/HeightFlattenBrush", Icon20x20, HeightSculptColor));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginSlopeErodeBrushTool",			new IMAGE_BRUSH_SVG("Icons/HeightErosionBrush", Icon40x40, HeightSculptColor));

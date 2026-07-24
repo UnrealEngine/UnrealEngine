@@ -515,6 +515,9 @@ protected:
 protected:
 	virtual bool ShowWorkPlane() const override { return GizmoProperties->bShowPlane && SculptProperties->PrimaryBrushID == (int32)EMeshVertexSculptBrushType::FixedPlane; }
 
+	// Precomputed multigrid hierarchy (built in Setup)
+	const UE::Geometry::BrushMultiGridSmoothing::FBrushMultiGridData& GetMultiGridData() const { return MultiGridData; }
+
 private:
 	// Assumes that brush is currently aligned to hit normal
 	UE_API void RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType);
