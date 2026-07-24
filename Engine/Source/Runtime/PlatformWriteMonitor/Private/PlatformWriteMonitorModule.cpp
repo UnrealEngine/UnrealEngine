@@ -16,14 +16,15 @@
 #include "HAL/ThreadSafeBool.h"
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
-#include "Stats/Stats.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/CountersTrace.h"
 
-DECLARE_STATS_GROUP(TEXT("PlatformWriteMonitor"), STATGROUP_PlatformWriteMonitor, STATCAT_Advanced);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Bytes Written (MiB)"),          STAT_DiskWriteBytesWrittenMiB,    STATGROUP_PlatformWriteMonitor);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Budget Remaining (MiB)"),       STAT_DiskWriteBudgetRemainingMiB, STATGROUP_PlatformWriteMonitor);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Ops Count"),                    STAT_DiskWriteOpsCount,           STATGROUP_PlatformWriteMonitor);
-DECLARE_DWORD_COUNTER_STAT(TEXT("Ops Remaining"),                STAT_DiskWriteOpsRemaining,       STATGROUP_PlatformWriteMonitor);
+TRACE_DECLARE_MEMORY_COUNTER(DiskWriteBytesWritten,     TEXT("PlatformWriteMonitor/BytesWritten"));
+TRACE_DECLARE_MEMORY_COUNTER(DiskWriteBudgetRemaining,  TEXT("PlatformWriteMonitor/BudgetRemaining"));
+TRACE_DECLARE_INT_COUNTER(DiskWriteOpsCount,            TEXT("PlatformWriteMonitor/OpsCount"));
+TRACE_DECLARE_INT_COUNTER(DiskWriteOpsRemaining,        TEXT("PlatformWriteMonitor/OpsRemaining"));
+TRACE_DECLARE_INT_COUNTER(DiskWriteAdvisedWriteRate,    TEXT("PlatformWriteMonitor/AdvisedWriteRateBytesPerSec"));
+TRACE_DECLARE_INT_COUNTER(DiskWriteAdvisedOpsRate,      TEXT("PlatformWriteMonitor/AdvisedOpsRatePerMin"));
 
 CSV_DEFINE_CATEGORY(PlatformWriteMonitor, true);
 CSV_DEFINE_STAT(PlatformWriteMonitor, BytesWrittenMiB);
@@ -136,22 +137,23 @@ private:
 			{
 				if (Info.ByteLimit > 0)
 				{
-					const uint32 BudgetRemainingMiB = (uint32)(Info.BytesRemaining / (1024 * 1024));
-					const uint32 BytesWrittenMiB    = (uint32)(FMath::Max<int64>(0, (int64)Info.ByteLimit - (int64)Info.BytesRemaining) / (1024 * 1024));
+					const int64 BytesWritten = FMath::Max<int64>(0, (int64)Info.ByteLimit - (int64)Info.BytesRemaining);
 
-					SET_DWORD_STAT(STAT_DiskWriteBytesWrittenMiB,    BytesWrittenMiB);
-					SET_DWORD_STAT(STAT_DiskWriteBudgetRemainingMiB, BudgetRemainingMiB);
+					TRACE_COUNTER_SET(DiskWriteBytesWritten,    BytesWritten);
+					TRACE_COUNTER_SET(DiskWriteBudgetRemaining, (int64)Info.BytesRemaining);
+					TRACE_COUNTER_SET(DiskWriteAdvisedWriteRate, (int64)Info.AdvisedWriteRate);
 
-					CSV_CUSTOM_STAT_DEFINED(BytesWrittenMiB,    (int32)BytesWrittenMiB,    ECsvCustomStatOp::Set);
-					CSV_CUSTOM_STAT_DEFINED(BudgetRemainingMiB, (int32)BudgetRemainingMiB, ECsvCustomStatOp::Set);
+					CSV_CUSTOM_STAT_DEFINED(BytesWrittenMiB,    (int32)(BytesWritten / (1024 * 1024)),        ECsvCustomStatOp::Set);
+					CSV_CUSTOM_STAT_DEFINED(BudgetRemainingMiB, (int32)(Info.BytesRemaining / (1024 * 1024)), ECsvCustomStatOp::Set);
 				}
 
 				if (Info.OpsLimit > 0)
 				{
 					const uint32 OpsCount = Info.OpsLimit - FMath::Min(Info.OpsRemaining, Info.OpsLimit);
 
-					SET_DWORD_STAT(STAT_DiskWriteOpsCount,     OpsCount);
-					SET_DWORD_STAT(STAT_DiskWriteOpsRemaining, Info.OpsRemaining);
+					TRACE_COUNTER_SET(DiskWriteOpsCount,     (int64)OpsCount);
+					TRACE_COUNTER_SET(DiskWriteOpsRemaining, (int64)Info.OpsRemaining);
+					TRACE_COUNTER_SET(DiskWriteAdvisedOpsRate, (int64)Info.AdvisedOpsRate);
 
 					CSV_CUSTOM_STAT_DEFINED(OpsCount,     (int32)OpsCount,            ECsvCustomStatOp::Set);
 					CSV_CUSTOM_STAT_DEFINED(OpsRemaining, (int32)Info.OpsRemaining,   ECsvCustomStatOp::Set);
