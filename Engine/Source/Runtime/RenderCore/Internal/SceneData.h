@@ -1657,7 +1657,126 @@ struct TDataArray<DataType, EMapping::Sparse, ManagerType>
 	using Base::Base;
 };
 
-// TODO: Specialize for bool stored data to use bit array if needed.
+/**
+ * Specialization for bool stored data: bit-array backing, reads by value, writes through Set()
+ * which marks dirty only on value change. No CoW support.
+ */
+template <typename ManagerType>
+struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<ManagerType>
+{
+	using FDataManager = ManagerType;
+	using FData = bool;
+	static constexpr EMapping SceneDataMapping = EMapping::Direct;
+	using FId = typename FDataManager::FId;
+	using FAccessContext = typename FDataManager::FAccessContext;
+
+	using TBaseDataArray<ManagerType>::DataManager;
+	using TBaseDataArray<ManagerType>::MarkDirty;
+	using TBaseDataArray<ManagerType>::IsValidId;
+
+	explicit TDataArray(ManagerType& InDataManager)
+		: TBaseDataArray<ManagerType>(InDataManager, TEXT("bool"))
+	{
+	}
+
+	SCENE_DATA_FORCEINLINE bool operator[](FId Id) const
+	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		FBaseAccessContext::FReadScope Scope(DataManager.ResolveAccessContext(), this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
+#endif
+		return Bits[DataManager.IdToIndex(Id)];
+	}
+
+	SCENE_DATA_FORCEINLINE bool Contains(FId Id) const { return IsValidId(Id); }
+
+	SCENE_DATA_FORCEINLINE void Set(FId Id, bool bValue)
+	{
+		FAccessContext& AccessContext = DataManager.ResolveAccessContext();
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		FBaseAccessContext::FWriteScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
+#endif
+		const int32 Index = DataManager.IdToIndex(Id);
+		if (Bits[Index] != bValue)
+		{
+			if (UNLIKELY(FBaseDataManager::bLogOutsideUpdateWrites) && AccessContext.GetProcessingStage(DataManager) == EProcessingStage::None)
+			{
+				FDebug::DumpStackTraceToLog(TEXT("TDataArray<bool>: write outside update window"), ELogVerbosity::Warning);
+			}
+
+			if (bValue)
+			{
+				Bits.SetBit(Index);
+				// Set-side is on the fly: the summary must never have false negatives.
+				ChunkSummary.SetBit(FChunkBitMask::WordIndex(Index));
+			}
+			else
+			{
+				// Clear-side is deferred: false positives are healed in UpdateAllocations.
+				Bits.ClearBit(Index);
+				bSummaryHasFalsePositives = true;
+			}
+			MarkDirty(Id);
+		}
+	}
+
+	SCENE_DATA_FORCEINLINE int32 Num() const { return Bits.Num(); }
+
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetValidMask() const { return DataManager.GetAllocatedIdMask(); }
+
+	/** Raw value bits for bulk iteration over true-valued elements; bit index == IdToIndex(Id). */
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetStoredBits() const { return Bits; }
+
+	/** Per-chunk summary of the value bits: bit C set => Bits.Words[C] may be non-zero (no false negatives). */
+	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetChunkSummary() const { return ChunkSummary; }
+
+protected:
+	virtual void UpdateAllocations(int32 NewNum, const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask) override
+	{
+		const int32 OldNum = Bits.Num();
+
+		// Reset freed and (re)added slots to the default (false) so stale values never leak into reused IDs.
+		for (FChunkBitMask::FSetBitIterator It(DeletedMask); It; ++It)
+		{
+			Bits.ClearBit(It.GetIndex());
+		}
+
+		Bits.SetNum(NewNum, false);
+
+		for (FChunkBitMask::FSetBitIterator It(AddedMask); It; ++It)
+		{
+			Bits.ClearBit(It.GetIndex());
+		}
+
+		// Summary sized in lockstep with Bits (an under-sized summary would read as false negatives).
+		ChunkSummary.SetNum(Bits.NumChunks(), false);
+
+		// Recompute only when bits were cleared; growth and set-side writes keep the summary exact.
+		if (bSummaryHasFalsePositives || !DeletedMask.IsEmpty() || NewNum < OldNum)
+		{
+			for (int32 ChunkIndex = 0; ChunkIndex < ChunkSummary.Num(); ++ChunkIndex)
+			{
+				if (Bits.GetChunkWord(ChunkIndex) != 0ULL)
+				{
+					ChunkSummary.SetBit(ChunkIndex);
+				}
+				else
+				{
+					ChunkSummary.ClearBit(ChunkIndex);
+				}
+			}
+		}
+		bSummaryHasFalsePositives = false;
+	}
+
+	virtual SIZE_T GetAllocatedSize() const override
+	{
+		return Bits.GetAllocatedSize() + ChunkSummary.GetAllocatedSize();
+	}
+
+	FChunkBitMask Bits;
+	FChunkBitMask ChunkSummary;
+	bool bSummaryHasFalsePositives = false;
+};
 
 class FParameters;
 template <typename DataType> class TResource;
@@ -2204,6 +2323,29 @@ public:
 		{
 			// Untracked sparse mask: no ChunkSummary available, so TFilteredIdView cannot narrow Any-side.
 			AnyItems.Emplace(FItem{ &Array.GetValidMask(), nullptr });
+			return *this;
+		}
+
+		/**
+		 * Value-filter term for bool arrays: only IDs whose stored value is true. The chunk summary
+		 * participates in the hierarchical scan (unlike the no-op generic dense overload above).
+		 */
+		FFilter& Any(const TDataArray<bool, EMapping::Direct>& Array)
+		{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+			FBaseAccessContext::FReadScope Scope(Array.DataManager.ResolveAccessContext(), Array.GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
+#endif
+			AnyItems.Emplace(FItem{ &Array.GetStoredBits(), &Array.GetChunkSummary() });
+			return *this;
+		}
+
+		/** All-side variant of the bool value-filter term: the stored value must be true (ANDed with the other terms). */
+		FFilter& All(const TDataArray<bool, EMapping::Direct>& Array)
+		{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+			FBaseAccessContext::FReadScope Scope(Array.DataManager.ResolveAccessContext(), Array.GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
+#endif
+			AllItems.Emplace(FItem{ &Array.GetStoredBits(), &Array.GetChunkSummary() });
 			return *this;
 		}
 

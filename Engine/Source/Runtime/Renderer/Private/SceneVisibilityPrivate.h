@@ -4,6 +4,7 @@
 
 #include "SceneVisibility.h"
 #include "ScenePrivate.h"
+#include "EditorSceneDataExtension.h"
 #include "SceneViewState.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "DynamicPrimitiveDrawing.h"
@@ -940,7 +941,7 @@ public:
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
-			if (Scene.PrimitivesSelected[PrimitiveIndex])
+			if (EditorSceneData && EditorSceneData->IsPrimitiveSelected(Scene.GetPersistentPrimitiveIndex(PrimitiveIndex)))
 			{
 				// to render occluded outline for selected objects
 				bCanBeOccluded = false;
@@ -1098,6 +1099,9 @@ protected:
 	TArray<bool>* SubIsOccluded = nullptr;
 
 	const FScene& Scene;
+#if WITH_EDITOR
+	const FEditorSceneDataExtension* EditorSceneData;
+#endif
 	const FGPUOcclusionState& OcclusionState;
 	const FVector ViewOrigin;
 	const uint32 OcclusionFrameCounter;

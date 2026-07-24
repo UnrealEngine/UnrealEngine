@@ -2682,6 +2682,9 @@ FGPUOcclusionPacket::FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, co
 	, OcclusionFeedback(ViewState.OcclusionFeedback)
 	, PrimitiveOcclusionHistorySet(ViewState.Occlusion.PrimitiveOcclusionHistorySet)
 	, Scene(ViewPacket.Scene)
+#if WITH_EDITOR
+	, EditorSceneData(Scene.GetExtensionPtr<FEditorSceneDataExtension>())
+#endif
 	, OcclusionState(InOcclusionState)
 	, ViewOrigin(View.ViewMatrices.GetViewOrigin())
 	, OcclusionFrameCounter(ViewState.OcclusionFrameCounter)
@@ -5057,13 +5060,17 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 
 #if WITH_EDITOR
 		// Draw lines to lights affecting this mesh if its selected.
-		if (ViewFamily.EngineShowFlags.LightInfluences && Scene)
+		const FEditorSceneDataExtension* EditorSceneData =
+			(ViewFamily.EngineShowFlags.LightInfluences && Scene) ? Scene->GetExtensionPtr<FEditorSceneDataExtension>() : nullptr;
+		if (EditorSceneData)
 		{
 			Scene->WaitForCreateLightPrimitiveInteractionsTask();
 
-			for (TConstSetBitIterator<> It(Scene->PrimitivesSelected); It; ++It)
+			const auto SelectedFilter = Scene->PrimitiveData.MakeFilter()
+				.Any(EditorSceneData->PrimitivesSelected);
+			for (FPersistentPrimitiveIndex PersistentIndex : Scene->PrimitiveData.GetIdView(SelectedFilter))
 			{
-				const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[It.GetIndex()];
+				const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(PersistentIndex);
 
 				TArray<const FLightSceneProxy*> RelevantLights;
 				Scene->GetRelevantLights_RenderThread(PrimitiveSceneInfo->Proxy, RelevantLights);

@@ -134,6 +134,7 @@
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #endif
+#include "EditorSceneDataExtension.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "PrimitiveSceneShaderData.h"
 
@@ -872,9 +873,6 @@ void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 	check(Primitives.Num() == PrimitiveOcclusionFlags.Num());
 	check(Primitives.Num() == PrimitiveComponentIds.Num());
 	check(Primitives.Num() == PrimitiveOcclusionBounds.Num());
-#if WITH_EDITOR
-	check(Primitives.Num() == PrimitivesSelected.Num());
-#endif
 #if RHI_RAYTRACING
 	check(Primitives.Num() == PrimitiveRayTracingFlags.Num());
 	check(Primitives.Num() == PrimitiveRayTracingDatas.Num());
@@ -1908,9 +1906,9 @@ void FScene::UpdatePrimitiveSelectedState_RenderThread(const FPrimitiveSceneInfo
 #if WITH_EDITOR
 	if (PrimitiveSceneInfo)
 	{
-		if (PrimitiveSceneInfo->GetIndex() != INDEX_NONE)
+		if (FEditorSceneDataExtension* EditorSceneData = GetExtensionPtr<FEditorSceneDataExtension>())
 		{
-			PrimitivesSelected[PrimitiveSceneInfo->GetIndex()].AtomicSet(bIsSelected);
+			EditorSceneData->UpdatePrimitiveSelectedState(PrimitiveSceneInfo, bIsSelected);
 		}
 	}
 #endif // WITH_EDITOR
@@ -5678,9 +5676,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							TArraySwapElements(PrimitiveComponentIds, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveOcclusionBounds, DestIndex, SourceIndex);
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
-						#if WITH_EDITOR
-							TBitArraySwapElements(PrimitivesSelected, DestIndex, SourceIndex);
-						#endif
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);
@@ -5738,9 +5733,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveComponentIds.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
 			PrimitiveOcclusionBounds.Remove(RemoveCount, EAllowShrinking::No);
 			PackedToPersistentIndexMap.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			#if WITH_EDITOR
-			PrimitivesSelected.RemoveAt(SourceIndex, RemoveCount);
-			#endif
 			#if RHI_RAYTRACING
 			PrimitiveRayTracingFlags.RemoveAt(SourceIndex, RemoveCount);
 			PrimitiveRayTracingDatas.RemoveAt(SourceIndex, RemoveCount);
@@ -5911,9 +5903,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveOcclusionFlags.Reserve(PrimitiveOcclusionFlags.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitiveComponentIds.Reserve(PrimitiveComponentIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitiveOcclusionBounds.Reserve(PrimitiveOcclusionBounds.Num() + AddedLocalPrimitiveSceneInfos.Num());
-		#if WITH_EDITOR
-			PrimitivesSelected.Reserve(PrimitivesSelected.Num() + AddedLocalPrimitiveSceneInfos.Num());
-		#endif
 		#if RHI_RAYTRACING
 			PrimitiveRayTracingFlags.Reserve(PrimitiveRayTracingFlags.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitiveRayTracingDatas.Reserve(PrimitiveRayTracingDatas.Num() + AddedLocalPrimitiveSceneInfos.Num());
@@ -5950,9 +5939,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitiveOcclusionFlags.AddUninitialized();
 					PrimitiveComponentIds.AddUninitialized();
 					PrimitiveOcclusionBounds.AddUninitialized();
-				#if WITH_EDITOR
-					PrimitivesSelected.Add(PrimitiveSceneInfo->Proxy->WantsEditorEffects() || PrimitiveSceneInfo->Proxy->IsSelected());
-				#endif
 				#if RHI_RAYTRACING
 					PrimitiveRayTracingFlags.AddZeroed();
 					PrimitiveRayTracingDatas.AddZeroed();
@@ -6060,9 +6046,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 							TArraySwapElements(PrimitiveComponentIds, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveOcclusionBounds, DestIndex, SourceIndex);
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
-						#if WITH_EDITOR
-							TBitArraySwapElements(PrimitivesSelected, DestIndex, SourceIndex);
-						#endif
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveRayTracingDatas, DestIndex, SourceIndex);

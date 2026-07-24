@@ -1547,11 +1547,6 @@ public:
 	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> PrimitiveRayTracingGroups;
 #endif
 
-#if WITH_EDITOR
-	/** Packed bit array of primitives which are selected in the editor. */
-	TBitArray<> PrimitivesSelected;
-#endif
-
 	TBitArray<> PrimitivesNeedingStaticMeshUpdate;
 	TBitArray<> PrimitivesNeedingUniformBufferUpdate;
 
@@ -2181,7 +2176,7 @@ public:
 	/** Update render states that possibly cached inside renderer, like mesh draw commands. More lightweight than re-registering the scene proxy. */
 	virtual void UpdateCachedRenderStates(FPrimitiveSceneProxy* SceneProxy) override;
 
-	/** Updates PrimitivesSelected array for this PrimitiveSceneInfo */
+	/** Updates the FEditorSceneDataExtension selection state for this PrimitiveSceneInfo */
 	virtual void UpdatePrimitiveSelectedState_RenderThread(const FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsSelected) override;
 	virtual void UpdatePrimitiveVelocityState_RenderThread(FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bIsBeingMoved) override;
 
