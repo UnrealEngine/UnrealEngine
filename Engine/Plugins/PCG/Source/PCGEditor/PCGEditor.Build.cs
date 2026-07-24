@@ -40,6 +40,7 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetRegistry",
 					"AssetTools",
+					"BlueprintEditorLibrary", // Loaded for UBlueprintEditorLibrary, used by ActorTagger EUW content (Widget_Tagging)
 					"BlueprintGraph",
 					"ClassViewer",
 					"ComponentVisualizers",

@@ -136,6 +136,10 @@ namespace PCGEditorModule
 
 void FPCGEditorModule::StartupModule()
 {
+	// The Build.cs dependency guarantees the module is built and
+	// staged; this explicit load guarantees it is registered, regardless of which plugins a project enables.
+	FModuleManager::Get().LoadModule(TEXT("BlueprintEditorLibrary"));
+
 	RegisterDetailsCustomizations();
 	RegisterSettings();
 	RegisterPCGDataVisualizations();
