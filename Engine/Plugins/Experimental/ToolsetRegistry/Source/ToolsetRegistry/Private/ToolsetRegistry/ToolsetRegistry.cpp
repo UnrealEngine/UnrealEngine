@@ -16,6 +16,7 @@
 #include "Templates/SharedPointer.h"
 
 #include "ToolsetRegistry/ColorConverter.h"
+#include "ToolsetRegistry/EnumConverter.h"
 #include "ToolsetRegistry/GuidConverter.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
@@ -45,6 +46,9 @@ namespace UE::ToolsetRegistry
 
 		TSharedPtr<FToolsetGuidConverter> GuidConverter = MakeShared<FToolsetGuidConverter>();
 		RegisterConverter(GuidConverter);
+
+		TSharedPtr<FToolsetEnumConverter> EnumConverter = MakeShared<FToolsetEnumConverter>();
+		RegisterConverter(EnumConverter);
 	}
 
 	FToolsetRegistry::~FToolsetRegistry() = default;

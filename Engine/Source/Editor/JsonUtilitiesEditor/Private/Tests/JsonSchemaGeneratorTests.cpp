@@ -577,6 +577,22 @@ void FJsonSchemaGeneratorSpec::Define()
 				});
 
 			It(
+				"Should append meaningfully-different DisplayNames to an enum property description",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonSchemaGeneratorDisplayStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestDisplayEnum");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					// The property tooltip is combined with the DisplayName mapping rather than overwritten.
+					// Water is UMETA(Hidden): the description skips it (its DisplayName isn't advertised),
+					// but this shared enum-array generator still emits every authored name -- Hidden
+					// filtering of the value list is done only in the ToolsetRegistry converter, not here.
+					TestEnum(*this, Schema,
+						"TestDisplayEnumDesc Value display names: Ground = \"Walking\", Air = \"Flying\".",
+						"EJsonSchemaGeneratorDisplayEnum", TArray<FString>({"Ground", "Air", "Water"}));
+				});
+
+			It(
 				"Should generate valid JSON schema from UObject property",
 				[this]() -> void
 				{

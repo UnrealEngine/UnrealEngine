@@ -15,8 +15,52 @@
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "UObject/Class.h"
 
 using namespace UE::JsonSchema;
+
+namespace
+{
+	// The UEnum backing an enum property (FEnumProperty or an enum-typed FByteProperty), else null.
+	const UEnum* GetSchemaPropertyEnum(const FProperty* Property)
+	{
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+		{
+			return EnumProperty->GetEnum();
+		}
+		if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+		{
+			return ByteProperty->Enum;
+		}
+		return nullptr;
+	}
+
+	// Lists "Identifier = \"DisplayName\"" for enumerators whose DisplayName differs meaningfully from
+	// the identifier -- i.e. not just its nicified form -- so a schema consumer can map a user-facing
+	// label to the value. Skips the trailing MAX sentinel and Hidden (non-user-selectable) enumerators;
+	// empty when nothing qualifies.
+	FString BuildEnumDisplayNameList(const UEnum* Enum)
+	{
+		FString Result;
+		const int32 Count = Enum->NumEnums() - (Enum->ContainsExistingMax() ? 1 : 0);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			if (Enum->HasMetaData(TEXT("Hidden"), Index))
+			{
+				continue;
+			}
+			const FString Id = Enum->GetNameStringByIndex(Index);
+			const FString Display = Enum->GetDisplayNameTextByIndex(Index).ToString();
+			if (Display == Id || Display == FName::NameToDisplayString(Id, false))
+			{
+				continue;
+			}
+			Result += FString::Printf(TEXT("%s%s = \"%s\""),
+				Result.IsEmpty() ? TEXT("") : TEXT(", "), *Id, *Display);
+		}
+		return Result;
+	}
+}
 
 //
 // Internal FJsonSchemaMetadataPropertyDefaults
@@ -507,20 +551,38 @@ public:
 		
 		const FString PropertyName = Property->GetAuthoredName();
 		
-		if (const FText PropertyToolTip = Property->GetToolTipText(); 
+		FString Description;
+		if (const FText PropertyToolTip = Property->GetToolTipText();
 			!PropertyToolTip.IsEmpty())
 		{
-			PropertyMetadata->SetStringField(TEXT("description"), PropertyToolTip.ToString());
+			Description = PropertyToolTip.ToString();
 		}
 		else if (PropertyOwnerFunction)
 		{
-			const FString FunctionParamTooltip = (Property->HasAnyPropertyFlags(CPF_ReturnParm) ?
+			Description = (Property->HasAnyPropertyFlags(CPF_ReturnParm) ?
 				ObjectTools::GetDefaultTooltipForFunctionReturn(PropertyOwnerFunction) :
 				ObjectTools::GetDefaultTooltipForFunctionParam(PropertyOwnerFunction, PropertyName));
-			if (!FunctionParamTooltip.IsEmpty())
+		}
+
+		// For an enum property, advertise DisplayNames that differ meaningfully from the identifier so
+		// a consumer can map a user-facing label to the value (analogous to the min/max enrichment
+		// below). Combined with any tooltip rather than overwriting it.
+		if (const UEnum* Enum = GetSchemaPropertyEnum(Property))
+		{
+			const FString DisplayNames = BuildEnumDisplayNameList(Enum);
+			if (!DisplayNames.IsEmpty())
 			{
-				PropertyMetadata->SetStringField(TEXT("description"), FunctionParamTooltip);
+				if (!Description.IsEmpty())
+				{
+					Description += TEXT(" ");
+				}
+				Description += FString::Printf(TEXT("Value display names: %s."), *DisplayNames);
 			}
+		}
+
+		if (!Description.IsEmpty())
+		{
+			PropertyMetadata->SetStringField(TEXT("description"), Description);
 		}
 
 		// Add minimum/maximum for numeric properties.

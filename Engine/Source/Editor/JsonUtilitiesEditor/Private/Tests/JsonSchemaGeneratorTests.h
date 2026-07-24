@@ -26,6 +26,28 @@ enum class EJsonSchemaGeneratorFakeEnum : uint8
 	One = 1
 };
 
+// Enum whose DisplayNames differ meaningfully from the identifiers, for the enum-DisplayName
+// schema-description test.
+UENUM()
+enum class EJsonSchemaGeneratorDisplayEnum : uint8
+{
+	Ground UMETA(DisplayName="Walking"),
+	Air UMETA(DisplayName="Flying"),
+	Water UMETA(DisplayName="Swimming", Hidden)
+};
+
+USTRUCT()
+struct FJsonSchemaGeneratorDisplayStruct
+{
+	GENERATED_BODY()
+
+	/**
+	 * TestDisplayEnumDesc
+	 */
+	UPROPERTY(EditAnywhere, Category="Main")
+	EJsonSchemaGeneratorDisplayEnum TestDisplayEnum = EJsonSchemaGeneratorDisplayEnum::Ground;
+};
+
 /**
  * TestNestedStructADesc
  */
