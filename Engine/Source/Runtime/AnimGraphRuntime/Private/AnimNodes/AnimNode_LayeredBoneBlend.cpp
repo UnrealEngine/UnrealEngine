@@ -238,6 +238,10 @@ void FAnimNode_LayeredBoneBlend::Update_AnyThread(const FAnimationUpdateContext&
 	TRACE_ANIM_NODE_VALUE(Context, TEXT("Has Relevant Poses"), bHasRelevantPoses);
 	for (int32 LayerIndex = 0; LayerIndex < BlendWeights.Num(); ++LayerIndex)
 	{
+		if (BlendMasks.IsValidIndex(LayerIndex))
+		{
+			TRACE_ANIM_NODE_VALUE(Context, *FString::Printf(TEXT("Layer %d Mask"), LayerIndex), BlendMasks[LayerIndex]);
+		}
 		TRACE_ANIM_NODE_VALUE(Context, *FString::Printf(TEXT("Layer %d Weight"), LayerIndex), BlendWeights[LayerIndex]);
 	}
 #endif
