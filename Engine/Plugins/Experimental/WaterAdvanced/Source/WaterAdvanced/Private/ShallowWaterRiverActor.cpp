@@ -3081,6 +3081,19 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				CurrWaterBodyComponent->SetLakeTransitionMaterial(SplineRiverToLakeTransitionMaterial);
 				CurrWaterBodyComponent->SetOceanTransitionMaterial(SplineRiverToOceanTransitionMaterial);
 				CurrWaterBodyComponent->SetUnderwaterPostProcessMaterial(SplineRiverUnderWaterMaterial);
+
+#if WITH_EDITOR
+				// Water Component mode uses the spline-mesh convex as its collision. A prior heightfield bake
+				// suppresses that convex (bExternalCollisionActive) and only EndPlay/BuildCollision ever clear
+				// it, so on return here it stays suppressed and the underwater post-process sweep finds no
+				// water body. Restore it - only when actually suppressed, to avoid dirtying untouched water
+				// body packages. PostEditChange drives UpdateSplineMesh to rebuild the convex physics.
+				if (CurrWaterBodyComponent->IsExternalCollisionActive())
+				{
+					CurrWaterBodyComponent->SetExternalCollisionActive(false);
+					CurrWaterBodyComponent->PostEditChange();
+				}
+#endif // WITH_EDITOR
 			}
 
 			CurrWaterBodyComponent->SetUseBakedSimulationForQueriesAndPhysics(
