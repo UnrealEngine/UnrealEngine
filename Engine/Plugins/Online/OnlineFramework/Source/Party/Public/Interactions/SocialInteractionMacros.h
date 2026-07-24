@@ -56,7 +56,7 @@ private:
 		static FName GetInteractionName();  \
 		static APIMacro FText GetDisplayName(const USocialUser& User);	\
 		static APIMacro FString GetSlashCommandToken();	\
-		static bool IsAvailable(const USocialUser& User);	\
+		static APIMacro bool IsAvailable(const USocialUser& User);	\
 		static APIMacro void ExecuteInteractionWithContext(USocialUser& User, const TMap<FString, FString>& AnalyticsContext);	\
 		static APIMacro void ExecuteInteraction(USocialUser& User);	\
 		static APIMacro FOnCustomIsInteractionAvailable& OnCustomIsInteractionAvailable();	\
