@@ -1401,7 +1401,7 @@ void ClearRadianceProbeIndirectionTexture(
 		ProbeAllocatorSRV = GraphBuilder.CreateSRV(ProbeAllocator, PF_R32_UINT);
 		AllocatedProbeDataSRV = GraphBuilder.CreateSRV(AllocatedProbeData, LumenRadianceCache::EncodedAllocatedProbeDataFormat);
 		// Split transitioning this resource somehow triggers an assert on an RHI
-		IndirectArgs = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.DispatchAllocatedProbesIndirectArgs, ERDGBufferFlags::ForceImmediateFirstBarrier);
+		IndirectArgs = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.DispatchAllocatedProbesIndirectArgs);
 	}
 
 	FClearProbeIndirectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearProbeIndirectionCS::FParameters>();
