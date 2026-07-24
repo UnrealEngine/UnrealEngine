@@ -180,6 +180,7 @@ public:
 		uint32			ThreadId = ~0u;
 		uint32			SystemId = 0;
 		int32			SortHint = 0xff;
+		EThreadPriority	Priority = TPri_Num;
 	};
 
 						FThreads();
@@ -279,6 +280,12 @@ int32 IAnalyzer::FThreadInfo::GetSortHint() const
 {
 	const auto* Info = (const FThreads::FInfo*)this;
 	return Info->SortHint;
+}
+////////////////////////////////////////////////////////////////////////////////
+EThreadPriority IAnalyzer::FThreadInfo::GetPriority() const
+{
+	const auto* Info = (const FThreads::FInfo*)this;
+	return Info->Priority;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1996,7 +2003,33 @@ void FTraceAnalyzer::OnThreadInfoInternal(const FOnEventContext& Context)
 	}
 
 	ThreadInfo->SystemId = EventData.GetValue<uint32>("SystemId");
-	ThreadInfo->SortHint = EventData.GetValue<int32>("SortHint");
+	ThreadInfo->SortHint = EventData.GetValue<int32>("SortHint", INT_MAX);
+	ThreadInfo->Priority = static_cast<EThreadPriority>(EventData.GetValue<uint32>("Priority", TPri_Num));
+
+	// For backward compatibility, infer the thread priority from the SortHint value.
+	if (ThreadInfo->Priority == TPri_Num &&
+		ThreadInfo->SortHint != INT_MAX)
+	{
+		// See FThreadManager::AddThread() in Engine\Source\Runtime\Core\Private\HAL\ThreadingBase.cpp
+		int8 PriRemap[][2] = {
+			{ TPri_TimeCritical,		0x10 },
+			{ TPri_Highest,				0x20 },
+			{ TPri_AboveNormal,			0x30 },
+			{ TPri_Normal,				0x40 },
+			{ TPri_SlightlyBelowNormal,	0x50 },
+			{ TPri_BelowNormal,			0x60 },
+			{ TPri_Lowest,				0x70 },
+		};
+		static_assert(TPri_Num == UE_ARRAY_COUNT(PriRemap), "Please update PriRemap when adding/removing thread priorities. Many thanks.");
+		for (auto Candidate : PriRemap)
+		{
+			if (ThreadInfo->SortHint == Candidate[1])
+			{
+				ThreadInfo->Priority = static_cast<EThreadPriority>(Candidate[0]);
+				break;
+			}
+		}
+	}
 
 	FAnsiStringView Name;
 	EventData.GetString("Name", Name);
@@ -2012,7 +2045,12 @@ void FTraceAnalyzer::OnThreadInfoInternal(const FOnEventContext& Context)
 		}
 	}
 
-	UE_TRACE_ANALYSIS_DEBUG_LOG("Thread: Tid=%u SysId=0x%X Name=\"%s\"", ThreadInfo->ThreadId, ThreadInfo->SystemId, ThreadInfo->Name.GetData());
+	UE_TRACE_ANALYSIS_DEBUG_LOG("Thread: Tid=%u SysId=0x%X Pri=%u SortHint=%d Name=\"%s\"",
+		ThreadInfo->ThreadId,
+		ThreadInfo->SystemId,
+		uint32(ThreadInfo->Priority),
+		ThreadInfo->SortHint,
+		ThreadInfo->Name.GetData());
 
 	ThreadInfoCallback.OnThreadInfo(*ThreadInfo);
 }

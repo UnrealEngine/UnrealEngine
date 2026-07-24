@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
+#include "HAL/PlatformAffinity.h"
 #include "TraceAnalysisDebug.h"
 #include "Trace/Detail/Protocol.h"
 #include "Trace/Trace.h"
@@ -295,6 +296,9 @@ public:
 
 		/* Returns a hint for use when sorting threads. */
 		UE_API int32 GetSortHint() const;
+
+		/* Returns the thread's priority. */
+		UE_API EThreadPriority GetPriority() const;
 
 		/* Returns the thread's name or an empty string */
 		UE_API const ANSICHAR* GetName() const;
