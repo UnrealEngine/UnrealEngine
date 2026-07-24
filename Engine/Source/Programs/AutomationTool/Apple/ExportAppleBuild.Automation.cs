@@ -150,7 +150,7 @@ class ExportAppleBuild : BuildCommand
 					Delay = Int32.Max(Int32.Min(Result, 300), 15);
 				}
 			}
-			int Tries = 30;
+			int Tries = 60;
 			if (!string.IsNullOrEmpty(CheckCount))
 			{
 				int Result = 0;
@@ -485,8 +485,11 @@ class ExportAppleBuild : BuildCommand
 		return true;
 	}
 
-	bool UpdateWhatsNew(JwtTokenClient TokenClient, string BundleId, string PreReleaseVersion, string BundleVersion, string Text, int Delay = 30, int Tries = 30)
+	bool UpdateWhatsNew(JwtTokenClient TokenClient, string BundleId, string PreReleaseVersion, string BundleVersion, string Text, int Delay = 30, int Tries = 60)
 	{
+		// remember the total wait window (Tries gets decremented below) so we can report it to the user
+		int TimeoutMinutes = (Delay * Tries) / 60;
+
 		string BuildId = null;
 		while (BuildId == null && Tries-- > 0)
 		{
@@ -519,11 +522,13 @@ class ExportAppleBuild : BuildCommand
 
 		if (BuildId == null)
 		{
-			Logger.LogWarning("Unable to find build for BundleId: {BundleId}, App Version {PreReleaseVersion}, Build Version {BundleVersion}. It could be due to:\n" + 
-				"  * The build was never actually uploaded to AppStoreConnect to TestFlight\n" + 
-				"  * A later version was already there, and Apple changed the version number automatically. Run again with -CheckVersion -SkipUpload to check\n" + 
+			Logger.LogWarning("Warning: the build could not be found within {TimeoutMinutes} minutes. It may have still uploaded and is still being validated. Please check TestFlight again in 30 minutes.\n" +
+				"(BundleId: {BundleId}, App Version {PreReleaseVersion}, Build Version {BundleVersion})\n" +
+				"If it still does not appear in TestFlight, it could be due to:\n" +
+				"  * The build was never actually uploaded to AppStoreConnect to TestFlight\n" +
+				"  * A later version was already there, and Apple changed the version number automatically. Run again with -CheckVersion -SkipUpload to check\n" +
 				"  * There was a problem with the app. Check your email (or others on your team) to see if Apple rejected the app after uploading",
-				BundleId, PreReleaseVersion, BundleVersion);
+				TimeoutMinutes, BundleId, PreReleaseVersion, BundleVersion);
 			return false;
 		}
 		// in the case that we don't use "most-recent" build, then we are looking for exact build version match to bundle version
