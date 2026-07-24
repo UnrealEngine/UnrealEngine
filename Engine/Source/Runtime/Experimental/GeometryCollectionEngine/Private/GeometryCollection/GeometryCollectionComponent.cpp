@@ -58,7 +58,7 @@
 #include "UObject/UObjectThreadContext.h"
 #endif
 
-#if ENABLE_DRAW_DEBUG
+#if CHAOS_DEBUG_DRAW
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/ChaosDebugDraw.h"
 #endif
