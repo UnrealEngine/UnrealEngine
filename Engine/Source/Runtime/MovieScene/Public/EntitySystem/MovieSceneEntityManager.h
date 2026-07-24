@@ -772,6 +772,12 @@ public:
 		return LockdownState == ELockdownState::Locked;
 	}
 
+	/** Whether structural changes (adding or removing components, migrating entities) are currently permitted. */
+	bool CanChangeStructure() const
+	{
+		return LockdownState == ELockdownState::Unlocked && IterationCount.Load(ThreadingModel) == 0;
+	}
+
 	void LockDown()
 	{
 		LockdownState = ELockdownState::Locked;
