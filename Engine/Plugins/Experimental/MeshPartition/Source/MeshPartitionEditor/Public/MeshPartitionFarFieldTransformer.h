@@ -30,6 +30,8 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
+	void SetFarFieldMeshEdgeLength(const float InFarFieldMeshEdgeLength) { FarFieldMeshEdgeLength = InFarFieldMeshEdgeLength; }
+
 private:
 	TArray<UStaticMesh*> CreateStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext) const;
 
