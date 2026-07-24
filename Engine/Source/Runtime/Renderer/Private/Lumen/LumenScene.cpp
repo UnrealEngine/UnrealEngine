@@ -33,6 +33,7 @@
 #include "Misc/LargeWorldRenderPosition.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteShared.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "NaniteSceneProxy.h"
 #include "PrimitiveComponentId.h"
 #include "PrimitiveSceneInfo.h"
@@ -1191,7 +1192,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 
 			if (bAnyInstanceValid)
 			{
-				auto GetCustomId = [ScenePrimitiveInfo, SceneProxy]()
+				auto GetCustomId = [ScenePrimitiveInfo, SceneProxy, Scene]()
 				{
 					uint32 CustomId = UINT32_MAX;
 					if (SceneProxy->IsCompatibleWithLumenCardSharing())
@@ -1204,7 +1205,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 						check(RuntimeResourceID != INDEX_NONE);
 
 						Hasher.Update(&RuntimeResourceID, sizeof(RuntimeResourceID));
-						for (const FNaniteShadingBin& ShadingBin : ScenePrimitiveInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture])
+						for (const FNaniteShadingBin& ShadingBin : Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(ScenePrimitiveInfo->GetPersistentIndex(), ENaniteMeshPass::LumenCardCapture))
 						{
 							Hasher.Update(&ShadingBin, sizeof(ShadingBin));
 						}

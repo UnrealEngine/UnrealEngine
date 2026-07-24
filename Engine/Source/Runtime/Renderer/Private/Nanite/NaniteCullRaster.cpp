@@ -11,6 +11,7 @@
 #include "SceneUtils.h"
 #include "LODHierarchySceneExtension.h"
 #include "ScenePrivate.h"
+#include "NaniteMaterialsSceneExtension.h"
 #include "SceneTextureParameters.h"
 #include "GPUScene.h"
 #include "LogRenderer.h"
@@ -5031,7 +5032,7 @@ FBinningData FRenderer::AddPass_Binning(
 		CommonBinBuildParameters.PageConstants = PageConstants;
 		CommonBinBuildParameters.RenderFlags = RenderFlags;
 		CommonBinBuildParameters.MaxVisibleClusters = Nanite::FGlobalResources::GetMaxVisibleClusters();
-		CommonBinBuildParameters.RegularMaterialRasterBinCount = Scene.NaniteRasterPipelines[MeshPass].GetRegularBinCount();
+		CommonBinBuildParameters.RegularMaterialRasterBinCount = Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(MeshPass).GetRegularBinCount();
 		CommonBinBuildParameters.bUsePrimOrMeshShader = HardwarePath != ERasterHardwarePath::VertexShader;
 		CommonBinBuildParameters.MaxPatchesPerGroup = GetMaxPatchesPerGroup();
 		CommonBinBuildParameters.MeshPassIndex = MeshPass;

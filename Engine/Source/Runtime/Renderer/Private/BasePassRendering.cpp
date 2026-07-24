@@ -935,8 +935,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	FExclusiveDepthStencil::Type BasePassDepthStencilAccess,
 	FRDGTextureRef ForwardShadowMaskTexture,
 	FInstanceCullingManager& InstanceCullingManager,
-	bool bNaniteEnabled,
-	FNaniteShadingCommands& NaniteBasePassShadingCommands,
+	FNaniteShadingCommands* NaniteBasePassShadingCommands,
 	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::RenderBasePass);
@@ -1149,7 +1148,7 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	}
 	ForwardBasePassTextures.bIs24BitUnormDepthStencil = ForwardBasePassTextures.SceneDepthIfResolved ? GPixelFormats[ForwardBasePassTextures.SceneDepthIfResolved->Desc.Format].bIs24BitUnormDepthStencil : 1;
 
-	RenderBasePassInternal(Renderer, GraphBuilder, InViews, SceneTextures, BasePassRenderTargets, BasePassDepthStencilAccess, ForwardBasePassTextures, bDoParallelBasePass, bRenderLightmapDensity, InstanceCullingManager, bNaniteEnabled, NaniteBasePassShadingCommands, NaniteRasterResults);
+	RenderBasePassInternal(Renderer, GraphBuilder, InViews, SceneTextures, BasePassRenderTargets, BasePassDepthStencilAccess, ForwardBasePassTextures, bDoParallelBasePass, bRenderLightmapDensity, InstanceCullingManager, NaniteBasePassShadingCommands, NaniteRasterResults);
 	
 	for (const TSharedRef<ISceneViewExtension>& ViewExtension : ViewFamily.ViewExtensions)
 	{
@@ -1315,8 +1314,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 	bool bParallelBasePass,
 	bool bRenderLightmapDensity,
 	FInstanceCullingManager& InstanceCullingManager,
-	bool bNaniteEnabled,
-	FNaniteShadingCommands& NaniteBasePassShadingCommands,
+	FNaniteShadingCommands* NaniteBasePassShadingCommands,
 	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
 {
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderBasePass);
@@ -1401,7 +1399,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 
 			Nanite::DispatchBasePass(
 				GraphBuilder,
-				NaniteBasePassShadingCommands,
+				*NaniteBasePassShadingCommands,
 				Renderer,
 				SceneTextures,
 				BasePassRenderTargets,
@@ -1416,7 +1414,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 	if (bRenderLightmapDensity || ViewFamily.UseDebugViewPS())
 	{
 		// Debug view support for Nanite
-		if (bNaniteEnabled)
+		if (NaniteBasePassShadingCommands)
 		{
 			// Should always have a full Z prepass with Nanite
 			check(Renderer.ShouldRenderPrePass());
@@ -1492,7 +1490,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 					InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 				}
 
-				const bool bShouldRenderViewForNanite = bNaniteEnabled
+				const bool bShouldRenderViewForNanite = NaniteBasePassShadingCommands
 					&& !View.bHasNoVisiblePrimitive
 					&& (!bDrawSceneViewsInOneNanitePass || ViewIndex == 0); // when bDrawSceneViewsInOneNanitePass, the first view should cover all the other atlased ones
 				if (bShouldRenderViewForNanite)
@@ -1577,7 +1575,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 					InstanceCullingManager.SetDummyCullingParams(GraphBuilder, PassParameters->InstanceCullingDrawParams);
 				}
 
-				const bool bShouldRenderViewForNanite = bNaniteEnabled && (!bDrawSceneViewsInOneNanitePass || ViewIndex == 0); // when bDrawSceneViewsInOneNanitePass, the first view should cover all the other atlased ones
+				const bool bShouldRenderViewForNanite = NaniteBasePassShadingCommands && (!bDrawSceneViewsInOneNanitePass || ViewIndex == 0); // when bDrawSceneViewsInOneNanitePass, the first view should cover all the other atlased ones
 				if (bShouldRenderViewForNanite)
 				{
 					// Should always have a full Z prepass with Nanite

@@ -40,6 +40,7 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "MultiGPU.h"
 #include "Nanite/Nanite.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Nanite/NaniteCullRaster.h"
 #include "Nanite/NaniteShared.h"
 #include "NaniteSceneProxy.h"
@@ -1790,7 +1791,7 @@ static void RenderShadowDepthAtlasNanite(
 	
 			{
 				NaniteRenderer->DrawGeometry(
-					Scene.NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+					Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass),
 					nullptr,
 					*PackedViews
 				);
@@ -2239,7 +2240,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 					}
 
 					NaniteRenderer->DrawGeometry(
-						Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+						Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass),
 						nullptr,
 						*PackedViews
 					);

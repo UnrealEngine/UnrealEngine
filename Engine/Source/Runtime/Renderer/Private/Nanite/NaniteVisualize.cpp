@@ -426,7 +426,7 @@ static FRDGBufferRef PerformPicking(
 	const FNaniteVisualizationData& VisualizationData = GetNaniteVisualizationData();
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
-	const FNaniteRasterPipelines& RasterPipelines = Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass];
+	const FNaniteRasterPipelines& RasterPipelines = Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass);
 
 	FRDGBufferDesc PickingFeedbackBufferDesc(FRDGBufferDesc::CreateStructuredDesc(sizeof(FNanitePickingFeedback), 1));
 	PickingFeedbackBufferDesc.Usage |= BUF_SourceCopy;
@@ -692,7 +692,7 @@ void AddVisualizationPasses(
 					const int32 ViewHeight = View.ViewRectWithSecondaryViews.Max.Y - View.ViewRectWithSecondaryViews.Min.Y;
 					const FIntPoint ViewSize = FIntPoint(ViewWidth, ViewHeight);
 
-					const FNaniteRasterPipelines& RasterPipelines = Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass];
+					const FNaniteRasterPipelines& RasterPipelines = Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass);
 
 					LLM_SCOPE_BYTAG(Nanite);
 					RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteDebug, "Nanite::Visualization");

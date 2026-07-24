@@ -8,8 +8,11 @@
 #include "SceneExtensions.h"
 #include "NaniteDefinitions.h"
 #include "NaniteMaterials.h"
+#include "NaniteVisibility.h"
 #include "RendererPrivateUtils.h"
 #include "PrimitiveSceneInfo.h"
+#include "ScenePrivateBase.h" 
+#include "ScenePrimitiveDataRenderer.h" 
 
 // Selects the suballocator backing the Nanite material data buffer (and, in editor, the hit-proxy buffer).
 // Set to 0 uses legacy FSpanAllocator
@@ -33,13 +36,21 @@ using FMaterialsSpanAllocator = FGpuTlsfSpanAllocatorAdapter;
 using FMaterialsSpanAllocator = FSpanAllocator;
 #endif
 
+struct FMaterialsPrimitiveBins
+{
+	TArray<FNaniteRasterBin>    RasterBins[ENaniteMeshPass::Num];
+	TArray<FNaniteShadingBin>   ShadingBins[ENaniteMeshPass::Num];
+	TArray<FNaniteMaterialSlot> MaterialSlots[ENaniteMeshPass::Num];
+};
+
 class FMaterialsSceneExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FMaterialsSceneExtension);
 
 public:
 	using ISceneExtension::ISceneExtension;
-	
+	FMaterialsSceneExtension(FScene& InScene);
+
 	class FUpdater : public ISceneExtensionUpdater
 	{
 		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FMaterialsSceneExtension);
@@ -81,7 +92,7 @@ public:
 
 	static bool ShouldCreateExtension(FScene& InScene);
 
-	virtual ~FMaterialsSceneExtension();
+	virtual ~FMaterialsSceneExtension() override;
 
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
@@ -103,6 +114,39 @@ public:
 		const UE::Tasks::FTask& BuildDependency,
 		ENaniteMeshPass::Type MeshPass
 	);
+
+	FNaniteShadingCommands&       GetShadingCommands (ENaniteMeshPass::Type MeshPass)       { return ShadingCommands[MeshPass]; }
+	const FNaniteShadingCommands& GetShadingCommands (ENaniteMeshPass::Type MeshPass) const { return ShadingCommands[MeshPass]; }
+	FNaniteRasterPipelines&       GetRasterPipelines (ENaniteMeshPass::Type MeshPass)       { return RasterPipelines[MeshPass]; }
+	const FNaniteRasterPipelines& GetRasterPipelines (ENaniteMeshPass::Type MeshPass) const { return RasterPipelines[MeshPass]; }
+	FNaniteShadingPipelines&      GetShadingPipelines(ENaniteMeshPass::Type MeshPass)       { return ShadingPipelines[MeshPass]; }
+	const FNaniteShadingPipelines&GetShadingPipelines(ENaniteMeshPass::Type MeshPass) const { return ShadingPipelines[MeshPass]; }
+	FNaniteVisibility&            GetVisibility      (ENaniteMeshPass::Type MeshPass)       { return Visibility[MeshPass]; }
+	const FNaniteVisibility&      GetVisibility      (ENaniteMeshPass::Type MeshPass) const { return Visibility[MeshPass]; }
+
+	void ReloadNaniteFixedFunctionBins();
+
+	TConstArrayView<FNaniteShadingBin> GetNaniteShadingBins(FPersistentPrimitiveIndex PersistentIndex, ENaniteMeshPass::Type MeshPass) const;
+	auto GetPrimitiveBinsWriteView() { return PrimitiveBins.GetWriteView(); }
+	bool ContainsPrimitiveBins(FPersistentPrimitiveIndex PersistentIndex) const { return PrimitiveBins.Contains(PersistentIndex); }
+	void RefreshNaniteRasterBins(FMaterialsPrimitiveBins& Bins, FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth);
+	void RefreshNaniteRasterBins(FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth);
+	bool GetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex) const;
+	void SetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex, bool bValue);
+
+	/** Constructs Nanite raster and shading bin information for unique material instances found within the scene. */
+	void CacheNaniteMaterialBins(const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
+
+	/** Launches CacheNaniteMaterialBins as an RDG setup task. */
+	UE::Tasks::FTask CacheNaniteMaterialBins(
+		FRDGBuilder& GraphBuilder,
+		const TArrayView<FPrimitiveSceneInfo*>& SceneInfos,
+		const UE::Tasks::FTask& PrerequisiteTask,
+		bool bAsync
+	);
+
+	/** Removes Nanite raster and shading bin information for a primitive from the scene. */
+	void RemoveCachedNaniteMaterialBins(FPrimitiveSceneInfo* PrimitiveSceneInfo);
 
 private:
 	enum ETask : uint32
@@ -204,6 +248,16 @@ private:
 
 	FCriticalSection PrimitivesWithPendingRequestStaticMeshUpdateCS;
 	TMap<const FPrimitiveSceneInfo*, TSharedPtr<bool>> PrimitivesWithPendingRequestStaticMeshUpdate;
+
+	FNaniteShadingCommands ShadingCommands[ENaniteMeshPass::Num];
+
+	FNaniteRasterPipelines  RasterPipelines[ENaniteMeshPass::Num];
+	FNaniteShadingPipelines ShadingPipelines[ENaniteMeshPass::Num];
+
+	FNaniteVisibility Visibility[ENaniteMeshPass::Num];
+
+	FScenePrimitiveData::TDataArraySparse<FMaterialsPrimitiveBins> PrimitiveBins;
+	FScenePrimitiveBitArray NaniteRasterBinsRenderCustomDepth;
 };
 
 } // namespace Nanite

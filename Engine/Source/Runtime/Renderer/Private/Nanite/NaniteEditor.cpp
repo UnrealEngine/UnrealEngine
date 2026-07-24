@@ -350,7 +350,7 @@ static void GetEditorSelectionVisBuffer(
 		);
 
 		NaniteRenderer->DrawGeometry(
-			Scene.NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+			Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass),
 			NaniteRasterResults.VisibilityQuery,
 			*Nanite::FPackedViewArray::Create(GraphBuilder, NaniteView),
 			DrawList

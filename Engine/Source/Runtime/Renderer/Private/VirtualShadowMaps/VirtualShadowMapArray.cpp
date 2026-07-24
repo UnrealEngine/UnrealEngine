@@ -36,6 +36,7 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "MultiGPU.h"
 #include "Nanite/NaniteCullRaster.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Nanite/NaniteShared.h"
 #include "NaniteDefinitions.h"
 #include "PipelineStateCache.h"
@@ -4509,7 +4510,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 		}
 
 		NaniteRenderer->DrawGeometry(
-			Scene.NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+			Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass),
 			VisibilityQuery,
 			CompactedViews,
 			ViewDrawRanges,

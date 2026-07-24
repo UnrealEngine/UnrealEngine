@@ -832,14 +832,17 @@ bool FScene::RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo)
 
 void FScene::RefreshNaniteRasterBins(FPrimitiveSceneInfo& PrimitiveSceneInfo)
 {
-	PrimitiveSceneInfo.RefreshNaniteRasterBins();
+	if (auto MaterialsExtension = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+	{
+		MaterialsExtension->RefreshNaniteRasterBins(PrimitiveSceneInfo.GetPersistentIndex(), PrimitiveSceneInfo.Proxy->ShouldRenderCustomDepth());
+	}
 }
 
 void FScene::ReloadNaniteFixedFunctionBins()
 {
-	for (int32 NanitePass = 0; NanitePass < ENaniteMeshPass::Num; ++NanitePass)
+	if (auto MaterialsExtension = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
 	{
-		NaniteRasterPipelines[NanitePass].ReloadFixedFunctionBins();
+		MaterialsExtension->ReloadNaniteFixedFunctionBins();
 	}
 }
 
@@ -1214,12 +1217,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	checkf((uint32)FeatureLevel < (uint32)ERHIFeatureLevel::Num, TEXT("World provided an invalid feature level (%d) to FScene."), FeatureLevel);
 	checkf(ShaderPlatform != SP_NumPlatforms, TEXT("Invalid feature level %s for platform (max feature level %s)"), *LexToString(FeatureLevel), *LexToString(GMaxRHIFeatureLevel));
-
-	for (int32 NanitePass = 0; NanitePass < ENaniteMeshPass::Num; ++NanitePass)
-	{
-		const bool bBasePass = (ENaniteMeshPass::Type)NanitePass == ENaniteMeshPass::BasePass;	// Only basepass for now
-		NaniteShadingPipelines[NanitePass].Init(UseNaniteBindlessShading(ShaderPlatform) && bBasePass);
-	}
 
 	InstanceCullingOcclusionQueryRenderer = new FInstanceCullingOcclusionQueryRenderer;
 
@@ -5791,7 +5788,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	const int32 SceneInfosContainerReservedSize = AddedPrimitiveSceneInfos.Num() + UpdatedTransforms.Num() + UpdatedInstances.Num();
-
+	
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
 	SceneInfosWithStaticDrawListUpdate.Reserve(SceneInfosContainerReservedSize);
 
@@ -6155,6 +6152,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			const FMatrix& LocalToWorld = Item.Payload.LocalToWorld;
 			const FVector& AttachmentRootPosition = Item.Payload.AttachmentRootPosition;
 			const FPersistentPrimitiveIndex PersistentIndex = Item.SceneInfo->GetPersistentIndex();
+			
 			check(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->PackedIndex != INDEX_NONE);
 
 			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
@@ -6467,13 +6465,17 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitivesNeedingStaticMeshUpdate[PrimitiveSceneInfo->PackedIndex] = false;
 		}
 
+		Nanite::FMaterialsSceneExtension* NaniteMaterials = GetExtensionPtr<Nanite::FMaterialsSceneExtension>();
 		for (TConstSetBitIterator<> BitIt(PrimitivesNeedingStaticMeshUpdate); BitIt; ++BitIt)
 		{
 			const int32 Index = BitIt.GetIndex();
 			FPrimitiveSceneInfo* Primitive = Primitives[Index];
 
 			Primitive->RemoveCachedMeshDrawCommands();
-			Primitive->RemoveCachedNaniteMaterialBins();
+			if (NaniteMaterials)
+			{
+				NaniteMaterials->RemoveCachedNaniteMaterialBins(Primitive);
+			}
 		#if RHI_RAYTRACING
 			Primitive->RemoveCachedRayTracingPrimitives();
 		#endif
@@ -6489,12 +6491,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	CreateLightPrimitiveInteractionsTask = SceneData::AddSetupTask(GraphBuilder, LPITaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this]
 	{
 		SCOPED_NAMED_EVENT(CreateLightPrimitiveInteractions, FColor::Emerald);
-
+ 
 		bool bSkipNaniteLPIs = ShouldSkipNaniteLPIs(GetShaderPlatform());
-
+ 
 		auto Filter = PrimitiveData.MakeFilter()
 			.Dirty(PrimitiveData.PendingAddToScene);
-
+ 
 		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(Filter))
 		{
 			FPrimitiveSceneInfo& PrimitiveSceneInfo = GetPrimitiveSceneInfoChecked(Id);
@@ -6507,10 +6509,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				{
 					continue;
 				}
-
+ 
 				const FBoxSphereBounds& Bounds = Proxy->GetBounds();
 				const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(&PrimitiveSceneInfo);
-
+ 
 				if(DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 				{
 					// Find local lights that affect the primitive in the light octree.
@@ -6527,9 +6529,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				}
 			}			
 		}
-
+ 
 	});
 	}
+
 
 	if (bScenesPrimitivesNeedStaticMeshElementUpdate)
 	{
@@ -6568,11 +6571,11 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 		});
 
-		CacheNaniteMaterialBinsTask = GraphBuilder.AddSetupTask([this, &SceneInfosWithStaticDrawListUpdate]
+		if (Nanite::FMaterialsSceneExtension* NaniteMaterials = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
 		{
-			FPrimitiveSceneInfo::CacheNaniteMaterialBins(this, SceneInfosWithStaticDrawListUpdate);
-
-		}, AddStaticMeshesTask, UE::Tasks::ETaskPriority::Normal, bAsyncCacheMeshDrawCommands);
+			CacheNaniteMaterialBinsTask = NaniteMaterials->CacheNaniteMaterialBins(
+				GraphBuilder, SceneInfosWithStaticDrawListUpdate, AddStaticMeshesTask, bAsyncCacheMeshDrawCommands);
+		}
 
 #if RHI_RAYTRACING
 		CacheRayTracingPrimitivesTask = GraphBuilder.AddSetupTask([this, &SceneInfosWithStaticDrawListUpdate]

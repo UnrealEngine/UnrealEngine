@@ -6,6 +6,12 @@
 #include "NaniteMaterials.h"
 #include "PrimitiveSceneInfo.h"
 
+namespace Nanite
+{
+	class FMaterialsSceneExtension;
+	struct FMaterialsPrimitiveBins;
+}
+
 class FNaniteMaterialListContext
 {
 public:
@@ -27,12 +33,12 @@ public:
 	};
 
 public:
-	void Apply(FScene& Scene);
+	void Apply(FScene& Scene, Nanite::FMaterialsSceneExtension& MaterialsExtension);
 
 private:
-	FNaniteMaterialSlot& GetMaterialSlotForWrite(FPrimitiveSceneInfo& PrimitiveSceneInfo, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
-	void AddRasterBin(FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteRasterBin& PrimaryRasterBin, const FNaniteRasterBin& FallbackRasterBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
-	void AddShadingBin(FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteShadingBin& TriangleShadingBin, const FNaniteShadingBin& VoxelShadingBin, const FNaniteShadingBin& CurveShadingBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
+	FNaniteMaterialSlot& GetMaterialSlotForWrite(Nanite::FMaterialsPrimitiveBins& Bins, FPrimitiveSceneInfo& PrimitiveSceneInfo, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
+	void AddRasterBin(Nanite::FMaterialsPrimitiveBins& Bins, FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteRasterBin& PrimaryRasterBin, const FNaniteRasterBin& FallbackRasterBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
+	void AddShadingBin(Nanite::FMaterialsPrimitiveBins& Bins, FPrimitiveSceneInfo& PrimitiveSceneInfo, const FNaniteShadingBin& TriangleShadingBin, const FNaniteShadingBin& VoxelShadingBin, const FNaniteShadingBin& CurveShadingBin, ENaniteMeshPass::Type MeshPass, uint8 SectionIndex);
 
 public:
 	TArray<FDeferredPipelines> DeferredPipelines[ENaniteMeshPass::Num];

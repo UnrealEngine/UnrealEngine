@@ -4,6 +4,7 @@
 #include "ShadowScene.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "ShadowRendering.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 #include "VirtualShadowMaps/VirtualShadowMapProjection.h"
@@ -728,12 +729,13 @@ void FShadowSceneRenderer::PostInitDynamicShadowsSetup()
 
 			if (!NaniteCullingViewsVolumes.IsEmpty())
 			{
-				NaniteVisibilityQuery = Scene.NaniteVisibility[ENaniteMeshPass::BasePass].BeginVisibilityQuery(
+				auto& NaniteMaterials = Scene.GetExtension<Nanite::FMaterialsSceneExtension>();
+				NaniteVisibilityQuery = NaniteMaterials.GetVisibility(ENaniteMeshPass::BasePass).BeginVisibilityQuery(
 					SceneRenderer.Allocator,
 					Scene,
 					NaniteCullingViewsVolumes,
-					&Scene.NaniteRasterPipelines[ENaniteMeshPass::BasePass],
-					&Scene.NaniteShadingPipelines[ENaniteMeshPass::BasePass]
+					&NaniteMaterials.GetRasterPipelines(ENaniteMeshPass::BasePass),
+					&NaniteMaterials.GetShadingPipelines(ENaniteMeshPass::BasePass)
 				);
 			}
 		}

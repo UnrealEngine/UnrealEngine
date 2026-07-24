@@ -63,27 +63,12 @@ static FAutoConsoleVariableRef CVarDrawCommandsCacheMultithreadedBatchSize(
 	TEXT("Batch size of cache mesh draw commands when multithreading of draw command caching is enabled"),
 	ECVF_RenderThreadSafe);
 
-static int32 GNaniteMaterialBinCacheParallel = 1;
-static FAutoConsoleVariableRef CVarNaniteCacheMaterialBinsParallel(
-	TEXT("r.Nanite.CacheMaterialBinsParallel"),
-	GNaniteMaterialBinCacheParallel,
-	TEXT("Enable parallel caching of raster and shading bins for Nanite materials. 0=disabled, 1=enabled (default)"),
-	ECVF_RenderThreadSafe);
-
 static int32 GRayTracingPrimitiveCacheMultithreaded = 1;
 static FAutoConsoleVariableRef CVarRayTracingPrimitiveCacheMultithreaded(
 	TEXT("r.RayTracing.MeshDrawCommands.CacheMultithreaded"),
 	GRayTracingPrimitiveCacheMultithreaded,
 	TEXT("Enable multithreading of raytracing primitive mesh command caching. 0=disabled, 1=enabled (default)"),
 	ECVF_RenderThreadSafe);
-
-extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationDirectional;
-extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationLocal;
-static bool ShouldForceNaniteDisplacementFallback()
-{
-	return CVarVirtualShadowMapNaniteAllowTessellationDirectional.GetValueOnAnyThread() == 0 ||
-		CVarVirtualShadowMapNaniteAllowTessellationLocal.GetValueOnAnyThread() == 0;
-}
 
 /** An implementation of FStaticPrimitiveDrawInterface that stores the drawn elements for the rendering thread to use. */
 class FBatchingSPDI : public FStaticPrimitiveDrawInterface
@@ -312,7 +297,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bNeedsUniformBufferUpdate(false),
 	bIndirectLightingCacheBufferDirty(false),
 	bRegisteredLightmapVirtualTextureProducerCallback(false),
-	bNaniteRasterBinsRenderCustomDepth(false),
 	bShouldRenderInMainPass(InAdapter.SceneProxy->ShouldRenderInMainPass()),
 	bVisibleInRealTimeSkyCapture(InAdapter.SceneProxy->IsVisibleInRealTimeSkyCaptures()),
 #if RHI_RAYTRACING
@@ -814,266 +798,6 @@ void FPrimitiveSceneInfo::RemoveCachedMeshDrawCommands()
 	}
 
 	StaticMeshCommandInfos.Empty();
-}
-
-static void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bLumenEnabled, FNaniteMaterialListContext& MaterialListContext);
-
-void FPrimitiveSceneInfo::CacheNaniteMaterialBins(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos)
-{
-	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_CacheNaniteMaterialBins, FColor::Emerald);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(FPrimitiveSceneInfo_CacheNaniteMaterialBins);
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_CacheNaniteMaterialBins);
-
-	const bool bNaniteEnabled = DoesPlatformSupportNanite(Scene->GetShaderPlatform());
-	if (bNaniteEnabled)
-	{
-		const bool bLumenEnabled = DoesPlatformSupportLumenGI(GetFeatureLevelShaderPlatform(Scene->GetFeatureLevel()));
-
-		TArray<FNaniteMaterialListContext, TInlineAllocator<8>> MaterialListContexts;
-
-		if (GNaniteMaterialBinCacheParallel && FApp::ShouldUseThreadingForPerformance())
-		{
-			ParallelForWithTaskContext(
-				MaterialListContexts,
-				SceneInfos.Num(),
-				[Scene, &SceneInfos, bLumenEnabled](FNaniteMaterialListContext& Context, int32 Index)
-				{
-					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-					BuildNaniteMaterialBins(Scene, SceneInfos[Index], bLumenEnabled, Context);
-				}
-			);
-		}
-		else
-		{
-			FNaniteMaterialListContext& MaterialListContext = MaterialListContexts.AddDefaulted_GetRef();
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : SceneInfos)
-			{
-				BuildNaniteMaterialBins(Scene, PrimitiveSceneInfo, bLumenEnabled, MaterialListContext);
-			}
-		}
-
-		if (MaterialListContexts.Num() > 0)
-		{
-			SCOPED_NAMED_EVENT(NaniteMaterialListApply, FColor::Emerald);
-			for (FNaniteMaterialListContext& Context : MaterialListContexts)
-			{
-				Context.Apply(*Scene);
-			}
-		}
-
-		// Primitive and material relevance
-		{
-			SCOPED_NAMED_EVENT(NaniteComputeRelevance, FColor::Orange);
-			Scene->NaniteShadingPipelines[ENaniteMeshPass::BasePass].ComputeRelevance(Scene->GetFeatureLevel());
-		}
-
-		Scene->NaniteShadingPipelines[ENaniteMeshPass::BasePass].bBuildCommands = true;
-		Scene->NaniteShadingPipelines[ENaniteMeshPass::LumenCardCapture].bBuildCommands = true;
-		Scene->NaniteShadingPipelines[ENaniteMeshPass::MaterialCache].bBuildCommands = true;
-	}
-}
-
-void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bLumenEnabled, FNaniteMaterialListContext& MaterialListContext)
-{
-	FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
-	if (Proxy->IsNaniteMesh())
-	{
-		Nanite::FSceneProxyBase* NaniteProxy = static_cast<Nanite::FSceneProxyBase*>(Proxy);
-		
-		// Pre-allocate the max possible material slots for the slot array here, before contexts are applied serially.
-		const int32 NumMaterialSections = NaniteProxy->GetMaterialSections().Num();
-
-		float WPODistance;
-		const bool bHasWPODistance = NaniteProxy->GetInstanceWorldPositionOffsetDisableDistance(WPODistance);
-		const float PixelProgrammableDistance = NaniteProxy->GetPixelProgrammableDistance();
-		const float DisplacementFadeOutSize = NaniteProxy->GetMaterialDisplacementFadeOutSize();
-		const bool bAnyPixelProgrammableMaterial = NaniteProxy->HasPixelProgrammableRaster();
-		const bool bForceNaniteDisplacementFallback = ShouldForceNaniteDisplacementFallback();
-
-		TArray<Nanite::FSceneProxyBase::FMaterialSection>& NaniteMaterialSections = NaniteProxy->GetMaterialSections();
-		if (NaniteMaterialSections.Num() > 0)
-		{
-			for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
-			{
-				switch (MeshPassIndex)
-				{
-					case ENaniteMeshPass::LumenCardCapture:
-					{
-						if (!LumenScene::HasPrimitiveNaniteMeshBatches(Proxy) || !bLumenEnabled)
-						{
-							continue;
-						}
-						break;
-					}
-					case ENaniteMeshPass::MaterialCache:
-					{
-						if (!Proxy->SupportsMaterialCache())
-						{
-							continue;
-						}
-						break;
-					}
-				}
-
-				PrimitiveSceneInfo->NaniteMaterialSlots[MeshPassIndex].Reset(NumMaterialSections);
-
-				FNaniteMaterialListContext::FDeferredPipelines& PipelinesCommand = MaterialListContext.DeferredPipelines[MeshPassIndex].Emplace_GetRef();
-				PipelinesCommand.PrimitiveSceneInfo = PrimitiveSceneInfo;
-
-				for (int32 MaterialSectionIndex = 0; MaterialSectionIndex < NaniteMaterialSections.Num(); ++MaterialSectionIndex)
-				{
-					Nanite::FSceneProxyBase::FMaterialSection& MaterialSection = NaniteMaterialSections[MaterialSectionIndex];
-					check(MaterialSection.RasterMaterialProxy != nullptr);
-					check(MaterialSection.ShadingMaterialProxy != nullptr);
-
-					FNaniteMaterialListContext::FMaterialSectionData& MaterialSectionData = PipelinesCommand.MaterialSectionData.Emplace_GetRef();
-
-					FNaniteRasterPipeline& RasterPipeline = MaterialSectionData.RasterPipeline;
-					RasterPipeline.RasterMaterial = MaterialSection.RasterMaterialProxy;
-
-					RasterPipeline.bTranslucent |= MaterialSection.bTranslucent;
-					RasterPipeline.bIsTwoSided = !!MaterialSection.MaterialRelevance.bTwoSided;
-					RasterPipeline.bCastShadow = MaterialSection.bCastShadow;
-					
-					// Spline and Skinned mesh are mutually exclusive
-					RasterPipeline.bSkinnedMesh = NaniteProxy->IsSkinnedMesh();
-					if (RasterPipeline.bSkinnedMesh)
-					{
-						RasterPipeline.bSplineMesh = false;
-					}
-					else
-					{
-						RasterPipeline.bSplineMesh = NaniteProxy->IsSplineMesh();
-					}
-
-					RasterPipeline.bWPOEnabled = MaterialSection.MaterialRelevance.bUsesWorldPositionOffset;
-					RasterPipeline.bDisplacementEnabled = MaterialSection.MaterialRelevance.bUsesDisplacement;
-					RasterPipeline.bPerPixelEval = MaterialSection.MaterialRelevance.bMasked || MaterialSection.MaterialRelevance.bUsesPixelDepthOffset;
-					RasterPipeline.bVertexUVs = MaterialSection.MaterialRelevance.bUsesVertexInterpolator || MaterialSection.MaterialRelevance.bUsesCustomizedUVs;
-					RasterPipeline.bFirstPersonLerp = MaterialSection.MaterialRelevance.bUsesFirstPersonInterpolation;
-
-					RasterPipeline.DisplacementScaling = MaterialSection.DisplacementScaling;
-					RasterPipeline.DisplacementFadeRange = MaterialSection.DisplacementFadeRange;
-
-					RasterPipeline.bHasWPODistance = RasterPipeline.bWPOEnabled && !MaterialSection.bAlwaysEvaluateWPO && bHasWPODistance;
-					RasterPipeline.bHasPixelDistance = RasterPipeline.bPerPixelEval && PixelProgrammableDistance > 0.0f;
-					RasterPipeline.bHasDisplacementFadeOut = RasterPipeline.bDisplacementEnabled && DisplacementFadeOutSize > 0.0f;
-					RasterPipeline.bRequiresDisplacementFallback = RasterPipeline.bDisplacementEnabled && bForceNaniteDisplacementFallback;
-
-					// If the proxy has both pixel programmable distance and WPO disable distance, and the pixel distance is shorter,
-					// then treat the pipeline as if it has no WPO distance. Fallback raster is chosen for the whole cluster, which
-					// can have multiple associated raster bins. It's easier and more performant to branch over WPO than to push out
-					// pixel programmable distances to fix visual issues, so we opt for the former.
-					if (RasterPipeline.bHasWPODistance &&
-						PixelProgrammableDistance > 0.0f &&
-						PixelProgrammableDistance < WPODistance &&
-						bAnyPixelProgrammableMaterial)
-					{
-						RasterPipeline.bHasWPODistance = false;
-					}
-
-					// Check if the raster pipeline is still compiling it's PSOs
-					RasterPipeline.IsPSOPrecaching(Scene->GetFeatureLevel(), MaterialSectionData.RasterAsyncPSOCompilationEvents);
-
-					FNaniteShadingPipeline& TriangleShadingPipeline = MaterialSectionData.TriangleShadingPipeline;
-					if (RasterPipeline.bTranslucent)
-					{
-						check(!MaterialSection.bHasVoxels); // TODO: Not implemented
-						bool bLoaded = LoadTranslucencyPassPipeline(*Scene, NaniteProxy, MaterialSection, RasterPipeline);
-					}
-					else
-					{
-						switch (MeshPassIndex)
-						{
-							case ENaniteMeshPass::BasePass:
-							{
-								bool bLoaded = LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, false, false, TriangleShadingPipeline);
-								check(bLoaded);
-
-								FNaniteShadingPipeline& VoxelShadingPipeline = MaterialSectionData.VoxelShadingPipeline;
-								if (MaterialSection.bHasVoxels)
-								{
-									LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, true, false, VoxelShadingPipeline);
-								}
-
-								FNaniteShadingPipeline& CurveShadingPipeline = MaterialSectionData.CurveShadingPipeline;
-								if (MaterialSection.bHasCurves)
-								{
-									LoadBasePassPipeline(*Scene, NaniteProxy, MaterialSection, false, true, CurveShadingPipeline);
-								}
-								break;
-							}
-							case ENaniteMeshPass::LumenCardCapture:
-							{
-								LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline, MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
-								break;
-							}
-							case ENaniteMeshPass::MaterialCache:
-							{
-								LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
-								break;
-							}
-						}
-					} // Translucent
-				}
-			}
-		}
-	}
-}
-
-void FPrimitiveSceneInfo::RemoveCachedNaniteMaterialBins()
-{
-	checkSlow(IsInRenderingThread());
-
-	if (!Proxy->IsNaniteMesh())
-	{
-		return;
-	}
-
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_RemoveCachedNaniteMaterialBins);
-
-	for (int32 MeshPassIndex = 0; MeshPassIndex < ENaniteMeshPass::Num; ++MeshPassIndex)
-	{
-		FNaniteRasterPipelines& RasterPipelines = Scene->NaniteRasterPipelines[MeshPassIndex];
-		FNaniteShadingPipelines& ShadingPipelines = Scene->NaniteShadingPipelines[MeshPassIndex];
-		FNaniteVisibility& Visibility = Scene->NaniteVisibility[MeshPassIndex];
-
-		TArray<FNaniteRasterBin>& NanitePassRasterBins = NaniteRasterBins[MeshPassIndex];
-		for (int32 RasterBinIndex = 0; RasterBinIndex < NanitePassRasterBins.Num(); ++RasterBinIndex)
-		{
-			const FNaniteRasterBin& RasterBin = NanitePassRasterBins[RasterBinIndex];
-			if (MeshPassIndex == ENaniteMeshPass::BasePass && bNaniteRasterBinsRenderCustomDepth)
-			{
-				// need to unregister these bins for custom pass first
-				RasterPipelines.UnregisterBinForCustomPass(RasterBin.BinIndex);
-			}
-			RasterPipelines.Unregister(RasterBin);
-		}
-
-		TArray<FNaniteShadingBin>& NanitePassShadingBins = NaniteShadingBins[MeshPassIndex];
-		for (int32 ShadingBinIndex = 0; ShadingBinIndex < NanitePassShadingBins.Num(); ++ShadingBinIndex)
-		{
-			const FNaniteShadingBin& ShadingBin = NanitePassShadingBins[ShadingBinIndex];
-			ShadingPipelines.Unregister(ShadingBin);
-		}
-
-		// Need to rebuild the shading commands list
-		ShadingPipelines.bBuildCommands = true;
-
-		Visibility.RemoveReferences(this);
-
-		NanitePassRasterBins.Reset();
-		NanitePassShadingBins.Reset();
-		NaniteMaterialSlots[MeshPassIndex].Reset();
-	} 
-	
-	// Primitive doesn't care about pending static mesh updates anymore
-	if (auto MaterialsExtension = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
-	{
-		MaterialsExtension->ClearPendingRequestStaticMeshUpdate(this);
-	}
-
-	bNaniteRasterBinsRenderCustomDepth = false;
 }
 
 #if RHI_RAYTRACING
@@ -1595,7 +1319,10 @@ void FPrimitiveSceneInfo::AddStaticMeshes(FRHICommandListBase& RHICmdList, FScen
 	if (bCacheMeshDrawCommands)
 	{
 		CacheMeshDrawCommands(Scene, SceneInfos);
-		CacheNaniteMaterialBins(Scene, SceneInfos);
+		if (Nanite::FMaterialsSceneExtension* NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+		{
+			NaniteMaterials->CacheNaniteMaterialBins(SceneInfos);
+		}
 	#if RHI_RAYTRACING
 		CacheRayTracingPrimitives(Scene, SceneInfos);
 	#endif
@@ -1686,16 +1413,16 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 {
 	check(IsInRenderingThread());
 	SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene, FColor::Turquoise);
-
+	
 	// Temporary conversion to array of primitive scene infos.
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> SceneInfos;
 	{
 		auto Filter = Scene->PrimitiveData.MakeFilter()
 			.Dirty(Scene->PrimitiveData.PendingAddToScene);
 		auto IdView = Scene->PrimitiveData.GetIdView(Filter);
-
+ 
 		SceneInfos.Reserve(IdView.GetUpperBoundCount());
-
+ 
 		for (FPersistentPrimitiveIndex Id : IdView)
 		{
 			SceneInfos.Add(&Scene->GetPrimitiveSceneInfoChecked(Id));
@@ -1904,7 +1631,10 @@ void FPrimitiveSceneInfo::RemoveStaticMeshes()
 	StaticMeshes.Empty();
 	StaticMeshRelevances.Empty();
 	RemoveCachedMeshDrawCommands();
-	RemoveCachedNaniteMaterialBins();
+	if (Nanite::FMaterialsSceneExtension* NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+	{
+		NaniteMaterials->RemoveCachedNaniteMaterialBins(this);
+	}
 #if RHI_RAYTRACING
 	RemoveCachedRayTracingPrimitives();
 #endif
@@ -1982,7 +1712,10 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 		if (EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RasterCommands))
 		{
 			SceneInfo->RemoveCachedMeshDrawCommands();
-			SceneInfo->RemoveCachedNaniteMaterialBins();
+			if (Nanite::FMaterialsSceneExtension* NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+			{
+				NaniteMaterials->RemoveCachedNaniteMaterialBins(SceneInfo);
+			}
 		}
 
 	#if RHI_RAYTRACING
@@ -2004,7 +1737,10 @@ void FPrimitiveSceneInfo::UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiv
 		if (EnumHasAnyFlags(UpdateFlags, EUpdateStaticMeshFlags::RasterCommands))
 		{
 			CacheMeshDrawCommands(Scene, SceneInfos);
-			CacheNaniteMaterialBins(Scene, SceneInfos);
+			if (Nanite::FMaterialsSceneExtension* NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
+			{
+				NaniteMaterials->CacheNaniteMaterialBins(SceneInfos);
+			}
 		}
 
 	#if RHI_RAYTRACING
@@ -2071,32 +1807,6 @@ bool FPrimitiveSceneInfo::RequestGPUSceneUpdate(EPrimitiveDirtyState PrimitiveDi
 	}
 
 	return false;
-}
-
-void FPrimitiveSceneInfo::RefreshNaniteRasterBins()
-{
-	const bool bShouldRenderCustomDepth = Proxy->ShouldRenderCustomDepth();
-	if (bShouldRenderCustomDepth == bNaniteRasterBinsRenderCustomDepth)
-	{
-		// nothing to do
-		return;
-	}
-
-	TArray<FNaniteRasterBin>& NanitePassRasterBins = NaniteRasterBins[ENaniteMeshPass::BasePass];
-	FNaniteRasterPipelines& RasterPipelines = Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass];
-	for (const FNaniteRasterBin& RasterBin : NanitePassRasterBins)
-	{
-		if (bShouldRenderCustomDepth)
-		{
-			RasterPipelines.RegisterBinForCustomPass(RasterBin.BinIndex);
-		}
-		else
-		{
-			RasterPipelines.UnregisterBinForCustomPass(RasterBin.BinIndex);
-		}
-	}
-
-	bNaniteRasterBinsRenderCustomDepth = bShouldRenderCustomDepth;
 }
 
 uint32 FPrimitiveSceneInfo::GetMemoryFootprint()

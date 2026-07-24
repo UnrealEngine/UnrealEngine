@@ -45,6 +45,7 @@
 #include "MeshPassProcessor.h"
 #include "MeshPassProcessor.inl"
 #include "Nanite/NaniteCullRaster.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Nanite/NaniteEditor.h"
 #include "Nanite/NaniteShared.h"
 #include "Nanite/NaniteVisibility.h"
@@ -812,7 +813,7 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 
 			Nanite::FPackedView PackedView = Nanite::CreatePackedViewFromViewInfo(View, HitProxyTextureSize, NANITE_VIEW_FLAG_HZBTEST | NANITE_VIEW_FLAG_NEAR_CLIP);
 			NaniteRenderer->DrawGeometry(
-				Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+				Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass),
 				NaniteRasterResults[ViewIndex].VisibilityQuery,
 				*Nanite::FPackedViewArray::Create(GraphBuilder, PackedView)
 			);

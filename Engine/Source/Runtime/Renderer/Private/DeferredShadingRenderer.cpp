@@ -80,6 +80,7 @@
 #include "Misc/ScopeExit.h"
 #include "MultiGPU.h"
 #include "Nanite/Nanite.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Nanite/NaniteComposition.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "Nanite/NaniteShading.h"
@@ -1463,6 +1464,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 	LLM_SCOPE_BYTAG(Nanite);
 	TRACE_CPUPROFILER_EVENT_SCOPE(InitNaniteRaster);
 
+	auto& NaniteMaterials = Scene->GetExtension<Nanite::FMaterialsSceneExtension>();
 	NaniteRasterResults.AddDefaulted(InViews.Num());
 	if (InNaniteBasePassVisibility.Query != nullptr)
 	{
@@ -1731,7 +1733,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 				);
 
 				NaniteHLODRenderer->DrawGeometry(
-					Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+					NaniteMaterials.GetRasterPipelines(ENaniteMeshPass::BasePass),
 					nullptr,
 					*NaniteViewsToRenderHZB,
 					SceneInstanceCullQueryHZB
@@ -1783,7 +1785,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 
 				FSceneInstanceCullingQuery* SceneInstanceCullQuery = GetSceneExtensionsRenderers().GetRenderer<FSceneCullingRenderer>().CullInstances(GraphBuilder, ViewsToRenderCullingVolumes);
 				NaniteRenderer->DrawGeometry(
-					Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+					NaniteMaterials.GetRasterPipelines(ENaniteMeshPass::BasePass),
 					RasterResults.VisibilityQuery,
 					*NaniteViewsToRender,
 					SceneInstanceCullQuery
@@ -1862,6 +1864,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	const bool bNaniteEnabled = ShouldRenderNanite();
 	const bool bHasRayTracedOverlay = HasRayTracedOverlay(ViewFamily);
+	const auto NaniteMaterials = Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>();
 
 #if !UE_BUILD_SHIPPING
 	RenderCaptureInterface::FScopedCapture RenderCapture(GCaptureNextDeferredShadingRendererFrame-- == 0, GraphBuilder, TEXT("DeferredShadingSceneRenderer"));
@@ -1989,9 +1992,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				NaniteCullingViews.Add(View.ViewFrustum);
 			}
 
-			FNaniteVisibility& NaniteVisibility = Scene->NaniteVisibility[ENaniteMeshPass::BasePass];
-			const FNaniteRasterPipelines&  NaniteRasterPipelines  = Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass];
-			const FNaniteShadingPipelines& NaniteShadingPipelines = Scene->NaniteShadingPipelines[ENaniteMeshPass::BasePass];
+			FNaniteVisibility& NaniteVisibility = NaniteMaterials->GetVisibility(ENaniteMeshPass::BasePass);
+			const FNaniteRasterPipelines&  NaniteRasterPipelines  = NaniteMaterials->GetRasterPipelines(ENaniteMeshPass::BasePass);
+			const FNaniteShadingPipelines& NaniteShadingPipelines = NaniteMaterials->GetShadingPipelines(ENaniteMeshPass::BasePass);
 
 			NaniteVisibility.BeginVisibilityFrame();
 
@@ -2580,7 +2583,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					FCompositionLighting CustomRenderPassCompositionLighting(InitViewTaskDatas.Decals, CustomRenderPassViews, *CustomRenderPassSceneTextures, [this](int32 ViewIndex) { return false; });
 					CustomRenderPassCompositionLighting.ProcessBeforeBasePass(GraphBuilder, *CustomRenderPassSceneTextures->DBufferTextures, InstanceCullingManager, *CustomRenderPassSceneTextures->SubstrateSceneData);
 
-					RenderBasePass(*this, GraphBuilder, CustomRenderPassViews, *CustomRenderPassSceneTextures, BasePassDepthStencilAccess, /*ForwardScreenSpaceShadowMaskTexture=*/nullptr, InstanceCullingManager, bNaniteEnabled, NaniteBasePassShadingCommands, NaniteRasterResults);
+					FNaniteShadingCommands* NaniteCommands = bNaniteEnabled ? &NaniteBasePassShadingCommands : nullptr;
+					RenderBasePass(*this, GraphBuilder, CustomRenderPassViews, *CustomRenderPassSceneTextures, BasePassDepthStencilAccess, /*ForwardScreenSpaceShadowMaskTexture=*/nullptr, InstanceCullingManager, NaniteCommands, NaniteRasterResults);
 
 					CustomRenderPassCompositionLighting.ProcessAfterBasePass(GraphBuilder, InstanceCullingManager, FCompositionLighting::EProcessAfterBasePassMode::All, *CustomRenderPassSceneTextures->SubstrateSceneData);
 
@@ -2699,10 +2703,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	// Run Nanite compute commands early in the frame to allow some task overlap on the CPU until the base pass runs.
 	if (bNaniteEnabled && RendererOutput != ERendererOutput::DepthPrepassOnly && !bHasRayTracedOverlay)
 	{
-		Nanite::BuildShadingCommands(GraphBuilder, *Scene, ENaniteMeshPass::BasePass, Scene->NaniteShadingCommands[ENaniteMeshPass::BasePass]);
+		Nanite::BuildShadingCommands(GraphBuilder, *Scene, ENaniteMeshPass::BasePass, NaniteMaterials->GetShadingCommands(ENaniteMeshPass::BasePass));
 		if (bAnyLumenEnabled && RendererOutput == ERendererOutput::FinalSceneColor)
 		{
-			Nanite::BuildShadingCommands(GraphBuilder, *Scene, ENaniteMeshPass::LumenCardCapture, Scene->NaniteShadingCommands[ENaniteMeshPass::LumenCardCapture]);
+			Nanite::BuildShadingCommands(GraphBuilder, *Scene, ENaniteMeshPass::LumenCardCapture, NaniteMaterials->GetShadingCommands(ENaniteMeshPass::LumenCardCapture));
 		}
 	}
 
@@ -3073,7 +3077,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		{
 			if (!bHasRayTracedOverlay)
 			{
-				RenderBasePass(*this, GraphBuilder, Views, SceneTextures, BasePassDepthStencilAccess, ForwardScreenSpaceShadowMaskTexture, InstanceCullingManager, bNaniteEnabled, Scene->NaniteShadingCommands[ENaniteMeshPass::BasePass], NaniteRasterResults);
+				FNaniteShadingCommands* NaniteCommands = bNaniteEnabled ? &NaniteMaterials->GetShadingCommands(ENaniteMeshPass::BasePass) : nullptr;
+				RenderBasePass(*this, GraphBuilder, Views, SceneTextures, BasePassDepthStencilAccess, ForwardScreenSpaceShadowMaskTexture, InstanceCullingManager, NaniteCommands, NaniteRasterResults);
 			}
 
 			if (!bAllowReadOnlyDepthBasePass)

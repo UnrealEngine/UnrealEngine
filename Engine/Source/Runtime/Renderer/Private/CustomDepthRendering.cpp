@@ -25,6 +25,7 @@
 #include "MeshPassProcessor.inl"
 #include "Misc/LargeWorldCoordinates.h"
 #include "Nanite/NaniteComposition.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "Nanite/NaniteCullRaster.h"
 #include "Nanite/NaniteShared.h"
 #include "Nanite/NaniteVisibility.h"
@@ -406,7 +407,7 @@ bool FSceneRenderer::RenderCustomDepthPass(
 			}
 
 			NaniteRenderer->DrawGeometry(
-				Scene->NaniteRasterPipelines[ENaniteMeshPass::BasePass],
+				Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass),
 				PrimaryNaniteRasterResults[ViewIndex].VisibilityQuery,
 				*ViewArray,
 				TempViewParams[ViewIndex].NaniteDrawList

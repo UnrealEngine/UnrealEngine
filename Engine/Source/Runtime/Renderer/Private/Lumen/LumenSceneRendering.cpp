@@ -10,6 +10,7 @@
 #include "Rendering/NaniteResources.h"
 #include "Nanite/Nanite.h"
 #include "Nanite/NaniteShading.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "PixelShaderUtils.h"
 #include "Lumen.h"
 #include "LumenMeshCards.h"
@@ -989,7 +990,8 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 			}
 			         
 			// Skip nanite meshes which don't have lumen card shading bins yet (PSOs are still compiling)
-			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh() && PrimitiveSceneInfo->NaniteShadingBins[ENaniteMeshPass::LumenCardCapture].IsEmpty())
+			auto NaniteMaterials = PrimitiveSceneInfo->Scene->GetExtensionPtr<Nanite::FMaterialsSceneExtension>();
+			if (PrimitiveSceneInfo->Proxy->IsNaniteMesh() && NaniteMaterials && NaniteMaterials->GetNaniteShadingBins(PrimitiveSceneInfo->GetPersistentIndex(), ENaniteMeshPass::LumenCardCapture).IsEmpty())
 			{
 				bReadyToRender = false;
 			}
@@ -3029,7 +3031,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				QUICK_SCOPE_CYCLE_COUNTER(NaniteMeshPass);
 
 				// Should have launched earlier in the frame, but ensure we have built Lumen commands here just in case (launched early will make this a no-op)
-				Nanite::BuildShadingCommands(GraphBuilder, *Scene, ENaniteMeshPass::LumenCardCapture, Scene->NaniteShadingCommands[ENaniteMeshPass::LumenCardCapture]);
+				Nanite::BuildShadingCommands(GraphBuilder, *Scene, ENaniteMeshPass::LumenCardCapture, Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetShadingCommands(ENaniteMeshPass::LumenCardCapture));
 
 				const FIntPoint DepthStencilAtlasSize = CardCaptureAtlas.Size;
 				const FIntRect DepthAtlasRect = FIntRect(0, 0, DepthStencilAtlasSize.X, DepthStencilAtlasSize.Y);
@@ -3131,7 +3133,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 						});
 
 						NaniteRenderer->DrawGeometry(
-							Scene->NaniteRasterPipelines[ENaniteMeshPass::LumenCardCapture],
+							Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::LumenCardCapture),
 							RasterResults.VisibilityQuery,
 							*NaniteViews,
 							NaniteInstanceDraws

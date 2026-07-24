@@ -58,6 +58,7 @@
 #include "UnrealEngine.h"
 #include "VT/VirtualTextureSystem.h"
 #include "NaniteSceneProxy.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "ViewDebug.h"
 #include "DecalRenderingCommon.h"
 #include "CompositionLighting/PostProcessDeferredDecals.h"
@@ -2279,7 +2280,7 @@ void FComputeAndMarkRelevance::Finalize()
 
 			FViewInfo& WriteView = View;
 			{
-				const FNaniteShadingPipelines& ShadingPipelines = Scene.NaniteShadingPipelines[ENaniteMeshPass::BasePass];
+				const FNaniteShadingPipelines& ShadingPipelines = Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetShadingPipelines(ENaniteMeshPass::BasePass);
 				const FPrimitiveViewRelevance& CombinedRelevance = ShadingPipelines.CombinedRelevance;
 
 				WriteView.ShadingModelMaskInView |= CombinedRelevance.ShadingModelMask;

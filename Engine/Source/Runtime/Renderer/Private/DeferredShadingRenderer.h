@@ -304,8 +304,7 @@ public:
 		FExclusiveDepthStencil::Type BasePassDepthStencilAccess,
 		FRDGTextureRef ForwardShadowMaskTexture,
 		FInstanceCullingManager& InstanceCullingManager,
-		bool bNaniteEnabled,
-		struct FNaniteShadingCommands& NaniteBasePassShadingCommands,
+		FNaniteShadingCommands* NaniteBasePassShadingCommands,
 		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
 
 	static void RenderBasePassInternal(
@@ -319,8 +318,7 @@ public:
 		bool bParallelBasePass,
 		bool bRenderLightmapDensity,
 		FInstanceCullingManager& InstanceCullingManager,
-		bool bNaniteEnabled,
-		struct FNaniteShadingCommands& NaniteBasePassShadingCommands,
+		FNaniteShadingCommands* NaniteBasePassShadingCommands,
 		const TArrayView<Nanite::FRasterResults>& NaniteRasterResults);
 
 	static void RenderAnisotropyPass(

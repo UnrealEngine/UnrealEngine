@@ -12,6 +12,7 @@
 #include "Nanite/NaniteRayTracing.h"
 #include "Nanite/NaniteShading.h"
 #include "Nanite/NaniteShared.h"
+#include "Nanite/NaniteMaterialsSceneExtension.h"
 #include "MaterialCache/MaterialCacheShaders.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "MaterialCacheDefinitions.h"
@@ -477,7 +478,7 @@ void MaterialCacheAllocateNaniteRasterPage(FSceneRendererBase* Renderer, FRDGBui
 			Batch.UVCoordinateIndex = CacheProxy->UVCoordinateIndex;
 
 			// Assign shading bin by section
-			const TArray<FNaniteShadingBin>& ShadingBins = PrimitiveSceneInfo->NaniteShadingBins[static_cast<uint32>(ENaniteMeshPass::MaterialCache)];
+			const TConstArrayView<FNaniteShadingBin> ShadingBins = Renderer->Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetNaniteShadingBins(PrimitiveSceneInfo->GetPersistentIndex(), ENaniteMeshPass::MaterialCache);
 			if (ShadingBins.IsValidIndex(SectionIndex))
 			{
 				Batch.ShadingBin = ShadingBins[SectionIndex].BinIndex;
@@ -1601,7 +1602,7 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	Nanite::FRasterResults RasterResults;
 
 	NaniteRenderer->DrawGeometry(
-		Renderer->Scene->NaniteRasterPipelines[ENaniteMeshPass::MaterialCache],
+		Renderer->Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::MaterialCache),
 		RasterResults.VisibilityQuery,
 		*NaniteViews,
 		RenderData.Nanite.InstanceDraws

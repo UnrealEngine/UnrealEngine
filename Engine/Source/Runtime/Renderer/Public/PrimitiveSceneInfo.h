@@ -43,9 +43,6 @@ class FInstanceSceneDataBuffers;
 class FInstanceDataUpdateTaskInfo;
 struct FMeshBatch;
 
-struct FNaniteMaterialSlot;
-struct FNaniteRasterBin;
-struct FNaniteShadingBin;
 struct FRayTracingInstance;
 struct FRayTracingSBTAllocation;
 struct FRayTracingMaskAndFlags;
@@ -282,10 +279,6 @@ public:
 	/** The primitive's static meshes. */
 	TArray<class FStaticMeshBatch> StaticMeshes;
 
-	TArray<FNaniteRasterBin> NaniteRasterBins[ENaniteMeshPass::Num];
-	TArray<FNaniteShadingBin> NaniteShadingBins[ENaniteMeshPass::Num];
-	TArray<FNaniteMaterialSlot> NaniteMaterialSlots[ENaniteMeshPass::Num];
-
 	/** The identifier for the primitive in Scene->PrimitiveOctree. */
 	FOctreeElementId2 OctreeId;
 
@@ -394,9 +387,6 @@ public:
 		RequestUniformBufferUpdate();
 		RequestGPUSceneUpdate(PrimitiveDirtyState);
 	}
-
-	/** Refreshes a primitive's references to raster bins. To be called after changes that might have invalidated them. */
-	RENDERER_API void RefreshNaniteRasterBins();
 
 	/** Update the occlusion flags for this primitive. */
 	void UpdateOcclusionFlags();
@@ -566,9 +556,6 @@ private:
 	/** If this is TRUE, this primitive has registered with the virtual texture system for a callback on virtual texture changes. */
 	bool bRegisteredLightmapVirtualTextureProducerCallback : 1;
 
-	/** True if the Nanite raster bins were registered with custom depth enabled */
-	bool bNaniteRasterBinsRenderCustomDepth : 1;
-
 	/** True if the primitive is queued for deletion. */
 	bool bPendingDelete : 1 = false;
 
@@ -721,12 +708,6 @@ private:
 
 	/** Removes cached mesh draw commands for all meshes. */
 	void RemoveCachedMeshDrawCommands();
-
-	/** Constructs Nanite raster and shading bin information for unique material instances found within the scene. */
-	static void CacheNaniteMaterialBins(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
-
-	/** Removes Nanite raster and shading bin information from the scene. */
-	void RemoveCachedNaniteMaterialBins();
 
 #if RHI_RAYTRACING
 	/** Creates cached ray tracing representations for all meshes. */

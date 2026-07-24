@@ -654,7 +654,7 @@ bool HasNoDerivativeOps(FRHIComputeShader* ComputeShaderRHI)
 
 void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshPass::Type MeshPass, FNaniteShadingCommands& ShadingCommands, EBuildShadingCommandsMode Mode)
 {
-	FNaniteShadingPipelines& ShadingPipelines = Scene.NaniteShadingPipelines[MeshPass];
+	FNaniteShadingPipelines& ShadingPipelines = Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetShadingPipelines(MeshPass);
 	if (ShadingPipelines.bBuildCommands || Mode == EBuildShadingCommandsMode::Custom)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildShadingCommands);
@@ -3272,7 +3272,7 @@ void DispatchLumenMeshCapturePass(
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
-	FNaniteShadingCommands& ShadingCommands = Scene.NaniteShadingCommands[ENaniteMeshPass::LumenCardCapture];
+	FNaniteShadingCommands& ShadingCommands = Scene.GetExtension<Nanite::FMaterialsSceneExtension>().GetShadingCommands(ENaniteMeshPass::LumenCardCapture);
 	ShadingCommands.SetupTask.Wait();
 	ShadingCommands.BuildCommandsTask.Wait();
 
