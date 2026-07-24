@@ -59,7 +59,7 @@ struct TIntVector3
 	 * @param InY The y-coordinate.
 	 * @param InZ The z-coordinate.
 	 */
-	[[nodiscard]] TIntVector3(IntType InX, IntType InY, IntType InZ)
+	[[nodiscard]] constexpr TIntVector3(IntType InX, IntType InY, IntType InZ)
 		: X(InX)
 		, Y(InY)
 		, Z(InZ)
@@ -71,7 +71,7 @@ struct TIntVector3
 	 *
 	 * @param InValue replicated to all components
 	 */
-	[[nodiscard]] explicit TIntVector3(IntType InValue)
+	[[nodiscard]] constexpr explicit TIntVector3(IntType InValue)
 		: X(InValue)
 		, Y(InValue)
 		, Z(InValue)
@@ -98,7 +98,7 @@ struct TIntVector3
 	 *
 	 * @param EForceInit Force init enum
 	 */
-	[[nodiscard]] explicit TIntVector3(EForceInit)
+	[[nodiscard]] constexpr explicit TIntVector3(EForceInit)
 		: X(0)
 		, Y(0)
 		, Z(0)
@@ -694,19 +694,19 @@ struct TIntVector2
 
 	TIntVector2() = default;
 
-	TIntVector2(IntType InX, IntType InY)
+	constexpr TIntVector2(IntType InX, IntType InY)
 		: X(InX)
 		, Y(InY)
 	{
 	}
 
-	explicit TIntVector2(IntType InValue)
+	constexpr explicit TIntVector2(IntType InValue)
 		: X(InValue)
 		, Y(InValue)
 	{
 	}
 
-	TIntVector2(EForceInit)
+	constexpr TIntVector2(EForceInit)
 		: X(0)
 		, Y(0)
 	{
@@ -1246,7 +1246,7 @@ struct TIntVector4
 
 	TIntVector4() = default;
 
-	TIntVector4(IntType InX, IntType InY, IntType InZ, IntType InW)
+	constexpr TIntVector4(IntType InX, IntType InY, IntType InZ, IntType InW)
 		: X(InX)
 		, Y(InY)
 		, Z(InZ)
@@ -1254,7 +1254,7 @@ struct TIntVector4
 	{
 	}
 
-	explicit TIntVector4(IntType InValue)
+	constexpr explicit TIntVector4(IntType InValue)
 		: X(InValue)
 		, Y(InValue)
 		, Z(InValue)
@@ -1270,7 +1270,7 @@ struct TIntVector4
 	{
 	}
 
-	TIntVector4(EForceInit)
+	constexpr TIntVector4(EForceInit)
 		: X(0)
 		, Y(0)
 		, Z(0)

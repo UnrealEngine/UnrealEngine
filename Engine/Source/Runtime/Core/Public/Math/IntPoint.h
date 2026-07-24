@@ -56,7 +56,7 @@ struct TIntPoint
 	 * @param InX The x-coordinate.
 	 * @param InY The y-coordinate.
 	 */
-[[nodiscard]] TIntPoint(IntType InX, IntType InY)
+[[nodiscard]] constexpr TIntPoint(IntType InX, IntType InY)
 		: X(InX)
 		, Y(InY)
 	{
@@ -68,7 +68,7 @@ struct TIntPoint
 	 *
 	 * @param InXY The x and y-coordinate.
 	 */
-	[[nodiscard]] TIntPoint(IntType InXY)
+	[[nodiscard]] constexpr TIntPoint(IntType InXY)
 		: X(InXY)
 		, Y(InXY)
 	{
@@ -79,7 +79,7 @@ struct TIntPoint
 	 *
 	 * @param EForceInit Force init enum
 	 */
-	[[nodiscard]] explicit TIntPoint(EForceInit)
+	[[nodiscard]] constexpr explicit TIntPoint(EForceInit)
 		: X(0)
 		, Y(0)
 	{
