@@ -471,7 +471,7 @@ void FCameraCalibrationStepsController::InitializeMediaPlayer()
 	if (ULensFile* LensFilePtr = LensFile.Get())
 	{
 		// Initialize the simulcam info of the LensFile to match the initial render resolution of the comp
-		const float AspectRatio = (DefaultResolution.Y != 0) ? DefaultResolution.X / (float)DefaultResolution.Y : 1.0f;
+		const float AspectRatio = DefaultResolution.X / (float)DefaultResolution.Y;
 		LensFilePtr->SimulcamInfo.CGLayerAspectRatio = AspectRatio;
 		LensFilePtr->SimulcamInfo.MediaPlateAspectRatio = AspectRatio;
 
