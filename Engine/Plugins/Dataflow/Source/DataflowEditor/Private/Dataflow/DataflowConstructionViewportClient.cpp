@@ -193,16 +193,10 @@ void FDataflowConstructionViewportClient::ShowMeshEdges(bool bShow)
 	Invalidate();
 }
 
-USelection* FDataflowConstructionViewportClient::GetSelectedComponents() const 
+USelection* FDataflowConstructionViewportClient::GetSelectedComponents() const
 {
-	if (const TSharedPtr<FDataflowConstructionScene> DataflowConstructionScenePtr = ConstructionScene.Pin())
-	{
-		if (USelection* const SceneSelection = DataflowConstructionScenePtr->GetSelectedComponents())
-		{
-			return SceneSelection;
-		}
-	}
-	return ModeTools? ModeTools->GetSelectedComponents(): nullptr;
+	const TSharedPtr<FDataflowConstructionScene> DataflowConstructionScenePtr = ConstructionScene.Pin();
+	return DataflowConstructionScenePtr ? DataflowConstructionScenePtr->GetSelection().GetComponentSelection() : nullptr;
 }
 
 bool FDataflowConstructionViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)

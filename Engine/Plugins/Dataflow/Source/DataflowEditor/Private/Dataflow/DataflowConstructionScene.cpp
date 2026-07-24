@@ -2,7 +2,6 @@
 
 #include "Dataflow/DataflowConstructionScene.h"
 
-#include "AssetEditorModeManager.h"
 #include "Dataflow/CollectionRenderingPatternUtility.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
 #include "Dataflow/DataflowEditorCollectionComponent.h"
@@ -216,9 +215,9 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 			}
 
 			// If we have a single mesh component in the scene, select it
-			if (DynamicMeshComponents.Num() == 1 && DataflowModeManager)
+			if (DynamicMeshComponents.Num() == 1)
 			{
-				if (USelection* const SelectedComponents = DataflowModeManager->GetSelectedComponents())
+				if (USelection* const SelectedComponents = Selection.GetComponentSelection())
 				{
 					UDynamicMeshComponent* const DynamicMeshComponent = DynamicMeshComponents.CreateIterator()->Value;
 					SelectedComponents->Select(DynamicMeshComponent);
@@ -251,7 +250,7 @@ void FDataflowConstructionScene::RemoveSceneComponent(USelection* SelectedCompon
 	if(PrimitiveComponent)
 	{
 		PrimitiveComponent->SelectionOverrideDelegate.Unbind();
-		if (SelectedComponents->IsSelected(PrimitiveComponent))
+		if (SelectedComponents && SelectedComponents->IsSelected(PrimitiveComponent))
 		{
 			SelectedComponents->Deselect(PrimitiveComponent);
 			PrimitiveComponent->PushSelectionToProxy();
@@ -264,7 +263,7 @@ void FDataflowConstructionScene::RemoveSceneComponent(USelection* SelectedCompon
 
 void FDataflowConstructionScene::ResetSceneComponents()
 {
-	USelection* SelectedComponents = DataflowModeManager->GetSelectedComponents();
+	USelection* SelectedComponents = Selection.GetComponentSelection();
 	for (FRenderElement RenderElement : DynamicMeshComponents)
 	{
 		RemoveSceneComponent(SelectedComponents, RenderElement.Value);
@@ -439,17 +438,14 @@ void FDataflowConstructionScene::UpdateFloorVisibility()
 
 void FDataflowConstructionScene::ResetConstructionScene()
 {
-	// The ModeManagerss::USelection will hold references to Components, but 
-	// does not report them to the garbage collector. We need to clear the
-	// saved selection when the scene is rebuilt. @todo(Dataflow) If that 
-	// selection needs to persist across render resets, we will also need to
-	// buffer the names of the selected objects so they can be reselected.
-	if (GetDataflowModeManager())
+	// The scene-owned USelection holds references to Components but does not
+	// report them to the garbage collector; clear the saved selection when
+	// the scene is rebuilt. @todo(Dataflow) If that selection needs to
+	// persist across render resets, buffer the names of the selected
+	// objects so they can be reselected.
+	if (USelection* SelectedComponents = Selection.GetComponentSelection())
 	{
-		if (USelection* SelectedComponents = GetDataflowModeManager()->GetSelectedComponents())
-		{
-			SelectedComponents->DeselectAll();
-		}
+		SelectedComponents->DeselectAll();
 	}
 
 	// Some objects, like the UMeshElementsVisualizer and Settings Objects
@@ -504,7 +500,7 @@ void FDataflowConstructionScene::UpdateConstructionScene()
 void FDataflowConstructionScene::SelectNodeComponents(const UDataflowEdNode* EdNode)
 {
 	TArray<AActor*> FoundActors;
-	if (USelection* SelectedComponents = GetDataflowModeManager()->GetSelectedComponents())
+	if (USelection* SelectedComponents = Selection.GetComponentSelection())
 	{
 		SelectedComponents->Modify();
 		SelectedComponents->BeginBatchSelectOperation();

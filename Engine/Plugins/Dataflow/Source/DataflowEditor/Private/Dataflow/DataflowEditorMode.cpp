@@ -705,19 +705,7 @@ void UDataflowEditorMode::CreateToolTargets(const TArray<TObjectPtr<UObject>>& A
 bool UDataflowEditorMode::IsComponentSelected(const UPrimitiveComponent* InComponent)
 {
 	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
-	if (ConstructionScenePtr&& ConstructionScenePtr->GetDataflowModeManager())
-	{
-		if (const UTypedElementSelectionSet* const TypedElementSelectionSet = ConstructionScenePtr->GetDataflowModeManager()->GetEditorSelectionSet())
-		{
-			if (const FTypedElementHandle ComponentElement = UEngineElementsLibrary::AcquireEditorComponentElementHandle(InComponent))
-			{
-				const bool bElementSelected = TypedElementSelectionSet->IsElementSelected(ComponentElement, FTypedElementIsSelectedOptions());
-				return bElementSelected;
-			}
-		}
-	}
-
-	return false;
+	return ConstructionScenePtr ? ConstructionScenePtr->IsComponentSelected(InComponent) : false;
 }
 
 void UDataflowEditorMode::RefocusConstructionViewportClient()

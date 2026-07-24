@@ -6,6 +6,7 @@
 #include "DataStorage/CommonTypes.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowDebugDrawObject.h"
+#include "Dataflow/DataflowSceneSelection.h"
 
 #include "DataflowEditorPreviewSceneBase.generated.h"
 
@@ -149,9 +150,13 @@ public:
 	/** Return the scene selected components */
 	UE_API USelection* GetSelectedComponents() const;
 
+	/** Per-scene selection container. Isolated from the global USelection event bus. */
+	FDataflowSceneSelection& GetSelection() { return Selection; }
+	const FDataflowSceneSelection& GetSelection() const { return Selection; }
+
 	/** Get the dataflow editor */
 	const UDataflowEditor* GetDataflowEditor() const { return DataflowEditor; }
-	
+
 protected:
 
 	/** Store Scene object into the TEDS database */
@@ -189,6 +194,9 @@ protected:
 	
 	/** Persistent component used for debug drawing */
 	TObjectPtr<class UDataflowDebugDrawComponent> DebugDrawComponent;
+
+	/** Selection sets owned by this scene. Read through the scene-owned mode manager. */
+	FDataflowSceneSelection Selection;
 };
 
 #undef UE_API

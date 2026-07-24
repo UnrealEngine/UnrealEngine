@@ -2,8 +2,8 @@
 
 #include "Dataflow/DataflowOutlinerMode.h"
 #include "Dataflow/DataflowConstructionScene.h"
+#include "Dataflow/DataflowSceneSelection.h"
 #include "Dataflow/DataflowSimulationScene.h"
-#include "AssetEditorModeManager.h"
 #include "EditorViewportCommands.h"
 #include "TedsOutlinerItem.h"
 #include "Selection.h"
@@ -130,8 +130,14 @@ namespace UE::Dataflow::Private
 		}
 	};
 	
-	static void UpdateSceneSelection(const FSceneOutlinerItemSelection& Selection, FDataflowPreviewSceneBase* PreviewScene, USelection* SceneSelection)
+	static void UpdateSceneSelection(const FSceneOutlinerItemSelection& Selection, FDataflowPreviewSceneBase* PreviewScene)
 	{
+		USelection* const SceneSelection = PreviewScene->GetSelection().GetComponentSelection();
+		if (!SceneSelection)
+		{
+			return;
+		}
+
 		// Get the selected components in TEDS
 		TArray<UPrimitiveComponent*> SelectedComponents = Selection.GetData<UPrimitiveComponent*>(UE::Dataflow::Private::FDataflowObjectSelector<UPrimitiveComponent>());
 
@@ -218,14 +224,8 @@ void FDataflowOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Ite
 	{
 		return;
 	}
-	if (const TSharedPtr<FAssetEditorModeManager> ConstructionManager = ConstructionScenePtr->GetDataflowModeManager())
-	{
-		UE::Dataflow::Private::UpdateSceneSelection(Selection, ConstructionScenePtr.Get(), ConstructionManager->GetSelectedComponents());
-	}
-	if (const TSharedPtr<FAssetEditorModeManager> SimulationManager = SimulationScenePtr->GetDataflowModeManager())
-	{
-		UE::Dataflow::Private::UpdateSceneSelection(Selection, SimulationScenePtr.Get(), SimulationManager->GetSelectedComponents());
-	}
+	UE::Dataflow::Private::UpdateSceneSelection(Selection, ConstructionScenePtr.Get());
+	UE::Dataflow::Private::UpdateSceneSelection(Selection, SimulationScenePtr.Get());
 }
 
 void FDataflowOutlinerMode::OnItemAdded(FSceneOutlinerTreeItemPtr Item)

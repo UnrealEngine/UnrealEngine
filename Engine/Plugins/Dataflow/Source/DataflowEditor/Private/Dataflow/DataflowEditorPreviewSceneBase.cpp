@@ -97,6 +97,7 @@ const TArray<TObjectPtr<UDataflowBaseContent>>& FDataflowPreviewSceneBase::GetTe
 void FDataflowPreviewSceneBase::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	FAdvancedPreviewScene::AddReferencedObjects(Collector);
+	Selection.AddReferencedObjects(Collector);
 	if (const TObjectPtr<UDataflowBaseContent> EditorContent = GetEditorContent())
 	{
 		EditorContent->AddContentObjects(Collector);
@@ -105,15 +106,11 @@ void FDataflowPreviewSceneBase::AddReferencedObjects(FReferenceCollector& Collec
 
 bool FDataflowPreviewSceneBase::IsComponentSelected(const UPrimitiveComponent* InComponent) const
 {
-	if(DataflowModeManager.IsValid())
+	if (const UTypedElementSelectionSet* const TypedElementSelectionSet = Selection.GetElementSelectionSet())
 	{
-		if (const UTypedElementSelectionSet* const TypedElementSelectionSet = DataflowModeManager->GetEditorSelectionSet())
+		if (const FTypedElementHandle ComponentElement = UEngineElementsLibrary::AcquireEditorComponentElementHandle(InComponent))
 		{
-			if (const FTypedElementHandle ComponentElement = UEngineElementsLibrary::AcquireEditorComponentElementHandle(InComponent))
-			{
-				const bool bElementSelected = TypedElementSelectionSet->IsElementSelected(ComponentElement, FTypedElementIsSelectedOptions());
-				return bElementSelected;
-			}
+			return TypedElementSelectionSet->IsElementSelected(ComponentElement, FTypedElementIsSelectedOptions());
 		}
 	}
 	return false;
@@ -122,42 +119,40 @@ bool FDataflowPreviewSceneBase::IsComponentSelected(const UPrimitiveComponent* I
 FBox FDataflowPreviewSceneBase::GetBoundingBox() const
 {
 	FBox SceneBounds(ForceInitToZero);
-	if(DataflowModeManager.IsValid())
-	{
-		USelection* const SelectedComponents = DataflowModeManager->GetSelectedComponents();
 
-		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
-		const int32 NumSelected = SelectedComponents ? SelectedComponents->GetSelectedObjects(SelectedObjects): 0;
-		
-		if(NumSelected > 0)
+	USelection* const SelectedComponents = Selection.GetComponentSelection();
+
+	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
+	const int32 NumSelected = SelectedComponents ? SelectedComponents->GetSelectedObjects(SelectedObjects) : 0;
+
+	if (NumSelected > 0)
+	{
+		for (const TWeakObjectPtr<UObject> SelectedObject : SelectedObjects)
 		{
-			for(const TWeakObjectPtr<UObject> SelectedObject : SelectedObjects)
+			if (const UPrimitiveComponent* SelectedComponent = Cast<UPrimitiveComponent>(SelectedObject))
 			{
-				if(const UPrimitiveComponent* SelectedComponent = Cast<UPrimitiveComponent>(SelectedObject))
-				{
-					SceneBounds += SelectedComponent->Bounds.GetBox();
-				}
+				SceneBounds += SelectedComponent->Bounds.GetBox();
 			}
 		}
-		else
+	}
+	else
+	{
+		for (const IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& SceneElement : GetSceneElements())
 		{
-			for(const IDataflowDebugDrawInterface::FDataflowElementsType::ElementType& SceneElement : GetSceneElements())
+			if (SceneElement.IsValid() && SceneElement->bIsSelected)
 			{
-				if(SceneElement.IsValid() && SceneElement->bIsSelected)
+				SceneBounds += SceneElement->BoundingBox;
+			}
+		}
+		if (!SceneBounds.IsValid)
+		{
+			RootSceneActor->ForEachComponent<UPrimitiveComponent>(false, [&](const UPrimitiveComponent* InPrimComp)
+			{
+				if (InPrimComp->IsRegistered() && InPrimComp != Cast<UPrimitiveComponent>(DebugDrawComponent.Get()))
 				{
-					SceneBounds += SceneElement->BoundingBox;
+					SceneBounds += InPrimComp->Bounds.GetBox();
 				}
-			}
-			if(!SceneBounds.IsValid)
-			{
-				RootSceneActor->ForEachComponent<UPrimitiveComponent>(false, [&](const UPrimitiveComponent* InPrimComp)
-				{
-					if (InPrimComp->IsRegistered() && InPrimComp != Cast<UPrimitiveComponent>(DebugDrawComponent.Get()))
-					{
-						SceneBounds += InPrimComp->Bounds.GetBox();
-					}
-				});
-			}
+			});
 		}
 	}
 	return SceneBounds;
@@ -280,7 +275,7 @@ void FDataflowPreviewSceneBase::RegisterSceneElements(const bool bIsConstruction
 
 USelection* FDataflowPreviewSceneBase::GetSelectedComponents() const
 {
-	return DataflowModeManager ? DataflowModeManager->GetSelectedComponents() : nullptr;
+	return Selection.GetComponentSelection();
 }
 
 #undef LOCTEXT_NAMESPACE

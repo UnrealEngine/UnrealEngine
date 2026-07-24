@@ -229,12 +229,9 @@ void FDataflowSimulationScene::UnbindSceneSelection()
 void FDataflowSimulationScene::ResetSimulationScene()
 {
 	// Release any selected components before the PreviewActor is deleted from the scene
-	if (const TSharedPtr<FAssetEditorModeManager> ModeManager = GetDataflowModeManager())
+	if (USelection* const SelectedComponents = Selection.GetComponentSelection())
 	{
-		if (USelection* const SelectedComponents = ModeManager->GetSelectedComponents())
-		{
-			SelectedComponents->DeselectAll();
-		}
+		SelectedComponents->DeselectAll();
 	}
 
 	// Destroy the spawned root actor
@@ -569,46 +566,39 @@ int32 FDataflowSimulationScene::GetPreviewLOD() const
 FBox FDataflowSimulationScene::GetBoundingBox() const
 {
 	FBox SceneBounds(ForceInitToZero);
-	if (DataflowModeManager.IsValid())
+	USelection* const SelectedComponents = Selection.GetComponentSelection();
+
+	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
+	const int32 NumSelected = SelectedComponents ? SelectedComponents->GetSelectedObjects(SelectedObjects) : 0;
+
+	if (NumSelected > 0)
 	{
-		USelection* const SelectedComponents = DataflowModeManager->GetSelectedComponents();
-
-		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
-		const int32 NumSelected = SelectedComponents? SelectedComponents->GetSelectedObjects(SelectedObjects): 0;
-
-		if (NumSelected > 0)
+		for (const TWeakObjectPtr<const UObject> SelectedObject : SelectedObjects)
 		{
-			for (const TWeakObjectPtr<const UObject> SelectedObject : SelectedObjects)
+			if (const UPrimitiveComponent* const SelectedComponent = Cast<const UPrimitiveComponent>(SelectedObject))
 			{
-				if (const UPrimitiveComponent* const SelectedComponent = Cast<const UPrimitiveComponent>(SelectedObject))
+				// Skip billboards: they carry an oversized (-256, 256) bounds.
+				const UBillboardComponent* BillboardComponent = Cast<UBillboardComponent>(SelectedComponent);
+				if (BillboardComponent == nullptr)
 				{
-					// Ignore billboard ones as they have a very large bounds (-256, 256)
-					const UBillboardComponent* BillboardComponent = Cast<UBillboardComponent>(SelectedComponent);
-					if (BillboardComponent == nullptr)
-					{
-						SceneBounds += SelectedComponent->Bounds.GetBox();
-					}
+					SceneBounds += SelectedComponent->Bounds.GetBox();
 				}
 			}
 		}
+	}
 
-		// if no selection of results in an invalid box 
-		const bool bInvalidBounds = SceneBounds.GetExtent().IsNearlyZero(UE_SMALL_NUMBER);
-		if (bInvalidBounds && PreviewActor)
+	// Fall back to the whole preview actor when no selection produced a valid box.
+	const bool bInvalidBounds = SceneBounds.GetExtent().IsNearlyZero(UE_SMALL_NUMBER);
+	if (bInvalidBounds && PreviewActor)
+	{
+		PreviewActor->ForEachComponent<UPrimitiveComponent>(true, [&SceneBounds](UPrimitiveComponent* PrimComponent)
 		{
-			if (PreviewActor)
+			const UBillboardComponent* BillboardComponent = Cast<UBillboardComponent>(PrimComponent);
+			if (BillboardComponent == nullptr)
 			{
-				PreviewActor->ForEachComponent<UPrimitiveComponent>(true, [this, &SceneBounds](UPrimitiveComponent* PrimComponent)
-					{
-						// Ignore billboard ones as they have a very large bounds (-256, 256)
-						const UBillboardComponent* BillboardComponent = Cast<UBillboardComponent>(PrimComponent);
-						if (BillboardComponent == nullptr)
-						{
-							SceneBounds += PrimComponent->Bounds.GetBox();
-						}
-					});
+				SceneBounds += PrimComponent->Bounds.GetBox();
 			}
-		}
+		});
 	}
 	return SceneBounds;
 }

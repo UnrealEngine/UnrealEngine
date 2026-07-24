@@ -22,6 +22,7 @@
 #include "Dataflow/DataflowConstructionViewportClient.h"
 #include "Dataflow/DataflowEditorCommands.h"
 #include "Dataflow/DataflowEditorMode.h"
+#include "Dataflow/DataflowEditorModeTools.h"
 #include "Dataflow/DataflowEditorModeToolkit.h"
 #include "Dataflow/DataflowEditorModule.h"
 #include "Dataflow/DataflowEditorModeUILayer.h"
@@ -707,37 +708,23 @@ void FDataflowEditorToolkit::UnregisterContextHandlers()
 
 void FDataflowEditorToolkit::CreateEditorModeManager()
 {
-	auto SetSelectionName = [](const USelection* SelectionObject)
-	{
-		if(SelectionObject)
-		{
-			if(UTypedElementSelectionSet* SelectionSet = SelectionObject->GetElementSelectionSet())
-			{
-				const FName SelectionSetName(FString::Printf(TEXT("DataflowSelectionSet%p"), SelectionSet));
-				SelectionSet->SetNameForTedsIntegration(SelectionSetName);
-			}
-		}
-	};
-	
-	// Setup the construction manager / scene
-	FBaseCharacterFXEditorToolkit::CreateEditorModeManager();
-	static_cast<FDataflowPreviewSceneBase*>(ObjectScene.Get())->GetDataflowModeManager()
-		= StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager);
+	// Construction manager wraps the construction scene's selection.
+	const TSharedRef<FDataflowPreviewSceneBase> ConstructionSceneRef
+		= StaticCastSharedPtr<FDataflowPreviewSceneBase>(ObjectScene).ToSharedRef();
+	const TSharedRef<FDataflowEditorModeTools> ConstructionModeTools
+		= MakeShared<FDataflowEditorModeTools>(ConstructionSceneRef);
+	ConstructionModeTools->SetPreviewScene(&ConstructionSceneRef.Get());
+	EditorModeManager = ConstructionModeTools;
+	ConstructionSceneRef->GetDataflowModeManager() = ConstructionModeTools;
 
-	SetSelectionName(EditorModeManager->GetSelectedActors());
-	SetSelectionName(EditorModeManager->GetSelectedComponents());
-	SetSelectionName(EditorModeManager->GetSelectedObjects());
-
-	// Setup the simulation manager / scene
-	SimulationModeManager = MakeShared<FAssetEditorModeManager>();
-	StaticCastSharedPtr<FAssetEditorModeManager>(SimulationModeManager)->SetPreviewScene(
-		SimulationScene.Get());
-	static_cast<FDataflowPreviewSceneBase*>(SimulationScene.Get())->GetDataflowModeManager()
-		= StaticCastSharedPtr<FAssetEditorModeManager>(SimulationModeManager);
-	
-	SetSelectionName(SimulationModeManager->GetSelectedActors());
-	SetSelectionName(SimulationModeManager->GetSelectedComponents());
-	SetSelectionName(SimulationModeManager->GetSelectedObjects());
+	// Simulation manager wraps the simulation scene's selection.
+	const TSharedRef<FDataflowPreviewSceneBase> SimulationSceneRef
+		= StaticCastSharedPtr<FDataflowPreviewSceneBase>(SimulationScene).ToSharedRef();
+	const TSharedRef<FDataflowEditorModeTools> SimulationModeTools
+		= MakeShared<FDataflowEditorModeTools>(SimulationSceneRef);
+	SimulationModeTools->SetPreviewScene(&SimulationSceneRef.Get());
+	SimulationModeManager = SimulationModeTools;
+	SimulationSceneRef->GetDataflowModeManager() = SimulationModeTools;
 }
 
 void FDataflowEditorToolkit::NotifyPreChange(FEditPropertyChain* PropertyAboutToChange)

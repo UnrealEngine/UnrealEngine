@@ -120,8 +120,17 @@ void FDataflowSimulationViewportClient::ProcessClick(FSceneView& View, HHitProxy
 
 void FDataflowSimulationViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 {
-	USelection* SelectedComponents = ModeTools->GetSelectedComponents();
-	
+	const TSharedPtr<FDataflowSimulationScene> SimulationScenePtr = DataflowSimulationScenePtr.Pin();
+	if (!SimulationScenePtr)
+	{
+		return;
+	}
+	USelection* SelectedComponents = SimulationScenePtr->GetSelection().GetComponentSelection();
+	if (!SelectedComponents)
+	{
+		return;
+	}
+
 	TArray<UPrimitiveComponent*> PreviouslySelectedComponents;
 	SelectedComponents->GetSelectedObjects<UPrimitiveComponent>(PreviouslySelectedComponents);
 
