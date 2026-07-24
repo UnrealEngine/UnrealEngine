@@ -14,7 +14,7 @@
 
 const UClass* FIKRetargetRelativePelvicMotionOpSettings::GetControllerType() const
 {
-	return UIKRetargetPelvicMotionController::StaticClass();
+	return UIKRetargetRelativePelvicMotionController::StaticClass();
 }
 
 void FIKRetargetRelativePelvicMotionOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
@@ -251,12 +251,12 @@ const UScriptStruct* FIKRetargetRelativePelvicMotionOp::GetType() const
 	return FIKRetargetRelativePelvicMotionOp::StaticStruct();
 }
 
-FIKRetargetRelativePelvicMotionOpSettings UIKRetargetPelvicMotionController::GetSettings()
+FIKRetargetRelativePelvicMotionOpSettings UIKRetargetRelativePelvicMotionController::GetSettings()
 {
 	return *reinterpret_cast<FIKRetargetRelativePelvicMotionOpSettings*>(OpSettingsToControl);
 }
 
-void UIKRetargetPelvicMotionController::SetSettings(FIKRetargetRelativePelvicMotionOpSettings InSettings)
+void UIKRetargetRelativePelvicMotionController::SetSettings(FIKRetargetRelativePelvicMotionOpSettings InSettings)
 {
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }
