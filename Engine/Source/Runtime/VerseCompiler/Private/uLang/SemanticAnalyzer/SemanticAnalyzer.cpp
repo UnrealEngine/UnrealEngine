@@ -17623,6 +17623,7 @@ private:
                         MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedCaptureControlScope().Get());
                     }
 
+                    bool bSynthesizedBlock = false;
                     SExprArgs AnalyzeExprArgs;
                     AnalyzeExprArgs.ArchetypeInstantiationContext = ArchetypeInstantiationArgument;
                     if (TSPtr<CExpressionBase> NewExpr = AnalyzeExpressionAst(
@@ -17630,10 +17631,15 @@ private:
                         ExprCtx.WithResultIsIgnored().With(ExprCtx.AllowedEffects.With(EEffect::suspends, false)),
                         AnalyzeExprArgs))
                     {
+                        if (Expr->GetNodeType() != EAstNodeType::MacroCall)
+                        {
+                            bSynthesizedBlock = true;
+                        }
                         Expr = NewExpr.AsRef();
                     }
 
-                    if (Expr->GetNodeType() == Cases<EAstNodeType::Flow_CodeBlock, EAstNodeType::Flow_Let>)
+                    if (Expr->GetNodeType() == Cases<EAstNodeType::Flow_CodeBlock, EAstNodeType::Flow_Let> &&
+                        (!VerseFN::UploadedAtFNVersion::RejectAssignmentsInArchetypeExpressions(_Context._Package->_UploadedAtFNVersion) || !bSynthesizedBlock))
                     {
                         // Allow but do nothing
                     }
