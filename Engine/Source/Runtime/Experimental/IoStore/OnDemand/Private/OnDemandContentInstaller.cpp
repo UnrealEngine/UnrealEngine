@@ -2176,6 +2176,8 @@ void FOnDemandContentInstaller::UpdateInstallerPressure()
 	TRACE_COUNTER_SET(OnDemandContentInstaller_PendingDownloadBytes, PendingDownloadBytes);
 #endif
 
+	FOnDemandContentInstallerStats::OnPendingDownloadBytesChanged(PendingDownloadBytes);
+
 	// apply platform write limits, if any
 	if (IPlatformWriteMonitorModule::IsAvailable() && IPlatformWriteMonitorModule::Get().GetProvider() != nullptr)
 	{

@@ -147,6 +147,7 @@ class FOnDemandContentInstallerStats
 public:
 	static void OnRequestEnqueued() IAS_STATISTICS_IMPL()
 	static void OnInstallPressureChanged(EOnDemandInstallPressure NewPressure) IAS_STATISTICS_IMPL()
+	static void OnPendingDownloadBytesChanged(uint64 NewPendingDownloadBytes) IAS_STATISTICS_IMPL()
 	static void OnRequestCompleted(
 		const FResult& Result,
 		uint64 RequestedChunkCount,

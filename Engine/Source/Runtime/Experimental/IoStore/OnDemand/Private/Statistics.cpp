@@ -797,6 +797,7 @@ struct FInstallerCounters
 		, DownloadedBytes(TEXT("Iax/Installer/DownloadedBytes"), TraceCounterDisplayHint_Memory)
 		, DurationAvgMs(TEXT("Iax/Installer/DurationAvgMs"), TraceCounterDisplayHint_None)
 		, CacheHitAvgPct(TEXT("Iax/Installer/CacheHitAvgPct."), TraceCounterDisplayHint_None)
+		, PendingDownloadBytes(TEXT("Iax/Installer/PendingDownloadBytes"), TraceCounterDisplayHint_Memory)
 	{ }
 
 	FCounterAtomicInt 		InstallCount;
@@ -806,6 +807,7 @@ struct FInstallerCounters
 	FCounterAtomicInt 		DurationAvgMs;
 	FCounterAtomicInt 		CacheHitAvgPct;
 	std::atomic_uint64_t	CacheHitTotalPct{0};
+	FCounterAtomicInt 		PendingDownloadBytes;
 };
 FInstallerCounters InstallerCounters;
 static std::atomic<EOnDemandInstallPressure> GInstallPressure{EOnDemandInstallPressure::Normal};
@@ -1423,6 +1425,7 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 
 		const int32 NumConcurrentRequests = GHttpNumConcurrentRequests;
 		const int32 MaxConcurrentRequests = GHttpRequestQueueLength;
+		Builder << TEXT(" - Pending: ") << FText::AsMemory(uint64(InstallerCounters.PendingDownloadBytes.Get())).ToString();
 		Builder << TEXT(" - Queue: ") << NumConcurrentRequests << TEXT("/") << MaxConcurrentRequests;
 
 		Builder << TEXT(" (GameState: ") << LexToString(GGameState.load()) << TEXT(")");
@@ -2084,6 +2087,11 @@ void FOnDemandContentInstallerStats::OnInstallPressureChanged(EOnDemandInstallPr
 {
 	GInstallPressure.store(NewPressure, std::memory_order_relaxed);
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("[IoStore] InstallPressure -> %s"), LexToString(NewPressure));
+}
+
+void FOnDemandContentInstallerStats::OnPendingDownloadBytesChanged(uint64 NewPendingDownloadBytes)
+{
+	InstallerCounters.PendingDownloadBytes.Set(int64(NewPendingDownloadBytes));
 }
 
 void FOnDemandContentInstallerStats::OnRequestEnqueued()
