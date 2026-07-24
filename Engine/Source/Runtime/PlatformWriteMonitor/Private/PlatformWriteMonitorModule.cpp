@@ -407,7 +407,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	// calculate the effective write rate: burst urgency allows writing at Max write rate instead of the Advised
 	double WriteRate = double(MAX_int32);
 	double OpsRate   = double(Info.AdvisedOpsRate);
-	if (!bUnthrottled && Info.AdvisedWriteRate > 0 && Info.AdvisedWriteRate != MAX_uint64)
+	if (!bUnthrottled && Info.AdvisedWriteRate != MAX_uint64)
 	{
 		WriteRate = double(Info.AdvisedWriteRate);
 		if (State->Urgency == EWriteUrgency::Burst && Info.MaxWriteRate > Info.AdvisedWriteRate && Info.MaxWriteRate != MAX_uint64)
@@ -437,7 +437,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	}
 
 	// if we hit the limits then retry later (panic mode)
-	if ((bByteLimited && Info.BytesRemaining == 0) || (bOpsLimited && Info.OpsRemaining == 0))
+	if ((bByteLimited && (Info.BytesRemaining == 0 || WriteRate <= 0.0))  ||  (bOpsLimited && (Info.OpsRemaining == 0 || OpsRate <= 0.0)))
 	{
 		State->DelayReasonMsg = TEXT("panic! platform limit hit");
 		Result.DeferMs = GetMaxWaitMs();
