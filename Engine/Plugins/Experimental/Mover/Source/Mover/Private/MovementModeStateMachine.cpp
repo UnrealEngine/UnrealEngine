@@ -221,7 +221,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 	WorkingSubstepStartData = StartState;
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
 
-	UMoverComponent* MoverComp = CastChecked<UMoverComponent>(SimContext.SimulationOwner);
+	UMoverComponent* MoverComp = Cast<UMoverComponent>(SimContext.SimulationOwner);
 	// Drain GT-staged queues from the simulation into the state machine.
 	// After this, the state machine works on its own internal queues.
 	if (SimContext.Simulation)
@@ -274,7 +274,10 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		OutputState.SyncState.LayeredMoves = WorkingSubstepStartData.SyncState.LayeredMoves;
 		
 		ActivateQueuedMoves(WorkingSubstepStartData.SyncState.LayeredMoveInstances);
-		WorkingSubstepStartData.SyncState.LayeredMoveInstances.PopulateMissingActiveMoveLogic(*MoverComp->GetRegisteredMoves());
+		if (MoverComp)
+		{
+			WorkingSubstepStartData.SyncState.LayeredMoveInstances.PopulateMissingActiveMoveLogic(*MoverComp->GetRegisteredMoves());
+		}
 		OutputState.SyncState.LayeredMoveInstances = WorkingSubstepStartData.SyncState.LayeredMoveInstances;
 
 		FlushQueuedModifiersToGroup(WorkingSubstepStartData.SyncState.MovementModifiers);
@@ -335,7 +338,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				// Some modes may handle vertical movement themselves (e.g. falling) during anim root motion
 				if (MoveStep.MixMode == EMoveMixMode::OverrideAll
 					&& ActiveMove->HasGameplayTag(Mover_AnimRootMotion, /*exact?*/false)
-					&& MoverComp->HasGameplayTagInState(WorkingSubstepStartData.SyncState, Mover_SkipVerticalAnimRootMotion, /*exact?*/false))
+					&& MoverComp && MoverComp->HasGameplayTagInState(WorkingSubstepStartData.SyncState, Mover_SkipVerticalAnimRootMotion, /*exact?*/false))
 				{
 					MoveStep.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
 				}
@@ -381,7 +384,12 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 			if (bHasModeMoveContribution && bHasLayeredMoveContributions)
 			{
-				MovementMixer.MixProposedMoves(CombinedLayeredMove, MoverComp->GetUpDirection(), CombinedMove);
+				FVector UpDir = FVector::UpVector;
+				if (MoverComp)
+				{
+					UpDir = MoverComp->GetUpDirection();
+				}
+				MovementMixer.MixProposedMoves(CombinedLayeredMove, UpDir, CombinedMove);
 			}
 			else if (bHasLayeredMoveContributions && !bHasModeMoveContribution)
 			{
@@ -399,7 +407,10 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			}
 			CurrentLayeredMoves.ResetResidualVelocity();
 
-			MoverComp->ProcessGeneratedMovement.ExecuteIfBound(WorkingSubstepStartData, SubTimeStep, OUT CombinedMove);
+			if (MoverComp)
+			{
+				MoverComp->ProcessGeneratedMovement.ExecuteIfBound(WorkingSubstepStartData, SubTimeStep, OUT CombinedMove);
+			}
 			
 			// Execute the combined proposed move
 			{
@@ -457,7 +468,10 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 					OutputState.MovementEndState.RemainingMs = WorkingSimTickParams.TimeStep.StepMs; 	// Pass all remaining time to next mode
 					TransitionToTrigger->Trigger(WorkingSimTickParams);
 
-					MoverComp->OnMovementTransitionTriggered.Broadcast(TransitionToTrigger);
+					if (MoverComp)
+					{
+						MoverComp->OnMovementTransitionTriggered.Broadcast(TransitionToTrigger);
+					}
 				}
 				else
 				{
@@ -480,7 +494,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				// if we've done this sub step a lot before go ahead and just advance time to avoid freezing editor
 				if (NumConsecutiveFullRefundedSubsteps >= MaxConsecutiveFullRefundedSubsteps)
 				{
-					UE_LOGF(LogMover, Warning, "Movement mode %ls and %ls on %ls are stuck giving time back to each other. Overriding to advance to next substep.", *CurrentModeName.ToString(), *OutputState.MovementEndState.NextModeName.ToString(), *MoverComp->GetOwner()->GetName());
+					UE_LOGF(LogMover, Warning, "Movement mode %ls and %ls on %ls are stuck giving time back to each other. Overriding to advance to next substep.", *CurrentModeName.ToString(), *OutputState.MovementEndState.NextModeName.ToString(), *GetNameSafe(MoverComp ? MoverComp->GetOwner() : nullptr));
 					TotalUsedMs += SubTimeStep.StepMs;
 				}
 			}
