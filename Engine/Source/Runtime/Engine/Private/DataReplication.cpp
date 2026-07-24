@@ -598,7 +598,7 @@ void FObjectReplicator::CleanUp()
 		StopReplicating( OwningChannel );		// We shouldn't get here, but just in case
 	}
 
-	if ( Connection != nullptr )
+	if ( Connection != nullptr && Connection->Driver != nullptr)
 	{
 		for ( const FNetworkGUID& GUID : ReferencedGuids )
 		{
