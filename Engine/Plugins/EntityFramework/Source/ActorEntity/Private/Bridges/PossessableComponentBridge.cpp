@@ -36,7 +36,7 @@ void FPossessableComponentBridge::Bind()
 {
 	FActorEntityBridge::Bind();
 
-	if (ensure(Pawn.IsValid()) && PossessableComponent.IsValid())
+	if (ensure(Pawn.IsValid()))
 	{
 		UObjectHelper = NewObject<UPossessableComponentBridgeHelper>();
 		UObjectHelper->OnPawnControllerChange.BindSP(this, &FPossessableComponentBridge::HandlePawnControllerChanged);
