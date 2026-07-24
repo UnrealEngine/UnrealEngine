@@ -139,6 +139,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Import Preset Per Group")
 	UE_API bool ResolveSkeletalMeshBuildSettingsFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, FSkeletalMeshBuildSettings& OutBuildSettings) const;
 
+	// Temporary method to validate the new project settings against the legacy import dialog
+	bool IteratePipelineStackFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TFunction<void(FName, const TArray<UObject*>&)> IterationFunc) const;
+
 private:
 
 	bool ResolveBuildSettingsFromTranslatorInternal(const UInterchangeTranslatorBase* Translator, UClass* Class, bool bImportScene, FInstancedStruct& OutBuildSettings) const;

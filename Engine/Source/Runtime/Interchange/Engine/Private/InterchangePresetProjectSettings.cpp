@@ -172,6 +172,11 @@ bool UInterchangePresetProjectSettings::ResolvePipelinesFromTranslator(const UIn
 				continue;
 			}
 		}
+		// The Preset asset's translator class cannot be loaded. Not part of the project. Skip.
+		else
+		{
+			continue;
+		}
 
 		TArray<UObject*> PresetPipelineObjects;
 		if (!PresetAsset->GetPipelineObjects(PresetPipelineObjects))
@@ -233,6 +238,11 @@ bool UInterchangePresetProjectSettings::ResolveBuildSettingsFromTranslatorIntern
 				continue;
 			}
 		}
+		// The Preset asset's translator class cannot be loaded. Not part of the project. Skip.
+		else
+		{
+			continue;
+		}
 
 		if (FInstancedStruct* BuildSettingsStruct = PresetAsset->BuildSettings.Find(Class))
 		{
@@ -268,6 +278,71 @@ bool UInterchangePresetProjectSettings::ResolveSkeletalMeshBuildSettingsFromTran
 			return true;
 		}
 	}
+	return false;
+}
+
+bool UInterchangePresetProjectSettings::IteratePipelineStackFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TFunction<void(FName, const TArray<UObject*>&)> IterationFunc) const
+{
+	using namespace UE::Interchange;
+
+	if (!Translator)
+	{
+		return false;
+	}
+
+	const UInterchangeEditorSettings* EditorSettings = GetDefault<UInterchangeEditorSettings>();
+	const FInterchangeImportPresetProfile& UsedProfile = EditorSettings ? GetProfile(EditorSettings->GetUsedPresetGroupName().ToString()) : DefaultProfile;
+	const EImportPresetType ImportType = bImportScene ? EImportPresetType::LevelImport : EImportPresetType::AssetImport;
+
+	// Try to find the closest match to the translator's class
+	TMap<FName, UInterchangeImportPresetAsset*> FoundPresets;
+	for (const FInterchangeImportPresetAssetSettings& PresetAssetSettings : UsedProfile.PresetAssets)
+	{
+		UInterchangeImportPresetAsset* PresetAsset = Cast<UInterchangeImportPresetAsset>(PresetAssetSettings.GetPresetAsset().TryLoad());
+		if (!PresetAsset || !PresetAsset->IsEditable())
+		{
+			continue;
+		}
+
+		// Only consider presets that target this import type.
+		if (!EnumHasAnyFlags(PresetAsset->ImportType, ImportType))
+		{
+			continue;
+		}
+
+		// If the preset's translator class can be loaded, make sure it matches the one we're importing with.
+		// If not, it means its module is not part of the project. Skip.
+		UClass* PresetTranslatorClass = PresetAsset->GetTranslatorClassPath().TryLoadClass<UInterchangeTranslatorBase>();
+		if (!PresetTranslatorClass || !Translator->IsA(PresetTranslatorClass))
+		{
+			continue;
+		}
+
+		if (UInterchangeImportPresetAsset** FoundPresetPtr = FoundPresets.Find(PresetAsset->DisplayName))
+		{
+			UClass* FoundPresetTranslatorClass = (*FoundPresetPtr)->GetTranslatorClassPath().TryLoadClass<UInterchangeTranslatorBase>();
+			if (!FoundPresetTranslatorClass->IsChildOf(PresetTranslatorClass))
+			{
+				(*FoundPresetPtr) = PresetAsset;
+			}
+		}
+		else
+		{
+			FoundPresets.Add(PresetAsset->DisplayName, PresetAsset);
+		}
+	}
+
+	for(const TPair<FName, UInterchangeImportPresetAsset*>& Entry : FoundPresets)
+	{
+		TArray<UObject*> PresetPipelineObjects;
+		if (!Entry.Value->GetPipelineObjects(PresetPipelineObjects))
+		{
+			continue;
+		}
+
+		IterationFunc(Entry.Key, PresetPipelineObjects);
+	}
+
 	return false;
 }
 

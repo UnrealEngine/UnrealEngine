@@ -2148,32 +2148,54 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			}
 
 			UE::Interchange::FScopedTranslator ScopedTranslator(SourceData);
-			for (const TPair<FName, FInterchangePipelineStack>& PipelineStackInfo : DefaultPipelineStacks)
+			if (GInterchangeImportPresetEnable)
 			{
-				FName StackName = PipelineStackInfo.Key;
-				FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
-				StackInfo.StackName = StackName;
-
-				const FInterchangePipelineStack& PipelineStack = PipelineStackInfo.Value;
-				const TArray<FSoftObjectPath>* Pipelines = &PipelineStack.Pipelines;
-
-				// If applicable, check to see if a specific pipeline stack is associated with this translator
-				for (const FInterchangeTranslatorPipelines& TranslatorPipelines : PipelineStack.PerTranslatorPipelines)
-				{
-					const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
-					if (ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
+				const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
+				PresetProjectSettings->IteratePipelineStackFromTranslator(ScopedTranslator.GetTranslator(), bImportScene,
+					[&PipelineStacks, &AdjustPipelineSettingForContext](FName StackName, const TArray<UObject*>& PipelineObjects) -> void
 					{
-						Pipelines = &TranslatorPipelines.Pipelines;
-						break;
+						FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
+						StackInfo.StackName = StackName;
+						
+						for (const UObject* PipelineObject : PipelineObjects)
+						{
+							if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(PipelineObject))
+							{
+								AdjustPipelineSettingForContext(GeneratedPipeline);
+								StackInfo.Pipelines.Add(GeneratedPipeline);
+							}
+						}
+					});
+			}
+			else
+			{
+				for (const TPair<FName, FInterchangePipelineStack>& PipelineStackInfo : DefaultPipelineStacks)
+				{
+					FName StackName = PipelineStackInfo.Key;
+					FInterchangeStackInfo& StackInfo = PipelineStacks.AddDefaulted_GetRef();
+					StackInfo.StackName = StackName;
+
+					const FInterchangePipelineStack& PipelineStack = PipelineStackInfo.Value;
+					const TArray<FSoftObjectPath>* Pipelines = &PipelineStack.Pipelines;
+
+					// If applicable, check to see if a specific pipeline stack is associated with this translator
+					for (const FInterchangeTranslatorPipelines& TranslatorPipelines : PipelineStack.PerTranslatorPipelines)
+					{
+						const UClass* TranslatorClass = TranslatorPipelines.Translator.LoadSynchronous();
+						if (ScopedTranslator.GetTranslator() && ScopedTranslator.GetTranslator()->IsA(TranslatorClass))
+						{
+							Pipelines = &TranslatorPipelines.Pipelines;
+							break;
+						}
 					}
-				}
 
-				for (int32 PipelineIndex = 0; PipelineIndex < Pipelines->Num(); ++PipelineIndex)
-				{
-					if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance((*Pipelines)[PipelineIndex]))
+					for (int32 PipelineIndex = 0; PipelineIndex < Pipelines->Num(); ++PipelineIndex)
 					{
-						AdjustPipelineSettingForContext(GeneratedPipeline);
-						StackInfo.Pipelines.Add(GeneratedPipeline);
+						if (UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance((*Pipelines)[PipelineIndex]))
+						{
+							AdjustPipelineSettingForContext(GeneratedPipeline);
+							StackInfo.Pipelines.Add(GeneratedPipeline);
+						}
 					}
 				}
 			}
@@ -2291,20 +2313,6 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 					UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Cannot find any valid stack, canceling import.");
 					bImportCanceled = true;
 				}
-			}
-		}
-
-		if (GInterchangeImportPresetEnable && !bImportCanceled && AsyncTranslator)
-		{
-			const UInterchangePresetProjectSettings* PresetProjectSettings = GetDefault<UInterchangePresetProjectSettings>();
-			TArray<UInterchangePipelineBase*> PresetPipelines;
-			if (PresetProjectSettings && PresetProjectSettings->ResolvePipelinesFromTranslator(AsyncTranslator, bImportScene, PresetPipelines))
-			{
-				for (UInterchangePipelineBase* PresetPipeline : PresetPipelines)
-				{
-					AdjustPipelineSettingForContext(PresetPipeline);
-				}
-				OutPipelines = MoveTemp(PresetPipelines);
 			}
 		}
 
