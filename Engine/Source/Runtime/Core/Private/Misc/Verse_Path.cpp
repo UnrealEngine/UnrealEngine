@@ -1,0 +1,1357 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/VersePath.h"
+
+#include "Algo/Transform.h"
+#include "Containers/Map.h"
+#include "Containers/PagedArray.h"
+#include "Hash/Fnv.h"
+#include "Logging/StructuredLog.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/StringBuilder.h"
+#include "Misc/TransactionallySafeRWLock.h"
+#include "Misc/TVariant.h"
+#include "Templates/IsConstructible.h"
+#include "Templates/RemoveReference.h"
+
+DEFINE_LOG_CATEGORY(LogVersePathTable);
+
+using namespace UE::Core;
+
+// The documented grammar for Verse paths is:
+// alpha = 'A'..'Z' | 'a'..'z' | '_'
+// alnum = 'A'..'Z' | 'a'..'z' | '_' | '0'..'9'
+// ident = alpha {alnum} !alnum ["'" {!('<#'|'#>'|'\'|'{'|'}'|'"'|''') 0x20-0x7E} "'"]
+// label = alnum {alnum|'-'|'.'} !(alnum|'-'|'.')
+// path = '/' label ['@' label] {'/' ['(' path ':)'] ident} !('/'|'@')
+// Additionally, we accept '/' as the global root path
+
+namespace
+{
+namespace Lex
+{
+	static constexpr uint32 IDENTIFIER = 256;
+	static constexpr uint32 LABEL = 257;
+	static constexpr uint32 IDENTIFIER_OR_LABEL = 258;
+	static constexpr uint32 END_OF_INPUT = 65536;
+	static constexpr uint32 SCAN_FAILED = 65537;
+
+	struct FScanResult
+	{
+		uint32 Code;
+		int32 Pos;
+		FUtf8StringView Token;
+	};
+
+	class FScanner
+	{
+	public:
+		FScanner() noexcept = default;
+		FScanner(FUtf8StringView String) noexcept;
+		FScanResult Next() noexcept;
+		void PutBack(FScanResult PreviousResult) noexcept;
+
+	private:
+		const UTF8CHAR* First = nullptr;
+		const UTF8CHAR* Last = nullptr;
+		const UTF8CHAR* Pos = nullptr;
+	};
+
+	FScanner::FScanner(FUtf8StringView String) noexcept
+		: First { String.GetData() }
+		, Last { String.GetData() + String.Len() }
+		, Pos { String.GetData() }
+	{
+	}
+
+	namespace Internal
+	{
+		struct FCharRange
+		{
+			constexpr FCharRange(UTF8CHAR First, UTF8CHAR LastInclusive) noexcept
+				: First { First }
+				, LastInclusive { LastInclusive }
+			{
+			}
+
+			constexpr int32 Width() const noexcept { return (First <= LastInclusive) ? (1 + LastInclusive - First) : 0; }
+
+			UTF8CHAR First, LastInclusive;
+		};
+
+		// I use PRINTABLE_RANGE to compress FCharSet and FFSAState, purely as a space optimization
+		static constexpr FCharRange PRINTABLE_RANGE { 0x20, 0x7E };
+
+		struct FCharSet
+		{
+			constexpr FCharSet() noexcept = default;
+
+			constexpr FCharSet(UTF8CHAR C) noexcept
+			{
+				Set(C);
+			}
+
+			constexpr FCharSet(FCharRange Range) noexcept
+			{
+				for (UTF8CHAR C = Range.First; C < Range.LastInclusive; ++C)
+				{
+					Set(C);
+				}
+				if (Range.First <= Range.LastInclusive)
+				{
+					Set(Range.LastInclusive);
+				}
+			}
+
+			constexpr FCharSet(std::initializer_list<UTF8CHAR> List) noexcept
+			{
+				for (UTF8CHAR C : List)
+				{
+					Set(C);
+				}
+			}
+
+			[[nodiscard]]
+			constexpr bool Test(UTF8CHAR C) const noexcept
+			{
+				if (PRINTABLE_RANGE.First <= C && C <= PRINTABLE_RANGE.LastInclusive)
+				{
+					C -= PRINTABLE_RANGE.First;
+					const uint32 ArrayIndex = (C >> 5);
+					const uint32 Mask = uint32(1) << (C & 31);
+					return !!(Array[ArrayIndex] & Mask);
+				}
+				return false;
+			}
+
+			constexpr FCharSet& Set(UTF8CHAR C) noexcept
+			{
+				if (PRINTABLE_RANGE.First <= C && C <= PRINTABLE_RANGE.LastInclusive)
+				{
+					C -= PRINTABLE_RANGE.First;
+					const uint32 ArrayIndex = (C >> 5);
+					const uint32 Mask = uint32(1) << (C & 31);
+					Array[ArrayIndex] |= Mask;
+				}
+				return *this;
+			}
+
+			constexpr FCharSet& Reset(UTF8CHAR C) noexcept
+			{
+				if (PRINTABLE_RANGE.First <= C && C <= PRINTABLE_RANGE.LastInclusive)
+				{
+					C -= PRINTABLE_RANGE.First;
+					const uint32 ArrayIndex = (C >> 5);
+					const uint32 Mask = uint32(1) << (C & 31);
+					Array[ArrayIndex] &= ~Mask;
+				}
+				return *this;
+			}
+
+			constexpr FCharSet& operator |=(const FCharSet& Other)
+			{
+				for (uint32 i = 0; i < ArraySize; ++i)
+				{
+					Array[i] |= Other.Array[i];
+				}
+				return *this;
+			}
+
+			constexpr FCharSet& operator &=(const FCharSet& Other)
+			{
+				for (uint32 i = 0; i < ArraySize; ++i)
+				{
+					Array[i] &= Other.Array[i];
+				}
+				return *this;
+			}
+
+			[[nodiscard]]
+			friend constexpr FCharSet operator |(const FCharSet& LHS, const FCharSet& RHS)
+			{
+				FCharSet Result = LHS;
+				Result |= RHS;
+				return Result;
+			}
+
+			[[nodiscard]]
+			friend constexpr FCharSet operator &(const FCharSet& LHS, const FCharSet& RHS)
+			{
+				FCharSet Result = LHS;
+				Result &= RHS;
+				return Result;
+			}
+
+			[[nodiscard]]
+			friend constexpr FCharSet operator ~(const FCharSet& S)
+			{
+				FCharSet Result = S;
+				for (uint32 i = 0; i < ArraySize; ++i)
+				{
+					Result.Array[i] = ~Result.Array[i];
+				}
+				if constexpr (constexpr uint32 Mask = (1u << (PRINTABLE_RANGE.Width() & 31)) - 1)
+				{
+					Result.Array[ArraySize - 1] &= Mask;
+				}
+				return Result;
+			}
+
+			static constexpr uint32 ArraySize = (PRINTABLE_RANGE.Width() + 31u)/32u;
+			uint32 Array[ArraySize] {};
+		};
+
+		static constexpr FCharSet UPPER = FCharRange { u8'A', u8'Z' };
+		static constexpr FCharSet LOWER = FCharRange { u8'a', u8'z' };
+		static constexpr FCharSet NUMERIC = FCharRange { u8'0', u8'9' };
+		static constexpr FCharSet ALPHA = UPPER | LOWER;
+		static constexpr FCharSet ALNUM = ALPHA | NUMERIC;
+		static constexpr FCharSet ALPHA_OR_UNDERSCORE = ALPHA | u8'_';
+		static constexpr FCharSet ALNUM_OR_UNDERSCORE = ALNUM | u8'_';
+		static constexpr FCharSet PRINTABLE = PRINTABLE_RANGE;
+
+		static constexpr struct FReject {} Reject {};
+		struct FNext
+		{
+			uint32 State;
+		};
+		static constexpr FNext Next(uint32 State) noexcept { return { State }; }
+		struct FAccept
+		{
+			uint32 Result;
+		};
+		static constexpr FAccept Accept(uint32 Result) noexcept { return { Result }; }
+
+		struct FFSAAction
+		{
+			constexpr FFSAAction() noexcept
+				: FFSAAction(FReject())
+			{
+			}
+
+			constexpr FFSAAction(FReject) noexcept
+				: Next { 0 }
+				, Accept { 0 }
+				, Reject { 1 }
+				, Result { 0 }
+			{
+			}
+
+			constexpr FFSAAction(FNext N) noexcept
+				: Next { N.State }
+				, Accept { 0 }
+				, Reject { 0 }
+				, Result { 0 }
+			{
+			}
+
+			constexpr FFSAAction(FNext N, FAccept A) noexcept
+				: Next { N.State }
+				, Accept { 1 }
+				, Reject { 0 }
+				, Result { A.Result }
+			{
+			}
+
+			constexpr FFSAAction(FAccept A, FNext N) noexcept
+				: FFSAAction(N, A)
+			{
+			}
+
+			uint32 Next   : 14;
+			uint32 Accept :  1;
+			uint32 Reject :  1;
+			uint32 Result : 16;
+		};
+
+		struct FFSARule
+		{
+			constexpr FFSARule(const FCharSet& Set, FFSAAction Action) noexcept
+				: Set { Set }
+				, Action { Action }
+			{
+			}
+
+			const FCharSet& Set;
+			FFSAAction Action;
+		};
+
+		struct FFSAState
+		{
+			constexpr FFSAState(std::initializer_list<FFSARule> Rules) noexcept
+			{
+				for (const FFSARule& Rule : Rules)
+				{
+					uint32 Base = 0;
+					for (uint32 Word : Rule.Set.Array)
+					{
+						for (/**/; Word; Word &= Word - 1)
+						{
+							const uint32 Index = Base + FMath::CountTrailingZeros(Word);
+							Action[Index] = Rule.Action;
+						}
+						Base += 32;
+					}
+				}
+			}
+
+			constexpr FFSAAction operator [](UTF8CHAR C) const noexcept
+			{
+				if (PRINTABLE_RANGE.First <= C && C <= PRINTABLE_RANGE.LastInclusive)
+				{
+					return Action[C - PRINTABLE_RANGE.First];
+				}
+				else
+				{
+					return Reject;
+				}
+			}
+
+			static constexpr uint32 ArraySize = PRINTABLE_RANGE.Width();
+			FFSAAction Action[ArraySize];
+		};
+
+		static constexpr FFSAState TheFSAStateArray[] =
+		{
+			// 0 Initial state
+			{
+				{ u8'/', { Next(1), Accept(u8'/') } },
+				{ u8'@', { Next(1), Accept(u8'@') } },
+				{ u8'(', { Next(1), Accept(u8'(') } },
+				{ u8')', { Next(1), Accept(u8')') } },
+				{ u8':', { Next(1), Accept(u8':') } },
+				{ ALPHA_OR_UNDERSCORE, { Next(2), Accept(IDENTIFIER_OR_LABEL) } },
+				{ NUMERIC, { Next(3), Accept(LABEL) } },
+			},
+			// 1 Terminal state; reject all further input
+			{
+			},
+			// 2 Identifier or label
+			{
+				{ ALNUM_OR_UNDERSCORE, { Next(2), Accept(IDENTIFIER_OR_LABEL) } },
+				{ { u8'-', u8'.' }, { Next(3), Accept(LABEL) } },
+				{ u8'\'', Next(4) },
+			},
+			// 3 Label
+			{
+				{ ALNUM_OR_UNDERSCORE, { Next(3), Accept(LABEL) } },
+				{ { u8'-', u8'.' }, { Next(3), Accept(LABEL) } },
+			},
+			// 4 Identifier with suffix string
+			{
+				{ PRINTABLE, Next(4) },
+				{ { u8'\\', u8'{', u8'}', u8'"' }, Reject },
+				{ u8'<', Next(5) },
+				{ u8'#', Next(6) },
+				{ u8'\'', { Next(1), Accept(IDENTIFIER) } },
+			},
+			// 5 Encountered '<' in identifier suffix string
+			{
+				{ PRINTABLE, Next(4) },
+				{ { u8'#', u8'\\', u8'{', u8'}', u8'"' }, Reject },
+				{ u8'<', Next(5) },
+				{ u8'\'', { Next(1), Accept(IDENTIFIER) } },
+			},
+			// 6 Encountered '#' in identifier suffix string
+			{
+				{ PRINTABLE, Next(4) },
+				{ { u8'>', u8'\\', u8'{', u8'}', u8'"' }, Reject },
+				{ u8'<', Next(5) },
+				{ u8'#', Next(6) },
+				{ u8'\'', { Next(1), Accept(IDENTIFIER) } },
+			},
+		};
+	} // namespace Internal
+
+	FScanResult FScanner::Next() noexcept
+	{
+		using namespace Internal;
+		if (Pos == Last)
+		{
+			return { END_OF_INPUT, int32(Pos - First) };
+		}
+		uint32 StateIndex = 0;
+		uint32 ResultCode = SCAN_FAILED;
+		const UTF8CHAR *ReadPos = Pos, *AcceptPos = Pos;
+		while (ReadPos != Last)
+		{
+			const FFSAAction Action = TheFSAStateArray[StateIndex][*ReadPos++];
+			if (Action.Reject) break;
+			if (Action.Accept)
+			{
+				ResultCode = Action.Result;
+				AcceptPos = ReadPos;
+			}
+			StateIndex = Action.Next;
+		}
+		if (ResultCode == SCAN_FAILED)
+		{
+			return { SCAN_FAILED, int32(Pos - First), { Pos, int32(ReadPos - Pos) } };
+		}
+		else
+		{
+			FScanResult Result = { ResultCode, int32(Pos - First), { Pos, int32(AcceptPos - Pos) } };
+			Pos = AcceptPos;
+			return Result;
+		}
+	}
+
+	void FScanner::PutBack(FScanResult PreviousResult) noexcept
+	{
+		if (const UTF8CHAR* ResetPos = PreviousResult.Token.GetData();
+			First <= ResetPos && ResetPos < Pos)
+		{
+			Pos = ResetPos;
+		}
+	}
+} // namespace Lex
+
+namespace Parse
+{
+	struct FPath;
+	struct FSubpathElement
+	{
+		FPath* RefPath;
+		FUtf8StringView Identifier;
+		FSubpathElement* Next;
+	};
+
+	struct FDomainElement
+	{
+		FUtf8StringView User;
+		FUtf8StringView Domain;
+		FSubpathElement* Next;
+	};
+
+	struct FPath
+	{
+		FDomainElement* Domain;
+	};
+
+	struct FParseError
+	{
+		const FUtf8StringView Message;
+	};
+
+	template<typename T UE_REQUIRES(!TIsConstructible<T, FParseError>::Value)>
+	class TExpected
+	{
+	public:
+		template<typename... Args UE_REQUIRES(TIsConstructible<T, Args...>::Value)>
+		TExpected(Args&&... ActualParams) : Storage { TInPlaceType<T>(), Forward<Args>(ActualParams)... } {}
+		TExpected(const FParseError& E) : Storage { TInPlaceType<FParseError>(), E } {}
+		TExpected(FParseError&& E) : Storage { TInPlaceType<FParseError>(), MoveTemp(E) } {}
+
+		explicit operator bool() const { return Storage.template IsType<T>(); }
+		bool IsError() const { return Storage.template IsType<FParseError>(); }
+
+		T& Get() & { return Storage.template Get<T>(); }
+		T&& Get() && { return MoveTemp(Storage.template Get<T>()); }
+		const T& Get() const& { return Storage.template Get<T>(); }
+		const T&& Get() const&& { return MoveTemp(Storage.template Get<T>()); }
+
+		FParseError& GetError() & { return Storage.template Get<FParseError>(); }
+		FParseError&& GetError() && { return MoveTemp(Storage.template Get<FParseError>()); }
+		const FParseError& GetError() const& { return Storage.template Get<FParseError>(); }
+		const FParseError&& GetError() const&& { return MoveTemp(Storage.template Get<FParseError>()); }
+
+	private:
+		TVariant<T, FParseError> Storage;
+	};
+
+	class FPagedAllocator
+	{
+		static constexpr uint32 DefaultPageSize = 16384;
+	public:
+		FPagedAllocator() : FPagedAllocator { DefaultPageSize } {};
+		FPagedAllocator(uint32 PageSize) : PageSize { PageSize } {}
+		template<int32 ExternalSize>
+		FPagedAllocator(char (&ExternalStorage)[ExternalSize])
+			: FPagedAllocator { DefaultPageSize, ExternalStorage }
+		{
+		}
+		template<int32 ExternalSize>
+		FPagedAllocator(uint32 PageSize, char(&ExternalStorage)[ExternalSize])
+			: PageSize { PageSize }
+			, CurrentPage { ExternalStorage, ExternalStorage + ExternalSize, ExternalStorage }
+		{
+		}
+
+		FPagedAllocator(const FPagedAllocator&) = delete;
+		FPagedAllocator(FPagedAllocator&&) = default;
+		FPagedAllocator& operator =(const FPagedAllocator&) = delete;
+		FPagedAllocator& operator =(FPagedAllocator&&) = default;
+
+		void* Allocate(uint32 Size, uint32 Align);
+
+		template<typename T, typename... ArgsT UE_REQUIRES(TIsConstructible<T, ArgsT...>::Value && std::is_trivially_destructible_v<T>)>
+		T* New(ArgsT&&... Args)
+		{
+			void* Mem = Allocate(sizeof(T), alignof(T));
+			return Mem ? ::new (Mem) T(Forward<ArgsT>(Args)...) : nullptr;
+		}
+
+		template<typename T UE_REQUIRES(TIsConstructible<typename TRemoveReference<T>::Type, T>::Value && std::is_trivially_destructible_v<T>)>
+		typename TRemoveReference<T>::Type* Emplace(T&& Obj)
+		{
+			return this->New<typename TRemoveReference<T>::Type>(Forward<T>(Obj));
+		}
+
+		template<typename CharT>
+		TStringView<CharT> CopyString(TStringView<CharT> View)
+		{
+			if (CharT* Buffer = (CharT*)Allocate(View.Len() * sizeof(CharT) + sizeof(CharT), alignof(CharT)))
+			{
+				FMemory::Memcpy(Buffer, View.GetData(), View.Len() * sizeof(CharT));
+				Buffer[View.Len()] = CharT{};
+				return { Buffer, View.Len() };
+			}
+			return {};
+		}
+
+	private:
+		uint32 PageSize = DefaultPageSize;
+
+		struct FFreeDeleter
+		{
+			void operator ()(void* Ptr) const
+			{
+				FMemory::Free(Ptr);
+			}
+		};
+		TArray<TUniquePtr<void, FFreeDeleter>> UsedPages;
+
+		struct
+		{
+			char* Begin;
+			char* End;
+			char* Current;
+		} CurrentPage {};
+	};
+
+	template<int32 BufferSize>
+	class FPagedAllocatorWithBuffer : public FPagedAllocator
+	{
+	public:
+		FPagedAllocatorWithBuffer() : FPagedAllocator { Buffer } {}
+		FPagedAllocatorWithBuffer(uint32 PageSize) : FPagedAllocator { PageSize, Buffer } {}
+
+		FPagedAllocatorWithBuffer(const FPagedAllocatorWithBuffer&) = delete;
+		FPagedAllocatorWithBuffer(FPagedAllocatorWithBuffer&&) = delete;
+		void operator =(const FPagedAllocatorWithBuffer&) = delete;
+		void operator =(FPagedAllocatorWithBuffer&&) = delete;
+
+	private:
+		alignas(std::max_align_t) char Buffer[BufferSize] {};
+	};
+
+	class FParser
+	{
+	public:
+		TExpected<FPath*> ParsePath(FUtf8StringView PathString);
+
+	private:
+		TExpected<FPath*> ParsePath(Lex::FScanner& Scanner);
+		TExpected<FPath*> ParsePathRef(Lex::FScanner& Scanner);
+		TExpected<FDomainElement*> ParseDomain(Lex::FScanner& Scanner);
+		TExpected<FSubpathElement*> ParseSubpath(Lex::FScanner& Scanner);
+
+		FPath* MakePath(FDomainElement* Domain);
+		FDomainElement* MakeDomain(FUtf8StringView User, FUtf8StringView Domain, FSubpathElement* Next);
+		FSubpathElement* MakeSubpath(FPath* RefPath, FUtf8StringView Identifier, FSubpathElement* Next);
+
+		FParseError ExpectationFailed(uint32 Expected, const Lex::FScanResult& Received);
+
+		// 256B of internal storage should be enough for total path depths up to about 7 levels before touching heap
+		FPagedAllocatorWithBuffer<256> Storage { 4096 };
+	};
+
+	void* FPagedAllocator::Allocate(uint32 Size, uint32 Alignment)
+	{
+		if (Size + Alignment > PageSize)
+		{
+			return nullptr;
+		}
+		char *Mem = Align(CurrentPage.Current, Alignment), *End = Mem + Size;
+		if (CurrentPage.End < End)
+		{
+			CurrentPage.Begin = static_cast<char*>(UsedPages.Emplace_GetRef(FMemory::Malloc(PageSize)).Get());
+			CurrentPage.End = CurrentPage.Begin + PageSize;
+			CurrentPage.Current = CurrentPage.Begin;
+			Mem = Align(CurrentPage.Current, Alignment);
+			End = Mem + Size;
+			check(End <= CurrentPage.End);
+		}
+		CurrentPage.Current = End;
+		return Mem;
+	}
+
+	TExpected<FPath*> FParser::ParsePath(FUtf8StringView PathString)
+	{
+		Lex::FScanner Scanner { PathString };
+		return ParsePath(Scanner);
+	}
+
+	TExpected<FPath*> FParser::ParsePath(Lex::FScanner& Scanner)
+	{
+		if (TExpected<FPath*> PathRef = ParsePathRef(Scanner))
+		{
+			switch (Lex::FScanResult R1 = Scanner.Next(); R1.Code)
+			{
+			case Lex::END_OF_INPUT:
+				return PathRef;
+			default:
+				Scanner.PutBack(R1);
+				return ExpectationFailed(Lex::END_OF_INPUT, R1);
+			}
+		}
+		else
+		{
+			return MoveTemp(PathRef).GetError();
+		}
+	}
+
+	TExpected<FPath*> FParser::ParsePathRef(Lex::FScanner& Scanner)
+	{
+		switch (Lex::FScanResult R1 = Scanner.Next(); R1.Code)
+		{
+		case u8'/':
+			if (TExpected<FDomainElement*> Domain = ParseDomain(Scanner))
+			{
+				return MakePath(Domain.Get());
+			}
+			else
+			{
+				return MoveTemp(Domain).GetError();
+			}
+		default:
+			Scanner.PutBack(R1);
+			return ExpectationFailed(u8'/', R1);
+		}
+	}
+
+	TExpected<FDomainElement*> FParser::ParseDomain(Lex::FScanner& Scanner)
+	{
+		switch (Lex::FScanResult R1 = Scanner.Next(); R1.Code)
+		{
+		case Lex::LABEL:
+		case Lex::IDENTIFIER_OR_LABEL:
+			switch (Lex::FScanResult R2 = Scanner.Next(); R2.Code)
+			{
+			case u8'/':
+				if (TExpected<FSubpathElement*> Subpath = ParseSubpath(Scanner))
+				{
+					return MakeDomain({}, R1.Token, Subpath.Get());
+				}
+				else
+				{
+					return MoveTemp(Subpath).GetError();
+				}
+			case u8'@':
+				switch (Lex::FScanResult R3 = Scanner.Next(); R3.Code)
+				{
+				case Lex::LABEL:
+				case Lex::IDENTIFIER_OR_LABEL:
+					switch (Lex::FScanResult R4 = Scanner.Next(); R4.Code)
+					{
+					case u8'/':
+						if (TExpected<FSubpathElement*> Subpath = ParseSubpath(Scanner))
+						{
+							return MakeDomain(R1.Token, R3.Token, Subpath.Get());
+						}
+						else
+						{
+							return MoveTemp(Subpath).GetError();
+						}
+					default:
+						Scanner.PutBack(R4);
+						return MakeDomain(R1.Token, R3.Token, nullptr);
+					}
+				default:
+					Scanner.PutBack(R3);
+					return ExpectationFailed(Lex::LABEL, R3);
+				}
+			default:
+				Scanner.PutBack(R2);
+				return MakeDomain({}, R1.Token, nullptr);
+			}
+		default:
+			Scanner.PutBack(R1);
+			return nullptr;
+		}
+	}
+
+	TExpected<FSubpathElement*> FParser::ParseSubpath(Lex::FScanner& Scanner)
+	{
+		switch (Lex::FScanResult R1 = Scanner.Next(); R1.Code)
+		{
+		case u8'(':
+			if (TExpected<FPath*> RefPath = ParsePathRef(Scanner))
+			{
+				if (RefPath.Get()->Domain)
+				{
+					switch (Lex::FScanResult R2 = Scanner.Next(); R2.Code)
+					{
+					case u8':':
+						switch (Lex::FScanResult R3 = Scanner.Next(); R3.Code)
+						{
+						case u8')':
+							switch (Lex::FScanResult R4 = Scanner.Next(); R4.Code)
+							{
+							case Lex::IDENTIFIER:
+							case Lex::IDENTIFIER_OR_LABEL:
+								switch (Lex::FScanResult R5 = Scanner.Next(); R5.Code)
+								{
+								case u8'/':
+									if (TExpected<FSubpathElement*> Subpath = ParseSubpath(Scanner))
+									{
+										return MakeSubpath(RefPath.Get(), R4.Token, Subpath.Get());
+									}
+									else
+									{
+										return MoveTemp(Subpath).GetError();
+									}
+								default:
+									Scanner.PutBack(R5);
+									return MakeSubpath(RefPath.Get(), R4.Token, nullptr);
+								}
+							default:
+								Scanner.PutBack(R4);
+								return ExpectationFailed(Lex::IDENTIFIER, R4);
+							}
+						default:
+							Scanner.PutBack(R3);
+							return ExpectationFailed(u8')', R3);
+						}
+					default:
+						Scanner.PutBack(R2);
+						return ExpectationFailed(u8':', R2);
+					}
+				}
+				else
+				{
+					return FParseError { u8R"~(Reference path "(/:)" is illegal)~" };
+				}
+			}
+			else
+			{
+				return MoveTemp(RefPath).GetError();
+			}
+		case Lex::IDENTIFIER:
+		case Lex::IDENTIFIER_OR_LABEL:
+			switch (Lex::FScanResult R2 = Scanner.Next(); R2.Code)
+			{
+			case u8'/':
+				if (TExpected<FSubpathElement*> Subpath = ParseSubpath(Scanner))
+				{
+					return MakeSubpath(nullptr, R1.Token, Subpath.Get());
+				}
+				else
+				{
+					return MoveTemp(Subpath).GetError();
+				}
+			default:
+				Scanner.PutBack(R2);
+				return MakeSubpath(nullptr, R1.Token, nullptr);
+			}
+		default:
+			Scanner.PutBack(R1);
+			return ExpectationFailed(Lex::IDENTIFIER, R1);
+		}
+	}
+
+	FPath* FParser::MakePath(FDomainElement* Domain)
+	{
+		return Storage.Emplace(FPath { Domain });
+	}
+
+	FDomainElement* FParser::MakeDomain(FUtf8StringView User, FUtf8StringView Domain, FSubpathElement* Next)
+	{
+		return Storage.Emplace(FDomainElement { User, Domain, Next });
+	}
+
+	FSubpathElement* FParser::MakeSubpath(FPath* RefPath, FUtf8StringView Identifier, FSubpathElement* Next)
+	{
+		return Storage.Emplace(FSubpathElement { RefPath, Identifier, Next });
+	}
+
+	FParseError FParser::ExpectationFailed(uint32 Expected, const Lex::FScanResult& Received)
+	{
+		TUtf8StringBuilder<256> Builder;
+		Builder.Appendf(u8"At position %d: ", Received.Pos);
+		if (Received.Code == Lex::SCAN_FAILED)
+		{
+			Builder.Append(u8"unrecognized token prefix ");
+			Builder.Append(Received.Token);
+		}
+		else
+		{
+			Builder.Append(u8"expected ");
+			switch (Expected)
+			{
+			case Lex::IDENTIFIER:
+				Builder.Append(u8"identifier");
+				break;
+			case Lex::LABEL:
+				Builder.Append(u8"label");
+				break;
+			case Lex::IDENTIFIER_OR_LABEL:
+				Builder.Append(u8"identifier or label");
+				break;
+			case Lex::END_OF_INPUT:
+				Builder.Append(u8"end of input");
+				break;
+			default:
+				Builder.AppendChar(UTF8CHAR(Expected));
+				break;
+			}
+			Builder.Append(u8"; received ");
+			switch (Received.Code)
+			{
+			case Lex::IDENTIFIER:
+				Builder.Append(u8"identifier ");
+				Builder.Append(Received.Token);
+				break;
+			case Lex::LABEL:
+				Builder.Append(u8"label ");
+				Builder.Append(Received.Token);
+				break;
+			case Lex::IDENTIFIER_OR_LABEL:
+				Builder.Append(u8"identifier or label ");
+				Builder.Append(Received.Token);
+				break;
+			case Lex::END_OF_INPUT:
+				Builder.Append(u8"end of input");
+				break;
+			default:
+				Builder.AppendChar(UTF8CHAR(Received.Code));
+				break;
+			}
+		}
+		return FParseError { Storage.CopyString(Builder.ToView()) };
+	}
+} // namespace Parse
+
+static inline uint32& IncrChecked(uint32& RefCount)
+{
+	++RefCount;
+	check(RefCount != 0);
+	return RefCount;
+}
+
+class FPathStringTable
+{
+public:
+	[[nodiscard]]
+	FUtf8StringView AddRef(FUtf8StringView String)
+	{
+		const auto Hash = FKeyFuncs::GetKeyHash(String);
+		FSetElementId Id = Map.FindIdByHash(Hash, String);
+		if (!Id.IsValidId())
+		{
+			Map.EmplaceByHash(Hash, String, 0);
+			Id = Map.FindIdByHash(Hash, String);
+			check(Id.IsValidId());
+		}
+		auto& [OwnedString, RefCount] = Map.Get(Id);
+		IncrChecked(RefCount);
+		return OwnedString;
+	}
+
+	void Release(FUtf8StringView String)
+	{
+		const auto Hash = FKeyFuncs::GetKeyHash(String);
+		if (FSetElementId Id = Map.FindIdByHash(Hash, String); Id.IsValidId())
+		{
+			if (auto& [K, RefCount] = Map.Get(Id); --RefCount == 0)
+			{
+				Map.Remove(Id);
+			}
+		}
+	}
+
+private:
+	struct FKeyFuncs : TDefaultMapKeyFuncs<FUtf8String, uint32, false>
+	{
+		[[nodiscard]] static bool Matches(FUtf8StringView A, FUtf8StringView B)
+		{
+			return A.Equals(B, ESearchCase::CaseSensitive);
+		}
+
+		[[nodiscard]] static uint32 GetKeyHash(FUtf8StringView Key)
+		{
+			return UE::HashStringFNV1a32(Key);
+		}
+	};
+	TMap<FUtf8String, uint32, FDefaultSetAllocator, FKeyFuncs> Map;
+};
+
+class FVersePathTable
+{
+public:
+	FVersePathTable()
+	{
+		FPathRecord& GlobalRootRecord = FindOrAddRecord(InvalidVersePathHandle, InvalidVersePathHandle, u8"");
+		check(GlobalRootRecord.Handle == GlobalVersePathRootHandle);
+		++GlobalRootRecord.RefCount;
+	}
+
+	[[nodiscard]]
+	FWeakVersePath AddRef(FUtf8StringView Path)
+	{
+		Parse::FParser Parser;
+		if (Parse::TExpected<Parse::FPath*> Parsed = Parser.ParsePath(Path))
+		{
+			FWriteScopeLock WriteLock(Lock);
+			FPathRecord& Record = FindOrAddRecord(Parsed.Get());
+			IncrChecked(Record.RefCount);
+			return Record.Handle;
+		}
+		else
+		{
+			UE_LOGFMT(LogVersePathTable, Log, "While parsing Verse path {Path}:", Path);
+			UE_LOGFMT(LogVersePathTable, Log, "Error: {Error}", Parsed.GetError().Message);
+		}
+		return InvalidVersePathHandle;
+	}
+
+	[[nodiscard]]
+	FWeakVersePath AddRef(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	{
+		if (Parent && CheckElementFormat(Parent, TerminalElement)
+			&& (Parent != GlobalVersePathRootHandle || !Nested)
+			&& Nested != GlobalVersePathRootHandle)
+		{
+			FWriteScopeLock WriteLock(Lock);
+			if (const FPathRecord* ParentRecord = GetRecord(Parent);
+				ParentRecord && (!Nested || GetRecord(Nested)))
+			{
+				FUtf8StringView ElementID = TerminalElement;
+				TUtf8StringBuilder<128> Canonicalized;
+				if (!ParentRecord->Parent)
+				{
+					ToLower(Canonicalized, TerminalElement);
+					ElementID = Canonicalized.ToView();
+				}
+				FPathRecord& Record = FindOrAddRecord(Parent, Nested, ElementID);
+				IncrChecked(Record.RefCount);
+				return Record.Handle;
+			}
+		}
+		return InvalidVersePathHandle;
+	}
+
+	[[nodiscard]]
+	FWeakVersePath AddRef(FWeakVersePath Handle)
+	{
+		if (Handle)
+		{
+			FWriteScopeLock WriteLock(Lock);
+			if (FPathRecord* Record = GetRecord(Handle))
+			{
+				IncrChecked(Record->RefCount);
+				return Record->Handle;
+			}
+		}
+		return InvalidVersePathHandle;
+	}
+
+	void Release(FWeakVersePath Handle)
+	{
+		if (Handle)
+		{
+			FWriteScopeLock WriteLock(Lock);
+			ReleaseInternal(Handle);
+		}
+	}
+
+	[[nodiscard]]
+	FUtf8String ToString(FWeakVersePath Handle) const
+	{
+		FUtf8String Result;
+		if (Handle)
+		{
+			FReadScopeLock ReadLock(Lock);
+			if (const FPathRecord* Record = GetRecord(Handle))
+			{
+				const int32 Length = Record->Length;
+				TArray<UTF8CHAR>& Data = Result.GetCharArray();
+				Data.SetNumUninitialized(Length + 1); // +1 for null terminator
+				TExternalStringBuilder<UTF8CHAR> Builder(Data.GetData(), Length);
+				ToStringInternal(*Record, Builder);
+				check(Builder.Len() == Length);
+				Data[Length] = u8'\0';
+			}
+		}
+		return Result;
+	}
+
+	FUtf8StringBuilderBase& ToString(FWeakVersePath Handle, FUtf8StringBuilderBase& Builder) const
+	{
+		if (Handle)
+		{
+			FReadScopeLock ReadLock(Lock);
+			if (const FPathRecord* Record = GetRecord(Handle))
+			{
+				return ToStringInternal(*Record, Builder);
+			}
+		}
+		return Builder;
+	}
+
+	[[nodiscard]]
+	FWeakVersePath GetParent(FWeakVersePath Handle) const
+	{
+		if (Handle)
+		{
+			FReadScopeLock ReadLock(Lock);
+			if (const FPathRecord* Record = GetRecord(Handle))
+			{
+				return Record->Parent;
+			}
+		}
+		return InvalidVersePathHandle;
+	}
+
+	[[nodiscard]]
+	FWeakVersePath GetNested(FWeakVersePath Handle) const
+	{
+		if (Handle)
+		{
+			FReadScopeLock ReadLock(Lock);
+			if (const FPathRecord* Record = GetRecord(Handle))
+			{
+				return Record->Nested;
+			}
+		}
+		return InvalidVersePathHandle;
+	}
+
+private:
+	struct FPathRecord
+	{
+		FWeakVersePath Handle = InvalidVersePathHandle;
+		uint32 RefCount = 0;
+		uint32 Hash = 0;
+		int32 Length = 0;
+		FWeakVersePath Parent = InvalidVersePathHandle;
+		FWeakVersePath Nested = InvalidVersePathHandle;
+		FUtf8StringView TerminalElement {};
+	};
+
+	static bool CheckElementFormat(FWeakVersePath Parent, FUtf8StringView ElementID)
+	{
+		Lex::FScanner Scanner { ElementID };
+		// We should check Parent's Parent to see if it's a root, but we need to hold the lock to do that, so do this instead
+		if (Parent == GlobalVersePathRootHandle)
+		{
+			// Top-level element
+			switch (Scanner.Next().Code)
+			{
+			case Lex::LABEL:
+			case Lex::IDENTIFIER_OR_LABEL:
+				switch (Scanner.Next().Code)
+				{
+				case u8'@':
+					switch (Scanner.Next().Code)
+					{
+					case Lex::LABEL:
+					case Lex::IDENTIFIER_OR_LABEL:
+						return Scanner.Next().Code == Lex::END_OF_INPUT;
+					default:
+						return false;
+					}
+				case Lex::END_OF_INPUT:
+					return true;
+				default:
+					return false;
+				}
+			default:
+				return false;
+			}
+		}
+		else
+		{
+			// Other elements
+			switch (Scanner.Next().Code)
+			{
+			case Lex::IDENTIFIER:
+			case Lex::IDENTIFIER_OR_LABEL:
+				return Scanner.Next().Code == Lex::END_OF_INPUT;
+			default:
+				return false;
+			}
+		}
+	}
+
+	static TStringBuilderBase<UTF8CHAR>& ToLower(TStringBuilderBase<UTF8CHAR>& Builder, FUtf8StringView View)
+	{
+		Algo::Transform(View, AppendChars(Builder), TChar<UTF8CHAR>::ToLower);
+		return Builder;
+	}
+
+	[[nodiscard]]
+	FPathRecord& AllocateRecord()
+	{
+		FWeakVersePath Handle;
+		if (FreeList.IsEmpty())
+		{
+			Handle = { uint32(PathTable.Num()), 0 };
+			FPathRecord& Record = PathTable.Emplace_GetRef();
+			Record.Handle = Handle;
+			return Record;
+		}
+		else
+		{
+			Handle = FreeList.Last();
+			FreeList.Pop();
+			FPathRecord& Record = PathTable[Handle.Index];
+			Record.Handle = Handle;
+			return Record;
+		}
+	}
+
+	FPathRecord& FindOrAddRecord(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	{
+		FPathRecord *ParentRecord = GetRecord(Parent), *NestedRecord = GetRecord(Nested);
+		uint32 Hash = 0;
+		if (ParentRecord)
+		{
+			Hash = HashCombineFast(Hash, ParentRecord->Hash);
+		}
+		if (NestedRecord)
+		{
+			Hash = HashCombineFast(Hash, NestedRecord->Hash);
+		}
+		Hash = HashCombineFast(Hash, UE::HashStringFNV1a32(TerminalElement));
+
+		for (auto Iterator = PathMap.CreateConstKeyIterator(Hash); Iterator; ++Iterator)
+		{
+			if (FPathRecord* Record = GetRecord(Iterator.Value()))
+			{
+				if (Record->Parent == Parent &&
+					Record->Nested == Nested &&
+					Record->TerminalElement.Equals(TerminalElement, ESearchCase::CaseSensitive))
+				{
+					return *Record;
+				}
+			}
+		}
+
+		FPathRecord& Record = AllocateRecord();
+		Record.RefCount = 0;
+		Record.Hash = Hash;
+		Record.Length = TerminalElement.Len() + (Parent ? 0 : 1); // +1 for root elements' terminal "/" (special case)
+		Record.Parent = Parent;
+		Record.Nested = Nested;
+		Record.TerminalElement = StringTable.AddRef(TerminalElement);
+		if (ParentRecord)
+		{
+			IncrChecked(ParentRecord->RefCount);
+			Record.Length += ParentRecord->Length
+				+ (ParentRecord->Parent ? 1 : 0); // +1 for interstitial "/" unless parent is a root element which already ends with "/" (special case)
+		}
+		if (NestedRecord)
+		{
+			IncrChecked(NestedRecord->RefCount);
+			Record.Length += NestedRecord->Length + 3; // +3 for enclosing "(...:)"
+		}
+		PathMap.Add(Hash, Record.Handle);
+		return Record;
+	}
+
+	[[nodiscard]]
+	FPathRecord& FindOrAddRecord(const Parse::FPath* Root)
+	{
+		if (Root->Domain)
+		{
+			TUtf8StringBuilder<128> DomainString;
+			if (Root->Domain->User.IsEmpty())
+			{
+				ToLower(DomainString, Root->Domain->Domain);
+			}
+			else
+			{
+				FUtf8StringView DomainView { Root->Domain->User.GetData(), int32(Root->Domain->Domain.GetData() - Root->Domain->User.GetData()) + Root->Domain->Domain.Len() };
+				ToLower(DomainString, DomainView);
+			}
+			FPathRecord* TerminalRecord = &FindOrAddRecord(GlobalVersePathRootHandle, InvalidVersePathHandle, DomainString.ToView());
+			FWeakVersePath Parent = TerminalRecord->Handle;
+			for (const Parse::FSubpathElement* Element = Root->Domain->Next; Element; Element = Element->Next)
+			{
+				FWeakVersePath Nested = InvalidVersePathHandle;
+				if (Element->RefPath)
+				{
+					Nested = FindOrAddRecord(Element->RefPath).Handle;
+				}
+				TerminalRecord = &FindOrAddRecord(Parent, Nested, Element->Identifier);
+				Parent = TerminalRecord->Handle;
+			}
+			return *TerminalRecord;
+		}
+		else
+		{
+			return *GetRecord(GlobalVersePathRootHandle);
+		}
+	}
+
+	void ReleaseInternal(FWeakVersePath Handle)
+	{
+		if (FPathRecord* Record = GetRecord(Handle))
+		{
+			if (--Record->RefCount == 0)
+			{
+				check(Record->Handle != GlobalVersePathRootHandle);
+				PathMap.RemoveSingle(Record->Hash, Record->Handle);
+
+				FPathRecord Tmp {};
+				Swap(*Record, Tmp);
+				FreeList.Add({ Tmp.Handle.Index, Tmp.Handle.Generation + 1 });
+				StringTable.Release(Tmp.TerminalElement);
+				ReleaseInternal(Tmp.Parent);
+				ReleaseInternal(Tmp.Nested);
+			}
+		}
+	}
+
+	FUtf8StringBuilderBase& ToStringInternal(const FPathRecord& Record, FUtf8StringBuilderBase& Builder) const
+	{
+		ToStringRecursive(Record, Builder);
+		if (!Record.Parent)
+		{
+			// Special case for root path "/" which ends with '/'
+			Builder.AppendChar(u8'/');
+		}
+		return Builder;
+	}
+
+	FUtf8StringBuilderBase& ToStringRecursive(const FPathRecord& Record, FUtf8StringBuilderBase& Builder) const
+	{
+		const FPathRecord* const Parent = GetRecord(Record.Parent);
+		const FPathRecord* const Nested = GetRecord(Record.Nested);
+		check(!Record.Parent || Parent);
+		check(!Record.Nested || Nested);
+		if (Parent)
+		{
+			ToStringRecursive(*Parent, Builder);
+			Builder.AppendChar(u8'/');
+		}
+		if (Nested)
+		{
+			Builder.AppendChar(u8'(');
+			ToStringInternal(*Nested, Builder);
+			Builder.Append(u8":)");
+		}
+		Builder.Append(Record.TerminalElement);
+		return Builder;
+	}
+
+	[[nodiscard]]
+	FPathRecord* GetRecord(FWeakVersePath Handle)
+	{
+		if (Handle.Index < uint32(PathTable.Num()))
+		{
+			if (FPathRecord& Record = PathTable[Handle.Index]; Handle == Record.Handle)
+			{
+				return &Record;
+			}
+		}
+		return nullptr;
+	}
+
+	[[nodiscard]]
+	const FPathRecord* GetRecord(FWeakVersePath Handle) const
+	{
+		if (Handle.Index < uint32(PathTable.Num()))
+		{
+			if (const FPathRecord& Record = PathTable[Handle.Index]; Handle == Record.Handle)
+			{
+				return &Record;
+			}
+		}
+		return nullptr;
+	}
+
+	FPathStringTable StringTable;
+	TPagedArray<FPathRecord> PathTable;
+	TPagedArray<FWeakVersePath> FreeList;
+	TMultiMap<uint32, FWeakVersePath> PathMap;
+
+	mutable FRWLock Lock;
+};
+
+static FVersePathTable& GetGlobalVersePathTable()
+{
+	static FVersePathTable PathTable;
+	return PathTable;
+}
+
+template<typename CharT>
+static TUtf8StringBuilder<256> ConvertToUTF8(TStringView<CharT> View)
+{
+	return TUtf8StringBuilder<256> { InPlace, View };
+}
+}
+
+namespace UE::Core
+{
+FUtf8String FWeakVersePath::ToString() const
+{
+	return GetGlobalVersePathTable().ToString(*this);
+}
+
+FUtf8StringBuilderBase& FWeakVersePath::ToString(FUtf8StringBuilderBase& Builder) const
+{
+	return GetGlobalVersePathTable().ToString(*this, Builder);
+}
+
+FWeakVersePath FWeakVersePath::GetParent() const
+{
+	return GetGlobalVersePathTable().GetParent(*this);
+}
+
+FWeakVersePath FWeakVersePath::GetNested() const
+{
+	return GetGlobalVersePathTable().GetNested(*this);
+}
+
+FStrongVersePath::FStrongVersePath(FWeakVersePath Weak)
+	: Handle(GetGlobalVersePathTable().AddRef(Weak))
+{
+}
+
+FStrongVersePath::FStrongVersePath(FUtf8StringView Path)
+	: Handle(GetGlobalVersePathTable().AddRef(Path))
+{
+}
+
+FStrongVersePath::FStrongVersePath(FWideStringView Path)
+	: FStrongVersePath(ConvertToUTF8(Path).ToView())
+{
+}
+
+FStrongVersePath::FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
+	: Handle(GetGlobalVersePathTable().AddRef(Parent, Nested, TerminalElement))
+{
+}
+
+FStrongVersePath::FStrongVersePath(const FStrongVersePath& Other)
+	: FStrongVersePath(Other.Handle)
+{
+}
+
+FStrongVersePath& FStrongVersePath::operator =(const FStrongVersePath& Other)
+{
+	if (Handle != Other.Handle)
+	{
+		Reset(GetGlobalVersePathTable().AddRef(Other.Handle));
+	}
+	return *this;
+}
+
+void FStrongVersePath::Reset(FWeakVersePath H)
+{
+	Swap(Handle, H);
+	GetGlobalVersePathTable().Release(H);
+}
+}

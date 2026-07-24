@@ -1,0 +1,279 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+// Experimental - DO NOT USE
+
+#include "Containers/Utf8String.h"
+#include "Containers/StringView.h"
+#include "CoreTypes.h"
+#include "Logging/LogMacros.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogVersePathTable, Log, All);
+
+namespace UE::Core
+{
+/**
+ * A weak path handle that does not hold a reference to the path record and may become stale.
+ */
+struct FWeakVersePath
+{
+	explicit constexpr operator bool() const noexcept
+	{
+		return Index != InvalidIndex;
+	}
+
+	[[nodiscard]]
+	friend constexpr bool operator ==(FWeakVersePath, FWeakVersePath) noexcept = default;
+
+	[[nodiscard]]
+	friend uint32 GetTypeHash(FWeakVersePath Handle) noexcept
+	{
+		return HashCombineFast(Handle.Index, Handle.Generation);
+	}
+
+	/**
+	 * Constructs and returns the string representation of the path.
+	 * 
+	 * @return An empty string if the path handle is invalid or stale; otherwise, the string representation of the path.
+	 */
+	[[nodiscard]]
+	FUtf8String ToString() const;
+
+	/**
+	 * Appends the string representation of the path to the provided Builder.
+	 * Does nothing if the path handle is invalid or stale.
+	 * 
+	 * @param Builder: The StringBuilder to which the string representation of the path is appended
+	 * @return Builder, the reference to the StringBuilder that was passed in
+	 */
+	FUtf8StringBuilderBase& ToString(FUtf8StringBuilderBase& Builder) const;
+
+	/**
+	 * Returns a handle to the parent ("up one level") of the path.
+	 * Returns an invalid handle if the path handle is invalid or stale or is a handle to the global root path "/".
+	 * 
+	 * Examples:
+	 *   "/verse.org/A/B" -> "/verse.org/A"
+	 *   "/verse.org/A"   -> "/verse.org"
+	 *   "/verse.org"     -> "/"
+	 *   "/"              -> <invalid handle>
+	 */
+	[[nodiscard]]
+	FWeakVersePath GetParent() const;
+
+	/**
+	 * Returns a handle to the terminal path element's nested (referenced) path if applicable.
+	 * Returns an invalid handle if the path handle is invalid or stale or if the path has no terminal nested (referenced) path.
+	 * 
+	 * Examples:
+	 *   "/example.com/(/verse.org/A:)B" -> "/verse.org/A"
+	 *   "/example.com/B"                -> <invalid handle>
+	 */
+	[[nodiscard]]
+	FWeakVersePath GetNested() const;
+
+	static constexpr uint32 InvalidIndex = ~uint32(0);
+	uint32 Index;
+	uint32 Generation;
+};
+
+inline constexpr FWeakVersePath InvalidVersePathHandle { FWeakVersePath::InvalidIndex };
+inline constexpr FWeakVersePath GlobalVersePathRootHandle { 0 }; // "/"
+
+/*
+ * A strong path handle that holds a reference to the path record and cannot become stale except by undefined behavior.
+ */
+class FStrongVersePath
+{
+public:
+	/**
+	 * Constructs an invalid handle.
+	 */
+	constexpr FStrongVersePath() noexcept = default;
+
+	/**
+	 * Constructs a strong path handle by acquiring a reference to the path record indicated by Weak.
+	 * Constructs an invalid handle if Weak is invalid or stale.
+	 * 
+	 * @param Weak: A weak handle to a path
+	 */
+	explicit FStrongVersePath(FWeakVersePath Weak);
+
+	/**
+	 * Constructs a handle referencing indicated path.
+	 * Constructs an invalid handle unless Path is a valid string representation of a Verse path.
+	 * 
+	 * @param Path: A UTF-8 string representation of a Verse path
+	 */
+	explicit FStrongVersePath(FUtf8StringView Path);
+
+	/**
+	 * Converts Path to UTF-8, then delegates to the FUtf8StringView constructor.
+	 * 
+	 * @param Path: A wide character string representation of a Verse path
+	 * @see FStrongVersePath(FUtf8StringView)
+	 */
+	explicit FStrongVersePath(FWideStringView Path);
+
+	/**
+	 * Constructs a handle referencing a direct child path of Parent, with the indicated terminal nested (referenced) path (if
+	 * any) and identifier.
+	 * Constructs an invalid handle if Parent is an invalid handle, or if Parent or Nested is stale, or if TerminalElement is not a valid identifier,
+	 * or if Parent is GlobalVersePathRootHandle and Nested is a valid handle, or if Nested is GlobalVersePathRootHandle.
+	 * 
+	 * Examples:
+	 *   FStrongVersePath(GlobalVersePathRootHandle, InvalidVersePathHandle, u8"verse.org") -> "/verse.org"
+	 *   FStrongVersePath(FStrongVersePath(u8"/example.com"), FStrongVersePath(u8"/verse.org/A"), u8"B") -> "/example.com/(/verse.org/A:)B"
+	 * 
+	 * @param Parent: A handle to the direct parent of the constructed path.
+	 *   Parent may not be an invalid handle; use GlobalVersePathRootHandle as the parent to construct top-level paths, e.g., "/verse.org".
+	 * @param Nested: A handle to the nested (referenced) path, if any.
+	 *   Nested may be an invalid handle, in which case the resulting path will have no terminal nested (referenced) path.
+	 * @param TerminalElement: A string representation of the terminal element identifier.
+	 */
+	explicit FStrongVersePath(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement);
+
+	/**
+	 * Constructs a strong path handle by acquiring an additional reference to the path referenced by Other.
+	 * Constructs an invalid handle if Other is invalid.
+	 */
+	FStrongVersePath(const FStrongVersePath& Other);
+
+	/**
+	 * Constructs a strong path handle by assuming control of the reference belonging to Other, if any. Other becomes an invalid handle.
+	 * Constructs an invalid handle if Other is invalid.
+	 */
+	FStrongVersePath(FStrongVersePath&& Other)
+		: Handle(Other.Release())
+	{
+	}
+
+	/**
+	 * Destroys a strong handle by releasing the held path reference, if any.
+	 */
+	~FStrongVersePath()
+	{
+		Reset();
+	}
+
+	/**
+	 * Acquires an additional reference to the path referenced by Other, if any, and releases the previously held reference, if any.
+	 */
+	FStrongVersePath& operator =(const FStrongVersePath& Other);
+
+	/**
+	 * Assumes control of the reference belonging to Other, if any, and releases the previously held reference, if any.
+	 * Other becomes an invalid handle.
+	 */
+	FStrongVersePath& operator =(FStrongVersePath&& Other)
+	{
+		Reset(Other.Release());
+		return *this;
+	}
+
+	explicit constexpr operator bool() const noexcept
+	{
+		return static_cast<bool>(Handle);
+	}
+
+	[[nodiscard]]
+	friend constexpr bool operator ==(const FStrongVersePath&, const FStrongVersePath&) noexcept = default;
+
+	[[nodiscard]]
+	friend uint32 GetTypeHash(const FStrongVersePath& Path) noexcept
+	{
+		return GetTypeHash(Path.Handle);
+	}
+
+	[[nodiscard]]
+	constexpr FWeakVersePath ToWeak() const noexcept
+	{
+		return Handle;
+	}
+	
+	constexpr operator FWeakVersePath() const noexcept
+	{
+		return ToWeak();
+	}
+
+	/**
+	 * Releases the held reference, if any, and becomes an invalid handle.
+	 */
+	void Reset()
+	{
+		Reset(InvalidVersePathHandle);
+	}
+
+	/*
+	 * Constructs and returns the string representation of the path.
+	 *
+	 * @return An empty string if the path handle is invalid; otherwise, the string representation of the path.
+	 */
+	[[nodiscard]]
+	FUtf8String ToString() const
+	{
+		return Handle.ToString();
+	}
+	
+	/*
+	 * Appends the string representation of the path to the provided Builder.
+	 * Does nothing if the path handle is invalid.
+	 *
+	 * @param Builder: The StringBuilder to which the string representation of the path is appended
+	 * @return Builder, the reference to the StringBuilder that was passed in
+	 */
+	FUtf8StringBuilderBase& ToString(FUtf8StringBuilderBase& Builder) const
+	{
+		return Handle.ToString(Builder);
+	}
+
+	/*
+	 * Returns a handle to the parent ("up one level") of the path.
+	 * Returns an invalid handle if the path handle is invalid or is a handle to the global root path "/".
+	 *
+	 * Examples:
+	 *   "/verse.org/A/B" -> "/verse.org/A"
+	 *   "/verse.org/A"   -> "/verse.org"
+	 *   "/verse.org"     -> "/"
+	 *   "/"              -> <invalid handle>
+	 *
+	 * Note that the resulting weak handle to the parent will remain fresh at least as long as a strong handle reference to
+	 * the child exists. This applies recursively: all weak ancestor handles reachable from a strong descendent handle will
+	 * remain fresh at least as long as a strong descendent handle reference exists.
+	 */
+	[[nodiscard]]
+	FWeakVersePath GetParent() const
+	{
+		return Handle.GetParent();
+	}
+
+	/**
+	 * Returns a handle to the terminal path element's nested (referenced) path if applicable.
+	 * Returns an invalid handle if the path handle is invalid or if the path has no terminal nested (referenced) path.
+	 *
+	 * Examples:
+	 *   "/example.com/(/verse.org/A:)B" -> "/verse.org/A"
+	 *   "/example.com/B"                -> <invalid handle>
+	 * 
+	 * Note that the resulting weak handle to the nested path will remain fresh at least as long as a strong handle reference
+	 * to the nesting path exists.
+	 */
+	[[nodiscard]]
+	FWeakVersePath GetNested() const
+	{
+		return Handle.GetNested();
+	}
+
+private:
+	constexpr FWeakVersePath Release() noexcept
+	{
+		FWeakVersePath Tmp = Handle;
+		Handle = InvalidVersePathHandle;
+		return Tmp;
+	}
+
+	void Reset(FWeakVersePath H);
+
+	FWeakVersePath Handle = InvalidVersePathHandle;
+};
+}
