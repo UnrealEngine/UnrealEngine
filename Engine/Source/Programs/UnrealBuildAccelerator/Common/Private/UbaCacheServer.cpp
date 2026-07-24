@@ -910,10 +910,12 @@ namespace uba
 		return true;
 	}
 
-	void CacheServer::ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys)
+	void CacheServer::ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys, u32 validTableSize)
 	{
 		auto releaseOffset = [&](u32 casKeyOffset)
 			{
+				if (u64(casKeyOffset) + sizeof(CasKey) >= validTableSize) // corrupt offset; resolving it would read outside the table and no valid ref can exist for it
+					return;
 				CasKey casKey = GetNormalizedCasKey(bucket, casKeyOffset);
 				if (m_storage.ReleaseCacheRef(casKey))
 					outZeroRefKeys.push_back(casKey);
@@ -1041,7 +1043,7 @@ namespace uba
 			if (secondsSinceCreation > m_expirationTimeSeconds)
 				idleLastUseTimeLimit = GetSecondsAsFileTime(secondsSinceCreation - m_expirationTimeSeconds);
 		}
-		if (!wasForced && !forceAllSteps && !foundDeletedCasKey
+		if (!wasForced && !forceAllSteps && !foundDeletedCasKey && bucket.offsetsScrubbed
 			&& !addsSinceMaintenance && !overwrittenSinceMaintenance && !bucket.hasDeletedEntries
 			&& (!idleLastUseTimeLimit || (bucket.oldestUsedTime && bucket.oldestUsedTime >= idleLastUseTimeLimit))
 			&& (!m_bucketCasTableMaxSize || bucket.m_casKeyTable.GetSize() < m_bucketCasTableMaxSize))
@@ -1057,6 +1059,7 @@ namespace uba
 		Atomic<u64> overflowedEntryCount = 0;
 		Atomic<u64> missingOutputEntryCount = 0;
 		Atomic<u64> strippedInputRefCount = 0;
+		Atomic<u64> corruptEntryCount = 0;
 		Atomic<u64> deletedCasCount = 0;
 
 		Atomic<u64> activeDropCount = 0;
@@ -1145,11 +1148,55 @@ namespace uba
 			bucket.totalEntryCount = 0;
 			bucket.totalEntrySize = 0;
 
-			m_server.ParallelFor<100>(workerCountToUse, entryLists, [&, localZeroRefKeys = Vector<CasKey>(), keptOffsets = Vector<u32>()](const WorkContext&, auto& li) mutable
+			m_server.ParallelFor<100>(workerCountToUse, entryLists, [&, localZeroRefKeys = Vector<CasKey>(), keptOffsets = Vector<u32>(), knownTableSize = deletedOffsetsCapacity](const WorkContext&, auto& li) mutable
 			{
 				UBA_TRACK_WORK_SCOPE("TraverseEntry");
+
+				// Offsets must resolve inside the caskey table. Concurrent stores append past the size captured at
+				// pass start, so re-read the current size once before declaring an offset corrupt
+				auto validOffset = [&](u64 offset)
+					{
+						if (offset + 1 + sizeof(CasKey) <= knownTableSize)
+							return true;
+						knownTableSize = bucket.m_casKeyTable.GetSize();
+						return offset + 1 + sizeof(CasKey) <= knownTableSize;
+					};
+
 				CacheEntries& entries = *li->entries;
 				SCOPED_WRITE_LOCK(entries.lock, entriesLock); // same lock as fetch/store; keeps the pass safe on buckets in active use
+
+				// Entries with offsets outside the tables were written by historical bugs (compaction while a store was
+				// in flight); they make clients spin forever fetching table data the server can never provide. Shared
+				// offsets are validated once; entries whose ranges point into corrupt shared data are dropped below
+				u64 sharedSize = entries.sharedInputCasKeyOffsets.size();
+				bool sharedCorrupt = false;
+				{
+					BinaryReader sharedReader(entries.sharedInputCasKeyOffsets);
+					u64 offset;
+					while (sharedReader.GetLeft())
+						if (!sharedReader.TryRead7BitEncoded(offset) || !validOffset(offset))
+						{
+							sharedCorrupt = true;
+							break;
+						}
+				}
+				auto entryOffsetsValid = [&](const CacheEntry& entry)
+					{
+						BinaryReader rangesReader(entry.sharedInputCasKeyOffsetRanges);
+						u64 begin, end;
+						while (rangesReader.GetLeft())
+							if (!rangesReader.TryRead7BitEncoded(begin) || !rangesReader.TryRead7BitEncoded(end) || begin > end || end > sharedSize)
+								return false;
+						for (const Vector<u8>* offsets : { &entry.extraInputCasKeyOffsets, &entry.outputCasKeyOffsets, &entry.inputCasRefs })
+						{
+							BinaryReader r(*offsets);
+							u64 offset;
+							while (r.GetLeft())
+								if (!r.TryRead7BitEncoded(offset) || !validOffset(offset))
+									return false;
+						}
+						return true;
+					};
 
 				// There is currently no idea keeping more than 256kb worth of entries per lookup key (because that is what fetch max returns).. so let's wipe out
 				// all the entries that overflow that number
@@ -1168,8 +1215,16 @@ namespace uba
 					bool deleteEntry = false;
 					u64 neededSize = entries.GetEntrySize(entry, CacheNetworkVersion, false);
 
+					// Drop entries with offsets outside the tables (see comment above); checked first so the
+					// bounded release below is used instead of resolving garbage offsets
+					if (sharedCorrupt || !entryOffsetsValid(entry))
+					{
+						deleteEntry = true;
+						++corruptEntryCount;
+					}
+
 					// Check if this entry is outside capacity of network message
-					if (neededSize > capacityLeft)
+					if (!deleteEntry && neededSize > capacityLeft)
 					{
 						deleteEntry = true;
 						capacityLeft = 0;
@@ -1232,7 +1287,7 @@ namespace uba
 
 					if (deleteEntry)
 					{
-						ReleaseCacheEntryRefs(bucket, entry, localZeroRefKeys);
+						ReleaseCacheEntryRefs(bucket, entry, localZeroRefKeys, knownTableSize); // all valid offsets are below knownTableSize; corrupt ones must not be resolved
 						if (i->id == entries.primaryId)
 							entries.primaryId = ~0u;
 						bucket.hasDeletedEntries = true;
@@ -1301,6 +1356,23 @@ namespace uba
 			}
 			if (!exclusive)
 				break;
+
+			#if UBA_DEBUG
+			{
+				// Exclusive implies zero registered clients, and a deferred store keeps its client registered until
+				// published or disconnected. A deferred entry seen here means the registration invariant broke and
+				// compaction below would leave the entry's offsets pointing into the pre-compaction tables
+				SCOPED_FUTEX(m_connectionsLock, connectionsLock);
+				for (auto& kv : m_connections)
+				{
+					auto findIt = kv.second.storeBuckets.find(bucket.m_id);
+					if (findIt == kv.second.storeBuckets.end())
+						continue;
+					SCOPED_FUTEX(findIt->second.deferredCacheEntryLookupLock, deferredLock);
+					UBA_ASSERTF(findIt->second.deferredCacheEntryLookup.empty(), TC("Bucket %u went exclusive while client %u has %llu deferred store(s) pending"), bucket.index, kv.first, u64(findIt->second.deferredCacheEntryLookup.size()));
+				}
+			}
+			#endif
 
 			if (!keysToErase.empty())
 			{
@@ -1442,6 +1514,8 @@ namespace uba
 				context.memoryBlock.Init(m_maintenanceReserveSize, nullptr, false);
 		}
 
+		bucket.offsetsScrubbed = true;
+
 		if (exclusive && allowSave && bucket.needsSave && !bucket.m_cacheEntryLookup.empty())
 		{
 			Vector<u8> temp;
@@ -1461,6 +1535,9 @@ namespace uba
 
 		if (u64 stripped = strippedInputRefCount.load())
 			m_logger.Detail(TC("    Bucket %u stripped %s input cas refs pointing at force-deleted cas"), bucket.index, CountToText(stripped).str);
+
+		if (u64 corrupt = corruptEntryCount.load())
+			m_logger.Warning(TC("    Bucket %u deleted %s cache entries with offsets outside the tables (written by historical bugs; caused clients to spin fetching table data)"), bucket.index, CountToText(corrupt).str);
 
 		u64 longestUnused = bucket.oldestUsedTime ? GetFileTimeAsTime(now - (m_creationTime + bucket.oldestUsedTime)) : 0;
 		u64 oldestTime = bucketOldest ? GetFileTimeAsTime(now - (m_creationTime + bucketOldest)) : 0;
@@ -1629,9 +1706,16 @@ namespace uba
 		{
 			// Normal operation. Buckets going from connections to zero with changes are prioritized and queued
 			// directly in OnDisconnected; the sweep spreads everything else out (broadcast consumption, expiry,
-			// live passes on busy buckets) by queueing at most one bucket per poll, round-robin by bucket index
-			Bucket* sweepCandidate = nullptr;
-			u32 sweepCandidateDistance = ~0u;
+			// live passes on busy buckets) by queueing a few buckets per poll, round-robin by bucket index.
+			// While a force-deleted broadcast is pending the budget is raised - those runs are mostly cheap
+			// early-outs and entries pointing at deleted cas serve failed fetches until consumed
+			u32 sweepBudget = 1;
+			{
+				SCOPED_FUTEX(m_forceDeletedCasLock, lock);
+				if (!m_forceDeletedCas.empty())
+					sweepBudget = 8;
+			}
+			Vector<std::pair<u32, Bucket*>> sweepCandidates; // round-robin distance, bucket
 			SCOPED_FUTEX(m_bucketsLock, bucketsLock);
 			for (auto& kv : m_buckets)
 			{
@@ -1644,19 +1728,23 @@ namespace uba
 				if (!canRun)
 				{
 					// Bucket in use (clients hold their bucket registration for the whole session even when idle in it).
-					// The lock-free delete pass can run anyway, paced by the interval; compaction waits for an idle moment
-					u64 lastMaintenance = bucket.lastMaintenanceTime;
-					u64 secondsSinceMaintenance = lastMaintenance ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastMaintenance)) : ~0ull;
-					canRun = secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds;
+					// The lock-free delete pass can run anyway. A pending force-deleted broadcast is consumed right away
+					// (a busy bucket lagging would hold the trim of the shared list hostage); other live-pass work
+					// (expiry, adds) is paced by the interval. Compaction always waits for an idle moment
+					SCOPED_FUTEX(m_forceDeletedCasLock, lock);
+					canRun = bucket.forceDeletedCursor < m_forceDeletedCas.size();
+					lock.Leave();
+					if (!canRun)
+					{
+						u64 lastMaintenance = bucket.lastMaintenanceTime;
+						u64 secondsSinceMaintenance = lastMaintenance ? GetFileTimeAsSeconds(nowFileTime - (m_creationTime + lastMaintenance)) : ~0ull;
+						canRun = secondsSinceMaintenance > m_bucketMaintenanceIntervalSeconds;
+					}
 				}
 				if (canRun)
 				{
 					u32 distance = bucket.index - m_lastSweepBucketIndex - 1; // u32 wrap makes this round-robin
-					if (distance < sweepCandidateDistance)
-					{
-						sweepCandidate = &bucket;
-						sweepCandidateDistance = distance;
-					}
+					sweepCandidates.push_back({distance, &bucket});
 					continue;
 				}
 				// Overflowing bucket that never reaches zero clients would starve; kick its clients so maintenance can run
@@ -1673,12 +1761,19 @@ namespace uba
 						m_server.DisconnectClient(clientId, TC("Kicked by bucket maintenance"));
 				}
 			}
-			if (sweepCandidate)
+			if (!sweepCandidates.empty())
 			{
-				m_lastSweepBucketIndex = sweepCandidate->index;
-				QueueBucketMaintenance(*sweepCandidate);
+				std::sort(sweepCandidates.begin(), sweepCandidates.end(), [](auto& a, auto& b) { return a.first < b.first; });
+				u32 count = Min(sweepBudget, u32(sweepCandidates.size()));
+				for (u32 i = 0; i != count; ++i)
+				{
+					m_lastSweepBucketIndex = sweepCandidates[i].second->index;
+					QueueBucketMaintenance(*sweepCandidates[i].second);
+				}
 			}
-			// Trim the force-deleted list once every bucket has consumed it (still under m_bucketsLock; same lock order as BucketNeedsMaintenance)
+			// Trim the consumed prefix of the force-deleted list (still under m_bucketsLock; same lock order as
+			// BucketNeedsMaintenance). Under continuous eviction the list never becomes fully consumed - new waves
+			// keep appending - so trim whatever every bucket is already past and rebase the cursors
 			{
 				SCOPED_FUTEX(m_forceDeletedCasLock, lock);
 				if (!m_forceDeletedCas.empty())
@@ -1691,6 +1786,12 @@ namespace uba
 						for (auto& kv : m_buckets)
 							kv.second.forceDeletedCursor = 0;
 						m_forceDeletedCas.clear();
+					}
+					else if (minCursor > 0)
+					{
+						m_forceDeletedCas.erase(m_forceDeletedCas.begin(), m_forceDeletedCas.begin() + minCursor);
+						for (auto& kv : m_buckets)
+							kv.second.forceDeletedCursor -= minCursor;
 					}
 				}
 			}
@@ -3163,6 +3264,22 @@ namespace uba
 		}
 		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u,\"rpcCount\":%llu,\"workerStalls\":%llu,\"workerStallDepth\":%u,\"workerStallDepthPeak\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount(), (unsigned long long)m_server.GetMessageCount(), (unsigned long long)m_server.GetWorkerStallCount(), m_server.GetWorkerStallDepth(), m_server.GetWorkerStallDepthPeak());
 
+		AppendJson(out, ",\"rpcTypes\":[");
+		bool firstRpcType = true;
+		m_server.TraverseMessageTypeCounts([&](const StringView& name, u64 count)
+			{
+				char nameUtf8[128];
+				StringBuffer<128> nameBuf;
+				nameBuf.Append(name);
+				if (!nameBuf.Parse(nameUtf8, sizeof(nameUtf8)))
+					nameUtf8[0] = 0;
+				AppendJson(out, "%s{\"n\":\"", firstRpcType ? "" : ",");
+				AppendJsonEscaped(out, nameUtf8);
+				AppendJson(out, "\",\"c\":%llu}", (unsigned long long)count);
+				firstRpcType = false;
+			});
+		AppendJson(out, "]");
+
 		if (u64 validationTime = m_lastCasValidationTime)
 			AppendJson(out, ",\"casValidation\":{\"agoMs\":%llu,\"durationMs\":%llu,\"bad\":%llu,\"total\":%llu}",
 				(unsigned long long)TimeToMs(now - validationTime), (unsigned long long)m_lastCasValidationDurationMs.load(), (unsigned long long)m_lastCasValidationBad.load(), (unsigned long long)m_lastCasValidationTotal.load());
@@ -3784,14 +3901,29 @@ namespace uba
 		return true;
 	}
 
+	// haveSize > size cannot come from a well-behaved client (tables never shrink while a client is connected).
+	// haveSize == size means the client caught up yet still asks for more: it holds a cache entry referencing
+	// offsets this table never had (historical corruption). Both make old clients retry forever on an empty
+	// response, so fail the message (which disconnects the client)
+	bool CacheServer::CheckFetchTableRequest(Bucket& bucket, u32 clientId, u32 haveSize, u32 size, const tchar* tableName)
+	{
+		if (haveSize < size)
+			return true;
+		if (haveSize == size && !size)
+			return true; // fresh bucket; nothing to send but nothing corrupt either
+		m_server.SetClientDisconnectReason(clientId, TC("Fetched table offsets outside server table"));
+		return m_logger.Warning(TC("Client %u requested %s table data past end (%u/%u) in bucket %u. Corrupt cache entry reference; disconnecting client"), clientId, tableName, haveSize, size, bucket.index);
+	}
+
 	bool CacheServer::HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId)
 	{
 		Bucket& bucket = GetBucket(reader, TC("FetchPathTable"));
 		u32 haveSize = reader.ReadU32();
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_pathTable.GetSize();
+		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("path")))
+			return false;
 		writer.WriteU32(size);
-		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_pathTable.GetMemory() + haveSize, toSend);
 		return true;
@@ -3803,7 +3935,8 @@ namespace uba
 		u32 haveSize = reader.ReadU32();
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_pathTable.GetSize();
-		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
+		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("path")))
+			return false;
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_pathTable.GetMemory() + haveSize, toSend);
 		return true;
@@ -3816,7 +3949,8 @@ namespace uba
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_casKeyTable.GetSize();
 		writer.WriteU32(size);
-		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
+		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("caskey")))
+			return false;
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
 		return true;
@@ -3828,7 +3962,8 @@ namespace uba
 		u32 haveSize = reader.ReadU32();
 		RegisterBucketUse(bucket, clientId, haveSize);
 		u32 size = bucket.m_casKeyTable.GetSize();
-		haveSize = Min(haveSize, size); // wire-input hardening; no legitimate client can send this (tables only compact when the bucket has zero clients and a disconnected client never resumes)
+		if (!CheckFetchTableRequest(bucket, clientId, haveSize, size, TC("caskey")))
+			return false;
 		u32 toSend = Min(u32(writer.GetCapacityLeft()), size - haveSize);
 		writer.WriteBytes(bucket.m_casKeyTable.GetMemory() + haveSize, toSend);
 		return true;

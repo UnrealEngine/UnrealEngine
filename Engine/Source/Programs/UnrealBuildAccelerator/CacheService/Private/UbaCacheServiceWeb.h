@@ -109,6 +109,12 @@ R"UBAHTML(<h2>Throughput</h2>
   <canvas id="hitchart"></canvas>
 </div>
 
+<h2>RPC breakdown</h2>
+<table id="rpctable">
+  <thead><tr><th title="Message type as handled by the server">Message</th><th class="num" title="Messages handled since boot">Count</th><th class="num" title="Rate since previous poll">Per second</th></tr></thead>
+  <tbody></tbody>
+</table>
+
 <h2>Clients <select id="histcount" class="act" title="How many rows to show. Active clients are always shown; remaining rows fill up with the most recently disconnected"><option value="0">Active only</option><option value="10" selected>Last 10</option><option value="50">Last 50</option><option value="100">Last 100</option><option value="200">Last 200</option></select> <select id="clientsrate" class="act" title="Refresh rate"><option value="1000">1s</option><option value="2000" selected>2s</option><option value="5000">5s</option><option value="10000">10s</option></select> <button id="clientsbulk" class="act" style="display:none">Disconnect/Remove selected</button></h2>
 <table id="clientstable">
   <thead><tr>
@@ -289,6 +295,19 @@ function render(s) {
     while (history.length && history[0].t < nowT - WINDOW_MS) history.shift(); // prune by time, not count
     if (history.length > MAX_SAMPLES) history.shift();
   }
+  if (s.rpcTypes) {
+    const dtRpc = prev && prev.rpcTypes ? (s.serverTimeMs - prev.serverTimeMs) / 1000 : 0;
+    const prevCounts = {};
+    if (prev && prev.rpcTypes) for (const t of prev.rpcTypes) prevCounts[t.n] = t.c;
+    const tbody = $('rpctable').querySelector('tbody');
+    tbody.innerHTML = '';
+    for (const t of s.rpcTypes.slice().sort((a, b) => b.c - a.c)) {
+      const tr = document.createElement('tr');
+      const rate = dtRpc > 0 && prevCounts[t.n] !== undefined ? Math.max(0, (t.c - prevCounts[t.n]) / dtRpc) : 0;
+      appendCells(tr, [['', t.n], ['num', fmtCount(t.c)], ['num', fmtCount(Math.round(rate))]]);
+      tbody.appendChild(tr);
+    }
+  }
   prev = s;
   $('sentrate').textContent = fmtBytes(sentRate) + '/s' + (s.peakSendBytesPerS ? ', peak ' + fmtBytes(s.peakSendBytesPerS) + '/s' : '');
   $('recvrate').textContent = fmtBytes(recvRate) + '/s' + (s.peakRecvBytesPerS ? ', peak ' + fmtBytes(s.peakRecvBytesPerS) + '/s' : '');
@@ -320,7 +339,8 @@ function render(s) {
   drawChart();
   drawHitChart();
 }
-
+)UBAHTML"
+R"UBAHTML(
 function action(url, confirmMsg) {
   if (confirmMsg && !confirm(confirmMsg)) return;
   fetch(url).then(() => { pollClients(); pollBuckets(); pollMaintenance(); });

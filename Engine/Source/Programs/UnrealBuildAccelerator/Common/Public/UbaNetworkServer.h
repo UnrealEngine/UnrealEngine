@@ -124,6 +124,7 @@ namespace uba
 		void DisconnectClient(u32 clientId, const tchar* reason = TC("Disconnected by server"));
 		void SetClientDisconnectReason(u32 clientId, const tchar* reason); // literals only; first set wins
 		u64 GetMessageCount() { return m_messageCount; }
+		void TraverseMessageTypeCounts(const Function<void(const StringView& name, u64 count)>& func); // visits nonzero per-message-type counts with their names
 		u64 GetWorkerStallCount() { return m_workerStallCount; }
 		u32 GetWorkerStallDepth() { return m_workerStallDepth; }
 		u32 GetWorkerStallDepthPeak() { return m_workerStallDepthPeak; }
@@ -170,7 +171,10 @@ namespace uba
 		bool m_allowNewClients = true;
 
 		struct WorkerRec { WorkerFunction func; TypeToNameFunction* toString = nullptr; };
-		WorkerRec m_workerFunctions[4];
+		static constexpr u32 MaxServiceCount = 4; // serviceId is 2 bits on the wire
+		static constexpr u32 MaxMessageTypeCount = 64; // messageType is 6 bits on the wire
+		WorkerRec m_workerFunctions[MaxServiceCount];
+		Atomic<u64> m_messageTypeCounts[MaxServiceCount][MaxMessageTypeCount]; // per-type message counts for the status page
 		OnConnectionFunction m_onConnectionFunction;
 		
 		struct OnDisconnectEntry { u8 id; OnDisconnectFunction function; };

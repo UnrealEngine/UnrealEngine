@@ -47,6 +47,7 @@ namespace uba
 		Atomic<bool> maintenanceQueued = false;
 		Atomic<bool> isRunningMaintenance = false;
 		Atomic<bool> forceMaintenance = false; // Requested from web; runs as soon as the bucket has zero active clients
+		Atomic<bool> offsetsScrubbed = false; // First maintenance per boot validates all entry offsets against the tables; keeps the no-op early-out from skipping the scrub
 		u64 forceDeletedCursor = 0; // Index into CacheServer::m_forceDeletedCas of first key not yet consumed by this bucket
 
 		struct MaintenanceContext;

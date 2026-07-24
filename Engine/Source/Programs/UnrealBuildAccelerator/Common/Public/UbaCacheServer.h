@@ -98,7 +98,7 @@ namespace uba
 		void RebuildBucketCasRefs(Bucket& bucket); // Parallel refcount rebuild after bucket deserialize
 		CasKey GetNormalizedCasKey(Bucket& bucket, u32 casKeyOffset);
 		bool AddCacheEntryRefs(Bucket& bucket, CacheEntries& cacheEntries, CacheEntry& entry, u32 clientId);
-		void ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys);
+		void ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys, u32 validTableSize = ~0u);
 		void QueueCasDrops(Vector<CasKey>& zeroRefKeys);
 		void AppendForceDeletedCas(const UnorderedSet<CasKey>& keys);
 		bool SaveBucket(Bucket& bucket, Vector<u8>& temp);
@@ -120,6 +120,7 @@ namespace uba
 		bool HandleMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool HandleStoreEntry(ConnectionBucket& bucket, BinaryReader& reader, BinaryWriter& writer, u32 clientVersion, u32 clientId);
 		bool HandleStoreEntryDone(const ConnectionInfo& connectionInfo, BinaryReader& reader);
+		bool CheckFetchTableRequest(Bucket& bucket, u32 clientId, u32 haveSize, u32 size, const tchar* tableName);
 		bool HandleFetchPathTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleFetchCasTable(BinaryReader& reader, BinaryWriter& writer, u32 clientId);
 		bool HandleFetchPathTable2(BinaryReader& reader, BinaryWriter& writer, u32 clientId);

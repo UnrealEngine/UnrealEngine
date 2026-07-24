@@ -1670,6 +1670,8 @@ namespace uba
 			return false;
 
 		table.EndCommit(data, written);
+		if (!written) // Server table is smaller than the requested offset; a cache entry references offsets the server can never provide. Fail (cache miss) instead of retrying forever
+			return m_logger.Warning(TC("Cache server returned no table data (have %u, requested %u, message type %u). Cache entry referenced offsets outside server table"), tableSize, requiredTableSize, messageType);
 		return true;
 	}
 

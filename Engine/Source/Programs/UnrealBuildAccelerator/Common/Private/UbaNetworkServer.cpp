@@ -708,10 +708,15 @@ namespace uba
 		auto& connection = *context.connection;
 		context.connection = nullptr;
 
-		WorkerRec& rec = server.m_workerFunctions[context.serviceId];
-		TrackWorkScope tws(server, rec.toString(context.messageType), ColorWork);
+		u8 serviceId = context.serviceId;
+		u8 messageType = context.messageType;
+
+		WorkerRec& rec = server.m_workerFunctions[serviceId];
+		TrackWorkScope tws(server, rec.toString(messageType), ColorWork);
 
 		++server.m_messageCount;
+		if (serviceId < MaxServiceCount && messageType < MaxMessageTypeCount)
+			++server.m_messageTypeCounts[serviceId][messageType];
 
 		CryptoKey cryptoKey = connection.m_cryptoKey;
 		if (cryptoKey)
@@ -739,7 +744,7 @@ namespace uba
 		u32 size;
 
 		MessageInfo mi;
-		mi.type = context.messageType;
+		mi.type = messageType;
 		mi.connectionId = connection.m_id;
 		mi.messageId = context.id;
 
@@ -747,7 +752,7 @@ namespace uba
 			//TrackHintScope ths(tws, TCV("HandleMessage"));
 			if (!rec.func)
 			{
-				server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+				server.m_logger.Error(TC("WORKER FUNCTION NOT FOUND. id: %u, serviceid: %u type: %s, client: %u"), context.id, serviceId, rec.toString(messageType).data, connection.m_client->id);
 				++server.m_messageErrorCount;
 				connection.SetDisconnectReason(TC("Unknown message type"));
 				connection.SetShouldDisconnect();
@@ -758,7 +763,7 @@ namespace uba
 				if (connection.SetShouldDisconnect())
 				{
 					#if UBA_DEBUG
-					server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, context.serviceId, rec.toString(context.messageType).data, connection.m_client->id);
+					server.m_logger.Error(TC("WORKER FUNCTION FAILED. id: %u, serviceid: %u type: %s, client: %u"), context.id, serviceId, rec.toString(messageType).data, connection.m_client->id);
 					#endif
 				}
 				++server.m_messageErrorCount;
@@ -1127,6 +1132,21 @@ namespace uba
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
 		UBA_ASSERT(m_connections.empty());
 		m_onConnectionFunction = {};
+	}
+
+	void NetworkServer::TraverseMessageTypeCounts(const Function<void(const StringView&, u64)>& func)
+	{
+		for (u32 s = 0; s != MaxServiceCount; ++s)
+		{
+			auto toString = m_workerFunctions[s].toString;
+			for (u32 t = 0; t != MaxMessageTypeCount; ++t)
+			{
+				u64 count = m_messageTypeCounts[s][t].load(std::memory_order_relaxed);
+				if (!count)
+					continue;
+				func(toString ? toString(u8(t)) : TCV("Unknown"), count);
+			}
+		}
 	}
 
 	void NetworkServer::RegisterOnClientDisconnected(u8 id, const OnDisconnectFunction& func)

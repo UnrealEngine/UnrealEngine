@@ -828,6 +828,25 @@ namespace uba
 			return sum;
 		}
 
+		bool WaitForTransferRefsReleased(u32 timeoutMs = 10000)
+		{
+			// Client disconnects are processed asynchronously server-side; connections hold transfer refs (CasEntry::refCount)
+			// until then, and eviction skips cas with live transfers. Wait before running maintenance that expects eviction
+			for (u32 waited = 0; waited < timeoutMs; waited += 10)
+			{
+				u64 transferRefs = 0;
+				{
+					SCOPED_READ_LOCK(storage->m_casLookupLock, lock);
+					for (auto& kv : storage->m_casLookup)
+						transferRefs += kv.second.refCount;
+				}
+				if (!transferRefs)
+					return true;
+				Sleep(10);
+			}
+			return false;
+		}
+
 		bool WaitForBucketMaintenance(u32 minRuns, u32 timeoutMs = 10000)
 		{
 			for (u32 waited = 0; waited < timeoutMs; waited += 100)
@@ -937,6 +956,46 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Cache, DisconnectReasonInHistory)
+	{
+		// Server-initiated disconnects must surface their reason in the clients json ("Message" column on the web page)
+		CacheTestServer ts(logger, testRootDir, 1363);
+		CHECK_TRUE(ts.valid);
+
+		StringBuffer<MaxPath> inputFile, outputFile;
+		CHECK_TRUE(CreateTestFile(inputFile, logger, ts.workingDir, TCV("Input.txt"), TCV("ReasonInput")));
+		CHECK_TRUE(CreateTestFile(outputFile, logger, ts.workingDir, TCV("Out.bin"), TCV("ReasonOutput")));
+
+		CacheTestClient tc(ts);
+		CHECK_TRUE(tc.connected);
+		CHECK_TRUE(tc.Store(TC("cmd1"), inputFile, outputFile));
+
+		u32 clientId = 0;
+		{
+			Vector<char> json;
+			ts.cacheServer->WriteClientsJson(json, 10);
+			json.push_back(0);
+			const char* idPos = strstr(json.data(), "\"id\":");
+			CHECK_TRUE(idPos != nullptr);
+			clientId = u32(strtoul(idPos + 5, nullptr, 10));
+		}
+
+		ts.cacheServer->DisconnectClient(clientId); // same path as the web page disconnect button
+
+		bool foundReason = false;
+		for (u32 waited = 0; waited < 10000 && !foundReason; waited += 100)
+		{
+			Vector<char> json;
+			ts.cacheServer->WriteClientsJson(json, 10);
+			json.push_back(0);
+			foundReason = strstr(json.data(), "\"message\":\"Disconnected from web page\"") != nullptr;
+			if (!foundReason)
+				Sleep(100);
+		}
+		CHECK_TRUE(foundReason);
+		return true;
+	}
+
 	UBA_TEST(Cache, RefCountCopyStep)
 	{
 		// Copy-step aliasing: a key can be an input of one entry and an output of another. The input only holds a ref
@@ -1034,7 +1093,9 @@ namespace uba
 			CHECK_TRUE(ts.CountReferencedCas() >= 1);
 		}
 
-		// Forced maintenance runs eviction, broadcasts the evicted keys and lets the bucket drop its entries
+		// Forced maintenance runs eviction, broadcasts the evicted keys and lets the bucket drop its entries.
+		// Eviction skips cas with live transfer refs, so the disconnect must be fully processed first
+		CHECK_TRUE(ts.WaitForTransferRefsReleased());
 		CHECK_TRUE(ts.cacheServer->RunMaintenance(true, true, []() { return false; }));
 
 		{

@@ -1393,6 +1393,9 @@ namespace uba
 		}
 		#endif
 
+		if (connection.shutdownCalled)
+			return false;
+
 		Socket socket = connection.socket;
 
 		u32 retryCount = 4;
