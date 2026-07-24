@@ -725,15 +725,19 @@ FIoFileBlockRequest* FPlatformIoDispatcherRequestMgr::GetFileBlockRequest(FIoBlo
 
 void FPlatformIoDispatcherRequestMgr::GetFileBlockRequests(FIoPlatformReadRequest& ReadRequest, FTempArray<FIoFileBlockRequest*>& OutRequests)
 {
-	for (FIoFileBlockLink* Link = &ReadRequest.ScatterGather.FileBlockLink; Link != nullptr; Link = Link->NextLink)
+	// TODO: implement for direct read as well
+	if (ReadRequest.IsScatterGather())
 	{
-		check(Link->FileBlockCount > 0);
-		for (uint32 Idx = 0; Idx < Link->FileBlockCount; ++Idx)
+		for (FIoFileBlockLink* Link = &ReadRequest.ScatterGather.FileBlockLink; Link != nullptr; Link = Link->NextLink)
 		{
-			const FIoBlockKey FileBlockKey = FIoBlockKey(ReadRequest.ScatterGather.FileId, Link->FileBlockIds[Idx]);
-			if (FIoFileBlockRequest* FileBlockRequest = FileBlockLookup.FindRef(FileBlockKey))
+			check(Link->FileBlockCount > 0);
+			for (uint32 Idx = 0; Idx < Link->FileBlockCount; ++Idx)
 			{
-				OutRequests.Add(FileBlockRequest);
+				const FIoBlockKey FileBlockKey = FIoBlockKey(ReadRequest.ScatterGather.FileId, Link->FileBlockIds[Idx]);
+				if (FIoFileBlockRequest* FileBlockRequest = FileBlockLookup.FindRef(FileBlockKey))
+				{
+					OutRequests.Add(FileBlockRequest);
+				}
 			}
 		}
 	}
