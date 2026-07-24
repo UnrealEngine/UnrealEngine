@@ -286,6 +286,7 @@ UE_STRING_CLASS& UE_STRING_CLASS::operator=(const ElementType* Other)
 	return *this;
 }
 
+//-V:UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC:501
 #define UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(FuncName, CharType, AllowShrinking) \
 	void UE_STRING_CLASS::FuncName(const CharType* OtherData, int32 OtherLen) \
 	{ \
