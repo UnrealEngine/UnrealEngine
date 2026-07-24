@@ -27,7 +27,7 @@ FThreadProvider::~FThreadProvider()
 
 void FThreadProvider::AddGameThread(uint32 Id)
 {
-	AddThread(Id, TEXT("GameThread"), TPri_Normal);
+	AddThread(Id, TEXT("GameThread"), TPri_Num);
 }
 
 void FThreadProvider::AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority)
@@ -48,10 +48,18 @@ void FThreadProvider::AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Pr
 	}
 	check(ThreadInfo != nullptr);
 
-	SetThreadNameInternal(*ThreadInfo, Name);
-	SetThreadPriorityInternal(*ThreadInfo, Priority);
+	if (Name != nullptr)
+	{
+		SetThreadNameInternal(*ThreadInfo, Name);
+	}
+
+	if (Priority != TPri_Num)
+	{
+		SetThreadPriorityInternal(*ThreadInfo, Priority);
+	}
 
 	SortThreads();
+
 	++ModCount;
 }
 
@@ -65,8 +73,8 @@ void FThreadProvider::SetThreadName(uint32 Id, const TCHAR* Name)
 	}
 
 	SetThreadNameInternal(*ThreadMap[Id], Name);
-
 	SortThreads();
+
 	++ModCount;
 }
 
@@ -119,8 +127,8 @@ void FThreadProvider::SetThreadGroup(uint32 Id, const TCHAR* GroupName)
 	}
 
 	SetThreadGroupInternal(*ThreadMap[Id], GroupName);
-
 	SortThreads();
+
 	++ModCount;
 }
 
@@ -130,25 +138,65 @@ void FThreadProvider::SetThreadGroupInternal(FThreadInfoInternal& Thread, const 
 	Thread.GroupSortOrder = GetGroupSortOrder(Thread.GroupName);
 }
 
-void FThreadProvider::SetThreadPriority(uint32 Id, EThreadPriority Priority)
+void FThreadProvider::SetThreadSystemId(uint32 Id, uint32 SystemId)
 {
 	Session.WriteAccessCheck();
 
-	if (!ThreadMap.Contains(Id))
+	FThreadInfoInternal* FoundThread = ThreadMap.FindRef(Id);
+	if (!FoundThread)
 	{
 		return;
 	}
 
-	SetThreadPriorityInternal(*ThreadMap[Id], Priority);
+	SetThreadSystemIdInternal(*FoundThread, SystemId);
 
+	++ModCount;
+}
+
+void FThreadProvider::SetThreadSystemIdInternal(FThreadInfoInternal& Thread, uint32 SystemId)
+{
+	Thread.SystemId = SystemId;
+}
+
+void FThreadProvider::SetThreadSortHint(uint32 Id, int32 SortHint)
+{
+	Session.WriteAccessCheck();
+
+	FThreadInfoInternal* FoundThread = ThreadMap.FindRef(Id);
+	if (!FoundThread)
+	{
+		return;
+	}
+
+	SetThreadSortHintInternal(*FoundThread, SortHint);
 	SortThreads();
+
+	++ModCount;
+}
+
+void FThreadProvider::SetThreadSortHintInternal(FThreadInfoInternal& Thread, int32 SortHint)
+{
+	Thread.SortHint = SortHint;
+}
+
+void FThreadProvider::SetThreadPriority(uint32 Id, EThreadPriority Priority)
+{
+	Session.WriteAccessCheck();
+
+	FThreadInfoInternal* FoundThread = ThreadMap.FindRef(Id);
+	if (!FoundThread)
+	{
+		return;
+	}
+
+	SetThreadPriorityInternal(*FoundThread, Priority);
+
 	++ModCount;
 }
 
 void FThreadProvider::SetThreadPriorityInternal(FThreadInfoInternal& Thread, EThreadPriority Priority)
 {
 	Thread.Priority = Priority;
-	Thread.PrioritySortOrder = GetPrioritySortOrder(Priority);
 }
 
 void FThreadProvider::EnumerateThreads(TFunctionRef<void(const FThreadInfo &)> Callback) const
@@ -159,6 +207,8 @@ void FThreadProvider::EnumerateThreads(TFunctionRef<void(const FThreadInfo &)> C
 	{
 		FThreadInfo ThreadInfo;
 		ThreadInfo.Id = Thread->Id;
+		ThreadInfo.SystemId = Thread->SystemId;
+		ThreadInfo.SortHint = Thread->SortHint;
 		ThreadInfo.Priority = Thread->Priority;
 		ThreadInfo.Name = Thread->Name;
 		ThreadInfo.GroupName = Thread->GroupName;
@@ -190,6 +240,30 @@ const TCHAR* FThreadProvider::GetThreadGroup(uint32 ThreadId) const
 	return (*FindIt)->GroupName;
 }
 
+uint32 FThreadProvider::GetThreadSystemId(uint32 ThreadId) const
+{
+	Session.ReadAccessCheck();
+
+	const FThreadInfoInternal* const* FindIt = ThreadMap.Find(ThreadId);
+	if (!FindIt)
+	{
+		return 0;
+	}
+	return (*FindIt)->SystemId;
+}
+
+int32 FThreadProvider::GetThreadSortHint(uint32 ThreadId) const
+{
+	Session.ReadAccessCheck();
+
+	const FThreadInfoInternal* const* FindIt = ThreadMap.Find(ThreadId);
+	if (!FindIt)
+	{
+		return INT_MAX;
+	}
+	return (*FindIt)->SortHint;
+}
+
 EThreadPriority FThreadProvider::GetThreadPriority(uint32 ThreadId) const
 {
 	Session.ReadAccessCheck();
@@ -197,7 +271,7 @@ EThreadPriority FThreadProvider::GetThreadPriority(uint32 ThreadId) const
 	const FThreadInfoInternal* const* FindIt = ThreadMap.Find(ThreadId);
 	if (!FindIt)
 	{
-		return TPri_Normal;
+		return TPri_Num;
 	}
 	return (*FindIt)->Priority;
 }
@@ -247,38 +321,15 @@ uint32 FThreadProvider::GetGroupSortOrder(const TCHAR* GroupName)
 	return SortedGroupsCount + FCrc::Strihash_DEPRECATED(GroupName);
 }
 
-int32 FThreadProvider::GetPrioritySortOrder(EThreadPriority ThreadPriority)
-{
-	switch (ThreadPriority)
-	{
-	case TPri_TimeCritical:
-		return 0;
-	case TPri_Highest:
-		return 1;
-	case TPri_AboveNormal:
-		return 2;
-	case TPri_Normal:
-		return 3;
-	case TPri_SlightlyBelowNormal:
-		return 4;
-	case TPri_BelowNormal:
-		return 5;
-	case TPri_Lowest:
-		return 6;
-	default:
-		return int32(ThreadPriority);
-	}
-}
-
 bool FThreadProvider::FThreadInfoInternal::operator<(const FThreadInfoInternal& Other) const
 {
 	if (GroupSortOrder == Other.GroupSortOrder)
 	{
-		if (PrioritySortOrder == Other.PrioritySortOrder)
+		if (SortHint == Other.SortHint)
 		{
 			return FCString::Strcmp(Name, Other.Name) < 0;
 		}
-		return PrioritySortOrder < Other.PrioritySortOrder;
+		return SortHint < Other.SortHint;
 	}
 	return GroupSortOrder < Other.GroupSortOrder;
 }

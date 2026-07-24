@@ -412,22 +412,28 @@ FCsvProfilerMinTraceAnalyzer::FThread& FCsvProfilerMinTraceAnalyzer::GetOrAddThr
 		// Register new thread with the Thread provider.
 		FAnalysisSessionEditScope _(Session);
 		FString ThreadName = "<UnknownThread>";
-		EThreadPriority ThreadPriority = TPri_Normal;
-		if (ThreadId == 2)
+		uint32 ThreadSystemId = 0;
+		int32 ThreadSortHint = INT_MAX;
+		EThreadPriority ThreadPriority = TPri_Num; // unknown priority
+		const IThreadProvider* ThreadProvider = EditableThreadProvider.GetReadProvider();
+		if (ThreadProvider)
+		{
+			ThreadName = ThreadProvider->GetThreadName(ThreadId);
+			ThreadSystemId = ThreadProvider->GetThreadSystemId(ThreadId);
+			ThreadSortHint = ThreadProvider->GetThreadSortHint(ThreadId);
+			ThreadPriority = ThreadProvider->GetThreadPriority(ThreadId);
+		}
+		else if (ThreadId == 2)
 		{
 			ThreadName = "GameThread";
-		}
-		else
-		{
-			const IThreadProvider* ThreadProvider = EditableThreadProvider.GetReadProvider();
-			if (ThreadProvider)
-			{
-				ThreadName = ThreadProvider->GetThreadName(ThreadId);
-				ThreadPriority = ThreadProvider->GetThreadPriority(ThreadId);
-			}
+			ThreadSystemId = 0;
+			ThreadSortHint = -1;
+			ThreadPriority = TPri_Num;
 		}
 		ThreadName += " (*)";
 		EditableThreadProvider.AddThread(CsvThreadId, *ThreadName, ThreadPriority);
+		EditableThreadProvider.SetThreadSystemId(CsvThreadId, ThreadSystemId);
+		EditableThreadProvider.SetThreadSortHint(CsvThreadId, ThreadSortHint);
 	}
 	return *Thread;
 }

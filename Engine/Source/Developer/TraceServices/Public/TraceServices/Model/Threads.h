@@ -13,8 +13,10 @@ namespace TraceServices
 
 struct FThreadInfo
 {
-	uint32 Id = 0;
-	EThreadPriority Priority = TPri_Normal;
+	uint32 Id = 0; // trace assigned thread id
+	uint32 SystemId = 0;
+	int32 SortHint = INT_MAX;
+	EThreadPriority Priority = TPri_Num; // unknown priority
 	const TCHAR* Name = nullptr;
 	const TCHAR* GroupName = nullptr;
 };
@@ -28,7 +30,9 @@ public:
 	virtual void EnumerateThreads(TFunctionRef<void(const FThreadInfo&)> Callback) const = 0;
 	virtual const TCHAR* GetThreadName(uint32 ThreadId) const = 0;
 	virtual const TCHAR* GetThreadGroup(uint32 ThreadId) const { return nullptr; }
-	virtual EThreadPriority GetThreadPriority(uint32 ThreadId) const { return TPri_Normal; }
+	virtual uint32 GetThreadSystemId(uint32 ThreadId) const { return 0; }
+	virtual int32 GetThreadSortHint(uint32 ThreadId) const { return INT_MAX; }
+	virtual EThreadPriority GetThreadPriority(uint32 ThreadId) const { return TPri_Num /* unknown priority */; }
 };
 
 /*
@@ -51,6 +55,8 @@ public:
 
 	virtual void SetThreadName(uint32 Id, const TCHAR* Name) {}
 	virtual void SetThreadGroup(uint32 Id, const TCHAR* GroupName) {}
+	virtual void SetThreadSystemId(uint32 Id, uint32 SystemId) {}
+	virtual void SetThreadSortHint(uint32 Id, int32 SortHint) {}
 	virtual void SetThreadPriority(uint32 Id, EThreadPriority Priority) {}
 
 	/*

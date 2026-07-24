@@ -23,6 +23,8 @@ public:
 	virtual void AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority) override;
 	virtual void SetThreadName(uint32 Id, const TCHAR* Name) override;
 	virtual void SetThreadGroup(uint32 Id, const TCHAR* GroupName) override;
+	virtual void SetThreadSystemId(uint32 Id, uint32 SystemId) override;
+	virtual void SetThreadSortHint(uint32 Id, int32 SortHint) override;
 	virtual void SetThreadPriority(uint32 Id, EThreadPriority Priority) override;
 	virtual const IThreadProvider* GetReadProvider() const  override { return this; }
 
@@ -33,28 +35,34 @@ public:
 	virtual void EnumerateThreads(TFunctionRef<void(const FThreadInfo&)> Callback) const override;
 	virtual const TCHAR* GetThreadName(uint32 ThreadId) const override;
 	virtual const TCHAR* GetThreadGroup(uint32 ThreadId) const override;
+	virtual uint32 GetThreadSystemId(uint32 ThreadId) const override;
+	virtual int32 GetThreadSortHint(uint32 ThreadId) const override;
 	virtual EThreadPriority GetThreadPriority(uint32 ThreadId) const override;
 
 private:
 	struct FThreadInfoInternal
 	{
 		uint32 Id = 0;
-		EThreadPriority Priority = TPri_Normal;
+		uint32 SystemId = 0;
+		int32 SortHint = INT_MAX;
+		EThreadPriority Priority = TPri_Num;
 		const TCHAR* Name = TEXT("UnnamedThread");
 		const TCHAR* GroupName = nullptr;
-		int32 PrioritySortOrder = INT_MAX;
 		uint32 GroupSortOrder = ~0u;
 		bool operator<(const FThreadInfoInternal& Other) const;
 	};
 
 	void SortThreads();
-	static int32 GetPrioritySortOrder(EThreadPriority ThreadPriority);
+
 	static uint32 GetGroupSortOrder(const TCHAR* GroupName);
 
 	void SetThreadNameInternal(FThreadInfoInternal& Thread, const TCHAR* Name);
 	void SetThreadGroupInternal(FThreadInfoInternal& Thread, const TCHAR* GroupName);
+	void SetThreadSystemIdInternal(FThreadInfoInternal& Thread, uint32 SystemId);
+	void SetThreadSortHintInternal(FThreadInfoInternal& Thread, int32 SortHint);
 	void SetThreadPriorityInternal(FThreadInfoInternal& Thread, EThreadPriority Priority);
 
+private:
 	IAnalysisSession& Session;
 	uint64 ModCount = 0;
 	TMap<uint32, FThreadInfoInternal*> ThreadMap;

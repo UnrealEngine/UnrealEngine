@@ -1195,9 +1195,11 @@ FCpuProfilerAnalyzer::FThreadState& FCpuProfilerAnalyzer::GetOrAddThreadState(ui
 		ThreadState->Timeline = &EditableTimingProfilerProvider.GetCpuThreadEditableTimeline(ThreadId);
 		ThreadStatesMap.Add(ThreadId, ThreadState);
 
+		constexpr EThreadPriority ThreadPriority = TPri_Num; // unknown priority
+
 		// Just in case the rest of Insight's reporting/analysis doesn't know about
 		// this thread, we'll explicitly add it. For fault tolerance.
-		EditableThreadProvider.AddThread(ThreadId, nullptr, TPri_Normal);
+		EditableThreadProvider.AddThread(ThreadId, nullptr, ThreadPriority);
 	}
 	return *ThreadState;
 }
