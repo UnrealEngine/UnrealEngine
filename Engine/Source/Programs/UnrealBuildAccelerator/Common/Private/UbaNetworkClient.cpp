@@ -337,10 +337,10 @@ namespace uba
 			if (messageId >= client.m_activeMessages.size())
 				return client.m_logger.Error(TC("Message id %u is higher than max %u"), messageId, u32(client.m_activeMessages.size()));
 			msg = client.m_activeMessages[messageId];
+			if (!msg)
+				return false;
+			msg->m_bodyRecvInFlight = true;  // From here until Done the recv thread owns the message; OnDisconnected must not Done it while its response buffer is being written
 		}
-
-		if (!msg)
-			return false;
 
 		if (messageSize == MessageErrorSize || messageSize == MessageErrorSize - ReceiveHeaderSize)  // ReceiveHeaderSize is removed from size in server send
 		{
@@ -666,6 +666,11 @@ namespace uba
 			if (m && m->m_connection == &connection)
 			{
 				m->m_error = 3;
+				// The recv thread is writing this message's response body into the caller's buffer right now;
+				// it always reaches its body callback after the shutdown above and calls Done there. Doing it
+				// here would return the caller (freeing the buffer) while the recv thread still writes into it
+				if (m->m_bodyRecvInFlight)
+					continue;
 				m->Done(false);
 			}
 		}
@@ -992,6 +997,7 @@ namespace uba
 		bool hasId = false;
 		auto returnId = [&]()
 			{
+				m_bodyRecvInFlight = false;
 				if (m_id)
 				{
 					m_client->m_availableMessageIds.push_back(m_id);
