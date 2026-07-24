@@ -15,7 +15,6 @@
 #endif // SOURCE_CONTROL_WITH_SLATE
 
 #if WITH_EDITOR
-#include "PackageTools.h"
 #include "Logging/MessageLog.h"
 #endif
 
