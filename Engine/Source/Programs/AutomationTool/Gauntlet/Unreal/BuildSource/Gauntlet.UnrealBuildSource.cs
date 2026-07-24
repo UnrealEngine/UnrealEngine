@@ -35,6 +35,12 @@ namespace Gauntlet
 
 		public bool EditorValid { get; protected set; }
 
+		/// <summary>
+		/// True when -build=cotf was specified. Cooked data is provided by a cook-on-the-fly server
+		/// and client/server roles run from loose workspace binaries (see CookOnTheFlyBuild).
+		/// </summary>
+		public bool IsCookOnTheFly { get; protected set; }
+
 		protected Dictionary<UnrealTargetPlatform, List<IBuild>> DiscoveredBuilds;
 
 		protected class ArtifactMetadata
@@ -267,6 +273,21 @@ namespace Gauntlet
 				OutBuildName = "Editor";
 				OutBuildPaths = Enumerable.Empty<string>();
 			}
+			else if (BuildDir.Name.Equals("cotf", StringComparison.OrdinalIgnoreCase) || BuildDir.Name.Equals("cookonthefly", StringComparison.OrdinalIgnoreCase))
+			{
+				// "cotf" means no pre-cooked build is required. A cook-on-the-fly server (editor commandlet)
+				// is added to the session to provide cooked data on demand, and client/server roles run
+				// from loose executables in the workspace project's Binaries folder.
+				if (ProjectPath == null || !File.Exists(ProjectPath.FullName))
+				{
+					Log.Error("-Build=cotf requires a project workspace. Project file not found at '{Path}'", ProjectPath != null ? ProjectPath.FullName : "<null>");
+					return false;
+				}
+
+				IsCookOnTheFly = true;
+				OutBuildName = "CookOnTheFly";
+				OutBuildPaths = Enumerable.Empty<string>();
+			}
 			else if (BuildDir.Name.Equals("local", StringComparison.OrdinalIgnoreCase) || BuildDir.Name.Equals("staged", StringComparison.OrdinalIgnoreCase))
 			{
 				// First special case - "Staged" means use whats locally staged
@@ -456,6 +477,20 @@ namespace Gauntlet
 					else
 					{
 						AddBuild(EditorBuild);
+					}
+				}
+
+				if (IsCookOnTheFly)
+				{
+					// Discover runnable monolithic executables from the workspace project's Binaries folder.
+					// The scratch path stands in for the 'build folder' so device artifact cleanup never
+					// touches real workspace files.
+					string ScratchPath = System.IO.Path.Combine(Globals.TempDir, "CookOnTheFly", ProjectName, InPlatform.ToString());
+					Directory.CreateDirectory(ScratchPath);
+
+					foreach (IBuild Build in CookOnTheFlyBuild.CreateFromWorkspace(InPlatform, ProjectName, ProjectPath.Directory.FullName, ScratchPath))
+					{
+						AddBuild(Build);
 					}
 				}
 

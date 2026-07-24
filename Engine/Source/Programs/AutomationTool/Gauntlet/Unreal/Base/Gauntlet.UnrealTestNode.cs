@@ -660,6 +660,20 @@ namespace Gauntlet
 		{
 			var MissingRoles = FindAnyMissingRoles().ToList();
 
+			// Cook-on-the-fly support roles (the injected cook server) are session infrastructure.
+			// They never exit on their own, so they are excluded from role-exit accounting - but if
+			// one does exit while the test is running, the session has lost its content source.
+			var ExitedSupportRoles = MissingRoles.Where(R => R.Role.IsCookOnTheFlySupportRole).ToList();
+			if (ExitedSupportRoles.Any())
+			{
+				ReportError("Cook-on-the-fly server exited unexpectedly (code {0}) while the test was running. Ending test. See the CookServer log in the test artifacts.",
+					ExitedSupportRoles.First().AppInstance.ExitCode);
+				return false;
+			}
+
+			MissingRoles = MissingRoles.Where(R => !R.Role.IsCookOnTheFlySupportRole).ToList();
+			int RelevantRoleCount = TestInstance.RunningRoles.Count(R => !R.Role.IsCookOnTheFlySupportRole);
+
 			if (MissingRoles.Count == 0)
 			{
 				// nothing missing, keep going.
@@ -667,7 +681,7 @@ namespace Gauntlet
 			}
 
 			// if all roles are gone, we're done
-			if (MissingRoles.Count == TestInstance.RunningRoles.Count())
+			if (MissingRoles.Count == RelevantRoleCount)
 			{
 				return false;
 			}
@@ -994,10 +1008,45 @@ namespace Gauntlet
 			MaxDuration = Config.MaxDuration;
 			MaxDurationReachedResult = Config.MaxDurationReachedResult;
 			MaxRetries = Config.MaxRetries;
+
+			// Cook-on-the-fly sessions pay first-touch cook costs, so scale the test timeout.
+			// This is applied here (not in the config) because test configs commonly compute
+			// MaxDuration in ApplyToConfig, which runs after config creation.
+			if (Context.BuildInfo.IsCookOnTheFly && MaxDuration > 0)
+			{
+				float DurationFactor = 2.0f;
+				float.TryParse(Globals.Params.ParseValue("CotfMaxDurationFactor", "2"), out DurationFactor);
+				if (DurationFactor > 1.0f)
+				{
+					Log.Info("CookOnTheFly: scaling test MaxDuration from {Old} to {New} seconds (factor {Factor}, override with -CotfMaxDurationFactor=)",
+						MaxDuration, MaxDuration * DurationFactor, DurationFactor);
+					MaxDuration *= DurationFactor;
+
+					// Gauntlet heartbeats come from the game's Gauntlet controller, which only runs
+					// once the engine is ticking; on a cook-on-the-fly boot everything before that is
+					// fetched on demand from the cook server and can take minutes. Scale the
+					// first-heartbeat timeout so heartbeat policies tuned for staged boots don't kill
+					// the client during that window.
+					UnrealHeartbeatOptions HeartbeatOpts = GetCachedConfiguration().HeartbeatOptions;
+					if (HeartbeatOpts.bExpectHeartbeats && HeartbeatOpts.TimeoutBeforeFirstActiveHeartbeat > 0)
+					{
+						Log.Info("CookOnTheFly: scaling TimeoutBeforeFirstActiveHeartbeat from {Old} to {New} seconds",
+							HeartbeatOpts.TimeoutBeforeFirstActiveHeartbeat, HeartbeatOpts.TimeoutBeforeFirstActiveHeartbeat * DurationFactor);
+						HeartbeatOpts.TimeoutBeforeFirstActiveHeartbeat *= DurationFactor;
+					}
+				}
+			}
+
 			MarkTestStarted();
 
 			// Caching what log categories heartbeat should track
 			HeartbeatLogCategories.Add("Gauntlet");
+			if (Context.BuildInfo.IsCookOnTheFly)
+			{
+				// Surface the client's cook-on-the-fly fetch progress lines in the test log so the
+				// pre-engine-init quiet window shows activity instead of silence.
+				HeartbeatLogCategories.Add("CookOnTheFly");
+			}
 			{
 				// get the categories used to monitor process (this needs rethought).
 				IEnumerable<string> HeartbeatCategories = GetHeartbeatLogCategories().Union(GetCachedConfiguration().LogCategoriesForEvents);
@@ -2111,6 +2160,13 @@ namespace Gauntlet
 		/// <returns></returns>
 		protected virtual UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts, out string ExitReason, out int ExitCode)
 		{
+			// The injected cook-on-the-fly server runs as an editor commandlet and never logs the
+			// standard engine-initialization line; its ready message is the initialization marker.
+			if (InArtifacts.SessionRole.IsCookOnTheFlySupportRole)
+			{
+				InLog.EngineInitializedPattern = UnrealSession.CookServerReadyString;
+			}
+
 			// first check for fatal issues
 			if (InLog.FatalError != null)
 			{

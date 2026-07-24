@@ -148,6 +148,13 @@ namespace Gauntlet
 		public bool DeferredLaunch { get; set; }
 
 		/// <summary>
+		/// True when this role is the implicit cook-on-the-fly server that UnrealSession injects for
+		/// -build=cotf sessions. Support roles are session infrastructure: they are excluded from
+		/// test role-exit accounting and their results are evaluated against cook-server expectations.
+		/// </summary>
+		public bool IsCookOnTheFlySupportRole { get; set; }
+
+		/// <summary>
 		/// Whether this role will compress screenshots produced as an artifact into a jpeg format
 		/// </summary>
 		public bool CompressScreenshots { get; set; }
@@ -716,6 +723,27 @@ namespace Gauntlet
 		public int DeviceReservationRetryTime { get; set; }
 
 		/// <summary>
+		/// The log line the cook-on-the-fly server prints when it is ready to accept client connections
+		/// </summary>
+		public const string CookServerReadyString = "Unreal Network File Server is ready";
+
+		/// <summary>
+		/// Roles that were automatically switched to DeferredLaunch by cook-on-the-fly session setup.
+		/// These are launched by the session itself once the cook server is ready.
+		/// </summary>
+		List<UnrealSessionRole> CotfAutoDeferredRoles = new List<UnrealSessionRole>();
+
+		/// <summary>
+		/// The implicit cook server role added for -build=cotf sessions, if any
+		/// </summary>
+		UnrealSessionRole CotfCookServerRole;
+
+		/// <summary>
+		/// TCP port the cook-on-the-fly server for this session listens on
+		/// </summary>
+		public int CookOnTheFlyPort { get; private set; }
+
+		/// <summary>
 		/// Record of each ITargetDevice assigned to a given role
 		/// </summary>
 		public Dictionary<UnrealSessionRole, ITargetDevice> RolesToDevices { get; private set; }
@@ -752,6 +780,11 @@ namespace Gauntlet
 			if (SessionRoles.Length == 0)
 			{
 				throw new AutomationException("No roles specified for Unreal session");
+			}
+
+			if (BuildSource.IsCookOnTheFly)
+			{
+				SetupCookOnTheFlyRoles();
 			}
 
 			List<string> ValidationIssues = new List<string>();
@@ -864,6 +897,259 @@ namespace Gauntlet
 
 			Log.Error("Failed to reserve devices after {Attempts} attempts", Attempts);
 			ReleaseSessionDevices(true);
+			return false;
+		}
+
+		/// <summary>
+		/// Configures this session for cook-on-the-fly (-build=cotf):
+		///   - validates that no role uses a configuration where COTF is compiled out (Shipping)
+		///   - allocates a TCP port for the cook server
+		///   - appends COTF connection arguments to every cooked role and defers its launch
+		///   - injects an implicit editor role that runs the cook-on-the-fly server commandlet
+		/// Deferred roles are launched by LaunchSession once the cook server reports ready.
+		/// </summary>
+		void SetupCookOnTheFlyRoles()
+		{
+			IEnumerable<UnrealSessionRole> ShippingRoles = SessionRoles.Where(R => !R.IsNullRole() && R.Configuration == UnrealTargetConfiguration.Shipping);
+			if (ShippingRoles.Any())
+			{
+				throw new AutomationException("-build=cotf does not support Shipping configurations ({0}). WITH_COTF is compiled out of Shipping builds.",
+					string.Join(", ", ShippingRoles.Select(R => R.ToString())));
+			}
+
+			string HostIP = UnrealHelpers.GetHostIpAddress();
+			if (string.IsNullOrEmpty(HostIP))
+			{
+				throw new AutomationException("-build=cotf: could not determine a local host IP address for -filehostip");
+			}
+
+			CookOnTheFlyPort = AllocateTcpPort();
+
+			// Belt-and-braces: clients also wait/retry for this long if they connect before the server is listening
+			string ClientWaitTime = Globals.Params.ParseValue("CookOnTheFlyServerWaitTime", "120");
+
+			foreach (UnrealSessionRole Role in SessionRoles)
+			{
+				if (Role.IsNullRole() || Role.RoleType.UsesEditor())
+				{
+					continue;
+				}
+
+				// Hold cooked roles back until the cook server is ready. Roles the test itself marked
+				// as deferred stay under test control and are not auto-launched.
+				if (!Role.DeferredLaunch)
+				{
+					Role.DeferredLaunch = true;
+					CotfAutoDeferredRoles.Add(Role);
+				}
+
+				Role.CommandLineParams.AddRawCommandline(
+					string.Format("-cookonthefly -filehostip={0}:{1} -CookOnTheFlyServerWaitTime={2}", HostIP, CookOnTheFlyPort, ClientWaitTime), false);
+			}
+
+			// Optionally force a full recook by removing the cooker's incremental state
+			if (Globals.Params.ParseParam("cotfclean"))
+			{
+				string CookedDir = Path.Combine(BuildSource.ProjectPath.Directory.FullName, "Saved", "Cooked");
+				if (Directory.Exists(CookedDir))
+				{
+					Log.Info("CookOnTheFly: -cotfclean specified, deleting cooked state at {Path}", CookedDir);
+					SystemHelpers.Delete(new DirectoryInfo(CookedDir), true, true);
+				}
+			}
+
+			UnrealSessionRole CookServerRole = new UnrealSessionRole(
+				UnrealTargetRole.Editor,
+				BuildHostPlatform.Current.Platform,
+				UnrealTargetConfiguration.Development);
+			// Note: set after construction - the constructor re-creates CommandLineParams as its last step
+			CookServerRole.CommandLineParams.AddRawCommandline(
+				string.Format("-run=cook -cookonthefly -zenstore -port={0} -unattended -CrashForUAT -AllowStdOutLogVerbosity -stdout -FullStdOutLogOutput -log", CookOnTheFlyPort), false);
+			CookServerRole.IsCookOnTheFlySupportRole = true;
+			CookServerRole.Constraint = new UnrealDeviceTargetConstraint(BuildHostPlatform.Current.Platform);
+			CookServerRole.AdditionalArtifactDirectories = new List<EIntendedBaseCopyDirectory>();
+
+			CotfCookServerRole = CookServerRole;
+			SessionRoles = SessionRoles.Append(CookServerRole).ToArray();
+
+			Log.Info("CookOnTheFly: added cook server role on {Host}:{Port}; {Count} role(s) will launch once the server is ready",
+				HostIP, CookOnTheFlyPort, CotfAutoDeferredRoles.Count);
+		}
+
+		/// <summary>
+		/// Returns a free TCP port to run this session's cook-on-the-fly server on, so parallel
+		/// sessions on one machine (or a developer's own cook server) don't collide.
+		/// </summary>
+		static int AllocateTcpPort()
+		{
+			System.Net.Sockets.TcpListener Listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+			Listener.Start();
+			int Port = ((IPEndPoint)Listener.LocalEndpoint).Port;
+			Listener.Stop();
+			return Port;
+		}
+
+		/// <summary>
+		/// Waits for this session's cook-on-the-fly server to report it is accepting connections, then
+		/// launches the roles that were auto-deferred by SetupCookOnTheFlyRoles. Returns false if the
+		/// server exits, times out, or a deferred role fails to launch.
+		/// </summary>
+		bool WaitForCookServerAndLaunchDeferredRoles()
+		{
+			UnrealSessionInstance.RoleInstance CookServer = SessionInstance.RunningRoles.FirstOrDefault(R => R.Role.IsCookOnTheFlySupportRole);
+
+			if (CookServer == null || CookServer.AppInstance == null)
+			{
+				Log.Error("CookOnTheFly: no running cook server role was found in the session");
+				return false;
+			}
+
+			int TimeoutSecs = 600;
+			int.TryParse(Globals.Params.ParseValue("CookServerReadyTimeout", "600"), out TimeoutSecs);
+
+			Log.Info("CookOnTheFly: waiting up to {Timeout}s for cook server to become ready...", TimeoutSecs);
+
+			UnrealLogStreamParser LogParser = new UnrealLogStreamParser(CookServer.AppInstance.GetLogBufferReader());
+			DateTime StartTime = DateTime.Now;
+			bool bReady = false;
+
+			while ((DateTime.Now - StartTime).TotalSeconds < TimeoutSecs)
+			{
+				if (Globals.CancelSignalled)
+				{
+					return false;
+				}
+
+				LogParser.ReadStream();
+				IEnumerable<string> ReadyLines = LogParser.GetLogLinesContaining(CookServerReadyString);
+
+				if (ReadyLines.Any())
+				{
+					Log.Info("CookOnTheFly: cook server ready after {Elapsed:0}s ({Line})", (DateTime.Now - StartTime).TotalSeconds, ReadyLines.First().Trim());
+					bReady = true;
+					break;
+				}
+
+				if (CookServer.AppInstance.HasExited)
+				{
+					Log.Error("CookOnTheFly: cook server exited with code {ExitCode} before becoming ready. Check the CookServer log in the test artifacts.",
+						CookServer.AppInstance.ExitCode);
+					return false;
+				}
+
+				Thread.Sleep(5000);
+			}
+
+			if (!bReady)
+			{
+				Log.Error("CookOnTheFly: cook server did not become ready within {Timeout} seconds", TimeoutSecs);
+				return false;
+			}
+
+			// Under cook-on-the-fly the game server can take far longer to become joinable than a
+			// staged one (its platform's content is cooked on demand), inverting the usual
+			// server-before-client timing that one-shot client joins (e.g. -nomcp deep links)
+			// rely on. When a gate string is provided, launch server roles first and hold client
+			// roles until the server logs it.
+			string ClientLaunchGate = Globals.Params.ParseValue("CotfClientLaunchGate", "");
+			List<UnrealSessionRole> FirstWave = CotfAutoDeferredRoles;
+			List<UnrealSessionRole> GatedClientRoles = new List<UnrealSessionRole>();
+
+			if (!string.IsNullOrEmpty(ClientLaunchGate))
+			{
+				FirstWave = CotfAutoDeferredRoles.Where(R => !R.RoleType.IsClient()).ToList();
+				GatedClientRoles = CotfAutoDeferredRoles.Where(R => R.RoleType.IsClient()).ToList();
+			}
+
+			foreach (UnrealSessionRole Role in FirstWave)
+			{
+				if (!SessionInstance.LaunchDeferredRole(Role))
+				{
+					Log.Error("CookOnTheFly: failed to launch deferred role {Role}", Role);
+					return false;
+				}
+			}
+
+			if (GatedClientRoles.Count > 0)
+			{
+				if (!WaitForServerLogLineAndLaunchClients(ClientLaunchGate, GatedClientRoles))
+				{
+					return false;
+				}
+			}
+
+			if (CotfAutoDeferredRoles.Count > 0)
+			{
+				// Everything before client logging comes up is fetched on demand from the cook
+				// server, so the quiet window after launch is expected, not a hang.
+				Log.Info("CookOnTheFly: client(s) launched - first output may take minutes on a cold oplog");
+			}
+
+			return true;
+		}
+
+		/// <summary>
+		/// Waits for the session's game server role to emit a log line containing GateString,
+		/// then launches the given deferred client roles. Returns false if the server exits,
+		/// no server role is running, or the gate is not seen within -CotfClientLaunchGateTimeout
+		/// (default 3600s - a cold cook-on-the-fly server can spend a long time reaching its map).
+		/// </summary>
+		bool WaitForServerLogLineAndLaunchClients(string GateString, List<UnrealSessionRole> ClientRoles)
+		{
+			UnrealSessionInstance.RoleInstance GameServer = SessionInstance.RunningRoles.FirstOrDefault(
+				R => R.Role.RoleType.IsServer() && R.AppInstance != null);
+
+			if (GameServer == null)
+			{
+				Log.Error("CookOnTheFly: -CotfClientLaunchGate was specified but no game server role is running");
+				return false;
+			}
+
+			int TimeoutSecs = 3600;
+			int.TryParse(Globals.Params.ParseValue("CotfClientLaunchGateTimeout", "3600"), out TimeoutSecs);
+
+			Log.Info("CookOnTheFly: holding {Count} client role(s) until the game server logs '{Gate}' (up to {Timeout}s)",
+				ClientRoles.Count, GateString, TimeoutSecs);
+
+			UnrealLogStreamParser LogParser = new UnrealLogStreamParser(GameServer.AppInstance.GetLogBufferReader());
+			DateTime StartTime = DateTime.Now;
+
+			while ((DateTime.Now - StartTime).TotalSeconds < TimeoutSecs)
+			{
+				if (Globals.CancelSignalled)
+				{
+					return false;
+				}
+
+				LogParser.ReadStream();
+				IEnumerable<string> GateLines = LogParser.GetLogLinesContaining(GateString);
+				if (GateLines.Any())
+				{
+					Log.Info("CookOnTheFly: game server ready after {Elapsed:0}s ({Line})",
+						(DateTime.Now - StartTime).TotalSeconds, GateLines.First().Trim());
+
+					foreach (UnrealSessionRole Role in ClientRoles)
+					{
+						if (!SessionInstance.LaunchDeferredRole(Role))
+						{
+							Log.Error("CookOnTheFly: failed to launch deferred client role {Role}", Role);
+							return false;
+						}
+					}
+					return true;
+				}
+
+				if (GameServer.AppInstance.HasExited)
+				{
+					Log.Error("CookOnTheFly: game server exited with code {ExitCode} before logging the client launch gate '{Gate}'",
+						GameServer.AppInstance.ExitCode, GateString);
+					return false;
+				}
+
+				Thread.Sleep(5000);
+			}
+
+			Log.Error("CookOnTheFly: game server did not log the client launch gate '{Gate}' within {Timeout}s", GateString, TimeoutSecs);
 			return false;
 		}
 
@@ -982,6 +1268,19 @@ namespace Gauntlet
 				{
 					ReleaseSessionDevices(true);
 					return null;
+				}
+
+				// For cook-on-the-fly sessions, hold here until the cook server is accepting connections,
+				// then launch the roles that depend on it. A cook server failure is a session failure,
+				// not a device problem, so it does not trigger a device retry.
+				if (BuildSource.IsCookOnTheFly)
+				{
+					if (!WaitForCookServerAndLaunchDeferredRoles())
+					{
+						ShutdownInstance();
+						ReleaseSessionDevices(true);
+						throw new AutomationException("Cook-on-the-fly server failed to become ready. See the CookServer log in the test artifacts.");
+					}
 				}
 
 				return SessionInstance;
@@ -1104,8 +1403,10 @@ namespace Gauntlet
 			DirectoryInfo DestinationDirectory = new DirectoryInfo(DestinationArtifactPath);
 			DestinationDirectory.Create();
 
-			// Whether this is a Dummy, Client, Server, Editor, etc
-			string RoleName = (InRunningRole.Role.IsDummy() ? "Dummy" : "") + InRunningRole.Role.RoleType.ToString();
+			// Whether this is a Dummy, Client, Server, Editor, CookServer, etc
+			string RoleName = InRunningRole.Role.IsCookOnTheFlySupportRole
+				? "CookServer"
+				: (InRunningRole.Role.IsDummy() ? "Dummy" : "") + InRunningRole.Role.RoleType.ToString();
 
 			// Move over any additional artifacts that a role requested (before they are removed potentially later)
 			foreach (EIntendedBaseCopyDirectory AdditionalDirectory in InRunningRole.Role.AdditionalArtifactDirectories)
@@ -1305,7 +1606,9 @@ namespace Gauntlet
 			HashSet<string> DirectoriesToDelete = new();
 			foreach (UnrealSessionInstance.RoleInstance App in TestInstance.RunningRoles)
 			{
-				string RoleName = (App.Role.IsDummy() ? "Dummy" : "") + App.Role.RoleType.ToString();
+				string RoleName = App.Role.IsCookOnTheFlySupportRole
+					? "CookServer"
+					: (App.Role.IsDummy() ? "Dummy" : "") + App.Role.RoleType.ToString();
 				string FolderName = RoleName;
 
 				int RoleCount = 1;
@@ -1669,6 +1972,16 @@ namespace Gauntlet
 					{
 						SessionInstance = new UnrealSessionInstance(AllRoles.ToArray(), DeferredRoleToAppInstall);
 					}
+				}
+			}
+
+			if (SessionInstance != null && BuildSource.IsCookOnTheFly)
+			{
+				if (!WaitForCookServerAndLaunchDeferredRoles())
+				{
+					ShutdownInstance();
+					ReleaseSessionDevices(true);
+					throw new AutomationException("Cook-on-the-fly server failed to become ready. See the CookServer log in the test artifacts.");
 				}
 			}
 
