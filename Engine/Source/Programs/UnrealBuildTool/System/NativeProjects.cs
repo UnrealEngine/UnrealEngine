@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 							foreach (FileReference TargetFile in TargetFiles)
 							{
 								string TargetName = TargetFile.GetFileNameWithoutAnyExtensions();
-								TargetNameToProjectFile[TargetName] = ProjectFile;
+								TargetNameToProjectFile.TryAdd(TargetName, ProjectFile);
 							}
 
 							// Programs are a special case where the .uproject files are separated from the main project source code- in this case,
