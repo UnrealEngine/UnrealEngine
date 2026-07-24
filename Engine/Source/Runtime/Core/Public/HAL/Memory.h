@@ -9,6 +9,9 @@
 #	elif USE_MALLOC_BINNED3
 #		include "HAL/MallocBinned3.h" // HEADER_UNIT_IGNORE - Causes circular includes
 #		define FMEMORY_INLINE_GMalloc (FMallocBinned3::MallocBinned3)
+#	elif USE_MALLOC_BINNED4
+#		include "HAL/MallocBinned4.h" // HEADER_UNIT_IGNORE - Causes circular includes
+#		define FMEMORY_INLINE_GMalloc (FMallocBinned4::MallocBinned4)
 #	endif
 #endif
 
