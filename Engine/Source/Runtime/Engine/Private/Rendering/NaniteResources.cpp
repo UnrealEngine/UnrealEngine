@@ -2763,6 +2763,7 @@ void FSkinnedSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 	{
 		if (VisibilityMap & (1 << ViewIndex))
 		{
+#if UE_ENABLE_DEBUG_DRAWING
 			if (EngineShowFlags.MassProperties && DebugMassData.Num() > 0)
 			{
 				FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
@@ -2780,6 +2781,7 @@ void FSkinnedSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 					}
 				}
 			}
+#endif
 
 			if (ViewFamily.EngineShowFlags.SkeletalMeshes)
 			{
