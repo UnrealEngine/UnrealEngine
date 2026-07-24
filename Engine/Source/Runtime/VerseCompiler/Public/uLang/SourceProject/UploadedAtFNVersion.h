@@ -77,5 +77,6 @@ namespace VerseFN
         inline bool RespectExplicitAccessInScopedEnclosure(const uint32_t CurrentVersion) { return CurrentVersion >= 4200; }
         inline bool RejectNonConstructorDelegation(const uint32_t CurrentVersion) { return CurrentVersion >= 4200; }
         inline bool RejectAssignmentsInArchetypeExpressions(const uint32_t CurrentVersion) { return CurrentVersion >= 4200; }
+        inline bool RejectReturnFromLoopInUnbreakable(const uint32_t CurrentVersion)       { return CurrentVersion >= 4200; }
     }
 }

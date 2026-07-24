@@ -10742,11 +10742,18 @@ private:
         return Result;
     }
 
-    // Produce an error message for a skipping jump (break/return) that is in an invalid context.
-    bool ValidateSkippingJumpContext(CAstNode& AstNode)
+    // Produce an error message for a break that is in an invalid context.
+    bool ValidateBreakContext(CAstNode& AstNode)
     {
         if (_Context._Breakable)
         {
+            // The only valid use of break is within a `loop`:
+            if (_Context._Breakable->GetNodeType() == EAstNodeType::Flow_Loop)
+            {
+                return false;
+            }
+
+            // Invalid uses of break with specific error messages:
             if (_Context._Breakable->GetNodeType() == EAstNodeType::Flow_Defer)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfDefer);
@@ -10789,7 +10796,9 @@ private:
             }
         }
 
-        return false;
+        // Invalid uses of break without a specific error message:
+        AppendGlitch(AstNode, EDiagnostic::ErrSemantic_BreakNotInBreakableContext);
+        return true;
     }
 
     TSPtr<CExpressionBase> AnalyzeBreak(CExprBreak& Break, const SExprCtx& ExprCtx)
@@ -10806,16 +10815,7 @@ private:
         {
             Break.SetResultType(&_Program->_trueType);
 
-            // First check for an error about breaking out of specific contexts.
-            if (!ValidateSkippingJumpContext(Break))
-            {
-                // If there wasn't an error about this specific context, check for a generic error
-                // about breaking out of a non-breakable context.
-                if (!_Context._Breakable || _Context._Breakable->GetNodeType() != EAstNodeType::Flow_Loop)
-                {
-                    AppendGlitch(Break, EDiagnostic::ErrSemantic_BreakNotInBreakableContext);
-                }
-            }
+            ValidateBreakContext(Break);
 
             if (ExprCtx.AllowedEffects[EEffect::decides])
             {
@@ -10837,24 +10837,50 @@ private:
         }
     }
 
-    NullPtrType AnalyzeMakeNamed(CExprMakeNamed& Expression, const SExprCtx& ExprCtx)
+    void ValidateReturnContext(CAstNode& AstNode)
     {
-        if (!_Context._bIsAnalyzingArgumentsInInvocation)
+        if (!VerseFN::UploadedAtFNVersion::RejectReturnFromLoopInUnbreakable(_Context._Package->_UploadedAtFNVersion) &&
+            _Context._Breakable && _Context._Breakable->GetNodeType() == EAstNodeType::Flow_Loop)
         {
-            AppendGlitch(
-                Expression,
-                EDiagnostic::ErrSemantic_NamedMustBeInApplicationContext,
-                CUTF8String("Named parameter '%s' only supported in a function application context", 
-                    Expression.GetName().AsCString()));
+            return;
         }
 
-        if (TSPtr<CExpressionBase> Argument = AnalyzeExpressionAst(Expression.GetValue().AsRef(), ExprCtx))
+        // Invalid uses of return with specific error messages:
+        if (_Context._Returnable)
         {
-            Expression.SetValue(Move(Argument));
+            if (_Context._Returnable->GetNodeType() == EAstNodeType::Flow_Defer)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfDefer);
+            }
+            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_Spawn)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSpawn);
+            }
+            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_Branch)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfBranch);
+            }
+            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfArchetype);
+            }
+            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_When)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfWhen);
+            }
+            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_Upon)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfUpon);
+            }
+            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Assignment)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSetLive);
+            }
+            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Definition_Data)
+            {
+                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfVarLive);
+            }
         }
-        const CTypeBase* ValueType = Expression.GetValue()->GetResultType(*_Program);
-        Expression.SetResultType(&_Program->GetOrCreateNamedType(Expression.GetName(), ValueType, false));
-        return nullptr;
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -10882,8 +10908,7 @@ private:
             }
         }
 
-        // Produce an error if the return was in a context that can't be skipped out of.
-        ValidateSkippingJumpContext(Return);
+        ValidateReturnContext(Return);
 
         // Analyze the result subexpression.
         const CTypeBase& NegativeReturnType = _Context._Function->_NegativeType->GetReturnType();
@@ -10935,6 +10960,26 @@ private:
 
         DeferredValidateAndPropagateAttributes(Return._Attributes, CAttributable::EAttributableScope::Expression, EAttributeSource::Expression);
 
+        return nullptr;
+    }
+
+    NullPtrType AnalyzeMakeNamed(CExprMakeNamed& Expression, const SExprCtx& ExprCtx)
+    {
+        if (!_Context._bIsAnalyzingArgumentsInInvocation)
+        {
+            AppendGlitch(
+                Expression,
+                EDiagnostic::ErrSemantic_NamedMustBeInApplicationContext,
+                CUTF8String("Named parameter '%s' only supported in a function application context", 
+                    Expression.GetName().AsCString()));
+        }
+
+        if (TSPtr<CExpressionBase> Argument = AnalyzeExpressionAst(Expression.GetValue().AsRef(), ExprCtx))
+        {
+            Expression.SetValue(Move(Argument));
+        }
+        const CTypeBase* ValueType = Expression.GetValue()->GetResultType(*_Program);
+        Expression.SetResultType(&_Program->GetOrCreateNamedType(Expression.GetName(), ValueType, false));
         return nullptr;
     }
 
@@ -17532,9 +17577,10 @@ private:
 
     void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass* Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx, const SExprArgs& ExprArgs)
     {
-        // Archetype instantiations are not really breakable, but the code
-        // generator requires the code generated in archetype instantiations to
-        // form a SESE region due to use of `InstantiateObject`.
+        // Retract the ability to return or break out of an archetype expression.
+        // The BPVM code generator wraps these in a call to execInstantiateObject,
+        // which runs the archetype expression in a callback.
+        TGuardValue<const CExpressionBase*> ReturnableGuard(_Context._Returnable, &InstantiationAst);
         TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, &InstantiationAst);
 
         // Scope used by any argument `let`s.
@@ -18006,6 +18052,7 @@ private:
     {
         ULANG_ASSERTF(MacroCallAst.Clauses().Num() == 1, "Expected caller to validate macro form");
 
+        TGuardValue<const CExpressionBase*> ReturnableGuard(_Context._Returnable, CoPrimitiveExpr);
         TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, CoPrimitiveExpr);
 
         // `WithResultIsSpawned` allows `suspends` effect if the body is an
@@ -18299,6 +18346,7 @@ private:
         const TArray<TSRef<CExpressionBase>>& DomainExprs = MacroCall.Clauses()[0].Exprs();
         const TArray<TSRef<CExpressionBase>>& RangeExprs = MacroCall.Clauses()[1].Exprs();
         TSRef<T> NewExpr = TSRef<T>::New(DomainExprs.Num(), RangeExprs.Num());
+        TGuardValue<const CExpressionBase*> ReturnableGuard{_Context._Returnable, NewExpr.Get()};
         TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, NewExpr.Get()};
         TSRef<CCaptureControlScope> DomainScope = _Context._Scope->CreateNestedCaptureControlScope();
         NewExpr->_DomainScope = DomainScope.Get();
@@ -18821,7 +18869,7 @@ private:
         MacroCallAst.GetMappedVstNode()->AddMapping(DeferAst);
         DeferAst->SetResultType(&_Program->_trueType);
 
-        TGuardValue<const CExprDefer*> DeferGuard(_Context._Defer, DeferAst.Get());
+        TGuardValue<const CExpressionBase*> ReturnableGuard(_Context._Returnable, DeferAst.Get());
         TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, DeferAst.Get());
 
         // Analyze the macro clause as a code block, and set it as the defer body.
@@ -19947,6 +19995,8 @@ private:
                     }
 
                     TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
+                    TOptional<TGuardValue<const CExpressionBase*>> MaybeReturnableGuard;
+                    TOptional<TGuardValue<const CExpressionBase*>> MaybeBreakableGuard;
                     if (AnyOf(_Context._DataMembers, EnclosingScopeIsNotControl))
                     {
                         if (VerseFN::UploadedAtFNVersion::EnforceConvergesInDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
@@ -19962,10 +20012,9 @@ private:
                     {
                         LiveScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
                         MaybeScopeGuard.Emplace(_Context._Scope, LiveScope);
+                        MaybeReturnableGuard.Emplace(_Context._Returnable, DataDefAst.Get());
+                        MaybeBreakableGuard.Emplace(_Context._Breakable, DataDefAst.Get());
                     }
-                    TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLiveValue()?
-                        DataDefAst.Get() :
-                        _Context._Breakable};
                     if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), RightCtx, RightExprArgs))
                     {
                         DataDefAst->SetValue(Move(NewValueAst.AsRef()));
@@ -21374,7 +21423,13 @@ private:
         {
             // Analyze the RHS subexpression.
             {
-                TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, bIsLive ? &Assignment : _Context._Breakable};
+                TOptional<TGuardValue<const CExpressionBase*>> MaybeReturnableGuard;
+                TOptional<TGuardValue<const CExpressionBase*>> MaybeBreakableGuard;
+                if (bIsLive)
+                {
+                    MaybeReturnableGuard.Emplace(_Context._Returnable, &Assignment);
+                    MaybeBreakableGuard.Emplace(_Context._Breakable, &Assignment);
+                }
                 if (TSPtr<CExpressionBase> NewRhs = AnalyzeExpressionAst(Assignment.Rhs(), RightExprCtx.WithResultIsUsed(LhsReferenceType->NegativeValueType())))
                 {
                     Assignment.SetRhs(Move(NewRhs.AsRef()));
@@ -22488,9 +22543,9 @@ private:
         const CTypeBase* _Self = nullptr;
         const CFunction* _Function = nullptr;
         TArray<const CDataDefinition*> _DataMembers;
+        const CExpressionBase* _Returnable = nullptr;
         const CExpressionBase* _Breakable = nullptr;
         const CExpressionBase* _Loop = nullptr;
-        const CExprDefer* _Defer = nullptr;
         const CExprCodeBlock* _ClassBlockClause = nullptr;
         const Vst::Node* _VstNode{nullptr};
         CAstPackage* _Package{nullptr};
