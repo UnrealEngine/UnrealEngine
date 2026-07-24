@@ -5,8 +5,7 @@
 # chain: the body runs at most once. If any domain expression fails, the body does
 # not run at all.
 #
-# Clauses separated by `;` are currently rejected at compile time; this may be supported
-# in the future.
+# Clauses separated by `;` have the same semantics.
 
 using { /Verse.org/Tests/VerseTestScriptCmd }
 
@@ -27,10 +26,11 @@ assert{SumThreeFor(array{5}) = array{}}
 # Third/last domain expression fails (Arr[2] out of bounds).
 assert{SumThreeFor(array{5, 6}) = array{}}
 
-# The same `for` with `;` separators is rejected at compile time: the `;` grammar
-# currently requires the first clause to be a generator. Ideally, this would compile
-# and give the same results as the comma-separated version.
-assert_semantic_error(3524):
-    SumThreeForSemi(Arr:[]int):[]int =
-        for (A := Arr[0]; B := Arr[1]; C := Arr[2]):
-            A + B + C
+SumThreeForSemi(Arr:[]int):[]int =
+    for (A := Arr[0]; B := Arr[1]; C := Arr[2]):
+        A + B + C
+
+assert{SumThreeForSemi(array{10, 20, 30}) = array{60}}
+assert{SumThreeForSemi(array{}) = array{}}
+assert{SumThreeForSemi(array{5}) = array{}}
+assert{SumThreeForSemi(array{5, 6}) = array{}}

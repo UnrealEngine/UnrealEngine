@@ -15640,7 +15640,12 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void AnalyzeFilterBlock(const char* ScopeName, CExprCodeBlock& FilterBlock, const SExprCtx& ExprCtx, bool bIsInsideFor)
+    void AnalyzeFilterBlock(
+        const char* ScopeName,
+        CExpressionBase& ScopeExpr,
+        CExprCodeBlock& FilterBlock,
+        const SExprCtx& ExprCtx,
+        bool bRequiresGeneratorOrFallible)
     {
         if (!FilterBlock._AssociatedScope.IsValid())
         {
@@ -15650,10 +15655,50 @@ private:
 
         const SExprCtx SubExprCtx = ExprCtx.WithDecides().WithResultIsIgnored();
 
-        // Analyze the statements in the filter block.
-        for (int32_t StatementIndex = 0; StatementIndex < FilterBlock.GetSubExprs().Num(); ++StatementIndex)
+        bool bFoundGenerator = false;
+        TArray<int32_t> FallibleFilterExpressionIndices;
+        const int32_t NumStatements = FilterBlock.GetSubExprs().Num();
+        for (int32_t StatementIndex = 0; StatementIndex < NumStatements; ++StatementIndex)
         {
-            FilterBlock.ReplaceSubExpr(AnalyzeFilterExpressionAst(ScopeName, Move(FilterBlock.GetSubExprs()[StatementIndex]), SubExprCtx, bIsInsideFor && StatementIndex == 0, bIsInsideFor), StatementIndex);
+            TSRef<CExpressionBase>& FilterExpression = FilterBlock.GetSubExprs()[StatementIndex];
+            const bool bRequiresFallible = bRequiresGeneratorOrFallible
+                && FilterExpression->GetNodeType() != EAstNodeType::Definition;
+
+            bool bIsGenerator = true;
+            FilterBlock.ReplaceSubExpr(AnalyzeFilterExpressionAst(ScopeName,
+                                                                  Move(FilterExpression),
+                                                                  SubExprCtx,
+                                                                  bIsGenerator),
+                                       StatementIndex);
+            bFoundGenerator |= bIsGenerator;
+
+            if (bRequiresFallible)
+            {
+                FallibleFilterExpressionIndices.Push(StatementIndex);
+            }
+        }
+
+        const bool bFoundFallible = FilterBlock.CanFail(_Context._Package);
+
+        // Avoid over-reporting empty macros; zero arguments are diagnosed as malformed macro forms.
+        if (bRequiresGeneratorOrFallible && !(NumStatements == 0 || bFoundGenerator || bFoundFallible))
+        {
+            AppendGlitch(
+                FindMappedVstNode(ScopeExpr),
+                EDiagnostic::ErrSemantic_ExpectIterable,
+                CUTF8String(
+                    "Arguments to %s must include either a <decides> expression or a generator "
+                    "expression (X:=range, X:array, or X:map)",
+                    ScopeName));
+        }
+        else
+        {
+            for (const int32_t StatementIndex : FallibleFilterExpressionIndices)
+            {
+                RequireExpressionCanFail(
+                    *FilterBlock.GetSubExprs()[StatementIndex],
+                    CUTF8String("the '%s' filter expression", ScopeName).AsCString());
+            }
         }
     }
 
@@ -15740,9 +15785,16 @@ private:
 
         // Create CodeBlock
         Iteration->_Filters = TSRef<CExprCodeBlock>::New(Move(OfClause.Exprs()));
-        // If the OfClause is a tuple, then it's ok with non-failing expressions. 
-        bool bMakeTuple = Iteration->_Filters->SubExprNum() > 1 && OfClause.Form() == CExprMacroCall::CClause::EForm::NoSemicolonOrNewline;
-        AnalyzeFilterBlock(ScopeName.AsCString(), *Iteration->_Filters, ExprCtx.WithDecides().WithResultIsIgnored(), !bMakeTuple);
+        // If the OfClause is a tuple, then it's ok with non-failing expressions.
+        const bool bMakeTuple =
+            Iteration->_Filters->SubExprNum() > 1
+            && OfClause.Form() == CExprMacroCall::CClause::EForm::NoSemicolonOrNewline;
+        AnalyzeFilterBlock(
+            ScopeName.AsCString(),
+            *MacroCallAst,
+            *Iteration->_Filters,
+            ExprCtx.WithDecides().WithResultIsIgnored(),
+            !bMakeTuple);
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Analyze body
@@ -16584,7 +16636,10 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CExpressionBase> AnalyzeFilterExpressionAst(const char* ScopeName, TSRef<CExpressionBase>&& AstNode, const SExprCtx& ExprCtx, bool bExpectGenerator, bool bIsInsideFor)
+    TSRef<CExpressionBase> AnalyzeFilterExpressionAst(const char* ScopeName,
+                                                      TSRef<CExpressionBase>&& AstNode,
+                                                      const SExprCtx& ExprCtx,
+                                                      bool& bIsGenerator)
     {
         bool bIsDefinition = AstNode->GetNodeType() == EAstNodeType::Definition;
         if (bIsDefinition)
@@ -16634,10 +16689,7 @@ private:
                     }
                     else
                     {
-                        if (bExpectGenerator)
-                        {
-                            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
-                        }
+                        bIsGenerator = false;
                         IterationValueType = ValueType;
                     }
 
@@ -16822,10 +16874,7 @@ private:
                 // and it isn't an iterator
                 CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*DefinitionAst.Element());
 
-                if (bExpectGenerator)
-                {
-                    AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
-                }
+                bIsGenerator = false;
 
                 // This is the error, we analyze the rhs before the lhs.
                 if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
@@ -16906,14 +16955,7 @@ private:
             Condition = Move(NewCondition);
         }
 
-        if (bExpectGenerator)
-        {
-            AppendGlitch(FindMappedVstNode(*Condition), EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
-        }
-        else if (!bIsDefinition && bIsInsideFor)
-        {
-            RequireExpressionCanFail(*Condition, CUTF8String("the '%s' filter expression", ScopeName).AsCString());
-        }
+        bIsGenerator = false;
 
         return Move(Condition);
     }
