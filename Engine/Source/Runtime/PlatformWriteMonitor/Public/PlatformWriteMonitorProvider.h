@@ -44,6 +44,9 @@ struct FPlatformWriteInfo
 	// Ops quota state as judged by the active platform provider (Normal if not tracked by this platform).
 	EPlatformWriteQuota OpsQuota = EPlatformWriteQuota::Normal;
 
+	// timestamp when this data was captured by the provider
+	uint64 SnapshotCycles64 = 0;
+
 };
 
 class IPlatformWriteMonitorProvider : public IModularFeature
