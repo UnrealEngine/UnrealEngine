@@ -985,6 +985,17 @@ namespace uba
 			}
 		}
 
+		// Need to flush work in case OnDisconnected queued additional work
+		{
+			SCOPED_FUTEX(m_availableWorkersLock, lock);
+			m_workersEnabled = true;
+			PopWorkersNoLock(m_additionalWorkQueue.SizeNoLock());
+			lock.Leave();
+			FlushWork();
+			lock.Enter();
+			m_workersEnabled = false;
+		}
+
 		FlushWorkers();
 
 		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
@@ -1172,17 +1183,8 @@ namespace uba
 		m_additionalWorkQueue.Enqueue(std::move(work), count, desc, color, priority, bottleneck, m_workTracker != nullptr);
 
 		SCOPED_FUTEX(m_availableWorkersLock, lock2);
-		if (!m_workersEnabled)
-			return;
-		while (count--)
-		{
-			Worker* worker = PopWorkerNoLock();
-			if (!worker)
-				break;
-			UBA_ASSERT(worker->m_inUse);
-			worker->m_context->connection = nullptr;
-			worker->m_context->workAvailable.Set();
-		}
+		if (m_workersEnabled)
+			PopWorkersNoLock(count);
 	}
 
 	void NetworkServer::DoWork(u32 count)
@@ -1591,6 +1593,19 @@ namespace uba
 		worker->m_nextWorker = m_firstAvailableWorker;
 		worker->m_inUse = false;
 		m_firstAvailableWorker = worker;
+	}
+
+	void NetworkServer::PopWorkersNoLock(u32 count)
+	{
+		while (count--)
+		{
+			Worker* worker = PopWorkerNoLock();
+			if (!worker)
+				break;
+			UBA_ASSERT(worker->m_inUse);
+			worker->m_context->connection = nullptr;
+			worker->m_context->workAvailable.Set();
+		}
 	}
 
 	void NetworkServer::FlushWorkers()

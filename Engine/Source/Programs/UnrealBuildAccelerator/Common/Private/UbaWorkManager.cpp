@@ -189,6 +189,14 @@ namespace uba
 		return true;
 	}
 
+	u32 WorkQueue::SizeNoLock()
+	{
+		u32 count = 0;
+		for (u32 i=0; i != sizeof_array(first); ++i)
+			for (Work* it = first[i]; it; it = it->next)
+				++count;
+		return count;
+	}
 
 	struct WorkManagerImpl::Worker
 	{

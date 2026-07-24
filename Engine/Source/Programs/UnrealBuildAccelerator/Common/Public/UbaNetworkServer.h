@@ -151,6 +151,7 @@ namespace uba
 		Worker* PopWorkerNoLock();
 		void PushWorker(Worker* worker);
 		void PushWorkerNoLock(Worker* worker);
+		void PopWorkersNoLock(u32 count);
 		void FlushWorkers();
 
 		bool HandleSystemMessage(const ConnectionInfo& connectionInfo, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
