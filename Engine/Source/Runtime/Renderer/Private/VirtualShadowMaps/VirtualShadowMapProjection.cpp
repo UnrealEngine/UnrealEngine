@@ -87,6 +87,13 @@ static TAutoConsoleVariable<int32> CVarTestPermutation(
 );
 #endif
 
+static TAutoConsoleVariable<int32> CVarVSMAsyncProjection(
+	TEXT( "r.Shadow.Virtual.AsyncProjection" ),
+	0,
+	TEXT( "Run the virtual shadow map projection on the async compute queue" ),
+	ECVF_RenderThreadSafe
+);
+
 int32 GVisualizeCachedPagesOnly = 0;
 FAutoConsoleVariableRef CVarVisualizeCachedPagesOnly(
 	TEXT("r.Shadow.Virtual.Visualize.ShowCachedPagesOnly"),
@@ -555,6 +562,8 @@ static bool RenderVirtualShadowMapProjectionCommon(
 	ClearUnusedGraphResources( ComputeShader, PassParameters );
 	ValidateShaderParameters( ComputeShader, *PassParameters );
 
+	const ERDGPassFlags ProjectionPassFlags = CVarVSMAsyncProjection.GetValueOnRenderThread() != 0 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+
 	if (bUseTileList)
 	{
 		GraphBuilder.AddPass(
@@ -565,7 +574,7 @@ static bool RenderVirtualShadowMapProjectionCommon(
 				bDirectWrite ? TEXT(",DirectWrite") : TEXT(""),
 				bHasHairStrandsData ? TEXT(",Hair") : TEXT("")),
 			PassParameters,
-			ERDGPassFlags::Compute,
+			ProjectionPassFlags,
 			[PassParameters, ComputeShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FComputeShaderUtils::DispatchIndirect(RHICmdList, ComputeShader, *PassParameters, PassParameters->IndirectDispatchArgs->GetIndirectRHICallBuffer(), 0);
@@ -582,6 +591,7 @@ static bool RenderVirtualShadowMapProjectionCommon(
 				bOnePassProjection ? TEXT(",OPP") : TEXT(""),
 				bDirectWrite ? TEXT(",DirectWrite") : TEXT(""),
 				bHasHairStrandsData ? TEXT(",Hair") : TEXT("")),
+			ProjectionPassFlags,
 			ComputeShader,
 			PassParameters,
 			FIntVector(GroupCount.X, GroupCount.Y, 1)
