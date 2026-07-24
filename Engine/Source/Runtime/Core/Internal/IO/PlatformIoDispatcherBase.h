@@ -503,7 +503,7 @@ public:
 	virtual uint32						Run() override final;
 	virtual void						Stop() override final;
 
-	// IIoPlatformFile
+	// IPlatformIoDispatcher
 	virtual FIoStatus					Initialize() override final;
 	virtual FIoFileReadRequest			ScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
 	virtual FIoFileReadRequest			ReadDirect(FIoDirectReadRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;

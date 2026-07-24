@@ -31,7 +31,7 @@ public:
 										FGenericPlatformIoDispatcher(FPlatformIoDispatcherCreateParams&& Params);
 										~FGenericPlatformIoDispatcher();
 
-	// IIoPlatformFile
+	// IPlatformIoDispatcher
 	virtual TIoStatusOr<FIoFileHandle>	OpenFile(const TCHAR* Filename, const FIoFileProperties& FileProperties, FIoFileStat* OutStat = nullptr) override;
 	virtual FIoStatus					CloseFile(FIoFileHandle FileHandle) override;
 
