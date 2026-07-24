@@ -987,7 +987,7 @@ namespace Chaos
 				}
 			}
 
-			PendingDestroyPhysicsProxy.AddUnique(FPendingDestroyInfo{Proxy, GetCurrentFrame() + DelayDestroyFrames, Handle, UniqueIdx});
+			PendingDestroyPhysicsProxy.Add(FPendingDestroyInfo{Proxy, GetCurrentFrame() + DelayDestroyFrames, Handle, UniqueIdx});
 
 			// Remove the proxy for this particle
 			if (SingleParticlePhysicsProxies_PT.IsValidIndex(UniqueIdx.Idx))
@@ -1070,7 +1070,7 @@ namespace Chaos
 				}
 			}
 
-			PendingDestroyGeometryCollectionPhysicsProxy.AddUnique(FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>{ InProxy, GetCurrentFrame() + DelayDestroyFrames });
+			PendingDestroyGeometryCollectionPhysicsProxy.Add(FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>{ InProxy, GetCurrentFrame() + DelayDestroyFrames });
 		});
 	}
 
@@ -1145,7 +1145,7 @@ namespace Chaos
 						DelayDestroyFrames = MRewindData->Capacity();
 					}
 				}
-				PendingDestroyClusterUnionProxy.AddUnique(FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>{ Proxy, GetCurrentFrame() + DelayDestroyFrames });
+				PendingDestroyClusterUnionProxy.Add(FPendingProxyDestroyInfo<FClusterUnionPhysicsProxy>{ Proxy, GetCurrentFrame() + DelayDestroyFrames });
 			}
 		);
 	}
