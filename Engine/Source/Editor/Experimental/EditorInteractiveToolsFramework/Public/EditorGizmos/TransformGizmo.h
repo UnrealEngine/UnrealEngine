@@ -375,9 +375,11 @@ struct FGizmoInteractionDescription
 	FInputDeviceRay Ray;
 	// whether the interaction is direct or indirect
 	bool bIndirect = false;
+	// (out) OnPreCanInteract subscribers can set this to let the gizmo capture inputs it does not capture by default (e.g. the left mouse button)
+	bool bAllowIndirectInteraction = false;
 };
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmoInteraction, const FGizmoInteractionDescription&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnGizmoInteraction, FGizmoInteractionDescription&);
 
 /**
  * UTransformGizmo provides standard Transformation Gizmo interactions,
@@ -519,6 +521,11 @@ public:
 	UE_API void SetCustomizationFunction(const TFunction<const FGizmoCustomization()>& InFunction);
 
 	/**
+	 * Set an optional filter suppressing rendering of this Gizmo while keeping it interactive (return false to hide).
+	 */
+	UE_INTERNAL UE_API void SetRenderVisibilityFilter(TAttribute<bool> InFilter);
+
+	/**
 	 * Handle widget mode changed.
 	 */
 	UE_API virtual void HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMode);
@@ -534,6 +541,15 @@ public:
 	bool IsIndirectManipulation() const
 	{
 		return bIndirectManipulation;
+	}
+
+	/**
+	 * Returns the button that started the current indirect manipulation, when provided by the triggering behavior
+	 * (invalid otherwise, e.g. when not interacting or for multi-button manipulation)
+	 */
+	FKey GetIndirectManipulationButton() const
+	{
+		return IndirectManipulationButton;
 	}
 
 public:
@@ -1153,6 +1169,9 @@ protected:
 	/** Customization function (to override default material or increment gizmo size for example) */
 	TFunction<const FGizmoCustomization()> CustomizationFunction;
 
+	/** Optional filter suppressing rendering of this gizmo while keeping it interactive (return false to hide). */
+	TAttribute<bool> RenderVisibilityFilter;
+
 	/** Percentage-based scale multiplier */
 	UPROPERTY()
 	double ScaleMultiplier = 0.01;
@@ -1282,6 +1301,9 @@ protected:
 	/** Indirect manipulation */
 	UPROPERTY()
 	bool bIndirectManipulation;
+
+	/** Button that started the current indirect manipulation, when provided by the triggering behavior (invalid otherwise). */
+	FKey IndirectManipulationButton = EKeys::Invalid;
 
 	/** Defer drag function on tick to avoid firing too many drag moves */
 	UPROPERTY()

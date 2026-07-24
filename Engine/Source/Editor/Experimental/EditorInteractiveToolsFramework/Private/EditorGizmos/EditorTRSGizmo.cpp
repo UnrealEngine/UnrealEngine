@@ -1556,29 +1556,8 @@ void UEditorTRSGizmo::SetupBehaviors()
 void UEditorTRSGizmo::SetupIndirectBehaviors()
 {
 	using namespace UE::Editor::ViewportInteractions;
-
-	// Add middle mouse input behavior for indirect manipulation
-	ULocalViewportClickDragBehavior* MiddleClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
-	MiddleClickDragBehavior->Initialize();
-	MiddleClickDragBehavior->SetUsesUnboundedCursor(true);
-	MiddleClickDragBehavior->SetBindings({
-		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
-	});
-
-	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
-	{
-		if (OnPreCanInteractDelegate.IsBound())
-		{
-			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
-			OnPreCanInteractDelegate.Broadcast(Desc);
-		}
-			
-		static const FInputRayHit InvalidRayHit;
-		// HACK: This lets this behavior win as a tiebreaker vs viewport interactions with the same binding priorities
-		static const FInputRayHit ValidRayHit(UE_LARGE_WORLD_MAX);
-		return (CanInteract() && Interaction.bPersistHandleSelection) ? ValidRayHit : InvalidRayHit;
-	};
-	MiddleClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
+ 
+	auto OnDragStartFuncShared = [this](const FInputDeviceRay& InDragStartPos)
 	{
 		bIndirectManipulation = true;
 		// Check if scaling should always be uniform
@@ -1593,24 +1572,49 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		OnClickPress(InDragStartPos);
 		OnDragStart(InDragStartPos);
 	};
-	MiddleClickDragBehavior->OnDragFunc = [this](const IViewportClickDragBehaviorTarget::FDragArgs& InDrag)
+	
+	auto OnDragFuncShared = [this](const IViewportClickDragBehaviorTarget::FDragArgs& InDrag)
 	{
 		bIndirectManipulation = true;
 		return OnClickDrag(InDrag.Ray);
 	};
-	MiddleClickDragBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
+	
+	auto OnDragEndFuncShared = [this](const FInputDeviceRay& InDragEndPos)
 	{
 		bIndirectManipulation = false;
+		IndirectManipulationButton = EKeys::Invalid;
 		return OnClickRelease(InDragEndPos, true);
 	};
-	MiddleClickDragBehavior->OnEndCaptureFunc = [this](IViewportClickDragBehaviorTarget::EEndCaptureReason Reason)
+	
+	auto OnEndCaptureFuncShared = [this](IViewportClickDragBehaviorTarget::EEndCaptureReason Reason)
 	{
 		bIndirectManipulation = false;
+		IndirectManipulationButton = EKeys::Invalid;
 		if (Reason == IViewportClickDragBehaviorTarget::EEndCaptureReason::Forced)
 		{
 			OnTerminateSingleClickAndDragSequence();
 		}
 	};
+	
+	// Add middle mouse input behavior for indirect manipulation
+	ULocalViewportClickDragBehavior* MiddleClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
+	MiddleClickDragBehavior->Initialize();
+	MiddleClickDragBehavior->SetUsesUnboundedCursor(true);
+	MiddleClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
+	});
+
+	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
+	{
+		static const FInputRayHit InvalidRayHit;
+		// HACK: This lets this behavior win as a tiebreaker vs viewport interactions with the same binding priorities
+		static const FInputRayHit ValidRayHit(UE_LARGE_WORLD_MAX);
+		return (CanInteract() && Interaction.bPersistHandleSelection) ? ValidRayHit : InvalidRayHit;
+	};
+	MiddleClickDragBehavior->OnDragStartFunc = OnDragStartFuncShared;
+	MiddleClickDragBehavior->OnDragFunc = OnDragFuncShared;
+	MiddleClickDragBehavior->OnDragEndFunc = OnDragEndFuncShared;
+	MiddleClickDragBehavior->OnEndCaptureFunc = OnEndCaptureFuncShared;
 
 	AddInputBehavior(MiddleClickDragBehavior);
 
@@ -1628,42 +1632,14 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 
 	IndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
 	{
-		if (OnPreCanInteractDelegate.IsBound())
-		{
-			FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
-			OnPreCanInteractDelegate.Broadcast(Desc);
-		}
-		
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
 
 		return CanInteract() ? ValidRayHit : InvalidRayHit;
 	};
-	IndirectClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
-	{
-		bIndirectManipulation = true;
-		// Check if scaling should always be uniform
-		if (CurrentMode == EGizmoTransformMode::Scale && bUniformIndirectScale)
-		{
-			LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
-		}
-		else if (LastHitPart == ETransformGizmoPartIdentifier::Default)
-		{
-			LastHitPart = GetCurrentModeLastHitPart();
-		}
-		OnClickPress(InDragStartPos);
-		OnDragStart(InDragStartPos);
-	};
-	IndirectClickDragBehavior->OnDragFunc = [this](const IViewportClickDragBehaviorTarget::FDragArgs& InDrag)
-	{
-		bIndirectManipulation = true;
-		return OnClickDrag(InDrag.Ray);
-	};
-	IndirectClickDragBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
-	{
-		bIndirectManipulation = false;
-		return OnClickRelease(InDragEndPos, true);
-	};
+	IndirectClickDragBehavior->OnDragStartFunc = OnDragStartFuncShared;
+	IndirectClickDragBehavior->OnDragFunc = OnDragFuncShared;
+	IndirectClickDragBehavior->OnDragEndFunc = OnDragEndFuncShared;
 	IndirectClickDragBehavior->OnEndCaptureFunc = [this](IViewportClickDragBehaviorTarget::EEndCaptureReason Reason)
 	{
 		UE_CLOGF(ModeAxisOverride.IsSet(), LogEditorTRSGizmo, Log, "Dropping Mode axis override");
@@ -1850,6 +1826,51 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		bIndirectManipulation = true;
 	};
 	AddInputBehavior(IndirectClickDragBehavior);
+	
+	// Add left mouse input behavior for indirect manipulation that only captures when an OnPreCanInteract subscriber explicitly allows it
+	// (cf. FGizmoInteractionDescription::bAllowIndirectInteraction), leaving regular left mouse selection and dragging untouched otherwise.
+	ULocalViewportClickDragBehavior* LeftClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
+	LeftClickDragBehavior->Initialize();
+	LeftClickDragBehavior->SetUsesUnboundedCursor(true);
+	LeftClickDragBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY).MakeHigher());
+	LeftClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::LeftMouseButton).TriggersStart()
+	});
+ 
+	LeftClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos)
+	{
+		static const FInputRayHit InvalidRayHit;
+		if (!OnPreCanInteractDelegate.IsBound())
+		{
+			return InvalidRayHit;
+		}
+
+		FGizmoInteractionDescription Desc({.Ray=PressPos, .bIndirect=true});
+		OnPreCanInteractDelegate.Broadcast(Desc);
+
+		// HACK: This lets this behavior win as a tiebreaker vs viewport interactions with the same binding priorities
+		static const FInputRayHit ValidRayHit(UE_LARGE_WORLD_MAX);
+		return (Desc.bAllowIndirectInteraction && CanInteract() && Interaction.bPersistHandleSelection) ? ValidRayHit : InvalidRayHit;
+	};
+	LeftClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
+	{
+		IndirectManipulationButton = EKeys::LeftMouseButton;
+		bIndirectManipulation = true;
+		
+		// Keep the LastHitPart previously stored for the current mode.
+		// @todo Add an override mechanism (similar to FModeAxisOverride?) so the mode and axis can be driven externally.
+		// This would also let external clients (e.g. AnimDetails, the Curve Editor, and others) drive T/R/S + axis
+		// values and have them visualized in the viewport through the gizmo.
+		LastHitPart = GetCurrentModeLastHitPart();
+			
+		OnClickPress(InDragStartPos);
+		OnDragStart(InDragStartPos);
+	};
+	LeftClickDragBehavior->OnDragFunc = OnDragFuncShared;
+	LeftClickDragBehavior->OnDragEndFunc = OnDragEndFuncShared;
+	LeftClickDragBehavior->OnEndCaptureFunc = OnEndCaptureFuncShared;
+ 
+	AddInputBehavior(LeftClickDragBehavior);
 }
 
 void UEditorTRSGizmo::SetupMaterials()
