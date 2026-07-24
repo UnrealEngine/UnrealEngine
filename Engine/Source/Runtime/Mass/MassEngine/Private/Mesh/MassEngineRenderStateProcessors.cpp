@@ -3,14 +3,14 @@
 #include "Mesh/MassEngineRenderStateProcessors.h"
 
 #include "AI/MassEngineNavigationProcessors.h"
-#include "MassDestroyRenderStateContext.h"
 #include "MassEngineTypes.h"
 #include "MassExecutionContext.h"
-#include "MassISMRenderStateHelper.h"
-#include "MassRenderStateHelper.h"
 #include "MassSignalSubsystem.h"
-#include "MassStaticMeshRenderStateHelper.h"
+#include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassISMRenderStateHelper.h"
+#include "Mesh/MassRenderStateHelper.h"
+#include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "StaticMeshComponentHelper.h"
 #include "StaticMeshSceneProxyDesc.h"
 #if WITH_EDITOR
@@ -81,7 +81,7 @@ void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager,
 // ----------------------------------------------------------------------//
 // UMassRenderStateDirtyUpdateProcessor
 //----------------------------------------------------------------------//
-UMassRenderStateDirtyUpdateProcessor::UMassRenderStateDirtyUpdateProcessor(const FObjectInitializer & ObjectInitializer)
+UMassRenderStateDirtyUpdateProcessor::UMassRenderStateDirtyUpdateProcessor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread

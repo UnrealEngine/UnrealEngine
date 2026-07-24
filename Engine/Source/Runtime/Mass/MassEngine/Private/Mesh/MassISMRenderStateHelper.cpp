@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassISMRenderStateHelper.h"
+#include "Mesh/MassISMRenderStateHelper.h"
 
 #include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMeshComponentHelper.h"
@@ -9,7 +9,7 @@
 #include "NaniteSceneProxy.h"
 #include "SceneInterface.h"
 
-FMassISMRenderStateHelper::FMassISMRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderISMFragment& RenderStaticMeshFragment)
+FMassISMRenderStateHelper::FMassISMRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderISMFragment& RenderStaticMeshFragment)
 	: Super(InEntityHandle, InEntityManager, RenderPrimitiveFragment, OverrideMaterialsFragment)
 {
 }
@@ -32,10 +32,10 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRenderStateHel
 	FInstanceSceneDataBuffers InstanceSceneDataBuffers{};
 	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
 	auto View = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
-	
+
 	// PrimitiveLocalToWorld
 	InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(GetRenderMatrix(), AccessTag);
-	
+
 	// InstanceLocalBounds
 	const FPrimitiveMaterialPropertyDescriptor PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(GetScene()->GetShaderPlatform());
 	const float LocalAbsMaxDisplacement = FMath::Max(-PrimitiveMaterialDesc.MinMaxMaterialDisplacement.X, PrimitiveMaterialDesc.MinMaxMaterialDisplacement.Y) + PrimitiveMaterialDesc.MaxWorldPositionOffsetDisplacement;
@@ -99,7 +99,7 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRenderStateHel
 	return DataProxy;
 }
 
-FPrimitiveSceneProxy* FMassISMRenderStateHelper::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
+FPrimitiveSceneProxy* FMassISMRenderStateHelper::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, const bool bCreateNanite)
 {
 	FMassRenderISMFragment& RenderISMFragment = GetMutableRenderISMFragment();
 

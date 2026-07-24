@@ -30,20 +30,23 @@ public:
 
 	FMassPrimitiveRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment);
 	virtual ~FMassPrimitiveRenderStateHelper() override = default;
-	
+
 	TConstArrayView<URuntimeVirtualTexture*> GetRuntimeVirtualTextures() const;
 	bool IsFirstPersonRelevant() const;
 
 	FPrimitiveComponentId GetPrimitiveSceneId() const;
-	virtual UObject const* AdditionalStatObject() const 
-	{ 
-		return nullptr; 
+	virtual UObject const* AdditionalStatObject() const
+	{
+		return nullptr;
 	}
-		
+
 	FMatrix GetRenderMatrix() const;
 
 	// Used by FStaticMeshComponentHelper/FInstancedStaticMeshComponentHelper
-	FTransform GetComponentTransform() const { return GetTransform(); }
+	FTransform GetComponentTransform() const
+	{
+		return GetTransform();
+	}
 
 	// Primitive Fragments helpers
 	const FMassRenderPrimitiveFragment& GetRenderPrimitiveFragment() const;
@@ -113,7 +116,7 @@ public:
 	virtual int32 GetNumMaterials() const = 0;
 	FPrimitiveMaterialPropertyDescriptor GetUsedMaterialPropertyDesc(EShaderPlatform InShaderPlatform) const;
 	//~ End Materials
-	
+
 protected:
 	virtual void InitializeSceneProxyDescDynamicProperties();
 	virtual void ResetSceneProxyDescUnsupportedProperties();
@@ -149,7 +152,7 @@ protected:
 #endif
 
 protected:
-	// Copied data from fragment as scene proxy decs take a view on this array
+	// Copied data from fragment as scene proxy descriptors take a view on this array
 	FCustomPrimitiveData CustomPrimitiveData;
 
 	// Runtime data

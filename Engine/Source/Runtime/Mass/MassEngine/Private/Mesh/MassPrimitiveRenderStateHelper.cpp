@@ -1,17 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassPrimitiveRenderStateHelper.h"
+#include "Mesh/MassPrimitiveRenderStateHelper.h"
 
-#include "MassDestroyRenderStateContext.h"
+#include "Elements/Framework/TypedElementHandle.h"
 #include "Mass/EntityFragments.h"
 #include "MassEntityManager.h"
+#include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "PrimitiveComponentHelper.h"
 #include "PrimitiveSceneDesc.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "SceneInterface.h"
 #include "UnrealEngine.h"
-#include "Elements/Framework/TypedElementHandle.h"
 
 
 #if WITH_EDITOR
@@ -21,10 +21,10 @@
 //----------------------------------------------------------------------//
 // FMassPrimitiveRenderStateHelper
 //----------------------------------------------------------------------//
-FMassPrimitiveRenderStateHelper::FMassPrimitiveRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment)
+FMassPrimitiveRenderStateHelper::FMassPrimitiveRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment)
 	: Super(InEntityHandle, InEntityManager)
 {
-	// Copying data from fragment as scene proxy decs take a view on this array
+	// Copying data from fragment as scene proxy descriptors take a view on this array
 	CustomPrimitiveData = RenderPrimitiveFragment.CustomPrimitiveData;
 }
 
@@ -332,7 +332,7 @@ FSceneInterface* FMassPrimitiveRenderStateHelper::GetScene() const
 	return Super::GetScene();
 }
 
-TConstArrayView<URuntimeVirtualTexture*> FMassPrimitiveRenderStateHelper::GetRuntimeVirtualTextures() const 
+TConstArrayView<URuntimeVirtualTexture*> FMassPrimitiveRenderStateHelper::GetRuntimeVirtualTextures() const
 {
 	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
 	return RenderPrimitiveFragment.RuntimeVirtualTextures;
@@ -343,7 +343,7 @@ bool FMassPrimitiveRenderStateHelper::IsFirstPersonRelevant() const
 	return GetSceneProxyDesc().IsFirstPersonRelevant();
 }
 
-FPrimitiveComponentId FMassPrimitiveRenderStateHelper::GetPrimitiveSceneId() const 
+FPrimitiveComponentId FMassPrimitiveRenderStateHelper::GetPrimitiveSceneId() const
 { 
 	return PrimitiveSceneData.PrimitiveSceneId;
 }
@@ -399,7 +399,7 @@ float FMassPrimitiveRenderStateHelper::GetLastRenderTimeOnScreen() const
 	return PrimitiveSceneData.GetLastRenderTimeOnScreen();
 }
 
-void FMassPrimitiveRenderStateHelper::SetCollisionEnabled(bool bInCollisionEnabled)
+void FMassPrimitiveRenderStateHelper::SetCollisionEnabled(const bool bInCollisionEnabled)
 {
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	SceneProxyDesc.bCollisionEnabled = bInCollisionEnabled;
@@ -460,7 +460,7 @@ void FMassPrimitiveRenderStateHelper::SetupPrecachePSOParams(FPSOPrecacheParams&
 bool FMassPrimitiveRenderStateHelper::IsPSOPrecaching() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	// Consider as precaching when marked as required to do PSOs precaching (even if task has not been launched yet) 
+	// Consider as precaching when marked as required to do PSOs precaching (even if task has not been launched yet)
 	return bPSOPrecacheRequired || (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet);
 #else
 	return false;
@@ -602,7 +602,7 @@ void FMassPrimitiveRenderStateHelper::GetStreamingRenderAssetInfo(FStreamingText
 }
 
 #if WITH_EDITOR
-HHitProxy* FMassPrimitiveRenderStateHelper::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex)
+HHitProxy* FMassPrimitiveRenderStateHelper::CreateMeshHitProxy(const int32 SectionIndex, const int32 MaterialIndex)
 {
 	if (FMassTypeElementFragment* TypeElementFragment = GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
 	{
@@ -625,7 +625,7 @@ HHitProxy* FMassPrimitiveRenderStateHelper::CreatePrimitiveHitProxies(TArray<TRe
 	return nullptr;
 }
 
-FPrimitiveMaterialPropertyDescriptor FMassPrimitiveRenderStateHelper::GetUsedMaterialPropertyDesc(EShaderPlatform InShaderPlatform) const
+FPrimitiveMaterialPropertyDescriptor FMassPrimitiveRenderStateHelper::GetUsedMaterialPropertyDesc(const EShaderPlatform InShaderPlatform) const
 {
 	return FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(*this, InShaderPlatform);
 }

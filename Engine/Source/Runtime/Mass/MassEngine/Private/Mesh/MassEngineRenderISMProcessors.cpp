@@ -2,16 +2,16 @@
 
 #include "Mesh/MassEngineRenderISMProcessors.h"
 
-#include "MassDestroyRenderStateContext.h"
-#include "MassEngineTypes.h"
 #include "Mass/EntityFragments.h"
+#include "MassEngineTypes.h"
 #include "MassExecutionContext.h"
-#include "MassISMRenderStateHelper.h"
-#include "MassRenderStateHelper.h"
 #include "MassSignalSubsystem.h"
-#include "MassStaticMeshRenderStateHelper.h"
+#include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
+#include "Mesh/MassISMRenderStateHelper.h"
+#include "Mesh/MassRenderStateHelper.h"
+#include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "Misc/HashBuilder.h"
 #include "StaticMeshComponentHelper.h"
 
@@ -23,7 +23,7 @@
 void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	Super::ConfigureQueries(EntityManager);
- 	EntityQuery.AddRequirement<FMassTypeElementFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FMassTypeElementFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FMassRenderISMCandidateTag>(EMassFragmentPresence::All);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>(EMassFragmentPresence::None);
 	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
@@ -235,7 +235,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 				FMassRenderISMInstanceFragment ISMInfoFragment;
 				ISMInfoFragment.InstanceIndex = ISMDescFragment.PerInstanceSMData.Add(TransformFragments[*EntityIt].GetTransform().ToMatrixWithScale());
 #if WITH_EDITOR
-				ISMInfoFragment.HitProxyIndex = ISMDescFragment.PerInstanceHitProxy.Add(new HTypeElementHandleHitProxy(TypeElementFragments.Num()? TypeElementFragments[*EntityIt].TypeElementHandle : FTypedElementHandle{}));
+				ISMInfoFragment.HitProxyIndex = ISMDescFragment.PerInstanceHitProxy.Add(new HTypeElementHandleHitProxy(TypeElementFragments.Num() ? TypeElementFragments[*EntityIt].TypeElementHandle : FTypedElementHandle{}));
 #endif // WITH_EDITOR
 
 				const FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);

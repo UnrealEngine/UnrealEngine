@@ -3,19 +3,19 @@
 #pragma once
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Elements/Framework/TypedElementHandle.h"
 #include "Engine/StaticMesh.h"
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityLinkFragments.h"
 #include "Mass/ExternalSubsystemTraits.h"
-#include "Elements/Framework/TypedElementHandle.h"
 
 #include "MassEngineMeshFragments.generated.h"
 
-struct FTransformFragment;
 class URuntimeVirtualTexture;
-struct FStaticMeshSceneProxyDesc;
 struct FInstancedStaticMeshSceneProxyDesc;
 struct FMassRenderStateHelper;
+struct FStaticMeshSceneProxyDesc;
+struct FTransformFragment;
 
 #define UE_API MASSENGINE_API
 

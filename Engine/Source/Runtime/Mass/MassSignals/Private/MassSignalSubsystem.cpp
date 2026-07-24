@@ -6,6 +6,7 @@
 #include "MassCommandBuffer.h"
 #include "MassSignalTypes.h"
 #include "VisualLogger/VisualLogger.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Engine/World.h"
 
@@ -80,6 +81,8 @@ void UMassSignalSubsystem::SignalEntity(FName SignalName, const FMassEntityHandl
 
 void UMassSignalSubsystem::SignalEntities(FName SignalName, TConstArrayView<FMassEntityHandle> Entities)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMassSignalSubsystem::SignalEntities);
+
 	checkf(Entities.Num() > 0, TEXT("Expecting entities to signal"));
 	const UE::MassSignal::FSignalDelegate& SignalDelegate = GetSignalDelegateByName(SignalName);
 	SignalDelegate.Broadcast(SignalName, Entities);

@@ -343,6 +343,8 @@ const FUpdateConnector& transform_component::GetTransformChangedConnector() cons
 
 void transform_component::OnTransformUpdated()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::OnTransformUpdated);
+
 	if (TransformChangedConnector.IsConnected())
 	{
 		FExecutionManager::Get().Signal(TransformChangedConnector);

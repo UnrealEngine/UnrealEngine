@@ -1846,6 +1846,8 @@ ULevel* entity::GetLevel() const
 
 void entity::Initialize(entity* InParent)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::Initialize);
+
 #if WITH_EDITOR
 	using namespace UE::Editor::DataStorage;
 #endif // WITH_EDITOR
@@ -1972,6 +1974,8 @@ void entity::Initialize(entity* InParent)
 
 void entity::Uninitialize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::Uninitialize);
+
 	// This object was reinstantiated, nothing to do here
 	if (NotificationState == EEntityNotificationState::ReInstantiated)
 	{
@@ -2183,6 +2187,8 @@ void entity::ValidateParent(TNotNull<entity*> InParent) const
 
 void entity::AddedToScene(TNotNull<UWorld*> InWorld)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddedToScene);
+
 	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
 
 	checkf(NotificationState == EEntityNotificationState::Initialized, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
@@ -2216,6 +2222,8 @@ void entity::AddedToScene(TNotNull<UWorld*> InWorld)
 
 void entity::RemovingFromScene(TNotNull<UWorld*> InWorld)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemovingFromScene);
+
 	// This object was reinstantiated, nothing to do here
 	if (NotificationState == EEntityNotificationState::ReInstantiated)
 	{
@@ -2256,6 +2264,8 @@ void entity::RemovingFromScene(TNotNull<UWorld*> InWorld)
 
 void entity::BeginSimulation()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::BeginSimulation);
+
 	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
 	TRACE_OBJECT_LIFETIME_BEGIN(this);
 	checkf(!HasAnyFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects), TEXT("Entity has an unexpected load flag (0x%08x) to call this method"), GetFlags());
@@ -2284,6 +2294,8 @@ void entity::BeginSimulation()
 
 void entity::EndSimulation()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(entity::EndSimulation);
+
 	// This object was reinstantiated, nothing to do here
 	if (NotificationState == EEntityNotificationState::ReInstantiated)
 	{
@@ -2797,13 +2809,18 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		}
 	};
 
-	for (TNotNull<entity*> Entity : ValidatedEntities)
 	{
-		AddEntity(Entity, bShouldQueueAdd);
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal_AddOwned);
+		for (TNotNull<entity*> Entity : ValidatedEntities)
+		{
+			AddEntity(Entity, bShouldQueueAdd);
+		}
 	}
 
 	if (bShouldNotifyInitialize)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal_Initialize);
+
 		// Move all entities to the 'initialized' state
 		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
@@ -2813,6 +2830,8 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 
 	if (bShouldNotifyAddedToScene)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal_AddedToScene);
+
 		// Move all entities to the 'added to scene' state
 		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
@@ -2822,6 +2841,8 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 
 	if (bShouldNotifyBeginSimulation)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal_BeginSimulation);
+
 		// Move all entities to the 'simulating' state
 		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
@@ -2897,32 +2918,35 @@ entity::EOperationResult entity::RemoveEntitiesInternal(TArrayView<const TNotNul
 
 	TArray<TNotNull<entity*>> ValidatedEntities;
 	ValidatedEntities.Reserve(Entities.Num());
-	for (TNotNull<entity*> Entity : Entities)
 	{
-		if (!FEntitySerializedDataAccess::ContainsOwnedEntity(this, Entity))
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal_Validate);
+		for (TNotNull<entity*> Entity : Entities)
 		{
-			continue;
-		}
-
-		// Check any descendent if they have pending operations
-		bool bHasPendingOperation = false;
-		FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&bHasPendingOperation](TNotNull<entity*> Descendant)
-		{
-			if (Descendant->IsProcessingOperation())
+			if (!FEntitySerializedDataAccess::ContainsOwnedEntity(this, Entity))
 			{
-				bHasPendingOperation = true;
-				return false;
+				continue;
 			}
-			return true;
-		});
 
-		if (bHasPendingOperation)
-		{
-			return PendOperation();
+			// Check any descendent if they have pending operations
+			bool bHasPendingOperation = false;
+			FForEachEntityHelper::ForEachEntityAndDescendants(Entity, [&bHasPendingOperation](TNotNull<entity*> Descendant)
+			{
+				if (Descendant->IsProcessingOperation())
+				{
+					bHasPendingOperation = true;
+					return false;
+				}
+				return true;
+			});
+
+			if (bHasPendingOperation)
+			{
+				return PendOperation();
+			}
+
+			ValidatedEntities.Push(Entity);
+			bShouldMarkPackageDirty |= !Entity->HasAllFlags(RF_Transient) && Entity->GetPackage() == ThisPackage;
 		}
-
-		ValidatedEntities.Push(Entity);
-		bShouldMarkPackageDirty |= !Entity->HasAllFlags(RF_Transient) && Entity->GetPackage() == ThisPackage;
 	}
 
 	if (ValidatedEntities.IsEmpty())
@@ -2940,47 +2964,59 @@ entity::EOperationResult entity::RemoveEntitiesInternal(TArrayView<const TNotNul
 	// Calling lifetime methods can result in reentrant calls, so we open a scoped operation.
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::RemovingEntity);
 
-	for (TNotNull<entity*> Entity : ValidatedEntities)
 	{
-		if (Entity->NotificationState == EEntityNotificationState::BeganSimulation)
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal_EndSimulation);
+		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
-			Entity->EndSimulation();
+			if (Entity->NotificationState == EEntityNotificationState::BeganSimulation)
+			{
+				Entity->EndSimulation();
+			}
 		}
 	}
 
-	for (TNotNull<entity*> Entity : ValidatedEntities)
 	{
-		if (Entity->NotificationState == EEntityNotificationState::AddedToScene
-			|| Entity->NotificationState == EEntityNotificationState::EndedSimulation)
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal_RemovingFromScene);
+		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
-			Entity->RemovingFromScene(GetWorldChecked());
+			if (Entity->NotificationState == EEntityNotificationState::AddedToScene
+				|| Entity->NotificationState == EEntityNotificationState::EndedSimulation)
+			{
+				Entity->RemovingFromScene(GetWorldChecked());
+			}
 		}
 	}
 
-	for (TNotNull<entity*> Entity : ValidatedEntities)
 	{
-		if (Entity->NotificationState == EEntityNotificationState::Initialized
-			|| Entity->NotificationState == EEntityNotificationState::RemovedFromScene)
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal_Uninitialize);
+		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
-			Entity->Uninitialize();
+			if (Entity->NotificationState == EEntityNotificationState::Initialized
+				|| Entity->NotificationState == EEntityNotificationState::RemovedFromScene)
+			{
+				Entity->Uninitialize();
+			}
 		}
 	}
 
-	for (TNotNull<entity*> Entity : ValidatedEntities)
 	{
-		if (Entity->NotificationState == EEntityNotificationState::Created || 
-			Entity->NotificationState == EEntityNotificationState::Uninitialized || 
-			Entity->NotificationState == EEntityNotificationState::ReInstantiated ||
-			Entity->NotificationState == EEntityNotificationState::TearedDown)
+		TRACE_CPUPROFILER_EVENT_SCOPE(entity::RemoveEntitiesInternal_RemoveOwned);
+		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
-			FEntitySerializedDataAccess::RemoveOwnedEntity(this, Entity);
+			if (Entity->NotificationState == EEntityNotificationState::Created ||
+				Entity->NotificationState == EEntityNotificationState::Uninitialized ||
+				Entity->NotificationState == EEntityNotificationState::ReInstantiated ||
+				Entity->NotificationState == EEntityNotificationState::TearedDown)
+			{
+				FEntitySerializedDataAccess::RemoveOwnedEntity(this, Entity);
 
-			// An entity that was Created but not initialized yet might also have its parent set. Make sure to clear it.
-			Entity->SetParentInternal(nullptr);
-		}
-		else
-		{
-			Result = EOperationResult::Failed;
+				// An entity that was Created but not initialized yet might also have its parent set. Make sure to clear it.
+				Entity->SetParentInternal(nullptr);
+			}
+			else
+			{
+				Result = EOperationResult::Failed;
+			}
 		}
 	}
 

@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassRenderStateHelper.h"
+#include "Mesh/MassRenderStateHelper.h"
 
-#include "MassEngineTypes.h"
 #include "Engine/World.h"
+#include "MassEngineTypes.h"
 #include "MassEntityManager.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
@@ -19,7 +19,7 @@ void FMassRenderStateFragment::DestroyRenderStateHelper()
 // ----------------------------------------------------------------------//
 // FMassRenderStateHelper
 //----------------------------------------------------------------------//
-FMassRenderStateHelper::FMassRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager)
+FMassRenderStateHelper::FMassRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager)
 	: EntityHandle(InEntityHandle)
 	, EntityManager(InEntityManager->AsShared())
 {
@@ -59,33 +59,33 @@ bool FMassRenderStateHelper::IsRenderStateCreated() const
 	return ProxyState == EProxyCreationState::Created;
 }
 
-bool FMassRenderStateHelper::ShouldCreateRenderState() const 
-{ 
-	return false; 
+bool FMassRenderStateHelper::ShouldCreateRenderState() const
+{
+	return false;
 }
 
 void FMassRenderStateHelper::CreateRenderState(FRegisterComponentContext* Context)
 {
 }
 
-void FMassRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context) 
+void FMassRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
 {
 }
 
-void FMassRenderStateHelper::UpdateVisibility() 
+void FMassRenderStateHelper::UpdateVisibility()
 {
 }
 
-void FMassRenderStateHelper::MarkPrecachePSOsRequired() 
+void FMassRenderStateHelper::MarkPrecachePSOsRequired()
 {
 }
 
-void FMassRenderStateHelper::PrecachePSOs() 
+void FMassRenderStateHelper::PrecachePSOs()
 {
 }
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-void FMassRenderStateHelper::OnPrecacheFinished(int32 JobSetThatJustCompleted) 
+void FMassRenderStateHelper::OnPrecacheFinished(int32 JobSetThatJustCompleted)
 {
 }
 #endif // !WITH_EDITOR && UE_WITH_PSO_PRECACHING

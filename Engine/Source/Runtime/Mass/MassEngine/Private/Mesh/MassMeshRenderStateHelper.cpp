@@ -1,22 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassMeshRenderStateHelper.h"
+#include "Mesh/MassMeshRenderStateHelper.h"
 
 #include "MassEntityManager.h"
-#include "MeshComponentHelper.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "MeshComponentHelper.h"
 
-FMassMeshRenderStateHelper::FMassMeshRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment)
+FMassMeshRenderStateHelper::FMassMeshRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment)
 	: Super(InEntityHandle, InEntityManager, RenderPrimitiveFragment)
 {
-}	
+}
 
 void FMassMeshRenderStateHelper::GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const
 {
 	FMeshComponentHelper::GetMaterialSlotsOverlayMaterial(*this, OutMaterialSlotOverlayMaterials);
 }
 
-FMaterialRelevance FMassMeshRenderStateHelper::GetMaterialRelevance(EShaderPlatform InShaderPlatform) const
+FMaterialRelevance FMassMeshRenderStateHelper::GetMaterialRelevance(const EShaderPlatform InShaderPlatform) const
 {
 	return FMeshComponentHelper::GetMaterialRelevance(*this, InShaderPlatform);
 }

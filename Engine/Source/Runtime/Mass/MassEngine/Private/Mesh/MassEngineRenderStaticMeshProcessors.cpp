@@ -3,18 +3,18 @@
 #include "Mesh/MassEngineRenderStaticMeshProcessors.h"
 
 #include "AI/MassEngineNavigationProcessors.h"
-#include "MassDestroyRenderStateContext.h"
-#include "MassEngineTypes.h"
 #include "Mass/EntityFragments.h"
+#include "MassEngineTypes.h"
 #include "MassExecutionContext.h"
-#include "MassISMRenderStateHelper.h"
-#include "MassRenderStateHelper.h"
 #include "MassSignalSubsystem.h"
-#include "MassStaticMeshRenderStateHelper.h"
+#include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassEngineMeshUtils.h"
+#include "Mesh/MassISMRenderStateHelper.h"
+#include "Mesh/MassRenderStateHelper.h"
+#include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "StaticMeshComponentHelper.h"
 #include "StaticMeshSceneProxyDesc.h"
-#include "Mesh/MassEngineMeshUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEngineRenderStaticMeshProcessors)
 
@@ -75,7 +75,7 @@ void UMassStaticMeshSetupRenderStateProcessor::Execute(FMassEntityManager& Entit
 				RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragments[*EntityIt].GetTransform());
 
 				FMassRenderStaticMeshFragment RenderStaticMeshFragment;
-				checkf(RenderStaticMeshFragment.StaticMeshSceneProxyDesc, TEXT("Expecting a valid prxy desc here"));
+				checkf(RenderStaticMeshFragment.StaticMeshSceneProxyDesc, TEXT("Expecting a valid proxy descriptor here"));
 
 				UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, TransformFragments[*EntityIt], *RenderStaticMeshFragment.StaticMeshSceneProxyDesc);
 #if WITH_EDITOR
@@ -179,13 +179,13 @@ void UMassStaticMeshUpdateRenderStateProcessor::SignalEntities(
 					RenderPrimitiveFragments[*EntityIt].WorldBounds = RenderPrimitiveFragments[*EntityIt].LocalBounds.TransformBy(TransformFragments[*EntityIt].GetTransform());
 				}
 
-				checkf(RenderStaticMeshFragments[*EntityIt].StaticMeshSceneProxyDesc, TEXT("Expecting a valid prxy desc here"));
+				checkf(RenderStaticMeshFragments[*EntityIt].StaticMeshSceneProxyDesc, TEXT("Expecting a valid proxy descriptor here"));
 				if (bTransformChanged || bMeshChanged || bVisualPropertyChanged)
 				{
 					UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, TransformFragments[*EntityIt], *RenderStaticMeshFragments[*EntityIt].StaticMeshSceneProxyDesc);
 				}
 #if WITH_EDITOR
-				if (EditorMeshFragment && (bVisualPropertyChanged || bSelectionChanged || bLevelEditingStateChanged) )
+				if (EditorMeshFragment && (bVisualPropertyChanged || bSelectionChanged || bLevelEditingStateChanged))
 				{
 					UE::MassEngine::Mesh::InitializePrimitiveSceneProxyDescFromEditorFragment(*EditorMeshFragment, *RenderStaticMeshFragments[*EntityIt].StaticMeshSceneProxyDesc);
 				}
@@ -210,8 +210,8 @@ UMassBaseStaticMeshDestroyRenderStateProcessor::UMassBaseStaticMeshDestroyRender
 
 void UMassBaseStaticMeshDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	// @Todo, this would prevent the observer to be called more than once when the fragments are removed in multiple calls, 
-	// but we need to sort out the Observer manager LockCount batcher before. Otherwise we get called after the fragments are 
+	// @Todo, this would prevent the observer to be called more than once when the fragments are removed in multiple calls,
+	// but we need to sort out the Observer manager LockCount batcher before. Otherwise, we get called after the fragments are
 	// removed and the query will never run.
 	//EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	//EntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>(EMassFragmentPresence::All);

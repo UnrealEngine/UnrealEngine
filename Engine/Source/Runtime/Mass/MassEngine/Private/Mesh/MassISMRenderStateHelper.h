@@ -13,7 +13,7 @@ struct FMassRenderISMFragment;
 struct FMassISMRenderStateHelper : public FMassBaseStaticMeshRenderStateHelper
 {
 public:
-	using Super = FMassBaseStaticMeshRenderStateHelper ;
+	using Super = FMassBaseStaticMeshRenderStateHelper;
 
 	FMassISMRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderISMFragment& RenderStaticMeshFragment);
 	virtual ~FMassISMRenderStateHelper() override = default;

@@ -15,6 +15,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/UObjectArray.h"
 
 #ifndef UE_SCENE_GRAPH_CREATE_MASS_ENTITY
@@ -418,6 +419,8 @@ void RemoveTag(TNotNull<verse::entity*> Entity, TNotNull<const UScriptStruct*> T
 
 void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragment)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::AddFragmentInstance);
+
 	FEntityMassState* StatePtr = GetOrCreateState(Entity);
 	if (StatePtr == nullptr)
 	{
@@ -453,6 +456,8 @@ void AddFragmentInstance(TNotNull<verse::entity*> Entity, FConstStructView Fragm
 
 void RemoveElements(TNotNull<verse::entity*> Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::RemoveElements);
+
 	FEntityMassState* StatePtr = GetState(Entity);
 	if (StatePtr == nullptr)
 	{
@@ -670,6 +675,8 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 
 void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::Signal);
+
 	const FEntityMassState* StatePtr = GetState(Entity);
 	if (StatePtr == nullptr || !StatePtr->EntityHandle.IsSet())
 	{
@@ -696,6 +703,8 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 
 FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::GetEntityView);
+
 	const FEntityMassState* StatePtr = GetState(Entity);
 	if (StatePtr == nullptr || !StatePtr->EntityHandle.IsSet())
 	{
@@ -719,6 +728,8 @@ FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 
 void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::EnsureMassEntityCreated);
+
 	FEntityMassState* StatePtr = GetState(Entity);
 	if (StatePtr == nullptr)
 	{
@@ -811,6 +822,8 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 
 void DestroyMassEntity(TNotNull<verse::entity*> Entity)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::DestroyMassEntity);
+
 	FEntityMassState* StatePtr = GetState(Entity);
 	if (StatePtr == nullptr)
 	{

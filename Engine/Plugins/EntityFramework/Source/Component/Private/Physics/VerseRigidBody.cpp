@@ -14,6 +14,7 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Physics/VersePhysicsScene.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "TransformEntityComponent.h"
 
 namespace verse
@@ -289,6 +290,8 @@ namespace verse
 
 	void FVerseRigidBody::InitBodyInstance()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVerseRigidBody::InitBodyInstance);
+
 		check(PhysicsScene != nullptr);
 
 		FBodyInstance& BodyInstance = GetBodyInstance();
@@ -369,6 +372,8 @@ namespace verse
 
 	void FVerseRigidBody::TermBodyInstance()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVerseRigidBody::TermBodyInstance);
+
 		// Remove Mass fragments/tags unconditionally — they may have been added by
 		// InitBodyInstance's early-return path (deferred to Mass) before InitBody was called,
 		// so they can exist even when IsValidBodyInstance() is false.

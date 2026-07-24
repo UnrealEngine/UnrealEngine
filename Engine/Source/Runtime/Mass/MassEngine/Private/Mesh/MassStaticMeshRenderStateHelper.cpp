@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MassStaticMeshRenderStateHelper.h"
+#include "Mesh/MassStaticMeshRenderStateHelper.h"
 
 #include "Engine/StaticMesh.h"
 #include "MassEntityManager.h"
@@ -19,7 +19,7 @@
 // ----------------------------------------------------------------------//
 // FMassBaseStaticMeshRenderStateHelper
 //----------------------------------------------------------------------//
-FMassBaseStaticMeshRenderStateHelper::FMassBaseStaticMeshRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment)
+FMassBaseStaticMeshRenderStateHelper::FMassBaseStaticMeshRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment)
 	: Super(InEntityHandle, InEntityManager, RenderPrimitiveFragment, OverrideMaterialsFragment)
 {
 }
@@ -47,7 +47,7 @@ int32 FMassBaseStaticMeshRenderStateHelper::GetNumMaterials() const
 	return GetStaticMesh() ? GetStaticMesh()->GetStaticMaterials().Num() : 0;
 }
 
-UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetMaterial(int32 MaterialIndex) const
+UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetMaterial(const int32 MaterialIndex) const
 {
 	return GetMaterial(MaterialIndex, false);
 }
@@ -62,12 +62,12 @@ const FCollisionResponseContainer& FMassBaseStaticMeshRenderStateHelper::GetColl
 	return FCollisionResponseContainer::GetDefaultResponseContainer();
 }
 
-UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetNaniteAuditMaterial(int32 MaterialIndex) const
+UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetNaniteAuditMaterial(const int32 MaterialIndex) const
 {
 	return GetMaterial(MaterialIndex, true);
 }
 
-bool FMassBaseStaticMeshRenderStateHelper::UseNaniteOverrideMaterials(bool bDoingMaterialAudit) const
+bool FMassBaseStaticMeshRenderStateHelper::UseNaniteOverrideMaterials(const bool bDoingMaterialAudit) const
 {
 	return Nanite::FNaniteResourcesHelper::UseNaniteOverrideMaterials(*this, bDoingMaterialAudit);
 }
@@ -77,7 +77,7 @@ bool FMassBaseStaticMeshRenderStateHelper::ShouldCreateNaniteProxy(Nanite::FMate
 	return Nanite::FNaniteResourcesHelper::ShouldCreateNaniteProxy(GetStaticMeshSceneProxyDesc(), OutNaniteMaterials);
 }
 
-UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const
+UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetMaterial(const int32 MaterialIndex, const bool bDoingNaniteMaterialAudit) const
 {
 	return FStaticMeshComponentHelper::GetMaterial(*this, MaterialIndex, bDoingNaniteMaterialAudit);
 }
@@ -182,7 +182,7 @@ FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateSceneProxy(ESc
 }
 
 
-FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, bool bCreateNanite)
+FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, const bool bCreateNanite)
 {
 	check(GetWorld());
 	const FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
@@ -199,7 +199,7 @@ FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateStaticMeshScen
 	return PrimitiveSceneData.SceneProxy;
 }
 
-void FMassBaseStaticMeshRenderStateHelper::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
+void FMassBaseStaticMeshRenderStateHelper::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, const bool bGetDebugMaterials) const
 {
 	FStaticMeshComponentHelper::GetUsedMaterials(*this, OutMaterials, bGetDebugMaterials);
 }
@@ -323,7 +323,7 @@ void FMassBaseStaticMeshRenderStateHelper::CollectPSOPrecacheData(const FPSOPrec
 // ----------------------------------------------------------------------//
 // FMassStaticMeshRenderStateHelper
 //----------------------------------------------------------------------//
-FMassStaticMeshRenderStateHelper::FMassStaticMeshRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderStaticMeshFragment& RenderStaticMeshFragment)
+FMassStaticMeshRenderStateHelper::FMassStaticMeshRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderStaticMeshFragment& RenderStaticMeshFragment)
 	: Super(InEntityHandle, InEntityManager, RenderPrimitiveFragment, OverrideMaterialsFragment)
 {
 }
