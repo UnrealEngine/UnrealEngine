@@ -85,6 +85,10 @@ namespace uba
 		if (sv.EndsWith(TCV("VCSVersion.inc")))
 			return true;
 
+		// can't create symlinks remotely
+		if (sv.StartsWith(TCV("CMAKE_SYMLINK_")))
+			return true;
+
 		return false;
 	}
 
