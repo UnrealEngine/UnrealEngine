@@ -21,7 +21,7 @@ namespace UnrealBuildTool
 		/// Save the application startup time. This can be used as the timestamp for build makefiles, to determine a base time after which any
 		/// modifications should invalidate it.
 		/// </summary>
-		public static DateTime StartTimeUtc { get; } = DateTime.UtcNow;
+		public static DateTime StartTimeUtc { get; } = Process.GetCurrentProcess().StartTime.ToUniversalTime();
 
 		/// <summary>
 		/// Whether this is a recursive run of of the application
@@ -538,8 +538,8 @@ namespace UnrealBuildTool
 					Logger.Log(ExecutionLogLevel, "Result: Failed ({ApplicationResult})", ApplicationResult);
 				}
 
-				TimeSpan ProcessTime = DateTime.UtcNow - Process.GetCurrentProcess().StartTime;
-				Logger.Log(ExecutionLogLevel, "Total execution time: {Time:0.00} seconds", ProcessTime);
+				TimeSpan ProcessTime = DateTime.UtcNow - StartTimeUtc;
+				Logger.Log(ExecutionLogLevel, "Total execution time: {Time:0.00} seconds", ProcessTime.TotalSeconds);
 
 				// Write any trace logs
 				ubtScope.Dispose();
