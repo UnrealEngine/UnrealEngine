@@ -3,7 +3,7 @@
 #include "MassProcessingTypes.h"
 #include "MassProcessor.h"
 #include "MassEntityUtils.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassLogging.h"
 #include "MassDebugger.h"
 #include "Misc/CoreDelegates.h"
 
@@ -44,7 +44,7 @@ void FMassRuntimePipeline::Initialize(UObject& Owner, const TSharedRef<FMassEnti
 		{
 			if (Proc->IsInitialized() == false)
 			{
-				REDIRECT_OBJECT_TO_VLOG(Proc, &Owner);
+				UE_MASS_DEBUG_REDIRECT(Proc, &Owner);
 				Proc->CallInitialize(&Owner, EntityManager);
 			}
 		}
@@ -103,7 +103,7 @@ void FMassRuntimePipeline::InitializeFromClassArray(TConstArrayView<TSubclassOf<
 			}
 			else
 			{
-				UE_CVLOG(CDO, &InOwner, LogMass, Log, TEXT("Skipping %s due to ExecutionFlags"), *CDO->GetName());
+				UE_MASS_DEBUG_CLOG(CDO, &InOwner, LogMass, Verbose, TEXT("Skipping %s due to ExecutionFlags"), *CDO->GetName());
 			}
 		}
 	}
@@ -137,11 +137,11 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 		{
 			if (Proc->ShouldExecute(WorldExecutionFlags) == false)
 			{
-				UE_VLOG(&InOwner, LogMass, Log, TEXT("Skipping %s due to ExecutionFlags"), *Proc->GetName());
+				UE_MASS_DEBUG_LOG(&InOwner, LogMass, Verbose, TEXT("Skipping %s due to ExecutionFlags"), *Proc->GetName());
 			}
 			else if (Proc->ShouldAllowMultipleInstances() == false)
 			{
-				UE_VLOG(&InOwner, LogMass, Log, TEXT("Skipping %s due to it being a duplicate"), *Proc->GetName());
+				UE_MASS_DEBUG_LOG(&InOwner, LogMass, Verbose, TEXT("Skipping %s due to it being a duplicate"), *Proc->GetName());
 			}
 		}
 #endif // WITH_MASSENTITY_DEBUG
@@ -154,7 +154,7 @@ void FMassRuntimePipeline::AppendUniqueRuntimeProcessorCopies(TConstArrayView<co
 
 		if (Proc->IsInitialized() == false)
 		{
-			REDIRECT_OBJECT_TO_VLOG(Proc, &InOwner);
+			UE_MASS_DEBUG_REDIRECT(Proc, &InOwner);
  			Proc->CallInitialize(&InOwner, EntityManager);
 		}
 	}
@@ -197,7 +197,7 @@ void FMassRuntimePipeline::AppendOrOverrideRuntimeProcessorCopies(TConstArrayVie
 		}
 		else
 		{
-			UE_CVLOG(Proc, &InOwner, LogMass, Log, TEXT("Skipping %s due to ExecutionFlags"), *Proc->GetName());
+			UE_MASS_DEBUG_CLOG(Proc, &InOwner, LogMass, Verbose, TEXT("Skipping %s due to ExecutionFlags"), *Proc->GetName());
 		}
 	}
 }

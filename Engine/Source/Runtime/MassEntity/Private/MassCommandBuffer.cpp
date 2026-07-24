@@ -6,7 +6,6 @@
 #include "MassObserverManager.h"
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "VisualLogger/VisualLogger.h"
 
 
 CSV_DEFINE_CATEGORY(MassEntities, true);

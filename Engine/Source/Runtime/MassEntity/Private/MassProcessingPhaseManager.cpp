@@ -7,7 +7,7 @@
 #include "MassExecutor.h"
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassLogging.h"
 #include "Engine/World.h"
 #include "MassCommandBuffer.h"
 #include "MassEntityTrace.h"
@@ -266,10 +266,10 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 
 	if (TmpPipeline.Num())
 	{
-		UE_VLOG_UELOG(&PhaseProcessor, LogMass, Verbose, TEXT("Discarding processors due to not having anything to do (no relevant Archetypes):"));
+		UE_MASS_DEBUG_LOG(&PhaseProcessor, LogMass, Verbose, TEXT("Discarding processors due to not having anything to do (no relevant Archetypes):"));
 		for (UMassProcessor* Processor : TmpPipeline.GetProcessors())
 		{
-			UE_VLOG_UELOG(&PhaseProcessor, LogMass, Verbose, TEXT("\t%s"), *Processor->GetProcessorName());
+			UE_MASS_DEBUG_LOG(&PhaseProcessor, LogMass, Verbose, TEXT("\t%s"), *Processor->GetProcessorName());
 		}
 	}
 #endif // WITH_MASSENTITY_DEBUG
@@ -328,14 +328,14 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 		ProcessingPhase.Initialize(*this, Phase, UE::Mass::Private::PhaseToTickingGroup[PhaseAsInt], *PhaseProcessor);
 		ProcessingPhase.SupportedTickTypes = SupportedTickTypes;
 
-		REDIRECT_OBJECT_TO_VLOG(PhaseProcessor, &InOwner);
+		UE_MASS_DEBUG_REDIRECT(PhaseProcessor, &InOwner);
 		PhaseProcessor->SetProcessingPhase(Phase);
 		PhaseProcessor->SetGroupName(FName(FString::Printf(TEXT("%s Group"), *UEnum::GetDisplayValueAsText(Phase).ToString())));
 
 #if WITH_MASSENTITY_DEBUG
 		FStringOutputDevice Ar;
 		PhaseProcessor->DebugOutputDescription(Ar);
-		UE_VLOG(&InOwner, LogMass, Log, TEXT("Setting new group processor for phase %s:\n%s"), *UEnum::GetValueAsString(Phase), *Ar);
+		UE_MASS_DEBUG_LOG(&InOwner, LogMass, Verbose, TEXT("Setting new group processor for phase %s:\n%s"), *UEnum::GetValueAsString(Phase), *Ar);
 #endif // WITH_MASSENTITY_DEBUG
 	}
 
@@ -404,7 +404,7 @@ void FMassProcessingPhaseManager::Start(UWorld& World)
 	}
 	else
 	{
-		UE_VLOG_UELOG(Owner.Get(), LogMass, Error, TEXT("Called %s while missing the EntitySubsystem"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Error, TEXT("Called %s while missing the EntitySubsystem"), ANSI_TO_TCHAR(__FUNCTION__));
 	}
 }
 
@@ -498,7 +498,7 @@ void FMassProcessingPhaseManager::EnableTickFunctions(const UWorld& World)
 			// not logging this in the editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp)
 			FStringOutputDevice Ar;
 			Phase.PhaseProcessor->DebugOutputDescription(Ar);
-			UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Enabling phase %s tick:\n%s")
+			UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Enabling phase %s tick:\n%s")
 				, *UEnum::GetValueAsString(Phase.Phase), *Ar);
 		}
 #endif // WITH_MASSENTITY_DEBUG
@@ -507,7 +507,7 @@ void FMassProcessingPhaseManager::EnableTickFunctions(const UWorld& World)
 	if (bIsGameWorld)
 	{
 		// not logging this in the editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp)
-		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("MassProcessingPhaseManager %s.%s has been started")
+		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("MassProcessingPhaseManager %s.%s has been started")
 			, *GetNameSafe(Owner.Get()), *GetName());
 	}
 }
@@ -533,7 +533,7 @@ void FMassProcessingPhaseManager::Stop()
 		if (World && World->IsGameWorld())
 		{
 			// not logging this in editor mode since it messes up the game-recorded vislog display (with its progressively larger timestamp)
-			UE_VLOG_UELOG(LocalOwner, LogMass, Log, TEXT("MassProcessingPhaseManager %s.%s has been stopped")
+			UE_MASS_DEBUG_LOG(LocalOwner, LogMass, Log, TEXT("MassProcessingPhaseManager %s.%s has been stopped")
 				, *GetNameSafe(LocalOwner), *GetName());
 		}
 	}
@@ -547,7 +547,7 @@ void FMassProcessingPhaseManager::Pause()
 	{
 		bIsPauseTogglePending = true;
 
-		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Pause for next FrameEnd phase"));
+		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Pause for next FrameEnd phase"));
 	}
 }
 
@@ -559,7 +559,7 @@ void FMassProcessingPhaseManager::Resume()
 	{
 		bIsPauseTogglePending = true;
 
-		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Resume for next PrePhysics phase"));
+		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Scheduling Resume for next PrePhysics phase"));
 	}
 }
 
@@ -577,7 +577,7 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 		bIsPaused = false;
 		bIsPauseTogglePending = false;
 
-		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Resumed"));
+		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Resumed"));
 	}
 
 	// switch between parallel and single-thread versions only after a given batch of processing has been wrapped up
@@ -637,11 +637,11 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 #if WITH_MASSENTITY_DEBUG
 			UObject* OwnerPtr = Owner.Get();
 			// print it all out to vislog
-			UE_VLOG_UELOG(OwnerPtr, LogMass, Verbose, TEXT("Phases initialization done. Current composition:"));
+			UE_MASS_DEBUG_LOG(OwnerPtr, LogMass, Verbose, TEXT("Phases initialization done. Current composition:"));
 
 			FStringOutputDevice OutDescription;
 			PhaseProcessor->DebugOutputDescription(OutDescription);
-			UE_VLOG_UELOG(OwnerPtr, LogMass, Verbose, TEXT("--- %s"), *OutDescription);
+			UE_MASS_DEBUG_LOG(OwnerPtr, LogMass, Verbose, TEXT("--- %s"), *OutDescription);
 			OutDescription.Reset();
 #endif // WITH_MASSENTITY_DEBUG
 		}
@@ -666,7 +666,7 @@ void FMassProcessingPhaseManager::OnPhaseEnd(FMassProcessingPhase& Phase)
 		bIsPauseTogglePending = false;
 
 #if WITH_MASSENTITY_DEBUG
-		UE_VLOG_UELOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Paused"));
+		UE_MASS_DEBUG_LOG(Owner.Get(), LogMass, Log, TEXT("Phase Processing is now Paused"));
 #endif // WITH_MASSENTITY_DEBUG
 	}
 

@@ -3,7 +3,7 @@
 #include "MassProcessor.h"
 #include "MassEntitySettings.h"
 #include "MassProcessorDependencySolver.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassLogging.h"
 #include "Engine/World.h"
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
@@ -38,7 +38,7 @@ namespace UE::Mass::Debug
 
 // change to 1 to enable more detailed processing tasks logging
 #if 0
-#define PROCESSOR_TASK_LOG(Fmt, ...) UE_VLOG_UELOG(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
+#define PROCESSOR_TASK_LOG(Fmt, ...) UE_MASS_DEBUG_LOG(this, LogMass, Verbose, Fmt, ##__VA_ARGS__)
 #else
 #define PROCESSOR_TASK_LOG(...)
 #endif // 0
@@ -258,7 +258,7 @@ void UMassProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>&)
 	}
 	else
 	{
-		UE_CVLOG_UELOG(OwnedQueries.Num(), this, LogMass, Warning
+		UE_MASS_DEBUG_CLOG(OwnedQueries.Num(), this, LogMass, Warning
 			, TEXT("%s has entity queries registered. Make sure to override ConfigureQueries to configure the queries, and do not call the Super implementation")
 			, *GetProcessorName());
 	}
@@ -362,7 +362,7 @@ void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecuti
 			bAllRequirementsMet = Context.CacheSubsystemRequirements(ProcessorRequirements);
 			if (!bAllRequirementsMet)
 			{
-				UE_VLOG_UELOG(this, LogMass, Log, TEXT("%s Skipping Execute due to subsystem requirements not being met: %s"), *GetProcessorName(), *ErrorOutput);
+				UE_MASS_DEBUG_LOG(this, LogMass, Log, TEXT("%s Skipping Execute due to subsystem requirements not being met: %s"), *GetProcessorName(), *ErrorOutput);
 			}
 		}
 

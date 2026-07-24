@@ -4,7 +4,9 @@
 #include "MassDebugger.h"
 #include "Mass/Element.h"
 #include "MassEntityTypes.h"
+#include "MassLogging.h"
 #include "MassProcessingTypes.h"
+#include "VisualLogger/VisualLogger.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Relations/MassChildOf.h"
@@ -12,6 +14,32 @@
 #include "Trace/MassRewindDebuggerIntegration.h"
 
 #define LOCTEXT_NAMESPACE "Mass"
+
+// UE_MASS_RECORDING_ENABLED hand-mirrors the shape of UE_DEBUG_RECORDING_ENABLED (see MassLogging.h);
+// catch the mirrors drifting apart in the direction that would silently stop Mass recording.
+#if UE_DEBUG_RECORDING_ENABLED && !UE_MASS_RECORDING_ENABLED
+#error UE_MASS_RECORDING_ENABLED evaluated to 0 while UE_DEBUG_RECORDING_ENABLED is 1 - update the mirror in MassLogging.h
+#endif
+
+#if UE_DEBUG_RECORDING_ENABLED
+namespace UE::Mass::Private
+{
+	/** Bound to UE::Mass::Logging::FHooks::CategorizedLogFn; the message arrives preformatted from the macro front-end. */
+	void VisualLogCategorizedLog(const UObject* LogOwner, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const TCHAR* Message)
+	{
+		FVisualLogger::CategorizedLogf(LogOwner, Category, Verbosity, TEXT("%s"), Message);
+	}
+
+	// Not constexpr: the FVisualLogger members are dllimport functions, whose addresses are not
+	// constant expressions (clang rejects them in constexpr initializers).
+	static const UE::Mass::Logging::FHooks VisualLoggerHooks
+	{
+		.IsRecordingFn = &FVisualLogger::IsRecording,
+		.CategorizedLogFn = &VisualLogCategorizedLog,
+		.RedirectFn = &FVisualLogger::Redirect
+	};
+} // namespace UE::Mass::Private
+#endif // UE_DEBUG_RECORDING_ENABLED
 
 class FMassEntityModule : public IModuleInterface
 {
@@ -46,6 +74,10 @@ void FMassEntityModule::StartupModule()
 
 	UE::Mass::Relations::RegisterChildOfRelation();
 	UE::Mass::FElementBitSet::OnModuleInitialized();
+
+#if UE_DEBUG_RECORDING_ENABLED
+	UE::Mass::Logging::BindHooks(&UE::Mass::Private::VisualLoggerHooks);
+#endif // UE_DEBUG_RECORDING_ENABLED
 }
 
 void FMassEntityModule::ShutdownModule()
@@ -62,6 +94,10 @@ void FMassEntityModule::ShutdownModule()
 	FMassDebugger::ShutdownDebugger();
 #endif
 	UE::Mass::FElementBitSet::OnModuleShutdown();
+
+#if UE_DEBUG_RECORDING_ENABLED
+	UE::Mass::Logging::BindHooks(nullptr);
+#endif // UE_DEBUG_RECORDING_ENABLED
 }
 
 #undef LOCTEXT_NAMESPACE

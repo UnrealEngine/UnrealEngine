@@ -11,7 +11,7 @@
 #include "MassProcessingContext.h"
 #include "MassObserverNotificationTypes.h"
 #include "MassObserverProcessor.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassLogging.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassObserverManager)
@@ -345,7 +345,7 @@ bool FMassObserverManager::OnCompositionChanged(FCollectionRefOrHandle&& EntityC
 			CreationContext->MarkDirty();
 			return false;
 		}
-		UE_CVLOG_UELOG(Operation == EMassObservedOperation::RemoveElement || Operation == EMassObservedOperation::DestroyEntity
+		UE_MASS_DEBUG_CLOG(Operation == EMassObservedOperation::RemoveElement || Operation == EMassObservedOperation::DestroyEntity
 			, EntityManager.GetOwner(), LogMass, Log
 			, TEXT("%hs: Remove operation while observers are locked - the remove-observer will be executed after the data has already been removed."), __FUNCTION__);
 	}

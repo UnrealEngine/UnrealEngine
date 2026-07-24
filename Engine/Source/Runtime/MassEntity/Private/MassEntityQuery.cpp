@@ -6,7 +6,7 @@
 #include "MassArchetypeData.h"
 #include "MassCommandBuffer.h"
 #include "MassExecutionContext.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassLogging.h"
 #include "Async/ParallelFor.h"
 #include "Containers/UnrealString.h"
 #include "MassProcessor.h"
@@ -54,12 +54,12 @@ struct FScopedEntityQueryContext
 		if (!bSubsystemRequirementsCached)
 		{
 #if WITH_MASSENTITY_DEBUG
-			UE_VLOG_UELOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
+			UE_MASS_DEBUG_LOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
 				, TEXT("Mass query '%s' can't be successfully set up due to subsystem requirements not being met: %s")
 				, *ExecutionContext.DebugGetExecutionDesc()
 				, *ErrorOutput);
 #else
-			UE_VLOG_UELOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
+			UE_MASS_DEBUG_LOG(ExecutionContext.GetSharedEntityManager().Get().GetOwner(), LogMass, Log
 				, TEXT("Mass query can't be successfully set up due to subsystem requirements not being met: %s"), *ErrorOutput);
 #endif
 		}
@@ -165,7 +165,7 @@ void FMassEntityQuery::CacheArchetypes()
 			else
 			{
 				bUpdateArchetypes = false;
-				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Error, TEXT("FMassEntityQuery::CacheArchetypes: requirements not valid: %s"), *FMassDebugger::GetRequirementsDescription(*this));
+				UE_MASS_DEBUG_LOG(CachedEntityManager->GetOwner(), LogMass, Error, TEXT("FMassEntityQuery::CacheArchetypes: requirements not valid: %s"), *FMassDebugger::GetRequirementsDescription(*this));
 			}
 		}
 	}
@@ -323,7 +323,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Verbose, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s. Note that this is fine for observers.")
+				UE_MASS_DEBUG_LOG(CachedEntityManager->GetOwner(), LogMass, Verbose, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s. Note that this is fine for observers.")
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ArchetypeHandle));
 
 				return;
@@ -549,7 +549,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 	}
 	else if (IsGrouping())
 	{
-		UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Warning, TEXT("Calling %hs is not supported for grouping queries yet. Calling regular ForEachEntityChunk instead."), __FUNCTION__);
+		UE_MASS_DEBUG_LOG(CachedEntityManager->GetOwner(), LogMass, Warning, TEXT("Calling %hs is not supported for grouping queries yet. Calling regular ForEachEntityChunk instead."), __FUNCTION__);
 		ForEachEntityChunk(ExecutionContext, ExecuteFunction);
 		return;
 	}
@@ -607,7 +607,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 			// if given ArchetypeHandle cannot be found in ValidArchetypes then it doesn't match the query's requirements
 			if (ArchetypeIndex == INDEX_NONE)
 			{
-				UE_VLOG_UELOG(CachedEntityManager->GetOwner(), LogMass, Verbose, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s. Note that this is fine for observers.")
+				UE_MASS_DEBUG_LOG(CachedEntityManager->GetOwner(), LogMass, Verbose, TEXT("Attempted to execute FMassEntityQuery with an incompatible Archetype: %s. Note that this is fine for observers.")
 					, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(*this, ExecutionContext.GetEntityCollection().GetArchetype()));
 
 				return;

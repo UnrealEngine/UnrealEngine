@@ -7,7 +7,7 @@
 #include "MassEntityManagerStorage.h"
 #include "Engine/World.h"
 #include "UObject/UObjectIterator.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassLogging.h"
 #include "MassExecutionContext.h"
 #include "MassDebugger.h"
 #include "Misc/Fork.h"
@@ -124,7 +124,7 @@ void FMassEntityManager::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	if (InitializationState == EInitializationState::Uninitialized)
 	{
-		UE_VLOG_UELOG(GetOwner(), LogMass, Log, TEXT("AddReferencedObjects called before Initialize call"));
+		UE_MASS_DEBUG_LOG(GetOwner(), LogMass, Log, TEXT("AddReferencedObjects called before Initialize call"));
 		return;
 	}
 
@@ -189,7 +189,7 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 {
 	if (InitializationState == EInitializationState::Initialized)
 	{
-		UE_VLOG_UELOG(GetOwner(), LogMass, Log, TEXT("Calling %hs on already initialized entity manager owned by %s")
+		UE_MASS_DEBUG_LOG(GetOwner(), LogMass, Log, TEXT("Calling %hs on already initialized entity manager owned by %s")
 			, __FUNCTION__, *GetNameSafe(Owner.Get()));
 		return;
 	}
@@ -316,7 +316,7 @@ void FMassEntityManager::Deinitialize()
 	}
 	else
 	{
-		UE_VLOG_UELOG(GetOwner(), LogMass, Log, TEXT("Calling %hs on already deinitialized entity manager owned by %s")
+		UE_MASS_DEBUG_LOG(GetOwner(), LogMass, Log, TEXT("Calling %hs on already deinitialized entity manager owned by %s")
 			, __FUNCTION__, *GetNameSafe(Owner.Get()));
 	}
 }
@@ -607,7 +607,7 @@ void FMassEntityManager::DoEntityCompaction(const double TimeAllowed)
 		}
 	}
 
-	UE_CVLOG(TotalEntitiesMoved, GetOwner(), LogMass, Verbose, TEXT("Entity Compaction: moved %d entities"), TotalEntitiesMoved);
+	UE_MASS_DEBUG_CLOG(TotalEntitiesMoved, GetOwner(), LogMass, Verbose, TEXT("Entity Compaction: moved %d entities"), TotalEntitiesMoved);
 }
 
 FMassEntityHandle FMassEntityManager::CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
@@ -2483,7 +2483,7 @@ void FMassEntityManager::GetMatchingArchetypes(const FMassFragmentRequirements& 
 #if WITH_MASSENTITY_DEBUG
 		else
 		{
-			UE_VLOG_UELOG(GetOwner(), LogMass, VeryVerbose, TEXT("%s")
+			UE_MASS_DEBUG_LOG(GetOwner(), LogMass, VeryVerbose, TEXT("%s")
 				, *FMassDebugger::GetArchetypeRequirementCompatibilityDescription(Requirements, Archetype.GetCompositionBitSet()));
 		}
 #endif // WITH_MASSENTITY_DEBUG
@@ -2531,9 +2531,9 @@ void FMassEntityManager::FlushCommands(const TSharedPtr<FMassCommandBuffer>& InC
 
 	if (UNLIKELY(InitializationState != EInitializationState::Initialized))
 	{
-		UE_CVLOG_UELOG(InitializationState == EInitializationState::Uninitialized, GetOwner(), LogMass, Warning
+		UE_MASS_DEBUG_CLOG(InitializationState == EInitializationState::Uninitialized, GetOwner(), LogMass, Warning
 			, TEXT("FlushCommands called before Initialize call, which means this FMassEntityManager instance is not ready to process commands and will cancel them."));
-		UE_CVLOG_UELOG(InitializationState == EInitializationState::Deinitialized, GetOwner(), LogMass, Log
+		UE_MASS_DEBUG_CLOG(InitializationState == EInitializationState::Deinitialized, GetOwner(), LogMass, Log
 			, TEXT("FlushCommands called after Deinitialize call, which means this FMassEntityManager instance is going away, can't process commands and will cancel them."));
 		InCommandBuffer->CancelCommands();
 		return;
@@ -2583,7 +2583,7 @@ void FMassEntityManager::FlushCommands()
 			// repeat if there were commands submitted while commands were being flushed (by observers for example)
 		} while (DeferredCommandBuffers[OpenedCommandBufferIndex]->HasPendingCommands() && ++IterationCount < MaxIterations);
 
-		UE_CVLOG_UELOG(IterationCount >= MaxIterations, GetOwner(), LogMass, Error, TEXT("Reached loop count limit while flushing commands. Limiting the number of commands pushed during commands flushing could help."));
+		UE_MASS_DEBUG_CLOG(IterationCount >= MaxIterations, GetOwner(), LogMass, Error, TEXT("Reached loop count limit while flushing commands. Limiting the number of commands pushed during commands flushing could help."));
 	}
 }
 

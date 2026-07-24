@@ -8,7 +8,7 @@
 #include "MassExecutionContext.h"
 #include "Mass/EntityHandle.h"
 #include "MassDebugger.h"
-#include "VisualLogger/VisualLogger.h"
+#include "MassLogging.h"
 #endif // WITH_MASSENTITY_DEBUG
 #include "MassDebugLogging.generated.h"
 
@@ -39,15 +39,15 @@ namespace UE::Mass::Debug
 
 		inline bool ShouldLogEntity(int32 EntityIndex, FColor* OutEntityColor = nullptr) const
 		{
-#if ENABLE_VISUAL_LOG
+#if UE_MASS_RECORDING_ENABLED
 			if (bLogEverythingWhenRecording
 				&& DebugFragmentsView.IsValidIndex(EntityIndex)
 				&& DebugFragmentsView[EntityIndex].LogOwner != nullptr
-				&& FVisualLogger::IsRecording())
+				&& UE::Mass::Logging::IsRecording())
 			{
 				return true;
 			}
-#endif // ENABLE_VISUAL_LOG
+#endif // UE_MASS_RECORDING_ENABLED
 			// If no actor owner or the visual logger is not recording, base it on the mass debugger
 			return EntityListView.IsValidIndex(EntityIndex)
 				&& IsDebuggingEntity(EntityListView[EntityIndex], OutEntityColor);
@@ -71,7 +71,7 @@ namespace UE::Mass::Debug
 
 #else
 
-		explicit FLoggingContext(const FMassExecutionContext& Context, bool bInCheckVisualLoggerForRecording = true)
+		explicit FLoggingContext(const FMassExecutionContext& Context, bool bInLogEverythingWhenRecording = true)
 		{
 		}
 
