@@ -174,7 +174,10 @@ private:
 			static constexpr const ANSICHAR* const FileName = UE_LOG_SOURCE_FILE(__FILE__);															\
 			static constexpr int32 FileLine = __LINE__;																								\
 		};																																			\
-	} GCC_ALIGN(SHADER_PARAMETER_STRUCT_ALIGNMENT);
+	} GCC_ALIGN(SHADER_PARAMETER_STRUCT_ALIGNMENT);																									\
+	/** Declare the explicit specialization defined by IMPLEMENT_EXTENSIBLE_UNIFORM_BUFFER, so that inline uses in other headers */				\
+	/** cannot implicitly instantiate the primary template ahead of the specialization (ill-formed, and include-order dependent). */				\
+	template<> PrefixKeywords FExtensibleUniformBufferTypeRegistry& FExtensibleUniformBufferTypeRegistry::Get<ParameterStructTypeName>();
 
 /**
  * Used to create instances of an extensible buffer, set data, and build an RDG object

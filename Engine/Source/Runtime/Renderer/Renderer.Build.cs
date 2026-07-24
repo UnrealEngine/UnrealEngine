@@ -6,6 +6,8 @@ public class Renderer : ModuleRules
 {
 	public Renderer(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivatePCHHeaderFile = "Private/RendererPrivatePCH.h";
+
 		PrivateIncludePaths.AddRange(
 			new string[] {
 				EngineDirectory + "/Shaders/Private", // For HaltonUtilities.ush
