@@ -245,7 +245,7 @@ private:
 	/** Needed to fix up references to verse assets */
 	ENTITY_API virtual void PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph) override;
 
-	void InitializeEntityPropertyInternal(TNotNull<entity*> InEntity);
+	ENTITY_API void InitializeEntityPropertyInternal(TNotNull<entity*> InEntity);
 
 	/**
 	 * Special case to get the UWorld associated with the rootmost parent's Outer.
