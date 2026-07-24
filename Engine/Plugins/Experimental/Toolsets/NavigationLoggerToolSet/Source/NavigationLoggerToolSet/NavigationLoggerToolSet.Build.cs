@@ -12,8 +12,9 @@ public class NavigationLoggerToolSet : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			// Release-42.00 predates the ToolsetRegistry Runtime/Engine/Editor module split;
+			// ToolsetRegistryEditor's contents still live in ToolsetRegistry here.
 			"ToolsetRegistry",
-			"ToolsetRegistryEditor",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
