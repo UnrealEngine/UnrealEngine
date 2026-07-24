@@ -12,6 +12,10 @@ public class Unsync : ModuleRules
 		bEnableExceptions = true;
 		bUseRTTI = true; // Needed by CLI11 library
 
+		// UNSYNC_FATAL traps via __builtin_trap (noreturn) under Clang, so the return/break
+		// statements kept after it for MSVC portability are flagged unreachable.
+		CppCompileWarningSettings.UnreachableCodeWarningLevel = WarningLevel.Off;
+
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ThirdParty"));
 
 		PrivateDefinitions.Add("UNSYNC_USE_DEBUG_HEAP=1");
