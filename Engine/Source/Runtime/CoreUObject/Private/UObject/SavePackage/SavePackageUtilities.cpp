@@ -170,7 +170,7 @@ void FSavePackageStats::MergeStats(const TMap<FName, FArchiveDiffStats>& ToMerge
 	}
 };
 
-#endif
+#endif // ENABLE_COOK_STATS
 
 static FThreadSafeCounter OutstandingAsyncWrites;
 
@@ -309,14 +309,10 @@ private:
 	TArray<TPair<FString, FString>> MovedOriginalFiles;	
 };
 
-/**
- * Determines the set of object marks that should be excluded for the target platform
- *
- * @param TargetPlatform	The platform being saved for, or null for saving platform-agnostic version
- *
- * @return Excluded object marks specific for the particular target platform, objects with any of these marks will be rejected from the cook
- */
-EObjectMark GetExcludedObjectMarksForTargetPlatform(const class ITargetPlatform* TargetPlatform)
+// Validation-only: the pre-refactor computation of the marks excluded for a target platform, retained so
+// Legacy_ConditionallyExcludeObjectForRealm can validate the new implementation against the old one.
+// TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
+EObjectMark Legacy_GetExcludedObjectMarksForTargetPlatform(const class ITargetPlatform* TargetPlatform)
 {
 	// we always want to exclude NotForTargetPlatform (in other words, later on, the target platform
 	// can mark an object as NotForTargetPlatform, and then this will exlude that object and anything
@@ -344,6 +340,150 @@ EObjectMark GetExcludedObjectMarksForTargetPlatform(const class ITargetPlatform*
 	}
 
 	return ObjectMarks;
+}
+
+bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object)
+{
+	if (!Object)
+	{
+		return false;
+	}
+
+	if (Object->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// CDOs must be included if and only if their classes are, so do not exclude them from the GameRealm; defer
+		// exclusion to their outer and class.
+		return true;
+	}
+
+	if (Object->HasNonEditorOnlyReferences())
+	{
+		// Objects that report that they have non-editoronly-references are reported as used-in-game references
+		// themselves in their editor-save package header (and therefore the AssetRegistry), even if they are
+		// editor-only and will be culled from the cooked package. This causes their referenced packages to be
+		// marked as used-in-game and therefore cooked, which is what we want when this flag is set. An example is
+		// UBlueprint and UK2Node; those classes hold references that they push into their derived data (the
+		// UBlueprintGeneratedClass), but the derived data does not declare those references to the cook (even though
+		// they exist and the UBPGC is a used-in-game object) so we need to let the UBlueprint and UK2Node declare
+		// those references.
+		return true;
+	}
+
+#if WITH_EDITORONLY_DATA
+	// This long-existing flag causes a significant behavior change from the default: if it is off, editor saves change
+	// the data written into the header to mark some references as usedingame that would otherwise be editoronly.
+	// This flag is currently used in CookedEditor builds to allow IsEditorOnly types.
+	bool bCanStripEditorOnlyImportsAndExports = UE::SavePackageUtilities::CanStripEditorOnlyImportsAndExports();
+
+	// Check for explicit IsEditorOnly()
+	if (Object->IsEditorOnly() && bCanStripEditorOnlyImportsAndExports)
+	{
+		return false;
+	}
+
+	// If this is a package with PKG_EditorOnly, then it is editoronly.
+	const UPackage* Package = Cast<UPackage>(Object);
+	if (Package && Package->HasAnyPackageFlags(PKG_EditorOnly) && bCanStripEditorOnlyImportsAndExports)
+	{
+		return false;
+	}
+#endif // WITH_EDITORONLY_DATA
+
+	// Check for implicit IsEditorOnly from the Object's other flags.
+	// Note that this check, unlike the explicit IsEditorOnly flag, is NOT suppressed by
+	// !bCanStripEditorOnlyImportsAndExports; we strip these types even when bCanStripEditorOnlyImportsAndExports
+	// is false.
+	if (!Object->NeedsLoadForClient() && !Object->NeedsLoadForServer())
+	{
+		// If NotForClient and NotForServer, it is implicitly editor only
+		return false;
+	}
+
+	// Do not check class, archetype, or outer; our caller will check those itself.
+
+	return true;
+}
+
+bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapabilities& TargetCapabilities,
+	const ITargetPlatform* TargetPlatform)
+{
+	if (!Object)
+	{
+		return false;
+	}
+	check(TargetPlatform);
+
+	if (Object->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// CDOs must be included if and only if their classes are, so do not exclude them from the GameRealm; defer
+		// exclusion to their outer and class.
+		return true;
+	}
+
+	// For better performance, avoid calling virtual functions on the Object that we don't need.
+	// If we do need to call them, cache them in local variables.
+	bool bNeedsLoadForClient = true;
+	bool bNeedsLoadForServer = true;
+
+	// Check Client-Only
+	if (TargetCapabilities.bClientOnly || !TargetCapabilities.bAllowsEditorObjects)
+	{
+		bNeedsLoadForClient = Object->NeedsLoadForClient();
+		if (TargetCapabilities.bClientOnly && !bNeedsLoadForClient)
+		{
+			return false;
+		}
+	}
+	// Check Server-Only
+	if (TargetCapabilities.bServerOnly || !TargetCapabilities.bAllowsEditorObjects)
+	{
+		bNeedsLoadForServer = Object->NeedsLoadForServer();
+		if (TargetCapabilities.bServerOnly && !bNeedsLoadForServer)
+		{
+			return false;
+		}
+	}
+
+	// Check EditorOnly
+	if (!TargetCapabilities.bAllowsEditorObjects)
+	{
+		if (!bNeedsLoadForClient && !bNeedsLoadForServer)
+		{
+			// If NotForClient and NotForServer, it is implicitly editor only
+			// Note that this check, unlike the explicit IsEditorOnly flag, is NOT suppressed by
+			// !bCanStripEditorOnlyImportsAndExports; we strip these types even when
+			// bCanStripEditorOnlyImportsAndExports is false.
+			return false;
+		}
+
+#if WITH_EDITORONLY_DATA
+		bool bCanStripEditorOnlyImportsAndExports = UE::SavePackageUtilities::CanStripEditorOnlyImportsAndExports();
+		// Check for explicit IsEditorOnly()
+		if (Object->IsEditorOnly() && bCanStripEditorOnlyImportsAndExports)
+		{
+			return false;
+		}
+
+		// If this is a package with PKG_EditorOnly, then it is editoronly.
+		const UPackage* Package = Cast<UPackage>(Object);
+		if (Package && Package->HasAnyPackageFlags(PKG_EditorOnly) && bCanStripEditorOnlyImportsAndExports)
+		{
+			return false;
+		}
+#endif
+	}
+
+#if WITH_ENGINE
+	// Check Platform-specific
+	if (!Object->NeedsLoadForTargetPlatform(TargetPlatform) || !TargetPlatform->AllowObject(Object))
+	{
+		return false;
+	}
+#endif // WITH_ENGINE
+
+	// Do not check class, archetype, or outer; our caller will check those itself.
+
+	return true;
 }
 
 /**

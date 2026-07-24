@@ -175,7 +175,40 @@ ESavePackageResult CreatePayloadSidecarFile(FLinkerSave& Linker, const FPackageP
 
 void SaveMetaData(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::FRecord Record);
 void SaveWorldLevelInfo(UPackage* InOuter, FLinkerSave* Linker, FStructuredArchive::FRecord Record);
-EObjectMark GetExcludedObjectMarksForTargetPlatform(const ITargetPlatform* TargetPlatform);
+
+/**
+* Some data about an ITargetPlatform* that is returned from its virtual functions and that we refer to for every
+* object. We cache this data to avoid the expense of calling the virtual functions repeatedly.
+*/
+struct FTargetPlatformCapabilities
+{
+	bool bClientOnly = false;
+	bool bServerOnly = false;
+	bool bAllowsEditorObjects = true;
+};
+
+/**
+ * Called during editor saves. Returns whether the given Object, if referenced from a UsedInGame object, should also
+ * be marked as a UsedInGame object during editor saves. Returns false if Object is null. Does not consider class,
+ * archetype, or outer; caller must handle those.
+ */
+bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object);
+
+/**
+ * Called during cook saves. Returns whether the given Object should be present in the cooked packages for the
+ * given platform. TargetPlatform is non-null. Returns false if Object is null. Does not consider class,
+ * archetype, or outer; caller must handle those.
+ */
+bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapabilities& TargetCapabilities,
+	const ITargetPlatform* TargetPlatform);
+
+/**
+ * Validation-only: the pre-refactor computation of the marks excluded for a target platform, retained so
+ * Legacy_ConditionallyExcludeObjectForRealm can validate the new implementation against the old one.
+ * TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
+ */
+EObjectMark Legacy_GetExcludedObjectMarksForTargetPlatform(const ITargetPlatform* TargetPlatform);
+
 void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, FSaveContext& SaveContext,
 	ESaveRealm HarvestedRealm, UObject*& OutMostLikelyCulprit, UObject*& OutReferencer,
 	const FProperty*& OutReferencerProperty, bool& OutIsCulpritArchetype, FString& OutDiagnosticText);

@@ -5,6 +5,7 @@
 #include "Algo/Find.h"
 #include "Algo/Unique.h"
 #include "Cooker/CookDependency.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageAccessTracking.h"
 #include "Serialization/PackageWriter.h"
@@ -29,6 +30,105 @@ TArray<ESaveRealm> FSaveContext::GetHarvestedRealmsToSave()
 	return HarvestedContextsToSave;
 }
 
+FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename, const FSavePackageArgs& InSaveArgs)
+	: Package(InPackage)
+	, Asset(InAsset)
+	, Filename(InFilename)
+	, SaveArgs(InSaveArgs)
+	, PackageWriter(InSaveArgs.SavePackageContext ? InSaveArgs.SavePackageContext->PackageWriter : nullptr)
+	, ObjectSavePackageSerializeContext(ObjectSaveContext)
+	, ArchiveSavePackageData(ObjectSavePackageSerializeContext, nullptr, nullptr)
+	, Legacy_GameRealmExcludedObjectMarks(Legacy_GetExcludedObjectMarksForGameRealm(SaveArgs.GetTargetPlatform()))
+{
+	// Assumptions & checks
+	check(InPackage);
+	check(InFilename);
+	// if we are cooking we should be doing it in the editor and with a PackageWriter
+	check(!IsCooking() || WITH_EDITOR);
+	checkf(!IsCooking() || PackageWriter, TEXT("Cook saves require an IPackageWriter"));
+
+	// Store initial state
+	InitialPackageFlags = Package->GetPackageFlags();
+
+	SaveArgs.TopLevelFlags = UE::SavePackageUtilities::NormalizeTopLevelFlags(SaveArgs.TopLevelFlags, IsCooking());
+	if (PackageWriter)
+	{
+		bIgnoreHeaderDiffs = SaveArgs.SavePackageContext->PackageWriterCapabilities.bIgnoreHeaderDiffs;
+	}
+
+	// if the asset wasn't provided, fetch it from the package
+	if (Asset == nullptr)
+	{
+		Asset = InPackage->FindAssetInPackage();
+	}
+
+	TargetPackagePath = FPackagePath::FromLocalPath(InFilename);
+	if (TargetPackagePath.GetHeaderExtension() == EPackageExtension::Unspecified)
+	{
+		TargetPackagePath.SetHeaderExtension(EPackageExtension::EmptyString);
+	}
+
+	const ITargetPlatform* TargetPlatform = SaveArgs.GetTargetPlatform();
+	bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(TargetPlatform);
+	if (TargetPlatform)
+	{
+#if WITH_ENGINE
+		TargetCapabilities.bAllowsEditorObjects = TargetPlatform->AllowsEditorObjects();
+		TargetCapabilities.bServerOnly = TargetPlatform->IsServerOnly();
+		TargetCapabilities.bClientOnly = TargetPlatform->IsClientOnly();
+#endif // WITH_ENGINE
+	}
+	bTextFormat = FString(Filename).EndsWith(FPackageName::GetTextAssetPackageExtension()) || FString(Filename).EndsWith(FPackageName::GetTextMapPackageExtension());
+	static const IConsoleVariable* ProcessPrestreamingRequests = IConsoleManager::Get().FindConsoleVariable(TEXT("s.ProcessPrestreamingRequests"));
+	if (ProcessPrestreamingRequests)
+	{
+		bIsProcessingPrestreamPackages = ProcessPrestreamingRequests->GetInt() > 0;
+	}
+	static const IConsoleVariable* FixupStandaloneFlags = IConsoleManager::Get().FindConsoleVariable(TEXT("save.FixupStandaloneFlags"));
+	if (FixupStandaloneFlags)
+	{
+		bIsFixupStandaloneFlags = FixupStandaloneFlags->GetInt() != 0;
+	}
+
+	ObjectSaveContext.Set(InPackage, TargetPlatform, TargetPackagePath, SaveArgs.SaveFlags);
+	if (SaveArgs.ArchiveCookData)
+	{
+		ObjectSaveContext.CookType = SaveArgs.ArchiveCookData->CookContext.GetCookType();
+		ObjectSaveContext.CookingDLC = SaveArgs.ArchiveCookData->CookContext.GetCookingDLC();
+#if WITH_EDITOR
+		ObjectSaveContext.CookInfo = SaveArgs.ArchiveCookData->CookContext.GetCookInfo();
+#endif
+	}
+	ArchiveSavePackageData.TargetPlatform = ObjectSaveContext.TargetPlatform;
+	ArchiveSavePackageData.CookContext = SaveArgs.ArchiveCookData ? &SaveArgs.ArchiveCookData->CookContext : nullptr;
+	if (SaveArgs.InOutSaveOverrides)
+	{
+		ObjectSaveContext.SaveOverrides = MoveTemp(*SaveArgs.InOutSaveOverrides);
+	}
+	ObjectSaveContext.PackageWriter = PackageWriter;
+	if (PackageWriter)
+	{
+		ObjectSaveContext.bDeterminismDebug = SaveArgs.SavePackageContext->PackageWriterCapabilities.bDeterminismDebug;
+	}
+
+	// Setup the harvesting flags and generate the context for harvesting the package
+	SetupHarvestingRealms();
+}
+
+FSaveContext::~FSaveContext()
+{
+	if (bPostSaveRootRequired && Asset)
+	{
+		UE::SavePackageUtilities::CallPostSaveRoot(Asset, ObjectSaveContext, bNeedPreSaveCleanup);
+	}
+
+	// Move the SaveOverrides that we copied and/or modified onto our ObjectSaveContext back to the
+	// InOut SaveOverrides parameter on the SaveArgs.
+	if (SaveArgs.InOutSaveOverrides)
+	{
+		*SaveArgs.InOutSaveOverrides = MoveTemp(ObjectSaveContext.SaveOverrides);
+	}
+}
 bool FSaveContext::IsUnsaveable(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
 	bool bEmitWarning)
 {
@@ -287,14 +387,22 @@ UE::SavePackageUtilities::EEditorOnlyObjectFlags FSaveContext::GetEditorOnlyObje
 {
 	using namespace UE::SavePackageUtilities;
 
-	// If doing an editor save, HasNonEditorOnlyReferences=true overrides NotForClient, NotForServer,
-	// and virtual IsEditorOnly and marks it as UsedInGame
-	bool bApplyHasNonEditorOnlyReferences = GetTargetPlatform() == nullptr;
+	// If doing an editor save, HasNonEditorOnlyReferences=true overrides explicit IsEditorOnly function
+	// as well as implicit IsEditorOnly due to (1) (both NotForClient and NotForServer) and (2) recursive
+	// IsEditorOnly tests on class and archetype.
+	// 
+	// This function is only used during validation. It is only called for validations of the gamerealm.
+	bool bApplyHasNonEditorOnlyReferences = ShouldApplyHasNonEditorOnlyReferences(ESaveRealm::Game);
 	return
 		EEditorOnlyObjectFlags::CheckRecursive |
 		(bApplyHasNonEditorOnlyReferences
 			? EEditorOnlyObjectFlags::ApplyHasNonEditorOnlyReferences
 			: EEditorOnlyObjectFlags::None);
+}
+
+bool FSaveContext::ShouldApplyHasNonEditorOnlyReferences(ESaveRealm SaveRealm) const
+{
+	return SaveRealm == ESaveRealm::Game && GetTargetPlatform() == nullptr;
 }
 
 void FSaveContext::AddObjectToPostSaveSerialization(UObject* Object)
@@ -357,11 +465,41 @@ void FSaveContext::SetupHarvestingRealms()
 	}
 }
 
-EObjectMark FSaveContext::GetExcludedObjectMarksForGameRealm(const ITargetPlatform* TargetPlatform)
+bool FSaveContext::RealmIncludesObject_BaseCase(ESaveRealm SaveRealm, UObject* Object)
+{
+	using namespace UE::SavePackageUtilities;
+
+	switch (SaveRealm)
+	{
+	case ESaveRealm::Game:
+	{
+		const ITargetPlatform* TargetPlatform = GetTargetPlatform();
+		if (!TargetPlatform)
+		{
+			return ComputeNeedsMarkAsUsedInGame_BaseCase(Object);
+		}
+		else
+		{
+			return ComputeNeedsCook_BaseCase(Object, TargetCapabilities, TargetPlatform);
+		}
+	}
+	case ESaveRealm::Optional:
+		return true;
+	case ESaveRealm::Editor:
+		return true;
+	default:
+		checkNoEntry();
+		return false;
+	}
+}
+
+// Validation-only: pre-refactor computation of the game realm's excluded object marks.
+// TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
+EObjectMark FSaveContext::Legacy_GetExcludedObjectMarksForGameRealm(const ITargetPlatform* TargetPlatform)
 {
 	if (TargetPlatform)
 	{
-		return UE::SavePackageUtilities::GetExcludedObjectMarksForTargetPlatform(TargetPlatform);
+		return UE::SavePackageUtilities::Legacy_GetExcludedObjectMarksForTargetPlatform(TargetPlatform);
 	}
 	else
 	{

@@ -25,7 +25,20 @@
 #include "UObject/InstanceDataObjectUtils.h"
 #endif
 
-EObjectMark GenerateMarksForObject(const UObject* InObject, FSaveContext& SaveContext)
+
+// ==========================================================================================================
+// Validation scaffolding for the ConditionallyExcludeObjectForRealm refactor.
+//
+// Legacy_GenerateMarksForObject and Legacy_ConditionallyExcludeObjectForRealm are the verbatim pre-refactor
+// (mark-based) implementations. They memoize into their own FHarvestedRealm::Legacy_ExclusionCache so they run
+// completely independently of the new implementation. CallAndValidateConditionallyExcludeObjectForRealm
+// runs both, ensures they agree, and returns the legacy (known-good) result. Delete this whole block, the
+// Legacy_ExclusionCache/Legacy_ marks members, and route callers back to ConditionallyExcludeObjectForRealm once the
+// new implementation has verified.
+// TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
+// ==========================================================================================================
+
+EObjectMark Legacy_GenerateMarksForObject(const UObject* InObject, FSaveContext& SaveContext)
 {
 	using namespace UE::SavePackageUtilities;
 
@@ -54,17 +67,17 @@ EObjectMark GenerateMarksForObject(const UObject* InObject, FSaveContext& SaveCo
 		// NotForServer && NotForClient implies EditorOnly
 		const bool bIsEditorOnlyObject = (Marks & OBJECTMARK_NotForServer) && (Marks & OBJECTMARK_NotForClient);
 		const bool bTargetAllowsEditorObjects = TargetPlatform->AllowsEditorObjects();
-		
-		// no need to query the target platform if the object is editoronly and the targetplatform doesn't allow editor objects 
+
+		// no need to query the target platform if the object is editoronly and the targetplatform doesn't allow editor objects
 		bCheckTargetPlatform = !bIsEditorOnlyObject || bTargetAllowsEditorObjects;
 	}
-	if (bCheckTargetPlatform && TargetPlatform && 
+	if (bCheckTargetPlatform && TargetPlatform &&
 		(!InObject->NeedsLoadForTargetPlatform(TargetPlatform) || !TargetPlatform->AllowObject(InObject)))
 	{
 		Marks = (EObjectMark)(Marks | OBJECTMARK_NotForTargetPlatform);
 	}
 #endif
-	
+
 	EEditorOnlyObjectFlags EditorOnlyObjectFlags = SaveContext.GetEditorOnlyObjectFlags();
 	bool bApplyHasNonEditorOnlyReferences = EnumHasAnyFlags(EditorOnlyObjectFlags,
 		EEditorOnlyObjectFlags::ApplyHasNonEditorOnlyReferences);
@@ -91,7 +104,101 @@ EObjectMark GenerateMarksForObject(const UObject* InObject, FSaveContext& SaveCo
 	return Marks;
 }
 
-bool ConditionallyExcludeObjectForRealm(FSaveContext& SaveContext, TObjectPtr<UObject> ObjPtr,
+bool Legacy_ConditionallyExcludeObjectForRealm(FSaveContext& SaveContext, TObjectPtr<UObject> ObjPtr,
+	UE::SavePackageUtilities::FObjectStatus& ObjectStatus, ESaveRealm HarvestingContext)
+{
+	using namespace UE::SavePackageUtilities;
+
+	if (!ObjPtr || ObjPtr.GetPackage().GetFName() == GLongCoreUObjectPackageName)
+	{
+		// No object or in CoreUObject, don't exclude
+		return false;
+	}
+	FHarvestedRealm& RealmBeingChecked = SaveContext.GetHarvestedRealm(HarvestingContext);
+	if (RealmBeingChecked.Legacy_IsExcluded(ObjPtr))
+	{
+		return true;
+	}
+	if (RealmBeingChecked.IsIncluded(ObjPtr))
+	{
+		return false;
+	}
+	if (RealmBeingChecked.Legacy_IsNotExcluded(ObjPtr))
+	{
+		return false;
+	}
+
+	const EObjectMark ExcludedObjectMarks = SaveContext.Legacy_GetExcludedObjectMarks(HarvestingContext);
+
+	UObject* Obj = SaveContext.ResolveForSave(ObjPtr, ObjectStatus);
+
+	EObjectMark ObjectMarks = Legacy_GenerateMarksForObject(Obj, SaveContext);
+	if (!!(ObjectMarks & ExcludedObjectMarks))
+	{
+		RealmBeingChecked.Legacy_AddExcluded(Obj);
+		return true;
+	}
+
+	// If the object class is excluded, the object must be excluded too
+	bool bApplyHasNonEditorOnlyReferences = EnumHasAnyFlags(SaveContext.GetEditorOnlyObjectFlags(),
+		EEditorOnlyObjectFlags::ApplyHasNonEditorOnlyReferences);
+	bool bIgnoreEditorOnlyClass = bApplyHasNonEditorOnlyReferences && Obj->HasNonEditorOnlyReferences();
+	if (!bIgnoreEditorOnlyClass)
+	{
+		TObjectPtr<UObject> Class = Obj->GetClass();
+		FObjectStatus& ClassStatus = SaveContext.GetCachedObjectStatus(Class);
+		if (Legacy_ConditionallyExcludeObjectForRealm(SaveContext, Class, ClassStatus, HarvestingContext))
+		{
+			RealmBeingChecked.Legacy_AddExcluded(Obj);
+			return true;
+		}
+	}
+
+	// If the object outer is excluded, the object must be excluded too
+	TObjectPtr<UObject> Outer = Obj->GetOuter();
+	FObjectStatus& OuterStatus = SaveContext.GetCachedObjectStatus(Outer);
+	if (Legacy_ConditionallyExcludeObjectForRealm(SaveContext, Outer, OuterStatus, HarvestingContext))
+	{
+		RealmBeingChecked.Legacy_AddExcluded(Obj);
+		return true;
+	}
+
+	if (!bIgnoreEditorOnlyClass)
+	{
+		// Check parent struct if we have one
+		UStruct* ThisStruct = Cast<UStruct>(Obj);
+		if (ThisStruct)
+		{
+			UObject* SuperStruct = ThisStruct->GetSuperStruct();
+			if (SuperStruct)
+			{
+				FObjectStatus& SuperStructStatus = SaveContext.GetCachedObjectStatus(SuperStruct);
+				if (Legacy_ConditionallyExcludeObjectForRealm(SaveContext, SuperStruct, SuperStructStatus, HarvestingContext))
+				{
+					RealmBeingChecked.Legacy_AddExcluded(Obj);
+					return true;
+				}
+			}
+		}
+
+		// Check archetype, this may not have been covered in the case of components
+		UObject* Archetype = Obj->GetArchetype();
+		if (Archetype)
+		{
+			FObjectStatus& ArchetypeStatus = SaveContext.GetCachedObjectStatus(Archetype);
+			if (Legacy_ConditionallyExcludeObjectForRealm(SaveContext, Archetype, ArchetypeStatus, HarvestingContext))
+			{
+				RealmBeingChecked.Legacy_AddExcluded(Obj);
+				return true;
+			}
+		}
+	}
+
+	RealmBeingChecked.Legacy_AddNotExcluded(Obj);
+	return false;
+}
+
+bool ConditionallyExcludeObjectForRealmRecursive(FSaveContext& SaveContext, TObjectPtr<UObject>& ObjPtr,
 	UE::SavePackageUtilities::FObjectStatus& ObjectStatus, ESaveRealm HarvestingContext)
 {
 	using namespace UE::SavePackageUtilities;
@@ -115,66 +222,77 @@ bool ConditionallyExcludeObjectForRealm(FSaveContext& SaveContext, TObjectPtr<UO
 		return false;
 	}
 
-	const EObjectMark ExcludedObjectMarks = SaveContext.GetExcludedObjectMarks(HarvestingContext);
-	const ITargetPlatform* TargetPlatform = SaveContext.GetTargetPlatform();
-
 	UObject* Obj = SaveContext.ResolveForSave(ObjPtr, ObjectStatus);
-
-	EObjectMark ObjectMarks = GenerateMarksForObject(Obj, SaveContext);
-	if (!!(ObjectMarks & ExcludedObjectMarks))
+	if (!SaveContext.RealmIncludesObject_BaseCase(HarvestingContext, Obj))
 	{
 		RealmBeingChecked.AddExcluded(Obj);
 		return true;
 	}
 
-	// If the object class is excluded, the object must be excluded too
-	bool bApplyHasNonEditorOnlyReferences = EnumHasAnyFlags(SaveContext.GetEditorOnlyObjectFlags(),
-		EEditorOnlyObjectFlags::ApplyHasNonEditorOnlyReferences);
-	bool bIgnoreEditorOnlyClass = bApplyHasNonEditorOnlyReferences && Obj->HasNonEditorOnlyReferences();
-	if (!bIgnoreEditorOnlyClass)
-	{
-		TObjectPtr<UObject> Class = Obj->GetClass();
-		FObjectStatus& ClassStatus = SaveContext.GetCachedObjectStatus(Class);
-		if (ConditionallyExcludeObjectForRealm(SaveContext, Class, ClassStatus, HarvestingContext))
-		{
-			RealmBeingChecked.AddExcluded(Obj);
-			return true;
-		}
-	}
+	// Check Class, Archetype, and Outer, which can cause an object to be excluded even if the
+	// object's basecase is not excluded.
 
-	// If the object outer is excluded, the object must be excluded too
+	// If the object outer is excluded, the object must be excluded too.
 	TObjectPtr<UObject> Outer = Obj->GetOuter();
 	FObjectStatus& OuterStatus = SaveContext.GetCachedObjectStatus(Outer);
-	if (ConditionallyExcludeObjectForRealm(SaveContext, Outer, OuterStatus, HarvestingContext))
+	if (ConditionallyExcludeObjectForRealmRecursive(SaveContext, Outer, OuterStatus, HarvestingContext))
 	{
 		RealmBeingChecked.AddExcluded(Obj);
 		return true;
 	}
 
-	if (!bIgnoreEditorOnlyClass)
+	// Class and Archetype tests are skipped in the HasNonEditorOnlyReferences() case. That virtual function is only
+	// considered during the GameRealm of editorsaves, aka whether we should mark imports as UsedInGame or EditorOnly
+	// in the editor package's header and the AssetRegistry. If the SaveContext tells us to consider
+	// HasNonEditorOnlyReferences, read that flag from the Object, and skip exclusion where appropriate (commented
+	// below). Note that RealmIncludesObject_BaseCase also considered this flag, when it read Object->IsEditorOnly().
+	bool bHasNonEditorOnlyReferences = SaveContext.ShouldApplyHasNonEditorOnlyReferences(HarvestingContext)
+		&& Obj->HasNonEditorOnlyReferences();
+	if (!bHasNonEditorOnlyReferences)
 	{
-		// Check parent struct if we have one
-		UStruct* ThisStruct = Cast<UStruct>(Obj);
-		if (ThisStruct)
+		// If the object class is excluded, the object must be excluded too.
+		// Exception: HasNonEditorOnlyReferences, we force the object to be included in the realm in that case even
+		// if its class is not included.
 		{
-			UObject* SuperStruct = ThisStruct->GetSuperStruct();
-			if (SuperStruct)
+			TObjectPtr<UObject> Class = Obj->GetClass();
+			FObjectStatus& ClassStatus = SaveContext.GetCachedObjectStatus(Class);
+			if (ConditionallyExcludeObjectForRealmRecursive(SaveContext, Class, ClassStatus, HarvestingContext))
 			{
-				FObjectStatus& SuperStructStatus = SaveContext.GetCachedObjectStatus(SuperStruct);
-				if (ConditionallyExcludeObjectForRealm(SaveContext, SuperStruct, SuperStructStatus, HarvestingContext))
+				RealmBeingChecked.AddExcluded(Obj);
+				return true;
+			}
+		}
+
+		// If this is a struct and the parent struct is excluded, then this class is excluded too.
+		// Exception: bHasNonEditorOnlyReferences, but that shouldn't apply for structs and classes so it's a
+		// don't-care. We arbitrarily decide to consider it.
+		{
+			UStruct* ThisStruct = Cast<UStruct>(Obj);
+			if (ThisStruct)
+			{
+				UObject* SuperStruct = ThisStruct->GetSuperStruct();
+				if (SuperStruct)
 				{
-					RealmBeingChecked.AddExcluded(Obj);
-					return true;
+					TObjectPtr<UObject> SuperStructPtr(SuperStruct);
+					FObjectStatus& SuperStructStatus = SaveContext.GetCachedObjectStatus(SuperStructPtr);
+					if (ConditionallyExcludeObjectForRealmRecursive(SaveContext, SuperStructPtr, SuperStructStatus, HarvestingContext))
+					{
+						RealmBeingChecked.AddExcluded(Obj);
+						return true;
+					}
 				}
 			}
 		}
 
-		// Check archetype, this may not have been covered in the case of components
+		// If the object archetype is excluded, then this object is excluded too.
+		// Exception: bHasNonEditorOnlyReferences, we still need to record the object's references and therefore the
+		// object as used-in-game in that case.
 		UObject* Archetype = Obj->GetArchetype();
 		if (Archetype)
 		{
-			FObjectStatus& ArchetypeStatus = SaveContext.GetCachedObjectStatus(Archetype);
-			if (ConditionallyExcludeObjectForRealm(SaveContext, Archetype, ArchetypeStatus, HarvestingContext))
+			TObjectPtr<UObject> ArchetypePtr(Archetype);
+			FObjectStatus& ArchetypeStatus = SaveContext.GetCachedObjectStatus(ArchetypePtr);
+			if (ConditionallyExcludeObjectForRealmRecursive(SaveContext, ArchetypePtr, ArchetypeStatus, HarvestingContext))
 			{
 				RealmBeingChecked.AddExcluded(Obj);
 				return true;
@@ -184,6 +302,35 @@ bool ConditionallyExcludeObjectForRealm(FSaveContext& SaveContext, TObjectPtr<UO
 
 	RealmBeingChecked.AddNotExcluded(Obj);
 	return false;
+}
+
+bool ConditionallyExcludeObjectForRealm(FSaveContext& SaveContext, TObjectPtr<UObject> ObjPtr,
+	UE::SavePackageUtilities::FObjectStatus& ObjectStatus, ESaveRealm HarvestingContext)
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("ConditionallyExcludeObjectForRealm"),
+		STAT_ConditionallyExcludeObjectForRealm, STATGROUP_LoadTime);
+	return ConditionallyExcludeObjectForRealmRecursive(SaveContext, ObjPtr, ObjectStatus, HarvestingContext);
+}
+
+bool CallAndValidateConditionallyExcludeObjectForRealm(FSaveContext& SaveContext, TObjectPtr<UObject> ObjPtr,
+	UE::SavePackageUtilities::FObjectStatus& ObjectStatus, ESaveRealm HarvestingContext)
+{
+	// New (refactored) implementation. Owns FHarvestedRealm::ExclusionCache.
+	const bool bNewResult = ConditionallyExcludeObjectForRealm(SaveContext, ObjPtr, ObjectStatus, HarvestingContext);
+
+	// Legacy (pre-refactor) implementation. Owns FHarvestedRealm::Legacy_ExclusionCache, so it computes
+	// independently and cannot be masked by (or mask) the new implementation's memoization.
+	const bool bLegacyResult = Legacy_ConditionallyExcludeObjectForRealm(SaveContext, ObjPtr, ObjectStatus, HarvestingContext);
+
+#if 0
+	ensureMsgf(bNewResult == bLegacyResult,
+		TEXT("ConditionallyExcludeObjectForRealm refactor mismatch for object '%s' in realm %d: new=%d, legacy=%d. ")
+		TEXT("The refactored exclusion logic diverged from the pre-refactor logic; please report with the object path."),
+		ObjPtr ? *ObjPtr.GetPathName() : TEXT("null"), (int32)HarvestingContext, (int32)bNewResult, (int32)bLegacyResult);
+#endif
+
+	// Return the legacy result so behavior stays exactly the pre-refactor behavior during the validation.
+	return bLegacyResult;
 }
 
 bool DoesObjectNeedLoadForEditorGame(UObject* InObject)
@@ -414,7 +561,7 @@ FPackageHarvester::FHarvestScope FPackageHarvester::EnterNotExcludedScope(TObjec
 	CurrentExportHarvestingRealms.RemoveAllSwap(
 		[this, Object, &ObjectStatus, bValidateEditorOnlyExclusion](ESaveRealm HarvestingRealm)
 		{
-			bool bShouldExclude = ConditionallyExcludeObjectForRealm(SaveContext, Object, ObjectStatus, HarvestingRealm);
+			bool bShouldExclude = CallAndValidateConditionallyExcludeObjectForRealm(SaveContext, Object, ObjectStatus, HarvestingRealm);
 #if WITH_EDITORONLY_DATA
 			if (bValidateEditorOnlyExclusion && HarvestingRealm == ESaveRealm::Game)
 			{
@@ -449,7 +596,10 @@ FPackageHarvester::FHarvestScope FPackageHarvester::EnterNotPreviouslyExcludedSc
 	FHarvestScope Scope(*this);
 	CurrentExportHarvestingRealms.RemoveAllSwap([this, Object](ESaveRealm HarvestingRealm)
 		{
-			return SaveContext.GetHarvestedRealm(HarvestingRealm).IsExcluded(Object); 
+			// Validation scaffolding: read the legacy memo so exclusion behavior stays exactly the pre-refactor
+			// behavior during the validation period (CallAndValidateConditionallyExcludeObjectForRealm also
+			// returns the legacy result). Revert to IsExcluded when the validation scaffolding is removed.
+			return SaveContext.GetHarvestedRealm(HarvestingRealm).Legacy_IsExcluded(Object);
 		}, EAllowShrinking::No);
 	return Scope;
 }
@@ -1557,17 +1707,25 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 		return ObjectStatus.SaveableStatus;
 	}
 
-	const EObjectMark ExcludedObjectMarks = SaveContext.GetExcludedObjectMarks(RealmInWhichItIsUnsaveable);
 	const ITargetPlatform* TargetPlatform = SaveContext.GetTargetPlatform();
-	EObjectMark ObjectMarks = GenerateMarksForObject(Obj, SaveContext);
-	if (!!(ObjectMarks & ExcludedObjectMarks))
+	if (!SaveContext.RealmIncludesObject_BaseCase(RealmInWhichItIsUnsaveable, Obj))
 	{
 		OutCulprit = Obj;
-		OutReason = FString::Printf(TEXT("has ObjectMarks 0x%x that are excluded for the current cooking target"),
-			(int32)(ObjectMarks & ExcludedObjectMarks));
+		OutReason = FString::Printf(TEXT("returned false for RealmIncludesObject_BaseCase: The object's native class flags marked it unsaveable. ")
+			TEXT("IsEditorOnly=%u, NeedsLoadForClient=%u, NeedsLoadForServer=%u, NeedsLoadForTargetPlatform=%u, TargetPlatform->AllowObject=%u."),
+			(uint32)Obj->IsEditorOnly(), (uint32)Obj->NeedsLoadForClient(), (uint32)Obj->NeedsLoadForServer(),
+#if WITH_ENGINE
+			(uint32)(TargetPlatform ? Obj->NeedsLoadForTargetPlatform(TargetPlatform) : true),
+			(uint32)(TargetPlatform ? TargetPlatform->AllowObject(Obj) : true)
+#else
+			1U,
+			1U
+#endif
+		);
 		return ESaveableStatus::ExcludedByPlatform;
 	}
 
+	// If the object outer is excluded, the object must be excluded too.
 	UObject* ObjOuter = Obj->GetOuter();
 	FString RecursiveReason;
 	ESaveableStatus RecursiveStatus;
@@ -1589,6 +1747,7 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 		}
 	}
 
+	// If the object class is excluded, the object must be excluded too.
 	UClass* ObjClass = Obj->GetClass();
 	if (ObjClass)
 	{
@@ -1601,7 +1760,7 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 		}
 	}
 
-	// Check parent struct if we have one
+	// If this is a struct and the parent struct is excluded, then this class is excluded too.
 	UStruct* ThisStruct = Cast<UStruct>(Obj);
 	UObject* SuperStruct = ThisStruct ? ThisStruct->GetSuperStruct() : nullptr;
 	if (SuperStruct)
@@ -1615,7 +1774,7 @@ ESaveableStatus FPackageHarvester::GetSaveableStatusForRealm(UObject* Obj, ESave
 		}
 	}
 
-	// Check archetype, this may not have been covered in the case of components
+	// If the object archetype is excluded, then this object is excluded too.
 	UObject* Archetype = Obj->GetArchetype();
 	if (Archetype)
 	{

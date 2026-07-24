@@ -190,6 +190,17 @@ struct FObjectStatus
 };
 
 }
+/**
+ * Memoized per-object result of ConditionallyExcludeObjectForRealm's exclusion test within a realm.
+ * Unset means the object has not been evaluated yet (the default for objects absent from the map).
+ */
+enum class EObjectExclusionCacheState : uint8
+{
+	Unset,
+	Excluded,
+	NotExcluded,
+};
+
 /** Hold the harvested exports and imports for a realm */
 struct FHarvestedRealm
 {
@@ -225,12 +236,25 @@ struct FHarvestedRealm
 
 	void AddExcluded(TObjectPtr<UObject> InObject)
 	{
-		Excluded.Add(InObject);
+		ExclusionCache.Add(InObject, EObjectExclusionCacheState::Excluded);
 	}
 
 	void AddNotExcluded(TObjectPtr<UObject> InObject)
 	{
-		NotExcluded.Add(InObject);
+		ExclusionCache.Add(InObject, EObjectExclusionCacheState::NotExcluded);
+	}
+
+	// Validation-only duplicates that memoize into Legacy_ExclusionCache, so the legacy shadow computation in
+	// Legacy_ConditionallyExcludeObjectForRealm memoizes independently of the new one and the two do not mask each
+	// other. TODO: remove with the rest of the ConditionallyExcludeObjectForRealm validation scaffolding.
+	void Legacy_AddExcluded(TObjectPtr<UObject> InObject)
+	{
+		Legacy_ExclusionCache.Add(InObject, EObjectExclusionCacheState::Excluded);
+	}
+
+	void Legacy_AddNotExcluded(TObjectPtr<UObject> InObject)
+	{
+		Legacy_ExclusionCache.Add(InObject, EObjectExclusionCacheState::NotExcluded);
 	}
 
 	bool IsImport(TObjectPtr<UObject> InObject) const
@@ -254,12 +278,27 @@ struct FHarvestedRealm
 	 */
 	bool IsExcluded(TObjectPtr<UObject> InObject) const
 	{
-		return Excluded.Contains(InObject);
+		return ExclusionCache.FindRef(InObject, EObjectExclusionCacheState::Unset)
+			== EObjectExclusionCacheState::Excluded;
 	}
 
 	bool IsNotExcluded(TObjectPtr<UObject> InObject) const
 	{
-		return NotExcluded.Contains(InObject);
+		return ExclusionCache.FindRef(InObject, EObjectExclusionCacheState::Unset)
+			== EObjectExclusionCacheState::NotExcluded;
+	}
+
+	// Validation-only duplicates that read Legacy_ExclusionCache; see Legacy_AddExcluded above.
+	bool Legacy_IsExcluded(TObjectPtr<UObject> InObject) const
+	{
+		return Legacy_ExclusionCache.FindRef(InObject, EObjectExclusionCacheState::Unset)
+			== EObjectExclusionCacheState::Excluded;
+	}
+
+	bool Legacy_IsNotExcluded(TObjectPtr<UObject> InObject) const
+	{
+		return Legacy_ExclusionCache.FindRef(InObject, EObjectExclusionCacheState::Unset)
+			== EObjectExclusionCacheState::NotExcluded;
 	}
 
 	void AddCellImport(Verse::VCell* InCell)
@@ -535,10 +574,13 @@ private:
 	TOptional<FString> TempFilename;
 	TOptional<FString> TextFormatTempFilename;
 
-	// Set of objects excluded (import or exports) through marks or otherwise (i.e. transient flags, etc)
-	TSet<TObjectPtr<UObject>> Excluded;
-	// Set of objects not excluded through marks or otherwise (i.e. transient flags, etc) while not being marked specifically included yet
-	TSet<TObjectPtr<UObject>> NotExcluded;
+	/** Result of ConditionallyExcludeObjectForRealm on objects that have been tested. */
+	TMap<TObjectPtr<UObject>, EObjectExclusionCacheState> ExclusionCache;
+	/**
+	 * Validation-only duplicate of ExclusionCache used exclusively by Legacy_ConditionallyExcludeObjectForRealm
+	 * TODO: remove with the rest of the ConditionallyExcludeObjectForRealm validation scaffolding.
+	 */
+	TMap<TObjectPtr<UObject>, EObjectExclusionCacheState> Legacy_ExclusionCache;
 	// Set of objects marked as export
 	TSet<FTaggedExport> Exports;
 	// Set of objects marked as import
@@ -607,96 +649,8 @@ public:
 	};
 
 public:
-	FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename, const FSavePackageArgs& InSaveArgs)
-		: Package(InPackage)
-		, Asset(InAsset)
-		, Filename(InFilename)
-		, SaveArgs(InSaveArgs)
-		, PackageWriter(InSaveArgs.SavePackageContext ? InSaveArgs.SavePackageContext->PackageWriter : nullptr)
-		, ObjectSavePackageSerializeContext(ObjectSaveContext)
-		, ArchiveSavePackageData(ObjectSavePackageSerializeContext, nullptr, nullptr)
-		, GameRealmExcludedObjectMarks(GetExcludedObjectMarksForGameRealm(SaveArgs.GetTargetPlatform()))
-	{
-		// Assumptions & checks
-		check(InPackage);
-		check(InFilename);
-		// if we are cooking we should be doing it in the editor and with a PackageWriter
-		check(!IsCooking() || WITH_EDITOR);
-		checkf(!IsCooking() || PackageWriter, TEXT("Cook saves require an IPackageWriter"));
-
-		// Store initial state
-		InitialPackageFlags = Package->GetPackageFlags();
-
-		SaveArgs.TopLevelFlags = UE::SavePackageUtilities::NormalizeTopLevelFlags(SaveArgs.TopLevelFlags, IsCooking());
-		if (PackageWriter)
-		{
-			bIgnoreHeaderDiffs = SaveArgs.SavePackageContext->PackageWriterCapabilities.bIgnoreHeaderDiffs;
-		}
-
-		// if the asset wasn't provided, fetch it from the package
-		if (Asset == nullptr)
-		{
-			Asset = InPackage->FindAssetInPackage();
-		}
-
-		TargetPackagePath = FPackagePath::FromLocalPath(InFilename);
-		if (TargetPackagePath.GetHeaderExtension() == EPackageExtension::Unspecified)
-		{
-			TargetPackagePath.SetHeaderExtension(EPackageExtension::EmptyString);
-		}
-
-		bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(SaveArgs.GetTargetPlatform());
-		bTextFormat = FString(Filename).EndsWith(FPackageName::GetTextAssetPackageExtension()) || FString(Filename).EndsWith(FPackageName::GetTextMapPackageExtension());
-		static const IConsoleVariable* ProcessPrestreamingRequests = IConsoleManager::Get().FindConsoleVariable(TEXT("s.ProcessPrestreamingRequests"));
-		if (ProcessPrestreamingRequests)
-		{
-			bIsProcessingPrestreamPackages = ProcessPrestreamingRequests->GetInt() > 0;
-		}
-		static const IConsoleVariable* FixupStandaloneFlags = IConsoleManager::Get().FindConsoleVariable(TEXT("save.FixupStandaloneFlags"));
-		if (FixupStandaloneFlags)
-		{
-			bIsFixupStandaloneFlags = FixupStandaloneFlags->GetInt() != 0;
-		}
-
-		ObjectSaveContext.Set(InPackage, GetTargetPlatform(), TargetPackagePath, SaveArgs.SaveFlags);
-		if (SaveArgs.ArchiveCookData)
-		{
-			ObjectSaveContext.CookType = SaveArgs.ArchiveCookData->CookContext.GetCookType();
-			ObjectSaveContext.CookingDLC = SaveArgs.ArchiveCookData->CookContext.GetCookingDLC();
-#if WITH_EDITOR
-			ObjectSaveContext.CookInfo = SaveArgs.ArchiveCookData->CookContext.GetCookInfo();
-#endif
-		}
-		ArchiveSavePackageData.TargetPlatform = ObjectSaveContext.TargetPlatform;
-		ArchiveSavePackageData.CookContext = SaveArgs.ArchiveCookData ? &SaveArgs.ArchiveCookData->CookContext : nullptr;
-		if (SaveArgs.InOutSaveOverrides)
-		{
-			ObjectSaveContext.SaveOverrides = MoveTemp(*SaveArgs.InOutSaveOverrides);
-		}
-		ObjectSaveContext.PackageWriter = PackageWriter;
-		if (PackageWriter)
-		{
-			ObjectSaveContext.bDeterminismDebug = SaveArgs.SavePackageContext->PackageWriterCapabilities.bDeterminismDebug;
-		}
-
-		// Setup the harvesting flags and generate the context for harvesting the package
-		SetupHarvestingRealms();
-	} 
-
-	~FSaveContext()
-	{
-		if (bPostSaveRootRequired && Asset)
-		{
-			UE::SavePackageUtilities::CallPostSaveRoot(Asset, ObjectSaveContext, bNeedPreSaveCleanup);
-		}
-
-		// Move the SaveOverrides that we copied and/or modified onto our ObjectSaveContext back to the
-		// InOut SaveOverrides parameter on the SaveArgs.
-		if (SaveArgs.InOutSaveOverrides)
-		{
-			*SaveArgs.InOutSaveOverrides = MoveTemp(ObjectSaveContext.SaveOverrides);
-		}
-	}
+	FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename, const FSavePackageArgs& InSaveArgs);
+	~FSaveContext();
 
 	uint32 GetInitialPackageFlags() const
 	{
@@ -738,15 +692,21 @@ public:
 		return TargetPackagePath;
 	}
 
-	EObjectMark GetExcludedObjectMarks(ESaveRealm HarvestingRealm) const
+	bool RealmIncludesObject_BaseCase(ESaveRealm SaveRealm, UObject* Object);
+
+	/**
+	 * Validation-only: the pre-refactor mark-based exclusion set for a realm, used by
+	 * Legacy_ConditionallyExcludeObjectForRealm. TODO: remove with the validation scaffolding.
+	 */
+	EObjectMark Legacy_GetExcludedObjectMarks(ESaveRealm HarvestingRealm) const
 	{
 		switch (HarvestingRealm)
 		{
 		case ESaveRealm::Optional:
 			// When considering excluded objects for a platform, do not consider editor only object, not for platform, not for client and not for server objects in the optional context as excluded
-			return (EObjectMark)(GameRealmExcludedObjectMarks & ~(EObjectMark::OBJECTMARK_EditorOnly | EObjectMark::OBJECTMARK_NotForTargetPlatform | EObjectMark::OBJECTMARK_NotForClient | EObjectMark::OBJECTMARK_NotForServer));
+			return (EObjectMark)(Legacy_GameRealmExcludedObjectMarks & ~(EObjectMark::OBJECTMARK_EditorOnly | EObjectMark::OBJECTMARK_NotForTargetPlatform | EObjectMark::OBJECTMARK_NotForClient | EObjectMark::OBJECTMARK_NotForServer));
 		case ESaveRealm::Game:
-			return GameRealmExcludedObjectMarks;
+			return Legacy_GameRealmExcludedObjectMarks;
 		case ESaveRealm::Editor:
 			return EObjectMark::OBJECTMARK_NOMARKS;
 		default:
@@ -1365,6 +1325,7 @@ public:
 	}
 #endif
 	UE::SavePackageUtilities::EEditorOnlyObjectFlags GetEditorOnlyObjectFlags() const;
+	bool ShouldApplyHasNonEditorOnlyReferences(ESaveRealm SaveRealm) const;
 
 	void AddObjectToPostSaveSerialization(UObject* Object);
 
@@ -1392,7 +1353,8 @@ private:
 	void SetupHarvestingRealms();
 	ESaveableStatus GetSaveableStatusNoOuter(TObjectPtr<UObject> Obj,
 		UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
-	static EObjectMark GetExcludedObjectMarksForGameRealm(const ITargetPlatform* TargetPlatform);
+	// Validation-only: pre-refactor computation of the game realm's excluded marks. TODO: remove with scaffolding.
+	static EObjectMark Legacy_GetExcludedObjectMarksForGameRealm(const ITargetPlatform* TargetPlatform);
 
 	friend class FPackageHarvester;
 
@@ -1408,6 +1370,7 @@ private:
 	FObjectSaveContextData ObjectSaveContext;
 	FObjectSavePackageSerializeContext ObjectSavePackageSerializeContext;
 	FArchiveSavePackageData ArchiveSavePackageData;
+	UE::SavePackageUtilities::FTargetPlatformCapabilities TargetCapabilities;
 	bool bCanUseUnversionedPropertySerialization = false;
 	bool bTextFormat = false;
 	bool bIsProcessingPrestreamPackages = false;
@@ -1424,8 +1387,10 @@ private:
 	// Config classes shared with the old Save
 	FCanSkipEditorReferencedPackagesWhenCooking SkipEditorRefCookingSetting;
 
-	// An object matching any GameRealmExcludedObjectMarks should be excluded from imports or exports in the game realm
-	const EObjectMark GameRealmExcludedObjectMarks;
+	// Validation-only: pre-refactor cached game-realm excluded marks, consumed by Legacy_GetExcludedObjectMarks.
+	// An object matching any GameRealmExcludedObjectMarks should be excluded from imports or exports in the game realm.
+	// TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
+	const EObjectMark Legacy_GameRealmExcludedObjectMarks;
 
 	// Harvested custom versions
 	FCustomVersionContainer CustomVersions;
