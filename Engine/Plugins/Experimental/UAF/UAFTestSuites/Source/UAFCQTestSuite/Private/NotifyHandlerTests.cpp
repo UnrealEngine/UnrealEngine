@@ -4971,7 +4971,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 			});
 	}
 
-	TEST_METHOD(PoseAttribute_AlignSequence_NoBoneWarpsRootMotion)
+	TEST_METHOD(PoseAttribute_AlignWarp_NoBoneWarpsRootMotion)
 	{
 		TestCommandBuilder
 			.Do(TEXT("The align node warps root motion from a request-fulfilled remaining delta (no align bone), then releases it after the window"), [&]()
@@ -4995,7 +4995,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 				UUAFTestBlueprintLibrary::RecompileVM(SV);
 
 				UClass* AlignNotifyClass = StaticLoadClass(UUAFSpawnModifierNotifyState::StaticClass(), nullptr,
-					TEXT("/Script/UAFWarping.UAFAlignSequenceNotifyState"));
+					TEXT("/Script/UAFWarping.UAFAlignWarpNotifyState"));
 				ASSERT_THAT(IsNotNull(AlignNotifyClass));
 
 				// No align bone label authored: the op walks back from the authored (identity)
