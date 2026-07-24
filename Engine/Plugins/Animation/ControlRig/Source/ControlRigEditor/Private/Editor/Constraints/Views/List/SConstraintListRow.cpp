@@ -118,7 +118,24 @@ TSharedRef<SWidget> SConstraintListRow::MakeRowContent(const FArguments& InArgs)
 TSharedRef<SWidget> SConstraintListRow::CreateButtonArea(const FArguments& InArgs)
 {
 	return SNew(SHorizontalBox)
-		
+
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2.f)
+		[
+			SNew(SButton)
+			.ButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ControlRig.Constraints.IconButton"))
+			.ContentPadding(FControlRigEditorStyle::Get().GetFloat("ControlRig.Constraints.IconButtonPadding"))
+			.ToolTipText(LOCTEXT("EditConstraint_Tooltip", "Edit this constraint."))
+			.OnClicked(this, &SConstraintListRow::OnEditClicked)
+			.IsFocusable(false)
+			[
+				SNew(SImage)
+				.Image(FControlRigEditorStyle::Get().GetBrush("ControlRig.Constraints.Edit"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		]
+
 		+SHorizontalBox::Slot()
 		.AutoWidth()
 		.Padding(2.f)
@@ -131,10 +148,10 @@ TSharedRef<SWidget> SConstraintListRow::CreateButtonArea(const FArguments& InArg
 		.Padding(2.f)
 		[
 			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ControlRig.Constraints.IconButton"))
+			.ContentPadding(FControlRigEditorStyle::Get().GetFloat("ControlRig.Constraints.IconButtonPadding"))
 			.ToolTipText(LOCTEXT("DeleteConstraint_Tooltip", "Delete this constraint."))
 			.OnClicked(this, &SConstraintListRow::OnDeleteClicked)
-			.ContentPadding(0.f)
 			.IsFocusable(false)
 			[
 				SNew(SImage)
@@ -150,6 +167,13 @@ const FSlateBrush* SConstraintListRow::GetRowBackgroundBrush() const
 	const FName SelectedBrush("ControlRig.Constraints.RowBackground.Selected");
 	const FName DefaultBrush("ControlRig.Constraints.RowBackground");
 	return FControlRigEditorStyle::Get().GetBrush(IsItemSelected() ? SelectedBrush : DefaultBrush);
+}
+
+FReply SConstraintListRow::OnEditClicked()
+{
+	// Reuse the right-click menu as the edit surface, anchored below the row.
+	ContextMenuAnchor->SetIsOpen(true);
+	return FReply::Handled();
 }
 
 FReply SConstraintListRow::OnDeleteClicked()

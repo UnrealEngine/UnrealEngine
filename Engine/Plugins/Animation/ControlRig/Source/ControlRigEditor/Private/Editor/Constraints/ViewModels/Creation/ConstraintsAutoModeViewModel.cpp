@@ -20,4 +20,11 @@ void FConstraintsAutoModeViewModel::SetAutoMode(EConstraintSelectionAutoMode InN
 
 	OnAutoModeChangedDelegate.Broadcast();
 }
+
+void FConstraintsAutoModeViewModel::ToggleCycle()
+{
+	SetAutoMode(IsAutoMode(EConstraintSelectionAutoMode::Cycle)
+		? EConstraintSelectionAutoMode::None
+		: EConstraintSelectionAutoMode::Cycle);
+}
 }

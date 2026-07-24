@@ -9,6 +9,7 @@
 
 class FDetailWidgetRow;
 class IPropertyHandle;
+class SWidget;
 
 namespace UE::ControlRigEditor
 {
@@ -24,6 +25,7 @@ class FConstraintTypeNodeBuilder : public IDetailCustomNodeBuilder, public TShar
 {
 public:
 
+	/** InResetColumnWidget, when set, is placed in the row's reset-to-default (right-most) column, replacing the default reset affordance. */
 	explicit FConstraintTypeNodeBuilder(TSharedPtr<IPropertyHandle> InTypeHandle);
 
 	//~ Begin IDetailCustomNodeBuilder Interface

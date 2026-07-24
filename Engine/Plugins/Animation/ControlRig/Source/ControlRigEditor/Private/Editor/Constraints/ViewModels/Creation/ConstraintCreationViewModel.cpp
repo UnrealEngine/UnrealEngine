@@ -120,7 +120,7 @@ FConstraintCreationViewModel::~FConstraintCreationViewModel()
 	}
 }
 
-UObject* FConstraintCreationViewModel::GetConstraintOptionsObject()
+UTickableTransformConstraint* FConstraintCreationViewModel::GetConstraintOptionsObject()
 {
 	const ETransformConstraintType ConstraintType = GetConstraintCreationOptions()->GetOptions().Type;
 	return FConstraintInfo::GetConfigurable(ConstraintType);

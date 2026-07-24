@@ -25,12 +25,6 @@ public:
 	/** Creates the constraint from the configured parent and children. */
 	TSharedPtr<FUICommandInfo> CreateConstraint;
 
-	/** Sets the selection auto mode to None (no auto-fill). */
-	TSharedPtr<FUICommandInfo> SetAutoModeNone;
-	/** Sets the selection auto mode to AutoChild. */
-	TSharedPtr<FUICommandInfo> SetAutoChild;
-	/** Sets the selection auto mode to AutoParent. */
-	TSharedPtr<FUICommandInfo> SetAutoParent;
-	/** Sets the selection auto mode to Cycle. */
-	TSharedPtr<FUICommandInfo> SetAutoCycle;
+	/** Toggles the selection auto mode between None and Cycle. */
+	TSharedPtr<FUICommandInfo> ToggleCycle;
 };

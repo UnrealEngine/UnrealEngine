@@ -17,6 +17,9 @@ public:
 	/** Sets and persists the new auto mode, then broadcasts OnAutoModeChanged. */
 	void SetAutoMode(EConstraintSelectionAutoMode InNewMode);
 
+	/** Toggles the auto mode between Cycle and None. */
+	void ToggleCycle();
+
 	/** @return The active auto mode. */
 	EConstraintSelectionAutoMode GetAutoMode() const { return AutoMode; }
 

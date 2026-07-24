@@ -13,12 +13,6 @@ enum class EControlRigEditor_ConstraintSelectionAutoMode : uint8
 	/** No auto-fill: pick child and parent manually. */
 	None,
 
-	/** Each new selection sets the children only. */
-	AutoChild,
-
-	/** Each new selection sets the parent only. */
-	AutoParent,
-
 	/** Each new selection becomes the new parent, and the previous parent becomes the new child. */
 	Cycle,
 

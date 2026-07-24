@@ -8,6 +8,7 @@
 #include "Editor/Constraints/Customizations/FlattenedConstraintDetailCustomization.h"
 #include "Editor/Constraints/Customizations/Type/ConstrainableArrayDetailsCustomization.h"
 #include "Editor/Constraints/Customizations/Type/ConstrainableDetailsCustomization.h"
+#include "Editor/Constraints/Customizations/Type/FilterOptionPerAxisDetailsCustomization.h"
 #include "Editor/Constraints/Data/ConstraintCreationMainOptionsObject.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
 #include "Editor/Constraints/ViewModels/Creation/ActorPickingViewModel.h"
@@ -18,7 +19,6 @@
 #include "PropertyEditorModule.h"
 #include "SPositiveActionButton.h"
 #include "Transform/TransformConstraint.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 
@@ -73,22 +73,6 @@ TSharedRef<SHorizontalBox> SConstraintCreationForm::MakeButtonsRow()
 	return SNew(SHorizontalBox)
 
 		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(0.f, 0.f, 4.f, 0.f)
-		[
-			SNew(SButton)
-			.VAlign(VAlign_Center)
-			.Text(LOCTEXT("Swap", "Swap"))
-			.IsEnabled(this, &SConstraintCreationForm::CanSwapTargets)
-			.ToolTip(CreateToolTip(
-				TAttribute<FText>(this, &SConstraintCreationForm::GetSwapTargetsTooltip),
-				FControlRigConstraintsCommands::Get().SwapChildrenAndParent)
-				)
-			.OnClicked(this, &SConstraintCreationForm::OnSwapTargetsClicked)
-		]
-
-		+SHorizontalBox::Slot()
 		.FillWidth(1.f)
 		[
 			SNew(SPositiveActionButton)
@@ -111,6 +95,13 @@ void SConstraintCreationForm::SetUpDetailsViews()
 	MainDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	OptionsDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
+	// Display each per-axis filter as a single row of X / Y / Z checkboxes instead of the default expandable struct.
+	// Instanced so it only affects this view, leaving any other panel displaying FFilterOptionPerAxis untouched.
+	OptionsDetailsView->RegisterInstancedCustomPropertyTypeLayout(
+		FFilterOptionPerAxis::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FFilterOptionPerAxisDetailsCustomization::MakeInstance)
+		);
+
 	// Replace the default struct layout of the parent FControlRig_Constrainable member with a single target picker.
 	// Instanced so it only affects this view, leaving any other panel displaying FControlRig_Constrainable untouched.
 	MainDetailsView->RegisterInstancedCustomPropertyTypeLayout(
@@ -128,13 +119,13 @@ void SConstraintCreationForm::SetUpDetailsViews()
 	// the auto mode buttons driven by the auto mode view model.
 	MainDetailsView->RegisterInstancedCustomPropertyLayout(
 		UControlRig_ConstraintCreationMainOptionsObject::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FConstraintCreationOptionsCustomization::MakeInstance, AutoModeViewModel.ToSharedRef())
+		FOnGetDetailCustomizationInstance::CreateStatic(&FConstraintCreationOptionsCustomization::MakeInstance, ViewModel.ToSharedRef(), AutoModeViewModel.ToSharedRef())
 		);
 
 	// Flatten the constraint's per-property categories (Offset, Axis Filter, ...) into a single "Constraint Options" category. 
 	RegisterConstraintTypeCustomizations();
 	
-	MainDetailsView->SetObject(ViewModel->GetMainOptionsObject());
+	MainDetailsView->SetObject(ViewModel->GetConstraintCreationOptions());
 	RefreshConstraintOptions();
 }
 
@@ -152,9 +143,9 @@ void SConstraintCreationForm::RegisterConstraintTypeCustomizations() const
 	{
 		RegisterLayout(Constraint->GetClass());
 	}
-	RegisterLayout(UTickableTransformConstraint::StaticClass());
+	//RegisterLayout(UTickableTransformConstraint::StaticClass());
 	// To hide the "Active" property
-	RegisterLayout(UTickableConstraint::StaticClass());
+	//RegisterLayout(UTickableConstraint::StaticClass());
 }
 
 void SConstraintCreationForm::RefreshConstraintOptions() const
@@ -201,27 +192,6 @@ FText SConstraintCreationForm::GetCreateConstraintTooltip() const
 	return FText::Format(
 		LOCTEXT("AddConstraint_PickChild_Tooltip", "Pick a child in the viewport to constrain to '{0}'."),
 		ViewModel->GetParentLabel());
-}
-
-FReply SConstraintCreationForm::OnSwapTargetsClicked() const
-{
-	ViewModel->SwapChildrenAndParent();
-	return FReply::Handled();
-}
-
-bool SConstraintCreationForm::CanSwapTargets() const
-{
-	return ViewModel->CanSwapChildrenAndParent();
-}
-
-FText SConstraintCreationForm::GetSwapTargetsTooltip() const
-{
-	if (!ViewModel->CanSwapChildrenAndParent())
-	{
-		return LOCTEXT("Swap_Disabled_Tooltip", "Set both a parent and a child to swap them.");
-	}
-
-	return LOCTEXT("Swap_Tooltip", "Swap the parent and the child.");
 }
 
 void SConstraintCreationForm::OnChildPicked(const FConstrainable& InChild) const

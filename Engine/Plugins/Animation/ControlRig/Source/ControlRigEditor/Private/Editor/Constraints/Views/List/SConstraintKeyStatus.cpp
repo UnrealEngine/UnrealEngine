@@ -23,8 +23,8 @@ void SConstraintKeyStatus::Construct(
 	ChildSlot
 	[
 		SNew(SButton)
-		.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-		.ContentPadding(0)
+		.ButtonStyle(&FControlRigEditorStyle::Get().GetWidgetStyle<FButtonStyle>("ControlRig.Constraints.IconButton"))
+		.ContentPadding(FControlRigEditorStyle::Get().GetFloat("ControlRig.Constraints.IconButtonPadding"))
 		.OnClicked(this, &SConstraintKeyStatus::OnClicked)
 		.IsEnabled_Lambda([this]{ return ViewModel->CanAddToggleConstraintKey(); })
 		.ToolTipText(LOCTEXT("KeyConstraintToolTip", "Toggle this constraint on / off.\nAdds an active keyframe for this constraint."))

@@ -8,6 +8,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/WeakObjectPtr.h"
 
+class UTickableTransformConstraint;
 struct FConstrainable;
 
 namespace UE::ControlRigEditor
@@ -22,13 +23,14 @@ public:
 
 	explicit FConstraintCreationViewModel(UControlRig_ConstraintCreationMainOptionsObject* InOptionsObject);
 	~FConstraintCreationViewModel();
-	
-	/** @return The object the view should display for the main options (child, parent, frame options, and constraint type) */
-	UObject* GetMainOptionsObject() { return GetConstraintCreationOptions(); }
-	
-	/** @return The object the view should display for additional options. The object returned depends on the constraint type set up in the main options object. */
-	UObject* GetConstraintOptionsObject();
-	
+
+	/** @return The main options object (child, parent, frame options, and constraint type). */
+	UControlRig_ConstraintCreationMainOptionsObject* GetConstraintCreationOptions();
+	const UControlRig_ConstraintCreationMainOptionsObject* GetConstraintCreationOptions() const;
+
+	/** @return The per-type template constraint the view should display for additional options. Depends on the constraint type set up in the main options object. */
+	UTickableTransformConstraint* GetConstraintOptionsObject();
+
 	/** @return Invoked to let the view know that the result of GetConstraintOptionsObject may have changed (i.e. needs to redisplay it). */
 	FSimpleMulticastDelegate& OnRefreshConstraintOptionsObject() { return OnRefreshConstraintOptionsObjectDelegate; }
 
@@ -76,10 +78,6 @@ private:
 
 	/** The options object this view model edits. */
 	TWeakObjectPtr<UControlRig_ConstraintCreationMainOptionsObject> OptionsObject;
-
-	/** @return The main options. */
-	UControlRig_ConstraintCreationMainOptionsObject* GetConstraintCreationOptions();
-	const UControlRig_ConstraintCreationMainOptionsObject* GetConstraintCreationOptions() const;
 
 	/** Creates a constraint from InChildActor to the configured parent, using the configured type and sequencer options. */
 	void CreateConstraintFromChildActor(AActor* InChildActor);

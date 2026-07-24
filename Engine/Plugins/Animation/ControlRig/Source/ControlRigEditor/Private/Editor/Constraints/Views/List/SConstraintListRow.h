@@ -91,6 +91,9 @@ private:
 	/** Row background brush; switches to a blue outline when the row is selected. */
 	const FSlateBrush* GetRowBackgroundBrush() const;
 
+	/** Opens the row's context menu, used as the edit surface for the item. */
+	FReply OnEditClicked();
+
 	/** Forwards the delete request for this row's item. */
 	FReply OnDeleteClicked();
 	
