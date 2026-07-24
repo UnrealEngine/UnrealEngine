@@ -1862,8 +1862,6 @@ namespace uba
 					u32 depEdgeIdx = resolveDepEdgeIdx(depTargetId);
 					if (depEdgeIdx == ~0u)
 						return;
-					if (!edgesToBuildFlags[depEdgeIdx])
-						return;
 					if (depEdgeIdx >= visitedEdgesFlags.size())
 						visitedEdgesFlags.resize(depEdgeIdx + 1, 0);
 					if (visitedEdgesFlags[depEdgeIdx] || depEdgeIdx == edgeIdx)
@@ -1879,6 +1877,8 @@ namespace uba
 					}
 					else
 					{
+						if (!edgesToBuildFlags[depEdgeIdx])
+							return;
 						u32 depProcessIdx = edgeToProcessIndex[depEdgeIdx];
 						if (depProcessIdx != ~0u)
 						{
