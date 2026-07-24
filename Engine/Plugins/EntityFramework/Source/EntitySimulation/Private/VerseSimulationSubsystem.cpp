@@ -41,8 +41,53 @@ FAutoConsoleVariableRef CVarCheckNetIdMapOnLogout(TEXT("verse.SceneGraph.CheckNe
 bool CVar_ReplicateAgents = true;
 FAutoConsoleVariableRef CVarReplicateAgents(TEXT("verse.SceneGraph.ReplicateAgents"), CVar_ReplicateAgents, TEXT(""));
 
+bool CVar_FixupReplicateAgentController = true;
+FAutoConsoleVariableRef CVarFixupReplicateAgentController(TEXT("verse.SceneGraph.FixupReplicateAgentController"), CVar_FixupReplicateAgentController, TEXT(""));
+
 bool CVar_EnableAIAgentReplication = true;
 FAutoConsoleVariableRef CVarEnableAIAgentReplication(TEXT("verse.SceneGraph.EnableAIAgentReplication"), CVar_EnableAIAgentReplication, TEXT(""));
+
+namespace
+{
+	void FixupAgentController(verse::agent* Agent, AController* Controller, const FUniqueNetIdRepl ControllerNetId)
+	{
+		// @note: There are replication race conditions with agent::OnWorldOrNetIdChanged causing it's controller to 
+		// not be set on the client. Applying a fixup here if we have found an agent without a controller 
+		// and either have a controller or a net id
+
+		if (!CVar_FixupReplicateAgentController)
+		{
+			return;
+		}
+
+		if (!Agent || Agent->GetController() != nullptr)
+		{
+			return;
+		}
+
+		// @note: This is only an issue w/ the Controller, do not have to fixup the net id on the agent
+		// since that is setup as variable replication on the agent directly so authoritative by the server.
+
+		if (Controller)
+		{
+			Agent->SetController(Controller);
+		}
+		else if (ControllerNetId.IsValid() && ensure(Agent->GetNetId() == ControllerNetId))
+		{
+			UWorld* LocalWorld = Agent->GetWorld();
+			if (LocalWorld && LocalWorld->GetNetMode() == NM_Client)
+			{
+				if (AGameStateBase* GameState = LocalWorld->GetGameState())
+				{
+					if (APlayerState* PlayerState = GameState->GetPlayerStateFromUniqueNetId(ControllerNetId))
+					{
+						Agent->SetController(PlayerState->GetOwningController());
+					}
+				}
+			}
+		}
+	}
+}
 
 
 UVerseSimulationSubsystem* UVerseSimulationSubsystem::GetFromWorld(const UWorld* World)
@@ -190,7 +235,7 @@ verse::agent* UVerseSimulationSubsystem::CreateAgent(const TSubclassOf<UBaseEnti
 	return NewAgent;
 }
 
-// Compatability Note: Currently all agents are in the Root Simulation, but this wont hold in the future when there might be one agent per simulation.
+// Compatibility Note: Currently all agents are in the Root Simulation, but this wont hold in the future when there might be one agent per simulation.
 verse::agent* UVerseSimulationSubsystem::TryFindAgentInRootSimulation(const FUniqueNetIdRepl& InNetId, const AController* InController) const
 {
 	UWorld* World = GetWorld();
@@ -225,8 +270,15 @@ verse::agent* UVerseSimulationSubsystem::GetOrCreateAgentFromController(AControl
 		if (CVar_ReplicateAgents && World && World->IsNetMode(NM_Client))
 		{
 			const FUniqueNetIdRepl ControllerNetId = (Controller->PlayerState) ? Controller->PlayerState->GetUniqueId() : FUniqueNetIdRepl();
+			if (verse::agent* FoundAgent = TryFindAgentInRootSimulation(ControllerNetId, Controller))
+			{
+				
+				FixupAgentController(FoundAgent, Controller, ControllerNetId);
+				return FoundAgent;
+			}
 
-			return TryFindAgentInRootSimulation(ControllerNetId, Controller);
+			UE_LOGF(LogVerseSimulationSubsystem, Verbose, "GetOrCreateAgentFromController: Unable to find an agent on the client for controller %ls", *GetNameSafe(Controller));
+			return nullptr;
 		}
 
 		if (CVar_BlockAgentIfNoNetId)
@@ -307,7 +359,14 @@ verse::agent* UVerseSimulationSubsystem::GetOrCreateAgentFromUniqueNetId(const F
 	// Only return an agent if it's in the graph (clients never create; server uses the original cache+create path below).
 	if (CVar_ReplicateAgents && World && World->IsNetMode(NM_Client))
 	{
-		return TryFindAgentInRootSimulation(UniqueId, nullptr);
+		if (verse::agent* FoundAgent = TryFindAgentInRootSimulation(UniqueId, nullptr))
+		{
+			FixupAgentController(FoundAgent, nullptr, UniqueId);
+			return FoundAgent;
+		}
+
+		UE_LOGF(LogVerseSimulationSubsystem, Verbose, "GetOrCreateAgentFromUniqueNetId: Unable to find an agent by id %ls.", *UniqueId.ToString());
+		return nullptr;
 	}
 
 	if (TObjectPtr<UBaseEntity>* FindAgentResult = TrackedAgentsByID.Find(UniqueId))
