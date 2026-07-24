@@ -195,14 +195,28 @@ FPrimitiveSceneData LoadPrimitiveDataUBO(uint DrawInstanceId, FInstanceSceneData
 	PrimitiveData.NonUniformScale.xyz = InstanceData.NonUniformScale.xyz;
 	PrimitiveData.NonUniformScale.w = InstanceData.NonUniformScale.w;
 
-	// Derive WorldToLocal / PreviousWorldToLocal from the forwards (cheap inverse via MakeDFInverseMatrix).
+	// Derive WorldToLocal / PreviousWorldToLocal
 	{
-		float4x4 LocalToRelativeWorld = transpose(InstanceData.LocalToWorld.M);
-		PrimitiveData.WorldToLocal = MakeDFInverseMatrix(PrimitiveData.PositionHigh, LocalToRelativeWorld);
+		float4x4 LocalToRelativeWorld = InstanceData.LocalToWorld.M;
+		float4x4 RelativeWorldToLocal = LocalToRelativeWorld;
+		RelativeWorldToLocal[0].xyz *= Pow2(InstanceData.InvNonUniformScale.x);
+		RelativeWorldToLocal[1].xyz *= Pow2(InstanceData.InvNonUniformScale.y);
+		RelativeWorldToLocal[2].xyz *= Pow2(InstanceData.InvNonUniformScale.z);
+		RelativeWorldToLocal[3].xyz = 0.0f;
+		RelativeWorldToLocal = transpose(RelativeWorldToLocal);
+		RelativeWorldToLocal[3].xyz = mul(float4(-LocalToRelativeWorld[3].xyz, 0.0f), RelativeWorldToLocal).xyz;
+		PrimitiveData.WorldToLocal = MakeDFInverseMatrix(PrimitiveData.PositionHigh, RelativeWorldToLocal);
 	}
 	{
-		float4x4 PreviousLocalToRelativeWorld = transpose(InstanceData.PrevLocalToWorld.M);
-		PrimitiveData.PreviousWorldToLocal = MakeDFInverseMatrix(PrimitiveData.PositionHigh, PreviousLocalToRelativeWorld);
+		float4x4 PreviousLocalToRelativeWorld = InstanceData.PrevLocalToWorld.M;
+		float4x4 PreviousRelativeWorldToLocal = PreviousLocalToRelativeWorld;
+		PreviousRelativeWorldToLocal[0].xyz *= Pow2(InstanceData.InvNonUniformScale.x);
+		PreviousRelativeWorldToLocal[1].xyz *= Pow2(InstanceData.InvNonUniformScale.y);
+		PreviousRelativeWorldToLocal[2].xyz *= Pow2(InstanceData.InvNonUniformScale.z);
+		PreviousRelativeWorldToLocal[3].xyz = 0.0f;
+		PreviousRelativeWorldToLocal = transpose(PreviousRelativeWorldToLocal);
+		PreviousRelativeWorldToLocal[3].xyz = mul(float4(-PreviousLocalToRelativeWorld[3].xyz, 0.0f), PreviousRelativeWorldToLocal).xyz;
+		PrimitiveData.PreviousWorldToLocal = MakeDFInverseMatrix(PrimitiveData.PositionHigh, PreviousRelativeWorldToLocal);
 	}
 	
 	// Should not be used with regular primitives
