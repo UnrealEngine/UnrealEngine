@@ -2914,7 +2914,7 @@ protected:
 
 //-------------------------------------------------------------------------------------------------
 void CParserPass::ProcessSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
-	const CUTF8String& TextSnippet,
+	const CUTF8StringView& TextViewSnippet,
 	const SBuildContext& BuildContext,
 	const uint32_t VerseVersion,
 	const uint32_t UploadedAtFNVersion) const
@@ -2926,8 +2926,8 @@ void CParserPass::ProcessSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>
 		SGenerateVst::EParseBehaviour::ParseAll,
 		VerseVersion, UploadedAtFNVersion);
 
-	const uint64_t ByteLen = TextSnippet.ByteLen();
-	const char8_t* const Data = reinterpret_cast<const char8_t*>(TextSnippet.AsUTF8());
+	const uint64_t ByteLen = TextViewSnippet.ByteLen();
+	const char8_t* const Data = reinterpret_cast<const char8_t*>(TextViewSnippet.Data());
 
 	SGenerateVst::ResultType Result = Verse::Grammar::File(VstGenerator, ByteLen, Data);
 

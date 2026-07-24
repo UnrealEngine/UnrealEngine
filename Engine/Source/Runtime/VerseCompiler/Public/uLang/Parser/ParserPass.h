@@ -13,7 +13,7 @@ public:
 	//~ Begin IParserPass interface
 	UE_API virtual void
 	ProcessSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
-		const CUTF8String& TextSnippet,
+		const CUTF8StringView& TextViewSnippet,
 		const SBuildContext& BuildContext, const uint32_t VerseVersion,
 		const uint32_t UploadedAtFNVersion) const override;
 	//~ End IParserPass interface

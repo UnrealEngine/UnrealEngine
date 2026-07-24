@@ -202,9 +202,9 @@ SBuildResults CProgramBuildManager::BuildProject(const CSourceProject& SourcePro
     return _Toolchain->BuildProject(SourceProject, BuildContext, _ProgramContext);
 }
 
-ECompilerResult CProgramBuildManager::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst, const CUTF8String& TextSnippet, const SBuildContext& BuildContext)
+ECompilerResult CProgramBuildManager::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& TextViewSnippet, const SBuildContext& BuildContext)
 {
-    return _Toolchain->ParseSnippet(OutVst, TextSnippet, BuildContext);
+    return _Toolchain->ParseSnippet(OutVst, TextViewSnippet, BuildContext);
 }
 
 ECompilerResult CProgramBuildManager::SemanticAnalyzeVst(TOptional<TSRef<CSemanticProgram>>& OutProgram, const Verse::Vst::TNodeRef<Verse::Vst::Project>& Vst, const SBuildContext& BuildContext)

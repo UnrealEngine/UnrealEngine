@@ -547,18 +547,18 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
 }
 
 ECompilerResult CToolchain::ParseSnippet(const Verse::Vst::TNodeRef<Verse::Vst::Snippet>& OutVst,
-                                         const CUTF8String& TextSnippet,
+                                         const CUTF8StringView& TextViewSnippet,
                                          const SBuildContext& BuildContext,
                                          const uint32_t VerseVersion,
                                          const uint32_t UploadedAtFNVersion)
 {
     using namespace Private_ToolchainImpl;
     CFloatStateSaveRestore FloatStateScopeGuard;
-    ECompilerResult Result = RunCompilerPrePass(_Params.Parser, _Params.LayerInjections._PreParseInjections, BuildContext._AddedInjections._PreParseInjections, BuildContext, TextSnippet);
+    ECompilerResult Result = RunCompilerPrePass(_Params.Parser, _Params.LayerInjections._PreParseInjections, BuildContext._AddedInjections._PreParseInjections, BuildContext, TextViewSnippet);
 
     if (!IsAbortedCompile(Result))
     {
-        (*_Params.Parser)->ProcessSnippet(OutVst, TextSnippet, BuildContext, VerseVersion, UploadedAtFNVersion);
+        (*_Params.Parser)->ProcessSnippet(OutVst, TextViewSnippet, BuildContext, VerseVersion, UploadedAtFNVersion);
         Result |= ECompilerResult::Compile_RanSyntaxPass;
 
         if (!BuildContext._Diagnostics->HasErrors())
