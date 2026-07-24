@@ -31,6 +31,33 @@ void UModularTestRunnerUISmokeTest::RunTest_Implementation(UModularTestSuite* Su
 	AssertEqual_String(TEXT("Broadcast key without spaces is unchanged"), ModularTestRunnerUICore::MakeBroadcastKey(TEXT("PluginSuiteTest")), TEXT("PluginSuiteTest"));
 }
 
+FString UModularTestRunnerUITaggedSmoke::GetTags_Implementation() const
+{
+	return TEXT("[Smoke]");
+}
+
+void UModularTestRunnerUITaggedSmoke::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
+
+FString UModularTestRunnerUITaggedSlow::GetTags_Implementation() const
+{
+	return TEXT("[Slow]");
+}
+
+void UModularTestRunnerUITaggedSlow::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
+
+FString UModularTestRunnerUITaggedSmokeFast::GetTags_Implementation() const
+{
+	return TEXT("[Smoke][Fast]");
+}
+
+void UModularTestRunnerUITaggedSmokeFast::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
+
 #if WITH_MODULAR_TEST_RUNNER
 
 namespace
@@ -472,9 +499,44 @@ namespace
 			}));
 	}
 
+	TSharedRef<TTextFilter<FTestItemPtr>> MakeTagTokensTextFilter()
+	{
+		return MakeShared<TTextFilter<FTestItemPtr>>(TTextFilter<FTestItemPtr>::FItemToStringArray::CreateLambda(
+			[](FTestItemPtr Item, TArray<FString>& OutSearchStrings)
+			{
+				if (Item.IsValid())
+				{
+					OutSearchStrings.Append(Item->GetTagTokens());
+				}
+			}));
+	}
+
 	FTestItemPtr MakeChildlessPlugin(const FString& PluginName, EPluginMountState MountState)
 	{
 		return MakeShared<FPluginItem>(PluginName, MountState, FModularTestUnresolvedPluginRef(PluginName), true);
+	}
+
+	FTestItemPtr MakeTaggedTest(const FString& PluginName, const FString& Tags)
+	{
+		const UModularTestSuite* Suite = GetDefault<UModularTestRunnerUISuite>();
+
+		const UModularTest* Test = nullptr;
+		if (Tags == TEXT("[Smoke]"))
+		{
+			Test = GetDefault<UModularTestRunnerUITaggedSmoke>();
+		}
+		else if (Tags == TEXT("[Slow]"))
+		{
+			Test = GetDefault<UModularTestRunnerUITaggedSlow>();
+		}
+		else if (Tags == TEXT("[Smoke][Fast]"))
+		{
+			Test = GetDefault<UModularTestRunnerUITaggedSmokeFast>();
+		}
+
+		checkf(Test != nullptr, TEXT("MakeTaggedTest: no fixture for tag string '%s'"), *Tags);
+
+		return MakeShared<FTestCaseItem>(PluginName, Suite, Test);
 	}
 
 	TFunction<bool(const FString&)> MakeLivePluginValidator()
@@ -664,6 +726,165 @@ void UModularTestRunnerUIFilterSpec::Define()
 			ChildMatchBuilder.Build(Roots);
 
 			TEST_ASSERT_TRUE(TEXT("The suite is visible only through its matching child"), IsItemVisible(ChildMatchBuilder, Suite));
+		});
+	});
+
+	Describe(TEXT("ParseBracketTags"), [this]()
+	{
+		It(TEXT("Parse_BracketTokensSplitTrimAndDedup"), [this]()
+		{
+			const TArray<FString> Two = ModularTestRunnerUICore::ParseBracketTags(TEXT("[Smoke][JIP]"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Two adjacent bracket tokens split"), Two.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("First token retains brackets"), Two[0], TEXT("[Smoke]"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Second token retains brackets"), Two[1], TEXT("[JIP]"));
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Empty string yields no tokens"), ModularTestRunnerUICore::ParseBracketTags(TEXT("")).Num(), 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("Unterminated bracket yields no tokens"), ModularTestRunnerUICore::ParseBracketTags(TEXT("[Smoke")).Num(), 0);
+
+			const TArray<FString> Spaced = ModularTestRunnerUICore::ParseBracketTags(TEXT("[Smoke] [JIP]"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Whitespace between tokens is tolerated"), Spaced.Num(), 2);
+		});
+	});
+
+	Describe(TEXT("CollectDistinctTags"), [this]()
+	{
+		It(TEXT("Collect_UnionsSortsAndDedupsTestTags"), [this]()
+		{
+			const FTestItemPtr Plugin = MakeShared<FPluginItem>(TEXT("P"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("P")), true);
+			const FTestItemPtr Suite = MakeShared<FSuiteItem>(TEXT("P"), nullptr);
+			Suite->AddChild(MakeTaggedTest(TEXT("P"), TEXT("[Smoke][Fast]")));
+			Suite->AddChild(MakeTaggedTest(TEXT("P"), TEXT("[Smoke]")));
+			Plugin->AddChild(Suite);
+
+			const TArray<FString> Tags = ModularTestRunnerUICore::CollectDistinctTags({ Plugin });
+			TEST_ASSERT_EQUAL_INT(TEXT("Distinct union across tests"), Tags.Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Sorted first"), Tags[0], TEXT("[Fast]"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Sorted second"), Tags[1], TEXT("[Smoke]"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Empty tree yields none"), ModularTestRunnerUICore::CollectDistinctTags({}).Num(), 0);
+		});
+	});
+
+	Describe(TEXT("TagsFilter"), [this]()
+	{
+		It(TEXT("Tags_PositiveExpressionGatesTestRowsOnly"), [this]()
+		{
+			const TSharedRef<TFilterCollection<FTestItemPtr>> CustomFilters = MakeShared<TFilterCollection<FTestItemPtr>>();
+			const TSharedRef<TTextFilter<FTestItemPtr>> NameFilter = MakePluginNameTextFilter();
+			const TSharedRef<TTextFilter<FTestItemPtr>> TagsFilter = MakeTagTokensTextFilter();
+
+			const FTestItemPtr Plugin = MakeShared<FPluginItem>(TEXT("P"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("P")), true);
+			const FTestItemPtr Suite = MakeShared<FSuiteItem>(TEXT("P"), nullptr);
+			const FTestItemPtr Smoke = MakeTaggedTest(TEXT("P"), TEXT("[Smoke]"));
+			const FTestItemPtr Slow = MakeTaggedTest(TEXT("P"), TEXT("[Slow]"));
+			Suite->AddChild(Smoke);
+			Suite->AddChild(Slow);
+			Plugin->AddChild(Suite);
+
+			TagsFilter->SetRawFilterText(FText::FromString(TEXT("[Smoke]")));
+			ModularTestRunnerUICore::FFilteredItemsBuilder Builder(CustomFilters, NameFilter, TagsFilter);
+			Builder.Build({ Plugin });
+
+			TEST_ASSERT_TRUE(TEXT("Smoke test visible under [Smoke]"), IsItemVisible(Builder, Smoke));
+			TEST_ASSERT_FALSE(TEXT("Slow test hidden under [Smoke]"), IsItemVisible(Builder, Slow));
+			TEST_ASSERT_TRUE(TEXT("Parent visible through the matching child"), IsItemVisible(Builder, Plugin));
+		});
+
+		It(TEXT("Tags_NegationShowsUntaggedTest"), [this]()
+		{
+			const TSharedRef<TFilterCollection<FTestItemPtr>> CustomFilters = MakeShared<TFilterCollection<FTestItemPtr>>();
+			const TSharedRef<TTextFilter<FTestItemPtr>> NameFilter = MakePluginNameTextFilter();
+			const TSharedRef<TTextFilter<FTestItemPtr>> TagsFilter = MakeTagTokensTextFilter();
+
+			const FTestItemPtr Plugin = MakeShared<FPluginItem>(TEXT("P"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("P")), true);
+			const FTestItemPtr Suite = MakeShared<FSuiteItem>(TEXT("P"), nullptr);
+			const FTestItemPtr Untagged = MakeShared<FTestCaseItem>(TEXT("P"), GetDefault<UModularTestRunnerUISuite>(), NewObject<UModularTestRunnerUISmokeTest>(GetTransientPackage()));
+			Suite->AddChild(Untagged);
+			Plugin->AddChild(Suite);
+
+			TagsFilter->SetRawFilterText(FText::FromString(TEXT("NOT [Slow]")));
+			ModularTestRunnerUICore::FFilteredItemsBuilder Builder(CustomFilters, NameFilter, TagsFilter);
+			Builder.Build({ Plugin });
+
+			TEST_ASSERT_TRUE(TEXT("An untagged test is SHOWN under NOT [Slow] (negation of a no-match)"), IsItemVisible(Builder, Untagged));
+		});
+
+		It(TEXT("Tags_ChildlessPluginNotHiddenByTagFilter"), [this]()
+		{
+			const TSharedRef<TFilterCollection<FTestItemPtr>> CustomFilters = MakeShared<TFilterCollection<FTestItemPtr>>();
+			const TSharedRef<TTextFilter<FTestItemPtr>> NameFilter = MakePluginNameTextFilter();
+			const TSharedRef<TTextFilter<FTestItemPtr>> TagsFilter = MakeTagTokensTextFilter();
+
+			const FTestItemPtr Childless = MakeChildlessPlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
+
+			TagsFilter->SetRawFilterText(FText::FromString(TEXT("[Smoke]")));
+			ModularTestRunnerUICore::FFilteredItemsBuilder Positive(CustomFilters, NameFilter, TagsFilter);
+			Positive.Build({ Childless });
+			TEST_ASSERT_TRUE(TEXT("Childless plugin stays visible under a positive tag filter"), IsItemVisible(Positive, Childless));
+
+			TagsFilter->SetRawFilterText(FText::FromString(TEXT("NOT [Legacy]")));
+			ModularTestRunnerUICore::FFilteredItemsBuilder Negative(CustomFilters, NameFilter, TagsFilter);
+			Negative.Build({ Childless });
+			TEST_ASSERT_TRUE(TEXT("Childless plugin also visible under a negation (no polarity flicker)"), IsItemVisible(Negative, Childless));
+		});
+
+		It(TEXT("Tags_CountEqualsDispatchUnderVisibility"), [this]()
+		{
+			const FString PluginName = TEXT("P");
+
+			const FTestItemPtr Plugin = MakeShared<FPluginItem>(PluginName, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(PluginName), true);
+			const FTestItemPtr Suite = MakeShared<FSuiteItem>(PluginName, nullptr);
+			Plugin->AddChild(Suite);
+
+			const FTestItemPtr FirstLeaf = MakeTaggedTest(PluginName, TEXT("[Smoke]"));
+			const FTestItemPtr SecondLeaf = MakeTaggedTest(PluginName, TEXT("[Slow]"));
+			const FTestItemPtr ThirdLeaf = MakeTaggedTest(PluginName, TEXT("[Smoke][Fast]"));
+
+			FirstLeaf->SetChecked(true);
+			SecondLeaf->SetChecked(true);
+			ThirdLeaf->SetChecked(true);
+
+			Suite->AddChild(FirstLeaf);
+			Suite->AddChild(SecondLeaf);
+			Suite->AddChild(ThirdLeaf);
+
+			const TArray<FTestItemPtr> Roots = { Plugin };
+
+			// Key the dispatch map the way the view model does: MakeBroadcastKey over each leaf's path, holding the same instances.
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItemsByBroadcastKey;
+			TestItemsByBroadcastKey.Add(ModularTestRunnerUICore::MakeBroadcastKey(TEXT("ModularTest.P.Suite.First")), FirstLeaf);
+			TestItemsByBroadcastKey.Add(ModularTestRunnerUICore::MakeBroadcastKey(TEXT("ModularTest.P.Suite.Second")), SecondLeaf);
+			TestItemsByBroadcastKey.Add(ModularTestRunnerUICore::MakeBroadcastKey(TEXT("ModularTest.P.Suite.Third")), ThirdLeaf);
+
+			const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem&)
+			{
+				return true;
+			};
+
+			const int32 CountUnbound = ModularTestRunnerUICore::CountCheckedRunPaths(Roots, IsApplicable, {});
+			const TSet<FString> BuildUnbound = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, IsApplicable, {});
+			TEST_ASSERT_EQUAL_INT(TEXT("Unbound visibility counts every checked leaf"), CountUnbound, 3);
+			TEST_ASSERT_EQUAL_INT(TEXT("Unbound visibility keeps dispatch equal to the count"), BuildUnbound.Num(), CountUnbound);
+
+			const FTestItemBase* HiddenLeaf = SecondLeaf.Get();
+			const TFunction<bool(const TSharedPtr<FTestItemBase>&)> HidesSecond = [HiddenLeaf](const TSharedPtr<FTestItemBase>& Item)
+			{
+				return Item.Get() != HiddenLeaf;
+			};
+
+			const int32 CountSubset = ModularTestRunnerUICore::CountCheckedRunPaths(Roots, IsApplicable, HidesSecond);
+			const TSet<FString> BuildSubset = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, IsApplicable, HidesSecond);
+			TEST_ASSERT_EQUAL_INT(TEXT("Hiding one leaf drops the count by the hidden leaf"), CountSubset, 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Hiding one leaf keeps dispatch equal to the count"), BuildSubset.Num(), CountSubset);
+
+			const TFunction<bool(const TSharedPtr<FTestItemBase>&)> HidesAll = [](const TSharedPtr<FTestItemBase>&)
+			{
+				return false;
+			};
+
+			const int32 CountNone = ModularTestRunnerUICore::CountCheckedRunPaths(Roots, IsApplicable, HidesAll);
+			const TSet<FString> BuildNone = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItemsByBroadcastKey, IsApplicable, HidesAll);
+			TEST_ASSERT_EQUAL_INT(TEXT("Hiding every leaf counts zero"), CountNone, 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("Hiding every leaf empties dispatch, still equal to the count"), BuildNone.Num(), CountNone);
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

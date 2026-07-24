@@ -26,6 +26,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
@@ -65,6 +66,19 @@ namespace ModularTestRunnerWindow::Private
 			if (InItem)
 			{
 				OutStrings.Add(InItem->GetDisplayName());
+			}
+		});
+
+		return MakeShared<TTextFilter<FTestItemPtr>>(Filter);
+	}
+
+	TSharedRef<TTextFilter<FTestItemPtr>> CreateTagTokensTextFilter()
+	{
+		const TTextFilter<FTestItemPtr>::FItemToStringArray Filter = TTextFilter<FTestItemPtr>::FItemToStringArray::CreateLambda([](FTestItemPtr InItem, TArray<FString>& OutStrings)
+		{
+			if (InItem)
+			{
+				OutStrings.Append(InItem->GetTagTokens());
 			}
 		});
 
@@ -116,6 +130,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 		.OnTextChanged(this, &SModularTestRunnerWindow::OnFilterTextChanged);
 
 	TextFilter = ModularTestRunnerWindow::Private::CreateTextFilter();
+	TagsTextFilter = ModularTestRunnerWindow::Private::CreateTagTokensTextFilter();
 	const auto CreateTextFilterLambda = SBasicFilterBar<FTestItemPtr>::FCreateTextFilter::CreateLambda([this]()
 	{
 		return MakeShared<FCustomTextFilter<FTestItemPtr>>(TextFilter);
@@ -149,6 +164,9 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 
 	ViewModel->OnDataChanged.AddSP(this, &SModularTestRunnerWindow::OnDataChanged);
 	ViewModel->OnRunStateChanged.AddSP(this, &SModularTestRunnerWindow::OnRunStateChanged);
+
+	// An active display filter scopes the count/dispatch to visible rows; an unbuilt filter map means show-all.
+	ViewModel->SetVisibilityFilter([this](const TSharedPtr<FTestItemBase>& Item) { return FilteredItems.IsEmpty() || DoesItemPassesFilters(Item); });
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs Args;
@@ -253,6 +271,25 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 			[
 				SearchBox.ToSharedRef()
 			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 2.f, 0.f)
+			[
+				SAssignNew(TagsSearchBox, SFilterSearchBox)
+				.HintText(LOCTEXT("TagsFilterHint", "Filter by tag..."))
+				.ToolTipText(LOCTEXT("TagsFilterTooltip", "Filter Test rows by a tag expression. Operators are uppercase AND, OR, NOT and parentheses; a space means AND. The insert dropdown appends a tag with AND, so type OR yourself for an OR. Copy the [Tokens] (not the whole expression) into -TagFilter= for CI."))
+				.OnTextChanged(this, &SModularTestRunnerWindow::OnTagsFilterTextChanged)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				BuildTagsInsertDropdown()
+			]
 		]
 
 		// Filter pills row (below toolbar, shown when any pills are pinned)
@@ -345,6 +382,7 @@ SModularTestRunnerWindow::~SModularTestRunnerWindow()
 		ViewModel->CancelTests();
 		ViewModel->OnDataChanged.RemoveAll(this);
 		ViewModel->OnRunStateChanged.RemoveAll(this);
+		ViewModel->SetVisibilityFilter({});
 	}
 }
 
@@ -364,58 +402,96 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 	{
 		ExtraLeftPadding = 24.f;
 	}
-	
-	return SNew(STableRow<FTestItemPtr>, OwnerTable)
-	.Padding(FMargin(ExtraLeftPadding, 1.f, 0.f, 1.f))
-	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); })
+
+	const TArray<FString>& Tokens = Item->GetTagTokens();
+
+	const bool bHasTagChips = Item->GetType() == FTestItemBase::EItemType::Test && Tokens.Num() > 0;
+
+	const TSharedRef<SHorizontalBox> RowBox = SNew(SHorizontalBox)
+
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(2.f, 0.f, 2.f, 0.f)
 	[
-		SNew(SHorizontalBox)
+		SNew(SCheckBox)
+		.IsEnabled_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item); })
+		.IsChecked(this, &SModularTestRunnerWindow::GetCheckState, Item)
+		.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnCheckStateChanged, Item)
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(2.f, 0.f, 2.f, 0.f)
-		[
-			SNew(SCheckBox)
-			.IsEnabled_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item); })
-			.IsChecked(this, &SModularTestRunnerWindow::GetCheckState, Item)
-			.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnCheckStateChanged, Item)
-		]
+	//Status icon
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(4.f, 0.f, 4.f, 0.f)
+	[
+		TSharedRef<SWidget>(SNew(SImage)
+		.Image_Lambda([Item]() { return ModularTestRunnerWindow::Private::GetStatusIcon(Item->GetStatus()); }))
+	]
 
-		//Status icon
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(4.f, 0.f, 4.f, 0.f)
-		[
-			TSharedRef<SWidget>(SNew(SImage)
-			.Image_Lambda([Item]() { return ModularTestRunnerWindow::Private::GetStatusIcon(Item->GetStatus()); }))
-		]
+	// Label
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(4.f, 0.f, 0.f, 0.f)
+	[
+		SNew(STextBlock)
+		.Text(Label)
+		.Font(Font)
+		// Context-excluded rows read subdued like no-content rows, matching the row's IsValid-driven disable.
+		.ColorAndOpacity_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item) && Item->IsValid() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
+		.HighlightText_Lambda([this]() { return TextFilter ? TextFilter->GetRawFilterText() : FText::GetEmpty(); })
+	];
 
-		// Label
-		+ SHorizontalBox::Slot()
+	// Tag chips
+	if (bHasTagChips)
+	{
+		const TSharedRef<SHorizontalBox> ChipBox = SNew(SHorizontalBox);
+
+		for (const FString& Token : Tokens)
+		{
+			ChipBox->AddSlot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(2.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SBorder)
+				.BorderImage(FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.TagChip"))
+				.Padding(FMargin(4.f, 1.f, 4.f, 1.f))
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(Token))
+					.TextStyle(&FModularTestRunnerStyle::Get().GetWidgetStyle<FTextBlockStyle>("ModularTestRunner.TagChipText"))
+				]
+			];
+		}
+
+		RowBox->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(4.f, 0.f, 0.f, 0.f)
 		[
-			SNew(STextBlock)
-			.Text(Label)
-			.Font(Font)
-			// Context-excluded rows read subdued like no-content rows, matching the row's IsValid-driven disable.
-			.ColorAndOpacity_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item) && Item->IsValid() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground(); })
-			.HighlightText_Lambda([this]() { return TextFilter ? TextFilter->GetRawFilterText() : FText::GetEmpty(); })
-		]
+			ChipBox
+		];
+	}
 
-		// Mount status suffix
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(8.f, 0.f, 0.f, 0.f)
-		[
-			SNew(STextBlock)
-			.Text_Lambda([Item]() { return ModularTestRunnerUICore::GetPluginStatusSuffix(Item); })
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		]
+	// Mount status suffix
+	RowBox->AddSlot()
+	.AutoWidth()
+	.VAlign(VAlign_Center)
+	.Padding(8.f, 0.f, 0.f, 0.f)
+	[
+		SNew(STextBlock)
+		.Text_Lambda([Item]() { return ModularTestRunnerUICore::GetPluginStatusSuffix(Item); })
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+	];
+
+	return SNew(STableRow<FTestItemPtr>, OwnerTable)
+	.Padding(FMargin(ExtraLeftPadding, 1.f, 0.f, 1.f))
+	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); })
+	[
+		RowBox
 	];
 }
 
@@ -503,6 +579,56 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRefreshButton() const
 			.Text(LOCTEXT("RefreshTests", "Refresh"))
 		]
 	];
+}
+
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildTagsInsertDropdown()
+{
+	return SNew(SComboButton)
+		.ToolTipText(LOCTEXT("TagsInsertTooltip", "Insert a discovered tag into the tags filter (appended with AND)"))
+		.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
+		{
+			const TArray<FString> DistinctTags = ModularTestRunnerUICore::CollectDistinctTags(ViewModel->GetRootItems());
+
+			FMenuBuilder MenuBuilder(/*bShouldCloseAfterMenuSelection*/ true, nullptr);
+
+			MenuBuilder.BeginSection("ModularTestRunnerTagsInsert", LOCTEXT("TagsInsertHeading", "Discovered tags"));
+
+			for (const FString& Tag : DistinctTags)
+			{
+				MenuBuilder.AddMenuEntry(
+					FText::FromString(Tag),
+					FText::GetEmpty(),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([this, Tag]()
+					{
+						if (!TagsSearchBox.IsValid())
+						{
+							return;
+						}
+
+						FString Expression = TagsSearchBox->GetText().ToString();
+						if (!Expression.IsEmpty())
+						{
+							Expression += TEXT(" ");
+						}
+
+						Expression += Tag;
+
+						const FText NewText = FText::FromString(Expression);
+						TagsSearchBox->SetText(NewText);
+						OnTagsFilterTextChanged(NewText);
+					})));
+			}
+
+			MenuBuilder.EndSection();
+
+			return MenuBuilder.MakeWidget();
+		})
+		.ButtonContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("TagsInsertLabel", "Tags"))
+		];
 }
 
 FText SModularTestRunnerWindow::OnGetCheckedTestsCount() const
@@ -772,9 +898,23 @@ void SModularTestRunnerWindow::OnFilterTextChanged(const FText& InText)
 	OnFilterChanged();
 }
 
+void SModularTestRunnerWindow::OnTagsFilterTextChanged(const FText& InText)
+{
+	if (TagsTextFilter)
+	{
+		if (TagsTextFilter->GetRawFilterText().IsEmpty() && !InText.IsEmpty())
+		{
+			ExpandedKeys = GetExpansionKeys();
+		}
+		TagsTextFilter->SetRawFilterText(InText);
+	}
+
+	OnFilterChanged();
+}
+
 void SModularTestRunnerWindow::UpdateFilters()
 {
-	ModularTestRunnerUICore::FFilteredItemsBuilder Builder(FilterCollection, TextFilter);
+	ModularTestRunnerUICore::FFilteredItemsBuilder Builder(FilterCollection, TextFilter, TagsTextFilter);
 	Builder.Build(ViewModel->GetRootItems());
 
 	FilteredItems = Builder.FilteredItems;
@@ -795,7 +935,7 @@ void SModularTestRunnerWindow::UpdateFilters()
 			ModularTestRunnerWindow::Private::LoadExpansionStateFromConfig(ExpandedKeys);
 			bHasLoadedExpandedKeys = true;
 		}
-		if (!TextFilter->GetRawFilterText().IsEmpty())
+		if ((TextFilter && !TextFilter->GetRawFilterText().IsEmpty()) || (TagsTextFilter && !TagsTextFilter->GetRawFilterText().IsEmpty()))
 		{
 			for (const TTuple<TSharedPtr<FTestItemBase>, bool>& Item : FilteredItems)
 			{
@@ -822,7 +962,7 @@ void SModularTestRunnerWindow::OnFilterChanged()
 
 TSet<FName> SModularTestRunnerWindow::GetExpansionKeys() const
 {
-	if (TextFilter && !TextFilter->GetRawFilterText().IsEmpty())
+	if ((TextFilter && !TextFilter->GetRawFilterText().IsEmpty()) || (TagsTextFilter && !TagsTextFilter->GetRawFilterText().IsEmpty()))
 	{
 		return ExpandedKeys;
 	}

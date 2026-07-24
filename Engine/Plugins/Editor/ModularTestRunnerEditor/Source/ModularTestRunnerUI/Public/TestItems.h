@@ -58,6 +58,8 @@ public:
 	MODULARTESTRUNNERUI_API void SetChecked(bool bNewChecked);
 	virtual bool IsRunByDefault() const { return true; }
 
+	MODULARTESTRUNNERUI_API virtual const TArray<FString>& GetTagTokens() const;
+
 	MODULARTESTRUNNERUI_API void AddChild(const TSharedPtr<FTestItemBase>& Child);
 	MODULARTESTRUNNERUI_API void AddMessageLog(const FTestLogMessage& Message);
 	MODULARTESTRUNNERUI_API void ClearMessageLog();
@@ -142,6 +144,7 @@ public:
 	MODULARTESTRUNNERUI_API virtual bool IsValid() const override;
 	MODULARTESTRUNNERUI_API virtual void ClearResults() override;
 	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;
+	MODULARTESTRUNNERUI_API virtual const TArray<FString>& GetTagTokens() const override;
 	FTestCaseDetails GetDetails() const { return Details; }
 	UClass* GetClass() const { return Class.Get(); }
 
@@ -150,6 +153,7 @@ protected:
 
 private:
 	FTestCaseDetails Details;
+	TArray<FString> TagTokens;
 	FString SuiteName;
 	EAutomationState Status = EAutomationState::NotRun;
 	TWeakObjectPtr<UClass> Class;

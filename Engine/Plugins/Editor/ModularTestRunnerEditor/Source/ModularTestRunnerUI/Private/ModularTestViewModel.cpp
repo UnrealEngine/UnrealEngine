@@ -642,7 +642,12 @@ int FModularTestViewModel::GetCheckedTestItemsCount() const
 		return Leaf.IsValid();
 	};
 
-	return ModularTestRunnerUICore::CountCheckedRunPaths(RootItems, IsApplicable);
+	return ModularTestRunnerUICore::CountCheckedRunPaths(RootItems, IsApplicable, VisibilityFilter);
+}
+
+void FModularTestViewModel::SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter)
+{
+	VisibilityFilter = MoveTemp(InVisibilityFilter);
 }
 
 TSharedPtr<FTestItemBase> FModularTestViewModel::GetTestByFullName(const FString& TestFullName) const
@@ -667,11 +672,8 @@ bool FModularTestViewModel::CanRun() const
 		return false;
 	}
 
-	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
-	{
-		if (Root->GetCheckState() != ECheckBoxState::Unchecked) { return true; }
-	}
-	return false;
+	// Mirror the count label: a checked but filter-hidden test dispatches nothing, so it must not enable Run.
+	return GetCheckedTestItemsCount() > 0;
 }
 
 void FModularTestViewModel::ClearResults()
@@ -713,7 +715,17 @@ void FModularTestViewModel::RunCheckedTests()
 		return;
 	}
 
-	ModularTestRunnerUICore::ResetForRun(RunTally, RootItems, Visitor.CheckedTests, Visitor.CheckedPluginNames);
+	// A filter-hidden checked test never dispatches, so ResetForRun must not wipe its prior status or log.
+	TArray<TSharedPtr<FTestItemBase>> VisibleCheckedTests;
+	for (const TSharedPtr<FTestItemBase>& CheckedTest : Visitor.CheckedTests)
+	{
+		if (!VisibilityFilter || VisibilityFilter(CheckedTest))
+		{
+			VisibleCheckedTests.Add(CheckedTest);
+		}
+	}
+
+	ModularTestRunnerUICore::ResetForRun(RunTally, RootItems, VisibleCheckedTests, Visitor.CheckedPluginNames);
 
 	OnRunStateChanged.Broadcast();
 
@@ -726,6 +738,12 @@ void FModularTestViewModel::RunCheckedTests()
 	int32 ContextExcludedCount = 0;
 	for (const TSharedPtr<FTestItemBase>& CheckedTest : Visitor.CheckedTests)
 	{
+		// A filter-hidden leaf is not dispatched, so it must not count toward the run's excluded total either.
+		if (VisibilityFilter && !VisibilityFilter(CheckedTest))
+		{
+			continue;
+		}
+
 		if (CheckedTest.IsValid() && !IsApplicable(static_cast<const FTestCaseItem&>(*CheckedTest)))
 		{
 			++ContextExcludedCount;
@@ -734,7 +752,7 @@ void FModularTestViewModel::RunCheckedTests()
 	RunTally.Excluded = ContextExcludedCount;
 
 	// Filtering by the items' exact registered paths keeps the dispatch identical to the Run button's count.
-	TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItems, IsApplicable);
+	TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItems, IsApplicable, VisibilityFilter);
 
 	FModularTestRunParams Params;
 	Params.PluginNames = CheckedPlugins;

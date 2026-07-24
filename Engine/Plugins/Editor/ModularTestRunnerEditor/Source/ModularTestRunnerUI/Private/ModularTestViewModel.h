@@ -26,6 +26,7 @@ public:
 	MODULARTESTRUNNERUI_API void Refresh();
 	const TArray<TSharedPtr<FTestItemBase>>& GetRootItems() const { return RootItems; }
 	int GetCheckedTestItemsCount() const;
+	void SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter);
 	MODULARTESTRUNNERUI_API UObject* GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const;
 
 	void RunCheckedTests();
@@ -70,6 +71,8 @@ private:
 
 	TArray<FModularTestUnresolvedPluginRef> MountedRefs;
 	TMap<FString, FModularTestConfig> ConfigsByParent;
+
+	TFunction<bool(const TSharedPtr<FTestItemBase>&)> VisibilityFilter;
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

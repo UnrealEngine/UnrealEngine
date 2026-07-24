@@ -1,11 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestRunnerStyle.h"
+#include "Brushes/SlateColorBrush.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyleMacros.h"
+#include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
 
 TSharedPtr<FModularTestRunnerStyle> FModularTestRunnerStyle::StyleInstance = nullptr;
@@ -61,6 +63,9 @@ void FModularTestRunnerStyle::Init()
 	FSlateBrush* SkippedBrush = new FSlateBrush(*FAppStyle::Get().GetBrush("Icons.MinusCircle"));
 	SkippedBrush->TintColor = FStyleColors::Warning;
 	Set("ModularTestRunner.Skipped", SkippedBrush);
+
+	Set("ModularTestRunner.TagChip", new FSlateColorBrush(FStyleColors::Recessed));
+	Set("ModularTestRunner.TagChipText", FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText")).SetColorAndOpacity(FSlateColor::UseSubduedForeground()));
 }
 
 const FModularTestRunnerStyle& FModularTestRunnerStyle::Get()

@@ -255,7 +255,7 @@ namespace ModularTestRunnerUICore
 		}
 	}
 
-	int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable)
+	int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible)
 	{
 		int32 TotalRunPaths = 0;
 
@@ -277,8 +277,8 @@ namespace ModularTestRunnerUICore
 				{
 					if (TestItem.IsValid() && TestItem->GetType() == FTestItemBase::Test && TestItem->IsChecked())
 					{
-						// A context-inapplicable leaf never dispatches, so it must not inflate the count.
-						if (IsApplicable(static_cast<const FTestCaseItem&>(*TestItem)))
+						// Scope to context-applicable leaves, and to visible leaves when a display filter is bound.
+						if (IsApplicable(static_cast<const FTestCaseItem&>(*TestItem)) && (!IsVisible || IsVisible(TestItem)))
 						{
 							++TotalRunPaths;
 						}
@@ -290,15 +290,15 @@ namespace ModularTestRunnerUICore
 		return TotalRunPaths;
 	}
 
-	TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable)
+	TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible)
 	{
 		TSet<FString> CheckedRunPaths;
 		for (const TPair<FString, TSharedPtr<FTestItemBase>>& PathPair : TestItemsByBroadcastKey)
 		{
 			if (PathPair.Value.IsValid() && PathPair.Value->GetType() == FTestItemBase::Test && PathPair.Value->IsChecked())
 			{
-				// Keep the dispatch set in lockstep with the run-count: drop leaves the executor would context-exclude.
-				if (IsApplicable(static_cast<const FTestCaseItem&>(*PathPair.Value)))
+				// Scope to context-applicable leaves, and to visible leaves when a display filter is bound.
+				if (IsApplicable(static_cast<const FTestCaseItem&>(*PathPair.Value)) && (!IsVisible || IsVisible(PathPair.Value)))
 				{
 					CheckedRunPaths.Add(PathPair.Key);
 				}
@@ -589,8 +589,69 @@ namespace ModularTestRunnerUICore
 		return Controller.IsValid() && Controller->GetTestState() == EAutomationControllerModuleState::Running;
 	}
 
-	FFilteredItemsBuilder::FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters, const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter)
-		: CustomFilters(CustomFilters), TextFilter(TextFilter)
+	TArray<FString> ParseBracketTags(const FString& TagString)
+	{
+		TArray<FString> Tokens;
+
+		int32 Cursor = 0;
+		while (Cursor < TagString.Len())
+		{
+			const int32 Open = TagString.Find(TEXT("["), ESearchCase::CaseSensitive, ESearchDir::FromStart, Cursor);
+			if (Open == INDEX_NONE)
+			{
+				break;
+			}
+
+			const int32 Close = TagString.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open);
+			if (Close == INDEX_NONE)
+			{
+				break;
+			}
+
+			const FString Token = TagString.Mid(Open, Close - Open + 1);
+			if (Token.Len() > 2)
+			{
+				Tokens.Add(Token);
+			}
+
+			Cursor = Close + 1;
+		}
+
+		return Tokens;
+	}
+
+	TArray<FString> CollectDistinctTags(const TArray<FTestItemPtr>& Roots)
+	{
+		TSet<FString> Distinct;
+
+		TArray<FTestItemPtr> Stack = Roots;
+		while (Stack.Num() > 0)
+		{
+			const FTestItemPtr Item = Stack.Pop();
+			if (!Item.IsValid())
+			{
+				continue;
+			}
+
+			if (Item->GetType() == FTestItemBase::Test)
+			{
+				for (const FString& Token : Item->GetTagTokens())
+				{
+					Distinct.Add(Token);
+				}
+			}
+
+			Stack.Append(Item->GetChildren());
+		}
+
+		TArray<FString> Result = Distinct.Array();
+		Result.Sort();
+
+		return Result;
+	}
+
+	FFilteredItemsBuilder::FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters, const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter, const TSharedPtr<TTextFilter<FTestItemPtr>>& TagsTextFilter)
+		: CustomFilters(CustomFilters), TextFilter(TextFilter), TagsTextFilter(TagsTextFilter)
 	{
 	}
 
@@ -608,6 +669,11 @@ namespace ModularTestRunnerUICore
 		}
 
 		if (TextFilter && !TextFilter->PassesFilter(Item))
+		{
+			return false;
+		}
+
+		if (TagsTextFilter && !TagsTextFilter->PassesFilter(Item))
 		{
 			return false;
 		}

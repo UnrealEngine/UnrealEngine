@@ -4,6 +4,7 @@
 
 #include "ModularTest.h"
 #include "ModularTestSuite.h"
+#include "ModularTestRunnerUICore.h"
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -69,6 +70,12 @@ bool FTestItemBase::IsValid() const
 
 	// Suite/plugin rows have no per-test required context, so they apply only when their supported set overlaps this process.
 	return EnumHasAnyFlags(Context, UE::MTF::GetCurrentProcessContexts());
+}
+
+const TArray<FString>& FTestItemBase::GetTagTokens() const
+{
+	static const TArray<FString> Empty;
+	return Empty;
 }
 
 void FTestItemBase::AddChild(const TSharedPtr<FTestItemBase>& Child)
@@ -256,6 +263,11 @@ EAutomationState FTestCaseItem::GetStatus() const
 	return Status;
 }
 
+const TArray<FString>& FTestCaseItem::GetTagTokens() const
+{
+	return TagTokens;
+}
+
 FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuite* InSuite, const UModularTest* InTest)
 {
 	PluginName = InPluginName;
@@ -274,8 +286,11 @@ FTestCaseItem::FTestCaseItem(const FString& InPluginName, const UModularTestSuit
 			.SuiteName = InSuite->GetDisplayName().ToString(), 
 			.TestName = TestName, 
 			.Context = InSuite->GetSupportedContexts() & InTest->GetRequiredContext(),
-			.Tags = InTest->GetTags() 
+			.Tags = InTest->GetTags()
 		};
+
+		TagTokens = ModularTestRunnerUICore::ParseBracketTags(Details.Tags);
+
 		bRunByDefault = InSuite->ShouldRunByDefault() && InTest->ShouldRunByDefault();
 		bChecked = bRunByDefault;
 	}

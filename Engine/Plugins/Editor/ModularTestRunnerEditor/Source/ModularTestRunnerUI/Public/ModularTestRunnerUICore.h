@@ -84,9 +84,9 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons);
 
-	MODULARTESTRUNNERUI_API int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable);
+	MODULARTESTRUNNERUI_API int32 CountCheckedRunPaths(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {});
 
-	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable);
+	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {});
 
 	MODULARTESTRUNNERUI_API void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName, bool bIsExpectedFailure);
 
@@ -110,12 +110,17 @@ namespace ModularTestRunnerUICore
 
 	using FTestItemPtr = TSharedPtr<FTestItemBase>;
 
+	MODULARTESTRUNNERUI_API TArray<FString> ParseBracketTags(const FString& TagString);
+
+	MODULARTESTRUNNERUI_API TArray<FString> CollectDistinctTags(const TArray<FTestItemPtr>& Roots);
+
 	struct FFilteredItemsBuilder
 	{
-		MODULARTESTRUNNERUI_API FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters, const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter);
+		MODULARTESTRUNNERUI_API FFilteredItemsBuilder(const TSharedPtr<TFilterCollection<FTestItemPtr>>& CustomFilters, const TSharedPtr<TTextFilter<FTestItemPtr>>& TextFilter, const TSharedPtr<TTextFilter<FTestItemPtr>>& TagsTextFilter = nullptr);
 
 		const TSharedPtr<TFilterCollection<FTestItemPtr>> CustomFilters;
 		const TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;
+		const TSharedPtr<TTextFilter<FTestItemPtr>> TagsTextFilter;
 		TMap<FTestItemPtr, bool> FilteredItems;
 
 		MODULARTESTRUNNERUI_API bool DoesItemPassesFilter(const FTestItemPtr& Item) const;

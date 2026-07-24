@@ -15,6 +15,7 @@ class FModularTestViewModel;
 struct FTestLogMessage;
 class FTestItemBase;
 class IDetailsView;
+class SFilterSearchBox;
 
 using FTestItemPtr = TSharedPtr<FTestItemBase>;
 
@@ -46,6 +47,7 @@ private:
 	MODULARTESTRUNNERUI_API FReply OnClickRunButton() const;
 	void OnRunStateChanged() const;
 	MODULARTESTRUNNERUI_API void OnFilterTextChanged(const FText& InText);
+	MODULARTESTRUNNERUI_API void OnTagsFilterTextChanged(const FText& InText);
 	void UpdateFilters();
 	void OnFilterChanged();
 
@@ -67,6 +69,7 @@ private:
 	const FSlateBrush* GetRunAutomationIcon() const;
 	TSharedRef<SWidget> BuildRunButton() const;
 	TSharedRef<SWidget> BuildRefreshButton() const;
+	TSharedRef<SWidget> BuildTagsInsertDropdown();
 	void UpdateMessageLogs();
 	MODULARTESTRUNNERUI_API bool DoesItemPassesFilters(const FTestItemPtr& Item) const;
 
@@ -79,6 +82,8 @@ private:
 
 	TSharedPtr<TFilterCollection<FTestItemPtr> > FilterCollection;
 	TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;
+	TSharedPtr<TTextFilter<FTestItemPtr>> TagsTextFilter;
+	TSharedPtr<SFilterSearchBox> TagsSearchBox;
 	TMap<FTestItemPtr, bool> FilteredItems;
 	TArray<FTestItemPtr> FilteredRootItems;
 

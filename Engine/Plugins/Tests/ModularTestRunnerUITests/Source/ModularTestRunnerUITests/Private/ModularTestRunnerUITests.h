@@ -23,6 +23,36 @@ public:
 	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+UCLASS(Abstract)
+class UModularTestRunnerUITaggedSmoke : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS(Abstract)
+class UModularTestRunnerUITaggedSlow : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS(Abstract)
+class UModularTestRunnerUITaggedSmokeFast : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 UCLASS()
 class UModularTestRunnerUIClassificationSpec : public UModularSpec
 {
