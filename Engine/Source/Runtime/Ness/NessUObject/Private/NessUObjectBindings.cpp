@@ -422,6 +422,7 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , InstancedStructTypeHandle(Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStructTypeHandle")}))
 , InstancedStruct(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStruct")}))
 , InstancedStructContainer(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStructContainer")}))
+, InstancedPropertyBag(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedPropertyBag")}))
 {}
 
 FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)

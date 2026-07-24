@@ -14,5 +14,6 @@ namespace UE::Ness
 	void CustomBindNiagaraTypes(EBindMode Mode);
 	void CustomBindBlueprintTypes(EBindMode Mode);
 	void CustomBindStateTreeTypes(EBindMode Mode);
+	void CustomBindRigVMTypes(EBindMode Mode);
 
 } // namespace UE::Ness

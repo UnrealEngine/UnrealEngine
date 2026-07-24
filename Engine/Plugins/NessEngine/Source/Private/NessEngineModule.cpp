@@ -17,6 +17,7 @@ void							CustomBindAnimationTypes(EBindMode);
 void							CustomBindNiagaraTypes(EBindMode);
 void							CustomBindBlueprintTypes(EBindMode);
 void							CustomBindStateTreeTypes(EBindMode Mode);
+void							CustomBindRigVMTypes(EBindMode Mode);
 void							CustomBindTestTypes(EBindMode);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -40,6 +41,7 @@ static void BindAllEngineTypes()
 	CustomBindNiagaraTypes(Mode);
 	CustomBindBlueprintTypes(Mode);
 	CustomBindStateTreeTypes(Mode);
+	CustomBindRigVMTypes(Mode);
 	CustomBindTestTypes(Mode);
 }
 

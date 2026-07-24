@@ -161,6 +161,7 @@ struct FCommonStructIds
 	FDualStructId				InstancedStructTypeHandle;
 	FDualStructId				InstancedStruct;
 	FDualStructId				InstancedStructContainer;
+	FDualStructId				InstancedPropertyBag;
 };
 
 struct FCommonMemberIds
