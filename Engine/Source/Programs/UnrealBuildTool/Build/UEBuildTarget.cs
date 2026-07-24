@@ -3596,13 +3596,6 @@ namespace UnrealBuildTool
 					$"/M:{Name}",
 					..TargetToolChain.GetExtraLinkFileAdditionalSymbols(binaryType).Select(symbol=> $"/E:{symbol}"),
 				];
-
-				string extension = output.GetExtension();
-				if (!String.IsNullOrEmpty(extension))
-				{
-					arguments.Add($"/EXT:{extension}");
-				}
-				
 				if (importLib != null)
 				{
 					DirectoryReference.CreateDirectory(importLib.Directory);
