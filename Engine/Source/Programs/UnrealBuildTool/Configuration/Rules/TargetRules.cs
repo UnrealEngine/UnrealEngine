@@ -446,6 +446,11 @@ namespace UnrealBuildTool
 		Binned3,
 
 		/// <summary>
+		/// Fork of Binned2 with optimized memory usage
+		/// </summary>
+		Binned4,
+
+		/// <summary>
 		/// Default for Desktop\Editor targets that allows allocator selection to be overridden with a command line
 		/// </summary>
 		None,

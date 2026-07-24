@@ -6912,6 +6912,7 @@ namespace UnrealBuildTool
 				"FORCE_ANSI_ALLOCATOR",
 				"USE_MALLOC_BINNED2",
 				"USE_MALLOC_BINNED3",
+				"USE_MALLOC_BINNED4",
 			};
 
 			for (int i = 0; i < (int)StaticAllocatorType.None; ++i)
