@@ -284,14 +284,12 @@ public:
 
 	/** Gets whether or not we stop playing when scrubbing or jumping to start or end. */
 	UE_API bool GetStopPlaybackOnScrubOrJump() const;
-
 	/** Sets whether or not we stop playing when scrubbing or jumping to start or end. */
 	UE_API void SetStopPlaybackOnScrubOrJump(bool bInValue);
 
-	UE_DEPRECATED(5.8, "Use GetStopPlaybackOnScrubOrJump instead")
+	UE_DEPRECATED(6.0, "Use GetStopPlaybackOnScrubOrJump instead")
 	bool GetStopPlayingWhenJumpingToStartOrEnd() const { return GetStopPlaybackOnScrubOrJump(); }
-
-	UE_DEPRECATED(5.8, "Use SetStopPlaybackOnScrubOrJump instead")
+	UE_DEPRECATED(6.0, "Use SetStopPlaybackOnScrubOrJump instead")
 	void SetStopPlayingWhenJumpingToStartOrEnd(bool bInValue) { SetStopPlaybackOnScrubOrJump(bInValue); }
 
 	/** Gets whether or not to link the curve editor time range. */
