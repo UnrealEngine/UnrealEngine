@@ -302,6 +302,9 @@ public:
 	// use this before any UMTFEnv instance exists. Single source of truth for the cmdline parse.
 	static MODULARTESTFRAMEWORK_API EMTFBackend GetRequestedBackend();
 
+	// Game-thread-only runtime override for the requested backend; unset = use the cmdline value.
+	static MODULARTESTFRAMEWORK_API void SetRequestedBackendOverride(TOptional<EMTFBackend> Override);
+
 	static MODULARTESTFRAMEWORK_API void SetActiveContentDefaults(
 		TOptional<FSoftObjectPath> Map,
 		TOptional<FSoftClassPath> GameMode);

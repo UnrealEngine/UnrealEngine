@@ -104,7 +104,7 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API FPreservedTreeState CapturePreservedState(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
 
-	MODULARTESTRUNNERUI_API void ApplyPreservedState(const TArray<TSharedPtr<FTestItemBase>>& FreshRoots, const FPreservedTreeState& Preserved, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet);
+	MODULARTESTRUNNERUI_API void ApplyPreservedState(const TArray<TSharedPtr<FTestItemBase>>& FreshRoots, const FPreservedTreeState& Preserved, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, bool bResetCheckDefaults = false);
 
 	MODULARTESTRUNNERUI_API bool IsAutomationDispatchBusyForUI();
 

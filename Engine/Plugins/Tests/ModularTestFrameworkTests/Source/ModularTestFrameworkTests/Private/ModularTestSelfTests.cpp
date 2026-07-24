@@ -23,6 +23,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopedCVar.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
 #include "Engine/World.h"
 #include "Modules/ModuleManager.h"
@@ -34,6 +35,7 @@
 #include "ModularTestErrorCapture.h"
 #include "MTFPluginMount.h"
 #include "E2E/ModularTestE2ESuite.h"
+#include "E2E/MTFEnv.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSelfTests)
 
@@ -1391,6 +1393,23 @@ void USelfTest_TagFilterCVarPlumbing::RunTest_Implementation(UModularTestSuite* 
 		FScopedCVar<const TCHAR*> ScopedOverride(TEXT("Automation.TestTagGlobalFilter"), TEXT("[MTFSTags_CVarSentinel]"));
 		AssertEqual_String(TEXT("CVar reads back the value we set"), CVar->GetString(), FString(TEXT("[MTFSTags_CVarSentinel]")));
 	}
+}
+
+void USelfTest_BackendOverride::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	// The override is process-global; leaking it would poison every later test's backend resolution.
+	ON_SCOPE_EXIT{ UMTFEnv::SetRequestedBackendOverride(TOptional<EMTFBackend>()); };
+
+	const EMTFBackend Baseline = UMTFEnv::GetRequestedBackend();
+
+	UMTFEnv::SetRequestedBackendOverride(EMTFBackend::MultiProcess);
+	AssertTrue(TEXT("Override forces MultiProcess"), UMTFEnv::GetRequestedBackend() == EMTFBackend::MultiProcess);
+
+	UMTFEnv::SetRequestedBackendOverride(EMTFBackend::InProcess);
+	AssertTrue(TEXT("Override forces InProcess"), UMTFEnv::GetRequestedBackend() == EMTFBackend::InProcess);
+
+	UMTFEnv::SetRequestedBackendOverride(TOptional<EMTFBackend>());
+	AssertTrue(TEXT("Clearing the override restores the cmdline fallback"), UMTFEnv::GetRequestedBackend() == Baseline);
 }
 
 FString USelfTest_TagsMirroredAndPatternMatch::GetTags_Implementation() const

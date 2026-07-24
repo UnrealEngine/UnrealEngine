@@ -575,6 +575,15 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// Proves the runtime backend override wins over the cmdline value and restores the cmdline fallback when cleared.
+UCLASS()
+class USelfTest_BackendOverride : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Suite that opts out of bare RunAll via ShouldRunByDefault=false.
 UCLASS()
 class UOptOutSuite : public UModularTestSuite

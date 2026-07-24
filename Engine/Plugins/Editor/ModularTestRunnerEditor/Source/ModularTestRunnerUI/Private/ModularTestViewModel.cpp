@@ -17,6 +17,7 @@
 #include "Containers/VersePath.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopedSlowTask.h"
 #include "ModularTestConfigRegistry.h"
 #include "MTFPluginMount.h"
@@ -80,6 +81,38 @@ namespace ModularTestViewModel::Private
 		}
 		return Entries;
 	}
+
+	constexpr FStringView BackendConfigSection = TEXTVIEW("ModularTestRunnerWindow");
+	constexpr FStringView SelectedBackendConfigKey = TEXTVIEW("SelectedBackend");
+
+	bool LoadBackendFromConfig(EMTFBackend& OutBackend)
+	{
+		FString StoredValue;
+		if (!GConfig->GetString(BackendConfigSection.GetData(), SelectedBackendConfigKey.GetData(), StoredValue, GEditorPerProjectIni))
+		{
+			return false;
+		}
+
+		if (StoredValue.Equals(LexToString(EMTFBackend::MultiProcess), ESearchCase::IgnoreCase))
+		{
+			OutBackend = EMTFBackend::MultiProcess;
+			return true;
+		}
+
+		if (StoredValue.Equals(LexToString(EMTFBackend::InProcess), ESearchCase::IgnoreCase))
+		{
+			OutBackend = EMTFBackend::InProcess;
+			return true;
+		}
+
+		return false;
+	}
+
+	void SaveBackendToConfig(EMTFBackend Backend)
+	{
+		GConfig->SetString(BackendConfigSection.GetData(), SelectedBackendConfigKey.GetData(), LexToString(Backend), GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
 }
 
 struct FItemDetailsVisitor : ITestItemVisitor
@@ -134,6 +167,14 @@ void FModularTestViewModel::Initialize()
 	FAutomationTestFramework::Get().OnAfterAllTestsEvent.AddSP(this, &FModularTestViewModel::OnAfterAllTests);
 	FAutomationTestFramework::Get().OnTestStartEvent.AddSP(this, &FModularTestViewModel::OnTestStart);
 	FAutomationTestFramework::Get().OnTestEndEvent.AddSP(this, &FModularTestViewModel::OnTestEnd);
+
+	// A persisted choice must apply before the first discovery; with none, leave the override unset so the cmdline value wins.
+	EMTFBackend PersistedBackend = EMTFBackend::InProcess;
+	if (ModularTestViewModel::Private::LoadBackendFromConfig(PersistedBackend))
+	{
+		SelectedBackend = PersistedBackend;
+		UMTFEnv::SetRequestedBackendOverride(SelectedBackend);
+	}
 }
 
 void FModularTestViewModel::OnBeforeAllTests()
@@ -216,6 +257,14 @@ void FModularTestViewModel::AppendRunSummaryLine(const FTestItemBase& Test, cons
 
 void FModularTestViewModel::Refresh()
 {
+	Refresh(false);
+}
+
+void FModularTestViewModel::Refresh(bool bResetCheckDefaults)
+{
+	// A member, not a local, because the rebuild can complete async via RegisterMountedUnion.
+	bResetCheckDefaultsOnRebuild = bResetCheckDefaults;
+
 	ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
 
 	ResetMountingItems();
@@ -624,7 +673,11 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		RootItems.Add(ParentItem);
 	}
 
-	ModularTestRunnerUICore::ApplyPreservedState(RootItems, Preserved, MountedRefSet);
+	ModularTestRunnerUICore::ApplyPreservedState(RootItems, Preserved, MountedRefSet, bResetCheckDefaultsOnRebuild);
+
+	// One-shot: a later ordinary rebuild must preserve checks again.
+	bResetCheckDefaultsOnRebuild = false;
+
 	ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons);
 
 	RootItems.Sort([](const TSharedPtr<FTestItemBase>& Left, const TSharedPtr<FTestItemBase>& Right)
@@ -683,6 +736,27 @@ void FModularTestViewModel::ClearResults()
 		Item->ClearResults();
 	}
 	OnDataChanged.Broadcast();
+}
+
+void FModularTestViewModel::SetBackend(EMTFBackend NewBackend)
+{
+	if (NewBackend == SelectedBackend)
+	{
+		return;
+	}
+
+	// Belt-and-suspenders against a mid-run flip; the window also disables the control while busy.
+	if (IsRunning() || IsDispatchBusy() || IsMountInFlight())
+	{
+		return;
+	}
+
+	SelectedBackend = NewBackend;
+
+	UMTFEnv::SetRequestedBackendOverride(NewBackend);
+	ModularTestViewModel::Private::SaveBackendToConfig(NewBackend);
+
+	Refresh(/*bResetCheckDefaults=*/true);
 }
 
 UObject* FModularTestViewModel::GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const

@@ -27,6 +27,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
@@ -248,6 +249,33 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 					ViewModel->MountAll();
 					return FReply::Handled();
 				})
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 2.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("BackendLabel", "Backend:"))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 2.f, 0.f)
+			[
+				SNew(SSegmentedControl<EMTFBackend>)
+				.ToolTipText(LOCTEXT("BackendToggleTooltip", "InProcess runs tests inside this editor. MultiProcess spawns worker editor processes; the first MultiProcess run is slower because the worker pool is not prewarmed."))
+				.IsEnabled_Lambda([this]() { return !ViewModel->IsRunning() && !ViewModel->IsDispatchBusy() && !ViewModel->IsMountInFlight(); })
+				.Value_Lambda([this]() { return ViewModel->GetBackend(); })
+				.OnValueChanged_Lambda([this](EMTFBackend NewBackend) { ViewModel->SetBackend(NewBackend); })
+
+				+ SSegmentedControl<EMTFBackend>::Slot(EMTFBackend::InProcess)
+				.Text(LOCTEXT("BackendInProcess", "InProcess"))
+
+				+ SSegmentedControl<EMTFBackend>::Slot(EMTFBackend::MultiProcess)
+				.Text(LOCTEXT("BackendMultiProcess", "MultiProcess"))
 			]
 		]
 

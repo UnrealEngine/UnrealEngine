@@ -679,8 +679,23 @@ namespace UE::MTF::MultiProcess
 }
 #endif
 
+// Game-thread-only; the UI toggle and every backend consumer run on the GT, so no locking.
+static TOptional<EMTFBackend> GRequestedBackendOverride;
+
+void UMTFEnv::SetRequestedBackendOverride(TOptional<EMTFBackend> Override)
+{
+	check(IsInGameThread());
+
+	GRequestedBackendOverride = Override;
+}
+
 EMTFBackend UMTFEnv::GetRequestedBackend()
 {
+	if (GRequestedBackendOverride.IsSet())
+	{
+		return GRequestedBackendOverride.GetValue();
+	}
+
 	static const EMTFBackend RequestedBackend = []()
 	{
 		FString ModeStr;

@@ -4,6 +4,7 @@
 
 #include "AutomationState.h"
 #include "CoreMinimal.h"
+#include "E2E/MTFEnv.h"
 #include "ModularTestConfig.h"
 #include "ModularTestRunnerUICore.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -24,6 +25,7 @@ public:
 
 	void Initialize();
 	MODULARTESTRUNNERUI_API void Refresh();
+	void Refresh(bool bResetCheckDefaults);
 	const TArray<TSharedPtr<FTestItemBase>>& GetRootItems() const { return RootItems; }
 	int GetCheckedTestItemsCount() const;
 	void SetVisibilityFilter(TFunction<bool(const TSharedPtr<FTestItemBase>&)> InVisibilityFilter);
@@ -34,6 +36,9 @@ public:
 	void CancelTests();
 	bool CanRun() const;
 	void ClearResults();
+
+	EMTFBackend GetBackend() const { return SelectedBackend; }
+	void SetBackend(EMTFBackend NewBackend);
 
 	void MountPlugin(const TSharedPtr<FTestItemBase>& PluginItem);
 	void MountPlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems);
@@ -64,6 +69,8 @@ private:
 
 	bool IsBeforeAllTestsCalled = false;
 	bool Running = false;
+	bool bResetCheckDefaultsOnRebuild = false;
+	EMTFBackend SelectedBackend = EMTFBackend::InProcess;
 	mutable ModularTestRunnerUICore::FRunTally RunTally;
 	TArray<TSharedPtr<FTestItemBase>> RootItems;
 	TMap<FString, TSharedPtr<FTestItemBase>> TestItems;

@@ -508,7 +508,7 @@ namespace ModularTestRunnerUICore
 		return Preserved;
 	}
 
-	void ApplyPreservedState(const TArray<TSharedPtr<FTestItemBase>>& FreshRoots, const FPreservedTreeState& Preserved, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet)
+	void ApplyPreservedState(const TArray<TSharedPtr<FTestItemBase>>& FreshRoots, const FPreservedTreeState& Preserved, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, bool bResetCheckDefaults)
 	{
 		for (const TSharedPtr<FTestItemBase>& Root : FreshRoots)
 		{
@@ -555,7 +555,12 @@ namespace ModularTestRunnerUICore
 
 					if (const FPreservedTestState* Prior = Preserved.States.Find(TestItem->GetPathKey()))
 					{
-						TestItem->SetChecked(Prior->bChecked);
+						// A backend flip rebuilds so ShouldRunByDefault re-decides the check; restoring the prior check would clobber that.
+						if (!bResetCheckDefaults)
+						{
+							TestItem->SetChecked(Prior->bChecked);
+						}
+
 						TestItem->SetStatus(Prior->Status);
 						for (const TSharedRef<FTestLogMessage>& Message : Prior->LogMessages)
 						{
