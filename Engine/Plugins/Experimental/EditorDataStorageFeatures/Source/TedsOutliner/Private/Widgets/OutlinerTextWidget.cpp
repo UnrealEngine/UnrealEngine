@@ -99,6 +99,10 @@ namespace UE::Editor::Outliner::TextWidget::Private
 						SelectionChangedColumn->OnSelectionChanged = MakeShared<FSimpleMulticastDelegate>();
 					}
 					SelectionChangedColumn->OnSelectionChanged->AddSP(this, &SOutlinerEditableTextWidget::OnTableViewerSelectionChanged, ParentRow);
+					
+					// When a label widget is first created, the selection change event has already been fired before we get here so the selection change
+					// delegate never executes. To make sure the active rename item is updated correctly we run it manually on construction.
+					OnTableViewerSelectionChanged(ParentRow);
 				}
 			}
 		}
