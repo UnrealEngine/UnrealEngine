@@ -49,6 +49,8 @@ static bool DoesSwitchExist(FStringView Switch, int32 ArgC, TCHAR* ArgV[])
 
 int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 {
+	FTaskTagScope Scope(ETaskTag::EGameThread);
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(UnrealVirtualizationToolMain);
 
 	using namespace UE::Virtualization;
@@ -132,6 +134,24 @@ int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
-	return UnrealVirtualizationToolMain(ArgC, ArgV);
+	GAlwaysReportCrash = true;
+
+	int32 ReturnCode = 0;
+#if PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
+	__try
+#endif // PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
+	{
+		GIsGuarded = 1;
+		ReturnCode = UnrealVirtualizationToolMain(ArgC, ArgV);
+		GIsGuarded = 0;
+	}
+#if PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
+	__except (ReportCrash(GetExceptionInformation()))
+	{
+		ReturnCode = -1;
+		GError->HandleError();
+	}
+#endif // PLATFORM_WINDOWS && !PLATFORM_SEH_EXCEPTIONS_DISABLED
+
+	return ReturnCode;
 }

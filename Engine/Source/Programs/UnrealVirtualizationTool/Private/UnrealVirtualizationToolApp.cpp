@@ -377,6 +377,11 @@ EInitResult FUnrealVirtualizationToolApp::TryParseGlobalOptions(const TCHAR* Cmd
 		AddGlobalOption(TEXT("-MinimalLogging"));
 	}
 
+	if (FParse::Param(CmdLine, TEXT("Unattended")))
+	{
+		AddGlobalOption(TEXT("-Unattended"));
+	}
+
 	// Now add commandline switches used in UnrealVirtualizationToolMain (probably should be doing this setup work there)
 	if (FParse::Param(CmdLine, TEXT("ReportFailures")))
 	{
