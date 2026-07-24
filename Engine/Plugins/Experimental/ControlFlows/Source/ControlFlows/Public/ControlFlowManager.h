@@ -39,6 +39,18 @@ public:
 		}
 	}
 
+	template<typename OwningObjectT>
+	static void TryStopFlow(OwningObjectT* OwningObject, const FString& FlowId)
+	{
+		FControlFlow* FlowToStop = Find(OwningObject, FlowId);
+		if (FlowToStop && FlowToStop->IsRunning())
+		{
+			FlowToStop->CancelFlow();
+
+			CheckForInvalidFlows();
+		}
+	}
+
 public:
 	template<typename OwningObjectT>
 	static FControlFlow* Find(OwningObjectT* OwningObject, const FString& FlowId)
