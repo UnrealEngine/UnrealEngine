@@ -37,6 +37,7 @@
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "TedsActorTableNames.h"
+#include "ActorFolders/TedsActorFolderUtils.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
@@ -174,7 +175,7 @@ namespace UE::Editor::Outliner::Helpers
 							FExecuteAction::CreateLambda([SelectedFolder, WeakOutliner, World]()
 								{
 									ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-									if (!Storage)
+									if (!Storage || !GEditor || !GUnrealEd)
 									{
 										return;
 									}
@@ -189,9 +190,14 @@ namespace UE::Editor::Outliner::Helpers
 										const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "DuplicateFoldersHierarchy", "Duplicate Folders Hierarchy"));
 
 										GEditor->SelectNone(/*bNoteSelectionChange*/ false, /*bDeselectBSPSurfs*/ true);
-										Helpers::SelectDescendantActors(*OutlinerPinned, { SelectedFolder }, /*bSelectImmediateChildrenOnly*/ false);
+										Helpers::SelectDescendants(*Storage, *OutlinerPinned, { SelectedFolder }, 
+											/*bSelectImmediateChildrenOnly*/ false, /*bKeepRootSelected*/ true);
 
 										GUnrealEd->Exec(World.Get(), TEXT("DUPLICATE"));
+										
+										// Need to refresh the Outliner selection since the new folder rows don't apply selection on add like
+										// actors (so a hierarchy of only empty folders will be unselected)
+										OutlinerPinned->RefreshSelection();
 									}
 								}),
 							FCanExecuteAction::CreateLambda([SelectedFolder]()
@@ -223,9 +229,13 @@ namespace UE::Editor::Outliner::Helpers
 									FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectImmediateChildren")),
 									FExecuteAction::CreateLambda([SelectedFolderItems, WeakOutliner]()
 										{
-											if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
+											if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 											{
-												Helpers::SelectDescendantActors(*OutlinerPinned, SelectedFolderItems, /*bSelectImmediateChildrenOnly*/ true);
+												if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
+												{
+													Helpers::SelectDescendants(*Storage, *OutlinerPinned, SelectedFolderItems, 
+														/*bSelectImmediateChildrenOnly*/ true, /*bKeepRootSelected*/ false);
+												}
 											}
 										}));
 
@@ -237,9 +247,13 @@ namespace UE::Editor::Outliner::Helpers
 									FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("LevelEditor.SelectAllDescendants")),
 									FExecuteAction::CreateLambda([SelectedFolderItems, WeakOutliner]()
 										{
-											if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
+											if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 											{
-												Helpers::SelectDescendantActors(*OutlinerPinned, SelectedFolderItems, /*bSelectImmediateChildrenOnly*/ false);
+												if (TSharedPtr<SSceneOutliner> OutlinerPinned = WeakOutliner.Pin())
+												{
+													Helpers::SelectDescendants(*Storage, *OutlinerPinned, SelectedFolderItems, 
+														/*bSelectImmediateChildrenOnly*/ false, /*bKeepRootSelected*/ false);
+												}
 											}
 										}));
 							}));

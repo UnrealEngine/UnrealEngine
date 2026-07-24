@@ -50,7 +50,9 @@ namespace UE::Editor::Outliner::Helpers
 			return nullptr;
 		}
 
-		void CollectDescendantActors(SSceneOutliner& Outliner, const FSceneOutlinerTreeItemPtr& Root, bool bCollectImmediateChildrenOnly, TArray<AActor*>& OutActors)
+		// Walks the descendants of Root in the editor object hierarchy and invokes a specifiedFunction for each row
+		void ForEachDescendant(SSceneOutliner& Outliner, const FSceneOutlinerTreeItemPtr& Root, bool bCollectImmediateChildrenOnly, 
+			bool bKeepRootSelected, TFunctionRef<void(const ICoreProvider& Storage, RowHandle Row)> Function)
 		{
 			using namespace UE::Editor::DataStorage;
 
@@ -78,19 +80,11 @@ namespace UE::Editor::Outliner::Helpers
 			const TSharedRef<ISceneOutliner> OutlinerRef = StaticCastSharedRef<ISceneOutliner>(Outliner.AsShared());
 			Outliner.SetItemExpansion(Root, true);
 
-			auto Visit = [OutlinerRef, &OutActors, bExpand = !bCollectImmediateChildrenOnly](const ICoreProvider& Storage, RowHandle Row)
+			auto Visit = [OutlinerRef, &Function, bExpand = !bCollectImmediateChildrenOnly](const ICoreProvider& Storage, RowHandle Row)
 			{
-				if (Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName))
-				{
-					if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
-					{
-						if (AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
-						{
-							OutActors.Add(Actor);
-						}
-					}
-				}
-				// Only expand non-immediate actors because the root was already expanded for them.
+				Function(Storage, Row);
+
+				// Only expand non-immediate descendants because the root was already expanded for them.
 				if (bExpand)
 				{
 					if (FSceneOutlinerTreeItemPtr Item = Helpers::GetTreeItemFromRowHandle(&Storage, OutlinerRef, Row))
@@ -103,6 +97,10 @@ namespace UE::Editor::Outliner::Helpers
 			const RowHandle RootRow = TedsRoot->GetRowHandle();
 			if (bCollectImmediateChildrenOnly)
 			{
+				if (bKeepRootSelected)
+				{
+					Visit(*Storage, RootRow);
+				}
 				Storage->IterateChildren(Hierarchy, RootRow,
 					[&Visit](const ICoreProvider& Storage, RowHandle Child) -> bool
 					{
@@ -113,9 +111,9 @@ namespace UE::Editor::Outliner::Helpers
 			else
 			{
 				Storage->WalkDepthFirst(Hierarchy, RootRow,
-					[RootRow, &Visit](const ICoreProvider& Storage, RowHandle, RowHandle Target)
+					[RootRow, bKeepRootSelected, &Visit](const ICoreProvider& Storage, RowHandle, RowHandle Target)
 					{
-						if (Target != RootRow)
+						if (bKeepRootSelected || Target != RootRow)
 						{
 							Visit(Storage, Target);
 						}
@@ -166,7 +164,8 @@ namespace UE::Editor::Outliner::Helpers
 		return Folders;
 	}
 
-	void SelectDescendantActors(SSceneOutliner& Outliner, const TArray<FSceneOutlinerTreeItemPtr>& Roots, bool bSelectImmediateChildrenOnly)
+	void SelectDescendants(ICoreProvider& Storage, SSceneOutliner& Outliner, const TArray<FSceneOutlinerTreeItemPtr>& Roots, 
+		bool bSelectImmediateChildrenOnly, bool bKeepRootSelected)
 	{
 		if (!GEditor)
 		{
@@ -174,11 +173,36 @@ namespace UE::Editor::Outliner::Helpers
 		}
 
 		TArray<AActor*> ActorsToSelect;
+		TArray<FFolder> FoldersToSelect;
+		
 		for (const FSceneOutlinerTreeItemPtr& Root : Roots)
 		{
-			Private::CollectDescendantActors(Outliner, Root, bSelectImmediateChildrenOnly, ActorsToSelect);
+			Private::ForEachDescendant(Outliner, Root, bSelectImmediateChildrenOnly, bKeepRootSelected,
+				[&ActorsToSelect, &FoldersToSelect](const ICoreProvider& Storage, RowHandle Row)
+			{
+				if (Storage.IsInTable(Row, ActorCompatibility::StandardActorTableName))
+				{
+					if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(Row))
+					{
+						if (AActor* Actor = Cast<AActor>(ObjectColumn->Object.Get()))
+						{
+							ActorsToSelect.Add(Actor);
+						}
+					}
+				}
+				else if (Storage.IsInTable(Row, ActorFolders::GetActorFolderTableName()))
+				{
+					if (const FFolderCompatibilityColumn* FolderColumn = Storage.GetColumn<FFolderCompatibilityColumn>(Row))
+					{
+						if (!FolderColumn->Folder.IsNone())
+						{
+							FoldersToSelect.Add(FolderColumn->Folder);
+						}
+					}
+				}
+			});
 		}
-		if (ActorsToSelect.IsEmpty())
+		if (ActorsToSelect.IsEmpty() && FoldersToSelect.IsEmpty())
 		{
 			return;
 		}
@@ -189,6 +213,10 @@ namespace UE::Editor::Outliner::Helpers
 		for (AActor* Actor : ActorsToSelect)
 		{
 			GEditor->SelectActor(Actor, /*bInSelected*/ true, /*bNotify*/ false);
+		}
+		for (const FFolder& Folder : FoldersToSelect)
+		{
+			ActorFolders::SelectFolder(&Storage, Folder);
 		}
 		Selection->EndBatchSelectOperation(/*bNotify*/ false);
 		GEditor->NoteSelectionChange();
