@@ -11,6 +11,8 @@
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include "AIAssistantConversationTypes.h"
+
 class UAIAssistantInstance;
 class UToolCallAsyncResultString;
 
@@ -83,13 +85,13 @@ namespace UE::AIAssistant
 		 * failure.
 		 *
 		 * @param InConversationId Existing conversation ID; empty to start a new one.
-		 * @param Message Visible prompt text.
 		 * @param HiddenContext Additional context not displayed to the user.
+		 * @param Message Visible prompt text.
 		 */
 		TStrongObjectPtr<UToolCallAsyncResultString> SendTextMessage(
 			const FString& InConversationId,
-			const FString& Message,
-			const FString& HiddenContext);
+			const FString& HiddenContext,
+			const FString& Message);
 
 		/**
 		 * Create a new conversation and resolve with its canonical id. Pass the
@@ -110,13 +112,27 @@ namespace UE::AIAssistant
 		 * before the reply arrives.
 		 *
 		 * @param InConversationId Existing conversation ID; empty to start a new one.
-		 * @param Message Visible prompt text.
 		 * @param HiddenContext Additional context not displayed to the user.
+		 * @param Message Visible prompt text.
 		 */
 		TStrongObjectPtr<UToolCallAsyncResultString> SendTextMessageAndGetReply(
 			const FString& InConversationId,
-			const FString& Message,
-			const FString& HiddenContext);
+			const FString& HiddenContext,
+			const FString& Message);
+
+		/**
+		 * Send an ordered list of content items (text and/or image) and resolve
+		 * with the assistant's reply text. Multi-modal analogue of
+		 * SendTextMessageAndGetReply.
+		 *
+		 * @param InConversationId Existing conversation ID; empty to start a new one.
+		 * @param HiddenContext Additional context not displayed to the user.
+		 * @param Content Ordered list of content items (text and/or image).
+		 */
+		TStrongObjectPtr<UToolCallAsyncResultString> SendMessageAndGetReply(
+			const FString& InConversationId,
+			const FString& HiddenContext,
+			const TArray<FAIAssistantContentItem>& Content);
 
 		/**
 		 * Fetch a conversation serialized as raw JSON. Empty InConversationId

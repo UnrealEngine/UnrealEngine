@@ -569,6 +569,133 @@ namespace UE::AIAssistant
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestCreateUserMessageImageContent,
+		"AIAssistant.Assistant.WebApplication.CreateUserMessageImageContent",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestCreateUserMessageImageContent::RunTest(
+		const FString& UnusedParameters)
+	{
+		// Mixed ordered content: text then image. Authored order must be preserved
+		// and the image must serialize as an FImageMessageContent block.
+		const TCHAR* VisibleText = TEXT("look at this");
+		FAIAssistantContentItem ImageItem;
+		ImageItem.Type = EAIAssistantContentItemType::Image;
+		ImageItem.MimeType = TEXT("image/png");
+		ImageItem.Data = TEXT("QUJD");
+		auto MessageOptions = CreateUserMessage(
+			{ FAIAssistantContentItem::MakeText(VisibleText), ImageItem }, TEXT(""));
+
+		auto& Message = MessageOptions.Message;
+		(void)TestEqual(TEXT("MessageRole"), Message.MessageRole, EMessageRole::User);
+		if (!TestEqual(TEXT("MessageContentNum"), Message.MessageContent.Num(), 2)) return false;
+
+		auto& TextContent = Message.MessageContent[0];
+		auto& ImageContent = Message.MessageContent[1];
+		if (!(
+			TestEqual(TEXT("TextContentType"), TextContent.ContentType,
+				EMessageContentType::Text) &&
+			TestEqual(TEXT("ImageContentType"), ImageContent.ContentType,
+				EMessageContentType::Image) &&
+			TestTrue(TEXT("ImageVisibleToUser"), ImageContent.bVisibleToUser)))
+		{
+			return false;
+		}
+		(void)TestEqual(TEXT("TextText"),
+			TextContent.Content.Get<FTextMessageContent>().Text, VisibleText);
+		const FImageMessageContent& Image = ImageContent.Content.Get<FImageMessageContent>();
+		(void)TestEqual(TEXT("ImageMimeType"), Image.MimeType, FString(TEXT("image/png")));
+		(void)TestEqual(TEXT("ImageData"), Image.Data, FString(TEXT("QUJD")));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestCreateUserMessageImageWithHiddenContext,
+		"AIAssistant.Assistant.WebApplication.CreateUserMessageImageWithHiddenContext",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestCreateUserMessageImageWithHiddenContext::RunTest(
+		const FString& UnusedParameters)
+	{
+		// [text, image] + hidden context -> 3 blocks: text (visible), image
+		// (visible), then the hidden-context text block LAST and not visible.
+		FAIAssistantContentItem ImageItem;
+		ImageItem.Type = EAIAssistantContentItemType::Image;
+		ImageItem.MimeType = TEXT("image/png");
+		ImageItem.Data = TEXT("QUJD");
+		auto MessageOptions = CreateUserMessage(
+			{ FAIAssistantContentItem::MakeText(TEXT("look at this")), ImageItem },
+			TEXT("hidden context"));
+
+		auto& Message = MessageOptions.Message;
+		if (!TestEqual(TEXT("MessageContentNum"), Message.MessageContent.Num(), 3)) return false;
+		(void)TestEqual(TEXT("Block0Type"), Message.MessageContent[0].ContentType,
+			EMessageContentType::Text);
+		(void)TestTrue(TEXT("Block0Visible"), Message.MessageContent[0].bVisibleToUser);
+		(void)TestEqual(TEXT("Block1Type"), Message.MessageContent[1].ContentType,
+			EMessageContentType::Image);
+		(void)TestTrue(TEXT("Block1Visible"), Message.MessageContent[1].bVisibleToUser);
+		(void)TestEqual(TEXT("Block2Type"), Message.MessageContent[2].ContentType,
+			EMessageContentType::Text);
+		(void)TestFalse(TEXT("Block2Hidden"), Message.MessageContent[2].bVisibleToUser);
+		(void)TestEqual(TEXT("HiddenText"),
+			Message.MessageContent[2].Content.Get<FTextMessageContent>().Text,
+			FString(TEXT("hidden context")));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestCreateUserMessageImageOnly,
+		"AIAssistant.Assistant.WebApplication.CreateUserMessageImageOnly",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestCreateUserMessageImageOnly::RunTest(
+		const FString& UnusedParameters)
+	{
+		// A single image, no text, no hidden context -> exactly one image block.
+		FAIAssistantContentItem ImageItem;
+		ImageItem.Type = EAIAssistantContentItemType::Image;
+		ImageItem.MimeType = TEXT("image/jpeg");
+		ImageItem.Data = TEXT("QUJD");
+		auto MessageOptions = CreateUserMessage({ ImageItem }, TEXT(""));
+
+		auto& Message = MessageOptions.Message;
+		if (!TestEqual(TEXT("MessageContentNum"), Message.MessageContent.Num(), 1)) return false;
+		(void)TestEqual(TEXT("Block0Type"), Message.MessageContent[0].ContentType,
+			EMessageContentType::Image);
+		(void)TestTrue(TEXT("Block0Visible"), Message.MessageContent[0].bVisibleToUser);
+		const FImageMessageContent& Img =
+			Message.MessageContent[0].Content.Get<FImageMessageContent>();
+		(void)TestEqual(TEXT("Mime"), Img.MimeType, FString(TEXT("image/jpeg")));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FAIAssistantWebApplicationTestCreateUserMessageSkipsEmptyText,
+		"AIAssistant.Assistant.WebApplication.CreateUserMessageSkipsEmptyText",
+		AIAssistantTest::Flags);
+
+	bool FAIAssistantWebApplicationTestCreateUserMessageSkipsEmptyText::RunTest(
+		const FString& UnusedParameters)
+	{
+		// An empty text item is skipped, matching the text-only overload. This is
+		// what keeps SendTextMessageAndGetReply(""), which now routes through a
+		// single empty MakeText item, producing only the hidden block as before.
+		auto MessageOptions = CreateUserMessage(
+			{ FAIAssistantContentItem::MakeText(TEXT("")) }, TEXT("hidden context"));
+
+		auto& Message = MessageOptions.Message;
+		if (!TestEqual(TEXT("MessageContentNum"), Message.MessageContent.Num(), 1)) return false;
+		(void)TestEqual(TEXT("Block0Type"), Message.MessageContent[0].ContentType,
+			EMessageContentType::Text);
+		(void)TestFalse(TEXT("Block0Hidden"), Message.MessageContent[0].bVisibleToUser);
+		(void)TestEqual(TEXT("HiddenText"),
+			Message.MessageContent[0].Content.Get<FTextMessageContent>().Text,
+			FString(TEXT("hidden context")));
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestConstruct,
 		"AIAssistant.Assistant.WebApplication.Construct",
 		AIAssistantTest::Flags);

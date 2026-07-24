@@ -317,7 +317,7 @@ void AIAssistantTypesMessage::Define()
 		{
 			FMessage Message;
 			const TCHAR* Json = TEXT(
-				R"json({"messageRole":"user","messageContent":[{"contentType":"image","content":{}}]})json");
+				R"json({"messageRole":"user","messageContent":[{"contentType":"video","content":{}}]})json");
 			const bool bOk = Message.FromJson(Json);
 			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
 			if (!TestEqual(TEXT("ContentCount"), Message.MessageContent.Num(), 1))
@@ -328,6 +328,45 @@ void AIAssistantTypesMessage::Define()
 				Message.MessageContent[0].ContentType, EMessageContentType::Unknown);
 			(void)TestTrue(TEXT("HoldsUnknownContent"),
 				Message.MessageContent[0].Content.IsType<FUnknownMessageContent>());
+		});
+
+		It(TEXT("parses an image contentType into FImageMessageContent"), [this]
+		{
+			FMessage Message;
+			const TCHAR* Json = TEXT(
+				R"json({"messageRole":"user","messageContent":[{"contentType":"image","content":{"mimeType":"image/png","data":"QUJD"}}]})json");
+			const bool bOk = Message.FromJson(Json);
+			(void)TestTrue(TEXT("FromJson succeeds"), bOk);
+			if (!TestEqual(TEXT("ContentCount"), Message.MessageContent.Num(), 1))
+			{
+				return;
+			}
+			(void)TestEqual(TEXT("ContentType"),
+				Message.MessageContent[0].ContentType, EMessageContentType::Image);
+			if (!TestTrue(TEXT("HoldsImageContent"),
+				Message.MessageContent[0].Content.IsType<FImageMessageContent>()))
+			{
+				return;
+			}
+			const FImageMessageContent& Image =
+				Message.MessageContent[0].Content.Get<FImageMessageContent>();
+			(void)TestEqual(TEXT("MimeType"), Image.MimeType, FString(TEXT("image/png")));
+			(void)TestEqual(TEXT("Data"), Image.Data, FString(TEXT("QUJD")));
+
+			// Round-trip: re-serializing must preserve the image content block.
+			const FString Reserialized = Message.ToJson();
+			FMessage Reparsed;
+			if (!TestTrue(TEXT("Reparse"), Reparsed.FromJson(Reserialized)) ||
+				!TestEqual(TEXT("ReContentCount"), Reparsed.MessageContent.Num(), 1) ||
+				!TestTrue(TEXT("ReHoldsImage"),
+					Reparsed.MessageContent[0].Content.IsType<FImageMessageContent>()))
+			{
+				return;
+			}
+			const FImageMessageContent& ReImg =
+				Reparsed.MessageContent[0].Content.Get<FImageMessageContent>();
+			(void)TestEqual(TEXT("ReMime"), ReImg.MimeType, FString(TEXT("image/png")));
+			(void)TestEqual(TEXT("ReData"), ReImg.Data, FString(TEXT("QUJD")));
 		});
 	});
 }

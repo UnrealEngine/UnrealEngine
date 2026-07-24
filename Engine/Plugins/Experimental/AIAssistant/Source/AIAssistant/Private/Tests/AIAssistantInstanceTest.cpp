@@ -423,7 +423,7 @@ namespace UE::AIAssistant
 		{
 			It(TEXT("with an empty ConversationId should set NewConversation"), [this]()
 			{
-				State->SendTextMessage(TEXT(""), TEXT("Hello"), TEXT(""));
+				State->SendTextMessage(TEXT(""), TEXT(""), TEXT("Hello"));
 
 				if (!TestEqual(TEXT("MessageAdded"), FakeWebApp->AddedMessages.Num(), 1)) return;
 				(void)TestTrue(
@@ -435,7 +435,7 @@ namespace UE::AIAssistant
 
 			It(TEXT("with a ConversationId should route it through Options"), [this]()
 			{
-				State->SendTextMessage(TEXT("conv-existing"), TEXT("Hello"), TEXT(""));
+				State->SendTextMessage(TEXT("conv-existing"), TEXT(""), TEXT("Hello"));
 
 				if (!TestEqual(TEXT("MessageAdded"), FakeWebApp->AddedMessages.Num(), 1)) return;
 				(void)TestFalse(
@@ -453,7 +453,7 @@ namespace UE::AIAssistant
 			{
 				FakeWebApp->MintedConversationId = TEXT("minted-001");
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
-					State->SendTextMessage(TEXT(""), TEXT("Hello"), TEXT(""));
+					State->SendTextMessage(TEXT(""), TEXT(""), TEXT("Hello"));
 
 				if (!TestTrue(TEXT("ResultObject"), Result.IsValid())) return;
 				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
@@ -464,7 +464,7 @@ namespace UE::AIAssistant
 			It(TEXT("should resolve with the supplied ID for an existing conversation"), [this]()
 			{
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
-					State->SendTextMessage(TEXT("conv-supplied"), TEXT("Hi"), TEXT(""));
+					State->SendTextMessage(TEXT("conv-supplied"), TEXT(""), TEXT("Hi"));
 
 				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
 				(void)TestEqual(TEXT("Id"), Result->Value, TEXT("conv-supplied"));
@@ -482,7 +482,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				(void)TestFalse(TEXT("PendingBeforeBroadcast"), Result->bIsComplete);
 				(void)TestEqual(TEXT("MessageSent"), FakeWebApp->AddedMessages.Num(), 1);
@@ -503,7 +503,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				FakeWebApp->FireConversationUpdate(
 					MakeConversationId(TEXT("conv-stmagr-002")),
@@ -524,7 +524,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				(void)TestFalse(TEXT("PendingBeforeStop"), Result->bIsComplete);
 
@@ -544,7 +544,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT("conv-existing-stop"), TEXT("ping"), TEXT(""));
+						TEXT("conv-existing-stop"), TEXT(""), TEXT("ping"));
 
 				(void)TestFalse(TEXT("PendingBeforeStop"), Result->bIsComplete);
 
@@ -569,7 +569,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT(""), TEXT("call a tool"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("call a tool"));
 
 				FakeWebApp->FireConversationUpdate(
 					MakeConversationId(TEXT("conv-stmagr-tool-001")),
@@ -600,7 +600,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT(""), TEXT("do the thing"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("do the thing"));
 
 				FakeWebApp->FireConversationUpdate(
 					MakeConversationId(TEXT("conv-stmagr-interim-001")),
@@ -645,7 +645,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				// A foreign conversation completes, should not affect us.
 				FakeWebApp->FireConversationUpdate(
@@ -666,7 +666,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					State->SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				(void)TestFalse(TEXT("PendingBeforeShutdown"), Result->bIsComplete);
 
@@ -675,6 +675,53 @@ namespace UE::AIAssistant
 
 				if (!TestTrue(TEXT("IsCompleteAfterShutdown"), Result->bIsComplete)) return;
 				(void)TestFalse(TEXT("HasError"), Result->Error.IsEmpty());
+			});
+		});
+
+		Describe(TEXT("SendMessageAndGetReply"), [this]()
+		{
+			It(TEXT("should forward the image content and resolve with the agent reply"),
+				[this]()
+			{
+				FakeWebApp->MintedConversationId = TEXT("conv-smagr-001");
+				FakeWebApp->GetConversationReturn =
+					MakeAgentReplyConversation(TEXT("Hi from agent"));
+
+				TArray<FAIAssistantContentItem> Content;
+				Content.Add(FAIAssistantContentItem::MakeText(TEXT("look at this")));
+				FAIAssistantContentItem ImageItem;
+				ImageItem.Type = EAIAssistantContentItemType::Image;
+				ImageItem.MimeType = TEXT("image/png");
+				ImageItem.Data = TEXT("QUJD");
+				Content.Add(ImageItem);
+
+				TStrongObjectPtr<UToolCallAsyncResultString> Result =
+					State->SendMessageAndGetReply(TEXT(""), TEXT(""), Content);
+
+				(void)TestFalse(TEXT("PendingBeforeBroadcast"), Result->bIsComplete);
+				if (!TestEqual(TEXT("MessageSent"), FakeWebApp->AddedMessages.Num(), 1)) return;
+
+				// The image content must actually reach the outgoing message.
+				const auto& Sent = FakeWebApp->AddedMessages[0].Message.MessageContent;
+				if (!TestEqual(TEXT("ContentBlocks"), Sent.Num(), 2)) return;
+				(void)TestEqual(TEXT("Block0Text"), Sent[0].ContentType,
+					EMessageContentType::Text);
+				if (!TestEqual(TEXT("Block1Image"), Sent[1].ContentType,
+					EMessageContentType::Image)) return;
+				const FImageMessageContent& Img =
+					Sent[1].Content.Get<FImageMessageContent>();
+				(void)TestEqual(TEXT("ImageMime"), Img.MimeType, FString(TEXT("image/png")));
+				(void)TestEqual(TEXT("ImageData"), Img.Data, FString(TEXT("QUJD")));
+
+				FakeWebApp->FireConversationUpdate(
+					MakeConversationId(TEXT("conv-smagr-001")),
+					EAIAssistantConversationUpdateType::Complete);
+
+				if (!TestTrue(TEXT("IsComplete"), Result->bIsComplete)) return;
+				(void)TestEqual(TEXT("NoError"), Result->Error, FString());
+				FSendTextMessageReply Parsed;
+				if (!TestTrue(TEXT("ResultParses"), Parsed.FromJson(Result->Value))) return;
+				(void)TestEqual(TEXT("Reply"), Parsed.Reply, TEXT("Hi from agent"));
 			});
 		});
 
@@ -777,7 +824,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					FAIAssistantInstanceAccessor::GetState(*Instance).SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				(void)TestFalse(TEXT("PendingBeforeUnbind"), Result->bIsComplete);
 
@@ -804,7 +851,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					FAIAssistantInstanceAccessor::GetState(*Instance).SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				(void)TestFalse(TEXT("PendingBeforeShutdown"), Result->bIsComplete);
 
@@ -833,7 +880,7 @@ namespace UE::AIAssistant
 
 				TStrongObjectPtr<UToolCallAsyncResultString> Result =
 					FAIAssistantInstanceAccessor::GetState(*Instance).SendTextMessageAndGetReply(
-						TEXT(""), TEXT("ping"), TEXT(""));
+						TEXT(""), TEXT(""), TEXT("ping"));
 
 				// Rebinding to the same WebApplication must not drain pending sessions.
 				FAIAssistantInstanceAccessor::BindToWebApplication(

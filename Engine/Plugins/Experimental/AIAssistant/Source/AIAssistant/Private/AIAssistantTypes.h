@@ -40,13 +40,15 @@ namespace UE::AIAssistant
 		Text,
 		ToolCall,
 		ToolResponse,
+		Image,
 	};
 
 	#define UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM(X) \
 		X(EMessageContentType::Unknown, "unknown"), \
 		X(EMessageContentType::Text, "text"), \
 		X(EMessageContentType::ToolCall, "tool_call"), \
-		X(EMessageContentType::ToolResponse, "tool_response")
+		X(EMessageContentType::ToolResponse, "tool_response"), \
+		X(EMessageContentType::Image, "image")
 
 	UE_ENUM_METADATA_DECLARE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
 
@@ -71,6 +73,18 @@ namespace UE::AIAssistant
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("text", Text);
 			JSON_SERIALIZE_OPTIONAL("format", Format);
+		END_JSON_SERIALIZER
+	};
+
+	// Image message content.
+	struct FImageMessageContent : public FJsonSerializable
+	{
+		FString MimeType;   // image/png | image/jpeg | image/jpg | image/webp
+		FString Data;       // RAW base64, no data-URI prefix
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("mimeType", MimeType);
+			JSON_SERIALIZE("data", Data);
 		END_JSON_SERIALIZER
 	};
 
@@ -128,7 +142,8 @@ namespace UE::AIAssistant
 		FUnknownMessageContent,
 		FTextMessageContent,
 		FToolCallContent,
-		FToolResponseContent
+		FToolResponseContent,
+		FImageMessageContent
 	>;
 
 	// Content of a message.
@@ -147,6 +162,7 @@ namespace UE::AIAssistant
 				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Text, FTextMessageContent);
 				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolCall, FToolCallContent);
 				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolResponse, FToolResponseContent);
+				UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Image, FImageMessageContent);
 			UE_JSON_SERIALIZE_ENUM_VARIANT_END();
 			JSON_SERIALIZE_WITHDEFAULT("visibleToUser", bVisibleToUser, true);
 		END_JSON_SERIALIZER

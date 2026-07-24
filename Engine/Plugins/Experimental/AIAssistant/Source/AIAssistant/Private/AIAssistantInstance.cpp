@@ -23,6 +23,8 @@
 namespace UE::AIAssistant
 {
 	static const FString AIAssistantUnavailableMessage = TEXT("AI Assistant is not available");
+	static const FString EmptyContentMessage =
+		TEXT("Cannot send a message with no content items");
 	static const FString AIAssistantShutDownMessage =
 		TEXT("AI Assistant shut down before the operation completed");
 
@@ -152,10 +154,10 @@ namespace
 
 	FAddMessageToConversationOptions BuildUserSendOptions(
 		const FString& InConversationId,
-		const FString& Message,
+		const TArray<FAIAssistantContentItem>& Content,
 		const FString& HiddenContext)
 	{
-		FAddMessageToConversationOptions Options = CreateUserMessage(Message, HiddenContext);
+		FAddMessageToConversationOptions Options = CreateUserMessage(Content, HiddenContext);
 		if (InConversationId.IsEmpty())
 		{
 			Options.NewConversation = true;
@@ -165,6 +167,16 @@ namespace
 			Options.ConversationId = MakeConversationId(InConversationId);
 		}
 		return Options;
+	}
+
+	// Text-only convenience: a single visible text item plus the hidden block.
+	FAddMessageToConversationOptions BuildUserSendOptions(
+		const FString& InConversationId,
+		const FString& Message,
+		const FString& HiddenContext)
+	{
+		return BuildUserSendOptions(
+			InConversationId, { FAIAssistantContentItem::MakeText(Message) }, HiddenContext);
 	}
 
 }
@@ -194,7 +206,7 @@ namespace UE::AIAssistant
 		void Start(
 			FWebApplication& InWebApplication,
 			const FString& InConversationId,
-			const FString& Message,
+			const TArray<FAIAssistantContentItem>& Content,
 			const FString& HiddenContext)
 		{
 			if (!InConversationId.IsEmpty())
@@ -202,7 +214,7 @@ namespace UE::AIAssistant
 				BoundConversationId = MakeConversationId(InConversationId);
 			}
 			InWebApplication.AddUserMessageToConversation(
-				BuildUserSendOptions(InConversationId, Message, HiddenContext)).Next(
+				BuildUserSendOptions(InConversationId, Content, HiddenContext)).Next(
 					[WeakThis = AsWeak()](TValueOrError<FConversationId, FString> Result)
 					{
 						TSharedPtr<FSendAndReplySession> This = WeakThis.Pin();
@@ -381,8 +393,8 @@ namespace UE::AIAssistant
 
 	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::SendTextMessage(
 		const FString& InConversationId,
-		const FString& Message,
-		const FString& HiddenContext)
+		const FString& HiddenContext,
+		const FString& Message)
 	{
 		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
 		if (!WebApplication)
@@ -489,9 +501,24 @@ namespace UE::AIAssistant
 	TStrongObjectPtr<UToolCallAsyncResultString>
 	FAIAssistantInstanceState::SendTextMessageAndGetReply(
 		const FString& InConversationId,
-		const FString& Message,
-		const FString& HiddenContext)
+		const FString& HiddenContext,
+		const FString& Message)
 	{
+		return SendMessageAndGetReply(
+			InConversationId, HiddenContext,
+			{ FAIAssistantContentItem::MakeText(Message) });
+	}
+
+	TStrongObjectPtr<UToolCallAsyncResultString>
+	FAIAssistantInstanceState::SendMessageAndGetReply(
+		const FString& InConversationId,
+		const FString& HiddenContext,
+		const TArray<FAIAssistantContentItem>& Content)
+	{
+		if (Content.IsEmpty())
+		{
+			return MakeImmediateErrorResult(EmptyContentMessage);
+		}
 		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
 		if (!WebApplication)
 		{
@@ -501,7 +528,7 @@ namespace UE::AIAssistant
 			MakeShared<FSendAndReplySession>(AsWeak());
 		TFuture<TValueOrError<FString, FString>> Future = Session->GetFuture();
 		InFlightSessions.Add(Session);
-		Session->Start(*WebApplication, InConversationId, Message, HiddenContext);
+		Session->Start(*WebApplication, InConversationId, Content, HiddenContext);
 		return FutureToAsyncResult(MoveTemp(Future));
 	}
 
@@ -716,22 +743,33 @@ UToolCallAsyncResultString* UAIAssistantInstance::CreateConversation(
 }
 
 UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessage(
-	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
+	const FString& InConversationId, const FString& HiddenContext, const FString& Message)
 {
 	return WithActiveState(
-		[&InConversationId, &Message, &HiddenContext](FAIAssistantInstanceState& State)
+		[&InConversationId, &HiddenContext, &Message](FAIAssistantInstanceState& State)
 		{
-			return State.SendTextMessage(InConversationId, Message, HiddenContext);
+			return State.SendTextMessage(InConversationId, HiddenContext, Message);
 		});
 }
 
 UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessageAndGetReply(
-	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
+	const FString& InConversationId, const FString& HiddenContext, const FString& Message)
 {
 	return WithActiveState(
-		[&InConversationId, &Message, &HiddenContext](FAIAssistantInstanceState& State)
+		[&InConversationId, &HiddenContext, &Message](FAIAssistantInstanceState& State)
 		{
-			return State.SendTextMessageAndGetReply(InConversationId, Message, HiddenContext);
+			return State.SendTextMessageAndGetReply(InConversationId, HiddenContext, Message);
+		});
+}
+
+UToolCallAsyncResultString* UAIAssistantInstance::SendMessageAndGetReply(
+	const FString& InConversationId, const FString& HiddenContext,
+	const TArray<FAIAssistantContentItem>& Content)
+{
+	return WithActiveState(
+		[&InConversationId, &HiddenContext, &Content](FAIAssistantInstanceState& State)
+		{
+			return State.SendMessageAndGetReply(InConversationId, HiddenContext, Content);
 		});
 }
 
