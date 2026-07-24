@@ -76,7 +76,7 @@ sweep_hit<public><native> := struct<epic_internal>:
 
 @experimental
 @available{MinUploadedAtFNVersion := 4100}
-contact_point<public><native> := struct<epic_internal>:
+contact_point<epic_internal><native> := struct<epic_internal>:
 
     ContactPosition<public><native>:vector3 = vector3{}
 
@@ -89,7 +89,7 @@ contact_point<public><native> := struct<epic_internal>:
 
 @experimental
 @available{MinUploadedAtFNVersion := 4100}
-collision_volume_pair<public><native> := struct<epic_internal>:
+collision_volume_pair<epic_internal><native> := struct<epic_internal>:
 
     SourceComponent<public><native>:component
 
@@ -102,7 +102,7 @@ collision_volume_pair<public><native> := struct<epic_internal>:
 
 @experimental
 @available{MinUploadedAtFNVersion := 4100}
-collision_hit<public><native> := struct<epic_internal>:
+collision_hit<epic_internal><native> := struct<epic_internal>:
 
     # The two volumes that collided
     CollisionVolumes<public><native>:collision_volume_pair

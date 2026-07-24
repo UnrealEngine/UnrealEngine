@@ -8,7 +8,7 @@ using { /Verse.org/Native }
 has_origin<epic_internal><native> := interface<epic_internal>(has_mesh_part_support):
 
     @doc("Returns the origin of the socket this mesh_part is attached to, or false if no socket is associated/resolvable")
-    GetPartOrigin<public><final><native_callable>()<reads>:?origin =
+    GetPartOrigin<epic_internal><final><native_callable>()<reads>:?origin =
         if:
             Part := mesh_part[Self]
             Origin := Part.HasOriginImpl.GetOriginImpl[]

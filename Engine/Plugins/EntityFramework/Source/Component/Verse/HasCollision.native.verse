@@ -17,10 +17,10 @@ HasCollisionInvalids<epic_internal> := module:
 
 @experimental
 @available{MinUploadedAtFNVersion := 4100}
-has_collision<public><native> := interface<epic_internal>(has_mesh_part_support):
+has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_support):
 
     @doc("True if any associated physics objects are physically collidable")
-    GetCollidable<final><public><native_callable>()<reads>:logic = 
+    GetCollidable<final><epic_internal><native_callable>()<reads>:logic = 
         if:
             Part := mesh_part[Self]
         then:
@@ -28,7 +28,7 @@ has_collision<public><native> := interface<epic_internal>(has_mesh_part_support)
         return false
 
     @doc("Set the physics collidability for all associated physics objects")
-    SetCollidable<final><public><native_callable>(In:logic):void = 
+    SetCollidable<final><epic_internal><native_callable>(In:logic):void = 
         if:
             Part := mesh_part[Self]
         then:
@@ -65,7 +65,7 @@ has_collision<public><native> := interface<epic_internal>(has_mesh_part_support)
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetBeginCollideEvent<public><final><native_callable>():listenable(generator(collision_hit)) = 
+    GetBeginCollideEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = 
         if:
             Part := mesh_part[Self]
         then:
@@ -74,7 +74,7 @@ has_collision<public><native> := interface<epic_internal>(has_mesh_part_support)
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetCollisionEvent<public><final><native_callable>():listenable(generator(collision_hit)) = 
+    GetCollisionEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = 
         if:
             Part := mesh_part[Self]
         then:
@@ -83,7 +83,7 @@ has_collision<public><native> := interface<epic_internal>(has_mesh_part_support)
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetEndCollideEvent<public><final><native_callable>():listenable(generator(collision_hit)) = 
+    GetEndCollideEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = 
         if:
             Part := mesh_part[Self]
         then:
@@ -92,7 +92,7 @@ has_collision<public><native> := interface<epic_internal>(has_mesh_part_support)
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetBeginOverlapEvent<public><final><native_callable>():listenable(generator(overlap_hit)) = 
+    GetBeginOverlapEvent<epic_internal><final><native_callable>():listenable(generator(overlap_hit)) = 
         if:
             Part := mesh_part[Self]
         then:
@@ -101,7 +101,7 @@ has_collision<public><native> := interface<epic_internal>(has_mesh_part_support)
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetEndOverlapEvent<public><final><native_callable>():listenable(generator(overlap_hit)) = 
+    GetEndOverlapEvent<epic_internal><final><native_callable>():listenable(generator(overlap_hit)) = 
         if:
             Part := mesh_part[Self]
         then:
