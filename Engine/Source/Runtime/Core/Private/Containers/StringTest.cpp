@@ -940,4 +940,195 @@ bool FStringConstructFromPtrSizeWithSlackTest::RunTest(const FString& Parameters
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStringAssignRangeSelfViewTest, "System.Core.String.AssignRange.SelfView", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+bool FStringAssignRangeSelfViewTest::RunTest(const FString& Parameters)
+{
+	// AssignRange must tolerate a source that points into the string's own buffer (e.g. assigning from a
+	// view of itself). The implementation copies before shrinking so the source stays valid throughout;
+	// these cases guard that ordering, including a large shrink that forces the buffer to reallocate.
+	auto Check = [this](const TCHAR* What, const FString& Actual, const FString& Expected)
+	{
+		if (!Actual.Equals(Expected, ESearchCase::CaseSensitive) || Actual.Len() != Expected.Len())
+		{
+			AddError(FString::Printf(TEXT("%s: got '%s' (Len %d), expected '%s' (Len %d)"),
+				What, *Actual, Actual.Len(), *Expected, Expected.Len()));
+		}
+	};
+
+	// Suffix view, shrinking (default shrink-to-fit).
+	{
+		FString S = TEXT("Hello World");
+		S.AssignRange(*S + 6, 5);
+		Check(TEXT("Suffix self-view (shrink)"), S, TEXT("World"));
+	}
+
+	// Prefix view, shrinking.
+	{
+		FString S = TEXT("Hello World");
+		S.AssignRange(*S, 5);
+		Check(TEXT("Prefix self-view (shrink)"), S, TEXT("Hello"));
+	}
+
+	// Full view, equal length: copied in place with no resize.
+	{
+		FString S = TEXT("Hello");
+		S.AssignRange(*S, 5);
+		Check(TEXT("Full self-view (equal length)"), S, TEXT("Hello"));
+	}
+
+	// Large shrink from a suffix view: forces ShrinkToNum to reallocate, freeing the buffer the source
+	// points into. Copy-before-shrink ordering is what keeps the source valid until after the copy.
+	{
+		FString S = FString::ChrN(1000, TEXT('A'));
+		S += TEXT("TAIL");
+		S.AssignRange(*S + 1000, 4);
+		Check(TEXT("Large-shrink self-view (realloc)"), S, TEXT("TAIL"));
+	}
+
+	// Retain-allocation variant (EAllowShrinking::No) must still report the correct length after shrinking.
+	{
+		FString S = TEXT("Hello World");
+		S.AssignRange(*S + 6, 5, EAllowShrinking::No);
+		Check(TEXT("Suffix self-view (no shrink)"), S, TEXT("World"));
+	}
+
+	// Empty assignment from a degenerate self-view.
+	{
+		FString S = TEXT("Hello");
+		S.AssignRange(*S, 0);
+		Check(TEXT("Empty self-view"), S, FString());
+	}
+
+	// Real-world path: operator= from a StringView of itself routes through AssignRange.
+	{
+		FString S = TEXT("Hello World");
+		S = FStringView(S).RightChop(6);
+		Check(TEXT("operator= from self StringView"), S, TEXT("World"));
+	}
+
+	// Overlapping self-view (view offset < view length): the copied range's source and destination
+	// overlap, so the copy must be overlap-safe (Memmove, not Memcpy). Best exercised under a sanitizer;
+	// a plain run may still pass with an unsafe copy because forward copying happens to work here.
+	{
+		FString S = TEXT("abcdefgh");
+		S = FStringView(S).RightChop(2);
+		Check(TEXT("Overlapping self-view"), S, TEXT("cdefgh"));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStringAssignRangeConvertTest, "System.Core.String.AssignRange.Convert", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+bool FStringAssignRangeConvertTest::RunTest(const FString& Parameters)
+{
+	// AssignRange from a different char type converts the encoding. A differently-typed source can never
+	// alias the string's own buffer, so these also exercise the grow / shrink / retain resize paths.
+	auto Check = [this](const TCHAR* What, const FString& Actual, const FString& Expected)
+	{
+		if (!Actual.Equals(Expected, ESearchCase::CaseSensitive) || Actual.Len() != Expected.Len())
+		{
+			AddError(FString::Printf(TEXT("%s: got '%s' (Len %d), expected '%s' (Len %d)"),
+				What, *Actual, Actual.Len(), *Expected, Expected.Len()));
+		}
+	};
+
+	// Shrinking conversion (ANSICHAR -> TCHAR).
+	{
+		FString S = TEXT("Hello World");
+		S.AssignRange("Short", 5);
+		Check(TEXT("ANSI convert (shrink)"), S, TEXT("Short"));
+	}
+
+	// Growing conversion (ANSICHAR -> TCHAR).
+	{
+		FString S = TEXT("Hi");
+		S.AssignRange("A longer replacement", 20);
+		Check(TEXT("ANSI convert (grow)"), S, TEXT("A longer replacement"));
+	}
+
+	// Retain-allocation conversion still reports the correct length.
+	{
+		FString S = TEXT("Hello World");
+		S.AssignRange("Short", 5, EAllowShrinking::No);
+		Check(TEXT("ANSI convert (no shrink)"), S, TEXT("Short"));
+	}
+
+	// Multi-byte UTF-8 source: 5 encoded bytes -> 4 code units. Guards that the source length (5), not
+	// the converted length (4), is passed to the converter.
+	{
+		const UTF8CHAR Cafe[] = { UTF8CHAR('c'), UTF8CHAR('a'), UTF8CHAR('f'), UTF8CHAR(0xC3), UTF8CHAR(0xA9) };
+		FString S = TEXT("placeholder");
+		S.AssignRange(Cafe, UE_ARRAY_COUNT(Cafe));
+		Check(TEXT("UTF-8 multibyte convert"), S, TEXT("caf\u00E9"));
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FStringAssignRangeShrinkTest, "System.Core.String.AssignRange.Shrink", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::SmokeFilter)
+bool FStringAssignRangeShrinkTest::RunTest(const FString& Parameters)
+{
+	// EAllowShrinking controls whether the reserved allocation is released when assigning a shorter value.
+	// The default shrink heuristic (DefaultCalculateSlackShrink) only reallocates once the freed slack
+	// exceeds 64 elements (or 16KB), so the source must be well over 64 characters longer than the value
+	// being assigned before shrinking is observable at all.
+	const TCHAR* Short = TEXT("Short");
+	const int32 ShortLen = 5;
+
+	// EAllowShrinking::Yes releases the surplus allocation (256-char source, 5-char assignment: ~251 slack).
+	{
+		FString S = FString::ChrN(256, TEXT('A'));
+		const int32 BigAlloc = (int32)S.GetAllocatedSize();
+		S.AssignRange(Short, ShortLen, EAllowShrinking::Yes);
+		if (!S.Equals(TEXT("Short"), ESearchCase::CaseSensitive))
+		{
+			AddError(TEXT("EAllowShrinking::Yes produced wrong content"));
+		}
+		if (S.GetAllocatedSize() >= (SIZE_T)BigAlloc)
+		{
+			AddError(FString::Printf(TEXT("EAllowShrinking::Yes did not shrink: alloc %d -> %d bytes"), BigAlloc, (int32)S.GetAllocatedSize()));
+		}
+	}
+
+	// EAllowShrinking::No retains the allocation for the identical assignment.
+	{
+		FString S = FString::ChrN(256, TEXT('A'));
+		const int32 BigAlloc = (int32)S.GetAllocatedSize();
+		S.AssignRange(Short, ShortLen, EAllowShrinking::No);
+		if (!S.Equals(TEXT("Short"), ESearchCase::CaseSensitive))
+		{
+			AddError(TEXT("EAllowShrinking::No produced wrong content"));
+		}
+		if (S.GetAllocatedSize() != (SIZE_T)BigAlloc)
+		{
+			AddError(FString::Printf(TEXT("EAllowShrinking::No changed allocation: alloc %d -> %d bytes"), BigAlloc, (int32)S.GetAllocatedSize()));
+		}
+	}
+
+	// The default (operator= from a range) uses the shrink path.
+	{
+		FString S = FString::ChrN(256, TEXT('A'));
+		const int32 BigAlloc = (int32)S.GetAllocatedSize();
+		S = FStringView(Short, ShortLen);
+		if (S.GetAllocatedSize() >= (SIZE_T)BigAlloc)
+		{
+			AddError(TEXT("operator= (default EAllowShrinking) did not shrink a long string"));
+		}
+	}
+
+	// A retained allocation is reused: a later assignment that fits within it does not reallocate.
+	{
+		FString S = FString::ChrN(256, TEXT('A'));
+		S.AssignRange(Short, ShortLen, EAllowShrinking::No);
+		const int32 RetainedAlloc = (int32)S.GetAllocatedSize();
+		S.AssignRange(TEXT("A longer, but still-fits value"), 30, EAllowShrinking::No);
+		if (S.GetAllocatedSize() != (SIZE_T)RetainedAlloc)
+		{
+			AddError(FString::Printf(TEXT("No-shrink assignment within capacity reallocated: alloc %d -> %d bytes"), RetainedAlloc, (int32)S.GetAllocatedSize()));
+		}
+	}
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

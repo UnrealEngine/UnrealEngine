@@ -2533,20 +2533,19 @@ public:
 	 */
 	void SetNum(SizeType NewNum, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		if (NewNum > Num())
+		const SizeType CurrentNum = ArrayNum;
+		if (NewNum > CurrentNum)
 		{
-			const SizeType Diff = NewNum - ArrayNum;
-			const SizeType Index = AddUninitialized(Diff);
-			DefaultConstructItems<ElementType>((void*)((uint8*)AllocatorInstance.GetAllocation() + Index * sizeof(ElementType)), Diff);
+			AddDefaulted(NewNum - CurrentNum);
 		}
 		else if (NewNum < 0)
 		{
 			// Cast to USizeType first to prevent sign extension on negative sizes, producing unusually large values.
 			UE::Core::Private::OnInvalidArrayNum((unsigned long long)(USizeType)NewNum);
 		}
-		else if (NewNum < Num())
+		else if (NewNum < CurrentNum)
 		{
-			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
+			ShrinkToNum(NewNum, AllowShrinking);
 		}
 	}
 
@@ -2560,18 +2559,19 @@ public:
 	 */
 	void SetNumZeroed(SizeType NewNum, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		if (NewNum > Num())
+		const SizeType CurrentNum = ArrayNum;
+		if (NewNum > CurrentNum)
 		{
-			AddZeroed(NewNum - Num());
+			AddZeroed(NewNum - CurrentNum);
 		}
 		else if (NewNum < 0)
 		{
 			// Cast to USizeType first to prevent sign extension on negative sizes, producing unusually large values.
 			UE::Core::Private::OnInvalidArrayNum((unsigned long long)(USizeType)NewNum);
 		}
-		else if (NewNum < Num())
+		else if (NewNum < CurrentNum)
 		{
-			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
+			ShrinkToNum(NewNum, AllowShrinking);
 		}
 	}
 
@@ -2584,18 +2584,19 @@ public:
 	 */
 	void SetNumUninitialized(SizeType NewNum, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		if (NewNum > Num())
+		const SizeType CurrentNum = ArrayNum;
+		if (NewNum > CurrentNum)
 		{
-			AddUninitialized(NewNum - Num());
+			AddUninitialized(NewNum - CurrentNum);
 		}
 		else if (NewNum < 0)
 		{
 			// Cast to USizeType first to prevent sign extension on negative sizes, producing unusually large values.
 			UE::Core::Private::OnInvalidArrayNum((unsigned long long)(USizeType)NewNum);
 		}
-		else if (NewNum < Num())
+		else if (NewNum < CurrentNum)
 		{
-			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
+			ShrinkToNum(NewNum, AllowShrinking);
 		}
 	}
 
@@ -2653,6 +2654,57 @@ public:
 		}
 
 		return Diff;
+	}
+
+private:
+	SizeType ShrinkToNumImpl(SizeType DesiredNum)
+	{
+		if (DesiredNum < 0)
+		{
+			// Cast to USizeType first to prevent sign extension on negative sizes, producing unusually large values.
+			UE::Core::Private::OnInvalidArrayNum((unsigned long long)(USizeType)DesiredNum);
+		}
+
+		SizeType NumToRemove = Num() - DesiredNum;
+		if (NumToRemove <= 0)
+		{
+			return 0;
+		}
+
+		ArrayNum = DesiredNum;
+		SlackTrackerNumChanged();
+
+		DestructItems(GetData() + DesiredNum, NumToRemove);
+
+		return NumToRemove;
+	}
+
+public:
+	/**
+	* Shrinks the array to the specified size. Does nothing if Num() <= DesiredNum.
+	*
+	* @param DesiredNum The desired number of elements that should exist in the array.
+	* @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
+	*                       Use FNonshrinkingAllocator or pass EAllowShrinking::No to prevent this.
+	* @return The number of elements that were removed from the array, or 0 if Num() <= DesiredNum.
+	*/
+	SizeType ShrinkToNum(SizeType DesiredNum, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
+	{
+		RangeCheck(0, DesiredNum);
+		SizeType Result = ShrinkToNumImpl(DesiredNum);
+
+		if (AllowShrinking == EAllowShrinking::Yes && ArrayNum < ArrayMax)
+		{
+			UE::Core::Private::ReallocShrink<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(
+				sizeof(ElementType),
+				alignof(ElementType),
+				AllocatorInstance,
+				ArrayNum,
+				ArrayMax
+			);
+		}
+
+		return Result;
 	}
 
 	/**

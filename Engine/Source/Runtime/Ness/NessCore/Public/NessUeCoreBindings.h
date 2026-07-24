@@ -263,9 +263,9 @@ struct TStringBinding : ILeafRangeBinding
 	
 	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
 	{
-		const TArray<CharType>& SrcArray = static_cast<const StringType*>(Range)->GetCharArray();
-		const CharType* Src = SrcArray.GetData();
-		int32 SrcLen = SrcArray.Num() - 1;
+		const StringType& SrcArray = *static_cast<const StringType*>(Range);
+		const CharType* Src = GetData(SrcArray);
+		int32 SrcLen = GetNum(SrcArray);
 		if (SrcLen <= 0)
 		{
 		}
@@ -295,40 +295,16 @@ struct TStringBinding : ILeafRangeBinding
 
 	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Items) const override
 	{
-		TArray<CharType>& Dst = static_cast<StringType*>(Range)->GetCharArray();
-		TRangeView<char8_t> Utf8 = Items.As<char8_t>();
-		// Todo: Better abstraction that hides internal representation
-		const UTF8CHAR* Src = reinterpret_cast<const UTF8CHAR*>(Utf8.begin());
-		int32 SrcLen = static_cast<int32>(Utf8.Num());
+		StringType& Dst = *static_cast<StringType*>(Range);
+		TRangeView<UTF8CHAR> Utf8 = Items.As<UTF8CHAR>();
+		int32 SrcLen = IntCastChecked<int32>(Utf8.Num());
 		if (SrcLen == 0)
 		{
 			Dst.Reset();
 		}
-		else if constexpr (sizeof(CharType) == sizeof(char8_t))
-		{
-			Dst.SetNumUninitialized(SrcLen + 1);
-			FMemory::Memcpy(Dst.GetData(), Src, SrcLen);
-			Dst[SrcLen] = CharType('\0');	
-		}
 		else
 		{
-			int32 DstLen = FPlatformString::ConvertedLength<CharType>(Src, SrcLen);
-			Dst.SetNumUninitialized(DstLen + 1);
-			if (DstLen == SrcLen)
-			{
-				CharType* Out = Dst.GetData();
-				for (int32 Idx = 0; Idx < SrcLen; ++Idx)
-				{
-					Out[Idx] = static_cast<CharType>(Src[Idx]);
-				}
-				Out[SrcLen] = '\0';
-			}
-			else
-			{
-				CharType* DstEnd = FPlatformString::Convert(Dst.GetData(), DstLen, Src, SrcLen);
-				check(DstEnd - Dst.GetData() == DstLen);
-				*DstEnd = '\0';
-			}
+			Dst.AssignRange(Utf8.begin(), SrcLen, EAllowShrinking::No);
 		}
 	}
 

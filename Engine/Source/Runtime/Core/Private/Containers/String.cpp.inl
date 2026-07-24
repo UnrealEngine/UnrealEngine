@@ -286,34 +286,61 @@ UE_STRING_CLASS& UE_STRING_CLASS::operator=(const ElementType* Other)
 	return *this;
 }
 
+#define UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(FuncName, CharType, AllowShrinking) \
+	void UE_STRING_CLASS::FuncName(const CharType* OtherData, int32 OtherLen) \
+	{ \
+		if (OtherLen == 0) \
+		{ \
+			if constexpr (AllowShrinking == EAllowShrinking::Yes) \
+			{ \
+				Empty(); \
+			} \
+			else \
+			{ \
+				Reset(); \
+			} \
+		} \
+		else \
+		{ \
+			const int32 ThisLen = Len(); \
+			/* It's more efficient to resize the buffer first and convert into it, but we need to handle the possibility */ \
+			/* of the view aliasing the string. Aliasing the string is not possible if the view is longer or of a different type. */ \
+			/* When it is the same type, we don't need FPlatformString::Convert (which assumes no overlap), we can use Memmove instead. */ \
+			if constexpr (std::is_same_v<CharType, UE_STRING_CHARTYPE>) \
+			{ \
+				if (OtherLen > ThisLen) \
+				{ \
+					Data.SetNumUninitialized(OtherLen + 1, EAllowShrinking::No); \
+				} \
+				ElementType* DataPtr = Data.GetData(); \
+				FMemory::Memmove(DataPtr, OtherData, OtherLen * sizeof(CharType)); \
+				DataPtr[OtherLen] = CHARTEXT(ElementType, '\0'); \
+				if (OtherLen < ThisLen) \
+				{ \
+					Data.SetNumUninitialized(OtherLen + 1, AllowShrinking); \
+				} \
+			} \
+			else \
+			{ \
+				const int32 NewLen = FPlatformString::ConvertedLength<UE_STRING_CHARTYPE>(OtherData, OtherLen); \
+				Data.SetNumUninitialized(NewLen + 1, AllowShrinking); \
+				ElementType* DataPtr = Data.GetData(); \
+				FPlatformString::Convert(DataPtr, NewLen, OtherData, OtherLen); \
+				DataPtr[NewLen] = CHARTEXT(ElementType, '\0'); \
+			} \
+		} \
+	}
 
-void UE_STRING_CLASS::AssignRange(const ElementType* OtherData, int32 OtherLen)
-{
-	if (OtherLen == 0)
-	{
-		Empty();
-	}
-	else
-	{
-		const int32 ThisLen = Len();
-		if (OtherLen <= ThisLen)
-		{
-			// Unless the input is longer, this might be assigned from a view of itself.
-			ElementType* DataPtr = Data.GetData();
-			FMemory::Memmove(DataPtr, OtherData, OtherLen * sizeof(ElementType));
-			DataPtr[OtherLen] = CHARTEXT(ElementType, '\0');
-			Data.RemoveAt(OtherLen + 1, ThisLen - OtherLen);
-		}
-		else
-		{
-			Data.Empty(OtherLen + 1);
-			Data.AddUninitialized(OtherLen + 1);
-			ElementType* DataPtr = Data.GetData();
-			FMemory::Memcpy(DataPtr, OtherData, OtherLen * sizeof(ElementType));
-			DataPtr[OtherLen] = CHARTEXT(ElementType, '\0');
-		}
-	}
-}
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeShrink, ANSICHAR,  EAllowShrinking::Yes)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeShrink, WIDECHAR,  EAllowShrinking::Yes)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeShrink, UCS2CHAR,  EAllowShrinking::Yes)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeShrink, UTF8CHAR,  EAllowShrinking::Yes)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeShrink, UTF32CHAR, EAllowShrinking::Yes)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeReset,  ANSICHAR,  EAllowShrinking::No)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeReset,  WIDECHAR,  EAllowShrinking::No)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeReset,  UCS2CHAR,  EAllowShrinking::No)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeReset,  UTF8CHAR,  EAllowShrinking::No)
+UE_PRIVATE_DEFINE_ASSIGN_RANGE_FUNC(AssignRangeReset,  UTF32CHAR, EAllowShrinking::No)
 
 void UE_STRING_CLASS::Reserve(int32 CharacterCount)
 {

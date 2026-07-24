@@ -240,9 +240,34 @@ public:
 	}
 
 private:
-	CORE_API void AssignRange(const ElementType* Str, int32 Len);
+	// Assigns the specified range, shrinking to fit
+	CORE_API void AssignRangeShrink(const ANSICHAR* Str, int32 Count);
+	CORE_API void AssignRangeShrink(const WIDECHAR* Str, int32 Count);
+	CORE_API void AssignRangeShrink(const UCS2CHAR* Str, int32 Count);
+	CORE_API void AssignRangeShrink(const UTF8CHAR* Str, int32 Count);
+	CORE_API void AssignRangeShrink(const UTF32CHAR* Str, int32 Count);
+
+	// Assigns the specified range, retaining memory allocation and only growing if necessary
+	CORE_API void AssignRangeReset(const ANSICHAR* Str, int32 Count);
+	CORE_API void AssignRangeReset(const WIDECHAR* Str, int32 Count);
+	CORE_API void AssignRangeReset(const UCS2CHAR* Str, int32 Count);
+	CORE_API void AssignRangeReset(const UTF8CHAR* Str, int32 Count);
+	CORE_API void AssignRangeReset(const UTF32CHAR* Str, int32 Count);
 
 public:
+	template <typename CharType>
+	UE_REWRITE void AssignRange(const CharType* Str, int32 Len, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	{
+		if (AllowShrinking == EAllowShrinking::Yes)
+		{
+			AssignRangeShrink(Str, Len);
+		}
+		else
+		{
+			AssignRangeReset(Str, Len);
+		}
+	}
+
 	/**
 	 * Return specific character from this string
 	 *
