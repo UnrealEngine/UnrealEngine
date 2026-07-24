@@ -782,15 +782,25 @@ void USocialManager::RegisterSecondaryPlayer(int32 LocalPlayerNum, const FOnJoin
 			}
 			else
 			{
-				FString JoinInfoStr = PartyInterface->MakeJoinInfoJson(*PrimaryUserId, PersistentParty->GetPartyId());
-				IOnlinePartyJoinInfoConstPtr JoinInfo = PartyInterface->MakeJoinInfoFromJson(JoinInfoStr);
+				IOnlinePartyJoinInfoConstPtr JoinInfo = CreateSecondaryPlayerJoinInfo(PrimaryUserId, *PersistentParty);
 				if (JoinInfo && JoinInfo->IsValid())
 				{
 					PartyInterface->JoinParty(*SecondaryUserId, *JoinInfo, JoinDelegate);
 				}
+				else
+				{
+					JoinDelegate.Execute(*SecondaryUserId, PersistentParty->GetPartyId(), EJoinPartyCompletionResult::JoinInfoInvalid, 0);
+				}
 			}
 		}
 	}
+}
+
+IOnlinePartyJoinInfoConstPtr USocialManager::CreateSecondaryPlayerJoinInfo(const FUniqueNetIdRepl& PrimaryUserId, const USocialParty& PersistentParty) const
+{
+	IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
+	const FString JoinInfoStr = PartyInterface->MakeJoinInfoJson(*PrimaryUserId, PersistentParty.GetPartyId());
+	return PartyInterface->MakeJoinInfoFromJson(JoinInfoStr);
 }
 
 void USocialManager::QueryPartyJoinabilityInternal(FJoinPartyAttempt& JoinAttempt)

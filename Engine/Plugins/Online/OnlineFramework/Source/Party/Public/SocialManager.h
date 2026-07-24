@@ -184,6 +184,9 @@ protected:
 	 */
 	UE_API virtual void FillOutJoinRequestData(const FOnlinePartyId& TargetParty, FOnlinePartyData& OutJoinRequestData) const;
 
+	/** Get the join info for a secondary (splitscreen) local player uses to join the primary local player's party in RegisterSecondaryPlayer */
+	UE_API virtual IOnlinePartyJoinInfoConstPtr CreateSecondaryPlayerJoinInfo(const FUniqueNetIdRepl& PrimaryUserId, const USocialParty& PersistentParty) const;
+
 	UE_API virtual TSubclassOf<USocialParty> GetPartyClassForType(const FOnlinePartyTypeId& PartyTypeId) const;
 
 	//virtual void OnCreatePartyComplete(const TSharedPtr<const FOnlinePartyId>& PartyId, ECreatePartyCompletionResult Result, FOnlinePartyTypeId PartyTypeId) {}
