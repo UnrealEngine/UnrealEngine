@@ -73,6 +73,12 @@
 	#include <fcntl.h>
 	#include <io.h>
 #endif	// PLATFORM_WINDOWS
+#if PLATFORM_MAC
+	#include <errno.h>
+	#include <fcntl.h>
+	#include <sys/stat.h>
+	#include <unistd.h>
+#endif	// PLATFORM_MAC
 #include <locale.h>
 
 #define LOCTEXT_NAMESPACE "PythonScriptPlugin"
@@ -1144,6 +1150,28 @@ bool FPythonScriptPlugin::InitializePython()
 	{
 		static_assert(PY_MAJOR_VERSION >= 3, "Unreal Engine Python integration doesn't support versions prior to Python 3.x");
 		UE_LOGF(LogPython, Log, "Using Python %d.%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION, PY_MICRO_VERSION);
+
+#if PLATFORM_MAC
+		if (FPlatformMisc::IsDebuggerPresent())
+		{
+			// Mac can leave fds 0-2 attached to a revoked pty; any I/O on a revoked
+			// fd (even fstat) fails with EBADF, aborting CPython's init_sys_streams. Re-point dead
+			// std fds at /dev/null so Python's stream init can succeed.
+			for (int32 StdFd = 0; StdFd <= 2; ++StdFd)
+			{
+				struct stat StdFdStat;
+				if (fstat(StdFd, &StdFdStat) != 0 && errno == EBADF)
+				{
+					const int32 NullFd = open("/dev/null", StdFd == STDIN_FILENO ? O_RDONLY : O_WRONLY);
+					if (NullFd != -1 && NullFd != StdFd)
+					{
+						dup2(NullFd, StdFd);
+						close(NullFd);
+					}
+				}
+			}
+		}
+#endif	// PLATFORM_MAC
 
 		FScopedEncodingGuard EncodingGuard;
 
