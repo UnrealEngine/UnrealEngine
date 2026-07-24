@@ -1003,6 +1003,78 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 		}
 	}
 
+	// Baked shallow-water sims can answer immersion directly from their data (no collision), which is
+	// exact at any depth - unlike the collision sweep above, whose geometry is only the thin baked
+	// surface near the top and so loses the camera once it is more than a few cm under. If the sweep path
+	// did not already flag underwater, query baked bodies directly. This is gated to
+	// UseBakedSimulationForQueriesAndPhysics() bodies, so normal water bodies are unaffected, and it is
+	// one cheap data sample per baked body (typically a single shallow-water river).
+	if (!bUnderwaterForPostProcess)
+	{
+		UWaterBodyComponent* BakedUnderwaterBody = nullptr;
+		TOptional<FWaterBodyQueryResult> BakedQueryResult;
+		WaterBodyManager.ForEachWaterBodyComponent([this, ViewLocation, ViewToNearPlaneCornerDistance,
+			&bUnderwaterForPostProcess, &bAnyDefinitelyUnderwater, &bAnyPossiblyUnderwater, &BakedUnderwaterBody, &BakedQueryResult]
+			(UWaterBodyComponent* WaterBodyComponent) -> bool
+		{
+			if (WaterBodyComponent == nullptr
+				|| !WaterBodyComponent->UseBakedSimulationForQueriesAndPhysics()
+				|| !WaterBodyComponent->ShouldRender()
+				|| WaterBodyComponent->UnderwaterPostProcessMaterial == nullptr)
+			{
+				return true; // continue
+			}
+
+			// No IncludeWaves: baked shallow-water sims are wave-less (unlike lakes/oceans).
+			EWaterBodyQueryFlags QueryFlags = EWaterBodyQueryFlags::ComputeImmersionDepth
+				| EWaterBodyQueryFlags::ComputeLocation
+				| EWaterBodyQueryFlags::ComputeDepth;
+			AdjustUnderwaterWaterInfoQueryFlags(QueryFlags);
+
+			const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult =
+				WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
+			// Require actual water at the view's XY (depth > 0). SampleShallowWaterSimulationAtPosition just
+			// maps world->grid, so a distant river's "closest" query could otherwise report a surface above
+			// the camera and false-positive; the depth gate skips bodies the camera is not actually over.
+			if (!QueryResult.HasValue()
+				|| QueryResult.GetValue().IsInExclusionVolume()
+				|| QueryResult.GetValue().GetWaterSurfaceDepth() <= 0.0f)
+			{
+				return true; // continue
+			}
+
+			// Wave-less flat surface: the view is in the water only between the surface and the riverbed.
+			// Immersion depth is >0 below the surface; water depth is the surface->bed column. Below the bed
+			// (immersion > water depth) the view has left the water - unlike bottomless lakes/oceans, baked
+			// shallow-water sims have a real bed you can go under - so gate PP on the whole column.
+			const float WaterDepth = QueryResult.GetValue().GetWaterSurfaceDepth();
+			const float ImmersionDepth = QueryResult.GetValue().GetImmersionDepth();
+			if (ImmersionDepth >= 0.0f && ImmersionDepth <= WaterDepth)
+			{
+				bAnyDefinitelyUnderwater |= ImmersionDepth > ViewToNearPlaneCornerDistance;
+				bAnyPossiblyUnderwater |= FMath::Abs(ImmersionDepth) <= ViewToNearPlaneCornerDistance;
+
+				bUnderwaterForPostProcess = true;
+				CachedDepthUnderwater = FMath::Max(ImmersionDepth, CachedDepthUnderwater);
+				UnderwaterPostProcessVolume->PostProcessProperties = WaterBodyComponent->GetPostProcessProperties();
+				BakedUnderwaterBody = WaterBodyComponent;
+				BakedQueryResult = QueryResult.GetValue();
+				return false; // found the active body - stop iterating
+			}
+			return true; // continue
+		});
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		if (BakedUnderwaterBody != nullptr && BakedQueryResult.IsSet())
+		{
+			UnderwaterPostProcessDebugInfo.ActiveWaterBodyComponent = BakedUnderwaterBody;
+			// Record the query result too - it carries the ComputeDepth flag, so ShowOnScreenDebugInfo's
+			// GetWaterSurfaceDepth() readout doesn't assert on a default (flag-less) result.
+			UnderwaterPostProcessDebugInfo.ActiveWaterBodyQueryResult = BakedQueryResult.GetValue();
+		}
+#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	}
+
 	SceneView->UnderwaterDepth = CachedDepthUnderwater;
 	if (bAnyPossiblyUnderwater)
 	{
