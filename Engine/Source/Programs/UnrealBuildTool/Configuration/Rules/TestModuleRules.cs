@@ -569,6 +569,7 @@ namespace UnrealBuildTool
 				get => UsesCatch2Private;
 				set => UsesCatch2Private = value;
 			}
+			
 
 			/// <summary>
 			/// Whether to compile with modular linking. Translates to extra -Modular compilation argument.

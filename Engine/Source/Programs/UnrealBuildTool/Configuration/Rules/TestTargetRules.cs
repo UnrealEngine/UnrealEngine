@@ -108,6 +108,7 @@ namespace UnrealBuildTool
 			}
 		}
 		private bool bMockEngineDefaultsPrivate { get; set; }
+		
 
 		/// <summary>
 		/// For implicit tests, don't use the common initialization code in TestSetup/ImplicitTests.cpp
