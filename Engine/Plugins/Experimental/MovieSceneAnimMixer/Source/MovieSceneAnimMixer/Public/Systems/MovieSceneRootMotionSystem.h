@@ -131,6 +131,10 @@ public:
 	// doesn't apply root motion on top of the stale baseline. Used after the user manually
 	// moves and keys the object.
 	void UpdateActorTransformBaseline();
+	// Project a world-space root motion transform into the component/bone space the store
+	// task writes onto the root bone. No-op unless bComponentSpaceRoot. Exposed so the
+	// editor offset gizmo can place its drawn root the way the runtime renders it.
+	MOVIESCENEANIMMIXER_API FTransform ConvertWorldSpaceRootToComponentSpace(const FTransform& InWorldSpaceRoot) const;
 
 public:
 
@@ -225,6 +229,9 @@ struct FAnimNextConvertRootMotionToWorldSpaceTask : public FAnimNextEvaluationTa
 	ESpaceConversions Conversions;
 	/** When set (bake only), the pre-conversion animation-space root is written here */
 	TSharedPtr<FTransform> CaptureAnimSpaceRoot;
+	/** When set (bake only), the accumulated/initial-root transform the offset is applied
+	 *  relative to is written here, so editors can map a world drag back to the offset. */
+	TSharedPtr<FTransform> CaptureAnimSpaceAccumulated;
 };
 ENUM_CLASS_FLAGS(FAnimNextConvertRootMotionToWorldSpaceTask::ESpaceConversions);
 
