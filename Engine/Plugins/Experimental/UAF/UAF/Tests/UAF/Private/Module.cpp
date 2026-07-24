@@ -1,14 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-
 #include "TestCommon/Initialization.h"
 #include "TestRunner.h"
-
-#include <catch2/catch_test_macros.hpp>
 
 class FUAFTestsModule : public IModuleInterface
 {
@@ -82,16 +78,13 @@ namespace
 
 		CleanupAll();
 	}
-
-	GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
+	struct FUAFTestsGlobalSetup
 	{
-		SetupUAFTests();
-	}
-	GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
-	{
-		TeardownUAFTests();
-	}
+		FUAFTestsGlobalSetup()
+		{
+			FTestDelegates::GetGlobalSetup().BindStatic(&SetupUAFTests);
+			FTestDelegates::GetGlobalTeardown().BindStatic(&TeardownUAFTests);
+		}
+	} GUAFTestsGlobalSetup;
 }
 #endif
-
-LLT_MAIN

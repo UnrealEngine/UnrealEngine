@@ -5,18 +5,6 @@ using UnrealBuildTool;
 [SupportedPlatforms(UnrealPlatformClass.All)]
 public class UAFAllTestsTarget : TestTargetRules
 {
-	static UAFAllTestsTarget()
-	{
-		if (TestModuleRules.InTestMode)
-		{
-			TestMetadata = new TestModuleRules.Metadata
-			{
-				TestName = "UAFAll",
-				TestShortName = "UAF All",
-				ModularLinkingPlatforms = { UnrealTargetPlatform.Win64 }
-			};
-		}
-	}
 	public UAFAllTestsTarget(TargetInfo Target) : base(Target)
 	{
 		bUsePlatformFileStub = true;
