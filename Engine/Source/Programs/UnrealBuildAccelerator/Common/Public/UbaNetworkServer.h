@@ -108,7 +108,7 @@ namespace uba
 			u64 recv = 0;
 			u32 connectionCount = 0;
 			u32 peakConnectionCount = 0;
-			const tchar* disconnectReason = nullptr; // static string; root cause if server dropped the client
+			TString disconnectReason; // root cause if server dropped the client (empty = client closed normally)
 			TcpSocketInfo tcpInfo; // aggregated over the client's connections (stall times/retrans summed, rtt/windows worst-case)
 		};
 

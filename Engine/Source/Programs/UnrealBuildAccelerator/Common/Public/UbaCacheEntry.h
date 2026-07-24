@@ -55,8 +55,10 @@ namespace uba
 		void UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3);
 		bool Validate(Logger& logger);
 
-		void Flatten(Vector<u8>& out, const CacheEntry& entry);
-		void Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets);
+		// Return false when the entry has corrupt shared ranges. out then contains only the inputs that could be
+		// resolved - NEVER match against it (fewer input checks than intended turns misses into false hits)
+		bool Flatten(Vector<u8>& out, const CacheEntry& entry);
+		bool Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets);
 
 		template<typename Container>
 		void BuildInputsT(CacheEntry& entry, const Container& sortedInputs, bool populateShared, Vector<u8>& temp);

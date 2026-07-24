@@ -66,7 +66,8 @@ namespace uba
 			Vector<u8> flattenInputs;
 			for (auto& entry : entries)
 			{
-				Flatten(flattenInputs, entry);
+				if (!Flatten(flattenInputs, entry))
+					continue; // corrupt ranges; a shrunk input list could turn a miss into a false hit - don't serve the entry (maintenance drops it)
 				auto& inputs = flattenInputs;
 				auto& outputs = entry.outputCasKeyOffsets;
 
@@ -555,14 +556,22 @@ namespace uba
 			oldShared = sharedInputCasKeyOffsets;
 
 			bool isFirst = true;
-			for (auto& entry : entries)
+			for (auto entryIt = entries.begin(); entryIt != entries.end();)
 			{
+				auto& entry = *entryIt;
+
+				// Flatten entry into temp. Corrupt ranges: rebuilding from the shrunk result would leave the entry
+				// with fewer input checks than intended (false hits) - drop it instead. Its cas refs leak until expiry
+				if (!Flatten(temp, entry, oldShared))
+				{
+					logger.Warning(TC("Dropped cache entry %u with corrupt shared ranges during table update"), entry.id);
+					entryIt = entries.erase(entryIt);
+					continue;
+				}
+
 				if (isFirst)
 				{
 					primaryId = entry.id;
-
-					// Flatten first entry into temp
-					Flatten(temp, entry, oldShared);
 
 					// Update temp with new offsets
 					u64 newSize = 0;
@@ -589,8 +598,7 @@ namespace uba
 				}
 				else
 				{
-					// Flatten using old shared and rebuild it with new shared
-					Flatten(temp, entry, oldShared);
+					// Rebuild flattened inputs with new shared
 					for (auto& offset : temp)
 						if (auto o = oldToNewCasKeyOffset.Find(offset))
 							offset = *o;
@@ -602,6 +610,7 @@ namespace uba
 					entry.sharedInputCasKeyOffsetRanges.clear();
 					BuildInputsT(entry, temp, false, temp3);
 				}
+				++entryIt;
 			}
 		}
 		else
@@ -614,8 +623,10 @@ namespace uba
 			convertOffsets(sharedInputCasKeyOffsets);
 
 
-			for (auto& entry : entries)
+			for (auto entryIt = entries.begin(); entryIt != entries.end();)
 			{
+				auto& entry = *entryIt;
+
 				// Collect all inputs that are removed from the shared inputs
 
 				auto collectInputs = [&](Vector<u32>& out, u32 rangeBegin, u32 rangeEnd)
@@ -633,15 +644,30 @@ namespace uba
 				temp.clear();
 				auto& excludedOffsets = temp;
 
+				// Ranges must be ordered and inside the old shared vector. A corrupt entry is dropped rather than
+				// rebuilt with fewer input checks than intended (false hits). Its cas refs leak until expiry
+				bool corrupt = false;
 				BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
-				u32 lastEnd = 0;
+				u64 lastEnd = 0;
 				while (rangeReader.GetLeft())
 				{
-					u32 begin = u32(rangeReader.Read7BitEncoded());
-					collectInputs(excludedOffsets, lastEnd, begin);
-					lastEnd = u32(rangeReader.Read7BitEncoded());
+					u64 begin, end;
+					if (!rangeReader.TryRead7BitEncoded(begin) || begin < lastEnd || begin > oldShared.size() ||
+						!rangeReader.TryRead7BitEncoded(end) || end < begin || end > oldShared.size())
+					{
+						corrupt = true;
+						break;
+					}
+					collectInputs(excludedOffsets, u32(lastEnd), u32(begin));
+					lastEnd = end;
 				}
-				collectInputs(excludedOffsets, lastEnd, u32(oldShared.size()));
+				if (corrupt)
+				{
+					logger.Warning(TC("Dropped cache entry %u with corrupt shared ranges during table update"), entry.id);
+					entryIt = entries.erase(entryIt);
+					continue;
+				}
+				collectInputs(excludedOffsets, u32(lastEnd), u32(oldShared.size()));
 
 				if (excludedOffsets.empty() && entry.extraInputCasKeyOffsets.empty())
 				{
@@ -658,6 +684,7 @@ namespace uba
 					// Create new extras
 					convertOffsets(entry.extraInputCasKeyOffsets);
 				}
+				++entryIt;
 			}
 		}
 	}
@@ -688,6 +715,8 @@ namespace uba
 				++rangeCount;
 				u64 begin = rangeReader.Read7BitEncoded();
 				u64 end = rangeReader.Read7BitEncoded();
+				if (begin > end || end > sharedInputCasKeyOffsets.size())
+					return false;
 				BinaryReader sharedReader(sharedInputCasKeyOffsets.data(), begin, end);
 				while (sharedReader.GetLeft())
 				{
@@ -716,8 +745,12 @@ namespace uba
 		return true;
 	}
 
-	void CacheEntries::Flatten(Vector<u8>& out, const CacheEntry& entry)
+	bool CacheEntries::Flatten(Vector<u8>& out, const CacheEntry& entry)
 	{
+		u64 sharedSize = sharedInputCasKeyOffsets.size();
+		bool valid = true;
+		auto rangeValid = [&](u64 begin, u64 end) { if (begin <= end && end <= sharedSize) return true; valid = false; return false; }; // corrupt persisted range; skipped for memory safety, caller must not match against the shrunk result
+
 		u64 size = entry.extraInputCasKeyOffsets.size();
 		{
 			BinaryReader rangeReader(entry.sharedInputCasKeyOffsetRanges);
@@ -725,6 +758,8 @@ namespace uba
 			{
 				u64 begin = rangeReader.Read7BitEncoded();
 				u64 end = rangeReader.Read7BitEncoded();
+				if (!rangeValid(begin, end))
+					continue;
 				size += end - begin;
 			}
 		}
@@ -753,6 +788,8 @@ namespace uba
 		{
 			u64 begin = rangeReader.Read7BitEncoded();
 			u64 end = rangeReader.Read7BitEncoded();
+			if (!rangeValid(begin, end))
+				continue;
 			BinaryReader inputReader(sharedInputCasKeyOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 			{
@@ -763,10 +800,12 @@ namespace uba
 		}
 
 		writeExtra(~0u);
+		return valid;
 	}
 
-	void CacheEntries::Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets)
+	bool CacheEntries::Flatten(Vector<u32>& out, const CacheEntry& entry, const Vector<u8>& sharedOffsets)
 	{
+		bool valid = true;
 		out.clear();
 
 		BinaryReader extraReader(entry.extraInputCasKeyOffsets);
@@ -790,6 +829,11 @@ namespace uba
 		{
 			u64 begin = rangeReader.Read7BitEncoded();
 			u64 end = rangeReader.Read7BitEncoded();
+			if (begin > end || end > sharedOffsets.size()) // corrupt persisted range; skipped for memory safety, caller must not match against the shrunk result
+			{
+				valid = false;
+				continue;
+			}
 			BinaryReader inputReader(sharedOffsets.data(), begin, end);
 			while (inputReader.GetLeft())
 			{
@@ -800,5 +844,6 @@ namespace uba
 		}
 
 		writeExtra(~0u);
+		return valid;
 	}
 }

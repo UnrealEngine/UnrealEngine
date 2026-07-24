@@ -1857,8 +1857,8 @@ namespace uba
 	bool CacheClient::GetLocalPathAndCasKey(Bucket& bucket, const RootPaths& rootPaths, StringBufferBase& outPath, CasKey& outKey, CompactCasKeyTable& casKeyTable, CompactPathTable& pathTable, u32 offset)
 	{
 		StringBuffer<MaxPath> normalizedPath;
-		casKeyTable.GetPathAndKey(normalizedPath, outKey, pathTable, offset);
-		UBA_ASSERT(normalizedPath.count);
+		if (!casKeyTable.GetPathAndKey(normalizedPath, outKey, pathTable, offset) || !normalizedPath.count) // corrupt entry offset from server; treat as miss instead of resolving garbage
+			return false;
 
 		u32 rootIndex = normalizedPath[0] - RootPaths::RootStartByte;
 		const TString& root = rootPaths.GetRoot(rootIndex);

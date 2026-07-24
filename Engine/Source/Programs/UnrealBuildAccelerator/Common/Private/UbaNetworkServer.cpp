@@ -32,6 +32,7 @@ namespace uba
 	{
 	public:
 		Client(const Guid& uid_, u32 id_) : uid(uid_), id(id_) {}
+		~Client() { delete[] disconnectReason.load(); }
 		Guid uid;
 		u32 id;
 		u32 queuedConnectionCount = 0;
@@ -41,8 +42,18 @@ namespace uba
 		Atomic<u32> peakConnectionCount = 0;
 		Atomic<u64> sendBytes = 0;
 		Atomic<u64> recvBytes = 0;
-		Atomic<const tchar*> disconnectReason = nullptr;
-		void SetDisconnectReason(const tchar* reason) { const tchar* expected = nullptr; disconnectReason.compare_exchange_strong(expected, reason); }
+		Atomic<const tchar*> disconnectReason = nullptr; // owned copy (freed in dtor); first reason wins
+		void SetDisconnectReason(const tchar* reason)
+		{
+			if (disconnectReason.load())
+				return;
+			u64 len = TStrlen(reason);
+			tchar* copy = new tchar[len + 1];
+			memcpy(copy, reason, (len + 1) * sizeof(tchar));
+			const tchar* expected = nullptr;
+			if (!disconnectReason.compare_exchange_strong(expected, copy))
+				delete[] copy;
+		}
 	};
 
 	struct NetworkServer::WorkerContext
@@ -1281,7 +1292,8 @@ namespace uba
 		out.recv += c.recvBytes;
 		out.connectionCount += c.connectionCount;
 		out.peakConnectionCount += c.peakConnectionCount;
-		out.disconnectReason = c.disconnectReason;
+		if (const tchar* reason = c.disconnectReason.load())
+			out.disconnectReason = reason; // copied under m_clientsLock; the client owns the allocation and can be destroyed after the lock is released
 		if (!includeTcpInfo)
 			return;
 		lock.Leave();

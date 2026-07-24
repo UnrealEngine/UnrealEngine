@@ -245,7 +245,7 @@ namespace uba
 		u64 recvBytes = 0;
 		u32 peakConnections = 0;
 		TString hint;
-		const tchar* reason = nullptr; // static string; why the server dropped the client (empty = client closed normally)
+		TString reason; // why the server dropped the client (empty = client closed normally)
 		TcpSocketInfo tcpInfo; // last tcp sample before disconnect (mss/retrans/timestamps etc)
 	};
 
@@ -875,7 +875,7 @@ namespace uba
 		{
 			u64 begin = rangeReader.Read7BitEncoded();
 			u64 end = rangeReader.Read7BitEncoded();
-			if (end > cacheEntries.sharedInputCasKeyOffsets.size()) // entry's ranges don't match the shared offsets it was built against; drop instead of reading out of bounds
+			if (begin > end || end > cacheEntries.sharedInputCasKeyOffsets.size()) // entry's ranges don't match the shared offsets it was built against; drop instead of reading out of bounds
 			{
 				m_logger.Error(TC("Client %u cache entry dropped because its shared input offsets are out of range (%llu > %llu)"), clientId, (unsigned long long)end, (unsigned long long)cacheEntries.sharedInputCasKeyOffsets.size());
 				Vector<CasKey> zeroRefKeys;
@@ -1398,6 +1398,8 @@ namespace uba
 				u64 collectUsedCasKeysStart = GetTime();
 
 				// Collect all caskeys that are used by cache entries.
+				u32 casKeyTableSize = bucket.m_casKeyTable.GetSize();
+				u64 corruptCasKeyOffsets = 0;
 				for (auto& kv2 : bucket.m_cacheEntryLookup)
 				{
 					auto collectUsedCasKeyOffsets = [&](const Vector<u8>& offsets)
@@ -1406,6 +1408,11 @@ namespace uba
 							while (reader2.GetLeft())
 							{
 								u32 offset = u32(reader2.Read7BitEncoded());
+								if (offset + 1 + sizeof(CasKey) > casKeyTableSize) // corrupt persisted offset; Set outside the BitArray is a wild write
+								{
+									++corruptCasKeyOffsets;
+									continue;
+								}
 								usedCasKeyOffsets.Set(offset);
 							}
 						};
@@ -1415,8 +1422,11 @@ namespace uba
 					{
 						collectUsedCasKeyOffsets(entry.extraInputCasKeyOffsets);
 						collectUsedCasKeyOffsets(entry.outputCasKeyOffsets);
+						collectUsedCasKeyOffsets(entry.inputCasRefs); // subset of shared/extra by construction, but collect them so a ref'ed caskey can never be dropped from the table
 					}
 				}
+				if (corruptCasKeyOffsets)
+					m_logger.Warning(TC("Bucket %u compaction found %llu corrupt caskey offsets in cache entries"), bucket.index, (unsigned long long)corruptCasKeyOffsets);
 				u64 usedCasKeyOffsetsCount = usedCasKeyOffsets.CountSetBits();
 
 				m_logger.Detail(TC("    Bucket %u Collected %s used caskeys. (%s)"), bucket.index, CountToText(usedCasKeyOffsetsCount).str, TimeToText(GetTime() - collectUsedCasKeysStart).str);
@@ -1424,16 +1434,25 @@ namespace uba
 				u64 recreatePathTableStart = GetTime();
 
 				// Traverse all caskeys in caskey table and figure out which ones we can delete
+				u32 oldPathTableSize = bucket.m_pathTable.GetSize();
 				BitArray usedPathOffsets;
-				usedPathOffsets.Init(memoryBlock, bucket.m_pathTable.GetSize(), TC("UsedPathOffsets"));
+				usedPathOffsets.Init(memoryBlock, oldPathTableSize, TC("UsedPathOffsets"));
 
+				u64 corruptPathOffsets = 0;
 				BinaryReader casKeyTableReader(bucket.m_casKeyTable.GetMemory(), 0, bucket.m_casKeyTable.GetSize());
 				usedCasKeyOffsets.Traverse([&](u32 casKeyOffset)
 					{
 						casKeyTableReader.SetPosition(casKeyOffset);
 						u32 pathOffset = u32(casKeyTableReader.Read7BitEncoded());
+						if (pathOffset >= oldPathTableSize) // in-range but misaligned caskey offset decodes garbage; Set outside the BitArray is a wild write
+						{
+							++corruptPathOffsets;
+							return;
+						}
 						usedPathOffsets.Set(pathOffset);
 					});
+				if (corruptPathOffsets)
+					m_logger.Warning(TC("Bucket %u compaction found %llu misaligned caskey offsets (path offset outside table)"), bucket.index, (unsigned long long)corruptPathOffsets);
 
 				// Build new path table based on used offsets
 				HashMap2<u32, u32> oldToNewPathOffset;
@@ -1473,7 +1492,9 @@ namespace uba
 						u32 oldPathOffset = u32(reader2.Read7BitEncoded());
 						CasKey casKey = reader2.ReadCasKey();
 						u32 newPathOffset = oldPathOffset;
-						if (auto value = oldToNewPathOffset.Find(oldPathOffset))
+						if (oldPathOffset >= oldPathTableSize) // matching misaligned offset skipped above; root offset keeps the new table memory-safe until the scrub drops the entry
+							newPathOffset = 0;
+						else if (auto value = oldToNewPathOffset.Find(oldPathOffset))
 							newPathOffset = *value;
 						u32 newCasKeyOffset = newCasKeyTable.AddNoLock(casKey, newPathOffset);
 						if (casKeyOffset != newCasKeyOffset)
@@ -1747,8 +1768,11 @@ namespace uba
 					sweepCandidates.push_back({distance, &bucket});
 					continue;
 				}
-				// Overflowing bucket that never reaches zero clients would starve; kick its clients so maintenance can run
-				if (m_bucketCasTableMaxSize && bucket.m_casKeyTable.GetSize() >= m_bucketCasTableMaxSize)
+				// Growing past the soft max (m_bucketCasTableMaxSize) is fine while clients are connected - maintenance
+				// shrinks the table by reducing expiration. But a busy bucket never gets the idle moment compaction needs,
+				// so when a table nears its hard limit (where further growth fails) kick the clients to force one
+				auto nearHardLimit = [](u64 size, u64 hardLimit) { return size >= hardLimit - hardLimit / 8; };
+				if (m_bucketCasTableMaxSize && (nearHardLimit(bucket.m_casKeyTable.GetSize(), CasKeyTableMaxSize) || nearHardLimit(bucket.m_pathTable.GetSize(), PathTableMaxSize)))
 				{
 					Vector<u32> toDisconnect;
 					{
@@ -3370,9 +3394,9 @@ namespace uba
 			AppendJson(out, ",\"storeCount\":%llu,\"fetchCount\":%llu,\"hitCount\":%llu,\"readonly\":%s",
 				(unsigned long long)connection.storeEntryCount, (unsigned long long)connection.fetchEntryCount, (unsigned long long)connection.fetchEntryHitCount, connection.readonly ? "true" : "false");
 			char reasonUtf8[128] = { 0 };
-			if (clientStats.disconnectReason)
+			if (!clientStats.disconnectReason.empty())
 			{
-				StringBuffer<128> reasonBuf(clientStats.disconnectReason);
+				StringBuffer<128> reasonBuf(clientStats.disconnectReason.c_str());
 				if (!reasonBuf.Parse(reasonUtf8, sizeof(reasonUtf8)))
 					reasonUtf8[0] = 0;
 			}
@@ -3407,9 +3431,9 @@ namespace uba
 			AppendJson(out, ",\"storeCount\":%llu,\"fetchCount\":%llu,\"hitCount\":%llu,\"readonly\":%s",
 				(unsigned long long)history.storeEntryCount, (unsigned long long)history.fetchEntryCount, (unsigned long long)history.fetchEntryHitCount, history.readonly ? "true" : "false");
 			char reasonUtf8[128] = { 0 };
-			if (history.reason)
+			if (!history.reason.empty())
 			{
-				StringBuffer<128> reasonBuf(history.reason);
+				StringBuffer<128> reasonBuf(history.reason.c_str());
 				if (!reasonBuf.Parse(reasonUtf8, sizeof(reasonUtf8)))
 					reasonUtf8[0] = 0;
 			}
@@ -3717,7 +3741,7 @@ namespace uba
 				auto eraseMatching = [&]()
 					{
 						Vector<CasKey> zeroRefKeys;
-						ReleaseCacheEntryRefs(bucket, *matchingEntry, zeroRefKeys);
+						ReleaseCacheEntryRefs(bucket, *matchingEntry, zeroRefKeys, bucket.m_casKeyTable.GetSize());
 						QueueCasDrops(zeroRefKeys);
 						cacheEntries.entries.erase(matchingEntry);
 						shouldOverwrite = true;
@@ -3911,7 +3935,9 @@ namespace uba
 			return true;
 		if (haveSize == size && !size)
 			return true; // fresh bucket; nothing to send but nothing corrupt either
-		m_server.SetClientDisconnectReason(clientId, TC("Fetched table offsets outside server table"));
+		StringBuffer<256> reason;
+		reason.Appendf(TC("Fetched %s table offsets outside server table (%u/%u) in bucket %u"), tableName, haveSize, size, bucket.index);
+		m_server.SetClientDisconnectReason(clientId, reason.data);
 		return m_logger.Warning(TC("Client %u requested %s table data past end (%u/%u) in bucket %u. Corrupt cache entry reference; disconnecting client"), clientId, tableName, haveSize, size, bucket.index);
 	}
 

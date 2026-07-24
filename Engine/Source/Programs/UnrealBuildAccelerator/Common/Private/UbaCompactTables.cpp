@@ -63,8 +63,9 @@ namespace uba
 
 		if (true)//m_version < 3)
 		{
-			StringBuffer<> temp;
-			table.GetString(temp, offset);
+			StringBuffer<MaxPath> temp;
+			if (!table.GetString(temp, offset))
+				return 0; // corrupt offset; root offset keeps the caller memory-safe and the entry is dropped by the next scrub
 
 			const tchar* stringKeyString = temp.data;
 			StringBuffer<MaxPath> tempStringKeyStr;
@@ -412,69 +413,86 @@ namespace uba
 
 	bool CompactPathTable::GetString(StringBufferBase& out, u64 offset) const
 	{
-		#if UBA_DEBUG
-		{
-			SCOPED_FUTEX_READ(const_cast<CompactPathTable*>(this)->m_lock, lock)
-			UBA_ASSERTF(offset < m_pathTableMem.writtenSize, TC("Reading path key from offset %llu which is out of bounds (Max %llu)"), offset, m_pathTableMem.writtenSize);
-		}
-		#endif
+		// Offsets can come from corrupt persisted cache entries (misaligned-but-in-range); every read is
+		// bounds-checked and failure returns false instead of resolving garbage
 
 		u32 offsets[MaxSegments];
 		bool separators[MaxSegments];
 		u32 offsetCount = 0;
 
-		BinaryReader reader(m_pathTableMem.memory, offset, m_pathTableMem.writtenSize);
+		u64 memorySize = m_pathTableMem.writtenSize;
+		if (offset >= memorySize)
+			return false;
+
+		BinaryReader reader(m_pathTableMem.memory, offset, memorySize);
 
 		if (m_version >= 3)
 		{
 			offsetCount = 1;
+			u64 parentRelativeOffset;
 			while (true)
 			{
-				UBA_ASSERT(offsetCount < sizeof_array(offsets));
+				if (offsetCount == (MaxSegments-1))
+					return false;
 				reader.SetPosition(offset);
-				u64 parentRelativeOffset = reader.Read7BitEncoded();
+				if (!reader.TryRead7BitEncoded(parentRelativeOffset))
+					return false;
 				offsets[offsetCount-1] = u32(reader.GetPosition());
 				separators[offsetCount] = parentRelativeOffset & 1;
 				parentRelativeOffset >>= 1;
-				if (parentRelativeOffset == offset || offsetCount == (MaxSegments-1))
+				if (parentRelativeOffset >= offset)
 					break;
 				offset -= parentRelativeOffset;
 				++offsetCount;
 			}
+			if (parentRelativeOffset != offset)
+				return false;
 		}
 		else
 		{
 			while (offset && offsetCount < (MaxSegments-1))
 			{
 				++offsetCount;
-				UBA_ASSERT(offsetCount < sizeof_array(offsets));
+				u64 prevOffset = offset;
 				reader.SetPosition(offset);
-				offset = (u32)reader.Read7BitEncoded();
+				u64 next;
+				if (!reader.TryRead7BitEncoded(next))
+					return false;
 				offsets[offsetCount-1] = u32(reader.GetPosition());
 				separators[offsetCount] = 0;
 				if (m_version >= 2)
 				{
-					separators[offsetCount] = offset & 1;
-					offset >>= 1;
+					separators[offsetCount] = next & 1;
+					next >>= 1;
 				}
+				if (next >= prevOffset) // parents are written before children so offsets must strictly decrease
+					return false;
+				offset = next;
 			}
+			if (offsetCount == (MaxSegments-1))
+				return false;
 		}
-		if (offsetCount == (MaxSegments-1))
-			return false;
 
 		{
 			bool isFirst = true;
 			for (u32 i=offsetCount;i; --i)
 			{
 				reader.SetPosition(offsets[i-1]);
-				u32 strOffset = u32(reader.Read7BitEncoded());
+				u64 strOffset;
+				if (!reader.TryRead7BitEncoded(strOffset))
+					return false;
 				if (strOffset != 0)
+				{
+					if (strOffset >= memorySize)
+						return false;
 					reader.SetPosition(strOffset);
+				}
 
 				if (!isFirst)
 					out.Append(separators[i] ? '.' : PathSeparator);
 				isFirst = false;
-				reader.ReadString(out);
+				if (!reader.TryReadString(out))
+					return false;
 			}
 		}
 		return true;
@@ -783,22 +801,25 @@ namespace uba
 
 	void CompactCasKeyTable::GetKey(CasKey& outKey, u64 offset) const
 	{
-		BinaryReader reader(m_casKeyTableMem.memory, offset, ~0u);
-		reader.Read7BitEncoded();
+		outKey = CasKeyZero; // returned for corrupt offsets; callers already treat CasKeyZero as invalid
+		if (offset >= m_casKeyTableMem.writtenSize)
+			return;
+		BinaryReader reader(m_casKeyTableMem.memory, offset, m_casKeyTableMem.writtenSize);
+		u64 discard;
+		if (!reader.TryRead7BitEncoded(discard) || reader.GetLeft() < sizeof(CasKey))
+			return;
 		outKey = reader.ReadCasKey();
 	}
 
 	bool CompactCasKeyTable::GetPathAndKey(StringBufferBase& outPath, CasKey& outKey, const CompactPathTable& pathTable, u64 offset) const
 	{
-		#if UBA_DEBUG
-		{
-			SCOPED_FUTEX_READ(const_cast<CompactCasKeyTable*>(this)->m_lock, lock)
-			UBA_ASSERTF(offset + sizeof(CasKey) < m_casKeyTableMem.writtenSize, TC("Reading cas key from offset %llu which is out of bounds (Max %llu)"), offset + sizeof(CasKey), m_casKeyTableMem.writtenSize);
-		}
-		#endif
-
-		BinaryReader reader(m_casKeyTableMem.memory, offset, ~0u);
-		u32 stringOffset = (u32)reader.Read7BitEncoded();
+		outKey = CasKeyZero;
+		if (offset >= m_casKeyTableMem.writtenSize)
+			return false;
+		BinaryReader reader(m_casKeyTableMem.memory, offset, m_casKeyTableMem.writtenSize);
+		u64 stringOffset;
+		if (!reader.TryRead7BitEncoded(stringOffset) || reader.GetLeft() < sizeof(CasKey))
+			return false;
 		outKey = reader.ReadCasKey();
 		return pathTable.GetString(outPath, stringOffset);
 	}
