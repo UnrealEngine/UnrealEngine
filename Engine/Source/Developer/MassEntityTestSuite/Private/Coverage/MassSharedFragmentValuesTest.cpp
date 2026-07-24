@@ -107,6 +107,67 @@ struct FSharedValues_CreateCombined : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedValues_CreateCombined, "System.Mass.Coverage.SharedFragmentValues.CreateCombined");
 
+struct FSharedValues_CreateCombinedRemovalKeepsCanonicalOrder : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FConstSharedStruct AllValues[] =
+			{
+				FConstSharedStruct::Make<FTestConstSharedFragment_Int>(10),
+				FConstSharedStruct::Make<FTestConstSharedFragment_Float>(3.14f),
+				FConstSharedStruct::Make<FTestConstSharedFragment_Instanced>(),
+			};
+		constexpr int32 NumValues = UE_ARRAY_COUNT(AllValues);
+
+		// Removal-only combine (no value modification), the path taken when a batch composition change
+		// removes const shared fragments. CreateCombined strips values with RemoveAllSwap directly on the
+		// arrays, so the result used to keep a swap-scrambled order (with bSorted still claiming sorted)
+		// and the hash cache copied from Original. Chunks keyed that way violate the canonical type order
+		// the per-archetype requirement index mapping assumes, misbinding shared fragment views.
+		// Removing each type in turn guarantees at least one iteration forces the trailing value into the
+		// removal hole regardless of the sort comparator's ordering of the test types.
+		for (int32 RemovedIndex = 0; RemovedIndex < NumValues; ++RemovedIndex)
+		{
+			FMassArchetypeSharedFragmentValues Original;
+			for (const FConstSharedStruct& Value : AllValues)
+			{
+				Original.Add(Value);
+			}
+			Original.Sort();
+
+			// Prime the hash cache so a stale copy in the combined result is observable.
+			const uint32 OriginalHash = GetTypeHash(Original);
+
+			FMassElementBitSet NewComposition;
+			FMassArchetypeSharedFragmentValues Expected;
+			for (int32 Index = 0; Index < NumValues; ++Index)
+			{
+				if (Index != RemovedIndex)
+				{
+					NewComposition.Add(AllValues[Index].GetScriptStruct());
+					Expected.Add(AllValues[Index]);
+				}
+			}
+			Expected.Sort();
+
+			const FMassArchetypeSharedFragmentValues Combined = FMassArchetypeSharedFragmentValues::CreateCombined(
+				Original, NewComposition, /*SharedFragmentValuesModification*/nullptr);
+
+			AITEST_EQUAL("Combined const shared count", Combined.GetConstSharedFragments().Num(), Expected.GetConstSharedFragments().Num());
+			for (int32 Index = 0; Index < Expected.GetConstSharedFragments().Num(); ++Index)
+			{
+				AITEST_TRUE("Combined value types follow the canonical sorted order"
+					, Combined.GetConstSharedFragments()[Index].GetScriptStruct() == Expected.GetConstSharedFragments()[Index].GetScriptStruct());
+			}
+			AITEST_EQUAL("Combined hash matches an equivalent freshly-built value set", GetTypeHash(Combined), GetTypeHash(Expected));
+			AITEST_TRUE("Combined hash is not the stale cached hash of the pre-removal Original", GetTypeHash(Combined) != OriginalHash);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_CreateCombinedRemovalKeepsCanonicalOrder, "System.Mass.Coverage.SharedFragmentValues.CreateCombinedRemovalKeepsCanonicalOrder");
+
 } // UE::Mass::Test::Coverage
 
 UE_ENABLE_OPTIMIZATION_SHIP
