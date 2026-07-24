@@ -6,6 +6,7 @@
 #include "GameFramework/InputSettings.h"
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/WorldSettings.h"
+#include "Logging/LogSuppressionInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigContext.h"
@@ -32,6 +33,34 @@ namespace UE::EnhancedInput::Tests
 		// first query. Inject it via command line so even the initial stubbed, fileless config init
 		// sees it.
 		FCommandLine::Append(TEXT(" -ini:Engine:[Core.System]:CanUseUnversionedPropertySerialization=True"));
+
+		// The UMG/Slate style set canary-checks for its texture/font assets (e.g. Checkerboard.png) and,
+		// finding none under the platform file stub, deliberately builds an empty style set and falls
+		// back to safe defaults - logging a benign cascade of "asset not detected" / missing-style
+		// warnings as it does so (this same cascade appears in a normal cooked FortniteGame boot). There
+		// is no missing content to genuinely "fix" here: the empty-style path is the engine's intended
+		// behavior for a contentless boot, so drop just these two Slate categories to Error to keep the
+		// expected noise out of the test output while genuine errors still surface (mirrors the -LogCmds
+		// approach used by AutoRTFMTests and MassTests).
+		//
+		// Every other boot-time warning category is handled at the source rather than suppressed here:
+		//   - Missing engine content (LogStreamingMissing / LogUObjectGlobals): the LLT harness registers
+		//     the engine default assets as known-missing before engine modules load
+		//     (CoreUObjectUtilities.cpp::LoadUObjectModule), and both the async loader (AsyncLoading2.cpp)
+		//     and StaticLoadObject (UObjectGlobals.cpp) now consult that set, so the loads stay quiet.
+		//   - Missing audio config (LogAudio): the harness seeds the [Audio] section into the (otherwise
+		//     empty, stubbed) config before the audio device manager pre-initializes on IniSystemReady
+		//     (Initialization.cpp::PreInitPreStartup), so it reads valid config instead of warning.
+		// None of those need a log filter masking a genuine error.
+		FCommandLine::Append(TEXT(" -LogCmds=\"LogSlate Error, LogSlateStyle Error\""));
+
+		// The harness already parsed the command line for log suppression before invoking this
+		// delegate (FTestRunner::GlobalSetup runs ProcessConfigAndCommandLine ahead of the global
+		// setup callback), so the -LogCmds appended above would otherwise be ignored. Re-process it
+		// here, still before InitAll: the overrides are recorded in BootAssociations and applied to
+		// the warning-emitting categories (LogAudio, LogSlate, ...) as they register during module
+		// loading inside InitAll.
+		FLogSuppressionInterface::Get().ProcessConfigAndCommandLine();
 
 		InitAll(/*bAllowLogging*/ false, /*bMultithreaded*/ false);
 
