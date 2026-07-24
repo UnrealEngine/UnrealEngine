@@ -261,10 +261,6 @@ public:
 	UE_API UMaterialInterface* GetMaterialInterface();
 	UE_API void InitializeMID();
 
-	// Remove when we have stable networking for creative device subobjects FORT-814745
-	void ForceDynamicNameForNetworking() { bForceDynamicNameForNetworking = true; }
-	UE_API static bool AllowStableNameForNetworking();
-
 	/** Materials are replicated autnomously when Verse.Assets.RootObjectReplication is true */
 	UE_API static bool IsRootObjectReplicationEnabled();
 	
@@ -293,8 +289,6 @@ private:
 	TMap<FName, TWeakObjectPtr<material>> NestedMaterialLinks;
 
 	TObjectPtr<UVerseMaterialInstanceDynamic> MID;
-
-	bool bForceDynamicNameForNetworking = false;
 
 #if WITH_EDITOR
 	static FDelegateHandle ObjectsReInstantiatedHandle;

@@ -86,9 +86,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetTypes)
 
-bool CVar_VerseMaterial_AllowStableNameForNetworking = false;
-static FAutoConsoleVariableRef CVarVerseMaterial_AllowStableNameForNetworking(TEXT("Verse.Material.AllowStableNameForNetworking"), CVar_VerseMaterial_AllowStableNameForNetworking, TEXT(""), ECVF_Default);
-
 bool CVar_VerseMaterial_ReCheckForWorldOnLevelAdded = true;
 static FAutoConsoleVariableRef CVarVerseMaterial_ReCheckForWorldOnLevelAdded(TEXT("Verse.Material.ReCheckForWorldOnLevelAdded"), CVar_VerseMaterial_ReCheckForWorldOnLevelAdded, TEXT(""), ECVF_Default);
 
@@ -761,11 +758,8 @@ void verse::material::PostSetAssetPath()
 
 void verse::material::RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Context, UE::Net::EFragmentRegistrationFlags RegistrationFlags)
 {
-	if (!AllowStableNameForNetworking())
-	{
-		// If we are forcing all materials to be net dynamic we need to use the CDO as net default state because archetypes are not used for net initializing subobjects
-		RegistrationFlags |= UE::Net::EFragmentRegistrationFlags::InitializeDefaultStateFromClassDefaults;
-	}
+	// Materials are net dynamic so we need to use the CDO as net default state because archetypes are not used for net initializing subobjects
+	RegistrationFlags |= UE::Net::EFragmentRegistrationFlags::InitializeDefaultStateFromClassDefaults;
 
 	UE::Net::FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(this, Context, RegistrationFlags);
 }
@@ -867,11 +861,6 @@ void verse::material::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(NestedMaterialLinks.GetAllocatedSize());
 }
 
-bool verse::material::AllowStableNameForNetworking()
-{
-	return CVar_VerseMaterial_AllowStableNameForNetworking;
-}
-
 bool verse::material::IsNameStableForNetworking() const
 {
 	if (IsTemplate())
@@ -879,15 +868,8 @@ bool verse::material::IsNameStableForNetworking() const
 		return true;
 	}
 
-	if (AllowStableNameForNetworking())
-	{
-		if (bForceDynamicNameForNetworking)
-		{
-			return false;
-		}
-	}
 	//TODO: Comment why this is required...
-	else if (MID)
+	if (MID)
 	{
 		return false;
 	}
