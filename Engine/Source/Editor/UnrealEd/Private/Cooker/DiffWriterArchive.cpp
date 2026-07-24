@@ -684,12 +684,19 @@ void FDiffOutputRecorder::RecordHeaderSizeMismatch( const TCHAR* Filename, int64
 		Filename, FirstHeaderSize, SecondHeaderSize));
 }
 
-void FDiffOutputRecorder::RecordUndiagnosedHeaderDifference( const TCHAR* Filename )
+void FDiffOutputRecorder::RecordUndiagnosedHeaderDifference( const TCHAR* Filename, int64 FirstDiffOffset,
+	int64 FirstHeaderSize, int64 SecondHeaderSize)
 {
+	FString OffsetInfo;
+	if (FirstDiffOffset != -1)
+	{
+		OffsetInfo = FString::Printf(
+			TEXT(" The first different byte occurs at offset=%" INT64_FMT ". FirstHeaderSize=%" INT64_FMT ", SecondHeaderSize=%" INT64_FMT "."),
+			FirstDiffOffset, FirstHeaderSize, SecondHeaderSize);
+	}
 	MessageCallback(ELogVerbosity::Warning, FString::Printf(
-		TEXT("%s: headers are different, but DumpPackageHeaderDiffs does not yet implement describing the difference."),
-		Filename
-		));
+		TEXT("%s: headers are different, but DumpPackageHeaderDiffs does not yet implement describing the difference.%s"),
+		Filename, *OffsetInfo));
 
 	if (DetailRecorder != nullptr)
 	{
@@ -1048,7 +1055,9 @@ void FAccumulator::OnSecondSaveComplete(int64 InHeaderSize)
 		DumpPackageHeaderDiffs(FirstSaveHeader, SecondSaveHeader, MaxDiffsToLog);
 		if (NumHeaderDiffMessages == 0)
 		{
-			HeaderDiffOutputRecorder->RecordUndiagnosedHeaderDifference(*Filename);
+			int64 FirstDiffLocalOffset = -1;
+			HeaderDiffOutputRecorder->RecordUndiagnosedHeaderDifference(*Filename, FirstDiffLocalOffset,
+				HeaderSize, InHeaderSize);
 		}
 	}
 
@@ -1185,7 +1194,7 @@ bool ShouldDumpPropertyValueState(FProperty* Prop)
 void FAccumulator::CompareWithPreviousForSection(const FPackageData& SourcePackage, const FPackageData& DestPackage,
 	FPackageHeaderData& SourceHeader, FPackageHeaderData& DestHeader,
 	const TCHAR* CallstackCutoffText, int32& InOutDiffsLogged, TMap<FName, FArchiveDiffStats>& OutStats,
-	const FString& SectionFilename)
+	const FString& SectionFilename, int64& OutFirstDiffLocalOffset)
 {
 	FCallstacks& Callstacks = this->LinkerCallstacks;
 	const int64 SourceSize = SourcePackage.Size - SourcePackage.StartOffset;
@@ -1199,6 +1208,7 @@ void FAccumulator::CompareWithPreviousForSection(const FPackageData& SourcePacka
 	int64 NumDiffsForLogStatLocal = 0;
 	int64 NumDiffsLoggedLocal = 0;
 	int64 FirstUnreportedDiffIndex = -1;
+	OutFirstDiffLocalOffset = -1;
 
     // When we discover the first byte difference within a serialize call, we record the offset of the
     // end of the serialize call so we can record what range of bytes within the serialize call was
@@ -1246,6 +1256,10 @@ void FAccumulator::CompareWithPreviousForSection(const FPackageData& SourcePacka
 		if (SourceByte == DestByte)
 		{
 			continue;
+		}
+		if (OutFirstDiffLocalOffset == -1)
+		{
+			OutFirstDiffLocalOffset = LocalOffset;
 		}
 		ActiveDiffLocalOffset = LocalOffset;
 
@@ -1418,6 +1432,10 @@ void FAccumulator::CompareWithPreviousForSection(const FPackageData& SourcePacka
 		OutStats.FindOrAdd(AssetClass).DiffSize += SizeDiff;
 		OutStats.FindOrAdd(AssetClass).NumDiffs++;
 		InOutDiffsLogged++;
+		if (OutFirstDiffLocalOffset == -1)
+		{
+			OutFirstDiffLocalOffset = FMath::Min(SourceSize, DestSize);
+		}
 	}
 
 	if (MaxDiffsToLog >= 0 && NumDiffsForLogStatLocal > NumDiffsLoggedLocal)
@@ -1487,14 +1505,16 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 		PackageHeaderFormat, Globals, HeaderDiffOutputRecorder);
 
 	DiffOutputRecorder->BeginSection(*Filename, EDiffWriterSectionType::Header, SourceHeaderSegment, DestHeaderSegment);
+	int64 FirstDiffLocalOffset = -1;
 	CompareWithPreviousForSection(SourceHeaderSegment, DestHeaderSegment, SourceHeader, DestHeader,
-		CallstackCutoffText, NumLoggedDiffs, OutStats, Filename);
+		CallstackCutoffText, NumLoggedDiffs, OutStats, Filename, FirstDiffLocalOffset);
 	if (HeaderSize > 0 && OutStats.FindOrAdd(AssetClass).NumDiffs > 0)
 	{
 		DumpPackageHeaderDiffs(SourceHeader, DestHeader, MaxDiffsToLog);
 		if (NumHeaderDiffMessages == 0)
 		{
-			DiffOutputRecorder->RecordUndiagnosedHeaderDifference(*Filename);
+			DiffOutputRecorder->RecordUndiagnosedHeaderDifference(*Filename, FirstDiffLocalOffset,
+				SourceHeaderSegment.Size, DestHeaderSegment.Size);
 		}
 	}
 	DiffOutputRecorder->EndSection();
@@ -1521,7 +1541,7 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 	
 	DiffOutputRecorder->BeginSection(*ExportsFilename, EDiffWriterSectionType::Exports, SourcePackageExports, DestPackageExports);
 	CompareWithPreviousForSection(SourcePackageExports, DestPackageExports, SourceHeader, DestHeader,
-		CallstackCutoffText, NumLoggedDiffs, OutStats, ExportsFilename);
+		CallstackCutoffText, NumLoggedDiffs, OutStats, ExportsFilename, FirstDiffLocalOffset);
 	DiffOutputRecorder->EndSection();
 
 
@@ -1532,7 +1552,7 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 		DiffOutputRecorder->RecordDeterminismDiagnostics(DeterminismLines);
 	}
 
-	// Optionally save out any differences we detected.
+	// Optionally save out the packages with the detected difference.
 	const FArchiveDiffStats& Stats = OutStats.FindOrAdd(AssetClass);
 	if (Stats.NumDiffs > 0)
 	{
@@ -1553,7 +1573,7 @@ void FAccumulator::CompareWithPrevious(const TCHAR* CallstackCutoffText, TMap<FN
 			}
 		} DiffOutputSettings;
 
-		// Only save out the differences if we have a -diffoutputdir set.
+		// Only save out the packages if we have a -diffoutputdir set.
 		if (!DiffOutputSettings.DiffOutputDir.IsEmpty())
 		{
 			FString OutputFilename = FPaths::ConvertRelativePathToFull(Filename);
@@ -2215,6 +2235,29 @@ void DumpPackageHeaderDiffs_ZenPackage(FPackageHeaderData& SourceHeaderData,
 				},
 				*AssetFilename, TEXT("DependencyBundles"), MaxDiffsToLog, *SourceHeader.GetDiffOutputRecorder());
 		}
+	}
+
+	if (!SourceHeader.IsBulkDataMapIdentical(DestHeader))
+	{
+		DumpOrderedArrayDifferences(SourceZenHeader.BulkDataMap.Num(), DestZenHeader.BulkDataMap.Num(),
+			[&SourceZenHeader, &DestZenHeader](int32 Index)
+			{
+				int32 Diff = FMemory::Memcmp(&SourceZenHeader.BulkDataMap[Index], &DestZenHeader.BulkDataMap[Index], sizeof(FBulkDataMapEntry));
+				return Diff == 0;
+			},
+			[&SourceZenHeader](int32 Index)
+			{
+				return FDiffWriterZenHeader::ConvertBulkDataEntryToText(SourceZenHeader.BulkDataMap[Index]);
+			},
+			[&DestZenHeader](int32 Index)
+			{
+				return FDiffWriterZenHeader::ConvertBulkDataEntryToText(DestZenHeader.BulkDataMap[Index]);
+			},
+			[&SourceHeader](ELogVerbosity::Type Verbosity, FString Message)
+			{
+				SourceHeader.LogMessage(Verbosity, Message);
+			},
+			*AssetFilename, TEXT("BulkDataMap"), MaxDiffsToLog, *SourceHeader.GetDiffOutputRecorder());
 	}
 }
 

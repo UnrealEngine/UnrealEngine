@@ -476,6 +476,43 @@ FString FDiffWriterZenHeader::ConvertDependencyBundleToText(int32 Index)
 	return FString(Result);
 }
 
+bool FDiffWriterZenHeader::IsBulkDataMapIdentical(FDiffWriterZenHeader& DestContext)
+{
+	int32 Num = PackageHeader.BulkDataMap.Num();
+	if (Num != DestContext.PackageHeader.BulkDataMap.Num())
+	{
+		return false;
+	}
+
+	for (int32 Index = 0; Index < Num; ++Index)
+	{
+		const FBulkDataMapEntry& Source = PackageHeader.BulkDataMap[Index];
+		const FBulkDataMapEntry& Dest = DestContext.PackageHeader.BulkDataMap[Index];
+		int32 DiffValue = FMemory::Memcmp(&Source, &Dest, sizeof(FBulkDataMapEntry));
+		if (DiffValue != 0)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+FString FDiffWriterZenHeader::ConvertBulkDataEntryToText(const FBulkDataMapEntry& Entry)
+{
+	return FString::Printf(TEXT("{ SerialOffset: %" INT64_FMT ", ")
+		TEXT("DuplicateSerialOffset: %" INT64_FMT ", ")
+		TEXT("SerialSize: %" INT64_FMT ", ")
+		TEXT("Flags: %u, ")
+		TEXT("CookedIndex: %u, ")
+		TEXT("Pad: [%x, %x, %x]"),
+		Entry.SerialOffset,
+		Entry.DuplicateSerialOffset,
+		Entry.SerialSize,
+		Entry.Flags,
+		(uint32)Entry.CookedIndex.GetValue(),
+		Entry.Pad[0], Entry.Pad[1], Entry.Pad[2]);
+}
+
 void FDiffWriterZenHeader::LogMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
 	DiffOutputRecorder->GetMessageCallback()(Verbosity, Message);

@@ -311,7 +311,8 @@ public:
 	void EndPackage(const TCHAR* Filename, const FPackageData& SourcePackage, const FPackageData& DestPackage, const TCHAR* ClassName);
 
 	void RecordHeaderSizeMismatch(const TCHAR* Filename, int64 FirstHeaderSize, int64 SecondHeaderSize);
-	void RecordUndiagnosedHeaderDifference(const TCHAR* Filename);
+	void RecordUndiagnosedHeaderDifference(const TCHAR* Filename, int64 FirstDiffOffset, int64 FirstHeaderSize,
+		int64 SecondHeaderSize);
 	void RecordTableDifferences(const TCHAR* Filename, const TCHAR* ItemName, int32 SourceTableNum, int32 DestTableNum, 
 		const TCHAR* HumanReadableString);
 	void RecordTableDifferences(const TCHAR* Filename, const TCHAR* ItemName, const TCHAR* HumanReadableString);
@@ -397,8 +398,8 @@ private:
 	/** Compares two packages and logs the differences and calltacks. */
 	void CompareWithPreviousForSection(const FPackageData& SourcePackage, const FPackageData& DestPackage,
 		FPackageHeaderData& SourceHeader, FPackageHeaderData& DestHeader,
-		const TCHAR* CallstackCutoffText, int32& InOutLoggedDiffs,TMap<FName, FArchiveDiffStats>& OutStats,
-		const FString& SectionFilename);
+		const TCHAR* CallstackCutoffText, int32& InOutLoggedDiffs, TMap<FName, FArchiveDiffStats>& OutStats,
+		const FString& SectionFilename, int64& OutFirstDiffLocalOffset);
 
 private:
 	FCallstacks LinkerCallstacks;
