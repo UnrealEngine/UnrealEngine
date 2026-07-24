@@ -5739,7 +5739,7 @@ void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialPa
 	TArray<UMaterial*> MaterialsToOverride;
 	GatherMaterialsToOverride(MaterialFunction, Material, OriginalMaterial, MaterialsToOverride);
 
-	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform_Checked(GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
+	EShaderPlatform ShaderPlatform = GEditor->GetEditorWorldContext().World()->GetShaderPlatform();
 	for (int32 MaterialIndex = 0; MaterialIndex < MaterialsToOverride.Num(); MaterialIndex++)
 	{
 		UMaterial* CurrentMaterial = MaterialsToOverride[MaterialIndex];
@@ -5769,7 +5769,7 @@ void FMaterialEditor::ClearNumericParameterDefaultOnDependentMaterials(EMaterial
 	TArray<UMaterial*> MaterialsToOverride;
 	GatherMaterialsToOverride(MaterialFunction, Material, OriginalMaterial, MaterialsToOverride);
 
-	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform_Checked(GEditor->GetEditorWorldContext().World()->GetFeatureLevel());
+	EShaderPlatform ShaderPlatform = GEditor->GetEditorWorldContext().World()->GetShaderPlatform();
 	for (int32 MaterialIndex = 0; MaterialIndex < MaterialsToOverride.Num(); MaterialIndex++)
 	{
 		UMaterial* CurrentMaterial = MaterialsToOverride[MaterialIndex];

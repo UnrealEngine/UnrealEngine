@@ -58,6 +58,9 @@ typedef TSet<class UObject*> FGraphPanelSelectionSet;
 class FMatExpressionPreview : public FEditorMaterialResourceBase, public FMaterialRenderProxy
 {
 public:
+	// FMaterial and FRenderResource both expose GetShaderPlatform(); this proxy's platform is the material's.
+	using FMaterial::GetShaderPlatform;
+
 	FMatExpressionPreview();
 	FMatExpressionPreview(UMaterialExpression* InExpression, int32 InOutputIndex = INDEX_NONE);
 

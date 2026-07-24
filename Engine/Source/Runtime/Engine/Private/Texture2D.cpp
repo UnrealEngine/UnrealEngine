@@ -1578,8 +1578,8 @@ FVirtualTexture2DResource::FVirtualTexture2DResource()
 {
 	//NOTE: Empty constructor for use with media textures (which do not derive from UTexture2D).
 
-	// Initialize this resource FeatureLevel, so it gets re-created on FeatureLevel changes
-	SetFeatureLevel(GMaxRHIFeatureLevel);
+	// Initialize the shader platform so the resource is re-created on preview platform changes.
+	SetShaderPlatform(GMaxRHIShaderPlatform);
 
 	VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 }
@@ -1624,8 +1624,8 @@ FVirtualTexture2DResource::FVirtualTexture2DResource(const UTexture2D* InOwner, 
 	const uint32 MaxMip = FMath::CeilLogTwo(SizeInTiles);
 	FirstMipToUse = FMath::Min((int32)MaxMip, InFirstMipToUse);
 
-	// Initialize this resource FeatureLevel, so it gets re-created on FeatureLevel changes
-	SetFeatureLevel(GMaxRHIFeatureLevel);
+	// Initialize the shader platform so the resource is re-created on preview platform changes.
+	SetShaderPlatform(GMaxRHIShaderPlatform);
 }
 
 FVirtualTexture2DResource::~FVirtualTexture2DResource()

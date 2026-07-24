@@ -206,7 +206,7 @@ bool FLightmapRenderState::DoesTileHaveValidCPUData(FTileVirtualCoordinates Coor
 	return RetrieveTileState(Coords).CPURevision == CurrentRevision;
 }
 
-void CreateLightmapPreviewVirtualTexture(FLightmapRenderStateRef LightmapRenderState, ERHIFeatureLevel::Type FeatureLevel, FLightmapRenderer* LightmapRenderer)
+void CreateLightmapPreviewVirtualTexture(FLightmapRenderStateRef LightmapRenderState, EShaderPlatform ShaderPlatform, FLightmapRenderer* LightmapRenderer)
 {
 	LightmapRenderState->LightmapPreviewVirtualTexture = new FLightmapPreviewVirtualTexture(LightmapRenderState, LightmapRenderer);
 	LightmapRenderState->ResourceCluster->AllocatedVT = LightmapRenderState->LightmapPreviewVirtualTexture->AllocatedVT;
@@ -229,7 +229,7 @@ void CreateLightmapPreviewVirtualTexture(FLightmapRenderStateRef LightmapRenderS
 		}
 	}
 				
-	LightmapRenderState->ResourceCluster->SetFeatureLevelAndInitialize(FeatureLevel);
+	LightmapRenderState->ResourceCluster->SetShaderPlatformAndInitialize(ShaderPlatform);
 	LightmapRenderState->SetResourceCluster(nullptr);
 }
 

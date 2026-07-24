@@ -539,7 +539,7 @@ static void UpdateSceneCaptureContent_RenderThread(
 
 	if (bGenerateMips)
 	{
-		FGenerateMips::Execute(GraphBuilder, SceneRenderer->FeatureLevel, OutputTexture, GenerateMipsParams);
+		FGenerateMips::Execute(GraphBuilder, SceneRenderer->ShaderPlatform, OutputTexture, GenerateMipsParams);
 	}
 }
 
@@ -2135,7 +2135,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 						if (CVarDiffuseIrradianceReference.GetValueOnRenderThread())
 						{
 							// Uses exhaustive convolution to 8x8 cube map mips and below
-							ComputeDiffuseIrradianceReference(GraphBuilder, Inputs.Renderer->FeatureLevel, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, OutputTexture);
+							ComputeDiffuseIrradianceReference(GraphBuilder, Inputs.Renderer->ShaderPlatform, Inputs.Renderer->Views[0].ShaderMap, OutputTexture, OutputTexture);
 						}
 						else
 						{

@@ -72,7 +72,7 @@ void UApertureSamplingRenderer::SetupRenderTargets(const FApertureSamplingConfig
 	// Initialize scene view state for temporal history (TAA/TSR)
 	if (!SceneViewState.GetReference() && World.IsValid())
 	{
-		SceneViewState.Allocate(World->GetFeatureLevel());
+		SceneViewState.Allocate(World->GetShaderPlatform());
 	}
 
 	// Add Lumen scene data to the view state

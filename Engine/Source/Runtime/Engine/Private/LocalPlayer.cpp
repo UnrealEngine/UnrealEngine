@@ -858,9 +858,9 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 		if (ViewStates[ViewIndex].GetReference() == nullptr)
 		{
 			const UWorld* CurrentWorld = GetWorld();
-			const ERHIFeatureLevel::Type FeatureLevel = CurrentWorld ? CurrentWorld->GetFeatureLevel() : GMaxRHIFeatureLevel;
+			const EShaderPlatform ShaderPlatform = CurrentWorld ? CurrentWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
 
-			ViewStates[ViewIndex].Allocate(FeatureLevel);
+			ViewStates[ViewIndex].Allocate(ShaderPlatform);
 		}
 
 		// Use ViewState from ULocalPlayer

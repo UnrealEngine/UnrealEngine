@@ -100,7 +100,7 @@ namespace UE::Composite::Private
 			CopyInfo.Size = FIntVector(ViewSize.X, ViewSize.Y, 1);
 			CopyInfo.SourcePosition = FIntVector(Input.ViewRect.Min.X, Input.ViewRect.Min.Y, 0);
 			AddCopyTexturePass(GraphBuilder, Input.Texture, MipChain, CopyInfo);
-			FGenerateMips::Execute(GraphBuilder, InView.GetFeatureLevel(), MipChain, FGenerateMipsParams{ SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp });
+			FGenerateMips::Execute(GraphBuilder, InView.GetShaderPlatform(), MipChain, FGenerateMipsParams{ SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp });
 
 			// Content fills the tight texture from the origin, so the sampled ViewRect is the whole texture.
 			SampledInput = FScreenPassTexture(MipChain, FIntRect(FIntPoint::ZeroValue, ViewSize));

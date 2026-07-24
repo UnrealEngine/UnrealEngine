@@ -147,8 +147,8 @@ bool CanIndirectLightingCacheUseVolumeTexture(ERHIFeatureLevel::Type InFeatureLe
 	return InFeatureLevel >= ERHIFeatureLevel::SM5 && RHISupportsVolumeTextureRendering(GetFeatureLevelShaderPlatform(InFeatureLevel));
 }
 
-FIndirectLightingCache::FIndirectLightingCache(ERHIFeatureLevel::Type InFeatureLevel)
-	: FRenderResource(InFeatureLevel)
+FIndirectLightingCache::FIndirectLightingCache(EShaderPlatform InShaderPlatform)
+	: FRenderResource(InShaderPlatform)
 	, bUpdateAllCacheEntries(true)
 	, BlockAllocator(0, 0, 0, GLightingCacheDimension, GLightingCacheDimension, GLightingCacheDimension, false, false)
 {

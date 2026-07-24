@@ -772,7 +772,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 
 					FRDGBuilder GraphBuilder(RHICmdList);
 					FRDGTextureRef MipOutputTexture = GraphBuilder.RegisterExternalTexture(MipGenerationCache);
-					FGenerateMips::Execute(GraphBuilder, GetFeatureLevel(), MipOutputTexture, FGenerateMipsParams{ SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp });
+					FGenerateMips::Execute(GraphBuilder, GetShaderPlatform(), MipOutputTexture, FGenerateMipsParams{ SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp });
 					GraphBuilder.Execute();
 				}
 
@@ -1236,8 +1236,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 			GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 			// configure media shaders
-			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+			auto ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 			TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
@@ -1595,8 +1594,7 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		GraphicsPSOInit.BlendState = TStaticBlendStateWriteMask<CW_RGBA, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE, CW_NONE>::GetRHI();
 		GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		auto ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 		TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;
@@ -1750,8 +1748,7 @@ void FMediaTextureResource::CopyFromExternalTexture(FRHICommandListImmediate& RH
 			GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 
 			// configure media shaders
-			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+			auto ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 			TShaderMapRef<FMediaShadersVS> VertexShader(ShaderMap);
 
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMediaVertexDeclaration.VertexDeclarationRHI;

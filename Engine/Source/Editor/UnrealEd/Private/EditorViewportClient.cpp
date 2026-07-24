@@ -455,7 +455,7 @@ FEditorViewportClient::FEditorViewportClient(FEditorModeTools* InModeTools, FPre
 	}
 
 	FSceneInterface* Scene = GetScene();
-	ViewState.Allocate(Scene ? Scene->GetFeatureLevel() : GMaxRHIFeatureLevel);
+	ViewState.Allocate(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
 
 	// NOTE: StereoViewState will be allocated on demand, for viewports than end up drawing in stereo
 
@@ -1350,7 +1350,7 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 		if (StereoViewStates[ViewStateIndex].GetReference() == nullptr)
 		{
 			FSceneInterface* Scene = GetScene();
-			StereoViewStates[ViewStateIndex].Allocate(Scene ? Scene->GetFeatureLevel() : GMaxRHIFeatureLevel);
+			StereoViewStates[ViewStateIndex].Allocate(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
 		}
 	}
 

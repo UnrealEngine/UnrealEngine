@@ -345,11 +345,11 @@ void FSceneViewState::ResetVolumetricFogState()
 }
 
 /** Default constructor. */
-FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewState* ShareOriginTarget)
+FSceneViewState::FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewState* ShareOriginTarget)
 	: OcclusionQueryPool(RHICreateRenderQueryPool(RQT_Occlusion))
 {
-	// Set FeatureLevel to a valid value, so we get Init/ReleaseRHI calls on FeatureLevel changes
-	SetFeatureLevel(FeatureLevel);
+	// Set a valid shader platform so we get Init/ReleaseRHI calls on preview platform changes.
+	SetShaderPlatform(InShaderPlatform);
 	
 	UniqueID = FSceneViewState_UniqueID.Increment();
 
@@ -421,7 +421,7 @@ FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneView
 	LumenSurfaceCacheResolution = 1.0f;
 
 	// OcclusionFeedback works only with mobile rendering atm
-	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
+	if (IsMobilePlatform(InShaderPlatform))
 	{
 		extern int32 GOcclusionFeedback_Enable;
 		if (GOcclusionFeedback_Enable != 0)
@@ -1150,8 +1150,8 @@ void FRendererModule::RegisterPersistentViewUniformBufferExtension(IPersistentVi
 	PersistentViewUniformBufferExtensions.Add(Extension);
 }
 
-FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScene, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel)
-:	FSceneInterface(InFeatureLevel)
+FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScene, bool bCreateFXSystem)
+:	FSceneInterface(InWorld->GetShaderPlatform())
 ,	World(InWorld)
 ,	FXSystem(nullptr)
 ,	SceneDataImpl(MakePimpl<FSceneDataImpl>())
@@ -1167,11 +1167,11 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	ConvolvedSkyRenderTargetReadyIndex(-1)
 ,   PathTracingSkylightColor(0, 0, 0, 0)
 ,	SimpleDirectionalLight(NULL)
-,	ReflectionSceneData(InFeatureLevel)
-,	IndirectLightingCache(InFeatureLevel)
+,	ReflectionSceneData(GetShaderPlatform())
+,	IndirectLightingCache(GetShaderPlatform())
 ,	VolumetricLightmapSceneData(this)
 ,	GPUScene(*this)
-,	DistanceFieldSceneData(GShaderPlatformForFeatureLevel[InFeatureLevel])
+,	DistanceFieldSceneData(GetShaderPlatform())
 ,	DefaultLumenSceneData(nullptr)
 ,	PreshadowCacheLayout(0, 0, 0, 0, false)
 ,	SkyAtmosphere(NULL)
@@ -1210,7 +1210,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	World->Scene = this;
 
 	FeatureLevel = World->GetFeatureLevel();
-	ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+	ShaderPlatform = World->GetShaderPlatform();
 
 	checkf((uint32)FeatureLevel < (uint32)ERHIFeatureLevel::Num, TEXT("World provided an invalid feature level (%d) to FScene."), FeatureLevel);
 	checkf(ShaderPlatform != SP_NumPlatforms, TEXT("Invalid feature level %s for platform (max feature level %s)"), *LexToString(FeatureLevel), *LexToString(GMaxRHIFeatureLevel));
@@ -1258,7 +1258,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	UpdateEarlyZPassMode();
 
-	DefaultLumenSceneData = new FLumenSceneData(GShaderPlatformForFeatureLevel[InFeatureLevel], World->WorldType, World->AllowLumenPrimitiveTrackingInPreviewWorld());
+	DefaultLumenSceneData = new FLumenSceneData(GetShaderPlatform(), World->WorldType, World->AllowLumenPrimitiveTrackingInPreviewWorld());
 
 	SceneLightInfoUpdates = new FSceneLightInfoUpdates;
 
@@ -6816,7 +6816,7 @@ class FNULLSceneInterface : public FSceneInterface
 {
 public:
 	FNULLSceneInterface(UWorld* InWorld, bool bCreateFXSystem )
-		:	FSceneInterface(GMaxRHIFeatureLevel)
+		:	FSceneInterface(GMaxRHIShaderPlatform)
 		,	World( InWorld )
 		,	FXSystem( nullptr )
 	{
@@ -7032,7 +7032,7 @@ private:
 	class FFXSystemInterface* FXSystem;
 };
 
-FSceneInterface* FRendererModule::AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel)
+FSceneInterface* FRendererModule::AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem)
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
 	check(IsInGameThread());
@@ -7040,7 +7040,7 @@ FSceneInterface* FRendererModule::AllocateScene(UWorld* World, bool bInRequiresH
 	// Create a full fledged scene if we have something to render.
 	if (GIsClient && FApp::CanEverRender() && !GUsingNullRHI)
 	{
-		FScene* NewScene = new FScene(World, bInRequiresHitProxies, GIsEditor && (!World || !World->IsGameWorld()), bCreateFXSystem, InFeatureLevel);
+		FScene* NewScene = new FScene(World, bInRequiresHitProxies, GIsEditor && (!World || !World->IsGameWorld()), bCreateFXSystem);
 		AllocatedScenes.Add(NewScene);
 		return NewScene;
 	}
@@ -7146,14 +7146,14 @@ void FRendererModule::UpdateStaticDrawListsForMaterials(const TArray<const FMate
 	UpdateStaticMeshesForMaterials(Materials);
 }
 
-FSceneViewStateInterface* FRendererModule::AllocateViewState(ERHIFeatureLevel::Type FeatureLevel)
+FSceneViewStateInterface* FRendererModule::AllocateViewState(EShaderPlatform ShaderPlatform)
 {
-	return new FSceneViewState(FeatureLevel, nullptr);
+	return new FSceneViewState(ShaderPlatform, nullptr);
 }
 
-FSceneViewStateInterface* FRendererModule::AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget)
+FSceneViewStateInterface* FRendererModule::AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget)
 {
-	return new FSceneViewState(FeatureLevel, (FSceneViewState*)ShareOriginTarget);
+	return new FSceneViewState(ShaderPlatform, (FSceneViewState*)ShareOriginTarget);
 }
 
 TUniquePtr<ISceneRenderBuilder> FRendererModule::CreateSceneRenderBuilder(FSceneInterface* SceneInterface)

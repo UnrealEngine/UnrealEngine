@@ -529,7 +529,7 @@ public:
 	void ResetVolumetricFogState();
 
 	/** Default constructor. */
-	FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewState* ShareOriginTarget);
+	FSceneViewState(EShaderPlatform InShaderPlatform, FSceneViewState* ShareOriginTarget);
 
 private:
 	// May only be called via Destroy (ensuring it happens on the RT)

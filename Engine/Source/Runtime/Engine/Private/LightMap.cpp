@@ -3476,7 +3476,7 @@ bool FLightmapResourceCluster::GetUseVirtualTexturing() const
 
 // Two stage initialization of FLightmapResourceCluster
 // 1. when UMapBuildDataRegistry is post-loaded and render resource is initialized
-// 2. when the level is made visible (ULevel::InitializeRenderingResources()), which calls UMapBuildDataRegistry::InitializeClusterRenderingResources() and fills FeatureLevel
+// 2. when the level is made visible (ULevel::InitializeRenderingResources()), which calls UMapBuildDataRegistry::InitializeClusterRenderingResources() and fills the shader platform
 // When both parts are provided, TryInitialize() creates the final UB with actual content
 // Otherwise UniformBuffer is created with empty parameters
 void FLightmapResourceCluster::TryInitializeUniformBuffer()
@@ -3505,15 +3505,22 @@ void FLightmapResourceCluster::TryInitializeUniformBuffer()
 	}
 }
 
-void FLightmapResourceCluster::SetFeatureLevelAndInitialize(const FStaticFeatureLevel InFeatureLevel)
+void FLightmapResourceCluster::SetShaderPlatformAndInitialize(EShaderPlatform InShaderPlatform)
 {
 	check(IsInRenderingThread());
-	SetFeatureLevel(InFeatureLevel);
+	SetShaderPlatform(InShaderPlatform);
 	if(IsInitialized() && GIsRHIInitialized)
 	{
 		TryInitializeUniformBuffer();
 	}
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FLightmapResourceCluster::SetFeatureLevelAndInitialize(const FStaticFeatureLevel InFeatureLevel)
+{
+	SetShaderPlatformAndInitialize(GetFeatureLevelShaderPlatform(InFeatureLevel));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FLightmapResourceCluster::UpdateUniformBuffer()
 {

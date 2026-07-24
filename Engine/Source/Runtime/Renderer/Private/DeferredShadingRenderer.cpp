@@ -2672,7 +2672,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				// scene capture runs as a custom render pass.  The function does nothing if the render target doesn't have mips.
 				if (CustomRenderPassViews[0].bIsSceneCapture)
 				{
-					FGenerateMips::Execute(GraphBuilder, FeatureLevel, CustomRenderPass->GetRenderTargetTexture(), FGenerateMipsParams());
+					FGenerateMips::Execute(GraphBuilder, ShaderPlatform, CustomRenderPass->GetRenderTargetTexture(), FGenerateMipsParams());
 				}
 
 			#if WITH_MGPU

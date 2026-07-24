@@ -2474,7 +2474,7 @@ void UWorld::InitWorld(const InitializationValues IVS)
 		// Save off the value used to create the scene, so this UWorld can recreate its scene later
 		bRequiresHitProxies = IVS.bRequiresHitProxies;
 		bAllowLumenPrimitiveTrackingInPreviewWorld = IVS.bAllowLumenPrimitiveTrackingInPreviewWorld;
-		GetRendererModule().AllocateScene(this, bRequiresHitProxies, IVS.bCreateFXSystem, GetFeatureLevel());
+		GetRendererModule().AllocateScene(this, bRequiresHitProxies, IVS.bCreateFXSystem);
 	}
 
 #if WITH_STATE_STREAM
@@ -10164,7 +10164,7 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 			SetShaderPlatform(InShaderPlatform);
 
 			SlowTask.EnterProgressFrame(10.0f);
-			RecreateScene(InFeatureLevel);
+			RecreateScene();
 
 			InvalidateAllSkyCaptures();
 
@@ -10176,12 +10176,10 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 	}
 }
 
-void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange)
+void UWorld::RecreateScene(bool bBroadcastChange)
 {
 	if (Scene)
 	{
-		ensure(InFeatureLevel == GetFeatureLevel());
-
 		FWorldDelegates::OnPreRecreateScene.Broadcast(this);
 
 		for (ULevel* Level : Levels)
@@ -10203,11 +10201,11 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 
 		if (bBroadcastChange)
 		{
-			FRenderResource::ChangeFeatureLevel(InFeatureLevel);
+			FRenderResource::ChangeShaderPlatform(GetShaderPlatform());
 		}
 
 		IRendererModule& RendererModule = GetRendererModule();
-		RendererModule.AllocateScene(this, bRequiresHitProxies, bCreateFXSystem, InFeatureLevel);
+		RendererModule.AllocateScene(this, bRequiresHitProxies, bCreateFXSystem);
 		
 #if WITH_STATE_STREAM
 		StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
@@ -10223,6 +10221,13 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 		FWorldDelegates::OnPostRecreateScene.Broadcast(this);
 	}
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UWorld::RecreateScene(ERHIFeatureLevel::Type /*InFeatureLevel*/, bool bBroadcastChange)
+{
+	RecreateScene(bBroadcastChange);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // Recreate the editor world's FScene with a null scene interface to drop extra GPU memory during PIE
 void UWorld::PurgeScene()
@@ -10249,7 +10254,7 @@ void UWorld::PurgeScene()
 		const bool bOldVal = GUsingNullRHI;
 		GUsingNullRHI = true;
 		{
-			RecreateScene(GetFeatureLevel(), false /* bBroadcastChange */);
+			RecreateScene(false /* bBroadcastChange */);
 		}
 		GUsingNullRHI = bOldVal;
 
@@ -10271,7 +10276,7 @@ void UWorld::RestoreScene()
 		GetRendererModule().PerFrameCleanupIfSkipRenderer();
 		FlushRenderingCommands();
 
-		RecreateScene(GetFeatureLevel(), false /* bBroadcastChange */);
+		RecreateScene(false /* bBroadcastChange */);
 
 		InvalidateAllSkyCaptures();
 		TriggerStreamingDataRebuild();

@@ -614,6 +614,9 @@ public:
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList);
 	ENGINE_API virtual void ReleaseRHI();
 
+	ENGINE_API void SetShaderPlatformAndInitialize(EShaderPlatform InShaderPlatform);
+
+	UE_DEPRECATED(6.0, "Use SetShaderPlatformAndInitialize; a feature level no longer uniquely identifies a shader platform.")
 	ENGINE_API void SetFeatureLevelAndInitialize(const FStaticFeatureLevel InFeatureLevel);
 	ENGINE_API void TryInitializeUniformBuffer();
 	ENGINE_API void UpdateUniformBuffer();

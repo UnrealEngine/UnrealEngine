@@ -349,8 +349,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(FR
 		{
 			if (SceneData->IndirectionTexture.Texture.IsValid())
 			{
-				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 				TShaderMapRef<FMoveWholeIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -387,8 +386,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::HandleDataMovementInAtlas(FR
 		{
 			if (SceneData->IndirectionTexture.Texture.IsValid())
 			{
-				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 				TShaderMapRef<FPatchIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -461,8 +459,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FRHICommandLi
 			const int32 PaddedBrickSize = BrickSize + 1;
 			int32 NumBricks = BrickDataDimensions.X * BrickDataDimensions.Y * BrickDataDimensions.Z / (PaddedBrickSize * PaddedBrickSize * PaddedBrickSize);
 
-			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 			TShaderMapRef<FMoveWholeIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -520,8 +517,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FRHICommandLi
 
 				InitRHIForSubLevelResources(RHICmdList);
 
-				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 				TShaderMapRef<FPatchIndirectionTextureCS> ComputeShader(GlobalShaderMap);
 
@@ -611,8 +607,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::RemoveFromSceneData(FRHIComm
 
 				InitRHIForSubLevelResources(RHICmdList);
 
-				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 				TShaderMapRef<FRemoveSubLevelBricksCS> ComputeShader(GlobalShaderMap);
 
@@ -785,7 +780,7 @@ void FPrecomputedVolumetricLightmap::SetData(FRHICommandListBase& RHICmdList, FP
 
 	if (Data)
 	{
-		Data->SetFeatureLevel(Scene->GetFeatureLevel());
+		Data->SetShaderPlatform(Scene->GetShaderPlatform());
 		Data->IndirectionTexture.bNeedsCPUAccess = GIsEditor;
 		Data->BrickData.SetNeedsCPUAccess(GIsEditor);
 
@@ -907,7 +902,7 @@ FVolumetricLightmapBrickAtlas::FVolumetricLightmapBrickAtlas()
 }
 
 template<class VolumetricLightmapBrickDataType>
-void CopyDataIntoAtlas(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type FeatureLevel, int32 SrcOffset, int32 DestOffset, int32 NumBricks, const VolumetricLightmapBrickDataType& SrcData, FVolumetricLightmapBrickTextureSet DestTextureSet)
+void CopyDataIntoAtlas(FRHICommandList& RHICmdList, EShaderPlatform ShaderPlatform, int32 SrcOffset, int32 DestOffset, int32 NumBricks, const VolumetricLightmapBrickDataType& SrcData, FVolumetricLightmapBrickTextureSet DestTextureSet)
 {
 	TArray<FRHITransitionInfo, SceneRenderingAllocator> Infos;
 	Infos.Reserve(3 + UE_ARRAY_COUNT(SrcData.SHCoefficients));
@@ -921,8 +916,7 @@ void CopyDataIntoAtlas(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type Featu
 	}
 	RHICmdList.Transition(Infos);
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	for (int32 BatchOffset = 0; BatchOffset < NumBricks; BatchOffset += GRHIMaxDispatchThreadGroupsPerDimension.X)
 	{
@@ -981,7 +975,7 @@ void FVolumetricLightmapBrickAtlas::Insert(FRHICommandListImmediate& RHICmdList,
 
 	if (!bInitialized)
 	{
-		SetFeatureLevel(GMaxRHIFeatureLevel);
+		SetShaderPlatform(GMaxRHIShaderPlatform);
 		check(Data->BrickSize > 0);
 		PaddedBrickSize = Data->BrickSize + 1;
 		TextureSet.Initialize(Data->BrickDataDimensions, Data->BrickData);
@@ -1083,7 +1077,7 @@ void FVolumetricLightmapBrickAtlas::Insert(FRHICommandListImmediate& RHICmdList,
 		// Copy old allocations
 		for (int32 AllocationIndex = 0; AllocationIndex < Index && AllocationIndex < Allocations.Num(); AllocationIndex++)
 		{
-			CopyDataIntoAtlas(RHICmdList, GetFeatureLevel(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
+			CopyDataIntoAtlas(RHICmdList, GetShaderPlatform(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
 
 			NewAllocations.Add(Allocation{ Allocations[AllocationIndex].Data, Allocations[AllocationIndex].Size, BrickStartAllocation });
 			BrickStartAllocation += Allocations[AllocationIndex].Size;
@@ -1093,7 +1087,7 @@ void FVolumetricLightmapBrickAtlas::Insert(FRHICommandListImmediate& RHICmdList,
 		{
 			int32 NumBricks = Data->BrickDataDimensions.X * Data->BrickDataDimensions.Y * Data->BrickDataDimensions.Z / (PaddedBrickSize * PaddedBrickSize * PaddedBrickSize);
 
-			CopyDataIntoAtlas(RHICmdList, GetFeatureLevel(), 0, BrickStartAllocation, NumBricks, Data->BrickData, NewTextureSet);
+			CopyDataIntoAtlas(RHICmdList, GetShaderPlatform(), 0, BrickStartAllocation, NumBricks, Data->BrickData, NewTextureSet);
 
 			NewAllocations.Add(Allocation{ Data, NumBricks, BrickStartAllocation });
 			Data->BrickDataBaseOffsetInAtlas = BrickStartAllocation;
@@ -1103,7 +1097,7 @@ void FVolumetricLightmapBrickAtlas::Insert(FRHICommandListImmediate& RHICmdList,
 		// Copy the rest of allocations
 		for (int32 AllocationIndex = Index; AllocationIndex < Allocations.Num(); AllocationIndex++)
 		{
-			CopyDataIntoAtlas(RHICmdList, GetFeatureLevel(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
+			CopyDataIntoAtlas(RHICmdList, GetShaderPlatform(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
 
 			NewAllocations.Add(Allocation{ Allocations[AllocationIndex].Data, Allocations[AllocationIndex].Size, BrickStartAllocation });
 			// Handle the sub level data movements
@@ -1165,7 +1159,7 @@ void FVolumetricLightmapBrickAtlas::Remove(FRHICommandListImmediate& RHICmdList,
 			// Copy old allocations
 			for (int32 AllocationIndex = 0; AllocationIndex < Index && AllocationIndex < Allocations.Num(); AllocationIndex++)
 			{
-				CopyDataIntoAtlas(RHICmdList, GetFeatureLevel(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
+				CopyDataIntoAtlas(RHICmdList, GetShaderPlatform(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
 
 				NewAllocations.Add(Allocation{ Allocations[AllocationIndex].Data, Allocations[AllocationIndex].Size, BrickStartAllocation });
 				BrickStartAllocation += Allocations[AllocationIndex].Size;
@@ -1176,7 +1170,7 @@ void FVolumetricLightmapBrickAtlas::Remove(FRHICommandListImmediate& RHICmdList,
 			// Copy the rest of allocations
 			for (int32 AllocationIndex = Index + 1; AllocationIndex < Allocations.Num(); AllocationIndex++)
 			{
-				CopyDataIntoAtlas(RHICmdList, GetFeatureLevel(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
+				CopyDataIntoAtlas(RHICmdList, GetShaderPlatform(), Allocations[AllocationIndex].StartOffset, BrickStartAllocation, Allocations[AllocationIndex].Size, TextureSet, NewTextureSet);
 
 				NewAllocations.Add(Allocation{ Allocations[AllocationIndex].Data, Allocations[AllocationIndex].Size, BrickStartAllocation });
 				Allocations[AllocationIndex].Data->HandleDataMovementInAtlas(RHICmdList, Allocations[AllocationIndex].StartOffset, BrickStartAllocation);

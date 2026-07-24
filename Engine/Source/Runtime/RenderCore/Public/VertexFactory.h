@@ -664,8 +664,8 @@ public:
 class FVertexFactory : public FRenderResource
 {
 public:
-	FVertexFactory(ERHIFeatureLevel::Type InFeatureLevel) 
-		: FRenderResource(InFeatureLevel)
+	FVertexFactory(ERHIFeatureLevel::Type InFeatureLevel)
+		: FRenderResource(GetFeatureLevelShaderPlatform(InFeatureLevel))
 	{
 		for (int32 i = 0; i < UE_ARRAY_COUNT(PrimitiveIdStreamIndex); ++i)
 		{

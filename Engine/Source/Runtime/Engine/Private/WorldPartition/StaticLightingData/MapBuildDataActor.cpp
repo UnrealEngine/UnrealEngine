@@ -153,7 +153,7 @@ void AMapBuildDataActor::InitializeRenderingResources()
 		if (GetWorld()->Scene && BuildData)
 		{
 			BuildData->SetupLightmapResourceClusters(); // Done in MapBuildData PostLoad but order is not guaranteed
-			BuildData->InitializeClusterRenderingResources(GetWorld()->Scene->GetFeatureLevel());
+			BuildData->InitializeClusterRenderingResources(GetWorld()->Scene->GetShaderPlatform());
 		}
 	}
 }

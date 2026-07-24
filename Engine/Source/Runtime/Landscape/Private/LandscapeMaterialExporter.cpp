@@ -86,7 +86,7 @@ namespace
 		ViewFamily.EngineShowFlags.SetMegaLights(false);
 
 		FSceneViewStateReference ViewState;
-		ViewState.Allocate(Scene->GetFeatureLevel());
+		ViewState.Allocate(Scene->GetShaderPlatform());
 
 		FSceneViewInitOptions ViewInitOptions;
 		ViewInitOptions.SetViewRectangle(FIntRect(0, 0, TargetSize.X, TargetSize.Y));

@@ -436,8 +436,7 @@ bool FVirtualTextureSpace::BeginUpdates(FVirtualTextureSystem* System, FRDGBuild
 
 void FVirtualTextureSpace::ApplyUpdates(FRDGBuilder& GraphBuilder, FUpdateContext const& Context)
 {
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+	auto ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 	TShaderRef<FPageTableUpdateVS> VertexShader;
 	if (Description.PageTableFormat == EVTPageTableFormat::UInt16)
 	{

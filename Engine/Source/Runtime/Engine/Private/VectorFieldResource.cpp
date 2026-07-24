@@ -1111,8 +1111,7 @@ public:
 			FCompositeAnimatedVectorFieldUniformBufferRef UniformBuffer = 
 				FCompositeAnimatedVectorFieldUniformBufferRef::CreateUniformBufferImmediate(Parameters, UniformBuffer_SingleDraw);
 
-			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			TShaderMapRef<FCompositeAnimatedVectorFieldCS> CompositeCS(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]));
+			TShaderMapRef<FCompositeAnimatedVectorFieldCS> CompositeCS(GetGlobalShaderMap(GetShaderPlatform()));
 			FRHITexture* NoiseVolumeTextureRHI = GBlackVolumeTexture->TextureRHI;
 			if (AnimatedVectorField->NoiseField && AnimatedVectorField->NoiseField->Resource)
 			{

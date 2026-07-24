@@ -18,7 +18,7 @@ extern void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap
 // LightingSource and LightingDest can be the same texture
 extern void ComputeDiffuseIrradianceReference(
 	FRDGBuilder& GraphBuilder,
-	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
 	FGlobalShaderMap* ShaderMap,
 	FRDGTexture* LightingSource,
 	FRDGTexture* LightingDest);

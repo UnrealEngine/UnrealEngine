@@ -21,9 +21,8 @@ bool FDisplayClusterShadersGenerateMips::GenerateMips(FRHICommandListImmediate& 
 		TRefCountPtr<IPooledRenderTarget> PoolRenderTarget = CreateRenderTarget(InOutMipsTexture, TEXT("nDisplayViewportMips"));
 		FRDGTextureRef MipOutputTexture = GraphBuilder.RegisterExternalTexture(PoolRenderTarget);
 
-		// TODO: get FeatureLevel from an outside source.
-		ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
-		FGenerateMips::Execute(GraphBuilder, FeatureLevel, MipOutputTexture, GenerateMipsParams);
+		// TODO: get ShaderPlatform from an outside source.
+		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, MipOutputTexture, GenerateMipsParams);
 
 		GraphBuilder.Execute();
 

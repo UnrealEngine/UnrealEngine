@@ -100,7 +100,7 @@ FUMGViewportClient::FUMGViewportClient(FPreviewScene* InPreviewScene)
 	, EngineShowFlags(ESFIM_Game)
 {
 	FSceneInterface* Scene = GetScene();
-	ViewState.Allocate(Scene ? Scene->GetFeatureLevel() : GMaxRHIFeatureLevel);
+	ViewState.Allocate(Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform);
 
 	BackgroundColor = FColor(55, 55, 55);
 }

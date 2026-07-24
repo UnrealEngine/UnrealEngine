@@ -232,6 +232,9 @@ public:
 	 * @param World - An optional world to associate with the scene.
 	 * @param bInRequiresHitProxies - Indicates that hit proxies should be rendered in the scene.
 	 */
+	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem) = 0;
+
+	UE_DEPRECATED(6.0, "Feature level is now derived from the world's shader platform; use the AllocateScene overload without InFeatureLevel.")
 	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel) = 0;
 	
 	virtual void RemoveScene(FSceneInterface* Scene) = 0;
@@ -256,7 +259,13 @@ public:
 	virtual void UpdateStaticDrawListsForMaterials(const TArray<const FMaterial*>& Materials) = 0;
 
 	/** Allocates a new instance of the private scene manager implementation of FSceneViewStateInterface */
+	virtual class FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform) = 0;
+	virtual class FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget) = 0;
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform AllocateViewState overload; a feature level no longer uniquely identifies a shader platform.")
 	virtual class FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel) = 0;
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform AllocateViewState overload; a feature level no longer uniquely identifies a shader platform.")
 	virtual class FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget) = 0;
 
 	/** @return The number of lights that affect a primitive. */

@@ -7,6 +7,8 @@
 #include "RenderResource.h"
 #include "Misc/App.h"
 #include "RHI.h"
+#include "RHIGlobals.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "RenderingThread.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "CoreGlobals.h"
@@ -139,18 +141,18 @@ void FRenderResource::InitPreRHIResources()
 #endif
 }
 
-void FRenderResource::ChangeFeatureLevel(ERHIFeatureLevel::Type NewFeatureLevel)
+void FRenderResource::ChangeShaderPlatform(EShaderPlatform NewShaderPlatform)
 {
-	ENQUEUE_RENDER_COMMAND(FRenderResourceChangeFeatureLevel)(
-		[NewFeatureLevel](FRHICommandList& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(FRenderResourceChangeShaderPlatform)(
+		[NewShaderPlatform](FRHICommandList& RHICmdList)
 	{
-		const auto Lambda = [NewFeatureLevel, &RHICmdList](FRenderResource* Resource)
+		const auto Lambda = [NewShaderPlatform, &RHICmdList](FRenderResource* Resource)
 		{
-			// Only resources configured for a specific feature level need to be updated
-			if (Resource->HasValidFeatureLevel() && (Resource->FeatureLevel != NewFeatureLevel))
+			// Only resources configured for a specific shader platform need to be updated
+			if (Resource->HasValidShaderPlatform() && (Resource->ResourceShaderPlatform != NewShaderPlatform))
 			{
 				Resource->ReleaseRHI();
-				Resource->FeatureLevel = NewFeatureLevel;
+				Resource->ResourceShaderPlatform = NewShaderPlatform;
 				Resource->InitRHI(RHICmdList);
 			}
 		};
@@ -159,6 +161,25 @@ void FRenderResource::ChangeFeatureLevel(ERHIFeatureLevel::Type NewFeatureLevel)
 		FRenderResourceList::Get<FRenderResource::EInitPhase::Default>().ForEach(Lambda);
 	});
 }
+
+#if WITH_EDITOR
+const FStaticFeatureLevel FRenderResource::GetFeatureLevel() const
+{
+	return ResourceShaderPlatform == SP_NumPlatforms ? FStaticFeatureLevel(GMaxRHIFeatureLevel) : GetMaxSupportedFeatureLevel(ResourceShaderPlatform);
+}
+#endif
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FRenderResource::ChangeFeatureLevel(ERHIFeatureLevel::Type NewFeatureLevel)
+{
+	ChangeShaderPlatform(GetFeatureLevelShaderPlatform(NewFeatureLevel));
+}
+
+void FRenderResource::SetFeatureLevel(const FStaticFeatureLevel InFeatureLevel)
+{
+	SetShaderPlatform(GetFeatureLevelShaderPlatform(InFeatureLevel));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FName FRenderResource::SetScopeName(FName Name)
 {
@@ -229,15 +250,21 @@ void FRenderResource::UpdateRHI(FRHICommandListBase& RHICmdList)
 }
 FRenderResource::FRenderResource()
 	: ListIndex(INDEX_NONE)
-	, FeatureLevel(ERHIFeatureLevel::Num)
 {
 }
 
-FRenderResource::FRenderResource(ERHIFeatureLevel::Type InFeatureLevel)
+FRenderResource::FRenderResource(EShaderPlatform InShaderPlatform)
 	: ListIndex(INDEX_NONE)
-	, FeatureLevel(InFeatureLevel)
+	, ResourceShaderPlatform(InShaderPlatform)
 {
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FRenderResource::FRenderResource(ERHIFeatureLevel::Type InFeatureLevel)
+	: FRenderResource(GetFeatureLevelShaderPlatform(InFeatureLevel))
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FRenderResource::FRenderResource(const FRenderResource&) = default;
 FRenderResource::FRenderResource(FRenderResource&&) = default;

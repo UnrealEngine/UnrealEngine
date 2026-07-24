@@ -17,6 +17,7 @@ class FSceneViewStateInterface;
 class FShadowMap;
 
 namespace ERHIFeatureLevel { enum Type : int; }
+enum EShaderPlatform : uint16;
 
 /** A reference to a light-map. */
 typedef TRefCountPtr<FLightMap> FLightMapRef;
@@ -59,6 +60,9 @@ public:
 	/**
 	 * Allocates the Scene view state.
 	 */
+	ENGINE_API void Allocate(EShaderPlatform InShaderPlatform);
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform Allocate overload; a feature level no longer uniquely identifies a shader platform.")
 	ENGINE_API void Allocate(ERHIFeatureLevel::Type FeatureLevel);
 
 	/**
@@ -88,7 +92,7 @@ private:
 
 	static TLinkedList<FSceneViewStateReference*>*& GetSceneViewStateList();
 
-	void AllocateInternal(ERHIFeatureLevel::Type FeatureLevel);
+	void AllocateInternal(EShaderPlatform InShaderPlatform);
 };
 
 /** Different light component types. The enum uses values defined in a shared header with shader code so that the two sides are always consistent. */

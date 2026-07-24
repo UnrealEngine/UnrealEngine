@@ -419,7 +419,7 @@ FSceneViewStateReference::~FSceneViewStateReference()
 	Destroy();
 }
 
-void FSceneViewStateReference::AllocateInternal(ERHIFeatureLevel::Type FeatureLevel)
+void FSceneViewStateReference::AllocateInternal(EShaderPlatform InShaderPlatform)
 {
 	FSceneViewStateInterface* ShareOriginInterface = nullptr;
 	if (ShareOriginTarget)
@@ -428,18 +428,25 @@ void FSceneViewStateReference::AllocateInternal(ERHIFeatureLevel::Type FeatureLe
 		ShareOriginInterface = ShareOriginTarget->Reference;
 	}
 
-	Reference = GetRendererModule().AllocateViewState(FeatureLevel, ShareOriginInterface);
+	Reference = GetRendererModule().AllocateViewState(InShaderPlatform, ShareOriginInterface);
 }
 
-void FSceneViewStateReference::Allocate(ERHIFeatureLevel::Type FeatureLevel)
+void FSceneViewStateReference::Allocate(EShaderPlatform InShaderPlatform)
 {
 	check(!Reference);
 
-	AllocateInternal(FeatureLevel);
+	AllocateInternal(InShaderPlatform);
 
 	GlobalListLink = TLinkedList<FSceneViewStateReference*>(this);
 	GlobalListLink.LinkHead(GetSceneViewStateList());
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FSceneViewStateReference::Allocate(ERHIFeatureLevel::Type FeatureLevel)
+{
+	Allocate(GetFeatureLevelShaderPlatform(FeatureLevel));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 ENGINE_API void FSceneViewStateReference::ShareOrigin(FSceneViewStateReference* Target)
 {
@@ -3267,6 +3274,18 @@ ERHIFeatureLevel::Type FSceneViewFamily::GetFeatureLevel() const
 	else
 	{
 		return GMaxRHIFeatureLevel;
+	}
+}
+
+EShaderPlatform FSceneViewFamily::GetShaderPlatform() const
+{
+	if (Scene)
+	{
+		return Scene->GetShaderPlatform();
+	}
+	else
+	{
+		return GMaxRHIShaderPlatform;
 	}
 }
 

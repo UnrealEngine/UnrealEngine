@@ -204,9 +204,15 @@ public:
 	bool IsPrimitiveIDElementEnabled() const { return bAddPrimitiveIDElement; }
 	void EnablePrimitiveIDElement(bool bEnable) { bAddPrimitiveIDElement = bEnable; }
 	
+	inline void SetNiagaraMeshShaderPlatform(EShaderPlatform InShaderPlatform)
+	{
+		FNiagaraVertexFactoryBase::SetShaderPlatform(InShaderPlatform);
+	}
+
+	UE_DEPRECATED(6.0, "Use SetNiagaraMeshShaderPlatform; a feature level no longer uniquely identifies a shader platform.")
 	inline void SetNiagaraMeshFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel)
 	{
-		FNiagaraVertexFactoryBase::SetFeatureLevel(InFeatureLevel);
+		SetNiagaraMeshShaderPlatform(GetFeatureLevelShaderPlatform(InFeatureLevel));
 	}
 
 	NIAGARAVERTEXFACTORIES_API static bool IsGPUSceneEnabled(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel);

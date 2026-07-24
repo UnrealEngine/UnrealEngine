@@ -308,14 +308,14 @@ void FMovieGraphDeferredPanoramicPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRe
 
 			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
 			{
-				AutoExposureViewStates[Index].Allocate(InRenderer->GetWorld()->GetFeatureLevel());
+				AutoExposureViewStates[Index].Allocate(InRenderer->GetWorld()->GetShaderPlatform());
 			}
 		}
 
 		// Now that we've stopped allocating View States, we can Allocate them all.
 		for (int32 Index = 0; Index < PaneViewStates.Num(); Index++)
 		{
-			PaneViewStates[Index].Allocate(InRenderer->GetWorld()->GetFeatureLevel());
+			PaneViewStates[Index].Allocate(InRenderer->GetWorld()->GetShaderPlatform());
 		}
 
 	}

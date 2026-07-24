@@ -241,7 +241,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	// doesn't cost that much (until a scene view is rendered with it) so we don't
 	// pay the overhead in our default implementations here.
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SceneViewState.Allocate(InRenderer->GetWorld()->GetFeatureLevel());
+	SceneViewState.Allocate(InRenderer->GetWorld()->GetShaderPlatform());
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (ParentNode->GetEnableHistoryPerTile())
@@ -275,7 +275,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	{
 		// Once we call Allocate, FSceneViewStateReference is no longer trivially relocatable, so we
 		// have to wait until all of the states are added before initializing them.
-		Pair.Value.Allocate(InRenderer->GetWorld()->GetFeatureLevel());
+		Pair.Value.Allocate(InRenderer->GetWorld()->GetShaderPlatform());
 	}
 
 	// The InRenderPassNode is not initialized with user's config. Use InLayer to 

@@ -1130,6 +1130,8 @@ public:
 	FOpenColorIODisplayConfiguration* OCIOConfiguration;
 };
 
+enum EShaderPlatform : uint16;
+
 namespace MoviePipeline
 {
 	struct FMoviePipelineRenderPassInitSettings
@@ -1138,12 +1140,16 @@ namespace MoviePipeline
 		UE_DEPRECATED(5.0, "FMoviePipelineRenderPassInitSettings must be constructed with arguments")
 		FMoviePipelineRenderPassInitSettings();
 
-		FMoviePipelineRenderPassInitSettings(ERHIFeatureLevel::Type InFeatureLevel, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount)
+		FMoviePipelineRenderPassInitSettings(ERHIFeatureLevel::Type InFeatureLevel, EShaderPlatform InShaderPlatform, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount)
 			:	BackbufferResolution(InBackbufferResolution)
 			,	TileCount(InTileCount)
 			,	FeatureLevel(InFeatureLevel)
+			,	ShaderPlatform(InShaderPlatform)
 		{
 		}
+
+		UE_DEPRECATED(6.0, "Use the constructor that takes an EShaderPlatform.")
+		UE_API FMoviePipelineRenderPassInitSettings(ERHIFeatureLevel::Type InFeatureLevel, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount);
 
 	public:
 		/** This takes into account any padding needed for tiled rendering overlap. Different than the output resolution of the final image. */
@@ -1153,6 +1159,8 @@ namespace MoviePipeline
 		FIntPoint TileCount = FIntPoint(0, 0);
 
 		ERHIFeatureLevel::Type FeatureLevel;
+
+		EShaderPlatform ShaderPlatform;
 	};
 
 	struct FCompositePassInfo

@@ -244,8 +244,8 @@ class FReflectionEnvironmentCubemapArray : public FRenderResource
 {
 public:
 
-	FReflectionEnvironmentCubemapArray(ERHIFeatureLevel::Type InFeatureLevel)
-		: FRenderResource(InFeatureLevel)
+	FReflectionEnvironmentCubemapArray(EShaderPlatform InShaderPlatform)
+		: FRenderResource(InShaderPlatform)
 		, MaxCubemaps(0)
 		, NumReservedCubemaps(0)
 		, CubemapSize(0)
@@ -551,11 +551,11 @@ public:
 	};
 	TArray<FSmoothBlendEntry> RuntimeSmoothBlendSlots;
 
-	FReflectionEnvironmentSceneData(ERHIFeatureLevel::Type InFeatureLevel) :
+	FReflectionEnvironmentSceneData(EShaderPlatform InShaderPlatform) :
 		bRegisteredReflectionCapturesHasChanged(true),
 		bSkylightHasChanged(false),
 		AllocatedReflectionCaptureStateHasChanged(false),
-		CubemapArray(InFeatureLevel),
+		CubemapArray(InShaderPlatform),
 		MaxAllocatedReflectionCubemapsGameThread(0),
 		ReflectionCaptureSizeGameThread(0),
 		DesiredReflectionCaptureSizeGameThread(0),
@@ -1061,7 +1061,7 @@ class FIndirectLightingCache : public FRenderResource
 public:	
 
 	/** true for the editor case where we want a better preview for object that have no valid lightmaps */
-	FIndirectLightingCache(ERHIFeatureLevel::Type InFeatureLevel);
+	FIndirectLightingCache(EShaderPlatform InShaderPlatform);
 
 	// FRenderResource interface
 	virtual void InitRHI(FRHICommandListBase& RHICmdList);
@@ -1894,7 +1894,7 @@ public:
 	TArray<FCustomRenderPassRendererInput> CustomRenderPassRendererInputs;
 
 	/** Initialization constructor. */
-	FScene(UWorld* InWorld, bool bInRequiresHitProxies,bool bInIsEditorScene, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel);
+	FScene(UWorld* InWorld, bool bInRequiresHitProxies,bool bInIsEditorScene, bool bCreateFXSystem);
 
 	virtual ~FScene();
 

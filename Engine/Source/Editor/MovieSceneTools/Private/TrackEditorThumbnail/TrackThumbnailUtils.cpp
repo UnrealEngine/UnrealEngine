@@ -69,7 +69,7 @@ namespace UE::MoveSceneTools
 			FSceneViewStateInterface* Ref = ThumbnailSettings->ViewState.GetReference();
 			if (!Ref)
 			{
-				ThumbnailSettings->ViewState.Allocate(ViewFamily.GetFeatureLevel());
+				ThumbnailSettings->ViewState.Allocate(ViewFamily.GetShaderPlatform());
 			}
 			ViewStateInterface = ThumbnailSettings->ViewState.GetReference();
 			break;

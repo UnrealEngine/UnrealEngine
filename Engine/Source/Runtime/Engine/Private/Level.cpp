@@ -3769,7 +3769,7 @@ void ULevel::InitializeRenderingResources()
 
 		if (OwningWorld->Scene && EffectiveMapBuildData)
 		{
-			EffectiveMapBuildData->InitializeClusterRenderingResources(OwningWorld->Scene->GetFeatureLevel());
+			EffectiveMapBuildData->InitializeClusterRenderingResources(OwningWorld->Scene->GetShaderPlatform());
 		}
 	}
 }

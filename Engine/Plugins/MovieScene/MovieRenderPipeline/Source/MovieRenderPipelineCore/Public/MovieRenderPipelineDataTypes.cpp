@@ -110,10 +110,18 @@ void FMoviePipelineCameraCutInfo::SetNextStateAfter(const EMovieRenderShotState 
 
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 MoviePipeline::FMoviePipelineRenderPassInitSettings::FMoviePipelineRenderPassInitSettings()
 {
 	FeatureLevel = GMaxRHIFeatureLevel;
+	ShaderPlatform = GMaxRHIShaderPlatform;
 }
+
+MoviePipeline::FMoviePipelineRenderPassInitSettings::FMoviePipelineRenderPassInitSettings(ERHIFeatureLevel::Type InFeatureLevel, const FIntPoint& InBackbufferResolution, const FIntPoint& InTileCount)
+	: FMoviePipelineRenderPassInitSettings(InFeatureLevel, GetFeatureLevelShaderPlatform(InFeatureLevel), InBackbufferResolution, InTileCount)
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool MoviePipeline::FTileWeight1D::operator==(const FTileWeight1D& Rhs) const
 {

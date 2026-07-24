@@ -133,7 +133,7 @@ void UMoviePipeline::SetupRenderingPipelineForShot(UMoviePipelineExecutorShot* I
 	const ERHIFeatureLevel::Type FeatureLevel = GetWorld()->GetFeatureLevel();
 
 	// Initialize our render pass. This is a copy of the settings to make this less coupled to the Settings UI.
-	const MoviePipeline::FMoviePipelineRenderPassInitSettings RenderPassInitSettings(FeatureLevel, BackbufferResolution, BackbufferTileCount);
+	const MoviePipeline::FMoviePipelineRenderPassInitSettings RenderPassInitSettings(FeatureLevel, GetWorld()->GetShaderPlatform(), BackbufferResolution, BackbufferTileCount);
 
 	// Code expects at least a 1x1 tile.
 	ensure(RenderPassInitSettings.TileCount.X > 0 && RenderPassInitSettings.TileCount.Y > 0);

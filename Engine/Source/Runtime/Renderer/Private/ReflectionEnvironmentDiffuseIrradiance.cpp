@@ -300,7 +300,7 @@ void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shade
 	}
 }
 
-void ComputeDiffuseIrradianceReference(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource, FRDGTexture* LightingDest)
+void ComputeDiffuseIrradianceReference(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource, FRDGTexture* LightingDest)
 {
 	
 	const int32 SourceMipLog2 = FMath::Clamp(GDiffuseIrradianceReferenceMip, 0, LightingSource->Desc.NumMips - 1);
@@ -344,7 +344,7 @@ void ComputeDiffuseIrradianceReference(FRDGBuilder& GraphBuilder, ERHIFeatureLev
 	if (DestNumMips > 1)
 	{
 		FGenerateMipsParams GenerateMipsParams;
-		FGenerateMips::Execute(GraphBuilder, FeatureLevel, TemporaryDest, GenerateMipsParams);
+		FGenerateMips::Execute(GraphBuilder, ShaderPlatform, TemporaryDest, GenerateMipsParams);
 	}
 
 	// Iterate and copy all mips, or one mip if destination only has one

@@ -3232,7 +3232,7 @@ RENDERER_API void PrepareSkyTexture_Internal(
 			FComputeShaderUtils::GetGroupCount(FIntPoint(Size, Size), FComputeShaderUtils::kGolden2DGroupSize));
 	}
 
-	FGenerateMips::ExecuteCompute(GraphBuilder, FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform), SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+	FGenerateMips::ExecuteCompute(GraphBuilder, ShaderPlatform, SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 
 	if (UseMISCompensation)
 	{
@@ -3248,7 +3248,7 @@ RENDERER_API void PrepareSkyTexture_Internal(
 			PassParameters,
 			FComputeShaderUtils::GetGroupCount(FIntPoint(Size, Size), FComputeShaderUtils::kGolden2DGroupSize));
 
-		FGenerateMips::ExecuteCompute(GraphBuilder, FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform), SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+		FGenerateMips::ExecuteCompute(GraphBuilder, ShaderPlatform, SkylightPdf, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 	}
 }
 

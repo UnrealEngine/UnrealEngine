@@ -84,7 +84,7 @@ struct FIESTextureManager : public FRenderResource
 
 	FIESTextureManager()
 		// Initialize feature level to make sure this resource is reset on a feature level changes
-		: FRenderResource(GMaxRHIFeatureLevel) 
+		: FRenderResource(GMaxRHIShaderPlatform) 
 	{
 	}
 

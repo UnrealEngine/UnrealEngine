@@ -227,7 +227,7 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 			
 			if (SourceViewState->SplitScreenDebugViewState == nullptr)
 			{
-				SourceViewState->SplitScreenDebugViewState = new FSceneViewState(InFamily.GetFeatureLevel(), nullptr);
+				SourceViewState->SplitScreenDebugViewState = new FSceneViewState(InFamily.GetShaderPlatform(), nullptr);
 			}
 
 			FSceneViewState* SecondViewState = SourceViewState->SplitScreenDebugViewState;

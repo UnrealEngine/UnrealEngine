@@ -34,7 +34,15 @@ class FGenerateMips
 public:
 	static RENDERCORE_API bool WillFormatSupportCompute(EPixelFormat InPixelFormat);
 
-	/** (ES3.1+) Generates mips for the requested RHI texture using the feature-level appropriate means (Compute, Raster, or Fixed-Function). */
+	/** (ES3.1+) Generates mips for the requested RHI texture using the platform-appropriate means (Compute, Raster, or Fixed-Function). */
+	static RENDERCORE_API void Execute(
+		FRDGBuilder& GraphBuilder,
+		EShaderPlatform ShaderPlatform,
+		FRDGTextureRef Texture,
+		FGenerateMipsParams Params = {},
+		EGenerateMipsPass Pass = EGenerateMipsPass::AutoDetect);
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform overload instead.")
 	static RENDERCORE_API void Execute(
 		FRDGBuilder& GraphBuilder,
 		ERHIFeatureLevel::Type FeatureLevel,
@@ -45,20 +53,42 @@ public:
 	/** (SM5+) Generates mips for the requested RDG texture using the requested compute / raster pass. */
 	static RENDERCORE_API void Execute(
 		FRDGBuilder& GraphBuilder,
+		EShaderPlatform ShaderPlatform,
+		FRDGTextureRef Texture,
+		FRHISamplerState* Sampler,
+		EGenerateMipsPass Pass = EGenerateMipsPass::AutoDetect);
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform overload instead.")
+	static RENDERCORE_API void Execute(
+		FRDGBuilder& GraphBuilder,
 		ERHIFeatureLevel::Type FeatureLevel,
 		FRDGTextureRef Texture,
 		FRHISamplerState* Sampler,
 		EGenerateMipsPass Pass = EGenerateMipsPass::AutoDetect);
 
 	static RENDERCORE_API void ExecuteCompute(
+		FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform,
+		FRDGTextureRef Texture,
+		FRHISamplerState* Sampler);
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform overload instead.")
+	static RENDERCORE_API void ExecuteCompute(
 		FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel,
 		FRDGTextureRef Texture,
 		FRHISamplerState* Sampler);
-	
+
 	/** (SM5+) Generate mips for the requested RDG texture using the compute pass conditionally.
 		if( uint(ConditionBuffer[Offset]) > 0)
 			Execute(...)
 	*/
+	static RENDERCORE_API void ExecuteCompute(
+		FRDGBuilder& GraphBuilder,
+		EShaderPlatform ShaderPlatform,
+		FRDGTextureRef Texture,
+		FRHISamplerState* Sampler,
+		FRDGBufferRef ConditionBuffer, uint32 Offset = 0);
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform overload instead.")
 	static RENDERCORE_API void ExecuteCompute(
 		FRDGBuilder& GraphBuilder,
 		ERHIFeatureLevel::Type FeatureLevel,
@@ -66,6 +96,13 @@ public:
 		FRHISamplerState* Sampler,
 		FRDGBufferRef ConditionBuffer, uint32 Offset = 0);
 
+	static RENDERCORE_API void ExecuteRaster(
+		FRDGBuilder& GraphBuilder,
+		EShaderPlatform ShaderPlatform,
+		FRDGTextureRef Texture,
+		FRHISamplerState* Sampler);
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform overload instead.")
 	static RENDERCORE_API void ExecuteRaster(
 		FRDGBuilder& GraphBuilder,
 		ERHIFeatureLevel::Type FeatureLevel,

@@ -79,7 +79,7 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 
 		for (int32 Index = 0; Index < OptionalPaneViewStates.Num(); Index++)
 		{
-			OptionalPaneViewStates[Index].Allocate(InPassInitSettings.FeatureLevel);
+			OptionalPaneViewStates[Index].Allocate(InPassInitSettings.ShaderPlatform);
 		}
 
 		bool bManualExposureEnabled = false;
@@ -108,7 +108,7 @@ void UMoviePipelinePanoramicPass::SetupImpl(const MoviePipeline::FMoviePipelineR
 
 			for (int32 Index = 0; Index < CubeFace_MAX; Index++)
 			{
-				AutoExposureViewStates[Index].Allocate(InPassInitSettings.FeatureLevel);
+				AutoExposureViewStates[Index].Allocate(InPassInitSettings.ShaderPlatform);
 			}
 		}
 	}

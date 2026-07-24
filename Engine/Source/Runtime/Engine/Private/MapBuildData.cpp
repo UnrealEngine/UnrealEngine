@@ -1187,23 +1187,30 @@ void UMapBuildDataRegistry::GetLightmapResourceClusterStats(int32& NumMeshes, in
 	NumClusters = LightmapResourceClusters.Num();
 }
 
-void UMapBuildDataRegistry::InitializeClusterRenderingResources(ERHIFeatureLevel::Type InFeatureLevel)
+void UMapBuildDataRegistry::InitializeClusterRenderingResources(EShaderPlatform InShaderPlatform)
 {
 	// Resource clusters should have been setup during PostLoad, however the cooker makes a dummy level for InitializePhysicsSceneForSaveIfNecessary which is not PostLoaded and contains no build data, ignore it.
 	check(bSetupResourceClusters || MeshBuildData.Num() == 0);
 	// If we have any mesh build data, we must have at least one resource cluster, otherwise clusters have not been setup properly.
 	check(LightmapResourceClusters.Num() > 0 || MeshBuildData.Num() == 0);
-	
-	ENQUEUE_RENDER_COMMAND(SetFeatureLevelAndInitialize)(
-		[&LightmapResourceClusters = LightmapResourceClusters, InFeatureLevel](FRHICommandList& RHICmdList)
+
+	ENQUEUE_RENDER_COMMAND(SetShaderPlatformAndInitialize)(
+		[&LightmapResourceClusters = LightmapResourceClusters, InShaderPlatform](FRHICommandList& RHICmdList)
 		{
 			// At this point all lightmap cluster resources are initialized and we can update cluster uniform buffers.
 			for (FLightmapResourceCluster& Cluster : LightmapResourceClusters)
 			{
-				Cluster.SetFeatureLevelAndInitialize(InFeatureLevel);
+				Cluster.SetShaderPlatformAndInitialize(InShaderPlatform);
 			}
 		});
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UMapBuildDataRegistry::InitializeClusterRenderingResources(ERHIFeatureLevel::Type InFeatureLevel)
+{
+	InitializeClusterRenderingResources(GetFeatureLevelShaderPlatform(InFeatureLevel));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UMapBuildDataRegistry::ReleaseResources(const TSet<FGuid>* ResourcesToKeep)
 {

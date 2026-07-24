@@ -91,9 +91,9 @@ TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> FDisplayClusterViewpor
 	if (ViewStates[ViewIndex]->GetReference() == NULL)
 	{
 		const UWorld* CurrentWorld = Configuration->GetCurrentWorld();
-		const ERHIFeatureLevel::Type FeatureLevel = CurrentWorld ? CurrentWorld->GetFeatureLevel() : GMaxRHIFeatureLevel;
+		const EShaderPlatform ShaderPlatform = CurrentWorld ? CurrentWorld->GetShaderPlatform() : GMaxRHIShaderPlatform;
 
-		ViewStates[ViewIndex]->Allocate(FeatureLevel);
+		ViewStates[ViewIndex]->Allocate(ShaderPlatform);
 	}
 
 	return ViewStates[ViewIndex];

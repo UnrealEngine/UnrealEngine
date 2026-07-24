@@ -40,13 +40,20 @@ public:
 
 	virtual void BeginRenderingViewFamily(FCanvas* Canvas,FSceneViewFamily* ViewFamily) override;
 	virtual void CreateAndInitSingleView(FRHICommandListImmediate& RHICmdList, class FSceneViewFamily* ViewFamily, const struct FSceneViewInitOptions* ViewInitOptions) override;
-	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel) override;
+	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem) override;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem, ERHIFeatureLevel::Type /*InFeatureLevel*/) override { return AllocateScene(World, bInRequiresHitProxies, bCreateFXSystem); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void RemoveScene(FSceneInterface* Scene) override;
 	virtual FSceneRemovedEvent::RegistrationType& GetSceneRemovedEvent() override;
 	virtual void UpdateStaticDrawLists() override;
 	virtual void UpdateStaticDrawListsForMaterials(const TArray<const FMaterial*>& Materials) override;
-	virtual FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel) override;
-	virtual FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget) override;
+	virtual FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform) override;
+	virtual FSceneViewStateInterface* AllocateViewState(EShaderPlatform ShaderPlatform, FSceneViewStateInterface* ShareOriginTarget) override;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel) override { return AllocateViewState(GetFeatureLevelShaderPlatform(FeatureLevel)); }
+	virtual FSceneViewStateInterface* AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget) override { return AllocateViewState(GetFeatureLevelShaderPlatform(FeatureLevel), ShareOriginTarget); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual uint32 GetNumDynamicLightsAffectingPrimitive(const FPrimitiveSceneInfo* PrimitiveSceneInfo,const FLightCacheInterface* LCI) override;
 	virtual void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources, bool bWorldChanged) override;
 	virtual void InitializeSystemTextures(FRHICommandListImmediate& RHICmdList);

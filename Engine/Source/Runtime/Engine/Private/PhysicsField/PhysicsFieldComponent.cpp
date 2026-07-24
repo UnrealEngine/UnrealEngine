@@ -563,8 +563,7 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
-			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			TShaderMapRef<FResetPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]));
+			TShaderMapRef<FResetPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()));
 			SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
 			const uint32 NumCells = FieldInfos.CellsOffsets[CellsCount];
@@ -591,8 +590,7 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
-			// ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			TShaderMapRef<FBuildPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]));
+			TShaderMapRef<FBuildPhysicsFieldClipmapCS> ComputeShader(GetGlobalShaderMap(GetShaderPlatform()));
 			SetComputePipelineState(RHICmdList, ComputeShader.GetComputeShader());
 
 			const uint32 NumCells = FieldInfos.CellsOffsets[CellsCount];

@@ -613,7 +613,7 @@ static FScreenPassTexture VisualizeColorGrading(FRDGBuilder& GraphBuilder, const
 
 		UE::ColorParade::Draw(GraphBuilder, InputSRV, Output.ViewRect, RGBParade, FIntRect(0, 0, RenderSize.X, RenderSize.Y), RGBParadeDrawParameters);
 
-		FGenerateMips::Execute(GraphBuilder, GMaxRHIFeatureLevel, RGBParade, BilinearClampSampler);
+		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, RGBParade, BilinearClampSampler);
 	}
 
 	// VectorScope
@@ -647,7 +647,7 @@ static FScreenPassTexture VisualizeColorGrading(FRDGBuilder& GraphBuilder, const
 
 		UE::VectorScope::Draw(GraphBuilder, InputSRV, Output.ViewRect, VectorScope, FIntRect(0, 0, RenderSize.X, RenderSize.Y), VectorScopeDrawParameters);
 
-		FGenerateMips::Execute(GraphBuilder, GMaxRHIFeatureLevel, VectorScope, BilinearClampSampler);
+		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, VectorScope, BilinearClampSampler);
 	}
 
 	// ColorHistogram
@@ -678,7 +678,7 @@ static FScreenPassTexture VisualizeColorGrading(FRDGBuilder& GraphBuilder, const
 
 		UE::ColorHistogram::Draw(GraphBuilder, InputSRV, Output.ViewRect, ColorHistogram, FIntRect(0, 0, RenderSize.X, RenderSize.Y), ColorHistogramDrawParameters);
 
-		FGenerateMips::Execute(GraphBuilder, GMaxRHIFeatureLevel, ColorHistogram, BilinearClampSampler);
+		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, ColorHistogram, BilinearClampSampler);
 	}
 
 	if (RGBParade)

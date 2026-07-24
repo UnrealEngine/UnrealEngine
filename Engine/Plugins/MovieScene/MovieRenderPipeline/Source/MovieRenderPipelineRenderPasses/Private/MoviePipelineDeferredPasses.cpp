@@ -338,7 +338,7 @@ void UMoviePipelineDeferredPassBase::SetupImpl(const MoviePipeline::FMoviePipeli
 		{
 			for (int32 Index = 0; Index < Pair.Value.SceneViewStates.Num(); Index++)
 			{
-				Pair.Value.SceneViewStates[Index].Allocate(InPassInitSettings.FeatureLevel);
+				Pair.Value.SceneViewStates[Index].Allocate(InPassInitSettings.ShaderPlatform);
 			}
 		}
 	}

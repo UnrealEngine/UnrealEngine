@@ -187,7 +187,7 @@ namespace UE
 		if (ViewStateWorld != World)
 		{
 			ViewState.Destroy();
-			ViewState.Allocate(World->GetFeatureLevel());
+			ViewState.Allocate(World->GetShaderPlatform());
 			ViewStateWorld = World;
 		}
 

@@ -215,6 +215,9 @@ struct FExportMaterialCompiler : public FProxyMaterialCompiler
 class FExportMaterialProxy : public FMaterialResource, public FMaterialRenderProxy
 {
 public:
+	// FMaterial and FRenderResource both expose GetShaderPlatform(); this proxy's platform is the material's.
+	using FMaterial::GetShaderPlatform;
+
 	FExportMaterialProxy(UMaterialInterface* InMaterialInterface, EMaterialProperty InPropertyToCompile, const FString& InCustomOutputToCompile = TEXT(""), bool bInSynchronousCompilation = true, bool bTangentSpaceNormal = false, EBlendMode ProxyBlendMode = BLEND_Opaque, bool bAllowPixelDepthOffset = true)
 		: FMaterialResource()
 		, FMaterialRenderProxy(GetPathNameSafe(InMaterialInterface->GetMaterial()))

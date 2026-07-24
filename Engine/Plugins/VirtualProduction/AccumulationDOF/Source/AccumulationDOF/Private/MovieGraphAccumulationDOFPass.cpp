@@ -83,7 +83,7 @@ void FMovieGraphAccumulationDOFPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRend
 	for (TPair<FIntPoint, FSceneViewStateReference>& Pair : InjectionViewStates)
 	{
 		// Allocate after the map is populated
-		Pair.Value.Allocate(World->GetFeatureLevel());
+		Pair.Value.Allocate(World->GetShaderPlatform());
 		if (FSceneViewStateInterface* ViewStateInterface = Pair.Value.GetReference())
 		{
 			if (World->Scene)

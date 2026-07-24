@@ -381,6 +381,9 @@ public:
 	ENGINE_API void GetLightmapResourceClusterStats(int32& NumMeshes, int32& NumClusters) const;
 
 	/** Initializes rendering resources for all lightmap resource clusters. */
+	ENGINE_API void InitializeClusterRenderingResources(EShaderPlatform InShaderPlatform);
+
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform overload; a feature level no longer uniquely identifies a shader platform.")
 	ENGINE_API void InitializeClusterRenderingResources(ERHIFeatureLevel::Type InFeatureLevel);
 	
 	/**

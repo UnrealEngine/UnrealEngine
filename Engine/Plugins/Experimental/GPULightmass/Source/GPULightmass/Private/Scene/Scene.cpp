@@ -838,7 +838,7 @@ void FScene::AddGeometryInstanceFromComponent(UStaticMeshComponent* InComponent)
 			if (Initializer.IsValid())
 			{
 				FLightmapRenderStateRef LightmapRenderState = RenderState.LightmapRenderStates.Emplace(Initializer, RenderState.StaticMeshInstanceRenderStates.CreateGeometryInstanceRef(InstanceRenderStateRef, LODIndex));
-				CreateLightmapPreviewVirtualTexture(LightmapRenderState, FeatureLevel, RenderState.LightmapRenderer.Get());
+				CreateLightmapPreviewVirtualTexture(LightmapRenderState, RenderState.ShaderPlatform, RenderState.LightmapRenderer.Get());
 
 				InstanceRenderStateRef->LODLightmapRenderStates.Emplace(LightmapRenderState);
 
@@ -1072,7 +1072,7 @@ void FScene::AddGeometryInstanceFromComponent(UInstancedStaticMeshComponent* InC
 			if (Initializer.IsValid())
 			{
 				FLightmapRenderStateRef LightmapRenderState = RenderState.LightmapRenderStates.Emplace(Initializer, RenderState.InstanceGroupRenderStates.CreateGeometryInstanceRef(InstanceRenderStateRef, LODIndex));
-				CreateLightmapPreviewVirtualTexture(LightmapRenderState, FeatureLevel, RenderState.LightmapRenderer.Get());
+				CreateLightmapPreviewVirtualTexture(LightmapRenderState, RenderState.ShaderPlatform, RenderState.LightmapRenderer.Get());
 
 
 				InstanceRenderStateRef->LODLightmapRenderStates.Emplace(MoveTemp(LightmapRenderState));
@@ -1385,7 +1385,7 @@ void FScene::AddGeometryInstanceFromComponent(ULandscapeComponent* InComponent)
 			if (LightmapInitializer.IsValid())
 			{
 				FLightmapRenderStateRef LightmapRenderState = RenderState.LightmapRenderStates.Emplace(LightmapInitializer, RenderState.LandscapeRenderStates.CreateGeometryInstanceRef(InstanceRenderStateRef, LODIndex));
-				CreateLightmapPreviewVirtualTexture(LightmapRenderState, LocalFeatureLevel, RenderState.LightmapRenderer.Get());
+				CreateLightmapPreviewVirtualTexture(LightmapRenderState, RenderState.ShaderPlatform, RenderState.LightmapRenderer.Get());
 
 				InstanceRenderStateRef->LODLightmapRenderStates.Emplace(MoveTemp(LightmapRenderState));
 

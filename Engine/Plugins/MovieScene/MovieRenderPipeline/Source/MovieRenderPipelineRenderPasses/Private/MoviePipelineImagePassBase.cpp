@@ -45,7 +45,7 @@ void UMoviePipelineImagePassBase::SetupImpl(const MoviePipeline::FMoviePipelineR
 	Super::SetupImpl(InPassInitSettings);
 
 	// Allocate 
-	ViewState.Allocate(InPassInitSettings.FeatureLevel);
+	ViewState.Allocate(InPassInitSettings.ShaderPlatform);
 }
 
 void UMoviePipelineImagePassBase::WaitUntilTasksComplete()

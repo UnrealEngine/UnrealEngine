@@ -52,7 +52,10 @@ public:
 	/** Initialize all resources initialized before the RHI was initialized. */
 	static RENDERCORE_API void InitPreRHIResources();
 
-	/** Reinitializes render resources at a new feature level. */
+	/** Reinitializes render resources at a new shader platform. */
+	static RENDERCORE_API void ChangeShaderPlatform(EShaderPlatform NewShaderPlatform);
+
+	UE_DEPRECATED(6.0, "Use ChangeShaderPlatform instead.")
 	static RENDERCORE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type NewFeatureLevel);
 
 	/** Set the scoped (thread local) resource name, used for error reporting */
@@ -63,7 +66,11 @@ public:
 	/** Default constructor. */
 	RENDERCORE_API FRenderResource();
 
+	/** Constructor when we know what shader platform this resource should support */
+	RENDERCORE_API FRenderResource(EShaderPlatform InShaderPlatform);
+
 	/** Constructor when we know what feature level this resource should support */
+	UE_DEPRECATED(6.0, "Use the EShaderPlatform constructor instead.")
 	RENDERCORE_API FRenderResource(ERHIFeatureLevel::Type InFeatureLevel);
 
 	/** Misc copy/assignment */
@@ -150,10 +157,23 @@ public:
 	}
 
 protected:
-	// This is used during mobile editor preview refactor, this will eventually be replaced with a parameter to InitRHI() etc..
-	void SetFeatureLevel(const FStaticFeatureLevel InFeatureLevel) { FeatureLevel = (ERHIFeatureLevel::Type)InFeatureLevel; }
-	const FStaticFeatureLevel GetFeatureLevel() const { return FeatureLevel == ERHIFeatureLevel::Num ? FStaticFeatureLevel(GMaxRHIFeatureLevel) : FeatureLevel; }
-	inline bool HasValidFeatureLevel() const { return FeatureLevel < ERHIFeatureLevel::Num; }
+	// Source of truth for this resource's shader platform; SP_NumPlatforms when unset. Drives GetFeatureLevel().
+	void SetShaderPlatform(EShaderPlatform InShaderPlatform) { ResourceShaderPlatform = InShaderPlatform; }
+	inline bool HasValidShaderPlatform() const { return ResourceShaderPlatform != SP_NumPlatforms; }
+
+#if WITH_EDITOR
+	inline EShaderPlatform GetShaderPlatform() const { return ResourceShaderPlatform != SP_NumPlatforms ? ResourceShaderPlatform : GMaxRHIShaderPlatform; }
+	RENDERCORE_API const FStaticFeatureLevel GetFeatureLevel() const;
+#else
+	inline EShaderPlatform GetShaderPlatform() const { return GMaxRHIShaderPlatform; }
+	inline const FStaticFeatureLevel GetFeatureLevel() const { return GMaxRHIFeatureLevel; }
+#endif
+
+	UE_DEPRECATED(6.0, "Use SetShaderPlatform instead.")
+	RENDERCORE_API void SetFeatureLevel(const FStaticFeatureLevel InFeatureLevel);
+
+	// Non-deprecated alias kept for existing plugin call sites; prefer HasValidShaderPlatform.
+	inline bool HasValidFeatureLevel() const { return HasValidShaderPlatform(); }
 
 	// Helper for submitting a resource array to RHI and freeing eligible CPU memory
 	template<typename T>
@@ -204,7 +224,7 @@ private:
 #endif
 
 	int32 ListIndex;
-	TEnumAsByte<ERHIFeatureLevel::Type> FeatureLevel;
+	EShaderPlatform ResourceShaderPlatform = SP_NumPlatforms;
 	EInitPhase InitPhase = EInitPhase::Default;
 
 public:

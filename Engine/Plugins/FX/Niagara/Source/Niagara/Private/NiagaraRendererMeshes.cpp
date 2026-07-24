@@ -1524,7 +1524,7 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 				FNiagaraMeshVertexFactory& VertexFactory = CollectorResources->VertexFactory;
 				if (ViewFamily.Scene != nullptr)
 				{
-					VertexFactory.SetNiagaraMeshFeatureLevel(ViewFamily.Scene->GetFeatureLevel());
+					VertexFactory.SetNiagaraMeshShaderPlatform(ViewFamily.Scene->GetShaderPlatform());
 				}
 				VertexFactory.EnablePrimitiveIDElement(ParticleMeshRenderData.bUseGPUScene);
 				VertexFactory.InitResource(RHICmdList);
@@ -1700,7 +1700,7 @@ void FNiagaraRendererMeshes::GetDynamicRayTracingInstances(FRayTracingInstanceCo
 			FNiagaraMeshVertexFactory& VertexFactory = CollectorResources->VertexFactory;
 			if (View->Family->Scene != nullptr)
 			{
-				VertexFactory.SetNiagaraMeshFeatureLevel(View->Family->Scene->GetFeatureLevel());
+				VertexFactory.SetNiagaraMeshShaderPlatform(View->Family->Scene->GetShaderPlatform());
 			}
 			VertexFactory.EnablePrimitiveIDElement(ParticleMeshRenderData.bUseGPUScene);
 			VertexFactory.InitResource(RHICmdList);

@@ -1607,7 +1607,7 @@ void FStaticLightingSystem::ApplyNewLightingData(bool bLightingSuccessful)
 				MapDataRegistry->MarkPackageDirty();
 				
 				MapDataRegistry->SetupLightmapResourceClusters();
-				MapDataRegistry->InitializeClusterRenderingResources(LightingContext.World->Scene->GetFeatureLevel());
+				MapDataRegistry->InitializeClusterRenderingResources(LightingContext.World->Scene->GetShaderPlatform());
 			}
 		}
 

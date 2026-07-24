@@ -122,7 +122,11 @@ ENUM_CLASS_FLAGS(EPrimitiveDirtyRayTracingState);
 class FSceneInterface
 {
 public:
+	UE_DEPRECATED(6.0, "A feature level no longer uniquely identifies a shader platform; use the FSceneInterface(EShaderPlatform) constructor.")
 	ENGINE_API FSceneInterface(ERHIFeatureLevel::Type InFeatureLevel);
+
+	/** Constructs the scene with an explicit shader platform; feature level is derived from it. */
+	ENGINE_API FSceneInterface(EShaderPlatform InShaderPlatform);
 
 	// FSceneInterface interface
 

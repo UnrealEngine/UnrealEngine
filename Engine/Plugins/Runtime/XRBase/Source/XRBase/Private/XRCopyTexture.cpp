@@ -432,6 +432,6 @@ void AddXRCopyTexturePass(
 
 	if (Options.bOutputMipChain && DstTexture->Desc.NumMips > 1 && !bSrcHasMips)
 	{
-		FGenerateMips::Execute(GraphBuilder, Options.FeatureLevel, DstTexture);
+		FGenerateMips::Execute(GraphBuilder, Options.ShaderPlatform, DstTexture);
 	}
 }

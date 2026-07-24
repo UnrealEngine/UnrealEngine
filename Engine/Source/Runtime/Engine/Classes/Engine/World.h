@@ -1566,6 +1566,9 @@ public:
 
 	UE_API void ShaderPlatformChanged(EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, bool bShowSlowProgressDialog = true);
 
+	UE_API void RecreateScene(bool bBroadcastChange = true);
+
+	UE_DEPRECATED(6.0, "Feature level is now derived from the world's shader platform; use RecreateScene(bBroadcastChange).")
 	UE_API void RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange = true);
 
 	/** Recreate the editor world's FScene with a null scene interface to drop extra GPU memory during PIE */

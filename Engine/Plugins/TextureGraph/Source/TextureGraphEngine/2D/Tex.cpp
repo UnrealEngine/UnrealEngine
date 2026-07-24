@@ -891,9 +891,8 @@ void Tex::GenerateMips()
 		FRDGBuilder GraphBuilder(RHI);
 		TRefCountPtr<IPooledRenderTarget> PooledRenderTarget = CreateRenderTarget(GetRHITexture(), TEXT("MipGeneration"));
 		FRDGTextureRef TextureRDG = GraphBuilder.RegisterExternalTexture(PooledRenderTarget);
-		// TODO: get FeatureLevel from an outside source.
-		ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
-		FGenerateMips::Execute(GraphBuilder, FeatureLevel, TextureRDG);
+		// TODO: get ShaderPlatform from an outside source.
+		FGenerateMips::Execute(GraphBuilder, GMaxRHIShaderPlatform, TextureRDG);
 	});
 }
 

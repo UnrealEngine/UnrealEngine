@@ -850,7 +850,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 					);
 
 					// Regular border fill and mip generation
-					FGenerateMips::ExecuteCompute(GraphBuilder, GMaxRHIFeatureLevel, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+					FGenerateMips::ExecuteCompute(GraphBuilder, GMaxRHIShaderPlatform, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 				}
 				// Push pull
 				else if (CVarMeshPartition_BorderFillMethod->GetInt() == 2)
@@ -933,7 +933,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 				else
 				{
 					// No border fill but just mip generation
-					FGenerateMips::ExecuteCompute(GraphBuilder, GMaxRHIFeatureLevel, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+					FGenerateMips::ExecuteCompute(GraphBuilder, GMaxRHIShaderPlatform, RDGRenderTarget, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
 				}
 
 				// Make sure the texture is actually managed by RDG as a call to RegisterExternalTexture does not guarantee this if the texture was already registered and then had UseExternalAccessMode() called on it.

@@ -1477,8 +1477,7 @@ namespace Nanite
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracingUpdateStreaming, "NaniteRayTracing::UpdateStreaming");
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		// TODO: MaxPixelsPerEdgeMultipler should match rasterization + LOD bias (ie: FDeferredShadingSceneRenderer::RenderNanite(...))
 
@@ -1595,8 +1594,7 @@ namespace Nanite
 		FRDGBufferRef ReferenceErrorsBufferRDG = ResizeStructuredBufferIfNeeded(GraphBuilder, ReferenceErrorsBuffer, sizeof(uint32), MaxRootPageIndex + 1, TEXT("NaniteRayTracing.ReferenceErrorsBuffer"), /*bCopy*/ false, EAllowShrinking::Yes);
 		FRDGBufferUAVRef ReferenceErrorsBufferUAV = GraphBuilder.CreateUAV(ReferenceErrorsBufferRDG);
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		AddClearUAVPass(GraphBuilder, ReferenceErrorsBufferUAV, UINT32_MAX);
 
@@ -1794,8 +1792,7 @@ namespace Nanite
 
 		StreamOutData(
 			GraphBuilder,
-			//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-			GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]),
+			GetGlobalShaderMap(GetShaderPlatform()),
 			SceneUniformBuffer,
 			GNaniteRayTracingMinCutError,
 			ToUpdate.Num(),
@@ -2245,8 +2242,7 @@ namespace Nanite
 			}
 
 			{
-				//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+				FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 				FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
 				FRDGBufferUAVRef CLASAllocatorBufferUAV = GraphBuilder.CreateUAV(CLASAllocatorBufferRDG);
@@ -2453,8 +2449,7 @@ namespace Nanite
 		check(StreamOutBuffers);
 		check(StreamOutBuffers->MaxClusters >= (uint32)Pages.Num() * NANITE_MAX_CLUSTERS_PER_PAGE);
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
 
@@ -2745,8 +2740,7 @@ namespace Nanite
 			return;
 		}
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		FRDGBufferRef PageDataBufferRDG = GraphBuilder.RegisterExternalBuffer(PageDataBuffer);
 		FRDGBufferRef CLASDataBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASDataBuffer);
@@ -3102,8 +3096,7 @@ namespace Nanite
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		ProcessPendingUninstalledPages(GraphBuilder);
 
@@ -3126,8 +3119,7 @@ namespace Nanite
 
 		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::UpdateBLAS");
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		auto GetMaxEmittedClusters = [](const FInternalData& Data) -> uint32
 			{
@@ -3537,8 +3529,7 @@ namespace Nanite
 
 		ShaderPrint::SetEnabled(true);
 
-		//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[GetFeatureLevel()]);
+		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		const bool bShowHistograms = CVarNaniteRayTracingDebugHistograms.GetValueOnRenderThread();
 		const uint32 HistogramSize = 32;

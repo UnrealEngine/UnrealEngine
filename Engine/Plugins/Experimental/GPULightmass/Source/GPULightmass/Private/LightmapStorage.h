@@ -302,7 +302,7 @@ private:
 
 using FLightmapRenderStateRef = TEntityArray<FLightmapRenderState>::EntityRefType;
 
-void CreateLightmapPreviewVirtualTexture(FLightmapRenderStateRef LightmapRenderState, ERHIFeatureLevel::Type FeatureLevel, class FLightmapRenderer* LightmapRenderer);
+void CreateLightmapPreviewVirtualTexture(FLightmapRenderStateRef LightmapRenderState, EShaderPlatform ShaderPlatform, class FLightmapRenderer* LightmapRenderer);
 
 }
 

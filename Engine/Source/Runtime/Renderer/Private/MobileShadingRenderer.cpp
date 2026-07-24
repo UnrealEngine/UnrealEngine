@@ -1687,7 +1687,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 				// scene capture runs as a custom render pass.  The function does nothing if the render target doesn't have mips.
 				if (CustomRenderPassViews[0].bIsSceneCapture)
 				{
-					FGenerateMips::Execute(GraphBuilder, FeatureLevel, CustomRenderPass->GetRenderTargetTexture(), FGenerateMipsParams());
+					FGenerateMips::Execute(GraphBuilder, ShaderPlatform, CustomRenderPass->GetRenderTargetTexture(), FGenerateMipsParams());
 				}
 			}
 

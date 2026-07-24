@@ -2596,7 +2596,7 @@ public:
 
 	ENGINE_API ERHIFeatureLevel::Type GetFeatureLevel() const;
 
-	EShaderPlatform GetShaderPlatform() const { return GetFeatureLevelShaderPlatform(GetFeatureLevel()); }
+	ENGINE_API EShaderPlatform GetShaderPlatform() const;
 
 #if WITH_DEBUG_VIEW_MODES
 	UE_DEPRECATED(5.7, "Use GetDebugViewShaderMode()")

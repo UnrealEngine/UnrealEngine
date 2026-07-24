@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GenerateMips.h"
+#include "RHIGlobals.h"
 #include "RenderGraphUtils.h"
 #include "PipelineStateCache.h"
 #include "GlobalShader.h"
@@ -126,15 +127,14 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGenerateMipsRHIImplParameters, )
 	RDG_TEXTURE_ACCESS(Texture, ERHIAccess::CopyDest)
 END_SHADER_PARAMETER_STRUCT()
 
-void FGenerateMips::ExecuteRaster(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FRHISamplerState* Sampler)
+void FGenerateMips::ExecuteRaster(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FRDGTextureRef Texture, FRHISamplerState* Sampler)
 {
 	check(Texture);
 	check(Sampler);
 
 	const FRDGTextureDesc& TextureDesc = Texture->Desc;
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	auto ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	auto ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 	TShaderMapRef<FGenerateMipsVS> VertexShader(ShaderMap);
 	TShaderMapRef<FGenerateMipsPS> PixelShader(ShaderMap);
 
@@ -198,7 +198,7 @@ void FGenerateMips::ExecuteRaster(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::T
 	}
 }
 
-void FGenerateMips::ExecuteCompute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FRHISamplerState* Sampler)
+void FGenerateMips::ExecuteCompute(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FRDGTextureRef Texture, FRHISamplerState* Sampler)
 {
 	check(Texture);
 	check(Sampler);
@@ -213,8 +213,7 @@ void FGenerateMips::ExecuteCompute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 	FGenerateMipsCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FGenerateMipsCS::FGenMipsSRGB>(bMipsSRGB);
 	PermutationVector.Set<FGenerateMipsCS::FGenMipsSwizzle>(bMipsSwizzle);
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	TShaderMapRef<FGenerateMipsCS> ComputeShader(GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]), PermutationVector);
+	TShaderMapRef<FGenerateMipsCS> ComputeShader(GetGlobalShaderMap(ShaderPlatform), PermutationVector);
 
 	int32 SliceCount = 1;
 
@@ -265,7 +264,7 @@ void FGenerateMips::ExecuteCompute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 
 void FGenerateMips::ExecuteCompute(
 	FRDGBuilder& GraphBuilder,
-	ERHIFeatureLevel::Type FeatureLevel,
+	EShaderPlatform ShaderPlatform,
 	FRDGTextureRef Texture,
 	FRHISamplerState* Sampler,
 	FRDGBufferRef ConditionBuffer,
@@ -274,8 +273,7 @@ void FGenerateMips::ExecuteCompute(
 	check(Texture);
 	check(Sampler);
 
-	//ue-todo: Refactor to use EShaderPlatform directly instead of converting from FeatureLevel
-	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
 	const FRDGTextureDesc& TextureDesc = Texture->Desc;
 
@@ -339,17 +337,17 @@ bool FGenerateMips::WillFormatSupportCompute(EPixelFormat InPixelFormat)
 	return UE::PixelFormat::HasCapabilities(InPixelFormat, EPixelFormatCapabilities::TypedUAVStore);
 }
 
-void FGenerateMips::Execute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FGenerateMipsParams Params, EGenerateMipsPass Pass)
+void FGenerateMips::Execute(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FRDGTextureRef Texture, FGenerateMipsParams Params, EGenerateMipsPass Pass)
 {
 	if (Texture->Desc.NumMips > 1)
 	{
 		FSamplerStateInitializerRHI SamplerInit(Params.Filter, Params.AddressU, Params.AddressV, Params.AddressW);
 		FSamplerStateRHIRef Sampler = *GraphBuilder.AllocObject<FSamplerStateRHIRef>(RHICreateSamplerState(SamplerInit));
-		Execute(GraphBuilder, FeatureLevel, Texture, Sampler, Pass);
+		Execute(GraphBuilder, ShaderPlatform, Texture, Sampler, Pass);
 	}
 }
 
-void FGenerateMips::Execute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FRHISamplerState* Sampler, EGenerateMipsPass Pass)
+void FGenerateMips::Execute(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, FRDGTextureRef Texture, FRHISamplerState* Sampler, EGenerateMipsPass Pass)
 {
 #if PLATFORM_WINDOWS || PLATFORM_ANDROID || PLATFORM_LINUX
 	if (RHIGetInterfaceType() == ERHIInterfaceType::OpenGL)
@@ -383,14 +381,41 @@ void FGenerateMips::Execute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type Fe
 			ensureMsgf(EnumHasAllFlags(Texture->Desc.Flags, ETextureCreateFlags::UAV | ETextureCreateFlags::ShaderResource),
 				TEXT("Texture must be created with ETextureCreateFlags::UAV and ETextureCreateFlags::ShaderResource to be used in compute-based mip generation."));
 
-			ExecuteCompute(GraphBuilder, FeatureLevel, Texture, Sampler);
+			ExecuteCompute(GraphBuilder, ShaderPlatform, Texture, Sampler);
 		}
 		else
 		{
 			ensureMsgf(EnumHasAllFlags(Texture->Desc.Flags, ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource),
 				TEXT("Texture must be created with ETextureCreateFlags::RenderTargetable and ETextureCreateFlags::ShaderResource to be used in raster-based mip generation."));
 
-			ExecuteRaster(GraphBuilder, FeatureLevel, Texture, Sampler);
+			ExecuteRaster(GraphBuilder, ShaderPlatform, Texture, Sampler);
 		}
 	}
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FGenerateMips::Execute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FGenerateMipsParams Params, EGenerateMipsPass Pass)
+{
+	Execute(GraphBuilder, GetFeatureLevelShaderPlatform(FeatureLevel), Texture, Params, Pass);
+}
+
+void FGenerateMips::Execute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FRHISamplerState* Sampler, EGenerateMipsPass Pass)
+{
+	Execute(GraphBuilder, GetFeatureLevelShaderPlatform(FeatureLevel), Texture, Sampler, Pass);
+}
+
+void FGenerateMips::ExecuteCompute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FRHISamplerState* Sampler)
+{
+	ExecuteCompute(GraphBuilder, GetFeatureLevelShaderPlatform(FeatureLevel), Texture, Sampler);
+}
+
+void FGenerateMips::ExecuteCompute(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FRHISamplerState* Sampler, FRDGBufferRef ConditionBuffer, uint32 Offset)
+{
+	ExecuteCompute(GraphBuilder, GetFeatureLevelShaderPlatform(FeatureLevel), Texture, Sampler, ConditionBuffer, Offset);
+}
+
+void FGenerateMips::ExecuteRaster(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::Type FeatureLevel, FRDGTextureRef Texture, FRHISamplerState* Sampler)
+{
+	ExecuteRaster(GraphBuilder, GetFeatureLevelShaderPlatform(FeatureLevel), Texture, Sampler);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

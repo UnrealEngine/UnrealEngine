@@ -4,6 +4,7 @@
 #include "RenderGraphBuilder.h"
 #include "SceneTypes.h"
 #include "SceneUtils.h"
+#include "DataDrivenShaderPlatformInfo.h"
 
 static thread_local FSceneInterface::IPrimitiveTransformUpdater* PrimitiveTransformUpdaterInstanceTLS = nullptr;
 
@@ -19,9 +20,17 @@ FSceneInterface::IPrimitiveTransformUpdater* FSceneInterface::IPrimitiveTransfor
 	return PrimitiveTransformUpdaterInstanceTLS;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FSceneInterface::FSceneInterface(ERHIFeatureLevel::Type InFeatureLevel)
 	: FeatureLevel(InFeatureLevel)
 	, ShaderPlatform(GShaderPlatformForFeatureLevel[InFeatureLevel])
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FSceneInterface::FSceneInterface(EShaderPlatform InShaderPlatform)
+	: FeatureLevel(GetMaxSupportedFeatureLevel(InShaderPlatform))
+	, ShaderPlatform(InShaderPlatform)
 {
 }
 
