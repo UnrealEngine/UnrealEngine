@@ -14,7 +14,7 @@
 #if AUTORTFM_PLATFORM_WINDOWS
 #include "WindowsHeader.h"
 #endif
-#if AUTORTFM_PLATFORM_LINUX
+#if AUTORTFM_PLATFORM_LINUX || AUTORTFM_PLATFORM_MAC
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -365,7 +365,7 @@ AUTORTFM_DISABLE static LONG WINAPI CrashHandler(_EXCEPTION_POINTERS* Info)
 }
 #endif
 
-#if AUTORTFM_PLATFORM_LINUX
+#if AUTORTFM_PLATFORM_LINUX || AUTORTFM_PLATFORM_MAC
 AUTORTFM_DISABLE static void CrashHandler(int Signal, siginfo_t* Info, void* Context)
 {
 	const char* Kind = strsignal(Signal);
@@ -397,7 +397,7 @@ void OnCrash(TTask<void(const FCrashInfo&)> Callback)
 	AddVectoredExceptionHandler(/* call last */ 0, &CrashHandler);
 #endif
 
-#if AUTORTFM_PLATFORM_LINUX
+#if AUTORTFM_PLATFORM_LINUX || AUTORTFM_PLATFORM_MAC
 	struct sigaction Action = {};
 	sigemptyset(&Action.sa_mask);
 	Action.sa_flags = SA_SIGINFO;
