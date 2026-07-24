@@ -155,6 +155,14 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 			{
 				ActorsToResetLoaders.Add(Actor);
 
+				// Child HLOD actors may have been saved while hidden by the editor HLOD visualization, which
+				// writes the persistent visible flag of their components. Restore visibility so their components
+				// pass the IsHLODRelevant() checks, as is already done for dirty duplicates above.
+				if (AWorldPartitionHLOD* SourceHLODActor = Cast<AWorldPartitionHLOD>(Actor))
+				{
+					SourceHLODActor->SetVisibility(true);
+				}
+
 				// Mark levels' packages as transient, so that they don't get dirtied during MoveExternalActorsToLevel
 				if (ULevel* ActorLevel = Actor->GetLevel())
 				{

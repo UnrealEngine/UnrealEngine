@@ -29,6 +29,8 @@
 #include "WorldPartition/WorldPartitionHLODsBuilder.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
 
 #include "PropertyPermissionList.h"
 
@@ -167,6 +169,10 @@ void UWorldPartitionHLODEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 
 	UWorldPartitionHLODsBuilder::GetOnWorldPartitionHLODBuildWithFiltersCompleted().AddUObject(this, &UWorldPartitionHLODEditorSubsystem::ForceHLODVisibilityUpdate);
 
+	// Saving an HLOD actor restores its persistent visibility (see AWorldPartitionHLOD::PreSave), so
+	// re-apply the visualization state after each save to keep HLODs hidden where they should be.
+	UPackage::PackageSavedWithContextEvent.AddWeakLambda(this, [this](const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext) { ForceHLODVisibilityUpdate(); });
+
 	ApplyHLODSettingsFiltering();
 
 	HLODActorEditorRegisteredHandle = AWorldPartitionHLOD::GetHLODActorEditorRegisteredDelegate().AddUObject(this, &UWorldPartitionHLODEditorSubsystem::OnHLODActorRegistered);
@@ -210,6 +216,7 @@ void UWorldPartitionHLODEditorSubsystem::Deinitialize()
 	AWorldPartitionHLOD::GetHLODActorEditorRegisteredDelegate().Remove(HLODActorEditorRegisteredHandle);
 	AWorldPartitionHLOD::GetHLODActorEditorUnregisteredDelegate().Remove(HLODActorEditorUnregisteredHandle);
 
+	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
 	AWorldPartitionHLOD::GetHLODBuildEventDelegate().RemoveAll(this);
 
 	UWorldPartitionHLODsBuilder::GetOnWorldPartitionHLODBuildWithFiltersCompleted().RemoveAll(this);

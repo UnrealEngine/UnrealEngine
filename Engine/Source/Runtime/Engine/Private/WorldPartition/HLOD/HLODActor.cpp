@@ -357,6 +357,12 @@ void AWorldPartitionHLOD::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		return;
 	}
 
+	// HLOD actors are shown/hidden by the HLOD runtime subsystem and by the editor HLOD visualization
+	// through SetVisibility(), which writes the persistent visible flag of their components. Never save
+	// a hidden state: components with a false visible flag fail IsHLODRelevant() and would be silently
+	// excluded from parent HLOD builds.
+	SetVisibility(true);
+
 	// Always disable collisions on HLODs
 	SetActorEnableCollision(false);
 
