@@ -1539,7 +1539,7 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 				FString TravelTargetMapName = TargetMapName;
 
 				// Recycle: one travel to the CURRENT map gives a fresh GameSession + beacon host so the project's preload re-travel does not stack a second content-load cycle.
-				if (bRecycleSessionInPlace && (!bMapMatches || bForceRecycleTravel))
+				if (bRecycleSessionInPlace && bForceRecycleTravel)
 				{
 					const FString CurrentMapPackage = World->GetOutermost()->GetName();
 					const FString RecycleGameModePath = !CurrentGameModePath.IsEmpty() ? CurrentGameModePath : TargetGameModePath;
