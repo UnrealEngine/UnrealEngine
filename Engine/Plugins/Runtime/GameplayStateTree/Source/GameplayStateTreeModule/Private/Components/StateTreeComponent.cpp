@@ -122,7 +122,16 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 
 	if (!StateTreeRef.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to tick State Tree component with invalid asset."), __FUNCTION__);
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to tick State Tree component with an invalid asset."), __FUNCTION__);
+		bIsRunning = false;
+		DisableTick();
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (Owner == nullptr)
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to tick State Tree component with an invalid owner."), __FUNCTION__);
 		bIsRunning = false;
 		DisableTick();
 		return;
@@ -134,7 +143,7 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 		return;
 	}
 
-	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	FStateTreeExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
 	TGuardValue<FStateTreeExecutionContext*> ReentrantExecutionContextGuard(CurrentlyRunningExecContext, &Context);
 
 	const bool bValidContextRequirements = SetContextRequirements(Context);
@@ -171,8 +180,18 @@ void UStateTreeComponent::RestartLogic()
 
 void UStateTreeComponent::StartTree()
 {
-	if (HasValidStateTreeReference().HasError())
+	if (HasValidStateTreeReference().HasError() || !StateTreeRef.IsValid())
 	{
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to start State Tree component with an invalid asset."), __FUNCTION__);
+		bIsRunning = false;
+		DisableTick();
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (Owner == nullptr)
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to start State Tree component with an invalid owner."), __FUNCTION__);
 		bIsRunning = false;
 		DisableTick();
 		return;
@@ -184,7 +203,7 @@ void UStateTreeComponent::StartTree()
 		return;
 	}
 
-	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	FStateTreeExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
 	TGuardValue<FStateTreeExecutionContext*> ReentrantExecutionContextGuard(CurrentlyRunningExecContext, &Context);
 	if (SetContextRequirements(Context, /*bLogErrors*/true))
 	{
@@ -208,6 +227,7 @@ void UStateTreeComponent::StartTree()
 	else
 	{
 		STATETREE_LOG(Warning, TEXT("Context Requirements in %hs failed. Component tick is disabled."), __FUNCTION__);
+		bIsRunning = false;
 		DisableTick();
 	}
 }
@@ -234,12 +254,19 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 		return;
 	}
 
+	bIsRunning = false;
 	DisableTick();
 
-	if (HasValidStateTreeReference().HasError())
+	if (!StateTreeRef.IsValid())
 	{
-		bIsRunning = false;
-		STATETREE_LOG(Warning, TEXT("%hs: Trying to stop State Tree component with invalid asset."), __FUNCTION__);
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to stop State Tree component with an invalid asset."), __FUNCTION__);
+		return;
+	}
+
+	AActor* Owner = GetOwner();
+	if (Owner == nullptr)
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to stop State Tree component with an invalid owner."), __FUNCTION__);
 		return;
 	}
 
@@ -250,14 +277,14 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 	}
 	else
 	{
-		FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+		FStateTreeExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
 		if (SetContextRequirements(Context))
 		{
 			StopTree(Context);
 		}
 		else
 		{
-			STATETREE_LOG(Warning, TEXT("Context Requirements in %hs failed. Component tick is disabled."), __FUNCTION__);
+			STATETREE_LOG(Warning, TEXT("Context Requirements in %hs failed. Execution was not stopped cleanly."), __FUNCTION__);
 		}
 	}
 }
@@ -284,7 +311,24 @@ EAILogicResuming::Type UStateTreeComponent::ResumeLogic(const FString& Reason)
 	bIsPaused = false;
 	if (bIsRunning)
 	{
-		FStateTreeMinimalExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
+		if (!StateTreeRef.IsValid())
+		{
+			STATETREE_LOG(Warning, TEXT("%hs: Trying to resume State Tree component with an invalid asset."), __FUNCTION__);
+			bIsRunning = false;
+			DisableTick();
+			return SuperResumeResult;
+		}
+
+		AActor* Owner = GetOwner();
+		if (Owner == nullptr)
+		{
+			STATETREE_LOG(Warning, TEXT("%hs: Trying to resume State Tree component with an invalid owner."), __FUNCTION__);
+			bIsRunning = false;
+			DisableTick();
+			return SuperResumeResult;
+		}
+
+		FStateTreeMinimalExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
 		ScheduleTickFrame(Context.GetNextScheduledTick());
 	}
 	else
@@ -438,11 +482,13 @@ void UStateTreeComponent::ValidateStateTreeReference()
  	 	return;
  	}
 
-	FStateTreeReadOnlyExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
-	if (!Context.IsValid())
+	if (AActor* Owner = GetOwner())
 	{
-		STATETREE_LOG(Error, TEXT("%hs: Failed to init StateTreeContext."), __FUNCTION__);
-		return;
+		FStateTreeReadOnlyExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
+		if (!Context.IsValid())
+		{
+			STATETREE_LOG(Error, TEXT("%hs: Failed to init StateTreeContext."), __FUNCTION__);
+		}
 	}
 }
 
@@ -472,11 +518,14 @@ void UStateTreeComponent::SetStateTree(UStateTree* InStateTree)
 	if (const UStateTree* ActiveStateTree = StateTreeRef.GetStateTree())
 	{
 		// Can't change the StateTreeRef on a running tree. It might change the instance data while running tasks.
-		FStateTreeReadOnlyExecutionContext Context(GetOwner(), ActiveStateTree, InstanceData);
-		if (Context.GetStateTreeRunStatus() == EStateTreeRunStatus::Running)
+		if (AActor* Owner = GetOwner())
 		{
-			STATETREE_LOG(Warning, TEXT("%hs : Trying to change the state tree on a running instance."), __FUNCTION__);
-			return;
+			FStateTreeReadOnlyExecutionContext Context(Owner, ActiveStateTree, InstanceData);
+			if (Context.GetStateTreeRunStatus() == EStateTreeRunStatus::Running)
+			{
+				STATETREE_LOG(Warning, TEXT("%hs : Trying to change the state tree on a running instance."), __FUNCTION__);
+				return;
+			}
 		}
 	}
 
@@ -493,11 +542,14 @@ void UStateTreeComponent::SetStateTreeReference(FStateTreeReference InStateTreeR
 	if (const UStateTree* const ActiveStateTree = StateTreeRef.GetStateTree())
 	{
 		// Can't change the StateTreeRef on a running tree. It might change the instance data while running tasks.
-		FStateTreeReadOnlyExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
-		if (Context.GetStateTreeRunStatus() == EStateTreeRunStatus::Running)
+		if (AActor* Owner = GetOwner())
 		{
-			STATETREE_LOG(Warning, TEXT("%hs : Trying to change the state tree on a running instance."), __FUNCTION__);
-			return;
+			FStateTreeReadOnlyExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
+			if (Context.GetStateTreeRunStatus() == EStateTreeRunStatus::Running)
+			{
+				STATETREE_LOG(Warning, TEXT("%hs : Trying to change the state tree on a running instance."), __FUNCTION__);
+				return;
+			}
 		}
 	}
 
@@ -588,7 +640,14 @@ void UStateTreeComponent::SendStateTreeEvent(const FGameplayTag Tag, const FCons
 		return;
 	}
 
-	FStateTreeMinimalExecutionContext Context(GetOwner(), StateTreeRef.GetStateTree(), InstanceData);
+	AActor* Owner = GetOwner();
+	if (Owner == nullptr)
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to send event to State Tree component with invalid owner."), __FUNCTION__);
+		return;
+	}
+
+	FStateTreeMinimalExecutionContext Context(Owner, StateTreeRef.GetStateTree(), InstanceData);
 	Context.SendEvent(Tag, Payload, Origin);
 }
 
@@ -607,20 +666,27 @@ FString UStateTreeComponent::GetDebugInfoString() const
 {
 	if (!StateTreeRef.IsValid())
 	{
-		return FString("No StateTree to run.");
+		return FString(TEXT("No StateTree to run."));
 	}
 
-	return FConstStateTreeExecutionContextView(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData).Get().GetDebugInfoString();
+	AActor* Owner = GetOwner();
+	if (Owner == nullptr)
+	{
+		return FString(TEXT("No Owner."));
+	}
+
+	return FConstStateTreeExecutionContextView(*Owner, *StateTreeRef.GetStateTree(), InstanceData).Get().GetDebugInfoString();
 }
 
 TArray<FName> UStateTreeComponent::GetActiveStateNames() const
 {
-	if (!StateTreeRef.IsValid())
+	AActor* Owner = GetOwner();
+	if (!StateTreeRef.IsValid() || Owner == nullptr)
 	{
 		return TArray<FName>();
 	}
 
-	return FConstStateTreeExecutionContextView(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData).Get().GetActiveStateNames();
+	return FConstStateTreeExecutionContextView(*Owner, *StateTreeRef.GetStateTree(), InstanceData).Get().GetActiveStateNames();
 }
 #endif // WITH_GAMEPLAY_DEBUGGER
 
