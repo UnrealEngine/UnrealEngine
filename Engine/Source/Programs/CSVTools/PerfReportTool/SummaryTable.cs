@@ -1990,7 +1990,9 @@ namespace PerfSummaries
 				newTable.rowWeightings = new List<double>(rowWeightColumn.GetCount());
 				for (int i = 0; i < rowWeightColumn.GetCount(); i++)
 				{
-					newTable.rowWeightings.Add(rowWeightColumn.GetValue(i));
+					// Prevent NaN's by force to 1 for invalid weighting values.
+					double weighting = rowWeightColumn.GetValue(i);
+					newTable.rowWeightings.Add(weighting == double.MaxValue ? 1.0 : weighting);
 				}
 			}
 

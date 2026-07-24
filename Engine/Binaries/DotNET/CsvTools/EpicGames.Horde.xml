@@ -7766,6 +7766,23 @@
             <param name="name">Name of the entry to search for</param>
             <returns>True if the entry exists</returns>
         </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNode.ValidateEntryName(System.String)">
+            <summary>
+            Validates that a name deserialized from a blob is a single, safe path component.
+            </summary>
+            <remarks>
+            Entry names in a directory node are always a single path component; subdirectories are represented as
+            nested directory nodes rather than slash-joined names. A name containing a path separator, a drive or
+            stream separator, a rooted path, or a '.' / '..' segment is therefore malformed, and is rejected here so
+            that it cannot be used to build a filesystem path outside the target directory during extraction or sync.
+            Names with a trailing dot or space are also rejected: Windows silently strips those characters, so such a
+            name would alias a sibling entry and could clobber a file already written within the target directory.
+            The check is structural and case-independent, so it never rejects an ordinary leaf name (including
+            dotfiles, multiple extensions, or names that merely contain the substring "..").
+            </remarks>
+            <param name="name">Entry name read from the blob</param>
+            <exception cref="T:System.IO.InvalidDataException">Thrown if the name is not a valid path component</exception>
+        </member>
         <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNode.AddFile(EpicGames.Horde.Storage.Nodes.FileEntry)">
             <summary>
             Adds a new file entry to this directory
@@ -10624,6 +10641,12 @@
             The filter query.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterAddRequest.Personal">
+            <summary>
+            Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+            Defaults to false to preserve the historical shared-only behavior.
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.BuildHealth.BuildHealthFilterAddRequest.IsValidFilterName">
             <summary>
             Returns whether the filter name request is valid or not.
@@ -10727,6 +10750,11 @@
             The filter query.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterResponse.Personal">
+            <summary>
+            Whether the filter is personal (visible only to its owner). When false, the filter is shared/global.
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.BuildHealth.BuildHealthFilterResponse.UpdateTimeUtc">
             <summary>
             The last updated time of the filter.
@@ -10781,6 +10809,13 @@
             The project the filter belongs to.
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.BuildHealth.IBuildHealthFilter.IsPersonalFilter">
+            <summary>
+            Whether this filter is personal (visible to, and editable by, only its owner).
+            When false, the filter is shared/global and visible to anyone who can view the project.
+            Filters created before this property existed are treated as shared (false).
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.BuildHealth.IBuildHealthFilter.UpdateTimeUtc">
             <summary>
             The last time this filter was updated (UTC).
@@ -10800,16 +10835,17 @@
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>The new filter, if applicable.</returns>
         </member>
-        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.UpdateBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},EpicGames.Horde.BuildHealth.BuildHealthFilterUpdateRequest,System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.UpdateBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},System.Boolean,EpicGames.Horde.BuildHealth.BuildHealthFilterUpdateRequest,System.Threading.CancellationToken)">
             <summary>
             Updates the build health filter with the provided updates.
             </summary>
             <param name="filterId">The id of the filter to update.</param>
-            <param name="owner">The owner of the filter.</param>
+            <param name="owner">The user making the request.</param>
+            <param name="isAdmin">Whether the requesting user is an admin. Admins may update shared (non-personal) filters they do not own; personal filters remain owner-only regardless.</param>
             <param name="filterRequest">The update request.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
-            <returns>The updated filter, if applicable, null if no updates were enacted.</returns>
-            <remarks>The provided owner must be making the request.</remarks>
+            <returns>The updated filter, if applicable, null if no updates were enacted or the requesting user is not permitted to update it.</returns>
+            <remarks>Only the owner of an owned filter (or any user for an unowned/legacy filter) may update it; admins may additionally update shared filters they do not own.</remarks>
         </member>
         <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Threading.CancellationToken)">
             <summary>
@@ -10819,20 +10855,22 @@
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>The filter, if found.</returns>
         </member>
-        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFiltersAsync(EpicGames.Horde.Projects.ProjectId,System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.GetBuildHealthFiltersAsync(EpicGames.Horde.Projects.ProjectId,System.Nullable{EpicGames.Horde.Users.UserId},System.Threading.CancellationToken)">
             <summary>
-            Gets filters for a given project.
+            Gets filters for a given project, visible to the requesting user.
             </summary>
             <param name="projectId">The project id to search for filters.</param>
+            <param name="requestingUser">The user the filters are being retrieved for. Shared filters are always returned; personal filters are only returned when owned by this user.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>A list of filters, if applicable.</returns>
         </member>
-        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.DeleteBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.BuildHealth.IBuildHealthFilterCollection.DeleteBuildHealthFilterAsync(EpicGames.Horde.BuildHealth.BuildHealthFilterId,System.Nullable{EpicGames.Horde.Users.UserId},System.Boolean,System.Threading.CancellationToken)">
             <summary>
             Deletes a filter.
             </summary>
             <param name="filterId">The id of the filter to delete.</param>
             <param name="owner">The owner of the filter.</param>
+            <param name="isAdmin">Whether the requesting user is an admin. Admins may delete shared (non-personal) filters they do not own; personal filters remain owner-only regardless.</param>
             <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
             <returns>True if the filter was deleted successfully, false otherwise.</returns>
             <remarks>Only the owner of an owned filter can delete it. Unowned filters can be deleted by any user.</remarks>
@@ -13646,11 +13684,6 @@
             Provides functionality for attaching buffers for compute workers 
             </summary>
         </member>
-        <member name="F:EpicGames.Horde.Compute.WorkerComputeSocket.IpcEnvVar">
-            <summary>
-            Name of the environment variable for passing the name of the compute channel
-            </summary>
-        </member>
         <member name="P:EpicGames.Horde.Compute.WorkerComputeSocket.Protocol">
             <inheritdoc/>
         </member>
@@ -13696,7 +13729,7 @@
         </member>
         <member name="P:EpicGames.Horde.Compute.WorkerComputeSocketBridge.BufferName">
             <summary>
-            Name of the buffer to pass via <see cref="F:EpicGames.Horde.Compute.WorkerComputeSocket.IpcEnvVar"/>
+            Name of the buffer to pass via <see cref="T:EpicGames.Horde.Compute.WorkerComputeSocket"/>
             </summary>
         </member>
         <member name="M:EpicGames.Horde.Compute.WorkerComputeSocketBridge.#ctor(EpicGames.Horde.Compute.Buffers.SharedMemoryBuffer,EpicGames.Horde.Compute.ComputeBufferReader,EpicGames.Core.BackgroundTask,Microsoft.Extensions.Logging.ILogger)">
@@ -15844,16 +15877,6 @@
             Wraps an Http client which communicates with the Horde server
             </summary>
         </member>
-        <member name="F:EpicGames.Horde.HordeHttpClient.HordeUrlEnvVarName">
-            <summary>
-            Name of an environment variable containing the Horde server URL
-            </summary>
-        </member>
-        <member name="F:EpicGames.Horde.HordeHttpClient.HordeTokenEnvVarName">
-            <summary>
-            Name of an environment variable containing a token for connecting to the Horde server
-            </summary>
-        </member>
         <member name="F:EpicGames.Horde.HordeHttpClient.HttpClientName">
             <summary>
             Name of clients created from the http client factory
@@ -16955,23 +16978,42 @@
             <param name="keys">Set of keys</param>
             <param name="data">The localization data</param>
         </member>
+        <member name="M:EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.AddFileKeys(System.Collections.Generic.HashSet{EpicGames.Horde.Issues.IssueKey},System.String,System.Boolean)">
+            <summary>
+            Adds the File issue key(s) for a single localization file. 
+            
+            Edgecase covered: An Unreal asset object path only tells us the package name, not whether the on-disk asset 
+            is a .uasset or a .umap (a level can also host localized text), so for those we add both candidates. 
+            Horde matches a suspect changelist file by basename including extension, so the candidate that does 
+            not exist simply never matches anything.
+            </summary>
+            <param name="keys">Set of keys</param>
+            <param name="file">The resolved on-disk filename (with extension)</param>
+            <param name="fromAssetObjectPath">True if <paramref name="file"/> was derived from an asset object path</param>
+        </member>
         <member name="M:EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.GetLocalizationData(EpicGames.Horde.Issues.IssueEvent)">
             <summary>
             Extracts the localization data from the properties of an IssueEvent
             </summary>
             <param name="issueEvent">The event data</param>
         </member>
-        <member name="M:EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.ConvertLocationToFile(EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.LocalizationData)">
+        <member name="F:EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.s_fileExtensions">
             <summary>
-            Location data in LocalizationData may contain file information. We can try to parse it.
+            Set of file extensions that identify a 'location' as a concrete source/loc file path rather than
+            an Unreal asset object path. Matched against the basename's final extension (case-insensitive).
             </summary>
-            <param name="data">The localization data</param>
         </member>
-        <member name="M:EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.RemoveFilesExtension(EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.LocalizationData)">
+        <member name="M:EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.ConvertLocationToFileName(System.String,System.Boolean@)">
             <summary>
-            LocalizationData file paths may contain extensions, remove them
+            A localization 'location'/'conflictLocation' is one of:
+              - a source/loc file path, optionally suffixed with a line number, e.g. "Plugins/Foo/Bar.cpp(50)"
+              - an Unreal asset object path, e.g. "/Plugin/Path/Asset.Asset.SubObject.Messages(0).Message"
+            Convert it to the concrete on-disk filename (keeping the extension) that Perforce will report for
+            the changelist that introduced it, so Horde's suspect matching (which compares file basenames
+            *including* their extension) can find the author. Returns an empty string if nothing usable.
             </summary>
-            <param name="data">The localization data</param>
+            <param name="location">The raw location string</param>
+            <param name="isAssetObjectPath">Set to true when the location resolved as an Unreal asset object path (so the on-disk extension is ambiguous)</param>
         </member>
         <member name="M:EpicGames.Horde.Issues.Handlers.LocalizationIssueHandler.HandleEvent(EpicGames.Horde.Issues.IssueEvent)">
             <inheritdoc/>
@@ -25378,6 +25420,11 @@
             The commit id associated with the phase session
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Jobs.TestData.GetTestPhaseLatestStateEntry.TestDataId">
+            <summary>
+            The test data id associate with the phase session
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Jobs.TestData.GetStreamPhaseLatestStateChainResponse">
             <summary>
             The states of the chain
@@ -28534,21 +28581,26 @@
             Creates a new user account
             </summary>
             <param name="Id">Id of the account</param>
+            <param name="Name">Name of the account</param>
             <param name="Claims">Claims for the user</param>
             <param name="Description">Description for the account</param>
             <param name="Enabled">Whether the account is enabled</param>
         </member>
-        <member name="M:EpicGames.Horde.ServiceAccounts.GetServiceAccountResponse.#ctor(EpicGames.Horde.ServiceAccounts.ServiceAccountId,System.Collections.Generic.List{EpicGames.Horde.Accounts.AccountClaimMessage},System.String,System.Boolean)">
+        <member name="M:EpicGames.Horde.ServiceAccounts.GetServiceAccountResponse.#ctor(EpicGames.Horde.ServiceAccounts.ServiceAccountId,System.String,System.Collections.Generic.List{EpicGames.Horde.Accounts.AccountClaimMessage},System.String,System.Boolean)">
             <summary>
             Creates a new user account
             </summary>
             <param name="Id">Id of the account</param>
+            <param name="Name">Name of the account</param>
             <param name="Claims">Claims for the user</param>
             <param name="Description">Description for the account</param>
             <param name="Enabled">Whether the account is enabled</param>
         </member>
         <member name="P:EpicGames.Horde.ServiceAccounts.GetServiceAccountResponse.Id">
             <summary>Id of the account</summary>
+        </member>
+        <member name="P:EpicGames.Horde.ServiceAccounts.GetServiceAccountResponse.Name">
+            <summary>Name of the account</summary>
         </member>
         <member name="P:EpicGames.Horde.ServiceAccounts.GetServiceAccountResponse.Claims">
             <summary>Claims for the user</summary>
@@ -32334,11 +32386,30 @@
              <summary>
              Contains the environment variable names for common Horde environment
              variables.
-            
-             These are meant to be used by any and all C# code that is NOT Horde itself.
-             If these keys were used by Horde itself then as soon as a changes to them
-             was committed our tooling would break until Horde was actually deployed. 
              </summary>
+             <remarks>
+             WARNING: Do NOT change the string VALUE of any const in this class (you may
+             freely add new ones or rename the C# members, since a rename is resolved at
+             compile time). The value is the actual environment variable name, and it is
+             a shared contract between two independently deployed sides:
+               1. Horde itself (the server and agents), which SETS these environment
+                  variables on the processes it launches.
+               2. All the tooling, build scripts, and streams that READ them.
+            
+             These two sides are not deployed together. Horde is rolled out on its own
+             cadence, while tooling ships with each stream/branch at whatever changelist
+             that stream happens to be synced to. If you change a value here, the writer
+             and the reader will disagree about the variable name until BOTH sides have
+             been rolled out everywhere. There is no point in time at which we can
+             guarantee that happens simultaneously across every tool, stream, and Horde
+             deployment. The result is that the variable silently reads back as null/empty
+             on one side of the split, which breaks builds in ways that are hard to trace.
+            
+             In short: the value is a contract. Treat it as immutable. If a variable
+             genuinely needs a new name, introduce a new const alongside the old one,
+             migrate readers and writers over time, and only retire the old value once
+             you are certain nothing still depends on it.
+             </remarks>
         </member>
         <member name="T:EpicGames.Horde.Utilities.HordeEnvVars">
              <summary>
@@ -32348,8 +32419,13 @@
              value of the environment variable is read again each time. Ideally no one
              would be changing any of these environment variables and this wouldn't be
              required, however we have no way to guarantee that doesn't happen (and
-             in fact have seen cases where it does) and so we do this to be safe.
+             in fact have seen cases where it does).
              </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Utilities.HordeEnvVars.IsPreflight">
+            <summary>
+            Whether the current job is a preflight. True when <see cref="P:EpicGames.Horde.Utilities.HordeEnvVars.PreflightChange"/> is set.
+            </summary>
         </member>
         <member name="T:EpicGames.Horde.Utilities.HordeRoutes">
             <summary>
