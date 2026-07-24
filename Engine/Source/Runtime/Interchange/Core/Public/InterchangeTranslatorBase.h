@@ -37,7 +37,7 @@ public:
 	INTERCHANGECORE_API void SaveSettings();
 };
 
-UENUM(BlueprintType, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+UENUM(BlueprintType, Flags, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EInterchangeTranslatorType : uint8
 {
 	Invalid = 0,
@@ -46,7 +46,7 @@ enum class EInterchangeTranslatorType : uint8
 	Scenes = Assets | Actors
 };
 
-UENUM(BlueprintType, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+UENUM(BlueprintType, Flags, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EInterchangeTranslatorAssetType : uint8
 {
 	None = 0x0,
@@ -56,7 +56,7 @@ enum class EInterchangeTranslatorAssetType : uint8
 	Animations = 0x1 << 3,
 	Sounds = 0x1 << 4,
 	Grooms = 0x1 << 5,
-	All = 0xff
+	All = Textures | Materials | Meshes | Animations | Sounds | Grooms
 };
 ENUM_CLASS_FLAGS(EInterchangeTranslatorAssetType);
 
