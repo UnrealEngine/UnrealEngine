@@ -1003,12 +1003,8 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 		}
 	}
 
-	// Baked shallow-water sims can answer immersion directly from their data (no collision), which is
-	// exact at any depth - unlike the collision sweep above, whose geometry is only the thin baked
-	// surface near the top and so loses the camera once it is more than a few cm under. If the sweep path
-	// did not already flag underwater, query baked bodies directly. This is gated to
-	// UseBakedSimulationForQueriesAndPhysics() bodies, so normal water bodies are unaffected, and it is
-	// one cheap data sample per baked body (typically a single shallow-water river).
+	// Baked shallow-water sims determine immersion based on TryQueryWaterInfoClosestToWorldLocation
+	// rather than a sweep, which doesn't work with heightfields.
 	if (!bUnderwaterForPostProcess)
 	{
 		UWaterBodyComponent* BakedUnderwaterBody = nullptr;
@@ -1033,6 +1029,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 
 			const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult =
 				WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(ViewLocation, QueryFlags);
+
 			// Require actual water at the view's XY (depth > 0). SampleShallowWaterSimulationAtPosition just
 			// maps world->grid, so a distant river's "closest" query could otherwise report a surface above
 			// the camera and false-positive; the depth gate skips bodies the camera is not actually over.
@@ -1043,13 +1040,10 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 				return true; // continue
 			}
 
-			// Wave-less flat surface: the view is in the water only between the surface and the riverbed.
-			// Immersion depth is >0 below the surface; water depth is the surface->bed column. Below the bed
-			// (immersion > water depth) the view has left the water - unlike bottomless lakes/oceans, baked
-			// shallow-water sims have a real bed you can go under - so gate PP on the whole column.
+			// Ensure the view is in the water
 			const float WaterDepth = QueryResult.GetValue().GetWaterSurfaceDepth();
 			const float ImmersionDepth = QueryResult.GetValue().GetImmersionDepth();
-			if (ImmersionDepth >= 0.0f && ImmersionDepth <= WaterDepth)
+			if (ImmersionDepth >= 0.0f)
 			{
 				bAnyDefinitelyUnderwater |= ImmersionDepth > ViewToNearPlaneCornerDistance;
 				bAnyPossiblyUnderwater |= FMath::Abs(ImmersionDepth) <= ViewToNearPlaneCornerDistance;
@@ -1059,8 +1053,10 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 				UnderwaterPostProcessVolume->PostProcessProperties = WaterBodyComponent->GetPostProcessProperties();
 				BakedUnderwaterBody = WaterBodyComponent;
 				BakedQueryResult = QueryResult.GetValue();
-				return false; // found the active body - stop iterating
+				
+				// return false; // found the active water body- for now we continue looping since we can potentially have overlapping baked water bodies
 			}
+
 			return true; // continue
 		});
 
@@ -1068,8 +1064,6 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 		if (BakedUnderwaterBody != nullptr && BakedQueryResult.IsSet())
 		{
 			UnderwaterPostProcessDebugInfo.ActiveWaterBodyComponent = BakedUnderwaterBody;
-			// Record the query result too - it carries the ComputeDepth flag, so ShowOnScreenDebugInfo's
-			// GetWaterSurfaceDepth() readout doesn't assert on a default (flag-less) result.
 			UnderwaterPostProcessDebugInfo.ActiveWaterBodyQueryResult = BakedQueryResult.GetValue();
 		}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
