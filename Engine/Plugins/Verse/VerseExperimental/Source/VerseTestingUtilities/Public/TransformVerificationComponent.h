@@ -8,13 +8,10 @@
 #include "Net/NetIDVariant.h"
 #include "TimerManager.h"
 #include "VerseCoroutine.h"
-#include "Logging/LogMacros.h"
 
 #include "TransformVerificationComponent.generated.h"
 
 #define UE_API VERSETESTINGUTILITIES_API
-
-DECLARE_LOG_CATEGORY_EXTERN(LogVerseTransformVerification, Log, All);
 
 class UWorld;
 

@@ -8,7 +8,7 @@ public class VerseTestingUtilities : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		SetupVerse("/Verse.org/SceneGraph", VerseScope.PublicAPI);
+		SetupVerse("/Verse.org/SceneGraph", VerseScope.InternalAPI);
 
 		PublicDependencyModuleNames.AddRange
 		(
@@ -32,7 +32,8 @@ public class VerseTestingUtilities : ModuleRules
 				"VerseEngine",
 				"VerseNative",
 				"VerseSpatialMath",
-				"IrisCore"
+				"IrisCore",
+				"EpicGamesTemporary"
 			}
 		);
 

@@ -15,8 +15,6 @@
 
 #include "EntityReplicationUtil.h"
 
-DEFINE_LOG_CATEGORY(LogVerseTransformVerification);
-
 namespace TransformVerificationComponent::Private
 {
 	UObjectReplicationBridge* FindReplicationBridge(const UWorld* World)
@@ -223,7 +221,7 @@ void UTransformVerificationComponent::ValidateClientData()
 					.bIsLocalTransform = EntityData.bIsLocalTransform,
 					.Timeout = EntityData.Timeout,
 					.Result = ETransformVerifyResult::Unverified,
-					});
+				});
 			}
 			else
 			{
