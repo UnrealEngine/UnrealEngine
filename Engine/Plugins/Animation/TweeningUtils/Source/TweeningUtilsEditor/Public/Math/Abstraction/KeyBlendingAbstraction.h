@@ -150,4 +150,4 @@ void ForEachBlendFunctionBreakable(TCallback&& InCallback)
 		}
 	}
 }
-}
+}
