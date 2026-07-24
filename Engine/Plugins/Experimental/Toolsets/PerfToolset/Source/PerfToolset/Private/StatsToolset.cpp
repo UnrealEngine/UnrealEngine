@@ -9,6 +9,7 @@
 #include "Editor.h"
 #endif
 #include "HAL/PlatformTime.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/CoreMiscDefines.h"
@@ -17,6 +18,7 @@
 #include "RenderTimer.h"
 #include "Stats/Stats.h"
 #include "Stats/StatsData.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -66,6 +68,44 @@ TSharedRef<FJsonObject> UStatsFrameTreeResult::MakeJsonSchema() const
 	Schema->SetStringField(TEXT("type"), TEXT("array"));
 	Schema->SetObjectField(TEXT("items"), RootItemRef);
 	Schema->SetObjectField(TEXT("definitions"), Definitions);
+	return Schema;
+}
+
+TSharedRef<FJsonObject> UStatCountersResult::MakeJsonSchema() const
+{
+	TSharedRef<FJsonObject> NameProp = MakeShared<FJsonObject>();
+	NameProp->SetStringField(TEXT("type"), TEXT("string"));
+
+	TSharedRef<FJsonObject> ValueProp = MakeShared<FJsonObject>();
+	ValueProp->SetStringField(TEXT("type"), TEXT("number"));
+
+	TArray<TSharedPtr<FJsonValue>> UnitEnum;
+	UnitEnum.Add(MakeShared<FJsonValueString>(TEXT("count")));
+	UnitEnum.Add(MakeShared<FJsonValueString>(TEXT("bytes")));
+	UnitEnum.Add(MakeShared<FJsonValueString>(TEXT("float")));
+
+	TSharedRef<FJsonObject> UnitProp = MakeShared<FJsonObject>();
+	UnitProp->SetStringField(TEXT("type"), TEXT("string"));
+	UnitProp->SetArrayField(TEXT("enum"), UnitEnum);
+
+	TSharedRef<FJsonObject> RowProperties = MakeShared<FJsonObject>();
+	RowProperties->SetObjectField(TEXT("Name"), NameProp);
+	RowProperties->SetObjectField(TEXT("Value"), ValueProp);
+	RowProperties->SetObjectField(TEXT("Unit"), UnitProp);
+
+	TArray<TSharedPtr<FJsonValue>> RowRequired;
+	RowRequired.Add(MakeShared<FJsonValueString>(TEXT("Name")));
+	RowRequired.Add(MakeShared<FJsonValueString>(TEXT("Value")));
+	RowRequired.Add(MakeShared<FJsonValueString>(TEXT("Unit")));
+
+	TSharedRef<FJsonObject> Row = MakeShared<FJsonObject>();
+	Row->SetStringField(TEXT("type"), TEXT("object"));
+	Row->SetObjectField(TEXT("properties"), RowProperties);
+	Row->SetArrayField(TEXT("required"), RowRequired);
+
+	TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+	Schema->SetStringField(TEXT("type"), TEXT("array"));
+	Schema->SetObjectField(TEXT("items"), Row);
 	return Schema;
 }
 
@@ -161,40 +201,133 @@ namespace
 		return MakeShared<FJsonValueArray>(MoveTemp(RootArr));
 	}
 
-	// Number of rendered frames to wait through before subscribing to the
-	// stats pipe. An agent driving this tool can briefly stall the game
-	// thread around the call (waiting on an LLM response, blocking IO in
-	// the assistant UI, etc.); deferring until a few OnEndFrame ticks have
-	// landed gives the game thread time to resume normal ticking so the
-	// sampled stats frame reflects real gameplay rather than the tail of
-	// the stall.
-	constexpr int32 StatsDeferRenderedFrames = 2;
+	enum class ECounterUnitOrder : int32
+	{
+		Bytes = 0,
+		Count = 1,
+		Float = 2,
+	};
 
-	// Per-query lifetime: holds the stats-collection enable refcount and
-	// (eventually) the NewFrameDelegate subscription. Created on the game
-	// thread; counts a handful of rendered frames via OnEndFrame before
-	// subscribing to the stats pipe, then on the next completed stats
-	// frame builds the JSON tree, bounces the callback to the game thread,
-	// and deletes itself. The destructor pairs Subtract with the
-	// constructor's Add, mirroring the pattern in FDumpMultiple
-	// (StatsCommand.cpp).
+	struct FCounterRow
+	{
+		ECounterUnitOrder UnitOrder;
+		double PerUnitSort;
+		TSharedPtr<FJsonObject> Object;
+	};
+
+	// Extracts one counter stat as a completed JSON object plus sort keys.
+	// Returns an empty TOptional for stats that don't represent a numeric
+	// counter, or when the value is zero and zeros are being dropped.
+	TOptional<FCounterRow> ExtractCounterRow(const FStatMessage& Msg, bool bIncludeZero)
+	{
+		const EStatDataType::Type Type = Msg.NameAndInfo.GetField<EStatDataType>();
+		const bool bIsMemory = Msg.NameAndInfo.GetFlag(EStatMetaFlags::IsMemory);
+
+		FCounterRow Row;
+		
+		if (Type == EStatDataType::ST_int64)
+		{
+			const int64 V = Msg.GetValue_int64();
+			if (V == 0 && !bIncludeZero)
+			{
+				return {};
+			}
+			Row.PerUnitSort = static_cast<double>(V);
+			Row.UnitOrder = bIsMemory ? ECounterUnitOrder::Bytes : ECounterUnitOrder::Count;
+			Row.Object = MakeShared<FJsonObject>();
+			Row.Object->SetField(TEXT("Value"), MakeShared<FJsonValueNumberString>(FString::Printf(TEXT("%lld"), V)));
+			Row.Object->SetStringField(TEXT("Unit"), bIsMemory ? TEXT("bytes") : TEXT("count"));
+		}
+		else if (Type == EStatDataType::ST_double)
+		{
+			const double V = Msg.GetValue_double();
+			if (V == 0.0 && !bIncludeZero)
+			{
+				return {};
+			}
+			Row.PerUnitSort = V;
+			Row.UnitOrder = ECounterUnitOrder::Float;
+			Row.Object = MakeShared<FJsonObject>();
+			Row.Object->SetField(TEXT("Value"), MakeShared<FJsonValueNumberString>(FString::Printf(TEXT("%.4g"), V)));
+			Row.Object->SetStringField(TEXT("Unit"), TEXT("float"));
+		}
+		else
+		{
+			return {};
+		}
+
+		Row.Object->SetStringField(TEXT("Name"), Msg.NameAndInfo.GetShortName().ToString());
+		return Row;
+	}
+
+	TSharedRef<FJsonValue> BuildCountersJson(const TArray<FStatMessage>& CounterStats, FName GroupName, bool bIncludeZero)
+	{
+		TArray<FCounterRow> Pending;
+		for (const FStatMessage& Msg : CounterStats)
+		{
+			if (Msg.NameAndInfo.GetGroupName() != GroupName)
+			{
+				continue;
+			}
+			if (TOptional<FCounterRow> Row = ExtractCounterRow(Msg, bIncludeZero))
+			{
+				Pending.Add(MoveTemp(Row.GetValue()));
+			}
+		}
+
+		Pending.Sort([](const FCounterRow& A, const FCounterRow& B)
+		{
+			if (A.UnitOrder != B.UnitOrder)
+			{
+				return A.UnitOrder < B.UnitOrder;
+			}
+			return A.PerUnitSort > B.PerUnitSort;
+		});
+
+		TArray<TSharedPtr<FJsonValue>> Rows;
+		Rows.Reserve(Pending.Num());
+		for (const FCounterRow& P : Pending)
+		{
+			Rows.Add(MakeShared<FJsonValueObject>(P.Object));
+		}
+		return MakeShared<FJsonValueArray>(MoveTemp(Rows));
+	}
+
+	// Number of rendered frames to wait through before subscribing to the
+	// stats pipe. Serves two purposes:
+	//   1. An agent driving this tool can briefly stall the game thread
+	//      around the call (waiting on an LLM response, blocking IO in
+	//      the assistant UI, etc.); the defer gives the game thread time
+	//      to resume normal ticking so the sample reflects real gameplay
+	//      rather than the tail of the stall.
+	//   2. When a stat group was just enabled by us, off-thread emitters
+	//      (physics task workers, async loaders, audio thread) need a
+	//      few frames of headroom before their SET_DWORD_STAT calls land
+	//      in the stats pipe. Six frames is ~100ms at 60fps, enough for
+	//      multiple physics ticks and async task completions to flush.
+	constexpr int32 StatsDeferRenderedFrames = 6;
+
+
 	struct FQueryState
 	{
-		using FCallback = TFunction<void(TSharedPtr<FJsonValue>)>;
+		using FJsonBuilder = TFunction<TSharedPtr<FJsonValue>(const FStatsThreadState&, int64 Frame)>;
+		using FCompletion = TFunction<void(TSharedPtr<FJsonValue>)>;
 
-		FStatsThreadState& Stats;
-		float CullInclusiveMs;
-		FCallback OnDone;
+		const FStatsThreadState& Stats;
+		FJsonBuilder JsonBuilder;
+		FCompletion OnDone;
 		int32 FramesUntilSubscribe;
 		FDelegateHandle EndFrameHandle;
 		FDelegateHandle NewFrameHandle;
+		FName GroupToDisableOnDestroy;
 		bool bFired = false;
 
-		FQueryState(float InCullInclusiveMs, FCallback&& InOnDone)
+		FQueryState(FJsonBuilder&& InJsonBuilder, FCompletion&& InOnDone, FName InGroupToDisableOnDestroy = NAME_None)
 			: Stats(FStatsThreadState::GetLocalState())
-			, CullInclusiveMs(InCullInclusiveMs)
+			, JsonBuilder(MoveTemp(InJsonBuilder))
 			, OnDone(MoveTemp(InOnDone))
 			, FramesUntilSubscribe(StatsDeferRenderedFrames)
+			, GroupToDisableOnDestroy(InGroupToDisableOnDestroy)
 		{
 			StatsPrimaryEnableAdd();
 			EndFrameHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FQueryState::OnEndFrame);
@@ -209,6 +342,10 @@ namespace
 			if (NewFrameHandle.IsValid())
 			{
 				Stats.NewFrameDelegate.Remove(NewFrameHandle);
+			}
+			if (!GroupToDisableOnDestroy.IsNone())
+			{
+				IStatGroupEnableManager::Get().SetHighPerformanceEnableForGroup(GroupToDisableOnDestroy, false);
 			}
 			StatsPrimaryEnableSubtract();
 		}
@@ -250,24 +387,15 @@ namespace
 			}
 			bFired = true;
 
-			// Remove the stats subscription while we're on the firing thread —
-			// re-entrant remove from the broadcaster's own thread is safe;
-			// cross-thread removal of a TMulticastDelegate is not. The
-			// OnEndFrame handler is left for the game-thread teardown task
-			// below, since OnEndFrame fires on the game thread.
 			Stats.NewFrameDelegate.Remove(NewFrameHandle);
 			NewFrameHandle = FDelegateHandle();
 
-			FRawStatStackNode FrameTree;
-			Stats.UncondenseStackStats(Frame, FrameTree);
-			FrameTree.AddSelf();
-
-			TSharedPtr<FJsonValue> Tree = BuildFrameJson(FrameTree, CullInclusiveMs);
+			TSharedPtr<FJsonValue> Value = JsonBuilder(Stats, Frame);
 
 			AsyncTask(ENamedThreads::GameThread,
-				[OnDone = MoveTemp(OnDone), Tree = MoveTemp(Tree), Self = this]() mutable
+				[OnDone = MoveTemp(OnDone), Value = MoveTemp(Value), Self = this]() mutable
 				{
-					OnDone(MoveTemp(Tree));
+					OnDone(MoveTemp(Value));
 					delete Self;
 				});
 		}
@@ -289,30 +417,137 @@ FFrameTimings UStatsToolset::GetFrameTimings()
 UStatsFrameTreeResult* UStatsToolset::GetFrameTree(float MinInclusiveMs)
 {
 	UStatsFrameTreeResult* Result = NewObject<UStatsFrameTreeResult>();
-	TStrongObjectPtr<UStatsFrameTreeResult> StrongResult(Result);
-
-	const float Clamped = FMath::Max(0.f, MinInclusiveMs);
 
 #if STATS
+	TStrongObjectPtr<UStatsFrameTreeResult> StrongResult(Result);
+	const float Clamped = FMath::Max(0.f, MinInclusiveMs);
+
 	// Self-managing: enables stats collection, defers by a few rendered
 	// frames, subscribes to NewFrameDelegate for the next completed frame,
 	// then deletes itself after firing the callback.
-	new FQueryState(Clamped,
+	new FQueryState(
+		[Clamped](const FStatsThreadState& Stats, int64 Frame) -> TSharedPtr<FJsonValue>
+		{
+			FRawStatStackNode FrameTree;
+			Stats.UncondenseStackStats(Frame, FrameTree);
+			FrameTree.AddSelf();
+			return BuildFrameJson(FrameTree, Clamped);
+		},
 		[StrongResult](TSharedPtr<FJsonValue> Tree) mutable
 		{
 			StrongResult->SetValue(MoveTemp(Tree));
 			StrongResult.Reset();
 		});
 #else
-	(void)Clamped;
-	// Preserve the async-result contract: resolve on the next game-thread
-	// tick rather than synchronously inside this call.
-	AsyncTask(ENamedThreads::GameThread,
-		[StrongResult]() mutable
+	(void)MinInclusiveMs;
+	Result->SetError(TEXT("Frame tree capture requires the STATS system, which is not compiled in this build."));
+#endif // STATS
+
+	return Result;
+}
+
+TArray<FString> UStatsToolset::ListStatGroups()
+{
+	TArray<FString> Out;
+#if STATS
+	const TSet<FName>& StatGroupNames = FStatGroupGameThreadNotifier::Get().StatGroupNames;
+	Out.Reserve(StatGroupNames.Num());
+	for (const FName& GroupName : StatGroupNames)
+	{
+		Out.Add(GroupName.ToString());
+	}
+	Out.Sort();
+#else
+	UKismetSystemLibrary::RaiseScriptError(TEXT("Stat group enumeration requires the STATS system, which is not compiled in this build."));
+#endif
+	return Out;
+}
+
+UStatCountersResult* UStatsToolset::GetStatCounters(const FString& GroupName, bool bIncludeZero)
+{
+	UStatCountersResult* Result = NewObject<UStatCountersResult>();
+
+#if STATS
+	TStrongObjectPtr<UStatCountersResult> StrongResult(Result);
+	const FName GroupFName(*GroupName);
+	// Enable the group so stats registered against it start emitting.
+	// The defer window before FQueryState subscribes gives newly enabled
+	// stats time to land in the pipe. FQueryState turns the group back off
+	// in its destructor after the sample so we don't leak collection cost.
+	// A caller who had manually toggled the group on via `stat GroupName`
+	// will see it flipped off after this call and can re-toggle if needed.
+	IStatGroupEnableManager::Get().SetHighPerformanceEnableForGroup(GroupFName, true);
+
+	new FQueryState(
+		[GroupFName, bIncludeZero](const FStatsThreadState& Stats, int64 Frame) -> TSharedPtr<FJsonValue>
 		{
-			StrongResult->SetValue(MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>()));
+			// Physics/task-worker counters use SET_DWORD_STAT (ClearEveryFrame),
+			// so a stat only appears in a specific frame's condensed data if it
+			// emitted THAT frame. If our sample lands on a frame between physics
+			// ticks we miss the value entirely. Walk backwards through recent
+			// history and take the newest value seen per short-name -- gives us
+			// "each counter's most recent known value within the window", which
+			// matches what `stat GroupName` displays on-screen.
+			constexpr int32 CounterHistoryFrames = 8;
+
+			TArray<FStatMessage> CounterStats;
+			TSet<FName> Seen;
+			for (int32 Offset = 0; Offset < CounterHistoryFrames; ++Offset)
+			{
+				const int64 FrameIdx = Frame - Offset;
+				if (!Stats.IsFrameValid(FrameIdx))
+				{
+					break;
+				}
+				FRawStatStackNode Unused;
+				TArray<FStatMessage> FrameStats;
+				Stats.UncondenseStackStats(FrameIdx, Unused, nullptr, &FrameStats);
+				for (const FStatMessage& Msg : FrameStats)
+				{
+					if (Msg.NameAndInfo.GetGroupName() != GroupFName)
+					{
+						continue;
+					}
+					bool bAlreadyIn = false;
+					Seen.Add(Msg.NameAndInfo.GetShortName(), &bAlreadyIn);
+					if (!bAlreadyIn)
+					{
+						CounterStats.Add(Msg);
+					}
+				}
+			}
+
+			// Fallback for anything still missing: non-cleared accumulator
+			// stats (memory pools, one-time-set counters) live in
+			// NotClearedEveryFrame and persist across frames independent of
+			// the sample window.
+			for (const TPair<FName, FStatMessage>& Pair : Stats.NotClearedEveryFrame)
+			{
+				const FStatMessage& Msg = Pair.Value;
+				if (Msg.NameAndInfo.GetGroupName() != GroupFName)
+				{
+					continue;
+				}
+				bool bAlreadyIn = false;
+				Seen.Add(Msg.NameAndInfo.GetShortName(), &bAlreadyIn);
+				if (!bAlreadyIn)
+				{
+					CounterStats.Add(Msg);
+				}
+			}
+
+			return BuildCountersJson(CounterStats, GroupFName, bIncludeZero);
+		},
+		[StrongResult](TSharedPtr<FJsonValue> Rows) mutable
+		{
+			StrongResult->SetValue(MoveTemp(Rows));
 			StrongResult.Reset();
-		});
+		},
+		GroupFName);
+#else
+	(void)GroupName;
+	(void)bIncludeZero;
+	Result->SetError(TEXT("Stat counter sampling requires the STATS system, which is not compiled in this build."));
 #endif // STATS
 
 	return Result;

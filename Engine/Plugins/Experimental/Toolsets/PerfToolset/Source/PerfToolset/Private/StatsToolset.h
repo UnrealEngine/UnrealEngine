@@ -10,7 +10,7 @@
 #include "StatsToolset.generated.h"
 
 /**
- * Async result for UStatsToolset::GetFrameTree — a captured stat frame as
+ * Async result for UStatsToolset::GetFrameTree - a captured stat frame as
  * a nested tree of {Name, InclusiveMs, ExclusiveMs, Children?} nodes.
  */
 UCLASS(BlueprintType, MinimalAPI)
@@ -23,7 +23,20 @@ public:
 };
 
 /**
- * Snapshot of per-frame timings — the same numbers `stat unit` displays.
+ * Async result for UStatsToolset::GetStatCounters - a flat list of
+ * {Name, Value, Unit} rows sampled from a single stat group.
+ */
+UCLASS(BlueprintType, MinimalAPI)
+class UStatCountersResult : public UToolCallAsyncResultJson
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSharedRef<FJsonObject> MakeJsonSchema() const override;
+};
+
+/**
+ * Snapshot of per-frame timings - the same numbers `stat unit` displays.
  * Compare per-thread and GPU times against FrameMs to identify which
  * subsystem is gating frame rate.
  */
@@ -54,9 +67,9 @@ struct FFrameTimings
 };
 
 /**
- * CPU performance telemetry from Unreal's stats system. Provides a snapshot
- * of high-level frame timings (game/render/RHI/GPU thread costs) and a
- * captured per-scope timing tree for the latest frame.
+ * CPU performance telemetry from Unreal's stats system. Provides high-level
+ * frame timings (game/render/RHI/GPU thread costs), a captured per-scope
+ * timing tree for the latest frame, and per-group counter/memory samples.
  */
 UCLASS(BlueprintType, MinimalAPI)
 class UStatsToolset : public UToolsetDefinition
@@ -65,7 +78,7 @@ class UStatsToolset : public UToolsetDefinition
 
 public:
 	/**
-	 * Reads the engine's per-frame timing globals once (no smoothing — usually
+	 * Reads the engine's per-frame timing globals once (no smoothing - usually
 	 * the previous frame).
 	 *
 	 * @return Wall-clock frame time plus per-thread and GPU times for the most
@@ -80,9 +93,27 @@ public:
 	 * (GameThread, RenderThread). On leaves, ExclusiveMs equals InclusiveMs.
 	 *
 	 * @param MinInclusiveMs  Drop nodes (and subtrees) below this. 0 = full tree.
-	 * @return Async result that completes with the captured tree, or an empty
-	 *         array if STATS is compiled out.
+	 * @return Async result that completes with the captured tree.
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
 	static UStatsFrameTreeResult* GetFrameTree(float MinInclusiveMs = 0.05f);
+
+	/**
+	 * Enumerates registered stat groups. Names are STATGROUP_-prefixed and
+	 * match the argument accepted by GetStatCounters.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	static TArray<FString> ListStatGroups();
+
+	/**
+	 * Samples every non-cycle counter in a stat group for a single frame:
+	 * integer/float counters and memory pool sizes (draw calls, primitive
+	 * counts, LLM tags, etc).
+	 *
+	 * @param GroupName     STATGROUP_-prefixed group name, e.g. "STATGROUP_SceneRendering".
+	 * @param bIncludeZero  Include counters whose sampled value is 0.
+	 * @return Async result completing with the counter list.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	static UStatCountersResult* GetStatCounters(const FString& GroupName, bool bIncludeZero = false);
 };
