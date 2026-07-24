@@ -122,6 +122,7 @@ class FUASObjectCreationCollector;
 namespace UE::Private
 {
 	bool TryInferPackageName(FStringView Filename, FString& OutResult);
+	void EnsureMountPointExists(const FString& PackageName);
 	bool TryGetContentRelativeSubPath(FStringView Filename, FString& OutSubPath);
 
 	enum class EReturnCodes : int32
@@ -225,10 +226,27 @@ bool UE::Private::TryInferPackageName(FStringView Filename, FString& OutResult)
 	return false;
 }
 
+// Without the normal engine initialization state machine we'll have no mount points,
+// but faking them allows CoreUObject code to be opinionated about the existence
+// of mount points:
+void UE::Private::EnsureMountPointExists(const FString& PackageName)
+{
+	int32 SecondSlashIndex = INDEX_NONE;
+	if(PackageName.Len() > 1 &&
+		PackageName.RightChop(1).FindChar(TEXT('/'), SecondSlashIndex))
+	{
+		const FString PackageRoot = PackageName.Left(SecondSlashIndex + 2); // include both slashes: "/Root/"
+		if(!FPackageName::MountPointExists(PackageRoot))
+		{
+			FPackageName::RegisterMountPoint(PackageRoot, PackageRoot);
+		}
+	}
+}
+
 // Returns the asset's on-disk location relative to its /Content/ folder, with the
 // drive, the /Content/ prefix, and the file extension stripped (e.g.
 // "Developers/DragonFly/Materials/MI_Foo"). This is useful for preventing assets
-// with stale package paths (due to filesystem duplication) from colliding 
+// with stale package paths (due to filesystem duplication) from colliding
 // with eachother when using --save
 bool UE::Private::TryGetContentRelativeSubPath(FStringView Filename, FString& OutSubPath)
 {
@@ -398,13 +416,16 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 		// stored in the asset, which will match user expectation:
 		if(Linker->Summary.PackageName != FName())
 		{
+			// Registering the mount point allows FPackageName::IsValidLongPackageName to
+			// identify the package as valid:
+			UE::Private::EnsureMountPointExists(Linker->Summary.PackageName);
 			Package->Rename(*Linker->Summary.PackageName);
 		}
 		else
 		{
 			// The package predates the inclusion of the packagename in the summary
-			// lets try to infer a reasonable package name. It cannot efficiently
-			// determine /Game/, so there will be quirks.
+			// lets try to infer a reasonable package name. TryInferPackageName cannot 
+			// efficiently determine /Game/, so there will be quirks.
 			FString InferredPackageName;
 			if(UE::Private::TryInferPackageName(Filename, InferredPackageName))
 			{
