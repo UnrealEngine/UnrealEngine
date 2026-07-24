@@ -910,7 +910,7 @@ public:
 		else
 		{
 			UE_LOGFMT(LogVersePathTable, Log, "While parsing Verse path {Path}:", Path);
-			UE_LOGFMT(LogVersePathTable, Log, "Error: {Error}", Parsed.GetError().Message);
+			UE_LOGFMT(LogVersePathTable, Log, "{Error}", Parsed.GetError().Message);
 		}
 		return InvalidVersePathHandle;
 	}
