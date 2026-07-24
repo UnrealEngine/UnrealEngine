@@ -17,6 +17,10 @@
 #	pragma comment(lib, "Bcrypt.lib")
 #	pragma comment(lib, "Mpr.lib")
 #	pragma comment(lib, "Advapi32.lib") // for registry access
+#else	// UNSYNC_PLATFORM_WINDOWS
+#	include <spawn.h>
+#	include <sys/wait.h>
+extern char** environ;
 #endif	// UNSYNC_PLATFORM_WINDOWS
 
 #include <stdlib.h>
@@ -673,15 +677,18 @@ void
 OpenUrlInDefaultBrowser(const char* Address)
 {
 #	ifdef __APPLE__
-	std::string Command = fmt::format("open \"{}\"", Address);
+	const char* Opener = "open";
 #	else // assume linux with xdg-utils installed
-	std::string Command = fmt::format("xdg-open \"{}\"", Address);
+	const char* Opener = "xdg-open";
 #	endif
 
-	int RetCode = system(Command.c_str());
-	if (RetCode != 0)
+	char* const Argv[] = {const_cast<char*>(Opener), const_cast<char*>(Address), nullptr};
+
+	pid_t Pid	 = 0;
+	int	  Status = 0;
+	if (posix_spawnp(&Pid, Opener, nullptr, nullptr, Argv, environ) != 0 || waitpid(Pid, &Status, 0) < 0 || Status != 0)
 	{
-		UNSYNC_ERROR(L"Failed to run command '%hs'", Command.c_str());
+		UNSYNC_ERROR(L"Failed to run '%hs' for URL '%hs'", Opener, Address);
 	}
 }
 #endif // UNSYNC_PLATFORM_WINDOWS
