@@ -9,9 +9,14 @@ namespace UnrealBuildTool
 {
 	internal static class ClangWarnings
 	{
-		internal static void GetWarnings(CppCompileEnvironment CompileEnvironment, VersionNumber ClangVersion, List<string> Arguments)
+		internal static void GetWarnings(CppCompileEnvironment CompileEnvironment, VersionNumber ClangVersion, List<string> Arguments, bool bIsEpicClang = false)
 		{
 			Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateWarningCommandLineArgs(CompileEnvironment, typeof(ClangToolChain), ClangVersion));
+
+			if (bIsEpicClang)
+			{
+				Arguments.AddRange(CompileEnvironment.CppCompileWarnings.GenerateEpicClangWarningCommandLineArgs(CompileEnvironment, ClangVersion));
+			}
 		}
 
 		internal static void GetHeaderDisabledWarnings(List<string> Arguments)

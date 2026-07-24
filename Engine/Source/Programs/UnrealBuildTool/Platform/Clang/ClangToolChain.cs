@@ -757,7 +757,7 @@ namespace UnrealBuildTool
 			Arguments.Add("-ftabstop=4");                               // Clang defaults to -ftabstop=8 which can cause misleading indentation warnings if tabs and spaces are mixed
 
 			VersionNumber clangVersionNumber = new(Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
-			ClangWarnings.GetWarnings(CompileEnvironment, clangVersionNumber, Arguments);
+			ClangWarnings.GetWarnings(CompileEnvironment, clangVersionNumber, Arguments, Info.CompilerBuildId != null);
 
 			// always use absolute paths for errors, this can help IDEs go to the error properly
 			Arguments.Add("-fdiagnostics-absolute-paths");  // https://clang.llvm.org/docs/ClangCommandLineReference.html#cmdoption-clang-fdiagnostics-absolute-paths

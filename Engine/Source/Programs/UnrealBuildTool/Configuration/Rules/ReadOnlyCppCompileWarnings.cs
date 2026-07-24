@@ -157,6 +157,14 @@ namespace UnrealBuildTool
 		public WarningLevel CircularDependencyWarningLevel => _inner.CircularDependencyWarningLevel;
 
 		#endregion -- Rules Validation Warning Settings --
+
+		#region -- EpicClang Warning Settings --
+
+		public WarningLevel UnrealEngineWarningLevel => _inner.UnrealEngineWarningLevel;
+		public WarningLevel SymbolExportWarningLevel => _inner.SymbolExportWarningLevel;
+		public WarningLevel MinimalApiWarningLevel => _inner.MinimalApiWarningLevel;
+
+		#endregion -- EpicClang Warning Settings --
 #pragma warning restore C1591
 		#endregion
 	}

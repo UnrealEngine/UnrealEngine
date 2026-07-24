@@ -229,6 +229,18 @@ namespace UnrealBuildTool
 		}
 	}
 
+	/// <summary>
+	/// EpicClang-only warnings . Emitted only via <see cref="CppCompileWarnings.GenerateEpicClangWarningCommandLineArgs"/>.
+	/// </summary>
+	internal sealed class WarningsEpicClangToolChainAttribute : ApplyWarningsAttribute
+	{
+		/// <inheritdoc/>
+		internal WarningsEpicClangToolChainAttribute(string[]? offArgs = null, string[]? warningArgs = null, string[]? errorArgs = null, ArgPosition argPosition = ArgPosition.Middle) : base(offArgs, warningArgs, errorArgs, null, argPosition) { }
+
+		/// <inheritdoc/>
+		internal override bool CanApplyToContext(CompilerWarningsToolChainContext toolChainContext) => false;
+	}
+
 	#endregion -- Compiler Specializations --
 
 	#region -- ToolChain Specializations --

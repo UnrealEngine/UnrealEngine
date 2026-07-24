@@ -205,6 +205,35 @@ namespace UnrealBuildTool
 			return warningArguments;
 		}
 
+		/// <summary>
+		/// Emits the <see cref="WarningsEpicClangToolChainAttribute"/> warnings, which the standard pass skips.
+		/// </summary>
+		internal IEnumerable<string> GenerateEpicClangWarningCommandLineArgs(CppCompileEnvironment compileEnvironment, VersionNumber? toolChainVersion = null, StaticAnalyzer analyzer = StaticAnalyzer.None)
+		{
+			CompilerWarningsToolChainContext toolChainContext = new CompilerWarningsToolChainContext(compileEnvironment, BuildContextProvider, typeof(ClangToolChain), toolChainVersion, analyzer);
+			List<string> warningArguments = [];
+			List<(ApplyWarningsAttribute Attribute, WarningLevel Level, string Name)> warningAttributesBuffer = [];
+
+			foreach ((MemberInfo mi, List<ApplyWarningsAttribute> miAttr) in s_membersWithApplyWarningsAttribute.Value)
+			{
+				foreach (ApplyWarningsAttribute attr in miAttr)
+				{
+					if (attr is WarningsEpicClangToolChainAttribute)
+					{
+						warningAttributesBuffer.Add((attr, GetCurrentWarningLevel(mi, this), mi.Name));
+					}
+				}
+			}
+
+			foreach ((ApplyWarningsAttribute attribute, WarningLevel level, string _) in
+				warningAttributesBuffer.OrderBy(static x => x.Attribute.Position).ThenBy(static x => x.Name, StringComparer.Ordinal))
+			{
+				attribute.ApplyWarningsToArguments(level, toolChainContext, warningArguments);
+			}
+
+			return warningArguments;
+		}
+
 		#region -- Internal API --
 
 		/// <summary>
