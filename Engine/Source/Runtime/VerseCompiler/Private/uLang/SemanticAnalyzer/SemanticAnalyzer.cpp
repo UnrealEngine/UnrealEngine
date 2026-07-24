@@ -6304,6 +6304,7 @@ private:
             }
 
             TSet<CUTF8String> KnownVariantNames;
+
             for (int32_t VariantIdx = 0; VariantIdx < Members.Num(); ++VariantIdx)
             {
                 TSRef<CExpressionBase>& Member = Members[VariantIdx];
@@ -6315,6 +6316,7 @@ private:
                 }
 
                 CExprDefinition& DefAst = static_cast<CExprDefinition&>(*Member);
+
                 if (DefAst.Value())
                 {
                     AppendGlitch(*DefAst.Value(), EDiagnostic::ErrSemantic_Unimplemented,
@@ -6369,7 +6371,7 @@ private:
                             ));
                     }
                 }
-
+                
                 if (KnownVariantNames.Contains(VariantName))
                 {
                     AppendGlitch(*DefAst.Element(), EDiagnostic::ErrSemantic_DuplicateNamedValueName,
@@ -6413,6 +6415,7 @@ private:
                 TSRef<CExprUnionVariant> VariantAst = TSRef<CExprUnionVariant>::New(Variant);
 
                 TSRef<CExprUnionVariant> CapturedVariantAst = VariantAst;
+
                 EnqueueDeferredTask(Deferred_PropagateAttributes, [this, CapturedVariantAst, &Variant, &Union]() mutable
                     {
                         CTupleType::ElementArray PayloadElements;
@@ -14139,13 +14142,6 @@ private:
         const CUnionVariant* Variant = VariantRef._Variant;
         const CUnion* Union = Variant->_Union;
 
-        auto FixupDefinitionArg = [&](const TSRef<CExpressionBase>& Arg) {
-            CExprDefinition& Def = static_cast<CExprDefinition&>(*Arg);
-            Def.SetResultType(&_Program->_anyType);
-            if (CExpressionBase* Element = Def.Element().Get()) { Element->SetResultType(&_Program->_anyType); }
-            if (CExpressionBase* ValueDomain = Def.ValueDomain().Get()) { ValueDomain->SetResultType(&_Program->_anyType); }
-            };
-
         const TSRef<CExpressionBase>& ArgExpr = Invocation.GetArgument();
 
         bool bAnyDefinitionArg = false;
@@ -14163,24 +14159,13 @@ private:
 
         if (bAnyDefinitionArg)
         {
-            if (ArgExpr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
-            {
-                CExprMakeTuple& Tuple = static_cast<CExprMakeTuple&>(*ArgExpr);
-                for (const TSRef<CExpressionBase>& Sub : Tuple.GetSubExprs())
-                {
-                    if (Sub->GetNodeType() == EAstNodeType::Definition) { FixupDefinitionArg(Sub); }
-                }
-                if (Tuple.GetResultType(*_Program) == nullptr)
-                {
-                    Tuple.SetResultType(&_Program->_EmptyTupleType);
-                }
-            }
-            else
-            {
-                FixupDefinitionArg(ArgExpr);
-            }
-            Invocation.SetResultType(Union);
-            return Invocation.GetCallee();
+            const CDataDefinition* PayloadField = Variant->_PayloadField.Get();
+            AppendGlitch(*ArgExpr, EDiagnostic::ErrSemantic_IncompatibleArgument,
+                CUTF8String("The argument for variant `%s.%s` is a binding, but a value of type %s is expected. Binding patterns are only supported directly in `case` arm payloads; nested variant patterns are not yet supported.",
+                    Union->AsCode().AsCString(),
+                    Variant->AsCode().AsCString(),
+                    PayloadField ? PayloadField->GetType()->AsCode().AsCString() : "void"));
+            return ReplaceNodeWithError(Invocation.GetCallee().AsRef());
         }
 
         TSRef<CExpressionBase> Callee = Invocation.GetCallee().AsRef();
@@ -15857,6 +15842,336 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    struct SCasePayloadSubExpr { bool bIsBinding; const CTypeBase* BindingType; TSPtr<CExpressionBase> ValueExpr; bool bValueExprAnalyzed = false; TSPtr<CExprDataDefinition> BindingDef; };
+
+    //-------------------------------------------------------------------------------------------------
+    void DeclareVariantArmBindings(
+        const CExprMacroCall::CClause& PatternsClause,
+        const TSRef<CDataDefinition>& ValueVar,
+        const TFunction<bool(const CExpressionBase*)>& IsWildcardCase,
+        TArray<TArray<SCasePayloadSubExpr>>& ArmPayloadSubExprs,
+        TArray<TSPtr<CControlScope>>& ArmBindingScopes)
+    {
+        auto DeclareBindingFromArg = [this, &ValueVar](const TSRef<CExpressionBase>& Arg) -> TSPtr<CExprDataDefinition> {
+            const CExprDefinition* Def = AsNullable<CExprDefinition>(Arg);
+            if (!Def) { return nullptr; }
+            const CExprIdentifierUnresolved* NameId = AsNullable<CExprIdentifierUnresolved>(Def->Element());
+            if (!NameId){ return nullptr; };
+            if (_Context._Scope->ResolveDefinition(NameId->_Symbol).Num() > 0)
+            {
+                AppendGlitch(*Arg, EDiagnostic::ErrSemantic_AmbiguousDefinition,
+                    CUTF8String("The pattern binding `%s` conflicts with an existing definition. Rename the binding, or match against a value.", NameId->_Symbol.AsCString()));
+                return nullptr;
+            }
+
+            TSRef<CDataDefinition> Binding = _Context._Scope->CreateDataDefinition(NameId->_Symbol);
+            const CTypeBase* BoundType = _Program->GetDefaultUnknownType();
+            if (Def->ValueDomain())
+            {
+                if (TSPtr<CExpressionBase> AnalyzedType = AnalyzeExpressionAst(
+                        Def->ValueDomain().AsRef(),
+                        SExprCtx::Default().WithResultIsUsedAsType()))
+                {
+                    STypeTypes TypeTypes = GetTypeTypes(*AnalyzedType);
+                    if (TypeTypes._PositiveType){ BoundType = TypeTypes._PositiveType;}
+                }
+            }
+            Binding->SetType(BoundType);
+
+            TSRef<CExprIdentifierData> SubjectId = TSRef<CExprIdentifierData>::New(*_Program, *ValueVar);
+            TSRef<CExprUnionPayload> Extract = TSRef<CExprUnionPayload>::New(
+                Move(SubjectId), BoundType);
+            if (const Vst::Node* DefVst = Arg->GetMappedVstNode())
+            {
+                Extract->SetNonReciprocalMappedVstNode(DefVst);
+            }
+
+            TSRef<CExprDataDefinition> InitDef = TSRef<CExprDataDefinition>::New(
+                Binding, nullptr, nullptr, Move(Extract));
+            return InitDef;
+        };
+
+        for (int32_t Index = 0; Index < PatternsClause.Exprs().Num(); ++Index)
+        {
+            TSRef<CExpressionBase> Expression = PatternsClause.Exprs()[Index];
+            // Skip missing => arm or literals as they are handled generically later on
+            if (Expression->GetNodeType() != EAstNodeType::Literal_Function){ continue; }
+            TSRef<CExprFunctionLiteral> Callback = Expression.As<CExprFunctionLiteral>();
+            TSRef<CExpressionBase> CaseDomain = Callback->Domain();
+
+            // Case arm must be an invocation (we allow my_union.Void() but not my_union.Void)
+            if (CaseDomain->GetNodeType() != EAstNodeType::Invoke_Invocation)
+            {
+                if (!IsWildcardCase(Expression.Get()))
+                {
+                    AppendGlitch(
+                        *PatternsClause.Exprs()[Index],
+                        EDiagnostic::ErrSemantic_BadCasePattern,
+                        CUTF8String("Expected union variant followed by parenthesis in 'case'"));
+                }
+                continue;
+            }
+
+            CExprInvocation& CallDomain = static_cast<CExprInvocation&>(*CaseDomain);
+            const TSRef<CExpressionBase>& ArgExpr = CallDomain.GetArgument();
+            ArmBindingScopes[Index] = _Context._Scope->CreateNestedControlScope();
+            TGuardValue<CScope*> ArmScopeGuard(_Context._Scope, ArmBindingScopes[Index].Get());
+
+            // Walk args, declare a binding for each Definition (typed-binding pattern).
+            bool bHasDefinitionArg = false;
+
+            if (ArgExpr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
+            {
+                for (const TSRef<CExpressionBase>& SubExpr : static_cast<CExprMakeTuple&>(*ArgExpr).GetSubExprs())
+                {
+                    const bool bBinding = SubExpr->GetNodeType() == EAstNodeType::Definition;
+                    bHasDefinitionArg |= bBinding;
+                    TSPtr<CExprDataDefinition> BindingDef = DeclareBindingFromArg(SubExpr);
+                    TSPtr<CExpressionBase> PatternValueExpr = bBinding
+                        ? static_cast<CExprDefinition&>(*SubExpr).Value()
+                        : TSPtr<CExpressionBase>(SubExpr);
+                    ArmPayloadSubExprs[Index].Add({ bBinding, BindingDef ? BindingDef->_DataMember->GetType() : nullptr, PatternValueExpr, false, BindingDef });
+                }
+            }
+            else
+            {
+                const bool bBinding = ArgExpr->GetNodeType() == EAstNodeType::Definition;
+                bHasDefinitionArg |= bBinding;
+                TSPtr<CExprDataDefinition> BindingDef = DeclareBindingFromArg(ArgExpr);
+                TSPtr<CExpressionBase> PatternValueExpr = bBinding
+                    ? static_cast<CExprDefinition&>(*ArgExpr).Value()
+                    : TSPtr<CExpressionBase>(ArgExpr);
+                ArmPayloadSubExprs[Index].Add({ bBinding, BindingDef ? BindingDef->_DataMember->GetType() : nullptr, PatternValueExpr, false, BindingDef });
+            }
+
+            if (bHasDefinitionArg)
+            {
+                Callback->SetDomain(CallDomain.TakeCallee().AsRef());
+            }
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    void ResolveVariantArmPayloads(
+        const CUnionVariant* PatternVariant,
+        const TSRef<CExpressionBase>& CaseDomain,
+        const TSRef<CExpressionBase>& Expression,
+        const SExprCtx& ExprCtx,
+        const TSRef<CDataDefinition>& ValueVar,
+        TArray<SCasePayloadSubExpr>& PayloadSubExprs,
+        TArray<const CUnionVariant*>& RemainingVariants,
+        TSet<CUTF8String>& KnownVariantPayloads,
+        TSet<CUTF8String>& KnownBindingPayloadVariants)
+    {
+        struct SPayloadKeyVisitor : SAstVisitor
+        {
+            CUTF8StringBuilder _KeyBuilder;
+            void VisitNode(const CAstNode& Node)
+            {
+                _KeyBuilder.AppendFormat("(%s", GetAstNodeTypeInfo(Node.GetNodeType())._CppClassName);
+                Node.VisitImmediates(*this);
+                Node.VisitChildren(*this);
+                _KeyBuilder.Append(')');
+            }
+            virtual void VisitImmediate(const char* FieldName, CUTF8StringView Value) override { _KeyBuilder.AppendFormat(" %s=\"", FieldName); _KeyBuilder.Append(Value); _KeyBuilder.Append('\"'); }
+            virtual void VisitImmediate(const char* FieldName, int64_t Value) override { _KeyBuilder.AppendFormat(" %s=%lld", FieldName, static_cast<long long>(Value)); }
+            virtual void VisitImmediate(const char* FieldName, double Value) override { _KeyBuilder.AppendFormat(" %s=%a", FieldName, Value); }
+            virtual void VisitImmediate(const char* FieldName, bool Value) override { _KeyBuilder.AppendFormat(" %s=%d", FieldName, Value ? 1 : 0); }
+            virtual void Visit(const char*, CAstNode& Node) override { VisitNode(Node); }
+            virtual void VisitElement(CAstNode& Node) override { VisitNode(Node); }
+            virtual ~SPayloadKeyVisitor() = default;
+        };
+
+        const CDataDefinition* PayloadField = PatternVariant->_PayloadField.Get();
+        const bool bVoidVariant = PayloadField
+            && IsSubtype(PayloadField->GetType(), &_Program->_voidType); 
+        if(bVoidVariant) { AssertConstrain(PayloadField->GetType(), &_Program->_voidType); }
+        const CTupleType* PayloadTupleType = PayloadField ? PayloadField->GetType()->GetNormalType().AsNullable<CTupleType>() : nullptr;
+        const bool bEmptyTuplePayload = PayloadTupleType && PayloadTupleType->Num() == 0;
+        if (CaseDomain->GetNodeType() == EAstNodeType::Invoke_MakeUnion && !bVoidVariant && !bEmptyTuplePayload)
+        {
+            SPayloadKeyVisitor KeyVisitor;
+            KeyVisitor.VisitNode(*static_cast<const CExprMakeUnion&>(*CaseDomain).Payload());
+            const CUTF8String ValueKey = KeyVisitor._KeyBuilder.MoveToString();
+            const CUTF8String PayloadVariantString("%s|%s", PatternVariant->AsCode().AsCString(), ValueKey.AsCString());
+
+            if (KnownBindingPayloadVariants.Contains(PatternVariant->AsCode()))
+            {
+                AppendGlitch(*Expression, EDiagnostic::ErrSemantic_UnreachableCases,
+                    CUTF8String("Cannot reach case for union variant \"%s\"", PatternVariant->AsCode().AsCString()));
+            }
+            else if (!KnownVariantPayloads.Contains(PayloadVariantString))
+            {
+                KnownVariantPayloads.Insert(PayloadVariantString);
+            }
+            else if (!Expression->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
+            {
+                AppendGlitch(*Expression, EDiagnostic::ErrSemantic_UnreachableCases,
+                    CUTF8String("Duplicate payload case for union variant \"%s\"", PatternVariant->AsCode().AsCString()));
+            }
+        }
+        else
+        {
+            if (bVoidVariant)
+            {
+                for (SCasePayloadSubExpr& PayloadSubExpr : PayloadSubExprs)
+                {
+
+                    AppendGlitch(*Expression, EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        CUTF8String("Variant `%s.%s` has no payload to bind.",
+                            PatternVariant->_Union->AsCode().AsCString(), PatternVariant->AsCode().AsCString()));
+
+                    PayloadSubExpr.ValueExpr = nullptr;
+                }
+            }
+            else if (PayloadField)
+            {
+                const CTypeBase* PayloadType = PayloadField->GetType();
+                const CTupleType* TupleType = PayloadType->GetNormalType().AsNullable<CTupleType>();
+
+                CTupleType::ElementArray PatternElementTypes;
+                const CTupleType* ExpectedTuple =
+                    (TupleType && PayloadSubExprs.Num() > 1 && PayloadSubExprs.Num() == TupleType->Num()) ? TupleType : nullptr;
+                for (int32_t SubExprIndex = 0; SubExprIndex < PayloadSubExprs.Num(); ++SubExprIndex)
+                {
+                    const CTypeBase* ElementType = _Program->GetDefaultUnknownType();
+                    if (PayloadSubExprs[SubExprIndex].ValueExpr)
+                    {
+                        TSRef<CExpressionBase> PatternValueExpr = PayloadSubExprs[SubExprIndex].ValueExpr.AsRef();
+                        if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(PatternValueExpr, ExprCtx)) { PatternValueExpr = Move(Analyzed).AsRef(); }
+                        PayloadSubExprs[SubExprIndex].ValueExpr = PatternValueExpr;
+                        PayloadSubExprs[SubExprIndex].bValueExprAnalyzed = true;
+                        ElementType = PatternValueExpr->GetResultType(*_Program);
+                    }
+                    if (PayloadSubExprs[SubExprIndex].bIsBinding && PayloadSubExprs[SubExprIndex].BindingType
+                        && !SemanticTypeUtils::IsUnknownType(PayloadSubExprs[SubExprIndex].BindingType))
+                    {
+                        ElementType = PayloadSubExprs[SubExprIndex].BindingType;
+                    }
+                    if (SemanticTypeUtils::IsUnknownType(ElementType)) { ElementType = ExpectedTuple ? ExpectedTuple->GetElements()[SubExprIndex] : PayloadType; }
+                    PatternElementTypes.Add(ElementType);
+                }
+                const CTypeBase* PatternPayloadType = PatternElementTypes.Num() == 1
+                    ? PatternElementTypes[0]
+                    : &_Program->GetOrCreateTupleType(Move(PatternElementTypes));
+                if (!IsSubtype(PatternPayloadType, PayloadType))
+                {
+                    AppendGlitch(*Expression, EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        CUTF8String("The pattern for variant `%s.%s` expects a payload of type %s, but matches %s.",
+                            PatternVariant->_Union->AsCode().AsCString(), PatternVariant->AsCode().AsCString(),
+                            PayloadType->AsCode().AsCString(), PatternPayloadType->AsCode().AsCString()));
+                }
+                for (int32_t SubExprIndex = 0; SubExprIndex < PayloadSubExprs.Num(); ++SubExprIndex)
+                {
+                    if (!PayloadSubExprs[SubExprIndex].BindingDef) { continue; }
+                    const bool bDestructured = TupleType && PayloadSubExprs.Num() > 1 && SubExprIndex < TupleType->Num();
+                    const CTypeBase* SlotType = bDestructured ? TupleType->GetElements()[SubExprIndex] : PayloadType;
+                    if (bDestructured)
+                    {
+                        TSRef<CExpressionBase> PayloadReadExpr = TSRef<CExprUnionPayload>::New(
+                            TSRef<CExprIdentifierData>::New(*_Program, *ValueVar), PayloadType);
+                        TSRef<CExprTupleElement> ElementReadExpr = TSRef<CExprTupleElement>::New(
+                            Move(PayloadReadExpr), SubExprIndex, PayloadSubExprs[SubExprIndex].BindingDef->GetMappedVstNode());
+                        ElementReadExpr->SetResultType(SlotType);
+                        PayloadSubExprs[SubExprIndex].BindingDef->SetValue(Move(ElementReadExpr));
+                    }
+                    else if (SemanticTypeUtils::IsUnknownType(PayloadSubExprs[SubExprIndex].BindingType))
+                    {
+                        TSRef<CExprUnionPayload> PayloadReadExpr = TSRef<CExprUnionPayload>::New(
+                            TSRef<CExprIdentifierData>::New(*_Program, *ValueVar), SlotType);
+                        PayloadSubExprs[SubExprIndex].BindingDef->SetValue(Move(PayloadReadExpr));
+                    }
+                    if (SemanticTypeUtils::IsUnknownType(PayloadSubExprs[SubExprIndex].BindingType))
+                    {
+                        PayloadSubExprs[SubExprIndex].BindingDef->_DataMember->SetType(SlotType);
+                        PayloadSubExprs[SubExprIndex].BindingType = SlotType;
+                    }
+                }
+            }
+            bool bArmHasValueSubExpr = false;
+            for (const SCasePayloadSubExpr& PayloadSubExpr : PayloadSubExprs)
+            {
+                if (PayloadSubExpr.ValueExpr) { bArmHasValueSubExpr = true; break; }
+            }
+            if (!bArmHasValueSubExpr)
+            {
+                KnownBindingPayloadVariants.Insert(PatternVariant->AsCode());
+                if (!RemainingVariants.RemoveSingle(PatternVariant)
+                    && !Expression->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
+                {
+                    AppendGlitch(*Expression, EDiagnostic::ErrSemantic_UnreachableCases,
+                        CUTF8String("Duplicate (and unreachable) union variant case"));
+                }
+            }
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    void EmitVariantArmValueMatches(
+        const CUnionVariant* PatternVariant,
+        const TArray<TArray<SCasePayloadSubExpr>>& ArmPayloadSubExprs,
+        int32_t Index,
+        const TSRef<CDataDefinition>& ValueVar,
+        const SExprCtx& ExprCtx,
+        bool bIsLast,
+        const TSRef<CExprCodeBlock>& CaseConditionBlock,
+        TArray<TSRef<CExprCodeBlock>>& LastArmValueGuards,
+        const TSRef<CExprCodeBlock>& ResultAst)
+    {
+        // Emits the per-element value comparisons for mixed payloads such as my_union.StringNumber(String : string, 4).
+        // Full-value payloads (my_union.StringNumber("Hello", 4)) are compared whole via bCompareFullValue in AnalyzeMacroCall_Case;
+        // all-binding payloads (my_union.StringNumber(String : string, Number : int)) are resolved in ResolveVariantArmPayloads.
+        if (const CDataDefinition* MatchPayloadField = PatternVariant->_PayloadField.Get())
+        {
+            const CTypeBase* MatchPayloadType = MatchPayloadField->GetType();
+            const CTupleType* MatchPayloadTuple = MatchPayloadType->GetNormalType().AsNullable<CTupleType>();
+            const TArray<SCasePayloadSubExpr>& PayloadSubExprs = ArmPayloadSubExprs[Index];
+            for (int32_t SubExprIndex = 0; SubExprIndex < PayloadSubExprs.Num(); ++SubExprIndex)
+            {
+                if (!PayloadSubExprs[SubExprIndex].ValueExpr) { continue; }
+                TSRef<CExpressionBase> PayloadElementExpr = TSRef<CExprUnionPayload>::New(
+                    TSRef<CExprIdentifierData>::New(*_Program, *ValueVar), MatchPayloadType);
+                if (MatchPayloadTuple && SubExprIndex < MatchPayloadTuple->Num())
+                {
+                    TSRef<CExprTupleElement> ElementAccessExpr = TSRef<CExprTupleElement>::New(
+                        Move(PayloadElementExpr), SubExprIndex, PayloadSubExprs[SubExprIndex].ValueExpr->GetMappedVstNode());
+                    ElementAccessExpr->SetResultType(MatchPayloadTuple->GetElements()[SubExprIndex]);
+                    PayloadElementExpr = Move(ElementAccessExpr);
+                }
+                TSRef<CExpressionBase> PatternValueExpr = PayloadSubExprs[SubExprIndex].ValueExpr.AsRef();
+                if (!PayloadSubExprs[SubExprIndex].bValueExprAnalyzed)
+                {
+                    if (TSPtr<CExpressionBase> Analyzed = AnalyzeExpressionAst(PatternValueExpr, ExprCtx)) { PatternValueExpr = Move(Analyzed).AsRef(); }
+                }
+                const CFunctionType* ComparisonType = Instantiate(*_Program->_ComparableEqualOp)._Type;
+                const CTypeBase* ElementExpectedType = ComparisonType->GetParamTypes()[0];
+                if (TSPtr<CExpressionBase> CoercedExpr = ApplyTypeToExpression(*ElementExpectedType, PayloadElementExpr, EDiagnostic::ErrSemantic_CaseTypeMismatch, "This case expects", "the case value")) { PayloadElementExpr = Move(CoercedExpr).AsRef(); }
+                if (TSPtr<CExpressionBase> CoercedExpr = ApplyTypeToExpression(*ElementExpectedType, PatternValueExpr, EDiagnostic::ErrSemantic_CaseTypeMismatch, "This case expects", "the case pattern value")) { PatternValueExpr = Move(CoercedExpr).AsRef(); }
+                CTupleType& ArgumentTupleType = _Program->GetOrCreateTupleType({ PayloadElementExpr->GetResultType(*_Program), PatternValueExpr->GetResultType(*_Program) });
+                TSRef<CExprMakeTuple> ArgumentTupleExpr = TSRef<CExprMakeTuple>::New(Move(PayloadElementExpr), Move(PatternValueExpr));
+                ArgumentTupleExpr->SetResultType(&ArgumentTupleType);
+                const CFunction& ElementFunction = *(bIsLast ? _Program->_ComparableNotEqualOp : _Program->_ComparableEqualOp);
+                TSRef<CExprComparison> ElementComparisonExpr = TSRef<CExprComparison>::New(
+                    bIsLast ? CExprComparison::EOp::noteq : CExprComparison::EOp::eq, Move(ArgumentTupleExpr));
+                ElementComparisonExpr->SetCallee(TSRef<CExprIdentifierFunction>::New(ElementFunction, ElementFunction._Signature.GetFunctionType()));
+                ElementComparisonExpr->SetResolvedCalleeType(ComparisonType);
+                ElementComparisonExpr->SetResultType(&ComparisonType->GetReturnType());
+                if (bIsLast)
+                {
+                    TSRef<CExprCodeBlock> ValueGuard = TSRef<CExprCodeBlock>::New(1);
+                    ValueGuard->_AssociatedScope = ResultAst->_AssociatedScope->CreateNestedControlScope();
+                    ValueGuard->AppendSubExpr(Move(ElementComparisonExpr));
+                    LastArmValueGuards.Add(Move(ValueGuard));
+                }
+                else
+                {
+                    CaseConditionBlock->AppendSubExpr(Move(ElementComparisonExpr));
+                }
+            }
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
     TSRef<CExpressionBase> AnalyzeMacroCall_Case(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
         if (_CurrentTaskPhase < Deferred_NonFunctionExpressions)
@@ -15960,107 +16275,37 @@ private:
                     return false;
                 };
 
+            TArray<TArray<SCasePayloadSubExpr>> ArmPayloadSubExprs;
+            ArmPayloadSubExprs.SetNum(PatternsClause.Exprs().Num());
+            TArray<TSPtr<CControlScope>> ArmBindingScopes;
+            ArmBindingScopes.SetNum(PatternsClause.Exprs().Num());
+            auto VariantArmHasValueSubExpr = [&ArmPayloadSubExprs](int32_t ArmIndex) -> bool {
+                for (const SCasePayloadSubExpr& PayloadSubExpr : ArmPayloadSubExprs[ArmIndex]) 
+                { 
+                    if (PayloadSubExpr.ValueExpr) { return true; } 
+                }
+                return false;
+            };
+            auto AppendPayloadBindingInits = [&ArmPayloadSubExprs](int32_t ArmIndex, CExprCodeBlock& Block) {
+                for (const SCasePayloadSubExpr& PayloadSubExpr : ArmPayloadSubExprs[ArmIndex])
+                {
+                    if (PayloadSubExpr.BindingDef) { Block.AppendSubExpr(PayloadSubExpr.BindingDef.AsRef()); }
+                }
+            };
+            auto WrapPayloadWithBindingInits = [this, &ArmPayloadSubExprs, &ArmBindingScopes, &AppendPayloadBindingInits](int32_t ArmIndex, TSRef<CExpressionBase>&& Body) -> TSRef<CExpressionBase> {
+                bool bHasBindings = false;
+                for (const SCasePayloadSubExpr& PayloadSubExpr : ArmPayloadSubExprs[ArmIndex]) { bHasBindings |= PayloadSubExpr.BindingDef != nullptr; }
+                if (!bHasBindings) { return Move(Body); }
+                TSRef<CExprCodeBlock> BindingBlock = TSRef<CExprCodeBlock>::New(1);
+                BindingBlock->_AssociatedScope = ArmBindingScopes[ArmIndex] ? ArmBindingScopes[ArmIndex] : _Context._Scope->CreateNestedControlScope();
+                AppendPayloadBindingInits(ArmIndex, *BindingBlock);
+                BindingBlock->AppendSubExpr(Move(Body));
+                return BindingBlock;
+            };
 
             if (ValueNormalType.IsA<CUnion>())
             {
-                auto DeclareBindingFromArg = [this, &ResultAst, &ValueVar, &ValueType](const TSRef<CExpressionBase>& Arg) {
-                    if (Arg->GetNodeType() != EAstNodeType::Definition) { return; }
-                    const CExprDefinition& Def = static_cast<const CExprDefinition&>(*Arg);
-                    const CExprIdentifierUnresolved* NameId = AsNullable<CExprIdentifierUnresolved>(Def.Element());
-                    if (!NameId){ return; };
-                    if (_Context._Scope->ResolveDefinition(NameId->_Symbol).Num() > 0){ return; }
-
-                    TSRef<CDataDefinition> Binding = _Context._Scope->CreateDataDefinition(NameId->_Symbol);
-                    const CTypeBase* BoundType = _Program->GetDefaultUnknownType();
-                    if (Def.ValueDomain())
-                    {
-                        if (TSPtr<CExpressionBase> AnalyzedType = AnalyzeExpressionAst(
-                                Def.ValueDomain().AsRef(),
-                                SExprCtx::Default().WithResultIsUsedAsType()))
-                        {
-                            STypeTypes TypeTypes = GetTypeTypes(*AnalyzedType);
-                            if (TypeTypes._PositiveType){ BoundType = TypeTypes._PositiveType;}
-                        }
-                    }
-                    Binding->SetType(BoundType);
-
-                    TSRef<CExprIdentifierData> SubjectId = TSRef<CExprIdentifierData>::New(*_Program, *ValueVar);
-                    TSRef<CExprUnionPayload> Extract = TSRef<CExprUnionPayload>::New(
-                        Move(SubjectId), BoundType);
-                    if (const Vst::Node* DefVst = Arg->GetMappedVstNode())
-                    {
-                        Extract->SetNonReciprocalMappedVstNode(DefVst);
-                    }
-
-                    TSRef<CExprDataDefinition> InitDef = TSRef<CExprDataDefinition>::New(
-                        Binding, nullptr, nullptr, Move(Extract));
-                    ResultAst->AppendSubExpr(Move(InitDef));
-                };
-
-
-                for (int32_t Index = 0; Index < PatternsClause.Exprs().Num(); ++Index)
-                {
-                    TSRef<CExpressionBase> Expression = PatternsClause.Exprs()[Index];
-                    // Skip missing => arm or literals as they are handled generically later on
-                    if (Expression->GetNodeType() != EAstNodeType::Literal_Function){ continue; }
-                    TSRef<CExprFunctionLiteral> Callback = Expression.As<CExprFunctionLiteral>();
-                    TSRef<CExpressionBase> CaseDomain = Callback->Domain();
-                    if (CaseDomain->GetNodeType() != EAstNodeType::Invoke_Invocation)
-                    {
-                        if (!IsWildcardCase(Expression.Get()))
-                        {
-                            AppendGlitch(
-                                *PatternsClause.Exprs()[Index],
-                                EDiagnostic::ErrSemantic_BadCasePattern,
-                                CUTF8String("Expected union variant followed by parenthesis in 'case'"));
-                        }
-                        continue;
-                    }
-
-                    CExprInvocation& CallDomain = static_cast<CExprInvocation&>(*CaseDomain);
-                    const TSRef<CExpressionBase>& ArgExpr = CallDomain.GetArgument();
-
-                    // Walk args, declare a binding for each Definition (typed-binding pattern).
-                    bool bHasDefinitionArg = false;
-                    bool bHasLiteralArg = false;
-                    if (ArgExpr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
-                    {
-                        for (const TSRef<CExpressionBase>& Sub : static_cast<CExprMakeTuple&>(*ArgExpr).GetSubExprs())
-                        {
-
-                            if (Sub->GetNodeType() == EAstNodeType::Definition) 
-                            {
-                                bHasDefinitionArg = true; 
-                            }
-                            else 
-                            {
-                                AppendGlitch(*Sub, EDiagnostic::ErrSemantic_BadCasePattern,
-                                    "Union variant case patterns must use typed bindings (e.g. `Name : type`), non-type binding values are not yet supported in variant payload.");
-                                continue;
-                            }
-                            DeclareBindingFromArg(Sub);
-                        }
-                    }
-                    else
-                    {
-                        if (ArgExpr->GetNodeType() == EAstNodeType::Definition)
-                        {
-                            bHasDefinitionArg = true;
-                        }
-                        else
-                        {
-                            AppendGlitch(*ArgExpr, EDiagnostic::ErrSemantic_BadCasePattern,
-                                "Union variant case patterns must use typed bindings (e.g. `Name : type`), non-type binding values are not yet supported in variant payload.");
-                            continue;
-                        }
-                        DeclareBindingFromArg(ArgExpr);
-                    }
-
-                    if (bHasDefinitionArg)
-                    {
-                        Callback->SetDomain(CallDomain.TakeCallee().AsRef());
-                    }
-                }
+                DeclareVariantArmBindings(PatternsClause, ValueVar, IsWildcardCase, ArmPayloadSubExprs, ArmBindingScopes);
             }
 
             // Collect the least-upper-bound (LUB) type of all of the pattern ranges (i.e. the code that executes for the
@@ -16078,6 +16323,8 @@ private:
                 {
                     TSRef<CExprFunctionLiteral> Callback = Expression.As<CExprFunctionLiteral>();
                     TSRef<CExpressionBase> Range = Callback->Range();
+                    TGuardValue<CScope*> ArmScopeGuard(_Context._Scope,
+                        ArmBindingScopes[Index] ? static_cast<CScope*>(ArmBindingScopes[Index].Get()) : _Context._Scope);
                     if (TSPtr<CExpressionBase> NewRange = AnalyzeExpressionAst(Range, ExprCtx))
                     {
                         Range = Move(NewRange).AsRef();
@@ -16106,6 +16353,9 @@ private:
                 }
             };
 
+            TSet<CUTF8String> KnownVariantPayloads;
+
+            TSet<CUTF8String> KnownBindingPayloadVariants;
             for (int32_t Index = 0; Index < PatternsClause.Exprs().Num(); ++Index)
             {
                 TSRef<CExpressionBase> Expression = PatternsClause.Exprs()[Index];
@@ -16209,14 +16459,7 @@ private:
 
                     if (PatternVariant && PatternVariant->_Union == UnionValueType)
                     {
-                        if (!RemainingVariants.RemoveSingle(PatternVariant))
-                        {
-                            if (!Expression->HasAttributeClassHack(GetProgram()->_ignore_unreachable, *GetProgram()))
-                            {
-                                AppendGlitch(*Callback, EDiagnostic::ErrSemantic_UnreachableCases,
-                                    CUTF8String("Duplicate (and unreachable) union variant case"));
-                            }
-                        }
+                        ResolveVariantArmPayloads(PatternVariant, CaseDomain, Expression, ExprCtx, ValueVar, ArmPayloadSubExprs[Index], RemainingVariants, KnownVariantPayloads, KnownBindingPayloadVariants);
                     }
                 }
                 // Even if the case domain is an unresolved identifier, we still want to process its sub-expressions.
@@ -16312,8 +16555,8 @@ private:
                 }
                 else if (CaseNormalType.IsA<CUnion>() && !RemainingVariants.Num())
                 {
+                    FillDanglingElse(WrapPayloadWithBindingInits(Index, Move(PatternRange)));
 
-                    FillDanglingElse(Move(PatternRange));
                     if (Index != PatternsClause.Exprs().Num() - 1)
                     {
                         for (int32_t UnreachableIndex = Index + 1; UnreachableIndex < PatternsClause.Exprs().Num(); ++UnreachableIndex)
@@ -16334,7 +16577,7 @@ private:
                                     CUTF8String("Unreachable wildcard ('%s') case when all union variants are covered.",
                                         _Program->_IntrinsicSymbols._Wildcard.AsCString()));
                             }
-                            else
+                            else if(!VariantArmHasValueSubExpr(UnreachableIndex))
                             {
                                 AppendGlitch(
                                     *UnreachablePattern,
@@ -16389,6 +16632,10 @@ private:
                 TSRef<CExprCodeBlock> CaseConditionBlock = TSRef<CExprCodeBlock>::New(1);
                 CaseConditionBlock->_AssociatedScope = ResultAst->_AssociatedScope->CreateNestedControlScope();
                 TGuardValue<CScope*> AssociatedScopeGuard(_Context._Scope, CaseConditionBlock->_AssociatedScope);
+                const bool bCompareFullValue =
+                    CaseDomain->GetNodeType() == EAstNodeType::Invoke_MakeUnion
+                    && VariantArmHasValueSubExpr(Index);
+                TArray<TSRef<CExprCodeBlock>> LastArmValueGuards;
                 TSRef<CExpressionBase> ValueUse = TSRef<CExprIdentifierData>::New(*_Program, *ValueVar);
                 if (TSPtr<CExpressionBase> NewValueUse = ApplyTypeToExpression(
                         *ExpectedType, ValueUse, EDiagnostic::ErrSemantic_CaseTypeMismatch,
@@ -16402,7 +16649,7 @@ private:
                 {
                     CaseDomain = Move(NewCaseDomain).AsRef();
                 }
-                if (PatternVariant && CaseNormalType.IsA<CUnion>())
+                if (PatternVariant && CaseNormalType.IsA<CUnion>() && !bCompareFullValue)
                 {
                     const CTypeBase* TagType = ValueUse->GetResultType(*_Program);
                     ValueUse = TSRef<CExprUnionTag>::New(Move(ValueUse), TagType);
@@ -16425,6 +16672,14 @@ private:
                 CaseComparison->SetResolvedCalleeType(FunctionType);
                 CaseComparison->SetResultType(&FunctionType->GetReturnType());
                 CaseConditionBlock->AppendSubExpr(Move(CaseComparison));
+
+                if (PatternVariant && !bCompareFullValue)
+                {
+                    EmitVariantArmValueMatches(PatternVariant, ArmPayloadSubExprs, Index, ValueVar, ExprCtx, bIsLast, CaseConditionBlock, LastArmValueGuards, ResultAst);
+                }
+
+                PatternRange = WrapPayloadWithBindingInits(Index, Move(PatternRange));
+
                 if (bIsLast)
                 {
                     TSRef<CExprCodeBlock> CaseBlock = TSRef<CExprCodeBlock>::New(1);
@@ -16459,10 +16714,23 @@ private:
                         TSRef<CExprIf> CaseIf = TSRef<CExprIf>::New(Move(CaseConditionBlock), Move(QueryValue));
                         CaseIf->SetResultType(&_Program->_voidType);
                         CaseBlock->AppendSubExpr(CaseIf);
+
+                        for (TSRef<CExprCodeBlock>& ValueGuard : LastArmValueGuards)
+                        {
+                            TSRef<CExpressionBase> GuardQueryValue = TSRef<CExprQueryValue>::New(TSRef<CExprLogic>::New(*_Program, false));
+                            GuardQueryValue->SetNonReciprocalMappedVstNode(Expression->GetMappedVstNode());
+                            if (TSPtr<CExpressionBase> NewGuardQueryValue = AnalyzeExpressionAst(GuardQueryValue, ExprCtx))
+                            {
+                                GuardQueryValue = Move(NewGuardQueryValue).AsRef();
+                            }
+                            TSRef<CExprIf> GuardIf = TSRef<CExprIf>::New(Move(ValueGuard), Move(GuardQueryValue));
+                            GuardIf->SetResultType(&_Program->_voidType);
+                            CaseBlock->AppendSubExpr(Move(GuardIf));
+                        }
                     }
-                    
+
                     CaseBlock->AppendSubExpr(Move(PatternRange));
-                    
+
                     FillDanglingElse(ReplaceMapping(*Callback, Move(CaseBlock)));
                 }
                 else
