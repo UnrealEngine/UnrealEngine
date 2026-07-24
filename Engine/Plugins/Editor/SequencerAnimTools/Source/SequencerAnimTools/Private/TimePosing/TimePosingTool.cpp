@@ -70,11 +70,11 @@ namespace UE::AIE::TimePosing
 		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
 		const double TimePoseCenterWidth = Settings ? Settings->TimePoseCenterWidth : 0.0;
 		const double TimePoseFalloffWidth = Settings ? Settings->TimePoseFalloffWidth : 0.5;
-		const ETimePosingFalloff Falloff = Settings ? Settings->Falloff : ETimePosingFalloff::EaseIn;
 		const FFrameNumber CenterHalfTicks = InTickResolution.AsFrameNumber(TimePoseCenterWidth * 0.5);
 		const FFrameNumber FalloffTicks    = InTickResolution.AsFrameNumber(TimePoseFalloffWidth);
 
-		Data->SeedAroundCenter(InCenterTime, CenterHalfTicks, FalloffTicks, Falloff);
+		// The falloff curve is not seeded - ComputeWeight reads it live from UTimePosingSettings.
+		Data->SeedAroundCenter(InCenterTime, CenterHalfTicks, FalloffTicks);
 	}
 
 	void FTimePosingTool::SetDisplayRate(FFrameRate InTickResolution, FFrameRate InDisplayRate)

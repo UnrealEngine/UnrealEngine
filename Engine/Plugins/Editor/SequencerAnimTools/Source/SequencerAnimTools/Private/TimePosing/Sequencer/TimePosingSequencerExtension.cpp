@@ -187,6 +187,13 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
+		if (const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>())
+		{
+			if (Settings->bCenterOnCurrentFrame)
+			{
+				return;
+			}
+		}
 		const int32 TicksPerFrame = FMath::Max(Data->GetTicksPerDisplayFrame(), 1);
 
 		// Snap the selection bounds to display frames. The middles are allowed to collapse onto
