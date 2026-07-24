@@ -5064,6 +5064,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 			(ViewFamily.EngineShowFlags.LightInfluences && Scene) ? Scene->GetExtensionPtr<FEditorSceneDataExtension>() : nullptr;
 		if (EditorSceneData)
 		{
+			check(Scene);
 			Scene->WaitForCreateLightPrimitiveInteractionsTask();
 
 			const auto SelectedFilter = Scene->PrimitiveData.MakeFilter()
