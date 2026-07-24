@@ -497,7 +497,10 @@ bool FTrimAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext&
 	else
 	{
 		// $Trace.NewTrace should be declared and emitted before any other event
-		check(bIsTraceNewTraceEventDetected == true);
+		if (!ensure(bIsTraceNewTraceEventDetected))
+		{
+			LogTraceTrimmerError("Event %u (%s.%s) is emitted before $Trace.NewTrace!", EventId, LoggerName, EventName);
+		}
 	}
 
 	// $Trace.ThreadInfo
