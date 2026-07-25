@@ -21,10 +21,24 @@ FCookOnTheFlyPackageStoreBackend::FCookOnTheFlyPackageStoreBackend(UE::Cook::ICo
 	GetCookedPackagesFromServer();
 	GetAllAvailablePackagesFromServer();
 
+	// Route FPackageName::DoesPackageExist through this package store so existence answers
+	// reflect what the cook-on-the-fly session can provide (UE-309330): the announced on-disk
+	// set, packages already cooked this session, and server-side generated packages announced
+	// with the on-disk set. Both fetches above are synchronous, so the package sets are
+	// populated before the override can be invoked.
 	FPackageName::DoesPackageExistOverride().BindLambda([this](FName PackageName)
 	{
 		return DoesPackageExist(FPackageId::FromName(PackageName));
 	});
+}
+
+FCookOnTheFlyPackageStoreBackend::~FCookOnTheFlyPackageStoreBackend()
+{
+	// The existence override is a process-global delegate that would otherwise outlive this
+	// backend and invoke it through a dangling 'this'. In practice the backend lives until
+	// process teardown (FPackageStore has no unmount), so this is defensive.
+	FPackageName::DoesPackageExistOverride().Unbind();
+	CookOnTheFlyServerConnection.OnMessage().RemoveAll(this);
 }
 
 void FCookOnTheFlyPackageStoreBackend::GetCookedPackagesFromServer()
@@ -68,7 +82,7 @@ void FCookOnTheFlyPackageStoreBackend::GetAllAvailablePackagesFromServer()
 	}
 	else
 	{
-		UE_LOGF(LogCookOnTheFly, Warning, "Failed to send 'GetAllOnDiskPackages' request");
+		UE_LOGF(LogCookOnTheFly, Error, "Failed to send 'GetAllOnDiskPackages' request. Package existence queries will assume packages exist and rely on the load path to resolve them");
 	}
 }
 
@@ -92,8 +106,15 @@ bool FCookOnTheFlyPackageStoreBackend::DoesPackageExist(FPackageId PackageId)
 {
 	FReadScopeLock ReadLock(EntriesLock);
 	const FEntryInfo* EntryInfo = PackageIdToEntryInfo.Find(PackageId);
-	if (EntryInfo == nullptr)	
+	if (EntryInfo == nullptr)
 	{
+		// If the on-disk package list was never received, answer pessimistically true rather
+		// than a false negative for every uncooked package - the load path resolves the
+		// package through a cook request and copes with genuinely missing packages.
+		if (!bReceivedOnDiskPackageList)
+		{
+			return true;
+		}
 		// We didn't encounter a cooked version of this package yet, but it may still exist on the server
 		return AllServerOnDiskPackages.Find(PackageId) != nullptr;
 	}
@@ -232,6 +253,7 @@ void FCookOnTheFlyPackageStoreBackend::AddOnDiskPackages(const TArray<FPackageId
 	{
 		AllServerOnDiskPackages.Emplace(PackageID);
 	}
+	bReceivedOnDiskPackageList = true;
 }
 
 void FCookOnTheFlyPackageStoreBackend::OnCookOnTheFlyMessage(const UE::Cook::FCookOnTheFlyMessage& Message)
