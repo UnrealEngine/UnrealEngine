@@ -275,7 +275,7 @@ private:
 	FSkinningSpanAllocator BoneHierarchyAllocator;
 	FSkinningSpanAllocator ObjectSpaceAllocator;
 	FSkinningSpanAllocator TransformAllocator;
-	FSpanAllocator BatchIndexAllocator;
+	FSkinningSpanAllocator BatchIndexAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
 	TSet<int32> AllocatedHeaderDataIndices;
 	TSet<int32> UnbatchedInstancedHeaderDataIndices;

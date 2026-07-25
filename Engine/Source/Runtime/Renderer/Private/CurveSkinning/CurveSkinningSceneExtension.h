@@ -12,6 +12,19 @@
 #include "SceneRendering.h"
 #include "CurveSkinning/CurveSkinningDataProvider.h"
 
+// Selects the suballocator backing the curve-skinning rest/deformed GPU buffers.
+// 0 = FSpanAllocator; 1 = TLSF adapter (same element-offset interface, grows on demand). Default off.
+#ifndef CURVE_SKINNING_USE_TLSF_ALLOCATOR
+#define CURVE_SKINNING_USE_TLSF_ALLOCATOR 0
+#endif
+
+#if CURVE_SKINNING_USE_TLSF_ALLOCATOR
+#include "GpuTlsfSpanAllocatorAdapter.h"
+using FCurveSkinningSpanAllocator = FGpuTlsfSpanAllocatorAdapter;
+#else
+using FCurveSkinningSpanAllocator = FSpanAllocator;
+#endif
+
 #define UE_API RENDERER_API
 
 class FCurveSkinningSceneParameters;
@@ -230,8 +243,8 @@ private:
 	TArray<FHandleSlot>                    HandleSlots;
 	TArray<int32>                          FreeHandleSlotIndices;
 
-	FSpanAllocator                         RestAllocator;
-	FSpanAllocator                         DeformedAllocator;
+	FCurveSkinningSpanAllocator                         RestAllocator;
+	FCurveSkinningSpanAllocator                         DeformedAllocator;
 	TSparseArray<FHeaderData>              HeaderDatas;
 	TSet<int32>                            AllocatedHeaderDataIndices;
 	TMap<FRestDataKey, FSharedRestData>    SharedRestDatas;

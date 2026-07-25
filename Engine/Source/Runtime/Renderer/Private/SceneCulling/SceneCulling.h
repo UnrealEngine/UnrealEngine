@@ -17,6 +17,19 @@
 #include "SceneExtensions.h"
 #include "ScenePrimitiveDataRenderer.h"
 
+// Selects the suballocator backing the scene-culling cell-chunk-id buffer.
+// 0 = FSpanAllocator; 1 = TLSF adapter (same element-offset interface, grows on demand). Default off.
+#ifndef SCENE_CULLING_USE_TLSF_ALLOCATOR
+#define SCENE_CULLING_USE_TLSF_ALLOCATOR 0
+#endif
+
+#if SCENE_CULLING_USE_TLSF_ALLOCATOR
+#include "GpuTlsfSpanAllocatorAdapter.h"
+using FSceneCullingSpanAllocator = FGpuTlsfSpanAllocatorAdapter;
+#else
+using FSceneCullingSpanAllocator = FSpanAllocator;
+#endif
+
 class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 class FScene;
@@ -355,7 +368,7 @@ private:
 	// A cell stores references to a list of chunks, that, in turn, reference units of 64 instances. 
 	// This enables storing compressed chunks directly in the indirection, as well as simplifying allocation and movement of instance data lists.
 	TArray<uint32> PackedCellChunkData;
-	FSpanAllocator CellChunkIdAllocator;
+	FSceneCullingSpanAllocator CellChunkIdAllocator;
 	TArray<uint32> PackedCellData;
 	TArray<uint32> FreeChunks;
 	TArray<FPackedCellHeader> CellHeaders;
