@@ -155,6 +155,21 @@ namespace UE::MTF::E2E
 		return FString::Printf(TEXT(" -abslog=\"%ls\""), *WorkerLogPath);
 	}
 
+	static FString WorkerAssetRegistryArgs()
+	{
+		// Gather defaults to synchronous in -game/-server processes; a cold worker grinds the full scan on the game thread long enough to trip Gauntlet's no-activity abort.
+		FString Args = TEXT(" -AssetGatherSync=False");
+
+		// Forward the controller's warm AR cache read-only so the worker reads it instead of cold-gathering the full project.
+		FString CacheRoot;
+		if (FParse::Value(FCommandLine::Get(), TEXT("AssetRegistryCacheRootFolder="), CacheRoot) && !CacheRoot.IsEmpty())
+		{
+			Args += FString::Printf(TEXT(" -AssetRegistryCacheRootFolder=\"%ls\" -NoAssetRegistryCacheWrite"), *CacheRoot);
+		}
+
+		return Args;
+	}
+
 	static FString CommonWorkerArgs(const FGuid& SessionGuid, const FString& RoleName)
 	{
 		// -nomcp: the online stack can disconnect mid-connect.
@@ -186,7 +201,7 @@ namespace UE::MTF::E2E
 
 		const FString AbsLogArg = WorkerAbsLogArg(RoleName);
 
-		return FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *CompanionsArg, *TimeoutArg, *AbsLogArg);
+		return FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *CompanionsArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
 	}
 
 	FString BuildServerCmdline(const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraServerArgs)
@@ -275,7 +290,7 @@ namespace UE::MTF::E2E
 		const FString RoleName = bServer ? NAME_Server.ToString() : ClientRoleName(ClientIndex).ToString();
 		const FString AbsLogArg = WorkerAbsLogArg(RoleName);
 
-		const FString CommonArgs = FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.WaitForConfig -MTF.E2E.AllowChecksumDrift -MTF.E2EWorker.ParentPid=%u%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *TimeoutArg, *AbsLogArg);
+		const FString CommonArgs = FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.WaitForConfig -MTF.E2E.AllowChecksumDrift -MTF.E2EWorker.ParentPid=%u%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
 
 		// Cooked binary is already a dedicated server/client, so drop the project arg + -server/-game.
 		if (!GetCookedWorkerExeOverride(bServer).IsEmpty())
