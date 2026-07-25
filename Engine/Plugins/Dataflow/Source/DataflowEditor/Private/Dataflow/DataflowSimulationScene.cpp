@@ -710,7 +710,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Re-derive the time range from the animation length only when the preview actor is swapped (blueprint class), so unrelated property edits keep the current range.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintClass))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintClass) || 
+		PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, BlueprintVariables))
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UpdateTimelinedataFromAnimations();
