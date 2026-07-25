@@ -28,7 +28,7 @@ namespace
 		bool bIsOverrideActive = false;
 
 		// Registry of plugin-created transaction buffers.
-		TMap<FName, TObjectPtr<UTransBuffer>> BufferRegistry;
+		TMap<FString, TObjectPtr<UTransBuffer>> BufferRegistry;
 
 		// Reset all state to initial values.
 		void Reset()
@@ -63,7 +63,7 @@ static SIZE_T GetConfiguredUndoBufferMaxBytes()
 	return static_cast<SIZE_T>(UndoBufferSize) * 1024 * 1024;
 }
 
-TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(FName BufferName)
+TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(const FString& BufferName)
 {
 	check(IsInGameThread());
 
@@ -76,7 +76,7 @@ TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(FName B
 }
 
 TObjectPtr<UTransBuffer> FTransactionBufferManager::GetOrCreateTransactionBuffer(
-	FName BufferName)
+	const FString& BufferName)
 {
 	check(IsInGameThread());
 	check(GConfig);
@@ -95,7 +95,8 @@ TObjectPtr<UTransBuffer> FTransactionBufferManager::GetOrCreateTransactionBuffer
 	return NewBuffer;
 }
 
-bool FTransactionBufferManager::RegisterTransactionBuffer(FName BufferName, UTransBuffer* Buffer)
+bool FTransactionBufferManager::RegisterTransactionBuffer(
+	const FString& BufferName, UTransBuffer* Buffer)
 {
 	check(IsInGameThread());
 	check(GConfig);
@@ -109,13 +110,12 @@ bool FTransactionBufferManager::RegisterTransactionBuffer(FName BufferName, UTra
 	{
 		UE_LOGF(
 			LogAIAssistant, Warning,
-			"RegisterTransactionBuffer: a buffer named '%ls' already exists",
-			*BufferName.ToString());
+			"RegisterTransactionBuffer: a buffer named '%ls' already exists", *BufferName);
 		return false;
 	}
 	// One buffer under two names would double-Initialize it and let one name's
 	// destroy unroot the other's still-registered entry.
-	for (const TPair<FName, TObjectPtr<UTransBuffer>>& Registered :
+	for (const TPair<FString, TObjectPtr<UTransBuffer>>& Registered :
 		TransactionBufferManagerState.BufferRegistry)
 	{
 		if (Registered.Value.Get() == Buffer)
@@ -123,7 +123,7 @@ bool FTransactionBufferManager::RegisterTransactionBuffer(FName BufferName, UTra
 			UE_LOGF(
 				LogAIAssistant, Warning,
 				"RegisterTransactionBuffer: this buffer is already registered as '%ls'",
-				*Registered.Key.ToString());
+				*Registered.Key);
 			return false;
 		}
 	}
@@ -134,7 +134,7 @@ bool FTransactionBufferManager::RegisterTransactionBuffer(FName BufferName, UTra
 	return true;
 }
 
-bool FTransactionBufferManager::DestroyTransactionBuffer(FName BufferName)
+bool FTransactionBufferManager::DestroyTransactionBuffer(const FString& BufferName)
 {
 	check(IsInGameThread());
 	check(GEditor);
@@ -154,7 +154,7 @@ bool FTransactionBufferManager::DestroyTransactionBuffer(FName BufferName)
 		UE_LOGF(
 			LogAIAssistant, Warning,
 			"Cannot destroy transaction buffer '%ls' while it is active as override",
-			*BufferName.ToString());
+			*BufferName);
 		return false;
 	}
 
@@ -164,7 +164,7 @@ bool FTransactionBufferManager::DestroyTransactionBuffer(FName BufferName)
 		UE_LOGF(
 			LogAIAssistant, Warning,
 			"Cannot destroy transaction buffer '%ls' while it is saved as the global buffer",
-			*BufferName.ToString());
+			*BufferName);
 		return false;
 	}
 
@@ -335,8 +335,7 @@ void SetTransactionBufferOverrideCommand(const TArray<FString>& Args)
 		return;
 	}
 	const FString& BufferName = Args[0];
-	UTransBuffer* Buffer =
-		FTransactionBufferManager::GetOrCreateTransactionBuffer(FName(*BufferName));
+	UTransBuffer* Buffer = FTransactionBufferManager::GetOrCreateTransactionBuffer(BufferName);
 	if (Buffer && FTransactionBufferManager::SetOverrideBuffer(Buffer))
 	{
 		UE_LOGF(
@@ -366,8 +365,8 @@ void DestroyTransactionBufferCommand(const TArray<FString>& Args)
 		return;
 	}
 
-	const FString& BufferName = Args[0];
-	if (FTransactionBufferManager::DestroyTransactionBuffer(FName(*BufferName)))
+	FString BufferName(Args[0]);
+	if (FTransactionBufferManager::DestroyTransactionBuffer(BufferName))
 	{
 		UE_LOGF(
 			LogAIAssistant, Log,
