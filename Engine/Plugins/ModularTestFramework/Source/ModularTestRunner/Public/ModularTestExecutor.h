@@ -176,6 +176,9 @@ private:
 	// Prereq companions that self-skipped; kept apart from FailedCompanions for an accurate "did not run" cascade reason.
 	TSet<FString> SkippedCompanions;
 
+	// Buckets whose SuiteSetup already failed this run; their remaining tests skip without re-running the doomed setup.
+	TSet<FString> SetupFailedBucketsThisRun;
+
 	// Per-prereq count of skipped dependents, rolled into the summary so a cascade isn't buried in the aggregate.
 	TMap<FString, int32> PrereqSkipCounts;
 	FString CurrentSkipReason;

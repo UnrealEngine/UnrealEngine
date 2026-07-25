@@ -465,6 +465,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		FailedPlugins.Reset();
 		FailedCompanions.Reset();
 		SkippedCompanions.Reset();
+		SetupFailedBucketsThisRun.Reset();
 		DispatchedPathsThisPass.Reset();
 	}
 	DispatchedPathsThisPass.Add(FullTestPath);
@@ -478,6 +479,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		bTallyEmitted = false;
 		bRunStartTimeSet = true;
 		RunStartTime = FPlatformTime::Seconds();
+		SetupFailedBucketsThisRun.Reset();
 
 		// Post-filter so the toast agrees with the eventual "Run complete" total; context-excluded tests never dispatch.
 		RunApplicableTestCount = CountApplicableTests();
@@ -590,7 +592,10 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	const bool bRecycleRequested = NewSuite->ShouldRecycleEnvBetweenTests() || IsEnvRecycleForcedByCommandLine();
 	const bool bRecycleWithinBucket = !bIsBucketSwap && !CurrentHotBucketKey.IsEmpty() && bRecycleRequested;
 
-	if (bIsBucketSwap || bRecycleWithinBucket)
+	// A recycle tears down and re-runs this bucket's SuiteSetup per test; once that setup has failed, keep the suite hot and skip rather than re-burn the doomed setup.
+	const bool bSkipRecycledSetupForPriorFailure = bRecycleWithinBucket && SetupFailedBucketsThisRun.Contains(BucketKey);
+
+	if ((bIsBucketSwap || bRecycleWithinBucket) && !bSkipRecycledSetupForPriorFailure)
 	{
 		// Clear the sticky setup-failure flag before the next setup runs.
 		bSuiteSetupFailed = false;
@@ -624,7 +629,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	}
 
 	Flow->QueueFunction(TEXT("SkipCheck"))
-		.BindLambda([this, StrongTest, WeakNewSuite, BucketCompanion]()
+		.BindLambda([this, StrongTest, WeakNewSuite, BucketCompanion, bSkipRecycledSetupForPriorFailure]()
 		{
 			UModularTest* Test = StrongTest.Get();
 			if (!Test)
@@ -633,6 +638,18 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 				bSkipped = true;
 				return;
 			}
+
+			if (bSkipRecycledSetupForPriorFailure)
+			{
+				// Mirror the reset the skipped setup block does; without it the lazy report path re-reports this skip as a fail.
+				bSuiteSetupFailed = false;
+
+				CurrentSkipReason = TEXT("suite setup failed earlier this run");
+				UE_LOGF(LogModularTest, Display, "SKIP: %ls - suite setup failed earlier this run", *Test->GetDisplayName().ToString());
+				bSkipped = true;
+				return;
+			}
+
 			FString Reason;
 			UModularTestSuite* Suite = WeakNewSuite.Get();
 			if (Suite && Suite->ShouldSkipTests())
@@ -1056,7 +1073,7 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 		});
 
 	Flow.QueueFunction(TEXT("SetupNewSuiteComplete"))
-		.BindLambda([this, WeakSuite]()
+		.BindLambda([this, WeakSuite, BucketKey]()
 		{
 			// The gate skipped SetupTestSuite, so the suite is uninitialized; don't read its errors.
 			if (bSuiteSetupGateSkipped)
@@ -1083,6 +1100,7 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 				}
 				// Keyed off this flag, not Suite->HasErrors(), so a stray AddError isn't read as setup failure.
 				bSuiteSetupFailed = true;
+				SetupFailedBucketsThisRun.Add(BucketKey);
 				Suite->SetShouldSkipTests(true, TEXT("Suite setup failed"));
 			}
 			else if (Suite->ShouldSkipTests())
@@ -1091,6 +1109,9 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 			}
 			else
 			{
+				// A prior residency of this bucket may have failed setup and marked it; a clean setup clears that so its tests are not skipped as stale.
+				SetupFailedBucketsThisRun.Remove(BucketKey);
+
 				UWorld* TestWorld = Suite->GetTestWorld();
 				const TCHAR* TypeStr = TestWorld ? LexToString(TestWorld->WorldType) : TEXT("None");
 				UE_LOGF(LogModularTest, Display, "[SuiteSetup] Complete: %ls World=0x%p Type=%ls", *SuiteName, TestWorld, TypeStr);
@@ -1441,6 +1462,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 			Info.bSuccessful = false;
 			++NumFailed;
 			bSetupFailureReportedViaLifecycleTest = true;
+			SetupFailedBucketsThisRun.Add(LifecycleTest->GetBucketKey());
 			SuiteErrorEntriesReportedBySetup = Suite->GetExecutionInfo().GetEntries().Num();
 
 			// CurrentHotBucketKey is the failing bucket here.
@@ -1457,6 +1479,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		}
 		else
 		{
+			SetupFailedBucketsThisRun.Remove(LifecycleTest->GetBucketKey());
 			Info.bSuccessful = true;
 			++NumPassed;
 		}
