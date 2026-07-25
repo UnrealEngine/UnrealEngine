@@ -205,7 +205,7 @@ void UTeleportVerificationComponent::TickComponent(
 	if (UWorld* World = GetWorld())
 	{
 		const APlayerController* PlayerController = Cast<APlayerController>(GetOwner());
-		const APawn* Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+		const APawn* Pawn = PlayerController ? ToRawPtr(PlayerController->GetPawn()) : nullptr;
 
 		for (TPair<uint64, FClientOnlyTeleportData>& TeleportDataPair : ClientOnlyTeleportDataMap)
 		{
