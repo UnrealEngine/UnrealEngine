@@ -1403,7 +1403,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		const FMetaHumanPaletteItemKey& ItemKey = FacePair.Key;
 
 		USkeletalMesh* SourceDNAMesh = Locals.HeadCharacterBuildOutputs.Contains(ItemKey)
-			? Locals.HeadCharacterBuildOutputs[ItemKey].FaceMesh
+			? Locals.HeadCharacterBuildOutputs[ItemKey].FaceMesh.Get()
 			: nullptr;
 
 		CrowdEditorUtilities::FMeshConstructionParams ActorFaceParams;
@@ -1670,7 +1670,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	for (TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdMeshGeometryBundle>& BodyPair : BodyGeometryBundles)
 	{
 		USkeletalMesh* SourceDNAMesh = Locals.BodyCharacterBuildOutputs.Contains(BodyPair.Key)
-			? Locals.BodyCharacterBuildOutputs[BodyPair.Key].BodyMesh
+			? Locals.BodyCharacterBuildOutputs[BodyPair.Key].BodyMesh.Get()
 			: nullptr;
 
 		CrowdEditorUtilities::FMeshConstructionParams ActorBodyParams;

@@ -73,7 +73,7 @@ void UClientUnitTest::InitOnlineBeaconClass()
 
 void UClientUnitTest::NotifyAlterMinClient(FMinClientParms& Parms)
 {
-	UUnitTask* CurTask = UnitTasks.Num() > 0 ? UnitTasks[0] : nullptr;
+	UUnitTask* CurTask = UnitTasks.Num() > 0 ? UnitTasks[0].Get() : nullptr;
 
 	if (CurTask != nullptr && !!(CurTask->GetUnitTaskFlags() & EUnitTaskFlags::AlterMinClient))
 	{

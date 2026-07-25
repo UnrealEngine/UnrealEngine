@@ -45,7 +45,7 @@ namespace PCGTextureSamplingHelpers
 		}
 #endif
 
-		FTexturePlatformData* PlatformData = Texture ? Texture->GetPlatformData() : nullptr;
+		FTexturePlatformData* PlatformData = Texture->GetPlatformData();
 
 		return PlatformData && PlatformData->GetHasCpuCopy();
 	}
@@ -1069,7 +1069,7 @@ TOptional<bool> UPCGTextureData::TryReadbackFromTextureBulkData()
 	{
 		if (UTexture2DArray* Texture2DArray = Cast<UTexture2DArray>(Texture))
 		{
-			TextureAs2D = Texture2DArray->SourceTextures.IsValidIndex(TextureIndex) ? Texture2DArray->SourceTextures[TextureIndex] : nullptr;
+			TextureAs2D = Texture2DArray->SourceTextures.IsValidIndex(TextureIndex) ? Texture2DArray->SourceTextures[TextureIndex].Get() : nullptr;
 		}
 	}
 
@@ -1151,7 +1151,7 @@ bool UPCGTextureData::PrepareCPUDuplicateTexture()
 	{
 		if (UTexture2DArray* Texture2DArray = Cast<UTexture2DArray>(Texture))
 		{
-			Texture2D = Texture2DArray->SourceTextures.IsValidIndex(TextureIndex) ? Texture2DArray->SourceTextures[TextureIndex] : nullptr;
+			Texture2D = Texture2DArray->SourceTextures.IsValidIndex(TextureIndex) ? Texture2DArray->SourceTextures[TextureIndex].Get() : nullptr;
 		}
 	}
 

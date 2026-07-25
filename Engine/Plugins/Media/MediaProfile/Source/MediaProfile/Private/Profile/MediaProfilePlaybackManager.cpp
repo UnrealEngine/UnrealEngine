@@ -1501,7 +1501,7 @@ void UMediaProfilePlaybackManager::ChangeMediaSourceIndex(int32 InOriginalMediaS
 	UMediaPlayer* MediaPlayer = nullptr;
 	if (InOriginalMediaSourceIndex != INDEX_NONE)
 	{
-		MediaPlayer = MediaSourcePlayers.Contains(InOriginalMediaSourceIndex) ? MediaSourcePlayers[InOriginalMediaSourceIndex] : nullptr;
+		MediaPlayer = MediaSourcePlayers.Contains(InOriginalMediaSourceIndex) ? MediaSourcePlayers[InOriginalMediaSourceIndex].Get() : nullptr;
 		int32 LastIndex = INDEX_NONE;
 		for (int32 Index = InOriginalMediaSourceIndex + 1; Index < MediaProfile->NumMediaSources(); ++Index)
 		{
@@ -1644,7 +1644,7 @@ void UMediaProfilePlaybackManager::ChangeMediaOutputIndex(int32 InOriginalMediaO
 	UMediaCapture* MediaCapture = nullptr;
 	if (InOriginalMediaOutputIndex != INDEX_NONE)
 	{
-		MediaCapture = MediaOutputCaptures.Contains(InOriginalMediaOutputIndex) ? MediaOutputCaptures[InOriginalMediaOutputIndex] : nullptr;
+		MediaCapture = MediaOutputCaptures.Contains(InOriginalMediaOutputIndex) ? MediaOutputCaptures[InOriginalMediaOutputIndex].Get() : nullptr;
 		int32 LastIndex = INDEX_NONE;
 		for (int32 Index = InOriginalMediaOutputIndex + 1; Index < MediaProfile->NumMediaOutputs(); ++Index)
 		{

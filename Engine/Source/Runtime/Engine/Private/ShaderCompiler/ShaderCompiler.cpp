@@ -2231,7 +2231,7 @@ void FShaderCompilingManager::ProcessCompiledShaderMaps(
 			int32 NumIncompleteMaterials = 0;
 			int32 MaterialIndex = 0;
 			
-			FMaterial* SingleMaterial = MaterialDependencies.Num() > 0 ? MaterialDependencies[0] : nullptr;
+			FMaterial* SingleMaterial = MaterialDependencies.Num() > 0 ? MaterialDependencies[0].GetReference() : nullptr;
 			bool bRequiredComplete = false;
 
 			while (MaterialIndex < MaterialDependencies.Num())

@@ -80,7 +80,7 @@ namespace FastGeo::Private
 			{
 				int32 Index;
 				*this << Index;
-				Obj = UniqueAssetsArray.IsValidIndex(Index) ? UniqueAssetsArray[Index] : nullptr;
+				Obj = UniqueAssetsArray.IsValidIndex(Index) ? UniqueAssetsArray[Index].Get() : nullptr;
 			}
 			else if (IsSaving())
 			{

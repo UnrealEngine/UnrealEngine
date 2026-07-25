@@ -604,7 +604,7 @@ void FMovieSceneEntitySystemGraph::Shutdown()
 		//    to become null during a GC pass which is also likely to be when Shutdown is called,
 		//    so we have to check for null here, even though that is not necessary if reference
 		//    elimination is disabled
-		UMovieSceneEntitySystem* System = Nodes.Array.IsAllocated(Index) ? Nodes.Array[Index].System : nullptr;
+		UMovieSceneEntitySystem* System = Nodes.Array.IsAllocated(Index) ? Nodes.Array[Index].System.Get() : nullptr;
 		if (System)
 		{
 			System->Abandon();

@@ -587,10 +587,7 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 				return;
 			}
 
-			if (InstanceData)
-			{
-				InstanceData->InstanceDeltas.SetInstanceDestroyed(DestroyedInstanceIndex);
-			}
+			InstanceData->InstanceDeltas.SetInstanceDestroyed(DestroyedInstanceIndex);
 		}
 	}
 	else
@@ -1812,7 +1809,7 @@ AActor* AInstancedActorsManager::FindOrCreateActor(const FActorInstanceHandle& H
 			const int32 CompositeIndex = Handle.GetInstanceIndex();
 			const int32 InstancedActorDataIndex = FInstancedActorsInstanceIndex::ExtractInstanceDataID(CompositeIndex);
 			const FInstancedActorsInstanceIndex InternalInstanceIndex = FInstancedActorsInstanceIndex(FInstancedActorsInstanceIndex::ExtractInternalInstanceIndex(CompositeIndex));
-			const UInstancedActorsData* InstanceData = PerActorClassInstanceData.IsValidIndex(InstancedActorDataIndex) ? PerActorClassInstanceData[InstancedActorDataIndex] : nullptr;
+			const UInstancedActorsData* InstanceData = PerActorClassInstanceData.IsValidIndex(InstancedActorDataIndex) ? PerActorClassInstanceData[InstancedActorDataIndex].Get() : nullptr;
 			ensureMsgf(InstanceData && InstanceData->CanHydrate()
 				, TEXT("We're about to spawn an actor while the relevant IAD %s has been configured to not hydrate its instances")
 				, InstanceData ? *InstanceData->GetDebugName() : TEXT("NONE"));

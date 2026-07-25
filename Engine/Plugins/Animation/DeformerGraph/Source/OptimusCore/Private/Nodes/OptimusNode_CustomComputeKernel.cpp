@@ -371,7 +371,7 @@ TArray<IOptimusNodeAdderPinProvider::FAdderPinAction> UOptimusNode_CustomCompute
 				Action.NewPinDirection = InNewPinDirection;
 				Action.DisplayName = GroupPin->GetFName();
 				Action.Key = GroupPin->GetFName();
-				
+
 				Action.bCanAutoLink = false;
 				Action.ToolTip = LOCTEXT("AdderPinToolTipDirectionMismatch", "Add pin only, can't link input to input");
 				
@@ -393,7 +393,7 @@ TArray<IOptimusNodeAdderPinProvider::FAdderPinAction> UOptimusNode_CustomCompute
 				Action.NewPinDirection = InNewPinDirection;
 				Action.DisplayName = GroupPin->GetFName();
 				Action.Key = GroupPin->GetFName();
-					
+
 				TSet<UOptimusComponentSourceBinding*> ComponentBindingsForGroup = GroupPin->GetComponentSourceBindingsRecursively({});
 				TSet<UOptimusComponentSourceBinding*> MatchingBindings = ComponentBindingsForGroup.Intersect(SourceComponentBindings);
 	
@@ -1174,7 +1174,7 @@ void UOptimusNode_CustomComputeKernel::PropertyArrayItemAdded(
 		const int32 BindingIndex = GetArrayIndex(FOptimusParameterBindingArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FOptimusParameterBindingArray, InnerArray)), InputBindingArray);
 
 		UOptimusNodePin* PrimaryGroupPin = GetPrimaryGroupPin_Internal();
-		UOptimusNodePin* BeforePin = PrimaryGroupPin->GetSubPins().IsValidIndex(BindingIndex) ? PrimaryGroupPin->GetSubPins()[BindingIndex] : nullptr;
+		UOptimusNodePin* BeforePin = PrimaryGroupPin->GetSubPins().IsValidIndex(BindingIndex) ? PrimaryGroupPin->GetSubPins()[BindingIndex].Get() : nullptr;
 
 		AddPinForBinding(InputBindingArray[BindingIndex], "Input", EOptimusNodePinDirection::Input, BeforePin, PrimaryGroupPin);
 

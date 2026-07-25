@@ -564,7 +564,7 @@ UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCor
 		if (!IsValid(InCloneOp.ClonePositionContext))
 		{
 			InsertIdx = 0;
-			InsertBeforeModifier = Modifiers.IsValidIndex(0) ? Modifiers[0] : nullptr;
+			InsertBeforeModifier = Modifiers.IsValidIndex(0) ? Modifiers[0].Get() : nullptr;
 		}
 		else
 		{
@@ -572,7 +572,7 @@ UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCor
 			if (InsertIdx != INDEX_NONE)
 			{
 				InsertIdx += 1;
-				InsertBeforeModifier = Modifiers.IsValidIndex(InsertIdx) ? Modifiers[InsertIdx] : nullptr;
+				InsertBeforeModifier = Modifiers.IsValidIndex(InsertIdx) ? Modifiers[InsertIdx].Get() : nullptr;
 			}
 		}
 	}
@@ -768,7 +768,7 @@ UActorModifierCoreBase* UActorModifierCoreStack::InsertModifier(FActorModifierCo
 		if (!IsValid(InInsertOp.InsertPositionContext))
 		{
 			InsertIdx = 0;
-			InsertBeforeModifier = Modifiers.IsValidIndex(0) ? Modifiers[0] : nullptr;
+			InsertBeforeModifier = Modifiers.IsValidIndex(0) ? Modifiers[0].Get() : nullptr;
 		}
 		else
 		{
@@ -776,7 +776,7 @@ UActorModifierCoreBase* UActorModifierCoreStack::InsertModifier(FActorModifierCo
 			if (InsertIdx != INDEX_NONE)
 			{
 				InsertIdx += 1;
-				InsertBeforeModifier = Modifiers.IsValidIndex(InsertIdx) ? Modifiers[InsertIdx] : nullptr;
+				InsertBeforeModifier = Modifiers.IsValidIndex(InsertIdx) ? Modifiers[InsertIdx].Get() : nullptr;
 			}
 		}
 	}
@@ -977,7 +977,7 @@ bool UActorModifierCoreStack::MoveModifier(FActorModifierCoreStackMoveOp& InMove
 		if (!IsValid(InMoveOp.MovePositionContext))
 		{
 			MoveIdx = 0;
-			MoveBeforeModifier = Modifiers.IsValidIndex(0) ? Modifiers[0] : nullptr;
+			MoveBeforeModifier = Modifiers.IsValidIndex(0) ? Modifiers[0].Get() : nullptr;
 		}
 		else
 		{
@@ -985,7 +985,7 @@ bool UActorModifierCoreStack::MoveModifier(FActorModifierCoreStackMoveOp& InMove
 			if (MoveIdx != INDEX_NONE)
 			{
 				MoveIdx += 1;
-				MoveBeforeModifier = Modifiers.IsValidIndex(MoveIdx) ? Modifiers[MoveIdx] : nullptr;
+				MoveBeforeModifier = Modifiers.IsValidIndex(MoveIdx) ? Modifiers[MoveIdx].Get() : nullptr;
 			}
 		}
 	}
@@ -1318,7 +1318,7 @@ bool UActorModifierCoreStack::RemoveModifier(FActorModifierCoreStackRemoveOp& In
 		{
 			UActorModifierCoreBase* RemoveModifier = RemoveModifierWeak.Get();
 
-			if (This && RemoveModifier)
+			if (RemoveModifier)
 			{
 				if (This->IsModifierStackFrozen())
 				{
