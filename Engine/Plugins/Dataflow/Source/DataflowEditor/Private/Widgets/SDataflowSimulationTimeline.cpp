@@ -172,6 +172,7 @@ void SDataflowSimulationTimeline::Construct(const FArguments& InArgs, const TSha
 							[
 								SNew(SSearchBox)
 								.HintText(LOCTEXT("FilterTracksHint", "Filter"))
+								.Visibility(EVisibility::Hidden)
 								.OnTextChanged_Lambda([this](const FText& FilterText)
 								{
 									const FString& FilterString = FilterText.ToString();
