@@ -3176,9 +3176,7 @@ void UShallowWaterRiverComponent::SetWaterMIDParameters(UMaterialInstanceDynamic
 
 		WaterMID->SetTextureParameterValue("NormalDetailTex", NormalDetailRT);
 
-		WaterMID->SetScalarParameterValue("BakedWaterSimDx", SimDx);
-
-		WaterMID->SetScalarParameterValue("UseBakedSimHack", RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim ? 1 : 0);
+		WaterMID->SetScalarParameterValue("BakedWaterSimDx", SimDx);		
 
 		WaterMID->SetVectorParameterValue("SimRes", FVector(SimRes.X, SimRes.Y, 0));
 
