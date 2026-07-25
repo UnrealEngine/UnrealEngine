@@ -14,8 +14,6 @@
 #include "EditorAppToolset.generated.h"
 
 class AActor;
-class FJsonObject;
-class IConsoleObject;
 class UObject;
 class UToolCallAsyncResultImage;
 class UToolCallAsyncResultImageArray;
@@ -272,7 +270,7 @@ struct FShowFlagInfo
 	EEditorShowFlagGroup Group = EEditorShowFlagGroup::PostProcess;
 };
 
-/// Tools for querying and modifying Unreal Editor state: console variables, asset imaging,
+/// Tools for querying and modifying Unreal Editor state: asset imaging,
 /// actor and asset selection, scene outliner folder selection, viewport camera, content browser
 /// navigation, content browser collections, and Play-In-Editor session control.
 UCLASS(MinimalAPI)
@@ -280,32 +278,6 @@ class UEditorAppToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 public:
-	/*
-	 * Finds all console variables that contain a given name.
-	 * @param Name The partial or full name to search for.
-	 * @return A JSON dict with info about matching cvars.
-	 */
-	UFUNCTION(meta = (AICallable))
-	static FString SearchCVars(const FString& Name);
-
-	/*
-	 * Reads the current value of a console variable as its canonical string
-	 * representation (e.g. "true"/"false" for bools, "1.5" for floats).
-	 * @param Name The name of the console variable.
-	 * @return The current value as a string.
-	 */
-	UFUNCTION(meta = (AICallable))
-	static FString GetCVarValue(const FString& Name);
-
-	/*
-	 * Sets the value of a console variable. The value is parsed according to
-	 * the variable's declared type.
-	 * @param Name The name of the console variable.
-	 * @param Value The new value as a string.
-	 */
-	UFUNCTION(meta = (AICallable))
-	static void SetCVarValue(const FString& Name, const FString& Value);
-
 	/*
 	 * Shows a transient editor notification (Slate toast, bottom-right).
 	 * @param Message The text to display.
@@ -622,7 +594,5 @@ public:
 	static bool IsPIERunning();
 
 private:
-	static TSharedPtr<FJsonObject> CVarToJson(IConsoleObject* CVar);
-
 	friend class FEditorAppToolsetSpec;
 };
