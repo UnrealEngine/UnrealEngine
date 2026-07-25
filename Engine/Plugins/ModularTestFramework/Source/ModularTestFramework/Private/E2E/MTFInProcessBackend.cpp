@@ -12,6 +12,7 @@
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Engine/Engine.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/NetConnection.h"
@@ -87,6 +88,13 @@ public:
 
 	FDelegateHandle PostStartedHandle;
 	FDelegateHandle CancelledHandle;
+	FDelegateHandle NetworkFailureHandle;
+	FDelegateHandle TravelFailureHandle;
+
+	FString ClientConnectFailureReason;
+	FString LastStagingShortfall;
+	bool bConnectWindowClosed = false;
+	bool bAwaitingDeferredPIEInstances = false;
 
 	// Held through pre-start; PlaySettings rooted via AddReferencedObjects below.
 	FRequestPlaySessionParams Params;
@@ -394,7 +402,15 @@ public:
 		}
 
 		FailedAdditionalClients.Reset();
+		ClientConnectFailureReason.Reset();
+		bConnectWindowClosed = true;
 		UE::MTF::Private::FMTFHandleResolveCache::Get().Clear();
+	}
+
+	// Suites that connect clients themselves never trip the all-connected close, so the test-start edge bounds the watch to suite setup.
+	virtual void NotifyTestStarting() override
+	{
+		bConnectWindowClosed = true;
 	}
 
 	virtual bool IsShutdownComplete() const override
@@ -415,8 +431,8 @@ public:
 		Collector.AddReferencedObjects(ParkedClients);
 	}
 	virtual FString GetReferencerName() const override { return TEXT("FMTFInProcessBackend"); }
-	virtual bool IsInitFailed() const override { return Phase == EStartupPhase::Failed; }
-	virtual FString GetInitFailureReason() const override { return FailureReason; }
+	virtual bool IsInitFailed() const override { return Phase == EStartupPhase::Failed || !ClientConnectFailureReason.IsEmpty(); }
+	virtual FString GetInitFailureReason() const override { return FailureReason.IsEmpty() ? ClientConnectFailureReason : FailureReason; }
 	virtual double GetCostMultiplier() const override { return 1.0; }
 
 	virtual bool RequestAdditionalClient(int32 ReservedIdx, const FMTFRoleSetupOp& InInitOp, const FMTFRoleSetupOp& InCleanupOp) override
@@ -721,6 +737,7 @@ public:
 		*Alive = false;
 
 		UnregisterPIEDelegates();
+		UnregisterConnectFailureWatch();
 
 		for (const FString& Name : AppliedCVarOverrideNames)
 		{
@@ -895,6 +912,11 @@ public:
 	{
 		if (Phase == EStartupPhase::Finalized)
 		{
+			if (!bConnectWindowClosed && AreAllRequestedClientsConnected())
+			{
+				bConnectWindowClosed = true;
+			}
+
 			return true;
 		}
 
@@ -923,6 +945,7 @@ public:
 				return false;
 			}
 			RegisterPIEDelegates();
+			RegisterConnectFailureWatch();
 			StartTimeSeconds = FPlatformTime::Seconds();
 			GUnrealEd->RequestPlaySession(Params);
 			Phase = EStartupPhase::Pending;
@@ -930,9 +953,23 @@ public:
 		}
 		if (Phase == EStartupPhase::Pending)
 		{
-			if (!UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - StartTimeSeconds > StartupCap)
+			if (bAwaitingDeferredPIEInstances)
 			{
-				const FString Reason = FString::Printf(TEXT("RequestPlaySession timeout (%.0fs) waiting for PostPIEStarted"), StartupCap);
+				if (TryStagePIEInstances())
+				{
+					bAwaitingDeferredPIEInstances = false;
+				}
+
+				if (Phase == EStartupPhase::Failed)
+				{
+					return false;
+				}
+			}
+
+			if (Phase == EStartupPhase::Pending && !UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - StartTimeSeconds > StartupCap)
+			{
+				const FString WaitingOn = bAwaitingDeferredPIEInstances ? FString::Printf(TEXT("deferred PIE instances (%ls)"), *LastStagingShortfall) : FString(TEXT("PostPIEStarted"));
+				const FString Reason = FString::Printf(TEXT("RequestPlaySession timeout (%.0fs) waiting for %ls"), StartupCap, *WaitingOn);
 				UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
 				MarkFailed(Reason);
 			}
@@ -963,13 +1000,22 @@ public:
 			return;
 		}
 
+		// Online PIE creates game instances as each login completes, so the full topology may not exist yet; TryFinalize keeps rescanning.
+		if (!TryStagePIEInstances())
+		{
+			bAwaitingDeferredPIEInstances = Phase == EStartupPhase::Pending;
+		}
+	}
+
+	bool TryStagePIEInstances()
+	{
 		UMTFEnv* Env = OwningEnv.Get();
 		if (Env == nullptr)
 		{
 			const FString Reason = TEXT("OwningEnv became null during PIE startup");
 			UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
 			MarkFailed(Reason);
-			return;
+			return false;
 		}
 
 		UGameInstance* FoundServerGI = nullptr;
@@ -996,7 +1042,7 @@ public:
 					const FString Reason = FString::Printf(TEXT("PostPIEStarted: multiple server-netmode worlds found (first=%ls, second=%ls)"), *FoundServerGI->GetName(), *GI->GetName());
 					UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
 					MarkFailed(Reason);
-					return;
+					return false;
 				}
 				FoundServerGI = GI;
 			}
@@ -1008,20 +1054,26 @@ public:
 
 		if (FoundServerGI == nullptr)
 		{
-			const FString Reason = TEXT("PostPIEStarted fired but no server GameInstance found");
-			UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
-			MarkFailed(Reason);
-			return;
+			LastStagingShortfall = FString::Printf(TEXT("no server GameInstance, %d client(s) present"), FoundClientGIs.Num());
+			UE_LOGF(LogMTFE2EInProc, Verbose, "TryStagePIEInstances: %ls", *LastStagingShortfall);
+			return false;
 		}
 
 		// Engine clamps client instances to min 1, so a 0-client topology produces one spurious client world we don't bind.
 		const int32 ExpectedPIEClientCount = FMath::Max(RequestedClientCount, 1);
-		if (FoundClientGIs.Num() != ExpectedPIEClientCount)
+		if (FoundClientGIs.Num() > ExpectedPIEClientCount)
 		{
 			const FString Reason = FString::Printf(TEXT("InProcess produced %d client GameInstance(s); expected %d (topology=%d)"), FoundClientGIs.Num(), ExpectedPIEClientCount, RequestedClientCount);
 			UE_LOGF(LogMTFE2EInProc, Error, "%ls", *Reason);
 			MarkFailed(Reason);
-			return;
+			return false;
+		}
+
+		if (FoundClientGIs.Num() < ExpectedPIEClientCount)
+		{
+			LastStagingShortfall = FString::Printf(TEXT("%d/%d client GameInstance(s) present"), FoundClientGIs.Num(), ExpectedPIEClientCount);
+			UE_LOGF(LogMTFE2EInProc, Verbose, "TryStagePIEInstances: %ls", *LastStagingShortfall);
+			return false;
 		}
 
 		UE_LOGF(LogMTFE2EInProc, Display, "PostPIEStarted: server GameInstance=%ls, found %d client GameInstance(s) (topology=%d) after %.2fs",
@@ -1042,6 +1094,7 @@ public:
 		}
 
 		Phase = EStartupPhase::Ready;
+		return true;
 	}
 
 	void OnCancelPIE()
@@ -1074,6 +1127,91 @@ public:
 				}
 				SelfPtr->OnCancelPIE();
 			});
+	}
+
+	bool AreAllRequestedClientsConnected() const
+	{
+		if (Phase != EStartupPhase::Finalized || StagedClients.Num() < RequestedClientCount)
+		{
+			return false;
+		}
+
+		for (UMTFClientRole_InProcess* StagedClient : StagedClients)
+		{
+			if (StagedClient != nullptr && !StagedClient->IsConnected())
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// Pending-connection failures broadcast with a null World (UEngine::TickWorldTravel), so a null World must not disqualify.
+	void HandleConnectFailure(const UWorld* World, const TCHAR* FailureKind, const FString& ErrorString)
+	{
+		if (bConnectWindowClosed || Phase == EStartupPhase::Failed || !ClientConnectFailureReason.IsEmpty())
+		{
+			return;
+		}
+
+		if (AreAllRequestedClientsConnected())
+		{
+			bConnectWindowClosed = true;
+			return;
+		}
+
+		if (World != nullptr && World->WorldType != EWorldType::PIE)
+		{
+			return;
+		}
+
+		ClientConnectFailureReason = FString::Printf(TEXT("client connection failed during suite setup: %ls: %ls"), FailureKind, *ErrorString);
+		UE_LOGF(LogMTFE2EInProc, Error, "%ls", *ClientConnectFailureReason);
+	}
+
+	void RegisterConnectFailureWatch()
+	{
+		FMTFInProcessBackend* SelfPtr = this;
+		TSharedRef<FThreadSafeBool, ESPMode::ThreadSafe> AliveRef = Alive;
+		NetworkFailureHandle = GEngine->OnNetworkFailure().AddLambda(
+			[SelfPtr, AliveRef](UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
+			{
+				if (!*AliveRef)
+				{
+					return;
+				}
+				SelfPtr->HandleConnectFailure(World, ENetworkFailure::ToString(FailureType), ErrorString);
+			});
+		TravelFailureHandle = GEngine->OnTravelFailure().AddLambda(
+			[SelfPtr, AliveRef](UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
+			{
+				if (!*AliveRef)
+				{
+					return;
+				}
+				SelfPtr->HandleConnectFailure(World, ETravelFailure::ToString(FailureType), ErrorString);
+			});
+	}
+
+	void UnregisterConnectFailureWatch()
+	{
+		if (GEngine == nullptr)
+		{
+			return;
+		}
+
+		if (NetworkFailureHandle.IsValid())
+		{
+			GEngine->OnNetworkFailure().Remove(NetworkFailureHandle);
+			NetworkFailureHandle.Reset();
+		}
+
+		if (TravelFailureHandle.IsValid())
+		{
+			GEngine->OnTravelFailure().Remove(TravelFailureHandle);
+			TravelFailureHandle.Reset();
+		}
 	}
 
 	static TUniquePtr<IMTFBackendState> Create(UMTFEnv& Env, FMTFEnvBuilder& Builder)
@@ -1188,7 +1326,7 @@ namespace UE::MTF::InProcess
 		if (!FParse::Param(FCommandLine::Get(), TEXT("nomcp")))
 		{
 			UE_LOGF(LogMTFE2EInProc, Warning,
-				"Running MTF E2E without -nomcp. Tests will pass but the log will contain non-fatal online-services errors. Add -nomcp for a clean run.");
+				"Running MTF E2E without -nomcp. Online services may reject identity-less PIE clients and the log will contain online-services errors. Add -nomcp for a clean run.");
 		}
 		return FMTFInProcessBackend::Create(Env, Builder);
 	}

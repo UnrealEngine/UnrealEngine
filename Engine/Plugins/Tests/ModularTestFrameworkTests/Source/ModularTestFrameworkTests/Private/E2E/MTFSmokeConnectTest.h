@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "E2E/MTFE2ETest.h"
 #include "E2E/ModularTestE2ESuite.h"
+#include "ModularTest.h"
 
 #include "MTFSmokeConnectTest.generated.h"
 
@@ -26,4 +27,32 @@ public:
 	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
 	virtual FString GetTags_Implementation() const override;
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+// Injects a pending-connection failure during the connect wait and verifies setup fails fast through the backend init-failed channel.
+UCLASS()
+class UMTFAcc_ConnectFailFastSuite : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+	virtual bool ShouldRunByDefault_Implementation() const override;
+	virtual bool IsSetupTestSuiteComplete_Implementation() override;
+	virtual void TeardownTestSuite_Implementation() override;
+
+private:
+	bool bInjectedFailure = false;
+	double InjectTimeSeconds = 0.0;
+};
+
+UCLASS()
+class UMTFAcc_ConnectFailFastVictimTest : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual bool ShouldRunByDefault_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
 };

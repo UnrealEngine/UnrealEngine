@@ -610,6 +610,11 @@ bool UMTFEnv::RunUntilDone(FStringView WaitLabel, TFunctionRef<void(const FMTFDo
 
 void UMTFEnv::StartTest(double TotalSeconds)
 {
+	if (BackendState.IsValid())
+	{
+		BackendState->NotifyTestStarting();
+	}
+
 	// Non-positive or non-finite TotalSeconds = unstamped (no per-test deadline; wait sites still gate on AreTimeoutsSuppressed for "no timeouts").
 	if (!FMath::IsFinite(TotalSeconds) || TotalSeconds <= 0.0)
 	{

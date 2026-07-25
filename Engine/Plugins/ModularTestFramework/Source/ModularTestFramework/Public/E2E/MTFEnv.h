@@ -203,6 +203,9 @@ public:
 	// Per-It state hook. Backends override to clear transient state from the previous It (e.g. a pending late-join request whose poll loop didn't run to completion).
 	virtual void ResetPerTestState() {}
 
+	// Test-start hook. Backends override to retire setup-scoped state so it cannot fire inside a test body (e.g. a connect-failure watch armed during suite setup).
+	virtual void NotifyTestStarting() {}
+
 	// Returns true once the backend's async shutdown work has finished. Default = instant complete for backends with no async shutdown.
 	virtual bool IsShutdownComplete() const { return true; }
 };
