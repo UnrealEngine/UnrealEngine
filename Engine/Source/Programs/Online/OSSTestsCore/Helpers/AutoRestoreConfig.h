@@ -2,6 +2,9 @@
 
 #pragma once 
 
+#include "CoreMinimal.h"
+#include "Misc/ConfigCacheIni.h"
+
 template<typename T>
 class TAutoRestoreGConfig
 {
