@@ -607,7 +607,7 @@ void WriteSparseBitArray(FNetBitStreamWriter* Writer, const uint32* Data, uint32
 			// Set bits outside the valid range as ones when inverting the word to have the possibility of the zero word optimization.
 			const StorageWordType InvertedWord = ~(CurrentWord | (WordIt == LastWordIt ? ~LastWordMask : 0U));
 
-			NonZeroWordMask |= (CurrentWord == 0) or (InvertedWord == 0) ? 0U : CurrentBitMask;
+			NonZeroWordMask |= (((CurrentWord == 0) || (InvertedWord == 0)) ? 0U : CurrentBitMask);
 			InvertedWordMask |=  InvertedWord == 0 ? CurrentBitMask : 0U;
 		}
 	}
