@@ -3672,30 +3672,19 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			}
 		}
 
-		// Temporary workaround for UE-309330
-		// FPackageName::DoesPackageExist is unreliable when running with cook-on-the-fly, instead we must make multiple attempts
-		// to load the cooked packages and handle failure/repeats
-		if (IsRunningCookOnTheFly())
+		if (FPackageName::DoesPackageExist(PreferredGameFeatureDataPath))
 		{
 			GameFeatureDataPaths.Emplace(MoveTemp(PreferredGameFeatureDataPath));
+		}
+		else if (FPackageName::DoesPackageExist(BackupGameFeatureDataPath))
+		{
 			GameFeatureDataPaths.Emplace(MoveTemp(BackupGameFeatureDataPath));
 		}
 		else
 		{
-			if (FPackageName::DoesPackageExist(PreferredGameFeatureDataPath))
-			{
-				GameFeatureDataPaths.Emplace(MoveTemp(PreferredGameFeatureDataPath));
-			}
-			else if (FPackageName::DoesPackageExist(BackupGameFeatureDataPath))
-			{
-				GameFeatureDataPaths.Emplace(MoveTemp(BackupGameFeatureDataPath));
-			}
-			else
-			{
-				// This will set LoadGFDState
-				HandleMissingGameFeatureData();
-				return;
-			}
+			// This will set LoadGFDState
+			HandleMissingGameFeatureData();
+			return;
 		}
 
 		if (UseAsyncLoading())
