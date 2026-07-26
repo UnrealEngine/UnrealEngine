@@ -1027,6 +1027,11 @@ float FLidarPointCloudOctree::GetEstimatedPointSpacing() const
 	float Spacing = 0;
 	const int64 TotalPointCount = GetNumPoints();
 
+	if (TotalPointCount == 0)
+	{
+		return 0.f;
+	}
+
 	for (int32 i = 0; i < PointCount.Num(); ++i)
 	{
 		Spacing += SharedData[i].GridSize * PointCount[i].GetValue() / TotalPointCount;

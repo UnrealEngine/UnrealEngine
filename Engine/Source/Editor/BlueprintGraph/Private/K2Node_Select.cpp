@@ -144,6 +144,7 @@ public:
 
 		TArray<UEdGraphPin*> OptionPins;
 		SelectNode->GetOptionPins(OptionPins);
+		const UEnum* NodeEnum = SelectNode->GetEnum();
 
 		for (int32 OptionIdx = 0; OptionIdx < OptionPins.Num(); ++OptionIdx)
 		{
@@ -151,8 +152,7 @@ public:
 				FBPTerminal* LiteralTerm = Context.CreateLocalTerminal(ETerminalSpecification::TS_Literal);
 				LiteralTerm->Type = IndexTerm->Type;
 				LiteralTerm->bIsLiteral = true;
-				const UEnum* NodeEnum = SelectNode->GetEnum();
-				LiteralTerm->Name = NodeEnum ? OptionPins[OptionIdx]->PinName.ToString() : FString::Printf(TEXT("%d"), OptionIdx);
+				LiteralTerm->Name = NodeEnum && OptionPins[OptionIdx] ? OptionPins[OptionIdx]->PinName.ToString() : FString::Printf(TEXT("%d"), OptionIdx);
 
 				if (!CompilerContext.GetSchema()->DefaultValueSimpleValidation(LiteralTerm->Type, *LiteralTerm->Name, LiteralTerm->Name, nullptr, FText()))
 				{

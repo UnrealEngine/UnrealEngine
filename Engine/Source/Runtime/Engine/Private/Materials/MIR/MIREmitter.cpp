@@ -85,6 +85,7 @@ FSwizzleMask::FSwizzleMask(EVectorComponent X, EVectorComponent Y, EVectorCompon
 }
 
 FSwizzleMask::FSwizzleMask(bool bMaskX, bool bMaskY, bool bMaskZ, bool bMaskW)
+	: Components{}
 {
 	if (bMaskX)
 	{
@@ -4600,7 +4601,7 @@ FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerS
 	FStageSwitch Prototype = MakePrototype<FStageSwitch>(Type);
 	for (int i = 0; i < NumStages; ++i)
 	{
-		Prototype.Args[i] = ValuePerStage.IsValidIndex(i) ? ValuePerStage[i] : nullptr;
+		Prototype.Args[i] = ValuePerStage.IsValidIndex(i) ? ValuePerStage[i] : FValueRef();
 
 		// If no value was specified for this stage, create an analysis error so that if used, it will report an error accordingly.
 		if (!Prototype.Args[i])

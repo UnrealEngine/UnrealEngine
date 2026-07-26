@@ -2966,7 +2966,10 @@ void ULandscapeComponent::InitializeObsoleteEditLayerData(const TSet<FGuid>& InP
 		UE::Landscape::Private::CreateLandscapeComponentLayerDataDuplicate(CurrentFinalLayerData, FinalLayerDataCopy);
 		ObsoleteEditLayerData.Add(FGuid(), FinalLayerDataCopy);
 
-		GetLandscapeActor()->RequestLayersContentUpdateForceAll();
+		if (ALandscape* LandscapeActor = GetLandscapeActor())
+		{
+			LandscapeActor->RequestLayersContentUpdateForceAll();
+		}
 	}
 }
 
@@ -3220,7 +3223,7 @@ void ULandscapeComponent::DeleteLayerAllocation(const FGuid& InEditLayerGuid, in
 	Proxy->Modify(bInShouldDirtyPackage);
 
 	// Mark the weightmap channel as unallocated, so we can reuse it later
-	ULandscapeWeightmapUsage* Usage = ComponentWeightmapTexturesUsage.IsValidIndex(DeleteLayerWeightmapTextureIndex) ? ComponentWeightmapTexturesUsage[DeleteLayerWeightmapTextureIndex] : nullptr;
+	ULandscapeWeightmapUsage* Usage = ComponentWeightmapTexturesUsage.IsValidIndex(DeleteLayerWeightmapTextureIndex) ? ComponentWeightmapTexturesUsage[DeleteLayerWeightmapTextureIndex].Get() : nullptr;
 	if (Usage) // can be null if WeightmapUsageMap hasn't been built yet
 	{
 		Usage->ChannelUsage[LayerAllocation.WeightmapTextureChannel] = nullptr;
@@ -3480,7 +3483,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			CreateDefaultLayer();
 		}
 
-		ensure(!LandscapeEditLayers.IsEmpty());
+		const bool bHasValidEditLayer = !LandscapeEditLayers.IsEmpty();
+		ensure(bHasValidEditLayer);
 		ensure(SelectedEditLayerIndex == 0);
 	}
 
@@ -4064,7 +4068,7 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 		// half a quad further (one pixel is one quad in size, so the center of the first pixel ends up at the minimal vertex).
 		// For related reasons, the size of the merged texture in world coordinates is actually one quad bigger in each direction.
 		check(RenderTargetComponentIndicesBoundingRect.IsEmpty()
-			|| (RenderTargetComponentIndicesBoundingRect.Min.X < RenderTargetComponentIndicesBoundingRect.Max.X) && (RenderTargetComponentIndicesBoundingRect.Min.Y < RenderTargetComponentIndicesBoundingRect.Max.Y));
+			|| ((RenderTargetComponentIndicesBoundingRect.Min.X < RenderTargetComponentIndicesBoundingRect.Max.X) && (RenderTargetComponentIndicesBoundingRect.Min.Y < RenderTargetComponentIndicesBoundingRect.Max.Y)));
 		FVector MergedTextureScale = (FVector(RenderTargetComponentIndicesBoundingRect.Max - RenderTargetComponentIndicesBoundingRect.Min) * static_cast<double>(ComponentSizeQuads) + 1)
 			* LandscapeTransform.GetScale3D();
 		MergedTextureScale.Z = 1.0f;
@@ -6887,7 +6891,7 @@ void ULandscapeInfo::RegisterSplineActor(TScriptInterface<ILandscapeSplineInterf
 	// sub level streaming/registration sequence.
 	auto SortPredicate = [](const TScriptInterface<ILandscapeSplineInterface>& A, const TScriptInterface<ILandscapeSplineInterface>& B)
 	{
-		return Cast<UObject>(A.GetInterface())->GetPathName() < Cast<UObject>(B.GetInterface())->GetPathName();
+		return CastChecked<UObject>(A.GetInterface())->GetPathName() < CastChecked<UObject>(B.GetInterface())->GetPathName();
 	};
 
 	// Add a unique entry, sorted
@@ -7777,7 +7781,7 @@ bool ALandscapeProxy::RemoveTargetLayer(const FName& Name,  bool bPostEditChange
 	// Remove data changed event listeners. The LayerInfoObjectAsset will not be reachable from the TargetLayers list in the next UnregisterAllComponents
 	if (FLandscapeTargetLayerSettings* LayerSettings = TargetLayers.Find(Name))
 	{
-		if (LayerSettings && LayerSettings->LayerInfoObj)
+		if (LayerSettings->LayerInfoObj)
 		{
 			LayerSettings->LayerInfoObj->OnLayerInfoChanged().RemoveAll(this);
 		}

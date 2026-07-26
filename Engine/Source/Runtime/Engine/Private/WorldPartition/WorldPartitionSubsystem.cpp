@@ -226,8 +226,8 @@ FAutoConsoleCommand UWorldPartitionSubsystem::OverrideLoadingRangeCommand(
 		FString ArgString = FString::Join(InArgs, TEXT(" "));
 		FName OverrideGridName;
 		int32 OverrideLoadingRange = -1;
-		FParse::Value(*ArgString, TEXT("grid="), OverrideGridName);
-		FParse::Value(*ArgString, TEXT("range="), OverrideLoadingRange);
+		(void)FParse::Value(*ArgString, TEXT("grid="), OverrideGridName);
+		(void)FParse::Value(*ArgString, TEXT("range="), OverrideLoadingRange);
 
 		if (!OnWorldPartitionSubsystemDeinitializedFDelegateHandle.IsValid())
 		{
@@ -1491,7 +1491,7 @@ void UWorldPartitionSubsystem::Draw(UCanvas* Canvas, class APlayerController* PC
 
 	// When GDrawWorldPartitionIndex < 0, draw all world partitions
 	const int32 WPDrawCount = (GDrawWorldPartitionIndex < 0) ? RegisteredWorldPartitions.Num() : 1;
-	UWorldPartition* SingleWorldPartition = (WPDrawCount == 1) ? RegisteredWorldPartitions[FMath::Max(GDrawWorldPartitionIndex, 0)] : nullptr;
+	UWorldPartition* SingleWorldPartition = (WPDrawCount == 1) ? RegisteredWorldPartitions[FMath::Max(GDrawWorldPartitionIndex, 0)].Get() : nullptr;
 
 	const FVector2D CanvasTopLeftPadding(10.f, 10.f);
 	FVector2D CurrentOffset(CanvasTopLeftPadding);

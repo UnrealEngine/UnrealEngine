@@ -915,14 +915,14 @@ private:
 		{
 			float CurrentGameTime = 0.0f;
 
-			FAudioDevice* AudioDevice = World ? World->GetAudioDeviceRaw() : nullptr;
+			FAudioDevice* AudioDevice = World->GetAudioDeviceRaw();
 			if (UseAudioClockForSequencerDesyncCVar && AudioDevice)
 			{
 				CurrentGameTime = AudioDevice->GetAudioClock();
 			}
 			else
 			{
-				CurrentGameTime = World ? World->GetAudioTimeSeconds() : 0.f;
+				CurrentGameTime = World->GetAudioTimeSeconds();
 			}
 
 			// This tells us how much time has passed in the game world (and thus, reasonably, the audio playback)
@@ -1460,7 +1460,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 
 		if (PrincipalObject->IsA<AActor>())
 		{
-			Actor = Cast<AActor>(PrincipalObject);
+			Actor = CastChecked<AActor>(PrincipalObject);
 			SceneComponent = Actor->GetRootComponent();
 			ObjectName =
 #if WITH_EDITOR
@@ -1471,7 +1471,7 @@ UMovieSceneAudioSystem::FAudioComponentEvaluationData* UMovieSceneAudioSystem::A
 		}
 		else if (PrincipalObject->IsA<UActorComponent>())
 		{
-			UActorComponent* ActorComponent = Cast<UActorComponent>(PrincipalObject);
+			UActorComponent* ActorComponent = CastChecked<UActorComponent>(PrincipalObject);
 			Actor = ActorComponent->GetOwner();
 			SceneComponent = Cast<USceneComponent>(ActorComponent);
 			ObjectName = ActorComponent->GetName();

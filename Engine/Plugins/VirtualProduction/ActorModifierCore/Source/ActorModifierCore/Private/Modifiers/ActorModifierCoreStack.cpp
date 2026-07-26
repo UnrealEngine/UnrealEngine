@@ -660,7 +660,7 @@ UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCor
 		if (RequireModifier == InCloneOp.CloneModifier->GetModifierName())
 		{
 			FObjectDuplicationParameters Parameters = InitStaticDuplicateObjectParams(InCloneOp.CloneModifier, this);
-			NewModifier = Cast<UActorModifierCoreBase>(StaticDuplicateObjectEx(Parameters));
+			NewModifier = CastChecked<UActorModifierCoreBase>(StaticDuplicateObjectEx(Parameters));
 			NewModifier->ModifiedActor = GetModifiedActor();
 		}
 		else

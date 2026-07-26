@@ -47,8 +47,8 @@ namespace DatasmithLevelSequenceImporterImpl
 		const int32 Precision = 1000000;
 		int32 Divisor = FMath::GreatestCommonDivisor(FMath::RoundToFloat(FractionalPart * Precision), Precision);
 
-		int32 Denominator = Precision / Divisor;
-		int32 Numerator = IntegralPart * Denominator + FMath::RoundToFloat(FractionalPart * Precision) / Divisor;
+		int32 Denominator = Precision / Divisor; //-V609
+		int32 Numerator = IntegralPart * Denominator + FMath::RoundToFloat(FractionalPart * Precision) / Divisor; //-V609
 
 		return FFrameRate(Numerator, Denominator);
 	}
