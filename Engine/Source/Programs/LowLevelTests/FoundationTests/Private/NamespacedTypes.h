@@ -50,10 +50,10 @@ struct FNamespacedStruct
     GENERATED_BODY()
 
     UPROPERTY()
-    int32 Value;
+    int32 Value = 0;
 
     UPROPERTY()
-    ENamespacedEnum Enum;
+    ENamespacedEnum Enum = ENamespacedEnum::One;
 
     UPROPERTY()
     TArray<ENamespacedEnum> ArrayOfEnums;
@@ -187,7 +187,7 @@ public:
 
 private:
 	UPROPERTY()
-	int64 SomePrivateProperty;
+	int64 SomePrivateProperty = 0;
 };
 
 }
@@ -199,7 +199,7 @@ struct FDifferentNameSpaceStructTest
 {
 	GENERATED_BODY()
 	UPROPERTY()
-	int Bob;
+	int Bob = 0;
 };
 } // namespace UE::DifferentNameSpaceWithSameParent
 
