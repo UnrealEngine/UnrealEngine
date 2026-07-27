@@ -218,12 +218,6 @@ void FAnimNode_StrideWarping::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 		ActualStrideScale = 1.0f;
 	}
 
-	// Early exit if no stride warping is needed to avoid unnecessarily dirtying component-space transforms.
-	if (FMath::IsNearlyEqual(ActualStrideScale, 1.0f))
-	{
-		return;
-	}
-
 	if (bGraphDrivenWarping)
 	{
 		// Forward the side effects of stride warping on the root motion contribution for this sub-graph
