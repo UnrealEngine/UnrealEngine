@@ -31,6 +31,11 @@ export interface OperationResult {
 	// budget and skipped some work. The string is what the user should see;
 	// its presence is the "partial" signal.
 	partialMessage?: string
+
+	// On failure, how the caller should classify it. 'forbidden' -> HTTP 403
+	// (authorization denied); absent -> a bad request. Only set where the
+	// distinction matters (see approveAndSubmit / ipc 'approve').
+	code?: 'forbidden'
 }
 
 export interface StompedRevision {
@@ -181,6 +186,7 @@ export interface TargetInfo {
 	sendNoShelfNotification: boolean // Used for internal use shelves, such as stomp changes
 
 	forceStompChanges: boolean
+	forceApproved?: boolean
 	additionalDescriptionText?: string
 }
 

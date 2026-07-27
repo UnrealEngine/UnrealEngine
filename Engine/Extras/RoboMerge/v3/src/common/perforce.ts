@@ -251,6 +251,7 @@ export interface Change {
 
 	// Stomp Changes support
 	forceStompChanges?: boolean
+	forceApproved?: boolean
 	additionalDescriptionText?: string // Used for '#fyi' string to notify stomped authors
 }
 
@@ -2050,6 +2051,31 @@ export class PerforceContext {
 	async getEmail(username: string) {
 		const user = await this.getUser(username)
 		return user && user.Email
+	}
+
+	// Reverse of getEmail: the P4 username whose email matches. Scans the full user
+	// list, so cached per server (10 min). Used to map a Slack user (who authenticates
+	// by Slack handle) to their P4 identity for approver checks.
+	private static usersByEmailCache = new Map<string, { at: number, map: Map<string, string> }>()
+	async getUserByEmail(email: string): Promise<string | null> {
+		const emailLower = (email || '').trim().toLowerCase()
+		if (!emailLower) {
+			return null
+		}
+		const CACHE_MS = 10 * 60 * 1000
+		let cache = PerforceContext.usersByEmailCache.get(this.serverID)
+		if (!cache || (Date.now() - cache.at) > CACHE_MS) {
+			const rows = await this.execAndParse(null, ['users', '-a'], {quiet: true})
+			const map = new Map<string, string>()
+			for (const row of rows) {
+				if (row.Email && row.User) {
+					map.set((row.Email as string).toLowerCase(), row.User as string)
+				}
+			}
+			cache = { at: Date.now(), map }
+			PerforceContext.usersByEmailCache.set(this.serverID, cache)
+		}
+		return cache.map.get(emailLower) || null
 	}
 
 	/** Check out a file into a specific changelist ** ASYNC ** */

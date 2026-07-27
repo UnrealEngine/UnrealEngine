@@ -21,6 +21,7 @@ export interface PersistentConflict {
 	owner: string
 
 	kind: FailureKind
+	approverConfigured?: boolean
 	disableStompReason?: string
 	time: Date
 

@@ -32,6 +32,9 @@ export interface NodeBotIPC extends BotIPC {
 
 	verifyUnlock(changeCl: number, targetBranchName: string): Promise<UnlockVerification>
 	unlockChanges(owner: string, changeCl: number, targetBranchName: string): Promise<OperationResult>
+
+	approveAndSubmit(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<OperationResult>
+	getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ authorized: boolean, description: string } | null>
 }
 
 

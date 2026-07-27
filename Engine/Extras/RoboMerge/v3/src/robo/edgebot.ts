@@ -1117,7 +1117,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				}
 			}
 
-			if (this.options.approval && !pending.action.flags.has('#filter_approved#')) {
+			if (this.options.approval && !pending.action.flags.has('#filter_approved#') && !pending.action.flags.has('#approval_bypassed#')) {
 				const approval = this.options.approval
 
 				// shelve

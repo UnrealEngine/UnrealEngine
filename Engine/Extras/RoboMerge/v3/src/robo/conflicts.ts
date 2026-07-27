@@ -94,6 +94,11 @@ function makePersistentConflict(blockage: Blockage): PersistentConflict {
 		}
 	}
 
+	// Only offer Approve & Submit when the approval gate opted in with an approverFilter.
+	if (blockage.approval && blockage.approval.settings.approverFilter) {
+		result.approverConfigured = true
+	}
+
 	const { snapshot, truncated } = buildDetailsSnapshot(blockage)
 	if (snapshot.length > 0) {
 		result.detailsSnapshot = snapshot
@@ -544,7 +549,7 @@ export class Conflicts {
 			conflictObj.disableStompReason = conflict.disableStompReason
 			conflictObj.author = conflict.author
 			conflictObj.owner = conflict.owner
-			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName })
+			conflictObj.ops = computeBlockageOps({ kind: conflict.kind, hasAction: !!conflict.targetBranchName, approverConfigured: conflict.approverConfigured })
 
 			if (slackMessages) {
 				const messages = await slackMessages.findAll(conflict.cl, conflict.targetBranchName || conflict.kind)

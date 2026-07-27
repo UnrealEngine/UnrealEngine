@@ -1774,6 +1774,16 @@ function renderActionsCell_Common(actionCell, data, operationFunction, operation
 			
 			const ops = conflict.ops || {}
 
+			// Approve & Submit: only for a blocking-approval conflict. Shown first since
+			// it is the primary resolution for that kind.
+			if (ops.approve) {
+				const approveRequest = '/op/approve?' + queryParams + location.hash
+				const approveOption = createActionOption('Approve & Submit ' + conflict.cl + toTargetText, function() {
+					window.location.href = approveRequest;
+				}, `Approve ${conflict.cl} and submit it to ${conflict.target}`)
+				dropdownEntries.push(approveOption)
+			}
+
 			if (!ops.shelf) {
 				shelfOption.addClass("disabled")
 				shelfOption.off('click')

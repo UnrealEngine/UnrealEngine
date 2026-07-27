@@ -234,6 +234,7 @@ type EdgeOptionFields = {
 		description: string
 		channelId: string
 		block: boolean
+		approverFilter?: { name: string, parameters: string[] }
 	}
 
 	changelistFilter: {
@@ -725,6 +726,49 @@ export abstract class FunctionalTest {
 			statusCode: response.statusCode,
 			body: response
 		}
+	}
+
+	// Approve & Submit: resolve a blocking-approval conflict by committing the change.
+	async performApproveRequest(source: string, target: string, conflictCl: number) {
+		const approveEndpoint = OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<op>', 'approve')
+		const url = `${approveEndpoint}?cl=${conflictCl}&target=${this.fullBranchName(target)}`
+
+		const post = bent('POST', 200, 400, 403, 500)
+		let response: bent.BentResponse
+		try {
+			response = await post(url) as bent.BentResponse
+		}
+		catch (err: any) {
+			this.error(err)
+			throw new Error(`Performing Approve with Url "${url}" returned an error.`)
+		}
+		return {
+			statusCode: response.statusCode,
+			body: response
+		}
+	}
+
+	async verifyAndPerformApprove(source: string, target: string) {
+		const edgeState = await this.getEdgeState(source, target)
+		if (!edgeState.isBlocked()) {
+			throw new Error('edge must be blocked to approve!')
+		}
+		const conflictCl = edgeState.conflict && edgeState.conflict.change
+		if (!conflictCl) {
+			throw new Error('no conflict cl in edge state')
+		}
+
+		this.info(`Approve ${source} -> ${target} @ CL#${conflictCl}`)
+		const result = await this.performApproveRequest(source, target, conflictCl)
+		if (result.statusCode !== 200) {
+			throw new Error(`Approve of CL ${conflictCl} to ${target} returned ${result.statusCode}, expected 200`)
+		}
+		this.verbose('Waiting for RoboMerge to process Approve')
+		await this.waitForRobomergeIdle()
+		return result
 	}
 
 	async verifyBackoutRequest(cl: number, serverId?: string) {
