@@ -7,7 +7,7 @@
 #include "NiagaraStatelessModule_CameraOffset.generated.h"
 
 // Offset the particle along the vector between the particle and the camera.
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Camera Offset"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Camera Offset", NiagaraStatelessCategory = "Renderer"))
 class UNiagaraStatelessModule_CameraOffset : public UNiagaraStatelessModule
 {
 public:

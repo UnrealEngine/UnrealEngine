@@ -7,7 +7,7 @@
 #include "NiagaraStatelessModule_MeshRotationRate.generated.h"
 
 // Applies a constant rotation rate to mesh orientation
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Mesh Rotation Rate"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Mesh Rotation Rate", NiagaraStatelessCategory = "Rotation"))
 class UNiagaraStatelessModule_MeshRotationRate : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

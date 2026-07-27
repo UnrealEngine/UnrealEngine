@@ -20,7 +20,7 @@ enum class ENSMInitialMeshOrientationMode
 };
 
 // Set the initial mesh orientation, directly, randomly or by orienting by axis
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Initial Mesh Orientation"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Initial Mesh Orientation", NiagaraStatelessCategory = "Rotation"))
 class UNiagaraStatelessModule_InitialMeshOrientation : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

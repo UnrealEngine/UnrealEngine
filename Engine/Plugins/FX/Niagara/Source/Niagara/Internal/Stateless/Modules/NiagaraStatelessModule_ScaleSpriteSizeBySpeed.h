@@ -9,7 +9,7 @@
 #include "NiagaraStatelessModule_ScaleSpriteSizeBySpeed.generated.h"
 
 // Applies a modifier to sprite size based on the velocity of the particle
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Sprite Size By Speed"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Sprite Size By Speed", NiagaraStatelessCategory = "Size"))
 class UNiagaraStatelessModule_ScaleSpriteSizeBySpeed : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

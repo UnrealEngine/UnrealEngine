@@ -27,7 +27,7 @@ enum class ENSM_SurfaceExpansionMode : uint8
 	Outside,
 };
 
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Shape Location", ShowTopLevelCategories))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Shape Location", ShowTopLevelCategories, NiagaraStatelessCategory = "Location"))
 class UNiagaraStatelessModule_ShapeLocation : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

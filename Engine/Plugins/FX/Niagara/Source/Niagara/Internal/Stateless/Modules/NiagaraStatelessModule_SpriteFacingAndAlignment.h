@@ -7,7 +7,7 @@
 #include "NiagaraStatelessModule_SpriteFacingAndAlignment.generated.h"
 
 // Sets the sprite facing and alignment attributes
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Sprite Facing Alignment"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Sprite Facing Alignment", NiagaraStatelessCategory = "Renderer"))
 class UNiagaraStatelessModule_SpriteFacingAndAlignment : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

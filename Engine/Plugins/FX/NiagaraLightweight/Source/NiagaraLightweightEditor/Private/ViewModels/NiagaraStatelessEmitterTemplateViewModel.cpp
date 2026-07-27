@@ -95,13 +95,19 @@ FString FNiagaraStatelessEmitterTemplateViewModel::GenerateComputeTemplateHLSL()
 
 void FNiagaraStatelessEmitterTemplateViewModel::AddModule(UClass* ModuleClass)
 {
+	InsertModule(ModuleClass, INDEX_NONE);
+}
+
+void FNiagaraStatelessEmitterTemplateViewModel::InsertModule(UClass* ModuleClass, int32 Index)
+{
 	if (ModuleClass == nullptr || !ModuleClass->IsChildOf(UNiagaraStatelessModule::StaticClass()))
 	{
 		return;
 	}
 	const FScopedTransaction Transaction(LOCTEXT("AddModuleTransaction", "Add Stateless Module"));
 	EmitterTemplateForEdit->Modify();
-	EmitterTemplateForEdit->GetMutableModules().Add(ModuleClass);
+	TArray<TObjectPtr<UClass>>& Modules = EmitterTemplateForEdit->GetMutableModules();
+	Modules.Insert(ModuleClass, Index >= 0 && Index <= Modules.Num() ? Index : Modules.Num());
 
 	FPropertyChangedEvent Event(nullptr, EPropertyChangeType::ArrayAdd);
 	NotifyPostChange(Event, nullptr);

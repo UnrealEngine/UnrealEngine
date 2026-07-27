@@ -12,7 +12,9 @@ class ITextLayoutMarshaller;
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////// 
 
 template<typename> class SListView;
-class SComboButton;
+template<typename> class STreeView;
+class FDragDropOperation;
+enum class ECheckBoxState : uint8;
 enum class EItemDropZone;
 
 class SNiagaraStatelessEmitterTemplateModules : public SCompoundWidget
@@ -34,34 +36,52 @@ private:
 		TWeakObjectPtr<UClass> ModuleClass;
 	};
 
-	struct FAvailableModuleEntry
+	struct FPaletteEntry
 	{
-		TWeakObjectPtr<UClass> ModuleClass;
-		FText DisplayName;
-		int32 ExistingCount = 0;
+		TWeakObjectPtr<UClass>				ModuleClass;
+		FText								DisplayName;
+		FText								ToolTip;
+		int32								ActiveCount = 0;
+		bool								bIsCategory = false;
+		TArray<TSharedPtr<FPaletteEntry>>	Children;			// Categories only: every module in the category.
+		TArray<TSharedPtr<FPaletteEntry>>	FilteredChildren;	// Categories only: the modules surviving the search filter.
 	};
 
 	void RefreshList();
 	TSharedRef<class ITableRow> OnGenerateRow(TSharedPtr<FModuleEntry> Entry, const TSharedRef<class STableViewBase>& Owner);
-	TSharedRef<SWidget> BuildAddModuleMenu();
-	TSharedRef<class ITableRow> OnGenerateAvailableRow(TSharedPtr<FAvailableModuleEntry> Entry, const TSharedRef<class STableViewBase>& Owner);
-	void OnAvailableModuleClicked(TSharedPtr<FAvailableModuleEntry> Entry);
-	void OnAvailableSearchTextChanged(const FText& InText);
-	void RefreshAvailableFiltered();
+	FText GetActiveModuleCountText() const;
 	FReply Remove(int32 Index);
+
+	void BuildPalette();
+	void RefreshPaletteActiveCounts();
+	void RefreshPaletteFiltered();
+	TSharedRef<class ITableRow> OnGeneratePaletteRow(TSharedPtr<FPaletteEntry> Entry, const TSharedRef<class STableViewBase>& Owner);
+	void OnGetPaletteChildren(TSharedPtr<FPaletteEntry> Entry, TArray<TSharedPtr<FPaletteEntry>>& OutChildren);
+	void OnPaletteSearchTextChanged(const FText& InText);
+	ECheckBoxState IsPaletteCategorized() const;
+	void OnPaletteCategorizedChanged(ECheckBoxState NewState);
+	FReply OnPaletteAddClicked(TSharedPtr<FPaletteEntry> Entry);
+	void OnPaletteRowDoubleClicked(TSharedPtr<FPaletteEntry> Entry);
+	FReply OnPaletteRowDragDetected(const FGeometry& Geometry, const FPointerEvent& Event, TSharedPtr<FPaletteEntry> Entry);
 
 	FReply OnRowDragDetected(const FGeometry& Geometry, const FPointerEvent& Event, int32 SourceIndex);
 	TOptional<EItemDropZone> OnRowCanAcceptDrop(const FDragDropEvent& Event, EItemDropZone Zone, TSharedPtr<FModuleEntry> Target);
 	FReply OnRowAcceptDrop(const FDragDropEvent& Event, EItemDropZone Zone, TSharedPtr<FModuleEntry> Target);
 
+	EVisibility GetEmptyListHintVisibility() const;
+	bool IsPointerBelowLastRow(const FVector2f& AbsolutePosition) const;
+	bool OnPanelAllowDrop(TSharedPtr<FDragDropOperation> Operation) const;
+	FReply OnPanelDrop(const FGeometry& Geometry, const FDragDropEvent& Event);
+
 	TSharedPtr<FNiagaraStatelessEmitterTemplateViewModel> ViewModel;
 	TArray<TSharedPtr<FModuleEntry>> Entries;
-	TArray<TSharedPtr<FAvailableModuleEntry>> AvailableModules;
-	TArray<TSharedPtr<FAvailableModuleEntry>> AvailableModulesFiltered;
-	FString AvailableFilter;
+	TArray<TSharedPtr<FPaletteEntry>> PaletteModules;		// Every module, alphabetical; owns the module entries.
+	TArray<TSharedPtr<FPaletteEntry>> PaletteCategories;	// Every category, alphabetical; owns nothing but the grouping.
+	TArray<TSharedPtr<FPaletteEntry>> PaletteRoots;			// What the tree displays, post filter and grouping mode.
+	FString PaletteFilter;
+	bool bPaletteCategorized = true;
 	TSharedPtr<SListView<TSharedPtr<FModuleEntry>>> ListView;
-	TSharedPtr<SListView<TSharedPtr<FAvailableModuleEntry>>> AvailableListView;
-	TSharedPtr<SComboButton> AddModuleButton;
+	TSharedPtr<STreeView<TSharedPtr<FPaletteEntry>>> PaletteTreeView;
 	FDelegateHandle TemplateChangedHandle;
 };
 

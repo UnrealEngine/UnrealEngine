@@ -7,7 +7,7 @@
 #include "NiagaraStatelessModule_SpriteRotationRate.generated.h"
 
 // Applies a constant value to sprite rotation
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Sprite Rotation Rate"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Sprite Rotation Rate", NiagaraStatelessCategory = "Rotation"))
 class UNiagaraStatelessModule_SpriteRotationRate : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

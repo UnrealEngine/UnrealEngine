@@ -17,15 +17,21 @@
 #include "Components/VerticalBox.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Misc/ConfigCacheIni.h"
+#include "SDropTarget.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/SMultiLineEditableText.h"
+#include "Widgets/Views/SExpanderArrow.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/STreeView.h"
 #include "Styling/AppStyle.h"
 #include "DetailsViewArgs.h"
 #include "IDetailsView.h"
@@ -38,6 +44,12 @@
 
 namespace NiagaraStatelessEmitterTemplateModulesPrivate
 {
+	// Set per module class as UCLASS(meta = (NiagaraStatelessCategory = "...")).
+	const TCHAR* CategoryMetaDataKey = TEXT("NiagaraStatelessCategory");
+
+	const TCHAR* PaletteConfigSection = TEXT("NiagaraStatelessEmitterTemplateEditor");
+	const TCHAR* PaletteCategorizedConfigKey = TEXT("bPaletteCategorized");
+
 	FText GetModuleDisplayName(const UClass* ModuleClass)
 	{
 		if (!ModuleClass)
@@ -54,17 +66,28 @@ namespace NiagaraStatelessEmitterTemplateModulesPrivate
 		return FText::FromString(Name);
 	}
 
+	FText GetModuleCategory(const UClass* ModuleClass)
+	{
+		const FString Category = ModuleClass ? ModuleClass->GetMetaData(CategoryMetaDataKey) : FString();
+		return Category.IsEmpty() ? LOCTEXT("UncategorizedCategory", "Uncategorized") : FText::FromString(Category);
+	}
+
 	class FStatelessModuleDragDropOp : public FDecoratedDragDropOp
 	{
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FStatelessModuleDragDropOp, FDecoratedDragDropOp)
 
+		// INDEX_NONE when the drag originated from the palette rather than the template list.
 		int32 SourceIndex = INDEX_NONE;
+		TWeakObjectPtr<UClass> ModuleClass;
 
-		static TSharedRef<FStatelessModuleDragDropOp> New(int32 InSourceIndex, FText InLabel)
+		bool IsReorder() const { return SourceIndex != INDEX_NONE; }
+
+		static TSharedRef<FStatelessModuleDragDropOp> New(int32 InSourceIndex, UClass* InModuleClass, FText InLabel)
 		{
 			TSharedRef<FStatelessModuleDragDropOp> Op = MakeShared<FStatelessModuleDragDropOp>();
 			Op->SourceIndex = InSourceIndex;
+			Op->ModuleClass = InModuleClass;
 			Op->DefaultHoverText = InLabel;
 			Op->CurrentHoverText = InLabel;
 			Op->Construct();
@@ -79,30 +102,102 @@ void SNiagaraStatelessEmitterTemplateModules::Construct(const FArguments& InArgs
 	check(ViewModel.IsValid());
 	TemplateChangedHandle = ViewModel->OnTemplateChanged().AddSP(this, &SNiagaraStatelessEmitterTemplateModules::RefreshList);
 
+	BuildPalette();
 	RefreshList();
 
 	ChildSlot
 	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(4.0f, 4.0f)
+		SNew(SSplitter)
+		.Orientation(Orient_Vertical)
+		+ SSplitter::Slot()
+		.Value(0.6f)
 		[
-			SAssignNew(AddModuleButton, SComboButton)
-			.OnGetMenuContent(this, &SNiagaraStatelessEmitterTemplateModules::BuildAddModuleMenu)
-			.HasDownArrow(true)
-			.ButtonContent()
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(8.0f, 4.0f)
 			[
-				SNew(STextBlock).Text(LOCTEXT("AddModuleButton", "+ Add Module"))
+				SNew(STextBlock)
+				.Text(this, &SNiagaraStatelessEmitterTemplateModules::GetActiveModuleCountText)
+				.TextStyle(FAppStyle::Get(), "SmallText.Subdued")
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				// Wraps the list so drops landing past the last row bubble up here and append.
+				SNew(SDropTarget)
+				.OnAllowDrop(this, &SNiagaraStatelessEmitterTemplateModules::OnPanelAllowDrop)
+				.OnIsRecognized(this, &SNiagaraStatelessEmitterTemplateModules::OnPanelAllowDrop)
+				.OnDropped(this, &SNiagaraStatelessEmitterTemplateModules::OnPanelDrop)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()
+					[
+						SAssignNew(ListView, SListView<TSharedPtr<FModuleEntry>>)
+						.ListItemsSource(&Entries)
+						.SelectionMode(ESelectionMode::Single)
+						.OnGenerateRow(this, &SNiagaraStatelessEmitterTemplateModules::OnGenerateRow)
+					]
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Visibility(this, &SNiagaraStatelessEmitterTemplateModules::GetEmptyListHintVisibility)
+						.Text(LOCTEXT("EmptyModuleListHint", "Add modules from the palette below"))
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					]
+				]
 			]
 		]
-		+ SVerticalBox::Slot()
-		.FillHeight(1.0f)
+		+ SSplitter::Slot()
+		.Value(0.4f)
 		[
-			SAssignNew(ListView, SListView<TSharedPtr<FModuleEntry>>)
-			.ListItemsSource(&Entries)
-			.SelectionMode(ESelectionMode::Single)
-			.OnGenerateRow(this, &SNiagaraStatelessEmitterTemplateModules::OnGenerateRow)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Horizontal)
+				.Thickness(1.0f)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.0f, 4.0f, 4.0f, 2.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNew(SSearchBox)
+					.HintText(LOCTEXT("PaletteSearchHint", "Search modules..."))
+					.OnTextChanged(this, &SNiagaraStatelessEmitterTemplateModules::OnPaletteSearchTextChanged)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(SCheckBox)
+					.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+					.ToolTipText(LOCTEXT("PaletteCategorizedTip", "Group the palette by module category"))
+					.IsChecked(this, &SNiagaraStatelessEmitterTemplateModules::IsPaletteCategorized)
+					.OnCheckStateChanged(this, &SNiagaraStatelessEmitterTemplateModules::OnPaletteCategorizedChanged)
+					.Padding(FMargin(6.0f, 2.0f))
+					[
+						SNew(STextBlock).Text(LOCTEXT("PaletteCategorized", "Categories"))
+					]
+				]
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(PaletteTreeView, STreeView<TSharedPtr<FPaletteEntry>>)
+				.TreeItemsSource(&PaletteRoots)
+				.SelectionMode(ESelectionMode::Single)
+				.OnGenerateRow(this, &SNiagaraStatelessEmitterTemplateModules::OnGeneratePaletteRow)
+				.OnGetChildren(this, &SNiagaraStatelessEmitterTemplateModules::OnGetPaletteChildren)
+				.OnMouseButtonDoubleClick(this, &SNiagaraStatelessEmitterTemplateModules::OnPaletteRowDoubleClicked)
+			]
 		]
 	];
 }
@@ -134,6 +229,13 @@ void SNiagaraStatelessEmitterTemplateModules::RefreshList()
 	{
 		ListView->RequestListRefresh();
 	}
+
+	RefreshPaletteActiveCounts();
+}
+
+FText SNiagaraStatelessEmitterTemplateModules::GetActiveModuleCountText() const
+{
+	return FText::Format(LOCTEXT("ActiveModuleCountFmt", "Template Modules ({0})"), FText::AsNumber(Entries.Num()));
 }
 
 TSharedRef<ITableRow> SNiagaraStatelessEmitterTemplateModules::OnGenerateRow(TSharedPtr<FModuleEntry> Entry, const TSharedRef<STableViewBase>& Owner)
@@ -188,11 +290,18 @@ TSharedRef<ITableRow> SNiagaraStatelessEmitterTemplateModules::OnGenerateRow(TSh
 		];
 }
 
-TSharedRef<SWidget> SNiagaraStatelessEmitterTemplateModules::BuildAddModuleMenu()
+void SNiagaraStatelessEmitterTemplateModules::BuildPalette()
 {
 	using namespace NiagaraStatelessEmitterTemplateModulesPrivate;
 
-	AvailableModules.Reset();
+	const auto SortByDisplayName =
+		[](const TSharedPtr<FPaletteEntry>& A, const TSharedPtr<FPaletteEntry>& B)
+		{
+			return A->DisplayName.CompareTo(B->DisplayName) < 0;
+		};
+
+	PaletteModules.Reset();
+	PaletteCategories.Reset();
 	for (TObjectIterator<UClass> It; It; ++It)
 	{
 		UClass* Candidate = *It;
@@ -203,100 +312,165 @@ TSharedRef<SWidget> SNiagaraStatelessEmitterTemplateModules::BuildAddModuleMenu(
 			continue;
 		}
 
-		int32 Count = 0;
-		for (const TSharedPtr<FModuleEntry>& Existing : Entries)
-		{
-			if (Existing.IsValid() && Existing->ModuleClass.Get() == Candidate)
-			{
-				++Count;
-			}
-		}
-
-		TSharedRef<FAvailableModuleEntry> Entry = MakeShared<FAvailableModuleEntry>();
+		TSharedRef<FPaletteEntry> Entry = MakeShared<FPaletteEntry>();
 		Entry->ModuleClass = Candidate;
 		Entry->DisplayName = GetModuleDisplayName(Candidate);
-		Entry->ExistingCount = Count;
-		AvailableModules.Add(Entry);
+		Entry->ToolTip = Candidate->GetToolTipText();
+		PaletteModules.Add(Entry);
+
+		const FText CategoryName = GetModuleCategory(Candidate);
+		TSharedPtr<FPaletteEntry>* Category = PaletteCategories.FindByPredicate(
+			[&CategoryName](const TSharedPtr<FPaletteEntry>& Existing)
+			{
+				return Existing->DisplayName.EqualTo(CategoryName);
+			}
+		);
+		if (Category == nullptr)
+		{
+			TSharedRef<FPaletteEntry> NewCategory = MakeShared<FPaletteEntry>();
+			NewCategory->DisplayName = CategoryName;
+			NewCategory->bIsCategory = true;
+			Category = &PaletteCategories.Add_GetRef(NewCategory);
+		}
+		(*Category)->Children.Add(Entry);
 	}
-	AvailableModules.Sort([](const TSharedPtr<FAvailableModuleEntry>& A, const TSharedPtr<FAvailableModuleEntry>& B)
+
+	PaletteModules.Sort(SortByDisplayName);
+	PaletteCategories.Sort(SortByDisplayName);
+	for (const TSharedPtr<FPaletteEntry>& Category : PaletteCategories)
 	{
-		return A->DisplayName.CompareTo(B->DisplayName) < 0;
-	});
+		Category->Children.Sort(SortByDisplayName);
+	}
 
-	AvailableFilter.Reset();
-	RefreshAvailableFiltered();
+	GConfig->GetBool(PaletteConfigSection, PaletteCategorizedConfigKey, bPaletteCategorized, GEditorPerProjectIni);
 
-	return
-		SNew(SBox)
-		.WidthOverride(280.0f)
-		.HeightOverride(360.0f)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(4.0f, 4.0f, 4.0f, 2.0f)
-			[
-				SNew(SSearchBox)
-				.HintText(LOCTEXT("AddModuleSearchHint", "Search modules..."))
-				.OnTextChanged(this, &SNiagaraStatelessEmitterTemplateModules::OnAvailableSearchTextChanged)
-			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1.0f)
-			[
-				SAssignNew(AvailableListView, SListView<TSharedPtr<FAvailableModuleEntry>>)
-				.ListItemsSource(&AvailableModulesFiltered)
-				.SelectionMode(ESelectionMode::Single)
-				.OnGenerateRow(this, &SNiagaraStatelessEmitterTemplateModules::OnGenerateAvailableRow)
-				.OnMouseButtonClick(this, &SNiagaraStatelessEmitterTemplateModules::OnAvailableModuleClicked)
-			]
-		];
+	RefreshPaletteFiltered();
 }
 
-void SNiagaraStatelessEmitterTemplateModules::OnAvailableSearchTextChanged(const FText& InText)
+void SNiagaraStatelessEmitterTemplateModules::RefreshPaletteActiveCounts()
 {
-	AvailableFilter = InText.ToString();
-	RefreshAvailableFiltered();
-	if (AvailableListView.IsValid())
+	for (const TSharedPtr<FPaletteEntry>& Entry : PaletteModules)
 	{
-		AvailableListView->RequestListRefresh();
+		Entry->ActiveCount = 0;
+		for (const TSharedPtr<FModuleEntry>& Active : Entries)
+		{
+			if (Active->ModuleClass.Get() == Entry->ModuleClass.Get())
+			{
+				++Entry->ActiveCount;
+			}
+		}
 	}
 }
 
-void SNiagaraStatelessEmitterTemplateModules::RefreshAvailableFiltered()
+void SNiagaraStatelessEmitterTemplateModules::RefreshPaletteFiltered()
 {
-	AvailableModulesFiltered.Reset();
-	if (AvailableFilter.IsEmpty())
+	const auto PassesFilter =
+		[this](const TSharedPtr<FPaletteEntry>& Entry)
+		{
+			return PaletteFilter.IsEmpty() || Entry->DisplayName.ToString().Contains(PaletteFilter);
+		};
+
+	PaletteRoots.Reset();
+	if (!bPaletteCategorized)
 	{
-		AvailableModulesFiltered = AvailableModules;
+		PaletteRoots.Reserve(PaletteModules.Num());
+		for (const TSharedPtr<FPaletteEntry>& Entry : PaletteModules)
+		{
+			if (PassesFilter(Entry))
+			{
+				PaletteRoots.Add(Entry);
+			}
+		}
 		return;
 	}
 
-	AvailableModulesFiltered.Reserve(AvailableModules.Num());
-	for (const TSharedPtr<FAvailableModuleEntry>& Entry : AvailableModules)
+	PaletteRoots.Reserve(PaletteCategories.Num());
+	for (const TSharedPtr<FPaletteEntry>& Category : PaletteCategories)
 	{
-		if (Entry.IsValid() && Entry->DisplayName.ToString().Contains(AvailableFilter))
+		Category->FilteredChildren.Reset();
+		for (const TSharedPtr<FPaletteEntry>& Entry : Category->Children)
 		{
-			AvailableModulesFiltered.Add(Entry);
+			if (PassesFilter(Entry))
+			{
+				Category->FilteredChildren.Add(Entry);
+			}
+		}
+		if (Category->FilteredChildren.Num() > 0)
+		{
+			PaletteRoots.Add(Category);
+			if (PaletteTreeView.IsValid())
+			{
+				// Expand only while searching, so matches are never hidden; otherwise return to the collapsed default.
+				PaletteTreeView->SetItemExpansion(Category, !PaletteFilter.IsEmpty());
+			}
 		}
 	}
 }
 
-TSharedRef<ITableRow> SNiagaraStatelessEmitterTemplateModules::OnGenerateAvailableRow(TSharedPtr<FAvailableModuleEntry> Entry, const TSharedRef<STableViewBase>& Owner)
+void SNiagaraStatelessEmitterTemplateModules::OnGetPaletteChildren(TSharedPtr<FPaletteEntry> Entry, TArray<TSharedPtr<FPaletteEntry>>& OutChildren)
 {
-	const FText BadgeText = Entry->ExistingCount > 0
-		? FText::Format(LOCTEXT("AlreadyAddedFmt", "added: {0}"), FText::AsNumber(Entry->ExistingCount))
-		: FText::GetEmpty();
+	OutChildren = Entry->FilteredChildren;
+}
 
-	return
-		SNew(STableRow<TSharedPtr<FAvailableModuleEntry>>, Owner)
-		[
+void SNiagaraStatelessEmitterTemplateModules::OnPaletteSearchTextChanged(const FText& InText)
+{
+	PaletteFilter = InText.ToString();
+	RefreshPaletteFiltered();
+	if (PaletteTreeView.IsValid())
+	{
+		PaletteTreeView->RequestTreeRefresh();
+	}
+}
+
+ECheckBoxState SNiagaraStatelessEmitterTemplateModules::IsPaletteCategorized() const
+{
+	return bPaletteCategorized ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SNiagaraStatelessEmitterTemplateModules::OnPaletteCategorizedChanged(ECheckBoxState NewState)
+{
+	using namespace NiagaraStatelessEmitterTemplateModulesPrivate;
+
+	bPaletteCategorized = NewState == ECheckBoxState::Checked;
+	GConfig->SetBool(PaletteConfigSection, PaletteCategorizedConfigKey, bPaletteCategorized, GEditorPerProjectIni);
+
+	RefreshPaletteFiltered();
+	if (PaletteTreeView.IsValid())
+	{
+		PaletteTreeView->RequestTreeRefresh();
+	}
+}
+
+TSharedRef<ITableRow> SNiagaraStatelessEmitterTemplateModules::OnGeneratePaletteRow(TSharedPtr<FPaletteEntry> Entry, const TSharedRef<STableViewBase>& Owner)
+{
+	const TSharedRef<STableRow<TSharedPtr<FPaletteEntry>>> Row =
+		SNew(STableRow<TSharedPtr<FPaletteEntry>>, Owner)
+		.ToolTipText(Entry->ToolTip)
+		.OnDragDetected(this, &SNiagaraStatelessEmitterTemplateModules::OnPaletteRowDragDetected, Entry);
+
+	if (Entry->bIsCategory)
+	{
+		const auto GetCategoryCountText = [Entry]()
+		{
+			return FText::AsNumber(Entry->FilteredChildren.Num());
+		};
+
+		Row->SetRowContent(
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f)
-			.Padding(8.0f, 3.0f)
+			.AutoWidth()
 			.VAlign(VAlign_Center)
 			[
-				SNew(STextBlock).Text(Entry->DisplayName)
+				SNew(SExpanderArrow, Row)
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(2.0f, 3.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(Entry->DisplayName)
+				.TextStyle(FAppStyle::Get(), "NormalText.Important")
 			]
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -304,22 +478,91 @@ TSharedRef<ITableRow> SNiagaraStatelessEmitterTemplateModules::OnGenerateAvailab
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
-				.Text(BadgeText)
+				.Text_Lambda(GetCategoryCountText)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 			]
-		];
+		);
+		return Row;
+	}
+
+	const auto GetActiveCountText = [Entry]()
+	{
+		return Entry->ActiveCount > 0 ? FText::Format(LOCTEXT("PaletteActiveCountFmt", "active: {0}"), FText::AsNumber(Entry->ActiveCount)) : FText::GetEmpty();
+	};
+
+	Row->SetRowContent(
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SExpanderArrow, Row)
+		]
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.Padding(2.0f, 3.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).Text(Entry->DisplayName)
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(6.0f, 3.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text_Lambda(GetActiveCountText)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(4.0f, 2.0f, 6.0f, 2.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ToolTipText(LOCTEXT("PaletteAddTip", "Append this module to the template"))
+			.OnClicked(this, &SNiagaraStatelessEmitterTemplateModules::OnPaletteAddClicked, Entry)
+			.ContentPadding(2.0f)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
+		]
+	);
+	return Row;
 }
 
-void SNiagaraStatelessEmitterTemplateModules::OnAvailableModuleClicked(TSharedPtr<FAvailableModuleEntry> Entry)
+FReply SNiagaraStatelessEmitterTemplateModules::OnPaletteAddClicked(TSharedPtr<FPaletteEntry> Entry)
 {
-	if (AddModuleButton.IsValid())
+	ViewModel->AddModule(Entry->ModuleClass.Get());
+	return FReply::Handled();
+}
+
+void SNiagaraStatelessEmitterTemplateModules::OnPaletteRowDoubleClicked(TSharedPtr<FPaletteEntry> Entry)
+{
+	if (!Entry.IsValid())
 	{
-		AddModuleButton->SetIsOpen(false);
+		return;
 	}
-	if (Entry.IsValid())
+
+	if (Entry->bIsCategory)
 	{
-		ViewModel->AddModule(Entry->ModuleClass.Get());
+		PaletteTreeView->SetItemExpansion(Entry, !PaletteTreeView->IsItemExpanded(Entry));
+		return;
 	}
+	ViewModel->AddModule(Entry->ModuleClass.Get());
+}
+
+FReply SNiagaraStatelessEmitterTemplateModules::OnPaletteRowDragDetected(const FGeometry&, const FPointerEvent& Event, TSharedPtr<FPaletteEntry> Entry)
+{
+	using namespace NiagaraStatelessEmitterTemplateModulesPrivate;
+	if (!Event.IsMouseButtonDown(EKeys::LeftMouseButton) || !Entry.IsValid() || Entry->bIsCategory || !Entry->ModuleClass.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+	return FReply::Handled().BeginDragDrop(FStatelessModuleDragDropOp::New(INDEX_NONE, Entry->ModuleClass.Get(), Entry->DisplayName));
 }
 
 FReply SNiagaraStatelessEmitterTemplateModules::Remove(int32 Index)
@@ -350,14 +593,18 @@ FReply SNiagaraStatelessEmitterTemplateModules::OnRowDragDetected(const FGeometr
 		return FReply::Unhandled();
 	}
 	const FText Label = GetModuleDisplayName(Entries[SourceIndex]->ModuleClass.Get());
-	return FReply::Handled().BeginDragDrop(FStatelessModuleDragDropOp::New(SourceIndex, Label));
+	return FReply::Handled().BeginDragDrop(FStatelessModuleDragDropOp::New(SourceIndex, Entries[SourceIndex]->ModuleClass.Get(), Label));
 }
 
 TOptional<EItemDropZone> SNiagaraStatelessEmitterTemplateModules::OnRowCanAcceptDrop(const FDragDropEvent& Event, EItemDropZone Zone, TSharedPtr<FModuleEntry> Target)
 {
 	using namespace NiagaraStatelessEmitterTemplateModulesPrivate;
 	TSharedPtr<FStatelessModuleDragDropOp> Op = Event.GetOperationAs<FStatelessModuleDragDropOp>();
-	if (!Op.IsValid() || !Target.IsValid() || Op->SourceIndex == Target->Index)
+	if (!Op.IsValid() || !Target.IsValid() || !Op->ModuleClass.IsValid())
+	{
+		return TOptional<EItemDropZone>();
+	}
+	if (Op->IsReorder() && Op->SourceIndex == Target->Index)
 	{
 		return TOptional<EItemDropZone>();
 	}
@@ -373,13 +620,72 @@ FReply SNiagaraStatelessEmitterTemplateModules::OnRowAcceptDrop(const FDragDropE
 		return FReply::Unhandled();
 	}
 
-	const int32 Source = Op->SourceIndex;
 	int32 Dest = Target->Index + (Zone == EItemDropZone::BelowItem ? 1 : 0);
+	if (!Op->IsReorder())
+	{
+		ViewModel->InsertModule(Op->ModuleClass.Get(), Dest);
+		return FReply::Handled();
+	}
+
+	const int32 Source = Op->SourceIndex;
 	if (Source < Dest)
 	{
 		--Dest;
 	}
 	ViewModel->MoveModule(Source, Dest);
+	return FReply::Handled();
+}
+
+EVisibility SNiagaraStatelessEmitterTemplateModules::GetEmptyListHintVisibility() const
+{
+	return Entries.Num() == 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed;
+}
+
+bool SNiagaraStatelessEmitterTemplateModules::IsPointerBelowLastRow(const FVector2f& AbsolutePosition) const
+{
+	if (Entries.Num() == 0 || !ListView.IsValid())
+	{
+		return true;
+	}
+
+	const TSharedPtr<ITableRow> LastRow = ListView->WidgetFromItem(Entries.Last());
+	if (!LastRow.IsValid())
+	{
+		// The last row is scrolled out of view, so there is no empty space below it.
+		return false;
+	}
+
+	const FGeometry& RowGeometry = LastRow->AsWidget()->GetTickSpaceGeometry();
+	return AbsolutePosition.Y > RowGeometry.GetAbsolutePositionAtCoordinates(FVector2f(0.0f, 1.0f)).Y;
+}
+
+bool SNiagaraStatelessEmitterTemplateModules::OnPanelAllowDrop(TSharedPtr<FDragDropOperation> Operation) const
+{
+	using namespace NiagaraStatelessEmitterTemplateModulesPrivate;
+	if (!Operation.IsValid() || !Operation->IsOfType<FStatelessModuleDragDropOp>())
+	{
+		return false;
+	}
+	return StaticCastSharedPtr<FStatelessModuleDragDropOp>(Operation)->ModuleClass.IsValid();
+}
+
+FReply SNiagaraStatelessEmitterTemplateModules::OnPanelDrop(const FGeometry&, const FDragDropEvent& Event)
+{
+	using namespace NiagaraStatelessEmitterTemplateModulesPrivate;
+	TSharedPtr<FStatelessModuleDragDropOp> Op = Event.GetOperationAs<FStatelessModuleDragDropOp>();
+	if (!Op.IsValid() || !Op->ModuleClass.IsValid() || !IsPointerBelowLastRow(Event.GetScreenSpacePosition()))
+	{
+		return FReply::Unhandled();
+	}
+
+	if (Op->IsReorder())
+	{
+		ViewModel->MoveModule(Op->SourceIndex, Entries.Num() - 1);
+	}
+	else
+	{
+		ViewModel->AddModule(Op->ModuleClass.Get());
+	}
 	return FReply::Handled();
 }
 

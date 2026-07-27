@@ -34,7 +34,7 @@ enum class ENiagaraLightweightCollisionSide : uint8
 };
 
 // Solve Forces And Velocity Module that can handle simple multi-plane based collision
-UCLASS(Experimental, MinimalAPI, EditInlineNew, meta = (DisplayName = "Solve Forces And Velocity With Collision", ShowTopLevelCategories))
+UCLASS(Experimental, MinimalAPI, EditInlineNew, meta = (DisplayName = "Solve Forces And Velocity With Collision", ShowTopLevelCategories, NiagaraStatelessCategory = "Physics"))
 class UNiagaraStatelessModule_SolveVelocitiesAndForcesWithCollision : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

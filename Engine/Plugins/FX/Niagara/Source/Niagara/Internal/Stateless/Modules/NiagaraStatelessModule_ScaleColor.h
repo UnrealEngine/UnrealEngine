@@ -7,7 +7,7 @@
 #include "NiagaraStatelessModule_ScaleColor.generated.h"
 
 // Scales the color of the particle
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Color"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Color", NiagaraStatelessCategory = "Color"))
 class UNiagaraStatelessModule_ScaleColor : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

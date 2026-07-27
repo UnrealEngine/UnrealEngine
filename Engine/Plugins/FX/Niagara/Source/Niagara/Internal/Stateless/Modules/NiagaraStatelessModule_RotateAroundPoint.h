@@ -6,7 +6,7 @@
 
 #include "NiagaraStatelessModule_RotateAroundPoint.generated.h"
 
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Rotate Around Point"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Rotate Around Point", NiagaraStatelessCategory = "Location"))
 class UNiagaraStatelessModule_RotateAroundPoint : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

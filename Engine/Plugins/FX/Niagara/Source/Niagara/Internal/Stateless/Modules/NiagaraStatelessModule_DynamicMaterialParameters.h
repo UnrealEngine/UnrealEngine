@@ -37,7 +37,7 @@ struct FNiagaraStatelessDynamicParameterSet
 };
 
 // Write to the Dynamic Parameters that can be read in the material vertex & pixel shader vertex
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Dynamic Material Parameters"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Dynamic Material Parameters", NiagaraStatelessCategory = "Renderer"))
 class UNiagaraStatelessModule_DynamicMaterialParameters : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

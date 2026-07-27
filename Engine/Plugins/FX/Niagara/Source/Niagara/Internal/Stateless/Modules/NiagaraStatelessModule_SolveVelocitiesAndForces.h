@@ -11,7 +11,7 @@
 #include "NiagaraStatelessModule_SolveVelocitiesAndForces.generated.h"
 
 // Integrates all the forces applying them to position
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Solve Forces And Velocity"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Solve Forces And Velocity", NiagaraStatelessCategory = "Physics"))
 class UNiagaraStatelessModule_SolveVelocitiesAndForces : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

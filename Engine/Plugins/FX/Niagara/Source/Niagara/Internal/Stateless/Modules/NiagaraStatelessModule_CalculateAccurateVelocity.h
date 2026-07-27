@@ -7,7 +7,7 @@
 
 #include "NiagaraStatelessModule_CalculateAccurateVelocity.generated.h"
 
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Calculate Accurate Velocity"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Calculate Accurate Velocity", NiagaraStatelessCategory = "Physics"))
 class UNiagaraStatelessModule_CalculateAccurateVelocity : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

@@ -8,7 +8,7 @@
 #include "NiagaraStatelessModule_Drag.generated.h"
 
 // Applies Drag directly to particle velocity, irrespective of Mass.
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Drag"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Drag", NiagaraStatelessCategory = "Physics"))
 class UNiagaraStatelessModule_Drag : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

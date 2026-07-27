@@ -25,7 +25,7 @@ enum class ENSM_ConeRotationType : uint8
 };
 
 // Add to the velocity applied to all particles
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Add Velocity"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Add Velocity", NiagaraStatelessCategory = "Physics"))
 class UNiagaraStatelessModule_AddVelocity : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

@@ -10,7 +10,7 @@
 
 // Multiply Particle.SpriteSize by the module calculated scale value
 // This can be a constant, random or curve indexed by Particle.NormalizedAge
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Sprite Size"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Sprite Size", NiagaraStatelessCategory = "Size"))
 class UNiagaraStatelessModule_ScaleSpriteSize : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

@@ -11,7 +11,7 @@
 
 #include "NiagaraStatelessModule_KillBox.generated.h"
 
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Kill Box"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Kill Box", NiagaraStatelessCategory = "Kill"))
 class UNiagaraStatelessModule_KillBox : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

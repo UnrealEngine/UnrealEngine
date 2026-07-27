@@ -17,7 +17,7 @@ enum class ENSMSubUVAnimation_Mode
 
 // Sets the sub image frame index value based on the select animation mode
 // The sub image index is a float value where the fractional part can be used to blend frames together
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Sub UV Animation"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Sub UV Animation", NiagaraStatelessCategory = "Renderer"))
 class UNiagaraStatelessModule_SubUVAnimation : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

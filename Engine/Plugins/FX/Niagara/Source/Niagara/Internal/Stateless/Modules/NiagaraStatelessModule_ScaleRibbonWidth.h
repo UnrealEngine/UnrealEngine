@@ -10,7 +10,7 @@
 
 // Multiply Particle.RibbonWidth by the module calculated scale value
 // This can be a constant, random or curve indexed by Particle.NormalizedAge
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Ribbon Width"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Scale Ribbon Width", NiagaraStatelessCategory = "Size"))
 class UNiagaraStatelessModule_ScaleRibbonWidth : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

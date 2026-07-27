@@ -41,6 +41,7 @@ public:
 
 	// Module list mutations — all wrap Modify()/transaction and trigger the same update path as a property edit.
 	void AddModule(UClass* ModuleClass);
+	void InsertModule(UClass* ModuleClass, int32 Index);
 	void RemoveModuleAt(int32 Index);
 	void MoveModule(int32 FromIndex, int32 ToIndex);
 

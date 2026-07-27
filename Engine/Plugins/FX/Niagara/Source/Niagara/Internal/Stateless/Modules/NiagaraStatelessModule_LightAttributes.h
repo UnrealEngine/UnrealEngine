@@ -7,7 +7,7 @@
 #include "NiagaraStatelessModule_LightAttributes.generated.h"
 
 // Sets attributes that the light renderer can consume
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Light Attributes"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Light Attributes", NiagaraStatelessCategory = "Renderer"))
 class UNiagaraStatelessModule_LightAttributes : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

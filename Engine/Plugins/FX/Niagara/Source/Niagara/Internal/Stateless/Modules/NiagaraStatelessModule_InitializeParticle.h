@@ -11,7 +11,7 @@
 #include "NiagaraStatelessModule_InitializeParticle.generated.h"
 
 // Initialize common particle attributes using common settings and options.
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Initialize Particle", ShowTopLevelCategories))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Initialize Particle", ShowTopLevelCategories, NiagaraStatelessCategory = "Initialization"))
 class UNiagaraStatelessModule_InitializeParticle : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

@@ -9,7 +9,7 @@
 
 #include "NiagaraStatelessModule_CurlNoiseForce.generated.h"
 
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Curl Noise Force"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Curl Noise Force", NiagaraStatelessCategory = "Physics"))
 class UNiagaraStatelessModule_CurlNoiseForce : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()
