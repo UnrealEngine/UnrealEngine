@@ -25,6 +25,10 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UE_API virtual const UClass* GetControllerType() const override;
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	
+#if WITH_EDITOR
+	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+#endif //WITH_EDITOR
 
 	// Target mesh physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))

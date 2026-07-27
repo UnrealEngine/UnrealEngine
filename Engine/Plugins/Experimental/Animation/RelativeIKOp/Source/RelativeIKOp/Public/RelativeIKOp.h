@@ -7,6 +7,7 @@
 #include "RelativeBodyTransform.h"
 #include "RelativeConstraintsDebugHelpers.h"
 #include "RelativeConstraintTypes.h"
+#include "RelativeEffectorTypes.h"
 #include "RelativePinTypes.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
@@ -19,7 +20,6 @@
 #define LOCTEXT_NAMESPACE "RelativeIKOp"
 
 struct FIKRigGoal;
-struct FKShapeElem;
 struct FResolvedBoneChain;
 struct FIKRetargetRunIKRigOp;
 struct FIKRetargetRelativeIKOp;
@@ -35,57 +35,82 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UE_API virtual const UClass* GetControllerType() const override;
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	
+#if WITH_EDITOR
+	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
+#endif //WITH_EDITOR
 
 	// Target mesh physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
 
+	// TODO: Remove body mapping
 	// Physics body source -> target name mapping 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
+	
+	// Moving effector node volumes list (source/target)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effector Nodes", meta=(ReinitializeOnEdit, TitleProperty="Label"))
+	TArray<FRelativeBodyVolumeEntry> EffectorVolumes;
+	
+	// Static tracking node volumes list (source/target)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tracking Nodes", meta=(ReinitializeOnEdit, TitleProperty="Label"))
+	TArray<FRelativeBodyVolumeEntry> TrackingVolumes;
+	
+	// Effector-effector edges list (e.g. hand-hand)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Edges", meta=(ReinitializeOnEdit, TitleProperty="{EffectorA} -> {EffectorB}"))
+	TArray<FEffectorEffectorEdge> EffectorEffectorEdges;
+	
+	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach Bones", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
+	TArray<FPinBoneSettings> PinPropBones;
 
 	// Maximum distance for which prop-floor info is baked
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.1"))
 	double FloorThreshold = 50.0;
 	
 	// Maximum distance for which prop-floor info is baked
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.0"))
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.0"))
     double FloorConstraintScalar = 10.00;
 	
-	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Settings", meta=(ReinitializeOnEdit))
-	TArray<FPinBoneSettings> PinPropBones;
-	
 	// Maximum distance for which body pair info is baked
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.1"))
 	double DistanceThreshold = 70.00;
 
 	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.01", ClampMax = "0.99"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.01", ClampMax = "0.99"))
 	double DistHalfPointLambda = 0.15;
 
 	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params")
 	EDistanceWeightMode DistanceWeightMode = EDistanceWeightMode::Quadratic;
 
 	// Bias feasibility distance weighting relative to distance threshold (+ increase target feasibility/- reduced target feasibility)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params")
 	double FeasibilityLengthBias = 0.0;
 
 	// IK Goal normalization (internally multiplied by total of contribution weights)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0", ClampMax = "1"))
 	double ContributionSumWeight = 1.0;
 
 	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "60"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0", ClampMax = "60"))
 	int32 TemporalSmoothingRadius = 5;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params")
 	bool AdaptiveTemporalSmoothing = false;
 
 	// Ignore source scaling when computing relative distance relationships
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params")
 	bool bIgnoreSourceScale = true;
+	
+	// Regularization additive constant for stabilizing multibone solve, the higher the body bones will stay at original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.000001"))
+	double MultiBoneRegularization = 0.001;
+	
+	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.000001"))
+	double PropBoneRegularization = 0.001;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight")
 	bool bApplyImportanceWeighting = true;
@@ -106,43 +131,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Bias feasibility distance weighting relative to distance threshold (+ increase target feasibility/- reduced target feasibility)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Importance Weight", meta=(ClampMin = "1.0", ClampMax = "20.0"))
 	double AmplifyScale = 6.0;
-
-	// Draw source and target body pair relationships for current animation
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawBodyPairs = false;
-
-	// Draw full retarget space (quad) pair relationships
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug", meta=(NotOverrideable))
-	TArray<FName> DebugFullRetargetPairBones;
-
-	// Draw each pair's goal contribution (white) and show weighted final goal location (yellow)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawGoalContributions = false;
-
-	// Draw retarget pair-line for each pair contribution 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawRetargetVertAverages = false;
-
-	// Display source and target physics bodies for baked data
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawPhysicsBodies = false;
-
-	// Show body-local transform setup (like baked verts)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDebugDrawBodyTransforms = false;
-
-	// Run op and display debug info but DON'T update IK Goals
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
-	bool bDryRun = false;
 	
-	// Regularization additive constant for stabilizing multibone solve, the higher the body bones will stay at original position
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
-	double MultiBoneRegularization = 0.001;
-	
-	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver", meta=(ClampMin = "0.000001"))
-	double PropBoneRegularization = 0.001;
-
 	// Add Props damping as a parameter for optimization
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping",  meta=(ReinitializeOnEdit))
 	bool bSolveWithPropDamping = false;
@@ -170,8 +159,8 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Regularization additive constant for stabilizing prop bone scalar, the higher the prop bones will stay at original Propscalar set in PinPropBone Settings 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0.001"))
 	double PropScalarDamping = 500;
-
-	// Enable Collison push out for Ikgoals and Props
+	
+	// Enable collision push out for IK Goals and attach (pin) bones
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnableIntersectPushOut = true;
 	
@@ -197,6 +186,34 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(NotOverrideable))
 	TArray<FName> IntersectBodies;
+
+	// Draw source and target body pair relationships for current animation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawBodyPairs = false;
+
+	// Draw full retarget space (quad) pair relationships
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug", meta=(NotOverrideable))
+	TArray<FName> DebugFullRetargetPairBones;
+
+	// Draw each pair's goal contribution (white) and show weighted final goal location (yellow)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawGoalContributions = false;
+
+	// Draw retarget pair-line for each pair contribution 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawRetargetVertAverages = false;
+
+	// Display source and target bodies (baked: physics-asset shapes; runtime: effector/tracking volumes)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawPhysicsBodies = false;
+
+	// Show body-local transform setup (like baked verts)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDebugDrawBodyTransforms = false;
+
+	// Run op and display debug info but DON'T update IK Goals
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
+	bool bDryRun = false;
 
 	// Apply prop pin post-solve
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -261,32 +278,47 @@ struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 	FIKRetargetRelativeIKOpSettings Settings;
 
 private:
+	// Set up bone chains for feasibility lookup
 	void InitializeBoneChainInfo(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp);
+	// Initialize source/target skeleton ref pose data for delta computations 
 	void InitializeSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton);
-	
 	// Initialize static data required for bone-pinning per-frame, called from Initialize()
 	void InitializePinData(const FIKRetargetProcessor& Processor);
+	// Initialize runtime-based graph from effector/tracking volumes
+	void InitializeRuntimeGraph(const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp);
 	
 	// Setup pin bone transforms for pins that are relative ik targets
 	void PreupdateTargetPins(FPoseOverlay& OutPoseOverlay, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose);
 	
+	// Apply (user) edge weights
+	void ApplyEdgeWeights(const FRelativeBodyGraphData& GraphData);
+	
 	// Setup runtime data for relik pairs
-	void SetupNodeFrameData(const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
+	void SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay);
 	// Possibly reset node delta data
-	void SetupNodeDeltaData(const TArray<FTransform>& SourcePose);
+	void SetupNodeDeltaData(const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose);
 	// Setup relik target data
-	void SetupRelativeIKTargets(const FIKRetargetProcessor& Processor);
+	void SetupRelativeIKTargets(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor);
 	// Update chain info for nodes that can be targets
 	void UpdateNodeChainInfo(const FPoseOverlay& TargetPose, int32 NodeIdx, FName TargetBoneName);
 
 	// Apply single/multibody pushout (pose overlay in/out)
-	void IntersectPushOut(FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor);
+	void IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor);
 
 	// Compute blended goal or attach bone locations for all solve targets
 	void LoadTargetLocations(TArray<FVector>& OutTargetLocs, const TArray<FIKRigGoal>& IKGoals);
 	
+	// Compute runtime nearest (or approximation) for all graph edges
+	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale);
+
+	// Runtime graph node build order is tracking-first, then effectors (see InitializeRuntimeGraph) — this resolves NodeIdx back to its settings entry
+	const FRelativeBodyVolumeEntry* GetRuntimeVolumeEntry(int32 NodeIdx) const;
+
 	// Update IK goal targets from pose overlay
 	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
+	
+	// Make pairs list for end effectors->chains for lookups from bone chains
+	static void MakeEndEffectorChainPair(TArray<TPair<FName,const FResolvedBoneChain*>>& EffectorChainMap, const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp, ERetargetSourceOrTarget SourceOrTarget);
 
 	FName ApplyBodyMap(FName BodyName) const;
 
@@ -320,9 +352,10 @@ private:
 	struct FDebugDrawBodyInfo
 	{
 		FName BodyName;
-		double Scale;
+		FVector Scale;
 		FTransform BoneTfm;
 		FTransform RetargetTfm = FTransform::Identity;
+		FRelativeBodyVolumeShape Shape;
 	};
 
 	struct FDebugBodyTfmInfo
@@ -356,11 +389,22 @@ private:
 		TArray<FName> TargetDomainBones;
 	};
 	
-	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies, bool TargetPAForSource) const;
-	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
+	void DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyInfo>& Bodies, bool bSourceSideDraw) const;
+	void DrawDebugVolumeBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, const FVector& Scale, const FRelativeBodyVolumeShape& Shape, const FLinearColor& Color) const;
 	void DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugBodyTfmInfo>& BodyTfms) const;
 
+	// Shape-generic volume wireframe draw
+	static void DrawOrientedVolume(
+		FPrimitiveDrawInterface* InPDI,
+		const FVector& BodyScale,
+		const FTransform& BodyFrame,
+		const FRelativeBodyVolumeShape& Shape,
+		const FLinearColor& InColor,
+		uint8 InDepthPriority,
+		float InThickness);
+
 	void UpdateDebugInfo(
+		const FRelativeBodyGraphData& GraphData,
 		double SourceScale,
 		const FIKRetargetProcessor& Processor,
 		const TArray<FTransform>& SourcePose,
@@ -391,9 +435,17 @@ private:
 	// Static pin bone data (contains data from initialize for applying pin modes)
 	TArray<FRelativePinBoneData> PinBoneData;
 	
-	// Baked anim attribute graph/frame data
-	FRelativeBodyGraphData AttributeGraphData;
-	FRelativeBodyFrameData AttributeFrameData;
+	
+	// Are we using baked data
+	bool bUseBakedData = false;
+	// Baked anim attribute graph/frame data (Loaded from animation annotation)
+	FRelativeBodyGraphData BakeGraphData;
+	FRelativeBodyFrameData BakeFrameData;
+	// Runtime anim attribute graph/frame data (Init/Run computed)
+	FRelativeBodyGraphData RuntimeGraphData;
+	FRelativeBodyFrameData RuntimeFrameData;
+	// Convenience mapping to pass effector-effector edge weights to real edges per-frame
+	TArray<int32> EffectorEdgeToGraphEdge;
 	
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;
@@ -409,6 +461,8 @@ private:
 	TArray<FNodeTargetDeltaData> NodeDeltaData;
 	// Per-frame graph node data (computed at top of ::Run)
 	TArray<FNodeTargetFrameData> NodeFrameData;
+	// Per-frame edge data
+	TArray<FEdgeTargetFrameData> EdgeFrameData;
 	// Per-frame bone constraints
 	TArray<FSolverNodeConstraint> FrameBoneConstraints;
 	

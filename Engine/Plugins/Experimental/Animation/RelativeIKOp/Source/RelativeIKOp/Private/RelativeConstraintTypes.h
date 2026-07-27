@@ -9,6 +9,7 @@
 class FPoseOverlay;
 class FRelativeNodeTargetContainer;
 struct FNodeTargetFrameData;
+struct FEdgeTargetFrameData;
 struct FNodeTargetDeltaData;
 struct FRelativeBodyFrameData;
 struct FRelativeBodyGraphData;
@@ -100,14 +101,16 @@ struct FRelativeConstraintsContext
 	FPoseOverlay& TargetPose;
 	
 	// Constraint pair graph info
-	FRelativeBodyGraphData& GraphData;
+	const FRelativeBodyGraphData& GraphData;
 	// Per-frame pair verts (baked or computed)
-	FRelativeBodyFrameData& BodyData;
+	const FRelativeBodyFrameData& BodyData;
 	
-	// Per-frame (or statict) Node target container
-	FRelativeNodeTargetContainer& TargetContainer;
+	// Per-frame (or static) Node target container
+	const FRelativeNodeTargetContainer& TargetContainer;
 	// Per-frame (or static) Node source->target info
-	TArray<FNodeTargetFrameData>& NodeData;
+	const TArray<FNodeTargetFrameData>& NodeData;
+	// Per-frame (or static) Edge info (user edge weights)
+	const TArray<FEdgeTargetFrameData>& EdgeData;
 	// Per-frame Node delta data (history)
 	TArray<FNodeTargetDeltaData>& DeltaData;
 };
@@ -178,6 +181,8 @@ struct FNodeTargetFrameData
 	// Target skeleton index of node
 	int32 TargetSkelIndex = INDEX_NONE;
 	
+	// Source offset transform (e.g. body/ellipsoid) for node in source
+	FTransform SourceOffsetTfm = FTransform::Identity;
 	// Target offset transform (e.g. body/ellipsoid) for node in target
 	FTransform TargetOffsetTfm = FTransform::Identity;
 	// Source->Target ref transform delta
@@ -190,13 +195,22 @@ struct FNodeTargetFrameData
 	
 	// Base scale (setting) for attach bones
 	double BaseAttachScale = 1.0;
+	
+	// Weight (always 1 for bake, can change for runtime)
+	double Weight = 1.0;
 
-	// Whether to maintain AccumDeltaPos for this node
-	bool bAccumulateDelta = false;
-	// Whether to apply damping clamp in the solver for this node
-	bool bIsDamped = false;
 	// Node is fixed (if solve frame will treat node as fixed)
-	bool bIsFixed = true;
+	uint8 bIsFixed : 1 = true;
+	// Whether to maintain AccumDeltaPos for this node
+	uint8 bAccumulateDelta : 1 = false;
+	// Whether to apply damping clamp in the solver for this node
+	uint8 bIsDamped : 1 = false;
+};
+
+// Resolved edge data, currently used for user-edited effector edge-weight linkup
+struct FEdgeTargetFrameData
+{
+	double Weight = 1.0;
 };
 
 // Holds per-node (mostly target) data we keep around between frames
@@ -207,6 +221,7 @@ struct FNodeTargetDeltaData
 	
 	// Integrated delta over position (for maintaining global deltas and damping)
 	FVector AccumDeltaPos = FVector::ZeroVector;
+	
 	// Integrated delta over attach scales (accumulated scale diff from base)
 	double AccumDeltaScale = 0.0;
 };

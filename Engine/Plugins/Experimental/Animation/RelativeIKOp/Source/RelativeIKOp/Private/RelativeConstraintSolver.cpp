@@ -180,6 +180,16 @@ void ComputePairConstraints(
 		int32 NodeIdxA = EdgeNodes[2*EdgeIdx+0].NodeIndex;
 		int32 NodeIdxB = EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
+		// // TODO: Potentially could use these for node-weighting terms in baked data?
+		// // Early outs for user-edited weight terms (runtime graph)
+		// const double NodeWeightA = SolverContext.NodeData[NodeIdxA].Weight;
+		// const double NodeWeightB = SolverContext.NodeData[NodeIdxB].Weight;
+		// const double EdgeWeight = (SolverContext.EdgeData.Num() > 0) ? SolverContext.EdgeData[EdgeIdx].Weight : 1.0;
+		// if (FMath::IsNearlyZero(NodeWeightA) || FMath::IsNearlyZero(NodeWeightB) || FMath::IsNearlyZero(EdgeWeight))
+		// {
+		// 	continue;
+		// }
+		
 		// Static graph node data ref
 		const FRelativeBodyNodeData& NodeGraphDataA = SolverContext.GraphData.Nodes[NodeIdxA];
 		const FRelativeBodyNodeData& NodeGraphDataB = SolverContext.GraphData.Nodes[NodeIdxB];
@@ -239,8 +249,8 @@ void ComputePairConstraints(
 
 		FRelativeBodyTransform SourceTfmA;
 		FRelativeBodyTransform SourceTfmB;
-		ComputeBodyTransform(SourceTfmA, NodeGraphDataA.LocalOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
-		ComputeBodyTransform(SourceTfmB, NodeGraphDataB.LocalOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
+		ComputeBodyTransform(SourceTfmA, NodeDataA.SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
+		ComputeBodyTransform(SourceTfmB, NodeDataB.SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
 
 		FVector SourceVertCompPosA = ApplyBodyTransform(SourceTfmA, SourceVertA);
 		FVector SourceVertCompPosB = ApplyBodyTransform(SourceTfmB, SourceVertB);

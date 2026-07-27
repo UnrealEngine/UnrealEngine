@@ -27,6 +27,19 @@ void FIKRetargetRelativePelvicMotionOpSettings::CopySettingsAtRuntime(const FIKR
 		PropertiesToIgnore);
 }
 
+#if WITH_EDITOR
+USkeleton* FIKRetargetRelativePelvicMotionOpSettings::GetSkeleton(const FName InPropertyName)
+{
+	// TODO: This is a little misleading this will hit on ANY prop named sourcebone
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneSettings, SourceBone))
+	{
+		return const_cast<USkeleton*>(SourceSkeletonAsset);
+	}
+
+	return const_cast<USkeleton*>(TargetSkeletonAsset);
+}
+#endif //WITH_EDITOR
+
 // --- FIKRetargetRelativePelvicMotionOp Implementations ---
 
 // Op public interface functions
@@ -126,6 +139,9 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	// Setup pinned prop bones in target using pin bone settings
 	PreupdateTargetPins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
 	
+	// Need a real lvalue for edge data even though it's not really used
+	TArray<FEdgeTargetFrameData> EdgeData;
+	
 	// Setup context for constraint computations/solver
 	FRelativeConstraintsContext SolverContext = {
 		InSourceGlobalPose,
@@ -134,6 +150,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		AttributeFrameData,
 		NodeTargetContainer,
 		NodeFrameData,
+		EdgeData,
 		NodeDeltaData
 	};
 	
@@ -290,7 +307,7 @@ void FIKRetargetRelativePelvicMotionOp::InitializePinData(const FIKRetargetProce
 	// for (int32 SettingId = 0; SettingId < Settings.CheckPropBones.Num(); ++SettingId)
 	{
 		// const FPinBoneSettings& PinBoneInfo = Settings.CheckPropBones[SettingId];
-		FName SourceBoneName = PinBoneInfo.SourceBoneName;
+		FName SourceBoneName = PinBoneInfo.SourceBone.BoneName;
 		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
 		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
 		{
@@ -557,7 +574,7 @@ void FIKRetargetRelativePelvicMotionOp::AssignPelvisOffsetAnchors()
 		}
 
 		const FName BoneName = NodeA.BoneName;
-		const bool bAffectPelvis = Settings.CheckPropBones.ContainsByPredicate([&BoneName](const FPinBoneSettings& Pin) { return Pin.SourceBoneName == BoneName; });
+		const bool bAffectPelvis = Settings.CheckPropBones.ContainsByPredicate([&BoneName](const FPinBoneSettings& Pin) { return Pin.SourceBone.BoneName == BoneName; });
 
 		EdgeNodeB.bPelvisOffsetAnchor = bAffectPelvis;
 	}

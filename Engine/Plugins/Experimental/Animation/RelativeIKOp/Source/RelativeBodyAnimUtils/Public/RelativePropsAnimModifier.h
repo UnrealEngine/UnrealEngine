@@ -62,7 +62,7 @@ public:
 	/** End UAnimationModifier interface */
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "PropsData"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "SocketName"))
 	TArray<FPropsInfo> PropsData;
 
 	/**  Relative Props Notify subclass to create */

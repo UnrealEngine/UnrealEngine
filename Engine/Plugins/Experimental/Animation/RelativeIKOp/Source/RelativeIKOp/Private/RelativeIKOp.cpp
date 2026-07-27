@@ -5,6 +5,7 @@
 #include "IKRigDebugRendering.h"
 #include "PhysicsBodyHelpers.h"
 #include "RelativeBodyPhysicsHelpers.h"
+#include "RelativeBodyVolumeHelpers.h"
 #include "RelativeConstraintSolver.h"
 #include "RelativePinHelpers.h"
 #include "Animation/Skeleton.h"
@@ -37,6 +38,24 @@ void FIKRetargetRelativeIKOpSettings::CopySettingsAtRuntime(const FIKRetargetOpS
 		this,
 		PropertiesToIgnore);
 }
+
+#if WITH_EDITOR
+USkeleton* FIKRetargetRelativeIKOpSettings::GetSkeleton(const FName InPropertyName)
+{
+	// TODO: This is a little misleading this will hit on ANY prop named sourcebone
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(FRelativeBodyVolumeEntry, SourceBone))
+	{
+		return const_cast<USkeleton*>(SourceSkeletonAsset);
+	}
+	
+	// if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPinBoneSettings, SourceBone))
+	// {
+	// 	return const_cast<USkeleton*>(SourceSkeletonAsset);
+	// }
+	
+	return const_cast<USkeleton*>(TargetSkeletonAsset);
+}
+#endif //WITH_EDITOR
 
 // --- FIKRetargetRelativeIKOp Implementations ---
 
@@ -79,6 +98,9 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	// Add all pin bones to the source/target skel lookup tables
 	InitializePinData(InProcessor);
 	
+	// Set up runtime graph data and set up runtime frame edge alloc size (doesn't change)
+	InitializeRuntimeGraph(InProcessor, ParentRigOp);
+	
 	// TODO: Remove old cache data
 	ResetNotifyCache();
 	
@@ -118,20 +140,21 @@ void FIKRetargetRelativeIKOp::Run(
 	
 	// TODO: Remove old cache data
 	LoadAttribsFromNotifyCache();
-	if (AttributeFrameData.LocalPairPts.IsEmpty())
-	{
-		return;
-	}
+	bUseBakedData = !BakeFrameData.LocalPairPts.IsEmpty();
 	
+	// NOTE: baked pair data is already populated, but we compute runtime data later
+	const FRelativeBodyGraphData& GraphData = (bUseBakedData) ? BakeGraphData : RuntimeGraphData;
+	const FRelativeBodyFrameData& PairData = (bUseBakedData) ? BakeFrameData : RuntimeFrameData;
+
 	// Reset Frame bone constraints
 	FrameBoneConstraints.Reset();
-	
+
 	// Initialize per-frame node data
-	SetupNodeFrameData(InProcessor, InSourceGlobalPose, TargetPoseOverlay);
+	SetupNodeFrameData(GraphData, InProcessor, InSourceGlobalPose, TargetPoseOverlay);
 	// Initialize (if reset) cross-frame node delta data
-	SetupNodeDeltaData(InSourceGlobalPose);
+	SetupNodeDeltaData(GraphData, InSourceGlobalPose);
 	// Initialize targets (movable nodes)
-	SetupRelativeIKTargets(InProcessor);
+	SetupRelativeIKTargets(GraphData, InProcessor);
 	
 	FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
 	TArray<FIKRigGoal>& IKGoals = GoalContainer.GetGoalArray();
@@ -142,14 +165,23 @@ void FIKRetargetRelativeIKOp::Run(
 	// TODO: Potentially enable/re-write this to solve from prev goal positions
 	// PreupdateTargetOverlayTransforms(TargetPoseOverlay, IKGoals);
 	
+	const double SourceScale = InProcessor.GetSourceScaleFactor();
+	if (!bUseBakedData)
+	{
+		// TODO: Also need runtime setup, such as pin-bounds loaded in here (or update in target pin update above)
+		// Compute runtime closest points for constraint solver
+		ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale);
+	}
+	
 	// Setup context for constraint computations/solver
 	FRelativeConstraintsContext SolverContext = {
 		InSourceGlobalPose,
 		TargetPoseOverlay,
-		AttributeGraphData,
-		AttributeFrameData,
+		GraphData,
+		PairData,
 		NodeTargetContainer,
 		NodeFrameData,
+		EdgeFrameData,
 		NodeDeltaData
 	};
 	
@@ -167,7 +199,6 @@ void FIKRetargetRelativeIKOp::Run(
 	};
 	
 	// Compute retarget local space pairs
-	const double SourceScale = InProcessor.GetSourceScaleFactor();
 	ComputePairConstraints(FrameBoneConstraints, SolverContext, ComputeParams, SourceScale);
 	
 	if (Settings.bApplyImportanceWeighting)
@@ -180,6 +211,9 @@ void FIKRetargetRelativeIKOp::Run(
 		
 		AmplifyConstraintWeights(FrameBoneConstraints, SolverContext, AmpParams);
 	}
+
+	// Apply (user) weights for edge/nodes
+	ApplyEdgeWeights(GraphData);
 	
 	// TODO: Potentially move this back into solver and just compute internally
 	// Setup velocities for solver (prop damping)
@@ -223,7 +257,7 @@ void FIKRetargetRelativeIKOp::Run(
 	BuildSolverPairSpaceDebugInfo(
 		ConstraintSpaces,
 		FrameBoneConstraints,
-		AttributeGraphData,
+		GraphData,
 		NodeFrameData,
 		TargetPoseOverlay);
 	
@@ -239,7 +273,7 @@ void FIKRetargetRelativeIKOp::Run(
 	if (Settings.bEnableIntersectPushOut)
 	{
 		// Apply pushout (stores in pose overlay)
-		IntersectPushOut(TargetPoseOverlay, InProcessor);
+		IntersectPushOut(GraphData, TargetPoseOverlay, InProcessor);
 	}
 	
 	// Update ik goals from pose overlay data (pure copy)
@@ -256,7 +290,7 @@ void FIKRetargetRelativeIKOp::Run(
 	}
 
 #if WITH_EDITOR
-	UpdateDebugInfo(SourceScale, InProcessor, InSourceGlobalPose, TargetPoseOverlay, SolveDeltas, ConstraintSpaces);
+	UpdateDebugInfo(GraphData, SourceScale, InProcessor, InSourceGlobalPose, TargetPoseOverlay, SolveDeltas, ConstraintSpaces);
 #endif
 }
 
@@ -308,6 +342,33 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(
 }
 
 
+void FIKRetargetRelativeIKOp::InitializeBoneChainInfo(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp)
+{
+	CacheBoneChains.Reset();
+	
+	TArray<TPair<FName, const FResolvedBoneChain*>> EffectorChainMap;
+	MakeEndEffectorChainPair(EffectorChainMap, InProcessor, ParentRigOp, ERetargetSourceOrTarget::Target);
+	
+	// TODO: This is a reinit case from parent (need to handle appropriately)
+	for (const TPair<FName, const FResolvedBoneChain*>& ChainPair : EffectorChainMap)
+	{
+		CacheBoneChains.Add(ChainPair.Key, ChainPair.Value);
+	}
+}
+
+void FIKRetargetRelativeIKOp::InitializeSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton)
+{
+	SourceInitPose = InSourceSkeleton.RetargetPoses.FindRetargetPoseByName(InSourceSkeleton.RetargetPoses.CurrentRetargetPoseName);
+	TargetInitPose = InTargetSkeleton.RetargetPoses.FindRetargetPoseByName(InTargetSkeleton.RetargetPoses.CurrentRetargetPoseName);
+	
+	if (!SourceInitPose || !TargetInitPose)
+	{
+		SourceInitPose = nullptr;
+		TargetInitPose = nullptr;
+	}
+}
+
+
 void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Processor)
 {
 	// get skeletons we are copying from/to
@@ -322,7 +383,7 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 	for (int32 SettingId = 0; SettingId < Settings.PinPropBones.Num(); ++SettingId)
 	{
 		const FPinBoneSettings& PinBoneInfo = Settings.PinPropBones[SettingId];
-		FName SourceBoneName = PinBoneInfo.SourceBoneName;
+		FName SourceBoneName = PinBoneInfo.SourceBone.BoneName;
 		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
 		if (SourceBoneName == NAME_None || TargetBoneName == NAME_None)
 		{
@@ -370,6 +431,169 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 	}
 }
 
+void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp)
+{
+	// This is basically irrelevant for runtime
+	// TODO: We do need delta reset functionality based on some runtime thresholds or something
+	RuntimeGraphData.UID = 0;
+	
+	const int32 NumEffectors = Settings.EffectorVolumes.Num();
+	const int32 NumTracking = Settings.TrackingVolumes.Num();
+	
+	// Clear nodes, edges, etc.
+	const int32 GuessNodeNum = NumEffectors + NumTracking;
+	const int32 GuessEdgeNum = NumEffectors*NumEffectors + NumEffectors*NumTracking;
+	
+	// Convenience accessors for nodes/edges/edgenodes subarrays
+	TArray<FRelativeBodyNodeData>& RelNodes = RuntimeGraphData.Nodes;
+	TArray<FRelativeBodyPairData>& RelEdges = RuntimeGraphData.Edges;
+	TArray<FRelativeBodyEdgeNodeData>& RelEdgeNodes = RuntimeGraphData.EdgeNodes;
+	
+	RelNodes.Reset(GuessNodeNum);
+	RelEdges.Reset(GuessEdgeNum);
+	RelEdgeNodes.Reset(2*GuessEdgeNum);
+	
+	// Frame/edgenodes are always the same size, so reset that too
+	RuntimeFrameData.LocalPairPts.Reset(2*GuessEdgeNum);
+	
+	const FRetargetSkeleton& SourceSkeleton = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
+	
+	TArray<TPair<FName, const FResolvedBoneChain*>> SourceEffectorChainMap;
+	MakeEndEffectorChainPair(SourceEffectorChainMap, Processor, ParentRigOp, ERetargetSourceOrTarget::Source);
+	
+	// Add all tracking (non-moving relative to animation volumes)
+	for (const FRelativeBodyVolumeEntry& TrackingVolume : Settings.TrackingVolumes)
+	{
+		// const FVector S = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(TrackingVolume.SourceVolume);
+		// const FVector T = FRelativeBodyVolumeHelpers::GetVolumeTranslation(TrackingVolume.SourceVolume);
+		// const FQuat R = FRelativeBodyVolumeHelpers::GetVolumeRotation(TrackingVolume.SourceVolume);
+		// // NOTE: This isn't usable directly in composition (see FBodyTransform and helpers for details)
+		// const FTransform VolumeOffset(R, T, S);
+		RelNodes.Add({
+			TrackingVolume.SourceBone.BoneName,
+			FTransform::Identity,
+			true,
+			false,
+			false
+		});
+	}
+	
+	// TODO: Make bone settings target-oriented and get generalized mapping/detail panels in
+	// Add all effectors (moveable target nodes)
+	// NOTE: In order to keep topology consistent w/ settings we always add a node regardless of whether it'll actually be a target
+	for (const FRelativeBodyVolumeEntry& Effector : Settings.EffectorVolumes)
+	{
+		const FName SourceBoneName = Effector.SourceBone.BoneName;
+		const bool bIsAttach = Settings.PinPropBones.ContainsByPredicate([SourceBoneName](const FPinBoneSettings& Pin){return (SourceBoneName == Pin.SourceBone.BoneName);});
+		const bool bIsGoal = SourceEffectorChainMap.ContainsByPredicate([SourceBoneName](const TPair<FName,const FResolvedBoneChain*>& MapEntry){return (MapEntry.Key == SourceBoneName);});
+
+		RelNodes.Add({
+			Effector.SourceBone.BoneName,
+				FTransform::Identity,
+				!bIsAttach && !bIsGoal,
+				bIsAttach,
+			false
+		});
+	}
+	
+	auto AddRelEdge = [&RelEdges, &RelEdgeNodes](int32 NodeAIdx, int32 NodeBIdx)
+		{
+			ensure(NodeAIdx < 128 && NodeBIdx < 128);
+			RelEdgeNodes.Add({static_cast<int8>(NodeAIdx), false});
+			RelEdgeNodes.Add({static_cast<int8>(NodeBIdx), false});
+			RelEdges.Add({ERelativeBodyNodeConstraintType::Full, FVector3f::ZeroVector});
+		};
+	
+	// Make valid edges
+	for (int32 EffectorIdx=0; EffectorIdx < NumEffectors; ++EffectorIdx)
+	{
+		int32 NodeIdxA = EffectorIdx + NumTracking;
+		
+		// Skip if this effector isn't actually an attach/goal bone (for whatever reason)
+		if (RelNodes[NodeIdxA].bForceFixed)
+		{
+			continue;
+		}
+		
+		const FName SourceBoneName = RelNodes[NodeIdxA].BoneName;
+		const TPair<FName,const FResolvedBoneChain*>* ChainPair = SourceEffectorChainMap.FindByPredicate(
+			[SourceBoneName](const TPair<FName,const FResolvedBoneChain*>& MapEntry){return (MapEntry.Key == SourceBoneName);});
+		const FResolvedBoneChain* ResolvedChain = (ChainPair) ? ChainPair->Value : nullptr;
+		
+		for (int32 TrackingIdx=0; TrackingIdx < NumTracking; ++TrackingIdx)
+		{
+			int32 NodeIdxB = TrackingIdx;
+			// Skip edges for tracking bones we can't find in skel, or if they are on the end effectors chain
+			FName TrackingBoneName = RelNodes[NodeIdxB].BoneName;
+			int32 TrackingBoneIdx = SourceSkeleton.FindBoneIndexByName(TrackingBoneName);
+			if (TrackingBoneIdx == INDEX_NONE || (ResolvedChain && ResolvedChain->BoneIndices.Contains(TrackingBoneIdx)))
+			{
+				continue;
+			}
+			
+			// TODO: May want to remove this, but currently keeps edgenode order same as (relik has now)
+			if (RelNodes[NodeIdxA].bAttachBone)
+			{
+				AddRelEdge(NodeIdxA, NodeIdxB);
+			}
+			else
+			{
+				AddRelEdge(NodeIdxB, NodeIdxA);
+			}
+		}
+	}
+	
+	// TODO: Should we always add reasonable effector/effector edges?
+	const int32 NumEffectorEdges = Settings.EffectorEffectorEdges.Num();
+	EffectorEdgeToGraphEdge.Init(INDEX_NONE, NumEffectorEdges);
+	for (int32 EffEdgeIdx=0; EffEdgeIdx < NumEffectorEdges; ++EffEdgeIdx)
+	{
+		const FEffectorEffectorEdge& EffectorEdge = Settings.EffectorEffectorEdges[EffEdgeIdx]; 
+		
+		const FName EffA = EffectorEdge.EffectorA;
+		const FName EffB = EffectorEdge.EffectorB;
+		int32 EffectorIdxA = Settings.EffectorVolumes.IndexOfByPredicate([EffA](const FRelativeBodyVolumeEntry& Entry){return (Entry.Label == EffA);});
+		int32 EffectorIdxB = Settings.EffectorVolumes.IndexOfByPredicate([EffB](const FRelativeBodyVolumeEntry& Entry){return (Entry.Label == EffB);});
+		
+		if (EffectorIdxA == INDEX_NONE || EffectorIdxB == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		int32 NodeIdxA = EffectorIdxA + NumTracking;
+		int32 NodeIdxB = EffectorIdxB + NumTracking;
+		
+		// Don't add an edge if neither effector is actually movable
+		if (RelNodes[NodeIdxA].bForceFixed && RelNodes[NodeIdxB].bForceFixed)
+		{
+			continue;
+		}
+		
+		// Index of edge we're about to add
+		EffectorEdgeToGraphEdge[EffEdgeIdx] = RelEdges.Num();
+		AddRelEdge(NodeIdxA, NodeIdxB);
+	}
+}
+
+void FIKRetargetRelativeIKOp::MakeEndEffectorChainPair(TArray<TPair<FName, const FResolvedBoneChain*>>& EffectorChainMap, const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp, ERetargetSourceOrTarget SourceOrTarget)
+{
+	EffectorChainMap.Reset();
+	
+	TArray<FName> RequiredChains = ParentRigOp->GetRequiredTargetChains();
+	const FRetargeterBoneChains& RetargetBoneChains = Processor.GetBoneChains();
+	
+	for (FName Chain : RequiredChains)
+	{
+		const FResolvedBoneChain* BoneChain = RetargetBoneChains.GetResolvedBoneChainByName(Chain, SourceOrTarget, ParentRigOp->Settings.IKRigAsset);
+		if (!BoneChain)
+		{
+			continue;
+		}
+		
+		EffectorChainMap.Emplace(BoneChain->EndBone, BoneChain);
+	}
+}
+
 void FIKRetargetRelativeIKOp::PreupdateTargetPins(
 	FPoseOverlay& OutPoseOverlay,
 	const FIKRetargetProcessor& Processor,
@@ -403,6 +627,28 @@ void FIKRetargetRelativeIKOp::PreupdateTargetPins(
 	}
 }
 
+void FIKRetargetRelativeIKOp::ApplyEdgeWeights(const FRelativeBodyGraphData& GraphData)
+{
+	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
+	{
+		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
+		{
+			continue;
+		}
+		
+		int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
+		
+		const double NodeWeightA = NodeFrameData[NodeIdxA].Weight;
+		const double NodeWeightB = NodeFrameData[NodeIdxB].Weight;
+		const double EdgeWeight = (EdgeFrameData.Num() > 0) ? EdgeFrameData[EdgeIdx].Weight : 1.0;
+		
+		const double WeightMultiplier = EdgeWeight * sqrt(NodeWeightA * NodeWeightB);
+		FrameBoneConstraints[2*EdgeIdx+0].Weight *= WeightMultiplier;
+		FrameBoneConstraints[2*EdgeIdx+1].Weight *= WeightMultiplier;
+	}
+}
+
 // void FIKRetargetRelativeIKOp::PreupdateTargetOverlayTransforms(FPoseOverlay& OutPoseOverlay, TArray<FIKRigGoal>& IKGoals)
 // {
 // 	for (int32 TargetIdx = 0; TargetIdx < NodeTargetContainer.NumTargets(); ++TargetIdx)
@@ -426,28 +672,40 @@ void FIKRetargetRelativeIKOp::PreupdateTargetPins(
 // 	}
 // }
 
-void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay)
+const FRelativeBodyVolumeEntry* FIKRetargetRelativeIKOp::GetRuntimeVolumeEntry(int32 NodeIdx) const
+{
+	// Same NodeIdx arithmetic as InitializeRuntimeGraph: tracking-first, then effectors.
+	const int32 EffectorIdx = NodeIdx - Settings.TrackingVolumes.Num();
+	if (!Settings.EffectorVolumes.IsValidIndex(EffectorIdx) && !Settings.TrackingVolumes.IsValidIndex(NodeIdx))
+	{
+		return nullptr;
+	}
+	
+	return (EffectorIdx >= 0) ? &Settings.EffectorVolumes[EffectorIdx] : &Settings.TrackingVolumes[NodeIdx];
+}
+
+void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay)
 {
 	const FRetargetSkeleton& SourceSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Source);
 	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
-	
+
 	// Use last-index + 1 for "Global" bone (currently used for Floor constraints)
 	GlobalIndicatorIndex = FMath::Max(SourceSkel.BoneNames.Num(), TargetSkel.BoneNames.Num());
-	
-	const int32 NumNodes = AttributeGraphData.Nodes.Num();
+
+	const int32 NumNodes = GraphData.Nodes.Num();
 	NodeFrameData.Init({}, NumNodes);
-	
+
 	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
 	// Setup node runtime data
-	for (int32 NodeIdx=0; NodeIdx < AttributeGraphData.Nodes.Num(); ++NodeIdx)
+	for (int32 NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
 		// TODO: More general special (global) bone handling
 		FName TargetBoneName = NAME_None;
-		bool bGlobalBone = AttributeGraphData.Nodes[NodeIdx].BoneName == FName("Floor"); 
+		bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FName("Floor");
 		if (!bGlobalBone)
 		{
 			// Standard bone/mapping handling (get indices in source/target skel)
-			FName SourceBoneName = AttributeGraphData.Nodes[NodeIdx].BoneName;
+			FName SourceBoneName = GraphData.Nodes[NodeIdx].BoneName;
 			int32 SourceBoneIdx = SourceSkel.FindBoneIndexByName(SourceBoneName);
 			if (SourceBoneIdx == INDEX_NONE)
 			{
@@ -478,14 +736,42 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FIKRetargetProcessor& Pro
 				NodeFrameData[NodeIdx].TargetDeltaRot = TargetInvRot * SourceRot;
 			}
 			
-			// Setup rot/trans/scale for target body (if available)
-			const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(TargetPhysicsAsset, TargetBoneName);
-			if (ShapeElem != nullptr)
+			// Setup rot/trans/scale for source/target body (if available, also weight)
+			if (bUseBakedData)
 			{
-				const FVector S = FRelativeBodyPhysHelpers::GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
-				const FVector T = FRelativeBodyPhysHelpers::GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
-				const FQuat R = FRelativeBodyPhysHelpers::GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
-				NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(R, T, S);
+				NodeFrameData[NodeIdx].SourceOffsetTfm = GraphData.Nodes[NodeIdx].LocalOffsetTfm;
+				
+				const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(TargetPhysicsAsset, TargetBoneName);
+				if (ShapeElem != nullptr)
+				{
+					const FVector S = FRelativeBodyPhysHelpers::GetBodyOrientedScale(TargetPhysicsAsset, TargetBoneName);
+					const FVector T = FRelativeBodyPhysHelpers::GetBodyTranslation(TargetPhysicsAsset, TargetBoneName);
+					const FQuat R = FRelativeBodyPhysHelpers::GetBodyRotation(TargetPhysicsAsset, TargetBoneName);
+					NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(R, T, S);
+				}
+			}
+			else
+			{
+				// TODO: Potentially just make different setup for runtime graph nodes
+				const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx);
+				if (!ensure(EntryPtr != nullptr))
+				{
+					continue;
+				}
+				
+				// Set up here so we don't need to redo this later
+				const FVector Ss = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(EntryPtr->SourceVolume);
+				const FVector Ts = FRelativeBodyVolumeHelpers::GetVolumeTranslation(EntryPtr->SourceVolume);
+				const FQuat Rs = FRelativeBodyVolumeHelpers::GetVolumeRotation(EntryPtr->SourceVolume);
+				NodeFrameData[NodeIdx].SourceOffsetTfm = FTransform(Rs, Ts, Ss);
+
+				const FVector St = FRelativeBodyVolumeHelpers::GetVolumeOrientedScale(EntryPtr->TargetVolume);
+				const FVector Tt = FRelativeBodyVolumeHelpers::GetVolumeTranslation(EntryPtr->TargetVolume);
+				const FQuat Rt = FRelativeBodyVolumeHelpers::GetVolumeRotation(EntryPtr->TargetVolume);
+				NodeFrameData[NodeIdx].TargetOffsetTfm = FTransform(Rt, Tt, St);
+				
+				// Also set pull weight over if we're looking at runtime data
+				NodeFrameData[NodeIdx].Weight = EntryPtr->Weight; 
 			}
 		}
 		else
@@ -496,10 +782,10 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FIKRetargetProcessor& Pro
 		}
 		
 		// Use source transforms for props (not retargeted for now)
-		const bool bAttachBone = AttributeGraphData.Nodes[NodeIdx].bAttachBone;
+		const bool bAttachBone = GraphData.Nodes[NodeIdx].bAttachBone;
 		if (bAttachBone)
 		{
-			NodeFrameData[NodeIdx].TargetOffsetTfm = AttributeGraphData.Nodes[NodeIdx].LocalOffsetTfm;
+			NodeFrameData[NodeIdx].TargetOffsetTfm = NodeFrameData[NodeIdx].SourceOffsetTfm;
 		}
 		NodeFrameData[NodeIdx].bAccumulateDelta = bAttachBone;
 		NodeFrameData[NodeIdx].bIsDamped = bAttachBone && Settings.bSolveWithPropDamping;
@@ -508,17 +794,36 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FIKRetargetProcessor& Pro
 		// TODO: Potentially only set this up for actual IKGoal targets
 		UpdateNodeChainInfo(PoseOverlay, NodeIdx, TargetBoneName);
 	}
+	
+	// TODO: This should probably go in its own setup func
+	// Set up edge weights if we're using runtime graph
+	EdgeFrameData.Reset();
+	if (!bUseBakedData)
+	{
+		EdgeFrameData.Init({}, GraphData.Edges.Num());
+		for (int32 EffEdgeIdx=0; EffEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffEdgeIdx)
+		{
+			// These can be INDEX_NONE in case we didn't link up the effectors for some reason
+			const int32 EdgeIdx = EffectorEdgeToGraphEdge[EffEdgeIdx];
+			if (EdgeIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			
+			EdgeFrameData[EdgeIdx].Weight = Settings.EffectorEffectorEdges[EffEdgeIdx].Weight;
+		}
+	}
 }
 
-void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const TArray<FTransform>& SourcePose)
+void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose)
 {
 	// Initialize/reset delta data if sizes/hash don't match (otherwise we leave it alone to keep delta data stable)
 	// TODO: Technically only need these for targets right now
-	bool bChangedGraphData = GraphUID != AttributeGraphData.UID;
+	bool bChangedGraphData = GraphUID != GraphData.UID;
 	bool bIncompatSize = NodeFrameData.Num() != NodeDeltaData.Num();
 	if (bIncompatSize || bChangedGraphData)
 	{
-		GraphUID = AttributeGraphData.UID;
+		GraphUID = GraphData.UID;
 		NodeDeltaData.SetNumUninitialized(NodeFrameData.Num());
 		for (int32 NodeIdx=0; NodeIdx < NodeFrameData.Num(); ++NodeIdx)
 		{
@@ -543,21 +848,27 @@ void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const TArray<FTransform>& Sourc
 	}
 }
 
-void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(const FIKRetargetProcessor& Processor)
+void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor)
 {
 	const FIKRigGoalContainer& GoalContainer = Processor.GetIKRigGoalContainer();
 	const TArray<FIKRigGoal>& IKGoals = GoalContainer.GetGoalArray();
-	
+
 	const FRetargetSkeleton& TargetSkel = Processor.GetSkeleton(ERetargetSourceOrTarget::Target);
-	
+
 	// TODO: Generalize this as base-setup or specialization for relative ops (pelvis as well)
 	// Setup node targets (Either an IK goal or a pin bone)
 	// TODO: This specifically adds targets sorted by node idx which makes it (theoretically) possible to binsearch targets on node idx (profile)
-	for (int32 NodeIdx=0; NodeIdx < AttributeGraphData.Nodes.Num(); ++NodeIdx)
+	for (int32 NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
 		int32 TargetBoneIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
 		FName TargetBoneName = (TargetSkel.BoneNames.IsValidIndex(TargetBoneIdx)) ? TargetSkel.BoneNames[TargetBoneIdx] : NAME_None;
-		if (TargetBoneName == NAME_None || AttributeGraphData.Nodes[NodeIdx].bForceFixed)
+		if (TargetBoneName == NAME_None || GraphData.Nodes[NodeIdx].bForceFixed)
+		{
+			continue;
+		}
+		
+		// Don't make target if the runtime node-weight is 0 (don't bother w/ lookups either)
+		if (FMath::IsNearlyZero(NodeFrameData[NodeIdx].Weight))
 		{
 			continue;
 		}
@@ -583,12 +894,26 @@ void FIKRetargetRelativeIKOp::SetupRelativeIKTargets(const FIKRetargetProcessor&
 	}
 	
 	// Link targets to actual edges
-	const int32 NumEdgeNodes = AttributeGraphData.EdgeNodes.Num();
+	const int32 NumEdgeNodes = GraphData.EdgeNodes.Num();
 	TArray<FTargetEffectPair> EffectPairs;
 	EffectPairs.Reserve(NumEdgeNodes);
 	for (int32 EdgeNodeIdx=0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
 	{
-		int32 NodeIdx = AttributeGraphData.EdgeNodes[EdgeNodeIdx].NodeIndex;
+		int32 NodeIdx = GraphData.EdgeNodes[EdgeNodeIdx].NodeIndex;
+		
+		// Don't add zero-weight nodes to target effects
+		if (FMath::IsNearlyZero(NodeFrameData[NodeIdx].Weight))
+		{
+			continue;
+		}
+		
+		// Don't add zero-weight edges to target effects
+		int32 EdgeIdx = EdgeNodeIdx >> 1;
+		if (EdgeFrameData.Num() > 0 && FMath::IsNearlyZero(EdgeFrameData[EdgeIdx].Weight))
+		{
+			continue;
+		}
+		
 		int32 TargetIdx = NodeTargetContainer.FindTargetIndex(NodeIdx);
 		if (TargetIdx == INDEX_NONE)
 		{
@@ -626,7 +951,7 @@ void FIKRetargetRelativeIKOp::UpdateNodeChainInfo(const FPoseOverlay& OutPoseOve
 }
 
 // Apply single/multibody pushout (pose overlay in/out)
-void FIKRetargetRelativeIKOp::IntersectPushOut(FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor)
+void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor)
 {
 	const UPhysicsAsset* TargetIntersectPhysicsAsset = Settings.IntersectPhysicsAssetOverride;
 	if (TargetIntersectPhysicsAsset == nullptr)
@@ -719,7 +1044,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(FPoseOverlay& OutPoseOverlay, FIK
 				}
 				
 				int32 OtherEdgeNodeIdx = (EdgeNodeIdx ^ 0x01);
-				int32 OtherNodeIdx = AttributeGraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
+				int32 OtherNodeIdx = GraphData.EdgeNodes[OtherEdgeNodeIdx].NodeIndex;
 				int32 OtherTargetIdx = NodeTargetContainer.FindTargetIndex(OtherNodeIdx);
 				
 				if (OtherTargetIdx == INDEX_NONE)
@@ -750,7 +1075,7 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(FPoseOverlay& OutPoseOverlay, FIK
 				
 				int32 TargetCollisionBodyIdx = TargetCollisionIdx[GlueTargetIdx];
 				
-				bool bAttachBone = AttributeGraphData.Nodes[TargetNodeIdx].bAttachBone;
+				bool bAttachBone = GraphData.Nodes[TargetNodeIdx].bAttachBone;
 				
 				FVector TargetBoneLoc = TargetBonePose.GetLocation() + IntersectDelta;
 				FTransform CollisionProxyTfm = FTransform(TargetBonePose.Rotator(), TargetBoneLoc, TargetBonePose.GetScale3D());
@@ -902,6 +1227,105 @@ void FIKRetargetRelativeIKOp::LoadTargetLocations(TArray<FVector>& OutTargetLocs
 	}
 }
 
+void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale)
+{
+	const int32 NumEdges = GraphData.Edges.Num();
+	const int32 NumEdgeNodes = GraphData.EdgeNodes.Num();
+	PairData.LocalPairPts.Init(FVector3f::ZeroVector, NumEdgeNodes);
+
+	// Match ComputePairConstraint bIgnoreSourceScale convention
+	const double ScaledDistThresh = (Settings.bIgnoreSourceScale) ? Settings.DistanceThreshold * SourceScale : Settings.DistanceThreshold;
+	
+	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
+	{
+		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
+		{
+			continue;
+		}
+
+		const int32 NodeIdxA = GraphData.EdgeNodes[2*EdgeIdx+0].NodeIndex;
+		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
+
+		// Early-out on user weight (node/edge) — already resolved earlier this frame in SetupNodeFrameData.
+		const double NodeWeightA = NodeFrameData[NodeIdxA].Weight;
+		const double NodeWeightB = NodeFrameData[NodeIdxB].Weight;
+		const double EdgeWeight = (EdgeFrameData.Num() > 0) ? EdgeFrameData[EdgeIdx].Weight : 1.0;
+		if (FMath::IsNearlyZero(NodeWeightA) || FMath::IsNearlyZero(NodeWeightB) || FMath::IsNearlyZero(EdgeWeight))
+		{
+			continue;
+		}
+		
+		// Graph data protocol requires floor node always be B-side 
+		bool bIsFloorConstraint = (GraphData.Nodes[NodeIdxB].BoneName == FName("Floor"));
+		// TODO: Actually compute floor constraint points
+		if (bIsFloorConstraint)
+		{
+			continue;
+		}
+
+		const int32 SourceBoneIdxA = NodeFrameData[NodeIdxA].SourceSkelIndex;
+		const int32 SourceBoneIdxB = NodeFrameData[NodeIdxB].SourceSkelIndex;
+		if (SourceBoneIdxA == INDEX_NONE || SourceBoneIdxB == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const FTransform& SourceBoneTfmA = SourcePose[SourceBoneIdxA];
+		const FTransform& SourceBoneTfmB = SourcePose[SourceBoneIdxB];
+
+		const FRelativeBodyVolumeEntry* VolPtrA = GetRuntimeVolumeEntry(NodeIdxA);
+		const FRelativeBodyVolumeEntry* VolPtrB = GetRuntimeVolumeEntry(NodeIdxB);
+		if (!VolPtrA || !VolPtrB)
+		{
+			continue;
+		}
+		
+		const FRelativeBodyVolumeShape& VolShapeA = VolPtrA->SourceVolume;
+		const FRelativeBodyVolumeShape& VolShapeB = VolPtrB->SourceVolume;
+
+		// Reject based on max spheres/threshold dist
+		// TODO: Verify how useful this actually is in profiling
+		const FVector CenterA = SourceBoneTfmA.TransformPosition(VolShapeA.Offset * SourceScale);
+		const FVector CenterB = SourceBoneTfmB.TransformPosition(VolShapeB.Offset * SourceScale);
+		const double MaxReachA = VolShapeA.Radius.GetMax() * SourceScale;
+		const double MaxReachB = VolShapeB.Radius.GetMax() * SourceScale;
+		const double CenterDistSq = FVector::DistSquared(CenterA, CenterB);
+		const double RadThresh = ScaledDistThresh + MaxReachA + MaxReachB;
+		if (CenterDistSq > RadThresh*RadThresh)
+		{
+			continue;
+		}
+
+		// Volume query needs shape data scaled to match the already-source-scaled bone positions — scaling
+		// the shape (rather than the bone transform) is what correctly generalizes to fixed/non-animated
+		// nodes like Floor, which never went through the engine's source-scale-with-pivot pass at all.
+		const FRelativeBodyVolumeShape ScaledShapeA{
+			VolShapeA.ShapeType,
+			VolShapeA.Offset*SourceScale,
+			VolShapeA.Rotation,
+			VolShapeA.Radius*SourceScale
+		};
+		FRelativeBodyVolumeShape ScaledShapeB{
+			VolShapeB.ShapeType,
+			VolShapeB.Offset*SourceScale,
+			VolShapeB.Rotation,
+			VolShapeB.Radius*SourceScale
+		};
+
+		FVector SurfaceA, SurfaceB, Direction;
+		FRelativeBodyVolumeHelpers::ComputeVolumeSurfacePoints(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
+
+		// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
+		// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.
+		FRelativeBodyTransform BodyTfmA, BodyTfmB;
+		ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
+		ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
+
+		PairData.LocalPairPts[2*EdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
+		PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, SurfaceB));
+	}
+}
+
 // Update IK goal targets from pose overlay
 void FIKRetargetRelativeIKOp::UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay)
 {
@@ -939,7 +1363,7 @@ FName FIKRetargetRelativeIKOp::ApplyBodyMap(FName BodyName) const
 
 void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyCache()
 {
-	LoadAttribsFromNotifyData(AttributeGraphData, AttributeFrameData, CacheNotifyData,
+	LoadAttribsFromNotifyData(BakeGraphData, BakeFrameData, CacheNotifyData,
 		Settings.AdaptiveTemporalSmoothing, Settings.TemporalSmoothingRadius);
 }
 
@@ -975,39 +1399,6 @@ FVector FIKRetargetRelativeIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, c
 	}
 
 	return BoneTfm.GetLocation();
-}
-
-void FIKRetargetRelativeIKOp::InitializeBoneChainInfo(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp)
-{
-	CacheBoneChains.Reset();
-
-	// TODO: This is a reinit case from parent (need to handle appropriately)
-	// Cache resolved chains in target map by goal bone
-	TArray<FName> RequiredChains = ParentRigOp->GetRequiredTargetChains();
-	const FRetargeterBoneChains& RetargetBoneChains = InProcessor.GetBoneChains();
-	
-	for (FName Chain : RequiredChains)
-	{
-		const FResolvedBoneChain* BoneChain = RetargetBoneChains.GetResolvedBoneChainByName(Chain, ERetargetSourceOrTarget::Target, ParentRigOp->Settings.IKRigAsset);
-		if (!BoneChain)
-		{
-			continue;
-		}
-
-		CacheBoneChains.Emplace(BoneChain->EndBone, BoneChain);
-	}
-}
-
-void FIKRetargetRelativeIKOp::InitializeSkelInfo(const FRetargetSkeleton& InSourceSkeleton, const FTargetSkeleton& InTargetSkeleton)
-{
-	SourceInitPose = InSourceSkeleton.RetargetPoses.FindRetargetPoseByName(InSourceSkeleton.RetargetPoses.CurrentRetargetPoseName);
-	TargetInitPose = InTargetSkeleton.RetargetPoses.FindRetargetPoseByName(InTargetSkeleton.RetargetPoses.CurrentRetargetPoseName);
-	
-	if (!SourceInitPose || !TargetInitPose)
-	{
-		SourceInitPose = nullptr;
-		TargetInitPose = nullptr;
-	}
 }
 
 
@@ -1088,12 +1479,11 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	
 	if (Settings.bDebugDrawPhysicsBodies)
 	{
-		if (Settings.TargetPhysicsAssetOverride)
-		{
-			// TODO: if only bake source transforms instead of PA, this source draw is meaningless
-			DebugDrawBodies(InPDI, InSourceTransform, 1.0, Settings.TargetPhysicsAssetOverride, DebugDrawInfo.SourceBodyInfo, true);
-			DebugDrawBodies(InPDI, InComponentTransform, InComponentScale, Settings.TargetPhysicsAssetOverride, DebugDrawInfo.TargetBodyInfo, false);
-		}
+		// Baked mode has no real source-side geometry — SourceBodyInfo's shape/draw is a proportional
+		// placeholder borrowed from the target body (see DebugDrawBodies). Runtime mode draws real
+		// SourceVolume/TargetVolume shapes on both sides.
+		DebugDrawBodies(InPDI, InSourceTransform, 1.0, DebugDrawInfo.SourceBodyInfo, true);
+		DebugDrawBodies(InPDI, InComponentTransform, InComponentScale, DebugDrawInfo.TargetBodyInfo, false);
 	}
 	
 	if (Settings.bDebugDrawBodyTransforms)
@@ -1115,81 +1505,153 @@ void FIKRetargetRelativeIKOp::DebugDraw(
 	}
 }
 
-void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, UPhysicsAsset* PhysAsset, const TArray<FDebugDrawBodyInfo>& PhysBodies, bool TargetPAForSource) const
+void FIKRetargetRelativeIKOp::DebugDrawBodies(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyInfo>& Bodies, bool bSourceSideDraw) const
 {
-	for (const FDebugDrawBodyInfo& BodyInfo : PhysBodies)
+	for (const FDebugDrawBodyInfo& BodyInfo : Bodies)
 	{
-		FName TargetBodyName = TargetPAForSource? ApplyBodyMap(BodyInfo.BodyName) : BodyInfo.BodyName;
-		const FKShapeElem* ShapeElem = FRelativeBodyPhysHelpers::FindBodyShape(PhysAsset, TargetBodyName);
-		if (!ShapeElem)
-		{
-			continue;
-		}
-		
-		FTransform CompTfm = BodyInfo.BoneTfm * BaseTransform;
-		if (TargetPAForSource)
-		{
-			FTransform TargetShapeTfm = ShapeElem->GetTransform();
-			FTransform SourceShapeTfm = BodyInfo.RetargetTfm;
-			SourceShapeTfm.RemoveScaling();
-			
-			FVector PhysScale = FRelativeBodyPhysHelpers::CalcReferenceShapeScale3D(ShapeElem);
-			CompTfm = TargetShapeTfm.Inverse() * SourceShapeTfm * CompTfm;
-			CompTfm.SetScale3D(BodyInfo.RetargetTfm.GetScale3D() / PhysScale);
-		}
+		// "Target domain" membership is always keyed by the target-side bone name
+		const FName DomainCheckName = bSourceSideDraw ? ApplyBodyMap(BodyInfo.BodyName) : BodyInfo.BodyName;
 
-		// Draw physics body
-		if (DebugDrawInfo.TargetDomainBones.Contains(TargetBodyName))
-		{
-			DebugDrawPhysBody(InPDI, CompTfm, Scale * BodyInfo.Scale, ShapeElem, FLinearColor::Black);
-		}
-		else
-		{
-			DebugDrawPhysBody(InPDI, CompTfm, Scale * BodyInfo.Scale, ShapeElem, FLinearColor::Gray);
-		}
+		FTransform RetargetNoScale = BodyInfo.RetargetTfm;
+		RetargetNoScale.RemoveScaling();
+		FTransform CompTfm = RetargetNoScale * BodyInfo.BoneTfm * BaseTransform;
+
+		const FLinearColor Color = DebugDrawInfo.TargetDomainBones.Contains(DomainCheckName) ? FLinearColor::Black : FLinearColor::Gray;
+		DrawDebugVolumeBody(InPDI, CompTfm, Scale * BodyInfo.Scale, BodyInfo.Shape, Color);
 	}
 }
 
-void FIKRetargetRelativeIKOp::DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const
+void FIKRetargetRelativeIKOp::DrawDebugVolumeBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, const FVector& Scale, const FRelativeBodyVolumeShape& Shape, const FLinearColor& Color) const
 {
-	FVector AbsBodyScale = (ParentTransform.GetScale3D() * Scale).GetAbs();
+	const FVector AbsBodyScale = (ParentTransform.GetScale3D() * Scale).GetAbs();
 	FTransform ParentTransformNoScale(ParentTransform);
 	ParentTransformNoScale.RemoveScaling();
-	FTransform BodyFrame = ShapeElem->GetTransform() * ParentTransformNoScale;
-
-	const FVector Translation = BodyFrame.GetLocation();
-	const FVector UnitXAxis = BodyFrame.GetUnitAxis( EAxis::X );
-	const FVector UnitYAxis = BodyFrame.GetUnitAxis( EAxis::Y );
-	const FVector UnitZAxis = BodyFrame.GetUnitAxis( EAxis::Z );
-
 	
-	switch (ShapeElem->GetShapeType())
+	const FTransform BodyFrame = FTransform(Shape.Rotation, Shape.Offset) * ParentTransformNoScale;
+	DrawOrientedVolume(InPDI, AbsBodyScale, BodyFrame, Shape, Color, SDPG_Foreground, 0.0f);
+}
+
+void FIKRetargetRelativeIKOp::DrawOrientedVolume(
+	FPrimitiveDrawInterface* InPDI,
+	const FVector& BodyScale,
+	const FTransform& BodyFrame,
+	const FRelativeBodyVolumeShape& Shape,
+	const FLinearColor& InColor,
+	uint8 InDepthPriority,
+	float InThickness)
+{
+	const FVector Center = BodyFrame.GetLocation();
+	const FVector UnitX = BodyFrame.GetUnitAxis(EAxis::X);
+	const FVector UnitY = BodyFrame.GetUnitAxis(EAxis::Y);
+	const FVector UnitZ = BodyFrame.GetUnitAxis(EAxis::Z);
+
+	const FVector HalfExtents = Shape.Radius * BodyScale;
+	
+	constexpr int32 NumSegments = 32;
+	constexpr double AngleStep = 2.0 * PI / NumSegments;
+	constexpr int32 HalfSegments = NumSegments / 2;
+	constexpr double HalfAngleStep = PI / HalfSegments;
+
+	// Draws a full elliptic ring centered at RingCenter in the plane spanned by A and B
+	auto DrawEllipseRingAt = [&](const FVector& RingCenter, const FVector& InA, double InRadiusA, const FVector& InB, double InRadiusB)
 	{
-	case EAggCollisionShape::Box:
+		FVector Prev = RingCenter + InA * InRadiusA;
+		for (int32 i = 1; i <= NumSegments; ++i)
 		{
-			const FKBoxElem* BoxElem = static_cast<const FKBoxElem*>(ShapeElem);
-			const FVector Extent = 0.5 * FVector(BoxElem->X, BoxElem->Y, BoxElem->Z) * AbsBodyScale;
-			DrawOrientedWireBox(InPDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis, Extent, Color, SDPG_Foreground);
-			return;
+			const double Angle = i * AngleStep;
+			const FVector Curr = RingCenter + InA * (InRadiusA * FMath::Cos(Angle)) + InB * (InRadiusB * FMath::Sin(Angle));
+			InPDI->DrawLine(Prev, Curr, InColor, InDepthPriority, InThickness);
+			Prev = Curr;
 		}
-	case EAggCollisionShape::Sphyl:
+	};
+
+	// Draws a half-ring (hemisphere profile) from 0 to PI in the plane of AxisAlong × AxisLateral
+	// AxisAlong points outward (away from center), AxisLateral is perpendicular
+	auto DrawHalfRing = [&](const FVector& ArcCenter, const FVector& AxisAlong, const FVector& AxisLateral, double Radius)
+	{
+		FVector Prev = ArcCenter + AxisLateral * Radius;
+		for (int32 i = 1; i <= HalfSegments; ++i)
 		{
-			const FKSphylElem* CapsuleElem = static_cast<const FKSphylElem*>(ShapeElem);
-			const double Radius =CapsuleElem->GetScaledRadius(AbsBodyScale);
-			const double HalfHeight = CapsuleElem->GetScaledHalfLength(AbsBodyScale);
-			DrawWireCapsule(InPDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis, Color,
-						Radius, HalfHeight,25, SDPG_Foreground, 0, 1.0);
-			return;
+			const double Angle = i * HalfAngleStep;
+			const FVector Curr = ArcCenter + AxisLateral * (Radius * FMath::Cos(Angle)) + AxisAlong * (Radius * FMath::Sin(Angle));
+			InPDI->DrawLine(Prev, Curr, InColor, InDepthPriority, InThickness);
+			Prev = Curr;
 		}
-	case EAggCollisionShape::Sphere:
+	};
+
+	// 4 connecting lines between two cap centers at ±AxisX*Radius, ±AxisY*Radius
+	auto DrawConnectingLines = [&](const FVector& CapA, const FVector& CapB, const FVector& AxisX, const FVector AxisY, double Radius)
+	{
+		const FVector Offsets[4] = {
+			AxisX * Radius,
+			-AxisX * Radius,
+			AxisY * Radius,
+			-AxisY * Radius,
+		};
+		for (const FVector& Off : Offsets)
 		{
-			const FKSphereElem* SphereElem = static_cast<const FKSphereElem*>(ShapeElem);
-			const double Radius = SphereElem->Radius * AbsBodyScale.GetMin();
-			DrawWireSphere(InPDI, Translation, Color, Radius, 25, SDPG_Foreground);
-			return;
+			InPDI->DrawLine(CapA + Off, CapB + Off, InColor, InDepthPriority, InThickness);
 		}
-	default:
-		return;
+	};
+
+	// Half-ellipse arc: draws from -InA*RadiusA through +InB*RadiusB to +InA*RadiusA (the dome profile)
+	auto DrawHalfEllipseRing = [&](const FVector& ArcCenter, const FVector& InA, double InRadiusA,
+		const FVector& InB, double InRadiusB)
+	{
+		FVector Prev = ArcCenter - InA * InRadiusA; // start at -A (equator edge)
+		for (int32 i = 1; i <= HalfSegments; ++i)
+		{
+			const double Angle = -PI * 0.5 + i * HalfAngleStep; // -PI/2 to +PI/2
+			const FVector Curr = ArcCenter + InA * (InRadiusA * FMath::Sin(Angle)) + InB * (InRadiusB * FMath::Cos(Angle));
+			InPDI->DrawLine(Prev, Curr, InColor, InDepthPriority, InThickness);
+			Prev = Curr;
+		}
+	};
+
+	const ERelativeBodyVolumeShapeType ShapeType = Shape.ShapeType;
+	if (ShapeType == ERelativeBodyVolumeShapeType::HalfEllipsoid)
+	{
+		// Full equator ring (flat face outline) in XY plane
+		DrawEllipseRingAt(Center, UnitX, HalfExtents.X, UnitY, HalfExtents.Y);
+		// Dome half-arcs in XZ and YZ planes (dome faces +Z)
+		DrawHalfEllipseRing(Center, UnitX, HalfExtents.X, UnitZ, HalfExtents.Z);
+		DrawHalfEllipseRing(Center, UnitY, HalfExtents.Y, UnitZ, HalfExtents.Z);
+	}
+	else if (ShapeType == ERelativeBodyVolumeShapeType::Ellipsoid)
+	{
+		DrawEllipseRingAt(Center, UnitX, HalfExtents.X, UnitY, HalfExtents.Y);
+		DrawEllipseRingAt(Center, UnitX, HalfExtents.X, UnitZ, HalfExtents.Z);
+		DrawEllipseRingAt(Center, UnitY, HalfExtents.Y, UnitZ, HalfExtents.Z);
+	}
+	else if (ShapeType == ERelativeBodyVolumeShapeType::Capsule)
+	{
+		const double HalfLen = HalfExtents.Z;
+		const double Radius = HalfExtents.X;
+		const FVector CapA = Center + UnitZ * HalfLen;   // +Z cap
+		const FVector CapB = Center - UnitZ * HalfLen;   // -Z cap
+
+		// Circles at each cap
+		DrawEllipseRingAt(CapA, UnitX, Radius, UnitY, Radius);
+		DrawEllipseRingAt(CapB, UnitX, Radius, UnitY, Radius);
+		// Connecting lines
+		DrawConnectingLines(CapA, CapB, UnitX, UnitY, Radius);
+		// Hemisphere arcs at +Z cap (outward = +Z)
+		DrawHalfRing(CapA, UnitZ, UnitX, Radius);
+		DrawHalfRing(CapA, UnitZ, UnitY, Radius);
+		// Hemisphere arcs at -Z cap (outward = -Z)
+		DrawHalfRing(CapB, -UnitZ, UnitX, Radius);
+		DrawHalfRing(CapB, -UnitZ, UnitY, Radius);
+	}
+	else if (ShapeType == ERelativeBodyVolumeShapeType::Sphere)
+	{
+		const double Radius = FMath::Max3(HalfExtents.X, HalfExtents.Y, HalfExtents.Z);
+		DrawEllipseRingAt(Center, UnitX, Radius, UnitY, Radius);
+		DrawEllipseRingAt(Center, UnitX, Radius, UnitZ, Radius);
+		DrawEllipseRingAt(Center, UnitY, Radius, UnitZ, Radius);
+	}
+	else // Box (default)
+	{
+		DrawOrientedWireBox(InPDI, Center, UnitX, UnitY, UnitZ,HalfExtents, InColor, InDepthPriority, InThickness);
 	}
 }
 
@@ -1215,7 +1677,16 @@ void FIKRetargetRelativeIKOp::DebugDrawBodyCoords(FPrimitiveDrawInterface* InPDI
 	}
 }
 
+void RetargetVolumeTargetSourceTfm(FTransform& OutRetargetTfm, FVector& OutRetargetScale, FTransform SourceTfm, FTransform TargetTfm)
+{
+	OutRetargetScale = SourceTfm.GetScale3D() / TargetTfm.GetScale3D();
+	SourceTfm.RemoveScaling();
+	TargetTfm.RemoveScaling();
+	OutRetargetTfm = TargetTfm.Inverse() * SourceTfm;
+}
+
 void FIKRetargetRelativeIKOp::UpdateDebugInfo(
+	const FRelativeBodyGraphData& GraphData,
 	double SourceScale,
 	const FIKRetargetProcessor& Processor,
 	const TArray<FTransform>& SourcePose,
@@ -1250,25 +1721,25 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 		DebugDrawInfo.SourcePairVerts,
 		DebugDrawInfo.TargetPairVerts,
 		FrameBoneConstraints,
-		AttributeGraphData,
+		GraphData,
 		NodeFrameData,
 		SourcePose,
 		OutPoseOverlay,
 		Settings.DebugFullRetargetPairBones);
-	
-	DebugDrawInfo.TargetDomainBones.Reset(AttributeGraphData.Nodes.Num());
-	for (int NodeIdx=0; NodeIdx < AttributeGraphData.Nodes.Num(); ++NodeIdx)
+
+	DebugDrawInfo.TargetDomainBones.Reset(GraphData.Nodes.Num());
+	for (int NodeIdx=0; NodeIdx < GraphData.Nodes.Num(); ++NodeIdx)
 	{
-		if(NodeFrameData[NodeIdx].bIsFixed && !AttributeGraphData.Nodes[NodeIdx].bAttachBone)
+		if(NodeFrameData[NodeIdx].bIsFixed && !GraphData.Nodes[NodeIdx].bAttachBone)
 		{
-			FName DomainBody = ApplyBodyMap(AttributeGraphData.Nodes[NodeIdx].BoneName);
+			FName DomainBody = ApplyBodyMap(GraphData.Nodes[NodeIdx].BoneName);
 			DebugDrawInfo.TargetDomainBones.AddUnique(DomainBody);
 		}
 	}
 
-	// Cache debug info for source/target bodies
-	DebugDrawInfo.SourceBodyInfo.Reset(AttributeGraphData.Nodes.Num());
-	DebugDrawInfo.TargetBodyInfo.Reset(AttributeGraphData.Nodes.Num());
+	// Debug body volume (source/target) info
+	DebugDrawInfo.SourceBodyInfo.Reset(GraphData.Nodes.Num());
+	DebugDrawInfo.TargetBodyInfo.Reset(GraphData.Nodes.Num());
 	for (int NodeIdx = 0; NodeIdx < NodeFrameData.Num(); ++NodeIdx)
 	{
 		int SourceBoneIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
@@ -1277,33 +1748,71 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 		if (SourceSkel.BoneNames.IsValidIndex(SourceBoneIdx))
 		{
 			FName SourceBone = SourceSkel.BoneNames[SourceBoneIdx];
-			const FTransform& OffsetTfm = AttributeGraphData.Nodes[NodeIdx].LocalOffsetTfm;
-			// Need to apply source-scale to bodies since it's directly applied to translations only in source pose
-			FTransform SourceScaleTfm{FQuat::Identity, FVector::ZeroVector, FVector(SourceScale)};
-			DebugDrawInfo.SourceBodyInfo.Emplace(SourceBone, SourceScale, SourceScaleTfm*SourcePose[SourceBoneIdx], OffsetTfm);
+			FName TargetBone = ApplyBodyMap(SourceBone);
+			
+			const FTransform& SourceTfm = NodeFrameData[NodeIdx].SourceOffsetTfm;
+			const FTransform& TargetTfm = NodeFrameData[NodeIdx].TargetOffsetTfm;
+			FRelativeBodyVolumeShape SourceShape;
+			
+			bool bResolvedShape = true;
+			FVector RetargetScale = FVector::OneVector; 
+			FTransform RetargetTfm = FTransform::Identity;
+			if (bUseBakedData)
+			{
+				// Pull shape from phys asset
+				RetargetVolumeTargetSourceTfm(RetargetTfm, RetargetScale, SourceTfm, TargetTfm);
+				RetargetTfm.ScaleTranslation(SourceScale);
+				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(SourceShape, Settings.TargetPhysicsAssetOverride, TargetBone, 0);
+			}
+			else if (const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx))
+			{
+				SourceShape = EntryPtr->SourceVolume;
+			}
+
+			if (bResolvedShape)
+			{
+				// Need to apply source-scale to bodies since it's directly applied to translations only in source pose
+				DebugDrawInfo.SourceBodyInfo.Emplace(SourceBone, SourceScale*RetargetScale, SourcePose[SourceBoneIdx], RetargetTfm, SourceShape);
+			}
 		}
-		
+
 		if (TargetSkel.BoneNames.IsValidIndex(TargetBoneIdx))
 		{
 			FName TargetBone = TargetSkel.BoneNames[TargetBoneIdx];
 			const FTransform& TargetTfm = (Settings.bDryRun) ? OutPoseOverlay.GetBasePose()[TargetBoneIdx] : OutPoseOverlay[TargetBoneIdx];
-			DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, 1.0, TargetTfm, FTransform::Identity);
+			FRelativeBodyVolumeShape TargetShape;
+			
+			bool bResolvedShape = true;
+			if (bUseBakedData)
+			{
+				bResolvedShape = FRelativeBodyVolumeHelpers::BuildShapeFromPhysBody(TargetShape, Settings.TargetPhysicsAssetOverride, TargetBone, 0);
+			}
+			else if (const FRelativeBodyVolumeEntry* EntryPtr = GetRuntimeVolumeEntry(NodeIdx))
+			{
+				TargetShape = EntryPtr->TargetVolume;
+			}
+
+			if (bResolvedShape)
+			{
+				DebugDrawInfo.TargetBodyInfo.Emplace(TargetBone, FVector::OneVector, TargetTfm, FTransform::Identity, TargetShape);
+			}
 		}
 	}
 
-	DebugDrawInfo.SourceTfmInfo.Reset(AttributeGraphData.Nodes.Num());
-	DebugDrawInfo.TargetTfmInfo.Reset(AttributeGraphData.Nodes.Num());
+	// Debug transform (source/target) info
+	DebugDrawInfo.SourceTfmInfo.Reset(GraphData.Nodes.Num());
+	DebugDrawInfo.TargetTfmInfo.Reset(GraphData.Nodes.Num());
 	for (int NodeIdx = 0; NodeIdx < NodeFrameData.Num(); ++NodeIdx)
 	{
 		int SourceBoneIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
 		int TargetBoneIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
-		
+
 		if (SourceSkel.BoneNames.IsValidIndex(SourceBoneIdx))
 		{
 			FRelativeBodyTransform SourceFullTfm;
-			const FRelativeBodyNodeData& SourceNode = AttributeGraphData.Nodes[NodeIdx]; 
-			FTransform SourceBodyRot(SourceNode.LocalOffsetTfm.GetRotation());
-			ComputeBodyTransform(SourceFullTfm, SourceNode.LocalOffsetTfm, SourcePose[SourceBoneIdx], FQuat::Identity, SourceScale);
+			const FNodeTargetFrameData& NodeData = NodeFrameData[NodeIdx];
+			FTransform SourceBodyRot(NodeData.SourceOffsetTfm.GetRotation());
+			ComputeBodyTransform(SourceFullTfm, NodeData.SourceOffsetTfm, SourcePose[SourceBoneIdx], FQuat::Identity, SourceScale);
 
 			FVector SourceBodyCenter = ApplyBodyTransform(SourceFullTfm, FVector::ZeroVector);
 			FVector SourceBodyX = ApplyBodyTransform(SourceFullTfm, SourceBodyRot.GetUnitAxis(EAxis::X));
@@ -1316,11 +1825,11 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 		if (TargetSkel.BoneNames.IsValidIndex(TargetBoneIdx))
 		{
 			FRelativeBodyTransform TargetFullTfm;
-			const FRelativeBodyNodeData& SourceNode = AttributeGraphData.Nodes[NodeIdx]; 
-			FTransform SourceBodyRot(SourceNode.LocalOffsetTfm.GetRotation());
+			const FNodeTargetFrameData& NodeData = NodeFrameData[NodeIdx];
+			FTransform SourceBodyRot(NodeData.SourceOffsetTfm.GetRotation());
 			// TODO: Decide whether to show updated (or base) pose
 			const FTransform& BaseTargetTfm = OutPoseOverlay.GetBasePose()[TargetBoneIdx];
-			ComputeBodyTransform(TargetFullTfm, NodeFrameData[NodeIdx].TargetOffsetTfm, BaseTargetTfm, NodeFrameData[NodeIdx].TargetDeltaRot);
+			ComputeBodyTransform(TargetFullTfm, NodeData.TargetOffsetTfm, BaseTargetTfm, NodeFrameData[NodeIdx].TargetDeltaRot);
 
 			FVector TargetBodyCenter = ApplyBodyTransform(TargetFullTfm, FVector::ZeroVector);
 			FVector TargetBodyX = ApplyBodyTransform(TargetFullTfm, SourceBodyRot.GetUnitAxis(EAxis::X));
