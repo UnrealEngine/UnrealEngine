@@ -3,9 +3,11 @@
 using EpicGames.Core;
 using EpicGames.IoStore;
 using EpicGames.Serialization;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using UnrealBuildTool;
 
@@ -380,6 +382,183 @@ namespace AutomationScripts.Oplog
 					file.Rehydrate = rehydrate;
 				});
 			}
+		}
+
+		/// <summary>Home chunk id + accumulated on-disk byte size for one package within a layout.</summary>
+		private readonly record struct PackageAssignment(int HomeChunkId, long TotalSize);
+
+		/// <summary>
+		/// Logs how this (newly produced) layout differs from a <paramref name="reference"/> layout at the
+		/// package→chunk level: the total number of differences (packages that changed chunk, plus new and
+		/// removed packages), the per <c>from→to</c> asset-count and size breakdown, and a per-plugin
+		/// (mount-point) breakdown of what moved and where. Intended for release-over-release comparison of
+		/// two chunk_assignments.json snapshots.
+		/// </summary>
+		/// <param name="reference">The layout to compare against (e.g. the previous release).</param>
+		/// <param name="logger">Destination for the diff report.</param>
+		/// <param name="context">Optional tag (e.g. platform) included in the summary line.</param>
+		public void LogDiffAgainst(ChunkAssignments reference, ILogger logger, string? context = null)
+		{
+			Dictionary<string, PackageAssignment> previous = BuildPackageAssignments(reference.ContainerChunks);
+			Dictionary<string, PackageAssignment> updated  = BuildPackageAssignments(ContainerChunks);
+
+			Dictionary<int, string> chunkNames = BuildChunkNameMap();
+			string ChunkLabel(int id) => chunkNames.TryGetValue(id, out string? name) ? $"{id} ({name})" : id.ToString();
+
+			int moved = 0, added = 0, removed = 0;
+			long movedSize = 0;
+
+			var moves = new Dictionary<(int From, int To), (int Count, long Size)>();
+			var pluginMoves = new Dictionary<string, (int Count, long Size, Dictionary<(int From, int To), int> Transitions)>(StringComparer.OrdinalIgnoreCase);
+
+			foreach (KeyValuePair<string, PackageAssignment> entry in updated)
+			{
+				if (!previous.TryGetValue(entry.Key, out PackageAssignment prior))
+				{
+					added++;
+					continue;
+				}
+				if (prior.HomeChunkId == entry.Value.HomeChunkId)
+				{
+					continue;
+				}
+
+				moved++;
+				movedSize += entry.Value.TotalSize;
+
+				(int From, int To) transition = (prior.HomeChunkId, entry.Value.HomeChunkId);
+				moves.TryGetValue(transition, out (int Count, long Size) aggregate);
+				moves[transition] = (aggregate.Count + 1, aggregate.Size + entry.Value.TotalSize);
+
+				string plugin = ExtractMountPoint(entry.Key);
+				if (!pluginMoves.TryGetValue(plugin, out (int Count, long Size, Dictionary<(int From, int To), int> Transitions) pluginInfo))
+				{
+					pluginInfo = (0, 0, new Dictionary<(int From, int To), int>());
+				}
+				pluginInfo.Transitions.TryGetValue(transition, out int transitionCount);
+				pluginInfo.Transitions[transition] = transitionCount + 1;
+				pluginMoves[plugin] = (pluginInfo.Count + 1, pluginInfo.Size + entry.Value.TotalSize, pluginInfo.Transitions);
+			}
+
+			foreach (string package in previous.Keys)
+			{
+				if (!updated.ContainsKey(package))
+				{
+					removed++;
+				}
+			}
+
+			string suffix = string.IsNullOrEmpty(context) ? string.Empty : $" [{context}]";
+			logger.LogInformation(
+				"ChunkAssignments diff{Suffix}: {Total} differences — {Moved} assets changed chunk ({MovedMiB:F2} MiB), {Added} new assets, {Removed} removed assets.",
+				suffix, moved + added + removed, moved, movedSize / (1024.0 * 1024.0), added, removed);
+
+			if (moved == 0)
+			{
+				return;
+			}
+
+			logger.LogInformation("ChunkAssignments diff — asset moves by chunk (from -> to):");
+			foreach (KeyValuePair<(int From, int To), (int Count, long Size)> move in moves.OrderByDescending(m => m.Value.Size))
+			{
+				logger.LogInformation(
+					"  {From} -> {To}: {Count} assets, {MiB:F2} MiB.",
+					ChunkLabel(move.Key.From), ChunkLabel(move.Key.To), move.Value.Count, move.Value.Size / (1024.0 * 1024.0));
+			}
+
+			logger.LogInformation("ChunkAssignments diff — plugins with moved assets:");
+			foreach (KeyValuePair<string, (int Count, long Size, Dictionary<(int From, int To), int> Transitions)> plugin in pluginMoves.OrderByDescending(p => p.Value.Size))
+			{
+				string transitions = string.Join(", ",
+					plugin.Value.Transitions.OrderByDescending(t => t.Value)
+						.Select(t => $"{ChunkLabel(t.Key.From)}->{ChunkLabel(t.Key.To)} x{t.Value}"));
+				logger.LogInformation(
+					"  plugin '{Plugin}': {Count} assets moved ({MiB:F2} MiB) [{Transitions}].",
+					plugin.Key, plugin.Value.Count, plugin.Value.Size / (1024.0 * 1024.0), transitions);
+			}
+		}
+
+		/// <summary>
+		/// Reduces containers to a package → <see cref="PackageAssignment"/> map: the home chunk (the lowest
+		/// container id holding the package's non-bulk export entry) plus the summed size of every file
+		/// (export + bulk) carrying that package name. On-demand bulk collapses onto its base chunk id (same
+		/// <see cref="ContainerChunk.ContainerChunkId"/>). Non-package entries — names that do not begin with
+		/// <c>/</c>, i.e. loose loc / asset-registry files — are ignored so the diff stays package-centric.
+		/// </summary>
+		private static Dictionary<string, PackageAssignment> BuildPackageAssignments(IEnumerable<ContainerChunk> containers)
+		{
+			var homeChunk = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+			var anyChunk  = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+			var size      = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+			foreach (ContainerChunk container in containers)
+			{
+				foreach (ContainerChunkFile file in container.Files)
+				{
+					string? packageName = file.PackageName;
+					if (string.IsNullOrEmpty(packageName) || packageName[0] != '/')
+					{
+						continue;
+					}
+
+					int id = container.ContainerChunkId;
+					bool isBulk = file.UfsPath != null && file.UfsPath.EndsWith(".ubulk", StringComparison.OrdinalIgnoreCase);
+					if (!isBulk && (!homeChunk.TryGetValue(packageName, out int home) || id < home))
+					{
+						homeChunk[packageName] = id;
+					}
+					if (!anyChunk.TryGetValue(packageName, out int any) || id < any)
+					{
+						anyChunk[packageName] = id;
+					}
+					size.TryGetValue(packageName, out long accumulated);
+					size[packageName] = accumulated + file.Size;
+				}
+			}
+
+			var result = new Dictionary<string, PackageAssignment>(size.Count, StringComparer.OrdinalIgnoreCase);
+			foreach (KeyValuePair<string, long> entry in size)
+			{
+				int chunk = homeChunk.TryGetValue(entry.Key, out int home) ? home : anyChunk[entry.Key];
+				result[entry.Key] = new PackageAssignment(chunk, entry.Value);
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Builds a chunk id → name map from this layout's containers, keeping only meaningful names (a name
+		/// that differs from the default <c>pakchunk&lt;id&gt;</c>), used to label chunk ids in the diff.
+		/// </summary>
+		private Dictionary<int, string> BuildChunkNameMap()
+		{
+			var map = new Dictionary<int, string>();
+			foreach (ContainerChunk container in ContainerChunks)
+			{
+				if (string.IsNullOrEmpty(container.Name) || map.ContainsKey(container.ContainerChunkId))
+				{
+					continue;
+				}
+				if (!string.Equals(container.Name, $"pakchunk{container.ContainerChunkId}", StringComparison.OrdinalIgnoreCase))
+				{
+					map[container.ContainerChunkId] = container.Name!;
+				}
+			}
+			return map;
+		}
+
+		/// <summary>
+		/// Extracts the mount-point (first path segment) from a package name: <c>/Athena/Foo/Bar</c> →
+		/// <c>Athena</c>. Returns the whole trimmed name if it has no interior separator.
+		/// </summary>
+		private static string ExtractMountPoint(string packageName)
+		{
+			ReadOnlySpan<char> span = packageName.AsSpan();
+			if (span.Length > 0 && span[0] == '/')
+			{
+				span = span.Slice(1);
+			}
+			int slash = span.IndexOf('/');
+			return slash < 0 ? span.ToString() : span.Slice(0, slash).ToString();
 		}
 	};
 
