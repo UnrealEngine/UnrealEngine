@@ -412,6 +412,22 @@ struct FGenericPlatformApplicationMisc
 	/** Returns true when the gesture recognizer is enabled. Mirrors UInputSettings::bEnableGestureRecognizer so it can be hotfixed. */
 	static APPLICATIONCORE_API bool IsGestureRecognizerEnabled();
 
+	/**
+	 * Returns true on platforms that install their own OS-level gesture recognizers (iOS, Android).
+	 * When false, a software recognizer can stand in to produce the same native gesture events.
+	 */
+	static bool HasNativeGestureRecognizer()
+	{
+		return false;
+	}
+
+	/**
+	 * When no native recognizer is active and gestures fall back to software, returns true to use the
+	 * legacy software recognizer (FGestureRecognizer / FGestureDetector) instead of the newer
+	 * FSoftwareFallbackGestureRecognizer. Defaults false (use the newer one).
+	 */
+	static APPLICATIONCORE_API bool ShouldUseLegacySoftwareGestureFallback();
+
 protected:
 	static APPLICATIONCORE_API bool CachedPhysicalScreenData;
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy CachedPhysicalScreenAccuracy;
@@ -426,4 +442,5 @@ protected:
 private:
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarEnableNativeGestureRecognition;
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarEnableGestureRecognizer;
+	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarUseLegacySoftwareGestureFallback;
 };

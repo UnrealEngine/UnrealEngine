@@ -86,6 +86,20 @@ bool FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled()
 	return CVarEnableGestureRecognizer.GetValueOnAnyThread();
 }
 
+// Selects the software gesture recognizer used when no native one is active. Runtime-settable; the
+// recognizers are always-present objects, so the choice is just read per tick (nothing installs at startup).
+TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarUseLegacySoftwareGestureFallback(
+	TEXT("Input.UseLegacySoftwareGestureFallback"),
+	false,
+	TEXT("When gestures fall back to software, use the legacy FGestureRecognizer/FGestureDetector instead of the newer FSoftwareFallbackGestureRecognizer."),
+	ECVF_Default
+);
+
+bool FGenericPlatformApplicationMisc::ShouldUseLegacySoftwareGestureFallback()
+{
+	return CVarUseLegacySoftwareGestureFallback.GetValueOnAnyThread();
+}
+
 void FGenericPlatformApplicationMisc::PreInit()
 {
 }

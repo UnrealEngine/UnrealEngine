@@ -1152,6 +1152,7 @@ void FSlateUser::NotifyTouchStarted(const FPointerEvent& TouchEvent)
 	UE_CLOGF(PointerPositionsByIndex.Contains(TouchEvent.GetPointerIndex()), LogSlate, Error, "SlateUser [%d] notified of a touch starting for pointer [%d] without finding out it ever ended.", TouchEvent.GetUserIndex(), TouchEvent.GetPointerIndex());
 	
 	GestureDetector.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
+	SoftwareFallbackGestureRecognizer.OnTouchStarted(TouchEvent.GetPointerIndex(), TouchEvent.GetScreenSpacePosition());
 	PointerPositionsByIndex.FindOrAdd(TouchEvent.GetPointerIndex()) = TouchEvent.GetScreenSpacePosition();
 }
 
@@ -1160,6 +1161,7 @@ void FSlateUser::NotifyPointerMoveBegin(const FPointerEvent& PointerEvent)
 	if (PointerEvent.IsTouchEvent())
 	{
 		GestureDetector.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
+		SoftwareFallbackGestureRecognizer.OnTouchMoved(PointerEvent.GetPointerIndex(), PointerEvent.GetScreenSpacePosition());
 	}
 	PointerPositionsByIndex.FindOrAdd(PointerEvent.GetPointerIndex()) = PointerEvent.GetScreenSpacePosition();
 }
@@ -1299,6 +1301,7 @@ void FSlateUser::NotifyPointerReleased(const FPointerEvent& PointerEvent, const 
 	if (PointerEvent.IsTouchEvent())
 	{
 		GestureDetector.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
+		SoftwareFallbackGestureRecognizer.OnTouchEnded(PointerIdx, PointerEvent.GetScreenSpacePosition());
 
 		// For touch events, we always invalidate capture for the pointer.  There's no reason to ever maintain capture for
 		// fingers no longer in contact with the screen.

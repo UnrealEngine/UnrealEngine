@@ -27,6 +27,11 @@ struct FAndroidApplicationMisc : public FGenericPlatformApplicationMisc
 
 	static EScreenPhysicalAccuracy GetNativePhysicalScreenDensity(int32& OutScreenDensity);
 	static void GetNativePhysicalScreenResolution(FIntVector2& OutScreenResolution);
+
+	static bool HasNativeGestureRecognizer()
+	{
+		return true;
+	}
 };
 
 typedef FAndroidApplicationMisc FPlatformApplicationMisc;

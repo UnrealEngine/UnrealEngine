@@ -1777,7 +1777,7 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 		PlatformApplication->Tick(DeltaTime);
 		PlatformApplication->ProcessDeferredEvents(DeltaTime);
 
-		// Process any platform channel events which occured during the Platform application
+		// Process any platform channel events which occurred during the Platform application
 		// ProcessDeferredEvents call. These are input events which want to fire even when there 
 		// is a modal window up
 		PlatformApplication->ProcessPlatformInputEvents();
@@ -1808,12 +1808,24 @@ void FSlateApplication::TickPlatform(float DeltaTime)
 		});
 		bSynthesizedCursorMove = bSynthesizedCursorMoveThisFrame;
 
-		// Generate any simulated gestures that we've detected.
-		// Skip the software gesture detector when native platform gesture recognizers are active.
-		if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+		// Generate gestures in software unless the platform's native recognizer is active. The platform
+		// native recognizer is in effect only where one exists and native recognition is enabled; otherwise
+		// fall back to software - the legacy detector or, by default, the FSoftwareFallbackGestureRecognizer
+		// (which emits the same OnNativeGesture* events as a real device). Gated by the gesture-recognizer
+		// global (UInputSettings::bEnableGestureRecognizer) so it honors the same on/off as the other paths.
+		const bool bNativeGestureRecognizerActive = FPlatformApplicationMisc::HasNativeGestureRecognizer() && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
+		if (!bNativeGestureRecognizerActive && FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled())
 		{
-			ForEachUser([this](FSlateUser& User) {
-				User.GetGestureDetector().GenerateGestures(*this, SimulateGestures);
+			const bool bUseLegacy = FGenericPlatformApplicationMisc::ShouldUseLegacySoftwareGestureFallback();
+			ForEachUser([this, bUseLegacy](FSlateUser& User) {
+				if (bUseLegacy)
+				{
+					User.GetGestureDetector().GenerateGestures(*this, SimulateGestures);
+				}
+				else
+				{
+					User.GetSoftwareFallbackGestureRecognizer().GenerateGestures(*this, User.GetPlatformUserId());
+				}
 			});
 		}
 	}

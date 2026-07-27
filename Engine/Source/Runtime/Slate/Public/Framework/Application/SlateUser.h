@@ -5,6 +5,7 @@
 #include "SlateScope.h"
 #include "Layout/WidgetPath.h"
 #include "GestureDetector.h"
+#include "SoftwareFallbackGestureRecognizer.h"
 
 class SWidget;
 class SWindow;
@@ -188,6 +189,8 @@ SLATE_SCOPE:
 
 	FGestureDetector& GetGestureDetector() { return GestureDetector; }
 
+	FSoftwareFallbackGestureRecognizer& GetSoftwareFallbackGestureRecognizer() { return SoftwareFallbackGestureRecognizer; }
+
 #if PLATFORM_MAC
 	// Unclear why from existing code, but Mac seems to need to cache & restore all mouse captor paths when activating the top level window
 	const TMap<uint32, FWeakWidgetPath> GetCaptorPathsByIndex() const { return PointerCaptorPathsByIndex; }
@@ -357,4 +360,6 @@ private:
 	FActiveTooltipInfo ActiveTooltipInfo;
 
 	FGestureDetector GestureDetector;
+
+	FSoftwareFallbackGestureRecognizer SoftwareFallbackGestureRecognizer;
 };

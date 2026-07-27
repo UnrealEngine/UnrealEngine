@@ -15,6 +15,12 @@ namespace UE
 	struct FTouchState;
 }
 
+/**
+ * Legacy software gesture recognizer. Detects Pinch/Rotate/Flick from PlayerInput touch state and emits
+ * the legacy gesture-key API (EKeys::Gesture_*) via UPlayerInput::InputGesture. Superseded by the platform
+ * native recognizers and the FSoftwareFallbackGestureRecognizer (which emit the OnNativeGesture* API);
+ * retained for the legacy fallback path (Input.UseLegacySoftwareGestureFallback).
+ */
 class FGestureRecognizer
 {
 public:

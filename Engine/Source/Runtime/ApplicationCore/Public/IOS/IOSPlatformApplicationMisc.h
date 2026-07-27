@@ -34,7 +34,12 @@ struct APPLICATIONCORE_API FIOSPlatformApplicationMisc : public FGenericPlatform
 	static EScreenPhysicalAccuracy ComputePhysicalScreenDimensions(FVector2f& OutScreenDimensions, float& OutScreenSize);
 
     static bool RequiresVirtualKeyboard();
-    
+
+    static bool HasNativeGestureRecognizer()
+    {
+        return true;
+    }
+
 private:
 	static class FIOSApplication* CachedApplication;
 

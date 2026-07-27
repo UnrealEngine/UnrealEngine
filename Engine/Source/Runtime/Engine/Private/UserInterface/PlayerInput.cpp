@@ -1440,7 +1440,7 @@ namespace UE::Input
 	static TArray<FDelegateDispatchDetails> NonAxisDelegates;
 	
 	/**
-	* Sorts the AxisDelegates, VectorAxisDelegates, and NonAxisDelegates arrays on the order that they occured
+	* Sorts the AxisDelegates, VectorAxisDelegates, and NonAxisDelegates arrays on the order that they occurred
 	* and executes them
 	*/
 	void SortAndExecuteDelegates()
@@ -2424,8 +2424,11 @@ void UPlayerInput::Tick(float DeltaTime)
 
 	if (FGenericPlatformApplicationMisc::IsGestureRecognizerEnabled())
 	{
-		// Skip the software gesture recognizer when native platform gesture recognizers are active.
-		if (!FGenericPlatformApplicationMisc::AreNativeGesturesEnabled())
+		// This is the legacy software recognizer: run it only when the platform native recognizer is not
+		// active and the legacy software fallback is selected. Otherwise gestures come from the native
+		// recognizer or the FSoftwareFallbackGestureRecognizer (Slate), which would otherwise double up.
+		const bool bNativeGestureRecognizerActive = FPlatformApplicationMisc::HasNativeGestureRecognizer() && FGenericPlatformApplicationMisc::AreNativeGesturesEnabled();
+		if (!bNativeGestureRecognizerActive && FGenericPlatformApplicationMisc::ShouldUseLegacySoftwareGestureFallback())
 		{
 			SCOPE_CYCLE_COUNTER(STAT_PC_GestureRecognition);
 			GestureRecognizer.DetectGestures(TouchStates, this, DeltaTime);
