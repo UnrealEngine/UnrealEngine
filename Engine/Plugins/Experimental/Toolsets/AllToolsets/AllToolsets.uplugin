@@ -71,6 +71,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "NavigationLoggerToolSet",
+			"Enabled": true
+		},
+		{
 			"Name": "NiagaraToolsets",
 			"Enabled": true
 		},
