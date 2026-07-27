@@ -6,6 +6,7 @@
 
 #include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
+#include "EOSOverlayHDRCompositor.h"
 #include "IEOSSDKManager.h"
 #include "Misc/CoreMisc.h"
 
@@ -28,6 +29,8 @@
 #include "eos_ui.h"
 
 struct FEOSPlatformHandle;
+
+class FEOSOverlayHDRCompositor;
 
 class FEOSSDKManager :
 	public IEOSSDKManager,
@@ -149,6 +152,13 @@ protected:
 	TMap<FString, TMap<FName, IEOSPlatformHandleWeakPtr>> PlatformHandles;
 	/** If this is set, then we should ignore the config tick rate and tick at full speed. */
 	TWeakPtr<IEOSFastTickLock> FastTickLock;
+
+	/** Handles correct composition of the SDR EOS overlay into an HDR backbuffer. */
+	TSharedPtr<FEOSOverlayHDRCompositor> OverlayHDRCompositor;
+	/** Holds the display's HDR characteristics needed by the render thread, but only fetchable on the game thread. */
+	std::atomic<FEOSOverlayHDRDisplayInfo> OverlayHDRDisplayInfo = {};
+	/** Is the EOS overlay is visible on screen, set on the game thread and read on the render thread. */
+	std::atomic<bool> bOverlayVisible = false;
 
 	/** Begin Config */
 	/** Interval between platform ticks. 0 means we tick every frame. */

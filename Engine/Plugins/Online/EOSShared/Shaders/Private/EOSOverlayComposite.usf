@@ -1,0 +1,166 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+/*=============================================================================
+	EOSOverlayComposite.usf: Composite the SDR EOS overlay into an HDR backbuffer.
+
+	The EOS SDK draws the overlay as SDR (sRGB, Rec.709) content into an intermediate render target.
+	This shader re-encodes it into the display's HDR space (PQ/ST2084 or scRGB) and blends it over
+	the HDR-encoded backbuffer, mirroring the engine's own CompositeUIPixelShader for Slate UI in HDR.
+=============================================================================*/
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/TonemapCommon.ush"
+
+// The SDR intermediate texture the EOS SDK rendered the overlay into.
+Texture2D SDRSourceTexture;
+SamplerState SDRSourceSampler;
+
+// A copy of the HDR backbuffer we are compositing the overlay onto.
+Texture2D HDRTargetTexture;
+SamplerState HDRTargetSampler;
+
+float UILevel;
+float UILuminance;
+float MaxLuminance;
+int UICompositeEOTF;
+float UICompositeEOTFGamma;
+int UICompositeBlend;
+float UICompositeBlendGamma;
+float UICompositeBlendInvGamma;
+float2 RcpOutputExtent;
+
+// Apply the chosen "EOTF" to the SDR source before HDR composition.
+float3 LinearizeColor(float3 EncodedColor)
+{
+	return (UICompositeEOTF == 0) ? pow(EncodedColor, UICompositeEOTFGamma) : sRGBToLinear(EncodedColor);
+}
+
+// Composites the overlay (InHDRSourceColor, already in Rec2020 nits) over the HDR target.
+// InHDRSourceColor arrives already scaled; InSourceLevel only shapes the tonemap easing in the linear path.
+float4 ComposeHDRSourceOverHDRTarget(float4 InHDRTargetColor, float4 InHDRSourceColor, float InSourceLevel)
+{
+	if (InHDRSourceColor.a >= 1.f)
+	{
+		return InHDRSourceColor;
+	}
+
+	const float3 TargetColor = InHDRTargetColor.rgb;
+	const float SourceAlpha = InHDRSourceColor.a;
+
+	float3 Result;
+	if (UICompositeBlend != 0)
+	{
+		// Linear-space blend: Reinhard-tonemap the HDR target under the overlay so bright content doesn't bleed
+		// through and hurt legibility, then composite. Clamp gamut to keep extended-gamut colors from looking odd.
+		float3 LinearTarget = max(TargetColor, 0.f);
+		const float3 Rec2020LumaWeights = float3(0.2627, 0.678, 0.0593);
+		const float Luminance = dot(LinearTarget, Rec2020LumaWeights) / max(InSourceLevel, 0.0001f);
+		const float OutL = 1.f / (Luminance + 1.f);
+		LinearTarget *= lerp(1.f, OutL * InSourceLevel, SourceAlpha);
+		Result = lerp(LinearTarget, InHDRSourceColor.rgb, SourceAlpha);
+	}
+	else
+	{
+		// Gamma-space blend (default).
+		const float3 SourceGamma = pow(saturate(InHDRSourceColor.rgb / UE_PQ_WHITE_NITS), UICompositeBlendInvGamma);
+		const float3 TargetGamma = pow(saturate(TargetColor / UE_PQ_WHITE_NITS), UICompositeBlendInvGamma);
+		Result = pow(lerp(TargetGamma, SourceGamma, SourceAlpha), UICompositeBlendGamma) * UE_PQ_WHITE_NITS;
+	}
+
+	return float4(Result, InHDRTargetColor.a);
+}
+
+// Linearizes an SDR color to Rec2020 nits for HDR composition.
+float4 ComputeHDRSourceColor(float4 SDRSourceColor)
+{
+	float4 HDRSourceColor = SDRSourceColor;
+
+	// Undo premultiplied alpha to apply in HDR blend space
+	HDRSourceColor.rgb = (HDRSourceColor.a > 0.) ? (HDRSourceColor.rgb / HDRSourceColor.a) : 0.;
+
+	const float3x3 sRGB_2_Rec2020 = mul(XYZ_2_Rec2020_MAT, sRGB_2_XYZ_MAT);
+	HDRSourceColor.rgb = mul(sRGB_2_Rec2020, LinearizeColor(HDRSourceColor.rgb)) * UILuminance;
+	return HDRSourceColor;
+}
+
+// Decodes an HDR color from the display's HDR encoding (PQ or scRGB) to Rec2020 nits.
+float4 DecodeHDRTarget(float4 HDRTargetColor)
+{
+#if !SCRGB_ENCODING
+	// PQ -> Linear
+	HDRTargetColor.rgb = ST2084ToLinear(HDRTargetColor.rgb);
+#else
+	// scRGB -> Linear
+	const float3x3 sRGB_2_Rec2020 = mul(XYZ_2_Rec2020_MAT, sRGB_2_XYZ_MAT);
+	HDRTargetColor.rgb = mul(sRGB_2_Rec2020, HDRTargetColor.rgb) * UE_SCRGB_WHITE_NITS;
+#endif
+
+	// Clamp to the display's maximum luminance so bright HDR content can't exceed what the panel can show.
+	HDRTargetColor.rgb = min(HDRTargetColor.rgb, MaxLuminance);
+	return HDRTargetColor;
+}
+
+// Encodes Rec2020 nits HDR color back to the display's HDR encoding (PQ or scRGB).
+float4 EncodeHDRTarget(float4 HDRTargetColor)
+{
+#if !SCRGB_ENCODING
+	// Linear -> PQ
+	HDRTargetColor.rgb = LinearToST2084(HDRTargetColor.rgb);
+#else
+	// Linear -> scRGB
+	const float3x3 Rec2020_2_sRGB = mul(XYZ_2_sRGB_MAT, Rec2020_2_XYZ_MAT);
+	HDRTargetColor.rgb = mul(Rec2020_2_sRGB, HDRTargetColor.rgb / UE_SCRGB_WHITE_NITS);
+#endif
+	return HDRTargetColor;
+}
+
+#if USE_COMPUTE_FOR_COMPOSITION
+
+// In-place read/modify/write of the backbuffer via a UAV, avoiding the full-screen copy the pixel path needs.
+// Used where the platform supports swapchain UAVs (e.g. PS5, XSX).
+RWTexture2D<float4> RWHDRTarget;
+int2 OutputExtent;
+
+[numthreads(NUM_THREADS_PER_GROUP, NUM_THREADS_PER_GROUP, 1)]
+void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint2 PixelPos = DispatchThreadId.xy;
+	if (any(PixelPos >= (uint2)OutputExtent))
+	{
+		return;
+	}
+
+	float2 UV = (float2(PixelPos) + 0.5f) * RcpOutputExtent;
+
+	float4 HDRSourceColor = ComputeHDRSourceColor(Texture2DSample(SDRSourceTexture, SDRSourceSampler, UV));
+
+	// Leave the backbuffer untouched where the overlay is transparent (compute equivalent of the PS clip)
+	if (HDRSourceColor.a < (1.0 / 255.0))
+	{
+		return;
+	}
+
+	float4 HDRTargetColor = DecodeHDRTarget(RWHDRTarget[PixelPos]);
+	RWHDRTarget[PixelPos] = EncodeHDRTarget(ComposeHDRSourceOverHDRTarget(HDRTargetColor, HDRSourceColor, UILevel));
+}
+
+#else // USE_COMPUTE_FOR_COMPOSITION
+
+void MainPS(
+	FScreenVertexOutput Input,
+	out float4 OutColor : SV_Target0
+	)
+{
+	// Derive UV from the Input.Position as the vertex shader doesn't write Input.UV
+	float2 UV = Input.Position.xy * RcpOutputExtent;
+
+	float4 HDRSourceColor = ComputeHDRSourceColor(Texture2DSample(SDRSourceTexture, SDRSourceSampler, UV));
+
+	// Discard transparent pixels
+	clip(HDRSourceColor.a - (1.0 / 255.0));
+
+	float4 HDRTargetColor = DecodeHDRTarget(Texture2DSample(HDRTargetTexture, HDRTargetSampler, UV));
+
+	OutColor = EncodeHDRTarget(ComposeHDRSourceOverHDRTarget(HDRTargetColor, HDRSourceColor, UILevel));
+}
+
+#endif // USE_COMPUTE_FOR_COMPOSITION

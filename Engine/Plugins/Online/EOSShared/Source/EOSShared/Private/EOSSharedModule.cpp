@@ -10,6 +10,12 @@
 #include "CoreGlobals.h"
 #include "EOSShared.h"
 
+#if WITH_ENGINE
+#include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
+#include "ShaderCore.h"
+#endif // WITH_ENGINE
+
 #include COMPILED_PLATFORM_HEADER(EOSSDKManager.h)
 
 #define LOCTEXT_NAMESPACE "EOS"
@@ -20,6 +26,23 @@ IMPLEMENT_MODULE(FEOSSharedModule, EOSShared);
 
 void FEOSSharedModule::StartupModule()
 {
+#if WITH_ENGINE
+	// Map the plugin's shaders so FEOSOverlayHDRCompositor's global shader resolves. Must run before the EOS
+	// early-outs below so the mapping exists whenever the module (and its shader) is compiled into the target.
+	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("EOSShared")))
+	{
+		if (!AllShaderSourceDirectoryMappings().Contains(TEXT("/Plugin/EOSShared")))
+		{
+			const FString PluginShaderDir = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Shaders"));
+			AddShaderSourceDirectoryMapping(TEXT("/Plugin/EOSShared"), PluginShaderDir);
+		}
+	}
+	else
+	{
+		UE_LOGF(LogEOSShared, Warning, "Couldn't find EOSShared plugin to register shaders! EOS Overlay won't be composited correctly on HDR displays");
+	}
+#endif // WITH_ENGINE
+
 #if WITH_EOS_SDK
 	const bool bNoEOS = FParse::Param(FCommandLine::Get(), TEXT("NoEOS"));
 	const bool bAlreadyRegistered = IModularFeatures::Get().IsModularFeatureAvailable(IEOSSDKManager::GetModularFeatureName());

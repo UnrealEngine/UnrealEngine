@@ -45,6 +45,10 @@ public class EOSShared : ModuleRules
 		if (Target.bCompileAgainstEngine)
 		{
 			PrivateDependencyModuleNames.Add("Slate");
+			PrivateDependencyModuleNames.Add("SlateCore");
+			PrivateDependencyModuleNames.Add("RHI");
+			PrivateDependencyModuleNames.Add("RenderCore");
+			PrivateDependencyModuleNames.Add("Projects");
 			PrivateIncludePathModuleNames.Add("Engine");
 		}
 

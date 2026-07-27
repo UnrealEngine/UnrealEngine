@@ -895,10 +895,19 @@ void FEOSSDKManager::SetInvokeOverlayButton(const EOS_HPlatform PlatformHandle)
 
 void FEOSSDKManager::OnDisplaySettingsUpdated(const EOS_UI_OnDisplaySettingsUpdatedCallbackInfo* Data)
 {
+	FEOSSDKManager* const Manager = reinterpret_cast<FEOSSDKManager*>(Data->ClientData);
+
+	if (Data->bIsVisible && !Manager->bOverlayVisible)
+	{
+		Manager->OverlayHDRDisplayInfo = FEOSOverlayHDRDisplayInfo::Snapshot_GameThread();
+	}
+
+	Manager->bOverlayVisible = (Data->bIsVisible == EOS_TRUE);
+
 	static TSharedPtr<IEOSFastTickLock> OverlayFastTickLock;
 	if (Data->bIsVisible && !OverlayFastTickLock.IsValid())
 	{
-		OverlayFastTickLock = reinterpret_cast<FEOSSDKManager*>(Data->ClientData)->GetFastTickLock();
+		OverlayFastTickLock = Manager->GetFastTickLock();
 	}
 	else if (!Data->bIsVisible && OverlayFastTickLock.IsValid())
 	{
