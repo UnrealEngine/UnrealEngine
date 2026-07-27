@@ -1569,7 +1569,7 @@ protected:
 
 		CopyOnWriteData.EnsureAllocated(Index);
 		MoveConstructItems<DataType>(&CopyOnWriteData.ElementAt(Index), &Elem, 1);
-		CopyOnWriteMask.PadToNum(Num(), false);
+		CopyOnWriteMask.PadToNum(DataManager.GetMaxId(), false);
 		CopyOnWriteMask[Index] = true;
 	}
 
