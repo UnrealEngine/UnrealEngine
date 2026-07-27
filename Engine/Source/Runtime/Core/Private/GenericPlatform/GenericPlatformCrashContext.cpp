@@ -89,17 +89,17 @@ public:
 	}
 
 	// FOutputDevice interface
-	CORE_API void Flush()
+	void Flush()
 	{
 		LogAr->Flush();
 	}
 
-	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category)
+	void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category)
 	{
 		Serialize(Data, Verbosity, Category, -1.0);
 	}
 
-	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time)
+	void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time)
 	{
 		if (Verbosity != ELogVerbosity::SetColor)
 		{

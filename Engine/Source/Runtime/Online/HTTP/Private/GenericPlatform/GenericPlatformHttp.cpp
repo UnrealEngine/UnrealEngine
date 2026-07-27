@@ -130,8 +130,8 @@ public:
 	virtual float GetElapsedTime() const override { return 0.0f; }
 	virtual void SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy InDelegateThreadPolicy) override {}
 	virtual EHttpRequestDelegateThreadPolicy GetDelegateThreadPolicy() const override { return EHttpRequestDelegateThreadPolicy::CompleteOnGameThread; }
-	HTTP_API virtual void SetPriority(EHttpRequestPriority InPriority) override {}
-	HTTP_API virtual EHttpRequestPriority GetPriority() const override { return EHttpRequestPriority::Normal; }
+	virtual void SetPriority(EHttpRequestPriority InPriority) override {}
+	virtual EHttpRequestPriority GetPriority() const override { return EHttpRequestPriority::Normal; }
 	virtual void SetTimeout(float InTimeoutSecs) override {}
 	virtual void ClearTimeout() override {}
 	virtual void ResetTimeoutStatus() override {}

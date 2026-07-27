@@ -13,7 +13,7 @@ struct TWidgetTypeTraits<class SNullWidgetContent>
 	static constexpr bool SupportsInvalidation() { return true; }
 };
 
-class SLATECORE_API SNullWidgetContent
+class SNullWidgetContent
 	: public SWidget
 {
 public:

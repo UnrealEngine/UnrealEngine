@@ -20,7 +20,7 @@ class STextBlock;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-class SLATE_API UE_DEPRECATED(4.21, "SEditableLabel is deprecated, please use SInlineEditableTextBlock instead") SEditableLabel
+class UE_DEPRECATED(4.21, "SEditableLabel is deprecated, please use SInlineEditableTextBlock instead") SEditableLabel
 	: public SCompoundWidget
 {
 public:
@@ -87,22 +87,22 @@ public:
 public:
 
 	/** Constructs the widget. */
-	void Construct(const FArguments& InArgs);
+	SLATE_API void Construct(const FArguments& InArgs);
 
 	/** Make the label switch to keyboard-based input mode. */
-	void EnterTextMode();
-	
+	SLATE_API void EnterTextMode();
+
 	/** Make the label switch to mouse-based input mode. */
-	void ExitTextMode();
+	SLATE_API void ExitTextMode();
 
 public:
 
 	// SWidget interface
 
-	virtual bool HasKeyboardFocus() const override;
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
-	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
-	virtual bool SupportsKeyboardFocus() const override;
+	SLATE_API virtual bool HasKeyboardFocus() const override;
+	SLATE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	SLATE_API virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	SLATE_API virtual bool SupportsKeyboardFocus() const override;
 
 private:
 

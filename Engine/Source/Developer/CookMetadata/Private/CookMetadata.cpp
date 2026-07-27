@@ -38,7 +38,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogCookedMetadata, Log, All)
 // For backwards compatibility - remove this after 5.4 is released.
 
 /** The name and dependency information for a plugin that was enabled during cooking. */
-struct COOKMETADATA_API FCookMetadataPluginEntry_ActualAddShaderPseudoHierarchy
+struct FCookMetadataPluginEntry_ActualAddShaderPseudoHierarchy
 {
 	FString Name;
 	ECookMetadataPluginType Type = ECookMetadataPluginType::Unassigned;
