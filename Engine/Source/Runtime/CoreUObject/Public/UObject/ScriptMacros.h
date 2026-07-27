@@ -117,35 +117,38 @@ enum {MAX_VARIABLE_SIZE = 0x0FFF };
 
 // The following macros are not supported by blueprints but exist for Verse generated functions
 
-#define P_GET_UTF8CHAR(PropertyType, ParamName)		UTF8CHAR ParamName = (UTF8CHAR)0; Stack.StepCompiledIn<FByteProperty>(&ParamName);
-#define P_GET_UTF8CHAR_REF(PropertyType, ParamName)	UTF8CHAR ParamName##Temp = (UTF8CHAR)0; UTF8CHAR& ParamName = Stack.StepCompiledInRef<FByteProperty, UTF8CHAR>(&ParamName##Temp);
+#define P_GET_UTF8CHAR(ParamName)					UTF8CHAR ParamName = (UTF8CHAR)0; Stack.StepCompiledIn<FByteProperty>(&ParamName);
+#define P_GET_UTF8CHAR_REF(ParamName)				UTF8CHAR ParamName##Temp = (UTF8CHAR)0; UTF8CHAR& ParamName = Stack.StepCompiledInRef<FByteProperty, UTF8CHAR>(&ParamName##Temp);
+
+#define P_GET_UTF32CHAR(ParamName)					UTF32CHAR ParamName = (UTF32CHAR)0; Stack.StepCompiledIn<FIntProperty>(&ParamName);
+#define P_GET_UTF32CHAR_REF(ParamName)				UTF32CHAR ParamName##Temp = (UTF32CHAR)0; UTF8CHAR& ParamName = Stack.StepCompiledInRef<FIntProperty, UTF32CHAR>(&ParamName##Temp);
 
 #define P_GET_OBJECTPTR(ElementType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FObjectPropertyBase, TObjectPtr<ElementType>)
 #define P_GET_OBJECTPTR_REF(ElementType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FObjectPropertyBase, TObjectPtr<ElementType>)
 
-#define P_GET_VERSETYPE(ParamName)					PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSETYPE_REF(ParamName)				PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSETYPE(ParamName)					PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSETYPE_REF(ParamName)				PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
-#define P_GET_VERSESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
-#define P_GET_VERSECASTABLETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
-#define P_GET_VERSECASTABLESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
-#define P_GET_VERSECONCRETETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECONCRETETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::concrete_type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::concrete_type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
-#define P_GET_VERSECONCRETESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECONCRETESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::concrete_subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::concrete_subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
-#define P_GET_VERSECASTABLECONCRETETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_type, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLECONCRETETYPE(ParamName)			PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLECONCRETETYPE_REF(ParamName)		PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_type, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
-#define P_GET_VERSECASTABLECONCRETESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
-#define P_GET_VERSECASTABLECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_subtype<ElementType>, Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLECONCRETESUBTYPE(ElementType, ParamName)		PARAM_PASSED_BY_VAL_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
+#define P_GET_VERSECASTABLECONCRETESUBTYPE_REF(ElementType, ParamName)	PARAM_PASSED_BY_REF_INITED(ParamName, FObjectPropertyBase, verse::castable_concrete_subtype<ElementType>, ::Verse::EDefaultConstructNativeType::UnsafeDoNotUse)
 
 #define P_GET_VERSEVALUE(ParamName)					PARAM_PASSED_BY_VAL_INITED(ParamName, FVerseValueProperty, FVerseValue, FVerseValue::EConstruct::UninitializedValue);
 #define P_GET_VERSEVALUE_REF(ParamName)				PARAM_PASSED_BY_REF_INITED(ParamName, FVerseValueProperty, FVerseValue, FVerseValue::EConstruct::UninitializedValue);

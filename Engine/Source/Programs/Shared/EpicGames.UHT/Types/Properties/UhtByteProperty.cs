@@ -69,7 +69,24 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		protected override UhtPGetArgumentType PGetTypeArgument => Enum == null || Enum.CppForm != UhtEnumCppForm.EnumClass ? UhtPGetArgumentType.EngineClass : UhtPGetArgumentType.TypeText;
+		protected override UhtPGetArgumentType PGetTypeArgument
+		{
+			get
+			{
+				if (Enum != null && Enum.CppForm == UhtEnumCppForm.EnumClass)
+				{
+					return UhtPGetArgumentType.TypeText;
+				}
+				else if (CppForm == UhtByteCppForm.Utf8Char)
+				{
+					return UhtPGetArgumentType.None;
+				}
+				else
+				{
+					return UhtPGetArgumentType.EngineClass;
+				}
+			}
+		}
 
 		/// <summary>
 		/// Form in which the uint8 was specified
