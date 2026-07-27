@@ -136,6 +136,8 @@ protected:
 	// Delegate letting type-aware code contribute legacy drag-drop operations for the dragged rows so that
 	// drop targets which have not been TEDS-ified can still consume drags from the TEDS Outliner.
 	FOnCreateCustomDragDropOps OnCreateCustomDragDropOpsDelegate;
+	// Delegate for overriding UI commands from BindCommands
+	FOnBindCommands OnBindCommandsDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 

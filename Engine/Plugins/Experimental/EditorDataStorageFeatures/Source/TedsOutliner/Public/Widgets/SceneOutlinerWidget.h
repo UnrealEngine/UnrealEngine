@@ -88,6 +88,8 @@ public:
 	TEDSOUTLINER_API virtual void PostOutlinerCreated(UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle OutlinerRow, const UE::Editor::Outliner::FTedsOutlinerParams& Params);
 	/** Adds parameters to the default (non-TEDS) SceneOutlinerInitializationOptions used to create the SSceneOutliner */
 	TEDSOUTLINER_API virtual void GetSceneOutlinerInitializationOptions(FSceneOutlinerInitializationOptions& InitOptions);
+	/** Binds the delegate fired by the mode's BindCommands so custom UI Commands can be mapped or existing commands overridden with custom behavior */
+	TEDSOUTLINER_API virtual void GetOnBindCommands(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams);
 	/** Gets the query description that will be used to populate rows in this Teds Outliner */
 	TEDSOUTLINER_API virtual UE::Editor::DataStorage::FQueryDescription GetQueryDescription() const;
 	/** Gets the columns to display in this Teds Outliner and any additional metadata */

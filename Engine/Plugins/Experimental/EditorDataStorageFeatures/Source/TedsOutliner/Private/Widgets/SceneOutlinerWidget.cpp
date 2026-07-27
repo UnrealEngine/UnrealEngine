@@ -36,6 +36,7 @@
 #include "Columns/TedsActorWorldPartitionColumns.h"
 #include "EditorActorFolders.h"
 #include "Editor.h"
+#include "EditorViewportCommands.h"
 #include "SceneOutlinerModule.h"
 #include "Engine/GameViewportClient.h"
 #include "ToolMenus.h"
@@ -237,6 +238,7 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	GetOnCustomAddToToolbar(Params, DataStorage);
 	GetOnCustomAddToBanner(Params, DataStorage, DataStorageUi);
 	GetMarkItemForRename(Params);
+	GetOnBindCommands(Params);
 
 	GetOnRegisterInteractiveFilters(Params, DataStorage);
 
@@ -394,6 +396,35 @@ void FTedsSceneOutlinerWidgetConstructor::GetSceneOutlinerInitializationOptions(
 			FLevelEditorContextMenu::InitMenuContext(MenuContext, WeakLevelEditor, ELevelEditorMenuContext::SceneOutliner);
 		}
 	});
+}
+
+void FTedsSceneOutlinerWidgetConstructor::GetOnBindCommands(UE::Editor::Outliner::FTedsOutlinerParams& OutlinerParams)
+{
+	using namespace UE::Editor::Outliner;
+
+	OutlinerParams.OnBindCommands = FOnBindCommands::CreateLambda(
+		[](const TSharedRef<FUICommandList>& CommandList, SSceneOutliner* Outliner, FTedsOutlinerImpl* OutlinerImpl)
+		{
+			CommandList->MapAction(
+				FEditorViewportCommands::Get().FocusViewportToSelection,
+				FExecuteAction::CreateLambda(
+					[WeakOutliner = StaticCastWeakPtr<SSceneOutliner>(Outliner->AsWeak()), WeakOutlinerImpl = OutlinerImpl->AsWeak()]()
+				{
+					const TSharedPtr<SSceneOutliner> PinnedOutliner = WeakOutliner.Pin();
+					const TSharedPtr<FTedsOutlinerImpl> PinnedOutlinerImpl = WeakOutlinerImpl.Pin();
+					if (!PinnedOutliner.IsValid() || !PinnedOutlinerImpl.IsValid())
+					{
+						return;
+					}
+
+					if (const UTypedElementSelectionSet* SelectionSet = PinnedOutlinerImpl->GetSelectionSet())
+					{
+						constexpr bool bActiveViewportOnly = true;
+						GEditor->MoveViewportCamerasToElement(SelectionSet, bActiveViewportOnly);
+					}
+					PinnedOutliner->FrameSelectedItems();
+				}));
+		});
 }
 
 UE::Editor::DataStorage::FQueryDescription FTedsSceneOutlinerWidgetConstructor::GetQueryDescription() const

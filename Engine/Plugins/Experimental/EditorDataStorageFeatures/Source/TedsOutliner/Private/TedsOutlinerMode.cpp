@@ -141,6 +141,7 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 	OnCustomAddToToolbarDelegate = InParams.OnCustomAddToToolbar;
 	OnCustomAddToBannerDelegate = InParams.OnCustomAddToBanner;
 	OnCreateCustomDragDropOpsDelegate = InParams.OnCreateCustomDragDropOps;
+	OnBindCommandsDelegate = InParams.OnBindCommands;
 
 	CanInteractSelectionOptions = FTypedElementSelectionOptions();
 	CanInteractSelectionOptions.SetAllowHidden(true);
@@ -750,6 +751,11 @@ void FTedsOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComman
 		FGenericCommands::Get().Rename,
 		FExecuteAction::CreateRaw(this, &FTedsOutlinerMode::OnExecuteRename),
 		FCanExecuteAction::CreateRaw(this, &FTedsOutlinerMode::CanExecuteRename));
+		
+	if (OnBindCommandsDelegate.IsBound() && SceneOutliner && TedsOutlinerImpl)
+	{
+		OnBindCommandsDelegate.Execute(OutCommandList, SceneOutliner, TedsOutlinerImpl.Get());
+	}
 }
 
 void FTedsOutlinerMode::OnExecuteRename()

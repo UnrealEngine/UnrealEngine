@@ -43,6 +43,7 @@ namespace UE::Editor::DataStorage
 namespace UE::Editor::Outliner
 {
 	class FRowMapNode;
+	class FTedsOutlinerImpl;
 }
 
 struct FTypedElementWidgetConstructor;
@@ -61,6 +62,7 @@ namespace UE::Editor::Outliner
 	DECLARE_DELEGATE_FourParams(FOnCustomAddToBanner, TSharedPtr<SVerticalBox> /* Banner */, DataStorage::ICoreProvider*, DataStorage::IUiProvider*,
 		DataStorage::RowHandle /* Outliner */);
 	DECLARE_DELEGATE_OneParam(FOnRegisterInteractiveFilters, SSceneOutliner&);
+	DECLARE_DELEGATE_ThreeParams(FOnBindCommands, const TSharedRef<FUICommandList>& /* CommandList */, SSceneOutliner* /* Outliner */, FTedsOutlinerImpl* /* OutlinerImpl */);
 	DECLARE_DELEGATE_OneParam(FMarkItemForRename, DataStorage::RowHandle /* Row */);
 	// Lets type-aware code contribute legacy (non-TEDS) drag-drop operations for the dragged rows, so drop
 	// targets that have not been TEDS-ified can still consume drags originating from the TEDS Outliner. The
@@ -215,6 +217,9 @@ struct FTedsOutlinerParams
 
 	// Delegate invoked once after the outliner is constructed so callers can register interactive filters via SSceneOutliner::AddInteractiveFilter.
 	FOnRegisterInteractiveFilters OnRegisterInteractiveFilters;
+
+	// Delegate fired by the mode's BindCommands so callers can map or override UI commands with access to the Outliner widget
+	FOnBindCommands OnBindCommands;
 
 	// Delegate used to mark items as renamed to trigger sort
 	// Is a shared pointer since it binds to a TedsOutlinerImpl function and needs to bind after the outliner is created
