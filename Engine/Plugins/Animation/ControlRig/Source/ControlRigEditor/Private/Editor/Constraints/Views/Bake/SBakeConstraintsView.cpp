@@ -3,6 +3,7 @@
 #include "SBakeConstraintsView.h"
 
 #include "DetailsViewArgs.h"
+#include "Editor/Constraints/ViewModels/List/ConstraintListItem.h"
 #include "ISequencer.h"
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
@@ -65,10 +66,13 @@ TSharedRef<SWidget> SBakeConstraintsView::CreateConstraintListView()
 
 TSharedRef<ITableRow> SBakeConstraintsView::OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
+	UTickableConstraint* Constraint = InItem.IsValid() ? InItem->Constraint.Get() : nullptr;
 	return SNew(STableRow<TSharedPtr<FConstraintListItem>>, OwnerTable)
 		.Padding(2.f)
 		[
-			SNew(SConstraintRelationship, InItem)
+			SNew(SConstraintRelationship)
+			.Constraint(Constraint)
+			.IsActive_Lambda([InItem]() { return InItem.IsValid() && InItem->IsActive(); })
 		];
 }
 

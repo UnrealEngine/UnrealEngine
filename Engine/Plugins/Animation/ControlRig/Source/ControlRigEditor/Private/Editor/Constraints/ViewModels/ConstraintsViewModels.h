@@ -15,6 +15,7 @@ class FActorPickingViewModel;
 class FConstrainableShapeActorRebindModel;
 class FConstraintCreationViewModel;
 class FConstraintsAutoModeViewModel;
+class FConstraintsDetailsViewModel;
 class FConstraintsDisplayModeViewModel;
 class FConstraintsListViewModel;
 class FConstraintTargetAutoPickerModel;
@@ -46,7 +47,10 @@ struct FConstraintsViewModels : public FGCObject
 
 	/** Drives the list of active constraints. */
 	const TSharedRef<FConstraintsListViewModel> ListViewModel;
-	
+
+	/** Authority for the objects the options details view edits. Declared after the creation and display-mode view models, which it listens to. */
+	const TSharedRef<FConstraintsDetailsViewModel> DetailsViewModel;
+
 	FConstraintsViewModels(FControlRigEditMode& InEditMode UE_LIFETIMEBOUND, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
 
 	//~ Begin FGCObject Interface

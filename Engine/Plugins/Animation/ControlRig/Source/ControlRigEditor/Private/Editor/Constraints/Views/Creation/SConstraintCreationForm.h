@@ -7,6 +7,7 @@
 
 class IDetailsView;
 class SHorizontalBox;
+class SWidgetSwitcher;
 struct FConstrainable;
 
 namespace UE::ControlRigEditor
@@ -14,6 +15,7 @@ namespace UE::ControlRigEditor
 class FActorPickingViewModel;
 class FConstraintCreationViewModel;
 class FConstraintsAutoModeViewModel;
+class FConstraintsDetailsViewModel;
 class FPickConstraintTargetWorkflow;
 
 /**
@@ -35,7 +37,8 @@ public:
 		const FArguments& InArgs,
 		const TSharedRef<FConstraintCreationViewModel>& InViewModel,
 		const TSharedRef<FConstraintsAutoModeViewModel>& InAutoModeViewModel,
-		const TSharedRef<FActorPickingViewModel>& InActorPickingViewModel
+		const TSharedRef<FActorPickingViewModel>& InActorPickingViewModel,
+		const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel
 		);
 
 private:
@@ -45,6 +48,9 @@ private:
 
 	/** Drives the auto mode buttons injected into the main details view. */
 	TSharedPtr<FConstraintsAutoModeViewModel> AutoModeViewModel;
+
+	/** Authority for the objects shown in the options details view (edited constraints or the creation options). */
+	TSharedPtr<FConstraintsDetailsViewModel> DetailsViewModel;
 
 	/** Fills the child / parent targets from the selection; passed to the target picker customizations. */
 	TSharedPtr<FActorPickingViewModel> ActorPickingViewModel;
@@ -56,12 +62,14 @@ private:
 	TSharedPtr<IDetailsView> MainDetailsView;
 	/** Displays the constraint options. */
 	TSharedPtr<IDetailsView> OptionsDetailsView;
-	
+	/** Switches between the options details view and the message shown when incompatible constraints are selected. */
+	TSharedPtr<SWidgetSwitcher> OptionsSwitcher;
+
 	/** Creates the details views. */
 	void SetUpDetailsViews();
 	void RegisterConstraintTypeCustomizations() const;
 	
-	/** Refrehses OptionsDetailsView. */
+	/** Refreshes OptionsDetailsView with the objects the details view model currently targets. */
 	void RefreshConstraintOptions() const;
 
 	/** Builds the bottom button row containing the Add Constraint button. */

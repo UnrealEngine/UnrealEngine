@@ -7,6 +7,9 @@
 #include "DetailLayoutBuilder.h"
 #include "PropertyHandle.h"
 #include "Transform/TransformConstraint.h"
+#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/ViewModels/ConstraintsDetailsViewModel.h"
+#include "Editor/Constraints/Views/Bake/SConstraintRelationship.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -14,9 +17,57 @@
 
 namespace UE::ControlRigEditor
 {
-TSharedRef<IDetailCustomization> FFlattenedConstraintDetailCustomization::MakeInstance()
+namespace FlattenedConstraintDetail
 {
-	return MakeShared<FFlattenedConstraintDetailCustomization>();
+static FText GetCreationTitle(UClass* InClass)
+{
+	return FText::Format(LOCTEXT("CreationTitle", "{0} Creation Options"), FConstraintInfo::GetConstraintTypeDisplayName(InClass));
+}
+
+static FText GetMultiEditTitle(UClass* InClass)
+{
+	return FText::Format(LOCTEXT("MultiEditTitle", "Editing multiple {0} constraints"), FConstraintInfo::GetConstraintTypeDisplayName(InClass));
+}
+
+// Builds the relationship summary (type icon, child -> parent labels) shown as the header when editing a single constraint.
+static TSharedRef<SWidget> MakeRelationshipHeader(UObject* InObject)
+{
+	UTickableConstraint* Constraint = Cast<UTickableConstraint>(InObject);
+	
+	// We want the widget to be rendered with gray background
+	return SNew(SConstraintRelationship)
+		.Constraint(Constraint)
+		.IsActive(false)
+		.IsSelected(false);
+}
+
+// Sets the "Constraint Options" category title based on whether the view is creating, editing one, or editing several constraints.
+static IDetailCategoryBuilder& SetUpTargetCategory(IDetailLayoutBuilder& InDetailBuilder, const FConstraintsDetailsViewModel& InViewModel, UObject& InObject, int32 InNumObjects)
+{
+	if (!InViewModel.IsEditingSelectedObjects())
+	{
+		return InDetailBuilder.EditCategory("ConstraintOptions", GetCreationTitle(InObject.GetClass()));
+	}
+	
+	if (InNumObjects == 1)
+	{
+		IDetailCategoryBuilder& Category = InDetailBuilder.EditCategory("ConstraintOptions", FText::GetEmpty()); 
+		constexpr bool bWholeRowContent = true;
+		Category.HeaderContent(MakeRelationshipHeader(&InObject), bWholeRowContent);
+		return Category;
+	}
+
+	return InDetailBuilder.EditCategory("ConstraintOptions", GetMultiEditTitle(InObject.GetClass()));
+}
+}
+
+FFlattenedConstraintDetailCustomization::FFlattenedConstraintDetailCustomization(const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel)
+	: DetailsViewModel(InDetailsViewModel)
+{}
+
+TSharedRef<IDetailCustomization> FFlattenedConstraintDetailCustomization::MakeInstance(TSharedRef<FConstraintsDetailsViewModel> InDetailsViewModel)
+{
+	return MakeShared<FFlattenedConstraintDetailCustomization>(InDetailsViewModel);
 }
 
 void FFlattenedConstraintDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -28,9 +79,7 @@ void FFlattenedConstraintDetailCustomization::CustomizeDetails(IDetailLayoutBuil
 		return;
 	}
 
-	IDetailCategoryBuilder& TargetCategory = DetailBuilder.EditCategory(
-		"ConstraintOptions", LOCTEXT("ConstraintOptions", "Constraint Options")
-		);
+	IDetailCategoryBuilder& TargetCategory = FlattenedConstraintDetail::SetUpTargetCategory(DetailBuilder, *DetailsViewModel, *Objects[0], Objects.Num());
 
 	// Properties that should not be displayed at all in the creation form.
 	const TSet<FName> HiddenProperties =

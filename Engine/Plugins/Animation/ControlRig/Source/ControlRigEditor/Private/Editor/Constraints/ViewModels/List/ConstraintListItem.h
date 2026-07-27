@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ConstraintsManager.h"
+#include "Editor/Constraints/Views/ConstraintLabelUtils.h"
 #include "Templates/SharedPointer.h"
 #include "Transform/TransformConstraint.h"
 #include "UObject/WeakObjectPtr.h"
@@ -63,17 +64,13 @@ public:
 	/** The parent (constraining) side of the label. */
 	FString GetParentLabel() const
 	{
-		FString ParentLabel, ChildLabel;
-		SplitLabel(ParentLabel, ChildLabel);
-		return ParentLabel;
+		return ConstraintLabelUtils::GetParentLabel(Constraint.Get());
 	}
 
 	/** The child (constrained) side of the label. */
 	FString GetChildLabel() const
 	{
-		FString ParentLabel, ChildLabel;
-		SplitLabel(ParentLabel, ChildLabel);
-		return ChildLabel;
+		return ConstraintLabelUtils::GetChildLabel(Constraint.Get());
 	}
 
 private:
@@ -82,17 +79,5 @@ private:
 		, Type(InType)
 	{}
 	FConstraintListItem() = default;
-
-	/** Splits GetLabel() ("Parent|Child") into its two sides; the whole label becomes the parent if there is no delimiter. */
-	void SplitLabel(FString& OutParentLabel, FString& OutChildLabel) const
-	{
-		static const TCHAR* LabelDelimiter = TEXT("|");
-		const FString Label = GetLabel();
-		if (!Label.Split(LabelDelimiter, &OutParentLabel, &OutChildLabel))
-		{
-			OutParentLabel = Label;
-			OutChildLabel.Reset();
-		}
-	}
 };
 }

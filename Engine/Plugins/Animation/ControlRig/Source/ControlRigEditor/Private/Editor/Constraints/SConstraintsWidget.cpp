@@ -91,9 +91,21 @@ int8 FConstraintInfo::GetType(UClass* InClass)
 {
 	if (const ETransformConstraintType* TransformConstraint = GetConstraintToType().Find(InClass))
 	{
-		return static_cast<int8>(*TransformConstraint); 
+		return static_cast<int8>(*TransformConstraint);
 	}
 	return -1;
+}
+
+FText FConstraintInfo::GetConstraintTypeDisplayName(UClass* InClass)
+{
+	const int8 Type = GetType(InClass);
+	if (Type < 0)
+	{
+		return FText::GetEmpty();
+	}
+
+	const UEnum* TypeEnum = StaticEnum<ETransformConstraintType>();
+	return TypeEnum->GetDisplayNameTextByValue(Type);
 }
 
 UTickableTransformConstraint* FConstraintInfo::GetConfigurable(ETransformConstraintType InType)

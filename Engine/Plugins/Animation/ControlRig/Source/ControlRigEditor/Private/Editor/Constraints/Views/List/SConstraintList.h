@@ -16,6 +16,7 @@ enum class EItemDropZone;
 namespace UE::ControlRigEditor
 {
 class FConstraintListItem;
+class FConstraintsDetailsViewModel;
 class FConstraintsListViewModel;
 enum class EShowConstraints;
 
@@ -29,7 +30,11 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnRequestShow)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FConstraintsListViewModel>& InListViewModel);
+	void Construct(
+		const FArguments& InArgs,
+		const TSharedRef<FConstraintsListViewModel>& InListViewModel,
+		const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel
+		);
 
 	//~ Begin SWidget interface
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -39,11 +44,17 @@ private:
 
 	TSharedPtr<FConstraintsListViewModel> ListViewModel;
 
+	/** Authority for the constraints edited in the options details view; fed by this list's selection. */
+	TSharedPtr<FConstraintsDetailsViewModel> DetailsViewModel;
+
 	/** List view displaying the constraints exposed by the view model. */
 	TSharedPtr<SListView<TSharedPtr<FConstraintListItem>>> ListView;
 	
 	/** Invoked when the list should become visible (in case it's hidden, e.g. by an SExpandableArea). */
 	FSimpleDelegate OnRequestShowDelegate;
+
+	/** Guards against the selection <-> edited-objects sync feeding back into itself. */
+	bool bIsSyncingSelection = false;
 
 	/** Builds the row with the combo button used to pick which constraints to show. */
 	TSharedRef<SWidget> CreateSelectionWidgetRow();
@@ -71,9 +82,15 @@ private:
 	
 	/** Refreshes the list view when the view model's item list changes. */
 	void OnListChanged();
-	
+
 	/** Sets the current show-constraints mode from a menu selection. */
 	void OnSelectShowConstraints(EShowConstraints InShowConstraints);
+
+	/** Pushes the current row selection to the details view model so the selected constraints become the edited objects. */
+	void OnSelectionChanged(TSharedPtr<FConstraintListItem> InItem, ESelectInfo::Type InSelectInfo);
+
+	/** Clears the stale row selection once the details view model stops editing selected objects (e.g. after a type change). */
+	void OnEditedObjectsChanged();
 };
 }
 

@@ -4,30 +4,38 @@
 
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
-#include "Templates/SharedPointer.h"
+#include "UObject/WeakObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class UTickableConstraint;
+
 namespace UE::ControlRigEditor
 {
-class FConstraintListItem;
-
 /** Visual summary of a constraint: type icon, child (constrained) label, an arrow, and the parent (constraining) label. */
 class SConstraintRelationship : public SCompoundWidget
 {
 public:
 
 	SLATE_BEGIN_ARGS(SConstraintRelationship) {}
+		/** The constraint this widget summarizes. */
+		SLATE_ARGUMENT(UTickableConstraint*, Constraint)
+		/** Whether the constraint is currently active; drives the background tint. */
+		SLATE_ATTRIBUTE(bool, IsActive)
 		/** Whether the row hosting this widget is currently selected; drives the background tint. */
 		SLATE_ATTRIBUTE(bool, IsSelected)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedPtr<FConstraintListItem>& InItem);
+	void Construct(const FArguments& InArgs);
 
 private:
 
-	/** The item this widget describes. */
-	TSharedPtr<FConstraintListItem> Item;
+	/** The constraint this widget describes. */
+	TWeakObjectPtr<UTickableConstraint> Constraint;
+
+	/** Whether the constraint is active. */
+	TAttribute<bool> IsActive;
 
 	/** Whether the hosting row is selected. */
 	TAttribute<bool> IsSelected;
