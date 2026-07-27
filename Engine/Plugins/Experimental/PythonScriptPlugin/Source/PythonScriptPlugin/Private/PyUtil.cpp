@@ -1463,19 +1463,18 @@ void GetGeneratedTypeOuterAndName(PyTypeObject* InPyType, UObject*& OutOuter, FS
 		FPaths::NormalizeFilename(TypeFilename);
 		if (!FPackageName::TryConvertFilenameToLongPackageName(TypeFilename, TypePackageName))
 		{
-			if (FPaths::IsUnderDirectory(TypeFilename, FPaths::EngineDir()))
+			if (!FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(TypeFilename, TypePackageName))
 			{
-				FPaths::MakePathRelativeTo(TypeFilename, *FPaths::EngineDir());
-				TypePackageName = FPaths::Combine(TEXTVIEW("/Engine"), TypeFilename);
-			}
-			else if (FPaths::IsUnderDirectory(TypeFilename, FPaths::ProjectDir()))
-			{
-				FPaths::MakePathRelativeTo(TypeFilename, *FPaths::ProjectDir());
-				TypePackageName = FPaths::Combine(TEXTVIEW("/Game"), TypeFilename);
-			}
-			else
-			{
-				FPythonAdditionalPaths::Get().TryConvertFilenameToAdditionalPathMountPoint(TypeFilename, TypePackageName);
+				if (FPaths::IsUnderDirectory(TypeFilename, FPaths::EngineDir()))
+				{
+					FPaths::MakePathRelativeTo(TypeFilename, *FPaths::EngineDir());
+					TypePackageName = FPaths::Combine(TEXTVIEW("/Engine"), TypeFilename);
+				}
+				else if (FPaths::IsUnderDirectory(TypeFilename, FPaths::ProjectDir()))
+				{
+					FPaths::MakePathRelativeTo(TypeFilename, *FPaths::ProjectDir());
+					TypePackageName = FPaths::Combine(TEXTVIEW("/Game"), TypeFilename);
+				}
 			}
 		}
 			
