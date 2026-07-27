@@ -51,6 +51,7 @@ void UUsdPregenManifestAsset::FromWrapper(const UE::UsdPregen::FManifest& InMani
 	Products.Reset();
 	Dependencies.Reset();
 	Definitions.Reset();
+	DiscoveryOptions = FPregenDiscoveryOptions{};
 
 	if (!InManifest)
 	{
@@ -63,6 +64,8 @@ void UUsdPregenManifestAsset::FromWrapper(const UE::UsdPregen::FManifest& InMani
 		Uid.DefinitionUid = TargetUid.GetDefinitionUid();
 		Uid.PermutationUid = TargetUid.GetPermutationUid();
 	}
+
+	DiscoveryOptions = InManifest.GetDiscoveryOptions();
 
 	const TArray<UE::UsdPregen::FProduct> WrapperProducts = InManifest.GetProducts();
 	Products.Reserve(WrapperProducts.Num());
@@ -154,6 +157,8 @@ UE::UsdPregen::FManifest UUsdPregenManifestAsset::ToWrapper() const
 	{
 		Result.AddProduct(Product.ToWrapper());
 	}
+
+	Result.SetDiscoveryOptions(DiscoveryOptions);
 
 	if (Uid.DefinitionUid.IsEmpty())
 	{

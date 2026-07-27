@@ -241,6 +241,25 @@ namespace UE::UsdPregen
 #endif	  // #if USE_USD_SDK
 	}
 
+	void FManifest::SetDiscoveryOptions(const FPregenDiscoveryOptions& DiscoveryOptions)
+	{
+#if USE_USD_SDK
+		FScopedUsdAllocs UsdAllocs;
+		Impl->PregenManifest.Get().SetDiscoveryOptions(
+			UE::UsdPregen::ToNativeDiscoveryOptions(DiscoveryOptions)
+		);
+#endif	  // #if USE_USD_SDK
+	}
+
+	FPregenDiscoveryOptions FManifest::GetDiscoveryOptions() const
+	{
+#if USE_USD_SDK
+		return UE::UsdPregen::ToWrapperDiscoveryOptions(Impl->PregenManifest.Get().GetDiscoveryOptions());
+#else
+		return FPregenDiscoveryOptions{};
+#endif	  // #if USE_USD_SDK
+	}
+
 	bool FManifest::IsValid() const
 	{
 #if USE_USD_SDK

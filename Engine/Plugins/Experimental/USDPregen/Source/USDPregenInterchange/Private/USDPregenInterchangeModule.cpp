@@ -204,6 +204,131 @@ namespace UE::USDPregenInterchange::Private
 		return nullptr;
 	}
 
+	// Convert pregen's TArray<FString> of USD purpose tokens (e.g.
+	// ["render", "proxy"]) into the EUsdPurpose bitmask shape that
+	// UInterchangeUsdTranslatorSettings::GeometryPurpose uses
+	int32 ConvertPregenPurposesToTranslatorBitmask(const TArray<FString>& Purposes)
+	{
+		int32 Mask = 0;
+		for (const FString& Purpose : Purposes)
+		{
+			if (Purpose.Equals(TEXT("default"), ESearchCase::IgnoreCase))
+			{
+				// EUsdPurpose::Default is implicit; nothing to set.
+			}
+			else if (Purpose.Equals(TEXT("proxy"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdPurpose::Proxy);
+			}
+			else if (Purpose.Equals(TEXT("render"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdPurpose::Render);
+			}
+			else if (Purpose.Equals(TEXT("guide"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdPurpose::Guide);
+			}
+			else
+			{
+				UE_LOG(LogUSDPregenInterchange, Warning,
+					TEXT("Pregen: unrecognized USD purpose token '%s' - ignoring when configuring translator"),
+					*Purpose);
+			}
+		}
+		return Mask;
+	}
+
+	// Convert pregen's TArray<FString> of USD kind tokens (e.g.
+	// ["component", "subcomponent"]) into the EUsdDefaultKind bitmask
+	// shape that UInterchangeUsdTranslatorSettings::KindsToCollapse uses
+	int32 ConvertPregenKindsToTranslatorBitmask(const TArray<FString>& Kinds)
+	{
+		int32 Mask = 0;
+		for (const FString& Kind : Kinds)
+		{
+			if (Kind.Equals(TEXT("model"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdDefaultKind::Model);
+			}
+			else if (Kind.Equals(TEXT("component"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdDefaultKind::Component);
+			}
+			else if (Kind.Equals(TEXT("group"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdDefaultKind::Group);
+			}
+			else if (Kind.Equals(TEXT("assembly"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdDefaultKind::Assembly);
+			}
+			else if (Kind.Equals(TEXT("subcomponent"), ESearchCase::IgnoreCase))
+			{
+				Mask |= static_cast<int32>(EUsdDefaultKind::Subcomponent);
+			}
+			else
+			{
+				UE_LOG(LogUSDPregenInterchange, Warning,
+					TEXT("Pregen: unrecognized USD prim kind token '%s' - ignoring when configuring translator"),
+					*Kind);
+			}
+		}
+		return Mask;
+	}
+
+	// Convert a UInterchangeUsdTranslatorSettings::GeometryPurpose
+	// bitmask into the pregen TArray<FString> token form. Always emits
+	// "default" since the translator considers default-purpose prims
+	// implicit while the pregen SceneTracker requires the token to be
+	// explicit when the purposes array is non-empty
+	TArray<FString> ConvertTranslatorPurposesToPregen(int32 Mask)
+	{
+		TArray<FString> Out;
+		Out.Add(TEXT("default"));
+		if (Mask & static_cast<int32>(EUsdPurpose::Proxy))
+		{
+			Out.Add(TEXT("proxy"));
+		}
+		if (Mask & static_cast<int32>(EUsdPurpose::Render))
+		{
+			Out.Add(TEXT("render"));
+		}
+		if (Mask & static_cast<int32>(EUsdPurpose::Guide))
+		{
+			Out.Add(TEXT("guide"));
+		}
+		return Out;
+	}
+
+	// Convert a UInterchangeUsdTranslatorSettings::KindsToCollapse
+	// bitmask into the pregen TArray<FString> token form. Returns an
+	// empty array when the bitmask is zero.
+	TArray<FString> ConvertTranslatorKindsToPregen(int32 Mask)
+	{
+		TArray<FString> Out;
+		if (Mask & static_cast<int32>(EUsdDefaultKind::Model))
+		{
+			Out.Add(TEXT("model"));
+		}
+		if (Mask & static_cast<int32>(EUsdDefaultKind::Component))
+		{
+			Out.Add(TEXT("component"));
+		}
+		if (Mask & static_cast<int32>(EUsdDefaultKind::Group))
+		{
+			Out.Add(TEXT("group"));
+		}
+		if (Mask & static_cast<int32>(EUsdDefaultKind::Assembly))
+		{
+			Out.Add(TEXT("assembly"));
+		}
+		if (Mask & static_cast<int32>(EUsdDefaultKind::Subcomponent))
+		{
+			Out.Add(TEXT("subcomponent"));
+		}
+		return Out;
+	}
+
 	FPregenDiscoveryOptions MakeDiscoveryOptions(const FPregenImportOptions& ImportOptions)
 	{
 		FPregenDiscoveryOptions Options = ImportOptions.DiscoveryOptions;
@@ -219,6 +344,9 @@ namespace UE::USDPregenInterchange::Private
 		{
 			Options.AssetVersionFallback = EPregenVersionFallbackMode::ResolvedLayerStackFilesAndTimestamps;
 		}
+
+		// TODO: Somehow preload with the current Interchange preset asset content path once that is implemented
+		// Options.ImportSettingsIdentifier = ???;
 
 		return Options;
 	}
@@ -261,6 +389,58 @@ namespace UE::USDPregenInterchange::Private
 		return true;
 	}
 }	 // namespace UE::USDPregenInterchange::Private
+
+// static
+void FUSDPregenInterchangeModule::ApplyDiscoveryOptionsToTranslatorSettings(const FPregenDiscoveryOptions& DiscoveryOptions, UInterchangeUsdTranslatorSettings* Settings)
+{
+	using namespace UE::USDPregenInterchange::Private;
+
+	if (!Settings)
+	{
+		return;
+	}
+
+	if (!DiscoveryOptions.InitialPath.IsEmpty())
+	{
+		Settings->PrimsToImport = { DiscoveryOptions.InitialPath };
+	}
+	if (!DiscoveryOptions.Purposes.IsEmpty())
+	{
+		Settings->GeometryPurpose = ConvertPregenPurposesToTranslatorBitmask(DiscoveryOptions.Purposes);
+	}
+	if (!DiscoveryOptions.KindsToCollapse.IsEmpty())
+	{
+		Settings->KindsToCollapse = ConvertPregenKindsToTranslatorBitmask(DiscoveryOptions.KindsToCollapse);
+	}
+	Settings->bUseSchemaForCollapsing = DiscoveryOptions.bUseSchemaForCollapsing;
+	Settings->bUsePrimKindsForCollapsing = DiscoveryOptions.bUsePrimKindsForCollapsing;
+
+	// Persist to GEditorPerProjectIni. The translator's GetSettings()
+	// duplicates from the CDO and then calls LoadSettings(), which would
+	// otherwise overlay our mutation with whatever the user previously
+	// stashed in the INI via the import dialog. SaveSettings() ensures the
+	// LoadSettings round-trip reads back exactly what we just wrote.
+	Settings->SaveSettings();
+}
+
+// static
+FPregenDiscoveryOptions FUSDPregenInterchangeModule::ReadDiscoveryOptionsFromTranslatorSettings(const UInterchangeUsdTranslatorSettings* Settings)
+{
+	using namespace UE::USDPregenInterchange::Private;
+
+	FPregenDiscoveryOptions Out;
+
+	if (!Settings)
+	{
+		return Out;
+	}
+
+	Out.Purposes = ConvertTranslatorPurposesToPregen(Settings->GeometryPurpose);
+	Out.KindsToCollapse = ConvertTranslatorKindsToPregen(Settings->KindsToCollapse);
+	Out.bUseSchemaForCollapsing = Settings->bUseSchemaForCollapsing;
+	Out.bUsePrimKindsForCollapsing = Settings->bUsePrimKindsForCollapsing;
+	return Out;
+}
 
 void FUSDPregenInterchangeModule::StartupModule()
 {
@@ -336,26 +516,6 @@ void FUSDPregenInterchangeModule::ImportFile(
 		return;
 	}
 
-	// Discovery
-	FPregenDiscoveryOptions DiscoveryOptions = MakeDiscoveryOptions(ImportOptions);
-	UE::UsdPregen::FSceneDiscovery SceneDiscovery{EntryStage, DiscoveryOptions};
-	UE::UsdPregen::FSceneDiscovery::ResultMap SceneDiscoveryResults;
-	if (!SceneDiscovery.TraverseAndFindTargets(SceneDiscoveryResults))
-	{
-		UE_LOG(LogUSDPregenInterchange, Error, TEXT("Pregen discovery/traversal failed for: %s"), *FilePath);
-		
-		NotifyFailedImport();
-
-		return;
-	}
-
-	UE_LOG(
-		LogUSDPregenInterchange,
-		Log,
-		TEXT("Pregen discovery found %d prim(s) with targets"),
-		SceneDiscoveryResults.Num()
-	);
-
 	FPregenStorageOptions StorageOptions = MakeStorageOptions(ImportOptions);
 	UE::UsdPregen::FStoragePlugin Storage = UE::UsdPregen::FStoragePluginRegistry::GetInstance().Create(StorageOptions);
 	if (!Storage.IsValid())
@@ -380,8 +540,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	// Import via Interchange
 	UUSDPregenContext* PregenContext = NewObject<UUSDPregenContext>();
 	PregenContext->SetUsdStage(EntryStage);
-	PregenContext->SceneDiscovery = MakeShared<UE::UsdPregen::FSceneDiscovery>(SceneDiscovery);
-	PregenContext->SceneDiscoveryResults = SceneDiscoveryResults;
+	PregenContext->InputDiscoveryOptions = MakeDiscoveryOptions(ImportOptions);
 	PregenContext->Storage = ScopedStorage->Storage;
 	PregenContext->AllowedTargetUid = ImportOptions.TargetUid;
 
@@ -408,59 +567,56 @@ void FUSDPregenInterchangeModule::ImportFile(
 		InstancingCVar->Set(false);
 	}
 
-	// When the import targets a specific prim subtree, narrow the USD translator's PrimsToImport
-	// for the duration of this import. We mutate the CDO because the translator's GetSettings()
-	// duplicates from it lazily on first read, and there's no per-import override channel
-	// otherwise. The previous value is restored in OnSceneImportDoneNative below.
-	UInterchangeUsdTranslatorSettings* TranslatorSettingsCDO = GetMutableDefault<UInterchangeUsdTranslatorSettings>();
-	const FString& OptionsInitialPath = ImportOptions.DiscoveryOptions.InitialPath;
-	const bool bOverrodePrimsToImport = !OptionsInitialPath.IsEmpty() && TranslatorSettingsCDO != nullptr;
-	TArray<FString> PreviousPrimsToImport;
-	if (bOverrodePrimsToImport)
+	// Push the discovery-relevant fields onto the translator settings so they drive
+	// translation. Only for automated imports: interactive imports show the translator
+	// settings dialog, which lets the user configure these on top of their existing
+	// translator settings. Writing them here would clobber those (e.g. reset the
+	// collapsing toggles). The pregen context reads whatever settings are active at
+	// discovery time either way (UUSDPregenContext::EnsureDiscoveryComplete).
+	if (ImportOptions.bAutomated)
 	{
-		PreviousPrimsToImport = TranslatorSettingsCDO->PrimsToImport;
-		TranslatorSettingsCDO->PrimsToImport = {OptionsInitialPath};
+		FUSDPregenInterchangeModule::ApplyDiscoveryOptionsToTranslatorSettings(
+			PregenContext->InputDiscoveryOptions,
+			GetMutableDefault<UInterchangeUsdTranslatorSettings>()
+		);
 	}
-
-	// Shared state for the callbacks (must outlive this function scope).
-	// We accumulate products per target in-memory during the per-asset callback,
-	// then save all manifests in the completion callback. This is necessary because
-	// the JsonStoragePlugin is write-once and won't overwrite existing manifests,
-	// so we can't do incremental saves when a target produces multiple assets.
-	TSharedRef<UE::UsdPregen::FSceneDiscovery::ResultMap> SharedSceneDiscoveryResults = MakeShared<UE::UsdPregen::FSceneDiscovery::ResultMap>(MoveTemp(SceneDiscoveryResults));
-	// Shared traversal for TargetData lookups in the per-asset callback. The
-	// PregenContext also holds a copy, but capturing here keeps the lambda
-	// independent of the context's UObject lifetime.
-	TSharedRef<UE::UsdPregen::FSceneDiscovery> SharedSceneDiscovery = PregenContext->SceneDiscovery.ToSharedRef();
-	UE::FUsdStage SharedEntryStage = EntryStage;
 
 	// Map from target UID string -> accumulated manifest with all products for that target
 	TSharedRef<TMap<FString, UE::UsdPregen::FManifest>> AccumulatedManifests = MakeShared<TMap<FString, UE::UsdPregen::FManifest>>();
-
-	FImportAssetParameters ImportAssetParameters;
-	ImportAssetParameters.bIsAutomated = ImportOptions.bAutomated;
-	ImportAssetParameters.bReplaceExisting = false;
-	ImportAssetParameters.OverridePipelines = GetDefault<UUSDPregenSettings>()->Pipelines;
 
 	// Final on-disk package files. Note this is only populated when ImportOptions.bAutoSavePackages is true.
 	TSharedRef<TArray<FString>> SavedPackageFilePaths = MakeShared<TArray<FString>>();
 	TSharedRef<bool> bSuccess = MakeShared<bool>(true);
 
 	const FString AllowedTargetUid = ImportOptions.TargetUid;
+	TWeakObjectPtr<UUSDPregenContext> WeakPregenContext{PregenContext};
+
+	// TODO: Provide the ImportSettingsIdentifier as a preset whenever that is implemented
+	// (and assuming we confirm the ImportSettingsIdentifier is a content path to a preset asset)
+	FImportAssetParameters ImportAssetParameters;
+	ImportAssetParameters.bIsAutomated = ImportOptions.bAutomated;
+	ImportAssetParameters.bReplaceExisting = false;
+	ImportAssetParameters.OverridePipelines = GetDefault<UUSDPregenSettings>()->Pipelines;
 
 	// TODO: This would also be done from the pipeline's PostFactoryPipeline if needed
 	ImportAssetParameters.OnAssetDoneNative.BindLambda(
-		[SharedSceneDiscoveryResults, SharedSceneDiscovery, SharedEntryStage, AccumulatedManifests, bSuccess, AllowedTargetUid](UObject* Asset)
+		[WeakPregenContext, AccumulatedManifests, bSuccess, AllowedTargetUid](UObject* Asset)
 		{
 			// TODO: if bSuccess is false here it means we failed to save one or more packages when
 			// bSavePackages was set to true (i.e. headless/worker mode)
-			// 
+			//
 			// We probably want to:
 			// 1. Clean up all the packages as best we can.
-			// 2. Skip the manifest save. 
-			
+			// 2. Skip the manifest save.
+
 			// Skip some assets for which we expect to not have a prim path anyway
 			if (!Asset || Asset->IsA<UInterchangeSceneImportAsset>() || Asset->IsA<ULevelSequence>())
+			{
+				return;
+			}
+
+			UUSDPregenContext* PregenCtx = WeakPregenContext.Get();
+			if (!PregenCtx || !PregenCtx->GetSceneDiscovery())
 			{
 				return;
 			}
@@ -481,7 +637,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 			const TArray<UE::UsdPregen::FTargetUid>* TargetUids = nullptr;
 			for (UE::FSdfPath SearchPrimPath{*PrimPath}; !SearchPrimPath.IsEmpty(); SearchPrimPath = SearchPrimPath.GetParentPath())
 			{
-				TargetUids = SharedSceneDiscoveryResults->Find(SearchPrimPath);
+				TargetUids = PregenCtx->GetSceneDiscoveryResults().Find(SearchPrimPath);
 				if (TargetUids && !TargetUids->IsEmpty())
 				{
 					break;
@@ -515,9 +671,9 @@ void FUSDPregenInterchangeModule::ImportFile(
 
 			// Get the USD prim type from the entry stage
 			FString UsdPrimType;
-			if (SharedEntryStage)
+			if (UE::FUsdStage EntryStage = PregenCtx->GetUsdStage())
 			{
-				UE::FUsdPrim Prim = SharedEntryStage.GetPrimAtPath(UE::FSdfPath(*PrimPath));
+				UE::FUsdPrim Prim = EntryStage.GetPrimAtPath(UE::FSdfPath(*PrimPath));
 				if (Prim)
 				{
 					UsdPrimType = Prim.GetTypeName().ToString();
@@ -531,7 +687,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 			if (!Manifest.GetTargetData())
 			{
 				UE::UsdPregen::FTargetData TargetData
-					= SharedSceneDiscovery->GetTargetData(TargetUid);
+					= PregenCtx->GetSceneDiscovery()->GetTargetData(TargetUid);
 				if (!TargetData)
 				{
 					AccumulatedManifests->Remove(TargetUidStr);
@@ -546,6 +702,13 @@ void FUSDPregenInterchangeModule::ImportFile(
 				}
 
 				Manifest.SetTargetData(TargetData);
+
+				// Stamp the effective discovery options (the ones discovery
+				// actually ran with, after overlaying the live translator
+				// settings) onto the manifest for tracking. This includes the
+				// readable, unhashed importSettingsIdentifier; its hashed form
+				// already lives as part of the TargetUid.
+				Manifest.SetDiscoveryOptions(PregenCtx->GetEffectiveDiscoveryOptions());
 			}
 
 			UE::UsdPregen::FProduct NewProduct;
@@ -668,8 +831,6 @@ void FUSDPregenInterchangeModule::ImportFile(
 			SavedPackageFilePaths,
 			bSuccess,
 			bAutoSavePackages,
-			bOverrodePrimsToImport,
-			PreviousPrimsToImport = MoveTemp(PreviousPrimsToImport),
 			ImportOptions,
 			OnImportDone = MoveTemp(OnImportDone)
 		](const TArray<UObject*>&)
@@ -756,14 +917,6 @@ void FUSDPregenInterchangeModule::ImportFile(
 			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.InstancingAwareTranslation")))
 			{
 				CVar->Set(bPreviousInstancingValue);
-			}
-
-			if (bOverrodePrimsToImport)
-			{
-				if (UInterchangeUsdTranslatorSettings* RestoreSettingsCDO = GetMutableDefault<UInterchangeUsdTranslatorSettings>())
-				{
-					RestoreSettingsCDO->PrimsToImport = PreviousPrimsToImport;
-				}
 			}
 
 			UE_LOG(LogUSDPregenInterchange, Log, TEXT("Pregen import completed (success=%s, saved=%d)"),

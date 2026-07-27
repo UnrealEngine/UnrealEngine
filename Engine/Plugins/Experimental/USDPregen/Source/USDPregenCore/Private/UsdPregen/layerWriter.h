@@ -88,7 +88,17 @@ struct ScopeHandle;
 class LayerWriter
 {
 public:
-	LayerWriter(const pxr::UsdStageRefPtr& stage);
+	/// Constructs a LayerWriter that authors into the given stage.
+	///
+	/// When a non-empty import-settings identifier is provided, the
+	/// identifier is folded into every emitted target's permutation
+	/// hash so otherwise-identical targets discovered under different
+	/// import settings end up with distinct permutation UIDs.
+	///
+	/// \param stage Stage to author into.
+	/// \param importSettingsIdentifier Raw identifier string or empty.
+	LayerWriter(const pxr::UsdStageRefPtr& stage,
+	            const std::string& importSettingsIdentifier = {});
 
 	~LayerWriter() = default;
 
@@ -194,6 +204,8 @@ private:
 	pxr::SdfLayerRefPtr _dataLayer;
 
 	pxr::UsdStageRefPtr _stage;
+
+	std::string _importSettingsIdentifier;
 };
 
 } // namespace internal

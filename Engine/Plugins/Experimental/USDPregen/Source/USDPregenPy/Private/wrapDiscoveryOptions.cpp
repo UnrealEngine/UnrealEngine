@@ -32,6 +32,10 @@ _Options_setattr(py::object obj, py::str name, py::object value)
 		"definitionPrefix",
 		"initialPath",
 		"purposes",
+		"kindsToCollapse",
+		"useSchemaForCollapsing",
+		"usePrimKindsForCollapsing",
+		"importSettingsIdentifier",
 		"excludeVariantSets",
 		"assetIdentifierFallback",
 		"assetVersionFallback",
@@ -81,6 +85,18 @@ void wrapDiscoveryOptions()
 
 		.def_readwrite("purposes",
 			&This::purposes)
+
+		.def_readwrite("kindsToCollapse",
+			&This::kindsToCollapse)
+
+		.def_readwrite("useSchemaForCollapsing",
+			&This::useSchemaForCollapsing)
+
+		.def_readwrite("usePrimKindsForCollapsing",
+			&This::usePrimKindsForCollapsing)
+
+		.def_readwrite("importSettingsIdentifier",
+			&This::importSettingsIdentifier)
 
 		.def_readwrite("excludeVariantSets",
 			&This::excludeVariantSets)

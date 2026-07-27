@@ -293,7 +293,9 @@ SceneTracker::SceneTracker(
 	: _stage(stage)
 	, _options(options)
 	, _discoveryPlugin(discoveryPlugin)
-	, _writer(std::make_unique<LayerWriter>(stage))
+	, _writer(std::make_unique<LayerWriter>(
+	      stage,
+	      options.importSettingsIdentifier))
 {
 	_SetInitialPath();
 

@@ -5,6 +5,7 @@
 #include "UsdPregen/jsonManifestSerializer.h"
 
 #include "UsdPregen/assetDefinitionRegistry.h"
+#include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/extAssetDefinition.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/permutationOps.h"
@@ -510,6 +511,178 @@ _TargetUidsFromJs(const _ValueExtractor& extract, const pxr::JsArray& arr)
 	return result;
 }
 
+// ---------------------------------------------------------------------- //
+// DiscoveryOptions <-> JSON
+//
+// The traversalPredicate has no serializable representation and is omitted;
+// it round-trips back to its default (UsdPrimDefaultPredicate). Enum values
+// use the same snake_case vocabulary as the pregen controller job payloads.
+// ---------------------------------------------------------------------- //
+
+const char*
+_DiscoveryModeToString(DiscoveryMode mode)
+{
+	switch (mode)
+	{
+		case DiscoveryMode::ComposedPermutationOnly: return "composed_permutation_only";
+		case DiscoveryMode::AllPermutations:
+		default:                                     return "all_permutations";
+	}
+}
+
+DiscoveryMode
+_DiscoveryModeFromString(const std::string& value)
+{
+	if (value == "composed_permutation_only") return DiscoveryMode::ComposedPermutationOnly;
+	return DiscoveryMode::AllPermutations;
+}
+
+const char*
+_IdentifierFallbackToString(IdentifierFallbackMode mode)
+{
+	switch (mode)
+	{
+		case IdentifierFallbackMode::FirstDirectReferenceOrPayload: return "first_direct_reference_or_payload";
+		case IdentifierFallbackMode::None:
+		default:                                                    return "none";
+	}
+}
+
+IdentifierFallbackMode
+_IdentifierFallbackFromString(const std::string& value)
+{
+	if (value == "first_direct_reference_or_payload") return IdentifierFallbackMode::FirstDirectReferenceOrPayload;
+	return IdentifierFallbackMode::None;
+}
+
+const char*
+_VersionFallbackToString(VersionFallbackMode mode)
+{
+	switch (mode)
+	{
+		case VersionFallbackMode::LayerStackFilesAndTimestamps:         return "layer_stack_files_and_timestamps";
+		case VersionFallbackMode::ResolvedLayerStackFilesAndTimestamps: return "resolved_layer_stack_files_and_timestamps";
+		case VersionFallbackMode::None:
+		default:                                                        return "none";
+	}
+}
+
+VersionFallbackMode
+_VersionFallbackFromString(const std::string& value)
+{
+	if (value == "layer_stack_files_and_timestamps")          return VersionFallbackMode::LayerStackFilesAndTimestamps;
+	if (value == "resolved_layer_stack_files_and_timestamps") return VersionFallbackMode::ResolvedLayerStackFilesAndTimestamps;
+	return VersionFallbackMode::None;
+}
+
+pxr::JsArray
+_TokensToJs(const pxr::TfTokenVector& tokens)
+{
+	pxr::JsArray result;
+	result.reserve(tokens.size());
+	for (const pxr::TfToken& token : tokens)
+	{
+		result.push_back(pxr::JsValue(token.GetString()));
+	}
+	return result;
+}
+
+pxr::TfTokenVector
+_TokensFromJs(const _ValueExtractor& extract, const pxr::JsObject& obj, const char* key)
+{
+	pxr::TfTokenVector result;
+	if (const auto arr = extract.GetArray(obj, key, /*emptyOk*/true))
+	{
+		for (const pxr::JsValue& value : arr->get())
+		{
+			if (value.IsString())
+			{
+				result.emplace_back(value.GetString());
+			}
+		}
+	}
+	return result;
+}
+
+pxr::JsObject
+_DiscoveryOptionsToJs(const DiscoveryOptions& options)
+{
+	pxr::JsObject obj;
+
+	obj["discovery_mode"]                = pxr::JsValue(std::string(_DiscoveryModeToString(options.discoveryMode)));
+	obj["discovery_plugin_name"]         = pxr::JsValue(options.discoveryPluginName);
+	obj["definition_prefix"]             = pxr::JsValue(options.definitionPrefix);
+	obj["initial_path"]                  = pxr::JsValue(options.initialPath.GetString());
+	obj["purposes"]                      = _TokensToJs(options.purposes);
+	obj["kinds_to_collapse"]             = _TokensToJs(options.kindsToCollapse);
+	obj["use_schema_for_collapsing"]     = pxr::JsValue(options.useSchemaForCollapsing);
+	obj["use_prim_kinds_for_collapsing"] = pxr::JsValue(options.usePrimKindsForCollapsing);
+	obj["import_settings_identifier"]    = pxr::JsValue(options.importSettingsIdentifier);
+	obj["exclude_variant_sets"]          = _TokensToJs(options.excludeVariantSets);
+	obj["asset_identifier_fallback"]     = pxr::JsValue(std::string(_IdentifierFallbackToString(options.assetIdentifierFallback)));
+	obj["asset_version_fallback"]        = pxr::JsValue(std::string(_VersionFallbackToString(options.assetVersionFallback)));
+
+	return obj;
+}
+
+DiscoveryOptions
+_DiscoveryOptionsFromJs(const _ValueExtractor& extract, const pxr::JsObject& obj)
+{
+	DiscoveryOptions options;
+
+	if (const auto mode = extract.GetString(obj, "discovery_mode"))
+	{
+		options.discoveryMode = _DiscoveryModeFromString(*mode);
+	}
+	if (const auto pluginName = extract.GetString(obj, "discovery_plugin_name"))
+	{
+		options.discoveryPluginName = *pluginName;
+	}
+	if (const auto prefix = extract.GetString(obj, "definition_prefix"))
+	{
+		options.definitionPrefix = *prefix;
+	}
+	if (const auto initialPath = extract.GetString(obj, "initial_path"))
+	{
+		if (pxr::SdfPath::IsValidPathString(*initialPath))
+		{
+			options.initialPath = pxr::SdfPath(*initialPath);
+		}
+	}
+
+	options.purposes = _TokensFromJs(extract, obj, "purposes");
+	options.kindsToCollapse = _TokensFromJs(extract, obj, "kinds_to_collapse");
+
+	if (auto it = obj.find("use_schema_for_collapsing");
+		it != obj.end() && it->second.IsBool())
+	{
+		options.useSchemaForCollapsing = it->second.GetBool();
+	}
+	if (auto it = obj.find("use_prim_kinds_for_collapsing");
+		it != obj.end() && it->second.IsBool())
+	{
+		options.usePrimKindsForCollapsing = it->second.GetBool();
+	}
+
+	if (const auto identifier = extract.GetString(obj, "import_settings_identifier"))
+	{
+		options.importSettingsIdentifier = *identifier;
+	}
+
+	options.excludeVariantSets = _TokensFromJs(extract, obj, "exclude_variant_sets");
+
+	if (const auto fallback = extract.GetString(obj, "asset_identifier_fallback"))
+	{
+		options.assetIdentifierFallback = _IdentifierFallbackFromString(*fallback);
+	}
+	if (const auto fallback = extract.GetString(obj, "asset_version_fallback"))
+	{
+		options.assetVersionFallback = _VersionFallbackFromString(*fallback);
+	}
+
+	return options;
+}
+
 } // anonymous namespace
 
 // virtual
@@ -549,6 +722,11 @@ JsonManifestSerializer::Serialize(
 
 	pxr::JsObject target;
 	target["uid"] = pxr::JsValue(uid);
+
+	// Discovery options that were used to produce this target, stored for
+	// tracking/inspection (see DiscoveryOptions). The traversalPredicate is
+	// not representable and is omitted.
+	root["discovery_options"] = _DiscoveryOptionsToJs(manifest.GetDiscoveryOptions());
 
 	pxr::JsArray products;
 
@@ -787,6 +965,14 @@ JsonManifestSerializer::Deserialize(const ManifestPayload& payload) const
 	}
 
 	manifest.SetTargetData(builder.Build());
+
+	// Discovery options are optional metadata; a missing block leaves the
+	// manifest with default-constructed options.
+	if (const auto discoveryOptions = extract.GetObject(root, "discovery_options",
+	                                                    /*emptyOk*/true))
+	{
+		manifest.SetDiscoveryOptions(_DiscoveryOptionsFromJs(extract, discoveryOptions->get()));
+	}
 
 	DEBUG_MANIFEST(
 		"Successfully deserialized manifest for target (%s)\n"

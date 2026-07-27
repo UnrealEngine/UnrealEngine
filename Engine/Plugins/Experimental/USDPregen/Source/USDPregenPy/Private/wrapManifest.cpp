@@ -2,6 +2,7 @@
 
 #if USE_USD_SDK
 
+#include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/manifest.h"
 #include "UsdPregen/target.h"
 
@@ -48,6 +49,10 @@ void wrapManifest()
 		.def("SetTargetData", &This::SetTargetData)
 		.def("GetTargetData", +[](const This& manifest) -> TargetDataRefPtr {
 				return manifest.GetTargetData();
+			})
+		.def("SetDiscoveryOptions", &This::SetDiscoveryOptions)
+		.def("GetDiscoveryOptions", +[](const This& manifest) -> DiscoveryOptions {
+				return manifest.GetDiscoveryOptions();
 			})
 		.def("IsValid", &This::IsValid)
 		.def("__bool__", +[](const This& manifest) {

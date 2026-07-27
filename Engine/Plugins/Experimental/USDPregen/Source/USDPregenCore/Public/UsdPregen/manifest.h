@@ -6,6 +6,7 @@
 
 #include "UsdPregen/pregen.h"
 
+#include "UsdPregen/discoveryOptions.h"
 #include "UsdPregen/target.h"
 
 #include <cstdint>
@@ -103,6 +104,16 @@ public:
 	/// May return null if no target data was attached.
 	PREGEN_API const TargetDataRefPtr& GetTargetData() const;
 
+	/// Sets the discovery options that were used to produce this target.
+	/// Stored purely for tracking/inspection - not required for a valid
+	/// manifest. The traversalPredicate is not persisted by the built-in
+	/// serializers, so it round-trips back to its default.
+	PREGEN_API void SetDiscoveryOptions(const DiscoveryOptions& discoveryOptions);
+
+	/// Returns the discovery options that were used to produce this target.
+	/// Defaults to a default-constructed DiscoveryOptions when none was set.
+	PREGEN_API const DiscoveryOptions& GetDiscoveryOptions() const;
+
 	/// Returns true if this manifest has valid target data attached and at
 	/// least one product.
 	PREGEN_API bool IsValid() const;
@@ -117,6 +128,10 @@ private:
 
 	/// Originating target data. Required for the manifest to be valid.
 	TargetDataRefPtr _targetData;
+
+	/// Discovery options that were used to produce this target, stored for
+	/// tracking/inspection. See DiscoveryOptions.
+	DiscoveryOptions _discoveryOptions;
 };
 
 PREGEN_NAMESPACE_CLOSE_SCOPE

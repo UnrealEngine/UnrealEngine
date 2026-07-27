@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 
+#include "USDPregenWrapper.h"
+
 #include "USDPregenManifestAsset.generated.h"
 
 namespace UE::UsdPregen
@@ -182,6 +184,14 @@ public:
 	/** Deduped definition snapshots, keyed by UniqueId, ordered by namespace stack walk. */
 	UPROPERTY(VisibleAnywhere, Category = "USD Pregen Manifest")
 	TArray<FUsdPregenDefinitionEntry> Definitions;
+
+	/**
+	 * Discovery/traversal options that were used to produce the assets in this
+	 * manifest, captured for tracking/inspection. Not required for a valid manifest. 
+	 * The traversalPredicate has no reflected counterpart and is not persisted.
+	 */
+	UPROPERTY(VisibleAnywhere, Category = "USD Pregen Manifest")
+	FPregenDiscoveryOptions DiscoveryOptions;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "USD Pregen Manifest")

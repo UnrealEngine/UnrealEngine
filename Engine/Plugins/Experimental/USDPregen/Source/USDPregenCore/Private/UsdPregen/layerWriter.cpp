@@ -381,9 +381,11 @@ _ApplyOpsToLayer(const pxr::UsdPrim& initialDefn,
 namespace internal
 {
 
-LayerWriter::LayerWriter(const pxr::UsdStageRefPtr& stage)
+LayerWriter::LayerWriter(const pxr::UsdStageRefPtr& stage,
+                         const std::string& importSettingsIdentifier)
 	: _dataLayer(pxr::SdfLayer::CreateAnonymous())
 	, _stage(stage)
+	, _importSettingsIdentifier(importSettingsIdentifier)
 {
 }
 
@@ -887,6 +889,15 @@ LayerWriter::GenerateOrReuseTarget(const pxr::TfSpan<Item*>& itemStack)
 	for (const pxr::SdfPath& overridePath : overridePaths)
 	{
 		permHasher.AddString(overridePath.GetString());
+	}
+
+	// Fold the session-level import-settings identifier (if any) into
+	// the permutation hash. This keeps otherwise-identical targets
+	// discovered under different import settings (e.g. different
+	// Interchange presets) distinguishable
+	if (!_importSettingsIdentifier.empty())
+	{
+		permHasher.AddString(_importSettingsIdentifier);
 	}
 
 	// Build up the target name, starting with the items UID

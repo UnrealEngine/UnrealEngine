@@ -9,6 +9,8 @@
 
 #include "USDPregenInterchangeModule.generated.h"
 
+class UInterchangeUsdTranslatorSettings;
+
 // Describes a single pregen import. Passed to FUSDPregenInterchangeModule::ImportFile and
 // also exposed to Blueprint / Python via UUSDPregenBlueprintLibrary.
 //
@@ -81,4 +83,15 @@ public:
 
 	// Returns the Scene's related assets sub folder for a specific source file path
 	static FString GetSceneFolderSubPath(const FString& SourceFilePath);
+
+	// Write the discovery-relevant fields of DiscoveryOptions onto the given
+	// UInterchangeUsdTranslatorSettings (e.g. the CDO) and persist them via
+	// SaveSettings() so the translator's GetSettings()/LoadSettings() round-trip
+	// reads them back
+	static void ApplyDiscoveryOptionsToTranslatorSettings(const FPregenDiscoveryOptions& DiscoveryOptions, UInterchangeUsdTranslatorSettings* Settings);
+
+	// Read the discovery-relevant fields from the given UInterchangeUsdTranslatorSettings
+	// and return them as an FPregenDiscoveryOptions. A null Settings yields a 
+	// default-constructed FPregenDiscoveryOptions.
+	static FPregenDiscoveryOptions ReadDiscoveryOptionsFromTranslatorSettings(const UInterchangeUsdTranslatorSettings* Settings);
 };

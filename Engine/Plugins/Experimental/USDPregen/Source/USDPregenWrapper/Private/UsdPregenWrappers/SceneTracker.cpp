@@ -321,11 +321,7 @@ namespace UE::UsdPregen
 #if USE_USD_SDK
 		if (PREGEN_NS::SceneTrackerRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
-			const PREGEN_NS::DiscoveryOptions& Options = Ptr->GetOptions();
-			return FPregenDiscoveryOptions{
-				static_cast<EPregenDiscoveryMode>(Options.discoveryMode),
-				UTF8_TO_TCHAR(Options.discoveryPluginName.c_str())
-			};
+			return UE::UsdPregen::ToWrapperDiscoveryOptions(Ptr->GetOptions());
 		}
 #endif	  // #if USE_USD_SDK
 

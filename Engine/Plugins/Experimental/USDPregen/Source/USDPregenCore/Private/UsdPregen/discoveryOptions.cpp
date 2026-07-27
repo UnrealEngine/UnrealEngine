@@ -44,6 +44,10 @@ DiscoveryOptions::operator==(const DiscoveryOptions& rhs) const
 		definitionPrefix == rhs.definitionPrefix &&
 		initialPath == rhs.initialPath &&
 		purposes == rhs.purposes &&
+		kindsToCollapse == rhs.kindsToCollapse &&
+		useSchemaForCollapsing == rhs.useSchemaForCollapsing &&
+		usePrimKindsForCollapsing == rhs.usePrimKindsForCollapsing &&
+		importSettingsIdentifier == rhs.importSettingsIdentifier &&
 		excludeVariantSets == rhs.excludeVariantSets &&
 		assetIdentifierFallback == rhs.assetIdentifierFallback &&
 		assetVersionFallback == rhs.assetVersionFallback &&
@@ -83,6 +87,24 @@ DiscoveryOptions::DumpToString() const
 		os << purposes[i].GetString();
 	}
 	os << "]\n";
+
+	os << "  kindsToCollapse: [";
+
+	for (std::size_t i = 0; i < kindsToCollapse.size(); ++i)
+	{
+		if (i > 0) os << ", ";
+		os << kindsToCollapse[i].GetString();
+	}
+	os << "]\n";
+
+	os << "  useSchemaForCollapsing: "
+	   << (useSchemaForCollapsing ? "true" : "false") << "\n";
+
+	os << "  usePrimKindsForCollapsing: "
+	   << (usePrimKindsForCollapsing ? "true" : "false") << "\n";
+
+	os << "  importSettingsIdentifier: \""
+	   << importSettingsIdentifier << "\"\n";
 
 	os << "  excludeVariantSets: [";
 

@@ -29,6 +29,8 @@ PREGEN_NAMESPACE_OPEN_SCOPE
 	using TargetDataRefPtr = std::shared_ptr<TargetData>;
 	using TargetDataWeakPtr = std::weak_ptr<TargetData>;
 
+	struct DiscoveryOptions;
+
 PREGEN_NAMESPACE_CLOSE_SCOPE
 
 #endif // USE_USD_SDK
@@ -139,6 +141,32 @@ struct FPregenDiscoveryOptions
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
 	TArray<FString> Purposes;
 
+	/// USD prim kinds whose subtrees should be folded into the parent
+	/// target during discovery (e.g. ["component"]). Only consulted when
+	/// bUsePrimKindsForCollapsing is true. Stored here as token strings 
+	/// so it can travel through JSON configs without an enum dependency.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen|Collapsing")
+	TArray<FString> KindsToCollapse;
+
+	/// Whether discovery plugins should honor authored CollapsingAPI
+	/// schema opinions ("allow" / "default" / "never") on each prim.
+	/// Mirrors UInterchangeUsdTranslatorSettings::bUseSchemaForCollapsing
+	/// so the same scene authoring controls both pregen and Interchange.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen|Collapsing")
+	bool bUseSchemaForCollapsing = false;
+
+	/// Whether discovery plugins should use KindsToCollapse to decide
+	/// when to fold subtrees. Mirrors
+	/// UInterchangeUsdTranslatorSettings::bUsePrimKindsForCollapsing.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen|Collapsing")
+	bool bUsePrimKindsForCollapsing = false;
+
+	/// Describes the import settings that were used for the assets in this manifest.
+	/// Treated as an opaque string: Can be a file path or stringified json or
+	/// anything else. Not required for a valid manifest (can be empty)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
+	FString ImportSettingsIdentifier;
+
 	/// Variant set names to exclude from permutation enumeration. Use "*"
 	/// to exclude all variant sets.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD Pregen")
@@ -188,6 +216,20 @@ struct FPregenStorageOptions
 
 	bool operator==(const FPregenStorageOptions& Other) const = default;
 };
+
+#if USE_USD_SDK
+namespace UE::UsdPregen
+{
+	// Converts the reflected discovery options into the native pregen
+	// DiscoveryOptions. The traversalPredicate is left at its default since it
+	// has no reflected counterpart on FPregenDiscoveryOptions.
+	PREGEN_NS::DiscoveryOptions ToNativeDiscoveryOptions(const FPregenDiscoveryOptions& Options);
+
+	// Converts native pregen DiscoveryOptions into the reflected struct. The
+	// traversalPredicate is dropped since it has no reflected counterpart.
+	FPregenDiscoveryOptions ToWrapperDiscoveryOptions(const PREGEN_NS::DiscoveryOptions& Options);
+}	 // namespace UE::UsdPregen
+#endif	  // #if USE_USD_SDK
 
 class USDPregenWrapper
 {

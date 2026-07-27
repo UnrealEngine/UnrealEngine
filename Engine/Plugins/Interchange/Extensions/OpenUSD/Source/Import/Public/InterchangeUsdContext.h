@@ -85,7 +85,7 @@ public:
 	UE_DEPRECATED(5.8, "Use the SetupInterchangeInfoCache() and GetInterchangeInfoCache() functions instead")
 	void ReleaseInfoCache();
 
-	void Reset();
+	virtual void Reset();
 
 	void SetupTrackSetNode();
 

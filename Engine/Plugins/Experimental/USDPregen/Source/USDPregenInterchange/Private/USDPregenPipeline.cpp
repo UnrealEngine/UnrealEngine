@@ -135,6 +135,13 @@ namespace UE::USDPregenPipeline::Private
 		}
 		OutPrimPath = PrimPath;
 
+		const UE::UsdPregen::FSceneDiscovery::ResultMap& DiscoveryResults = PregenCtx.GetSceneDiscoveryResults();
+		TSharedPtr<UE::UsdPregen::FSceneDiscovery> SceneDiscovery = PregenCtx.GetSceneDiscovery();
+		if (DiscoveryResults.IsEmpty() || !SceneDiscovery)
+		{
+			return;
+		}
+
 		// Walk up the prim path hierarchy to find the owning pregen target.
 		// The prim path on the factory node is typically a leaf geometry prim (e.g.
 		// /Root/MeasuringSpoon_3/Geom/MeasuringSpoon) while the target is an ancestor
@@ -142,7 +149,7 @@ namespace UE::USDPregenPipeline::Private
 		const TArray<UE::UsdPregen::FTargetUid>* TargetUids = nullptr;
 		for (UE::FSdfPath SearchPrimPath{*PrimPath}; !SearchPrimPath.IsEmpty(); SearchPrimPath = SearchPrimPath.GetParentPath())
 		{
-			TargetUids = PregenCtx.SceneDiscoveryResults.Find(SearchPrimPath);
+			TargetUids = DiscoveryResults.Find(SearchPrimPath);
 			if (TargetUids && !TargetUids->IsEmpty())
 			{
 				break;
@@ -172,7 +179,7 @@ namespace UE::USDPregenPipeline::Private
 		}
 
 		// Get target data from our target
-		UE::UsdPregen::FTargetData TargetData = PregenCtx.SceneDiscovery->GetTargetData(TargetUid);
+		UE::UsdPregen::FTargetData TargetData = SceneDiscovery->GetTargetData(TargetUid);
 		if (!TargetData.IsValid())
 		{
 			return;
@@ -249,7 +256,13 @@ void UUSDPregenPipeline::ExecutePipeline(
 
 	// Retrieve the pregen context by casting the USD context (UUSDPregenContext derives from UInterchangeUsdContext)
 	UUSDPregenContext* PregenCtx = Cast<UUSDPregenContext>(SourceDatas[0]->GetContextObjectByTag(UE::Interchange::USD::USDContextTag));
-	if (!PregenCtx || !PregenCtx->SceneDiscovery)
+	if (!PregenCtx)
+	{
+		return;
+	}
+
+	// If we haven't run discovery by now then there's really no point in running this pipeline anyway
+	if (!PregenCtx->GetSceneDiscovery())
 	{
 		return;
 	}

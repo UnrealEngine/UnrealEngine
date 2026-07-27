@@ -40,6 +40,18 @@ Manifest::GetTargetData() const
 	return _targetData;
 }
 
+void
+Manifest::SetDiscoveryOptions(const DiscoveryOptions& discoveryOptions)
+{
+	_discoveryOptions = discoveryOptions;
+}
+
+const DiscoveryOptions&
+Manifest::GetDiscoveryOptions() const
+{
+	return _discoveryOptions;
+}
+
 bool
 Manifest::IsValid() const
 {

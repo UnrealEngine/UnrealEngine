@@ -3,6 +3,8 @@
 #pragma once
 
 #include "InterchangeUsdContext.h"
+#include "USDPregenInterchangeModule.h"
+#include "USDPregenWrapper.h"
 #include "UsdPregenWrappers/StoragePlugin.h"
 #include "UsdPregenWrappers/SceneDiscovery.h"
 
@@ -26,13 +28,34 @@ class USDPREGENINTERCHANGE_API UUSDPregenContext : public UInterchangeUsdContext
 public:
 	virtual FString MakeAssetNodeUid(const UE::FUsdPrim& Prim, const FString& Prefix = FString(), const FString& Suffix = FString()) const override;
 
-	// SceneDiscovery instance, needed for GetTargetData() lookups.
-	// Wrapped in TSharedPtr because FSceneDiscovery has no default constructor.
-	TSharedPtr<UE::UsdPregen::FSceneDiscovery> SceneDiscovery;
+	// Drops the cached discovery results on top of the base reset. The base
+	// calls this from Initialize() at the start of every translation, so each
+	// translation re-runs discovery with the current translator settings
+	// instead of reusing results computed with whatever settings were active
+	// on a previous translation (e.g. before the user edited them in the
+	// import options dialog).
+	virtual void Reset() override;
 
-	// Map of prim path -> target UIDs from the discovery/traversal phase
-	UE::UsdPregen::FSceneDiscovery::ResultMap SceneDiscoveryResults;
+	// Runs the pregen discovery stage if it hasn't already been run for
+	// this context. Idempotent
+	bool EnsureDiscoveryComplete() const;
 
+	// Returns the SceneDiscovery wrapper populated by
+	// EnsureDiscoveryComplete, or null when discovery hasn't run yet
+	// (or couldn't be set up)
+	TSharedPtr<UE::UsdPregen::FSceneDiscovery> GetSceneDiscovery() const;
+
+	// Returns the prim-path -> TargetUid map populated by
+	// EnsureDiscoveryComplete. Returns an empty map when discovery
+	// hasn't run yet
+	const UE::UsdPregen::FSceneDiscovery::ResultMap& GetSceneDiscoveryResults() const;
+
+	// Returns the effective discovery options that discovery actually ran
+	// with: InputDiscoveryOptions overlaid with the live translator settings
+	// (see EnsureDiscoveryComplete). Default-constructed until discovery runs.
+	const FPregenDiscoveryOptions& GetEffectiveDiscoveryOptions() const;
+
+public:
 	// Storage plugin used for GetPackageSubPathForUAsset
 	UE::UsdPregen::FStoragePlugin Storage;
 
@@ -41,4 +64,19 @@ public:
 	// Every other factory node is disabled. Empty = process every discovered target
 	// (default editor behavior).
 	FString AllowedTargetUid;
+
+	// Pregen-specific discovery inputs captured at ImportFile time.
+	// EnsureDiscoveryComplete combines these with the current per-instance
+	// translator settings (the same object the schema handlers read, and the
+	// one the import options dialog edits) to produce the actual
+	// DiscoveryOptions used for the traversal.
+	FPregenDiscoveryOptions InputDiscoveryOptions;
+
+private:
+	// Populated lazily by EnsureDiscoveryComplete. Mutable so the
+	// const MakeAssetNodeUid override can trigger initialization.
+	mutable TSharedPtr<UE::UsdPregen::FSceneDiscovery> SceneDiscovery;
+	mutable UE::UsdPregen::FSceneDiscovery::ResultMap SceneDiscoveryResults;
+	mutable FPregenDiscoveryOptions EffectiveDiscoveryOptions;
+	mutable bool bDiscoveryComplete = false;
 };

@@ -84,6 +84,26 @@ struct DiscoveryOptions
 	/// vector is interpreted as all purposes.
 	pxr::TfTokenVector purposes;
 
+	/// USD prim kinds whose subtrees should be folded into the parent
+	/// target (e.g. ["component"]). Only consulted when
+	/// usePrimKindsForCollapsing is true
+	pxr::TfTokenVector kindsToCollapse;
+
+	/// When true, discovery plugins should honor authored CollapsingAPI
+	/// schema opinions ("allow" / "default" / "never") on each prim.
+	bool useSchemaForCollapsing = false;
+
+	/// When true, discovery plugins should use kindsToCollapse to decide
+	/// when to fold subtrees
+	bool usePrimKindsForCollapsing = false;
+
+	/// Opaque identifier describing the settings to use on the actual import.
+	/// A hash of this identifier is factored into the permutation identifier, 
+	/// so two discovery sessions that differ only in this field produce
+	/// distinct, side-by-side targets. The raw string is also stored on
+	/// each manifest for tracking purposes.
+	std::string importSettingsIdentifier;
+
 	/// A list of variant set names that should be ignored during discovery.
 	/// This is typically used to filter out variant sets that are not relevant
 	/// for asset permutations. An entry of "*" can be used to exclude all

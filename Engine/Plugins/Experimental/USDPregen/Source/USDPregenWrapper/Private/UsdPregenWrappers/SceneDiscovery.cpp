@@ -67,32 +67,7 @@ namespace UE::UsdPregen
 		PREGEN_NS::SceneDiscovery NativeSceneDiscovery = [&]() -> PREGEN_NS::SceneDiscovery
 		{
 			FScopedUsdAllocs UsdAllocs;
-
-			pxr::TfTokenVector Purposes;
-			Purposes.reserve(Options.Purposes.Num());
-			for (const FString& Purpose : Options.Purposes)
-			{
-				Purposes.emplace_back(TCHAR_TO_UTF8(*Purpose));
-			}
-
-			pxr::TfTokenVector ExcludeVariantSets;
-			ExcludeVariantSets.reserve(Options.ExcludeVariantSets.Num());
-			for (const FString& Entry : Options.ExcludeVariantSets)
-			{
-				ExcludeVariantSets.emplace_back(TCHAR_TO_UTF8(*Entry));
-			}
-
-			PREGEN_NS::DiscoveryOptions SceneTrackerOptions{
-				static_cast<PREGEN_NS::DiscoveryMode>(Options.DiscoveryMode),
-				TCHAR_TO_UTF8(*Options.DiscoveryPluginName),
-				TCHAR_TO_UTF8(*Options.DefinitionPrefix),
-				UE::FSdfPath{ *Options.InitialPath },
-				Purposes,
-				ExcludeVariantSets,
-				static_cast<PREGEN_NS::IdentifierFallbackMode>(Options.AssetIdentifierFallback),
-				static_cast<PREGEN_NS::VersionFallbackMode>(Options.AssetVersionFallback)
-			};
-
+			PREGEN_NS::DiscoveryOptions SceneTrackerOptions = UE::UsdPregen::ToNativeDiscoveryOptions(Options);
 			return PREGEN_NS::SceneDiscovery{ Stage, SceneTrackerOptions };
 		}();
 

@@ -94,6 +94,15 @@ namespace UE::UsdPregen
 		/// The returned wrapper evaluates to false when no data is attached.
 		UE_API FTargetData GetTargetData() const;
 
+		/// Sets the discovery options that were used to produce this target.
+		/// Stored for tracking/inspection - not required for a valid manifest.
+		/// The traversalPredicate has no reflected counterpart and is dropped.
+		UE_API void SetDiscoveryOptions(const FPregenDiscoveryOptions& DiscoveryOptions);
+
+		/// Returns the discovery options that were used to produce this target.
+		/// Defaults to a default-constructed FPregenDiscoveryOptions.
+		UE_API FPregenDiscoveryOptions GetDiscoveryOptions() const;
+
 		UE_API bool IsValid() const;
 
 	private:

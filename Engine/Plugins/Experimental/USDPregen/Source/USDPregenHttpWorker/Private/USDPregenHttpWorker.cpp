@@ -104,6 +104,16 @@ namespace UE::USDPregenHttpWorker::Private
 			ParseStringArray(Purposes, OutOptions.Purposes);
 		}
 
+		const TArray<TSharedPtr<FJsonValue>>* KindsToCollapse = nullptr;
+		if (InObj->TryGetArrayField(TEXT("kinds_to_collapse"), KindsToCollapse))
+		{
+			ParseStringArray(KindsToCollapse, OutOptions.KindsToCollapse);
+		}
+
+		InObj->TryGetBoolField(TEXT("use_schema_for_collapsing"), OutOptions.bUseSchemaForCollapsing);
+		InObj->TryGetBoolField(TEXT("use_prim_kinds_for_collapsing"), OutOptions.bUsePrimKindsForCollapsing);
+		InObj->TryGetStringField(TEXT("import_settings_identifier"), OutOptions.ImportSettingsIdentifier);
+
 		const TArray<TSharedPtr<FJsonValue>>* ExcludeVariantSets = nullptr;
 		if (InObj->TryGetArrayField(TEXT("exclude_variant_sets"), ExcludeVariantSets))
 		{
