@@ -23,6 +23,14 @@ struct FPointerEvent;
 struct FPropertyChangedEvent;
 struct FSlateBrush;
 
+class SPropertyTableCell;
+
+template <>
+struct TWidgetTypeTraits<SPropertyTableCell>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPropertyTableCell : public SCompoundWidget
 {
 	public:
@@ -71,6 +79,8 @@ private:
 	void ExitedEditMode();
 
 	void OnCellValueChanged( UObject* Object, FPropertyChangedEvent& PropertyChangedEvent );
+
+	void HandleSelectionChanged();
 
 	/** One-off active timer to trigger entering the editing mode */
 	EActiveTimerReturnType TriggerEnterEditingMode(double InCurrentTime, float InDeltaTime);

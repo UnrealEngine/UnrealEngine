@@ -57,6 +57,8 @@ void SPropertyTableCell::Construct( const FArguments& InArgs, const TSharedRef< 
 	Cell->OnEnteredEditMode().AddSP( this, &SPropertyTableCell::EnteredEditMode );
 	Cell->OnExitedEditMode().AddSP( this, &SPropertyTableCell::ExitedEditMode );
 
+	Cell->GetTable()->OnSelectionChanged()->AddSP( this, &SPropertyTableCell::HandleSelectionChanged );
+
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &SPropertyTableCell::OnCellValueChanged);
 }
 
@@ -83,6 +85,12 @@ void SPropertyTableCell::OnCellValueChanged( UObject* Object, FPropertyChangedEv
 			SetContent( ConstructCellContents() );
 		}
 	}
+}
+
+void SPropertyTableCell::HandleSelectionChanged()
+{
+	// OnPaint picks the border brush from the table's current and selected cells, so a selection change must repaint this cell.
+	Invalidate( EInvalidateWidgetReason::Paint );
 }
 
 TSharedRef< SWidget > SPropertyTableCell::ConstructCellContents()
