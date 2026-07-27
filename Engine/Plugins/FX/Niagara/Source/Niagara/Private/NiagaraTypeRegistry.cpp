@@ -402,8 +402,12 @@ int32 FNiagaraTypeRegistry::RegisterTypeInternal(const FNiagaraTypeDefinition& N
 		if (const int32* Existing = RegisteredTypeIndexMap->PrivateIndexMap.Find(TypeHash))
 		{
 			NewType.RegisteredTypeDefIndex = *Existing;
-			// reloaded object: refresh the (possibly invalidated) slot in place
-			*RegisteredTypes[*Existing] = NewType;
+			// the key already covers UnderlyingType/Flags, so this only fires for a recreated ClassStructOrEnum;
+			// skipping the redundant write keeps us from racing lock-free readers of the slot on every load
+			if (*RegisteredTypes[*Existing] != NewType)
+			{
+				*RegisteredTypes[*Existing] = NewType;
+			}
 		}
 		else
 		{
