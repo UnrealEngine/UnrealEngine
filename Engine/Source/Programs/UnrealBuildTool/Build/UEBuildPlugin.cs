@@ -105,18 +105,18 @@ namespace UnrealBuildTool
 				{
 					if (dependencyPlugin.Descriptor.bIsSealed)
 					{
-						logger.LogError("Plugin '{PluginName}' cannot depend on plugin '{DependencyPluginName}' because it is sealed.", Name, dependencyPlugin.Name);
+						logger.LogError("Plugin '{PluginName}' cannot depend on plugin '{DependencyPluginName}' because it is sealed{DependencyChain}.", Name, dependencyPlugin.Name, GetDependencyChainSuffix(dependencyPlugin, rules));
 						anyErrors = true;
 					}
 					else if (Descriptor.DisallowedPlugins != null && Descriptor.DisallowedPlugins.Contains(dependencyPlugin.Name))
 					{
-						logger.LogError("Plugin '{PluginName}' cannot depend on plugin '{DependencyPluginName}' because it is disallowed.", Name, dependencyPlugin.Name);
+						logger.LogError("Plugin '{PluginName}' cannot depend on plugin '{DependencyPluginName}' because it is disallowed{DependencyChain}.", Name, dependencyPlugin.Name, GetDependencyChainSuffix(dependencyPlugin, rules));
 						anyErrors = true;
 					}
 					else if (!String.IsNullOrEmpty(dependencyPlugin.Descriptor.DeprecatedEngineVersion))
 					{
-						logger.LogWarning("Plugin '{PluginName}' depends on plugin '{DependencyPluginName}' which was deprecated in {EngineVersion} and will soon be removed. Please update your dependencies.",
-							Name, dependencyPlugin.Name, dependencyPlugin.Descriptor.DeprecatedEngineVersion);
+						logger.LogWarning("Plugin '{PluginName}' depends on plugin '{DependencyPluginName}'{DependencyChain} which was deprecated in {EngineVersion} and will soon be removed. Please update your dependencies.",
+							Name, dependencyPlugin.Name, GetDependencyChainSuffix(dependencyPlugin, rules), dependencyPlugin.Descriptor.DeprecatedEngineVersion);
 					}
 				}
 			}
@@ -135,6 +135,88 @@ namespace UnrealBuildTool
 			}
 
 			return anyErrors;
+		}
+
+		/// <summary>
+		/// Formats the chain of plugin references from this plugin to the given dependency for inclusion in a
+		/// validation message, e.g. " (via dependency chain: PluginA -&gt; PluginB -&gt; PluginC)". Returns an empty
+		/// string for direct dependencies, where the chain adds nothing over the two plugin names already in the
+		/// message, or if no chain could be found.
+		/// </summary>
+		/// <param name="dependencyPlugin">The dependency to find a reference chain to</param>
+		/// <param name="rules">The target being built, used to filter out ignored plugin references</param>
+		/// <returns>Formatted dependency chain suffix, or an empty string</returns>
+		private string GetDependencyChainSuffix(UEBuildPlugin dependencyPlugin, ReadOnlyTargetRules rules)
+		{
+			List<UEBuildPlugin>? chain = FindDependencyChain(dependencyPlugin, rules);
+			if (chain == null || chain.Count <= 2)
+			{
+				return String.Empty;
+			}
+			return $" (via dependency chain: {String.Join(" -> ", chain.Select(x => x.Name))})";
+		}
+
+		/// <summary>
+		/// Finds the shortest chain of plugin references from this plugin to the given dependency. Because
+		/// <see cref="Dependencies"/> is the recursive set of dependencies, a plugin that fails validation against
+		/// this plugin may be referenced several levels removed rather than directly; this walks the direct
+		/// references declared in each plugin descriptor to recover the path.
+		/// </summary>
+		/// <param name="dependencyPlugin">The dependency to find a reference chain to</param>
+		/// <param name="rules">The target being built, used to filter out ignored plugin references</param>
+		/// <returns>Chain of plugins from this plugin to the dependency inclusive, or null if no chain was found</returns>
+		private List<UEBuildPlugin>? FindDependencyChain(UEBuildPlugin dependencyPlugin, ReadOnlyTargetRules rules)
+		{
+			if (Dependencies == null)
+			{
+				return null;
+			}
+
+			Dictionary<string, UEBuildPlugin> nameToDependency = new Dictionary<string, UEBuildPlugin>(StringComparer.InvariantCultureIgnoreCase);
+			foreach (UEBuildPlugin dependency in Dependencies)
+			{
+				nameToDependency.TryAdd(dependency.Name, dependency);
+			}
+
+			// Breadth-first search so the first path found is the shortest. Follow only reference edges that
+			// AddPlugin would have followed when building the recursive dependency set.
+			Dictionary<UEBuildPlugin, UEBuildPlugin?> pluginToReferencer = new Dictionary<UEBuildPlugin, UEBuildPlugin?> { { this, null } };
+			Queue<UEBuildPlugin> queue = new Queue<UEBuildPlugin>();
+			queue.Enqueue(this);
+			while (queue.TryDequeue(out UEBuildPlugin? plugin))
+			{
+				if (plugin.Descriptor.Plugins == null)
+				{
+					continue;
+				}
+				foreach (PluginReferenceDescriptor reference in plugin.Descriptor.Plugins)
+				{
+					if (!reference.IsEnabledForPlatform(rules.Platform)
+						|| !reference.IsEnabledForTargetConfiguration(rules.Configuration)
+						|| !reference.IsEnabledForTarget(rules.Type)
+						|| rules.ShouldIgnorePluginDependency(plugin.Info, reference))
+					{
+						continue;
+					}
+					if (!nameToDependency.TryGetValue(reference.Name, out UEBuildPlugin? nextPlugin) || pluginToReferencer.ContainsKey(nextPlugin))
+					{
+						continue;
+					}
+					pluginToReferencer.Add(nextPlugin, plugin);
+					if (nextPlugin == dependencyPlugin)
+					{
+						List<UEBuildPlugin> chain = new List<UEBuildPlugin>();
+						for (UEBuildPlugin? link = nextPlugin; link != null; link = pluginToReferencer[link])
+						{
+							chain.Add(link);
+						}
+						chain.Reverse();
+						return chain;
+					}
+					queue.Enqueue(nextPlugin);
+				}
+			}
+			return null;
 		}
 	}
 }
