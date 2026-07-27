@@ -508,6 +508,13 @@ TSharedPtr<const TraceServices::IAnalysisSession> FTraceInsightsModule::GetAnaly
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FGuid FTraceInsightsModule::GetCurrentAnalysisSessionGuid() const
+{
+	return FInsightsManager::Get()->GetCurrentAnalysisSessionGuid();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FTraceInsightsModule::SetAutoQuit(bool bInAutoQuit, bool bInWaitForSymbolResolver)
 {
 	FInsightsManager::Get()->SetAutoQuit(bInAutoQuit, bInWaitForSymbolResolver);

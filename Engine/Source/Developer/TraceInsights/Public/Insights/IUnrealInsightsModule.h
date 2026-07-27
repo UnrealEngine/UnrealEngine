@@ -9,6 +9,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Internationalization/Text.h"
+#include "Misc/Guid.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -169,10 +170,11 @@ struct FInsightsMajorTabConfig
 /** Combination of extenders applied to the individual major tabs within Insights */
 struct FInsightsMajorTabExtender
 {
-	FInsightsMajorTabExtender(TSharedPtr<FTabManager>& InTabManager, TSharedRef<FWorkspaceItem> InWorkspaceGroup)
+	FInsightsMajorTabExtender(TSharedPtr<FTabManager>& InTabManager, TSharedRef<FWorkspaceItem> InWorkspaceGroup, const FGuid& InToolGuid)
 		: MenuExtender(MakeShared<FExtender>())
 		, TabManager(InTabManager)
 		, WorkspaceGroup(InWorkspaceGroup)
+		, ToolGuid(InToolGuid)
 	{}
 
 	TSharedPtr<FExtender>& GetMenuExtender() { return MenuExtender; }
@@ -181,6 +183,7 @@ struct FInsightsMajorTabExtender
 	TSharedPtr<FTabManager> GetTabManager() const { return TabManager; }
 	TSharedRef<FWorkspaceItem> GetWorkspaceGroup() { return WorkspaceGroup; }
 	const TArray<FMinorTabConfig>& GetMinorTabs() const { return MinorTabs; }
+	const FGuid& GetToolGuid() const { return ToolGuid; }
 
 protected:
 	/** Extender used to add to the menu for this tab */
@@ -196,6 +199,9 @@ protected:
 	TSharedPtr<FTabManager> TabManager;
 
 	TSharedRef<FWorkspaceItem> WorkspaceGroup;
+
+	/** Guid identifying this instance of the major tab window, unique for each time the window opens */
+	FGuid ToolGuid;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -265,6 +271,12 @@ public:
 	 * Gets the current analysis session.
 	 */
 	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const = 0;
+
+	/**
+	 * Gets the guid identifying the current analysis session, regenerated each time a session is loaded or started.
+	 * Invalid when no session is active.
+	 */
+	virtual FGuid GetCurrentAnalysisSessionGuid() const { return FGuid(); }
 
 	/**
 	 * Sets the AutoQuit behavior when analysis is completed.

@@ -41,6 +41,7 @@
 #include "InsightsCore/Table/Widgets/SAsyncOperationStatus.h"
 
 // TraceInsights
+#include "Insights/Common/InsightsAnalytics.h"
 #include "Insights/Common/Utf8FileWriter.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
@@ -1822,6 +1823,9 @@ void STimersView::TreeView_OnSelectionChanged(FTimerNodePtr SelectedItem, ESelec
 		if (SelectedNode.IsValid() && SelectedNode->GetType() != ETimerNodeType::Group)
 		{
 			FTimingProfilerManager::Get()->SetSelectedTimer(SelectedNode->GetTimerId());
+
+			FInsightsAnalytics::FireEvent_TimingProfilerTimerSelected(
+				TEXTVIEW("TimersView"), SelectedNode->GetDisplayName().ToString(), TOptional<double>());
 		}
 	}
 }

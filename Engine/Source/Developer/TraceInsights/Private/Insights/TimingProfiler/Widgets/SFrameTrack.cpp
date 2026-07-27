@@ -27,6 +27,7 @@
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
+#include "Insights/Common/InsightsAnalytics.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
@@ -666,6 +667,11 @@ void SFrameTrack::SelectFrameAtMousePosition(double X, double Y, bool JoinCurren
 
 			TimingView->SelectTimeInterval(StartTime, Duration);
 			FSlateApplication::Get().SetKeyboardFocus(TimingView);
+
+			FInsightsAnalytics::FireEvent_TimingProfilerFrameSelected(
+				FFrameTrackDrawHelper::FrameTypeToString(SampleRef.Series->GetFrameType()),
+				SampleRef.Sample->LargestFrameIndex,
+				SampleRef.Sample->LargestFrameDuration);
 		}
 	}
 }

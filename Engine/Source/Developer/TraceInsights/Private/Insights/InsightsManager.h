@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Input/DragAndDrop.h"
+#include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 
@@ -149,6 +150,9 @@ public:
 
 	/** @return the store id of the trace being analyzed. */
 	uint32 GetTraceId() const { return CurrentTraceId; }
+
+	/** @return the guid identifying the current analysis session, regenerated each time a session is loaded or started; invalid when no session is active. */
+	FGuid GetCurrentAnalysisSessionGuid() const { return CurrentAnalysisSessionGuid; }
 
 	/** @return the port of the direct trace connection. */
 	uint16 GetDirectTracePort() const { return CurrentDirectTracePort; }
@@ -410,6 +414,9 @@ private:
 
 	/** The id of the trace being analyzed. */
 	uint32 CurrentTraceId = 0;
+
+	/** Guid identifying the current analysis session. */
+	FGuid CurrentAnalysisSessionGuid;
 
 	/** The port of the direct trace connection. */
 	uint16 CurrentDirectTracePort = 0;

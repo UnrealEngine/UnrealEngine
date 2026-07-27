@@ -61,6 +61,7 @@ public:
 
 	virtual TSharedPtr<::Insights::IInsightsManager> GetInsightsManager() override;
 	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSession() const override;
+	virtual FGuid GetCurrentAnalysisSessionGuid() const override;
 
 	virtual void SetAutoQuit(bool bInAutoQuit, bool bInWaitForSymbolResolver = false) override;
 

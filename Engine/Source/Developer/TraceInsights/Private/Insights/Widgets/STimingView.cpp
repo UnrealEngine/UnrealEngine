@@ -57,6 +57,7 @@
 #include "InsightsCore/Table/Widgets/STableTreeView.h"
 
 // TraceInsights
+#include "Insights/Common/InsightsAnalytics.h"
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/Config.h"
 #include "Insights/InsightsManager.h"
@@ -4346,6 +4347,28 @@ void STimingView::OnSelectedTimingEventChanged()
 	{
 		SelectedEvent->GetTrack()->UpdateEventStats(const_cast<ITimingEvent&>(*SelectedEvent));
 		SelectedEvent->GetTrack()->OnEventSelected(*SelectedEvent);
+
+		// Analytics is recorded only in simplified (UEFN) mode; check the mode up front to avoid the timer lookup otherwise.
+		if (bIsSimplifiedMode && SelectedEvent->Is<FThreadTrackEvent>())
+		{
+			TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+			const TraceServices::ITimingProfilerProvider* TimingProfilerProvider =
+				Session.IsValid() ? TraceServices::ReadTimingProfilerProvider(*Session.Get()) : nullptr;
+			if (TimingProfilerProvider)
+			{
+				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+				const TraceServices::ITimingProfilerTimerReader& TimerReader = TimingProfilerProvider->GetTimerReader();
+				const FThreadTrackEvent& ThreadTrackEvent = SelectedEvent->As<FThreadTrackEvent>();
+				const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(ThreadTrackEvent.GetTimerIndex());
+				if (Timer)
+				{
+					FInsightsAnalytics::FireEvent_TimingProfilerTimerSelected(
+						TEXTVIEW("TimingView"),
+						Timer->Name != nullptr ? Timer->Name : TEXT(""),
+						SelectedEvent->GetDuration());
+				}
+			}
+		}
 	}
 
 	OnSelectedEventChangedDelegate.Broadcast(SelectedEvent);

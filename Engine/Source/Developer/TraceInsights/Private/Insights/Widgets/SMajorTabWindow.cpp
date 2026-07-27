@@ -44,6 +44,7 @@ namespace Insights
 
 SMajorTabWindow::SMajorTabWindow(const FName& InMajorTabId)
 	: MajorTabId(InMajorTabId)
+	, ToolGuid(FGuid::NewGuid())
 	, DurationActive(0.0f)
 {
 }
@@ -170,7 +171,7 @@ void SMajorTabWindow::Construct(const FArguments& InArgs, const TSharedRef<SDock
 	TSharedRef<FWorkspaceItem> MenuGroup = CreateWorkspaceMenuGroup();
 	WorkspaceMenuGroup = MenuGroup;
 
-	Extension = MakeShared<FInsightsMajorTabExtender>(TabManager, MenuGroup);
+	Extension = MakeShared<FInsightsMajorTabExtender>(TabManager, MenuGroup, ToolGuid);
 
 	RegisterTabSpawners();
 

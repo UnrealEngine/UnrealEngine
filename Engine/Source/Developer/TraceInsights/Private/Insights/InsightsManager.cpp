@@ -521,7 +521,13 @@ void FInsightsManager::OnSessionChanged()
 {
 	if (Session.IsValid())
 	{
+		CurrentAnalysisSessionGuid = FGuid::NewGuid();
+
 		FMessageLog(AnalysisLogListingName).NewPage(FText::FromString(Session->GetName()));
+	}
+	else
+	{
+		CurrentAnalysisSessionGuid.Invalidate();
 	}
 
 	SessionChangedEvent.Broadcast();

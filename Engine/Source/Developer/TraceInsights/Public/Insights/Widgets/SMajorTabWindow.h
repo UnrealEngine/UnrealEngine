@@ -41,6 +41,7 @@ public:
 	SLATE_END_ARGS()
 
 	const FName& GetMajorTabId() const { return MajorTabId; }
+	const FGuid& GetToolGuid() const { return ToolGuid; }
 	TSharedPtr<FTabManager> GetTabManager() const { return TabManager; }
 	TSharedPtr<FWorkspaceItem> GetWorkspaceMenuGroup() const { return WorkspaceMenuGroup; }
 	const TSharedPtr<FUICommandList> GetCommandList() const { return CommandList; }
@@ -140,6 +141,9 @@ private:
 private:
 	/** The major tab id for this window. */
 	FName MajorTabId;
+
+	/** Guid identifying this window instance, unique for each time the window opens. */
+	FGuid ToolGuid;
 
 	/** Holds the tab manager that manages the front-end's tabs. */
 	TSharedPtr<FTabManager> TabManager;
