@@ -11,7 +11,7 @@ namespace UE::CADKernel
 class FModelMesh;
 
 template<typename EntityType, typename LinkType>
-class CADKERNEL_API TLinkable : public FTopologicalEntity
+class TLinkable : public FTopologicalEntity
 {
 protected:
 	mutable TSharedPtr<LinkType> TopologicalLink;

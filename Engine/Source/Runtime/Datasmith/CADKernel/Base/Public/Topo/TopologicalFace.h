@@ -49,7 +49,7 @@ enum class EQuadType : uint8
 
 struct FBBoxWithNormal;
 
-class CADKERNEL_API FTopologicalFace : public FTopologicalShapeEntity
+class FTopologicalFace : public FTopologicalShapeEntity
 {
 	friend class FEntity;
 
@@ -101,7 +101,7 @@ protected:
 	/**
 	 * Compute the bounds of the topological surface according to the Loops
 	 */
-	void ComputeBoundary() const;
+	CADKERNEL_API void ComputeBoundary() const;
 
 public:
 
@@ -117,7 +117,7 @@ public:
 		SerializeIdents(Ar, (TArray<TSharedPtr<FEntity>>&) Loops);
 	}
 
-	virtual void SpawnIdent(FDatabase& Database) override;
+	CADKERNEL_API virtual void SpawnIdent(FDatabase& Database) override;
 
 	virtual void ResetMarkersRecursively() const override
 	{
@@ -127,7 +127,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual EEntity GetEntityType() const override
@@ -179,7 +179,7 @@ public:
 
 	// ======   Loop Functions   ======
 
-	void RemoveLoop(const TSharedPtr<FTopologicalLoop>& Loop);
+	CADKERNEL_API void RemoveLoop(const TSharedPtr<FTopologicalLoop>& Loop);
 	void AddLoop(const TSharedPtr<FTopologicalLoop>& Loop)
 	{
 		if (Loop.IsValid())
@@ -192,24 +192,24 @@ public:
 	/**
 	 * Trimmed the face with an outer boundary (first boundary of the array) and inners boundaries
 	 */
-	void AddLoops(const TArray<TSharedPtr<FTopologicalLoop>>& Loops, int32& DoubtfulLoopOrientationCount);
+	CADKERNEL_API void AddLoops(const TArray<TSharedPtr<FTopologicalLoop>>& Loops, int32& DoubtfulLoopOrientationCount);
 
 	/**
 	 * Trimmed the face with curves i.e. Edges will be build from the cures to make boundaries.
 	 */
-	void AddLoops(const TArray<TSharedPtr<FCurve>>& Restrictions);
+	CADKERNEL_API void AddLoops(const TArray<TSharedPtr<FCurve>>& Restrictions);
 
 	/**
 	 * Trimmed the face with its natural limit curves (Iso UMin,  ...). This function is called to trim untrimmed topological face.
 	 * This function should not be called if the topological face already has a loop.
 	 */
-	void ApplyNaturalLoops();
+	CADKERNEL_API void ApplyNaturalLoops();
 
 	/**
 	 * Trimmed the face with the boundary limit curves (Iso UMin,  ...). This function is called to trim untrimmed topological face.
 	 * This function should not be called if the topological face already has a loop.
 	 */
-	void ApplyNaturalLoops(const FSurfacicBoundary& Boundaries);
+	CADKERNEL_API void ApplyNaturalLoops(const FSurfacicBoundary& Boundaries);
 
 	int32 LoopCount() const
 	{
@@ -221,20 +221,20 @@ public:
 		return Loops;
 	}
 
-	const TSharedPtr<FTopologicalLoop> GetExternalLoop() const;
+	CADKERNEL_API const TSharedPtr<FTopologicalLoop> GetExternalLoop() const;
 
 	/**
 	 * Get a sampling of each loop of the face
 	 * @param OutLoopSamplings an array of 2d points
 	 */
-	const void Get2DLoopSampling(TArray<TArray<FVector2d>>& OutLoopSamplings) const;
+	CADKERNEL_API const void Get2DLoopSampling(TArray<TArray<FVector2d>>& OutLoopSamplings) const;
 
 	// ======   Loop edge Functions   ======
 
 	/**
 	 * @return the twin edge of linked edge belonging this topological face
 	 */
-	const FTopologicalEdge* GetLinkedEdge(const FTopologicalEdge& LinkedEdge) const;
+	CADKERNEL_API const FTopologicalEdge* GetLinkedEdge(const FTopologicalEdge& LinkedEdge) const;
 
 	/**
 	 * Finds the boundary containing the twin edge of Edge
@@ -242,7 +242,7 @@ public:
 	 * @param OutBoundaryIndex: the index of the boundary containing the twin edge
 	 * @param OutEdgeIndex: the index in the boundary of the twin edge
 	 */
-	void GetEdgeIndex(const FTopologicalEdge& Edge, int32& OutBoundaryIndex, int32& OutEdgeIndex) const;
+	CADKERNEL_API void GetEdgeIndex(const FTopologicalEdge& Edge, int32& OutBoundaryIndex, int32& OutEdgeIndex) const;
 
 	/**
 	 * Count the edges.
@@ -291,13 +291,13 @@ public:
 		CarrierSurface->EvaluatePointGrid(Coordinates, OutPoints, bComputeNormals);
 	}
 
-	void EvaluateGrid(FGrid& Grid) const;
+	CADKERNEL_API void EvaluateGrid(FGrid& Grid) const;
 
 	/**
 	 * Update the bounding box with an approximation of the surface based of n iso curves 
 	 * @param ApproximationFactor: the factor apply to the geometric tolerance to defined the SAG error of the ISO
 	 */
-	void UpdateBBox(int32 IsoCount, const double ApproximationFactor, FBBoxWithNormal& BBox);
+	CADKERNEL_API void UpdateBBox(int32 IsoCount, const double ApproximationFactor, FBBoxWithNormal& BBox);
 
 	// ======   Topo Functions   ======
 
@@ -340,42 +340,42 @@ public:
 	}
 
 	/** Has at least one non manifold edge */
-	bool IsANonManifoldFace() const;
+	CADKERNEL_API bool IsANonManifoldFace() const;
 
 	/** Has at least one border edge */
-	bool IsABorderFace() const;
+	CADKERNEL_API bool IsABorderFace() const;
 
 	/** All its edges are non manifold */
-	bool IsAFullyNonManifoldFace() const;
+	CADKERNEL_API bool IsAFullyNonManifoldFace() const;
 
 	/** one adjacent face shares the same loops */
-	bool IsADuplicatedFace() const;
+	CADKERNEL_API bool IsADuplicatedFace() const;
 
 	/**
 	 * Checks if the face and the other face have the same boundaries i.e. each non degenerated edge is linked to an edge of the other face
 	 */
-	bool HasSameBoundariesAs(const FTopologicalFace* OtherFace) const;
+	CADKERNEL_API bool HasSameBoundariesAs(const FTopologicalFace* OtherFace) const;
 
 	/**
 	 * Disconnects the face of its neighbors i.e. remove topological edge and vertex link with its neighbors
 	 * @param OutNewBorderEdges the neighbors edges
 	 */
-	void Disjoin(TArray<FTopologicalEdge*>* NewBorderEdges = nullptr);
+	CADKERNEL_API void Disjoin(TArray<FTopologicalEdge*>* NewBorderEdges = nullptr);
 
 	/**
 	 * Delete only nonmanifold edge link
 	 * 
 	 */
-	void DeleteNonmanifoldLink();
+	CADKERNEL_API void DeleteNonmanifoldLink();
 
 
 #ifdef CADKERNEL_DEV
-	virtual void FillTopologyReport(FTopologyReport& Report) const override;
+	CADKERNEL_API virtual void FillTopologyReport(FTopologyReport& Report) const override;
 #endif
 
 	// ======   Meshing Function   ======
 
-	FFaceMesh& GetOrCreateMesh(FModelMesh& ModelMesh);
+	CADKERNEL_API FFaceMesh& GetOrCreateMesh(FModelMesh& ModelMesh);
 
 	const bool HasTesselation() const
 	{
@@ -391,7 +391,7 @@ public:
 		return nullptr;
 	}
 
-	void InitDeltaUs();
+	CADKERNEL_API void InitDeltaUs();
 
 	const TArray<double>& GetCuttingCoordinatesAlongIso(EIso Iso) const
 	{
@@ -433,12 +433,12 @@ public:
 	 * This sampling is light enough to allow a fast computation of the grid, precise enough to compute accurately meshing criteria
 	 * @return false if the face is considered as degenerate and so removed
 	 */
-	bool ComputeCriteriaGridSampling();
+	CADKERNEL_API bool ComputeCriteriaGridSampling();
 		
 	/**
 	 * Compute CrossingPointDeltaMins and CrossingPointDeltaMaxs respecting the meshing criteria
 	 */
-	void ApplyCriteria(const TArray<TSharedPtr<FCriterion>>& Criteria, const FCriteriaGrid& Grid);
+	CADKERNEL_API void ApplyCriteria(const TArray<TSharedPtr<FCriterion>>& Criteria, const FCriteriaGrid& Grid);
 
 	const TArray<double>& GetCrossingPointDeltaMins(EIso Iso) const
 	{
@@ -540,8 +540,8 @@ private:
 	EQuadType QuadType = EQuadType::Unset;
 
 public:
-	void ComputeQuadCriteria();
-	double GetQuadCriteria();
+	CADKERNEL_API void ComputeQuadCriteria();
+	CADKERNEL_API double GetQuadCriteria();
 
 	const FSurfaceCurvature& GetCurvatures() const
 	{
@@ -558,12 +558,12 @@ public:
 		return Curvatures[Iso];
 	}
 
-	void ComputeSurfaceSideProperties();
+	CADKERNEL_API void ComputeSurfaceSideProperties();
 
 	/**
 	 * Defines if the surface is either EQuadType::QUAD, either EQuadType::TRIANGULAR or EQuadType::OTHER
 	 */
-	void DefineSurfaceType();
+	CADKERNEL_API void DefineSurfaceType();
 
 	const TArray<FEdge2DProperties>& GetSideProperties() const
 	{

@@ -20,7 +20,7 @@ class FTopologicalEdge;
 struct FCurvePoint;
 struct FIsoCurvature;
 
-class CADKERNEL_API FCriterion : public FEntity
+class FCriterion : public FEntity
 {
 	friend class FEntity;
 
@@ -44,12 +44,12 @@ public:
 	/**
 	 * Specific method for curve family to instantiate the correct derived class of FCurve
 	 */
-	static TSharedPtr<FCriterion> Deserialize(FCADKernelArchive& Archive);
+	static CADKERNEL_API TSharedPtr<FCriterion> Deserialize(FCADKernelArchive& Archive);
 
-	static TSharedPtr<FCriterion> CreateCriterion(ECriterion type, double value = 0.);
+	static CADKERNEL_API TSharedPtr<FCriterion> CreateCriterion(ECriterion type, double value = 0.);
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual EEntity GetEntityType() const override
@@ -61,7 +61,7 @@ public:
 	 * Sag & Angle criterion.pdf
 	 * https://docs.google.com/presentation/d/1bUnrRFWCW3sDn9ngb9ftfQS-2JxNJaUZlh783hZMMEw/edit?usp=sharing
 	 */
-	virtual void ApplyOnEdgeParameters(FTopologicalEdge& Edge, const TArray<double>& Coordinates, const TArray<FCurvePoint>& Points) const;
+	CADKERNEL_API virtual void ApplyOnEdgeParameters(FTopologicalEdge& Edge, const TArray<double>& Coordinates, const TArray<FCurvePoint>& Points) const;
 
 	virtual ECriterion GetCriterionType() const = 0;
 
@@ -110,7 +110,7 @@ public:
 	}
 
 
-	static double DefaultValue(ECriterion type);
+	static CADKERNEL_API double DefaultValue(ECriterion type);
 
 	/**
 	 * According to the criterion, either DeltaUMin or DeltaUMax is set e.g MinSizeCrtierion sets DeltaUMin when MaxSizeCriterion sets DeltaUMax.

@@ -24,7 +24,7 @@ class FThinZoneSide;
 /**
  * Cutting point used for thin zone purpose
  */
-struct CADKERNEL_API FImposedCuttingPoint
+struct FImposedCuttingPoint
 {
 	/**
 	 * coordinate of the edge's mesh nodes
@@ -60,7 +60,7 @@ class FThinZone;
 class FTopologicalLoop;
 class FTopologicalVertex;
 
-class CADKERNEL_API FTopologicalEdge : public TLinkable<FTopologicalEdge, FEdgeLink>
+class FTopologicalEdge : public TLinkable<FTopologicalEdge, FEdgeLink>
 {
 	friend class FEntity;
 	friend class FTopologicalLoop;
@@ -123,10 +123,10 @@ private:
 	 * MANDATORY
 	 * Constructors of FEdge cannot be used directly, use FEdge::Make to create an FEdge object.
 	 */
-	FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2, const FLinearBoundary& InBoundary);
-	FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2);
-	FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const FLinearBoundary& InBoundary);
-	FTopologicalEdge(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
+	CADKERNEL_API FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2, const FLinearBoundary& InBoundary);
+	CADKERNEL_API FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2);
+	CADKERNEL_API FTopologicalEdge(const TSharedRef<FRestrictionCurve>& InCurve, const FLinearBoundary& InBoundary);
+	CADKERNEL_API FTopologicalEdge(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
 
 	FTopologicalEdge() = default;
 
@@ -150,27 +150,27 @@ private:
 
 public:
 
-	static TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2, const FLinearBoundary& InBoundary);
-	static TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2);
-	static TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve, const FLinearBoundary& InBoundary);
-	static TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve);
+	static CADKERNEL_API TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2, const FLinearBoundary& InBoundary);
+	static CADKERNEL_API TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve, const TSharedRef<FTopologicalVertex>& InVertex1, const TSharedRef<FTopologicalVertex>& InVertex2);
+	static CADKERNEL_API TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve, const FLinearBoundary& InBoundary);
+	static CADKERNEL_API TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FRestrictionCurve>& InCurve);
 
 	/**
 	 * Build an edge to connect two vertices carried by a 2d segment
 	 */
-	static TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
+	static CADKERNEL_API TSharedPtr<FTopologicalEdge> Make(const TSharedRef<FSurface>& InSurface, const FVector2d& InCoordinateVertex1, const TSharedRef<FTopologicalVertex>& InVertex1, const FVector2d& InCoordinateVertex2, const TSharedRef<FTopologicalVertex>& InVertex2);
 
 	/**
 	 * To check the build edge before returning it or return TSharedPtr<FTopologicalEdge>() if the edge is not valid
 	 */
-	static TSharedPtr<FTopologicalEdge> ReturnIfValid(TSharedRef<FTopologicalEdge>& InEdge, bool bCheckVertices);
+	static CADKERNEL_API TSharedPtr<FTopologicalEdge> ReturnIfValid(TSharedRef<FTopologicalEdge>& InEdge, bool bCheckVertices);
 
 	virtual ~FTopologicalEdge() override
 	{
 		FTopologicalEdge::Empty();
 	}
 
-	virtual void Empty() override;
+	CADKERNEL_API virtual void Empty() override;
 
 	virtual void Serialize(FCADKernelArchive& Ar) override
 	{
@@ -184,7 +184,7 @@ public:
 		Max2DTolerance = Length3D * FactorToComputeMaxTol;
 	}
 
-	virtual void SpawnIdent(FDatabase& Database) override;
+	CADKERNEL_API virtual void SpawnIdent(FDatabase& Database) override;
 
 	virtual void ResetMarkersRecursively() const override
 	{
@@ -196,7 +196,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	double GetTolerance3D() const
@@ -216,20 +216,20 @@ public:
 
 	// ======   Topological Function   ======
 
-	void LinkVertex();
+	CADKERNEL_API void LinkVertex();
 
 	/**
 	 * Checks if the carrier curve is degenerated i.e. the 2d length of the curve is nearly zero
 	 * If the 3d length is nearly zero, the edge is flag as degenerated
 	 */
-	bool CheckIfDegenerated() const;
+	CADKERNEL_API bool CheckIfDegenerated() const;
 
 	/**
 	 * It can be linked to the edge if :
 	 *  - they have the same length (5% or +/- EdgeLengthTolerance)
 	 *  - they are ~tangent at their extremities i.e @see IsTangentAtExtremitiesWith
 	 */
-	bool IsLinkableTo(const FTopologicalEdge& Edge, double EdgeLengthTolerance) const;
+	CADKERNEL_API bool IsLinkableTo(const FTopologicalEdge& Edge, double EdgeLengthTolerance) const;
 
 	/**
 	 * Link two edges.
@@ -239,20 +239,20 @@ public:
 	 * 
 	 * This step must be done when the loop is finalize because in some case edges can be delete, split, extend... to avoid problems
 	 */
-	void LinkIfCoincident(FTopologicalEdge& OtherEdge, double EdgeLengthTolerance, double SquareJoiningTolerance);
+	CADKERNEL_API void LinkIfCoincident(FTopologicalEdge& OtherEdge, double EdgeLengthTolerance, double SquareJoiningTolerance);
 
 	/**
 	 * Link with the other edge.
 	 * No check is performed except check if degenerated ot deleted.
 	 * If checks are needed, use LinkIfCoincident
 	 */
-	void Link(FTopologicalEdge& OtherEdge);
+	CADKERNEL_API void Link(FTopologicalEdge& OtherEdge);
 
 	/**
 	 * Remove the edge and the extremity vertices of the linked entity
 	 * vs UnlinkTwinEntities delete only the edge link
 	 */
-	void Disjoin();
+	CADKERNEL_API void Disjoin();
 
 	/**
 	 * Remove the edge and the extremity vertices of the linked entity
@@ -303,12 +303,12 @@ public:
 	/**
 	 * @return true if the twin edge is in the same direction as this
 	 */
-	bool IsSameDirection(const FTopologicalEdge& Edge) const;
+	CADKERNEL_API bool IsSameDirection(const FTopologicalEdge& Edge) const;
 
 	/**
 	 * @return true if it is ~tangent with the edge at their extremities i.e Cos(tangents) > cos(30 deg)
 	 */
-	bool IsTangentAtExtremitiesWith(const FTopologicalEdge & Edge) const;
+	CADKERNEL_API bool IsTangentAtExtremitiesWith(const FTopologicalEdge & Edge) const;
 
 	/**
 	 * @return true if the edge is self connected at its extremities
@@ -336,7 +336,7 @@ public:
 	 * If OldVertex is isolated (not connected to any edge), OldVertex is deleted
 	 * otherwise OldVertex is linked to NewVertex
 	 */
-	void ReplaceEdgeVertex(bool bIsStartVertex, TSharedRef<FTopologicalVertex>& NewVertex);
+	CADKERNEL_API void ReplaceEdgeVertex(bool bIsStartVertex, TSharedRef<FTopologicalVertex>& NewVertex);
 
 	/**
 	 * @return the containing boundary
@@ -357,7 +357,7 @@ public:
 	/**
 	 * @return the carrier topological face
 	 */
-	FTopologicalFace* GetFace() const;
+	CADKERNEL_API FTopologicalFace* GetFace() const;
 
 	// ======   Vertex Functions (Get, Set, ...)   ======
 
@@ -421,11 +421,11 @@ public:
 		return (Vertex->GetLink() == StartVertex->GetLink() ? EndVertex : (Vertex->GetLink() == EndVertex->GetLink() ? StartVertex : TSharedPtr<FTopologicalVertex>()));
 	}
 
-	void SetStartVertex(const double NewCoordinate);
-	void SetEndVertex(const double NewCoordinate);
+	CADKERNEL_API void SetStartVertex(const double NewCoordinate);
+	CADKERNEL_API void SetEndVertex(const double NewCoordinate);
 
-	void SetStartVertex(const double NewCoordinate, const FVector& NewPoint3D);
-	void SetEndVertex(const double NewCoordinate, const FVector& NewPoint3D);
+	CADKERNEL_API void SetStartVertex(const double NewCoordinate, const FVector& NewPoint3D);
+	CADKERNEL_API void SetEndVertex(const double NewCoordinate, const FVector& NewPoint3D);
 
 	// ======   Boundary Function   ======
 
@@ -476,7 +476,7 @@ public:
 		return EndVertex->GetCoordinates();
 	}
 
-	void GetTangentsAtExtremities(FVector& StartTangent, FVector& EndTangent, bool bForward) const;
+	CADKERNEL_API void GetTangentsAtExtremities(FVector& StartTangent, FVector& EndTangent, bool bForward) const;
 	void GetTangentsAtExtremities(FVector& StartTangent, FVector& EndTangent, EOrientation Orientation) const
 	{
 		GetTangentsAtExtremities(StartTangent, EndTangent, Orientation == EOrientation::Front);
@@ -497,15 +497,15 @@ public:
 		return nullptr;
 	}
 
-	FEdgeMesh& GetOrCreateMesh(FModelMesh& MeshModel);
+	CADKERNEL_API FEdgeMesh& GetOrCreateMesh(FModelMesh& MeshModel);
 
 	/**
 	 * If the mesh of the edge is not built, Empty the CuttingPoints 
 	 * This allows to recompute a new discretization of the mesh based among other things on a new imposed cutting points (mesh of thin zone process)
 	 */
-	void RemovePreMesh();
+	CADKERNEL_API void RemovePreMesh();
 
-	const FTopologicalEdge* GetPreMeshedTwin() const;
+	CADKERNEL_API const FTopologicalEdge* GetPreMeshedTwin() const;
 	FTopologicalEdge* GetPreMeshedTwin()
 	{
 		return const_cast<FTopologicalEdge*> (static_cast<const FTopologicalEdge*>(this)->GetPreMeshedTwin());
@@ -516,9 +516,9 @@ public:
 	 * This sampling is used by apply meshing criteria function to defined the optimal mesh of the edge.
 	 * This sampling is saved in CrossingPointUs TArray.
 	 */
-	void ComputeCrossingPointCoordinates();
+	CADKERNEL_API void ComputeCrossingPointCoordinates();
 
-	int32 EvaluateCuttingPointNum();
+	CADKERNEL_API int32 EvaluateCuttingPointNum();
 
 	void InitDeltaUs()
 	{
@@ -584,17 +584,17 @@ public:
 		return CuttingPointUs;
 	}
 
-	TArray<double> GetCuttingPointCoordinates() const;
+	CADKERNEL_API TArray<double> GetCuttingPointCoordinates() const;
 
-	void TransferCuttingPointFromMeshedEdge(bool bOnlyWithOppositeNode, FAddCuttingPointFunc AddCuttingPoint);
+	CADKERNEL_API void TransferCuttingPointFromMeshedEdge(bool bOnlyWithOppositeNode, FAddCuttingPointFunc AddCuttingPoint);
 
 	/**
 	 * Compute the lengths of each pre-elements of the edge i.e the elements based of the cutting points of the edges. 
 	 */
-	TArray<double> GetPreElementLengths() const;
+	CADKERNEL_API TArray<double> GetPreElementLengths() const;
 
 	// For thin zone purpose
-	void SortImposedCuttingPoints();
+	CADKERNEL_API void SortImposedCuttingPoints();
 
 	const TArray<FImposedCuttingPoint>& GetImposedCuttingPoints() const
 	{
@@ -625,10 +625,10 @@ public:
 		return ThinZoneBounds;
 	}
 
-	void AddImposedCuttingPointU(const double ImposedCuttingPointU, const int32 OppositeNodeIndex, const double DeltaU);
-	void AddTwinsCuttingPoint(const double Coord, const double DeltaU);
+	CADKERNEL_API void AddImposedCuttingPointU(const double ImposedCuttingPointU, const int32 OppositeNodeIndex, const double DeltaU);
+	CADKERNEL_API void AddTwinsCuttingPoint(const double Coord, const double DeltaU);
 
-	void GenerateMeshElements(FModelMesh& MeshModel);
+	CADKERNEL_API void GenerateMeshElements(FModelMesh& MeshModel);
 
 	// ======   Curve Functions   ======
 
@@ -642,13 +642,13 @@ public:
 		return Curve.ToSharedRef();
 	}
 
-	void ComputeLength();
-	double Length() const;
+	CADKERNEL_API void ComputeLength();
+	CADKERNEL_API double Length() const;
 
 	/**
 	 * Samples the curve with segments of a desired length
 	 */
-	void Sample(const double DesiredSegmentLength, TArray<double>& OutCoordinates) const;
+	CADKERNEL_API void Sample(const double DesiredSegmentLength, TArray<double>& OutCoordinates) const;
 
 	/**
 	 * Exact evaluation of point on the 3D curve
@@ -713,8 +713,8 @@ public:
 	/**
 	 * Return the tangent at the input vertex
 	 */
-	FVector GetTangentAt(const FTopologicalVertex& InVertex);
-	FVector2d GetTangent2DAt(const FTopologicalVertex& InVertex);
+	CADKERNEL_API FVector GetTangentAt(const FTopologicalVertex& InVertex);
+	CADKERNEL_API FVector2d GetTangent2DAt(const FTopologicalVertex& InVertex);
 
 	/**
 	 * Project Point (2D or 3D) on the polyline (2D or 3D) and return the coordinate of the projected point
@@ -745,7 +745,7 @@ public:
 	/**
 	 * Compute 2D points of the edge coincident the points of the twin edge defined by their coordinates
 	 */
-	void ProjectTwinEdgePointsOn2DCurve(const TSharedRef<FTopologicalEdge>& InTwinEdge, const TArray<double>& InTwinEdgePointCoords, TArray<FVector2d>& OutPoints2D);
+	CADKERNEL_API void ProjectTwinEdgePointsOn2DCurve(const TSharedRef<FTopologicalEdge>& InTwinEdge, const TArray<double>& InTwinEdgePointCoords, TArray<FVector2d>& OutPoints2D);
 
 	void ComputeIntersectionsWithIsos(const TArray<double>& InIsoCoordinates, const EIso InTypeIso, const FSurfacicTolerance& ToleranceIso, TArray<double>& OutIntersection) const
 	{
@@ -761,25 +761,25 @@ public:
 		Curve->GetDiscretizationPoints(Boundary, Orientation, OutPoints);
 	}
 
-	double TransformLocalCoordinateToActiveEdgeCoordinate(const double LocalCoordinate) const;
-	double TransformActiveEdgeCoordinateToLocalCoordinate(const double ActiveEdgeCoordinate) const;
-	double TransformTwinEdgeCoordinateToLocalCoordinate(const FTopologicalEdge& TwinEdge, const double InTwinCoordinate) const;
+	CADKERNEL_API double TransformLocalCoordinateToActiveEdgeCoordinate(const double LocalCoordinate) const;
+	CADKERNEL_API double TransformActiveEdgeCoordinateToLocalCoordinate(const double ActiveEdgeCoordinate) const;
+	CADKERNEL_API double TransformTwinEdgeCoordinateToLocalCoordinate(const FTopologicalEdge& TwinEdge, const double InTwinCoordinate) const;
 
-	void TransformTwinEdgeCoordinatesToLocalCoordinates(const FTopologicalEdge& TwinEdge, const TArray<double>& InActiveEdgeCoordinate, TArray<double>& OutLocalCoordinate) const;
-	void TransformActiveEdgeCoordinatesToLocalCoordinates(const TArray<double>& InActiveEdgeCoordinate, TArray<double>& OutLocalCoordinate) const;
-	void TransformLocalCoordinatesToActiveEdgeCoordinates(const TArray<double>& InLocalCoordinate, TArray<double>& OutActiveEdgeCoordinate) const;
+	CADKERNEL_API void TransformTwinEdgeCoordinatesToLocalCoordinates(const FTopologicalEdge& TwinEdge, const TArray<double>& InActiveEdgeCoordinate, TArray<double>& OutLocalCoordinate) const;
+	CADKERNEL_API void TransformActiveEdgeCoordinatesToLocalCoordinates(const TArray<double>& InActiveEdgeCoordinate, TArray<double>& OutLocalCoordinate) const;
+	CADKERNEL_API void TransformLocalCoordinatesToActiveEdgeCoordinates(const TArray<double>& InLocalCoordinate, TArray<double>& OutActiveEdgeCoordinate) const;
 
 	/**
 	 * Compute the edge 2D properties i.e. the mean and standard deviation of the slop of the edge in the parametric space of the carrier surface
 	 */
-	void ComputeEdge2DProperties(FEdge2DProperties& SlopeCharacteristics);
+	CADKERNEL_API void ComputeEdge2DProperties(FEdge2DProperties& SlopeCharacteristics);
 
 	void GetExtremities(FSurfacicCurveExtremities& Extremities) const
 	{
 		Curve->GetExtremities(Boundary, Extremities);
 	}
 
-	void Offset2D(const FVector2d& OffsetDirection);
+	CADKERNEL_API void Offset2D(const FVector2d& OffsetDirection);
 
 	// ======   Geometrical Functions   ======
 
@@ -790,18 +790,18 @@ public:
 	 * @param bKeepStartVertexConnectivity: if true the new edge is connected to endVertex, otherwise the new edge is connected to start vertex
 	 * @param OutNewEdge, the second edge
 	 */
-	FTopologicalVertex* SplitAt(double SplittingCoordinate, const FVector& NewVertexCoordinate, bool bKeepStartVertexConnectivity, TSharedPtr<FTopologicalEdge>& OutNewEdge);
+	CADKERNEL_API FTopologicalVertex* SplitAt(double SplittingCoordinate, const FVector& NewVertexCoordinate, bool bKeepStartVertexConnectivity, TSharedPtr<FTopologicalEdge>& OutNewEdge);
 
 	/**
 	 * Extend the Edge to the NewVertex.
 	 * NewVertex become the new extremity of the edge. The old vertex is unconnected of the edge.
 	 */
-	bool ExtendTo(bool bStartExtremity, const FVector2d& NewExtremityCoordinate, TSharedRef<FTopologicalVertex>& NewVertex);
+	CADKERNEL_API bool ExtendTo(bool bStartExtremity, const FVector2d& NewExtremityCoordinate, TSharedRef<FTopologicalVertex>& NewVertex);
 
-	bool IsSharpEdge() const;
+	CADKERNEL_API bool IsSharpEdge() const;
 
 	/** @return true if they have the same length +/- 5 % or +/- EdgeLengthTolerance */
-	bool HasSameLengthAs(const FTopologicalEdge& Edge, double EdgeLengthTolerance) const;
+	CADKERNEL_API bool HasSameLengthAs(const FTopologicalEdge& Edge, double EdgeLengthTolerance) const;
 
 	// ======   State Functions   ======
 
@@ -873,9 +873,9 @@ public:
 		return GetTwinEntityCount() == 2;
 	}
 
-	bool IsConnectedTo(const FTopologicalFace* Face) const;
+	CADKERNEL_API bool IsConnectedTo(const FTopologicalFace* Face) const;
 
-	TArray<FTopologicalFace*> GetLinkedFaces() const;
+	CADKERNEL_API TArray<FTopologicalFace*> GetLinkedFaces() const;
 
 	/**
 	 * Merge successive edges of a face in a single edge.
@@ -883,10 +883,10 @@ public:
 	 * The merged edges are deleted
 	 * @return TSharedPtr<FTopologicalEdge>() if failed
 	 */
-	static TSharedPtr<FTopologicalEdge> CreateEdgeByMergingEdges(const double SmallEdgeTolerance, TArray<FOrientedEdge>& Edges, const TSharedRef<FTopologicalVertex>& StartVertex, const TSharedRef<FTopologicalVertex>& EndVertex);
+	static CADKERNEL_API TSharedPtr<FTopologicalEdge> CreateEdgeByMergingEdges(const double SmallEdgeTolerance, TArray<FOrientedEdge>& Edges, const TSharedRef<FTopologicalVertex>& StartVertex, const TSharedRef<FTopologicalVertex>& EndVertex);
 };
 
-struct CADKERNEL_API FEdge2DProperties
+struct FEdge2DProperties
 {
 	double StandardDeviation = 0;
 	double MediumSlope = 0;
@@ -961,7 +961,7 @@ struct CADKERNEL_API FEdge2DProperties
 /**
  * Cutting point used for meshing purpose
  */
-struct CADKERNEL_API FCuttingPoint
+struct FCuttingPoint
 {
 	/**
 	 * coordinate of the edge's mesh nodes
@@ -1004,7 +1004,7 @@ struct CADKERNEL_API FCuttingPoint
 	}
 };
 
-struct CADKERNEL_API FCuttingGrid
+struct FCuttingGrid
 {
 	TArray<FCuttingPoint> Coordinates[2];
 

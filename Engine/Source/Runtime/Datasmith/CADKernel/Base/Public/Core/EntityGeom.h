@@ -11,7 +11,7 @@ class FString;
 namespace UE::CADKernel
 {
 
-class CADKERNEL_API FEntityGeom : public FEntity
+class FEntityGeom : public FEntity
 {
 	friend class FCoreTechBridge;
 
@@ -39,7 +39,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity& Info) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity& Info) const override;
 #endif
 };
 

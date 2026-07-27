@@ -18,7 +18,7 @@ class FTopologicalEntity;
 class FTopologicalFace;
 class FTopologicalVertex;
 
-class CADKERNEL_API FModel : public FTopologicalShapeEntity
+class FModel : public FTopologicalShapeEntity
 {
 	friend FEntity;
 
@@ -70,7 +70,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual EEntity GetEntityType() const override
@@ -78,7 +78,7 @@ public:
 		return EEntity::Model;
 	}
 
-	void AddEntity(TSharedRef<FTopologicalEntity> InEntity);
+	CADKERNEL_API void AddEntity(TSharedRef<FTopologicalEntity> InEntity);
 
 	void Append(TArray<TSharedPtr<FBody>>& InNewBody)
 	{
@@ -110,9 +110,9 @@ public:
 		}
 	}
 
-	void RemoveEmptyBodies();
+	CADKERNEL_API void RemoveEmptyBodies();
 
-	bool Contains(TSharedPtr<FTopologicalEntity> InEntity);
+	CADKERNEL_API bool Contains(TSharedPtr<FTopologicalEntity> InEntity);
 
 	/**
 	 * Copy the body and face arrays of other model
@@ -155,31 +155,31 @@ public:
 		return Bodies.IsEmpty();
 	}
 
-	virtual void GetFaces(TArray<FTopologicalFace*>& OutFaces) override;
+	CADKERNEL_API virtual void GetFaces(TArray<FTopologicalFace*>& OutFaces) override;
 
-	virtual int32 FaceCount() const override;
+	CADKERNEL_API virtual int32 FaceCount() const override;
 
 	const TArray<TSharedPtr<FBody>>& GetBodies() const
 	{
 		return Bodies;
 	}
 
-	virtual void PropagateBodyOrientation() override;
+	CADKERNEL_API virtual void PropagateBodyOrientation() override;
 
-	virtual void CompleteMetaData() override;
+	CADKERNEL_API virtual void CompleteMetaData() override;
 
 	// Topo functions
 
 	/**
 	 * Check topology of each body
 	 */
-	void CheckTopology();
+	CADKERNEL_API void CheckTopology();
 
 #ifdef CADKERNEL_DEV
-	virtual void FillTopologyReport(FTopologyReport& Report) const override;
+	CADKERNEL_API virtual void FillTopologyReport(FTopologyReport& Report) const override;
 #endif
 
-	void Orient();
+	CADKERNEL_API void Orient();
 };
 
 } // namespace UE::CADKernel

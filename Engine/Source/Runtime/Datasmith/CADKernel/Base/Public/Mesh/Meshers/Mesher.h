@@ -9,7 +9,7 @@ namespace UE::CADKernel
 class FModelMesh;
 class FTopologicalShapeEntity;
 
-class CADKERNEL_API FMesher
+class FMesher
 {
 protected:
 
@@ -20,9 +20,9 @@ protected:
 
 public:
 
-	FMesher(FModelMesh& InMeshModel, double GeometricTolerance, bool bActivateThinZoneMeshing);
+	CADKERNEL_API FMesher(FModelMesh& InMeshModel, double GeometricTolerance, bool bActivateThinZoneMeshing);
 
-	void MeshEntities(TArray<FTopologicalShapeEntity*>& InEntities);
+	CADKERNEL_API void MeshEntities(TArray<FTopologicalShapeEntity*>& InEntities);
 
 	void MeshEntity(FTopologicalShapeEntity& InEntity)
 	{

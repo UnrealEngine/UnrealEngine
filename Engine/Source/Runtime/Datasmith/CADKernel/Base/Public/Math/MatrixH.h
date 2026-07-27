@@ -10,14 +10,14 @@ namespace UE::CADKernel
 /**
 * Should be unified with the math utilities implemented by the Geometry team.
 */
-class CADKERNEL_API FMatrixH
+class FMatrixH
 {
 private:
 	double Matrix[16];
 
 public:
 
-	static const FMatrixH Identity;
+	static CADKERNEL_API const FMatrixH Identity;
 
 	FMatrixH()
 	{
@@ -65,7 +65,7 @@ public:
 		}
 	}
 
-	void FromAxisOrigin(const FVector& Axis, const FVector& Origin);
+	CADKERNEL_API void FromAxisOrigin(const FVector& Axis, const FVector& Origin);
 
 	/**
 	 * @param Xaxis the vector X of the old coordinate system in the new coordinate system
@@ -74,7 +74,7 @@ public:
 	 * @param Origin Origin of the old coordinate system in the new coordinate system
 	 * @return the transform matrix
 	 */
-	void BuildChangeOfCoordinateSystemMatrix(const FVector& Xaxis, const FVector& Yaxis, const FVector& Zaxis, const FVector& Origin);
+	CADKERNEL_API void BuildChangeOfCoordinateSystemMatrix(const FVector& Xaxis, const FVector& Yaxis, const FVector& Zaxis, const FVector& Origin);
 
 	FVector Multiply(const FVector& InPoint) const
 	{
@@ -125,12 +125,12 @@ public:
 		);
 	}
 
-	static FMatrixH MakeRotationMatrix(double InAngle, const FVector InAxe);
+	static CADKERNEL_API FMatrixH MakeRotationMatrix(double InAngle, const FVector InAxe);
 
-	static FMatrixH MakeTranslationMatrix(const FVector& InPoint);
+	static CADKERNEL_API FMatrixH MakeTranslationMatrix(const FVector& InPoint);
 
-	static FMatrixH MakeScaleMatrix(FVector& Scale);
-	static FMatrixH MakeScaleMatrix(double ScaleX, double ScaleY, double ScaleZ);
+	static CADKERNEL_API FMatrixH MakeScaleMatrix(FVector& Scale);
+	static CADKERNEL_API FMatrixH MakeScaleMatrix(double ScaleX, double ScaleY, double ScaleZ);
 
 	/**
 	 * Apply the rotation centered in origin to PointToRotate
@@ -161,7 +161,7 @@ public:
 		return Result;
 	}
 
-	void Inverse();
+	CADKERNEL_API void Inverse();
 
 	FMatrixH GetInverse() const
 	{

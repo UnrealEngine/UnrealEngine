@@ -6,7 +6,7 @@
 namespace UE::CADKernel
 {
 
-class CADKERNEL_API FHyperbolaCurve : public FCurve
+class FHyperbolaCurve : public FCurve
 {
 	friend class FIGESEntity104;
 	friend class FEntity;
@@ -38,7 +38,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual ECurve GetCurveType() const override
@@ -51,8 +51,8 @@ public:
 		return Matrix;
 	}
 
-	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FVector& OffsetDirection) override;
+	CADKERNEL_API virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
+	CADKERNEL_API virtual void Offset(const FVector& OffsetDirection) override;
 
 
 	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override

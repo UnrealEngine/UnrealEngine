@@ -75,7 +75,7 @@ struct FEdge : public FHaveStates
 
 }
 
-class CADKERNEL_API FModelMeshAnalyzer
+class FModelMeshAnalyzer
 {
 	const FModelMesh& ModelMesh;
 
@@ -90,12 +90,12 @@ public:
 	{
 	}
 
-	void BuildMesh();
+	CADKERNEL_API void BuildMesh();
 
-	void ComputeBorderCount(int32& OutBorderCount, int32& OutNonManifoldCount) const;
-	void ComputeMeshGapCount(int32& OutCycleCount, int32& OutChainCount) const;
-	double ComputeMaxAngle() const;
-	bool CheckOrientation() const;
+	CADKERNEL_API void ComputeBorderCount(int32& OutBorderCount, int32& OutNonManifoldCount) const;
+	CADKERNEL_API void ComputeMeshGapCount(int32& OutCycleCount, int32& OutChainCount) const;
+	CADKERNEL_API double ComputeMaxAngle() const;
+	CADKERNEL_API bool CheckOrientation() const;
 };
 
 }

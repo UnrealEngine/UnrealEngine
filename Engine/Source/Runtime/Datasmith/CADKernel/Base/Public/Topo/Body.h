@@ -18,7 +18,7 @@ class FModel;
 class FShell;
 class FTopologicalFace;
 
-class CADKERNEL_API FBody : public FTopologicalShapeEntity
+class FBody : public FTopologicalShapeEntity
 {
 	friend FEntity;
 
@@ -69,7 +69,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual EEntity GetEntityType() const override
@@ -77,11 +77,11 @@ public:
 		return EEntity::Body;
 	}
 
-	void AddShell(TSharedRef<FShell> Shell);
+	CADKERNEL_API void AddShell(TSharedRef<FShell> Shell);
 
-	void RemoveEmptyShell();
+	CADKERNEL_API void RemoveEmptyShell();
 
-	virtual void Remove(const FTopologicalShapeEntity* ShellToRemove) override;
+	CADKERNEL_API virtual void Remove(const FTopologicalShapeEntity* ShellToRemove) override;
 
 	virtual void Empty() override
 	{
@@ -151,7 +151,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual void FillTopologyReport(FTopologyReport& Report) const override;
+	CADKERNEL_API virtual void FillTopologyReport(FTopologyReport& Report) const override;
 #endif
 
 };

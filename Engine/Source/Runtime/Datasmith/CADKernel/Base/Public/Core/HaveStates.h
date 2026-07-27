@@ -44,7 +44,7 @@ ENUM_CLASS_FLAGS(EHaveStates);
 
 namespace UE::CADKernel
 {
-class CADKERNEL_API FHaveStates
+class FHaveStates
 {
 protected:
 	mutable EHaveStates States;

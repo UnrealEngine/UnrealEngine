@@ -14,11 +14,11 @@ namespace UE::CADKernel
  */
 #define MINIMAL_UNIT_LINEAR_TOLERANCE 1e-5
 
-struct CADKERNEL_API FLinearBoundary
+struct FLinearBoundary
 {
 
 	/** A default boundary (0., 1.)*/
-	static const FLinearBoundary DefaultBoundary;
+	static CADKERNEL_API const FLinearBoundary DefaultBoundary;
 
 	double Min;
 	double Max;
@@ -244,14 +244,14 @@ struct CADKERNEL_API FLinearBoundary
 
 };
 
-class CADKERNEL_API FSurfacicBoundary
+class FSurfacicBoundary
 {
 private:
 	FLinearBoundary UVBoundaries[2];
 
 public:
 	/** A default boundary (0., 1., 0., 1.)*/
-	static const FSurfacicBoundary DefaultBoundary;
+	static CADKERNEL_API const FSurfacicBoundary DefaultBoundary;
 
 	FSurfacicBoundary() = default;
 

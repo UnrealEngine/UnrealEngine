@@ -17,7 +17,7 @@ struct FCurvePoint2D;
 struct FCurvePoint;
 struct FNurbsCurveData;
 
-class CADKERNEL_API FCurve : public FEntityGeom
+class FCurve : public FEntityGeom
 {
 	friend class FEntity;
 
@@ -44,11 +44,11 @@ protected:
 
 public:
 
-	static TSharedPtr<FCurve> MakeNurbsCurve(FNurbsCurveData& InNurbsData);
-	static TSharedPtr<FCurve> MakeBezierCurve(const TArray<FVector>& InPoles);
-	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles);
-	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& Tangents);
-	static TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& ArriveTangents, const TArray<FVector>& LeaveTangents);
+	static CADKERNEL_API TSharedPtr<FCurve> MakeNurbsCurve(FNurbsCurveData& InNurbsData);
+	static CADKERNEL_API TSharedPtr<FCurve> MakeBezierCurve(const TArray<FVector>& InPoles);
+	static CADKERNEL_API TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles);
+	static CADKERNEL_API TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& Tangents);
+	static CADKERNEL_API TSharedPtr<FCurve> MakeSplineCurve(const TArray<FVector>& InPoles, const TArray<FVector>& ArriveTangents, const TArray<FVector>& LeaveTangents);
 
 	// TODO
 	//static TSharedPtr<FCurve> MakeConeCurve(const double InToleranceGeometric, const FMatrixH& InMatrix, double InStartRadius, double InConeAngle, const FSurfacicBoundary& InBoundary);
@@ -73,10 +73,10 @@ public:
 	/**
 	 * Specific method for curve family to instantiate the correct derived class of FCurve
 	 */
-	static TSharedPtr<FEntity> Deserialize(FCADKernelArchive& Archive);
+	static CADKERNEL_API TSharedPtr<FEntity> Deserialize(FCADKernelArchive& Archive);
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	int32 GetDimension() const
@@ -109,7 +109,7 @@ public:
 	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override = 0;
 	virtual void Offset(const FVector& OffsetDirection) = 0;
 
-	virtual double GetLength(double Tolerance) const;
+	CADKERNEL_API virtual double GetLength(double Tolerance) const;
 
 	/**
 	 * Evaluate exact 3D point of the curve at the input Coordinate
@@ -167,31 +167,31 @@ public:
 	 * Evaluate exact 3D points of the curve at the input Coordinates
 	 * The function can only be used with 3D curve (Dimension == 3)
 	 */
-	virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FCurvePoint>& OutPoints, int32 DerivativeOrder = 0) const;
+	CADKERNEL_API virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FCurvePoint>& OutPoints, int32 DerivativeOrder = 0) const;
 
 	/**
 	 * Evaluate exact 3D points of the curve at the input Coordinates
 	 * The function can only be used with 3D curve (Dimension == 3)
 	 */
-	virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FVector>& OutPoints) const;
+	CADKERNEL_API virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FVector>& OutPoints) const;
 
 	/**
 	 * Evaluate exact 2D points of the curve at the input Coordinates
 	 * The function can only be used with 2D curve (Dimension == 2)
 	 */
-	virtual void Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FVector2d>& OutPoints) const;
+	CADKERNEL_API virtual void Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FVector2d>& OutPoints) const;
 
 	/**
 	 * Evaluate exact 2D points of the curve at the input Coordinates
 	 * The function can only be used with 2D curve (Dimension == 2)
 	 */
-	virtual void Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FCurvePoint2D>& OutPoints, int32 DerivativeOrder = 0) const;
+	CADKERNEL_API virtual void Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FCurvePoint2D>& OutPoints, int32 DerivativeOrder = 0) const;
 
 	void FindNotDerivableCoordinates(int32 DerivativeOrder, TArray<double>& OutNotDerivableCoordinates) const
 	{
 		return FindNotDerivableCoordinates(Boundary, DerivativeOrder, OutNotDerivableCoordinates);
 	}
-	virtual void FindNotDerivableCoordinates(const FLinearBoundary& InBoundary, int32 DerivativeOrder, TArray<double>& OutNotDerivableCoordinates) const;
+	CADKERNEL_API virtual void FindNotDerivableCoordinates(const FLinearBoundary& InBoundary, int32 DerivativeOrder, TArray<double>& OutNotDerivableCoordinates) const;
 
 
 	/**
@@ -203,18 +203,18 @@ public:
 		Presample(Boundary, Tolerance, OutSampling);
 	}
 
-	virtual void Presample(const FLinearBoundary& InBoundary, double Tolerance, TArray<double>& OutSampling) const;
+	CADKERNEL_API virtual void Presample(const FLinearBoundary& InBoundary, double Tolerance, TArray<double>& OutSampling) const;
 
 	/**
 	 * Make a new curve based on the new bounds.
 	 * If the new bound is nearly equal to the initial bound, no curve is made (return TSharedPtr<FCurve>())
 	 */
-	virtual TSharedPtr<FCurve> MakeBoundedCurve(const FLinearBoundary& InBoundary);
+	CADKERNEL_API virtual TSharedPtr<FCurve> MakeBoundedCurve(const FLinearBoundary& InBoundary);
 
 	/**
 	 * Rebound the curve, if not possible make a new curve based on the new bounds.
 	 */
-	virtual TSharedPtr<FCurve> Rebound(const FLinearBoundary& InBoundary);
+	CADKERNEL_API virtual TSharedPtr<FCurve> Rebound(const FLinearBoundary& InBoundary);
 
 	/**
 	 * Linear deformation of the curve along the axis [Start point, End point] so that the nearest extremity is at the desired position and the other is not modified
@@ -237,8 +237,8 @@ public:
 
 protected:
 
-	virtual double ComputeLength(const FLinearBoundary& InBoundary, double Tolerance) const;
-	virtual double ComputeLength2D(const FLinearBoundary& InBoundary, double Tolerance) const;
+	CADKERNEL_API virtual double ComputeLength(const FLinearBoundary& InBoundary, double Tolerance) const;
+	CADKERNEL_API virtual double ComputeLength2D(const FLinearBoundary& InBoundary, double Tolerance) const;
 };
 } // namespace UE::CADKernel
 

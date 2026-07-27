@@ -7,7 +7,7 @@ namespace UE::CADKernel
 {
 class FNURBSSurface;
 
-class CADKERNEL_API FCylinderSurface : public FSurface
+class FCylinderSurface : public FSurface
 {
 	friend FEntity;
 
@@ -27,8 +27,8 @@ protected:
 	 * Bounds[EIso::IsoV].Min = StartLength;
 	 * Bounds[EIso::IsoV].Max = EndLength;
 	 */
-	FCylinderSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, double InRadius, double InStartLength = -HUGE_VALUE, double InEndLength = HUGE_VALUE, double InStartAngle = 0.0, double InEndAngle = DOUBLE_TWO_PI);
-	FCylinderSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, const double InRadius, const FSurfacicBoundary& Boundary);
+	CADKERNEL_API FCylinderSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, double InRadius, double InStartLength = -HUGE_VALUE, double InEndLength = HUGE_VALUE, double InStartAngle = 0.0, double InEndAngle = DOUBLE_TWO_PI);
+	CADKERNEL_API FCylinderSurface(const double InToleranceGeometric, const FMatrixH& InMatrix, const double InRadius, const FSurfacicBoundary& Boundary);
 
 	FCylinderSurface() = default;
 
@@ -57,10 +57,10 @@ public:
 		Ar << Radius;
 	}
 
-	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
+	CADKERNEL_API virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	ESurface GetSurfaceType() const
@@ -68,9 +68,9 @@ public:
 		return ESurface::Cylinder;
 	}
 
-	virtual void InitBoundary() override;
+	CADKERNEL_API virtual void InitBoundary() override;
 
-	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
+	CADKERNEL_API virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
 
 	virtual void Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid& OutCoordinates) override
 	{

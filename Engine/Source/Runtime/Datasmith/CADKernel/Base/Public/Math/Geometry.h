@@ -246,7 +246,7 @@ inline double CoordinateOfProjectedPointOnSegment(const PointType& Point, const 
 CADKERNEL_API void FindLoopIntersectionsWithIso(const EIso Iso, const double IsoParameter, const TArray<TArray<FVector2d>>& Loops, TArray<double>& OutIntersections);
 
 template<class PointType>
-struct CADKERNEL_API TSegment
+struct TSegment
 {
 	const PointType& Point0;
 	const PointType& Point1;
@@ -287,7 +287,7 @@ using FSegment2D = TSegment<FVector2d>;
 using FSegment3D = TSegment<FVector>;
 
 template<class PointType>
-struct CADKERNEL_API TTriangle
+struct TTriangle
 {
 	const PointType& Point0;
 	const PointType& Point1;
@@ -409,7 +409,7 @@ struct CADKERNEL_API TTriangle
 	}
 };
 
-struct CADKERNEL_API FTriangle : public TTriangle<FVector>
+struct FTriangle : public TTriangle<FVector>
 {
 	FTriangle(const FVector& InPoint0, const FVector& InPoint1, const FVector& InPoint2)
 		: TTriangle<FVector>(InPoint0, InPoint1, InPoint2)
@@ -424,7 +424,7 @@ struct CADKERNEL_API FTriangle : public TTriangle<FVector>
 	}
 };
 
-struct CADKERNEL_API FTriangle2D : public TTriangle<FVector2d>
+struct FTriangle2D : public TTriangle<FVector2d>
 {
 	FTriangle2D(const FVector2d& InPoint0, const FVector2d& InPoint1, const FVector2d& InPoint2)
 		: TTriangle<FVector2d>(InPoint0, InPoint1, InPoint2)

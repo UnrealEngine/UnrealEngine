@@ -18,7 +18,7 @@ struct FCurvePoint2D;
 struct FCurvePoint;
 struct FLinearBoundary;
 
-class CADKERNEL_API FSurfacicCurve : public FCurve
+class FSurfacicCurve : public FCurve
 {
 	friend class FEntity;
 
@@ -65,7 +65,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual ECurve GetCurveType() const override
@@ -104,7 +104,7 @@ public:
 		return CarrierSurface;
 	}
 
-	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
+	CADKERNEL_API virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
 
 	/**
 	 * Must not be call
@@ -114,7 +114,7 @@ public:
 		ensureCADKernel(false);
 	}
 
-	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
+	CADKERNEL_API virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
 
 	virtual void Evaluate2DPoint(double Coordinate, FCurvePoint2D& OutPoint, int32 DerivativeOrder = 0) const override
 	{
@@ -126,9 +126,9 @@ public:
 		Curve2D->Evaluate2DPoint(Coordinate, OutPoint);
 	}
 
-	virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FCurvePoint>& OutPoints, int32 DerivativeOrder = 0) const override;
+	CADKERNEL_API virtual void EvaluatePoints(const TArray<double>& Coordinates, TArray<FCurvePoint>& OutPoints, int32 DerivativeOrder = 0) const override;
 
-	void EvaluateSurfacicPolyline(FSurfacicPolyline& OutPolyline) const;
+	CADKERNEL_API void EvaluateSurfacicPolyline(FSurfacicPolyline& OutPolyline) const;
 
 	virtual void Evaluate2DPoints(const TArray<double>& Coordinates, TArray<FVector2d>& OutPoints) const override
 	{
@@ -140,7 +140,7 @@ public:
 		Curve2D->Evaluate2DPoints(Coordinates, OutPoints, DerivativeOrder);
 	}
 
-	virtual void FindNotDerivableCoordinates(const FLinearBoundary& InBoundary, int32 DerivativeOrder, TArray<double>& OutNotDerivableCoordinates) const override;
+	CADKERNEL_API virtual void FindNotDerivableCoordinates(const FLinearBoundary& InBoundary, int32 DerivativeOrder, TArray<double>& OutNotDerivableCoordinates) const override;
 private:
 	void EvaluateSurfacicPolylineWithNormalAndTangent(FSurfacicPolyline& OutPolyline) const;
 };

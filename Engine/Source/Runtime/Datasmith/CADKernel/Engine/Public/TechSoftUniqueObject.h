@@ -205,15 +205,15 @@ namespace UE::CADKernel::TechSoft
 	template<class ObjectType>
 	using TUniqueObjectFromIndex = TUniqueObjectBase<ObjectType, uint32>;
 
-	class CADKERNELENGINE_API FTechSoftDefaultValue
+	class FTechSoftDefaultValue
 	{
 	public:
-		static const uint32 Material;
-		static const uint32 Picture;
-		static const uint32 RgbColor;
-		static const uint32 Style;
-		static const uint32 TextureApplication;
-		static const uint32 TextureDefinition;
+		static CADKERNELENGINE_API const uint32 Material;
+		static CADKERNELENGINE_API const uint32 Picture;
+		static CADKERNELENGINE_API const uint32 RgbColor;
+		static CADKERNELENGINE_API const uint32 Style;
+		static CADKERNELENGINE_API const uint32 TextureApplication;
+		static CADKERNELENGINE_API const uint32 TextureDefinition;
 	};
 
 }

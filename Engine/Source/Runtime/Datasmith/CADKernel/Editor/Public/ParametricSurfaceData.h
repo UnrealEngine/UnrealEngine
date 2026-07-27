@@ -25,8 +25,8 @@ struct FMeshDescription;
 typedef void A3DRiRepresentationItem;
 typedef void A3DAsmModelFile;
 
-UCLASS(meta = (DisplayName = "CADKernel Parametric Surface Data"))
-class CADKERNELEDITOR_API UParametricSurfaceData : public UAssetUserData
+UCLASS(MinimalAPI, meta = (DisplayName = "CADKernel Parametric Surface Data"))
+class UParametricSurfaceData : public UAssetUserData
 {
 	GENERATED_BODY()
 
@@ -45,21 +45,21 @@ public:
 	void SetLastTessellationSettings(const FCADKernelTessellationSettings& InTessellationSettings) { LastTessellationSettings = InTessellationSettings; }
 	const FCADKernelTessellationSettings& GetLastTessellationSettings() const { return LastTessellationSettings; }
 	
-	TSharedPtr<UE::CADKernel::FModel> GetModel();
+	CADKERNELEDITOR_API TSharedPtr<UE::CADKernel::FModel> GetModel();
 
-	virtual bool SetFromFile(const TCHAR* FilePath, bool bForTechSoft = false);
+	CADKERNELEDITOR_API virtual bool SetFromFile(const TCHAR* FilePath, bool bForTechSoft = false);
 
 #if PLATFORM_DESKTOP
-	bool SetModel(TSharedPtr<UE::CADKernel::FModel>& Model, double UnitModelToCentimeter = 1.);
+	CADKERNELEDITOR_API bool SetModel(TSharedPtr<UE::CADKernel::FModel>& Model, double UnitModelToCentimeter = 1.);
 
-	A3DRiRepresentationItem* GetRepresentation();
-	bool SetRepresentation(A3DRiRepresentationItem* Representation, int32 MaterialID, double UnitRepresentationToCentimeter = 1.);
+	CADKERNELEDITOR_API A3DRiRepresentationItem* GetRepresentation();
+	CADKERNELEDITOR_API bool SetRepresentation(A3DRiRepresentationItem* Representation, int32 MaterialID, double UnitRepresentationToCentimeter = 1.);
 
-	bool Tessellate(UE::Geometry::FDynamicMesh3& MeshOut);
-	bool Tessellate(FMeshDescription& MeshOut);
+	CADKERNELEDITOR_API bool Tessellate(UE::Geometry::FDynamicMesh3& MeshOut);
+	CADKERNELEDITOR_API bool Tessellate(FMeshDescription& MeshOut);
 
-	bool Retessellate(const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut);
-	bool Retessellate(const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut);
+	CADKERNELEDITOR_API bool Retessellate(const FCADKernelRetessellationSettings& Settings, UE::Geometry::FDynamicMesh3& MeshOut);
+	CADKERNELEDITOR_API bool Retessellate(const FCADKernelRetessellationSettings& Settings, FMeshDescription& MeshOut);
 #endif
 
 	/*
@@ -73,7 +73,7 @@ public:
 	}
 
 protected:
-	virtual void Serialize(FArchive& Ar) override;
+	CADKERNELEDITOR_API virtual void Serialize(FArchive& Ar) override;
 
 protected:
 	UPROPERTY()

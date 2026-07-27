@@ -8,7 +8,7 @@ namespace UE::CADKernel
 {
 struct FCurvePoint;
 
-class CADKERNEL_API FOrientedCurve : public TOrientedEntity<FCurve>
+class FOrientedCurve : public TOrientedEntity<FCurve>
 {
 public:
 	FOrientedCurve(TSharedPtr<FCurve>& InEntity, EOrientation InDirection)
@@ -22,7 +22,7 @@ public:
 	}
 };
 
-class CADKERNEL_API FCompositeCurve : public FCurve
+class FCompositeCurve : public FCurve
 {
 	friend class FEntity;
 
@@ -30,7 +30,7 @@ protected:
 	TArray<FOrientedCurve> Curves;
 	TArray<double> Coordinates;
 
-	FCompositeCurve(const TArray<TSharedPtr<FCurve>>& Curves, bool bDoInversions = false);
+	CADKERNEL_API FCompositeCurve(const TArray<TSharedPtr<FCurve>>& Curves, bool bDoInversions = false);
 
 	FCompositeCurve() = default;
 
@@ -60,7 +60,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual ECurve GetCurveType() const override
@@ -68,21 +68,21 @@ public:
 		return ECurve::Composite;
 	}
 
-	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FVector& OffsetDirection) override;
+	CADKERNEL_API virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
+	CADKERNEL_API virtual void Offset(const FVector& OffsetDirection) override;
 
 	virtual TSharedPtr<FCurve> GetCurve(int32 Index) const
 	{
 		return Curves[Index].Entity;
 	}
 
-	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
-	virtual void Evaluate2DPoint(double Coordinate, FCurvePoint2D& OutPoint, int32 DerivativeOrder = 0) const override;
+	CADKERNEL_API virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
+	CADKERNEL_API virtual void Evaluate2DPoint(double Coordinate, FCurvePoint2D& OutPoint, int32 DerivativeOrder = 0) const override;
 
-	virtual void FindNotDerivableCoordinates(const FLinearBoundary& InBoundary, int32 DerivativeOrder, TArray<double>& OutNotDerivableCoordinates) const override;
+	CADKERNEL_API virtual void FindNotDerivableCoordinates(const FLinearBoundary& InBoundary, int32 DerivativeOrder, TArray<double>& OutNotDerivableCoordinates) const override;
 
-	double LocalToGlobalCoordinate(int32 CurveIndex, double LocalCoordinate) const;
-	double GlobalToLocalCoordinate(int32 CurveIndex, double GlobalCoordinate) const;
+	CADKERNEL_API double LocalToGlobalCoordinate(int32 CurveIndex, double LocalCoordinate) const;
+	CADKERNEL_API double GlobalToLocalCoordinate(int32 CurveIndex, double GlobalCoordinate) const;
 };
 
 } // namespace UE::CADKernel

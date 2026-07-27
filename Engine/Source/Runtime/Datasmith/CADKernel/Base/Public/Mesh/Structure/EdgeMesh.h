@@ -8,7 +8,7 @@ namespace UE::CADKernel
 /**
  * Define the mesh of an edge. This mesh is polygon
  */
-class CADKERNEL_API FEdgeMesh : public FMesh
+class FEdgeMesh : public FMesh
 {
 public:
 
@@ -40,7 +40,7 @@ public:
 		return EdgeVerticesIndex.Num();
 	}
 
-	TArray<double> GetElementLengths() const;
+	CADKERNEL_API TArray<double> GetElementLengths() const;
 };
 }
 

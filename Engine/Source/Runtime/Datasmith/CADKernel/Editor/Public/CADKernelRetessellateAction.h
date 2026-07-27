@@ -16,19 +16,19 @@ public:
 	static CADKERNELEDITOR_API bool CanRetessellate(UStaticMesh* StaticMesh);
 
 	static CADKERNELEDITOR_API bool RetessellateArray(const TArray<UStaticMesh*>& StaticMeshes);
-	static CADKERNELEDITOR_API bool Retessellate(UStaticMesh* StaticMesh)
+	static bool Retessellate(UStaticMesh* StaticMesh)
 	{
 		return RetessellateArray(TArray<UStaticMesh*>{ StaticMesh });
 	}
 
 	static CADKERNELEDITOR_API bool RetessellateArray(const TArray<FAssetData>& Assets);
-	static CADKERNELEDITOR_API bool Retessellate(const FAssetData& Asset)
+	static bool Retessellate(const FAssetData& Asset)
 	{
 		return RetessellateArray({ Asset });
 	}
 
 	static CADKERNELEDITOR_API bool RetessellateArray(const TArray<AStaticMeshActor*>& StaticMeshActors);
-	static CADKERNELEDITOR_API bool Retessellate(AStaticMeshActor* StaticMeshActor)
+	static bool Retessellate(AStaticMeshActor* StaticMeshActor)
 	{
 		return RetessellateArray({ StaticMeshActor });
 	}

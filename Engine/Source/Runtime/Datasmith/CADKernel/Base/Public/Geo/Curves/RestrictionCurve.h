@@ -29,7 +29,7 @@ class FEntityGeom;
  *      - an array of 3D Points relating to coordinates: 3D points of curve (@see Polyline::Points3D)
  *      - an array of Normal relating to coordinates: Surface's normal (@see Polyline::Normal)
  */
-class CADKERNEL_API FRestrictionCurve : public FSurfacicCurve
+class FRestrictionCurve : public FSurfacicCurve
 {
 	friend class FEntity;
 	friend class FTopologicalEdge;
@@ -61,7 +61,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual ECurve GetCurveType() const override
@@ -260,14 +260,14 @@ public:
 		return Polyline.GetLength(InBoundary);
 	}
 
-	void ExtendTo(const FVector2d& Point) override;
+	CADKERNEL_API void ExtendTo(const FVector2d& Point) override;
 
 	bool IsIso(EIso Iso, double ErrorTolerance = DOUBLE_SMALL_NUMBER) const
 	{
 		return Polyline.IsIso(Iso, ErrorTolerance);
 	}
 
-	void Offset2D(const FVector2d& OffsetDirection);
+	CADKERNEL_API void Offset2D(const FVector2d& OffsetDirection);
 
 	/**
 	 * must not be call

@@ -26,7 +26,7 @@ namespace ShellTools
 void UnlinkFromOther(TArray<FTopologicalFace*>& Faces, TArray<FTopologicalVertex*>& VerticesToLink);
 }
 
-class CADKERNEL_API FOrientedFace : public TOrientedEntity<FTopologicalFace>
+class FOrientedFace : public TOrientedEntity<FTopologicalFace>
 {
 public:
 	FOrientedFace(TSharedPtr<FTopologicalFace>& InEntity, EOrientation InOrientation)
@@ -40,7 +40,7 @@ public:
 	}
 };
 
-class CADKERNEL_API FShell : public FTopologicalShapeEntity
+class FShell : public FTopologicalShapeEntity
 {
 	friend class FEntity;
 
@@ -59,9 +59,9 @@ private:
 		}
 	}
 
-	FShell(const TArray<TSharedPtr<FTopologicalFace>>& InTopologicalFaces, bool bIsInnerShell = true);
+	CADKERNEL_API FShell(const TArray<TSharedPtr<FTopologicalFace>>& InTopologicalFaces, bool bIsInnerShell = true);
 
-	FShell(const TArray<TSharedPtr<FTopologicalFace>>& InTopologicalFaces, const TArray<EOrientation>& InOrientations, bool bIsInnerShell = true);
+	CADKERNEL_API FShell(const TArray<TSharedPtr<FTopologicalFace>>& InTopologicalFaces, const TArray<EOrientation>& InOrientations, bool bIsInnerShell = true);
 
 
 public:
@@ -93,17 +93,17 @@ public:
 		ResetMarkersRecursivelyOnEntities((TArray<TOrientedEntity<FEntity>>&) TopologicalFaces);
 	}
 
-	void RemoveFaces();
+	CADKERNEL_API void RemoveFaces();
 
-	void RemoveDeletedOrDegeneratedFaces();
+	CADKERNEL_API void RemoveDeletedOrDegeneratedFaces();
 
-	virtual void Empty() override;
+	CADKERNEL_API virtual void Empty() override;
 
-	void Add(TSharedRef<FTopologicalFace> InTopologicalFace, EOrientation InOrientation);
-	void Add(TArray<FTopologicalFace*>& Faces);
+	CADKERNEL_API void Add(TSharedRef<FTopologicalFace> InTopologicalFace, EOrientation InOrientation);
+	CADKERNEL_API void Add(TArray<FTopologicalFace*>& Faces);
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual EEntity GetEntityType() const override
@@ -132,20 +132,20 @@ public:
 		return TopologicalFaces;
 	}
 
-	virtual void GetFaces(TArray<FTopologicalFace*>& OutFaces) override;
+	CADKERNEL_API virtual void GetFaces(TArray<FTopologicalFace*>& OutFaces) override;
 
-	virtual void Merge(TSharedPtr<FShell>& Shell);
+	CADKERNEL_API virtual void Merge(TSharedPtr<FShell>& Shell);
 
-	virtual void PropagateBodyOrientation() override;
+	CADKERNEL_API virtual void PropagateBodyOrientation() override;
 
-	virtual void CompleteMetaData() override;
+	CADKERNEL_API virtual void CompleteMetaData() override;
 
 	/**
 	 * Update each FOrientedFace::Direction according to FOrientedFace::Entity->IsBackOriented() flag
 	 */
-	virtual void UpdateShellOrientation();
+	CADKERNEL_API virtual void UpdateShellOrientation();
 
-	void CheckTopology(TArray<FFaceSubset>& Subshells);
+	CADKERNEL_API void CheckTopology(TArray<FFaceSubset>& Subshells);
 
 	void UnlinkFromOther(TArray<FTopologicalVertex*>& OutVerticesToLink)
 	{
@@ -155,13 +155,13 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual void FillTopologyReport(FTopologyReport& Report) const override;
+	CADKERNEL_API virtual void FillTopologyReport(FTopologyReport& Report) const override;
 #endif
 
 	/**
 	 * @return true if the shell has at least one border edge
 	 */
-	bool IsOpenShell();
+	CADKERNEL_API bool IsOpenShell();
 
 	bool IsInner() const
 	{
@@ -190,9 +190,9 @@ public:
 	 * - according to its main/average orientation if it's an open shell 
 	 * @return SwapFaceCount for report purpose
 	 */
-	int32 Orient();
+	CADKERNEL_API int32 Orient();
 
-	virtual void Remove(const FTopologicalShapeEntity*) override;
+	CADKERNEL_API virtual void Remove(const FTopologicalShapeEntity*) override;
 
 };
 

@@ -12,7 +12,7 @@ class FModelMesh;
 class FNode;
 class FTopologicalEntity;
 
-class CADKERNEL_API FMesh : public FEntityGeom
+class FMesh : public FEntityGeom
 {
 protected:
 	FModelMesh& ModelMesh;
@@ -39,7 +39,7 @@ public:
 	virtual ~FMesh() = default;
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual EEntity GetEntityType() const override
@@ -57,7 +57,7 @@ public:
 		return NodeCoordinates;
 	}
 
-	int32 RegisterCoordinates();
+	CADKERNEL_API int32 RegisterCoordinates();
 
 	const int32 GetStartVertexId() const
 	{

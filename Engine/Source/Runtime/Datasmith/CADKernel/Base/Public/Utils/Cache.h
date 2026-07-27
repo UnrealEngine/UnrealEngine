@@ -8,7 +8,7 @@
 namespace UE::CADKernel
 {
 template<class ObjectType>
-class CADKERNEL_API TCache
+class TCache
 {
 protected:
 	ObjectType Value;

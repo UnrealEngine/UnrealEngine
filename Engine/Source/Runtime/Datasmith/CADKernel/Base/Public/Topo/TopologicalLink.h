@@ -13,7 +13,7 @@ class FTopologicalEdge;
 class FTopologicalVertex;
 
 template<typename EntityType>
-class CADKERNEL_API TTopologicalLink : public FTopologicalEntity
+class TTopologicalLink : public FTopologicalEntity
 {
 	friend FEntity;
 

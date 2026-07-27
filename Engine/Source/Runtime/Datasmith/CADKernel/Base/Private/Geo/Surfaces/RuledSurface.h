@@ -8,7 +8,7 @@ namespace UE::CADKernel
 class FCurve;
 class FNURBSSurface;
 
-class CADKERNEL_API FRuledSurface : public FSurface
+class FRuledSurface : public FSurface
 {
 	friend FEntity;
 
@@ -34,8 +34,8 @@ public:
 		SerializeIdent(Ar, Curves[1]);
 	}
 
-	virtual void SpawnIdent(FDatabase& Database) override;
-	virtual void ResetMarkersRecursively() const override;
+	CADKERNEL_API virtual void SpawnIdent(FDatabase& Database) override;
+	CADKERNEL_API virtual void ResetMarkersRecursively() const override;
 
 	ESurface GetSurfaceType() const
 	{
@@ -48,17 +48,17 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
-	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
+	CADKERNEL_API virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
 
-	virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
-	virtual void EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSampling& OutPoints, bool bComputeNormals = false) const override;
+	CADKERNEL_API virtual void EvaluatePoint(const FVector2d& InSurfacicCoordinate, FSurfacicPoint& OutPoint3D, int32 InDerivativeOrder = 0) const override;
+	CADKERNEL_API virtual void EvaluatePointGrid(const FCoordinateGrid& Coordinates, FSurfacicSampling& OutPoints, bool bComputeNormals = false) const override;
 
-	virtual void LinesNotDerivables(const FSurfacicBoundary& Bounds, int32 InDerivativeOrder, FCoordinateGrid& OutCoordinates) const override;
+	CADKERNEL_API virtual void LinesNotDerivables(const FSurfacicBoundary& Bounds, int32 InDerivativeOrder, FCoordinateGrid& OutCoordinates) const override;
 
-	virtual void Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid& OutCoordinates) override;
+	CADKERNEL_API virtual void Presample(const FSurfacicBoundary& InBoundaries, FCoordinateGrid& OutCoordinates) override;
 
 };
 

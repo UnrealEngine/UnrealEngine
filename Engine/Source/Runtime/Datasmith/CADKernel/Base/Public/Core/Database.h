@@ -13,7 +13,7 @@ class FModel;
 class FTopologicalEntity;
 class FTopologicalShapeEntity;
 
-class CADKERNEL_API FDatabase
+class FDatabase
 {
 	friend class FCADKernelArchive;
 	friend class FEntity;
@@ -77,40 +77,40 @@ protected:
 
 public:
 
-	FDatabase();
+	CADKERNEL_API FDatabase();
 
 	FModel& GetModel() { return *GetModelAsShared(); }
-	TSharedPtr<FModel> GetModelAsShared();
+	CADKERNEL_API TSharedPtr<FModel> GetModelAsShared();
 
 	/**
 	 * Remove from database
 	 */
-	void RemoveEntity(FIdent idEntity);
-	void RemoveEntity(FEntity& Entity);
+	CADKERNEL_API void RemoveEntity(FIdent idEntity);
+	CADKERNEL_API void RemoveEntity(FEntity& Entity);
 
 
 	/**
 	 * Recursive serialization of a selection. The selection and all the dependencies are serialized.
 	 * All entities that need to be saved (added in EntitiesToBeSerialized set) for the completeness of the archive are added to the queue of entities to Serialized (NotYetSerialized).
 	 */
-	void SerializeSelection(FCADKernelArchive& Ar, const TArray<FIdent>& SelectionIds);
+	CADKERNEL_API void SerializeSelection(FCADKernelArchive& Ar, const TArray<FIdent>& SelectionIds);
 
 	/**
 	 * All entities of the session are saved in the archive
 	 */
-	void Serialize(FCADKernelArchive& Ar);
+	CADKERNEL_API void Serialize(FCADKernelArchive& Ar);
 
-	void Deserialize(FCADKernelArchive& Ar);
+	CADKERNEL_API void Deserialize(FCADKernelArchive& Ar);
 
 	/**
 	 * 	Method to clean entity descriptions i.e. removing invalid references (like unsaved linked edges of an edge because the neighbor topological face is not saved)
 	 */
-	void CleanArchiveEntities();
+	CADKERNEL_API void CleanArchiveEntities();
 
 	/**
 	 * Delete all the entities of the session
 	 */
-	void Empty();
+	CADKERNEL_API void Empty();
 
 	/**
 	 * All Entities are saved in the session map that allows to retrieve them according to their Id
@@ -258,9 +258,9 @@ public:
 		}
 	}
 
-	uint32 SpawnEntityIdents(const TArray<TSharedPtr<FEntity>>& SelectedEntities, bool bForceSpawning = false);
-	uint32 SpawnEntityIdents(const TArray<FEntity*>& SelectedEntities, bool bForceSpawning = false);
-	uint32 SpawnEntityIdent(FEntity& SelectedEntity, bool bForceSpawning = false);
+	CADKERNEL_API uint32 SpawnEntityIdents(const TArray<TSharedPtr<FEntity>>& SelectedEntities, bool bForceSpawning = false);
+	CADKERNEL_API uint32 SpawnEntityIdents(const TArray<FEntity*>& SelectedEntities, bool bForceSpawning = false);
+	CADKERNEL_API uint32 SpawnEntityIdent(FEntity& SelectedEntity, bool bForceSpawning = false);
 
 protected:
 	/**
@@ -276,7 +276,7 @@ protected:
 	}
 
 private:
-	FIdent CreateId();
+	CADKERNEL_API FIdent CreateId();
 
 	// =========================================================================================================================================================================================================
 	// =========================================================================================================================================================================================================
@@ -292,24 +292,24 @@ private:
 
 public:
 
-	TSharedPtr<FEntity> GetEntity(FIdent id) const;
-	void GetEntities(const TArray<FIdent>& ids, TArray<TSharedPtr<FEntity>>& Entities) const;
-	void GetEntities(const TArray<FIdent>& ids, TArray<FEntity*>& Entities) const;
-	void GetTopologicalEntities(const TArray<FIdent>& ids, TArray<FTopologicalEntity*>& Entities) const;
-	void GetTopologicalShapeEntities(const TArray<FIdent>& ids, TArray<FTopologicalShapeEntity*>& Entities) const;
+	CADKERNEL_API TSharedPtr<FEntity> GetEntity(FIdent id) const;
+	CADKERNEL_API void GetEntities(const TArray<FIdent>& ids, TArray<TSharedPtr<FEntity>>& Entities) const;
+	CADKERNEL_API void GetEntities(const TArray<FIdent>& ids, TArray<FEntity*>& Entities) const;
+	CADKERNEL_API void GetTopologicalEntities(const TArray<FIdent>& ids, TArray<FTopologicalEntity*>& Entities) const;
+	CADKERNEL_API void GetTopologicalShapeEntities(const TArray<FIdent>& ids, TArray<FTopologicalShapeEntity*>& Entities) const;
 
-	void GetEntitiesOfType(EEntity Type, TArray<TSharedPtr<FEntity>>& OutEntities) const;
-	void GetEntitiesOfTypes(const TSet<EEntity>& Types, TArray<TSharedPtr<FEntity>>& OutEntities) const;
+	CADKERNEL_API void GetEntitiesOfType(EEntity Type, TArray<TSharedPtr<FEntity>>& OutEntities) const;
+	CADKERNEL_API void GetEntitiesOfTypes(const TSet<EEntity>& Types, TArray<TSharedPtr<FEntity>>& OutEntities) const;
 
-	void ExpandSelection(TSharedPtr<FEntity> Entities, const TSet<EEntity>& Filter, TSet<TSharedPtr<FEntity>>& OutSelection) const;
-	void ExpandSelection(const TArray<TSharedPtr<FEntity>>& Entities, const TSet<EEntity>& Filter, TSet<TSharedPtr<FEntity>>& OutSelection) const;
-	void ExpandSelection(const TArray<TSharedPtr<FEntity>>& Entities, const TSet<EEntity>& Filter, TArray<TSharedPtr<FEntity>>& OutSelection) const;
+	CADKERNEL_API void ExpandSelection(TSharedPtr<FEntity> Entities, const TSet<EEntity>& Filter, TSet<TSharedPtr<FEntity>>& OutSelection) const;
+	CADKERNEL_API void ExpandSelection(const TArray<TSharedPtr<FEntity>>& Entities, const TSet<EEntity>& Filter, TSet<TSharedPtr<FEntity>>& OutSelection) const;
+	CADKERNEL_API void ExpandSelection(const TArray<TSharedPtr<FEntity>>& Entities, const TSet<EEntity>& Filter, TArray<TSharedPtr<FEntity>>& OutSelection) const;
 
-	void TopologicalEntitiesSelection(const TArray<TSharedPtr<FEntity>>& Entities, TArray<TSharedPtr<FTopologicalEntity>>& OutTopoEntities, bool bFindSurfaces, bool bFindEdges, bool bFindVertices) const;
-	void CadEntitiesSelection(const TArray<TSharedPtr<FEntity>>& Entities, TArray<TSharedPtr<FEntity>>& OutCadEntities) const;
-	void MeshEntitiesSelection(const TArray<TSharedPtr<FEntity>>& Entities, TArray<TSharedPtr<FEntity>>& OutMeshEntities) const;
+	CADKERNEL_API void TopologicalEntitiesSelection(const TArray<TSharedPtr<FEntity>>& Entities, TArray<TSharedPtr<FTopologicalEntity>>& OutTopoEntities, bool bFindSurfaces, bool bFindEdges, bool bFindVertices) const;
+	CADKERNEL_API void CadEntitiesSelection(const TArray<TSharedPtr<FEntity>>& Entities, TArray<TSharedPtr<FEntity>>& OutCadEntities) const;
+	CADKERNEL_API void MeshEntitiesSelection(const TArray<TSharedPtr<FEntity>>& Entities, TArray<TSharedPtr<FEntity>>& OutMeshEntities) const;
 
-	TSharedPtr<FEntity> GetFirstEntityOfType(EEntity Type) const;
+	CADKERNEL_API TSharedPtr<FEntity> GetFirstEntityOfType(EEntity Type) const;
 };
 
 } // namespace UE::CADKernel

@@ -37,7 +37,7 @@ struct FCostToFace
 constexpr double ConstMinCurvature = 0.001;
 
 
-class CADKERNEL_API FParametricMesher
+class FParametricMesher
 {
 protected:
 
@@ -54,7 +54,7 @@ protected:
 
 public:
 
-	FParametricMesher(FModelMesh& InMeshModel, double GeometricTolerance, bool bActivateThinZoneMeshing);
+	CADKERNEL_API FParametricMesher(FModelMesh& InMeshModel, double GeometricTolerance, bool bActivateThinZoneMeshing);
 
 	const FModelMesh& GetMeshModel() const
 	{
@@ -66,7 +66,7 @@ public:
 		return MeshModel;
 	}
 
-	void MeshEntities(TArray<FTopologicalShapeEntity*>& InEntities);
+	CADKERNEL_API void MeshEntities(TArray<FTopologicalShapeEntity*>& InEntities);
 
 	void MeshEntity(FTopologicalShapeEntity& InEntity)
 	{
@@ -75,7 +75,7 @@ public:
 		MeshEntities(Entities);
 	}
 
-	void Mesh(FTopologicalFace& Face);
+	CADKERNEL_API void Mesh(FTopologicalFace& Face);
 	//void Mesh(FTopologicalEdge& InEdge, const FTopologicalFace& CarrierFace, bool bFinalMeshing = true);
 	//void Mesh(FTopologicalVertex& Vertex);
 
@@ -96,17 +96,17 @@ protected:
 	/**
 	 * ApplyFaceCriteria, ComputeSurfaceSideProperties
 	 */
-	void PreMeshingTasks();
-	void MeshEntities();
+	CADKERNEL_API void PreMeshingTasks();
+	CADKERNEL_API void MeshEntities();
 
 
-	void IsolateQuadFace(TArray<ParametricMesherTool::FCostToFace>& QuadSurfaces, TArray<FTopologicalFace*>& OtherSurfaces) const;
+	CADKERNEL_API void IsolateQuadFace(TArray<ParametricMesherTool::FCostToFace>& QuadSurfaces, TArray<FTopologicalFace*>& OtherSurfaces) const;
 
-	void LinkQuadSurfaceForMesh(TArray<ParametricMesherTool::FCostToFace>& QuadTrimmedSurfaceSet, TArray<TArray<FTopologicalFace*>>& OutStrips);
-	void MeshSurfaceByFront(TArray<ParametricMesherTool::FCostToFace>& QuadTrimmedSurfaceSet);
+	CADKERNEL_API void LinkQuadSurfaceForMesh(TArray<ParametricMesherTool::FCostToFace>& QuadTrimmedSurfaceSet, TArray<TArray<FTopologicalFace*>>& OutStrips);
+	CADKERNEL_API void MeshSurfaceByFront(TArray<ParametricMesherTool::FCostToFace>& QuadTrimmedSurfaceSet);
 
-	void ApplyEdgeCriteria(FTopologicalEdge& Edge);
-	static void ApplyFaceCriteria(FTopologicalFace& Face, const TArray<TSharedPtr<FCriterion>>& Criteria, const double, bool);
+	CADKERNEL_API void ApplyEdgeCriteria(FTopologicalEdge& Edge);
+	static CADKERNEL_API void ApplyFaceCriteria(FTopologicalFace& Face, const TArray<TSharedPtr<FCriterion>>& Criteria, const double, bool);
 };
 
 } // namespace UE::CADKernel

@@ -7,7 +7,7 @@
 namespace UE::CADKernel
 {
 template <typename KeyType>
-class CADKERNEL_API TOrientedEntity
+class TOrientedEntity
 {
 public:
 	TSharedPtr<KeyType> Entity;

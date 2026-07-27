@@ -11,7 +11,7 @@ class FInfoEntity;
 class FSurface;
 
 template<class PointType, class PointCurveType>
-class CADKERNEL_API TPolylineCurve : public FCurve, public TPolyline<PointType>
+class TPolylineCurve : public FCurve, public TPolyline<PointType>
 {
 	friend class FEntity;
 	friend class FPolylineTools;
@@ -141,7 +141,7 @@ public:
 	}
 };
 
-class CADKERNEL_API FPolylineCurve : public TPolylineCurve<FVector, FCurvePoint>
+class FPolylineCurve : public TPolylineCurve<FVector, FCurvePoint>
 {
 	friend class FEntity;
 
@@ -176,12 +176,12 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity& Info) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity& Info) const override;
 #endif
 
 };
 
-class CADKERNEL_API FPolyline2DCurve : public TPolylineCurve<FVector2d, FCurvePoint2D>
+class FPolyline2DCurve : public TPolylineCurve<FVector2d, FCurvePoint2D>
 {
 	friend class FEntity;
 
@@ -226,7 +226,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity& Info) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity& Info) const override;
 #endif
 
 };

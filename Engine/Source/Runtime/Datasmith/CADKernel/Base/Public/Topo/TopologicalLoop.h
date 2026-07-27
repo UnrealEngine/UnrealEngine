@@ -17,7 +17,7 @@ class FDatabase;
 class FTopologicalFace;
 class FTopologicalVertex;
 
-class CADKERNEL_API FOrientedEdge : public TOrientedEntity<FTopologicalEdge>
+class FOrientedEdge : public TOrientedEntity<FTopologicalEdge>
 {
 public:
 	FOrientedEdge(TSharedPtr<FTopologicalEdge>& InEntity, EOrientation InDirection)
@@ -56,7 +56,7 @@ public:
 	}
 };
 
-class CADKERNEL_API FTopologicalLoop : public FTopologicalEntity
+class FTopologicalLoop : public FTopologicalEntity
 {
 	friend class FEntity;
 	friend class FTopologicalFace;
@@ -72,7 +72,7 @@ protected:
 	FTopologicalFace* Face;
 	bool bIsExternal;
 
-	FTopologicalLoop(const TArray<TSharedPtr<FTopologicalEdge>>& Edges, const TArray<EOrientation>& EdgeDirections, const bool bIsEternalLoop);
+	CADKERNEL_API FTopologicalLoop(const TArray<TSharedPtr<FTopologicalEdge>>& Edges, const TArray<EOrientation>& EdgeDirections, const bool bIsEternalLoop);
 
 	FTopologicalLoop() = default;
 
@@ -105,9 +105,9 @@ public:
 		FTopologicalEntity::Empty();
 	}
 
-	static TSharedPtr<FTopologicalLoop> Make(const TArray<TSharedPtr<FTopologicalEdge>>& EdgeList, const TArray<EOrientation>& EdgeDirections, const bool bIsExternalLoop, const double GeometricTolerance);
+	static CADKERNEL_API TSharedPtr<FTopologicalLoop> Make(const TArray<TSharedPtr<FTopologicalEdge>>& EdgeList, const TArray<EOrientation>& EdgeDirections, const bool bIsExternalLoop, const double GeometricTolerance);
 
-	void DeleteLoopEdges();
+	CADKERNEL_API void DeleteLoopEdges();
 
 	virtual void Serialize(FCADKernelArchive& Ar) override
 	{
@@ -134,7 +134,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual EEntity GetEntityType() const override
@@ -142,7 +142,7 @@ public:
 		return EEntity::TopologicalLoop;
 	}
 
-	double Length() const;
+	CADKERNEL_API double Length() const;
 	
 	const int32 EdgeCount() const
 	{
@@ -211,24 +211,24 @@ public:
 	/*
 	 * @return false if the orientation is doubtful
 	 */
-	bool Orient();
-	void SwapOrientation();
+	CADKERNEL_API bool Orient();
+	CADKERNEL_API void SwapOrientation();
 
-	void ReplaceEdge(TSharedPtr<FTopologicalEdge>& OldEdge, TSharedPtr<FTopologicalEdge>& NewEdge);
-	void ReplaceEdge(TSharedPtr<FTopologicalEdge>& Edge, TArray<TSharedPtr<FTopologicalEdge>>& NewEdges);
-	void ReplaceEdges(TArray<FOrientedEdge>& Candidates, TSharedPtr<FTopologicalEdge>& NewEdge);
+	CADKERNEL_API void ReplaceEdge(TSharedPtr<FTopologicalEdge>& OldEdge, TSharedPtr<FTopologicalEdge>& NewEdge);
+	CADKERNEL_API void ReplaceEdge(TSharedPtr<FTopologicalEdge>& Edge, TArray<TSharedPtr<FTopologicalEdge>>& NewEdges);
+	CADKERNEL_API void ReplaceEdges(TArray<FOrientedEdge>& Candidates, TSharedPtr<FTopologicalEdge>& NewEdge);
 
 	/**
 	 * The Edge is split in two edges : Edge + NewEdge
 	 * @param bNewEdgeIsFirst == true => StartVertex Connected to Edge, EndVertexConnected to NewEdge
 	 * According to the direction of Edge, if bNewEdgeIsFirst == true, NewEdge is added in the loop after (EOrientation::Front) or before (EOrientation::Back)
 	 */
-	void SplitEdge(FTopologicalEdge& Edge, TSharedPtr<FTopologicalEdge> NewEdge, bool bNewEdgeIsFirst);
+	CADKERNEL_API void SplitEdge(FTopologicalEdge& Edge, TSharedPtr<FTopologicalEdge> NewEdge, bool bNewEdgeIsFirst);
 
-	void RemoveEdge(TSharedPtr<FTopologicalEdge>& Edge);
+	CADKERNEL_API void RemoveEdge(TSharedPtr<FTopologicalEdge>& Edge);
 	//void ReplaceEdgesWithMergedEdge(TArray<TSharedPtr<FTopologicalEdge>>& OldEdges, TSharedPtr<FTopologicalVertex>& MiddleVertex, TSharedPtr<FTopologicalEdge>& NewEdge);
 
-	EOrientation GetDirection(TSharedPtr<FTopologicalEdge>& Edge, bool bAllowLinkedEdge = false) const;
+	CADKERNEL_API EOrientation GetDirection(TSharedPtr<FTopologicalEdge>& Edge, bool bAllowLinkedEdge = false) const;
 
 	EOrientation GetDirection(int32 Index) const
 	{
@@ -252,7 +252,7 @@ public:
 		return -1;
 	}
 
-	void Get2DSampling(TArray<FVector2d>& LoopSampling) const;
+	CADKERNEL_API void Get2DSampling(TArray<FVector2d>& LoopSampling) const;
 
 	/**
 	 * The idea is to remove degenerated edges of the loop i.e. where the surface is degenerated
@@ -261,20 +261,20 @@ public:
 	 * - so where the sampling could be in self-intersecting
 	 * @return false if the loop is degenerated
 	 */
-	bool Get2DSamplingWithoutDegeneratedEdges(TArray<FVector2d>& LoopSampling) const;
+	CADKERNEL_API bool Get2DSamplingWithoutDegeneratedEdges(TArray<FVector2d>& LoopSampling) const;
 
-	void FindSurfaceCorners(TArray<TSharedPtr<FTopologicalVertex>>& OutCorners, TArray<int32>& OutStartSideIndex) const;
-	void FindBreaks(TArray<TSharedPtr<FTopologicalVertex>>& Ruptures, TArray<int32>& OutStartSideIndex, TArray<double>& RuptureValues) const;
+	CADKERNEL_API void FindSurfaceCorners(TArray<TSharedPtr<FTopologicalVertex>>& OutCorners, TArray<int32>& OutStartSideIndex) const;
+	CADKERNEL_API void FindBreaks(TArray<TSharedPtr<FTopologicalVertex>>& Ruptures, TArray<int32>& OutStartSideIndex, TArray<double>& RuptureValues) const;
 
-	void ComputeBoundaryProperties(const TArray<int32>& StartSideIndex, TArray<FEdge2DProperties>& OutSideProperties) const;
+	CADKERNEL_API void ComputeBoundaryProperties(const TArray<int32>& StartSideIndex, TArray<FEdge2DProperties>& OutSideProperties) const;
 
-	void EnsureLogicalClosing(const double GeometricTolerance);
+	CADKERNEL_API void EnsureLogicalClosing(const double GeometricTolerance);
 
-	void CheckEdgesOrientation();
-	void CheckLoopWithTwoEdgesOrientation();
-	void RemoveDegeneratedEdges();
+	CADKERNEL_API void CheckEdgesOrientation();
+	CADKERNEL_API void CheckLoopWithTwoEdgesOrientation();
+	CADKERNEL_API void RemoveDegeneratedEdges();
 
-	bool IsInside(const FTopologicalLoop& Other) const;
+	CADKERNEL_API bool IsInside(const FTopologicalLoop& Other) const;
 
 };
 

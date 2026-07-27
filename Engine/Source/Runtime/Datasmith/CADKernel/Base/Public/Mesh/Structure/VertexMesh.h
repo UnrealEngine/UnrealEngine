@@ -7,7 +7,7 @@ namespace UE::CADKernel
 {
 class FModelMesh;
 
-class CADKERNEL_API FVertexMesh : public FMesh
+class FVertexMesh : public FMesh
 {
 protected:
 

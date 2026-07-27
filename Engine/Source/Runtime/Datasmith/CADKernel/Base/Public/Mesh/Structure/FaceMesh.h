@@ -12,7 +12,7 @@ class FTopologicalFace;
 /**
  * Define the mesh of a topological face. This mesh is an array of triangle
  */
-class CADKERNEL_API FFaceMesh : public FMesh
+class FFaceMesh : public FMesh
 {
 public:
 
@@ -55,9 +55,9 @@ public:
 		TrianglesVerticesIndex.Add(IndexC);
 	}
 
-	void InverseOrientation();
+	CADKERNEL_API void InverseOrientation();
 
-	void GetNodeIdToCoordinates(TMap<int32, const FVector*>& NodeIdToCoordinates) const;
+	CADKERNEL_API void GetNodeIdToCoordinates(TMap<int32, const FVector*>& NodeIdToCoordinates) const;
 
 };
 }

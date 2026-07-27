@@ -75,7 +75,7 @@ namespace UE::CADKernel
 	public:
 		static CADKERNELENGINE_API const TCHAR* GetVersion();
 		static bool CADKERNELENGINE_API Initialize();
-		static bool CADKERNELENGINE_API IsInitialized() { return bIsInitialized; }
+		static bool IsInitialized() { return bIsInitialized; }
 
 
 #ifdef WITH_HOOPS
@@ -168,7 +168,7 @@ namespace UE::CADKernel
 		 ** @param StitchingTolerance: Optional stitching tolerance in mm
 		 */
 		static CADKERNELENGINE_API bool Save(const TArray<A3DRiRepresentationItem*>& Representations, const FString& FilePath, const FString& Attributes = FString());
-		static CADKERNELENGINE_API bool Save(A3DRiRepresentationItem* Representation, const FString& FilePath, const FString& Attributes = FString())
+		static bool Save(A3DRiRepresentationItem* Representation, const FString& FilePath, const FString& Attributes = FString())
 		{
 			return Save(TArray<A3DRiRepresentationItem*>( &Representation, 1 ), FilePath, Attributes);
 		}

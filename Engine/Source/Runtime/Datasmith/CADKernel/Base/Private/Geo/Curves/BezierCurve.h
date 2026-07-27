@@ -7,7 +7,7 @@
 namespace UE::CADKernel
 {
 
-class CADKERNEL_API FBezierCurve : public FCurve
+class FBezierCurve : public FCurve
 {
 	friend class FEntity;
 
@@ -35,13 +35,13 @@ protected:
 		}
 	}
 
-	FBezierCurve(const FNurbsCurveData& NurbsCurveData);
+	CADKERNEL_API FBezierCurve(const FNurbsCurveData& NurbsCurveData);
 
 	FBezierCurve() = default;
 
 public:
 
-	static bool IsBezier(const FNurbsCurveData& NurbsCurveData);
+	static CADKERNEL_API bool IsBezier(const FNurbsCurveData& NurbsCurveData);
 
 	virtual void Serialize(FCADKernelArchive& Ar) override
 	{
@@ -56,7 +56,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	virtual ECurve GetCurveType() const override
@@ -74,10 +74,10 @@ public:
 		return Poles;
 	}
 
-	virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
-	virtual void Offset(const FVector& OffsetDirection) override;
+	CADKERNEL_API virtual TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH& InMatrix) const override;
+	CADKERNEL_API virtual void Offset(const FVector& OffsetDirection) override;
 
-	virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
+	CADKERNEL_API virtual void EvaluatePoint(double Coordinate, FCurvePoint& OutPoint, int32 DerivativeOrder = 0) const override;
 	virtual void Evaluate2DPoint(double Coordinate, FCurvePoint2D& OutPoint, int32 DerivativeOrder = 0) const override
 	{
 		FCurvePoint CurvePoint;
@@ -98,7 +98,7 @@ public:
 		}
 	}
 
-	virtual void ExtendTo(const FVector& Point) override;
+	CADKERNEL_API virtual void ExtendTo(const FVector& Point) override;
 
 
 };

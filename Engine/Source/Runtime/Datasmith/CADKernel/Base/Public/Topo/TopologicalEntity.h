@@ -12,7 +12,7 @@ class FModelMesh;
 class FTopologicalFace;
 class FTopologyReport;
 
-class CADKERNEL_API FTopologicalEntity : public FEntity
+class FTopologicalEntity : public FEntity
 {
 	friend class FCoreTechBridge;
 
@@ -33,7 +33,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 	const bool IsApplyCriteria() const

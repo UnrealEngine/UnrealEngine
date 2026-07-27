@@ -82,7 +82,7 @@ struct FTopomakerOptions
 };
 
 
-class CADKERNEL_API FTopomaker
+class FTopomaker
 {
 
 protected:
@@ -98,9 +98,9 @@ protected:
 
 public:
 
-	FTopomaker(FSession& InSession, const FTopomakerOptions& InOptions);
-	FTopomaker(FSession& InSession, const TArray<TSharedPtr<FShell>>& Shells, const FTopomakerOptions& InOptions);
-	FTopomaker(FSession& InSession, const TArray<TSharedPtr<FTopologicalFace>>& Faces, const FTopomakerOptions& InOptions);
+	CADKERNEL_API FTopomaker(FSession& InSession, const FTopomakerOptions& InOptions);
+	CADKERNEL_API FTopomaker(FSession& InSession, const TArray<TSharedPtr<FShell>>& Shells, const FTopomakerOptions& InOptions);
+	CADKERNEL_API FTopomaker(FSession& InSession, const TArray<TSharedPtr<FTopologicalFace>>& Faces, const FTopomakerOptions& InOptions);
 
 	void SetTolerance(const FTopomakerOptions Options)
 	{
@@ -124,32 +124,32 @@ public:
 		ThinFaceWidth = Tolerance * ForceJoinFactor * 0.5;
 	}
 
-	void Sew();
+	CADKERNEL_API void Sew();
 
 	/**
 	 * Split into connected shell and put each shell into the appropriate body
 	 */
-	void SplitIntoConnectedShells();
+	CADKERNEL_API void SplitIntoConnectedShells();
 
-	void OrientShells();
+	CADKERNEL_API void OrientShells();
 
 	/**
 	 * Unlink Non-Manifold Vertex i.e. Vertex belong to tow or more shell
 	 */
-	void UnlinkNonManifoldVertex();
+	CADKERNEL_API void UnlinkNonManifoldVertex();
 
 	/**
 	 * Mandatory: UnlinkNonManifoldVertex has to be call before
 	 */
-	void UnlinkFromOther();
+	CADKERNEL_API void UnlinkFromOther();
 
-	void RemoveThinFaces();
+	CADKERNEL_API void RemoveThinFaces();
 
 	/**
 	 * Mandatory: 
 	 * UnlinkNonManifoldVertex has to be call after
 	 */
-	void DeleteNonmanifoldLink();
+	CADKERNEL_API void DeleteNonmanifoldLink();
 
 #ifdef CADKERNEL_DEV
 	void PrintSewReport()

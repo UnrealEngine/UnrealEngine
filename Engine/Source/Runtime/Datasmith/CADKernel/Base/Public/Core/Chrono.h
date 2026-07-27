@@ -28,7 +28,7 @@ typedef uint64 FTimePoint;
 typedef uint64 FDuration;
 #endif
 
-class CADKERNEL_API FChrono
+class FChrono
 {
 	ETimeUnit DefaultUnit = ETimeUnit::NanoSeconds;
 public:
@@ -69,7 +69,7 @@ public:
 #endif
 	}
 
-	static void PrintClockElapse(EVerboseLevel Level, const TCHAR* Indent, const TCHAR* Process, FDuration Duration, ETimeUnit Unit = ETimeUnit::MicroSeconds);
+	static CADKERNEL_API void PrintClockElapse(EVerboseLevel Level, const TCHAR* Indent, const TCHAR* Process, FDuration Duration, ETimeUnit Unit = ETimeUnit::MicroSeconds);
 };
 }
 #endif

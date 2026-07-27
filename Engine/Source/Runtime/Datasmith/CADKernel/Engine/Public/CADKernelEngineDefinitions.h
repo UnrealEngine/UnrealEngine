@@ -31,8 +31,8 @@ enum ECADKernelTessellator : uint8
 	TechSoft,
 };
 
-USTRUCT(BlueprintType)
-struct CADKERNELENGINE_API FCADKernelModelParameters
+USTRUCT(BlueprintType, MinimalAPI)
+struct FCADKernelModelParameters
 {
 	GENERATED_BODY()
 
@@ -50,8 +50,8 @@ struct CADKERNELENGINE_API FCADKernelModelParameters
 	FString ToJson() const { return {}; }
 };
 
-USTRUCT(BlueprintType)
-struct CADKERNELENGINE_API FCADKernelMeshParameters
+USTRUCT(BlueprintType, MinimalAPI)
+struct FCADKernelMeshParameters
 {
 	GENERATED_BODY()
 
@@ -74,8 +74,8 @@ struct CADKERNELENGINE_API FCADKernelMeshParameters
 	FString ToJson() const { return {}; }
 };
 
-USTRUCT(BlueprintType)
-struct CADKERNELENGINE_API FCADKernelTessellationSettings
+USTRUCT(BlueprintType, MinimalAPI)
+struct FCADKernelTessellationSettings
 {
 	GENERATED_BODY()
 
@@ -180,7 +180,7 @@ public:
 	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
 	bool bWithTechSoft = bWithHoops;
 
-	static bool bWithHoops;
+	static CADKERNELENGINE_API bool bWithHoops;
 
 	bool operator == (const FCADKernelTessellationSettings& Other) const
 	{
@@ -221,8 +221,8 @@ enum class ECADKernelRetessellationRule : uint8
 	SkipDeletedFaces,
 };
 
-USTRUCT(BlueprintType)
-struct CADKERNELENGINE_API FCADKernelRetessellationSettings : public FCADKernelTessellationSettings
+USTRUCT(BlueprintType, MinimalAPI)
+struct FCADKernelRetessellationSettings : public FCADKernelTessellationSettings
 {
 	GENERATED_BODY()
 
@@ -272,7 +272,7 @@ namespace UE::CADKernel
 	struct FTessellationContext : public FMeshExtractionContext
 	{
 		FCADKernelTessellationSettings TessellationSettings;
-		CADKERNELENGINE_API FTessellationContext() {};
+		FTessellationContext() {};
 		CADKERNELENGINE_API FTessellationContext(const FCADKernelModelParameters& ModelParams, const FCADKernelMeshParameters& MeshParams, const FCADKernelRetessellationSettings& Settings);
 	};
 }

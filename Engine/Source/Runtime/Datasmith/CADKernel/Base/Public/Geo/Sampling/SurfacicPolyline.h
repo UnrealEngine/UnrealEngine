@@ -25,7 +25,7 @@ class FEntityGeom;
 class FInfoEntity;
 class FSurface;
 
-class CADKERNEL_API FSurfacicPolyline
+class FSurfacicPolyline
 {
 
 public:
@@ -41,11 +41,11 @@ public:
 	bool bWithNormals;
 	bool bWithTangent;
 
-	FSurfacicPolyline(TSharedRef<FSurface> InCarrierSurface, TSharedRef<FCurve> InCurve2D);
+	CADKERNEL_API FSurfacicPolyline(TSharedRef<FSurface> InCarrierSurface, TSharedRef<FCurve> InCurve2D);
 
-	FSurfacicPolyline(TSharedRef<FSurface> InCarrierSurface, TSharedRef<FCurve> InCurve2D, const double Tolerance);
+	CADKERNEL_API FSurfacicPolyline(TSharedRef<FSurface> InCarrierSurface, TSharedRef<FCurve> InCurve2D, const double Tolerance);
 
-	FSurfacicPolyline(TSharedRef<FSurface> InCarrierSurface, TSharedRef<FCurve> InCurve2D, const double ChordTolerance, const double ParamTolerance, bool bInWithNormals/* = false*/, bool bWithTangent/* = false*/);
+	CADKERNEL_API FSurfacicPolyline(TSharedRef<FSurface> InCarrierSurface, TSharedRef<FCurve> InCurve2D, const double ChordTolerance, const double ParamTolerance, bool bInWithNormals/* = false*/, bool bWithTangent/* = false*/);
 
 	FSurfacicPolyline(bool bInWithNormals = false, bool bInWithTangent = false)
 		: bWithNormals(bInWithNormals)
@@ -64,13 +64,13 @@ public:
 		Ar << bWithTangent;
 	}
 
-	FInfoEntity& GetInfo(FInfoEntity&) const;
+	CADKERNEL_API FInfoEntity& GetInfo(FInfoEntity&) const;
 
-	TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH&) const;
+	CADKERNEL_API TSharedPtr<FEntityGeom> ApplyMatrix(const FMatrixH&) const;
 
-	void CheckIfDegenerated(const double Tolerance3D, const FSurfacicTolerance& Tolerances2D, const FLinearBoundary& Boudary, bool& bDegeneration2D, bool& bDegeneration3D, double& Length3D) const;
+	CADKERNEL_API void CheckIfDegenerated(const double Tolerance3D, const FSurfacicTolerance& Tolerances2D, const FLinearBoundary& Boudary, bool& bDegeneration2D, bool& bDegeneration3D, double& Length3D) const;
 
-	void GetExtremities(const FLinearBoundary& InBoundary, const double Tolerance3D, const FSurfacicTolerance& Tolerances2D, FSurfacicCurveExtremities& Extremities) const;
+	CADKERNEL_API void GetExtremities(const FLinearBoundary& InBoundary, const double Tolerance3D, const FSurfacicTolerance& Tolerances2D, FSurfacicCurveExtremities& Extremities) const;
 
 	FVector Approximate3DPoint(double InCoordinate) const
 	{
@@ -267,7 +267,7 @@ public:
 	/**
 	 * The main idea of this algorithm is to process starting for the beginning of the curve to the end of the curve.
 	 */
-	void ComputeIntersectionsWithIsos(const FLinearBoundary& InBoundary, const TArray<double>& InIsoCoordinates, const EIso InTypeIso, const FSurfacicTolerance& ToleranceIso, TArray<double>& OutIntersection) const;
+	CADKERNEL_API void ComputeIntersectionsWithIsos(const FLinearBoundary& InBoundary, const TArray<double>& InIsoCoordinates, const EIso InTypeIso, const FSurfacicTolerance& ToleranceIso, TArray<double>& OutIntersection) const;
 
 	const TArray<double>& GetCoordinates() const
 	{

@@ -52,16 +52,16 @@ class FInfoEntity;
 class FSession;
 class FSystem;
 
-class CADKERNEL_API FEntity : public TSharedFromThis<FEntity>, public FHaveStates
+class FEntity : public TSharedFromThis<FEntity>, public FHaveStates
 {
 	friend class FDatabase;
 
 protected:
-	static const TCHAR* TypesNames[];
+	static CADKERNEL_API const TCHAR* TypesNames[];
 	FIdent Id = 0;
 
 public:
-	virtual ~FEntity();
+	CADKERNEL_API virtual ~FEntity();
 
 	virtual void Delete()
 	{
@@ -101,9 +101,9 @@ public:
 	 * If the Entity is not yet deserialized, the TSharedPtr is add to a waiting list to be set as soon as the associated Entity is deserialized
 	 * See FDatabase for more details
 	 */
-	static void SerializeIdent(FCADKernelArchive& Ar, TSharedPtr<FEntity>& Entity, bool bSaveSelection = true);
-	static void SerializeIdent(FCADKernelArchive& Ar, TWeakPtr<FEntity>& Entity, bool bSaveSelection = true);
-	static void SerializeIdent(FCADKernelArchive& Ar, FEntity** Entity, bool bSaveSelection = true);
+	static CADKERNEL_API void SerializeIdent(FCADKernelArchive& Ar, TSharedPtr<FEntity>& Entity, bool bSaveSelection = true);
+	static CADKERNEL_API void SerializeIdent(FCADKernelArchive& Ar, TWeakPtr<FEntity>& Entity, bool bSaveSelection = true);
+	static CADKERNEL_API void SerializeIdent(FCADKernelArchive& Ar, FEntity** Entity, bool bSaveSelection = true);
 
 	template<typename EntityType>
 	static void SerializeIdent(FCADKernelArchive& Ar, EntityType** Entity, bool bSaveSelection = true)
@@ -126,10 +126,10 @@ public:
 	/**
 	 * SerializeIdent of each TSharedPtr<FEntity> of the array
 	 */
-	static void SerializeIdents(FCADKernelArchive& Ar, TArray<FEntity*>& Array, bool bSaveSelection = true);
-	static void SerializeIdents(FCADKernelArchive& Ar, TArray<TWeakPtr<FEntity>>& Array, bool bSaveSelection = true);
-	static void SerializeIdents(FCADKernelArchive& Ar, TArray<TSharedPtr<FEntity>>& Array, bool bSaveSelection = true);
-	static void SerializeIdents(FCADKernelArchive& Ar, TArray<TOrientedEntity<FEntity>>& Array);
+	static CADKERNEL_API void SerializeIdents(FCADKernelArchive& Ar, TArray<FEntity*>& Array, bool bSaveSelection = true);
+	static CADKERNEL_API void SerializeIdents(FCADKernelArchive& Ar, TArray<TWeakPtr<FEntity>>& Array, bool bSaveSelection = true);
+	static CADKERNEL_API void SerializeIdents(FCADKernelArchive& Ar, TArray<TSharedPtr<FEntity>>& Array, bool bSaveSelection = true);
+	static CADKERNEL_API void SerializeIdents(FCADKernelArchive& Ar, TArray<TOrientedEntity<FEntity>>& Array);
 
 	template<typename EntityType>
 	static void SerializeIdents(FCADKernelArchive& Ar, TArray<EntityType*>& Array, bool bSaveSelection = true)
@@ -247,9 +247,9 @@ public:
 	/**
 	 * Deserialize the next entity in the archive.
 	 */
-	static TSharedPtr<FEntity> Deserialize(FCADKernelArchive& Ar);
+	static CADKERNEL_API TSharedPtr<FEntity> Deserialize(FCADKernelArchive& Ar);
 
-	static const TCHAR* GetTypeName(EEntity Type);
+	static CADKERNEL_API const TCHAR* GetTypeName(EEntity Type);
 
 	virtual EEntity GetEntityType() const = 0;
 
@@ -279,9 +279,9 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	void InfoEntity() const;
-	virtual FInfoEntity& GetInfo(FInfoEntity& EntityInfo) const;
-	static void AddEntityInDatabase(TSharedRef<FEntity> Entity);
+	CADKERNEL_API void InfoEntity() const;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity& EntityInfo) const;
+	static CADKERNEL_API void AddEntityInDatabase(TSharedRef<FEntity> Entity);
 #endif
 
 	virtual void SpawnIdent(FDatabase& Database)
@@ -299,7 +299,7 @@ public:
 
 protected:
 
-	bool SetId(FDatabase& Database);
+	CADKERNEL_API bool SetId(FDatabase& Database);
 };
 }
 

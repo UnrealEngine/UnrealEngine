@@ -17,7 +17,7 @@ class FMesh;
 class FSession;
 class FVertexMesh;
 
-class CADKERNEL_API FModelMesh : public FEntityGeom
+class FModelMesh : public FEntityGeom
 {
 	friend FEntity;
 
@@ -56,7 +56,7 @@ public:
 		return LastIdUsed;
 	}
 
-	int32 GetTriangleCount() const;
+	CADKERNEL_API int32 GetTriangleCount() const;
 
 	virtual void SpawnIdent(FDatabase& Database) override
 	{
@@ -89,7 +89,7 @@ public:
 		return Criteria;
 	}
 
-	void AddCriterion(TSharedPtr<FCriterion>& Criterion);
+	CADKERNEL_API void AddCriterion(TSharedPtr<FCriterion>& Criterion);
 
 	double GetGeometricTolerance() const
 	{
@@ -144,12 +144,12 @@ public:
 	//const int32 GetIndexOfEdgeFromId(const int32 Id) const;
 	//const int32 GetIndexOfSurfaceFromId(const int32 Id) const;
 
-	const FVertexMesh* GetMeshOfVertexNodeId(const int32 Id) const;
+	CADKERNEL_API const FVertexMesh* GetMeshOfVertexNodeId(const int32 Id) const;
 
-	void GetNodeCoordinates(TArray<FVector>& NodeCoordinates) const;
-	void GetNodeCoordinates(TArray<FVector3f>& NodeCoordinates) const;
+	CADKERNEL_API void GetNodeCoordinates(TArray<FVector>& NodeCoordinates) const;
+	CADKERNEL_API void GetNodeCoordinates(TArray<FVector3f>& NodeCoordinates) const;
 
-	const TArray<FMesh*>& GetMeshes() const;
+	CADKERNEL_API const TArray<FMesh*>& GetMeshes() const;
 
 	const TArray<FFaceMesh*>& GetFaceMeshes() const
 	{
@@ -157,7 +157,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 };
 

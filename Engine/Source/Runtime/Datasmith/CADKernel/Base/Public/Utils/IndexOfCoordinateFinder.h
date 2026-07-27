@@ -16,7 +16,7 @@ namespace UE::CADKernel
  * @see FFinderByDichotomy to optimize the search when there is no simple rule, so a dichotomy algorithm is used.
  * This class is dedicated for a unique or mess up set of input coordinates
  */
-class CADKERNEL_API FIndexOfCoordinateFinder
+class FIndexOfCoordinateFinder
 {
 protected:
 	const TArray<double>& Coordinates;
@@ -29,7 +29,7 @@ public:
 	virtual int32 Find(const double InCoordinate) = 0;
 };
 
-class CADKERNEL_API FLinearFinder : public FIndexOfCoordinateFinder
+class FLinearFinder : public FIndexOfCoordinateFinder
 {
 	int32& Index;
 
@@ -81,7 +81,7 @@ public:
 	}
 };
 
-class CADKERNEL_API FDichotomyFinder : public FIndexOfCoordinateFinder
+class FDichotomyFinder : public FIndexOfCoordinateFinder
 {
 
 public:

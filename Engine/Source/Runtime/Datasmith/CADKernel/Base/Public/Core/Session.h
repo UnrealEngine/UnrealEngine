@@ -14,7 +14,7 @@ namespace UE::CADKernel
 class FEntity;
 class FModel;
 
-class CADKERNEL_API FSession
+class FSession
 {
 	friend FEntity;
 	friend FCADKernelArchive;
@@ -28,7 +28,7 @@ protected:
 
 public:
 #if defined(CADKERNEL_DEV) || defined(CADKERNEL_STDA)
-	static FSession Session;
+	static CADKERNEL_API FSession Session;
 #endif
 
 	FSession(double InGeometricTolerance)
@@ -38,7 +38,7 @@ public:
 	}
 
 	FModel& GetModel() { return *GetModelAsShared(); }
-	TSharedPtr<FModel> GetModelAsShared();
+	CADKERNEL_API TSharedPtr<FModel> GetModelAsShared();
 
 	void Serialize(FCADKernelArchive& Ar)
 	{
@@ -54,7 +54,7 @@ public:
 	/**
 	 * Tolerance must not be modified as soon as a geometric entity has been build.
 	 */
-	void SetGeometricTolerance(double NewTolerance);
+	CADKERNEL_API void SetGeometricTolerance(double NewTolerance);
 
 	double GetGeometricTolerance() const
 	{
@@ -66,21 +66,21 @@ public:
 	 * Mandatory: all entity have to have a defined ID
 	 * Use SpawnEntityIdent if needed
 	 */
-	bool SaveDatabase(const TCHAR* FilePath);
+	CADKERNEL_API bool SaveDatabase(const TCHAR* FilePath);
 
 	/**
 	 * Save a selection and all the dependencies as a FAchive in a file
 	 * Mandatory: all entity have to have a defined ID
 	 * Use SpawnEntityIdent if needed
 	 */
-	void SaveDatabase(const TCHAR* FileName, const TArray<TSharedPtr<FEntity>>& Entities);
+	CADKERNEL_API void SaveDatabase(const TCHAR* FileName, const TArray<TSharedPtr<FEntity>>& Entities);
 
 	/**
 	 * Save a selection and all the dependencies as a FAchive in a file
 	 * Mandatory: all entity have to have a defined ID
 	 * Use SpawnEntityIdent if needed
 	 */
-	void SaveDatabase(const TCHAR* FileName, const TArray<FEntity*>& Entities);
+	CADKERNEL_API void SaveDatabase(const TCHAR* FileName, const TArray<FEntity*>& Entities);
 
 	/**
 	 * Save a selection and all the dependencies as a FAchive in a file
@@ -110,16 +110,16 @@ public:
 	 * Load and add a database in the current session database
 	 * Entity ID is set for all loaded entities
 	 */
-	bool LoadDatabase(const TCHAR* FilePath);
+	CADKERNEL_API bool LoadDatabase(const TCHAR* FilePath);
 
-	bool SaveDatabase(TArray<uint8>& Bytes);
-	bool LoadDatabase(const TArray<uint8>& Bytes);
+	CADKERNEL_API bool SaveDatabase(TArray<uint8>& Bytes);
+	CADKERNEL_API bool LoadDatabase(const TArray<uint8>& Bytes);
 
 	/**
 	 * Add a database defined by a RawData in the current session database
 	 * Entity ID is set for all loaded entities
 	 */
-	void AddDatabase(const TArray<uint8>& InRawData);
+	CADKERNEL_API void AddDatabase(const TArray<uint8>& InRawData);
 
 	void Clear()
 	{

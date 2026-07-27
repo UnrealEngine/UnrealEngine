@@ -10,7 +10,7 @@ class FModelMesh;
 class FTopologicalFace;
 class FTopologyReport;
 
-class CADKERNEL_API FTopologicalShapeEntity : public FTopologicalEntity
+class FTopologicalShapeEntity : public FTopologicalEntity
 {
 	friend class FBody;
 	friend class FModel;
@@ -51,7 +51,7 @@ public:
 	}
 
 	virtual void CompleteMetaData() = 0;
-	void CompleteMetaDataWithHostMetaData();
+	CADKERNEL_API void CompleteMetaDataWithHostMetaData();
 
 	virtual int32 FaceCount() const = 0;
 	virtual void GetFaces(TArray<FTopologicalFace*>& OutFaces) = 0;
@@ -165,7 +165,7 @@ public:
 	}
 
 #ifdef CADKERNEL_DEV
-	virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
+	CADKERNEL_API virtual FInfoEntity& GetInfo(FInfoEntity&) const override;
 #endif
 
 protected:

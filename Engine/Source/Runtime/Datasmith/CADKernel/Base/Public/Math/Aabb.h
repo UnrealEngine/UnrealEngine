@@ -258,7 +258,7 @@ public:
 	}
 };
 
-class CADKERNEL_API FAABB2D : public TAABB<FVector2d, 2>
+class FAABB2D : public TAABB<FVector2d, 2>
 {
 public:
 	FAABB2D()
