@@ -15,7 +15,7 @@ DEFINE_LOG_CATEGORY(LogBandwidthMeasurementTool);
 
 namespace BWMT
 {
-	static bool GEnableMeasurementTool = false;
+	static bool GEnableMeasurementTool = true;
 	static FAutoConsoleVariableRef CVarBWMTEnableMeasurementTool(
 		TEXT("net.BWMT.Enable"),
 		GEnableMeasurementTool,
@@ -225,6 +225,8 @@ void FBandwidthMeasurementTool::CreateRequestTraffic()
 	TelemetryData.FinishRequestCount.store(0);
 	TelemetryData.CompleteRequestCount.store(0);
 	TelemetryData.PostWarmupCompleteRequestCount.store(0);
+
+	UE_LOGF(LogBandwidthMeasurementTool, Log, "Bandwidth Measurement Triggered with %i requests sent to %ls", BWMT::GMaxNumHttpRequests, *BWMT::GMeasurementURL);
 
 	// Need to repeatedly send requests to fill line
 	int32 LastFailedRequest = 0;
