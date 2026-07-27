@@ -235,11 +235,11 @@ public class EOSSDK : ModuleRules
 		Type = ModuleType.External;
 
 		bool bIsMonolithic = Target.LinkType == TargetLinkType.Monolithic;
-		bool bIsMergedModulesClient = Target.bMergeModules && Target.Type == TargetType.Client;
+		bool bIsMergedModules = Target.bMergeModules && (Target.Type == TargetType.Client || Target.Type == TargetType.Server);
 		bool bIsUniqueBuildEnv = Target.BuildEnvironment == TargetBuildEnvironment.Unique;
 
 		// Don't link against the SDK if this is a monolithic build and a project binary is being provided.
-		bool bEnableLink = !((bIsMonolithic || bIsMergedModulesClient) && HasProjectBinary);
+		bool bEnableLink = !((bIsMonolithic || bIsMergedModules) && HasProjectBinary);
 
 		// Don't stage SDK binaries if we're not linking against the SDK, or if this is a unique build environment and a project binary is being provided
 		bool bEnableStage = bEnableLink && !(bIsUniqueBuildEnv && HasProjectBinary);

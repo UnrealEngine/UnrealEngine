@@ -980,13 +980,19 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		// Import-library stub .so for single-pass cross-referenced linking. Kept in an ImportLib subfolder; its
-		// filename equals the real lib's so its DT_SONAME (derived from the filename by UbaObjTool) names the real lib.
 		public static FileItem GetImportStubOutput(DirectoryReference intermediateDir, FileItem output)
 		{
-			return FileItem.GetItemByFileReference(FileReference.Combine(intermediateDir, "ImportLib", output.Name));
+			// Check if output is the exe. If so, format import stub to use lib<output>.so format to ensure correct bindings
+			// for dependants upon module load.
+			string stubName = output.HasExtension(".so") ? output.Name : GetCrossRefExeStubName(output);
+			return FileItem.GetItemByFileReference(FileReference.Combine(intermediateDir, "ImportLib", stubName));
 		}
-
+		
+		public static string GetCrossRefExeStubName(FileItem output)
+		{
+			return $"lib{output.Name}.so";
+		}
+		
 		static FileReference GetUbaObjToolHostPath()
 		{
 			if (OperatingSystem.IsWindows())
@@ -1199,6 +1205,11 @@ namespace UnrealBuildTool
 			if (LinkEnvironment.bIsBuildingDLL)
 			{
 				ResponseLines.Add($"-soname=\"{OutputFile.Location.GetFileName()}\"");
+			}
+			else if (LinkEnvironment.bIsCrossReferenced && TargetRules?.bMergeModules == true)
+			{
+				// Add executable SO name in order for merged modules to bind main exe dependents upon module load. 
+				ResponseLines.Add($"-soname=\"{GetCrossRefExeStubName(OutputFile)}\"");
 			}
 
 			// Start with the configured LibraryPaths and also add paths to any libraries that
@@ -1574,6 +1585,15 @@ namespace UnrealBuildTool
 		public override FileReference? GetMergedModulesImportLibPath(DirectoryReference intermediateDirectory, FileReference output)
 		{
 			return GetImportStubOutput(intermediateDirectory, FileItem.GetItemByFileReference(output)).Location;
+		}
+
+		public override IEnumerable<string> GetExtraLinkFileAdditionalSymbols(UEBuildBinaryType binaryType)
+		{
+			// A merged modules .so file that's dynamically loaded on demand using FUnixPlatformProcess::GetDllHandle 
+			// checks for the "ThisIsAnUnrealEngineModule" symbol (originally defined in PerModuleInline.inl). This,
+			// however, is stripped during dynamically library link due to it being unused. In this case, force
+			// add the symbol into the extra exports list.
+			return binaryType == UEBuildBinaryType.DynamicLinkLibrary ? ["ThisIsAnUnrealEngineModule"] : base.GetExtraLinkFileAdditionalSymbols(binaryType);
 		}
 	}
 }

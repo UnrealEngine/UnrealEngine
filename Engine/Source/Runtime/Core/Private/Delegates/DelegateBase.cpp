@@ -13,8 +13,15 @@ DEFINE_LOG_CATEGORY_STATIC(LogDelegates, Log, All);
 using FDelegatesRegistrationsToCallingFunctions = TMap<FDelegateHandle, FName>;
 using FMulticastRegistrationsPerModule = TMap<FName, FDelegatesRegistrationsToCallingFunctions>;
 
+static bool GMulticastDelegateTrackerDataDestroyed = false;
+
 struct FMulticastDelegateTrackerData
 {
+	~FMulticastDelegateTrackerData()
+	{
+		GMulticastDelegateTrackerDataDestroyed = true;
+	}
+
 	FMulticastRegistrationsPerModule LiveRegistrationsPerModule;
 	FTransactionallySafeCriticalSection LiveRegistrationsPerModuleLock;
 	TTransactionallySafeMpscQueue<FDelegateHandle> UnregisteredDelegates;
@@ -35,7 +42,7 @@ static FAutoConsoleVariableRef EnableDelegateLifetimeChecksCVar(
 
 void FMulticastDelegateTracker::RegisterDelegateInstance(FDelegateHandle DelegateHandle, FName ModuleName, FName CallingFunctionName)
 {
-	if (ModuleName != NAME_None && GEnableDelegateLifetimeChecks)
+	if (ModuleName != NAME_None && GEnableDelegateLifetimeChecks && !GMulticastDelegateTrackerDataDestroyed)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RegisterDelegateInstance);
 
@@ -49,7 +56,7 @@ void FMulticastDelegateTracker::RegisterDelegateInstance(FDelegateHandle Delegat
 
 void FMulticastDelegateTracker::UnregisterDelegateInstance(FDelegateHandle DelegateHandle)
 {
-	if (GEnableDelegateLifetimeChecks)
+	if (GEnableDelegateLifetimeChecks && !GMulticastDelegateTrackerDataDestroyed)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UnregisterDelegateInstance);
 
@@ -59,6 +66,11 @@ void FMulticastDelegateTracker::UnregisterDelegateInstance(FDelegateHandle Deleg
 
 static void RemoveDestroyedMulticastsFromLiveSet()
 {
+	if (GMulticastDelegateTrackerDataDestroyed)
+	{
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(RemoveDestroyedMulticastsFromLiveSet);
 
 	FMulticastDelegateTrackerData& TrackerData = GMulticastDelegateTrackerData();
@@ -81,7 +93,7 @@ static void RemoveDestroyedMulticastsFromLiveSet()
 
 void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames)
 {
-	if (GEnableDelegateLifetimeChecks)
+	if (GEnableDelegateLifetimeChecks && !GMulticastDelegateTrackerDataDestroyed)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CheckForStaleDelegatesInModules);
 
