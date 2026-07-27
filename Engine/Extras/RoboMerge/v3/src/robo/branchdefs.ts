@@ -122,6 +122,7 @@ const nodeOptionFieldsPrototype = {
 	disallowDeadend: false,
 	enableBackout: true,
 	ignoreUnknownTargets: false,
+	branchNamesToIgnore: [] as string[], 
 
 	streamServer: undefined as string | undefined,
 	streamDepot: '',

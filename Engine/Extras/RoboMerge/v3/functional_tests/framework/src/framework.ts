@@ -177,6 +177,7 @@ type RobomergeBranchOptions = {
 	ignoreBranchspecs: boolean
 	enableBackout: boolean
 	ignoreUnknownTargets: boolean
+	branchNamesToIgnore: string[]
 	lastGoodCLPath: string
 
 	initialCL: number

@@ -69,6 +69,12 @@ export function ignoreUnknownTargetsFor(sourceBranch: Branch): boolean {
 		|| !!sourceBranch.config.ignoreUnknownTargets
 }
 
+// Names a single node has been told to ignore as merge targets (uppercased).
+// Surgical alternative to the bot-wide branchNamesToIgnore or a fake edge.
+export function nodeBranchNamesToIgnore(sourceBranch: Branch): string[] {
+	return (sourceBranch.config.branchNamesToIgnore || []).map(s => s.toUpperCase())
+}
+
 export function getNodeBotFullNameForLogging(botname: string, branchName: string) {
 	return `${botname}:${branchName}`
 }
@@ -651,7 +657,8 @@ export function processOtherBotTargets(
 		if (!branch) {
 			if (!ignoreUnknownTargetsFor(sourceBranch) &&
 			    !targetBranchGraph.config.macros[target.toLowerCase()] &&
-			    targetBranchGraph.config.branchNamesToIgnore.indexOf(target.toUpperCase()) < 0) {
+			    targetBranchGraph.config.branchNamesToIgnore.indexOf(target.toUpperCase()) < 0 &&
+			    nodeBranchNamesToIgnore(sourceBranch).indexOf(target.toUpperCase()) < 0) {
 				errors.push(`Branch '${target}' not found in ${token.bot}`)
 			}
 			continue
@@ -819,13 +826,16 @@ function computeTargetsImpl(
 	}
 
 	const branchGraph = sourceBranch.parent
+	const nodeNamesToIgnore = nodeBranchNamesToIgnore(sourceBranch)
 	const requestedMergesArray = [
 		...defaultTargets.map(name => [name, 'normal'] as [string, MergeMode]),
 		...ri.integrations.filter(([name, _]) => {
 			if (ignoreUnknownTargetsFor(sourceBranch) && !branchGraph.getBranch(name)) {
 				return false
 			}
-			if (branchGraph.config.branchNamesToIgnore.indexOf(name.toUpperCase()) >= 0) {
+			const upperName = name.toUpperCase()
+			if (branchGraph.config.branchNamesToIgnore.indexOf(upperName) >= 0
+				|| nodeNamesToIgnore.indexOf(upperName) >= 0) {
 				return false
 			}
 			return true

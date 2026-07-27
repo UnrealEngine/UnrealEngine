@@ -47,6 +47,7 @@ import { Ignore } from './tests/ignore'
 import { ImplicitCommands } from './tests/implicit-commands'
 import { IgnoreBranchspecs } from './tests/ignore-branchspecs'
 import { IgnoreUnknownTargetsNode } from './tests/ignore-unknown-targets'
+import { BranchNamesToIgnoreNode } from './tests/branch-names-to-ignore-node'
 import { IncognitoEdge } from './tests/incognito-edge'
 import { IncognitoTest } from './tests/incognito-test'
 import { IndirectTarget } from './tests/indirect-target'
@@ -346,7 +347,8 @@ async function go() {
 		new AllOrNothingCrossServer(p4, p4b), // 105
 
 		new ManyFilesBinaryStomp(p4),
-		new CrossServerBackoutRestoreForeignCl(p4, p4b)
+		new CrossServerBackoutRestoreForeignCl(p4, p4b),
+		new BranchNamesToIgnoreNode(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [
