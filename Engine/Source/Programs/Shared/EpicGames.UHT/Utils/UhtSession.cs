@@ -1633,7 +1633,7 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		#region File manager forwording methods
+		#region File manager forwarding methods
 		/// <summary>
 		/// Read the given source file
 		/// </summary>
