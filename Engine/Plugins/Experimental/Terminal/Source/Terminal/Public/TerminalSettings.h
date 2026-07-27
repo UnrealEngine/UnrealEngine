@@ -21,6 +21,13 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Terminal")
 	FString FontFamily = TEXT("CascadiaMono");
 
+	/** Extra fallback font filename stems (as found in the system Fonts directory) appended to the terminal's
+	 *  composite font, in order, for glyphs the primary font and the built-in symbol/CJK/Korean/emoji fallbacks
+	 *  lack. Use this to add coverage for scripts not handled out of the box (e.g. "arial" for Arabic/Hebrew,
+	 *  "tahoma" for Thai). The regional CJK font already adapts to the editor language automatically. */
+	UPROPERTY(Config, EditAnywhere, Category="Terminal")
+	TArray<FString> AdditionalFallbackFonts;
+
 	/** Font size in points. */
 	UPROPERTY(Config, EditAnywhere, Category="Terminal", meta=(ClampMin=6, ClampMax=72))
 	int32 FontSize = 10;

@@ -11,6 +11,9 @@
 class ITerminalSession;
 class SScrollBar;
 struct FTerminalColorScheme;
+class FTerminalTextInputMethodContext;
+class ITextInputMethodChangeNotifier;
+class ITextInputMethodSystem;
 
 /** Fired on the game thread after the terminal consumes a non-empty chunk of session output. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerminalOutputReceived, int32 /* NumBytes */);
@@ -24,6 +27,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnTerminalOutputReceived, int32 /* NumBytes
 class STerminal : public SLeafWidget
 {
 	friend class FSTerminalSpec;
+	friend class FTerminalTextInputMethodContext;
 
 public:
 
@@ -136,6 +140,13 @@ private:
 	 *  event matched the paste shortcut; empty otherwise. */
 	TERMINAL_API TOptional<FReply> HandlePasteShortcut(const FKeyEvent& InKeyEvent, bool bCopyPasteModifier);
 
+	/** Encode a string as UTF-8 and write it to the session's input (no trailing carriage return). */
+	void SendTextToSession(const FString& Text);
+
+	/** Register/activate/deactivate/unregister the IME text-input context with the platform's text input system. */
+	void RegisterTextInputMethodContext();
+	void UnregisterTextInputMethodContext();
+
 	/** Core terminal components. */
 	FTerminalBuffer Buffer;
 	FVTParser Parser;
@@ -187,4 +198,22 @@ private:
 	bool bHasFocus = false;
 	bool bSelecting = false;
 	bool bHasSelection = false;
+
+	/** IME (input method) support. Lets the OS IME compose CJK/other text; the committed
+	 *  result is forwarded to the shell as UTF-8. The in-progress (pre-edit) text is shown by
+	 *  the OS IME candidate window, anchored at the cursor via the context's GetTextBounds; it
+	 *  is not drawn inline in the cell grid. */
+	TSharedPtr<FTerminalTextInputMethodContext> TextInputContext;
+	TSharedPtr<ITextInputMethodChangeNotifier> TextInputNotifier;
+	ITextInputMethodSystem* TextInputMethodSystem = nullptr;
+	bool bTextInputContextRegistered = false;
+
+	/** IME composition state. CompositionText is empty when not composing. */
+	FString CompositionText;
+	uint32 CompositionSelectionBegin = 0;
+	uint32 CompositionSelectionLength = 0;
+	bool bIsComposingText = false;
+	/** Set when an in-flight composition is cancelled (e.g. on focus loss) so EndComposition
+	 *  discards the pre-edit instead of committing a half-composed string to the shell. */
+	bool bCompositionCancelled = false;
 };
