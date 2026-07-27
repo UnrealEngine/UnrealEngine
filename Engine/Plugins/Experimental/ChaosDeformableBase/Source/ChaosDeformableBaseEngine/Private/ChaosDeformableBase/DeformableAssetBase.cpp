@@ -576,6 +576,18 @@ void UChaosDeformableAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext
 	}
 
 	const FString Key = BuildDerivedDataKey(RunningPlatform);
+
+	if (ShouldStripRenderData())
+	{
+		// Stripped asset: install an empty resource keyed to the running platform; no DDC fetch or source build.
+		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
+		GetResourceForRendering()->DerivedDataKey = Key;
+		UE_LOGF(LogChaosDeformableBase, Display,
+			"[%ls] Stripped: empty render data for [%ls] (key=%ls).",
+			*GetName(), *RunningPlatform->PlatformName(), *FormatDDCKeyTail(Key));
+		return;
+	}
+
 	TArray64<uint8> DerivedData;
 	double FetchSeconds = 0.0;
 	bool bHit = false;
@@ -725,30 +737,45 @@ FSkeletalMeshRenderData& UChaosDeformableAssetBase::GetPlatformSkeletalMeshRende
 
 	if (!PlatformRenderData)
 	{
-		// Prepare the mesh model for BuildLODModel (only needed on cache miss)
-		PrepareMeshModel();
-
 		PlatformRenderData = new FSkeletalMeshRenderData();
 
-		FSkinnedAssetBuildContext Context;
-		Context.bIsSerializeSaving = bIsSerializeSaving;
-		double CacheSeconds = 0.0;
+		if (ShouldStripRenderData())
 		{
-			FScopedDurationTimer Timer(CacheSeconds);
-			PlatformRenderData->Cache(TargetPlatform, this, &Context);
+			// Stripped asset: no render mesh on any platform. Key it so future walks match and the head invariant holds.
+			PlatformRenderData->DerivedDataKey = PlatformDerivedDataKey;
+
+			UE_LOGF(LogChaosDeformableBase, Display,
+				"[%ls] GetPlatformRenderData: stripped, empty render data for [%ls] (key=%ls).",
+				*GetName(),
+				*TargetPlatform->PlatformName(),
+				*FormatDDCKeyTail(PlatformDerivedDataKey));
+		}
+		else
+		{
+			// Prepare the mesh model for BuildLODModel (only needed on cache miss)
+			PrepareMeshModel();
+
+			FSkinnedAssetBuildContext Context;
+			Context.bIsSerializeSaving = bIsSerializeSaving;
+			double CacheSeconds = 0.0;
+			{
+				FScopedDurationTimer Timer(CacheSeconds);
+				PlatformRenderData->Cache(TargetPlatform, this, &Context);
+			}
+
+			check(PlatformRenderData->DerivedDataKey == PlatformDerivedDataKey);
+
+			UE_LOGF(LogChaosDeformableBase, Display,
+				"[%ls] GetPlatformRenderData: built new for [%ls] in %.1f ms (key=%ls).",
+				*GetName(),
+				*TargetPlatform->PlatformName(),
+				CacheSeconds * 1000.0,
+				*FormatDDCKeyTail(PlatformDerivedDataKey));
 		}
 
-		check(PlatformRenderData->DerivedDataKey == PlatformDerivedDataKey);
 		// Insert the new platform render data after the head, preserving the head invariant.
 		Swap(PlatformRenderData->NextCachedRenderData, HeadRenderData->NextCachedRenderData);
 		HeadRenderData->NextCachedRenderData = TUniquePtr<FSkeletalMeshRenderData>(PlatformRenderData);
-
-		UE_LOGF(LogChaosDeformableBase, Display,
-			"[%ls] GetPlatformRenderData: built new for [%ls] in %.1f ms (key=%ls).",
-			*GetName(),
-			*TargetPlatform->PlatformName(),
-			CacheSeconds * 1000.0,
-			*FormatDDCKeyTail(PlatformDerivedDataKey));
 	}
 	else if (PlatformRenderData == HeadRenderData)
 	{

@@ -64,6 +64,7 @@ public:
 	}
 	UE_API virtual const TCHAR* GetDerivedDataVersion() const override;
 	UE_API virtual void PrepareMeshModel() override;
+	UE_API virtual bool ShouldStripRenderData() const override;
 #endif
 #if WITH_EDITORONLY_DATA
 	virtual FSkeletalMeshModel* GetImportedModel() const override

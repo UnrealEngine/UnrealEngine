@@ -305,6 +305,9 @@ protected:
 	/** Prepare an empty FSkeletalMeshModel sized to the current head render data, used by BuildLODModel on a Cache miss. */
 	UE_API virtual void PrepareMeshModel();
 
+	/** True when the asset ships without its own render mesh. */
+	virtual bool ShouldStripRenderData() const { return false; }
+
 	/** Maintain the cooked-load head invariant: head holds running-platform render data with matching DerivedDataKey. */
 	UE_API void EstablishCookedHeadKey();
 

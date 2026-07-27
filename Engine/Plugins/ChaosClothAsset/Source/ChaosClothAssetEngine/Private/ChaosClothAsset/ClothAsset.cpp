@@ -610,20 +610,20 @@ void UChaosClothAsset::Build(TArray<FChaosClothAssetLodTransitionDataCache>* InO
 	BuildClothSimulationModel(InOutTransitionCache);
 
 #if WITH_EDITOR
-	// Optional strip flag set by the Proxy Deformer node on the cloth collection.
-	const bool bStripRenderData =
-		GetClothCollectionsInternal().Num() &&
-		FCollectionClothConstFacade(GetClothCollectionsInternal()[0]).GetStripRenderData();
-
-	if (bStripRenderData)
+	if (ShouldStripRenderData())
 	{
 		// Empty render resource, no DDC build.
 		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
 
 		// Mark the head as built so cooked save accepts the empty resource as the intended state.
-		const ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
-		check(RunningPlatform);
-		GetResourceForRendering()->DerivedDataKey = BuildDerivedDataKey(RunningPlatform);
+		if (const ITargetPlatform* const RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
+		{
+			GetResourceForRendering()->DerivedDataKey = BuildDerivedDataKey(RunningPlatform);
+		}
+		else
+		{
+			UE_LOGF(LogChaosClothAsset, Warning, "[%ls] Strip render data: no running target platform.", *GetName());
+		}
 	}
 	else
 	{
@@ -704,8 +704,25 @@ void UChaosClothAsset::CacheDerivedData(FSkinnedAssetCompilationContext* Context
 	// FSkeletalMeshRenderData::Cache writes a richer blob than the base's bare Serialize.
 	// Use it for both fetch and store so the cloth DDC format stays consistent.
 	SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-	PrepareMeshModel();
-	GetResourceForRendering()->Cache(RunningPlatform, this, Context);
+	if (ShouldStripRenderData())
+	{
+		// Stripped asset: empty resource keyed to the running platform, no source build.
+		GetResourceForRendering()->DerivedDataKey = BuildDerivedDataKey(RunningPlatform);
+	}
+	else
+	{
+		PrepareMeshModel();
+		GetResourceForRendering()->Cache(RunningPlatform, this, Context);
+	}
+}
+
+bool UChaosClothAsset::ShouldStripRenderData() const
+{
+	using namespace UE::Chaos::ClothAsset;
+	// Optional strip flag set by the Proxy Deformer node on the cloth collection.
+	const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollectionArray = GetClothCollections();
+	return !ClothCollectionArray.IsEmpty() &&
+		FCollectionClothConstFacade(ClothCollectionArray[0]).GetStripRenderData();
 }
 
 void UChaosClothAsset::PrepareMeshModel()
