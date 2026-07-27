@@ -1002,7 +1002,7 @@ namespace HordeServer.Notifications.Sinks
 						CommitIdWithOrder fixedCommitIdWithOrder = await _commitService.GetOrderedAsync(group.Key, issue.FixCommitId, cancellationToken);
 						foreach (IIssueSpan span in group)
 						{
-							if (span.LastFailure.CommitId >= fixedCommitIdWithOrder)
+							if (span.NextSuccess == null && span.LastFailure.CommitId >= fixedCommitIdWithOrder)
 							{
 								return span.LastFailure;
 							}
@@ -1025,7 +1025,11 @@ namespace HordeServer.Notifications.Sinks
 						CommitIdWithOrder fixedCommitIdWithOrder = await _commitService.GetOrderedAsync(group.Key, issue.FixCommitId, cancellationToken);
 						foreach (IIssueSpan span in group)
 						{
-							if (span.LastFailure.CommitId > fixedCommitIdWithOrder)
+							// A span that has recovered (NextSuccess set) is no longer fix-failed, regardless of where its
+							// historical LastFailure sits relative to the fix CL. Without this guard, a stream that went green
+							// after the fix merged in under a *different* CL stays flagged forever, because LastFailure is frozen
+							// and the fix CL was recorded in another stream
+							if (span.NextSuccess == null && span.LastFailure.CommitId > fixedCommitIdWithOrder)
 							{
 								return span;
 							}

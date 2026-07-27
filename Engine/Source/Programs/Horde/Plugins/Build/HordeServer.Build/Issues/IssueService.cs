@@ -1293,7 +1293,7 @@ namespace HordeServer.Issues
 						newStream.ContainsFix ??= await ContainsFixChangeAsync(buildConfig, newStream.StreamId, issue.FixCommitId, fixChangeCache, cancellationToken);
 
 						CommitIdWithOrder commitIdWithOrder = await _commitService.GetOrderedAsync(newStream.StreamId, issue.FixCommitId, cancellationToken);
-						if (spans.Any(x => x.StreamId == newStream.StreamId && x.LastFailure.CommitId > commitIdWithOrder))
+						if (spans.Any(x => x.StreamId == newStream.StreamId && x.NextSuccess == null && x.LastFailure.CommitId > commitIdWithOrder))
 						{
 							newStream.FixFailed = true;
 						}
