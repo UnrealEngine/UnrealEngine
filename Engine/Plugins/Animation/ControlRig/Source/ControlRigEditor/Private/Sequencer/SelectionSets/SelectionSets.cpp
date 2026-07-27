@@ -1281,6 +1281,8 @@ bool UAIESelectionSets::SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAd
 		SequencerSelectionGuard.Reset(new FSelectionEventSuppressor(SequencerSelection.Get()));
 	}
 	
+	//track whether the set matched anything active to actually operate on, so callers can report when nothing was found
+	bool bSelectedSomething = false;
 	TArray<FGuid> AllGuids;
 	if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 	{
@@ -1319,6 +1321,7 @@ bool UAIESelectionSets::SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAd
 									{
 										ControlRig->Modify();
 										CachedControlRigs.Add(ControlRig, CurrentSetItem->Names);
+										bSelectedSomething = true;
 										if (AActor* CRActor = FActorWithSelectionSet::GetControlRigActor(ControlRig))
 										{
 											FString ActorLabel = CRActor->GetActorLabel(false);
@@ -1382,6 +1385,7 @@ bool UAIESelectionSets::SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAd
 											const bool bToggleSelect = !SelectedActors.Contains(Actor);
 											GEditor->SelectActor(Actor, bToggleSelect, true);
 										}
+										bSelectedSomething = true;
 									}
 								}
 							}
@@ -1440,7 +1444,7 @@ bool UAIESelectionSets::SelectItem(const FGuid& InGuid, bool bDoMirror, bool bAd
 				}}
 		}
 	}
-	return true;
+	return bSelectedSomething;
 }
 
 bool UAIESelectionSets::ShowOrHideControls(const FGuid& InGuid, bool bShow, bool bDoMirror) const
@@ -1456,6 +1460,8 @@ bool UAIESelectionSets::ShowOrHideControls(const FGuid& InGuid, bool bShow, bool
 			constexpr bool bSelect = false;
 			SelectItem(InGuid, bDoMirror,bDoAdd, bDoToggle, bSelect);
 		}
+		//track whether we actually showed or hid anything so callers can report when nothing matched
+		bool bDidSomething = false;
 		TArray<FGuid> AllGuids;
 		if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 		{
@@ -1484,11 +1490,13 @@ bool UAIESelectionSets::ShowOrHideControls(const FGuid& InGuid, bool bShow, bool
 											}
 											//not undoable yet
 											EditMode->ShowControlRigControls(ControlRig, ControlNames, bShow);
+											bDidSomething = true;
 										}
 										else if (AActor* Actor = Cast<AActor>(Object.Get()))
 										{
 											Actor->SetActorHiddenInGame(!bShow);
 											Actor->SetIsTemporarilyHiddenInEditor(!bShow);
+											bDidSomething = true;
 										}
 									}
 								}
@@ -1497,7 +1505,7 @@ bool UAIESelectionSets::ShowOrHideControls(const FGuid& InGuid, bool bShow, bool
 					}
 				}
 			}
-			return true;
+			return bDidSomething;
 		}
 	}
 	return false;
@@ -1508,6 +1516,8 @@ bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode)
 	{
+		//track whether we actually isolated anything so callers can report when nothing matched
+		bool bDidSomething = false;
 		TArray<FGuid> AllGuids;
 		if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 		{
@@ -1553,6 +1563,7 @@ bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 											{
 												EditMode->ShowControlRigControls(ControlRig, ControlNames, true);
 												EditMode->ShowControlRigControls(ControlRig, ControlsToHide, false);
+												bDidSomething = true;
 											}
 
 										}
@@ -1562,6 +1573,7 @@ bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 											const bool bShow = true;
 											Actor->SetActorHiddenInGame(!bShow);
 											Actor->SetIsTemporarilyHiddenInEditor(!bShow);
+											bDidSomething = true;
 										}
 									}
 								}
@@ -1570,7 +1582,7 @@ bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 					}
 				}
 			}
-			return true;
+			return bDidSomething;
 		}
 	}
 	return false;
@@ -1581,6 +1593,8 @@ bool UAIESelectionSets::ShowAllControls(const FGuid& InGuid) const
 	FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 	if (EditMode)
 	{
+		//track whether we actually showed controls on any actor so callers can report when nothing matched
+		bool bDidSomething = false;
 		TArray<FGuid> AllGuids;
 		if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
 		{
@@ -1596,12 +1610,13 @@ bool UAIESelectionSets::ShowAllControls(const FGuid& InGuid) const
 							if (Pair.Value.SetsThatMatch.Contains(Guid))
 							{
 								Pair.Value.ShowAllControlsOnThisActor();
+								bDidSomething = true;
 							}
 						}
 					}
 				}
 			}
-			return true;
+			return bDidSomething;
 		}
 	}
 	return false;
@@ -1708,6 +1723,8 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 
 		const FScopedTransaction Transaction(LOCTEXT("KeySelectionSet_transaction", "Key Selection Set"), !GIsTransacting);
 
+		//track whether we actually keyed anything so callers can report when nothing matched
+		bool bKeyedSomething = false;
 		TArray<FGuid> AllGuids;
 		TMap<UControlRig*, TArray<FRigElementKey>> SelectedControls;
 		if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
@@ -1747,6 +1764,7 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 												if (ControlKeys.Num() > 0)
 												{
 													SelectedControls.Add(ControlRig, ControlKeys);
+													bKeyedSomething = true;
 												}
 											}
 										}
@@ -1763,6 +1781,7 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 													{
 														Section->Modify();
 														MovieSceneToolHelpers::AddTransformKeysForObject(Object.Get(), EMovieSceneTransformChannel::AllTransform);
+														bKeyedSomething = true;
 													}
 												}
 											}
@@ -1781,7 +1800,7 @@ bool UAIESelectionSets::KeyAll(TSharedPtr<ISequencer>& InSequencer, const FGuid&
 			}
 			InSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 
-			return true;
+			return bKeyedSomething;
 		}
 	}
 	return false;

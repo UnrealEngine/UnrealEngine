@@ -45,8 +45,18 @@
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Misc/ITransaction.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "Misc/MessageDialog.h"
 
 #define LOCTEXT_NAMESPACE "SelectionSets"
+
+namespace
+{
+	//Shown when a selection set action (Select, Mirror, Key, Hide, Isolate, etc.) finds no active item to act upon
+	void ShowNoMatchingItemFoundDialog()
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("NoMatchingItemFound", "No Matching Item Found with This Set"));
+	}
+}
 
 ///////////////////////////////////////////////////////////
 /// SSelectionSetButton
@@ -184,9 +194,18 @@ void SSelectionSetButton::CreateMirror() const
 	{
 		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 		{
-			FGuid NewGuid = SelectionSets->CreateMirror(SequencerPtr, SelectionSetGuid);
-			SelectionSetsWidget->SetFocusOnTextBlock(NewGuid);
-
+			const FGuid NewGuid = SelectionSets->CreateMirror(SequencerPtr, SelectionSetGuid);
+			if (NewGuid.IsValid())
+			{
+				if (SelectionSetsWidget)
+				{
+					SelectionSetsWidget->SetFocusOnTextBlock(NewGuid);
+				}
+			}
+			else
+			{
+				ShowNoMatchingItemFoundDialog();
+			}
 		}
 	}
 }
@@ -200,7 +219,10 @@ void SSelectionSetButton::SelectMirror() const
 			const bool bAdd = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
 			const bool bToggle = FSlateApplication::Get().GetModifierKeys().IsControlDown();
 
-			SelectionSets->SelectItem(SelectionSetGuid, true, bAdd, bToggle );
+			if (!SelectionSets->SelectItem(SelectionSetGuid, true, bAdd, bToggle))
+			{
+				ShowNoMatchingItemFoundDialog();
+			}
 		}
 	}
 }
@@ -211,8 +233,10 @@ void SSelectionSetButton::HideSelectionSet() const
 	{
 		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 		{
-			SelectionSets->ShowOrHideControls(SelectionSetGuid, false /*bShow*/, false /*bDoMirror*/);
-
+			if (!SelectionSets->ShowOrHideControls(SelectionSetGuid, false /*bShow*/, false /*bDoMirror*/))
+			{
+				ShowNoMatchingItemFoundDialog();
+			}
 		}
 	}
 }
@@ -223,7 +247,10 @@ void SSelectionSetButton::ShowSelectionSet() const
 	{
 		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 		{
-			SelectionSets->ShowOrHideControls(SelectionSetGuid, true /*bShow*/, false /*bDoMirror*/);
+			if (!SelectionSets->ShowOrHideControls(SelectionSetGuid, true /*bShow*/, false /*bDoMirror*/))
+			{
+				ShowNoMatchingItemFoundDialog();
+			}
 		}
 	}
 }
@@ -234,7 +261,10 @@ void SSelectionSetButton::IsolateSelectionSet() const
 	{
 		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 		{
-			SelectionSets->IsolateControls(SelectionSetGuid);
+			if (!SelectionSets->IsolateControls(SelectionSetGuid))
+			{
+				ShowNoMatchingItemFoundDialog();
+			}
 		}
 	}
 }
@@ -245,7 +275,10 @@ void SSelectionSetButton::ShowAllSelectionSet() const
 	{
 		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 		{
-			SelectionSets->ShowAllControls(SelectionSetGuid);
+			if (!SelectionSets->ShowAllControls(SelectionSetGuid))
+			{
+				ShowNoMatchingItemFoundDialog();
+			}
 		}
 	}
 }
@@ -256,7 +289,10 @@ void SSelectionSetButton::KeyAll() const
 	{
 		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr))
 		{
-			SelectionSets->KeyAll(SequencerPtr, SelectionSetGuid);
+			if (!SelectionSets->KeyAll(SequencerPtr, SelectionSetGuid))
+			{
+				ShowNoMatchingItemFoundDialog();
+			}
 		}
 	}
 }
@@ -1098,7 +1134,10 @@ void SSelectionSets::PopulateSelectionSets()
 										const bool bToggle = FSlateApplication::Get().GetModifierKeys().IsControlDown();
 										const bool bAdd = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
 
-										SelectionSets->SelectItem(ItemGuid,false,bAdd, bToggle);
+										if (!SelectionSets->SelectItem(ItemGuid,false,bAdd, bToggle))
+										{
+											ShowNoMatchingItemFoundDialog();
+										}
 									}
 								}	
 								return FReply::Handled();
