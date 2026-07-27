@@ -33,9 +33,19 @@ private:
 	/** Propagates the FTypedElementSyncFromWorldTag to all removed-item ghost children when the parent prefab syncs. */
 	void SetupQueries_PropagateSyncFromWorldTag(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
+	/** Mirrors the parent prefab instance's visibility state onto its ghost row children when the parent's visibility changes. */
+	void SetupQueries_PropagateVisibilityToGhostRows(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
 	/** Mirrors the parent prefab instance's world column onto its ghost row children, or removes it when the parent has none. */
 	void SetupQueries_SyncGhostWorldColumn(UE::Editor::DataStorage::ICoreProvider& DataStorage);
-	
+
+	/** Acquires and attaches a row-keyed TEv1 handle when a removed-item ghost row is created, 
+	 *  so the display row can be driven through the TypedElement interfaces. */
+	void SetupQueries_AcquireRowElementHandles(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
+	/** Destroys the row-keyed TEv1 handle when a display row carrying one is removed, so the owner store doesn't leak. */
+	void SetupQueries_CleanupRowElementHandles(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+
 	/** Table storing one row per explicitly-removed component on a prefab instance. */
 	UE::Editor::DataStorage::TableHandle PrefabRemovedComponentsTable;
 

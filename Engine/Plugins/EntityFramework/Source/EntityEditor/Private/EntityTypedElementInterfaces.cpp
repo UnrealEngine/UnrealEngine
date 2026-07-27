@@ -1425,6 +1425,33 @@ FTedsRowHandle UEntityTedsTypedElementBridgeInterface::GetRowHandle(const FTyped
 	return FTedsRowHandle(Handle);
 }
 
+UObject* URemovedRowElementObjectInterface::GetObject(const FTypedElementHandle&)
+{
+	// Ghost rows have no live UObject backing
+	return nullptr;
+}
+
+bool URemovedRowElementSelectionInterface::CanSelectElement(const FTypedElementHandle& InElementHandle, const FTypedElementSelectionOptions&)
+{
+	// Removed entity/component ghost rows are currently used to display data in a read-only state
+	return false;
+}
+
+bool URemovedRowElementSelectionInterface::SelectElement(const FTypedElementHandle&, const FTypedElementListPtr&, const FTypedElementSelectionOptions&)
+{
+	return false;
+}
+
+bool URemovedRowElementSelectionInterface::IsElementSelected(const FTypedElementHandle&, const FTypedElementListConstPtr&, const FTypedElementIsSelectedOptions&)
+{
+	return false;
+}
+
+FTedsRowHandle URemovedRowTedsTypedElementBridgeInterface::GetRowHandle(const FTypedElementHandle& InElementHandle) const
+{
+	return FTedsRowHandle(UE::EntityTypedElementSupport::GetRemovedRow(InElementHandle));
+}
+
 bool UEntityTypedElementEditorVisualizerInterface::GetComponentVisualizersToUse(const FTypedElementHandle& InElementHandle, 
 	const UTypedElementSelectionSet* SelectionSet, 
 	TArray<ITypedElementEditorVisualizerInterface::FComponentVisualizerForSelection>& VisualizersOut) const

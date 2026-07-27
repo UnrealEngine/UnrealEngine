@@ -15,6 +15,7 @@
 #include "Elements/Component/ComponentElementEditorSelectionInterface.h"
 #include "Entity.h"
 #include "Exporters/Exporter.h"
+#include "UObject/NameTypes.h"
 
 #include "EntityTypedElementInterfaces.generated.h"
 
@@ -307,4 +308,36 @@ public:
 	ENTITYEDITOR_API virtual bool GetRelativeTransform(const FTypedElementHandle& InElementHandle, FTransform& OutTransform) override;
 	ENTITYEDITOR_API virtual bool SetRelativeTransform(const FTypedElementHandle& InElementHandle, const FTransform& InTransform) override;
 
+};
+
+/**
+ * Interfaces for removed entity/component ghost display rows. Ghost rows are tracked in TEDS but are not UObject based
+ */
+UCLASS(MinimalAPI)
+class URemovedRowElementObjectInterface : public UObject, public ITypedElementObjectInterface
+{
+	GENERATED_BODY()
+
+public:
+	ENTITYEDITOR_API virtual UObject* GetObject(const FTypedElementHandle& InElementHandle) override;
+};
+
+UCLASS(MinimalAPI)
+class URemovedRowElementSelectionInterface : public UObject, public ITypedElementSelectionInterface
+{
+	GENERATED_BODY()
+
+public:
+	ENTITYEDITOR_API virtual bool CanSelectElement(const FTypedElementHandle& InElementHandle, const FTypedElementSelectionOptions& InSelectionOptions) override;
+	ENTITYEDITOR_API virtual bool SelectElement(const FTypedElementHandle& InElementHandle, const FTypedElementListPtr& InSelectionSet, const FTypedElementSelectionOptions& InSelectionOptions) override;
+	ENTITYEDITOR_API virtual bool IsElementSelected(const FTypedElementHandle& InElementHandle, const FTypedElementListConstPtr& InSelectionSet, const FTypedElementIsSelectedOptions& InSelectionOptions) override;
+};
+
+UCLASS(MinimalAPI)
+class URemovedRowTedsTypedElementBridgeInterface : public UObject, public ITedsTypedElementBridgeInterface
+{
+	GENERATED_BODY()
+
+public:
+	ENTITYEDITOR_API virtual FTedsRowHandle GetRowHandle(const FTypedElementHandle& InElementHandle) const override;
 };

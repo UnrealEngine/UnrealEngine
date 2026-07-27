@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DataStorage/Handles.h" // RowHandle
 #include "Elements/Framework/TypedElementData.h" // UE_DECLARE_TYPED_ELEMENT_DATA_RTTI
 #include "Elements/Framework/TypedElementHandle.h"
 #include "UObject/NameTypes.h"
@@ -39,6 +40,14 @@ namespace UE::EntityTypedElementSupport
 		UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(FEntityComponentElementData, UE_API);
 
 		TWeakObjectPtr<verse::component> Component = nullptr;
+	};
+
+	// Payload for a removed-item ghost row. The row has no live UObject, so the handle carries the TEDS row itself.
+	struct FRemovedRowElementData
+	{
+		UE_DECLARE_TYPED_ELEMENT_DATA_RTTI(FRemovedRowElementData, UE_API);
+
+		UE::Editor::DataStorage::RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle;
 	};
 
 	ENTITY_API void CleanUpTypedElementStore();
@@ -82,12 +91,31 @@ namespace UE::EntityTypedElementSupport
 	ENTITY_API verse::entity* GetEntity(const FTypedElementHandle& InElementSelectionHandle);
 	ENTITY_API verse::component* GetComponent(const FTypedElementHandle& InElementHandle);
 
+	/**
+	 * Gets a typed element handle for a removed-item ghost row from a global store. Pass bAllowCreate to register the
+	 * owner if absent.
+	 */
+	ENTITY_API FTypedElementHandle AcquireRemovedRowTypedElementHandle(UE::Editor::DataStorage::RowHandle Row, const bool bAllowCreate);
+
+	/**
+	 * Cleans up the TEv1 handle for a removed-item ghost row, if one exists. Must be called when the row is removed, else
+	 * the owner store leaks and a later row reusing the handle value would resolve to the stale element.
+	 */
+	ENTITY_API void DestroyRemovedRowTypedElementHandle(UE::Editor::DataStorage::RowHandle Row);
+
+	/**
+	 * Gets the row from a removed-item ghost row handle. Returns InvalidRowHandle if FRemovedRowElementData is not found.
+	 */
+	ENTITY_API UE::Editor::DataStorage::RowHandle GetRemovedRow(const FTypedElementHandle& InElementHandle);
+
 	// Name associated with the element, which can be used to register interfaces
 	const FName NAME_Entity(TEXT("EntityTypedElementName"));
 	const FName NAME_Component(TEXT("EntityComponentTypedElementName"));
 
 	const FName NAME_EntityProxyActor(TEXT("EntityProxyActorTypedElementName"));
 
+	// Element-type name the removed-item ghost rows register their TEv1 interfaces against
+	const FName NAME_RemovedRow(TEXT("RemovedRowTypedElementName"));
 
 	/**
 	 * This is a (hopefully temporarily) helper that, depening on whether AEntityProxyActor proxies are

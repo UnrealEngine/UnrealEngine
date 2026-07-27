@@ -5,10 +5,14 @@
 #include "Columns/EntityIdentificationColumns.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Entity.h"
+#include "EntityTypedElementSupport.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
@@ -221,6 +225,32 @@ namespace UE::EntityFramework::Editor::Private
 		});
 
 		return RemovedArchetypes;
+	}
+
+	// Collects a prefab instance's removed-item ghost row children. Returns empty if the editor object hierarchy isn't available.
+	static UE::Editor::DataStorage::FRowHandleArray GatherRemovedItemGhostRows(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle ParentRow)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		FRowHandleArray GhostRows;
+
+		const FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+		if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
+		{
+			return GhostRows;
+		}
+
+		DataStorage.IterateChildren(HierarchyHandle, ParentRow,
+			[&GhostRows](const ICoreProvider& Provider, RowHandle Child) -> bool
+			{
+				if (Provider.HasColumns<FPrefabRemovedComponentColumn>(Child) || Provider.HasColumns<FPrefabRemovedEntityTag>(Child))
+				{
+					GhostRows.Add(Child);
+				}
+				return true;
+			});
+
+		return GhostRows;
 	}
 
 	// Adds a removed-component ghost row as a child of the ParentEntityRow
@@ -491,7 +521,10 @@ void UPrefabRemovedItemsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreP
 	SetupQueries_RemovedEntityObservers(DataStorage);
 	SetupQueries_PrefabInitReconcile(DataStorage);
 	SetupQueries_PropagateSyncFromWorldTag(DataStorage);
+	SetupQueries_PropagateVisibilityToGhostRows(DataStorage);
 	SetupQueries_SyncGhostWorldColumn(DataStorage);
+	SetupQueries_AcquireRowElementHandles(DataStorage);
+	SetupQueries_CleanupRowElementHandles(DataStorage);
 }
 
 void UPrefabRemovedItemsFactory::SetupQueries_RemovedComponentObservers(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -829,6 +862,7 @@ void UPrefabRemovedItemsFactory::SetupQueries_PropagateSyncFromWorldTag(UE::Edit
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::EntityFramework::Editor::Private;
 
 	// When a prefab instance re-syncs, flag its removed-item ghost row children with the same FTypedElementSyncFromWorldTag.
 	// Ghost rows are not UObject based, so the sync tag needs to be manually propagated to all child ghost rows
@@ -845,23 +879,8 @@ void UPrefabRemovedItemsFactory::SetupQueries_PropagateSyncFromWorldTag(UE::Edit
 					{
 						return;
 					}
-					const FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
-					if (!DataStorage.IsValidHierarchyHandle(HierarchyHandle))
-					{
-						return;
-					}
-
-					// Gather a list of ghost entity/component rows from the prefab being processed 
-					FRowHandleArray GhostRows;
-					DataStorage.IterateChildren(HierarchyHandle, ParentRow,
-						[&GhostRows](const ICoreProvider& Provider, RowHandle Child) -> bool
-						{
-							if (Provider.HasColumns<FPrefabRemovedComponentColumn>(Child) || Provider.HasColumns<FPrefabRemovedEntityTag>(Child))
-							{
-								GhostRows.Add(Child);
-							}
-							return true;
-						});
+					// Gather this prefab's removed-item ghost row children
+					FRowHandleArray GhostRows = GatherRemovedItemGhostRows(DataStorage, ParentRow);
 
 					// Propagate the sync from world tag to all the child ghost rows
 					for (RowHandle GhostRow : GhostRows.GetRows())
@@ -873,6 +892,53 @@ void UPrefabRemovedItemsFactory::SetupQueries_PropagateSyncFromWorldTag(UE::Edit
 		.Where()
 			.All<FPrefabColumn, FTypedElementSyncFromWorldTag>()
 			.None<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>() // ignore ghost rows with sync tags since these are artificially added
+		.Compile());
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_PropagateVisibilityToGhostRows(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::EntityFramework::Editor::Private;
+
+	// When a prefab instance's visibility changes, mirror that state onto its removed-item ghost row children
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Propagate visibility to ghost rows when their parent prefab's visibility changes"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[&DataStorage](IQueryContext& Context, RowHandle Row, const FVisibleInEditorColumn& VisibilityColumn)
+			{
+				Context.PushCommand([ParentRow = Row, bParentVisible = VisibilityColumn.bIsVisibleInEditor, &DataStorage]()
+				{
+					if (!DataStorage.IsRowAvailable(ParentRow))
+					{
+						return;
+					}
+
+					const bool bParentHiddenFromUI = DataStorage.HasColumns<FHideRowFromUITag>(ParentRow);
+
+					// Gather the parent prefab's removed-item ghost rows
+					FRowHandleArray GhostRows = GatherRemovedItemGhostRows(DataStorage, ParentRow);
+
+					// Mirror the parent's visibility value and UI-hide state onto each ghost row
+					for (RowHandle GhostRow : GhostRows.GetRows())
+					{
+						DataStorage.AddColumn(GhostRow, FVisibleInEditorColumn{ .bIsVisibleInEditor = bParentVisible });
+						if (bParentHiddenFromUI)
+						{
+							DataStorage.AddColumn(GhostRow, FHideRowFromUITag::StaticStruct());
+						}
+						else
+						{
+							DataStorage.RemoveColumn(GhostRow, FHideRowFromUITag::StaticStruct());
+						}
+					}
+				});
+			})
+		.Where()
+			.All<FPrefabColumn, FVisibilityChangedTag>()
+			.None<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
 		.Compile());
 }
 
@@ -927,5 +993,45 @@ void UPrefabRemovedItemsFactory::SetupQueries_SyncGhostWorldColumn(UE::Editor::D
 			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
 		.DependsOn()
 			.SubQuery(WorldColumnReadOnlyQuery)
+		.Compile());
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_AcquireRowElementHandles(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// A removed-item ghost row was created. Give it a row-keyed TEv1 handle so the TypedElement interfaces can operate on the row
+	// despite the lack of a live UObject backing
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Acquire row-keyed element handle when a removed-item ghost row is created"),
+			FObserver::OnAdd<FTypedElementClassTypeInfoColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireRemovedRowTypedElementHandle(Row, /*bAllowCreate=*/ true);
+				Context.AddColumn(Row, Compatibility::FTypedElementColumn{ .Handle = MoveTemp(Handle) });
+			})
+		.Where()
+			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
+		.Compile());
+}
+
+void UPrefabRemovedItemsFactory::SetupQueries_CleanupRowElementHandles(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// A removed-item ghost row was removed. Destroy the handle so the owner store doesn't leak.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Destroy row-keyed element handle when its removed-item ghost row is removed"),
+			FObserver::OnRemove<FTypedElementClassTypeInfoColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext&, RowHandle Row)
+			{
+				UE::EntityTypedElementSupport::DestroyRemovedRowTypedElementHandle(Row);
+			})
+		.Where()
+			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
 		.Compile());
 }

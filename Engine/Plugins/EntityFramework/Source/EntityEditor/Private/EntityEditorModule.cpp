@@ -631,6 +631,18 @@ void FEntityEditorModule::StartupModule()
 			Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(UE::EntityTypedElementSupport::NAME_Component,
 				NewObject<UEntityComponentTedsTypedElementBridgeInterface>(), true);
 		}
+
+		// Register TypedElements for removed entity/component ghost display rows
+		{
+			Registry->RegisterElementType<UE::EntityTypedElementSupport::FRemovedRowElementData, true>(UE::EntityTypedElementSupport::NAME_RemovedRow);
+
+			Registry->RegisterElementInterface<ITypedElementObjectInterface>(UE::EntityTypedElementSupport::NAME_RemovedRow,
+				NewObject<URemovedRowElementObjectInterface>(), /*bAllowOverride*/true);
+			Registry->RegisterElementInterface<ITypedElementSelectionInterface>(UE::EntityTypedElementSupport::NAME_RemovedRow,
+				NewObject<URemovedRowElementSelectionInterface>(), /*bAllowOverride*/true);
+			Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(UE::EntityTypedElementSupport::NAME_RemovedRow,
+				NewObject<URemovedRowTedsTypedElementBridgeInterface>(), /*bAllowOverride*/true);
+		}
 	}
 
 	// Dealing with the placement mode module should happen after editor initialization, because calling

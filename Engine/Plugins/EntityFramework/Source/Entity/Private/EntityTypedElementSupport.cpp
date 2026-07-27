@@ -12,6 +12,7 @@
 
 UE_DEFINE_TYPED_ELEMENT_DATA_RTTI(UE::EntityTypedElementSupport::FEntityElementData);
 UE_DEFINE_TYPED_ELEMENT_DATA_RTTI(UE::EntityTypedElementSupport::FEntityComponentElementData);
+UE_DEFINE_TYPED_ELEMENT_DATA_RTTI(UE::EntityTypedElementSupport::FRemovedRowElementData);
 
 namespace EntityTypedElementSupportLocals
 {
@@ -20,6 +21,7 @@ namespace EntityTypedElementSupportLocals
 	// The global store that we'll use
 	TTypedElementOwnerStore<FEntityElementData, const verse::entity*> GEntityElementOwnerStore;
 	TTypedElementOwnerStore<FEntityComponentElementData, const verse::component*> GEntityComponentElementOwnerStore;
+	TTypedElementOwnerStore<FRemovedRowElementData, UE::Editor::DataStorage::RowHandle> GRemovedRowElementOwnerStore;
 
 	TTypedElementOwner<FEntityElementData> CreateEntityElement(const verse::entity* Entity)
 	{
@@ -69,6 +71,24 @@ namespace EntityTypedElementSupportLocals
 		return TypedElement;
 	}
 
+	TTypedElementOwner<FRemovedRowElementData> CreateRemovedRowElement(UE::Editor::DataStorage::RowHandle Row)
+	{
+		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+
+		TTypedElementOwner<FRemovedRowElementData> TypedElement;
+		if (ensureMsgf(Registry, TEXT("Typed element was requested before the registry was available.")))
+		{
+			TypedElement = Registry->CreateElement<FRemovedRowElementData>(NAME_RemovedRow);
+		}
+
+		if (TypedElement)
+		{
+			TypedElement.GetDataChecked().Row = Row;
+		}
+
+		return TypedElement;
+	}
+
 	TFunction<FTypedElementHandle(const verse::entity*)> ProxySelectionElementGetter;
 }
 
@@ -93,6 +113,11 @@ void UE::EntityTypedElementSupport::CleanUpTypedElementStore()
 	}, DestroyElement);
 
 	EntityTypedElementSupportLocals::GEntityComponentElementOwnerStore.UnregisterElementOwners([](const TTypedElementOwner<FEntityComponentElementData>& EditorElementDestroyElement)
+	{
+		return true;
+	}, DestroyElement);
+
+	EntityTypedElementSupportLocals::GRemovedRowElementOwnerStore.UnregisterElementOwners([](const TTypedElementOwner<FRemovedRowElementData>& EditorElementDestroyElement)
 	{
 		return true;
 	}, DestroyElement);
@@ -239,6 +264,53 @@ verse::component* UE::EntityTypedElementSupport::GetComponent(const FTypedElemen
 	return InElementHandle.GetDataChecked<UE::EntityTypedElementSupport::FEntityComponentElementData>().Component.Get();
 }
 
+FTypedElementHandle UE::EntityTypedElementSupport::AcquireRemovedRowTypedElementHandle(UE::Editor::DataStorage::RowHandle Row, const bool bAllowCreate)
+{
+	using namespace EntityTypedElementSupportLocals;
+
+	if (Row == UE::Editor::DataStorage::InvalidRowHandle || !GIsEditor)
+	{
+		return FTypedElementHandle();
+	}
+
+	TTypedElementOwnerScopedAccess<FRemovedRowElementData> EditorElement = bAllowCreate
+		? GRemovedRowElementOwnerStore.FindOrRegisterElementOwner(Row, [Row]() { return CreateRemovedRowElement(Row); })
+		: GRemovedRowElementOwnerStore.FindElementOwner(Row);
+
+	if (EditorElement)
+	{
+		return EditorElement->AcquireHandle();
+	}
+
+	return FTypedElementHandle();
+}
+
+void UE::EntityTypedElementSupport::DestroyRemovedRowTypedElementHandle(UE::Editor::DataStorage::RowHandle Row)
+{
+	using namespace EntityTypedElementSupportLocals;
+
+	TTypedElementOwner<FRemovedRowElementData> EditorElement = GRemovedRowElementOwnerStore.UnregisterElementOwner(Row);
+	if (!EditorElement)
+	{
+		return;
+	}
+
+	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+	if (Registry)
+	{
+		Registry->DestroyElement(EditorElement);
+	}
+	else
+	{
+		EditorElement.Private_DestroyNoRef();
+	}
+}
+
+UE::Editor::DataStorage::RowHandle UE::EntityTypedElementSupport::GetRemovedRow(const FTypedElementHandle& InElementHandle)
+{
+	const FRemovedRowElementData* Data = InElementHandle.GetData<FRemovedRowElementData>(/*bSilent=*/ true);
+	return Data ? Data->Row : UE::Editor::DataStorage::InvalidRowHandle;
+}
 
 FTypedElementHandle UE::EntityTypedElementSupport::GetEntitySelectionElement(const verse::entity* SelectionEntity)
 {
