@@ -52,21 +52,21 @@ struct FPlatformMemoryStats : public FGenericPlatformMemoryStats
 /**
  * Common Apple platform memory functions.
  */
-struct CORE_API FApplePlatformMemory : public FGenericPlatformMemory
+struct FApplePlatformMemory : public FGenericPlatformMemory
 {
 	//~ Begin FGenericPlatformMemory Interface
-	static void Init();
-	static FPlatformMemoryStats GetStats();
-	static uint64 GetMemoryUsedFast();
-	static const FPlatformMemoryConstants& GetConstants();
-	static FMalloc* BaseAllocator();
-	static bool PageProtect(void* const Ptr, const SIZE_T Size, const bool bCanRead, const bool bCanWrite);
-	static void* BinnedAllocFromOS(SIZE_T Size);
-	static void BinnedFreeToOS(void* Ptr, SIZE_T Size);
-	static bool PtrIsOSMalloc( void* Ptr);
-	static bool PtrIsFromNanoMalloc( void* Ptr);
-	static bool IsNanoMallocAvailable();
-	static void NanoMallocInit();
+	static CORE_API void Init();
+	static CORE_API FPlatformMemoryStats GetStats();
+	static CORE_API uint64 GetMemoryUsedFast();
+	static CORE_API const FPlatformMemoryConstants& GetConstants();
+	static CORE_API FMalloc* BaseAllocator();
+	static CORE_API bool PageProtect(void* const Ptr, const SIZE_T Size, const bool bCanRead, const bool bCanWrite);
+	static CORE_API void* BinnedAllocFromOS(SIZE_T Size);
+	static CORE_API void BinnedFreeToOS(void* Ptr, SIZE_T Size);
+	static CORE_API bool PtrIsOSMalloc( void* Ptr);
+	static CORE_API bool PtrIsFromNanoMalloc( void* Ptr);
+	static CORE_API bool IsNanoMallocAvailable();
+	static CORE_API void NanoMallocInit();
 	UE_DEPRECATED(5.8, "This doesn't belong in a public interface")
 	inline void SetAllocatorToUse() {}
 
@@ -119,22 +119,22 @@ struct CORE_API FApplePlatformMemory : public FGenericPlatformMemory
 		static size_t GetVirtualSizeAlignment();
 	};
 
-    static bool GetLLMAllocFunctions(void* _Nonnull (* _Nonnull &OutAllocFunction)(size_t), void(* _Nonnull &OutFreeFunction)(void*, size_t), int32& OutAlignment);
+    static CORE_API bool GetLLMAllocFunctions(void* _Nonnull (* _Nonnull &OutAllocFunction)(size_t), void(* _Nonnull &OutFreeFunction)(void*, size_t), int32& OutAlignment);
 #if APPLE_SUPPORT_INSTRUMENTED_ALLOCS
-	static void OnLowLevelMemory_Alloc(void const* Pointer, uint64 Size, uint64 Tag);
-	static void OnLowLevelMemory_Free(void const* Pointer, uint64 Size, uint64 Tag);
+	static CORE_API void OnLowLevelMemory_Alloc(void const* Pointer, uint64 Size, uint64 Tag);
+	static CORE_API void OnLowLevelMemory_Free(void const* Pointer, uint64 Size, uint64 Tag);
 #endif // APPLE_SUPPORT_INSTRUMENTED_ALLOCS
     //~ End FGenericPlatformMemory Interface
 	
 	/** Setup the current default CFAllocator to use our malloc functions. */
-	static void ConfigureDefaultCFAllocator(void);
+	static CORE_API void ConfigureDefaultCFAllocator(void);
 
-	static bool CanOverallocateVirtualMemory();
+	static CORE_API bool CanOverallocateVirtualMemory();
 	
 #ifndef _MACH_VM_TYPES_H_
 	typedef unsigned long vm_address_t;
 #endif
 	
-	static vm_address_t NanoRegionStart;
-	static vm_address_t NanoRegionEnd;
+	static CORE_API vm_address_t NanoRegionStart;
+	static CORE_API vm_address_t NanoRegionEnd;
 };

@@ -71,19 +71,19 @@ typedef TSet<FApplePlatformSymbolDatabase, FApplePlatformSymbolDatabaseKeyFuncs>
 /**
  * Apple platform implementation of symbolication - not async. handler safe, so don't call during crash reporting!
  */
-struct CORE_API FApplePlatformSymbolication
+struct FApplePlatformSymbolication
 {
-	static void EnableCoreSymbolication(bool const bEnable);
+	static CORE_API void EnableCoreSymbolication(bool const bEnable);
 	
 	/**
 	 * @param Architecture Specify the architecture in case of universal binary, if no architecture is given, will try X86_64 then ARM-64
 	 */
-	static bool LoadSymbolDatabaseForBinary(FString SourceFolder, FString Binary, FString BinarySignature, TOptional<FString> Architecture, FApplePlatformSymbolDatabase& OutDatabase);
-	static bool SaveSymbolDatabaseForBinary(FString TargetFolder, FString Name, FString BinarySignature, FApplePlatformSymbolDatabase& Database);
+	static CORE_API bool LoadSymbolDatabaseForBinary(FString SourceFolder, FString Binary, FString BinarySignature, TOptional<FString> Architecture, FApplePlatformSymbolDatabase& OutDatabase);
+	static CORE_API bool SaveSymbolDatabaseForBinary(FString TargetFolder, FString Name, FString BinarySignature, FApplePlatformSymbolDatabase& Database);
 	
-	static bool SymbolInfoForStrippedSymbol(FApplePlatformSymbolDatabase const& Database, uint64 ProgramCounter, uint64 ModuleOffset, FString ModuleSignature, FProgramCounterSymbolInfo& Info);
+	static CORE_API bool SymbolInfoForStrippedSymbol(FApplePlatformSymbolDatabase const& Database, uint64 ProgramCounter, uint64 ModuleOffset, FString ModuleSignature, FProgramCounterSymbolInfo& Info);
 	
-	static bool SymbolInfoForAddress(uint64 ProgramCounter, FProgramCounterSymbolInfo& Info);
+	static CORE_API bool SymbolInfoForAddress(uint64 ProgramCounter, FProgramCounterSymbolInfo& Info);
 };
 
 typedef FApplePlatformSymbolDatabase FPlatformSymbolDatabase;

@@ -12,54 +12,54 @@ class FApplePlatformFile;
 /**
  * iOS File I/O implementation
 **/
-class CORE_API FIOSPlatformFile : public FApplePlatformFile
+class FIOSPlatformFile : public FApplePlatformFile
 {
 protected:
-	virtual FString NormalizeFilename(const TCHAR* Filename);
-	virtual FString NormalizeDirectory(const TCHAR* Directory);
+	CORE_API virtual FString NormalizeFilename(const TCHAR* Filename);
+	CORE_API virtual FString NormalizeDirectory(const TCHAR* Directory);
 
 public:
-	FIOSPlatformFile();
+	CORE_API FIOSPlatformFile();
 
 	//virtual bool Initialize(IPlatformFile* Inner, const TCHAR* CommandLineParam) override;
 
-	virtual bool FileExists(const TCHAR* Filename) override;
-	virtual int64 FileSize(const TCHAR* Filename) override;
-	virtual bool DeleteFile(const TCHAR* Filename) override;
-	virtual bool IsReadOnly(const TCHAR* Filename) override;
-	virtual bool MoveFile(const TCHAR* To, const TCHAR* From) override;
-	virtual bool SetReadOnly(const TCHAR* Filename, bool bNewReadOnlyValue) override;
+	CORE_API virtual bool FileExists(const TCHAR* Filename) override;
+	CORE_API virtual int64 FileSize(const TCHAR* Filename) override;
+	CORE_API virtual bool DeleteFile(const TCHAR* Filename) override;
+	CORE_API virtual bool IsReadOnly(const TCHAR* Filename) override;
+	CORE_API virtual bool MoveFile(const TCHAR* To, const TCHAR* From) override;
+	CORE_API virtual bool SetReadOnly(const TCHAR* Filename, bool bNewReadOnlyValue) override;
 
-	virtual FDateTime GetTimeStamp(const TCHAR* Filename) override;
-	virtual void SetTimeStamp(const TCHAR* Filename, const FDateTime DateTime) override;
-	virtual FDateTime GetAccessTimeStamp(const TCHAR* Filename) override;
-	virtual FString GetFilenameOnDisk(const TCHAR* Filename) override;
+	CORE_API virtual FDateTime GetTimeStamp(const TCHAR* Filename) override;
+	CORE_API virtual void SetTimeStamp(const TCHAR* Filename, const FDateTime DateTime) override;
+	CORE_API virtual FDateTime GetAccessTimeStamp(const TCHAR* Filename) override;
+	CORE_API virtual FString GetFilenameOnDisk(const TCHAR* Filename) override;
     
-    virtual FString ConvertToAbsolutePathForExternalAppForRead( const TCHAR* Filename ) override;
-    virtual FString ConvertToAbsolutePathForExternalAppForWrite( const TCHAR* Filename ) override;
+    CORE_API virtual FString ConvertToAbsolutePathForExternalAppForRead( const TCHAR* Filename ) override;
+    CORE_API virtual FString ConvertToAbsolutePathForExternalAppForWrite( const TCHAR* Filename ) override;
 
-	virtual FFileStatData GetStatData(const TCHAR* FilenameOrDirectory) override;
+	CORE_API virtual FFileStatData GetStatData(const TCHAR* FilenameOrDirectory) override;
 
-	virtual IFileHandle* OpenRead(const TCHAR* Filename, bool bAllowWrite = false) override;
-	virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) override;
+	CORE_API virtual IFileHandle* OpenRead(const TCHAR* Filename, bool bAllowWrite = false) override;
+	CORE_API virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) override;
 
-	virtual bool DirectoryExists(const TCHAR* Directory) override;
-	virtual bool CreateDirectory(const TCHAR* Directory) override;
-	virtual bool DeleteDirectory(const TCHAR* Directory) override;
+	CORE_API virtual bool DirectoryExists(const TCHAR* Directory) override;
+	CORE_API virtual bool CreateDirectory(const TCHAR* Directory) override;
+	CORE_API virtual bool DeleteDirectory(const TCHAR* Directory) override;
 
-	virtual bool IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor) override;
-	virtual bool IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor) override;
+	CORE_API virtual bool IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor) override;
+	CORE_API virtual bool IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor) override;
 
-	virtual bool DoesCreatePublicFiles() override;
-	virtual void SetCreatePublicFiles(bool bCreatePublicFilesIn) override;
+	CORE_API virtual bool DoesCreatePublicFiles() override;
+	CORE_API virtual void SetCreatePublicFiles(bool bCreatePublicFilesIn) override;
 	
 	// If app has a Shared File Container via the AppGroups capability, return the
 	// path or an empty string if it's not found
-	static FString GetSharedContainerPath(const TCHAR* AppGroupID);
+	static CORE_API FString GetSharedContainerPath(const TCHAR* AppGroupID);
 	
 protected:
-	virtual FString ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite) override;
-	virtual int32 OpenFileForMemMap(const FString& NormalizedFilename, EOpenMappedFlags OpenOptions, FString& OutFinalPath) override;
+	CORE_API virtual FString ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite) override;
+	CORE_API virtual int32 OpenFileForMemMap(const FString& NormalizedFilename, EOpenMappedFlags OpenOptions, FString& OutFinalPath) override;
 
 private:
 	bool IterateDirectoryCommon(const TCHAR* Directory, const TFunctionRef<bool(struct dirent*)>& Visitor);

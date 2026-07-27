@@ -134,33 +134,33 @@ struct TAllocatorHooks
 /**
  * Mac implementation of the Process OS functions
  **/
-struct CORE_API FMacPlatformProcess : public FApplePlatformProcess
+struct FMacPlatformProcess : public FApplePlatformProcess
 {
 	struct FProcEnumInfo;
 
 	/**
 	 * Process enumerator.
 	 */
-	class CORE_API FProcEnumerator
+	class FProcEnumerator
 	{
 	public:
 		// Constructor
-		FProcEnumerator();
+		CORE_API FProcEnumerator();
 		FProcEnumerator(const FProcEnumerator&) = delete;
 		FProcEnumerator& operator=(const FProcEnumerator&) = delete;
 
 		// Destructor
-		~FProcEnumerator();
+		CORE_API ~FProcEnumerator();
 
 		// Gets current process enumerator info.
-		FProcEnumInfo GetCurrent() const;
+		CORE_API FProcEnumInfo GetCurrent() const;
 
 		/**
 		 * Moves current to the next process.
 		 *
 		 * @returns True if succeeded. False otherwise.
 		 */
-		bool MoveNext();
+		CORE_API bool MoveNext();
 
 	private:
 		// Array of process info structures.
@@ -176,21 +176,21 @@ struct CORE_API FMacPlatformProcess : public FApplePlatformProcess
 	/**
 	 * Process enumeration info structure.
 	 */
-	struct CORE_API FProcEnumInfo
+	struct FProcEnumInfo
 	{
 		friend FProcEnumInfo FMacPlatformProcess::FProcEnumerator::GetCurrent() const;
 
 		// Gets process PID.
-		uint32 GetPID() const;
+		CORE_API uint32 GetPID() const;
 
 		// Gets parent process PID.
-		uint32 GetParentPID() const;
+		CORE_API uint32 GetParentPID() const;
 
 		// Gets process name. I.e. exec name.
-		FString GetName() const;
+		CORE_API FString GetName() const;
 
 		// Gets process full image path. I.e. full path of the exec file.
-		FString GetFullPath() const;
+		CORE_API FString GetFullPath() const;
 
 	private:
 		// Private constructor.
@@ -200,49 +200,49 @@ struct CORE_API FMacPlatformProcess : public FApplePlatformProcess
 		struct kinfo_proc ProcInfo;
 	};
 
-	static void* GetDllHandle( const TCHAR* Filename );
-	static void FreeDllHandle( void* DllHandle );
-	static void* GetDllExport( void* DllHandle, const TCHAR* ProcName );
-	static uint32 GetCurrentProcessId();
-	static uint32 GetCurrentCoreNumber();
-	static const TCHAR* BaseDir();
-	static const TCHAR* ComputerName();
-	static const TCHAR* UserName(bool bOnlyAlphaNumeric = true);
-	static void SetCurrentWorkingDirectoryToBaseDir();
-	static FString GetCurrentWorkingDirectory();
-	static const TCHAR* ExecutablePath();
-	static const TCHAR* ExecutableName(bool bRemoveExtension = true);
-	static FString GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration);
-	static const TCHAR* GetModuleExtension();
-	static const TCHAR* GetBinariesSubdirectory();
-	static const FString GetModulesDirectory();
-	static bool CanLaunchURL(const TCHAR* URL);
-	static void LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error);
-	static FString GetGameBundleId();
-	static FProcHandle CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild = nullptr);
-	static FProcHandle CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild);
-	static TTuple<FProcHandle, UE::HAL::EProcessId> CreateProc(const UE::HAL::FProcessStartInfo& StartInfo);
-	static FProcHandle OpenProcess(uint32 ProcessID);
-	static bool IsProcRunning( FProcHandle & ProcessHandle );
-	static void WaitForProc( FProcHandle & ProcessHandle );
-	static void CloseProc( FProcHandle & ProcessHandle );
-	static void TerminateProc( FProcHandle & ProcessHandle, bool KillTree = false );
-	static bool GetProcReturnCode( FProcHandle & ProcHandle, int32* ReturnCode );
-	static bool IsApplicationRunning( const TCHAR* ProcName );
-	static bool IsApplicationRunning( uint32 ProcessId );
-	static FString GetApplicationName( uint32 ProcessId );
-	static bool IsSandboxedApplication();
-	static bool LaunchFileInDefaultExternalApplication( const TCHAR* FileName, const TCHAR* Parms = NULL, ELaunchVerb::Type Verb = ELaunchVerb::Open, bool bPromptToOpenOnFailure = true);
-	static void ExploreFolder( const TCHAR* FilePath );
-	static FRunnableThread* CreateRunnableThread();
-	static void ClosePipe( void* ReadPipe, void* WritePipe );
-	static bool CreatePipe(void*& ReadPipe, void*& WritePipe, bool bWritePipeLocal = false);
-	static FString ReadPipe( void* ReadPipe );
-	static bool ReadPipeToArray(void* ReadPipe, TArray<uint8> & Output);
-	static bool WritePipe(void* WritePipe, const FString& Message, FString* OutWritten = nullptr);
-	static bool WritePipe(void* WritePipe, const uint8* Data, const int32 DataLength, int32* OutDataLength = nullptr);
-	static bool ExecProcess(const TCHAR* URL, const TCHAR* Params, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr, const TCHAR* OptionalWorkingDirectory = NULL, bool bShouldEndWithParentProcess = false);
-	static void SetThreadAffinityMask(uint64 AffinityMask);
+	static CORE_API void* GetDllHandle( const TCHAR* Filename );
+	static CORE_API void FreeDllHandle( void* DllHandle );
+	static CORE_API void* GetDllExport( void* DllHandle, const TCHAR* ProcName );
+	static CORE_API uint32 GetCurrentProcessId();
+	static CORE_API uint32 GetCurrentCoreNumber();
+	static CORE_API const TCHAR* BaseDir();
+	static CORE_API const TCHAR* ComputerName();
+	static CORE_API const TCHAR* UserName(bool bOnlyAlphaNumeric = true);
+	static CORE_API void SetCurrentWorkingDirectoryToBaseDir();
+	static CORE_API FString GetCurrentWorkingDirectory();
+	static CORE_API const TCHAR* ExecutablePath();
+	static CORE_API const TCHAR* ExecutableName(bool bRemoveExtension = true);
+	static CORE_API FString GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration);
+	static CORE_API const TCHAR* GetModuleExtension();
+	static CORE_API const TCHAR* GetBinariesSubdirectory();
+	static CORE_API const FString GetModulesDirectory();
+	static CORE_API bool CanLaunchURL(const TCHAR* URL);
+	static CORE_API void LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error);
+	static CORE_API FString GetGameBundleId();
+	static CORE_API FProcHandle CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild = nullptr);
+	static CORE_API FProcHandle CreateProc(const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild);
+	static CORE_API TTuple<FProcHandle, UE::HAL::EProcessId> CreateProc(const UE::HAL::FProcessStartInfo& StartInfo);
+	static CORE_API FProcHandle OpenProcess(uint32 ProcessID);
+	static CORE_API bool IsProcRunning( FProcHandle & ProcessHandle );
+	static CORE_API void WaitForProc( FProcHandle & ProcessHandle );
+	static CORE_API void CloseProc( FProcHandle & ProcessHandle );
+	static CORE_API void TerminateProc( FProcHandle & ProcessHandle, bool KillTree = false );
+	static CORE_API bool GetProcReturnCode( FProcHandle & ProcHandle, int32* ReturnCode );
+	static CORE_API bool IsApplicationRunning( const TCHAR* ProcName );
+	static CORE_API bool IsApplicationRunning( uint32 ProcessId );
+	static CORE_API FString GetApplicationName( uint32 ProcessId );
+	static CORE_API bool IsSandboxedApplication();
+	static CORE_API bool LaunchFileInDefaultExternalApplication( const TCHAR* FileName, const TCHAR* Parms = NULL, ELaunchVerb::Type Verb = ELaunchVerb::Open, bool bPromptToOpenOnFailure = true);
+	static CORE_API void ExploreFolder( const TCHAR* FilePath );
+	static CORE_API FRunnableThread* CreateRunnableThread();
+	static CORE_API void ClosePipe( void* ReadPipe, void* WritePipe );
+	static CORE_API bool CreatePipe(void*& ReadPipe, void*& WritePipe, bool bWritePipeLocal = false);
+	static CORE_API FString ReadPipe( void* ReadPipe );
+	static CORE_API bool ReadPipeToArray(void* ReadPipe, TArray<uint8> & Output);
+	static CORE_API bool WritePipe(void* WritePipe, const FString& Message, FString* OutWritten = nullptr);
+	static CORE_API bool WritePipe(void* WritePipe, const uint8* Data, const int32 DataLength, int32* OutDataLength = nullptr);
+	static CORE_API bool ExecProcess(const TCHAR* URL, const TCHAR* Params, int32* OutReturnCode, FString* OutStdOut, FString* OutStdErr, const TCHAR* OptionalWorkingDirectory = NULL, bool bShouldEndWithParentProcess = false);
+	static CORE_API void SetThreadAffinityMask(uint64 AffinityMask);
 	
 	/** Mixin some PosixOS functions */
 	static inline bool IsFirstInstance()
@@ -260,8 +260,8 @@ struct CORE_API FMacPlatformProcess : public FApplePlatformProcess
 	
 
 	// Mac specific
-	static const TCHAR* UserPreferencesDir();
-	static const TCHAR* UserLogsDir();
+	static CORE_API const TCHAR* UserPreferencesDir();
+	static CORE_API const TCHAR* UserLogsDir();
 
 private:
 

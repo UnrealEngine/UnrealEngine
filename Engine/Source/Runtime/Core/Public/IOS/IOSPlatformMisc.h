@@ -22,64 +22,64 @@ class TFunction;
 /**
 * iOS implementation of the misc OS functions
 **/
-struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
+struct FIOSPlatformMisc : public FApplePlatformMisc
 {
-    static void PlatformPreInit();
-	static void PlatformInit();
-	static void PlatformTearDown();
-    static void PlatformHandleSplashScreen(bool ShowSplashScreen = false);
-	static const TCHAR* GetPlatformFeaturesModuleName();
+    static CORE_API void PlatformPreInit();
+	static CORE_API void PlatformInit();
+	static CORE_API void PlatformTearDown();
+    static CORE_API void PlatformHandleSplashScreen(bool ShowSplashScreen = false);
+	static CORE_API const TCHAR* GetPlatformFeaturesModuleName();
 
 	FORCEINLINE static constexpr int32 GetMaxPathLength()
 	{
 		return IOS_MAX_PATH;
 	}
 
-	static bool AllowThreadHeartBeat();
+	static CORE_API bool AllowThreadHeartBeat();
 
-	static EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
-	static void SetMemoryWarningHandler(void (* Handler)(const FGenericMemoryWarningContext& Context));
-	static bool HasMemoryWarningHandler();
-	static bool HasPlatformFeature(const TCHAR* FeatureName);
-	static bool SetStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName, const FString& InValue);
-	static bool GetStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName, FString& OutValue);
-	static bool DeleteStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName);
-	static bool DeleteStoredSection(const FString& InStoreId, const FString& InSectionName);
-	static void GetValidTargetPlatforms(class TArray<class FString>& TargetPlatformNames);
-	static const TCHAR* GamePersistentDownloadDir();
-    static bool HasSeparateChannelForDebugOutput();
+	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
+	static CORE_API void SetMemoryWarningHandler(void (* Handler)(const FGenericMemoryWarningContext& Context));
+	static CORE_API bool HasMemoryWarningHandler();
+	static CORE_API bool HasPlatformFeature(const TCHAR* FeatureName);
+	static CORE_API bool SetStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName, const FString& InValue);
+	static CORE_API bool GetStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName, FString& OutValue);
+	static CORE_API bool DeleteStoredValue(const FString& InStoreId, const FString& InSectionName, const FString& InKeyName);
+	static CORE_API bool DeleteStoredSection(const FString& InStoreId, const FString& InSectionName);
+	static CORE_API void GetValidTargetPlatforms(class TArray<class FString>& TargetPlatformNames);
+	static CORE_API const TCHAR* GamePersistentDownloadDir();
+    static CORE_API bool HasSeparateChannelForDebugOutput();
 
-	static void RequestExit(bool Force, const TCHAR* CallSite = nullptr);
-	static void RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite = nullptr);
+	static CORE_API void RequestExit(bool Force, const TCHAR* CallSite = nullptr);
+	static CORE_API void RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite = nullptr);
 
 	UE_DEPRECATED(4.21, "Use GetDeviceVolume, it is now callable on all platforms.")
-	static int GetAudioVolume();
+	static CORE_API int GetAudioVolume();
 
-	static bool AreHeadphonesPluggedIn();
-	static int GetBatteryLevel();
-	static bool IsRunningOnBattery();
-	static float GetDeviceTemperatureLevel();
-	static EDeviceThermalState GetDeviceThermalState();
-	static EDeviceScreenOrientation GetDeviceOrientation();
-	static void SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation);
-	static int32 GetDeviceVolume();
-	static void SetBrightness(float Brightness);
-	static float GetBrightness();
+	static CORE_API bool AreHeadphonesPluggedIn();
+	static CORE_API int GetBatteryLevel();
+	static CORE_API bool IsRunningOnBattery();
+	static CORE_API float GetDeviceTemperatureLevel();
+	static CORE_API EDeviceThermalState GetDeviceThermalState();
+	static CORE_API EDeviceScreenOrientation GetDeviceOrientation();
+	static CORE_API void SetAllowedDeviceOrientation(EDeviceScreenOrientation NewAllowedDeviceOrientation);
+	static CORE_API int32 GetDeviceVolume();
+	static CORE_API void SetBrightness(float Brightness);
+	static CORE_API float GetBrightness();
 	static bool SupportsBrightness() { return true; }
-    static bool IsInLowPowerMode();
+    static CORE_API bool IsInLowPowerMode();
 
 	// These two functions can be used to see if we're in designed for ipad mode explicltly
 	// on vision os or mac. This check may not be valid in the future, but will do the trick for now
-	static bool IsDesignedForIpadOnVisionOS();
-	static bool IsDesignedForIpadOnMacOS();
+	static CORE_API bool IsDesignedForIpadOnVisionOS();
+	static CORE_API bool IsDesignedForIpadOnMacOS();
 
 	//////// Notifications
-	static void RegisterForRemoteNotifications();
-	static bool IsRegisteredForRemoteNotifications();
-	static void UnregisterForRemoteNotifications();
+	static CORE_API void RegisterForRemoteNotifications();
+	static CORE_API bool IsRegisteredForRemoteNotifications();
+	static CORE_API void UnregisterForRemoteNotifications();
 	// Check if notifications are allowed if min iOS version is < 10
 	UE_DEPRECATED(4.21, "IsAllowedRemoteNotifications is deprecated. Use FIOSLocalNotificationService::CheckAllowedNotifications instead.")
-	static bool IsAllowedRemoteNotifications();
+	static CORE_API bool IsAllowedRemoteNotifications();
 
 	enum EIOSAuthNotificationStatus
 	{
@@ -90,28 +90,28 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 		Ephemeral,
 		Unknown
 	};
-	static EIOSAuthNotificationStatus GetNotificationAuthorizationStatus();
+	static CORE_API EIOSAuthNotificationStatus GetNotificationAuthorizationStatus();
     
-	static FString GetPendingActivationProtocol();
+	static CORE_API FString GetPendingActivationProtocol();
 	
-    static bool IsEntitlementEnabled(const char *EntitlementToCheck);
+    static CORE_API bool IsEntitlementEnabled(const char *EntitlementToCheck);
 	
-	static class IPlatformChunkInstall* GetPlatformChunkInstall();
+	static CORE_API class IPlatformChunkInstall* GetPlatformChunkInstall();
 
-	static bool SupportsForceTouchInput();
+	static CORE_API bool SupportsForceTouchInput();
 
-	static void PrepareMobileHaptics(EMobileHapticsType Type);
-	static void TriggerMobileHaptics();
-	static void ReleaseMobileHaptics();
+	static CORE_API void PrepareMobileHaptics(EMobileHapticsType Type);
+	static CORE_API void TriggerMobileHaptics();
+	static CORE_API void ReleaseMobileHaptics();
 
-	static void ShareURL(const FString& URL, const FText& Description, int32 LocationHintX, int32 LocationHintY);
+	static CORE_API void ShareURL(const FString& URL, const FText& Description, int32 LocationHintX, int32 LocationHintY);
 
-	static FString LoadTextFileFromPlatformPackage(const FString& RelativePath);
-	static bool FileExistsInPlatformPackage(const FString& RelativePath);
+	static CORE_API FString LoadTextFileFromPlatformPackage(const FString& RelativePath);
+	static CORE_API bool FileExistsInPlatformPackage(const FString& RelativePath);
 
-	static void EnableVoiceChat(bool bEnable);
-	static bool IsVoiceChatEnabled();
-	static bool HasRecordPermission();
+	static CORE_API void EnableVoiceChat(bool bEnable);
+	static CORE_API bool IsVoiceChatEnabled();
+	static CORE_API bool HasRecordPermission();
 
 	/**
 	 * Tri-state microphone (Apple "record") permission query, parallel to GetNotificationAuthorizationStatus.
@@ -125,27 +125,27 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 		Granted,
 		Unknown
 	};
-	static EIOSAuthMicrophonePermissionStatus GetMicrophonePermissionStatus();
+	static CORE_API EIOSAuthMicrophonePermissionStatus GetMicrophonePermissionStatus();
 
 	//////// Platform specific
-	static int GetDefaultStackSize();
-	static void HandleLowMemoryWarning();
-	static bool IsPackagedForDistribution();
+	static CORE_API int GetDefaultStackSize();
+	static CORE_API void HandleLowMemoryWarning();
+	static CORE_API bool IsPackagedForDistribution();
 	/**
 	 * Implemented using UIDevice::identifierForVendor,
 	 * so all the caveats that apply to that API call apply here.
 	 */
-	static FString GetDeviceId();
-	static FString GetOSVersion();
-	static FString GetUniqueAdvertisingId();
+	static CORE_API FString GetDeviceId();
+	static CORE_API FString GetOSVersion();
+	static CORE_API FString GetUniqueAdvertisingId();
 
 	// bInIncludeFreeable determines whether to use the "Important" iOS free space value or the actual free space (Capacity). 
 	// The "Important" value is almost certainly what you want - but it's slow (upwards of 100ms).
-	static bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& OutTotalNumberOfBytes, uint64& OutNumberOfFreeBytes, bool bInIncludeFreeable = true);
+	static CORE_API bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& OutTotalNumberOfBytes, uint64& OutNumberOfFreeBytes, bool bInIncludeFreeable = true);
 	
-	static void RequestStoreReview();
+	static CORE_API void RequestStoreReview();
 
-	static bool IsUpdateAvailable();
+	static CORE_API bool IsUpdateAvailable();
 	
 	// GetIOSDeviceType is deprecated in 4.26 and is no longer updated. See below.
 	enum EIOSDevice
@@ -217,41 +217,41 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 	};
 
 	UE_DEPRECATED(4.26, "Use GetDefaultDeviceProfileName() which uses the [IOSDeviceMappings] entries in BaseDeviceProfiles.ini and can be updated to support newly released devices.")
-	static EIOSDevice GetIOSDeviceType();
+	static CORE_API EIOSDevice GetIOSDeviceType();
 
-	static const TCHAR* GetDefaultDeviceProfileName();
+	static CORE_API const TCHAR* GetDefaultDeviceProfileName();
 
-	static FString GetCPUVendor();
-	static FString GetCPUBrand();
-	static void GetOSVersions(FString& out_OSVersionLabel, FString& out_OSSubVersionLabel);
-	static int32 IOSVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
-	static FString GetProjectVersion();
-	static FString GetBuildNumber();
+	static CORE_API FString GetCPUVendor();
+	static CORE_API FString GetCPUBrand();
+	static CORE_API void GetOSVersions(FString& out_OSVersionLabel, FString& out_OSSubVersionLabel);
+	static CORE_API int32 IOSVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
+	static CORE_API FString GetProjectVersion();
+	static CORE_API FString GetBuildNumber();
 
     /**
      * @return true if the app is able to refresh in the background
      */
-    static bool IsBackgroundAppRefreshAvailable();
+    static CORE_API bool IsBackgroundAppRefreshAvailable();
 
     /**
      * Open the Settings app at the Notification page for this app.
      */
-    static void OpenAppNotificationSettings();
+    static CORE_API void OpenAppNotificationSettings();
 	
     /**
      * Open the app's custom settings in the Settings App.
      */
-    static void OpenAppCustomSettings();
+    static CORE_API void OpenAppCustomSettings();
 
-	static void SetGracefulTerminationHandler();
-	static void SetCrashHandler(void(*CrashHandler)(const FGenericCrashContext& Context));
+	static CORE_API void SetGracefulTerminationHandler();
+	static CORE_API void SetCrashHandler(void(*CrashHandler)(const FGenericCrashContext& Context));
 
 	static bool SupportsDeviceCheckToken()
 	{
 		return true;
 	}
 
-	static bool RequestDeviceCheckToken(TFunction<void(const TArray<uint8>&)> QuerySucceededFunc, TFunction<void(const FString&, const FString&)> QueryFailedFunc);
+	static CORE_API bool RequestDeviceCheckToken(TFunction<void(const TArray<uint8>&)> QuerySucceededFunc, TFunction<void(const FString&, const FString&)> QueryFailedFunc);
 	
    
 	FORCEINLINE static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
@@ -261,25 +261,25 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 		ColorGamut = EDisplayColorGamut::sRGB_D65;
 	}
 
-	static float GetVirtualKeyboardInputHeight();
+	static CORE_API float GetVirtualKeyboardInputHeight();
 
-	static int32 GetMaxRefreshRate();
+	static CORE_API int32 GetMaxRefreshRate();
 
     // added these for now because Crashlytics doesn't properly break up different callstacks all ending in UE_LOG(LogXXX, Fatal, ...)
-    static FORCENOINLINE CA_NO_RETURN void GPUAssert();
-    static FORCENOINLINE CA_NO_RETURN void MetalAssert();
+    static CORE_API FORCENOINLINE CA_NO_RETURN void GPUAssert();
+    static CORE_API FORCENOINLINE CA_NO_RETURN void MetalAssert();
 
-	static bool CPUHasHwCrcSupport();
-	static bool CPUHasHwAesSupport();
+	static CORE_API bool CPUHasHwCrcSupport();
+	static CORE_API bool CPUHasHwAesSupport();
 
 	UE_DEPRECATED(6.0, "GetDiscardableCacheDir() is deprecated, please use FPlatformProcess::UserCachesDir() instead.")
-	static FString GetDiscardableCacheDir();
+	static CORE_API FString GetDiscardableCacheDir();
 
 #if !UE_BUILD_SHIPPING
-	static bool IsConsoleOpen();
+	static CORE_API bool IsConsoleOpen();
 #endif
 
-	static const class TMap<FString, FString>& GetConfigRuleVars();
+	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();
 };
 
 typedef FIOSPlatformMisc FPlatformMisc;

@@ -12,7 +12,7 @@
 /**
 * Mac implementation of the memory OS functions
 **/
-struct CORE_API FMacPlatformMemory : public FApplePlatformMemory
+struct FMacPlatformMemory : public FApplePlatformMemory
 {
 	/**
 	 * Mac representation of a shared memory region
@@ -43,11 +43,11 @@ struct CORE_API FMacPlatformMemory : public FApplePlatformMemory
 	
 	
 	//~ Begin FGenericPlatformMemory Interface
-	static FPlatformMemoryStats GetStats();
-	static const FPlatformMemoryConstants& GetConstants();
-	static FMalloc* BaseAllocator();
+	static CORE_API FPlatformMemoryStats GetStats();
+	static CORE_API const FPlatformMemoryConstants& GetConstants();
+	static CORE_API FMalloc* BaseAllocator();
 	
-	static FGenericPlatformMemoryStats::EMemoryPressureStatus MemoryPressureStatus;
+	static CORE_API FGenericPlatformMemoryStats::EMemoryPressureStatus MemoryPressureStatus;
 	
 	static CORE_API FSharedMemoryRegion * MapNamedSharedMemoryRegion(const FString& InName, bool bCreate, uint32 AccessMode, SIZE_T Size);
 	static CORE_API bool UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * MemoryRegion);

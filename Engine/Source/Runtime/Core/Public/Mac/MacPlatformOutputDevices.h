@@ -7,10 +7,10 @@
 #pragma once
 #include "GenericPlatform/GenericPlatformOutputDevices.h"
 
-struct CORE_API FMacPlatformOutputDevices : public FGenericPlatformOutputDevices
+struct FMacPlatformOutputDevices : public FGenericPlatformOutputDevices
 {
-	static FOutputDevice*			GetEventLog();
-	static FOutputDeviceError*      GetError();
+	static CORE_API FOutputDevice*			GetEventLog();
+	static CORE_API FOutputDeviceError*      GetError();
 };
 
 typedef FMacPlatformOutputDevices FPlatformOutputDevices;

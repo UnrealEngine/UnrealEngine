@@ -4,15 +4,15 @@
 
 #include "Apple/ApplePlatformAffinity.h"
 
-class CORE_API FIOSPlatformAffinity : public FApplePlatformAffinity
+class FIOSPlatformAffinity : public FApplePlatformAffinity
 {
 public:
-	static const uint64 GetMainGameMask();
-	static const uint64 GetRenderingThreadMask();
-	static const uint64 GetRTHeartBeatMask();
-	static const uint64 GetPoolThreadMask();
-	static const uint64 GetTaskGraphThreadMask();
-	static const uint64 GetNoAffinityMask();
+	static CORE_API const uint64 GetMainGameMask();
+	static CORE_API const uint64 GetRenderingThreadMask();
+	static CORE_API const uint64 GetRTHeartBeatMask();
+	static CORE_API const uint64 GetPoolThreadMask();
+	static CORE_API const uint64 GetTaskGraphThreadMask();
+	static CORE_API const uint64 GetNoAffinityMask();
 };
 
 typedef FIOSPlatformAffinity FPlatformAffinityBase;

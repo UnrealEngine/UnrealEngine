@@ -8,9 +8,9 @@
 #include "GenericPlatform/GenericPlatformOutputDevices.h"
 #include "Misc/OutputDeviceFile.h"
 
-struct CORE_API FIOSPlatformOutputDevices : public FGenericPlatformOutputDevices
+struct FIOSPlatformOutputDevices : public FGenericPlatformOutputDevices
 {
-    static FOutputDevice*		GetLog();
+    static CORE_API FOutputDevice*		GetLog();
 };
 
 typedef FIOSPlatformOutputDevices FPlatformOutputDevices;

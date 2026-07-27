@@ -14,7 +14,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
  * Apple implementation of the Atomics OS functions
  **/
-struct CORE_API FApplePlatformAtomics : public FClangPlatformAtomics
+struct FApplePlatformAtomics : public FClangPlatformAtomics
 {
 #if	PLATFORM_HAS_128BIT_ATOMICS
 	static FORCEINLINE bool InterlockedCompareExchange128( volatile FInt128* Dest, const FInt128& Exchange, FInt128* Comparand )

@@ -12,10 +12,10 @@
 /**
 * IOS implementation of the memory OS functions
 **/
-struct CORE_API FIOSPlatformMemory : public FApplePlatformMemory
+struct FIOSPlatformMemory : public FApplePlatformMemory
 {
     // added this for now because Crashlytics doesn't properly break up different callstacks all ending in UE_LOG(LogXXX, Fatal, ...)
-    [[noreturn]] static void OnOutOfMemory(uint64 Size, uint32 Alignment);
+    [[noreturn]] static CORE_API void OnOutOfMemory(uint64 Size, uint32 Alignment);
 };
 
 typedef FIOSPlatformMemory FPlatformMemory;

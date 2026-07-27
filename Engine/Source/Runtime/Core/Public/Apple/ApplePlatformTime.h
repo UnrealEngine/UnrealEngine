@@ -28,17 +28,17 @@
 /**
 * Apple platform implementation of the Time OS functions
 **/
-struct CORE_API FApplePlatformTime : public FGenericPlatformTime
+struct FApplePlatformTime : public FGenericPlatformTime
 {
-	static double InitTiming();
+	static CORE_API double InitTiming();
 
-	static double Seconds();
+	static CORE_API double Seconds();
 
-	static uint32 Cycles();
+	static CORE_API uint32 Cycles();
 
-	static uint64 Cycles64();
+	static CORE_API uint64 Cycles64();
 
-	static FCPUTime GetCPUTime();
+	static CORE_API FCPUTime GetCPUTime();
 
 	static inline double GetSecondsTimeOffset()
 	{

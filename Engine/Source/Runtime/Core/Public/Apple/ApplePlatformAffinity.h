@@ -4,7 +4,7 @@
 
 #include "GenericPlatform/GenericPlatformAffinity.h"
 
-class CORE_API FApplePlatformAffinity : public FGenericPlatformAffinity
+class FApplePlatformAffinity : public FGenericPlatformAffinity
 {
 public:
 	static EThreadPriority GetRenderingThreadPriority()

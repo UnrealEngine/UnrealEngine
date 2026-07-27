@@ -73,27 +73,27 @@ struct FIOSApplicationInfo
     static FIOSMallocCrashHandler* CrashMalloc;
 };
 
-struct CORE_API FIOSCrashContext : public FApplePlatformCrashContext
+struct FIOSCrashContext : public FApplePlatformCrashContext
 {
 	/** Constructor */
-	FIOSCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage);
+	CORE_API FIOSCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage);
 
 	/** Copies the PLCrashReporter minidump */
-	void CopyMinidump(char const* OutputPath, char const* InputPath) const;
+	CORE_API void CopyMinidump(char const* OutputPath, char const* InputPath) const;
 
 	/** Generates the ensure/crash info into the given folder */
-	void GenerateInfoInFolder(char const* const InfoFolder, bool bIsEnsure = false) const;
+	CORE_API void GenerateInfoInFolder(char const* const InfoFolder, bool bIsEnsure = false) const;
 	
 	/** Generates information for crash reporter */
-	void GenerateCrashInfo() const;
+	CORE_API void GenerateCrashInfo() const;
 	
 	/** Generates information for ensures sent via the CrashReporter */
-	void GenerateEnsureInfo() const;
+	CORE_API void GenerateEnsureInfo() const;
 	
 	/** Creates the crash folder */
-	FString CreateCrashFolder() const;
+	CORE_API FString CreateCrashFolder() const;
     
-    static void SetGenerateScreenshotFunc(const TFunction<void(char const* const InfoFolder)>& InGenerateScreenshotFunc);
+    static CORE_API void SetGenerateScreenshotFunc(const TFunction<void(char const* const InfoFolder)>& InGenerateScreenshotFunc);
 	
 private:
 	/** Serializes platform specific properties to the buffer. */

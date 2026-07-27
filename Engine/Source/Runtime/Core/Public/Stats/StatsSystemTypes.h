@@ -601,7 +601,7 @@ private:
 	/** ST_int64 and IsPackedCCAndDuration. */
 	uint32	CCAndDuration[2];
 	/** For FName. */
-	CORE_API const FString GetName() const
+	const FString GetName() const
 	{
 		return FName::SafeString(FNameEntryId::FromUnstableInt(static_cast<uint32>(Cycles)));
 	}

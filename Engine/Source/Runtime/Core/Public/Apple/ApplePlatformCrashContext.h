@@ -11,10 +11,10 @@
 /**
  * Declaration for common crash context implementation for Apple platforms.
  */
-struct CORE_API FApplePlatformCrashContext : public FGenericCrashContext
+struct FApplePlatformCrashContext : public FGenericCrashContext
 {
-	FApplePlatformCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage);
-	~FApplePlatformCrashContext();
+	CORE_API FApplePlatformCrashContext(ECrashContextType InType, const TCHAR* InErrorMessage);
+	CORE_API ~FApplePlatformCrashContext();
 	
 	/** Signal number */
 	int32 Signal;
@@ -44,34 +44,34 @@ struct CORE_API FApplePlatformCrashContext : public FGenericCrashContext
 	 * @param InInfo additional info (e.g. address we tried to read, etc)
 	 * @param InContext thread context
 	 */
-	void InitFromSignal(int32 InSignal, siginfo_t* InInfo, void* InContext);
+	CORE_API void InitFromSignal(int32 InSignal, siginfo_t* InInfo, void* InContext);
 	
 	/** Initialise context for reporting crash. */
-	int32 ReportCrash(void) const;
+	CORE_API int32 ReportCrash(void) const;
 	
 	/** Generates a string representation for the execption/signal Info. */
-	static void CreateExceptionInfoString(int32 Signal, siginfo_t* Info);
+	static CORE_API void CreateExceptionInfoString(int32 Signal, siginfo_t* Info);
 	
 	/** Converts the PLCrashReporter minidump */
-	static void ConvertMinidump(char const* OutputPath, char const* InputPath);
+	static CORE_API void ConvertMinidump(char const* OutputPath, char const* InputPath);
 	
 	/** Write a line of UTF-8 to a file */
-	static void WriteLine(int ReportFile, const ANSICHAR* Line = NULL);
+	static CORE_API void WriteLine(int ReportFile, const ANSICHAR* Line = NULL);
 	
 	/** Serializes UTF string to UTF-16 */
-	static void WriteUTF16String(int ReportFile, const TCHAR* UTFString4BytesChar, uint32 NumChars);
+	static CORE_API void WriteUTF16String(int ReportFile, const TCHAR* UTFString4BytesChar, uint32 NumChars);
 	
 	/** Serializes UTF string to UTF-16 */
-	static void WriteUTF16String(int ReportFile, const TCHAR* UTFString4BytesChar);
+	static CORE_API void WriteUTF16String(int ReportFile, const TCHAR* UTFString4BytesChar);
 	
 	/** Writes UTF-16 line to a file */
-	static void WriteLine(int ReportFile, const TCHAR* Line);
+	static CORE_API void WriteLine(int ReportFile, const TCHAR* Line);
 	
 	/** Async-safe ItoA */
-	static ANSICHAR* ItoANSI(uint64 Val, uint64 Base, uint32 Len = 0);
+	static CORE_API ANSICHAR* ItoANSI(uint64 Val, uint64 Base, uint32 Len = 0);
 	
 	/** Async-safe ItoT */
-	static TCHAR* ItoTCHAR(uint64 Val, uint64 Base, uint32 Len = 0);
+	static CORE_API TCHAR* ItoTCHAR(uint64 Val, uint64 Base, uint32 Len = 0);
 
 protected:
 

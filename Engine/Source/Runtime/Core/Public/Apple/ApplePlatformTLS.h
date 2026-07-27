@@ -35,18 +35,18 @@ namespace ApplePlatformTLS_Private
 /**
 * Apple implementation of the TLS OS functions
 **/
-struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
+struct FApplePlatformTLS : public FGenericPlatformTLS
 {
 	/**
 	 * Returns the currently executing thread's id
 	 */
-	static uint32 GetCurrentThreadId(void);
+	static CORE_API uint32 GetCurrentThreadId(void);
 
 	/**
 	 * Allocates a thread local store slot
 	 */
 #if WITH_EXTENDED_TLS
-	static uint32 AllocTlsSlot(void);
+	static CORE_API uint32 AllocTlsSlot(void);
 #else
 	UE_FORCEINLINE_HINT static uint32 AllocTlsSlot(void)
 	{
@@ -106,7 +106,7 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	 * @param SlotIndex the TLS index to store it in
 	 */
 #if WITH_EXTENDED_TLS
-	static void FreeTlsSlot(uint32 SlotIndex);
+	static CORE_API void FreeTlsSlot(uint32 SlotIndex);
 #else
 	UE_FORCEINLINE_HINT static void FreeTlsSlot(uint32 SlotIndex)
 	{

@@ -21,11 +21,11 @@ class FMacGPUDescriptor;
 /**
 * Mac implementation of the misc OS functions
 **/
-struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
+struct FMacPlatformMisc : public FApplePlatformMisc
 {
-	static void PlatformPreInit();
-	static void PlatformInit();
-	static void PlatformTearDown();
+	static CORE_API void PlatformPreInit();
+	static CORE_API void PlatformInit();
+	static CORE_API void PlatformTearDown();
 
 	UE_FORCEINLINE_HINT static constexpr int32 GetMaxPathLength()
 	{
@@ -37,23 +37,23 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 		return TEXT(":");
 	}
 
-	static TArray<uint8> GetMacAddress();
+	static CORE_API TArray<uint8> GetMacAddress();
 
-	static void RequestExit(bool Force, const TCHAR* CallSite = nullptr);
-	static EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
-	static bool CommandLineCommands();
-	static int32 NumberOfCores();
-	static int32 NumberOfCoresIncludingHyperthreads();
-	static void NormalizePath(FString& InPath);
-	static void NormalizePath(FStringBuilderBase& InPath);
-	static FString GetPrimaryGPUBrand();
-	static struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription, bool bVerbose = true);
-	static void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );
-	static FString GetOSVersion();
-	static bool HasPlatformFeature(const TCHAR* FeatureName);
-	static bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes);
-	static bool HasSeparateChannelForDebugOutput();
-	static FString GetBonjourName();
+	static CORE_API void RequestExit(bool Force, const TCHAR* CallSite = nullptr);
+	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
+	static CORE_API bool CommandLineCommands();
+	static CORE_API int32 NumberOfCores();
+	static CORE_API int32 NumberOfCoresIncludingHyperthreads();
+	static CORE_API void NormalizePath(FString& InPath);
+	static CORE_API void NormalizePath(FStringBuilderBase& InPath);
+	static CORE_API FString GetPrimaryGPUBrand();
+	static CORE_API struct FGPUDriverInfo GetGPUDriverInfo(const FString& DeviceDescription, bool bVerbose = true);
+	static CORE_API void GetOSVersions( FString& out_OSVersionLabel, FString& out_OSSubVersionLabel );
+	static CORE_API FString GetOSVersion();
+	static CORE_API bool HasPlatformFeature(const TCHAR* FeatureName);
+	static CORE_API bool GetDiskTotalAndFreeSpace(const FString& InPath, uint64& TotalNumberOfBytes, uint64& NumberOfFreeBytes);
+	static CORE_API bool HasSeparateChannelForDebugOutput();
+	static CORE_API FString GetBonjourName();
 
 	/** 
 	 * Determines the shader format for the plarform
@@ -67,14 +67,14 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	 *
 	 * @return	CPU vendor name
 	 */
-	static FString GetCPUVendor();
+	static CORE_API FString GetCPUVendor();
 
 	/**
 	 * Uses cpuid instruction to get the CPU brand string
 	 *
 	 * @return    CPU brand string
 	 */
-	static FString GetCPUBrand();
+	static CORE_API FString GetCPUBrand();
 
 	/**
 	 * Uses cpuid instruction to get the vendor string
@@ -90,46 +90,46 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	 *			Bits 20-27	Extended family
 	 *			Bits 28-31	Reserved
 	 */
-	static uint32 GetCPUInfo();
+	static CORE_API uint32 GetCPUInfo();
 
-	static void SetGracefulTerminationHandler();
+	static CORE_API void SetGracefulTerminationHandler();
 	
-	static void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context));
+	static CORE_API void SetCrashHandler(void (* CrashHandler)(const FGenericCrashContext& Context));
 
 	/** @return Get the name of the platform specific file manager (Finder) */
-	static FText GetFileManagerName();
+	static CORE_API FText GetFileManagerName();
 
 	/**
 	 * Returns whether the platform is running on battery power or not.
 	 */
-	static bool IsRunningOnBattery();
+	static CORE_API bool IsRunningOnBattery();
 
-	static IPlatformChunkInstall* GetPlatformChunkInstall();
+	static CORE_API IPlatformChunkInstall* GetPlatformChunkInstall();
 
 	/**
 	 * Returns if current < target returns 1, if current > target returns 1, else current == target and returns 0.
 	 */
-	static int32 MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
+	static CORE_API int32 MacOSXVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
 
 	/**
 	 * Gets a globally unique ID the represents a particular operating system install.
 	 */
-	static FString GetOperatingSystemId();
+	static CORE_API FString GetOperatingSystemId();
 
-	static FString GetXcodePath();
+	static CORE_API FString GetXcodePath();
 
 	/**
 	 * Returns if current < target returns 1, if current > target returns 1, else current == target and returns 0.
 	 */
-	static int32 XCodeVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
+	static CORE_API int32 XCodeVersionCompare(uint8 Major, uint8 Minor, uint8 Revision);
 	
-	static bool IsSupportedXcodeVersionInstalled();
+	static CORE_API bool IsSupportedXcodeVersionInstalled();
 
 #if WITH_EDITOR
-	static bool IsRunningOnRecommendedMinSpecHardware();
+	static CORE_API bool IsRunningOnRecommendedMinSpecHardware();
 #endif // WITH_EDITOR
 
-	static void MergeDefaultArgumentsIntoCommandLine(FString& CommandLine, FString DefaultArguments);
+	static CORE_API void MergeDefaultArgumentsIntoCommandLine(FString& CommandLine, FString DefaultArguments);
 	
 	enum class EMacGPUNotification : uint8
 	{
@@ -139,23 +139,23 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	};
 	
 	/** Handle GPU change notifications. */
-	static void GPUChangeNotification(uint64_t DeviceRegistryID, EMacGPUNotification Notification);
+	static CORE_API void GPUChangeNotification(uint64_t DeviceRegistryID, EMacGPUNotification Notification);
 	
 	using FGPUDescriptor = FMacGPUDescriptor;
 
 	/** Returns the static list of GPUs in the current machine. */
-	static TArray<FGPUDescriptor> const& GetGPUDescriptors();
+	static CORE_API TArray<FGPUDescriptor> const& GetGPUDescriptors();
 	
 	/** Returns the index of the GPU to use or -1 if we should just use the default. */
-	static int32 GetExplicitRendererIndex();
+	static CORE_API int32 GetExplicitRendererIndex();
     
     /** Update the driver monitor statistics for the given GPU - called once a frame by the Mac RHI's, no need to call otherwise - use GetPerformanceStatistics instead. */
-    static void UpdateDriverMonitorStatistics(int32 DeviceIndex);
+    static CORE_API void UpdateDriverMonitorStatistics(int32 DeviceIndex);
 
-	static int GetDefaultStackSize();
+	static CORE_API int GetDefaultStackSize();
 
 	/** Updates variables in GMacAppInfo that cannot be initialized before PlatformPostInit() */
-	static void PostInitMacAppInfoUpdate();
+	static CORE_API void PostInitMacAppInfoUpdate();
 
 	inline static void ChooseHDRDeviceAndColorGamut(uint32 DeviceId, uint32 DisplayNitLevel, EDisplayOutputFormat& OutputDevice, EDisplayColorGamut& ColorGamut)
 	{

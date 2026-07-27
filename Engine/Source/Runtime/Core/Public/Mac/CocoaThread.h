@@ -43,7 +43,7 @@ extern CORE_API uint32 GMacMainThreadId;
 CORE_API void MainThreadCall(dispatch_block_t Block, bool const bWait = true, NSString* WaitMode = NSDefaultRunLoopMode);
 
 UE_DEPRECATED(5.6, "Use the alternative with inverted last parameters")
-CORE_API inline void MainThreadCall(dispatch_block_t Block, NSString* WaitMode, bool const bWait = true)
+inline void MainThreadCall(dispatch_block_t Block, NSString* WaitMode, bool const bWait = true)
 {
 	MainThreadCall(Block, bWait, WaitMode);
 }
@@ -74,7 +74,7 @@ ReturnType MainThreadReturn(ReturnType (^Block)(void), NSString* WaitMode = NSDe
 CORE_API void GameThreadCall(dispatch_block_t Block, bool const bWait = true, NSArray* SendModes = @[ NSDefaultRunLoopMode ]);
 
 UE_DEPRECATED(5.6, "Use the alternative with inverted last parameters")
-CORE_API inline void GameThreadCall(dispatch_block_t Block, NSArray* SendModes, bool const bWait = true)
+inline void GameThreadCall(dispatch_block_t Block, NSArray* SendModes, bool const bWait = true)
 {
 	GameThreadCall(Block, bWait, SendModes);
 }

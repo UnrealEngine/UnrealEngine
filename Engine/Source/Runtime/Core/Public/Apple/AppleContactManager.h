@@ -16,7 +16,7 @@
 * Apple implementation of accessing device Contacts.
 * @warning You will not be able to use this class (access will be silently denied, or worse, your app may crash), unless you have a valid NSContactsUsageDescription string in your plist.
 **/
-class CORE_API FAppleContactManager 
+class FAppleContactManager 
 {
 public:
 	enum class ELabeledContactType
@@ -42,16 +42,16 @@ public:
 		TArray<FLabeledContactValue> EmailAddresses;
 	};
 	
-	FAppleContactManager();
+	CORE_API FAppleContactManager();
 	
-	bool HaveContactAccessAuthorization();
+	CORE_API bool HaveContactAccessAuthorization();
 	
-	void RequestContactAccess();
+	CORE_API void RequestContactAccess();
 	
-	TArray<FAppleContact> GetAllContacts();
+	CORE_API TArray<FAppleContact> GetAllContacts();
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnContactsPermissionChanged, bool);
-	FOnContactsPermissionChanged OnContactsPermissionChanged;
+	CORE_API FOnContactsPermissionChanged OnContactsPermissionChanged;
 private:
 	ELabeledContactType GetContactTypeForString(NSString* Label, bool bPhoneNumber);
 	

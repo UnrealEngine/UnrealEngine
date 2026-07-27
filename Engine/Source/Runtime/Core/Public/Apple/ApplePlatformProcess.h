@@ -7,15 +7,15 @@
 /**
  * Apple common  implementation of the Process OS functions
  **/
-struct CORE_API FApplePlatformProcess : public FGenericPlatformProcess
+struct FApplePlatformProcess : public FGenericPlatformProcess
 {
-	static const TCHAR* UserDir();
-	static const TCHAR* UserTempDir();
-	static const TCHAR* UserSettingsDir();
-	static const TCHAR* ApplicationSettingsDir();
-	static FString GetApplicationSettingsDir(const ApplicationSettingsContext& Settings);
+	static CORE_API const TCHAR* UserDir();
+	static CORE_API const TCHAR* UserTempDir();
+	static CORE_API const TCHAR* UserSettingsDir();
+	static CORE_API const TCHAR* ApplicationSettingsDir();
+	static CORE_API FString GetApplicationSettingsDir(const ApplicationSettingsContext& Settings);
 
 	// Apple specific
-	static const TCHAR* UserHomeDir();
-	static const TCHAR* UserCachesDir();
+	static CORE_API const TCHAR* UserHomeDir();
+	static CORE_API const TCHAR* UserCachesDir();
 };

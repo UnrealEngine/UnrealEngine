@@ -40,21 +40,21 @@ struct TAllocatorHooks
 /**
 * iOS implementation of the Process OS functions
 **/
-struct CORE_API FIOSPlatformProcess : public FApplePlatformProcess
+struct FIOSPlatformProcess : public FApplePlatformProcess
 {
-	static const TCHAR* ComputerName();
-	static const TCHAR* BaseDir();
-	static FRunnableThread* CreateRunnableThread();
-	static void LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error );
-	static void LaunchSyncURL( const TCHAR* URL, const TCHAR* Parms, float Timeout, FString* Error );
-	static bool CanLaunchURL(const TCHAR* URL);
-	static FString GetGameBundleId();
-	static void SetupGameThread();
-	static void SetupRenderThread();
-	static void SetThreadAffinityMask(uint64 AffinityMask);
-	static const TCHAR* ExecutablePath();
-	static const TCHAR* ExecutableName(bool bRemoveExtension = true);
-    static FString GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration);
+	static CORE_API const TCHAR* ComputerName();
+	static CORE_API const TCHAR* BaseDir();
+	static CORE_API FRunnableThread* CreateRunnableThread();
+	static CORE_API void LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error );
+	static CORE_API void LaunchSyncURL( const TCHAR* URL, const TCHAR* Parms, float Timeout, FString* Error );
+	static CORE_API bool CanLaunchURL(const TCHAR* URL);
+	static CORE_API FString GetGameBundleId();
+	static CORE_API void SetupGameThread();
+	static CORE_API void SetupRenderThread();
+	static CORE_API void SetThreadAffinityMask(uint64 AffinityMask);
+	static CORE_API const TCHAR* ExecutablePath();
+	static CORE_API const TCHAR* ExecutableName(bool bRemoveExtension = true);
+    static CORE_API FString GenerateApplicationPath( const FString& AppName, EBuildConfiguration BuildConfiguration);
 
 private:
 	static void SetupThread(int Priority);
