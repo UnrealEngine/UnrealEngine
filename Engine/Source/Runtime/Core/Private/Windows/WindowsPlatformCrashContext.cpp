@@ -192,10 +192,89 @@ namespace {
 		const BOOL Result = MiniDumpWriteDump(Process, GetProcessId(Process), FileHandle, MinidumpType, ExceptionInfo ? &DumpExceptionInfo : NULL, &CrashContextStreamInformation, NULL);
 		CloseHandle(FileHandle);
 
+		// A failed write leaves an empty or truncated file no tool can load; don't let it pollute the report.
+		if (Result != TRUE)
+		{
+			DeleteFileW(Path);
+		}
+
 		return Result == TRUE;
 #endif
 	}
 	
+	static TAutoConsoleVariable<bool> CVarWriteMinidumpOnCrashHandlerCrash(
+		TEXT("WindowsPlatformCrashContext.WriteMinidumpOnCrashHandlerCrash"),
+		true,
+		TEXT("Write a last-resort minidump when the crash reporting thread crashes while handling a crash."),
+		ECVF_Default
+	);
+
+	/**
+	 * Exception filter for a crash inside the crash reporting thread. The filter guards the thread's whole run, but the
+	 * expected entry is a fault while handling a crash: the pending report for the original crash is abandoned, so capture
+	 * a minidump of the inner exception before the process terminates with ECrashExitCodes::CrashReporterCrashed (the dump
+	 * name uses the broader crash-handler wording; the ECrashExitCodes::CrashHandlerCrashed exit code belongs to a
+	 * different path). The dump includes all thread stacks: with a crash in flight the original crashing thread is still
+	 * parked in its own exception filter, so the one dump covers both the original crash and the reason the reporter died;
+	 * a fault in the thread's idle loop yields a dump of that fault alone.
+	 * Runs on an untrusted heap: no allocations, and everything that touches engine state (the console-variable gate,
+	 * MiniDumpFilenameW) executes under the guard; only Win32 calls and static storage otherwise. Skips the dump after a
+	 * stack overflow, which leaves no stack for the write, so the recognizable exit code is preserved either way.
+	 */
+	LONG WriteCrashHandlerCrashedMinidump(LPEXCEPTION_POINTERS ExceptionInfo)
+	{
+#if !DISABLE_DEBUG_INFO_DUE_TO_ASAN
+		static TCHAR DumpPath[UE_ARRAY_COUNT(MiniDumpFilenameW) + 64] = {};
+
+		__try
+		{
+			if (ExceptionInfo->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW ||
+				!CVarWriteMinidumpOnCrashHandlerCrash.GetValueOnAnyThread())
+			{
+				return EXCEPTION_EXECUTE_HANDLER;
+			}
+
+			if (MiniDumpFilenameW[0] != 0)
+			{
+				FCString::Strncpy(DumpPath, MiniDumpFilenameW, UE_ARRAY_COUNT(DumpPath));
+				const int32 Len = FCString::Strlen(DumpPath);
+				if (Len >= 4 && FCString::Stricmp(DumpPath + Len - 4, TEXT(".dmp")) == 0)
+				{
+					DumpPath[Len - 4] = 0;
+				}
+			}
+			else
+			{
+				FCString::Strncpy(DumpPath, TEXT("UE"), UE_ARRAY_COUNT(DumpPath));
+			}
+			FCString::StrncatTruncateDest(DumpPath, UE_ARRAY_COUNT(DumpPath), CrashHandlerCrashedDumpSuffix);
+
+			HANDLE FileHandle = CreateFileW(DumpPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+			if (FileHandle != INVALID_HANDLE_VALUE)
+			{
+				MINIDUMP_EXCEPTION_INFORMATION DumpExceptionInfo = {};
+				DumpExceptionInfo.ThreadId = GetCurrentThreadId();
+				DumpExceptionInfo.ExceptionPointers = ExceptionInfo;
+				DumpExceptionInfo.ClientPointers = FALSE;
+
+				const MINIDUMP_TYPE MinidumpType = (MINIDUMP_TYPE)(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory);
+				const BOOL Result = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), FileHandle, MinidumpType, &DumpExceptionInfo, NULL, NULL);
+				CloseHandle(FileHandle);
+
+				// A failed write leaves an empty or truncated file no tool can load; don't let it pollute the report.
+				if (Result != TRUE)
+				{
+					DeleteFileW(DumpPath);
+				}
+			}
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+		}
+#endif // !DISABLE_DEBUG_INFO_DUE_TO_ASAN
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+
 	/** Returns the crash timeout in seconds. */
 	FORCEINLINE double GetCrashTimeoutSeconds()
 	{
@@ -1364,7 +1443,7 @@ private:
 			}
 		}
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
-		__except(EXCEPTION_EXECUTE_HANDLER)
+		__except(WriteCrashHandlerCrashedMinidump(GetExceptionInformation()))
 		{
 			// The crash reporting thread crashed itself. Exit with a code that the out-of-process monitor will be able to pick up and report into analytics.
 			TerminateProcess(GetCurrentProcess(), (UINT)ECrashExitCodes::CrashReporterCrashed);

@@ -60,6 +60,13 @@ enum ECrashExitCodes : int32
 	UnhandledEnsure = 777008,
 };
 
+/** Filename suffix of the last-resort minidump written when the crash reporting thread crashes while handling a crash
+    (the process then exits with ECrashExitCodes::CrashReporterCrashed). The dump is written alongside the configured
+    minidump path, and the crash report client scans the session log directory for this suffix to attach the dump to the
+    synthetic abnormal-shutdown report. Crashes early enough that the minidump path does not yet point into the log
+    directory write the dump to the process working directory instead, where it is preserved but not attached. */
+inline constexpr const TCHAR* CrashHandlerCrashedDumpSuffix = TEXT("-CrashHandlerCrashed.dmp");
+
 /** Enumerates crash description versions. */
 enum class ECrashDescVersions : int32
 {
