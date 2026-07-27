@@ -3,7 +3,7 @@
 #pragma once
 
 #include "common/Logging.h"
-
+#include "Templates/UniquePtr.h"
 
 namespace Mdl
 {

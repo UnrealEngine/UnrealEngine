@@ -5,6 +5,7 @@
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFile.h"
+#include "Serialization/Archive.h"
 
 struct FDistributedBuildTask;
 
