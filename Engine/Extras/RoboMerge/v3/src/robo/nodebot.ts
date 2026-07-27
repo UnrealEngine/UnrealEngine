@@ -2777,7 +2777,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 							
 							if (edgeProperties.changelistFilter) {
 								const changelistFilter = changelistFilters.get(edgeProperties.changelistFilter.name)
-								if (changelistFilter) {
+								if (changelistFilter && !changelistFilter.submitPhase) {
 									const filterResult = await changelistFilter.shouldFilter(info, action, edgeProperties, this.nodeBotLogger)
 									switch(filterResult.result) {
 										case 'allow':
@@ -2788,6 +2788,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 											break
 										case 'skip':
 											continue
+										default:
+											// 'approve' is a submit-phase-only outcome; a pre-integration
+											// filter should never return it. Log and treat as no-op.
+											this.nodeBotLogger.warn(`Filter '${edgeProperties.changelistFilter.name}' returned unexpected pre-integration result '${filterResult.result}'`)
 									}
 									if (filterResult.message) {
 										action.flags.add(`#filter_reason_${filterResult.message}`)

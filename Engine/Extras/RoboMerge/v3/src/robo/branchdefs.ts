@@ -197,7 +197,7 @@ export type ApprovalOptions = {
 	approverFilter?: { name: string, parameters: string[] }
 }
 
-const FILTER_MODES = ['AllowOrBlock', 'AllowOrSkip'] as const
+const FILTER_MODES = ['AllowOrApprove', 'AllowOrBlock', 'AllowOrSkip'] as const
 export type FilterModeType = typeof FILTER_MODES[number]
 
 function toFilterMode(value: string): FilterModeType {
@@ -635,6 +635,9 @@ export class BranchDefs {
 					}
 					catch {
 						validationErrors.push(`Edge ${edge.from}->${edge.to} specifies invalid filter mode '${edge.changelistFilter.mode}'`)
+					}
+					if (edge.changelistFilter.mode === 'AllowOrApprove' && !edge.approval) {
+						validationErrors.push(`Edge ${edge.from}->${edge.to} uses filter mode 'AllowOrApprove' but has no approval block`)
 					}
 				}
 				catch (err) {

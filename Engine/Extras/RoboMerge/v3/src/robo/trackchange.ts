@@ -180,7 +180,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
             }
         }
         else {
-            desc.entries = (await p4.describe(clToConsider.cl, 100)).entries
+            desc.entries = (await p4.describe(clToConsider.cl, { maxFiles: 100 })).entries
         }
     }
 
@@ -232,7 +232,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
 
         let p4 = PerforceContext.getServerContext(robo.roboMergeLogger, cl.serverId)
         try {
-            let desc = await p4.describe(cl.cl, 1)
+            let desc = await p4.describe(cl.cl, { maxFiles: 1 })
             if (opts?.initialSubmit && desc.status !== 'submitted') {
                 const statusDesc = desc.status ? `is ${desc.status}` : `has no status (unexpected describe response)`
                 throw new Error(`Cannot trace CL# ${cl.cl}: changelist ${statusDesc}. Only submitted changelists can be traced.`)

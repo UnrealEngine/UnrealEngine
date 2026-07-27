@@ -288,7 +288,7 @@ export async function resolveOriginalSubmit(
 	for (let depth = 0; depth < MAX_DEPTH; ++depth) {
 		let desc: DescribeResult
 		try {
-			desc = await p4.describe(current, 1)
+			desc = await p4.describe(current, { maxFiles: 1 })
 		}
 		catch (err) {
 			logger.warn(sanitizeError(`Backout: failed to describe CL ${current} during origin walk: ${err}`))

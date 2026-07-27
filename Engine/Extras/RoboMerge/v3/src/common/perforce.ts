@@ -340,6 +340,12 @@ export interface FstatOpts {
 	includeDigest?: boolean // -Ol: include headDigest in the output
 }
 
+export interface DescribeOpts {
+	maxFiles?: number		// -m: stop after this many files (bounds a huge/populate CL)
+	includeShelved?: boolean	// -S: include shelved files
+	summaryOnly?: boolean		// -s: omit per-file diffs (cheaper; enough for counting files)
+}
+
 export interface SyncParams {
 	opts?: string[]
 	quiet?: boolean
@@ -2143,10 +2149,11 @@ export class PerforceContext {
 		}
 	}
 
-	async describe(cl: number, maxFiles?: number, includeShelved?: boolean) {
+	async describe(cl: number, opts?: DescribeOpts) {
 		const args = ['describe',
-			...(maxFiles ? ['-m', maxFiles.toString()] : []),
-			...(includeShelved ? ['-S'] : []),
+			...(opts?.summaryOnly ? ['-s'] : []),
+			...(opts?.maxFiles ? ['-m', opts.maxFiles.toString()] : []),
+			...(opts?.includeShelved ? ['-S'] : []),
 			cl.toString()]
 		let result = (await this.execAndParseArray(null, args, undefined, undefined, describeEntryExpectedShape))[0]
 		result.user = result.user || ''

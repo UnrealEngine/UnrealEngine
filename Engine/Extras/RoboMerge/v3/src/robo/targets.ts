@@ -487,7 +487,7 @@ function isFlag(arg: string) {
 }
 
 export type ChangelistFilterResult = {
-	result: 'allow' | 'skip' | 'block',
+	result: 'allow' | 'approve' | 'block' | 'skip',
 	message?: string
 }
 
@@ -497,7 +497,34 @@ export type FilterContext = {
 	userTags?: Set<string>
 }
 
+// Runtime context for a submit-phase filter (see ChangelistFilter.submitPhase). Unlike the
+// pre-integration filters, this runs after integrate has opened files in the target CL, so it
+// can inspect the actual integrated file set.
+export type SubmitFilterContext = {
+	sourceP4: PerforceContext	// source server: describe the source change
+	targetP4: PerforceContext	// target server: list files opened in the integration CL (same as sourceP4 on same-server edges)
+	logger: ContextualLogger
+	sourceCl: number		// the source change being integrated
+	targetWorkspace: string		// client the integration CL is open in
+	targetCl: number		// pending integration CL on the target
+	mode: string			// changelistFilter.mode
+	parameters: string[]
+	maxFiles: number		// cap for the bounded source describe (populate-CL guard)
+}
+
 export class ChangelistFilter {
+
+	// Pre-integration filters (the default) run in nodebot before any integration, keyed on the
+	// change author. A submit-phase filter instead runs in edgebot after integrate has opened the
+	// files, so it can compare the integrated result against the source (see shouldFilterAtSubmit).
+	static readonly submitPhase: boolean = false
+
+	// Submit-phase entry point. Called only when submitPhase is true, from edgebot just before the
+	// approval/submit gate. Base returns 'allow' (submit as normal). Overriding filters map the
+	// change to allow / approve / block / skip according to ctx.mode.
+	static async shouldFilterAtSubmit(_ctx: SubmitFilterContext): Promise<ChangelistFilterResult> {
+		return { result: 'allow' }
+	}
 
 	// Edge-independent authorization check: is `user` allowed by these `parameters`?
 	// This is the single place the membership rule lives. Approvals call it directly;

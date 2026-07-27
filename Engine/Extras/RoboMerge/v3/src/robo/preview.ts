@@ -13,7 +13,7 @@ export async function getPreview(cl: number, singleBot?: string) {
 	const status = new Status(new Date(), `preview:${p4.swarmURL}/changes/${cl}`, logger)
 
 	const bots: [string, string][] = []
-	for (const entry of (await p4.describe(cl, undefined, true)).entries) {
+	for (const entry of (await p4.describe(cl, { includeShelved: true })).entries) {
 		if (entry.action !== 'delete') {
 			const match = entry.depotFile.match(/.*\/(.*)\.branchmap\.json$/)
 			if (match) {
