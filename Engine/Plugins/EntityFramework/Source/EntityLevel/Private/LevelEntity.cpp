@@ -2031,11 +2031,13 @@ void ALevelEntity::AssignDuplicatedEntity(TNotNull<verse::entity*> Entity, AEnti
 
 	const bool bIsSubEntity = IsValid(ParentEntity) && ParentEntity != GetLevelEntity();
 
-	UObject* Outer = bIsSubEntity ? ParentEntity : static_cast<verse::entity*>(GetLevelEntity());
+	verse::entity* Outer = bIsSubEntity ? ParentEntity : static_cast<verse::entity*>(GetLevelEntity());
 
 	// Each entity needs a universally unique name within its outer context, to allow multiple users to create
 	// entities in parallel without name conflicts. Thus, we rename the whole tree after duplication.
-	RenameDuplicatedEntityTree(Entity, DestProxy, Outer);
+	FName DuplicateNameOverride = UE::EntityNameHelpers::GetEntityNameWithoutGuid(Entity->GetFName());
+	DuplicateNameOverride = UE::EntityNameHelpers::MakeIncrementedEntityName(Outer, DuplicateNameOverride.ToString());
+	RenameDuplicatedEntityTree(Entity, DestProxy, Outer, DuplicateNameOverride);
 
 	if (bIsSubEntity)
 	{
