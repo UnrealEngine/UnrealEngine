@@ -1372,6 +1372,12 @@ void FControlRigBaseEditor::SetDetailObjectsImpl(const TArray<UObject*>& InObjec
 
 void FControlRigBaseEditor::RefreshDetailViewImpl()
 {
+	if(SharedRigVMEditorRef()->IsDetailsPanelEditingGlobalOptions() ||
+	   SharedRigVMEditorRef()->IsDetailsPanelEditingClassDefaults())
+	{
+		return;
+	}
+
 	if(DetailViewShowsAnyRigElement())
 	{
 		SetDetailViewForRigElements();
