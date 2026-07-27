@@ -10,6 +10,7 @@
 #include "UObject/UObjectAllocator.h"
 #include "UObject/Package.h"
 #include "Templates/Casts.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "Logging/LogMacros.h"
 #include "UObject/ObjectRename.h"
@@ -139,6 +140,12 @@ namespace UE::CoreUObject::Private
 		GLeakDetectorRunGCTwice,
 		TEXT("Runs GC twice so the first one clears objects from unmounted plugins ")
 		TEXT("and second one clears any residue from running clear inside BeginDestroy."),
+		ECVF_Default);
+
+	static bool GLeakDetectorRunFlushAsyncBeforeGC = true;
+	static FAutoConsoleVariableRef CVarLeakDetectorRunFlushAsyncBeforeGC(TEXT("PluginManager.LeakDetectorRunFlushAsyncBeforeGC"),
+		GLeakDetectorRunFlushAsyncBeforeGC,
+		TEXT("Runs FlushsyncLoading to clear out any temp created objects flagged as LoaderImport."),
 		ECVF_Default);
 
 	DEFINE_LOG_CATEGORY_STATIC(PluginHandlerLog, Log, All);
@@ -354,13 +361,21 @@ namespace UE::CoreUObject::Private
 	{
 		if (!DeferredGCDelegate.IsValid())
 		{
-			DeferredGCDelegate = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float){
+			DeferredGCDelegate = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float)
+			{
 				const bool bPerformFullPurge = true;
+				if (GLeakDetectorRunFlushAsyncBeforeGC)
+				{
+					// Leak detector can pick up LoaderImport marked packages.
+					// Flushing the queue clears these transient references.
+					// It's not a leak because these transient packages will be cleared by next loader tick anyway.
+					FlushAsyncLoading();
+				}
 				if (GLeakDetectorRunGCTwice)
 				{
-					// Run GC twice, first time to destroy objects holding StreambleHandles 
-					// and second time to clear stale objects inside StreamableManager
-					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+					// Run GC twice, first time to destroy objects holding StreambleHandles
+					// and second time to clear stale objects inside StreamableManager.
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bPerformFullPurge);
 				}
 				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bPerformFullPurge);
 				HandlePossibleAssetLeaks(DeferredPluginsToGC);

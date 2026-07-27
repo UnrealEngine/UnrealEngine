@@ -3880,7 +3880,21 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 
 	virtual void EndState() override
 	{
-		BundleHandle = nullptr;
+		BundleHandle.Reset();
+	}
+
+	virtual void TryCancelState() override
+	{
+		// A destroy/unmount was requested while the preload bundle is still loading.
+		// Actively cancel the in-flight request so its async package loads are dropped
+		// instead of running to completion — otherwise assets hard-imported by the
+		// preload bundle (e.g. an IMC referenced by an AddComponents BP) stay pinned
+		// as LoaderImport in the loader queue after the plugin unmounts, tripping the
+		// asset-leak detector.
+		if (BundleHandle)
+		{
+			BundleHandle->CancelHandle();
+		}
 	}
 
 	virtual void UpdateState(FGameFeaturePluginStateStatus& StateStatus) override
