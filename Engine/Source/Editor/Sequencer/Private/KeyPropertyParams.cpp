@@ -94,10 +94,8 @@ FPropertyChangedParams::FPropertyChangedParams(TArray<UObject*> InObjectsThatCha
 {
 }
 
-TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue> FPropertyChangedParams::GetPropertyAndValue() const
+TPair<const FProperty*, void*> FPropertyChangedParams::GetLeafPropertyAndValueAddress() const
 {
-	using namespace UE::MovieScene;
-
 	check(ObjectsThatChanged[0]);
 
 	void* ContainerPtr = ObjectsThatChanged[0];
@@ -108,7 +106,7 @@ TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue> FPropertyChangedPa
 		Property = PropertyInfo.Property.Get();
 		if (!Property)
 		{
-			return TPair<const FProperty*, FSourcePropertyValue>();
+			return TPair<const FProperty*, void*>(nullptr, nullptr);
 		}
 
 		if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
@@ -123,6 +121,10 @@ TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue> FPropertyChangedPa
 				if (InnerProperty && InnerProperty->GetOwner<FProperty>() == ArrayProp)
 				{
 					ArrayIndex = InnerPropertyInfo.ArrayIndex;
+					// Resolve to the element's own type so the value is read as the inner property
+					// (e.g. an object ptr) rather than the enclosing FArrayProperty, whose size would
+					// mismatch the requested type in GetPropertyValue<T>() and trip the size assertion.
+					Property = InnerProperty;
 					++i;
 				}
 			}
@@ -130,7 +132,7 @@ TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue> FPropertyChangedPa
 			FScriptArrayHelper ParentArrayHelper(ArrayProp, ArrayProp->ContainerPtrToValuePtr<void>(ContainerPtr));
 			if (!ParentArrayHelper.IsValidIndex(ArrayIndex))
 			{
-				return TPair<const FProperty*, FSourcePropertyValue>(nullptr, FSourcePropertyValue());
+				return TPair<const FProperty*, void*>(nullptr, nullptr);
 			}
 			ContainerPtr = ParentArrayHelper.GetRawPtr(ArrayIndex);
 		}
@@ -152,6 +154,20 @@ TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue> FPropertyChangedPa
 		}
 	}
 
+	return TPair<const FProperty*, void*>(Property, ContainerPtr);
+}
+
+TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue> FPropertyChangedParams::GetPropertyAndValue() const
+{
+	using namespace UE::MovieScene;
+
+	const TPair<const FProperty*, void*> LeafPropertyAndAddress = GetLeafPropertyAndValueAddress();
+	const FProperty* Property = LeafPropertyAndAddress.Key;
+	void* ContainerPtr = LeafPropertyAndAddress.Value;
+	if (!Property || !ContainerPtr)
+	{
+		return TPair<const FProperty*, FSourcePropertyValue>();
+	}
 
 	// Bool property values are stored in a bit field so using a straight cast of the pointer to get their value does not
 	// work.  Instead use the actual property to get the correct value.
@@ -165,7 +181,6 @@ TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue> FPropertyChangedPa
 		return MakeTuple(ObjectProperty, FSourcePropertyValue::FromValue(ObjectProperty->GetObjectPropertyValue(ContainerPtr)));
 	}
 
-	check(Property);
 	return MakeTuple(Property, FSourcePropertyValue::FromAddress(ContainerPtr, *Property));
 }
 

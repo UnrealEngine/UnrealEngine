@@ -141,7 +141,7 @@ void ResolvePropertyRecursive(void* BasePointer, UStruct* InStruct, TArrayView<c
 				OutResolutionState.PropertySteps.Add(PropertyStep);
 
 				FStructProperty* InnerStructProp = CastField<FStructProperty>(ArrayProp->Inner);
-				// InnerStructProp is null for arrays of basic types like floats, integers, etc.
+				// InnerStructProp is null for arrays of basic types like floats, integers, objects, etc.
 				if (InnerStructProp && bHasMoreSteps)
 				{
 					// Move the BasePointer to the array element and keep resolving the property path on it.
@@ -150,7 +150,20 @@ void ResolvePropertyRecursive(void* BasePointer, UStruct* InStruct, TArrayView<c
 				}
 				else
 				{
-					// The property path ends here (e.g. "Foo.Bar[1]").
+					// The property path ends at this array element (e.g. "Foo.Bar[1]"). If the element is a
+					// leaf type (object, float, enum, etc. rather than a struct we recurse into), add a
+					// terminal step for the element's own inner property with the element address as its
+					// container. Otherwise the leaf would be the enclosing FArrayProperty, whose type does not
+					// match the requested value type, so the element could neither be read nor written (object-
+					// reference array elements in particular failed to animate).
+					if (!InnerStructProp)
+					{
+						void* ArrayElement = ArrayHelper.GetRawPtr(PropertyStep.ArrayIndex);
+						FPropertyResolutionStep ElementStep;
+						ElementStep.Property = ArrayProp->Inner;
+						ElementStep.ContainerAddress = ArrayElement;
+						OutResolutionState.PropertySteps.Add(ElementStep);
+					}
 					return;
 				}
 			}

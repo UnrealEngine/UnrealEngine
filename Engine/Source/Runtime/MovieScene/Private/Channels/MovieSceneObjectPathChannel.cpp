@@ -36,6 +36,19 @@ FMovieSceneObjectPathChannelKeyValue::FMovieSceneObjectPathChannelKeyValue(UObje
 	*this = InObject;
 }
 
+FMovieSceneObjectPathChannelKeyValue::FMovieSceneObjectPathChannelKeyValue(const FSoftObjectPath& InSoftPath)
+	: SoftPtr(InSoftPath)
+	, HardPtr(nullptr)
+{
+	// Mirror operator=(UObject*): only keep a hard reference for an already-loaded, non-world asset.
+	// The soft path is retained regardless, so an unloaded reference still round-trips correctly.
+	UObject* ResolvedPtr = SoftPtr.Get();
+	if (ResolvedPtr && !ResolvedPtr->GetTypedOuter<UWorld>())
+	{
+		HardPtr = ResolvedPtr;
+	}
+}
+
 FMovieSceneObjectPathChannelKeyValue& FMovieSceneObjectPathChannelKeyValue::operator=(UObject* NewObject)
 {
 	// Do not store raw ptrs to actors or other objects that exist in worlds
