@@ -426,7 +426,8 @@ void UNiagaraStatelessEmitterTemplateAsset::SetupAndCacheResource(FComputeKernel
 					for (TObjectIterator<UNiagaraStatelessEmitter> It; It; ++It)
 					{
 						UNiagaraStatelessEmitter* Emitter = *It;
-						if (Emitter && Emitter->GetEmitterTemplate() == this)
+						const UNiagaraStatelessEmitterTemplate* EmitterTemplate = Emitter ? Emitter->GetEmitterTemplate() : nullptr;
+						if (EmitterTemplate == this && !EmitterTemplate->IsModifyingTemplate())
 						{
 							if (UNiagaraSystem* System = Emitter->GetTypedOuter<UNiagaraSystem>())
 							{

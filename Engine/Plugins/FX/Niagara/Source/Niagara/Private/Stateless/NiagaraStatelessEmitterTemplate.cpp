@@ -118,6 +118,9 @@ void UNiagaraStatelessEmitterTemplate::InitModulesAndAttributes()
 #if WITH_EDITOR
 void UNiagaraStatelessEmitterTemplate::ModifyTemplate(UNiagaraStatelessEmitterTemplate* FromTemplate)
 {
+	// Flag that we are in the middle of modifying this template
+	bIsModifyingTemplate = true;
+
 	// Modify for capturing in transaction
 	Modify();
 
@@ -152,6 +155,9 @@ void UNiagaraStatelessEmitterTemplate::ModifyTemplate(UNiagaraStatelessEmitterTe
 		Emitter->PostTemplateChanged();
 		Emitter->CacheFromCompiledData();
 	}
+
+	// Modification is now complete the UpdateContext will run next
+	bIsModifyingTemplate = false;
 }
 
 bool UNiagaraStatelessEmitterTemplate::IsExposedToLibrary(const FAssetData& AssetData)

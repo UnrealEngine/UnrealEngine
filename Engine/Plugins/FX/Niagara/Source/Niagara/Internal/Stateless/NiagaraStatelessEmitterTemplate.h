@@ -29,6 +29,7 @@ public:
 	NIAGARA_API virtual void InitModulesAndAttributes();
 #if WITH_EDITOR
 	NIAGARA_API void ModifyTemplate(UNiagaraStatelessEmitterTemplate* FromTemplate);
+	bool IsModifyingTemplate() const { return bIsModifyingTemplate; }
 
 	NIAGARA_API static bool IsExposedToLibrary(const FAssetData& AssetData);
 	bool IsExposedToLibrary() const { return bExposedToLibrary; }
@@ -79,6 +80,11 @@ protected:
 	TSharedPtr<FShaderParametersMetadata> ShaderParametersMetadata;
 
 	int32 ParticleOutputComponentsByteOffset = INDEX_NONE;
+
+#if WITH_EDITOR
+	// When true we are inside ModifyTemplate so must be careful to not reregister the system, etc
+	bool bIsModifyingTemplate = false;
+#endif
 };
 
 UCLASS(Category = "Statless", DisplayName = "Default Template")
