@@ -970,9 +970,9 @@ TSharedRef<ISceneOutliner> SLevelEditor::CreateSceneOutliner(FName TabIdentifier
 			IUiProvider::FPurposeInfo(LevelEditorModuleName, SceneOutlinerModuleName, TEDSOutlinerId).GeneratePurposeID());
 		
 		// If the String given by the CVar isn't a valid purpose, fallback to the base outliner and let the user know
-		if (!ensureAlwaysMsgf(Storage->IsRowAvailable(WidgetPurposeRow),
-			TEXT("The given Outliner purpose was not found, falling back to using the base Non-TEDS Outliner")))
+		if (!Storage->IsRowAvailable(WidgetPurposeRow))
 		{
+			UE_LOGF(LogSlate, Warning, "The given Outliner purpose %ls was not found, falling back to using the base Non-TEDS Outliner", *TEDSOutlinerId.ToString());
 			WidgetPurposeRow = StorageUi->FindPurpose(
 				IUiProvider::FPurposeInfo(LevelEditorModuleName, SceneOutlinerModuleName, "ActorOutliner").GeneratePurposeID());
 		}
