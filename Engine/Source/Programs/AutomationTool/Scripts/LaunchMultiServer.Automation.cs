@@ -250,6 +250,12 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		[CommandLine, Help("CustomConfig=<Section>", "Read a different section of the Project's GameConfig for default values")]
 		public string CustomConfig = "";
 
+		[CommandLine, Help("ServerTarget=<TargetName>", "Launch the servers and proxies from this server target instead of the project default. Prefer this over -Target=, which applies to every launched process and would run the clients from the server target as well.")]
+		public string ServerTarget = "";
+
+		[CommandLine, Help("ClientTarget=<TargetName>", "Launch the clients from this client target instead of the project default.")]
+		public string ClientTarget = "";
+
 		[CommandLine, Help("NumServers=##", "Set the fleet size of servers (default: 2)")]
 		public int NumServers = -1;
 
@@ -662,12 +668,18 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 		{
 			const int PauseBetweenProcessMS = 100;
 
+			bool bIsServer = LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer;
+
+			// Supply the target lists explicitly so each process resolves its own executable. Leaving them null lets a -Target= on the
+			// shared command line populate both roles, which forces every process to the same target (e.g. launching clients instead of servers).
 			var Params = new ProjectParams
 			(
 				Command: this,
 				RawProjectPath: ProjectPath,
-				DedicatedServer: LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer,
-				Client: LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient || LaunchType == ProcessLaunchType.BotClient
+				DedicatedServer: bIsServer,
+				Client: LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient || LaunchType == ProcessLaunchType.BotClient,
+				ServerCookedTargets: (bIsServer && !String.IsNullOrEmpty(ServerTarget)) ? new ParamList<string>(ServerTarget) : null,
+				ClientCookedTargets: (!bIsServer && !String.IsNullOrEmpty(ClientTarget)) ? new ParamList<string>(ClientTarget) : null
 			);
 
 			var DeployContexts = AutomationScripts.Project.CreateDeploymentContext(Params, Params.DedicatedServer);
