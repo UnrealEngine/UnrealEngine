@@ -3,6 +3,7 @@
 #include "VulkanExtensions.h"
 #include "VulkanDevice.h"
 #include "VulkanRHIPrivate.h"
+#include "RHIUtilities.h"
 
 #include "IHeadMountedDisplayModule.h"
 #include "IHeadMountedDisplayVulkanExtensions.h"
@@ -2835,6 +2836,76 @@ private:
 };
 
 
+// ***** VK_KHR_present_id (dependency of VK_EXT_present_timing)
+class FVulkanKHRPresentIdExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanKHRPresentIdExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_PRESENT_ID_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(PresentIdFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR);
+		AddToPNext(PhysicalDeviceFeatures2, PresentIdFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (PresentIdFeatures.presentId == VK_TRUE);
+		ExtensionFlags.HasKHRPresentId = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, PresentIdFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDevicePresentIdFeaturesKHR PresentIdFeatures;
+};
+
+
+// ***** VK_EXT_present_timing
+class FVulkanEXTPresentTimingExtension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanEXTPresentTimingExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_PRESENT_TIMING_EXTENSION_NAME, UE_INPUT_LATENCY_TRACKING)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(PresentTimingFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT);
+		AddToPNext(PhysicalDeviceFeatures2, PresentTimingFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		// VK_EXT_present_timing depends on VK_KHR_present_id
+		bRequirementsPassed = (PresentTimingFeatures.presentTiming == VK_TRUE) && ExtensionFlags.HasKHRPresentId;
+		ExtensionFlags.HasEXTPresentTiming = bRequirementsPassed;
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, PresentTimingFeatures);
+		}
+	}
+
+private:
+	VkPhysicalDevicePresentTimingFeaturesEXT PresentTimingFeatures;
+};
+
 
 FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensions(FVulkanDevice* InDevice, uint32 ApiVersion)
 {
@@ -2894,6 +2965,8 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTHostQueryResetExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTSubgroupSizeControlExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTCalibratedTimestampsExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanKHRPresentIdExtension);          // must be kept BEFORE EXTPresentTiming (dependency)!
+	ADD_CUSTOM_EXTENSION(FVulkanEXTPresentTimingExtension);      // must be kept AFTER KHRPresentId!
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDescriptorBuffer);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceFaultExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTDeviceAddressBindingReportExtension);

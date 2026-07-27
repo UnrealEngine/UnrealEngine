@@ -79,6 +79,20 @@ static FAutoConsoleVariableRef CVarVulkanDebugVsync(
 );
 #endif
 
+#if UE_INPUT_LATENCY_TRACKING
+int32 GVulkanAllowPresentTiming = 1;
+static FAutoConsoleVariableRef CVarVulkanAllowPresentTiming(
+	TEXT("r.Vulkan.AllowPresentTiming"),
+	GVulkanAllowPresentTiming,
+	TEXT("Whether to use VK_EXT_present_timing for input-latency telemetry when the device exposes it. Applied at swapchain creation."),
+	ECVF_RenderThreadSafe
+);
+
+// Latched when a swapchain rejects or cannot service present timing; surface-level support is not
+// queryable without VK_KHR_get_surface_capabilities2 plumbing, so we detect and disable per session.
+static bool GVulkanPresentTimingUnsupported = false;
+#endif
+
 #if !UE_BUILD_SHIPPING
 
 bool GSimulateLostSurfaceInNextPresent = false;
@@ -548,6 +562,14 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 	SwapChainInfo.clipped = VK_TRUE;
 	SwapChainInfo.compositeAlpha = CompositeAlpha;
 
+#if UE_INPUT_LATENCY_TRACKING
+	bool bEnablePresentTiming = (GVulkanAllowPresentTiming != 0) && !GVulkanPresentTimingUnsupported && Device.GetOptionalExtensions().HasEXTPresentTiming;
+	if (bEnablePresentTiming)
+	{
+		SwapChainInfo.flags |= VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT;
+	}
+#endif
+
 	{
 		//#todo-rco: Crappy workaround
 		if (SwapChainInfo.imageExtent.width == 0)
@@ -609,6 +631,18 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 		Result = FVulkanPlatform::CreateSwapchainKHR(WindowContext, Device.GetPhysicalHandle(), Device.GetHandle(), &SwapChainInfo, VULKAN_CPU_ALLOCATOR, &SwapChain);
 	}
 #endif
+
+#if UE_INPUT_LATENCY_TRACKING
+	if (bEnablePresentTiming && Result != VK_SUCCESS)
+	{
+		// The device extension does not guarantee surface support; retry without the flag and keep it off.
+		UE_LOGF(LogVulkanRHI, Warning, "Create swapchain failed (%ls) with present timing requested; retrying without VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT.", VK_TYPE_TO_STRING(VkResult, Result));
+		SwapChainInfo.flags &= ~VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT;
+		bEnablePresentTiming = false;
+		GVulkanPresentTimingUnsupported = true;
+		Result = FVulkanPlatform::CreateSwapchainKHR(WindowContext, Device.GetPhysicalHandle(), Device.GetHandle(), &SwapChainInfo, VULKAN_CPU_ALLOCATOR, &SwapChain);
+	}
+#endif
 	VERIFYVULKANSURFACERESULT(Result);
 
 	Width = FMath::Min(Width, SwapChainInfo.imageExtent.width);
@@ -627,7 +661,44 @@ FVulkanSwapChain* FVulkanSwapChain::Create(
 
 	*InOutDesiredNumBackBuffers = NumSwapChainImages;
 
-	return new FVulkanSwapChain(InInstance, Device, Surface, SwapChain, PreTransform, Width, Height, bIsFullScreen, NumSwapChainImages, LockToVsync, WindowContext);
+	FVulkanSwapChain* NewSwapChain = new FVulkanSwapChain(InInstance, Device, Surface, SwapChain, PreTransform, Width, Height, bIsFullScreen, NumSwapChainImages, LockToVsync, WindowContext);
+
+#if UE_INPUT_LATENCY_TRACKING
+	if (bEnablePresentTiming)
+	{
+		// Timestamps are only comparable to FPlatformTime in the platform's time domain; without it stay disabled.
+		if (NewSwapChain->UpdatePresentTimingTimeDomain())
+		{
+			NewSwapChain->bPresentTimingEnabled = true;
+
+			// conservatively size the timing result queue
+			const uint32 PresentTimingQueueSize = FMath::Max<uint32>(32u, NumSwapChainImages * 4);
+			if (VulkanRHI::vkSetSwapchainPresentTimingQueueSizeEXT(Device.GetHandle(), SwapChain, PresentTimingQueueSize) != VK_SUCCESS)
+			{
+				UE_LOGF(LogVulkanRHI, Warning, "vkSetSwapchainPresentTimingQueueSizeEXT failed; input-latency telemetry via present timing disabled.");
+				NewSwapChain->bPresentTimingEnabled = false;
+			}
+
+			// refreshDuration may legitimately return 0 before the first present
+			VkSwapchainTimingPropertiesEXT TimingProperties;
+			ZeroVulkanStruct(TimingProperties, VK_STRUCTURE_TYPE_SWAPCHAIN_TIMING_PROPERTIES_EXT);
+			uint64_t PropertiesCounter = 0;
+			if (VulkanRHI::vkGetSwapchainTimingPropertiesEXT(Device.GetHandle(), SwapChain, &TimingProperties, &PropertiesCounter) == VK_SUCCESS)
+			{
+				NewSwapChain->RefreshDurationNanoseconds = TimingProperties.refreshDuration;
+			}
+		}
+		else
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "VK_EXT_present_timing: swapchain exposes no time domain matching the platform domain (%d); falling back to platform input-latency telemetry if available.", static_cast<int32>(FVulkanPlatform::GetTimeDomain()));
+		}
+	}
+
+	// Let the platform arbitrate fallback telemetry now that the swapchain-level state is known.
+	FVulkanPlatform::NotifySwapchainPresentTiming(Device.GetHandle(), SwapChain, NewSwapChain->bPresentTimingEnabled);
+#endif
+
+	return NewSwapChain;
 #undef VERIFYVULKANSURFACERESULT
 }
 
@@ -804,6 +875,33 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 	Info.pSwapchains = &SwapChain;
 	Info.pImageIndices = (uint32*)&CurrentImageIndex;
 
+#if UE_INPUT_LATENCY_TRACKING
+	// Stamp this present with the global PresentCounter so we can correlate the actual present time.
+	const uint64_t StampedPresentId = static_cast<uint64_t>(GRHIPresentCounter);
+	VkPresentIdKHR PresentIdInfo;
+	VkPresentTimingInfoEXT PerSwapchainTimingInfo;
+	VkPresentTimingsInfoEXT PresentTimingsInfo;
+	if (bPresentTimingEnabled)
+	{
+		ZeroVulkanStruct(PresentIdInfo, VK_STRUCTURE_TYPE_PRESENT_ID_KHR);
+		PresentIdInfo.swapchainCount = 1;
+		PresentIdInfo.pPresentIds = &StampedPresentId;
+		PresentIdInfo.pNext = Info.pNext;
+		Info.pNext = &PresentIdInfo;
+
+		ZeroVulkanStruct(PerSwapchainTimingInfo, VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT);
+		// Telemetry-only (flags/targetTime 0): query the scan-out time, in the platform's clock domain.
+		PerSwapchainTimingInfo.presentStageQueries = VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT;
+		PerSwapchainTimingInfo.timeDomainId = PresentTimingTimeDomainId;
+
+		ZeroVulkanStruct(PresentTimingsInfo, VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT);
+		PresentTimingsInfo.swapchainCount = 1;
+		PresentTimingsInfo.pTimingInfos = &PerSwapchainTimingInfo;
+		PresentTimingsInfo.pNext = Info.pNext;
+		Info.pNext = &PresentTimingsInfo;
+	}
+#endif
+
 	bool bPlatformHandlesFramePacing = FVulkanPlatform::FramePace(Device, WindowHandle, SwapChain, PresentID, Info);
 
 	if (!bPlatformHandlesFramePacing)
@@ -851,6 +949,9 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 			PresentResult = FVulkanPlatform::Present(PresentQueue->GetHandle(), Info);
 		}
 
+		// Match the DX12/D3D11 assumption.
+		GRHIPresentCounter++;
+
 		CurrentImageIndex = -1;
 
 #if !UE_BUILD_SHIPPING
@@ -867,6 +968,19 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 			return EStatus::SurfaceLost;
 		}
 
+#if UE_INPUT_LATENCY_TRACKING
+		// The present was refused and the image is still owned by the application; a full queue despite
+		// per-present draining means entries never complete, so disable for the session and recreate.
+		if (PresentResult == VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT)
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "vkQueuePresentKHR returned VK_ERROR_PRESENT_TIMING_QUEUE_FULL_EXT; disabling present timing telemetry and recreating the swapchain.");
+			PollPresentTiming();
+			bPresentTimingEnabled = false;
+			GVulkanPresentTimingUnsupported = true;
+			return EStatus::OutOfDate;
+		}
+#endif
+
 		if (PresentResult != VK_SUCCESS && PresentResult != VK_SUBOPTIMAL_KHR)
 		{
 			VERIFYVULKANRESULT(PresentResult);
@@ -875,8 +989,200 @@ FVulkanSwapChain::EStatus FVulkanSwapChain::Present(FVulkanQueue* PresentQueue, 
 
 	++NumPresentCalls;
 
+#if UE_INPUT_LATENCY_TRACKING
+	if (bPresentTimingEnabled)
+	{
+		PollPresentTiming();
+	}
+#endif
+
 	return EStatus::Healthy;
 }
+
+#if UE_INPUT_LATENCY_TRACKING
+// Vulkan time-domain timestamps from VK_EXT_present_timing are reported in nanoseconds.
+static constexpr double VulkanPresentTimingNanosecondsPerSecond = 1.0e9;
+
+void FVulkanSwapChain::PollPresentTiming()
+{
+	VkPastPresentationTimingInfoEXT QueryInfo;
+	ZeroVulkanStruct(QueryInfo, VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_INFO_EXT);
+	QueryInfo.swapchain = SwapChain;
+	// No ALLOW_PARTIAL_RESULTS: partial entries would be consumed and lost; without it they are retained until complete.
+	QueryInfo.flags = 0;
+
+	// First call: query the count.
+	VkPastPresentationTimingPropertiesEXT TimingProperties;
+	ZeroVulkanStruct(TimingProperties, VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_PROPERTIES_EXT);
+	VkResult Result = VulkanRHI::vkGetPastPresentationTimingEXT(Device.GetHandle(), &QueryInfo, &TimingProperties);
+	if (Result != VK_SUCCESS || TimingProperties.presentationTimingCount == 0)
+	{
+		return;
+	}
+
+	const uint32 NumEntries = TimingProperties.presentationTimingCount;
+	// We requested exactly one stage (VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT) per present, so one slot per entry is sufficient.
+	constexpr uint32 StagesPerEntry = 1;
+
+	PresentationTimingsScratch.SetNumUninitialized(NumEntries, EAllowShrinking::No);
+	PresentStageTimesScratch.SetNumUninitialized(NumEntries * StagesPerEntry, EAllowShrinking::No);
+	for (VkPresentStageTimeEXT& StageEntry : PresentStageTimesScratch)
+	{
+		StageEntry = {};
+	}
+	for (uint32 i = 0; i < NumEntries; ++i)
+	{
+		VkPastPresentationTimingEXT& Entry = PresentationTimingsScratch[i];
+		ZeroVulkanStruct(Entry, VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_EXT);
+		Entry.presentStageCount = StagesPerEntry;
+		Entry.pPresentStages = &PresentStageTimesScratch[i * StagesPerEntry];
+	}
+	TimingProperties.pPresentationTimings = PresentationTimingsScratch.GetData();
+
+	Result = VulkanRHI::vkGetPastPresentationTimingEXT(Device.GetHandle(), &QueryInfo, &TimingProperties);
+	// VK_INCOMPLETE is success: the returned entries are valid and already consumed from the queue.
+	if (Result != VK_SUCCESS && Result != VK_INCOMPLETE)
+	{
+		return;
+	}
+
+	// The driver writes back the number of entries it actually returned.
+	const uint32 NumWrittenEntries = FMath::Min(TimingProperties.presentationTimingCount, NumEntries);
+
+	// Time domains can change (e.g. display hotplug); re-resolve our domain id when the counter moves.
+	if (TimingProperties.timeDomainsCounter != PresentTimingTimeDomainsCounter)
+	{
+		if (!UpdatePresentTimingTimeDomain())
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "VK_EXT_present_timing: time domains changed and no domain matches the platform domain anymore; disabling present timing telemetry.");
+			bPresentTimingEnabled = false;
+			return;
+		}
+	}
+
+	// refreshDuration is 0 until the driver has measured the first present cycle; retry lazily.
+	if (RefreshDurationNanoseconds == 0)
+	{
+		VkSwapchainTimingPropertiesEXT SwapchainTimingProps;
+		ZeroVulkanStruct(SwapchainTimingProps, VK_STRUCTURE_TYPE_SWAPCHAIN_TIMING_PROPERTIES_EXT);
+		uint64_t PropertiesCounter = 0;
+		if (VulkanRHI::vkGetSwapchainTimingPropertiesEXT(Device.GetHandle(), SwapChain, &SwapchainTimingProps, &PropertiesCounter) == VK_SUCCESS)
+		{
+			RefreshDurationNanoseconds = SwapchainTimingProps.refreshDuration;
+		}
+	}
+
+	const float Hz = (RefreshDurationNanoseconds > 0) ? (float)(VulkanPresentTimingNanosecondsPerSecond / (double)RefreshDurationNanoseconds) : 0.f;
+
+	for (uint32 i = 0; i < NumWrittenEntries; ++i)
+	{
+		const VkPastPresentationTimingEXT& Entry = PresentationTimingsScratch[i];
+
+		// presentId 0 = unstamped present, not correlatable (GRHIPresentCounter starts at 1).
+		if (Entry.presentId == 0 || Entry.presentId <= LastReportedPresentId)
+		{
+			continue;
+		}
+
+		// Defensive: with flags == 0 entries are complete and in-order; drop anomalous ones (already consumed).
+		if (!Entry.reportComplete)
+		{
+			continue;
+		}
+
+		// Reject samples reported in a different time domain than the one we stamped.
+		if (Entry.timeDomain != PresentTimingTimeDomain || Entry.timeDomainId != PresentTimingTimeDomainId)
+		{
+			continue;
+		}
+
+		// Find the IMAGE_FIRST_PIXEL_OUT stage
+		uint64 ActualPresentTime = 0;
+		for (uint32 s = 0; s < Entry.presentStageCount; ++s)
+		{
+			if ((Entry.pPresentStages[s].stage & VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT) != 0)
+			{
+				ActualPresentTime = Entry.pPresentStages[s].time;
+				break;
+			}
+		}
+
+		if (ActualPresentTime == 0)
+		{
+			// Partial entry
+			continue;
+		}
+
+		FRHIFlipDetails FlipDetails;
+		FlipDetails.PresentIndex = Entry.presentId;
+		if (PresentTimingTimeDomain == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR)
+		{
+			// QPC ticks are FPlatformTime cycles on Windows; use them directly rather than as nanoseconds.
+			FlipDetails.VBlankTimeInCycles = ActualPresentTime;
+			FlipDetails.VBlankTimeInSeconds = (double)ActualPresentTime * FPlatformTime::GetSecondsPerCycle64();
+		}
+		else
+		{
+			// CLOCK_MONOTONIC (Android/Linux): nanoseconds in the same epoch as FPlatformTime.
+			FlipDetails.VBlankTimeInSeconds = (double)ActualPresentTime / VulkanPresentTimingNanosecondsPerSecond;
+			FlipDetails.VBlankTimeInCycles = 0; // derived from VBlankTimeInSeconds by FRHIFrameInfo::SetVsyncDetails
+		}
+		FlipDetails.FlipTimeInSeconds = FlipDetails.VBlankTimeInSeconds;
+		FlipDetails.Hz = Hz;
+
+		RHIFrameInfoSetVsyncDetails(FlipDetails);
+
+		LastReportedPresentId = Entry.presentId;
+	}
+}
+
+bool FVulkanSwapChain::UpdatePresentTimingTimeDomain()
+{
+	// uint64_t rather than uint64: pTimeDomainIds is uint64_t*, which is a distinct type on Linux.
+	TArray<VkTimeDomainKHR, TInlineAllocator<8>> TimeDomains;
+	TArray<uint64_t, TInlineAllocator<8>> TimeDomainIds;
+
+	VkSwapchainTimeDomainPropertiesEXT DomainProperties = {};
+	uint64_t TimeDomainsCounter = 0;
+
+	// Count query then fetch; VK_INCOMPLETE means the domain set changed in between, so re-query.
+	VkResult Result = VK_INCOMPLETE;
+	for (int32 Attempt = 0; (Attempt < 4) && (Result == VK_INCOMPLETE); ++Attempt)
+	{
+		ZeroVulkanStruct(DomainProperties, VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT);
+		if (VulkanRHI::vkGetSwapchainTimeDomainPropertiesEXT(Device.GetHandle(), SwapChain, &DomainProperties, &TimeDomainsCounter) != VK_SUCCESS || DomainProperties.timeDomainCount == 0)
+		{
+			return false;
+		}
+
+		TimeDomains.SetNumZeroed(DomainProperties.timeDomainCount);
+		TimeDomainIds.SetNumZeroed(DomainProperties.timeDomainCount);
+		DomainProperties.pTimeDomains = TimeDomains.GetData();
+		DomainProperties.pTimeDomainIds = TimeDomainIds.GetData();
+
+		Result = VulkanRHI::vkGetSwapchainTimeDomainPropertiesEXT(Device.GetHandle(), SwapChain, &DomainProperties, &TimeDomainsCounter);
+	}
+
+	if (Result != VK_SUCCESS)
+	{
+		return false;
+	}
+
+	PresentTimingTimeDomainsCounter = TimeDomainsCounter;
+
+	const VkTimeDomainKHR DesiredTimeDomain = FVulkanPlatform::GetTimeDomain();
+	for (uint32 Index = 0; Index < DomainProperties.timeDomainCount; ++Index)
+	{
+		if (TimeDomains[Index] == DesiredTimeDomain)
+		{
+			PresentTimingTimeDomain = TimeDomains[Index];
+			PresentTimingTimeDomainId = TimeDomainIds[Index];
+			return true;
+		}
+	}
+	return false;
+}
+#endif // UE_INPUT_LATENCY_TRACKING
 
 void FVulkanDevice::SetupPresentQueue(VkSurfaceKHR Surface)
 {

@@ -36,6 +36,7 @@ typedef FAndroidTypes FPlatformTypes;
 // Base defines, defaults are commented out
 
 #define PLATFORM_LITTLE_ENDIAN						1
+#define PLATFORM_SUPPORTS_FLIP_TRACKING				1
 #define PLATFORM_SUPPORTS_PRAGMA_PACK				1
 #define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR			1
 #define PLATFORM_HAS_BSD_TIME						1

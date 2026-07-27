@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RHI.h"
+#include "RHIUtilities.h"
 #include "Android/AndroidWindow.h"
 
 #define VK_USE_PLATFORM_ANDROID_KHR					1
@@ -226,6 +227,8 @@ public:
 
 	static void DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR Swapchain, const VkAllocationCallbacks* Allocator);
 
+	static void NotifySwapchainPresentTiming(VkDevice Device, VkSwapchainKHR Swapchain, bool bPresentTimingEnabled);
+
 	// handle precompile of PSOs, send to an android specific precompile external process.
 	static void SerializeDeviceCreateInfo(const VkPhysicalDeviceProperties& PhysicalDeviceProperties, VkDeviceCreateInfo& DeviceCreateInfo);
 	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const TArrayView<const uint8> ContextData, const TArrayView<const uint8> OptionalPSOCacheData, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TConstArrayView<FVulkanShader*> Shaders, size_t& AfterSize, FString* FailureMessageOUT = nullptr);
@@ -283,6 +286,11 @@ protected:
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
 	static bool bHasGoogleDisplayTiming;
 	static TUniquePtr<class FGDTimingFramePacer> GDTimingFramePacer;
+#if USE_ANDROID_VULKAN_SWAPPY && UE_INPUT_LATENCY_TRACKING
+	static TUniquePtr<class FGDTimingTelemetryDrainer> GDTimingTelemetryDrainer;
+	// Refresh duration reported by SwappyVk_initAndGetRefreshCycleDuration for the current swapchain
+	static uint64 CachedSwappyRefreshDuration;
+#endif
 #endif
 
 	static TUniquePtr<struct FAndroidVulkanFramePacer> FramePacer;
@@ -308,20 +316,30 @@ protected:
 };
 
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
+enum class EVsyncTelemetryEmission : uint8
+{
+	Disabled,	// Another source (e.g., VK_EXT_present_timing) owns input-latency telemetry; this pacer must not emit.
+	Enabled,	// This pacer is the active telemetry source for RHIFrameInfoSetVsyncDetails.
+};
+
 class FGDTimingFramePacer : FNoncopyable
 {
 public:
-	FGDTimingFramePacer(VkDevice InDevice, VkSwapchainKHR InSwapChain);
+	FGDTimingFramePacer(VkDevice InDevice, VkSwapchainKHR InSwapChain, EVsyncTelemetryEmission EmitVsyncTelemetry = EVsyncTelemetryEmission::Enabled);
 
-	const VkPresentTimesInfoGOOGLE* GetPresentTimesInfo() const
-	{
-		return ((SyncDuration > 0) ? &PresentTimesInfo : nullptr);
-	}
+	// Chains this pacer's VkPresentTimesInfoGOOGLE onto Info.pNext, preserving already-chained structs.
+	void ChainToPresentInfo(VkPresentInfoKHR& Info);
 
 	void ScheduleNextFrame(uint32 InPresentID, int32 FramePace, int32 RefreshRate); // Call right before present
 
+	void SetVsyncTelemetryEmission(EVsyncTelemetryEmission InEmitVsyncTelemetry)
+	{
+		EmitVsyncTelemetry = InEmitVsyncTelemetry;
+	}
+
 private:
 	void UpdateSyncDuration(int32 FramePace, int32 RefreshRate);
+	bool ShouldAttachPresentTimes() const;
 
 	uint64 PredictLastScheduledFramePresentTime(uint32 CurrentPresentID) const;
 	uint64 CalculateMinPresentTime(uint64 CpuPresentTime) const;
@@ -350,7 +368,41 @@ private:
 	uint64 LastScheduledPresentTime = 0;
 	uint64 SyncDuration = 0;
 	int32 FramePace = 0;
+	int32 RefreshRate = 0;
+	EVsyncTelemetryEmission EmitVsyncTelemetry = EVsyncTelemetryEmission::Enabled;
+	bool bPollFailed = false;	// latched on first hard poll failure; disables further polling
 };
+
+#if USE_ANDROID_VULKAN_SWAPPY && UE_INPUT_LATENCY_TRACKING
+// Telemetry-only drainer for vkGetPastPresentationTimingGOOGLE when Swappy owns presents: remaps Swappy's private
+// 0-based presentID to GRHIPresentCounter via an offset latched at the first present. RHI thread only. The engine
+// must not call SwappyVk_recordFrameStart while this is in use (it drains the same queue).
+class FGDTimingTelemetryDrainer : FNoncopyable
+{
+public:
+	FGDTimingTelemetryDrainer(VkDevice InDevice, VkSwapchainKHR InSwapChain, uint64 InRefreshDurationNanos);
+
+	// Call right after SwappyVk_queuePresent (even on failure), before GRHIPresentCounter is incremented.
+	void OnPresent();
+
+	VkSwapchainKHR GetSwapChain() const
+	{
+		return SwapChain;
+	}
+
+private:
+	void DrainPastPresentationTimes();
+
+	VkDevice Device = VK_NULL_HANDLE;
+	VkSwapchainKHR SwapChain = VK_NULL_HANDLE;
+	uint64 RefreshDurationNanos = 0;
+	uint64 PresentIdOffset = 0;			// GRHIPresentCounter value corresponding to Swappy presentID 0
+	uint64 PresentIdWrapAdjust = 0;		// accumulated 2^32 increments from uint32 presentID wraps
+	uint32 LastRawPresentId = 0;
+	bool bPresentIdOffsetLatched = false;
+	bool bDrainFailed = false;			// latched on first hard failure; disables further polling
+};
+#endif //USE_ANDROID_VULKAN_SWAPPY && UE_INPUT_LATENCY_TRACKING
 #endif //VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
 
 typedef FVulkanAndroidPlatform FVulkanPlatform;

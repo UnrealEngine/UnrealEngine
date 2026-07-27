@@ -7,6 +7,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "RHIUtilities.h"
 #include "VulkanConfiguration.h"
 #include "VulkanThirdParty.h"
 
@@ -93,6 +94,20 @@ protected:
 	int8 LockToVsync = 0;
 
 	uint32 PresentID = 0;
+
+#if UE_INPUT_LATENCY_TRACKING
+	bool bPresentTimingEnabled = false;
+	uint64 RefreshDurationNanoseconds = 0;
+	uint64 LastReportedPresentId = 0;
+	uint64 PresentTimingTimeDomainId = 0;
+	uint64 PresentTimingTimeDomainsCounter = 0;
+	VkTimeDomainKHR PresentTimingTimeDomain = VK_TIME_DOMAIN_MAX_ENUM_KHR;
+	TArray<VkPastPresentationTimingEXT> PresentationTimingsScratch;
+	TArray<VkPresentStageTimeEXT> PresentStageTimesScratch;
+	void PollPresentTiming();
+	// Resolves the swapchain time domain matching FVulkanPlatform::GetTimeDomain(); false if none.
+	bool UpdatePresentTimingTimeDomain();
+#endif
 
 	int32 AcquireImageIndex(TRefCountPtr<FVulkanSemaphore>* OutSemaphore);
 

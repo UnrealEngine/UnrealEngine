@@ -8,6 +8,7 @@
 #include "Android/AndroidWindow.h"
 #include "Android/AndroidPlatformFramePacer.h"
 #include "Math/UnrealMathUtility.h"
+#include "RHIUtilities.h"
 #include "Android/AndroidApplication.h"
 #include "Android/AndroidPlatformMisc.h"
 #include "Android/AndroidJavaEnv.h"
@@ -113,6 +114,10 @@ bool FVulkanAndroidPlatform::bAttemptedLoad = false;
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
 bool FVulkanAndroidPlatform::bHasGoogleDisplayTiming = false;
 TUniquePtr<class FGDTimingFramePacer> FVulkanAndroidPlatform::GDTimingFramePacer;
+#if USE_ANDROID_VULKAN_SWAPPY && UE_INPUT_LATENCY_TRACKING
+TUniquePtr<class FGDTimingTelemetryDrainer> FVulkanAndroidPlatform::GDTimingTelemetryDrainer;
+uint64 FVulkanAndroidPlatform::CachedSwappyRefreshDuration = 0;
+#endif
 #endif
 
 TUniquePtr<struct FAndroidVulkanFramePacer> FVulkanAndroidPlatform::FramePacer;
@@ -135,15 +140,49 @@ TArray<uint8> FVulkanAndroidPlatform::SerializedDeviceCreateInfo;
 
 
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
-FGDTimingFramePacer::FGDTimingFramePacer(VkDevice InDevice, VkSwapchainKHR InSwapChain)
+FGDTimingFramePacer::FGDTimingFramePacer(VkDevice InDevice, VkSwapchainKHR InSwapChain, EVsyncTelemetryEmission InEmitVsyncTelemetry)
 	: Device(InDevice)
 	, SwapChain(InSwapChain)
+	, EmitVsyncTelemetry(InEmitVsyncTelemetry)
 {
 	FMemory::Memzero(PresentTime);
 
 	ZeroVulkanStruct(PresentTimesInfo, VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE);
 	PresentTimesInfo.swapchainCount = 1;
 	PresentTimesInfo.pTimes = &PresentTime;
+}
+
+#if UE_INPUT_LATENCY_TRACKING
+// Reports one VK_GOOGLE_display_timing sample (CLOCK_MONOTONIC ns, same epoch as FPlatformTime on Android).
+static void EmitGoogleDisplayTimingVsyncTelemetry(uint64 PresentIndex, uint64 ActualPresentTimeNanos, uint64 RefreshDurationNanos)
+{
+	FRHIFlipDetails FlipDetails;
+	FlipDetails.PresentIndex = PresentIndex;
+	FlipDetails.VBlankTimeInSeconds = (double)ActualPresentTimeNanos / 1.0e9;
+	FlipDetails.VBlankTimeInCycles = 0; // derived from VBlankTimeInSeconds by FRHIFrameInfo::SetVsyncDetails
+	FlipDetails.FlipTimeInSeconds = FlipDetails.VBlankTimeInSeconds;
+	FlipDetails.Hz = (RefreshDurationNanos > 0) ? (float)(1.0e9 / (double)RefreshDurationNanos) : 0.f;
+	RHIFrameInfoSetVsyncDetails(FlipDetails);
+}
+#endif //UE_INPUT_LATENCY_TRACKING
+
+bool FGDTimingFramePacer::ShouldAttachPresentTimes() const
+{
+#if UE_INPUT_LATENCY_TRACKING
+	const bool bEmitTelemetry = (EmitVsyncTelemetry == EVsyncTelemetryEmission::Enabled);
+#else
+	const bool bEmitTelemetry = false;
+#endif
+	return (SyncDuration > 0) || bEmitTelemetry;
+}
+
+void FGDTimingFramePacer::ChainToPresentInfo(VkPresentInfoKHR& Info)
+{
+	if (ShouldAttachPresentTimes())
+	{
+		PresentTimesInfo.pNext = Info.pNext;
+		Info.pNext = &PresentTimesInfo;
+	}
 }
 
 // Used as a safety measure to prevent scheduling too far ahead in case of an error
@@ -163,8 +202,21 @@ static uint64 TimeNanoseconds()
 void FGDTimingFramePacer::ScheduleNextFrame(uint32 InPresentID, int32 InFramePace, int32 InRefreshRate)
 {
 	UpdateSyncDuration(InFramePace, InRefreshRate);
+
+	// Always stamp the ID and clear any stale scheduling constraint from a previous paced frame.
+	PresentTime.presentID = InPresentID;
+	PresentTime.desiredPresentTime = 0;
+
+	if (!ShouldAttachPresentTimes())
+	{
+		return;
+	}
+
+	PollPastFrameInfo();
+
 	if (SyncDuration == 0)
 	{
+		// Telemetry-only present: nothing to schedule.
 		if (GPrintVulkanVsyncDebug != 0)
 		{
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT(" -- SyncDuration == 0"));
@@ -172,11 +224,6 @@ void FGDTimingFramePacer::ScheduleNextFrame(uint32 InPresentID, int32 InFramePac
 		return;
 	}
 
-	const uint64 CpuPresentTime = TimeNanoseconds();
-
-	PresentTime.presentID = InPresentID; // Still need to pass ID for proper history values
-
-	PollPastFrameInfo();
 	if (!LastKnownFrameInfo.bValid)
 	{
 		if (GPrintVulkanVsyncDebug != 0)
@@ -185,6 +232,8 @@ void FGDTimingFramePacer::ScheduleNextFrame(uint32 InPresentID, int32 InFramePac
 		}
 		return;
 	}
+
+	const uint64 CpuPresentTime = TimeNanoseconds();
 
 	const uint64 CpuTargetPresentTimeMin = CalculateMinPresentTime(CpuPresentTime);
 	const uint64 CpuTargetPresentTimeMax = CalculateMaxPresentTime(CpuPresentTime);
@@ -210,10 +259,12 @@ void FGDTimingFramePacer::ScheduleNextFrame(uint32 InPresentID, int32 InFramePac
 
 void FGDTimingFramePacer::UpdateSyncDuration(int32 InFramePace, int32 InRefreshRate)
 {
-	if (FramePace == InFramePace)
+	// RefreshDuration == 0 means never initialized (pacing off since creation); telemetry needs it for Hz.
+	if (FramePace == InFramePace && RefreshRate == InRefreshRate && RefreshDuration != 0)
 	{
 		return;
 	}
+	RefreshRate = InRefreshRate;
 	
 	// It's possible we have requested a change in native refresh rate that has yet to take effect. However if we base the schedule for the next
 	// frame on our intend native refresh rate, the exact number of vsyncs the extension has to wait is irrelevant and should never present earler
@@ -271,12 +322,24 @@ uint64 FGDTimingFramePacer::CalculateNearestVsTime(uint64 ActualPresentTime, uin
 
 void FGDTimingFramePacer::PollPastFrameInfo()
 {
+	if (bPollFailed)
+	{
+		return;
+	}
+
 	for (;;)
 	{
 		// MUST call once with nullptr to get the count, or the API won't return any results at all.
 		uint32 Count = 0;
 		VkResult Result = VulkanDynamicAPI::vkGetPastPresentationTimingGOOGLE(Device, SwapChain, &Count, nullptr);
-		checkf(Result == VK_SUCCESS, TEXT("vkGetPastPresentationTimingGOOGLE failed: %i"), Result);
+		if (Result != VK_SUCCESS)
+		{
+			// Tolerate failures (e.g. swapchain teardown races); the latch limits this to one warning.
+			UE_LOGF(LogVulkanRHI, Warning, "vkGetPastPresentationTimingGOOGLE (count) failed: %i; disabling past-presentation polling for this swapchain.", Result);
+			bPollFailed = true;
+			LastKnownFrameInfo.bValid = false;
+			return;
+		}
 
 		if (Count == 0)
 		{
@@ -286,7 +349,13 @@ void FGDTimingFramePacer::PollPastFrameInfo()
 		Count = 1;
 		VkPastPresentationTimingGOOGLE PastPresentationTiming;
 		Result = VulkanDynamicAPI::vkGetPastPresentationTimingGOOGLE(Device, SwapChain, &Count, &PastPresentationTiming);
-		checkf(Result == VK_SUCCESS || Result == VK_INCOMPLETE, TEXT("vkGetPastPresentationTimingGOOGLE failed: %i"), Result);
+		if ((Result != VK_SUCCESS && Result != VK_INCOMPLETE) || Count == 0)
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "vkGetPastPresentationTimingGOOGLE failed: %i; disabling past-presentation polling for this swapchain.", Result);
+			bPollFailed = true;
+			LastKnownFrameInfo.bValid = false;
+			return;
+		}
 
 		// If desiredPresentTime was too large for some reason driver may ignore this value to prevent long wait
 		// Reset LastScheduledPresentTime in that case to be able to schedule on proper time
@@ -299,8 +368,87 @@ void FGDTimingFramePacer::PollPastFrameInfo()
 		LastKnownFrameInfo.PresentID = PastPresentationTiming.presentID;
 		LastKnownFrameInfo.ActualPresentTime = PastPresentationTiming.actualPresentTime;
 		LastKnownFrameInfo.bValid = true;
+
+#if UE_INPUT_LATENCY_TRACKING
+		// Fallback path when VK_EXT_present_timing is not available
+		if (EmitVsyncTelemetry == EVsyncTelemetryEmission::Enabled)
+		{
+			EmitGoogleDisplayTimingVsyncTelemetry(static_cast<uint64>(PastPresentationTiming.presentID), PastPresentationTiming.actualPresentTime, RefreshDuration);
+		}
+#endif
 	}
 }
+
+#if USE_ANDROID_VULKAN_SWAPPY && UE_INPUT_LATENCY_TRACKING
+FGDTimingTelemetryDrainer::FGDTimingTelemetryDrainer(VkDevice InDevice, VkSwapchainKHR InSwapChain, uint64 InRefreshDurationNanos)
+	: Device(InDevice)
+	, SwapChain(InSwapChain)
+	, RefreshDurationNanos(InRefreshDurationNanos)
+{
+}
+
+void FGDTimingTelemetryDrainer::OnPresent()
+{
+	if (!bPresentIdOffsetLatched)
+	{
+		// The present just queued carries Swappy presentID 0; GRHIPresentCounter is not yet incremented for it.
+		PresentIdOffset = GRHIPresentCounter;
+		bPresentIdOffsetLatched = true;
+	}
+
+	if (!bDrainFailed)
+	{
+		DrainPastPresentationTimes();
+	}
+}
+
+void FGDTimingTelemetryDrainer::DrainPastPresentationTimes()
+{
+	for (;;)
+	{
+		// MUST call once with nullptr to get the count, or the API won't return any results at all.
+		uint32 Count = 0;
+		VkResult Result = VulkanDynamicAPI::vkGetPastPresentationTimingGOOGLE(Device, SwapChain, &Count, nullptr);
+		if (Result != VK_SUCCESS)
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "FGDTimingTelemetryDrainer: vkGetPastPresentationTimingGOOGLE (count) failed: %i", Result);
+			bDrainFailed = true;
+			return;
+		}
+
+		if (Count == 0)
+		{
+			return;
+		}
+
+		Count = 1;
+		VkPastPresentationTimingGOOGLE PastPresentationTiming;
+		Result = VulkanDynamicAPI::vkGetPastPresentationTimingGOOGLE(Device, SwapChain, &Count, &PastPresentationTiming);
+		if ((Result != VK_SUCCESS && Result != VK_INCOMPLETE) || Count == 0)
+		{
+			UE_LOGF(LogVulkanRHI, Warning, "FGDTimingTelemetryDrainer: vkGetPastPresentationTimingGOOGLE failed: %i", Result);
+			bDrainFailed = true;
+			return;
+		}
+
+		// Swappy's presentID is monotonic within the swapchain's lifetime; a decrease can only be a uint32 wrap.
+		if (PastPresentationTiming.presentID < LastRawPresentId)
+		{
+			PresentIdWrapAdjust += (1ull << 32);
+		}
+		LastRawPresentId = PastPresentationTiming.presentID;
+
+		const uint64 GlobalPresentIndex = PresentIdOffset + PresentIdWrapAdjust + static_cast<uint64>(PastPresentationTiming.presentID);
+		EmitGoogleDisplayTimingVsyncTelemetry(GlobalPresentIndex, PastPresentationTiming.actualPresentTime, RefreshDurationNanos);
+
+		if (GPrintVulkanVsyncDebug != 0)
+		{
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT(" -- swappy-telemetry ID: %u -> P: %llu, actual %.3f"),
+				PastPresentationTiming.presentID, GlobalPresentIndex, PastPresentationTiming.actualPresentTime / 1000000000.0);
+		}
+	}
+}
+#endif //USE_ANDROID_VULKAN_SWAPPY && UE_INPUT_LATENCY_TRACKING
 #endif //VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
 
 bool FVulkanAndroidPlatform::LoadVulkanLibrary()
@@ -965,8 +1113,10 @@ bool FVulkanAndroidPlatform::FramePace(FVulkanDevice& Device, void* WindowHandle
 	if (GVulkanExtensionFramePacer && bHasGoogleDisplayTiming)
 	{
 		check(GDTimingFramePacer);
-		GDTimingFramePacer->ScheduleNextFrame(PresentID, CurrentFramePace, CachedRefreshRate);
-		Info.pNext = GDTimingFramePacer->GetPresentTimesInfo();
+		// Pass the truncated global GRHIPresentCounter so the GOOGLE presentID matches the key RHIFrameInfoSetPresentCounter
+		GDTimingFramePacer->ScheduleNextFrame(static_cast<uint32>(GRHIPresentCounter), CurrentFramePace, CachedRefreshRate);
+		// Chain rather than assign: Info.pNext may already carry the VK_EXT_present_timing structs.
+		GDTimingFramePacer->ChainToPresentInfo(Info);
 	}
 #else
 	{}
@@ -979,7 +1129,15 @@ VkResult FVulkanAndroidPlatform::Present(VkQueue Queue, VkPresentInfoKHR& Presen
 #if USE_ANDROID_VULKAN_SWAPPY
 	if (FVulkanAndroidPlatform::bSwappyEnabledAtRHIInit)
 	{
-		return SwappyVk_queuePresent(Queue, &PresentInfo);
+		const VkResult Result = SwappyVk_queuePresent(Queue, &PresentInfo);
+#if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING && UE_INPUT_LATENCY_TRACKING
+		// Called even on failure so the drainer observes every Swappy presentID/GRHIPresentCounter increment pair.
+		if (GDTimingTelemetryDrainer.IsValid())
+		{
+			GDTimingTelemetryDrainer->OnPresent();
+		}
+#endif
+		return Result;
 	}
 	else
 #endif
@@ -1005,10 +1163,15 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext
 								
 				uint64_t RefreshDuration; // in nanoseconds
 				SwappyVk_initAndGetRefreshCycleDuration(Env, FJavaWrapper::GameActivityThis, PhysicalDevice, Device, *Swapchain, &RefreshDuration);
-				SwappyVk_setWindow(Device, *Swapchain, WindowHandle);	
+				SwappyVk_setWindow(Device, *Swapchain, WindowHandle);
 				SwappyVk_setAutoSwapInterval(false);
 				AndroidVulkan::SetSwappyPostWaitCallback();
 				UE_LOGF(LogVulkanRHI, Log, "SwappyVk_initAndGetRefreshCycleDuration: %llu", RefreshDuration);
+
+#if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING && UE_INPUT_LATENCY_TRACKING
+				// The telemetry drainer itself is created in NotifySwapchainPresentTiming.
+				CachedSwappyRefreshDuration = RefreshDuration;
+#endif
 			}
 
 			GVulkanExtensionFramePacer = 0;
@@ -1018,7 +1181,17 @@ VkResult FVulkanAndroidPlatform::CreateSwapchainKHR(FVulkanPlatformWindowContext
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING
 		if (GVulkanExtensionFramePacer && FVulkanAndroidPlatform::bHasGoogleDisplayTiming)
 		{
+			// Telemetry emission is arbitrated in NotifySwapchainPresentTiming.
 			GDTimingFramePacer = MakeUnique<FGDTimingFramePacer>(Device, *Swapchain);
+
+#if UE_INPUT_LATENCY_TRACKING
+			// Only the Swappy path updates CachedRefreshRate; query the real rate so telemetry Hz is correct.
+			const int32 NativeRefreshRate = FAndroidMisc::GetNativeDisplayRefreshRate();
+			if (NativeRefreshRate > 0)
+			{
+				CachedRefreshRate = NativeRefreshRate;
+			}
+#endif
 		}
 #else
 		{}
@@ -1032,16 +1205,49 @@ void FVulkanAndroidPlatform::DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR
 #if USE_ANDROID_VULKAN_SWAPPY
 	if (FVulkanAndroidPlatform::bSwappyEnabledAtRHIInit)
 	{
+#if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING && UE_INPUT_LATENCY_TRACKING
+		// On recreate this runs AFTER the replacement drainer was created; only drop our own swapchain's drainer.
+		if (GDTimingTelemetryDrainer.IsValid() && GDTimingTelemetryDrainer->GetSwapChain() == Swapchain)
+		{
+			GDTimingTelemetryDrainer.Reset();
+		}
+#endif
 		SwappyVk_destroySwapchain(Device, Swapchain);
 		UE_LOGF(LogVulkanRHI, Log, "SwappyVk_destroySwapchain");
 	}
 #endif
-		
+
 	VulkanRHI::vkDestroySwapchainKHR(Device, Swapchain, Allocator);
 
 	// reset frame pace, to force display refresh rate update after we create a new swapchain
 	// see FVulkanAndroidPlatform::FramePace
 	CachedFramePace = 0;
+}
+
+void FVulkanAndroidPlatform::NotifySwapchainPresentTiming(VkDevice Device, VkSwapchainKHR Swapchain, bool bPresentTimingEnabled)
+{
+#if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING && UE_INPUT_LATENCY_TRACKING
+	// VK_EXT_present_timing owns telemetry when it engaged on this swapchain; otherwise GOOGLE takes over.
+	if (GDTimingFramePacer.IsValid())
+	{
+		GDTimingFramePacer->SetVsyncTelemetryEmission(bPresentTimingEnabled ? EVsyncTelemetryEmission::Disabled : EVsyncTelemetryEmission::Enabled);
+	}
+
+#if USE_ANDROID_VULKAN_SWAPPY
+	if (bSwappyEnabledAtRHIInit)
+	{
+		// Swappy's no-display-timing fallback backend stamps no presentIDs, hence the bHasGoogleDisplayTiming gate.
+		if (bHasGoogleDisplayTiming && !bPresentTimingEnabled)
+		{
+			GDTimingTelemetryDrainer = MakeUnique<FGDTimingTelemetryDrainer>(Device, Swapchain, CachedSwappyRefreshDuration);
+		}
+		else
+		{
+			GDTimingTelemetryDrainer.Reset();
+		}
+	}
+#endif
+#endif
 }
 
 

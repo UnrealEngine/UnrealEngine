@@ -121,6 +121,9 @@ public:
 	// Allow platforms to track swapchain destruction
 	static void DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR Swapchain, const VkAllocationCallbacks* Allocator);
 
+	// Reports the new swapchain's VK_EXT_present_timing state so platforms can arbitrate fallback telemetry sources
+	static void NotifySwapchainPresentTiming(VkDevice Device, VkSwapchainKHR Swapchain, bool bPresentTimingEnabled) {}
+
 	// Whether to attempt recreate swapchain when present or acqurire operations fail
 	static bool RecreateSwapchainOnFail() { return true; }
 
