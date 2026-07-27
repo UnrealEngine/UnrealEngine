@@ -836,6 +836,11 @@ FString UMTFEnv::GetBackendInitSkipReason() const
 	return BackendState.IsValid() && BackendState->IsInitSkipped() ? BackendState->GetInitSkipReason() : FString();
 }
 
+FString UMTFEnv::GetLiveStatusText() const
+{
+	return BackendState.IsValid() ? BackendState->GetLiveStatusText() : FString();
+}
+
 namespace
 {
 	FCriticalSection& ContentDefaultsLock()

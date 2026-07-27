@@ -193,6 +193,9 @@ namespace UE::MTF::E2E
 		FMessageAddress GetServerWorkerAddr() const;
 		TArray<FMessageAddress> GetClientWorkerAddrs() const;
 
+		// Per-slot progress detail for a live status readout; empty when every slot is an unclaimed warm spare.
+		FString GetLiveStatusText() const;
+
 #if !UE_BUILD_SHIPPING
 		const TArray<FMTFWireSendRecord>& GetWireSendLog() const { return WireSendLog; }
 		void ResetWireSendLog() { WireSendLog.Reset(); }
@@ -230,6 +233,9 @@ namespace UE::MTF::E2E
 		// Written on the pipe-reader thread, read by ProgressSlotImpl on the game thread; the Spawning silent-timeout trusts stdout because workers boot for minutes before the bus endpoint exists.
 		void NotifySlotStdout(FName RoleTag);
 		double GetLastStdoutTime(FName RoleTag) const;
+
+		// Alive/dead comes from the process handle; stdout age rides along as detail and is never a death verdict.
+		FString DescribeSlotLiveness(const FWarmPoolSlot& Slot, double Now) const;
 
 		// Predicts HandleConfigure's travel decision from the server's advertised state; any uncertainty reads as will-travel so clients are never left connected under a traveling server.
 		bool WillServerTravelForConfigure(const FString& ServerMapURL) const;

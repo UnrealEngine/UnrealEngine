@@ -38,6 +38,21 @@ void UMTFSmoke_ClientServerConnect::RunTest_E2E_Implementation(UMTFEnv* Env, UMT
 	TEST_REQUIRE_TRUE(TEXT("Server ready and client connected"), bConnected);
 }
 
+TSubclassOf<UModularTestSuite> UMTFSmoke_LiveStatusNamesReadyRoles::GetTestSuite_Implementation() const
+{
+	return UMTFSmoke_Suite::StaticClass();
+}
+
+void UMTFSmoke_LiveStatusNamesReadyRoles::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	TEST_REQUIRE_VALID(TEXT("Suite supplied to the test body"), Suite);
+
+	const FString LiveStatus = Suite->GetLiveStatusText();
+	const FString AssertMsg = FString::Printf(TEXT("Completed setup reports a ready server, got '%ls'"), *LiveStatus);
+
+	TEST_ASSERT_TRUE(*AssertMsg, LiveStatus.Contains(TEXT("server-ready=1")));
+}
+
 void UMTFAcc_ConnectFailFastSuite::DeclareTopology(FMTFEnvBuilder& Builder)
 {
 	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());

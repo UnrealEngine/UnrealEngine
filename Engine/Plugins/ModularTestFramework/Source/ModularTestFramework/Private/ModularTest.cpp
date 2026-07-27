@@ -10,6 +10,7 @@
 #include "HAL/CriticalSection.h"
 #include "IModularTestResolver.h"
 #include "MTFAutomationShim.h"
+#include "ModularTestLiveEvents.h"
 #include "ModularTestSuite.h"
 #include "ModularTestLog.h"
 #include "Misc/App.h"
@@ -116,6 +117,8 @@ void FModularTestFrameworkModule::ShutdownModule()
 	FMTFWorkerEndpoint::Shutdown();
 	Pool.Reset();
 #endif
+
+	FModularTestLiveEvents::Shutdown();
 }
 
 IMPLEMENT_MODULE(FModularTestFrameworkModule, ModularTestFramework)

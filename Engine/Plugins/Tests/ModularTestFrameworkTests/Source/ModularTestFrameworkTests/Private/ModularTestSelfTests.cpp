@@ -4,11 +4,14 @@
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestDiscovery.h"
 #include "ModularTestEnvFingerprint.h"
+#include "ModularTestLiveEvents.h"
+#include "ModularTestLiveStatus.h"
 #include "ModularTestRegistry.h"
 #include "ModularTestRunner.h"
 #include "ModularTestScheduler.h"
 #include "ModularTestExecutor.h"
 #include "MTFAutomationShim.h"
+#include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
 #include "ControlFlow.h"
 #include "Containers/Ticker.h"
@@ -36,6 +39,7 @@
 #include "MTFPluginMount.h"
 #include "E2E/ModularTestE2ESuite.h"
 #include "E2E/MTFEnv.h"
+#include "E2E/MTFWaitHeartbeat.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestSelfTests)
 
@@ -1528,6 +1532,50 @@ void USelfTest_SuiteRunByDefault::RunTest_Implementation(UModularTestSuite* Suit
 #endif
 }
 
+void UMTFLiveEventsCaptureSuite::SetupTestSuite_Implementation()
+{
+	CaptureHandle = FModularTestLiveEvents::Get().OnPhaseEvent.AddUObject(this, &UMTFLiveEventsCaptureSuite::HandlePhaseEvent);
+}
+
+void UMTFLiveEventsCaptureSuite::TeardownTestSuite_Implementation()
+{
+	FModularTestLiveEvents::Get().OnPhaseEvent.Remove(CaptureHandle);
+	CaptureHandle.Reset();
+}
+
+void UMTFLiveEventsCaptureSuite::HandlePhaseEvent(const FModularTestPhaseEvent& Event)
+{
+	CapturedEvents.Add(Event);
+}
+
+TSubclassOf<UModularTestSuite> UMTFLiveEventsCapture_SeesOwnSetupComplete::GetTestSuite_Implementation() const
+{
+	return UMTFLiveEventsCaptureSuite::StaticClass();
+}
+
+void UMTFLiveEventsCapture_SeesOwnSetupComplete::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	UMTFLiveEventsCaptureSuite* CaptureSuite = CastChecked<UMTFLiveEventsCaptureSuite>(Suite);
+	const FString ExpectedSuiteName = CaptureSuite->GetDisplayName().ToString();
+
+	const FModularTestPhaseEvent* SetupComplete = CaptureSuite->CapturedEvents.FindByPredicate(
+		[&ExpectedSuiteName](const FModularTestPhaseEvent& Event)
+		{
+			return Event.Type == EModularTestPhaseEventType::PhaseCompleted
+				&& Event.PhaseDisplayName == TEXT("SuiteSetup")
+				&& Event.SuiteDisplayName == ExpectedSuiteName;
+		});
+
+	TEST_REQUIRE_TRUE(TEXT("Executor emitted a SuiteSetup completion for this suite"), SetupComplete != nullptr);
+	TEST_ASSERT_TRUE(TEXT("A healthy setup reports Completed"), SetupComplete->Outcome == EModularTestPhaseOutcome::Completed);
+	TEST_ASSERT_TRUE(TEXT("Setup duration is non-negative"), SetupComplete->DurationSeconds >= 0.0);
+
+	// Routing keys are the executor's to stamp, not the suite's, so they need a real dispatch to assert against.
+	TEST_ASSERT_EQUAL_STRING(TEXT("Setup event routes to this test's plugin"), SetupComplete->PluginName, GetPluginName());
+	TEST_ASSERT_FALSE(TEXT("Setup event carries the bucket key"), SetupComplete->BucketKey.IsEmpty());
+	TEST_ASSERT_TRUE(TEXT("Bucket key names this test's plugin"), SetupComplete->BucketKey.Contains(GetPluginName()));
+}
+
 #if WITH_MODULAR_TEST_RUNNER
 
 static TOptional<FModularTestConfig> ParseTestConfigJsonForTest(const FString& Json, const FString& SourceLabel)
@@ -2734,6 +2782,97 @@ void USelfTest_TestConfig_Spec::Define()
 			const FAutomationTestInfo RoundTripped = Reply.GetTestInfo();
 
 			TEST_ASSERT_EQUAL_INT(TEXT("SortPriority survives the worker reply round-trip"), RoundTripped.GetSortPriority(), 7);
+		});
+	});
+
+	Describe(TEXT("LiveEvents"), [this]()
+	{
+		It(TEXT("LiveEvents_MilestoneInheritsActivePhaseContext"), [this]()
+		{
+			// A local hub keeps these synthetic events away from the process-wide subscribers.
+			FModularTestLiveEvents Hub;
+
+			TArray<FModularTestPhaseEvent> Received;
+			FDelegateHandle Handle = Hub.OnPhaseEvent.AddLambda([&Received](const FModularTestPhaseEvent& Event) { Received.Add(Event); });
+			ON_SCOPE_EXIT{ Hub.OnPhaseEvent.Remove(Handle); };
+
+			FModularTestPhaseEvent Started;
+			Started.Type = EModularTestPhaseEventType::PhaseStarted;
+			Started.PhaseDisplayName = TEXT("SuiteSetup");
+			Started.PluginName = TEXT("FixturePlugin");
+			Started.BucketKey = TEXT("FixtureBucket");
+			Started.SuiteDisplayName = TEXT("FixtureSuite");
+			Hub.EmitPhaseEvent(Started);
+
+			Hub.EmitMilestone(TEXT("backend init complete"), 42.3);
+
+			FModularTestPhaseEvent Completed;
+			Completed.Type = EModularTestPhaseEventType::PhaseCompleted;
+			Completed.PhaseDisplayName = TEXT("SuiteSetup");
+			Hub.EmitPhaseEvent(Completed);
+
+			Hub.EmitMilestone(TEXT("orphan"), 1.0);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Four events received"), Received.Num(), 4);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("Milestone inherits plugin context"), Received[1].PluginName, TEXT("FixturePlugin"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Milestone inherits bucket context"), Received[1].BucketKey, TEXT("FixtureBucket"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Milestone inherits suite context"), Received[1].SuiteDisplayName, TEXT("FixtureSuite"));
+			TEST_ASSERT_TRUE(TEXT("Milestone carries duration"), FMath::IsNearlyEqual(Received[1].DurationSeconds, 42.3, 0.01));
+			TEST_ASSERT_TRUE(TEXT("Context clears on phase complete"), Received[3].PluginName.IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("Bucket context clears on phase complete"), Received[3].BucketKey.IsEmpty());
+		});
+
+		It(TEXT("LiveEvents_SuiteSetupOutcomeMapping"), [this]()
+		{
+			using UE::MTF::MapSuiteSetupOutcome;
+
+			TEST_ASSERT_TRUE(TEXT("Gate-skip wins over everything"), MapSuiteSetupOutcome(true, true, true, true) == EModularTestPhaseOutcome::Skipped);
+			TEST_ASSERT_TRUE(TEXT("Timeout outranks the error it also caused"), MapSuiteSetupOutcome(false, true, true, false) == EModularTestPhaseOutcome::TimedOut);
+			TEST_ASSERT_TRUE(TEXT("Errors map to Failed"), MapSuiteSetupOutcome(false, false, true, false) == EModularTestPhaseOutcome::Failed);
+			TEST_ASSERT_TRUE(TEXT("Clean skip maps to Skipped"), MapSuiteSetupOutcome(false, false, false, true) == EModularTestPhaseOutcome::Skipped);
+			TEST_ASSERT_TRUE(TEXT("Healthy setup maps to Completed"), MapSuiteSetupOutcome(false, false, false, false) == EModularTestPhaseOutcome::Completed);
+		});
+	});
+
+	Describe(TEXT("LiveStatus"), [this]()
+	{
+		It(TEXT("LiveStatus_BudgetOracle_RunTestBodyWindow"), [this]()
+		{
+			const FModularTestLiveStatus Status = FModularTestRunner::GetLiveRunStatus();
+
+			TEST_ASSERT_TRUE(TEXT("Run is live from inside a test"), Status.bRunning);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Phase is RunTest during the body"), Status.PhaseDisplayName, TEXT("RunTest"));
+			TEST_ASSERT_GT_INT(TEXT("Total covers this test"), Status.TotalTests, 0);
+			TEST_ASSERT_TRUE(TEXT("Current path is this test"), Status.CurrentTestPath.Contains(TEXT("LiveStatus_BudgetOracle")));
+
+			if (UE::MTF::AreTimeoutsSuppressed())
+			{
+				TEST_ASSERT_TRUE(TEXT("Suppressed timeouts report unbounded"), Status.PhaseBudgetSeconds == 0.0);
+				return;
+			}
+
+			const double ExpectedBudget = UMTFTimeoutSettings::Get()->TestTotalSeconds * UE::MTF::GetEffectiveTimeoutScale();
+			TEST_ASSERT_TRUE(TEXT("Displayed budget equals the enforced body deadline"), FMath::IsNearlyEqual(Status.PhaseBudgetSeconds, ExpectedBudget, 0.1));
+		});
+	});
+
+	Describe(TEXT("LiveWaitHeartbeat"), [this]()
+	{
+		It(TEXT("LiveWaitHeartbeat_CadenceAndCapGate"), [this]()
+		{
+			FMTFWaitHeartbeat Heartbeat(TEXT("fixture wait"), 450.0, 1000.0);
+
+			TEST_ASSERT_FALSE(TEXT("Silent before the 10s first emit"), Heartbeat.Tick(1009.0));
+			TEST_ASSERT_TRUE(TEXT("First line at 10s"), Heartbeat.Tick(1010.0));
+			TEST_ASSERT_FALSE(TEXT("Silent until the 30s repeat"), Heartbeat.Tick(1039.0));
+			TEST_ASSERT_TRUE(TEXT("Repeat at 30s"), Heartbeat.Tick(1040.0));
+
+			FMTFWaitHeartbeat DefaultCap(TEXT("default cap"), 10.0, 1000.0);
+			TEST_ASSERT_FALSE(TEXT("Sub-30s caps never emit (line would race the timeout log)"), DefaultCap.Tick(1010.0));
+
+			FMTFWaitHeartbeat Unbounded(TEXT("no timeouts"), 0.0, 1000.0);
+			TEST_ASSERT_TRUE(TEXT("Unbounded waits always heartbeat"), Unbounded.Tick(1010.0));
 		});
 	});
 

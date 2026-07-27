@@ -78,6 +78,11 @@ FGuid UModularTestSuite::GetWorkerConfigurationGuid_Implementation() const
 	return FGuid();
 }
 
+FString UModularTestSuite::GetLiveStatusText_Implementation() const
+{
+	return FString();
+}
+
 void UModularTestSuite::OnBeforeTest(UModularTest* Test)
 {
 }

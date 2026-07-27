@@ -3,6 +3,7 @@
 #include "E2E/MTFRoles.h"
 
 #include "E2E/MTFEnv.h"
+#include "E2E/MTFWaitHeartbeat.h"
 #include "HAL/PlatformTime.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
@@ -28,6 +29,10 @@ namespace UE::MTF::Private
 
 		const double WaitStartSeconds = FPlatformTime::Seconds();
 
+		// Report progress against the live-extended deadline this loop actually enforces, and map the unbounded sentinel onto the heartbeat's non-positive cap.
+		const double HeartbeatCapSeconds = OuterDeadlineSeconds < TNumericLimits<double>::Max() ? OuterDeadlineSeconds * WireOuterCapLiveMultiplier : 0.0;
+		FMTFWaitHeartbeat WaitHeartbeat(TEXT("wire op reply"), HeartbeatCapSeconds, WaitStartSeconds);
+
 		while (!Future.WaitFor(FTimespan::FromSeconds(PollIntervalSeconds)))
 		{
 			if (!IsWorkerLiveFn(SilentCapSeconds))
@@ -40,6 +45,8 @@ namespace UE::MTF::Private
 			{
 				return EWireWaitOutcome::OuterDeadlineExpired;
 			}
+
+			WaitHeartbeat.Tick(FPlatformTime::Seconds());
 		}
 
 		return EWireWaitOutcome::Completed;

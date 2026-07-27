@@ -29,6 +29,16 @@ public:
 	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
 };
 
+UCLASS()
+class UMTFSmoke_LiveStatusNamesReadyRoles : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // Injects a pending-connection failure during the connect wait and verifies setup fails fast through the backend init-failed channel.
 UCLASS()
 class UMTFAcc_ConnectFailFastSuite : public UE2EModularTestSuite

@@ -8,6 +8,7 @@
 #include "E2E/MTFOpRegistry.h"
 #include "E2E/MTFRemoteRoles.h"
 #include "E2E/MTFRoles.h"
+#include "E2E/MTFWaitHeartbeat.h"
 #include "E2E/MTFWireMessages.h"
 #include "E2E/MTFWireSession.h"
 #include "E2E/MTFWorkerLaunchStrategy.h"
@@ -917,6 +918,9 @@ bool FMTFMultiProcessBackend::TickUntilLambda(FStringView WaitLabel, TFunctionRe
 	// AutomationController logs "ignoring very large delta" past 2s; heartbeat keeps it quiet while we yield for bus messages.
 	double LastHeartbeat = FPlatformTime::Seconds();
 
+	// Map this site's unbounded-wait sentinel onto the heartbeat's non-positive cap.
+	FMTFWaitHeartbeat WaitHeartbeat(WaitLabel, UE::MTF::AreTimeoutsSuppressed() ? 0.0 : TimeoutSeconds, FPlatformTime::Seconds());
+
 	while (UE::MTF::AreTimeoutsSuppressed() || FPlatformTime::Seconds() < CallerDeadline)
 	{
 		if (GEngine != nullptr)
@@ -941,6 +945,8 @@ bool FMTFMultiProcessBackend::TickUntilLambda(FStringView WaitLabel, TFunctionRe
 			AutomationControllerModule.Tick();
 #endif
 			LastHeartbeat = Now;
+
+			WaitHeartbeat.Tick(Now);
 		}
 
 		// 5ms gives AdvanceInit fresh bus-thread state inside one frame budget.
@@ -1033,6 +1039,18 @@ bool FMTFMultiProcessBackend::IsInitSkipped() const
 FString FMTFMultiProcessBackend::GetInitSkipReason() const
 {
 	return Phase == EPhase::Skipped ? InitSkipReason : FString();
+}
+
+FString FMTFMultiProcessBackend::GetLiveStatusText() const
+{
+	// Init and an outstanding Join-In-Progress claim are the two waits with no role to speak for them; otherwise the roles own the story.
+	if (Phase != EPhase::Pending && !PendingJoinInProgress.IsSet())
+	{
+		return FString();
+	}
+
+	const UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	return Pool != nullptr ? Pool->GetLiveStatusText() : FString();
 }
 
 bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx)

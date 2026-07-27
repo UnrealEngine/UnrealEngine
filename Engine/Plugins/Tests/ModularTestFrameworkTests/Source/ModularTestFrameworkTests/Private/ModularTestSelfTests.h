@@ -4,6 +4,7 @@
 
 #include "ModularSpec.h"
 #include "ModularTest.h"
+#include "ModularTestLiveEvents.h"
 #include "ModularTestSuite.h"
 #include "Engine/EngineTypes.h"
 #include "ModularTestSelfTests.generated.h"
@@ -652,4 +653,29 @@ class USelfTest_NoContextSuite : public UModularTestSuite
 	GENERATED_BODY()
 public:
 	EMTFTestContext GetSupportedContexts_Implementation() const override;
+};
+
+// Subscribes to the live-event hub from inside its own SetupTestSuite, so the executor's SuiteSetup
+// PhaseCompleted - emitted after setup returns - is observable from a test running in this suite.
+UCLASS()
+class UMTFLiveEventsCaptureSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+public:
+	void SetupTestSuite_Implementation() override;
+	void TeardownTestSuite_Implementation() override;
+
+	void HandlePhaseEvent(const FModularTestPhaseEvent& Event);
+
+	TArray<FModularTestPhaseEvent> CapturedEvents;
+	FDelegateHandle CaptureHandle;
+};
+
+UCLASS()
+class UMTFLiveEventsCapture_SeesOwnSetupComplete : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };

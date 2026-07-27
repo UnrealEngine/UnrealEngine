@@ -59,6 +59,21 @@ namespace UE::MTF::E2E
 		return Lifetime == EWorkerLifetime::Borrowed;
 	}
 
+	// No default arm: -Wswitch reports a state added without a label here.
+	static const TCHAR* LexToString(EWarmPoolSlotState State)
+	{
+		switch (State)
+		{
+		case EWarmPoolSlotState::Spawning:      return TEXT("Spawning");
+		case EWarmPoolSlotState::Idle:          return TEXT("Idle");
+		case EWarmPoolSlotState::Disconnecting: return TEXT("Disconnecting");
+		case EWarmPoolSlotState::Resetting:     return TEXT("Resetting");
+		case EWarmPoolSlotState::Failed:        return TEXT("Failed");
+		}
+
+		return TEXT("Unknown");
+	}
+
 	FMTFE2EWarmPool::FMTFE2EWarmPool()
 	{
 		SessionGuid = ResolvePoolSessionGuid(FCommandLine::Get(), !FApp::IsStandalone(), FApp::GetSessionId());
@@ -1393,5 +1408,56 @@ namespace UE::MTF::E2E
 			}
 		}
 		return Result;
+	}
+
+	FString FMTFE2EWarmPool::GetLiveStatusText() const
+	{
+		const double Now = FPlatformTime::Seconds();
+
+		TArray<FString> SlotTexts;
+		for (const FWarmPoolSlot& Slot : Slots)
+		{
+			// An unclaimed Idle spare is nobody's wait; only slots a backend holds explain a stall.
+			if (Slot.State == EWarmPoolSlotState::Idle && !Slot.bClaimed)
+			{
+				continue;
+			}
+
+			SlotTexts.Add(FString::Printf(TEXT("%ls %ls (%ls)"), *Slot.RoleTag.ToString(), LexToString(Slot.State), *DescribeSlotLiveness(Slot, Now)));
+		}
+
+		return SlotTexts.IsEmpty() ? FString() : FString::Printf(TEXT("pool: %ls"), *FString::Join(SlotTexts, TEXT(", ")));
+	}
+
+	FString FMTFE2EWarmPool::DescribeSlotLiveness(const FWarmPoolSlot& Slot, double Now) const
+	{
+		// Adopted Borrowed/Foreign slots were never spawned here, so there is no process to poll and no stdout hook.
+		if (!Slot.Process.IsValid())
+		{
+			// Same authority the silent-worker reaper uses: an advertisement is one stamp, liveness pings keep it current.
+			const double SecondsSinceSignal = WireSession.IsValid() ? WireSession->SecondsSinceLastLivenessSignal(Slot.RoleTag) : TNumericLimits<double>::Max();
+			if (SecondsSinceSignal >= TNumericLimits<double>::Max())
+			{
+				return TEXT("no proc, never signaled");
+			}
+
+			return FString::Printf(TEXT("no proc, signal %.0fs ago"), SecondsSinceSignal);
+		}
+
+		// Same OS state that clears FMonitoredProcess::bIsRunning; Update() reports it but is non-const and ticks on single-threaded platforms.
+		FProcHandle ProcHandle = Slot.Process->GetProcessHandle();
+		if (!ProcHandle.IsValid() || !FPlatformProcess::IsProcRunning(ProcHandle))
+		{
+			return TEXT("PROC DEAD");
+		}
+
+		// Only pool pre-spawn wires OnOutput to NotifySlotStdout; an unstamped slot must report process age under its own label, not a stdout one.
+		const double LastStdoutTime = GetLastStdoutTime(Slot.RoleTag);
+		if (LastStdoutTime <= 0.0)
+		{
+			return FString::Printf(TEXT("proc alive, up %.0fs"), Now - Slot.SpawnTime);
+		}
+
+		return FString::Printf(TEXT("proc alive, stdout %.0fs ago"), Now - FMath::Max(Slot.SpawnTime, LastStdoutTime));
 	}
 }

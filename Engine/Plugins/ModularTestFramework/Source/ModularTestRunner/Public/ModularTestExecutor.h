@@ -6,8 +6,10 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+#include "Containers/Ticker.h"
 #include "Misc/AutomationTest.h"
 #include "ModularTest.h"
+#include "ModularTestLiveStatus.h"
 #include "ModularTestScheduler.h"
 
 class UModularTest;
@@ -69,6 +71,10 @@ public:
 	 *  OnTestsComplete fires before any ExecuteTest dispatch. Does not flip bRunStarted -
 	 *  IsRunActive() must stay false until a real dispatch. Idempotent. */
 	void SeedRunStartTime(double Now);
+
+	/** Snapshot of the run/phase currently in flight, for the run's progress surfaces. Rebuilt at most
+	 *  once per short wall-clock window, so a caller may see state up to that window old. */
+	FModularTestLiveStatus GetLiveStatus() const;
 
 	MODULARTESTRUNNER_API virtual void GetTests(TArray<FAutomationTestInfo>& OutTests) const override;
 	virtual void ExecuteTest(const FString& FullTestPath, FOnExecutorTestComplete OnComplete) override;
@@ -202,6 +208,41 @@ private:
 	// Applicable (post-context-filter) test count, fixed once at run start so the toast totals match what dispatches.
 	int32 RunApplicableTestCount = 0;
 
+	void RecordLivePhase(const FString& DisplayName, UModularTestSuite* Suite, double BudgetSeconds);
+	void SetLivePhaseBudget(double BudgetSeconds);
+	void ClearLivePhase();
+
+	/** Emits one phase/run event. PluginName and BucketKey are passed per site because CurrentHotBucketKey
+	 *  tracks the incoming test: it names the wrong bucket on a swap and is not yet committed when a
+	 *  SuiteSetup starts. Run-level events pass empty strings. */
+	void EmitLivePhaseEvent(EModularTestPhaseEventType Type, const FString& PhaseDisplayName, const FString& PluginName, const FString& BucketKey, const FString& SuiteDisplayName, double DurationSeconds, EModularTestPhaseOutcome Outcome);
+
+	/** Core-ticker body at 1 Hz: sole writer of the run toast's progress text, plus a log heartbeat for a long-running phase. */
+	void TickLiveFeedback();
+
+	FString LivePhaseDisplayName;
+	TWeakObjectPtr<UModularTestSuite> LivePhaseSuite;
+	double LivePhaseStartSeconds = 0.0;
+	double LivePhaseBudgetSeconds = 0.0;
+	FString LiveCurrentTestPath;
+	bool bLiveSuiteSetupTimedOut = false;
+
+	// Teardown can be what collects the suite and clears the hot bucket, so the completion event reports what was captured at start.
+	FString LiveTeardownSuiteDisplayName;
+	FString LiveTeardownPluginName;
+	FString LiveTeardownBucketKey;
+
+	// Emit-once guard: the normal end-of-run report and the cancel path both close the run.
+	bool bLiveRunCompletedEmitted = false;
+
+	FTSTicker::FDelegateHandle LiveTickerHandle;
+	double LiveHeartbeatPhaseStartSeconds = 0.0;
+	double LiveHeartbeatNextSeconds = 0.0;
+
+	mutable FModularTestLiveStatus LiveStatusCache;
+	mutable double LiveStatusBuiltSeconds = 0.0;
+	mutable bool bLiveStatusCacheValid = false;
+
 	// Run progress surface: an editor toast, or LogModularTest lines when headless.
 	TUniquePtr<FAsyncTaskNotification> RunNotification;
 
@@ -229,8 +270,9 @@ private:
 
 	/** Shared teardown preamble (log + invoke). Callers own the post-teardown wait strategy
 	 *  (sync tick pump in TeardownCurrentHotBucket; async ticker in FinalizeTeardownAndExit;
-	 *  PollUntilComplete in the flow path). */
-	void BeginSuiteTeardown(UModularTestSuite* Suite);
+	 *  PollUntilComplete in the flow path) and pass the bucket being torn down, which the
+	 *  swap path has already replaced by the time the completion event fires. */
+	void BeginSuiteTeardown(UModularTestSuite* Suite, const FString& PluginName, const FString& BucketKey);
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

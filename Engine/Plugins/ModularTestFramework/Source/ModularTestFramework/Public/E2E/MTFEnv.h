@@ -158,6 +158,9 @@ public:
 
 	virtual bool TickUntilLambda(FStringView WaitLabel, TFunctionRef<bool()> Predicate, double TimeoutSeconds) = 0;
 
+	// One-line detail on whatever this backend is currently blocked on; empty means nothing to report.
+	virtual FString GetLiveStatusText() const { return FString(); }
+
 	// 1.0 for in-process; backends with IPC override.
 	virtual double GetCostMultiplier() const = 0;
 
@@ -512,6 +515,10 @@ public:
 	// Backend-supplied reason string when IsBackendInitSkipped() is true; empty otherwise.
 	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
 	MODULARTESTFRAMEWORK_API FString GetBackendInitSkipReason() const;
+
+	// Forwards to the active backend; empty when no backend is bound or the backend has nothing to report.
+	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
+	MODULARTESTFRAMEWORK_API FString GetLiveStatusText() const;
 
 	// Called by ModularTestRunner before/after each test body. Non-positive or non-finite TotalSeconds = unstamped (no per-test deadline).
 	MODULARTESTFRAMEWORK_API void StartTest(double TotalSeconds);

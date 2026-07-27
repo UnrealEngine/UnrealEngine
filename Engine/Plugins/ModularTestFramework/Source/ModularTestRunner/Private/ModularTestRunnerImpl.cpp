@@ -216,6 +216,16 @@ bool FModularTestRunner::IsRunning()
 	return UE::MTF::Private::GRegisteredExecutor.IsValid() && UE::MTF::Private::GRegisteredExecutor->IsRunActive();
 }
 
+FModularTestLiveStatus FModularTestRunner::GetLiveRunStatus()
+{
+	if (TSharedPtr<FModularTestExecutor> Executor = UE::MTF::Private::GRegisteredExecutor)
+	{
+		return Executor->GetLiveStatus();
+	}
+
+	return FModularTestLiveStatus();
+}
+
 bool FModularTestRunner::IsDiscovering()
 {
 	return UE::MTF::Private::GActiveDiscovery.IsValid();

@@ -75,6 +75,10 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API FGuid GetWorkerConfigurationGuid() const;
 
+	/** One-line live diagnostic for the phase currently in flight; empty means nothing to report. */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
+	MODULARTESTFRAMEWORK_API FString GetLiveStatusText() const;
+
 	/** Called by the runner before each test's Setup phase. Override to take
 	 *  per-test snapshots or start per-test capture (e.g. leak detection). */
 	MODULARTESTFRAMEWORK_API virtual void OnBeforeTest(class UModularTest* Test);

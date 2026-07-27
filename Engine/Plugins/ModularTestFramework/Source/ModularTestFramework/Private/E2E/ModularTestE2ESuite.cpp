@@ -6,6 +6,7 @@
 #include "E2E/MTFRoles.h"
 #include "MTFTimeoutSettings.h"
 #include "MTFTimeoutTypes.h"
+#include "ModularTestLiveEvents.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMTFE2ESuite, Log, All);
 
@@ -61,6 +62,63 @@ void UE2EModularTestSuite::OnPostWorldsTicked()
 {
 }
 
+FString UE2EModularTestSuite::BuildRoleStatusText() const
+{
+	if (Env == nullptr)
+	{
+		return FString();
+	}
+
+	UMTFServerRole* Server = Env->GetServer();
+	FString RoleStatus = FString::Printf(TEXT("server-ready=%d"), Server != nullptr && Server->IsReady() ? 1 : 0);
+
+	for (int32 ClientIndex = 0; ClientIndex < Env->GetClientCount(); ++ClientIndex)
+	{
+		UMTFClientRole* Client = Env->GetClient(ClientIndex);
+		RoleStatus += FString::Printf(TEXT(" client%d-connected=%d"), ClientIndex, Client != nullptr && Client->IsConnected() ? 1 : 0);
+	}
+
+	return RoleStatus;
+}
+
+FString UE2EModularTestSuite::GetLiveStatusText_Implementation() const
+{
+	if (Env == nullptr)
+	{
+		return FString();
+	}
+
+	if (!bSetupComplete && !bLoggedBackendInitComplete && SetupStartTimeSeconds > 0.0)
+	{
+		const double InitElapsedSeconds = FPlatformTime::Seconds() - SetupStartTimeSeconds;
+		const FString BackendDetail = Env->GetLiveStatusText();
+
+		return BackendDetail.IsEmpty()
+			? FString::Printf(TEXT("backend-init %.0fs"), InitElapsedSeconds)
+			: FString::Printf(TEXT("backend-init %.0fs (%ls)"), InitElapsedSeconds, *BackendDetail);
+	}
+
+	if (!bSetupComplete && ReadyWaitStartTimeSeconds > 0.0)
+	{
+		// The setup ceiling anchors at backend-init-complete, not at phase start; report the clock a stall will actually trip.
+		const double WaitElapsedSeconds = FPlatformTime::Seconds() - ReadyWaitStartTimeSeconds;
+
+		// Suppressed timeouts mean nothing enforces the ceiling, so printing one would advertise a deadline that cannot fire.
+		if (UE::MTF::AreTimeoutsSuppressed())
+		{
+			return FString::Printf(TEXT("role-wait %.0fs (%ls)"), WaitElapsedSeconds, *BuildRoleStatusText());
+		}
+
+		return FString::Printf(TEXT("role-wait %.0fs/%.0fs (%ls)"), WaitElapsedSeconds, static_cast<double>(GetPhaseTimeout()), *BuildRoleStatusText());
+	}
+
+	// A Join-In-Progress claim waits after setup on a worker that is still a pool slot, so no role speaks for it yet.
+	const FString RoleStatus = BuildRoleStatusText();
+	const FString BackendDetail = Env->GetLiveStatusText();
+
+	return BackendDetail.IsEmpty() ? RoleStatus : FString::Printf(TEXT("%ls (%ls)"), *RoleStatus, *BackendDetail);
+}
+
 bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 {
 	if (bSetupComplete)
@@ -109,6 +167,7 @@ bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 		bLoggedBackendInitComplete = true;
 		ReadyWaitStartTimeSeconds = FPlatformTime::Seconds();
 		UE_LOGF(LogMTFE2ESuite, Display, "%ls backend init complete after %.2fs - waiting for server ready + client connections", LexToString(Env->GetBackend()), FPlatformTime::Seconds() - SetupStartTimeSeconds);
+		FModularTestLiveEvents::Get().EmitMilestone(TEXT("backend init complete"), FPlatformTime::Seconds() - SetupStartTimeSeconds);
 	}
 
 	// Fail the suite at the phase budget: the executor's watchdog only errors at the budget and force-continues at triple it, so a wedged setup would otherwise stall the run.
@@ -120,15 +179,7 @@ bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 
 		if (SetupElapsedSeconds > SetupCeilingSeconds)
 		{
-			UMTFServerRole* StalledServer = Env->GetServer();
-			FString RoleStatus = FString::Printf(TEXT("server-ready=%d"), StalledServer != nullptr && StalledServer->IsReady() ? 1 : 0);
-			for (int32 ClientIndex = 0; ClientIndex < Env->GetClientCount(); ++ClientIndex)
-			{
-				UMTFClientRole* StalledClient = Env->GetClient(ClientIndex);
-				RoleStatus += FString::Printf(TEXT(" client%d-connected=%d"), ClientIndex, StalledClient != nullptr && StalledClient->IsConnected() ? 1 : 0);
-			}
-
-			const FString Reason = FString::Printf(TEXT("MTF E2E suite setup exceeded %.0fs ceiling waiting for server ready + client connections (%ls)"), SetupCeilingSeconds, *RoleStatus);
+			const FString Reason = FString::Printf(TEXT("MTF E2E suite setup exceeded %.0fs ceiling waiting for server ready + client connections (%ls)"), SetupCeilingSeconds, *BuildRoleStatusText());
 
 			UE_LOGF(LogMTFE2ESuite, Error, "%ls", *Reason);
 			AddError(Reason);
@@ -161,6 +212,7 @@ bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 	}
 
 	UE_LOGF(LogMTFE2ESuite, Display, "Backend ready (server%ls) after %.2fs total", bFrameworkConnects ? TEXT(" + clients") : TEXT("; suite drives client connect"), FPlatformTime::Seconds() - SetupStartTimeSeconds);
+	FModularTestLiveEvents::Get().EmitMilestone(TEXT("roles ready"), FPlatformTime::Seconds() - SetupStartTimeSeconds);
 
 	bSetupComplete = true;
 	return true;

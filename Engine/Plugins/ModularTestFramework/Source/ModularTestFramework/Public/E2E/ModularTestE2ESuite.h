@@ -37,6 +37,7 @@ public:
 	MODULARTESTFRAMEWORK_API virtual UWorld* GetTestWorld_Implementation() const override;
 	MODULARTESTFRAMEWORK_API virtual EMTFTestContext GetSupportedContexts_Implementation() const override;
 	MODULARTESTFRAMEWORK_API virtual bool ShouldFailOnIgnoreListedErrors_Implementation() const override;
+	MODULARTESTFRAMEWORK_API virtual FString GetLiveStatusText_Implementation() const override;
 
 	MODULARTESTFRAMEWORK_API virtual void OnBeforeTest(UModularTest* Test) override;
 
@@ -53,6 +54,9 @@ public:
 	MODULARTESTFRAMEWORK_API int32 GetAdditionalClientPrewarmCount() const;
 
 protected:
+	// Shared by the setup-ceiling error and the live status line so both name the roles identically.
+	MODULARTESTFRAMEWORK_API FString BuildRoleStatusText() const;
+
 	// Framework populates this during SetupTestSuite. Kept private to authors; read via GetEnv().
 	// Setting it from test code would race with the backend's async init state machine.
 	UPROPERTY()

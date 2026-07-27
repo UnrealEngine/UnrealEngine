@@ -9,6 +9,7 @@
 #include "Misc/DelegateFilter.h"
 #include "ModularTest.h"
 #include "ModularTestDiscovery.h"
+#include "ModularTestLiveStatus.h"
 
 class IModularTestDiscoveryProvider;
 struct FModularTestBucket;
@@ -183,6 +184,9 @@ struct FModularTestRunner
 	/** Returns true if an executor test run is active (from first ExecuteTest dispatch until
 	 *  OnTestsComplete). External consumers (UI, tooling) poll this for completion. */
 	MODULARTESTRUNNER_API static bool IsRunning();
+
+	/** Snapshot of the run/phase currently in flight. Default-constructed when no executor is registered. */
+	MODULARTESTRUNNER_API static FModularTestLiveStatus GetLiveRunStatus();
 
 	/** Returns true while a RegisterWithAutomation call is in progress but not yet complete. */
 	MODULARTESTRUNNER_API static bool IsDiscovering();

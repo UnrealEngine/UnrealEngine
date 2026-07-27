@@ -7,6 +7,7 @@
 #include "E2E/MTFEnv.h"
 #include "E2E/MTFHandleResolveCache.h"
 #include "E2E/MTFOpDispatcher.h"
+#include "E2E/MTFWaitHeartbeat.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/EditorEngineDelegates.h"
@@ -876,6 +877,10 @@ public:
 		// Pump AutomationController at least once a second so its 2.0s "Ignoring very large delta"
 		// safety valve stays quiet while we tick worlds directly instead of the outer engine tick.
 		double LastHeartbeat = FPlatformTime::Seconds();
+
+		// Map this site's unbounded-wait sentinel onto the heartbeat's non-positive cap.
+		FMTFWaitHeartbeat WaitHeartbeat(WaitLabel, UE::MTF::AreTimeoutsSuppressed() ? 0.0 : TimeoutSeconds, FPlatformTime::Seconds());
+
 		while (UE::MTF::AreTimeoutsSuppressed() || FPlatformTime::Seconds() < Deadline)
 		{
 			if (GEngine != nullptr)
@@ -903,6 +908,8 @@ public:
 				AutomationControllerModule.Tick();
 #endif
 				LastHeartbeat = Now;
+
+				WaitHeartbeat.Tick(Now);
 			}
 		}
 		return false;

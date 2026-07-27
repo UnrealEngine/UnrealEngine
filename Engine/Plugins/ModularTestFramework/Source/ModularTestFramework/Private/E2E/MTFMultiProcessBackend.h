@@ -30,6 +30,7 @@ public:
 	virtual FString GetInitFailureReason() const override;
 	virtual bool IsInitSkipped() const override;
 	virtual FString GetInitSkipReason() const override;
+	virtual FString GetLiveStatusText() const override;
 
 	using IMTFBackendState::RequestAdditionalClient;
 	virtual bool RequestAdditionalClient(int32 ReservedIdx) override;
