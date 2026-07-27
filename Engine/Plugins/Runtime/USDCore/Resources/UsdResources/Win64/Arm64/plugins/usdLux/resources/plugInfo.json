@@ -256,7 +256,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdLux.dll", 
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdLux.dll", 
             "Name": "usdLux", 
             "ResourcePath": "resources", 
             "Root": "..", 

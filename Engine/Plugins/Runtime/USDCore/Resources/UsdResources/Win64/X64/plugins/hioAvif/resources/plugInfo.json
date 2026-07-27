@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/hioAvif.dll",
+            "LibraryPath": "../../../../../../../Win64/hioAvif.dll",
             "Name": "hioAvif",
             "ResourcePath": "resources",
             "Root": "..",

@@ -11,7 +11,7 @@
                     "SdrParserPlugin": {}
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_sdr.dll", 
+            "LibraryPath": "../../../../../../../Win64/usd_sdr.dll", 
             "Name": "sdr", 
             "ResourcePath": "resources", 
             "Root": "..", 

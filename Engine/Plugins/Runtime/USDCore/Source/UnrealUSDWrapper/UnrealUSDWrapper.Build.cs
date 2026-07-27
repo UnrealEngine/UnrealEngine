@@ -103,6 +103,13 @@ namespace UnrealBuildTool.Rules
 					{
 						RuntimeDependencies.Add(Path.Combine("$(TargetOutputDir)", Path.GetFileName(UsdPdb)), UsdPdb, StagedFileType.DebugNonUFS);
 					}
+
+					// Move UsdResources to where UnrealUSDWrapper.cpp reads them at runtime.
+					// Windows reads them next to the executable (editor, packaged game, and UEFN all share this layout).
+					RuntimeDependencies.Add(
+						Path.Combine("$(TargetOutputDir)", "..", "ThirdParty", "USD", "UsdResources", Target.Platform.ToString()),
+						Path.Combine("$(PluginDir)", "Resources", "UsdResources", Target.Platform.ToString(), "...")
+					);
 				}
 				else if (Target.Platform == UnrealTargetPlatform.Linux)
 				{
@@ -127,12 +134,16 @@ namespace UnrealBuildTool.Rules
 						PublicAdditionalLibraries.Add(LibPath);
 						RuntimeDependencies.Add(LibPath);
 					}
-					// Redirect plugInfo.json to Plugin/Binaries for the editor, but leave them pointing at the executable folder otherwise
-					// (which is the default when USE_LIBRARIES_FROM_PLUGIN_FOLDER is not defined)
-					if (Target.Type == TargetType.Editor && (Target.BuildEnvironment != TargetBuildEnvironment.Unique))
-					{
-						PublicDefinitions.Add("USE_LIBRARIES_FROM_PLUGIN_FOLDER=1");
-					}
+
+					// Move UsdResources to where UnrealUSDWrapper.cpp reads them at runtime.
+					// Linux/Mac: USD is editor-only here and its libraries are referenced in place from the engine
+					// plugin's ThirdParty folder, so anchor the resources to the engine binaries. This keeps them at a
+					// fixed, engine-relative location for both the default and Unique build environments, so the baked
+					// LibraryPaths resolve without any runtime patching.
+					RuntimeDependencies.Add(
+						Path.Combine("$(EngineDir)", "Binaries", "ThirdParty", "USD", "UsdResources", Target.Platform.ToString()),
+						Path.Combine("$(PluginDir)", "Resources", "UsdResources", Target.Platform.ToString(), "...")
+					);
 				}
 				else if (Target.Platform == UnrealTargetPlatform.Mac)
 				{
@@ -169,19 +180,14 @@ namespace UnrealBuildTool.Rules
 						PublicDelayLoadDLLs.Add(RuntimeModulePath);
 						RuntimeDependencies.Add(RuntimeModulePath);
 					}
-					// Redirect plugInfo.json to Plugin/Binaries for the editor, but leave them pointing at the executable folder otherwise
-					// (which is the default when USE_LIBRARIES_FROM_PLUGIN_FOLDER is not defined)
-					if (Target.Type == TargetType.Editor && (Target.BuildEnvironment != TargetBuildEnvironment.Unique))
-					{
-						PublicDefinitions.Add("USE_LIBRARIES_FROM_PLUGIN_FOLDER=1");
-					}
-				}
 
-				// Move UsdResources to <Target>/Binaries/ThirdParty/UsdResources. UnrealUSDWrapper.cpp will expect them to be there
-				RuntimeDependencies.Add(
-					Path.Combine("$(TargetOutputDir)", "..", "ThirdParty", "USD", "UsdResources", Target.Platform.ToString()),
-					Path.Combine("$(PluginDir)", "Resources", "UsdResources", Target.Platform.ToString(), "...")
-				);
+					// Move UsdResources to where UnrealUSDWrapper.cpp reads them at runtime.
+					// See the comment on the Linux branch above.
+					RuntimeDependencies.Add(
+						Path.Combine("$(EngineDir)", "Binaries", "ThirdParty", "USD", "UsdResources", Target.Platform.ToString()),
+						Path.Combine("$(PluginDir)", "Resources", "UsdResources", Target.Platform.ToString(), "...")
+					);
+				}
 			}
 			else
 			{

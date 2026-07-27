@@ -35,7 +35,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdGeomValidators.dll", 
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdGeomValidators.dll", 
             "Name": "usdGeomValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

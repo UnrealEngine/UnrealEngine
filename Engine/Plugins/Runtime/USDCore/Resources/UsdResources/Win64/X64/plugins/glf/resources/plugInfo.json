@@ -4,7 +4,7 @@
             "Info": {
                 "ShaderResources": "shaders"
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_glf.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_glf.dll",
             "Name": "glf",
             "ResourcePath": "resources",
             "Root": "..",

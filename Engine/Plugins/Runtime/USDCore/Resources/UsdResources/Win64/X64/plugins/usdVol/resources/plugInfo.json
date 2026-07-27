@@ -252,7 +252,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdVol.dll", 
+            "LibraryPath": "../../../../../../../Win64/usd_usdVol.dll", 
             "Name": "usdVol", 
             "ResourcePath": "resources", 
             "Root": "..", 

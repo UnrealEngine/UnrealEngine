@@ -9,7 +9,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/sdrGlslfx.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/sdrGlslfx.dylib",
             "Name": "sdrGlslfx",
             "ResourcePath": "resources",
             "Root": "..",

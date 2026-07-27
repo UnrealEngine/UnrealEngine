@@ -251,7 +251,7 @@ rmdir "$BUILD_LIB_LOCATION"
 # The OpenUSD Python module shared libraries and OpenUSD plugins all exist at
 # the same directory level, so any of them can be used to generate a relative
 # path.
-USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Resources/UsdResources/$PLATFORM_NAME/$ARCH_STRING/plugins/usd"
+USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/USD/UsdResources/$PLATFORM_NAME/$ARCH_STRING/plugins/usd"
 USD_PYTHON_MODULE_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Content/Python/Lib/$PLATFORM_NAME/$ARCH_STRING/site-packages/pxr/Usd"
 USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD/Unix/$ARCH_NAME/lib"
 

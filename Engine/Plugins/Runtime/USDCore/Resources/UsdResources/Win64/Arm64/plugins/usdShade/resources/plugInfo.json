@@ -135,7 +135,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdShade.dll", 
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdShade.dll", 
             "Name": "usdShade", 
             "ResourcePath": "resources", 
             "Root": "..", 

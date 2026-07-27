@@ -44,7 +44,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdPhysicsValidators.dll", 
+            "LibraryPath": "../../../../../../../Win64/usd_usdPhysicsValidators.dll", 
             "Name": "usdPhysicsValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

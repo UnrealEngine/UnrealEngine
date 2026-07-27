@@ -2,7 +2,7 @@
     "Plugins": [
         {
             "Info" : {},
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdImagingGL.dll",
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdImagingGL.dll",
             "Name": "usdImagingGL",
             "ResourcePath": "resources",
             "Root": "..",

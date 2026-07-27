@@ -8,7 +8,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_hgiGL.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_hgiGL.dll",
             "Name": "hgiGL",
             "ResourcePath": "resources",
             "Root": "..",

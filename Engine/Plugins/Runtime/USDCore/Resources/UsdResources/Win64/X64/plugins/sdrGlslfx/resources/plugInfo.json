@@ -9,7 +9,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/sdrGlslfx.dll",
+            "LibraryPath": "../../../../../../../Win64/sdrGlslfx.dll",
             "Name": "sdrGlslfx",
             "ResourcePath": "resources",
             "Root": "..",

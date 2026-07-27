@@ -58,7 +58,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdRiPxrImaging.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_usdRiPxrImaging.dll",
             "Name": "usdRiPxrImaging",
             "ResourcePath": "resources",
             "Root": "..",

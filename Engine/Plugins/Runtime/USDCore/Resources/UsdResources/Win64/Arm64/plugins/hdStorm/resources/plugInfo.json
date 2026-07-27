@@ -12,7 +12,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/hdStorm.dll",
+            "LibraryPath": "../../../../../../../Win64/arm64/hdStorm.dll",
             "Name": "hdStorm",
             "ResourcePath": "resources",
             "Root": "..",

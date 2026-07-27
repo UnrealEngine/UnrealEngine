@@ -12,7 +12,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdProcImaging.dll", 
+            "LibraryPath": "../../../../../../../Win64/usd_usdProcImaging.dll", 
             "Name": "usdProcImaging", 
             "ResourcePath": "resources", 
             "Root": "..", 

@@ -21,6 +21,7 @@
 #include "Components/RectLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
@@ -29,6 +30,16 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UnrealUSDWrapper)
 
 #define LOCTEXT_NAMESPACE "UnrealUSDWrapper"
+
+static bool GPatchPlugInfoFilesAtStartup = false;
+static FAutoConsoleVariableRef CVarPatchPlugInfoFilesAtStartup(
+	TEXT("USD.PatchPlugInfoFilesAtStartup"),
+	GPatchPlugInfoFilesAtStartup,
+	TEXT("When true, forces UnrealUSDWrapper to rewrite the LibraryPath fields of the USD plugInfo.json files "
+		 "at startup to point at the executable folder. This is normally unnecessary because the shipped files "
+		 "already contain correct runtime-relative paths; it exists as an extra safety fallback."),
+	ECVF_ReadOnly
+);
 
 #if USE_USD_SDK
 
@@ -1181,16 +1192,27 @@ public:
 #if USE_USD_SDK
 		LLM_SCOPE_BYTAG(Usd);
 
-#if PLATFORM_WINDOWS
-#if !USE_USD_MEMORY_MANAGER
+#if PLATFORM_WINDOWS && !USE_USD_MEMORY_MANAGER
 		// Only Windows need to register the memory overloads when enabled in the USD SDK
 		pxr::MemoryOverloads::RegisterMallocFree(FMemory_Malloc, FMemory_Free);
-#endif
 #endif // PLATFORM_WINDOWS
 		
 		// Path to USD base plugins
+#if PLATFORM_WINDOWS
+		// On Windows the USD SDK libraries are deployed next to the executable, so we anchor the resources
+		// (and their baked LibraryPaths) to the executable folder
 		FString UsdPluginsPath = FPaths::Combine(TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
+#else
+		// On Linux/Mac USD is editor-only, and the SDK libraries are referenced in place from the engine
+		// plugin's ThirdParty folder. Anchoring the resources to the engine binaries keeps them at a fixed,
+		// engine-relative location for both the default and Unique build environments, so the baked
+		// LibraryPaths resolve without any runtime patching.
+		FString UsdPluginsPath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));
+#endif	  // PLATFORM_WINDOWS
+
 		UsdPluginsPath = FPaths::ConvertRelativePathToFull(UsdPluginsPath);
+
+		// Tweak the path to the target platform's folder
 #if PLATFORM_WINDOWS
 #if PLATFORM_CPU_ARM_FAMILY
 		UsdPluginsPath /= FPaths::Combine(TEXT("Win64"), TEXT("Arm64"), TEXT("plugins"));
@@ -1207,39 +1229,6 @@ public:
 		UsdPluginsPath /= FPaths::Combine(TEXT("Mac"), TEXT("plugins"));
 #endif	  // PLATFORM_WINDOWS
 
-#ifdef USE_LIBRARIES_FROM_PLUGIN_FOLDER
-		// e.g. "../../../Engine/Plugins/Runtime/USDCore/Source/ThirdParty/USD"
-		FString TargetDllFolder = FPaths::Combine(
-			IPluginManager::Get().FindPlugin(TEXT("USDCore"))->GetBaseDir(),
-			TEXT("Source"),
-			TEXT("ThirdParty"),
-			TEXT("USD")
-		);
-
-#if PLATFORM_WINDOWS
-		// VS2015 aligns with UnrealBuildTool's
-		// Target.WindowsPlatform.GetVisualStudioCompilerVersionName()
-#if PLATFORM_CPU_ARM_FAMILY
-		TargetDllFolder /= FPaths::Combine(TEXT("VS2015"), TEXT("ARM64"), TEXT("bin"));
-#else
-		TargetDllFolder /= FPaths::Combine(TEXT("VS2015"), TEXT("x64"), TEXT("bin"));
-#endif
-#elif PLATFORM_LINUX
-#if PLATFORM_CPU_ARM_FAMILY
-		TargetDllFolder /= FPaths::Combine(TEXT("Unix"), TEXT("aarch64-unknown-linux-gnueabi"), TEXT("lib"));
-#else
-		TargetDllFolder /= FPaths::Combine(TEXT("Unix"), TEXT("x86_64-unknown-linux-gnu"), TEXT("lib"));
-#endif
-#elif PLATFORM_MAC
-		TargetDllFolder /= FPaths::Combine(TEXT("Mac"), TEXT("lib"));
-#endif	  // PLATFORM_WINDOWS
-
-#else
-		FString TargetDllFolder = FPlatformProcess::ExecutablePath();
-		FPaths::NormalizeFilename(TargetDllFolder);
-		TargetDllFolder = FPaths::GetPath(TargetDllFolder);
-#endif	  // USE_LIBRARIES_FROM_PLUGIN_FOLDER
-
 		// Path to the MaterialX standard data libraries.
 		FString MaterialXStdDataLibsPath = FPaths::Combine(
 			FPaths::EngineDir(),
@@ -1254,8 +1243,39 @@ public:
 			FPlatformMisc::SetEnvironmentVar(TEXT("PXR_MTLX_STDLIB_SEARCH_PATHS"), *MaterialXStdDataLibsPath);
 		}
 
-		// Have to do this in USDClasses as we need the Json module, which is RTTI == false
-		IUsdClassesModule::UpdatePlugInfoFiles(UsdPluginsPath, TargetDllFolder);
+		// We ship the plugInfo.json files with correct runtime-relative LibraryPaths, so we don't patch
+		// them at startup by default. USD.PatchPlugInfoFilesAtStartup forces the legacy patch as an
+		// emergency/testing fallback.
+		if (GPatchPlugInfoFilesAtStartup)
+		{
+			// Folder the LibraryPath fields should point at: next to the executable on Windows (where the
+			// USD SDK libraries are deployed), or the plugin's ThirdParty folder on Linux/Mac (where they
+			// are referenced in place, for both the default and Unique editors).
+#if PLATFORM_WINDOWS
+			FString TargetDllFolder = FPlatformProcess::ExecutablePath();
+			FPaths::NormalizeFilename(TargetDllFolder);
+			TargetDllFolder = FPaths::GetPath(TargetDllFolder);
+#else
+			FString TargetDllFolder = FPaths::Combine(
+				IPluginManager::Get().FindPlugin(TEXT("USDCore"))->GetBaseDir(),
+				TEXT("Source"),
+				TEXT("ThirdParty"),
+				TEXT("USD")
+			);
+#if PLATFORM_LINUX
+#if PLATFORM_CPU_ARM_FAMILY
+			TargetDllFolder /= FPaths::Combine(TEXT("Unix"), TEXT("aarch64-unknown-linux-gnueabi"), TEXT("lib"));
+#else
+			TargetDllFolder /= FPaths::Combine(TEXT("Unix"), TEXT("x86_64-unknown-linux-gnu"), TEXT("lib"));
+#endif
+#elif PLATFORM_MAC
+			TargetDllFolder /= FPaths::Combine(TEXT("Mac"), TEXT("lib"));
+#endif
+#endif	  // PLATFORM_WINDOWS
+
+			// Have to do this in USDClasses as we need the Json module, which is RTTI == false
+			IUsdClassesModule::UpdatePlugInfoFiles(UsdPluginsPath, TargetDllFolder);
+		}
 
 		UUsdProjectSettings* ProjectSettings = GetMutableDefault<UUsdProjectSettings>();
 

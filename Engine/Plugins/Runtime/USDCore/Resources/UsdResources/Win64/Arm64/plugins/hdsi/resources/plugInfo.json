@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_hdsi.dll",
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_hdsi.dll",
             "Name": "hdsi",
             "ResourcePath": "resources",
             "Root": "..",

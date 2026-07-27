@@ -27,7 +27,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdVolImaging.dll",
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdVolImaging.dll",
             "Name": "usdVolImaging",
             "ResourcePath": "resources",
             "Root": "..",

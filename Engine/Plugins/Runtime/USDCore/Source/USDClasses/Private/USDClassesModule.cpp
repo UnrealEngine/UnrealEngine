@@ -158,6 +158,13 @@ void IUsdClassesModule::UpdatePlugInfoFiles(const FString& PluginDirectory, cons
 				continue;
 			}
 
+			// Skip unsubstituted code-generation template entries (e.g. usd/resources/codegenTemplates/plugInfo.json).
+			// These are not real loadable plugins
+			if (LibraryPath.Contains(TEXT("@PLUG_INFO_LIBRARY_PATH@")))
+			{
+				continue;
+			}
+
 			// e.g. "sdf.dll"
 			FString DllName = FPaths::GetCleanFilename(LibraryPath);
 			if (DllName.IsEmpty())
@@ -230,6 +237,10 @@ void IUsdClassesModule::UpdatePlugInfoFiles(const FString& PluginDirectory, cons
 			{
 				UE_LOGF(LogUsd, Warning, "Failed to update LibraryPath for USD plugInfo.json file '%ls'", *JsonFilePath);
 			}
+		}
+		else
+		{
+			UE_LOGF(LogUsd, Log, "Checked the LibraryPaths for USD plugInfo.json file '%ls', but they did not need to be updated", *JsonFilePath);
 		}
 	}
 }

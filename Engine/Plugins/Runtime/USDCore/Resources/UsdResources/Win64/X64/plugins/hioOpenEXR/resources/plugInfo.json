@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/hioOpenEXR.dll",
+            "LibraryPath": "../../../../../../../Win64/hioOpenEXR.dll",
             "Name": "hioOpenEXR",
             "ResourcePath": "resources",
             "Root": "..",

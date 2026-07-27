@@ -330,7 +330,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdImaging.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_usdImaging.dll",
             "Name": "usdImaging",
             "ResourcePath": "resources",
             "Root": "..",

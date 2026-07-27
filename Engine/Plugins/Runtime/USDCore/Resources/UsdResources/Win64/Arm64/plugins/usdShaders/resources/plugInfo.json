@@ -10,7 +10,7 @@
                 },
                 "ShaderResources": "shaders"
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usdShaders.dll",
+            "LibraryPath": "../../../../../../../Win64/arm64/usdShaders.dll",
             "Name": "usdShaders",
             "ResourcePath": "resources",
             "Root": "..",

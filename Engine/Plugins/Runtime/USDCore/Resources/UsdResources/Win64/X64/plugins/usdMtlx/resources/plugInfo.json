@@ -48,7 +48,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdMtlx.dll", 
+            "LibraryPath": "../../../../../../../Win64/usd_usdMtlx.dll", 
             "Name": "usdMtlx", 
             "ResourcePath": "resources", 
             "Root": "..", 

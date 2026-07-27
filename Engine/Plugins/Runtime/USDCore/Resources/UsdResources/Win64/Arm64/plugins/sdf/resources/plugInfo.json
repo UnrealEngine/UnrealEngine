@@ -74,7 +74,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_sdf.dll",
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_sdf.dll",
             "Name": "sdf",
             "ResourcePath": "resources",
             "Root": "..",

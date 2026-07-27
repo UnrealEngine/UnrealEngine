@@ -13,7 +13,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_execGeom.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_execGeom.dll",
             "Name": "execGeom",
             "ResourcePath": "resources",
             "Root": "..",

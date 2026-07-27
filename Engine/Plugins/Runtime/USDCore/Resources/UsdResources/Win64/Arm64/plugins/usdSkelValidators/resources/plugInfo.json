@@ -17,7 +17,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdSkelValidators.dll", 
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdSkelValidators.dll", 
             "Name": "usdSkelValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

@@ -205,7 +205,7 @@ rem deployed are used to generate relative paths for use as LibraryPaths in
 rem plugInfo.json files.
 rem The OpenUSD plugins all exist at the same directory level, so any of them can
 rem be used to generate a relative path.
-set USD_PLUGIN_LOCATION="%UE_ENGINE_LOCATION%\Plugins\Runtime\USDCore\Resources\UsdResources\%PLATFORM_NAME%\%ARCH_STRING%\plugins\usd"
+set USD_PLUGIN_LOCATION="%UE_ENGINE_LOCATION%\Binaries\ThirdParty\USD\UsdResources\%PLATFORM_NAME%\%ARCH_STRING%\plugins\usd"
 set USD_LIBS_LOCATION=%ENGINE_BINARIES_LOCATION%
 
 echo Adjusting plugInfo.json LibraryPath fields...

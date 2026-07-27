@@ -181,7 +181,7 @@ rmdir "$BUILD_LIB_LOCATION"
 # plugInfo.json files.
 # The OpenUSD plugins all exist at the same directory level, so any of them can
 # be used to generate a relative path.
-USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Resources/UsdResources/$PLATFORM_NAME/plugins/usd"
+USD_PLUGIN_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/USD/UsdResources/$PLATFORM_NAME/plugins/usd"
 USD_LIBS_LOCATION="$UE_ENGINE_LOCATION/Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib"
 
 echo Adjusting plugInfo.json LibraryPath fields...

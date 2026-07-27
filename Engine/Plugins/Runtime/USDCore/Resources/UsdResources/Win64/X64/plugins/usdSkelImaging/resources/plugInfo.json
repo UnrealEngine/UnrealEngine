@@ -47,7 +47,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdSkelImaging.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_usdSkelImaging.dll",
             "Name": "usdSkelImaging",
             "ResourcePath": "resources",
             "Root": "..",

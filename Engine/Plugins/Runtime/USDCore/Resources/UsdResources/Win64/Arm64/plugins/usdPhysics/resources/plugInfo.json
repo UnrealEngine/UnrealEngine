@@ -205,7 +205,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdPhysics.dll", 
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdPhysics.dll", 
             "Name": "usdPhysics", 
             "ResourcePath": "resources", 
             "Root": "..", 

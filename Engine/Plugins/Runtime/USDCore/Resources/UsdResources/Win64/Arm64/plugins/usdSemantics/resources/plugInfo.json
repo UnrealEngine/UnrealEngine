@@ -19,7 +19,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/arm64/usd_usdSemantics.dll", 
+            "LibraryPath": "../../../../../../../Win64/arm64/usd_usdSemantics.dll", 
             "Name": "usdSemantics", 
             "ResourcePath": "resources", 
             "Root": "..", 

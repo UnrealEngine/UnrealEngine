@@ -44,7 +44,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_execIr.dll", 
+            "LibraryPath": "../../../../../../../Win64/usd_execIr.dll", 
             "Name": "execIr", 
             "ResourcePath": "resources", 
             "Root": "..", 

@@ -78,7 +78,7 @@
                 },
                 "ShaderResources": "shaders"
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_hdSt.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_hdSt.dll",
             "Name": "hdSt",
             "ResourcePath": "resources",
             "Root": "..",

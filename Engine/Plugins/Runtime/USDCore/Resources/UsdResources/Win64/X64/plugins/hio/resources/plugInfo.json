@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_hio.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_hio.dll",
             "Name": "hio",
             "ResourcePath": "resources",
             "Root": "..",

@@ -18,7 +18,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/usdAbc.dylib",
+            "LibraryPath": "../../../../../../../Plugins/Runtime/USDCore/Source/ThirdParty/USD/Mac/lib/usdAbc.dylib",
             "Name": "usdAbc",
             "ResourcePath": "resources",
             "Root": "..",

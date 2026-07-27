@@ -53,7 +53,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_usdShadeValidators.dll", 
+            "LibraryPath": "../../../../../../../Win64/usd_usdShadeValidators.dll", 
             "Name": "usdShadeValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

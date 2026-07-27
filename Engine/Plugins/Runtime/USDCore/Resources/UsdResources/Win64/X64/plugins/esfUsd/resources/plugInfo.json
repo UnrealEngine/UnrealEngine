@@ -5,7 +5,7 @@
                 "Types": {
                 }
             },
-            "LibraryPath": "../../../../../../../../../Binaries/Win64/usd_esfUsd.dll",
+            "LibraryPath": "../../../../../../../Win64/usd_esfUsd.dll",
             "Name": "esfUsd",
             "ResourcePath": "resources",
             "Root": "..",
