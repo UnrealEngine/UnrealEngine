@@ -17,7 +17,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/StructBuilder.h"
 #include "Serialization/MemoryImageWriter.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "Templates/Function.h"
 #include "Templates/RetainedRef.h"
 #include "Templates/Sorting.h"
@@ -1816,8 +1816,8 @@ struct TSETPRIVATEFRIEND
 	}
 
 	/** Structured archive serializer. */
-	template<typename ElementType, typename KeyFuncs,typename Allocator>
- 	static void SerializeStructured(FStructuredArchive::FSlot Slot, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
+	template<UE::CSameAs<FStructuredArchiveSlot> SlotType, typename ElementType, typename KeyFuncs,typename Allocator>
+ 	static void SerializeStructured(SlotType Slot, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
  	{
 		Slot << Set.Elements;
 
@@ -1849,7 +1849,7 @@ FArchive& operator<<(FArchive& Ar, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocat
 
 /** Structured archive serializer. */
 template<typename ElementType, typename KeyFuncs,typename Allocator>
-void operator<<(FStructuredArchive::FSlot& Ar, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
+void operator<<(FStructuredArchiveSlot& Ar, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
 {
 	TSETPRIVATEFRIEND::SerializeStructured(Ar, Set);
 }
@@ -1870,3 +1870,7 @@ template <typename ElementType, typename KeyFuncs, typename Allocator>
 inline constexpr bool TIsTSet_V<UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>> = true;
 
 #undef TSETPRIVATEFRIEND
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/StructuredArchive.h"
+#endif

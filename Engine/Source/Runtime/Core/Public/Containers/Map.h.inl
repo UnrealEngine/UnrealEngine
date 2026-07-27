@@ -1789,8 +1789,8 @@ struct TMAPPRIVATEFRIEND
 		return Ar;
 	}
 
-	template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-	UE_FORCEINLINE_HINT static void SerializeStructured(FStructuredArchive::FSlot Slot, TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType, typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
+	UE_FORCEINLINE_HINT static void SerializeStructured(SlotType Slot, TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
 	{
 		/*
 		if (Slot.GetUnderlyingArchive().IsTextFormat())
@@ -1843,8 +1843,8 @@ UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TMAPBASE<KeyType, ValueTy
 }
 
 /** Structured archive serializer. */
-template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
-UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot Slot, TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType, typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
+UE_FORCEINLINE_HINT void operator<<(SlotType Slot, TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs>& InMap)
 {
 	TMAPPRIVATEFRIEND::SerializeStructured(Slot, InMap);
 }

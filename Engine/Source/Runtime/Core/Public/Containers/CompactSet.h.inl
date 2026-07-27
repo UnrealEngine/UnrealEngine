@@ -13,7 +13,7 @@
 #include "Containers/ContainerElementTypeCompatibility.h"
 #include "Containers/SetUtilities.h"
 #include "Containers/UnrealString.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "Serialization/MemoryImageWriter.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/RetainedRef.h"
@@ -1758,13 +1758,13 @@ struct TSETPRIVATEFRIEND
 	}
 
 	/** Structured archive serializer. */
-	template<typename ElementType, typename KeyFuncs, typename Allocator>
-	static void SerializeStructured(FStructuredArchive::FSlot Slot, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
+	template<UE::CSameAs<FStructuredArchiveSlot> SlotType, typename ElementType, typename KeyFuncs, typename Allocator>
+	static void SerializeStructured(SlotType Slot, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
 	{
 		int32 NumElements = Set.Num();
-		FStructuredArchive::FArray Array = Slot.EnterArray(NumElements);
+		auto Array = Slot.EnterArray(NumElements);
 
-		FArchive& Ar = Slot.GetUnderlyingArchive();
+		auto& Ar = Slot.GetUnderlyingArchive();
 		if (Ar.IsLoading())
 		{
 			// We can skip the reset on Empty and do it once at the end with Rehash
@@ -1775,7 +1775,7 @@ struct TSETPRIVATEFRIEND
 			ElementType* Data = Set.GetData();
 			for (int32 ElementIndex = 0; ElementIndex < NumElements; ElementIndex++)
 			{
-				FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
+				auto ElementSlot = Array.EnterElement();
 				ElementSlot << *::new((void*)(Data + ElementIndex)) ElementType;
 			}
 
@@ -1786,7 +1786,7 @@ struct TSETPRIVATEFRIEND
 		{
 			for (ElementType& Element : Set)
 			{
-				FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
+				auto ElementSlot = Array.EnterElement();
 				ElementSlot << Element;
 			}
 
@@ -1818,7 +1818,7 @@ FArchive& operator<<(FArchive& Ar, UE_TCOMPACT_SET<ElementType, KeyFuncs, Alloca
 
 /** Structured archive serializer. */
 template<typename ElementType, typename KeyFuncs, typename Allocator>
-void operator<<(FStructuredArchive::FSlot& Ar, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
+void operator<<(FStructuredArchiveSlot& Ar, UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>& Set)
 {
 	TSETPRIVATEFRIEND::SerializeStructured(Ar, Set);
 }
@@ -1840,3 +1840,7 @@ inline constexpr bool TIsTSet_V<UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator
 
 #undef TSETPRIVATEFRIEND
 #undef UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/StructuredArchive.h"
+#endif

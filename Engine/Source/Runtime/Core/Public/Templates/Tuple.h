@@ -11,7 +11,8 @@
 #include "Delegates/IntegerSequence.h"
 #include "Templates/Invoke.h"
 #include "Templates/TupleFwd.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
+#include "Serialization/MemoryImageWriter.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include "Templates/Requires.h"
 #include "Templates/TypeHash.h"
@@ -295,10 +296,11 @@ namespace UE::Core::Private::Tuple
 			Serialize(static_cast<FArchive&>(Ar), Tuple);
 		}
 
-		inline static void SerializeStructured(FStructuredArchive::FSlot Slot, TTupleBase& Tuple)
+		template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+		inline static void SerializeStructured(SlotType Slot, TTupleBase& Tuple)
 		{
 			// This should be implemented with a fold expression when our compilers support it
-			FStructuredArchive::FStream Stream = Slot.EnterStream();
+			auto Stream = Slot.EnterStream();
 			int Temp[] = { 0, (Stream.EnterElement() << Tuple.template Get<Indices>(), 0)... };
 			(void)Temp;
 		}
@@ -628,7 +630,8 @@ namespace Freeze
 	{
 		const uint32 KeyAlignment = GetTargetAlignment(StaticGetTypeLayoutDesc<KeyType>(), LayoutParams);
 		const uint32 ValueAlignment = GetTargetAlignment(StaticGetTypeLayoutDesc<ValueType>(), LayoutParams);
-		return FMath::Min(FMath::Max(KeyAlignment, ValueAlignment), LayoutParams.MaxFieldAlignment);
+		uint32 MaxAlignment = (KeyAlignment < ValueAlignment) ? ValueAlignment : KeyAlignment;
+		return (MaxAlignment < LayoutParams.MaxFieldAlignment) ? MaxAlignment : LayoutParams.MaxFieldAlignment;
 	}
 }
 
@@ -929,12 +932,13 @@ UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TTuple<Types...>& Tuple)
 	return Ar;
 }
 
-template <typename... Types>
-UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot Slot, TTuple<Types...>& Tuple)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType, typename... Types>
+UE_FORCEINLINE_HINT void operator<<(SlotType Slot, TTuple<Types...>& Tuple)
 {
 	TTuple<Types...>::SerializeStructured(Slot, Tuple);
 }
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
 #include "Serialization/MemoryLayout.h"
+#include "Serialization/StructuredArchive.h"
 #endif

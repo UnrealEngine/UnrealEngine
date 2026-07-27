@@ -11,7 +11,7 @@
 #include "IteratorAdapter.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "Templates/UnrealTemplate.h"  // For GetData, GetNum
 #include "Traits/IsTriviallyRelocatable.h"
 
@@ -19,6 +19,7 @@
 #include <initializer_list>
 #include <type_traits>
 
+class FArchive;
 template <typename InElementType, int32 InPageSizeInBytes = 16384, typename InAllocatorType = FDefaultAllocator>
 class TPagedArray;
 
@@ -130,18 +131,18 @@ UE_REWRITE ArchiveType& Serialize(ArchiveType& Ar, TPagedArray<ElementType, Page
 }
 
 /** Structured archive serializer. */
-template <typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
-void SerializeStructured(FStructuredArchive::FSlot Slot, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType, typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
+void SerializeStructured(SlotType Slot, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
 {
 	int32 NumElements = InOutPagedArray.Num();
-	FStructuredArchive::FArray Array = Slot.EnterArray(NumElements);
+	auto Array = Slot.EnterArray(NumElements);
 	if (Slot.GetUnderlyingArchive().IsLoading())
 	{
 		InOutPagedArray.Empty(NumElements);
 
 		for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
 		{
-			FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
+			auto ElementSlot = Array.EnterElement();
 			ElementSlot << InOutPagedArray.Emplace_GetRef();
 		}
 	}
@@ -149,7 +150,7 @@ void SerializeStructured(FStructuredArchive::FSlot Slot, TPagedArray<ElementType
 	{
 		for (ElementType& Element : InOutPagedArray)
 		{
-			FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
+			auto ElementSlot = Array.EnterElement();
 			ElementSlot << Element;
 		}
 	}
@@ -870,8 +871,12 @@ UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TPagedArray<ElementType, 
 }
 
 /** Structured archive serializer. */
-template <typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
-UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot Slot, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType, typename ElementType, int32 PageSizeInBytes, typename AllocatorType>
+UE_FORCEINLINE_HINT void operator<<(SlotType Slot, TPagedArray<ElementType, PageSizeInBytes, AllocatorType>& InOutPagedArray)
 {
 	UE::Core::PagedArray::Private::SerializeStructured(Slot, InOutPagedArray);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/StructuredArchive.h"
+#endif

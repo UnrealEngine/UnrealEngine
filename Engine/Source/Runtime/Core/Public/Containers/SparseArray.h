@@ -16,7 +16,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Containers/ScriptArray.h"
 #include "Containers/BitArray.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "Serialization/MemoryImageWriter.h"
 #include "Containers/UnrealString.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
@@ -1754,11 +1754,11 @@ UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar,TSparseArray<ElementType, All
 }
 
 /** Structured archive serializer. */
-template<typename ElementType,typename Allocator>
-void operator<<(FStructuredArchive::FSlot Slot, TSparseArray<ElementType, Allocator>& InArray)
+template<UE::CSameAs<FStructuredArchiveSlot> SlotType, typename ElementType, typename Allocator>
+void operator<<(SlotType Slot, TSparseArray<ElementType, Allocator>& InArray)
 {
 	int32 NumElements = InArray.Num();
-	FStructuredArchive::FArray Array = Slot.EnterArray(NumElements);
+	auto Array = Slot.EnterArray(NumElements);
 	if (Slot.GetUnderlyingArchive().IsLoading())
 	{
 		InArray.Empty(NumElements);
@@ -1770,7 +1770,7 @@ void operator<<(FStructuredArchive::FSlot Slot, TSparseArray<ElementType, Alloca
 				return;
 			}
 
-			FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
+			auto ElementSlot = Array.EnterElement();
 			ElementSlot << *::new(InArray.AddUninitialized())ElementType;
 		}
 	}
@@ -1778,8 +1778,12 @@ void operator<<(FStructuredArchive::FSlot Slot, TSparseArray<ElementType, Alloca
 	{
 		for (typename TSparseArray<ElementType, Allocator>::TIterator It(InArray); It; ++It)
 		{
-			FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
+			auto ElementSlot = Array.EnterElement();
 			ElementSlot << *It;
 		}
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Serialization/StructuredArchive.h"
+#endif
