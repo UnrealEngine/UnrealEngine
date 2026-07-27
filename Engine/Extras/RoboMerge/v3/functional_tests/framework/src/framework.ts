@@ -863,10 +863,12 @@ export abstract class FunctionalTest {
 		const channelMessage = optChannel ? `to '${optChannel}' ` : ''
 		this.info(`Ensuring conflict message sent ${channelMessage}for ${edgeDisplayName}`)
 
-		const [messageSent, conflictCl] = await this.wasConflictMessagePostedToSlack(sourceStream, targetStream, optChannel)
-		if (!messageSent) {
-			throw new Error(`no message sent ${channelMessage}for CL#${conflictCl} (${edgeDisplayName})`)
-		}
+		// The conflict lands in edge state before RoboMerge finishes posting the
+		// Slack notification, so poll for the message instead of checking once.
+		await retryWithBackoff(`no message sent ${channelMessage}for ${edgeDisplayName}`, async () => {
+			const [messageSent] = await this.wasConflictMessagePostedToSlack(sourceStream, targetStream, optChannel)
+			return messageSent || null
+		})
 	}
 
 	async ensureNoConflictMessagePostedToSlack(sourceStream: string, targetStream: string, optChannel?: string) {
