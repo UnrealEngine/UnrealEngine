@@ -32,6 +32,8 @@ public:
 
 	FName GetRuntimeGrid() const { return RuntimeGrid; }
 
+	void SetIsSpatiallyLoaded(const bool bInIsSpatiallyLoaded) { bIsSpatiallyLoaded = bInIsSpatiallyLoaded; }
+
 private:
 	void SetActorProperties(const MeshPartition::FTransformerContext& InTransformerContext) const;
 
