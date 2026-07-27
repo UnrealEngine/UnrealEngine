@@ -469,18 +469,18 @@ public:
 /**
  * Helper struct for dealing with tracking blueprint context and exceptions
  */
-struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintContextTracker>
+struct FBlueprintContextTracker : TThreadSingleton<FBlueprintContextTracker>
 {
 	FBlueprintContextTracker() = default;
 
 	/** @return Reference to the FBlueprintContextTracker for the current thread, creating the FBlueprintContextTracker if none exists */
-	static FBlueprintContextTracker& Get();
+	COREUOBJECT_API static FBlueprintContextTracker& Get();
 
 	/** @return Pointer to the FBlueprintContextTracker for the current thread, if any */
-	static const FBlueprintContextTracker* TryGet();
+	COREUOBJECT_API static const FBlueprintContextTracker* TryGet();
 
 	/** Resets runaway tracking, will unset flag */
-	void ResetRunaway();
+	COREUOBJECT_API void ResetRunaway();
 
 	/** Increments and returns the Runaway counter */
 	UE_FORCEINLINE_HINT int32 AddRunaway()
@@ -489,16 +489,16 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 	}
 
 	/** Called at the start of a script function execution */
-	void EnterScriptContext(const class UObject* ContextObject, const class UFunction* ContextFunction);
+	COREUOBJECT_API void EnterScriptContext(const class UObject* ContextObject, const class UFunction* ContextFunction);
 
 	/** Called at the end of a script function execution */
-	void ExitScriptContext();
+	COREUOBJECT_API void ExitScriptContext();
 
 	/** Called periodically when branching occurs. Sets bScriptTimedOut and maxes out Runaway if the script time limit is exceeded. */
-	void EnforceScriptTimeLimit();
+	COREUOBJECT_API void EnforceScriptTimeLimit();
 
 	/** Record an access violation warning for a specific object, returns true if warning should be logged */
-	bool RecordAccessViolation(const UObject* Object);
+	COREUOBJECT_API bool RecordAccessViolation(const UObject* Object);
 
 	/** Returns how many function executions deep we are, may be higher than ScriptStack size */
 	UE_FORCEINLINE_HINT int32 GetScriptEntryTag() const
@@ -519,11 +519,11 @@ struct COREUOBJECT_API FBlueprintContextTracker : TThreadSingleton<FBlueprintCon
 
 	/** Delegate called from EnterScriptContext, could be called on any thread! This can be used to detect entries into script from native code */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnEnterScriptContext, const struct FBlueprintContextTracker&, const UObject*, const UFunction*);
-	static FOnEnterScriptContext OnEnterScriptContext;
+	COREUOBJECT_API static FOnEnterScriptContext OnEnterScriptContext;
 
 	/** Delegate called from ExitScriptContext, could be called on any thread! This can be used to clean up debugging context */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnExitScriptContext, const struct FBlueprintContextTracker&);
-	static FOnExitScriptContext OnExitScriptContext;
+	COREUOBJECT_API static FOnExitScriptContext OnExitScriptContext;
 
 private:
 

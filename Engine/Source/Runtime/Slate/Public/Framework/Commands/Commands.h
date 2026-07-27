@@ -115,7 +115,7 @@ protected:
 
 	/** A static instance of the command set. */
 #if PLATFORM_UNIX || PLATFORM_APPLE
-	static SLATE_API TWeakPtr<CommandContextType>& GetInstance()
+	static TWeakPtr<CommandContextType>& GetInstance()
 	{
 		static TWeakPtr<CommandContextType> Inst;
 		return Inst;

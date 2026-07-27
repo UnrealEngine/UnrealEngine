@@ -150,15 +150,15 @@ namespace FixedTagPrivate
 
 	// Incomplete handle to a map in an unspecified FStore.
 	// Used for serialization where the store index is implicit.
-	struct COREUOBJECT_API alignas(uint64) FPartialMapHandle
+	struct alignas(uint64) FPartialMapHandle
 	{
 		bool bHasNumberlessKeys = false;
 		uint16 Num = 0;
 		uint32 PairBegin = 0;
 
-		FMapHandle MakeFullHandle(uint32 StoreIndex) const;
-		uint64 ToInt() const;
-		static FPartialMapHandle FromInt(uint64 Int);
+		COREUOBJECT_API FMapHandle MakeFullHandle(uint32 StoreIndex) const;
+		COREUOBJECT_API uint64 ToInt() const;
+		COREUOBJECT_API static FPartialMapHandle FromInt(uint64 Int);
 	};
 
 	// Note: Can be changed to a single allocation and array views to improve cooker performance

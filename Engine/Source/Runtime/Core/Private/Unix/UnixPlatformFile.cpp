@@ -104,7 +104,7 @@ static FUnixFileRegistry GFileRegistry;
 /** 
  * Unix file handle implementation
  */
-class CORE_API FFileHandleUnix : public FRegisteredFileHandle
+class FFileHandleUnix : public FRegisteredFileHandle
 {
 	// https://man7.org/linux/man-pages/man2/write.2.html
 	// On Linux, write() (and similar system calls) will transfer at most 0x7ffff000 (2,147,479,552) bytes,

@@ -127,7 +127,7 @@ namespace FixedTagPrivate
 	};
 
 	// Handle to a tag map owned by a managed FStore
-	struct COREUOBJECT_API alignas(uint64) FMapHandle
+	struct alignas(uint64) FMapHandle
 	{
 		static constexpr uint32 StoreIndexBits = 14;
 
@@ -137,15 +137,15 @@ namespace FixedTagPrivate
 		uint16 Num;
 		uint32 PairBegin;
 
-		const FValueId*						FindValue(FName Key) const;
+		COREUOBJECT_API const FValueId*						FindValue(FName Key) const;
 
-		TArrayView<const FNumberedPair>		GetNumberedView() const;
-		TArrayView<const FNumberlessPair>	GetNumberlessView() const;
+		COREUOBJECT_API TArrayView<const FNumberedPair>		GetNumberedView() const;
+		COREUOBJECT_API TArrayView<const FNumberlessPair>	GetNumberlessView() const;
 
 		// Get numbered pair at an index regardless if numberless keys are used
-		FNumberedPair						At(uint32 Index) const;
+		COREUOBJECT_API FNumberedPair						At(uint32 Index) const;
 
-		friend bool operator==(FMapHandle A, FMapHandle B);
+		COREUOBJECT_API friend bool operator==(FMapHandle A, FMapHandle B);
 
 		template<typename Func>
 		void ForEachPair(Func Fn) const
