@@ -9,7 +9,7 @@ import { PerforceContext } from '../common/perforce';
 import { AppInterface, ensureRegExp, getCookie, Handler, RequestOpts, WebRequest, WebServer } from '../common/webserver';
 import { OperationReturnType } from './ipc';
 import { postToRobomergeAlerts } from './notifications';
-import { validateOktaJwt } from './okta-jwt';
+import { OktaClaims, validateOktaJwt } from './okta-jwt';
 import {
 	buildAuthorizeUrl,
 	buildCallbackUrl,
@@ -85,6 +85,15 @@ let ENVIRONMENT: {[param: string]: any}
 			env: 'OKTA_SIGN_IN',
 			dflt: false
 		},
+		// Accept an Okta access token as `Authorization: Bearer <token>` on API
+		// routes for programmatic (non-browser) access. On by default; set
+		// OKTA_BEARER_API=false (or -oktaBearerApi=false) to disable.
+		oktaBearerApi: {
+			match: /^(-oktaBearerApi)$/,
+			parse: str => str === "false" ? false : true,
+			env: 'OKTA_BEARER_API',
+			dflt: true
+		},
 		ldapSignIn: {
 			match: /^(-ldapSignIn)$/,
 			parse: str => str === "false" ? false : true,
@@ -128,7 +137,7 @@ function SecureHandler(verb: string, route: RegExp | string, opts?: SecureReques
 		const originalMethod = desc.value
 
 		const func: any = async function (this: RoboWebApp, ...args: any[]) {
-			const redirectResult = this.redirect(this.secure, opts && opts.requiredTags)
+			const redirectResult = await this.redirect(this.secure, opts && opts.requiredTags)
 			if (redirectResult) {
 				return redirectResult
 			}
@@ -1114,11 +1123,23 @@ class RoboWebApp implements AppInterface {
 		}
 	}
 
-	public redirect(secureServer: boolean, requiredTags?: string[]) {
+	public async redirect(secureServer: boolean, requiredTags?: string[]) {
 		if (secureServer) {
 			const authToken = getCookie(this.getCookies(), 'auth')
 			if (authToken) {
 				this.authData = Session.tokenToAuthData(authToken)
+			}
+
+			// No RoboMerge auth cookie: let a programmatic client authenticate with
+			// an Okta access token via `Authorization: Bearer`. Returns a 401 when a
+			// token was supplied but failed validation; returns null (and leaves
+			// authData unset) when no Bearer header is present, so browsers fall
+			// through to the login redirect below.
+			if (!this.authData) {
+				const bearerResult = await this.tryBearerAuth()
+				if (bearerResult) {
+					return bearerResult
+				}
 			}
 
 			if (!this.authData) {
@@ -1172,6 +1193,76 @@ class RoboWebApp implements AppInterface {
 			['Cache-Control', 'no-store'],
 			['Pragma', 'no-cache']
 		] as [string, string][]}
+	}
+
+	// Authenticate an `Authorization: Bearer <token>` Okta access token for
+	// programmatic API access. Mirrors the server-side validation the browser
+	// sign-in callback does: verify the JWT against Okta's JWKS, then map the
+	// token's groups to RoboMerge tags. Returns:
+	//   - null and sets this.authData when the token is valid
+	//   - null when no Bearer header is present (caller falls through to the
+	//     normal cookie / login-redirect behaviour)
+	//   - a 401 when a Bearer header was supplied but failed validation
+	private async tryBearerAuth(): Promise<{statusCode: number, message: string} | null> {
+		if (!ENVIRONMENT.oktaBearerApi) {
+			return null
+		}
+
+		const header = this.request.headers?.['authorization']
+		const headerStr = Array.isArray(header) ? header[0] : header
+		const match = headerStr && headerStr.match(/^Bearer\s+(.+)$/i)
+		if (!match) {
+			return null
+		}
+		const token = match[1].trim()
+
+		let cfg
+		try {
+			cfg = await loadOktaConfig(this.webAppLogger)
+		}
+		catch (err) {
+			this.webAppLogger.warn(`Bearer auth: failed to load Okta config: ${err}`)
+			return {statusCode: 401, message: 'Bearer authentication unavailable'}
+		}
+
+		// No audience arg: an Okta access token's aud is the authorization server,
+		// not the client. We bind the token to RoboMerge via the cid claim below.
+		const claims = await validateOktaJwt(token, cfg.issuer)
+		if (!claims) {
+			return {statusCode: 401, message: 'Invalid or expired bearer token'}
+		}
+
+		// Bind the token to the RoboMerge Okta app: a token minted for a different
+		// client must not authenticate here. Okta stamps the requesting client in cid.
+		const cid = (claims as OktaClaims & {cid?: string}).cid
+		if (cid !== cfg.clientId) {
+			this.webAppLogger.warn(`Bearer auth: token cid "${cid}" does not match RoboMerge client`)
+			return {statusCode: 401, message: 'Bearer token was not issued for RoboMerge'}
+		}
+
+		const user = claims.preferred_username || claims.sub
+		if (!user) {
+			return {statusCode: 401, message: 'Bearer token missing subject'}
+		}
+		const displayName = claims.name || user
+
+		// bot-group -> tag mapping lives in the LDAP config; make sure it's loaded
+		await Session.ensureLdapConfig(this.webAppLogger)
+		const groups = claims.groups ?? []
+		const tags = Session.groupsToTags(groups)
+
+		this.authData = {user, displayName, tags}
+
+		lastLoginDiagByUser.set(user, {
+			at: new Date().toISOString(),
+			method: 'bearer',
+			oktaGroups: groups,
+			knownKeys: Session.getBotGroupKeys(),
+			resolvedTags: [...tags]
+		})
+
+		this.webAppLogger.info(`Bearer auth successful: ${user} (${groups.length} groups, tags: ${[...tags].join(',') || 'none'})`)
+		return null
 	}
 
 	private sendMessage(msg: string, args?: any[]): OperationReturnType | Promise<OperationReturnType> {
