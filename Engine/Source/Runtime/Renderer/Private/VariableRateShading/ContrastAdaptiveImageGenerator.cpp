@@ -291,7 +291,7 @@ static const TCHAR* SoftwareShadingRateTextureName = TEXT("SoftwareShadingRateTe
 static const TCHAR* SoftwareScaledShadingRateTextureName = TEXT("SoftwareScaledShadingRateTexture");
 static const TCHAR* SoftwareScaledConservativeShadingRateTextureName = TEXT("SoftwareConservativeScaledShadingRateTexture");
 
-struct RENDERER_API FCASImageData
+struct FCASImageData
 {
 	// Returns an FCASImageData created immutable instance from the builder blackboard. Asserts if none was created.
 	static const FCASImageData& Get(FRDGBuilder& GraphBuilder)
