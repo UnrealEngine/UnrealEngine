@@ -49,6 +49,7 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 	TArray<FModularTestUnresolvedPluginRef> RequestedPluginNames = Params.PluginNames;
 
 	UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedConfigHandle>(
+		NSLOCTEXT("ModularTestFramework", "DiscoverTestConfigs.Title", "Resolving Test Configs"),
 		Params.PluginNames,
 		[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedConfigResult>)> Callback)
 		{

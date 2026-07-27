@@ -4,7 +4,9 @@
 
 #include "Features/IModularFeatures.h"
 #include "IModularTestResolver.h"
+#include "Misc/AsyncTaskNotification.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 namespace UE::MTF::Private
 {
@@ -19,6 +21,7 @@ struct TResolverWaterfallState
 	TFunction<void(IModularTestResolver*, TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>)> InvokeResolver;
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete;
 	TFunction<bool()> IsCancelled;
+	TUniquePtr<FAsyncTaskNotification> Notification;
 };
 
 template <typename HandleType>
@@ -26,14 +29,29 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 {
 	if (State->IsCancelled && State->IsCancelled())
 	{
+		if (State->Notification)
+		{
+			State->Notification->SetProgressText(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Canceled", "Canceled"));
+			State->Notification->SetComplete(false);
+		}
 		State->OnComplete(MoveTemp(State->AllResults));
 		return;
 	}
 
 	if (State->CurrentIndex >= State->Resolvers.Num() || State->PendingInputs.IsEmpty())
 	{
+		if (State->Notification)
+		{
+			State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.Complete", "{0} {0}|plural(one=module,other=modules) resolved"), State->AllResults.Num()));
+			State->Notification->SetComplete(true);
+		}
 		State->OnComplete(MoveTemp(State->AllResults));
 		return;
+	}
+
+	if (State->Notification)
+	{
+		State->Notification->SetProgressText(FText::Format(NSLOCTEXT("ModularTestFramework", "ResolverWaterfall.PendingModules", "{0} {0}|plural(one=module,other=modules) resolved, {1} pending..."), State->AllResults.Num(), State->PendingInputs.Num()));
 	}
 
 	IModularTestResolver* Resolver = State->Resolvers[State->CurrentIndex];
@@ -52,6 +70,7 @@ void AdvanceResolverWaterfall(TSharedRef<TResolverWaterfallState<HandleType>> St
 
 template <typename HandleType>
 void RunResolverWaterfall(
+	const FText& WaterfallTitle,
 	TArray<FModularTestUnresolvedPluginRef> PendingInputs,
 	TFunction<void(IModularTestResolver*, TConstArrayView<FModularTestUnresolvedPluginRef>, TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)>)> InvokeResolver,
 	TFunction<void(TArray<TModularTestResolutionResult<HandleType>>)> OnComplete,
@@ -67,6 +86,14 @@ void RunResolverWaterfall(
 	State->InvokeResolver = MoveTemp(InvokeResolver);
 	State->OnComplete = MoveTemp(OnComplete);
 	State->IsCancelled = MoveTemp(IsCancelled);
+
+	if (!WaterfallTitle.IsEmpty())
+	{
+		FAsyncTaskNotificationConfig NotificationConfig;
+		NotificationConfig.TitleText = WaterfallTitle;
+		NotificationConfig.bKeepOpenOnFailure = true;
+		State->Notification = MakeUnique<FAsyncTaskNotification>(NotificationConfig);
+	}
 
 	AdvanceResolverWaterfall<HandleType>(State);
 }
