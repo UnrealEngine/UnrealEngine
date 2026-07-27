@@ -506,7 +506,8 @@ void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAtt
 			JsonWriter.WriteObjectStart();
 			for (const FXmlNode* ChildNode : GameNode->GetChildrenNodes())
 			{
-				JsonWriter.WriteValue(ChildNode->GetTag(), ChildNode->GetContent());
+				// Un-escape here so the JSON writer re-escapes instead of leaking XML into the event, keeping any JSON-valued game data parseable downstream.
+				JsonWriter.WriteValue(ChildNode->GetTag(), FGenericCrashContext::UnescapeXMLString(ChildNode->GetContent()));
 			}
 			JsonWriter.WriteObjectEnd();
 			JsonWriter.Close();
