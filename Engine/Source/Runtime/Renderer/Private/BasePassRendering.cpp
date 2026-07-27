@@ -2217,6 +2217,7 @@ ELightMapPolicyType FBasePassMeshProcessor::GetUniformLightMapPolicyType(ERHIFea
 			&& bAllowIndirectLightingCache
 			&& PrimitiveSceneProxy)
 		{
+			check(Scene);
 			const FIndirectLightingSceneExtension& IndirectLightingExtension = Scene->GetExtension<FIndirectLightingSceneExtension>();
 			const FIndirectLightingCacheAllocation* IndirectLightingCacheAllocation = IndirectLightingExtension.GetAllocation(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex());
 			const bool bPrimitiveIsMovable = PrimitiveSceneProxy->IsMovable();
