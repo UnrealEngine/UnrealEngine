@@ -229,7 +229,8 @@ public:
 	* @param	OutExpressionID			The Guid of the expression that is input as the switch value.
 	* @param	FunctionStack			The current function stack frame.
 	* 
-	* @return	Returns true if a value for the switch expression is found, otherwise returns false.
+	* @return	Returns true if the condition was statically evaluated (OutValue holds the value), or false if it could not be resolved
+	*			(OutValue is meaningless and both branches should be treated as reachable).
 	*/
 	static UE_API bool GetStaticSwitchExpressionValue(UMaterialInstance* MaterialInstance, UMaterialExpression *SwitchValueExpression, bool& OutValue, FGuid& OutExpressionID, TArray<FGetVisibleMaterialParametersFunctionState*>& FunctionStack);
 

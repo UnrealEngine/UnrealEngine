@@ -20,6 +20,9 @@
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionStaticBool.h"
 #include "Materials/MaterialExpressionStaticSwitch.h"
+#include "Materials/MaterialExpressionQualitySwitch.h"
+#include "Materials/MaterialExpressionFeatureLevelSwitch.h"
+#include "Materials/MaterialExpressionShadingPathSwitch.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
 #include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionComposite.h"
@@ -429,6 +432,81 @@ void FMaterialEditorUtilities::GetVisibleMaterialParameters(const UMaterial* Mat
 	}
 }
 
+// Resolves the static bool value carried through a "pass-through" switch (quality / feature-level / shading-path)
+// whose selection depends on a runtime/compile setting the material instance is agnostic to.  All three switch types
+// share the same shape: a Default pin plus a per-selection Inputs[] array, where each selection uses its own pin when
+// connected and otherwise falls back to Default.
+//
+// If all inputs successfully resolve to the same bool, bOutValue is set to that value, and the function returns true.
+// Otherwise, it returns false.
+static bool ResolvePassThroughSwitchValue(
+	UMaterialInstance* MaterialInstance,
+	FExpressionInput& DefaultInput,
+	TArrayView<FExpressionInput> Inputs,
+	bool& bOutValue,
+	FGuid& OutExpressionID,
+	TArray<FGetVisibleMaterialParametersFunctionState*>& FunctionStack)
+{
+	bool bFoundAnyValue = false;
+	bool bResolvedValue = false;
+
+	// Resolves a single input pin, folding it into the running value. Returns false if the pin is indeterminate or
+	// conflicts with a previously found value, meaning the whole switch is indeterminate.
+	auto AccumulateInput = [&](FExpressionInput& Input) -> bool
+	{
+		bool bInputValue = false;
+		FGuid InputExpressionID;
+		bool bResult = FMaterialEditorUtilities::GetStaticSwitchExpressionValue(MaterialInstance, Input.Expression, bInputValue, InputExpressionID, FunctionStack);
+		if (!bResult)
+		{
+			return false;			// Indeterminate -- input failed to evaluate
+		}
+
+		if (!bFoundAnyValue)
+		{
+			bFoundAnyValue = true;
+			bResolvedValue = bInputValue;
+			OutExpressionID = InputExpressionID;
+		}
+		else if (bResolvedValue != bInputValue)
+		{
+			return false;			// Indeterminate -- both true and false inputs observed
+		}
+		return true;
+	};
+
+	// Each selection uses its own input pin when connected, otherwise the Default pin.
+	bool bAnySelectionUsesDefault = Inputs.IsEmpty();
+	for (FExpressionInput& Input : Inputs)
+	{
+		if (Input.GetTracedInput().Expression)
+		{
+			if (!AccumulateInput(Input))
+			{
+				return false;		// Indeterminate -- input failed to evaluate
+			}
+		}
+		else
+		{
+			bAnySelectionUsesDefault = true;
+		}
+	}
+
+	// Only factor in the Default pin if at least one selection actually falls back to it.
+	if (bAnySelectionUsesDefault && !AccumulateInput(DefaultInput))
+	{
+		return false;		// Indeterminate -- input failed to evaluate
+	}
+
+	if (!bFoundAnyValue)
+	{
+		return false;		// Indeterminate -- nothing was connected anywhere
+	}
+
+	bOutValue = bResolvedValue;
+	return true;			// Resolved to specific value
+}
+
 bool FMaterialEditorUtilities::GetStaticSwitchExpressionValue(UMaterialInstance* MaterialInstance, UMaterialExpression* SwitchValueExpression, bool& bOutValue, FGuid& OutExpressionID, TArray<FGetVisibleMaterialParametersFunctionState*>& FunctionStack)
 {
 	// Trace any re-route nodes between the input pin and the actual expression
@@ -442,6 +520,7 @@ bool FMaterialEditorUtilities::GetStaticSwitchExpressionValue(UMaterialInstance*
 	UMaterialExpressionFunctionInput* FunctionInputExpression =  Cast<UMaterialExpressionFunctionInput>(TracedExpression);
 	if(FunctionInputExpression && FunctionInputExpression->InputType == FunctionInput_StaticBool)
 	{
+		bool bResolved = true;
 		FGetVisibleMaterialParametersFunctionState* TopmostFunctionState = FunctionStack.Pop();
 		if (TopmostFunctionState->FunctionCall)
 		{
@@ -451,14 +530,17 @@ bool FMaterialEditorUtilities::GetStaticSwitchExpressionValue(UMaterialInstance*
 			const FFunctionExpressionInput* MatchingInput = FindInputById(FunctionInputExpression, *FunctionInputs);
 			if (MatchingInput && (MatchingInput->Input.Expression || !FunctionInputExpression->bUsePreviewValueAsDefault))
 			{
-				GetStaticSwitchExpressionValue(MaterialInstance, MatchingInput->Input.Expression, bOutValue, OutExpressionID, FunctionStack);
+				bResolved = GetStaticSwitchExpressionValue(MaterialInstance, MatchingInput->Input.Expression, bOutValue, OutExpressionID, FunctionStack);
 			}
 			else
 			{
-				GetStaticSwitchExpressionValue(MaterialInstance, FunctionInputExpression->Preview.Expression, bOutValue, OutExpressionID, FunctionStack);
+				bResolved = GetStaticSwitchExpressionValue(MaterialInstance, FunctionInputExpression->Preview.Expression, bOutValue, OutExpressionID, FunctionStack);
 			}
 		}
 		FunctionStack.Push(TopmostFunctionState);
+
+		// The value of the function input is whatever the resolved parent input resolves to (indeterminate propagates up).
+		return bResolved;
 	}
 
 	if (TracedExpression)
@@ -466,6 +548,9 @@ bool FMaterialEditorUtilities::GetStaticSwitchExpressionValue(UMaterialInstance*
 		UMaterialExpressionStaticBoolParameter* SwitchParamValue = Cast<UMaterialExpressionStaticBoolParameter>(TracedExpression);
 		UMaterialExpressionStaticBool* StaticBoolValue = Cast<UMaterialExpressionStaticBool>(TracedExpression);
 		UMaterialExpressionStaticSwitch* StaticSwitchValue = Cast<UMaterialExpressionStaticSwitch>(TracedExpression);
+		UMaterialExpressionQualitySwitch* QualitySwitchValue = Cast<UMaterialExpressionQualitySwitch>(TracedExpression);
+		UMaterialExpressionFeatureLevelSwitch* FeatureLevelSwitchValue = Cast<UMaterialExpressionFeatureLevelSwitch>(TracedExpression);
+		UMaterialExpressionShadingPathSwitch* ShadingPathSwitchValue = Cast<UMaterialExpressionShadingPathSwitch>(TracedExpression);
 
 		if (SwitchParamValue)
 		{
@@ -473,32 +558,60 @@ bool FMaterialEditorUtilities::GetStaticSwitchExpressionValue(UMaterialInstance*
 			FMaterialParameterInfo ParamInfo = FunctionStack.Top()->StackParameterInfo;
 			ParamInfo.Name = SwitchParamValue->ParameterName;
 			MaterialInstance->GetStaticSwitchParameterValue(ParamInfo, bOutValue, OutExpressionID);
-			return true;
+			return true;		// Resolved
 		}
 		else if (StaticBoolValue)
 		{
 			bOutValue = StaticBoolValue->Value;
-			return true;
+			return true;		// Resolved
 		}
 		else if (StaticSwitchValue)
 		{
 			bool bSwitchValue = StaticSwitchValue->DefaultValue;
-			GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchValue->Value.Expression, bSwitchValue, OutExpressionID, FunctionStack);
+			bool bResolved = GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchValue->Value.Expression, bSwitchValue, OutExpressionID, FunctionStack);
+
+			// If this nested switch's own condition couldn't be resolved, then which branch it selects (and hence its
+			// value) is unknown too, so the whole thing is indeterminate.
+			if (!bResolved)
+			{
+				return false;	// Indeterminate
+			}
 
 			if (bSwitchValue)
 			{
-				GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchValue->A.Expression, bOutValue, OutExpressionID, FunctionStack);
+				return GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchValue->A.Expression, bOutValue, OutExpressionID, FunctionStack);
 			}
 			else
 			{
-				GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchValue->B.Expression, bOutValue, OutExpressionID, FunctionStack);
+				return GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchValue->B.Expression, bOutValue, OutExpressionID, FunctionStack);
 			}
-
-			return true;
 		}
+		else if (QualitySwitchValue)
+		{
+			return ResolvePassThroughSwitchValue(MaterialInstance, QualitySwitchValue->Default, MakeArrayView(QualitySwitchValue->Inputs), bOutValue, OutExpressionID, FunctionStack);
+		}
+		else if (FeatureLevelSwitchValue)
+		{
+			return ResolvePassThroughSwitchValue(MaterialInstance, FeatureLevelSwitchValue->Default, MakeArrayView(FeatureLevelSwitchValue->Inputs), bOutValue, OutExpressionID, FunctionStack);
+		}
+		else if (ShadingPathSwitchValue)
+		{
+			return ResolvePassThroughSwitchValue(MaterialInstance, ShadingPathSwitchValue->Default, MakeArrayView(ShadingPathSwitchValue->Inputs), bOutValue, OutExpressionID, FunctionStack);
+		}
+
+		// Warn about unhandled expression types feeding a static switch condition, and return the result value as
+		// indeterminate, telling the caller to treat both branches as reachable, erring on the side of showing all
+		// potentially-relevant parameters.
+		UE_LOG(LogMaterialEditorUtilities, Warning,
+			TEXT("GetStaticSwitchExpressionValue: unhandled expression type '%s' feeding a static switch condition (material instance '%s'). Treating both switch branches as reachable."),
+			*TracedExpression->GetClass()->GetName(),
+			*GetNameSafe(MaterialInstance));
+
+		return false;	// Indeterminate
 	}
-	
-	return false;
+
+	// No source expression (e.g. disconnected condition): leave bOutValue as the caller set it (the switch DefaultValue).
+	return true;		// Resolved
 }
 
 const FFunctionExpressionInput* FMaterialEditorUtilities::FindInputById(const UMaterialExpressionFunctionInput* InputExpression, const TArray<FFunctionExpressionInput>& Inputs)
@@ -662,18 +775,20 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 	{
 		bool bValue = StaticSwitchExpression->DefaultValue;
 		FGuid ExpressionID;
+		bool bResolved = true;
 
 		if (StaticSwitchExpression->Value.Expression)
 		{
-			GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchExpression->Value.Expression, bValue, ExpressionID, FunctionStack);
+			bResolved = GetStaticSwitchExpressionValue(MaterialInstance, StaticSwitchExpression->Value.Expression, bValue, ExpressionID, FunctionStack);
 			GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(StaticSwitchExpression->Value.Expression, StaticSwitchExpression->Value.OutputIndex), MaterialInstance, VisibleExpressions, FunctionStack);
 		}
 
-		if(bValue)
+		// When the condition can't be statically resolved, treat both branches as reachable so we don't hide (or mis-select) the parameters behind the switch.
+		if (!bResolved || bValue)
 		{
 			GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(StaticSwitchExpression->A.Expression, StaticSwitchExpression->A.OutputIndex), MaterialInstance, VisibleExpressions, FunctionStack);
 		}
-		else
+		if (!bResolved || !bValue)
 		{
 			GetVisibleMaterialParametersFromExpression(FMaterialExpressionKey(StaticSwitchExpression->B.Expression, StaticSwitchExpression->B.OutputIndex), MaterialInstance, VisibleExpressions, FunctionStack);
 		}
