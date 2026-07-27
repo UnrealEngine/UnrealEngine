@@ -20,7 +20,7 @@ public:
 #if WITH_VERSE_COMPILER
 	using FAssetReferenceFormatter = TFunction<FString(const FTopLevelAssetPath& AssetPath, const FString& VerseTypeFullPath)>;
 
-	virtual void GetClassInterfaces(TSet<verse::IPropertyReflection::FVerseInterfaceReference>& OutReferences) {}
+	virtual void GetClassInterfaces(TSet<verse::IPropertyReflection::FVerseTypeReference>& OutReferences) {}
 	virtual void GetReflectionProperties(verse::IPropertyReflection::FPropertyGeneratorOutput& OutProperties, const FAssetReferenceFormatter& AssetResolver = {}) {}
 #endif
 };

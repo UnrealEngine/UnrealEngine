@@ -3,6 +3,7 @@
 #include "Assets/VersePropertyReflection.h"
 
 #include "Algo/StableSort.h"
+#include "VerseAssetsModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
 #include "Containers/VersePath.h"
@@ -57,7 +58,7 @@ namespace IPropertyReflection
 		return bEnableVerseGetterSetterPropertyReflection && RootModule && RootModule->CanHackPublicAccess();
 	}
 
-	FVerseInterfaceReference::FVerseInterfaceReference(const FTopLevelAssetPath& AssetPath)
+	FVerseTypeReference::FVerseTypeReference(const FTopLevelAssetPath& AssetPath)
 	{
 		if (!AssetPath.IsValid())
 		{
@@ -66,7 +67,7 @@ namespace IPropertyReflection
 
 		const FString PackageNameString = AssetPath.GetPackageName().ToString();
 
-		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithVerse())
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPluginsWithContentOrVerse())
 		{
 			const FString PluginMountPath = Plugin->GetMountedAssetPath();
 			if (PluginMountPath.IsEmpty() || !PackageNameString.StartsWith(PluginMountPath))
@@ -80,26 +81,27 @@ namespace IPropertyReflection
 				continue;
 			}
 
-			// Set interface name
-			InterfaceName = FULangConversionUtils::FNameToULangStr(AssetPath.GetAssetName());
+			// Set type name
+			TypeName = FULangConversionUtils::FNameToULangStr(AssetPath.GetAssetName());
 
-			// Set interface path
+			// Set type path
 			FString InnerPath = PackageNameString.RightChop(PluginMountPath.Len());
 			InnerPath.RemoveFromStart(TEXT("_Verse"));
 
-			InterfacePath = FULangConversionUtils::FStringToULangStr(PluginVersePath + InnerPath);
+			TypePath = FULangConversionUtils::FStringToULangStr(PluginVersePath + InnerPath);
 
-			// Set interface package
+			// Set type package
 			FString MountPointName = PluginMountPath;
 			MountPointName.RemoveFromStart(TEXT("/"));
 			MountPointName.RemoveFromEnd(TEXT("/"));
-			InterfacePackage = FULangConversionUtils::FStringToULangStr(MountPointName);
+			TypePackage = FULangConversionUtils::FStringToULangStr(MountPointName);
 
 			// Done
 			return;
 		}
 
-		// Failed to find the plugin this interface belongs to
+		// We failed to resolve the plugin this type belongs to
+		UE_LOG(LogVerseAssets, Warning, TEXT("FVerseTypeReference: Failed to find plugin for type asset path '%s'"), *AssetPath.ToString());
 	}
 
 	void InstancedReflection::AddRequiredDependencies(const FPropertyGeneratorOutput& VerseProperties, FInstancedAssetReflectionOutput& Output) const
@@ -326,23 +328,24 @@ namespace IPropertyReflection
 
 			if (VerseProperties.InterfaceReferences.Num() > 0)
 			{
-				TArray<FVerseInterfaceReference> ClassInterfaces = VerseProperties.InterfaceReferences.Array();
+				TArray<FVerseTypeReference> ClassInterfaces = VerseProperties.InterfaceReferences.Array();
 				Algo::StableSortBy(
 					ClassInterfaces,
-					[](const FVerseInterfaceReference& V)
+					[](const FVerseTypeReference& V)
 					{
 						// Note needs conversion to FString to avoid dragging in uLang deps
-						return FULangConversionUtils::ULangStrToFString(uLang::CUTF8String("%s,%s,%s", *V.InterfaceName, *V.InterfacePath, *V.InterfacePackage));
+						return FULangConversionUtils::ULangStrToFString(uLang::CUTF8String("%s,%s,%s", *V.TypeName, *V.TypePath, *V.TypePackage));
 					}
 				);
 
-				for (const FVerseInterfaceReference& InterfaceReference : ClassInterfaces)
+				for (const FVerseTypeReference& InterfaceReference : ClassInterfaces)
 				{
 					if (InterfaceReference.IsValid())
 					{
-						Output.DependencyPackages.Add(InterfaceReference.InterfacePackage);
+						Output.DependencyPackages.Add(InterfaceReference.TypePackage);
+						Output.UsingPaths.Add(InterfaceReference.TypePath);
 
-						FullInheritanceString.AppendFormat(", (%s:)%s", *InterfaceReference.InterfacePath, *InterfaceReference.InterfaceName);
+						FullInheritanceString.AppendFormat(", (%s:)%s", *InterfaceReference.TypePath, *InterfaceReference.TypeName);
 					}
 				}
 			}
@@ -420,8 +423,8 @@ namespace IPropertyReflection
 						// Properties belonging to interfaces must have an available conversion as they use getters and setters
 						if (bGetterSetterEnabled && Entry.InterfaceReference.IsSet() && !AvailableSetConversion)
 						{
-							const FVerseInterfaceReference& InterfaceReference = Entry.InterfaceReference.GetValue();
-							Output.DigestNotes.AppendFormat(" %sInterface (%s) Parameter (%s) for (%s) did not have conversion operators and is therefore skipped\n", *ErrorMessageIndent, *InterfaceReference.InterfaceName, *Entry.Name, *AssetName);
+							const FVerseTypeReference& InterfaceReference = Entry.InterfaceReference.GetValue();
+							Output.DigestNotes.AppendFormat(" %sInterface (%s) Parameter (%s) for (%s) did not have conversion operators and is therefore skipped\n", *ErrorMessageIndent, *InterfaceReference.TypeName, *Entry.Name, *AssetName);
 							continue;
 						}
 					}
@@ -429,8 +432,8 @@ namespace IPropertyReflection
 					uLang::CUTF8String FullQualifiedPropertyName;
 					if (Entry.InterfaceReference.IsSet())
 					{
-						const FVerseInterfaceReference& InterfaceReference = Entry.InterfaceReference.GetValue();
-						FullQualifiedPropertyName = uLang::CUTF8String("(%s/%s:)%s", *InterfaceReference.InterfacePath, *InterfaceReference.InterfaceName, *Entry.Name);
+						const FVerseTypeReference& InterfaceReference = Entry.InterfaceReference.GetValue();
+						FullQualifiedPropertyName = uLang::CUTF8String("(%s/%s:)%s", *InterfaceReference.TypePath, *InterfaceReference.TypeName, *Entry.Name);
 						PropertyAccessSpecifier = RawOverrideText;
 					}
 					else

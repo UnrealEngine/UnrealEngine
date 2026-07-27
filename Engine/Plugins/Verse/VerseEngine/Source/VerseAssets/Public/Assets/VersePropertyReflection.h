@@ -115,24 +115,24 @@ namespace IPropertyReflection
 		bool bUseOverrideForName;
 	};
 
-	struct FVerseInterfaceReference
+	struct FVerseTypeReference
 	{
-		FVerseInterfaceReference() = default;
-		UE_API explicit FVerseInterfaceReference(const FTopLevelAssetPath& InterfacePath);
+		FVerseTypeReference() = default;
+		UE_API explicit FVerseTypeReference(const FTopLevelAssetPath& InterfacePath);
 
-		uLang::CUTF8String InterfaceName;    // Verse interface class name
-		uLang::CUTF8String InterfacePath;    // Path to the interface
-		uLang::CUTF8String InterfacePackage; // Dependency package
+		uLang::CUTF8String TypeName;    // Verse interface class name
+		uLang::CUTF8String TypePath;    // Path to the interface
+		uLang::CUTF8String TypePackage; // Dependency package
 
-		bool IsValid() const { return InterfaceName.IsFilled() && InterfacePath.IsFilled() && InterfacePackage.IsFilled(); }
+		bool IsValid() const { return TypeName.IsFilled() && TypePath.IsFilled() && TypePackage.IsFilled(); }
 
-		bool operator==(const FVerseInterfaceReference& Other) const { return InterfaceName == Other.InterfaceName && InterfacePath == Other.InterfacePath && InterfacePackage == Other.InterfacePackage; }
+		bool operator==(const FVerseTypeReference& Other) const { return TypeName == Other.TypeName && TypePath == Other.TypePath && TypePackage == Other.TypePackage; }
 
-		friend uint32 GetTypeHash(const FVerseInterfaceReference& Reference)
+		friend uint32 GetTypeHash(const FVerseTypeReference& Reference)
 		{
-			uint32 Hash = FCrc::StrCrc32(Reference.InterfaceName.AsCString());
-			Hash = HashCombine(Hash, FCrc::StrCrc32(Reference.InterfacePath.AsCString()));
-			Hash = HashCombine(Hash, FCrc::StrCrc32(Reference.InterfacePackage.AsCString()));
+			uint32 Hash = FCrc::StrCrc32(Reference.TypeName.AsCString());
+			Hash = HashCombine(Hash, FCrc::StrCrc32(Reference.TypePath.AsCString()));
+			Hash = HashCombine(Hash, FCrc::StrCrc32(Reference.TypePackage.AsCString()));
 			return Hash;
 		}
 	};
@@ -142,7 +142,7 @@ namespace IPropertyReflection
 		uLang::CUTF8String						Type;
 		uLang::CUTF8String						Name;
 		TOptional<uLang::CUTF8String>			SourcePropertyName;		// Optional: Mapping from Verse Field Name <-> Source Property Name
-		TOptional<FVerseInterfaceReference>		InterfaceReference;		// Optional: Reference to an interface
+		TOptional<FVerseTypeReference>			InterfaceReference;		// Optional: Reference to an interface
 		uLang::CUTF8String						Value;
 		uLang::CUTF8String						SetterCall;				// Optional: explicit native setter; when set, getter/setter accessors are generated using it (instead of a type-matched conversion)
 		FOptionalSubstringReflection			FieldInfo;				// Optional: element field names/type/default for vector/color (element-field accessors)
@@ -202,7 +202,7 @@ namespace IPropertyReflection
 
 		uLang::CUTF8StringBuilder&		Manifest;
 		uLang::CUTF8StringBuilder&		DigestNotes;
-		TSet<FVerseInterfaceReference>	InterfaceReferences;
+		TSet<FVerseTypeReference>		InterfaceReferences;
 		TArray<FVerseProperty>			ParametersFound;
 		TSet<uLang::CUTF8String>		ParametersUsingPaths;
 		TSet<uLang::CUTF8String>		ParametersDependencyPackages;
