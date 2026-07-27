@@ -45,6 +45,7 @@ class UUAFRigVMAssetEntry;
 class URigVMUnitNode;
 class UAnimNextControllerBase;
 class URigVMCollapseNode;
+class URigVMVariableNode;
 
 namespace UE::UAF
 {
@@ -58,6 +59,8 @@ namespace UE::UAF::UncookedOnly
 {
 
 extern UAFUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs;
+
+struct FUAFVariableReferenceSite;
 
 struct FUtils
 {
@@ -261,7 +264,10 @@ struct FUtils
 
 	// Returns whether or not it is valid to add InSharedVariables to InEditorData, and if not OutErrorMessage will contain the reasoning
 	static UE_API bool CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, FString* OutErrorMessage = nullptr);
-	
+
+	// Rewrites the reference described by InSite to InNewRef. Special handling of URigVMVariableNode stored BindableValues (rest finds property along InSite its path)
+	static UE_API void SetVariableReference(UUAFRigVMAssetEditorData* InEditorData, const FUAFVariableReferenceSite& InSite, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
+
 	// Removes a SharedVariable reference from the provided EditorData, and ensures that any references to variables within the SharedVariables are replaced
 	static UE_API bool RemoveSharedVariablesReference(UUAFRigVMAssetEditorData* EditorData, const FSoftObjectPath& SharedVariablesPath);
 	
@@ -283,6 +289,9 @@ struct FUtils
 	static UE_API void PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin);
 
 private:
+	static void EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
+	static void SetNodeVariableReference(UUAFRigVMAssetEditorData* InEditorData, URigVMVariableNode* InNode, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
+
 	static void GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables);
 
 	static UE_API void CompileVariableBindingsInternal(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs, bool bInThreadSafe);
@@ -293,7 +302,6 @@ private:
 	static void GetAssetVariableExports(const UUAFRigVMAssetEditorData* EditorData, TSet<FAnimNextExport>& OutExports, FAssetRegistryTagsContext Context, EAnimNextExportedVariableFlags InFlags = EAnimNextExportedVariableFlags::NoFlags);
 
 	static void GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNextExport>& OutExports);
-	static void GetSubGraphVariableExportsRecursive(const URigVMEdGraph* RigVMEdGraph, TSet<FAnimNextExport>& OutExports);
 	static void ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex);
 	static void RetrieveReferencedSharedVariableSources(const UUAFRigVMAsset* InAsset, TSet<const UUAFRigVMAsset*>& ReferencedVariableAssets, TSet<const UScriptStruct*>& ReferencedVariableStructs, TSet<TScriptInterface<const IRigVMRuntimeAssetInterface>>& ReferencedVariableRigVMAssets);
 };

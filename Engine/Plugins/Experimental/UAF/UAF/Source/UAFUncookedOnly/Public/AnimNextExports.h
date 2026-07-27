@@ -77,17 +77,12 @@ struct FAnimNextVariableReferenceData : public FAnimNextExportData
 	GENERATED_BODY()
 
 	FAnimNextVariableReferenceData() = default;
-	FAnimNextVariableReferenceData(const FName& InGraphName, FStringView InNodePath, FStringView InPinPath, EAnimNextExportedVariableFlags InFlags) : GraphName(InGraphName), NodePath(InNodePath), PinPath(InPinPath), Flags(static_cast<uint32>(InFlags)) {}
+	FAnimNextVariableReferenceData(FStringView InReferencePath, EAnimNextExportedVariableFlags InFlags) : ReferencePath(InReferencePath), Flags(static_cast<uint32>(InFlags)) {}
 
+	// Path to the reference location within the asset (RigVM pin path or bindable-value property path).
 	UPROPERTY()
-	FName GraphName;
-	
-	UPROPERTY()
-	FString NodePath;
-	
-	UPROPERTY()
-	FString PinPath;
-	
+	FString ReferencePath;
+
 	UPROPERTY()
 	uint32 Flags = static_cast<uint32>(EAnimNextExportedVariableFlags::NoFlags);
 };

@@ -23,6 +23,55 @@
 
 namespace UE::UAF::UncookedOnly
 {
+FBindableValueBase* BindingPropertyUtils::ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath)
+{
+	TArray<FString> Segments;
+	InPropertyPath.ParseIntoArray(Segments, TEXT("."));
+	if (Segments.IsEmpty() || InContainerMemory == nullptr || InContainerStruct == nullptr)
+	{
+		return nullptr;
+	}
+
+	void* Current = InContainerMemory;
+	const UStruct* CurrentStruct = InContainerStruct;
+
+	for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
+	{
+		FProperty* Property = FindFProperty<FProperty>(CurrentStruct, *Segments[SegmentIndex]);
+		const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
+		if (StructProperty == nullptr)
+		{
+			return nullptr;
+		}
+
+		void* PropData = StructProperty->ContainerPtrToValuePtr<void>(Current);
+		if (SegmentIndex == Segments.Num() - 1)
+		{
+			return StructProperty->Struct->IsChildOf(FBindableValueBase::StaticStruct()) ? static_cast<FBindableValueBase*>(PropData) : nullptr;
+		}
+
+		// An instanced struct wraps a dynamically-typed value; step into that value rather than reflecting on
+		// FInstancedStruct itself (whose reflection has no member for the next path segment).
+		if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
+		{
+			FInstancedStruct* Instanced = static_cast<FInstancedStruct*>(PropData);
+			Current = Instanced->GetMutableMemory();
+			CurrentStruct = Instanced->GetScriptStruct();
+			if (Current == nullptr || CurrentStruct == nullptr)
+			{
+				return nullptr;
+			}
+		}
+		else
+		{
+			Current = PropData;
+			CurrentStruct = StructProperty->Struct;
+		}
+	}
+
+	return nullptr;
+}
+
 const FBindableValueBase* FUAFBindingSite::GetOwningBindable() const
 {
 	return OwningBindable;
