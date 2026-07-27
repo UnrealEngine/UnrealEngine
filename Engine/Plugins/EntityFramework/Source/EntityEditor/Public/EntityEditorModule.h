@@ -3,11 +3,13 @@
 #pragma  once
 
 #include "SubobjectDataAdapterBase.h"
+#include "DataStorage/Handles.h" // UE::Editor::DataStorage::RowHandle
 #include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "UnrealEdMisc.h" // EMapChangeType
 
 extern ENTITYEDITOR_API int32 GbEnableAssetComponentSupport;
 
@@ -90,6 +92,17 @@ private:
 	void CanOpenEntityRenameProvider(bool& bOutCanOpen);
 	void RegisterSelectedObjectsBatchRenameContextMenuEntry();
 
+	// Register/unregister the legacy verse::entity + verse::entity_origin reference customizations. Kept in sync with
+	// the TEDS.UI.PropertyEditorOverride cvar so the legacy path is active only when the TEDS UI override is disabled.
+	void SetEntityReferenceCustomizationsEnabled(bool bEnabled);
+	void OnTedsUiOverrideChanged(IConsoleVariable* CVar);
+
+	// Publishes the current level's level_entity into FEditingVerseScope::EditingScopeRootRow on the level editor's root scope row. Refreshed on map change.
+	void RefreshLevelEditorScopeRoot(UWorld* World);
+	void ClearLevelEditorScopeRoot();
+	void SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHandle RootEntityRow);
+	void OnLevelEditorMapChanged(UWorld* World, EMapChangeType ChangeType);
+
 	FDelegateHandle EditorInitializedHandle;
 	FDelegateHandle LevelEditorCreatedHandle;
 	FDelegateHandle PlacementCategoryRefreshHandle;
@@ -97,6 +110,8 @@ private:
 	FDelegateHandle DropOntoContentBrowserHandle;
 	FDelegateHandle ForceDeleteObjectsHandle;
 	FDelegateHandle ObjectsReplacedHandle;
+	FDelegateHandle TedsUiOverrideChangedHandle;
+	FDelegateHandle LevelEditorMapChangedHandle;
 
 	void HandleDetailsPanelRowExtension(
 		const FOnGenerateGlobalRowExtensionArgs& InArgs,
