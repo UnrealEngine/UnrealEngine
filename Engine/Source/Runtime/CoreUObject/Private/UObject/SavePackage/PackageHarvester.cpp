@@ -322,12 +322,10 @@ bool CallAndValidateConditionallyExcludeObjectForRealm(FSaveContext& SaveContext
 	// independently and cannot be masked by (or mask) the new implementation's memoization.
 	const bool bLegacyResult = Legacy_ConditionallyExcludeObjectForRealm(SaveContext, ObjPtr, ObjectStatus, HarvestingContext);
 
-#if 0
 	ensureMsgf(bNewResult == bLegacyResult,
 		TEXT("ConditionallyExcludeObjectForRealm refactor mismatch for object '%s' in realm %d: new=%d, legacy=%d. ")
 		TEXT("The refactored exclusion logic diverged from the pre-refactor logic; please report with the object path."),
 		ObjPtr ? *ObjPtr.GetPathName() : TEXT("null"), (int32)HarvestingContext, (int32)bNewResult, (int32)bLegacyResult);
-#endif
 
 	// Return the legacy result so behavior stays exactly the pre-refactor behavior during the validation.
 	return bLegacyResult;
