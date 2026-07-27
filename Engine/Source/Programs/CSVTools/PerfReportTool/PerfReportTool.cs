@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.281.1";
+		private static string VersionString = "4.282.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -243,9 +243,10 @@ namespace PerfReportTool
 			"     Optional key=value metadata folded into every telemetry emission. Entries are separated by ',' or ';'.\n" +
 			"\n" +
 			"Variable dumping\n" +
-			"  -dumpVariables | -dumpVariablesAll : dumps variables to the log for each CSV (all includes metadata)\n" +
-			"  -dumpVariablesToJson | -dumpAllVariablesToJson <path> : path (usually a json filename) to write variables\n" +
-			"                         (like budgets) to json (all includes metadata)\n" +
+			"  -dumpVariablesOutputFormats <json|log> : one or more destinations to dump xml variables to.\n" +
+			"  -dumpVariablesIncludeMetadata : dump metadata variables as well.\n" +
+			"  -dumpVariablesJsonPath <path> : path (usually a json filename) to write variables, keyed by csvid. Ignored unless dumpVariablesOutputFormats includes 'json'.\n" +
+			"  -dumpVariablesJsonNoIndent : don't indent json output files when using -dumpVariablesOutputFormats json.\n" +
 			"  -metadataProxy : when dumping variables can be used in place of a csv, proxy data can be specified in a\n" +
 			"                   csvMetadataProxies section in report XML\n" +
 			"  -overrideMetadata : when dumping variables, use to specify/override metadata\n" +
@@ -686,6 +687,13 @@ namespace PerfReportTool
 			SummaryTable summaryTable = new SummaryTable();
 			bool bWriteToSummaryTableCache = summaryTableCacheDir != null && !bSummaryTableCacheReadonly;
 
+			XmlVariableDumpBuilder.OutputTypes variableDumpOuputs = GetEnumArg("dumpVariablesOutputFormats", XmlVariableDumpBuilder.OutputTypes.None);
+			XmlVariableDumpBuilder variableDumpBuilder = XmlVariableDumpBuilder.Create(
+				outputTypeFlags: variableDumpOuputs,
+				dumpAllVariables: GetBoolArg("dumpVariablesIncludeMetadata"),
+				variablesJsonOutPath: GetArg("dumpVariablesJsonPath", mandatory: variableDumpOuputs.HasFlag(XmlVariableDumpBuilder.OutputTypes.Json), raiseExceptionIfMissing: true),
+				indentJson: !GetBoolArg("dumpVariablesJsonNoIndent"));
+
 			int csvCount = csvFilenames.Length;
 			for (int i = 0; i < csvCount; i++)
 			{
@@ -749,28 +757,6 @@ namespace PerfReportTool
 									perfLog.LogTiming("  GenerateReport");
 								}
 
-								if (cachedCsvFile.xmlVariableMappings != null)
-								{
-									if ((GetBoolArg("dumpVariables") || GetBoolArg("dumpVariablesAll")))
-									{
-										Console.WriteLine("\nDumping variables for " + cachedCsvFile.filename + "\n");
-										cachedCsvFile.xmlVariableMappings.DumpToLog(GetBoolArg("dumpVariablesAll"));
-									}
-
-									string variablesJsonOutPath = GetArg("dumpVariablesToJson", null);
-									if (variablesJsonOutPath != null)
-									{
-										cachedCsvFile.xmlVariableMappings.SerializeToJson(variablesJsonOutPath, "", "meta.");
-									}
-
-									string allVariablesJsonOutPath = GetArg("dumpAllVariablesToJson", null);
-									if (allVariablesJsonOutPath != null)
-									{
-										cachedCsvFile.xmlVariableMappings.SerializeToJson(allVariablesJsonOutPath, "", "");
-									}
-
-								}
-
 								if (rowData != null)
 								{
 									// Inject external metadata if we have it
@@ -790,6 +776,11 @@ namespace PerfReportTool
 						else
 						{
 							summaryTableCacheStats.HitCount++;
+						}
+
+						if (variableDumpBuilder != null)
+						{
+							variableDumpBuilder.Add(reportXML, cachedCsvFile);
 						}
 
 						if (rowData != null)
@@ -833,6 +824,11 @@ namespace PerfReportTool
 						throw;
 					}
 				}
+			}
+
+			if (variableDumpBuilder != null)
+			{
+				variableDumpBuilder.Dump();
 			}
 
 			if (cleanupTempCsv)

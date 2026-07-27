@@ -418,6 +418,24 @@ namespace PerfReportTool
 
 		}
 
+		// Builds variable mappings from csv metadata alone, for prc inputs which skip mapping setup at
+		// load. Mirrors the csv load path plus the global variable set GetReportTypeInfo applies for csvs.
+		// Stat-dependent variables aren't recoverable this way, since prcs don't store them.
+		public XmlVariableMappings CreateVariableMappingsFromMetadata(CsvMetadata metadata)
+		{
+			XmlVariableMappings vars = new XmlVariableMappings();
+			if (metadata != null)
+			{
+				vars.SetMetadataVariables(metadata);
+				derivedMetadataMappings.ApplyMapping(metadata, vars);
+			}
+			if (globalVariableSetElement != null)
+			{
+				vars.ApplyVariableSet(globalVariableSetElement, metadata);
+			}
+			return vars;
+		}
+
 		public ReportTypeInfo GetReportTypeInfo(string reportType, CachedCsvFile csvFile, bool bBulkMode, bool forceReportType)
 		{
 			XmlVariableMappings vars = csvFile.xmlVariableMappings;
@@ -732,7 +750,19 @@ namespace PerfReportTool
 				}
 			}
 		}
-		public void SerializeToJson(string Filename, string toMatch, string toIgnore)
+
+		public Dictionary<string, string> GetAllVars()
+		{
+			return vars
+				.OrderBy(kvp => kvp.Key)
+				.ToDictionary(
+					kvp => kvp.Key, 
+					kvp => kvp.Value.Replace(", ", ",").Replace(",", ", "));
+		}
+
+		// Returns the (sorted, array-padded) variables whose names contain toMatch and don't contain
+		// toIgnore. toIgnore is ignored when empty. Empty-valued variables are skipped.
+		public Dictionary<string, string> GetMatchedVars(string toMatch, string toIgnore)
 		{
 			string[] keys = vars.Keys.ToArray();
 			List<string> MatchedKeys = new List<string>();
@@ -744,11 +774,11 @@ namespace PerfReportTool
 				}
 			}
 
+			Dictionary<string, string> MatchedVars = new Dictionary<string, string>();
 			if (MatchedKeys.Any())
 			{
 				MatchedKeys.Sort();
 
-				Dictionary<string, string> MatchedVars = new Dictionary<string, string>();
 				foreach (string key in MatchedKeys)
 				{
 					if (vars.ContainsKey(key) && vars[key].Any())
@@ -756,7 +786,15 @@ namespace PerfReportTool
 						MatchedVars[key] = vars[key].Replace(", ", ",").Replace(",", ", ");
 					}
 				}
+			}
+			return MatchedVars;
+		}
 
+		public void SerializeToJson(string Filename, string toMatch, string toIgnore)
+		{
+			Dictionary<string, string> MatchedVars = GetMatchedVars(toMatch, toIgnore);
+			if (MatchedVars.Any())
+			{
 				JsonSerializerOptions options = new JsonSerializerOptions { WriteIndented = true };
 				FileStream createStream = File.Create(Filename);
 				JsonSerializer.Serialize(createStream, MatchedVars, options);
@@ -1001,4 +1039,113 @@ namespace PerfReportTool
 			}
 		}
 	};
+
+	// Helper class for dumping variables to stdout or json.
+	class XmlVariableDumpBuilder
+	{
+		[Flags]
+		public enum OutputTypes
+		{
+			None = 0,
+			Log = 1 << 0,
+			Json = 1 << 1
+		}
+
+		[Flags]
+		public enum Settings
+		{
+			None = 0,
+			DumpAllVariables = 1 << 1,
+			IndentJson = 1 << 3
+		}
+
+		private Dictionary<string, Dictionary<string, string>> variablesByCsvId = new();
+		private OutputTypes outputs = OutputTypes.None;
+		private Settings settings = Settings.None;
+		private string variablesJsonOutPath = null;
+
+		private XmlVariableDumpBuilder(OutputTypes outputs, Settings settings, string variablesJsonOutPath)
+		{
+			this.outputs = outputs;
+			this.settings = settings;
+			this.variablesJsonOutPath = variablesJsonOutPath;
+		}
+
+		public static XmlVariableDumpBuilder Create(
+			OutputTypes outputTypeFlags,
+			bool dumpAllVariables,
+			string variablesJsonOutPath, 
+			bool indentJson)
+		{
+			if (outputTypeFlags == OutputTypes.None)
+			{
+				return null;
+			}
+
+			if (outputTypeFlags.HasFlag(OutputTypes.Json) && string.IsNullOrEmpty(variablesJsonOutPath))
+			{
+				throw new ArgumentException("variablesJsonOutPath must be valid when Json is a variable dump output type.");
+			}
+
+			Settings settings = new Settings();
+			settings |= dumpAllVariables ? Settings.DumpAllVariables : Settings.None;
+			settings |= indentJson ? Settings.IndentJson : Settings.None;
+			return new XmlVariableDumpBuilder(outputTypeFlags, settings, variablesJsonOutPath);
+		}
+
+		public void Add(ReportXML reportXML, CachedCsvFile cachedCsvFile)
+		{
+			// The file cache builds these for csvs but skips them for prcs; reconstruct on demand.
+			XmlVariableMappings variableMappings = cachedCsvFile.xmlVariableMappings;
+			if (variableMappings == null && cachedCsvFile.metadata != null)
+			{
+				variableMappings = reportXML.CreateVariableMappingsFromMetadata(cachedCsvFile.metadata);
+			}
+
+			if (variableMappings != null)
+			{
+				string variablesCsvId = cachedCsvFile.metadata?.GetValue("csvid", null);
+				if (string.IsNullOrEmpty(variablesCsvId))
+				{
+					variablesCsvId = Path.GetFileName(cachedCsvFile.filename);
+					Console.WriteLine("Warning: no csvid for " + cachedCsvFile.filename + ". Keying dumped variables on filename instead.");
+				}
+
+				if (settings.HasFlag(Settings.DumpAllVariables))
+				{
+					variablesByCsvId[variablesCsvId] = variableMappings.GetAllVars();
+				}
+				else
+				{
+					variablesByCsvId[variablesCsvId] = variableMappings.GetMatchedVars("", "meta.");
+				}
+			}
+		}
+
+		public void Dump()
+		{
+			if (outputs.HasFlag(OutputTypes.Log))
+			{
+				foreach (var (csvId, variables) in variablesByCsvId)
+				{
+					Console.WriteLine("\n=====================================================");
+					Console.WriteLine("Dumping variables for: " + csvId);
+					foreach (var (key, value) in variables)
+					{
+						Console.WriteLine(key.PadRight(50) + value);
+					}
+				}
+			}
+
+			if (outputs.HasFlag(OutputTypes.Json))
+			{
+				Console.WriteLine("Writing dumped variables for " + variablesByCsvId.Count + " CSV(s) to " + variablesJsonOutPath);
+				JsonSerializerOptions options = new JsonSerializerOptions { WriteIndented = settings.HasFlag(Settings.IndentJson) };
+				using (FileStream createStream = File.Create(variablesJsonOutPath))
+				{
+					JsonSerializer.Serialize(createStream, variablesByCsvId, options);
+				}
+			}
+		}
+	}
 }

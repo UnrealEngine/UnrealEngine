@@ -205,7 +205,7 @@ namespace CSVStats
 			return defaultValue;
 		}
 
-		public string GetArg(string key, bool mandatory = false)
+		public string GetArg(string key, bool mandatory = false, bool raiseExceptionIfMissing = false)
 		{
 			string lowerKey = key.ToLower();
 
@@ -215,7 +215,14 @@ namespace CSVStats
 			}
 			if (mandatory)
 			{
-				Console.WriteLine("Missing parameter " + key);
+				if (raiseExceptionIfMissing)
+				{
+					throw new ArgumentException($"Missing argument {key} is required.");
+				}
+				else
+				{
+					Console.Error.WriteLine("Missing parameter " + key);
+				}
 			}
 			return "";
 		}
@@ -326,14 +333,14 @@ namespace CSVStats
 			return commandLine.GetArg(key, defaultValue);
 		}
 
-		protected string GetArg(string key, bool mandatory = false)
+		protected string GetArg(string key, bool mandatory = false, bool raiseExceptionIfMissing = false)
         {
-			return commandLine.GetArg(key, mandatory);
+			return commandLine.GetArg(key, mandatory, raiseExceptionIfMissing);
         }
 
-		protected List<string> GetListArg(string key, char separator=';', bool convertToLowercase=false, bool mandatory=false)
+		protected List<string> GetListArg(string key, char separator=';', bool convertToLowercase=false, bool mandatory=false, bool raiseExceptionIfMissing = false)
 		{
-			string listStr=commandLine.GetArg(key, mandatory);
+			string listStr=commandLine.GetArg(key, mandatory, raiseExceptionIfMissing);
 			if (listStr=="")
 			{
 				return new List<string>();

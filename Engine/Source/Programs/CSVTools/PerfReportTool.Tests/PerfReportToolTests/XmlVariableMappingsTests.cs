@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using PerfReportTool;
 using PerfReportTool.Tests.TestHelpers;
 using Xunit;
@@ -129,6 +131,106 @@ namespace PerfReportTool.Tests.PerfReportToolTests
 			// Incomplete variable syntax - ${... without closing brace
 			string result = vars.ResolveVariables("${unclosed");
 			Assert.Equal("${unclosed", result);
+		}
+
+		[Fact]
+		public void GetMatchedVars_IgnoresMetaPrefix_ExcludesMetadata()
+		{
+			var vars = new XmlVariableMappings();
+			vars.SetVariable("budget", "33.3");
+			vars.SetMetadataVariables(CsvTestHelper.CreateMetadata(("platform", "windows")));
+
+			var matched = vars.GetMatchedVars("", "meta.");
+
+			Assert.True(matched.ContainsKey("budget"));
+			Assert.False(matched.ContainsKey("meta.platform"));
+		}
+
+		[Fact]
+		public void GetMatchedVars_EmptyIgnore_IncludesMetadata()
+		{
+			var vars = new XmlVariableMappings();
+			vars.SetVariable("budget", "33.3");
+			vars.SetMetadataVariables(CsvTestHelper.CreateMetadata(("platform", "windows")));
+
+			var matched = vars.GetMatchedVars("", "");
+
+			Assert.Equal("33.3", matched["budget"]);
+			Assert.Equal("windows", matched["meta.platform"]);
+		}
+
+		[Fact]
+		public void GetMatchedVars_SkipsEmptyValues()
+		{
+			var vars = new XmlVariableMappings();
+			vars.SetVariable("set", "1");
+			vars.SetVariable("empty", "");
+
+			var matched = vars.GetMatchedVars("", "");
+
+			Assert.True(matched.ContainsKey("set"));
+			Assert.False(matched.ContainsKey("empty"));
+		}
+
+		[Fact]
+		public void GetMatchedVars_PadsArrayValues()
+		{
+			var vars = new XmlVariableMappings();
+			vars.SetVariable("colors", "red,green,blue");
+
+			var matched = vars.GetMatchedVars("", "");
+
+			Assert.Equal("red, green, blue", matched["colors"]);
+		}
+
+		[Fact]
+		public void GetMatchedVars_ToMatchFilter_SelectsSubset()
+		{
+			var vars = new XmlVariableMappings();
+			vars.SetVariable("budget.gpu", "8.0");
+			vars.SetVariable("budget.cpu", "16.0");
+			vars.SetVariable("other", "1");
+
+			var matched = vars.GetMatchedVars("budget.", "");
+
+			Assert.Equal(2, matched.Count);
+			Assert.True(matched.ContainsKey("budget.gpu"));
+			Assert.True(matched.ContainsKey("budget.cpu"));
+			Assert.False(matched.ContainsKey("other"));
+		}
+
+		[Fact]
+		public void GetAllVars_ReturnsEverythingSortedAndPadded()
+		{
+			var vars = new XmlVariableMappings();
+			vars.SetVariable("budget", "33.3");
+			vars.SetVariable("colors", "red,green,blue");
+			vars.SetMetadataVariables(CsvTestHelper.CreateMetadata(("platform", "windows")));
+
+			var all = vars.GetAllVars();
+
+			// Includes both non-meta and meta variables...
+			Assert.Equal("33.3", all["budget"]);
+			Assert.Equal("windows", all["meta.platform"]);
+			// ...with array values padded...
+			Assert.Equal("red, green, blue", all["colors"]);
+			// ...and keys sorted.
+			Assert.Equal(all.Keys.OrderBy(k => k, StringComparer.Ordinal), all.Keys);
+		}
+
+		[Fact]
+		public void GetAllVars_IncludesEmptyValues()
+		{
+			// Unlike GetMatchedVars, GetAllVars does not skip empty-valued variables.
+			var vars = new XmlVariableMappings();
+			vars.SetVariable("set", "1");
+			vars.SetVariable("empty", "");
+
+			var all = vars.GetAllVars();
+
+			Assert.Equal("1", all["set"]);
+			Assert.True(all.ContainsKey("empty"));
+			Assert.Equal("", all["empty"]);
 		}
 	}
 }
