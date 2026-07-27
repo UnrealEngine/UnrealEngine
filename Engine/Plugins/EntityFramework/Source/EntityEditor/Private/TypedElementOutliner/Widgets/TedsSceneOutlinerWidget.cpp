@@ -253,7 +253,7 @@ UE::Editor::DataStorage::FQueryDescription FEntityEditorTedsSceneOutlinerWidgetC
 
 	// Add removed entities to the query filter 
 	QueryDescription.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleAny);
-	QueryDescription.ConditionOperators.AddZeroed_GetRef().Type = FPrefabRemovedEntityColumn::StaticStruct();
+	QueryDescription.ConditionOperators.AddZeroed_GetRef().Type = FPrefabRemovedEntityTag::StaticStruct();
 
 	return QueryDescription;
 }
@@ -339,7 +339,7 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::
 	const TConstQueryFunction<bool> HideRemovedEntitiesPredicate = BuildConstQueryFunction<bool>(
 		[](TConstQueryContext<CurrentTableInfo> Context)
 		{
-			return !Context.CurrentTableHasColumns<FPrefabRemovedEntityColumn>();
+			return !Context.CurrentTableHasColumns<FPrefabRemovedEntityTag>();
 		});
 
 	const FName HideRemovedEntitiesFilterName = TEXT("HideRemovedEntitiesFilter");

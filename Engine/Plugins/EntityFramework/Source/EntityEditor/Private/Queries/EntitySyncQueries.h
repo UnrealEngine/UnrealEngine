@@ -30,6 +30,7 @@ private:
 	void SetupQueries_SyncTypeInfoName(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_SyncPrefabOverride(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_SyncParentEntity(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
+	void SetupQueries_SyncArchetype(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_SyncParentComponent(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_SyncUninitializedStatus(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_SyncIDOStatus(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;

@@ -301,7 +301,7 @@ namespace UE::EntityFramework::Editor::Private
 
 		RowHandle GhostRow = DataStorage.AddRow(GhostTable);
 
-		FPrefabRemovedEntityColumn* GhostCol = DataStorage.GetColumn<FPrefabRemovedEntityColumn>(GhostRow);
+		FEntityArchetypeColumn* GhostCol = DataStorage.GetColumn<FEntityArchetypeColumn>(GhostRow);
 		FTypedElementLabelColumn* LabelCol = DataStorage.GetColumn<FTypedElementLabelColumn>(GhostRow);
 		FTypedElementClassTypeInfoColumn* TypeInfoCol = DataStorage.GetColumn<FTypedElementClassTypeInfoColumn>(GhostRow);
 		if (!ensure(GhostCol && LabelCol && TypeInfoCol))
@@ -310,7 +310,7 @@ namespace UE::EntityFramework::Editor::Private
 			return InvalidRowHandle;
 		}
 
-		GhostCol->ArchetypeEntity = Archetype;
+		GhostCol->Archetype = Archetype;
 
 		bool bWasVerseName = false;
 		LabelCol->Label = ::Verse::Names::UEPropToVerseName(GetNameSafe(Archetype), &bWasVerseName);
@@ -418,9 +418,14 @@ namespace UE::EntityFramework::Editor::Private
 		DataStorage.IterateChildren(HierarchyHandle, EntityRow,
 			[&ExistingGhosts, &StaleGhosts](const ICoreProvider& Provider, RowHandle Child) -> bool
 			{
-				if (const FPrefabRemovedEntityColumn* GhostCol = Provider.GetColumn<FPrefabRemovedEntityColumn>(Child))
+				if (!Provider.HasColumns<FPrefabRemovedEntityTag>(Child))
 				{
-					if (verse::entity* Archetype = GhostCol->ArchetypeEntity.Get())
+					return true;
+				}
+
+				if (const FEntityArchetypeColumn* GhostCol = Provider.GetColumn<FEntityArchetypeColumn>(Child))
+				{
+					if (verse::entity* Archetype = GhostCol->Archetype.Get())
 					{
 						ExistingGhosts.Add(Archetype, Child);
 					}
@@ -466,7 +471,7 @@ void UPrefabRemovedItemsFactory::RegisterTables(UE::Editor::DataStorage::ICorePr
 
 	PrefabRemovedComponentsTable = DataStorage.RegisterTable<
 		FPrefabRemovedComponentColumn, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn>(TEXT("PrefabRemovedComponentsTable"));
-	PrefabRemovedEntitiesTable = DataStorage.RegisterTable<FPrefabRemovedEntityColumn, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn>(
+	PrefabRemovedEntitiesTable = DataStorage.RegisterTable<FEntityArchetypeColumn, FPrefabRemovedEntityTag, FTypedElementLabelColumn, FTypedElementClassTypeInfoColumn>(
 		TEXT("PrefabRemovedEntitiesTable"));
 }
 
@@ -641,10 +646,11 @@ void UPrefabRemovedItemsFactory::SetupQueries_RemovedEntityObservers(UE::Editor:
 		Select(
 			TEXT("Add removed-entity ghost row when entity is deleted on prefab instance"),
 			FObserver::OnRemove<FEntityTag>().SetExecutionMode(EExecutionMode::GameThread),
-			[this, &DataStorage](IQueryContext& Context, RowHandle EntityRow, const FTypedElementUObjectColumn& UObjectColumn)
+			[this, &DataStorage](IQueryContext& Context, RowHandle EntityRow, const FEntityArchetypeColumn& ArchetypeCol)
 				{
-					const verse::entity* DestroyedEntity = Cast<verse::entity>(UObjectColumn.Object.Get());
-					verse::entity* Archetype = DestroyedEntity ? Cast<verse::entity>(DestroyedEntity->GetArchetype()) : nullptr;
+					// Read the cached archetype. GetArchetype() on the UObjectColumn is unreliable here: during undo/redo
+					// the object is trashed and Get(/*bEvenIfPendingKill*/).GetArchetype() returns the class CDO, not the instance.
+					verse::entity* Archetype = ArchetypeCol.Archetype.Get();
 					if (!Archetype || IsStaleReloadClass(Archetype->GetClass()))
 					{
 						return;
@@ -727,8 +733,12 @@ void UPrefabRemovedItemsFactory::SetupQueries_RemovedEntityObservers(UE::Editor:
 							DataStorage.IterateChildren(HierarchyHandle, ParentEntityRow,
 								[Archetype, &DataStorage](const ICoreProvider& Provider, RowHandle Child) -> bool
 								{
-									const FPrefabRemovedEntityColumn* GhostCol = Provider.GetColumn<FPrefabRemovedEntityColumn>(Child);
-									if (GhostCol && GhostCol->ArchetypeEntity.Get() == Archetype)
+									if (!Provider.HasColumns<FPrefabRemovedEntityTag>(Child))
+									{
+										return true;
+									}
+									const FEntityArchetypeColumn* GhostCol = Provider.GetColumn<FEntityArchetypeColumn>(Child);
+									if (GhostCol && GhostCol->Archetype.Get() == Archetype)
 									{
 										DataStorage.RemoveRow(Child);
 										return false;
@@ -810,7 +820,7 @@ void UPrefabRemovedItemsFactory::SetupQueries_PrefabInitReconcile(UE::Editor::Da
 					Context.RemoveRow(Row);
 				})
 		.Where()
-			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityColumn>()
+			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
 			.None<FSceneGraphSubobjectComponent>()
 		.Compile());
 }
@@ -846,7 +856,7 @@ void UPrefabRemovedItemsFactory::SetupQueries_PropagateSyncFromWorldTag(UE::Edit
 					DataStorage.IterateChildren(HierarchyHandle, ParentRow,
 						[&GhostRows](const ICoreProvider& Provider, RowHandle Child) -> bool
 						{
-							if (Provider.HasColumns<FPrefabRemovedComponentColumn>(Child) || Provider.HasColumns<FPrefabRemovedEntityColumn>(Child))
+							if (Provider.HasColumns<FPrefabRemovedComponentColumn>(Child) || Provider.HasColumns<FPrefabRemovedEntityTag>(Child))
 							{
 								GhostRows.Add(Child);
 							}
@@ -862,7 +872,7 @@ void UPrefabRemovedItemsFactory::SetupQueries_PropagateSyncFromWorldTag(UE::Edit
 			})
 		.Where()
 			.All<FPrefabColumn, FTypedElementSyncFromWorldTag>()
-			.None<FPrefabRemovedComponentColumn, FPrefabRemovedEntityColumn>() // ignore ghost rows with sync tags since these are artificially added
+			.None<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>() // ignore ghost rows with sync tags since these are artificially added
 		.Compile());
 }
 
@@ -914,7 +924,7 @@ void UPrefabRemovedItemsFactory::SetupQueries_SyncGhostWorldColumn(UE::Editor::D
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		.Where()
 			.All<FTypedElementSyncFromWorldTag>()
-			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityColumn>()
+			.Any<FPrefabRemovedComponentColumn, FPrefabRemovedEntityTag>()
 		.DependsOn()
 			.SubQuery(WorldColumnReadOnlyQuery)
 		.Compile());

@@ -199,7 +199,7 @@ namespace EntityPrefabToolkitLocals
 		}
 
 		// Ghost rows for removed entities/components are gated by their own toggles.
-		if (Storage->HasColumns<FPrefabRemovedEntityColumn>(InRowHandle))
+		if (Storage->HasColumns<FPrefabRemovedEntityTag>(InRowHandle))
 		{
 			return Settings && Settings->bShowRemovedEntitiesInOutliner;
 		}
@@ -1344,7 +1344,7 @@ TArray<UE::Editor::DataStorage::RowHandle> FEntityPrefabToolkit::QuerySelectedRe
 
 	HierarchyViewer->ForEachSelectedRow([this, &Rows](RowHandle Row)
 	{
-		if (DataStorage->HasColumns<FPrefabRemovedEntityColumn>(Row))
+		if (DataStorage->HasColumns<FPrefabRemovedEntityTag>(Row))
 		{
 			Rows.Add(Row);
 		}
@@ -1647,7 +1647,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 		MakeShared<QueryStack::FQueryNode>(*DataStorage, 
 		Select()
 		.Where()
-			.Any<FEntityTag, FEntityComponentTag, FPrefabRemovedEntityColumn, FPrefabRemovedComponentColumn>()
+			.Any<FEntityTag, FEntityComponentTag, FPrefabRemovedEntityTag, FPrefabRemovedComponentColumn>()
 			.None<FHideRowFromUITag>()
 		.Compile());
 
@@ -1926,7 +1926,7 @@ void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataSto
 
 	if (!bSelectionDirty)
 	{
-		// Handle selection for ghost rows (FPrefabRemovedEntityColumn / FPrefabRemovedComponentColumn). These don't back a UObject and
+		// Handle selection for ghost rows (FPrefabRemovedEntityTag / FPrefabRemovedComponentColumn). These don't back a UObject and
 		// shouldn't drive typed-element selection. Leave the selection iff only ghost rows are selected so right-click context menus
 		// stay valid for ghost rows.
 		bool bAnyLiveRow = false;
@@ -1943,7 +1943,7 @@ void FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged(UE::Editor::DataSto
 			{
 				bAnyLiveRow = true;
 			}
-			else if (DataStorage->HasColumns<FPrefabRemovedEntityColumn>(Row) || DataStorage->HasColumns<FPrefabRemovedComponentColumn>(Row))
+			else if (DataStorage->HasColumns<FPrefabRemovedEntityTag>(Row) || DataStorage->HasColumns<FPrefabRemovedComponentColumn>(Row))
 			{
 				bAnyGhostRow = true;
 			}

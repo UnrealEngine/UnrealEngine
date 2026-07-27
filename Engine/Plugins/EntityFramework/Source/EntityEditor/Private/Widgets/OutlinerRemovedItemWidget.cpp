@@ -23,12 +23,12 @@ void UOutlinerRemovedItemWidgetFactory::RegisterWidgetConstructors(UE::Editor::D
 	// Text widget: italic + subdued styling for both removed-entity and removed-component ghost rows types
 	DataStorageUi.RegisterWidgetFactory<FOutlinerRemovedItemTextWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Text").GeneratePurposeID()),
-		TColumn<FTypedElementLabelColumn>() && (TColumn<FPrefabRemovedEntityColumn>() || TColumn<FPrefabRemovedComponentColumn>()));
+		TColumn<FTypedElementLabelColumn>() && (TColumn<FPrefabRemovedEntityTag>() || TColumn<FPrefabRemovedComponentColumn>()));
 
 	// Icon widget: override-removed badge for both removed-entity and removed-component ghost row types
 	DataStorageUi.RegisterWidgetFactory<FOutlinerRemovedItemIconWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", "Icon").GeneratePurposeID()),
-		TColumn<FPrefabRemovedEntityColumn>() || TColumn<FPrefabRemovedComponentColumn>());
+		TColumn<FPrefabRemovedEntityTag>() || TColumn<FPrefabRemovedComponentColumn>());
 }
 
 FOutlinerRemovedItemTextWidgetConstructor::FOutlinerRemovedItemTextWidgetConstructor()

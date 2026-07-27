@@ -104,11 +104,19 @@ struct FPrefabRemovedComponentColumn final : public FEditorDataStorageColumn
 	TWeakObjectPtr<UClass> RemovedComponentClass;
 };
 
-// Column on rows representing an entity defined in a prefab but explicitly removed on the instanced prefab.
+// Tag on rows representing an entity defined in a prefab but explicitly removed on the instanced prefab.
 USTRUCT(meta = (DisplayName = "Prefab Removed Entity"))
-struct FPrefabRemovedEntityColumn final : public FEditorDataStorageColumn
+struct FPrefabRemovedEntityTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+// An entity's archetype (the prefab CDO child it was instantiated from). Useful since GetArchetype() resolves from the object's
+// outer + name, which deletion trashes, so this stored copy is the reliable source during transactions like Undo/Redo.
+USTRUCT(meta = (DisplayName = "Archetype"))
+struct FEntityArchetypeColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	TWeakObjectPtr<verse::entity> ArchetypeEntity;
+	TWeakObjectPtr<verse::entity> Archetype;
 };

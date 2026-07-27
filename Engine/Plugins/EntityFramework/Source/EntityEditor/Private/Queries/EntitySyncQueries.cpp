@@ -360,7 +360,8 @@ void UEntitySyncQueries::RegisterTables(UE::Editor::DataStorage::ICoreProvider& 
 				FLevelColumn,
 				FTypedElementLabelHashColumn,
 				FVisibleInEditorColumn,
-				FTedsActorMobilityColumn
+				FTedsActorMobilityColumn,
+				FEntityArchetypeColumn
 			>{},
 			ALevelEntity::GetEntityDataStorageTableName(),
 			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable("Editor_StandardUObjectTable") });
@@ -384,6 +385,7 @@ void UEntitySyncQueries::RegisterQueries(UE::Editor::DataStorage::ICoreProvider&
 	SetupQueries_SyncTypeInfoName(DataStorage);
 	SetupQueries_SyncPrefabOverride(DataStorage);
 	SetupQueries_SyncParentEntity(DataStorage);
+	SetupQueries_SyncArchetype(DataStorage);
 	SetupQueries_SyncParentComponent(DataStorage);
 	SetupQueries_SyncUninitializedStatus(DataStorage);
 	SetupQueries_SyncIDOStatus(DataStorage);
@@ -907,6 +909,33 @@ void UEntitySyncQueries::SetupQueries_SyncParentEntity(UE::Editor::DataStorage::
 				}
 			})
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.Where()
+			.All<FEntityTag, FTypedElementSyncFromWorldTag>()
+		.Compile());
+}
+
+void UEntitySyncQueries::SetupQueries_SyncArchetype(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	using namespace verse;
+
+	// Cache each entity's archetype. GetArchetype() derives the archetype from the object's outer and name, both of which are
+	// invalidated when the object is trashed. This cached archetype remains available during Undo/Redo transactions that may
+	// otherwise operate on trashed objects
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Sync entity archetype"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Column, FEntityArchetypeColumn& ArchetypeColumn)
+			{
+				const entity* Entity = Cast<entity>(Column.Object);
+				if (entity* Archetype = Entity ? Cast<entity>(Entity->GetArchetype()) : nullptr)
+				{
+					// Only write a resolved archetype
+					ArchetypeColumn.Archetype = Archetype;
+				}
+			})
 		.Where()
 			.All<FEntityTag, FTypedElementSyncFromWorldTag>()
 		.Compile());
