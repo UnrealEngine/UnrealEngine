@@ -2781,6 +2781,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 				}
 				check(CurrentFrame);
 				CurrentStateTree = CurrentFrame->StateTree;
+				check(CurrentStateTree);
 
 				// Global Nodes
 				if (CurrentFrame->bIsGlobalFrame)
@@ -2788,8 +2789,13 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 					// Handle global tree parameters
 					if (NextStateParameterDataHandle.IsValid())
 					{
+						// LinkedAsset states, schema mismatch is caught earlier in SelectStateInternal_LinkedAsset.
+						checkf(NextStateParameterDataStruct == CurrentStateTree->GetDefaultParameters().GetPropertyBagStruct(),
+							TEXT("StateTree '%s' parameter schema mismatch for linked asset '%s'. Recompile the parent StateTree."),
+							*GetFullNameSafe(ParentFrame ? ParentFrame->StateTree : nullptr),
+							*GetFullNameSafe(CurrentStateTree));
+
 						// Point to the parameter block set by linked state.
-						check(NextStateParameterDataStruct == CurrentStateTree->GetDefaultParameters().GetPropertyBagStruct());
 						NextStateParameterDataHandle = FStateTreeDataHandle::Invalid; // Mark as used.
 
 						check(ParentFrame);
@@ -7623,8 +7629,20 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			}
 			else
 			{
-				// Create from template in the asset.
 				const FConstStructView DefaultStateParamsInstanceData = NextFrame->StateTree->DefaultInstanceData.GetStruct(NextState.ParameterTemplateIndex.Get());
+				const FCompactStateTreeParameters& DefaultCompactStateParams = DefaultStateParamsInstanceData.Get<FCompactStateTreeParameters>();
+				if (NextLinkedStateAsset != nullptr
+					&& NextLinkedStateAsset->GetDefaultParameters().GetPropertyBagStruct() != DefaultCompactStateParams.GetValue().GetScriptStruct())
+				{
+					STATETREE_LOG(Error, TEXT("%hs: StateTree '%s' parameter schema mismatch for linked asset '%s'. Recompile the parent StateTree."),
+						__FUNCTION__,
+						*GetFullNameSafe(NextStateTree),
+						*GetFullNameSafe(NextLinkedStateAsset)
+					);
+					return false;
+				}
+
+				// Create from template in the asset.
 				FStateTreeDataView TempStateParametersView = AddTemporaryInstance(*NextFrame, FStateTreeIndex16::Invalid, NextState.ParameterDataHandle, DefaultStateParamsInstanceData);
 				check(TempStateParametersView.IsValid());
 				FCompactStateTreeParameters& StateParams = TempStateParametersView.GetMutable<FCompactStateTreeParameters>();
