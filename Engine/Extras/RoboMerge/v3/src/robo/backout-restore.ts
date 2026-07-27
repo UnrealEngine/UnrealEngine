@@ -14,7 +14,7 @@
 
 import { PerforceContext, IntegratedRecord, DescribeResult, isExecP4Error } from '../common/perforce'
 import { ContextualLogger, sanitizeError } from '../common/logger'
-import { PendingChange, Failure } from './branch-interfaces'
+import { PendingChange } from './branch-interfaces'
 import { recordBackoutRestoreDecision } from './backout-restore-log'
 
 export type BackoutFileClassification =
@@ -879,61 +879,6 @@ function arePostStompEditsAllowed(
 	return true
 }
 
-// Returns depot paths in a pending CL that would land as a brand-new file on the
-// target (add/branch/move/add with no prior history). When X_orig was skipped
-// (not stomped) on B, a later backout can re-introduce the file as a fresh add,
-// reversing the user's choice to keep it out -- and stream topology can map the
-// same p4 state to opposite intents, so the caller blocks for human review.
-// Only add/branch/move/add are in scope; edits/integrates have prior history.
-export async function findBrandNewAddsInBackoutCl(
-	p4Target: PerforceContext,
-	workspace: string,
-	pendingCl: number,
-	logger: ContextualLogger,
-): Promise<string[]> {
-	const NEW_FILE_ACTIONS = new Set(['add', 'branch', 'move/add'])
-	let opened: any[]
-	try {
-		opened = await p4Target.opened(workspace, pendingCl) as any[]
-	}
-	catch (err) {
-		logger.warn(sanitizeError(`findBrandNewAddsInBackoutCl: p4 opened failed on CL ${pendingCl}: ${err}`))
-		return []
-	}
-
-	const candidates = (opened || []).filter(r => r && NEW_FILE_ACTIONS.has(String(r.action || '')))
-	if (candidates.length === 0) {
-		return []
-	}
-
-	const brandNew: string[] = []
-	for (const rec of candidates) {
-		const depotFile = String(rec.depotFile || '')
-		if (!depotFile) continue
-
-		// `p4 filelog` lists only submitted revisions, so the test is just: does
-		// the path have any submitted history? Any record -> seen before (even if
-		// deleted), the analyzer can reason about it. None / "no such file(s)" ->
-		// never existed on B, only appearing because X_orig was skipped here; flag
-		// it. Fail closed (treat as brand-new) on any other error so we block.
-		let hasHistory = false
-		try {
-			const revs = await p4Target.filelog(null, depotFile, '1', '#head', false) as any[]
-			hasHistory = Array.isArray(revs) && revs.length > 0
-		}
-		catch (err) {
-			hasHistory = false
-			logger.info(sanitizeError(`findBrandNewAddsInBackoutCl: no submitted history for ${depotFile} ` +
-				`(${String(err).split('\n')[0]}); treating as brand-new`))
-		}
-
-		if (!hasHistory) {
-			brandNew.push(depotFile)
-		}
-	}
-	return brandNew
-}
-
 // Everything the restore writer needs from the edge. p4Source is where A lives
 // (the backout's source), p4Target is where B lives (same as p4Source on the
 // common same-server path; the cross-server target context otherwise). enabled
@@ -959,7 +904,6 @@ export interface BackoutRestoreParams {
 export type BackoutRestoreOutcome =
 	| { outcome: 'proceed' }
 	| { outcome: 'restored', restored: BackoutFileEntry[] }
-	| { outcome: 'blocked', failure: Failure, shortMessage: string }
 	| { outcome: 'failed', error: Error }
 	| { outcome: 'redundant' }
 
@@ -997,14 +941,18 @@ async function probeDepotHead(
 
 // Read-only classification of whether a [Backout] CL needs the stomp-restore
 // treatment on this edge's target stream. Decides one of:
-//   'proceed'    -- not a backout / disabled / no stomp signature; nothing to do.
-//   'blocked'    -- restore can't be auto-applied; Failure describes it for a human.
+//   'proceed'    -- not a backout / disabled / no stomp signature / nothing to
+//                   restore; let the plain backout merge run as if this feature
+//                   were off.
 //   'candidates' -- at least one file is a clean restore candidate.
 //   'failed'     -- the analyzer itself threw.
-// All-or-nothing: any single blocked/ambiguous file collapses the whole CL to 'blocked'.
+// Best-effort and never blocks: we restore every clean candidate and let any file
+// we can't safely restore flow through as the plain backout integration. A genuine
+// content divergence still surfaces later as an ordinary merge conflict from the
+// integrate itself -- we never fabricate a "needs a human" stomp-restore blockage.
 export async function classifyBackoutRestore(
 	params: BackoutRestoreParams
-): Promise<{ outcome: 'proceed' } | { outcome: 'blocked', failure: Failure, shortMessage: string } | { outcome: 'candidates', candidates: BackoutFileEntry[] } | { outcome: 'failed', error: Error }> {
+): Promise<{ outcome: 'proceed' } | { outcome: 'candidates', candidates: BackoutFileEntry[] } | { outcome: 'failed', error: Error }> {
 	const { pending, p4Source, p4Target, srcRoot, tgtRoot, tgtName, enabled, maxFiles, logger, knownStreamRoots } = params
 	const info = pending.change
 
@@ -1023,39 +971,6 @@ export async function classifyBackoutRestore(
 	}
 
 	logger.info(`Backout restore: analyzing pending CL ${pending.newCl} (backout of ${xOrig}) on ${tgtName}`)
-
-	// Skip-then-backout guard: a backout that would add a brand-new file to B
-	// means X_orig was skipped here, not stomped -- block rather than reverse the
-	// user's choice to keep it out. See findBrandNewAddsInBackoutCl.
-	try {
-		const brandNew = await findBrandNewAddsInBackoutCl(p4Target, workspace, pending.newCl, logger)
-		if (brandNew.length > 0) {
-			const fileList = brandNew.map(f => `  ${f}`).join('\n')
-			const description = `Backout of CL ${xOrig} would add ${brandNew.length} brand-new file(s) to ${tgtName}; blocked for human review`
-			const details =
-				`The original change was most likely skipped (not stomped) on this branch, so the user previously chose ` +
-				`to keep these files out. Restoring them via the backout integration would reverse that decision and ` +
-				`could be the opposite of what's wanted -- depending on stream topology, the file may belong on this ` +
-				`branch or not. Robomerge cannot infer the intent safely, so the backout is blocked for human review.\n\n` +
-				`Affected files:\n${fileList}`
-			const failure: Failure = {
-				kind: 'Stomp backout restore needed',
-				description,
-				details,
-				additionalInfo: {
-					xOrig,
-					xBack,
-					brandNewFiles: brandNew,
-				},
-			}
-			const shortMessage = `Backout of CL ${xOrig} to ${tgtName} would add ${brandNew.length} brand-new file(s); needs human review`
-			return { outcome: 'blocked', failure, shortMessage }
-		}
-	}
-	catch (err) {
-		logger.printException(err, `Backout restore: brand-new file check failed on CL ${pending.newCl}`)
-		return { outcome: 'failed', error: err instanceof Error ? err : new Error(String(err)) }
-	}
 
 	try {
 		const analysis = await analyzeBackout({
@@ -1111,72 +1026,22 @@ export async function classifyBackoutRestore(
 		}
 
 		const candidates = analysis.entries.filter(e => e.classification === 'restore-candidate')
-		const blocked = analysis.entries.filter(e => e.classification === 'restore-blocked-by-edits')
-		const ambiguous = analysis.entries.filter(e =>
-			e.classification === 'no-digest' || e.classification === 'no-pre-rev')
-
-		if (candidates.length === 0 && blocked.length === 0) {
-			if (ambiguous.length > 0) {
-				logger.info(`Backout restore: ${ambiguous.length} file(s) could not be classified (no digest / no pre-rev); no candidates so proceeding`)
-			}
-			else {
-				logger.info(`Backout restore: no stomp signature on any file; nothing to do`)
-			}
+		if (candidates.length === 0) {
+			// Nothing we can cleanly restore (no stomp signature, or only files we
+			// can't safely rewrite). Let the plain backout merge run untouched, as if
+			// this feature were off.
+			logger.info(`Backout restore: no clean restore candidates on ${tgtName}; letting the plain backout merge proceed`)
 			return { outcome: 'proceed' }
 		}
 
-		// If we found at least one real stomp candidate but some other files in
-		// the same CL are unclassifiable, don't quietly half-restore -- block
-		// the whole CL so a human can untangle which files should be restored
-		// and which should not.
-		if (candidates.length > 0 && ambiguous.length > 0) {
-			ambiguous.forEach(e => {
-				if (!e.reasonCategory) {
-					e.reasonCategory = e.classification === 'no-digest' ? 'no-digest' : 'unanalyzable'
-				}
-				e.classification = 'restore-blocked-by-edits'
-				e.reason = e.reason || 'file could not be classified alongside a real restore candidate'
-				blocked.push(e)
-			})
-		}
-
-		if (blocked.length > 0) {
-			const fileList = blocked.map(e =>
-				`${e.depotFileTarget} (was ${e.vBpreRev != null ? '#' + e.vBpreRev : 'unknown'}): ${e.reason || 'edits detected'}`).join('\n')
-			// Word the summary from the reason categories actually present, so a block
-			// that is really "couldn't locate the original's integration" is not
-			// reported as "edited since the stomp" (which misleads the human resolver).
-			const editedN = blocked.filter(e => e.reasonCategory === 'edited').length
-			const unanalyzableN = blocked.filter(e => e.reasonCategory === 'unanalyzable').length
-			const noDigestN = blocked.filter(e => e.reasonCategory === 'no-digest').length
-			const clauses: string[] = []
-			if (editedN) clauses.push(`${editedN} file(s) were edited since the stomp`)
-			if (unanalyzableN) clauses.push(`${unanalyzableN} file(s) where robomerge could not locate the original's integration to ${tgtName}`)
-			if (noDigestN) clauses.push(`${noDigestN} file(s) with an unreadable digest`)
-			if (clauses.length === 0) clauses.push(`${blocked.length} file(s) cannot be auto-restored`)
-			const summary = clauses.join('; ')
-			const description = `Backout of CL ${xOrig} on ${tgtName}: ${summary}; cannot auto-restore`
-			const details =
-				`Cannot auto-restore pre-stomp content for ${blocked.length} file(s) on backout of CL ${xOrig} to ${tgtName}: ${summary}.\n` +
-				`Resolve the backout manually for these files.\n\n` +
-				`Affected files:\n${fileList}`
-			const failure: Failure = {
-				kind: 'Stomp backout restore needed',
-				description,
-				details,
-				additionalInfo: {
-					xOrig,
-					xBack,
-					blockedFiles: blocked.map(e => ({
-						depotFile: e.depotFileTarget,
-						preStompRev: e.vBpreRev,
-						reason: e.reason,
-						reasonCategory: e.reasonCategory,
-					})),
-				},
-			}
-			const shortMessage = `Backout of CL ${xOrig} to ${tgtName} needs manual stomp restore on ${blocked.length} file(s)`
-			return { outcome: 'blocked', failure, shortMessage }
+		// Best-effort partial restore: rewrite the clean candidates and let every
+		// other file (edited-since-stomp, type change, rename, unanalyzable,
+		// no-digest, or a plain non-stomped file) flow through as the plain backout.
+		// We never block for a human -- a real divergence on an un-restored file
+		// surfaces later as an ordinary merge conflict from the integrate itself.
+		const notRestorable = analysis.entries.length - candidates.length
+		if (notRestorable > 0) {
+			logger.info(`Backout restore: restoring ${candidates.length} file(s) on ${tgtName}; leaving ${notRestorable} other file(s) to the plain backout merge`)
 		}
 
 		return { outcome: 'candidates', candidates }
@@ -1194,21 +1059,20 @@ export async function classifyBackoutRestore(
 // 'redundant' (already restored on a prior pass -- caller skips as nothing-to-do
 // rather than re-applying the backed-out content).
 // Entry point. Thin wrapper over the implementation that records each
-// meaningful decision (restored / blocked / failed / redundant) into the admin
-// panel's decision log. The common 'proceed' outcome -- the feature looked and
-// did nothing -- is noise and is not recorded.
+// meaningful decision (restored / failed / redundant) into the admin panel's
+// decision log. The common 'proceed' outcome -- the feature looked and did
+// nothing -- is noise and is not recorded.
 export async function applyBackoutStompRestore(params: BackoutRestoreParams): Promise<BackoutRestoreOutcome> {
 	const outcome = await applyBackoutStompRestoreImpl(params)
 
-	if (outcome.outcome === 'blocked' || outcome.outcome === 'failed' || outcome.outcome === 'redundant') {
+	if (outcome.outcome === 'failed' || outcome.outcome === 'redundant') {
 		recordBackoutRestoreDecision({
 			target: params.tgtName,
 			sourceCl: params.pending.change.cl,
 			newCl: 0,   // nothing submitted on these paths
 			outcome: outcome.outcome,
 			fileCount: 0,
-			detail: outcome.outcome === 'blocked' ? outcome.shortMessage
-				: outcome.outcome === 'failed' ? String(outcome.error.message || outcome.error)
+			detail: outcome.outcome === 'failed' ? String(outcome.error.message || outcome.error)
 				: undefined,
 			swarmURL: params.p4Source.swarmURL,
 		})
