@@ -33,6 +33,11 @@ namespace UE::StateTree::Debug
 	constexpr int32 IndentSize = 2;
 };
 
+namespace UE::StateTree::ExecutionContext
+{
+	bool MarkDelegateAsBroadcasted(FStateTreeInstanceStorage& Storage, TNotNull<const UStateTree*> StateTree, FStateTreeDelegateDispatcher Dispatcher);
+} //namespace UE::StateTree::ExecutionContext
+
 namespace UE::StateTree::ExecutionContext::Private
 {
 	bool bCopyBoundPropertiesOnNonTickedTask = false;
@@ -292,35 +297,124 @@ namespace UE::StateTree::ExecutionContext::Private
 
 		return SelectStartState;
 	}
+
+	enum class EFinishTaskResult
+	{
+		NeedsCompletedStateTick,
+		NeedsDelegateTick,
+	};
+
+	TOptional<EFinishTaskResult> FinishTask(FStateTreeInstanceStorage& Storage, FStateTreeExecutionFrame& Frame, const FCompactStateTreeState* State, const int32 TaskIndex, EStateTreeFinishTaskType FinishType)
+	{
+		using namespace UE::StateTree;
+		using namespace UE::StateTree::ExecutionContext;
+
+		TOptional<EFinishTaskResult> Result;
+
+		FStateTreeExecutionState& Exec = Storage.GetMutableExecutionState();
+		const UE::StateTree::ETaskCompletionStatus TaskStatus = UE::StateTree::ExecutionContext::CastToTaskStatus(FinishType);
+		const FStateTreeTaskBase* TaskNode = Frame.StateTree->GetNode(TaskIndex).GetPtr<const FStateTreeTaskBase>();
+		check(TaskNode);
+
+		const int32 GlobalTaskBegin = Frame.StateTree->GetGlobalTasksBegin();
+		const int32 GlobalTaskEnd = GlobalTaskBegin + Frame.StateTree->GetGlobalTasksNum();
+		const bool bIsGlobalTask = TaskIndex >= GlobalTaskBegin && TaskIndex < GlobalTaskEnd;
+
+		FTasksCompletionStatus::FSetStatusResult StatusResult;
+
+		if (State == nullptr)
+		{
+			check(Frame.bIsGlobalFrame && bIsGlobalTask);
+
+			const int32 FrameTaskIndex = TaskIndex - GlobalTaskBegin;
+			FTasksCompletionStatus GlobalTasksStatus = Frame.ActiveTasksStatus.GetStatus(Frame.StateTree);
+			StatusResult = GlobalTasksStatus.SetTaskStatusWithPriority(FrameTaskIndex, TaskStatus);
+			if (GlobalTasksStatus.IsCompleted())
+			{
+				Exec.bHasPendingCompletedState = true;
+				Result = EFinishTaskResult::NeedsCompletedStateTick;
+			}
+		}
+		else
+		{
+			check(!bIsGlobalTask);
+
+			const int32 StateTaskBegin = State->TasksBegin;
+			const int32 StateTaskEnd = State->TasksBegin + State->TasksNum;
+			check(TaskIndex >= StateTaskBegin && TaskIndex < StateTaskEnd);
+
+			const int32 StateTaskIndex = TaskIndex - StateTaskBegin;
+			FTasksCompletionStatus StateTasksStatus = Frame.ActiveTasksStatus.GetStatus(*State);
+			StatusResult = StateTasksStatus.SetTaskStatusWithPriority(StateTaskIndex, TaskStatus);
+			if (StateTasksStatus.IsCompleted())
+			{
+				Exec.bHasPendingCompletedState = true;
+				Result = EFinishTaskResult::NeedsCompletedStateTick;
+			}
+		}
+
+		if (StatusResult.bChanged
+			&& TaskNode->bHasTaskCompletionDelegateDispatcher)
+		{
+			const FTaskCompletionDelegateDispatcherContainer Dispatchers = GetTaskCompletionDispatcher(Frame.StateTree, TaskIndex, StatusResult.CurrentStatus);
+			for (const FStateTreeDelegateDispatcher& Dispatcher : Dispatchers)
+			{
+				Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, Exec);
+				if (MarkDelegateAsBroadcasted(Storage, Frame.StateTree, Dispatcher))
+				{
+					// Only override the result if not set.
+					//The result value is used for logging and debugging.
+					if (!Result.IsSet())
+					{
+						Result = EFinishTaskResult::NeedsDelegateTick;
+					}
+				}
+			}
+		}
+
+		return Result;
+	}
 } // namespace UE::StateTree::ExecutionContext::Private
 
 namespace UE::StateTree::ExecutionContext
 {
+	// DEPRECATED
 	bool MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeInstanceStorage& Storage)
 	{
-		const UStateTree* StateTree = CurrentFrame.StateTree;
-		check(StateTree);
+		return false;
+	}
 
-		for (FStateTreeStateHandle ActiveState : CurrentFrame.ActiveStates)
+	bool MarkDelegateAsBroadcasted(FStateTreeInstanceStorage& Storage, TNotNull<const UStateTree*> StateTree, FStateTreeDelegateDispatcher Dispatcher)
+	{
+		const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+		for (const FStateTreeExecutionFrame& Frame : Exec.ActiveFrames)
 		{
-			const FCompactStateTreeState* State = StateTree->GetStateFromHandle(ActiveState);
-			check(State);
-
-			if (!State->bHasDelegateTriggerTransitions)
+			if (Frame.StateTree != StateTree)
 			{
 				continue;
 			}
 
-			const int32 TransitionEnd = State->TransitionsBegin + State->TransitionsNum;
-			for (int32 TransitionIndex = State->TransitionsBegin; TransitionIndex < TransitionEnd; ++TransitionIndex)
+			for (const FStateTreeStateHandle ActiveState : Frame.ActiveStates)
 			{
-				const FCompactStateTransition* Transition = StateTree->GetTransitionFromIndex(FStateTreeIndex16(TransitionIndex));
-				check(Transition);
-				if (Transition->RequiredDelegateDispatcher == Dispatcher)
+				const FCompactStateTreeState* State = Frame.StateTree->GetStateFromHandle(ActiveState);
+				check(State);
+
+				if (!State->bHasDelegateTriggerTransitions)
 				{
-					ensureMsgf(EnumHasAnyFlags(Transition->Trigger, EStateTreeTransitionTrigger::OnDelegate), TEXT("The transition should have both (a valid dispatcher and the OnDelegate flag) or none."));
-					Storage.MarkDelegateAsBroadcasted(Dispatcher);
-					return true;
+					continue;
+				}
+
+				const int32 TransitionEnd = State->TransitionsBegin + State->TransitionsNum;
+				for (int32 TransitionIndex = State->TransitionsBegin; TransitionIndex < TransitionEnd; ++TransitionIndex)
+				{
+					const FCompactStateTransition* Transition = Frame.StateTree->GetTransitionFromIndex(FStateTreeIndex16(TransitionIndex));
+					check(Transition);
+					if (Transition->RequiredDelegateDispatcher == Dispatcher)
+					{
+						ensureMsgf(EnumHasAnyFlags(Transition->Trigger, EStateTreeTransitionTrigger::OnDelegate), TEXT("The transition should have both (a valid dispatcher and the OnDelegate flag) or none."));
+						Storage.MarkDelegateAsBroadcasted(Dispatcher);
+						return true;
+					}
 				}
 			}
 		}
@@ -342,18 +436,18 @@ namespace UE::StateTree::ExecutionContext
 		return PriorityMatrix[(uint8)A] > PriorityMatrix[(uint8)B] ? A : B;
 	}
 
-	UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeFinishTaskType FinishTask)
+	UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeFinishTaskType FinishType)
 	{
 		static_assert(Private::NumEStateTreeFinishTaskType() == 2, "The number of entries in EStateTreeFinishTaskType changed. Update CastToTaskStatus.");
 
-		return FinishTask == EStateTreeFinishTaskType::Succeeded ? UE::StateTree::ETaskCompletionStatus::Succeeded : UE::StateTree::ETaskCompletionStatus::Failed;
+		return FinishType == EStateTreeFinishTaskType::Succeeded ? UE::StateTree::ETaskCompletionStatus::Succeeded : UE::StateTree::ETaskCompletionStatus::Failed;
 	}
 
-	EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishTask)
+	EStateTreeRunStatus CastToRunStatus(EStateTreeFinishTaskType FinishType)
 	{
 		static_assert(Private::NumEStateTreeFinishTaskType() == 2, "The number of entries in EStateTreeFinishTaskType changed. Update CastToRunStatus.");
 
-		return FinishTask == EStateTreeFinishTaskType::Succeeded ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
+		return FinishType == EStateTreeFinishTaskType::Succeeded ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Failed;
 	}
 
 	UE::StateTree::ETaskCompletionStatus CastToTaskStatus(EStateTreeRunStatus InStatus)
@@ -983,6 +1077,122 @@ void FStateTreeMinimalExecutionContext::RemoveScheduledTickRequest(UE::StateTree
 	{
 		ScheduleNextTick(UE::StateTree::ETickReason::ScheduledTickRequest);
 	}
+}
+
+void FStateTreeMinimalExecutionContext::BroadcastDelegate(TNotNull<const UStateTree*> StateTree, const FStateTreeDelegateDispatcher& Dispatcher)
+{
+	using namespace UE::StateTree::ExecutionContext;
+
+	if (!Dispatcher.IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: Dispatcher is not valid."), __FUNCTION__);
+		return;
+	}
+
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return;
+	}
+
+	STATETREE_LOG(Verbose, TEXT("%hs: Broadcasting delegate in '%s'"), __FUNCTION__, *GetFullNameSafe(StateTree));
+
+	FStateTreeExecutionState& Exec = Storage.GetMutableExecutionState();
+
+	Exec.DelegateActiveListeners.BroadcastDelegate(Dispatcher, Exec);
+	if (MarkDelegateAsBroadcasted(Storage, StateTree, Dispatcher))
+	{
+		ScheduleNextTick(UE::StateTree::ETickReason::Delegate);
+	}
+}
+
+bool FStateTreeMinimalExecutionContext::FinishTask(TNotNull<const UStateTree*> InStateTree, FStateTreeIndex16 TaskIndex, EStateTreeFinishTaskType FinishType)
+{
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::ExecutionContext::Private;
+
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return false;
+	}
+
+	if (Storage.GetExecutionState().TreeRunStatus != EStateTreeRunStatus::Running)
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: Tree is not running, skipping task finish in '%s'"),
+			__FUNCTION__, *GetFullNameSafe(InStateTree));
+		return false;
+	}
+
+	const int32 NodeIndex = TaskIndex.AsInt32();
+	const FStateTreeTaskBase* TaskNode = InStateTree->GetNode(NodeIndex).GetPtr<const FStateTreeTaskBase>();
+	if (TaskNode == nullptr)
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: No task node found at index %d in '%s'"),
+			__FUNCTION__, NodeIndex, *GetFullNameSafe(InStateTree));
+		return false;
+	}
+
+	FStateTreeExecutionState& Exec = Storage.GetMutableExecutionState();
+
+	const int32 GlobalTaskBegin = InStateTree->GetGlobalTasksBegin();
+	const int32 GlobalTaskEnd = GlobalTaskBegin + InStateTree->GetGlobalTasksNum();
+	const bool bIsGlobalTask = NodeIndex >= GlobalTaskBegin && NodeIndex < GlobalTaskEnd;
+
+	TOptional<EFinishTaskResult> FinishTaskResult;
+	for (FStateTreeExecutionFrame& Frame : Exec.ActiveFrames)
+	{
+		if (Frame.StateTree == InStateTree)
+		{
+			if (Frame.bIsGlobalFrame && bIsGlobalTask)
+			{
+				STATETREE_LOG(Verbose, TEXT("%hs: Finishing task '%s' in '%s'"),
+					__FUNCTION__, *TaskNode->Name.ToString(), *GetFullNameSafe(InStateTree));
+				FinishTaskResult = ::UE::StateTree::ExecutionContext::Private::FinishTask(Storage, Frame, nullptr, NodeIndex, FinishType);
+				break;
+			}
+			else if (!bIsGlobalTask)
+			{
+				bool bBreak = false;
+				for (const FStateTreeStateHandle ActiveState : Frame.ActiveStates)
+				{
+					const FCompactStateTreeState* State = InStateTree->GetStateFromHandle(ActiveState);
+					check(State != nullptr);
+
+					const int32 StateTaskBegin = State->TasksBegin;
+					const int32 StateTaskEnd = State->TasksBegin + State->TasksNum;
+					if (NodeIndex >= StateTaskBegin && NodeIndex < StateTaskEnd)
+					{
+						STATETREE_LOG(Verbose, TEXT("%hs: Finishing task '%s' in '%s'"),
+							__FUNCTION__, *TaskNode->Name.ToString(), *GetFullNameSafe(InStateTree));
+						FinishTaskResult = ::UE::StateTree::ExecutionContext::Private::FinishTask(Storage, Frame, State, NodeIndex, FinishType);
+						bBreak = true;
+						break;
+					}
+				}
+
+				if (bBreak)
+				{
+					break;
+				}
+			}
+		}
+	}
+
+	if (FinishTaskResult.IsSet())
+	{
+		const ETickReason TickReason = FinishTaskResult.GetValue() == EFinishTaskResult::NeedsCompletedStateTick ? ETickReason::CompletedState : ETickReason::Delegate;
+		ScheduleNextTick(TickReason);
+	}
+	else
+	{
+		STATETREE_LOG(Verbose, TEXT("%hs: Task '%s' not found in any active frame of '%s'"),
+			__FUNCTION__, *TaskNode->Name.ToString(), *GetFullNameSafe(InStateTree));
+	}
+
+	return FinishTaskResult.IsSet();
 }
 
 void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin)
@@ -2120,13 +2330,10 @@ void FStateTreeExecutionContext::BeginApplyTransition(const FStateTreeTransition
 	}
 }
 
+// Intentionally hides FStateTreeMinimalExecutionContext::BroadcastDelegate(StateTree, Dispatcher)
+// to resolve the StateTree from the currently processed frame instead of requiring it explicitly.
 void FStateTreeExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispatcher& Dispatcher)
 {
-	if (!Dispatcher.IsValid())
-	{
-		return;
-	}
-
 	if (!IsValid())
 	{
 		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
@@ -2137,11 +2344,7 @@ void FStateTreeExecutionContext::BroadcastDelegate(const FStateTreeDelegateDispa
 	const FStateTreeExecutionFrame* CurrentFrame = GetCurrentlyProcessedFrame();
 	check(CurrentFrame);
 
-	GetExecState().DelegateActiveListeners.BroadcastDelegate(Dispatcher, GetExecState());
-	if (UE::StateTree::ExecutionContext::MarkDelegateAsBroadcasted(Dispatcher, *CurrentFrame, GetMutableInstanceData()->GetMutableStorage()))
-	{
-		ScheduleNextTick(UE::StateTree::ETickReason::Delegate);
-	}
+	FStateTreeMinimalExecutionContext::BroadcastDelegate(CurrentFrame->StateTree, Dispatcher);
 }
 
 namespace UE::StateTree::ExecutionContext
@@ -2177,7 +2380,7 @@ namespace UE::StateTree::ExecutionContext
 
 		return Result;
 	}
-}
+} //namespace UE::StateTree::ExecutionContext
 
 void FStateTreeExecutionContext::BroadcastTaskCompletionDispatchers(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus)
 {
@@ -2323,9 +2526,12 @@ void FStateTreeExecutionContext::RequestTransition(FStateTreeStateHandle InTarge
 	RequestTransition(FStateTreeTransitionRequest(InTargetState, InPriority, InFallback));
 }
 
-void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, EStateTreeFinishTaskType FinishType)
+// Intentionally hides FStateTreeMinimalExecutionContext::FinishTask(StateTree, TaskIndex, FinishType)
+// to resolve the StateTree and task index from the currently processed frame instead of requiring them explicitly.
+void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, const EStateTreeFinishTaskType FinishType)
 {
 	using namespace UE::StateTree;
+	using namespace UE::StateTree::ExecutionContext::Private;
 
 	if (!IsValid())
 	{
@@ -2334,7 +2540,7 @@ void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, ESta
 		return;
 	}
 
-	// Like GetInstanceData, only accept task if we are currently processing.
+	// Like FinishTask, only accept task if we are currently processing.
 	if (!ensure(CurrentNode == &Task))
 	{
 		return;
@@ -2343,45 +2549,36 @@ void FStateTreeExecutionContext::FinishTask(const FStateTreeTaskBase& Task, ESta
 	check(CurrentNodeIndex >= 0);
 
 	FStateTreeExecutionState& Exec = GetExecState();
-
 	const UStateTree* CurrentStateTree = CurrentlyProcessedFrame->StateTree;
-	const ETaskCompletionStatus TaskStatus = ExecutionContext::CastToTaskStatus(FinishType);
+	check(CurrentStateTree);
 
+	const bool bIsGlobalTask = !CurrentlyProcessedState.IsValid();
+	const FCompactStateTreeState* State = nullptr;
+
+	// Validate the node with checks.
 	if (CurrentlyProcessedState.IsValid())
 	{
 		check(CurrentStateTree->States.IsValidIndex(CurrentlyProcessedState.Index));
-		const FCompactStateTreeState& State = CurrentStateTree->States[CurrentlyProcessedState.Index];
+		State = &CurrentStateTree->States[CurrentlyProcessedState.Index];
+		check(State);
 
 		const int32 ActiveStateIndex = CurrentlyProcessedFrame->ActiveStates.IndexOfReverse(CurrentlyProcessedState);
 		check(ActiveStateIndex != INDEX_NONE);
-
-		const int32 StateTaskIndex = CurrentNodeIndex - State.TasksBegin;
-		check(StateTaskIndex >= 0);
-
-		FTasksCompletionStatus StateTasksStatus = const_cast<FStateTreeExecutionFrame*>(CurrentlyProcessedFrame)->ActiveTasksStatus.GetStatus(State);
-		const FTasksCompletionStatus::FSetStatusResult StateStatusResult = StateTasksStatus.SetTaskStatusWithPriority(StateTaskIndex, TaskStatus);
-		Exec.bHasPendingCompletedState = Exec.bHasPendingCompletedState || StateTasksStatus.IsCompleted();
-
-		// Broadcast task completion dispatcher only if status actually changed
-		if (StateStatusResult.bChanged && Task.bHasTaskCompletionDelegateDispatcher)
-		{
-			BroadcastTaskCompletionDispatchers(CurrentStateTree, CurrentNodeIndex, StateStatusResult.CurrentStatus);
-		}
+		const int32 StateTaskEnd = State->TasksBegin + State->TasksNum;
+		check(CurrentNodeIndex >= State->TasksBegin && CurrentNodeIndex < StateTaskEnd);
 	}
 	else
 	{
 		// global frame
-		const int32 FrameTaskIndex = CurrentNodeIndex - CurrentStateTree->GlobalTasksBegin;
-		check(FrameTaskIndex >= 0);
-		FTasksCompletionStatus GlobalTasksStatus = const_cast<FStateTreeExecutionFrame*>(CurrentlyProcessedFrame)->ActiveTasksStatus.GetStatus(CurrentStateTree);
-		FTasksCompletionStatus::FSetStatusResult GlobalStatusResult = GlobalTasksStatus.SetTaskStatusWithPriority(FrameTaskIndex, TaskStatus);
-		Exec.bHasPendingCompletedState = Exec.bHasPendingCompletedState || GlobalTasksStatus.IsCompleted();
+		const int32 GlobalTaskEnd = CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum;
+		check(CurrentNodeIndex >= CurrentStateTree->GlobalTasksBegin && CurrentNodeIndex < GlobalTaskEnd);
+	}
 
-		// Broadcast task completion dispatcher only if status actually changed
-		if (GlobalStatusResult.bChanged && Task.bHasTaskCompletionDelegateDispatcher)
-		{
-			BroadcastTaskCompletionDispatchers(CurrentStateTree, CurrentNodeIndex, GlobalStatusResult.CurrentStatus);
-		}
+	const TOptional<EFinishTaskResult> FinishTaskResult = ::UE::StateTree::ExecutionContext::Private::FinishTask(Storage, const_cast<FStateTreeExecutionFrame&>(*CurrentlyProcessedFrame), State, CurrentNodeIndex, FinishType);
+	if (FinishTaskResult.IsSet())
+	{
+		const ETickReason TickReason = FinishTaskResult.GetValue() == EFinishTaskResult::NeedsCompletedStateTick ? ETickReason::CompletedState : ETickReason::Delegate;
+		ScheduleNextTick(TickReason);
 	}
 }
 
@@ -4671,7 +4868,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 			if (!TaskDataView.IsValid())
 			{
 				TaskDataView = AddTemporaryInstance(CurrentFrame, FStateTreeIndex16(AssetTaskIndex), Task.InstanceDataHandle, CurrentFrame.StateTree->DefaultInstanceData.GetStruct(Task.InstanceTemplateIndex.Get()));
-				check(TaskDataView.IsValid())
+				check(TaskDataView.IsValid());
 			}
 		}
 
