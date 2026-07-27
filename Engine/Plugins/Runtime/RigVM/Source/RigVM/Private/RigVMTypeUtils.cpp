@@ -797,6 +797,10 @@ void FRigVMPluginsPrefixCache::Refresh()
 	TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
 	for (const TSharedRef<IPlugin>& Plugin : Plugins)
 	{
+		if (!IsEnabledPlugin(Plugin.Get()))
+		{
+			continue;
+		}
 		const TArray<FString> Prefixes = RigVMTypeUtils::GetPluginModulePrefixes(Plugin.Get());
 		for (const FString& Prefix : Prefixes)
 		{
@@ -824,6 +828,11 @@ FRigVMPluginsPrefixCache::~FRigVMPluginsPrefixCache()
 
 void FRigVMPluginsPrefixCache::OnPluginMounted(IPlugin& InPlugin)
 {
+	if (!IsEnabledPlugin(InPlugin))
+	{
+		return;
+	}
+	
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigVMPluginsPrefixCache::OnPluginLoaded");
 	const TArray<FString> Prefixes = RigVMTypeUtils::GetPluginModulePrefixes(InPlugin);
 	for (const FString& Prefix : Prefixes)
@@ -848,4 +857,13 @@ void FRigVMPluginsPrefixCache::OnPluginUnmounted(IPlugin& InPlugin)
 			}
 		}
 	}
+}
+
+bool FRigVMPluginsPrefixCache::IsEnabledPlugin(const IPlugin& InPlugin)
+{
+	if (!IPluginManager::Get().FindEnabledPlugin(InPlugin.GetName()))
+	{
+		return false;
+	}
+	return true;
 }

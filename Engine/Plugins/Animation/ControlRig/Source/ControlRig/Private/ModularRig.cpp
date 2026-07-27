@@ -949,24 +949,32 @@ TArray<FName> UModularRig::GetModuleNames() const
 	return Names;
 }
 
-void UModularRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Context)
+void UModularRig::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
-	Super::GenerateRequiredPluginsData(Context);
+	Super::GenerateRequiredPluginsData(false /* filtering self references at the end */);
 
 	ForEachModule([this](const FRigModuleInstance* Module) -> bool
 	{
 		if(UControlRig* ModuleRig = Module->GetRig())
 		{
-			ModuleRig->GenerateRequiredPluginsData(ModuleRig->GetRigVMExtendedExecuteContext());
+			ModuleRig->GenerateRequiredPluginsData(false);
 
 			const TArray<FString>& RequiredPluginsForModule = ModuleRig->GetRequiredPlugins();
 			for (const FString& RequiredPluginForModule : RequiredPluginsForModule)
 			{
 				RequiredPlugins.AddUnique(RequiredPluginForModule);
 			}
+			
+			const FString ModulePluginName = RigVMTypeUtils::GetPluginName(ModuleRig);
+			if (!ModulePluginName.IsEmpty())
+			{
+				RequiredPlugins.AddUnique(ModulePluginName);
+			}
 		}
 		return true;
 	});
+	
+	RemoveSelfReferenceInRequiredPluginsData(bFilterSelfReferences);
 }
 
 FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, FControlRigAssetStrongReference InModuleSource, const FRigModuleInstance* InParent,

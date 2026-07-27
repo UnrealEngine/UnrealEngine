@@ -40,10 +40,15 @@ const TArray<FString>& URigVMRuntimeAsset::GetRequiredPlugins(bool bRefresh) con
 	if (bRefresh)
 	{
 		URigVMRuntimeAsset* MutableThis = const_cast<URigVMRuntimeAsset*>(this);
-		MutableThis->GenerateRequiredPluginsData(MutableThis->ExecuteContext);
+		MutableThis->GenerateRequiredPluginsData(true /* filter self references */);
 	}
 
 	return RequiredPlugins;
+}
+
+void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+{
+	GenerateRequiredPluginsData(true /* filter self references */);
 }
 
 void URigVMRuntimeAsset::PostInitProperties()
@@ -78,7 +83,7 @@ void URigVMRuntimeAsset::RemoveInstance(UObject* InInstance)
 	ArchetypeInstances.Remove(InInstance);
 }
 
-void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
+void URigVMRuntimeAsset::GenerateRequiredPluginsData(bool bFilterSelfReferences)
 {
 	RequiredPlugins.Reset();
 	if (VM)
@@ -97,6 +102,16 @@ void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContex
 		if (!PluginName.IsEmpty())
 		{
 			RequiredPlugins.AddUnique(PluginName);
+		}
+	}
+	
+	// Remove self-reference (asset's own containing plugin is not an external dependency)
+	if (bFilterSelfReferences)
+	{
+		const FString OwnPluginName = RigVMTypeUtils::GetPluginName(GetOutermost());
+		if (!OwnPluginName.IsEmpty())
+		{
+			RequiredPlugins.Remove(OwnPluginName);
 		}
 	}
 }
@@ -118,6 +133,12 @@ TScriptInterface<IRigVMRuntimeAssetInterface> IRigVMRuntimeAssetInterface::GetIn
 		Outer = Outer->GetOuter();
 	}
 	return nullptr;
+}
+
+void URigVMRuntimeAsset::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+	GenerateRequiredPluginsData(true /* filter self references */);
 }
 
 void URigVMRuntimeAsset::PostLoad()
