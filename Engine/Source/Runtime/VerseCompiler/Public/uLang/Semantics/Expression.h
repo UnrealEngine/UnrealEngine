@@ -1560,7 +1560,11 @@ public:
     TSPtr<CExpressionBase> _ElemIdxExpr;
 
     CExprTupleElement(CExprInvocation& Invocation) : _TupleExpr(Invocation.TakeCallee()), _ElemIdx(-1) { Invocation.GetMappedVstNode()->AddMapping(this); }
-    CExprTupleElement(TSPtr<CExpressionBase> TupleExpr, Integer ElemIdx, const Verse::Vst::Node* MappedVstNode) : _TupleExpr(TupleExpr), _ElemIdx(ElemIdx) { _MappedVstNode = MappedVstNode; }
+    CExprTupleElement(TSPtr<CExpressionBase> TupleExpr, Integer ElemIdx, const Verse::Vst::Node* MappedVstNode)
+        : _TupleExpr(Move(TupleExpr)), _ElemIdx(ElemIdx)
+    {
+        SetNonReciprocalMappedVstNode(MappedVstNode);
+    }
 
     UE_API virtual bool CanFail(const CAstPackage* Package) const override;
     virtual void VisitChildren(SAstVisitor& Visitor) const override           { Visitor.Visit("TupleExpr", _TupleExpr); Visitor.Visit("ElemIdxExpr", _ElemIdxExpr); }
