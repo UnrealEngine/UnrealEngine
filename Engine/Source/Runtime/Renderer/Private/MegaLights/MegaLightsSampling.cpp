@@ -406,7 +406,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->VisibleLightHashHistory = GraphBuilder.CreateSRV(VisibleLightHashHistory ? VisibleLightHashHistory : DummyUintStructuredBuffer);
 			PassParameters->HiddenLightHashHistory = GraphBuilder.CreateSRV(HiddenLightHashHistory ? HiddenLightHashHistory : DummyUintStructuredBuffer);
 			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
-			PassParameters->bGuideByHistory = VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr;
+			PassParameters->bGuideByHistory = VisibleLightHashHistory != nullptr && HiddenLightHashHistory != nullptr && SceneDepthHistory != nullptr;
 			PassParameters->bMergeRays = CVarMegaLightsMergeRays.GetValueOnRenderThread() ? 1u : 0u;
 			PassParameters->bSupportSoftShadows = MegaLights::UseSoftShadows(InputType) ? 1u : 0u;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
@@ -473,7 +473,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
 			PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
 			PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
-			PassParameters->bGuideByHistory = VolumeVisibleLightHashHistory != nullptr;
+			PassParameters->bGuideByHistory = VolumeVisibleLightHashHistory != nullptr && VolumeHiddenLightHashHistory != nullptr;
 			PassParameters->bMergeRays = CVarMegaLightsMergeRays.GetValueOnRenderThread() ? 1u : 0u;
 
 			FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
@@ -528,7 +528,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 				PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
 				PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
 				PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
-				PassParameters->bGuideByHistory = TranslucencyVolumeVisibleLightHashHistory[CascadeIndex] != nullptr;
+				PassParameters->bGuideByHistory = TranslucencyVolumeVisibleLightHashHistory[CascadeIndex] != nullptr && TranslucencyVolumeHiddenLightHashHistory[CascadeIndex] != nullptr;
 				PassParameters->bMergeRays = CVarMegaLightsMergeRays.GetValueOnRenderThread() ? 1u : 0u;
 
 				FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
