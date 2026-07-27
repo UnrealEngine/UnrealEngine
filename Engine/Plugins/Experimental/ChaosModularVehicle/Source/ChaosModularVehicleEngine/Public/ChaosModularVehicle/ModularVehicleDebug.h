@@ -4,6 +4,7 @@
 
 #include "Containers/StringConv.h"
 #include "HAL/FileManager.h"
+#include "Serialization/Archive.h"
 
 
 	static bool WriteCustomReport(FString FileName, TArray<FString>& FileLines)

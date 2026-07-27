@@ -5,6 +5,8 @@
 #include "CoreTypes.h"
 #include "Templates/Tuple.h"
 
+#include <type_traits>
+
 namespace Algo
 {
 	namespace Private
@@ -16,7 +18,7 @@ namespace Algo
 			void Add(TupleType&& Values)
 			{
 				static_assert(TIsTuple<TupleType>::Value);
-				static_assert(sizeof...(OutputTypes) == TTupleArity<typename TDecay<TupleType>::Type>::Value, "Wrong length of tuple for output");
+				static_assert(sizeof...(OutputTypes) == TTupleArity<std::decay_t<TupleType>>::Value, "Wrong length of tuple for output");
 
 				VisitTupleElements(
 					[](auto& Output, auto&& Value)

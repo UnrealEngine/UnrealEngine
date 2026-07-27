@@ -3,6 +3,7 @@
 #pragma once
 #include "Containers/SparseArray.h"
 #include "NetworkPredictionID.h"
+#include "Templates/UniqueObj.h"
 
 // Generic associative container for instance data keyed off of the FNetworkPredictionID
 // SortedMap + SparseArray provides:
