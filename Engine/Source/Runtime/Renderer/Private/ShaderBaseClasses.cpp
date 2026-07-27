@@ -5,11 +5,12 @@
 =============================================================================*/
 
 #include "ShaderBaseClasses.h"
+#include "Misc/ScopeLock.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "LogRenderer.h"
 #include "ScenePrivate.h"
-#include "ParameterCollection.h"
+#include "Materials/ParameterCollectionBufferStore.h"
 #include "SceneViewState.h"
 #include "Materials/MaterialInterface.h"
 
@@ -124,19 +125,47 @@ FMaterialShader::FMaterialShader(const FMaterialShaderType::CompiledShaderInitia
 	}
 }
 
-FRHIUniformBuffer* FMaterialShader::GetParameterCollectionBuffer(const FGuid& Id, const FSceneInterface* SceneInterface) const
+FRHIUniformBuffer* FMaterialShader::GetParameterCollectionBuffer(const FGuid& Id, const FSceneInterface* SceneInterface)
 {
-	const FScene* Scene = (const FScene*)SceneInterface;
-	FRHIUniformBuffer* UniformBuffer = Scene ? Scene->GetParameterCollectionBuffer(Id) : nullptr;
+	// Per-world buffer from this scene's store, else the global default store (scene-less / default values).
+	FMaterialParameterCollectionBufferStore* SceneStore = SceneInterface ? SceneInterface->GetParameterCollectionBufferStore() : nullptr;
+	FRHIUniformBuffer* UniformBuffer = SceneStore ? SceneStore->FindBuffer(Id) : nullptr;
 
 	if (!UniformBuffer)
 	{
-		FMaterialParameterCollectionInstanceResource** CollectionResource = GDefaultMaterialParameterCollectionInstances.Find(Id);
-		if (CollectionResource && *CollectionResource)
-		{
-			UniformBuffer = (*CollectionResource)->GetUniformBuffer();
-		}
+		UniformBuffer = GDefaultParameterCollectionBufferStore.FindBuffer(Id);
 	}
+
+#if WITH_EDITOR
+	if (!UniformBuffer)
+	{
+		// In the editor, fall back to a dummy buffer when a collection with the given StateId isn't found, instead of crashing.
+		// This could come up if there is a bug where some editor material rendering code path fails to refresh following a collection
+		// layout edit (which modifies StateId).  In previous versions of the editor (before the shared uniform buffer refactor)
+		// the editor LEAKED a uniform buffer on every edit, as edits didn't remove the previous StateId -- uniform buffers were
+		// only removed on destroy of the collection, not edit.  This leak inadvertently prevented crashes on stale StateIds,
+		// so this fallback (cleaner -- doesn't continually leak) is needed to avoid potential editor stability regression.  The
+		// observed issue that produced a crash during development testing (preview expressions not refreshing) was fixed, and a
+		// sweep was done to look for other issues (with none found), but it's possible there is some edge case not considered.
+		static FCriticalSection WarnedLock;
+		static TSet<FGuid> WarnedGuids;
+		bool bAlreadyWarned = false;
+		{
+			FScopeLock Lock(&WarnedLock);
+			WarnedGuids.Add(Id, &bAlreadyWarned);
+		}
+		if (!bAlreadyWarned)
+		{
+			UE_LOGF(LogRenderer, Warning, "No parameter collection buffer for GUID '%ls'; binding zero fallback.\n"
+				"Currently %i registered default collections:%ls",
+				*Id.ToString(),
+				GDefaultParameterCollectionBufferStore.Num(),
+				*GDefaultParameterCollectionBufferStore.GetRegisteredCollectionsDebugString());
+		}
+
+		UniformBuffer = GetFallbackParameterCollectionBuffer();
+	}
+#endif
 
 	return UniformBuffer;
 }
@@ -235,24 +264,16 @@ void FMaterialShader::SetParameters(FRHIBatchedShaderParameters& BatchedParamete
 
 static void DumpRegisteredMaterialParameterCollections(const FMaterial& Material, const FGuid& ParameterCollectionGuid)
 {
-	// Dump the currently registered parameter collections and the ID we failed to find.
-	// In a cooked project these numbers are persistent so we can track back to the original
-	// parameter collection that was being referenced and no longer exists
-	FString InstancesString;
-	TMultiMap<FGuid, FMaterialParameterCollectionInstanceResource*>::TIterator Iter = GDefaultMaterialParameterCollectionInstances.CreateIterator();
-	while (Iter)
-	{
-		FMaterialParameterCollectionInstanceResource* Instance = Iter.Value();
-		InstancesString += FString::Printf(TEXT("\n0x%p: %s: %s"),
-			Instance, Instance ? *Instance->GetOwnerName().ToString() : TEXT("None"), *Iter.Key().ToString());
-		++Iter;
-	}
-
+	// Dump the currently registered default (scene-less) parameter collections and the ID we failed to find.
+	// In a cooked project these IDs are persistent, so the missing one can be tracked back to the original
+	// parameter collection that was being referenced and no longer exists.  Note that the editor won't reach this
+	// code path, as it returns a zero fallback instead (see FMaterialShader::GetParameterCollectionBuffer above).
 	UE_LOGF(LogRenderer, Fatal, "Failed to find parameter collection buffer with GUID '%ls' for %ls.\n"
-		"Currently %i listed default instances: %ls",
+		"Currently %i registered default collections:%ls",
 		*ParameterCollectionGuid.ToString(),
 		*Material.GetFullPath(),
-		GDefaultMaterialParameterCollectionInstances.Num(), *InstancesString);
+		GDefaultParameterCollectionBufferStore.Num(),
+		*GDefaultParameterCollectionBufferStore.GetRegisteredCollectionsDebugString());
 }
 
 void FMaterialShader::SetParameters(

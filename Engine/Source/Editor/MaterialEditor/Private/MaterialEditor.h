@@ -976,6 +976,14 @@ private:
 	 */
 	void RefreshExpressionPreviews(bool bForceRefreshAll = false);
 
+	/** (Re)subscribe to the OnCollectionChanged delegate of each parameter collection the edited material references. */
+	void UpdateParameterCollectionSubscriptions();
+
+	/** Called when a referenced parameter collection is edited. Rebuilds the expression previews when a referenced
+	 *  collection's StateId changed (a structural edit) - which the collection's own UMaterial-only recompile pass
+	 *  does not cover - and ignores value-only edits (the collection's uniform buffer updates in place). */
+	void OnReferencedParameterCollectionChanged();
+
 	virtual void RefreshGraphFromOriginal() override;
 
 	/**
@@ -1132,6 +1140,14 @@ private:
 
 	/** Material expression previews. */
 	TArray<TRefCountPtr<FMatExpressionPreview>> ExpressionPreviews;
+
+	/** Per-referenced-collection subscription state: the OnCollectionChanged handle plus the StateId last observed. */
+	struct FReferencedParameterCollection
+	{
+		FDelegateHandle ChangedHandle;
+		FGuid LastStateId;
+	};
+	TMap<TWeakObjectPtr<class UMaterialParameterCollection>, FReferencedParameterCollection> ReferencedParameterCollections;
 
 	/** Used to store material errors */
 	TArray<TSharedPtr<FMaterialInfo>> MaterialInfoList;

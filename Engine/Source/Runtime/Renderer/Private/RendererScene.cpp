@@ -63,6 +63,7 @@
 #include "RendererModule.h"
 #include "StaticMeshResources.h"
 #include "ParameterCollection.h"
+#include "Materials/ParameterCollectionBufferStore.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldAtlas.h"
 #include "EngineModule.h"
@@ -809,15 +810,21 @@ void FScene::UpdateParameterCollections(const TArray<FMaterialParameterCollectio
 		// Async RDG tasks can call FMaterialShader::SetParameters which touch material parameter collections.
 		FRDGBuilder::WaitForAsyncExecuteTask();
 
-		// Empty the scene's map so any unused uniform buffers will be released
-		ParameterCollections.Empty();
-
-		// Add each existing parameter collection id and its uniform buffer
-		for (int32 CollectionIndex = 0; CollectionIndex < InParameterCollections.Num(); CollectionIndex++)
+		// The buffers themselves are created/updated by each instance's UpdateContents into this scene's store.
+		// Here we only reconcile lifetime: drop the buffer for any StateId that no longer has a live instance.
+		// This scene driven approach avoids the need for instance resources to remove their data from their
+		// parent scene, preventing potential issues with unordered GC passes deleting the scene before the instance.
+		TSet<FGuid> KeepIds;
+		KeepIds.Reserve(InParameterCollections.Num());
+		for (FMaterialParameterCollectionInstanceResource* InstanceResource : InParameterCollections)
 		{
-			FMaterialParameterCollectionInstanceResource* InstanceResource = InParameterCollections[CollectionIndex];
-			ParameterCollections.Add(InstanceResource->GetId(), InstanceResource->GetUniformBuffer());
+			if (InstanceResource)
+			{
+				KeepIds.Add(InstanceResource->GetId());
+			}
 		}
+
+		ParameterCollections->RetainOnly(KeepIds);
 	});
 }
 
@@ -1242,6 +1249,8 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 
 	SkeletalMeshUpdater = new FSkeletalMeshUpdater(this, GPUSkinCache);
 
+	ParameterCollections = new FMaterialParameterCollectionBufferStore();
+
 	ComputeSystemInterface::CreateWorkers(this, ComputeTaskWorkers);
 
 	World->UpdateParameterCollectionInstances(false, false);
@@ -1312,6 +1321,9 @@ FScene::~FScene()
 
 	delete SkeletalMeshUpdater;
 	SkeletalMeshUpdater = nullptr;
+
+	delete ParameterCollections;
+	ParameterCollections = nullptr;
 
 	ComputeSystemInterface::DestroyWorkers(this, ComputeTaskWorkers);
 

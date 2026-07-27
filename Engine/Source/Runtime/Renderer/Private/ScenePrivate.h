@@ -1651,8 +1651,8 @@ public:
 	/* Array of registered compute work schedulers*/
 	TArray<class IComputeTaskWorker*> ComputeTaskWorkers;
 
-	/** Uniform buffers for parameter collections with the corresponding Ids. */
-	TMap<FGuid, FUniformBufferRHIRef> ParameterCollections;
+	/** Store of shared uniform buffers for material parameter collections instanced in this scene. */
+	class FMaterialParameterCollectionBufferStore* ParameterCollections;
 
 	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
 
@@ -2039,16 +2039,9 @@ public:
 	 **/
 	virtual void Export( FArchive& Ar ) const override;
 
-	FRHIUniformBuffer* GetParameterCollectionBuffer(const FGuid& InId) const
+	virtual FMaterialParameterCollectionBufferStore* GetParameterCollectionBufferStore() const override
 	{
-		const FUniformBufferRHIRef* ExistingUniformBuffer = ParameterCollections.Find(InId);
-
-		if (ExistingUniformBuffer)
-		{
-			return *ExistingUniformBuffer;
-		}
-
-		return nullptr;
+		return ParameterCollections;
 	}
 
 	virtual void ApplyWorldOffset(const FVector& InOffset) override;

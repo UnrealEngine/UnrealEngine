@@ -149,7 +149,6 @@ public:
 #endif // WITH_EDITOR
 	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
 	virtual bool CanBeInCluster() const override { return false; }
 	//~ End UObject Interface.
 
@@ -245,5 +244,5 @@ private:
 	/** Gets default values into data to be set on the uniform buffer. */
 	void GetDefaultParameterData(TArray<FVector4f>& ParameterData) const;
 
-	void UpdateDefaultResource(bool bRecreateUniformBuffer);
+	void UpdateDefaultResource(bool bCreating);
 };
