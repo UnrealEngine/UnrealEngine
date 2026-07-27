@@ -10,6 +10,7 @@ import { ApproveWithUserList } from './tests/approve-with-userlist'
 import { ApproveDenied } from './tests/approve-denied'
 import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
+import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer } from './tests/all-or-nothing'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
 import { BlockAssetsPausedEdge } from './tests/block-assets-paused-edge'
@@ -338,9 +339,14 @@ async function go() {
 		new ApproveNoFilterDenied(p4),
 		new ChangelistFilterUserList(p4), // 100
 
+		new AllOrNothingComplete(p4),
+		new AllOrNothingPartial(p4),
+		new AllOrNothingBlockMode(p4), 
+		new AllOrNothingSkip(p4),
+		new AllOrNothingCrossServer(p4, p4b), // 105
+
 		new ManyFilesBinaryStomp(p4),
 		new CrossServerBackoutRestoreForeignCl(p4, p4b)
-
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

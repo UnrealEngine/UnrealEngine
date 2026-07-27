@@ -24,7 +24,7 @@ import { Context } from "./settings";
 import { SlackMessageStyles } from "./slack";
 import { PauseState } from "./state-interfaces";
 import { BlockagePauseInfo, EdgeStatusFields } from "./status-types";
-import { getIntegrationOwner } from "./targets";
+import { getIntegrationOwner, changelistFilters, ChangelistFilterResult } from "./targets";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
@@ -895,6 +895,30 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					)
 				}
 
+				// Submit-phase filter (e.g. all-or-nothing) for cross-server edges: describe the
+				// source on this.p4, count opened on targetServerP4. There is no cross-server approval
+				// workflow (that lives only in the same-server _resolveChangelist path), so an
+				// 'approve' outcome degrades to a plain block here -- a human is still paged, they just
+				// don't get the one-click Approve & Submit.
+				const submitFilter = await this.evaluateSubmitPhaseFilter(pending, this.p4, targetServerP4)
+				if (submitFilter && submitFilter.result !== 'allow') {
+					if (submitFilter.result === 'skip') {
+						return await this.SkipIntegration(pending, undefined,
+							submitFilter.message || `Skipping ${to_integrate}: filtered by ${this.options.changelistFilter!.name}`,
+							undefined, targetServerP4)
+					}
+					// 'block' or 'approve' -> block (revert first so the CL can't strand)
+					await targetServerP4.revertAndDelete(info.targetWorkspace, changenum)
+					pending.newCl = -1
+					const filterFailure: Failure = { kind: 'Blocked',
+						description: submitFilter.message || 'Change does not include all source files' }
+					if (!info.userRequest) {
+						this.block(this.createEdgeBlockageInfo(filterFailure, pending), FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+					}
+					await this.sourceNode.handleMergeFailure(filterFailure, pending)
+					return new EdgeIntegrationDetails('error', `${filterFailure.kind}: ${filterFailure.description}`)
+				}
+
 				// disallowed files: cross-server can't preview, so check what actually opened
 				const blockType = this.sourceBranch.blockAssetTargets.get(this.targetBranch.upperName)
 				const assetBlock = !!blockType && target.mergeMode === 'normal' && !target.flags.has('disregardassetblock')
@@ -968,6 +992,43 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 		catch (err) {
 			this.edgeBotLogger.printException(err, `${userContext} - Error reverting ${change}`)
+		}
+	}
+
+	// Run the edge's submit-phase changelist filter (e.g. all-or-nothing), if any. Returns the
+	// filter result, or null when there's no submit-phase filter or the outcome is already decided
+	// (#filter_approved# from a pre-integration filter, or #approval_bypassed# from an approved
+	// reconsider -- no point re-checking, and it saves the describe/opened round trips). Never
+	// throws: a P4 error fails open (allow) so a transient blip can't wedge the edge -- we only
+	// reach here after a successful integrate anyway. sourceP4/targetP4 differ only on cross-server
+	// edges (source describe vs target opened).
+	private async evaluateSubmitPhaseFilter(pending: PendingChange, sourceP4: PerforceContext, targetP4: PerforceContext): Promise<ChangelistFilterResult | null> {
+		const cfg = this.options.changelistFilter
+		if (!cfg?.name
+			|| pending.action.flags.has('#filter_approved#')
+			|| pending.action.flags.has('#approval_bypassed#')) {
+			return null
+		}
+		const filter = changelistFilters.get(cfg.name)
+		if (!filter?.submitPhase) {
+			return null
+		}
+		try {
+			return await filter.shouldFilterAtSubmit({
+				sourceP4,
+				targetP4,
+				logger: this.edgeBotLogger,
+				sourceCl: pending.change.cl,
+				targetWorkspace: pending.change.targetWorkspace!,
+				targetCl: pending.newCl,
+				mode: cfg.mode,
+				parameters: cfg.parameters,
+				maxFiles: RoboArgs.maxStompFileCount
+			})
+		}
+		catch (err) {
+			this.edgeBotLogger.printException(err, sanitizeError(`Submit-phase filter '${cfg.name}' threw for CL ${pending.change.cl}; allowing`))
+			return { result: 'allow' }
 		}
 	}
 
@@ -1114,6 +1175,27 @@ class EdgeBotImpl extends PerforceStatefulBot {
 						edgeServerAddress,
 						`Skipping ${pending.change.cl} as all files are unchanged.`
 					)
+				}
+			}
+
+			const submitFilter = await this.evaluateSubmitPhaseFilter(pending, this.p4, this.p4)
+			if (submitFilter) {
+				switch (submitFilter.result) {
+					case 'allow':
+						pending.action.flags.add('#filter_approved#')
+						break
+					case 'approve':
+						// leave flags untouched; the approval gate below handles it
+						break
+					case 'block':
+						pending.action.flags.add('#filter_blocked#')
+						if (submitFilter.message) {
+							pending.action.flags.add(`#filter_reason_${submitFilter.message}`)
+						}
+						break
+					case 'skip':
+						return await this.SkipIntegration(pending, edgeServerAddress,
+							submitFilter.message || `Skipping ${pending.change.cl}: filtered by ${this.options.changelistFilter!.name}`)
 				}
 			}
 

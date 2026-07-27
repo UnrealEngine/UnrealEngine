@@ -332,7 +332,7 @@ async function describeBounded(
 ): Promise<DescribeResult | 'oversized' | null> {
 	let desc: DescribeResult
 	try {
-		desc = await p4.describe(cl, maxFiles + 1)
+		desc = await p4.describe(cl, { maxFiles: maxFiles + 1 })
 	}
 	catch (err) {
 		// A CL number that doesn't exist on this server makes p4 describe throw
