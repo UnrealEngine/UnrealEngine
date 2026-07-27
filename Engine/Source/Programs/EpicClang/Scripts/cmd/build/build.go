@@ -1415,12 +1415,6 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			// absolute cwd. Without this, each .obj records its absolute build
 			// path, defeating reproducibility even when prefix-map is set.
 			` -ffile-compilation-dir=.` +
-			// Suppress the per-.obj S_ENVBLOCK CodeView record that otherwise
-			// embeds the full clang invocation (including absolute -I and
-			// -resource-dir paths) into every object - those paths leak the
-			// project root verbatim and -fdebug-prefix-map does not rewrite
-			// them since they are flag values, not file references.
-			` -gno-codeview-command-line` +
 			` -Xclang -fmacro-prefix-map=` + b.paths.ProjectRoot + `/=` +
 			` -Xclang -fmacro-prefix-map=` + nativeProjectRoot + `\=` +
 			` -Xclang -fdebug-prefix-map=` + b.paths.ProjectRoot + `/=` +
@@ -1430,12 +1424,21 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			` -Xclang -fdebug-prefix-map=` + b.paths.UESdksRoot + `/=sdk/` +
 			` -Xclang -fdebug-prefix-map=` + nativeSdkRoot + `\=sdk/`
 
+		// Suppress the per-.obj S_ENVBLOCK CodeView record that otherwise
+		// embeds the full clang invocation (including absolute -I and
+		// -resource-dir paths) into every object - those paths leak the
+		// project root verbatim and -fdebug-prefix-map does not rewrite
+		// them since they are flag values, not file references.
+		codeViewFlags := ` -gno-codeview-command-line`
+
 		sysIncludeFlags := `/X`
 		for _, inc := range b.windowsSystemIncludes() {
 			sysIncludeFlags += ` /imsvc "` + inc + `"`
 		}
-		cFlags := sysIncludeFlags + reproducibleFlags
-		cxxFlags := sysIncludeFlags + reproducibleFlags
+		cFlags := sysIncludeFlags + reproducibleFlags + codeViewFlags
+		cxxFlags := sysIncludeFlags + reproducibleFlags + codeViewFlags
+		asmFlags := reproducibleFlags
+
 		// Reproducible PE timestamps (content hash, not wall-clock time) for both
 		// .exe and .dll outputs, and embed only the PDB basename (rather than the
 		// absolute build path) into the IMAGE_DEBUG directory's RSDS entry.
@@ -1462,6 +1465,7 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			`-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`,
 			`-DCMAKE_C_FLAGS=`+cFlags,
 			`-DCMAKE_CXX_FLAGS=`+cxxFlags,
+			`-DCMAKE_ASM_FLAGS=`+asmFlags,
 		)
 
 		if target.triple == tripleWinArm64 {
