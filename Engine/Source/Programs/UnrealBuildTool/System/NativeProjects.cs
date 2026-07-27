@@ -13,10 +13,17 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class NativeProjects : NativeProjectsBase
 	{
+		private readonly record struct TargetProjectCandidate(FileReference? TargetFile, FileReference ProjectFile);
+
+		private static Dictionary<string, FileReference>? CachedTargetNameToProjectFile;
+
 		/// <summary>
-		/// Cached map of target names to the project file they belong to
+		/// The target type suffixes that follow the "{ProjectName}{TargetType}" naming convention (except Program, whose name is arbitrary).
 		/// </summary>
-		static Dictionary<string, FileReference>? CachedTargetNameToProjectFile;
+		private static readonly string[] ModularTargetTypeSuffixes =
+		[..
+			Enum.GetValues<TargetType>().Where(Type => Type != TargetType.Program).Select(Type => Type.ToString()),
+		];
 
 		/// <summary>
 		/// Clear our cached properties. Generally only needed if your script has modified local files...
@@ -41,39 +48,123 @@ namespace UnrealBuildTool
 				lock (LockObject)
 				{
 #pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
-					if (CachedTargetNameToProjectFile == null)
+					CachedTargetNameToProjectFile ??= BuildTargetNameToProjectFileMap(Logger);
 #pragma warning restore CA1508
-					{
-						using TelemetrySpan _ = UbtTracer.StartActiveSpan("Find target files");
-						Dictionary<string, FileReference> TargetNameToProjectFile = [];
-
-						IEnumerable<DirectoryReference> AllPotentialTargetDirectories = EnumerateProjectFiles(Logger)
-							.SelectMany(ProjectFile => Unreal.GetExtensionDirs(ProjectFile.Directory))
-							.SelectMany(ExpandSource);
-						Rules.Populate(AllPotentialTargetDirectories);
-
-						foreach (FileReference ProjectFile in EnumerateProjectFiles(Logger))
-						{
-							IEnumerable<DirectoryReference> ProjectTargetDirectories = Unreal.GetExtensionDirs(ProjectFile.Directory).SelectMany(ExpandSource);
-							List<FileReference> TargetFiles = Rules.Get(ProjectTargetDirectories, Rules.RulesFileType.Target);
-							foreach (FileReference TargetFile in TargetFiles)
-							{
-								string TargetName = TargetFile.GetFileNameWithoutAnyExtensions();
-								TargetNameToProjectFile.TryAdd(TargetName, ProjectFile);
-							}
-
-							// Programs are a special case where the .uproject files are separated from the main project source code- in this case,
-							// we guarantee that a project under the Programs dir will always have an associated target file with the same name.
-							if (!TargetNameToProjectFile.ContainsKey(ProjectFile.GetFileNameWithoutAnyExtensions()) && ProjectFile.ContainsName("Programs", 0))
-							{
-								TargetNameToProjectFile.Add(ProjectFile.GetFileNameWithoutAnyExtensions(), ProjectFile);
-							}
-						}
-						CachedTargetNameToProjectFile = TargetNameToProjectFile;
-					}
 				}
 			}
 			return CachedTargetNameToProjectFile.TryGetValue(InTargetName, out OutProjectFileName);
+		}
+
+		/// <summary>
+		/// Enumerates every native project and builds the map of target name to owning project. Any target name declared
+		/// by more than one project is resolved to its best fit (with a warning) or, if undecidable, reported by throwing.
+		/// This runs once, so duplicate target names are surfaced the first time any target is resolved rather than only
+		/// when the affected target happens to be built.
+		/// </summary>
+		private static Dictionary<string, FileReference> BuildTargetNameToProjectFileMap(ILogger Logger)
+		{
+			using TelemetrySpan _ = UbtTracer.StartActiveSpan("Find target files");
+
+			IEnumerable<DirectoryReference> AllPotentialTargetDirectories = EnumerateProjectFiles(Logger)
+				.SelectMany(ProjectFile => Unreal.GetExtensionDirs(ProjectFile.Directory))
+				.SelectMany(ExpandSource);
+			Rules.Populate(AllPotentialTargetDirectories);
+
+			// Collect every project that declares a target of each name. A name mapping to more than one project is invalid.
+			Dictionary<string, List<TargetProjectCandidate>> TargetNameToCandidates = [];
+			foreach (FileReference ProjectFile in EnumerateProjectFiles(Logger))
+			{
+				IEnumerable<DirectoryReference> ProjectTargetDirectories = Unreal.GetExtensionDirs(ProjectFile.Directory).SelectMany(ExpandSource);
+				List<FileReference> TargetFiles = Rules.Get(ProjectTargetDirectories, Rules.RulesFileType.Target);
+				foreach (FileReference TargetFile in TargetFiles)
+				{
+					string TargetName = TargetFile.GetFileNameWithoutAnyExtensions();
+					AddTargetCandidate(TargetNameToCandidates, TargetName, new TargetProjectCandidate(TargetFile, ProjectFile));
+				}
+
+				// Programs are a special case where the .uproject files are separated from the main project source code- in this case,
+				// we guarantee that a project under the Programs dir will always have an associated target file with the same name.
+				string ProjectName = ProjectFile.GetFileNameWithoutAnyExtensions();
+				if (!TargetNameToCandidates.ContainsKey(ProjectName) && ProjectFile.ContainsName("Programs", 0))
+				{
+					AddTargetCandidate(TargetNameToCandidates, ProjectName, new TargetProjectCandidate(null, ProjectFile));
+				}
+			}
+
+			// Resolve each target name to a single project, reporting any duplicate target names as we go.
+			Dictionary<string, FileReference> TargetNameToProjectFile = new(TargetNameToCandidates.Count);
+			foreach ((string TargetName, List<TargetProjectCandidate> Candidates) in TargetNameToCandidates)
+			{
+				TargetNameToProjectFile.Add(TargetName, Candidates.Count == 1 ? Candidates[0].ProjectFile : ResolveBestFitProject(TargetName, Candidates, Logger));
+			}
+			return TargetNameToProjectFile;
+		}
+
+		private static void AddTargetCandidate(
+			Dictionary<string, List<TargetProjectCandidate>> TargetNameToCandidates,
+			string TargetName,
+			TargetProjectCandidate Candidate)
+		{
+			if (!TargetNameToCandidates.TryGetValue(TargetName, out List<TargetProjectCandidate>? Candidates))
+			{
+				Candidates = [];
+				TargetNameToCandidates.Add(TargetName, Candidates);
+			}
+			if (!Candidates.Any(Existing => Existing.ProjectFile == Candidate.ProjectFile))
+			{
+				Candidates.Add(Candidate);
+			}
+		}
+
+		/// <summary>
+		/// Resolves which project a target belongs to when more than one project declares a target with the same name.
+		/// For example, "LyraEditor" best fits the project "Lyra". Warns if a best fit exists, errors if a best fit isn't found.
+		/// </summary>
+		private static FileReference ResolveBestFitProject(string TargetName, List<TargetProjectCandidate> Candidates, ILogger Logger)
+		{
+			List<TargetProjectCandidate> BestFits = [.. Candidates.Where(Candidate => IsBestFitProjectForTarget(TargetName, Candidate.ProjectFile))];
+
+			// Undecidable if no candidate follows the naming convention, or if more than one does.
+			if (BestFits.Count != 1)
+			{
+				throw new BuildException(
+					$"Target '{TargetName}' is declared by multiple projects and a best fit could not be found from:" +
+					$"\n{FormatCandidateList(Candidates)}\n" +
+					"Duplicate target names within the same Unreal root are unsafe. Rename or remove the conflicting targets so this name is unique.");
+			}
+
+			TargetProjectCandidate BestFit = BestFits[0];
+			FileReference BestFitProject = BestFit.ProjectFile;
+
+			IEnumerable<TargetProjectCandidate> UnchosenCandidates = Candidates
+				.Where(Candidate => Candidate != BestFits[0]);
+			Logger.LogWarning(
+				"Target '{TargetName}' is declared by multiple projects within the same Unreal root, which is unsafe. " +
+				"Using best fit '{BestFit}' because its name matches the '{{ProjectName}}{{TargetType}}' convention. " +
+				"The full list of conflicting targets is:\n{CandidateList}\n" +
+				"Rename or remove the conflicting targets so this name is unique.",
+				TargetName, BestFitProject, FormatCandidateList(UnchosenCandidates));
+
+			return BestFitProject;
+		}
+
+		/// <summary>
+		/// Returns true if the target name follows the "{ProjectName}{TargetType}" naming convention. A Game target may
+		/// be named either "{ProjectName}" (no suffix) or "{ProjectName}Game"; all other target types append their name.
+		/// </summary>
+		private static bool IsBestFitProjectForTarget(string TargetName, FileReference ProjectFile)
+		{
+			string ProjectName = ProjectFile.GetFileNameWithoutAnyExtensions();
+			return TargetName.Equals(ProjectName, StringComparison.OrdinalIgnoreCase)
+				|| ModularTargetTypeSuffixes.Any(Suffix => TargetName.Equals(ProjectName + Suffix, StringComparison.OrdinalIgnoreCase));
+		}
+
+		private static string FormatCandidateList(IEnumerable<TargetProjectCandidate> Candidates)
+		{
+			return String.Join("\n", Candidates.Select(Candidate =>
+				Candidate.TargetFile != null
+					? $"    {Candidate.TargetFile} (project {Candidate.ProjectFile})"
+					: $"    {Candidate.ProjectFile} (program project)"));
 		}
 
 		#region Hybrid content-only/code-based project
