@@ -18,7 +18,7 @@ public:
 	UFUNCTION() static UObject* TaskMake(UClass* Type, UObject* Caller, int64 CallerResumeState, int64 CallerCancelState);
 	UFUNCTION() static void TaskComplete(UObject* Task);
 
-	// Abort a suspended coroutine task and any subtasks
+	// Abort a suspended coroutine task and any subtasks. No-op when Task is null.
 	UFUNCTION() static void TaskCancel(UObject* Task);
 
 	// Get state from a coroutine task

@@ -59,7 +59,10 @@ void USolarisCoroutineLibrary::TaskComplete(UObject* InTask)
 void USolarisCoroutineLibrary::TaskCancel(UObject* Task)
 {
 #if WITH_VERSE_BPVM
-	CastChecked<verse::task>(Task)->Cancel();
+	if (Task)
+	{
+		CastChecked<verse::task>(Task)->Cancel();
+	}
 #endif // WITH_VERSE_BPVM
 }
 

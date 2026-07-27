@@ -2,8 +2,7 @@
 #
 # Tests for FORT-1126351: an in-the-wild instance of the FORT-1088027
 # NullType convert crash, reached through Verse's generic `signalable(t)`
-# boundary (the payload-erasure regression). Same root cause as
-# FORT-1088027 — see that file for the full producer analysis.
+# boundary (the payload-erasure regression).
 #
 # Sequence of events on live: a minigame teleport-finish broadcasts a device event.
 # Inside that outer transacted `event::Signal` broadcast, the map's generic
@@ -21,8 +20,20 @@
 #   ..._impl__..signalable..Signal..payload    [VerseEvent.h:67]  <- the generic frame
 #   ... FVerseEventCallbackList::Signal -> device_event::HandleGameplayEvent (outer broadcast)
 #
-# The generic `signalable(t)` frame is the only element distinguishing this
-# from FORT-1088027 Test 1; the underlying crash is identical.
+# The producer: an arm of the `race` synchronously signals an event that
+# completes another arm while the race is still spawning its arms. The race
+# resolves re-entrantly, so its cancel pass runs before the remaining arms
+# exist. Those arms then spawn into the already-resolved race and nothing ever
+# cancels them; their event awaiters stay registered. On the next loop
+# iteration the race reuses the same frame locals for its arm tasks, so when
+# the stranded awaiter is finally signaled, it resumes a continuation that
+# reads the payload through a local now pointing at the new iteration's
+# (unset) awaiter — a NullType value.
+#
+# The fix (in the BPVM `race` codegen, `FCodeGenerator::EmitRace`): when the
+# arm-spawning pass finishes and the race has already continued, the generated
+# bytecode cancels the leftover late-spawned arms before suspending, which
+# deregisters their event awaiters.
 
 using { /Verse.org/Tests/VerseTestScriptCmd }
 
@@ -56,12 +67,11 @@ c1 := class:
 					E3.Await()
 				E1.Await().Do()
 
-verse_vm_only:
-	assert:
-		C := c1{}
-		P := player{}
-		spawn { C.Listener() }
-		C.E0.Signal()
-		C.E0.Signal()
-		C.E1.SignalGeneric(P)   # generic (any-boxed) Signal -> resumes stranded E1 awaiter -> coerce any->player
-		P.Score = 1
+assert:
+	C := c1{}
+	P := player{}
+	spawn { C.Listener() }
+	C.E0.Signal()
+	C.E0.Signal()
+	C.E1.SignalGeneric(P)   # generic (any-boxed) Signal -> resumes stranded E1 awaiter -> coerce any->player
+	P.Score = 1

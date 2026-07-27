@@ -6522,34 +6522,70 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitRush(const uLang::CExprRush* Exp
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitRace(const uLang::CExprRace* Expr, FProperty* ResultDestination)
 {
-	int32 TopLevelExprNum = Expr->SubExprNum();
+	// `EmitCancelArmTasks` generates code that cancels all arm tasks.
+	// A completed arm nulls its task local; canceling a null Task is a no-op.
+	UFunction* TaskCancelFunction = USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskCancel));
+	ULANG_ASSERT(TaskCancelFunction);
+
+	auto EmitCancelArmTasks = [this, TaskCancelFunction](FTaskBlock* Blocks, int32 NumBlocks)
+	{
+		for (const FTaskBlock& Block : MakeArrayView(Blocks, NumBlocks))
+		{
+			if (Block.CoroutineTaskProperty)
+			{
+				// @code@ TaskCancel(Task)  # no-op when Task is null
+				ScriptWriter << EX_CallMath;
+				ScriptWriter << TaskCancelFunction;
+				EmitLocal(Block.CoroutineTaskProperty);
+				ScriptWriter << EX_EndFunctionParms;
+			}
+		}
+	};
+	
+	int32 NumRaceBlocks = Expr->SubExprNum();
 	AssertResultDestinationIsNotStack(ResultDestination);
-	ULANG_ASSERTF(TopLevelExprNum > 0, "Nothing to race.");
+	ULANG_ASSERTF(NumRaceBlocks > 0, "Nothing to race.");
 
 	// Remember code location where this concurrency primitive starts.
 	FScriptWriter::LabelId BeginLabel = ScriptWriter.CreateLabel();
 
 	int32 ParentBlockIndex = TaskBlockStack.Num() - 1;
 
-	// Track if the continuation after `race` has executed.
-	FProperty* RaceNeverContinuedProperty = CreateLocalTemp(VarNameAsyncBeginCount, &Program->_logicType, Expr);
-	EmitLetLocal(RaceNeverContinuedProperty);
+	// Track whether the `race` is still unresolved - i.e. no arm has completed yet.
+	FProperty* RaceUnresolvedProperty = CreateLocalTemp(VarNameAsyncBeginCount, &Program->_logicType, Expr);
+	EmitLetLocal(RaceUnresolvedProperty);
 	ScriptWriter << EX_True;
 
 	TArray<FScriptWriter::LabelId, TInlineAllocator<8>> DoneLabels;
+	TArray<FScriptWriter::LabelId, TInlineAllocator<8>> ArmSuspendedLabels;
+	TArray<FScriptWriter::LabelId, TInlineAllocator<8>> CancelLeftoverArmsLabels;
 
 	uint32 ReturnCount = 0;
 
-	for (uLang::CExpressionBase* SubExpr : Expr->GetSubExprs())
+	for (int32 SubExprIndex = 0; SubExprIndex < NumRaceBlocks; ++SubExprIndex)
 	{
+		uLang::CExpressionBase* SubExpr = Expr->GetSubExprs()[SubExprIndex];
 		TaskBlockPush();
 
+		// Once the `race` has resolved, no further arms may start.  
+		// That only matters here when a preceding arm resolves the `race` re-entrantly while the 
+		// spawn pass is still running; skip past the remaining arms to the leftover-arm cleanup.
+		// @code@ if (not RaceUnresolved?): goto CancelLeftoverArms
+		if (SubExprIndex > 0)
+		{
+			ScriptWriter << EX_JumpIfNot;
+			CancelLeftoverArmsLabels.Add(ScriptWriter.EmitJumpTarget());
+			EmitLocal(RaceUnresolvedProperty);
+		}
+
 		// Track if the continuation after `SubExpr` has executed.
+		// @code@ set SubExprNeverContinued = true
 		FProperty* SubExprNeverContinuedProperty = CreateLocalTemp(VarNameAsyncBeginCount, &Program->_logicType, Expr);
 		EmitLetLocal(SubExprNeverContinuedProperty);
 		ScriptWriter << EX_True;
 
 		// Emit the expression
+		// @code@ set Result = SubExpr()
 		EEmitResult Result = EmitExpression_Internal(SubExpr, ResultDestination);
 		if (Result == EEmitResult::HasError)
 		{
@@ -6558,6 +6594,7 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitRace(const uLang::CExprRace* Exp
 		ReturnCount += static_cast<uint32>(Result == EEmitResult::HasReturn);
 
 		// `SubExpr` completed immediately or completed after resuming.  Either way, the `race` completes.
+		// @code@ goto Done
 		ScriptWriter << EX_Jump;
 		DoneLabels.Add(ScriptWriter.EmitJumpTarget());
 
@@ -6566,13 +6603,12 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitRace(const uLang::CExprRace* Exp
 
 		// @code
 		// if (not SubExprNeverContinued?)
-		//     goto suspend
+		//     goto ArmSuspended
 		// set SubExprNeverContinued = false
 		// continuation()
 		// @endcode
 		ScriptWriter << EX_JumpIfNot;
-		FScriptWriter::LabelId SubExprRepeatedlyContinuedLabel = ScriptWriter.EmitJumpTarget();
-		TaskBlockStack[ParentBlockIndex].SuspendPoints.Emplace(SubExprRepeatedlyContinuedLabel);
+		ArmSuspendedLabels.Add(ScriptWriter.EmitJumpTarget());
 		EmitLocal(SubExprNeverContinuedProperty);
 
 		EmitLetLocal(SubExprNeverContinuedProperty);
@@ -6586,67 +6622,92 @@ FCodeGenerator::EEmitResult FCodeGenerator::EmitRace(const uLang::CExprRace* Exp
 		}
 	}
 
-	// Control only reaches here if the last expression suspended.  Suspend the `race`.
+	// `ArmSuspended`: control reaches here whenever an arm of the `race` suspends - by falling
+	// through from above when the last arm suspends for the first time, and via the
+	// `goto ArmSuspended` in every arm's re-suspension gate.
+	//
+	// A `race` resolves when any of its arms completes: the `Done` path (down below, past here)
+	// runs once: clearing `RaceUnresolved`, canceling the losing arms, and proceeds to the code after
+	// the `race`.
+	//
+	// If the `race` has already resolved here, the suspending arm is a leftover that the `Done`
+	// cancel pass could not see: it was already running when another arm's Signal resolved the
+	// race re-entrantly (during the spawn pass or during a later resume), and it has only now
+	// reached its next suspension point.  Left alone, its freshly-registered awaiter outlives
+	// the `race` and later resumes a continuation whose frame locals have been reused
+	// (FORT-1126351).
+	//
+	// Here we cancel the leftover arms before suspending.
+	// @code
+	// ArmSuspended:
+	// if (not RaceUnresolved?):
+	//     goto CancelLeftoverArms
+	// goto suspend
+	// CancelLeftoverArms:  # also the target of every arm's skip check and of `Done` re-entry
+	// TaskCancel(...)      # each arm task; no-op on null
+	// goto suspend
+	// @endcode
+	FTaskBlock* Blocks = &TaskBlockStack[ParentBlockIndex + 1];
+
+	FScriptWriter::LabelId ArmSuspendedLabel = ScriptWriter.CreateLabel();
+	ScriptWriter << EX_JumpIfNot;
+	CancelLeftoverArmsLabels.Add(ScriptWriter.EmitJumpTarget());
+	EmitLocal(RaceUnresolvedProperty);
+
+	// Suspend the `race`.
 	ScriptWriter << EX_Jump;
 	FScriptWriter::LabelId LastExprSuspendedLabel = ScriptWriter.EmitJumpTarget();
 	TaskBlockStack[ParentBlockIndex].SuspendPoints.Emplace(LastExprSuspendedLabel);
 
+	FScriptWriter::LabelId CancelLeftoverArmsLabel = ScriptWriter.CreateLabel();
+	EmitCancelArmTasks(Blocks, NumRaceBlocks);
+
+	ScriptWriter << EX_Jump;
+	FScriptWriter::LabelId LeftoverArmsCanceledLabel = ScriptWriter.EmitJumpTarget();
+	TaskBlockStack[ParentBlockIndex].SuspendPoints.Emplace(LeftoverArmsCanceledLabel);
+
 	ScriptWriter.CommitJumps(DoneLabels);
 
-	// Execute the continuation after the `race` completes, but only once.
+	// Control _only_ reaches here when an arm completes - via the `goto Done` at the end of
+	// every arm.
+	//
+	// Resolve the `race`: execute the code following it, but only once.  An arm can still get
+	// here after the `race` has already resolved - an already-running arm whose Signal resolved
+	// the race re-entrantly may run off the end of its body instead of reaching a suspension
+	// point.  Such an arm cancels any leftover pending arms and suspends from there.
 	// @code
-	// if (not RaceNeverContinued?)
-	//     goto suspend
-	// set RaceNeverContinued = false
+	// Done:
+	// if (not RaceUnresolved?)
+	//     goto CancelLeftoverArms
+	// set RaceUnresolved = false
 	// continuation()
 	// @endcode
 	ScriptWriter << EX_JumpIfNot;
-	FScriptWriter::LabelId RaceRepeatedlyContinuedLabel = ScriptWriter.EmitJumpTarget();
-	TaskBlockStack[ParentBlockIndex].SuspendPoints.Emplace(RaceRepeatedlyContinuedLabel);
-	EmitLocal(RaceNeverContinuedProperty);
+	CancelLeftoverArmsLabels.Add(ScriptWriter.EmitJumpTarget());
+	EmitLocal(RaceUnresolvedProperty);
 
-	EmitLetLocal(RaceNeverContinuedProperty);
+	EmitLetLocal(RaceUnresolvedProperty);
 	ScriptWriter << EX_False;
 
-	FTaskBlock* Blocks = &TaskBlockStack[ParentBlockIndex + 1];
+	// Cancel the loser arms.
+	EmitCancelArmTasks(Blocks, NumRaceBlocks);
 
-	// Cancel all non-null tasks.
-	UFunction* IsNonNullObjectFunction = USolarisUtilLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisUtilLibrary, IsNonNullObject));
-	ULANG_ASSERT(IsNonNullObjectFunction);
-	UFunction* TaskCancelFunction = USolarisCoroutineLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(USolarisCoroutineLibrary, TaskCancel));
-	ULANG_ASSERT(TaskCancelFunction);
-
-	for (const FTaskBlock& Block : MakeArrayView(Blocks, TopLevelExprNum))
+	// Link every `goto ArmSuspended` and `goto CancelLeftoverArms` to their blocks.
+	for (FScriptWriter::LabelId Label : ArmSuspendedLabels)
 	{
-		if (!Block.CoroutineTaskProperty)
-		{
-			continue;
-		}
-		// @code
-		// if (not IsNonNullObject[Task]):
-		//     goto NullObject
-		// TaskCancel(Task)
-		// NullObject:
-		// @endcode
-		ScriptWriter << EX_JumpIfNot;
-		FScriptWriter::LabelId NullObjectLabel = ScriptWriter.EmitJumpTarget();
-		ScriptWriter << EX_CallMath;
-		ScriptWriter << IsNonNullObjectFunction;
-		EmitLocal(Block.CoroutineTaskProperty);
-		ScriptWriter << EX_EndFunctionParms;
-		ScriptWriter << EX_CallMath;
-		ScriptWriter << TaskCancelFunction;
-		EmitLocal(Block.CoroutineTaskProperty);
-		ScriptWriter << EX_EndFunctionParms;
-		ScriptWriter.CommitJump(NullObjectLabel);
+		ScriptWriter.CommitJump(Label, ArmSuspendedLabel);
+	}
+	for (FScriptWriter::LabelId Label : CancelLeftoverArmsLabels)
+	{
+		ScriptWriter.CommitJump(Label, CancelLeftoverArmsLabel);
 	}
 
 	// Discard the blocks after they have been processed.
-	TaskBlockPop(TopLevelExprNum);
+	TaskBlockPop(NumRaceBlocks);
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// Has return only if all paths end with a return statement.
-	return (ReturnCount == TopLevelExprNum ? EEmitResult::HasReturn : EEmitResult::HasNoReturn);
+	return (ReturnCount == NumRaceBlocks ? EEmitResult::HasReturn : EEmitResult::HasNoReturn);
 }
 
 FCodeGenerator::EEmitResult FCodeGenerator::EmitBranch(const uLang::CExprBranch* Expr, FProperty* ResultDestination)
