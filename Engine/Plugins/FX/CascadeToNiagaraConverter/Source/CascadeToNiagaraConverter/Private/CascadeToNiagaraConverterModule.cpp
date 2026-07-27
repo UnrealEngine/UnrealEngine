@@ -8,6 +8,8 @@
 #include "NiagaraMessageManager.h"
 #include "NiagaraStackGraphUtilitiesAdapterLibrary.h"
 #include "PythonScriptTypes.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
 
 IMPLEMENT_MODULE(ICascadeToNiagaraConverterModule, CascadeToNiagaraConverter);
 DEFINE_LOG_CATEGORY(LogFXConverter);
@@ -75,19 +77,41 @@ void ICascadeToNiagaraConverterModule::ExecuteConvertCascadeSystemToNiagaraSyste
 {
 	UConvertCascadeToNiagaraResults* Results = NewObject<UConvertCascadeToNiagaraResults>();
 
+	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("CascadeToNiagaraConverter"));
+
+	if (!Plugin.IsValid())
+	{
+		return;
+	}
+
+	const FString PythonScriptPath = FPaths::Combine(
+		Plugin->GetBaseDir(),
+		TEXT("Content"),
+		TEXT("Python"),
+		TEXT("ConvertCascadeToNiagara.py"));
+
 	bool bCancelled = false;
 	bool bSuccess = true;
 	double StartTime = FPlatformTime::Seconds();
+
 	for (UParticleSystem* CascadeSystem : CascadeSystems)
 	{
+		if (!CascadeSystem)
+		{
+			continue;
+		}
+
 		Results->Init();
-		FPythonCommandEx PythonCommand = FPythonCommandEx();
+
+		FPythonCommandEx PythonCommand;
 		PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
 
-		PythonCommand.Command = "../../Plugins/FX/CascadeToNiagaraConverter/Content/Python/ConvertCascadeToNiagara.py ";
-		PythonCommand.Command.Append(*CascadeSystem->GetPathName());
-		PythonCommand.Command.Append(" ");
-		PythonCommand.Command.Append(*Results->GetPathName());
+		PythonCommand.Command = PythonScriptPath;
+		PythonCommand.Command.Append(TEXT(" "));
+		PythonCommand.Command.Append(CascadeSystem->GetPathName());
+		PythonCommand.Command.Append(TEXT(" "));
+		PythonCommand.Command.Append(Results->GetPathName());
+
 		IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand);
 
 		if (Results->bCancelledByUser)
@@ -95,10 +119,9 @@ void ICascadeToNiagaraConverterModule::ExecuteConvertCascadeSystemToNiagaraSyste
 			bCancelled = true;
 			break;
 		}
+
 		if (Results->bCancelledByPythonError)
 		{
-			// raise modal dialog of status
-			//PythonCommand.CommandResult
 			bSuccess = false;
 			break;
 		}
@@ -109,7 +132,8 @@ void ICascadeToNiagaraConverterModule::ExecuteConvertCascadeSystemToNiagaraSyste
 	Attributes.Emplace(TEXT("Cancelled"), bCancelled);
 	Attributes.Emplace(TEXT("Error"), bSuccess == false);
 	Attributes.Emplace(TEXT("AssetCount"), CascadeSystems.Num());
-	NiagaraAnalytics::RecordEvent("Cascade.Conversion", Attributes);
+
+	NiagaraAnalytics::RecordEvent(TEXT("Cascade.Conversion"), Attributes);
 }
 
 #undef LOCTEXT_NAMESPACE //"CascadeToNiagaraConverterModule"

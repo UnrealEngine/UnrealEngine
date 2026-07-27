@@ -28,6 +28,7 @@ public class CascadeToNiagaraConverter : ModuleRules
 				"CoreUObject",
 				"Slate",
 				"SlateCore",
+				"Projects",
 				"PythonScriptPlugin",
 			}
 		);
