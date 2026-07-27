@@ -607,6 +607,76 @@ TConstArrayView<FStateTreeExecutionFrame> FStateTreeReadOnlyExecutionContext::Ge
 	return Exec.ActiveFrames;
 }
 
+TArray<UE::StateTree::ExecutionContext::FStateCompletionInfo> FStateTreeReadOnlyExecutionContext::GetCompletionStatus() const
+{
+	using namespace UE::StateTree::ExecutionContext;
+
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return {};
+	}
+
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+	TArray<FStateCompletionInfo> Result;
+
+	for (const FStateTreeExecutionFrame& Frame : Exec.ActiveFrames)
+	{
+		// Global tasks — represented with an invalid state handle.
+		if (Frame.bIsGlobalFrame)
+		{
+			FStateCompletionInfo& GlobalInfo = Result.AddDefaulted_GetRef();
+			GlobalInfo.StateTree = Frame.StateTree;
+			GlobalInfo.StateHandle = FStateTreeStateHandle::Invalid;
+
+			const UE::StateTree::FConstTasksCompletionStatus GlobalStatus = Frame.ActiveTasksStatus.GetStatus(TNotNull<const UStateTree*>(Frame.StateTree.Get()));
+			GlobalInfo.CompletionStatus = GlobalStatus.GetCompletionStatus();
+
+			const uint16 GlobalTasksBegin = Frame.StateTree->GetGlobalTasksBegin();
+			const uint16 GlobalTasksNum = Frame.StateTree->GetGlobalTasksNum();
+			for (int32 TaskNodeIndex = GlobalTasksBegin; TaskNodeIndex < GlobalTasksBegin + GlobalTasksNum; ++TaskNodeIndex)
+			{
+				if (const FStateTreeTaskBase* Task = Frame.StateTree->GetNode(TaskNodeIndex).GetPtr<const FStateTreeTaskBase>())
+				{
+					FTaskCompletionInfo& TaskInfo = GlobalInfo.Tasks.AddDefaulted_GetRef();
+					TaskInfo.TaskNodeIndex = TaskNodeIndex;
+					TaskInfo.Name = Task->Name;
+					TaskInfo.Status = GlobalStatus.GetStatus(TaskNodeIndex - GlobalTasksBegin);
+				}
+			}
+		}
+
+		// Per-state tasks.
+		for (int32 StateIndex = 0; StateIndex < Frame.ActiveStates.Num(); ++StateIndex)
+		{
+			const FStateTreeStateHandle StateHandle = Frame.ActiveStates[StateIndex];
+			const FCompactStateTreeState* State = Frame.StateTree->GetStateFromHandle(StateHandle);
+			check(State);
+
+			FStateCompletionInfo& Info = Result.AddDefaulted_GetRef();
+			Info.StateTree = Frame.StateTree;
+			Info.StateHandle = StateHandle;
+
+			const UE::StateTree::FConstTasksCompletionStatus StateStatus = Frame.ActiveTasksStatus.GetStatus(*State);
+			Info.CompletionStatus = StateStatus.GetCompletionStatus();
+
+			for (int32 TaskNodeIndex = State->TasksBegin; TaskNodeIndex < State->TasksBegin + State->TasksNum; ++TaskNodeIndex)
+			{
+				if (const FStateTreeTaskBase* Task = Frame.StateTree->GetNode(TaskNodeIndex).GetPtr<const FStateTreeTaskBase>())
+				{
+					FTaskCompletionInfo& TaskInfo = Info.Tasks.AddDefaulted_GetRef();
+					TaskInfo.TaskNodeIndex = TaskNodeIndex;
+					TaskInfo.Name = Task->Name;
+					TaskInfo.Status = StateStatus.GetStatus(TaskNodeIndex - State->TasksBegin);
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
 FString FStateTreeReadOnlyExecutionContext::GetActiveStateName() const
 {
 	if (!IsValid())
@@ -4197,7 +4267,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<FSelectStateResult>&
 			if (!EnumHasAnyFlags(CurrentFrame.StateTree->GetStateSelectionRules(), EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates)
 				&& bIsStateSustained)
 			{
-				CurrentFrame.ActiveTasksStatus.GetStatus(CurrentState).ResetStatus(CurrentState.TasksNum);
+				CurrentFrame.ActiveTasksStatus.GetStatus(CurrentState).ResetStatus(CurrentState.CompletionTasksNumberOfBits);
 			}
 
 			// Remove the state from the active states if it "changed".

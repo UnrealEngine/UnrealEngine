@@ -48,7 +48,7 @@ namespace UE::StateTree::ExecutionContext
 	using FTaskCompletionDelegateDispatcherContainer = TArray<FStateTreeDelegateDispatcher, TInlineAllocator<3>>;
 	/** Find the dispatcher for a task completion if one matches the task node and condition. */
 	UE_API FTaskCompletionDelegateDispatcherContainer GetTaskCompletionDispatcher(TNotNull<const UStateTree*> StateTree, int32 NodeIndex, UE::StateTree::ETaskCompletionStatus TaskStatus);
-}
+} //namespace UE::StateTree::ExecutionContext
 
 /**
  * Delegate used by the execution context to collect external data views for a given StateTree asset.
@@ -142,6 +142,9 @@ public:
 
 	/** @return the names of all the active state. */
 	UE_API TArray<FName> GetActiveStateNames() const;
+
+	/** @return completion status for each active state and its tasks, across all active frames. Global tasks appear as an entry with an invalid state handle. */
+	UE_API TArray<UE::StateTree::ExecutionContext::FStateCompletionInfo> GetCompletionStatus() const;
 
 #if WITH_GAMEPLAY_DEBUGGER
 	/** @return Debug string describing the current state of the execution */
