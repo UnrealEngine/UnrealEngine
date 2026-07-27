@@ -36,12 +36,6 @@ namespace UE::Private
 	};
 } // namespace UE::Private
 
-static bool GVarAnimNodeMotionMatchingDrawQuery = false;
-static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawQuery(TEXT("a.AnimNode.MotionMatching.DebugDrawQuery"), GVarAnimNodeMotionMatchingDrawQuery, TEXT("Draw input query"));
-
-static bool GVarAnimNodeMotionMatchingDrawCurResult = false;
-static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawCurResult(TEXT("a.AnimNode.MotionMatching.DebugDrawCurResult"), GVarAnimNodeMotionMatchingDrawCurResult, TEXT("Draw current result"));
-
 static bool GVarAnimNodeMotionMatchingDrawInfo = false;
 static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingDrawInfo(TEXT("a.AnimNode.MotionMatching.DebugDrawInfo"), GVarAnimNodeMotionMatchingDrawInfo, TEXT("Draw info like current databases and asset"));
 
