@@ -62,6 +62,12 @@
 
 #define LOCTEXT_NAMESPACE "AssetRenameManager"
 
+static int32 GCreateRedirectors = 1;
+static FAutoConsoleVariableRef CVarCreateRedirectors(
+	TEXT("AssetTools.CreateRedirectors"),
+	GCreateRedirectors,
+	TEXT("Determines whether asset redirectors should be created on rename/move. 0 = Never, 1 (Default) = Only if referenced, 2 = Always. Note that not creating a redirector might break your asset references."));
+
 namespace AssetRenameManagerImpl
 {
 	// Same as CheckSubPath.IsEmpty() || SubPath == CheckSubPath || SubPath.StartsWith(CheckSubPath + TEXT("."))
@@ -1788,7 +1794,7 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 			PGN.ObjectName = RenameData.NewName;
 			PGN.GroupName = TEXT("");
 			PGN.PackageName = RenameData.NewPackagePath / PGN.ObjectName;
-			bool bLeaveRedirector = RenameData.bCreateRedirector;
+			bool bLeaveRedirector = GCreateRedirectors != 1 ? (GCreateRedirectors > 0) : RenameData.bCreateRedirector;
 
 			UPackage* OldPackage = Asset->GetOutermost();
 
