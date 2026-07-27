@@ -637,7 +637,7 @@ void SVisualLogger::HandleLoadCommandExecute()
 	bool bOpened = false;
 	if (DesktopPlatform)
 	{
-		const FString DefaultBrowsePath = FString::Printf(TEXT("%slogs/"), *FPaths::ProjectSavedDir());
+		const FString DefaultBrowsePath = FPaths::ProjectLogDir();
 
 		bOpened = DesktopPlatform->OpenFileDialog(
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
@@ -712,7 +712,7 @@ void SVisualLogger::HandleSaveCommand(bool bSaveAllData)
 		bool bSaved = false;
 		if (DesktopPlatform)
 		{
-			const FString DefaultBrowsePath = FString::Printf(TEXT("%slogs/"), *FPaths::ProjectSavedDir());
+			const FString DefaultBrowsePath = FPaths::ProjectLogDir();
 			bSaved = DesktopPlatform->SaveFileDialog(
 				FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
 				LOCTEXT("NewProjectBrowseTitle", "Choose a project location").ToString(),
