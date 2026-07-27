@@ -3,6 +3,7 @@
 #include "Modules/ModuleManager.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 
+#include "CsvProfilerToolset.h"
 #include "GpuProfilerToolset.h"
 #include "StatsToolset.h"
 
@@ -12,6 +13,7 @@ class FPerfToolsetModule : public IModuleInterface
 {
 	void StartupModule()
 	{
+		UToolsetRegistry::RegisterToolsetClass(UCsvProfilerToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UStatsToolset::StaticClass());
 		UToolsetRegistry::RegisterToolsetClass(UGpuProfilerToolset::StaticClass());
 		UToolsetRegistry::EnableCookedRuntimeSupport(TEXT("PerfToolset"));
@@ -21,6 +23,7 @@ class FPerfToolsetModule : public IModuleInterface
 	{
 		UToolsetRegistry::UnregisterToolsetClass(UGpuProfilerToolset::StaticClass());
 		UToolsetRegistry::UnregisterToolsetClass(UStatsToolset::StaticClass());
+		UToolsetRegistry::UnregisterToolsetClass(UCsvProfilerToolset::StaticClass());
 	}
 };
 

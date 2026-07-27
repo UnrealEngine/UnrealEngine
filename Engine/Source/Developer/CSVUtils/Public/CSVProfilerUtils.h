@@ -50,4 +50,20 @@ namespace CsvUtils
 	 */
 	CSVUTILS_API bool ReadFromCsvBin(FCsvProfilerCapture& OutCapture, const TCHAR* FilePath, TArray<FText>* OutErrors = nullptr);
 
+	/** Which reader a capture needs. Binary captures often ship with a .csv extension, so format is decided from content, not the name alone. */
+	enum class ECsvFormat : uint8
+	{
+		Csv,
+		CsvBin,
+		Unknown
+	};
+
+	/**
+	 * Classifies a capture as text or binary so the matching reader is chosen. Decides from the
+	 * binary "CSVBIN" magic when present, otherwise from the file extension.
+	 * @param FilePath Local path to the capture.
+	 * @return CsvBin, Csv, or Unknown for an unrecognised extension.
+	 */
+	CSVUTILS_API ECsvFormat DetectCsvFormat(const FString& FilePath);
+
 }

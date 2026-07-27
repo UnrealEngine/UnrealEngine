@@ -19,8 +19,10 @@ public class PerfToolset : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"CSVUtils",
 				"Engine",
 				"Json",
+				"Projects",
 				"RHI",
 				"RenderCore",
 				"ToolsetRegistry",

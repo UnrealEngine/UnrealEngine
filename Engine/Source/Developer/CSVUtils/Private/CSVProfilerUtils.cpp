@@ -31,6 +31,8 @@ static const FText UncompressedFormatSupportText(
 	LOCTEXT("UncompressedFormatSupport", "Uncompressed format loading is not yet supported."));
 static const FText SampleDataNotFoundText(
 	LOCTEXT("SampleDataNotFound", "Unable to find sample with name {SampleName} to serialize."));
+static const FText DecompressionFailedText(
+	LOCTEXT("DecompressionFailed", "Failed to decompress sample value data for stat {SampleName}."));
 
 static constexpr FStringView SampleNameKey(TEXTVIEW("SampleName"));
 
@@ -540,6 +542,12 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 					/*               Flags = */ COMPRESS_NoFlags,
 					/*     CompressionData = */ WindowSizeRawDeflate))
 			{
+				// Without a reason here the caller can only report a bare "failed to read", which is
+				// indistinguishable from a missing file. Name the stat whose value block failed.
+				if (OutErrors)
+				{
+					OutErrors->Add(FText::FormatNamed(DecompressionFailedText, FString(SampleNameKey), FText::FromString(Sample.Name)));
+				}
 				return false;
 			}
 
@@ -547,7 +555,13 @@ bool SerializeBin(FArchive& Ar, FCsvProfilerCapture& OutCapture, TArray<FText>* 
 		}
 		else
 		{
-			unimplemented();
+			// Uncompressed value blocks are not a format the writer emits. Report it as a read error
+			// rather than assert, so callers passing arbitrary or hand-crafted paths fail cleanly.
+			if (OutErrors)
+			{
+				OutErrors->Add(UncompressedFormatSupportText);
+			}
+			return false;
 		}
 	}
 
@@ -619,6 +633,46 @@ bool ReadFromCsvBin(FCsvProfilerCapture& OutCapture, const TCHAR* FilePath, TArr
 		return CsvUtils::Private::SerializeBin(*Archive, OutCapture, OutErrors);
 	}
 	return false;
+}
+
+ECsvFormat DetectCsvFormat(const FString& FilePath)
+{
+	// Sniff the binary magic first: a binary capture frequently carries a .csv extension, and handing it
+	// to the text reader asserts. The magic is a fixed 7-byte pattern at the start of the file: a 0x06
+	// byte (the length prefix the writer emits for the string) followed by the characters "CSVBIN".
+	if (TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*FilePath)); Reader.IsValid())
+	{
+		constexpr uint8 Magic[] = { 0x06, 'C', 'S', 'V', 'B', 'I', 'N' };
+		if (Reader->TotalSize() >= static_cast<int64>(sizeof(Magic)))
+		{
+			uint8 Header[UE_ARRAY_COUNT(Magic)] = {};
+			Reader->Serialize(Header, sizeof(Header));
+
+			if (Reader->IsError())
+			{
+				return ECsvFormat::Unknown;
+			}
+
+			if (FMemory::Memcmp(Header, Magic, sizeof(Magic)) == 0)
+			{
+				return ECsvFormat::CsvBin;
+			}
+		}
+	}
+
+	// No magic on a clean read (or the file is too short or could not be opened): fall back to the
+	// extension. A ".csv.bin" path ends in ".bin", not ".csv", so the two suffix checks are independent.
+	if (FilePath.EndsWith(TEXT(".csv.bin"), ESearchCase::IgnoreCase))
+	{
+		return ECsvFormat::CsvBin;
+	}
+
+	if (FilePath.EndsWith(TEXT(".csv"), ESearchCase::IgnoreCase))
+	{
+		return ECsvFormat::Csv;
+	}
+
+	return ECsvFormat::Unknown;
 }
 
 }

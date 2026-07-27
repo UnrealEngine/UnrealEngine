@@ -8,7 +8,8 @@ public class CSVUtils : ModuleRules
 	public CSVUtils(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
+
+		IsRedistributableOverride = true;
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
