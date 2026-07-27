@@ -403,6 +403,11 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	RawRHITTime = FPlatformTime::ToMilliseconds(GRHIThreadTime);
 	RHITTime = 0.9 * RHITTime + 0.1 * RawRHITTime;
 
+#if UE_TASK_TIMING_ENABLE
+	RawSlackTime = FPlatformTime::ToMilliseconds64(GSlackTime);
+	SlackTime = 0.9 * SlackTime + 0.1 * RawSlackTime;
+#endif
+
 	RawInputLatencyTime = FPlatformTime::ToMilliseconds64(GInputLatencyTime);
 	InputLatencyTime = 0.9 * InputLatencyTime + 0.1 * RawInputLatencyTime;
 
@@ -450,6 +455,9 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	float Max_GPUFrameTime[MAX_NUM_GPUS] = { 0.0f };
 	float Max_FrameTime = 0.0f;
 	float Max_RHITTime = 0.0f;
+#if UE_TASK_TIMING_ENABLE
+	float Max_SlackTime = 0.0f;
+#endif
 	float Max_InputLatencyTime = 0.0f;
 
 	FViewportClient* Client = InViewport->GetClient();
@@ -466,6 +474,9 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	}
 	FrameTimes[CurrentIndex] = bShowRawUnitTimes ? RawFrameTime : FrameTime;
 	RHITTimes[CurrentIndex] = bShowRawUnitTimes ? RawRHITTime : RHITTime;
+#if UE_TASK_TIMING_ENABLE
+	SlackTimes[CurrentIndex] = bShowRawUnitTimes ? RawSlackTime : SlackTime;
+#endif
 	InputLatencyTimes[CurrentIndex] = bShowRawUnitTimes ? RawInputLatencyTime : InputLatencyTime;
 	for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
 	{
@@ -506,6 +517,12 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			{
 				Max_RHITTime = RHITTimes[MaxIndex];
 			}
+		#if UE_TASK_TIMING_ENABLE
+			if (Max_SlackTime < SlackTimes[MaxIndex])
+			{
+				Max_SlackTime = SlackTimes[MaxIndex];
+			}
+		#endif
 			if (Max_InputLatencyTime < InputLatencyTimes[MaxIndex])
 			{
 				Max_InputLatencyTime = InputLatencyTimes[MaxIndex];
@@ -817,6 +834,19 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			PushRows(/* RowsCount = */ 1);
 		}
 
+	#if UE_TASK_TIMING_ENABLE
+		{
+			DrawTitleString(TEXT("Slack"), /* UnitGraphColor = */ FColor(255, 100, 255));
+			DrawDefaultAvgCell(FString::Printf(STATUNIT_FORMAT_AVGTIME, SlackTime), GEngine->GetFrameTimeDisplayColor(SlackTime));
+			
+			if (bShowUnitMaxTimes)
+			{
+				DrawDefaultMaxCell(FString::Printf(STATUNIT_FORMAT_MAXTIME, Max_SlackTime), GEngine->GetFrameTimeDisplayColor(Max_SlackTime));
+			}
+			PushRows(/* RowsCount = */ 1);
+		}
+	#endif
+
 		{
 			if (bShowUnitMaxTimes)
 			{
@@ -1038,6 +1068,9 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 			EGS_GPU,
 			EGS_Frame,
 			EGS_RHIT,
+		#if UE_TASK_TIMING_ENABLE
+			EGS_Slack,
+		#endif
 			EGS_UnboundedHighValueCount,
 
 			EGS_DynRes = EGS_UnboundedHighValueCount,
@@ -1282,6 +1315,15 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 				GraphVerticalPixelPerValue = GraphVerticalPixelsPerMS;
 				StatColor = FLinearColor(1.0f, 0.1f, 1.0f);		// Green
 			}
+		#if UE_TASK_TIMING_ENABLE
+			else if (StatIndex == EGS_Slack)
+			{
+				AbsoluteAlertValueThreshold = AlertTimeMS;
+				Values = SlackTimes.GetData();
+				GraphVerticalPixelPerValue = GraphVerticalPixelsPerMS;
+				StatColor = FLinearColor(1.0f, 0.5f, 0.0f);		// Orange
+			}
+		#endif
 			else if (StatIndex == EGS_DynRes) //-V547
 			{
 				const DynamicRenderScaling::FBudget& Budget = GDynamicPrimaryResolutionFraction;

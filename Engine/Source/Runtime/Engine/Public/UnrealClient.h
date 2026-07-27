@@ -311,6 +311,9 @@ struct FStatUnitData
 	uint64 GPUExternalMemoryUsage[MAX_NUM_GPUS];
 	float FrameTime;
 	float RHITTime;
+#if UE_TASK_TIMING_ENABLE
+	float SlackTime;
+#endif
 	float InputLatencyTime;
 
 	/** Raw equivalents of the above variables */
@@ -326,6 +329,9 @@ struct FStatUnitData
 	uint64 RawGPUExternalMemoryUsage[MAX_NUM_GPUS];
 	float RawFrameTime;
 	float RawRHITTime;
+#if UE_TASK_TIMING_ENABLE
+	float RawSlackTime;
+#endif
 	float RawInputLatencyTime;
 
 	/** Time that has transpired since the last draw call */
@@ -340,6 +346,9 @@ struct FStatUnitData
 	TArray<float> GPUFrameTimes[MAX_NUM_GPUS];
 	TArray<float> FrameTimes;
 	TArray<float> RHITTimes;
+#if UE_TASK_TIMING_ENABLE
+	TArray<float> SlackTimes;
+#endif
 	TArray<float> InputLatencyTimes;
 	DynamicRenderScaling::TMap<TArray<float>> ResolutionFractions;
 #endif //!UE_BUILD_SHIPPING
@@ -355,6 +364,9 @@ struct FStatUnitData
 		, GPUExternalUsageFraction{ 0.0f }
 		, FrameTime(0.0f)
 		, RHITTime(0.0f)
+	#if UE_TASK_TIMING_ENABLE
+		, SlackTime(0.0f)
+	#endif
 		, InputLatencyTime(0.0f)
 		, RawRenderThreadTime(0.0f)
 		, RawRenderThreadTimeCriticalPath(0.0f)
@@ -366,6 +378,9 @@ struct FStatUnitData
 		, RawGPUExternalUsageFraction{ 0.0f }
 		, RawFrameTime(0.0f)
 		, RawRHITTime(0.0f)
+	#if UE_TASK_TIMING_ENABLE
+		, RawSlackTime(0.0f)
+	#endif
 		, RawInputLatencyTime(0.0f)
 		, LastTime(0.0)
 	{
@@ -379,6 +394,9 @@ struct FStatUnitData
 		}
 		FrameTimes.AddZeroed(NumberOfSamples);
 		RHITTimes.AddZeroed(NumberOfSamples);
+	#if UE_TASK_TIMING_ENABLE
+		SlackTimes.AddZeroed(NumberOfSamples);
+	#endif
 		InputLatencyTimes.AddZeroed(NumberOfSamples);
 		for (TLinkedList<DynamicRenderScaling::FBudget*>::TIterator BudgetIt(DynamicRenderScaling::FBudget::GetGlobalList()); BudgetIt; BudgetIt.Next())
 		{

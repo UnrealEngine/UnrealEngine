@@ -137,6 +137,26 @@ struct FRenderThreadIdleScope
 /** How many cycles the from sampling input to the frame being flipped. */
 extern RHI_API std::atomic<uint64> GInputLatencyTime;
 
+#if UE_TASK_TIMING_ENABLE
+struct FRHIFrameTiming
+{
+	// The engine frame number this data corresponds to.
+	uint64 FrameNumber;
+
+	// Time of the frame deadline (i.e. vblank flip) in cycles.
+	uint64 EndTime;
+
+	// The total "slack" time in cycles, along the critical path.
+	uint64 Slack;
+
+	// The total "work" time in cycles, along the critical path.
+	uint64 Work;
+};
+
+extern RHI_API TSpscQueue<FRHIFrameTiming> GRHIFrameTimingQueue;
+extern RHI_API uint64 GSlackTime;
+#endif
+
 /*UE::Trace::FChannel& FORCEINLINE GetRHICommandsChannel() 
 {
 

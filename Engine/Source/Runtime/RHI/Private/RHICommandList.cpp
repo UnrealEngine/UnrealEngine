@@ -123,6 +123,11 @@ uint32 GRenderThreadIdle[ERenderThreadIdleTypes::Num] = { 0 };
 /** How many cycles the from sampling input to the frame being flipped. */
 std::atomic<uint64> GInputLatencyTime = 0;
 
+#if UE_TASK_TIMING_ENABLE
+uint64 GSlackTime = 0;
+RHI_API TSpscQueue<FRHIFrameTiming> GRHIFrameTimingQueue;
+#endif
+
 FRHICommandListExecutor GRHICommandList;
 
 static FCriticalSection GRHIThreadOnTasksCritical;

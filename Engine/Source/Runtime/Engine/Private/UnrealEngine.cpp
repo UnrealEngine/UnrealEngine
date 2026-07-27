@@ -3041,8 +3041,100 @@ void UEngine::SetFlashIndicatorLatencyMarker(uint64 FrameNumber)
 	}
 }
 
+#if UE_TASK_TIMING_ENABLE
+TAutoConsoleVariable<bool>  CVarFramePacingEnable(
+	TEXT("r.FramePacing.Enabled"),
+	true,
+	TEXT("Enables the game-thread frame pacing throttle that drives measured pipeline slack toward 'r.FramePacing.TargetSlack'.")
+);
+
+TAutoConsoleVariable<float> CVarFramePacingTargetSlack(
+	TEXT("r.FramePacing.TargetSlack"),
+	10.0f,
+	TEXT("Desired pipeline slack in milliseconds. The top-of-pipe game thread throttle is adjusted such that work completes ")
+	TEXT("just-in-time for the next vblank deadline, minus this amount of 'slack' time. Larger slack values increase input latency ")
+	TEXT("but allows for better hitch absorption.")
+);
+
+TAutoConsoleVariable<float> CVarFramePacingWorkForecastSmoothing(
+	TEXT("r.FramePacing.WorkForecastSmoothing"),
+	0.1f,
+	TEXT("Percentage of the previous work forecast to retain for the next frame. 0 disables smoothing.")
+);
+#endif
+
 void UEngine::UpdateTimeAndHandleMaxTickRate()
 {
+#if UE_TASK_TIMING_ENABLE
+	ON_SCOPE_EXIT
+	{
+		ENQUEUE_RENDER_COMMAND(CloseRHIPipes)([](FRHICommandListImmediate& RHICmdList)
+		{
+			// Ensure RHI task pipes are closed so that they get the new timing context we set below.
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::SubmitToGPU | ERHISubmitFlags::ClosePipes);
+		});
+		
+		// Commit the new frame counter to the task timing system.
+		UE::Tasks::Timing::SetFrameCounter(GFrameCounter);
+	};
+
+	// The wall-clock time we should begin the next frame.
+	// (Default is the current time so that we begin immediately).
+	uint64 TargetStartTime = FPlatformTime::Cycles64();
+
+	bool bFramePacingActive = false;
+
+	{
+		const bool   bEnabled              = CVarFramePacingEnable.GetValueOnGameThread() && FApp::CanEverRender();
+		const double WorkForecastSmoothing = CVarFramePacingWorkForecastSmoothing.GetValueOnGameThread();
+		const int64  TargetSlack           = int64((CVarFramePacingTargetSlack.GetValueOnGameThread() / 1000.0) / FPlatformTime::GetSecondsPerCycle64());
+
+		// @todo task timing - actual refresh rate needs to be reported by the RHI, rather than hardcoded to 60hz.
+		const double FrameCycles = (1 / 60.0) / FPlatformTime::GetSecondsPerCycle64();
+
+		static TOptional<uint64> WorkForecast;
+		static TOptional<FRHIFrameTiming> LastTiming;
+
+		// Drain the RHI frame data queue, even when frame pacing is disabled, to avoid leaks.
+		FRHIFrameTiming Timing;
+		extern RHI_API TSpscQueue<FRHIFrameTiming> GRHIFrameTimingQueue;
+		while (GRHIFrameTimingQueue.Dequeue(Timing))
+		{
+			LastTiming = Timing;
+
+			if (bEnabled)
+			{
+				// Update our work forecast for the next frame based on the
+				// reported critical path work time from the previous frame.
+				if (WorkForecast.IsSet())
+				{
+					WorkForecast = (*WorkForecast) * WorkForecastSmoothing + Timing.Work * (1.0 - WorkForecastSmoothing);
+				}
+				else
+				{
+					WorkForecast = Timing.Work;
+				}
+			}
+
+			// Keep the latest reported slack in a global to report it via stat unit
+			GSlackTime = Timing.Slack;
+		}
+
+		if (bEnabled && LastTiming.IsSet() && WorkForecast.IsSet())
+		{
+			// Use the latest timing data and our work forecast to compute when we should start the next frame,
+			// such that all work for the frame is completed before the vblank deadline, with "target slack" milliseconds of spare time.
+
+			int64 FrameDelta = GFrameCounter - LastTiming->FrameNumber;
+			int64 NextFlipTime = FrameDelta * FrameCycles + LastTiming->EndTime;
+
+			TargetStartTime = NextFlipTime - *WorkForecast - TargetSlack;
+
+			bFramePacingActive = true;
+		}
+	}
+#endif
+
 	PumpABTest();
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	FTimedMemReport::Get().PumpTimedMemoryReports();
@@ -3139,6 +3231,14 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 				break;
 			}
 		}
+
+	#if UE_TASK_TIMING_ENABLE
+		if (!bMaxTickRateHandled && bFramePacingActive)
+		{
+			uint64 Cycles = FMath::Max(0ll, int64(TargetStartTime - FPlatformTime::Cycles64()));
+			WaitTime = Cycles * FPlatformTime::GetSecondsPerCycle64();
+		}
+	#endif
 
 		// Enforce maximum framerate and smooth framerate by waiting.
 		double ActualWaitTime = 0.f;
