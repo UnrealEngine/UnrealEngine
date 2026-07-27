@@ -2,6 +2,9 @@
 
 #include "Blueprint/UserWidget.h"
 
+#include "Blueprint/ResolveUserWidgetClassDelegate.h"
+#include "Blueprint/UserWidgetVariantResolver.h"
+#include "Blueprint/UserWidgetVariantSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Rendering/DrawElements.h"
 #include "Sound/SoundBase.h"
@@ -232,6 +235,108 @@ void UUserWidget::DuplicateAndInitializeFromWidgetTree(UWidgetTree* InWidgetTree
 	if ( ensure(InWidgetTree) && !HasAnyFlags(RF_NeedPostLoad))
 	{
 		FObjectInstancingGraph ObjectInstancingGraph;
+
+		// Archetype substitution: gated on the precomputed WBPGC flag so trees with no substitutable
+		// archetypes pay a single bool check. When the flag is stale, scan InWidgetTree as fallback.
+		bool bShouldSubstituteVariantArchetypes = false;
+		if (FResolveUserWidgetClassDelegate::IsBound())
+		{
+			if (UWidgetBlueprintGeneratedClass* TreeOwningWBPGC = GetWidgetTreeOwningClass();
+				TreeOwningWBPGC && TreeOwningWBPGC->bWidgetTreeContainsSubstitutableArchetypes)
+			{
+				bShouldSubstituteVariantArchetypes = true;
+			}
+			else
+			{
+				InWidgetTree->ForEachWidget([&bShouldSubstituteVariantArchetypes](UWidget* Widget)
+				{
+					if (bShouldSubstituteVariantArchetypes || !Widget || !Widget->IsA(UUserWidget::StaticClass()))
+					{
+						return;
+					}
+					if (UUserWidgetVariantSubsystem::IsVariantResolverClass(Widget->GetClass()))
+					{
+						bShouldSubstituteVariantArchetypes = true;
+					}
+				});
+			}
+		}
+
+		if (bShouldSubstituteVariantArchetypes)
+		{
+			// Walk the source tree once and, for each UUserWidget archetype whose class resolves
+			// to a different class, allocate a substitute of the resolved class (no cross-class
+			// NewObject template; UObject requires InTemplate->IsA(InClass)). PrepopulateWithInstance
+			// maps Source archetype -> Substitute so the subsequent tree duplicate uses the variant.
+			UWorld* WorldForResolve = GetWorld();
+			if (!WorldForResolve)
+			{
+				if (const FLocalPlayerContext& ActivePlayerContext = GetPlayerContext(); ActivePlayerContext.IsValid())
+				{
+					WorldForResolve = ActivePlayerContext.GetWorld();
+				}
+			}
+			if (!WorldForResolve)
+			{
+				for (UObject* Outer = GetOuter(); Outer != nullptr; Outer = Outer->GetOuter())
+				{
+					if (UUserWidget* OuterUserWidget = Cast<UUserWidget>(Outer))
+					{
+						WorldForResolve = OuterUserWidget->GetWorld();
+						if (WorldForResolve)
+						{
+							break;
+						}
+					}
+				}
+			}
+
+			ULocalPlayer* LocalPlayerForResolve = nullptr;
+			if (const FLocalPlayerContext& ActivePlayerContext = GetPlayerContext(); ActivePlayerContext.IsValid())
+			{
+				LocalPlayerForResolve = ActivePlayerContext.GetLocalPlayer();
+			}
+
+			InWidgetTree->ForEachWidget([&ObjectInstancingGraph, WorldForResolve, LocalPlayerForResolve](UWidget* SourceWidget)
+			{
+				if (!SourceWidget || !SourceWidget->IsA(UUserWidget::StaticClass()))
+				{
+					return;
+				}
+				UClass* SourceClass = SourceWidget->GetClass();
+				if (!UUserWidgetVariantSubsystem::IsVariantResolverClass(SourceClass))
+				{
+					return;
+				}
+				UClass* ResolvedClass = FResolveUserWidgetClassDelegate::Execute(SourceClass, WorldForResolve, LocalPlayerForResolve);
+				if (!ResolvedClass || ResolvedClass == SourceClass)
+				{
+					return;
+				}
+				// Defense in depth: the subsystem already validated ResolvedClass against the variant
+				// contract (subclass of SourceClass, or sibling sharing its immediate base). Re-check
+				// here so a mis-bound delegate cannot inject an unrelated class into the instancing graph.
+				UClass* const ContractBase = SourceClass->GetSuperClass();
+				if (!ContractBase || ContractBase == UUserWidget::StaticClass() || !ResolvedClass->IsChildOf(ContractBase))
+				{
+					return;
+				}
+
+				// Allocate substitute in the transient package. The instancing graph will rename
+				// it under the new WidgetTree during the subsequent NewObject pass.
+				UWidget* Substitute = NewObject<UUserWidget>(
+					GetTransientPackage(),
+					ResolvedClass,
+					SourceWidget->GetFName(),
+					RF_Transient);
+
+				if (Substitute)
+				{
+					ObjectInstancingGraph.PrepopulateWithInstance(Substitute, SourceWidget);
+				}
+			});
+		}
+
 		WidgetTree = NewObject<UWidgetTree>(this, InWidgetTree->GetClass(), NAME_None, RF_Transactional, InWidgetTree, false, &ObjectInstancingGraph);
 		WidgetTree->SetFlags(RF_Transient | RF_DuplicateTransient);
 
@@ -2809,6 +2914,17 @@ UUserWidget* UUserWidget::CreateInstanceInternal(UObject* Outer, TSubclassOf<UUs
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Outer->GetPackage(), ELLMTagSet::Assets);
 	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(UserWidgetClass, ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(InstanceName, UserWidgetClass->GetFName(), Outer->GetPackage()->GetFName());
+
+	// Phase 1 substitution: only classes that implement IUserWidgetVariantResolver consult the
+	// delegate. Non-participating widgets skip resolution entirely (cached interface check).
+	if (FResolveUserWidgetClassDelegate::IsBound()
+		&& UUserWidgetVariantSubsystem::IsVariantResolverClass(UserWidgetClass))
+	{
+		if (UClass* Resolved = FResolveUserWidgetClassDelegate::Execute(UserWidgetClass, World, LocalPlayer))
+		{
+			UserWidgetClass = Resolved;
+		}
+	}
 
 	UUserWidget* NewWidget = NewObject<UUserWidget>(Outer, UserWidgetClass, InstanceName, RF_Transactional);
 	
