@@ -26,14 +26,24 @@ FJsonDomBuilder::FArray AddToolSchema(
 
 FJsonDomBuilder::FObject MakeToolSchemaEntry(
 	const FString& Name, const FString& Description,
-	FJsonDomBuilder::FObject& InputSchema, FJsonDomBuilder::FObject& OutputSchema)
+	FJsonDomBuilder::FObject& InputSchema, FJsonDomBuilder::FObject& OutputSchema,
+	EToolAccessMode AccessMode)
 {
 	FJsonDomBuilder::FObject ToolSchema;
 	ToolSchema.Set(TEXT("description"), Description);
 	ToolSchema.Set(TEXT("name"), Name);
 	ToolSchema.Set(TEXT("inputSchema"), InputSchema);
 	ToolSchema.Set(TEXT("outputSchema"), OutputSchema);
+	AddAccessModeToToolSchemaEntry(ToolSchema, AccessMode);
 	return ToolSchema;
+}
+
+void AddAccessModeToToolSchemaEntry(
+	FJsonDomBuilder::FObject& ToolSchema, EToolAccessMode AccessMode)
+{
+	FJsonDomBuilder::FObject Annotations;
+	Annotations.Set(TEXT("accessMode"), UE::ToolsetRegistry::ToAccessModeString(AccessMode));
+	ToolSchema.Set(TEXT("annotations"), Annotations);
 }
 
 FJsonDomBuilder::FObject MakeSchema()

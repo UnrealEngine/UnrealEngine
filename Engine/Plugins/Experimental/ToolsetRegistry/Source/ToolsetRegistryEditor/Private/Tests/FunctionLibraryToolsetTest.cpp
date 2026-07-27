@@ -106,6 +106,7 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		ToolEntry.Set(TEXT("description"), TEXT("Simple tool that does nothing and returns nothing."));
 		ToolEntry.Set(TEXT("name"), TEXT("ToolsetRegistryEditor.FakeToolset.SimpleNoReturnTool"));
 		ToolEntry.Set(TEXT("inputSchema"), InputSchema);
+		AddAccessModeToToolSchemaEntry(ToolEntry);
 
 		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
 	}

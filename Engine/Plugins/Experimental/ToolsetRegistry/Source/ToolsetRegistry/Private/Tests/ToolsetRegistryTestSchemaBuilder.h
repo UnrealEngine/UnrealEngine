@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "JsonDomBuilder.h"
 
+#include "ToolsetRegistry/ToolAccessMode.h"
+
 /// Utility functions for generating toolset JSON schemas.
 
 // Call this first to create a base toolset schema object with the toolset's name, version, and description.
@@ -18,10 +20,18 @@ TOOLSETREGISTRY_API FJsonDomBuilder::FArray AddToolSchema(
 	FJsonDomBuilder::FObject& Builder, FJsonDomBuilder::FArray& ToolsArray,
 	FJsonDomBuilder::FObject& ToolEntry);
 
-// Make a tool schema with the tool's name and description, input schema, and output schema.
+// Make a tool schema with the tool's name and description, input schema, output schema, and an
+// annotations object holding the access mode.
 TOOLSETREGISTRY_API FJsonDomBuilder::FObject MakeToolSchemaEntry(
 	const FString& Name, const FString& Description,
-	FJsonDomBuilder::FObject& InputSchema, FJsonDomBuilder::FObject& OutputSchema);
+	FJsonDomBuilder::FObject& InputSchema, FJsonDomBuilder::FObject& OutputSchema,
+	EToolAccessMode AccessMode = EToolAccessMode::Execute);
+
+// Add the annotations object carrying the tool's access mode to a tool schema entry.  The baker
+// emits it after the input and output schemas, so add it last to keep serialized key order
+// matching for tests that compare schema strings.
+TOOLSETREGISTRY_API void AddAccessModeToToolSchemaEntry(
+	FJsonDomBuilder::FObject& ToolSchema, EToolAccessMode AccessMode = EToolAccessMode::Execute);
 
 // Make a schema object that you can use for either an input or output schema.
 TOOLSETREGISTRY_API FJsonDomBuilder::FObject MakeSchema();
