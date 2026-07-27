@@ -1092,6 +1092,14 @@ FString FormatExitCode(int32 ExitCode)
 	// Translate common exit codes.
 	auto GetExitCodeName = [](int32 Code) -> const TCHAR*
 	{
+		switch (Code)
+		{
+			case ECrashExitCodes::CrashReporterCrashed:  return TEXT("CrashReporterCrashed");
+			case ECrashExitCodes::CrashHandlerCrashed:   return TEXT("CrashHandlerCrashed");
+			case ECrashExitCodes::CrashDuringStaticInit: return TEXT("CrashDuringStaticInit");
+			case ECrashExitCodes::UnhandledEnsure:       return TEXT("UnhandledEnsure");
+			default: break;
+		}
 #if PLATFORM_WINDOWS
 		switch (Code)
 		{
@@ -1154,6 +1162,32 @@ static void HandleAbnormalShutdown(FSharedCrashContext& CrashContext, uint64 Pro
 		// copy the log file to the temporary directory
 		const FString LogDestination = TempCrashDirectory / FPaths::GetCleanFilename(CrashContext.UserSettings.LogFilePath);
 		PlatformFile.CopyFile(*LogDestination, CrashContext.UserSettings.LogFilePath);
+
+		// When the application's crash reporting thread crashes while handling a crash (ECrashExitCodes::CrashReporterCrashed),
+		// the runtime leaves a last-resort minidump named with CrashHandlerCrashedDumpSuffix next to the log; attach it so the
+		// report carries callstacks. Only consider dumps written after this monitor instance started: dumps from earlier
+		// sessions may still be on disk.
+		const FString LogDirectory = FPaths::GetPath(CrashContext.UserSettings.LogFilePath);
+		TArray<FString> DumpFilenames;
+		IFileManager::Get().FindFiles(DumpFilenames, *(LogDirectory / (TEXT("*") + FString(CrashHandlerCrashedDumpSuffix))), /*Files*/true, /*Directories*/false);
+
+		const FDateTime SessionStartUtc = FDateTime::UtcNow() - FTimespan::FromSeconds(FPlatformTime::Seconds() - GStartTime);
+		FString NewestDumpFilename;
+		FDateTime NewestDumpTime = FDateTime::MinValue();
+		for (const FString& DumpFilename : DumpFilenames)
+		{
+			const FDateTime DumpTime = IFileManager::Get().GetTimeStamp(*(LogDirectory / DumpFilename));
+			if (DumpTime >= SessionStartUtc && DumpTime > NewestDumpTime)
+			{
+				NewestDumpTime = DumpTime;
+				NewestDumpFilename = DumpFilename;
+			}
+		}
+		if (!NewestDumpFilename.IsEmpty())
+		{
+			PlatformFile.CopyFile(*(TempCrashDirectory / NewestDumpFilename), *(LogDirectory / NewestDumpFilename));
+			FCrashReportAnalyticsSessionSummary::Get().LogEvent(TEXT("SyntheticCrash/ReporterCrashDumpAttached"));
+		}
 
 		// This crash is not a real one, but one to capture the Editor logs in case of abnormal termination.
 		FCrashReportAnalyticsSessionSummary::Get().LogEvent(TEXT("SyntheticCrash"));
