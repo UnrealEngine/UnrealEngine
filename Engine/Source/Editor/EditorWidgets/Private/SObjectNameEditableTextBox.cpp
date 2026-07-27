@@ -92,6 +92,9 @@ EActiveTimerReturnType SObjectNameEditableTextBox::UpdateHighlightSpringState( d
 		bUpdateHighlightSpring = false;
 	}
 
+	// Paint is cached, so the highlight only redraws when this timer invalidates it.
+	Invalidate(EInvalidateWidgetReason::Paint);
+
 	return bUpdateHighlightSpring ? EActiveTimerReturnType::Continue : EActiveTimerReturnType::Stop;
 }
 

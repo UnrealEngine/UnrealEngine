@@ -23,6 +23,14 @@ class UObject;
 namespace UE::EditorWidgets { class FObjectNameEditSinkRegistry; }
 struct FGeometry;
 
+class SObjectNameEditableTextBox;
+
+template <>
+struct TWidgetTypeTraits<SObjectNameEditableTextBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Widget wraps an editable text box for viewing the names of objects or editing the labels of actors */
 class SObjectNameEditableTextBox : public IObjectNameEditableTextBox
 {
