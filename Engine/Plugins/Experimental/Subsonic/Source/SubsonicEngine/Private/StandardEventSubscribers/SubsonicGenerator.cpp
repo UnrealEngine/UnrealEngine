@@ -192,7 +192,7 @@ namespace UE::Subsonic
 
 	void FSubsonicGenerator::SetFadeOutTime(float Seconds)
 	{
-		if (FadeGainDelta == 0.0f)
+		if (FMath::IsNearlyZero(FadeGainDelta))
 		{
 			FadeOutTimeSec = Seconds;
 		}

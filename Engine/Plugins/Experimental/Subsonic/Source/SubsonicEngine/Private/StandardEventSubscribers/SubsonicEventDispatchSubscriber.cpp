@@ -147,17 +147,27 @@ namespace UE::Subsonic
 	{
 		SetTickableTickType(ETickableTickType::Never);
 		Impl->Deinitialize();
+		Impl.Reset();
+
 		Super::Deinitialize();
 	}
 
 	void USubsonicEventDispatchSubscriber::CancelDelayedEventByName(const Core::FExecutorScopeKey& InKey, FName DelayName)
 	{
-		Impl->CancelDelayedEventByName(InKey, DelayName);
+		if (Impl.IsValid())
+		{
+			Impl->CancelDelayedEventByName(InKey, DelayName);
+		}
 	}
 
 	bool USubsonicEventDispatchSubscriber::ExecuteWithCycleGuard(const Core::FSubsonicExecutor& InExecutor, FName EventName)
 	{
-		return Impl->ExecuteWithCycleGuard(InExecutor, EventName);
+		if (Impl.IsValid())
+		{
+			return Impl->ExecuteWithCycleGuard(InExecutor, EventName);
+		}
+
+		return false;
 	}
 
 	void USubsonicEventDispatchSubscriber::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
@@ -166,7 +176,10 @@ namespace UE::Subsonic
 
 	void USubsonicEventDispatchSubscriber::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
-		Impl->OnExecutorUnregistered(InExecutor);
+		if (Impl.IsValid())
+		{
+			Impl->OnExecutorUnregistered(InExecutor);
+		}
 	}
 
 	void USubsonicEventDispatchSubscriber::ScheduleDelayedEventByName(
@@ -176,12 +189,18 @@ namespace UE::Subsonic
 		float Delay,
 		TWeakPtr<const Core::FSubsonicExecutor> WeakExecutor)
 	{
-		Impl->ScheduleDelayedEventByName(InKey, DelayName, EventName, Delay, MoveTemp(WeakExecutor));
+		if (Impl.IsValid())
+		{
+			Impl->ScheduleDelayedEventByName(InKey, DelayName, EventName, Delay, MoveTemp(WeakExecutor));
+		}
 	}
 
 	void USubsonicEventDispatchSubscriber::Tick(float DeltaTime)
 	{
-		Impl->Tick(DeltaTime);
+		if (Impl.IsValid())
+		{
+			Impl->Tick(DeltaTime);
+		}
 	}
 
 	TStatId USubsonicEventDispatchSubscriber::GetStatId() const
