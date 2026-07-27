@@ -627,19 +627,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < AnimContextsNum; ++AnimInstanceIndex)
 	{
 		const UObject* AnimContext = GetAnimContext(SearchContext.GetContexts()[AnimInstanceIndex]);
-		const UObject* SkeletalMeshComponent = nullptr;
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
-		{
-			SkeletalMeshComponent = AnimInstance->GetOuter();
-		}
-		else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
-		{
-			const AActor* Actor = ActorComponent->GetOwner();
-			check(Actor);
-				
-			SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>();
-		}
-
+		const UObject* SkeletalMeshComponent = GetContextSkeletalMeshComponent(AnimContext, false, false);
 		if (!SkeletalMeshComponent || CANNOT_TRACE_OBJECT(SkeletalMeshComponent))
 		{
 			return;
