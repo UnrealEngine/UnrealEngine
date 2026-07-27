@@ -7,6 +7,7 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/ScopeExit.h"
 #include "Tests/TestHarnessAdapter.h"
 
 TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform::Misc", "[Core][GenericPlatform][SmokeFilter]")
@@ -28,7 +29,7 @@ TEST_CASE_NAMED(FGenericPlatformMiscTest, "System::Core::GenericPlatform::Misc",
 		TDelegate<int32(const FString&)> PreviousDelegate = MoveTemp(FCoreDelegates::PakChunkIdOverrideDelegate);
 		ON_SCOPE_EXIT
 		{
-				FCoreDelegates::PakChunkIdOverrideDelegate = MoveTemp(PreviousDelegate);
+			FCoreDelegates::PakChunkIdOverrideDelegate = MoveTemp(PreviousDelegate);
 		};
 
 		FCoreDelegates::PakChunkIdOverrideDelegate.BindLambda([](const FString& InPakchunkName)

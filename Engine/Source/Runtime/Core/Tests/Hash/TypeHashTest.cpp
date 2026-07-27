@@ -2,6 +2,7 @@
 
 #if WITH_TESTS
 
+#include "Templates/TypeHash.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Tests/Assertions.h"
 

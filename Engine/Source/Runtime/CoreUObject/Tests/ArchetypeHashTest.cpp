@@ -3,6 +3,8 @@
 // ComputeArchetypeHash depends on the override manager (FOverridableManager), which is gated on
 // WITH_EDITORONLY_DATA - not WITH_EDITOR. Gate the tests the same way so they build and run in
 // editor-data-enabled low-level test targets (e.g. FoundationTests) that compile WITH_EDITOR=0.
+#include "Misc/CoreMiscDefines.h"
+
 #if WITH_LOW_LEVEL_TESTS && WITH_EDITORONLY_DATA
 
 #include "ArchetypeHashTestObjects.h"
