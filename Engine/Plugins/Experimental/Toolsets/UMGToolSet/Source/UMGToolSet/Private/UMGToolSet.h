@@ -182,6 +182,57 @@ struct FUMGWidgetClassEntry
 	FText Description;
 };
 
+/** One UMG property paired with the precise effect it has on navigation/focus, sourced from the property's own comment. */
+USTRUCT(BlueprintType)
+struct FUMGNavigationRelatedProperty
+{
+	GENERATED_BODY()
+
+	/** Property name on the widget class, e.g. "bIsFocusable". */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FString Name;
+
+	/** What this property does for navigation/focus, sourced from the property's own doc comment (ToolTip metadata). Empty if the property could not be resolved on the class. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FString Effect;
+};
+
+/**
+ * Structured navigation/focus documentation for a container widget class. Returned by GetContainerWidgetNavigationDoc.
+ *
+ * Values are sourced from UCLASS meta keys (Navigation*): 
+ * the text field ChildFocusPolicy reflects data on how children are focused and navigated (will be overriden if both a child and a parent class define it).
+ * the text field Notes concatenates specific information from the inheritence chain, and
+ * RelatedProperties unions the property-name lists declared at every level. This way
+ * a leaf class (e.g. UTileView) also reports the navigation-relevant data declared by its bases.
+ * bDocumented is true when at least one Navigation* key is present on the class or any ancestor up to UWidget.
+ */
+USTRUCT(BlueprintType)
+struct FUMGNavigationDoc
+{
+	GENERATED_BODY()
+
+	/** The widget class this doc describes. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TSubclassOf<UWidget> WidgetClass;
+
+	/** True if any Navigation* meta key resolved (on this class or an ancestor). */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	bool bDocumented = false;
+
+	/** How descendant focus is handled (pass-through, scroll-into-view, active-child gating, etc.). */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FString ChildFocusPolicy;
+
+	/** Per-property breakdown of how each navigation-relevant property changes behavior. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	TArray<FUMGNavigationRelatedProperty> RelatedProperties;
+
+	/** Free-form notes (markdown), including common gotchas that cause focus/navigation bugs. */
+	UPROPERTY(BlueprintReadOnly, Category = "UMGToolSet")
+	FString Notes;
+};
+
 /**
  * One member (property or function) on the old widget class that has no compatible counterpart
  * on the new class, paired with a human-readable explanation: "no member of that name on the new
@@ -329,6 +380,16 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
 	static FUMGWidgetClassEntry GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass);
+
+	/**
+	 * Returns navigation/focus documentation for a container widget class - both layout panels
+	 * (UScrollBox, UVerticalBox, ...) and list views (UListView, UTileView, ...). Reads from the class's
+	 * Navigation* UCLASS meta and its ancestors', so it needs only a class, not a widget instance.
+	 * @param WidgetClass The container widget class to inspect.
+	 * @return The class's navigation documentation; bDocumented is false when no Navigation* meta is found on the class or any ancestor.
+	 */
+	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	static FUMGNavigationDoc GetContainerWidgetNavigationDoc(TSubclassOf<UWidget> WidgetClass);
 
 	// ---- Modification ----
 

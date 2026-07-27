@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
+#include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
 #include "Components/Widget.h"
@@ -56,5 +57,29 @@ public:
 	/** Regular property (not BindWidget) for name-collision testing. */
 	UPROPERTY()
 	TObjectPtr<UWidget> InternalRef = nullptr;
+};
+
+/**
+ * Test-only panel subclass of UScrollBox with no Navigation* meta of its own. Used to verify that
+ * GetContainerWidgetNavigationDoc walks the class chain so panel subclasses inherit their parent's docs
+ * without having to redeclare anything.
+ */
+UCLASS()
+class UTestNavDocInheritsFromScrollBox : public UScrollBox
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Test-only panel subclass of UScrollBox that overrides only NavigationChildFocusPolicy. Used to verify
+ * that GetContainerWidgetNavigationDoc resolves each Navigation* field independently — the overridden
+ * child-focus policy is taken from the subclass while every other field is inherited from UScrollBox.
+ */
+UCLASS(meta = (
+	NavigationChildFocusPolicy = "TestChildFocusPolicyOverride"
+))
+class UTestNavDocPartialOverrideFromScrollBox : public UScrollBox
+{
+	GENERATED_BODY()
 };
 

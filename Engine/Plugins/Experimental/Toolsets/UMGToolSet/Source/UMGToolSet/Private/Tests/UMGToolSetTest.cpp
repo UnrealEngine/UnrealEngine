@@ -20,10 +20,17 @@
 #include "Components/CheckBox.h"
 #include "Components/ExpandableArea.h"
 #include "Components/NamedSlot.h"
+#include "Components/ScrollBox.h"
+#include "Components/GridPanel.h"
+#include "Components/ListViewBase.h"
+#include "Components/ListView.h"
+#include "Components/TileView.h"
+#include "Components/TreeView.h"
 #include "Components/MouseHoverComponent.h"
 #include "Components/SizeBoxComponent.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "UObject/UnrealType.h"
 
 namespace UMGToolSetTest
 {
@@ -378,6 +385,158 @@ void FUMGToolSetTest_HappyPath::Define()
 			TestEqual(TEXT("Category equal"), Single.Category.ToString(), FromList->Category.ToString());
 			TestEqual(TEXT("Description equal"), Single.Description.ToString(), FromList->Description.ToString());
 		}
+	});
+
+	// ---- GetContainerWidgetNavigationDoc ----
+
+	It("GetContainerWidgetNavigationDoc populates pilot panel ScrollBox", [this]()
+	{
+		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		TestTrue(TEXT("Documented"), Doc.bDocumented);
+		TestTrue(TEXT("WidgetClass roundtrips"), Doc.WidgetClass == TSubclassOf<UWidget>(UScrollBox::StaticClass()));
+		TestFalse(TEXT("ChildFocusPolicy non-empty"), Doc.ChildFocusPolicy.IsEmpty());
+		TestTrue(TEXT("RelatedProperties populated"), Doc.RelatedProperties.Num() > 0);
+		TestFalse(TEXT("Notes non-empty"), Doc.Notes.IsEmpty());
+	});
+
+	It("GetContainerWidgetNavigationDoc exposes RelatedProperties with Name and tooltip-sourced Effect", [this]()
+	{
+		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		TestTrue(TEXT("Has RelatedProperties"), Doc.RelatedProperties.Num() > 0);
+
+		if (!Doc.RelatedProperties.IsEmpty())
+		{
+			// NavigationRelatedProperties lists names only; the first entry must have a name and a non-empty
+			// effect sourced from its property doc comment (ToolTip).
+			const FUMGNavigationRelatedProperty& First = Doc.RelatedProperties[0];
+			TestFalse(TEXT("Name non-empty"), First.Name.IsEmpty());
+			TestFalse(TEXT("Effect non-empty"), First.Effect.IsEmpty());
+		}
+
+		// bIsFocusable should be one of the documented properties on UScrollBox.
+		const bool bHasIsFocusable = Doc.RelatedProperties.ContainsByPredicate(
+			[](const FUMGNavigationRelatedProperty& P) { return P.Name == TEXT("bIsFocusable"); });
+		TestTrue(TEXT("bIsFocusable documented"), bHasIsFocusable);
+	});
+
+	It("GetContainerWidgetNavigationDoc sources each RelatedProperty Effect from the property tooltip", [this]()
+	{
+		// NavigationRelatedProperties carries only names; the toolset resolves each name to the property
+		// on the class and copies its ToolTip metadata (the doc comment) into Effect verbatim.
+		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		const FUMGNavigationRelatedProperty* Focusable = Doc.RelatedProperties.FindByPredicate(
+			[](const FUMGNavigationRelatedProperty& P) { return P.Name == TEXT("bIsFocusable"); });
+		if (TestNotNull(TEXT("bIsFocusable present"), Focusable))
+		{
+			const FProperty* Property = FindFProperty<FProperty>(UScrollBox::StaticClass(), TEXT("bIsFocusable"));
+			if (TestNotNull(TEXT("bIsFocusable reflected"), Property))
+			{
+				TestEqual(TEXT("Effect equals property ToolTip"), Focusable->Effect, Property->GetMetaData(TEXT("ToolTip")));
+				TestFalse(TEXT("Effect sourced from the property comment is non-empty"), Focusable->Effect.IsEmpty());
+			}
+		}
+	});
+
+	It("GetContainerWidgetNavigationDoc inherits all fields from parent on subclass without overrides", [this]()
+	{
+		FUMGNavigationDoc Parent = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		FUMGNavigationDoc Child = UUMGToolSet::GetContainerWidgetNavigationDoc(UTestNavDocInheritsFromScrollBox::StaticClass());
+
+		TestTrue(TEXT("Subclass documented via inheritance"), Child.bDocumented);
+		TestEqual(TEXT("ChildFocusPolicy inherited"), Child.ChildFocusPolicy, Parent.ChildFocusPolicy);
+		TestEqual(TEXT("Notes inherited"), Child.Notes, Parent.Notes);
+		TestEqual(TEXT("RelatedProperties count inherited"), Child.RelatedProperties.Num(), Parent.RelatedProperties.Num());
+	});
+
+	It("GetContainerWidgetNavigationDoc appropriately appends or overrides a subclass field to the inherited value", [this]()
+	{
+		FUMGNavigationDoc Parent = UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass());
+		FUMGNavigationDoc Override = UUMGToolSet::GetContainerWidgetNavigationDoc(UTestNavDocPartialOverrideFromScrollBox::StaticClass());
+
+		TestTrue(TEXT("Override documented"), Override.bDocumented);
+
+		// ChildFocusPolicy is overriden: the parent's text is overridden with the subclass's own text.
+		TestTrue(TEXT("ChildFocusPolicy overrides the base text"), !Override.ChildFocusPolicy.Contains(Parent.ChildFocusPolicy));
+		TestTrue(TEXT("ChildFocusPolicy appends subclass text"), Override.ChildFocusPolicy.Contains(TEXT("TestChildFocusPolicyOverride")));
+
+		// Fields the subclass doesn't set are inherited unchanged.
+		TestEqual(TEXT("Notes inherited"), Override.Notes, Parent.Notes);
+		TestEqual(TEXT("RelatedProperties count inherited"), Override.RelatedProperties.Num(), Parent.RelatedProperties.Num());
+	});
+
+	It("GetContainerWidgetNavigationDoc accumulates RelatedProperties across the class chain", [this]()
+	{
+		FUMGNavigationDoc Base = UUMGToolSet::GetContainerWidgetNavigationDoc(UListViewBase::StaticClass());
+		FUMGNavigationDoc List = UUMGToolSet::GetContainerWidgetNavigationDoc(UListView::StaticClass());
+		FUMGNavigationDoc Tile = UUMGToolSet::GetContainerWidgetNavigationDoc(UTileView::StaticClass());
+
+		auto NameSet = [](const FUMGNavigationDoc& Doc)
+		{
+			TSet<FString> Names;
+			for (const FUMGNavigationRelatedProperty& P : Doc.RelatedProperties)
+			{
+				Names.Add(P.Name);
+			}
+			return Names;
+		};
+		const TSet<FString> BaseNames = NameSet(Base);
+		const TSet<FString> ListNames = NameSet(List);
+		const TSet<FString> TileNames = NameSet(Tile);
+
+		// Each level's RelatedProperties are a strict superset of its base's (union, not override).
+		TestTrue(TEXT("ListViewBase has props"), BaseNames.Num() > 0);
+		TestTrue(TEXT("ListView includes all ListViewBase props"), ListNames.Includes(BaseNames));
+		TestTrue(TEXT("TileView includes all ListView props"), TileNames.Includes(ListNames));
+		TestTrue(TEXT("TileView adds its own props on top of the inherited set"), TileNames.Num() > ListNames.Num());
+	});
+
+	It("GetContainerWidgetNavigationDoc documents ChildFocusPolicy for ScrollBox VerticalBox Overlay GridPanel", [this]()
+	{
+		for (UClass* PanelClass : { UScrollBox::StaticClass(), UVerticalBox::StaticClass(), UOverlay::StaticClass(), UGridPanel::StaticClass() })
+		{
+			FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(PanelClass);
+			TestTrue(FString::Printf(TEXT("%s documented"), *PanelClass->GetName()), Doc.bDocumented);
+			TestFalse(FString::Printf(TEXT("%s ChildFocusPolicy non-empty"), *PanelClass->GetName()), Doc.ChildFocusPolicy.IsEmpty());
+		}
+
+		// A panel that declares its own navigation properties exposes them; one whose chain declares none
+		// (Overlay's only nav key is ChildFocusPolicy, and UPanelWidget carries no nav meta) lists none.
+		TestTrue(TEXT("ScrollBox has RelatedProperties"), UUMGToolSet::GetContainerWidgetNavigationDoc(UScrollBox::StaticClass()).RelatedProperties.Num() > 0);
+		TestEqual(TEXT("Overlay has no RelatedProperties"), UUMGToolSet::GetContainerWidgetNavigationDoc(UOverlay::StaticClass()).RelatedProperties.Num(), 0);
+	});
+
+	It("GetContainerWidgetNavigationDoc resolves list-view RelatedProperty effects from tooltips", [this]()
+	{
+		// These widgets are not panels but are documented via the same mechanism. Every name listed in (or
+		// inherited into) NavigationRelatedProperties must resolve to a real property on the class, and its
+		// Effect must be that property's ToolTip verbatim - this guards against typos in the hand-authored
+		// name lists. TreeView carries no RelatedProperties of its own but inherits ListView/ListViewBase's.
+		for (UClass* Class : { UListViewBase::StaticClass(), UListView::StaticClass(), UTileView::StaticClass(), UTreeView::StaticClass() })
+		{
+			FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(Class);
+			TestTrue(FString::Printf(TEXT("%s documented"), *Class->GetName()), Doc.bDocumented);
+			TestTrue(FString::Printf(TEXT("%s has RelatedProperties"), *Class->GetName()), Doc.RelatedProperties.Num() > 0);
+			for (const FUMGNavigationRelatedProperty& Prop : Doc.RelatedProperties)
+			{
+				const FProperty* Property = FindFProperty<FProperty>(Class, *Prop.Name);
+				if (TestNotNull(FString::Printf(TEXT("%s.%s resolves to a property"), *Class->GetName(), *Prop.Name), Property))
+				{
+					TestEqual(FString::Printf(TEXT("%s.%s Effect equals ToolTip"), *Class->GetName(), *Prop.Name), Prop.Effect, Property->GetMetaData(TEXT("ToolTip")));
+				}
+			}
+		}
+	});
+
+	It("GetContainerWidgetNavigationDoc reports an undocumented widget with empty fields", [this]()
+	{
+		// UTextBlock is a leaf widget with no Navigation* meta anywhere in its chain up to UWidget, so the
+		// doc resolves to "not documented": the queried class still roundtrips, but every other field is empty.
+		FUMGNavigationDoc Doc = UUMGToolSet::GetContainerWidgetNavigationDoc(UTextBlock::StaticClass());
+		TestFalse(TEXT("Not documented"), Doc.bDocumented);
+		TestTrue(TEXT("WidgetClass roundtrips"), Doc.WidgetClass == TSubclassOf<UWidget>(UTextBlock::StaticClass()));
+		TestTrue(TEXT("ChildFocusPolicy empty"), Doc.ChildFocusPolicy.IsEmpty());
+		TestTrue(TEXT("Notes empty"), Doc.Notes.IsEmpty());
+		TestEqual(TEXT("No RelatedProperties"), Doc.RelatedProperties.Num(), 0);
 	});
 }
 

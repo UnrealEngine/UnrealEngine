@@ -14,7 +14,9 @@ class UOverlaySlot;
 /**
  * Allows widgets to be stacked on top of each other, uses simple flow layout for content on each layer.
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, meta = (
+	NavigationChildFocusPolicy = "Navigation flows directly to/through focusable descendants. Children are Z-stacked (paint order by ZOrder) and all occupy the same overlapping rect, so there is no spatial ordering for directional auto-navigation between layers."
+))
 class UOverlay : public UPanelWidget
 {
 	GENERATED_UCLASS_BODY()

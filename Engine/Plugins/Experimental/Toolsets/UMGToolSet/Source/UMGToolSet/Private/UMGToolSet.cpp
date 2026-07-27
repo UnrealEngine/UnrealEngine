@@ -32,6 +32,7 @@
 #include "WidgetBlueprintOperationUtils.h"
 #include "WidgetBlueprintExtension.h"
 #include "UMGEditorProjectSettings.h"
+#include "UObject/MetaData.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
@@ -162,6 +163,114 @@ FUMGWidgetClassEntry MakeWidgetClassEntry(UClass* Class)
 	Entry.Category = Template.GetCategory();
 	Entry.Description = Template.GetToolTipText();
 	return Entry;
+}
+
+/**
+ * Returns the value of Key from every ancestor (Class up to UWidget) that sets it DIRECTLY, ordered
+ * base-class first so callers can concatenate/accumulate general-to-specific. Class metadata is not
+ * auto-inherited, so each class that declares the key contributes one entry. Empty when no class in
+ * the chain sets the key.
+ */
+TArray<FString> CollectNavigationMeta(UClass* Class, const TCHAR* Key, bool bShouldStopAtFirstMatch = false)
+{
+	TArray<FString> Values;
+	for (UClass* Cur = Class; Cur && Cur->IsChildOf(UWidget::StaticClass()); Cur = Cur->GetSuperClass())
+	{
+		if (Cur->HasMetaData(Key))
+		{
+			// Walking derived->base but prepending, so the final order is base->derived.
+			Values.Insert(Cur->GetMetaData(Key), 0);
+
+			if (bShouldStopAtFirstMatch)
+			{
+				return Values;
+			}
+		}
+	}
+	return Values;
+}
+
+/** Splits Source on Delim and returns trimmed, non-empty entries. */
+TArray<FString> SplitAndTrim(const FString& Source, const TCHAR Delim)
+{
+	TArray<FString> Result;
+	if (Source.IsEmpty())
+	{
+		return Result;
+	}
+	TArray<FString> Raw;
+	Source.ParseIntoArray(Raw, *FString::Chr(Delim), /*InCullEmpty*/ false);
+	for (FString& Entry : Raw)
+	{
+		Entry.TrimStartAndEndInline();
+		if (!Entry.IsEmpty())
+		{
+			Result.Add(MoveTemp(Entry));
+		}
+	}
+	return Result;
+}
+
+/**
+ * Builds a FUMGNavigationDoc from the Navigation* UCLASS meta keys on Class, accumulating the properties and notes up the class
+ * chain (base-class first). The field ChildFocusPolicy is overridden by the leafmost class that defines it.
+ * RelatedProperties unions the property-name lists from every level (deduped by name). Each
+ * property's Effect is sourced from that property's own doc comment (ToolTip). bDocumented is true when
+ * at least one Navigation* key resolved on the class or any ancestor up to UWidget.
+ */
+FUMGNavigationDoc MakeNavigationDoc(UClass* Class)
+{
+	FUMGNavigationDoc Doc;
+	Doc.WidgetClass = Class;
+
+	auto ResolveJoined = [&](const TCHAR* Key, FString& Out, bool bShouldStopAtFirstMatch = false)
+	{
+		const TArray<FString> Values = CollectNavigationMeta(Class, Key, bShouldStopAtFirstMatch);
+		if (Values.Num() > 0)
+		{
+			Doc.bDocumented = true;
+			Out = FString::Join(Values, TEXT(" "));
+		}
+	};
+
+	ResolveJoined(TEXT("NavigationChildFocusPolicy"), Doc.ChildFocusPolicy, true);
+	ResolveJoined(TEXT("NavigationNotes"), Doc.Notes);
+
+	// NavigationRelatedProperties lists only the navigation-relevant property NAMES (comma-separated).
+	// Each property's effect lives in that property's own doc comment, which UHT stores as ToolTip
+	// metadata - this keeps the meta value short (a single property's Name|Effect pair could otherwise
+	// push the list past UHT's 1024-char-per-meta-value limit) and documents the effect next to the
+	// property it describes. The name lists are UNIONED across the whole class chain so a leaf (e.g.
+	// UTileView) also reports the navigation-relevant properties declared by its bases (UListView,
+	// UListViewBase). Names are deduped (case-insensitive) keeping the first, base-class occurrence;
+	// each Effect is sourced from the property resolved on the queried class.
+	const TArray<FString> RelatedLists = CollectNavigationMeta(Class, TEXT("NavigationRelatedProperties"));
+	if (RelatedLists.Num() > 0)
+	{
+		Doc.bDocumented = true;
+		TSet<FName> SeenNames;
+		for (const FString& ListStr : RelatedLists)
+		{
+			for (const FString& Name : SplitAndTrim(ListStr, TEXT(',')))
+			{
+				bool bAlreadySeen = false;
+				SeenNames.Add(FName(*Name), &bAlreadySeen);
+				if (bAlreadySeen)
+				{
+					continue;
+				}
+				FUMGNavigationRelatedProperty Prop;
+				Prop.Name = Name;
+				if (const FProperty* Property = FindFProperty<FProperty>(Class, *Name))
+				{
+					Prop.Effect = Property->GetMetaData(TEXT("ToolTip"));
+				}
+				Doc.RelatedProperties.Add(MoveTemp(Prop));
+			}
+		}
+	}
+
+	return Doc;
 }
 
 /** Returns true if the property should appear in the full widget description — edit-visible, non-transient. */
@@ -1209,6 +1318,17 @@ FUMGWidgetClassEntry UUMGToolSet::GetWidgetClassInfo(TSubclassOf<UWidget> Widget
 	}
 
 	return Private::MakeWidgetClassEntry(WidgetClass.Get());
+}
+
+FUMGNavigationDoc UUMGToolSet::GetContainerWidgetNavigationDoc(TSubclassOf<UWidget> WidgetClass)
+{
+	if (!WidgetClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetContainerWidgetNavigationDoc: WidgetClass is required."));
+		return FUMGNavigationDoc();
+	}
+
+	return Private::MakeNavigationDoc(WidgetClass.Get());
 }
 
 // ============================================================================
