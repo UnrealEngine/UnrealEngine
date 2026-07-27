@@ -620,7 +620,14 @@ namespace UnrealBuildTool
 					{
 						if (Target.LaunchModuleName != null && ModuleName == TargetDescriptor.GetTestedName(Target.LaunchModuleName))
 						{
-							RulesObject = new TestModuleRules(RulesObject);
+							if (Target.SelectedTestModuleNames.Count > 0)
+							{
+								RulesObject = new TestModuleRules(RulesObject, Target.SelectedTestModuleNames);
+							}
+							else
+							{
+								RulesObject = new TestModuleRules(RulesObject);
+							}
 						}
 					}
 					RulesObject.PrepareModuleForTests();

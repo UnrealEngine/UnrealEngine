@@ -312,7 +312,46 @@ namespace UnrealBuildTool
 			UEBuildTarget target = UEBuildTarget.Create(TargetDescriptor, BuildConfiguration, Logger);
 			DirectoryReference.CreateDirectory(target.ReceiptFileName.Directory);
 
-			HashSet<string> moduleNames = [.. target.Binaries.SelectMany(x => x.Modules).Select(x => x.Name)];
+			HashSet<string> moduleNames = new ();
+
+			if (SelectModules.Length > 0)
+			{
+				string[] SelectModulesArray = SelectModules.Split(',');
+				List<string> SelectModulesArrayCopy = [.. SelectModulesArray];
+				moduleNames.AddRange(SelectModulesArray);
+				foreach (string ModuleName in SelectModulesArray)
+				{
+					UEBuildModule Module = target.GetModuleByName(ModuleName);
+					if (Module != null)
+					{
+						List<UEBuildModule> AllDependencies = new();
+						string? invalidReason = String.Empty;
+						bool ModuleSupported = ModuleRules.IsValidForTarget(Module.Rules, Module.Rules.Target, out invalidReason);
+						if (ModuleSupported)
+						{
+							if (Module.PrivateDependencyModules != null && Module.PublicDependencyModules != null)
+							{
+								Module.GetAllDependencyModules(AllDependencies, [], false, false, false);
+							}
+							moduleNames.AddRange([.. AllDependencies.Select(x => x.Name)]);
+						}
+						else
+						{
+							if (!String.IsNullOrEmpty(invalidReason))
+							{
+								Logger.LogInformation("Module {Module} will not be selected because it is not valid for target {Target}: {Reason}", ModuleName, TargetDescriptor.Name, invalidReason);
+							}
+							moduleNames.Remove(ModuleName);
+							SelectModulesArrayCopy.Remove(ModuleName);
+							SelectModules = String.Join(",", SelectModulesArrayCopy);
+						}
+					}
+				}
+			}
+			else
+			{
+				moduleNames = [.. target.Binaries.SelectMany(x => x.Modules).Select(x => x.Name)];
+			}
 
 			bool updated = false;
 			if (moduleNames.Contains(ENGINE_MODULE) && TestTargetRules.bTestsRequireEngine == false)

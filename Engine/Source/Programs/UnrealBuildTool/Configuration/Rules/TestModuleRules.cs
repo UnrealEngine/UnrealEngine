@@ -53,6 +53,36 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Constructs a TestModuleRules object as its own test module with a pre-defined module set.
+		/// </summary>
+		/// <param name="TestedModule">The launch module rules of the test executable</param>
+		/// <param name="SelectedModuleNames">The list of module names to construct the test module from</param>
+		public TestModuleRules(ModuleRules TestedModule, List<string> SelectedModuleNames) : base(TestedModule.Target)
+		{
+			this.TestedModule = TestedModule;
+
+			Name = TestedModule.Name + "Tests";
+			if (!String.IsNullOrEmpty(TestedModule.ShortName))
+			{
+				ShortName = TestedModule.ShortName + "Tests";
+			}
+
+			File = TestedModule.File;
+			Directory = DirectoryReference.Combine(TestedModule.Directory, "Tests");
+
+			Context = TestedModule.Context;
+
+			DirectoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
+			{
+				{ typeof(TestModuleRules), Directory }
+			};
+
+			PrivateDependencyModuleNames.AddRange(SelectedModuleNames);
+
+			SetupCommonProperties(Target);
+		}
+
+		/// <summary>
 		/// Constructs a TestModuleRules object as its own test module.
 		/// Sets common properties if using Catch2.
 		/// </summary>

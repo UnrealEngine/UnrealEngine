@@ -632,10 +632,16 @@ namespace UnrealBuildTool
 
 #pragma warning disable CA2227
 		/// <summary>
-		/// The selection of test modules to be exclusively included in compilation (no other modules tests will be included). 
+		/// The selection of test modules to build a custom implicit test executable.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		public List<string> SelectedTestModuleNames { get; protected set; } = [];
+
+		/// <summary>
+		/// The selection of test modules to be exclusively included in compilation (no other modules tests will be included). 
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public List<string> ExclusiveTestModuleNames { get; protected set; } = [];
 #pragma warning restore CA2227
 
 		/// <summary>

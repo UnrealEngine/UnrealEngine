@@ -80,7 +80,10 @@
 	<Option Name="Catch2CMakeGeneratorOverride" DefaultValue="" Description="CMake generator to specify as an override when building Catch2 libraries"/>
 
 	<Option Name="BuildProject" DefaultValue="" Description="Root relative path to Unreal Project used for build."/>
-	<Option Name="SelectModules" DefaultValue="" Description="Comma separated values list of modules to exclusively select tests from their Tests folder."/>
+	<Option Name="ExclusiveTestModules" DefaultValue="" Description="Comma separated values list of modules to exclusively select tests from their Tests folder."/>
+	<Option Name="SelectModules" DefaultValue="" Description="Comma separated list of modules to build a custom test executable from. Leave empty to run all tests under the Implicit Target's dependency graph."/>
+
+	<Option Name="DynamicTarget" DefaultValue="" Description="The target to use for implicit test discovery. By default all low level tests in the dependency graph are run."/>
 
 	<Property Name="Catch2LatestVersion" Value="v3.11.0"/>
 	<Option Name="Catch2VersionBuild" DefaultValue="$(Catch2LatestVersion)" Description="Which version of Catch2 to build" />
@@ -107,12 +110,6 @@
 	<Option Name="TestPlatformIOS" DefaultValue="false" Description="Test Platform IOS"/>
 	
 	<Option Name="ArchitectureWin64" DefaultValue="x64" Description="Architecture to use for Win64. x64 or arm64"/>
-	
-	<!-- If we set one of the TestPlatform* option we don't want to run on all the platforms, just the selected ones. -->
-	<Property Name="TestsAllSupportedPlatforms" Value="$(TestAllSupportedPlatforms)"/>
-	<ForEach Name="Platform" Values="$(AllTestablePlatforms)">
-		<Property Name="TestsAllSupportedPlatforms" Value="false" If="$(TestPlatform$(Platform))"/>
-	</ForEach>
 	
 	<Option Name="TestArgs" DefaultValue="" Description="Initial test arguments, applies to all tests."/>
 
@@ -144,14 +141,17 @@
 	<Property Name="CheckedRunAfterStep" Value="false"/>
 	<Property Name="CheckedRunAfterStep" Value="True" If="'$(PreflightChange)' == '' OR $(RunAfterSteps)"/>
 
-	<Macro Name="TestAfterStep" Arguments="Platform;TestName;ShortName">
+	<Macro Name="TestAfterStep" Arguments="Platform;TestName;ShortName" OptionalArguments="IsDynamicTest">
 		<Node Name="$(TestName) AfterStep $(Platform)">
 			<Expand Name="$(TestName)AfterSteps" Platform="$(Platform)" If="!$(DryRun)"/>
 		</Node>
 		<Label Category="After" Name="$(ShortName) After $(Platform)" Requires="$(TestName) AfterStep $(Platform)"/>
 		<Property Name="TestNameSuffix" Value="Tests"/>
 		<Property Name="TestNameSuffix" Value="" If="'$(Implicit)' == 'True'"/>
-		<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' == 'true'))"/>
+		<Do If="!('$(DynamicTarget)' != '' and '$(IsDynamicTest)' == 'True')">
+			<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' == 'true'))"/>
+		</Do>
+		<Property Name="TestRuns" Value="True" If="'$(DynamicTarget)' != '' and '$(IsDynamicTest)' == 'True'"/>
 		<Property Name="TestRuns" Value="$(TestRuns) and ($(TestsAllSupportedPlatforms) or $(TestPlatform$(Platform)))"/>
 		<Do If="$(TestRuns)">
 			<Property Name="AfterTestNodes" Value="$(AfterTestNodes);$(TestName) AfterStep $(Platform)"/>
@@ -175,6 +175,7 @@
 		<Do If="'$(StagesWithProjectFile)' != 'True'">
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -UBA" If="$(WithUBA)"/>
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Project=$(RootDir)/$(BuildProject)" If="'$(BuildProject)' != ''"/>
+			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -ExclusiveTestModules=$(ExclusiveTestModules)" If="'$(ExclusiveTestModules)' != ''"/>
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -SelectModules=$(SelectModules)" If="'$(SelectModules)' != ''"/>
 			<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Implicit" If="'$(Implicit)' == 'True'"/>
 			<Compile Target="$(TargetName)" Configuration="$(Configuration)" Platform="$(Platform)" Arguments="-Mode=Test $(ExtraCompilationArgsFinal)" If="!$(DryRun)"/>
@@ -182,7 +183,7 @@
 	</Macro>
 	
 	<!-- Deploy and run test, one agent per test per platform -->
-	<Macro Name="DeployAndTest" Arguments="TestName;ShortName;TargetName;BinaryRelativePath;Platform;ReportType" OptionalArguments="ModularLinking;Implicit;Deactivated;StagesWithProjectFile;Tags;PlatformExtraArgs;ExtraArgs;GauntletArgs;PlatformGauntletArgs;RunUnsupported;HasAfterSteps;UsesCatch2;RunContainerized;ExtraCompilationArgs">
+	<Macro Name="DeployAndTest" Arguments="TestName;ShortName;TargetName;BinaryRelativePath;Platform;ReportType" OptionalArguments="ModularLinking;Implicit;Deactivated;StagesWithProjectFile;Tags;PlatformExtraArgs;ExtraArgs;GauntletArgs;PlatformGauntletArgs;RunUnsupported;HasAfterSteps;UsesCatch2;RunContainerized;ExtraCompilationArgs;IsDynamicTest">
 		<Do If="'$(Deactivated)' == 'True'">
 			<Warning Message="Test $(TestName) set as deactivated, will build but will not run."/>
 		</Do>
@@ -194,7 +195,10 @@
 
 		<Property Name="TestNameSuffix" Value="Tests"/>
 		<Property Name="TestNameSuffix" Value="" If="'$(Implicit)' == 'True'"/>
-		<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' == 'true'))"/>
+		<Do If="!('$(DynamicTarget)' != '' and '$(IsDynamicTest)' == 'True')">
+			<Property Name="TestRuns" Value="($(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' != 'false')) or (!$(RunsAllTests) and ('$(Run$(TestName)$(TestNameSuffix))' == 'true'))"/>
+		</Do>
+		<Property Name="TestRuns" Value="True" If="'$(DynamicTarget)' != '' and '$(TargetName)' == '$(DynamicTarget)' and '$(IsDynamicTest)' == 'True'"/>
 		<Property Name="TestRuns" Value="$(TestRuns) and ($(TestsAllSupportedPlatforms) or $(TestPlatform$(Platform)))"/>
 		
 		<Agent Name="Low Level Tests $(Platform)" Type="$(AgentType)">
@@ -202,7 +206,9 @@
 			<Do If="$(BuildCatch2Libs)">
 				<Property Name="TestRequirements" Value="$(TestRequirements);Catch2 Build Library $(Platform)"/>
 			</Do>
-			<Node Name="$(ShortName) Tests $(Platform)" Requires="$(TestRequirements)">
+			<Property Name="TestNodeName" Value="$(ShortName) Tests $(Platform)"/>
+			<Property Name="TestNodeName" Value="$(TestNodeName) ($(SelectModules))" If="'$(SelectModules)' != ''"/>
+			<Node Name="$(TestNodeName)" Requires="$(TestRequirements)">
 				<Do If="'$(Deactivated)' == '' and $(TestRuns)">
 					<Expand Name="BuildAndStageTest" TestName="$(TestName)" Platform="$(Platform)" TargetName="$(TargetName)" StagesWithProjectFile="$(StagesWithProjectFile)" ExtraCompilationArgs="$(ExtraCompilationArgs)" ModularLinking="$(ModularLinking)" Implicit="$(Implicit)"/>
 				</Do>
@@ -271,13 +277,13 @@
 					</Do>
 				</Do>
 			</Node>
-			<Label Category="Tests" Name="$(ShortName) $(Platform)" Requires="$(ShortName) Tests $(Platform)"/>
+			<Label Category="Tests" Name="$(ShortName) $(Platform)" Requires="$(TestNodeName)"/>
 			<Trace Message="$(ShortName) runs because $(TestRuns)" If="$(TestRuns) and $(DryRun)"/>
 			<Do If="$(TestRuns) and '$(Deactivated)' == ''">
-				<Property Name="TestNodes" Value="$(TestNodes);$(ShortName) Tests $(Platform)"/>
+				<Property Name="TestNodes" Value="$(TestNodes);$(TestNodeName)"/>
 			</Do>
 			<Do If="'$(CheckedRunAfterStep)' == 'True' AND '$(HasAfterSteps)' == 'True'">
-				<Expand Name="TestAfterStep" TestName="$(TestName)" ShortName="$(ShortName)" Platform="$(Platform)"/>
+				<Expand Name="TestAfterStep" TestName="$(TestName)" ShortName="$(ShortName)" Platform="$(Platform)" IsDynamicTest="$(IsDynamicTest)"/>
 			</Do>
 		</Agent>
 	</Macro>
@@ -289,6 +295,12 @@
 	<Include Script="../Restricted/NotForLicensees/Platforms/*/Build/LowLevelTests/*.xml"/>
 
 	<Expand Name="SetupAllPlatformProperties"/>
+
+	<!-- If we set one of the TestPlatform* option we don't want to run on all the platforms, just the selected ones. -->
+	<Property Name="TestsAllSupportedPlatforms" Value="$(TestAllSupportedPlatforms)"/>
+	<ForEach Name="Platform" Values="$(AllTestablePlatforms)">
+		<Property Name="TestsAllSupportedPlatforms" Value="false" If="$(TestPlatform$(Platform))"/>
+	</ForEach>
 	
 	<!-- Catch2 build targets -->
 	<ForEach Name="BuildPlatform" Values="$(BuildPlatforms)">
@@ -375,7 +387,7 @@
 	</ForEach>
 
 	<!-- If we set one of the Run*Tests option we don't want to run all the tests, just the selected ones. -->
-	<Property Name="RunsAllTests" Value="$(RunAllTests)"/>
+	<Property Name="RunsAllTests" Value="$(RunAllTests) and '$(DynamicTarget)' == ''"/>
 	<Expand Name="RunAllTests"/>
 	
 	<Aggregate Name="Run Low Level Tests" Requires="$(TestNodes);$(AfterTestNodes)"/>

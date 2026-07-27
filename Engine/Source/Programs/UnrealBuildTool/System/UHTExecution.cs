@@ -602,7 +602,7 @@ namespace UnrealBuildTool
 
 					if (Module.Rules.Target.IsTestTarget)
 					{
-						Info.bShouldExcludeTestsFolder = Module.Rules.Target.SelectedTestModuleNames.Count > 0 && !Module.Rules.Target.SelectedTestModuleNames.Contains(Module.Name);
+						Info.bShouldExcludeTestsFolder = Module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !Module.Rules.Target.ExclusiveTestModuleNames.Contains(Module.Name);
 						Queue.Enqueue(() => SetupUObjectModuleTest(Info, ExcludedFolders, MetadataCache, Queue));
 					}
 					else
@@ -676,7 +676,7 @@ namespace UnrealBuildTool
 							List<FileItem> HeaderFiles = [];
 							if (Module.Rules.Target.IsTestTarget)
 							{
-								FindHeadersTest(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), ModuleDirectoryItem, ExcludedFolders, HeaderFiles, Module.Rules.Target.SelectedTestModuleNames.Count > 0 && !Module.Rules.Target.SelectedTestModuleNames.Contains(Module.Name));
+								FindHeadersTest(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), ModuleDirectoryItem, ExcludedFolders, HeaderFiles, Module.Rules.Target.ExclusiveTestModuleNames.Count > 0 && !Module.Rules.Target.ExclusiveTestModuleNames.Contains(Module.Name));
 							}
 							else
 							{

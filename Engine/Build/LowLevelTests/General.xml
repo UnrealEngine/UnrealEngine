@@ -29,4 +29,11 @@
 			<Spawn Exe="sh" Arguments="$(RootDir)/Engine/Build/LowLevelTests/LinuxArm64/docker_cleanup.sh $(AppNameLowercase)"/>
 		</Do>
 	</Macro>
+
+	<!-- Dynamic implicit tests support -->
+	<Extend Name="RunAllTests">
+		<Do If="'$(DynamicTarget)' != ''">
+			<Expand Name="DeployAndTest" Platform="Win64" TestName="$(DynamicTarget)Tests" ShortName="Dynamic Tests - $(DynamicTarget)" TargetName="$(DynamicTarget)" Implicit="True" BinaryRelativePath="Engine\Binaries" ReportType="testdata" IsDynamicTest="True"/>
+		</Do>
+	</Extend>
 </BuildGraph>

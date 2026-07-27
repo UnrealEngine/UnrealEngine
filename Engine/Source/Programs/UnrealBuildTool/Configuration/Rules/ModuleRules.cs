@@ -1909,6 +1909,7 @@ namespace UnrealBuildTool
 			if (!isPlatformExtension)
 			{
 				HashSet<UnrealTargetPlatform>? supportedPlatforms = GetSupportedPlatformsByAttribute(moduleType);
+				string ModuleName = moduleType.Name;
 				if (supportedPlatforms != null && !supportedPlatforms.Contains(targetRules.Platform))
 				{
 					invalidReason = $"Platform '{targetRules.Platform}'";
@@ -2105,6 +2106,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Additional setup for selective testing.
+		/// </summary>
+		protected virtual void PrepareModuleForSelectiveTests()
+		{
+
+		}
+
+		/// <summary>
 		/// Prepares a module for building a low level tests executable.
 		/// If we're building a module as part of a test module chain, then they require the LowLevelTestsRunner dependency.
 		/// </summary>
@@ -2137,6 +2146,11 @@ namespace UnrealBuildTool
 					{
 						PrivateDependencyModuleNames.Add("Catch2");
 					}
+				}
+
+				if (testTargetRules.SelectedTestModuleNames != null && testTargetRules.SelectedTestModuleNames.Contains(Name))
+				{
+					PrepareModuleForSelectiveTests();
 				}
 			}
 		}

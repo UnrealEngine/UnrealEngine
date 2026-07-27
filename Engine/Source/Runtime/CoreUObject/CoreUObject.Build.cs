@@ -66,4 +66,9 @@ public class CoreUObject : ModuleRules
 
 		PrivateDefinitions.Add("UE_DEFINE_LEGACY_MATH_CONSTANT_MACRO_NAMES=0");
 	}
+
+	protected override void PrepareModuleForSelectiveTests()
+	{
+		PrivateDependencyModuleNames.Add("NetworkCacheStores");
+	}
 }

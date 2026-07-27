@@ -2865,7 +2865,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Similar with FindInputFiles but for test targets.
-		/// If SelectedTestModuleNames is non-empty it will include tests exclusively from this list.
+		/// If ExclusiveTestModuleNames is non-empty it will include tests exclusively from this list.
 		/// </summary>
 		/// <param name="Platform">The platform the module is being built for</param>
 		/// <param name="DirectoryToSourceFiles">Map of directory to source files inside it</param>
@@ -2934,10 +2934,10 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				if (SubDirectory.Name == "Tests" && Rules.Target.SelectedTestModuleNames.Count > 0 && IsModuleDirectory(SubDirectory.GetParentDirectoryItem()))
+				if (SubDirectory.Name == "Tests" && Rules.Target.ExclusiveTestModuleNames.Count > 0 && IsModuleDirectory(SubDirectory.GetParentDirectoryItem()))
 				{
 					// If it's one of the selected test module names, make sure to include them exclusively
-					if (!Rules.Target.SelectedTestModuleNames.Any(STM => SubDirectory.FullName.EndsWith($"{Path.DirectorySeparatorChar}{STM}{Path.DirectorySeparatorChar}Tests", StringComparison.Ordinal)))
+					if (!Rules.Target.ExclusiveTestModuleNames.Any(STM => SubDirectory.FullName.EndsWith($"{Path.DirectorySeparatorChar}{STM}{Path.DirectorySeparatorChar}Tests", StringComparison.Ordinal)))
 					{
 						continue;
 					}

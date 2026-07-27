@@ -28,8 +28,13 @@ IMPLEMENT_TARGET_NAME_REGISTRATION()
 
 // Debug visualizers and new operator overloads
 PER_MODULE_BOILERPLATE
+
+// Define GIsGameAgnosticExe only when CoreGlobals.cpp doesn't define it.
+// CoreGlobals.cpp does NOT define it for:
+// 1. Monolithic game/server builds
+// 2. Monolithic editor builds
+#if UE_GAME || UE_SERVER || UE_EDITOR
+bool GIsGameAgnosticExe = false;
 #endif
 
-#if WITH_EDITOR
-bool GIsGameAgnosticExe = false;
 #endif

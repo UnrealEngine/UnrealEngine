@@ -671,9 +671,14 @@ namespace UnrealBuildTool
 		public bool IsTestTarget => Inner.IsTestTarget;
 
 		/// <summary>
-		/// The selection of test modules to be exclusively included in compilation (no other modules tests will be included). 
+		/// The selection of test modules to build a custom implicit test executable.
 		/// </summary>
 		public List<string> SelectedTestModuleNames => Inner.SelectedTestModuleNames;
+
+		/// <summary>
+		/// The selection of test modules to be exclusively included in compilation (no other modules tests will be included). 
+		/// </summary>
+		public List<string> ExclusiveTestModuleNames => Inner.ExclusiveTestModuleNames;
 
 		/// <summary>
 		/// Whether this is a test target explicitly defined.

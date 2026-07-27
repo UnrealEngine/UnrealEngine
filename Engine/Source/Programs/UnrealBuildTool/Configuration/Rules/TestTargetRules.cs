@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using UnrealBuildBase;
@@ -8,10 +9,63 @@ using UnrealBuildBase;
 namespace UnrealBuildTool
 {
 	/// <summary>
+	/// Delegate for platform-specific TestTargetRules customization.
+	/// </summary>
+	/// <param name="rules">The TestTargetRules instance to customize</param>
+	/// <param name="targetInfo">Target information for the build</param>
+	/// <param name="logger">Logger for logging messages</param>
+	public delegate void TestTargetRulesCustomizationDelegate(TestTargetRules rules, TargetInfo targetInfo, ILogger logger);
+
+	/// <summary>
 	/// TargetRules extension for low level tests.
 	/// </summary>
 	public class TestTargetRules : TargetRules
 	{
+		/// <summary>
+		/// Platform-specific customization delegates registered by platform extensions.
+		/// </summary>
+		private static readonly Dictionary<UnrealTargetPlatform, TestTargetRulesCustomizationDelegate> PlatformCustomizations = new Dictionary<UnrealTargetPlatform, TestTargetRulesCustomizationDelegate>();
+
+		/// <summary>
+		/// Tracks whether platform extensions have been initialized.
+		/// </summary>
+		private static bool bPlatformExtensionsInitialized = false;
+
+		/// <summary>
+		/// Register a platform-specific customization delegate.
+		/// This should be called from static constructors in platform-specific extension classes.
+		/// </summary>
+		/// <param name="platform">The platform to register customization for</param>
+		/// <param name="customization">The customization delegate to invoke</param>
+		public static void RegisterPlatformCustomization(UnrealTargetPlatform platform, TestTargetRulesCustomizationDelegate customization)
+		{
+			PlatformCustomizations[platform] = customization;
+		}
+
+		/// <summary>
+		/// Initialize platform extensions by triggering static constructors of extension classes.
+		/// This ensures all platform-specific customizations are registered before use.
+		/// </summary>
+		private static void InitializePlatformExtensions()
+		{
+			if (bPlatformExtensionsInitialized)
+			{
+				return;
+			}
+
+			// Find all types ending with "TestTargetRulesExtension" and trigger their static constructors
+			foreach (Type type in Assembly.GetExecutingAssembly().GetTypes())
+			{
+				if (type.Name.EndsWith("TestTargetRulesExtension", StringComparison.InvariantCultureIgnoreCase) && type.IsClass && type.IsAbstract && type.IsSealed)
+				{
+					// Touch the type to trigger its static constructor
+					RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+				}
+			}
+
+			bPlatformExtensionsInitialized = true;
+		}
+
 		/// <summary>
 		/// Keeps track if low level tests executable must build with the Editor.
 		/// </summary>
@@ -281,10 +335,14 @@ namespace UnrealBuildTool
 
 			if (target.Arguments != null)
 			{
-				string? selectedModules;
+				string? selectedModules, exclusiveTestModules;
 				if (target.Arguments.TryGetValue("-SelectModules=", out selectedModules))
 				{
-					SelectedTestModuleNames = [.. selectedModules.Split(',')];
+					ExclusiveTestModuleNames = SelectedTestModuleNames = [.. selectedModules.Split(',')];
+				}
+				if (target.Arguments.TryGetValue("-ExclusiveTestModules=", out exclusiveTestModules))
+				{
+					ExclusiveTestModuleNames = [.. exclusiveTestModules.Split(',')];
 				}
 				if (target.Arguments.HasOption("-Modular"))
 				{
@@ -417,19 +475,29 @@ namespace UnrealBuildTool
 			{
 				bIsBuildingConsoleApplication = false;
 			}
+
+			// Initialize platform extensions (triggers static constructors for registration)
+			InitializePlatformExtensions();
+
+			// Apply platform-specific customizations if registered
+			if (PlatformCustomizations.TryGetValue(target.Platform, out TestTargetRulesCustomizationDelegate? customization))
+			{
+				customization(this, target, Logger);
+			}
 		}
 
 		private void SetupImplicitTestProperties(TargetRules testedTarget)
 		{
 			testedTarget.PrepareTargetForTests(this);
 
-			bool isEditorTestedTarget = (testedTarget.Type == TargetType.Editor);
-			bBuildWithEditorOnlyData = bCompileAgainstEditor = isEditorTestedTarget;
-			bBuildDeveloperTools = bCompileAgainstEngine && isEditorTestedTarget;
+			bool bIsEditorPlatform = Utils.GetPlatformsInClass(UnrealPlatformClass.Editor).Contains(testedTarget.Platform);
+			bBuildWithEditorOnlyData = bIsEditorPlatform && (testedTarget.Configuration == UnrealTargetConfiguration.Debug || testedTarget.Configuration == UnrealTargetConfiguration.Development);
+
+			bBuildDeveloperTools = bCompileAgainstEngine;
 
 			bUsePlatformFileStub = bCompileAgainstEngine && !bCompileAgainstEditor;
 			bMockEngineDefaults = bCompileAgainstEngine && !bCompileAgainstEditor;
-			bCompileWithPluginSupport = bCompileAgainstEngine;
+			bCompileWithPluginSupport = bCompileAgainstCoreUObject || bCompileAgainstEngine;
 		}
 	}
 }
