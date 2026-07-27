@@ -96,12 +96,16 @@ void RegisterDeleteActor(ICoreProvider& Storage)
 {
 	if (UDeletionOperationSystem* System = Storage.FindFactory<UDeletionOperationSystem>())
 	{
-		System->AddOperation(
+		const RowHandle OperationRow = System->AddOperation(
 			"DeleteActor",
 			ActorDeletionOperation_Private::Apply,
 			ActorDeletionOperation_Private::Test,
 			ActorDeletionOperation_Private::Probe
 		);
+		if (Storage.IsRowAvailable(OperationRow))
+		{
+			Storage.AddColumn<FDestructorTag>(OperationRow);
+		}
 	}
 }
 	

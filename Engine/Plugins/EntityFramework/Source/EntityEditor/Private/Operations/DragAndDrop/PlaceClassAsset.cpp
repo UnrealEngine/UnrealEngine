@@ -117,12 +117,16 @@ void RegisterPlaceClassAsset(ICoreProvider& Storage)
 {
 	if (UDropOperationSystem* DropOperations = Storage.FindFactory<UDropOperationSystem>())
 	{
-		DropOperations->AddOperation(
+		const RowHandle OperationRow = DropOperations->AddOperation(
 			FName("PlaceEntityFromClassAsset"),
 			PlaceClassAsset_Private::Apply,
 			PlaceClassAsset_Private::Test,
 			PlaceClassAsset_Private::Probe
 		);
+		if (Storage.IsRowAvailable(OperationRow))
+		{
+			Storage.AddColumn<FConstructorTag>(OperationRow);
+		}
 	}
 }
 	

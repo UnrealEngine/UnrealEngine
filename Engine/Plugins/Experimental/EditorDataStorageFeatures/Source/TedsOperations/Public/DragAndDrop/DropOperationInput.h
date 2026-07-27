@@ -54,6 +54,18 @@ struct FDropOperationTypedElementResultColumn final : public FEditorDataStorageC
 	TArray<FTypedElementHandle> Elements;
 };
 
+USTRUCT(meta = (DisplayName = "Mutator Operation"))
+struct FMutatorOperationTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Constructor Operation"))
+struct FConstructorOperationTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Editor::DataStorage::Operations
 {
 /** Holds the target row of the drop operation (e.g. a level). */	
@@ -68,6 +80,10 @@ using FDropTransformColumn = FDropOperationTransformColumn;
 using FDropFolderColumn = FDropOperationFolderColumn;
 /** Holds the TEv1 handles created by the operation. */
 using FDropTypedElementResultColumn = FDropOperationTypedElementResultColumn;
+/** Classifies a drop operation that mutates existing object(s) in place (e.g. reparent/move). */
+using FMutatorTag = FMutatorOperationTag;
+/** Classifies a drop operation that constructs new object(s) (e.g. placement). */
+using FConstructorTag = FConstructorOperationTag;
 
 namespace Utilities
 {

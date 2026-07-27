@@ -268,6 +268,11 @@ void RegisterPlacementSubsystemOperations(ICoreProvider& Storage)
 
 		PlacementSubsystemOperationRow = Row;
 
+		if (Storage.IsRowAvailable(Row))
+		{
+			Storage.AddColumn<FConstructorTag>(Row);
+		}
+
 		IConsoleVariable& CVar = GetPlacementSubsystemPriorityCVar();
 		CVar.SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
 			{

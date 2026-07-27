@@ -230,12 +230,16 @@ void RegisterReparentActor(ICoreProvider& Storage)
 {
 	if (UDropOperationSystem* DropOperations = Storage.FindFactory<UDropOperationSystem>())
 	{
-		DropOperations->AddOperation(
+		const RowHandle OperationRow = DropOperations->AddOperation(
 			FName("ReparentActor"),
 			ReparentActor_Private::Apply,
 			ReparentActor_Private::Test,
 			ReparentActor_Private::Probe
 		);
+		if (Storage.IsRowAvailable(OperationRow))
+		{
+			Storage.AddColumn<FMutatorTag>(OperationRow);
+		}
 	}	
 }
     

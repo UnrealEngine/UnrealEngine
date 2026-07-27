@@ -184,12 +184,16 @@ void RegisterReparentEntity(ICoreProvider& Storage)
 {
 	if (UDropOperationSystem* DropOperations = Storage.FindFactory<UDropOperationSystem>())
 	{
-		DropOperations->AddOperation(
+		const RowHandle OperationRow = DropOperations->AddOperation(
 			FName("ReparentEntity"),
 			ReparentEntity_Private::Apply,
 			ReparentEntity_Private::Test,
 			ReparentEntity_Private::Probe
 		);
+		if (Storage.IsRowAvailable(OperationRow))
+		{
+			Storage.AddColumn<FMutatorTag>(OperationRow);
+		}
 	}	
 }
     

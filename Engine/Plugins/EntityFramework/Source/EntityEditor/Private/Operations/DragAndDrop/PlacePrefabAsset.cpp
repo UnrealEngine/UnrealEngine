@@ -128,12 +128,16 @@ void RegisterPlacePrefabAsset(ICoreProvider& Storage)
 {
 	if (UDropOperationSystem* DropOperations = Storage.FindFactory<UDropOperationSystem>())
 	{
-		DropOperations->AddOperation(
+		const RowHandle OperationRow = DropOperations->AddOperation(
 			FName("PlaceEntityFromPrefabAsset"),
 			PlacePrefabAsset_Private::Apply,
 			PlacePrefabAsset_Private::Test,
 			PlacePrefabAsset_Private::Probe
 		);
+		if (Storage.IsRowAvailable(OperationRow))
+		{
+			Storage.AddColumn<FConstructorTag>(OperationRow);
+		}
 	}
 }
 	

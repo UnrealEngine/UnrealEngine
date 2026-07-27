@@ -26,6 +26,13 @@ namespace PreviewWidgetDropHandler_Private
 
 static bool bUseTypedElementHandlesForDeletion = true;
 	
+// We should only run preview operations that construct a revertible proxy. Mutator operations change existing
+// objects in place and must be skipped during preview so they run only on a committed drop.
+static bool ShouldRunOperationInPreview(const DataStorage::ICoreProvider& Storage, DataStorage::RowHandle OperationRow)
+{
+	return Storage.HasColumns<DataStorage::Operations::FConstructorTag>(OperationRow);
+}
+
 static void UpdateOutliner()
 {
 	// We update the level outliners manually, because they don't update automatically yet during drag&drop.
@@ -291,7 +298,8 @@ bool FPreviewWidgetDropHandler::ExecutePreviewDropSingle(DataStorage::ICoreProvi
 	DataStorage::RowHandle InputRow)
 {
 	using namespace UE::Editor::DataStorage;
-	return DropSystem.Apply(FRowHandleArrayView(&InputRow, 1, FRowHandleArray::EFlags::IsUnique | FRowHandleArray::EFlags::IsSorted)) != 0;
+	return DropSystem.Apply(FRowHandleArrayView(&InputRow, 1, FRowHandleArray::EFlags::IsUnique | FRowHandleArray::EFlags::IsSorted),
+		PreviewWidgetDropHandler_Private::ShouldRunOperationInPreview) != 0;
 }
 	
 }

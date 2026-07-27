@@ -190,12 +190,16 @@ void RegisterReparentFolder(ICoreProvider& Storage)
 {
 	if (UDropOperationSystem* DropOperations = Storage.FindFactory<UDropOperationSystem>())
 	{
-		DropOperations->AddOperation(
+		const RowHandle OperationRow = DropOperations->AddOperation(
 			FName("ReparentFolder"),
 			ReparentFolder_Private::Apply,
 			ReparentFolder_Private::Test,
 			ReparentFolder_Private::Probe
 		);
+		if (Storage.IsRowAvailable(OperationRow))
+		{
+			Storage.AddColumn<FMutatorTag>(OperationRow);
+		}
 	}
 }
 

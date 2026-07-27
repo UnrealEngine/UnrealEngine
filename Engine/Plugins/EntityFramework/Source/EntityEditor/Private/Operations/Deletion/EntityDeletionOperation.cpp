@@ -3,6 +3,7 @@
 #include "RegisterDeletionOperations.h"
 
 #include "Columns/EntityIdentificationColumns.h"
+#include "Deletion/DeletionOperationInput.h"
 #include "Deletion/DeletionOperationSystem.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -97,12 +98,16 @@ void RegisterDeleteEntity(ICoreProvider& Storage)
 {
 	if (UDeletionOperationSystem* System = Storage.FindFactory<UDeletionOperationSystem>())
 	{
-		System->AddOperation(
+		const RowHandle OperationRow = System->AddOperation(
 			"DeleteEntity",
 			EntityDeletionOperation_Private::Apply,
 			EntityDeletionOperation_Private::Test,
 			EntityDeletionOperation_Private::Probe
 		);
+		if (Storage.IsRowAvailable(OperationRow))
+		{
+			Storage.AddColumn<FDestructorTag>(OperationRow);
+		}
 	}
 }
 	
