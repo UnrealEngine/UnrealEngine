@@ -6112,20 +6112,29 @@ public:
 			});
 		}
 
+		constexpr const char* ErrorName = "MAX";
+		VEnumerator* ErrorEnumerator = nullptr;
+
 		TArray<VEnumerator*> Enumerators;
 		Enumerators.Reserve(Enumeration.GetDefinitions().Num() + 1);
 		for (const uLang::CEnumerator* Enumerator : Enumeration.GetDefinitionsOfKind<uLang::CEnumerator>())
 		{
-			Enumerators.Add(&Outer->Lookup(Enumerator).AsValue().StaticCast<VEnumerator>());
+			VEnumerator& EnumeratorCell = Outer->Lookup(Enumerator).AsValue().StaticCast<VEnumerator>();
+			Enumerators.Add(&EnumeratorCell);
+
+			if (EnumeratorCell.GetName()->AsStringView().Equals(ErrorName, ESearchCase::CaseSensitive))
+			{
+				ErrorEnumerator = &EnumeratorCell;
+			}
 		}
+
 		// Serialization converts unrecognized enumerators to this error enumerator.
-		VEnumerator* ErrorEnumerator = nullptr;
+		if (ErrorEnumerator == nullptr)
 		{
-			const char* Name = "MAX";
-			VUniqueString& ErrorEnumeratorName = VUniqueString::New(Config.Context, Name);
+			VUniqueString& ErrorEnumeratorName = VUniqueString::New(Config.Context, ErrorName);
 			ErrorEnumerator = &VEnumerator::New(Config.Context, &ErrorEnumeratorName, Enumeration.GetDefinitions().Num());
 
-			CUTF8String DecoratedName("(%s:)%s", Enumeration.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(), Name);
+			CUTF8String DecoratedName("(%s:)%s", Enumeration.GetScopePath('/', uLang::CScope::EPathMode::PrefixSeparator).AsCString(), ErrorName);
 			Package.AddDefinition(Config.Context, ToUniqueString(Config.Context, DecoratedName), *ErrorEnumerator);
 
 			Enumerators.Add(ErrorEnumerator);
