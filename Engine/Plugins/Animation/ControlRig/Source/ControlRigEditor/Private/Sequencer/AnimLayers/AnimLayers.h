@@ -261,9 +261,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "State")
 	void SetLock(bool bInLock);
 
-	UFUNCTION(BlueprintCallable, Category = "State")
+	UFUNCTION(BlueprintCallable, Category = "State", meta = (ScriptName = "get_display_name"))
 	FText GetName() const;
-	UFUNCTION(BlueprintCallable, Category = "State")
+	UFUNCTION(BlueprintCallable, Category = "State", meta = (ScriptName = "set_display_name"))
 	void SetName(const FText& InName);
 
 	UFUNCTION(BlueprintCallable, Category = "State")
@@ -349,7 +349,10 @@ public:
 	bool bOpenUIOnOpen = true;
 
 	int32 GetAnimLayerIndex(UAnimLayer* InAnimLayer) const;
-	bool DeleteAnimLayer(ISequencer* InSequencer, int32 Index);
+	//Delete the layer at Index (the Base layer at index 0 is never deleted directly). If bRemoveIfOnlyBaseLeft
+	//is true and only the Base layer remains afterwards, the Base layer is removed too (its absolute sections
+	//are kept). Compound operations that manage the Base layer themselves (e.g. merge/extract) pass false.
+	bool DeleteAnimLayer(ISequencer* InSequencer, int32 Index, bool bRemoveIfOnlyBaseLeft = true);
 	int32 DuplicateAnimLayer(ISequencer* InSequencer, int32 Index);
 	//Extract the controls/objects currently selected in the editor out of the layer at Index into a new layer.
 	//For a normal layer the selected items (and their keys) are removed from the source layer; for the Base Layer
