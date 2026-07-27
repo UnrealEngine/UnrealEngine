@@ -347,7 +347,8 @@ TArray<TSharedRef<FActorEntityBridge>> UActorEntityComponent::CreateBridgesForEn
 				{
 					for (const TSoftClassPtr<UObject>& AllowedEntityComponent : AllowedEntityComponents)
 					{
-						if (AllowedEntityComponent != nullptr && AllowedEntityComponent->IsChildOf(BridgeInfo.EntityComponentClass.Get()))
+						if (AllowedEntityComponent == BridgeInfo.EntityComponentClass || 
+							(AllowedEntityComponent.IsLoaded() && AllowedEntityComponent->IsChildOf(BridgeInfo.EntityComponentClass.Get())))
 						{
 							bCreateBridge = true;
 							UE_LOGF(LogActorEntityComponent, Verbose, "%s: Creating entitycomponent of type %ls for object %ls (type: %ls)",
