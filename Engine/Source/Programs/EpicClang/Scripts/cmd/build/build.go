@@ -2321,7 +2321,7 @@ func findTools(rootPaths RootPaths) (Tools, error) {
 
 // revision is the revision to query, e.g. "HEAD"
 func (b *Builder) revParse(repo string, revision string) (string, error) {
-	out, err := b.invoke(b.tools.git, repo, "rev-parse", "HEAD")
+	out, err := b.invoke(b.tools.git, repo, "rev-parse", revision)
 	if err != nil {
 		return "", fmt.Errorf("failed to determine revision '%v' for '%v'\n%w", revision, repo, err)
 	}
