@@ -421,10 +421,17 @@ void FChaosClothAssetSelectionNode_v2::Evaluate(UE::Dataflow::FContext& Context,
 		const FName InInputName = GetInputName(Context);
 		const FName SelectionName(OutputName.StringValue.IsEmpty() ? InInputName : FName(OutputName.StringValue));
 
-		if (SelectionName == NAME_None || Group.Name.IsEmpty())
+		if (Group.Name.IsEmpty())
 		{
-			const FManagedArrayCollection& SelectionCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-			SetValue(Context, SelectionCollection, &Collection);
+			Context.Error(LOCTEXT("EmptyGroupName", "Invalid group name, select a valid group in the node settings"), this, Out);
+			SafeForwardInput(Context, &Collection, &Collection);
+			return;
+		}
+
+		if (SelectionName == NAME_None)
+		{
+			Context.Error(LOCTEXT("EmptyName", "Selection Name is empty, make sure the input name and/or output names are properly set"), this, Out);
+			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
 
