@@ -945,34 +945,38 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 		return false;
 	}
 
-	// Revive any dormant functions whose Struct lives in this plugin's modules. These were stashed by
-	// RemoveFunction_NoLock during an earlier unmount; their C++ struct and function pointer remain valid
-	// in monolithic builds (the code stays linked into the binary across plugin mount/unmount cycles),
-	// so we can put them back into Functions[] without going through the static-init path again.
+	// Revive functions stashed on unmount, but only while resident: the weak WeakStructPtr detects an unloaded
+	// module without dereferencing the freed Struct/FunctionPtr, so those are dropped and re-registered on reload.
 	bool bRevivedAny = false;
 	if(!DormantFunctions.IsEmpty())
 	{
 		TArray<FName> ToRevive;
+		TArray<FName> ToDrop;
 		ToRevive.Reserve(DormantFunctions.Num());
-		for(const TPair<FName, FRigVMFunction>& Pair : DormantFunctions)
+		for(const TPair<FName, FDormantFunction>& Pair : DormantFunctions)
 		{
-			const FRigVMFunction& Dormant = Pair.Value;
-			if(Dormant.Struct == nullptr || !IsValid(Dormant.Struct))
+			if(!Pair.Value.WeakStructPtr.IsValid())
 			{
-				// Defensive: in non-monolithic builds where a DLL truly unloaded, the UScriptStruct
-				// may have been destroyed. Leave the entry in the map and let it die at registry teardown.
+				// Module unloaded - cached pointers are stale, drop it.
+				ToDrop.Add(Pair.Key);
 				continue;
 			}
-			if(IsWithinPlugin(ModulePrefixes, Dormant.Struct))
+			if(IsWithinPlugin(ModulePrefixes, Pair.Value.Function.Struct))
 			{
 				ToRevive.Add(Pair.Key);
 			}
 		}
 
+		for(const FName& Name : ToDrop)
+		{
+			DormantFunctions.Remove(Name);
+		}
+
 		for(const FName& Name : ToRevive)
 		{
-			FRigVMFunction Dormant;
-			DormantFunctions.RemoveAndCopyValue(Name, Dormant);
+			FDormantFunction DormantEntry;
+			DormantFunctions.RemoveAndCopyValue(Name, DormantEntry);
+			FRigVMFunction& Dormant = DormantEntry.Function;
 
 			const int32 Index = Dormant.Index;
 			if(!Functions.IsValidIndex(Index))
@@ -1015,12 +1019,15 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 	if(!DormantFactoryStructs.IsEmpty())
 	{
 		TArray<FName> ToReviveFactories;
+		TArray<FName> ToDropFactories;
 		ToReviveFactories.Reserve(DormantFactoryStructs.Num());
-		for(const TPair<FName, UScriptStruct*>& Pair : DormantFactoryStructs)
+		for(const TPair<FName, TWeakObjectPtr<UScriptStruct>>& Pair : DormantFactoryStructs)
 		{
-			UScriptStruct* DormantStruct = Pair.Value;
-			if(DormantStruct == nullptr || !IsValid(DormantStruct))
+			// Weak .Get() is null if the module unloaded - never derefs a dangling pointer.
+			UScriptStruct* DormantStruct = Pair.Value.Get();
+			if(DormantStruct == nullptr)
 			{
+				ToDropFactories.Add(Pair.Key);
 				continue;
 			}
 			if(IsWithinPlugin(ModulePrefixes, DormantStruct))
@@ -1029,10 +1036,16 @@ bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 			}
 		}
 
+		for(const FName& Name : ToDropFactories)
+		{
+			DormantFactoryStructs.Remove(Name);
+		}
+
 		for(const FName& Name : ToReviveFactories)
 		{
-			UScriptStruct* DormantStruct = nullptr;
-			DormantFactoryStructs.RemoveAndCopyValue(Name, DormantStruct);
+			TWeakObjectPtr<UScriptStruct> WeakStruct;
+			DormantFactoryStructs.RemoveAndCopyValue(Name, WeakStruct);
+			UScriptStruct* DormantStruct = WeakStruct.Get();
 			if(DormantStruct == nullptr)
 			{
 				continue;
@@ -2738,7 +2751,11 @@ bool FRigVMRegistry_NoLock::RemoveFunction_NoLock(int32 InFunctionIndex)
 	// and need a separate revival path (factories are removed via RemoveFactory_NoLock).
 	if(Functions[InFunctionIndex].Struct != nullptr && Functions[InFunctionIndex].Factory == nullptr)
 	{
-		DormantFunctions.Add(PermutationName, MoveTemp(Functions[InFunctionIndex]));
+		// Capture the guard before the move so revival needn't touch the raw pointer.
+		FDormantFunction Dormant;
+		Dormant.WeakStructPtr = Functions[InFunctionIndex].Struct;
+		Dormant.Function = MoveTemp(Functions[InFunctionIndex]);
+		DormantFunctions.Add(PermutationName, MoveTemp(Dormant));
 	}
 	Functions[InFunctionIndex] = FRigVMFunction();
 
@@ -2814,10 +2831,7 @@ bool FRigVMRegistry_NoLock::RemoveFactory_NoLock(UScriptStruct* InFactoryStruct)
 		*FactoryName.ToString(),
 		*InFactoryStruct->GetPathName(),
 		bIsGlobalRegistry ? 1 : 0);
-	// Stash the UScriptStruct so the factory can be revived on plugin remount (see OnPluginLoaded_NoLock).
-	// In monolithic builds InFactoryStruct remains a stable, valid pointer across mount/unmount cycles;
-	// in modular builds where the DLL truly unloaded the struct may be invalid, so the revival path
-	// IsValid-checks the pointer before using it.
+	// Stash the struct weakly for revival on remount; a stale guard means the DLL unloaded, so it's dropped.
 	DormantFactoryStructs.Add(FactoryName, InFactoryStruct);
 
 	InFactoryStruct->DestroyStruct(Factories[FactoryIndex], 1);
