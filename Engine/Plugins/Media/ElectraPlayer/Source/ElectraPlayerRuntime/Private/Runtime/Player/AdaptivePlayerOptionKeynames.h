@@ -39,9 +39,6 @@ namespace Electra
 	//! (FTimeValue) value specifying how many seconds away from the Live media timeline the seekable range should end.
 	const FName OptionKeyLiveSeekableEndOffset(TEXT("seekable_range_live_end_offset"));
 
-	//! (bool) true to just finish the currently loading segment when rebuffering. false to start over with.
-	const FName OptionRebufferingContinuesLoading(TEXT("rebuffering_continues_loading"));
-
 	//! (bool) true to throw a playback error when rebuffering occurs, false to continue normally.
 	const FName OptionThrowErrorWhenRebuffering(TEXT("throw_error_when_rebuffering"));
 

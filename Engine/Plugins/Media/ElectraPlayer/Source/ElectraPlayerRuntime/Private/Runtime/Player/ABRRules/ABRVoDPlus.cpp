@@ -219,7 +219,6 @@ private:
 
 	// Configuration
 	TMediaOptionalValue<int32> HTTPStatusCodeToDenyStream;
-	bool bRebufferingJustResumesLoading = false;
 	bool bEmergencyBufferSlowdownPossible = false;
 
 	// Simulation
@@ -280,7 +279,6 @@ FABROnDemandPlus::FABROnDemandPlus(IABRInfoInterface* InInfo, EMediaFormatType I
 	, FormatType(InFormatType)
 	, PresentationType(InPresentationType)
 {
-	bRebufferingJustResumesLoading = Info->GetOptionValue(OptionRebufferingContinuesLoading).SafeGetBool(false);
 	if (Info->HaveOptionValue(ABR::OptionKeyABR_CDNSegmentDenyHTTPStatus))
 	{
 		HTTPStatusCodeToDenyStream.Set((int32) Info->GetOptionValue(ABR::OptionKeyABR_CDNSegmentDenyHTTPStatus).SafeGetInt64(-1));
@@ -1026,7 +1024,7 @@ FTimeValue FABROnDemandPlus::GetMinBufferTimeForPlayback(IAdaptiveStreamSelector
 IAdaptiveStreamSelector::FRebufferAction FABROnDemandPlus::GetRebufferAction()
 {
 	IAdaptiveStreamSelector::FRebufferAction Action;
-	Action.Action = bRebufferingJustResumesLoading ? IAdaptiveStreamSelector::FRebufferAction::EAction::ContinueLoading : IAdaptiveStreamSelector::FRebufferAction::EAction::Restart;
+	Action.Action = IAdaptiveStreamSelector::FRebufferAction::EAction::Restart;
 	ApplyRebufferingPenalty();
 	return Action;
 }

@@ -137,10 +137,6 @@ IAdaptiveStreamSelector::FRebufferAction FABRFixedStream::GetRebufferAction()
 	{
 		Action.Action = IAdaptiveStreamSelector::FRebufferAction::EAction::ThrowError;
 	}
-	else if (Info->GetOptionValue(OptionRebufferingContinuesLoading).SafeGetBool(false))
-	{
-		Action.Action = IAdaptiveStreamSelector::FRebufferAction::EAction::ContinueLoading;
-	}
 	else
 	{
 		Action.Action = IAdaptiveStreamSelector::FRebufferAction::EAction::Restart;
