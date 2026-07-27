@@ -133,7 +133,7 @@ namespace MP4Boxes
 	{
 		void SetBox(const TSharedPtr<FMP4BoxCTTS, ESPMode::ThreadSafe>& InCttsBox, uint32 InMaxSamples)
 		{
-			if (InCttsBox.IsValid())
+			if (InCttsBox.IsValid() && InCttsBox->GetNumTotalSamples())
 			{
 				CttsBox = InCttsBox;
 				NumTotalSamples = CttsBox->GetNumTotalSamples();
@@ -141,6 +141,7 @@ namespace MP4Boxes
 			}
 			else
 			{
+				CttsBox.Reset();
 				NumTotalSamples = InMaxSamples;
 				CurrentOffset = 0;
 			}
@@ -153,7 +154,7 @@ namespace MP4Boxes
 		{
 			check(InSampleNum < NumTotalSamples);
 			InSampleNum = InSampleNum < NumTotalSamples ? InSampleNum : NumTotalSamples - 1;
-			if (CttsBox.IsValid())
+			if (CttsBox.IsValid() && !CttsBox->GetEntries().IsEmpty())
 			{
 				const TArray<FMP4BoxCTTS::FEntry>& Entries(CttsBox->GetEntries());
 				CurrentEntryIndex = 0;
@@ -279,6 +280,10 @@ namespace MP4Boxes
 				Current_sample_description_index = Entries[0].sample_description_index;
 				while(1)
 				{
+					if (Current_samples_per_chunk == 0)
+					{
+						break;
+					}
 					n += Current_samples_per_chunk;
 					if (n > InSampleNum)
 					{
