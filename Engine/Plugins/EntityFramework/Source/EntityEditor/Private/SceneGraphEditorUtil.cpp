@@ -1072,7 +1072,7 @@ bool UE::SceneGraphEditorUtil::ValidateEntityDrop(const verse::entity* DropTarge
 	return true;
 }
 
-verse::entity* UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(TNotNull<verse::entity*> EntityIn, const FName SelectionSetName, bool bAvoidRoot)
+verse::entity* UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(TNotNull<verse::entity*> EntityIn, const FGetHierarchyEntityToSelectOptions& Options)
 {
 	// If we were dealing with only linear hierarchies, we would go up the hierarchy to the first unselected prefab, and select that.
 	// This would mean that the user would select more fine-grained details as they click the same element multiple times. However,
@@ -1097,11 +1097,11 @@ verse::entity* UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(TNotNull<ver
 			{
 				ImplicitlySelectedPrefabs.Append(UE::SceneGraphUtil::GetOwningPrefabsUpHierarchy(SelectedEntity));
 			},
-		SelectionSetName);
+		Options.SelectionSetName);
 
 	verse::entity* EntityToSelect = EntityIn;
 	TArray<TObjectPtr<verse::entity>> PrefabsInHierarchy = UE::SceneGraphUtil::GetOwningPrefabsUpHierarchy(EntityIn);
-	if (bAvoidRoot && !PrefabsInHierarchy.IsEmpty())
+	if (Options.bAvoidRoot && !PrefabsInHierarchy.IsEmpty())
 	{
 		PrefabsInHierarchy.Pop();
 	}
@@ -1112,10 +1112,14 @@ verse::entity* UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(TNotNull<ver
 			// The next prefab up our hierarchy is already implicitly selected, so don't go that far
 			break;
 		}
-		else
+
+		if (Options.CanImplicitlySelect && !Options.CanImplicitlySelect(ToRawPtr(Prefab)))
 		{
-			EntityToSelect = Prefab;
+			// The caller vetoed climbing to this prefab, so stop here and keep the previous candidate
+			break;
 		}
+
+		EntityToSelect = Prefab;
 	}
 
 	return EntityToSelect;

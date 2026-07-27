@@ -302,8 +302,23 @@ FTypedElementHandle FEntityElementLevelEditorSelectionCustomization::GetSelectio
 		return FTypedElementHandle();
 	}
 
+	UE::SceneGraphEditorUtil::FGetHierarchyEntityToSelectOptions Options;
+	// Needed because when going up the hierarchy to select something implicitly, we might go to something that is not selectable
+	//  (e.g. when dealing with a nested prefab in edit-in-place).
+	Options.CanImplicitlySelect = [this, &InCurrentSelection](TNotNull<verse::entity*> Prefab) -> bool
+	{
+		const FTypedElementHandle Handle = UE::EntityTypedElementSupport::AcquireTypedElementHandle(Prefab, /*bAllowCreate =*/ true);
+		if (!Handle)
+		{
+			return false;
+		}
+
+		const TTypedElement<ITypedElementSelectionInterface> SelectionHandle = InCurrentSelection->GetElement<ITypedElementSelectionInterface>(Handle);
+		return SelectionHandle && CanSelectElement(SelectionHandle, FTypedElementSelectionOptions());
+	};
+
 	// This goes up the hierarchy to select a parent prefab if needed.
-	verse::entity* EntityToSelect = UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(Entity);
+	verse::entity* EntityToSelect = UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(Entity, Options);
 
 	if (!ensure(EntityToSelect))
 	{

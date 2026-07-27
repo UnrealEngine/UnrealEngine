@@ -321,16 +321,30 @@ namespace UE::SceneGraphEditorUtil
 	 */
 	ENTITYEDITOR_API bool ValidateEntityDrop(const verse::entity* DropTargetEntity, const TConstArrayView<TWeakObjectPtr<verse::entity>>& DraggedEntities, FText* OutOptionalErrorMessage);
 	
+	struct FGetHierarchyEntityToSelectOptions
+	{
+		/** Name of the selection set to look for currently selected entities. */
+		FName SelectionSetName = NAME_None;
+
+		/** If true, we'll avoid going all the way up to the root prefab (useful in prefab editor). */
+		bool bAvoidRoot = false;
+
+		/**
+		 * Optional predicate to stop traversal upward early. E.g. can be used to avoid climbing out of a nested
+		 *  edit-in-place prefab via implicit selection.
+		 */
+		TFunction<bool(TNotNull<verse::entity*>)> CanImplicitlySelect;
+	};
+
 	/**
-	 * Travel up the entity hierarchy to select the "correct" entity given the input entity and already-selected entities. 
+	 * Travel up the entity hierarchy to select the "correct" entity given the input entity and already-selected entities.
 	 * (In most cases this will be the prefab that contains the input entity, or the entity itself if the prefab is already selected. See implementation for details)
-	 * 
+	 *
 	 * @param EntityIn					Initially-selected entity
-	 * @param SelectionSetName			Name of the selection set to look for currently selected entities
-	 * @param bAvoidRoot				If true, we'll avoid going all the way up to the root prefab (useful in prefab editor)
+	 * @param Options					Controls the walk
 	 * @return	The entity that should be selected
 	 */
-	ENTITYEDITOR_API verse::entity* GetHierarchyEntityToSelect(TNotNull<verse::entity*> EntityIn, const FName SelectionSetName = NAME_None, bool bAvoidRoot = false);
+	ENTITYEDITOR_API verse::entity* GetHierarchyEntityToSelect(TNotNull<verse::entity*> EntityIn, const FGetHierarchyEntityToSelectOptions& Options = {});
 
 	/**
 	 * Helper to update the owning entity's proxy actor transform, so that we don't

@@ -16,7 +16,10 @@ FTypedElementHandle FEntityElementPrefabEditorSelectionCustomization::GetSelecti
 	if (verse::entity* const Entity = UE::EntityTypedElementSupport::GetEntity(InElementSelectionHandle))
 	{
 		// This goes up the hierarchy to select a parent prefab if needed.
-		if (const verse::entity* const EntityToSelect = UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(Entity, SelectionSet, /*bAvoidRoot =*/ true))
+		UE::SceneGraphEditorUtil::FGetHierarchyEntityToSelectOptions Options;
+		Options.SelectionSetName = SelectionSet;
+		Options.bAvoidRoot = true;
+		if (const verse::entity* const EntityToSelect = UE::SceneGraphEditorUtil::GetHierarchyEntityToSelect(Entity, Options))
 		{
 			// Convert result back to typed element thing so we can pass it to the appropriate interface
 			return UE::EntityTypedElementSupport::AcquireTypedElementHandle(EntityToSelect, true);
