@@ -127,6 +127,38 @@ namespace EpicGames.BuildGraph
 			BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef(nodes, aggregates);
 			AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
 		}
+		
+		/// <summary>
+		/// Constructs a graph from aggregates only. Referenced nodes are pulled in automatically.
+		/// </summary>
+		/// <param name="aggregates">Aggregates (named build targets)</param>
+		public BgGraphDef(params BgAggregateDef[] aggregates)
+		{
+			BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef([], aggregates);
+			AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
+		}
+
+		/// <summary>
+		/// Constructs a graph from nodes and a <see cref="List{BgAggregateDef}"/> of aggregates.
+		/// Dependency-producing nodes are pulled in automatically.
+		/// </summary>
+		/// <param name="nodes">Nodes to include in the graph</param>
+		/// <param name="aggregates">Aggregates (named build targets)</param>
+		public BgGraphDef(IEnumerable<BgNodeDef> nodes, List<BgAggregateDef> aggregates)
+		{
+			BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef(nodes, aggregates);
+			AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
+		}
+
+		/// <summary>
+		/// Constructs a graph from a list of aggregates only. Referenced nodes are pulled in automatically.
+		/// </summary>
+		/// <param name="aggregates">Aggregates (named build targets)</param>
+		public BgGraphDef(List<BgAggregateDef> aggregates)
+		{
+			BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef([], aggregates);
+			AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
+		}
 
 		/// <summary>
 		/// Registers the given nodes (and their dependency producers) and aggregates into this graph,

@@ -292,6 +292,15 @@ namespace EpicGames.BuildGraph
 			return node;
 		}
 
+		/// <summary>
+		/// Adds an annotation (key-value metadata) to this node.
+		/// </summary>
+		public static BgNodeDef AddAnnotation(this BgNodeDef node, BgAnnotationDef annotation)
+		{
+			node.Annotations.Add(annotation);
+			return node;
+		}
+
 		private static BgNodeOutputExprDef ToOutputExpr(BgNodeOutput output)
 		{
 			BgNodeExpressionDef producingNode = BgGraphDefBuilder.AsExpr(output.ProducingNode);

@@ -37,6 +37,19 @@ namespace EpicGames.BuildGraph
 		/// Constructor
 		/// </summary>
 		/// <param name="name">Name of this aggregate</param>
+		/// <param name="node">Node required for the aggregate</param>
+		/// <param name="label">Optional label to apply to the aggregate's nodes</param>
+		public BgAggregateDef(string name, BgNodeDef node, BgLabelDef? label = null)
+		{
+			Name = name;
+			RequiredNodes.Add(node);
+			Label = label;
+		}
+		
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="name">Name of this aggregate</param>
 		/// <param name="nodes">Nodes required for the aggregate</param>
 		/// <param name="label">Optional label to apply to the aggregate's nodes</param>
 		public BgAggregateDef(string name, IEnumerable<BgNodeDef> nodes, BgLabelDef? label = null)
