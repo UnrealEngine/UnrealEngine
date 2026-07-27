@@ -374,7 +374,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
 	MODULARTESTFRAMEWORK_API bool IsAdditionalClientReady(int32 Idx);
 
-	// Blocks until the late-join client at Idx is fully connected. Default budget covers MP cold-spawn (OverallCeilingSeconds, scaled by the backend cost).
+	// Blocks until the late-join client at Idx is fully connected. Default budget covers MP cold-spawn (OverallCeilingSeconds, scaled by the backend cost); the wait is provisioning, so it is neither clamped by nor charged against the per-test deadline.
 	MODULARTESTFRAMEWORK_API bool WaitForAdditionalClientReady(int32 Idx, FMTFWaitOptions Opts = {});
 
 	// Releases the reservation at Idx; the slot is reusable by RequestAdditionalClient.

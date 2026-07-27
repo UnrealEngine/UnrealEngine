@@ -278,6 +278,11 @@ bool UMTFEnv::WaitForAdditionalClientReady(int32 Idx, FMTFWaitOptions Opts)
 
 	const FString Label = FString::Printf(TEXT("Additional client %d ready"), Idx);
 
+	// Worker provisioning is not test logic, so it must not be charged against the per-test deadline.
+	const double ProvisioningStart = FPlatformTime::Seconds();
+	const FMTFDeadline SavedDeadline = TestDeadline;
+	TestDeadline = FMTFDeadline{};
+
 	TickUntil(Label, [this, Idx]()
 	{
 		if (Clients.IsValidIndex(Idx) && Clients[Idx] != nullptr)
@@ -292,6 +297,12 @@ bool UMTFEnv::WaitForAdditionalClientReady(int32 Idx, FMTFWaitOptions Opts)
 
 		return IsAdditionalClientReady(Idx);
 	}, Opts);
+
+	TestDeadline = SavedDeadline;
+	if (TestDeadline.IsActive())
+	{
+		TestDeadline.DeadlineWallClock += FPlatformTime::Seconds() - ProvisioningStart;
+	}
 
 	if (Clients.IsValidIndex(Idx) && Clients[Idx] != nullptr)
 	{

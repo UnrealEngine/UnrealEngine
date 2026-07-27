@@ -1106,6 +1106,36 @@ bool FMTFMultiProcessBackend::RequestAdditionalClient(int32 ReservedIdx, const F
 		}
 	}
 
+	// An abandoned claim's connect can land after its test ends, leaving this warm slot joined to a recycled session.
+	// The claim must start from a disconnected client: the server's initial bunches would otherwise precede this claim's InitOp, and Iris stable-name binding is one-shot per connection.
+	FMTFWireSession* const StaleCheckSession = GetActiveWireSession();
+	if (StaleCheckSession != nullptr && StaleCheckSession->IsWorkerGameNetConnected(TargetRoleTag))
+	{
+		FMessageAddress StaleWorkerAddr;
+		if (StaleCheckSession->ResolveWorker(TargetRoleTag, 0.0, StaleWorkerAddr) && StaleWorkerAddr.IsValid())
+		{
+			StaleCheckSession->SendDisconnectFromServer(StaleWorkerAddr);
+			UE_LOGF(LogMTFE2EProc, Warning, "RequestAdditionalClient: slot %ls still connected to a previous test's session - disconnecting before claim", *TargetRoleTag.ToString());
+
+			const UMTFTimeoutSettings* DrainSettings = UMTFTimeoutSettings::Get();
+			const double DrainScale = UE::MTF::GetEffectiveTimeoutScale();
+			const double DrainWaitSeconds = DrainSettings->WorkerSilentSeconds * DrainScale * GetCostMultiplier();
+
+			const bool bLeftSession = TickUntilLambda(TEXT("JIP stale-connection drain"), [Pool, StaleCheckSession, TargetRoleTag]() -> bool
+			{
+				Pool->ProgressAllSlots();
+
+				return !StaleCheckSession->IsWorkerGameNetConnected(TargetRoleTag);
+			}, DrainWaitSeconds);
+
+			if (!bLeftSession)
+			{
+				UE_LOGF(LogMTFE2EProc, Error, "RequestAdditionalClient: slot %ls did not leave the previous session after %.2fs", *TargetRoleTag.ToString(), DrainWaitSeconds);
+				return false;
+			}
+		}
+	}
+
 	const FMTFOpInvocation WireInitOp = ToWireInvocation(InInitOp);
 	const FMTFOpInvocation WireCleanupOp = ToWireInvocation(InCleanupOp);
 
