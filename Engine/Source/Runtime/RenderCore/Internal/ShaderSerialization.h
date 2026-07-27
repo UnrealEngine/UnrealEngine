@@ -54,7 +54,7 @@ struct FShaderSerializeContext
 	/* Flag indicating whether this serialization is a cooked load; used to change serialization behaviour for cooked data vs cached data */
 	bool bLoadingCooked = false;
 
-	/* FName of the asset which triggered the serialization, this is used only for diagnostic messages */
+	/* FName of the asset triggering serialization. Diagnostic on load; on the cook save path it also attributes the package to the shadermap it emits */
 	FName SerializingAsset = NAME_None;
 
 	/* Helper function to retrieve an FArchive reference; exists for convenience and validation purposes. */

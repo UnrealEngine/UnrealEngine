@@ -1665,6 +1665,8 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 			if (bValid)
 			{
 				FShaderSerializeContext Ctx{ Ar };
+				// Read by FShaderMapBase::Serialize to attribute this package to the (possibly shared) shadermap it emits.
+				Ctx.SerializingAsset = GetAssetPath();
 				GameThreadShaderMap->Serialize(Ctx);
 			}
 			else

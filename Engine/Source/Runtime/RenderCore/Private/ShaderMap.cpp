@@ -338,6 +338,11 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 		{
 			FShaderHash ResourceHash = Code->ResourceHash;
 			SERIALIZE_PROPERTY(Ar, ResourceHash);
+			if (!Ctx.SerializingAsset.IsNone())
+			{
+				// Attribute the package being cooked so co-sharers of a deduplicated shadermap aren't dropped.
+				AssociatedAssets.Add(Ctx.SerializingAsset);
+			}
 			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, GetAssociatedAssets());
 		}
 		else
