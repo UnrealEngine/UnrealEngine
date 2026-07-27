@@ -42,8 +42,8 @@ struct TWidgetTypeTraits<SVerseAccessSpecifierCombo>
 /**
  * Combo box for editing a single verse access specifier on a TEDS verse path row.
  *
- * - Source items: Public, Internal, Scoped, plus EpicInternal iff the row's enclosing
- *   module carries FVersePathEpicInternalTag. Private and Protected are intentionally
+ * - Source items: Public, Internal, Scoped, plus EpicInternal when the row or one of its
+ *   ancestors carries FVersePathEpicInternalTag. Private and Protected are intentionally
  *   omitted: Verse only permits them on inner classes or interfaces, and prefab-asset
  *   classes are neither.
  * - Unspecified is never a source item. When the current column value is Unspecified, a
@@ -111,8 +111,8 @@ private:
 	 *  Construct (initial selection seed) and RefreshFromStorage (post-undo refresh). */
 	TSharedPtr<EVerseAccessLevel> FindOptionForCurrentValue() const;
 
-	/** Returns true iff the enclosing module row carries FVersePathEpicInternalTag. */
-	bool ModuleAllowsEpicInternal() const;
+	/** True when the row or one of its VersePathChildOf ancestors carries FVersePathEpicInternalTag. */
+	bool ScopeAllowsEpicInternal() const;
 
 	/** Combo callbacks. */
 	TSharedRef<SWidget> OnGenerateOptionWidget(TSharedPtr<EVerseAccessLevel> Value) const;

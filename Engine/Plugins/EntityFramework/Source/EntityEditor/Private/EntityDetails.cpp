@@ -2,6 +2,7 @@
 
 #include "EntityDetails.h"
 
+#include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "CardLayoutCvar.h"
 #include "ClassViewerModule.h"
 #include "Editor/EditorEngine.h" // FAssetReferenceFilterContext
@@ -2222,6 +2223,8 @@ namespace UE::EntityDetails
 			}
 		}
 
+		UE::EntityEditor::AccessSpecifier::TryAddAccessCategory(DetailLayoutBuilder);
+
 		TSharedPtr<SVerticalBox> WidgetContent;
 		IDetailCategoryBuilder& CategoryBuilder = DetailLayoutBuilder.EditCategory(TEXT("Tags"));
 		FDetailWidgetRow& Row = CategoryBuilder.AddCustomRow(LOCTEXT("TagRowSearchString", "Tags"))
@@ -2481,6 +2484,18 @@ void FEntityActorDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 				CustomizingObjectsPerClassType.FindOrAdd(ComponentSetKey).Add(Component);
 			}
 		}
+	}
+
+	{
+		TArray<TWeakObjectPtr<UObject>> WrappedObjectsForAccess;
+		for (const auto& Pair : CustomizingObjectsPerClassType)
+		{
+			for (UObject* Object : Pair.Value)
+			{
+				WrappedObjectsForAccess.Emplace(Object);
+			}
+		}
+		UE::EntityEditor::AccessSpecifier::TryAddAccessCategory(DetailLayoutBuilder, WrappedObjectsForAccess);
 	}
 
 	FAddPropertyParams Params;

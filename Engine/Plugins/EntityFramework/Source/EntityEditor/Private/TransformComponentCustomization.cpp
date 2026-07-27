@@ -2,6 +2,7 @@
 
 #include "TransformComponentCustomization.h"
 
+#include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "TransformEntityComponent.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor/UnrealEdEngine.h"
@@ -26,6 +27,10 @@ UE::SceneGraph::FTransformComponentCustomization::~FTransformComponentCustomizat
 
 void UE::SceneGraph::FTransformComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayoutBuilder)
 {
+	// The base class's CustomizeDetails is intentionally not invoked: it re-categorises every
+	// property of the component class, duplicating the LocalTransform row of the default layout.
+	UE::EntityEditor::AccessSpecifier::TryAddAccessCategory(DetailLayoutBuilder);
+
 	// Note: Currently, this customization is used for telling the level editor to update the gizmo
 	//  position when a transform is changed in the detail panel, much like what is done for actor
 	//  components. However, we may move away from this, or issue the notification in a different,

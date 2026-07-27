@@ -12,9 +12,11 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/MemStack.h"
+#include "Templates/UnrealTemplate.h"
 #include "VerseFields/VerseFieldsColumns.h"
 #include "VerseFields/VerseFieldsInternal.h"
 #include "VerseFields/VerseFieldsRelations.h"
+#include "VerseVM/VVMVerseSubobjectBase.h"
 
 namespace UE::EntityEditor::VerseFields::Private
 {
@@ -186,8 +188,21 @@ namespace UE::EntityEditor::VerseFields::Private
 
 		Storage.AddColumn(FieldRow, RoleTag);
 		Storage.AddColumn(FieldRow, FObjectValueMementoColumn{ .ObjectValueMemento = ChildFName });
-		// TODO Fill out access data from serialized data
-		Storage.AddColumn(FieldRow, FVerseReadAccessColumn{});
+
+		// Seed read access from the value object's serialized specifier. Write access has no serialized home yet - it stays at default.
+		FVerseReadAccessColumn ReadColumn{};
+		if (const FTypedElementUObjectColumn* ObjectColumn = Storage.GetColumn<FTypedElementUObjectColumn>(ChildRow))
+		{
+			if (const UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(ObjectColumn->Object.Get()))
+			{
+				const FVerseAccessSpecifier Specifier = UE::AccessSpecifier::GetOwningFieldAccessSpecifier(Subobject);
+				if (Specifier.GetAccess().IsSet())
+				{
+					ReadColumn.ReadAccess = Specifier.GetAccess().GetValue();
+				}
+			}
+		}
+		Storage.AddColumn(FieldRow, MoveTemp(ReadColumn));
 		Storage.AddColumn(FieldRow, FVerseWriteAccessColumn{});
 
 		Storage.CreateRelation(VerseFieldOfHandle, FieldRow, ParentRow);
@@ -285,6 +300,30 @@ namespace UE::EntityEditor::VerseFields
 			.ComponentFName = ComponentFName });
 
 		return InvalidRowHandle;
+	}
+
+	RowHandle FindFieldRowForValue(ICoreProvider& Storage, RowHandle ValueRow)
+	{
+		if (!IsEnabled() || !Storage.IsRowAssigned(ValueRow))
+		{
+			return InvalidRowHandle;
+		}
+		const RelationTypeHandle VerseFieldValueOfHandle = Storage.FindRelationType(VerseFieldValueOfRelationName);
+		if (VerseFieldValueOfHandle == InvalidRelationTypeHandle)
+		{
+			return InvalidRowHandle;
+		}
+
+		RowHandle FieldRow = InvalidRowHandle;
+		Storage.ForEachRelationObject(VerseFieldValueOfHandle, ValueRow,
+			[&FieldRow](RowHandle ObjectRow)
+			{
+				if (FieldRow == InvalidRowHandle)
+				{
+					FieldRow = ObjectRow;
+				}
+			});
+		return FieldRow;
 	}
 
 	void OnObjectsReinstancedForVerseRows(const TMap<UObject*, UObject*>& OldToNewMap)

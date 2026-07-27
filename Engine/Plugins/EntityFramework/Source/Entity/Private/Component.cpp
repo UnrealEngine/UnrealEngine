@@ -29,6 +29,8 @@
 
 #if WITH_EDITOR
 #include "EntityTedsRowDestroyStrategy.h"
+#include "VerseFieldAccessAnnotation.h"
+#include "VerseFields/VerseFieldsAPI.h"
 #endif
 
 #include "Verse.Verse.gen.h"
@@ -939,6 +941,29 @@ void component::PostEditUndo()
 	{
 		OwnerOuter->PostEditUndo();
 	}
+}
+
+TSharedPtr<ITransactionObjectAnnotation> component::FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const
+{
+	if (!UE::EntityEditor::VerseFields::IsEnabled())
+	{
+		return Super::FactoryTransactionAnnotation(InCreationMode);
+	}
+	if (InCreationMode == ETransactionAnnotationCreationMode::DefaultInstance)
+	{
+		return MakeShared<FVerseFieldAccessAnnotation>();
+	}
+	return MakeShared<FVerseFieldAccessAnnotation>(*this);
+}
+
+void component::PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation)
+{
+	if (UE::EntityEditor::VerseFields::IsEnabled() && TransactionAnnotation.IsValid())
+	{
+		static_cast<const FVerseFieldAccessAnnotation*>(TransactionAnnotation.Get())->Restore(*this);
+	}
+
+	PostEditUndo();
 }
 
 #endif // WITH_EDITOR

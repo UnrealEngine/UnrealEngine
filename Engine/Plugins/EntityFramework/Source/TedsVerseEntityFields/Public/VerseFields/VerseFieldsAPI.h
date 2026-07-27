@@ -69,6 +69,16 @@ namespace UE::EntityEditor::VerseFields
 		FName ComponentFName);
 
 	/**
+	 * The Field row whose value object is ValueRow (via VerseFieldValueOf). At most one such row
+	 * exists per value; the relation is not registered exclusive, so the adopt path maintains the
+	 * invariant manually and this query takes the first linked row. Returns InvalidRowHandle when
+	 * the CVar is disabled, ValueRow is unassigned, or no Field row is linked.
+	 */
+	UE_API RowHandle FindFieldRowForValue(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		RowHandle ValueRow);
+
+	/**
 	 * Dispatched once per reinstancing pass from verse::entity::OnObjectsReInstantiated.
 	 * Transfers entity-side relations from old rows onto new rows. No-op when CVar disabled.
 	 */

@@ -37,8 +37,8 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 	Verb = InArgs._Verb;
 	WeakPrefab = InArgs._Prefab;
 
-	// Resolve options once: EpicInternal availability is a property of the row's enclosing
-	// module, which is fixed for the widget's lifetime since VerseRow does not change.
+	// Resolve options once: EpicInternal availability is a property of the row's ancestor
+	// chain, which is fixed for the widget's lifetime since VerseRow does not change.
 	// Private and Protected are intentionally omitted: Verse only permits them on inner
 	// classes or interfaces, and prefab-asset classes are never inner nor interfaces, so
 	// offering them would only produce compilation errors when the user picks them.
@@ -46,7 +46,7 @@ void SVerseAccessSpecifierCombo::Construct(const FArguments& InArgs)
 	Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Internal));
 	Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Scoped));
 
-	if (ModuleAllowsEpicInternal())
+	if (ScopeAllowsEpicInternal())
 	{
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
 	}
@@ -192,7 +192,7 @@ void SVerseAccessSpecifierCombo::SetCurrentValue(EVerseAccessLevel NewValue)
 	Storage->AddColumn<FVersePathAccessAuthoredTag>(VerseRow);
 }
 
-bool SVerseAccessSpecifierCombo::ModuleAllowsEpicInternal() const
+bool SVerseAccessSpecifierCombo::ScopeAllowsEpicInternal() const
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -207,14 +207,13 @@ bool SVerseAccessSpecifierCombo::ModuleAllowsEpicInternal() const
 		return false;
 	}
 
-	// Walk up VersePathChildOf until we hit a module row, or run out of ancestors.
-	// Guard with a depth bound to avoid pathological cycles (none should exist).
+	// Walk up VersePathChildOf looking for the tag. The depth bound guards against cycles.
 	RowHandle Current = VerseRow;
 	for (int32 Depth = 0; Depth < VersePathMaxAncestorDepth && Storage->IsRowAvailable(Current); ++Depth)
 	{
-		if (Storage->HasColumns<FVersePathKindModuleTag>(Current))
+		if (Storage->HasColumns<FVersePathEpicInternalTag>(Current))
 		{
-			return Storage->HasColumns<FVersePathEpicInternalTag>(Current);
+			return true;
 		}
 		Current = Storage->GetRelationObject(ChildOf, Current);
 	}

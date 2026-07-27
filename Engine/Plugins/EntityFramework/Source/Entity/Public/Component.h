@@ -27,6 +27,10 @@ namespace UE::SceneGraphAPI
 	struct FScopedEntityReferenceCleanup;
 }
 
+#if WITH_EDITOR
+class ITransactionObjectAnnotation;
+#endif
+
 #define TRACK_SUPER_IS_CALLED DO_ENSURE
 
 /**
@@ -195,6 +199,10 @@ public:
 	ENTITY_API virtual bool IsCapturingAsRootObjectForTransaction() const override;
 	ENTITY_API virtual void PreEditUndo() override;
 	ENTITY_API virtual void PostEditUndo() override;
+
+	// Captures/restores the owning TEDS Field row's access state across undo
+	ENTITY_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+	ENTITY_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR

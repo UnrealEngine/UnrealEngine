@@ -1,0 +1,142 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
+
+#include "AccessSpecifier/FieldAccessUtil.h"
+#include "AccessSpecifier/SVerseFieldAccessCombo.h"
+#include "DataStorage/Features.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Engine/World.h"
+#include "UObject/Object.h"
+#include "VerseFields/VerseFieldsAPI.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "VerseAccessSpecifierWidgets"
+
+namespace UE::EntityEditor::AccessSpecifier
+{
+	static const FName AccessSpecifiersCategoryName(TEXT("AccessSpecifiers"));
+
+	bool ShouldSuppress(TConstArrayView<TWeakObjectPtr<UObject>> Objects)
+	{
+		if (Objects.IsEmpty())
+		{
+			return true;
+		}
+		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
+		{
+			const UObject* Object = WeakObject.Get();
+			if (!Object)
+			{
+				continue;
+			}
+			// Never on CDOs (the prefab root object).
+			if (Object->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				return true;
+			}
+			// Archetype objects are the prefab's authored child entities/components. The in-place
+			// editor mode edits them while they live in the level editor world, so allow them there.
+			if (Object->HasAnyFlags(RF_ArchetypeObject))
+			{
+				continue;
+			}
+			// Non-archetype object in the level editor: a real placed instance, out of scope.
+			// Possibly superfluous (a plain instance won't resolve to a Field row) but kept as a guard.
+			if (const UWorld* World = Object->GetWorld())
+			{
+				if (World->WorldType == EWorldType::Editor)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	static void AddComboRow(
+		IDetailCategoryBuilder& Category,
+		Editor::DataStorage::ICoreProvider& Storage,
+		const TArray<FFieldAccessTarget>& Targets,
+		EFieldAccessVerb Verb,
+		const FText& Label)
+	{
+		Category.AddCustomRow(Label)
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Text(Label)
+			.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SVerseFieldAccessCombo)
+			.Storage(&Storage)
+			.Targets(Targets)
+			.Verb(Verb)
+		];
+	}
+
+	void TryAddAccessCategory(IDetailLayoutBuilder& Layout)
+	{
+		TArray<TWeakObjectPtr<UObject>> Objects;
+		Layout.GetObjectsBeingCustomized(Objects);
+		TryAddAccessCategory(Layout, Objects);
+	}
+
+	void TryAddAccessCategory(IDetailLayoutBuilder& Layout,
+							TConstArrayView<TWeakObjectPtr<UObject>> Objects)
+	{
+		if (!VerseFields::IsEnabled())
+		{
+			return;
+		}
+		if (ShouldSuppress(Objects))
+		{
+			return;
+		}
+
+		TArray<FName> CategoryNames;
+		Layout.GetCategoryNames(CategoryNames);
+		if (CategoryNames.Contains(AccessSpecifiersCategoryName))
+		{
+			return;
+		}
+
+		Editor::DataStorage::ICoreProvider* Storage =
+			UE::Editor::DataStorage::GetMutableDataStorageFeature<Editor::DataStorage::ICoreProvider>(
+				Editor::DataStorage::StorageFeatureName);
+		if (!Storage)
+		{
+			return;
+		}
+
+		const TArray<FFieldAccessTarget> Targets = ResolveFieldAccessTargets(*Storage, Objects);
+		if (Targets.IsEmpty())
+		{
+			return;
+		}
+
+		IDetailCategoryBuilder& Category = Layout.EditCategory(
+			AccessSpecifiersCategoryName,
+			LOCTEXT("VerseAccessCategory", "Field Access"),
+			ECategoryPriority::Important);
+
+		AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Read,
+			LOCTEXT("AccessLabel", "Access"));
+
+		// Write access only applies to var-bound fields (Verse: the write specifier rides the
+		// `var` keyword). Nothing sets FVerseIsVarTag yet, so this row is dormant until var-ness
+		// is plumbed through Field-row creation; the rendering and write path are ready.
+		if (AllTargetsAreVar(*Storage, Targets))
+		{
+			AddComboRow(Category, *Storage, Targets, EFieldAccessVerb::Write,
+				LOCTEXT("WriteAccessLabel", "Write Access"));
+		}
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

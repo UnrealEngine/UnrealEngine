@@ -2,10 +2,11 @@
 
 #include "EntityComponentCustomization.h"
 
+#include "AccessSpecifier/VerseAccessSpecifierWidgets.h"
 #include "Component.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
-#include "IDetailGroup.h" 
+#include "IDetailGroup.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UObject/PropertyNames.h"
 
@@ -24,6 +25,8 @@ void FEntityComponentCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 	{
 		return;
 	}
+
+	UE::EntityEditor::AccessSpecifier::TryAddAccessCategory(DetailLayoutBuilder);
 
 	const UClass* ComponentClass = ComponentCandidate->GetClass();
 	if (!ComponentClass)

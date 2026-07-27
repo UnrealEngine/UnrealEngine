@@ -23,6 +23,10 @@
 
 ENTITY_API DECLARE_LOG_CATEGORY_EXTERN(LogEntity, Log, All);
 
+#if WITH_EDITOR
+class ITransactionObjectAnnotation;
+#endif
+
 class FEntityExternalObjectsOverrideHelper;
 class UNetEntityFactory;
 
@@ -565,6 +569,10 @@ public:
 	ENTITY_API virtual bool IsCapturingAsRootObjectForTransaction() const override;
 	ENTITY_API virtual void PreEditUndo() override;
 	ENTITY_API virtual void PostEditUndo() override;
+
+	// Captures/restores the owning TEDS Field row's access state across undo
+	ENTITY_API virtual TSharedPtr<ITransactionObjectAnnotation> FactoryTransactionAnnotation(const ETransactionAnnotationCreationMode InCreationMode) const override;
+	ENTITY_API virtual void PostEditUndo(TSharedPtr<ITransactionObjectAnnotation> TransactionAnnotation) override;
 
 	ENTITY_API virtual void OnPreEditChange();
 	ENTITY_API virtual void OnPostEditChange();

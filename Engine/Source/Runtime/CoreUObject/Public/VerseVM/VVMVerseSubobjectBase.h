@@ -18,7 +18,9 @@ namespace UE::AccessSpecifier
  */
 COREUOBJECT_API FVerseAccessSpecifier GetOwningFieldAccessSpecifier(TNotNull<const UBaseVerseSubobject*> Subobject);
 
-/** Sets the Verse access specifier on this subobject. Call once during initialization. */
+/** Sets the Verse access specifier on this subobject. Called during initialization, and by the
+ *  editor when the user edits the owning field's access specifier (the TEDS Field row is the
+ *  editor's source of truth; this property is the serialized mirror). */
 COREUOBJECT_API void SetOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec);
 } // namespace UE::AccessSpecifier
 
