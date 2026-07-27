@@ -1266,6 +1266,8 @@ void FEntityEditorModule::ShutdownModule()
 
 	EntityContextMenu->UnregisterContextMenu();
 	EntityContextMenu.Reset();
+
+	UToolMenus::UnregisterOwner(this);
 }
 
 void FEntityEditorModule::SetEntityReferenceCustomizationsEnabled(bool bEnabled)
@@ -1716,6 +1718,32 @@ void FEntityEditorModule::RegisterSelectedObjectsBatchRenameContextMenuEntry()
 					Label,
 					Tooltip);
 			}
+		}
+
+		const TSharedPtr<FUICommandInfo> BatchRenameByClassCommand =
+			FInputBindingManager::Get().FindCommandInContext(TEXT("AdvancedRenamer"), TEXT("BatchRenameSharedClassActors"));
+		if (BatchRenameByClassCommand.IsValid())
+		{
+			const FText Label = LOCTEXT("BatchRenameByClass", "Rename Actors of Selected Actor Classes");
+			const FText Tooltip = LOCTEXT("BatchRenameByClassTooltip", "Opens the Batch Renamer Panel to rename all actors sharing a class with any selected actor.");
+
+			FToolMenuOwnerScoped OwnerScoped(this);   // module instance is the owner
+			if (UToolMenu* EditMenu = ToolMenus->ExtendMenu("LevelEditor.TedsOutliner.ContextMenu.EditSubMenu"))
+			{
+				FToolMenuSection& Section = EditMenu->FindOrAddSection(NAME_None);
+				FToolMenuEntry& Entry = Section.AddMenuEntry(
+					BatchRenameByClassCommand,
+					Label,
+					Tooltip);
+
+				// Show Rename Actors of Selected Actor Classes button if proxy actors are enabled (so entities are also actors) or if any non-entity or non-component object is selected
+				Entry.Visibility = FIsActionButtonVisible::CreateLambda([]()
+					{
+						return UE::SceneGraph::AreEntityProxyActorsEnabled() || UE::SceneGraphEditorUtil::IsSomeNonEntityOrComponentSelectedInTEDS();
+					});
+			}
+
+
 		}
 	}
 }
