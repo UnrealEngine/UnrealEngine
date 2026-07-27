@@ -143,6 +143,8 @@ void FAnimNode_StageCoachWheelController::InitializeBoneReferences(const FBoneCo
 
 void FAnimNode_StageCoachWheelController::Initialize_AnyThread(const FAnimationInitializeContext& Context)
 {
+	Super::Initialize_AnyThread(Context);
+
 	AnimInstanceProxy = (FVehicleAnimationInstanceProxy*)Context.AnimInstanceProxy;
 
 	if (AnimInstanceProxy)
