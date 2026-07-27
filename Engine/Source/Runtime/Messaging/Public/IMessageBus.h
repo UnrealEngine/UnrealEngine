@@ -100,13 +100,9 @@ DECLARE_MULTICAST_DELEGATE(FOnMessageBusShutdown);
  * Patterns book at http://www.eaipatterns.com/eaipatterns.html. A good introduction to messaging concepts can also be found on MSDN
  * at http://msdn.microsoft.com/en-us/library/ff647328.aspx
  *
- * [2] It is currently also required for such structures to implement a specific TStructOpsTypeTraits type trait or otherwise they
- * will not be recognized as legal message types. Search for 'WithMessagingHandling' in the code base to find existing examples. We
- * hope to remove the need for these type traits soon.
+ * [2] Dead letter channels are not implemented yet.
  *
- * [3] Dead letter channels are not implemented yet.
- *
- * [4] There are currently no built-in mechanisms for authentication and authorization, but they are on the to-do list.
+ * [3] There are currently no built-in mechanisms for authentication and authorization. This is delegated to transport layer.
  *
  * @see FMessageAddress, FMessageEndpoint, IMessageReceiver, IMessageSender
  */
