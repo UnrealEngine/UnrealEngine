@@ -359,7 +359,7 @@ void transform_component::OnTransformUpdated()
 		{
 			if (FTransformFragment* Fragment = EntityView.GetFragmentDataPtr<FTransformFragment>())
 			{
-				Fragment->SetTransform(GetGlobalFTransform());
+				Fragment->SetTransform(GetGlobalFTransformDirect());
 				UE::SceneGraphAPI::Mass::Signal(GetEntityChecked(), UE::Mass::Signals::TransformChanged);
 			}
 		}
