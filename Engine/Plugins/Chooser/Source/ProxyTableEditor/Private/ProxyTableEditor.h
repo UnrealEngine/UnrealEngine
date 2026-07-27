@@ -18,6 +18,7 @@
 class SComboButton;
 class SEditableText;
 class IDetailsView;
+class SInlineEditableTextBlock;
 
 // Class used for chooser editor details customization
 UCLASS()
@@ -102,6 +103,8 @@ namespace UE::ProxyTableEditor
 			InheritedOverridden,   // Inherited slot whose GUID matches an own entry — display points at the Own override
 			InheritedHeader,       // "Inherited from <TableName>" parent row
 			AddRowButton,          // Trailing "+ Add Row" pseudo-row
+			GroupHeader,           // Collapsible group header for local rows
+			InheritedGroupHeader,  // Read-only collapsible group header inside an inherited section
 		};
 
 		struct FProxyTableRow
@@ -121,6 +124,13 @@ namespace UE::ProxyTableEditor
 			// this override is shadowing — used for tooltip context and "what does Remove Override revert to?".
 			TWeakObjectPtr<UProxyTable> InheritedSourceTable;
 			int32 InheritedSourceIndex = INDEX_NONE;
+
+			// Meaningful when Kind == GroupHeader or InheritedGroupHeader. Index into UProxyTable::Groups.
+			int32 GroupIndex = INDEX_NONE;
+			// Stable group identity for expansion state, selection restoration, and widget lookup.
+			FGuid GroupId;
+			// Cached group name for display and SameShape comparison.
+			FString GroupName;
 
 			TArray<TSharedPtr<FProxyTableRow>> Children;
 		};
@@ -162,6 +172,16 @@ namespace UE::ProxyTableEditor
 		void RemoveOverrideOnSelectedRows();
 		bool CanOverrideSelection() const;
 		bool CanRemoveOverrideSelection() const;
+
+		// Group management. AddGroup, DeleteSelectedGroup, and RenameGroup wrap FScopedTransaction + Modify.
+	// MoveRowsToGroup and RemoveRowsFromGroups are helpers that must be called within an existing transaction.
+		void AddGroup();
+		void DeleteSelectedGroup();
+		void RenameGroup(int32 GroupIndex, const FString& NewName);
+		void MoveRowsToGroup(TConstArrayView<FGuid> RowGuids, int32 TargetGroupIndex, int32 InsertPosition = INDEX_NONE);
+		void RemoveRowsFromGroups(TConstArrayView<FGuid> RowGuids);
+		/** Returns the GroupIndex of the first selected GroupHeader row, or INDEX_NONE. */
+		int32 GetSelectedGroupIndex() const;
 	private:
 		// Walks an inherited table and appends its entries to the visible row list.
 		// Inherited entries whose GUID matches an Own entry render in-place as InheritedOverridden
@@ -232,6 +252,10 @@ namespace UE::ProxyTableEditor
 
 	public:
 		TMap<UProxyTable*, bool> ImportedTablesExpansionState;
+		TMap<FGuid, bool> GroupExpansionState;
+
+		// Weak references to group name widgets for F2 rename support.
+		TMap<FGuid, TWeakPtr<SInlineEditableTextBlock>> GroupNameWidgets;
 		TSet<FProxyEntry> ReferencedProxyEntries;
 		TSet<UProxyTable*> ReferencedProxyTables;
 

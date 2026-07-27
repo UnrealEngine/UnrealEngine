@@ -55,6 +55,21 @@ struct FProxyEntry
 inline uint32 GetTypeHash(const FProxyEntry& Entry) { return GetTypeHash(Entry.GetGuid()); }
 #endif
 
+USTRUCT()
+struct FProxyTableGroup
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid GroupId;
+
+	UPROPERTY()
+	FString GroupName;
+
+	UPROPERTY()
+	TArray<FGuid> RowGuids;
+};
+
 DECLARE_MULTICAST_DELEGATE(FProxyTableChanged);
 
 USTRUCT()
@@ -115,6 +130,9 @@ public:
 	// which is always loaded when this property is accessed.
 	UPROPERTY(EditAnywhere, Category = "Asset Browser Settings", Meta = (BaseStruct = "/Script/ProxyTableEditor.AssetBrowserFilterBase", ExcludeBaseStruct))
 	TArray<FInstancedStruct> AssetBrowserFilters;
+
+	UPROPERTY()
+	TArray<FProxyTableGroup> Groups;
 
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 private:
