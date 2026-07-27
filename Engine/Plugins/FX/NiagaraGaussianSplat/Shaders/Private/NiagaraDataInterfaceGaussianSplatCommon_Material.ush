@@ -21,7 +21,7 @@ float3 SG_CalculateWPO(float3 TranslatedWorldPosition, float4 Rotation, float3 S
 
 			const float Focal = GaussianViewData.ViewSizeAndInvSize.x * GaussianViewData.ViewToClip._m00 / 2.0f;
 
-			const float2 SpriteCoord = (TexCoord - 0.5f) * 2.0f * 3.0f;
+			const float2 SpriteCoord = (TexCoord - 0.5f) * 2.0f * GAUSSIAN_SPLAT_RADIUS;
 			float3 WPO = 0.0f;
 			WPO += ((Axis0.x * SpriteCoord.x) + (Axis1.x * SpriteCoord.y)) * GaussianViewData.ViewRight * ViewPosition.z / Focal;
 			WPO += ((Axis0.y * SpriteCoord.x) + (Axis1.y * SpriteCoord.y)) * GaussianViewData.ViewUp * ViewPosition.z / Focal;

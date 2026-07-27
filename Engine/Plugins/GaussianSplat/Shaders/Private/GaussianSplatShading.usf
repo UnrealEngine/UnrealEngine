@@ -173,7 +173,7 @@ bool ProjectGaussianSplat(
 		}
 #if FRUSTUM_CULL
 		const float2 CenterNDC = ClipPosition.xy / ClipPosition.w;
-		const float2 ExtentNDC = 2.0f * SPLAT_RADIUS * (abs(Axis0) + abs(Axis1)) * PrimaryView.ViewSizeAndInvSize.zw;
+		const float2 ExtentNDC = 2.0f * GAUSSIAN_SPLAT_RADIUS * (abs(Axis0) + abs(Axis1)) * PrimaryView.ViewSizeAndInvSize.zw;
 		if (any(CenterNDC + ExtentNDC < -1.0f) || any(CenterNDC - ExtentNDC > 1.0f))
 		{
 			ClipPosition = -FLOAT_MAX;

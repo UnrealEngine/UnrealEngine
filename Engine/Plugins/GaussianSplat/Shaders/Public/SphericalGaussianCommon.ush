@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "/Plugin/GaussianSplat/Public/GaussianSplatDefinitions.ush"
+
 float3x3 QuaternionToFloat3x3(float4 Q)
 {
 	float x2 = Q.x + Q.x;
@@ -60,7 +62,7 @@ float3 SG_CalcCovariance2D(float3 WorldPosition, float3x3 Covariance3D)
     );
 	const float3x3 Covariance2D = mul(T, mul(V, transpose(T)));
 
-	return float3(Covariance2D._m00 + 0.3f, Covariance2D._m01, Covariance2D._m11 + 0.3f);
+	return float3(Covariance2D._m00 + GAUSSIAN_SPLAT_COVARIANCE_DILATION, Covariance2D._m01, Covariance2D._m11 + GAUSSIAN_SPLAT_COVARIANCE_DILATION);
 }
 
 bool SG_DecomposeCovariance(float3 Covariance2D, out float2 Axis0, out float2 Axis1, bool bClipAxis=true)
@@ -83,7 +85,7 @@ bool SG_DecomposeCovariance(float3 Covariance2D, out float2 Axis0, out float2 Ax
 		const float2 MajorAxis = MajorAxisLenSq > 0.0f ? MajorAxisDir * rsqrt(MajorAxisLenSq) : float2(1.0f, 0.0f);
 		const float2 MinorAxis = float2(MajorAxis.y, -MajorAxis.x);
 
-		const float MaxSize = bClipAxis ? 4096.0f / 6.0f : FLOAT_MAX;
+		const float MaxSize = bClipAxis ? GAUSSIAN_SPLAT_MAX_SIZE_PIXELS / (2.0f * GAUSSIAN_SPLAT_RADIUS) : FLOAT_MAX;
 		Axis0 = min(sqrt(2.0 * Lambda0), MaxSize) * MajorAxis;
 		Axis1 = min(sqrt(2.0 * Lambda1), MaxSize) * MinorAxis;
 	}
@@ -106,9 +108,9 @@ bool SG_DecomposeCovarianceForSprite(float3 Covariance2D, out float2 SpriteSizeP
 	bool bValidBasis = Lambda1 > 0.0f;
 	if (bValidBasis)
 	{
-		const float MaxSize = 4096.0f;
-		SpriteSizePixels.x = min(sqrt(2.0f * Lambda0) * 6.0f, MaxSize);		// * 6.0f for 3 standard deviations and we expect full size not half size
-		SpriteSizePixels.y = min(sqrt(2.0f * Lambda1) * 6.0f, MaxSize);
+		const float MaxSize = GAUSSIAN_SPLAT_MAX_SIZE_PIXELS;
+		SpriteSizePixels.x = min(sqrt(2.0f * Lambda0) * (2.0f * GAUSSIAN_SPLAT_RADIUS), MaxSize);
+		SpriteSizePixels.y = min(sqrt(2.0f * Lambda1) * (2.0f * GAUSSIAN_SPLAT_RADIUS), MaxSize);
 
 		const float2 RotationDir = float2(Lambda0 - Covariance2D.x, -Covariance2D.y);
 		SpriteRotationRadians = dot(RotationDir, RotationDir) > 0.0f ? atan2(RotationDir.x, RotationDir.y) : 0.0f;

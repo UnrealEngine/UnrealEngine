@@ -2,10 +2,7 @@
 
 #pragma once
 
-//static const float SPLAT_RADIUS = 1.0f;
-//static const float SPLAT_RADIUS = 2.0f;
-static const float SPLAT_RADIUS = 3.0f;
-static const float SPLAT_RADIUS_SQUARED = SPLAT_RADIUS * SPLAT_RADIUS;
+#include "/Plugin/GaussianSplat/Public/GaussianSplatDefinitions.ush"
 
 struct FShadedGaussianSplatData
 {
