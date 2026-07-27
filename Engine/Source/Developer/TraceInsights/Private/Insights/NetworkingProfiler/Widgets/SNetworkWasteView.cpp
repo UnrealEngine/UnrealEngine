@@ -136,9 +136,8 @@ SNetworkWasteView::~SNetworkWasteView()
 	}
 }
 
-
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SNetworkWasteView::Construct(const FArguments& InArgs, TSharedPtr<SNetworkingProfilerWindow> InProfilerWindow)
+void SNetworkWasteView::Construct(const FArguments& InArgs, TWeakPtr<SNetworkingProfilerWindow> InProfilerWindow)
 {
 	ProfilerWindow = InProfilerWindow;
 

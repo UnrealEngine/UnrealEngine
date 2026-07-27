@@ -71,7 +71,7 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, TSharedPtr<SNetworkingProfilerWindow> InProfilerWindow);
+	void Construct(const FArguments& InArgs, TWeakPtr<SNetworkingProfilerWindow> InProfilerWindow);
 
 	TSharedPtr<FTable> GetTable() const { return Table; }
 
@@ -257,13 +257,13 @@ protected:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 protected:
-	TSharedPtr<SNetworkingProfilerWindow> ProfilerWindow;
+	TWeakPtr<SNetworkingProfilerWindow> ProfilerWindow;
 
 	/** Table view model. */
 	TSharedPtr<FTable> Table;
 
-	/** A weak pointer to the profiler session used to populate this widget. */
-	TSharedPtr<const TraceServices::IAnalysisSession>/*Weak*/ Session;
+	/** A pointer to the profiler session used to populate this widget. */
+	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 
 	//////////////////////////////////////////////////
 	// Tree View, Columns
@@ -302,12 +302,10 @@ protected:
 	TSet<FNetStatsCounterNodePtr> ExpandedNodes;
 
 	/** If true, the expanded nodes have been saved before applying a text filter. */
-	bool bExpansionSaved;
+	bool bExpansionSaved = false;
 
 	//////////////////////////////////////////////////
 	// Search box and filters
-
-	//bool bUseFiltering;
 
 	/** The search box widget used to filter items displayed in the tree. */
 	TSharedPtr<SSearchBox> SearchBox;
@@ -322,24 +320,20 @@ protected:
 	bool bStatsCounterTypeIsVisible[static_cast<int>(ENetStatsCounterNodeType::InvalidOrMax)];
 
 	/** Filter out the net event types having zero total instance count (aggregated stats). */
-	bool bFilterOutZeroCountStatsCounters;
+	bool bFilterOutZeroCountStatsCounters = true;
 
 	//////////////////////////////////////////////////
 	// Grouping
-
-	//bool bUseGrouping;
 
 	TArray<TSharedPtr<ENetStatsCounterGroupingMode>> GroupByOptionsSource;
 
 	TSharedPtr<SComboBox<TSharedPtr<ENetStatsCounterGroupingMode>>> GroupByComboBox;
 
 	/** How we group the net event nodes? */
-	ENetStatsCounterGroupingMode GroupingMode;
+	ENetStatsCounterGroupingMode GroupingMode = ENetStatsCounterGroupingMode::ByType;
 
 	//////////////////////////////////////////////////
 	// Sorting
-
-	//bool bUseSorting;
 
 	/** All available sorters. */
 	TArray<TSharedPtr<ITableCellValueSorter>> AvailableSorters;
@@ -355,14 +349,14 @@ protected:
 
 	//////////////////////////////////////////////////
 
-	uint64 NextTimestamp;
-	uint32 ObjectsChangeCount;
+	uint64 NextTimestamp = 0;
+	uint32 ObjectsChangeCount = 0;
 
-	uint32 GameInstanceIndex;
-	uint32 ConnectionIndex;
-	TraceServices::ENetProfilerConnectionMode ConnectionMode;
-	uint32 StatsPacketStartIndex;
-	uint32 StatsPacketEndIndex;
+	uint32 GameInstanceIndex = 0;
+	uint32 ConnectionIndex = 0;
+	TraceServices::ENetProfilerConnectionMode ConnectionMode = TraceServices::ENetProfilerConnectionMode::Outgoing;
+	uint32 StatsPacketStartIndex = 0;
+	uint32 StatsPacketEndIndex = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

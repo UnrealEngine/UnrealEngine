@@ -47,7 +47,7 @@ public:
 	SLATE_BEGIN_ARGS(SNetworkWasteView) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TSharedPtr<SNetworkingProfilerWindow> InProfilerWindow);
+	void Construct(const FArguments& InArgs, TWeakPtr<SNetworkingProfilerWindow> InProfilerWindow);
 
 	TSharedPtr<FTable> GetTable() const { return Table; }
 
@@ -104,7 +104,7 @@ protected:
 	void InsightsManager_OnSessionChanged();
 
 protected:
-	TSharedPtr<SNetworkingProfilerWindow> ProfilerWindow;
+	TWeakPtr<SNetworkingProfilerWindow> ProfilerWindow;
 	TSharedPtr<FTable> Table;
 	TSharedPtr<const TraceServices::IAnalysisSession>/*Weak*/ Session;
 

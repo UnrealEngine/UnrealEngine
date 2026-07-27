@@ -40,22 +40,9 @@ namespace UE::Insights::NetworkingProfiler
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 SNetStatsCountersView::SNetStatsCountersView()
-	: ProfilerWindow()
-	, Table(MakeShared<FTable>())
-	, bExpansionSaved(false)
-	, bFilterOutZeroCountStatsCounters(true)
-	, GroupingMode(ENetStatsCounterGroupingMode::ByType)
-	, AvailableSorters()
-	, CurrentSorter(nullptr)
+	: Table(MakeShared<FTable>())
 	, ColumnBeingSorted(GetDefaultColumnBeingSorted())
 	, ColumnSortMode(GetDefaultColumnSortMode())
-	, NextTimestamp(0)
-	, ObjectsChangeCount(0)
-	, GameInstanceIndex(0)
-	, ConnectionIndex(0)
-	, ConnectionMode(TraceServices::ENetProfilerConnectionMode::Outgoing)
-	, StatsPacketStartIndex(0)
-	, StatsPacketEndIndex(0)
 {
 	FMemory::Memset(bStatsCounterTypeIsVisible, 1);
 }
@@ -74,7 +61,7 @@ SNetStatsCountersView::~SNetStatsCountersView()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SNetStatsCountersView::Construct(const FArguments& InArgs, TSharedPtr<SNetworkingProfilerWindow> InProfilerWindow)
+void SNetStatsCountersView::Construct(const FArguments& InArgs, TWeakPtr<SNetworkingProfilerWindow> InProfilerWindow)
 {
 	ProfilerWindow = InProfilerWindow;
 
