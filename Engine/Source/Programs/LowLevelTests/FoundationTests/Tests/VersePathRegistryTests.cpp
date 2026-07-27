@@ -1,34 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_TESTS
-#include "Verse/VersePathRegistry.h"
-
-#include "VerseVM/VVMVerseAccessSpecifier.h"
 #include "CoreTypes.h"
 #include "Containers/Array.h"
-#include "Containers/StringFwd.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/StringView.h"
-#include "Misc/AutomationTest.h"
+#include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
+#include "Templates/Tuple.h"
+#include "Verse/VersePathRegistry.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
+
+#include "TestCommon/Expectations.h"
+#include "TestHarness.h"
 
 using EAccess = EVerseAccessLevel;
 
-// Used to iterate quickly so we can swap multiple tests to run as smoke tests
-static constexpr EAutomationTestFlags TestFilter = EAutomationTestFlags::EngineFilter;
-
-// Provides a non-anonymous name for friendship to test internals without exposing them to users
-class FVersePathRegistryTestsBase : public FAutomationTestBase
+// Non-anonymous name so this fixture can be a friend of the VersePathRegistry internals
+// (see the friend declarations in Verse/VersePathRegistry.h) without exposing them to users.
+// TestTrue/TestFalse/TestEqual below resolve to the free helpers in TestCommon/Expectations.h.
+class FVersePathRegistryTestsBase
 {
 public:
-	FVersePathRegistryTestsBase(const FString& InName, const bool bInComplexTask)
-		: FAutomationTestBase(InName, bInComplexTask)
-	{
-	}
-
-	// Gives simple means to break immediately when tests fail
-	AUTORTFM_OPEN virtual void AddError(const FString& InError, int32 StackOffset) override
-	{
-		FAutomationTestBase::AddError(InError, StackOffset);
-	}
 
 	void VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
 		const TArrayView<const FStringView> PathsToAdd, const TArrayView<const FStringView> PathsToRemove = {}, const TArrayView<const FStringView> PathsToUpdate = {},
@@ -86,14 +79,13 @@ void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry
 			TestTrue(TEXT("Expect added path data to match something that was added via builder"), PathsToUpdate.Contains(UpdatedPath.Path));
 		}
 	}
-
 };
 
 void FVersePathRegistryTestsBase::RunBuilderTests()
 {
 	using namespace UE::VersePathRegistry;
 
-	auto VerifyBuilderPathsAreRegistered = [this](const FVersePathRegistry& Registry, const FRegistryBuilder& RegistryBuilder)
+	auto VerifyBuilderPathsAreRegistered = [](const FVersePathRegistry& Registry, const FRegistryBuilder& RegistryBuilder)
 		{
 			for (const FRegistryBuilder::FPathDesc& Desc : RegistryBuilder.PathDescs)
 			{
@@ -1148,14 +1140,20 @@ void FVersePathRegistryTestsBase::RunEpicInternalScopeTests()
 	}
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FVersePathRegistryBuilderTests, FVersePathRegistryTestsBase, "System.AssetRegistry.VersePathRegistry",
-	EAutomationTestFlags_ApplicationContextMask | TestFilter);
-bool FVersePathRegistryBuilderTests::RunTest(const FString& Parameters)
+TEST_CASE("VersePathRegistry::Builder", "[VersePathRegistry]")
 {
-	RunBuilderTests();
-	RunAccessibilityTests();
-	RunEpicInternalScopeTests();
-
-	return true;
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunBuilderTests();
 }
-#endif // WITH_TESTS
+
+TEST_CASE("VersePathRegistry::Accessibility", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunAccessibilityTests();
+}
+
+TEST_CASE("VersePathRegistry::EpicInternalScopeTests", "[VersePathRegistry]")
+{
+	FVersePathRegistryTestsBase Tests;
+	Tests.RunEpicInternalScopeTests();
+}

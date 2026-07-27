@@ -47,6 +47,11 @@ public class FoundationTests : TestModuleRules
 	{
 		bAllowUETypesInNamespaces = true;
 
+		// The VersePathRegistry tests exercise AssetRegistry types declared under its Internal/ folder.
+		// Internal include paths are only exposed to same-scope or engine modules, so opt in as an engine
+		// test module (matches other LowLevelTests programs such as ChaosPhysicsTests).
+		bTreatAsEngineModule = true;
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
