@@ -1222,7 +1222,8 @@ static constexpr int32 TargetSignals[] =
 	SIGBUS,
 	SIGSEGV,
 	SIGSYS,
-	SIGABRT
+	SIGABRT,
+	SIGTRAP, // make sure we catch compiler emitted breakpoints
 };
 static constexpr int32 NumTargetSignals = UE_ARRAY_COUNT(TargetSignals);
 
@@ -1244,6 +1245,8 @@ static const char* SignalToString(int32 Signal)
 			return "SIGSYS";
 		case SIGABRT:
 			return "SIGABRT";
+		case SIGTRAP:
+			return "SIGTRAP";
 		default:
 			return FAndroidCrashContext::ItoANSI(Signal,16, 16);
 	}
@@ -1471,6 +1474,11 @@ protected:
 		raise(Signal);
 	}
 
+	static bool ShouldHookSignal(int32 Signal)
+	{
+		return Signal != SIGTRAP || bReportTrapSignal;
+	}
+
 	static void HandleTargetSignal(int Signal, siginfo* Info, void* Context, uint32 CrashingThreadId)
 	{
 		if (GFatalSignalHandlerOverrideFunc)
@@ -1502,6 +1510,10 @@ protected:
 	static void HookTargetSignals()
 	{
 		check(PreviousSignalHandlersValid == false);
+
+	    // optionally ignore SIGTRAP signals
+		bReportTrapSignal = !FPlatformMisc::GetConfigRulesVariableAsUtf8("EnableTrapSignalReporting").Equals("false");
+
 		// hook our signals and record current set.
 		struct sigaction Action;
 		FMemory::Memzero(&Action, sizeof(struct sigaction));
@@ -1512,6 +1524,10 @@ protected:
 
 		for (int32 i = 0; i < NumTargetSignals; ++i)
 		{
+			if (!ShouldHookSignal(TargetSignals[i]))
+			{
+				continue;
+			}
 			int result = sigaction(TargetSignals[i], &Action, &PrevActions[i]);
 			UE_CLOGF(result != 0, LogAndroid, Error, "sigaction(%d) failed to set: %d, errno = %x ", i, result, errno);
 		}
@@ -1524,6 +1540,10 @@ protected:
 		{
 			for (int32 i = 0; i < NumTargetSignals; ++i)
 			{
+				if (!ShouldHookSignal(TargetSignals[i]))
+				{
+					continue;
+				}
 				int result = sigaction(TargetSignals[i], &PrevActions[i], NULL);
 				UE_CLOGF(result != 0, LogAndroid, Error, "sigaction(%d) failed to set prev action: %d, errno = %x ", i, result, errno);
 			}
@@ -1534,25 +1554,14 @@ protected:
 	static volatile sig_atomic_t handling_fatal_signal;
 	static struct sigaction PrevActions[NumTargetSignals];
 	static bool PreviousSignalHandlersValid;
+	static bool bReportTrapSignal;
 };
 
 volatile sig_atomic_t FFatalSignalHandler::handling_fatal_signal = 0;
 struct sigaction FFatalSignalHandler::PrevActions[NumTargetSignals];
 bool FFatalSignalHandler::PreviousSignalHandlersValid = false;
+bool FFatalSignalHandler::bReportTrapSignal = true;
 #endif// ANDROID_HAS_RTSIGNALS
-
-static void SetDefaultSignalHandlers()
-{
-	struct sigaction Action;
-	FMemory::Memzero(&Action, sizeof(struct sigaction));
-	Action.sa_handler = SIG_DFL;
-	sigemptyset(&Action.sa_mask);
-
-	for (int32 i = 0; i < NumTargetSignals; ++i)
-	{
-		sigaction(TargetSignals[i], &Action, NULL);
-	}
-}
 
 bool FAndroidMisc::IsInSignalHandler()
 {
