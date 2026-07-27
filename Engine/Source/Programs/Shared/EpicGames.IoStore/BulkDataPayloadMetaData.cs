@@ -107,6 +107,23 @@ namespace EpicGames.IoStore
 		/// </summary>
 		public BulkDataFlags Flags { get; } = BulkDataFlags.None;
 
+		// Payload storage queries derived from the flags
+
+		/// <summary>
+		/// Gets whether the payload is stored inline in the package export data (.uexp) or not.
+		/// </summary>
+		public bool IsInline => (Flags & BulkDataFlags.PayloadAtEndOfFile) == 0;
+
+		/// <summary>
+		/// Gets whether the payload is optional at runtime and so stored in an .uptnl file.
+		/// </summary>
+		public bool IsOptional => (Flags & BulkDataFlags.OptionalPayload) != 0;
+
+		/// <summary>
+		/// Gets whether the payload supports memory mapping at runtime and so stored in a .m.ubulk file.
+		/// </summary>
+		public bool IsMemoryMapped => (Flags & BulkDataFlags.MemoryMappedPayload) != 0;
+
 		// Additional meta data
 
 		/// <summary>
