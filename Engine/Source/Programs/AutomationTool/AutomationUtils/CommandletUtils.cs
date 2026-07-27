@@ -368,7 +368,7 @@ namespace AutomationTool
 				}
 			}
 
-			// If we're running on a Mac, dump all the *.crash files that were generated while the editor was running.
+			// If we're running on a Mac, dump all the crash reports that were generated while the editor was running.
 			if(HostPlatform.Current.HostEditorPlatform == UnrealTargetPlatform.Mac)
 			{
 				// If the exit code indicates the main process crashed, introduce a small delay because the crash report is written asynchronously.
@@ -379,57 +379,10 @@ namespace AutomationTool
 					Thread.Sleep(10 * 1000);
 				}
 
-				// Create a list of directories containing crash logs, and add the system log folder
-				List<string> CrashDirs = new List<string>();
-				CrashDirs.Add("/Library/Logs/DiagnosticReports");
-
-				// Add the user's log directory too
-				string HomeDir = Environment.GetEnvironmentVariable("HOME");
-				if(!String.IsNullOrEmpty(HomeDir))
-				{
-					CrashDirs.Add(Path.Combine(HomeDir, "Library/Logs/DiagnosticReports"));
-				}
-
-				// Check each directory for crash logs
-				List<FileInfo> CrashFileInfos = new List<FileInfo>();
-				foreach(string CrashDir in CrashDirs)
-				{
-					try
-					{
-						DirectoryInfo CrashDirInfo = new DirectoryInfo(CrashDir);
-						if (CrashDirInfo.Exists)
-						{
-							CrashFileInfos.AddRange(CrashDirInfo.EnumerateFiles("*.crash", SearchOption.TopDirectoryOnly).Where(x => x.LastWriteTimeUtc >= StartTime));
-						}
-					}
-					catch (UnauthorizedAccessException)
-					{
-						// Not all account types can access /Library/Logs/DiagnosticReports
-					}
-				}
-
-				// Dump them all to the log
-				foreach(FileInfo CrashFileInfo in CrashFileInfos)
-				{
-					// snmpd seems to often crash (suspect due to it being starved of CPU cycles during cooks)
-					// also ignore spotlight crash with the excel plugin
-					if(!CrashFileInfo.Name.StartsWith("snmpd_") && !CrashFileInfo.Name.StartsWith("mdworker32_") && !CrashFileInfo.Name.StartsWith("Dock_"))
-					{
-						Logger.LogInformation("Found crash log - {Arg0}", CrashFileInfo.FullName);
-						try
-						{
-							string[] Lines = File.ReadAllLines(CrashFileInfo.FullName);
-							foreach(string Line in Lines)
-							{
-								Logger.LogInformation("Crash: {Line}", Line);
-							}
-						}
-						catch(Exception Ex)
-						{
-							Logger.LogWarning("Failed to read file ({Arg0})", Ex.Message);
-						}
-					}
-				}
+				// Dump them all to the log, except for known-noisy system daemons:
+				// snmpd seems to often crash (suspect due to it being starved of CPU cycles during cooks)
+				// also ignore spotlight crash with the excel plugin
+				MacCrashReportUtils.LogCrashReports(MacCrashReportUtils.FindCrashReports(StartTime), Logger, new[] { "snmpd", "mdworker32", "Dock" });
 			}
 
 			// Copy the local commandlet log to the destination folder.
