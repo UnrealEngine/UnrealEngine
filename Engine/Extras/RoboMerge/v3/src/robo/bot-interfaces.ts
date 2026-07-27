@@ -3,6 +3,7 @@
 import { Branch, BranchArg, BranchGraphInterface, OperationResult, StompVerification, UnlockVerification } from "./branch-interfaces";
 import { BlockagePauseInfoMinimal, BranchStatus } from "./status-types"
 import { TickJournal } from "./tick-journal";
+import { Membership } from "./targets";
 
 
 export interface Bot {
@@ -34,7 +35,7 @@ export interface NodeBotIPC extends BotIPC {
 	unlockChanges(owner: string, changeCl: number, targetBranchName: string): Promise<OperationResult>
 
 	approveAndSubmit(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<OperationResult>
-	getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ authorized: boolean, description: string } | null>
+	getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ membership: Membership, description: string } | null>
 }
 
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangelistFilter, FilterContext, changelistFilters } from '../targets'
+import { ChangelistFilter, FilterContext, Membership, changelistFilters } from '../targets'
 
 // The authorized users are listed inline as the filter parameters. This is the
 // simplest filter (no depot file, no P4 group) and is what an approver list uses
@@ -11,9 +11,9 @@ export class UserListFilter extends ChangelistFilter {
 		changelistFilters.set("userlist", UserListFilter)
 	}
 
-	static async isMember(user: string, parameters: string[], _ctx: FilterContext): Promise<boolean> {
+	static async isMember(user: string, parameters: string[], _ctx: FilterContext): Promise<Membership> {
 		const userLower = user.toLowerCase()
-		return parameters.some(name => name.trim().toLowerCase() === userLower)
+		return parameters.some(name => name.trim().toLowerCase() === userLower) ? 'member' : 'nonmember'
 	}
 
 	static notMemberMessage(user: string, _parameters: string[]): string {

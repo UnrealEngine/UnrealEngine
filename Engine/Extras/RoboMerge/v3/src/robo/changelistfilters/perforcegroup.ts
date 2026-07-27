@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangelistFilter, FilterContext, changelistFilters } from '../targets'
+import { ChangelistFilter, FilterContext, Membership, changelistFilters } from '../targets'
 
 const GROUP_MEMBER_TYPES = ['owners', 'users', 'any'] as const
 type GroupMemberType = typeof GROUP_MEMBER_TYPES[number]
@@ -20,7 +20,7 @@ export class PerforceGroupFilter extends ChangelistFilter {
 		changelistFilters.set("perforcegroup", PerforceGroupFilter)
 	}
 
-	static async isMember(user: string, parameters: string[], ctx: FilterContext): Promise<boolean> {
+	static async isMember(user: string, parameters: string[], ctx: FilterContext): Promise<Membership> {
 		const memberType = toGroupMemberType(parameters[1])
 		const groups = [ctx.p4.getGroup(parameters[0])]
 		for (const groupPromise of groups) {
@@ -34,12 +34,12 @@ export class PerforceGroupFilter extends ChangelistFilter {
 					}
 				})
 				if (matched) {
-					return true
+					return 'member'
 				}
 				group.entries.forEach((entry: any) => { if (entry.Subgroups) { groups.push(ctx.p4.getGroup(entry.Subgroups)) } })
 			}
 		}
-		return false
+		return 'nonmember'
 	}
 
 	static notMemberMessage(user: string, parameters: string[]): string {

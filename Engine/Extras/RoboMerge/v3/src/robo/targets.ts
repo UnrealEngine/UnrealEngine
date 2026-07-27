@@ -503,6 +503,10 @@ export type FilterContext = {
 	userTags?: Set<string>
 }
 
+// Tri-state membership result. 'unknown' means the filter could not decide with the given
+// context (e.g. a tag filter with no tags supplied), as opposed to a definite 'nonmember'.
+export type Membership = 'member' | 'nonmember' | 'unknown'
+
 // Runtime context for a submit-phase filter (see ChangelistFilter.submitPhase). Unlike the
 // pre-integration filters, this runs after integrate has opened files in the target CL, so it
 // can inspect the actual integrated file set.
@@ -532,11 +536,12 @@ export class ChangelistFilter {
 		return { result: 'allow' }
 	}
 
-	// Edge-independent authorization check: is `user` allowed by these `parameters`?
-	// This is the single place the membership rule lives. Approvals call it directly;
-	// the changelistFilter edge path routes through it via shouldFilter below.
-	static async isMember(_user: string, _parameters: string[], _ctx: FilterContext): Promise<boolean> {
-		return false
+	// Edge-independent authorization check: is `user` allowed by these `parameters`? Returns a
+	// tri-state so a filter can report 'unknown' when it lacks the context to decide (rather than
+	// a false 'nonmember'). This is the single place the membership rule lives. Approvals call it
+	// directly; the changelistFilter edge path routes through it via shouldFilter below.
+	static async isMember(_user: string, _parameters: string[], _ctx: FilterContext): Promise<Membership> {
+		return 'nonmember'
 	}
 
 	static notMemberMessage(user: string, _parameters: string[]): string {
@@ -559,7 +564,9 @@ export class ChangelistFilter {
 		const authorizedUser = info.userRequest === 'edge-reconsider' ? (info.owner || info.author) : info.author
 		const parameters = edgeProperties.changelistFilter!.parameters
 		const p4 = PerforceContext.getServerContext(logger, action.branch.config.streamServer)
-		if (await this.isMember(authorizedUser, parameters, { p4, logger })) {
+		// On the edge path only a definite 'member' allows; 'nonmember' and 'unknown' both fail
+		// (a filter that can't decide for the change author must not silently let it through).
+		if (await this.isMember(authorizedUser, parameters, { p4, logger }) === 'member') {
 			return { result: 'allow' }
 		}
 		if (edgeProperties.changelistFilter?.mode === 'AllowOrBlock') {

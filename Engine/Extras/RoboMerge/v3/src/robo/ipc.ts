@@ -873,7 +873,7 @@ export class IPC {
 			// Approve & Submit: bypass the approval gate and commit the change.
 			// 403 only when the requester is not authorized; other failures (unknown
 			// target, not blocked, CL mismatch) are bad requests.
-			operationResult = await bot.approveAndSubmit(query.who, cl, target, query.whoEmail, query.tags ? query.tags.split(',').filter(Boolean) : undefined)
+			operationResult = await bot.approveAndSubmit(query.who, cl, target, query.whoEmail, query.tags !== undefined ? query.tags.split(',').filter(Boolean) : undefined)
 			if (operationResult.success) {
 				return { statusCode: 200, message: operationResult.message }
 			}
@@ -885,7 +885,7 @@ export class IPC {
 			if (!target) {
 				return { statusCode: 400, message: 'Target parameter is required' }
 			}
-			const approvalInfoResult = await bot.getApprovalInfo(query.who, target, query.whoEmail, query.tags ? query.tags.split(',').filter(Boolean) : undefined)
+			const approvalInfoResult = await bot.getApprovalInfo(query.who, target, query.whoEmail, query.tags !== undefined ? query.tags.split(',').filter(Boolean) : undefined)
 			if (!approvalInfoResult) {
 				return { statusCode: 404, message: `${target} is not configured for approval` }
 			}

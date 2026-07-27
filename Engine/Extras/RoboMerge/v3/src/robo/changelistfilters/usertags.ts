@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangelistFilter, FilterContext, changelistFilters } from '../targets'
+import { ChangelistFilter, FilterContext, Membership, changelistFilters } from '../targets'
 
 // Authorized users are those holding any of the given RoboMerge tags (fte, admin, ...).
 // parameters = the accepted tag names. Tags come from ctx.userTags, which is the caller's
@@ -15,11 +15,12 @@ export class UserTagsFilter extends ChangelistFilter {
 		changelistFilters.set("usertags", UserTagsFilter)
 	}
 
-	static async isMember(_user: string, parameters: string[], ctx: FilterContext): Promise<boolean> {
-		if (!ctx.userTags) {
-			return false
+	static async isMember(_user: string, parameters: string[], ctx: FilterContext): Promise<Membership> {
+		// No tags supplied (e.g. the Slack path has no session) -> can't decide.
+		if (ctx.userTags === undefined) {
+			return 'unknown'
 		}
-		return parameters.some(tag => ctx.userTags!.has(tag.trim()))
+		return parameters.some(tag => ctx.userTags!.has(tag.trim())) ? 'member' : 'nonmember'
 	}
 
 	static notMemberMessage(user: string, parameters: string[]): string {
