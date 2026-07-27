@@ -25,7 +25,6 @@
 
 enum class ERayTracingPrimitiveFlags : uint8;
 
-class FIndirectLightingCacheUniformParameters;
 class FPlanarReflectionSceneProxy;
 class FPrimitiveSceneInfo;
 class FPrimitiveSceneProxy;
@@ -53,122 +52,6 @@ namespace Nanite
 {
 	using CoarseMeshStreamingHandle = int16;
 }
-
-/** Data used to track a primitive's allocation in the volume texture atlas that stores indirect lighting. */
-class FIndirectLightingCacheAllocation
-{
-public:
-
-	FIndirectLightingCacheAllocation() :
-		Add(FVector(0, 0, 0)),
-		Scale(FVector(0, 0, 0)),
-		MinUV(FVector(0, 0, 0)),
-		MaxUV(FVector(0, 0, 0)),
-		MinTexel(FIntVector(-1, -1, -1)),
-		AllocationTexelSize(0),
-		TargetPosition(FVector(0, 0, 0)),
-		TargetDirectionalShadowing(1),
-		TargetSkyBentNormal(FVector4f(0, 0, 1, 1)),
-		SingleSamplePosition(FVector(0, 0, 0)),
-		CurrentDirectionalShadowing(1),
-		CurrentSkyBentNormal(FVector4f(0, 0, 1, 1)),
-		bHasEverUpdatedSingleSample(false),
-		bPointSample(true),
-		bIsDirty(false),
-		bUnbuiltPreview(false)
-	{
-		for (int32 VectorIndex = 0; VectorIndex < 3; VectorIndex++) // RGB
-		{
-			TargetSamplePacked0[VectorIndex] = FVector4f(0, 0, 0, 0);
-			SingleSamplePacked0[VectorIndex] = FVector4f(0, 0, 0, 0);
-			TargetSamplePacked1[VectorIndex] = FVector4f(0, 0, 0, 0);
-			SingleSamplePacked1[VectorIndex] = FVector4f(0, 0, 0, 0);
-		}
-		TargetSamplePacked2 = FVector4f(0, 0, 0, 0);
-		SingleSamplePacked2 = FVector4f(0, 0, 0, 0);
-	}
-
-	/** Add factor for calculating UVs from position. */
-	FVector Add;
-
-	/** Scale factor for calculating UVs from position. */
-	FVector Scale;
-
-	/** Used to clamp lookup UV to a valid range for pixels outside the object's bounding box. */
-	FVector MinUV;
-
-	/** Used to clamp lookup UV to a valid range for pixels outside the object's bounding box. */
-	FVector MaxUV;
-
-	/** Block index in the volume texture atlas, can represent unallocated. */
-	FIntVector MinTexel;
-
-	/** Size in texels of the allocation into the volume texture atlas. */
-	int32 AllocationTexelSize;
-
-	/** Position at the new single lighting sample. Used for interpolation over time. */
-	FVector TargetPosition;
-
-	/** SH sample at the new single lighting sample position. Used for interpolation over time. */
-	FVector4f TargetSamplePacked0[3];	// { { R.C0, R.C1, R.C2, R.C3 }, { G.C0, G.C1, G.C2, G.C3 }, { B.C0, B.C1, B.C2, B.C3 } }
-	FVector4f TargetSamplePacked1[3];	// { { R.C4, R.C5, R.C6, R.C7 }, { G.C4, G.C5, G.C6, G.C7 }, { B.C4, B.C5, B.C6, B.C7 } }
-	FVector4f TargetSamplePacked2;		// { R.C8, R.C8, R.C8, R.C8 }
-
-	/** Target shadowing of the stationary directional light. */
-	float TargetDirectionalShadowing;
-
-	/** Target directional occlusion of the sky. */
-	FVector4f TargetSkyBentNormal;
-
-	/** Current position of the single lighting sample.  Used for interpolation over time. */
-	FVector SingleSamplePosition;
-
-	/** Current SH sample used when lighting the entire object with one sample. */
-	FVector4f SingleSamplePacked0[3];	// { { R.C0, R.C1, R.C2, R.C3 }, { G.C0, G.C1, G.C2, G.C3 }, { B.C0, B.C1, B.C2, B.C3 } }
-	FVector4f SingleSamplePacked1[3];	// { { R.C4, R.C5, R.C6, R.C7 }, { G.C4, G.C5, G.C6, G.C7 }, { B.C4, B.C5, B.C6, B.C7 } }
-	FVector4f SingleSamplePacked2;		// { R.C8, R.C8, R.C8, R.C8 }
-
-	/** Current shadowing of the stationary directional light. */
-	float CurrentDirectionalShadowing;
-
-	/** Current directional occlusion of the sky. */
-	FVector4f CurrentSkyBentNormal;
-
-	/** Whether SingleSamplePacked has ever been populated with valid results, used to initialize. */
-	bool bHasEverUpdatedSingleSample;
-
-	/** Whether this allocation is a point sample and therefore was not put into the volume texture atlas. */
-	bool bPointSample;
-
-	/** Whether the primitive allocation is dirty and should be updated regardless of having moved. */
-	bool bIsDirty;
-
-	bool bUnbuiltPreview;
-
-	void SetDirty() 
-	{ 
-		bIsDirty = true; 
-	}
-
-	bool IsValid() const
-	{
-		return MinTexel.X >= 0 && MinTexel.Y >= 0 && MinTexel.Z >= 0 && AllocationTexelSize > 0;
-	}
-
-	void SetParameters(FIntVector InMinTexel, int32 InAllocationTexelSize, FVector InScale, FVector InAdd, FVector InMinUV, FVector InMaxUV, bool bInPointSample, bool bInUnbuiltPreview)
-	{
-		checkf(InAllocationTexelSize > 1 || bInPointSample, TEXT("%i, %i"), InAllocationTexelSize, bInPointSample ? 1 : 0);
-		Add = InAdd;
-		Scale = InScale;
-		MinUV = InMinUV;
-		MaxUV = InMaxUV;
-		MinTexel = InMinTexel;
-		AllocationTexelSize = InAllocationTexelSize;
-		bIsDirty = false;
-		bPointSample = bInPointSample;
-		bUnbuiltPreview = bInUnbuiltPreview;
-	}
-};
 
 /** Flags needed for shadow culling.  These are pulled out of the FPrimitiveSceneProxy so we can do rough culling before dereferencing the proxy. */
 struct FPrimitiveFlagsCompact
@@ -282,20 +165,7 @@ public:
 	/** The identifier for the primitive in Scene->PrimitiveOctree. */
 	FOctreeElementId2 OctreeId;
 
-	/** 
-	 * Caches the primitive's indirect lighting cache allocation.
-	 * Note: This is only valid during the rendering of a frame, not just once the primitive is attached. 
-	 */
-	const FIndirectLightingCacheAllocation* IndirectLightingCacheAllocation;
-
-	/** 
-	 * The uniform buffer holding precomputed lighting parameters for the indirect lighting cache allocation.
-	 * WARNING : This can hold buffer valid for a single frame only, don't cache anywhere. 
-	 * See FPrimitiveSceneInfo::UpdateIndirectLightingCacheBuffer()
-	 */
-	TUniformBufferRef<FIndirectLightingCacheUniformParameters> IndirectLightingCacheUniformBuffer;
-
-	/** 
+	/**
 	 * Planar reflection that was closest to this primitive, used for forward reflections.
 	 */
 	const FPlanarReflectionSceneProxy* CachedPlanarReflectionProxy;
@@ -356,12 +226,6 @@ public:
 
 	/** Removes the primitive from the scene. */
 	void RemoveFromScene(bool bUpdateStaticDrawLists);
-
-	/** return true if we need to call LazyUpdateForRendering */
-	inline bool NeedsIndirectLightingCacheBufferUpdate()
-	{
-		return bIndirectLightingCacheBufferDirty;
-	}
 
 	/** Updates the primitive's static meshes in the scene. */
 	static void UpdateStaticMeshes(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos, EUpdateStaticMeshFlags UpdateFlags, bool bReAddToDrawLists = true);
@@ -428,15 +292,8 @@ public:
 	 */
 	void ApplyWorldOffset(FRHICommandListBase& RHICmdList, FVector InOffset);
 
-	inline void MarkIndirectLightingCacheBufferDirty()
-	{
-		if (!bIndirectLightingCacheBufferDirty)
-		{
-			bIndirectLightingCacheBufferDirty = true;
-		}
-	}
-
-	void UpdateIndirectLightingCacheBuffer(FRHICommandListBase& RHICmdList);
+	/** Releases any virtual texture producer-destroyed callbacks registered by UpdateStaticLightingBuffer. */
+	void ReleaseLightmapVirtualTextureCallbacks();
 
 	/** Will output the LOD ranges of the static meshes used with this primitive. */
 	RENDERER_API void GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxLOD) const;
@@ -449,8 +306,8 @@ public:
 	RENDERER_API int32 GetInstancePayloadDataOffset() const;
 	RENDERER_API int32 GetInstancePayloadDataStride() const;
 
-	int32 GetLightmapDataOffset() const { return LightmapDataOffset; }
-	int32 GetNumLightmapDataEntries() const { return NumLightmapDataEntries; }
+	RENDERER_API int32 GetLightmapDataOffset() const;
+	RENDERER_API int32 GetNumLightmapDataEntries() const;
 
 	/** Returns whether the primitive needs to call CacheReflectionCaptures. */
 	bool NeedsReflectionCaptureUpdate() const;
@@ -549,9 +406,6 @@ private:
 
 	/** If this is TRUE, this primitive's uniform buffer needs to be updated before it can be rendered. */
 	bool bNeedsUniformBufferUpdate : 1;
-
-	/** If this is TRUE, this primitive's indirect lighting cache buffer needs to be updated before it can be rendered. */
-	bool bIndirectLightingCacheBufferDirty : 1;
 
 	/** If this is TRUE, this primitive has registered with the virtual texture system for a callback on virtual texture changes. */
 	bool bRegisteredLightmapVirtualTextureProducerCallback : 1;
@@ -689,20 +543,6 @@ private:
 #endif // RHI_RAYTRACING
 
 private:
-	/** Offset into the scene's lightmap data buffer, when GPUScene is enabled. */
-	int32 LightmapDataOffset;
-
-	/** Number of entries in the scene's lightmap data buffer. */
-	int32 NumLightmapDataEntries;
-
-	void UpdateIndirectLightingCacheBuffer(
-		FRHICommandListBase& RHICmdList,
-		const class FIndirectLightingCache* LightingCache,
-		const class FIndirectLightingCacheAllocation* LightingAllocation,
-		FVector VolumetricLightmapLookupPosition,
-		uint32 SceneFrameNumber,
-		class FVolumetricLightmapSceneData* VolumetricLightmapSceneData);
-
 	/** Creates cached mesh draw commands for all meshes. */
 	static void CacheMeshDrawCommands(FScene* Scene, TArrayView<FPrimitiveSceneInfo*> SceneInfos);
 

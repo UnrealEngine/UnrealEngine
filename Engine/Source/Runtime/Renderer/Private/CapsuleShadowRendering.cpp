@@ -14,6 +14,7 @@
 #include "Shader.h"
 #include "StaticBoundShaderState.h"
 #include "ScenePrivate.h"
+#include "IndirectLightingSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
 #include "RHIStaticStates.h"
@@ -879,10 +880,14 @@ static IndirectCapsuleShadowsResources CreateIndirectCapsuleShadowsResources(
 
 	const bool bComputeLightDataFromVolumetricLightmapOrGpuSkyEnvMapIrradiance = Scene.VolumetricLightmapSceneData.HasData() || (Scene.SkyLight && Scene.SkyLight->bRealTimeCaptureEnabled);
 
+	const FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>();
+
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < View.IndirectShadowPrimitives.Num(); PrimitiveIndex++)
 	{
 		FPrimitiveSceneInfo* PrimitiveSceneInfo = View.IndirectShadowPrimitives[PrimitiveIndex];
-		const FIndirectLightingCacheAllocation* Allocation = PrimitiveSceneInfo->IndirectLightingCacheAllocation;
+		const FIndirectLightingCacheAllocation* Allocation = IndirectLightingExtension
+			? IndirectLightingExtension->GetAllocation(PrimitiveSceneInfo->GetPersistentIndex())
+			: nullptr;
 
 		FVector4f PackedLightDirection(0, 0, 1, PI / 16);
 		float ShapeFadeAlpha = 1;

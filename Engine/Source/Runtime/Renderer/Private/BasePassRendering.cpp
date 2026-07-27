@@ -75,6 +75,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "IndirectLightingSceneExtension.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 #include "SceneTexturesConfig.h"
@@ -2046,11 +2047,7 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 		const bool bIsLitMaterial = ShadingModels.IsLit();
 		const bool bAllowStaticLighting = IsStaticLightingAllowed();
 
-		const FLightMapInteraction LightMapInteraction = (bAllowStaticLighting && MeshBatch.LCI && bIsLitMaterial)
-			? MeshBatch.LCI->GetLightMapInteraction(FeatureLevel)
-			: FLightMapInteraction();
-
-		const bool bAllowIndirectLightingCache = Scene && Scene->PrecomputedLightVolumes.Num() > 0;
+		const bool bAllowIndirectLightingCache = FIndirectLightingSceneExtension::HasPrecomputedLightVolumes(Scene);
 		const bool bUseVolumetricLightmap = Scene && Scene->VolumetricLightmapSceneData.HasData();
 
 		FMeshMaterialShaderElementData MeshMaterialShaderElementData;
@@ -2170,7 +2167,7 @@ ELightMapPolicyType FBasePassMeshProcessor::GetUniformLightMapPolicyType(ERHIFea
 	const bool bPlatformAllowsHighQualityLightMaps = AllowHighQualityLightmaps(FeatureLevel);
 	const bool bAllowHighQualityLightMaps = bPlatformAllowsHighQualityLightMaps && LightMapInteraction.AllowsHighQualityLightmaps();
 
-	const bool bAllowIndirectLightingCache = Scene && Scene->PrecomputedLightVolumes.Num() > 0;
+	const bool bAllowIndirectLightingCache = FIndirectLightingSceneExtension::HasPrecomputedLightVolumes(Scene);
 	const bool bUseVolumetricLightmap = Scene && Scene->VolumetricLightmapSceneData.HasData();
 
 	static const auto CVarSupportLowQualityLightmap = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportLowQualityLightmaps"));
@@ -2217,11 +2214,11 @@ ELightMapPolicyType FBasePassMeshProcessor::GetUniformLightMapPolicyType(ERHIFea
 		}
 		else if (bIsLitMaterial
 			&& IsIndirectLightingCacheAllowed(FeatureLevel)
-			&& Scene
-			&& Scene->PrecomputedLightVolumes.Num() > 0
+			&& bAllowIndirectLightingCache
 			&& PrimitiveSceneProxy)
 		{
-			const FIndirectLightingCacheAllocation* IndirectLightingCacheAllocation = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->IndirectLightingCacheAllocation;
+			const FIndirectLightingSceneExtension& IndirectLightingExtension = Scene->GetExtension<FIndirectLightingSceneExtension>();
+			const FIndirectLightingCacheAllocation* IndirectLightingCacheAllocation = IndirectLightingExtension.GetAllocation(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex());
 			const bool bPrimitiveIsMovable = PrimitiveSceneProxy->IsMovable();
 			const bool bPrimitiveUsesILC = PrimitiveSceneProxy->GetIndirectLightingCacheQuality() != ILCQ_Off;
 

@@ -13,6 +13,7 @@ LightMapRendering.cpp: Light map rendering implementations.
 #include "MeshMaterialShader.h"
 #include "MeshDrawShaderBindings.h"
 #include "ScenePrivate.h"
+#include "IndirectLightingSceneExtension.h"
 
 IMPLEMENT_TYPE_LAYOUT(FUniformLightMapPolicyShaderParametersType);
 
@@ -334,7 +335,11 @@ void SetupLCIUniformBuffers(const FPrimitiveSceneProxy* PrimitiveSceneProxy, con
 
 	if (PrimitiveSceneProxy && PrimitiveSceneProxy->GetPrimitiveSceneInfo())
 	{
-		IndirectLightingCacheBuffer = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->IndirectLightingCacheUniformBuffer;
+		const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy->GetPrimitiveSceneInfo();
+		if (const FIndirectLightingSceneExtension* IndirectLightingExtension = PrimitiveSceneInfo->Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
+		{
+			IndirectLightingCacheBuffer = IndirectLightingExtension->GetUniformBuffer(PrimitiveSceneInfo->GetPersistentIndex());
+		}
 	}
 
 	if (!IndirectLightingCacheBuffer)

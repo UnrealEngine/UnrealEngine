@@ -43,6 +43,7 @@
 #include "ODSC/ODSCManager.h"
 #include "VirtualTextureEnum.h"
 #include "LightingAttachmentGroupSceneExtension.h"
+#include "IndirectLightingSceneExtension.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
@@ -281,7 +282,6 @@ struct FPrimitiveSceneInfoAdapter
 FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAdapter, FScene* InScene):
 	Proxy(InAdapter.SceneProxy),
 	PrimitiveComponentId(InAdapter.ComponentId),
-	IndirectLightingCacheAllocation(NULL),
 	CachedPlanarReflectionProxy(NULL),
 	CachedReflectionCaptureProxy(NULL),
 	DefaultDynamicHitProxy(NULL),
@@ -295,19 +295,16 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	PrimitiveComponentInterfaceForDebuggingOnly(InAdapter.PrimitiveComponentInterface),
 	SceneData(InAdapter.SceneData),	
 	bNeedsUniformBufferUpdate(false),
-	bIndirectLightingCacheBufferDirty(false),
 	bRegisteredLightmapVirtualTextureProducerCallback(false),
 	bShouldRenderInMainPass(InAdapter.SceneProxy->ShouldRenderInMainPass()),
-	bVisibleInRealTimeSkyCapture(InAdapter.SceneProxy->IsVisibleInRealTimeSkyCaptures()),
+	bVisibleInRealTimeSkyCapture(InAdapter.SceneProxy->IsVisibleInRealTimeSkyCaptures())
 #if RHI_RAYTRACING
-	bIsCachedRayTracingInstanceValid(false),
-	bCachedRayTracingInstanceMaskAndFlagsDirty(true),
-	bCachedRayTracingInstanceAnySegmentsDecal(false),
-	bCachedRayTracingInstanceAllSegmentsDecal(false),
-	bCachedRayTracingInstanceAllSegmentsTranslucent(false),
+	, bIsCachedRayTracingInstanceValid(false)
+	, bCachedRayTracingInstanceMaskAndFlagsDirty(true)
+	, bCachedRayTracingInstanceAnySegmentsDecal(false)
+	, bCachedRayTracingInstanceAllSegmentsDecal(false)
+	, bCachedRayTracingInstanceAllSegmentsTranslucent(false)
 #endif
-	LightmapDataOffset(INDEX_NONE),
-	NumLightmapDataEntries(0)
 {
 	check(PrimitiveComponentId.IsValid());
 	check(Proxy);
@@ -1340,16 +1337,20 @@ static void OnLightmapVirtualTextureDestroyed(const FVirtualTextureProducerHandl
 	PrimitiveSceneInfo->Scene->GPUScene.AddPrimitiveToUpdate(PrimitiveSceneInfo->GetPersistentIndex(), EPrimitiveDirtyState::ChangedStaticLighting);
 }
 
+void FPrimitiveSceneInfo::ReleaseLightmapVirtualTextureCallbacks()
+{
+	if (bRegisteredLightmapVirtualTextureProducerCallback)
+	{
+		FVirtualTextureSystem::Get().RemoveAllProducerDestroyedCallbacks(this);
+		bRegisteredLightmapVirtualTextureProducerCallback = false;
+	}
+}
+
 int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 {
 	checkSlow(IsInRenderingThread());
 
-	if (bRegisteredLightmapVirtualTextureProducerCallback)
-	{
-		// Remove any previous VT callbacks
-		FVirtualTextureSystem::Get().RemoveAllProducerDestroyedCallbacks(this);
-		bRegisteredLightmapVirtualTextureProducerCallback = false;
-	}
+	ReleaseLightmapVirtualTextureCallbacks();
 
 	FPrimitiveSceneProxy::FLCIArray LCIs;
 	Proxy->GetLCIs(LCIs);
@@ -1428,81 +1429,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 			SceneInfos.Add(&Scene->GetPrimitiveSceneInfoChecked(Id));
 		}
 	}
-
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_IndirectLightingCacheUniformBuffer, FColor::Turquoise);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			FPrimitiveSceneProxy* Proxy = SceneInfo->Proxy;
-			// Create an indirect lighting cache uniform buffer if we attaching a primitive that may require it, as it may be stored inside a cached mesh command.
-			if (IsIndirectLightingCacheAllowed(Scene->GetFeatureLevel())
-				&& Proxy->WillEverBeLit()
-				&& ((Proxy->HasStaticLighting() && Proxy->NeedsUnbuiltPreviewLighting()) || (Proxy->IsMovable() && Proxy->GetIndirectLightingCacheQuality() != ILCQ_Off) || Proxy->GetLightmapType() == ELightmapType::ForceVolumetric))
-			{
-				if (!SceneInfo->IndirectLightingCacheUniformBuffer)
-				{
-					FIndirectLightingCacheUniformParameters Parameters;
-
-					GetIndirectLightingCacheParameters(
-						Scene->GetFeatureLevel(),
-						Parameters,
-						nullptr,
-						nullptr,
-						FVector(0.0f, 0.0f, 0.0f),
-						0,
-						nullptr);
-
-					SceneInfo->IndirectLightingCacheUniformBuffer = TUniformBufferRef<FIndirectLightingCacheUniformParameters>::CreateUniformBufferImmediate(Parameters, UniformBuffer_MultiFrame, EUniformBufferValidation::None);
-				}
-			}
-		}
-	}
-
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_IndirectLightingCacheAllocation, FColor::Orange);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			FPrimitiveSceneProxy* Proxy = SceneInfo->Proxy;
-			// If we are attaching a primitive that should be statically lit but has unbuilt lighting,
-			// Allocate space in the indirect lighting cache so that it can be used for previewing indirect lighting
-			if (Proxy->HasStaticLighting()
-				&& Proxy->NeedsUnbuiltPreviewLighting()
-				&& IsIndirectLightingCacheAllowed(Scene->GetFeatureLevel()))
-			{
-				FIndirectLightingCacheAllocation* PrimitiveAllocation = Scene->IndirectLightingCache.FindPrimitiveAllocation(SceneInfo->PrimitiveComponentId);
-
-				if (PrimitiveAllocation)
-				{
-					SceneInfo->IndirectLightingCacheAllocation = PrimitiveAllocation;
-					PrimitiveAllocation->SetDirty();
-				}
-				else
-				{
-					PrimitiveAllocation = Scene->IndirectLightingCache.AllocatePrimitive(SceneInfo, true);
-					PrimitiveAllocation->SetDirty();
-					SceneInfo->IndirectLightingCacheAllocation = PrimitiveAllocation;
-				}
-			}
-			SceneInfo->MarkIndirectLightingCacheBufferDirty();
-		}
-	}
-
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_LightmapDataOffset, FColor::Green);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			const bool bAllowStaticLighting = IsStaticLightingAllowed();
-			if (bAllowStaticLighting)
-			{
-				SceneInfo->NumLightmapDataEntries = SceneInfo->UpdateStaticLightingBuffer();
-				if (SceneInfo->NumLightmapDataEntries > 0)
-				{
-					SceneInfo->LightmapDataOffset = Scene->GPUScene.LightmapDataAllocator.Allocate(SceneInfo->NumLightmapDataEntries);
-				}
-			}
-		}
-	}
-
 
 	if (Scene->ShouldCacheReflectionCaptures())
 	{
@@ -1659,18 +1585,6 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 
 	OctreeId = FOctreeElementId2();
 
-	if (LightmapDataOffset != INDEX_NONE)
-	{
-		Scene->GPUScene.LightmapDataAllocator.Free(LightmapDataOffset, NumLightmapDataEntries);
-	}
-
-	IndirectLightingCacheAllocation = NULL;
-
-	if (Proxy->IsOftenMoving())
-	{
-		MarkIndirectLightingCacheBufferDirty();
-	}
-
 	DEC_MEMORY_STAT_BY(STAT_PrimitiveInfoMemory, sizeof(*this) + StaticMeshes.GetAllocatedSize() + StaticMeshRelevances.GetAllocatedSize() + Proxy->GetMemoryFootprint());
 
 	if (bUpdateStaticDrawLists)
@@ -1680,17 +1594,7 @@ void FPrimitiveSceneInfo::RemoveFromScene(bool bUpdateStaticDrawLists)
 			Scene->PrimitivesNeedingStaticMeshUpdate[PackedIndex] = false;
 		}
 
-		// IndirectLightingCacheUniformBuffer may be cached inside cached mesh draw commands, so we 
-		// can't delete it unless we also update cached mesh command.
-		IndirectLightingCacheUniformBuffer.SafeRelease();
-
 		RemoveStaticMeshes();
-	}
-
-	if (bRegisteredLightmapVirtualTextureProducerCallback)
-	{
-		FVirtualTextureSystem::Get().RemoveAllProducerDestroyedCallbacks(this);
-		bRegisteredLightmapVirtualTextureProducerCallback = false;
 	}
 }
 
@@ -1819,69 +1723,14 @@ void FPrimitiveSceneInfo::ApplyWorldOffset(FRHICommandListBase& RHICmdList, FVec
 	Proxy->ApplyWorldOffset(RHICmdList, InOffset);
 }
 
-void FPrimitiveSceneInfo::UpdateIndirectLightingCacheBuffer(
-	FRHICommandListBase& RHICmdList,
-	const FIndirectLightingCache* LightingCache,
-	const FIndirectLightingCacheAllocation* LightingAllocation,
-	FVector VolumetricLightmapLookupPosition,
-	uint32 SceneFrameNumber,
-	FVolumetricLightmapSceneData* VolumetricLightmapSceneData)
+int32 FPrimitiveSceneInfo::GetLightmapDataOffset() const
 {
-	FIndirectLightingCacheUniformParameters Parameters;
-
-	GetIndirectLightingCacheParameters(
-		Scene->GetFeatureLevel(),
-		Parameters,
-		LightingCache,
-		LightingAllocation,
-		VolumetricLightmapLookupPosition,
-		SceneFrameNumber,
-		VolumetricLightmapSceneData);
-
-	if (IndirectLightingCacheUniformBuffer)
-	{
-		IndirectLightingCacheUniformBuffer.UpdateUniformBufferImmediate(RHICmdList, Parameters);
-	}
+	return Scene->GPUScene.GetLightmapDataOffset(PersistentIndex);
 }
 
-void FPrimitiveSceneInfo::UpdateIndirectLightingCacheBuffer(FRHICommandListBase& RHICmdList)
+int32 FPrimitiveSceneInfo::GetNumLightmapDataEntries() const
 {
-	if (bIndirectLightingCacheBufferDirty)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateIndirectLightingCacheBuffer);
-
-		if (Scene->GetFeatureLevel() < ERHIFeatureLevel::SM5
-			&& Scene->VolumetricLightmapSceneData.HasData()
-			&& (Proxy->IsMovable() || Proxy->NeedsUnbuiltPreviewLighting() || Proxy->GetLightmapType() == ELightmapType::ForceVolumetric)
-			&& Proxy->WillEverBeLit())
-		{
-			UpdateIndirectLightingCacheBuffer(
-				RHICmdList,
-				nullptr, 
-				nullptr,
-				Proxy->GetBounds().Origin,
-				Scene->GetFrameNumber(),
-				&Scene->VolumetricLightmapSceneData);
-		}
-		// The update is invalid if the lighting cache allocation was not in a functional state.
-		else if (IndirectLightingCacheAllocation && (Scene->IndirectLightingCache.IsInitialized() && IndirectLightingCacheAllocation->bHasEverUpdatedSingleSample))
-		{
-			UpdateIndirectLightingCacheBuffer(
-				RHICmdList,
-				&Scene->IndirectLightingCache,
-				IndirectLightingCacheAllocation,
-				FVector(0, 0, 0),
-				0,
-				nullptr);
-		}
-		else
-		{
-			// Fallback to the global empty buffer parameters
-			UpdateIndirectLightingCacheBuffer(RHICmdList, nullptr, nullptr, FVector(0.0f, 0.0f, 0.0f), 0, nullptr);
-		}
-
-		bIndirectLightingCacheBufferDirty = false;
-	}
+	return Scene->GPUScene.GetNumLightmapDataEntries(PersistentIndex);
 }
 
 void FPrimitiveSceneInfo::GetStaticMeshesLODRange(int8& OutMinLOD, int8& OutMaxLOD) const

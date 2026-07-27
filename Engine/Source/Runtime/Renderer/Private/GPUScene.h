@@ -15,6 +15,7 @@
 #include "SceneUniformBuffer.h"
 #include "UnifiedBuffer.h"
 #include "ScenePrimitiveUpdates.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "GPUSceneWriter.h"
 #include "RendererPrivateUtils.h"
 
@@ -295,6 +296,8 @@ public:
 	int32 GetNumPrimitives() const { return DynamicPrimitivesOffset; }
 	int32 GetMaxLightId() const { return NumGPULights; }
 	int32 GetNumLightmapDataItems() const { return LightmapDataAllocator.GetMaxSize(); }
+	int32 GetLightmapDataOffset(FPersistentPrimitiveIndex PersistentIndex) const;
+	int32 GetNumLightmapDataEntries(FPersistentPrimitiveIndex PersistentIndex) const;
 	FGPUSceneDynamicContext* GetCurrentDynamicContext() const { return CurrentDynamicContext; }
 	/**
 	 * Returns the highest instance ID that is represented in the GPU scene (which may be lower than the host allocated IDs due to various limits)
@@ -353,6 +356,14 @@ public:
 	FGPUSceneSpanAllocator         LightmapDataAllocator;
 	TRefCountPtr<FRDGPooledBuffer> LightmapDataBuffer;
 	FRDGAsyncScatterUploadBuffer   LightmapUploadBuffer;
+
+	struct FLightmapDataAllocation
+	{
+		int32 Offset = INDEX_NONE;
+		int32 NumEntries = 0;
+	};
+	/** Per-primitive allocations in the lightmap data buffer; allocated when a primitive is added, freed when it is deleted. */
+	FScenePrimitiveData::TDataArraySparse<FLightmapDataAllocation> LightmapDataAllocations;
 
 	using FInstanceRange = FGPUSceneInstanceRange;
 	using FInstanceGPULoadBalancer = TInstanceCullingLoadBalancer<SceneRenderingAllocator>;
@@ -490,6 +501,9 @@ private:
 	void UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances);
 
 	void UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
+
+	/** Builds the primitives' precomputed lighting uniform buffers and allocates lightmap data buffer space for primitives added this scene update. Must run before the primitive data upload. */
+	void AllocateLightmapDataForAddedPrimitives();
 
 	void AddUpdatePrimitiveIdsPass(FRDGBuilder& GraphBuilder, FInstanceGPULoadBalancer& IdOnlyUpdateItems);
 

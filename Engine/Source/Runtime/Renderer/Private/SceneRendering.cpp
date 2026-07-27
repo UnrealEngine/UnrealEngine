@@ -181,6 +181,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "IndirectLightingSceneExtension.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRenderBuilder.h"
@@ -5142,12 +5143,14 @@ bool FSceneRenderer::ShouldCompositeEditorPrimitives(const FViewInfo& View)
 
 void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandListBase& RHICmdList)
 {
+	FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
+
 	// Use a bit array to prevent primitives from being updated more than once.
 	FSceneBitArray UpdatedPrimitiveMap;
 	UpdatedPrimitiveMap.Init(false, Scene->Primitives.Num());
 
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
-	{		
+	for (int32 ViewIndex = 0; IndirectLightingExtension && ViewIndex < Views.Num(); ViewIndex++)
+	{
 		FViewInfo& View = Views[ViewIndex];
 
 		for (int32 Index = 0; Index < View.DirtyIndirectLightingCacheBufferPrimitives.Num(); ++Index)
@@ -5157,7 +5160,7 @@ void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandList
 			FBitReference bInserted = UpdatedPrimitiveMap[PrimitiveSceneInfo->GetIndex()];
 			if (!bInserted)
 			{
-				PrimitiveSceneInfo->UpdateIndirectLightingCacheBuffer(RHICmdList);
+				IndirectLightingExtension->UpdateBufferContents(RHICmdList, PrimitiveSceneInfo);
 				bInserted = true;
 			}
 			else

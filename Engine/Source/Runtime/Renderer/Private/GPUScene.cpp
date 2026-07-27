@@ -607,6 +607,7 @@ FGPUScene::FGPUScene(FScene &InScene)
 	: bUpdateAllPrimitives(false)
 	, InstancePayloadDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
 	, LightmapDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
+	, LightmapDataAllocations(InScene.PrimitiveData)
 	, LightDataBuffer(InitialBufferSize, TEXT("GPUScene.LightData"))
 	, Scene(InScene)
 	, InstanceSceneDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
@@ -1838,6 +1839,8 @@ void FGPUScene::Update(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& Exter
 	// Default state when updated (no "dynamic primitives" pushed)
 	DynamicPrimitivesOffset = Scene.GetMaxPersistentPrimitiveIndex();
 
+	AllocateLightmapDataForAddedPrimitives();
+
 	UpdateInternal(GraphBuilder, ExternalAccessQueue, UpdateTaskPrerequisites, UpdatesFromCompute, SceneExtensionsUpdaters);
 }
 
@@ -2266,10 +2269,70 @@ void FGPUScene::OnPreSceneUpdate(FRDGBuilder& GraphBuilder)
 	for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 	{
 		FreeInstanceDataAllocation(InstanceDataAllocations[Id]);
+
+		if (LightmapDataAllocations.Contains(Id))
+		{
+			const FLightmapDataAllocation& Allocation = LightmapDataAllocations[Id];
+			if (Allocation.Offset != INDEX_NONE)
+			{
+				LightmapDataAllocator.Free(Allocation.Offset, Allocation.NumEntries);
+			}
+		}
+
+		if (FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(Id))
+		{
+			PrimitiveSceneInfo->ReleaseLightmapVirtualTextureCallbacks();
+		}
 	}
 
 	// TODO: deprecate and change things to use the dirty flags.
 	FPrimitiveSceneInfo::OnGPUSceneInstancesFreed.Broadcast();
+}
+
+int32 FGPUScene::GetLightmapDataOffset(FPersistentPrimitiveIndex PersistentIndex) const
+{
+	if (LightmapDataAllocations.Contains(PersistentIndex))
+	{
+		return LightmapDataAllocations[PersistentIndex].Offset;
+	}
+	return INDEX_NONE;
+}
+
+int32 FGPUScene::GetNumLightmapDataEntries(FPersistentPrimitiveIndex PersistentIndex) const
+{
+	if (LightmapDataAllocations.Contains(PersistentIndex))
+	{
+		return LightmapDataAllocations[PersistentIndex].NumEntries;
+	}
+	return 0;
+}
+
+void FGPUScene::AllocateLightmapDataForAddedPrimitives()
+{
+	if (!IsStaticLightingAllowed())
+	{
+		return;
+	}
+
+	auto LightmapRW = LightmapDataAllocations.GetWriteView();
+
+	for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().IncludeAdded()))
+	{
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(Id);
+		if (PrimitiveSceneInfo == nullptr)
+		{
+			continue;
+		}
+
+		const int32 NumEntries = PrimitiveSceneInfo->UpdateStaticLightingBuffer();
+		if (NumEntries > 0)
+		{
+			FLightmapDataAllocation Allocation;
+			Allocation.NumEntries = NumEntries;
+			Allocation.Offset = LightmapDataAllocator.Allocate(NumEntries);
+			LightmapRW[Id] = Allocation;
+		}
+	}
 }
 
 void FGPUScene::OnPostLightSceneInfoUpdate(FRDGBuilder& GraphBuilder, const FLightSceneChangeSet& LightsPostUpdateData)

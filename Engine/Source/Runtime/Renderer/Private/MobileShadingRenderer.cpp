@@ -107,6 +107,7 @@
 #include "SceneManagement.h"
 #include "SceneOcclusion.h"
 #include "ScenePrivate.h"
+#include "IndirectLightingSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneRenderTargetParameters.h"
@@ -842,7 +843,7 @@ void FMobileSceneRenderer::InitViews(
 		// if we kicked off ILC update via task, wait and finalize.
 		if (ILCTaskData)
 		{
-			Scene->IndirectLightingCache.FinalizeCacheUpdates(RHICmdList, Scene, *this, *ILCTaskData);
+			Scene->GetExtension<FIndirectLightingSceneExtension>().FinalizeCacheUpdates(RHICmdList, *this, *ILCTaskData);
 		}
 	}
 

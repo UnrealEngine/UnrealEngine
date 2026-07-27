@@ -9,7 +9,6 @@
 #include "PipelineStateCache.h"
 #include "RenderCore.h"
 #include "ScenePrivate.h"
-
 #include "Nanite/NaniteRayTracing.h"
 
 #include "RayTracingDefinitions.h"
@@ -530,8 +529,6 @@ bool FRayTracingMeshProcessor::TryAddMeshBatch(
 		// force LQ lightmaps based on system settings
 		const bool bPlatformAllowsHighQualityLightMaps = AllowHighQualityLightmaps(FeatureLevel);
 		const bool bAllowHighQualityLightMaps = bPlatformAllowsHighQualityLightMaps && LightMapInteraction.AllowsHighQualityLightmaps();
-
-		const bool bAllowIndirectLightingCache = Scene && Scene->PrecomputedLightVolumes.Num() > 0;
 		const bool bUseVolumetricLightmap = Scene && Scene->VolumetricLightmapSceneData.HasData();
 
 		{

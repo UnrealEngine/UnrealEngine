@@ -2,6 +2,7 @@
 
 #include "SceneVisibility.h"
 #include "SceneVisibilityPrivate.h"
+#include "IndirectLightingSceneExtension.h"
 #include "CoreMinimal.h"
 #include "ComputeWorkerInterface.h"
 #include "HAL/ThreadSafeCounter.h"
@@ -2122,7 +2123,8 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 			PrimitiveSceneInfo->CacheReflectionCaptures();
 		}
 
-		if (PrimitiveSceneInfo->NeedsIndirectLightingCacheBufferUpdate())
+		const FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>();
+		if (IndirectLightingExtension && IndirectLightingExtension->NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex()))
 		{
 			DirtyIndirectLightingCacheBufferPrimitives.AddPrim(PrimitiveSceneInfo);
 		}
@@ -5886,11 +5888,12 @@ void FSceneRenderer::PostVisibilityFrameSetup(FILCUpdatePrimTaskData*& OutILCTas
 
 	GatherReflectionCaptureLightMeshElements();
 
-	if (ViewFamily.EngineShowFlags.HitProxies == 0 && Scene->PrecomputedLightVolumes.Num() > 0
+	FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>();
+	if (IndirectLightingExtension && ViewFamily.EngineShowFlags.HitProxies == 0 && IndirectLightingExtension->HasPrecomputedLightVolumes()
 		&& GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading())
 	{
 		OutILCTaskData = Allocator.Create<FILCUpdatePrimTaskData>();
-		Scene->IndirectLightingCache.StartUpdateCachePrimitivesTask(Scene, *this, true, *OutILCTaskData);
+		IndirectLightingExtension->StartUpdateCachePrimitivesTask(*this, true, *OutILCTaskData);
 		check(OutILCTaskData->TaskRef.IsValid());
 	}
 }
@@ -6072,20 +6075,23 @@ void FDeferredShadingSceneRenderer::EndInitViews(
 
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
 
-	// If parallel ILC update is disabled, then process it in place.
-	if (ViewFamily.EngineShowFlags.HitProxies == 0
-		&& Scene->PrecomputedLightVolumes.Num() > 0
-		&& !(GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading()))
+	if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
-		check(!TaskDatas.ILCUpdatePrim);
-		Scene->IndirectLightingCache.UpdateCache(RHICmdList, Scene, *this, true);
-	}
+		// If parallel ILC update is disabled, then process it in place.
+		if (ViewFamily.EngineShowFlags.HitProxies == 0
+			&& IndirectLightingExtension->HasPrecomputedLightVolumes()
+			&& !(GILCUpdatePrimTaskEnabled && FPlatformProcess::SupportsMultithreading()))
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_PostVisibilityFrameSetup_IndirectLightingCache_Update);
+			check(!TaskDatas.ILCUpdatePrim);
+			IndirectLightingExtension->UpdateCache(RHICmdList, *this, true);
+		}
 
-	// If we kicked off ILC update via task, wait and finalize.
-	if (TaskDatas.ILCUpdatePrim)
-	{
-		Scene->IndirectLightingCache.FinalizeCacheUpdates(RHICmdList, Scene, *this, *TaskDatas.ILCUpdatePrim);
+		// If we kicked off ILC update via task, wait and finalize.
+		if (TaskDatas.ILCUpdatePrim)
+		{
+			IndirectLightingExtension->FinalizeCacheUpdates(RHICmdList, *this, *TaskDatas.ILCUpdatePrim);
+		}
 	}
 
 	{

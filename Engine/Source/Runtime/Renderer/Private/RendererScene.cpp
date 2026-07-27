@@ -116,6 +116,7 @@
 #include "RenderTargetPool.h"
 #include "ScenePrimitiveDataRenderer.h"
 #include "LevelCommandSceneExtension.h"
+#include "IndirectLightingSceneExtension.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -835,7 +836,7 @@ void FScene::RefreshNaniteRasterBins(FPrimitiveSceneInfo& PrimitiveSceneInfo)
 	if (auto MaterialsExtension = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
 	{
 		MaterialsExtension->RefreshNaniteRasterBins(PrimitiveSceneInfo.GetPersistentIndex(), PrimitiveSceneInfo.Proxy->ShouldRenderCustomDepth());
-	}
+}
 }
 
 void FScene::ReloadNaniteFixedFunctionBins()
@@ -1171,7 +1172,6 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,   PathTracingSkylightColor(0, 0, 0, 0)
 ,	SimpleDirectionalLight(NULL)
 ,	ReflectionSceneData(GetShaderPlatform())
-,	IndirectLightingCache(GetShaderPlatform())
 ,	VolumetricLightmapSceneData(this)
 ,	GPUScene(*this)
 ,	DistanceFieldSceneData(GetShaderPlatform())
@@ -1305,7 +1305,6 @@ FScene::~FScene()
 	PerViewOrGPULumenSceneData.Empty();
 
 	ReflectionSceneData.CubemapArray.ReleaseResource();
-	IndirectLightingCache.ReleaseResource();
 	DistanceFieldSceneData.Release();
 
 	delete GPUSkinCache;
@@ -2136,10 +2135,13 @@ void FScene::BatchReleasePrimitivesInternal(TArrayView<T*> InPrimitives)
 	ENQUEUE_RENDER_COMMAND(FReleasePrimitiveCommand)(
 		[Scene, ReleaseComponentIds = MoveTemp(ReleaseComponentIds)] (FRHICommandListBase&)
 		{
-			for (FPrimitiveComponentId PrimitiveComponentId : ReleaseComponentIds)
+			if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
 			{
-				// Free the space in the indirect lighting cache
-				Scene->IndirectLightingCache.ReleasePrimitive(PrimitiveComponentId);
+				for (FPrimitiveComponentId PrimitiveComponentId : ReleaseComponentIds)
+				{
+					// Free the space in the indirect lighting cache
+					IndirectLightingExtension->GetCache().ReleasePrimitive(PrimitiveComponentId);
+				}
 			}
 		});
 }
@@ -3058,8 +3060,10 @@ void FScene::AddPrecomputedLightVolume(const FPrecomputedLightVolume* Volume)
 	ENQUEUE_RENDER_COMMAND(AddVolumeCommand)(
 		[Scene, Volume] (FRHICommandListBase&)
 		{
-			Scene->PrecomputedLightVolumes.Add(Volume);
-			Scene->IndirectLightingCache.SetLightingCacheDirty(Scene, Volume);
+			if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
+			{
+				IndirectLightingExtension->AddPrecomputedLightVolume(Volume);
+			}
 		});
 }
 
@@ -3070,8 +3074,10 @@ void FScene::RemovePrecomputedLightVolume(const FPrecomputedLightVolume* Volume)
 	ENQUEUE_RENDER_COMMAND(RemoveVolumeCommand)(
 		[Scene, Volume] (FRHICommandListBase&)
 		{
-			Scene->PrecomputedLightVolumes.Remove(Volume);
-			Scene->IndirectLightingCache.SetLightingCacheDirty(Scene, Volume);
+			if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
+			{
+				IndirectLightingExtension->RemovePrecomputedLightVolume(Volume);
+			}
 		});
 }
 
@@ -4607,10 +4613,10 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 		PrimitiveOcclusionBounds[Idx].Origin+= InOffset;
 	}
 	
-	// Precomputed light volumes
-	for (const FPrecomputedLightVolume* It : PrecomputedLightVolumes)
+	// Precomputed light volumes & indirect lighting cache invalidation
+	if (FIndirectLightingSceneExtension* IndirectLightingExtension = GetExtensionPtr<FIndirectLightingSceneExtension>())
 	{
-		const_cast<FPrecomputedLightVolume*>(It)->ApplyWorldOffset(InOffset);
+		IndirectLightingExtension->ApplyWorldOffset(InOffset);
 	}
 
 	// Precomputed visibility
@@ -4618,9 +4624,6 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	{
 		const_cast<FPrecomputedVisibilityHandler*>(PrecomputedVisibilityHandler)->ApplyWorldOffset(InOffset);
 	}
-	
-	// Invalidate indirect lighting cache
-	IndirectLightingCache.SetLightingCacheDirty(this, NULL);
 
 	// Primitives octree
 	PrimitiveOctree.ApplyOffset(InOffset, /*bGlobalOctee*/ true);
@@ -5788,11 +5791,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	}
 
 	const int32 SceneInfosContainerReservedSize = AddedPrimitiveSceneInfos.Num() + UpdatedTransforms.Num() + UpdatedInstances.Num();
-	
+
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>& SceneInfosWithStaticDrawListUpdate = *GraphBuilder.AllocObject<TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator>>();
 	SceneInfosWithStaticDrawListUpdate.Reserve(SceneInfosContainerReservedSize);
 
 	FRuntimeVirtualTextureSceneExtension* RuntimeVirtualTextureExtension = GetExtensionPtr<FRuntimeVirtualTextureSceneExtension>();
+	FIndirectLightingSceneExtension* IndirectLightingExtension = GetExtensionPtr<FIndirectLightingSceneExtension>();
 
 	const auto QueueFlushRuntimeVirtualTexture = [&](FPersistentPrimitiveIndex PersistentIndex)
 	{
@@ -6190,12 +6194,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			PrimitiveSceneProxy->SetTransform(GraphBuilder.RHICmdList, LocalToWorld, WorldBounds, LocalBounds, AttachmentRootPosition);
 			PrimitiveTransforms[PrimitiveSceneInfo->PackedIndex] = LocalToWorld;
 
-			if (!RHISupportsVolumeTextures(GetFeatureLevel())
-				&& (PrimitiveSceneProxy->IsMovable() || PrimitiveSceneProxy->NeedsUnbuiltPreviewLighting() || PrimitiveSceneProxy->GetLightmapType() == ELightmapType::ForceVolumetric))
-			{
-				PrimitiveSceneInfo->MarkIndirectLightingCacheBufferDirty();
-			}
-
+			// TODO: Implement as dependency on PrimitiveTransforms.Dirty when that is done.
 			DistanceFieldSceneData.UpdatePrimitive(PrimitiveSceneInfo);
 			LumenUpdatePrimitive(PrimitiveSceneInfo);
 
@@ -6255,12 +6254,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			// Update the Proxy's data.
 			PrimitiveSceneProxy->UpdateInstances_RenderThread(GraphBuilder.RHICmdList, UpdateInstance.WorldBounds, UpdateInstance.LocalBounds);
-
-			if (!RHISupportsVolumeTextures(GetFeatureLevel())
-				&& (PrimitiveSceneProxy->IsMovable() || PrimitiveSceneProxy->NeedsUnbuiltPreviewLighting() || PrimitiveSceneProxy->GetLightmapType() == ELightmapType::ForceVolumetric))
-			{
-				PrimitiveSceneInfo->MarkIndirectLightingCacheBufferDirty();
-			}
 
 			if (bInstanceDataAllocationChanged)
 			{
@@ -6491,12 +6484,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	CreateLightPrimitiveInteractionsTask = SceneData::AddSetupTask(GraphBuilder, LPITaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this]
 	{
 		SCOPED_NAMED_EVENT(CreateLightPrimitiveInteractions, FColor::Emerald);
- 
+
 		bool bSkipNaniteLPIs = ShouldSkipNaniteLPIs(GetShaderPlatform());
- 
+
 		auto Filter = PrimitiveData.MakeFilter()
 			.Dirty(PrimitiveData.PendingAddToScene);
- 
+
 		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(Filter))
 		{
 			FPrimitiveSceneInfo& PrimitiveSceneInfo = GetPrimitiveSceneInfoChecked(Id);
@@ -6509,10 +6502,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				{
 					continue;
 				}
- 
+
 				const FBoxSphereBounds& Bounds = Proxy->GetBounds();
 				const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(&PrimitiveSceneInfo);
- 
+
 				if(DoesPlatformNeedLocalLightPrimitiveInteraction(GetShaderPlatform()))
 				{
 					// Find local lights that affect the primitive in the light octree.
@@ -6529,7 +6522,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				}
 			}			
 		}
- 
+
 	});
 	}
 
@@ -6559,6 +6552,13 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	{
 		auto Params = PrimitiveData.MakeParameters()
 			.Read(PrimitiveData.InstanceDataAllocations);
+
+		if (IndirectLightingExtension)
+		{
+			// Cached mesh draw commands embed the indirect lighting cache uniform buffer and select shaders by allocation state.
+			Params.Read(IndirectLightingExtension->GetUniformBuffersArray());
+			Params.Read(IndirectLightingExtension->GetAllocationsArray());
+		}
 
 		CacheMeshDrawCommandsTask = SceneData::AddSetupTask(GraphBuilder, Params,
 		{

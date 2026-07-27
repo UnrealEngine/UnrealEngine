@@ -16,6 +16,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "LightingAttachmentGroupSceneExtension.h"
+#include "IndirectLightingSceneExtension.h"
 #include "ScenePrivate.h"
 #include "PrecomputedLightVolume.h"
 #include "RenderCore.h"
@@ -470,7 +471,7 @@ void FIndirectLightingCache::UpdateCache(FRHICommandListBase& RHICmdList, FScene
 bool FIndirectLightingCache::IndirectLightingAllowed(FScene* Scene, FSceneRenderer& Renderer) const
 {
 	bool bAnyViewAllowsIndirectLightingCache = false;
-	if (IsIndirectLightingCacheAllowed(GetFeatureLevel()) && Scene->PrecomputedLightVolumes.Num() > 0)
+	if (IsIndirectLightingCacheAllowed(GetFeatureLevel()) && Scene->GetExtension<FIndirectLightingSceneExtension>().HasPrecomputedLightVolumes())
 	{
 		for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ViewIndex++)
 		{
@@ -483,14 +484,15 @@ bool FIndirectLightingCache::IndirectLightingAllowed(FScene* Scene, FSceneRender
 void FIndirectLightingCache::ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, int32 PrimitiveIndex, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes)
 {
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
-	const bool bIndirectLightingCacheBufferWasDirty = PrimitiveSceneInfo->NeedsIndirectLightingCacheBufferUpdate();
-	
+	FIndirectLightingSceneExtension& Extension = Scene->GetExtension<FIndirectLightingSceneExtension>();
+	const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex());
+
 	const FLightingAttachmentGroupSceneExtension& AttachmentGroups = Scene->GetExtension<FLightingAttachmentGroupSceneExtension>();
 	UpdateCachePrimitive(AttachmentGroups, PrimitiveSceneInfo, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 
 	// If it was already dirty, then the primitive is already in one of the view dirty primitive list at this point.
 	// This also ensures that a primitive does not get added twice to the list, which could create an array reallocation.
-	if (!bIndirectLightingCacheBufferWasDirty && PrimitiveSceneInfo->NeedsIndirectLightingCacheBufferUpdate())
+	if (!bIndirectLightingCacheBufferWasDirty && Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex()))
 	{
 		View.DirtyIndirectLightingCacheBufferPrimitives.Push(PrimitiveSceneInfo);
 	}
@@ -513,17 +515,19 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 		{
 			const uint32 PrimitiveCount = Scene->Primitives.Num();
 
+			FIndirectLightingSceneExtension& Extension = Scene->GetExtension<FIndirectLightingSceneExtension>();
+
 			for (uint32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 			{
 				FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
-				const bool bIndirectLightingCacheBufferWasDirty = PrimitiveSceneInfo->NeedsIndirectLightingCacheBufferUpdate();
-				
+				const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex());
+
 				UpdateCachePrimitive(AttachmentGroups, PrimitiveSceneInfo, false, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 
 				// If it was already dirty, then the primitive is already in one of the view dirty primitive list at this point.
 				if (!bIndirectLightingCacheBufferWasDirty)
 				{
-					PrimitiveSceneInfo->MarkIndirectLightingCacheBufferDirty();
+					Extension.MarkBufferDirty(PrimitiveSceneInfo->GetPersistentIndex());
 
 					// Check if it is visible otherwise, it will be updated next time it is visible.
 					for (int32 ViewIndex = 0; ViewIndex < Renderer.Views.Num(); ViewIndex++)
@@ -601,10 +605,8 @@ void FIndirectLightingCache::FinalizeUpdateInternal_RenderThread(FRHICommandList
 	{
 		FViewElementPDI DebugPDI(&Renderer.Views[0], nullptr, &Renderer.Views[0].DynamicPrimitiveCollector);
 
-		for (int32 VolumeIndex = 0; VolumeIndex < Scene->PrecomputedLightVolumes.Num(); VolumeIndex++)
+		for (const FPrecomputedLightVolume* PrecomputedLightVolume : Scene->GetExtension<FIndirectLightingSceneExtension>().GetPrecomputedLightVolumes())
 		{
-			const FPrecomputedLightVolume* PrecomputedLightVolume = Scene->PrecomputedLightVolumes[VolumeIndex];
-
 			PrecomputedLightVolume->DebugDrawSamples(&DebugPDI, GCacheDrawDirectionalShadowing != 0);
 		}
 	}
@@ -703,15 +705,18 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 			AttachmentParentAllocation = FindPrimitiveAllocation(Attachment.RootId);
 		}
 
-		const FIndirectLightingCacheAllocation* OriginalCachedIndirectLightingCacheAllocation = PrimitiveSceneInfo->IndirectLightingCacheAllocation;
+		FIndirectLightingSceneExtension& Extension = PrimitiveSceneInfo->Scene->GetExtension<FIndirectLightingSceneExtension>();
+		const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
+		const FIndirectLightingCacheAllocation* OriginalCachedIndirectLightingCacheAllocation = Extension.GetAllocation(PersistentIndex);
+		const FIndirectLightingCacheAllocation* NewCachedIndirectLightingCacheAllocation = OriginalCachedIndirectLightingCacheAllocation;
 
 		if (AttachmentParentAllocation)
 		{
 			// Reuse the attachment parent's lighting allocation if part of an attachment group
-			PrimitiveSceneInfo->IndirectLightingCacheAllocation = AttachmentParentAllocation;
+			NewCachedIndirectLightingCacheAllocation = AttachmentParentAllocation;
 
 			// Don't know here if this parent ILC is or will be dirty or not. Always update.
-			PrimitiveSceneInfo->MarkIndirectLightingCacheBufferDirty();
+			Extension.MarkBufferDirty(PersistentIndex);
 		}
 		else
 		{
@@ -723,8 +728,8 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 			// Light with the cumulative bounds of the entire attachment group
 			const bool bUpdated = UpdateCacheAllocation(AttachmentGroups.GetAttachmentGroupBounds(PrimitiveSceneInfo->GetPersistentIndex()), BlockSize, bPointSample, bUnbuiltPreview, PrimitiveAllocation, BlocksToUpdate, TransitionsOverTimeToUpdate);
 
-			// Cache the primitive allocation pointer on the FPrimitiveSceneInfo for base pass rendering
-			PrimitiveSceneInfo->IndirectLightingCacheAllocation = PrimitiveAllocation;
+			// Cache the primitive allocation pointer in the extension for base pass rendering
+			NewCachedIndirectLightingCacheAllocation = PrimitiveAllocation;
 
 			if (OriginalAllocation != PrimitiveAllocation)
 			{
@@ -739,16 +744,21 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 
 			if (bUpdated)
 			{
-				PrimitiveSceneInfo->MarkIndirectLightingCacheBufferDirty();
+				Extension.MarkBufferDirty(PersistentIndex);
 			}
+		}
+
+		if (NewCachedIndirectLightingCacheAllocation != OriginalCachedIndirectLightingCacheAllocation)
+		{
+			Extension.SetAllocation(PersistentIndex, NewCachedIndirectLightingCacheAllocation);
 		}
 
 		// Cached mesh draw command shader selection depends on IndirectLightingCacheAllocation existence and bPointSample value.
 		// If any of those changes, we need to re-cache mesh draw commands.
 		if (OriginalCachedIndirectLightingCacheAllocation == nullptr
-			|| (OriginalCachedIndirectLightingCacheAllocation 
-				&& PrimitiveSceneInfo->IndirectLightingCacheAllocation 
-				&& OriginalCachedIndirectLightingCacheAllocation->bPointSample != PrimitiveSceneInfo->IndirectLightingCacheAllocation->bPointSample))
+			|| (OriginalCachedIndirectLightingCacheAllocation
+				&& NewCachedIndirectLightingCacheAllocation
+				&& OriginalCachedIndirectLightingCacheAllocation->bPointSample != NewCachedIndirectLightingCacheAllocation->bPointSample))
 		{
 			PrimitivesToUpdateStaticMeshes.Add(PrimitiveSceneInfo);
 		}
@@ -978,9 +988,8 @@ void FIndirectLightingCache::InterpolatePoint(
 	float AccumulatedDirectionalShadowing = 0;
 	float AccumulatedWeight = 0;
 
-	for (int32 VolumeIndex = 0; VolumeIndex < Scene->PrecomputedLightVolumes.Num(); VolumeIndex++)
+	for (const FPrecomputedLightVolume* PrecomputedLightVolume : Scene->GetExtension<FIndirectLightingSceneExtension>().GetPrecomputedLightVolumes())
 	{
-		const FPrecomputedLightVolume* PrecomputedLightVolume = Scene->PrecomputedLightVolumes[VolumeIndex];
 		if (PrecomputedLightVolume)
 		{
 			PrecomputedLightVolume->InterpolateIncidentRadiancePoint(
@@ -1023,10 +1032,8 @@ void FIndirectLightingCache::InterpolateBlock(
 
 	if (GCacheLimitQuerySize && Block.TexelSize > 2)
 	{
-		for (int32 VolumeIndex = 0; VolumeIndex < Scene->PrecomputedLightVolumes.Num(); VolumeIndex++)
+		for (const FPrecomputedLightVolume* PrecomputedLightVolume : Scene->GetExtension<FIndirectLightingSceneExtension>().GetPrecomputedLightVolumes())
 		{
-			const FPrecomputedLightVolume* PrecomputedLightVolume = Scene->PrecomputedLightVolumes[VolumeIndex];
-
 			// Compute the target query size
 			// We will try to split up the allocation into groups that are smaller than this before querying the octree
 			// This prevents very large objects from finding all the samples in the level in their octree search
@@ -1122,9 +1129,8 @@ void FIndirectLightingCache::InterpolateBlock(
 	}
 	else
 	{
-		for (int32 VolumeIndex = 0; VolumeIndex < Scene->PrecomputedLightVolumes.Num(); VolumeIndex++)
+		for (const FPrecomputedLightVolume* PrecomputedLightVolume : Scene->GetExtension<FIndirectLightingSceneExtension>().GetPrecomputedLightVolumes())
 		{
-			const FPrecomputedLightVolume* PrecomputedLightVolume = Scene->PrecomputedLightVolumes[VolumeIndex];
 			check(PrecomputedLightVolume);
 			check(PrecomputedLightVolume->IsUsingHighQualityLightMap() == AllowHighQualityLightmaps(Scene->GetFeatureLevel()));
 			// Interpolate from the SH volume lighting samples that Lightmass computed

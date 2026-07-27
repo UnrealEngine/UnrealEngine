@@ -8,6 +8,7 @@
 #include "TranslucentRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
+#include "IndirectLightingSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "ShaderPlatformQualitySettings.h"
@@ -345,7 +346,7 @@ ELightMapPolicyType MobileBasePass::SelectMeshLightmapPolicy(
 				&& PrimitiveSceneProxy->GetIndirectLightingCacheQuality() != ILCQ_Off;
 
 			const bool bHasValidVLM = Scene && Scene->VolumetricLightmapSceneData.HasData();
-			const bool bHasValidILC = Scene && Scene->PrecomputedLightVolumes.Num() > 0	&& IsIndirectLightingCacheAllowed(FeatureLevel);
+			const bool bHasValidILC = FIndirectLightingSceneExtension::HasPrecomputedLightVolumes(Scene) && IsIndirectLightingCacheAllowed(FeatureLevel);
 
 			if (LightMapInteraction.GetType() == LMIT_Texture && FReadOnlyCVARCache::EnableLowQualityLightmaps())
 			{
