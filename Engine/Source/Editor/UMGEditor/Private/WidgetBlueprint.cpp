@@ -779,7 +779,7 @@ EDataValidationResult UWidgetBlueprint::IsDataValid(FDataValidationContext& Cont
 	EDataValidationResult Result = UBlueprint::IsDataValid(Context);
 
 	// Check for leaks
-	if (IsInGameThread())
+	if (IsInGameThread() && Context.GetValidationUsecase() != EDataValidationUsecase::None)
 	{
 		if (DetectSlateWidgetLeaks(Context))
 		{
