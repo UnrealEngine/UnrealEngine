@@ -68,7 +68,7 @@ public:
 
 		MTL::CaptureDescriptor* CaptureDescriptor = MTL::CaptureDescriptor::alloc()->init();
         
-		CaptureDescriptor->setCaptureObject((__bridge id<MTLDevice>)MetalDevice);
+		CaptureDescriptor->setCaptureObject(MetalDevice);
 
 #if PLATFORM_IOS || PLATFORM_TVOS
 		// On iOS/tvOS, assume that Xcode is attached.
@@ -359,7 +359,7 @@ void FXcodeGPUDebuggerPluginModule::BeginCapture(FRHICommandListImmediate* InRHI
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
 
 		MTL::CaptureDescriptor* CaptureDescriptor = MTL::CaptureDescriptor::alloc()->init();
-		CaptureDescriptor->setCaptureObject((__bridge id<MTLDevice>)MetalDevice);
+		CaptureDescriptor->setCaptureObject(MetalDevice);
 
 #if PLATFORM_IOS || PLATFORM_TVOS
 		// On iOS/tvOS, assume that Xcode is attached.
