@@ -9,6 +9,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
+#include "InputCoreTypes.h"
 //#include "Modules/ModuleManager.h"
 //#include "Widgets/SBoxPanel.h"
 //#include "Widgets/SOverlay.h"
@@ -90,30 +91,59 @@ int32 SNiagaraBakerTimelineWidget::OnPaint(const FPaintArgs& Args, const FGeomet
 	return RetLayerId;
 }
 
-FReply SNiagaraBakerTimelineWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+void SNiagaraBakerTimelineWidget::ScrubToCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) const
 {
-	if ( FNiagaraBakerViewModel* ViewModel = WeakViewModel.Pin().Get() )
+	TSharedPtr<FNiagaraBakerViewModel> ViewModel = WeakViewModel.Pin();
+	const double LocalWidth = MyGeometry.GetLocalSize().X;
+	if (!ViewModel.IsValid() || LocalWidth <= 0.0)
 	{
-		const FVector2D LocalLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-		const float NormalizeTime = LocalLocation.X / MyGeometry.Size.X;
-
-		ViewModel->SetDisplayTimeFromNormalized(NormalizeTime);
-
-		return FReply::Handled();
+		return;
 	}
-
-	return FReply::Unhandled();
+	const FVector2D LocalLocation = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	ViewModel->SetDisplayTimeFromNormalized(FMath::Clamp(static_cast<float>(LocalLocation.X / LocalWidth), 0.0f, 1.0f));
 }
 
-//FReply SNiagaraBakerTimelineWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-//{
-//	return FReply::Unhandled();
-//}
-//
-//FReply SNiagaraBakerTimelineWidget::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-//{
-//	return FReply::Unhandled();
-//}
+FReply SNiagaraBakerTimelineWidget::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || !WeakViewModel.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	ScrubToCursor(MyGeometry, MouseEvent);
+	bIsScrubbing = true;
+
+	return FReply::Handled().CaptureMouse(SharedThis(this)).PreventThrottling();
+}
+
+FReply SNiagaraBakerTimelineWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton || !bIsScrubbing)
+	{
+		return FReply::Unhandled();
+	}
+
+	ScrubToCursor(MyGeometry, MouseEvent);
+	bIsScrubbing = false;
+	return FReply::Handled().ReleaseMouseCapture();
+}
+
+FReply SNiagaraBakerTimelineWidget::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (!bIsScrubbing || !HasMouseCapture())
+	{
+		return FReply::Unhandled();
+	}
+
+	ScrubToCursor(MyGeometry, MouseEvent);
+	return FReply::Handled();
+}
+
+void SNiagaraBakerTimelineWidget::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	bIsScrubbing = false;
+	SCompoundWidget::OnMouseCaptureLost(CaptureLostEvent);
+}
 
 FVector2D SNiagaraBakerTimelineWidget::ComputeDesiredSize(float) const
 {
