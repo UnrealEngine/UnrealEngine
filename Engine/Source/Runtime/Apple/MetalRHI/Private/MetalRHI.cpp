@@ -17,6 +17,7 @@
 #endif
 
 #include "MetalDynamicRHI.h"
+#include "MetalRHICommandContextT.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandBuffer.h"
 #include "Misc/MessageDialog.h"
@@ -245,13 +246,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	// get the device to ask about capabilities?
 	MTL::Device* MTLDevice = Device->GetDevice();
 		
-	// Use D24S8 if supported, else D32S8
-	bool bSupportsD24S8 = false;
-	
-#if PLATFORM_MAC
-	bSupportsD24S8 = MTLDevice->depth24Stencil8PixelFormatSupported();
-#endif
-	
 	bool bSupportsSM6 = false;
 	bool bSupportsBindless = false;
 	
@@ -475,15 +469,11 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GSupportsVolumeTextureRendering = true;
 	bSupportsPointLights = true;
 	
-	// Make sure the vendors match - the assumption that order in IORegistry is the order in Metal may not hold up forever.
-	if(GPUDesc.GPUVendorId == GRHIVendorId)
-	{
-		GRHIDeviceId = GPUDesc.GPUDeviceId;
-		MemoryStats.DedicatedVideoMemory = (int64)GPUDesc.GPUMemoryMB * 1024 * 1024;
-		MemoryStats.TotalGraphicsMemory = (int64)GPUDesc.GPUMemoryMB * 1024 * 1024;
-		MemoryStats.DedicatedSystemMemory = 0;
-		MemoryStats.SharedSystemMemory = 0;
-	}	
+	GRHIDeviceId = GPUDesc.GPUDeviceId;
+	MemoryStats.DedicatedVideoMemory = (int64)GPUDesc.GPUMemoryMB * 1024 * 1024;
+	MemoryStats.TotalGraphicsMemory = (int64)GPUDesc.GPUMemoryMB * 1024 * 1024;
+	MemoryStats.DedicatedSystemMemory = 0;
+	MemoryStats.SharedSystemMemory = 0;
 #endif
 		
 	GRHIGlobals.bSupportsBindless = UE::RHICore::GetBindlessConfigurationOnStartup(GMaxRHIShaderPlatform) != ERHIBindlessConfiguration::Disabled;
@@ -569,7 +559,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	}
 	
 	bool bSupportsParallel = CVarMetalParallel.GetValueOnAnyThread() || FParse::Param(FCommandLine::Get(),TEXT("rhiparallel"));
-	
+
 	GRHISupportsParallelRHIExecute = bSupportsParallel;
 	GRHIGlobals.ParallelRenderPasses.Supported = bSupportsParallel;
 	GRHIGlobals.ParallelRenderPasses.ParentWaitForChildTranslate = true;
@@ -624,6 +614,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GRHISupportsPipelineFileCache = !GRHISupportsPSOPrecaching || CVarEnableMetalPSOFileCacheWhenPrecachingActive.GetValueOnAnyThread();
 	GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer = MTLDevice->maxBufferLength();
 	GRHIGlobals.MaxViewDimensionForTypedBuffer = 1 << 28;
+	GRHIGlobals.NeedsExtraTransitions = Device->IsMetal4Device();
 
 #if PLATFORM_MAC
 	GRHISupportsBaseVertexIndex = true;
@@ -679,8 +670,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GMaxShadowDepthBufferSizeY = GMaxTextureDimensions;
 #endif
 
-    if(MTLDevice->supportsFamily(MTL::GPUFamilyApple6) ||
-	   MTLDevice->supportsFamily(MTL::GPUFamilyMac2))
+    if(MTLDevice->supportsFamily(MTL::GPUFamilyApple6))
     {
         GRHISupportsArrayIndexFromAnyShader = true;
     }
@@ -805,23 +795,11 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_R16G16_SINT		].PlatformFormat	= (uint32)MTL::PixelFormatRG16Sint;
 	GPixelFormats[PF_R32G32_UINT		].PlatformFormat	= (uint32)MTL::PixelFormatRG32Uint;
 
-	// Use Depth28_Stencil8 when it is available for consistency
-	if(bSupportsD24S8)
-	{
-		GPixelFormats[PF_DepthStencil].PlatformFormat				= (uint32)MTL::PixelFormatDepth24Unorm_Stencil8;
-		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil 	= true;
-		GPixelFormats[PF_DepthStencil].BlockBytes					= 4;
-		GPixelFormats[PF_X24_G8].PlatformFormat						= (uint32)MTL::PixelFormatX24_Stencil8;
-		GPixelFormats[PF_X24_G8].BlockBytes							= 4;
-	}
-	else
-	{
-		GPixelFormats[PF_DepthStencil].PlatformFormat				= (uint32)MTL::PixelFormatDepth32Float_Stencil8;
-		GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil 	= true;
-		GPixelFormats[PF_DepthStencil].BlockBytes					= 5;
-		GPixelFormats[PF_X24_G8].PlatformFormat						= (uint32)MTL::PixelFormatX32_Stencil8;
-		GPixelFormats[PF_X24_G8].BlockBytes							= 5;
-	}
+	GPixelFormats[PF_DepthStencil].PlatformFormat				= (uint32)MTL::PixelFormatDepth32Float_Stencil8;
+	GPixelFormats[PF_DepthStencil].bIs24BitUnormDepthStencil 	= true;
+	GPixelFormats[PF_DepthStencil].BlockBytes					= 5;
+	GPixelFormats[PF_X24_G8].PlatformFormat						= (uint32)MTL::PixelFormatX32_Stencil8;
+	GPixelFormats[PF_X24_G8].BlockBytes							= 5;
 
 	GPixelFormats[PF_DepthStencil].Supported = true;
 	GPixelFormats[PF_X24_G8].Supported = true;
@@ -922,26 +900,13 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	GPixelFormats[PF_FloatR11G11B10		].BlockBytes		= 4;
 	GPixelFormats[PF_FloatR11G11B10		].Supported			= true;
 	
-	if(GRHIVendorId == (uint32)EGpuVendorId::Apple)
-	{
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeX		= 1;
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeY		= 1;
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeZ		= 1;
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockBytes		= 4;
-		GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 3;
-		GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10_XR_sRGB;
-		GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
-	}
-	else
-	{
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeX		= 1;
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeY		= 1;
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeZ		= 1;
-		GPixelFormats[PF_PLATFORM_HDR_0		].BlockBytes		= 8;
-		GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 4;
-		GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatRGBA16Float;
-		GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
-	}
+	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeX		= 1;
+	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeY		= 1;
+	GPixelFormats[PF_PLATFORM_HDR_0		].BlockSizeZ		= 1;
+	GPixelFormats[PF_PLATFORM_HDR_0		].BlockBytes		= 4;
+	GPixelFormats[PF_PLATFORM_HDR_0		].NumComponents		= 3;
+	GPixelFormats[PF_PLATFORM_HDR_0		].PlatformFormat	= (uint32)MTL::PixelFormatBGR10_XR_sRGB;
+	GPixelFormats[PF_PLATFORM_HDR_0		].Supported			= GRHISupportsHDROutput;
 
 	if (bSupportsD16)
 	{
@@ -954,14 +919,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		GPixelFormats[PF_ShadowDepth		].BlockBytes		= 4;
 	}
 	GPixelFormats[PF_ShadowDepth		].Supported			= true;
-	if(bSupportsD24S8)
-	{
-		GPixelFormats[PF_D24			].PlatformFormat	= (uint32)MTL::PixelFormatDepth24Unorm_Stencil8;
-	}
-	else
-	{
-		GPixelFormats[PF_D24			].PlatformFormat	= (uint32)MTL::PixelFormatDepth32Float;
-	}
+	GPixelFormats[PF_D24			].PlatformFormat	= (uint32)MTL::PixelFormatDepth32Float;
 	GPixelFormats[PF_D24				].Supported			= true;
 	GPixelFormats[PF_BC4				].Supported			= true;
 	GPixelFormats[PF_BC4				].PlatformFormat	= (uint32)MTL::PixelFormatBC4_RUnorm;
@@ -1095,16 +1053,9 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	};
 
 #if PLATFORM_MAC
-	if(GPUDesc.GPUVendorId == GRHIVendorId)
-	{
-		UE_LOGF(LogMetal, Display,  "      Vendor ID: %d", GPUDesc.GPUVendorId);
-		UE_LOGF(LogMetal, Display,  "      Device ID: %d", GPUDesc.GPUDeviceId);
-		UE_LOGF(LogMetal, Display,  "      VRAM (MB): %d", GPUDesc.GPUMemoryMB);
-	}
-	else
-	{
-		UE_LOGF(LogMetal, Warning,  "GPU descriptor (%ls) from IORegistry failed to match Metal (%ls)", *FString(GPUDesc.GPUName), *GRHIAdapterName);
-	}
+	UE_LOGF(LogMetal, Display,  "      Vendor ID: %d", GPUDesc.GPUVendorId);
+	UE_LOGF(LogMetal, Display,  "      Device ID: %d", GPUDesc.GPUDeviceId);
+	UE_LOGF(LogMetal, Display,  "      VRAM (MB): %d", GPUDesc.GPUMemoryMB);
 #endif
 
 #if PLATFORM_MAC
@@ -1257,7 +1208,8 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 }
 
 #if WITH_RHI_BREADCRUMBS
-void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
 #if ENABLE_METAL_GPUEVENTS
 	if (ShouldEmitBreadcrumbs())
@@ -1268,52 +1220,96 @@ void FMetalRHICommandContext::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode* Breadcru
 			FRHIBreadcrumb::FBuffer Buffer;
 			TCHAR const* Name = Breadcrumb->GetTCHAR(Buffer);
 
-			CurrentEncoder.PushDebugGroup(NS::String::string(TCHAR_TO_UTF8(Name), NS::UTF8StringEncoding));
+			Encoder.PushDebugGroup(NS::String::string(TCHAR_TO_UTF8(Name), NS::UTF8StringEncoding));
 		}
 	}
 #endif
 
 #if ENABLE_METAL_GPUPROFILE
-	if (!CurrentEncoder.IsParallelEncoding())
+	if constexpr (TEnc::bIsMetal4)
 	{
-		if (!CurrentEncoder.GetCommandBuffer())
+		if (!Encoder.GetCommandBuffer())
 		{
 			StartCommandBuffer();
 		}
-		
-		FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
-		
+
+		FMetalCommandBuffer* CmdBuffer = Encoder.GetCommandBuffer();
+		auto& Event = CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
+		Event.GPUTimestampTOP = 0;
+		Encoder.WriteTimestamp(EMetal4TimestampStage::Top, &Event.GPUTimestampTOP);
+	}
+	else if (!Encoder.IsParallelEncoding())
+	{
+		if (!Encoder.GetCommandBuffer())
+		{
+			StartCommandBuffer();
+		}
+
+		FMetalCommandBuffer* CmdBuffer = Encoder.GetCommandBuffer();
+
 		// Can't process breadcrumbs if we are within a render pass
 		if (Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
 		{
-			TRefCountPtr<FMetalBreadcrumbInstance> Instance = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
+			// AllocateInstance returns a TRefCountPtr (refcount=1). The per-context map and the
+			// Begin tracker each take their own ref via TRefCountPtr/raw assignment.
+			TRefCountPtr<FMetalBreadcrumbInstance> Instance = FMetalBreadcrumbProfiler::GetInstance()->AllocateInstance(Breadcrumb, bWithinRenderPass);
 			Instance->TimestampTOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb).GPUTimestampTOP;
 			*Instance->TimestampTOP = 0;
-			Instance->BeginCmdBuffer = CmdBuffer;
+			ActiveBreadcrumbInstances.Add(Breadcrumb, Instance);
 			CmdBuffer->BeginBreadcrumb(Instance);
 		}
 	}
 #endif
+	
+	FlushProfilerStats();
 }
 
-void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
+template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb)
 {
+	FlushProfilerStats();
+	
 #if ENABLE_METAL_GPUPROFILE
-	if (!CurrentEncoder.IsParallelEncoding())
+	// Symmetric with RHIBeginBreadcrumbGPU above.
+	if constexpr (TEnc::bIsMetal4)
 	{
-		if(!CurrentEncoder.GetCommandBuffer())
+		if (!Encoder.GetCommandBuffer())
 		{
-			StartCommandBuffer();	
+			StartCommandBuffer();
 		}
-		
-		FMetalCommandBuffer* CmdBuffer = CurrentEncoder.GetCommandBuffer();
-		
+
+		FMetalCommandBuffer* CmdBuffer = Encoder.GetCommandBuffer();
+		auto& Event = CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
+		Event.GPUTimestampBOP = 0;
+		Encoder.WriteTimestamp(EMetal4TimestampStage::Bottom, &Event.GPUTimestampBOP);
+	}
+	else if (!Encoder.IsParallelEncoding())
+	{
+		if (!Encoder.GetCommandBuffer())
+		{
+			StartCommandBuffer();
+		}
+
+		FMetalCommandBuffer* CmdBuffer = Encoder.GetCommandBuffer();
+
 		if (Device.SupportsFeature(EMetalFeaturesStageCounterSampling))
 		{
-			TRefCountPtr<FMetalBreadcrumbInstance> Instance = FMetalBreadcrumbProfiler::GetInstance()->GetBreadcrumbEvent(Breadcrumb, bWithinRenderPass);
-			Instance->TimestampBOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb).GPUTimestampBOP;
-			*Instance->TimestampBOP = 0;
-			CmdBuffer->EndBreadcrumb(Instance);
+			// Pair this End with its matching Begin via the per-context lookup. Missing entry
+			// indicates the Begin was gated out by parallel-pass handling — drop this End cleanly.
+			TRefCountPtr<FMetalBreadcrumbInstance>* InstancePtr = ActiveBreadcrumbInstances.Find(Breadcrumb);
+			if (InstancePtr)
+			{
+				// Hoist into a local TRefCountPtr before removing the map entry so the instance
+				// stays alive across the Remove (which would otherwise drop the map's ref).
+				TRefCountPtr<FMetalBreadcrumbInstance> Instance = *InstancePtr;
+				ActiveBreadcrumbInstances.Remove(Breadcrumb);
+
+				Instance->bWithinRenderPass |= bWithinRenderPass;
+				Instance->TimestampBOP = &CmdBuffer->EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb).GPUTimestampBOP;
+				*Instance->TimestampBOP = 0;
+
+				CmdBuffer->EndBreadcrumb(Instance);
+			}
 		}
 	}
 #endif
@@ -1323,11 +1319,19 @@ void FMetalRHICommandContext::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode* Breadcrumb
 	{
 		MTL_SCOPED_AUTORELEASE_POOL;
 		{
-			CurrentEncoder.PopDebugGroup();
+			Encoder.PopDebugGroup();
 		}
 	}
 #endif
 }
+
+#define METAL_INSTANTIATE_CONTEXT_BREADCRUMBS(TEnc) \
+	template void TMetalRHICommandContext<TEnc>::RHIBeginBreadcrumbGPU(FRHIBreadcrumbNode*); \
+	template void TMetalRHICommandContext<TEnc>::RHIEndBreadcrumbGPU(FRHIBreadcrumbNode*);
+
+METAL_INSTANTIATE_CONTEXT_BREADCRUMBS(FMetal3CommandEncoder)
+METAL_INSTANTIATE_CONTEXT_BREADCRUMBS(FMetal4CommandEncoder)
+#undef METAL_INSTANTIATE_CONTEXT_BREADCRUMBS
 #endif // WITH_RHI_BREADCRUMBS
 
 void FMetalDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height )
@@ -1510,27 +1514,39 @@ IRHIComputeContext* FMetalDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
 	if (!Context)
 	{
-		Context = new FMetalRHICommandContext(*Device);
+		Context = CreateMetalRHICommandContext(*Device);
 	}
-	
 	Context->ResetContext();
-	
 	return static_cast<IRHIComputeContext*>(Context);
 }
 
 IRHICommandContext* FMetalDynamicRHI::RHIGetParallelCommandContext(FRHIParallelRenderPassInfo const& ParallelRenderPass)
 {
 	check(GRHISupportsParallelRHIExecute);
-	
+
 	FMetalRHICommandContext* Context = MetalCommandContextPool.Pop();
 	if (!Context)
 	{
-		Context = new FMetalRHICommandContext(*Device);
+		Context = CreateMetalRHICommandContext(*Device);
 	}
-	
 	Context->ResetContext();
+
+	// Metal 4 only: assign chain position from the monotonic spawn-order counter on the parallel
+	// info struct. The child whose ContextIndex == 0 takes the Suspending-only encoder role;
+	// subsequent children get Resuming|Suspending. The parent's RHIEndParallelRenderPass injects
+	// a Resuming-only closer to close the chain. Mirrors VulkanSubmission.cpp:314-322.
+	if (Device->IsMetal4Device())
+	{
+		FMetalParallelRenderPassInfo* Info = static_cast<FMetalParallelRenderPassInfo*>(ParallelRenderPass.RHIPlatformData);
+		checkf(Info, TEXT("Must call RHIBeginParallelRenderPass on the parent context before spawning parallel children"));
+
+		const int32 ContextIndex = Info->NumChildren.fetch_add(1, std::memory_order_acq_rel);
+		Context->SetChainPosition((ContextIndex == 0)
+			? EMetal4RenderEncoderChainPosition::Suspending
+			: EMetal4RenderEncoderChainPosition::ResumingAndSuspending);
+	}
+
 	Context->SetupParallelContext(&ParallelRenderPass);
-	
 	return Context;
 }
 
@@ -1601,13 +1617,6 @@ void FMetalDynamicRHI::RHIProcessDeleteQueue()
 					break;
 				}
 	#endif
-				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<FMetalFence*>():
-				{
-					FMetalFence* Fence = Object.Storage.Get<FMetalFence*>();
-					FMetalFencePool::Get().ReleaseFence(Fence);
-					
-					break;
-				}
 				case FMetalDeferredDeleteObject::TObjectStorage::IndexOfType<TUniqueFunction<void()>*>():
 				{
 					TUniqueFunction<void()>* Func = Object.Storage.Get<TUniqueFunction<void()>*>();
@@ -1639,7 +1648,7 @@ void FMetalDynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, TU
 	TArray<FMetalPayload*> Payloads;
 	Payloads.Reserve(GMetalMaxNumQueues);
 	
-	ForEachQueue([&](FMetalCommandQueue& Queue)
+	ForEachQueue([&](FMetalCommandQueueBase& Queue)
 	{
 		FMetalPayload* Payload = new FMetalPayload(Queue);
 		
@@ -1769,7 +1778,7 @@ void FMetalDynamicRHI::RHIUpdateResourceCollection(FRHICommandListBase& RHICmdLi
 }
 #endif
 
-void FMetalDynamicRHI::ForEachQueue(TFunctionRef<void(FMetalCommandQueue&)> Callback)
+void FMetalDynamicRHI::ForEachQueue(TFunctionRef<void(FMetalCommandQueueBase&)> Callback)
 {
 	// TODO - Carl: Multiple Queues
 	Callback(Device->GetCommandQueue(EMetalQueueType::Direct));

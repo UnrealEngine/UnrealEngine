@@ -96,6 +96,22 @@ public:
 		return nullptr;
 	}
 
+	// The MTLLibrary each entry-point / intersection function was compiled from. Needed to build
+	// FMetalShaderReference{library, name} for backend-agnostic pipeline linking (Metal 4 static linking).
+	inline MTLLibraryPtr GetEntryPointLibrary()
+	{
+		switch (Frequency)
+		{
+			case SF_RayGen: return RayGen->GetLibrary();
+			case SF_RayMiss: return Miss->GetLibrary();
+			case SF_RayCallable: return Callable->GetLibrary();
+			case SF_RayHitGroup: return ClosestHit->GetLibrary();
+		}
+		return nullptr;
+	}
+
+	inline MTLLibraryPtr GetIntersectionLibrary() { return AnyHitAndIntersection ? AnyHitAndIntersection->GetLibrary() : MTLLibraryPtr(); }
+
 	inline EShaderFrequency GetShaderFrequency() const { return Frequency; }
 
 	inline bool HasVisibleFunctionEntryPoint() const { return RayGen || Miss || Callable || ClosestHit; }

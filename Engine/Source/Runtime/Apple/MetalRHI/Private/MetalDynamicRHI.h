@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MetalDynamicRHI.h: Public Metal RHI definitions..
+	MetalDynamicRHI.h: Public Metal RHI definitions.
 =============================================================================*/
 
 #pragma once 
@@ -25,13 +25,12 @@ class FMetalRayTracingCompactionRequestHandler;
 
 struct FMetalDeferredDeleteObject
 {
-	typedef TVariant<FMetalBufferPtr, 
+	typedef TVariant<FMetalBufferPtr,
 					MTLTexturePtr,
 					NS::Object*,
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 					FRHIDescriptorHandle,
 #endif
-					FMetalFence*,
 #if METAL_RHI_RAYTRACING
 					FMetalAccelerationStructure*,
 #endif
@@ -53,9 +52,6 @@ struct FMetalDeferredDeleteObject
 	{}
 #endif
 
-	explicit FMetalDeferredDeleteObject(FMetalFence* InFence) : Storage(TInPlaceType<FMetalFence*>(), InFence)
-	{}
-	
 #if METAL_RHI_RAYTRACING
 	explicit FMetalDeferredDeleteObject(FMetalAccelerationStructure* InAccelerationStructure) : Storage(TInPlaceType<FMetalAccelerationStructure*>(), InAccelerationStructure)
 	{}
@@ -256,7 +252,7 @@ public:
 	void SubmitPayloads(TArray<FMetalPayload*>&& Payloads);
 	
 	// Ensures all prior batched command lists have reached the MetalQueue
-	void FlushBatchedPayloads(FMetalCommandQueue::FPayloadArray& PayloadsToHandDown);
+	void FlushBatchedPayloads(FMetalCommandQueueBase::FPayloadArray& PayloadsToHandDown);
 
 	// Processes the interrupt queue on the calling thread, until the specified GraphEvent is signaled.
 	// If the GraphEvent is nullptr, processes the queue until no further progress is made.
@@ -269,7 +265,7 @@ public:
 
 	struct FMetalTimingArray : public TArray<TUniquePtr<FMetalTiming>, TInlineAllocator<GMetalMaxNumQueues>>
 	{
-		FMetalTiming* CreateNew(FMetalCommandQueue& Queue)
+		FMetalTiming* CreateNew(FMetalCommandQueueBase& Queue)
 		{
 			return Emplace_GetRef(MakeUnique<FMetalTiming>(Queue)).Get();
 		}
@@ -291,14 +287,14 @@ public:
 	FProcessResult ProcessInterruptQueue();
 	
 	// Enumerates all queues across all devices and active adapters
-	void ForEachQueue(TFunctionRef<void(FMetalCommandQueue&)> Callback);
+	void ForEachQueue(TFunctionRef<void(FMetalCommandQueueBase&)> Callback);
 
 private:
 	FMetalDevice* Device;
 	FTextureMemoryStats MemoryStats;
 	TMap<uint32, FVertexDeclarationRHIRef> VertexDeclarationCache;
 	TLockFreePointerListUnordered<FMetalRHICommandContext, PLATFORM_CACHE_LINE_SIZE> MetalCommandContextPool;
-	
+
 	FCriticalSection ObjectsToDeleteCS;
 	TArray<FMetalDeferredDeleteObject> ObjectsToDelete;
 

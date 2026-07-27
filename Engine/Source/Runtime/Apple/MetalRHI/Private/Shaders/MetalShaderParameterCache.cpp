@@ -6,7 +6,8 @@
 
 
 #include "MetalShaderParameterCache.h"
-#include "MetalCommandEncoder.h"
+#include "Metal3CommandEncoder.h"
+#include "Metal4CommandEncoder.h"
 #include "MetalResources.h"
 #include "MetalRHIPrivate.h"
 #include "MetalStateCache.h"
@@ -88,7 +89,8 @@ void FMetalShaderParameterCache::Set(uint32 BufferIndexName, uint32 ByteOffset, 
 	}
 }
 
-void FMetalShaderParameterCache::CommitPackedGlobals(FMetalStateCache* Cache, FMetalCommandEncoder* Encoder, uint32 Frequency, const FMetalShaderBindings& Bindings)
+template<typename TEnc>
+void FMetalShaderParameterCache::CommitPackedGlobals(FMetalStateCache* Cache, TEnc* Encoder, uint32 Frequency, const FMetalShaderBindings& Bindings)
 {
 	// copy the current uniform buffer into the ring buffer to submit
 	for (int32 Index = 0; Index < Bindings.PackedGlobalArrays.Num(); ++Index)
@@ -101,11 +103,9 @@ void FMetalShaderParameterCache::CommitPackedGlobals(FMetalStateCache* Cache, FM
 			uint32 TotalSize = Bindings.PackedGlobalArrays[Index].Size;
 			uint32 SizeToUpload = PackedGlobalUniformDirty[Index].HighVector * SizeOfFloat;
 
-			//@todo-rco: Temp workaround
 			SizeToUpload = TotalSize;
-
-			//@todo-rco: Temp workaround
 			uint32 Size = FMath::Min(TotalSize, SizeToUpload);
+			
 #if METAL_USE_METAL_SHADER_CONVERTER
 			if(IsMetalBindlessEnabled())
 			{
@@ -138,3 +138,7 @@ void FMetalShaderParameterCache::CommitPackedGlobals(FMetalStateCache* Cache, FM
 		}
 	}
 }
+
+// Explicit instantiations for the two concrete encoders (definition lives here, callers are templated).
+template void FMetalShaderParameterCache::CommitPackedGlobals<FMetal3CommandEncoder>(FMetalStateCache*, FMetal3CommandEncoder*, uint32, const FMetalShaderBindings&);
+template void FMetalShaderParameterCache::CommitPackedGlobals<FMetal4CommandEncoder>(FMetalStateCache*, FMetal4CommandEncoder*, uint32, const FMetalShaderBindings&);

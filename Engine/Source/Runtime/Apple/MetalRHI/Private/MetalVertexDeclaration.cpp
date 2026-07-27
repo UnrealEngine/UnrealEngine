@@ -162,7 +162,6 @@ void FMetalVertexDeclaration::GenerateLayout(const FVertexDeclarationElementList
 		
 			uint32 Stride = Element.Stride;
 			StrideHash = FCrc::MemCrc32(&Stride, sizeof(Stride), StrideHash);
-			checkSlow(InputDescriptorBufferStrides[Element.StreamIndex] != 0);
 			InputDescriptorBufferStrides[Element.StreamIndex] = Element.Stride;
 		}
 			

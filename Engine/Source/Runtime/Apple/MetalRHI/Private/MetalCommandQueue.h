@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalCommandQueue.h: Metal RHI command queue and allocator pool definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHIPrivate.h"
@@ -9,13 +13,44 @@
 #include "Containers/LockFreeList.h"
 
 class FMetalCommandBuffer;
-class FMetalFence;
 class FMetalDevice;
+class FMetalCommandQueueBase;
+
+/**
+ * FMetalCommandAllocatorPool:
+ *	Manages a pool of MTL4CommandAllocators for efficient reuse.
+ *	Allocators can only be reused after the GPU has completed their commands.
+ */
+class FMetalCommandAllocatorPool
+{
+public:
+	FMetalCommandAllocatorPool(FMetalDevice& InDevice);
+	~FMetalCommandAllocatorPool();
+
+	/**
+	 * Acquire an allocator for recording commands.
+	 * May create a new allocator if none are available.
+	 */
+	MTL4::CommandAllocator* AcquireAllocator();
+
+	/**
+	 * Release an allocator back to the pool after GPU completion.
+	 * @param Allocator The allocator to release
+	 */
+	void ReleaseAllocator(MTL4::CommandAllocator* Allocator);
+
+private:
+	FMetalDevice& Device;
+
+	FCriticalSection PoolLock;
+
+	TArray<MTL4::CommandAllocator*> FreeAllocators;
+};
 
 class FMetalTiming
 {
 public:
-	FMetalCommandQueue& Queue;
+	FMetalCommandQueueBase& Queue;
 
 	// Timer calibration data
 	uint64 GPUFrequency = 0, GPUTimestamp = 0;
@@ -23,13 +58,17 @@ public:
 
 	UE::RHI::GPUProfiler::FEventStream EventStream;
 
-	FMetalTiming(FMetalCommandQueue& Queue);
+	FMetalTiming(FMetalCommandQueueBase& Queue);
 };
 
+typedef TFunction<void(FMetalCommandBuffer*, uint64_t, uint64_t, NS::Error* Error)> MetalCommandBufferCompletionCallback;
+
 /**
- * FMetalCommandQueue:
+ * FMetalCommandQueueBase:
+ *	Abstract base class for Metal command queues.
+ *	Provides common functionality for both Metal 3 and Metal 4 implementations.
  */
-class FMetalCommandQueue
+class FMetalCommandQueueBase
 {
 public:
 #pragma mark - Public C++ Boilerplate -
@@ -37,45 +76,67 @@ public:
 	/**
 	 * Constructor
 	 * @param Device The Metal device to create on.
-	 * @param MaxNumCommandBuffers The maximum number of incomplete command-buffers, defaults to 0 which implies the system default.
 	 */
-	FMetalCommandQueue(FMetalDevice& Device, uint32 const MaxNumCommandBuffers = 0);
-	
+	FMetalCommandQueueBase(FMetalDevice& Device, bool bInIsMetal4);
+
 	/** Destructor */
-	~FMetalCommandQueue(void);
-	
+	virtual ~FMetalCommandQueueBase();
+
 #pragma mark - Public Command Buffer Mutators -
 
 	/**
-	 * Start encoding to CommandBuffer. It is an error to call this with any outstanding command encoders or current command buffer.
-	 * Instead call EndEncoding & CommitCommandBuffer before calling this.
-	 * @param CommandBuffer The new command buffer to begin encoding to.
+	 * Create a new command buffer.
+	 * @return The new command buffer
 	 */
-    FMetalCommandBuffer* CreateCommandBuffer(void);
-	
+	virtual FMetalCommandBuffer* CreateCommandBuffer() = 0;
+
 	/**
 	 * Commit the supplied command buffer immediately.
 	 * @param CommandBuffer The command buffer to commit, must not be null
- 	 */
-	void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer);
+	 */
+	virtual void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer) = 0;
 
-	/** @returns Creates a new MTLFence or nullptr if this is unsupported */
-	FMetalFence* CreateFence(NS::String* Label) const;
+	/**
+	 * Commit multiple command buffers,  Metal 4 overrides this to submit atomically
+	 */
+	virtual void CommitCommandBufferBatch(TConstArrayView<FMetalCommandBuffer*> CommandBuffers)
+	{
+		for (FMetalCommandBuffer* CommandBuffer : CommandBuffers)
+		{
+			CommitCommandBuffer(CommandBuffer);
+		}
+	}
+
+	/*
+	 * Makes a resource resident, in Metal4 this uses MTL::ResidencySet.
+	 * Non-virtual: branches on bIsMetal4 to the Metal-4 impl (no-op on Metal 3).
+	 */
+	void MakeResourceResident(MTL::Allocation* Resource);
+
+	/*
+	 * Removes a resource from ResidencySet (no-op on Metal 3).
+	 */
+	void RemoveResourceResidency(MTL::Allocation* Resource);
 	
+	virtual void WaitForDrawable(CA::MetalDrawable* Drawable) {};
+
 #pragma mark - Public Command Queue Accessors -
-	
+
 	/** @returns The command queue's native device. */
-	FMetalDevice& GetDevice(void);
-	
-	/** @returns The command queue's native device. */
-	MTL::CommandQueue* GetQueue(void) { return CommandQueue; }
+	FMetalDevice& GetDevice() { return Device; }
+
+	/**
+	 * @returns The native Metal command queue, or nullptr for Metal 4.
+	 * Only FMetal3CommandQueue has a native command queue.
+	 */
+	virtual MTL::CommandQueue* GetQueue() { return nullptr; }
 
 	/** Converts a Metal v1.1+ resource option to something valid on the current version. */
 	static MTL::ResourceOptions GetCompatibleResourceOptions(MTL::ResourceOptions Options);
-	
+
 	/**
 	* @param InFeature A specific Metal feature to check for.
-	* @returns True if RHISupportsSeparateMSAAAndResolveTextures will be true.  
+	* @returns True if RHISupportsSeparateMSAAAndResolveTextures will be true.
 	* Currently Mac only.
 	*/
 	static inline bool SupportsSeparateMSAAAndResolveTarget() { return (PLATFORM_MAC != 0 || GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM5); }
@@ -86,8 +147,8 @@ public:
 #pragma mark - Public Debug Support -
 
 	/** Inserts a boundary that marks the end of a frame for the debug capture tool. */
-	void InsertDebugCaptureBoundary(void);
-	
+	virtual void InsertDebugCaptureBoundary() = 0;
+
 	struct : public TQueue<FMetalPayload*, EQueueMode::Mpsc>
 	{
 		FMetalPayload* Peek()
@@ -98,19 +159,25 @@ public:
 			}
 
 			return nullptr;
-		}		
+		}
 	} PendingSubmission, PendingInterrupt;
 
-	FMetalPayload* PayloadToSubmit  = nullptr;
-	
+	FMetalPayload* PayloadToSubmit = nullptr;
+
 	using FPayloadArray = TArray<FMetalPayload*>;
 
 	// Batches the current payload's command lists, returning the latest fence value signaled for this queue.
 	uint64 FinalizePayload(bool bRequiresSignal, FPayloadArray& PayloadsToHandDown);
-	
+
 	FMetalSignalEvent& GetSignalEvent()
 	{
 		return SignalEvent;
+	}
+
+	// Wakes the interrupt thread when the GPU advances SignalEvent (see FlushBatchedPayloads).
+	MTL::SharedEventListener* GetCompletionListener()
+	{
+		return CompletionListener;
 	}
 
 	TArray<FMetalRHIRenderQuery*> TimestampQueries;
@@ -119,19 +186,107 @@ public:
 
 	UE::RHI::GPUProfiler::FQueue GetProfilerQueue() const;
 	FMetalTiming* Timing = nullptr;
-	
+
+	/**
+	 * Metal 4 Command Queue failure reporting function.
+	 * @param Error The error from the failed command queue.
+	 * @param CommandBuffer Optional command buffer for trace dumping on error.
+	 */
+	static void HandleMetal4CommandQueueError(NS::Error* Error, FMetalCommandBuffer* CommandBuffer = nullptr);
+
 	/**
 	 * Command buffer failure reporting function.
-	 * @param CompletedBuffer The buffer to check for failure.
+	 * @param Error The error from the failed command buffer.
+	 * @param CommandBuffer Optional command buffer for trace dumping on error.
 	 */
-	static void HandleMetalCommandBufferFailure(MTL::CommandBuffer* CompletedBuffer);
+	static void HandleMetalCommandBufferFailure(NS::Error* Error, FMetalCommandBuffer* CommandBuffer = nullptr);
 
-private:
-#pragma mark - Private Member Variables -
+protected:
+#pragma mark - Protected Member Variables -
 	FMetalDevice& Device;
-	MTL::CommandQueue* CommandQueue;
+	const bool bIsMetal4;
 	int32 RuntimeDebuggingLevel;
 	static NS::UInteger PermittedOptions;
-	
+
 	FMetalSignalEvent SignalEvent;
+	MTL::SharedEventListener* CompletionListener = nullptr;
+};
+
+/**
+ * FMetal3CommandQueue:
+ *	Metal 3 implementation of the command queue.
+ *	Uses MTL::CommandQueue for command buffer creation.
+ */
+class FMetal3CommandQueue : public FMetalCommandQueueBase
+{
+public:
+	/**
+	 * Constructor
+	 * @param Device The Metal device to create on.
+	 * @param MaxNumCommandBuffers The maximum number of incomplete command-buffers, defaults to 0 which implies the system default.
+	 */
+	FMetal3CommandQueue(FMetalDevice& Device, uint32 MaxNumCommandBuffers = 0);
+
+	virtual ~FMetal3CommandQueue();
+
+	virtual FMetalCommandBuffer* CreateCommandBuffer() override;
+	virtual void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer) override;
+	virtual void InsertDebugCaptureBoundary() override;
+
+	virtual MTL::CommandQueue* GetQueue() override { return CommandQueue; }
+
+private:
+	MTL::CommandQueue* CommandQueue;
+};
+
+/**
+ * FMetal4CommandQueue:
+ *	Metal 4 implementation of the command queue.
+ *	Uses FMetalCommandAllocatorPool for command buffer creation.
+ */
+class FMetal4CommandQueue : public FMetalCommandQueueBase
+{
+public:
+	/**
+	 * Constructor
+	 * @param Device The Metal device to create on.
+	 */
+	FMetal4CommandQueue(FMetalDevice& Device);
+
+	virtual ~FMetal4CommandQueue();
+
+	virtual FMetalCommandBuffer* CreateCommandBuffer() override;
+	virtual void CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer) override;
+	virtual void CommitCommandBufferBatch(TConstArrayView<FMetalCommandBuffer*> CommandBuffers) override;
+	virtual void InsertDebugCaptureBoundary() override;
+
+	/**
+	 * Release a Metal 4 command allocator back to the pool.
+	 * Should be called after GPU completion (typically via DeferredDelete).
+	 * @param Allocator The allocator to release
+	 */
+	void ReleaseAllocator(MTL4::CommandAllocator* Allocator);
+	
+	/*
+	 * Metal-4 residency-set update. Reached via FMetalCommandQueueBase's non-virtual forwarder.
+	 */
+	void MakeResourceResidentImpl(MTL::Allocation* Resource);
+	void RemoveResourceResidencyImpl(MTL::Allocation* Resource);
+	
+	virtual void WaitForDrawable(CA::MetalDrawable* Drawable) override final;
+
+	MTL4::CommandQueue* GetMTLCommandQueue()
+	{
+		return CommandQueue;
+	}
+	
+private:
+	FMetalCommandAllocatorPool AllocatorPool;
+	MTL4::CommandQueue* CommandQueue;
+	
+	// Residency sets are not inherently thread safe
+	FCriticalSection ResidencySetLock;
+	
+	// Currently a single global residency set
+	MTLResidencySetPtr ResidencySet;
 };

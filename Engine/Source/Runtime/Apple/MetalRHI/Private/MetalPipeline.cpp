@@ -13,6 +13,7 @@
 #endif
 
 #include "MetalRHIPrivate.h"
+#include "MetalCompiler.h"
 #include "MetalVertexDeclaration.h"
 #include "MetalShaderTypes.h"
 #include "MetalGraphicsPipelineState.h"
@@ -26,6 +27,226 @@
 #include "HAL/PThreadEvent.h"
 #include "PSOMetrics.h"
 #include <objc/runtime.h>
+
+static FMetalRenderPipelineConfig BuildRenderPipelineConfig(
+	FMetalDevice& Device,
+	FMetalVertexShader* VertexShader,
+	FMetalPixelShader* PixelShader,
+	const FGraphicsPipelineStateInitializer& Init,
+	FMetalBlendState* BlendState,
+	MTL::VertexDescriptor* VertexDesc,
+	const TArray<FMetalShaderReference>& VertexLinkedShaders,
+	MTL::BinaryArchive* BinaryArchive,
+	bool bEnableValidation)
+{
+	FMetalRenderPipelineConfig Config;
+
+	// Shader references
+	// Note: GetCompiledFunction() ensures the function is compiled and the library is valid
+	if (VertexShader)
+	{
+		Config.VertexShader.Library = VertexShader->GetLibrary();
+		Config.VertexShader.FunctionName = NSStringToFString(VertexShader->GetFunctionNameNS());
+		Config.VertexShader.ConstantValues = NS::TransferPtr(
+			VertexShader->BuildFunctionConstantValues(Init.BoundShaderState.VertexShaderSpecializationConstants));
+
+		UE_CLOG(!Config.VertexShader.Library, LogMetal, Error,
+			TEXT("BuildRenderPipelineConfig: VertexShader Library is null! SourceLen=%u, SourceCRC=%u"),
+			VertexShader->SourceLen, VertexShader->SourceCRC);
+		UE_CLOG(Config.VertexShader.FunctionName.IsEmpty(), LogMetal, Error,
+			TEXT("BuildRenderPipelineConfig: VertexShader FunctionName is empty! SourceLen=%u, SourceCRC=%u"),
+			VertexShader->SourceLen, VertexShader->SourceCRC);
+	}
+
+	if (PixelShader)
+	{
+		Config.FragmentShader.Library = PixelShader->GetLibrary();
+		Config.FragmentShader.FunctionName = NSStringToFString(PixelShader->GetFunctionNameNS());
+		Config.FragmentShader.ConstantValues = NS::TransferPtr(
+			PixelShader->BuildFunctionConstantValues(Init.BoundShaderState.PixelShaderSpecializationConstants));
+	}
+
+	Config.NumColorAttachments = Init.ComputeNumValidRenderTargets();
+	for (uint32 i = 0; i < Config.NumColorAttachments; ++i)
+	{
+		EPixelFormat TargetFormat = (EPixelFormat)Init.RenderTargetFormats[i];
+		Config.ColorFormats[i] = UEToMetalFormat(Device, TargetFormat, EnumHasAnyFlags(Init.RenderTargetFlags[i], TexCreate_SRGB));
+
+		if (BlendState && TargetFormat != PF_Unknown)
+		{
+			MTL::RenderPipelineColorAttachmentDescriptor* Blend = BlendState->RenderTargetStates[i].BlendState;
+			Config.BlendStates[i].bBlendingEnabled = Blend->isBlendingEnabled();
+			Config.BlendStates[i].SourceRGBBlendFactor = Blend->sourceRGBBlendFactor();
+			Config.BlendStates[i].DestRGBBlendFactor = Blend->destinationRGBBlendFactor();
+			Config.BlendStates[i].RGBBlendOperation = Blend->rgbBlendOperation();
+			Config.BlendStates[i].SourceAlphaBlendFactor = Blend->sourceAlphaBlendFactor();
+			Config.BlendStates[i].DestAlphaBlendFactor = Blend->destinationAlphaBlendFactor();
+			Config.BlendStates[i].AlphaBlendOperation = Blend->alphaBlendOperation();
+			Config.BlendStates[i].WriteMask = Blend->writeMask();
+		}
+		else
+		{
+			Config.BlendStates[i].bBlendingEnabled = false;
+			Config.BlendStates[i].WriteMask = MTL::ColorWriteMaskNone;
+		}
+	}
+
+	// Depth/stencil format
+	switch (Init.DepthStencilTargetFormat)
+	{
+		case PF_X24_G8:
+		case PF_DepthStencil:
+		{
+			MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat;
+			Config.DepthAttachmentFormat = MetalFormat;
+			Config.StencilAttachmentFormat = MetalFormat;
+			break;
+		}
+		case PF_ShadowDepth:
+		case PF_D24:
+		{
+			Config.DepthAttachmentFormat = (MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat;
+			Config.StencilAttachmentFormat = MTL::PixelFormatInvalid;
+			break;
+		}
+		case PF_Unknown:
+		default:
+		{
+			Config.DepthAttachmentFormat = MTL::PixelFormatInvalid;
+			Config.StencilAttachmentFormat = MTL::PixelFormatInvalid;
+			break;
+		}
+	}
+
+	static bool bAllowMSAA = AllowMSAA();
+	Config.SampleCount = bAllowMSAA ? FMath::Max(Init.NumSamples, (uint16)1u) : 1u;
+
+	Config.bAlphaToCoverageEnabled = Config.SampleCount > 1 && BlendState && BlendState->bUseAlphaToCoverage;
+
+	Config.VertexDescriptor = VertexDesc;
+
+#if PLATFORM_MAC
+	Config.InputPrimitiveTopology = TranslatePrimitiveTopology(Init.PrimitiveType);
+#endif
+
+	if (VertexShader)
+	{
+		Config.VertexImmutableBuffers = VertexShader->Bindings.ConstantBuffers | VertexShader->Bindings.ArgumentBuffers;
+		Config.VertexSideTableBinding = VertexShader->SideTableBinding;
+	}
+
+	if (PixelShader)
+	{
+		Config.FragmentImmutableBuffers = PixelShader->Bindings.ConstantBuffers | PixelShader->Bindings.ArgumentBuffers;
+		Config.FragmentSideTableBinding = PixelShader->SideTableBinding;
+	}
+
+	Config.VertexLinkedShaders = VertexLinkedShaders;
+
+	Config.BinaryArchive = BinaryArchive;
+
+	Config.bEnableShaderValidation = bEnableValidation;
+
+	return Config;
+}
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS || PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+
+static FMetalMeshRenderPipelineConfig BuildMeshRenderPipelineConfig(
+	FMetalDevice& Device,
+	FMetalPixelShader* PixelShader,
+	const FGraphicsPipelineStateInitializer& Init,
+	FMetalBlendState* BlendState,
+	const TArray<FMetalShaderReference>& ObjectLinkedShaders,
+	MTL::BinaryArchive* BinaryArchive,
+	bool bEnableValidation)
+{
+	FMetalMeshRenderPipelineConfig Config;
+
+	if (PixelShader)
+	{
+		Config.FragmentShader.Library = PixelShader->GetLibrary();
+		Config.FragmentShader.FunctionName = NSStringToFString(PixelShader->GetFunctionNameNS());
+		Config.FragmentShader.ConstantValues = NS::TransferPtr(
+			PixelShader->BuildFunctionConstantValues(Init.BoundShaderState.PixelShaderSpecializationConstants));
+
+		Config.FragmentImmutableBuffers = PixelShader->Bindings.ConstantBuffers | PixelShader->Bindings.ArgumentBuffers;
+		Config.FragmentSideTableBinding = PixelShader->SideTableBinding;
+	}
+
+	Config.NumColorAttachments = Init.ComputeNumValidRenderTargets();
+	for (uint32 i = 0; i < Config.NumColorAttachments; ++i)
+	{
+		EPixelFormat TargetFormat = (EPixelFormat)Init.RenderTargetFormats[i];
+		Config.ColorFormats[i] = UEToMetalFormat(Device, TargetFormat, EnumHasAnyFlags(Init.RenderTargetFlags[i], TexCreate_SRGB));
+
+		if (BlendState && TargetFormat != PF_Unknown)
+		{
+			MTL::RenderPipelineColorAttachmentDescriptor* Blend = BlendState->RenderTargetStates[i].BlendState;
+			Config.BlendStates[i].bBlendingEnabled = Blend->isBlendingEnabled();
+			Config.BlendStates[i].SourceRGBBlendFactor = Blend->sourceRGBBlendFactor();
+			Config.BlendStates[i].DestRGBBlendFactor = Blend->destinationRGBBlendFactor();
+			Config.BlendStates[i].RGBBlendOperation = Blend->rgbBlendOperation();
+			Config.BlendStates[i].SourceAlphaBlendFactor = Blend->sourceAlphaBlendFactor();
+			Config.BlendStates[i].DestAlphaBlendFactor = Blend->destinationAlphaBlendFactor();
+			Config.BlendStates[i].AlphaBlendOperation = Blend->alphaBlendOperation();
+			Config.BlendStates[i].WriteMask = Blend->writeMask();
+		}
+		else
+		{
+			Config.BlendStates[i].bBlendingEnabled = false;
+			Config.BlendStates[i].WriteMask = MTL::ColorWriteMaskNone;
+		}
+	}
+
+	switch (Init.DepthStencilTargetFormat)
+	{
+		case PF_X24_G8:
+		case PF_DepthStencil:
+		{
+			MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat;
+			Config.DepthAttachmentFormat = MetalFormat;
+			Config.StencilAttachmentFormat = MetalFormat;
+			break;
+		}
+		case PF_ShadowDepth:
+		case PF_D24:
+		{
+			Config.DepthAttachmentFormat = (MTL::PixelFormat)GPixelFormats[Init.DepthStencilTargetFormat].PlatformFormat;
+			Config.StencilAttachmentFormat = MTL::PixelFormatInvalid;
+			break;
+		}
+		case PF_Unknown:
+		default:
+		{
+			Config.DepthAttachmentFormat = MTL::PixelFormatInvalid;
+			Config.StencilAttachmentFormat = MTL::PixelFormatInvalid;
+			break;
+		}
+	}
+
+	static bool bAllowMSAA = AllowMSAA();
+	Config.SampleCount = bAllowMSAA ? FMath::Max(Init.NumSamples, (uint16)1u) : 1u;
+
+	Config.bAlphaToCoverageEnabled = Config.SampleCount > 1 && BlendState && BlendState->bUseAlphaToCoverage;
+
+	// Mesh pipelines don't use vertex descriptors (vertex input handled differently)
+	Config.VertexDescriptor = nullptr;
+
+#if PLATFORM_MAC
+	Config.InputPrimitiveTopology = TranslatePrimitiveTopology(Init.PrimitiveType);
+#endif
+
+	// Object stage = stage-in shader
+	Config.ObjectLinkedShaders = ObjectLinkedShaders;
+
+	Config.BinaryArchive = BinaryArchive;
+
+	Config.bEnableShaderValidation = bEnableValidation;
+
+	return Config;
+}
+#endif // PLATFORM_SUPPORTS_MESH_SHADERS || PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 
 static int32 GMetalCacheShaderPipelines = 1;
 static FAutoConsoleVariableRef CVarMetalCacheShaderPipelines(
@@ -197,6 +418,13 @@ struct FMetalGraphicsPipelineKey
         else if (GeometryShader)
         {
             Key.MeshFunction = GeometryShader->GetHash();
+
+            // GS emulation links the VS object function and a stage-in derived from the vertex declaration.
+            FMetalVertexDeclaration* VertexDecl = (FMetalVertexDeclaration*)Init.BoundShaderState.VertexDeclarationRHI;
+            Key.VertexDescriptorHash = VertexDecl->Layout;
+
+            FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
+            Key.VertexFunction = VertexShader->GetHash();
         }
 #endif
         else
@@ -466,7 +694,7 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
             MTL::Binding* Binding = (MTL::Binding*)Bindings->object(i);
             check(Binding);
             
-            if (!Binding->used())
+            if (!Binding->isUsed())
             {
                 continue;
             }
@@ -545,7 +773,7 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
             MTL::Argument* Argument = (MTL::Argument*)Arguments->object(i);
             check(Argument);
             
-            if (!Argument->active())
+            if (!Argument->isActive())
             {
                 continue;
             }
@@ -695,7 +923,7 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 		if(TargetFormat != PF_Unknown)
 		{
 			// assign each property manually, would be nice if this was faster
-			Attachment->setBlendingEnabled(Blend->blendingEnabled());
+			Attachment->setBlendingEnabled(Blend->isBlendingEnabled());
 			Attachment->setSourceRGBBlendFactor(Blend->sourceRGBBlendFactor());
 			Attachment->setDestinationRGBBlendFactor(Blend->destinationRGBBlendFactor());
 			Attachment->setRgbBlendOperation(Blend->rgbBlendOperation());
@@ -869,6 +1097,15 @@ static NS::URL* PipelineCacheSaveLocation()
 
 static void InitializeMetalPipelineCache(FMetalDevice& Device)
 {
+	// MTL4 pipeline descriptors have no binaryArchives, so nothing is ever harvested — saving
+	// would serialize an empty archive over a valid one.
+	if (Device.IsMetal4Device())
+	{
+		GPSOCacheMode = CacheMode::Ignore;
+		UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: binary archives are unsupported on the Metal 4 RHI, ignoring PSO cache");
+		return;
+	}
+
 	FString strCacheMode;
 	FParse::Value(FCommandLine::Get(), TEXT("MetalPSOCache="), strCacheMode);
 		
@@ -961,6 +1198,33 @@ static void RelatePipelineStateToCache(const MTL::ComputePipelineDescriptor* Pip
 	}
 }
 
+/**
+ * Harvester implementation using global PSO binary archive state.
+ * Wraps the existing RelatePipelineStateToCache() functionality.
+ */
+class FMetalGlobalBinaryArchiveHarvester : public IMetalBinaryArchiveHarvester
+{
+public:
+	virtual void HarvestRenderPipeline(const MTL::RenderPipelineDescriptor* Descriptor) override
+	{
+		NS::UInteger Unused = 0;
+		RelatePipelineStateToCache(Descriptor, &Unused);
+	}
+
+	virtual void HarvestComputePipeline(const MTL::ComputePipelineDescriptor* Descriptor) override
+	{
+		NS::UInteger Unused = 0;
+		RelatePipelineStateToCache(Descriptor, &Unused);
+	}
+};
+
+static FMetalGlobalBinaryArchiveHarvester GBinaryArchiveHarvester;
+
+IMetalBinaryArchiveHarvester* GetMetalBinaryArchiveHarvester()
+{
+	return &GBinaryArchiveHarvester;
+}
+
 void MetalConsoleCommandSavePipelineFileCache()
 {
 	UE_LOGF(LogMetal, Log, "Metal Pipeline Cache: requesting PSO save...");
@@ -995,315 +1259,315 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 
     FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
     FMetalPixelShader* PixelShader = (FMetalPixelShader*)Init.BoundShaderState.PixelShaderRHI;
-    
-    MTLFunctionPtr vertexFunction = VertexShader ? VertexShader->GetFunction(Init.BoundShaderState.VertexShaderSpecializationConstants) : MTLFunctionPtr();
-    MTLFunctionPtr fragmentFunction = PixelShader ? PixelShader->GetFunction(Init.BoundShaderState.PixelShaderSpecializationConstants) : MTLFunctionPtr();
-    
+
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     FMetalMeshShader* MeshShader = (FMetalMeshShader*)Init.BoundShaderState.GetMeshShader();
     FMetalAmplificationShader* AmplificationShader = (FMetalAmplificationShader*)Init.BoundShaderState.GetAmplificationShader();
-    
-    MTLFunctionPtr meshFunction = MeshShader ? MeshShader->GetFunction(Init.BoundShaderState.MeshShaderSpecializationConstants) : MTLFunctionPtr();
-    MTLFunctionPtr amplificationFunction = AmplificationShader ? AmplificationShader->GetFunction(Init.BoundShaderState.AmplificationShaderSpecializationConstants) : MTLFunctionPtr();
 #endif
     
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
     FMetalGeometryShader* GeometryShader = (FMetalGeometryShader*)Init.BoundShaderState.GetGeometryShader();
-	MTLFunctionPtr geometryFunction = GeometryShader ? GeometryShader->GetFunction(Init.BoundShaderState.GeometryShaderSpecializationConstants) : MTLFunctionPtr();
-    
-    if (geometryFunction)
-    {
-        vertexFunction = VertexShader->GetObjectFunctionForGeometryEmulation();
-    }
 #endif
 
     FMetalShaderPipeline* Pipeline = nullptr;
-    if (vertexFunction && ((PixelShader != nullptr) == (fragmentFunction.get() != nullptr))
+
+    // Standard render pipeline path (vertex/pixel shaders, no geometry emulation)
+    if (VertexShader
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-        && geometryFunction == MTLFunctionPtr()
+        && !GeometryShader  // No geometry shader - use standard render path
 #endif
 	)
     {
 		NS::Error* Error = nullptr;
-		MTL::Device* MetalDevice = Device.GetDevice();
 
 		uint32 const NumActiveTargets = Init.ComputeNumValidRenderTargets();
         check(NumActiveTargets <= MaxSimultaneousRenderTargets);
-		
+
 		Pipeline = new FMetalShaderPipeline(Device);
 		METAL_DEBUG_OPTION(FMemory::Memzero(Pipeline->ResourceMask, sizeof(Pipeline->ResourceMask)));
 
-		MTLRenderPipelineDescriptorPtr RenderPipelineDesc = NS::TransferPtr(MTL::RenderPipelineDescriptor::alloc()->init());
-        check(RenderPipelineDesc);
-        
-		if ((GPSOCacheMode == CacheMode::Append) || (GPSOCacheMode == CacheMode::Use))
-		{
-			RenderPipelineDesc->setBinaryArchives(NS::Array::array(GPSOBinaryArchive));
-		}
-		
-        MTLComputePipelineDescriptorPtr ComputePipelineDesc;
-		
-		if (!ConfigureRenderPipelineDescriptor(Device, RenderPipelineDesc.get(), Key, Init))
-		{
-			return nullptr;
-		}
-        
-        FMetalVertexDeclaration* VertexDecl = (FMetalVertexDeclaration*)Init.BoundShaderState.VertexDeclarationRHI;
-		
-        MTLVertexDescriptorPtr MaskedVertexDesc = GetMaskedVertexDescriptor(VertexDecl->Layout.VertexDesc, VertexShader->Bindings.InOutMask);
-		
-		if(!IsMetalBindlessEnabled())
-		{
-			RenderPipelineDesc->setVertexDescriptor(MaskedVertexDesc.get());
-		}
+		FMetalVertexDeclaration* VertexDecl = (FMetalVertexDeclaration*)Init.BoundShaderState.VertexDeclarationRHI;
+		MTLVertexDescriptorPtr MaskedVertexDesc = GetMaskedVertexDescriptor(VertexDecl->Layout.VertexDesc, VertexShader->Bindings.InOutMask);
+
+		// Create stage-in linked shader references if needed (for bindless path)
+		TArray<FMetalShaderReference> VertexLinkedShaders;
 #if METAL_USE_METAL_SHADER_CONVERTER
-		else
+		if (IsMetalBindlessEnabled() && State->StageInFunctionBytecode.Num() > 0)
 		{
-			// Create and link stagein function.
-			if (State->StageInFunctionBytecode.Num() > 0)
+			dispatch_data_t LibraryData = dispatch_data_create(State->StageInFunctionBytecode.GetData(), State->StageInFunctionBytecode.Num(), nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+
+			FMetalCompilationResult LibResult = Device.GetCompiler()->CompileLibrary(LibraryData);
+			if (!LibResult.bSuccess)
 			{
-				dispatch_data_t LibraryData = dispatch_data_create(State->StageInFunctionBytecode.GetData(), State->StageInFunctionBytecode.Num(), nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-				
-				NS::Error* error = nullptr;
-				MTLLibraryPtr StageInLib = NS::RetainPtr(MetalDevice->newLibrary(LibraryData, &error));
-				MTL::LinkedFunctions* StageInFunction = MTL::LinkedFunctions::alloc()->init();
-				StageInFunction->setFunctions(NS::Array::array(
-															   StageInLib->newFunction(NS::String::string("irconverter_stage_in_shader", NS::UTF8StringEncoding))
-															   ));
-				
-				RenderPipelineDesc->setVertexLinkedFunctions(StageInFunction);
+				UE_LOGF(LogMetal, Error, "Failed to compile stage-in library: %ls", LibResult.Error ? *NSStringToFString(LibResult.Error->description()) : TEXT("Unknown error"));
+				delete Pipeline;
+				return nullptr;
+			}
+
+			MTLLibraryPtr StageInLib = LibResult.Library;
+
+			// Add shader reference for the stage-in function
+			// The compiler will create the appropriate linked function type (MTL::LinkedFunctions or MTL4::StaticLinkingDescriptor)
+			FMetalShaderReference StageInRef;
+			StageInRef.Library = StageInLib;
+			StageInRef.FunctionName = TEXT("irconverter_stage_in_shader");
+			VertexLinkedShaders.Add(StageInRef);
+		}
+#endif
+
+		bool bEnableValidation = false;
+#if !UE_BUILD_SHIPPING
+		if (Device.IsShaderValidationEnabled())
+		{
+			switch ((EMetalShaderValidationType)GMetalShaderValidationType)
+			{
+				case EMetalShaderValidationType::All:
+				case EMetalShaderValidationType::RenderPipelineOnly:
+					bEnableValidation = true;
+					break;
+				case EMetalShaderValidationType::ShaderName:
+					if ((PixelShader && FString(PixelShader->GetShaderName()).Contains(GMetalShaderValidationShaderName)) ||
+						(VertexShader && FString(VertexShader->GetShaderName()).Contains(GMetalShaderValidationShaderName)))
+					{
+						bEnableValidation = true;
+					}
+					break;
+				default:
+					break;
 			}
 		}
 #endif
-		
-		RenderPipelineDesc->setVertexFunction(vertexFunction.get());
-		RenderPipelineDesc->setFragmentFunction(fragmentFunction.get());
+
+		FMetalBlendState* BlendState = (FMetalBlendState*)Init.BlendState;
+		FMetalRenderPipelineConfig Config = BuildRenderPipelineConfig(
+			Device,
+			VertexShader,
+			PixelShader,
+			Init,
+			BlendState,
+			IsMetalBindlessEnabled() ? nullptr : MaskedVertexDesc.get(),
+			VertexLinkedShaders,
+			((GPSOCacheMode == CacheMode::Append) || (GPSOCacheMode == CacheMode::Use)) ? GPSOBinaryArchive : nullptr,
+			bEnableValidation);
+
+		Config.Harvester = &GBinaryArchiveHarvester;
+
 #if ENABLE_METAL_GPUPROFILE
-		NS::String* VertexName = vertexFunction->name();
-		NS::String* FragmentName = fragmentFunction ? fragmentFunction->name() : NS::String::string("", NS::UTF8StringEncoding);
-        FString Label = FString::Printf(TEXT("%s+%s"), *NSStringToFString(VertexName), *NSStringToFString(FragmentName));
-		RenderPipelineDesc->setLabel(FStringToNSString(Label));
+		NS::String* VertexName = VertexShader->GetFunctionNameNS();
+		NS::String* FragmentName = PixelShader ? PixelShader->GetFunctionNameNS() : NS::String::string("", NS::UTF8StringEncoding);
+		FString Label = FString::Printf(TEXT("%s+%s"), *NSStringToFString(VertexName), *NSStringToFString(FragmentName));
+		Config.Label = FStringToNSString(Label);
 #endif
+
 		NS::UInteger RenderOption = MTL::PipelineOptionNone;
 		if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
 		{
 			RenderOption = MTL::PipelineOptionArgumentInfo | MTL::PipelineOptionBufferTypeInfo;
 		}
 
-		{
-			RelatePipelineStateToCache(RenderPipelineDesc.get(), &RenderOption);
-            
-#if METAL_DEBUG_OPTIONS
-            Pipeline->RenderDesc = RenderPipelineDesc;
-#endif
-            MTL::RenderPipelineReflection* Reflection = nullptr;
-            Pipeline->RenderPipelineState = NS::TransferPtr(MetalDevice->newRenderPipelineState(RenderPipelineDesc.get(), (MTL::PipelineOption)RenderOption, &Reflection, &Error));
-            if(Reflection)
-            {
-                Pipeline->RenderPipelineReflection = NS::RetainPtr(Reflection);
-            }
-		}
-		
-		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", *NSStringToFString(Error->description()));
+		FMetalPipelineResult PipelineResult = Device.GetCompiler()->CreateRenderPipeline(Config, (MTL::PipelineOption)RenderOption);
+		Pipeline->RenderPipelineState = PipelineResult.RenderPipeline;
+		Pipeline->RenderPipelineReflection = PipelineResult.RenderReflection;
+		Error = PipelineResult.Error;
+
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", Error ? *NSStringToFString(Error->description()) : TEXT("Unknown error"));
 		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Vertex shader: %ls", *NSStringToFString(VertexShader->GetSourceCode()));
 		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Pixel shader: %ls", PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
-		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Descriptor: %ls", *NSStringToFString(RenderPipelineDesc->description()));
 		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Vertex Descriptor: %ls", *NSStringToFString(VertexDecl->Layout.VertexDesc->description()));
 		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Masked Vertex Descriptor: %ls", *NSStringToFString(MaskedVertexDesc->description()));
-		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a render pipeline state object:\n\n %ls\n\n", *NSStringToFString(Error->localizedDescription()));
-		
+		UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a render pipeline state object:\n\n %ls\n\n", Error ? *NSStringToFString(Error->localizedDescription()) : TEXT("Unknown error"));
+
 		// We need to pass a failure up the chain, so we'll clean up here.
-		if(Pipeline->RenderPipelineState.get() == nullptr)
+		if (Pipeline->RenderPipelineState.get() == nullptr)
 		{
-            delete Pipeline;
+			delete Pipeline;
 			return nullptr;
 		}
-		
+
 #if METAL_DEBUG_OPTIONS
 		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
 		Pipeline->RenderDesc.reset();
 
 		Pipeline->VertexSource = VertexShader->GetSourceCode();
-        Pipeline->VertexSource->retain();
-        
-        Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nullptr;
-        if(Pipeline->FragmentSource)
-        {
-            Pipeline->FragmentSource->retain();
-        }
+		Pipeline->VertexSource->retain();
+
+		Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nullptr;
+		if (Pipeline->FragmentSource)
+		{
+			Pipeline->FragmentSource->retain();
+		}
 #endif
-		
 #if METAL_DEBUG_OPTIONS
-        if (GFrameCounter > 3)
-        {
-            UE_LOGF(LogMetal, Verbose, "Created a hitchy pipeline state for hash %llx %llx %llx", (uint64)Key.RenderPipelineHash.RasterBits, (uint64)(Key.RenderPipelineHash.TargetBits), (uint64)Key.VertexDescriptorHash.VertexDescHash);
-        }
+		if (GFrameCounter > 3)
+		{
+			UE_LOG(LogMetal, Verbose, TEXT("Created a hitchy pipeline state for hash %llx %llx %llx"), (uint64)Key.RenderPipelineHash.RasterBits, (uint64)(Key.RenderPipelineHash.TargetBits), (uint64)Key.VertexDescriptorHash.VertexDescHash);
+		}
 #endif
     }
-#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS // TODO: Merge Geometry Emulation/Mesh Shader paths
-    else if (vertexFunction && geometryFunction)
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+    // Geometry shader emulation path - uses mesh pipeline with vertex->object, geometry->mesh mapping
+    else if (VertexShader && GeometryShader)
 	{
-		NS::Error* Error;
-		MTL::Device* MetalDevice = Device.GetDevice();
-		
+		NS::Error* Error = nullptr;
+
 		uint32 const NumActiveTargets = Init.ComputeNumValidRenderTargets();
 		check(NumActiveTargets <= MaxSimultaneousRenderTargets);
-		
+
 		Pipeline = new FMetalShaderPipeline(Device);
 		METAL_DEBUG_OPTION(FMemory::Memzero(Pipeline->ResourceMask, sizeof(Pipeline->ResourceMask)));
-		
-		MTLMeshRenderPipelineDescriptorPtr MeshPipelineDesc = NS::TransferPtr(MTL::MeshRenderPipelineDescriptor::alloc()->init());
-		MeshPipelineDesc->setObjectFunction(vertexFunction.get());
-		MeshPipelineDesc->setMeshFunction(geometryFunction.get());
-		MeshPipelineDesc->setFragmentFunction(fragmentFunction.get());
-		
-		if (!ConfigureRenderPipelineDescriptor(Device, MeshPipelineDesc.get(), Key, Init))
-		{
-			delete Pipeline;
-			return nullptr;
-		}
-		
-		// Create and link stagein function.
+
+		// Stage-in linked shader refs (required by config)
+		TArray<FMetalShaderReference> ObjectLinkedShaders;
 		if (State->StageInFunctionBytecode.Num() > 0)
 		{
 			dispatch_data_t LibraryData = dispatch_data_create(State->StageInFunctionBytecode.GetData(), State->StageInFunctionBytecode.Num(), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-			MTLLibraryPtr StageInLib = NS::RetainPtr(MetalDevice->newLibrary(LibraryData, nullptr));
-			MTL::LinkedFunctions* StageInFunction = MTL::LinkedFunctions::alloc()->init();
-			
-			StageInFunction->setFunctions(NS::Array::array(
-				StageInLib->newFunction(NS::String::string("irconverter_stage_in_shader", NS::UTF8StringEncoding))
-			));
-			
-			MeshPipelineDesc->setObjectLinkedFunctions(StageInFunction);
+
+			FMetalCompilationResult LibResult = Device.GetCompiler()->CompileLibrary(LibraryData);
+			if (!LibResult.bSuccess)
+			{
+				UE_LOGF(LogMetal, Error, "Failed to compile stage-in library: %ls", LibResult.Error ? *NSStringToFString(LibResult.Error->description()) : TEXT("Unknown error"));
+				delete Pipeline;
+				return nullptr;
+			}
+
+			MTLLibraryPtr StageInLib = LibResult.Library;
+
+			FMetalShaderReference StageInRef;
+			StageInRef.Library = StageInLib;
+			StageInRef.FunctionName = TEXT("irconverter_stage_in_shader");
+			ObjectLinkedShaders.Add(StageInRef);
 		}
-		
+
+		bool bEnableValidation = false;
+		if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
+		{
+			bEnableValidation = true;
+		}
+
+		FMetalBlendState* BlendState = (FMetalBlendState*)Init.BlendState;
+		FMetalMeshRenderPipelineConfig Config = BuildMeshRenderPipelineConfig(
+			Device, PixelShader, Init, BlendState, ObjectLinkedShaders, nullptr, bEnableValidation);
+
+		// Set shader references for geometry emulation:
+		// Object shader = vertex shader's object function (for geometry emulation)
+		Config.ObjectShader.Library = VertexShader->GetLibrary();
+		Config.ObjectShader.FunctionName = NSStringToFString(VertexShader->GetObjectFunctionNameNS());
+		Config.ObjectShader.ConstantValues = NS::TransferPtr(
+			VertexShader->BuildFunctionConstantValues(Init.BoundShaderState.VertexShaderSpecializationConstants));
+
+		Config.MeshShader.Library = GeometryShader->GetLibrary();
+		Config.MeshShader.FunctionName = NSStringToFString(GeometryShader->GetFunctionNameNS());
+		Config.MeshShader.ConstantValues = NS::TransferPtr(
+			GeometryShader->BuildFunctionConstantValues(Init.BoundShaderState.GeometryShaderSpecializationConstants));
+
 #if ENABLE_METAL_GPUPROFILE
-		NS::String* MeshName = geometryFunction->name();
-		NS::String* AmplificationName = vertexFunction->name();
-		NS::String* FragmentName = fragmentFunction ? fragmentFunction->name() : NS::String::string();
-		
-		FString LabelName = FString::Printf(TEXT("%s+%s+%s"), *NSStringToFString(MeshName), *NSStringToFString(AmplificationName), *NSStringToFString(FragmentName));
-		MeshPipelineDesc->setLabel(FStringToNSString(LabelName));
+		FString LabelName = FString::Printf(TEXT("%s+%s+%s"),
+			*Config.MeshShader.FunctionName,
+			*Config.ObjectShader.FunctionName,
+			!Config.FragmentShader.FunctionName.IsEmpty() ? *Config.FragmentShader.FunctionName : TEXT(""));
+		Config.Label = FStringToNSString(LabelName);
 #endif
-		
+
 		NS::UInteger RenderOption = MTL::PipelineOptionNone;
-		MTL::RenderPipelineReflection* Reflection = nullptr;
         if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
         {
             RenderOption = MTL::PipelineOptionArgumentInfo | MTL::PipelineOptionBufferTypeInfo;
         }
 
-        {
-            NS::Error* RenderError = nullptr;
-#if 0
-            // Binary Archive does not support Mesh shaders...
-            RelatePipelineStateToCache(MeshPipelineDesc, &RenderOption);
-#endif
-            Pipeline->RenderPipelineState = NS::TransferPtr(MetalDevice->newRenderPipelineState(MeshPipelineDesc.get(), (MTL::PipelineOption)RenderOption, &Reflection, &RenderError));
-			
-            if (Reflection)
-            {
-                Pipeline->RenderPipelineReflection = NS::RetainPtr(Reflection);
-#if METAL_DEBUG_OPTIONS
-                Pipeline->MeshRenderDesc = MeshPipelineDesc;
-#endif
-            }
-            Error = RenderError;
-        }
-        
-        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", *NSStringToFString(Error->description()));
+        // Note: Binary Archive does not support Mesh shaders, so no RelatePipelineStateToCache call
+        FMetalPipelineResult PipelineResult = Device.GetCompiler()->CreateMeshRenderPipeline(Config, (MTL::PipelineOption)RenderOption);
+        Pipeline->RenderPipelineState = PipelineResult.RenderPipeline;
+        Pipeline->RenderPipelineReflection = PipelineResult.RenderReflection;
+        Error = PipelineResult.Error;
+
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", Error ? *NSStringToFString(Error->description()) : TEXT("Unknown error"));
         UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Mesh shader: %ls", *NSStringToFString(GeometryShader->GetSourceCode()));
         UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Object shader: %ls", *NSStringToFString(VertexShader->GetSourceCode()));
         UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Pixel shader: %ls", PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
-        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Descriptor: %ls", *NSStringToFString(MeshPipelineDesc->description()));
-        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a mesh render pipeline state object:\n\n %ls\n\n", *NSStringToFString(Error->localizedDescription()));
-        
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a mesh render pipeline state object:\n\n %ls\n\n", Error ? *NSStringToFString(Error->localizedDescription()) : TEXT("Unknown error"));
+
         // We need to pass a failure up the chain, so we'll clean up here.
 		if(Pipeline->RenderPipelineState.get() == nullptr)
 		{
 			delete Pipeline;
 			return nullptr;
 		}
-
 #if METAL_DEBUG_OPTIONS
-		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
-		Pipeline->MeshRenderDesc.reset();
-
-        Pipeline->MeshSource = MeshShader ? MeshShader->GetSourceCode() : GeometryShader->GetSourceCode();
-        Pipeline->ObjectSource = AmplificationShader ? AmplificationShader->GetSourceCode() : nil;
+        Pipeline->MeshSource = GeometryShader->GetSourceCode();
+        Pipeline->ObjectSource = VertexShader->GetSourceCode();
         Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nil;
 #endif
     }
 #endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-    else if (meshFunction)
+    // Native mesh shader pipeline path
+    else if (MeshShader)
     {
-        NS::Error* Error;
-        MTL::Device* MetalDevice = Device.GetDevice();
+        NS::Error* Error = nullptr;
 
         uint32 const NumActiveTargets = Init.ComputeNumValidRenderTargets();
         check(NumActiveTargets <= MaxSimultaneousRenderTargets);
-        
+
         Pipeline = new FMetalShaderPipeline(Device);
         METAL_DEBUG_OPTION(FMemory::Memzero(Pipeline->ResourceMask, sizeof(Pipeline->ResourceMask)));
 
-		MTLMeshRenderPipelineDescriptorPtr MeshPipelineDesc = NS::TransferPtr(MTL::MeshRenderPipelineDescriptor::alloc()->init());
-        MeshPipelineDesc->setObjectFunction(amplificationFunction.get());
-        MeshPipelineDesc->setMeshFunction(meshFunction.get());
-        MeshPipelineDesc->setFragmentFunction(fragmentFunction.get());
-        
-        if (!ConfigureRenderPipelineDescriptor(Device, MeshPipelineDesc.get(), Key, Init))
-        {
-			delete Pipeline;
-			return nullptr;
-        }
-        
+		bool bEnableValidation = false;
+		if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
+		{
+			bEnableValidation = true;
+		}
+
+		// Native mesh shaders don't use linked shaders (no stage-in function needed)
+		FMetalBlendState* BlendState = (FMetalBlendState*)Init.BlendState;
+		TArray<FMetalShaderReference> EmptyLinkedShaders;
+		FMetalMeshRenderPipelineConfig Config = BuildMeshRenderPipelineConfig(
+			Device, PixelShader, Init, BlendState, EmptyLinkedShaders, nullptr, bEnableValidation);
+
+		// Mesh shader (required)
+		Config.MeshShader.Library = MeshShader->GetLibrary();
+		Config.MeshShader.FunctionName = NSStringToFString(MeshShader->GetFunctionNameNS());
+		Config.MeshShader.ConstantValues = NS::TransferPtr(
+			MeshShader->BuildFunctionConstantValues(Init.BoundShaderState.MeshShaderSpecializationConstants));
+
+		if (AmplificationShader)
+		{
+			Config.ObjectShader.Library = AmplificationShader->GetLibrary();
+			Config.ObjectShader.FunctionName = NSStringToFString(AmplificationShader->GetFunctionNameNS());
+			Config.ObjectShader.ConstantValues = NS::TransferPtr(
+				AmplificationShader->BuildFunctionConstantValues(Init.BoundShaderState.AmplificationShaderSpecializationConstants));
+		}
+
 #if ENABLE_METAL_GPUPROFILE
-        NS::String* MeshName = meshFunction->name();
-		NS::String* AmplificationName = amplificationFunction ? amplificationFunction->name() : NS::String::string();
-		NS::String* FragmentName = fragmentFunction ? fragmentFunction->name() : NS::String::string();
-		
-		FString LabelName = FString::Printf(TEXT("%s+%s+%s"), *NSStringToFString(MeshName), *NSStringToFString(AmplificationName), *NSStringToFString(FragmentName));
-		MeshPipelineDesc->setLabel(FStringToNSString(LabelName));
+		FString LabelName = FString::Printf(TEXT("%s+%s+%s"),
+			*Config.MeshShader.FunctionName,
+			!Config.ObjectShader.FunctionName.IsEmpty() ? *Config.ObjectShader.FunctionName : TEXT(""),
+			!Config.FragmentShader.FunctionName.IsEmpty() ? *Config.FragmentShader.FunctionName : TEXT(""));
+		Config.Label = FStringToNSString(LabelName);
 #endif
-        
+
 		NS::UInteger RenderOption = MTL::PipelineOptionNone;
-		MTL::RenderPipelineReflection* Reflection = nullptr;
 		if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
 		{
 			RenderOption = MTL::PipelineOptionArgumentInfo | MTL::PipelineOptionBufferTypeInfo;
 		}
 
-        {
-            NS::Error* RenderError;
-#if 0
-            // Binary Archive does not support Mesh shaders...
-            RelatePipelineStateToCache(MeshPipelineDesc, &RenderOption);
-#endif
-            Pipeline->RenderPipelineState = NS::TransferPtr(MetalDevice->newRenderPipelineState(MeshPipelineDesc.get(),
-																(MTL::PipelineOption)RenderOption, &Reflection, &RenderError));
-            if (Reflection)
-            {
-                Pipeline->RenderPipelineReflection = NS::RetainPtr(Reflection);
-#if METAL_DEBUG_OPTIONS
-                Pipeline->MeshRenderDesc = MeshPipelineDesc;
-#endif
-            }
-            Error = RenderError;
-        }
-        
-        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", *NSStringToFString(Error->description()));
+        // Note: Binary Archive does not support Mesh shaders, so no RelatePipelineStateToCache call
+        FMetalPipelineResult PipelineResult = Device.GetCompiler()->CreateMeshRenderPipeline(Config, (MTL::PipelineOption)RenderOption);
+        Pipeline->RenderPipelineState = PipelineResult.RenderPipeline;
+        Pipeline->RenderPipelineReflection = PipelineResult.RenderReflection;
+        Error = PipelineResult.Error;
+
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a pipeline state object: %ls", Error ? *NSStringToFString(Error->description()) : TEXT("Unknown error"));
         UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Mesh shader: %ls", *NSStringToFString(MeshShader->GetSourceCode()));
         UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Object shader: %ls", AmplificationShader ? *NSStringToFString(AmplificationShader->GetSourceCode()) : TEXT("NULL"));
         UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Pixel shader: %ls", PixelShader ? *NSStringToFString(PixelShader->GetSourceCode()) : TEXT("NULL"));
-        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Descriptor: %ls", *NSStringToFString(MeshPipelineDesc->description()));
-        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a mesh render pipeline state object:\n\n %ls\n\n", *NSStringToFString(Error->localizedDescription()));
-        
+        UE_CLOGF((Pipeline->RenderPipelineState.get() == nullptr), LogMetal, Error, "Failed to generate a mesh render pipeline state object:\n\n %ls\n\n", Error ? *NSStringToFString(Error->localizedDescription()) : TEXT("Unknown error"));
+
         // We need to pass a failure up the chain, so we'll clean up here.
         if(Pipeline->RenderPipelineState.get() == nullptr)
         {
 			delete Pipeline;
-            return nil;
+            return nullptr;
         }
 
 #if METAL_DEBUG_OPTIONS

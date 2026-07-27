@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalBuffer.h: Metal RHI buffer and pooled/heap allocation definitions.
+=============================================================================*/
 
 #pragma once
 
@@ -8,7 +11,7 @@
 #include "Containers/LockFreeList.h"
 #include "ResourcePool.h"
 
-class FMetalCommandQueue;
+class FMetalCommandQueueBase;
 class FMetalDevice;
 class FMetalBuffer;
 typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
@@ -86,38 +89,6 @@ private:
 	MTLHeapPtr ParentHeap;
 	TArray<NS::Range> FreeRanges;
     TArray<Allocation> AllocRanges;
-};
-
-class FMetalSubBufferLinear : public IMetalBufferAllocator
-{
-public:
-	FMetalSubBufferLinear(FMetalDevice& MetalDevice, NS::UInteger Size, NS::UInteger Alignment, MTL::ResourceOptions, FCriticalSection& PoolMutex);
-	~FMetalSubBufferLinear();
-	
-	NS::String*         GetLabel() const;
-	MTL::Device*        GetDevice() const;
-	MTL::StorageMode    GetStorageMode() const;
-	MTL::CPUCacheMode   GetCpuCacheMode() const;
-	NS::UInteger        GetSize() const;
-	NS::UInteger        GetUsedSize() const;
-	bool	            CanAllocateSize(NS::UInteger Size) const;
-
-	void SetLabel(const NS::String* label);
-	
-	FMetalBufferPtr NewBuffer(NS::UInteger length);
-	MTL::PurgeableState SetPurgeableState(MTL::PurgeableState state);
-	void FreeRange(NS::Range const& Range);
-	
-	virtual void ReleaseBuffer(FMetalBuffer* Buffer) override;
-	
-private:
-	FMetalDevice& 		Device;
-	FCriticalSection& 	PoolMutex;
-	NS::UInteger 		MinAlign;
-	NS::UInteger 		WriteHead;
-	NS::UInteger 		UsedSize;
-	NS::UInteger 		FreedSize;
-	MTL::Buffer* 		ParentBuffer;
 };
 
 class FMetalSubBufferMagazine : public IMetalBufferAllocator
@@ -225,7 +196,7 @@ class FMetalBufferPoolPolicyData
 {
 	enum BucketSizes
 	{
-		// These sizes are required for ring-buffers and esp. Managed Memory which is a Mac-only feature
+		// These sizes are required for ring-buffers
 		BucketSize256,
 		BucketSize512,
 		BucketSize1k,
@@ -460,7 +431,7 @@ public:
 	FMetalResourceHeap(FMetalDevice& MetalDevice);
 	~FMetalResourceHeap();
 	
-	void Init(FMetalCommandQueue& Queue);
+	void Init(FMetalCommandQueueBase& Queue);
 	
 	FMetalBufferPtr CreateBuffer(uint32 Size, uint32 Alignment, EBufferUsageFlags Flags, MTL::ResourceOptions Options, bool bForceUnique = false);
 	MTLTexturePtr CreateTexture(MTL::TextureDescriptor* Desc, FMetalSurface* Surface);
@@ -474,7 +445,7 @@ public:
 #endif
 	
 	void Compact(bool const bForce);
-	
+
 private:
 	uint32 GetMagazineIndex(uint32 Size);
 	uint32 GetHeapIndex(uint32 Size);
@@ -489,9 +460,9 @@ private:
 	static uint32 HeapAllocSizes[NumHeapSizes];
 	static uint32 HeapTextureHeapSizes[NumTextureHeapSizes];
 
-	FMetalDevice& 		Device;
-	FCriticalSection 	Mutex;
-	FMetalCommandQueue* Queue;
+	FMetalDevice& 			Device;
+	FCriticalSection 		Mutex;
+	FMetalCommandQueueBase* Queue;
 	
 	/** Small allocations (<= 4KB) are made from magazine allocators that use sub-ranges of a buffer */
     TArray<FMetalSubBufferMagazine*> SmallBuffers[NumUsageTypes][NumAllocTypes][NumMagazineSizes];
@@ -502,10 +473,6 @@ private:
 	
 	/** Larger buffers (up-to 32MB) that are subject to bucketing & pooling rather than sub-allocation */
 	FMetalBufferPool Buffers[NumAllocTypes];
-#if PLATFORM_MAC // All managed buffers are bucketed & pooled rather than sub-allocated to avoid memory consistency complexities
-	FMetalBufferPool ManagedBuffers;
-	TArray<FMetalSubBufferLinear*> ManagedSubHeaps;
-#endif
 	/** Anything else is just allocated directly from the device! */
 	
 	/** We can reuse texture allocations as well, to minimize their performance impact */
@@ -527,10 +494,13 @@ private:
 	
 	TMap<MTL::ResourceOptions, TDoubleLinkedList<MemoryBlock>*> FreeLists;
 	TMap<MTL::ResourceOptions, TDoubleLinkedList<MemoryBlock>*> UsedLists;
-	
+
+	/** Per-Options upper bound on the largest free block, used to skip the first-fit scan when nothing can fit.
+	 *  Grown on insert; lazily refreshed to the exact max after any full (miss) scan. Guarded by FreeListCS. */
+	TMap<MTL::ResourceOptions, uint64> FreeListMaxBlockSizeHint;
+
 	FCriticalSection                FreeListCS;
 	
-	// TODO: AAPL: Figure out how to guarantee index uniqueness without using a set (as iterators cant be hashed)
 	FCriticalSection             InUseResourcesCS;
 	TArray<FMetalListIterator>   InUseResources;
 	TQueue<uint32>               InUseResourcesFreeList;
@@ -539,5 +509,6 @@ private:
 	FMetalListIterator MergeBlocks(TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>& List, FMetalListIterator BlockItA, FMetalListIterator BlockItB);
 	void FreeBlock(const uint32 ResourceAllocationHandle);
 	FMetalListIterator FindOrAllocateBlock(uint32 Size, uint32 Alignment, MTL::ResourceOptions Options);
+
 	FMetalListIterator SplitBlock(TDoubleLinkedList<FMetalResourceHeap::MemoryBlock>& List, FMetalListIterator BlockIt, const uint64 Offset, const uint32 Size);
 };

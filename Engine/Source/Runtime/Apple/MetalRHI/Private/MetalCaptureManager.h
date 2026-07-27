@@ -1,15 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalCaptureManager.h: Metal RHI GPU frame capture manager definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHIPrivate.h"
 
-class FMetalCommandQueue;
+class FMetalCommandQueueBase;
 
 class FMetalCaptureManager
 {
 public:
-	FMetalCaptureManager(MTL::Device* Device, FMetalCommandQueue& Queue);
+	FMetalCaptureManager(MTL::Device* Device, FMetalCommandQueueBase& Queue);
 	~FMetalCaptureManager();
 	
 	// Called by the MetalRHI code to trigger the provided capture scopes visible in Xcode.
@@ -22,7 +26,7 @@ public:
 	
 private:
 	MTL::Device* Device;
-	FMetalCommandQueue& Queue;
+	FMetalCommandQueueBase& Queue;
 	bool bSupportsCaptureManager;
 	
 private:

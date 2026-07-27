@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalStateCache.cpp: Metal RHI state cache implementation.
+=============================================================================*/
+
 #include "MetalStateCache.h"
 
 #include "MetalRHIPrivate.h"
@@ -8,7 +12,8 @@
 #include "MetalGraphicsPipelineState.h"
 #include "MetalProfiler.h"
 #include "MetalCommandBuffer.h"
-#include "MetalCommandEncoder.h"
+#include "Metal3CommandEncoder.h"
+#include "Metal4CommandEncoder.h"
 #include "MetalVertexDeclaration.h"
 #include "MetalBindlessDescriptors.h"
 #include "RHIShaderParametersShared.h"
@@ -124,14 +129,12 @@ FMetalStateCache::FMetalStateCache(FMetalDevice& MetalDevice)
 , VisibilityResults(nullptr)
 , VisibilityMode(MTL::VisibilityResultModeDisabled)
 , VisibilityOffset(0)
-, VisibilityWritten(0)
 , DepthStencilState(nullptr)
 , RasterizerState(nullptr)
 , StencilRef(0)
 , BlendFactor(FLinearColor::Transparent)
 , FrameBufferSize(CGSizeMake(0.0, 0.0))
 , RenderTargetArraySize(1)
-, RenderPassDesc(nullptr)
 , RasterBits(0)
 , PipelineBits(0)
 , bIsRenderTargetActive(false)
@@ -174,8 +177,8 @@ FMetalStateCache::FMetalStateCache(FMetalDevice& MetalDevice)
 
 FMetalStateCache::~FMetalStateCache()
 {
-	RenderPassDesc = nullptr;
-	
+	RenderPassDesc.Reset();
+
 	InternalResetStageBindings();
 	
 	VisibilityResults = nullptr;
@@ -250,7 +253,6 @@ void FMetalStateCache::Reset()
 	VisibilityResults = nullptr;
 	VisibilityMode = MTL::VisibilityResultModeDisabled;
 	VisibilityOffset = 0;
-	VisibilityWritten = 0;
 	
 	DepthStencilState.SafeRelease();
 	RasterizerState.SafeRelease();
@@ -260,12 +262,12 @@ void FMetalStateCache::Reset()
 	DepthStencilSurface.SafeRelease();
 	StencilRef = 0;
 	
-	if(RenderPassDesc)
+	if(RenderPassDesc.IsValid())
 	{
-		FMetalRenderPassDescriptorPool::Get().ReleaseDescriptor(RenderPassDesc);
+		GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(RenderPassDesc);
 	}
-	
-	RenderPassDesc = nullptr;
+
+	RenderPassDesc.Reset();
 	
 	for (uint32 i = 0; i < MaxSimultaneousRenderTargets; i++)
 	{
@@ -463,24 +465,23 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 		// back this up for next frame
 		RenderPassInfo = InRenderTargets;
 		
-		if(RenderPassDesc)
+		if(RenderPassDesc.IsValid())
 		{
-			FMetalRenderPassDescriptorPool::Get().ReleaseDescriptor(RenderPassDesc);
+			GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(RenderPassDesc);
 		}
 		
 		// at this point, we need to fully set up an encoder/command buffer, so make a new one (autoreleased)
-		MTL::RenderPassDescriptor* RenderPass = FMetalRenderPassDescriptorPool::Get().CreateDescriptor();
-	
+		FMetalRenderPassDesc RenderPass = GetUnifiedRenderPassDescriptorPool().CreateDescriptor(Device.IsMetal4Device());
+
 		// if we need to do queries, write to the supplied query buffer
 		{
 			VisibilityResults = QueryBuffer;
-			RenderPass->setVisibilityResultBuffer(QueryBuffer ? QueryBuffer->Buffer->GetMTLBuffer() : nullptr);
+			RenderPass.SetVisibilityResultBuffer(QueryBuffer ? QueryBuffer->Buffer->GetMTLBuffer() : nullptr);
 		}
 		
 		if (QueryBuffer != VisibilityResults)
 		{
 			VisibilityOffset = 0;
-			VisibilityWritten = 0;
 		}
 	
 		// default to non-msaa
@@ -498,7 +499,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 		bool bFramebufferSizeSet = false;
 		FrameBufferSize = CGSizeMake(0.f, 0.f);
 
-        MTL::RenderPassColorAttachmentDescriptorArray* Attachments = RenderPass->colorAttachments();
+        MTL::RenderPassColorAttachmentDescriptorArray* Attachments = RenderPass.GetColorAttachments();
 		
 		uint32 NumColorRenderTargets = RenderPassInfo.GetNumColorRenderTargets();
 		
@@ -508,14 +509,14 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			uint32_t RTWidth = FMath::Max(RenderPassInfo.ResolveRect.X2, GetViewport(0).width);
 			uint32_t RTHeight = FMath::Max(RenderPassInfo.ResolveRect.Y2, GetViewport(0).height);
 			
-			RenderPass->setRenderTargetWidth(RTWidth);
-			RenderPass->setRenderTargetHeight(RTHeight);
-			RenderPass->setDefaultRasterSampleCount(1);
+			RenderPass.SetRenderTargetWidth(RTWidth);
+			RenderPass.SetRenderTargetHeight(RTHeight);
+			RenderPass.SetDefaultRasterSampleCount(1);
 		}
 		else
 		{
-			RenderPass->setRenderTargetWidth(0);
-			RenderPass->setRenderTargetHeight(0);
+			RenderPass.SetRenderTargetWidth(0);
+			RenderPass.SetRenderTargetHeight(0);
 		}
 		
 		for (uint32 RenderTargetIndex = 0; RenderTargetIndex < MaxSimultaneousRenderTargets; RenderTargetIndex++)
@@ -696,7 +697,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			{
 				METAL_FATAL_ASSERT(ArrayTargets == BoundTargets, TEXT("All color render targets must be layered when performing multi-layered rendering under Metal (%d != %d)."), ArrayTargets, BoundTargets);
 					RenderTargetArraySize = ArrayRenderLayers;
-					RenderPass->setRenderTargetArrayLength(ArrayRenderLayers);
+					RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
 			}
 #endif
 		}
@@ -727,7 +728,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				METAL_FATAL_ASSERT(Device.SupportsFeature(EMetalFeaturesLayeredRendering), TEXT("Layered rendering is unsupported on this device (%d)."), ArrayRenderLayers);
 #if PLATFORM_MAC
 					RenderTargetArraySize = ArrayRenderLayers;
-					RenderPass->setRenderTargetArrayLength(ArrayRenderLayers);
+					RenderPass.SetRenderTargetArrayLength(ArrayRenderLayers);
 #endif
 			}
 			
@@ -748,7 +749,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			MTL::Texture* DepthTexture = nullptr;
 			MTL::Texture* StencilTexture = nullptr;
 			
-            const bool bSupportSeparateMSAAResolve = FMetalCommandQueue::SupportsSeparateMSAAAndResolveTarget();
+            const bool bSupportSeparateMSAAResolve = FMetalCommandQueueBase::SupportsSeparateMSAAAndResolveTarget();
 			uint32 DepthSampleCount = (Surface.MSAATexture ? Surface.MSAATexture->sampleCount() : Surface.Texture->sampleCount());
             bool bDepthStencilSampleCountMismatchFixup = false;
             DepthTexture = Surface.MSAATexture ? Surface.MSAATexture.get() : Surface.Texture.get();
@@ -870,7 +871,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				bHasValidRenderTarget = true;
 				
 				// and assign it
-				RenderPass->setDepthAttachment(DepthAttachment);
+				RenderPass.SetDepthAttachment(DepthAttachment);
                 DepthAttachment->release();
 			}
 			
@@ -931,7 +932,7 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 				bHasValidRenderTarget = true;
 				
 				// and assign it
-				RenderPass->setStencilAttachment(StencilAttachment);
+				RenderPass.SetStencilAttachment(StencilAttachment);
                 
                 StencilAttachment->release();
 			}
@@ -1318,7 +1319,7 @@ bool FMetalStateCache::NeedsToSetRenderTarget(const FRHIRenderPassInfo& InRender
             MTL::StoreAction NewStencilStore = StencilStore;
 			if (GetStoreAction(GetDepthActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) > GetStoreAction(GetDepthActions(RenderPassInfo.DepthStencilRenderTarget.Action)))
 			{
-				if (RenderPassDesc->depthAttachment()->texture())
+				if (RenderPassDesc.GetDepthAttachment()->texture())
 				{
 					FMetalSurface& Surface = *GetMetalSurfaceFromRHITexture(RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget);
 					
@@ -1345,11 +1346,11 @@ bool FMetalStateCache::NeedsToSetRenderTarget(const FRHIRenderPassInfo& InRender
 			
 			if (GetStoreAction(GetStencilActions(InRenderPassInfo.DepthStencilRenderTarget.Action)) > GetStoreAction(GetStencilActions(RenderPassInfo.DepthStencilRenderTarget.Action)))
 			{
-				if (RenderPassDesc->stencilAttachment()->texture())
+				if (RenderPassDesc.GetStencilAttachment()->texture())
 				{
 					NewStencilStore = GetMetalRTStoreAction(Device, GetStoreAction(GetStencilActions(RenderPassInfo.DepthStencilRenderTarget.Action)));
 #if PLATFORM_IOS
-					if (RenderPassDesc->stencilAttachment()->texture()->storageMode() == MTL::StorageModeMemoryless)
+					if (RenderPassDesc.GetStencilAttachment()->texture()->storageMode() == MTL::StorageModeMemoryless)
 					{
 						NewStencilStore = GetMetalRTStoreAction(Device, ERenderTargetStoreAction::ENoAction);
 					}
@@ -1879,8 +1880,8 @@ FMetalBufferPtr FMetalStateCache::IRSideUploadToBuffer(void const* Content, uint
 	return Buffer;
 }
 
-template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
-void FMetalStateCache::FlushUsedResources(FMetalCommandEncoder* Encoder)
+template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType, typename TEnc>
+void FMetalStateCache::FlushUsedResources(TEnc* Encoder)
 {
 	MTL::RenderStages RenderStage = (MTL::RenderStages)0;
 	switch (FunctionType)
@@ -1922,8 +1923,8 @@ void FMetalStateCache::FlushUsedResources(FMetalCommandEncoder* Encoder)
 	RWResourcesByStage[Frequency].Reset();
 }
 
-template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
-void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder)
+template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType, typename TEnc>
+void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, TEnc* Encoder)
 { 	
 	FlushUsedResources<Frequency, FunctionType>(Encoder);
 	
@@ -1949,23 +1950,34 @@ void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommand
     Encoder->SetShaderBytes(FunctionType, (const uint8*)CBVTable[Frequency], sizeof(uint64) * (Shader->Bindings.RSNumCBVs+1), kIRArgumentBufferBindPoint);
 }
 
-void FMetalStateCache::IRMapVertexBuffers(MTL::RenderCommandEncoder* Encoder, bool bBindForMeshShaders)
+template<typename TEnc>
+void FMetalStateCache::IRMapVertexBuffers(TEnc* CommandEncoder, bool bBindForMeshShaders)
 {
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     if (bBindForMeshShaders)
     {
+		MTL::RenderCommandEncoder* Encoder = CommandEncoder->GetRenderCommandEncoder();
         Encoder->setMeshBytes(VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
         Encoder->setObjectBytes(VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
     }
     else
 #endif
     {
-        Encoder->setVertexBytes(VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
+		if(Device.IsMetal4Device())
+		{
+			CommandEncoder->SetShaderBytes(MTL::FunctionType::FunctionTypeVertex, (const uint8*)VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
+		}
+		else
+		{
+			MTL::RenderCommandEncoder* Encoder = CommandEncoder->GetRenderCommandEncoder();
+			Encoder->setVertexBytes(VertexBufferVAs, sizeof(VertexBufferVAs), kIRVertexBufferBindPoint);
+		}
     }
 }
 #endif
 
-void FMetalStateCache::CommitRenderResources(FMetalCommandEncoder* Raster)
+template<typename TEnc>
+void FMetalStateCache::CommitRenderResources(TEnc* Raster)
 {
 	check(IsValidRef(GraphicsPSO));
     
@@ -2036,9 +2048,11 @@ void FMetalStateCache::CommitRenderResources(FMetalCommandEncoder* Raster)
     }
 }
 
-void FMetalStateCache::CommitComputeResources(FMetalCommandEncoder* Compute)
+template<typename TEnc>
+void FMetalStateCache::CommitComputeResources(TEnc* Compute)
 {
 	check(IsValidRef(ComputeShader));
+
 	SetResourcesFromTables(ComputeShader, CrossCompiler::SHADER_STAGE_COMPUTE);
 	
 	if(!OverriddenDescriptorHeap)
@@ -2054,7 +2068,7 @@ void FMetalStateCache::CommitComputeResources(FMetalCommandEncoder* Compute)
 #endif
 }
 
-void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQueryBufferRef QueryBuffer, MTL::RenderPassDescriptor* InDesc, bool bInIsParallelContext)
+void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQueryBufferRef QueryBuffer, FMetalRenderPassDesc InDesc, bool bInIsParallelContext)
 {
 	bIsParallelContext = bInIsParallelContext;
 	
@@ -2109,10 +2123,10 @@ void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQ
 		RenderTargetView.Action = MakeRenderTargetActions(LoadAction, StoreAction);
 	}
 	
-	check(!bIsParallelContext || InDesc);
-	
+	check(!bIsParallelContext || InDesc.IsValid());
+
 	InvalidateRenderTargets();
-	if(InDesc)
+	if(InDesc.IsValid())
 	{
 		RenderPassDesc = InDesc;
 	}
@@ -2124,10 +2138,9 @@ void FMetalStateCache::StartRenderPass(const FRHIRenderPassInfo& InInfo, FMetalQ
 
 void FMetalStateCache::EndRenderPass()
 {
-	// If we are running 
 	if(bIsParallelContext)
 	{
-		RenderPassDesc = nullptr;
+		RenderPassDesc.Reset();
 		bIsParallelContext = false;
 	}
 }
@@ -2149,13 +2162,14 @@ void FMetalStateCache::SetShaderBufferDirty(EMetalShaderStages const Frequency, 
 	ShaderBuffers[Frequency].Bound |= (1 << Index);
 }
 
-void FMetalStateCache::SetRenderStoreActions(FMetalCommandEncoder& CommandEncoder, bool const bConditionalSwitch)
+template<typename TEnc>
+void FMetalStateCache::SetRenderStoreActions(TEnc* CommandEncoder, bool const bConditionalSwitch)
 {
-	check(CommandEncoder.IsRenderCommandEncoderActive() || CommandEncoder.IsParallelRenderCommandEncoderActive())
+	check(CommandEncoder->IsRenderCommandEncoderActive() || CommandEncoder->IsParallelRenderCommandEncoderActive())
 	{
 		if (bConditionalSwitch)
 		{
-			MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc->colorAttachments();
+			MTL::RenderPassColorAttachmentDescriptorArray* ColorAttachments = RenderPassDesc.GetColorAttachments();
 			for (int32 RenderTargetIndex = 0; RenderTargetIndex < RenderPassInfo.GetNumColorRenderTargets(); RenderTargetIndex++)
 			{
 				FRHIRenderPassInfo::FColorEntry& RenderTargetView = RenderPassInfo.ColorRenderTargets[RenderTargetIndex];
@@ -2168,29 +2182,17 @@ void FMetalStateCache::SetRenderStoreActions(FMetalCommandEncoder& CommandEncode
 			
 			if (RenderPassInfo.DepthStencilRenderTarget.DepthStencilTarget)
 			{
-				const bool bMultiSampled = RenderPassDesc->depthAttachment()->texture() && (RenderPassDesc->depthAttachment()->texture()->sampleCount() > 1);
+				const bool bMultiSampled = RenderPassDesc.GetDepthAttachment()->texture() && (RenderPassDesc.GetDepthAttachment()->texture()->sampleCount() > 1);
 				DepthStore = GetConditionalMetalRTStoreAction(Device, bMultiSampled);
 				StencilStore = GetConditionalMetalRTStoreAction(Device, false);
 			}
 		}
-		CommandEncoder.SetRenderPassStoreActions(ColorStore, DepthStore, StencilStore);
+		CommandEncoder->SetRenderPassStoreActions(ColorStore, DepthStore, StencilStore);
 	}
 }
 
-void FMetalStateCache::FlushVisibilityResults(FMetalCommandEncoder& CommandEncoder)
-{
-#if PLATFORM_MAC
-	if(VisibilityResults && VisibilityResults->Buffer && VisibilityResults->Buffer->GetMTLBuffer()->storageMode() == MTL::StorageModeManaged && VisibilityWritten && CommandEncoder.IsRenderCommandEncoderActive())
-	{
-		MTL::BlitCommandEncoder* Encoder = CommandEncoder.GetBlitCommandEncoder();
-
-        Encoder->synchronizeResource(VisibilityResults->Buffer->GetMTLBuffer());
-		VisibilityWritten = 0;
-	}
-#endif
-}
-
-void FMetalStateCache::SetRenderState(FMetalCommandEncoder& CommandEncoder)
+template<typename TEnc>
+void FMetalStateCache::SetRenderState(TEnc* CommandEncoder)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalSetRenderStateTime);
 	
@@ -2198,63 +2200,59 @@ void FMetalStateCache::SetRenderState(FMetalCommandEncoder& CommandEncoder)
 	{
 		if (RasterBits & EMetalRenderFlagViewport)
 		{
-			CommandEncoder.SetViewport(Viewport, ActiveViewports);
+			CommandEncoder->SetViewport(Viewport, ActiveViewports);
 		}
 		if (RasterBits & EMetalRenderFlagFrontFacingWinding)
 		{
-			CommandEncoder.SetFrontFacingWinding(MTL::WindingCounterClockwise);
+			CommandEncoder->SetFrontFacingWinding(MTL::WindingCounterClockwise);
 		}
 		if (RasterBits & EMetalRenderFlagCullMode)
 		{
 			check(IsValidRef(RasterizerState));
-			CommandEncoder.SetCullMode(TranslateCullMode(RasterizerState->State.CullMode));
+			CommandEncoder->SetCullMode(TranslateCullMode(RasterizerState->State.CullMode));
 		}
 		if (RasterBits & EMetalRenderFlagDepthBias)
 		{
 			check(IsValidRef(RasterizerState));
-			CommandEncoder.SetDepthBias(RasterizerState->State.DepthBias, RasterizerState->State.SlopeScaleDepthBias, FLT_MAX);
+			CommandEncoder->SetDepthBias(RasterizerState->State.DepthBias, RasterizerState->State.SlopeScaleDepthBias, FLT_MAX);
 		}
 		if ((RasterBits & EMetalRenderFlagScissorRect))
 		{
-			CommandEncoder.SetScissorRect(Scissor, ActiveScissors);
+			CommandEncoder->SetScissorRect(Scissor, ActiveScissors);
 		}
 		if (RasterBits & EMetalRenderFlagTriangleFillMode)
 		{
 			check(IsValidRef(RasterizerState));
-			CommandEncoder.SetTriangleFillMode(TranslateFillMode(RasterizerState->State.FillMode));
+			CommandEncoder->SetTriangleFillMode(TranslateFillMode(RasterizerState->State.FillMode));
 		}
 		if (RasterBits & EMetalRenderFlagBlendColor)
 		{
-			CommandEncoder.SetBlendColor(BlendFactor.R, BlendFactor.G, BlendFactor.B, BlendFactor.A);
+			CommandEncoder->SetBlendColor(BlendFactor.R, BlendFactor.G, BlendFactor.B, BlendFactor.A);
 		}
 		if (RasterBits & EMetalRenderFlagDepthStencilState)
 		{
 			check(IsValidRef(DepthStencilState));
             
-            if (DepthStencilState && RenderPassDesc && Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
+            if (DepthStencilState && RenderPassDesc.IsValid() && Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
             {
-                METAL_FATAL_ASSERT(DepthStencilState->bIsDepthWriteEnabled == false || (RenderPassDesc->depthAttachment() && RenderPassDesc->depthAttachment()->texture()) , TEXT("Attempting to set a depth-stencil state that writes depth but no depth texture is configured!\nState: %s\nRender Pass: %s"), *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc->description()));
-                METAL_FATAL_ASSERT(DepthStencilState->bIsStencilWriteEnabled == false || (RenderPassDesc->stencilAttachment() && RenderPassDesc->stencilAttachment()->texture()), TEXT("Attempting to set a depth-stencil state that writes stencil but no stencil texture is configured!\nState: %s\nRender Pass: %s"), *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc->description()));
+                METAL_FATAL_ASSERT(DepthStencilState->bIsDepthWriteEnabled == false || (RenderPassDesc.GetDepthAttachment() && RenderPassDesc.GetDepthAttachment()->texture()) , TEXT("Attempting to set a depth-stencil state that writes depth but no depth texture is configured!\nState: %s\nRender Pass: %s"), *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc.GetDescription()));
+                METAL_FATAL_ASSERT(DepthStencilState->bIsStencilWriteEnabled == false || (RenderPassDesc.GetStencilAttachment() && RenderPassDesc.GetStencilAttachment()->texture()), TEXT("Attempting to set a depth-stencil state that writes stencil but no stencil texture is configured!\nState: %s\nRender Pass: %s"), *NSStringToFString(DepthStencilState->State->description()), *NSStringToFString(RenderPassDesc.GetDescription()));
             }
             
-			CommandEncoder.SetDepthStencilState(DepthStencilState ? DepthStencilState->State : nullptr);
+			CommandEncoder->SetDepthStencilState(DepthStencilState ? DepthStencilState->State : nullptr);
 		}
 		if (RasterBits & EMetalRenderFlagStencilReferenceValue)
 		{
-			CommandEncoder.SetStencilReferenceValue(StencilRef);
+			CommandEncoder->SetStencilReferenceValue(StencilRef);
 		}
 		if (RasterBits & EMetalRenderFlagVisibilityResultMode)
 		{
-			CommandEncoder.SetVisibilityResultMode(VisibilityMode, VisibilityOffset);
-			if (VisibilityMode != MTL::VisibilityResultModeDisabled)
-			{
-            	VisibilityWritten = VisibilityOffset + FMetalQueryBufferPool::EQueryResultMaxSize;
-			}
+			CommandEncoder->SetVisibilityResultMode(VisibilityMode, VisibilityOffset);
 		}
 		if (RasterBits & EMetalRenderFlagDepthClipMode)
 		{
 			check(IsValidRef(RasterizerState));
-			CommandEncoder.SetDepthClipMode(TranslateDepthClipMode(RasterizerState->State.DepthClipMode));
+			CommandEncoder->SetDepthClipMode(TranslateDepthClipMode(RasterizerState->State.DepthClipMode));
 		}
 		RasterBits = 0;
 	}
@@ -2471,7 +2469,8 @@ void FMetalStateCache::Validate()
 #endif
 }
 
-void FMetalStateCache::SetRenderPipelineState(FMetalCommandEncoder& CommandEncoder)
+template<typename TEnc>
+void FMetalStateCache::SetRenderPipelineState(TEnc* CommandEncoder)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MetalSetRenderPipelineStateTime);
 	
@@ -2480,7 +2479,7 @@ void FMetalStateCache::SetRenderPipelineState(FMetalCommandEncoder& CommandEncod
     	FMetalShaderPipeline* Pipeline = GetPipelineState();
 
 		check(Pipeline);
-        CommandEncoder.SetRenderPipelineState(Pipeline);
+        CommandEncoder->SetRenderPipelineState(Pipeline);
         
 #if METAL_USE_METAL_SHADER_CONVERTER
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
@@ -2619,7 +2618,8 @@ void FMetalStateCache::SetRenderPipelineState(FMetalCommandEncoder& CommandEncod
 #endif // METAL_DEBUG_OPTIONS
 }
 
-void FMetalStateCache::SetComputePipelineState(FMetalCommandEncoder& CommandEncoder)
+template<typename TEnc>
+void FMetalStateCache::SetComputePipelineState(TEnc* CommandEncoder)
 {
 	FMetalShaderPipelinePtr Pipeline;
 
@@ -2629,7 +2629,7 @@ void FMetalStateCache::SetComputePipelineState(FMetalCommandEncoder& CommandEnco
 		{
 			Pipeline = ComputeShader->GetPipeline(ComputeSpecConstants);
 			check(Pipeline);
-			CommandEncoder.SetComputePipelineState(Pipeline);
+			CommandEncoder->SetComputePipelineState(Pipeline);
 			
 			PipelineBits &= EMetalPipelineFlagRasterMask;
 			PreviousComputeShader = ComputeShader;
@@ -2693,7 +2693,8 @@ void FMetalStateCache::SetComputePipelineState(FMetalCommandEncoder& CommandEnco
 	}
 }
 
-void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, FMetalCommandEncoder& CommandEncoder)
+template<typename TEnc>
+void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, TEnc* CommandEncoder)
 {
 	FMetalBufferBindings& BufferBindings = ShaderBuffers[Frequency];
 	while(BufferBindings.Bound)
@@ -2706,16 +2707,16 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 			FMetalBufferBinding& Binding = BufferBindings.Buffers[Index];
 			if (Binding.Buffer)
 			{
-				CommandEncoder.SetShaderBuffer(Type, Binding.Buffer, Binding.Offset, Binding.Length, Index, Binding.Usage, BufferBindings.Formats[Index], Binding.ElementRowPitch, Binding.ReferencedResources);
+				CommandEncoder->SetShaderBuffer(Type, Binding.Buffer, Binding.Offset, Binding.Length, Index, Binding.Usage, BufferBindings.Formats[Index], Binding.ElementRowPitch, Binding.ReferencedResources);
 			}
 			else if (Binding.Bytes)
 			{
-				CommandEncoder.SetShaderData(Type, Binding.Bytes, Binding.Offset, Index, BufferBindings.Formats[Index], Binding.ElementRowPitch);
+				CommandEncoder->SetShaderData(Type, Binding.Bytes, Binding.Offset, Index, BufferBindings.Formats[Index], Binding.ElementRowPitch);
 			}
 #if METAL_RHI_RAYTRACING
 			else if (Binding.AccelerationStructure)
 			{
-				CommandEncoder.SetShaderAccelerationStructure(Type, Binding.AccelerationStructure->GetAccelerationStructure(), Index);
+				CommandEncoder->SetShaderAccelerationStructure(Type, Binding.AccelerationStructure->GetAccelerationStructure(), Index);
 			}
 #endif // METAL_RHI_RAYTRACING
 		}
@@ -2731,7 +2732,7 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 		
 		if (Index < ML_MaxTextures && TextureBindings.Textures[Index])
 		{
-			CommandEncoder.SetShaderTexture(Type, TextureBindings.Textures[Index], Index, TextureBindings.Usage[Index]);
+			CommandEncoder->SetShaderTexture(Type, TextureBindings.Textures[Index], Index, TextureBindings.Usage[Index]);
 		}
 	}
 	
@@ -2744,7 +2745,7 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 		
 		if (Index < ML_MaxTextures && TextureBindings.Textures[Index])
 		{
-			CommandEncoder.SetShaderTexture(Type, TextureBindings.Textures[Index], Index, TextureBindings.Usage[Index]);
+			CommandEncoder->SetShaderTexture(Type, TextureBindings.Textures[Index], Index, TextureBindings.Usage[Index]);
 		}
 	}
 	
@@ -2758,7 +2759,7 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 		
 		if (Index < ML_MaxTextures && TextureBindings.Textures[Index])
 		{
-			CommandEncoder.SetShaderTexture(Type, TextureBindings.Textures[Index], Index, TextureBindings.Usage[Index]);
+			CommandEncoder->SetShaderTexture(Type, TextureBindings.Textures[Index], Index, TextureBindings.Usage[Index]);
 		}
 	}
 #endif
@@ -2771,17 +2772,38 @@ void FMetalStateCache::CommitResourceTable(EMetalShaderStages const Frequency, M
 		
 		if (Index < ML_MaxSamplers && SamplerBindings.Samplers[Index])
 		{
-			CommandEncoder.SetShaderSamplerState(Type, SamplerBindings.Samplers[Index], Index);
+			CommandEncoder->SetShaderSamplerState(Type, SamplerBindings.Samplers[Index], Index);
 		}
 	}
 }
 
-void FMetalStateCache::ReleaseDescriptor(MTL::RenderPassDescriptor* Desc)
+void FMetalStateCache::ReleaseDescriptor(FMetalRenderPassDesc& Desc)
 {
-	FMetalRenderPassDescriptorPool::Get().ReleaseDescriptor(Desc);
+	GetUnifiedRenderPassDescriptorPool().ReleaseDescriptor(Desc);
 }
 
-void FMetalStateCache::ClearPreviousComputeState() 
+void FMetalStateCache::ClearPreviousComputeState()
 {
 	PreviousComputeShader.SafeRelease();
 }
+
+#define METAL_INSTANTIATE_STATECACHE(TEnc) \
+	template void FMetalStateCache::SetRenderState<TEnc>(TEnc*); \
+	template void FMetalStateCache::SetRenderStoreActions<TEnc>(TEnc*, bool const); \
+	template void FMetalStateCache::SetRenderPipelineState<TEnc>(TEnc*); \
+	template void FMetalStateCache::SetComputePipelineState<TEnc>(TEnc*); \
+	template void FMetalStateCache::CommitRenderResources<TEnc>(TEnc*); \
+	template void FMetalStateCache::CommitComputeResources<TEnc>(TEnc*); \
+	template void FMetalStateCache::CommitResourceTable<TEnc>(EMetalShaderStages const, MTL::FunctionType const, TEnc*);
+
+METAL_INSTANTIATE_STATECACHE(FMetal3CommandEncoder)
+METAL_INSTANTIATE_STATECACHE(FMetal4CommandEncoder)
+#undef METAL_INSTANTIATE_STATECACHE
+
+#if METAL_USE_METAL_SHADER_CONVERTER
+template void FMetalStateCache::IRMapVertexBuffers<FMetal3CommandEncoder>(FMetal3CommandEncoder*, bool);
+template void FMetalStateCache::IRMapVertexBuffers<FMetal4CommandEncoder>(FMetal4CommandEncoder*, bool);
+template void FMetalStateCache::FlushUsedResources<EMetalShaderStages::Compute, MTL::FunctionTypeKernel, FMetal3CommandEncoder>(FMetal3CommandEncoder*);
+template void FMetalStateCache::FlushUsedResources<EMetalShaderStages::Compute, MTL::FunctionTypeKernel, FMetal4CommandEncoder>(FMetal4CommandEncoder*);
+#endif
+

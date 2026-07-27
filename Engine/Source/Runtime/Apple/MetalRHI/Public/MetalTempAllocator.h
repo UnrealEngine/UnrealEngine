@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalTempAllocator.h: Public Metal RHI temporary heap allocator definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHI.h"
@@ -25,7 +29,7 @@ public:
 private:
 	struct FTempBufferInfo
 	{
-		MTL::Buffer* Buffer;
+		FMetalBufferPtr Buffer;
 		uint32_t Offset;
 		uint32_t Size;
 	};

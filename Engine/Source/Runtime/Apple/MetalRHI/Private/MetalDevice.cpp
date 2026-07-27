@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalDevice.cpp: Metal RHI device implementation.
+=============================================================================*/
+
 #include "MetalDevice.h"
 #include "Apple/ScopeAutoreleasePool.h"
 #include "MetalRHI.h"
@@ -8,7 +12,12 @@
 #include "MetalVertexDeclaration.h"
 #include "MetalShaderTypes.h"
 #include "MetalGraphicsPipelineState.h"
-#include "MetalCommandEncoder.h"
+
+#include "Metal3CommandEncoder.h"
+#include "Metal4CommandEncoder.h"
+#include "Metal3CommandEncoder.h"
+#include "Metal4CommandEncoder.h"
+
 #include "MetalRHIContext.h"
 #include "Misc/App.h"
 #if PLATFORM_IOS
@@ -24,9 +33,10 @@
 
 #include "MetalBindlessDescriptors.h"
 #include "MetalTempAllocator.h"
+#include "Metal3Compiler.h"
+#include "Metal4Compiler.h"
 
 #if PLATFORM_MAC
-#include "Mac/MacGPUDescriptor.h"
 #include "Misc/MessageDialog.h"
 #endif
 
@@ -129,13 +139,6 @@ static FAutoConsoleVariableRef CVarMetalDefaultTransferAllocation(
 	GMetalDefaultTransferAllocation,
 	TEXT("Default size of a single entry in the upload pool."));
 
-static int32 GForceNoMetalFence = 1;
-static FAutoConsoleVariableRef CVarMetalForceNoFence(
-	TEXT("rhi.Metal.ForceNoFence"),
-	GForceNoMetalFence,
-	TEXT("[IOS] When enabled, act as if -nometalfence was on the commandline\n")
-	TEXT("(On by default (1))"));
-
 static int32 GForceNoMetalHeap = 1;
 static FAutoConsoleVariableRef CVarMetalForceNoHeap(
 	TEXT("rhi.Metal.ForceNoHeap"),
@@ -161,10 +164,23 @@ static FAutoConsoleVariableRef CVarMetalShaderValidationShaderName(
 	GMetalShaderValidationShaderName,
 	TEXT("Enable to set shader validation on compute shaders with a name\n"), ECVF_ReadOnly);
 
+static int32 GMetalForceMetal3 = 0;
+static FAutoConsoleVariableRef CVarMetalForceMetal3(
+	TEXT("rhi.Metal.ForceMetal3"),
+	GMetalForceMetal3,
+	TEXT("Force a Metal API version 3.\n")
+	TEXT("0: Auto - use Metal 4 if available, otherwise Metal 3 (default)\n")
+	TEXT("1: Force Metal 3 API (useful for debugging)\n"),
+	ECVF_ReadOnly);
 
-#if PLATFORM_MAC
-static NS::Object* GMetalDeviceObserver;
-#endif
+static int32 GMetalEnableMetal4 = 0;
+static FAutoConsoleVariableRef CVarMetalEnableMetal4(
+	TEXT("rhi.Metal.EnableMetal4"),
+	GMetalEnableMetal4,
+	TEXT("Enable the Metal 4 RHI.\n")
+	TEXT("0: Disable (default) \n")
+	TEXT("1: Enable Metal 4 API \n"),
+	ECVF_ReadOnly);
 
 MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 {
@@ -181,6 +197,81 @@ MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 			UE_LOGF(LogMetal, Fatal, "Unsupported primitive topology %d", (int32)PrimitiveType);
 			return MTL::PrimitiveTopologyClassTriangle;
 	}
+}
+
+FMetal4ArgumentTablePool::FMetal4ArgumentTablePool(FMetalDevice& InDevice) :
+									Device(InDevice)
+{
+	ArgumentTableDesc = NS::TransferPtr(MTL4::ArgumentTableDescriptor::alloc()->init());
+	ArgumentTableDesc->setMaxBufferBindCount(31);
+	ArgumentTableDesc->setMaxTextureBindCount(32);
+	ArgumentTableDesc->setMaxSamplerStateBindCount(16);
+
+	// Zero all slots when Metal creates the table — guarantees a defined starting
+	// state for the first user. Pool reuse is handled by FreeArgumentTable below.
+	ArgumentTableDesc->setInitializeBindings(true);
+
+	// TODO: Do we need this
+	ArgumentTableDesc->setSupportAttributeStrides(true);
+}
+
+FMetal4ArgumentTablePool::~FMetal4ArgumentTablePool()
+{
+	FScopeLock Lock(&PoolLock);
+	
+	FreeArgumentTables.Empty();
+}
+
+MTL4ArgumentTablePtr FMetal4ArgumentTablePool::AllocateArgumentTable()
+{
+	{
+		FScopeLock Lock(&PoolLock);
+		
+		MTL4ArgumentTablePtr ArgTable = nullptr;
+		
+		if(FreeArgumentTables.Dequeue(ArgTable))
+		{
+			return ArgTable;
+		}
+	}
+	
+	NS::Error* Error = nullptr;
+	MTL4ArgumentTablePtr ArgTable = NS::TransferPtr(Device.GetDevice()->newArgumentTable(ArgumentTableDesc.get(), &Error));
+	
+	UE_CLOG(Error != nullptr, LogMetal, Verbose, TEXT("Failure to create Argument Table %s"), *NSStringToFString(Error->localizedDescription()));
+	
+	return ArgTable;
+}
+
+void FMetal4ArgumentTablePool::FreeArgumentTable(MTL4ArgumentTablePtr ArgumentTable)
+{
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	// Zero every slot before returning the table to the pool so
+	// that stale GPU addresses / ResourceIDs from a previous user can't leak through
+	// to a new owner that doesn't rebind that slot.
+	if (ArgumentTable.get())
+	{
+		const NS::UInteger BufferCount  = ArgumentTableDesc->maxBufferBindCount();
+		const NS::UInteger TextureCount = ArgumentTableDesc->maxTextureBindCount();
+		const NS::UInteger SamplerCount = ArgumentTableDesc->maxSamplerStateBindCount();
+
+		for (NS::UInteger i = 0; i < BufferCount; ++i)
+		{
+			ArgumentTable->setAddress(0, i);
+		}
+		for (NS::UInteger i = 0; i < TextureCount; ++i)
+		{
+			ArgumentTable->setTexture(MTL::ResourceID{}, i);
+		}
+		for (NS::UInteger i = 0; i < SamplerCount; ++i)
+		{
+			ArgumentTable->setSamplerState(MTL::ResourceID{}, i);
+		}
+	}
+#endif
+
+	FScopeLock Lock(&PoolLock);
+	FreeArgumentTables.Enqueue(ArgumentTable);
 }
 
 FMetalDevice* FMetalDevice::CreateDevice()
@@ -222,12 +313,7 @@ FMetalDevice* FMetalDevice::CreateDevice()
 	bool bShaderValidationEnabled = FParse::Param(FCommandLine::Get(), TEXT("metalshadervalidation"));
 	MetalDevice->bShaderValidationEnabled = bShaderValidationEnabled;
 #endif
-	
-	if (MetalDevice->SupportsFeature(EMetalFeaturesFences))
-	{
-		FMetalFencePool::Get().Initialise(Device);
-	}
-	
+
 	return MetalDevice;
 }
 
@@ -242,9 +328,20 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 		
 	EnumerateFeatureSupport();
 	
+	if(IsMetal4Device())
+	{
+		ArgumentTablePool = new FMetal4ArgumentTablePool(*this);
+	}
 	for(uint32_t Idx = 0; Idx < (uint32_t)EMetalQueueType::Count; ++Idx)
 	{
-		CommandQueues.Add(new FMetalCommandQueue(*this, GMetalCommandQueueSize));
+		if (IsMetal4Device())
+		{
+			CommandQueues.Add(new FMetal4CommandQueue(*this));
+		}
+		else
+		{
+			CommandQueues.Add(new FMetal3CommandQueue(*this, GMetalCommandQueueSize));
+		}
 		check(CommandQueues[Idx]);
 	}
 		
@@ -288,6 +385,16 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 	PSOManager = new FMetalPipelineStateCacheManager(*this);
 
 	FrameSemaphore = dispatch_semaphore_create(FParse::Param(FCommandLine::Get(),TEXT("gpulockstep")) ? 1 : 3);
+
+	// Build the cached fallback depth-stencil state used by FMetal4CommandEncoder::SetDepthStencilState
+	if (IsMetal4Device())
+	{
+		MTL::DepthStencilDescriptor* DefaultDSSDesc = MTL::DepthStencilDescriptor::alloc()->init();
+		DefaultDSSDesc->setDepthCompareFunction(MTL::CompareFunctionAlways);
+		DefaultDSSDesc->setDepthWriteEnabled(false);
+		DefaultDepthStencilState = Device->newDepthStencilState(DefaultDSSDesc);
+		DefaultDSSDesc->release();
+	}
 }
 
 FMetalDevice::~FMetalDevice()
@@ -304,6 +411,8 @@ FMetalDevice::~FMetalDevice()
     delete UniformBufferAllocator;
 	delete CaptureManager;
 	delete CounterSampler;
+	delete TimestampPool;
+	delete ArgumentTablePool;
 
     ShutdownPipelineCache();
     
@@ -314,11 +423,13 @@ FMetalDevice::~FMetalDevice()
     delete BindlessDescriptorManager;
 	delete StaticSamplers;
 #endif
-	
-#if PLATFORM_MAC
-    MTL::RemoveDeviceObserver(GMetalDeviceObserver);
-#endif
-	
+
+	if (DefaultDepthStencilState)
+	{
+		DefaultDepthStencilState->release();
+		DefaultDepthStencilState = nullptr;
+	}
+
 	Device->release();
 }
 
@@ -333,26 +444,17 @@ void FMetalDevice::PostInit()
 #endif
 	
 	CounterSampler = new FMetalCounterSampler(this, 4096);
+	if (bIsMetal4Device)
+	{
+		TimestampPool = new FMetal4TimestampPool(*this);
+	}
 	Heap.Init(GetCommandQueue(EMetalQueueType::Direct));
 }
 
 void FMetalDevice::EnumerateFeatureSupport()
 {
 	FString DeviceName(Device->name()->cString(NS::UTF8StringEncoding));
-	
-	if (!GForceNoMetalFence && FParse::Param(FCommandLine::Get(),TEXT("metalfence")))
-	{
-		Features |= EMetalFeaturesFences;
-	}
-	
-#if !PLATFORM_MAC
-	if (!GForceNoMetalHeap
-		&& FParse::Param(FCommandLine::Get(),TEXT("metalheap")))
-#endif
-	{
-		Features |= EMetalFeaturesHeaps;
-	}
-	
+
 	if(Device->supportsFamily(MTL::GPUFamilyApple3))
 	{
 		Features |= EMetalFeaturesCountingQueries | EMetalFeaturesBaseVertexInstance | EMetalFeaturesIndirectBuffer | EMetalFeaturesMSAADepthResolve | EMetalFeaturesMSAAStoreAndResolve;
@@ -418,7 +520,7 @@ void FMetalDevice::EnumerateFeatureSupport()
 	{
 		Features |= EMetalFeaturesStageCounterSampling;
 	}
-		
+
 	if(Device->supportsCounterSampling(MTL::CounterSamplingPointAtDrawBoundary) &&
 	   Device->supportsCounterSampling(MTL::CounterSamplingPointAtDispatchBoundary) &&
 	   Device->supportsCounterSampling(MTL::CounterSamplingPointAtBlitBoundary))
@@ -426,6 +528,44 @@ void FMetalDevice::EnumerateFeatureSupport()
 		Features |= EMetalFeaturesBoundaryCounterSampling;
 	}
 #endif
+
+	bIsMetal4Device = false;
+	
+	if (@available(macOS 26.0, iOS 26.0, tvOS 26.0,  *))
+	{
+		if (Device->supportsFamily(MTL::GPUFamilyApple7))
+		{
+			bIsMetal4Device = true;
+			UE_LOG(LogMetal, Display, TEXT("Metal 4 compatible detected: %s"), *DeviceName);
+		}
+	}
+
+	bool bForceMetal3RHI = GMetalForceMetal3 == 1 || FParse::Param(FCommandLine::Get(),TEXT("metal3rhi"));
+	bool bForceMetal4RHI = FParse::Param(FCommandLine::Get(),TEXT("metal4rhi"));
+	
+	bool bCreateMetal4Device = (GMetalEnableMetal4 || bForceMetal4RHI) && !bForceMetal3RHI;
+	
+	if (bIsMetal4Device && !bCreateMetal4Device)
+	{
+		UE_LOG(LogMetal, Display, TEXT("Metal 4 disabled, using Metal 3"));
+		bIsMetal4Device = false;
+	}
+	
+	if (IsMetal4Device())
+	{
+		Compiler = MakeUnique<FMetal4Compiler>(*this);
+	}
+	else
+	{
+		Compiler = MakeUnique<FMetal3Compiler>(*this);
+	}
+
+	// Heap support: required for Metal 4 — heap-backed allocation is the only path
+	// whose resources are added to the queue's MTL::ResidencySet
+	if (IsMetal4Device() || PLATFORM_MAC || (!GForceNoMetalHeap && FParse::Param(FCommandLine::Get(), TEXT("metalheap"))))
+	{
+		Features |= EMetalFeaturesHeaps;
+	}
 }
 
 void FMetalDevice::EndDrawingViewport(const FRHIPresentArgsWithStats& InPresentArgs)
@@ -484,10 +624,12 @@ FMetalBufferPtr FMetalDevice::CreatePooledBuffer(FMetalPooledBufferArgs const& A
 	static bool bSupportsHeaps = SupportsFeature(EMetalFeaturesHeaps);
 	if(bSupportsHeaps)
 	{
-		HazardTrackingMode = MTL::ResourceHazardTrackingModeTracked;
+		HazardTrackingMode = bIsMetal4Device ? 
+								MTL::ResourceHazardTrackingModeUntracked :
+								MTL::ResourceHazardTrackingModeTracked;
 	}
 	
-    FMetalBufferPtr Buffer = Heap.CreateBuffer(Args.Size, RequestedBufferOffsetAlignment, Args.Flags, FMetalCommandQueue::GetCompatibleResourceOptions((MTL::ResourceOptions)(CpuResourceOption | HazardTrackingMode | ((NS::UInteger)Args.Storage << MTL::ResourceStorageModeShift))));
+    FMetalBufferPtr Buffer = Heap.CreateBuffer(Args.Size, RequestedBufferOffsetAlignment, Args.Flags, FMetalCommandQueueBase::GetCompatibleResourceOptions((MTL::ResourceOptions)(CpuResourceOption | HazardTrackingMode | ((NS::UInteger)Args.Storage << MTL::ResourceStorageModeShift))));
 	
     check(Buffer);
 

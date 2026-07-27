@@ -51,7 +51,7 @@ enum EMetalViewportAccessFlag
 	EMetalViewportAccessDisplayLink
 };
 
-class FMetalCommandQueue;
+class FMetalCommandQueueBase;
 
 #if PLATFORM_VISIONOS
 namespace MetalRHIVisionOS
@@ -159,6 +159,20 @@ private:
 													bool& bLayersToDraw);
 #endif
 	
+	/** Registers the present completion handler and enqueues drawables for presentation.
+	 *  Shared by all Apple platforms; selects the Metal 4 (AddDrawable) or Metal 3
+	 *  (platform-specific) present path via Device.IsMetal4Device(). MinPresentDuration
+	 *  (seconds) feeds the Metal 4 path only; 0 disables present pacing. */
+	void EnqueuePresent(FMetalCommandBuffer* CommandBuffer,
+						const TArray<CommittedDrawable>& CommittedDrawables,
+						CA::MetalDrawable* LocalDrawable,
+						dispatch_semaphore_t FrameSemaphore,
+						double MinPresentDuration
+#if PLATFORM_MAC
+						, FMetalView* ViewToResumeRendering
+#endif
+						);
+
 	void ResizeBackBuffer(int32 DrawLayerKey, uint32 Index, uint32 InSizeX, uint32 InSizeY, EPixelFormat InFormat);
 	
 #if PLATFORM_VISIONOS

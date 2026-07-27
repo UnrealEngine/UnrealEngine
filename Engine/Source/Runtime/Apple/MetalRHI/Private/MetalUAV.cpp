@@ -1,5 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalUAV.cpp: Metal RHI UAV and SRV implementation.
+=============================================================================*/
 
 #include "MetalRHIPrivate.h"
 #include "Apple/ScopeAutoreleasePool.h"
@@ -603,18 +606,32 @@ void FMetalUnorderedAccessView::ClearUAVWithBlitEncoder(TRHICommandList_Recursiv
 		FMetalBufferPtr Buffer = SourceBuffer->GetCurrentBuffer();
 		uint32 Size = Info.SizeInBytes;
 		uint32 AlignedSize = Align(Size, BufferOffsetAlignment);
-		FMetalPooledBufferArgs Args(&Device, AlignedSize, BUF_Dynamic, MTL::StorageModeShared);
 
-		FMetalBufferPtr Temp = Device.CreatePooledBuffer(Args);
+		// The clear runs as blit-stage work but UAV transitions only gate dispatch stages; order the
+		// copy against prior compute/blit work on the destination ourselves (no-op on Metal 3).
+		Context.SetIntraPassBarrier(MTL::StageDispatch | MTL::StageBlit, MTL::StageBlit, /*bResourceAlias=*/true);
+		Context.EmitConsumerBarrier(MTL::StageAll, MTL::StageBlit, /*bResourceAlias=*/true);
 
-		uint32* ContentBytes = (uint32*)Temp->Contents();
-		for (uint32 Element = 0; Element < (AlignedSize >> 2); ++Element)
+		const uint8 PatternByte = uint8(Pattern & 0xFF);
+		if (Pattern == PatternByte * 0x01010101u)
 		{
-			ContentBytes[Element] = Pattern;
+			// Uniform byte pattern (the common case, incl. clear-to-zero): native fillBuffer avoids
+			// the CPU-staged temp buffer and copy below.
+			Context.FillBuffer(Buffer->GetMTLBuffer(), NS::Range(Buffer->GetOffset() + Info.OffsetInBytes, Size), PatternByte);
 		}
+		else
+		{
+			FMetalBufferPtr Temp = Device.GetTransferAllocator()->Allocate(AlignedSize);
 
-		Context.CopyFromBufferToBuffer(Temp, 0, Buffer, Info.OffsetInBytes, Size);
-		FMetalDynamicRHI::Get().DeferredDelete(Temp);
+			uint32* ContentBytes = (uint32*)Temp->Contents();
+			for (uint32 Element = 0; Element < (AlignedSize >> 2); ++Element)
+			{
+				ContentBytes[Element] = Pattern;
+			}
+
+			Context.CopyFromBufferToBuffer(Temp, 0, Buffer, Info.OffsetInBytes, Size);
+		}
+		// Producer barriers (cross-encoder and same-encoder) are emitted by the fill/copy ops.
 	});
 }
 #endif // UE_METAL_RHI_SUPPORT_CLEAR_UAV_WITH_BLIT_ENCODER

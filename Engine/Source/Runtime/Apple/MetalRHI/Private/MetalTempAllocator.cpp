@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalTempAllocator.cpp: Metal RHI temporary heap allocator implementation.
+=============================================================================*/
+
 #include "MetalTempAllocator.h"
 #include "MetalDevice.h"
 #include "MetalRHIPrivate.h"
@@ -39,19 +43,24 @@ FMetalBufferPtr FMetalTempAllocator::Allocate(const uint32_t Size)
 		TotalAllocated += BufferSize;
 		INC_MEMORY_STAT_BY_FName(TotalAllocationStat.GetName(), BufferSize);
 		
-		TempBuffer->Offset = 0;
-		TempBuffer->Size = BufferSize; 
-		TempBuffer->Buffer = Device.GetDevice()->newBuffer(BufferSize, 
-														MTL::ResourceCPUCacheModeWriteCombined |
-														MTL::ResourceStorageModeShared);
 		
+		TempBuffer->Size = BufferSize;
+		TempBuffer->Buffer = Device.CreatePooledBuffer(FMetalPooledBufferArgs(&Device,
+																			BufferSize,
+																			BUF_Static,
+																			MTL::StorageModeShared));
 		if(!TempBuffer->Buffer)
 		{
 			UE_LOGF(LogMetal, Fatal, "Failed to allocate MTL::Buffer in MetalTempAllocator::Allocate");
 		}
+
+		// Cursor is relative to this pooled sub-allocation; the pooled base offset is applied when addressing the parent MTL::Buffer.
+		TempBuffer->Offset = 0;
 	}
 	
-	FMetalBufferPtr Buffer = FMetalBufferPtr(new FMetalBuffer(TempBuffer->Buffer, NS::Range(TempBuffer->Offset, AlignedSize), this));
+	FMetalBufferPtr Buffer = FMetalBufferPtr(new FMetalBuffer(TempBuffer->Buffer->GetMTLBuffer(),
+															  NS::Range(TempBuffer->Buffer->GetOffset() + TempBuffer->Offset, AlignedSize),
+															  this));
 	TempBuffer->Offset += AlignedSize;
 	
 	if(!Buffer)
@@ -92,8 +101,6 @@ void FMetalTempAllocator::Cleanup()
 			}
 			else
 			{
-				Buffer.Buffer->setPurgeableState(MTL::PurgeableStateEmpty);
-				Buffer.Buffer->release();
 				TotalAllocated -= Buffer.Size;
 				DEC_MEMORY_STAT_BY_FName(TotalAllocationStat.GetName(), Buffer.Size);
 			}

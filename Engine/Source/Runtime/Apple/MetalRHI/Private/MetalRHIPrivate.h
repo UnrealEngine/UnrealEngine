@@ -62,21 +62,19 @@ constexpr uint64_t kIRStandardHeapBindPoint                = 0;
 #define BUFFER_CACHE_MODE MTL::ResourceCPUCacheModeDefaultCache
 
 #if PLATFORM_MAC
-#define BUFFER_MANAGED_MEM MTL::ResourceStorageModeManaged
 #define BUFFER_STORAGE_MODE MTL::StorageModeShared
-#define BUFFER_RESOURCE_STORAGE_MANAGED MTL::ResourceStorageModeManaged
+#define BUFFER_RESOURCE_STORAGE_MODE MTL::ResourceStorageModeShared
 #define BUFFER_DYNAMIC_REALLOC BUF_AnyDynamic
 // How many possible vertex streams are allowed
 const uint32 MaxMetalStreams = 31;
 #else
-#define BUFFER_MANAGED_MEM 0
 
 #if WITH_IOS_SIMULATOR
 #define BUFFER_STORAGE_MODE MTL::StorageModePrivate
-#define BUFFER_RESOURCE_STORAGE_MANAGED MTL::ResourceStorageModePrivate
+#define BUFFER_RESOURCE_STORAGE_MODE MTL::ResourceStorageModePrivate
 #else
 #define BUFFER_STORAGE_MODE MTL::StorageModeShared
-#define BUFFER_RESOURCE_STORAGE_MANAGED MTL::ResourceStorageModeShared
+#define BUFFER_RESOURCE_STORAGE_MODE MTL::ResourceStorageModeShared
 #endif
 
 #define BUFFER_DYNAMIC_REALLOC BUF_AnyDynamic

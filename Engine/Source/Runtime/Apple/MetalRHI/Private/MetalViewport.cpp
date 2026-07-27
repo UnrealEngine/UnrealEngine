@@ -246,7 +246,11 @@ FMetalView* FMetalViewport::CreateNewMetalView(bool bIsContentView, NSWindowOrde
 	CGFloat bgColor[] = { 0.0, 0.0, 0.0, 0.0 };
 	Layer.edgeAntialiasingMask = 0;
 	Layer.masksToBounds = YES;
-	Layer.backgroundColor = CGColorCreate(CGColorSpaceCreateDeviceRGB(), bgColor);
+	CGColorSpaceRef ColorSpace = CGColorSpaceCreateDeviceRGB();
+	CGColorRef BackgroundColor = CGColorCreate(ColorSpace, bgColor);
+	Layer.backgroundColor = BackgroundColor;
+	CGColorRelease(BackgroundColor);
+	CGColorSpaceRelease(ColorSpace);
 	Layer.presentsWithTransaction = NO;
 	Layer.anchorPoint = CGPointMake(0.5, 0.5);
 	Layer.frame = ContentRect;
@@ -260,7 +264,8 @@ FMetalView* FMetalViewport::CreateNewMetalView(bool bIsContentView, NSWindowOrde
 	[Layer removeAllAnimations];
 	
 	[MetalView setLayer:Layer];
-	
+	[Layer release];
+
 	if(bIsContentView)
 	{		
 		[WindowHandle setContentView: MetalView];
@@ -773,6 +778,9 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 		if (Drawable != nullptr)
 		{
 			Drawable->retain();
+
+			// MTL4 requires an explicit queue-level wait on the drawable before any command buffer writes to its texture
+			Device.GetCommandQueue(EMetalQueueType::Direct).WaitForDrawable(Drawable);
 		}
 	}
 	
@@ -947,6 +955,10 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 		
 		if (GMetalSupportsIntermediateBackBuffer)
 		{
+			// TODO: route this copy through the unified compute encoder for Metal 4 — MTL4 command
+			// buffers have no blitCommandEncoder, so the raw encoder below is Metal 3 only.
+			checkf(!CommandBuffer->IsMetal4(), TEXT("Intermediate back-buffer presents are not yet supported on the Metal 4 RHI"));
+
 			TRefCountPtr<FMetalSurface> Texture = GetBackBuffer(EMetalViewportAccessRHI, DrawLayer);
 			check(IsValidRef(Texture));
 			
@@ -961,9 +973,6 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 
 			Encoder->copyFromTexture(Src.get(), 0, 0, MTL::Origin(0, 0, 0), MTL::Size(Width, Height, 1), Dst.get(), 0, 0, MTL::Origin(0, 0, 0));
 			Encoder->endEncoding();
-			
-			LocalDrawable->release();
-			LocalDrawable = nullptr;
 		}
 		
 		if(!bLayersToDraw)
@@ -983,6 +992,90 @@ FMetalViewport::CommittedDrawable FMetalViewport::GetCommittedDrawableToPresent(
 		.Texture = DrawableTexture,
 		.Key = DrawLayer
 	};
+}
+
+void FMetalViewport::EnqueuePresent(FMetalCommandBuffer* CommandBuffer,
+									const TArray<CommittedDrawable>& CommittedDrawables,
+									CA::MetalDrawable* LocalDrawable,
+									dispatch_semaphore_t FrameSemaphore,
+									double MinPresentDuration
+#if PLATFORM_MAC
+									, FMetalView* ViewToResumeRendering
+#endif
+									)
+{
+	// Shared completion handler: signal/release the frame semaphore, release the committed
+	// drawables, and (Mac) resume window rendering.
+	CommandBuffer->AddCompletedHandler([CommittedDrawables, FrameSemaphore
+#if PLATFORM_MAC
+									   , ViewToResumeRendering
+#endif
+									   ](FMetalCommandBuffer*, uint64_t, uint64_t, NS::Error*)
+	{
+		dispatch_semaphore_signal(FrameSemaphore);
+		dispatch_release(FrameSemaphore);
+
+		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+		{
+			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
+			{
+				CommittedDrawableInstance.Drawable->release();
+			}
+		}
+
+#if PLATFORM_MAC
+		MainThreadCall(^{
+			FCocoaWindow* Window = (FCocoaWindow*)[ViewToResumeRendering window];
+			[Window startRendering];
+		}, false);
+#endif
+	});
+
+	if (Device.IsMetal4Device())
+	{
+		// Metal 4: drawables are signalled and presented from the command queue when the command buffer is committed
+		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+		{
+			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
+			{
+				CommandBuffer->AddDrawable(CommittedDrawableInstance.Drawable, MinPresentDuration);
+			}
+		}
+	}
+	else
+	{
+#if PLATFORM_MAC
+		// Metal 3 (Mac): present via a scheduled handler.
+		MTL::HandlerFunction ScheduledHandler = [CommittedDrawables](MTL::CommandBuffer*)
+		{
+			int32 DrawablesPresented = 0;
+			for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+			{
+				if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
+				{
+					CommittedDrawableInstance.Drawable->present();
+					++DrawablesPresented;
+				}
+			}
+			UE_LOG(LogMetal, Verbose, TEXT("Metal3: Presented %d drawable(s) in scheduled handler"), DrawablesPresented);
+		};
+
+		CommandBuffer->GetMTLCmdBuffer()->addScheduledHandler(ScheduledHandler);
+#else // PLATFORM_MAC
+		// Metal 3 (iOS/tvOS/visionOS): present directly on the command buffer.
+		uint32 FramePace = FPlatformRHIFramePacer::GetFramePace();
+		float FrameMinPresentDuration = FramePace ? (1.0f / (float)FramePace) : 0.0f;
+
+		if (FrameMinPresentDuration && GEnablePresentPacing)
+		{
+			CommandBuffer->GetMTLCmdBuffer()->presentDrawableAfterMinimumDuration(LocalDrawable, 1.0f/(float)FramePace);
+		}
+		else
+		{
+			CommandBuffer->GetMTLCmdBuffer()->presentDrawable(LocalDrawable);
+		}
+#endif // PLATFORM_MAC
+	}
 }
 
 void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
@@ -1020,64 +1113,25 @@ void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 
 	dispatch_semaphore_t& FrameSemaphore = Device.GetFrameSemaphore();
 	dispatch_retain(FrameSemaphore);
-	
-#if PLATFORM_MAC
-	MTL::HandlerFunction CommandBufferHandler = [TheView, CommittedDrawables, FrameSemaphore](MTL::CommandBuffer* cmd_buf)
-#else
-	MTL::HandlerFunction CommandBufferHandler = [CommittedDrawables, FrameSemaphore](MTL::CommandBuffer* cmd_buf)
-#endif
-	{
-		dispatch_semaphore_signal(FrameSemaphore);
-		dispatch_release(FrameSemaphore);
 
-		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
-		{
-			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
-			{
-				CommittedDrawableInstance.Drawable->release();
-			}
-		}
 #if PLATFORM_MAC
-		MainThreadCall(^{
-			FCocoaWindow* Window = (FCocoaWindow*)[TheView window];
-			[Window startRendering];
-		}, false);
+	EnqueuePresent(CommandBuffer, CommittedDrawables,
+#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+				   nullptr,            // no single LocalDrawable in multiview; the Mac paths use CommittedDrawables
+#else
+				   LocalDrawable,
 #endif
-	};
-	
-#if PLATFORM_MAC		// Mac needs the older way to present otherwise we end up with bad behaviour of the completion handlers that causes GPU timeouts.
-	MTL::HandlerFunction ScheduledHandler = [CommittedDrawables](MTL::CommandBuffer*)
-	{
-		int DrawablesPresented = 0;
-		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
-		{
-			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
-			{
-				CommittedDrawableInstance.Drawable->present();
-				++DrawablesPresented;
-			}
-		}
-	};
-			
-	CommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
-	CommandBuffer->GetMTLCmdBuffer()->addScheduledHandler(ScheduledHandler);
+				   FrameSemaphore, 0.0 /* Mac has no present pacing */, TheView);
 
 #else // PLATFORM_MAC
-	CommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
-
 	{
+		// Effective minimum present duration for the Metal 4 path: gated on present pacing
+		// exactly as the Metal 3 path is. The Metal 3 tail inside EnqueuePresent recomputes
+		// its own duration and is unaffected by this value.
 		uint32 FramePace = FPlatformRHIFramePacer::GetFramePace();
-		float MinPresentDuration = FramePace ? (1.0f / (float)FramePace) : 0.0f;
-		
-		// Queue this on the current command buffer to ensure that all work is committed prior to the present, present only knows about dependencies on committed work.
-		if (MinPresentDuration && GEnablePresentPacing)
-		{
-			CommandBuffer->GetMTLCmdBuffer()->presentDrawableAfterMinimumDuration(LocalDrawable, 1.0f/(float)FramePace);
-		}
-		else
-		{
-			CommandBuffer->GetMTLCmdBuffer()->presentDrawable(LocalDrawable);
-		}
+		double MinPresentDuration = (FramePace && GEnablePresentPacing) ? (1.0 / (double)FramePace) : 0.0;
+
+		EnqueuePresent(CommandBuffer, CommittedDrawables, LocalDrawable, FrameSemaphore, MinPresentDuration);
 	}
 #endif // PLATFORM_MAC
 	
@@ -1241,12 +1295,11 @@ void FMetalViewport::PresentImmersive(const MetalRHIVisionOS::PresentImmersivePa
 		{
 			dispatch_semaphore_t& FrameSemaphore = Device.GetFrameSemaphore();
 			dispatch_retain(FrameSemaphore);
-			MTL::HandlerFunction CommandBufferHandler = [FrameSemaphore](MTL::CommandBuffer* cmd_buf)
+			FinalCommandBuffer->AddCompletedHandler([FrameSemaphore](FMetalCommandBuffer*, uint64_t, uint64_t, NS::Error*)
 			{
 				dispatch_semaphore_signal(FrameSemaphore);
 				dispatch_release(FrameSemaphore);
-			};
-			FinalCommandBuffer->GetMTLCmdBuffer()->addCompletedHandler(CommandBufferHandler);
+			});
 		}
 		
 		if (VisionOSParams.SwiftDrawable)
@@ -1308,32 +1361,19 @@ void FMetalRHICommandContext::EndDrawingViewport(FMetalViewport* Viewport, const
                 bNeedNativePresent = CustomPresent->Present(Viewport, *this, SyncInterval);
                 SetCustomPresentViewport(nullptr);
 			}
-			
-			if (!CurrentEncoder.GetCommandBuffer())
-			{
-				StartCommandBuffer();
-			}
-			FMetalCommandBuffer* CurrentCommandBuffer = CurrentEncoder.GetCommandBuffer();
-			check(CurrentCommandBuffer && CurrentCommandBuffer->GetMTLCmdBuffer());
-			
-			MTL::HandlerFunction Handler = [CustomPresent](MTL::CommandBuffer*) {
-				CustomPresent->PostPresent();
-			};
-			
-			CurrentCommandBuffer->GetMTLCmdBuffer()->addScheduledHandler(Handler);
 		}
 #endif
 		
 		if (bNeedNativePresent)
 		{
-			FMetalCommandBuffer* CommandBuffer = CurrentEncoder.GetCommandBuffer();
-			if(!CommandBuffer)
-			{
-				StartCommandBuffer();
-				CommandBuffer = CurrentEncoder.GetCommandBuffer();
-			}
-			Viewport->Present(CommandBuffer, InPresentArgs.bLockToVsync);
+			Viewport->Present(GetCurrentCommandBuffer(), InPresentArgs.bLockToVsync);
 		}
+#if PLATFORM_MAC || PLATFORM_VISIONOS
+		if (CustomPresent != nullptr)
+		{
+			CustomPresent->PostPresent();
+		}
+#endif
 	}
 	
 	Device.EndDrawingViewport(InPresentArgs);

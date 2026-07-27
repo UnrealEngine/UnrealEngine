@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MetalResources.h: Metal resource RHI definitions..
+	MetalResources.h: Metal resource RHI definitions.
 =============================================================================*/
 
 #pragma once
@@ -38,7 +38,6 @@ struct FMetalRenderPipelineHash
 };
 
 class FMetalSubBufferHeap;
-class FMetalSubBufferLinear;
 class FMetalSubBufferMagazine;
 class FMetalDevice;
 
@@ -100,6 +99,11 @@ public:
     {
         bMarkedDeleted = true;
     }
+	
+	void SetLabel(const char* Name)
+	{
+		Buffer->setLabel(NS::String::string(Name, NS::UTF8StringEncoding));
+	}
     
 private:
 	void Release();
@@ -241,12 +245,12 @@ public:
 	void Initialize(FRHICommandListBase& RHICmdList);
 
 	/** @returns A newly allocated buffer object large enough for the surface within the texture specified. */
-	MTL::Buffer* AllocSurface(const FRHILockTextureArgs& Arguments, uint32 MipBytes, uint32 DestStride);
+	FMetalBufferPtr AllocSurface(const FRHILockTextureArgs& Arguments, uint32 MipBytes, uint32 DestStride);
 
 	/** Apply the data in Buffer to the surface specified.
 	 * Will also handle destroying SourceBuffer appropriately.
 	 */
-	void UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext* Context, MTL::Buffer* SourceBuffer, uint32 MipIndex, uint32 ArrayIndex);
+	void UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext* Context, FMetalBufferPtr SourceBuffer, uint32 MipIndex, uint32 ArrayIndex);
 	
 	/**
 	 * Locks one of the texture's mip-maps.

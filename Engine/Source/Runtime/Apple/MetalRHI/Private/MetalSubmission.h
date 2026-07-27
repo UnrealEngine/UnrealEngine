@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalSubmission.h: Metal RHI submission pipe and sync point definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
@@ -13,7 +17,7 @@
 static constexpr uint32 GMetalMaxNumQueues = 1;
 
 class FMetalSyncPoint;
-class FMetalCommandQueue;
+class FMetalCommandQueueBase;
 class FMetalCommandBuffer;
 class FMetalDynamicRHI;
 class FMetalRHICommandContext;
@@ -31,12 +35,11 @@ enum class EMetalSyncPointType
 	GPUAndCPU,
 };
 
-// Fence type used by the device queues to manage GPU completion
+// Fence type used by the device queues to manage GPU completion. Shared so the interrupt thread can poll signaledValue()
 struct FMetalSignalEvent
 {
-	MTL::Event* MetalEvent;
+	MTL::SharedEvent* MetalEvent;
 	uint64 NextCompletionValue = 0;
-	std::atomic<uint64> LastSignaledValue = 0;
 };
 
 // Used by FMetalSyncPoint and the submission thread to fix up signaled fence values at the end-of-pipe
@@ -63,9 +66,9 @@ struct FMetalResolvedFence
 class FMetalSyncPoint final : public FRefCountedObject
 {
 	friend FMetalDynamicRHI;
-	friend FMetalCommandQueue;
-	friend FMetalRHICommandContext;
-	
+	friend FMetalCommandQueueBase;
+	friend class FMetalRHICommandContext;
+
 	// No copying or moving
 	FMetalSyncPoint(FMetalSyncPoint const&) = delete;
 	FMetalSyncPoint(FMetalSyncPoint&&) = delete;
@@ -145,11 +148,11 @@ class FMetalTiming;
 struct FMetalPayload : public FMetalPayloadBaseFixLayout
 {
 	friend FMetalDynamicRHI;
-	friend FMetalCommandQueue;
-	friend FMetalRHICommandContext;
-	
+	friend FMetalCommandQueueBase;
+	friend class FMetalRHICommandContext;
+
 	// Constants
-	FMetalCommandQueue& Queue;
+	FMetalCommandQueueBase& Queue;
 
 	// Wait
 	struct : public TArray<FMetalSyncPointRef>
@@ -202,6 +205,9 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 
 	virtual void PreExecute();
 
+	// Append Other's recording-time fields into this
+	void Merge(FMetalPayload& Other);
+
 	virtual bool HasPreExecuteWork() const
 	{
 		return PreExecuteCallback != nullptr;
@@ -223,5 +229,5 @@ struct FMetalPayload : public FMetalPayloadBaseFixLayout
 	}
 
 protected:
-	FMetalPayload(FMetalCommandQueue&);
+	FMetalPayload(FMetalCommandQueueBase&);
 };

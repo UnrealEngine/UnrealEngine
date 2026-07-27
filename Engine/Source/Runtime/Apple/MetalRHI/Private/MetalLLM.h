@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalLLM.h: Metal RHI low-level memory tracking definitions.
+=============================================================================*/
+
 #pragma once
 
 #include "MetalRHIPrivate.h"

@@ -109,14 +109,10 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 			
 			if (Texture->storageMode() == MTL::StorageModePrivate)
 			{
-#if PLATFORM_MAC
-				MTL::StorageMode StorageMode = MTL::StorageModeManaged;
-#else
 #if WITH_IOS_SIMULATOR
 				MTL::StorageMode StorageMode = MTL::StorageModePrivate;
 #else
 				MTL::StorageMode StorageMode = MTL::StorageModeShared;
-#endif
 #endif
 				MTL::PixelFormat MetalFormat = (MTL::PixelFormat)GPixelFormats[Surface->GetDesc().Format].PlatformFormat;
 				MTL::TextureDescriptor* Desc = MTL::TextureDescriptor::alloc()->init();
@@ -131,14 +127,14 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 				Desc->setSampleCount(Texture->sampleCount());
 				Desc->setArrayLength(Texture->arrayLength());
 				
-				MTL::ResourceOptions GeneralResourceOption = (MTL::ResourceOptions)FMetalCommandQueue::GetCompatibleResourceOptions(MTL::ResourceOptions(((NS::UInteger)Texture->cpuCacheMode() << MTL::ResourceCpuCacheModeShift) | ((NS::UInteger)StorageMode << MTL::ResourceStorageModeShift) | MTL::ResourceHazardTrackingModeUntracked));
+				MTL::ResourceOptions GeneralResourceOption = (MTL::ResourceOptions)FMetalCommandQueueBase::GetCompatibleResourceOptions(MTL::ResourceOptions(((NS::UInteger)Texture->cpuCacheMode() << MTL::ResourceCpuCacheModeShift) | ((NS::UInteger)StorageMode << MTL::ResourceStorageModeShift) | MTL::ResourceHazardTrackingModeUntracked));
 				Desc->setResourceOptions(GeneralResourceOption);
 				
 				Desc->setCpuCacheMode(Texture->cpuCacheMode());
 				Desc->setStorageMode(StorageMode);
 				Desc->setUsage(Texture->usage());
 				
-				TempTexture = NS::TransferPtr(Device->GetDevice()->newTexture(Desc));
+				TempTexture = Device->GetResourceHeap().CreateTexture(Desc, Surface);
 				Desc->release();
 				
 				Context.CopyFromTextureToTexture(Texture.get(), 0, InFlags.GetMip(), MTL::Origin(Region.origin), MTL::Size(Region.size), TempTexture.get(), 0, 0, MTL::Origin(0, 0, 0));
@@ -146,13 +142,6 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 				Texture = TempTexture;
 				Region = MTL::Region(0, 0, SizeX, SizeY);
 			}
-#if PLATFORM_MAC
-			if(Texture->storageMode() == MTL::StorageModeManaged)
-			{
-				// Synchronise the texture with the CPU
-				Context.SynchronizeTexture(Texture.get(), 0, InFlags.GetMip());
-			}
-#endif
 		});
 
 		//kick the current command buffer.

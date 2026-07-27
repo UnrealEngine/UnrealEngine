@@ -35,6 +35,7 @@ typedef NS::SharedPtr<MTL::ParallelRenderCommandEncoder> MTLParallelRenderComman
 typedef NS::SharedPtr<MTL::ComputeCommandEncoder> MTLComputeCommandEncoderPtr;
 typedef NS::SharedPtr<MTL::BlitCommandEncoder> MTLBlitCommandEncoderPtr;
 typedef NS::SharedPtr<MTL::AccelerationStructureCommandEncoder> MTLAccelerationStructureCommandEncoderPtr;
+
 typedef NS::SharedPtr<MTL::RenderPipelineDescriptor> MTLRenderPipelineDescriptorPtr;
 typedef NS::SharedPtr<MTL::MeshRenderPipelineDescriptor> MTLMeshRenderPipelineDescriptorPtr;
 typedef NS::SharedPtr<MTL::ComputePipelineDescriptor> MTLComputePipelineDescriptorPtr;
@@ -52,6 +53,15 @@ typedef NS::SharedPtr<MTL::Function> MTLFunctionPtr;
 typedef NS::SharedPtr<MTL::Event> MTLEventPtr;
 typedef NS::SharedPtr<MTL::SharedEvent> MTLSharedEventPtr;
 
+// Metal 4
+typedef NS::SharedPtr<MTL4::CommandBuffer> MTL4CommandBufferPtr;
+
+typedef NS::SharedPtr<MTL4::RenderCommandEncoder> MTL4RenderCommandEncoderPtr;
+typedef NS::SharedPtr<MTL4::ComputeCommandEncoder> MTL4ComputeCommandEncoderPtr;
+
+typedef NS::SharedPtr<MTL4::ArgumentTable> MTL4ArgumentTablePtr;
+typedef NS::SharedPtr<MTL::ResidencySet> MTLResidencySetPtr;
+
 namespace NS
 {
     inline bool operator == (const Range& A, const Range& B)
@@ -66,7 +76,6 @@ public:
     FMTLScopedAutoreleasePool()
     {
         AutoreleasePool = NS::AutoreleasePool::alloc()->init();
-        check(AutoreleasePool);
     }
     
     ~FMTLScopedAutoreleasePool()

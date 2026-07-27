@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	MetalVertexBuffer.cpp: Metal vertex buffer RHI implementation.
+	MetalRHIBuffer.cpp: Metal RHI buffer implementation.
 =============================================================================*/
 
 #include "MetalRHIPrivate.h"
@@ -75,7 +75,7 @@ static EMetalBufferUsage GetMetalBufferUsage(EBufferUsageFlags InUsage)
 
 bool FMetalRHIBuffer::UsePrivateMemory() const
 {
-	if(EnumHasAnyFlags(GetUsage(), BUF_KeepCPUAccessible) && FMetalCommandQueue::IsUMASystem())
+	if(EnumHasAnyFlags(GetUsage(), BUF_KeepCPUAccessible) && FMetalCommandQueueBase::IsUMASystem())
 	{
 		return false;
 	}
@@ -155,15 +155,7 @@ FMetalRHIBuffer::FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& 
 		else
 		{
 			FMetalBufferPtr TheBuffer = GetCurrentBuffer();
-			MTL::Buffer* MTLBuffer = TheBuffer->GetMTLBuffer();
 			FMemory::Memcpy(TheBuffer->Contents(), InResourceArray->GetResourceData(), CreateDesc.Size);
-#if PLATFORM_MAC 
-			if (Mode == MTL::StorageModeManaged)
-			{
-				NS::Range ModifyRange = NS::Range(TheBuffer->GetOffset(), TheBuffer->GetLength());
-				MTLBuffer->didModifyRange(ModifyRange);
-			}
-#endif
 		}
 
 		// Discard the resource array's contents.
@@ -393,26 +385,6 @@ void* FMetalRHIBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode I
 			
 			ReturnPointer = TransferBuffer->Contents();
 		}
-#if PLATFORM_MAC
-		else if(Mode == MTL::StorageModeManaged)
-		{
-			SCOPE_CYCLE_COUNTER(STAT_MetalBufferPageOffTime);
-			
-			FRHICommandListImmediate& ImmediateCmdList = RHICmdList.GetAsImmediate();
-			
-			ImmediateCmdList.EnqueueLambda([this](FRHICommandListBase& ExecutingCmdList)
-			{
-				FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
-				// Synchronise the buffer with the CPU
-				Context.SynchronizeResource(GetCurrentBuffer()->GetMTLBuffer());
-			});
-			
-			//kick the current command buffer.
-			ImmediateCmdList.SubmitAndBlockUntilGPUIdle();
-			
-			ReturnPointer = GetCurrentBuffer()->Contents();
-		}
-#endif
 		else
 		{
 			// Shared
@@ -468,12 +440,6 @@ void FMetalRHIBuffer::Unlock(FRHICommandListBase& RHICmdList)
 			
 			TransferBuffer = nullptr;
 		}
-#if PLATFORM_MAC
-		else if (Mode == MTL::StorageModeManaged)
-		{
-			CurrentBufferToUnlock->GetMTLBuffer()->didModifyRange(NS::Range(LockOffset + CurrentBufferToUnlock->GetOffset(), LockSize));
-		}
-#endif //PLATFORM_MAC
 		else
 		{
 			// shared buffers are always mapped so nothing happens

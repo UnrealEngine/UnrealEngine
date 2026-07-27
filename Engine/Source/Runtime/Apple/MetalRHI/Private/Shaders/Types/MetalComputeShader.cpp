@@ -7,6 +7,7 @@
 #include "MetalComputeShader.h"
 #include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
+#include "MetalCompiler.h"
 #include "MetalDevice.h"
 #include "MetalProfiler.h"
 
@@ -55,22 +56,24 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationCo
 	FMetalShaderPipelinePtr& Pipeline = Pipelines.FindOrAdd(SpecConstHash);
 	if (!Pipeline)
 	{
-        MTL_SCOPED_AUTORELEASE_POOL;
-        
-        MTLFunctionPtr Func = GetCompiledFunction(false, -1, false, SpecConstants);
-		check(Func);
+		MTL_SCOPED_AUTORELEASE_POOL;
 
-		NS::Error* Error;
-		MTL::ComputePipelineDescriptor* Descriptor = MTL::ComputePipelineDescriptor::alloc()->init();
-        check(Descriptor);
-		
+		FMetalComputePipelineConfig Config;
+		Config.ComputeShader.Library = GetLibrary();
+		Config.ComputeShader.FunctionName = NSStringToFString(GetFunctionNameNS());
+		Config.ComputeShader.ConstantValues = NS::TransferPtr(BuildFunctionConstantValues(SpecConstants));
+		Config.MaxTotalThreadsPerThreadgroup = NumThreadsX * NumThreadsY * NumThreadsZ;
+		Config.ImmutableBuffers = Bindings.ConstantBuffers | Bindings.ArgumentBuffers;
+		Config.SideTableBinding = SideTableBinding;
+		Config.Label = GetFunctionNameNS();
+
 #if !UE_BUILD_SHIPPING
-		if(Device.IsShaderValidationEnabled())
+		if (Device.IsShaderValidationEnabled())
 		{
 			bool bEnableValidation = false;
-			
+
 			// Handle Validation
-			switch((EMetalShaderValidationType)GMetalShaderValidationType)
+			switch ((EMetalShaderValidationType)GMetalShaderValidationType)
 			{
 				case EMetalShaderValidationType::All:
 				case EMetalShaderValidationType::ComputeOnly:
@@ -78,7 +81,7 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationCo
 					break;
 				case EMetalShaderValidationType::ShaderName:
 				{
-					if(NSStringToFString(Func->name()).Contains(GMetalShaderValidationShaderName))
+					if (Config.ComputeShader.FunctionName.Contains(GMetalShaderValidationShaderName))
 					{
 						bEnableValidation = true;
 					}
@@ -87,86 +90,43 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationCo
 				default:
 					break;
 			}
-			
-			if(bEnableValidation)
-			{
-				Descriptor->setShaderValidation(MTL::ShaderValidationEnabled);
-			}
+
+			Config.bEnableShaderValidation = bEnableValidation;
 		}
-#endif 
-		
-		Descriptor->setLabel(Func->name());
-		Descriptor->setComputeFunction(Func.get());
-        
-		Descriptor->setMaxTotalThreadsPerThreadgroup(NumThreadsX*NumThreadsY*NumThreadsZ);
+#endif
 
-		MTL::PipelineBufferDescriptorArray* PipelineBuffers = Descriptor->buffers();
-
-		uint32 ImmutableBuffers = Bindings.ConstantBuffers | Bindings.ArgumentBuffers;
-		while(ImmutableBuffers)
-		{
-			uint32 Index = __builtin_ctz(ImmutableBuffers);
-			ImmutableBuffers &= ~(1 << Index);
-
-			if (Index < ML_MaxBuffers)
-			{
-				MTL::PipelineBufferDescriptor* PipelineBuffer = PipelineBuffers->object(Index);
-				PipelineBuffer->setMutability(MTL::MutabilityImmutable);
-			}
-		}
-		if (SideTableBinding > 0)
-		{
-			MTL::PipelineBufferDescriptor* PipelineBuffer = PipelineBuffers->object(SideTableBinding);
-			PipelineBuffer->setMutability(MTL::MutabilityImmutable);
-		}
-
-        MTLComputePipelineStatePtr Kernel;
-		MTL::ComputePipelineReflection* Reflection = nullptr;
-
+		MTL::PipelineOption ComputeOption = MTL::PipelineOptionNone;
 #if METAL_DEBUG_OPTIONS
 		if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
 		{
-			NS::Error* ComputeError = nullptr;
-            MTL::ComputePipelineReflection* ComputeReflection = nullptr;
-            
-			NS::UInteger ComputeOption = MTL::PipelineOptionArgumentInfo | MTL::PipelineOptionBufferTypeInfo;
-			Kernel = NS::TransferPtr(Device.GetDevice()->newComputePipelineState(Descriptor, MTL::PipelineOption(ComputeOption), &ComputeReflection, &ComputeError));
-			Error = ComputeError;
-			Reflection = ComputeReflection;
+			ComputeOption = (MTL::PipelineOption)(MTL::PipelineOptionArgumentInfo | MTL::PipelineOptionBufferTypeInfo);
 		}
-		else
 #endif // METAL_DEBUG_OPTIONS
-		{
-			NS::Error* ComputeError;
-			Kernel = NS::TransferPtr(Device.GetDevice()->newComputePipelineState(Descriptor, MTL::PipelineOption(0), nullptr, &ComputeError));
-			Error = ComputeError;
-		}
 
-		if (Kernel.get() == nullptr)
+		Config.Harvester = GetMetalBinaryArchiveHarvester();
+
+		FMetalPipelineResult PipelineResult = Device.GetCompiler()->CreateComputePipeline(Config, ComputeOption);
+
+		if (PipelineResult.ComputePipeline.get() == nullptr)
 		{
 			UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
-			UE_LOGF(LogRHI, Fatal, "Failed to create compute kernel: %ls", *NSStringToFString(Error->description()));
+			UE_LOGF(LogRHI, Fatal, "Failed to create compute kernel: %ls", *NSStringToFString(PipelineResult.Error->description()));
 		}
 
 		Pipeline = FMetalShaderPipelinePtr(new FMetalShaderPipeline(Device));
-		Pipeline->ComputePipelineState = Kernel;
+		Pipeline->ComputePipelineState = PipelineResult.ComputePipeline;
 		check(Pipeline->ComputePipelineState);
+
 #if METAL_DEBUG_OPTIONS
-        if(Reflection)
-        {
-            Pipeline->ComputePipelineReflection = NS::RetainPtr(Reflection);
-        }
-        
-		Pipeline->ComputeSource = GetSourceCode();
-        Pipeline->ComputeSource->retain();
-        
-		if (Reflection)
+		if (PipelineResult.ComputeReflection)
 		{
-			Pipeline->ComputeDesc = NS::RetainPtr(Descriptor);
+			Pipeline->ComputePipelineReflection = PipelineResult.ComputeReflection;
 		}
+
+		Pipeline->ComputeSource = GetSourceCode();
+		Pipeline->ComputeSource->retain();
 #endif // METAL_DEBUG_OPTIONS
-        Descriptor->release();
-        
+
 		METAL_DEBUG_OPTION(FMemory::Memzero(Pipeline->ResourceMask, sizeof(Pipeline->ResourceMask)));
 	}
 	check(Pipeline);

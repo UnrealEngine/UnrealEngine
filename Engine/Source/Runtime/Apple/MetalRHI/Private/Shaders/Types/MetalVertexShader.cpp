@@ -30,4 +30,18 @@ MTLFunctionPtr FMetalVertexShader::GetObjectFunctionForGeometryEmulation()
 {
     return GetCompiledFunction(false, 0);
 }
+
+NS::String* FMetalVertexShader::GetObjectFunctionNameNS() const
+{
+    // Object function for geometry emulation is at index 0 in the library
+    if (Library.get() != nullptr)
+    {
+        NS::Array* FunctionNames = Library->functionNames();
+        if (FunctionNames && FunctionNames->count() > 0)
+        {
+            return (NS::String*)FunctionNames->object(0);
+        }
+    }
+    return nullptr;
+}
 #endif

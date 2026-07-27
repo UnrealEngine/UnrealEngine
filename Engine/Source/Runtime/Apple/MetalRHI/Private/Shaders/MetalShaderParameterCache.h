@@ -11,6 +11,7 @@
 
 class FMetalBufferData;
 struct FMetalShaderBindings;
+class FMetalStateCache;
 
 class FMetalShaderParameterCache
 {
@@ -47,7 +48,8 @@ public:
 	/**
 	 * Commit shader parameters to the currently bound program.
 	 */
-	void CommitPackedGlobals(class FMetalStateCache* Cache, class FMetalCommandEncoder* Encoder, uint32 Frequency, const FMetalShaderBindings& Bindings);
+	template<typename TEnc>
+	void CommitPackedGlobals(FMetalStateCache* Cache, TEnc* Encoder, uint32 Frequency, const FMetalShaderBindings& Bindings);
 
 private:
 	static constexpr uint32 SizeOfFloat = sizeof(float);

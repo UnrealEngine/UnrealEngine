@@ -1,0 +1,404 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	Metal4CommandEncoder.h: Metal 4 Command Encoder Implementation.
+=============================================================================*/
+
+#pragma once
+
+#include "MetalEncoderCommon.h"
+#include "MetalCommandBuffer.h"
+
+class FMetal4BarrierData
+{
+public:
+	FMetal4BarrierData() {}
+	FMetal4BarrierData(MTL::Stages InBeforeStages,
+					   MTL::Stages InAfterStages,
+					   MTL4::VisibilityOptions InVisibility) : BeforeStages(InBeforeStages),
+															AfterStages(InAfterStages),
+															Visibility(InVisibility),
+															bIsSet(true)
+	{}
+
+	MTL::Stages BeforeStages = 0;
+	MTL::Stages AfterStages = 0;
+	MTL4::VisibilityOptions Visibility = MTL4::VisibilityOptionNone;
+
+	bool bIsSet = false;
+};
+
+/**
+ * FMetal4BindingCache:
+ *	Per-stage cache of the last values written to the MTL4::ArgumentTable for
+ *	buffer addresses, texture ResourceIDs and sampler ResourceIDs
+ */
+struct FMetal4BindingCache
+{
+	uint64           BufferGPUAddresses[ML_MaxBuffers]  = {};
+	MTL::ResourceID  TextureResourceIDs[ML_MaxTextures] = {};
+	MTL::ResourceID  SamplerResourceIDs[ML_MaxSamplers] = {};
+};
+
+/**
+ * FMetal4CommandEncoder
+ */
+class FMetal4CommandEncoder final : public FMetalEncoderCommon
+{
+public:
+	static constexpr bool bIsMetal4 = true;
+	using FQueueType = FMetal4CommandQueue;
+
+	FMetal4CommandEncoder(FMetalDevice& Device, FMetal4CommandQueue& CommandQueue);
+	~FMetal4CommandEncoder();
+	
+	void Release(void);
+	void Reset(void);
+
+	void ResetLive(void);
+
+	void StartCommandBuffer(void);
+	void EndCommandBuffer(IRHICommandContext* Context);
+
+	void WriteTimestamp(EMetal4TimestampStage Stage, uint64* Target);
+
+	bool IsParallelRenderCommandEncoderActive(void) const
+	{
+		// Metal 4 implements parallel render passes via suspend/resume chains, not a distinct
+		// parallel render command encoder, so there is never a separate parallel encoder active.
+		return false;
+	}
+
+	bool IsRenderCommandEncoderActive(void) const
+	{
+		return RenderCommandEncoder.get() != nullptr;
+	}
+
+	bool IsComputeCommandEncoderActive(void) const	
+	{
+		return ComputeCommandEncoder.get() != nullptr;
+	}
+
+	// Metal 4 runs blit and acceleration-structure work on the unified compute encoder, so these predicates intentionally alias the compute check.
+	bool IsBlitCommandEncoderActive(void) const
+	{
+		return ComputeCommandEncoder.get() != nullptr;
+	}
+
+#if METAL_RHI_RAYTRACING
+	bool IsAccelerationStructureCommandEncoderActive(void) const	
+	{
+		return ComputeCommandEncoder.get() != nullptr;
+	}
+#endif // METAL_RHI_RAYTRACING
+
+	bool IsAnyCommandEncoderActive(void) const
+	{
+		return IsRenderCommandEncoderActive() ||
+				IsComputeCommandEncoderActive() ||
+#if METAL_RHI_RAYTRACING
+				IsAccelerationStructureCommandEncoderActive() ||
+#endif
+				IsBlitCommandEncoderActive();
+	}
+
+	bool IsRenderPassDescriptorValid(void) const
+	{
+		return RenderPassDesc4 != nullptr;
+	}
+
+	MTL4::RenderPassDescriptor* GetRenderPassDescriptor4(void) const { return RenderPassDesc4; }
+
+	MTL::RenderCommandEncoder* GetRenderCommandEncoder(void);
+	MTL::ComputeCommandEncoder* GetComputeCommandEncoder(void);
+	MTL::BlitCommandEncoder* GetBlitCommandEncoder(void);
+
+#if METAL_RHI_RAYTRACING
+	MTL::AccelerationStructureCommandEncoder* GetAccelerationStructureCommandEncoder(void);
+#endif // METAL_RHI_RAYTRACING
+
+	MTLParallelRenderCommandEncoderPtr BeginParallelRenderCommandEncoding();
+	void BeginRenderCommandEncoding();
+	void BeginRenderCommandEncoding(MTL::RenderPassDescriptor* RenderPassDesc, MTLParallelRenderCommandEncoderPtr ParallelEncoder);
+	void BeginRenderCommandEncoding(MTL4::RenderPassDescriptor* RenderPassDesc, MTLParallelRenderCommandEncoderPtr ParallelEncoder);
+
+	void BeginRenderCommandEncoding(MTL4::RenderPassDescriptor* RenderPassDesc, EMetal4RenderEncoderChainPosition ChainPos);
+
+	void BeginComputeCommandEncoding(MTL::DispatchType Type = MTL::DispatchTypeSerial);
+
+#if METAL_RHI_RAYTRACING
+	void BeginAccelerationStructureCommandEncoding(void);
+#endif // METAL_RHI_RAYTRACING
+
+	void BeginBlitCommandEncoding();
+	void EndEncoding();
+
+	void InsertDebugSignpost(NS::String* String);
+	void PushDebugGroup(NS::String* String);
+	void PopDebugGroup(void);
+
+	void SetRenderPassDescriptor(MTL::RenderPassDescriptor* RenderPass);
+	void SetRenderPassDescriptor(MTL4::RenderPassDescriptor* RenderPass);
+	void SetRenderPipelineState(FMetalShaderPipeline* const PipelineState)
+	{
+		check (RenderCommandEncoder);
+		METAL_TRACE_PIPELINE(CommandBuffer, SetRenderPipelineState, (uint64)(uintptr_t)PipelineState);
+		RenderCommandEncoder->setRenderPipelineState(PipelineState->RenderPipelineState.get());
+	}
+	void SetViewport(MTL::Viewport const Viewport[], uint32 NumActive);
+	void SetFrontFacingWinding(MTL::Winding const FrontFacingWinding)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetFrontFacingWinding);
+		RenderCommandEncoder->setFrontFacingWinding(FrontFacingWinding);
+	}
+	void SetCullMode(MTL::CullMode const CullMode)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetCullMode);
+		RenderCommandEncoder->setCullMode(CullMode);
+	}
+	void SetDepthBias(float const DepthBias, float const SlopeScale, float const Clamp)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetDepthBias);
+		RenderCommandEncoder->setDepthBias(DepthBias, SlopeScale, Clamp);
+	}
+	void SetScissorRect(MTL::ScissorRect const Rect[], uint32 NumActive);
+	void SetTriangleFillMode(MTL::TriangleFillMode const FillMode)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetTriangleFillMode);
+		RenderCommandEncoder->setTriangleFillMode(FillMode);
+	}
+	void SetDepthClipMode(MTL::DepthClipMode DepthClipMode)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetDepthClipMode);
+		RenderCommandEncoder->setDepthClipMode(DepthClipMode);
+	}
+	void SetBlendColor(float const Red, float const Green, float const Blue, float const Alpha)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetBlendColor);
+		RenderCommandEncoder->setBlendColor(Red, Green, Blue, Alpha);
+	}
+	
+	void SetDepthStencilState(MTL::DepthStencilState* DepthStencilState);
+	void SetStencilReferenceValue(uint32 const ReferenceValue)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetStencilReferenceValue);
+		RenderCommandEncoder->setStencilReferenceValue(ReferenceValue);
+	}
+	void SetVisibilityResultMode(MTL::VisibilityResultMode const Mode, NS::UInteger const Offset)
+	{
+		check(RenderCommandEncoder);
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetVisibilityResultMode);
+		RenderCommandEncoder->setVisibilityResultMode(Mode, Offset);
+	}
+
+#if METAL_RHI_RAYTRACING
+	void SetShaderAccelerationStructure(MTL::FunctionType const FunctionType, MTLAccelerationStructurePtr AccelerationStructure, NS::UInteger const Index);
+#endif // METAL_RHI_RAYTRACING
+
+	void SetShaderBuffer(MTL::FunctionType const FunctionType, FMetalBufferPtr Buffer, NS::UInteger const Offset,
+						 NS::UInteger const Length, NS::UInteger const Index, MTL::ResourceUsage const Usage,
+						 EPixelFormat const Format = PF_Unknown, NS::UInteger const ElementRowPitch = 0,
+						 TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources = {});
+	
+	void SetShaderData(MTL::FunctionType const FunctionType, FMetalBufferData* Data, NS::UInteger const Offset,
+					   NS::UInteger const Index, EPixelFormat const Format = PF_Unknown, NS::UInteger const ElementRowPitch = 0);
+	void SetShaderBytes(MTL::FunctionType const FunctionType, uint8 const* Bytes, NS::UInteger const Length, NS::UInteger const Index);
+
+	void SetShaderTexture(MTL::FunctionType const FunctionType, MTL::Texture* Texture, NS::UInteger const Index, MTL::ResourceUsage const Usage);
+	void SetShaderSamplerState(MTL::FunctionType const FunctionType, MTL::SamplerState* Sampler, NS::UInteger const Index);
+	void SetShaderSideTable(MTL::FunctionType const FunctionType, NS::UInteger const Index)
+	{
+		METAL_TRACE_CMD_SIMPLE(CommandBuffer, SetShaderSideTable);
+		if (Index < ML_MaxBuffers)
+		{
+			SetShaderData(FunctionType, ShaderBuffers[uint32(FunctionType)].SideTable, 0, Index);
+		}
+	}
+	void UseIndirectArgumentResource(MTL::Texture* Texture, MTL::ResourceUsage const Usage);
+	void UseIndirectArgumentResource(FMetalBufferPtr Buffer, MTL::ResourceUsage const Usage);
+	void CommitArgumentTables();
+	
+	void SetIntraPassBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false);
+	void EmitProducerBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false);
+	void EmitConsumerBarrier(MTL::Stages BeforeStage, MTL::Stages AfterStage, bool bResourceAlias = false);
+	void FlushBarriers(bool bResetAfterFlush = true);
+
+	// Producer barriers for internal blit-stage ops (fill/copy). Engine transitions model these as
+	// dispatch-stage work, so the ops must self-order: cross-encoder via barrierAfterStages, and
+	// same-encoder consumers via a staged intra barrier their FlushBarriers emits.
+	void EmitBlitWorkBarriers();
+
+	void DrawPrimitives(MTL::PrimitiveType PrimitiveType, uint64 VertexStart, uint64 VertexCount, uint64 InstanceCount, uint64 BaseInstance, bool bBindless);
+	void DrawPrimitivesIndirect(MTL::PrimitiveType PrimitiveType, FMetalBufferPtr IndirectBuffer, uint64 IndirectBufferOffset, bool bBindless);
+	void DrawIndexedPrimitives(MTL::PrimitiveType PrimitiveType, uint64 IndexCount, MTL::IndexType IndexType,
+							   FMetalBufferPtr IndexBuffer, uint64 IndexBufferOffset, uint64 InstanceCount,
+							   int64 BaseVertex, uint64 BaseInstance, bool bBindless);
+	
+	void DrawIndexedPrimitivesIndirect(MTL::PrimitiveType PrimitiveType, MTL::IndexType IndexType, FMetalBufferPtr IndexBuffer,
+									   FMetalBufferPtr IndirectBuffer, uint64 IndirectBufferOffset, bool bBindless);
+
+	void SetComputePipelineState(FMetalShaderPipelinePtr State)
+	{
+		check(ComputeCommandEncoder);
+		METAL_TRACE_PIPELINE(CommandBuffer, SetComputePipelineState, (uint64)(uintptr_t)State.Get());
+		ComputeCommandEncoder->setComputePipelineState(State->ComputePipelineState.get());
+	}
+	void SetComputePipelineState(MTL::ComputePipelineState* State)
+	{
+		check(ComputeCommandEncoder);
+		METAL_TRACE_PIPELINE(CommandBuffer, SetComputePipelineState, (uint64)(uintptr_t)State);
+		if (State)
+		{
+			ComputeCommandEncoder->setComputePipelineState(State);
+		}
+	}
+
+	void UseResource(MTL::Resource* Resource, MTL::ResourceUsage const Usage);
+	void UseResources(TArray<MTL::Resource*> const& Resources, MTL::ResourceUsage const Usage, MTL::RenderStages RenderStages = 0);
+	void UseHeaps(TArray<MTL::Heap*> const& Heaps, const MTL::FunctionType Function);
+
+	void FillBuffer(MTL::Buffer* Buffer, NS::Range Range, uint8 Value);
+	void CopyFromTextureToBuffer(MTL::Texture* Texture, uint32 SourceSlice, uint32 SourceLevel, MTL::Origin SourceOrigin, MTL::Size SourceSize, FMetalBufferPtr DestBuffer, uint32 DestOffset, uint32 DestBytesPerRow, uint32 DestBytesPerImage, MTL::BlitOption Options);
+	void CopyFromBufferToTexture(FMetalBufferPtr SourceBuffer, uint32 SourceOffset, uint32 SourceBytesPerRow, uint32 SourceBytesPerImage, MTL::Size SourceSize, MTL::Texture* DestTexture, uint32 DestSlice, uint32 DestLevel, MTL::Origin DestOrigin, MTL::BlitOption Options);
+	void CopyFromTextureToTexture(MTL::Texture* SourceTexture, uint32 SourceSlice, uint32 SourceLevel, MTL::Origin SourceOrigin, MTL::Size SourceSize, MTL::Texture* DestTexture, uint32 DestSlice, uint32 DestLevel, MTL::Origin DestOrigin);
+	void CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffer, NS::UInteger SourceOffset, FMetalBufferPtr DestBuffer, NS::UInteger DestOffset, NS::UInteger Size);
+
+#if METAL_RHI_RAYTRACING
+
+	void BuildAccelerationStructure(MTL::AccelerationStructure* AccelerationStructure, MTL::AccelerationStructureDescriptor* Descriptor, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset);
+	void RefitAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset);
+	void WriteCompactedAccelerationStructureSize(MTL::AccelerationStructure* AccelerationStructure, MTL::Buffer* Buffer, NS::UInteger Offset);
+	void CopyAndCompactAccelerationStructure(MTL::AccelerationStructure* SourceAccelerationStructure, MTL::AccelerationStructure* DestinationAccelerationStructure);
+
+	void BuildAccelerationStructureMTL4(MTL::AccelerationStructure* AccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset);
+	void RefitAccelerationStructureMTL4(MTL::AccelerationStructure* SourceAccelerationStructure, MTL4::AccelerationStructureDescriptor* Descriptor, MTL::AccelerationStructure* DestinationAccelerationStructure, MTL::Buffer* ScratchBuffer, NS::UInteger ScratchBufferOffset);
+
+#endif // METAL_RHI_RAYTRACING
+
+private:
+	MTL4ArgumentTablePtr& AllocateArgumentTable(MTL::FunctionType FunctionType);
+
+	void SetShaderBufferInternal(MTL::FunctionType Function, FMetalBufferPtr Buffer, uint32 Offset, uint32 Index);
+
+	void InvalidateBindingCache();
+	void EnsureComputeEncoderForBlit();
+
+	// afterEncoderStages = producer stages that already ran; beforeEncoderStages = consumer stages that must wait
+	void BarrierAfterEncoderStages(MTL::Stages AfterEncoderStages, MTL::Stages BeforeEncoderStages, MTL4::VisibilityOptions Visibility);
+	// afterQueueStages = producer stages in previous passes; beforeStages = consumer stages in THIS pass that must wait
+	void BarrierAfterQueueStages(MTL::Stages AfterQueueStages, MTL::Stages BeforeStages, MTL4::VisibilityOptions Visibility);
+	// afterStages = producer stages within THIS encoder; beforeQueueStages = consumer stages queue-wide that must wait
+	void BarrierAfterStages(MTL::Stages AfterStages, MTL::Stages BeforeQueueStages, MTL4::VisibilityOptions Visibility);
+
+	// Replay any pending consumer barrier on the now-active encoder. Called from the
+	// Begin*CommandEncoding sites after the new encoder is installed. See PendingConsumerBarrier.
+	void FlushPendingConsumerBarrier();
+
+	void EmitImplicitSharedAttachmentBarrier();
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
+	enum class EForceFullBarriersMode : int32
+	{
+		Off                          = 0,
+		SaturateEncoderOnly          = 1,   // BarrierAfterEncoderStages + SetIntraPassBarrier (intra-encoder axis)
+		SaturateQueueOnly            = 2,   // BarrierAfterQueueStages (cross-encoder consumer axis)
+		SaturateStagesOnly           = 3,   // BarrierAfterStages (cross-encoder producer axis)
+		SaturateAllAxes              = 4,   // modes 1+2+3 combined
+		SaturateAllPlusPreDraw       = 5,   // mode 4 + full intra-encoder barrier before every draw
+		SaturateAllPlusEncoderBegin  = 6,   // mode 5 + full queue-stage barrier at every encoder begin
+		SaturateIntraAndConsumer     = 7,   // modes 1+2 (intra + cross-encoder consumer)
+		SaturateIntraAndProducer     = 8,   // modes 1+3 (intra + cross-encoder producer)
+		SaturateConsumerAndProducer  = 9,   // modes 2+3 (cross-encoder consumer + producer)
+	};
+
+	EForceFullBarriersMode GetForceFullBarriersMode() const;
+
+	bool IsIntraEncoderAxisSaturated() const;
+	bool IsCrossEncoderConsumerAxisSaturated() const;
+	bool IsCrossEncoderProducerAxisSaturated() const;
+	MTL::Stages GetActiveEncoderProducerStages() const;
+	MTL::Stages GetActiveEncoderConsumerStages() const;
+	void DebugSaturateBarriersBeforeDraw();
+	void DebugSaturateBarriersAtEncoderBegin();
+#endif
+
+private:
+	FMetal4CommandQueue& CommandQueue;
+
+	MTL4::CommandBuffer* Metal4CommandBuffer = nullptr;
+
+	// Metal 4 render pass descriptor (non-owning; caller manages lifetime for the standard begin paths).
+	MTL4::RenderPassDescriptor* RenderPassDesc4 = nullptr;
+
+	// Owned descriptor copy for chain-aware encoder begin (suspend/resume parallel pass).	 
+	NS::SharedPtr<MTL4::RenderPassDescriptor> OwnedRenderPassDesc;
+
+	// Chain position for the currently-open render encoder. 
+	EMetal4RenderEncoderChainPosition CurrentChainPosition = EMetal4RenderEncoderChainPosition::Standalone;
+
+	// CB ended with a Suspending/R|S chain encoder — CB-level commands are illegal until the
+	// chain's Resuming closer; WriteTimestamp must skip CB-level writes.
+	bool bEndedSuspendedChainEncoder = false;
+
+	MTL4RenderCommandEncoderPtr RenderCommandEncoder = nullptr;
+	MTL4ComputeCommandEncoderPtr ComputeCommandEncoder = nullptr;
+
+	// Per-stage argument tables. Indexed by uint32(FunctionType). 
+	MTL4ArgumentTablePtr ArgumentTables[int(MTL::FunctionTypeObject) + 1];
+
+	// Per-stage cache of last values written to that stage's argument table.
+	FMetal4BindingCache BindingCache[int(MTL::FunctionTypeObject) + 1];
+
+	FMetal4BarrierData IntraPassBarrier;
+
+	// Consumer-barrier requests that arrived between encoders. EndResourceTransitions runs in the
+	// producer's epilogue, after EndEncoding() but before the next encoder begins
+	struct FMetal4PendingConsumerBarrier
+	{
+		MTL::Stages             AfterStages  = 0;
+		MTL::Stages             BeforeStages = 0;
+		MTL4::VisibilityOptions Visibility   = MTL4::VisibilityOptionNone;
+		bool                    bPending     = false;
+	};
+	FMetal4PendingConsumerBarrier PendingConsumerBarrier;
+
+	// Last barrier of each type on the active encoder (render or compute), cleared by any command, used to drop redundant re-emits (r.Metal4.BatchBarriers).
+	struct FMetal4BatchedBarrier
+	{
+		MTL::Stages             AfterStages  = 0;
+		MTL::Stages             BeforeStages = 0;
+		MTL4::VisibilityOptions Visibility   = MTL4::VisibilityOptionNone;
+		bool                    bValid       = false;
+	};
+
+	enum class EMetal4BatchedBarrierType : uint8
+	{
+		AfterEncoder,
+		AfterQueue,
+		AfterStages,
+		Count
+	};
+
+	FMetal4BatchedBarrier LastBarrier[static_cast<int32>(EMetal4BatchedBarrierType::Count)];
+
+	void InvalidateBatchedBarriers()
+	{
+		for (FMetal4BatchedBarrier& Barrier : LastBarrier)
+		{
+			Barrier.bValid = false;
+		}
+	}
+
+	// True if a barrier of this type/masks should be emitted, false if subsumed by the last one on the
+	// active encoder. Records it as the new last barrier when returning true. Shared by render and compute.
+	bool ShouldEmitBatchedBarrier(EMetal4BatchedBarrierType BarrierType, MTL::Stages AfterStages, MTL::Stages BeforeStages, MTL4::VisibilityOptions Visibility);
+
+	void EmitBatchedComputeBarrier(EMetal4BatchedBarrierType BarrierType, MTL::Stages AfterStages, MTL::Stages BeforeStages, MTL4::VisibilityOptions Visibility);
+};

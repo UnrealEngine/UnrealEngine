@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+/*=============================================================================
+	MetalProfiler.cpp: Metal RHI GPU profiler implementation.
+=============================================================================*/
+
 #include "MetalProfiler.h"
 #include "MetalRHIPrivate.h"
 #include "MetalDynamicRHI.h"
@@ -65,11 +69,9 @@ void WriteString(FArchive* OutputFile, const char* String)
 
 #if WITH_RHI_BREADCRUMBS
 
-void FMetalBreadcrumbProfiler::ResolveBreadcrumbTrackerStream(FMetalCommandBuffer* CmdBuffer)
+void FMetalBreadcrumbProfiler::ResolveBreadcrumbTrackerStream(TArray<FMetalBreadcrumbTrackerObject>& BreadcrumbTrackerStream)
 {
-	FScopeLock Lock(&Mutex);
-
-	for(FMetalBreadcrumbTrackerObject& Tracker : CmdBuffer->BreadcrumbTrackerStream)
+	for(FMetalBreadcrumbTrackerObject& Tracker : BreadcrumbTrackerStream)
 	{
 		switch(Tracker.Type)
 		{
@@ -89,14 +91,13 @@ void FMetalBreadcrumbProfiler::ResolveBreadcrumbTrackerStream(FMetalCommandBuffe
 				break;
 			}
 			case EMetalBreadcrumbTrackerType::Invalid:
+				checkf(false, TEXT("FMetalBreadcrumbTrackerObject reached resolver with Invalid Type — a writer added an entry without setting Type."));
+				break;
 			default:
-				// Out-of-range Type implies memory corruption, not a missed case.
-				checkf(false, TEXT("FMetalBreadcrumbTrackerObject has invalid Type %u"), uint8(Tracker.Type));
+				checkf(false, TEXT("FMetalBreadcrumbTrackerObject Type=%u is out of enum range — likely memory corruption, not a missed switch case."), uint8(Tracker.Type));
 				break;
 		}
 	}
-
-	ResolveTopForCmdBuffer(CmdBuffer);
 }
 
 #endif
