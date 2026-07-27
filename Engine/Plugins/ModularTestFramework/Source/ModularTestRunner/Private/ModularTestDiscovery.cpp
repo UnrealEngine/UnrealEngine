@@ -540,25 +540,21 @@ void FModularTestDiscovery::DiscoverPythonTests(const FString& TestCompanionPlug
 	}
 
 #if WITH_EDITOR
-	IPythonScriptPlugin* PythonPlugin = nullptr;
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("PythonScriptPlugin")))
+	IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get();
+	if (PythonPlugin)
 	{
-		PythonPlugin = IPythonScriptPlugin::Get();
-		if (PythonPlugin)
+		PythonPlugin->ForceEnablePythonAtRuntime();
+		if (!PythonPlugin->IsPythonAvailable())
 		{
-			PythonPlugin->ForceEnablePythonAtRuntime();
-			if (!PythonPlugin->IsPythonAvailable())
+			if (PythonPlugin->IsPythonConfigured())
 			{
-				if (PythonPlugin->IsPythonConfigured())
-				{
-					UE_LOGF(LogModularTest, Error, "Python force-enable failed. Cannot run Python tests from '%ls'.", *TestCompanionPluginName);
-				}
-				else
-				{
-					UE_LOGF(LogModularTest, Display, "Python not yet configured; skipping Python test discovery for '%ls'.", *TestCompanionPluginName);
-				}
-				PythonPlugin = nullptr;
+				UE_LOGF(LogModularTest, Error, "Python force-enable failed. Cannot run Python tests from '%ls'.", *TestCompanionPluginName);
 			}
+			else
+			{
+				UE_LOGF(LogModularTest, Display, "Python not yet configured; skipping Python test discovery for '%ls'.", *TestCompanionPluginName);
+			}
+			PythonPlugin = nullptr;
 		}
 	}
 
@@ -808,10 +804,10 @@ TArray<FString> FModularTestDiscovery::FindPythonTestFiles(const FString& TestCo
 	FindPythonTestsForPath(FPaths::Combine(Plugin->GetContentDir(), TEXTVIEW("Python"), TEXTVIEW("Tests")));
 
 #if WITH_EDITOR
-	if (FModuleManager::Get().IsModuleLoaded(TEXT("PythonScriptPlugin")))
+	if (IPythonScriptPlugin* PythonPlugin = IPythonScriptPlugin::Get())
 	{
 		TArray<FString> AdditionalPaths;
-		IPythonScriptPlugin::Get()->GetAdditionalPathsInterface().GetAdditionalPaths(*TestCompanionPluginName, AdditionalPaths);
+		PythonPlugin->GetAdditionalPathsInterface().GetAdditionalPaths(*TestCompanionPluginName, AdditionalPaths);
 		for (const FString& AdditionalPath : AdditionalPaths)
 		{
 			FindPythonTestsForPath(FPaths::Combine(AdditionalPath, TEXTVIEW("Tests")));
