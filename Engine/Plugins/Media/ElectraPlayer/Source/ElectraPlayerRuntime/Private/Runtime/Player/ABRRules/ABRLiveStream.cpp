@@ -6,7 +6,6 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 
 #include "Player/Manifest.h"
-#include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
 
@@ -318,7 +317,7 @@ private:
 	FStreamWorkVars VideoWorkVars;
 	FStreamWorkVars AudioWorkVars;
 
-	int32 ForcedInitialBandwidth = 0;
+	int64 ForcedInitialBandwidth = 0;
 
 	FLatencyExceededVars LatencyExceededVars;
 	bool bIsBuffering = false;
@@ -333,7 +332,6 @@ private:
 
 	// Configuration
 	TMediaOptionalValue<int32> HTTPStatusCodeToDenyStream;
-	bool bRebufferingJustResumesLoading = false;
 	bool bEmergencyBufferSlowdownPossible = false;
 
 	// Segment duration to use if no value can be obtained.
@@ -397,7 +395,6 @@ FABRLiveStream::FABRLiveStream(IABRInfoInterface* InInfo, EMediaFormatType InFor
 	, FormatType(InFormatType)
 	, PresentationType(InPresentationType)
 {
-	bRebufferingJustResumesLoading = Info->GetOptionValue(OptionRebufferingContinuesLoading).SafeGetBool(false);
 	if (Info->HaveOptionValue(ABR::OptionKeyABR_CDNSegmentDenyHTTPStatus))
 	{
 		HTTPStatusCodeToDenyStream.Set((int32) Info->GetOptionValue(ABR::OptionKeyABR_CDNSegmentDenyHTTPStatus).SafeGetInt64(-1));
@@ -677,7 +674,8 @@ void FABRLiveStream::ReportDownloadEnd(const Metrics::FSegmentDownloadStats& Seg
 			int64 Bandwidth = -1;
 			if (SegmentDownloadStats.NumBytesDownloaded && SegmentDownloadStats.TimeToDownload > 0.0)
 			{
-				const double DlBandwidth = SegmentDownloadStats.NumBytesDownloaded * 8 / (SegmentDownloadStats.TimeToDownload - SegmentDownloadStats.TimeToFirstByte);
+				const double dt = SegmentDownloadStats.TimeToDownload - SegmentDownloadStats.TimeToFirstByte;
+				const double DlBandwidth = dt > 0.0 ? SegmentDownloadStats.NumBytesDownloaded * 8 / (SegmentDownloadStats.TimeToDownload - SegmentDownloadStats.TimeToFirstByte) : 0.0;
 				if (DlBandwidth > 0.0)
 				{
 					Bandwidth = Utils::Min((int64)DlBandwidth, (int64)(WorkVars->HighestQualityStreamBitrate * ClampBandwidthToMaxStreamBitrateScaleFactor));
@@ -708,7 +706,11 @@ void FABRLiveStream::ReportDownloadEnd(const Metrics::FSegmentDownloadStats& Seg
 				}
 				else
 				{
-					WorkVars->AverageThroughput.AddValue(WorkVars->AverageThroughput.GetLastSample() / 2);
+					int64 HalfLast = WorkVars->AverageThroughput.GetLastSample() / 2;
+					if (HalfLast > 0)
+					{
+						WorkVars->AverageThroughput.AddValue(HalfLast);
+					}
 				}
 				if (Bandwidth > 0)
 				{
@@ -753,7 +755,7 @@ void FABRLiveStream::ReportDownloadEnd(const Metrics::FSegmentDownloadStats& Seg
 			}
 		}
 
-		if (WorkVars->QualityMetrics.Contains(QualityIndex))
+		if (Throughput > 0 && WorkVars->QualityMetrics.Contains(QualityIndex))
 		{
 			// Update the metrics of the downloaded segment
 			FQualityMetrics& segQM = WorkVars->QualityMetrics[QualityIndex];
@@ -859,14 +861,14 @@ void FABRLiveStream::RepresentationsChanged(EStreamType InStreamType, TSharedPtr
 	PrepareLatencyConfiguration();
 }
 
-void FABRLiveStream::SetBandwidth(int64 bitsPerSecond)
+void FABRLiveStream::SetBandwidth(int64 InBitsPerSecond)
 {
-	ForcedInitialBandwidth = (int32)bitsPerSecond;
+	ForcedInitialBandwidth = Utils::Max((int64)0, InBitsPerSecond);
 }
 
-void FABRLiveStream::SetForcedNextBandwidth(int64 bitsPerSecond, double /*minBufferTimeBeforePlayback*/)
+void FABRLiveStream::SetForcedNextBandwidth(int64 InBitsPerSecond, double /*minBufferTimeBeforePlayback*/)
 {
-	ForcedInitialBandwidth = (int32)bitsPerSecond;
+	ForcedInitialBandwidth = Utils::Max((int64)0, InBitsPerSecond);
 }
 
 int64 FABRLiveStream::GetLastBandwidth()
@@ -1123,6 +1125,10 @@ IAdaptiveStreamSelector::ESegmentAction FABRLiveStream::PerformSelection(const T
 	if (InCandidates.Num())
 	{
 		FStreamWorkVars* WorkVars = GetWorkVars(StreamType);
+		if (!WorkVars)
+		{
+			return IAdaptiveStreamSelector::ESegmentAction::Fail;
+		}
 		double Now = Info->ABRGetWallclockTime().GetAsSeconds();
 
 		double BandwidthScore = 1.0;
@@ -1147,12 +1153,11 @@ IAdaptiveStreamSelector::ESegmentAction FABRLiveStream::PerformSelection(const T
 
 		bool bEOS = false;
 		const double AvailableDuration = GetPlayablePlayerDuration(bEOS, StreamType);
-		const double DownloadLatency = WorkVars ? WorkVars->AverageLatency.GetWeightedMax(DefaultNetworkLatency) : DefaultNetworkLatency;
+		const double DownloadLatency = WorkVars->AverageLatency.GetWeightedMax(DefaultNetworkLatency);
 
-		if (WorkVars && StreamType == EStreamType::Video)
+		FScopeLock lock(&WorkVars->Lock);
+		if (StreamType == EStreamType::Video)
 		{
-			FScopeLock lock(&WorkVars->Lock);
-
 			int64 AvailableDownloadBPS = 0;
 			const int64 DefaultInitialBandwidth = Utils::Max(WorkVars->LowestQualityStreamBitrate, (int64)ForcedInitialBandwidth);
 			if (WorkVars->bIsLowLatencyEnabled)
@@ -1182,7 +1187,7 @@ IAdaptiveStreamSelector::ESegmentAction FABRLiveStream::PerformSelection(const T
 				FDecisionAttributes da;
 				da.QualityIndex = Can->QualityIndex;
 				da.Bitrate = Can->Bitrate;
-				da.EstimatedTimeToDownload = DownloadLatency + OvertimePenalty + EstimatedSegmentBitSize / (double)AvailableDownloadBPS;
+				da.EstimatedTimeToDownload = AvailableDownloadBPS > 0.0 ? DownloadLatency + OvertimePenalty + EstimatedSegmentBitSize / (double)AvailableDownloadBPS : AvgSegDur;
 				da.BandwidthScore = AvgSegDur / (da.EstimatedTimeToDownload * ConsumptionRateScale);
 				QualityDecision.Emplace(MoveTemp(da));
 			}
@@ -1326,145 +1331,138 @@ IAdaptiveStreamSelector::ESegmentAction FABRLiveStream::PerformSelection(const T
 		}
 		else
 		{
-			if (WorkVars)
+			TArray<FDecisionAttributes> QualityDecision;
+
+			CurrentStreamQualityIndex = WorkVars->SegmentDownloadHistory.Num() ? WorkVars->SegmentDownloadHistory.BackRef().QualityIndex : -1;
+
+			for(auto &Can : InCandidates)
 			{
-				FScopeLock lock(&WorkVars->Lock);
+				FDecisionAttributes da;
+				da.QualityIndex = Can->QualityIndex;
+				da.Bitrate = Can->Bitrate;
+				da.bIsCandidate = true;
+				QualityDecision.Emplace(MoveTemp(da));
+			}
 
-				TArray<FDecisionAttributes> QualityDecision;
-
-				CurrentStreamQualityIndex = WorkVars->SegmentDownloadHistory.Num() ? WorkVars->SegmentDownloadHistory.BackRef().QualityIndex : -1;
-
-				for(auto &Can : InCandidates)
+			for(int32 i=QualityDecision.Num()-1; i>=0; --i)
+			{
+				if (QualityDecision[i].bIsCandidate || i==0)
 				{
-					FDecisionAttributes da;
-					da.QualityIndex = Can->QualityIndex;
-					da.Bitrate = Can->Bitrate;
-					da.bIsCandidate = true;
-					QualityDecision.Emplace(MoveTemp(da));
-				}
-
-				for(int32 i=QualityDecision.Num()-1; i>=0; --i)
-				{
-					if (QualityDecision[i].bIsCandidate || i==0)
-					{
-						BandwidthScore = QualityDecision[i].BandwidthScore;
-						NewQualityIndex = QualityDecision[i].QualityIndex;
-						break;
-					}
+					BandwidthScore = QualityDecision[i].BandwidthScore;
+					NewQualityIndex = QualityDecision[i].QualityIndex;
+					break;
 				}
 			}
 		}
 
-		check(NewQualityIndex >= 0);
 		TSharedPtrTS<FABRStreamInformation> Candidate = GetStreamInfoForQualityIndex(StreamType, NewQualityIndex);
 		if (Candidate.IsValid())
 		{
-			if (WorkVars)
+			if (NewQualityIndex != CurrentStreamQualityIndex)
 			{
-				if (NewQualityIndex != CurrentStreamQualityIndex)
+				FQualityMetrics& newQM = WorkVars->QualityMetrics.FindOrAdd(NewQualityIndex);
+				newQM.AverageKbps.Reset();
+				newQM.SelectedAtRatio = BandwidthScore;
+				newQM.SelectedAtTime = Now;
+				newQM.DeselectedAtTime = Now;
+				newQM.DeselectReason = FQualityMetrics::EDeselectReason::None;
+
+				if (CurrentStreamQualityIndex >= 0)
 				{
-					FQualityMetrics& newQM = WorkVars->QualityMetrics.FindOrAdd(NewQualityIndex);
-					newQM.AverageKbps.Reset();
-					newQM.SelectedAtRatio = BandwidthScore;
-					newQM.SelectedAtTime = Now;
-					newQM.DeselectedAtTime = Now;
-					newQM.DeselectReason = FQualityMetrics::EDeselectReason::None;
+					FQualityMetrics& leaveQM = WorkVars->QualityMetrics.FindOrAdd(CurrentStreamQualityIndex);
+					leaveQM.DeselectedAtTime = Now;
 
-					if (CurrentStreamQualityIndex >= 0)
+					FQualityMetrics::EDeselectReason SwitchReason = FQualityMetrics::EDeselectReason::None;
+					if (NewQualityIndex < CurrentStreamQualityIndex)
 					{
-						FQualityMetrics& leaveQM = WorkVars->QualityMetrics.FindOrAdd(CurrentStreamQualityIndex);
-						leaveQM.DeselectedAtTime = Now;
-
-						FQualityMetrics::EDeselectReason SwitchReason = FQualityMetrics::EDeselectReason::None;
-						if (NewQualityIndex < CurrentStreamQualityIndex)
+						if (WorkVars->Decision == FStreamWorkVars::EDecision::AllGood)
 						{
-							if (WorkVars->Decision == FStreamWorkVars::EDecision::AllGood)
+							if (!bIsBufferStable && BufferTrend < 0)
 							{
-								if (!bIsBufferStable && BufferTrend < 0)
-								{
-									SwitchReason = FQualityMetrics::EDeselectReason::BufferLoss;
-								}
-								else
-								{
-									SwitchReason = FQualityMetrics::EDeselectReason::Bandwidth;
-								}
+								SwitchReason = FQualityMetrics::EDeselectReason::BufferLoss;
 							}
 							else
 							{
-								SwitchReason = FQualityMetrics::EDeselectReason::DownloadError;
+								SwitchReason = FQualityMetrics::EDeselectReason::Bandwidth;
 							}
 						}
 						else
 						{
-							/*
-								When switching up we need to change all the lower quality stream deselect reason
-								from "buffer loss" to "bandwidth" to allow them to be selected again in the next downswitch.
-							*/
-							for(auto &qm : WorkVars->QualityMetrics)
-							{
-								if (qm.Key < NewQualityIndex)
-								{
-									qm.Value.DeselectReason = qm.Value.DeselectReason == FQualityMetrics::EDeselectReason::BufferLoss ? FQualityMetrics::EDeselectReason::Bandwidth : qm.Value.DeselectReason;
-								}
-							}
-							SwitchReason = FQualityMetrics::EDeselectReason::Upswitch;
+							SwitchReason = FQualityMetrics::EDeselectReason::DownloadError;
 						}
-						leaveQM.DeselectReason = SwitchReason;
 					}
-				}
-
-				WorkVars->ClearForNextDownload();
-				WorkVars->QualityIndexDownloading = NewQualityIndex;
-				WorkVars->BitrateDownloading = Candidate->Bitrate;
-				WorkVars->BufferContentDurationAtSegmentStart = AvailableDuration;
-				WorkVars->ExpectedNetworkLatency = DownloadLatency;
-
-				// For low-latency we want to fetch the init segments of the streams one quality level up and below
-				// in case we can/have to switch there on the next iteration. We do not want to take the penalty of
-				// downloading them just in time then.
-				if (WorkVars->bIsLowLatencyEnabled)
-				{
-					auto GetNeighbour = [&](bool bUp) -> TSharedPtrTS<FABRStreamInformation>
+					else
 					{
-						for(int32 i=0; i<InCandidates.Num(); ++i)
+						/*
+							When switching up we need to change all the lower quality stream deselect reason
+							from "buffer loss" to "bandwidth" to allow them to be selected again in the next downswitch.
+						*/
+						for(auto &qm : WorkVars->QualityMetrics)
 						{
-							if (InCandidates[i]->QualityIndex == NewQualityIndex)
+							if (qm.Key < NewQualityIndex)
 							{
-								if (bUp && i+1 < InCandidates.Num())
-								{
-									return InCandidates[i+1];
-								}
-								else if (!bUp && i>0)
-								{
-									return InCandidates[i-1];
-								}
+								qm.Value.DeselectReason = qm.Value.DeselectReason == FQualityMetrics::EDeselectReason::BufferLoss ? FQualityMetrics::EDeselectReason::Bandwidth : qm.Value.DeselectReason;
 							}
 						}
-						return nullptr;
-					};
-
-					TArray<IManifest::IPlayPeriod::FInitSegmentPreload> InitSegmentsToPreload;
-					TSharedPtrTS<FABRStreamInformation> OneUp = GetNeighbour(true);
-					TSharedPtrTS<FABRStreamInformation> OneDown = GetNeighbour(false);
-					if (OneUp.IsValid() || OneDown.IsValid())
-					{
-						IManifest::IPlayPeriod::FInitSegmentPreload pl;
-						if (OneUp.IsValid())
-						{
-							pl.AdaptationSetID = OneUp->AdaptationSetUniqueID;
-							pl.RepresentationID = OneUp->RepresentationUniqueID;
-							InitSegmentsToPreload.Emplace(MoveTemp(pl));
-						}
-						if (OneDown.IsValid())
-						{
-							pl.AdaptationSetID = OneDown->AdaptationSetUniqueID;
-							pl.RepresentationID = OneDown->RepresentationUniqueID;
-							InitSegmentsToPreload.Emplace(MoveTemp(pl));
-						}
-						CurrentPlayPeriod->TriggerInitSegmentPreload(InitSegmentsToPreload);
+						SwitchReason = FQualityMetrics::EDeselectReason::Upswitch;
 					}
+					leaveQM.DeselectReason = SwitchReason;
 				}
 			}
+
+			WorkVars->ClearForNextDownload();
+			WorkVars->QualityIndexDownloading = NewQualityIndex;
+			WorkVars->BitrateDownloading = Candidate->Bitrate;
+			WorkVars->BufferContentDurationAtSegmentStart = AvailableDuration;
+			WorkVars->ExpectedNetworkLatency = DownloadLatency;
+
+			// For low-latency we want to fetch the init segments of the streams one quality level up and below
+			// in case we can/have to switch there on the next iteration. We do not want to take the penalty of
+			// downloading them just in time then.
+			if (WorkVars->bIsLowLatencyEnabled)
+			{
+				auto GetNeighbour = [&](bool bUp) -> TSharedPtrTS<FABRStreamInformation>
+				{
+					for(int32 i=0; i<InCandidates.Num(); ++i)
+					{
+						if (InCandidates[i]->QualityIndex == NewQualityIndex)
+						{
+							if (bUp && i+1 < InCandidates.Num())
+							{
+								return InCandidates[i+1];
+							}
+							else if (!bUp && i>0)
+							{
+								return InCandidates[i-1];
+							}
+						}
+					}
+					return nullptr;
+				};
+
+				TArray<IManifest::IPlayPeriod::FInitSegmentPreload> InitSegmentsToPreload;
+				TSharedPtrTS<FABRStreamInformation> OneUp = GetNeighbour(true);
+				TSharedPtrTS<FABRStreamInformation> OneDown = GetNeighbour(false);
+				if (OneUp.IsValid() || OneDown.IsValid())
+				{
+					IManifest::IPlayPeriod::FInitSegmentPreload pl;
+					if (OneUp.IsValid())
+					{
+						pl.AdaptationSetID = OneUp->AdaptationSetUniqueID;
+						pl.RepresentationID = OneUp->RepresentationUniqueID;
+						InitSegmentsToPreload.Emplace(MoveTemp(pl));
+					}
+					if (OneDown.IsValid())
+					{
+						pl.AdaptationSetID = OneDown->AdaptationSetUniqueID;
+						pl.RepresentationID = OneDown->RepresentationUniqueID;
+						InitSegmentsToPreload.Emplace(MoveTemp(pl));
+					}
+					CurrentPlayPeriod->TriggerInitSegmentPreload(InitSegmentsToPreload);
+				}
+			}
+
+			lock.Unlock();
 
 			CurrentPlayPeriod->SelectStream(Candidate->AdaptationSetUniqueID, Candidate->RepresentationUniqueID, Candidate->QualityIndex, Info->GetStreamInformations(StreamType).Num()-1);
 			if (bRetryIfPossible)
@@ -1655,7 +1653,7 @@ IAdaptiveStreamSelector::FRebufferAction FABRLiveStream::GetRebufferAction()
 
 	if (PresentationType == EABRPresentationType::OnDemand)
 	{
-		Action.Action = bRebufferingJustResumesLoading ? IAdaptiveStreamSelector::FRebufferAction::EAction::ContinueLoading : IAdaptiveStreamSelector::FRebufferAction::EAction::Restart;
+		Action.Action = IAdaptiveStreamSelector::FRebufferAction::EAction::Restart;
 	}
 	else
 	{

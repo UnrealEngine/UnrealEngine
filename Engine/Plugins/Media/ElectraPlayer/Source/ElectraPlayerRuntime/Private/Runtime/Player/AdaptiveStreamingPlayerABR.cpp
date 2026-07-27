@@ -7,6 +7,7 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/ABRRules/ABRInternal.h"
 #include "Player/ABRRules/ABRVoDPlus.h"
+#include "Player/ABRRules/ABRVoD.h"
 #include "Player/ABRRules/ABRLiveStream.h"
 #include "Player/ABRRules/ABRFixedStream.h"
 #include "Player/CMCDHandler.h"
@@ -14,6 +15,15 @@
 #include "StreamAccessUnitBuffer.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/URLParser.h"
+
+// --------------------------------------------------------------------------------------------------------------------
+#include "HAL/IConsoleManager.h"
+static TAutoConsoleVariable<bool> CVarElectraABRVODMethod(
+	TEXT("Electra.ABR.VoD.bUseOldMethod"),
+	false,
+	TEXT("true to use old VoD ABR, false (default) to use new one."),
+	ECVF_Default);
+// --------------------------------------------------------------------------------------------------------------------
 
 
 namespace Electra
@@ -207,7 +217,14 @@ namespace Electra
 			if (!PlayerLiveControl->ABRIsLive())
 			{
 				PresentationType = EABRPresentationType::OnDemand;
-				ABRMethod.Reset(IABROnDemandPlus::Create(this, InFormatType, PresentationType));
+				if (CVarElectraABRVODMethod.GetValueOnAnyThread())
+				{
+					ABRMethod.Reset(IABROnDemandPlus::Create(this, InFormatType, PresentationType));
+				}
+				else
+				{
+					ABRMethod.Reset(IABROnDemand::Create(this, InFormatType, PresentationType));
+				}
 			}
 			// Live / low-latency Live
 			else
