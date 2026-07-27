@@ -18,7 +18,7 @@
 #include "ShaderSerialization.h"
 #include "UObject/RenderingObjectVersion.h"
 #include "VertexFactory.h"
-#include "Serialization/MemoryWriter.h"
+#include "Serialization/PropertyMetadata.h"
 
 static EShaderPermutationFlags GetCurrentShaderPermutationFlags()
 {
@@ -284,6 +284,9 @@ void FShaderMapBase::UnfreezeContent()
 bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedShaderMapContentHash)
 {
 	FArchive& Ar = Ctx.GetMainArchive();
+
+	SERIALIZE_PROPERTY_SCOPE(Ar, "ShaderMapBase");
+
 	LLM_SCOPE(ELLMTag::Shaders);
 	EShaderPlatform ShaderPlatform = EShaderPlatform::SP_NumPlatforms;
 	if (Ar.IsSaving())
@@ -299,7 +302,8 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 			MemoryImage.PointerTable = SavePointerTable.Get();
 			MemoryImage.TargetLayoutParameters.InitializeForArchive(Ar);
 
-			FMemoryImageWriter Writer(MemoryImage);
+			FMemoryImageWriter Writer(MemoryImage, FPropertyMetadata::ShouldWriteMetadata(Ar));
+
 			Writer.WriteRootObject(Content.Object, *Content.TypeDesc);
 
 			FMemoryImageResult MemoryImageResult;
@@ -314,7 +318,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 				*OutCookedShaderMapContentHash = Hasher.Finalize().Hash;
 			}
 
-			MemoryImageResult.SaveToArchive(Ar);
+			SERIALIZE_PROPERTY_BLOCK(Ar, "ShaderMapContent", MemoryImageResult.SaveToArchive(Ar));
 		}
 
 		bool bShareCode = false;
@@ -333,7 +337,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx, uint64* OutCookedSh
 		if (bShareCode)
 		{
 			FShaderHash ResourceHash = Code->ResourceHash;
-			Ar << ResourceHash;
+			SERIALIZE_PROPERTY(Ar, ResourceHash);
 			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, GetAssociatedAssets());
 		}
 		else

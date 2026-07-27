@@ -19,6 +19,7 @@
 #if WITH_EDITOR
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/PropertyMetadata.h"
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogMemoryImage, Log, All);
@@ -490,11 +491,36 @@ void Freeze::DefaultWriteMemoryImage(FMemoryImageWriter& Writer, const void* Obj
 					}
 				}
 
+#if WITH_EDITOR
+				const auto WritePropertyMarker = [&Writer, FieldDesc](const bool bBegin)
+				{
+					const TCHAR* FieldName = FieldDesc->Name;
+					TAnsiStringBuilder<128> Builder;
+					if (bBegin)
+					{
+						Builder.Appendf("%s%ls%s", FPropertyMetadataWriter::PropertyBeginPrefix, FieldName, FPropertyMetadataWriter::PropertySuffix);
+					}
+					else
+					{
+						Builder.Appendf("%s%ls%s", FPropertyMetadataWriter::PropertyEndPrefix, FieldName, FPropertyMetadataWriter::PropertySuffix);
+					}
+
+					Writer.WriteBytes(Builder.GetData(), Builder.Len());
+				};
+#endif
+
 				if (PaddedFieldSize > 0u)
 				{
 					const uint32 FieldTypeAlignment = GetTargetAlignment(FieldType, TargetLayoutParams);
 					const uint32 FieldAlignment = FMath::Min(FieldTypeAlignment, TargetLayoutParams.MaxFieldAlignment);
 					Writer.WriteAlignment(FieldAlignment);
+
+#if WITH_EDITOR
+					if (Writer.bIsWritingMetadata)
+					{
+						WritePropertyMarker(true);
+					}
+#endif
 					{
 						FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* WriteFieldFunc = FieldDesc->WriteFrozenMemoryImageFunc;
 						for (uint32 ArrayIndex = 0u; ArrayIndex < FieldDesc->NumArray; ++ArrayIndex)
@@ -512,6 +538,13 @@ void Freeze::DefaultWriteMemoryImage(FMemoryImageWriter& Writer, const void* Obj
 							}
 						}
 					}
+
+#if WITH_EDITOR
+					if (Writer.bIsWritingMetadata)
+					{
+						WritePropertyMarker(false);
+					}
+#endif
 				}
 			}
 			else
@@ -2077,8 +2110,11 @@ void FMemoryImage::Flatten(FMemoryImageResult& OutResult, bool bMergeDuplicateSe
 	OutResult.MemoryImageNames.Sort();
 }
 
-FMemoryImageWriter::FMemoryImageWriter(FMemoryImage& InImage) : Section(InImage.AllocateSection()) {}
-FMemoryImageWriter::FMemoryImageWriter(FMemoryImageSection* InSection) : Section(InSection) {}
+FMemoryImageWriter::FMemoryImageWriter(FMemoryImage& InImage, bool bInIsWritingMetadata)
+	: Section(InImage.AllocateSection()), bIsWritingMetadata(bInIsWritingMetadata) {}
+
+FMemoryImageWriter::FMemoryImageWriter(FMemoryImageSection* InSection, bool bInIsWritingMetadata)
+	: Section(InSection), bIsWritingMetadata(bInIsWritingMetadata) {}
 
 FMemoryImageWriter::~FMemoryImageWriter()
 {
@@ -2151,12 +2187,12 @@ uint32 FMemoryImageWriter::WriteNullPointer()
 
 FMemoryImageWriter FMemoryImageWriter::WritePointer(const FTypeLayoutDesc& StaticTypeDesc, const FTypeLayoutDesc& DerivedTypeDesc, uint32* OutOffsetToBase)
 {
-	return FMemoryImageWriter(Section->WritePointer(StaticTypeDesc, DerivedTypeDesc, OutOffsetToBase));
+	return FMemoryImageWriter(Section->WritePointer(StaticTypeDesc, DerivedTypeDesc, OutOffsetToBase), bIsWritingMetadata);
 }
 
 FMemoryImageWriter FMemoryImageWriter::WritePointer(const FTypeLayoutDesc& TypeDesc)
 {
-	return FMemoryImageWriter(Section->WritePointer(TypeDesc, TypeDesc, nullptr));
+	return FMemoryImageWriter(Section->WritePointer(TypeDesc, TypeDesc, nullptr), bIsWritingMetadata);
 }
 
 uint32 FMemoryImageWriter::WriteRawPointerSizedBytes(uint64 PointerValue)

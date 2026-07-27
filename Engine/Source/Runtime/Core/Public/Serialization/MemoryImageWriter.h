@@ -13,8 +13,8 @@ class FPointerTableBase;
 class FMemoryImageWriter
 {
 public:
-	CORE_API explicit FMemoryImageWriter(FMemoryImage& InImage);
-	CORE_API explicit FMemoryImageWriter(FMemoryImageSection* InSection);
+	CORE_API explicit FMemoryImageWriter(FMemoryImage& InImage, bool bInIsWritingMetadata = false);
+	CORE_API explicit FMemoryImageWriter(FMemoryImageSection* InSection, bool bInIsWritingMetadata = false);
 	CORE_API ~FMemoryImageWriter();
 
 	CORE_API FMemoryImage& GetImage() const;
@@ -72,6 +72,7 @@ public:
 
 //private:
 	FMemoryImageSection* Section;
+	bool bIsWritingMetadata = false;
 };
 
 class FMemoryUnfreezeContent

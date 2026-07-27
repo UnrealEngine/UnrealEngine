@@ -41,6 +41,7 @@
 #include "PSOPrecacheValidation.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Hash/Blake3.h"
+#include "Serialization/PropertyMetadata.h"
 
 #if WITH_ODSC
 #include "ODSC/ODSCManager.h"
@@ -1185,6 +1186,7 @@ void FSubstrateCompilationConfig::Serialize(FArchive& Ar)
 void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 InCookedShaderMapContentHash)
 {
 	SCOPED_LOADTIMER(FMaterialShaderMapId_Serialize);
+	SERIALIZE_PROPERTY_SCOPE(Ar, "ShaderMapID");
 
 	// Note: FMaterialShaderMapId is saved both in packages (legacy UMaterialInstance) and the DDC (FMaterialShaderMap)
 	// Backwards compatibility only works with FMaterialShaderMapId's stored in packages.  
@@ -1215,15 +1217,15 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 			Ar << UsageCustomOutput;
 		}
 
-		Ar << BaseMaterialId;
+		SERIALIZE_PROPERTY(Ar, BaseMaterialId);
 	}
 #endif
 
 	if (!bIsLegacyPackage)
 	{
 		static_assert(sizeof(QualityLevel) == 1, "If you change the size of QualityLevel, you must adjust this serialization code and bump MATERIALSHADERMAP_DERIVEDDATA_VER");
-		Ar << (uint8&)QualityLevel;
-		Ar << (int32&)FeatureLevel;
+		SERIALIZE_PROPERTY(Ar, (uint8&)QualityLevel);
+		SERIALIZE_PROPERTY(Ar, (int32&)FeatureLevel);
 	}
 	else
 	{
@@ -1348,7 +1350,7 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 			CookedShaderMapContentHash = Hasher.Finalize().Hash;
 		}
 		
-		Ar << CookedShaderMapContentHash;
+		SERIALIZE_PROPERTY(Ar, CookedShaderMapContentHash);
 	}
 #else
 	// Cooked so can assume this is valid
@@ -1358,7 +1360,7 @@ void FMaterialShaderMapId::Serialize(FArchive& Ar, bool bLoadingCooked, uint64 I
 
 	if (!bIsLegacyPackage)
 	{
-		Ar << LayoutParams;
+		SERIALIZE_PROPERTY(Ar, LayoutParams);
 	}
 	else
 	{
@@ -3967,6 +3969,7 @@ bool FMaterialShaderMap::Serialize(FShaderSerializeContext& Ctx)
 	// Backwards compatibility therefore will not work based on the version of Ar
 	// Instead, just bump MATERIALSHADERMAP_DERIVEDDATA_VER
 	FArchive& Ar = Ctx.GetMainArchive();
+	SERIALIZE_PROPERTY_SCOPE(Ar, "MaterialShaderMap");
 
 	uint64 CookedShaderMapContentHash = 0;
 	bool bSerialized = Super::Serialize(Ctx, &CookedShaderMapContentHash);

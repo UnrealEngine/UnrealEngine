@@ -47,6 +47,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "MaterialCachedData.h"
 #include "VT/RuntimeVirtualTexture.h"
+#include "Serialization/PropertyMetadata.h"
 #if WITH_EDITOR
 #include "MaterialKeyGeneratorContext.h"
 #include "Misc/AsciiSet.h"
@@ -5722,10 +5723,12 @@ void FMaterialResourceMemoryWriter::SerializeToParentArchive()
 		FName::GetEntry(DisplayIdx)->Write(Ar);
 	}
 	
-	Ar << Locs;
-	auto NumBytes = Bytes.Num();
-	Ar << NumBytes;
-	Ar.Serialize(&Bytes[0], NumBytes);
+	SERIALIZE_PROPERTY(Ar, Locs);
+
+	int32 NumBytes = Bytes.Num();
+	SERIALIZE_PROPERTY(Ar, NumBytes);
+
+	SERIALIZE_PROPERTY_BLOCK(Ar, "Bytes", Ar.Serialize(&Bytes[0], NumBytes));
 }
 
 FMaterialResourceProxyReader::FMaterialResourceProxyReader(
