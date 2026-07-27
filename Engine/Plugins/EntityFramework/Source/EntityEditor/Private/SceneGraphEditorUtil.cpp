@@ -950,7 +950,8 @@ bool UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(
 bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
-	const UClass* ClassToConstruct)
+	const UClass* ClassToConstruct,
+	UE::Editor::DataStorage::EAccessResult MinAccessLevel)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphEditorUtil::CanConstructClassFromScope);
 
@@ -958,7 +959,7 @@ bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(
 
 	RowHandle TargetRow = InvalidRowHandle;
 	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, ClassToConstruct, TargetRow);
-	return Provider == nullptr || Provider->CanConstruct(Storage, ScopeVersePathRow, TargetRow) != EAccessResult::Hidden;
+	return Provider == nullptr || Provider->CanConstruct(Storage, ScopeVersePathRow, TargetRow) >= MinAccessLevel;
 }
 
 bool UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
@@ -1056,6 +1057,33 @@ FString UE::SceneGraphEditorUtil::ResolveEditingScopeVersePath(
 	}
 
 	return FString();
+}
+
+UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeRootRow(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle EditingScopeRow,
+	UE::Editor::DataStorage::RowHandle EscalationRow)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Escalate to the Edit In Place scope only when the override row is content being edited in place; otherwise,
+	// and whenever no escalated scope root is published, resolve to the surrounding scope.
+	if (EscalationRow != InvalidRowHandle && Storage.HasColumns<FEditInPlaceTag>(EscalationRow))
+	{
+		const FEscalatedEditingVerseScope* Escalated = Storage.GetScopeData<FEscalatedEditingVerseScope>(EditingScopeRow);
+		if (Escalated != nullptr && Escalated->EditingScopeRootRow != InvalidRowHandle)
+		{
+			return Escalated->EditingScopeRootRow;
+		}
+	}
+
+	// Default scope resolution path
+	if (const FEditingVerseScope* EditingScope = Storage.GetScopeData<FEditingVerseScope>(EditingScopeRow))
+	{
+		return EditingScope->EditingScopeRootRow;
+	}
+
+	return InvalidRowHandle;
 }
 
 bool UE::SceneGraphEditorUtil::ValidateEntityDrop(const verse::entity* DropTargetEntity, const TConstArrayView<TWeakObjectPtr<verse::entity>>& DraggedEntities, FText* OutOptionalErrorMessage)

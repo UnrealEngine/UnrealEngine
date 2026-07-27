@@ -10,6 +10,7 @@
 #include "Entity.h"
 #include "EntityPrefab.h"
 #include "EntityTypedElementSupport.h"
+#include "IVerseAccessSpecifierProvider.h"
 #include "Operations/DragAndDrop/EntityUtilities.h"
 #include "SceneGraphEditorUtil.h"
 #include "TedsOperationInput.h"
@@ -75,7 +76,7 @@ static TOptional<FResult> PlacePrefabAsset(ICoreProvider& Storage, RowHandle Inp
 	const RowHandle TargetEntityRow = Storage.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKey(TargetEntity));
 	const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(Storage, EditingScopeRow, TargetEntityRow);
 
-	if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(Storage, ScopeVerseRow, EntityClass.Get()))
+	if (!UE::SceneGraphEditorUtil::CanConstructClassFromScope(Storage, ScopeVerseRow, EntityClass.Get(), EAccessResult::Full))
 	{
 		if (OutDescription)
 		{
