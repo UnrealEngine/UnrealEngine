@@ -230,7 +230,9 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 		}
 		bWidgetNeedsUpdate = true;
 	}
-	else if ((bNeedsPostVisibilityUpdate && !EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::Visibility)) || EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::Layout))
+	else if (bNeedsPostVisibilityUpdate || 
+		EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::Layout) ||
+		(!bRenderTransformFastPathEnabled && EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform)))
 	{
 		ProcessLayoutInvalidation(UpdateList, FastWidgetPathList, Root);
 
@@ -244,29 +246,19 @@ bool FWidgetProxy::ProcessPostInvalidation(FSlateInvalidationWidgetPostHeap& Upd
 
 		bWidgetNeedsUpdate = true;
 	}
-	else if (EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
+	else if (bRenderTransformFastPathEnabled && EnumHasAnyFlags(CurrentInvalidateReason, EInvalidateWidgetReason::RenderTransform))
 	{
-		if (bRenderTransformFastPathEnabled)
+		// Skip prepass and parent invalidation - geometry hasn't changed, just the transform.
+		if (!WidgetPtr->IsVolatileIndirectly() && Visibility.IsVisible())
 		{
-			// Skip prepass and parent invalidation - geometry hasn't changed, just the transform.
-			if (!WidgetPtr->IsVolatileIndirectly() && Visibility.IsVisible())
-			{
-				// The render-transform fast path recomputes this widget's new accumulated transform from its parent's
-				// geometry. The invalidation list root has no parent in the list, so it can't be fast-pathed and must
-				// take a full repaint instead.
-				WidgetPtr->UpdateFlags |= ParentIndex != FSlateInvalidationWidgetIndex::Invalid
-					? EWidgetUpdateFlags::NeedsRenderTransform
-					: EWidgetUpdateFlags::NeedsRepaint;
-			}
-			bWidgetNeedsUpdate = true;
+			// The render-transform fast path recomputes this widget's new accumulated transform from its parent's
+			// geometry. The invalidation list root has no parent in the list, so it can't be fast-pathed and must
+			// take a full repaint instead.
+			WidgetPtr->UpdateFlags |= ParentIndex != FSlateInvalidationWidgetIndex::Invalid
+				? EWidgetUpdateFlags::NeedsRenderTransform
+				: EWidgetUpdateFlags::NeedsRepaint;
 		}
-		else
-		{
-			ProcessLayoutInvalidation(UpdateList, FastWidgetPathList, Root);
-
-			bWidgetNeedsUpdate = true;
-		}
-		
+		bWidgetNeedsUpdate = true;
 	}
 
 	return bWidgetNeedsUpdate;
