@@ -17,6 +17,8 @@
 #include "IDetailPropertyRow.h"
 #include "IPropertyUtilities.h"
 #include "InstancedStructDetails.h"
+#include "IWorkspaceEditor.h"
+#include "IWorkspaceEditorModule.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "MRUFavoritesList.h"
@@ -248,6 +250,11 @@ namespace UE::UAF::AnimNodeEditor
 		return Buttons;
 	}
 
+	FUAFAnimNodeDescExDetails::FUAFAnimNodeDescExDetails(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak)
+		: WeakWorkspaceEditor(InWorkspaceEditorWeak)
+	{
+	}
+	
 	void FUAFAnimNodeDescExDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 	{
 		CachedUtils = StructCustomizationUtils.GetPropertyUtilities();
@@ -728,6 +735,18 @@ namespace UE::UAF::AnimNodeEditor
 		{
 			if (UObject* Asset = AssetData.GetAsset())
 			{
+				// Prefer opening the asset as a document within the existing workspace editor if that workspace can open the type.
+				if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
+				{
+					const UE::Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
+					if (WorkspaceEditorModule.IsDocumentTypeRegisteredForObject(Asset))
+					{
+						WorkspaceEditor->OpenObjects({Asset});
+						return FReply::Handled();
+					}
+				}
+				
+				// Otherwise, fall back to the default asset editor.
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset);
 			}
 		}

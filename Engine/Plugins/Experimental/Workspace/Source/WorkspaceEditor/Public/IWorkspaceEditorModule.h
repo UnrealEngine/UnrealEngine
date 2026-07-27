@@ -270,6 +270,9 @@ public:
 	// Unregister a document subobject - an object that opens in the context of another outer document (e.g. A UEdGraphNode in a UEdGraph)
 	virtual void UnregisterDocumentSubObjectType(const FTopLevelAssetPath& InClassPath) = 0;
 
+	// Returns true if the object's class has a registered document factory and can be opened in a workspace
+	virtual bool IsDocumentTypeRegisteredForObject(UObject* InObject) const = 0;
+	
 	// Make the required args for a document widget for a UEdGraph
 	virtual FObjectDocumentArgs CreateGraphDocumentArgs(const FGraphDocumentWidgetArgs& InArgs) = 0;
 

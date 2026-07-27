@@ -362,6 +362,16 @@ const FObjectDocumentArgs* FWorkspaceEditorModule::FindObjectDocumentType(const 
 	return FoundArgs;
 }
 
+bool FWorkspaceEditorModule::IsDocumentTypeRegisteredForObject(UObject* InObject) const
+{
+	if (!InObject)
+	{
+		return false;
+	}
+	const FWorkspaceDocument Document = FWorkspaceDocument(FWorkspaceOutlinerItemExport(), InObject);
+	return FindObjectDocumentType(Document) != nullptr;
+}
+
 const FDocumentSubObjectArgs* FWorkspaceEditorModule::FindDocumentSubObjectType(const UObject* InObject) const
 {
 	return DocumentSubObjectArgs.Find(InObject->GetClass()->GetClassPathName());

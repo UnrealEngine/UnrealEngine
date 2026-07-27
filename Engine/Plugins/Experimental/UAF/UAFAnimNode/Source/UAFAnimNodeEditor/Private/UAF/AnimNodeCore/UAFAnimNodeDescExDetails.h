@@ -18,6 +18,11 @@ struct FGeometry;
 struct FPointerEvent;
 enum class ECheckBoxState : uint8;
 
+namespace UE::Workspace
+{
+	class IWorkspaceEditor;
+}
+
 namespace UE::UAF::AnimNodeEditor
 {
 	class FModifierListController;
@@ -29,12 +34,19 @@ namespace UE::UAF::AnimNodeEditor
 		{
 			return MakeShareable(new FUAFAnimNodeDescExDetails());
 		}
+		
+		static TSharedRef<IPropertyTypeCustomization> MakeInstance(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWeakWorkspaceEditor)
+		{
+			return MakeShareable(new FUAFAnimNodeDescExDetails(InWeakWorkspaceEditor));
+		}
 
 		// IPropertyTypeCustomization interface
 		virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 		virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> InStructPropertyHandle, class IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 	private:
+		FUAFAnimNodeDescExDetails() = default;
+		explicit FUAFAnimNodeDescExDetails(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak);
 		void OnNodeDataChanged();
 
 		// Drag and drop handling for Anim Node Desc Factory registered assets
@@ -120,5 +132,8 @@ namespace UE::UAF::AnimNodeEditor
 
 		// Owns the modifier list add/delete/reorder operations; kept alive for the lifetime of the panel
 		TSharedPtr<FModifierListController> ModifierController;
+		
+		// The workspace editor hosting this details panel, if any.
+		TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor;
 	};
 }
