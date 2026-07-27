@@ -2869,7 +2869,7 @@ bool ImportFBXTransform(FString NodeName, FGuid ObjectBinding, UnFbx::FFbxCurves
 	{
 		TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
 		TransformSection->SetRowIndex(TransformTrack->GetMaxRowIndex()+1);
-		TransformTrack->AddSection(*TransformSection);
+		TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 		bSectionAdded = true;
 	}
 	else
@@ -4507,7 +4507,7 @@ void FAllSpawnableRestoreState::SaveStateForSpawnable(bool& bInOutWasChanged, TM
 		UMovieSceneSection* NewSection = NewObject<UMovieSceneSection>(BindingLifetimeTrack, UMovieSceneBindingLifetimeSection::StaticClass(), NAME_None, RF_Transactional);
 		check(NewSection);
 		NewSection->SetRange(TRange<FFrameNumber>::All());
-		BindingLifetimeTrack->AddSection(*NewSection);
+		BindingLifetimeTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 }
 
@@ -5787,7 +5787,7 @@ void MovieSceneToolHelpers::ImportAnimSequenceTransforms(const TSharedRef<ISeque
 			DoubleChannels[Index]->SetDefault(1.f);
 		}
 
-		TransformTrack->AddSection(*Section);
+		TransformTrack->UMovieSceneTrack::AddSection(*Section);
 
 		if (Section->TryModify())
 		{

@@ -94,7 +94,7 @@ void UMovieSceneActorReferenceTrackRecorder::CreateTrackImpl()
 			ActorReferenceChannel->SetDefault(ReferenceKey);
 		}
 		
-		Track->AddSection(*MovieSceneSection);
+		Track->UMovieSceneTrack::AddSection(*MovieSceneSection);
 	}
 }
 

@@ -54,7 +54,7 @@ void UMovieSceneLensComponentTrackRecorder::CreateTrackImpl()
 
 		if (UMovieSceneLensComponentSection* Section = LensComponentSection.Get())
 		{
-			LensComponentTrack->AddSection(*Section);
+			LensComponentTrack->UMovieSceneTrack::AddSection(*Section);
 
 			ULensComponent* LensComponent = Cast<ULensComponent>(ObjectToRecord.Get());
 			Section->Initialize(LensComponent);

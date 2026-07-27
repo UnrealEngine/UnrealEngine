@@ -228,7 +228,7 @@ void SNavigationToolTake::SetActiveTake(const TSharedPtr<FSequenceTakeEntry>& In
 
 	if (UMovieSceneSubSection* const NewSection = ParentSubTrack->AddSequence(Sequence, NewSectionStartTime, Duration))
 	{
-		ParentSubTrack->RemoveSection(*ParentSubSection);
+		ParentSubTrack->UMovieSceneTrack::RemoveSection(*ParentSubSection);
 
 		NewSection->SetRange(NewSectionRange);
 		NewSection->Parameters.StartFrameOffset = NewSectionStartOffset;

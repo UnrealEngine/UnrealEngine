@@ -443,7 +443,7 @@ bool MovieSceneTranslatorEDL::ImportEDL(UMovieScene* InMovieScene, FFrameRate In
 	{
 		if (!RelevantSections.Contains(Sections[Index]))
 		{
-			CinematicShotTrack->RemoveSectionAt(Index);
+			CinematicShotTrack->UMovieSceneTrack::RemoveSectionAt(Index);
 		}
 	}
 

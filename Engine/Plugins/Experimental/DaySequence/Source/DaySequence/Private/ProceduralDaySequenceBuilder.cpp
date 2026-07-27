@@ -686,7 +686,7 @@ TrackType* UProceduralDaySequenceBuilder::CreateOrAddOverrideTrack(FName Name)
 		Section->SetFlags(RF_Transient);
 		Section->SetRange(TRange<FFrameNumber>::All());
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 		MovieScene->AddGivenTrack(Track, ActiveBinding);
 	}
 

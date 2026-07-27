@@ -57,7 +57,7 @@ void FMovieSceneSpawnSectionRecorder::CreateSection(UObject* InObjectToRecord, U
 	{
 		MovieSceneSection = Cast<UMovieSceneBoolSection>(SpawnTrack->CreateNewSection());
 
-		SpawnTrack->AddSection(*MovieSceneSection);
+		SpawnTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 		SpawnTrack->SetObjectId(Guid);
 
 		FMovieSceneBoolChannel* BoolChannel = MovieSceneSection->GetChannelProxy().GetChannel<FMovieSceneBoolChannel>(0);

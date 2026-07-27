@@ -942,9 +942,9 @@ bool FMovieSceneImportData::MoveAudioSection(TSharedPtr<FMovieSceneImportAudioSe
 	}
 
 	FromTrack->Modify();
-	FromTrack->RemoveSection(*AudioSection);
+	FromTrack->UMovieSceneTrack::RemoveSection(*AudioSection);
 	ToTrack->Modify();
-	ToTrack->AddSection(*AudioSection);
+	ToTrack->UMovieSceneTrack::AddSection(*AudioSection);
 
 	InFromData->AudioSections.Remove(InAudioSectionData);
 	for (TSharedPtr<FMovieSceneImportAudioTrackData> AudioTrackData : InFromData->AudioTracks)

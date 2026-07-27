@@ -611,7 +611,7 @@ FGuid UDaySequence::CreateSpawnable(UObject* ObjectToSpawn)
 			UMovieSceneSpawnTrack* NewSpawnTrack = MovieScene->AddTrack<UMovieSceneSpawnTrack>(NewGuid);
 			if (NewSpawnTrack)
 			{
-				NewSpawnTrack->AddSection(*NewSpawnTrack->CreateNewSection());
+				NewSpawnTrack->UMovieSceneTrack::AddSection(*NewSpawnTrack->CreateNewSection());
 			}
 			return NewGuid;
 		}

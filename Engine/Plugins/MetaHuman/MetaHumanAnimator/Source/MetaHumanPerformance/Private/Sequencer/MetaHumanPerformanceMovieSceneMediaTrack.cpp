@@ -24,7 +24,7 @@ UMovieSceneSection* UMetaHumanPerformanceMovieSceneMediaTrack::AddNewMediaSource
 	NewSection->InitialPlacementOnRow(GetAllSections(), Time, DurationToUse.FrameNumber.Value, RowIndex);
 	NewSection->SetMediaSource(&MediaSource);
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	NewSection->AddChannelToMovieSceneSection();
 

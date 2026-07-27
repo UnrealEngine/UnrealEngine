@@ -71,7 +71,7 @@ void FMovieScene3DTransformSectionRecorder::CreateSection(UObject* InObjectToRec
 	{
 		MovieSceneSection = Cast<UMovieScene3DTransformSection>(MovieSceneTrack->CreateNewSection());
 
-		MovieSceneTrack->AddSection(*MovieSceneSection);
+		MovieSceneTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 		DefaultTransform = FTransform::Identity;
 		GetTransformToRecord(DefaultTransform);

@@ -278,7 +278,7 @@ UMovieSceneTrack* FCameraShakeSourceShakeTrackEditor::AddTrack(UMovieScene* Focu
 		// If it's a trigger track, auto-add an infinite section in which we can place our trigger keyframes.
 		UMovieSceneSection* NewSection = ShakeTrack->CreateNewSection();
 		NewSection->SetRange(TRange<FFrameNumber>::All());
-		ShakeTrack->AddSection(*NewSection);
+		ShakeTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	return NewTrack;

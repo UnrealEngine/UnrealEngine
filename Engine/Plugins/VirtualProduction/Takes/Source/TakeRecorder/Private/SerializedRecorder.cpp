@@ -258,7 +258,7 @@ bool FSerializedRecorder::LoadSubSequenceFile(UMovieSceneSequence* InMovieSceneS
 							if (FPaths::GetBaseFilename(SubSequence->GetPathName()) == SequenceName)
 							{
 								SubsceneTrack = CastChecked<UMovieSceneSubTrack>(Track);
-								SubsceneTrack->RemoveSection(*Section);
+								SubsceneTrack->UMovieSceneTrack::RemoveSection(*Section);
 								RowIndex = Section->GetRowIndex();
 								break;
 							}

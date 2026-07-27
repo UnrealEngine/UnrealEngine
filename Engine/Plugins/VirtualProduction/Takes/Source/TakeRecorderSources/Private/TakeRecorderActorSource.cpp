@@ -439,7 +439,7 @@ bool TryAuthorTransformTrack(UMovieScene* MovieScene, const FGuid& BindingGuid,
 	DefaultTransformSectionToRelativeTransform(*TransformSection, StartFrame, EndFrame, ChildRelativeTransform);
 	TransformSection->EvalOptions.EnableAndSetCompletionMode(EMovieSceneCompletionMode::RestoreState);
 
-	TransformTrack->AddSection(*TransformSection);
+	TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 
 	return true;
 }
@@ -1693,7 +1693,7 @@ void UTakeRecorderActorSource::FinalizeRecording()
 				{
 					SpawnSection->GetChannel().SetDefault(true);
 					SpawnSection->SetRange(TRange<FFrameNumber>::All());
-					SpawnTrack->AddSection(*SpawnSection);
+					SpawnTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 					SpawnTrack->SetObjectId(CachedObjectBindingGuid);
 				}
 			}

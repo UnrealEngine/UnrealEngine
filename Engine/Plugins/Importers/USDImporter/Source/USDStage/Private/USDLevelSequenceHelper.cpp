@@ -1892,7 +1892,7 @@ void FUsdLevelSequenceHelperImpl::RemoveSubSequenceSection(ULevelSequence& Seque
 		if (UMovieSceneSection* SubSection = FindSubSequenceSection(Sequence, SubSequence))
 		{
 			SubTrack->Modify();
-			SubTrack->RemoveSection(*SubSection);
+			SubTrack->UMovieSceneTrack::RemoveSection(*SubSection);
 
 			DirtySequenceHierarchyCache();
 		}

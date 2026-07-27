@@ -1544,7 +1544,7 @@ void FAnimationMixerLayerModel::Delete()
 		{
 			Section->Modify();
 			// Remove section from the track entirely
-			MixerTrack->RemoveSection(*Section);
+			MixerTrack->UMovieSceneTrack::RemoveSection(*Section);
 		}
 	}
 

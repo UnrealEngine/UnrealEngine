@@ -40,7 +40,7 @@ UMovieSceneSection* UTemplateSequenceTrack::AddNewTemplateSequenceSection(FFrame
 		NewSection->SetSequence(InSequence);
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

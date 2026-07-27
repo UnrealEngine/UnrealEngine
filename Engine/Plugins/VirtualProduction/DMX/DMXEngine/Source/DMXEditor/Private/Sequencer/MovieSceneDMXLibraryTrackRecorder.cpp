@@ -57,7 +57,7 @@ TWeakObjectPtr<UMovieSceneDMXLibraryTrack> UMovieSceneDMXLibraryTrackRecorder::C
 	if (DMXLibrarySection.IsValid())
 	{
 		DMXLibrarySection->SetIsActive(false);
-		DMXLibraryTrack->AddSection(*DMXLibrarySection);
+		DMXLibraryTrack->UMovieSceneTrack::AddSection(*DMXLibrarySection);
 
 		DMXLibrarySection->AddFixturePatches(FixturePatchRefs);
 

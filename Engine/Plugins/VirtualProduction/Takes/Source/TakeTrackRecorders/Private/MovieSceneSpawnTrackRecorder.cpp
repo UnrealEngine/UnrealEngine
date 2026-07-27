@@ -59,7 +59,7 @@ void UMovieSceneSpawnTrackRecorder::CreateTrackImpl()
 	if (SpawnTrack)
 	{
 		MovieSceneSection = Cast<UMovieSceneBoolSection>(SpawnTrack->CreateNewSection());
-		SpawnTrack->AddSection(*MovieSceneSection);
+		SpawnTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 		SpawnTrack->SetObjectId(ObjectGuid);
 
 		FMovieSceneBoolChannel* BoolChannel = MovieSceneSection->GetChannelProxy().GetChannel<FMovieSceneBoolChannel>(0);
@@ -168,7 +168,7 @@ bool UMovieSceneSpawnTrackRecorder::LoadRecordedFile(const FString& FileName, UM
 					{
 						MovieSceneSection = Cast<UMovieSceneBoolSection>(SpawnTrack->CreateNewSection());
 
-						SpawnTrack->AddSection(*MovieSceneSection);
+						SpawnTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 						SpawnTrack->SetObjectId(Header.Guid);
 
 						FMovieSceneBoolChannel* BoolChannel = MovieSceneSection->GetChannelProxy().GetChannel<FMovieSceneBoolChannel>(0);

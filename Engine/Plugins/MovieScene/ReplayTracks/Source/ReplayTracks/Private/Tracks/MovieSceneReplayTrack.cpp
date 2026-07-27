@@ -69,7 +69,7 @@ UMovieSceneReplaySection* UMovieSceneReplayTrack::AddNewReplaySection(FFrameNumb
 	const TRange<FFrameNumber> PlaybackRange = OwnerScene->GetPlaybackRange();
 	NewSection->InitialPlacement(Sections, KeyTime, PlaybackRange.Size<FFrameNumber>().Value, false);
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

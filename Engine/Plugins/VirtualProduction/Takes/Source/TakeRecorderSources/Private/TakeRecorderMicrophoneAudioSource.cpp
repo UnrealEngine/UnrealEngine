@@ -316,7 +316,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderMicrophoneAudioSource::PreRecording(UL
 		UMovieSceneAudioSection* NewAudioSection = NewObject<UMovieSceneAudioSection>(CachedAudioTrack.Get(), UMovieSceneAudioSection::StaticClass());
 		NewAudioSection->SetRowIndex(0);
 		NewAudioSection->SetLooping(false);
-		CachedAudioTrack->AddSection(*NewAudioSection);
+		CachedAudioTrack->UMovieSceneTrack::AddSection(*NewAudioSection);
 	}
 
 	return TArray<UTakeRecorderSource*>();

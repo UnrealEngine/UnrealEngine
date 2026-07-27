@@ -1216,12 +1216,12 @@ bool MovieSceneHelpers::ResetSectionOrder(UMovieSceneTrack* Track, const TArray<
 			int32 NumSections = OldSections.Num();
 			for (int32 Index = NumSections - 1; Index >= 0; --Index)
 			{
-				Track->RemoveSectionAt(UMovieSceneTrack::FSectionIndexParameter(Index));
+				Track->RemoveSectionAt(Index);
 			}
 			//add back new copy in order
 			for (UMovieSceneSection* Section : NewSections)
 			{
-				Track->AddSection(UMovieSceneTrack::FSectionParameter(*Section));
+				Track->AddSection(*Section);
 			}
 			return true;
 		}

@@ -22,7 +22,7 @@ UMovieSceneSection* UMovieSceneCameraShakeTrack::AddNewCameraShake(FFrameNumber 
 		NewSection->InitialPlacement(CameraShakeSections, KeyTime, Duration.FrameNumber.Value, SupportsMultipleRows());
 		NewSection->ShakeData.ShakeClass = ShakeClass;
 		
-		AddSection(*NewSection);
+		UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	return NewSection;

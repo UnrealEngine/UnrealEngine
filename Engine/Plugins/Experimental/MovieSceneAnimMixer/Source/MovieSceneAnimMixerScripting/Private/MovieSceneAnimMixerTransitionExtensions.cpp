@@ -93,7 +93,7 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimMixerTransitionExtensions::
 
 	// Remove the old transition from the track
 	MixerTrack->Modify();
-	MixerTrack->RemoveSection(*Transition);
+	MixerTrack->UMovieSceneTrack::RemoveSection(*Transition);
 
 	// Create the replacement transition
 	UMovieSceneAnimTransitionSectionBase* NewTransition = MixerTrack->CreateTransitionSectionOfType(FromSection, ToSection, NewTransitionClass);

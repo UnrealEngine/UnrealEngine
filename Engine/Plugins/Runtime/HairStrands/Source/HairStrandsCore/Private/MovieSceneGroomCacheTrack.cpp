@@ -40,7 +40,7 @@ UMovieSceneSection* UMovieSceneGroomCacheTrack::AddNewAnimation(FFrameNumber Key
 		NewSection->Params.GroomCache = GroomComp->GetGroomCache();
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

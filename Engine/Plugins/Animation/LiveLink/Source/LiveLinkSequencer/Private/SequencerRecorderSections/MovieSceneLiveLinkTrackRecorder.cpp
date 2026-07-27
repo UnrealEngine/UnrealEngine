@@ -137,7 +137,7 @@ void UMovieSceneLiveLinkTrackRecorder::CreateTracks()
 		if (MovieSceneSection != nullptr)
 		{
 			MovieSceneSection->SetIsActive(false);
-			LiveLinkTrack->AddSection(*MovieSceneSection);
+			LiveLinkTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 			FLiveLinkSubjectPreset SubjectPreset;
 			if (bSaveSubjectSettings)

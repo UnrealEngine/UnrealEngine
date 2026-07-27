@@ -141,7 +141,7 @@ void FMovieSceneAnimatorTrackEditor::ExecuteAddTrack(const TArray<UObject*>& InO
 			}
 
 			UMovieSceneAnimatorSection* NewSection = Cast<UMovieSceneAnimatorSection>(NewTrack->CreateNewSection());
-			NewTrack->AddSection(*NewSection);
+			NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 		}
 	}
 

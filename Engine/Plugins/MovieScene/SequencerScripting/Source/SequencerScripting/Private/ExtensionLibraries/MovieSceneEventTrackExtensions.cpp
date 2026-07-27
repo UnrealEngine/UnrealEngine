@@ -21,7 +21,7 @@ UMovieSceneEventRepeaterSection* UMovieSceneEventTrackExtensions::AddEventRepeat
 	{
 		Track->Modify();
 
-		Track->AddSection(*NewSection);
+		Track->UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	return NewSection;
@@ -41,7 +41,7 @@ UMovieSceneEventTriggerSection* UMovieSceneEventTrackExtensions::AddEventTrigger
 	{
 		Track->Modify();
 
-		Track->AddSection(*NewSection);
+		Track->UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	return NewSection;

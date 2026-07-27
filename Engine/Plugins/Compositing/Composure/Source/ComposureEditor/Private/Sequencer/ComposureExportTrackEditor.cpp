@@ -156,7 +156,7 @@ void FComposureExportTrackEditor::AddNewTrack(TArray<FGuid> ObjectBindings, FNam
 			NewTrack->Pass.bRenamePass = bRenamePass;
 			NewTrack->Pass.ExportedAs = InExportAs;
 
-			NewTrack->AddSection(*NewSection);
+			NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 		}
 
 		SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
@@ -179,7 +179,7 @@ void FComposureExportTrackEditor::HandleActorAdded(AActor* Actor, FGuid TargetOb
 		NewTrack->Pass.bRenamePass = true;
 		NewTrack->Pass.ExportedAs  = "Output";
 
-		NewTrack->AddSection(*NewSection);
+		NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 }
 

@@ -388,7 +388,7 @@ void FTimeWarpTrackEditor::HandleAddTimeWarpTrack(TSubclassOf<UMovieSceneTimeWar
 	NewGetter->InitializeDefaults(NewSection);
 	TimeWarp->Set(NewGetter);
 
-	NewTrack->AddSection(*NewSection);
+	NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 	FocusedMovieScene->AddGivenTrack(NewTrack);
 	SequencerPtr->OnAddTrack(NewTrack, FGuid());

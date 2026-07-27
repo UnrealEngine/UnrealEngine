@@ -82,7 +82,7 @@ void FTemplateSequenceFactoryUtil::InitializeSpawnable(UMovieSceneSequence* InTe
 		UMovieSceneBoolSection* NewSpawnSection = Cast<UMovieSceneBoolSection>(NewSpawnTrack->CreateNewSection());
 		NewSpawnSection->GetChannel().SetDefault(true);
 		NewSpawnSection->SetRange(TRange<FFrameNumber>::All());
-		NewSpawnTrack->AddSection(*NewSpawnSection);
+		NewSpawnTrack->UMovieSceneTrack::AddSection(*NewSpawnSection);
 		NewSpawnTrack->SetObjectId(NewGuid);
 	}
 }

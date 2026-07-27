@@ -782,7 +782,7 @@ bool UActorRecording::StopRecording(ULevelSequence* OriginalSequence, float Curr
 						if (SubActorName == CurrentActorName && SubSessionName == CurrentSessionName)
 						{
 							RowIndex = Section->GetRowIndex();
-							SubTrack->RemoveSection(*Section);
+							SubTrack->UMovieSceneTrack::RemoveSection(*Section);
 							break;
 						}
 					}

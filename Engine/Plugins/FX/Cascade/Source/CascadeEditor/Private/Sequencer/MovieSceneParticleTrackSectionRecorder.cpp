@@ -44,7 +44,7 @@ void FMovieSceneParticleTrackSectionRecorder::CreateSection(UObject* InObjectToR
 	{
 		MovieSceneSection = Cast<UMovieSceneParticleSection>(ParticleTrack->CreateNewSection());
 
-		ParticleTrack->AddSection(*MovieSceneSection);
+		ParticleTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 		FFrameRate TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 		FFrameNumber CurrentFrame = (Time * TickResolution).FloorToFrame();

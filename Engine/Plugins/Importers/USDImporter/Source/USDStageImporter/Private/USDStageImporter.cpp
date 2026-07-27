@@ -869,7 +869,7 @@ namespace UE::USDStageImporter::Private
 						else
 						{
 							SubSection->SetSequence(nullptr);
-							SubTrack->RemoveSection(*Section);
+							SubTrack->UMovieSceneTrack::RemoveSection(*Section);
 						}
 					}
 

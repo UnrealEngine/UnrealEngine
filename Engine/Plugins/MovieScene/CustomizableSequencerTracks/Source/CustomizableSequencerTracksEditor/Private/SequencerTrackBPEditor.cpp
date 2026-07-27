@@ -319,7 +319,7 @@ void FSequencerTrackBPEditor::CreateNewSection(USequencerTrackBP* Track, TSubcla
 		NewSection->SetRange(TRange<FFrameNumber>(CurrentTime.Time.FrameNumber, CurrentTime.Time.FrameNumber + Duration));
 		NewSection->InitialPlacement(Track->GetAllSections(), CurrentTime.Time.FrameNumber, Duration.Value, Track->SupportsMultipleRows());
 
-		Track->AddSection(*NewSection);
+		Track->UMovieSceneTrack::AddSection(*NewSection);
 
 		SequencerPin->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 	}

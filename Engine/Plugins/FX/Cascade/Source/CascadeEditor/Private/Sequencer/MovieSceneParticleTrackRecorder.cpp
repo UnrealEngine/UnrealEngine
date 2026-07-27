@@ -34,7 +34,7 @@ void UMovieSceneParticleTrackRecorder::CreateTrackImpl()
 	if (ParticleTrack)
 	{
 		MovieSceneSection = Cast<UMovieSceneParticleSection>(ParticleTrack->CreateNewSection());
-		ParticleTrack->AddSection(*MovieSceneSection);
+		ParticleTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 
 		bWasTriggered = false;

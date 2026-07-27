@@ -449,8 +449,8 @@ TransitionClass* UMovieSceneAnimationMixerTrack::CreateTransitionSection(UMovieS
 	// Initialize any default curves now that the range is set
 	TransitionSection->InitializeDefaultCurve();
 
-	// Add via FSectionParameter to ensure proper lifecycle hooks are called
-	UMovieSceneTrack::AddSection(FSectionParameter{*TransitionSection});
+	// Directly call implementation from UMovieSceneTrack to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(*TransitionSection);
 
 	return TransitionSection;
 }

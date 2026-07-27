@@ -94,7 +94,7 @@ bool FTakeTrackEditor::ImportAnimatedProperty(const FString& InPropertyName, con
 	{
 		TakeSection = Cast<UMovieSceneTakeSection>(TakeTrack->CreateNewSection());
 		TakeTrack->Modify();
-		TakeTrack->AddSection(*TakeSection);
+		TakeTrack->UMovieSceneTrack::AddSection(*TakeSection);
 	}
 	else
 	{
@@ -173,7 +173,7 @@ bool FTakeTrackEditor::ImportStringProperty(const FString& InPropertyName, const
 	{
 		TakeSection = Cast<UMovieSceneTakeSection>(TakeTrack->CreateNewSection());
 		TakeTrack->Modify();
-		TakeTrack->AddSection(*TakeSection);
+		TakeTrack->UMovieSceneTrack::AddSection(*TakeSection);
 	}
 	else
 	{

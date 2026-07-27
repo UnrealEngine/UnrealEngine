@@ -90,7 +90,7 @@ void FMovieSceneClonerTrackEditor::ExecuteAddTrack(const TSet<UCEClonerComponent
 					FocusedMovieScene->GetPlaybackRange().GetUpperBound()
 				));
 
-				NiagaraSystemTrack->AddSection(*NiagaraSpawnSection);
+				NiagaraSystemTrack->UMovieSceneTrack::AddSection(*NiagaraSpawnSection);
 			}
 		}
 
@@ -110,7 +110,7 @@ void FMovieSceneClonerTrackEditor::ExecuteAddTrack(const TSet<UCEClonerComponent
 					FocusedMovieScene->GetPlaybackRange().GetUpperBound()
 				));
 
-				NiagaraCacheTrack->AddSection(*NiagaraCacheSection);
+				NiagaraCacheTrack->UMovieSceneTrack::AddSection(*NiagaraCacheSection);
 			}
 		}
 	}

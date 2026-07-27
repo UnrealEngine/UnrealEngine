@@ -59,7 +59,7 @@ UMovieSceneSection* UMovieSceneGeometryCollectionTrack::AddNewAnimation(FFrameNu
 		NewSection->Params.GeometryCollectionCache = GeometryCollectionComponent->CacheParameters.TargetCache;
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

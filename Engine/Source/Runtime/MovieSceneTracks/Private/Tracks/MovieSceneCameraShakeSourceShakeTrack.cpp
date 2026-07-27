@@ -47,7 +47,7 @@ UMovieSceneSection* UMovieSceneCameraShakeSourceShakeTrack::AddNewCameraShake(co
 			NewSection->ShakeData.ShakeClass = ShakeClass;
 		}
 		
-		AddSection(*NewSection);
+		UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	return NewSection;

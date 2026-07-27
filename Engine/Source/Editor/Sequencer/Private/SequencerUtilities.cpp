@@ -5280,7 +5280,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 		if (TransformTrack)
 		{
 			UMovieScene3DTransformSection* TransformSection = CastChecked<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
-			TransformTrack->AddSection(*TransformSection);
+			TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 
 			TransformSection->SetRange(TRange<FFrameNumber>::All());
 

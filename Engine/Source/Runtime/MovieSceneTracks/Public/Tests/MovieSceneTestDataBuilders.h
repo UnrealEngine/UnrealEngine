@@ -161,7 +161,7 @@ struct FSequenceTrackBuilder
 		{
 			NewSection->SetRowIndex(InRowIndex);
 		}
-		Track->AddSection(*NewSection);
+		Track->UMovieSceneTrack::AddSection(*NewSection);
 		return FSequenceSectionBuilder<TrackClass>(*this, NewSection);
 	}
 
