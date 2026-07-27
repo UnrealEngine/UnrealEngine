@@ -262,10 +262,12 @@ export class StompBackoutRestoreManual extends FunctionalTest {
 }
 
 // ============================================================================
-// Scenario 3: post-stomp manual edit on DevC blocks the auto-restore.
-// Same setup as scenario 1, but the user edits DevC's binary after the stomp
-// and before the backout arrives. The edge must NOT rewrite content (all-or-
-// nothing), and must shelve the backout CL and raise a blockage.
+// Scenario 3: post-stomp manual edit on DevC. Same setup as scenario 1, but the
+// user edits DevC's binary after the stomp and before the backout arrives. The
+// auto-restore must NOT rewrite an edited-since-stomp file; it leaves the file to
+// the plain backout merge. Because DevC diverged, that plain merge genuinely
+// conflicts on the binary, so the edge blocks as an ordinary 'Merge conflict'
+// (NOT a fabricated 'Stomp backout restore needed' block). DevC keeps its edit.
 // ============================================================================
 
 export class StompBackoutRestoreBlocked extends FunctionalTest {
@@ -340,16 +342,16 @@ export class StompBackoutRestoreBlocked extends FunctionalTest {
 			throw new Error(`Expected DevC/${BINARY_FILENAME} = 'post-stomp-edit', got '${got}'`)
 		}
 
-		// DevB -> DevC must be blocked with the specific FailureKind so we
-		// know the post-stomp-edit guard fired (rather than some unrelated
-		// commit failure).
+		// DevB -> DevC must be blocked as an ordinary 'Merge conflict' (the plain
+		// backout of a diverged binary genuinely conflicts). We must NOT see the
+		// old fabricated 'Stomp backout restore needed' block -- that path is gone.
 		const edgeState = await this.getEdgeState('DevB', 'DevC')
 		if (!edgeState.isBlocked()) {
 			throw new Error(`DevB -> DevC isn't blocked!`)
 		}
 		const kind = edgeState.getBlockageKind()
-		if (kind !== 'Stomp backout restore needed') {
-			throw new Error(`Expected DevB -> DevC blockage kind 'Stomp backout restore needed', got '${kind}'`)
+		if (kind !== 'Merge conflict') {
+			throw new Error(`Expected DevB -> DevC blockage kind 'Merge conflict', got '${kind}'`)
 		}
 	}
 }
@@ -899,10 +901,11 @@ export class StompBackoutRestoreMove extends FunctionalTest {
 
 // ============================================================================
 // Scenario: skip-then-backout. A file is added then deleted in Main, both
-// skipped on Main -> DevB (so DevB never has it). Backing out the delete would
-// silently add the file to DevB, contradicting the skip. Since "belongs on
-// DevB" and "stays off DevB" produce identical p4 state, robomerge can't infer
-// intent -- the brand-new-file guard must block for a human.
+// skipped on Main -> DevB (so DevB never has it). Backing out the delete re-adds
+// the file, which lands on DevB as a brand-new add. We no longer block this for
+// a human -- those blockages were too confusing -- so the edge stays unblocked
+// and DevB gets the file. (The backout behaves as if the restore feature were
+// off: a plain add just flows through.)
 // ============================================================================
 
 export class StompBackoutRestoreSkipBackout extends FunctionalTest {
@@ -944,8 +947,8 @@ export class StompBackoutRestoreSkipBackout extends FunctionalTest {
 		await this.waitForRobomergeIdle()
 
 		// X_back: backout the delete (re-add the file) in Main, force-flowed
-		// to DevB. The integration to DevB would land the file as a brand-new
-		// add, which contradicts the original skip. The guard must block.
+		// to DevB. The integration lands the file as a brand-new add on DevB.
+		// No block -- the plain add just flows through.
 		await P4Util.addFile(this.mainClient, TEXT_FILENAME, 'v1')
 		await P4Util.submit(this.mainClient,
 			`[Backout] of CL ${this.mainDeleteCl}\n#robomerge ${this.fullBranchName('DevB')}`)
@@ -958,24 +961,17 @@ export class StompBackoutRestoreSkipBackout extends FunctionalTest {
 	}
 
 	async verify() {
-		// The Main -> DevB edge must be blocked with the specific FailureKind
-		// so we know the brand-new-file guard fired and not some unrelated
-		// commit failure.
-		const edgeState = await this.getEdgeState('Main', 'DevB')
-		if (!edgeState.isBlocked()) {
-			throw new Error(`Main -> DevB isn't blocked!`)
-		}
-		const kind = edgeState.getBlockageKind()
-		if (kind !== 'Stomp backout restore needed') {
-			throw new Error(`Expected Main -> DevB blockage kind 'Stomp backout restore needed', got '${kind}'`)
-		}
+		// The Main -> DevB edge must NOT block -- the brand-new-file guard is gone.
+		await Promise.all([
+			this.ensureNotBlocked('Main', 'DevB'),
+			this.ensureNotBlocked('DevB', 'DevC'),
+		])
 
-		// The file must still be absent on DevB -- the blocked integration
-		// must not have leaked any content through. p4 print of an absent
-		// path either throws or returns output that doesn't contain 'v1'.
-		const printed = await this.devBClient.print(TEXT_FILENAME).catch((e: any) => String(e))
-		if (printed && printed.indexOf('v1') >= 0) {
-			throw new Error(`Expected DevB/${TEXT_FILENAME} to remain absent, but print returned 'v1' content: '${printed}'`)
+		// The backout re-added the file, so it now exists on DevB as 'v1'.
+		await this.devBClient.sync()
+		const got = await P4Util.readFile(this.devBClient, TEXT_FILENAME)
+		if (got !== 'v1') {
+			throw new Error(`Expected DevB/${TEXT_FILENAME} = 'v1' (backout re-added the file), got '${got}'`)
 		}
 	}
 }

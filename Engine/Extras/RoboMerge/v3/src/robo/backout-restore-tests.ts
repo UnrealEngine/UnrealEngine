@@ -4,7 +4,6 @@
 // (the restore scenarios themselves are covered there against real Perforce):
 //   - detectBackout() / parseDescription() parser contract;
 //   - pure helpers (statesMatch, rebasePath, computeCommonDirPrefix);
-//   - findBrandNewAddsInBackoutCl() (skip-then-backout guard);
 //   - delete/delete -> noop, whose precondition isn't constructable via p4
 //     integrate (see the note in tests/stomp-backout-restore.ts).
 // The last two drive a small PerforceContext stub with canned results.
@@ -14,7 +13,7 @@ import { PerforceContext } from '../common/perforce'
 import { TestCustomDescriptionParser } from './changelistparsers/customtestparser'
 import { DescriptionParser, descriptionParsers, detectBackout, parseDescription } from './targets'
 import {
-	analyzeBackout, computeCommonDirPrefix, findBrandNewAddsInBackoutCl,
+	analyzeBackout, computeCommonDirPrefix,
 	rebasePath, statesMatch, FileState,
 	pickUpstreamRoot, classifyBackoutRestore, BackoutRestoreParams,
 } from './backout-restore'
@@ -221,76 +220,6 @@ export async function runTests(parentLogger: ContextualLogger) {
 		testName = 'computeCommonDirPrefix: single file snaps to its directory'
 		const got = computeCommonDirPrefix(['//Main/sub/only.txt'])
 		assert(got === '//Main/sub', 'mismatch', [got])
-	})()
-
-	// ---------------- findBrandNewAddsInBackoutCl ----------------
-	// Mock just the two methods the helper touches: opened() and filelog().
-	// filelog returns submitted history only; a path with no submitted revision
-	// either returns [] or throws "no such file(s)".
-
-	const mkBrandNewMock = (
-		opened: { depotFile: string, action: string }[],
-		history: { [depotFile: string]: 'none' | 'throws' | any[] },
-	) => ({
-		async opened(_ws: any, _cl: any) { return opened },
-		async filelog(_ws: any, depotPath: string, _b: string, _e: string) {
-			const h = history[depotPath]
-			if (h === 'throws') {
-				throw `${depotPath} - no such file(s).`
-			}
-			if (h === 'none' || h === undefined) {
-				return []
-			}
-			return h
-		},
-	}) as any as PerforceContext
-
-	await (async () => {
-		testName = 'findBrandNewAddsInBackoutCl: never-existed add is flagged'
-		const p4 = mkBrandNewMock(
-			[{ depotFile: '//d/B/new.txt', action: 'add' }],
-			{ '//d/B/new.txt': 'none' })
-		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
-		assert(res.length === 1 && res[0] === '//d/B/new.txt', 'expected new.txt flagged', [JSON.stringify(res)])
-	})()
-
-	await (async () => {
-		testName = 'findBrandNewAddsInBackoutCl: "no such file" throw is flagged'
-		const p4 = mkBrandNewMock(
-			[{ depotFile: '//d/B/gone.txt', action: 'branch' }],
-			{ '//d/B/gone.txt': 'throws' })
-		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
-		assert(res.length === 1 && res[0] === '//d/B/gone.txt', 'expected gone.txt flagged', [JSON.stringify(res)])
-	})()
-
-	await (async () => {
-		testName = 'findBrandNewAddsInBackoutCl: file with prior history is NOT flagged'
-		const p4 = mkBrandNewMock(
-			[{ depotFile: '//d/B/has-hist.txt', action: 'branch' }],
-			{ '//d/B/has-hist.txt': [{ rev0: '5', change0: 900, action0: 'edit' }] })
-		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
-		assert(res.length === 0, 'file with history must not be flagged', [JSON.stringify(res)])
-	})()
-
-	await (async () => {
-		// A path whose only prior history is a delete record still counts as
-		// "seen before" -> NOT brand-new (drives noop, not block).
-		testName = 'findBrandNewAddsInBackoutCl: file whose history is a delete is NOT flagged'
-		const p4 = mkBrandNewMock(
-			[{ depotFile: '//d/B/del.txt', action: 'branch' }],
-			{ '//d/B/del.txt': [{ rev0: '1', change0: 900, action0: 'delete' }] })
-		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
-		assert(res.length === 0, 'delete-record history must not be flagged', [JSON.stringify(res)])
-	})()
-
-	await (async () => {
-		testName = 'findBrandNewAddsInBackoutCl: edit/integrate actions are ignored'
-		const p4 = mkBrandNewMock(
-			[{ depotFile: '//d/B/edited.txt', action: 'edit' },
-			 { depotFile: '//d/B/integ.txt', action: 'integrate' }],
-			{ '//d/B/edited.txt': 'none', '//d/B/integ.txt': 'none' })
-		const res = await findBrandNewAddsInBackoutCl(p4, 'ws', 4242, logger)
-		assert(res.length === 0, 'non-add actions must not be checked', [JSON.stringify(res)])
 	})()
 
 	// ---------------- analyzeBackout: classification matrix ----------------
@@ -897,12 +826,12 @@ export async function runTests(parentLogger: ContextualLogger) {
 		assert(res.outcome === 'candidates', `expected candidates (fileB is normal, fileA restorable), got ${res.outcome}`, [JSON.stringify(res).slice(0, 300)])
 	})()
 
-	// ---------------- fail-closed + truthful message ----------------------------
-	// If a file's source rev at X_orig can't be resolved (fstat returns nothing), it
-	// must NOT be silently reclassified to normal -- it stays no-pre-rev and blocks
-	// (fail-closed). And the block message must report the true reason ("could not
-	// locate the original's integration"), not the hardcoded "edited since the stomp",
-	// and print "was unknown" (not "#null") for a null pre-rev.
+	// ---------------- unanalyzable file does not block a real candidate ----------
+	// If a file's source rev at X_orig can't be resolved (fstat returns nothing) it
+	// is unanalyzable. It must NOT be silently reclassified to a restore, but it
+	// also must NOT block: the genuine candidate (fileA) is still restored and the
+	// unanalyzable file (fileB) is left to the plain backout merge (best-effort
+	// partial -- we never fabricate a "needs a human" block).
 	await (async () => {
 		const XO = 100, XB = 200, YA = 150
 		const srcRoot = '//d/A/...', tgtRoot = '//d/B/...'
@@ -944,14 +873,13 @@ export async function runTests(parentLogger: ContextualLogger) {
 			srcRoot, tgtRoot, tgtName: 'B',
 			enabled: true, maxFiles: 100000, logger, knownStreamRoots: [],
 		}
-		testName = 'fail-closed: unresolved file blocks with a truthful (non "edited") message'
+		testName = 'unanalyzable file does not block: the real candidate is still restored'
 		const res = await classifyBackoutRestore(params) as any
-		assert(res.outcome === 'blocked', `expected blocked (fail-closed), got ${res.outcome}`, [JSON.stringify(res).slice(0, 300)])
-		if (res.outcome === 'blocked') {
-			const blob = JSON.stringify(res.failure || {})
-			assert(/could not locate|locate the original/i.test(blob), 'block message should say the original integration could not be located', [blob.slice(0, 400)])
-			assert(!/edited since the stomp/i.test(String(res.failure.description || '')), 'must not claim "edited since the stomp" for an unanalyzable file', [String(res.failure.description)])
-			assert(/was unknown/.test(blob), 'null pre-rev should render as "was unknown", not "#null"', [blob.slice(0, 400)])
+		assert(res.outcome === 'candidates', `expected candidates (fileA restorable, fileB unanalyzable but non-blocking), got ${res.outcome}`, [JSON.stringify(res).slice(0, 300)])
+		if (res.outcome === 'candidates') {
+			assert(res.candidates.length === 1 && res.candidates[0].depotFileTarget === tgtA,
+				'only the genuine stomp (fileA) should be a restore candidate; the unanalyzable fileB is left to the plain backout',
+				[JSON.stringify(res.candidates).slice(0, 300)])
 		}
 	})()
 

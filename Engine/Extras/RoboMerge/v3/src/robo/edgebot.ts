@@ -1047,11 +1047,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// A 'Merge conflict' here can be a backout of a previously-stomped file:
 			// the rewrite pass clears the conflict by reverting and re-opening at
 			// Vb_pre, making the CL submittable. Fall through to the normal shelve
-			// only when it doesn't apply ('proceed'/'blocked'/'failed').
+			// only when it doesn't apply ('proceed'/'failed').
 			const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending))
-			if (restorePass.outcome === 'blocked') {
-				return await this.blockBackoutRestore(pending, restorePass)
-			}
 			if (restorePass.outcome === 'redundant') {
 				return await this.SkipIntegration(pending, edgeServerAddress,
 					`Backout of CL ${pending.change.source_cl} already restored on ${this.targetBranch.name}; skipping redundant re-integration`)
@@ -1155,11 +1152,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			else {
 				// Backout-stomp restore pre-pass: rewrite each stomped file back to
 				// its pre-stomp content before submit. See applyBackoutStompRestore
-				// for the blocked/failed/redundant outcomes handled below.
+				// for the failed/redundant outcomes handled below.
 				const restorePass = await applyBackoutStompRestore(this.backoutRestoreParams(pending))
-				if (restorePass.outcome === 'blocked') {
-					return await this.blockBackoutRestore(pending, restorePass)
-				}
 				if (restorePass.outcome === 'redundant') {
 					return await this.SkipIntegration(pending, edgeServerAddress,
 						`Backout of CL ${pending.change.source_cl} already restored on ${this.targetBranch.name}; skipping redundant re-integration`)
@@ -1337,33 +1331,6 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			logger: this.edgeBotLogger,
 			knownStreamRoots: this.sourceNode.branchGraph.branches.map(b => b.rootPath).filter(r => !!r),
 		}
-	}
-
-	// Handle a 'blocked' backout-restore outcome: revert the pending CL and raise
-	// the blockage. We deliberately do NOT shelve. Shelving moves the CL into the
-	// author's workspace, which fails from the commit server when that workspace is
-	// edge-restricted (the live Fortnite failure). A blockage is the right behavior
-	// anyway -- mirrors handlePostIntegrationFailure's non-userRequest path -- and
-	// the user can request a shelf from the blockage notification if they want to
-	// resolve by hand. targetServerP4 is undefined on same-server paths.
-	private async blockBackoutRestore(
-		pending: PendingChange,
-		blocked: { failure: Failure, shortMessage: string },
-		targetServerP4?: PerforceContext
-	): Promise<EdgeIntegrationDetails> {
-		if (pending.newCl > 0) {
-			const p4 = targetServerP4 || this.p4
-			try {
-				await p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
-			}
-			catch (err) {
-				this.edgeBotLogger.warn(sanitizeError(`Backout restore: revertAndDelete failed while blocking CL ${pending.newCl}: ${err}`))
-			}
-		}
-		this.block(this.createEdgeBlockageInfo(blocked.failure, pending))
-		this.sourceNode.findOrCreateBlockage(blocked.failure, pending, blocked.shortMessage)
-		pending.newCl = -1
-		return new EdgeIntegrationDetails('error', `${blocked.failure.kind}: ${blocked.shortMessage}`)
 	}
 
 	private async shelveChangelist(pending: PendingChange, shelveOpts?: {forApproval?: boolean, reason?: string, targetServerP4?: PerforceContext}) {
