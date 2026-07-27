@@ -929,7 +929,9 @@ void FBindableValueCustomization::CustomizeHeader(
 	// registered on the parent handle see the change and export the full struct value.
 	if (ConstantValueHandle.IsValid())
 	{
-		ConstantValueHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this]()
+		// The constant value property node can outlive the details customization (e.g. on force refresh)
+		// so capturing raw 'this' with a non-shared pointer based delegate could lead to accessing freed memory
+		ConstantValueHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSPLambda(this, [this]()
 		{
 			PropertyHandle->NotifyPreChange();
 			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
