@@ -28,7 +28,7 @@ export class TestPhaseOutcomeEntry {
 }
 
 export class TestPhaseOutcomeChain {
-    constructor(streamId: string, phase: TestPhaseRef, meta: MetadataRef) {
+    constructor(streamId: string, phase: TestPhaseRef, meta?: MetadataRef) {
         this.streamId = streamId;
         this.phase = phase;
         this.meta = meta;
@@ -47,7 +47,7 @@ export class TestPhaseOutcomeChain {
 
     streamId: string;
     phase: TestPhaseRef;
-    meta: MetadataRef;
+    meta?: MetadataRef;
     private _chain: TestPhaseOutcomeEntry[];
 }
 
@@ -377,6 +377,17 @@ class TestIssueHandler implements ITestIssueData {
                             const phase = outcomes[0].phase;
                             const cachedOutcomes = this._fetchedPhaseOutcomes.get(phase.id) ?? []
                             this._fetchedPhaseOutcomes.set(phase.id, cachedOutcomes.concat(outcomes));
+                        }
+                    });
+
+                    // Phases with no results for this stream (e.g. not run in latest) get an
+                    // Unknown-outcome chain so they are not re-queried forever.
+                    phasesToFetched.forEach(phase => {
+                        const cached = this._fetchedPhaseOutcomes.get(phase.id);
+                        if (!cached?.some(o => o.streamId === streamId)) {
+                            const chain = new TestPhaseOutcomeChain(streamId, phase);
+                            chain.addEntry(streamId, TestPhaseOutcome.Unknown);
+                            this._fetchedPhaseOutcomes.set(phase.id, (cached ?? []).concat(chain));
                         }
                     });
                 }

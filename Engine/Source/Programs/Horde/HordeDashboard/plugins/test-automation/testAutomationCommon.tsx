@@ -576,6 +576,29 @@ export const getPhaseOutcomeColor = (outcome: TestPhaseOutcome) => {
     return color;
 }
 
+export const getPhaseOutcomeRate = (outcome: TestPhaseOutcome) => {
+    let rate = 0;
+    switch(outcome) {
+        case TestPhaseOutcome.Skipped:
+            rate = 3;
+            break;
+        case TestPhaseOutcome.Failed:
+            rate = 4;
+            break;
+        case TestPhaseOutcome.Success:
+            rate = 1;
+            break;
+        case TestPhaseOutcome.Warning:
+            rate = 2;
+            break;
+        case TestPhaseOutcome.Interrupted:
+            rate = 5;
+            break;
+    }
+
+    return rate;
+}
+
 export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
     return [
         {

@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { defaultQueryWeeks, MetadataRef, TestDataHandler, TestMetaStatus, TestPhaseRef, TestPhaseStatus, TestSessionResult } from "./testData";
 import { MapSet, TestIssue, TestIssueProxy, TestIssueType, TestPhaseOutcomeChain, TestPhaseOutcomeEntry, isTestIssueProxy, testIssueHandler } from "./testIssue";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
-import { EditableTextField, getPhaseOutcomeColor, getStatusColors, DomainNameColors, userNavData } from "./testAutomationCommon";
+import { EditableTextField, getPhaseOutcomeColor, getStatusColors, DomainNameColors, userNavData, getPhaseOutcomeRate } from "./testAutomationCommon";
 import { projectStore } from "horde/backend/ProjectStore";
 import { action, makeObservable, observable } from "mobx";
 import { StreamData } from "horde/backend/Api";
@@ -231,11 +231,14 @@ class TestIssueContext {
         return foundEntry;
     }
 
-    async findAllPhaseStatus(issue: TestIssueType) {
+    // Gather phase results for the issue's phases, picking chain entries and phases via the given predicates.
+    private async collectPhaseStatus(
+        issue: TestIssueType,
+        selectEntry: (entry: TestPhaseOutcomeEntry) => boolean,
+        selectPhase: (phase: TestPhaseStatus) => boolean
+    ) {
         const phaseIds = new Set(issue.phases?.map(p => p.phaseId));
         if (!phaseIds.size || !this.phases) return [];
-
-        const fingerprints = new Set(issue.errorFingerprints);
 
         const outcomes = testIssueHandler.getAllLatestPhaseOutcomes(Array.from(phaseIds));
 
@@ -243,7 +246,7 @@ class TestIssueContext {
         outcomes.forEach(phaseMeta => {
             phaseMeta.forEach(phase => {
                 phase.chain.forEach(entry => {
-                    if (!entry?.errorFingerprint || !fingerprints.has(entry.errorFingerprint)) return;
+                    if (!phase.meta || !entry || !selectEntry(entry)) return;
                     const testDataId = entry.testDataId
                         ?? this.testStatus.sessions.get(phase.meta)?.history.find(s => s.commitId === entry.commitId)?.testDataId;
                     if (testDataId) {
@@ -258,10 +261,16 @@ class TestIssueContext {
         );
 
         return sessions.flatMap(session => session?.phases
-                        .filter(p => !!p.errorFingerprint
-                                        && fingerprints.has(p.errorFingerprint)
+                        .filter(p => selectPhase(p)
                                         && !!this.phases?.get(p.key)
                                         && phaseIds.has(this.phases.get(p.key)!.id)) ?? []);
+    }
+
+    async findAllPhaseStatus(issue: TestIssueType) {
+        const fingerprints = new Set(issue.errorFingerprints);
+        return this.collectPhaseStatus(issue,
+            entry => !!entry.errorFingerprint && fingerprints.has(entry.errorFingerprint),
+            p => !!p.errorFingerprint && fingerprints.has(p.errorFingerprint));
     }
 
     async findFirstPhaseStatus(issue: TestIssueType, fingerprints?: string[]) {
@@ -414,13 +423,40 @@ class TestIssueContext {
 
     get phases() { return this.testStatus.test.phases }
 
-    getExpectedPhaseNames(issue: TestIssueType): string[] {
+    getExpectedPhaseRefs(issue: TestIssueType): TestPhaseRef[] {
         const refs = this.phases;
-        return (issue.phases ?? []).map(p => {
-            let name: string | undefined;
-            refs?.forEach(ref => { if (ref.id === p.phaseId) name = ref.name; });
-            return name ?? p.phaseId;
+        return (issue.phases ?? []).map(p => refs?.values().find(ref => ref.id === p.phaseId)).filter(ref => !!ref);
+    }
+
+    // Phases still reproducing in the latest session; 0 = stale.
+    getPhaseCount(issue: TestIssueType): number {
+        const phaseIds = issue.errorFingerprints
+            .reduce((set, fingerprint) => this.errorFingerprints.has(fingerprint)? set.union(this.errorFingerprints.get(fingerprint)) : set, new Set<string>());
+        return phaseIds.values().filter(pid => issue.matchPhase(pid)).toArray().length;
+    }
+
+    // Acked issues on this New issue's phase, stale now but reproduced within window (drifted fingerprint).
+    getRelatedStaleIssues(issue: TestIssueType): TestIssueProxy[] {
+        const phaseIds = new Set((issue.phases ?? []).map(p => p.phaseId));
+        if (!phaseIds.size) return [];
+
+        const seen = new Set<string>();
+        const related: TestIssueProxy[] = [];
+        const allIssues = this.allIssues.filter(i => i !== issue);
+        phaseIds.forEach(phaseId => {
+            const recentFingerprints = new Set<string>();
+            testIssueHandler.getAllLatestPhaseOutcomes([phaseId]).get(phaseId)?.forEach(
+                chain => chain.chain.forEach(entry => { if (entry.errorFingerprint) recentFingerprints.add(entry.errorFingerprint); })
+            );
+            allIssues.forEach(known => {
+                if (!known.phases?.some(p => p.phaseId === phaseId)) return;
+                if (seen.has(known.key)) return;
+                if (!known.errorFingerprints.some(f => recentFingerprints.has(f))) return;
+                seen.add(known.key);
+                related.push(known as TestIssueProxy);
+            });
         });
+        return related;
     }
     get latestSessions() { return this._latestSessions }
     get selectedSession() { return this._selectedSession }
@@ -526,7 +562,10 @@ const onRenderRowFactory = (context: TestIssueContext, onClick?: (item?: TestIss
     return onRenderRow;
 }
 
-const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect}) => {
+// Select + focus rows in the list, then open the first in the detail panel.
+type NavigateToIssueFn = (issues: TestIssueType[], context?: TestIssueContext, force?: boolean) => void;
+
+const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void, navigateRef?: React.MutableRefObject<NavigateToIssueFn | undefined> }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect, navigateRef}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
     const [state, setState] = useState<{ message?: string, type?: MessageBarType, submitting?: boolean }>({});
@@ -744,7 +783,6 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     }, [statusContext]);
 
     const issues: TestIssueType[] = useMemo(() => statusContext.allIssues, [statusContext, statusContext.updated]);
-    const columns = useMemo(() => getColumns(statusContext), [statusContext]);
 
     const selection = useMemo(() => new Selection({
         onSelectionChanged: () => {
@@ -755,6 +793,29 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
             return item.key;
         }
     }), [statusContext]);
+
+    // Select + focus a row in the list, then open it in the detail panel.
+    const navigateToIssue = useCallback<NavigateToIssueFn>((issues: TestIssueType[], context?: TestIssueContext, force?: boolean) => {
+        if (!issues.length) return;
+        const toggleSelection = selection.getSelection().some(item => issues.some(i => i === item));
+        if (toggleSelection) {
+           issues.forEach(issue => selection.setKeySelected(issue.key, false, false));
+        } else {
+            issues.forEach(issue => selection.setKeySelected(issue.key, true, true));
+        }
+        const firstIssue = toggleSelection? selection.getSelection().at(0): issues.at(0)!;
+        onSelect?.(firstIssue, context ?? statusContext, force ?? true);
+        !!firstIssue && scrollToIssue(firstIssue);
+    }, [onSelect, statusContext, scrollToIssue, selection]);
+
+    // expose navigate to the sibling detail panel
+    useEffect(() => {
+        if (!navigateRef) return;
+        navigateRef.current = navigateToIssue;
+        return () => { navigateRef.current = undefined; };
+    }, [navigateRef, navigateToIssue]);
+
+    const columns = useMemo(() => getColumns(statusContext, navigateToIssue), [statusContext, navigateToIssue]);
 
     const onRenderRow = useMemo(() => onRenderRowFactory(statusContext, (item?: TestIssueType) => {
         onSelect?.(item, statusContext);
@@ -862,13 +923,7 @@ export const issueBadgeBackground = (item: TestIssueType, phaseCount?: number) =
 
 export const TestIssueStatus: React.FC<{ issue: TestIssueType, statusContext?: TestIssueContext }> = observer(({ issue, statusContext }) => {
 
-    const phaseCount = useMemo(() => {
-        if (!statusContext) return;
-        const phaseIds = issue.errorFingerprints
-            .reduce((set, fingerprint) => statusContext.errorFingerprints.has(fingerprint)? set.union(statusContext.errorFingerprints.get(fingerprint)) : set , new Set<string>());
-        
-        return phaseIds.values().filter(pid => issue.matchPhase(pid)).toArray().length;
-    }, [issue, issue.updated, statusContext]);
+    const phaseCount = useMemo(() => statusContext?.getPhaseCount(issue), [issue, issue.updated, statusContext, statusContext?.updated]);
 
     issue.subscribeUpdated();
 
@@ -1101,7 +1156,7 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
                             onReduceData={() => undefined} />
                     </Stack>
                     <Stack horizontal tokens={{childrenGap: 10}}>
-                        <Stack style={{ width: 80, height: 19 }}>
+                        <Stack style={{ height: 19 }}>
                             <TestIssueDisplayName issue={issue} statusContext={statusContext} isAlt/>
                         </Stack>
                         {!!externalItems.length &&
@@ -1136,15 +1191,85 @@ const TestIssueDetails: React.FC<{ issue: TestIssueType, statusContext: TestIssu
         </Stack>
 });
 
-const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
+const TestIssueRelatedHint: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onSelect?: (issues: TestIssueType[], context?: TestIssueContext, force?: boolean) => void }> = observer(({ issue, statusContext, onSelect }) => {
+    const [related, setRelated] = useState<TestIssueProxy[]>([]);
+
+    useEffect(() => {
+        if (!testIssueHandler.queryPhaseOutcomesLoading) {
+            setRelated(statusContext.getRelatedStaleIssues(issue));
+        }
+    }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, statusContext.updated, issue, issue.updated]);
+
+    testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
+    statusContext.subscribeUpdate();
     issue.subscribeUpdated();
 
-    const phaseCount = useMemo(() => {
-        const phaseIds = issue.errorFingerprints
-            .reduce((set, fingerprint) => statusContext.errorFingerprints.has(fingerprint)? set.union(statusContext.errorFingerprints.get(fingerprint)) : set , new Set<string>());
-        
-        return phaseIds.values().filter(pid => issue.matchPhase(pid)).toArray().length;
-    }, [issue, issue.updated, statusContext]);
+    if (!related.length) return null;
+
+    const renderCard = () =>
+        <Stack style={{ padding: '8px 12px', maxWidth: 460 }} tokens={{ childrenGap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: 600 }}>Possible related issues</Text>
+            <Text style={{ fontSize: 11 }}>Issues failed for the same phases (the error fingerprint may have drifted)</Text>
+            <Stack tokens={{ childrenGap: 4 }} style={{ paddingTop: 2 }}>
+                { related.map(known => {
+                    const expectedPhaseNames = statusContext
+                        .getExpectedPhaseRefs(known)
+                        .filter(phase => issue.phases?.some(p => p.phaseId === phase.id))
+                        .map(phase => phase.name);
+                    return  <HoverCard
+                                key={`r-${known.key}`} 
+                                plainCardProps={{
+                                    onRenderPlainCard: (data) =>
+                                        !data.summary? null : <Stack tokens={{childrenGap: 5}} style={{padding: 4, paddingRight: 10}} horizontal verticalAlign="center">
+                                            <TestIssueSummarySimple issue={data}/>
+                                        </Stack>,
+                                    renderData: known,
+                                    directionalHint: DirectionalHint.leftCenter,
+                                    calloutProps: { isBeakVisible: false }
+                                }}
+                                type={HoverCardType.plain} cardOpenDelay={150} sticky={false} styles={{host: {width: '100%'}}}
+                            >
+                            <Stack horizontal verticalAlign="start" tokens={{ childrenGap: 6 }}>
+                                <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={issue}/></Stack>
+                                <Text style={{ fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', cursor: onSelect? 'pointer' : 'default' }} onClick={onSelect? (ev) => { ev.stopPropagation(); onSelect([known], statusContext) } : undefined}>{known.displayName}</Text>
+                                <Stack tokens={{ childrenGap: 2 }} style={{maxWidth: 300}}>
+                                    {
+                                        expectedPhaseNames.slice(0, 3).map((name, idx) =>
+                                            <Text key={`p=${idx}`}
+                                                style={{ fontSize: 11, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
+                                            >{name}</Text>
+                                        )
+                                    }
+                                    { expectedPhaseNames.length > 3 && <Text style={{ fontSize: 11}}>(and {expectedPhaseNames.length - 3} more)...</Text> }
+                                </Stack>
+                            </Stack>
+                        </HoverCard>
+                    })
+                }
+            </Stack>
+        </Stack>;
+
+    return <HoverCard
+                plainCardProps={{
+                    onRenderPlainCard: renderCard,
+                    directionalHint: DirectionalHint.topLeftEdge,
+                    calloutProps: { isBeakVisible: false }
+                }}
+                type={HoverCardType.plain} cardOpenDelay={300} sticky={false}>
+                <Link style={{ position: 'relative', cursor: onSelect? 'pointer' : 'default' }} title="Possibly related to a stale issue on the same phase"
+                    onClick={onSelect? (ev) => { ev.stopPropagation(); onSelect(related, statusContext, true) } : undefined}>
+                    <FontIcon iconName="Relationship" style={{ fontSize: 14, paddingLeft: 6 }} />
+                    { related.length > 1 &&
+                        <Text style={{ position: "absolute", left: 2, bottom: 0, fontSize: 8 }}>{related.length}</Text>
+                    }
+                </Link>
+            </HoverCard>;
+});
+
+const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onSelect?: (issues: TestIssueType[], context?: TestIssueContext, force?: boolean) => void }> = observer(({ issue, statusContext, onSelect }) => {
+    issue.subscribeUpdated();
+
+    const phaseCount = useMemo(() => statusContext.getPhaseCount(issue), [issue, issue.updated, statusContext, statusContext?.updated]);
 
     return <Stack tokens={{childrenGap: 5}} horizontal>
             { statusContext.hasOnFilterChangeCallback &&
@@ -1162,6 +1287,7 @@ const TestIssueLinks: React.FC<{ issue: TestIssueType, statusContext: TestIssueC
                     <Text style={{position: "absolute", right: 0, bottom: 0, fontSize: 8}}>{phaseCount}</Text>
                 </Link>
             }
+            { !issue.isProxy && <TestIssueRelatedHint issue={issue} statusContext={statusContext} onSelect={onSelect} /> }
             { issue.isProxy && !!issue.id &&
                 <Link style={{paddingLeft: 3, paddingTop: 3}} href={`/test-automation/issue/${issue.id}`} target="_blank" title="Open issue history">
                     <FontIcon iconName="TimeEntry" style={{cursor: 'pointer', fontSize: 14}}/>
@@ -1245,7 +1371,7 @@ const TestIssuePlatforms: React.FC<{ issue: TestIssueType, statusContext: TestIs
             const fingerprints = issue.errorFingerprints;
             const metaSet = new Set<MetadataRef>();
             statusContext.walkAllLatestPhaseOutcomes((chain, entry) => {
-                    if (!!entry.errorFingerprint
+                    if (chain.meta && !!entry.errorFingerprint
                         && fingerprints.some(f => f === entry.errorFingerprint)) {
                         metaSet.add(chain.meta);
                     }
@@ -1355,8 +1481,28 @@ const HorizontalScrollStack: React.FC<{ fadeColor: string, minWidth?: number, ch
     );
 };
 
-const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext }> = observer(({ issue, statusContext }) => {
+// Group phase results by phase key, sort groups by key and each group by platform.
+const groupAndSortPhases = (results: TestPhaseStatus[]): TestPhaseStatus[][] => {
+    const byPhaseKey = results.reduce((map, phase) => {
+        const key = phase.key;
+        const list = map.get(key) ?? [];
+        list.push(phase);
+        map.set(key, list);
+        return map;
+    }, new Map<string, TestPhaseStatus[]>());
+    return byPhaseKey.entries()
+        .map(([key, list]) => ({key: key, list: list})).toArray()
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map(i => i.list.sort((a, b) => {
+            const aKey = a.testMetadata?.getValue('Platform') ?? a.testMetadata?.getValues().findLast(() => true) ?? "";
+            const bKey = b.testMetadata?.getValue('Platform') ?? b.testMetadata?.getValues().findLast(() => true) ?? "";
+            return aKey.localeCompare(bKey);
+        }));
+};
+
+const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onIssueSelect?: NavigateToIssueFn }> = observer(({ issue, statusContext, onIssueSelect }) => {
     const [phaseGroups, setPhaseGroups] = useState<TestPhaseStatus[][] | undefined>();
+    const [missingPhases, setMissingPhases] = useState<TestPhaseRef[] | undefined>();
     const [confirmForkingShown, setConfirmForkingShown] = useState<TestPhaseStatus | undefined>(undefined);
     const [forkingState, setForkingState] = useState<{submitting?: boolean, error?: string}>({});
     const [confirmUnlinkFingerprint, setConfirmUnlinkFingerprint] = useState<string | undefined>();
@@ -1368,23 +1514,13 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
             statusContext.findAllPhaseStatus(issue)
                 .then((results) => {
                     if (cancelled) return;
-                    const byPhaseKey = results.reduce((map, phase) => {
-                        const key = phase.key;
-                        const list = map.get(key) ?? [];
-                        list.push(phase);
-                        map.set(key, list);
-                        return map;
-                    }, new Map<string, TestPhaseStatus[]>());
-                    setPhaseGroups(
-                        byPhaseKey.entries()
-                            .map(([key, list]) => ({key: key, list: list})).toArray()
-                            .sort((a, b) => a.key.localeCompare(b.key))
-                            .map(i => i.list.sort((a, b) => {
-                                const aKey = a.testMetadata?.getValue('Platform') ?? a.testMetadata?.getValues().findLast(() => true) ?? "";
-                                const bKey = b.testMetadata?.getValue('Platform') ?? b.testMetadata?.getValues().findLast(() => true) ?? "";
-                                return aKey.localeCompare(bKey);
-                            }))
-                    );
+                    const groups = groupAndSortPhases(results);
+                    setPhaseGroups(groups);
+                    const expectedPhaseRefs = statusContext.getExpectedPhaseRefs(issue);
+                    const missingPhases = expectedPhaseRefs.filter(ref => !groups?.some(g => g.at(0)?.key === ref.key));
+                    setMissingPhases(missingPhases);
+                    const streams = [statusContext.stream!, ...statusContext.getAllOtherMainStreams()];
+                    testIssueHandler.queryLatestOutcomes(streams, missingPhases);
                 });
         }
         return () => { cancelled = true; }
@@ -1540,48 +1676,67 @@ const TestIssuePhaseResults: React.FC<{ issue: TestIssueType, statusContext: Tes
                                         />
                             })
                         }
-                        { !phaseGroups.length &&
-                            (() => {
-                                const expectedPhaseNames = statusContext.getExpectedPhaseNames(issue);
-                                return <Stack style={{padding: 5}} tokens={{childrenGap: 4}}>
-                                            <Text>No phase result found. Expected failing phases:</Text>
-                                            <Stack style={{paddingLeft: 8}} tokens={{childrenGap: 5}}>
-                                                {expectedPhaseNames.length
-                                                    ? expectedPhaseNames.map((name, idx) =>
-                                                    {
-                                                        const iconColor = getPhaseOutcomeColor(TestPhaseOutcome.Unknown);
-                                                        return <Stack key={`ep-${idx}`}
-                                                                style={{...issueStyles.phaseTag}}
-                                                                horizontal horizontalAlign="start" verticalAlign="center" tokens={{childrenGap: 5}}
-                                                            >
-                                                                <Stack style={{ marginRight: 2, borderRadius: 3, background: iconColor }}>
-                                                                    <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={"SquareShapeSolid"} />
-                                                                </Stack>
-                                                                <Text
-                                                                    style={{maxWidth: 'calc(100vw - 500px)', fontSize: 12, fontWeight: 800, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
-                                                                    title={name}>{name}</Text>
-                                                                <Stack grow horizontalAlign="end">
-                                                                    { statusContext.hasOnFilterChangeCallback &&
-                                                                        <Link style={{position: 'relative', cursor: 'pointer'}}
-                                                                            title="Filter phase"
-                                                                            onClick={() => {
-                                                                                statusContext.triggerOnFilterChangeCallback(statusContext.testStatus.test.id, [`@${name}`]);
-                                                                                statusContext.triggerOnDismissCallback();
-                                                                            }}
-                                                                        ><FontIcon iconName="Filter" style={{fontSize: 14, paddingLeft: 6}}/></Link>
-                                                                    }
-                                                                </Stack>
-                                                            </Stack>
-                                                    })
-                                                    : <Text>none</Text>}
-                                            </Stack>
-                                        </Stack>
-                            })()
+                        { !!missingPhases?.length &&
+                            <Stack tokens={{childrenGap: 4}}>
+                                <Text>Phases not reproducing the expected outcome:</Text>
+                                <Stack style={{paddingLeft: 19}} tokens={{childrenGap: 5}}>
+                                    { missingPhases.map(phase => <MissingPhaseDetails key={`ep-${phase.id}`} phase={phase} issue={issue} context={statusContext} onIssueSelect={onIssueSelect}/>) }
+                                </Stack>
+                            </Stack>
                         }
                     </Stack>
                 }
             </Stack>
 });
+
+const MissingPhaseDetails: React.FC<{phase: TestPhaseRef, issue: TestIssueType, context: TestIssueContext, onIssueSelect?: NavigateToIssueFn}> = observer(({phase, issue, context, onIssueSelect}) => {
+    const [worstState, setWorstState] = useState<TestPhaseOutcome>(TestPhaseOutcome.Unknown);
+
+    testIssueHandler.subscribeToQueryPhaseOutcomesLoading();
+
+    useEffect(() => {
+        const allPhaseOutcomes: Set<TestPhaseOutcome> = new Set();
+        context.walkAllLatestPhaseOutcomes((_, entry) => {
+            if (entry.isCurrent) allPhaseOutcomes.add(entry.outcome);
+        }, [phase.id], context.stream);
+        if (allPhaseOutcomes.size > 0) {
+            setWorstState(Array.from(allPhaseOutcomes).reduce(
+                (prev, current) => getPhaseOutcomeRate(current) > getPhaseOutcomeRate(prev)? current : prev
+            , TestPhaseOutcome.Unknown));
+        }
+    }, [context, phase, testIssueHandler.queryPhaseOutcomesLoading]);
+
+    const name = phase.name;
+    const iconColor = useMemo(() => getPhaseOutcomeColor(worstState), [worstState]);
+    return <Stack
+            style={{...issueStyles.phaseTag}}
+            horizontal horizontalAlign="start" verticalAlign="center" tokens={{childrenGap: 5}}
+        >
+            <Stack style={{ marginRight: 2, borderRadius: 3, background: testIssueHandler.queryPhaseOutcomesLoading? undefined : iconColor }}>
+                { testIssueHandler.queryPhaseOutcomesLoading && <Spinner size={SpinnerSize.xSmall} /> }
+                { !testIssueHandler.queryPhaseOutcomesLoading &&
+                    <FontIcon style={{ fontSize: 14, color: iconColor, cursor: 'default', userSelect: 'none' }} iconName={"SquareShapeSolid"} title={worstState}/>
+                }
+            </Stack>
+            <Text
+                style={{maxWidth: 'calc(100vw - 500px)', fontSize: 12, fontWeight: 800, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'right' }}
+                title={name}>{name}</Text>
+            <Stack grow horizontal horizontalAlign="end" verticalAlign="center">
+                { (worstState === TestPhaseOutcome.Failed || worstState === TestPhaseOutcome.Interrupted) &&
+                    <TestIssueRelatedHint issue={issue} statusContext={context} onSelect={onIssueSelect} />
+                }
+                { context.hasOnFilterChangeCallback &&
+                    <Link style={{position: 'relative', cursor: 'pointer'}}
+                        title="Filter phase"
+                        onClick={() => {
+                            context.triggerOnFilterChangeCallback(context.testStatus.test.id, [`@${name}`]);
+                            context.triggerOnDismissCallback();
+                        }}
+                    ><FontIcon iconName="Filter" style={{fontSize: 14, paddingLeft: 6}}/></Link>
+                }
+            </Stack>
+        </Stack>
+})
 
 const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatus, phases: TestPhaseStatus[], isSelectedStream?: boolean, context: TestIssueContext, onSelectPhase?: (phase: TestPhaseStatus) => void }> = observer(({streamId, selected, phases, isSelectedStream, context, onSelectPhase}) => {
     const commonKeys = useMemo(() => MetadataRef.identifyCommonKeys(phases.map(p => p.testMetadata).filter(m => !!m)), [phases]);
@@ -1967,7 +2122,7 @@ const AssociateExternalIssueModal: React.FC<{ issue: TestIssueType, statusContex
         </Modal>
 }
 
-const getColumns = (status: TestIssueContext) => {
+const getColumns = (status: TestIssueContext, onSelect?: (issues: TestIssueType[], context?: TestIssueContext, force?: boolean) => void) => {
 
     const columns: IColumn[] = [
         {
@@ -1983,7 +2138,7 @@ const getColumns = (status: TestIssueContext) => {
             key: 'issueKey',
             name: 'Issues',
             minWidth: 80,
-            maxWidth: 80,
+            maxWidth: 100,
             isResizable: false,
             isSorted: false,
             onRender: (issue: TestIssueType) => <TestIssueDisplayName issue={issue} statusContext={status}/>
@@ -1999,11 +2154,11 @@ const getColumns = (status: TestIssueContext) => {
         {
             key: 'links',
             name: '',
-            minWidth: 35,
-            maxWidth: 35,
+            minWidth: 40,
+            maxWidth: 60,
             isResizable: false,
             isSorted: false,
-            onRender: (issue: TestIssueType) => <TestIssueLinks issue={issue} statusContext={status}/>
+            onRender: (issue: TestIssueType) => <TestIssueLinks issue={issue} statusContext={status} onSelect={onSelect}/>
         },
         {
             key: 'streams',
@@ -2028,7 +2183,7 @@ const getColumns = (status: TestIssueContext) => {
     return columns;
 }
 
-const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onDismiss?: () => void, onIssueChange?: (issue?: TestIssueType) => void }> = observer(({ issue, statusContext, onDismiss, onIssueChange }) => {
+const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: TestIssueContext, onDismiss?: () => void, onIssueChange?: (issue?: TestIssueType) => void, onIssueSelect?: NavigateToIssueFn }> = observer(({ issue, statusContext, onDismiss, onIssueChange, onIssueSelect }) => {
     const theme = getHordeTheme();
     const borderColor = theme.palette.neutralDark;
 
@@ -2051,7 +2206,7 @@ const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: Tes
                     </Stack>
                 </Stack>
                 <Stack style={{overflow: 'hidden', padding: 4}}>
-                    <TestIssuePhaseResults issue={issue} statusContext={statusContext} key={`i=${issue.key}`}/>
+                    <TestIssuePhaseResults issue={issue} statusContext={statusContext} onIssueSelect={onIssueSelect} key={`i=${issue.key}`}/>
                 </Stack>
             </Stack>
 });
@@ -2059,6 +2214,8 @@ const TestIssueDetailsPanel: React.FC<{ issue: TestIssueType, statusContext: Tes
 export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onDismiss?: () => void, onFilterChange?: (testId: string, filters: string[]) => void }> = ({ handler, status, sessionId, onDismiss, onFilterChange }) => {
     const [selectedState, setSelectedState] = useState<{issue?: TestIssueType, context?: TestIssueContext}>({});
     const selectedStateRef = useRef(selectedState);
+    // navigate exposed by the list view, used by the detail panel to select/open a related issue
+    const navigateRef = useRef<NavigateToIssueFn>();
 
     // keep ref in sync with latest state
     useEffect(() => {
@@ -2079,6 +2236,7 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
     return <Stack grow style={{height: '100%', minHeight: 0}}>
                 <Stack grow style={{minHeight: 0}}>
                     <TestIssuesView status={status} sessionId={sessionId} handler={handler} onFilterChange={onFilterChange} onDismiss={onDismiss}
+                        navigateRef={navigateRef}
                         onSelect={(issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => {
                             setSelectedState((current) => {
                                 if (!force && current.issue === issue) return {};
@@ -2092,6 +2250,7 @@ export const TestIssuesSplitPanel: React.FC<{ handler: TestDataHandler, status: 
                         <TestIssueDetailsPanel issue={selectedState.issue} statusContext={selectedState.context}
                             onDismiss={() => setSelectedState({})}
                             onIssueChange={(issue) => setSelectedState({ issue: issue, context: selectedState.context })}
+                            onIssueSelect={(issues, context, force) => navigateRef.current?.(issues, context, force)}
                         />
                     }
                 </Stack>
