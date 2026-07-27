@@ -27,6 +27,7 @@ public:
 		Set("Icons.OpenLiveSession.Menu", new CORE_IMAGE_BRUSH_SVG("Starship/Insights/Session", Icon16x16));
 
 		Set("Icons.UnrealInsights.Menu", new IMAGE_BRUSH_SVG("UnrealInsights_16", Icon16x16));
+		Set("Icons.Insights.StatusBar", new IMAGE_BRUSH_SVG("InsightsEditorWidget", Icon16x16));
 
 		Set("Icons.Trace.Menu", new IMAGE_BRUSH_SVG("Trace_16", Icon16x16));
 		Set("Icons.Trace.StatusBar", new IMAGE_BRUSH_SVG("Trace_20", Icon16x16));
