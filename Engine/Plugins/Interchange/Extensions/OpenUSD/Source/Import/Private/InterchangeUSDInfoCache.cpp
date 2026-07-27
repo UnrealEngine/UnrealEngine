@@ -22,7 +22,7 @@
 #define DEFAULT_GEOMETRY_CACHE_MAX_DEPTH 15
 #define DEFAULT_NUM_PER_PRIM_LOCKS 32
 
-namespace UE::UsdInfoCache::Private
+namespace UE::InterchangeUsdInfoCache::Private
 {
 	// We fetch these from the cvar once before every Build()
 	static bool UseGeometryCacheUSD = true;
@@ -79,7 +79,7 @@ namespace UE::UsdInfoCache::Private
 		bool bIsBuilding = false;
 
 		// Information we must have about all prims on the stage
-		TArray<UE::UsdInfoCache::Private::FUsdPrimInfo> PrimInfoArray;
+		TArray<UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo> PrimInfoArray;
 		TMap<UE::FSdfPath, uint64> InfoMap;
 		mutable FRWLock InfoMapLock;
 
@@ -92,11 +92,11 @@ namespace UE::UsdInfoCache::Private
 
 	public:
 		// WARNING: Assumes that the info map is locked for reading
-		UE::UsdInfoCache::Private::FUsdPrimInfo* GetPrimInfo(const UE::FSdfPath& PrimPath) const
+		UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo* GetPrimInfo(const UE::FSdfPath& PrimPath) const
 		{
 			if (const uint64* Index = InfoMap.Find(PrimPath))
 			{
-				return const_cast<UE::UsdInfoCache::Private::FUsdPrimInfo*>(&PrimInfoArray[*Index]);
+				return const_cast<UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo*>(&PrimInfoArray[*Index]);
 			}
 
 			return nullptr;
@@ -105,22 +105,22 @@ namespace UE::UsdInfoCache::Private
 		void ReallocatePrimLocks()
 		{
 			delete[] PrimLocks;
-			PrimLocks = new FRWLock[UE::UsdInfoCache::Private::NumPerPrimLocks]();
+			PrimLocks = new FRWLock[UE::InterchangeUsdInfoCache::Private::NumPerPrimLocks]();
 		};
 
-		[[nodiscard]] FReadScopeLock LockForReading(const UE::UsdInfoCache::Private::FUsdPrimInfo& Info) const
+		[[nodiscard]] FReadScopeLock LockForReading(const UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo& Info) const
 		{
 			return FReadScopeLock{PrimLocks[Info.PrimLockIndex]};
 		}
 
-		[[nodiscard]] FWriteScopeLock LockForWriting(const UE::UsdInfoCache::Private::FUsdPrimInfo& Info) const
+		[[nodiscard]] FWriteScopeLock LockForWriting(const UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo& Info) const
 		{
 			return FWriteScopeLock{PrimLocks[Info.PrimLockIndex]};
 		}
 
-		UE::UsdInfoCache::Private::FUsdPrimInfo& CreateNewInfo(const UE::FSdfPath& PrimPath, uint64& OutNewIndex)
+		UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo& CreateNewInfo(const UE::FSdfPath& PrimPath, uint64& OutNewIndex)
 		{
-			using namespace UE::UsdInfoCache::Private;
+			using namespace UE::InterchangeUsdInfoCache::Private;
 
 			OutNewIndex = PrimInfoArray.Num();
 
@@ -129,9 +129,9 @@ namespace UE::UsdInfoCache::Private
 			return Result;
 		}
 
-		bool IsPotentialGeometryCacheRootInner(UE::UsdInfoCache::Private::FUsdPrimInfo& Info, const pxr::UsdPrim& Prim)
+		bool IsPotentialGeometryCacheRootInner(UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo& Info, const pxr::UsdPrim& Prim)
 		{
-			using namespace UE::UsdInfoCache::Private;
+			using namespace UE::InterchangeUsdInfoCache::Private;
 
 			FWriteScopeLock PrimLock = LockForWriting(Info);
 
@@ -150,7 +150,7 @@ namespace UE::UsdInfoCache::Private
 
 	void PreallocateForSubtree(const UE::FSdfPath& SubtreeRootPath, const UE::FUsdStage& Stage, FInterchangeUsdInfoCacheImpl& Impl)
 	{
-		using namespace UE::UsdInfoCache::Private;
+		using namespace UE::InterchangeUsdInfoCache::Private;
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::PreallocateForSubtree);
 
@@ -176,7 +176,7 @@ namespace UE::UsdInfoCache::Private
 			// and this function is single threaded and never calls in to any other thread-unsafe functions
 			uint64 NewIndex = INDEX_NONE;
 			FUsdPrimInfo& NewInfo = Impl.CreateNewInfo(UE::FSdfPath{Prim.GetPrimPath()}, NewIndex);
-			NewInfo.PrimLockIndex = static_cast<int32>(NewIndex % UE::UsdInfoCache::Private::NumPerPrimLocks);
+			NewInfo.PrimLockIndex = static_cast<int32>(NewIndex % UE::InterchangeUsdInfoCache::Private::NumPerPrimLocks);
 			NewInfo.ParentInfoIndex = ParentIndex;
 
 			Impl.InfoMap.Add(NewInfo.PrimPath, NewIndex);
@@ -248,7 +248,7 @@ namespace UE::UsdInfoCache::Private
 
 	bool RecursiveQueryCanBeCollapsed(const UE::FUsdPrim& UsdPrim, UInterchangeUsdContext& Context, FInterchangeUsdInfoCacheImpl& Impl)
 	{
-		using namespace UE::UsdInfoCache::Private;
+		using namespace UE::InterchangeUsdInfoCache::Private;
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::RecursiveQueryCanBeCollapsed);
 
@@ -384,7 +384,7 @@ namespace UE::UsdInfoCache::Private
 
 	bool CanPrimSubtreeBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& Context, FInterchangeUsdInfoCacheImpl& Impl)
 	{
-		using namespace UE::UsdInfoCache::Private;
+		using namespace UE::InterchangeUsdInfoCache::Private;
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::CanSubtreeBeCollapsed);
 
@@ -443,7 +443,7 @@ namespace UE::UsdInfoCache::Private
 
 	void RecursiveQueryCollapsesChildren(uint64 PrimIndex, UInterchangeUsdContext& Context, FInterchangeUsdInfoCacheImpl& Impl)
 	{
-		using namespace UE::UsdInfoCache::Private;
+		using namespace UE::InterchangeUsdInfoCache::Private;
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::RecursiveQueryCollapsesChildren);
 
@@ -528,24 +528,24 @@ namespace UE::UsdInfoCache::Private
 		const UE::FUsdPrim& UsdPrim,
 		UInterchangeUsdContext& Context,
 		FInterchangeUsdInfoCacheImpl& Impl,
-		UE::UsdInfoCache::Private::EGeometryCachePrimState& OutState
+		UE::InterchangeUsdInfoCache::Private::EGeometryCachePrimState& OutState
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::FindValidGeometryCacheRoot);
 
-		using namespace UE::UsdInfoCache::Private;
+		using namespace UE::InterchangeUsdInfoCache::Private;
 
 		UE::FSdfPath UsdPrimPath = UsdPrim.GetPrimPath();
 		UE::FSdfPath PrimPath{UsdPrimPath};
 		{
 			FReadScopeLock ScopeLock(Impl.InfoMapLock);
-			if (UE::UsdInfoCache::Private::FUsdPrimInfo* Info = Impl.GetPrimInfo(UE::FSdfPath(UsdPrim.GetPrimPath())))
+			if (UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo* Info = Impl.GetPrimInfo(UE::FSdfPath(UsdPrim.GetPrimPath())))
 			{
 				FWriteScopeLock PrimLock = Impl.LockForWriting(*Info);
 
 				// A prim is considered a valid root if its subtree has no uncollapsible branch and a valid depth.
 				// A valid depth is positive, meaning it has an animated mesh, and doesn't exceed the limit.
-				bool bIsValidDepth = Info->GeometryCacheDepth > -1 && Info->GeometryCacheDepth <= UE::UsdInfoCache::Private::GeometryCacheMaxDepth;
+				bool bIsValidDepth = Info->GeometryCacheDepth > -1 && Info->GeometryCacheDepth <= UE::InterchangeUsdInfoCache::Private::GeometryCacheMaxDepth;
 				if (!EnumHasAnyFlags(Info->GeometryCacheState, EGeometryCachePrimState::Uncollapsible) && bIsValidDepth)
 				{
 					OutState = EGeometryCachePrimState::ValidRoot;
@@ -569,7 +569,7 @@ namespace UE::UsdInfoCache::Private
 			bool bIsCollapsible = false;
 			{
 				FReadScopeLock ScopeLock(Impl.InfoMapLock);
-				if (const UE::UsdInfoCache::Private::FUsdPrimInfo* Info = Impl.GetPrimInfo(UE::FSdfPath(Child.GetPrimPath())))
+				if (const UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo* Info = Impl.GetPrimInfo(UE::FSdfPath(Child.GetPrimPath())))
 				{
 					FReadScopeLock Lock = Impl.LockForReading(*Info);
 
@@ -593,18 +593,18 @@ namespace UE::UsdInfoCache::Private
 		FInterchangeUsdInfoCacheImpl& Impl,
 		bool bIsInsideSkelRoot,
 		int32& OutDepth,
-		UE::UsdInfoCache::Private::EGeometryCachePrimState& OutState
+		UE::InterchangeUsdInfoCache::Private::EGeometryCachePrimState& OutState
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::RecursiveCheckForGeometryCache);
 
-		using namespace UE::UsdInfoCache::Private;
+		using namespace UE::InterchangeUsdInfoCache::Private;
 
 		// With this recursive check for geometry cache, we want to find branches with an animated mesh at the leaf and find the root where they can
 		// meet. This root prim will collapses the static and animated meshes under it into a single geometry cache.
 
 		FReadScopeLock ScopeLock{Impl.InfoMapLock};
-		UE::UsdInfoCache::Private::FUsdPrimInfo& Info = Impl.PrimInfoArray[PrimIndex];
+		UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo& Info = Impl.PrimInfoArray[PrimIndex];
 
 		UE::FUsdPrim UsdPrim = Context.GetUsdStage().GetPrimAtPath(Info.PrimPath);
 		if (!UsdPrim)
@@ -726,7 +726,7 @@ namespace UE::UsdInfoCache::Private
 		// We've encountered a potential root and the subtree has a geometry cache branch, so find its root
 		if (bIsPotentialRoot && Depth > -1)
 		{
-			if (Depth > UE::UsdInfoCache::Private::GeometryCacheMaxDepth)
+			if (Depth > UE::InterchangeUsdInfoCache::Private::GeometryCacheMaxDepth)
 			{
 				USD_LOG_USERWARNING(FText::Format(
 					LOCTEXT(
@@ -736,7 +736,7 @@ namespace UE::UsdInfoCache::Private
 					),
 					FText::FromString(Info.PrimPath.GetString()),
 					Depth,
-					UE::UsdInfoCache::Private::GeometryCacheMaxDepth
+					UE::InterchangeUsdInfoCache::Private::GeometryCacheMaxDepth
 				));
 			}
 			FindValidGeometryCacheRoot(UsdPrim, Context, Impl, PrimState);
@@ -751,7 +751,7 @@ namespace UE::UsdInfoCache::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::CheckForGeometryCache);
 
-		if (!UE::UsdInfoCache::Private::UseGeometryCacheUSD)
+		if (!UE::InterchangeUsdInfoCache::Private::UseGeometryCacheUSD)
 		{
 			return;
 		}
@@ -784,7 +784,7 @@ namespace UE::UsdInfoCache::Private
 		// but no potential root before reaching the pseudoroot, so find one
 		if (Depth > -1)
 		{
-			if (Depth > UE::UsdInfoCache::Private::GeometryCacheMaxDepth)
+			if (Depth > UE::InterchangeUsdInfoCache::Private::GeometryCacheMaxDepth)
 			{
 				USD_LOG_USERWARNING(FText::Format(
 					LOCTEXT(
@@ -793,7 +793,7 @@ namespace UE::UsdInfoCache::Private
 						"This could affect its imported animation. The limit can be increased with the cvar USD.GeometryCache.MaxDepth if needed."
 					),
 					Depth,
-					UE::UsdInfoCache::Private::GeometryCacheMaxDepth
+					UE::InterchangeUsdInfoCache::Private::GeometryCacheMaxDepth
 				));
 			}
 
@@ -826,7 +826,7 @@ namespace UE::UsdInfoCache::Private
 		TFunction<void(uint64, const FString&)> OutputPrim = nullptr;
 		OutputPrim = [&Impl, &OutputPrim](uint64 PrimIndex, const FString& Indent)
 		{
-			UE::UsdInfoCache::Private::FUsdPrimInfo& Info = Impl.PrimInfoArray[PrimIndex];
+			UE::InterchangeUsdInfoCache::Private::FUsdPrimInfo& Info = Impl.PrimInfoArray[PrimIndex];
 
 			const FString* FoundGeometryCacheStateString = GeometryCacheStateStrings.Find(Info.GeometryCacheState);
 
@@ -854,11 +854,11 @@ namespace UE::UsdInfoCache::Private
 		OutputPrim(RootIndex, EmptyIndent);
 #endif
 	}
-}	 // namespace UE::UsdInfoCache::Private
+}	 // namespace UE::InterchangeUsdInfoCache::Private
 
 FInterchangeUsdInfoCache::FInterchangeUsdInfoCache()
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	Impl = MakePimpl<FInterchangeUsdInfoCacheImpl>();
 }
@@ -869,7 +869,7 @@ FInterchangeUsdInfoCache::~FInterchangeUsdInfoCache()
 
 bool FInterchangeUsdInfoCache::ContainsInfoAboutPrim(const UE::FSdfPath& Path) const
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	if (FInterchangeUsdInfoCacheImpl* ImplPtr = Impl.Get())
 	{
@@ -893,7 +893,7 @@ bool FInterchangeUsdInfoCache::ContainsInfoAboutPrim(const UE::FSdfPath& Path) c
 
 bool FInterchangeUsdInfoCache::IsPathCollapsed(const UE::FSdfPath& Path) const
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	if (FInterchangeUsdInfoCacheImpl* ImplPtr = Impl.Get())
 	{
@@ -944,7 +944,7 @@ bool FInterchangeUsdInfoCache::IsPathCollapsed(const UE::FSdfPath& Path) const
 
 bool FInterchangeUsdInfoCache::DoesPathCollapseChildren(const UE::FSdfPath& Path) const
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	if (FInterchangeUsdInfoCacheImpl* ImplPtr = Impl.Get())
 	{
@@ -1004,7 +1004,7 @@ bool FInterchangeUsdInfoCache::DoesPathCollapseChildren(const UE::FSdfPath& Path
 
 UE::FSdfPath FInterchangeUsdInfoCache::UnwindToNonCollapsedPath(const UE::FSdfPath& Path) const
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::UnwindToNonCollapsedPath);
 
@@ -1081,7 +1081,7 @@ UE::FSdfPath FInterchangeUsdInfoCache::UnwindToNonCollapsedPath(const UE::FSdfPa
 
 void FInterchangeUsdInfoCache::Build(UInterchangeUsdContext& Context)
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::Build);
 
@@ -1139,7 +1139,7 @@ void FInterchangeUsdInfoCache::Build(UInterchangeUsdContext& Context)
 
 void FInterchangeUsdInfoCache::Clear()
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeUsdInfoCache::Clear);
 
@@ -1163,7 +1163,7 @@ void FInterchangeUsdInfoCache::Clear()
 
 bool FInterchangeUsdInfoCache::IsEmpty()
 {
-	using namespace UE::UsdInfoCache::Private;
+	using namespace UE::InterchangeUsdInfoCache::Private;
 
 	if (FInterchangeUsdInfoCacheImpl* ImplPtr = Impl.Get())
 	{

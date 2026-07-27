@@ -15,7 +15,7 @@ namespace UE
 	class FSdfPath;
 	class FUsdPrim;
 
-	namespace UsdInfoCache::Private
+	namespace InterchangeUsdInfoCache::Private
 	{
 		struct FInterchangeUsdInfoCacheImpl;
 	}
@@ -47,7 +47,7 @@ public:
 	UE_API UE::FSdfPath UnwindToNonCollapsedPath(const UE::FSdfPath& Path) const;
 
 private:
-	TPimplPtr<UE::UsdInfoCache::Private::FInterchangeUsdInfoCacheImpl> Impl;
+	TPimplPtr<UE::InterchangeUsdInfoCache::Private::FInterchangeUsdInfoCacheImpl> Impl;
 };
 
 #undef UE_API
