@@ -5315,6 +5315,16 @@ void FControlRigEditMode::ReplaceControlRig(UControlRig* OldControlRig, UControl
 	{
 		RemoveControlRig(OldControlRig);
 	}
+
+	// NewControlRig is null when the source rig was deleted (e.g. a ControlRig subobject removed and the
+	// Blueprint recompiled): object replacement maps the old rig to nullptr. AddControlRigInternal and
+	// CopyControlsVisibility below both write through it (SetControlsVisible/bControlsVisible), so once the
+	// old rig has been removed there is nothing left to add.
+	if (NewControlRig == nullptr)
+	{
+		return;
+	}
+
 	AddControlRigInternal(NewControlRig);
 	SetObjects_Internal();
 	RequestToRecreateControlShapeActors(NewControlRig);
