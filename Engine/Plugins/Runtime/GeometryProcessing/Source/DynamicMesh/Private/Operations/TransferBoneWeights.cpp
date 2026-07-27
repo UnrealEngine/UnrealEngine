@@ -755,12 +755,7 @@ bool FTransferBoneWeights::FindClosestPointOnSourceSurface(const FVector3d& InPo
 	}
 
 	const FDistPoint3Triangle3d Query = TMeshQueries<FDynamicMesh3>::TriangleDistance(*SourceMesh, NearTriID, WorldPoint);
-	const FVector3d NearestPnt = Query.ClosestTrianglePoint;
-	const FIndex3i TriVertex = SourceMesh->GetTriangle(NearTriID);
-
-	Bary = VectorUtil::BarycentricCoords(NearestPnt, SourceMesh->GetVertexRef(TriVertex.A),
-													 SourceMesh->GetVertexRef(TriVertex.B),
-													 SourceMesh->GetVertexRef(TriVertex.C));
+	Bary = Query.TriangleBaryCoords;
 
 	return true;
 }
