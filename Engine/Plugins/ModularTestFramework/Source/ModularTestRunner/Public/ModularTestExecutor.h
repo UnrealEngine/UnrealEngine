@@ -217,7 +217,7 @@ private:
 	 *  SuiteSetup starts. Run-level events pass empty strings. */
 	void EmitLivePhaseEvent(EModularTestPhaseEventType Type, const FString& PhaseDisplayName, const FString& PluginName, const FString& BucketKey, const FString& SuiteDisplayName, double DurationSeconds, EModularTestPhaseOutcome Outcome);
 
-	/** Core-ticker body at 1 Hz: sole writer of the run toast's progress text, plus a log heartbeat for a long-running phase. */
+	/** Runs on the 1 Hz core ticker and once per test completion: sole writer of the run toast's progress text, plus a log heartbeat for a long-running phase. */
 	void TickLiveFeedback();
 
 	FString LivePhaseDisplayName;

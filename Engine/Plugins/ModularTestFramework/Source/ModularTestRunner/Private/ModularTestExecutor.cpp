@@ -51,7 +51,7 @@ namespace
 	// One rebuild per window instead of per call: the suite hook behind it can enter the BP VM.
 	constexpr double LiveStatusCacheWindowSeconds = 0.05;
 
-	// A test re-stamps its phase clock four times, so sub-threshold elapsed is churn, not signal.
+	// A test re-stamps its phase clock at every phase entry and poll, so sub-threshold elapsed is churn, not signal.
 	constexpr double ToastElapsedMinSeconds = 5.0;
 
 	constexpr int32 ToastActivityMaxChars = 96;
@@ -691,7 +691,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 
 		UE_LOGF(LogModularTest, Display, "[Executor] Starting %d test(s)", RunApplicableTestCount);
 
-		// No LogCategory: the notification impl echoes every SetProgressText to the log, once per live-ticker pass.
+		// No LogCategory: the notification impl echoes every SetProgressText to the log, once per refresh.
 		FAsyncTaskNotificationConfig NotificationConfig;
 		NotificationConfig.TitleText = LOCTEXT("RunTitle", "Modular tests");
 		NotificationConfig.ProgressText = FText::Format(LOCTEXT("RunStarting", "Starting {0} test(s)"), RunApplicableTestCount);
