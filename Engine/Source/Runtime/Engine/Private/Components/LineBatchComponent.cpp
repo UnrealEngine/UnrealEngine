@@ -19,7 +19,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LineBatchComponent)
 
 /** Represents a LineBatchComponent to the scene manager. */
-class ENGINE_API FLineBatcherSceneProxy : public FPrimitiveSceneProxy
+class FLineBatcherSceneProxy : public FPrimitiveSceneProxy
 {
 public:
 	SIZE_T GetTypeHash() const override;

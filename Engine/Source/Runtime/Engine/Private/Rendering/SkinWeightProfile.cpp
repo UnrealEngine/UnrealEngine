@@ -27,7 +27,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinWeightProfile)
 
-class ENGINE_API FSkinnedMeshComponentUpdateSkinWeightsContext
+class FSkinnedMeshComponentUpdateSkinWeightsContext
 {
 public:
 	FSkinnedMeshComponentUpdateSkinWeightsContext(USkinnedAsset* InSkinnedAsset)

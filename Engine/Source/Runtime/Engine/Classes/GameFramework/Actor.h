@@ -2407,7 +2407,7 @@ public:
 		FDuplicationSeedInterface(TMap<UObject*, UObject*>& InDuplicationSeed) {}
 
 		/** Add a new entry to the duplication seed. */
-		ENGINE_API void AddEntry(UObject* Source, UObject* Dest) {}
+		void AddEntry(UObject* Source, UObject* Dest) {}
 	};
 
 	/** Populate the duplication seed when duplicating the actor for PIE. This allows objects to be remapped to existing objects rather than duplicating. */
@@ -2771,7 +2771,7 @@ public:
 	/** Detects and fixes invalid actor folder */
 	ENGINE_API void FixupActorFolder();
 
-	/** Creates or updates actor's folder object if necessary. Returns false if an error occured while creating folder. */
+	/** Creates or updates actor's folder object if necessary. Returns false if an error occurred while creating folder. */
 	ENGINE_API bool CreateOrUpdateActorFolder();
 
 	/** Returns a FFolder that contains the actor  folder path and its folder root object. */

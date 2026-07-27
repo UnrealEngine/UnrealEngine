@@ -12,7 +12,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 
-struct ENGINE_API FTraceFilterObjectAnnotation
+struct FTraceFilterObjectAnnotation
 {
 	FTraceFilterObjectAnnotation()
 		: bIsTraceable(true)

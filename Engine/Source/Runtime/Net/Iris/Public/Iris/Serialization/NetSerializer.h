@@ -452,12 +452,12 @@ public:
 }
 
 /** Declare a serializer. */
-#define UE_NET_DECLARE_SERIALIZER(SerializerName, Api) struct Api SerializerName ## NetSerializerInfo  \
+#define UE_NET_DECLARE_SERIALIZER(SerializerName, Api) struct SerializerName ## NetSerializerInfo  \
 { \
-	static const UE::Net::FNetSerializer Serializer; \
-	static uint32 GetQuantizedTypeSize(); \
-	static uint32 GetQuantizedTypeAlignment(); \
-	static const FNetSerializerConfig* GetDefaultConfig(); \
+	static Api const UE::Net::FNetSerializer Serializer; \
+	static Api uint32 GetQuantizedTypeSize(); \
+	static Api uint32 GetQuantizedTypeAlignment(); \
+	static Api const FNetSerializerConfig* GetDefaultConfig(); \
 };
 
 /** Implement a serializer using the struct named SerializerName. */

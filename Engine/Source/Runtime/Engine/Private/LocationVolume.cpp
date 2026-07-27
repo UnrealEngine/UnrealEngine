@@ -8,7 +8,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LocationVolume)
 
 #if WITH_EDITOR
-class ENGINE_API FLoaderAdapterLocationVolumeActor : public FLoaderAdapterActor
+class FLoaderAdapterLocationVolumeActor : public FLoaderAdapterActor
 {
 public:
 	FLoaderAdapterLocationVolumeActor(AActor* InActor)

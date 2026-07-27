@@ -34,11 +34,11 @@ private:
 
 public:
 	/** Returns AtmosphericFogComponent subobject **/
-	ENGINE_API class UAtmosphericFogComponent* GetAtmosphericFogComponent() { return AtmosphericFogComponent; }
+	class UAtmosphericFogComponent* GetAtmosphericFogComponent() { return AtmosphericFogComponent; }
 
 #if WITH_EDITORONLY_DATA
 	/** Returns ArrowComponent subobject **/
-	ENGINE_API class UArrowComponent* GetArrowComponent() { return ArrowComponent; }
+	class UArrowComponent* GetArrowComponent() { return ArrowComponent; }
 #endif
 };
 

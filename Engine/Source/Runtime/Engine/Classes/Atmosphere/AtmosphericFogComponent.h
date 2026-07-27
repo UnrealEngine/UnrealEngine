@@ -23,55 +23,55 @@ class UE_DEPRECATED(4.26, "Please use the SkyAtmosphere component instead.") UAt
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetDefaultBrightness(float NewBrightness) {}
+	void SetDefaultBrightness(float NewBrightness) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetDefaultLightColor(FLinearColor NewLightColor) {}
+	void SetDefaultLightColor(FLinearColor NewLightColor) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetSunMultiplier(float NewSunMultiplier) {}
+	void SetSunMultiplier(float NewSunMultiplier) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetFogMultiplier(float NewFogMultiplier) {}
+	void SetFogMultiplier(float NewFogMultiplier) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetDensityMultiplier(float NewDensityMultiplier) {}
+	void SetDensityMultiplier(float NewDensityMultiplier) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetDensityOffset(float NewDensityOffset) {}
+	void SetDensityOffset(float NewDensityOffset) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetDistanceScale(float NewDistanceScale) {}
+	void SetDistanceScale(float NewDistanceScale) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetAltitudeScale(float NewAltitudeScale) {}
+	void SetAltitudeScale(float NewAltitudeScale) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetStartDistance(float NewStartDistance) {}
+	void SetStartDistance(float NewStartDistance) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetDistanceOffset(float NewDistanceOffset) {}
+	void SetDistanceOffset(float NewDistanceOffset) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void DisableSunDisk(bool NewSunDisk) {}
+	void DisableSunDisk(bool NewSunDisk) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void DisableGroundScattering(bool NewGroundScattering) {}
+	void DisableGroundScattering(bool NewGroundScattering) {}
 
 	/** Deprecated */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Components|AtmosphericFog")
-	ENGINE_API void SetPrecomputeParams(float DensityHeight, int32 MaxScatteringOrder, int32 InscatterAltitudeSampleNum) {}
+	void SetPrecomputeParams(float DensityHeight, int32 MaxScatteringOrder, int32 InscatterAltitudeSampleNum) {}
 
 protected:
 
