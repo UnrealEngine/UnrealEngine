@@ -22,6 +22,7 @@
 #include "TedsQueryNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowMergeNode.h"
+#include "TedsRowFilterNode.h"
 
 #define LOCTEXT_NAMESPACE "TedsPickerContextUtil"
 
@@ -135,10 +136,14 @@ namespace UE::Editor::DataStorage::Picker
         // The final node will be the intersection of the two nodes
         TSharedPtr<QueryStack::IRowNode> FinalNode = nullptr;
 
-		if (!InArgs._QueryStack.IsValid())
+		if (InArgs._QueryStack.IsValid())
+		{
+			QueryNode = InArgs._QueryStack;
+		}
+		else if (InArgs._Query.IsSet())
 		{
 			TSharedRef<QueryStack::FQueryNode> TypeQueryNode =
-				MakeShared<QueryStack::FQueryNode>(*Storage, InArgs._Query);
+				MakeShared<QueryStack::FQueryNode>(*Storage, InArgs._Query.GetValue());
 			
 			if (TypeQueryNode->GetQuery() != InvalidQueryHandle)
 			{
@@ -146,14 +151,7 @@ namespace UE::Editor::DataStorage::Picker
 					MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
 						TypeQueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 			}
-			else
-			{
-				QueryNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
-			}
-		}
-		else
-		{
-			QueryNode = InArgs._QueryStack;
+			// else: leave QueryNode null so a BaseType-only view resolves to the hierarchy directly rather than intersecting it against an empty query result 
 		}
 
 		if (InArgs._BaseType)
@@ -201,6 +199,13 @@ namespace UE::Editor::DataStorage::Picker
 		else
 		{
 			FinalNode = MakeShared<QueryStack::FRowArrayNode>(FRowHandleArray());
+		}
+
+		// Optional per-row filter, applied over the resolved row set so filtering runs only on the BaseType-derived
+		// (or query) rows rather than the full class table.
+		if (InArgs._RowFilter.Function)
+		{
+			FinalNode = MakeShared<QueryStack::FRowFilterNode>(Storage, FinalNode, InArgs._RowFilter);
 		}
 
 		TSharedPtr<QueryStack::IRowNode> SearchNode;
