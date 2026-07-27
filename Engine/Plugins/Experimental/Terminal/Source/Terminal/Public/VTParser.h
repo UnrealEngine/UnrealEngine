@@ -153,8 +153,8 @@ private:
 	/** Execute a completed OSC sequence. */
 	void ExecuteOSC();
 
-	/** Write a printable character at the cursor position. */
-	void PutCharacter(TCHAR Character);
+	/** Write a printable character (Unicode codepoint) at the cursor position. */
+	void PutCharacter(uint32 Character);
 
 	/** Check if a codepoint is zero-width (combining marks, variation selectors, etc.). */
 	static bool IsZeroWidthCodepoint(uint32 Codepoint);

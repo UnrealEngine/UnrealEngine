@@ -11,10 +11,14 @@
 
 #include "Fonts/FontCache.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericWindow.h"
+#include "GenericPlatform/ITextInputMethodSystem.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Internationalization/TextChar.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/Layout/SScrollBar.h"
+#include "Widgets/SWindow.h"
 
 static TAutoConsoleVariable<bool> CVarTerminalDebugGlyphs(
 	TEXT("Terminal.DebugGlyphs"),
@@ -50,6 +54,179 @@ TArray<TSharedRef<STerminal>> STerminal::GetAllInstances()
 	}
 	return Result;
 }
+
+/**
+ * IME text-input context for the terminal. The terminal has no editable document, so the
+ * composition (pre-edit) string lives in STerminal::CompositionText and the committed result is
+ * forwarded to the shell as UTF-8 when composition ends. The OS candidate window is anchored at
+ * the terminal cursor via GetTextBounds. All callbacks guard against a dead owner (KillContext).
+ */
+class FTerminalTextInputMethodContext : public ITextInputMethodContext
+{
+public:
+	explicit FTerminalTextInputMethodContext(STerminal* InOwner)
+		: Owner(InOwner)
+	{
+	}
+
+	/** Sever the link to the owning widget so no further IME callback touches a destroyed widget. */
+	void KillContext() { Owner = nullptr; }
+
+	/** Cache the Slate window containing the terminal so GetWindow() can return its native window. */
+	void CacheWindow()
+	{
+		if (Owner)
+		{
+			CachedParentWindow = FSlateApplication::Get().FindWidgetWindow(Owner->AsShared());
+		}
+	}
+
+	/** Update the cached geometry (used to place the IME candidate window). Returns true if it changed. */
+	bool UpdateCachedGeometry(const FGeometry& InGeometry)
+	{
+		if (CachedGeometry != InGeometry)
+		{
+			CachedGeometry = InGeometry;
+			return true;
+		}
+		return false;
+	}
+
+	virtual bool IsComposing() override { return Owner && Owner->bIsComposingText; }
+	virtual bool IsReadOnly() override { return Owner == nullptr; }
+	virtual uint32 GetTextLength() override { return Owner ? static_cast<uint32>(Owner->CompositionText.Len()) : 0; }
+
+	virtual void GetSelectionRange(uint32& OutBegin, uint32& OutLength, ECaretPosition& OutCaret) override
+	{
+		OutCaret = ECaretPosition::Ending;
+		if (!Owner)
+		{
+			OutBegin = 0;
+			OutLength = 0;
+			return;
+		}
+		OutBegin = Owner->CompositionSelectionBegin;
+		OutLength = Owner->CompositionSelectionLength;
+	}
+
+	virtual void SetSelectionRange(const uint32 InBegin, const uint32 InLength, const ECaretPosition) override
+	{
+		if (!Owner)
+		{
+			return;
+		}
+		const uint32 TextLen = static_cast<uint32>(Owner->CompositionText.Len());
+		Owner->CompositionSelectionBegin = FMath::Min(InBegin, TextLen);
+		Owner->CompositionSelectionLength = FMath::Min(InLength, TextLen - Owner->CompositionSelectionBegin);
+	}
+
+	virtual void GetTextInRange(const uint32 InBegin, const uint32 InLength, FString& OutString) override
+	{
+		OutString = Owner ? Owner->CompositionText.Mid(static_cast<int32>(InBegin), static_cast<int32>(InLength)) : FString();
+	}
+
+	virtual void SetTextInRange(const uint32 InBegin, const uint32 InLength, const FString& InString) override
+	{
+		if (!Owner)
+		{
+			return;
+		}
+		if (!Owner->bIsComposingText)
+		{
+			// Text set outside a composition session is an immediate commit; send it straight to the shell.
+			Owner->SendTextToSession(InString);
+			return;
+		}
+		FString& Text = Owner->CompositionText;
+		const int32 Begin = FMath::Clamp(static_cast<int32>(InBegin), 0, Text.Len());
+		const int32 Count = FMath::Clamp(static_cast<int32>(InLength), 0, Text.Len() - Begin);
+		Text = Text.Left(Begin) + InString + Text.Mid(Begin + Count);
+		Owner->CompositionSelectionBegin = static_cast<uint32>(Begin + InString.Len());
+		Owner->CompositionSelectionLength = 0;
+		Owner->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	virtual int32 GetCharacterIndexFromPoint(const FVector2D& /*Point*/) override { return INDEX_NONE; }
+
+	virtual bool GetTextBounds(const uint32 /*InBegin*/, const uint32 /*InLength*/, FVector2D& OutPosition, FVector2D& OutSize) override
+	{
+		if (!Owner)
+		{
+			OutPosition = FVector2D::ZeroVector;
+			OutSize = FVector2D::ZeroVector;
+			return false;
+		}
+		// Anchor the IME candidate window at the terminal cursor. The cursor row is stored in
+		// viewport-local space assuming ScrollOffset == 0; when the user has scrolled back into the
+		// scrollback the whole viewport shifts down, so the cursor's on-screen row is
+		// (Cursor.Row + ScrollOffset) - matching the paint transform (Y = ViewportRow * CellHeight).
+		const int32 CursorScreenRow = Owner->Buffer.Cursor.Row + Owner->ScrollOffset;
+		const FVector2D CursorLocal(Owner->Buffer.Cursor.Column * Owner->CellWidth, CursorScreenRow * Owner->CellHeight);
+		OutPosition = CachedGeometry.LocalToAbsolute(CursorLocal);
+		OutSize = FVector2D(Owner->CellWidth, Owner->CellHeight) * CachedGeometry.Scale;
+		return false; // Not clipped.
+	}
+
+	virtual void GetScreenBounds(FVector2D& OutPosition, FVector2D& OutSize) override
+	{
+		OutPosition = FVector2D(CachedGeometry.GetAbsolutePosition());
+		OutSize = CachedGeometry.GetDrawSize();
+	}
+
+	virtual TSharedPtr<FGenericWindow> GetWindow() override
+	{
+		const TSharedPtr<SWindow> Window = CachedParentWindow.Pin();
+		return Window.IsValid() ? Window->GetNativeWindow() : nullptr;
+	}
+
+	virtual void BeginComposition() override
+	{
+		if (!Owner || Owner->bIsComposingText)
+		{
+			return;
+		}
+		Owner->bIsComposingText = true;
+		Owner->bCompositionCancelled = false;
+		Owner->CompositionText.Reset();
+		Owner->CompositionSelectionBegin = 0;
+		Owner->CompositionSelectionLength = 0;
+		Owner->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+	virtual void UpdateCompositionRange(const int32 /*InBegin*/, const uint32 /*InLength*/) override
+	{
+		if (Owner)
+		{
+			Owner->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+	}
+
+	virtual void EndComposition() override
+	{
+		if (!Owner || !Owner->bIsComposingText)
+		{
+			return;
+		}
+		// Commit whatever remains in the composition buffer as the result - unless the composition
+		// was explicitly cancelled (e.g. on focus loss), in which case the pre-edit is discarded so a
+		// half-composed string is never injected into the shell.
+		if (!Owner->bCompositionCancelled && !Owner->CompositionText.IsEmpty())
+		{
+			Owner->SendTextToSession(Owner->CompositionText);
+		}
+		Owner->bCompositionCancelled = false;
+		Owner->CompositionText.Reset();
+		Owner->CompositionSelectionBegin = 0;
+		Owner->CompositionSelectionLength = 0;
+		Owner->bIsComposingText = false;
+		Owner->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+
+private:
+	STerminal* Owner;
+	TWeakPtr<SWindow> CachedParentWindow;
+	FGeometry CachedGeometry;
+};
 
 void STerminal::Construct(const FArguments& InArgs)
 {
@@ -88,6 +265,10 @@ void STerminal::Construct(const FArguments& InArgs)
 
 	// Add symbol/emoji fallback sub-typefaces so glyphs not in the monospace
 	// font (box drawing, arrows, math operators, emoji, etc.) still render.
+	// NOTE: the CharacterRanges below (which font renders a codepoint) are one of the plugin's three
+	// hand-maintained Unicode-range tables - see the cross-reference note on
+	// TerminalUtilities::IsWideCodepoint (width / zero-width / font coverage). Keep the shared CJK
+	// ideograph blocks consistent with IsWideCodepoint.
 	{
 		for (const TCHAR* SymbolFontName : TerminalUtilities::GetSymbolFontNames())
 		{
@@ -101,6 +282,52 @@ void STerminal::Construct(const FArguments& InArgs)
 				// Supplemental arrows and math
 				SymbolSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0x2E80), FInt32Range::BoundsType::Inclusive(0x2FFF)));
 				SymbolSubFont.Typeface.AppendFont(TEXT("Regular"), SymbolFontPath, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+				break;
+			}
+		}
+
+		// CJK: the primary monospace font (CascadiaMono etc.) has no CJK glyphs, so add a
+		// dedicated sub-typeface covering the common CJK ranges. Without this, Chinese/Japanese/
+		// Korean text falls through to Slate's global fallback (which may be absent) and renders
+		// as .notdef boxes.
+		for (const TCHAR* CJKFontName : TerminalUtilities::GetCJKFontNames())
+		{
+			const FString CJKFontPath = TerminalUtilities::ResolveSystemFontPath(CJKFontName);
+			if (!CJKFontPath.IsEmpty())
+			{
+				FCompositeSubFont& CJKSubFont = TerminalFont->SubTypefaces.AddDefaulted_GetRef();
+				// CJK symbols & punctuation, Hiragana/Katakana (0x3000-0x30FF); CJK Ext-A (0x3400-0x4DBF);
+				// CJK Unified Ideographs (0x4E00-0x9FFF); compatibility ideographs (0xF900-0xFAFF);
+				// halfwidth & fullwidth forms (0xFF00-0xFFEF).
+				CJKSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0x3000), FInt32Range::BoundsType::Inclusive(0x30FF)));
+				CJKSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0x3400), FInt32Range::BoundsType::Inclusive(0x4DBF)));
+				CJKSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0x4E00), FInt32Range::BoundsType::Inclusive(0x9FFF)));
+				CJKSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0xF900), FInt32Range::BoundsType::Inclusive(0xFAFF)));
+				CJKSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0xFF00), FInt32Range::BoundsType::Inclusive(0xFFEF)));
+				CJKSubFont.Typeface.AppendFont(TEXT("Regular"), CJKFontPath, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+				UE_LOGF(LogTerminal, Display, "Using CJK fallback font: %ls", *CJKFontPath);
+				break;
+			}
+		}
+
+		// Korean: the Chinese CJK font (msyh etc.) has no Hangul glyphs, and the Hangul blocks are
+		// outside the CJK sub-typeface's ranges, so add a dedicated Korean sub-typeface. Hangul does
+		// not overlap the Chinese ideograph ranges, so this does not affect Chinese rendering.
+		for (const TCHAR* KoreanFontName : TerminalUtilities::GetKoreanFontNames())
+		{
+			const FString KoreanFontPath = TerminalUtilities::ResolveSystemFontPath(KoreanFontName);
+			if (!KoreanFontPath.IsEmpty())
+			{
+				FCompositeSubFont& KoreanSubFont = TerminalFont->SubTypefaces.AddDefaulted_GetRef();
+				// Hangul Jamo (0x1100-0x11FF), Compatibility Jamo (0x3130-0x318F), Jamo Extended-A
+				// (0xA960-0xA97F), Syllables (0xAC00-0xD7A3), Jamo Extended-B (0xD7B0-0xD7FF).
+				KoreanSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0x1100), FInt32Range::BoundsType::Inclusive(0x11FF)));
+				KoreanSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0x3130), FInt32Range::BoundsType::Inclusive(0x318F)));
+				KoreanSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0xA960), FInt32Range::BoundsType::Inclusive(0xA97F)));
+				KoreanSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0xAC00), FInt32Range::BoundsType::Inclusive(0xD7A3)));
+				KoreanSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0xD7B0), FInt32Range::BoundsType::Inclusive(0xD7FF)));
+				KoreanSubFont.Typeface.AppendFont(TEXT("Regular"), KoreanFontPath, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+				UE_LOGF(LogTerminal, Display, "Using Korean fallback font: %ls", *KoreanFontPath);
 				break;
 			}
 		}
@@ -119,6 +346,45 @@ void STerminal::Construct(const FArguments& InArgs)
 		}
 	}
 
+	// User-configured extra fallback fonts, appended last with a broad range so they only fill
+	// glyphs the primary font and the built-in symbol/CJK/Korean/emoji fallbacks don't cover
+	// (e.g. Arabic, Thai, Hebrew). The regional CJK font already adapts to the editor language.
+	if (Settings)
+	{
+		for (const FString& FallbackName : Settings->AdditionalFallbackFonts)
+		{
+			const FString FallbackPath = TerminalUtilities::ResolveSystemFontPath(FallbackName);
+			if (!FallbackPath.IsEmpty())
+			{
+				FCompositeSubFont& ExtraSubFont = TerminalFont->SubTypefaces.AddDefaulted_GetRef();
+				ExtraSubFont.CharacterRanges.Add(FInt32Range(FInt32Range::BoundsType::Inclusive(0x00A0), FInt32Range::BoundsType::Inclusive(0x10FFFF)));
+				ExtraSubFont.Typeface.AppendFont(TEXT("Regular"), FallbackPath, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+				UE_LOGF(LogTerminal, Display, "Using additional fallback font: %ls", *FallbackPath);
+			}
+		}
+	}
+
+	// Catch-all fallback typeface. The sub-typefaces above only cover the Unicode blocks they
+	// enumerate, so a codepoint in one of the gaps - accented Latin, Latin Extended-A/B (pinyin tone
+	// marks such as U+01D0), IPA, Greek, Cyrillic - resolves to the primary monospace font, is not
+	// found there, and falls through to Slate's last-resort font. That path logs
+	// "Could not find Glyph Index 0 with codepoint U+xxxx" on every shaping call, and because
+	// non-ASCII cells are re-shaped each paint the warning repeats every frame.
+	//
+	// FallbackTypeface is consulted for any codepoint the default and sub-typefaces cannot render,
+	// with no CharacterRanges bookkeeping, so one broad font closes all the gaps at once. It is set
+	// after AdditionalFallbackFonts so user-configured fonts still take priority.
+	for (const TCHAR* CatchAllFontName : TerminalUtilities::GetCatchAllFontNames())
+	{
+		const FString CatchAllFontPath = TerminalUtilities::ResolveSystemFontPath(CatchAllFontName);
+		if (!CatchAllFontPath.IsEmpty())
+		{
+			TerminalFont->FallbackTypeface.Typeface.AppendFont(TEXT("Regular"), CatchAllFontPath, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+			UE_LOGF(LogTerminal, Display, "Using catch-all fallback font: %ls", *CatchAllFontPath);
+			break;
+		}
+	}
+
 	FontInfo = FSlateFontInfo(TerminalFont, static_cast<float>(FontSize));
 	FontInfo.FontFallback = EFontFallback::FF_Max;
 
@@ -132,6 +398,10 @@ void STerminal::Construct(const FArguments& InArgs)
 	}
 
 	UE_LOGF(LogTerminal, VeryVerbose, "STerminal::Construct complete. CellSize=%.1fx%.1f", CellWidth, CellHeight);
+
+	// Create the IME context now; registration/activation is deferred until the terminal
+	// first receives keyboard focus (see RegisterTextInputMethodContext).
+	TextInputContext = MakeShared<FTerminalTextInputMethodContext>(this);
 
 	// Register tick for consuming ConPTY output.
 	RegisterActiveTimer(0.016f, FWidgetActiveTimerDelegate::CreateSP(this, &STerminal::OnTick));
@@ -155,6 +425,82 @@ void STerminal::ExecuteCommand(const FString& Command)
 	Session->WriteInput(MakeArrayView(reinterpret_cast<const uint8*>(*CommandUtf8), CommandUtf8.Len()));
 }
 
+void STerminal::SendTextToSession(const FString& Text)
+{
+	if (!Session.IsValid() || Text.IsEmpty())
+	{
+		return;
+	}
+
+	const FUtf8String TextUtf8(Text);
+	Session->WriteInput(MakeArrayView(reinterpret_cast<const uint8*>(*TextUtf8), TextUtf8.Len()));
+
+	// Reset scroll to bottom on input (mirrors OnKeyChar).
+	ScrollOffset = 0;
+	UpdateScrollBar();
+}
+
+void STerminal::RegisterTextInputMethodContext()
+{
+	if (!FSlateApplication::IsInitialized() || !TextInputContext.IsValid())
+	{
+		return;
+	}
+
+	TextInputMethodSystem = FSlateApplication::Get().GetTextInputMethodSystem();
+	if (!TextInputMethodSystem)
+	{
+		return;
+	}
+
+	// Register once; activation happens on every focus gain.
+	if (!bTextInputContextRegistered)
+	{
+		bTextInputContextRegistered = true;
+		TextInputNotifier = TextInputMethodSystem->RegisterContext(TextInputContext.ToSharedRef());
+		if (TextInputNotifier.IsValid())
+		{
+			TextInputNotifier->NotifyLayoutChanged(ITextInputMethodChangeNotifier::ELayoutChangeType::Created);
+		}
+	}
+
+	TextInputContext->CacheWindow();
+
+	// Ensure the native OS window has focus so the IME targets it.
+	if (const TSharedPtr<FGenericWindow> NativeWindow = TextInputContext->GetWindow())
+	{
+		NativeWindow->SetWindowFocus();
+	}
+
+	TextInputMethodSystem->ActivateContext(TextInputContext.ToSharedRef());
+}
+
+void STerminal::UnregisterTextInputMethodContext()
+{
+	if (!TextInputContext.IsValid())
+	{
+		return;
+	}
+
+	ITextInputMethodSystem* const System = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetTextInputMethodSystem() : nullptr;
+
+	// Mark the context dead first so any in-flight IME callback can't touch this dying widget.
+	TextInputContext->KillContext();
+
+	if (System && bTextInputContextRegistered)
+	{
+		if (System->IsActiveContext(TextInputContext.ToSharedRef()))
+		{
+			System->DeactivateContext(TextInputContext.ToSharedRef());
+		}
+		System->UnregisterContext(TextInputContext.ToSharedRef());
+	}
+
+	bTextInputContextRegistered = false;
+	TextInputNotifier.Reset();
+	TextInputContext.Reset();
+}
+
 bool STerminal::IsSessionRunning() const
 {
 	return Session.IsValid() && Session->IsRunning();
@@ -163,6 +509,8 @@ bool STerminal::IsSessionRunning() const
 STerminal::~STerminal()
 {
 	UE_LOGF(LogTerminal, VeryVerbose, "~STerminal: total bytes consumed by parser: %lld. Cursor at (%d,%d). Initialized: %d.", TotalBytesConsumed, Buffer.Cursor.Column, Buffer.Cursor.Row, bInitialized ? 1 : 0);
+
+	UnregisterTextInputMethodContext();
 
 	if (Session.IsValid())
 	{
@@ -191,6 +539,12 @@ int32 STerminal::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeomet
 	{
 		LastAllocatedSize = CurrentSize;
 		const_cast<STerminal*>(this)->UpdateViewportDimensions(AllottedGeometry);
+	}
+
+	// Keep the IME candidate-window anchor in sync with the widget's on-screen geometry.
+	if (TextInputContext.IsValid() && TextInputContext->UpdateCachedGeometry(AllottedGeometry) && TextInputNotifier.IsValid())
+	{
+		TextInputNotifier->NotifyLayoutChanged(ITextInputMethodChangeNotifier::ELayoutChangeType::Changed);
 	}
 
 	// Draw full background.
@@ -326,6 +680,14 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 		{
 			const FTerminalCell& StartCell = Buffer.GetCell(AbsoluteRow, Col);
 			const FColor ForegroundColor = ComputeForegroundColor(StartCell);
+			// The trailing half-cell of a wide character is a placeholder; the preceding wide
+			// glyph already covers this column, so skip it.
+			if (StartCell.Attributes & ETerminalAttribute::WideTrailing)
+			{
+				++Col;
+				continue;
+			}
+
 			const bool bStartMonoSafe = TerminalUtilities::IsMonospaceSafe(StartCell.Character);
 
 			if (bStartMonoSafe)
@@ -333,7 +695,8 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 				// Batch consecutive monospace-safe characters with same foreground and attributes.
 				FString BatchText;
 				BatchText.Reserve(Columns - Col);
-				BatchText.AppendChar(StartCell.Character);
+				// Monospace-safe cells are ASCII (0x20-0x7E), so a direct cast is lossless.
+				BatchText.AppendChar(static_cast<TCHAR>(StartCell.Character));
 				int32 RunEnd = Col + 1;
 				while (RunEnd < Columns)
 				{
@@ -348,7 +711,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					{
 						break;
 					}
-					BatchText.AppendChar(NextCell.Character);
+					BatchText.AppendChar(static_cast<TCHAR>(NextCell.Character));
 					RunEnd++;
 				}
 
@@ -399,18 +762,36 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 				// shadow artifacts. Any minor glyph overflow is covered by
 				// adjacent cells' backgrounds drawn on the layer below.
 				const float CharX = Col * CellWidth;
-				const FString CharString(1, &StartCell.Character);
+				// Wide (CJK/emoji) glyphs span two cells; draw and advance across both so the
+				// glyph is not clipped and the next column starts clear of it.
+				const int32 CellSpan = TerminalUtilities::IsWideCodepoint(StartCell.Character) ? 2 : 1;
+				const float GlyphWidth = CellSpan * CellWidth;
+				// Convert the codepoint to a string (surrogate pair for astral-plane chars like emoji).
+				FString CharString;
+				(void)FTextChar::ConvertCodepointToString(static_cast<UTF32CHAR>(StartCell.Character), CharString);
 				const FLinearColor DrawColor(ForegroundColor);
 
-				FSlateDrawElement::MakeText(
+				// Render via the shaped-text path. The simple MakeText path iterates single
+				// UTF-16 code units (so an emoji's surrogate pair becomes two .notdef boxes)
+				// and only uses the grayscale atlas. Shaped text combines surrogate pairs into
+				// the real codepoint and supports the color-glyph atlas, so emoji and CJK render
+				// correctly. Shape at AllottedGeometry.Scale to match MeasureCellSize().
+				const TSharedRef<FSlateFontCache> FontCache = FSlateApplication::Get().GetRenderer()->GetFontCache();
+				const FShapedGlyphSequenceRef ShapedText = FontCache->ShapeUnidirectionalText(
+					CharString,
+					FontInfo,
+					AllottedGeometry.Scale,
+					TextBiDi::ETextDirection::LeftToRight,
+					ETextShapingMethod::Auto);
+				FSlateDrawElement::MakeShapedText(
 					OutDrawElements,
 					LayerId,
 					AllottedGeometry.ToPaintGeometry(
-						FVector2D(CellWidth, CellHeight), FSlateLayoutTransform(FVector2D(CharX, Y))),
-					CharString,
-					FontInfo,
+						FVector2D(GlyphWidth, CellHeight), FSlateLayoutTransform(FVector2D(CharX, Y))),
+					ShapedText,
 					ESlateDrawEffect::None,
-					DrawColor);
+					DrawColor,
+					FLinearColor::Transparent);
 
 				// Underline.
 				if (StartCell.Attributes & ETerminalAttribute::Underline)
@@ -418,7 +799,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(CellWidth, 1.0f), FSlateLayoutTransform(FVector2D(CharX, Y + CellHeight - 1.0f))),
+						AllottedGeometry.ToPaintGeometry(FVector2D(GlyphWidth, 1.0f), FSlateLayoutTransform(FVector2D(CharX, Y + CellHeight - 1.0f))),
 						FAppStyle::GetBrush("WhiteBrush"),
 						ESlateDrawEffect::None,
 						DrawColor);
@@ -430,7 +811,7 @@ void STerminal::PaintText(const FGeometry& AllottedGeometry, FSlateWindowElement
 					FSlateDrawElement::MakeBox(
 						OutDrawElements,
 						LayerId,
-						AllottedGeometry.ToPaintGeometry(FVector2D(CellWidth, 1.0f), FSlateLayoutTransform(FVector2D(CharX, Y + CellHeight * 0.5f))),
+						AllottedGeometry.ToPaintGeometry(FVector2D(GlyphWidth, 1.0f), FSlateLayoutTransform(FVector2D(CharX, Y + CellHeight * 0.5f))),
 						FAppStyle::GetBrush("WhiteBrush"),
 						ESlateDrawEffect::None,
 						DrawColor);
@@ -562,6 +943,15 @@ void STerminal::PaintForeground(const FGeometry& AllottedGeometry, FSlateWindowE
 
 FReply STerminal::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& InCharacterEvent)
 {
+	// While an IME composition is active the pre-edit string is owned by the input method; the
+	// committed result arrives via EndComposition -> SendTextToSession. Swallow any character that
+	// leaks through here (some platforms/IMEs still deliver Enter/Space during candidate selection)
+	// so half-composed text is never forwarded to the shell.
+	if (bIsComposingText)
+	{
+		return FReply::Handled();
+	}
+
 	if (!Session.IsValid())
 	{
 		return FReply::Unhandled();
@@ -725,6 +1115,14 @@ TOptional<FReply> STerminal::HandlePasteShortcut(const FKeyEvent& InKeyEvent, bo
 
 FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
+	// While an IME composition is active, keys drive candidate selection and are owned by the input
+	// method. Swallow them here rather than forwarding to the shell (or running selection/copy/paste
+	// shortcuts) so a leaked Enter/arrow during composition cannot reach the PTY.
+	if (bIsComposingText)
+	{
+		return FReply::Handled();
+	}
+
 	// Shift+Arrow selection runs before the session check: it does not need a live shell.
 	if (TOptional<FReply> SelectionReply = HandleShiftArrowSelection(InKeyEvent))
 	{
@@ -818,7 +1216,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 			while (WordStart > 0)
 			{
 				const FTerminalCell& PrevCell = Buffer.GetCell(AbsRow, WordStart - 1);
-				if (FChar::IsWhitespace(PrevCell.Character) || PrevCell.Character == TEXT('\0'))
+				if (PrevCell.Character == TEXT('\0') || FTextChar::IsWhitespace(static_cast<UTF32CHAR>(PrevCell.Character)))
 				{
 					break;
 				}
@@ -828,7 +1226,7 @@ FReply STerminal::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerE
 			while (WordEnd < Buffer.GetColumns() - 1)
 			{
 				const FTerminalCell& NextCell = Buffer.GetCell(AbsRow, WordEnd + 1);
-				if (FChar::IsWhitespace(NextCell.Character) || NextCell.Character == TEXT('\0'))
+				if (NextCell.Character == TEXT('\0') || FTextChar::IsWhitespace(static_cast<UTF32CHAR>(NextCell.Character)))
 				{
 					break;
 				}
@@ -1027,6 +1425,10 @@ FReply STerminal::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent
 {
 	bHasFocus = true;
 	Buffer.Cursor.bBlinkOn = true;
+
+	// Activate IME so the user can switch to a Chinese/Japanese/Korean input method and compose.
+	RegisterTextInputMethodContext();
+
 	Invalidate(EInvalidateWidgetReason::Paint);
 	return FReply::Handled();
 }
@@ -1035,6 +1437,22 @@ void STerminal::OnFocusLost(const FFocusEvent& InFocusEvent)
 {
 	bHasFocus = false;
 	Buffer.Cursor.bBlinkOn = true;
+
+	// Deactivate IME. Cancel any in-progress composition first so a half-composed string is dropped.
+	// Re-fetch the system from Slate rather than trusting the cached TextInputMethodSystem pointer
+	// (mirrors UnregisterTextInputMethodContext); the cached pointer may be stale by focus-loss time.
+	ITextInputMethodSystem* const System = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetTextInputMethodSystem() : nullptr;
+	if (System && bTextInputContextRegistered && TextInputContext.IsValid())
+	{
+		if (TextInputContext->IsComposing() && TextInputNotifier.IsValid())
+		{
+			// Mark the composition cancelled so EndComposition drops the pre-edit rather than
+			// committing it (some platforms deliver EndComposition still holding the pre-edit).
+			bCompositionCancelled = true;
+			TextInputNotifier->CancelComposition();
+		}
+		System->DeactivateContext(TextInputContext.ToSharedRef());
+	}
 
 	// Clear active drag-selection to avoid ambiguous state.
 	bSelecting = false;

@@ -3,6 +3,7 @@
 #include "VTParser.h"
 
 #include "TerminalBuffer.h"
+#include "TerminalUtilities.h"
 
 // -- Sequence accumulator caps --
 // These limits prevent unbounded memory growth from pathological input.
@@ -321,16 +322,9 @@ void FVTParser::HandleGround(uint32 Codepoint)
 	{
 		return;
 	}
-	// TCHAR is 16-bit on Windows; codepoints above U+FFFF cannot be represented
-	// in a single TCHAR without surrogate pairs. Replace with U+FFFD to avoid truncation.
-	if (Codepoint > 0xFFFF)
-	{
-		PutCharacter(static_cast<TCHAR>(0xFFFD));
-	}
-	else
-	{
-		PutCharacter(static_cast<TCHAR>(Codepoint));
-	}
+	// Cells store the full Unicode codepoint, so astral-plane characters (emoji, etc.)
+	// are preserved; the renderer expands them to UTF-16 surrogate pairs at draw time.
+	PutCharacter(Codepoint);
 }
 
 // -- Escape --
@@ -1142,6 +1136,8 @@ void FVTParser::ExecuteCSI(uint32 FinalByte)
 				Buffer->SetCell(AbsRow, Col, Buffer->DefaultCell);
 			}
 		}
+		// The left-shift can move a lone wide half across the delete boundary; repair any orphan.
+		Buffer->SanitizeWideCharPairs(AbsRow);
 		break;
 	}
 	case '@': // ICH  - insert characters
@@ -1161,6 +1157,8 @@ void FVTParser::ExecuteCSI(uint32 FinalByte)
 				Buffer->SetCell(AbsRow, Col, Buffer->DefaultCell);
 			}
 		}
+		// The right-shift can push a lone wide half off the edge / across the insert boundary; repair.
+		Buffer->SanitizeWideCharPairs(AbsRow);
 		break;
 	}
 	case 'X': // ECH  - erase characters
@@ -1436,6 +1434,8 @@ void FVTParser::ExecuteOSC()
 
 bool FVTParser::IsZeroWidthCodepoint(uint32 Codepoint)
 {
+	// One of the plugin's three Unicode-range tables - see the cross-reference note on
+	// TerminalUtilities::IsWideCodepoint (width / zero-width / font coverage).
 	// Variation Selectors (emoji presentation, text presentation, etc.)
 	if (Codepoint >= 0xFE00 && Codepoint <= 0xFE0F) return true;
 	// Combining Diacritical Marks
@@ -1457,7 +1457,7 @@ bool FVTParser::IsZeroWidthCodepoint(uint32 Codepoint)
 	return false;
 }
 
-void FVTParser::PutCharacter(TCHAR Character)
+void FVTParser::PutCharacter(uint32 Character)
 {
 	if (!Buffer)
 	{
@@ -1466,8 +1466,12 @@ void FVTParser::PutCharacter(TCHAR Character)
 
 	const int32 Columns = Buffer->GetColumns();
 
-	// Auto-wrap: if cursor is past the last column, wrap to next line.
-	if (Buffer->Cursor.Column >= Columns)
+	// East Asian wide characters and emoji occupy two cells. Reserving the second cell keeps
+	// this grid aligned with the shell, which advances its own cursor by two for such glyphs.
+	const int32 CharWidth = TerminalUtilities::IsWideCodepoint(Character) ? 2 : 1;
+
+	// Auto-wrap: wrap when the character (including its full width) no longer fits on the line.
+	if (Buffer->Cursor.Column + CharWidth > Columns)
 	{
 		if (bAutoWrap)
 		{
@@ -1476,7 +1480,7 @@ void FVTParser::PutCharacter(TCHAR Character)
 		}
 		else
 		{
-			Buffer->Cursor.Column = Columns - 1;
+			Buffer->Cursor.Column = FMath::Max(0, Columns - CharWidth);
 		}
 	}
 
@@ -1490,6 +1494,20 @@ void FVTParser::PutCharacter(TCHAR Character)
 
 	Buffer->SetCell(AbsoluteRow, Buffer->Cursor.Column, Cell);
 	Buffer->Cursor.Column++;
+
+	// Write the placeholder trailing half-cell for wide characters so the next glyph starts
+	// two columns over and nothing is drawn on top of the wide glyph's right half.
+	if (CharWidth == 2 && Buffer->Cursor.Column < Columns)
+	{
+		FTerminalCell TrailingCell;
+		TrailingCell.Character = TEXT(' ');
+		TrailingCell.Foreground = CurrentForeground;
+		TrailingCell.Background = CurrentBackground;
+		TrailingCell.Attributes = CurrentAttributes | ETerminalAttribute::WideTrailing;
+
+		Buffer->SetCell(AbsoluteRow, Buffer->Cursor.Column, TrailingCell);
+		Buffer->Cursor.Column++;
+	}
 }
 
 void FVTParser::LineFeed()
