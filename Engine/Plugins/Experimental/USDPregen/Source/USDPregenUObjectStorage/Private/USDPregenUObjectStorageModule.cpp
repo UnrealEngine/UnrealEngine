@@ -43,24 +43,7 @@ void FUSDPregenUObjectStorageModule::StartupModule()
 	}
 	else
 	{
-		OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddLambda(
-			[this, RegisterStoragePlugin]()
-			{
-				RegisterStoragePlugin();
-
-				FCoreDelegates::GetOnPostEngineInit().Remove(this->OnPostEngineInitHandle);
-				this->OnPostEngineInitHandle.Reset();
-			});
+		FCoreDelegates::GetOnPostEngineInit().AddLambda(RegisterStoragePlugin);
 	}
 }
-
-void FUSDPregenUObjectStorageModule::ShutdownModule()
-{
-	if (OnPostEngineInitHandle.IsValid())
-	{
-		FCoreDelegates::GetOnPostEngineInit().Remove(OnPostEngineInitHandle);
-		OnPostEngineInitHandle.Reset();
-	}
-}
-
 IMPLEMENT_MODULE(FUSDPregenUObjectStorageModule, USDPregenUObjectStorage)
