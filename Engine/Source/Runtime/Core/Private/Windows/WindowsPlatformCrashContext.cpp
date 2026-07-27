@@ -269,6 +269,7 @@ namespace {
 			}
 		}
 		__except (EXCEPTION_EXECUTE_HANDLER)
+		CA_SUPPRESS(6322)
 		{
 		}
 #endif // !DISABLE_DEBUG_INFO_DUE_TO_ASAN
