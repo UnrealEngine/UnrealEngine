@@ -26,6 +26,8 @@ void UUSDPregenContext::Reset()
 bool UUSDPregenContext::EnsureDiscoveryComplete() const
 {
 #if USE_USD_SDK
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUSDPregenContext::EnsureDiscoveryComplete)
+
 	if (bDiscoveryComplete)
 	{
 		return SceneDiscovery.IsValid();
@@ -93,11 +95,13 @@ FString UUSDPregenContext::MakeAssetNodeUid(const UE::FUsdPrim& Prim, const FStr
 #if USE_USD_SDK
 	using namespace UE::Interchange::USD;
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUSDPregenContext::MakeAssetNodeUid)
+
 	// Lazy-trigger discovery so it picks up post-dialog translator settings.
 	// All schema-handler invocations come through this method, so by the
 	// time anything reads SceneDiscovery / SceneDiscoveryResults the
 	// traversal has completed.
-	EnsureDiscoveryComplete();
+	EnsureDiscoveryComplete();	
 
 	if (SceneDiscovery)
 	{
@@ -128,6 +132,8 @@ FString UUSDPregenContext::MakeAssetNodeUid(const UE::FUsdPrim& Prim, const FStr
 
 				if (!Infos.IsEmpty())
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(BuildingNodeUid)
+
 					UE::FSdfPath ScenePath = Infos.Last().GetScenePath();
 
 					// Remap: strip the scene-specific prefix (up to intro depth), replace with scene path

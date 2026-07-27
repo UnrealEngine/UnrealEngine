@@ -890,6 +890,8 @@ namespace UE::UnrealUSDWrapper::Private
 		bool bForceReloadLayersFromDisk
 	)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UnrealUSDWrapper::OpenStageImpl)
+
 		if (!RootIdentifier || FCString::Strlen(RootIdentifier) == 0)
 		{
 			return UE::FUsdStage();

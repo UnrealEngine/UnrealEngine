@@ -58,6 +58,8 @@ namespace UE::USDPregenPipeline::Private
 		const UInterchangeBaseNodeContainer& NodeContainer
 	)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FindPrimPathForFactoryNode)
+
 		FString PrimPath = ReadPrimPathFromNodeAttributes(FactoryNode);
 		if (!PrimPath.IsEmpty())
 		{
@@ -123,6 +125,8 @@ namespace UE::USDPregenPipeline::Private
 		FString& OutPrimPath
 	)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ResolveTargetSubPath)
+
 		OutSubPath.Reset();
 		bOutShouldDisableNode = false;
 		OutCustomReferenceObject.Reset();
@@ -158,6 +162,7 @@ namespace UE::USDPregenPipeline::Private
 		}
 		if (!TargetUids)
 		{
+			UE_LOGF(LogUSDPregenPipeline, Log, "Found no target UIDs for any ancestor of prim '%ls'", *PrimPath);
 			return;
 		}
 		const UE::UsdPregen::FTargetUid& TargetUid = (*TargetUids)[0];
@@ -182,6 +187,7 @@ namespace UE::USDPregenPipeline::Private
 		UE::UsdPregen::FTargetData TargetData = SceneDiscovery->GetTargetData(TargetUid);
 		if (!TargetData.IsValid())
 		{
+			UE_LOGF(LogUSDPregenPipeline, Log, "Found no target data for target UID '%ls'", *TargetUid.GetString());
 			return;
 		}
 
@@ -199,6 +205,7 @@ namespace UE::USDPregenPipeline::Private
 		}
 		if (Definitions.IsEmpty())
 		{
+			UE_LOGF(LogUSDPregenPipeline, Log, "Found no definitions for target '%ls'", *TargetUid.GetString());
 			return;
 		}
 
@@ -223,7 +230,7 @@ namespace UE::USDPregenPipeline::Private
 					UObject* ExistingAsset = SoftPath.TryLoad();
 					if (ExistingAsset)
 					{
-						UE_LOGF(LogUSDPregenPipeline, Verbose, "Reusing existing asset '%ls' for factory node '%ls'", *Product.UPackagePath, *FactoryNodeUid);
+						UE_LOGF(LogUSDPregenPipeline, Verbose, "Cache hit: Reusing existing asset '%ls' for factory node '%ls'", *Product.UPackagePath, *FactoryNodeUid);
 						OutCustomReferenceObject = SoftPath;
 						bOutShouldDisableNode = true;
 						break;
@@ -237,7 +244,20 @@ namespace UE::USDPregenPipeline::Private
 		OutSubPath = PregenCtx.Storage.GetPackageSubPathForUAsset(TargetUid, Definitions, AssetType);
 		if (!OutSubPath.IsEmpty())
 		{
-			UE_LOGF(LogUSDPregenPipeline, Verbose, "Using SubPath '%ls' for factory node '%ls'", *OutSubPath, *FactoryNodeUid);
+			UE_LOGF(LogUSDPregenPipeline, VeryVerbose, "Using SubPath '%ls' for factory node '%ls'", *OutSubPath, *FactoryNodeUid);
+		}
+
+		// If we're not asking to disable the node at this point it's because while it belongs to our target, we
+		// don't have the exact product or manifest for it already, so log a line for tracking the cache miss
+		if (!bOutShouldDisableNode)
+		{
+			UE_LOGF(
+				LogUSDPregenPipeline,
+				Verbose,
+				"Cache miss: Failed to find an existing manifest or product for factory node '%ls': SubPath '%ls'",
+				*FactoryNodeUid,
+				*OutSubPath
+			);
 		}
 	}
 }
@@ -249,6 +269,8 @@ void UUSDPregenPipeline::ExecutePipeline(
 )
 {
 #if USE_USD_SDK
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUSDPregenPipeline::ExecutePipeline)
+
 	if (!BaseNodeContainer || SourceDatas.IsEmpty())
 	{
 		return;
@@ -331,7 +353,7 @@ void UUSDPregenPipeline::ExecutePipeline(
 					SceneSubPath = FUSDPregenInterchangeModule::GetSceneFolderSubPath(SourceDatas[0]->GetFilename());
 				}
 				SubPath = SceneSubPath;
-				UE_LOGF(LogUSDPregenPipeline, Verbose, "Falling back to scenes folder for factory node '%ls': SubPath '%ls'", *FactoryNodeUid, *SubPath);
+				UE_LOGF(LogUSDPregenPipeline, VeryVerbose, "Falling back to scenes folder for factory node '%ls': SubPath '%ls'", *FactoryNodeUid, *SubPath);
 			}
 			FactoryNode->SetCustomSubPath(SubPath);
 

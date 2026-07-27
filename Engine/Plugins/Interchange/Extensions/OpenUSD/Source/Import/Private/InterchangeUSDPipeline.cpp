@@ -1748,6 +1748,8 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 {
 	using namespace UE::InterchangeUsdPipeline::Private;
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUsdPipeline::ExecutePipeline)
+
 	Super::ExecutePipeline(NodeContainer, InSourceDatas, ContentBasePath);
 
 	if (!NodeContainer)

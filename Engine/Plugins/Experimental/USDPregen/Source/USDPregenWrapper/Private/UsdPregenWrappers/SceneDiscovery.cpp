@@ -148,6 +148,8 @@ namespace UE::UsdPregen
 
 	FTargetData FSceneDiscovery::GetTargetData(const FTargetUid& TargetUid)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSceneDiscovery::GetTargetData)
+
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
 		return FTargetData{ Impl->PregenSceneDiscovery.Get().GetTargetData(TargetUid) };
@@ -158,6 +160,8 @@ namespace UE::UsdPregen
 
 	bool FSceneDiscovery::TraverseAndFindTargets(ResultMap& Results)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSceneDiscovery::TraverseAndFindTargets)
+
 #if USE_USD_SDK
 		FScopedUsdAllocs UsdAllocs;
 

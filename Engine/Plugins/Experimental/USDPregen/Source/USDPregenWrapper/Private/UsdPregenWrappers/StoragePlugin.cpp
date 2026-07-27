@@ -330,6 +330,8 @@ namespace UE::UsdPregen
 	template<typename PtrType>
 	FManifest FStoragePluginBase<PtrType>::DeserializeManifestPayload(const FManifestPayload& Payload) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStoragePluginBase::DeserializeManifestPayload)
+
 #if USE_USD_SDK
 		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{
@@ -383,6 +385,8 @@ namespace UE::UsdPregen
 		const FString& AssetType
 	) const
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStoragePluginBase::GetPackageSubPathForUAsset)
+
 #if USE_USD_SDK
 		if (PREGEN_NS::StoragePluginRefPtr Ptr = Internal::ToStrongPtr(Impl->GetInner()))
 		{

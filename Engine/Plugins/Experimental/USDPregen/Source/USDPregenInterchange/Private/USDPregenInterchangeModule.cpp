@@ -145,6 +145,8 @@ namespace UE::USDPregenInterchange::Private
 	// from translated nodes to factory nodes).
 	FString GetPrimPathFromAsset(UObject* Asset)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GetPrimPathFromAsset)
+
 		UInterchangeAssetImportData* ImportData = GetImportDataFromObject(Asset);
 		if (!ImportData)
 		{
@@ -454,6 +456,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 	const FPregenImportOptions& ImportOptions,
 	FOnImportDone OnImportDone)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FUSDPregenInterchangeModule::ImportFile)
+
 	using namespace UE::USDPregenInterchange::Private;
 
 	auto NotifyFailedImport = [&ImportOptions, &OnImportDone]()
@@ -602,6 +606,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 	ImportAssetParameters.OnAssetDoneNative.BindLambda(
 		[WeakPregenContext, AccumulatedManifests, bSuccess, AllowedTargetUid](UObject* Asset)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FUSDPregenInterchangeModule::OnAssetDoneNative)
+
 			// TODO: if bSuccess is false here it means we failed to save one or more packages when
 			// bSavePackages was set to true (i.e. headless/worker mode)
 			//
@@ -741,6 +747,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 				return;
 			}
 
+			TRACE_CPUPROFILER_EVENT_SCOPE(FUSDPregenInterchangeModule::OnAssetsImportDoneNative)
+
 			// Scope saving to the configured import content directory so we never touch random
 			// unsaved assets that happen to be dirty in the worker's project. If the setting is
 			// empty we cannot safely scope, so skip saving entirely rather than saving everything.
@@ -835,6 +843,8 @@ void FUSDPregenInterchangeModule::ImportFile(
 			OnImportDone = MoveTemp(OnImportDone)
 		](const TArray<UObject*>&)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FUSDPregenInterchangeModule::OnSceneImportDoneNative)
+
 			// Store all accumulated manifests, then (optionally) persist them.
 			TArray<UE::UsdPregen::FTargetUid> StoredTargets;
 			for (TPair<FString, UE::UsdPregen::FManifest>& Pair : *AccumulatedManifests)
