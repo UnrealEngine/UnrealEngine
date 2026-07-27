@@ -219,6 +219,8 @@ struct FPreshaderEmitter
 	// offsets when generating the final output preshader data.
 	UE::Shader::FPreshaderData Data;
 
+	// Number of values that were allocated their own location in the preshader output buffer.  Set by PreshaderFixup,
+	// and reported as the preshader output count in the material editor's Platform Stats window.
 	int32 OutputCount = 0;
 
 	// Number of float4s allocated for VS-frequency PreshaderOut values. Set by PreshaderFixup when UseMaterialVSUniformBuffer() is true.

@@ -679,13 +679,15 @@ void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatfo
 	OutInfo.LWCUsage.StrDescription = LWCMessage;
 	OutInfo.LWCUsage.StrDescriptionLong = LWCMessage;
 
-	if (FMaterialShaderMap* ShaderMap = MaterialResource->GetGameThreadShaderMap())
+	if (MaterialResource->GetGameThreadShaderMap())
 	{
 		// Add number of preshaders and stats
-		uint32 TotalParams, TotalOps;
-		MaterialResource->GetPreshaderStats(TotalParams, TotalOps);
-		OutInfo.PreShaderCount.StrDescription = FString::Printf(TEXT("%u outputs\n%u params\n%u ops"), ShaderMap->GetNumPreshaders(), TotalParams, TotalOps);
-		OutInfo.PreShaderCount.StrDescriptionLong = FString::Printf(TEXT("%u outputs, %u parameter fetches, %u total operations"), ShaderMap->GetNumPreshaders(), TotalParams, TotalOps);
+		FPreshaderStats PreshaderStats;
+		MaterialResource->GetPreshaderStats(PreshaderStats);
+		OutInfo.PreShaderCount.StrDescription = FString::Printf(TEXT("%u outputs\n%u params\n%u ops\n%u op bytes"),
+			PreshaderStats.NumOutputs, PreshaderStats.NumParameters, PreshaderStats.NumOps, PreshaderStats.NumOpBytes);
+		OutInfo.PreShaderCount.StrDescriptionLong = FString::Printf(TEXT("%u outputs, %u parameter fetches, %u total operations, %u bytes of preshader bytecode"),
+			PreshaderStats.NumOutputs, PreshaderStats.NumParameters, PreshaderStats.NumOps, PreshaderStats.NumOpBytes);
 	}
 }
 

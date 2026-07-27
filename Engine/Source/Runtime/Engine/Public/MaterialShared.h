@@ -513,6 +513,21 @@ public:
 	LAYOUT_FIELD(uint32, OpcodeSize); /** Size of the preshader opcodes */
 };
 
+struct FPreshaderStats
+{
+	/** Number of values written to the preshader output buffer. */
+	uint32 NumOutputs = 0;
+
+	/** Number of parameter values read.  Counted per fetch op in the legacy translator, per unique load in the new one. */
+	uint32 NumParameters = 0;
+
+	/** Total number of bytecode operations evaluated on the CPU. */
+	uint32 NumOps = 0;
+
+	/** Total size of the preshader bytecode, in bytes. */
+	uint32 NumOpBytes = 0;
+};
+
 class FMaterialNumericParameterInfo
 {
 	DECLARE_TYPE_LAYOUT(FMaterialNumericParameterInfo, NonVirtual);
@@ -933,6 +948,7 @@ public:
 		NumUsedUVScalars(0),
 		NumUsedCustomInterpolatorScalars(0),
 		NumVirtualTextureFeedbackRequests(0),
+		NumPreshaderOutputs(0),
 #endif
 		SubstrateMaterialCompilationOutput(),
 		UsedDBufferTextures(0),
@@ -1066,6 +1082,9 @@ public:
 
 	/** Number of feedback requests used for virtual texturing. */
 	LAYOUT_FIELD_EDITORONLY(uint8, NumVirtualTextureFeedbackRequests);
+
+	/** Number of output values for new translator.  Zero for the legacy translator -- use UniformPreshaders.Num() instead. */
+	LAYOUT_FIELD_EDITORONLY(uint16, NumPreshaderOutputs);
 
 	/** The Substrate material layout */
 	LAYOUT_FIELD(FSubstrateMaterialCompilationOutput, SubstrateMaterialCompilationOutput);
@@ -1913,6 +1932,8 @@ public:
 		CopyAssignItems(UsagesCS.GetData(), GetContent()->MaterialCompilationOutput.EstimatedLWCFuncUsagesCS, (int)ELWCFunctionKind::Max);
 	}
 	ENGINE_API void GetEstimatedLWCFuncUsageComplexity(uint32& LWCComplexityVS, uint32& LWCComplexityPS, uint32& LWCComplexityCS) const;
+
+	/** Only the legacy translator emits these; use FMaterial::GetPreshaderStats for a count that covers both translators. */
 	uint32 GetNumPreshaders() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet.UniformPreshaders.Num(); }
 #endif
 	uint32 GetNumVirtualTextureStacks() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num(); }
@@ -2929,6 +2950,9 @@ public:
 
 	/** Returns summary statistics for preshaders */
 	ENGINE_API void GetPreshaderStats(uint32& TotalParameters, uint32& TotalOps) const;
+
+	/** Returns additional summary statistics for preshaders */
+	ENGINE_API void GetPreshaderStats(FPreshaderStats& OutStats) const;
 
 	/* Helper function to look at both IsMasked and IsDitheredLODTransition to determine if it writes every pixel */
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass = false) const;

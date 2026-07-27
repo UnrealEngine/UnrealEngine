@@ -985,6 +985,10 @@ void FPreshaderEmitter::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut,
 				check(GlobalComponentOrBitOffset < UINT16_MAX);
 
 				Remap[PreshaderIndex] = (uint16)GlobalComponentOrBitOffset + 1;		// Add one!
+
+				// Each value allocated here owns a location in the output buffer, and so is one preshader output for
+				// stats purposes -- the equivalent of one FMaterialUniformPreshaderHeader in the original translator.
+				OutputCount++;
 			}
 		}
 	};

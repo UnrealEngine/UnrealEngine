@@ -1873,6 +1873,11 @@ struct MIR::Internal::FModuleBuilderImpl
 			CompilationOutput.UniformExpressionSet.EmptyCompactUniformsVS();
 		}
 
+		// Number of preshader outputs, counted by PreshaderFixup while allocating output buffer locations.  Unlike the
+		// op count, this can't be recomputed later, so it has to be carried in the compilation output.
+		check(Preshader.OutputCount <= (int32)MAX_uint16);
+		CompilationOutput.NumPreshaderOutputs = (uint16)Preshader.OutputCount;
+
 		// NumUsedUVScalars
 		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;
 

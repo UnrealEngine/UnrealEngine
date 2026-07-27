@@ -433,7 +433,7 @@ void FStatsGridRow_NumShaders::AddPlatform(TSharedPtr<FMaterialStats> StatsManag
 void FStatsGridRow_NumPreshaders::CreateRow(TSharedPtr<FMaterialStats> StatsManager)
 {
 	// static string in the descriptor column
-	TSharedPtr<FGridCell> HeaderCell = MakeShareable(new FGridCell_StaticString(TEXT("Preshader Count"), TEXT("Number of preshader instructions that will be evaluated on the CPU for this material.")));
+	TSharedPtr<FGridCell> HeaderCell = MakeShareable(new FGridCell_StaticString(TEXT("Preshader Count"), TEXT("Information about preshader instructions that will be evaluated on the CPU for this material.")));
 	HeaderCell->SetColor(FStyleColors::Foreground);
 	HeaderCell->SetContentBold(true);
 	AddCell(FMaterialStatsGrid::DescriptorColumnName, HeaderCell);

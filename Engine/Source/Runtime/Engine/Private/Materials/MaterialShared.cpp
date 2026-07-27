@@ -56,6 +56,7 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "Shader/Preshader2.h"
 #include "Shader/PreshaderEvaluate.h"
 #include "UObject/ICookInfo.h"
 #endif
@@ -4908,20 +4909,51 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 
 void FMaterial::GetPreshaderStats(uint32& TotalParameters, uint32& TotalOps) const
 {
-	TotalParameters = 0;
-	TotalOps = 0;
+	FPreshaderStats Stats;
+	GetPreshaderStats(Stats);
+
+	TotalParameters = Stats.NumParameters;
+	TotalOps = Stats.NumOps;
+}
+
+void FMaterial::GetPreshaderStats(FPreshaderStats& OutStats) const
+{
+	OutStats = FPreshaderStats();
 
 #if WITH_EDITORONLY_DATA
 	const FMaterialShaderMap* ShaderMap = GetGameThreadShaderMap();
 	if (ShaderMap)
 	{
 		const FUniformExpressionSet& UniformExpressionSet = ShaderMap->GetUniformExpressionSet();
+
+		// Original translator: one opcode block per output, walked by the stack machine's debug evaluator.
 		FMaterialRenderContext MaterialContext(nullptr, *this, nullptr);
 		UE::Shader::FPreshaderDataContext PreshaderContextBase(UniformExpressionSet.UniformPreshaderData);
 		for (const FMaterialUniformPreshaderHeader& PreshaderHeader : UniformExpressionSet.UniformPreshaders)
 		{
 			UE::Shader::FPreshaderDataContext PreshaderContext(PreshaderContextBase, PreshaderHeader.OpcodeOffset, PreshaderHeader.OpcodeSize);
-			PreshaderComputeDebugStats(UniformExpressionSet, MaterialContext, PreshaderContext, TotalParameters, TotalOps);
+			PreshaderComputeDebugStats(UniformExpressionSet, MaterialContext, PreshaderContext, OutStats.NumParameters, OutStats.NumOps);
+
+			OutStats.NumOpBytes += PreshaderHeader.OpcodeSize;
+		}
+		OutStats.NumOutputs += (uint32)UniformExpressionSet.UniformPreshaders.Num();
+
+		// New translator: a single Preshader2 bytecode stream, preceded by a batch of direct parameter evaluations which
+		// load parameters into the buffer without any bytecode.
+		//
+		// Note this is keyed off the original translator's header array being empty rather than off FPreshaderData::bPreshader2,
+		// which is only set when the first opcode is emitted, and so is still false for a material with only direct parameter copies.
+		if (UniformExpressionSet.UniformPreshaders.IsEmpty())
+		{
+			const uint32 NumParameterEvaluations = (uint32)UniformExpressionSet.UniformParameterEvaluations.Num();
+
+			TArray<FString> Preshader2Instructions;
+			UE::Preshader2::Print(UniformExpressionSet.UniformPreshaderData, {}, Preshader2Instructions);
+
+			OutStats.NumOutputs += ShaderMap->GetCompilationOutput().NumPreshaderOutputs;
+			OutStats.NumParameters += NumParameterEvaluations;
+			OutStats.NumOps += Preshader2Instructions.Num();
+			OutStats.NumOpBytes += UniformExpressionSet.UniformPreshaderData.Data.Num();
 		}
 	}
 #else
