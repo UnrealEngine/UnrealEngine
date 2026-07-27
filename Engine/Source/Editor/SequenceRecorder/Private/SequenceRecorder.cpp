@@ -977,7 +977,7 @@ bool FSequenceRecorder::StopRecording(bool bAllowLooping)
 				NewAudioSection->SetSound(RecordedAudio);
 				NewAudioSection->SetRange(TRange<FFrameNumber>(FFrameNumber(0), (RecordedAudio->GetDuration() * TickResolution).CeilToFrame()));
 
-				RecordedAudioTrack->AddSection(*NewAudioSection);
+				RecordedAudioTrack->UMovieSceneTrack::AddSection(*NewAudioSection);
 
 				if(Settings->bAutoSaveAsset || GEditor == nullptr)
 				{

@@ -53,7 +53,7 @@ UMovieSceneTrack* FSpawnTrackEditor::AddTrack(UMovieScene* FocusedMovieScene, co
 	{
 		SpawnTrack->Modify();
 		SpawnTrack->SetObjectId(ObjectHandle);
-		SpawnTrack->AddSection(*SpawnTrack->CreateNewSection());
+		SpawnTrack->UMovieSceneTrack::AddSection(*SpawnTrack->CreateNewSection());
 	}
 
 	return NewTrack;

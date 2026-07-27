@@ -135,7 +135,7 @@ void UMovieSceneCommonAnimationTrack::AddSectionWithAutoRow(UMovieSceneSection* 
 
 	// Base implementation: just add the section
 	// The section's row index should already be set, or will use default behavior
-	AddSection(*Section);
+	UMovieSceneTrack::AddSection(*Section);
 }
 
 int32 UMovieSceneCommonAnimationTrack::ComputeNextAvailableRowIndex() const

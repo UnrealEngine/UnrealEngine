@@ -236,7 +236,7 @@ void FMediaPlayerPropertyTrackEditor::AddNewSection(const FAssetData& AssetData,
 		NewSection->InitialPlacement(MediaTrack->GetAllSections(), GetSequencer()->GetLocalTime().Time.FrameNumber, DurationToUse.FrameNumber.Value, false);
 		NewSection->MediaSource = MediaSource;
 
-		MediaTrack->AddSection(*NewSection);
+		MediaTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 		GetSequencer()->EmptySelection();
 		GetSequencer()->SelectSection(NewSection);

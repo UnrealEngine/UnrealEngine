@@ -112,7 +112,7 @@ void FCVarTrackEditor::HandleAddCVarTrackMenuEntryExecute()
 	check(NewSection);
 
 	NewTrack->Modify();
-	NewTrack->AddSection(*NewSection);
+	NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 	if (GetSequencer().IsValid())
 	{

@@ -42,7 +42,7 @@ UMovieSceneSection* UMovieSceneGeometryCacheTrack::AddNewAnimation(FFrameNumber 
 		NewSection->Params.GeometryCacheAsset = (GeomCacheComp->GetGeometryCache());
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

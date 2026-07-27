@@ -140,7 +140,7 @@ static void Add3DTransformTrackToBinding(UMovieScene* InMovieScene, FGuid InBind
 	DoubleChannels[7]->SetDefault(InTransform.GetScale3D().Y);
 	DoubleChannels[8]->SetDefault(InTransform.GetScale3D().Z);
 
-	TransformTrack->AddSection(*TransformSection);
+	TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 }
 
 static void AddFloatTrackToBinding(UMovieScene* InMovieScene, FGuid InBinding, FName InPropertyName, const FString& InPropertyPath)
@@ -149,7 +149,7 @@ static void AddFloatTrackToBinding(UMovieScene* InMovieScene, FGuid InBinding, F
 	FloatTrack->SetPropertyNameAndPath(InPropertyName, InPropertyPath);
 	UMovieSceneSection* Section = FloatTrack->CreateNewSection();
 	Section->SectionRange.Value.SetUpperBound(TRangeBound<FFrameNumber>());
-	FloatTrack->AddSection(*Section);
+	FloatTrack->UMovieSceneTrack::AddSection(*Section);
 }
 
 /** Utility function to check if all keys in a rich curve are zero */
@@ -1727,7 +1727,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 				}
 
-				NewVideoTrack->AddSection(*NewVideoSection);
+				NewVideoTrack->UMovieSceneTrack::AddSection(*NewVideoSection);
 
 				if (InExportSettings->bExportImagePlane)
 				{
@@ -1817,7 +1817,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 				}
 
-				NewDepthTrack->AddSection(*NewDepthSection);
+				NewDepthTrack->UMovieSceneTrack::AddSection(*NewDepthSection);
 
 				if (InExportSettings->bExportDepthMesh)
 				{

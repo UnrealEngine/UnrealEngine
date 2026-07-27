@@ -256,7 +256,7 @@ UObject* ULiveLinkFaceImporterFactory::FactoryCreateText(UClass* InClass, UObjec
 	UMovieSceneLiveLinkSection* MovieSceneSection = Cast<UMovieSceneLiveLinkSection>(LiveLinkTrack->CreateNewSection());
 
 	MovieSceneSection->SetIsActive(false);
-	LiveLinkTrack->AddSection(*MovieSceneSection);
+	LiveLinkTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 	FLiveLinkSubjectPreset SubjectPreset;
 	SubjectPreset.Key.Source.Invalidate();

@@ -60,7 +60,7 @@ UMovieSceneCameraCutSection* UMovieSceneCameraCutTrack::AddNewCameraCut(const FM
 		NewSection->SetRange(TRange<FFrameNumber>(StartTime, NewSectionEndTime));
 		NewSection->SetCameraBindingID(CameraBindingID);
 
-		AddSection(*NewSection);
+		UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	// When a new CameraCut is added, sort all CameraCuts to ensure they are in the correct order

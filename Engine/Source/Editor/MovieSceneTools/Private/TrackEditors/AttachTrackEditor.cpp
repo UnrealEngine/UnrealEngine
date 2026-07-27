@@ -383,7 +383,7 @@ void F3DAttachTrackEditor::FindOrCreateTransformTrack(const TRange<FFrameNumber>
 		{
 			TransformSection->SetRange(TRange<FFrameNumber>::All());
 
-			TransformTrack->AddSection(*TransformSection);
+			TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 		}
 	}
 	// Reuse the transform section if it overlaps and check if there are no keys

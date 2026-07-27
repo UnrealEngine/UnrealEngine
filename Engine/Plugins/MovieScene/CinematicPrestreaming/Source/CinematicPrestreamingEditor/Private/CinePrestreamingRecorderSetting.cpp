@@ -408,12 +408,12 @@ void UCinePrestreamingRecorderSetting::ModifyTargetSequences(const TArray<FMovie
 		// Remove any existing sections, as they may point to an old object, or have the wrong length, etc.
 		while (PrestreamingTrack->GetAllSections().Num() > 0)
 		{
-			PrestreamingTrack->RemoveSectionAt(0);
+			PrestreamingTrack->UMovieSceneTrack::RemoveSectionAt(0);
 		}
 
 		// Now create a new section to configure
 		UMovieSceneCinePrestreamingSection* Section = Cast<UMovieSceneCinePrestreamingSection>(PrestreamingTrack->CreateNewSection());
-		PrestreamingTrack->AddSection(*Section);
+		PrestreamingTrack->UMovieSceneTrack::AddSection(*Section);
 
 		Section->SetPrestreamingAsset(Data.StreamingData);
 		Section->SetRange(Data.Range);

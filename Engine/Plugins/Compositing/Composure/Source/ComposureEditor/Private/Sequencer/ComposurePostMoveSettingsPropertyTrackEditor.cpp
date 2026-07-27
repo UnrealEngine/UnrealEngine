@@ -164,7 +164,7 @@ void FComposurePostMoveSettingsPropertyTrackEditor::ImportPostMoveSettings(FStri
 	FScopedTransaction ImportPostMoveSettingsTransaction(NSLOCTEXT("PostMoveSettingsPropertyTrackEditor", "ImportTransaction", "Import post move settings from file"));
 	PostMoveSettingsTrack->Modify();
 	PostMoveSettingsTrack->RemoveAllAnimationData();
-	PostMoveSettingsTrack->AddSection(*PostMoveSettingsSection);
+	PostMoveSettingsTrack->UMovieSceneTrack::AddSection(*PostMoveSettingsSection);
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 

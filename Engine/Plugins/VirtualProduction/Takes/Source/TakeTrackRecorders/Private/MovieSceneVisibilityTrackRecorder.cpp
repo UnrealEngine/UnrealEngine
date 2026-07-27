@@ -64,7 +64,7 @@ void UMovieSceneVisibilityTrackRecorder::CreateTrackImpl()
 		}
 
 		MovieSceneSection = Cast<UMovieSceneBoolSection>(VisibilityTrack->CreateNewSection());
-		VisibilityTrack->AddSection(*MovieSceneSection);
+		VisibilityTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 		bWasVisible = false;
 		if (SceneComponent)

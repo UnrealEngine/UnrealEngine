@@ -911,10 +911,10 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 
 			NewSection->SetRowIndex(NewRowIndex);
 
-			// Use the FSectionParameter overload to ensure lifecycle events are fired.
+			// Directly call implementation from UMovieSceneTrack to ensure lifecycle events are fired.
 			// The mixer track's OnSectionAddedImpl assigns sections to a layer, which is
 			// required for the section to appear in the UI.
-			static_cast<UMovieSceneTrack*>(MixerTrack)->AddSection(UMovieSceneTrack::FSectionParameter{*NewSection});
+			MixerTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 		}

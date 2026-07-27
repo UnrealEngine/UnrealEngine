@@ -527,12 +527,12 @@ void UCinePrestreamingGraphNode::ModifyTargetSequences(const TArray<FMoviePipeli
 		// Remove existing sections to avoid stale references or incorrect durations.
 		while (PrestreamingTrack->GetAllSections().Num() > 0)
 		{
-			PrestreamingTrack->RemoveSectionAt(0);
+			PrestreamingTrack->UMovieSceneTrack::RemoveSectionAt(0);
 		}
 
 		UMovieSceneCinePrestreamingSection* Section =
 			Cast<UMovieSceneCinePrestreamingSection>(PrestreamingTrack->CreateNewSection());
-		PrestreamingTrack->AddSection(*Section);
+		PrestreamingTrack->UMovieSceneTrack::AddSection(*Section);
 
 		Section->SetPrestreamingAsset(Data.StreamingData);
 		Section->SetRange(Data.Range);

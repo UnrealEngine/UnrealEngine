@@ -566,7 +566,7 @@ void FStitchAnimTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder,
 			{
 				// Use the specified row index
 				Section->SetRowIndex(RowIndex);
-				static_cast<UMovieSceneTrack*>(CommonTrack)->AddSection(UMovieSceneTrack::FSectionParameter{*Section});
+				CommonTrack->UMovieSceneTrack::AddSection(*Section);
 			}
 			else
 			{

@@ -127,8 +127,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelVisibilitySource::PreRecording(UL
 	HiddenSection->SetRowIndex(1);
 	HiddenSection->SetLevelNames(HiddenLevelNames);
 
-	CachedLevelVisibilityTrack->AddSection(*VisibleSection);
-	CachedLevelVisibilityTrack->AddSection(*HiddenSection);
+	CachedLevelVisibilityTrack->UMovieSceneTrack::AddSection(*VisibleSection);
+	CachedLevelVisibilityTrack->UMovieSceneTrack::AddSection(*HiddenSection);
 
 	return TArray<UTakeRecorderSource*>();
 }

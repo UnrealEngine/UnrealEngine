@@ -31,7 +31,7 @@ void UContextualAnimMovieSceneNotifyTrack::Initialize(UAnimSequenceBase& Animati
 		Section->Initialize(*NotifyEvent);
 
 		// Add section to the track
-		AddSection(*Section);
+		UMovieSceneTrack::AddSection(*Section);
 	}
 }
 

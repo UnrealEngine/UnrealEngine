@@ -252,7 +252,7 @@ void FDaySequenceEditorActorSpawner::SetupDefaultsForSpawnable(UObject* SpawnedO
 		{
 			SpawnSection->SetRange(TRange<FFrameNumber>::All());
 		}
-		SpawnTrack->AddSection(*SpawnSection);
+		SpawnTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 		SpawnTrack->SetObjectId(Guid);
 	}
 
@@ -268,7 +268,7 @@ void FDaySequenceEditorActorSpawner::SetupDefaultsForSpawnable(UObject* SpawnedO
 		if (TransformTrack && TransformTrack->GetAllSections().Num() == 0)
 		{
 			UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
-			TransformTrack->AddSection(*TransformSection);
+			TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 
 			FVector Location = DefaultTransform->Translation;
 			FVector Rotation = DefaultTransform->Rotation.Euler();

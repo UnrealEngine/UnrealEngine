@@ -99,7 +99,7 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 			if (!MovieSceneSection.IsValid() || bTargetActorChanged)
 			{
 				MovieSceneSection = Cast<UMovieScene3DAttachSection>(AttachTrack->CreateNewSection());
-				AttachTrack->AddSection(*MovieSceneSection);
+				AttachTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 				MovieSceneSection->AttachSocketName = SocketName;
 				MovieSceneSection->AttachComponentName = ComponentName;

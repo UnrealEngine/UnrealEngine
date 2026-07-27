@@ -38,7 +38,7 @@ void UMovieSceneReplaceableBindingBase::SetupDefaults(UObject* SpawnedObject, FG
 	{
 		UMovieSceneBindingLifetimeSection* BindingLifetimeSection = Cast<UMovieSceneBindingLifetimeSection>(BindingLifetimeTrack->CreateNewSection());
 		BindingLifetimeSection->SetRange(TRange<FFrameNumber>::All());
-		BindingLifetimeTrack->AddSection(*BindingLifetimeSection);
+		BindingLifetimeTrack->UMovieSceneTrack::AddSection(*BindingLifetimeSection);
 	}
 }
 

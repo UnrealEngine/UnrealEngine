@@ -164,7 +164,7 @@ void FMaterialParameterCollectionTrackEditor::AddTrackToSequence(const FAssetDat
 	UMovieSceneSection* NewSection = Track->CreateNewSection();
 	check(NewSection);
 
-	Track->AddSection(*NewSection);
+	Track->UMovieSceneTrack::AddSection(*NewSection);
 	Track->MPC = MPC;
 
 	if (GetSequencer().IsValid())

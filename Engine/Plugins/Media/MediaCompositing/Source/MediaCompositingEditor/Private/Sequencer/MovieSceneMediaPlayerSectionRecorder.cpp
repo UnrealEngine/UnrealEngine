@@ -104,7 +104,7 @@ void FMovieSceneMediaPlayerSectionRecorder::FinalizeSection(float CurrentTime)
 		FFrameNumber EndFrame = (TrackInfo.RecordingEndTime * TickResolution).FloorToFrame();
 		MovieSceneSection->SetRange(TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame));
 
-		MovieSceneTrack->AddSection(*MovieSceneSection);
+		MovieSceneTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 	}
 
 	{

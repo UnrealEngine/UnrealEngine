@@ -208,7 +208,7 @@ void FPrimitiveMaterialTrackEditor::CreateTrackForElement(TArray<FGuid> ObjectBi
 			NewTrack->SetDisplayName(TrackDisplayName);
 		}
 
-		NewTrack->AddSection(*NewTrack->CreateNewSection());
+		NewTrack->UMovieSceneTrack::AddSection(*NewTrack->CreateNewSection());
 	}
 
 	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);

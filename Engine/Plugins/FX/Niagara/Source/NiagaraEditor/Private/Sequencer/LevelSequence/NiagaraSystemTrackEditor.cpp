@@ -255,7 +255,7 @@ void FNiagaraSystemTrackEditor::AddDefaultSystemTracks(const AActor& SourceActor
 				SpawnSection->SetRange(TRange<FFrameNumber>(
 					SpawnSectionStartTime.RoundToFrame(),
 					(SpawnSectionStartTime + SpawnSectionDuration).RoundToFrame()));
-				NiagaraSystemTrack->AddSection(*SpawnSection);
+				NiagaraSystemTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 			}
 		}
 	}
@@ -309,7 +309,7 @@ void FNiagaraSystemTrackEditor::AddNiagaraSystemTrack(TArray<FGuid> ObjectBindin
 			SpawnSection->SetRange(TRange<FFrameNumber>(
 				SpawnSectionStartTime.RoundToFrame(),
 				(SpawnSectionStartTime + SpawnSectionDuration).RoundToFrame()));
-			NiagaraSystemTrack->AddSection(*SpawnSection);
+			NiagaraSystemTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 		}
 	}
 		
@@ -341,7 +341,7 @@ void FNiagaraSystemTrackEditor::AddNiagaraParameterTrack(TArray<FGuid> ObjectBin
 			UMovieSceneSection* ParameterSection = ParameterTrack->CreateNewSection();
 			ParameterTrack->SetSectionChannelDefaults(ParameterSection, DefaultValueData);
 			ParameterSection->SetRange(TRange<FFrameNumber>::All());
-			ParameterTrack->AddSection(*ParameterSection);
+			ParameterTrack->UMovieSceneTrack::AddSection(*ParameterSection);
 		}
 
 		GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);

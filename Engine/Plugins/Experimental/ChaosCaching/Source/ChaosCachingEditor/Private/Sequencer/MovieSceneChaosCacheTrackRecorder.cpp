@@ -30,7 +30,7 @@ void UMovieSceneChaosCacheTrackRecorder::CreateTrackImpl()
 	if (ChaosCacheSection.IsValid())
 	{
 		ChaosCacheSection->SetIsActive(false);
-		ChaosCacheTrack->AddSection(*ChaosCacheSection);
+		ChaosCacheTrack->UMovieSceneTrack::AddSection(*ChaosCacheSection);
 		ChaosCacheSection->Params.CacheCollection = ChaosCacheManager->CacheCollection;
 
 		// Resize the section to either it's remaining	keyframes range or 0

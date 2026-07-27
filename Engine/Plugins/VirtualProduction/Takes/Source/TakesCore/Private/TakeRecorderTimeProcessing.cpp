@@ -26,7 +26,7 @@ void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* Take
 	TakeTrack->RemoveAllAnimationData();
 
 	UMovieSceneTakeSection* TakeSection = Cast<UMovieSceneTakeSection>(TakeTrack->CreateNewSection());
-	TakeTrack->AddSection(*TakeSection);
+	TakeTrack->UMovieSceneTrack::AddSection(*TakeSection);
 
 	if (FrameRange.IsSet())
 	{

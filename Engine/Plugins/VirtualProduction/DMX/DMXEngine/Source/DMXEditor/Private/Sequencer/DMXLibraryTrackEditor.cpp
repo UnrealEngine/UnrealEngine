@@ -431,7 +431,7 @@ void FDMXLibraryTrackEditor::AddDMXLibraryTrackToSequence(const FAssetData& InAs
 	Track->SetDMXLibrary(Library);
 	UMovieSceneSection* DMXSection = Track->CreateNewSection();
 	DMXSection->SetRange(MovieScene->GetPlaybackRange());
-	Track->AddSection(*DMXSection);
+	Track->UMovieSceneTrack::AddSection(*DMXSection);
 
 	if (GetSequencer().IsValid())
 	{

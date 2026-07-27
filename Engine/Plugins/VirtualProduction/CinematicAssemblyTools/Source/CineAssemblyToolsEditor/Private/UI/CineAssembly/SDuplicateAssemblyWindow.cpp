@@ -557,7 +557,7 @@ void SDuplicateAssemblyWindow::RemoveSubsequencesRecursive(UMovieSceneSequence* 
 			for (UMovieSceneSection* Section : SectionsToRemove)
 			{
 				SubTrack->Modify();
-				SubTrack->RemoveSection(*Section);
+				SubTrack->UMovieSceneTrack::RemoveSection(*Section);
 			}
 
 			// If we have now removed every section from the subsequence track, we can remove the entire track as well

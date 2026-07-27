@@ -43,7 +43,7 @@ UMovieSceneSection* UMovieSceneChaosCacheTrack::AddNewAnimation(FFrameNumber Key
 		}
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

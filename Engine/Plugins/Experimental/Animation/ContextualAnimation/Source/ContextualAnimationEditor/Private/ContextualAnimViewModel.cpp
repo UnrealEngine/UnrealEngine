@@ -534,7 +534,7 @@ void FContextualAnimViewModel::SetDefaultMode()
 
 				NewSection->Initialize(SectionIdx, AnimSetIdx, AnimTrackIdx, SegmentIdx);
 
-				MovieSceneTrack->AddSection(*NewSection);
+				MovieSceneTrack->UMovieSceneTrack::AddSection(*NewSection);
 				MovieSceneTrack->SetTrackRowDisplayName(FText::FromString(FString::Printf(TEXT("%d"), AnimSetIdx)), AnimSetIdx);
 			}
 		}
@@ -638,7 +638,7 @@ void FContextualAnimViewModel::SetNotifiesMode(const FContextualAnimTrack& AnimT
 		FFrameNumber EndFrame = (EditingAnimation->GetPlayLength() * TickResolution).RoundToFrame();
 		NewSection->SetRange(TRange<FFrameNumber>::Exclusive(StartFrame, EndFrame));
 
-		MovieSceneAnimTrack->AddSection(*NewSection);
+		MovieSceneAnimTrack->UMovieSceneTrack::AddSection(*NewSection);
 	}
 
 	// Add Notify Tracks

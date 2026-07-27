@@ -476,7 +476,7 @@ UMovieSceneSection* UMovieSceneControlRigParameterTrack::CreateControlRigSection
 	//Range.SetLowerBoundValue(StartTime);
 	//NewSection->SetRange(Range);
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

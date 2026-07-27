@@ -68,7 +68,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<bool>::AddSection(const FSt
 			BoolChannel->SetDefault(PreviousValue);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -241,7 +241,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<uint8>::AddSection(const FS
 			Channel->SetDefault(PreviousValue);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -423,7 +423,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<double>::AddSection(const F
 			Channel->SetDefault(PreviousValue);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -592,7 +592,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<float>::AddSection(const FS
 			Channel->SetDefault(PreviousValue);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -765,7 +765,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FColor>::AddSection(const F
 			FloatChannels[3]->SetDefault(PreviousValue.A);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -987,7 +987,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FLinearColor>::AddSection(c
 			FloatChannels[3]->SetDefault(PreviousValue.A);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -1211,7 +1211,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FVector3f>::AddSection(cons
 			FloatChannels[2]->SetDefault(PreviousValue.Z);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 		return Section;
 	}
 
@@ -1401,7 +1401,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FVector3d>::AddSection(cons
 			DoubleChannels[2]->SetDefault(PreviousValue.Z);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 		return Section;
 	}
 
@@ -1595,7 +1595,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<int32>::AddSection(const FS
 			IntegerChannel->SetDefault(PreviousValue);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}
@@ -1774,7 +1774,7 @@ UMovieSceneSection* FMovieSceneTrackPropertyRecorder<FString>::AddSection(const 
 			StringChannel->SetDefault(PreviousValue);
 		}
 
-		Track->AddSection(*Section);
+		Track->UMovieSceneTrack::AddSection(*Section);
 
 		return Section;
 	}

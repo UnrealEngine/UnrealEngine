@@ -856,7 +856,7 @@ UMovieSceneSubSection* UDaySequenceModifierComponent::InitializeDaySequence(cons
 			TargetActor->UpdateSubSectionTimeScale(SubSection);
 		}
 
-		RootTrack->AddSection(*SubSection);
+		RootTrack->UMovieSceneTrack::AddSection(*SubSection);
 
 		// In the Sequencer Editor, EaseIn pads the Sequence asset name by the EaseIn duration
 		// (see SSequencerSection::OnPaint). Since we set the Easing duration to the full section

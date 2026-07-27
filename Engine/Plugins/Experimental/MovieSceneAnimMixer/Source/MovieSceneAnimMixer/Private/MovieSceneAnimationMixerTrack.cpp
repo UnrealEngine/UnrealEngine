@@ -557,13 +557,10 @@ bool UMovieSceneAnimationMixerTrack::FixRowIndices()
 
 void UMovieSceneAnimationMixerTrack::RemoveSection(UMovieSceneSection& Section)
 {
-	Modify();
-
-	// Call OnSectionRemovedImpl FIRST so we can find and cascade-delete related transitions
-	// before the section is removed from our internal arrays
-	OnSectionRemovedImpl(&Section);
-
-	// Now call parent to actually remove the section
+	// Raw removal only. The public UMovieSceneTrack::RemoveSection wrapper invokes
+	// OnSectionRemovedImpl (layer cleanup, transition cascade, bone-match invalidation)
+	// exactly once. Callers must go through that wrapper (UMovieSceneTrack::RemoveSection
+	// or the FSectionParameter overload), never this virtual directly.
 	Super::RemoveSection(Section);
 }
 
@@ -637,7 +634,7 @@ void UMovieSceneAnimationMixerTrack::OnSectionRemovedImpl(UMovieSceneSection* Se
 		TArray<UMovieSceneAnimTransitionSectionBase*> RelatedTransitions = FindTransitionsForSection(Section);
 		for (UMovieSceneAnimTransitionSectionBase* Transition : RelatedTransitions)
 		{
-			RemoveSection(*Transition);
+			UMovieSceneTrack::RemoveSection(*Transition);
 		}
 
 		// Mark bone matches that referenced the removed section as invalid
@@ -859,8 +856,8 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimationMixerTrack::CreateTran
 	// Initialize any default curves now that the range is set
 	TransitionSection->InitializeDefaultCurve();
 
-	// Add via FSectionParameter to ensure proper lifecycle hooks are called
-	UMovieSceneTrack::AddSection(FSectionParameter{*TransitionSection});
+	// Directly call implementation from UMovieSceneTrack to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(*TransitionSection);
 
 	return TransitionSection;
 }
@@ -974,7 +971,7 @@ bool UMovieSceneAnimationMixerTrack::UpdateTransitionsForRow(int32 RowIndex)
 	{
 		if (!Transition->UpdateBoundsFromSourceSections())
 		{
-			RemoveSection(*Transition);
+			UMovieSceneTrack::RemoveSection(*Transition);
 		}
 	}
 
@@ -1453,8 +1450,8 @@ UMovieSceneSection* UMovieSceneAnimationMixerTrack::AddNewAnimationOnRow(FFrameN
 	NewSection->SetRowIndex(RowIndex);
 	NewSection->Params.Animation = AnimSequence;
 
-	// Add via FSectionParameter to ensure proper lifecycle hooks are called
-	UMovieSceneTrack::AddSection(FSectionParameter{ *NewSection });
+	// Directly call implementation from UMovieSceneTrack to ensure proper lifecycle hooks are called
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -1475,9 +1472,9 @@ void UMovieSceneAnimationMixerTrack::AddSectionWithAutoRow(UMovieSceneSection* S
 	// Assign next available row
 	Section->SetRowIndex(NextRowIndex);
 
-	// Add the section via FSectionParameter to ensure OnSectionAddedImpl is called,
+	// Directly call implementation from UMovieSceneTrack to ensure OnSectionAddedImpl is called,
 	// which assigns the section to a mixer layer so it appears in the UI.
-	UMovieSceneTrack::AddSection(FSectionParameter{*Section});
+	UMovieSceneTrack::AddSection(*Section);
 }
 
 int32 UMovieSceneAnimationMixerTrack::ComputeNextAvailableRowIndex() const

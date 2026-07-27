@@ -199,7 +199,7 @@ namespace
 		const UE::Math::TVector<double> Rotation = FinalTransform.GetRotation().Euler();
 		const UE::Math::TVector<double> Scale = FinalTransform.GetScale3D();
 
-		TransformTrack->AddSection(*TransformSection);
+		TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 		TransformSection->SetRange(TRange<FFrameNumber>::All());
 		TransformSection->SetMask(FMovieSceneTransformMask(EMovieSceneTransformChannel::All));
 
@@ -1469,7 +1469,7 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 		// Add a track to show visible levels
 		UMovieSceneLevelVisibilityTrack* LevelVisibilityTrack_Visible = CastChecked<UMovieSceneLevelVisibilityTrack>(UtilityMovieScene->AddTrack(UMovieSceneLevelVisibilityTrack::StaticClass()));
 		UMovieSceneLevelVisibilitySection* LevelVisibilitySection_Visible = CastChecked<UMovieSceneLevelVisibilitySection>(LevelVisibilityTrack_Visible->CreateNewSection());
-		LevelVisibilityTrack_Visible->AddSection(*LevelVisibilitySection_Visible);
+		LevelVisibilityTrack_Visible->UMovieSceneTrack::AddSection(*LevelVisibilitySection_Visible);
 		LevelVisibilitySection_Visible->SetVisibility(ELevelVisibility::Visible);
 		LevelVisibilitySection_Visible->SetRange(UtilityMovieScene->GetPlaybackRange());
 		LevelVisibilitySection_Visible->SetLevelNames(VisibleLevelNames);
@@ -1477,7 +1477,7 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 		// Add a track to hide hidden levels
 		UMovieSceneLevelVisibilityTrack* LevelVisibilityTrack_Hidden = CastChecked<UMovieSceneLevelVisibilityTrack>(UtilityMovieScene->AddTrack(UMovieSceneLevelVisibilityTrack::StaticClass()));
 		UMovieSceneLevelVisibilitySection* LevelVisibilitySection_Hidden = CastChecked<UMovieSceneLevelVisibilitySection>(LevelVisibilityTrack_Hidden->CreateNewSection());
-		LevelVisibilityTrack_Hidden->AddSection(*LevelVisibilitySection_Hidden);
+		LevelVisibilityTrack_Hidden->UMovieSceneTrack::AddSection(*LevelVisibilitySection_Hidden);
 		LevelVisibilitySection_Hidden->SetVisibility(ELevelVisibility::Hidden);
 		LevelVisibilitySection_Hidden->SetRange(UtilityMovieScene->GetPlaybackRange());
 		LevelVisibilitySection_Hidden->SetLevelNames(HiddenLevelNames);

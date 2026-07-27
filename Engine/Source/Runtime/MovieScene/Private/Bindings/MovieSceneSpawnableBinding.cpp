@@ -168,7 +168,7 @@ void UMovieSceneSpawnableBindingBase::SetupDefaults(UObject* SpawnedObject, FGui
 		UMovieSceneBoolSection* SpawnSection = Cast<UMovieSceneBoolSection>(SpawnTrack->CreateNewSection());
 		SpawnSection->GetChannel().SetDefault(true);
 		SpawnSection->SetRange(TRange<FFrameNumber>::All());
-		SpawnTrack->AddSection(*SpawnSection);
+		SpawnTrack->UMovieSceneTrack::AddSection(*SpawnSection);
 		SpawnTrack->SetObjectId(ObjectBindingId);
 	}
 }

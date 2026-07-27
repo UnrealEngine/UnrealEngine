@@ -89,7 +89,7 @@ void FAnimBusSectionMenuProvider::PopulateAddMixerItemMenu(
 		}
 		NewSection->SetRowIndex(NewRowIndex);
 
-		static_cast<UMovieSceneTrack*>(MixTrack)->AddSection(UMovieSceneTrack::FSectionParameter{*NewSection});
+		MixTrack->UMovieSceneTrack::AddSection(*NewSection);
 
 		// Auto-add root motion settings if the bus source has root motion
 		if (TSharedPtr<UE::MovieScene::FSharedPlaybackState> PlaybackState = Seq->FindSharedPlaybackState())

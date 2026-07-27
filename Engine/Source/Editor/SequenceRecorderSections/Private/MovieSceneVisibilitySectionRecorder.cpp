@@ -61,7 +61,7 @@ void FMovieSceneVisibilitySectionRecorder::CreateSection(UObject* InObjectToReco
 
 		MovieSceneSection = Cast<UMovieSceneBoolSection>(VisibilityTrack->CreateNewSection());
 
-		VisibilityTrack->AddSection(*MovieSceneSection);
+		VisibilityTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 		FMovieSceneBoolChannel* Channel = MovieSceneSection->GetChannelProxy().GetChannel<FMovieSceneBoolChannel>(0);
 		if (ensure(Channel))

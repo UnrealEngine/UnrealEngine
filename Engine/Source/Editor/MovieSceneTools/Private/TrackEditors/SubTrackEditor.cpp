@@ -1153,7 +1153,7 @@ void FSubTrackEditor::CreateNewTake(UMovieSceneSubSection* Section)
 			int32 Duration = UE::MovieScene::DiscreteSize(Section->GetRange());
 
 			UMovieSceneSubSection* NewSection = SubTrack->AddSequence(NewSequence, NewSectionStartTime, Duration);
-			SubTrack->RemoveSection(*Section);
+			SubTrack->UMovieSceneTrack::RemoveSection(*Section);
 
 			NewSection->SetRange(NewSectionRange);
 			NewSection->Parameters.StartFrameOffset = NewSectionStartOffset;
@@ -1213,7 +1213,7 @@ void FSubTrackEditor::ChangeTake(UMovieSceneSequence* Sequence)
 
 		if (NewSection != nullptr)
 		{
-			SubTrack->RemoveSection(*Section);
+			SubTrack->UMovieSceneTrack::RemoveSection(*Section);
 
 			NewSection->SetRange(NewSectionRange);
 			NewSection->Parameters.StartFrameOffset = NewSectionStartOffset;

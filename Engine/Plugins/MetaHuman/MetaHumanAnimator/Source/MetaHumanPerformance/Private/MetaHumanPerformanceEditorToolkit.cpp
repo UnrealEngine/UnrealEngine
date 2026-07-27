@@ -1571,7 +1571,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 
 					TransformSection->SetRange(TRange<FFrameNumber>::All());
 
-					TransformTrack->AddSection(*TransformSection);
+					TransformTrack->UMovieSceneTrack::AddSection(*TransformSection);
 
 					// Populate the transform track with existing animation data, if any
 					const TArray64<FFrameAnimationData>& AnimationData = Performance->AnimationData;

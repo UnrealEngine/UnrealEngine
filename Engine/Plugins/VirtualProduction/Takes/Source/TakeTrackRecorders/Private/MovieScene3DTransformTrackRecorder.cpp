@@ -86,7 +86,7 @@ void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 		// Disable the section after creation so that the track can't be evaluated by Sequencer while recording.
 		MovieSceneSection->SetIsActive(false);
 
-		MovieSceneTrack->AddSection(*MovieSceneSection);
+		MovieSceneTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 		FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 
@@ -129,7 +129,7 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 	{
 		if (TStrongObjectPtr<UMovieSceneSection> StrongSection = WeakSection.Pin())
 		{
-			MovieSceneTrack->RemoveSection(*StrongSection.Get());
+			MovieSceneTrack->UMovieSceneTrack::RemoveSection(*StrongSection.Get());
 		}
 	}
 	SectionsToRemoveOnFinalize.Reset();
@@ -679,7 +679,7 @@ bool UMovieScene3DTransformTrackRecorder::LoadRecordedFile(const FString& FileNa
 
 							MovieSceneSection = Cast<UMovieScene3DTransformSection>(MovieSceneTrack->CreateNewSection());
 
-							MovieSceneTrack->AddSection(*MovieSceneSection);
+							MovieSceneTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 							TArrayView<FMovieSceneDoubleChannel*> DoubleChannels = MovieSceneSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
 
 							bool InFirst = true;

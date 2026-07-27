@@ -450,7 +450,7 @@ void FAnimTransitionSectionInterface::ChangeTransitionType(UClass* NewTransition
 
 	// Remove old transition
 	MixerTrack->Modify();
-	MixerTrack->RemoveSection(*OldTransition);
+	MixerTrack->UMovieSceneTrack::RemoveSection(*OldTransition);
 
 	UMovieSceneAnimTransitionSectionBase* NewTransition = MixerTrack->CreateTransitionSectionOfType(FromSection, ToSection, NewTransitionClass);
 	if (!NewTransition)

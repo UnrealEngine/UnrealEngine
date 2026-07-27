@@ -88,7 +88,7 @@ UMovieSceneSection* UMovieSceneStitchAnimTrack::AddNewAnimationOnRow(FFrameNumbe
 		NewSection->StitchDatabase = PoseSearchDatabase;
 	}
 
-	AddSection(*NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

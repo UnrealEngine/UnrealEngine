@@ -623,7 +623,7 @@ void ULevelSequence::ConvertDynamicBindingPossessable(FMovieScenePossessable& Po
 	{
 		UMovieSceneBindingLifetimeSection* BindingLifetimeSection = Cast<UMovieSceneBindingLifetimeSection>(BindingLifetimeTrack->CreateNewSection());
 		BindingLifetimeSection->SetRange(TRange<FFrameNumber>::All());
-		BindingLifetimeTrack->AddSection(*BindingLifetimeSection);
+		BindingLifetimeTrack->UMovieSceneTrack::AddSection(*BindingLifetimeSection);
 	}
 }
 
@@ -959,7 +959,7 @@ FGuid ULevelSequence::CreateSpawnable(UObject* ObjectToSpawn)
 	{
 		NewSpawnTrack->Modify();
 
-		NewSpawnTrack->AddSection(*NewSpawnTrack->CreateNewSection());
+		NewSpawnTrack->UMovieSceneTrack::AddSection(*NewSpawnTrack->CreateNewSection());
 	}
 	return NewGuid;
 }

@@ -248,7 +248,7 @@ bool FMediaStreamEditorSequencerLibrary::AddTrack(UMediaStream* InMediaStream)
 
 	MediaTrack->SetDisplayName(LOCTEXT("MediaTrack", "Media Track"));
 
-	MediaTrack->AddSection(*MediaSection);
+	MediaTrack->UMovieSceneTrack::AddSection(*MediaSection);
 
 	return true;
 }

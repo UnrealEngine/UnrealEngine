@@ -30,7 +30,7 @@ void UMovieSceneLiveLinkCameraControllerTrackRecorder::CreateTrackImpl()
 
 		if (MovieSceneSection.IsValid())
 		{
-			LiveLinkControllerTrack->AddSection(*MovieSceneSection);
+			LiveLinkControllerTrack->UMovieSceneTrack::AddSection(*MovieSceneSection);
 
 			MovieSceneSection->Initialize(LiveLinkControllerToRecord);
 		}

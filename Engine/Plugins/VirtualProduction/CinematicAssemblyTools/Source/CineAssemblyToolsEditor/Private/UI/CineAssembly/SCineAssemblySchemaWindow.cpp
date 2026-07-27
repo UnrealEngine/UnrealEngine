@@ -1157,7 +1157,7 @@ void SCineAssemblySchemaWindow::ValidateTemplateSequence()
 			NewSection->SetRange(SubSection->GetRange());
 			NewSection->SetSequence(SubSection->GetSequence());
 			NewSection->Parameters = SubSection->Parameters;
-			NewTrack->AddSection(*NewSection);
+			NewTrack->UMovieSceneTrack::AddSection(*NewSection);
 		}
 
 		// If the original SubTrack belonged to a folder, remove it and add the new SubAssemblyTrack to that folder instead. 

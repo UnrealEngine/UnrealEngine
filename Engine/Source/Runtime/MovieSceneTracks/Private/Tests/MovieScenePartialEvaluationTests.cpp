@@ -177,7 +177,7 @@ bool FMovieScenePartialEvaluationTest::RunTest(const FString& Parameters)
 		Runner->Flush(0.0, ThisFlushState);
 
 		// Remove the sub section and force a garbage collection. This should collect the sub sequence and destroy the instance immediately
-		SubTrack->RemoveSection(*SubSectionA);
+		SubTrack->UMovieSceneTrack::RemoveSection(*SubSectionA);
 		SubTrack->MarkAsChanged();
 		SubTrack->GetEvaluationField(); // Force update of the evaluation field to remove any references (really this should reference sections by weak ptr)
 		SubSectionA = nullptr;
@@ -199,7 +199,7 @@ bool FMovieScenePartialEvaluationTest::RunTest(const FString& Parameters)
 		SubSectionA->SetRowIndex(0);
 		SubSectionA->SetSequence(SubSequenceA.Get());
 
-		SubTrack->AddSection(*SubSectionA);
+		SubTrack->UMovieSceneTrack::AddSection(*SubSectionA);
 
 		FEntityTaskBuilder()
 		.Read(FBuiltInComponentTypes::Get()->InstanceHandle)
