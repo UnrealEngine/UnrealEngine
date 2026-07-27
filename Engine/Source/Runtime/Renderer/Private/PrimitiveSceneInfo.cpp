@@ -300,10 +300,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bVisibleInRealTimeSkyCapture(InAdapter.SceneProxy->IsVisibleInRealTimeSkyCaptures())
 #if RHI_RAYTRACING
 	, bIsCachedRayTracingInstanceValid(false)
-	, bCachedRayTracingInstanceMaskAndFlagsDirty(true)
-	, bCachedRayTracingInstanceAnySegmentsDecal(false)
-	, bCachedRayTracingInstanceAllSegmentsDecal(false)
-	, bCachedRayTracingInstanceAllSegmentsTranslucent(false)
 #endif
 {
 	check(PrimitiveComponentId.IsValid());
