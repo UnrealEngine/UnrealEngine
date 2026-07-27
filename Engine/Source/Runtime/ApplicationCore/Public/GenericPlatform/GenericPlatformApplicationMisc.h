@@ -428,6 +428,12 @@ struct FGenericPlatformApplicationMisc
 	 */
 	static APPLICATIONCORE_API bool ShouldUseLegacySoftwareGestureFallback();
 
+	/**
+	 * Returns true when the mouse is standing in for touch and the MouseX/MouseY look axes should be
+	 * suppressed, so a drag is treated as a finger only and does not also drive camera look. Defaults true.
+	 */
+	static APPLICATIONCORE_API bool ShouldSuppressMouseAxesWhenFakingTouch();
+
 protected:
 	static APPLICATIONCORE_API bool CachedPhysicalScreenData;
 	static APPLICATIONCORE_API EScreenPhysicalAccuracy CachedPhysicalScreenAccuracy;
@@ -443,4 +449,5 @@ private:
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarEnableNativeGestureRecognition;
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarEnableGestureRecognizer;
 	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarUseLegacySoftwareGestureFallback;
+	static APPLICATIONCORE_API TAutoConsoleVariable<bool> CVarSuppressMouseAxesWhenFakingTouch;
 };

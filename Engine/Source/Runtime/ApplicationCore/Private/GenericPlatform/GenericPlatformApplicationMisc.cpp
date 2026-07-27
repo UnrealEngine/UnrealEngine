@@ -100,6 +100,20 @@ bool FGenericPlatformApplicationMisc::ShouldUseLegacySoftwareGestureFallback()
 	return CVarUseLegacySoftwareGestureFallback.GetValueOnAnyThread();
 }
 
+// When the mouse stands in for touch, the drag is a finger and must not also drive the MouseX/MouseY look
+// axes from the same movement. Runtime-settable so the legacy behavior can be restored per project or by hotfix.
+TAutoConsoleVariable<bool> FGenericPlatformApplicationMisc::CVarSuppressMouseAxesWhenFakingTouch(
+	TEXT("Input.SuppressMouseAxesWhenFakingTouch"),
+	true,
+	TEXT("When the mouse is standing in for touch (mouse-for-touch / fake touch), suppress the MouseX/MouseY look axes so the drag is treated as a finger only. Set to false to restore the legacy behavior."),
+	ECVF_Default
+);
+
+bool FGenericPlatformApplicationMisc::ShouldSuppressMouseAxesWhenFakingTouch()
+{
+	return CVarSuppressMouseAxesWhenFakingTouch.GetValueOnAnyThread();
+}
+
 void FGenericPlatformApplicationMisc::PreInit()
 {
 }

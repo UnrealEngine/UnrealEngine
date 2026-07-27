@@ -5,6 +5,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/GameEngine.h"
+#include "GenericPlatform/GenericPlatformApplicationMisc.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Widgets/SViewport.h"
@@ -405,13 +406,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ClientPtr->ProcessAccumulatedPointerInput(this);
 
-	if (NumMouseSamplesX > 0 || NumMouseSamplesY > 0)
+	// When the mouse is standing in for touch (mouse-for-touch / fake touch), the drag is a finger, so it
+	// must not also drive the MouseX/MouseY look axes from the same movement. Gated by
+	// Input.SuppressMouseAxesWhenFakingTouch. Accumulators are still cleared at the end of this function regardless.
+	const bool bSuppressMouseAxes = FGenericPlatformApplicationMisc::ShouldSuppressMouseAxesWhenFakingTouch()
+		&& FSlateApplication::IsInitialized() && FSlateApplication::Get().IsFakingTouchEvents();
+	if (!bSuppressMouseAxes && (NumMouseSamplesX > 0 || NumMouseSamplesY > 0))
 	{
 		const float DeltaTime = FApp::GetDeltaTime();
 		FInputDeviceId DefaultInputDevice = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
 		// TODO: Populate this with a mouse timestamp
 		const uint64 MoseRecentMouseTimestamp = 0u;
-		
+
 		FInputKeyEventArgs MouseXArgs (this, DefaultInputDevice, EKeys::MouseX, MouseDelta.X, DeltaTime, NumMouseSamplesX, MoseRecentMouseTimestamp);
 		ClientPtr->InputAxis(MouseXArgs);
 
