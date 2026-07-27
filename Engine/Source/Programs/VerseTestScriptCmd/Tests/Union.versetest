@@ -24,8 +24,9 @@ assert_semantic_error(3547) { e:=enum{A}; E:=e.A} # Enums also can't implicitly 
 assert_valid { U:=union{V : void}}
 assert_valid { U:=union{T : tuple(int, int)}}
 assert_valid { U:=union{N0 : int, N1 : int}}
-assert_semantic_error(3596) { U:=union<open>{N0 : int, N1 : string, V : void}}
-assert_semantic_error(3596) { U:=union<closed>{N : int, S : string, V : void}}
+assert_valid { U:=union<open>{N0 : int, N1 : string, V : void}}
+assert_valid { U:=union<closed>{N : int, S : string, V : void}}
+assert_semantic_error(3604) { U:=union<open><closed>{N : int, S : string, V : void}}
 assert_valid { U:=union{N:int}; UM: [U]int = map{}}
 assert_semantic_error(3628, 3628) {u:=union{ A : void, A : int, A : string}}
 assert_semantic_error(3628, 3628) {u:=union{ V : void, V : void, V : void}}
@@ -1603,4 +1604,37 @@ assert:
         case (tvu.X(())):
             tvu.X( T : tuple() ) => return true
     Main() = true
+
+# A case over an <open> union without a default clause might fail (open unions can grow).
+assert_semantic_error(3512):
+    u := union<open>{ A : int, B : int }
+    Foo(U : u):void=
+        case(U):
+            u.A(X : int) =>
+            u.B(X : int) =>
+
+# A case over an <open> union with a default clause is ok.
+assert_valid:
+    u := union<open>{ A : int, B : int }
+    Foo(U : u):void=
+        case(U):
+            u.A(X : int) =>
+            u.B(X : int) =>
+            _ =>
+
+# A case over a <closed> (default) union covering all variants is exhaustive.
+assert_valid:
+    u := union{ A : int, B : int }
+    Foo(U : u):void=
+        case(U):
+            u.A(X : int) =>
+            u.B(X : int) =>
+
+# A case over an <open> union in a <decides> context is ok without a default (the case may fail).
+assert_valid:
+    u := union<open>{ A : int, B : int }
+    Foo(U : u)<decides>:void=
+        case(U):
+            u.A(X : int) =>
+            u.B(X : int) =>
 }

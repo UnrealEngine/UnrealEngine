@@ -94,6 +94,18 @@ public:
     virtual bool CanBePredictsVarDataType() const override { return false; }
     virtual const CDefinition* Definition() const override { return this; }
 
+    bool IsOpen() const { return GetOpenness() == EUnionOpenness::Open; }
+    bool IsClosed() const { return GetOpenness() == EUnionOpenness::Closed; }
+
+    enum class EUnionOpenness
+    {
+        Closed,
+        Open,
+        Invalid,
+    };
+
+    UE_API EUnionOpenness GetOpenness() const;
+
 private:
     mutable bool bIsComparing = false;
     TArray<TSRef<CUnionVariant>> _Variants;

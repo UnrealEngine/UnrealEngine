@@ -1019,6 +1019,7 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         _openClass->AddAttributeClass(_attributeScopeEnum);
         _openClass->AddAttributeClass(_attributeScopeEnumMacro);
+        _openClass->AddAttributeClass(_attributeScopeUnion);
     }
     _closedClass = CreateAttributeClass(VerseModuleBuiltInPart, "closed", _attributeClass);
     {
@@ -1027,6 +1028,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _closedClass->AddAttributeClass(_attributeScopeEnumMacro);
         _closedClass->AddAttributeClass(_attributeScopeEffect);
         _closedClass->AddAttributeClass(_attributeScopeSpecifier);
+        _closedClass->AddAttributeClass(_attributeScopeUnion);
     }
 
     auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClass*

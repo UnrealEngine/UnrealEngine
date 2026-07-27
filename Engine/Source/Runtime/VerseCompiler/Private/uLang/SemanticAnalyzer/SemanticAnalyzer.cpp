@@ -2756,52 +2756,66 @@ public:
     //-------------------------------------------------------------------------------------------------
     void AnalyzeCompatConstraints(const CUnion& Union, const CUnion& CompatConstraintUnion)
     {
+        if (!CompatConstraintUnion.IsOpen() && Union.IsOpen())
+        {
+            AppendGlitch(
+                *Union.GetAstNode(),
+                EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                CUTF8String(
+                    "%s was already published as a <closed> union. Republishing it as an <open> union is not backward compatible.",
+                    Union.AsNameCString()));
+        }
+
         AnalyzeCompatConstraintScope(CompatConstraintUnion);
 
         bool bVariantSetChanged = false;
 
-        for (const TSRef<CUnionVariant>& UnionVariant : Union.GetDefinitionsOfKind<CUnionVariant>())
+        if (!Union.IsOpen())
         {
-            if (!CompatConstraintUnion.FindDefinitions(UnionVariant->GetName()).Num())
+            for (const TSRef<CUnionVariant>& UnionVariant : Union.GetDefinitionsOfKind<CUnionVariant>())
             {
-                AppendGlitch(
-                    *UnionVariant->GetAstNode(),
-                    EDiagnostic::ErrSemantic_CompatibilityRequirementType,
-                    "This union variant is not present in the published definition of the union. Adding union variants is not allowed as it can break exhaustive case expressions.");
-                bVariantSetChanged = true;
-            }
-        }
-
-        if (!bVariantSetChanged && Union.GetVariantCount() == CompatConstraintUnion.GetVariantCount())
-        {
-            TFilteredDefinitionRange<CUnionVariant> NewVariants = Union.GetDefinitionsOfKind<CUnionVariant>();
-            TFilteredDefinitionRange<CUnionVariant> OldVariants = CompatConstraintUnion.GetDefinitionsOfKind<CUnionVariant>();
-            TFilteredDefinitionRange<CUnionVariant>::Iterator NewVariantsIter = NewVariants.begin();
-            TFilteredDefinitionRange<CUnionVariant>::Iterator OldVariantsIter = OldVariants.begin();
-
-            for (; NewVariantsIter != NewVariants.end() && OldVariantsIter != OldVariants.end(); ++NewVariantsIter, ++OldVariantsIter)
-            {
-                const TSRef<CUnionVariant>& NewUnionVariant = *NewVariantsIter;
-                const TSRef<CUnionVariant>& OldUnionVariant = *OldVariantsIter;
-
-                if (!(NewUnionVariant->GetName() == OldUnionVariant->GetName()))
+                if (!CompatConstraintUnion.FindDefinitions(UnionVariant->GetName()).Num())
                 {
                     AppendGlitch(
-                        *NewUnionVariant->GetAstNode(),
-                        EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
-                        CUTF8String("Reordering union variant values of published union `%s` is not backwards compatible.", Union.AsNameCString()));
-                    break;
-                }
-
-                const CDataDefinition* NewPayload = NewUnionVariant->GetPayloadField().Get();
-                const CDataDefinition* OldPayload = OldUnionVariant->GetPayloadField().Get();
-                if (NewPayload && OldPayload
-                    && !IsCompatibleType(NewPayload->GetType(), OldPayload->GetType(), ETypeCompatibility::UnionVariant))
-                {
-                    AppendGlitch(
-                        *NewUnionVariant->GetAstNode(),
+                        *UnionVariant->GetAstNode(),
                         EDiagnostic::ErrSemantic_CompatibilityRequirementType,
-                        CUTF8String("The payload type of union variant `%s` is not equivalent to the published variant's payload type. Union variant payload types are invariant.", NewUnionVariant->AsNameCString()));
+                        "This union variant is not present in the published definition of the union. Adding union variants is not allowed as it can break exhaustive case expressions.");
+                    bVariantSetChanged = true;
+                }
+            }
+       
+
+            if (!bVariantSetChanged && Union.GetVariantCount() == CompatConstraintUnion.GetVariantCount())
+            {
+                TFilteredDefinitionRange<CUnionVariant> NewVariants = Union.GetDefinitionsOfKind<CUnionVariant>();
+                TFilteredDefinitionRange<CUnionVariant> OldVariants = CompatConstraintUnion.GetDefinitionsOfKind<CUnionVariant>();
+                TFilteredDefinitionRange<CUnionVariant>::Iterator NewVariantsIter = NewVariants.begin();
+                TFilteredDefinitionRange<CUnionVariant>::Iterator OldVariantsIter = OldVariants.begin();
+
+                for (; NewVariantsIter != NewVariants.end() && OldVariantsIter != OldVariants.end(); ++NewVariantsIter, ++OldVariantsIter)
+                {
+                    const TSRef<CUnionVariant>& NewUnionVariant = *NewVariantsIter;
+                    const TSRef<CUnionVariant>& OldUnionVariant = *OldVariantsIter;
+
+                    if (!(NewUnionVariant->GetName() == OldUnionVariant->GetName()))
+                    {
+                        AppendGlitch(
+                            *NewUnionVariant->GetAstNode(),
+                            EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
+                            CUTF8String("Reordering union variant values of published union `%s` is not backwards compatible.", Union.AsNameCString()));
+                        break;
+                    }
+
+                    const CDataDefinition* NewPayload = NewUnionVariant->GetPayloadField().Get();
+                    const CDataDefinition* OldPayload = OldUnionVariant->GetPayloadField().Get();
+                    if (NewPayload && OldPayload
+                        && !IsCompatibleType(NewPayload->GetType(), OldPayload->GetType(), ETypeCompatibility::UnionVariant))
+                    {
+                        AppendGlitch(
+                            *NewUnionVariant->GetAstNode(),
+                            EDiagnostic::ErrSemantic_CompatibilityRequirementType,
+                            CUTF8String("The payload type of union variant `%s` is not equivalent to the published variant's payload type. Union variant payload types are invariant.", NewUnionVariant->AsNameCString()));
+                    }
                 }
             }
         }
@@ -6456,6 +6470,15 @@ private:
                     {
                         AppendGlitch(*Union.GetAstNode(), EDiagnostic::ErrSemantic_Unimplemented,
                             "Native unions are not yet supported.");
+                    }
+
+                    RequireNonDuplicateAttributes(*Union.GetAstNode(), Union._EffectAttributable, GetProgram()->_openClass, "Union", Union.AsCode().AsCString());
+                    RequireNonDuplicateAttributes(*Union.GetAstNode(), Union._EffectAttributable, GetProgram()->_closedClass, "Union", Union.AsCode().AsCString());
+
+                    if (Union.GetOpenness() == CUnion::EUnionOpenness::Invalid)
+                    {
+                        AppendGlitch(*Union.GetAstNode(), EDiagnostic::ErrSemantic_AttributeNotAllowed,
+                            CUTF8String("Using both <open> and <closed> on union `%s` is not allowed.", Union.AsNameCString()));
                     }
                 });
 
@@ -16300,8 +16323,10 @@ private:
             }
 
             const CUnion* UnionValueType = ValueNormalType.AsNullable<CUnion>();
+            bool bUnionIsOpen = false;
             if (UnionValueType != nullptr)
             {
+                bUnionIsOpen = UnionValueType->IsOpen();
                 for (const TSRef<CUnionVariant>& Variant : UnionValueType->GetVariants())
                 {
                     RemainingVariants.Push(&*Variant);
@@ -16598,7 +16623,7 @@ private:
                         break;
                     }
                 }
-                else if (CaseNormalType.IsA<CUnion>() && !RemainingVariants.Num())
+                else if (CaseNormalType.IsA<CUnion>() && !RemainingVariants.Num() && !bUnionIsOpen)
                 {
                     FillDanglingElse(WrapPayloadWithBindingInits(Index, Move(PatternRange)));
 
@@ -16740,6 +16765,12 @@ private:
                             AppendGlitch(
                                 *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
                                 CUTF8String("Case might fail because its argument is an open enumeration type `%s`, and doesn't have a default clause (e.g. _ => {}).", EnumValueNormalType->AsNameCString()));
+                        }
+                        else if (bUnionIsOpen)
+                        {
+                            AppendGlitch(
+                                *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
+                                CUTF8String("Case might fail because its argument is an open union type `%s`, and doesn't have a default clause (e.g. _ => {}).", UnionValueType->AsNameCString()));
                         }
                         else
                         {

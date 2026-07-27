@@ -75,6 +75,19 @@ CExprUnionDefinition* CUnion::GetIrNode(bool bForce) const { return static_cast<
 
 SAccessLevel CUnion::GetDefaultDefinitionAccessLevel() const { return SAccessLevel::EKind::Public; }
 
+CUnion::EUnionOpenness CUnion::GetOpenness() const
+{
+    const bool bHasOpen = _EffectAttributable.HasAttributeClass(GetProgram()._openClass, GetProgram());
+
+    if (bHasOpen)
+    {
+        const bool bHasClosed = _EffectAttributable.HasAttributeClass(GetProgram()._closedClass, GetProgram());
+        return bHasClosed ? EUnionOpenness::Invalid : EUnionOpenness::Open;
+    }
+
+    return EUnionOpenness::Closed;
+}
+
 SmallDefinitionArray CUnion::FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const
 {
     return CLogicalScope::FindDefinitions(Name, Origin, Qualifier, nullptr, VisitSet);

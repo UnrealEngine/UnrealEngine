@@ -164,7 +164,7 @@ assert_semantic_error(3643, 3645):
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int, B:int } } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { A:int, C:int } } }
 
-# Reordering union variants is not ok (reorder check enforced for positional tag safety).
+# Reordering a <closed> (default) union's variants is not ok (the ordered definition is part of the published contract, like closed enums).
 assert_semantic_error(3648):
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int, B:int } } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { B:int, A:int } } }
@@ -173,6 +173,53 @@ assert_semantic_error(3648):
 assert_semantic_error(3645):
     vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union { A:int } } }
     vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union { A:string } } }
+
+# Republishing a <closed> (default) union as <open> is not backward compatible.
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union       { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int } } }
+
+assert_semantic_error(3645):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<closed> { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open>   { A:int } } }
+
+# Moving to <closed>, or staying at the same openness, is allowed.
+assert_valid:
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union         { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<closed> { A:int } } }
+
+assert_valid:
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int } } }
+
+assert_valid:
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<open>   { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<closed> { A:int } } }
+
+# Adding a variant to an <open> union is ok (open unions may grow).
+assert_valid:
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int, B:int } } }
+
+# Reordering an <open> union's variants is ok (only <closed> unions enforce ordering, like open enums).
+assert_valid:
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int, B:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open> { B:int, A:int } } }
+
+# Changing a variant's payload type on an <open> union is ok.
+assert_valid:
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:string } } }
+
+# Removing a variant is never ok, even for an <open> union (caught by the generic removed-definition check).
+assert_semantic_error(3643):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int, B:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int } } }
+
+# Renaming a variant on an <open> union removes the old (error) but adding the new is allowed, so only removal errors.
+assert_semantic_error(3643):
+    vpackage(P0,/Verse.org/VerseTests/Module,?Role:=GeneralCompatConstraint,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int, B:int } } }
+    vpackage(P1,/Verse.org/VerseTests/Module,?Role:=Source                 ,?Scope:=InternalUser) { snippet { u<public> := union<open> { A:int, C:int } } }
 
 }
 
