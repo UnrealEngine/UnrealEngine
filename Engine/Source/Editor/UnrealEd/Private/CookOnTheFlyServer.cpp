@@ -11575,6 +11575,12 @@ const UCookOnTheFlyServer::FCookByTheBookStartupOptions& UCookOnTheFlyServer::Bl
 					{
 						FCommandLine::Append(TEXT(" -CookIncremental"));
 					}
+					else if (Token.StartsWith(TEXTVIEW("-GameFeaturesetName")))
+					{
+						FString TokenValue = " ";
+						TokenValue.Append(Token);
+						FCommandLine::Append(*TokenValue);
+					}
 					else if (Token.StartsWith(TEXTVIEW("-PostContentOptionsFile")))
 					{
 						FString TokenValue = " ";

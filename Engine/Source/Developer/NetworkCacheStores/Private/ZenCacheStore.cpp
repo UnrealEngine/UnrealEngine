@@ -285,6 +285,7 @@ private:
 	bool bIsUsable = false;
 	bool bIsLocalConnection = false;
 	bool bTryEvaluatePerformance = false;
+	bool bNamespacedRpcEndpoint = false;
 	std::atomic<bool> bDeactivatedForPerformance = false;
 	int32 MaxBatchPutKB = 1024;
 	int32 CacheRecordBatchSize = 8;
@@ -466,7 +467,11 @@ public:
 				{
 					ECachePolicy BatchDefaultPolicy = Batch[0].Request.Policy.GetRecordPolicy();
 					BatchWriter << ANSITEXTVIEW("DefaultPolicy") << *WriteToString<128>(BatchDefaultPolicy);
-					BatchWriter.AddString(ANSITEXTVIEW("Namespace"), CacheStore.Namespace);
+
+					if (!CacheStore.bNamespacedRpcEndpoint)
+					{
+						BatchWriter.AddString(ANSITEXTVIEW("Namespace"), CacheStore.Namespace);
+					}
 
 					BatchWriter.BeginArray(ANSITEXTVIEW("Requests"));
 					for (const TRequestWithStats<FCachePutRequest>& RequestWithStats : Batch)
@@ -1958,7 +1963,8 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	LastPerformanceEvaluationTicks.store(FDateTime::UtcNow().GetTicks(), std::memory_order_relaxed);
 	LastStorageSizeUpdateTicks.store(FDateTime::UtcNow().GetTicks(), std::memory_order_relaxed);
 	Namespace = Params.Namespace.ToLower();
-	if (Params.bNamespacedRpcEndpoint)
+	bNamespacedRpcEndpoint = Params.bNamespacedRpcEndpoint;
+	if (bNamespacedRpcEndpoint)
 	{
 		RpcUri = WriteToAnsiString<64>(ANSITEXTVIEW("/z$/"), Namespace, ANSITEXTVIEW("/$rpc"));
 	}
