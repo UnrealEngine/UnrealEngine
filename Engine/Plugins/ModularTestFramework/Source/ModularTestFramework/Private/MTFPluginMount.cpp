@@ -292,7 +292,6 @@ namespace UE::MTF
 		// Lower-priority resolvers handle inputs not claimed by higher-priority ones.
 		const FString LogPrefix(InLogContextPrefix);
 		UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
-			NSLOCTEXT("ModularTestFramework", "MountTestCompanions.Title", "Resolving Test Plugins"),
 			CompanionNames,
 			[](IModularTestResolver* R, TConstArrayView<FModularTestUnresolvedPluginRef> Inputs, TFunction<void(TArray<FModularTestResolvedPluginResult>)> Callback)
 			{
