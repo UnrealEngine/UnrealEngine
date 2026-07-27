@@ -46,6 +46,8 @@
 #include "Misc/AsciiSet.h"
 #include "AutoRTFM.h"
 
+#include <type_traits>
+
 #if WITH_TESTS
 #include "Tests/TestHarnessAdapter.h"
 #endif
@@ -2938,27 +2940,33 @@ struct FNameAnsiStringView
 {
 	using CharType = ANSICHAR;
 
-	const ANSICHAR* Str;
-	int32 Len;
+	const ANSICHAR* Str     = nullptr;
+	int32           Len     = 0;
+	int32           Padding = 0; // this is unused but exists to eliminate padding, due to some MSVC codegen issue
 };
 
 struct FNameUtf8StringViewWithWidth
 {
 	using CharType = UTF8CHAR;
 
-	const UTF8CHAR* Str;
-	int32 Len;
-	bool bIsWide;
+	const UTF8CHAR* Str     = nullptr;
+	int32           Len     = 0;
+	int32           bIsWide = 0; // this is conceptually a bool but is made 32-bit to eliminate padding, due to some MSVC codegen issue
 };
 
 struct FWideStringViewWithWidth
 {
 	using CharType = WIDECHAR;
 
-	const WIDECHAR* Str;
-	int32 Len;
-	bool bIsWide;
+	const WIDECHAR* Str     = nullptr;
+	int32           Len     = 0;
+	int32           bIsWide = 0; // this is conceptually a bool but is made 32-bit to eliminate padding, due to some MSVC codegen issue
 };
+
+// Ensure the above types have no padding
+static_assert(std::has_unique_object_representations_v<FNameAnsiStringView>);
+static_assert(std::has_unique_object_representations_v<FNameUtf8StringViewWithWidth>);
+static_assert(std::has_unique_object_representations_v<FWideStringViewWithWidth>);
 
 static FNameAnsiStringView MakeUnconvertedView(const ANSICHAR* Str, int32 Len)
 {
@@ -2982,7 +2990,7 @@ static bool IsWide(const CharType* Str, const int32 Len)
 }
 
 template <typename CharType>
-static int32 GetLengthAndWidth(const CharType* Str, bool& bOutIsWide)
+static int32 GetLengthAndWidth(const CharType* Str, int32& bOutIsWide)
 {
 	uint32 UserCharBits = 0;
 	const CharType* It = Str;
@@ -2995,7 +3003,7 @@ static int32 GetLengthAndWidth(const CharType* Str, bool& bOutIsWide)
 		}
 	}
 
-	bOutIsWide = UserCharBits & 0xffffff80u;
+	bOutIsWide = !!(UserCharBits & 0xffffff80u);
 
 	return UE_PTRDIFF_TO_INT32(It - Str);
 }
