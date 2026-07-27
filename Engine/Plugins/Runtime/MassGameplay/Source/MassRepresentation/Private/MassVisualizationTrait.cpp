@@ -10,6 +10,7 @@
 #include "MassLODFragments.h"
 #include "MassActorSubsystem.h"
 #include "MassEntityUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassVisualizationLODProcessor.h"
 #include "MassRepresentationProcessor.h"
 #if WITH_EDITOR

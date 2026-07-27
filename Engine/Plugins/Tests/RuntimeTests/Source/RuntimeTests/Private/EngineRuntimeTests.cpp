@@ -22,6 +22,7 @@
 #include "Tasks/Task.h"
 #include "MassEntityManager.h"
 #include "MassEntityUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassProcessingTypes.h"
 #include "MassExecutor.h"
 #include "MassExecutionContext.h"

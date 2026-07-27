@@ -14,6 +14,7 @@
 #include "MassSimulationSubsystem.h"
 #include "MassProcessor.h"
 #include "MassEntityUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassProcessingContext.h"
 #include "MassObserverNotificationTypes.h"
 

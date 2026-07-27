@@ -5,6 +5,7 @@
 #include "MassCommonFragments.h"
 #include "MassLODFragments.h"
 #include "MassEntityUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassLODCollectorProcessor.h"
 #include "MassLODDistanceCollectorProcessor.h"
 

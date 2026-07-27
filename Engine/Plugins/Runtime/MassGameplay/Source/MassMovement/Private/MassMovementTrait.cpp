@@ -6,6 +6,7 @@
 #include "MassMovementTypes.h"
 #include "Engine/World.h"
 #include "MassEntityUtils.h"
+#include "MassEntityWorldUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassMovementTrait)
 
