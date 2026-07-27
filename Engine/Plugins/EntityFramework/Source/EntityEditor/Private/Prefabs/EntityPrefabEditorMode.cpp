@@ -569,18 +569,6 @@ void UEntityPrefabEditorMode::PushPrefabScope()
 	{
 		Scope.EditingScopeVersePath = Prefab->GeneratedClass->GetVersePath().ToString();
 	}
-	// Set the archetype of the prefab we are editing as the root editing row for this scope.
-	if (verse::entity* Archetype = GetCurrentArchetype())
-	{
-		if (ICompatibilityProvider* Compatibility = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
-		{
-			const RowHandle RootRow = Compatibility->FindRowWithCompatibleObject(Archetype);
-			if (Storage->IsRowAvailable(RootRow))
-			{
-				Scope.EditingScopeRootRow = RootRow;
-			}
-		}
-	}
 	Storage->SetScopeData<FEscalatedEditingVerseScope>(NewRow, MoveTemp(Scope));
 
 	PrefabScopeStack.Add(NewRow);

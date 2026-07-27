@@ -2202,6 +2202,8 @@ void SLevelEditor::HandleEditorMapChange( uint32 MapChangeFlags )
 					// enclosing module instead.
 					FString PathString = FPaths::GetPath(EditorWorld->GetVersePath().ToString());
 					Scope.EditingScopeVersePath = MoveTemp(PathString);
+					
+					Storage->SetScopeData<FTypedElementWorldColumn>(LevelEditorScopeRow, FTypedElementWorldColumn{.World = EditorWorld});
 				}
 				Storage->SetScopeData<FEditingVerseScope>(LevelEditorRootScopeRow, MoveTemp(Scope));
 			}

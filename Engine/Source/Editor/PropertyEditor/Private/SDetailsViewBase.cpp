@@ -135,7 +135,6 @@ void SDetailsViewBase::OnGetChildrenForDetailTree(TSharedRef<FDetailTreeNode> In
 
 TSharedRef<ITableRow> SDetailsViewBase::OnGenerateRowForDetailTree(TSharedRef<FDetailTreeNode> InTreeNode, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	UE::Editor::DataStorage::Scope::FPushScopeGuard PushScope(ScopeRow);
 	return InTreeNode->GenerateWidgetForTableView(OwnerTable, DetailsViewArgs.bAllowFavoriteSystem);
 }
 

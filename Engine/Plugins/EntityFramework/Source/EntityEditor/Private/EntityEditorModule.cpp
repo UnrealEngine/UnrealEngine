@@ -17,17 +17,14 @@
 #include "DetailCustomizations.h"
 #include "ComponentVisualizers/EntityComponentVisualizer.h"
 #include "DataStorage/Features.h"
-#include "DataStorage/Scope/EditorDataScopeColumns.h"
 #include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
-#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
 #include "Engine/BlueprintGeneratedClass.h"
-#include "HAL/IConsoleManager.h"
 #include "Entity.h"
 #include "EntityAdvancedRenamerProvider.h"
 #include "EntityComponentCustomization.h"
@@ -552,22 +549,9 @@ void FEntityEditorModule::StartupModule()
 	KismetCompilerModule.OverrideBPTypeForClass(verse::simulation_entity::StaticClass(), UEntityPrefab::StaticClass());
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-
-	// The verse::entity reference customization is the legacy fallback for the TEDS UI based everything picker, 
-	// so register it only when the TEDS UI property override (TEDS.UI.PropertyEditorOverride) is disabled, 
-	// and keep that in sync if the cvar is toggled at runtime.
-	if (IConsoleVariable* TedsUiOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.PropertyEditorOverride")))
-	{
-		SetEntityReferenceCustomizationsEnabled(!TedsUiOverrideCVar->GetBool());
-		TedsUiOverrideChangedHandle = TedsUiOverrideCVar->OnChangedDelegate().Add(
-			FConsoleVariableDelegate::CreateRaw(this, &FEntityEditorModule::OnTedsUiOverrideChanged));
-	}
-	else
-	{
-		SetEntityReferenceCustomizationsEnabled(true);
-	}
-
-	PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity_origin::StaticClass()->GetFName(),
+	PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity::StaticClass()->GetFName(), 
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityReferenceCustomization::MakeInstance));
+	PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity_origin::StaticClass()->GetFName(), 
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityOriginCustomization::MakeInstance));
 	PropertyModule.RegisterCustomPropertyTypeLayout(FOptionalProperty::StaticClass()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FOptionalEntityCustomization::MakeInstance),
@@ -1086,17 +1070,7 @@ void FEntityEditorModule::PlugIntoTypedElementSelection()
 		TUniquePtr<FEntityElementLevelEditorCommonActionsCustomization> EntityCustomization = MakeUnique<FEntityElementLevelEditorCommonActionsCustomization>();
 		EntityCustomization->SetToolkitHost(LevelEditor.Get());
 		LevelEditor->GetCommonActions()->RegisterInterfaceCustomizationByTypeName(UE::EntityTypedElementSupport::NAME_Entity, MoveTemp(EntityCustomization));
-
-		// A map is usually already open by the time the level editor is created, and no OnMapChanged fires for it.
-		// Populate the scope root for the current editor world manually here.
-		if (GEditor)
-		{
-			RefreshLevelEditorScopeRoot(GEditor->GetEditorWorldContext().World());
-		}
 	});
-
-	// Keep the level editor scope root pointing at the current level's level_entity as maps change.
-	LevelEditorMapChangedHandle = LevelEditorModule.OnMapChanged().AddRaw(this, &FEntityEditorModule::OnLevelEditorMapChanged);
 }
 
 void FEntityEditorModule::PlugIntoPropertyMatrix()
@@ -1196,15 +1170,6 @@ void FEntityEditorModule::ShutdownModule()
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 
-	if (TedsUiOverrideChangedHandle.IsValid())
-	{
-		if (IConsoleVariable* TedsUiOverrideCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("TEDS.UI.PropertyEditorOverride")))
-		{
-			TedsUiOverrideCVar->OnChangedDelegate().Remove(TedsUiOverrideChangedHandle);
-		}
-		TedsUiOverrideChangedHandle.Reset();
-	}
-
 	if (FModuleManager::Get().IsModuleLoaded(TEXT("PropertyEditor")))
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
@@ -1231,12 +1196,11 @@ void FEntityEditorModule::ShutdownModule()
 		FEntityTypeRegistry::Get().SubscribeToVerseClassList(VerseClassList).Remove(EntityListUpdatedHandle);
 	}
 
-	if (LevelEditorCreatedHandle.IsValid() || LevelEditorMapChangedHandle.IsValid())
+	if (LevelEditorCreatedHandle.IsValid())
 	{
 		if (FLevelEditorModule* LevelEditorModule = static_cast<FLevelEditorModule*>(FModuleManager::Get().GetModule(LevelEditorModuleName)))
 		{
 			LevelEditorModule->OnLevelEditorCreated().Remove(LevelEditorCreatedHandle);
-			LevelEditorModule->OnMapChanged().Remove(LevelEditorMapChangedHandle);
 		}
 	}
 
@@ -1254,123 +1218,6 @@ void FEntityEditorModule::ShutdownModule()
 
 	EntityContextMenu->UnregisterContextMenu();
 	EntityContextMenu.Reset();
-}
-
-void FEntityEditorModule::SetEntityReferenceCustomizationsEnabled(bool bEnabled)
-{
-	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	if (bEnabled)
-	{
-		PropertyModule.RegisterCustomPropertyTypeLayout(verse::entity::StaticClass()->GetFName(),
-			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FEntityReferenceCustomization::MakeInstance));
-	}
-	else
-	{
-		PropertyModule.UnregisterCustomPropertyTypeLayout(verse::entity::StaticClass()->GetFName());
-	}
-}
-
-void FEntityEditorModule::OnTedsUiOverrideChanged(IConsoleVariable* CVar)
-{
-	// Register the legacy customizations only when the TEDS UI property override is disabled.
-	SetEntityReferenceCustomizationsEnabled(CVar == nullptr || !CVar->GetBool());
-}
-
-void FEntityEditorModule::SetLevelEditorScopeRoot(UE::Editor::DataStorage::RowHandle RootEntityRow)
-{
-	using namespace UE::Editor::DataStorage;
-	using namespace EntityEditorModuleLocals;
-
-	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (!Storage)
-	{
-		return;
-	}
-
-	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(LevelEditorModuleName);
-	if (!LevelEditorModule)
-	{
-		return;
-	}
-
-	TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
-	if (!LevelEditor.IsValid())
-	{
-		return;
-	}
-
-	// GetEditingScopeRow() returns the child scope row; its parent is the level editor root scope row that
-	// carries FEditingVerseScope (mirrors EntityPrefabEditorMode's anchor/parent resolution).
-	const RowHandle ChildScopeRow = LevelEditor->GetEditingScopeRow();
-	if (!Storage->IsRowAvailable(ChildScopeRow))
-	{
-		return;
-	}
-	const RowHandle RootScopeRow = Storage->GetParentScope(ChildScopeRow);
-	if (!Storage->IsRowAvailable(RootScopeRow))
-	{
-		return;
-	}
-
-	// Preserve the EditingScopeVersePath SLevelEditor publishes on this same row; only set the root entity.
-	// GetScopeData on RootScopeRow returns this row's own value (its scope parent carries no FEditingVerseScope),
-	// so the read-modify-write reads the level editor's value rather than an ancestor's.
-	FEditingVerseScope Scope;
-	if (const FEditingVerseScope* Existing = Storage->GetScopeData<FEditingVerseScope>(RootScopeRow))
-	{
-		Scope = *Existing;
-	}
-	Scope.EditingScopeRootRow = RootEntityRow;
-	Storage->SetScopeData<FEditingVerseScope>(RootScopeRow, MoveTemp(Scope));
-}
-
-void FEntityEditorModule::RefreshLevelEditorScopeRoot(UWorld* World)
-{
-	using namespace UE::Editor::DataStorage;
-
-	if (!World || !World->PersistentLevel)
-	{
-		return;
-	}
-
-	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (Compatibility == nullptr || Storage == nullptr)
-	{
-		return;
-	}
-
-	ALevelEntity* LevelEntityActor = ALevelEntity::GetLevelEntityActor(World->PersistentLevel);
-	if (!LevelEntityActor)
-	{
-		return;
-	}
-
-	verse::entity* LevelEntity = LevelEntityActor->GetLevelEntity();
-	const RowHandle LevelEntityRow = Compatibility->FindRowWithCompatibleObject(LevelEntity);
-	SetLevelEditorScopeRoot(LevelEntityRow);
-}
-
-void FEntityEditorModule::ClearLevelEditorScopeRoot()
-{
-	// Write an invalid root so no dangling torn-down entity lingers between maps
-	SetLevelEditorScopeRoot(UE::Editor::DataStorage::InvalidRowHandle);
-}
-
-void FEntityEditorModule::OnLevelEditorMapChanged(UWorld* World, EMapChangeType ChangeType)
-{
-	switch (ChangeType)
-	{
-	case EMapChangeType::LoadMap:
-	case EMapChangeType::NewMap:
-		RefreshLevelEditorScopeRoot(World);
-		break;
-	case EMapChangeType::TearDownWorld:
-		ClearLevelEditorScopeRoot();
-		break;
-	default:
-		break;
-	}
 }
 
 FEntityEditorModule::~FEntityEditorModule() = default;

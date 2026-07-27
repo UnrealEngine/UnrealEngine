@@ -270,8 +270,7 @@ namespace UE::SceneGraphEditorUtil
 	UE_INTERNAL bool CanConstructClassFromScope(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle ScopeVersePathRow,
-		const UClass* ClassToConstruct,
-		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+		const UClass* ClassToConstruct);
 
 	/**
 	 * Returns true if the field that ValueRow is the value of can be read from the scope identified by ScopeVersePathRow
@@ -306,17 +305,6 @@ namespace UE::SceneGraphEditorUtil
 	 * per-row scope (FEscalatedEditingVerseScope); when no escalated scope is published it falls back to the surrounding scope.
 	 */
 	UE_INTERNAL FString ResolveEditingScopeVersePath(
-		UE::Editor::DataStorage::ICoreProvider& Storage,
-		UE::Editor::DataStorage::RowHandle EditingScopeRow,
-		UE::Editor::DataStorage::RowHandle EscalationRow = UE::Editor::DataStorage::InvalidRowHandle);
-
-	/**
-	 * Resolves the editing scope's root entity row (FEditingVerseScope::EditingScopeRootRow). Pass EscalationRow to
-	 * prefer the escalated per-row scope (FEscalatedEditingVerseScope::EditingScopeRootRow) when that row is being
-	 * edited in place (has FEditInPlaceTag); otherwise falls back to the surrounding scope. Returns InvalidRowHandle
-	 * when no scope root is published.
-	 */
-	UE_INTERNAL UE::Editor::DataStorage::RowHandle ResolveEditingScopeRootRow(
 		UE::Editor::DataStorage::ICoreProvider& Storage,
 		UE::Editor::DataStorage::RowHandle EditingScopeRow,
 		UE::Editor::DataStorage::RowHandle EscalationRow = UE::Editor::DataStorage::InvalidRowHandle);

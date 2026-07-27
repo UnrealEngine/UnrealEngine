@@ -2402,24 +2402,16 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 	// Populate the editing verse scope on the scope row
 	if (DataStorage && DataStorage->IsRowAvailable(PrefabEditorScopeRow))
 	{
-		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::Scope;
-
-		// Publish the editing scope path and the prefab root entity row together on FEditingVerseScope
-		FEditingVerseScope Scope;
-		if (const UEntityPrefab* EntityPrefab = Cast<UEntityPrefab>(GetEditingObject()); EntityPrefab && EntityPrefab->GeneratedClass)
+		UEntityPrefab* EntityPrefab = Cast<UEntityPrefab>(GetEditingObject());
+		if (EntityPrefab && EntityPrefab->GeneratedClass)
 		{
+			FEditingVerseScope Scope;
 			Scope.EditingScopeVersePath = EntityPrefab->GeneratedClass->GetVersePath().ToString();
+			DataStorage->SetScopeData<FEditingVerseScope>(PrefabEditorScopeRow, MoveTemp(Scope));
 		}
-		if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
-		{
-			const RowHandle RootEntityRow = Compatibility->FindRowWithCompatibleObject(RootEntity);
-			if (DataStorage->IsRowAvailable(RootEntityRow))
-			{
-				Scope.EditingScopeRootRow = RootEntityRow;
-			}
-		}
-		DataStorage->SetScopeData<FEditingVerseScope>(PrefabEditorScopeRow, MoveTemp(Scope));
+		
+		DataStorage->SetScopeData<FTypedElementWorldColumn>(PrefabEditorScopeRow, FTypedElementWorldColumn{.World = GetWorld()});
 	}
 
 	if(UE::Editor::DataStorage::AreEditorDataStorageFeaturesEnabled())

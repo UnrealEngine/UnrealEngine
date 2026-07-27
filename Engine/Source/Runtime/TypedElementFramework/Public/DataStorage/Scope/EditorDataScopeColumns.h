@@ -28,10 +28,6 @@ struct FEditingVerseScope : public FEditorDataStorageColumn
 
 	UPROPERTY()
 	FString EditingScopeVersePath;
-
-	/** The root entity row whose editor-object hierarchy scopes this context (e.g. the level's level_entity). */
-	UPROPERTY()
-	FTedsRowHandle EditingScopeRootRow;
 };
 
 /**
@@ -46,10 +42,6 @@ struct FEscalatedEditingVerseScope : public FEditorDataStorageColumn
 
 	UPROPERTY()
 	FString EditingScopeVersePath;
-
-	/** The root entity row of the prefab currently being edited in place. */
-	UPROPERTY()
-	FTedsRowHandle EditingScopeRootRow;
 };
 
 /**
