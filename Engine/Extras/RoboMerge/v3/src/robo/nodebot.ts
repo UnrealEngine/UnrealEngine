@@ -24,7 +24,7 @@ import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { changelistFilters, computeTargets, descriptionParsers, ignoreUnknownTargetsFor, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changelistFilters, computeTargets, descriptionParsers, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { GraphAPI } from './graph';
 
 /**********************************
@@ -1439,8 +1439,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			approver = resolved
 		}
 
-		// Authorization denial is the only 403 case; everything above is a bad request.
-		if (!await this.isApprover(approver, edgeProperties.approval, targetBranch, userTags)) {
+		// Authorization denial is the only 403 case; everything above is a bad request. Only a
+		// definite 'member' may commit; 'nonmember' and 'unknown' both fail here (the UI surfaces
+		// distinguish them via getApprovalInfo, but the commit action itself needs a yes).
+		if (await this.isApprover(approver, edgeProperties.approval, targetBranch, userTags) !== 'member') {
 			return { success: false, message: `${approver} is not authorized to approve merges to ${targetBranch.name}`, code: 'forbidden' }
 		}
 
@@ -1464,7 +1466,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	// Read-only companion to approveAndSubmit for the approve page: is `who` allowed to
 	// approve merges to this edge, and a human description of who may. Returns null if the
 	// edge has no approval gate. Does not require a current blockage (page is informational).
-	async getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ authorized: boolean, description: string } | null> {
+	async getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ membership: Membership, description: string } | null> {
 		const targetBranch = this._getBranch(targetBranchName)
 		if (!targetBranch) {
 			return null
@@ -1484,7 +1486,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				approver = resolved
 			}
 		}
-		const authorized = await this.isApprover(approver, approval, targetBranch, userTags)
+		// The approver decision is the single source of truth. 'unknown' (the filter couldn't
+		// decide - e.g. tags needed but not supplied on the Slack path) surfaces as indeterminate
+		// so the caller can send the user to the web page instead of saying "not authorized".
+		const decision = await this.isApprover(approver, approval, targetBranch, userTags)
 
 		// No approverFilter => the edge has not opted in; nobody is authorized and there is
 		// nobody to name. With a filter, describe who it authorizes for the approve page.
@@ -1501,25 +1506,26 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			catch { /* keep the default description */ }
 		}
 
-		return { authorized, description }
+		return { membership: decision, description }
 	}
 
-	// Authorized to approve only if a configured approverFilter authorizes the user. With no
-	// approverFilter the edge has not opted in to Approve & Submit, so nobody is authorized
-	// (existing approval gates get the option only once they add an approverFilter). Calls the
-	// filter's edge-independent isMember directly; tag-based filters read the user's RoboMerge
-	// tags from the warm session cache. Fails closed (denies) on any error.
-	private async isApprover(who: string, approval: ApprovalOptions, targetBranch: Branch, userTags?: string[]): Promise<boolean> {
+	// Tri-state authorization for an approver. 'member' = authorized; 'nonmember' = definitely
+	// not; 'unknown' = couldn't decide (e.g. a tag filter with no tags supplied - the Slack path
+	// has no session). With no approverFilter the edge has not opted in to Approve & Submit, so
+	// nobody is authorized. Calls the filter's edge-independent isMember directly. userTags is
+	// the caller's RoboMerge tags threaded from the web request (undefined = none supplied, which
+	// is distinct from an empty set). Fails closed (nonmember) on any error.
+	private async isApprover(who: string, approval: ApprovalOptions, targetBranch: Branch, userTags?: string[]): Promise<Membership> {
 		const approverFilter = approval.approverFilter
 		if (!approverFilter) {
-			return false
+			return 'nonmember'
 		}
 
 		// Constrain the filter name to a safe module name before the dynamic import
 		// (config is trusted, but this keeps a stray value from probing arbitrary paths).
 		if (!/^[a-z0-9_]+$/i.test(approverFilter.name)) {
 			this.nodeBotLogger.warn(`Invalid approver filter name '${approverFilter.name}'; denying approval by ${who}`)
-			return false
+			return 'nonmember'
 		}
 
 		try {
@@ -1527,15 +1533,17 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const filter = changelistFilters.get(approverFilter.name)
 			if (!filter) {
 				this.nodeBotLogger.warn(`Approver filter '${approverFilter.name}' not found; denying approval by ${who}`)
-				return false
+				return 'nonmember'
 			}
 			const p4 = PerforceContext.getServerContext(this.nodeBotLogger, targetBranch.config.streamServer)
-			const tags = userTags && userTags.length ? new Set(userTags) : undefined
+			// Preserve "not supplied" (undefined) vs "supplied but empty" ([]) so a tag filter can
+			// tell "can't check" (Slack) apart from "web user with no matching tag".
+			const tags = userTags === undefined ? undefined : new Set(userTags)
 			return await filter.isMember(who, approverFilter.parameters, { p4, logger: this.nodeBotLogger, userTags: tags })
 		}
 		catch (err) {
 			this.nodeBotLogger.warn(`Approver filter '${approverFilter.name}' error; denying approval by ${who}: ${err}`)
-			return false
+			return 'nonmember'
 		}
 	}
 

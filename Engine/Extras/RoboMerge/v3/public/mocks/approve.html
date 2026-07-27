@@ -51,7 +51,7 @@
 			}
 			// Check approveinfo before approve ('/op/approve' is a substring of '/op/approveinfo').
 			if (url.includes('/op/approveinfo')) {
-				return reply(JSON.stringify({ authorized: !denied, description: 'user.one, user.two' }));
+				return reply(JSON.stringify({ membership: denied ? 'nonmember' : 'member', description: 'user.one, user.two' }));
 			}
 			if (url.includes('/op/approve')) {
 				// approve.js treats any 2xx as success.

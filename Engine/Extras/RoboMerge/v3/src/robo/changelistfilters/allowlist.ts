@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangelistFilter, FilterContext, changelistFilters } from '../targets'
+import { ChangelistFilter, FilterContext, Membership, changelistFilters } from '../targets'
 const ini = require('ini')
 
 // Authorized users come from an `allowlist=` key in a named section of an ini file stored in the depot.
@@ -11,13 +11,14 @@ export class AllowListFilter extends ChangelistFilter {
 		changelistFilters.set("allowlist", AllowListFilter)
 	}
 
-	static async isMember(user: string, parameters: string[], ctx: FilterContext): Promise<boolean> {
+	static async isMember(user: string, parameters: string[], ctx: FilterContext): Promise<Membership> {
 		const userLower = user.toLowerCase()
 		const configFile = await ctx.p4.print(parameters[0])
 		const config = ini.parse(configFile)
 		const section = config[parameters[1]]
-		return !!(section && section.allowlist &&
+		const found = !!(section && section.allowlist &&
 			section.allowlist.split(',').some((name: string) => name.trim().toLowerCase() === userLower))
+		return found ? 'member' : 'nonmember'
 	}
 
 	static notMemberMessage(user: string, parameters: string[]): string {

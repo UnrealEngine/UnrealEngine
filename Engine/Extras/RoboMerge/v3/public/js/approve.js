@@ -54,21 +54,23 @@ function approve() {
         // showing the button - so the user finds out here rather than after clicking.
         nodeAPIOp(branchData.bot, branchData.def.name, "/approveinfo?" + toQuery({ target: requestedTarget }),
             function(infoData) {
-                let info = { authorized: false, description: '' }
+                let info = { membership: 'nonmember', description: '' }
                 try { info = JSON.parse(infoData) } catch (e) { /* fall through with defaults */ }
                 renderApproveControls(branchData, edgeData, requestedBranchCl, requestedTarget, data.user, info)
             },
             function(errMsg) {
-                // Couldn't pre-check; let the server be the authority on submit.
+                // Couldn't pre-check; let the server be the authority on submit (treat as a member here).
                 displayWarningMessage(`Could not check approval permissions (${errMsg}). You may still try to approve.`, false)
-                renderApproveControls(branchData, edgeData, requestedBranchCl, requestedTarget, data.user, { authorized: true, description: '' })
+                renderApproveControls(branchData, edgeData, requestedBranchCl, requestedTarget, data.user, { membership: 'member', description: '' })
             }
         )
     })
 }
 
 function renderApproveControls(branchData, edgeData, cl, target, user, info) {
-    const authorized = !!info.authorized
+    // The web session always carries the user's tags, so the server returns a definite
+    // 'member'/'nonmember' here (never 'unknown').
+    const authorized = info.membership === 'member'
     const description = info.description || ''
 
     // Render the CL as the standard CL menu (Copy CL, Open in Swarm, Track Changes, ...).

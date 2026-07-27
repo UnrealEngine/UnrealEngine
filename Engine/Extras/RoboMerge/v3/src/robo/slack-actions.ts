@@ -357,11 +357,19 @@ async function _handleApproveConfirmSubmit(payload: SlackInteractivePayload, vie
 
 // Build the approve modal in one of its three states. private_metadata carries the op
 // params + channel/thread so the submit handler can act and post its ephemeral follow-up.
-function _approveModalView(kind: 'loading' | 'confirm' | 'denied', meta: any, description: string) {
+function _approveModalView(kind: 'loading' | 'confirm' | 'denied' | 'unverified', meta: any, description: string) {
 	const view: any = {
 		type: 'modal',
 		title: { type: 'plain_text', text: 'Approve & Submit' },
 		private_metadata: JSON.stringify(meta)
+	}
+	const webApprovalButton = () => {
+		if (!meta.host) return null
+		const url = `${meta.host}/op/approve?bot=${encodeURIComponent(meta.bot)}&branch=${encodeURIComponent(meta.branch)}` +
+			`&cl=${encodeURIComponent(String(meta.cl))}&target=${encodeURIComponent(meta.target)}`
+		return { type: 'actions', elements: [
+			{ type: 'button', text: { type: 'plain_text', text: 'Open approval page' }, url }
+		] }
 	}
 	if (kind === 'confirm') {
 		view.callback_id = 'approve_confirm_modal'
@@ -371,21 +379,26 @@ function _approveModalView(kind: 'loading' | 'confirm' | 'denied', meta: any, de
 			text: `*Approve CL ${meta.cl} and submit to ${meta.target}?*` } }]
 	}
 	else if (kind === 'denied') {
-		// No submit button - an unauthorized user cannot proceed from here.
+		// The user is genuinely not an approver (a definite decision), so no submit button and
+		// no web link - the web page would decide the same way.
 		view.callback_id = 'approve_denied_modal'
 		view.close = { type: 'plain_text', text: 'Close' }
 		const extra = description ? `\n\nAuthorized approvers: ${description}.` : ''
 		view.blocks = [{ type: 'section', text: { type: 'mrkdwn',
 			text: `:no_entry: You are not authorized to approve submission of CL ${meta.cl} to ${meta.target}.${extra}` } }]
-		// Slack has no session, so tag-based authorization may just be unresolved here. Offer a
-		// link to the web approval page, which signs the user in (warming the tag cache) and lets
-		// a genuine approver proceed there.
-		if (meta.host) {
-			const url = `${meta.host}/op/approve?bot=${encodeURIComponent(meta.bot)}&branch=${encodeURIComponent(meta.branch)}` +
-				`&cl=${encodeURIComponent(String(meta.cl))}&target=${encodeURIComponent(meta.target)}`
-			view.blocks.push({ type: 'actions', elements: [
-				{ type: 'button', text: { type: 'plain_text', text: 'Open approval page' }, url }
-			] })
+	}
+	else if (kind === 'unverified') {
+		// Approval depends on RoboMerge tags that Slack can't see (no session). This is NOT a
+		// denial - point the user at the web page, where they are signed in and can approve.
+		view.callback_id = 'approve_unverified_modal'
+		view.close = { type: 'plain_text', text: 'Close' }
+		view.blocks = [{ type: 'section', text: { type: 'mrkdwn',
+			text: `Your approval permissions can't be determined from Slack. If you are an approver` +
+				(description ? ` (${description})` : '') +
+				`, open the approval page to sign in and approve CL ${meta.cl} to ${meta.target}.` } }]
+		const btn = webApprovalButton()
+		if (btn) {
+			view.blocks.push(btn)
 		}
 	}
 	else { // loading
@@ -416,7 +429,7 @@ async function _openApproveFlow(triggerId: string, params: any, dispatchContext:
 
 	;(async () => {
 		let evaluated = false
-		let info: any = { authorized: false, description: '' }
+		let info: any = { membership: 'nonmember', description: '' }
 		try {
 			let whoEmail: string | undefined
 			try {
@@ -440,9 +453,13 @@ async function _openApproveFlow(triggerId: string, params: any, dispatchContext:
 			dispatchContext.logger.warn(`Approve pre-check failed for CL ${params.cl} -> ${params.target}: ${err}`)
 		}
 
-		// Only refuse when we definitively evaluated a denial; otherwise show confirm and
-		// let the submit-time check decide (never block a legitimate approver on a hiccup).
-		const kind = (evaluated && !info.authorized) ? 'denied' : 'confirm'
+		// 'unknown' (tags not resolvable on Slack) -> point to the web page (not a denial).
+		// 'nonmember' -> a definite "not an approver". 'member' or a hiccup (!evaluated) ->
+		// confirm and let the submit-time check decide (never block a legitimate approver).
+		const kind = !evaluated ? 'confirm'
+			: info.membership === 'unknown' ? 'unverified'
+			: info.membership === 'nonmember' ? 'denied'
+			: 'confirm'
 		if (viewId) {
 			await slack.updateModal(viewId, _approveModalView(kind, meta, info.description || ''))
 		}
