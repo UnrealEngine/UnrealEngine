@@ -42,5 +42,5 @@ struct FPropertyMetadataWriter
 
 namespace FPropertyMetadata
 {
-	CORE_API bool ShouldWriteMetadata(FArchive& Ar);
+	CORE_API bool ShouldWriteMetadata(class FArchive& Ar);
 }
