@@ -58,6 +58,20 @@
 #include "Selection.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/UnrealEditorSubsystem.h"
+#include "BlueprintEditor.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphNode.h"
+#include "Engine/Blueprint.h"
+#include "GraphEditor.h"
+#include "IDetailsView.h"
+#include "IMaterialEditor.h"
+#include "MaterialGraph/MaterialGraph.h"
+#include "Toolkits/AssetEditorToolkit.h"
+#include "Toolkits/IToolkitHost.h"
+#include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditor.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Widget.h"
 #include "Tools/Modes.h"
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
@@ -82,6 +96,26 @@ DEFINE_LOG_CATEGORY_STATIC(LogEditorToolset, Log, All);
 
 namespace
 {
+	// Recursively collects descendant widgets whose runtime type name matches TypeName.
+	void FindDescendantWidgetsOfType(
+		TArray<TSharedRef<SWidget>>& OutWidgets, const TSharedRef<SWidget>& Root, const FString& TypeName)
+	{
+		FChildren* Children = Root->GetChildren();
+		if (!Children)
+		{
+			return;
+		}
+		for (int32 Index = 0; Index < Children->Num(); ++Index)
+		{
+			TSharedRef<SWidget> Child = Children->GetChildAt(Index);
+			if (Child->GetTypeAsString() == TypeName)
+			{
+				OutWidgets.Add(Child);
+			}
+			FindDescendantWidgetsOfType(OutWidgets, Child, TypeName);
+		}
+	}
+
 	// Accept either object paths (/Game/Foo.Foo) or package paths (/Game/Foo). For the
 	// latter, synthesize the asset name from the package leaf so downstream APIs that
 	// require a complete object path can find the entry. Unparseable inputs (folder
@@ -466,6 +500,193 @@ TArray<AActor*> UEditorAppToolset::GetSelectedActors()
 		}
 	}
 	return Result;
+}
+
+FAssetEditorSelection UEditorAppToolset::GetAssetEditorSelection(UObject* Asset)
+{
+	FAssetEditorSelection Result;
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is null."));
+		return Result;
+	}
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return Result;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (!AssetEditorSubsystem)
+	{
+		return Result;
+	}
+
+	// Null when the asset is not open in an editor, so there is no editor selection to report.
+	IAssetEditorInstance* Editor = AssetEditorSubsystem->FindEditorForAsset(Asset, /*bFocusIfOpen=*/false);
+	if (!Editor)
+	{
+		return Result;
+	}
+
+	// Graph and widget selection per editor type. Blueprint, Widget, and Material editors derive from
+	// FAssetEditorToolkit, so these downcasts from IAssetEditorInstance are valid. Toolkit is set only
+	// in these branches; it stays null for editor instances that are not FAssetEditorToolkit (e.g.
+	// UAssetEditor-based editors), guarding the details-panel cast below.
+	FGraphPanelSelectionSet SelectedNodes;
+	FAssetEditorToolkit* Toolkit = nullptr;
+	if (Cast<UWidgetBlueprint>(Asset))
+	{
+		FWidgetBlueprintEditor* WidgetEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
+		Toolkit = WidgetEditor;
+		Result.FocusedGraph = WidgetEditor->GetFocusedGraph();
+		SelectedNodes = WidgetEditor->GetSelectedNodes();
+		for (const FWidgetReference& Ref : WidgetEditor->GetSelectedWidgets())
+		{
+			if (Ref.IsValid())
+			{
+				if (UWidget* Template = Ref.GetTemplate())
+				{
+					Result.SelectedObjects.Add(Template);
+				}
+			}
+		}
+	}
+	else if (Asset->IsA<UBlueprint>())
+	{
+		FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
+		Toolkit = BlueprintEditor;
+		Result.FocusedGraph = BlueprintEditor->GetFocusedGraph();
+		SelectedNodes = BlueprintEditor->GetSelectedNodes();
+	}
+	else if (UMaterial* Material = Cast<UMaterial>(Asset))
+	{
+		IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(Editor);
+		Toolkit = MaterialEditor;
+		Result.FocusedGraph = Material->MaterialGraph.Get();
+		SelectedNodes = MaterialEditor->GetSelectedNodes();
+	}
+	for (UObject* Node : SelectedNodes)
+	{
+		if (UEdGraphNode* GraphNode = Cast<UEdGraphNode>(Node))
+		{
+			Result.SelectedObjects.Add(GraphNode);
+		}
+	}
+
+	// Objects shown in the editor's details panels (captures selections the graph query misses, e.g.
+	// components picked in a Blueprint's components panel).
+	if (Toolkit)
+	{
+		TArray<TSharedRef<SWidget>> DetailsViewWidgets;
+		FindDescendantWidgetsOfType(DetailsViewWidgets, Toolkit->GetToolkitHost()->GetParentWidget(), TEXT("SDetailsView"));
+		for (const TSharedRef<SWidget>& DetailsWidget : DetailsViewWidgets)
+		{
+			TSharedRef<IDetailsView> DetailsView = StaticCastSharedRef<IDetailsView>(DetailsWidget);
+			for (const TWeakObjectPtr<UObject>& WeakObj : DetailsView->GetSelectedObjects())
+			{
+				if (UObject* Obj = WeakObj.Get())
+				{
+					Result.SelectedObjects.AddUnique(Obj);
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
+void UEditorAppToolset::SelectAssetEditorObjects(UObject* Asset, const TArray<UObject*>& Objects)
+{
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is null."));
+		return;
+	}
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (!AssetEditorSubsystem)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset editor subsystem not found."));
+		return;
+	}
+
+	IAssetEditorInstance* Editor = AssetEditorSubsystem->FindEditorForAsset(Asset, /*bFocusIfOpen=*/false);
+	if (!Editor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Asset is not open in an editor."));
+		return;
+	}
+
+	// Objects are validated and partitioned before anything is applied, so a bad object leaves the
+	// existing selection untouched rather than half-replaced. The downcasts from IAssetEditorInstance
+	// are valid because Blueprint and Widget editors derive from FAssetEditorToolkit (see
+	// GetAssetEditorSelection).
+	if (Cast<UWidgetBlueprint>(Asset))
+	{
+		FWidgetBlueprintEditor* WidgetEditor = static_cast<FWidgetBlueprintEditor*>(Editor);
+
+		TSet<FWidgetReference> WidgetRefs;
+		TArray<UEdGraphNode*> GraphNodes;
+		for (UObject* Object : Objects)
+		{
+			if (UWidget* Widget = Cast<UWidget>(Object))
+			{
+				WidgetRefs.Add(WidgetEditor->GetReferenceFromTemplate(Widget));
+			}
+			else if (UEdGraphNode* Node = Cast<UEdGraphNode>(Object))
+			{
+				GraphNodes.Add(Node);
+			}
+			else
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("Cannot select '%s' in a widget editor; expected a widget or graph node."),
+					Object ? *Object->GetName() : TEXT("null")));
+				return;
+			}
+		}
+		WidgetEditor->SelectWidgets(WidgetRefs, /*bAppendOrToggle=*/false);
+		WidgetEditor->ClearSelectionStateFor(FBlueprintEditor::SelectionState_Graph);
+		for (UEdGraphNode* Node : GraphNodes)
+		{
+			WidgetEditor->AddToSelection(Node);
+		}
+	}
+	else if (Asset->IsA<UBlueprint>())
+	{
+		FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(Editor);
+		for (UObject* Object : Objects)
+		{
+			if (!Object || !Object->IsA<UEdGraphNode>())
+			{
+				UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+					TEXT("Cannot select '%s' in a blueprint editor; expected a graph node."),
+					Object ? *Object->GetName() : TEXT("null")));
+				return;
+			}
+		}
+		BlueprintEditor->ClearSelectionStateFor(FBlueprintEditor::SelectionState_Graph);
+		for (UObject* Object : Objects)
+		{
+			BlueprintEditor->AddToSelection(CastChecked<UEdGraphNode>(Object));
+		}
+	}
+	else if (Cast<UMaterial>(Asset))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Setting selection is not supported for material editors."));
+	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("Setting selection is not supported for this asset editor."));
+	}
 }
 
 TArray<FString> UEditorAppToolset::GetSelectedOutlinerFolders()

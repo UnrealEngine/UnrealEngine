@@ -38,8 +38,7 @@ void FAssistantDockContextSpec::Define()
 		const FAIAssistantDockContext Context = UAIAssistantToolset::GetDockedContextForWindow(Window);
 
 		TestNull(TEXT("Asset"), Context.Asset.Get());
-		TestNull(TEXT("Graph"), Context.Graph.Get());
-		TestEqual(TEXT("No selection"), Context.SelectedObjects.Num(), 0);
+		TestTrue(TEXT("No toolkit name"), Context.ToolkitName.IsEmpty());
 
 		FSlateApplication::Get().RequestDestroyWindow(Window);
 	});
@@ -70,7 +69,7 @@ void FAssistantDockContextSpec::Define()
 
 		UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
 		TestEqual(TEXT("Asset is the editor world"), Context.Asset.Get(), static_cast<UObject*>(EditorWorld));
-		TestNull(TEXT("No graph"), Context.Graph.Get());
+		TestEqual(TEXT("Toolkit name is the level editor"), Context.ToolkitName, FString(TEXT("Level Editor")));
 	});
 
 	// Integration: open a real asset editor, resolve its window, and confirm the edited asset is the
@@ -106,6 +105,7 @@ void FAssistantDockContextSpec::Define()
 				{
 					const FAIAssistantDockContext Context = UAIAssistantToolset::GetDockedContextForWindow(AssetWindow.ToSharedRef());
 					TestEqual(TEXT("Asset matches the opened editor"), Context.Asset.Get(), Asset);
+					TestFalse(TEXT("Toolkit name is set"), Context.ToolkitName.IsEmpty());
 					bResolvedWindow = true;
 				}
 			}

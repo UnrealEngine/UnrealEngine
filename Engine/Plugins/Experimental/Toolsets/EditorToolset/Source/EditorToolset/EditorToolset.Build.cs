@@ -31,10 +31,12 @@ public class EditorToolset : ModuleRules
 				"EditorSubsystem",
 				"EditorViewport",
 				"Engine",
+				"GraphEditor",
 				"Json",
 				"JsonUtilities",
 				"Kismet",
 				"LevelEditor",
+				"MaterialEditor",
 				"PropertyEditor",
 				"RenderCore",
 				"RHI",
@@ -45,6 +47,8 @@ public class EditorToolset : ModuleRules
 				"StatusBar",
 				"ToolsetRegistry",
 				"ToolsetRegistryEditor",
+				"UMG",
+				"UMGEditor",
 				"UnrealEd",
 			}
 			);

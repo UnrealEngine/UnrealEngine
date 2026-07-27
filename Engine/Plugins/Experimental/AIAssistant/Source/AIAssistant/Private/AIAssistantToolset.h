@@ -9,8 +9,6 @@
 #include "AIAssistantToolset.generated.h"
 
 class SWindow;
-class UEdGraph;
-class UEdGraphNode;
 
 UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="Epic Developer Assistant"))
 class UAIAssistantContextUser : public UDeveloperSettings
@@ -55,23 +53,19 @@ public:
 	FString UserContext;
 };
 
-/// Contains information about the state of the editor that the assistant is currently docked with.
+/// Identifies the asset editor that the assistant is currently docked beside.
 USTRUCT(BlueprintType)
 struct FAIAssistantDockContext
 {
 	GENERATED_USTRUCT_BODY()
 public:
-	/// The asset instance that is currently being edited (if any).
+	/// The asset being edited in the docked asset editor, if any.
 	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
 	TObjectPtr<UObject> Asset;
 
-	/// The graph instance that is currently being edited (if any).
+	/// Human-readable name of the docked asset editor's toolkit, if any.
 	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
-	TObjectPtr<UEdGraph> Graph;	
-
-	/// The list of selected objects in the docked editor (if any).
-	UPROPERTY(BlueprintReadOnly, Category = "AIAssistant")
-	TSet<TObjectPtr<UObject>> SelectedObjects;
+	FString ToolkitName;
 };
 
 /// These functions help the AI assistant inspect its state as it relates to the larger Unreal Editor.
@@ -85,16 +79,15 @@ public:
 	UFUNCTION(meta = (AICallable), Category = "AI Assistant")
 	static FAIAssistantContext GetProjectContext();
 
-	/// Returns information about the part of the unreal UI that the assistant is docked into.
-	/// For example, if the assistant is docked with a Blueprint asset editor, this returns
-	/// the Blueprint asset that is being edited, which graph is in focus, etc.  If the assistant
-	/// is closed or not docked to an asset editor, this information will be empty.
+	/// Returns which asset editor the assistant is currently docked beside.
+	/// If the assistant is closed or not docked to an asset editor, the result
+	/// is empty.
 	UFUNCTION(meta = (AICallable), Category = "AI Assistant")
 	static FAIAssistantDockContext GetDockedContext();
 
 	/// Resolves the docked context for a given host window: the asset editor (or level editor) that
-	/// owns the window, plus its current selection. GetDockedContext() forwards the window the
-	/// assistant browser is shown in. Exposed (not AICallable) so tests can drive it with a
-	/// constructed window instead of the live browser singleton.
+	/// owns the window. GetDockedContext() forwards the window the assistant browser is shown in.
+	/// Exposed (not AICallable) so tests can drive it with a constructed window instead of the live
+	/// browser singleton.
 	static FAIAssistantDockContext GetDockedContextForWindow(const TSharedRef<SWindow>& HostWindow);
 };

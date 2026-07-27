@@ -2,36 +2,21 @@
 
 #include "AIAssistantToolset.h"
 
-#include "BlueprintEditor.h"
-#include "Blueprint/WidgetTree.h"
-#include "Components/Widget.h"
-#include "EdGraphUtilities.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
-#include "IContentBrowserSingleton.h"
-#include "IDetailsView.h"
-#include "IMaterialEditor.h"
 #include "IPythonScriptPlugin.h"
 #include "LevelEditor.h"
-#include "MaterialGraph/MaterialGraph.h"
-#include "Materials/Material.h"
 #include "Modules/ModuleManager.h"
-#include "Subsystems/EditorActorSubsystem.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/ObjectPtr.h"
-#include "WidgetBlueprint.h"
-#include "WidgetBlueprintEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SWindow.h"
 
 #include "AIAssistant.h"
 #include "AIAssistantSubsystem.h"
-#include "AIAssistantSlateQuerierUtils.h"
-#include "AIAssistantSlateQuerierUtilsTypeSearch.h"
 #include "AIAssistantWebBrowser.h"
-
-using namespace UE::AIAssistant::SlateQuerier;
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIAssistantToolset)
 
@@ -92,121 +77,41 @@ FAIAssistantDockContext UAIAssistantToolset::GetDockedContextForWindow(const TSh
 		return FAIAssistantDockContext();
 	}
 
-	FAIAssistantDockContext DockContext;
-	bool bDocked = false;
-
-	// Asset editors use sub-tab-manager which we can find via the window
+	// Asset editors own a sub-tab-manager that we can find via the host window.
 	const TSharedPtr<FTabManager> HostTabManager = FGlobalTabmanager::Get()->GetSubTabManagerForWindow(HostWindow);
-	UAssetEditorSubsystem* AssetEditorSubsystem = HostTabManager.IsValid() ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-	if (AssetEditorSubsystem)
+	if (UAssetEditorSubsystem* AssetEditorSubsystem =
+			HostTabManager.IsValid() ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr)
 	{
 		for (UObject* ThisEditedAsset : AssetEditorSubsystem->GetAllEditedAssets())
 		{
 			IAssetEditorInstance* ThisEditor = AssetEditorSubsystem->FindEditorForAsset(ThisEditedAsset, false);
-			if (!ThisEditor || ThisEditor->GetAssociatedTabManager() != HostTabManager)
+			if (ThisEditor && ThisEditor->GetAssociatedTabManager() == HostTabManager)
 			{
-				continue;
+				FAIAssistantDockContext DockContext;
+				DockContext.Asset = ThisEditedAsset;
+				DockContext.ToolkitName = ThisEditor->GetEditorName().ToString();
+				return DockContext;
 			}
-
-			// This per-asset logic is not ideal, but it's the best we can do with the current AssetEditorInterface.
-			// If/when the asset editor interface is improved, we can simplify this logic.
-			DockContext.Asset = ThisEditedAsset;
-			FGraphPanelSelectionSet SelectedNodes;
-			if (UWidgetBlueprint* WidgetBP = Cast<UWidgetBlueprint>(ThisEditedAsset))
-			{
-				FWidgetBlueprintEditor* WidgetEditor = static_cast<FWidgetBlueprintEditor*>(ThisEditor);
-				DockContext.Graph = WidgetEditor->GetFocusedGraph();
-				SelectedNodes = WidgetEditor->GetSelectedNodes();
-				for (const FWidgetReference& Ref : WidgetEditor->GetSelectedWidgets())
-				{
-					if (Ref.IsValid())
-					{
-						if (UWidget* Template = Ref.GetTemplate())
-						{
-							DockContext.SelectedObjects.Add(Template);
-						}
-					}
-				}
-			}
-			else if (ThisEditedAsset->IsA<UBlueprint>())
-			{
-				FBlueprintEditor* BlueprintEditor = static_cast<FBlueprintEditor*>(ThisEditor);
-				DockContext.Graph = BlueprintEditor->GetFocusedGraph();
-				SelectedNodes = BlueprintEditor->GetSelectedNodes();
-			}
-			else if (UMaterial* Material = Cast<UMaterial>(ThisEditedAsset))
-			{
-				IMaterialEditor* MaterialEditor = static_cast<IMaterialEditor*>(ThisEditor);
-				DockContext.Graph = Material->MaterialGraph.Get();
-				SelectedNodes = MaterialEditor->GetSelectedNodes();
-			}
-			for (auto& Node : SelectedNodes)
-			{
-				if (UEdGraphNode* GraphNode = Cast<UEdGraphNode>(Node))
-				{
-					DockContext.SelectedObjects.Add(GraphNode);
-				}
-			}
-
-			bDocked = true;
-			break;
 		}
 	}
 
-	// The level editor is a special case which we handle here
-	if (!bDocked)
+	// The level editor is a special case: its tab is not an asset editor, so match its window directly.
+	if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
 	{
-		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		if (TSharedPtr<SDockTab> LevelEditorTab = LevelEditorModule->GetLevelEditorInstanceTab().Pin())
 		{
-			if (TSharedPtr<SDockTab> LevelEditorTab = LevelEditorModule->GetLevelEditorInstanceTab().Pin())
+			if (FSlateApplication::Get().FindWidgetWindow(LevelEditorTab.ToSharedRef()) == HostWindow)
 			{
-				if (FSlateApplication::Get().FindWidgetWindow(LevelEditorTab.ToSharedRef()) == HostWindow)
+				if (UObject* World = GEditor->GetEditorWorldContext().World())
 				{
-
-					DockContext.Asset = GEditor->GetEditorWorldContext().World();
-					bDocked = DockContext.Asset != nullptr;
+					FAIAssistantDockContext DockContext;
+					DockContext.Asset = World;
+					DockContext.ToolkitName = TEXT("Level Editor");
+					return DockContext;
 				}
 			}
 		}
 	}
 
-	if (!bDocked)
-	{
-		return FAIAssistantDockContext();
-	}
-
-	// Selection context shared by every docked editor: the details panels shown in the assistant's window, plus the global level-actor and content-browser selections.
-	TArray<TSharedRef<SWidget>> DetailsViewWidgets;
-	Utility::FindChildWidgetsOfType(DetailsViewWidgets, HostWindow, "SDetailsView");
-	for (const TSharedRef<SWidget>& DetailsWidget : DetailsViewWidgets)
-	{
-		TSharedRef<IDetailsView> DetailsView = StaticCastSharedRef<IDetailsView>(DetailsWidget);
-		for (const TWeakObjectPtr<UObject>& WeakObj : DetailsView->GetSelectedObjects())
-		{
-			if (UObject* Obj = WeakObj.Get())
-			{
-				DockContext.SelectedObjects.Add(Obj);
-			}
-		}
-	}
-
-	if (UEditorActorSubsystem* EditorActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>())
-	{
-		for (AActor* Actor : EditorActorSubsystem->GetSelectedLevelActors())
-		{
-			DockContext.SelectedObjects.Add(Actor);
-		}
-	}
-
-	TArray<FAssetData> SelectedAssets;
-	IContentBrowserSingleton::Get().GetSelectedAssets(SelectedAssets);
-	for (const FAssetData& AssetData : SelectedAssets)
-	{
-		if (UObject* LoadedAsset = AssetData.FastGetAsset(/*bLoad=*/false))
-		{
-			DockContext.SelectedObjects.Add(LoadedAsset);
-		}
-	}
-
-	return DockContext;
+	return FAIAssistantDockContext();
 }

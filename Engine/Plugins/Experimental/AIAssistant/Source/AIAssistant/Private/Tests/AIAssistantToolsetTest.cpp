@@ -68,7 +68,15 @@ void FAssistantToolsetSpec::Define()
 
 		FAIAssistantContext Context = UAIAssistantToolset::GetProjectContext();
 		TestEqual(TEXT("Context"), Context.UserContext, FString(TEXT("Bish bosh")));
-	});	
+	});
+
+	It("Returns empty docked context when the assistant is not docked.", [this]()
+	{
+		// With no assistant web browser widget present, GetDockedContext returns a defaulted result.
+		FAIAssistantDockContext Context = UAIAssistantToolset::GetDockedContext();
+		TestNull(TEXT("Asset"), Context.Asset.Get());
+		TestTrue(TEXT("ToolkitName"), Context.ToolkitName.IsEmpty());
+	});
 }
 
 

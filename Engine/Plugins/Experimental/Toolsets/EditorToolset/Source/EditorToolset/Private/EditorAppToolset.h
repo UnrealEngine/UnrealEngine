@@ -14,6 +14,7 @@
 #include "EditorAppToolset.generated.h"
 
 class AActor;
+class UEdGraph;
 class UObject;
 class UToolCallAsyncResultImage;
 class UToolCallAsyncResultImageArray;
@@ -224,6 +225,26 @@ struct FContentBrowserCollectionInfo
 };
 
 /**
+ * What is selected inside an open asset editor. Scoped to a single asset's editor: graph nodes,
+ * widget templates, and objects shown in the editor's details panels (which can include selected
+ * components). Level-actor and content-browser selection are separate concerns; see
+ * GetSelectedActors and GetSelectedAssets.
+ */
+USTRUCT(BlueprintType)
+struct FAssetEditorSelection
+{
+	GENERATED_BODY()
+
+	/** Empty when nothing is selected or the asset is not open in an editor. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	TArray<TObjectPtr<UObject>> SelectedObjects;
+
+	/** The graph currently in focus, when the editor is graph-based (Blueprint, Widget, Material). Null otherwise. */
+	UPROPERTY(BlueprintReadOnly, Category = "EditorAppToolset")
+	TObjectPtr<UEdGraph> FocusedGraph = nullptr;
+};
+
+/**
  * Editor group a show flag belongs to (mirrors the engine's EShowFlagGroup),
  * matching how the viewport Show menu organises flags.
  */
@@ -271,8 +292,8 @@ struct FShowFlagInfo
 };
 
 /// Tools for querying and modifying Unreal Editor state: asset imaging,
-/// actor and asset selection, scene outliner folder selection, viewport camera, content browser
-/// navigation, content browser collections, and Play-In-Editor session control.
+/// actor, asset, and asset-editor selection, scene outliner folder selection, viewport camera,
+/// content browser navigation, content browser collections, and Play-In-Editor session control.
 UCLASS(MinimalAPI)
 class UEditorAppToolset : public UToolsetDefinition
 {
@@ -352,6 +373,28 @@ public:
 	 */
 	UFUNCTION(meta = (AICallable))
 	static TArray<AActor*> GetSelectedActors();
+
+	/*
+	 * Gets what is selected inside the asset editor for the given asset (e.g. selected graph nodes
+	 * in a Blueprint or Material editor, selected widgets in a UMG editor, and objects shown in the
+	 * editor's details panels). This is distinct from level-actor selection (GetSelectedActors) and
+	 * content-browser selection (GetSelectedAssets).
+	 * @param Asset The asset whose editor selection to query. Open the editor first with OpenEditorForAsset.
+	 * @return The selection within the asset's editor. Empty if the asset is not open in an editor.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static FAssetEditorSelection GetAssetEditorSelection(UObject* Asset);
+
+	/*
+	 * Sets what is selected inside the asset editor for the given asset, replacing the current
+	 * selection. Supported for Blueprint editors (graph nodes) and Widget editors (widgets and graph
+	 * nodes); raises for material editors and other asset types whose selection cannot be set.
+	 * @param Asset The asset whose editor selection to set. Must already be open in an editor.
+	 * @param Objects The objects to select: graph nodes (UEdGraphNode), plus widgets (UWidget) for
+	 *   Widget editors. An empty array clears the selection.
+	 */
+	UFUNCTION(meta = (AICallable))
+	static void SelectAssetEditorObjects(UObject* Asset, const TArray<UObject*>& Objects);
 
 	/*
 	 * Selects the specified actors in the current scene.

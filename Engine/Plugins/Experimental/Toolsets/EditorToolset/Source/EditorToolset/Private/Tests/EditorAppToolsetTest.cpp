@@ -13,6 +13,12 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
+#include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "EdGraph/EdGraph.h"
+#include "K2Node_Knot.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/ObjectThumbnail.inl"
 #include "ObjectTools.h"
@@ -374,6 +380,132 @@ void FEditorAppToolsetSpec::Define()
 			UEditorAppToolset::GetSelectedActors().Contains(TempActor));
 	});
 
+	It(TEXT("GetAssetEditorSelection returns empty for an asset not open in an editor"), [this]()
+	{
+		// A transient object is never open in an asset editor, so FindEditorForAsset yields null and
+		// the tool returns a defaulted (empty) selection rather than reaching the per-type branches.
+		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage());
+		if (!TestNotNull("Material", Material))
+		{
+			return;
+		}
+
+		FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Material);
+		TestEqual("No selected objects", Selection.SelectedObjects.Num(), 0);
+		TestTrue("No focused graph", Selection.FocusedGraph == nullptr);
+	});
+
+	It(TEXT("GetAssetEditorSelection raises when the asset is null"), [this]()
+	{
+		// RaiseScriptError only fires within a blueprint stack frame, which CaptureErrorsIn sets up.
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]() { UEditorAppToolset::GetAssetEditorSelection(nullptr); });
+		TestTrue(TEXT("raised 'Asset is null'"), Handler.GetException().Contains(TEXT("Asset is null")));
+	});
+
+	It(TEXT("SelectAssetEditorObjects raises when the asset is null"), [this]()
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([]() { UEditorAppToolset::SelectAssetEditorObjects(nullptr, {}); });
+		TestTrue(TEXT("raised 'Asset is null'"), Handler.GetException().Contains(TEXT("Asset is null")));
+	});
+
+	It(TEXT("SelectAssetEditorObjects raises when the asset is not open in an editor"), [this]()
+	{
+		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage());
+		if (!TestNotNull("Material", Material))
+		{
+			return;
+		}
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Material]() { UEditorAppToolset::SelectAssetEditorObjects(Material, {}); });
+		TestTrue(TEXT("raised 'not open in an editor'"), Handler.GetException().Contains(TEXT("not open in an editor")));
+	});
+
+	It(TEXT("SelectAssetEditorObjects and GetAssetEditorSelection round-trip a graph node"), [this]()
+	{
+		// Selecting inside an asset editor drives the live toolkit's graph widget, so this needs an
+		// interactive editor; skip when headless, matching the other asset-editor tests in this file.
+		if (FApp::IsUnattended())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		// A self-contained blueprint with one reroute node in its event graph gives a deterministic,
+		// selectable graph node without depending on any project or engine content.
+		UPackage* Package = CreatePackage(TEXT("/Temp/EditorAppToolsetTest_SelectionRoundTrip"));
+		UBlueprint* Blueprint = FKismetEditorUtilities::CreateBlueprint(
+			AActor::StaticClass(), Package, TEXT("BP_SelectionRoundTrip"), BPTYPE_Normal,
+			UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+		if (!TestNotNull("Blueprint", Blueprint))
+		{
+			return;
+		}
+
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Blueprint); };
+
+		UEdGraph* EventGraph = Blueprint->UbergraphPages.Num() > 0 ? ToRawPtr(Blueprint->UbergraphPages[0]) : nullptr;
+		if (!TestNotNull("EventGraph", EventGraph))
+		{
+			return;
+		}
+
+		UK2Node_Knot* Node = NewObject<UK2Node_Knot>(EventGraph);
+		Node->CreateNewGuid();
+		EventGraph->AddNode(Node, /*bUserAction=*/false, /*bSelectNewNode=*/false);
+		Node->AllocateDefaultPins();
+
+		Subsystem->OpenEditorForAsset(Blueprint);
+
+		UEditorAppToolset::SelectAssetEditorObjects(Blueprint, { Node });
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Blueprint);
+		TestTrue("selected node round-trips", Selection.SelectedObjects.Contains(Node));
+		TestTrue("focused graph is the event graph", Selection.FocusedGraph == EventGraph);
+	});
+
+	It(TEXT("GetAssetEditorSelection is empty and SelectAssetEditorObjects raises for an unsupported editor type"), [this]()
+	{
+		if (FApp::IsUnattended())
+		{
+			AddInfo(TEXT("Skipping: asset-editor selection requires an active editor UI."));
+			return;
+		}
+
+		UAssetEditorSubsystem* Subsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
+
+		// A static mesh opens in an asset editor but has no graph nodes or widgets to select, so it
+		// exercises the unsupported-editor path: an empty result from the getter, a raise from the setter.
+		UObject* Mesh = StaticLoadObject(UObject::StaticClass(), nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!TestNotNull("Cube asset", Mesh))
+		{
+			return;
+		}
+
+		Subsystem->OpenEditorForAsset(Mesh);
+		ON_SCOPE_EXIT { Subsystem->CloseAllEditorsForAsset(Mesh); };
+
+		const FAssetEditorSelection Selection = UEditorAppToolset::GetAssetEditorSelection(Mesh);
+		TestEqual("no selected objects", Selection.SelectedObjects.Num(), 0);
+		TestTrue("no focused graph", Selection.FocusedGraph == nullptr);
+
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		Handler.CaptureErrorsIn([Mesh]() { UEditorAppToolset::SelectAssetEditorObjects(Mesh, {}); });
+		TestTrue("raised 'not supported for this asset editor'",
+			Handler.GetException().Contains(TEXT("not supported for this asset editor")));
+	});
+
 	It(TEXT("SelectOutlinerFolders and GetSelectedOutlinerFolders round-trip"), [this]()
 	{
 		if (FApp::IsUnattended())
@@ -660,7 +792,10 @@ void FEditorAppToolsetSpec::Define()
 
 		UAssetEditorSubsystem* Subsystem = GEditor
 			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		if (!TestNotNull("AssetEditorSubsystem", Subsystem)) return;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
 
 		Subsystem->OpenEditorForAsset(Asset);
 
@@ -700,7 +835,10 @@ void FEditorAppToolsetSpec::Define()
 
 		UAssetEditorSubsystem* Subsystem = GEditor
 			? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		if (!TestNotNull("AssetEditorSubsystem", Subsystem)) return;
+		if (!TestNotNull("AssetEditorSubsystem", Subsystem))
+		{
+			return;
+		}
 
 		UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *ObjectPath);
 		if (!TestNotNull("Cube asset", Asset)) return;
