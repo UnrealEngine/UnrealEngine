@@ -43,10 +43,10 @@ public class UbaController : ModuleRules
 			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "UbaAgent.exe"));
 
 			// Used by remote agents running through Wine. Only exists for x64.
-			if (Target.Architecture == UnrealArch.X64)
-			{
-				RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "UbaWine.dll.so"));
-			}
+			// if (Target.Architecture == UnrealArch.X64)
+			// {
+			// 	RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "UbaWine.dll.so"));
+			// }
 
 			// Only for windows atm
 			RuntimeDependencies.Add(Path.Combine(UbaBinariesPath, "UbaHost.toml"));
