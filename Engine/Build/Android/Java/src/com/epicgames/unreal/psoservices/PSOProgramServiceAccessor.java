@@ -646,7 +646,7 @@ public class PSOProgramServiceAccessor
 		return null;
 	}
 
-	public static JNIProgramLinkResponse AndroidThunkJava_VKPSOGFXCompile(byte[] ContextData, long PriorityInfo, byte[] VertexShader, byte[] PixelShader, byte[] PSOData, byte[] PSOCacheData, boolean bAllowTimeOuts)
+	public static JNIProgramLinkResponse AndroidThunkJava_VKPSOGFXCompileShm(byte[] ContextData, long PriorityInfo, int SharedMemFD, long PSODataSize, long PSOCacheDataSize, boolean bAllowTimeOuts)
 	{
 		while( bIsReady.get() )
 		{
@@ -655,18 +655,17 @@ public class PSOProgramServiceAccessor
 				if( MaxLiveRequestsSemaphore.tryAcquire(1, 100, TimeUnit.MILLISECONDS) )
 				{
 					JNIProgramLinkResponse returnResponse = null;
-
 					if(GameActivity.IsActivityPaused())
 					{
 						// one at a time when backgrounded.
 						synchronized (ProgramLinkLock)
 						{
-							returnResponse = VKPSOGFXCompile_internal(ContextData, PriorityInfo, VertexShader, PixelShader, PSOData, PSOCacheData, bAllowTimeOuts);
+							returnResponse = VKPSOGFXCompileShm_internal(ContextData, PriorityInfo, SharedMemFD, PSODataSize, PSOCacheDataSize, bAllowTimeOuts);
 						}
 					}
 					else
 					{
-						returnResponse = VKPSOGFXCompile_internal(ContextData, PriorityInfo, VertexShader, PixelShader, PSOData, PSOCacheData, bAllowTimeOuts);
+						returnResponse = VKPSOGFXCompileShm_internal(ContextData, PriorityInfo, SharedMemFD, PSODataSize, PSOCacheDataSize, bAllowTimeOuts);
 					}
 					MaxLiveRequestsSemaphore.release(1);
 					return returnResponse;
@@ -681,192 +680,7 @@ public class PSOProgramServiceAccessor
 		return null;
 	}
 
-	public static JNIProgramLinkResponse AndroidThunkJava_VKPSOGFXCompileShm(byte[] ContextData, long PriorityInfo, int SharedMemFD, long VertexShaderSize, long PixelShaderSize, long PSODataSize, long PSOCacheDataSize, boolean bAllowTimeOuts)
-	{
-		while( bIsReady.get() )
-		{
-			try
-			{
-				if( MaxLiveRequestsSemaphore.tryAcquire(1, 100, TimeUnit.MILLISECONDS) )
-				{
-					JNIProgramLinkResponse returnResponse = null;
-					if(GameActivity.IsActivityPaused())
-					{
-						// one at a time when backgrounded.
-						synchronized (ProgramLinkLock)
-						{
-							returnResponse = VKPSOGFXCompileShm_internal(ContextData, PriorityInfo, SharedMemFD, VertexShaderSize, PixelShaderSize, PSODataSize, PSOCacheDataSize, bAllowTimeOuts);
-						}
-					}
-					else
-					{
-						returnResponse = VKPSOGFXCompileShm_internal(ContextData, PriorityInfo, SharedMemFD, VertexShaderSize, PixelShaderSize, PSODataSize, PSOCacheDataSize, bAllowTimeOuts);
-					}
-					MaxLiveRequestsSemaphore.release(1);
-					return returnResponse;
-				}
-			}
-			catch (InterruptedException e)
-			{
-				Log.error( "interrupted " + e);
-			}
-		}
-		Log.error("Failed to compile PSO services not ready.");
-		return null;
-	}
-
-	private static JNIProgramLinkResponse VKPSOGFXCompile_internal(byte[] ContextData, long PriorityInfo, byte[] VertexShader, byte[] PixelShader, byte[] PSOData, byte[] PSOCacheData, boolean bAllowTimeOuts)
-	{
-		try
-		{
-			ProgramServiceAccessorlock.readLock().lock();
-			if (_PSOProgramServiceAccessor == null)
-			{
-				Log.error("AndroidThunkJava_VKPSOGFXCompile Called too early ");
-				return null;
-			}
-			if (_PSOProgramServiceAccessor.ServiceInstances.length == 0)
-			{
-				Log.error( "AndroidThunkJava_VKPSOGFXCompile not enabled.");
-				return null;
-			}
-
-			int ThisJobID = JobID.incrementAndGet();
-			beginTrace("AndroidThunkJava_OGLRemoteProgramLink " + ThisJobID);
-			Message msg = Message.obtain(null, PSOProgramService.MSG_LINKPROGRAM, 0, 0);
-			Bundle params = new Bundle();
-
-			//Log.verbose("GFX compile job");
-			if (VertexShader.length == 0)
-			{
-				Log.error("Failed to send compile job VS is null ");
-				return null;
-			}
-			if (PixelShader.length == 0)
-			{
-				Log.error("Failed to send compile job PS is null ");
-				return null;
-			}
-			params.putByteArray(PSOProgramService.VS_Key, VertexShader);
-			params.putByteArray(PSOProgramService.PS_Key, PixelShader);
-			params.putByteArray(PSOProgramService.PSOData_Key, PSOData);
-			params.putByteArray(PSOProgramService.PSOCacheData_Key, PSOCacheData);
-
-
-			params.putByteArray(PSOProgramService.JobContext_Key, ContextData);
-
-			params.putInt(PSOProgramService.JobID_Key, ThisJobID);
-			params.putLong(PSOProgramService.Priority_Key, PriorityInfo);
-			msg.replyTo = mReplyToMe;
-
-			JobResponse pendingResponse = new JobResponse();
-			synchronized (pendingResponse.SyncObj)
-			{
-				SyncObs.put(ThisJobID, pendingResponse);
-
-				msg.setData(params);
-				boolean bValidService = false;
-				OGLServiceInstance thisInstance = null;
-				// loop through the services to find a valid (bound) service, skip and attempt to rebind any unbound services.
-				for(int i = 0; i<_PSOProgramServiceAccessor.ServiceInstances.length; i++)
-				{
-					int ServiceIdx = _PSOProgramServiceAccessor.LastServiceIdx.incrementAndGet() % _PSOProgramServiceAccessor.ServiceInstances.length;
-					OGLServiceInstance testInstance = _PSOProgramServiceAccessor.ServiceInstances[ServiceIdx];
-					if(testInstance.IsServiceBound())
-					{
-						// found a valid service.
-						thisInstance = testInstance;
-						params.putInt(PSOProgramService.ServiceID_Key, ServiceIdx);
-						break;
-					}
-					else
-					{
-						// found an unbound service, attempt to rebind and continue;
-						Log.warn("OGLRemoteProgramLink "+testInstance.Name()+" (" + ThisJobID + ") was unbound, rebinding and trying next service");
-						testInstance.doBindService();
-						testInstance.ReadBackServiceLog();
-					}
-				}
-
-				//Log.verbose("OGLRemoteProgramLink dispatching to "+thisInstance.Name()+" (" + ThisJobID + ")");
-				pendingResponse.ResponseState = JobResponse.ResponseStateEnum.Pending;
-				if( thisInstance != null && thisInstance.SendMessage(msg) )
-				{
-					int pendingJobs = thisInstance.PendingJobs.incrementAndGet();
-
-					long tStartTimeMS = System.currentTimeMillis();
-					// if we're allowed to time out, wait for 10s before giving up on the compile job.
-					long tTimeoutInMS = bAllowTimeOuts ? 10000 : Long.MAX_VALUE;
-
-					while (pendingResponse.ResponseState != JobResponse.ResponseStateEnum.Responded)
-					{
-						// we must loop as waits can randomly wake.
-						pendingResponse.SyncObj.wait(1000);
-
-						if ((System.currentTimeMillis() - tStartTimeMS) >= tTimeoutInMS)
-						{
-							Log.error("OGLRemoteProgramLink TIMED OUT WAITING " + ThisJobID + " for " + (System.currentTimeMillis() - tStartTimeMS) + "ms. pending tasks "+thisInstance.PendingJobs.get());
-							//timeout
-							SyncObs.remove(ThisJobID);
-							thisInstance.ReadBackServiceLog();
-							return null;
-						}
-					}
-					long totalWaitTimeMS = (System.currentTimeMillis() - tStartTimeMS);
-					if(totalWaitTimeMS > 2500)
-					{
-						Log.verbose("OGLRemoteProgramLink responded " + ThisJobID + " total wait time "+totalWaitTimeMS+" ms. pending tasks "+thisInstance.PendingJobs.get());
-					}
-				}
-				else if( thisInstance != null)
-				{
-					// process communications failed somehow.
-					SyncObs.remove(ThisJobID);
-					thisInstance.ReadBackServiceLog();
-					return null;
-				}
-				else
-				{
-					// failed to find a single bound service?
-					Log.error("OGLRemoteProgramLink " + ThisJobID + " no valid bound services.");
-					SyncObs.remove(ThisJobID);
-					return null;
-				}
-
-			}
-
-			SyncObs.remove(ThisJobID);
-
-			byte[] EngineJobContext = pendingResponse.data.getByteArray(PSOProgramService.JobContext_Key);
-			byte[] CompiledBinary = pendingResponse.data.getByteArray(PSOProgramService.CompiledProgram_Key);
-			int JobID = pendingResponse.data.getInt(PSOProgramService.JobID_Key);
-			float CompilationDuration = pendingResponse.data.getFloat(PSOProgramService.CompilationDuration_Key);
-
-			//Log.verbose("OGLRemoteProgramLink handoff ("+JobID+"), ("+(EngineJobContext == null ? 0 : EngineJobContext.length)+", "+(CompiledBinary==null?0:CompiledBinary.length)+")");
-
-			JNIProgramLinkResponse jniResponse = new JNIProgramLinkResponse();
-			String fail = pendingResponse.data.getString(PSOProgramService.JobFail);
-			jniResponse.bCompileSuccess = fail == null || fail.isEmpty();
-			jniResponse.ErrorMessage = fail;
-			jniResponse.CompiledProgram = CompiledBinary;
-			jniResponse.CompilationDuration = CompilationDuration;
-
-			return jniResponse;
-		}
-		catch (Exception e)
-		{
-			Log.error( "OGLRemoteProgramLink FAIL " + e);
-		}
-		finally
-		{
-			ProgramServiceAccessorlock.readLock().unlock();
-			endTrace();
-		}
-
-		return null;
-	}
-
-	private static JNIProgramLinkResponse VKPSOGFXCompileShm_internal(byte[] ContextData, long PriorityInfo, int SharedMemFD, long VertexShaderSize, long PixelShaderSize, long PSODataSize, long PSOCacheDataSize, boolean bAllowTimeOuts)
+	private static JNIProgramLinkResponse VKPSOGFXCompileShm_internal(byte[] ContextData, long PriorityInfo, int SharedMemFD, long PSODataSize, long PSOCacheDataSize, boolean bAllowTimeOuts)
 	{
 		ParcelFileDescriptor parcelFD = null;
 		try
@@ -889,23 +703,11 @@ public class PSOProgramServiceAccessor
 			Bundle params = new Bundle();
 
 			//Log.verbose("GFX compile job");
-			if (VertexShaderSize == 0)
-			{
-				Log.error("Failed to send compile job VS is null ");
-				return null;
-			}
-			if (PixelShaderSize == 0)
-			{
-				Log.error("Failed to send compile job PS is null ");
-				return null;
-			}
 
 			// Duplicate the incoming file descriptor
 			parcelFD = ParcelFileDescriptor.fromFd(SharedMemFD);
 			params.putParcelable(PSOProgramService.SHMem_Key, parcelFD );
 
-			params.putLong(PSOProgramService.VS_Key, VertexShaderSize);
-			params.putLong(PSOProgramService.PS_Key, PixelShaderSize);
 			params.putLong(PSOProgramService.PSOData_Key, PSODataSize);
 			params.putLong(PSOProgramService.PSOCacheData_Key, PSOCacheDataSize);
 
@@ -957,7 +759,7 @@ public class PSOProgramServiceAccessor
 						String filename = "pso_" +ServiceIdx+"_"+(thisInstance.NumJobsSent % RetainedProgramInitDataHistoryLimit);
 						Path FullPath = Paths.get(AndroidThunkJava_GetRetainedProgramInitDataPath(), filename);
 						
-						CopyFromFileDescriptor(thisInstance.NumJobsSent, ContextData, VertexShaderSize, PixelShaderSize, PSODataSize, PSOCacheDataSize, parcelFD, FullPath);
+						CopyFromFileDescriptor(thisInstance.NumJobsSent, ContextData, PSODataSize, PSOCacheDataSize, parcelFD, FullPath);
 						thisInstance.NumJobsSent++;
 					}
 				}
@@ -1067,7 +869,7 @@ public class PSOProgramServiceAccessor
 		return null;
 	}
 
-	private static void CopyFromFileDescriptor(long LocalJobID, byte[] ContextData, long VertexShaderSize, long PixelShaderSize, long PSODataSize, long PSOCacheDataSize, ParcelFileDescriptor fd, Path FullPath)
+	private static void CopyFromFileDescriptor(long LocalJobID, byte[] ContextData, long PSODataSize, long PSOCacheDataSize, ParcelFileDescriptor fd, Path FullPath)
 	{
 		if( Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1)
 		{
@@ -1077,8 +879,6 @@ public class PSOProgramServiceAccessor
 		try (SharedMemory shm = SharedMemory.fromFileDescriptor(fd.dup()); FileOutputStream OutStream = new FileOutputStream(String.valueOf(FullPath)); DataOutputStream DataOut = new DataOutputStream(OutStream); FileChannel OutChannel = OutStream.getChannel();)
 		{
 			DataOut.writeLong(LocalJobID);
-			DataOut.writeLong(VertexShaderSize);
-			DataOut.writeLong(PixelShaderSize);
 			DataOut.writeLong(PSODataSize);
 			DataOut.writeLong(PSOCacheDataSize);
 			DataOut.writeLong(ContextData.length);

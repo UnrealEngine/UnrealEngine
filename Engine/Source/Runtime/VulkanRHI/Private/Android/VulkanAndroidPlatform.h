@@ -227,7 +227,8 @@ public:
 	static void DestroySwapchainKHR(VkDevice Device, VkSwapchainKHR Swapchain, const VkAllocationCallbacks* Allocator);
 
 	// handle precompile of PSOs, send to an android specific precompile external process.
-	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const TArrayView<const uint8> ContextData, const TArrayView<const uint8> OptionalPSOCacheData, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArrayView<const uint32_t> VS, TArrayView<const uint32_t> PS, size_t& AfterSize, FString* FailureMessageOUT = nullptr);
+	static void SerializeDeviceCreateInfo(const VkPhysicalDeviceProperties& PhysicalDeviceProperties, VkDeviceCreateInfo& DeviceCreateInfo);
+	static VkPipelineCache PrecompilePSO(FVulkanDevice* Device, const TArrayView<const uint8> ContextData, const TArrayView<const uint8> OptionalPSOCacheData, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TConstArrayView<FVulkanShader*> Shaders, size_t& AfterSize, FString* FailureMessageOUT = nullptr);
 
 	static FString GetCompiledPSOCacheTopFolderPath();
 
@@ -300,6 +301,8 @@ protected:
 	static bool bRequiresDepthStencilFullWrite;
 	static bool bRequiresMergedRenderPassDepthStencilLayout;
 	static bool bRequiresWaitingForFrameCompletionEvent;
+
+	static TArray<uint8> SerializedDeviceCreateInfo;
 
 	static FAutoConsoleVariableRef CVarVulkanRequiresWaitingForFrameCompletionEvent;
 };

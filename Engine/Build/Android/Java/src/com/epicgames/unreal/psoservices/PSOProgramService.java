@@ -322,20 +322,7 @@ public class PSOProgramService extends Service implements Logger.ILoggerCallback
 					beginTrace("PSOProgramService.handleMessage");
 					if(UseVulkan())
 					{
-						byte[] VS			= msg.getData().getByteArray(VS_Key);
-						byte[] PS			= msg.getData().getByteArray(PS_Key);
-						byte[] PSOData		= msg.getData().getByteArray(PSOData_Key);
-						byte[] PSOCacheData = msg.getData().getByteArray(PSOCacheData_Key);
-						long PriorityInfo	= msg.getData().getLong(Priority_Key);
-
-						int JobID			= msg.getData().getInt(JobID_Key);
-						int ServiceID		= msg.getData().getInt(ServiceID_Key);
-
-						byte[] JobContext = msg.getData().getByteArray(JobContext_Key);
-
-						NativeSetThreadPriority(PriorityInfo);
-						//logger.verbose("Processing program job "+JobID);
-						ProcessVulkanProgramRequest(msg.replyTo, JobID, ServiceID, JobContext, VS, PS, PSOData, PSOCacheData);
+						logger.error("For Vulkan use via SH mem");
 					}
 					else
 					{
@@ -359,8 +346,6 @@ public class PSOProgramService extends Service implements Logger.ILoggerCallback
 					if(UseVulkan())
 					{
 						ParcelFileDescriptor SharedFD 	= msg.getData().getParcelable(SHMem_Key);
-						long VSSize						= msg.getData().getLong(VS_Key);
-						long PSSize						= msg.getData().getLong(PS_Key);
 						long PSODataSize				= msg.getData().getLong(PSOData_Key);
 						long PSOCacheDataSize			= msg.getData().getLong(PSOCacheData_Key);
 						int JobID						= msg.getData().getInt(JobID_Key);
@@ -371,7 +356,7 @@ public class PSOProgramService extends Service implements Logger.ILoggerCallback
 
 						NativeSetThreadPriority(PriorityInfo);
 						//logger.verbose("Processing program job "+JobID);
-						ProcessVulkanProgramRequestSHM(msg.replyTo, JobID, ServiceID, JobContext, SHMemFD, VSSize, PSSize, PSODataSize, PSOCacheDataSize);
+						ProcessVulkanProgramRequestSHM(msg.replyTo, JobID, ServiceID, JobContext, SHMemFD, PSODataSize, PSOCacheDataSize);
 						try
 						{
 							SharedFD.close();
@@ -392,39 +377,14 @@ public class PSOProgramService extends Service implements Logger.ILoggerCallback
 		}
 	}
 
-	public void ProcessVulkanProgramRequest(Messenger replyTo, int JobID, int ServiceID, byte[] JobContext, byte[] VS, byte[] PS, byte[] PSOData, byte[] PSOCacheData)
-	{
-		ByteBuffer Result = null;
-		float[] PSOCompilationDuration = new float[1];
-		try
-		{
-			byte[] PipelineCache = compileVulkanPSO(JobID, VS, PS, PSOData, PSOCacheData, PSOCompilationDuration);
-			Result = ByteBuffer.allocate(PipelineCache.length);
-			Result.order(ByteOrder.nativeOrder());
-			Result.put(PipelineCache);
-
-			//logger.verbose(JobID+" CompileAndLink()  "+ (Result == null ? "null res " : Result.toString()));
-
-		} catch (Exception e)
-		{
-			SendFail(replyTo, ServiceID, JobID, JobContext, e.getMessage());
-		}
-
-		if(Result != null)
-		{
-			//logger.verbose(JobID+" SendSuccess()  ");
-			SendSuccess(replyTo, ServiceID, JobID, JobContext, Result.array(), PSOCompilationDuration[0]);
-		}
-	}
-
-	public void ProcessVulkanProgramRequestSHM(Messenger replyTo, int JobID, int ServiceID, byte[] JobContext, int SHMemFD, long VSSize, long PSSize, long PSODataSize, long PSOCacheDataSize)
+	public void ProcessVulkanProgramRequestSHM(Messenger replyTo, int JobID, int ServiceID, byte[] JobContext, int SHMemFD, long PSODataSize, long PSOCacheDataSize)
 	{
 		int SHMResultFD = -1;
 		float[] PSOCompilationDuration = new float[1];
 		try
 		{
 			// native code returns a shared FD which must be adopted in java land.
-			SHMResultFD = compileVulkanPSOSHM(JobID, SHMemFD, VSSize, PSSize, PSODataSize, PSOCacheDataSize, PSOCompilationDuration);
+			SHMResultFD = compileVulkanPSOSHM(JobID, SHMemFD, PSODataSize, PSOCacheDataSize, PSOCompilationDuration);
 		}
 		catch (Exception e)
 		{
@@ -598,8 +558,7 @@ public class PSOProgramService extends Service implements Logger.ILoggerCallback
 	////////////////////////////////////////////// Vulkan context stuff
 	public native void InitVKDevice();
 	public native void ShutdownVKDevice();
-	public native byte[] CompileVKGFXPSO(byte[] VertexShaderSource, byte[]  PixelShaderSource, byte[] PSOData, byte[] PSOCacheData, float[] PSOCompilationDuration);
-	public native int CompileVKGFXPSOSHM(int SHMemFD, long VSSize, long PSSize, long PSODataSize, long PSOCacheDataSize, float[] PSOCompilationDuration);
+	public native int CompileVKGFXPSOSHM(int SHMemFD, long PSODataSize, long PSOCacheDataSize, float[] PSOCompilationDuration);
 
 	private void initVulkanContext()
 	{
@@ -608,14 +567,9 @@ public class PSOProgramService extends Service implements Logger.ILoggerCallback
 		endTrace();
 	}
 
-	private byte[] compileVulkanPSO(int JobID, byte [] VertexShaderSource, byte []  PixelShaderSource, byte [] PSOData, byte [] PSOCacheData, float[] PSOCompilationDuration)
+	private int compileVulkanPSOSHM(int JobID, int SHMemFD, long PSODataSize, long PSOCacheDataSize, float[] PSOCompilationDuration)
 	{
-		return CompileVKGFXPSO(VertexShaderSource, PixelShaderSource, PSOData, PSOCacheData, PSOCompilationDuration);
-	}
-
-	private int compileVulkanPSOSHM(int JobID, int SHMemFD, long VSSize, long PSSize, long PSODataSize, long PSOCacheDataSize, float[] PSOCompilationDuration)
-	{
-		return CompileVKGFXPSOSHM(SHMemFD, VSSize, PSSize, PSODataSize, PSOCacheDataSize, PSOCompilationDuration);
+		return CompileVKGFXPSOSHM(SHMemFD, PSODataSize, PSOCacheDataSize, PSOCompilationDuration);
 	}
 
 	private void shutdownVulkanContext()

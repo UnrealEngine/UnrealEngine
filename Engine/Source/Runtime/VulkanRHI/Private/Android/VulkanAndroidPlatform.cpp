@@ -12,7 +12,6 @@
 #include "Android/AndroidPlatformMisc.h"
 #include "Android/AndroidJavaEnv.h"
 #include "Android/AndroidJNI.h"
-#include "Android/AndroidPlatformMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "../VulkanExtensions.h"
@@ -22,7 +21,8 @@
 #include "Android/AndroidDynamicRHI.h"
 #include "PSOMetrics.h"
 #include "../VulkanContext.h"
-#include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "../VulkanBindlessDescriptorManager.h"
+#include "VulkanSerialization.h"
 
 #if USE_ANDROID_VULKAN_SWAPPY
 #undef VK_NO_PROTOTYPES
@@ -129,6 +129,7 @@ int32 FVulkanAndroidPlatform::ASTCWorkaroundOption = 0;
 bool FVulkanAndroidPlatform::bRequiresDepthStencilFullWrite = false;
 bool FVulkanAndroidPlatform::bRequiresMergedRenderPassDepthStencilLayout = false;
 bool FVulkanAndroidPlatform::bRequiresWaitingForFrameCompletionEvent = false;
+TArray<uint8> FVulkanAndroidPlatform::SerializedDeviceCreateInfo;
 
 #define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
@@ -1087,603 +1088,6 @@ bool FAndroidVulkanFramePacer::SupportsFramePaceInternal(int32 QueryFramePace, i
 	return false;
 }
 
-struct GraphicsPipelineCreateInfo
-{
-	VkPipelineCreateFlags PipelineCreateFlags;
-	uint32_t StageCount;
-	
-	bool bHasVkPipelineVertexInputStateCreateInfo;
-	bool bHasVkPipelineInputAssemblyStateCreateInfo;	
-	bool bHasVkPipelineTessellationStateCreateInfo;
-	bool bHasVkPipelineViewportStateCreateInfo;
-	bool bHasVkPipelineRasterizationStateCreateInfo;
-	bool bHasVkPipelineMultisampleStateCreateInfo;
-	bool bHasVkPipelineDepthStencilStateCreateInfo;
-	bool bHasVkPipelineColorBlendStateCreateInfo;
-	bool bHasVkPipelineDynamicStateCreateInfo;
-
-	uint32_t subpass;
-};
-
-#define COPY_TO_BUFFER(Dst, Src, Size) \
-		Dst.Append((const char*)Src, Size); 
-
-void CharArrayToBuffer(const TArray<const ANSICHAR*>& CharArray, TArray<char>& MemoryStream)
-{
-	uint32_t Count = CharArray.Num();
-	COPY_TO_BUFFER(MemoryStream, &Count, sizeof(uint32_t));
-	for (uint32_t Idx = 0; Idx < Count; ++Idx)
-	{
-		uint32_t StrLength = strlen(CharArray[Idx])+1;
-		COPY_TO_BUFFER(MemoryStream, &StrLength, sizeof(uint32_t));
-		COPY_TO_BUFFER(MemoryStream, CharArray[Idx], StrLength);
-	}
-}
-
-void GetVKStructsFromPNext(const void* InNext, TMap<VkStructureType, const void*>& VkStructs, const TArray<VkStructureType>& ValidTypes)
-{
-	const VkBaseInStructure* Next = reinterpret_cast<const VkBaseInStructure*>(InNext);
-	while (Next != nullptr)
-	{
-		if (!ValidTypes.Contains(Next->sType))
-		{
-			UE_LOGF(LogRHI, Warning, "GetVKStructsFromPNext: Unexpected type found when reading pNext->sType %d, Valid Types: ", (uint32_t)Next->sType);
-		}
-
-		VkStructs.FindOrAdd(Next->sType) = Next;
-		Next = reinterpret_cast<const VkBaseInStructure*>(Next->pNext);
-	}
-}
-
-void HandleGraphicsPipelineCreatePNext(const VkGraphicsPipelineCreateInfo* PipelineCreateInfo, TArray<char>& MemoryStream)
-{
-	TMap<VkStructureType, const void*> VkStructs;
-	GetVKStructsFromPNext(PipelineCreateInfo->pNext, VkStructs, { VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR });
-
-	int32_t HandledCount = 0;
-
-	// FSR Create Info
-	bool bHasFSRCreateInfo = false;
-
-	const void** Struct = VkStructs.Find(VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR);
-	bHasFSRCreateInfo = Struct != nullptr;
-	COPY_TO_BUFFER(MemoryStream, &bHasFSRCreateInfo, sizeof(bool));
-
-	if (bHasFSRCreateInfo)
-	{
-		VkPipelineFragmentShadingRateStateCreateInfoKHR* FSRCreateInfo = (VkPipelineFragmentShadingRateStateCreateInfoKHR*)*Struct;
-		check(FSRCreateInfo->pNext == nullptr);
-		FSRCreateInfo->pNext = nullptr;
-
-		COPY_TO_BUFFER(MemoryStream, FSRCreateInfo, sizeof(VkPipelineFragmentShadingRateStateCreateInfoKHR));
-		HandledCount++;
-	} 
-
-	check(HandledCount == VkStructs.Num());
-}
-
-void HandlePipelineShaderStagePNext(const VkPipelineShaderStageCreateInfo* CreateInfo, TArray<char>& MemoryStream)
-{
-	TMap<VkStructureType, const void*> VkStructs;
-	GetVKStructsFromPNext(CreateInfo->pNext, VkStructs, { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO });
-
-	int32_t HandledCount = 0;
-
-	// Subgroup Size Info
-	bool bHasSubGroupSizeInfo = false;
-
-	const void** Struct = VkStructs.Find(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
-	bHasSubGroupSizeInfo = Struct != nullptr;
-	COPY_TO_BUFFER(MemoryStream, &bHasSubGroupSizeInfo, sizeof(bool));
-
-	if (bHasSubGroupSizeInfo)
-	{
-		VkPipelineShaderStageRequiredSubgroupSizeCreateInfo* SubgroupSizeCreateInfo = (VkPipelineShaderStageRequiredSubgroupSizeCreateInfo*)*Struct;
-		check(SubgroupSizeCreateInfo->pNext == nullptr);
-
-		COPY_TO_BUFFER(MemoryStream, SubgroupSizeCreateInfo, sizeof(VkPipelineShaderStageRequiredSubgroupSizeCreateInfo));
-		HandledCount++;
-	}
-
-	check(HandledCount == VkStructs.Num());
-}
-
-void HandleSubpassDescriptionPNext(VkSubpassDescription2* SubpassDescription, TArray<char>& MemoryStream)
-{
-	TMap<VkStructureType, const void*> VkStructs;
-	GetVKStructsFromPNext(SubpassDescription->pNext, VkStructs, { VK_STRUCTURE_TYPE_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR });
-
-	int32_t HandledCount = 0;
-
-	// FSR Create Info 
-	bool bHasFSRAttachmentCreateInfo = false;
-
-	const void** Struct = VkStructs.Find(VK_STRUCTURE_TYPE_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR);
-	bHasFSRAttachmentCreateInfo = Struct != nullptr;
-	COPY_TO_BUFFER(MemoryStream, &bHasFSRAttachmentCreateInfo, sizeof(bool));
-
-	if (bHasFSRAttachmentCreateInfo)
-	{
-		VkFragmentShadingRateAttachmentInfoKHR* FragmentShadingRateCreateInfo = (VkFragmentShadingRateAttachmentInfoKHR*)*Struct;
-
-		check(FragmentShadingRateCreateInfo->pFragmentShadingRateAttachment->pNext == nullptr);
-		COPY_TO_BUFFER(MemoryStream, FragmentShadingRateCreateInfo->pFragmentShadingRateAttachment, sizeof(VkAttachmentReference2));
-		COPY_TO_BUFFER(MemoryStream, &FragmentShadingRateCreateInfo->shadingRateAttachmentTexelSize, sizeof(VkExtent2D));
-		HandledCount++;
-	}
-
-	check(HandledCount == VkStructs.Num());
-}
-
-void HandleDepthStencilAttachmentPNext(const VkAttachmentReference2* Attachment, TArray<char>& MemoryStream)
-{
-	TMap<VkStructureType, const void*> VkStructs;
-	GetVKStructsFromPNext(Attachment->pNext, VkStructs, { VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_STENCIL_LAYOUT });
-
-	int32_t HandledCount = 0;
-
-	bool bHasStencilLayout = false;
-	
-	const void** Struct = VkStructs.Find(VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_STENCIL_LAYOUT);
-	bHasStencilLayout = Struct != nullptr;
-	COPY_TO_BUFFER(MemoryStream, &bHasStencilLayout, sizeof(bool));
-
-	if (bHasStencilLayout)
-	{
-		VkAttachmentReferenceStencilLayout* StencilLayout = (VkAttachmentReferenceStencilLayout*)*Struct;
-		check(StencilLayout->pNext == nullptr);
-		COPY_TO_BUFFER(MemoryStream, StencilLayout, sizeof(VkAttachmentReferenceStencilLayout));
-		HandledCount++;
-	}
-
-	check(HandledCount == VkStructs.Num());
-}
-
-void HandleAttachmentDescriptionPNext(const VkAttachmentDescription2& Description, TArray<char>& MemoryStream)
-{
-	TMap<VkStructureType, const void*> VkStructs;
-	GetVKStructsFromPNext(Description.pNext, VkStructs, { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_STENCIL_LAYOUT });
-
-	int32_t HandledCount = 0;
-
-	const void** Struct = VkStructs.Find(VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_STENCIL_LAYOUT);
-	const bool bHasStencilLayout = Struct != nullptr;
-	COPY_TO_BUFFER(MemoryStream, &bHasStencilLayout, sizeof(bool));
-
-	if (bHasStencilLayout)
-	{
-		VkAttachmentDescriptionStencilLayout* StencilLayout = (VkAttachmentDescriptionStencilLayout*)*Struct;
-		check(StencilLayout->pNext == nullptr);
-		COPY_TO_BUFFER(MemoryStream, StencilLayout, sizeof(VkAttachmentDescriptionStencilLayout));
-		HandledCount++;
-	}
-
-	check(HandledCount == VkStructs.Num());
-}
-
-void PipelineToBinary(FVulkanDevice* Device, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArray<char>& MemoryStream)
-{
-	static const unsigned int INITIAL_PSO_STREAM_SIZE = 64 * 1024;
-	MemoryStream.Reserve(INITIAL_PSO_STREAM_SIZE);
-	
-	GraphicsPipelineCreateInfo pipelineCreateInfo;
-
-	pipelineCreateInfo.PipelineCreateFlags = PipelineInfo->flags;
-	pipelineCreateInfo.StageCount = PipelineInfo->stageCount; 
-
-	pipelineCreateInfo.bHasVkPipelineVertexInputStateCreateInfo		= PipelineInfo->pVertexInputState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineInputAssemblyStateCreateInfo	= PipelineInfo->pInputAssemblyState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineTessellationStateCreateInfo	= PipelineInfo->pTessellationState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineViewportStateCreateInfo		= PipelineInfo->pViewportState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineRasterizationStateCreateInfo	= PipelineInfo->pRasterizationState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineMultisampleStateCreateInfo		= PipelineInfo->pMultisampleState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineDepthStencilStateCreateInfo	= PipelineInfo->pDepthStencilState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineColorBlendStateCreateInfo		= PipelineInfo->pColorBlendState != nullptr;
-	pipelineCreateInfo.bHasVkPipelineDynamicStateCreateInfo			= PipelineInfo->pDynamicState != nullptr;
-
-	pipelineCreateInfo.subpass = PipelineInfo->subpass;
-
-	TArray<const ANSICHAR*> InstanceLayers = GVulkanRHI->GetInstanceLayers();
-	CharArrayToBuffer(InstanceLayers, MemoryStream);
-	TArray<const ANSICHAR*> InstanceExtensions = GVulkanRHI->GetInstanceExtensions();
-	CharArrayToBuffer(InstanceExtensions, MemoryStream);
-	TArray<const ANSICHAR*> DeviceExtensions = Device->GetDeviceExtensions();
-	CharArrayToBuffer(DeviceExtensions, MemoryStream);
-	COPY_TO_BUFFER(MemoryStream, &pipelineCreateInfo, sizeof(GraphicsPipelineCreateInfo));
-
-	HandleGraphicsPipelineCreatePNext(PipelineInfo, MemoryStream);
-
-	// VkPipelineShaderStageCreateInfo
-	for (int32_t Idx = 0; Idx < PipelineInfo->stageCount; ++Idx)
-	{
-		VkPipelineShaderStageCreateInfo ShaderStage;
-		FMemory::Memzero(ShaderStage);
-
-		ShaderStage.sType = PipelineInfo->pStages[Idx].sType;
-		ShaderStage.flags = PipelineInfo->pStages[Idx].flags;
-		ShaderStage.stage = PipelineInfo->pStages[Idx].stage;
-
-		HandlePipelineShaderStagePNext(&PipelineInfo->pStages[Idx], MemoryStream);
-
-		COPY_TO_BUFFER(MemoryStream, &ShaderStage, sizeof(VkPipelineShaderStageCreateInfo));
-
-		uint32_t NameLength = static_cast<uint32_t>(strlen(PipelineInfo->pStages[Idx].pName)+1);
-
-		COPY_TO_BUFFER(MemoryStream, &NameLength, sizeof(uint32_t));
-		COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pName, NameLength);
-
-		const bool bHasSpecializationInfo = PipelineInfo->pStages[Idx].pSpecializationInfo != nullptr;
-		COPY_TO_BUFFER(MemoryStream, &bHasSpecializationInfo, sizeof(bHasSpecializationInfo));
-		if (bHasSpecializationInfo)
-		{
-			const VkSpecializationInfo SpecializationInfo = {
-				.mapEntryCount = PipelineInfo->pStages[Idx].pSpecializationInfo->mapEntryCount,
-				.pMapEntries = nullptr,
-				.dataSize = PipelineInfo->pStages[Idx].pSpecializationInfo->dataSize,
-				.pData = nullptr
-			};
-			COPY_TO_BUFFER(MemoryStream, &SpecializationInfo, sizeof(VkSpecializationInfo));
-			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pSpecializationInfo->pMapEntries, SpecializationInfo.mapEntryCount * sizeof(VkSpecializationMapEntry));
-			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pSpecializationInfo->pData, SpecializationInfo.dataSize);
-		}
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineVertexInputStateCreateInfo)
-	{
-		const VkPipelineVertexInputStateCreateInfo* VertexInputState = PipelineInfo->pVertexInputState;
-		check(VertexInputState->pNext == nullptr);
-
-		VkPipelineVertexInputStateCreateInfo CopyVertexInputState;
-		FMemory::Memzero(CopyVertexInputState);
-
-		CopyVertexInputState.sType = VertexInputState->sType;
-		CopyVertexInputState.flags = VertexInputState->flags;
-		CopyVertexInputState.vertexBindingDescriptionCount = VertexInputState->vertexBindingDescriptionCount;
-		CopyVertexInputState.vertexAttributeDescriptionCount = VertexInputState->vertexAttributeDescriptionCount;
-
-		COPY_TO_BUFFER(MemoryStream, &CopyVertexInputState, sizeof(VkPipelineVertexInputStateCreateInfo));
-		
-		if(VertexInputState->vertexBindingDescriptionCount > 0)
-		{
-			uint32_t Length = sizeof(VkVertexInputBindingDescription) * VertexInputState->vertexBindingDescriptionCount;
-			COPY_TO_BUFFER(MemoryStream, VertexInputState->pVertexBindingDescriptions, Length);
-		}
-
-		if(VertexInputState->vertexAttributeDescriptionCount > 0)
-		{
-			uint32_t Length = sizeof(VkVertexInputAttributeDescription) * VertexInputState->vertexAttributeDescriptionCount;
-			COPY_TO_BUFFER(MemoryStream, VertexInputState->pVertexAttributeDescriptions, Length);
-		}
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineInputAssemblyStateCreateInfo)
-	{
-		VkPipelineInputAssemblyStateCreateInfo InputAssemblyCreateInfo = *PipelineInfo->pInputAssemblyState;
-		check(PipelineInfo->pInputAssemblyState->pNext == nullptr);
-
-		InputAssemblyCreateInfo.pNext = nullptr;
-		COPY_TO_BUFFER(MemoryStream, &InputAssemblyCreateInfo, sizeof(VkPipelineInputAssemblyStateCreateInfo));
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineTessellationStateCreateInfo)
-	{
-		VkPipelineTessellationStateCreateInfo TesselationCreateInfo = *PipelineInfo->pTessellationState;
-		check(TesselationCreateInfo.pNext == nullptr);
-
-		TesselationCreateInfo.pNext = nullptr;
-		COPY_TO_BUFFER(MemoryStream, &TesselationCreateInfo, sizeof(VkPipelineTessellationStateCreateInfo));
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineViewportStateCreateInfo)
-	{
-		VkPipelineViewportStateCreateInfo ViewportState = *PipelineInfo->pViewportState;
-		check(ViewportState.pNext == nullptr);
-
-		ViewportState.pNext = nullptr;
-		COPY_TO_BUFFER(MemoryStream, &ViewportState, sizeof(VkPipelineViewportStateCreateInfo));
-
-		uint32_t ViewportCount = ViewportState.viewportCount && ViewportState.pViewports ? ViewportState.viewportCount : 0;
-		COPY_TO_BUFFER(MemoryStream, &ViewportCount, sizeof(uint32_t));
-
-		if (ViewportCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, ViewportState.pViewports, sizeof(VkViewport) * ViewportCount);
-		}
-
-		uint32_t ScissorCount = ViewportState.scissorCount && ViewportState.pScissors ? ViewportState.scissorCount : 0;
-		COPY_TO_BUFFER(MemoryStream, &ScissorCount, sizeof(uint32_t));
-
-		if (ScissorCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, ViewportState.pScissors, sizeof(VkRect2D) * ScissorCount);
-		}
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineRasterizationStateCreateInfo)
-	{
-		VkPipelineRasterizationStateCreateInfo RasterizationState = *PipelineInfo->pRasterizationState;
-		check(RasterizationState.pNext == nullptr);
-
-		COPY_TO_BUFFER(MemoryStream, &RasterizationState, sizeof(VkPipelineRasterizationStateCreateInfo));
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineMultisampleStateCreateInfo)
-	{
-		VkPipelineMultisampleStateCreateInfo MultiSampleState = *PipelineInfo->pMultisampleState;
-		check(MultiSampleState.pNext == nullptr);
-
-		COPY_TO_BUFFER(MemoryStream, &MultiSampleState, sizeof(VkPipelineMultisampleStateCreateInfo));
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineDepthStencilStateCreateInfo)
-	{
-		VkPipelineDepthStencilStateCreateInfo DepthStencilState = *PipelineInfo->pDepthStencilState;
-		check(DepthStencilState.pNext == nullptr);
-
-		COPY_TO_BUFFER(MemoryStream, &DepthStencilState, sizeof(VkPipelineDepthStencilStateCreateInfo));
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineColorBlendStateCreateInfo)
-	{
-		VkPipelineColorBlendStateCreateInfo ColorBlendState = *PipelineInfo->pColorBlendState;
-		check(ColorBlendState.pNext == nullptr);
-
-		ColorBlendState.pAttachments = nullptr;
-
-		COPY_TO_BUFFER(MemoryStream, &ColorBlendState, sizeof(VkPipelineColorBlendStateCreateInfo));
-
-		if(ColorBlendState.attachmentCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pColorBlendState->pAttachments, sizeof(VkPipelineColorBlendAttachmentState)* ColorBlendState.attachmentCount);
-		}
-	}
-
-	if (pipelineCreateInfo.bHasVkPipelineDynamicStateCreateInfo)
-	{
-		VkPipelineDynamicStateCreateInfo DynamicState = *PipelineInfo->pDynamicState;
-		check(DynamicState.pNext == nullptr);
-
-		DynamicState.pDynamicStates = nullptr;
-
-		COPY_TO_BUFFER(MemoryStream, &DynamicState, sizeof(VkPipelineDynamicStateCreateInfo));
-
-		if (DynamicState.dynamicStateCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pDynamicState->pDynamicStates, sizeof(VkDynamicState) * DynamicState.dynamicStateCount);
-		}
-	}
-
-	VkPipelineLayoutCreateInfo PipelineLayout;
-	FMemory::Memzero(PipelineLayout);
-
-	PipelineLayout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-	PipelineLayout.setLayoutCount = GfxEntry->DescriptorSetLayoutBindings.Num();
-	
-	COPY_TO_BUFFER(MemoryStream, &PipelineLayout, sizeof(VkPipelineLayoutCreateInfo));
-
-	for (uint32_t Idx = 0; Idx < GfxEntry->DescriptorSetLayoutBindings.Num(); ++Idx)
-	{
-		uint32_t SetBindingsCount = GfxEntry->DescriptorSetLayoutBindings[Idx].Num();
-		COPY_TO_BUFFER(MemoryStream, &SetBindingsCount, sizeof(uint32_t));
-
-		for (auto DescriptorSetBinding : GfxEntry->DescriptorSetLayoutBindings[Idx])
-		{
-			VkDescriptorSetLayoutBinding binding;
-			binding.descriptorType = (VkDescriptorType)DescriptorSetBinding.DescriptorType;
-			binding.binding = DescriptorSetBinding.Binding;
-			binding.stageFlags = DescriptorSetBinding.StageFlags;
-			binding.descriptorCount = 1;
-			binding.pImmutableSamplers = 0;
-
-			COPY_TO_BUFFER(MemoryStream, &binding, sizeof(VkDescriptorSetLayoutBinding));
-		}
-	}
-
-	// Render pass
-	bool bUseRenderPass2 = false;
-
-	bUseRenderPass2 = Device->GetOptionalExtensions().HasKHRRenderPass2;
-
-	COPY_TO_BUFFER(MemoryStream, &bUseRenderPass2, sizeof(bool));
-
-	if (bUseRenderPass2)
-	{
-		FVulkanRenderPassBuilder<FVulkanSubpassDescription<VkSubpassDescription2>, FVulkanSubpassDependency<VkSubpassDependency2>, FVulkanAttachmentReference<VkAttachmentReference2>, FVulkanAttachmentDescription<VkAttachmentDescription2>, FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo2>> Creator(*Device);
-	
-		Creator.BuildCreateInfo(*RTLayout);
-
-		FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo2>& CreateInfo = Creator.GetCreateInfo();
-
-		VkRenderPassCreateInfo2 RenderPassCreateInfo;
-		FMemory::Memzero(RenderPassCreateInfo);
-
-		RenderPassCreateInfo.sType = CreateInfo.sType;
-		RenderPassCreateInfo.flags = CreateInfo.flags;
-		RenderPassCreateInfo.attachmentCount = CreateInfo.attachmentCount;
-		RenderPassCreateInfo.subpassCount = CreateInfo.subpassCount;
-		RenderPassCreateInfo.dependencyCount = CreateInfo.dependencyCount;
-		RenderPassCreateInfo.correlatedViewMaskCount = CreateInfo.correlatedViewMaskCount;
-
-		COPY_TO_BUFFER(MemoryStream, &RenderPassCreateInfo, sizeof(VkRenderPassCreateInfo2));
-
-		// Check for VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT
-		bool bHasCreateInfoNext = RenderPassCreateInfo.pNext != nullptr;
-		COPY_TO_BUFFER(MemoryStream, &bHasCreateInfoNext, sizeof(bool));
-
-		if (bHasCreateInfoNext)
-		{
-			VkStructureType NextType = *(VkStructureType*)RenderPassCreateInfo.pNext;
-			check(NextType == VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT);
-
-			VkRenderPassFragmentDensityMapCreateInfoEXT* FragmentDensityMap = (VkRenderPassFragmentDensityMapCreateInfoEXT*)RenderPassCreateInfo.pNext;
-			COPY_TO_BUFFER(MemoryStream, FragmentDensityMap, sizeof(VkRenderPassFragmentDensityMapCreateInfoEXT));
-
-			check(FragmentDensityMap->pNext == nullptr);
-		}
-
-		if(RenderPassCreateInfo.attachmentCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, CreateInfo.pAttachments, sizeof(VkAttachmentDescription2) * RenderPassCreateInfo.attachmentCount);
-
-			for (uint32_t AttachmentIndex = 0; AttachmentIndex < RenderPassCreateInfo.attachmentCount; ++AttachmentIndex)
-			{
-				HandleAttachmentDescriptionPNext(CreateInfo.pAttachments[AttachmentIndex], MemoryStream);
-			}
-		}
-
-		if(RenderPassCreateInfo.dependencyCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, CreateInfo.pDependencies, sizeof(VkSubpassDependency2) * RenderPassCreateInfo.dependencyCount);
-		}
-
-		for (uint32_t Idx = 0; Idx < RenderPassCreateInfo.subpassCount; ++Idx)
-		{
-			VkSubpassDescription2 SubpassDescription = CreateInfo.pSubpasses[Idx];
-			SubpassDescription.pColorAttachments = nullptr;
-			SubpassDescription.pDepthStencilAttachment = nullptr;
-			SubpassDescription.pPreserveAttachments = nullptr;
-			SubpassDescription.pInputAttachments = nullptr;
-			SubpassDescription.pResolveAttachments = nullptr;
-			
-			COPY_TO_BUFFER(MemoryStream, &SubpassDescription, sizeof(VkSubpassDescription2));
-
-			HandleSubpassDescriptionPNext(&SubpassDescription, MemoryStream);
-
-			if(SubpassDescription.colorAttachmentCount > 0)
-			{
-				for (uint32_t n = 0; n < SubpassDescription.colorAttachmentCount; ++n)
-				{
-					check(CreateInfo.pSubpasses[Idx].pColorAttachments[n].pNext == nullptr);
-				}
-				COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pColorAttachments, sizeof(VkAttachmentReference2) * SubpassDescription.colorAttachmentCount);
-			}
-
-			if(SubpassDescription.inputAttachmentCount > 0)
-			{
-				for (uint32_t n = 0; n < SubpassDescription.inputAttachmentCount; ++n)
-				{
-					check(CreateInfo.pSubpasses[Idx].pInputAttachments[n].pNext == nullptr);
-				}
-				COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pInputAttachments, sizeof(VkAttachmentReference2) * SubpassDescription.inputAttachmentCount);
-			}
-
-			bool bHasResolveAttachment = CreateInfo.pSubpasses[Idx].pResolveAttachments != nullptr;
-			COPY_TO_BUFFER(MemoryStream, &bHasResolveAttachment, sizeof(bool));
-
-			if (bHasResolveAttachment)
-			{
-				if(SubpassDescription.colorAttachmentCount > 0)
-				{
-					for (uint32_t n = 0; n < SubpassDescription.colorAttachmentCount; ++n)
-					{
-						check(CreateInfo.pSubpasses[Idx].pResolveAttachments[n].pNext == nullptr);
-					}
-					check(CreateInfo.pSubpasses[Idx].pResolveAttachments == nullptr);
-					COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pResolveAttachments, sizeof(VkAttachmentReference2)* SubpassDescription.colorAttachmentCount);
-				}
-			}
-
-			bool bHasDepthStencilAttachment = CreateInfo.pSubpasses[Idx].pDepthStencilAttachment != nullptr;
-			COPY_TO_BUFFER(MemoryStream, &bHasDepthStencilAttachment, sizeof(bool));
-
-			if (bHasDepthStencilAttachment)
-			{
-				HandleDepthStencilAttachmentPNext(CreateInfo.pSubpasses[Idx].pDepthStencilAttachment, MemoryStream);
-				COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pDepthStencilAttachment, sizeof(VkAttachmentReference2));
-			}
-		}
-
-		if(RenderPassCreateInfo.correlatedViewMaskCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, CreateInfo.pCorrelatedViewMasks, sizeof(uint32_t) * RenderPassCreateInfo.correlatedViewMaskCount);
-		}
-	}
-	else
-	{
-		FVulkanRenderPassBuilder<FVulkanSubpassDescription<VkSubpassDescription>, FVulkanSubpassDependency<VkSubpassDependency>, FVulkanAttachmentReference<VkAttachmentReference>, FVulkanAttachmentDescription<VkAttachmentDescription>, FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo>> Creator(*Device);
-	
-		Creator.BuildCreateInfo(*RTLayout);
-
-		FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo>& CreateInfo = Creator.GetCreateInfo();
-
-		VkRenderPassCreateInfo RenderPassCreateInfo;
-		FMemory::Memzero(RenderPassCreateInfo);
-
-		RenderPassCreateInfo.sType = CreateInfo.sType;
-		RenderPassCreateInfo.flags = CreateInfo.flags;
-		RenderPassCreateInfo.attachmentCount = CreateInfo.attachmentCount;
-		RenderPassCreateInfo.subpassCount = CreateInfo.subpassCount;
-		RenderPassCreateInfo.dependencyCount = CreateInfo.dependencyCount;
-
-		COPY_TO_BUFFER(MemoryStream, &RenderPassCreateInfo, sizeof(VkRenderPassCreateInfo));
-
-		bool bHasCreateInfoNext = RenderPassCreateInfo.pNext != nullptr;
-		COPY_TO_BUFFER(MemoryStream, &bHasCreateInfoNext, sizeof(bool));
-
-		if (bHasCreateInfoNext)
-		{
-			VkStructureType NextType = *(VkStructureType*)RenderPassCreateInfo.pNext;
-			check(NextType == VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT);
-
-			VkRenderPassFragmentDensityMapCreateInfoEXT* FragmentDensityMap = (VkRenderPassFragmentDensityMapCreateInfoEXT*)RenderPassCreateInfo.pNext;
-			COPY_TO_BUFFER(MemoryStream, FragmentDensityMap, sizeof(VkRenderPassFragmentDensityMapCreateInfoEXT));
-
-			check(FragmentDensityMap->pNext == nullptr);
-			// TODO: Support Multiview create info
-		} 
-
-		if(RenderPassCreateInfo.attachmentCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, CreateInfo.pAttachments, sizeof(VkAttachmentDescription) * RenderPassCreateInfo.attachmentCount);
-		}
-
-		if(RenderPassCreateInfo.dependencyCount > 0)
-		{
-			COPY_TO_BUFFER(MemoryStream, CreateInfo.pDependencies, sizeof(VkSubpassDependency) * RenderPassCreateInfo.dependencyCount);
-		}
-
-		for (uint32_t Idx = 0; Idx < RenderPassCreateInfo.subpassCount; ++Idx)
-		{
-			VkSubpassDescription SubpassDescription = CreateInfo.pSubpasses[Idx];
-			SubpassDescription.pColorAttachments = nullptr;
-			SubpassDescription.pDepthStencilAttachment = nullptr;
-			SubpassDescription.pPreserveAttachments = nullptr;
-			SubpassDescription.pInputAttachments = nullptr;
-			SubpassDescription.pResolveAttachments = nullptr;
-			
-			COPY_TO_BUFFER(MemoryStream, &SubpassDescription, sizeof(VkSubpassDescription));
-
-			if(SubpassDescription.colorAttachmentCount > 0)
-			{
-				COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pColorAttachments, sizeof(VkAttachmentReference) * SubpassDescription.colorAttachmentCount);
-			}
-
-			if(SubpassDescription.inputAttachmentCount > 0)
-			{
-				COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pInputAttachments, sizeof(VkAttachmentReference) * SubpassDescription.inputAttachmentCount);
-			}
-
-			bool bHasResolveAttachment = CreateInfo.pSubpasses[Idx].pResolveAttachments != nullptr;
-			COPY_TO_BUFFER(MemoryStream, &bHasResolveAttachment, sizeof(bool));
-
-			if (bHasResolveAttachment)
-			{
-				if(SubpassDescription.colorAttachmentCount > 0)
-				{
-					COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pResolveAttachments, sizeof(VkAttachmentReference)* SubpassDescription.colorAttachmentCount);
-				}
-			}
-
-			bool bHasDepthStencilAttachment = CreateInfo.pSubpasses[Idx].pDepthStencilAttachment != nullptr;
-			COPY_TO_BUFFER(MemoryStream, &bHasDepthStencilAttachment, sizeof(bool));
-
-			if (bHasDepthStencilAttachment)
-			{
-				COPY_TO_BUFFER(MemoryStream, CreateInfo.pSubpasses[Idx].pDepthStencilAttachment, sizeof(VkAttachmentReference));
-			}
-		}
-	}
-}
 
 #if UE_BUILD_SHIPPING
 #define CHECK_JNI_EXCEPTIONS(env)  env->ExceptionClear();
@@ -1702,7 +1106,6 @@ namespace AndroidVulkanService
 struct FVKRemoteProgramCompileJNI
 {
 	jclass PSOServiceAccessor = 0;
-	jmethodID DispatchPSOCompile = 0;
 	jmethodID DispatchPSOCompileShm = 0;
 	jmethodID StartRemoteProgramLink = 0;
 	jmethodID HaveServicesFailed = 0;
@@ -1738,9 +1141,7 @@ struct FVKRemoteProgramCompileJNI
 		CHECK_JNI_EXCEPTIONS(Env);
 		if (PSOServiceAccessor)
 		{
-			DispatchPSOCompile = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_VKPSOGFXCompile", "([BJ[B[B[B[BZ)Lcom/epicgames/unreal/psoservices/PSOProgramServiceAccessor$JNIProgramLinkResponse;", false);
-			CHECK_JNI_EXCEPTIONS(Env);
-			DispatchPSOCompileShm = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_VKPSOGFXCompileShm", "([BJIJJJJZ)Lcom/epicgames/unreal/psoservices/PSOProgramServiceAccessor$JNIProgramLinkResponse;", false);
+			DispatchPSOCompileShm = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_VKPSOGFXCompileShm", "([BJIJJZ)Lcom/epicgames/unreal/psoservices/PSOProgramServiceAccessor$JNIProgramLinkResponse;", false);
 			CHECK_JNI_EXCEPTIONS(Env);
 			StartRemoteProgramLink = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_StartRemoteProgramLink", "(IZZ)Z", false);
 			CHECK_JNI_EXCEPTIONS(Env);
@@ -1768,7 +1169,7 @@ struct FVKRemoteProgramCompileJNI
 			CHECK_JNI_EXCEPTIONS(Env);
 		}
 
-		bAllFound = PSOServiceAccessor && DispatchPSOCompile && DispatchPSOCompileShm && StartRemoteProgramLink && HaveServicesFailed && AreProgramServicesReady && StopRemoteProgramLink && SetProgramInitDataRetainLimit && GetRetainedProgramInitDataPath
+		bAllFound = PSOServiceAccessor && DispatchPSOCompileShm && StartRemoteProgramLink && HaveServicesFailed && AreProgramServicesReady && StopRemoteProgramLink && SetProgramInitDataRetainLimit && GetRetainedProgramInitDataPath
 			&& ProgramResponseClass && ProgramResponse_SuccessField && ProgramResponse_CompiledBinaryField && ProgramResponse_ErrorField && ProgramResponse_SHMOutputHandleField && ProgramResponse_CompilationDurationField;
 		UE_CLOGF(!bAllFound, LogRHI, Fatal, "Failed to find JNI Vulkan remote program compiler.");
 	}
@@ -1936,6 +1337,169 @@ FString FVulkanAndroidPlatform::GetCompiledPSOCacheTopFolderPath()
 #endif
 }
 
+// The engine consumer derives the abstract context: Serialize() forwards to an FArchive,
+// and Alloc() uses a simple tracking allocator that frees every load-time allocation when
+// the context is destroyed (so the reconstructed graph is valid for the context's life).
+class FMemoryArchiveContext final : public FVulkanArchiveContext
+{
+public:
+	explicit FMemoryArchiveContext(FArchive& InAr)
+		: FVulkanArchiveContext(InAr.IsSaving()), Ar(InAr)
+	{
+	}
+
+	virtual ~FMemoryArchiveContext() override
+	{
+		for (void* Ptr : Allocations)
+		{
+			FMemory::Free(Ptr); 
+		}
+	}
+
+	virtual void Serialize(void* Data, size_t Size) override
+	{
+		Ar.Serialize(Data, (int64)Size);
+	}
+
+	virtual void* Alloc(size_t Size, size_t Alignment) override
+	{
+		void* Ptr = FMemory::Malloc(Size, (uint32)Alignment);
+		Allocations.Add(Ptr);
+		return Ptr;
+	}
+
+	virtual void LogError(const char* Message) override
+	{
+		UE_LOG(LogTemp, Error, TEXT("%hs"), Message);
+	}
+
+private:
+	FArchive& Ar;
+	TArray<void*> Allocations;
+};
+
+static_assert(ShaderStage::NumGraphicsStages == FVulkanArchiveContext::MaxShaderCodeSlots, "MaxShaderCodeSlots must be updated to fit NumGraphicsStages.");
+
+
+void FVulkanAndroidPlatform::SerializeDeviceCreateInfo(const VkPhysicalDeviceProperties& PhysicalDeviceProperties, VkDeviceCreateInfo& DeviceCreateInfo)
+{
+	const VkApplicationInfo ApplicationInfo = {
+		.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+		.pNext = nullptr,
+		.pApplicationName = "UEPSOService",
+		.applicationVersion = VK_MAKE_VERSION(1, 0, 0),
+		.pEngineName = nullptr,
+		.engineVersion = VK_MAKE_VERSION(1, 0, 0),
+		.apiVersion = GVulkanRHI->GetApiVersion()
+	};
+
+	const TArray<const ANSICHAR*>& InstanceLayers = GVulkanRHI->GetInstanceLayers();
+	const TArray<const ANSICHAR*>& InstanceExtensions = GVulkanRHI->GetInstanceExtensions();
+	VkInstanceCreateInfo InstanceCreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+		.pNext = nullptr,
+		.flags = 0,
+		.pApplicationInfo = &ApplicationInfo,
+		.enabledLayerCount = (uint32)InstanceLayers.Num(),
+		.ppEnabledLayerNames = InstanceLayers.IsEmpty() ? nullptr : InstanceLayers.GetData(),
+		.enabledExtensionCount = (uint32)InstanceExtensions.Num(),
+		.ppEnabledExtensionNames = InstanceExtensions.IsEmpty() ? nullptr : InstanceExtensions.GetData()
+	};
+
+	VkPhysicalDeviceProperties2 PhysicalDeviceProperties2 = {
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+		.pNext = nullptr,
+		.properties = PhysicalDeviceProperties
+	};
+
+	SerializedDeviceCreateInfo.Empty(8 * 1024);
+	FMemoryWriter ArWriter(SerializedDeviceCreateInfo);
+	FMemoryArchiveContext Ctx(ArWriter);
+	VulkanArchive::SerializeDeviceCreateInfo(Ctx, InstanceCreateInfo, PhysicalDeviceProperties2, DeviceCreateInfo);
+}
+
+static void SerializeGraphicsPipelineCreateInfo(FVulkanDevice& Device, VkGraphicsPipelineCreateInfo& GraphicsPipelineCreateInfo, const FGfxPipelineDesc& GfxEntry, const FVulkanRenderTargetLayout& RTLayout, FMemoryArchiveContext& Ctx)
+{
+	const bool bSupportsRenderPass2 = Device.GetOptionalExtensions().HasKHRRenderPass2;
+	FVulkanRenderPassBuilder<FVulkanSubpassDescription<VkSubpassDescription>, FVulkanSubpassDependency<VkSubpassDependency>, FVulkanAttachmentReference<VkAttachmentReference>, FVulkanAttachmentDescription<VkAttachmentDescription>, FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo>> RenderPassBuilder(Device);
+	FVulkanRenderPassBuilder<FVulkanSubpassDescription<VkSubpassDescription2>, FVulkanSubpassDependency<VkSubpassDependency2>, FVulkanAttachmentReference<VkAttachmentReference2>, FVulkanAttachmentDescription<VkAttachmentDescription2>, FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo2>> RenderPass2Builder(Device);
+	const VkRenderPassCreateInfo* RenderPassCreateInfo = nullptr;
+	const VkRenderPassCreateInfo2* RenderPassCreateInfo2 = nullptr;
+	if (!Device.GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		if (bSupportsRenderPass2)
+		{
+			RenderPass2Builder.BuildCreateInfo(RTLayout);
+			FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo2>& CreateInfo = RenderPass2Builder.GetCreateInfo();
+			RenderPassCreateInfo2 = &CreateInfo;
+		}
+		else
+		{
+			RenderPassBuilder.BuildCreateInfo(RTLayout);
+			FVulkanRenderPassCreateInfo<VkRenderPassCreateInfo>& CreateInfo = RenderPassBuilder.GetCreateInfo();
+			RenderPassCreateInfo = &CreateInfo;
+		}
+	}
+
+	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+	{
+		checkNoEntry();
+	}
+	else if (Device.GetBindlessDescriptorManager()->UseDescriptorBuffers())
+	{
+		FVulkanBindlessDescriptorManager::FDescriptorBufferDescriptorSetInfos Infos;
+		Device.GetBindlessDescriptorManager()->GetDescriptorSetLayoutCreateInfo(Infos);
+		const VkDescriptorSetLayoutCreateInfo* DescriptorSetLayoutCreateInfos = Infos.DescriptorSetLayoutCreateInfo;
+
+		TConstArrayView<VkPushConstantRange> PushConstantRanges = Device.GetBindlessDescriptorManager()->GetPushConstantRanges();
+
+		VkPipelineLayoutCreateInfo PipelineLayoutCreateInfo =
+		{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = 0,
+			.setLayoutCount = UE_ARRAY_COUNT(Infos.DescriptorSetLayoutCreateInfo),
+			.pSetLayouts = nullptr,  // will be filled from VkDescriptorSetLayoutCreateInfo when deserialized
+			.pushConstantRangeCount = PushConstantRanges.Num(),
+			.pPushConstantRanges = PushConstantRanges.GetData()
+		};
+
+		VulkanArchive::SerializeGraphicsPipelineCreateInfo(
+			Ctx,
+			DescriptorSetLayoutCreateInfos,
+			PipelineLayoutCreateInfo,
+			RenderPassCreateInfo,
+			RenderPassCreateInfo2,
+			GraphicsPipelineCreateInfo);
+	}
+	else
+	{
+		TArray<VkDescriptorSetLayoutCreateInfo> DescriptorSets;
+		TArray<VkDescriptorSetLayoutBinding> Bindings;
+		GfxEntry.WriteInto(DescriptorSets, Bindings);
+		const VkDescriptorSetLayoutCreateInfo* DescriptorSetLayoutCreateInfos = DescriptorSets.GetData();
+
+		VkPipelineLayoutCreateInfo PipelineLayoutCreateInfo = {
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = 0,
+			.setLayoutCount = GfxEntry.DescriptorSetLayoutBindings.Num(),
+			.pSetLayouts = nullptr,  // will be filled from VkDescriptorSetLayoutCreateInfo when deserialized
+			.pushConstantRangeCount = 0,
+			.pPushConstantRanges = nullptr
+		};
+
+		VulkanArchive::SerializeGraphicsPipelineCreateInfo(
+			Ctx,
+			DescriptorSetLayoutCreateInfos,
+			PipelineLayoutCreateInfo,
+			RenderPassCreateInfo,
+			RenderPassCreateInfo2,
+			GraphicsPipelineCreateInfo);
+	}
+}
+
+
 VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 		FVulkanDevice* Device, 
 		const TArrayView<const uint8> ContextData,
@@ -1944,8 +1508,7 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 		const VkGraphicsPipelineCreateInfo* PipelineInfo, 
 		const FGfxPipelineDesc* GfxEntry, 
 		const FVulkanRenderTargetLayout* RTLayout, 
-		TArrayView<const uint32_t> VS, 
-		TArrayView<const uint32_t> PS, 
+		TConstArrayView<FVulkanShader*> Shaders,
 		size_t& AfterSize,
 		FString* FailureMessageOUT
 	)
@@ -1963,8 +1526,16 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 
 // 	FScopedDurationTimeLogger Timer(TEXT("FVulkanAndroidPlatform::PrecompilePSO"));
 
-	TArray<char> MemoryStream;
-	PipelineToBinary(Device, PipelineInfo, GfxEntry, RTLayout, MemoryStream);
+	static constexpr uint32 EXTRA_STREAM_SIZE = 32 * 1024;
+	TArray<uint8> RawBytes;
+	RawBytes.Reserve(SerializedDeviceCreateInfo.Num() + EXTRA_STREAM_SIZE);
+	FMemoryWriter ArWriter(RawBytes);
+
+	// Start the serialization array with the data to create the device
+	ArWriter.Serialize(SerializedDeviceCreateInfo.GetData(), SerializedDeviceCreateInfo.Num());
+
+	FMemoryArchiveContext Ctx(ArWriter);
+	SerializeGraphicsPipelineCreateInfo(*Device, *const_cast<VkGraphicsPipelineCreateInfo*>(PipelineInfo), *GfxEntry, *RTLayout, Ctx);
 
 	bool bResult = false;
 	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
@@ -1972,14 +1543,28 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 
 	if (Env && ensure(VKRemoteProgramCompileJNI.bAllFound))
 	{
-		// In this version we pass all data via shared buffer, offsets are still supplied via args
-		auto ArrayByteSize = [](const auto& ArrayToSize) {return ArrayToSize.GetTypeSize() * ArrayToSize.Num(); };
+		// Cumulate the total size of the shaders
+		uint64 TotalShaderSize = 0;
+		check(Shaders.Num() <= FVulkanArchiveContext::MaxShaderCodeSlots);
+		for (int32 ShaderIndex = 0; ShaderIndex < Shaders.Num(); ++ShaderIndex)
+		{
+			if (Shaders[ShaderIndex])
+			{
+				FVulkanShader::FSpirvCode SpirvCode = Shaders[ShaderIndex]->GetPatchedSpirvCode(*GfxEntry);
+				TArrayView<uint32_t> CodeView = SpirvCode.GetCodeView();
 
-		const uint64 VSSize = ArrayByteSize(VS);
-		const uint64 PSSize = ArrayByteSize(PS);
-		const uint64 PSOParamsSize = ArrayByteSize(MemoryStream);
-		const uint64 PreSuppliedCacheSize = ArrayByteSize(OptionalPSOCacheData);
-		const uint64 TotalOutputSize = VSSize + PSSize + PSOParamsSize + PreSuppliedCacheSize;
+				const uint32 CodeViewBytes = CodeView.NumBytes();
+				TotalShaderSize += sizeof(CodeViewBytes) + CodeViewBytes;
+			}
+			else
+			{
+				TotalShaderSize += sizeof(uint32); // we still write out a uint32
+			}
+		}
+
+		const uint64 PSOParamsSize = RawBytes.NumBytes();
+		const uint64 PreSuppliedCacheSize = OptionalPSOCacheData.NumBytes();
+		const uint64 TotalOutputSize = Align(RawBytes.NumBytes(), 4) + TotalShaderSize + PreSuppliedCacheSize;
 
 		auto ContextJavaArray = NewScopedJavaObject(Env, Env->NewByteArray(ContextData.Num()));
 		Env->SetByteArrayRegion(*ContextJavaArray, 0, ContextData.Num(), reinterpret_cast<const jbyte*>(ContextData.GetData()));
@@ -1997,24 +1582,51 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 			{
 				// By default it has PROT_READ | PROT_WRITE | PROT_EXEC.
 				size_t memSize = ASharedMemory_getSize(SharedMemFD);
-				char* SharedBuffer = (char*)mmap(NULL, memSize, PROT_READ | PROT_WRITE, MAP_SHARED, SharedMemFD, 0);
+				uint8* SharedBuffer = (uint8*)mmap(NULL, memSize, PROT_READ | PROT_WRITE, MAP_SHARED, SharedMemFD, 0);
 				if (ensure(SharedBuffer))
 				{
-					char* AppendPtr = SharedBuffer;
-					auto AppendBuffer = [&AppendPtr,&SharedBuffer,&TotalSHMSize](const auto& AppendMe)
+					uint8* AppendPtr = SharedBuffer;
+					auto AppendData = [&AppendPtr, &SharedBuffer, &TotalSHMSize](const void* Data, size_t NumBytes)
 					{
-						const size_t NumBytes = AppendMe.Num() * AppendMe.GetTypeSize();
 						if( ensure(AppendPtr>=SharedBuffer && ((AppendPtr+NumBytes) <= (SharedBuffer+TotalSHMSize))) )
 						{
-							FMemory::Memcpy(AppendPtr, (const char*)AppendMe.GetData(), NumBytes);
+							FMemory::Memcpy(AppendPtr, Data, NumBytes);
 							AppendPtr += NumBytes;
 						}
 					};
 
-					AppendBuffer(VS);
-					AppendBuffer(PS);
-					AppendBuffer(MemoryStream);
-					AppendBuffer(OptionalPSOCacheData);
+					AppendData(RawBytes.GetData(), RawBytes.NumBytes());
+
+					// Make sure the shader code that follows is 4byte aligned
+					const uint32 PaddingSize = Align(RawBytes.NumBytes(), 4) - RawBytes.NumBytes();
+					if (PaddingSize)
+					{
+						AppendData(&PaddingSize, PaddingSize);
+					}
+
+					check(Shaders.Num() <= FVulkanArchiveContext::MaxShaderCodeSlots);
+					for (int32 ShaderIndex = 0; ShaderIndex < Shaders.Num(); ++ShaderIndex)
+					{
+						if (Shaders[ShaderIndex])
+						{
+							FVulkanShader::FSpirvCode SpirvCode = Shaders[ShaderIndex]->GetPatchedSpirvCode(*GfxEntry);
+							TArrayView<uint32_t> CodeView = SpirvCode.GetCodeView();
+
+							const uint32 CodeViewBytes = CodeView.NumBytes();
+							AppendData(&CodeViewBytes, sizeof(CodeViewBytes));
+							if (CodeViewBytes)
+							{
+								AppendData(CodeView.GetData(), CodeViewBytes);
+							}
+						}
+						else
+						{
+							const uint32 CodeViewBytes = 0;
+							AppendData(&CodeViewBytes, sizeof(CodeViewBytes));
+						}
+					}
+
+					AppendData(OptionalPSOCacheData.GetData(), OptionalPSOCacheData.NumBytes());
 
 					// limit access to read only
 					ASharedMemory_setProt(SharedMemFD, PROT_READ);
@@ -2023,7 +1635,7 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 					bool bEnableTimeOuts = !FPlatformMisc::IsDebuggerPresent();
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanAndroid_PrecompilePSOJAVA);
-						ProgramResponseObj = NewScopedJavaObject(Env, Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.DispatchPSOCompileShm, *ContextJavaArray, PriorityInfo.GetPriorityInfo(), SharedMemFD, VSSize, PSSize, PSOParamsSize, PreSuppliedCacheSize, bEnableTimeOuts));
+						ProgramResponseObj = NewScopedJavaObject(Env, Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.DispatchPSOCompileShm, *ContextJavaArray, PriorityInfo.GetPriorityInfo(), SharedMemFD, PSOParamsSize, PreSuppliedCacheSize, bEnableTimeOuts));
 					}
 					CHECK_JNI_EXCEPTIONS(Env);
 					munmap(SharedBuffer, memSize);

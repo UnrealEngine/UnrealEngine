@@ -159,6 +159,7 @@ struct FGfxPipelineDesc
 	TArray<FBlendAttachment> ColorAttachmentStates;
 
 	TArray<TArray<FDescriptorSetLayoutBinding>> DescriptorSetLayoutBindings;
+	void WriteInto(TArray<VkDescriptorSetLayoutCreateInfo>& OutDescriptorSets, TArray<VkDescriptorSetLayoutBinding>& OutBindings) const;
 
 	struct FVertexBinding
 	{

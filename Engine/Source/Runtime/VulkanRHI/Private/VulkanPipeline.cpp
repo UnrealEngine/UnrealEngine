@@ -828,6 +828,46 @@ void FGfxPipelineDesc::FBlendAttachment::WriteInto(VkPipelineColorBlendAttachmen
 	Out.colorWriteMask =		(VkColorComponentFlags)ColorWriteMask;
 }
 
+void FGfxPipelineDesc::WriteInto(TArray<VkDescriptorSetLayoutCreateInfo>& OutDescriptorSets, TArray<VkDescriptorSetLayoutBinding>& OutBindings) const
+{
+	// Size the output binding array only once (important for pointers not to move)
+	{
+		int32 TotalBindingCount = 0;
+		for (const TArray<FDescriptorSetLayoutBinding>& BindingArray : DescriptorSetLayoutBindings)
+		{
+			TotalBindingCount += BindingArray.Num();
+		}
+		OutBindings.SetNumUninitialized(TotalBindingCount);
+		OutDescriptorSets.SetNumUninitialized(DescriptorSetLayoutBindings.Num());
+	}
+
+	uint32 CurrentBindingIndex = 0;
+	for (int32 LayoutIndex = 0; LayoutIndex < DescriptorSetLayoutBindings.Num(); ++LayoutIndex)
+	{
+		const TArray<FDescriptorSetLayoutBinding>& BindingArray = DescriptorSetLayoutBindings[LayoutIndex];
+		const uint32 BindingCount = BindingArray.Num();
+
+		OutDescriptorSets[LayoutIndex] = {
+			.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = 0,
+			.bindingCount = BindingCount,
+			.pBindings = BindingCount ? &OutBindings[CurrentBindingIndex] : nullptr
+		};
+
+		for (const FDescriptorSetLayoutBinding& Binding : BindingArray)
+		{
+			OutBindings[CurrentBindingIndex] = {
+				.binding = Binding.Binding,
+				.descriptorType = (VkDescriptorType)Binding.DescriptorType,
+				.descriptorCount = 1,
+				.stageFlags = Binding.StageFlags,
+				.pImmutableSamplers = nullptr
+			};
+			CurrentBindingIndex++;
+		}
+	}
+}
 
 void FDescriptorSetLayoutBinding::ReadFrom(const VkDescriptorSetLayoutBinding& InState)
 {
@@ -2044,10 +2084,6 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType, FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, VkPipelineCache DestPipelineCache, FRWLock& PipelineLock)
 {
 	VkResult Result = VK_ERROR_INITIALIZATION_FAILED;
-	FVulkanShader::FSpirvCode VS = PSO->GetPatchedSpirvCode(Shaders[ShaderStage::Vertex]);
-	FVulkanShader::FSpirvCode PS = PSO->GetPatchedSpirvCode(Shaders[ShaderStage::Pixel]);
-	TArrayView<uint32_t> VSCode = VS.GetCodeView();
-	TArrayView<uint32_t> PSCode = PS.GetCodeView();
 	size_t AfterSize = 0;
 
 	VkPipelineCache LocalPipelineCache = VK_NULL_HANDLE;
@@ -2055,7 +2091,7 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 
 	TArray<uint8> InitialCacheData;
 	bool bSupplyDestPSOCacheData = false; // this can be an optimization, but only if the PSO compile is able to use content from an existing cache.
-	if( bSupplyDestPSOCacheData )
+	if (bSupplyDestPSOCacheData)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_ExternalInitialCache);
 		FRWScopeLock Lock(PipelineLock, SLT_Write);
@@ -2066,18 +2102,32 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 	}
 
 	TArray<uint8> HashBytes;
-	HashBytes.SetNumZeroed(sizeof(FShaderHash::Hash) * 2);
-	if(Shaders[ShaderStage::Vertex])
+	HashBytes.SetNumZeroed(sizeof(FShaderHash::Hash) * ShaderStage::NumGraphicsStages);
+	constexpr uint32 SizeOfHash = sizeof(FShaderHash::Hash);
+	if (Shaders[ShaderStage::Vertex])
 	{
-		FMemory::Memcpy(HashBytes.GetData(), &static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash().Hash, sizeof(FShaderHash::Hash));
+		FMemory::Memcpy(HashBytes.GetData(), &static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash().Hash, SizeOfHash);
 	}
 	if (Shaders[ShaderStage::Pixel])
 	{
-		FMemory::Memcpy(HashBytes.GetData()+sizeof(FShaderHash::Hash), &static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash().Hash, sizeof(FShaderHash::Hash));
+		FMemory::Memcpy(HashBytes.GetData() + SizeOfHash, &static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash().Hash, SizeOfHash);
+	}
+	if (Shaders[ShaderStage::Geometry])
+	{
+		FMemory::Memcpy(HashBytes.GetData() + (2 * SizeOfHash), &static_cast<FVulkanGeometryShader*>(Shaders[ShaderStage::Geometry])->GetHash().Hash, SizeOfHash);
+	}
+	if (Shaders[ShaderStage::Mesh])
+	{
+		FMemory::Memcpy(HashBytes.GetData() + (3 * SizeOfHash), &static_cast<FVulkanMeshShader*>(Shaders[ShaderStage::Mesh])->GetHash().Hash, SizeOfHash);
+	}
+	if (Shaders[ShaderStage::Task])
+	{
+		FMemory::Memcpy(HashBytes.GetData() + (4 * SizeOfHash), &static_cast<FVulkanTaskShader*>(Shaders[ShaderStage::Task])->GetHash().Hash, SizeOfHash);
 	}
 
 	FString FailLog;
-	LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, HashBytes, InitialCacheData, PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), VSCode, PSCode, AfterSize,&FailLog);
+	TArrayView<FVulkanShader*> ShaderView(Shaders, ShaderStage::NumGraphicsStages);
+	LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, HashBytes, InitialCacheData, PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), ShaderView, AfterSize,&FailLog);
 
 	if (ensure(LocalPipelineCache != VK_NULL_HANDLE))
 	{
@@ -2211,13 +2261,10 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 	if (bIsPrecompileJob && FVulkanAndroidPlatform::AreRemoteCompileServicesActive() /*&&
 		CVarPipelineLRUCacheEvictBinary.GetValueOnAnyThread()*/)
 	{
-		FVulkanShader::FSpirvCode VS = PSO->GetPatchedSpirvCode(Shaders[ShaderStage::Vertex]);
-		FVulkanShader::FSpirvCode PS = PSO->GetPatchedSpirvCode(Shaders[ShaderStage::Pixel]);
-		TArrayView<uint32_t> VSCode = VS.GetCodeView();
-		TArrayView<uint32_t> PSCode = PS.GetCodeView();
 		size_t AfterSize = 0;
 		FString FailLog;
-		LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, MakeArrayView<uint8>(nullptr,0), MakeArrayView<uint8>(nullptr, 0), PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), VSCode, PSCode, AfterSize,&FailLog);
+		TArrayView<FVulkanShader*> ShaderView(Shaders, ShaderStage::NumGraphicsStages);
+		LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, MakeArrayView<uint8>(nullptr,0), MakeArrayView<uint8>(nullptr, 0), PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), ShaderView, AfterSize,&FailLog);
 
 		if (ensure(LocalPipelineCache != VK_NULL_HANDLE))
 		{

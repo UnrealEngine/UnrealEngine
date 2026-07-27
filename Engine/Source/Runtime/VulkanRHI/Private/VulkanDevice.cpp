@@ -436,6 +436,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	}
 	VERIFYVULKANRESULT_EXPANDED(Result);
 
+	FVulkanPlatform::SerializeDeviceCreateInfo(GpuProps, DeviceInfo);
 	FVulkanPlatform::NotifyFoundDeviceLayersAndExtensions(Gpu, DeviceLayers, DeviceExtensions);
 
 	ActiveQueueFamilies.Reserve((int32)EVulkanQueueType::Count);

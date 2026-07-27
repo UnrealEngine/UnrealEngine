@@ -17,6 +17,8 @@
 #include <sys/resource.h>
 #include <dirent.h>
 
+#include <VulkanSerialization.h>
+
 #define ENABLETRACING 0
 
 #if ENABLETRACING
@@ -50,8 +52,7 @@ namespace UE {
 				static void JNICALL NativeSetThreadPriority(JNIEnv* env, jobject thiz, jlong PriInfoIn);
 				static void JNICALL InitVKDevice(JNIEnv* env, jobject thiz);
 				static void JNICALL ShutdownVKDevice(JNIEnv* env, jobject thiz);
-				static jbyteArray JNICALL CompileVKGFXPSO(JNIEnv* env, jobject thiz, jbyteArray jVS, jbyteArray jPS, jbyteArray jPSO, jbyteArray jPSOCacheDataSource, jfloatArray jCompilationDuration);
-				static jint JNICALL CompileVKGFXPSOSHM(JNIEnv* env, jobject thiz, jint SHMemFD, jlong jVSSize, jlong jPSSize, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration);
+				static jint JNICALL CompileVKGFXPSOSHM(JNIEnv* env, jobject thiz, jint SHMemFD, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration);
 			};
 
 			static JNINativeMethod NativeMethods[] =
@@ -59,8 +60,7 @@ namespace UE {
 				{"NativeSetThreadPriority", "(J)V"          , (void*)FPsoProgramService::NativeSetThreadPriority},
 				{"InitVKDevice"           , "()V"           , (void*)FPsoProgramService::InitVKDevice},
 				{"ShutdownVKDevice"       , "()V"           , (void*)FPsoProgramService::ShutdownVKDevice},
-				{"CompileVKGFXPSO"        , "([B[B[B[B[F)[B", (void*)FPsoProgramService::CompileVKGFXPSO},
-				{"CompileVKGFXPSOSHM"     , "(IJJJJ[F)I"    , (void*)FPsoProgramService::CompileVKGFXPSOSHM}
+				{"CompileVKGFXPSOSHM"     , "(IJJ[F)I"      , (void*)FPsoProgramService::CompileVKGFXPSOSHM}
 			};
 		}
 	}
@@ -125,13 +125,21 @@ double now_s()
 class FVulkanPSOCompiler
 {
 	bool bInitialized = false;
+
+	PFN_vkCreateRenderPass2KHR CreateRenderPass2Func = nullptr;
+
+	// Handles we keep for multiple compilations
 	VkDevice Device = VK_NULL_HANDLE;
 	VkInstance Instance = VK_NULL_HANDLE;
-
-	std::vector<VkPhysicalDevice> devices;
-	PFN_vkCreateRenderPass2KHR vkCreateRenderPass2;
-
 	VkPipelineCache PipelineCache = VK_NULL_HANDLE;
+
+	// Handles we reset for each pipeline
+	VkShaderModule ShaderModules[FVulkanArchiveContext::MaxShaderCodeSlots] = {};
+	VkDescriptorSetLayout DescriptorSetLayouts[FVulkanArchiveContext::MaxShaderCodeSlots] = {};
+	VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
+	VkRenderPass RenderPass = VK_NULL_HANDLE;
+	VkPipeline Pipeline = VK_NULL_HANDLE;
+
 public:
 	static FVulkanPSOCompiler& Get()
 	{
@@ -139,34 +147,21 @@ public:
 		return Single;
 	}
 
-	void InitDevice(std::vector<const char*>& InstanceLayers, std::vector<const char*>& InstanceExtensions, std::vector<const char*>& DeviceExtensions)
+	void InitDevice(const VkInstanceCreateInfo& InstanceCreateInfo, const VkPhysicalDeviceProperties2& PhysicalDeviceProperties, const VkDeviceCreateInfo& DeviceCreateInfo)
 	{
 		if (bInitialized)
+		{
 			return;
+		}
+
 		BEGIN_TRACE("InitDevice");
 
 		bInitialized = true;
 
-		VkApplicationInfo appInfo{};
-		appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
-		appInfo.pApplicationName = APPNAME;
-		appInfo.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
-		appInfo.pEngineName = nullptr;
-		appInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
-		appInfo.apiVersion = VK_API_VERSION_1_1;
-
-		VkInstanceCreateInfo createInfo{};
-		createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
-		createInfo.pApplicationInfo = &appInfo;
-		createInfo.enabledExtensionCount = InstanceExtensions.size();
-		createInfo.ppEnabledExtensionNames = InstanceExtensions.data();
-		createInfo.enabledLayerCount = InstanceLayers.size();
-		createInfo.ppEnabledLayerNames = InstanceLayers.data();
-
 		bool bEnableValidation = false;
-		for (uint32_t Idx; Idx < InstanceLayers.size(); ++Idx)
+		for (uint32_t Idx = 0; Idx < InstanceCreateInfo.enabledLayerCount; ++Idx)
 		{
-			bEnableValidation = strcmp(InstanceLayers[Idx], "VK_LAYER_KHRONOS_validation") == 0;
+			bEnableValidation = strcmp(InstanceCreateInfo.ppEnabledLayerNames[Idx], "VK_LAYER_KHRONOS_validation") == 0;
 
 			if (bEnableValidation)
 			{
@@ -175,9 +170,7 @@ public:
 			}
 		}
 
-		VkResult Result;
-		Result = vkCreateInstance(&createInfo, NULL, &Instance);
-
+		VkResult Result = vkCreateInstance(&InstanceCreateInfo, NULL, &Instance);
 		if (Result != VK_SUCCESS)
 		{
 			LOG_ERROR( " Failed to Create VKInstance %d ", Result);
@@ -191,12 +184,14 @@ public:
 			PFN_vkDebugReportMessageEXT vkDebugReportMessageEXT = reinterpret_cast<PFN_vkDebugReportMessageEXT>(vkGetInstanceProcAddr(Instance, "vkDebugReportMessageEXT"));
 			PFN_vkDestroyDebugReportCallbackEXT vkDestroyDebugReportCallbackEXT = reinterpret_cast<PFN_vkDestroyDebugReportCallbackEXT>(vkGetInstanceProcAddr(Instance, "vkDestroyDebugReportCallbackEXT"));
 
-			VkDebugReportCallbackCreateInfoEXT CallbackCreateInfo;
-			CallbackCreateInfo.sType = VK_STRUCTURE_TYPE_DEBUG_REPORT_CREATE_INFO_EXT;
-			CallbackCreateInfo.pNext = nullptr;
-			CallbackCreateInfo.flags = VK_DEBUG_REPORT_ERROR_BIT_EXT | VK_DEBUG_REPORT_WARNING_BIT_EXT;
-			CallbackCreateInfo.pfnCallback = &VKValidationCallback;
-			CallbackCreateInfo.pUserData = nullptr;
+			VkDebugReportCallbackCreateInfoEXT CallbackCreateInfo =
+			{
+				.sType = VK_STRUCTURE_TYPE_DEBUG_REPORT_CREATE_INFO_EXT,
+				.pNext = nullptr,
+				.flags = VK_DEBUG_REPORT_ERROR_BIT_EXT | VK_DEBUG_REPORT_WARNING_BIT_EXT,
+				.pfnCallback = &VKValidationCallback,
+				.pUserData = nullptr
+			};
 
 			/* Register the callback */
 			VkDebugReportCallbackEXT Callback;
@@ -205,9 +200,8 @@ public:
 		}
 
 		// Get the number of devices (GPUs) available.
-		uint32_t gpu_count = 0;
-		Result = vkEnumeratePhysicalDevices(Instance, &gpu_count, NULL);
-
+		uint32_t GpuCount = 0;
+		Result = vkEnumeratePhysicalDevices(Instance, &GpuCount, NULL);
 		if (Result != VK_SUCCESS)
 		{
 			LOG_ERROR( " Failed to Enumerate Physical Devices 1 %d ", Result);
@@ -215,648 +209,149 @@ public:
 		}
 		
 		// Allocate space and get the list of devices.
-		devices.resize(gpu_count);
-		Result = vkEnumeratePhysicalDevices(Instance, &gpu_count, devices.data());
-
+		std::vector<VkPhysicalDevice> PhysicalDevices;
+		PhysicalDevices.resize(GpuCount);
+		Result = vkEnumeratePhysicalDevices(Instance, &GpuCount, PhysicalDevices.data());
 		if (Result != VK_SUCCESS)
 		{
 			LOG_ERROR( " Failed to Enumerate Physical Devices 2 %d ", Result);
 		}
 
-		uint32_t queue_count = 0;
-
-		vkGetPhysicalDeviceQueueFamilyProperties(devices[0], &queue_count, nullptr);
-
-		std::vector<VkQueueFamilyProperties> queues(queue_count);
-		vkGetPhysicalDeviceQueueFamilyProperties(devices[0], &queue_count, queues.data());
-
-		uint32_t gfx_queue_idx = 0;
-
-		bool found = false;
-		for (unsigned int i = 0; i < queue_count; i++)
+		// Make sure we pick the same device as the engine
+		VkPhysicalDevice PhysicalDevice = VK_NULL_HANDLE;
+		for (uint32_t Idx = 0; Idx < GpuCount; Idx++)
 		{
-			if (queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
-				gfx_queue_idx = i;
-				found = true;
+			VkPhysicalDeviceProperties CurrProperties;
+			vkGetPhysicalDeviceProperties(PhysicalDevices[Idx], &CurrProperties);
+			if ((PhysicalDeviceProperties.properties.vendorID == CurrProperties.vendorID) &&
+				(PhysicalDeviceProperties.properties.deviceID == CurrProperties.deviceID))
+			{
+				PhysicalDevice = PhysicalDevices[Idx];
 				break;
 			}
 		}
 
-		VkPhysicalDeviceFeatures PhysicalFeatures;
-		vkGetPhysicalDeviceFeatures(devices[0], &PhysicalFeatures);
-
-		PhysicalFeatures.shaderResourceResidency = VK_FALSE;
-		PhysicalFeatures.shaderResourceMinLod = VK_FALSE;
-		PhysicalFeatures.sparseBinding = VK_FALSE;
-		PhysicalFeatures.sparseResidencyBuffer = VK_FALSE;
-		PhysicalFeatures.sparseResidencyImage2D = VK_FALSE;
-		PhysicalFeatures.sparseResidencyImage3D = VK_FALSE;
-		PhysicalFeatures.sparseResidency2Samples = VK_FALSE;
-		PhysicalFeatures.sparseResidency4Samples = VK_FALSE;
-		PhysicalFeatures.sparseResidency8Samples = VK_FALSE;
-		PhysicalFeatures.sparseResidencyAliased = VK_FALSE;
-
-		VkDeviceQueueCreateInfo queueCreateInfo{};
-		queueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-		queueCreateInfo.queueFamilyIndex = gfx_queue_idx;
-		queueCreateInfo.queueCount = queues[gfx_queue_idx].queueCount;
-		float* QueuePriorities = (float*)alloca(queues[gfx_queue_idx].queueCount * sizeof(float));
-		memset(QueuePriorities, 0, queues[gfx_queue_idx].queueCount * sizeof(float));
-
-		queueCreateInfo.pQueuePriorities = QueuePriorities;
-
-		VkDeviceCreateInfo device_info = {};
-		device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-		device_info.pNext = NULL;
-		device_info.queueCreateInfoCount = 1;
-		device_info.pQueueCreateInfos = &queueCreateInfo;
-		device_info.enabledLayerCount = 0;
-		device_info.ppEnabledLayerNames = NULL;
-		device_info.enabledExtensionCount = DeviceExtensions.size();
-		device_info.ppEnabledExtensionNames = DeviceExtensions.data();
-		device_info.pEnabledFeatures = &PhysicalFeatures;
-
-		Result = vkCreateDevice(devices[0], &device_info, NULL, &Device);
-
+		Result = vkCreateDevice(PhysicalDevice, &DeviceCreateInfo, NULL, &Device);
 		if (Result != VK_SUCCESS)
 		{
 			LOG_ERROR( " Failed to Create Device %d ", Result);
 		}
 
-		vkCreateRenderPass2 = (PFN_vkCreateRenderPass2KHR)vkGetDeviceProcAddr(Device, "vkCreateRenderPass2KHR");
+		CreateRenderPass2Func = (PFN_vkCreateRenderPass2KHR)vkGetDeviceProcAddr(Device, "vkCreateRenderPass2KHR");
 
-		if (vkCreateRenderPass2 == nullptr)
+		if (CreateRenderPass2Func == nullptr)
 		{
 			LOG_ERROR( "Failed getting pointer to vkCreateRenderPass2 ");
 		}
 		END_TRACE();
 	}
 
-	void ShutDownDevice()
+	void InitShaderModule(uint32_t Slot, const uint32_t* Code, uint32_t CodeSize)
 	{
-		bInitialized = false;
+		LOG_VERBOSE("ShaderModule[%u] %u", Slot, CodeSize);
 
-		if (Device == VK_NULL_HANDLE)
-		{
-			return;
-		}
+		const VkShaderModuleCreateInfo ModuleCreateInfo = {
+			.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = 0,
+			.codeSize = (size_t)CodeSize,
+			.pCode = Code
+		};
 
-		DestroyPipelineCache();
-		vkDestroyDevice(Device, nullptr);
-		vkDestroyInstance(Instance, nullptr);
-		Device = VK_NULL_HANDLE;
-		Instance = VK_NULL_HANDLE;
+		vkCreateShaderModule(Device, &ModuleCreateInfo, nullptr, &ShaderModules[Slot]);
 	}
 
-	struct GraphicsPipelineCreateInfo
+	void InitLayouts(const VkDescriptorSetLayoutCreateInfo* DescriptorSetLayoutCreateInfos, VkPipelineLayoutCreateInfo& PipelineLayoutCreateInfo)
 	{
-		VkPipelineCreateFlags PipelineCreateFlags;
-		uint32_t StageCount;
+		BEGIN_TRACE("InitRenderPass");
 
-		bool bHasVkPipelineVertexInputStateCreateInfo;
-		bool bHasVkPipelineInputAssemblyStateCreateInfo;
-		bool bHasVkPipelineTessellationStateCreateInfo;
-		bool bHasVkPipelineViewportStateCreateInfo;
-		bool bHasVkPipelineRasterizationStateCreateInfo;
-		bool bHasVkPipelineMultisampleStateCreateInfo;
-		bool bHasVkPipelineDepthStencilStateCreateInfo;
-		bool bHasVkPipelineColorBlendStateCreateInfo;
-		bool bHasVkPipelineDynamicStateCreateInfo;
-
-		uint32_t subpass;
-	};
-
-#define COPY_FROM_BUFFER(Dst, Src, Offset, Size) \
-		memcpy(Dst, &Src[Offset], Size); \
-		Offset += Size;
-
-	void BufferToCharArray(std::vector<const char*>& CharArray, const uint8_t* MemoryStream, uint32_t& MemoryOffset)
-	{
-		uint32_t Count;
-		COPY_FROM_BUFFER(&Count, MemoryStream, MemoryOffset, sizeof(uint32_t));
-
-		for (uint32_t Idx = 0; Idx < Count; ++Idx)
+		if (PipelineLayoutCreateInfo.setLayoutCount > FVulkanArchiveContext::MaxShaderCodeSlots)
 		{
-			uint32_t StrLength;
-			COPY_FROM_BUFFER(&StrLength, MemoryStream, MemoryOffset, sizeof(uint32_t));
-			CharArray.push_back((const char*)&MemoryStream[MemoryOffset]);
-
-			MemoryOffset += StrLength;
-		}
-	}
-
-	void DestroyPipelineCache()
-	{
-		if(PipelineCache != VK_NULL_HANDLE)
-		{
-			vkDestroyPipelineCache(Device, PipelineCache, nullptr);
-			PipelineCache = VK_NULL_HANDLE;
-		}
-	}
-
-	std::string CompileGFXPSO(const uint8_t* VS, uint64_t VSSize, const uint8_t* PS, uint64_t PSSize, const uint8_t* PSO, uint64_t PSOSize, const uint8_t* PSOCacheDataSource, uint64_t PSOCacheDataSourceSize)
-	{
-		BEGIN_TRACE("CompileGFXPSO");
-
-		std::string errorLog;
-		uint32_t MemoryOffset = 0;
-
-		// Read extensions and layers
-		std::vector<const char*> InstanceLayers;
-		BufferToCharArray(InstanceLayers, PSO, MemoryOffset);
-		std::vector<const char*> InstanceExtensions;
-		BufferToCharArray(InstanceExtensions, PSO, MemoryOffset);
-		std::vector<const char*> DeviceExtensions;
-		BufferToCharArray(DeviceExtensions, PSO, MemoryOffset);
-
-		InitDevice(InstanceLayers, InstanceExtensions, DeviceExtensions);
-
-		// Free PSO Cache
-		VkResult Result;
-		GraphicsPipelineCreateInfo PipelineCreateInfo;
-		VkGraphicsPipelineCreateInfo CreateInfo;
-
-		// clear any existing cache
-		DestroyPipelineCache();
-		//LOG_INFO( "CompileGFXPSO: VSSize %d, PSSize %d, PSOSize %d", (uint32_t)VSSize, (uint32_t)PSSize, (uint32_t)PSOSize);
-
-		// Create PSO
-		COPY_FROM_BUFFER(&PipelineCreateInfo, PSO, MemoryOffset, sizeof(GraphicsPipelineCreateInfo));
-
-		memset(&CreateInfo, 0, sizeof(VkGraphicsPipelineCreateInfo));
-		CreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-		CreateInfo.flags = PipelineCreateInfo.PipelineCreateFlags;
-		CreateInfo.stageCount = PipelineCreateInfo.StageCount;
-		CreateInfo.subpass = PipelineCreateInfo.subpass;
-
-		// FSR
-		bool bHasFSRCreateInfo = false;
-		COPY_FROM_BUFFER(&bHasFSRCreateInfo, PSO, MemoryOffset, sizeof(bool));
-
-		VkPipelineFragmentShadingRateStateCreateInfoKHR FSRCreateInfo;
-		if (bHasFSRCreateInfo)
-		{
-			COPY_FROM_BUFFER(&FSRCreateInfo, PSO, MemoryOffset, sizeof(VkPipelineFragmentShadingRateStateCreateInfoKHR));
-			FSRCreateInfo.pNext = nullptr;
-			CreateInfo.pNext = &FSRCreateInfo;
-		}
-
-		std::vector<VkPipelineShaderStageCreateInfo> ShaderStages(PipelineCreateInfo.StageCount);
-
-		// VkPipelineShaderStageCreateInfo
-		for (int32_t Idx = 0; Idx < PipelineCreateInfo.StageCount; ++Idx)
-		{
-			bool bHasSubGroupSizeInfo = false;
-			COPY_FROM_BUFFER(&bHasSubGroupSizeInfo, PSO, MemoryOffset, sizeof(bool));
-
-			void* PipelineShaderStageCreatePNext = nullptr;
-			if (bHasSubGroupSizeInfo)
-			{
-				PipelineShaderStageCreatePNext = (void*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkPipelineShaderStageRequiredSubgroupSizeCreateInfo);
-			}
-
-			COPY_FROM_BUFFER(&ShaderStages[Idx], PSO, MemoryOffset, sizeof(VkPipelineShaderStageCreateInfo));
-
-			uint32_t NameLength;
-			COPY_FROM_BUFFER(&NameLength, PSO, MemoryOffset, sizeof(uint32_t));
-
-			ShaderStages[Idx].pName = (const char*)&PSO[MemoryOffset];
-			ShaderStages[Idx].pNext = PipelineShaderStageCreatePNext;
-			MemoryOffset += NameLength;
-
-			bool bHasSpecializationInfo;
-			COPY_FROM_BUFFER(&bHasSpecializationInfo, PSO, MemoryOffset, sizeof(bHasSpecializationInfo));
-			if (bHasSpecializationInfo)
-			{
-				ShaderStages[Idx].pSpecializationInfo = (VkSpecializationInfo*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkSpecializationInfo);
-
-				((VkSpecializationInfo*)ShaderStages[Idx].pSpecializationInfo)->pMapEntries = (VkSpecializationMapEntry*)&PSO[MemoryOffset];
-				MemoryOffset += ShaderStages[Idx].pSpecializationInfo->mapEntryCount * sizeof(VkSpecializationMapEntry);
-
-				((VkSpecializationInfo*)ShaderStages[Idx].pSpecializationInfo)->pData = (void*)&PSO[MemoryOffset];
-				MemoryOffset += ShaderStages[Idx].pSpecializationInfo->dataSize;
-			}
-		}
-		CreateInfo.pStages = ShaderStages.data();
-
-		VkPipelineVertexInputStateCreateInfo VertexInputState;
-		if (PipelineCreateInfo.bHasVkPipelineVertexInputStateCreateInfo)
-		{
-			COPY_FROM_BUFFER(&VertexInputState, PSO, MemoryOffset, sizeof(VkPipelineVertexInputStateCreateInfo));
-
-			if (VertexInputState.vertexBindingDescriptionCount > 0)
-			{
-				uint32_t Length = VertexInputState.vertexBindingDescriptionCount * sizeof(VkVertexInputBindingDescription);
-				VertexInputState.pVertexBindingDescriptions = (VkVertexInputBindingDescription*)&PSO[MemoryOffset];
-				MemoryOffset += Length;
-			}
-
-			if (VertexInputState.vertexAttributeDescriptionCount > 0)
-			{
-				uint32_t Length = VertexInputState.vertexAttributeDescriptionCount * sizeof(VkVertexInputAttributeDescription);
-				VertexInputState.pVertexAttributeDescriptions = (VkVertexInputAttributeDescription*)&PSO[MemoryOffset];
-				MemoryOffset += Length;
-			}
-
-			CreateInfo.pVertexInputState = &VertexInputState;
-		}
-
-		VkPipelineInputAssemblyStateCreateInfo InputAssemblyCreateInfo;
-		if (PipelineCreateInfo.bHasVkPipelineInputAssemblyStateCreateInfo)
-		{
-			COPY_FROM_BUFFER(&InputAssemblyCreateInfo, PSO, MemoryOffset, sizeof(VkPipelineInputAssemblyStateCreateInfo));
-			CreateInfo.pInputAssemblyState = &InputAssemblyCreateInfo;
-		}
-
-		VkPipelineTessellationStateCreateInfo TesselationCreateInfo;
-		if (PipelineCreateInfo.bHasVkPipelineTessellationStateCreateInfo)
-		{
-			COPY_FROM_BUFFER(&TesselationCreateInfo, PSO, MemoryOffset, sizeof(VkPipelineTessellationStateCreateInfo));
-			CreateInfo.pTessellationState = &TesselationCreateInfo;
-		}
-
-		VkPipelineViewportStateCreateInfo ViewportState;
-		if (PipelineCreateInfo.bHasVkPipelineViewportStateCreateInfo)
-		{
-			COPY_FROM_BUFFER(&ViewportState, PSO, MemoryOffset, sizeof(VkPipelineViewportStateCreateInfo));
-
-			uint32_t ViewportCount;
-			COPY_FROM_BUFFER(&ViewportCount, PSO, MemoryOffset, sizeof(uint32_t));
-
-			if (ViewportCount > 0)
-			{
-				ViewportState.pViewports = (VkViewport*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkViewport) * ViewportCount;
-			}
-
-			uint32_t ScissorCount;
-			COPY_FROM_BUFFER(&ScissorCount, PSO, MemoryOffset, sizeof(uint32_t));
-
-			if (ScissorCount > 0)
-			{
-				ViewportState.pScissors = (VkRect2D*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkRect2D) * ScissorCount;
-			}
-
-			CreateInfo.pViewportState = &ViewportState;
-		}
-
-		if (PipelineCreateInfo.bHasVkPipelineRasterizationStateCreateInfo)
-		{
-			CreateInfo.pRasterizationState = (VkPipelineRasterizationStateCreateInfo*)&PSO[MemoryOffset];
-			MemoryOffset += sizeof(VkPipelineRasterizationStateCreateInfo);
-		}
-
-		if (PipelineCreateInfo.bHasVkPipelineMultisampleStateCreateInfo)
-		{
-			CreateInfo.pMultisampleState = (VkPipelineMultisampleStateCreateInfo*)&PSO[MemoryOffset];
-			MemoryOffset += sizeof(VkPipelineMultisampleStateCreateInfo);
-		}
-		
-		if (PipelineCreateInfo.bHasVkPipelineDepthStencilStateCreateInfo)
-		{
-			CreateInfo.pDepthStencilState = (VkPipelineDepthStencilStateCreateInfo*)&PSO[MemoryOffset];
-			MemoryOffset += sizeof(VkPipelineDepthStencilStateCreateInfo);
-		}
-
-		VkPipelineColorBlendStateCreateInfo ColorBlendState;
-		if (PipelineCreateInfo.bHasVkPipelineColorBlendStateCreateInfo)
-		{
-			COPY_FROM_BUFFER(&ColorBlendState, PSO, MemoryOffset, sizeof(VkPipelineColorBlendStateCreateInfo));
-
-			if (ColorBlendState.attachmentCount > 0)
-			{
-				ColorBlendState.pAttachments = (VkPipelineColorBlendAttachmentState*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkPipelineColorBlendAttachmentState) * ColorBlendState.attachmentCount;
-			}
-
-			CreateInfo.pColorBlendState = &ColorBlendState;
-		}
-
-		VkPipelineDynamicStateCreateInfo DynamicState;
-		if (PipelineCreateInfo.bHasVkPipelineDynamicStateCreateInfo)
-		{
-			COPY_FROM_BUFFER(&DynamicState, PSO, MemoryOffset, sizeof(VkPipelineDynamicStateCreateInfo));
-
-			if (DynamicState.dynamicStateCount > 0)
-			{
-				DynamicState.pDynamicStates = (VkDynamicState*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkDynamicState) * DynamicState.dynamicStateCount;
-			}
-
-			CreateInfo.pDynamicState = &DynamicState;
-		}
-
-		VkPipelineLayoutCreateInfo PipelineLayoutCreateInfo;
-		COPY_FROM_BUFFER(&PipelineLayoutCreateInfo, PSO, MemoryOffset, sizeof(VkPipelineLayoutCreateInfo));
-
-		VkDescriptorSetLayoutCreateInfo* DescriptorSetLayoutInfos = nullptr;
-		VkDescriptorSetLayout* DescriptorSetLayouts = nullptr;
-
-		if (PipelineLayoutCreateInfo.setLayoutCount > 0)
-		{
-			DescriptorSetLayoutInfos = new VkDescriptorSetLayoutCreateInfo[PipelineLayoutCreateInfo.setLayoutCount];
-			DescriptorSetLayouts = new VkDescriptorSetLayout[PipelineLayoutCreateInfo.setLayoutCount];
-
-			for (uint32_t Idx = 0; Idx < PipelineLayoutCreateInfo.setLayoutCount; ++Idx)
-			{
-				uint32_t SetBindingsCount;
-				COPY_FROM_BUFFER(&SetBindingsCount, PSO, MemoryOffset, sizeof(uint32_t));
-
-				DescriptorSetLayoutInfos[Idx].sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-				DescriptorSetLayoutInfos[Idx].pNext = nullptr;
-				DescriptorSetLayoutInfos[Idx].flags = 0;
-				DescriptorSetLayoutInfos[Idx].bindingCount = SetBindingsCount;
-				DescriptorSetLayoutInfos[Idx].pBindings = (VkDescriptorSetLayoutBinding*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkDescriptorSetLayoutBinding) * SetBindingsCount;
-
-				vkCreateDescriptorSetLayout(Device, &DescriptorSetLayoutInfos[Idx], nullptr, &DescriptorSetLayouts[Idx]);
-			}
-
-			PipelineLayoutCreateInfo.pSetLayouts = DescriptorSetLayouts;
-		}
-
-		VkPipelineLayout PipelineLayout;
-		Result = vkCreatePipelineLayout(Device, &PipelineLayoutCreateInfo, nullptr, &PipelineLayout);
-		if (Result != VK_SUCCESS)
-		{
-			LOG_ERROR( " vkCreatePipelineLayout Failed %d ", Result);
+			LOG_ERROR(" Overflow: setLayoutCount (%u) geater than MaxShaderCodeSlots (%u)!", PipelineLayoutCreateInfo.setLayoutCount, FVulkanArchiveContext::MaxShaderCodeSlots);
 			exit(-1);
 		}
 
-		CreateInfo.layout = PipelineLayout;
-
-		VkRenderPass RenderPass;
-		bool bUseRenderPass2;
-		COPY_FROM_BUFFER(&bUseRenderPass2, PSO, MemoryOffset, sizeof(bool));
-
-		if (bUseRenderPass2)
+		VkResult Result;
+		for (uint32_t Idx = 0; Idx < PipelineLayoutCreateInfo.setLayoutCount; ++Idx)
 		{
-			// Render pass
-			VkRenderPassCreateInfo2KHR RenderPassCreateInfo;
-
-			COPY_FROM_BUFFER(&RenderPassCreateInfo, PSO, MemoryOffset, sizeof(VkRenderPassCreateInfo2KHR));
-
-			// Check for VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT
-			bool bHasCreateInfoNext = false;
-			COPY_FROM_BUFFER(&bHasCreateInfoNext, PSO, MemoryOffset, sizeof(bool));
-
-			if (bHasCreateInfoNext)
-			{
-				RenderPassCreateInfo.pNext = &PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkRenderPassFragmentDensityMapCreateInfoEXT);
-			}
-
-			if (RenderPassCreateInfo.attachmentCount > 0)
-			{
-				RenderPassCreateInfo.pAttachments = (VkAttachmentDescription2KHR*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkAttachmentDescription2KHR) * RenderPassCreateInfo.attachmentCount;
-
-				for (uint32_t AttachmentIndex = 0; AttachmentIndex < RenderPassCreateInfo.attachmentCount; ++AttachmentIndex)
-				{
-					bool bHasStencilLayout = false;
-					COPY_FROM_BUFFER(&bHasStencilLayout, PSO, MemoryOffset, sizeof(bool));;
-					if (bHasStencilLayout)
-					{
-						const_cast<VkAttachmentDescription2*>(&RenderPassCreateInfo.pAttachments[AttachmentIndex])->pNext = &PSO[MemoryOffset];
-						MemoryOffset += sizeof(VkAttachmentDescriptionStencilLayout);
-					}
-				}
-			}
-
-			if (RenderPassCreateInfo.dependencyCount > 0)
-			{
-				RenderPassCreateInfo.pDependencies = (VkSubpassDependency2KHR*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkSubpassDependency2KHR) * RenderPassCreateInfo.dependencyCount;
-			}
-
-			VkSubpassDescription2KHR* SubpassDescriptions = new VkSubpassDescription2KHR[RenderPassCreateInfo.subpassCount];
-			std::vector<VkFragmentShadingRateAttachmentInfoKHR> FSRAttachmentInfos;
-			std::vector<VkAttachmentReference2KHR> DepthStencilAttachments;
-
-			FSRAttachmentInfos.resize(RenderPassCreateInfo.subpassCount);
-			DepthStencilAttachments.resize(RenderPassCreateInfo.subpassCount);
-
-			for (uint32_t Idx = 0; Idx < RenderPassCreateInfo.subpassCount; ++Idx)
-			{
-				COPY_FROM_BUFFER(&SubpassDescriptions[Idx], PSO, MemoryOffset, sizeof(VkSubpassDescription2KHR));
-
-				// Add additional pNext structs
-				// FSR
-				bool bHasFSRAttachmentInfo = false;
-				COPY_FROM_BUFFER(&bHasFSRAttachmentInfo, PSO, MemoryOffset, sizeof(bool));;
-
-				if (bHasFSRAttachmentInfo)
-				{
-					FSRAttachmentInfos[Idx] = VkFragmentShadingRateAttachmentInfoKHR();
-					auto& FSRAttachmentInfo = FSRAttachmentInfos[Idx];
-					FSRAttachmentInfo.pNext = nullptr;
-					FSRAttachmentInfo.sType = VK_STRUCTURE_TYPE_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR;
-					FSRAttachmentInfo.pFragmentShadingRateAttachment = (VkAttachmentReference2KHR*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkAttachmentReference2KHR);
-
-					FSRAttachmentInfo.shadingRateAttachmentTexelSize = *(VkExtent2D*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkExtent2D);
-
-					SubpassDescriptions[Idx].pNext = &FSRAttachmentInfo;
-				}
-
-				if (SubpassDescriptions[Idx].colorAttachmentCount > 0)
-				{
-					SubpassDescriptions[Idx].pColorAttachments = (VkAttachmentReference2KHR*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkAttachmentReference2KHR) * SubpassDescriptions[Idx].colorAttachmentCount;
-				}
-
-				if (SubpassDescriptions[Idx].inputAttachmentCount > 0)
-				{
-					SubpassDescriptions[Idx].pInputAttachments = (VkAttachmentReference2KHR*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkAttachmentReference2KHR) * SubpassDescriptions[Idx].inputAttachmentCount;
-				}
-
-				bool bHasResolveAttachment;
-				COPY_FROM_BUFFER(&bHasResolveAttachment, PSO, MemoryOffset, sizeof(bool));
-
-				if (bHasResolveAttachment)
-				{
-					if (SubpassDescriptions[Idx].colorAttachmentCount > 0)
-					{
-						SubpassDescriptions[Idx].pResolveAttachments = (VkAttachmentReference2KHR*)&PSO[MemoryOffset];
-						MemoryOffset += sizeof(VkAttachmentReference2KHR) * SubpassDescriptions[Idx].colorAttachmentCount;
-					}
-				}
-
-				bool bHasDepthStencilAttachment;
-				COPY_FROM_BUFFER(&bHasDepthStencilAttachment, PSO, MemoryOffset, sizeof(bool));
-
-				if (bHasDepthStencilAttachment)
-				{
-					bool bHasStencilLayout;
-					COPY_FROM_BUFFER(&bHasStencilLayout, PSO, MemoryOffset, sizeof(bool));
-
-					void* pDepthStencilAttachmentPNext = nullptr;
-					if(bHasStencilLayout)
-					{
-						pDepthStencilAttachmentPNext = (void*) & PSO[MemoryOffset];
-						MemoryOffset += sizeof(VkAttachmentReferenceStencilLayout);
-					}
-
-					DepthStencilAttachments[Idx] = *(VkAttachmentReference2KHR*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkAttachmentReference2KHR);
-
-					auto& DepthStencilAttachment = DepthStencilAttachments.back();
-					DepthStencilAttachments[Idx].pNext = pDepthStencilAttachmentPNext;
-
-					SubpassDescriptions[Idx].pDepthStencilAttachment = &DepthStencilAttachments[Idx];
-				}
-			}
-			RenderPassCreateInfo.pSubpasses = SubpassDescriptions;
-
-			if (RenderPassCreateInfo.correlatedViewMaskCount > 0)
-			{
-				RenderPassCreateInfo.pCorrelatedViewMasks = (uint32_t*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(uint32_t) * RenderPassCreateInfo.correlatedViewMaskCount;
-			}
-
-			Result = vkCreateRenderPass2(Device, &RenderPassCreateInfo, nullptr, &RenderPass);
+			Result = vkCreateDescriptorSetLayout(Device, &DescriptorSetLayoutCreateInfos[Idx], nullptr, &DescriptorSetLayouts[Idx]);
 			if (Result != VK_SUCCESS)
 			{
-				LOG_ERROR( " vkCreateRenderPass2 Failed %d ", Result);
+				LOG_ERROR(" vkCreateDescriptorSetLayout[%u] Failed %d ", Idx, Result);
 				exit(-1);
 			}
+		}
+		PipelineLayoutCreateInfo.pSetLayouts = DescriptorSetLayouts;
 
-			delete[] SubpassDescriptions;
+		Result = vkCreatePipelineLayout(Device, &PipelineLayoutCreateInfo, nullptr, &PipelineLayout);
+		if (Result != VK_SUCCESS)
+		{
+			LOG_ERROR(" vkCreatePipelineLayout Failed %d ", Result);
+			exit(-1);
+		}
+
+		END_TRACE();
+	}
+
+	void InitRenderPass(const VkRenderPassCreateInfo* RenderPassCreateInfo, const VkRenderPassCreateInfo2* RenderPassCreateInfo2)
+	{
+		BEGIN_TRACE("InitRenderPass");
+
+		if (RenderPassCreateInfo2)
+		{
+			VkResult Result = CreateRenderPass2Func(Device, RenderPassCreateInfo2, nullptr, &RenderPass);
+			if (Result != VK_SUCCESS)
+			{
+				LOG_ERROR(" vkCreateRenderPass2 Failed %d ", Result);
+				exit(-1);
+			}
+		}
+		else if (RenderPassCreateInfo)
+		{
+			VkResult Result = vkCreateRenderPass(Device, RenderPassCreateInfo, nullptr, &RenderPass);
+			if (Result != VK_SUCCESS)
+			{
+				LOG_ERROR(" vkCreateRenderPass Failed %d ", Result);
+				exit(-1);
+			}
 		}
 		else
 		{
-			// Render pass
-			VkRenderPassCreateInfo RenderPassCreateInfo;
-			COPY_FROM_BUFFER(&RenderPassCreateInfo, PSO, MemoryOffset, sizeof(VkRenderPassCreateInfo));
-
-			// Check for VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_CREATE_INFO_EXT
-			bool bHasCreateInfoNext = false;
-			COPY_FROM_BUFFER(&bHasCreateInfoNext, PSO, MemoryOffset, sizeof(bool));
-
-			if (bHasCreateInfoNext)
-			{
-				RenderPassCreateInfo.pNext = &PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkRenderPassFragmentDensityMapCreateInfoEXT);
-			}
-
-			if (RenderPassCreateInfo.attachmentCount > 0)
-			{
-				RenderPassCreateInfo.pAttachments = (VkAttachmentDescription*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkAttachmentDescription) * RenderPassCreateInfo.attachmentCount;
-			}
-
-			if (RenderPassCreateInfo.dependencyCount > 0)
-			{
-				RenderPassCreateInfo.pDependencies = (VkSubpassDependency*)&PSO[MemoryOffset];
-				MemoryOffset += sizeof(VkSubpassDependency) * RenderPassCreateInfo.dependencyCount;
-			}
-
-			VkSubpassDescription* SubpassDescriptions = new VkSubpassDescription[RenderPassCreateInfo.subpassCount];
-
-			for (uint32_t Idx = 0; Idx < RenderPassCreateInfo.subpassCount; ++Idx)
-			{
-				COPY_FROM_BUFFER(&SubpassDescriptions[Idx], PSO, MemoryOffset, sizeof(VkSubpassDescription));
-
-				if (SubpassDescriptions[Idx].colorAttachmentCount > 0)
-				{
-					SubpassDescriptions[Idx].pColorAttachments = (VkAttachmentReference*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkAttachmentReference) * SubpassDescriptions[Idx].colorAttachmentCount;
-				}
-
-				if (SubpassDescriptions[Idx].inputAttachmentCount > 0)
-				{
-					SubpassDescriptions[Idx].pInputAttachments = (VkAttachmentReference*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkAttachmentReference) * SubpassDescriptions[Idx].inputAttachmentCount;
-				}
-
-				bool bHasResolveAttachment;
-				COPY_FROM_BUFFER(&bHasResolveAttachment, PSO, MemoryOffset, sizeof(bool));
-
-				if (bHasResolveAttachment)
-				{
-					if (SubpassDescriptions[Idx].colorAttachmentCount > 0)
-					{
-						SubpassDescriptions[Idx].pResolveAttachments = (VkAttachmentReference*)&PSO[MemoryOffset];
-						MemoryOffset += sizeof(VkAttachmentReference) * SubpassDescriptions[Idx].colorAttachmentCount;
-					}
-				}
-
-				bool bHasDepthStencilAttachment;
-				COPY_FROM_BUFFER(&bHasDepthStencilAttachment, PSO, MemoryOffset, sizeof(bool));
-
-				if (bHasDepthStencilAttachment)
-				{
-					SubpassDescriptions[Idx].pDepthStencilAttachment = (VkAttachmentReference*)&PSO[MemoryOffset];
-					MemoryOffset += sizeof(VkAttachmentReference);
-				}
-			}
-			RenderPassCreateInfo.pSubpasses = SubpassDescriptions;
-
-			Result = vkCreateRenderPass(Device, &RenderPassCreateInfo, nullptr, &RenderPass);
-			if (Result != VK_SUCCESS)
-			{
-				LOG_ERROR( " vkCreateRenderPass2 Failed %d ", Result);
-				exit(-1);
-			}
-
-			delete[] SubpassDescriptions;
+			// Dynamic rendering
+			LOG_VERBOSE("No render pass create infos, using dynamic rendering for this pipeline.");
 		}
 
-		CreateInfo.renderPass = RenderPass;
+		END_TRACE();
+	}
 
-		VkPipeline Pipeline;
-		VkShaderModule VSModule;
-		VkShaderModule PSModule;
+	void CompileGraphicsPipeline(VkGraphicsPipelineCreateInfo& GraphicsPipelineCreateInfo, const uint8_t* PSOCacheDataSource, uint64_t PSOCacheDataSourceSize)
+	{
+		BEGIN_TRACE("CompileGraphicsPipeline");
 
+		VkResult Result;
+
+		// Clear any existing cache
+		DestroyPipelineCache();
+
+		// Fill in the missing handles
+		GraphicsPipelineCreateInfo.layout = PipelineLayout;
+		GraphicsPipelineCreateInfo.renderPass = RenderPass;
+		for (uint32_t Idx = 0; Idx < GraphicsPipelineCreateInfo.stageCount; Idx++)
 		{
-			VkShaderModuleCreateInfo ModuleCreateInfo;
-			ModuleCreateInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-			ModuleCreateInfo.pCode = (const uint32_t *)VS;
-			ModuleCreateInfo.codeSize = VSSize;
-			ModuleCreateInfo.flags = 0;
-			ModuleCreateInfo.pNext = nullptr;
-
-			Result = vkCreateShaderModule(Device, &ModuleCreateInfo, nullptr, &VSModule);
-			if (Result != VK_SUCCESS)
-			{
-				LOG_ERROR( " vkCreateShaderModule VS Failed %d ", Result);
-				exit(-1);
-			}
-
-			ShaderStages[0].module = VSModule;
-		}
-
-		{
-			VkShaderModuleCreateInfo ModuleCreateInfo;
-			ModuleCreateInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-			ModuleCreateInfo.pCode = (const uint32_t*)PS;
-			ModuleCreateInfo.codeSize = PSSize;
-			ModuleCreateInfo.flags = 0;
-			ModuleCreateInfo.pNext = nullptr;
-
-			Result = vkCreateShaderModule(Device, &ModuleCreateInfo, nullptr, &PSModule);
-			if (Result != VK_SUCCESS)
-			{
-				LOG_ERROR( " vkCreateShaderModule PS Failed %d ", Result);
-				exit(-1);
-			}
-
-			ShaderStages[1].module = PSModule;
+			const uint32_t Slot = FVulkanArchiveContext::ShaderStageToCodeSlot(GraphicsPipelineCreateInfo.pStages[Idx].stage);
+			VkPipelineShaderStageCreateInfo* Stages = const_cast<VkPipelineShaderStageCreateInfo*>(GraphicsPipelineCreateInfo.pStages);
+			Stages[Idx].module = ShaderModules[Slot];
 		}
 
 		if (PipelineCache == VK_NULL_HANDLE)
 		{
-			VkPipelineCacheCreateInfo PipelineCacheCreateInfo;
-			memset(&PipelineCacheCreateInfo, 0, sizeof(VkPipelineCacheCreateInfo));
-			PipelineCacheCreateInfo.flags = 0;
-			PipelineCacheCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-			PipelineCacheCreateInfo.pInitialData = PSOCacheDataSource;
-			PipelineCacheCreateInfo.initialDataSize = PSOCacheDataSourceSize;
+			const VkPipelineCacheCreateInfo PipelineCacheCreateInfo = {
+				.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+				.pNext = nullptr,
+				.flags = 0,
+				.initialDataSize = PSOCacheDataSourceSize,
+				.pInitialData = PSOCacheDataSource
+			};
 			
 			Result = vkCreatePipelineCache(Device, &PipelineCacheCreateInfo, nullptr, &PipelineCache);
 			if (Result != VK_SUCCESS)
@@ -866,67 +361,121 @@ public:
 			}
 		}
 
-		Result = vkCreateGraphicsPipelines(Device, PipelineCache, 1, &CreateInfo, nullptr, &Pipeline);
+		Result = vkCreateGraphicsPipelines(Device, PipelineCache, 1, &GraphicsPipelineCreateInfo, nullptr, &Pipeline);
 		if (Result != VK_SUCCESS)
 		{
 			LOG_ERROR( " vkCreateGraphicsPipelines Failed %d ", Result);
 			exit(-1);
 		}
 
-		for (uint32_t Idx = 0; Idx < PipelineLayoutCreateInfo.setLayoutCount; ++Idx)
-		{
-			vkDestroyDescriptorSetLayout(Device, DescriptorSetLayouts[Idx], nullptr);
-		}
+		ResetHandles();
 
-		vkDestroyShaderModule(Device, VSModule, nullptr);
-		vkDestroyShaderModule(Device, PSModule, nullptr);
-		vkDestroyRenderPass(Device, RenderPass, nullptr);
-		vkDestroyPipelineLayout(Device, PipelineLayout, nullptr);
-		vkDestroyPipeline(Device, Pipeline, nullptr);
-
-		if (DescriptorSetLayoutInfos)
-		{
-			delete[] DescriptorSetLayoutInfos;
-		}
-		if (DescriptorSetLayouts)
-		{
-			delete[] DescriptorSetLayouts;
-		}
 		END_TRACE();
+	}
 
-		return errorLog;
+	void ResetHandles()
+	{
+		BEGIN_TRACE("ResetHandles");
+
+		for (VkShaderModule& ShaderModule : ShaderModules)
+		{
+			if (ShaderModule)
+			{
+				vkDestroyShaderModule(Device, ShaderModule, nullptr);
+				ShaderModule = VK_NULL_HANDLE;
+			}
+		}
+
+		for (VkDescriptorSetLayout& DescriptorSetLayout : DescriptorSetLayouts)
+		{
+			if (DescriptorSetLayout)
+			{
+				vkDestroyDescriptorSetLayout(Device, DescriptorSetLayout, nullptr);
+				DescriptorSetLayout = VK_NULL_HANDLE;
+			}
+		}
+
+		if (PipelineLayout)
+		{
+			vkDestroyPipelineLayout(Device, PipelineLayout, nullptr);
+			PipelineLayout = VK_NULL_HANDLE;
+		}
+
+		if (RenderPass)
+		{
+			vkDestroyRenderPass(Device, RenderPass, nullptr);
+			RenderPass = VK_NULL_HANDLE;
+		}
+
+		if (Pipeline)
+		{
+			vkDestroyPipeline(Device, Pipeline, nullptr);
+			Pipeline = VK_NULL_HANDLE;
+		}
+
+		END_TRACE();
+	}
+
+	void ShutDownDevice()
+	{
+		bInitialized = false;
+
+		DestroyPipelineCache();
+
+		if (Device)
+		{
+			vkDestroyDevice(Device, nullptr);
+		}
+		Device = VK_NULL_HANDLE;
+
+		if (Instance)
+		{
+			vkDestroyInstance(Instance, nullptr);
+		}
+		Instance = VK_NULL_HANDLE;
+	}
+
+	void DestroyPipelineCache()
+	{
+		if (PipelineCache != VK_NULL_HANDLE)
+		{
+			vkDestroyPipelineCache(Device, PipelineCache, nullptr);
+			PipelineCache = VK_NULL_HANDLE;
+		}
 	}
 
 	// If BinaryData == nullptr then SizeINOUT is set.
 	// If BinaryData != nullptr it is filled with the output, SizeINOUT specifies the size of BinaryData.
-	void GetPSOBinary(char* BinaryData, uint32_t& SizeINOUT)
+	uint32_t GetPSOBinarySize()
 	{
-		size_t Size = 0;
-		if(BinaryData == nullptr)
-		{
-			BEGIN_TRACE("GetPSOBinarySize");
+		BEGIN_TRACE("GetPSOBinarySize");
 
-			VkResult Result = vkGetPipelineCacheData(Device, PipelineCache, &Size, nullptr);
-			if (Result != VK_SUCCESS)
-			{
-				LOG_ERROR( " vkGetPipelineCacheData 1 Failed %d ", Result);
-				exit(-1);
-			}
-			SizeINOUT = (uint32_t)Size;
-		}
-		else
+		size_t Size = 0;
+		VkResult Result = vkGetPipelineCacheData(Device, PipelineCache, &Size, nullptr);
+		if (Result != VK_SUCCESS)
 		{
-			BEGIN_TRACE("GetPSOBinaryData");
-			Size = SizeINOUT;
-			VkResult Result = vkGetPipelineCacheData(Device, PipelineCache, &Size, BinaryData);
-			if (Result != VK_SUCCESS)
-			{
-				LOG_ERROR( " vkGetPipelineCacheData 2 Failed %d (%d,%zu)", Result, SizeINOUT, Size);
-				exit(-1);
-			}
-			SizeINOUT = (uint32_t)Size;
-			DestroyPipelineCache();
+			LOG_ERROR(" vkGetPipelineCacheData 1 Failed %d ", Result);
+			exit(-1);
 		}
+
+		END_TRACE();
+
+		return (uint32_t)Size;
+	}
+
+	void GetPSOBinaryData(char* BinaryData, uint32_t& SizeINOUT)
+	{
+		BEGIN_TRACE("GetPSOBinaryData");
+
+		size_t Size = SizeINOUT;
+		VkResult Result = vkGetPipelineCacheData(Device, PipelineCache, &Size, BinaryData);
+		if (Result != VK_SUCCESS)
+		{
+			LOG_ERROR( " vkGetPipelineCacheData 2 Failed %d (%d,%zu)", Result, SizeINOUT, Size);
+			exit(-1);
+		}
+		SizeINOUT = (uint32_t)Size;
+		DestroyPipelineCache();
 
 		END_TRACE();
 	}
@@ -1080,69 +629,63 @@ void ExitTest()
 	}
 }
 
-jbyteArray JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSO(JNIEnv* jenv, jobject thiz, jbyteArray jVS, jbyteArray jPS, jbyteArray jPSO, jbyteArray jPSOCacheDataSource, jfloatArray jCompilationDuration)
+
+
+class FReadOnlyArchiveContext final : public FVulkanArchiveContext
 {
-	ExitTest();
-
-	double CompilationStartTime = now_s();
-
-	const uint8_t* VS = (const uint8_t*)jenv->GetByteArrayElements(jVS, nullptr);
-	uint64_t VSSize = jenv->GetArrayLength(jVS);
-	const uint8_t* PS = (const uint8_t*)jenv->GetByteArrayElements(jPS, nullptr);
-	uint64_t PSSize = jenv->GetArrayLength(jPS);
-	const uint8_t* PSO = (const uint8_t*)jenv->GetByteArrayElements(jPSO, nullptr);
-	uint64_t PSOSize = jenv->GetArrayLength(jPSO);
-	const uint8_t* PSOCacheDataSource = (const uint8_t*)jenv->GetByteArrayElements(jPSOCacheDataSource, nullptr);
-	uint64_t PSOCacheDataSourceSize = jenv->GetArrayLength(jPSOCacheDataSource);
-
-	FVulkanPSOCompiler::Get().CompileGFXPSO(VS, VSSize, PS, PSSize, PSO, PSOSize, PSOCacheDataSource, PSOCacheDataSourceSize);
-
-	if (PSOCacheDataSource)
+public:
+	FReadOnlyArchiveContext(const uint8_t* InSerializationData, size_t InSize)
+		: FVulkanArchiveContext(false)
+		, SerializationData(InSerializationData)
+		, SerializationSize(InSize)
 	{
-		jenv->ReleaseByteArrayElements(jPSOCacheDataSource, (int8_t*)PSOCacheDataSource, JNI_ABORT);
-	}
-	if (PSO)
-	{
-		jenv->ReleaseByteArrayElements(jPSO, (int8_t*)PSO, JNI_ABORT);
-	}
-	if (PS)
-	{
-		jenv->ReleaseByteArrayElements(jPS, (int8_t*)PS, JNI_ABORT);
-	}
-	if (VS)
-	{
-		jenv->ReleaseByteArrayElements(jVS, (int8_t*)VS, JNI_ABORT);
 	}
 
-	uint32_t Size = 0;
-
-	FVulkanPSOCompiler::Get().GetPSOBinary(nullptr, Size);
-
-	jbyteArray Data = jenv->NewByteArray(Size);
-
-	if (Size > 0)
+	virtual ~FReadOnlyArchiveContext() override
 	{
-		char* BinaryData = (char*)malloc(Size);
-		FVulkanPSOCompiler::Get().GetPSOBinary(BinaryData, Size);
-		jenv->SetByteArrayRegion(Data, 0, Size, (jbyte*)BinaryData);
-		free(BinaryData);
+		for (void* Ptr : Allocations)
+		{
+			free(Ptr);
+		}
 	}
 
-	double CompilationDuration = now_s() - CompilationStartTime;
-
-	float *CDA = jenv->GetFloatArrayElements(jCompilationDuration, nullptr);
-	if (CDA != nullptr)
+	virtual void Serialize(void* Data, size_t Size) override
 	{
-		CDA[0] = (float)CompilationDuration;
-		jenv->ReleaseFloatArrayElements(jCompilationDuration, CDA, 0);
+		if (SerializationOffset + Size > SerializationSize)
+		{
+			LOG_ERROR("Serialized Vulkan archive out of bounds (%zu + %zu > %zu)!", SerializationOffset, Size, SerializationSize);
+			exit(-1);
+		}
+
+		memcpy(Data, &SerializationData[SerializationOffset], Size);
+		SerializationOffset += Size;
 	}
 
-	return Data;
-}
+	virtual void* Alloc(size_t Size, size_t Alignment) override
+	{
+		void* Ptr = memalign(Alignment, Size);
+		Allocations.push_back(Ptr);
+		return Ptr;
+	}
+
+	virtual void LogError(const char* Message) override
+	{
+		LOG_ERROR("%s", Message);
+	}
+
+private:
+	std::vector<void*> Allocations;
+	const uint8_t* SerializationData;
+	const size_t SerializationSize;
+	size_t SerializationOffset = 0;
+};
+
+
+
 
 // the shared mem version takes an FD and a bunch of offsets.
 // another shared FD containing the result is returned.
-jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv* jenv, jobject thiz, jint SHMemFD, jlong jVSSize, jlong jPSSize, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration)
+jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv* jenv, jobject thiz, jint SHMemFD, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration)
 {
 	ExitTest();
 
@@ -1163,24 +706,58 @@ jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv
 
 		LOG_VERBOSE("ParamsSharedBuffer %zu, %p ", memSize, ParamsSharedBuffer);
 
+		// Pick up the data and deserialize it into the pipeline creation structures
+
+		const uint32_t SerializationSize = jPSOSize;
 		uint64_t CurrOffset = 0;
-		const uint8_t* VS = (const uint8_t*)ParamsSharedBuffer;
-		uint64_t VSSize = jVSSize;
-		CurrOffset += VSSize;
 
-		LOG_VERBOSE("vs %lu", VSSize);
+		const uint8_t* SerializationData = ParamsSharedBuffer + CurrOffset;
+		FReadOnlyArchiveContext Ctx(SerializationData, SerializationSize);
+		CurrOffset += ((SerializationSize + 3u) & ~3ull);  // shader code is always 4byte aligned
 
-		const uint8_t* PS = (const uint8_t*)ParamsSharedBuffer + CurrOffset;
-		uint64_t PSSize = jPSSize;
-		CurrOffset += PSSize;
+		// Create the instance and device
+		VkInstanceCreateInfo InstanceCreateInfo;
+		VkPhysicalDeviceProperties2 PhysicalDeviceProperties;
+		VkDeviceCreateInfo DeviceCreateInfo;
+		VulkanArchive::SerializeDeviceCreateInfo(
+			Ctx,
+			InstanceCreateInfo,
+			PhysicalDeviceProperties,
+			DeviceCreateInfo);
+		FVulkanPSOCompiler::Get().InitDevice(InstanceCreateInfo, PhysicalDeviceProperties, DeviceCreateInfo);
 
-		LOG_VERBOSE("ps %lu", PSSize);
+		// Deserialize all the pipeline's info
+		const VkDescriptorSetLayoutCreateInfo* DescriptorSetLayoutCreateInfos = nullptr;
+		VkPipelineLayoutCreateInfo PipelineLayoutCreateInfo;
+		const VkRenderPassCreateInfo* RenderPassCreateInfo = nullptr;
+		const VkRenderPassCreateInfo2* RenderPassCreateInfo2 = nullptr;
+		VkGraphicsPipelineCreateInfo GraphicsPipelineCreateInfo;
+		VulkanArchive::SerializeGraphicsPipelineCreateInfo(
+			Ctx,
+			DescriptorSetLayoutCreateInfos,
+			PipelineLayoutCreateInfo,
+			RenderPassCreateInfo,
+			RenderPassCreateInfo2,
+			GraphicsPipelineCreateInfo);
 
-		const uint8_t* PSO = (const uint8_t*)ParamsSharedBuffer + CurrOffset;
-		uint64_t PSOSize = jPSOSize;
-		CurrOffset += PSOSize;
+		// Create all the shader modules
+		for (uint32_t Slot = 0; Slot < FVulkanArchiveContext::MaxShaderCodeSlots; ++Slot)
+		{
+			const uint32_t ShaderSize = *((const uint32_t*)(ParamsSharedBuffer + CurrOffset));
+			CurrOffset += sizeof(ShaderSize);
 
-		LOG_VERBOSE("PSO %lu", PSOSize);
+			if (ShaderSize)
+			{
+				FVulkanPSOCompiler::Get().InitShaderModule(Slot, (uint32_t*)(ParamsSharedBuffer + CurrOffset), ShaderSize);
+				CurrOffset += ShaderSize;
+			}
+		}
+
+		// Create the descriptor set and pipeline layouts
+		FVulkanPSOCompiler::Get().InitLayouts(DescriptorSetLayoutCreateInfos, PipelineLayoutCreateInfo);
+
+		// Create the render pass
+		FVulkanPSOCompiler::Get().InitRenderPass(RenderPassCreateInfo, RenderPassCreateInfo2);
 
 		const uint8_t* PSOCacheDataSource = (const uint8_t*)ParamsSharedBuffer + CurrOffset;
 		uint64_t PSOCacheDataSourceSize = jPSOCacheDataSourceSize;
@@ -1188,7 +765,7 @@ jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv
 		LOG_VERBOSE("PSOCacheDataSourceSize %lu", PSOCacheDataSourceSize);
 
 		END_TRACE();
-		FVulkanPSOCompiler::Get().CompileGFXPSO(VS, VSSize, PS, PSSize, PSO, PSOSize, PSOCacheDataSource, PSOCacheDataSourceSize);
+		FVulkanPSOCompiler::Get().CompileGraphicsPipeline(GraphicsPipelineCreateInfo, PSOCacheDataSource, PSOCacheDataSourceSize);
 
 		munmap(ParamsSharedBuffer, memSize);
 		END_TRACE();
@@ -1196,12 +773,11 @@ jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv
 
 	BEGIN_TRACE("CompileVKGFXPSOSHM_GB");
 
-	uint32_t Size = 0;
-	FVulkanPSOCompiler::Get().GetPSOBinary(nullptr, Size);
+	uint32_t Size = FVulkanPSOCompiler::Get().GetPSOBinarySize();
 
 	static const uint32_t PageSize = sysconf(_SC_PAGESIZE);
-	uint32_t AllocSize = Size + sizeof(Size);
-	uint32_t AlignedSize = (((uint32_t)AllocSize + PageSize - 1) & ~(PageSize - 1));
+	const uint32_t AllocSize = Size + sizeof(Size);
+	const uint32_t AlignedSize = (((uint32_t)AllocSize + PageSize - 1) & ~(PageSize - 1));
 
 	int SharedMemOutputFD = ASharedMemory_create("", AlignedSize);
 	if( SharedMemOutputFD != -1)
@@ -1215,7 +791,7 @@ jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv
 			exit(-1);
 		}
 		memcpy(OutputSharedBuffer, &Size, sizeof(Size));
-		FVulkanPSOCompiler::Get().GetPSOBinary(OutputSharedBuffer + sizeof(Size), Size);
+		FVulkanPSOCompiler::Get().GetPSOBinaryData(OutputSharedBuffer + sizeof(Size), Size);
 
 		BEGIN_TRACE("CompileVKGFXPSOSHM_GB_3");
 
@@ -1240,7 +816,6 @@ jint JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSOSHM(JNIEnv
 		CDA[0] = (float)CompilationDuration;
 		jenv->ReleaseFloatArrayElements(jCompilationDuration, CDA, 0);
 	}
-
 
 	END_TRACE();
 

@@ -367,6 +367,7 @@ struct FVulkanAttachmentDescription<VkAttachmentDescription2>
 
 template <typename T>
 struct FVulkanRenderPassCreateInfo
+	: public T
 {};
 
 template<>

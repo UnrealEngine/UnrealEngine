@@ -21,8 +21,11 @@ public class Vulkan : ModuleRules
             PublicDelayLoadDLLs.Add("vulkan-1.dll");
         }
 
-		// Always add the vulkan profile include folder from third party
+		// Always add the Vulkan profile include folder from third party
 		PublicSystemIncludePaths.Add(Target.UEThirdPartySourceDirectory + "/Vulkan/profiles/include");
+
+		// Always add the Vulkan serialization include folder from third party
+		PublicSystemIncludePaths.Add(Target.UEThirdPartySourceDirectory + "/Vulkan/serialization");
 	}
 
 	internal static int GetVersionFromString(string Text)
