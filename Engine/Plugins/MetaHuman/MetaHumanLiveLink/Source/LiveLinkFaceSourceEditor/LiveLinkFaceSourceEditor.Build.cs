@@ -14,6 +14,7 @@ public class LiveLinkFaceSourceEditor : ModuleRules
 		});
 
 		PublicDependencyModuleNames.AddRange(new string[] {
+			"LiveLinkFaceDiscovery",
 		});
 			
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -26,7 +27,6 @@ public class LiveLinkFaceSourceEditor : ModuleRules
 			"InputCore",
 			"Sockets",
 			"LiveLinkFaceSource",
-			"LiveLinkFaceDiscovery",
 			"CaptureProtocolStack",
 			"CaptureUtils"
 		});

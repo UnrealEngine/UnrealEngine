@@ -42,7 +42,8 @@ TOptional<FText> FDeviceIpAddressCustomization::VerifyIpAddress(const FString& I
 {
 	if (InIpAddress.IsEmpty())
 	{
-		return LOCTEXT("DeviceIpAddress_Empty", "Device Ip Address must not be empty");
+		// Allow empty string
+		return {};
 	}
 
 	constexpr uint16 IPv4AddressMaxSize = 15;

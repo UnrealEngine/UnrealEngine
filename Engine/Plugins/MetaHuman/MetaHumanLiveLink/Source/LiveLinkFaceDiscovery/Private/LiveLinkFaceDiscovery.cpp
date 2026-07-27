@@ -28,32 +28,39 @@ void FLiveLinkFaceDiscovery::Start()
 	DiscoveryMessenger = MakeUnique<FDiscoveryMessenger>();
 	FDiscoveryMessenger::FOnResponseArrived OnResponseArrived = FDiscoveryMessenger::FOnResponseArrived::CreateLambda([this](const FString& InServerAddress, const FDiscoveryResponse& InResponse)
 	{
-		AsyncTask(ENamedThreads::GameThread, [This = SharedThis(this), InServerAddress, InResponse]
+		AsyncTask(ENamedThreads::GameThread, [WeakThis = AsWeak(), InServerAddress, InResponse]
 		{
-			const FServer Server = This->CreateServer(InServerAddress, InResponse.GetServerId(), InResponse.GetServerName(), InResponse.GetControlPort());
-			This->Servers.Add(Server);
-			This->UpdateDelegate();
+			if (TSharedPtr<FLiveLinkFaceDiscovery> This = WeakThis.Pin())
+			{
+				const FServer Server = This->CreateServer(InServerAddress, InResponse.GetServerId(), InResponse.GetServerName(), InResponse.GetControlPort());
+				This->Servers.Add(Server);
+				This->UpdateDelegate();
+			}
 		});
 	});
 	DiscoveryMessenger->SetResponseHandler(MoveTemp(OnResponseArrived));
 	
 	FDiscoveryMessenger::FOnNotifyArrived OnNotifyArrived = FDiscoveryMessenger::FOnNotifyArrived::CreateLambda([this](const FString& InServerAddress, const FDiscoveryNotify& InNotification)
 	{
-		AsyncTask(ENamedThreads::GameThread, [This = SharedThis(this), InServerAddress, InNotification]
+		AsyncTask(ENamedThreads::GameThread, [WeakThis = AsWeak(), InServerAddress, InNotification]
 		{
-			const FServer Server = This->CreateServer(InServerAddress, InNotification.GetServerId(), InNotification.GetServerName(), InNotification.GetControlPort());
-		
-			if (InNotification.GetConnectionState() == FDiscoveryNotify::EConnectionState::Online)
+			if (TSharedPtr<FLiveLinkFaceDiscovery> This = WeakThis.Pin())
 			{
-				// A new server came online whilst discovery was running
-				This->Servers.Add(Server);
+				const FServer Server = This->CreateServer(InServerAddress, InNotification.GetServerId(), InNotification.GetServerName(), InNotification.GetControlPort());
+
+				if (InNotification.GetConnectionState() == FDiscoveryNotify::EConnectionState::Online)
+				{
+					// A new server came online whilst discovery was running
+					This->Servers.Add(Server);
+				}
+				else if (InNotification.GetConnectionState() == FDiscoveryNotify::EConnectionState::Offline)
+				{
+					// A server went offline, remove it from our set.
+					This->Servers.Remove(Server);
+				}
+
+				This->UpdateDelegate();
 			}
-			else if (InNotification.GetConnectionState() == FDiscoveryNotify::EConnectionState::Offline)
-			{
-				// A server went offline, remove it from our set.
-				This->Servers.Remove(Server);
-			}
-			This->UpdateDelegate();
 		});
 	});
 	DiscoveryMessenger->SetNotifyHandler(MoveTemp(OnNotifyArrived));

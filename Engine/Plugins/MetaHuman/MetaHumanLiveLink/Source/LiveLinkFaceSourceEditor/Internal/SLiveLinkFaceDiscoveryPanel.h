@@ -9,6 +9,8 @@
 
 #include "Widgets/Input/SEditableTextBox.h"
 
+#define UE_API LIVELINKFACESOURCEEDITOR_API
+
 namespace ESelectInfo { enum Type : int; }
 template <typename ItemType> class SListView;
 
@@ -17,7 +19,7 @@ class STableViewBase;
 
 DECLARE_DELEGATE_TwoParams(FOnLiveLinkFaceServerSelected, FString Address, uint16 Port);
 
-class SLiveLinkFaceDiscoveryPanel : public SCompoundWidget
+class UE_INTERNAL SLiveLinkFaceDiscoveryPanel : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SLiveLinkFaceDiscoveryPanel) {}
 		SLATE_ARGUMENT(TArray<TSharedPtr<FLiveLinkFaceDiscovery::FServer>>*, Servers)
@@ -25,11 +27,11 @@ class SLiveLinkFaceDiscoveryPanel : public SCompoundWidget
 		SLATE_EVENT(FOnLiveLinkFaceServerSelected, OnServerDoubleClicked)
 	SLATE_END_ARGS()
 
-	SLiveLinkFaceDiscoveryPanel();
+	UE_API SLiveLinkFaceDiscoveryPanel();
 
-	void Construct(const FArguments& Args);
+	UE_API void Construct(const FArguments& Args);
 
-	void Refresh() const;
+	UE_API void Refresh() const;
 
 private:
 	
@@ -45,3 +47,5 @@ private:
 	FOnLiveLinkFaceServerSelected OnServerDoubleClicked;
 	
 };
+
+#undef UE_API

@@ -18,22 +18,44 @@ FLiveLinkFaceSourceCustomization::FLiveLinkFaceSourceCustomization()
 {
 	LiveLinkFaceDiscovery->OnServersUpdated.BindLambda([this](const TSet<FLiveLinkFaceDiscovery::FServer>& InServers)
 	{
-		ListServers.Reset();
-		for (const FLiveLinkFaceDiscovery::FServer& Server : InServers)
+		if (!InServers.IsEmpty())
 		{
-			ListServers.Add(MakeShared<FLiveLinkFaceDiscovery::FServer>(Server));
+			// Only add new elements
+			for (const FLiveLinkFaceDiscovery::FServer& Server : InServers)
+			{
+				if (ListServers.ContainsByPredicate([Server](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& InServer)
+					{
+						return Server == *InServer;
+					}))
+				{
+					continue;
+				}
+
+				ListServers.Add(MakeShared<FLiveLinkFaceDiscovery::FServer>(Server));
+			}
+
+			// Delete stale elements
+			ListServers.RemoveAll([&InServers](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& InServer)
+			{
+				return !InServers.Contains(*InServer);
+			});
+
+			ListServers.Sort([](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server1, const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server2)
+			{
+				if (Server1->Name == Server2->Name)
+				{
+					return Server1->Id < Server2->Id;
+				}
+				else
+				{
+					return Server1->Name < Server2->Name;
+				}
+			});
 		}
-		ListServers.Sort([](const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server1, const TSharedPtr<FLiveLinkFaceDiscovery::FServer>& Server2)
+		else
 		{
-			if (Server1->Name == Server2->Name)
-			{
-				return Server1->Id < Server2->Id;
-			}
-			else
-			{
-				return Server1->Name < Server2->Name;
-			}
-		});
+			ListServers.Reset();
+		}
 
 		if (DiscoveryPanel.IsValid())
 		{

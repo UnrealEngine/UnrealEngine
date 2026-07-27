@@ -38,7 +38,9 @@ public class CPSLiveLinkDevice : ModuleRules
 			"CaptureManagerTakeMetadata",
 			"CaptureManagerSettings",
 			"CoreUObject",
-			"UnrealEd"
+			"UnrealEd",
+			"LiveLinkFaceDiscovery",
+			"LiveLinkFaceSourceEditor",
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
