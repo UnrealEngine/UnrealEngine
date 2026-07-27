@@ -9,6 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "Templates/Invoke.h"
 #include "Templates/UnrealTemplate.h"
 #include "Traits/ElementType.h"

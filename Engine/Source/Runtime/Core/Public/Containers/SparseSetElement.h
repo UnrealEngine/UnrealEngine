@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/SetUtilities.h"
+#include "Math/UnrealMathUtility.h"
 #include "Serialization/StructuredArchive.h"
 #include <initializer_list>
 #include <type_traits>

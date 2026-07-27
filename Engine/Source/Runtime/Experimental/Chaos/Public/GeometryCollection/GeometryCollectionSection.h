@@ -2,6 +2,7 @@
 
 #pragma once
 #include "Containers/Set.h"
+#include "Serialization/Archive.h"
 
 class HHitProxy;
 struct FManagedArrayCollection;

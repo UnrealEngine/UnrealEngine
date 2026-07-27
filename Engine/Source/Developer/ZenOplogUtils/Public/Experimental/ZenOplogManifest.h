@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "Containers/Utf8String.h"
 #include "IO/IoHash.h"
+#include "Misc/Optional.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Tuple.h"
 

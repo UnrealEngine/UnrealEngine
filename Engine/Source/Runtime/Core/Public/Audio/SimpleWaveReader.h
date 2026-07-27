@@ -3,7 +3,8 @@
 
 #include "Containers/ArrayView.h"
 #include "HAL/Platform.h"
-#include "Templates/SharedPointer.h"
+#include "Serialization/Archive.h"
+#include "Templates/UniquePtr.h"
 
 class FArchive;
 
@@ -47,3 +48,7 @@ namespace Audio
 		bool bIsDataValid = false;
 	};
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Templates/SharedPointer.h"
+#endif

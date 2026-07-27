@@ -18,6 +18,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 #include "Templates/ValueOrError.h"
+#include "Templates/UniquePtr.h"
 
 class FArchive;
 class IMappedFileHandle;

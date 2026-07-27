@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/Optional.h"
 
 #include COMPILED_PLATFORM_HEADER(PlatformProcess.h) // IWYU pragma: export
 

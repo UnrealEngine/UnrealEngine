@@ -17,6 +17,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/Guid.h"
 #include "Misc/PathViews.h"
+#include "Serialization/Archive.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Function.h"
