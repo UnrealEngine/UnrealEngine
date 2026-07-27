@@ -201,9 +201,8 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 			}
 			};
 
-			const bool bExecuteTransactionally = UE_WITH_TRANSACTIONAL_EXECUTION && !AutoRTFM::IsClosed();
 			static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions_Remove");
-			UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, TransactionalWorkName, [LatentActionWork]
+			UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]
 			{
 				LatentActionWork();
 			});
@@ -273,9 +272,8 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 			}
 			};
 
-			const bool bExecuteTransactionally = UE_WITH_TRANSACTIONAL_EXECUTION && !AutoRTFM::IsClosed();
 			static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions");
-			UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, TransactionalWorkName, [LatentActionWork]
+			UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]
 			{
 				LatentActionWork();
 			});
