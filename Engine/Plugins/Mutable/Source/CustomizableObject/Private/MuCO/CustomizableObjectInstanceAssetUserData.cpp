@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
 
@@ -49,5 +49,16 @@ bool UCustomizableObjectInstanceUserData::Merge(const TNotNull<UAssetUserData*> 
 	}
 		
 	return true;
+}
+
+void UCustomizableObjectInstanceUserData::CollectAssets(TAdderReserverRef<FSoftObjectPath> Adder) const 
+{
+	for (const FCustomizableObjectAnimationSlot& AnimationSlot : AnimationSlots)
+	{
+		if (!AnimationSlot.AnimInstance.IsNull())
+		{
+			Adder.Add(AnimationSlot.AnimInstance.ToSoftObjectPath());
+		}
+	}
 }
 

@@ -29,6 +29,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/CustomizableObjectInstanceAssetUserData.h"
+#include "MuCO/CustomizableObjectExternalAssetCollector.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
@@ -3709,6 +3710,31 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 	return true;
 }
 
+namespace CustomizableObjectInstanceInternal
+{
+
+void CollectExternalTypeParameterAssets(const FCustomizableObjectInstanceDescriptor& Descriptor, TAdderReserverRef<FSoftObjectPath> OutAssets)
+{
+	for (const FCustomizableObjectExternalTypeParameterValue& Param : Descriptor.ExternalTypeParameters)
+	{
+		if (const FCustomizableObjectExternalAssetCollector* AssetCollector = 
+				Param.ParameterValue.GetPtr<FCustomizableObjectExternalAssetCollector>())
+		{
+			AssetCollector->CollectAssets(OutAssets);
+		}
+
+		for (const FInstancedStruct& RangeValue : Param.ParameterRangeValues)
+		{
+			if (const FCustomizableObjectExternalAssetCollector* AssetCollector = 
+					RangeValue.GetPtr<FCustomizableObjectExternalAssetCollector>())
+			{
+				AssetCollector->CollectAssets(OutAssets);
+			}
+		}
+	}
+}
+
+} // namespace CustomizableObjectInstanceInternal
 
 UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPrivate>& Context)
 {
@@ -3728,6 +3754,9 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	InstancePrivate->AnimBpPhysicsAssets.Reset();
 
 	Context->PassthroughObjectLoader->Load(ModelResources.PassthroughObjects, AssetsToStream);
+	CustomizableObjectInstanceInternal::CollectExternalTypeParameterAssets(Context->GetCapturedDescriptor(), Context->ExternalAssetsToLoad);
+
+	AssetsToStream.Append(Context->ExternalAssetsToLoad);
 
 	TArray<UE::Tasks::FTask, TInlineAllocator<2>> Prerequisites;
 	
@@ -3811,6 +3840,18 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 	UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 
 	Context->PassthroughObjectLoader->Resolve(ModelResources.PassthroughObjects);
+
+	for (const FSoftObjectPath& AssetPath : Context->ExternalAssetsToLoad)
+	{
+		if (const UObject* Asset = AssetPath.ResolveObject())
+		{
+			Context->Objects.Emplace(Asset);
+		}
+		else
+		{
+			UE_LOGF(LogMutable, Warning, "Asset with path %ls could not be resolved.", *AssetPath.ToString());
+		}
+	}
 
 #if WITH_EDITOR
 	// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
