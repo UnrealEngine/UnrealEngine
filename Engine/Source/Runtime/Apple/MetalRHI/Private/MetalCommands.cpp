@@ -1346,6 +1346,10 @@ void FMetalRHICommandContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 	METAL_IGNORED(FMetalRHICommandContextSetDepthBounds);
 }
 
+#if PLATFORM_USES_FIXED_RHI_CLASS
+#include "RHICommandListCommandExecutes.inl"
+#endif
+
 #define METAL_INSTANTIATE_CONTEXT_COMMANDS(TEnc) \
 	template void TMetalRHICommandContext<TEnc>::RHIDispatchComputeShader(uint32, uint32, uint32); \
 	template void TMetalRHICommandContext<TEnc>::RHIDispatchIndirectComputeShader(FRHIBuffer*, uint32); \
