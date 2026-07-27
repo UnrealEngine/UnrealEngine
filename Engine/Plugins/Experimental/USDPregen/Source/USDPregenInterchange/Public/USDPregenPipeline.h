@@ -22,4 +22,6 @@ protected:
 		const TArray<UInterchangeSourceData*>& SourceDatas,
 		const FString& ContentBasePath
 	) override;
+
+	virtual bool CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask) override;
 };

@@ -351,3 +351,11 @@ void UUSDPregenPipeline::ExecutePipeline(
 	);
 #endif // USE_USD_SDK
 }
+
+bool UUSDPregenPipeline::CanExecuteOnAnyThread(EInterchangePipelineTask PipelineTask)
+{
+	// ExecutePipeline resolves asset reuse by loading manifests (potentially UAssets)
+	// and existing target assets via StaticLoadObject / FSoftObjectPath::TryLoad, which 
+	// are game-thread-only operations
+	return false;
+}
