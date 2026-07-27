@@ -336,6 +336,17 @@ bool UTypeInfoFactory::FilterClassInfo(const UClass* ClassInfo)
 		return false;
 	}
 
+	// Exclude reinstanced (REINST_) trash classes and Blueprint/Verse editor-only skeleton stubs (SKEL_). Both are not intended to appear as selectable
+	// type-info rows.
+	if (ClassInfo->HasAnyClassFlags(CLASS_NewerVersionExists))
+	{
+		return false;
+	}
+	if (ClassInfo->ClassGeneratedBy && ClassInfo->GetName().StartsWith(TEXT("SKEL_")))
+	{
+		return false;
+	}
+
 	FClassViewerModule& ClassViewerModule = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer");
 	const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = ClassViewerModule.GetGlobalClassViewerFilter();
 	TSharedRef<FClassViewerFilterFuncs> ClassFilterFuncs = ClassViewerModule.CreateFilterFuncs();
