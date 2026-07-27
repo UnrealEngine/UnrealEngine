@@ -168,7 +168,7 @@ FWriteBuffer* Writer_AllocateBlockFromPool()
 		ApplyThrottle();
 
 		// First we'll try one from the free list
-		FWriteBuffer* Owned = AtomicLoadRelaxed(&GPoolFreeList);
+		FWriteBuffer* Owned = AtomicLoadAcquire(&GPoolFreeList);
 		if (Owned != nullptr)
 		{
 			FWriteBuffer* OwnedNext = AtomicLoadRelaxed(&(Owned->NextBuffer));

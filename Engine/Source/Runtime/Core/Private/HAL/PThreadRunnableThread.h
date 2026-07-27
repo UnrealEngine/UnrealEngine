@@ -184,6 +184,10 @@ protected:
 
 		FThreadManager::Get().AddThread(ThisThread->ThreadID, ThisThread);
 
+		// Apply the initial priority from the new thread before it starts running user code.
+		// Applying it from the creating thread after Init() races with priority changes made by the new thread.
+		ThisThread->SetThreadPriority(pthread_self(), ThisThread->ThreadPriority);
+
 		// set the affinity.  This function sets affinity on the current thread, so don't call in the Create function which will trash the main thread affinity.
 		FPlatformProcess::SetThreadAffinityMask(ThisThread->ThreadAffinityMask);		
 
@@ -328,12 +332,8 @@ protected:
 		// If it fails, clear all the vars
 		if (ThreadCreated)
 		{
-			// Let the thread start up, then set the name for debug purposes.
+			// Wait for the runnable to finish initializing before returning.
 			ThreadInitSyncEvent->Wait((uint32)-1); // infinite wait
-
-			// set the priority
-			ThreadPriority = TPri_Num; // set to Num (invalid) to ensure that the priority will be set below
-			SetThreadPriority(InThreadPri);
 		}
 		else // If it fails, clear all the vars
 		{

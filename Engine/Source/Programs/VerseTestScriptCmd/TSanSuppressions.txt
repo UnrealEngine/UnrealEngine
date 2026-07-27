@@ -1,12 +1,1 @@
-# TraceLog deliberately uses relaxed, volatile-cast atomics for its write-buffer
-# block pool (see Trace/Detail/Atomic.h and BlockPool.cpp). Publication of
-# freshly allocated blocks is not acquire/release paired, so threads growing the
-# pool concurrently report plain-write vs relaxed-atomic-read races.
-race:UE::Trace::Private
-
-# Thread priority bookkeeping: FRunnableThreadPThread::CreateInternal writes the
-# priority member on the creating thread after pthread_create, while the new
-# thread (or the task scheduler adjusting priorities for oversubscription) may
-# write/read it concurrently via SetThreadPriority.
-race:FRunnableThreadPThread::CreateInternal
-race:FRunnableThreadUnix::SetThreadPriority
+# TSan suppressions for Verse and AutoRTFM test runs.
