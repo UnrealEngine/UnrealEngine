@@ -2201,9 +2201,16 @@ TOnlineAsyncOpHandle<FLobbiesProcessLobbyNotificationImpl> FLobbiesEOSGS::Proces
 			}
 		}
 
+		// The SDK's cached snapshot can still list members the notification reported as departed (e.g. a kicked local member); drop them so the leave is processed.
+		FLobbyServiceSnapshot& LobbySnapshot = LobbySnapshotResult.GetOkValue();
+		for (const TPair<FAccountId, ELobbyMemberLeaveReason>& LeavingMember : LeavingMemberReason)
+		{
+			LobbySnapshot.Members.Remove(LeavingMember.Key);
+		}
+
 		// Prepare client state from snapshot.
 		TOnlineResult<FLobbyClientDataPrepareServiceSnapshot> PrepareSnapshotResult =
-			Params.LobbyData->GetLobbyClientData()->PrepareServiceSnapshot({ MoveTemp(LobbySnapshotResult.GetOkValue()), MoveTemp(LobbyMemberSnapshots), MoveTemp(LeavingMemberReason) });
+			Params.LobbyData->GetLobbyClientData()->PrepareServiceSnapshot({ MoveTemp(LobbySnapshot), MoveTemp(LobbyMemberSnapshots), MoveTemp(LeavingMemberReason) });
 		if (PrepareSnapshotResult.IsError())
 		{
 			UE_LOGF(LogOnlineServices, Warning, "[FLobbiesEOSGS::ProcessLobbyNotificationImplOp] PrepareServiceSnapshot Failed. Lobby[%ls], Result[%ls]",
