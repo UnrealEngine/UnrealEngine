@@ -72,6 +72,10 @@
 		{
 			"Name": "UAFChooser",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFWarping",
+			"Enabled": true
 		}
 	]
 }
