@@ -431,10 +431,17 @@ namespace UnrealBuildTool
 			System.Diagnostics.Stopwatch s = new();
 			s.Start();
 			string UseVerseBPVMArg = Makefile.bUseVerseBPVM ? " -useVerseBPVM" : "";
+			DateTime StartTimeUtc = DateTime.UtcNow;
 			int Result = RunExternalNativeExecutable(Path, $"\"{VNIProjectLocation}\" -module=VerseNativeInterfaceGen -basedir=\"{BaseDir}\"{UseVerseBPVMArg} -log", Logger);
 			if (Result != 0)
 			{
 				Logger.LogError("error: VNI code generation for {Target} failed with exit code {ExitCode} (0x{ExitCodeHex})", TargetDescriptor.Name, Result, ((uint)Result).ToString("X8"));
+				// A signal exit (128+N) on Mac usually means the tool died without writing anything
+				// to stdout/stderr; the system crash reporter is then the best source of a callstack.
+				if (Result > 128 && RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+				{
+					PrintMacCrashReports(Path, StartTimeUtc, Logger);
+				}
 				throw new CompilationResultException(CompilationResult.OtherCompilationError);
 			}
 			// We need to reset the cache of all generated VNI files to force them to update now that we're done.
@@ -466,6 +473,28 @@ namespace UnrealBuildTool
 					}
 				}
 			});
+		}
+
+		/// <summary>
+		/// Echo any macOS crash reports written for the given executable since StartTimeUtc into the log.
+		/// The system crash reporter writes a symbolicated report to Library/Logs/DiagnosticReports, which
+		/// is often the only record of a callstack on a build machine.
+		/// </summary>
+		static void PrintMacCrashReports(FileReference ExePath, DateTime StartTimeUtc, ILogger Logger)
+		{
+			// The crash report is written asynchronously after the process dies; give it time to appear.
+			Logger.LogInformation("Pausing before checking for crash reports...");
+			System.Threading.Thread.Sleep(TimeSpan.FromSeconds(10));
+
+			string ProcessName = ExePath.GetFileNameWithoutAnyExtensions();
+			List<FileInfo> ReportFileInfos = MacCrashReportUtils.FindCrashReports(StartTimeUtc, ProcessName);
+			if (ReportFileInfos.Count == 0)
+			{
+				Logger.LogInformation("No crash reports found for {ProcessName} in Library/Logs/DiagnosticReports", ProcessName);
+				return;
+			}
+
+			MacCrashReportUtils.LogCrashReports(ReportFileInfos, Logger);
 		}
 
 		/// <summary>
