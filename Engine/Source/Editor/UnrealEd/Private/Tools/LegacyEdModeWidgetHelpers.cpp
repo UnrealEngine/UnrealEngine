@@ -7,6 +7,7 @@
 #include "EditorModeManager.h"
 #include "SceneView.h"
 #include "Selection.h"
+#include "Subsystems/EditorElementSubsystem.h"
 #include "EditorViewportClient.h"
 #include "EngineUtils.h"
 #include "CanvasTypes.h"
@@ -409,32 +410,20 @@ FVector FLegacyEdModeWidgetHelper::GetWidgetLocation() const
 
 bool FLegacyEdModeWidgetHelper::ShouldDrawWidget() const
 {
-	if (!Owner)
+	UTypedElementSelectionSet* SelectionSet = Owner ? Owner->GetEditorSelectionSet() : nullptr;
+	if (!SelectionSet)
 	{
 		return false;
 	}
 
 	bool bDrawWidget = false;
-	bool bHadSelectableComponents = false;
-	if (Owner->GetSelectedComponents() && Owner->GetSelectedComponents()->Num() > 0)
+	SelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([&bDrawWidget](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
 	{
-		// when components are selected, only show the widget when one or more are scene components
-		for (FSelectedEditableComponentIterator It(*Owner->GetSelectedComponents()); It; ++It)
-		{
-			bHadSelectableComponents = true;
-			if (It->IsA<USceneComponent>())
-			{
-				bDrawWidget = true;
-				break;
-			}
-		}
-	}
+		bDrawWidget = UEditorElementSubsystem::IsElementEditorManipulable(InWorldElement);
 
-	if (!bHadSelectableComponents)
-	{
-		// when actors are selected, only show the widget when all selected actors have scene components
-		bDrawWidget = Owner->SelectionHasSceneComponent();
-	}
+		// Continue iterating only if we haven't yet found something that suggests we should draw
+		return !bDrawWidget;
+	});
 
 	return bDrawWidget;
 }
