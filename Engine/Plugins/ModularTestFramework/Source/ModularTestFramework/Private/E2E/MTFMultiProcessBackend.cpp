@@ -586,6 +586,19 @@ void FMTFMultiProcessBackend::AdvanceInit()
 		}
 	}
 
+	// A claimed slot can still be mid-reset when init reaches Ready, and the readiness gate does not pump the pool; drive claimed slots until finalize so a Resetting slot advances instead of stalling.
+	if (bUsingPool && (Phase == EPhase::Pending || Phase == EPhase::Ready))
+	{
+		if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
+		{
+			Pool->ProgressClaimedSlot(UE::MTF::E2E::NAME_Server);
+			for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+			{
+				Pool->ProgressClaimedSlot(UE::MTF::E2E::ClientRoleName(ClientIndex));
+			}
+		}
+	}
+
 	if (Phase != EPhase::Pending)
 	{
 		return;
@@ -596,19 +609,6 @@ void FMTFMultiProcessBackend::AdvanceInit()
 	{
 		DriveFindClaim();
 		return;
-	}
-
-	// Pool no longer self-ticks; drive each claimed slot so Spawning -> Idle + Configure dispatch advance every poll iteration regardless of whether FTSTicker is firing.
-	if (bUsingPool)
-	{
-		if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
-		{
-			Pool->ProgressClaimedSlot(UE::MTF::E2E::NAME_Server);
-			for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
-			{
-				Pool->ProgressClaimedSlot(UE::MTF::E2E::ClientRoleName(ClientIndex));
-			}
-		}
 	}
 
 	ProbeWorkerHealth();
