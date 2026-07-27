@@ -44,6 +44,7 @@
 #include "Iris/Metrics/NetMetrics.h"
 
 #include "HAL/IConsoleManager.h"
+#include "AutoRTFM.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/RemoteExecutor.h"
 #include "UObject/UObjectGlobals.h"
@@ -570,7 +571,7 @@ public:
 			QuantizedObjectCount += FReplicationInstanceOperationsInternal::QuantizeObjectStateData(ChangeMaskWriter, Cache, NetRefHandleManager, SerializationContext, DirtyIndex);
 		};
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 		// Granular path: an object with object references can resolve a (possibly remote) reference while quantizing, so run
 		// each such object as its own transaction via the RemoteExecutor. When the legacy blanket transaction is active IsTransactional()
 		// is true and we fall through to the inline loop.

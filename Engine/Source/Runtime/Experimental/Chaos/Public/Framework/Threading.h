@@ -1057,7 +1057,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 	using FPhysSceneLock = FPhysSceneLockNonTransactional;
 #endif
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 template<typename T>
 using TPhysicsSpscQueue = TTransactionallySafeSpscQueue<T>;
 #else

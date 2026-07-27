@@ -554,7 +554,7 @@ FString APlayerController::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 	if (Player != nullptr)
 	{
 		FString Result;
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 		if (!AutoRTFM::IsTransactional())
 		{
 			static FName TransactionalWorkName("APlayerController::ConsoleComand");

@@ -310,7 +310,7 @@ namespace UE::Net::Private
 		bAllowParallelNetTickAtRuntime,
 		TEXT("If true, NetConnection::Tick can be run in parallel. This is designed as a runtime disable flag to be used alongside config changes. To enable parallel tick, it also requires the NetDriver config bCanUseParallelNetConnectionTick=true and ReplicationSystemConfig bAllowParallelTasks=true."));
 	
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	bool bServerReplicateActorsGranularTransactions = true;
 	static FAutoConsoleVariableRef CVarServerReplicateActorsGranularTransactions(
 		TEXT("net.ServerReplicateActorsGranularTransactions"),
@@ -1277,7 +1277,7 @@ void UNetDriver::InternalIrisUpdate(float DeltaSeconds)
 		SendClientMoveAdjustments();
 	});
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	bExecuteTransactionally = bExecuteTransactionally && !UE::Net::ShouldReplicateIrisTransactionsGranularly();
 #endif
 

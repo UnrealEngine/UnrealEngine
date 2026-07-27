@@ -2,6 +2,8 @@
 
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 
+#include "AutoRTFM.h"
+
 #include "Iris/Core/IrisLog.h"
 
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
@@ -63,19 +65,11 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetObjectFactory::CreateHeader(UE
 
 	// Ask the derived class to allocate and fill the header
 	TUniquePtr<FNetObjectCreationHeader> Header;
-#if UE_WITH_DSTM
-	if (UE::Net::Private::FBridgeSerialization::IsReplicatingTransactionally(Bridge) && !AutoRTFM::IsTransactional())
-	{
-		UE::RemoteExecutor::ExecuteTransactional(UE::Net::Private::CreateAndFillHeaderTransactionName, [this, &Header, Handle]()
-			{
-				Header = CreateAndFillHeader(Handle);
-			});
-	}
-	else
-#endif
+	const bool bExecuteTransactionally = UE::Net::Private::FBridgeSerialization::IsReplicatingTransactionally(Bridge) && !AutoRTFM::IsTransactional();
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, UE::Net::Private::CreateAndFillHeaderTransactionName, [this, &Header, Handle]()
 	{
 		Header = CreateAndFillHeader(Handle);
-	}
+	});
 
 	if (LIKELY(Header.IsValid()))
 	{

@@ -793,7 +793,7 @@ void UWorld::FinishAsyncTrace()
 	ExecuteAsyncTraceIfAvailable<FTraceDatum>  (AsyncTraceState, true);
 	ExecuteAsyncTraceIfAvailable<FOverlapDatum>(AsyncTraceState, true);
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	auto DoWorkCallback = [this]()
 	{
 		// We need to add all requests inside of a transaction, otherwise when a transaction is 

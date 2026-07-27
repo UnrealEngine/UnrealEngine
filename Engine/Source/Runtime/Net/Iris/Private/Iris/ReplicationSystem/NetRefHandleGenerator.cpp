@@ -37,8 +37,8 @@ void URemoteObjectNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBin
 		});
 	}
 #else
-	ensureMsgf(0, TEXT("URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined."));
-	UE_LOGF(LogIris, Error, "URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined.");
+	// Leaving the delegates unbound falls back to incremental NetRefHandle serials.
+	UE_LOGF(LogIris, Error, "URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined. Falling back to incremental FNetRefHandle serials.");
 #endif
 }
 

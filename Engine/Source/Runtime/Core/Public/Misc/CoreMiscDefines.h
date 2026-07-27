@@ -638,3 +638,13 @@ struct FPlatformInputDeviceState
 	static_assert((UE_SERVER || IS_PROGRAM) && UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM,
 		"UE_WITH_DSTM requires UE_SERVER (or IS_PROGRAM), UE_WITH_REMOTE_OBJECT_HANDLE and UE_AUTORTFM to all be enabled.");
 #endif
+
+/** Allow execution of base Engine functionality (such as Ticks and RPCs) transactionally for AutoRTFM purposes */
+#ifndef UE_WITH_TRANSACTIONAL_EXECUTION
+	#define UE_WITH_TRANSACTIONAL_EXECUTION UE_WITH_DSTM
+#endif
+
+#if UE_WITH_TRANSACTIONAL_EXECUTION && !defined(RC_INVOKED)
+	static_assert(UE_SERVER && UE_AUTORTFM,
+		"UE_WITH_TRANSACTIONAL_EXECUTION requires UE_SERVER and UE_AUTORTFM to be enabled.");
+#endif

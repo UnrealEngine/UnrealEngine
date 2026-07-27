@@ -7,6 +7,7 @@
 #include "TimerManager.h"
 #include "TimerManagerMigration.h"
 #include "AutoRTFM.h"
+#include "UObject/RemoteExecutor.h"
 #include "Containers/StringConv.h"
 #include "Engine/GameInstance.h"
 #include "Engine/TimerHandle.h"
@@ -634,7 +635,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 	// not currently threadsafe
 	check(IsInGameThread());
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	ensureAlwaysMsgf(!InDelegate.VariantDelegate.IsType<FTimerFunction>(), TEXT("Non-UObject Delegates (TFunctions) are not safe with DSTM. Use FTimerDelegate::CreateUObject and don't capture raw pointers."));
 #endif
 
@@ -1277,7 +1278,7 @@ void FTimerManager::Tick(float DeltaTime)
 #endif
 
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 				bool bExecuteTransactionally = false;
 				FName WorkName;
 				switch (Top->TimerDelegate.VariantDelegate.GetIndex())

@@ -12,6 +12,7 @@
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "UObject/RemoteExecutor.h"
 #include "Interfaces/ReplicatedObjectInterface.h"
 #include "Misc/MemStack.h"
 #include "Misc/ScopeExit.h"
@@ -2020,20 +2021,12 @@ void UControlChannel::ReceivedBunch( FInBunch& Bunch )
 		else if (Connection->Driver->Notify != nullptr)
 		{
 			// Process control message on client/server connection
-#if UE_WITH_DSTM
-			if (Connection->Driver->ShouldReplicateTransactionally())
-			{
-				static FName TransactionalWorkName("UControlChannel::ReceivedBunch NotifyControlMessage");
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, MessageType, &Bunch]()
-					{
-						Connection->Driver->Notify->NotifyControlMessage(Connection, MessageType, Bunch);
-					});
-			}
-			else
-#endif
+			bool bReplicateTransactionally = Connection->Driver->ShouldReplicateTransactionally();
+			static FName TransactionalWorkName("UControlChannel::ReceivedBunch NotifyControlMessage");
+			UE::RemoteExecutor::ConditionalExecuteTransactional(bReplicateTransactionally, TransactionalWorkName, [this, MessageType, &Bunch]()
 			{
 				Connection->Driver->Notify->NotifyControlMessage(Connection, MessageType, Bunch);
-			}
+			});
 		}
 
 		// if the message was not handled, eat it ourselves
@@ -3537,7 +3530,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 
 void UActorChannel::ProcessBunch(FInBunch& Bunch)
 {
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	if (Connection && Connection->Driver && Connection->Driver->ShouldReplicateTransactionally())
 	{
 		static FName TransactionalWorkName("UActorChannel::ProcessBunch");
@@ -3547,7 +3540,7 @@ void UActorChannel::ProcessBunch(FInBunch& Bunch)
 			});
 	}
 	else
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+#endif // UE_WITH_TRANSACTIONAL_EXECUTION
 	{
 		ProcessBunchInternal(Bunch);
 	}

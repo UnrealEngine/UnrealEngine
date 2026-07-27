@@ -19,7 +19,7 @@ static FAutoConsoleVariableRef CVarUseIrisReplicationRef(TEXT("net.Iris.UseIrisR
 static bool bScheduleCreationDependenciesFirst = true;
 static FAutoConsoleVariableRef CVarScheduleCreationDependenciesFirst(TEXT("net.Iris.ScheduleCreationDependenciesFirst"), bScheduleCreationDependenciesFirst, TEXT("If enabled we will schedule an objects creation dependencies before the object if they are not confirmed as created."));
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 static bool bIrisGranularTransactions = true;
 static FAutoConsoleVariableRef CVarIrisGranularTransactions(
 	TEXT("net.Iris.GranularTransactions"),
@@ -59,7 +59,7 @@ bool IsSchedulingCreationDependenciesFirst()
 
 bool ShouldReplicateIrisTransactionsGranularly()
 {
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	return Private::CVars::bIrisGranularTransactions;
 #else
 	return true;

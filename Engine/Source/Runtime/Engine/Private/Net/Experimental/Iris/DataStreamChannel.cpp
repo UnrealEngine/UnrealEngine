@@ -137,19 +137,11 @@ void UDataStreamChannel::ReceivedBunch(FInBunch& Bunch)
 	// For packet stats
 	SerializationContext.SetTraceCollector(Connection->GetInTraceCollector());
 
-#if UE_WITH_DSTM
-	if (Connection->Driver->ShouldReplicateTransactionally())
-	{
-		UE::RemoteExecutor::ExecuteTransactional(UE::Net::Private::ReceivedBunchTransactionName, [this, &SerializationContext]()
-		{
-			DataStreamManager->ReadData(SerializationContext);
-		});
-	}
-	else
-#endif
+	const bool bExecuteTransactionally = Connection->Driver->ShouldReplicateTransactionally();
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, UE::Net::Private::ReceivedBunchTransactionName, [this, &SerializationContext]()
 	{
 		DataStreamManager->ReadData(SerializationContext);
-	}
+	});
 
 	// Set the bunch at the end
 	Bunch.SetAtEnd();

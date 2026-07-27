@@ -2246,7 +2246,7 @@ void UObjectReplicationBridge::PollAndCopy(const UE::Net::FNetBitArrayView Objec
 
 	IRIS_CSV_PROFILER_SCOPE(Iris, ReplicationBridge_PollAndCopy);
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	// References in this codepath are FObjectPtr-backed with CPF_TObjectPtr, which can be copied without resolving.
 	checkf(!UE::Net::ShouldReplicateIrisTransactionsGranularly() || !AutoRTFM::IsTransactional(),
 		TEXT("UObjectReplicationBridge::PollAndCopy must run non-transactionally when net.Iris.GranularTransactions is enabled; it was entered while a transaction was active."));

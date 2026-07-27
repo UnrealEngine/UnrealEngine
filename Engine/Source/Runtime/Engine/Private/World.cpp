@@ -10,6 +10,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/PawnIterator.h"
+#include "UObject/RemoteExecutor.h"
 #include "Engine/GameViewportClient.h"
 #include "HAL/FileManager.h"
 #include "Engine/PendingNetGame.h"
@@ -4877,21 +4878,13 @@ void UWorld::InternalUpdateStreamingState()
 	// Update streaming levels state using streaming volumes.
 	// Issues level streaming load/unload requests based on local players being inside/outside level streaming volumes.
 
-#if UE_WITH_DSTM
 	// Only process transactionally if the world has begun play. This allows time for the transactional infrastructure to be set up.
-	if (HasBegunPlay())
-	{
-		static FName TransactionalWorkName("UWorld::InternalUpdateStreamingState");
-		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName,[this]()
-		{
-			ProcessLevelStreamingVolumes();
-		});
-	}
-	else
-#endif
+	const bool bExecuteTransactionally = UE_WITH_TRANSACTIONAL_EXECUTION && HasBegunPlay();
+	static FName TransactionalWorkName("UWorld::InternalUpdateStreamingState");
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, TransactionalWorkName, [this]()
 	{
 		ProcessLevelStreamingVolumes();
-	}
+	});
 
 	// Update WorldComposition required streaming levels
 	if (WorldComposition)
@@ -6212,7 +6205,7 @@ bool UWorld::EndPlay(EEndPlayReason::Type EndPlayReason)
 		return false;
 	}
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	static const FName NAME_RouteEndPlay("RouteEndPlay");
 	for (FActorIterator ActorIt(this); ActorIt; ++ActorIt)
 	{

@@ -523,7 +523,7 @@ public:
 	 */
 	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) PURE_VIRTUAL(,);
 	
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	FName CachedDiagnosticContext;
 	FString CachedDiagnosticMessage;
 #endif

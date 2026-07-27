@@ -2,6 +2,8 @@
 
 #include "Physics/Experimental/PhysScene_Chaos.h"
 
+#include "UObject/RemoteExecutor.h"
+
 
 
 #include "Chaos/PBDJointConstraintData.h"
@@ -1193,16 +1195,9 @@ void FPhysScene_Chaos::HandleCollisionEvents(const Chaos::FCollisionEventData& E
 		HandleGlobalCollisionEvent(CollisionData);
 	};
 
-	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
-	// reference objects migrated to another server. The remote object resolver requires an
-	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
-	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
-#if UE_WITH_DSTM
-	static FName TransactionalWorkName("FPhysScene_Chaos::HandleCollisionEvents");
+	// Event dispatch may resolve remote object references.
+	static const FName TransactionalWorkName("FPhysScene_Chaos::HandleCollisionEvents");
 	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleCollisionEventsCallback);
-#else
-	HandleCollisionEventsCallback();
-#endif
 }
 
 void FPhysScene_Chaos::DispatchPendingCollisionNotifies()
@@ -1331,16 +1326,9 @@ void FPhysScene_Chaos::HandleBreakingEvents(const Chaos::FBreakingEventData& Eve
 		}
 	};
 
-	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
-	// reference objects migrated to another server. The remote object resolver requires an
-	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
-	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
-#if UE_WITH_DSTM
+	// Event dispatch may resolve remote object references.
 	static FName TransactionalWorkName("FPhysScene_Chaos::HandleBreakingEvents");
 	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleBreakingEventsCallback);
-#else
-	HandleBreakingEventsCallback();
-#endif
 }
 
 void FPhysScene_Chaos::HandleRemovalEvents(const Chaos::FRemovalEventData& Event)
@@ -1376,16 +1364,9 @@ void FPhysScene_Chaos::HandleRemovalEvents(const Chaos::FRemovalEventData& Event
 		}
 	};
 
-	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
-	// reference objects migrated to another server. The remote object resolver requires an
-	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
-	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
-#if UE_WITH_DSTM
+	// Event dispatch may resolve remote object references.
 	static FName TransactionalWorkName("FPhysScene_Chaos::HandleRemovalEvents");
 	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleRemovalEventsCallback);
-#else
-	HandleRemovalEventsCallback();
-#endif
 }
 
 void FPhysScene_Chaos::HandleCrumblingEvents(const Chaos::FCrumblingEventData& Event)
@@ -1421,16 +1402,9 @@ void FPhysScene_Chaos::HandleCrumblingEvents(const Chaos::FCrumblingEventData& E
 		}
 	};
 
-	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
-	// reference objects migrated to another server. The remote object resolver requires an
-	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
-	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
-#if UE_WITH_DSTM
-	static FName TransactionalWorkName("FPhysScene_Chaos::HandleCrumblingEvents");
+	// Event dispatch may resolve remote object references.
+	static const FName TransactionalWorkName("FPhysScene_Chaos::HandleCrumblingEvents");
 	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleCrumblingEventsCallback);
-#else
-	HandleCrumblingEventsCallback();
-#endif
 }
 
 void FPhysScene_Chaos::HandleTrailingEvents(const Chaos::FTrailingEventData& Event)
@@ -1466,16 +1440,9 @@ void FPhysScene_Chaos::HandleTrailingEvents(const Chaos::FTrailingEventData& Eve
 		}
 	};
 
-	// Event dispatch resolves TWeakObjectPtr<UPrimitiveComponent>/<AActor> entries that may
-	// reference objects migrated to another server. The remote object resolver requires an
-	// active transaction (asserts on TransferQueue->ActiveRequest in MigrateObjectFromRemoteServer),
-	// so wrap the handler body in ExecuteTransactional when remote object handles are enabled.
-#if UE_WITH_DSTM
-	static FName TransactionalWorkName("FPhysScene_Chaos::HandleTrailingEvents");
+	// Event dispatch may resolve remote object references.
+	static const FName TransactionalWorkName("FPhysScene_Chaos::HandleTrailingEvents");
 	UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, HandleTrailingEventsCallback);
-#else
-	HandleTrailingEventsCallback();
-#endif
 }
 
 
@@ -2757,12 +2724,8 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 		}
 	};
 
-#if UE_WITH_DSTM
-	static FName TransactionalDispatcherWorkName("FPhysScene_Chaos::OnSyncBodies-Dispatcher");
+	static const FName TransactionalDispatcherWorkName("FPhysScene_Chaos::OnSyncBodies-Dispatcher");
 	UE::RemoteExecutor::ExecuteTransactional(TransactionalDispatcherWorkName, ExecuteCallback);
-#else
-	ExecuteCallback();
-#endif
 
 	for (const FPhysScenePendingComponentTransform_Chaos& ComponentTransform : Dispatcher.PendingTransforms)
 	{
@@ -2792,12 +2755,8 @@ void FPhysScene_Chaos::OnSyncBodies(Chaos::FPhysicsSolverBase* Solver)
 			}
 		};
 
-#if UE_WITH_DSTM
-		static FName TransactionalWorkName("FPhysScene_Chaos::OnSyncBodies");
+		static const FName TransactionalWorkName("FPhysScene_Chaos::OnSyncBodies");
 		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, DoWorkCallback);
-#else
-		DoWorkCallback();
-#endif
 	}
 }
 

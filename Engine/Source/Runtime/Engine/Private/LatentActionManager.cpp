@@ -4,6 +4,8 @@
 #include "LatentActions.h"
 #include "Stats/Stats.h"
 #include "HAL/ConsoleManager.h"
+#include "AutoRTFM.h"
+#include "UObject/RemoteExecutor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LatentActionManager)
 
@@ -199,19 +201,12 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 			}
 			};
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (!AutoRTFM::IsClosed())
-			{
-				static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions_Remove");
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]{
-						LatentActionWork();
-					});
-			}
-			else
-#endif
+			const bool bExecuteTransactionally = UE_WITH_TRANSACTIONAL_EXECUTION && !AutoRTFM::IsClosed();
+			static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions_Remove");
+			UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, TransactionalWorkName, [LatentActionWork]
 			{
 				LatentActionWork();
-			}
+			});
 		}
 		ActionsToRemoveMap.Reset();
 	}
@@ -278,19 +273,12 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 			}
 			};
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (!AutoRTFM::IsClosed())
-			{
-				static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions");
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [LatentActionWork]{
-						LatentActionWork();
-					});
-			}
-			else
-#endif
+			const bool bExecuteTransactionally = UE_WITH_TRANSACTIONAL_EXECUTION && !AutoRTFM::IsClosed();
+			static FName TransactionalWorkName("FLatentActionManager::ProcessLatentActions");
+			UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, TransactionalWorkName, [LatentActionWork]
 			{
 				LatentActionWork();
-			}
+			});
 		}
 	}
 

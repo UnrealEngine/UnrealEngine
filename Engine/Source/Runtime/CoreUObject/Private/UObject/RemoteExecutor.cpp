@@ -914,7 +914,7 @@ FRemoteExecutor* GRemoteExecutor = nullptr;
 
 void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPriority, const TFunctionRef<void(void)>& InWork)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	if (AutoRTFM::IsClosed())
 	{
 		InWork();
@@ -937,8 +937,13 @@ namespace UE::RemoteExecutor
 {
 FRemoteExecutor* CreateRemoteExecutor(FRemoteServerId LocalServerId, FRemoteExecutorDelegates* Delegates)
 {
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	GRemoteExecutor = new FRemoteExecutor(LocalServerId, Delegates);
 	return GRemoteExecutor;
+#else
+	checkf(false, TEXT("The remote executor requires UE_WITH_TRANSACTIONAL_EXECUTION."));
+	return nullptr;
+#endif
 }
 
 void DestroyRemoteExecutor(FRemoteExecutor* Executor)
@@ -993,7 +998,7 @@ FSpeculationExecutionScope::~FSpeculationExecutionScope()
 			GRemoteExecutor->SpeculationModeScopeCount = 0;
 		}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 		if (GRemoteExecutor->SpeculationModeScopeCount == 0)
 		{
 			if (GRemoteExecutor->ExecutingWork && GRemoteExecutor->ExecutingWork->NumAbortsRequested)
@@ -1347,7 +1352,7 @@ void ConditionalExecuteTransactional(bool bTransactionally, FName WorkName, cons
 
 void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TUniqueFunction<void(void)>&& InWork)
 {
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	if (GRemoteExecutor)
 	{
 		if (!WorkPriority.IsValid())
@@ -1395,7 +1400,7 @@ void EnqueueMigrationWork(FName WorkName, TUniqueFunction<void(void)>&& InWork)
 
 void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& InWorkList)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	if (GRemoteExecutor)
 	{
 		GRemoteExecutor->EnqueueWorkList(WorkName, WorkPriority, bIsTransactional, MoveTemp(InWorkList));
@@ -1408,14 +1413,14 @@ void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority Wor
 		const TUniqueFunction<void(void)>& Work = InWorkList[WorkIndex];
 		Work();
 	}
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	}
 #endif
 }
 
 void EnqueueWorkList(FName WorkName, bool bIsTransactional, TArray<TUniqueFunction<void(void)>>&& InWorkList)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	if (GRemoteExecutor)
 	{
 		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId());
@@ -1429,7 +1434,7 @@ void EnqueueWorkList(FName WorkName, bool bIsTransactional, TArray<TUniqueFuncti
 		const TUniqueFunction<void(void)>& Work = InWorkList[WorkIndex];
 		Work();
 	}
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	}
 #endif
 }

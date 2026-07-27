@@ -324,7 +324,7 @@ public:
 #endif
 			LIGHTWEIGHT_TIME_GUARD_BEGIN(FTickFunctionTask, GTimeguardThresholdMS);
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 			auto ExecuteTickWork = [this, CurrentThread, &MyCompletionGraphEvent]()
 			{
 				// !IsCompletionHandleValid is an indication we had previously been ticked this frame and then migrated back
@@ -332,7 +332,7 @@ public:
 				{
 #endif
 				Target->ExecuteTick(Target->CalculateDeltaTime(Context.DeltaSeconds, Context.World), Context.TickType, CurrentThread, MyCompletionGraphEvent);
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 				}
 			};
 
@@ -413,7 +413,7 @@ public:
 			}
 			if (Target->IsTickFunctionEnabled())
 			{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 				auto ExecuteTickWork = [this, Target, CurrentThread, &MyCompletionGraphEvent]()
 				{
 #endif
@@ -426,7 +426,7 @@ public:
 				LIGHTWEIGHT_TIME_GUARD_END(FBatchTickFunctionTask, Target->DiagnosticMessage());
 
 				Target->ClearTaskInformation();  // This is stale and a good time to clear it for safety
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 				};
 
 				if (Target->bRunTransactionally)
@@ -445,7 +445,7 @@ public:
 			}
 		}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(UEnum::GetValueAsName(Context.TickGroup));
 		UE::RemoteExecutor::ExecutePendingWork();
 		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("BatchTick"));

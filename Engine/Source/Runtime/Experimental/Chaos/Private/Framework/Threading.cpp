@@ -116,7 +116,7 @@ namespace Chaos
 
 	}
 
-#if UE_WITH_DSTM
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
 #endif
 }

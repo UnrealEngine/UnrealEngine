@@ -35,7 +35,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/CoreNetContext.h"
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 #include "UObject/RemoteExecutor.h"
 #endif
 
@@ -713,7 +713,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 		UE::Net::FClientProfiler::RecordRPC(ActualFunction->GetFName());
 #endif
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(ActualFunction->GetFName());
 		UE_AUTORTFM_ONABORT()
 		{

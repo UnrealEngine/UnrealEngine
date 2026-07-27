@@ -37,7 +37,7 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 #include "UObject/RemoteExecutor.h"
 #endif
 
@@ -2791,7 +2791,7 @@ void UCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 {
 	SCOPE_CYCLE_COUNTER(STAT_CharacterMovementPerformMovement);
 
-#if UE_WITH_DSTM
+#if UE_WITH_TRANSACTIONAL_EXECUTION
 	// We will speculate during the movement and assume we only hit static geometry
 	UE::RemoteExecutor::FSpeculationExecutionScope AssumeNoCrossServerHits;
 #endif
