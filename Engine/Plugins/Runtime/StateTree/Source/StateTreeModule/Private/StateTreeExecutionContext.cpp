@@ -733,10 +733,13 @@ TArray<UE::StateTree::ExecutionContext::FStateCompletionInfo> FStateTreeReadOnly
 			{
 				if (const FStateTreeTaskBase* Task = Frame.StateTree->GetNode(TaskNodeIndex).GetPtr<const FStateTreeTaskBase>())
 				{
+					const int32 LocalIndex = TaskNodeIndex - GlobalTasksBegin;
 					FTaskCompletionInfo& TaskInfo = GlobalInfo.Tasks.AddDefaulted_GetRef();
 					TaskInfo.TaskNodeIndex = TaskNodeIndex;
 					TaskInfo.Name = Task->Name;
-					TaskInfo.Status = GlobalStatus.GetStatus(TaskNodeIndex - GlobalTasksBegin);
+					TaskInfo.Status = GlobalStatus.GetStatus(LocalIndex);
+					TaskInfo.bTaskEnabled = Task->bTaskEnabled;
+					TaskInfo.bConsideredForCompletion = GlobalStatus.IsConsideredForCompletion(LocalIndex);
 				}
 			}
 		}
@@ -759,10 +762,13 @@ TArray<UE::StateTree::ExecutionContext::FStateCompletionInfo> FStateTreeReadOnly
 			{
 				if (const FStateTreeTaskBase* Task = Frame.StateTree->GetNode(TaskNodeIndex).GetPtr<const FStateTreeTaskBase>())
 				{
+					const int32 LocalIndex = TaskNodeIndex - State->TasksBegin;
 					FTaskCompletionInfo& TaskInfo = Info.Tasks.AddDefaulted_GetRef();
 					TaskInfo.TaskNodeIndex = TaskNodeIndex;
 					TaskInfo.Name = Task->Name;
-					TaskInfo.Status = StateStatus.GetStatus(TaskNodeIndex - State->TasksBegin);
+					TaskInfo.Status = StateStatus.GetStatus(LocalIndex);
+					TaskInfo.bTaskEnabled = Task->bTaskEnabled;
+					TaskInfo.bConsideredForCompletion = StateStatus.IsConsideredForCompletion(LocalIndex);
 				}
 			}
 		}
