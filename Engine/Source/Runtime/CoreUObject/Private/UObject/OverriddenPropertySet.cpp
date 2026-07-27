@@ -1136,16 +1136,16 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* ParentPropertyNode, const EPropertyNotificationType Notification, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType, const void* Data, bool& bNeedsCleanup)
 {
 	// Because the PreEdit API doesn't provide Index info, we need to snapshot changed containers during pre-edit
-	// so we can intuit which element was removed during PostEdit. This is a map-like structure that stores the latest snapshot for each contianer property
+	// so we can intuit which element was removed during PostEdit. This is a map-like structure that stores the latest snapshot for each container property
 	struct FContainerInfo
 	{
-		const UObject* Owner = nullptr;
+		const void* Owner = nullptr;
 		const FProperty* Property = nullptr;
 	};
 	static struct
 	{
 		// There's not many elements so we're using an array of TPairs for cache friendliness. A TMap would work fine here as well.
-		uint8* Find(TNotNull<const UObject*> ContainerOwner, TNotNull<const FProperty*> ContainerProperty) const
+		uint8* Find(TNotNull<const void*> ContainerOwner, TNotNull<const FProperty*> ContainerProperty) const
 		{
 			for (const TPair<FContainerInfo, uint8*>& Element : Data)
 			{
@@ -1158,7 +1158,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			return nullptr;
 		}
 
-		void Free(TNotNull<const UObject*> ContainerOwner, TNotNull<const FProperty*> ContainerProperty)
+		void Free(TNotNull<const void*> ContainerOwner, TNotNull<const FProperty*> ContainerProperty)
 		{
 			for (int32 I = 0; I < Data.Num(); ++I)
 			{
@@ -1173,7 +1173,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			}
 		}
 
-		uint8* FindOrAdd(TNotNull<const UObject*> ContainerOwner, TNotNull<const FProperty*> ContainerProperty, bool& bAlreadySaved)
+		uint8* FindOrAdd(TNotNull<const void*> ContainerOwner, TNotNull<const FProperty*> ContainerProperty, bool& bAlreadySaved)
 		{
 			if (uint8* Found = Find(ContainerOwner, ContainerProperty))
 			{
@@ -1201,7 +1201,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			if (Property)
 			{
 				// Need to clear out the pre edit list if it was sent with a property and owner
-				SavedPreEditContainers.Free(Owner, Property);
+				SavedPreEditContainers.Free(Data, Property);
 			}
 		}
 		return;
@@ -1312,7 +1312,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				if (Notification == EPropertyNotificationType::PreEdit)
 				{
 					bool bAlreadySaved = false;
-					uint8* PreEditArray = SavedPreEditContainers.FindOrAdd(Owner, ArrayProperty, bAlreadySaved);
+					uint8* PreEditArray = SavedPreEditContainers.FindOrAdd(Data, ArrayProperty, bAlreadySaved);
 					if (bAlreadySaved)
 					{
 						// The saved values needs to be identical, otherwise warns about missing post edit and continue to override with correct values
@@ -1340,11 +1340,11 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				{
 					if (Notification == EPropertyNotificationType::PostEdit)
 					{
-						SavedPreEditContainers.Free(Owner, ArrayProperty);
+						SavedPreEditContainers.Free(Data, ArrayProperty);
 					}
 				};
 
-				uint8* SavedPreEditArray = SavedPreEditContainers.Find(Owner, ArrayProperty);
+				uint8* SavedPreEditArray = SavedPreEditContainers.Find(Data, ArrayProperty);
 				if (!SavedPreEditArray)
 				{
 					UE_LOGF(LogOverridableObject, Verbose, "Owner:%ls(0x%p) The property(%ls) seem to already be handled, skipping this post edit notification", 
@@ -1557,7 +1557,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			if (Notification == EPropertyNotificationType::PreEdit)
 			{
 				bool bAlreadySaved = false;
-				uint8* PreEditMap = SavedPreEditContainers.FindOrAdd(Owner, MapProperty, bAlreadySaved);
+				uint8* PreEditMap = SavedPreEditContainers.FindOrAdd(Data, MapProperty, bAlreadySaved);
 				if (bAlreadySaved)
 				{
 					// The saved values needs to be identical, otherwise warns about missing post edit and continue to override with correct values
@@ -1581,7 +1581,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				return;
 			}
 
-			uint8* SavedPreEditMap = SavedPreEditContainers.Find(Owner, MapProperty);
+			uint8* SavedPreEditMap = SavedPreEditContainers.Find(Data, MapProperty);
 			if (!SavedPreEditMap)
 			{
 				UE_LOGF(LogOverridableObject, Verbose, "Owner:%ls(0x%p) The property(%ls) seem to already be handled, skipping this post edit notification",
@@ -1597,7 +1597,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			{
 				if (Notification == EPropertyNotificationType::PostEdit)
 				{
-					SavedPreEditContainers.Free(Owner, MapProperty);
+					SavedPreEditContainers.Free(Data, MapProperty);
 				}
 			};
 
@@ -1808,7 +1808,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			if (Notification == EPropertyNotificationType::PreEdit)
 			{
 				bool bAlreadySaved = false;
-				uint8* PreEditValuePtr = SavedPreEditContainers.FindOrAdd(Owner, ObjectProperty, bAlreadySaved);
+				uint8* PreEditValuePtr = SavedPreEditContainers.FindOrAdd(Data, ObjectProperty, bAlreadySaved);
 				if (bAlreadySaved)
 				{
 					// The saved values needs to be identical, otherwise warns about missing post edit and continue to override with correct values
@@ -1831,7 +1831,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			{
 				if (Notification == EPropertyNotificationType::PostEdit)
 				{
-					SavedPreEditContainers.Free(Owner, ObjectProperty);
+					SavedPreEditContainers.Free(Data, ObjectProperty);
 				}
 			};
 
@@ -1842,7 +1842,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 					SubPropertyNode->SetOperation(EOverriddenPropertyOperation::Replace);
 				}
 
-				uint8* PreEditValuePtr = SavedPreEditContainers.Find(Owner, ObjectProperty);
+				uint8* PreEditValuePtr = SavedPreEditContainers.Find(Data, ObjectProperty);
 				if (!PreEditValuePtr)
 				{
 					// PreEditValuePtr might be null on an unset TOptional<UObject*> as we never did a pre-edit on the inner object property as it was unset.
