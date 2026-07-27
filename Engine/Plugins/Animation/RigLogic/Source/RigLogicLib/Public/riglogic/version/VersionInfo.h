@@ -7,11 +7,11 @@
 
 namespace rl4 {
 
-struct RLAPI VersionInfo {
-    static int getMajorVersion();
-    static int getMinorVersion();
-    static int getPatchVersion();
-    static StringView getVersionString();
+struct VersionInfo {
+    RLAPI static int getMajorVersion();
+    RLAPI static int getMinorVersion();
+    RLAPI static int getPatchVersion();
+    RLAPI static StringView getVersionString();
 };
 
 }  // namespace rl4

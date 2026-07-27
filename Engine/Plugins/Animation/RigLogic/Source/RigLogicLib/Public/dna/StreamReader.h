@@ -9,14 +9,14 @@
 
 namespace dna {
 
-class DNAAPI StreamReader : public Reader {
+class StreamReader : public Reader {
 public:
-    static const sc::StatusCode SignatureMismatchError;
-    static const sc::StatusCode VersionMismatchError;
-    static const sc::StatusCode InvalidDataError;
+    DNAAPI static const sc::StatusCode SignatureMismatchError;
+    DNAAPI static const sc::StatusCode VersionMismatchError;
+    DNAAPI static const sc::StatusCode InvalidDataError;
 
 public:
-    ~StreamReader() override;
+    DNAAPI ~StreamReader() override;
     /**
        @brief read data from stream into internal structures.
     */

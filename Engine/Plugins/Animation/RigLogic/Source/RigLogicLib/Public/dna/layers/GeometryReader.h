@@ -16,9 +16,9 @@ namespace dna {
     @warning
         Implementors should inherit from Reader itself and not this class.
 */
-class DNAAPI GeometryReader : public virtual DefinitionReader {
+class GeometryReader : public virtual DefinitionReader {
 protected:
-    virtual ~GeometryReader();
+    DNAAPI virtual ~GeometryReader();
 
 public:
     /**

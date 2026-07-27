@@ -14,9 +14,9 @@ namespace dna {
         Implementors should inherit from Reader itself and not this class.
     @see Reader
 */
-class DNAAPI JointBehaviorMetadataReader : public virtual DefinitionReader {
+class JointBehaviorMetadataReader : public virtual DefinitionReader {
 protected:
-    virtual ~JointBehaviorMetadataReader();
+    DNAAPI virtual ~JointBehaviorMetadataReader();
 
 public:
     /**

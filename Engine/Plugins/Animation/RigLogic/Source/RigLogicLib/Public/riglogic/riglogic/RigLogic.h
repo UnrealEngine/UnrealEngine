@@ -21,12 +21,12 @@ class RigInstance;
         itself may be considered stateless, and all of it's functions thread-safe.
     @see RigInstance
 */
-class RLAPI RigLogic {
+class RigLogic {
 public:
     using Configuration = rl4::Configuration;
 
 protected:
-    virtual ~RigLogic();
+    RLAPI virtual ~RigLogic();
 
 public:
     /**
@@ -44,14 +44,14 @@ public:
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
     */
-    static RigLogic* create(const dna::Reader* reader, const Configuration& config = {}, MemoryResource* memRes = nullptr);
+    RLAPI static RigLogic* create(const dna::Reader* reader, const Configuration& config = {}, MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing RigLogic.
         @param instance
             Instance of RigLogic to be freed.
         @see create
     */
-    static void destroy(RigLogic* instance);
+    RLAPI static void destroy(RigLogic* instance);
     /**
         @brief Factory method for restoring an instance of RigLogic from a memory dump.
         @note
@@ -69,7 +69,7 @@ public:
         @see dump
         @see destroy
     */
-    static RigLogic* restore(BoundedIOStream* source, MemoryResource* memRes = nullptr);
+    RLAPI static RigLogic* restore(BoundedIOStream* source, MemoryResource* memRes = nullptr);
     /**
         @brief Create a snapshot of an initialized RigLogic instance.
         @param destination

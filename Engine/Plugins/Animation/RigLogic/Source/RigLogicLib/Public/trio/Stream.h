@@ -11,19 +11,19 @@
 
 namespace trio {
 
-class TRIOAPI BoundedIOStream : public Controllable, public Readable, public Writable, public Seekable, public Bounded {
+class BoundedIOStream : public Controllable, public Readable, public Writable, public Seekable, public Bounded {
 public:
     using AccessMode = trio::AccessMode;
     using OpenMode = trio::OpenMode;
 
-    static const sc::StatusCode OpenError;
-    static const sc::StatusCode ReadError;
-    static const sc::StatusCode WriteError;
-    static const sc::StatusCode AlreadyOpenError;
-    static const sc::StatusCode SeekError;
+    TRIOAPI static const sc::StatusCode OpenError;
+    TRIOAPI static const sc::StatusCode ReadError;
+    TRIOAPI static const sc::StatusCode WriteError;
+    TRIOAPI static const sc::StatusCode AlreadyOpenError;
+    TRIOAPI static const sc::StatusCode SeekError;
 
 public:
-    virtual ~BoundedIOStream();
+    TRIOAPI virtual ~BoundedIOStream();
 };
 
 }  // namespace trio

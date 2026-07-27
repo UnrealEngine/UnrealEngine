@@ -12,7 +12,7 @@ namespace trio {
 /**
     @brief Memory mapped file stream.
 */
-class TRIOAPI MemoryMappedFileStream : public BoundedIOStream, public Buffered, public Resizable {
+class MemoryMappedFileStream : public BoundedIOStream, public Buffered, public Resizable {
 public:
     /**
         @brief Factory method for creation of a MemoryMappedFileStream instance.
@@ -28,17 +28,17 @@ public:
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
     */
-    static MemoryMappedFileStream* create(const char* path, AccessMode accessMode, MemoryResource* memRes = nullptr);
+    TRIOAPI static MemoryMappedFileStream* create(const char* path, AccessMode accessMode, MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing a MemoryMappedFileStream instance.
         @param instance
             Instance of MemoryMappedFileStream to be freed.
         @see create
     */
-    static void destroy(MemoryMappedFileStream* instance);
+    TRIOAPI static void destroy(MemoryMappedFileStream* instance);
 
     MemoryMappedFileStream() = default;
-    ~MemoryMappedFileStream() override;
+    TRIOAPI ~MemoryMappedFileStream() override;
 
     MemoryMappedFileStream(const MemoryMappedFileStream&) = delete;
     MemoryMappedFileStream& operator=(const MemoryMappedFileStream&) = delete;

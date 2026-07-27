@@ -8,9 +8,9 @@
 
 namespace dna {
 
-class DNAAPI StreamWriter : public Writer {
+class StreamWriter : public Writer {
 public:
-    ~StreamWriter() override;
+    DNAAPI ~StreamWriter() override;
     /**
         @brief Write data to stream from internal structures.
      */

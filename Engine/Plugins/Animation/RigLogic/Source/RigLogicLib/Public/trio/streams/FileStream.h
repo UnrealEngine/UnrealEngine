@@ -10,7 +10,7 @@ namespace trio {
 /**
     @brief Standard file stream.
 */
-class TRIOAPI FileStream : public BoundedIOStream {
+class FileStream : public BoundedIOStream {
 public:
     /**
         @brief Factory method for creation of a FileStream instance.
@@ -28,17 +28,17 @@ public:
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
     */
-    static FileStream* create(const char* path, AccessMode accessMode, OpenMode openMode, MemoryResource* memRes = nullptr);
+    TRIOAPI static FileStream* create(const char* path, AccessMode accessMode, OpenMode openMode, MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing a FileStream instance.
         @param instance
             Instance of FileStream to be freed.
         @see create
     */
-    static void destroy(FileStream* instance);
+    TRIOAPI static void destroy(FileStream* instance);
 
     FileStream() = default;
-    ~FileStream() override;
+    TRIOAPI ~FileStream() override;
 
     FileStream(const FileStream&) = delete;
     FileStream& operator=(const FileStream&) = delete;

@@ -11,7 +11,7 @@ namespace trio {
 
 class Writable;
 
-class TRIOAPI Readable {
+class Readable {
 public:
     /**
         @brief Read bytes from stream into the given buffer.
@@ -35,10 +35,10 @@ public:
     virtual std::size_t read(Writable* destination, std::size_t size) = 0;
 
 protected:
-    virtual ~Readable();
+    TRIOAPI virtual ~Readable();
 };
 
-class TRIOAPI Writable {
+class Writable {
 public:
     /**
         @brief Writes bytes from the given buffer to the stream.
@@ -62,10 +62,10 @@ public:
     virtual std::size_t write(Readable* source, std::size_t size) = 0;
 
 protected:
-    virtual ~Writable();
+    TRIOAPI virtual ~Writable();
 };
 
-class TRIOAPI Seekable {
+class Seekable {
 public:
     /**
         @brief Get the current position in the stream.
@@ -81,10 +81,10 @@ public:
     virtual void seek(std::uint64_t position) = 0;
 
 protected:
-    virtual ~Seekable();
+    TRIOAPI virtual ~Seekable();
 };
 
-class TRIOAPI Openable {
+class Openable {
 public:
     /**
         @brief Open access to the stream.
@@ -92,10 +92,10 @@ public:
     virtual void open() = 0;
 
 protected:
-    virtual ~Openable();
+    TRIOAPI virtual ~Openable();
 };
 
-class TRIOAPI Closeable {
+class Closeable {
 public:
     /**
         @brief Close access to the stream.
@@ -103,15 +103,15 @@ public:
     virtual void close() = 0;
 
 protected:
-    virtual ~Closeable();
+    TRIOAPI virtual ~Closeable();
 };
 
-class TRIOAPI Controllable : public Openable, public Closeable {
+class Controllable : public Openable, public Closeable {
 protected:
-    virtual ~Controllable();
+    TRIOAPI virtual ~Controllable();
 };
 
-class TRIOAPI Bounded {
+class Bounded {
 public:
     /**
         @brief Obtain size of stream in bytes.
@@ -121,10 +121,10 @@ public:
     virtual std::uint64_t size() = 0;
 
 protected:
-    virtual ~Bounded();
+    TRIOAPI virtual ~Bounded();
 };
 
-class TRIOAPI Buffered {
+class Buffered {
 public:
     /**
         @brief Flush the changes to filesystem.
@@ -132,10 +132,10 @@ public:
     virtual void flush() = 0;
 
 protected:
-    virtual ~Buffered();
+    TRIOAPI virtual ~Buffered();
 };
 
-class TRIOAPI Resizable {
+class Resizable {
 public:
     /**
         @brief Resize file to the requested size.
@@ -143,7 +143,7 @@ public:
     virtual void resize(std::uint64_t size) = 0;
 
 protected:
-    virtual ~Resizable();
+    TRIOAPI virtual ~Resizable();
 };
 
 }  // namespace trio

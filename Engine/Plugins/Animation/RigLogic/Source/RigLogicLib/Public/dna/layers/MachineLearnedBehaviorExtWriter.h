@@ -16,9 +16,9 @@ namespace dna {
         Implementors should inherit from Writer itself and not this class.
     @see Writer
 */
-class DNAAPI MachineLearnedBehaviorExtWriter : public virtual MachineLearnedBehaviorWriter {
+class MachineLearnedBehaviorExtWriter : public virtual MachineLearnedBehaviorWriter {
 protected:
-    virtual ~MachineLearnedBehaviorExtWriter();
+    DNAAPI virtual ~MachineLearnedBehaviorExtWriter();
 
 public:
     /**
