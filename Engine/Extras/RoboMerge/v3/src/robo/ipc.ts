@@ -858,6 +858,39 @@ export class IPC {
 			this.logError('Error processing unlock: ' + operationResult.message)
 			return { statusCode: 500, message: operationResult.message }
 
+		// Requires: cl, target
+		case 'approve':
+			cl = parseInt(query.cl)
+			if (isNaN(cl)) {
+				return { statusCode: 400, message: 'Invalid CL parameter: ' + cl }
+			}
+
+			target = query.target
+			if (!target) {
+				return { statusCode: 400, message: 'Target parameter is required' }
+			}
+
+			// Approve & Submit: bypass the approval gate and commit the change.
+			// 403 only when the requester is not authorized; other failures (unknown
+			// target, not blocked, CL mismatch) are bad requests.
+			operationResult = await bot.approveAndSubmit(query.who, cl, target, query.whoEmail, query.tags ? query.tags.split(',').filter(Boolean) : undefined)
+			if (operationResult.success) {
+				return { statusCode: 200, message: operationResult.message }
+			}
+			return { statusCode: operationResult.code === 'forbidden' ? 403 : 400, message: operationResult.message }
+
+		// Read-only: who may approve this edge, for the approve page to show up front.
+		case 'approveinfo':
+			target = query.target
+			if (!target) {
+				return { statusCode: 400, message: 'Target parameter is required' }
+			}
+			const approvalInfoResult = await bot.getApprovalInfo(query.who, target, query.whoEmail, query.tags ? query.tags.split(',').filter(Boolean) : undefined)
+			if (!approvalInfoResult) {
+				return { statusCode: 404, message: `${target} is not configured for approval` }
+			}
+			return { statusCode: 200, message: JSON.stringify(approvalInfoResult) }
+
 		case 'bypassgatewindow':
 			const sense = query.sense.toLowerCase().startsWith('t');
 			const prefix = sense ? 'en' : 'dis'

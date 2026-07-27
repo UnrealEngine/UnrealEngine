@@ -644,6 +644,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		if (additionalFlags.indexOf('stomp') !== -1) {
 			change.forceStompChanges = true
 		}
+		// Approve & Submit: bypass the approval gate and commit this change
+		if (additionalFlags.indexOf('approved') !== -1) {
+			change.forceApproved = true
+		}
 		change.additionalDescriptionText = fromQueue.description
 		if (fromQueue.commandOverride) {
 			change.commandOverride = fromQueue.commandOverride
@@ -1386,6 +1390,155 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return operationResult
 	}
 
+	// Approve & Submit: resolve a blocking-approval conflict by committing the change.
+	// Only valid for an edge that (a) is configured with an approval gate and (b) is
+	// currently blocked awaiting approval for this CL. Checks the requester against the
+	// edge's approver config, then queues a reconsider carrying the 'approved' flag.
+	async approveAndSubmit(owner: string, changeCl: number, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<OperationResult> {
+		if (!owner || !changeCl || !targetBranchName) {
+			return { success: false, message: "Missing parameters for approve node operation" }
+		}
+
+		const targetBranch = this._getBranch(targetBranchName)
+		if (!targetBranch) {
+			return { success: false, message: `Unknown target branch ${targetBranchName}` }
+		}
+
+		// Only edges with an approval gate can be approved. Without this, isApprover would
+		// return true (any FTE) for a non-approval edge and the reconsider would let the
+		// change through - approve is not a general-purpose commit button.
+		const edgeProperties = this.branch.edgeProperties.get(targetBranch.upperName)
+		if (!edgeProperties || !edgeProperties.approval) {
+			return { success: false, message: `${targetBranch.name} is not configured for approval` }
+		}
+
+		// Must currently be blocked awaiting approval for this CL (mirrors createShelf/stompChanges),
+		// so approve can't force-commit an arbitrary CL that isn't actually pending approval.
+		const relevantEdge = this.getImmediateEdge(targetBranchName)
+		if (!relevantEdge || !relevantEdge.isBlocked) {
+			return { success: false, message: `${targetBranch.name} is not blocked, nothing to approve` }
+		}
+		const blockageInfo = relevantEdge.pauseState.blockagePauseInfo as BlockagePauseInfo
+		if (!blockageInfo || blockageInfo.change !== changeCl) {
+			return { success: false, message: `Requested change CL "${changeCl}" does not match blockage change CL "${blockageInfo && blockageInfo.change}"` }
+		}
+		const conflict = this.conflicts.getConflictByChangeCl(changeCl, targetBranchName)
+		if (!conflict || conflict.kind !== 'Approval required') {
+			return { success: false, message: `CL ${changeCl} to ${targetBranch.name} is not awaiting approval` }
+		}
+
+		// Resolve the approver to a P4 username. The web op passes a P4 username directly;
+		// the Slack op passes a Slack handle plus the user's email, so map the email to a P4
+		// user - the approver filters (userlist/allowlist/perforcegroup) are all P4-name based.
+		let approver = owner
+		if (ownerEmail) {
+			const resolved = await this.p4.getUserByEmail(ownerEmail)
+			if (!resolved) {
+				return { success: false, message: `Could not resolve approver ${owner} (${ownerEmail}) to a Perforce user`, code: 'forbidden' }
+			}
+			approver = resolved
+		}
+
+		// Authorization denial is the only 403 case; everything above is a bad request.
+		if (!await this.isApprover(approver, edgeProperties.approval, targetBranch, userTags)) {
+			return { success: false, message: `${approver} is not authorized to approve merges to ${targetBranch.name}`, code: 'forbidden' }
+		}
+
+		this.nodeBotLogger.info(`Approve & Submit for CL ${changeCl} to ${targetBranch.name} by ${approver}, submitting through reconsider system`)
+		this.reconsider(approver, changeCl, { additionalFlags: ['approved'], targetBranchName })
+
+		// Post the "approved by" message to the whole blockage thread. Done server-side so
+		// the web and Slack approve paths both produce the same public notice.
+		if (this.slackMessages) {
+			this.slackMessages.postReply(changeCl, targetBranchName, {
+				text: `:white_check_mark: CL ${changeCl} approved by ${approver} and queued for submit to ${targetBranch.name}.`,
+				style: SlackMessageStyles.GOOD,
+				channel: this.branchGraph.config.slackChannel,
+				mrkdwn: true
+			}).catch(err => this.nodeBotLogger.warn(`Approve thread reply failed for CL ${changeCl}: ${err}`))
+		}
+
+		return { success: true, message: 'Queued approve request' }
+	}
+
+	// Read-only companion to approveAndSubmit for the approve page: is `who` allowed to
+	// approve merges to this edge, and a human description of who may. Returns null if the
+	// edge has no approval gate. Does not require a current blockage (page is informational).
+	async getApprovalInfo(who: string, targetBranchName: string, ownerEmail?: string, userTags?: string[]): Promise<{ authorized: boolean, description: string } | null> {
+		const targetBranch = this._getBranch(targetBranchName)
+		if (!targetBranch) {
+			return null
+		}
+		const edgeProperties = this.branch.edgeProperties.get(targetBranch.upperName)
+		if (!edgeProperties || !edgeProperties.approval) {
+			return null
+		}
+		const approval = edgeProperties.approval
+
+		// Same identity resolution as approveAndSubmit: the Slack caller passes an email to
+		// map to a P4 user; the web caller passes a P4 username directly (no email).
+		let approver = who
+		if (ownerEmail) {
+			const resolved = await this.p4.getUserByEmail(ownerEmail)
+			if (resolved) {
+				approver = resolved
+			}
+		}
+		const authorized = await this.isApprover(approver, approval, targetBranch, userTags)
+
+		// No approverFilter => the edge has not opted in; nobody is authorized and there is
+		// nobody to name. With a filter, describe who it authorizes for the approve page.
+		let description = ''
+		const approverFilter = approval.approverFilter
+		if (approverFilter && /^[a-z0-9_]+$/i.test(approverFilter.name)) {
+			try {
+				await import(`./changelistfilters/${approverFilter.name}.js`)
+				const filter = changelistFilters.get(approverFilter.name)
+				if (filter) {
+					description = filter.describe(approverFilter.parameters)
+				}
+			}
+			catch { /* keep the default description */ }
+		}
+
+		return { authorized, description }
+	}
+
+	// Authorized to approve only if a configured approverFilter authorizes the user. With no
+	// approverFilter the edge has not opted in to Approve & Submit, so nobody is authorized
+	// (existing approval gates get the option only once they add an approverFilter). Calls the
+	// filter's edge-independent isMember directly; tag-based filters read the user's RoboMerge
+	// tags from the warm session cache. Fails closed (denies) on any error.
+	private async isApprover(who: string, approval: ApprovalOptions, targetBranch: Branch, userTags?: string[]): Promise<boolean> {
+		const approverFilter = approval.approverFilter
+		if (!approverFilter) {
+			return false
+		}
+
+		// Constrain the filter name to a safe module name before the dynamic import
+		// (config is trusted, but this keeps a stray value from probing arbitrary paths).
+		if (!/^[a-z0-9_]+$/i.test(approverFilter.name)) {
+			this.nodeBotLogger.warn(`Invalid approver filter name '${approverFilter.name}'; denying approval by ${who}`)
+			return false
+		}
+
+		try {
+			await import(`./changelistfilters/${approverFilter.name}.js`)
+			const filter = changelistFilters.get(approverFilter.name)
+			if (!filter) {
+				this.nodeBotLogger.warn(`Approver filter '${approverFilter.name}' not found; denying approval by ${who}`)
+				return false
+			}
+			const p4 = PerforceContext.getServerContext(this.nodeBotLogger, targetBranch.config.streamServer)
+			const tags = userTags && userTags.length ? new Set(userTags) : undefined
+			return await filter.isMember(who, approverFilter.parameters, { p4, logger: this.nodeBotLogger, userTags: tags })
+		}
+		catch (err) {
+			this.nodeBotLogger.warn(`Approver filter '${approverFilter.name}' error; denying approval by ${who}: ${err}`)
+			return false
+		}
+	}
+
 	async verifyUnlock(changeCl: number, targetBranchName: string) : Promise<UnlockVerification> {
 		this._log_action(`Verifying unlock request of CL ${changeCl} to ${targetBranchName}`, "verbose")
 		if (!changeCl || !targetBranchName) {
@@ -1835,6 +1988,16 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					cl,
 					blockage.action.branch.name,
 					skipReason
+				)
+			}
+
+			if (blockage.approval && blockage.approval.settings.approverFilter) {
+				urls.approveUrl = OperationUrlHelper.createApproveUrl(
+					externalUrl,
+					botname,
+					branchname,
+					cl,
+					blockage.action.branch.name
 				)
 			}
 		}
@@ -2508,6 +2671,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		let sendNoShelfNotification = !!change.sendNoShelfNotification
 
 		let forceStompChanges = !!change.forceStompChanges
+		let forceApproved = !!change.forceApproved
 		let additionalDescriptionText = change.additionalDescriptionText
 
 		const info: ChangeInfo = {
@@ -2520,7 +2684,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			propagatingNullMerge: parsedLines.propagatingNullMerge,
 			forceCreateAShelf, skipAfterShelf, sendNoShelfNotification,
 
-			forceStompChanges, additionalDescriptionText,
+			forceStompChanges, forceApproved, additionalDescriptionText,
 			overriddenCommand: commandOverride,
 			macros: parsedLines.expandedMacros
 		}
@@ -2629,6 +2793,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 										action.flags.add(`#filter_reason_${filterResult.message}`)
 									}
 								}
+							}
+
+							if (info.forceApproved) {
+								action.flags.add('#approval_bypassed#')
 							}
 						}
 						mergeActions.push(action)

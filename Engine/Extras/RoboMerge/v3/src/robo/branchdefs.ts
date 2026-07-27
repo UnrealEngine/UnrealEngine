@@ -174,7 +174,7 @@ const edgeOptionFieldsPrototype = {
 		description: '',
 		channelId: '',
 		block: true
-	},
+	} as ApprovalOptions,
 
 	changelistFilter: {
 		name: '',
@@ -190,7 +190,12 @@ const edgeOptionFieldNames: ReadonlySet<string> = new Set(Object.keys(edgeOption
 const isCommentKey = (key: string) => key.startsWith('_')
 
 type EdgeOptionFields = typeof edgeOptionFieldsPrototype
-export type ApprovalOptions = typeof edgeOptionFieldsPrototype.approval
+export type ApprovalOptions = {
+	description: string
+	channelId: string
+	block: boolean
+	approverFilter?: { name: string, parameters: string[] }
+}
 
 const FILTER_MODES = ['AllowOrBlock', 'AllowOrSkip'] as const
 export type FilterModeType = typeof FILTER_MODES[number]
@@ -573,6 +578,43 @@ export class BranchDefs {
 					// should be replaced by generic handling of objects in the prototype
 					if (!edge.approval.description || !edge.approval.channelId) {
 						throw new Error(`Invalid approval settings for edge ${edge.from}->${edge.to}`)
+					}
+
+					// Validate an approverFilter with the filter's edge-independent
+					// validateParameters (no synthetic edge needed).
+					const approverFilter = edge.approval.approverFilter
+					if (approverFilter) {
+						// Constrain the name to a safe module name before the dynamic import.
+						if (!/^[a-z0-9_]+$/i.test(approverFilter.name)) {
+							validationErrors.push(`Edge ${edge.from}->${edge.to} approval specifies invalid approver filter name '${approverFilter.name}'`)
+						}
+						else {
+							// A failed import means a genuinely unknown filter; keep that separate
+							// from validateParameters() failures so real errors aren't mislabelled.
+							let filter
+							try {
+								await import(`./changelistfilters/${approverFilter.name}.js`)
+								filter = changelistFilters.get(approverFilter.name)
+							}
+							catch { /* handled by the !filter check below */ }
+
+							if (!filter) {
+								validationErrors.push(`Edge ${edge.from}->${edge.to} approval specifies unknown approver filter '${approverFilter.name}'`)
+							}
+							else {
+								try {
+									const edgeToUpper = edge.to.toUpperCase()
+									const toBranch = branchGraph.branches.filter(b => b.name?.toUpperCase() === edgeToUpper)[0]
+									const p4 = PerforceContext.getServerContext(logger, toBranch && toBranch.streamServer)
+									const [afErrors, afWarnings] = await filter.validateParameters(approverFilter.parameters, { p4, logger }, !!isPreviewing)
+									afErrors.forEach(err => validationErrors.push(`Approver filter '${approverFilter.name}' for edge ${edge.from}->${edge.to}: ${err}`))
+									afWarnings.forEach(warn => validationWarnings.push(`Approver filter '${approverFilter.name}' for edge ${edge.from}->${edge.to}: ${warn}`))
+								}
+								catch (err) {
+									validationErrors.push(`Approver filter '${approverFilter.name}' for edge ${edge.from}->${edge.to} failed validation: ${(err as Error).message || err}`)
+								}
+							}
+						}
 					}
 				}
 

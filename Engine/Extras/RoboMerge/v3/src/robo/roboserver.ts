@@ -1106,6 +1106,9 @@ class RoboWebApp implements AppInterface {
 			case "unlock":
 				return await readUtf8File('public/unlock.html')
 
+			case "approve":
+				return await readUtf8File('public/approve.html')
+
 			default:
 				return {statusCode: 404, message: `Unknown node operation requested: "${operation}"`}
 		}
@@ -1264,6 +1267,14 @@ class RoboWebApp implements AppInterface {
 
 		// overwrite any incoming 'who' on query string - should not be affected by client
 		queryObj.who = this.authData.user
+		// The requester's RoboMerge tags, server-derived from the signed session, travel to the
+		// bot process (separate process) so tag-based approver filters can authorize the web
+		// user. Overwrite after the loop so a client can't inject its own tags.
+		queryObj.tags = [...this.authData.tags].join(',')
+		// whoEmail is a trusted, server-derived value only (set by the Slack dispatcher to
+		// map a Slack user to a P4 identity). A web client must never supply it, or it could
+		// approve as another user - strip anything that came in on the query string.
+		delete queryObj.whoEmail
 		return queryObj
 	}
 
@@ -1297,7 +1308,7 @@ export interface BlockageNodeOpParams {
 	host: string
 	// For acknowledge and skip (the edge/target branch name)
 	edge?: string
-	// For createShelf, stomp, unlock (the target branch name — same value as edge)
+	// For createShelf, stomp, unlock, approve (the target branch name - same value as edge)
 	target?: string
 	// For createShelf (the target branch stream, used for workspace lookup)
 	targetStream?: string
@@ -1309,6 +1320,7 @@ export interface BlockageNodeOpUrls {
 	skipUrl?: string
 	stompUrl?: string
 	unlockUrl?: string
+	approveUrl?: string
 	// Raw params for Slack interactive buttons
 	params?: BlockageNodeOpParams
 }
@@ -1351,7 +1363,15 @@ export class OperationUrlHelper {
 	
 	static createUnlockUrl(externalRobomergeUrl: string, botname: string, branchname: string, changelistNum: string, target: string) {
 		return `${externalRobomergeUrl}/op/unlock?` +
-			`bot=${encodeURIComponent(botname)}`+ 
+			`bot=${encodeURIComponent(botname)}`+
+			`&branch=${encodeURIComponent(branchname)}` +
+			`&cl=${encodeURIComponent(changelistNum)}` +
+			`&target=${encodeURIComponent(target)}`
+	}
+
+	static createApproveUrl(externalRobomergeUrl: string, botname: string, branchname: string, changelistNum: string, target: string) {
+		return `${externalRobomergeUrl}/op/approve?` +
+			`bot=${encodeURIComponent(botname)}`+
 			`&branch=${encodeURIComponent(branchname)}` +
 			`&cl=${encodeURIComponent(changelistNum)}` +
 			`&target=${encodeURIComponent(target)}`

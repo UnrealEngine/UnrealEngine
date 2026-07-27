@@ -22,17 +22,38 @@ export async function runTests(parentLogger: ContextualLogger): Promise<number> 
 	{
 		const ops = computeBlockageOps({ kind: 'Syntax error', hasAction: false })
 		assert(ops.acknowledge, 'acknowledge is always available')
-		assert(!ops.shelf && !ops.stomp && !ops.skip && !ops.unlock,
-			'no target action -> no shelf/stomp/skip/unlock')
+		assert(!ops.shelf && !ops.stomp && !ops.skip && !ops.unlock && !ops.approve,
+			'no target action -> no shelf/stomp/skip/unlock/approve')
 	}
 
-	// Merge conflict with a target: shelf + stomp + skip, no unlock.
+	// Merge conflict with a target: shelf + stomp + skip, no unlock, no approve.
 	{
 		const ops = computeBlockageOps({ kind: 'Merge conflict', hasAction: true })
 		assert(ops.shelf, 'merge conflict -> shelf')
 		assert(ops.stomp, 'merge conflict -> stomp')
 		assert(ops.skip, 'merge conflict -> skip (allowed by default)')
 		assert(!ops.unlock, 'merge conflict -> no unlock')
+		assert(!ops.approve, 'merge conflict -> no approve')
+	}
+
+	// Approval required with a target AND an approverFilter (opted in): approve; no stomp/unlock.
+	{
+		const ops = computeBlockageOps({ kind: 'Approval required', hasAction: true, approverConfigured: true })
+		assert(ops.approve, 'approval required + approverConfigured -> approve')
+		assert(!ops.stomp, 'approval required -> no stomp')
+		assert(!ops.unlock, 'approval required -> no unlock')
+	}
+
+	// Approval required but no approverFilter (not opted in): no approve option.
+	{
+		const ops = computeBlockageOps({ kind: 'Approval required', hasAction: true })
+		assert(!ops.approve, 'approval required without approverConfigured -> no approve (opt-in)')
+	}
+
+	// approve needs a target action like the others.
+	{
+		const ops = computeBlockageOps({ kind: 'Approval required', hasAction: false, approverConfigured: true })
+		assert(!ops.approve, 'no target action -> no approve')
 	}
 
 	// The reported bug: stomp-backout-restore must offer shelf (the web UI used to hide it).

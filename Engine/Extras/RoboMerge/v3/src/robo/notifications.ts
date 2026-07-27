@@ -815,6 +815,10 @@ export class BotNotifications implements BotEventHandler {
 
 		buttons.push(this.makeInteractiveButton('Acknowledge Conflict', 'acknowledge', params, 'primary'))
 
+		if (conflictUrls.approveUrl) {
+			buttons.push(this.makeInteractiveButton(`Approve & Submit to ${targetBranch}`, 'approve', params, 'primary'))
+		}
+
 		if (conflictUrls.createShelfUrl) {
 			buttons.push(this.makeInteractiveButton(`Create Shelf in ${targetBranch}`, 'create_shelf', params, 'primary'))
 		}

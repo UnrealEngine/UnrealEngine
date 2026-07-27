@@ -36,6 +36,7 @@ export interface BlockageOps {
 	stomp: boolean
 	skip: boolean
 	unlock: boolean
+	approve: boolean
 }
 
 // Kinds for which re-running the merge to produce a shelf is meaningful (a
@@ -52,6 +53,7 @@ export function computeBlockageOps(args: {
 	kind: FailureKind,
 	hasAction: boolean,       // is there an integration target (a MergeAction)?
 	disallowSkip?: boolean,
+	approverConfigured?: boolean, 
 }): BlockageOps {
 	const { kind, hasAction } = args
 	return {
@@ -60,6 +62,7 @@ export function computeBlockageOps(args: {
 		stomp: hasAction && kind === 'Merge conflict',
 		skip: hasAction && !args.disallowSkip,
 		unlock: hasAction && kind === 'Exclusive check-out',
+		approve: hasAction && kind === 'Approval required' && !!args.approverConfigured,
 	}
 }
 

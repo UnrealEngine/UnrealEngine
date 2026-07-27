@@ -5,6 +5,11 @@ import bent = require('bent')
 import { Perforce } from './test-perforce'
 import { GenericTargetTest } from './GenericTargetTest'
 import { Approval, ApprovalNonBlocking } from './tests/approval'
+import { ApproveAndSubmit } from './tests/approve-and-submit'
+import { ApproveWithUserList } from './tests/approve-with-userlist'
+import { ApproveDenied } from './tests/approve-denied'
+import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
+import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
 import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
 import { BlockAssetsPausedEdge } from './tests/block-assets-paused-edge'
@@ -319,15 +324,23 @@ async function go() {
 		new BackoutRedirectToOriginal(p4),
 		new BackoutDisabledNode(p4),
 		new BackoutMultiFile(p4),
-		new IgnoreUnknownTargetsNode(p4), //90
+		new IgnoreUnknownTargetsNode(p4), // 90
 
-		new ManyFilesBinaryStomp(p4),
-		new CrossServerBackoutRestoreForeignCl(p4, p4b),
 		new BlockAssetsPausedEdge(p4),
 		new BlockAssetsFilteredByView(p4),
 		new BlockAssetsMixed(p4),
 		new BlockAssetsCrossServer(p4, p4b),
-		new BlockAssetsCrossServerFiltered(p4, p4b)
+		new BlockAssetsCrossServerFiltered(p4, p4b), // 95
+
+		new ApproveAndSubmit(p4),
+		new ApproveWithUserList(p4),
+		new ApproveDenied(p4),
+		new ApproveNoFilterDenied(p4),
+		new ChangelistFilterUserList(p4), // 100
+
+		new ManyFilesBinaryStomp(p4),
+		new CrossServerBackoutRestoreForeignCl(p4, p4b)
+
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

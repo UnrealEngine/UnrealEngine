@@ -5,7 +5,7 @@ import { BranchGraphInterface, ChangeInfo, PendingChange, Target, TargetInfo } f
 import { EdgeOptions, EdgeProperties, NodeOptions } from './branchdefs'
 import { BotName, Edge, GraphAPI, Node, makeTargetName } from './graph';
 import { ContextualLogger } from '../common/logger';
-import { Change } from '../common/perforce';
+import { Change, PerforceContext } from '../common/perforce';
 import { RoboArgs } from './roboargs';
 
 // const NEW_STUFF = false
@@ -490,15 +490,57 @@ export type ChangelistFilterResult = {
 	result: 'allow' | 'skip' | 'block',
 	message?: string
 }
+
+export type FilterContext = {
+	p4: PerforceContext
+	logger: ContextualLogger
+	userTags?: Set<string>
+}
+
 export class ChangelistFilter {
 
-	static async shouldFilter(_info: ChangeInfo, _action: MergeAction, _edgeProperties: EdgeOptions, _logger: ContextualLogger) : Promise<ChangelistFilterResult> {
-		return {result: 'block'}
+	// Edge-independent authorization check: is `user` allowed by these `parameters`?
+	// This is the single place the membership rule lives. Approvals call it directly;
+	// the changelistFilter edge path routes through it via shouldFilter below.
+	static async isMember(_user: string, _parameters: string[], _ctx: FilterContext): Promise<boolean> {
+		return false
 	}
 
-	// Validation function returns a tuple of an array each for errors and warnings
-	static async validate(_branches: NodeOptions[], _edge: EdgeProperties, _isPreviewing: boolean, _logger: ContextualLogger) : Promise<[string[],string[]]> {
+	static notMemberMessage(user: string, _parameters: string[]): string {
+		return `${user} not authorized`
+	}
+
+	// Edge-independent validation of the filter parameters. Returns [errors, warnings].
+	static async validateParameters(_parameters: string[], _ctx: FilterContext, _isPreviewing: boolean): Promise<[string[],string[]]> {
 		return [[],[]]
+	}
+
+	// Human-readable description of who this filter authorizes
+	static describe(parameters: string[]) : string {
+		return `filter '${parameters.join(', ')}'`
+	}
+
+	// Edge adapter for the changelistFilter path: pull the author + target server from the
+	// edge/action, delegate to isMember, and map membership to allow / skip / block.
+	static async shouldFilter(info: ChangeInfo, action: MergeAction, edgeProperties: EdgeOptions, logger: ContextualLogger) : Promise<ChangelistFilterResult> {
+		const authorizedUser = info.userRequest === 'edge-reconsider' ? (info.owner || info.author) : info.author
+		const parameters = edgeProperties.changelistFilter!.parameters
+		const p4 = PerforceContext.getServerContext(logger, action.branch.config.streamServer)
+		if (await this.isMember(authorizedUser, parameters, { p4, logger })) {
+			return { result: 'allow' }
+		}
+		if (edgeProperties.changelistFilter?.mode === 'AllowOrBlock') {
+			return { result: 'block', message: this.notMemberMessage(authorizedUser, parameters) }
+		}
+		return { result: 'skip' }
+	}
+
+	// Edge adapter for config validation: resolve the target server, delegate to validateParameters.
+	static async validate(branches: NodeOptions[], edge: EdgeProperties, isPreviewing: boolean, logger: ContextualLogger) : Promise<[string[],string[]]> {
+		const edgeToUpper = edge.to.toUpperCase()
+		const toBranch = branches.filter(branch => branch.name?.toUpperCase() === edgeToUpper)[0]
+		const p4 = PerforceContext.getServerContext(logger, toBranch && toBranch.streamServer)
+		return this.validateParameters(edge.changelistFilter!.parameters, { p4, logger }, isPreviewing)
 	}
 }
 

@@ -329,6 +329,10 @@ export class Slack {
 		return this.post('views.open', {trigger_id: triggerId, view: JSON.stringify(view)}, true)
 	}
 
+	async updateModal(viewId: string, view: any) {
+		return this.post('views.update', {view_id: viewId, view: JSON.stringify(view)}, true)
+	}
+
 	private makeArgs(message: SlackMessage) {
 		const args: {[arg: string]: any} = {}
 

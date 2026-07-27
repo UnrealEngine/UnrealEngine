@@ -102,6 +102,16 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 			return { statusCode: 200, message: '' }
 		}
 
+		case 'approve': {
+			if (!target) {
+				return { statusCode: 400, message: 'approve requires target param' }
+			}
+			if (!payload.trigger_id) {
+				return { statusCode: 400, message: 'Missing trigger_id for modal' }
+			}
+			return _openApproveFlow(payload.trigger_id, params, dispatchContext, payload.user.id, who, payload.channel?.id, payload.message?.thread_ts)
+		}
+
 		case 'create_shelf': {
 			if (!payload.trigger_id) {
 				return { statusCode: 400, message: 'Missing trigger_id for modal' }
@@ -130,9 +140,10 @@ async function _handleSlackViewSubmission(payload: SlackInteractivePayload, disp
 
 	dispatchContext.logger.info(`_handleSlackViewSubmission: callback_id='${view.callback_id}' user='${payload.user?.name ?? 'unknown'}'`)
 	switch (view.callback_id) {
-		case 'skip_reason_modal':   return _handleSkipReasonSubmit(payload, view, dispatchContext)
-		case 'stomp_confirm_modal': return _handleStompConfirmSubmit(payload, view, dispatchContext)
-		default:                    return _handleCreateShelfSubmit(payload, view, dispatchContext)
+		case 'skip_reason_modal':     return _handleSkipReasonSubmit(payload, view, dispatchContext)
+		case 'stomp_confirm_modal':   return _handleStompConfirmSubmit(payload, view, dispatchContext)
+		case 'approve_confirm_modal': return _handleApproveConfirmSubmit(payload, view, dispatchContext)
+		default:                      return _handleCreateShelfSubmit(payload, view, dispatchContext)
 	}
 }
 
@@ -285,6 +296,167 @@ async function _handleStompConfirmSubmit(payload: SlackInteractivePayload, view:
 		})
 
 	return { statusCode: 200, message: JSON.stringify({ response_action: 'clear' }), headers: [['Content-Type', 'application/json']] }
+}
+
+async function _handleApproveConfirmSubmit(payload: SlackInteractivePayload, view: NonNullable<SlackInteractivePayload['view']>, dispatchContext: SlackDispatchContext) {
+	let params: any
+	try {
+		params = JSON.parse(view.private_metadata)
+	}
+	catch {
+		return { statusCode: 400, message: 'Invalid private_metadata JSON' }
+	}
+
+	const { bot, branch, cl, target, channelId, threadTs } = params
+	const who = payload.user.name
+	const userId = payload.user.id
+
+	// Approving queues a reconsider that commits on the next tick. The success "approved by"
+	// message is posted to the whole thread by the server (approveAndSubmit), which covers
+	// both the Slack and web paths identically. Here we only tell the clicker ephemerally
+	// if their approve was refused.
+	const postEphemeral = (text: string) => {
+		if (!channelId || !dispatchContext.botToken || !dispatchContext.slackDomain) return
+		const slack = new Slack({ id: channelId, botToken: dispatchContext.botToken, userToken: '' }, dispatchContext.slackDomain, dispatchContext.logger)
+		const args: any = { channel: channelId, user: userId, text }
+		if (threadTs) args.thread_ts = threadTs
+		slack.post('chat.postEphemeral', args, true).catch((err: any) => dispatchContext.logger.warn(`Approve follow-up post failed: ${err}`))
+	}
+
+	// Resolve the approver's email so the bot can map this Slack user to a P4 identity for
+	// the approver check (approver filters are P4-name based; Slack handles may differ).
+	// Run the resolve + dispatch in the background so the modal ACKs within Slack's 3s deadline.
+	;(async () => {
+		let whoEmail: string | undefined
+		try {
+			if (userId && dispatchContext.botToken && dispatchContext.slackDomain) {
+				const slack = new Slack({ id: '', botToken: dispatchContext.botToken, userToken: '' }, dispatchContext.slackDomain, dispatchContext.logger)
+				const info = await slack.getUserInfo(userId)
+				whoEmail = (info && info.ok && info.user && info.user.profile && info.user.profile.email) || undefined
+			}
+		}
+		catch (err: any) {
+			dispatchContext.logger.warn(`Approve: could not resolve Slack user email for ${who}: ${err}`)
+		}
+
+		const query: any = { who, cl: String(cl), target }
+		if (whoEmail) {
+			query.whoEmail = whoEmail
+		}
+
+		const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'approve', query])
+		if (!result || result.statusCode !== 200) {
+			const errText = result?.message || 'unknown error'
+			dispatchContext.logger.warn(`Approve failed (CL ${cl} -> ${target}): ${errText}`)
+			postEphemeral(`:x: Approve of CL ${cl} -> ${target} failed: ${errText}`)
+		}
+	})().catch((err: any) => dispatchContext.logger.error(`Approve dispatch error for CL ${cl} -> ${target}: ${err}`))
+
+	return { statusCode: 200, message: JSON.stringify({ response_action: 'clear' }), headers: [['Content-Type', 'application/json']] }
+}
+
+// Build the approve modal in one of its three states. private_metadata carries the op
+// params + channel/thread so the submit handler can act and post its ephemeral follow-up.
+function _approveModalView(kind: 'loading' | 'confirm' | 'denied', meta: any, description: string) {
+	const view: any = {
+		type: 'modal',
+		title: { type: 'plain_text', text: 'Approve & Submit' },
+		private_metadata: JSON.stringify(meta)
+	}
+	if (kind === 'confirm') {
+		view.callback_id = 'approve_confirm_modal'
+		view.submit = { type: 'plain_text', text: 'Approve & Submit' }
+		view.close = { type: 'plain_text', text: 'Cancel' }
+		view.blocks = [{ type: 'section', text: { type: 'mrkdwn',
+			text: `*Approve CL ${meta.cl} and submit to ${meta.target}?*` } }]
+	}
+	else if (kind === 'denied') {
+		// No submit button - an unauthorized user cannot proceed from here.
+		view.callback_id = 'approve_denied_modal'
+		view.close = { type: 'plain_text', text: 'Close' }
+		const extra = description ? `\n\nAuthorized approvers: ${description}.` : ''
+		view.blocks = [{ type: 'section', text: { type: 'mrkdwn',
+			text: `:no_entry: You are not authorized to approve submission of CL ${meta.cl} to ${meta.target}.${extra}` } }]
+		// Slack has no session, so tag-based authorization may just be unresolved here. Offer a
+		// link to the web approval page, which signs the user in (warming the tag cache) and lets
+		// a genuine approver proceed there.
+		if (meta.host) {
+			const url = `${meta.host}/op/approve?bot=${encodeURIComponent(meta.bot)}&branch=${encodeURIComponent(meta.branch)}` +
+				`&cl=${encodeURIComponent(String(meta.cl))}&target=${encodeURIComponent(meta.target)}`
+			view.blocks.push({ type: 'actions', elements: [
+				{ type: 'button', text: { type: 'plain_text', text: 'Open approval page' }, url }
+			] })
+		}
+	}
+	else { // loading
+		view.callback_id = 'approve_loading_modal'
+		view.close = { type: 'plain_text', text: 'Close' }
+		view.blocks = [{ type: 'section', text: { type: 'mrkdwn',
+			text: `Checking your approval permissions for CL ${meta.cl} to ${meta.target}...` } }]
+	}
+	return view
+}
+
+// Approve button -> open a loading modal immediately (only this must beat Slack's ~3s
+// trigger window), then evaluate the approver and update the open modal in place: a
+// confirm view if authorized, a refusal if not. Fails open to the confirm view if the
+// pre-check errors - the submit-time check stays authoritative.
+async function _openApproveFlow(triggerId: string, params: any, dispatchContext: SlackDispatchContext, userId: string, who: string, channelId?: string, threadTs?: string) {
+	if (!dispatchContext.botToken || !dispatchContext.slackDomain) {
+		return { statusCode: 500, message: 'Slack not configured for modal' }
+	}
+	const meta = { bot: params.bot, branch: params.branch, cl: params.cl, target: params.target, host: params.host, channelId, threadTs }
+	const slack = new Slack({ id: '', botToken: dispatchContext.botToken, userToken: '' }, dispatchContext.slackDomain, dispatchContext.logger)
+
+	const openResult = await slack.openModal(triggerId, _approveModalView('loading', meta, ''))
+	if (!openResult || !openResult.ok) {
+		return { statusCode: 500, message: `Failed to open modal: ${openResult?.error}` }
+	}
+	const viewId = openResult.view && openResult.view.id
+
+	;(async () => {
+		let evaluated = false
+		let info: any = { authorized: false, description: '' }
+		try {
+			let whoEmail: string | undefined
+			try {
+				const ui = await slack.getUserInfo(userId)
+				whoEmail = (ui && ui.ok && ui.user && ui.user.profile && ui.user.profile.email) || undefined
+			}
+			catch (err: any) {
+				dispatchContext.logger.warn(`Approve: could not resolve Slack user email for ${who}: ${err}`)
+			}
+
+			const query: any = { who, target: params.target }
+			if (whoEmail) {
+				query.whoEmail = whoEmail
+			}
+			const result = await dispatchContext.sendMessage('doNodeOp', [params.bot, params.branch, 'approveinfo', query])
+			if (result && result.statusCode === 200) {
+				try { info = JSON.parse(result.message); evaluated = true } catch (e) { /* leave defaults */ }
+			}
+		}
+		catch (err: any) {
+			dispatchContext.logger.warn(`Approve pre-check failed for CL ${params.cl} -> ${params.target}: ${err}`)
+		}
+
+		// Only refuse when we definitively evaluated a denial; otherwise show confirm and
+		// let the submit-time check decide (never block a legitimate approver on a hiccup).
+		const kind = (evaluated && !info.authorized) ? 'denied' : 'confirm'
+		if (viewId) {
+			await slack.updateModal(viewId, _approveModalView(kind, meta, info.description || ''))
+		}
+		else if (channelId) {
+			// views.open succeeded but returned no view id, so we can't update the loading
+			// modal - it would sit on "Checking..." forever. Nudge the user to retry.
+			dispatchContext.logger.warn(`Approve: views.open returned no view id for CL ${params.cl} -> ${params.target}`)
+			const args: any = { channel: channelId, user: userId, text: `Could not open the approve dialog for CL ${params.cl}. Please click Approve & Submit again.` }
+			if (threadTs) args.thread_ts = threadTs
+			slack.post('chat.postEphemeral', args, true).catch((err: any) => dispatchContext.logger.warn(`Approve fallback ephemeral failed: ${err}`))
+		}
+	})().catch((err: any) => dispatchContext.logger.error(`Approve flow error for CL ${params.cl} -> ${params.target}: ${err}`))
+
+	return { statusCode: 200, message: '' }
 }
 
 async function _openSkipReasonModal(triggerId: string, params: BlockageNodeOpParams, dispatchContext: SlackDispatchContext) {
