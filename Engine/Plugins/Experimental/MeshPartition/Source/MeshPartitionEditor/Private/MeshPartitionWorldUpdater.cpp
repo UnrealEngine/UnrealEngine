@@ -11,7 +11,11 @@
 #include "Engine/Texture2DArray.h"
 #include "MeshPartitionEditorUtils.h"
 #include "MeshPartitionWorldPartitionHelpers.h"
+#include "MeshPartitionDefinition.h"
+#include "MeshPartitionTransformer.h"
+#include "MeshPartitionTransformerPipeline.h"
 #include "MeshPartition.h"
+#include "StructUtils/InstancedStruct.h"
 
 #define LOCTEXT_NAMESPACE "FMeshPartitionWorldUpdater"
 
@@ -466,8 +470,29 @@ namespace UE::MeshPartition
 					Placeholder->SetBuildInfo(PlaceholderBuildInfo);
 					Placeholder->SetActorLabel(BaseName);
 
-					// #todo: Drive this property from a refactor of the transformer pipeline so it can "Prepare" sections before we build them.
-					Placeholder->SetIsSpatiallyLoaded(true);
+					// Run the transformer pipeline's "Prepare" pass on the placeholder to ensure
+					// any transformers which assign actor properties are properly set up on these placeholders.
+					{
+						const FCompiledSectionBuildInfo& BuildInfo = BuildVariantUpdater.GetBuildInfo();
+						if (const UMeshPartitionDefinition* Definition = BuildInfo.GetMegaMeshDefinition())
+						{
+							const MeshPartition::FCompiledSectionBuildVariant& BuildVariant = Definition->GetCompiledSectionBuildVariantByName(BuildInfo.BuildVariantName);
+							if (const MeshPartition::UTransformerPipeline* TransformerPipeline = BuildVariant.TransformerPipeline)
+							{
+								for (const TInstancedStruct<MeshPartition::FTransformer>& Transformer : TransformerPipeline->GetTransformers())
+								{
+									if (!Transformer.IsValid())
+									{
+										continue;
+									}
+
+									TInstancedStruct<MeshPartition::FTransformer> PreparedTransformer(Transformer);
+									PreparedTransformer.GetMutable().Initialize(Definition, BuildVariant, MeshPartition::ETransformerMode::Prepare);
+									PreparedTransformer.Get().Prepare(Placeholder);
+								}
+							}
+						}
+					}
 
 					UE_LOGF(LogMegaMeshEditor, Display, "    ADDED Placeholder %.6ls (%p %ls) (for %d bases)",
 					   *Placeholder->GetActorGuid().ToString(), Placeholder, *Placeholder->GetActorNameOrLabel(), Placeholder->GetBuildInfo().BaseModifierPaths.Num());

@@ -34,7 +34,7 @@ namespace MeshPartitionCollisionTransformerLocals
 	}
 } // namespace MeshPartitionCollisionTransformerLocals
 
-void FCollisionTransformer::Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant)
+void FCollisionTransformer::Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant, MeshPartition::ETransformerMode InMode)
 {
 	if (!ensure(InDefinition != nullptr))
 	{

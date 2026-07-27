@@ -49,6 +49,22 @@ struct FTransformerContext
 void UE_API WaitOnGameThread(const FTransformerContext& InTransformerContext);
 
 /**
+ * Flags indicating which operations will be invoked on a transformer during its lifetime.
+ * Passed to FTransformer::Initialize so a transformer knows what it is being initialized for.
+ */
+enum class ETransformerMode : uint8
+{
+	None = 0,
+
+	/** Prepare() will be called on this transformer. */
+	Prepare = 1 << 0,
+
+	/** Execute() will be called on this transformer. */
+	Execute = 1 << 1,
+};
+ENUM_CLASS_FLAGS(ETransformerMode)
+
+/**
  * Parent struct for mesh partition transformers.
  * Transformers are pipeline processors being executed sequentially to produce derived data associated with sections.
  */
@@ -64,25 +80,22 @@ struct FTransformer
 	 * Useful if the transformer needs to capture members from the definition.
 	 * @param InDefinition The definition in use.
 	 * @param InVariant The build variant in use.
+	 * @param InMode Flags indicating which operations will be invoked on this transformer during its lifetime.
 	 */
-	virtual void Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant) {}
+	virtual void Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant, const MeshPartition::ETransformerMode InMode) {}
 
 	/**
-	 * Only used when building a preview section. Executes a transformer on a preview mesh component.
-	 * This is a synchronous operation and should only be used to be able to render properly the preview mesh.
-	 * Any expensive operation should be delayed until building proper derived data.
-	 * @param InPreviewMeshComponent The preview component the transformer will be executed on.
-	 * @param InDefinition The definition in use.
-	 * @param InBuildVariant The build variant in use.
+	 * Prepare a built mesh partition section actor before the mesh data is assigned/generated.
+	 * @return True if the execution succeeds.
 	 */
-	virtual bool Execute(MeshPartition::UPreviewMeshComponent& InPreviewMeshComponent, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant) const { return true; }
+	virtual bool Prepare(TNotNull<AActor*> InSection) const { return true; }
 
 	/**
 	 * Executes a transformers's payload. The execute method will be launched as a task by the editor component.
 	 * @param InTransformerContext The context associated with this transformer.
 	 * @return True if the execution succeeds.
 	 */
-	virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const { return false; }
+	virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const { return true; }
 
 	virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const { return; }
 };

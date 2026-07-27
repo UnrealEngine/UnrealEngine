@@ -26,16 +26,13 @@ struct FWPActorPropertiesTransformer : public MeshPartition::FTransformer
 	GENERATED_BODY()
 
 public:
-	UE_API virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const override;
+	UE_API virtual bool Prepare(TNotNull<AActor*> InSection) const override;
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
 	FName GetRuntimeGrid() const { return RuntimeGrid; }
 
 	void SetIsSpatiallyLoaded(const bool bInIsSpatiallyLoaded) { bIsSpatiallyLoaded = bInIsSpatiallyLoaded; }
-
-private:
-	void SetActorProperties(const MeshPartition::FTransformerContext& InTransformerContext) const;
 
 private:
 	UPROPERTY(EditAnywhere, Category = "WorldPartition")

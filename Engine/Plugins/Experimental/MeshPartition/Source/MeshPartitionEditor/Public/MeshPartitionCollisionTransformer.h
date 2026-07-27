@@ -26,7 +26,7 @@ struct FCollisionTransformer : public MeshPartition::FTransformer
 public:
 	FCollisionTransformer() = default;
 
-	UE_API virtual void Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant) override;
+	UE_API virtual void Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant, MeshPartition::ETransformerMode InMode) override;
 
 	UE_API virtual bool Execute(MeshPartition::FTransformerContext& InTransformerContext) const override;
 

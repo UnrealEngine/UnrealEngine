@@ -121,16 +121,6 @@ public:
 		MeshPartition::FPrepareCompiledSectionsParams& InParams) const;
 
 	/**
-     * Only used when building a preview section. Executes transformers on a preview mesh component.
-     * This is a synchronous operation and should only be used to be able to render properly the preview mesh.
-     * Any expensive operation should be delayed until building proper derived data.
-     * @param InPreviewMeshComponent The preview component the transformer will be executed on.
-     * @param InDefinition The definition in use.
-     * @param InVariant The build variant in use.
-     */
-	UE_API void ExecuteTransformers(MeshPartition::UPreviewMeshComponent* InPreviewMeshComponent, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant);
-
-	/**
 	 * Launches transformers associated with this build variant, seeding the pipeline with the provided initial units.
 	 * @param InTransformerUnits The initial transformer units for the pipeline. The pipeline will take ownership of all units.
 	 * @param InDefinition The definition used to launch the transformer pipeline.

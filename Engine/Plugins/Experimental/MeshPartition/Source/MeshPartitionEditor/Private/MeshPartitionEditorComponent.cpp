@@ -567,24 +567,6 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 	return Sections;
 }
 
-void UMeshPartitionEditorComponent::ExecuteTransformers(MeshPartition::UPreviewMeshComponent* InPreviewMeshComponent, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
-{
-	if (!ensure(InPreviewMeshComponent != nullptr) || (InBuildVariant.TransformerPipeline == nullptr))
-	{
-		return;
-	}
-
-	for (const TInstancedStruct<UE::MeshPartition::FTransformer>& Transformer : InBuildVariant.TransformerPipeline->GetTransformers())
-	{
-		if (!Transformer.IsValid())
-		{
-			continue;
-		}
-
-		Transformer.Get().Execute(*InPreviewMeshComponent, InDefinition, InBuildVariant);
-	}
-}
-
 TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::LaunchTransformers(TArray<MeshPartition::FTransformerUnit>&& InTransformerUnits, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant)
 {
 	TUniquePtr<MeshPartition::FTransformerContext> TransformersContext;
@@ -606,10 +588,21 @@ TUniquePtr<MeshPartition::FTransformerContext> UMeshPartitionEditorComponent::La
 		}
 
 		TInstancedStruct<MeshPartition::FTransformer>& CopiedTransformer = TransformersContext->Transformers.Emplace_GetRef(Transformer);
-		CopiedTransformer.GetMutable().Initialize(InDefinition, InBuildVariant);
+		CopiedTransformer.GetMutable().Initialize(InDefinition, InBuildVariant, MeshPartition::ETransformerMode::Prepare | MeshPartition::ETransformerMode::Execute);
 	}
 
 	TransformersContext->TransformerUnits = MoveTemp(InTransformerUnits);
+
+	for (const TInstancedStruct<MeshPartition::FTransformer>& Transformer : TransformersContext->Transformers)
+	{
+		for (const MeshPartition::FTransformerUnit& TransformerUnit : TransformersContext->TransformerUnits)
+		{
+			if (AActor* Section = TransformerUnit.Section.Get())
+			{
+				Transformer.Get().Prepare(Section);
+			}
+		}
+	}
 
 	for (int32 Index = 0; Index < TransformersContext->Transformers.Num(); ++Index)
 	{
@@ -1762,8 +1755,21 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			PostBuildSectionMesh(PreviewSection, *PreviewSection->GetPreviewMesh(), ModifierPtrs);
 
 			PreviewSection->SetIsTransformerPipelinePaused(bIsTransformerPipelinePaused);
+			
+			if (const MeshPartition::UTransformerPipeline* TransformerPipeline = GetPreviewBuildVariant().TransformerPipeline)
+			{
+				for (const TInstancedStruct<MeshPartition::FTransformer>& Transformer : TransformerPipeline->GetTransformers())
+				{
+					if (!Transformer.IsValid())
+					{
+						continue;
+					}
 
-			ExecuteTransformers(PreviewSection->GetPreviewMeshComponent(), GetMegaMeshDefinition(), GetPreviewBuildVariant());
+					TInstancedStruct<MeshPartition::FTransformer> PreparedTransformer(Transformer);
+					PreparedTransformer.GetMutable().Initialize(GetMegaMeshDefinition(), GetPreviewBuildVariant(), MeshPartition::ETransformerMode::Prepare);
+					PreparedTransformer.Get().Prepare(PreviewSection);
+				}
+			}
 
 			if (!bIsTransformerPipelinePaused)
 			{

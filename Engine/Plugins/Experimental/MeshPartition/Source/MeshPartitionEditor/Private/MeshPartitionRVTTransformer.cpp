@@ -13,14 +13,15 @@
 namespace UE::MeshPartition
 {
 
-namespace MeshPartitionRVTTransformerLocals
+bool FRVTTransformer::Prepare(TNotNull<AActor*> InSection) const
 {
-} // namespace MeshPartitionRVTTransformerLocals
+	TInlineComponentArray<MeshPartition::UPreviewMeshComponent*> PreviewMeshes(InSection);
 
-bool FRVTTransformer::Execute(MeshPartition::UPreviewMeshComponent& InPreviewMeshComponent, const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InBuildVariant) const
-{
-	InPreviewMeshComponent.RuntimeVirtualTextures = RuntimeVirtualTextures;
-	InPreviewMeshComponent.MarkRenderStateDirty();
+	for (MeshPartition::UPreviewMeshComponent* PreviewMeshComponent : PreviewMeshes)
+	{
+		PreviewMeshComponent->RuntimeVirtualTextures = RuntimeVirtualTextures;
+		PreviewMeshComponent->MarkRenderStateDirty();
+	}
 
 	return true;
 }
