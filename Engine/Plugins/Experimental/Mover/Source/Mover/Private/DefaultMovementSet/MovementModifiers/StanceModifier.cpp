@@ -39,6 +39,11 @@ void FStanceModifier::GetGameplayTags(FGameplayTagContainer& InOutTags) const
 
 void FStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
+	if (!MoverComp)
+	{
+		return;
+	}
+
 	if (UStanceSettings* StanceSettings = MoverComp->FindSharedSettings_Mutable<UStanceSettings>())
 	{
 		if (const UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MoverComp->GetUpdatedComponent()))
@@ -71,6 +76,11 @@ void FStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& 
 
 void FStanceModifier::OnEnd(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
+	if (!MoverComp)
+	{
+		return;
+	}
+
 	const AActor* OwnerCDO = Cast<AActor>(MoverComp->GetOwner()->GetClass()->GetDefaultObject());
 
 	if (UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MoverComp->GetUpdatedComponent()))
