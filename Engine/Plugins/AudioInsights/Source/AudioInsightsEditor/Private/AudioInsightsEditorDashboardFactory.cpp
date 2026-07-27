@@ -159,6 +159,60 @@ namespace UE::Audio::Insights
 			return FText::FromString(WorldName);
 		}
 
+		bool ShouldWorldFilterDefaultToFirstClient()
+		{
+			const TObjectPtr<const UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetDefault<UAudioInsightsEditorSettings>();
+
+			return AudioInsightsEditorSettings && AudioInsightsEditorSettings->bWorldFilterDefaultsToFirstClient;
+		}
+
+		bool IsPIEWorldDeviceId(const ::Audio::FDeviceId InDeviceId)
+		{
+			if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
+			{
+				const TArray<UWorld*> DeviceWorlds = DeviceManager->GetWorldsUsingAudioDevice(InDeviceId);
+
+				for (const UWorld* const World : DeviceWorlds)
+				{
+					if (World && World->IsPlayInEditor() && !World->IsNetMode(NM_DedicatedServer))
+					{
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		::Audio::FDeviceId GetDefaultWorldFilterDeviceId(FAudioDeviceManager& InDeviceManager)
+		{
+			// The device the world filter defaults to at tab open: a running PIE client's device takes precedence over the focus-driven active device.
+			// PIE clients are found through the device manager's world registry; UWorld::GetAudioDevice silently falls back to the main device.
+			const ::Audio::FDeviceId MainDeviceId = InDeviceManager.GetMainAudioDeviceID();
+
+			// GetActiveAudioDevice falls back to the main device when no device is active
+			const ::Audio::FDeviceId ActiveDeviceId = InDeviceManager.GetActiveAudioDevice().GetDeviceID();
+
+			if (!ShouldWorldFilterDefaultToFirstClient() && ActiveDeviceId != MainDeviceId)
+			{
+				return ActiveDeviceId;
+			}
+
+			// Device ids are assigned in creation order, so the lowest id among PIE client devices is the first client
+			::Audio::FDeviceId FirstPIEClientDeviceId = INDEX_NONE;
+
+			InDeviceManager.IterateOverAllDevices(
+			[&FirstPIEClientDeviceId, MainDeviceId](::Audio::FDeviceId DeviceId, const FAudioDevice* AudioDevice)
+			{
+				if (DeviceId != MainDeviceId && DeviceId < FirstPIEClientDeviceId && IsPIEWorldDeviceId(DeviceId))
+				{
+					FirstPIEClientDeviceId = DeviceId;
+				}
+			});
+
+			return FirstPIEClientDeviceId != INDEX_NONE ? FirstPIEClientDeviceId : ActiveDeviceId;
+		}
+
 		// Helper class required to intercept OnKeyDown events
 		class SAudioInsightsTabContents : public SVerticalBox
 		{
@@ -435,9 +489,10 @@ namespace UE::Audio::Insights
 		RegisterTabSpawners();
 		RefreshDeviceSelector();
 
-		if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		if (FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get())
 		{
-			SetActiveDeviceId(DeviceManager->GetActiveAudioDevice()->DeviceID);
+			// Assigned directly: SetActiveDeviceId's first-client guard is for world registrations, not the tab-open default
+			ActiveDeviceId = GetDefaultWorldFilterDeviceId(*DeviceManager);
 		}
 
 		if (!bIsLayoutReseting)
@@ -1446,15 +1501,15 @@ namespace UE::Audio::Insights
 
 	void FEditorDashboardFactory::SetActiveDeviceId(const ::Audio::FDeviceId InDeviceId)
 	{
-		const TObjectPtr<const UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetDefault<UAudioInsightsEditorSettings>();
+		using namespace EditorDashboardFactoryPrivate;
 
-		// We don't want to set ActiveDeviceId if bWorldFilterDefaultsToFirstClient is true and more than 2 PIE clients are running
-		if (AudioInsightsEditorSettings == nullptr ||
-			(AudioInsightsEditorSettings && !AudioInsightsEditorSettings->bWorldFilterDefaultsToFirstClient) ||
-			AudioDeviceIds.Num() < 2)
+		// With "World Filter Defaults To First Client" enabled, keep the filter on the PIE client it already points at; only adopt the incoming device while no PIE client is selected.
+		if (ShouldWorldFilterDefaultToFirstClient() && IsPIEWorldDeviceId(ActiveDeviceId))
 		{
-			ActiveDeviceId = InDeviceId;
+			return;
 		}
+
+		ActiveDeviceId = InDeviceId;
 	}
 
 	void FEditorDashboardFactory::InitDelegates()
