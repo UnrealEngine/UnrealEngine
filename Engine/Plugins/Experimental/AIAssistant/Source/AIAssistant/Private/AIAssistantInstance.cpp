@@ -393,8 +393,8 @@ namespace UE::AIAssistant
 
 	TStrongObjectPtr<UToolCallAsyncResultString> FAIAssistantInstanceState::SendTextMessage(
 		const FString& InConversationId,
-		const FString& HiddenContext,
-		const FString& Message)
+		const FString& Message,
+		const FString& HiddenContext)
 	{
 		TSharedPtr<FWebApplication> WebApplication = CurrentWebApplication.Pin();
 		if (!WebApplication)
@@ -501,19 +501,19 @@ namespace UE::AIAssistant
 	TStrongObjectPtr<UToolCallAsyncResultString>
 	FAIAssistantInstanceState::SendTextMessageAndGetReply(
 		const FString& InConversationId,
-		const FString& HiddenContext,
-		const FString& Message)
+		const FString& Message,
+		const FString& HiddenContext)
 	{
 		return SendMessageAndGetReply(
-			InConversationId, HiddenContext,
-			{ FAIAssistantContentItem::MakeText(Message) });
+			InConversationId, { FAIAssistantContentItem::MakeText(Message) },
+			HiddenContext);
 	}
 
 	TStrongObjectPtr<UToolCallAsyncResultString>
 	FAIAssistantInstanceState::SendMessageAndGetReply(
 		const FString& InConversationId,
-		const FString& HiddenContext,
-		const TArray<FAIAssistantContentItem>& Content)
+		const TArray<FAIAssistantContentItem>& Content,
+		const FString& HiddenContext)
 	{
 		if (Content.IsEmpty())
 		{
@@ -743,33 +743,33 @@ UToolCallAsyncResultString* UAIAssistantInstance::CreateConversation(
 }
 
 UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessage(
-	const FString& InConversationId, const FString& HiddenContext, const FString& Message)
+	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
 {
 	return WithActiveState(
-		[&InConversationId, &HiddenContext, &Message](FAIAssistantInstanceState& State)
+		[&InConversationId, &Message, &HiddenContext](FAIAssistantInstanceState& State)
 		{
-			return State.SendTextMessage(InConversationId, HiddenContext, Message);
+			return State.SendTextMessage(InConversationId, Message, HiddenContext);
 		});
 }
 
 UToolCallAsyncResultString* UAIAssistantInstance::SendTextMessageAndGetReply(
-	const FString& InConversationId, const FString& HiddenContext, const FString& Message)
+	const FString& InConversationId, const FString& Message, const FString& HiddenContext)
 {
 	return WithActiveState(
-		[&InConversationId, &HiddenContext, &Message](FAIAssistantInstanceState& State)
+		[&InConversationId, &Message, &HiddenContext](FAIAssistantInstanceState& State)
 		{
-			return State.SendTextMessageAndGetReply(InConversationId, HiddenContext, Message);
+			return State.SendTextMessageAndGetReply(InConversationId, Message, HiddenContext);
 		});
 }
 
 UToolCallAsyncResultString* UAIAssistantInstance::SendMessageAndGetReply(
-	const FString& InConversationId, const FString& HiddenContext,
-	const TArray<FAIAssistantContentItem>& Content)
+	const FString& InConversationId, const TArray<FAIAssistantContentItem>& Content,
+	const FString& HiddenContext)
 {
 	return WithActiveState(
-		[&InConversationId, &HiddenContext, &Content](FAIAssistantInstanceState& State)
+		[&InConversationId, &Content, &HiddenContext](FAIAssistantInstanceState& State)
 		{
-			return State.SendMessageAndGetReply(InConversationId, HiddenContext, Content);
+			return State.SendMessageAndGetReply(InConversationId, Content, HiddenContext);
 		});
 }
 

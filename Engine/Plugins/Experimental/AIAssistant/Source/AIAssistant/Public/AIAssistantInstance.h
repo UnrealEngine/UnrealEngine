@@ -55,7 +55,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
  *   inst = unreal.AIAssistantInstance.get()
  *   inst.on_conversation_updated.add_callable(
  *       lambda event: print(f"{event.update_type}: {event.conversation_id}"))
- *   reply = await inst.send_text_message_and_get_reply("", "", "Hello")
+ *   reply = await inst.send_text_message_and_get_reply("", "Hello", "")
  */
 UCLASS(MinimalAPI)
 class UAIAssistantInstance : public UObject
@@ -101,17 +101,17 @@ public:
 	 *
 	 * @param InConversationId Existing conversation ID to continue; empty to
 	 *        start a new conversation.
+	 * @param Message The user-visible prompt text to send.
 	 * @param HiddenContext Additional context appended to the message but not
 	 *        displayed to the user.
-	 * @param Message The user-visible prompt text to send.
 	 * @return Async result resolving with the canonical conversation ID the
 	 *         message was bound to, or an error string on failure.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UToolCallAsyncResultString* SendTextMessage(
 		const FString& InConversationId,
-		const FString& HiddenContext,
-		const FString& Message);
+		const FString& Message,
+		const FString& HiddenContext);
 
 	/**
 	 * Send a text message and resolve with the assistant's reply text once
@@ -126,17 +126,17 @@ public:
 	 *
 	 * @param InConversationId Existing conversation ID to continue; empty to
 	 *        start a new conversation.
+	 * @param Message The user-visible prompt text to send.
 	 * @param HiddenContext Additional context appended to the message but not
 	 *        displayed to the user.
-	 * @param Message The user-visible prompt text to send.
 	 * @return Async result resolving with the agent's reply text, or an error
 	 *         string on failure or stopped generation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UToolCallAsyncResultString* SendTextMessageAndGetReply(
 		const FString& InConversationId,
-		const FString& HiddenContext,
-		const FString& Message);
+		const FString& Message,
+		const FString& HiddenContext);
 
 	/**
 	 * Send an ordered list of content items (text and/or image) and resolve
@@ -145,17 +145,17 @@ public:
 	 *
 	 * @param InConversationId Existing conversation ID to continue; empty to
 	 *        start a new conversation.
+	 * @param Content Ordered list of content items (text and/or image) to send.
 	 * @param HiddenContext Additional context appended to the message but not
 	 *        displayed to the user.
-	 * @param Content Ordered list of content items (text and/or image) to send.
 	 * @return Async result resolving with the agent's reply text, or an error
 	 *         string on failure or stopped generation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AIAssistant")
 	static UE_API UToolCallAsyncResultString* SendMessageAndGetReply(
 		const FString& InConversationId,
-		const FString& HiddenContext,
-		const TArray<FAIAssistantContentItem>& Content);
+		const TArray<FAIAssistantContentItem>& Content,
+		const FString& HiddenContext);
 
 	/**
 	 * Resolve with the named conversation serialized as raw JSON.
