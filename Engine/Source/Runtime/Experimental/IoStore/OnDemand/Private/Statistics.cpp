@@ -865,7 +865,6 @@ struct FInstallCacheAnalytics
 	uint64 MaxReferencedBlockSize = 0;
 	uint64 MaxReferencedSize = 0;
 	uint64 MaxFragmentedSize = 0;
-	uint32 StartupErrorCode = 0;
 
 	double TotalFragmentionRatio = 0.0;
 	double DefraggedBlockFragmentionRatio = 0.0;
@@ -2213,7 +2212,6 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 	#define INSTALL_CACHE_ANALYTICS_LIST(XANALYTIC) \
 		XANALYTIC(IadAvgTotalFragmentationRatio, AvgTotalFragmentationRatio[Index]) \
 		XANALYTIC(IadAvgDefraggedBlockFragmentationRatio, AvgDefraggedBlockFragmentationRatio[Index]) \
-		XANALYTIC(IadInstallCacheStartupErrorCode, CurrentInstallCacheAnalytics[Index].StartupErrorCode) \
 		XANALYTIC(IadInstallCacheVerificationRemovedBlockCount, CurrentInstallCacheAnalytics[Index].VerificationRemovedBlockCount) \
 		XANALYTIC(IadInstallCacheFlushCount, CurrentInstallCacheAnalytics[Index].FlushCount) \
 		XANALYTIC(IadInstallCacheFlushErrorCount, CurrentInstallCacheAnalytics[Index].FlushErrorCount) \
@@ -2355,11 +2353,8 @@ FString FOnDemandChunkAgeBucketBase::GetNameString() const
 ////////////////////////////////////////////////////////////////////////////////
 void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 {
-	if (Result.HasError())
-	{
-		FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadStartupError"), Result);
-		SendImmediateAnalytic(MoveTemp(Event));
-	}
+	FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadStartupError"), Result);
+	SendImmediateAnalytic(MoveTemp(Event));
 }
 
 void FOnDemandInstallCacheStats::OnPutChunk(EOnDemandInstallCasType CasType, uint64 ByteCount)
