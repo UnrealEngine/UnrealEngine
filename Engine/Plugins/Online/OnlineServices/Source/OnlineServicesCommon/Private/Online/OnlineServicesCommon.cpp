@@ -244,6 +244,9 @@ void FOnlineServicesCommon::PostInitialize()
 	{
 		ConfigSectionsChangedHandle = FCoreDelegates::TSOnConfigSectionsChanged().AddThreadSafeSP(this, &FOnlineServicesCommon::HandleConfigSectionsChanged);
 	}
+
+	// Only cache per-operation config when we get a hotfix change signal, so HandleConfigSectionsChanged can invalidate it.
+	OpCache.SetAllowOperationConfigCache(Config.bEnableHotfixConfigReload);
 }
 
 void FOnlineServicesCommon::UpdateConfig()
@@ -310,6 +313,10 @@ void FOnlineServicesCommon::HandleConfigSectionsChanged(const FString& IniFilena
 	}
 
 	UE_LOGF(LogOnlineServices, Verbose, "%p %ls online services: hotfix config sections changed, refreshing", this, LexToString(GetServicesProvider()));
+
+	// This service's config sections changed, so drop the cached per-operation config.
+	// This mirrors LoadCommonConfig, which reloads on the same per-service section changes.
+	OpCache.InvalidateOperationConfigCache();
 
 	OnConfigSectionsChanged(SectionNames);
 }

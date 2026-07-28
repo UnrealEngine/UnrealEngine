@@ -305,8 +305,7 @@ public:
 		if (!Op)
 		{
 			FOperationConfig Config;
-			check(LoadConfigFn);
-			LoadConfigFn(Config, ConfigSectionHierarchy);
+			LoadOperationConfig(Config, ConfigSectionHierarchy);
 			
 			Op = CreateOp<OpType, ParamsFuncsType>(MoveTemp(Params));
 			Op->OpCacheHandle = Op->OnComplete().Add(GetSharedThis(), [this, Config](const TOnlineAsyncOp<OpType>& ThisOp, const TOnlineResult<OpType>& Result)
@@ -379,8 +378,7 @@ public:
 		else
 		{
 			FOperationConfig Config;
-			check(LoadConfigFn);
-			LoadConfigFn(Config, ConfigSectionHierarchy);
+			LoadOperationConfig(Config, ConfigSectionHierarchy);
 
 			Op = CreateOp<OpType, ParamsFuncsType>(MoveTemp(Params));
 			// remove from cache once operation has started. It is no longer mergeable at that point
@@ -405,6 +403,15 @@ public:
 		LoadConfigFn = MoveTemp(InLoadConfigFn);
 	}
 
+	/**
+	 * Allow caching of the per-operation FOperationConfig loaded when creating joinable/mergeable ops.
+	 * Only enable for services that invalidate the cache when their config changes (see InvalidateOperationConfigCache).
+	 */
+	void SetAllowOperationConfigCache(bool bInAllow);
+
+	/** Drop all cached operation config. Call whenever the underlying config may have changed (e.g. hotfix). */
+	void InvalidateOperationConfigCache();
+
 	FOnlineServicesCommon& Services;
 
 	// Internal use only {
@@ -418,6 +425,13 @@ private:
 	ONLINESERVICESCOMMON_API  TSharedRef<FOnlineAsyncOpCache> GetSharedThis();
 
 	TUniqueFunction<bool(FOperationConfig&, const TArray<FString>&)> LoadConfigFn;
+
+	// Load the per-operation config, serving from CachedOperationConfigs when caching is allowed and enabled by CVar.
+	ONLINESERVICESCOMMON_API void LoadOperationConfig(FOperationConfig& OutConfig, const TArray<FString>& ConfigSectionHierarchy);
+
+	// Cached FOperationConfig keyed by the joined config section hierarchy. Valid until InvalidateOperationConfigCache.
+	TMap<FString, FOperationConfig> CachedOperationConfigs;
+	bool bAllowOperationConfigCache = false;
 
 	template <typename OpType, typename ParamsFuncsType>
 	TOnlineAsyncOpRef<OpType> CreateOp(typename OpType::Params&& Params)

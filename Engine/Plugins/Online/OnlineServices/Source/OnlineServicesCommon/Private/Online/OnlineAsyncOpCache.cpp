@@ -4,11 +4,56 @@
 #include "Online/OnlineExecHandler.h" // IWYU pragma: keep
 #include "Online/OnlineServicesCommon.h"
 
+#include "HAL/IConsoleManager.h"
+
 namespace UE::Online {
+
+static TAutoConsoleVariable<int32> CVarCacheOperationConfig(
+	TEXT("OnlineServices.CacheOperationConfig"),
+	1,
+	TEXT("If true, cache the per-operation config loaded when creating joinable/mergeable ops, avoiding a GConfig read per operation. Only active for services that reload config on hotfix, and invalidated when their config sections change."),
+	ECVF_Default);
 
 TSharedRef<FOnlineAsyncOpCache> FOnlineAsyncOpCache::GetSharedThis()
 {
 	return TSharedRef<FOnlineAsyncOpCache>(Services.AsShared(), this);
+}
+
+void FOnlineAsyncOpCache::SetAllowOperationConfigCache(bool bInAllow)
+{
+	bAllowOperationConfigCache = bInAllow;
+	if (!bInAllow)
+	{
+		CachedOperationConfigs.Reset();
+	}
+}
+
+void FOnlineAsyncOpCache::InvalidateOperationConfigCache()
+{
+	CachedOperationConfigs.Reset();
+}
+
+void FOnlineAsyncOpCache::LoadOperationConfig(FOperationConfig& OutConfig, const TArray<FString>& ConfigSectionHierarchy)
+{
+	check(LoadConfigFn);
+
+	if (bAllowOperationConfigCache && CVarCacheOperationConfig.GetValueOnAnyThread() != 0)
+	{
+		// Cache the config loaded from the full section hierarchy, same as the uncached path.
+		// InvalidateOperationConfigCache clears this when this service's config sections change, matching how LoadCommonConfig reloads its config.
+		const FString CacheKey = FString::Join(ConfigSectionHierarchy, TEXT("|"));
+		if (const FOperationConfig* CachedConfig = CachedOperationConfigs.Find(CacheKey))
+		{
+			OutConfig = *CachedConfig;
+			return;
+		}
+
+		LoadConfigFn(OutConfig, ConfigSectionHierarchy);
+		CachedOperationConfigs.Add(CacheKey, OutConfig);
+		return;
+	}
+
+	LoadConfigFn(OutConfig, ConfigSectionHierarchy);
 }
 
 void FOnlineAsyncOpCache::ClearAllCallbacks()
