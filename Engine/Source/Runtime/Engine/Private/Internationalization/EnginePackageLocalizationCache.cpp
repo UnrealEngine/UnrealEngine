@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Internationalization/EnginePackageLocalizationCache.h"
+#include "HAL/FileManager.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetData.h"
@@ -50,7 +51,11 @@ void FEnginePackageLocalizationCache::FindLocalizedPackages(const TMap<FString, 
 		for (const FString& LocalizedRoot : Pair.Value)
 		{
 #if WITH_EDITOR
-			LocalizedPackagePaths.Add(LocalizedRoot);
+			FString LocalizedFilesystemPath;
+			if (!FPackageName::TryConvertLongPackageNameToFilename(LocalizedRoot, LocalizedFilesystemPath) || IFileManager::Get().DirectoryExists(*LocalizedFilesystemPath))
+			{
+				LocalizedPackagePaths.Add(LocalizedRoot);
+			}
 #endif
 			LocalizedPackagePathFNames.Add(*LocalizedRoot);
 		}
@@ -58,6 +63,7 @@ void FEnginePackageLocalizationCache::FindLocalizedPackages(const TMap<FString, 
 
 #if WITH_EDITOR
 	// Make sure the asset registry has the data we need
+	if (LocalizedPackagePaths.Num() > 0)
 	{
 		// Set bIsScanningPath to avoid us processing newly added assets from this scan
 		TGuardValue<bool> SetIsScanningPath(bIsScanningPath, true);
