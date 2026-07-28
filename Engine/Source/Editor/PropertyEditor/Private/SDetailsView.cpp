@@ -446,12 +446,13 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 			.HAlign(HAlign_Left)
 			.AutoWidth()
 			[
-				SNew(SBox)
-				.Visibility(DetailsViewArgs.ScrollbarAlignment == HAlign_Left ? EVisibility::Visible : EVisibility::Collapsed)
-				.WidthOverride(16.0f)
-				[
-					ExternalScrollbar
-				]
+				DetailsViewArgs.ScrollbarAlignment == HAlign_Left ?
+					SNew(SBox)
+					.WidthOverride(16.0f)
+					[
+						ExternalScrollbar
+					]
+					: SNullWidget::NullWidget
 			]
 			+SHorizontalBox::Slot()
 			[
@@ -479,12 +480,13 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 		+ SOverlay::Slot()
 		.HAlign(DetailsViewArgs.ScrollbarAlignment)
 		[
-			SNew(SBox)
-			.Visibility(DetailsViewArgs.ScrollbarAlignment == HAlign_Left ? EVisibility::Collapsed : EVisibility::Visible)
-			.WidthOverride(16.0f)
-			[
-				ExternalScrollbar
-			]
+			DetailsViewArgs.ScrollbarAlignment == HAlign_Left ?
+				SNullWidget::NullWidget
+				: SNew(SBox)
+				.WidthOverride(16.0f)
+				[
+					ExternalScrollbar
+				]
 		]
 		+ SOverlay::Slot()
 		.HAlign(HAlign_Fill)

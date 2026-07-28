@@ -100,6 +100,7 @@
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
 #include "Engine/Blueprint.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Widgets/SInvalidationPanel.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -2934,7 +2935,15 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_Outliner(const FSpawnTabArgs
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(LOCTEXT("OutlinerTitle", "Outliner"))
 		[
-			EntityPrefabToolkitLocals::UseTedsHierarchyViewer() ? HierarchyViewer->AsShared() : SceneOutliner->AsShared()
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			SNew(SInvalidationPanel)
+			.UseDynamicInvalidation(true)
+			[
+#endif
+				EntityPrefabToolkitLocals::UseTedsHierarchyViewer() ? HierarchyViewer->AsShared() : SceneOutliner->AsShared()
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			]
+#endif
 		];
 
 	return SpawnedTab;
@@ -3016,331 +3025,339 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 	return SNew(SDockTab)
 		.Label(LOCTEXT("PrefabEditor_ClassSettingsTitle", "Class Settings"))
 		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+			SNew(SInvalidationPanel)
+			.UseDynamicInvalidation(true)
 			[
-				SNew(SVerticalBox)
-
-				// Generic Settings Header at the top of Dock Tab
-				+ SVerticalBox::Slot()
-				.AutoHeight()
+#endif
+				SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
-					.Padding(FMargin(6.f, 4.f, 6.f, 4.f))
+					SNew(SVerticalBox)
+
+					// Generic Settings Header at the top of Dock Tab
+					+ SVerticalBox::Slot()
+					.AutoHeight()
 					[
-						SNew(STextBlock)
-						.Text(LOCTEXT("PrefabEditor_SettingsCategory", "Settings"))
-						.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
+						.Padding(FMargin(6.f, 4.f, 6.f, 4.f))
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PrefabEditor_SettingsCategory", "Settings"))
+							.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+						]
 					]
-				]
 
-				// Table of Class Settings properties styled similarly to a standard IDetailsViewCustomization panel
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-					.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Recessed"))
-					.Padding(FMargin(0.f, 1.f, 0.f, 0.f))
+					// Table of Class Settings properties styled similarly to a standard IDetailsViewCustomization panel
+					+ SVerticalBox::Slot()
+					.AutoHeight()
 					[
-						SNew(SGridPanel)
-						.FillColumn(1, 1.f)
-
-						+ SGridPanel::Slot(0, 0)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+						.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Recessed"))
+						.Padding(FMargin(0.f, 1.f, 0.f, 0.f))
 						[
-							SNew(SBox)
-							.Padding(LabelGridLinePadding)
+							SNew(SGridPanel)
+							.FillColumn(1, 1.f)
+
+							+ SGridPanel::Slot(0, 0)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(LabelContentPadding)
+								SNew(SBox)
+								.Padding(LabelGridLinePadding)
 								[
-									SNew(STextBlock)
-									.Text(LOCTEXT("PrefabEditor_NameLabel", "Name"))
-									.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(LabelContentPadding)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("PrefabEditor_NameLabel", "Name"))
+										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									]
 								]
 							]
-						]
 
-						+ SGridPanel::Slot(1, 0)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(ValueGridLinePadding)
+							+ SGridPanel::Slot(1, 0)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(ValueContentPadding)
+								SNew(SBox)
+								.Padding(ValueGridLinePadding)
 								[
-									SNew(SEditableTextBox)
-									.Text(this, &FEntityPrefabToolkit::GetPrefabName)
-									.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-									.IsEnabled(false)
-								]
-							]
-						]
-
-						+ SGridPanel::Slot(0, 1)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(LabelGridLinePadding)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(LabelContentPadding)
-								[
-									SNew(STextBlock)
-									.Text(LOCTEXT("PrefabEditor_SuperclassLabel", "Superclass"))
-									.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-								]
-							]
-						]
-
-						+ SGridPanel::Slot(1, 1)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(ValueGridLinePadding)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(ValueContentPadding)
-								[
-									SNew(SHorizontalBox)
-
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(ValueContentPadding)
 									[
 										SNew(SEditableTextBox)
-										.Text(this, &FEntityPrefabToolkit::GetPrefabSuperclassName)
+										.Text(this, &FEntityPrefabToolkit::GetPrefabName)
 										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-										.IsReadOnly(true)
 										.IsEnabled(false)
 									]
+								]
+							]
 
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
+							+ SGridPanel::Slot(0, 1)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
+							[
+								SNew(SBox)
+								.Padding(LabelGridLinePadding)
+								[
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
 									.VAlign(VAlign_Center)
-									.Padding(FMargin(12.f, 0.f, 0.f, 0.f))
+									.Padding(LabelContentPadding)
 									[
-										SNew(SHyperlink)
-										.Text(LOCTEXT("PrefabEditor_OpenSuperclassPrefabLabel", "Open Prefab"))
-										.ToolTipText(LOCTEXT("PrefabEditor_OpenSuperclassPrefab_ToolTip", "Click to open the superclass prefab asset in the Prefab Editor."))
-										.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
-										.OnNavigate(this, &FEntityPrefabToolkit::OpenSuperclassInPrefabEditor)
-										.Visibility_Lambda([this]()
-										{
-											// Link is hidden when there is no superclass
-											return CanOpenSuperclassInPrefabEditor() ? EVisibility::Visible : EVisibility::Hidden;
-										})
+										SNew(STextBlock)
+										.Text(LOCTEXT("PrefabEditor_SuperclassLabel", "Superclass"))
+										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 									]
 								]
 							]
-						]
 
-						// Row 2: Access (label)
-						+ SGridPanel::Slot(0, 2)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(LabelGridLinePadding)
-							.Visibility(AccessRowVisibility)
+							+ SGridPanel::Slot(1, 1)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(LabelContentPadding)
+								SNew(SBox)
+								.Padding(ValueGridLinePadding)
 								[
-									SNew(STextBlock)
-									.Text(LOCTEXT("PrefabEditor_ReadAccessLabel", "Access"))
-									.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(ValueContentPadding)
+									[
+										SNew(SHorizontalBox)
+
+										+ SHorizontalBox::Slot()
+										.AutoWidth()
+										[
+											SNew(SEditableTextBox)
+											.Text(this, &FEntityPrefabToolkit::GetPrefabSuperclassName)
+											.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+											.IsReadOnly(true)
+											.IsEnabled(false)
+										]
+
+										+ SHorizontalBox::Slot()
+										.AutoWidth()
+										.VAlign(VAlign_Center)
+										.Padding(FMargin(12.f, 0.f, 0.f, 0.f))
+										[
+											SNew(SHyperlink)
+											.Text(LOCTEXT("PrefabEditor_OpenSuperclassPrefabLabel", "Open Prefab"))
+											.ToolTipText(LOCTEXT("PrefabEditor_OpenSuperclassPrefab_ToolTip", "Click to open the superclass prefab asset in the Prefab Editor."))
+											.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
+											.OnNavigate(this, &FEntityPrefabToolkit::OpenSuperclassInPrefabEditor)
+											.Visibility_Lambda([this]()
+											{
+												// Link is hidden when there is no superclass
+												return CanOpenSuperclassInPrefabEditor() ? EVisibility::Visible : EVisibility::Hidden;
+											})
+										]
+									]
 								]
 							]
-						]
 
-						// Row 2: Access (value)
-						+ SGridPanel::Slot(1, 2)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(ValueGridLinePadding)
-							.Visibility(AccessRowVisibility)
+							// Row 2: Access (label)
+							+ SGridPanel::Slot(0, 2)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(ValueContentPadding)
+								SNew(SBox)
+								.Padding(LabelGridLinePadding)
+								.Visibility(AccessRowVisibility)
 								[
-									SAssignNew(ReadAccessCombo, SVerseAccessSpecifierCombo)
-									.Storage(DataStorage)
-									.VerseRow(VerseRow)
-									.Verb(EVerseAccessSpecifierComboVerb::Read)
-									.Prefab(WeakPrefab)
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(LabelContentPadding)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("PrefabEditor_ReadAccessLabel", "Access"))
+										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									]
 								]
 							]
-						]
 
-						// Row 3: Read scope grants (label)
-						+ SGridPanel::Slot(0, 3)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(LabelGridLinePadding)
-							.Visibility(ReadScopesRowVisibility)
+							// Row 2: Access (value)
+							+ SGridPanel::Slot(1, 2)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(LabelContentPadding)
-							]
-						]
-
-						// Row 3: Read scope grants (value)
-						+ SGridPanel::Slot(1, 3)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(ValueGridLinePadding)
-							.Visibility(ReadScopesRowVisibility)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(ValueContentPadding)
+								SNew(SBox)
+								.Padding(ValueGridLinePadding)
+								.Visibility(AccessRowVisibility)
 								[
-									SAssignNew(ReadScopeGrants, SVerseScopeGrantsList)
-									.Storage(DataStorage)
-									.VerseRow(VerseRow)
-									.Verb(EVerseAccessSpecifierComboVerb::Read)
-									.Prefab(WeakPrefab)
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(ValueContentPadding)
+									[
+										SAssignNew(ReadAccessCombo, SVerseAccessSpecifierCombo)
+										.Storage(DataStorage)
+										.VerseRow(VerseRow)
+										.Verb(EVerseAccessSpecifierComboVerb::Read)
+										.Prefab(WeakPrefab)
+									]
 								]
 							]
-						]
 
-						// Row 4: Construct Access (label)
-						+ SGridPanel::Slot(0, 4)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(LabelGridLinePadding)
-							.Visibility(ConstructAccessRowVisibility)
+							// Row 3: Read scope grants (label)
+							+ SGridPanel::Slot(0, 3)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(LabelContentPadding)
+								SNew(SBox)
+								.Padding(LabelGridLinePadding)
+								.Visibility(ReadScopesRowVisibility)
 								[
-									SNew(STextBlock)
-									.Text(LOCTEXT("PrefabEditor_ConstructAccessLabel", "Construct Access"))
-									.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(LabelContentPadding)
 								]
 							]
-						]
 
-						// Row 4: Construct Access (value)
-						+ SGridPanel::Slot(1, 4)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(ValueGridLinePadding)
-							.Visibility(ConstructAccessRowVisibility)
+							// Row 3: Read scope grants (value)
+							+ SGridPanel::Slot(1, 3)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(ValueContentPadding)
+								SNew(SBox)
+								.Padding(ValueGridLinePadding)
+								.Visibility(ReadScopesRowVisibility)
 								[
-									SAssignNew(ConstructAccessCombo, SVerseAccessSpecifierCombo)
-									.Storage(DataStorage)
-									.VerseRow(VerseRow)
-									.Verb(EVerseAccessSpecifierComboVerb::Construct)
-									.Prefab(WeakPrefab)
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(ValueContentPadding)
+									[
+										SAssignNew(ReadScopeGrants, SVerseScopeGrantsList)
+										.Storage(DataStorage)
+										.VerseRow(VerseRow)
+										.Verb(EVerseAccessSpecifierComboVerb::Read)
+										.Prefab(WeakPrefab)
+									]
 								]
 							]
-						]
 
-						// Row 5: Construct scope grants (label)
-						+ SGridPanel::Slot(0, 5)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(LabelGridLinePadding)
-							.Visibility(ConstructScopesRowVisibility)
+							// Row 4: Construct Access (label)
+							+ SGridPanel::Slot(0, 4)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
 							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(LabelContentPadding)
-							]
-						]
-
-						// Row 5: Construct scope grants (value)
-						+ SGridPanel::Slot(1, 5)
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SBox)
-							.Padding(ValueGridLinePadding)
-							.Visibility(ConstructScopesRowVisibility)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
-								.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
-								.HAlign(HAlign_Left)
-								.VAlign(VAlign_Center)
-								.Padding(ValueContentPadding)
+								SNew(SBox)
+								.Padding(LabelGridLinePadding)
+								.Visibility(ConstructAccessRowVisibility)
 								[
-									SAssignNew(ConstructScopeGrants, SVerseScopeGrantsList)
-									.Storage(DataStorage)
-									.VerseRow(VerseRow)
-									.Verb(EVerseAccessSpecifierComboVerb::Construct)
-									.Prefab(WeakPrefab)
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(LabelContentPadding)
+									[
+										SNew(STextBlock)
+										.Text(LOCTEXT("PrefabEditor_ConstructAccessLabel", "Construct Access"))
+										.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+									]
+								]
+							]
+
+							// Row 4: Construct Access (value)
+							+ SGridPanel::Slot(1, 4)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
+							[
+								SNew(SBox)
+								.Padding(ValueGridLinePadding)
+								.Visibility(ConstructAccessRowVisibility)
+								[
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(ValueContentPadding)
+									[
+										SAssignNew(ConstructAccessCombo, SVerseAccessSpecifierCombo)
+										.Storage(DataStorage)
+										.VerseRow(VerseRow)
+										.Verb(EVerseAccessSpecifierComboVerb::Construct)
+										.Prefab(WeakPrefab)
+									]
+								]
+							]
+
+							// Row 5: Construct scope grants (label)
+							+ SGridPanel::Slot(0, 5)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
+							[
+								SNew(SBox)
+								.Padding(LabelGridLinePadding)
+								.Visibility(ConstructScopesRowVisibility)
+								[
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(LabelContentPadding)
+								]
+							]
+
+							// Row 5: Construct scope grants (value)
+							+ SGridPanel::Slot(1, 5)
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
+							[
+								SNew(SBox)
+								.Padding(ValueGridLinePadding)
+								.Visibility(ConstructScopesRowVisibility)
+								[
+									SNew(SBorder)
+									.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryMiddle"))
+									.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Panel"))
+									.HAlign(HAlign_Left)
+									.VAlign(VAlign_Center)
+									.Padding(ValueContentPadding)
+									[
+										SAssignNew(ConstructScopeGrants, SVerseScopeGrantsList)
+										.Storage(DataStorage)
+										.VerseRow(VerseRow)
+										.Verb(EVerseAccessSpecifierComboVerb::Construct)
+										.Prefab(WeakPrefab)
+									]
 								]
 							]
 						]
 					]
 				]
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 			]
+#endif
 		];
 }
 
