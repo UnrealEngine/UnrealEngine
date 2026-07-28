@@ -7100,24 +7100,11 @@ void FIKRetargetProximityIKOp::Run(
 			const double ScaledSrcDist = SrcSignedDist * IntersectScaleRatio;
 			const double AllowedThreshold = FMath::Min(ScaledSrcDist, 0.0) + Settings.IntersectionPadding;
 
-			// Intersection push direction (.bak133.7):
-			// Gradient detection catches center-inside-body.  Surface-to-surface
-			// handles shallow overlap.  Source-aware direction removed — support-point
-			// chord along an off-axis source escape inflated depths by 2-3x. (.bak133.7)
-			FVector GradientDir;
-			const double GradientDist = NearestSurfaceClearance(CachedTgtVol, CurCachedEff.Center, GradientDir);
-
+			// Intersection push direction: always the surface-to-surface (center-to-center
+			// direction, support-point) computation
 			FVector PushDir;
 			double SignedDist;
-
-			if (GradientDist < 0.0) // Effector center inside body volume — gradient escape
 			{
-				PushDir = -GradientDir;
-				SignedDist = GradientDist;
-			}
-			else
-			{
-				// Outside body: surface-to-surface gap (nearest surface direction)
 				FVector SurfEff, SurfVol;
 				ComputeVolumeSurfacePointsCached(CurCachedEff, CachedTgtVol, SurfEff, SurfVol, PushDir, SignedDist);
 			}
