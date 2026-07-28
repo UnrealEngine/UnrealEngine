@@ -578,6 +578,12 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 		BuildDesc.VertexBuffer = VertexBufferAddress + RequestData.VertexBufferOffset;
 		BuildDesc.VertexBufferStride = 12; // TODO
 
+		if (Cluster.bVoxel || Cluster.bCurve)
+		{
+			// TODO: Handle voxels / curves
+			BuildDesc.VertexCount = 0;
+		}
+
 		if (false)
 		{
 			// whole cluster uses the same material
