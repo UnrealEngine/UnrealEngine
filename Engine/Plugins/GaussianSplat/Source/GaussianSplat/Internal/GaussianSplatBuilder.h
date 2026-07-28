@@ -24,6 +24,9 @@ struct FGaussianSplatBuilder
 	// Calculates the bounds from current data set
 	UE_API void CalculateBounds();
 
+	// Returns the maximum number of splats that are supported
+	UE_API static int64 GetMaxSplatCount(int32 SHDimension);
+
 	FBox3f												Bounds = FBox3f(EForceInit::ForceInit);
 	int32												SHDegree = 0;
 	EGaussianSplatCoordinateSpace				CoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;

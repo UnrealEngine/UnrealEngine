@@ -31,6 +31,8 @@ public:
 
 	uint32 GetGpuDataStride() const { return GpuDataStride; }
 
+	static UE_API uint64 GetGpuDataStrideForFloatBuffer(int32 SHDimension);
+
 	// Get Cpu accessible data, not guaranteed to be valid
 	const FSharedStruct& GetCpuData() const { return ResourceData; }
 
@@ -46,6 +48,9 @@ public:
 	static void ReleaseEmptyResource();
 
 private:
+	// Binds a placeholder buffer
+	void InitNullRHI(FRHICommandListBase& RHICmdList);
+
 	FBox3f			Bounds = FBox3f(EForceInit::ForceInit);
 	int32			NumSplats = 0;
 	int32			SHDegree = 0;

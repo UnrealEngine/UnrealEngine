@@ -4,8 +4,12 @@
 #include "NiagaraGaussianSplatImportOptions.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatBuilder.h"
+#include "GaussianSplatCommon.h"
+#include "GaussianSplatRenderResource.h"
 
 #include "Async/ParallelFor.h"
+#include "RHIGlobals.h"
+#include "Internationalization/Text.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Math/NumericLimits.h"
 #include "Misc/App.h"
@@ -624,6 +628,14 @@ namespace NiagaraGaussianSplatDataFactoryPrivate
 			return false;
 		}
 
+		// A malformed file can declare more vertices than it actually holds.
+		const uint64 RequiredBytes = uint64(CurrentOffset) + uint64(NumSplats) * PropertyDataStride;
+		if (uint64(InData.Num()) < RequiredBytes)
+		{
+			FeedbackContext->Logf(ELogVerbosity::Error, TEXT("Malformed PLY file (%llu bytes allocated, but %llu are required for %d vertices)."), uint64(InData.Num()), RequiredBytes, NumSplats);
+			return false;
+		}
+
 		const auto ReadFloats =
 			[&](FAnsiString PropertyName, uint64 WriteOffset)
 			{
@@ -755,6 +767,25 @@ UNiagaraGaussianSplatFactory::UNiagaraGaussianSplatFactory(const FObjectInitiali
 	ImportPriority = DefaultImportPriority + 1;
 }
 
+namespace
+{
+	FString FormatSplatCount(int64 Count)
+	{
+		return FText::AsNumber(Count).ToString();
+	}
+
+	FString FormatBytesAsMegabytes(uint64 NumBytes)
+	{
+		const double Megabytes = double(NumBytes) / (1024.0 * 1024.0);
+
+		FNumberFormattingOptions Options;
+		Options.SetUseGrouping(true);
+		Options.SetMinimumFractionalDigits(2);
+		Options.SetMaximumFractionalDigits(2);
+		return FText::AsNumber(Megabytes, &Options).ToString();
+	}
+}
+
 UObject* UNiagaraGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn)
 {
 	const double StartSeconds = FPlatformTime::Seconds();
@@ -796,6 +827,28 @@ UObject* UNiagaraGaussianSplatFactory::FactoryCreateBinary(UClass* InClass, UObj
 	// Calculate the bounds and set the data if it's valid a failure here is unlikely
 	NiagaraGaussianSplatDataFactoryPrivate::ApplyImportOptions(Options, SplatBuilder, FormatCoordinateSpace);
 	SplatBuilder.CalculateBounds();
+
+	const int64 MaxSplatCount = FGaussianSplatBuilder::GetMaxSplatCount(SplatBuilder.GetSHDimension());
+	if (SplatBuilder.GetNumSplats() > MaxSplatCount)
+	{
+		const uint64 BufferBytes = uint64(SplatBuilder.GetNumSplats()) * FGaussianSplatRenderResource::GetGpuDataStrideForFloatBuffer(SplatBuilder.GetSHDimension());
+		const uint64 MaxBufferBytes = FMath::Min<uint64>(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer, MAX_uint32);
+		auto MaxSplatsAtDegreeText = [](int32 InSHDegree)
+		{
+			return FormatSplatCount(FGaussianSplatBuilder::GetMaxSplatCount(GaussianSplatCommon::GetSHDimension(InSHDegree)));
+		};
+		Warn->Logf(ELogVerbosity::Error,
+			TEXT("Import failure. Asset %s (splats=%s at SH=%d) requires %s MB (%s MB maximum allowed). ")
+			TEXT("Consider importing with fewer splats or a lower SH value.")
+			TEXT("\n  Max splat count at SH=1: %s")
+			TEXT("\n  Max splat count at SH=2: %s")
+			TEXT("\n  Max splat count at SH=3: %s"),
+			*InName.ToString(), *FormatSplatCount(SplatBuilder.GetNumSplats()), SplatBuilder.SHDegree,
+			*FormatBytesAsMegabytes(BufferBytes), *FormatBytesAsMegabytes(MaxBufferBytes),
+			*MaxSplatsAtDegreeText(1), *MaxSplatsAtDegreeText(2), *MaxSplatsAtDegreeText(3));
+		return nullptr;
+	}
+
 	if (SplatBuilder.IsValid())
 	{
 		SplatData->SetData(SplatBuilder);

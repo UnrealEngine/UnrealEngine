@@ -2,7 +2,9 @@
 
 #include "GaussianSplatBuilder.h"
 #include "GaussianSplatCommon.h"
+#include "GaussianSplatRenderResource.h"
 #include "Async/ParallelFor.h"
+#include "RHIGlobals.h"
 
 bool FGaussianSplatBuilder::IsValid() const
 {
@@ -52,6 +54,12 @@ void FGaussianSplatBuilder::SetSHDegree(int32 InSHDegree)
 int32 FGaussianSplatBuilder::GetSHDimension() const
 {
 	return GaussianSplatCommon::GetSHDimension(SHDegree);
+}
+
+int64 FGaussianSplatBuilder::GetMaxSplatCount(int32 SHDimension)
+{
+	const uint64 MaxBufferBytes = FMath::Min<uint64>(GRHIGlobals.MaxViewSizeBytesForNonTypedBuffer, MAX_uint32);
+	return int64(MaxBufferBytes / FGaussianSplatRenderResource::GetGpuDataStrideForFloatBuffer(SHDimension));
 }
 
 void FGaussianSplatBuilder::CalculateBounds()
