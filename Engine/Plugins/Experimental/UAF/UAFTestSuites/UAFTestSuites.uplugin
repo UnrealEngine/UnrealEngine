@@ -64,6 +64,10 @@
 		{
 			"Name": "PythonAutomationTest",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFChooser",
+			"Enabled": true
 		}
 	]
 }
