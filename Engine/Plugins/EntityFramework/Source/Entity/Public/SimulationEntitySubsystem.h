@@ -11,7 +11,7 @@
 
 class ASimulationEntity;
 
-// Owns the world's ASimulationEntity actor: spawns one in PostInitialize and caches a pointer to it.
+// Owns the world's ASimulationEntity actor: spawns one no later than PostInitialize and caches a pointer to it.
 UCLASS(MinimalAPI)
 class USimulationEntitySubsystem : public UWorldSubsystem
 {
@@ -19,6 +19,7 @@ class USimulationEntitySubsystem : public UWorldSubsystem
 
 public:
 	ASimulationEntity* GetSimulationEntityActor() const { return SimulationEntityActor; }
+	UE_API ASimulationEntity* GetOrCreateSimulationEntityActor();
 
 	//~UWorldSubsystem interface
 	UE_API virtual bool DoesSupportWorldType(EWorldType::Type WorldType) const override;

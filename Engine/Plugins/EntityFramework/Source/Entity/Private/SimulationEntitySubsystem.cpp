@@ -24,18 +24,32 @@ void USimulationEntitySubsystem::PostInitialize()
 {
 	Super::PostInitialize();
 
-	if (UWorld* World = GetWorld())
+	GetOrCreateSimulationEntityActor();
+}
+
+ASimulationEntity* USimulationEntitySubsystem::GetOrCreateSimulationEntityActor()
+{
+	if (SimulationEntityActor)
 	{
-		FActorSpawnParameters SpawnParameters;
-		SpawnParameters.Name = FName(FString::Format(TEXT("{0}_SimulationEntityActor"), { *World->GetName() }));
-		SpawnParameters.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_ErrorAndReturnNull;
-		SpawnParameters.ObjectFlags = RF_Transient;
+		return SimulationEntityActor;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World || !World->IsInitialized() || World->bIsTearingDown)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Name = FName(FString::Format(TEXT("{0}_SimulationEntityActor"), { *World->GetName() }));
+	SpawnParameters.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_ErrorAndReturnNull;
+	SpawnParameters.ObjectFlags = RF_Transient;
 #if WITH_EDITOR
-		SpawnParameters.bHideFromSceneOutliner = true;
+	SpawnParameters.bHideFromSceneOutliner = true;
 #endif
 
-		SimulationEntityActor = World->SpawnActor<ASimulationEntity>(ASimulationEntity::StaticClass(), SpawnParameters);
-	}
+	SimulationEntityActor = World->SpawnActor<ASimulationEntity>(ASimulationEntity::StaticClass(), SpawnParameters);
+	return SimulationEntityActor;
 }
 
 void USimulationEntitySubsystem::PreDeinitialize()
@@ -44,7 +58,7 @@ void USimulationEntitySubsystem::PreDeinitialize()
 
 	if (bDestroySimulationEntityActorOnWorldCleanup && SimulationEntityActor)
 	{
-		// The actor's name is deterministic (see PostInitialize) and must be free if this world is re-initialized before the next GC purge.
+		// The actor's name is deterministic (see GetOrCreateSimulationEntityActor) and must be free if this world is re-initialized before the next GC purge.
 		const FName TrashName = MakeUniqueObjectName(SimulationEntityActor->GetOuter(), SimulationEntityActor->GetClass(),
 			*FString::Printf(TEXT("TRASH_%s"), *SimulationEntityActor->GetName()));
 		SimulationEntityActor->Rename(*TrashName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
