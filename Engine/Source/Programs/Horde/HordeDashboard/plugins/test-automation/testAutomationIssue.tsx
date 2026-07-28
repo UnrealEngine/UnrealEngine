@@ -1230,7 +1230,7 @@ const TestIssueRelatedHint: React.FC<{ issue: TestIssueType, statusContext: Test
                                 type={HoverCardType.plain} cardOpenDelay={150} sticky={false} styles={{host: {width: '100%'}}}
                             >
                             <Stack horizontal verticalAlign="start" tokens={{ childrenGap: 6 }}>
-                                <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={issue}/></Stack>
+                                <Stack style={{minWidth: 45, paddingLeft: 3}}><TestIssueStatus issue={known}/></Stack>
                                 <Text style={{ fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap', cursor: onSelect? 'pointer' : 'default' }} onClick={onSelect? (ev) => { ev.stopPropagation(); onSelect([known], statusContext) } : undefined}>{known.displayName}</Text>
                                 <Stack tokens={{ childrenGap: 2 }} style={{maxWidth: 300}}>
                                     {
