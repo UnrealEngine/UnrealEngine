@@ -16,7 +16,7 @@ class UAudioComponent;
 
 namespace UE::Subsonic
 {
-	USTRUCT(MinimalAPI, DisplayName = "Modify Audio Component")
+	USTRUCT(MinimalAPI, DisplayName = "Modify Sound")
 	struct FSubsonicEventAction_AudioComponentModify : public Core::FSubsonicEventActionBase
 	{
 		GENERATED_BODY()
@@ -59,6 +59,7 @@ namespace UE::Subsonic
 #if WITH_EDITOR
 		virtual FText GetDisplayInfo() const override;
 		virtual const FSlateBrush* GetEditorIcon() const override;
+		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
 		virtual void OnPostLoad() override;
 #endif // WITH_EDITOR
 

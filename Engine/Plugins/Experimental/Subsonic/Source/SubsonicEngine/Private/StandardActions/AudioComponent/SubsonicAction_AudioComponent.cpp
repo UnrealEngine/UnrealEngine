@@ -10,6 +10,7 @@
 #include "SubsonicAudioComponentModifierBase.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
+#include "SubsonicValidation.h"
 
 #if WITH_EDITOR
 #include "Styling/ISlateStyle.h"
@@ -24,9 +25,6 @@ namespace UE::Subsonic
 	{
 		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Scope, Name))
 		{
-			// Build a per-modifier path prefix that includes the array index, so a binding
-			// authored on a specific modifier (path "Modifiers[1].Sound") resolves only when
-			// modifier 1 runs, not its siblings.
 			static const FString ModifiersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_AudioComponentModify, Modifiers).ToString();
 			for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
 			{
@@ -109,6 +107,19 @@ namespace UE::Subsonic
 		}
 
 		return FSubsonicEventActionBase::GetEditorIcon();
+	}
+
+	void FSubsonicEventAction_AudioComponentPlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	{
+		if (Context.Sound == nullptr)
+		{
+			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
+				{
+					.Severity = Core::Validation::ESeverity::Warning,
+					.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceNoSound", "Play Sound (GeneratorSource) action has no 'Sound' assigned; it will not produce audio."),
+					.ProducerId = "ActionConfig"
+				});
+		}
 	}
 
 	void FSubsonicEventAction_AudioComponentPlay::OnPostLoad()

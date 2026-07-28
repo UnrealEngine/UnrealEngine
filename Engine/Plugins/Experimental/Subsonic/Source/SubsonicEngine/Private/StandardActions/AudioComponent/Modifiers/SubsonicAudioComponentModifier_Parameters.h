@@ -13,8 +13,8 @@ class UAudioComponent;
 
 namespace UE::Subsonic
 {
-	// Modify parameters on the given sound.  If the sound provided is different than the currently executing
-	// sound, sets the sound to the provided sound and caches provided default parameters for the next playback.
+	// Applies parameters to the addressed audio component's live sound. Built-in controls the sound does
+	// not consume are applied natively to the component; the rest are forwarded to the sound.
 	USTRUCT(MinimalAPI, DisplayName = "Set Parameters")
 	struct FSubsonicEventAction_AudioComponentModifier_SetParameters : public FSubsonicEventAction_AudioComponentModifierBase
 	{
@@ -29,14 +29,13 @@ namespace UE::Subsonic
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		bool bResetParameters = false;
 
-		// Host sound and associated parameters available to apply. The Sound reference drives the authored
-		// parameter list.
+		// Parameters to apply.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (HiddenSourceParameters = "FadeOutTime"))
-		FGeneratorSourceContext Context;
+		FGeneratorSourceParameterStore SourceParameters;
 	};
 
-	// Modify parameters on the given sound.  If the sound provided is different than the currently executing
-	// sound, sets the sound to the provided sound and caches provided default parameters for the next playback.
+	// Applies parameters to the addressed audio component's live sound. Built-in controls the sound does
+	// not consume are applied natively to the component; the rest are forwarded to the sound.
 	USTRUCT(MinimalAPI, DisplayName = "Set Parameters")
 	struct FSubsonicEventAction_AudioComponentSetParameters : public FSubsonicEventAction_AudioComponentModifierActionBase
 	{

@@ -206,10 +206,8 @@ namespace UE::Subsonic
 	};
 
 	// Top-level action that resolves the addressed audio component (Name/Scope/Access) and runs
-	// a single embedded modifier against it. A concrete action embeds one modifier member named
-	// "Modifier" (with meta = (ShowOnlyInnerProperties)) and returns its address from GetModifier.
-	// An operation's parameters and body are therefore authored once on the modifier and reused
-	// verbatim whether invoked as a standalone action or inside a Modify action.
+	// a single embedded modifier against it. An operation's parameters and body are therefore
+	// authored once on the modifier and reuseable.
 	USTRUCT(MinimalAPI, meta = (Abstract, Hidden))
 	struct FSubsonicEventAction_AudioComponentModifierActionBase : public Core::FSubsonicEventActionBase
 	{
