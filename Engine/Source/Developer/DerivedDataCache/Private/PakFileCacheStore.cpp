@@ -303,17 +303,14 @@ FPakFileCacheStoreData::~FPakFileCacheStoreData()
 
 void FPakFileCacheStoreData::Close()
 {
-	if (!bClosed)
+	if (bWriting)
 	{
-		if (bWriting)
-		{
-			SaveCache();
-		}
-		FWriteScopeLock ScopeLock(SynchronizationObject);
-		FileHandle.Reset();
-		CacheItems.Empty();
-		bClosed = true;
+		SaveCache();
 	}
+	FWriteScopeLock ScopeLock(SynchronizationObject);
+	FileHandle.Reset();
+	CacheItems.Empty();
+	bClosed = true;
 }
 
 FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const InCachePath, const bool bInWriting, ICacheStoreOwner& InOwner)
@@ -352,6 +349,9 @@ void FPakFileCacheStore::PostOwnerWaitForIdle()
 	{
 		return;
 	}
+
+	// Stop the owner routing puts to this store while it is being torn down.
+	StoreOwner.SetFlags(this, ECacheStoreFlags::Local);
 
 	// 1. Apply MergePaks from the command line. Paths are resolved against the destination directory.
 	if (FString MergePaks; FParse::Value(FCommandLine::Get(), TEXT("MergePaks="), MergePaks))
@@ -494,11 +494,15 @@ void FPakFileCacheStoreData::PutCachedData(const TCHAR* CacheKey, TArrayView<con
 	if (bWriting && !bClosed)
 	{
 		FWriteScopeLock ScopeLock(SynchronizationObject);
+		if (!FileHandle)
+		{
+			return;
+		}
+
 		FString Key(CacheKey);
 		TOptional<uint32> Crc;
 		check(InData.Num());
 		check(Key.Len());
-		check(FileHandle);
 
 		if (bPutEvenIfExists)
 		{
@@ -555,7 +559,11 @@ void FPakFileCacheStoreData::PutCachedData(const TCHAR* CacheKey, TArrayView<con
 bool FPakFileCacheStoreData::SaveCache()
 {
 	FWriteScopeLock ScopeLock(SynchronizationObject);
-	check(FileHandle);
+	if (!FileHandle)
+	{
+		return false;
+	}
+
 	int64 IndexOffset = FileHandle->Tell();
 	check(IndexOffset >= 0);
 	uint32 NumItems = uint32(CacheItems.Num());
@@ -1633,7 +1641,11 @@ bool FPakFileCacheStoreData::SaveFile(
 	TFunctionRef<void (FArchive&)> WriteFunction)
 {
 	FWriteScopeLock ScopeLock(SynchronizationObject);
-	check(FileHandle);
+	if (!FileHandle)
+	{
+		return false;
+	}
+
 	if (const int64 Offset = FileHandle->Tell(); Offset >= 0)
 	{
 		FPakWriterArchive Ar(*FileHandle, CachePath);
