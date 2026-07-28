@@ -1210,6 +1210,11 @@ FText UInterchangeImportPresetAssetFactory::GetDisplayName() const
 	return LOCTEXT("ImportPresetAssetFactory_MenuEntry", "Interchange Import Preset");
 }
 
+bool UInterchangeImportPresetAssetFactory::ShouldShowInNewMenu() const
+{
+	return !GImportPresetInternalOnly && Super::ShouldShowInNewMenu();
+}
+
 bool UInterchangeImportPresetAssetFactory::ConfigureProperties()
 {
 	using namespace UE::Interchange;

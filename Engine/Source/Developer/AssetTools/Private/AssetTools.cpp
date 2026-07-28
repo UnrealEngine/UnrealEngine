@@ -6438,7 +6438,7 @@ TArray<UFactory*> UAssetToolsImpl::GetNewAssetFactories() const
 		}
 
 		UFactory* Factory = Class->GetDefaultObject<UFactory>();
-		if (!Factory->ShouldShowInNewMenu() || !ensure(!Factory->GetDisplayName().IsEmpty()) || !IsAssetClassSupported(Factory->GetSupportedClass()))
+		if (!Factory->ShouldShowInNewMenu() || !ensureMsgf(!Factory->GetDisplayName().IsEmpty(), TEXT("UFactory::GetDisplayName() returns empty text for class '%s'"), *Factory->GetClass()->GetName()) || !IsAssetClassSupported(Factory->GetSupportedClass()))
 		{
 			continue;
 		}

@@ -179,6 +179,7 @@ public:
 	// UFactory Interface
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 	virtual FText GetDisplayName() const override;
+	virtual bool ShouldShowInNewMenu() const override;
 	virtual bool ConfigureProperties() override;
 	// End of UFactory Interface
 private:
