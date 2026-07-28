@@ -412,23 +412,13 @@ namespace AutomationTool
 
 				BgGraphBuilder builder = (BgGraphBuilder)Activator.CreateInstance(builderType)!;
 
-				// Support both ways of authoring a C# graph. A graph implementing IBgGraphDefBuilder
-				// produces a BgGraphDef directly (the direct, non-VM builder API); otherwise the BgGraph
-				// expression tree returned by CreateGraph() is compiled to bytecode and interpreted.
-				if (builder is IBgGraphDefBuilder graphDefBuilder)
+				if (builder is not IBgGraphDefBuilder graphDefBuilder)
 				{
-					graph = graphDefBuilder.CreateGraphDef();
+					Logger.LogError("Graph type '{GraphType}' must implement IBgGraphDefBuilder.", builderType.Name);
+					return ExitCode.Error_Unknown;
 				}
-				else
-				{
-					BgGraph graphSpec = builder.CreateGraph();
 
-					(byte[] data, BgThunkDef[] methods) = BgCompiler.Compile(graphSpec);
-
-					BgInterpreter interpreter = new BgInterpreter(data, methods, arguments);
-					// interpreter.Disassemble(Logger);
-					graph = ((BgObjectDef)interpreter.Evaluate()).Deserialize<BgGraphExpressionDef>().ToGraphDef();
-				}
+				graph = graphDefBuilder.CreateGraphDef();
 			}
 			else
 			{
