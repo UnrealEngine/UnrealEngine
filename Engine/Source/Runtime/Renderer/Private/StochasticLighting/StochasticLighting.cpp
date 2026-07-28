@@ -440,7 +440,7 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 	uint32 MegaLightsStochasticSampleMode = (uint32)EStochasticSampleOffset::None;
 	if (RunConfig.bTileClassifyMegaLights)
 	{
-		const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(MaterialSource, View.GetShaderPlatform());
+		const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(MaterialSource, View.GetShaderPlatform(), *View.Family);
 		if (MegaLightsDownsampleFactor.X == 2)
 		{
 			if (MegaLightsDownsampleFactor.Y == 2)
@@ -899,7 +899,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 		if (InternalRequiresStochasticLightingPass(ViewFamily, ViewPipelineState.DiffuseIndirectMethod, ViewPipelineState.ReflectionsMethod))
 		{
 			const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
-			const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::GBuffer, View.GetShaderPlatform());
+			const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::GBuffer, View.GetShaderPlatform(), *View.Family);
 			const ELumenFinalGatherMethod LumenFinalGatherMethod = Lumen::GetFinalGatherMethod(ViewFamily, ShaderPlatform);
 			const bool bLumenScreenProbeGather = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::ScreenProbeGather;
 			const bool bLumenIrradianceFieldGather = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather;
@@ -987,7 +987,7 @@ void FDeferredShadingSceneRenderer::StochasticLightingFrontLayerTranslucencyTile
 		FViewInfo& View = Views[ViewIndex];
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
 
-		const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::FrontLayerGBuffer, View.GetShaderPlatform());
+		const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::FrontLayerGBuffer, View.GetShaderPlatform(), *View.Family);
 
 		const bool bLumenReflectionsFrontLayer = (ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && Lumen::UseFrontLayerTranslucencyReflections(View));
 		const bool bTileClassifyLumen = View.bTranslucentSurfaceLighting && (bLumenReflectionsFrontLayer || RayTracedTranslucency::IsEnabled(View));

@@ -13,6 +13,7 @@ namespace EMegaLightsShadowMethod
 }
 
 class FSceneViewFamily;
+class FSceneViewState;
 class FViewInfo;
 struct FGlobalShaderPermutationParameters;
 struct FLumenSceneFrameTemporaries;
@@ -106,6 +107,7 @@ namespace MegaLights
 
 	uint32 GetSampleMargin();
 	float GetMinSampleWeightEstimate();
+	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform, int32 ReferenceShadingPassCountOverride);
 
 	bool HasWarning(const FViewInfo& View);
 	void WriteWarnings(const FViewInfo& View, FScreenMessageWriter& Writer);
@@ -117,5 +119,5 @@ namespace MegaLights
 
 	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters);
 
-	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform);
+	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform, const FSceneViewFamily& ViewFamily);
 };
