@@ -11,9 +11,10 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"RigVM",
 					"UAFAnimGraph",
 					"UAFAnimNode",
-					"RigVM"
+					"UAFDefaultNotifies"
 				});
 
 			PublicDependencyModuleNames.AddRange(
@@ -23,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"StateTreeModule",
 					"Engine",
+					"GameplayTags",
 					"UAF",
 					"HierarchyTableRuntime",
 					"HierarchyTableAnimationRuntime",

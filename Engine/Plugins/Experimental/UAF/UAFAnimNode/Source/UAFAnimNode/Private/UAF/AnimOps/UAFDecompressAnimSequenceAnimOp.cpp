@@ -6,6 +6,7 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "EvaluationVM/EvaluationTaskContext.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
+#include "Notify/UAFAnimNotify.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 
@@ -130,12 +131,33 @@ namespace UE::UAF
 			FAnimNotifyContext NotifyContext(TickRecord);
 			AnimSequencePtr->GetAnimNotifies(PreviousTime, DeltaTimeRecord.Delta, NotifyContext);
 
-			// Stamp each notify with the source's total blend weight + blending-out state 
+			// Stamp each notify with the source's total blend weight + blending-out state
 			TArray<FUAFNotifyDispatchEntry>& Notifies = Evaluator.GetNotifies();
-			Notifies.Reserve(Notifies.Num() + NotifyContext.ActiveNotifies.Num());
 			for (const FAnimNotifyEventReference& Ref : NotifyContext.ActiveNotifies)
 			{
 				FUAFNotifyDispatchEntry& Entry = Notifies.AddDefaulted_GetRef();
+				Entry.Ref = Ref;
+				Entry.Weight = CapturedNotifyWeight;
+				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
+				Entry.SourceAnim = AnimSequencePtr;
+			}
+
+			// Predict future notifies
+			// @TODO: Consider using asset user data to make it so that this is skipped for assets
+			// that have no notifies that engage in prediction. Can do as pass of solidifying final predict solution.
+			FAnimNotifyContext PredictedNotifyContext(TickRecord);
+			AnimSequencePtr->GetAnimNotifies(CurrentTime, DeltaTimeRecord.Delta, PredictedNotifyContext);
+
+			TArray<FUAFNotifyDispatchEntry>& PredictedNotifies = Evaluator.GetPredictedNotifies();
+			for (const FAnimNotifyEventReference& Ref : PredictedNotifyContext.ActiveNotifies)
+			{
+				const FAnimNotifyEvent* Event = Ref.GetNotify();
+				if (!Event || !UE::UAF::Notify::ShouldPredictNotify(*Event))
+				{
+					continue;
+				}
+
+				FUAFNotifyDispatchEntry& Entry = PredictedNotifies.AddDefaulted_GetRef();
 				Entry.Ref = Ref;
 				Entry.Weight = CapturedNotifyWeight;
 				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;

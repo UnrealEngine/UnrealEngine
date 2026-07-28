@@ -214,43 +214,54 @@ void FUAFNotifyDispatcherComponent::OnTraitEvent(FAnimNextTraitEvent& Event)
 {
 	if (UE::UAF::FNotifyDispatchEvent* NotifyDispatchEvent = Event.AsType<UE::UAF::FNotifyDispatchEvent>())
 	{
-		// UAF-handler notifies go to Pending buffers. The rest go to NotifyQueue.
-		TArray<FAnimNotifyEventReference> QueueRefs;
-		for (const FUAFNotifyDispatchEntry& Entry : NotifyDispatchEvent->Notifies)
+		auto FilterNotifiesByType = [](TArray<FUAFNotifyDispatchEntry>& SourceNotifies,
+			TArray<FUAFNotifyDispatchEntry>& PointNotifies, 
+			TArray<FUAFNotifyDispatchEntry>& SpanNotifies, 
+			TArray<FAnimNotifyEventReference>& LegacyNotifies)
 		{
-			const FAnimNotifyEvent* NotifyEvent = Entry.Ref.GetNotify();
-			const UUAFAnimNotify* UAFNotify = nullptr;
-			const UUAFAnimNotifyState* UAFNotifyState = nullptr;
-
-			if (NotifyEvent)
+			for (const FUAFNotifyDispatchEntry& Entry : SourceNotifies)
 			{
-				if (NotifyEvent->Notify)
+				const FAnimNotifyEvent* NotifyEvent = Entry.Ref.GetNotify();
+				const UUAFAnimNotify* UAFNotify = nullptr;
+				const UUAFAnimNotifyState* UAFNotifyState = nullptr;
+
+				if (NotifyEvent)
 				{
-					UAFNotify = Cast<UUAFAnimNotify>(NotifyEvent->Notify);
+					if (NotifyEvent->Notify)
+					{
+						UAFNotify = Cast<UUAFAnimNotify>(NotifyEvent->Notify);
+					}
+					else if (NotifyEvent->NotifyStateClass)
+					{
+						UAFNotifyState = Cast<UUAFAnimNotifyState>(NotifyEvent->NotifyStateClass);
+					}
 				}
-				else if (NotifyEvent->NotifyStateClass)
-				{
-					UAFNotifyState = Cast<UUAFAnimNotifyState>(NotifyEvent->NotifyStateClass);
-				}
-			}
 			
-			if (UAFNotify && UAFNotify->Handler)
-			{
-				PendingPointEntries.Add(Entry);
+				if (UAFNotify && UAFNotify->Handler)
+				{
+					PointNotifies.Add(Entry);
+				}
+				else if (UAFNotifyState && UAFNotifyState->Handler)
+				{
+					SpanNotifies.Add(Entry);
+				}
+				else if (!UAFNotify && !UAFNotifyState)
+				{
+					LegacyNotifies.Add(Entry.Ref);
+				}
 			}
-			else if (UAFNotifyState && UAFNotifyState->Handler)
-			{
-				PendingSpanEntries.Add(Entry);
-			}
-			else
-			{
-				QueueRefs.Add(Entry.Ref);
-			}
-		}
+		};
 
-		if (QueueRefs.Num() > 0)
+		// UAF-handler notifies go to Pending buffers. The rest go to NotifyQueue.
+		TArray<FAnimNotifyEventReference> LegacyNotifyRefs;
+		TArray<FAnimNotifyEventReference> Unused_PredictedLegacyNotifyRefs;
+
+		FilterNotifiesByType(NotifyDispatchEvent->Notifies, PendingPointEntries, PendingSpanEntries, LegacyNotifyRefs);
+		FilterNotifiesByType(NotifyDispatchEvent->PredictedNotifies, PendingPredictedPointEntries, PendingPredictedSpanEntries, Unused_PredictedLegacyNotifyRefs);
+
+		if (LegacyNotifyRefs.Num() > 0)
 		{
-			NotifyQueue.AddAnimNotifies(QueueRefs, 1.0f);
+			NotifyQueue.AddAnimNotifies(LegacyNotifyRefs, 1.0f);
 		}
 
 		NotifyDispatchEvent->MarkConsumed();
@@ -271,6 +282,30 @@ void FUAFNotifyDispatcherComponent::HandleNotifies(float InDeltaTime)
 
 	PendingPointEntries.Reset();
 	PendingSpanEntries.Reset();
+}
+
+void FUAFNotifyDispatcherComponent::GetActiveNotifySpans(const UClass* InNotifyStateClass, ENotifyQueryMode InMode, TArray<const FUAFNotifyDispatchEntry*>& OutSpans) const
+{
+	auto AppendMatching = [InNotifyStateClass, &OutSpans](const TArray<FUAFNotifyDispatchEntry>& InSpans)
+	{
+		for (const FUAFNotifyDispatchEntry& Entry : InSpans)
+		{
+			const FAnimNotifyEvent* NotifyEvent = Entry.Ref.GetNotify();
+			if (!NotifyEvent || !NotifyEvent->NotifyStateClass)
+			{
+				continue;
+			}
+
+			// If they pass in nullptr, give all spans
+			if (!InNotifyStateClass || NotifyEvent->NotifyStateClass->IsA(InNotifyStateClass))
+			{
+				OutSpans.Add(&Entry);
+			}
+		}
+	};
+
+	AppendMatching(CurrentAnimNotifySpans);
+	AppendMatching(InMode == ENotifyQueryMode::Predicted ? PredictedAnimNotifySpans : PreviousAnimNotifySpans);
 }
 
 void FUAFNotifyDispatcherComponent::HandlePoints(FAnimNextModuleInstance& InModuleInstance, float InDeltaTime)
@@ -412,8 +447,11 @@ void FUAFNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 {
 	using namespace UE::UAF;
 
-	// Nothing queued this frame, nothing active now or last frame.
-	if (NotifyQueue.AnimNotifies.Num() == 0 && CurrentAnimNotifySpans.Num() == 0 && PreviousAnimNotifySpans.Num() == 0)
+	// Nothing queued this frame, nothing active now / last frame, and no predicted look-ahead to publish or clear.
+	bool bLegacyNotifiesEmpty = NotifyQueue.AnimNotifies.IsEmpty(); 
+	bool bNotifySpansEmpty = PreviousAnimNotifySpans.IsEmpty() && CurrentAnimNotifySpans.IsEmpty() && PredictedAnimNotifySpans.IsEmpty();
+	bool bPredictedNotifiesEmpty = PendingPredictedSpanEntries.IsEmpty() && PendingPredictedPointEntries.IsEmpty();
+	if (bLegacyNotifiesEmpty && bNotifySpansEmpty && bPredictedNotifiesEmpty)
 	{
 		return;
 	}
@@ -438,6 +476,13 @@ void FUAFNotifyDispatcherComponent::OnEndExecution(float InDeltaTime)
 	CurrentAnimNotifySpans.Reset();
 	PreviousNotifySpanClasses = MoveTemp(CurrentNotifySpanClasses);
 	CurrentNotifySpanClasses.Reset();
+
+	// Swap predicted spans for next frame.
+	PredictedAnimNotifySpans = MoveTemp(PendingPredictedSpanEntries);
+	PendingPredictedSpanEntries.Reset();
+
+	// @TODO: Predicted points have no public API yet, just reset the buffer for now.
+	PendingPredictedPointEntries.Reset();
 
 	if (NotifyQueueDispatchEvent.IsValid())
 	{

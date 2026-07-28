@@ -24,6 +24,17 @@ namespace UE::UAF
 
 #define UE_API UAF_API
 
+// Which stored notify-span set a query consults, in addition to the current frame's active spans.
+// Note: Current can be populated from having a setup with multiple run anim nodes in the system.
+UENUM()
+enum class ENotifyQueryMode : uint8
+{
+	// Current frame's spans plus the one-frame-ahead predicted spans (speculative look-ahead).
+	Predicted,
+	// Current frame's spans plus last frame's spans.
+	Previous,
+};
+
 // Component used to store and dispatch notifies
 USTRUCT()
 struct FUAFNotifyDispatcherComponent : public FUAFModuleInstanceComponent
@@ -53,6 +64,10 @@ public:
 	UPROPERTY()
 	TArray<FUAFNotifyDispatchEntry> PreviousAnimNotifySpans;
 
+	// Last frame's predicted spans for this frame. Not dispatched, used to facilitate same frame transitions.
+	UPROPERTY()
+	TArray<FUAFNotifyDispatchEntry> PredictedAnimNotifySpans;
+
 	// Skeletal mesh component to 'fake' dispatch from if any. For legacy ABP Notify support.
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
@@ -61,6 +76,9 @@ public:
 
 	// Per anim node update, process notify points / spans
 	UAF_API void HandleNotifies(float InDeltaTime);
+
+	// API to query notify spans active of a given type.
+	UAF_API void GetActiveNotifySpans(const UClass* InNotifyStateClass, ENotifyQueryMode InMode, TArray<const FUAFNotifyDispatchEntry*>& OutSpans) const;
 
 public:
 
@@ -116,6 +134,12 @@ private:
 	// UAF notify spans collected this anim node update pass.
 	TArray<FUAFNotifyDispatchEntry> PendingSpanEntries;
 
+	// UAF Notify points predicted for some future DT. Currently unused, but would make sense to expose later.
+	TArray<FUAFNotifyDispatchEntry> PendingPredictedPointEntries;
+
+	// UAF Notify spans predicted for some future DT.
+	TArray<FUAFNotifyDispatchEntry> PendingPredictedSpanEntries;
+
 	// Span classes this frame. Used to determine Begin / End Notify firing. Not reflected due to class rooting.
 	TSet<const UClass*> CurrentNotifySpanClasses;
 
@@ -132,6 +156,9 @@ namespace UE::UAF
 
 		// Each notify carries weight/blending-out/source-anim metadata.
 		TArray<FUAFNotifyDispatchEntry> Notifies;
+
+		// Speculative predicted notifies using some prediction mechanism (Ex: double DT).
+		TArray<FUAFNotifyDispatchEntry> PredictedNotifies;
 	};
 
 	// Event that dispatches from the module to gameplay
