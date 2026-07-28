@@ -129,18 +129,18 @@ public:
 
 	/** When enabled, Manual mode uses a single uniform scale for both axes. Disable to scale X and Y independently. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual", EditConditionHides, DisplayName = "Uniform Scale"))
-	bool bUniformManualScale;
+	bool bEnableUniformManualScale;
 
 	/**
 	 * Uniform manual scale factor. Values > 1 zoom in, values < 1 zoom out. A derived proxy over ManualScale
 	 * (the source of truth), so deliberately NOT Interp: keyframing this would drift from ManualScale and be
 	 * silently ignored at render time. Animate ManualScale instead.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && bUniformManualScale", EditConditionHides, DisplayName = "Manual Scale"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && bEnableUniformManualScale", EditConditionHides, DisplayName = "Manual Scale"))
 	float UniformManualScale;
 
 	/** Manual scale factor per axis. Values > 1 zoom in, values < 1 zoom out. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && !bUniformManualScale", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual && !bEnableUniformManualScale", EditConditionHides))
 	FVector2f ManualScale;
 
 	/** Automatically remove overscan by reading the camera's overscan value. */

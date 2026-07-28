@@ -164,7 +164,7 @@ UCompositePassTransform2D::UCompositePassTransform2D(const FObjectInitializer& O
 	, ContentAspectRatio(16.0f, 9.0f)
 	, bScaleSingleAxis(true)
 	, UnpadPixels(FIntPoint::ZeroValue)
-	, bUniformManualScale(true)
+	, bEnableUniformManualScale(true)
 	, UniformManualScale(1.0f)
 	, ManualScale(1.0f, 1.0f)
 	, bRemoveOverscan(false)
@@ -198,11 +198,11 @@ void UCompositePassTransform2D::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	// ManualScale (per-axis) is the source of truth for the actual scale. UniformManualScale is a
 	// proxy the UI exposes when "Uniform Scale" is on: editing it scales BOTH axes proportionally,
 	// preserving any non-uniform aspect, instead of forcing a square scale.
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bUniformManualScale))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, bEnableUniformManualScale))
 	{
 		// Toggling on: seed the uniform proxy from the current average so the field shows a sane value.
 		// Toggling off leaves ManualScale exactly as-is (no aspect change).
-		if (bUniformManualScale)
+		if (bEnableUniformManualScale)
 		{
 			UniformManualScale = (ManualScale.X + ManualScale.Y) * 0.5f;
 		}
@@ -348,7 +348,7 @@ FVector2f UCompositePassTransform2D::CalculateScale() const
 	break;
 	case ECompositePassScaleMode::Manual:
 	{
-		// ManualScale (per-axis) is the source of truth. bUniformManualScale only governs how edits
+		// ManualScale (per-axis) is the source of truth. bEnableUniformManualScale only governs how edits
 		// are applied (uniformly vs per-axis); it never collapses the stored aspect to a square.
 		ScaleUV.X = FMath::SafeDivide(ScaleUV.X, ManualScale.X);
 		ScaleUV.Y = FMath::SafeDivide(ScaleUV.Y, ManualScale.Y);
@@ -396,7 +396,7 @@ void UCompositePassTransform2D::FlipHorizontal()
 	EnsureManualScaleMode();
 	ManualScale.X = -ManualScale.X;
 	// Uniform stays valid only while both axes share a sign; a single-axis flip usually breaks that.
-	bUniformManualScale = bUniformManualScale && ((ManualScale.X < 0.0f) == (ManualScale.Y < 0.0f));
+	bEnableUniformManualScale = bEnableUniformManualScale && ((ManualScale.X < 0.0f) == (ManualScale.Y < 0.0f));
 
 #if WITH_EDITOR
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
@@ -411,7 +411,7 @@ void UCompositePassTransform2D::FlipVertical()
 	EnsureManualScaleMode();
 	ManualScale.Y = -ManualScale.Y;
 	// Uniform stays valid only while both axes share a sign; a single-axis flip usually breaks that.
-	bUniformManualScale = bUniformManualScale && ((ManualScale.X < 0.0f) == (ManualScale.Y < 0.0f));
+	bEnableUniformManualScale = bEnableUniformManualScale && ((ManualScale.X < 0.0f) == (ManualScale.Y < 0.0f));
 
 #if WITH_EDITOR
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ManualScale));
