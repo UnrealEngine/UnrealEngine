@@ -43,7 +43,7 @@ static void PGO_ResetCounters()
 void PGO_WriteFile()
 {
 	static const FString OutputDirectory = PGO_GetOutputDirectory();
-	FString OutputFileName = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%d.profraw"), ++PGOFileCounter));
+	FString OutputFileName = FPaths::Combine(OutputDirectory, FString::Printf(TEXT("%" UINT64_FMT ".profraw"), ++PGOFileCounter));
 
 	UE_LOG(LogPGO, Log, TEXT("Writing out PGO results file: \"%s\"."), *OutputFileName);
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Writing out PGO results file: \"%s\""), *OutputFileName);
