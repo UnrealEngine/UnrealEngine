@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "RigVMCore/RigVMTemplate.h"
@@ -146,6 +147,10 @@ public:
 
 	// Returns a unique name based on a IsNameAvailable predicate
 	static UE_API FName GetUniqueName(const FName& InName, TFunction<bool(const FName&)> IsNameAvailablePredicate, bool bAllowPeriod, bool bAllowSpace);
+
+	// Returns the name to use for a variable created by promoting the given pin.
+	// An unset result (the default) keeps the standard behavior of deriving the name from the pin itself.
+	UE_API virtual TOptional<FName> GetVariableNameForPromotedPin(URigVMController* InController, const URigVMPin* InPin) const;
 
 protected:
 

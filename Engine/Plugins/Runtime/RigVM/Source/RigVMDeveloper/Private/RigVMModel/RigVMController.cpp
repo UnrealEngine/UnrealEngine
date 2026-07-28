@@ -12812,6 +12812,14 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalV
 	{
 		FName VariableName;
 		VariableForPin = InPin->ToExternalVariable();
+
+		// The schema may provide a more descriptive name than the pin-derived default.
+		const TOptional<FName> SchemaVariableName = GetSchema()->GetVariableNameForPromotedPin(this, InPin);
+		if (SchemaVariableName.IsSet())
+		{
+			VariableForPin.SetName(SchemaVariableName.GetValue());
+		}
+
 		if (bCreateLocalVariable)
 		{
 			const FRigVMGraphVariableDescription VariableDescription = AddLocalVariable(VariableForPin.GetName(),VariableForPin.GetExtendedCPPType().ToString(), VariableForPin.GetCPPTypeObject(), InPin->GetDefaultValue());
