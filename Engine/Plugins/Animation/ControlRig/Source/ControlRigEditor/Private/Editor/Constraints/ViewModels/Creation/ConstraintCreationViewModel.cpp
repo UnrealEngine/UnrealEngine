@@ -94,7 +94,13 @@ static bool CreateConstraint(
 
 	if (const TSharedPtr<ISequencer> Sequencer = ConstraintsUtils::GetSequencerChecked().Pin())
 	{
+		// AddConstraintToSequencer force-enables bDynamicOffset before baking compensation keys: the keys are written in
+		// constraint-parent space, and only a dynamic-offset constraint feeds those keyed locals back in as its offset.
+		const bool bDynamicOffsetBeforeKeying = Constraint->bDynamicOffset;
 		FControlRigParameterTrackEditor::AddConstraintToSequencer(Sequencer, Constraint, InOptions);
+		// Honor the creation-time choice: the keys stay, but a non-dynamic constraint holds its static offset instead of
+		// consuming them. Only covers creation - keying the constraint again re-enables the flag with nothing restoring it.
+		Constraint->bDynamicOffset = bDynamicOffsetBeforeKeying;
 	}
 	else
 	{
@@ -110,6 +116,12 @@ FConstraintCreationViewModel::FConstraintCreationViewModel(UControlRig_Constrain
 	: OptionsObject(InOptionsObject)
 {
 	GetConstraintCreationOptions()->OnConstraintTypeEdited().AddRaw(this, &FConstraintCreationViewModel::BroadcastRefreshConstraintOptions);
+	
+	// In our UX, the dynamic offset property should be enabled by default.
+	for (UTickableTransformConstraint* Constraint : FConstraintInfo::GetConfigurableConstraints())
+	{
+		Constraint->bDynamicOffset = true;
+	}
 }
 
 FConstraintCreationViewModel::~FConstraintCreationViewModel()
