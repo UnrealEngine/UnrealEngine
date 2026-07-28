@@ -2561,7 +2561,7 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 			PassPtr->EnsureManualScaleMode();
 			NotifyPropertyChanged(GET_MEMBER_NAME_CHECKED(UCompositePassTransform2D, ScaleMode), /*bInFinal*/ false);
 		}
-		PassPtr->bUniformManualScale = false;
+		PassPtr->bEnableUniformManualScale = false;
 		DragStartManualScale = PassPtr->ManualScale;
 		DragAnchorFrameSpacePos = OutputUVToFrameSpace(InputUVToOutputUV(FVector2f(0.5f, 0.5f)));
 
@@ -2620,7 +2620,7 @@ FReply SCompositeTransform2DGizmo::OnHandleDragStarted(EHandle InHandle, const F
 		// ManualScale (per-axis) is the source of truth. A plain drag scales both axes by the same
 		// factor (preserving aspect); Shift scales axes independently. The uniform toggle only tracks
 		// the gesture so the details panel reflects it; it never collapses the stored aspect.
-		PassPtr->bUniformManualScale = !bNonUniformDrag;
+		PassPtr->bEnableUniformManualScale = !bNonUniformDrag;
 		DragStartManualScale = PassPtr->ManualScale;
 		DragStartFrameSpacePos = OutputUVToFrameSpace(LocalToOutputUV(DragStartLocalPos));
 
@@ -2681,7 +2681,7 @@ void SCompositeTransform2DGizmo::RebaselineActiveDrag(const FVector2f& InLocalPo
 	else if (IsCornerHandle(Handle))
 	{
 		// The empty-space gesture stays uniform + center-anchored regardless of modifiers toggled mid-drag.
-		PassPtr->bUniformManualScale = bCatcherCenterScale ? true : !bShiftDown;
+		PassPtr->bEnableUniformManualScale = bCatcherCenterScale ? true : !bShiftDown;
 		DragStartManualScale = PassPtr->ManualScale;
 		DragStartFrameSpacePos = OutputUVToFrameSpace(LocalToOutputUV(InLocalPos));
 		const FVector2f AnchorInputUV = (bCatcherCenterScale || bAltDown)
@@ -2963,7 +2963,7 @@ void SCompositeTransform2DGizmo::OnHandleDragged(const FPointerEvent& InMouseEve
 		// non-uniform drag can pull the grabbed corner through the opposite anchor, cross zero, and flip
 		// that axis. The uniform path can't create a flip (its ratio is a positive magnitude) but this
 		// keeps any existing flip from being clamped away by a later uniform drag.
-		if (PassPtr->bUniformManualScale)
+		if (PassPtr->bEnableUniformManualScale)
 		{
 			// One factor applied to both axes — preserves the (possibly non-uniform, possibly flipped) aspect.
 			// Signed projection of the current grab vector onto the start vector: equals |Current|/|Start|
