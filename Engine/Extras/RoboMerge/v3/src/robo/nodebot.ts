@@ -16,6 +16,7 @@ import { Conflicts, normalizeForFingerprint } from './conflicts';
 import { EdgeBot, EdgeIntegrationDetails, EdgeMergeResults } from './edgebot';
 import { BotEventTriggers } from './events';
 import { GraphBot } from './graphbot';
+import { Session } from './session';
 import { makeClLink, postToRobomergeAlerts, SlackMessages, swarmURLForBranch } from './notifications';
 import { PerforceStatefulBot } from './perforce-stateful-bot';
 import { RoboArgs } from './roboargs';
@@ -1538,7 +1539,16 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const p4 = PerforceContext.getServerContext(this.nodeBotLogger, targetBranch.config.streamServer)
 			// Preserve "not supplied" (undefined) vs "supplied but empty" ([]) so a tag filter can
 			// tell "can't check" (Slack) apart from "web user with no matching tag".
-			const tags = userTags === undefined ? undefined : new Set(userTags)
+			let tags: Set<string> | undefined
+			if (userTags !== undefined) {
+				tags = new Set(userTags)
+				Session.cacheUserTags(who, tags)
+			}
+			else {
+				// Slack call (no tags supplied): fall back to tags cached from a prior web visit.
+				// A miss stays undefined -> the filter reports 'unknown' -> web fallback.
+				tags = Session.getCachedTags(who)
+			}
 			return await filter.isMember(who, approverFilter.parameters, { p4, logger: this.nodeBotLogger, userTags: tags })
 		}
 		catch (err) {

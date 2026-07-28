@@ -854,7 +854,7 @@ class RoboWebApp implements AppInterface {
 		}
 
 		// Status might be null if sendMessage fails, in which case we send only auth data
-		const status: any | null = await this.sendMessage('getBranches', [])
+		const status: any | null = await this.sendMessage('getBranches', [this.getQueryFromSecure()])
 		const onlyAuthData = {
 			branches: [], started: false,
 			user: {

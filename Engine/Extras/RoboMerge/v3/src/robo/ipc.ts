@@ -11,6 +11,7 @@ import { roboAnalytics } from './roboanalytics';
 import { RoboArgs } from './roboargs';
 import { SlackInteractivePayload } from './slack';
 import { dispatchSlackInteractivePayload, SlackDispatchContext } from './slack-actions';
+import { Session } from './session';
 import { Status } from './status';
 import { trackChange } from './trackchange';
 import { BackoutStreamPolicy, performBackout, toClientWarnings, verifyBackout } from './backout';
@@ -58,7 +59,7 @@ export class IPC {
 
 	async handle(msg: Message): Promise<OperationReturnType> {
 		switch (msg.name) {
-			case 'getBranches': return this.getBranches()
+			case 'getBranches': return this.getBranches(msg.args && msg.args[0])
 			case 'getBranch': return this.getBranch(msg.args![0] as string, msg.args![1] as string)
 			case 'sendTestDirectMessage': return this.sendTestDirectMessage(msg.args![0] as string)
 			case 'setVerbose': return this.setVerbose(!!msg.args![0])
@@ -107,7 +108,11 @@ export class IPC {
 		}
 	}
 
-	private async getBranches() {
+	private async getBranches(query?: {[key: string]: string}) {
+		if (query && query.who && query.tags !== undefined) {
+			Session.cacheUserTags(query.who, new Set(query.tags.split(',').filter(Boolean)))
+		}
+
 		const status = new Status(START_TIME, this.robo.VERSION_STRING, this.ipcLogger)
 		for (let graphBot of this.robo.graphBots.values()) {
 			graphBot.applyStatus(status)

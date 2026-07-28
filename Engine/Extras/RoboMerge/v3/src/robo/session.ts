@@ -195,6 +195,23 @@ export class Session {
 		return [...Session.BOT_GROUPS.keys()]
 	}
 
+	// Process-local cache of user -> RoboMerge tags, keyed by lower-cased username. In the bot
+	// process, a web approve call (which carries the user's session tags) populates it, so a
+	// later Slack approve by the same user - which has no session - can reuse them instead of
+	// staying indeterminate. Tags are as fresh as the user's last web visit; the cache is not
+	// shared across a multi-instance bot pool.
+	private static tagsByUser = new Map<string, Set<string>>()
+
+	static cacheUserTags(user: string, tags: Set<string>) {
+		if (user) {
+			Session.tagsByUser.set(user.toLowerCase(), new Set(tags))
+		}
+	}
+
+	static getCachedTags(user: string): Set<string> | undefined {
+		return user ? Session.tagsByUser.get(user.toLowerCase()) : undefined
+	}
+
 	// Short-lived signed envelope for OAuth-handshake state. Uses the same
 	// HMAC primitive as auth cookies but a distinct version tag so a state
 	// cookie can never round-trip through tokenToAuthData and vice versa.
