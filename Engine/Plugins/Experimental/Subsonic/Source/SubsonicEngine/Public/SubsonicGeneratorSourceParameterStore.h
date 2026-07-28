@@ -121,6 +121,10 @@ namespace UE::Subsonic
 		UE_INTERNAL UE_API FInstancedPropertyBag& GetParameters();
 		UE_INTERNAL UE_API static FName GetParametersPropertyName();
 
+		// Returns true when Candidate is a class an object parameter can adopt: the proxy generator
+		// class of a MetaSound-registry object data type, honoring the type's exact-class rule.
+		UE_API static bool IsObjectParameterClassSupported(const UClass* Candidate);
+
 		// Removes the entry stored under SanitizedBagName from both the bag and ParameterInfo.
 		// Returns false if no such entry exists.
 		UE_INTERNAL UE_API bool RemoveParameter(FName SanitizedBagName);

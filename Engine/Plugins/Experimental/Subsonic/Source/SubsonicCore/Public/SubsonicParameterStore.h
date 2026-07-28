@@ -88,7 +88,9 @@ namespace UE::Subsonic
 	private:
 		// Parameters available for modification via Blueprint, Verse, or native code
 		// at runtime.  Also participates in edit-time binding propagation.
-		UPROPERTY(EditAnywhere, Category = "Parameters")
+		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (
+			IsPinTypeAccepted = "/Script/SubsonicEditor.SubsonicParameterBagSchema:IsPinTypeAccepted",
+			PropertyBagSchemaClass = "/Script/SubsonicEditor.SubsonicParameterBagSchema"))
 		FInstancedPropertyBag Parameters;
 
 #if WITH_EDITORONLY_DATA

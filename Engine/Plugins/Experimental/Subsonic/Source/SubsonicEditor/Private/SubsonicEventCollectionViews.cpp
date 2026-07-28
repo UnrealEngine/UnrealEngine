@@ -149,8 +149,19 @@ namespace UE::Subsonic::Editor
 			return FText::GetEmpty();
 		}
 
-		// First effective ancestor store that defines ParameterName, or nullptr. Sources the
-		// descriptor + value when overriding an inherited collection parameter into local storage.
+		TSharedRef<SWidget> MakeInheritedAccessIndicator(ESubsonicMemberAccess Access)
+		{
+			const bool bIsPublic = Access == ESubsonicMemberAccess::Public;
+
+			return SNew(SImage)
+				.DesiredSizeOverride(FVector2D(16.f, 16.f))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Image(FAppStyle::GetBrush(bIsPublic ? TEXT("Kismet.VariableList.ExposeForInstance") : TEXT("Kismet.VariableList.HideForInstance")))
+				.ToolTipText(bIsPublic
+					? LOCTEXT("InheritedParameterIsPublic_Tooltip", "Inherited parameter is public: accessible for mutation at runtime. Override it to change its access.")
+					: LOCTEXT("InheritedParameterIsPrivate_Tooltip", "Inherited parameter is private: bindable at edit-time for default values only. Override it to change its access."));
+		}
+
 		const UE::Subsonic::FSubsonicParameterStore* FindInheritedParameterSource(const UE::Subsonic::Core::FSubsonicEventCollectionDefinition& Definition, FName ParameterName)
 		{
 			for (const UE::Subsonic::Core::FSubsonicEventCollectionDefinition* Ancestor : Definition.GetEffectiveAncestors())
@@ -164,12 +175,6 @@ namespace UE::Subsonic::Editor
 			return nullptr;
 		}
 
-		// Builds an FStructOnScope copy of a parameter store's bag value so an individual inherited
-		// parameter can be bound as a disabled property row. A property bag stores its value as an
-		// FInstancedStruct whose dynamic UPropertyBag layout is NOT exposed through the bag handle's
-		// child handles, so the inherited value is bound via an external structure copy
-		// (IDetailLayoutBuilder::AddStructurePropertyData), which surfaces each parameter as a real
-		// typed property handle. Returns nullptr if the store has no bag value.
 		TSharedPtr<FStructOnScope> MakeParameterStoreStructScope(const UE::Subsonic::FSubsonicParameterStore& Store)
 		{
 			const FConstStructView BagView = Store.GetConstParameters().GetValue();
@@ -184,11 +189,6 @@ namespace UE::Subsonic::Editor
 			return Scope;
 		}
 
-		// Adds the handle-driven property rows for the View's selection (event row or a selected action),
-		// bound to OwningObject -- this collection for a local selection, or the authoring ancestor
-		// collection for an inherited one. Rows are disabled when bEnabled is false, so an inherited
-		// selection renders the same widgets as a local one, just non-interactive. Auto-audition is added
-		// separately (it is no longer a child property of FSubsonicEvent).
 		void AddEventDetailRows(IDetailLayoutBuilder& LayoutBuilder, IDetailCategoryBuilder& CategoryBuilder, UObject& OwningObject, const USubsonicEventTreeDetailsView& View, bool bEnabled)
 		{
 			using namespace UE::Subsonic::Core;
@@ -260,12 +260,6 @@ namespace UE::Subsonic::Editor
 			}
 		}
 
-		// Adds a custom Auto-Audition checkbox for an event selection. Auto-audition lives in the
-		// definition's EventMetadata sidecar (not on FSubsonicEvent), so it is not a handle-driven row.
-		// As a per-collection editor preference the checkbox stays editable for both local and inherited
-		// events; it is disabled only for Private events, which cannot auto-audition (the audition pass
-		// fires Public events only). A Private event still shows the row, unchecked, so the Inspector
-		// consistently surfaces Access, Auto-Audition and Parameters.
 		void AddAutoAuditionRow(IDetailCategoryBuilder& CategoryBuilder, USubsonicEventCollection& Collection, FName EventName, bool bEnabled)
 		{
 			using namespace UE::Subsonic::Core;
@@ -349,8 +343,12 @@ namespace UE::Subsonic::Editor
 				// shared base is only copied once.
 				TMap<const UE::Subsonic::FSubsonicParameterStore*, TSharedPtr<FStructOnScope>> AncestorParameterScopes;
 
-				Collection->GetDefinition().ForEachEffectiveParameter([&LayoutBuilder, &CategoryBuilder, &AncestorParameterScopes, Collection, PropertyUtilities]
-					(const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess /*Access*/, bool bIsInherited, const FEventCollectionAncestorMetadata&)
+				// Row widgets outlive this customization pass, so a deferred handler holds the collection
+				// weakly and revalidates when invoked.
+				const TWeakObjectPtr<USubsonicEventCollection> WeakCollection(Collection);
+
+				Collection->GetDefinition().ForEachEffectiveParameter([&LayoutBuilder, &CategoryBuilder, &AncestorParameterScopes, Collection, WeakCollection, PropertyUtilities]
+					(const FPropertyBagPropertyDesc& Desc, ESubsonicMemberAccess Access, bool bIsInherited, const FEventCollectionAncestorMetadata&)
 				{
 					if (!bIsInherited)
 					{
@@ -405,32 +403,37 @@ namespace UE::Subsonic::Editor
 					]
 					.ValueContent()
 					[
+						ValueWidget
+					]
+					.ExtensionContent()
+					[
 						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.FillWidth(1.0f)
-						.VAlign(VAlign_Center)
-						[
-							ValueWidget
-						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						.VAlign(VAlign_Center)
-						.Padding(4.f, 0.f, 0.f, 0.f)
 						[
 							SNew(SButton)
 							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 							.ToolTipText(FText::Format(LOCTEXT("OverrideParamToolTip_Format", "Override inherited parameter '{0}' to edit it locally"), ParameterText))
 							.ContentPadding(0)
 							.IsFocusable(false)
-							.OnClicked_Lambda([Collection, ParameterName, PropertyUtilities]()
+							.OnClicked_Lambda([WeakCollection, ParameterName, PropertyUtilities]()
 							{
+								USubsonicEventCollection* MutableCollection = WeakCollection.Get();
+								if (!MutableCollection)
+								{
+									return FReply::Handled();
+								}
+
 								{
 									FScopedTransaction Transaction(LOCTEXT("OverrideParamDesc", "Override inherited parameter"));
-									Collection->Modify();
-									FSubsonicEventCollectionDefinition& MutableDefinition = Collection->GetMutableDefinition();
+									MutableCollection->Modify();
+									FSubsonicEventCollectionDefinition& MutableDefinition = MutableCollection->GetMutableDefinition();
 									if (const UE::Subsonic::FSubsonicParameterStore* Source = CollectionViewsPrivate::FindInheritedParameterSource(MutableDefinition, ParameterName))
 									{
 										CollectionUtilities::CopyParameterInto(MutableDefinition.GetMutableParameters(), *Source, ParameterName);
+
+										MutableDefinition.GetMutableParameters().SetMemberAccess(ParameterName, Source->GetMemberAccess(ParameterName));
 									}
 								}
 								PropertyUtilities->ForceRefresh();
@@ -438,9 +441,17 @@ namespace UE::Subsonic::Editor
 							})
 							[
 								SNew(SImage)
+								.DesiredSizeOverride(FVector2D(16.f, 16.f))
 								.Image(FAppStyle::GetBrush(TEXT("DetailsView.OverrideNone")))
 								.ColorAndOpacity(FSlateColor::UseForeground())
 							]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.f, 0.f, 0.f, 0.f)
+						[
+							CollectionViewsPrivate::MakeInheritedAccessIndicator(Access)
 						]
 					];
 				});
