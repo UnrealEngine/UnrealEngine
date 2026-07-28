@@ -1450,10 +1450,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		this.nodeBotLogger.info(`Approve & Submit for CL ${changeCl} to ${targetBranch.name} by ${approver}, submitting through reconsider system`)
 		this.reconsider(approver, changeCl, { additionalFlags: ['approved'], targetBranchName })
 
-		// Post the "approved by" message to the whole blockage thread. Done server-side so
+		// Post the "approved by" message to the all blockage threads. Done server-side so
 		// the web and Slack approve paths both produce the same public notice.
 		if (this.slackMessages) {
-			this.slackMessages.postReply(changeCl, targetBranchName, {
+			this.slackMessages.postReplyToAll(changeCl, targetBranchName, {
 				text: `:white_check_mark: CL ${changeCl} approved by ${approver} and queued for submit to ${targetBranch.name}.`,
 				style: SlackMessageStyles.GOOD,
 				channel: this.branchGraph.config.slackChannel,
@@ -1676,7 +1676,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 					mrkdwn: true
 				}
 
-				this.slackMessages!.postReply(changeCl, targetBranchName, unlockMessage)
+				this.slackMessages!.postReplyToAll(changeCl, targetBranchName, unlockMessage)
 			})
 		}
 

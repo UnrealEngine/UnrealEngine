@@ -242,22 +242,39 @@ export class SlackMessages {
 		}
 	}
 
-	async postReply(cl: number, branchArg: BranchArg, message: SlackMessage): Promise<string | undefined> {
+	async postReply(cl: number, branchArg: BranchArg, message: SlackMessage)> {
 		const findResult = await this.find(cl, branchArg, message.channel)
 
 		if (findResult) {
 			try {
-				return await this.slack.reply(findResult.timestamp, message)
+				await this.slack.reply(findResult.timestamp, message)
 			}
 			catch (err) {
 				console.error('Error updating message in Slack! ' + String(err))
-				return undefined
 			}
 		}
 		else {
 			this.smLogger.error(`Failed to find message record for ${PersistedSlackMessages.generateKey(cl, branchArg, message.channel)}`)
-			return undefined
 		}
+	}
+
+	// Reply under EVERY message posted for this blockage (main channel, additional channel,
+	// and/or the author's DM thread), rather than assuming one specific channel.
+	async postReplyToAll(cl: number, branchArg: BranchArg, message: SlackMessage) {
+		const targets = (await this.persistedMessages.findAll(cl, branchArg))
+			.filter(msg => msg.messageOpts.channel && msg.timestamp)
+
+		if (targets.length === 0) {
+			this.smLogger.warn(`postReplyToAll found no message to reply to for CL ${cl} / ${resolveBranchArg(branchArg)}`)
+			return
+		}
+
+		// The replies are independent, so send them together. Each is caught on its own so a
+		// failure in one channel doesn't drop the others.
+		await Promise.all(targets.map(msg =>
+			this.slack.reply(msg.timestamp, { ...message, channel: msg.messageOpts.channel })
+				.catch(err => this.smLogger.error(`Error posting reply in Slack channel ${msg.messageOpts.channel}: ${err}`))
+		))
 	}
 
 	async postButtonReply(cl: number, branchArg: BranchArg, message: SlackMessage) {
