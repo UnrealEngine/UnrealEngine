@@ -33,11 +33,6 @@ namespace EpicGames.BuildGraph
 		/// Includes the list of dependencies for each node
 		/// </summary>
 		ShowDependencies = 0x2,
-
-		/// <summary>
-		/// Includes the list of notifiers for each node
-		/// </summary>
-		ShowNotifications = 0x4,
 	}
 
 	/// <summary>
@@ -64,11 +59,6 @@ namespace EpicGames.BuildGraph
 		/// Mapping of names to the corresponding node.
 		/// </summary>
 		public Dictionary<string, BgNodeDef> NameToNode { get; set; } = new Dictionary<string, BgNodeDef>(StringComparer.OrdinalIgnoreCase);
-
-		/// <summary>
-		/// Mapping of names to the corresponding report.
-		/// </summary>
-		public Dictionary<string, BgReport> NameToReport { get; private set; } = new Dictionary<string, BgReport>(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Mapping of names to their corresponding node output.
@@ -244,7 +234,7 @@ namespace EpicGames.BuildGraph
 		/// <returns>True if the name exists, false otherwise.</returns>
 		public bool ContainsName(string name)
 		{
-			return NameToNode.ContainsKey(name) || NameToReport.ContainsKey(name) || NameToAggregate.ContainsKey(name);
+			return NameToNode.ContainsKey(name) || NameToAggregate.ContainsKey(name);
 		}
 
 		/// <summary>
@@ -394,15 +384,6 @@ namespace EpicGames.BuildGraph
 			// Remove all the empty agents
 			Agents.RemoveAll(x => x.Nodes.Count == 0);
 
-			// Trim down the list of nodes for each report to the ones that are being built
-			foreach (BgReport report in NameToReport.Values)
-			{
-				report.Nodes.RemoveWhere(x => !retainNodes.Contains(x));
-			}
-
-			// Remove all the empty reports
-			NameToReport = NameToReport.Where(x => x.Value.Nodes.Count > 0).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.InvariantCultureIgnoreCase);
-
 			// Remove all the order dependencies which are no longer part of the graph. Since we don't need to build them, we don't need to wait for them
 			foreach (BgNodeDef node in retainNodes)
 			{
@@ -493,8 +474,6 @@ namespace EpicGames.BuildGraph
 							jsonWriter.WriteValue("RunEarly", node.RunEarly);
 							jsonWriter.WriteValue("AllowRetry", node.AllowRetry);
 							jsonWriter.WriteObjectStart("Notify");
-							jsonWriter.WriteValue("Default", String.Join(";", node.NotifyUsers));
-							jsonWriter.WriteValue("Submitters", String.Join(";", node.NotifySubmitters));
 							jsonWriter.WriteValue("Warnings", node.NotifyOnWarnings);
 							jsonWriter.WriteObjectEnd();
 							jsonWriter.WriteObjectEnd();
@@ -531,31 +510,6 @@ namespace EpicGames.BuildGraph
 						}
 						jsonWriter.WriteValue("AllDependencies", String.Join(";", Agents.SelectMany(x => x.Nodes).Where(x => dependencies.Contains(x)).Select(x => x.Name)));
 						jsonWriter.WriteValue("DirectDependencies", String.Join(";", directDependencies.Select(x => x.Name)));
-						jsonWriter.WriteObjectEnd();
-					}
-				}
-				jsonWriter.WriteArrayEnd();
-
-				// Write all the triggers and reports. 
-				jsonWriter.WriteArrayStart("Reports");
-				foreach (BgReport report in NameToReport.Values)
-				{
-					BgNodeDef[] dependencies = [.. report.Nodes.Where(x => nodesToExecute.Contains(x))];
-					if (dependencies.Length > 0)
-					{
-						// Reduce that list to the smallest subset of direct dependencies
-						HashSet<BgNodeDef> directDependencies = [.. dependencies];
-						foreach (BgNodeDef dependency in dependencies)
-						{
-							directDependencies.ExceptWith(dependency.OrderDependencies);
-						}
-
-						jsonWriter.WriteObjectStart();
-						jsonWriter.WriteValue("Name", report.Name);
-						jsonWriter.WriteValue("AllDependencies", String.Join(";", Agents.SelectMany(x => x.Nodes).Where(x => dependencies.Contains(x)).Select(x => x.Name)));
-						jsonWriter.WriteValue("DirectDependencies", String.Join(";", directDependencies.Select(x => x.Name)));
-						jsonWriter.WriteValue("Notify", String.Join(";", report.NotifyUsers));
-						jsonWriter.WriteValue("IsTrigger", false);
 						jsonWriter.WriteObjectEnd();
 					}
 				}
@@ -874,18 +828,6 @@ namespace EpicGames.BuildGraph
 						foreach (BgNodeDef orderDependency in orderDependencies.Except(inputDependencies).Except(optionalInputDependencies))
 						{
 							logger.LogInformation("                after> {Name}", orderDependency.Name);
-						}
-					}
-					if (printOptions.HasFlag(GraphPrintOptions.ShowNotifications))
-					{
-						string label = node.NotifyOnWarnings ? "warnings" : "errors";
-						foreach (string user in node.NotifyUsers)
-						{
-							logger.LogInformation("                {Name}> {User}", label, user);
-						}
-						foreach (string submitter in node.NotifySubmitters)
-						{
-							logger.LogInformation("                {Name}> submitters to {Submitter}", label, submitter);
 						}
 					}
 				}

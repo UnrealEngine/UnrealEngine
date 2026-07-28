@@ -140,10 +140,8 @@ namespace AutomationTool
 		NodeBody,
 		Aggregate,
 		Artifact,
-		Report,
 		Badge,
 		Label,
-		Notify,
 		Include,
 		Option,
 		EnvVar,
@@ -325,11 +323,9 @@ namespace AutomationTool
 			newSchema.Items.Add(CreateNodeBodyType(taskNameToType));
 			newSchema.Items.Add(CreateAggregateType());
 			newSchema.Items.Add(CreateArtifactType());
-			newSchema.Items.Add(CreateReportType());
 			newSchema.Items.Add(CreateBadgeType());
 			newSchema.Items.Add(CreateLabelType());
 			newSchema.Items.Add(CreateEnumType(GetTypeName(ScriptSchemaStandardType.LabelChange), typeof(BgLabelChange)));
-			newSchema.Items.Add(CreateNotifyType());
 			newSchema.Items.Add(CreateIncludeType());
 			newSchema.Items.Add(CreateOptionType());
 			newSchema.Items.Add(CreateEnvVarType());
@@ -482,10 +478,8 @@ namespace AutomationTool
 			graphChoice.Items.Add(CreateSchemaElement("Agent", ScriptSchemaStandardType.Agent));
 			graphChoice.Items.Add(CreateSchemaElement("Aggregate", ScriptSchemaStandardType.Aggregate));
 			graphChoice.Items.Add(CreateSchemaElement("Artifact", ScriptSchemaStandardType.Artifact));
-			graphChoice.Items.Add(CreateSchemaElement("Report", ScriptSchemaStandardType.Report));
 			graphChoice.Items.Add(CreateSchemaElement("Badge", ScriptSchemaStandardType.Badge));
 			graphChoice.Items.Add(CreateSchemaElement("Label", ScriptSchemaStandardType.Label));
-			graphChoice.Items.Add(CreateSchemaElement("Notify", ScriptSchemaStandardType.Notify));
 			graphChoice.Items.Add(CreateSchemaElement("Annotate", ScriptSchemaStandardType.Annotate));
 			graphChoice.Items.Add(CreateSchemaElement("Trace", ScriptSchemaStandardType.Trace));
 			graphChoice.Items.Add(CreateSchemaElement("Warning", ScriptSchemaStandardType.Warning));
@@ -659,20 +653,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Creates the schema type representing the report type
-		/// </summary>
-		/// <returns>Type definition for a report</returns>
-		static XmlSchemaType CreateReportType()
-		{
-			XmlSchemaComplexType reportType = new XmlSchemaComplexType();
-			reportType.Name = GetTypeName(ScriptSchemaStandardType.Report);
-			reportType.Attributes.Add(CreateSchemaAttribute("Name", ScriptSchemaStandardType.Name, XmlSchemaUse.Required));
-			reportType.Attributes.Add(CreateSchemaAttribute("Requires", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Required));
-			reportType.Attributes.Add(CreateSchemaAttribute("If", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));
-			return reportType;
-		}
-
-		/// <summary>
 		/// Creates the schema type representing the badge type
 		/// </summary>
 		/// <returns>Type definition for a badge</returns>
@@ -707,26 +687,6 @@ namespace AutomationTool
 			labelType.Attributes.Add(CreateSchemaAttribute("Exclude", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Optional));
 			labelType.Attributes.Add(CreateSchemaAttribute("If", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));
 			return labelType;
-		}
-
-		/// <summary>
-		/// Creates the schema type representing a notifier
-		/// </summary>
-		/// <returns>Type definition for a notifier</returns>
-		static XmlSchemaType CreateNotifyType()
-		{
-			XmlSchemaComplexType aggregateType = new XmlSchemaComplexType();
-			aggregateType.Name = GetTypeName(ScriptSchemaStandardType.Notify);
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Targets", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Except", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Nodes", ScriptSchemaStandardType.NameOrTagList, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Reports", ScriptSchemaStandardType.NameList, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Users", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Submitters", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Warnings", ScriptSchemaStandardType.Boolean, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("If", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));
-			aggregateType.Attributes.Add(CreateSchemaAttribute("Absolute", ScriptSchemaStandardType.BalancedString, XmlSchemaUse.Optional));
-			return aggregateType;
 		}
 
 		/// <summary>
@@ -902,9 +862,7 @@ namespace AutomationTool
 			macroChoice.Items.Add(CreateSchemaElement("Agent", ScriptSchemaStandardType.Agent));
 			macroChoice.Items.Add(CreateSchemaElement("Aggregate", ScriptSchemaStandardType.Aggregate));
 			macroChoice.Items.Add(CreateSchemaElement("Artifact", ScriptSchemaStandardType.Artifact));
-			macroChoice.Items.Add(CreateSchemaElement("Report", ScriptSchemaStandardType.Report));
 			macroChoice.Items.Add(CreateSchemaElement("Badge", ScriptSchemaStandardType.Badge));
-			macroChoice.Items.Add(CreateSchemaElement("Notify", ScriptSchemaStandardType.Notify));
 			macroChoice.Items.Add(CreateSchemaElement("Trace", ScriptSchemaStandardType.Trace));
 			macroChoice.Items.Add(CreateSchemaElement("Warning", ScriptSchemaStandardType.Warning));
 			macroChoice.Items.Add(CreateSchemaElement("Error", ScriptSchemaStandardType.Error));

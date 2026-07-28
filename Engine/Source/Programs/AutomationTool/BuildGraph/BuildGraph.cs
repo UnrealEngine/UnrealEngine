@@ -10,7 +10,6 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.BuildGraph;
-using EpicGames.BuildGraph.Expressions;
 using EpicGames.Core;
 using EpicGames.Horde.Utilities;
 using EpicGames.MCP.Automation;
@@ -199,7 +198,6 @@ namespace AutomationTool
 	[ParamHelp("ListOnly", "Shows the contents of the preprocessed graph, but does not execute it", ParamType = typeof(bool), DefaultValue = false)]
 	[ParamHelp("ShowDiagnostics", "When running with -ListOnly, causes diagnostic messages entered when parsing the graph to be shown", ParamType = typeof(bool))]
 	[ParamHelp("ShowDeps", "Show node dependencies in the graph output", ParamType = typeof(bool))]
-	[ParamHelp("ShowNotifications", "Show notifications that will be sent for each node in the output", ParamType = typeof(bool))]
 	[ParamHelp("Trigger=<Name>", "Executes only nodes behind the given trigger")]
 	[ParamHelp("SkipTrigger=<Name>[+<Name>...]", "Skips the given triggers, including all the nodes behind them in the graph", MultiSelectSeparator = "+")]
 	[ParamHelp("SkipTriggers", "Skips all triggers", ParamType = typeof(bool))]
@@ -242,7 +240,6 @@ namespace AutomationTool
 			bool publicTasksOnly = ParseParam("PublicTasksOnly");
 			bool skipValidation = ParseParam("SkipValidation");
 			bool ignoreOptionalNodeFailures = ParseParam("IgnoreOptionalNodeFailures");
-			string? reportName = ParseParamValue("ReportName", null);
 			string? branchOverride = ParseParamValue("Branch", null);
 
 			GraphPrintOptions printOptions = GraphPrintOptions.ShowCommandLineOptions;
@@ -250,11 +247,6 @@ namespace AutomationTool
 			{
 				printOptions |= GraphPrintOptions.ShowDependencies;
 			}
-			if (ParseParam("ShowNotifications"))
-			{
-				printOptions |= GraphPrintOptions.ShowNotifications;
-			}
-
 			if (schemaFileName == null && ParseParam("Schema"))
 			{
 				schemaFileName = FileReference.Combine(Unreal.EngineDirectory, "Build", "Graph", "Schema.xsd").FullName;
@@ -612,14 +604,6 @@ namespace AutomationTool
 
 			// Cull the graph to include only those nodes
 			graph.Select(targetNodes);
-
-			// If a report for the whole build was requested, insert it into the graph
-			if (reportName != null)
-			{
-				BgReport newReport = new BgReport(reportName);
-				newReport.Nodes.UnionWith(graph.Agents.SelectMany(x => x.Nodes));
-				graph.NameToReport.Add(reportName, newReport);
-			}
 
 			// Export the graph for Horde
 			if (hordeExportFileName != null)

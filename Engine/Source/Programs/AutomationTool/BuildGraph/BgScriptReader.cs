@@ -514,17 +514,11 @@ namespace AutomationTool
 					case "Artifact":
 						await ReadArtifactAsync(childElement);
 						break;
-					case "Report":
-						await ReadReportAsync(childElement);
-						break;
 					case "Badge":
 						await ReadBadgeAsync(childElement);
 						break;
 					case "Label":
 						await ReadLabelAsync(childElement);
-						break;
-					case "Notify":
-						await ReadNotifierAsync(childElement);
 						break;
 					case "Trace":
 						await ReadDiagnosticAsync(childElement, LogLevel.Information);
@@ -1353,27 +1347,6 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Reads the definition for a report
-		/// </summary>
-		/// <param name="element">Xml element to read the definition from</param>
-		async Task ReadReportAsync(BgScriptElement element)
-		{
-			string? name;
-			if (await EvaluateConditionAsync(element) && TryReadObjectName(element, out name) && CheckNameIsUnique(element, name))
-			{
-				string[] requiredNames = ReadListAttribute(element, "Requires");
-
-				BgReport newReport = new BgReport(name);
-				foreach (BgNodeDef referencedNode in ResolveReferences(element, requiredNames))
-				{
-					newReport.Nodes.Add(referencedNode);
-					newReport.Nodes.UnionWith(referencedNode.OrderDependencies);
-				}
-				_graph.NameToReport.Add(name, newReport);
-			}
-		}
-
-		/// <summary>
 		/// Reads the definition for a badge
 		/// </summary>
 		/// <param name="element">Xml element to read the definition from</param>
@@ -1888,99 +1861,6 @@ namespace AutomationTool
 
 			BgArtifactDef artifact = new BgArtifactDef(artifactName, type, description, null, _enclosingNode!.Name, null, Array.Empty<string>(), metadataList.ToArray());
 			_graph.Artifacts.Add(artifact);
-		}
-
-		/// <summary>
-		/// Reads the definition for an email notifier
-		/// </summary>
-		/// <param name="element">Xml element to read the definition from</param>
-		async Task ReadNotifierAsync(BgScriptElement element)
-		{
-			if (await EvaluateConditionAsync(element))
-			{
-				string[] targetNames = ReadListAttribute(element, "Targets");
-				string[] exceptNames = ReadListAttribute(element, "Except");
-				string[] individualNodeNames = ReadListAttribute(element, "Nodes");
-				string[] reportNames = ReadListAttribute(element, "Reports");
-				string[] users = ReadListAttribute(element, "Users");
-				string[] submitters = ReadListAttribute(element, "Submitters");
-				bool? warnings = element.HasAttribute("Warnings") ? (bool?)ReadBooleanAttribute(element, "Warnings", true) : null;
-				bool absolute = element.HasAttribute("Absolute") && ReadBooleanAttribute(element, "Absolute", true);
-
-				// Find the list of targets which are included, and recurse through all their dependencies
-				HashSet<BgNodeDef> nodes = new HashSet<BgNodeDef>();
-				if (targetNames != null)
-				{
-					HashSet<BgNodeDef> targetNodes = ResolveReferences(element, targetNames);
-					foreach (BgNodeDef node in targetNodes)
-					{
-						nodes.Add(node);
-						nodes.UnionWith(node.InputDependencies);
-					}
-				}
-
-				// Add all the individually referenced nodes
-				if (individualNodeNames != null)
-				{
-					HashSet<BgNodeDef> individualNodes = ResolveReferences(element, individualNodeNames);
-					nodes.UnionWith(individualNodes);
-				}
-
-				// Exclude all the exceptions
-				if (exceptNames != null)
-				{
-					HashSet<BgNodeDef> exceptNodes = ResolveReferences(element, exceptNames);
-					nodes.ExceptWith(exceptNodes);
-				}
-
-				// Update all the referenced nodes with the settings
-				foreach (BgNodeDef node in nodes)
-				{
-					if (users != null)
-					{
-						if (absolute)
-						{
-							node.NotifyUsers = new HashSet<string>(users);
-						}
-						else
-						{
-							node.NotifyUsers.UnionWith(users);
-						}
-					}
-					if (submitters != null)
-					{
-						if (absolute)
-						{
-							node.NotifySubmitters = new HashSet<string>(submitters);
-						}
-						else
-						{
-							node.NotifySubmitters.UnionWith(submitters);
-						}
-					}
-					if (warnings.HasValue)
-					{
-						node.NotifyOnWarnings = warnings.Value;
-					}
-				}
-
-				// Add the users to the list of reports
-				if (reportNames != null && users != null)
-				{
-					foreach (string reportName in reportNames)
-					{
-						BgReport? report;
-						if (_graph.NameToReport.TryGetValue(reportName, out report))
-						{
-							report.NotifyUsers.UnionWith(users);
-						}
-						else
-						{
-							LogError(element, "Report '{ReportName}' has not been defined", reportName);
-						}
-					}
-				}
-			}
 		}
 
 		/// <summary>

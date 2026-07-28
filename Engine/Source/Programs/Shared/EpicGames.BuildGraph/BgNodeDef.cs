@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using EpicGames.BuildGraph.Expressions;
 using EpicGames.Core;
 
 namespace EpicGames.BuildGraph
@@ -47,7 +46,6 @@ namespace EpicGames.BuildGraph
 	/// <summary>
 	/// Describes a dependency on a node output
 	/// </summary>
-	[BgObject(typeof(BgNodeOutputExprDefSerializer))]
 	public class BgNodeOutputExprDef
 	{
 		/// <summary>
@@ -85,15 +83,6 @@ namespace EpicGames.BuildGraph
 			{
 				return [ProducingNode.Outputs[OutputIndex]];
 			}
-		}
-	}
-
-	class BgNodeOutputExprDefSerializer : BgObjectSerializer<BgNodeOutputExprDef>
-	{
-		/// <inheritdoc/>
-		public override BgNodeOutputExprDef Deserialize(BgObjectDef<BgNodeOutputExprDef> obj)
-		{
-			return new BgNodeOutputExprDef(obj.Get(x => x.ProducingNode, null!), obj.Get(x => x.OutputIndex, -1));
 		}
 	}
 
@@ -146,16 +135,6 @@ namespace EpicGames.BuildGraph
 		/// Tokens which must be acquired for this node to run
 		/// </summary>
 		public List<FileReference> RequiredTokens { get; } = [];
-
-		/// <summary>
-		/// List of email addresses to notify if this node fails.
-		/// </summary>
-		public HashSet<string> NotifyUsers { get; set; } = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
-
-		/// <summary>
-		/// If set, anyone that has submitted to one of the given paths will be notified on failure of this node
-		/// </summary>
-		public HashSet<string> NotifySubmitters { get; set; } = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
 
 		/// <summary>
 		/// Whether to start this node as soon as its dependencies are satisfied, rather than waiting for all of its agent's dependencies to be met.
@@ -292,7 +271,6 @@ namespace EpicGames.BuildGraph
 	/// deserializer or the direct builder API. Call <see cref="ResolveDependencies"/> to flatten its
 	/// inputs and dependency lists once its producing nodes are resolved.
 	/// </summary>
-	[BgObject(typeof(BgNodeExpressionDefSerializer))]
 	public class BgNodeExpressionDef : BgNodeDef
 	{
 		/// <summary>
@@ -385,19 +363,8 @@ namespace EpicGames.BuildGraph
 
 		static string[] GetOutputNames(string name, int numOutputs)
 		{
-			return [.. Enumerable.Range(0, numOutputs).Select(x => BgNode.GetDefaultTagName(name, x))];
+			return [.. Enumerable.Range(0, numOutputs).Select(x => $"#{name}${x}")];
 		}
 	}
 
-	class BgNodeExpressionDefSerializer : BgObjectSerializer<BgNodeExpressionDef>
-	{
-		/// <inheritdoc/>
-		public override BgNodeExpressionDef Deserialize(BgObjectDef<BgNodeExpressionDef> obj)
-		{
-			BgNodeExpressionDef node = new(obj.Get(x => x.Agent, null!), obj.Get(x => x.Name, ""), obj.Get(x => x.Thunk!, null!), obj.Get(x => x.OutputCount, 0));
-			obj.CopyTo(node);
-			node.ResolveDependencies();
-			return node;
-		}
-	}
 }

@@ -88,14 +88,6 @@ namespace AutomationTool
 					writer.WriteEndElement();
 				}
 
-				foreach (BgReport report in graph.NameToReport.Values)
-				{
-					writer.WriteStartElement("Report");
-					writer.WriteAttributeString("Name", report.Name);
-					writer.WriteAttributeString("Requires", String.Join(";", report.Nodes.Select(x => x.Name)));
-					writer.WriteEndElement();
-				}
-
 				foreach (BgBadgeDef badge in graph.Badges)
 				{
 					writer.WriteStartElement("Badge");
