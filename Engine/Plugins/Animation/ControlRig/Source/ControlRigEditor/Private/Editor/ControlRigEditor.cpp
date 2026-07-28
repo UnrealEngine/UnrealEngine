@@ -61,6 +61,7 @@
 #include "Units/Execution/RigUnit_Collection.h"
 #include "Units/Highlevel/Hierarchy/RigUnit_TransformConstraint.h"
 #include "Units/Hierarchy/RigUnit_GetControlTransform.h"
+#include "Units/Hierarchy/RigUnit_GetCurveValue.h"
 #include "Units/Hierarchy/RigUnit_SetCurveValue.h"
 #include "Units/Hierarchy/RigUnit_AddBoneTransform.h"
 #include "Units/Hierarchy/RigUnit_Component.h"
@@ -5644,6 +5645,13 @@ void FControlRigBaseEditor::CreateRigHierarchyToGraphDragAndDropMenu() const
 								SetterLabel = LOCTEXT("SetConnector","Set Connector");
 								SetterTooltip = LOCTEXT("SetConnector_ToolTip", "Setter For Connector");
 							}
+							else if ((DraggedTypes & (uint8)ERigElementType::Curve) != 0)
+							{
+								GetterLabel = LOCTEXT("GetCurve","Get Curve");
+								GetterTooltip = LOCTEXT("GetCurve_ToolTip", "Getter For Curve");
+								SetterLabel = LOCTEXT("SetCurve","Set Curve");
+								SetterTooltip = LOCTEXT("SetCurve_ToolTip", "Setter For Curve");
+							}
 						}
 
 						FToolMenuEntry GetElementsEntry = FToolMenuEntry::InitMenuEntry(
@@ -5899,8 +5907,31 @@ void FControlRigBaseEditor::OnGraphNodeDropToPerformImpl(TSharedPtr<FDragDropOpe
 
 		if (RigHierarchyOp->GetElements().Num() > 0 && GetFocusedGraphEd().IsValid())
 		{
+			// Ctrl skips the menu and drops getters, Alt drops setters. Holding neither shows the menu.
+			const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+			const bool bMakeGetter = ModifierKeys.IsControlDown();
+			const bool bMakeSetter = ModifierKeys.IsAltDown();
+
+			if (bMakeGetter || bMakeSetter)
+			{
+				TArray<FRigElementKey> DraggedElements;
+				for (const FRigHierarchyKey& DraggedHierarchyKey : RigHierarchyOp->GetElements())
+				{
+					if (DraggedHierarchyKey.IsElement())
+					{
+						DraggedElements.Add(DraggedHierarchyKey.GetElement());
+					}
+				}
+
+				if (DraggedElements.Num() > 0)
+				{
+					HandleMakeElementGetterSetter(ERigElementGetterSetterType_Transform, bMakeGetter, DraggedElements, InGraph, FDeprecateSlateVector2D(InNodePosition));
+					return;
+				}
+			}
+
 			const FName MenuName = RigHierarchyToGraphDragAndDropMenuName;
-			
+
 			UControlRigContextMenuContext* MenuContext = NewObject<UControlRigContextMenuContext>();
 			FControlRigMenuSpecificContext MenuSpecificContext;
 			MenuSpecificContext.RigHierarchyToGraphDragAndDropContext =
@@ -5983,7 +6014,16 @@ void FControlRigBaseEditor::HandleMakeElementGetterSetter(ERigElementGetterSette
 		FName ChannelValue = Key.Name;
 		TArray<FName> NamePins;
 		TArray<FName> ChannelPins;
-		TMap<FName, int32> PinsToResolve; 
+		TMap<FName, int32> PinsToResolve;
+
+		if (Key.Type == ERigElementType::Curve)
+		{
+			ItemPins.Reset();
+			NamePins.Add(TEXT("Curve"));
+			StructTemplate = bIsGetter ?
+				FRigUnit_GetCurveValue::StaticStruct() :
+				FRigUnit_SetCurveValue::StaticStruct();
+		}
 
 		if(FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(KeyIncludingNameSpace))
 		{
