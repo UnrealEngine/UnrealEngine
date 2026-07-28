@@ -13,6 +13,7 @@
 #include "Misc/TVariant.h"
 #include "Templates/IsConstructible.h"
 #include "Templates/RemoveReference.h"
+#include "Templates/UniquePtr.h"
 
 DEFINE_LOG_CATEGORY(LogVersePathTable);
 
@@ -975,7 +976,7 @@ public:
 			if (const FPathRecord* Record = GetRecord(Handle))
 			{
 				const int32 Length = Record->Length;
-				TArray<UTF8CHAR>& Data = Result.GetCharArray();
+				auto& Data = Result.GetCharArray();
 				Data.SetNumUninitialized(Length + 1); // +1 for null terminator
 				TExternalStringBuilder<UTF8CHAR> Builder(Data.GetData(), Length);
 				ToStringInternal(*Record, Builder);
