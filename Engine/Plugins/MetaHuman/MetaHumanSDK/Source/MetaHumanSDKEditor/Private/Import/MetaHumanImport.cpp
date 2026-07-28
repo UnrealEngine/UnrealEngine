@@ -204,10 +204,11 @@ public:
 		case FFileSource::ECopyResult::Success:
 			return true;
 		case FFileSource::ECopyResult::MissingSource:
-			if (!bIsOptional)
+			if (bIsOptional)
 			{
-				AddMessage(ELogVerbosity::Type::Warning, FText::Format(LOCTEXT("FileCopyNotFoundWarning", "Failed to find expected file {0}."), FText::FromString(SourceFilePath)));
+				return true;
 			}
+			AddMessage(ELogVerbosity::Type::Error, FText::Format(LOCTEXT("FileCopyNotFoundError", "Failed to find expected file {0}."), FText::FromString(SourceFilePath)));
 			return false;
 		case FFileSource::ECopyResult::Failure:
 			AddMessage(ELogVerbosity::Type::Error, FText::Format(LOCTEXT("FileCopyFailureError", "Failed to copy file {0} to {1}."), FText::FromString(SourceFilePath), FText::FromString(DestinationFilePath)));
@@ -217,7 +218,7 @@ public:
 	}
 
 
-	void CopyFiles(const FAssetOperations& AssetOperations, TArray<FString> DestinationAssetRoots, const FText& ProgressBarMessage) const
+	bool CopyFiles(const FAssetOperations& AssetOperations, TArray<FString> DestinationAssetRoots, const FText& ProgressBarMessage) const
 	{
 		// Detach all components and reattach them at the end of the operation to avoid constantly reprocessing while loading
 		// many files
@@ -255,6 +256,15 @@ public:
 			WorkRequired += 1;
 		}
 
+		ON_SCOPE_EXIT
+		{
+			if (Redirects.Num())
+			{
+				// Remove Redirects
+				FCoreRedirects::RemoveRedirectList(Redirects, TEXT("MetaHumanImportTool"));
+			}
+		};
+
 		FScopedSlowTask ImportProgress(WorkRequired, ProgressBarMessage, true);
 		ImportProgress.MakeDialog();
 
@@ -274,7 +284,10 @@ public:
 			for (const FAssetOperationPath& AssetToAdd : AssetOperations.Add)
 			{
 				AssetLoadProgress.EnterProgressFrame();
-				CopySingleFile(AssetToAdd.SourceFile, AssetToAdd.DestinationFile);
+				if (!CopySingleFile(AssetToAdd.SourceFile, AssetToAdd.DestinationFile))
+				{
+					return false;
+				}
 				PackagesToReload.Add(FindPackage(nullptr, *AssetToAdd.DestinationPackage));
 			}
 
@@ -298,6 +311,11 @@ public:
 							FlushAsyncLoading();
 							ItemObject->GetPackage()->FullyLoad();
 						}
+						if (!ItemObject->GetPackage()->IsFullyLoaded())
+						{
+							AddMessage(ELogVerbosity::Error, FText::Format(LOCTEXT("ExistingAssetPartiallyLoadedError", "The MetaHuman import was stopped because the existing asset {0} could not be fully loaded. Please restart the editor before reattempting the import."), FText::FromString(AssetToUpdate.DestinationPackage)));
+							return false;
+						}
 
 						// We are about to replace this object, so ignore any pending changes
 						ItemObject->GetPackage()->ClearDirtyFlag();
@@ -310,7 +328,10 @@ public:
 						}
 					}
 				}
-				CopySingleFile(AssetToUpdate.SourceFile, AssetToUpdate.DestinationFile);
+				if (!CopySingleFile(AssetToUpdate.SourceFile, AssetToUpdate.DestinationFile))
+				{
+					return false;
+				}
 				PackagesToReload.Add(FindPackage(nullptr, *AssetToUpdate.DestinationPackage));
 			}
 		}
@@ -354,15 +375,20 @@ public:
 
 				if (UPackage* Package = UPackageTools::LoadPackage(AssetToUpdate.DestinationFile))
 				{
+					if (!Package->IsFullyLoaded())
+					{
+						AddMessage(ELogVerbosity::Error, FText::Format(LOCTEXT("AssetPartiallyLoadedOnSaveError", "The MetaHuman import was stopped before saving {0} because the asset could not be fully loaded. Please restart the editor before reattempting the import."), FText::FromString(AssetToUpdate.DestinationPackage)));
+						return false;
+					}
+
 					FSavePackageArgs SaveArgs;
 					SaveArgs.TopLevelFlags = RF_Standalone;
 					UPackage::Save(Package, nullptr, *AssetToUpdate.DestinationFile, SaveArgs);
 				}
 			}
-
-			// Remove Redirects
-			FCoreRedirects::RemoveRedirectList(Redirects, TEXT("MetaHumanImportTool"));
 		}
+
+		return true;
 	}
 
 	bool AddSourceFileEntry(const FString& Path, const FMetaHumanAssetVersion& Version,  TMap<FString, FMetaHumanAssetVersion>& VersionInfo) const
@@ -496,9 +522,7 @@ public:
 
 		TArray<FString> AssetDestinationPaths;
 		AssetDestinationPaths.Add(ImportDescription.TargetRootAssetPath);
-		Context.CopyFiles(AssetOperations, AssetDestinationPaths, LOCTEXT("AssetGroupImportProgressMessage", "Importing MetaHuman Assets ..."));
-
-		return true;
+		return Context.CopyFiles(AssetOperations, AssetDestinationPaths, LOCTEXT("AssetGroupImportProgressMessage", "Importing MetaHuman Assets ..."));
 	}
 
 private:
@@ -811,18 +835,30 @@ public:
 		TArray<FString> AssetDestinationPaths;
 		AssetDestinationPaths.Add(ImportPaths.DestinationCommonAssetPath);
 		AssetDestinationPaths.Add(ImportPaths.DestinationCharacterAssetPath);
-		Context.CopyFiles(AssetOperations, AssetDestinationPaths, ProgressBarMessage);
+		if (!Context.CopyFiles(AssetOperations, AssetDestinationPaths, ProgressBarMessage))
+		{
+			return {};
+		}
 
 		// Copy in text version files
 		const FString VersionFile = TEXT("VersionInfo.txt");
 		constexpr bool bIsOptional = true;
-		CopySingleFile(ImportDescription.CharacterName / VersionFile, ImportPaths.DestinationCharacterFilePath / VersionFile, bIsOptional);
-		CopySingleFile(TEXT("Common") / VersionFile, ImportPaths.DestinationCommonFilePath / VersionFile, bIsOptional);
+		if (!CopySingleFile(ImportDescription.CharacterName / VersionFile, ImportPaths.DestinationCharacterFilePath / VersionFile, bIsOptional))
+		{
+			return {};
+		}
+		if (!CopySingleFile(TEXT("Common") / VersionFile, ImportPaths.DestinationCommonFilePath / VersionFile, bIsOptional))
+		{
+			return {};
+		}
 
 		// Copy in the DNA source file if present
 		const FString DnaFile = ImportDescription.CharacterName + TEXT(".dna");
 		const FString SourceAssetsFolder = TEXT("SourceAssets");
-		CopySingleFile(ImportDescription.CharacterName / SourceAssetsFolder / DnaFile, ImportPaths.DestinationCharacterFilePath / SourceAssetsFolder / DnaFile, bIsOptional);
+		if (!CopySingleFile(ImportDescription.CharacterName / SourceAssetsFolder / DnaFile, ImportPaths.DestinationCharacterFilePath / SourceAssetsFolder / DnaFile, bIsOptional))
+		{
+			return {};
+		}
 
 		if (SourceMetaHuman.IsUEFN())
 		{
