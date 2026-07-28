@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/ContactModification.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/CCDModification.h"
 #include "ChaosSolversModule.h"
 #include "HeadlessChaosTestUtility.h"

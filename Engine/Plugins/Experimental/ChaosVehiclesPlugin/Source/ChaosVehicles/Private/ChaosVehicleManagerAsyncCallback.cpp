@@ -5,6 +5,7 @@
 #include "PBDRigidsSolver.h"
 #include "TransmissionSystem.h"
 #include "Chaos/ParticleHandleFwd.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 
 extern FVehicleDebugParams GVehicleDebugParams;

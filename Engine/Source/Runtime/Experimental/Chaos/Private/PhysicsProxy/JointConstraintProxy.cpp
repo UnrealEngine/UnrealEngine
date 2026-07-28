@@ -4,6 +4,7 @@
 
 #include "ChaosStats.h"
 #include "Chaos/Collision/SpatialAccelerationBroadPhase.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Collision/CollisionConstraintFlags.h"
 #include "Chaos/ErrorReporter.h"
 #include "Chaos/ParticleHandle.h"

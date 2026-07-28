@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/ParticleHandle.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 
 #include "Chaos/ImplicitObjectTransformed.h"
 #include "Chaos/ImplicitObjectScaled.h"

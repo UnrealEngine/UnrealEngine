@@ -2,6 +2,7 @@
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidGeometryCollectionAsync.h"
 #include "Chaos/ChaosScene.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
 

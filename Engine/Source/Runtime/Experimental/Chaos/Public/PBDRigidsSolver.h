@@ -6,7 +6,10 @@
 #include "Chaos/Framework/PhysicsProxy.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Chaos/PBDRigidParticles.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
 #include "Chaos/PBDRigidsEvolutionGBF.h"
+#endif
+#include "Chaos/PBDRigidsSOAs.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/PBDRigidDynamicSpringConstraints.h"
 #include "Chaos/PBDPositionConstraints.h"
@@ -61,6 +64,7 @@ namespace Chaos::Private
 namespace Chaos
 {
 	class FCharacterGroundConstraint;
+	class FCharacterGroundConstraintContainer;
 	class FCharacterGroundConstraintProxy;
 	class FClusterUnionPhysicsProxy;
 
@@ -189,22 +193,18 @@ namespace Chaos
 #endif
 
 		/**/
-		void SetPositionIterations(const int32 InNumIterations) { GetEvolution()->SetNumPositionIterations(InNumIterations); }
-		void SetVelocityIterations(const int32 InNumIterations) { GetEvolution()->SetNumVelocityIterations(InNumIterations); }
-		void SetProjectionIterations(const int32 InNumIterations) { GetEvolution()->SetNumProjectionIterations(InNumIterations); }
-		void SetCollisionCullDistance(const FReal InCullDistance) { GetEvolution()->GetCollisionConstraints().SetCullDistance(InCullDistance); }
+		CHAOS_API void SetPositionIterations(const int32 InNumIterations);
+		CHAOS_API void SetVelocityIterations(const int32 InNumIterations);
+		CHAOS_API void SetProjectionIterations(const int32 InNumIterations);
+		CHAOS_API void SetCollisionCullDistance(const FReal InCullDistance);
 		void SetVelocityBoundsExpansion(const FReal BoundsVelocityMultiplier, const FReal MaxBoundsVelocityExpansion);
 		void SetVelocityBoundsExpansionMACD(const FReal BoundsVelocityMultiplier, const FReal MaxBoundsVelocityExpansion);
-		void SetCollisionMaxPushOutVelocity(const FReal InMaxPushOutVelocity) { GetEvolution()->GetCollisionConstraints().SetMaxPushOutVelocity(InMaxPushOutVelocity); }
-		void SetCollisionDepenetrationVelocity(const FRealSingle InVelocity) { GetEvolution()->GetCollisionConstraints().SetDepenetrationVelocity(InVelocity); }
+		CHAOS_API void SetCollisionMaxPushOutVelocity(const FReal InMaxPushOutVelocity);
+		CHAOS_API void SetCollisionDepenetrationVelocity(const FRealSingle InVelocity);
 
 		/**/
 		void SetGenerateCollisionData(bool bDoGenerate) { GetEventFilters()->SetGenerateCollisionEvents(bDoGenerate); }
-		void SetGenerateBreakingData(bool bDoGenerate)
-		{
-			GetEventFilters()->SetGenerateBreakingEvents(bDoGenerate);
-			GetEvolution()->GetRigidClustering().SetGenerateClusterBreaking(bDoGenerate);
-		}
+		CHAOS_API void SetGenerateBreakingData(bool bDoGenerate);
 		void SetGenerateTrailingData(bool bDoGenerate) { GetEventFilters()->SetGenerateTrailingEvents(bDoGenerate); }
 		void SetGenerateRemovalData(bool bDoGenerate) { GetEventFilters()->SetGenerateRemovalEvents(bDoGenerate); }
 		void SetCollisionFilterSettings(const FSolverCollisionFilterSettings& InCollisionFilterSettings) { GetEventFilters()->GetCollisionFilter()->UpdateFilterSettings(InCollisionFilterSettings); }
@@ -227,20 +227,20 @@ namespace Chaos
 		CHAOS_API void SetIsDeterministic(const bool bInIsDeterministic);
 
 		UE_DEPRECATED(5.5, "No longer used, see combined constraint in FPBDRigidsSolver::GetJointCombinedConstraints")
-		FPBDJointConstraints& GetJointConstraints() { return MEvolution->GetJointCombinedConstraints().LinearConstraints; }
+		CHAOS_API FPBDJointConstraints& GetJointConstraints();
 		UE_DEPRECATED(5.5, "No longer used, see combined constraint in FPBDRigidsSolver::GetJointCombinedConstraints")
-		const FPBDJointConstraints& GetJointConstraints() const { return MEvolution->GetJointCombinedConstraints().LinearConstraints; }
+		CHAOS_API const FPBDJointConstraints& GetJointConstraints() const;
 
 		/**/
-		FJointConstraints& GetJointCombinedConstraints() { return MEvolution->GetJointCombinedConstraints(); }
-		const FJointConstraints& GetJointCombinedConstraints() const { return MEvolution->GetJointCombinedConstraints(); }
+		CHAOS_API FJointConstraints& GetJointCombinedConstraints();
+		CHAOS_API const FJointConstraints& GetJointCombinedConstraints() const;
 
-		FPBDSuspensionConstraints& GetSuspensionConstraints() { return MEvolution->GetSuspensionConstraints(); }
-		const FPBDSuspensionConstraints& GetSuspensionConstraints() const { return MEvolution->GetSuspensionConstraints(); }
+		CHAOS_API FPBDSuspensionConstraints& GetSuspensionConstraints();
+		CHAOS_API const FPBDSuspensionConstraints& GetSuspensionConstraints() const;
 		CHAOS_API void SetSuspensionTarget(Chaos::FSuspensionConstraint* GTConstraint, const FVector& TargetPos, const FVector& Normal, bool Enabled, const IPhysicsProxyBase* GroundProxy = nullptr);
 
-		FCharacterGroundConstraintContainer& GetCharacterGroundConstraints() { return MEvolution->GetCharacterGroundConstraints(); }
-		const FCharacterGroundConstraintContainer& GetCharacterGroundConstraints() const { return MEvolution->GetCharacterGroundConstraints(); }
+		CHAOS_API FCharacterGroundConstraintContainer& GetCharacterGroundConstraints();
+		CHAOS_API const FCharacterGroundConstraintContainer& GetCharacterGroundConstraints() const;
 
 		CHAOS_API void EnableRewindCapture(int32 NumFrames, bool InUseCollisionResimCache, TUniquePtr<IRewindCallback>&& RewindCallback);
 		CHAOS_API void EnableRewindCapture(int32 NumFrames, bool InUseCollisionResimCache);
@@ -316,28 +316,14 @@ namespace Chaos
 		const FPerSolverFieldSystem& GetPerSolverField() const { return *PerSolverField; }
 
 		CHAOS_API void UpdateExternalAccelerationStructure_External(ISpatialAccelerationCollection<FAccelerationStructureHandle,FReal,3>*& ExternalStructure);
-		const ISpatialAccelerationCollection<FAccelerationStructureHandle, FReal, 3>* GetInternalAccelerationStructure_Internal() const
-		{
-			return MEvolution->GetSpatialAcceleration();
-		}
+		CHAOS_API const ISpatialAccelerationCollection<FAccelerationStructureHandle, FReal, 3>* GetInternalAccelerationStructure_Internal() const;
 
 		/** Apply a solver configuration to this solver, set externally by the owner of a solver (see UPhysicsSettings for world solver settings) */
 		CHAOS_API void ApplyConfig(const FChaosSolverConfiguration& InConfig);
 
-		virtual void KillSafeAsyncTasks() override
-		{
-			GetEvolution()->KillSafeAsyncTasks();
-		}
+		CHAOS_API virtual void KillSafeAsyncTasks() override;
 
-		virtual bool AreAnyTasksPending() const override
-		{
-			if (IsPendingTasksComplete() == false || GetEvolution()->AreAnyTasksPending())
-			{
-				return true;
-			}
-
-			return false;
-		}
+		CHAOS_API virtual bool AreAnyTasksPending() const override;
 
 		CHAOS_API void BeginDestroy();
 
@@ -491,7 +477,7 @@ namespace Chaos
 		CHAOS_API virtual void ConditionalApplyRewind_Internal() override;
 
 		/** Check if we are resimming or not */
-		virtual bool IsResimming() const {return GetEvolution()->IsResimming();}
+		CHAOS_API virtual bool IsResimming() const;
 
 		/** Sets if we are resimming or not */
 		void SetIsResimming(bool bIsResimming);

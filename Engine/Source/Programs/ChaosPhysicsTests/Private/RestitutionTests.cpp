@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CoreMinimal.h"
 #include "Chaos/Box.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Collision/PBDCollisionConstraint.h"
 #include "Chaos/ContactModification.h"
 #include "Chaos/MassProperties.h"

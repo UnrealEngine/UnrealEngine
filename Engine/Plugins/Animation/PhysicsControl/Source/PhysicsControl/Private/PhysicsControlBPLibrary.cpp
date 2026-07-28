@@ -12,6 +12,7 @@
 #include "PhysicsEngine/BodyInstance.h"
 
 #include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Collision/CollisionConstraintFlags.h"
 #include "Chaos/Collision/SpatialAccelerationBroadPhase.h"
 #include "PBDRigidsSolver.h"

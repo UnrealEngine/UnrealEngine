@@ -14,6 +14,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "SimModule/ModuleFactoryRegister.h"
 #include "Chaos/ClusterUnionManager.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Net/Core/NetBitArray.h"
 #include "Net/Iris/ReplicationSystem/StructNetTokenDataStoreHelper.h"
 

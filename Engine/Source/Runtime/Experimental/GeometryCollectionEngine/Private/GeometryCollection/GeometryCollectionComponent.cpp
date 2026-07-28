@@ -8,6 +8,7 @@
 #include "AI/NavigationSystemHelpers.h"
 #include "Async/ParallelFor.h"
 #include "Chaos/ChaosPhysicalMaterial.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ChaosScene.h"
 #include "Chaos/PhysicsObjectCollisionInterface.h"
 #include "ChaosSolversModule.h"

@@ -29,7 +29,9 @@
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Hash/CityHash.h"
 #include "VT/RuntimeVirtualTexture.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
 #include "Field/FieldSystemTypes.h"
+#endif
 #include "Containers/Map.h"
 #include "Shader/ShaderTypes.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"

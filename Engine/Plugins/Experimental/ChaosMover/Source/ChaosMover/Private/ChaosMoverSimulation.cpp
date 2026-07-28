@@ -3,6 +3,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 
 #include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Character/CharacterGroundConstraint.h"
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/ContactModification.h"

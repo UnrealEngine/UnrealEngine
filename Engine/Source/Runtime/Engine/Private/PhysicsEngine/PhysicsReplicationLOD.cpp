@@ -4,6 +4,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PBDRigidsSolver.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include <Components/PrimitiveComponent.h>
 #include "Chaos/ParticleDirtyFlags.h"
 #include "Chaos/DebugDrawQueue.h"

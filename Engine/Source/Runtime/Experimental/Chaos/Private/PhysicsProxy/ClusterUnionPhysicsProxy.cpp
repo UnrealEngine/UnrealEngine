@@ -2,6 +2,7 @@
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 
 #include "Chaos/ClusterUnionManager.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PhysicsObjectInternal.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"

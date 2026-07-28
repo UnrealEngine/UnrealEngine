@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimModule/SimulationModuleBase.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "SimModule/SimModuleTree.h"
 #include "SimModule/DeferredForcesModular.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"

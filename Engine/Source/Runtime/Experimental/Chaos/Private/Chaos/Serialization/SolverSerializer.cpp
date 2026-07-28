@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/Serialization/SolverSerializer.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 
 #include "PBDRigidsSolver.h"
 #include "Chaos/PBDJointConstraints.h"

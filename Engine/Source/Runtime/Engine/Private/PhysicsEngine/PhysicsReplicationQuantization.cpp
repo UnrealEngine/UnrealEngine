@@ -3,6 +3,7 @@
 #include "Physics/PhysicsReplicationQuantization.h"
 
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ParticleHandle.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"

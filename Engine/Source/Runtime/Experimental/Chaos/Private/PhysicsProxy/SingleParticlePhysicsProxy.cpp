@@ -4,6 +4,7 @@
 
 #include "ChaosStats.h"
 #include "Chaos/Box.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/Sphere.h"
 #include "Chaos/ErrorReporter.h"

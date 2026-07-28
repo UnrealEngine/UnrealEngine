@@ -3,6 +3,7 @@
 #include "ChaosMover/Character/Modifiers/ChaosStanceModifier.h"
 
 #include "Chaos/Capsule.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "ChaosMover/ChaosCompositeMovementMode.h"
 #include "ChaosMover/ChaosMoverLog.h"

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/Adapters/GeometryCollectionComponentCacheAdapter.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Adapters/CacheAdapter.h"
 #include "Chaos/ChaosCache.h"
 #include "Engine/World.h"

@@ -13,6 +13,7 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"

@@ -5,6 +5,7 @@
 #include <catch2/matchers/catch_matchers_all.hpp>
 
 #include "Chaos/Box.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Convex.h"
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/ParticleHandle.h"

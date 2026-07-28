@@ -3,6 +3,7 @@
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
 
 #include "Chaos/Character/CharacterGroundConstraint.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/ParticleDirtyFlags.h"
 #include "Chaos/PullPhysicsDataImp.h"

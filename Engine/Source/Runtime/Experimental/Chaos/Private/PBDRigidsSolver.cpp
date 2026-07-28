@@ -9,6 +9,7 @@
 #include "Chaos/Utilities.h"
 #include "Chaos/ChaosDebugDraw.h"
 #include "Chaos/PBDRigidsEvolution.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "ChaosStats.h"
 #include "ChaosSolversModule.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
@@ -1486,6 +1487,109 @@ namespace Chaos
 	void FPBDRigidsSolver::SetVelocityBoundsExpansionMACD(const FReal BoundsVelocityMultiplier, const FReal MaxBoundsVelocityExpansion)
 	{
 		GetEvolution()->GetCollisionConstraints().SetVelocityBoundsExpansionMACD(BoundsVelocityMultiplier, MaxBoundsVelocityExpansion);
+	}
+
+	void FPBDRigidsSolver::SetPositionIterations(const int32 InNumIterations)
+	{
+		GetEvolution()->SetNumPositionIterations(InNumIterations);
+	}
+
+	void FPBDRigidsSolver::SetVelocityIterations(const int32 InNumIterations)
+	{
+		GetEvolution()->SetNumVelocityIterations(InNumIterations);
+	}
+
+	void FPBDRigidsSolver::SetProjectionIterations(const int32 InNumIterations)
+	{
+		GetEvolution()->SetNumProjectionIterations(InNumIterations);
+	}
+
+	void FPBDRigidsSolver::SetCollisionCullDistance(const FReal InCullDistance)
+	{
+		GetEvolution()->GetCollisionConstraints().SetCullDistance(InCullDistance);
+	}
+
+	void FPBDRigidsSolver::SetCollisionMaxPushOutVelocity(const FReal InMaxPushOutVelocity)
+	{
+		GetEvolution()->GetCollisionConstraints().SetMaxPushOutVelocity(InMaxPushOutVelocity);
+	}
+
+	void FPBDRigidsSolver::SetCollisionDepenetrationVelocity(const FRealSingle InVelocity)
+	{
+		GetEvolution()->GetCollisionConstraints().SetDepenetrationVelocity(InVelocity);
+	}
+
+	void FPBDRigidsSolver::SetGenerateBreakingData(bool bDoGenerate)
+	{
+		GetEventFilters()->SetGenerateBreakingEvents(bDoGenerate);
+		GetEvolution()->GetRigidClustering().SetGenerateClusterBreaking(bDoGenerate);
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPBDJointConstraints& FPBDRigidsSolver::GetJointConstraints()
+	{
+		return MEvolution->GetJointCombinedConstraints().LinearConstraints;
+	}
+
+	const FPBDJointConstraints& FPBDRigidsSolver::GetJointConstraints() const
+	{
+		return MEvolution->GetJointCombinedConstraints().LinearConstraints;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	FPBDRigidsSolver::FJointConstraints& FPBDRigidsSolver::GetJointCombinedConstraints()
+	{
+		return MEvolution->GetJointCombinedConstraints();
+	}
+
+	const FPBDRigidsSolver::FJointConstraints& FPBDRigidsSolver::GetJointCombinedConstraints() const
+	{
+		return MEvolution->GetJointCombinedConstraints();
+	}
+
+	FPBDSuspensionConstraints& FPBDRigidsSolver::GetSuspensionConstraints()
+	{
+		return MEvolution->GetSuspensionConstraints();
+	}
+
+	const FPBDSuspensionConstraints& FPBDRigidsSolver::GetSuspensionConstraints() const
+	{
+		return MEvolution->GetSuspensionConstraints();
+	}
+
+	FCharacterGroundConstraintContainer& FPBDRigidsSolver::GetCharacterGroundConstraints()
+	{
+		return MEvolution->GetCharacterGroundConstraints();
+	}
+
+	const FCharacterGroundConstraintContainer& FPBDRigidsSolver::GetCharacterGroundConstraints() const
+	{
+		return MEvolution->GetCharacterGroundConstraints();
+	}
+
+	const ISpatialAccelerationCollection<FAccelerationStructureHandle, FReal, 3>* FPBDRigidsSolver::GetInternalAccelerationStructure_Internal() const
+	{
+		return MEvolution->GetSpatialAcceleration();
+	}
+
+	void FPBDRigidsSolver::KillSafeAsyncTasks()
+	{
+		GetEvolution()->KillSafeAsyncTasks();
+	}
+
+	bool FPBDRigidsSolver::AreAnyTasksPending() const
+	{
+		if (IsPendingTasksComplete() == false || GetEvolution()->AreAnyTasksPending())
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	bool FPBDRigidsSolver::IsResimming() const
+	{
+		return GetEvolution()->IsResimming();
 	}
 
 	void FPBDRigidsSolver::PrepareAdvanceBy(const FReal DeltaTime)

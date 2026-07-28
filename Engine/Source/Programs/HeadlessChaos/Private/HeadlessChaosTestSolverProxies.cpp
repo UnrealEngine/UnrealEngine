@@ -5,6 +5,7 @@
 #include "HeadlessChaosTestUtility.h"
 
 #include "Chaos/ChaosEngineInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/ErrorReporter.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"

@@ -3,6 +3,7 @@
 #include "ChaosMoverAsyncCallback.h"
 
 #include "Chaos/Framework/Parallel.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ResimConsoleVariables.h"
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"

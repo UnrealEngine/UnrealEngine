@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/PhysicsObjectInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 
 #include "Chaos/CastingUtilities.h"
 #include "Chaos/ChaosUserEntity.h"

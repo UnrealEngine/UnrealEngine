@@ -4,6 +4,7 @@
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "Field/FieldSystem.h"
 #include "Chaos/PBDRigidClustering.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "GeometryCollection/GeometryCollectionSimulationTypes.h"
 #include "PhysicsProxy/FieldSystemProxyHelper.h"
 #include "PhysicsSolver.h"

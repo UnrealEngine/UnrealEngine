@@ -4,6 +4,7 @@
 
 #include "Field/FieldSystem.h"
 #include "Chaos/Array.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/Defines.h"

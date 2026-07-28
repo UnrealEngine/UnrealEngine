@@ -3,6 +3,7 @@
 
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "Chaos/ShapeInstance.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "RigidPhysics/RigidBody.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED

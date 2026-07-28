@@ -7,6 +7,7 @@
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "HAL/IConsoleManager.h"
 #include "Chaos/Island/IslandManager.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/ResimConsoleVariables.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "Misc/FileHelper.h"

@@ -19,6 +19,7 @@
 #include "GeometryCollectionProxyData.h"
 #include "PhysicsProxy/PhysicsProxies.h"
 #include "Chaos/ErrorReporter.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "ChaosSolversModule.h"
 #include "PhysicsSolver.h"
 #include "Chaos/PBDRigidClustering.h"

@@ -7,6 +7,8 @@
 #include "BodyInstanceCore.h"
 #include "Chaos/ChaosScene.h"
 #include "Chaos/KinematicTargets.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
+#include "Chaos/SpatialAccelerationCollection.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "PhysicsObjectPhysicsCoreInterface.h"
 #include "Chaos/Serialization/SerializationUtils.h"

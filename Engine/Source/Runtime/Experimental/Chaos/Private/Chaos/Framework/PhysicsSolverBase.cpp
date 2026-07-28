@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/Framework/PhysicsSolverBase.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Framework/PhysicsProxyBase.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ChaosStats.h"

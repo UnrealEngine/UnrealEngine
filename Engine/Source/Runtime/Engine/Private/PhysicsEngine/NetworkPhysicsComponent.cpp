@@ -10,6 +10,7 @@
 #include "Net/UnrealNetwork.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"

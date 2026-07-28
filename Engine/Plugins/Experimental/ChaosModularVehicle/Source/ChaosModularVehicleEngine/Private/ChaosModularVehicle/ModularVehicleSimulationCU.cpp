@@ -11,6 +11,7 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "Chaos/ClusterUnionManager.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "Chaos/PhysicsObjectCollisionInterface.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"

@@ -5,6 +5,7 @@
 #include "PhysicsSolver.h"
 #include "ChaosStats.h"
 #include "Chaos/ArrayCollectionArray.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/BVHParticles.h"
 #include "Chaos/Transform.h"
 #include "Chaos/ParallelFor.h"

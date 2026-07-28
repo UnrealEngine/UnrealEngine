@@ -7,6 +7,7 @@
 
 
 #include "Chaos/PBDJointConstraintData.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Chaos/Particle/ParticleUtilities.h"
 #include "PhysicsEngine/PhysicsSettings.h"

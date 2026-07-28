@@ -14,6 +14,7 @@
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"
 #include "Chaos/ChaosScene.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 

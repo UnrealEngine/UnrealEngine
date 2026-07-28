@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/LowLevelTest/ChaosTestScene.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Box.h"
 #include "Chaos/MassProperties.h"
 #include "Chaos/Sphere.h"

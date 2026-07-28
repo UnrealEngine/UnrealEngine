@@ -6,6 +6,7 @@
 #include "ChaosSolversModule.h"
 
 #include "Chaos/Box.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 

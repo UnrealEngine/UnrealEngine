@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/ChaosScene.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
+#include "Chaos/SpatialAccelerationCollection.h"
+#include "Chaos/PendingSpatialData.h"
 
 #include "PhysicsSyncInsights.h"
 #include "Async/AsyncWork.h"

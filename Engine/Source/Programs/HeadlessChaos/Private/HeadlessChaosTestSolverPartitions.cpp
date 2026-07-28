@@ -4,6 +4,7 @@
 #include "HeadlessChaosTestUtility.h"
 
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Island/IslandManager.h"
 #include "Chaos/PBDRigidsSOAs.h"
 #include "Chaos/Evolution/ConstraintGroupSolver.h"

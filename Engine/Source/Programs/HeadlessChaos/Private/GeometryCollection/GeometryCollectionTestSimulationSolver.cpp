@@ -20,6 +20,7 @@
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "PhysicsProxy/PhysicsProxies.h"
 #include "Chaos/ErrorReporter.h"
+#include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "Chaos/Defines.h"
 #include "ChaosSolversModule.h"
 #include "PhysicsSolver.h"
