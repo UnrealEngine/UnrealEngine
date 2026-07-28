@@ -178,8 +178,13 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 	return true;
 }
 
-static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
-static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment);
+static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment, bool& bOutWasCacheHit);
+static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment, bool& bOutWasCacheHit);
+
+static TAutoConsoleVariable<float> CVarMaterialTranslationTimeDisplayThreshold(
+	TEXT("r.Material.TranslationTimeDisplayThreshold"),
+	1.0f,
+	TEXT("Time in seconds at or above which a material translation is logged at Display verbosity. Faster translations are logged at Verbose verbosity instead. Translations that failed or were served from the DDC are not logged."));
 
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
@@ -197,19 +202,38 @@ bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCo
 		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use legacy for '%ls'.", *Params.Material->GetMaterialInterface()->GetFullName());
 	}
 
-	// If using the old translator early out.
-	if (!bUseNew)
+	// Time the whole call so both translator paths are covered by a single measurement, including any setup cost
+	// paid to reach a translation.
+	const double TranslateStartTime = FPlatformTime::Seconds();
+
+	bool bWasCacheHit = false;
+	const bool bResult = bUseNew
+		? TranslateMaterialToHLSL_MIR(Params, OutCompilationOutput, OutMaterialEnvironment, bWasCacheHit)
+		: TranslateMaterialToHLSL_Legacy(Params, OutCompilationOutput, OutMaterialEnvironment, bWasCacheHit);
+
+	const double TranslationTime = FPlatformTime::Seconds() - TranslateStartTime;
+
+	// Report elapsed wall time for the call whenever a translation succeeded and its results were not populated from the
+	// DDC. Slow ones surface at Display so they appear without extra logging config, the rest at Verbose.
+	if (bResult && !bWasCacheHit)
 	{
-		return TranslateMaterialToHLSL_Legacy(Params, OutCompilationOutput, OutMaterialEnvironment);
+		if (TranslationTime >= CVarMaterialTranslationTimeDisplayThreshold.GetValueOnAnyThread())
+		{
+			UE_LOGF(LogMaterial, Display, "Material '%ls' %ls translation took %.3f seconds.", *Params.Material->GetMaterialInterface()->GetFullName(), bUseNew ? TEXT("MIR") : TEXT("legacy"), TranslationTime);
+		}
+		else
+		{
+			UE_LOGF(LogMaterial, Verbose, "Material '%ls' %ls translation took %.3f seconds.", *Params.Material->GetMaterialInterface()->GetFullName(), bUseNew ? TEXT("MIR") : TEXT("legacy"), TranslationTime);
+		}
 	}
 
-	return TranslateMaterialToHLSL_MIR(Params, OutCompilationOutput, OutMaterialEnvironment);
+	return bResult;
 }
 
 // Drives the legacy HLSL translator for materials that do not use the MIR path.
 // FHLSLMaterialTranslator is single-use: after Translate() returns RetryWithoutDDC we
 // placement-new a fresh instance on the same storage to avoid a heap allocation.
-static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
+static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment, bool& bOutWasCacheHit)
 {
 	const FMaterialShaderMapId& ShaderMapId = *Params.ShaderMapId;
 	FUtf8String DDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(Params.Material), Params.Material->GetShaderPlatform(), false);
@@ -223,6 +247,10 @@ static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Param
 		new (&Translator) FHLSLMaterialTranslator(Params.Material, OutCompilationOutput, *Params.StaticParameters, Params.Material->GetShaderPlatform(), Params.Material->GetQualityLevel(), ShaderMapId.FeatureLevel, Params.TargetPlatform, &ShaderMapId.SubstrateCompilationConfig, DDCKeyString);
 		Result = Translator.Translate(true);
 	}
+
+	// Reflects the attempt that produced the results: a RetryWithoutDDC re-run forces DDC off, so this is false whenever
+	// the material was translated.
+	bOutWasCacheHit = Translator.WasResultRetrievedFromDDC();
 
 	if (Result != EHLSLMaterialTranslatorResult::Success)
 	{
@@ -242,9 +270,11 @@ static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Param
 
 // Drives the MIR translation path: builds the MIR module, lowers it to HLSL snippets,
 // resolves them into the material template, and registers the result for shader compilation.
-static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
+static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment, bool& bOutWasCacheHit)
 {
 	using namespace UE::DerivedData;
+
+	bOutWasCacheHit = false;
 
 	FMaterial* const Material = Params.Material;
 	UMaterialInterface* const MaterialInterface = Material->GetMaterialInterface();
@@ -358,6 +388,7 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 
 		if (bDDCHit)
 		{
+			bOutWasCacheHit = true;
 			OutCompilationOutput = MoveTemp(DDCCompilationOutput);
 			OutMaterialEnvironment = new FSharedShaderCompilerEnvironment();
 			OutMaterialEnvironment->TargetPlatform = Params.TargetPlatform;

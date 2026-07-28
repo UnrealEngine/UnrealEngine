@@ -540,6 +540,9 @@ public:
 
 	bool ShouldStopTranslating() const override;
 
+	/** True when Translate() populated its results from the translation DDC instead of translating the material. */
+	bool WasResultRetrievedFromDDC() const { return bResultRetrievedFromDDC; }
+
 	int32 GetNumUserTexCoords() const;
 	int32 GetNumUserVertexTexCoords() const;
 
@@ -1456,6 +1459,9 @@ protected:
 
 	/** Signals when the async DDC query task has completed AND there was a hit */
 	TAtomic<bool> DDCQueryHit;
+
+	/** True once a DDC hit's results have been adopted. A hit whose entry fails validation leaves this false and forces RetryWithoutDDC. */
+	bool bResultRetrievedFromDDC = false;
 
 #ifdef STATS
 	/** When a translation DDC request hits, this is set to the time spent serializing. */

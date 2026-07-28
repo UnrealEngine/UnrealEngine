@@ -1211,6 +1211,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	// DDC query local data
 	DDCQueryCompleted = false;
 	DDCQueryHit = false;
+	bResultRetrievedFromDDC = false;
 
 	UE::DerivedData::FRequestOwner DDCRequestOwner{ UE::DerivedData::EPriority::Highest };
 	FSharedBuffer MaterialCompilationOutputBuffer;
@@ -1260,7 +1261,8 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 		else
 		{
 			MaterialCompilationOutput = DDCMaterialCompilationOutput;
-		
+			bResultRetrievedFromDDC = true;
+
 			STAT(DDCRequestSerializeTime += SerializeTime - FPlatformTime::Seconds());
 			STAT(GShaderCompilerStats->IncrementMaterialCacheHit());
 			TranslationResult = EHLSLMaterialTranslatorResult::Success;
