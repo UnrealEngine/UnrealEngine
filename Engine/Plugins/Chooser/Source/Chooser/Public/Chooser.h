@@ -9,9 +9,6 @@
 #include "IChooserColumn.h"
 #include "IHasContext.h"
 #include "ChooserSignature.h"
-#if WITH_EDITOR
-#include "Kismet2/StructureEditorUtils.h"
-#endif
 
 #include "Chooser.generated.h"
 
