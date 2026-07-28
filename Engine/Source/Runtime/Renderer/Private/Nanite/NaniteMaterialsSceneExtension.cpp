@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteMaterialsSceneExtension.h"
+
 #include "ScenePrivate.h"
+#include "IndirectLightingSceneExtension.h"
 #include "RenderUtils.h"
 #include "SpanAllocatorStatsSceneContext.h"
 #include "NaniteShading.h"
@@ -427,6 +429,12 @@ UE::Tasks::FTask FMaterialsSceneExtension::CacheNaniteMaterialBins(
 {
 	auto Params = Scene.PrimitiveData.MakeParameters()
 		.Write(PrimitiveBins);
+
+	if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>())
+	{
+		// Nanite base pass pipeline embeds the indirect lighting cache uniform buffer
+		Params.Read(IndirectLightingExtension->GetUniformBuffersArray());
+	}
 
 	return ::SceneData::AddSetupTask(GraphBuilder, Params,
 		{ .Prerequisites = { PrerequisiteTask }, .bCondition = bAsync },
