@@ -1032,6 +1032,30 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 	}
 
+	// A merge conflict is about to block this change. If the edge also has a submit-phase filter
+	// (e.g. all-or-nothing) that would still reject the change once the conflict is cleared, say so
+	// now: otherwise whoever resolves it finds out only after a stomp/resolve that the filter routes
+	// the merge to approval/block/skip anyway. No-op when there's no submit-phase filter or the merge
+	// is complete ('allow'). evaluateSubmitPhaseFilter fails open, so this never throws.
+	private async annotatePartialMergeConflict(failure: Failure, pending: PendingChange): Promise<void> {
+		const cfg = this.options.changelistFilter
+		if (!cfg?.name) {
+			return
+		}
+		const submitFilter = await this.evaluateSubmitPhaseFilter(pending, this.p4, this.p4)
+		if (!submitFilter || submitFilter.result === 'allow') {
+			return
+		}
+		const routing = submitFilter.result === 'block' ? 'block the merge'
+			: submitFilter.result === 'skip' ? 'skip the merge'
+			: 'route the merge to approval'
+		const reason = submitFilter.message ? ` (${submitFilter.message})` : ''
+		const note = `Partial merge: the '${cfg.name}' filter will ${routing} even after this conflict is resolved${reason}. `
+			+ `Resolving or stomping this conflict alone will not submit the change.`
+		failure.description = `${note}\n\n${failure.description}`
+		failure.details = failure.details ? `${note}\n\n${failure.details}` : note
+	}
+
 	/**
 	 * Perform a resolve of the change described by pending
 	 * @param {PendingChange} pending Pending change to resolve and submit
@@ -1273,6 +1297,13 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					failure = { kind: 'Commit failure', description: result.message, details }
 				}
 			}
+		}
+
+		// A surviving merge conflict is about to notify. If the edge's submit-phase filter
+		// (e.g. all-or-nothing) will still reject this change once the conflict is cleared,
+		// annotate the failure now so the human doesn't resolve/stomp only to hit the filter.
+		if (failure && failure.kind === 'Merge conflict') {
+			await this.annotatePartialMergeConflict(failure, pending)
 		}
 
 		// no failure set means the change needs approval

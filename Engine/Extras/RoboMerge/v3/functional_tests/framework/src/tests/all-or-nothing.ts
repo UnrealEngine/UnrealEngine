@@ -153,6 +153,50 @@ export class AllOrNothingSkip extends AllOrNothingBase {
 	}
 }
 
+// A partial merge that ALSO conflicts. The conflict is detected during resolve, before the
+// submit-phase filter ever runs, so the edge blocks as a 'Merge conflict' (not 'Blocked'). The
+// annotation warns that the all-or-nothing filter will still reject the change once the conflict
+// is resolved -- so a stomp/resolve alone won't submit it.
+export class AllOrNothingConflictAnnotation extends AllOrNothingBase {
+	async run() {
+		// Diverge the target so the incoming edit conflicts on included.txt. populate() used its own
+		// workspace, so this client has nothing on disk yet -- sync before editing.
+		const devPerkin = this.getClient('Dev-Perkin')
+		await devPerkin.sync()
+		await P4Util.editFile(devPerkin, 'included.txt', 'Divergent target line')
+		await P4Util.submit(devPerkin, 'Edit included on Dev-Perkin to force a conflict')
+
+		// Mixed CL: included (conflicts, maps) + excluded (dropped by the view) -> partial merge.
+		const main = this.getClient('Main')
+		await P4Util.editFile(main, 'included.txt', 'Changed by main')
+		await P4Util.editFile(main, 'excluded.txt', 'Initial content\nexcluded change')
+		await P4Util.submit(main, 'Edit mapped and excluded files')
+	}
+
+	async verify() {
+		await this.ensureBlocked('Main', 'Dev-Perkin')
+
+		const edge = await this.getEdgeState('Main', 'Dev-Perkin')
+		const kind = edge.getBlockageKind()
+		if (kind !== 'Merge conflict') {
+			throw new Error(`Expected a 'Merge conflict' blockage (conflict detected before the filter), got '${kind}'`)
+		}
+
+		const msg = edge.getBlockageMessage() || ''
+		if (!/Partial merge: the 'allornothing' filter will block the merge/.test(msg)) {
+			throw new Error(`Merge-conflict blockage is missing the all-or-nothing partial-merge annotation: ${msg}`)
+		}
+	}
+
+	getEdges(): EdgeProperties[] {
+		return [{
+			from: this.fullBranchName('Main'),
+			to: this.fullBranchName('Dev-Perkin'),
+			changelistFilter: { name: 'allornothing', mode: 'AllowOrBlock', parameters: [] }
+		}]
+	}
+}
+
 // Cross-server all-or-nothing: transfer() has no approval workflow across the server boundary, so
 // AllowOrApprove degrades to a plain block. A mixed CL (included + excluded) is partial once the
 // target view drops the excluded file, so the edge blocks and NOTHING (not even the included file)
