@@ -8,6 +8,7 @@
 #include "Internationalization/Internationalization.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Misc/App.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
@@ -546,6 +547,30 @@ bool SolBuildNotifications::ShowBuildErrorModalDialog(
 	const FRebuildDelegate&       RebuildRequest,
 	const FForceLinkDelegate&     OnForceLink)
 {
+	// Unattended sessions cannot dismiss a modal window and would hang, so log the errors and bail
+	if (FApp::IsUnattended())
+	{
+		UE_LOGF(VerseBuild, Error, "Unresolved Verse %ls errors in an unattended session.", bIsLinkErrors ? TEXT("link") : TEXT("build"));
+
+		for (const FSolDiagnostic& Diagnostic : BuildDiagnostics)
+		{
+			if (Diagnostic.Info.Severity == ELogVerbosity::Error)
+			{
+				UE_LOGF(VerseBuild, Error, "%ls", *Diagnostic.ToString());
+			}
+			else if (Diagnostic.Info.Severity == ELogVerbosity::Warning)
+			{
+				UE_LOGF(VerseBuild, Warning, "%ls", *Diagnostic.ToString());
+			}
+			else
+			{
+				UE_LOGF(VerseBuild, Display, "%ls", *Diagnostic.ToString());
+			}
+		}
+
+		return false;
+	}
+
 	TSharedRef<SVerticalBox> DialogContents = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		[
