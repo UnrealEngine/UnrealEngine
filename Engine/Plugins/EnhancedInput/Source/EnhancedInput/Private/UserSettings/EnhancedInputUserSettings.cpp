@@ -3,7 +3,6 @@
 #include "UserSettings/EnhancedInputUserSettings.h"
 
 #include "Algo/Find.h"
-#include "DrawDebugHelpers.h"	// required for ENABLE_DRAW_DEBUG define
 #include "Engine/Engine.h"		// for GEngine definition
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -23,9 +22,9 @@
 #include "SaveGameSystem.h"
 #include "TimerManager.h"
 
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_ENHANCED_INPUT_DEBUG_HUD
 #include "Engine/Canvas.h"
-#endif
+#endif	// ENABLE_ENHANCED_INPUT_DEBUG_HUD
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnhancedInputUserSettings)
 
@@ -1827,7 +1826,7 @@ bool UEnhancedInputUserSettings::IsMappingContextRegistered(const UInputMappingC
 	return RegisteredMappingContexts.Contains(IMC);
 }
 
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_ENHANCED_INPUT_DEBUG_HUD
 
 namespace UE::EnhancedInput::DebugColors
 {
@@ -1839,11 +1838,11 @@ namespace UE::EnhancedInput::DebugColors
 	static const FColor& KeyMappingColor = FColor::Silver;
 };
 
-#endif	// ENABLE_DRAW_DEBUG
+#endif	// ENABLE_ENHANCED_INPUT_DEBUG_HUD
 
 void UEnhancedInputUserSettings::ShowDebugInfo(UCanvas* Canvas) const
 {
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_ENHANCED_INPUT_DEBUG_HUD
 
 	if (!Canvas)
 	{
@@ -1885,14 +1884,14 @@ void UEnhancedInputUserSettings::ShowDebugInfo(UCanvas* Canvas) const
 	{
 		DisplayDebugManager.SetDrawColor(UE::EnhancedInput::DebugColors::HeaderColor);
 		DisplayDebugManager.DrawString(TEXT("----------------------------\n(end of Input User Settings)\n------------------------------\n"));
-	}	
+	}
 
-#endif	// ENABLE_DRAW_DEBUG
+#endif	// ENABLE_ENHANCED_INPUT_DEBUG_HUD
 }
 
 void UEnhancedInputUserSettings::ShowDebugInfoInternal(UCanvas* Canvas) const
 {
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_ENHANCED_INPUT_DEBUG_HUD
 	check(Canvas);
 
 	FDisplayDebugManager& DisplayDebugManager = Canvas->DisplayDebugManager;
@@ -1964,7 +1963,7 @@ void UEnhancedInputUserSettings::ShowDebugInfoInternal(UCanvas* Canvas) const
 		}
 	}
 
-#endif	// ENABLE_DRAW_DEBUG
+#endif	// ENABLE_ENHANCED_INPUT_DEBUG_HUD
 }
 
 FPlayerMappableKeyQueryOptions::FPlayerMappableKeyQueryOptions()

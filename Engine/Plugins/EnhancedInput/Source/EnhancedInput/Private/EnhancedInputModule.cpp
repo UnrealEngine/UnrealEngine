@@ -2,7 +2,6 @@
 
 #include "EnhancedInputModule.h"
 
-#include "DrawDebugHelpers.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
@@ -226,7 +225,9 @@ public:
 		}
 	}
 
+#if ENABLE_ENHANCED_INPUT_DEBUG_HUD
 	static void OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos);
+#endif	// ENABLE_ENHANCED_INPUT_DEBUG_HUD
 
 private:
 	UEnhancedInputLibrary* Library = nullptr;
@@ -252,9 +253,9 @@ void FEnhancedInputModule::StartupModule()
 	
 	if (!IsRunningDedicatedServer())
 	{
-#if ENABLE_DRAW_DEBUG
+#if ENABLE_ENHANCED_INPUT_DEBUG_HUD
 		AHUD::OnShowDebugInfo.AddStatic(&FEnhancedInputModule::OnShowDebugInfo);
-#endif
+#endif	// ENABLE_ENHANCED_INPUT_DEBUG_HUD
 	    // Register console commands
 	    ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
 		    TEXT("Input.+action"),
@@ -343,6 +344,7 @@ void FEnhancedInputModule::Tick(float DeltaTime)
 }
 
 
+#if ENABLE_ENHANCED_INPUT_DEBUG_HUD
 void FEnhancedInputModule::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDebugDisplayInfo& DisplayInfo, float& YL, float& YPos)
 {
 	static const FName NAME_EnhancedInput("EnhancedInput");
@@ -392,14 +394,13 @@ void FEnhancedInputModule::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDe
 			}
 		}
 
-#if ENABLE_DRAW_DEBUG
 		// Show the debug info for input user settings
 		if (HUD->ShouldDisplayDebug(NAME_InputSettings))
 		{
 			const APawn* TargetPawn = Cast<APawn>(HUD->GetCurrentDebugTargetActor());
 			const APlayerController* TargetPlayerController = TargetPawn ? TargetPawn->GetController<APlayerController>() : Cast<APlayerController>(HUD->GetCurrentDebugTargetActor());
 			const ULocalPlayer* TargetLocalPlayer = TargetPlayerController ? TargetPlayerController->GetLocalPlayer() : nullptr;
-			const UEnhancedInputLocalPlayerSubsystem* TargetEnhancedInputSubsystem = TargetPlayerController ? TargetLocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+			const UEnhancedInputLocalPlayerSubsystem* TargetEnhancedInputSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(TargetLocalPlayer);
 
 			//Fallback onto first found input system.
 			if (!TargetEnhancedInputSubsystem)
@@ -426,8 +427,6 @@ void FEnhancedInputModule::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDe
 				}
 			}
 		}
-#endif	// ENABLE_DRAW_DEBUG
-
 	}
 	else
 	{
@@ -435,6 +434,7 @@ void FEnhancedInputModule::OnShowDebugInfo(AHUD* HUD, UCanvas* Canvas, const FDe
 		IEnhancedInputSubsystemInterface::PurgeDebugVisualizations();
 	}
 }
+#endif	// ENABLE_ENHANCED_INPUT_DEBUG_HUD
 
 
 

@@ -2,8 +2,21 @@
 
 #pragma once
 
+#include "Misc/Build.h"
 #include "Modules/ModuleManager.h"
 #include "Stats/Stats.h"
+
+/**
+ * Whether the "showdebug EnhancedInput" / "showdebug InputSettings" HUD output is compiled in.
+ *
+ * This deliberately stays enabled in Test builds, unlike ENABLE_DRAW_DEBUG. Everything the Enhanced Input
+ * debug HUD draws is text on the debug canvas, which is cheap and available in Test. The one expensive part
+ * is the input modifier visualization textures, and those are gated separately behind WITH_EDITOR in
+ * IEnhancedInputSubsystemInterface::ShowMappingContextDebugInfo, so a Test build gets the text-only display.
+ */
+#ifndef ENABLE_ENHANCED_INPUT_DEBUG_HUD
+	#define ENABLE_ENHANCED_INPUT_DEBUG_HUD (!UE_BUILD_SHIPPING || WITH_EDITOR)
+#endif
 
 #define UE_API ENHANCEDINPUT_API
 
