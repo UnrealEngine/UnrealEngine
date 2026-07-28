@@ -1775,12 +1775,12 @@ void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallReques
 
 EOnDemandInstallPressure FOnDemandIoStore::GetInstallPressure() const
 {
-	return Installer->GetInstallPressure();
+	return Installer.IsValid() ? Installer->GetInstallPressure() : EOnDemandInstallPressure::Normal;
 }
 
-FOnDemandInstallPressureChanged& FOnDemandIoStore::GetOnInstallPressureChangedDelegate()
+FOnDemandInstallPressureChanged* FOnDemandIoStore::TryGetOnInstallPressureChangedDelegate()
 {
-	return Installer->GetOnInstallPressureChangedDelegate();
+	return Installer.IsValid() ? &Installer->GetOnInstallPressureChangedDelegate() : nullptr;
 }
 
 FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsageArgs& Args) const

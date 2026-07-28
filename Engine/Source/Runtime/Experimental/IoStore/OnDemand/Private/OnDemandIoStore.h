@@ -740,7 +740,7 @@ public:
 	virtual void						UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority) override;
 	virtual void						ReleaseContent(FOnDemandInternalContentHandle& ContentHandle) override;
 	virtual EOnDemandInstallPressure	GetInstallPressure() const override;
-	virtual FOnDemandInstallPressureChanged& GetOnInstallPressureChangedDelegate() override;
+	virtual FOnDemandInstallPressureChanged* TryGetOnInstallPressureChangedDelegate() override;
 
 	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt.Get(); }
 	TArray<FSharedOnDemandContainer>	GetMountedContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;

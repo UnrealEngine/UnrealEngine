@@ -797,8 +797,8 @@ public:
 	virtual bool IsDevelopmentModeEnabled() const { return false; }
 	/** Returns the current install pressure level. Thread-safe. */
 	virtual EOnDemandInstallPressure GetInstallPressure() const = 0;
-	/** Returns the delegate broadcast when the install pressure level changes. */
-	virtual FOnDemandInstallPressureChanged& GetOnInstallPressureChangedDelegate() = 0;
+	/** Returns the delegate broadcast when the install pressure level changes if it exists. */
+	virtual FOnDemandInstallPressureChanged* TryGetOnInstallPressureChangedDelegate() = 0;
 
 private:
 	/** Initialize the I/O store. Called after the I/O store factory module feature has been registered. */
