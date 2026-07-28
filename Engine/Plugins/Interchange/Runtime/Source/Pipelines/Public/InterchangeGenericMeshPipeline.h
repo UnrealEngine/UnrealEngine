@@ -441,9 +441,10 @@ private:
 
 	/**
 	 * Return a reasonable UID and display label for a new mesh factory node.
-	 * * @param NodeUids: NodeUid Can be Mesh(Mesh/LODContainer/Bundle) or MeshInstance (SceneNode instantiating a Mesh).
+	 * @param NodeUids: NodeUid Can be Mesh(Mesh/LODContainer/Bundle) or MeshInstance (SceneNode instantiating a Mesh).
+	 * @param OutInstancingSceneNodeUid: The representative scene node the factory node is derived from.
 	 */
-	UE_API bool MakeMeshFactoryNodeUidAndDisplayLabel(const TArray<FString>& NodeUids, FString& OutFactoryNodeUid, FString& OutFactoryDisplayLabel) const;
+	UE_API bool MakeMeshFactoryNodeUidAndDisplayLabel(const TArray<FString>& NodeUids, FString& OutFactoryNodeUid, FString& OutFactoryDisplayLabel, FString& OutInstancingSceneNodeUid) const;
 
 	/* Static mesh API END                                                */
 	/************************************************************************/

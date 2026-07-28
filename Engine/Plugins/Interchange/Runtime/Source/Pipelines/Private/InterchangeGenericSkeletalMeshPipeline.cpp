@@ -400,9 +400,11 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 		return nullptr;
 	}
 
+	const FString InstancingSceneNodeUid = InstanceUids[0];
+
 	//Check if its an Instance:
 	//(Current implementation is SceneNode instancing based (not asset orientated), so this at the moment is expected be an SceneNode.)
-	const UInterchangeSceneNode* InstancingSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(InstanceUids[0]));
+	const UInterchangeSceneNode* InstancingSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(InstancingSceneNodeUid));
 	if (!InstancingSceneNode)
 	{
 		return nullptr;
@@ -423,6 +425,11 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 	{
 		return nullptr;
 	}
+
+	// Register the representative instancing scene node (InstanceUids[0]). The factory is named after this node only when
+	// bDifferentiateByInstance; otherwise it is named after the shared asset. For a combined group this is the only
+	// instance registered, so the merged parts are skipped.
+	BaseNodeContainer->SetAssociatedFactoryNodeUid(InstancingSceneNodeUid, SkeletalMeshFactoryNode->GetUniqueID());
 
 	FInterchangeMeshLODDataParser MeshLODDataParser(*BaseNodeContainer, SkeletalMeshFactoryNode, PipelineMeshesUtilities, this, SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified"), SkeletonFactoryNodeUid);
 	MeshLODDataParser.ProcessNodeUids(InstanceUids);

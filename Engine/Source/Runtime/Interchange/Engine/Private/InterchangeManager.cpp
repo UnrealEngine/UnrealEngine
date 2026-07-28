@@ -12,6 +12,7 @@
 #include "Async/Async.h"
 #include "CoreGlobals.h"
 #include "Engine/Blueprint.h"
+#include "Engine/World.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeBlueprintPipelineBase.h"
@@ -975,6 +976,9 @@ UInterchangeManager& UInterchangeManager::GetInterchangeManager()
 				FTSTicker::RemoveTicker(InterchangeManager->QueuedPostImportTasksTickerHandle);
 				InterchangeManager->QueuedPostImportTasksTickerHandle.Reset();
 			}
+
+			//Release the shared transient world (destroyed on the game thread, which this callback runs on).
+			InterchangeManager->ResetTransientWorld();
 
 			//Release the editor utilities resources
 			InterchangeManager->EditorUtilities.Reset();
@@ -2445,6 +2449,55 @@ void UInterchangeManager::SetEditorUtilities(UClass* EditorUtilitiesClass)
 UInterchangeEditorUtilitiesBase* UInterchangeManager::GetEditorUtilities() const
 {
 	return EditorUtilities.Get();
+}
+
+UWorld* UInterchangeManager::GetOrCreateTransientWorld()
+{
+	//A UWorld can only be created and used on the game thread.
+	check(IsInGameThread());
+
+	if (!TransientWorld.IsValid())
+	{
+		//EditorPreview (not Inactive): importers that spawn into this world - e.g. the entity/prefab scene-graph import -
+		//rely on per-world subsystems that only run for supported world types; Inactive worlds are rejected (yielding an
+		//empty result). It is also the world type FPreviewScene uses for a scratch/preview world.
+		//bAddToRoot is false so the TStrongObjectPtr below is the sole reference keeping the world (and anything spawned
+		//into it) GC-alive; ResetTransientWorld drops that reference and tears the world down via DestroyWorld.
+		constexpr bool bInformEngineOfWorld = false;
+		constexpr bool bAddToRoot = false;
+		//ResetTransientWorld drops the container's only reference and calls DestroyWorld, but the UWorld UObject is not
+		//reclaimed until the next GC, so it can still be alive on a back-to-back import when no GC ran in between. A fixed
+		//name would then be reconstructed in-place over that stale world and collide with its leftover
+		//PersistentLevel/WorldSettings subobjects, fatally failing to spawn a unique-named WorldSettings.
+		//MakeUniqueObjectName hands each world a fresh, collision-free name.
+		const FName TransientWorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), TEXT("InterchangeTransientWorld"));
+		UWorld* NewWorld = UWorld::CreateWorld(EWorldType::EditorPreview, bInformEngineOfWorld, TransientWorldName, GetTransientPackage(), bAddToRoot);
+		if (ensure(NewWorld))
+		{
+			//Scratch world - never saved.
+			NewWorld->SetFlags(RF_Transient);
+			TransientWorld = TStrongObjectPtr<UWorld>(NewWorld);
+		}
+	}
+
+	return TransientWorld.Get();
+}
+
+void UInterchangeManager::ResetTransientWorld()
+{
+	//A UWorld can only be destroyed on the game thread.
+	check(IsInGameThread());
+
+	if (TransientWorld.IsValid())
+	{
+		UWorld* World = TransientWorld.Get();
+
+		//Tear the world down deterministically rather than leaving it for GC. Matches the bInformEngineOfWorld=false
+		//used at creation.
+		World->DestroyWorld(/*bInformEngineOfWorld=*/false);
+
+		TransientWorld.Reset();
+	}
 }
 
 bool UInterchangeManager::CanUseTranslator(UInterchangeTranslatorBase* Translator) const

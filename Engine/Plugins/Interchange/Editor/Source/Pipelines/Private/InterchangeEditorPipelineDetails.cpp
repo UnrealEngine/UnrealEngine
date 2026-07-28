@@ -7,6 +7,7 @@
 #include "IDetailGroup.h"
 #include "InterchangePipelineBase.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "Nodes/InterchangeBaseNodeContainer.h"
 #include "ScopedTransaction.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
@@ -983,6 +984,40 @@ void FInterchangeBaseNodeDetailsCustomization::CustomizeDetails( IDetailLayoutBu
 		{
 			const FText ObjectClassNameNameText = LOCTEXT("NodeFactoryInformationObjectClassNameNameText", "Object Class Name");
 			AddNodeInformationRow(ObjectClassNameNameText, ObjectClassNameValueText);
+		}
+	}
+
+	//Add the registry association this node holds, fetched from its container's scene-node -> factory-node registry.
+	//Shown as its own "Registry" category alongside the node's other attribute categories.
+	if (const UInterchangeBaseNodeContainer* NodeContainer = InterchangeBaseNode->GetTypedOuter<UInterchangeBaseNodeContainer>())
+	{
+		const FString AssociatedFactoryNodeUid = NodeContainer->GetAssociatedFactoryNodeUid(InterchangeBaseNode->GetUniqueID());
+		if (!AssociatedFactoryNodeUid.IsEmpty())
+		{
+			const FText RegistryCategoryText = LOCTEXT("RegistryCategoryName", "Registry");
+			IDetailCategoryBuilder& RegistryCategoryBuilder = DetailBuilder.EditCategory(FName(TEXT("Registry")), RegistryCategoryText);
+			//Force the Registry category to sort after the node's other categories.
+			RegistryCategoryBuilder.SetSortOrder(MAX_int32);
+
+			//Show the associated factory node's UID followed by its display name in parenthesis ("null" when it does not resolve).
+			const UInterchangeBaseNode* AssociatedFactoryNode = NodeContainer->GetNode(AssociatedFactoryNodeUid);
+			const FString AssociatedFactoryNodeValue = FString::Printf(TEXT("%s (%s)"), *AssociatedFactoryNodeUid, AssociatedFactoryNode ? *AssociatedFactoryNode->GetDisplayLabel() : TEXT("null"));
+
+			const FText AssociatedFactoryNodeNameText = LOCTEXT("RegistryAssociatedFactoryNodeName", "Associated Factory Node");
+			RegistryCategoryBuilder.AddCustomRow(AssociatedFactoryNodeNameText)
+				.FilterString(AssociatedFactoryNodeNameText)
+				.NameContent()
+				[
+					SNew(STextBlock)
+						.Text(AssociatedFactoryNodeNameText)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+				.ValueContent()
+				[
+					SNew(STextBlock)
+						.Text(FText::FromString(AssociatedFactoryNodeValue))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+				];
 		}
 	}
 

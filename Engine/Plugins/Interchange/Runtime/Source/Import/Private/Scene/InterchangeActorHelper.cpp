@@ -194,6 +194,16 @@ namespace UE::Interchange::ActorHelper
 			return nullptr;
 		}
 
+		// Prefer the factory node the mesh pipeline associated with this specific scene node. When meshes are baked per
+		// instance, one translated asset spawns several factory nodes and the asset's target list below always resolves
+		// to the first, so every instance would collapse onto a single baked mesh; the association keeps each instance
+		// pointing at its own.
+		const FString AssociatedFactoryNodeUid = NodeContainer->GetAssociatedFactoryNodeUid(SceneNode->GetUniqueID());
+		if (const UInterchangeFactoryBaseNode* AssociatedFactoryNode = NodeContainer->GetFactoryNode(AssociatedFactoryNodeUid))
+		{
+			return AssociatedFactoryNode;
+		}
+
 		FString AssetInstanceUid;
 		SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid);
 		const UInterchangeBaseNode* AssetNode = NodeContainer->GetNode(AssetInstanceUid);

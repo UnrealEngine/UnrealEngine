@@ -49,6 +49,7 @@ public:
 	{
 		Nodes.Reset();
 		ChildrenCache.Reset();
+		SceneNodeToFactoryNodeRegistry.Reset();
 	}
 
 	/**
@@ -58,6 +59,7 @@ public:
 	void RemoveNode(const FString& NodeUniqueID)
 	{
 		Nodes.Remove(NodeUniqueID);
+		RemoveNodeFromRegistry(NodeUniqueID);
 	}
 
 	/**
@@ -81,6 +83,21 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
 	INTERCHANGECORE_API bool RemoveFactoryNode(const FString& NodeUniqueID);
+
+	/**
+	 * The registry maps a (translated) scene-node UID to the factory-node UID that should be instantiated for it.
+	 * Producers (the mesh pipelines) register the association when they create a factory node; consumers (the level and
+	 * scene-graph pipelines) resolve scene node -> factory node directly through it, instead of reconstructing factory
+	 * UIDs or building their own reverse-lookup tables.
+	 */
+
+	/** Associate a scene-node UID with the factory-node UID that should be instantiated for it. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
+	INTERCHANGECORE_API void SetAssociatedFactoryNodeUid(const FString& SceneNodeUid, const FString& FactoryNodeUid);
+
+	/** Return the factory-node UID associated with the given scene-node UID, or an empty string if there is none. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
+	INTERCHANGECORE_API FString GetAssociatedFactoryNodeUid(const FString& SceneNodeUid) const;
 
 	/** Return true if the node unique ID exists in the container. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node Container")
@@ -310,9 +327,16 @@ private:
 
 	UInterchangeBaseNode* GetNodeChildrenInternal(const FString& NodeUniqueID, int32 ChildIndex);
 
+	/** Drop registry entries referencing NodeUniqueID, whether as the scene-node key or the factory-node value. */
+	INTERCHANGECORE_API void RemoveNodeFromRegistry(const FString& NodeUniqueID);
+
 	/** Flat List of the nodes. Since the nodes are variable size, we store a pointer. */
 	UPROPERTY(VisibleAnywhere, Category = "Interchange | Node Container")
 	TMap<FString, TObjectPtr<UInterchangeBaseNode> > Nodes;
+
+	/** Scene-node UID -> factory-node UID. See Get/SetAssociatedFactoryNodeUid. */
+	UPROPERTY(VisibleAnywhere, Category = "Registry")
+	TMap<FString, FString> SceneNodeToFactoryNodeRegistry;
 
 	mutable TMap<FString, TArray<FString> > ChildrenCache;
 };

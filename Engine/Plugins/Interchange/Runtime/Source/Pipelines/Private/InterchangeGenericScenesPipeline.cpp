@@ -20,7 +20,9 @@
 #include "InterchangeLightFactoryNode.h"
 #include "InterchangeLightNode.h"
 #include "InterchangeManager.h"
+#include "InterchangeGeometryCacheFactoryNode.h"
 #include "InterchangeMeshActorFactoryNode.h"
+#include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
@@ -61,7 +63,6 @@
 #include "Misc/PackageName.h"
 #include "PackedLevelActor/PackedLevelActor.h"
 #include "PackedLevelActor/PackedLevelActorBuilder.h"
-#include "PreviewScene.h"
 #include "UObject/UObjectIterator.h"
 #include "WorldPartition/WorldPartition.h"
 
@@ -183,15 +184,6 @@ namespace UE::Interchange::Private
 				Actor->UObject::Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 			}
 		}
-	}
-}
-
-UInterchangeGenericLevelPipeline::~UInterchangeGenericLevelPipeline()
-{
-	if (PreviewScene)
-	{
-		delete PreviewScene;
-		PreviewScene = nullptr;
 	}
 }
 
@@ -416,53 +408,19 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 		return;
 	}
 
-	bool IsPartOfNamedLODGroup = false;
-	if (SceneNode->GetCustomDoNotInstantiateInLevel(IsPartOfNamedLODGroup) && IsPartOfNamedLODGroup)
-	{
-		//Note: this scenarios impose a possible issue where children of these skipped Actors we would still want to create.
-		return;
-	}
-
 	CreateActorFactoryNode(GlobalOffsetTransform, SceneNode);
 }
 
 
-//#Interchange_MeshRefactor_TODO:
-//#Interchange_SceneNodeRefactor_TODO
-//TODO: we really need a mechanism to explicitly connect AssetNodes to their respective AssetFactoryNodes..
-//
-// For now however: In case of the new SkeletalMesh creation the UID for SceneNode instantiations is as follows:
-//					Factory_\\{InstantiatingSceneNodeUid} {SkeletonFactoryNodeUid}
-//			OR if it follows no SceneNode instantation pattern:
-//					Factory_{AssetNodeUid}{SkeletonFactoryNodeUid}
-//Especially big todo: given that the config flag 'bConvertStaticsInBoneHierarchyToSkeletals' can produce Statics AND Skeletals on the same SceneNode instance.
-//						this is currently a known technical debt. @Chafik.Achache
-UInterchangeFactoryBaseNode* AttemptAcquireAssetForSkeletonDependencyUid(const UInterchangeBaseNodeContainer* BaseNodeContainer,
-	const UInterchangeBaseNode* TranslatedAssetNode, const UInterchangeSceneNode* SceneNode,
-	const FString SkeletonDependencyUid,
-	FString& OutAssetFactoryNodeUid)
-{
-	if (!TranslatedAssetNode)
-	{
-		return nullptr;
-	}
-
-	UInterchangeFactoryBaseNode* OutAssetFactoryNode = nullptr;
-
-	OutAssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID() + UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonDependencyUid));
-	OutAssetFactoryNode = BaseNodeContainer->GetFactoryNode(OutAssetFactoryNodeUid);
-
-	if (!OutAssetFactoryNode)
-	{
-		OutAssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TEXT("\\") + SceneNode->GetUniqueID() + UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletonDependencyUid));
-		OutAssetFactoryNode = BaseNodeContainer->GetFactoryNode(OutAssetFactoryNodeUid);
-	}
-
-	return OutAssetFactoryNode;
-}
-
 void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode)
 {	
+	bool bDoNotInstantiateInLevel = false;
+	if (SceneNode->GetCustomDoNotInstantiateInLevel(bDoNotInstantiateInLevel) && bDoNotInstantiateInLevel)
+	{
+		//Note: this scenario imposes a possible issue where children of these skipped Actors we would still want to create.
+		return;
+	}
+
 	const UInterchangeBaseNode* TranslatedAssetNode = nullptr;
 	FString AssetInstanceUid;
 	if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
@@ -470,55 +428,17 @@ void UInterchangeGenericLevelPipeline::CreateActorFactoryNode(const FTransform& 
 		TranslatedAssetNode = BaseNodeContainer->GetNode(AssetInstanceUid);
 	}
 
-	// Don't spawn actor factory nodes if our target asset hasn't produced a factory node itself for us to assign (as we likely don't want
-	// e.g. a static mesh component if we don't have a static mesh for it). Currently this is mainly used to prevent us from spawning actor
-	// factory nodes for mesh nodes that were ultimately consumed as collision meshes for other static meshes. We filter for meshes only
-	// to avoid false positives like for cameras/lights, which have translated asset nodes, but no asset factory nodes.
-	//
-	// Note that without this snippet it may seem like these actors don't get assigned any StaticMesh anyway, so is this really that bad an issue?
-	// Well, that is only due to the fact that UInterchangeGenericLevelPipeline::SetUpActorFactoryNode() can't specify the factory dependency correctly
-	// in the collision mesh case, as the produced static mesh factory node won't have the UID based on the collision mesh translated node, but
-	// instead the render mesh translated node. So randomly depending on your scene/setup, if the spawned actor gets finalized after the static mesh
-	// you'd get the render mesh assigned to the collision mesh spawned actor (really wrong), or if it gets finalized before the static mesh you'd
-	// get the actor without anything assigned (slightly wrong / useless)
-	if (const UInterchangeMeshBaseNode* MeshBaseNode = Cast<UInterchangeMeshBaseNode>(TranslatedAssetNode))
+	// If this scene node has a mesh based translated node, make sure it has a corresponding factory node.
+	// Once every mesh pipeline registers its scene node to factory node association (AssociatedFactoryNodeUid),
+	// this UInterchangeMeshBaseNode type check becomes redundant. It should be enough to check that the scene
+	// node resolves a non-empty AssociatedFactoryNodeUid.
+	if (TranslatedAssetNode && TranslatedAssetNode->IsA<UInterchangeMeshBaseNode>())
 	{
-		//Note: these scenarios impose a possible issue where children of these skipped Actors we would still want to create.
-
-		FString AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshBaseNode->GetUniqueID());
-		UInterchangeFactoryBaseNode* AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
-		if (!AssetFactoryNode)
+		if (BaseNodeContainer->GetAssociatedFactoryNodeUid(SceneNode->GetUniqueID()).IsEmpty())
 		{
-			FString SkeletonDependencyUid;
-			if (MeshBaseNode->GetSkeletonDependencyUid(SkeletonDependencyUid))
-			{
-				AssetFactoryNode = AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, SkeletonDependencyUid, AssetFactoryNodeUid);
-				if (!AssetFactoryNode)
-				{
-					return;
-				}
-			}
-			else if (TranslatedAssetNode->IsA<const UInterchangeGeometryCacheNode>())
-			{
-				AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TEXT("GeometryCache_") + MeshBaseNode->GetUniqueID());
-				AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
-				if (!AssetFactoryNode)
-				{
-					return;
-				}
-			}
-			else
-			{
-				//This needs explanation: in case Mesh became SKM because it has a MorphTarget (for example), the "\\StaticToSkinned\\{SceneNode->GetUniqueID}" is used as the Skeleton Node (in InterchangeGenericSkeletalMeshPipeline)
-				AssetFactoryNode = AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, TEXT("\\StaticToSkinned\\") + SceneNode->GetUniqueID(), AssetFactoryNodeUid);
-				if (!AssetFactoryNode)
-				{
-					return;
-				}
-			}
+			return;
 		}
 	}
-
 
 	FString ActorName = SceneNode->GetDisplayLabel();
 
@@ -774,7 +694,7 @@ void UInterchangeGenericLevelPipeline::SetUpActorFactoryNode(UInterchangeActorFa
 		return;
 	}
 
-	if (const UInterchangeMeshBaseNode* MeshBaseNode = Cast<UInterchangeMeshBaseNode>(TranslatedAssetNode))
+	if (TranslatedAssetNode->IsA<UInterchangeMeshBaseNode>())
 	{
 		if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(ActorFactoryNode))
 		{
@@ -795,27 +715,27 @@ void UInterchangeGenericLevelPipeline::SetUpActorFactoryNode(UInterchangeActorFa
 				MeshActorFactoryNode->SetCustomGeometricTransform(GeometricTransform);
 			}
 			
-			FString SkeletonDependencyUid;
-			MeshBaseNode->GetSkeletonDependencyUid(SkeletonDependencyUid);
-
-			FString SKMAssetFactoryNodeUid;
-			UInterchangeFactoryBaseNode* SKMAssetFactoryNode;
-			SKMAssetFactoryNode = AttemptAcquireAssetForSkeletonDependencyUid(BaseNodeContainer, TranslatedAssetNode, SceneNode, SkeletonDependencyUid.IsEmpty() ? (TEXT("\\StaticToSkinned\\") + SceneNode->GetUniqueID()) : SkeletonDependencyUid, SKMAssetFactoryNodeUid);
-
-			if (SKMAssetFactoryNode)
+			// Resolve the asset factory node this scene node instances through the container registry, instead of
+			// reconstructing the factory UID.
+			UInterchangeFactoryBaseNode* AssetFactoryNode = nullptr;
+			const FString AssetFactoryNodeUid = BaseNodeContainer->GetAssociatedFactoryNodeUid(SceneNode->GetUniqueID());
+			if (!AssetFactoryNodeUid.IsEmpty())
 			{
-				MeshActorFactoryNode->AddFactoryDependencyUid(SKMAssetFactoryNodeUid);
-				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(SKMAssetFactoryNodeUid);
-
-				ActorFactoryNode->SetCustomActorClassName(ASkeletalMeshActor::StaticClass()->GetPathName());
-				ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);
+				AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
 			}
-			else
-			{
-				MeshActorFactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID()));
-				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID()));
 
-				if (TranslatedAssetNode->IsA<UInterchangeGeometryCacheNode>())
+			if (AssetFactoryNode)
+			{
+				MeshActorFactoryNode->AddFactoryDependencyUid(AssetFactoryNode->GetUniqueID());
+				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(AssetFactoryNode->GetUniqueID());
+
+				// Pick the actor class from the resolved factory node's concrete type.
+				if (AssetFactoryNode->IsA<UInterchangeSkeletalMeshFactoryNode>())
+				{
+					ActorFactoryNode->SetCustomActorClassName(ASkeletalMeshActor::StaticClass()->GetPathName());
+					ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);
+				}
+				else if (AssetFactoryNode->IsA<UInterchangeGeometryCacheFactoryNode>())
 				{
 					ActorFactoryNode->SetCustomActorClassName(AGeometryCacheActor::StaticClass()->GetPathName());
 					ActorFactoryNode->SetCustomMobility(EComponentMobility::Movable);

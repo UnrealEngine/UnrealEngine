@@ -287,8 +287,11 @@ void UInterchangeGenericMeshPipeline::ExecutePostFactoryPipelineStaticMesh(
 //Note4:
 //	- Worth noting, that if the bBakeMeshes:=true then non-Asset type nodes will generate their respective factory nodes, which might be confusing without the context of pipeline settings.
 //		for ep: UInterchangeInstancedStaticMeshComponentNode would generate the same factoryUid for the StaticMeshFactoryNode as the UInterchangeInstancedStaticMeshComponentFactoryNode.
-bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(const TArray<FString>& NodeUids, FString& OutFactoryNodeUid, FString& OutFactoryNodeName) const
+bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(const TArray<FString>& NodeUids, FString& OutFactoryNodeUid, FString& OutFactoryNodeName, FString& OutInstancingSceneNodeUid) const
 {
+	//Clear up front so every failure path reports an empty representative rather than leaving a caller's prior value stale.
+	OutInstancingSceneNodeUid.Reset();
+
 	//For short if statements:
 	const bool bBakeMeshes = CommonMeshesProperties->bBakeMeshes;
 
@@ -348,19 +351,15 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 			return false;
 		};
 
-	auto GetFirstNodeUid = [&NodeUids]() -> FString
+	// The representative (lexically-first) node UID.
+	FString FirstNodeUid = NodeUids.Num() > 0 ? NodeUids[0] : FString();
+	for (int32 Index = 1; Index < NodeUids.Num(); ++Index)
+	{
+		if (NodeUids[Index] < FirstNodeUid)
 		{
-			FString FirstNodeUid = NodeUids.Num() > 0 ? (NodeUids)[0] : FString();
-			for (int32 Index = 1; Index < NodeUids.Num(); ++Index)
-			{
-				if (NodeUids[Index] < FirstNodeUid)
-				{
-					FirstNodeUid = NodeUids[Index];
-				}
-			}
-
-			return FirstNodeUid;
-		};
+			FirstNodeUid = NodeUids[Index];
+		}
+	}
 
 	auto SetUidAndDisplayLabel = [&OutFactoryNodeUid, &OutFactoryNodeName](const FString& Uid, const FString& Name)
 		{
@@ -370,18 +369,16 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 	
 	if ((CombineStaticMeshesBehavior != EInterchangeCombineStaticMeshesBehavior::DoNotCombine) && bBakeMeshes)
 	{
-		FString NodeUid = GetFirstNodeUid();
-
-		if (const UInterchangeBaseNode* BaseNode = BaseNodeContainer->GetNode(NodeUid))
+		if (const UInterchangeBaseNode* BaseNode = BaseNodeContainer->GetNode(FirstNodeUid))
 		{
-			SetUidAndDisplayLabel(NodeUid, BaseNode->GetDisplayLabel());
+			SetUidAndDisplayLabel(FirstNodeUid, BaseNode->GetDisplayLabel());
 		}
 	}
 	else if ((CombineStaticMeshesBehavior != EInterchangeCombineStaticMeshesBehavior::DoNotCombine) && !bBakeMeshes)
 	{
 		FString Uid;
 		FString DisplayLabel;
-		if (CheckNestedness(GetFirstNodeUid(), Uid, DisplayLabel))
+		if (CheckNestedness(FirstNodeUid, Uid, DisplayLabel))
 		{
 			SetUidAndDisplayLabel(Uid, DisplayLabel);
 		}
@@ -423,6 +420,9 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 
 		return false;
 	}
+
+	// Emit the representative node only when it's a scene node, so the association uses the same node.
+	OutInstancingSceneNodeUid = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(FirstNodeUid)) ? FirstNodeUid : FString();
 
 	return true;
 }
@@ -497,10 +497,13 @@ UInterchangeStaticMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateStatic
 		return nullptr;
 	}
 
-	// Create the static mesh factory node, name it according to the first mesh node compositing the meshes
+	// Create the static mesh factory node, name it according to the first mesh node compositing the meshes.
+	// InstancingSceneNodeUid is the scene node to associate with it; it is empty whenever the representative node is not
+	// a plain scene node - the geometry/asset path, or an instanced-component node - so no association is registered here.
 	FString FactoryNodeUid;
 	FString FactoryDisplayLabel;
-	if (!MakeMeshFactoryNodeUidAndDisplayLabel(NodeUids, FactoryNodeUid, FactoryDisplayLabel))
+	FString InstancingSceneNodeUid;
+	if (!MakeMeshFactoryNodeUidAndDisplayLabel(NodeUids, FactoryNodeUid, FactoryDisplayLabel, InstancingSceneNodeUid))
 	{
 		// Log an error
 		return nullptr;
@@ -509,22 +512,26 @@ UInterchangeStaticMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateStatic
 	UInterchangeFactoryBaseNode* FactoryBaseNode = BaseNodeContainer->GetFactoryNode(FactoryNodeUid);
 	UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<UInterchangeStaticMeshFactoryNode>(FactoryBaseNode);
 
-	if (StaticMeshFactoryNode)
+	if (!StaticMeshFactoryNode)
 	{
-		return StaticMeshFactoryNode;
+		StaticMeshFactoryNode = NewObject<UInterchangeStaticMeshFactoryNode>(BaseNodeContainer, NAME_None);
+		if (!ensure(StaticMeshFactoryNode))
+		{
+			return nullptr;
+		}
+
+		StaticMeshFactoryNode->InitializeStaticMeshNode(FactoryNodeUid, FactoryDisplayLabel, UStaticMesh::StaticClass()->GetName(), BaseNodeContainer);
+		ApplyMeshProperties(StaticMeshFactoryNode);
+
+		FInterchangeMeshLODDataParser MeshLODDataParser(*BaseNodeContainer, StaticMeshFactoryNode, PipelineMeshesUtilities, this, SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT(""));
+		MeshLODDataParser.ProcessNodeUids(NodeUids, CollisionMeshUids);
 	}
 
-	StaticMeshFactoryNode = NewObject<UInterchangeStaticMeshFactoryNode>(BaseNodeContainer, NAME_None);
-	if (!ensure(StaticMeshFactoryNode))
+	// Make sure to associate this scene node with its factory node uid.
+	if (!InstancingSceneNodeUid.IsEmpty())
 	{
-		return nullptr;
+		BaseNodeContainer->SetAssociatedFactoryNodeUid(InstancingSceneNodeUid, FactoryNodeUid);
 	}
-
-	StaticMeshFactoryNode->InitializeStaticMeshNode(FactoryNodeUid, FactoryDisplayLabel, UStaticMesh::StaticClass()->GetName(), BaseNodeContainer);
-	ApplyMeshProperties(StaticMeshFactoryNode);
-
-	FInterchangeMeshLODDataParser MeshLODDataParser(*BaseNodeContainer, StaticMeshFactoryNode, PipelineMeshesUtilities, this, SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT(""));
-	MeshLODDataParser.ProcessNodeUids(NodeUids, CollisionMeshUids);
 
 	return StaticMeshFactoryNode;
 }

@@ -50,6 +50,7 @@ bool UInterchangeBaseNodeContainer::RemoveFactoryNode(const FString& NodeUniqueI
 	if (UInterchangeFactoryBaseNode* OldNode = GetFactoryNode(NodeUniqueID))
 	{
 		Nodes.Remove(NodeUniqueID);
+		RemoveNodeFromRegistry(NodeUniqueID);
 		return true;
 	}
 
@@ -59,13 +60,63 @@ bool UInterchangeBaseNodeContainer::RemoveFactoryNode(const FString& NodeUniqueI
 bool UInterchangeBaseNodeContainer::ReplaceFactoryNode(const FString& NodeUniqueID, UInterchangeFactoryBaseNode* NewNode)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeBaseNodeContainer::ReplaceNode)
+
+	// Capture the scene nodes associated with the old factory node before it is removed, so the association can be
+	// re-pointed at the replacement instead of being dropped by RemoveFactoryNode's registry pruning.
+	TArray<FString> AssociatedSceneNodeUids;
+	for (const TPair<FString, FString>& Entry : SceneNodeToFactoryNodeRegistry)
+	{
+		if (Entry.Value == NodeUniqueID)
+		{
+			AssociatedSceneNodeUids.Add(Entry.Key);
+		}
+	}
+
 	if (RemoveFactoryNode(NodeUniqueID)) //Check existence and confirm it is FactoryNode
 	{
-		AddNode(NewNode);
+		const FString NewNodeUniqueID = AddNode(NewNode);
+		// Only re-point the associations if AddNode actually produced a node present in the container; on failure it
+		// returns InvalidNodeUid(), and re-pointing then would leave the registry referencing a factory node that does
+		// not exist - worse than the pruning RemoveFactoryNode already did.
+		if (IsNodeUidValid(NewNodeUniqueID))
+		{
+			for (const FString& SceneNodeUid : AssociatedSceneNodeUids)
+			{
+				SceneNodeToFactoryNodeRegistry.Add(SceneNodeUid, NewNodeUniqueID);
+			}
+		}
 		return true;
 	}
 
 	return false;
+}
+
+void UInterchangeBaseNodeContainer::SetAssociatedFactoryNodeUid(const FString& SceneNodeUid, const FString& FactoryNodeUid)
+{
+	SceneNodeToFactoryNodeRegistry.Add(SceneNodeUid, FactoryNodeUid);
+}
+
+FString UInterchangeBaseNodeContainer::GetAssociatedFactoryNodeUid(const FString& SceneNodeUid) const
+{
+	if (const FString* FactoryNodeUid = SceneNodeToFactoryNodeRegistry.Find(SceneNodeUid))
+	{
+		return *FactoryNodeUid;
+	}
+	return FString();
+}
+
+void UInterchangeBaseNodeContainer::RemoveNodeFromRegistry(const FString& NodeUniqueID)
+{
+	//A removed node can be either a scene node (registry key) or a factory node (registry value); drop both so no scene
+	//node is left associated with a factory node that no longer exists.
+	SceneNodeToFactoryNodeRegistry.Remove(NodeUniqueID);
+	for (TMap<FString, FString>::TIterator It = SceneNodeToFactoryNodeRegistry.CreateIterator(); It; ++It)
+	{
+		if (It.Value() == NodeUniqueID)
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 bool UInterchangeBaseNodeContainer::IsNodeUidValid(const FString& NodeUniqueID) const
@@ -144,6 +195,20 @@ void UInterchangeBaseNodeContainer::SetNamespace(const FString& Namespace, UClas
 		
 		Nodes.Remove(OldUidToNewUid.Key);
 		AddNode(ToReplaceNode);
+	}
+
+	//Remap the registry keys (scene-node UIDs) and values (factory-node UIDs) with the same swap.
+	if (SceneNodeToFactoryNodeRegistry.Num() > 0)
+	{
+		TMap<FString, FString> RemappedRegistry;
+		RemappedRegistry.Reserve(SceneNodeToFactoryNodeRegistry.Num());
+		for (const TPair<FString, FString>& Entry : SceneNodeToFactoryNodeRegistry)
+		{
+			const FString* NewKey = UniqueIdSwap.Find(Entry.Key);
+			const FString* NewValue = UniqueIdSwap.Find(Entry.Value);
+			RemappedRegistry.Add(NewKey ? *NewKey : Entry.Key, NewValue ? *NewValue : Entry.Value);
+		}
+		SceneNodeToFactoryNodeRegistry = MoveTemp(RemappedRegistry);
 	}
 }
 
@@ -331,6 +396,8 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		Nodes.Reset();
+		//The registry is rebuilt from the serialized data below; drop any stale associations from a prior load first.
+		SceneNodeToFactoryNodeRegistry.Reset();
 	}
 	int32 NodeCount = Nodes.Num();
 	Ar << NodeCount;
@@ -391,6 +458,10 @@ void UInterchangeBaseNodeContainer::SerializeNodeContainerData(FArchive& Ar)
 		}
 		ComputeChildrenCache();
 	}
+
+	//The scene-node -> factory-node registry is not reconstructible from the nodes alone, so it travels with them across
+	//the out-of-process translator's SaveToFile/LoadFromFile round trip. Serialized last so it is reached by both paths.
+	Ar << SceneNodeToFactoryNodeRegistry;
 }
 
 void UInterchangeBaseNodeContainer::SaveToFile(const FString& Filename)
@@ -553,8 +624,28 @@ void UInterchangeBaseNodeContainer::SetupAndReplaceFactoryNode(UInterchangeFacto
 	const FString& OldNodeUID,
 	const FString& ParentNodeUID)
 {
+	// Capture the scene nodes associated with the old factory node before removal, so the association can be re-pointed
+	// at the replacement instead of being dropped by RemoveFactoryNode's registry pruning.
+	TArray<FString> AssociatedSceneNodeUids;
+	for (const TPair<FString, FString>& Entry : SceneNodeToFactoryNodeRegistry)
+	{
+		if (Entry.Value == OldNodeUID)
+		{
+			AssociatedSceneNodeUids.Add(Entry.Key);
+		}
+	}
+
 	if (RemoveFactoryNode(OldNodeUID))
 	{
 		SetupNode(Node, NodeUID, DisplayLabel, ContainerType, ParentNodeUID);
+		// Re-point only if SetupNode actually added a node with this UID; otherwise the registry would reference a
+		// factory node absent from the container.
+		if (IsNodeUidValid(NodeUID))
+		{
+			for (const FString& SceneNodeUid : AssociatedSceneNodeUids)
+			{
+				SceneNodeToFactoryNodeRegistry.Add(SceneNodeUid, NodeUID);
+			}
+		}
 	}
 }

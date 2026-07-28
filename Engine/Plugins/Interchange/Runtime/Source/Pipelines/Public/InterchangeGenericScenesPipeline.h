@@ -14,7 +14,6 @@
 #define UE_API INTERCHANGEPIPELINES_API
 
 class ALevelInstance;
-class FPreviewScene;
 class UInterchangeActorFactoryNode;
 class UInterchangeLevelFactoryNode;
 class UInterchangeStaticMeshFactoryNode;
@@ -40,8 +39,6 @@ class UInterchangeGenericLevelPipeline : public UInterchangePipelineBase
 	GENERATED_BODY()
 
 public:
-	UE_API virtual ~UInterchangeGenericLevelPipeline();
-
 	/** The name of the pipeline that will be display in the import dialog. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (StandAlonePipelineProperty = "True", PipelineInternalEditionData = "True"))
 	FString PipelineDisplayName;
@@ -165,8 +162,6 @@ protected:
 
 	UE_API void CacheActiveJointUids();
 	TSet<FString> Cached_ActiveJointUids;
-
-	FPreviewScene* PreviewScene = nullptr;
 
 private:
 	void CreateActorFactoryNode(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode);

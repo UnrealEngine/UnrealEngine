@@ -108,7 +108,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 
 	TSet<FString> VisitedMeshAssetUids;
 
-	TArray<FString> MeshUids;
+	TArray<FString> SceneNodeUids;
 	for (const FString& MeshUid : MeshInstanceUids)
 	{
 		const FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->GetMeshInstanceByUid(MeshUid);
@@ -120,7 +120,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 			{
 				// If we're baking, always add all scene nodes: We may be trying to bake multiple instances of the same mesh node
 				// into a single big geometry cache asset
-				MeshUids.Add(SceneNode->GetUniqueID());
+				SceneNodeUids.Add(SceneNode->GetUniqueID());
 			}
 			else
 			{
@@ -132,18 +132,22 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 				if (SceneNode->GetCustomAssetInstanceUid(AssetUid) && !VisitedMeshAssetUids.Contains(AssetUid))
 				{
 					VisitedMeshAssetUids.Add(AssetUid);
-					MeshUids.Add(SceneNode->GetUniqueID());
+					SceneNodeUids.Add(SceneNode->GetUniqueID());
 				}
 			}
 		}
 	}
 
-	if (MeshUids.Num() == 0)
+	if (SceneNodeUids.Num() == 0)
 	{
 		return;
 	}
 
-	UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = CreateGeometryCacheFactoryNode(MeshUids);
+	UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = CreateGeometryCacheFactoryNode(SceneNodeUids);
+	if (!GeometryCacheFactoryNode)
+	{
+		return;
+	}
 	GeometryCacheFactoryNodes.Add(GeometryCacheFactoryNode);
 
 	for (const FPayloadInfo& PayloadInfo : AnimPayloads)
@@ -160,12 +164,14 @@ UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeo
 		return nullptr;
 	}
 
+	const FString InstancingSceneNodeUid = MeshUids[0];
+
 	// Name the geometry cache node according to the first non-root node
 	FString GeometryCacheUid;
 	FString DisplayLabel;
 	{
 		// Starting from the first mesh, we go up through its ancestors until we find the first node after the root
-		const UInterchangeBaseNode* Node = BaseNodeContainer->GetNode(MeshUids[0]);
+		const UInterchangeBaseNode* Node = BaseNodeContainer->GetNode(InstancingSceneNodeUid);
 		if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(Node))
 		{
 			const UInterchangeSceneNode* ParentSceneNode = Cast<const UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
@@ -196,14 +202,22 @@ UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeo
 		}
 	}
 
-	const FString StaticMeshUid = TEXT("Factory_GeometryCache_") + GeometryCacheUid;
+	const FString GeometryCacheFactoryNodeUid = TEXT("Factory_GeometryCache_") + GeometryCacheUid;
 	UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = NewObject<UInterchangeGeometryCacheFactoryNode>(BaseNodeContainer, NAME_None);
 	if (!ensure(GeometryCacheFactoryNode))
 	{
 		return nullptr;
 	}
 
-	GeometryCacheFactoryNode->InitializeGeometryCacheNode(StaticMeshUid, DisplayLabel, UGeometryCache::StaticClass()->GetName(), BaseNodeContainer);
+	GeometryCacheFactoryNode->InitializeGeometryCacheNode(GeometryCacheFactoryNodeUid, DisplayLabel, UGeometryCache::StaticClass()->GetName(), BaseNodeContainer);
+
+	// Associate the representative instancing scene node with this factory node so the level/entity pipelines resolve it directly.
+	// Only MeshUids[0] is registered in both baked and non-baked modes: non-baked collapses instances of an asset to a single
+	// scene node, and baked registers only the representative of the group until shared-instancing is followed up.
+	if (Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(InstancingSceneNodeUid)))
+	{
+		BaseNodeContainer->SetAssociatedFactoryNodeUid(InstancingSceneNodeUid, GeometryCacheFactoryNodeUid);
+	}
 
 	// For now, keep all the mesh sections separate since each section will be in its own track in the GeometryCache
 	GeometryCacheFactoryNode->SetCustomKeepSectionsSeparate(true);

@@ -42,6 +42,7 @@ class UInterchangeFactoryBaseNode;
 class UInterchangePipelineBase;
 class UInterchangePythonPipelineBase;
 class ULevel;
+class UWorld;
 
 struct FAnalyticsEventAttribute;
 
@@ -911,6 +912,19 @@ public:
 	UE_API UInterchangeEditorUtilitiesBase* GetEditorUtilities() const;
 
 	/**
+	 * Get the shared transient world, lazily creating it on first use. Importers that need a scratch UWorld (e.g. to
+	 * spawn actors, or build level-instance / blueprint assets) should share this one instead of creating their own.
+	 * Returns nullptr if the world could not be created. Game thread only.
+	 */
+	UE_API UWorld* GetOrCreateTransientWorld();
+
+	/**
+	 * Destroy the shared transient world (if any) so the next GetOrCreateTransientWorld() creates a fresh one - use to
+	 * clear spawned content between imports. Game thread only.
+	 */
+	UE_API void ResetTransientWorld();
+
+	/**
 	 * Check if a non-parallel translator is unlocked for using.
 	 */
 	UE_API bool CanUseTranslator(UInterchangeTranslatorBase* Translator) const;
@@ -1041,6 +1055,10 @@ private:
 
 	//We support one editor utilities class
 	TStrongObjectPtr<UInterchangeEditorUtilitiesBase> EditorUtilities = nullptr;
+
+	//Shared transient world handed to importers that need a scratch UWorld (game thread only). Lazily created by
+	//GetOrCreateTransientWorld and destroyed by ResetTransientWorld / at engine pre-exit.
+	TStrongObjectPtr<UWorld> TransientWorld = nullptr;
 
 	//If interchange is currently importing, we have a timer to watch the cancel and we block GC.
 	FThreadSafeBool bIsActive = false;
