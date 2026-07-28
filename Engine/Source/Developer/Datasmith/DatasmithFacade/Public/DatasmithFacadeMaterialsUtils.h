@@ -98,7 +98,7 @@ public:
 		// bHasColor used to emulate TOptional<> behavior, if bHasColor is false, the Color parameter will be ignored.
 		TOptional<FLinearColor> Color;
 		
-		// bHasScalar used to emulate TOptional<> behavior, if bHasColor is false, the Scalar parameter will be ignored.
+		// bHasScalar used to emulate TOptional<> behavior, if bHasScalar is false, the Scalar parameter will be ignored.
 		TOptional<float> Scalar;
 			
 		float Weight;

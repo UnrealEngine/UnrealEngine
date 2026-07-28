@@ -17,13 +17,13 @@ public:
 		const TCHAR* InElementName
 	);
 
-	// Add a property boolean property to the Datasmith actor.
+	// Add a boolean property to this meta data.
 	void AddPropertyBoolean(
 		const TCHAR* InPropertyName,
 		bool bInPropertyValue
 	);
 
-	// Add a property sRGBA color property to the Datasmith actor.
+	// Add an sRGBA color property to this meta data.
 	void AddPropertyColor(
 		const TCHAR*  InPropertyName,
 		uint8 InR,
@@ -32,25 +32,25 @@ public:
 		uint8 InA
 	);
 
-	// Add a property float property to the Datasmith actor.
+	// Add a float property to this meta data.
 	void AddPropertyFloat(
 		const TCHAR* InPropertyName,
 		float InPropertyValue
 	);
 
-	// Add a property string property to the Datasmith actor.
+	// Add a string property to this meta data.
 	void AddPropertyString(
 		const TCHAR* InPropertyName,
 		const TCHAR* InPropertyValue
 	);
 
-	// Add a property texture property to the Datasmith actor.
+	// Add a texture property to this meta data.
 	void AddPropertyTexture(
 		const TCHAR* InPropertyName,
 		const TCHAR* InTextureFilePath
 	);
 
-	// Add a property vector property to the Datasmith actor.
+	// Add a vector property to this meta data.
 	void AddPropertyVector(
 		const TCHAR* InPropertyName,
 		const TCHAR* InPropertyValue

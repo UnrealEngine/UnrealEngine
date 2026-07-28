@@ -140,9 +140,9 @@ public:
 	 * Sets the 3d position of the vertex
 	 *
 	 * @param Index value to choose the vertex that will be affected
-	 * @x position on the x axis
-	 * @y position on the y axis
-	 * @z position on the z axis
+	 * @param X		position on the x axis
+	 * @param Y		position on the y axis
+	 * @param Z		position on the z axis
 	 */
 	void SetVertex(
 		int32 Index,
@@ -165,9 +165,9 @@ public:
 	 * Sets the 3d normal
 	 *
 	 * @param Index value to choose the normal that will be affected
-	 * @x direction on the x axis
-	 * @y direction on the y axis
-	 * @z direction on the z axis
+	 * @param X		direction on the x axis
+	 * @param Y		direction on the y axis
+	 * @param Z		direction on the z axis
 	 */
 	void SetNormal(
 		int32 Index,
@@ -243,8 +243,9 @@ public:
 	}
 
 	/**
-	 * Sets the 2d position of the UV vertex for the first uv mapping
+	 * Sets the 2d position of the UV vertex in the given UV channel
 	 *
+	 * @param Channel	The channel we want to set the UVs in
 	 * @param Index	Value to choose the vertex that will be affected
 	 * @param U		Horizontal coordinate
 	 * @param V		Vertical coordinate
@@ -274,6 +275,8 @@ public:
 	 *
 	 * @param Channel	The channel we want to retrieve the UVs from
 	 * @param Index		The UV coordinates to retrieve
+	 * @param OutU		Horizontal coordinate
+	 * @param OutV		Vertical coordinate
 	 */
 	void GetUV(
 		int32 Channel,
@@ -312,9 +315,9 @@ public:
 	 *
 	 * @param Index		Index of the face to retrieve the UVs from
 	 * @param Channel	UV channel, starting at 0
-	 * @param Vertex1	Index of the first uv vertex that defines this face
-	 * @param Vertex2	Index of the second uv vertex that defines this face
-	 * @param Vertex3	Index of the third uv vertex that defines this face
+	 * @param OutVertex1	Index of the first uv vertex that defines this face
+	 * @param OutVertex2	Index of the second uv vertex that defines this face
+	 * @param OutVertex3	Index of the third uv vertex that defines this face
 	 */
 	void GetFaceUV(
 		int32 Index,
@@ -337,7 +340,10 @@ public:
 	 * Set a vertex color
 	 *
 	 * @param Index		Index of the vertex color that will be affected
-	 * @param Color		The color for the vertex
+	 * @param R			Red channel of the color for the vertex
+	 * @param G			Green channel of the color for the vertex
+	 * @param B			Blue channel of the color for the vertex
+	 * @param A			Alpha channel of the color for the vertex
 	 */
 	void SetVertexColor(
 		int32 Index,
@@ -354,11 +360,15 @@ public:
 	 * Get the color for a vertex
 	 *
 	 * @param Index		Index of the vertex color to retrieve
+	 * @param OutR		Red channel of the vertex color
+	 * @param OutG		Green channel of the vertex color
+	 * @param OutB		Blue channel of the vertex color
+	 * @param OutA		Alpha channel of the vertex color
 	 */
 	void GetVertexColor(
 		int32 Index,
 		uint8& OutR,
-		uint8 OutG,
+		uint8& OutG,
 		uint8& OutB,
 		uint8& OutA
 	) const
@@ -462,7 +472,7 @@ public:
 		size_t BufferSize
 	) const;
 
-	/** Set the MD5 hash of the current texture file. This should be a hash of its content. */
+	/** Set the MD5 hash of the current Mesh Element file. This should be a hash of its content. */
 	void SetFileHash(
 		const TCHAR* Hash
 	);

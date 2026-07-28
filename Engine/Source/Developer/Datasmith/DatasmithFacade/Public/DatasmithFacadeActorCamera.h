@@ -92,7 +92,7 @@ public:
 		bool bInAllow // allow roll when look-at is active
 	);
 
-	// Get the Datasmith camera look-at actor.
+	// Get the Datasmith camera look-at roll allowed state.
 	bool GetLookAtAllowRoll() const;
 
 	/** The focus method of the camera, either None (no DoF) or Manual */

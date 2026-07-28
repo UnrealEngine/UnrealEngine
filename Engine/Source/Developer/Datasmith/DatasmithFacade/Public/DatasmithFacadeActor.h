@@ -165,12 +165,12 @@ public:
 		return GetNewFacadeActorFromSharedPtr( GetDatasmithActorElement()->GetParentActor() );
 	}
 
-	// Get a mesh actor's visibility
+	// Set a mesh actor's visibility
 	void SetVisibility(
 		bool bInVisibility
 	);
 
-	// Set a mesh actor's visibility
+	// Get a mesh actor's visibility
 	bool GetVisibility() const;
 
 	void SetCastShadow(

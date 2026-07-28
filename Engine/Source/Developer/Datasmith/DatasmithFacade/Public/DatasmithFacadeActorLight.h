@@ -92,10 +92,10 @@ public:
 		const TCHAR* IesFile
 	);
 
-	/** Set if this light is controlled by Ies definition file */
+	/** Get if this light is controlled by Ies definition file */
 	bool GetUseIes() const;
 
-	/** Get if this light is controlled by Ies definition file */
+	/** Set if this light is controlled by Ies definition file */
 	void SetUseIes(
 		bool bUseIes
 	);
@@ -147,18 +147,18 @@ public:
 	);
 
 	/**
-	 *	Returns a new FDatasmithFacadeMaterialID pointing to emissive material on this light
-	 *	If there is no child at the given index, returned value is nullptr.
+	 *	Returns a new FDatasmithFacadeMaterialID pointing to the light function material on this light
+	 *	If no light function material is set on this light, returned value is nullptr.
 	 *	The caller is responsible of deleting the returned object pointer.
 	 **/
 	FDatasmithFacadeMaterialID* GetNewLightFunctionMaterial();
 
-	/** Set emissive material on this light */
+	/** Set the light function material on this light */
 	void SetLightFunctionMaterial(
 		FDatasmithFacadeMaterialID& InMaterial
 	);
 
-	/** Set emissive material on this light */
+	/** Set the light function material on this light */
 	void SetLightFunctionMaterial(
 		const TCHAR* InMaterialName
 	);
