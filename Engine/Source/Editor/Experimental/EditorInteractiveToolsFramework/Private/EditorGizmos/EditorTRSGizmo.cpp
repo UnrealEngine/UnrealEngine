@@ -1421,15 +1421,33 @@ void UEditorTRSGizmo::Setup()
 
 void UEditorTRSGizmo::SetupBehaviors()
 {
+	// Alt+drag over the rotation arcball should fall through to camera orbit unless the arcball
+	// drag-duplicate setting is enabled. All other rotation elements always allow drag duplicate.
+	auto ShouldIgnoreArcballDuplicate = [this](const FInputDeviceState& InputDeviceState) -> bool
+	{
+		if (GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation)
+		{
+			return false;
+		}
+
+		FInputRayHit RayHit;
+		return GetHitPartInternal(FInputDeviceRay(InputDeviceState), RayHit) == ETransformGizmoPartIdentifier::RotateArcball;
+	};
+
 	// Add default mouse hover behavior
 	UMouseHoverBehavior* HoverBehavior = NewObject<UMouseHoverBehavior>();
 	HoverBehavior->Initialize(this);
 	HoverBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY));
-	HoverBehavior->HoverModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
+	HoverBehavior->HoverModifierCheckFunc = [this, ShouldIgnoreArcballDuplicate](const FInputDeviceState& InputDeviceState)
 	{
 		// Filter out Alt unless we need it for duplication
 		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
 		{
+			if (ShouldIgnoreArcballDuplicate(InputDeviceState))
+			{
+				return false;
+			}
+
 			return AllowsDragDuplicate(EDragDuplicateContext::Capture);
 		}
 
@@ -1451,11 +1469,16 @@ void UEditorTRSGizmo::SetupBehaviors()
 		)
 	);
 
-	MouseBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
+	MouseBehavior->ModifierCheckFunc = [this, ShouldIgnoreArcballDuplicate](const FInputDeviceState& InputDeviceState)
 	{
 		// Filter out Alt unless we need it for duplication
 		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
 		{
+			if (ShouldIgnoreArcballDuplicate(InputDeviceState))
+			{
+				return false;
+			}
+
 			return AllowsDragDuplicate(EDragDuplicateContext::Capture);
 		}
 
@@ -4066,18 +4089,9 @@ void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
 
 bool UEditorTRSGizmo::AllowsDragDuplicate(EDragDuplicateContext Context) const
 {
-	const bool bDuplicateInCurrentMode = CurrentMode == EGizmoTransformMode::Translate || (CurrentMode == EGizmoTransformMode::Rotate && GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation);
+	// Drag duplicate is available in Translate and Rotate (never Scale).
+	const bool bDuplicateInCurrentMode = CurrentMode == EGizmoTransformMode::Translate || CurrentMode == EGizmoTransformMode::Rotate;
 	if (!bDuplicateInCurrentMode)
-	{
-		return false;
-	}
-	
-	if (CurrentMode == EGizmoTransformMode::Scale)
-	{
-		return false;
-	}
-	
-	if (CurrentMode == EGizmoTransformMode::Rotate && !GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation)
 	{
 		return false;
 	}
@@ -5300,7 +5314,11 @@ void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
 		{
 			bAltKeyDown = bIsOn;
 
-			if (bAltKeyDown && bInInteraction && AllowsDragDuplicate(EDragDuplicateContext::Action))
+			// A mid-drag Alt press duplicates on any rotation element except the arcball, which duplicates only when its setting is enabled.
+			const bool bDraggingArcball = CurrentMode == EGizmoTransformMode::Rotate && LastHitPart == ETransformGizmoPartIdentifier::RotateArcball;
+			const bool bArcballDuplicateEnabled = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation;
+			const bool bArcballDuplicateSuppressed = bDraggingArcball && !bArcballDuplicateEnabled;
+			if (bAltKeyDown && bInInteraction && !bArcballDuplicateSuppressed && AllowsDragDuplicate(EDragDuplicateContext::Action))
 			{
 				// If already dragging, let's drop a duplicate
 				constexpr bool bDroppingDuplicate = true;
@@ -5390,8 +5408,12 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 		CacheCursorPosition();
 	}
 
-	// Handle Drag Duplicate interaction
-	if (bAltKeyDown && bInInteraction && AllowsDragDuplicate(EDragDuplicateContext::Action))
+	// Handle Drag Duplicate interaction. The rotation arcball only drops a duplicate when its setting is
+	// enabled; otherwise the drag is a plain arcball rotation. All other rotation elements always duplicate.
+	const bool bDraggingArcball = CurrentMode == EGizmoTransformMode::Rotate && LastHitPart == ETransformGizmoPartIdentifier::RotateArcball;
+	const bool bArcballDuplicateEnabled = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation;
+	const bool bArcballDuplicateSuppressed = bDraggingArcball && !bArcballDuplicateEnabled;
+	if (bAltKeyDown && bInInteraction && !bArcballDuplicateSuppressed && AllowsDragDuplicate(EDragDuplicateContext::Action))
 	{
 		DuplicateSelection();
 	}

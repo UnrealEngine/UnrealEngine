@@ -344,8 +344,11 @@ struct FGizmosParameters
 	UPROPERTY(EditAnywhere, Category = "Experimental")
 	bool bPersistHandleSelection = false;
 
-	/** When enabled, drag duplication will work on both translation and rotation (currently Level Editor only). */
-	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
+	/**
+	 * Whether Alt+drag on the rotation arcball duplicates (enabled) or orbits the camera (disabled).
+	 * Rotation axes always duplicate regardless. Field name kept for configuration compatibility; see DisplayName.
+	 */
+	UPROPERTY(EditAnywhere, Category=GizmoInteraction, meta=(DisplayName="Drag Duplicate on Rotation Arcball"))
 	bool bDragDuplicateOnRotation = false;
 
 	/** 
