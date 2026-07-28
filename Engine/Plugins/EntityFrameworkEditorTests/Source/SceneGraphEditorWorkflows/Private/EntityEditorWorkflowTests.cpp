@@ -651,7 +651,8 @@ namespace FEntityEditorWorkflowTests
 						// Without flushing here the proxy actor still has its old transform when
 						// MirrorSelectedElements runs, producing a mirrored result from the wrong
 						// starting pose.
-						FExecutionManager::Get().Execute();
+						// Do a complete entity proxy flush here to be sure.
+						LevelEntityActor->SyncEntityProxies();
 
 						REQUIRE(TestTrue("EntityToMirror selected", Helpers::SelectEntityInEditor(EntityToMirror, LevelEntityActor)));
 
