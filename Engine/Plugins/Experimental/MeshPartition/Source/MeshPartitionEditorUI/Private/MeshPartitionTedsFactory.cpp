@@ -1185,6 +1185,12 @@ void UMegaMeshTedsFactory::ResolveLayerRows()
 
 			 
 
+			// Nothing above resolved, so no usable LayerKey; skip and let it resolve in a future cycle.
+			if (LayerKey.IsEmpty() || !DataStorage->IsRowAvailable(ParentRow))
+			{
+				continue;
+			}
+
 			// First check if it's not already added as that could have happened in a previous iteration of this loop.
 			RowHandle LayerRow = DataStorage->LookupMappedRow(UMegaMeshEditorUISubsystem::Local::MegaMeshMappingDomain, FMapKeyView(LayerKey));
 			if (DataStorage->IsRowAvailable(LayerRow))
