@@ -366,5 +366,4 @@ namespace EpicGames.BuildGraph
 			return [.. Enumerable.Range(0, numOutputs).Select(x => $"#{name}${x}")];
 		}
 	}
-
 }
