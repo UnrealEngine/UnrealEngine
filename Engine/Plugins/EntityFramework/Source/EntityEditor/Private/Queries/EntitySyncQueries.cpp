@@ -1167,14 +1167,19 @@ void UEntitySyncQueries::SetupQueries_SyncIDOStatus(UE::Editor::DataStorage::ICo
 		Select(
 			TEXT("Update entity IDO status when child placeholder is removed"),
 			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FTableRowParentColumn& ParentColumn)
+			[](IQueryContext& Context, RowHandle Row)
 			{
 				if (!UE::IsInstanceDataObjectSupportEnabled())
 				{
 					return;
 				}
 
-				const RowHandle EntityRow = ParentColumn.Parent;
+				const RowHandle EntityRow = Context.GetParentRow(Row);
+				if (!Context.IsRowAvailable(EntityRow))
+				{
+					return;
+				}
+
 				const verse::entity* Entity = nullptr;
 
 				Context.RunSubquery(0, EntityRow, CreateSubqueryCallbackBinding(
@@ -1188,6 +1193,9 @@ void UEntitySyncQueries::SetupQueries_SyncIDOStatus(UE::Editor::DataStorage::ICo
 					EntitySyncQueriesLocals::UpdateIDOStatus(Context, EntityRow, Entity);
 				}
 			})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.Where()
+			.Any<FEntityTag, FEntityComponentTag>()
 		.DependsOn()
 			.SubQuery(EntityUObjectQuery)
 		.Compile());

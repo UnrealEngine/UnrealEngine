@@ -53,7 +53,6 @@
 #if WITH_EDITOR && defined(WITH_TEDS_PREFAB_INTEGRATION)
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -155,14 +154,13 @@ namespace UE::Entity::TEDS::Private
 	static void RegisterPlaceholdersWithDataStorage(
 		UE::Editor::DataStorage::ICoreProvider& DataStorage,
 		UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility,
-		TNotNull<verse::entity*> Entity,
-		UE::Editor::DataStorage::RowHandle EntityRow = UE::Editor::DataStorage::InvalidRowHandle)
+		TNotNull<verse::entity*> Entity)
 	{
 		using namespace UE::Editor::DataStorage;
 
 		// Register placeholder-typed objects (these will be components/owned entities for which we were not able to resolve their type at load/re-instancing time).
 		// This also includes subobject placeholders (may be nested) on non-placeholder components.
-		FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(Entity, [&DataStorage, &DataStorageCompatibility, &Entity, &EntityRow](UObject* Object)
+		FEntitySerializedDataAccess::ForEachObjectWithPlaceholderType(Entity, [&DataStorage, &DataStorageCompatibility](UObject* Object)
 		{
 			// Ensure that the placeholder type is added to TEDS type info.
 			// Placeholder types are created when loading and not necessarily followed by a call to FTedsTypeInfoModule::RefreshTypeInfo()
@@ -175,22 +173,6 @@ namespace UE::Entity::TEDS::Private
 			if (!DataStorage.IsRowAvailable(PlaceholderObjectRow))
 			{
 				PlaceholderObjectRow = DataStorageCompatibility.AddCompatibleObject(Object);
-			}
-
-			// Only set the parent column for owned entity and component placeholders
-			// This entity is not the direct parent of subobject placeholders
-			if (Object->IsA<verse::entity>() || Object->IsA<verse::component>())
-			{
-				if (!DataStorage.IsRowAvailable(EntityRow))
-				{
-					EntityRow = DataStorageCompatibility.FindRowWithCompatibleObject(Entity);
-					if (!DataStorage.IsRowAvailable(EntityRow))
-					{
-						EntityRow = DataStorageCompatibility.AddCompatibleObject(Entity);
-					}
-				}
-
-				DataStorage.AddColumn<FTableRowParentColumn>(PlaceholderObjectRow, { .Parent = EntityRow });
 			}
 
 			// Ensure that the object row is tagged as a placeholder even if it was already available in TEDS
@@ -1898,7 +1880,7 @@ void entity::Initialize(entity* InParent)
 			// Any placeholders in such entities are not directly actionable in the editor so we don't register them in TEDS.
 			&& GetOutermost() != GetTransientPackage())
 		{
-			UE::Entity::TEDS::Private::RegisterPlaceholdersWithDataStorage(*DataStorageInterface, *DataStorageCompatibility, this, ExistingRow);
+			UE::Entity::TEDS::Private::RegisterPlaceholdersWithDataStorage(*DataStorageInterface, *DataStorageCompatibility, this);
 		}		
 	}
 #endif // WITH_EDITOR
