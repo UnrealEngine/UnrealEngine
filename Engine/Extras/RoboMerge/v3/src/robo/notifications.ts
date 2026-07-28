@@ -242,7 +242,7 @@ export class SlackMessages {
 		}
 	}
 
-	async postReply(cl: number, branchArg: BranchArg, message: SlackMessage)> {
+	async postReply(cl: number, branchArg: BranchArg, message: SlackMessage): Promise<void> {
 		const findResult = await this.find(cl, branchArg, message.channel)
 
 		if (findResult) {
@@ -260,7 +260,7 @@ export class SlackMessages {
 
 	// Reply under EVERY message posted for this blockage (main channel, additional channel,
 	// and/or the author's DM thread), rather than assuming one specific channel.
-	async postReplyToAll(cl: number, branchArg: BranchArg, message: SlackMessage) {
+	async postReplyToAll(cl: number, branchArg: BranchArg, message: SlackMessage): Promise<void> {
 		const targets = (await this.persistedMessages.findAll(cl, branchArg))
 			.filter(msg => msg.messageOpts.channel && msg.timestamp)
 
