@@ -1178,7 +1178,7 @@ namespace Nanite
 			Data->NumSegments = MeshInfo.NumSegments;
 			Data->SegmentMapping = MeshInfo.SegmentMapping;
 			Data->SegmentMappingOffset = SegmentMappingAllocator.Allocate(Data->SegmentMapping.Num());
-			Data->NumAssemblyParts = MeshInfo.NumAssemblyParts;
+			Data->NumAssemblyTransforms = MeshInfo.NumAssemblyTransforms;
 			Data->DebugName = MeshInfo.DebugName;
 
 			Data->NumResidentClusters = 0;
@@ -1689,7 +1689,7 @@ namespace Nanite
  				//check(Data.NumResidentClustersUpdate <= Data.NumClusters); // Temporary workaround: NumClusters from cooked data is not always correct for Geometry Collections: UE-194917
 
 				// TODO: Investigate a more conservative MaxNumTriangles for assemblies
-				const uint32 MaxNumTriangles = Data.NumAssemblyParts > 0 ? Data.NumTriangles : (Data.NumResidentClustersUpdate * NANITE_MAX_CLUSTER_TRIANGLES);
+				const uint32 MaxNumTriangles = Data.NumAssemblyTransforms > 0 ? Data.NumTriangles : (Data.NumResidentClustersUpdate * NANITE_MAX_CLUSTER_TRIANGLES);
 				const uint64 MaxNumAuxiliaryDataEntries = CalculateAuxiliaryDataSizeInUints(MaxNumTriangles);
 				const uint64 NewNumAuxiliaryDataEntries = NumAuxiliaryDataEntries + MaxNumAuxiliaryDataEntries;
 				const uint64 NewAuxiliaryDataBufferSize = NewNumAuxiliaryDataEntries * AuxiliaryEntrySize;
@@ -2056,7 +2056,7 @@ namespace Nanite
 					auto Header = (const FStreamOutMeshDataHeader*)(MeshDataReadbackBufferPtr + Data.BaseMeshDataOffset);
 					auto Segments = (const FStreamOutMeshDataSegment*)(Header + 1);
 
-					if (Data.NumAssemblyParts == 0)
+					if (Data.NumAssemblyTransforms == 0)
 					{
 						check(Header->NumClusters <= Data.NumResidentClusters);
 					}
@@ -3125,10 +3125,10 @@ namespace Nanite
 			{
 				uint32 MaxEmittedClusters = Data.NumResidentClustersUpdate;
 
-				if (Data.NumAssemblyParts > 0)
+				if (Data.NumAssemblyTransforms > 0)
 				{
 					// TODO: Investigate a more conservative NumCLAS for assemblies
-					MaxEmittedClusters *= Data.NumAssemblyParts;
+					MaxEmittedClusters *= (1 + Data.NumAssemblyTransforms); // base mesh + N instanced parts
 				}
 
 				return MaxEmittedClusters;

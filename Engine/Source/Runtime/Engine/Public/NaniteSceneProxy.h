@@ -179,7 +179,7 @@ struct FResourceMeshInfo
 	uint32 NumCurves = 0;
 	uint32 NumMaterials = 0;
 	uint32 NumSegments = 0;
-	uint32 NumAssemblyParts = 0;
+	uint32 NumAssemblyTransforms = 0;
 
 	uint32 NumResidentClusters = 0;
 

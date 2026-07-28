@@ -2310,7 +2310,7 @@ FResourceMeshInfo FSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
-	OutInfo.NumAssemblyParts = Resources->NumAssemblyTransforms;
+	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 
 	{
@@ -3191,7 +3191,7 @@ FResourceMeshInfo FSkinnedSceneProxy::GetResourceMeshInfo() const
 
 	OutInfo.NumResidentClusters = Resources->NumResidentClusters;
 
-	OutInfo.NumAssemblyParts = Resources->NumAssemblyTransforms;
+	OutInfo.NumAssemblyTransforms = Resources->NumAssemblyTransforms;
 	OutInfo.bAssembly = Resources->NumAssemblyTransforms > 0;
 
 	{
