@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO.Enumeration;
 using System.Threading.Tasks;
 
 namespace AutomationScripts.Oplog
@@ -468,7 +469,10 @@ namespace AutomationScripts.Oplog
 		/// </summary>
 		/// <remarks>
 		/// Path comparison is case-insensitive. The prefix may be passed with or without a
-		/// trailing slash; trailing slashes are stripped internally.
+		/// trailing slash; trailing slashes are stripped internally. A path segment may contain
+		/// the <c>*</c> (and <c>?</c>) wildcard, matched within that one segment and never across
+		/// a <c>/</c>: e.g. <c>/MyPlugin_*</c> matches every mount whose name begins <c>MyPlugin_</c>
+		/// and, with <paramref name="recursive"/>, everything under those mounts.
 		/// </remarks>
 		public IEnumerable<PackageNode> QueryNodesUnderPath(
 			string pathPrefix,
@@ -487,27 +491,96 @@ namespace AutomationScripts.Oplog
 			}
 
 			return QueryNodes(meta =>
+				IsPackageUnderPath(meta.PackageName, normPrefix, recursive, includeExact: false)
+				&& (extraFilter == null || extraFilter(meta)));
+		}
+
+		/// <summary>
+		/// True when <paramref name="packageName"/> lies under <paramref name="pathPattern"/>. A
+		/// pattern segment may use <c>*</c> / <c>?</c> wildcards (matched within that one segment
+		/// via <see cref="FileSystemName.MatchesSimpleExpression"/>, never spanning a <c>/</c>).
+		/// <paramref name="recursive"/> allows the match at any depth below the pattern; when false
+		/// only a direct child matches. <paramref name="includeExact"/> decides whether the pattern
+		/// node itself (with no segment below it) counts as a match.
+		/// </summary>
+		/// <remarks>Case-insensitive. A trailing slash on the pattern is ignored.</remarks>
+		public static bool IsPackageUnderPath(string packageName, string pathPattern, bool recursive, bool includeExact)
+		{
+			string norm = pathPattern.TrimEnd('/');
+			if (norm.Length == 0)
 			{
-				if (!meta.PackageName.StartsWith(normPrefix, StringComparison.OrdinalIgnoreCase))
+				return false;
+			}
+
+			if (norm.AsSpan().IndexOfAny('*', '?') < 0)
+			{
+				// No wildcard: literal prefix test, preserving the original path semantics.
+				if (!packageName.StartsWith(norm, StringComparison.OrdinalIgnoreCase))
 				{
 					return false;
 				}
-				// Require the next character to be a slash so "/Game" doesn't match "/GameABC/...".
-				if (meta.PackageName.Length <= normPrefix.Length || meta.PackageName[normPrefix.Length] != '/')
+				if (packageName.Length == norm.Length)
+				{
+					return includeExact;
+				}
+				// Require a slash after the prefix so "/Game" doesn't match "/GameABC/...".
+				if (packageName[norm.Length] != '/')
 				{
 					return false;
 				}
-				if (!recursive)
+				if (!recursive && packageName.IndexOf('/', norm.Length + 1) >= 0)
 				{
-					// Non-recursive: reject anything below the immediate child layer.
-					int extraSlash = meta.PackageName.IndexOf('/', normPrefix.Length + 1);
-					if (extraSlash >= 0)
+					return false;
+				}
+				return true;
+			}
+
+			// Wildcard: match each pattern segment against the package's leading segments with the
+			// framework's simple-expression matcher, then apply the same boundary/recursion rules
+			// as the literal branch above. Splitting on '/' keeps each '*' within a single segment.
+			string[] patternSegments = norm.Split('/', StringSplitOptions.RemoveEmptyEntries);
+			ReadOnlySpan<char> remaining = packageName.AsSpan().TrimStart('/');
+
+			int matchedPatternSegments = 0;
+			int extraSegments = 0;
+			while (true)
+			{
+				int slash = remaining.IndexOf('/');
+				ReadOnlySpan<char> segment = slash < 0 ? remaining : remaining.Slice(0, slash);
+
+				if (matchedPatternSegments < patternSegments.Length)
+				{
+					if (!FileSystemName.MatchesSimpleExpression(patternSegments[matchedPatternSegments], segment, ignoreCase: true))
+					{
+						return false;
+					}
+					matchedPatternSegments++;
+				}
+				else
+				{
+					extraSegments++;
+					if (!recursive && extraSegments > 1)
 					{
 						return false;
 					}
 				}
-				return extraFilter == null || extraFilter(meta);
-			});
+
+				if (slash < 0)
+				{
+					break;
+				}
+				remaining = remaining.Slice(slash + 1);
+			}
+
+			if (matchedPatternSegments < patternSegments.Length)
+			{
+				return false;
+			}
+			if (extraSegments == 0)
+			{
+				return includeExact;
+			}
+			return recursive || extraSegments == 1;
 		}
 
 		/// <summary>Returns all startup packages (IsStartupPackage == true).</summary>

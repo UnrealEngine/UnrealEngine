@@ -1251,5 +1251,80 @@ namespace AutomationTool.Tests.Oplog
 			AssertSetEquals(new[] { 0, 1 },
 				g.GetExclusiveDependencyClosure(new[] { Node(g, 0), Node(g, 1) }));
 		}
+
+		// ------------------------------------------------------------
+		// IsPackageUnderPath — literal and wildcard path matching
+		// ------------------------------------------------------------
+
+		[TestMethod]
+		public void IsPackageUnderPath_Literal_MatchesDescendantsWithBoundary()
+		{
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath("/Game/Foo/Bar", "/Game", recursive: true, includeExact: false));
+			// Boundary is a '/', so a sibling mount with a shared prefix must not match.
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath("/GameABC/Foo", "/Game", recursive: true, includeExact: false));
+			// A trailing slash on the pattern is ignored.
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath("/Game/Foo", "/Game/", recursive: true, includeExact: false));
+		}
+
+		[TestMethod]
+		public void IsPackageUnderPath_Literal_ExactAndRecursionRules()
+		{
+			// The pattern node itself only matches when includeExact is set.
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath("/Game", "/Game", recursive: true, includeExact: false));
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath("/Game", "/Game", recursive: true, includeExact: true));
+			// Non-recursive matches a direct child but nothing deeper.
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath("/Game/Foo", "/Game", recursive: false, includeExact: false));
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath("/Game/Foo/Bar", "/Game", recursive: false, includeExact: false));
+		}
+
+		[TestMethod]
+		public void IsPackageUnderPath_Wildcard_MatchesEveryMountOfAFamilyRecursively()
+		{
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha/Meshes/SM_Wall", "/PluginFoo_*", recursive: true, includeExact: false));
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Beta/Textures/T_Floor", "/PluginFoo_*", recursive: true, includeExact: false));
+			// Wildcard is case-insensitive like the literal path test.
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha/Meshes/SM_Wall", "/pluginfoo_*", recursive: true, includeExact: false));
+		}
+
+		[TestMethod]
+		public void IsPackageUnderPath_Wildcard_DoesNotMatchOtherMountsOrCrossSegments()
+		{
+			// A different family, and an unrelated parent, must not match.
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath(
+				"/PluginBar_Alpha/Foo", "/PluginFoo_*", recursive: true, includeExact: false));
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath(
+				"/Game/PluginFoo_Alpha/Foo", "/PluginFoo_*", recursive: true, includeExact: false));
+			// '*' stays within one segment: the mount segment must itself match the pattern.
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo/Alpha/Foo", "/PluginFoo_*", recursive: true, includeExact: false));
+		}
+
+		[TestMethod]
+		public void IsPackageUnderPath_Wildcard_HonorsBoundaryAndRecursion()
+		{
+			// The mount root itself (no segment below) only matches with includeExact.
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha", "/PluginFoo_*", recursive: true, includeExact: false));
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha", "/PluginFoo_*", recursive: true, includeExact: true));
+			// Non-recursive: direct child only.
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha/Root", "/PluginFoo_*", recursive: false, includeExact: false));
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha/Meshes/SM_Wall", "/PluginFoo_*", recursive: false, includeExact: false));
+		}
+
+		[TestMethod]
+		public void IsPackageUnderPath_Wildcard_InteriorPatternWithinSegment()
+		{
+			// A '*' bounded by literals still matches only within the one segment.
+			Assert.IsTrue(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha_Bldg/Foo", "/PluginFoo_*_Bldg", recursive: true, includeExact: false));
+			Assert.IsFalse(PackageGraph.IsPackageUnderPath(
+				"/PluginFoo_Alpha_Prop/Foo", "/PluginFoo_*_Bldg", recursive: true, includeExact: false));
+		}
 	}
 }
