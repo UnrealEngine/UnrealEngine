@@ -2,9 +2,11 @@
 
 #include "UAF/AnimNodes/Montage/UAFMontageSlotNode.h"
 
+#include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/BlendProfile.h"
 #include "Animation/Skeleton.h"
 #include "Injection/UAFMontageComponent.h"
+#include "Notify/UAFNotifyDispatchEntry.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 
@@ -30,12 +32,14 @@ namespace UE::UAF
 	{
 		InitializeAs<FUAFMontageSlotNode>(Context);
 		
+		SetPostAnimOp(&SlotNotifyDispatchOp);
+
 		AddChild(nullptr);
 		SetChildAt(SourceChildIndex, CreateInputNode(Context));
 		
 		if (Data.SlotName.IsNone())
 		{
-			UE_LOGFMT(LogAnimation, Warning, "FUAFMontageSlotContainerNode:: No slot name set. Host Object: [{0}]", GetNameSafe(Context.GetHostObject()));
+			UE_LOGFMT(LogAnimation, Warning, "FUAFMontageSlotNode:: No slot name set. Host Object: [{0}]", GetNameSafe(Context.GetHostObject()));
 		}
 	}
 	
@@ -51,7 +55,7 @@ namespace UE::UAF
 
 	void FUAFMontageSlotNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		SCOPED_NAMED_EVENT(AnimNode_MontageSlotContainer_PreUpdate, FColor::Red);
+		SCOPED_NAMED_EVENT(AnimNode_FMontageSlotNode_PreUpdate, FColor::Red);
 		
 		if (Data.SlotName.IsNone())
 		{
@@ -102,6 +106,7 @@ namespace UE::UAF
 		if (ModuleInstance == nullptr)
 		{
 			TrackedMontageData.Reset();
+			SlotNotifyDispatchOp.ClearNotifies();
 			return;
 		}
 	
@@ -153,10 +158,10 @@ namespace UE::UAF
 			
 			if (const FAnimTrack* AnimTrack = Montage->GetAnimationData(Data.SlotName))
 			{
-				const float ClampedTime = FMath::Clamp(EvalData.GetMontagePosition(), 0.f, AnimTrack->GetLength());
+				const float ClampedTime = FMath::Clamp(EvalData.GetMontagePosition(), 0.0f, AnimTrack->GetLength());
 				if (const FAnimSegment* AnimSegment = AnimTrack->GetSegmentAtTime(ClampedTime))
 				{
-					float AnimPosition = 0;
+					float AnimPosition = 0.0f;
 					if (UAnimSequence* AnimSegmentSequence = Cast<UAnimSequence>(AnimSegment->GetAnimationData(ClampedTime, AnimPosition)))
 					{
 						const float MontageWeight = EvalData.GetBlendInfo().GetBlendedValue();
@@ -180,11 +185,12 @@ namespace UE::UAF
 						
 						// Update entry data 
 						MontageEntry->bSeenThisUpdate = true;
+						MontageEntry->MontageWeight = MontageWeight;
 						MontageEntry->EvalData.AnimPosition = AnimPosition;
 						MontageEntry->EvalData.WeakAnimationSequence = AnimSegmentSequence;
 						MontageEntry->EvalData.DeltaTimeRecord = AnimSegmentDeltaTimeRecord;
 						MontageEntry->EvalData.bIsLooping = bIsLooping;
-						MontageEntry->BlendData.MontageWeight = MontageWeight;
+						MontageEntry->BlendData.NormalizedMontageWeight = MontageWeight;
 						MontageEntry->BlendData.bIsBlendingOut = (EvalData.GetBlendInfo().GetDesiredValue() == 0.0f);
 						MontageEntry->BlendData.bIsAdditive = AnimTrack->IsAdditive();
 						if (!AnimTrack->IsAdditive())
@@ -208,7 +214,12 @@ namespace UE::UAF
 								for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
 								{
 									const float BoneFactor = BlendProfile->GetBoneBlendScale(BoneIndex);
-									BoneWeights[BoneIndex] = UBlendProfile::CalculateBoneWeight(BoneFactor, Mode, BlendInfo, BlendStartAlpha, MontageWeight, /*bInverse*/ false);
+									const float BoneWeight = UBlendProfile::CalculateBoneWeight(BoneFactor, Mode, BlendInfo, BlendStartAlpha, MontageWeight, /*bInverse*/ false);
+									BoneWeights[BoneIndex] = BoneWeight;
+									if (!AnimTrack->IsAdditive())
+									{
+										AccumulatedBelowBoneWeight[BoneIndex] += BoneWeight;
+									}
 								}
 							}
 							else
@@ -217,15 +228,10 @@ namespace UE::UAF
 								for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
 								{
 									BoneWeights[BoneIndex] = MontageWeight;
-								}
-							}
-
-							// Add up this montage's contribution to the per-bone total (per-bone TotalNonAdditiveMontageWeight)
-							if (!AnimTrack->IsAdditive())
-							{
-								for (int32 BoneIndex = 0; BoneIndex < NumProfileBones; ++BoneIndex)
-								{
-									AccumulatedBelowBoneWeight[BoneIndex] += BoneWeights[BoneIndex];
+									if (!AnimTrack->IsAdditive())
+									{
+										AccumulatedBelowBoneWeight[BoneIndex] += MontageWeight;
+									}
 								}
 							}
 						}
@@ -244,16 +250,16 @@ namespace UE::UAF
 			return !Entry.bSeenThisUpdate;
 		});
 		
-		if (TotalMontageWeight > (1.f + ZERO_ANIMWEIGHT_THRESH))
+		if (TotalMontageWeight > (1.0f + ZERO_ANIMWEIGHT_THRESH))
 		{
 			// If we have to re-normalize the weights, we also have to recalculate the total non-additive weight
 			TotalNonAdditiveMontageWeight = 0.0f;
 			for (int32 Index = 0; Index < TrackedMontageData.Num(); ++Index)
 			{
-				TrackedMontageData[Index].BlendData.MontageWeight /= TotalMontageWeight;
+				TrackedMontageData[Index].BlendData.NormalizedMontageWeight /= TotalMontageWeight;
 				if (!TrackedMontageData[Index].BlendData.bIsAdditive)
 				{
-					TotalNonAdditiveMontageWeight += TrackedMontageData[Index].BlendData.MontageWeight;
+					TotalNonAdditiveMontageWeight += TrackedMontageData[Index].BlendData.NormalizedMontageWeight;
 				}
 			}
 		}
@@ -268,12 +274,12 @@ namespace UE::UAF
 			}
 			
 			const float LocalAccumulatedWeight = AccumulatedBelowWeight;
-			AccumulatedBelowWeight += Entry.BlendData.MontageWeight;
+			AccumulatedBelowWeight += Entry.BlendData.NormalizedMontageWeight;
 			
-			const float Denominator = Entry.BlendData.MontageWeight + LocalAccumulatedWeight;
-			const float Alpha = Denominator > ZERO_ANIMWEIGHT_THRESH ?  Entry.BlendData.MontageWeight / Denominator : 0.0f;
+			const float Denominator = Entry.BlendData.NormalizedMontageWeight + LocalAccumulatedWeight;
+			const float Alpha = Denominator > ZERO_ANIMWEIGHT_THRESH ?  Entry.BlendData.NormalizedMontageWeight / Denominator : 0.0f;
 
-			Entry.BlendData.MontageWeight = Alpha;
+			Entry.BlendData.NormalizedMontageWeight = Alpha;
 		}
 
 		// Same adjustment and re-normalization for per bone weights if applicable
@@ -304,6 +310,34 @@ namespace UE::UAF
 
 					const float Denominator = BoneWeight + LocalAccumulatedBoneWeight;
 					Entry.BlendData.NormalizedBoneWeights[BoneIndex] = Denominator > ZERO_ANIMWEIGHT_THRESH ? BoneWeight / Denominator : 0.0f;
+				}
+			}
+		}
+
+		// Gather this slot's montage notifies from the component and resolve their weight, source anim and blend-out state.
+		SlotNotifyDispatchOp.ClearNotifies();
+
+		TArray<FAnimNotifyEventReference> SlotNotifyRefs;
+		if (MontageComponent.GetActiveNotifiesForSlot(Data.SlotName, SlotNotifyRefs))
+		{
+			for (const FAnimNotifyEventReference& Ref : SlotNotifyRefs)
+			{
+				FUAFNotifyDispatchEntry& Entry = SlotNotifyDispatchOp.AddNotify(Ref);
+				
+				// We can grab the montage instance ID via the context data and use it to find the appropriate tracked montage data
+				if (const UE::Anim::FAnimNotifyMontageInstanceContext* MontageContext = Ref.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>())
+				{
+					const FActiveMontageEntry* MontageEntry = TrackedMontageData.FindByPredicate([InstanceID = MontageContext->MontageInstanceID](const FActiveMontageEntry& TrackedEntry)
+						{
+							return TrackedEntry.InstanceID == InstanceID;
+						});
+
+					if (MontageEntry != nullptr)
+					{
+						Entry.Weight = MontageEntry->MontageWeight;
+						Entry.SourceAnim = MontageEntry->EvalData.WeakAnimationSequence.Get();
+						Entry.bIsBlendingOut = MontageEntry->BlendData.bIsBlendingOut;
+					}
 				}
 			}
 		}
@@ -422,6 +456,12 @@ namespace UE::UAF
 		}
 		
 		return FUAFAnimNode::GetInterface(Id, VisitorStack);
+	}
+
+	void FUAFMontageSlotNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
+	{
+		FUAFMontageSlotNode* That = static_cast<FUAFMontageSlotNode*>(This);
+		Collector.AddPropertyReferencesWithStructARO(FUAFAppendNotifiesAnimOp::StaticStruct(), &That->SlotNotifyDispatchOp);
 	}
 
 	const FMontageBlendData* FUAFMontageSlotNode::GetMontageBlendData(const int32 MontageInstanceID)

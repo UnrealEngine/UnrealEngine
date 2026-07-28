@@ -19,18 +19,35 @@ namespace UE::UAF
 	
 	struct FMontagePoseData
 	{
+		// If the montage segment is looping.
 		bool bIsLooping = false;
+		
+		// The position of the animation of the current montage segment.
 		float AnimPosition = 0.0f;
+		
+		// The delta time record created for the animation of the current montage segment.
 		FDeltaTimeRecord DeltaTimeRecord = FDeltaTimeRecord();
+		
+		// The animation sequence being played by the current montage segment.
 		TWeakObjectPtr<UAnimSequence> WeakAnimationSequence = nullptr;
 	};
 	
 	struct FMontageBlendData
 	{
+		// If the montage is additive, which drives how the animation will be applied.
 		bool bIsAdditive = false;
+		
+		// If the montage is blending out, used to control transition completion.
 		bool bIsBlendingOut = false;
-		float MontageWeight = 0.0f;
+		
+		// The montage weight normalized across all montages playing within the same slot.
+		float NormalizedMontageWeight = 0.0f;
+		
+		// The skeleton used for skeleton based blend profiles, if used.
 		TWeakObjectPtr<const USkeleton> Skeleton = nullptr;
+		
+		// Bone weights normalized similar to the montage weight across all montages playing in the same slot. 
+		// Used if any montages with blend profiles are active.
 		TArray<float> NormalizedBoneWeights;
 		
 		const USkeleton* GetSkeleton() const

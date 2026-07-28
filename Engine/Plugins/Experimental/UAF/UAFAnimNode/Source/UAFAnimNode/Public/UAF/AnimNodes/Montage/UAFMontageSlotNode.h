@@ -8,6 +8,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimOps/UAFAppendNotifiesAnimOp.h"
 
 #include "UAFMontageSlotNode.generated.h"
 
@@ -60,6 +61,9 @@ namespace UE::UAF
 			
 		// Flag is this entry is still relevant or can be removed
 		bool bSeenThisUpdate = false;
+		
+		// The montage weight not normalized across all montages playing in the slot. Used for notify dispatch.
+		float MontageWeight = 0.0f;
 	};
 	
 	// Montage slot anim node. 
@@ -72,7 +76,8 @@ namespace UE::UAF
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id, FUAFAnimNodeVisitorStack& VisitorStack) override;
-		
+		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+
 		// IUAFTransitionContainerNode impl
 		UE_API virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) override;
 		
@@ -118,8 +123,10 @@ namespace UE::UAF
 		
 		// Active montage entries, used to provide montage nodes and blends with the relevant data
 		TArray<FActiveMontageEntry> TrackedMontageData;
+
+		// Notify-only op that dispatches this slot's pre-filtered montage notifies, gathered from the montage component each update. 
+		FUAFAppendNotifiesAnimOp SlotNotifyDispatchOp;
 	};
-	
 }
 
 #undef UE_API

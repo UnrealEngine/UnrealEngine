@@ -28,7 +28,7 @@ namespace UE::UAF
 		{
 			PerBoneBlendAnimOp.SetSkeleton(InBlendData.GetSkeleton());
 			PerBoneBlendAnimOp.SetBoneWeights(InBlendData.NormalizedBoneWeights);
-			PerBoneBlendAnimOp.SetUniformWeight(InBlendData.MontageWeight);
+			PerBoneBlendAnimOp.SetUniformWeight(InBlendData.NormalizedMontageWeight);
 			if (GetPostAnimOp() != &PerBoneBlendAnimOp)
 			{
 				SetPostAnimOp(&PerBoneBlendAnimOp);
@@ -36,7 +36,7 @@ namespace UE::UAF
 		}
 		else
 		{
-			BlendAnimOp.SetInterpolationAlpha(InBlendData.MontageWeight);
+			BlendAnimOp.SetInterpolationAlpha(InBlendData.NormalizedMontageWeight);
 			if (GetPostAnimOp() != &BlendAnimOp)
 			{
 				SetPostAnimOp(&BlendAnimOp);

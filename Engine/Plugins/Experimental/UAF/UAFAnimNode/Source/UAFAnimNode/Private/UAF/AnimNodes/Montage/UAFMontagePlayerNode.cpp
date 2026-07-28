@@ -15,7 +15,10 @@ namespace UE::UAF
 		, MontageName(InMontageName)
 	{
 		InitializeAs<FUAFMontagePlayerNode>(Context);
-		
+		DecompressAnimOp.SetDebugOwner(this);
+		// Montage notifies are dispatched on a per-slot basis by the slot node
+		DecompressAnimOp.SetExtractNotifies(false);
+
 		SetPostAnimOp(FUAFNullAnimOp::Get());
 	}
 

@@ -113,13 +113,13 @@ public:
 	// All active and weighted montages copied from the AnimInstance this update.
 	// Will be cleared on the next tick of the montage tick function.
 	UE_API const TArray<FUAFMontageEvalData>& GetMontageEvalData() const;
+	
+	// Retrieves all active montage animation notifies for a specific slot name.
+	// Returns true if any notifies for the given slot name exist.
+	UE_API bool GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const;
 
 private:
 	virtual void OnBindToInstance() override;
-
-	// Retrieves all active montage animation notifies for a specific slot name
-	// returns true if any notifies for the given slot name exist
-	bool GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const;
 	
 	bool HasActiveInertializationRequests() const;
 	const FInertializationRequest* GetInertializationRequestForGroupName(FName SlotGroupName) const;

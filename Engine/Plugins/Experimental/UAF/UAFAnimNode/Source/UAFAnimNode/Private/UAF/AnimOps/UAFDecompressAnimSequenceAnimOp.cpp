@@ -115,6 +115,11 @@ namespace UE::UAF
 
 	void FUAFDecompressAnimSequenceAnimOp::EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator)
 	{
+		if (!bExtractNotifies)
+		{
+			return;
+		}
+
 		const UAnimSequence* AnimSequencePtr = AnimSequence.Get();
 		if (AnimSequencePtr && AnimSequencePtr->GetSkeleton())
 		{

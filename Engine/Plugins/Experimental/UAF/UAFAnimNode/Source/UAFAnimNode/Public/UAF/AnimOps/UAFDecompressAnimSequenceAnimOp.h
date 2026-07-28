@@ -60,6 +60,9 @@ namespace UE::UAF
 		// Sets the total blend weight + blending-out state captured during update
 		void SetCapturedNotifyState(float InWeight, bool bInIsBlendingOut);
 
+		// Sets whether this op emits the sequence's notifies during the notify pass
+		void SetExtractNotifies(bool bInExtractNotifies);
+
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
@@ -100,6 +103,10 @@ namespace UE::UAF
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		bool bIsLooping = false;
 
+		// Whether this op emits the sequence's notifies during the notify pass.
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		bool bExtractNotifies = true;
+
 		// Total blend weight captured from the update context. For notify filtering.
 		float CapturedNotifyWeight = 1.0f;
 
@@ -114,6 +121,11 @@ namespace UE::UAF
 	{
 		CapturedNotifyWeight = InWeight;
 		bCapturedNotifyIsBlendingOut = bInIsBlendingOut;
+	}
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetExtractNotifies(bool bInExtractNotifies)
+	{
+		bExtractNotifies = bInExtractNotifies;
 	}
 
 	inline const UAnimSequence* FUAFDecompressAnimSequenceAnimOp::GetAnimSequence() const
