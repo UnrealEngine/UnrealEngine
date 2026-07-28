@@ -20,5 +20,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Defaults", meta = (MetaClass = "/Script/Engine.GameModeBase"))
 	FSoftClassPath DefaultGameMode;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Workers")
+	FString ServerWorkerExtraArgs;
+
 	virtual FName GetCategoryName() const override { return FName("Game"); }
 };

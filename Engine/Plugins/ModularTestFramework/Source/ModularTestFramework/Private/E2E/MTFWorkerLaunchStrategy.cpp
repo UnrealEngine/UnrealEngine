@@ -204,6 +204,13 @@ namespace UE::MTF::E2E
 		return FString::Printf(TEXT("-nomcp -NoTimeouts -messaging -MTF.E2EWorker=%ls -MTF.E2EWorker.ParentPid=%u%ls%ls%ls%ls -NullRHI -NoSound -NOSPLASH -Unattended"), *GuidStr, ParentPid, *CompanionsArg, *TimeoutArg, *AbsLogArg, *WorkerAssetRegistryArgs());
 	}
 
+	static FString ServerWorkerProjectArgs()
+	{
+		const FString ExtraArgs = GetDefault<UModularTestFrameworkProjectSettings>()->ServerWorkerExtraArgs.TrimStartAndEnd();
+
+		return ExtraArgs.IsEmpty() ? FString() : FString::Printf(TEXT(" %ls"), *ExtraArgs);
+	}
+
 	FString BuildServerCmdline(const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraServerArgs)
 	{
 		const FString CommonArgs = CommonWorkerArgs(SessionGuid, NAME_Server.ToString());
@@ -212,7 +219,7 @@ namespace UE::MTF::E2E
 		if (!GetCookedWorkerExeOverride(/*bServer=*/true).IsEmpty())
 		{
 			// A cooked dedicated server may fake-fork by default; the fake-fork tears down the worker's message bus, so -NoFakeForking keeps it single-process.
-			const FString CookedServerArgs = FString::Printf(TEXT("%ls -NoFakeForking%ls %ls"), *BuildServerURL(Resolved), *GetCookedWorkerBaseDirArg(/*bServer=*/true), *CommonArgs);
+			const FString CookedServerArgs = FString::Printf(TEXT("%ls -NoFakeForking%ls%ls %ls"), *BuildServerURL(Resolved), *GetCookedWorkerBaseDirArg(/*bServer=*/true), *ServerWorkerProjectArgs(), *CommonArgs);
 
 			if (ExtraServerArgs.IsEmpty())
 			{
@@ -227,10 +234,11 @@ namespace UE::MTF::E2E
 
 		if (ExtraServerArgs.IsEmpty())
 		{
-			return FString::Printf(TEXT("\"%ls\" %ls -server %ls"), *ProjectPath, *URL, *CommonArgs);
+			return FString::Printf(TEXT("\"%ls\" %ls -server%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
 		}
 
-		return FString::Printf(TEXT("\"%ls\" %ls -server %ls %ls"), *ProjectPath, *URL, *ExtraServerArgs, *CommonArgs);
+		// Caller args precede the config args: UE arg parsing takes the first occurrence, and per-call intent outranks project-wide config.
+		return FString::Printf(TEXT("\"%ls\" %ls -server %ls%ls %ls"), *ProjectPath, *URL, *ExtraServerArgs, *ServerWorkerProjectArgs(), *CommonArgs);
 	}
 
 	FString BuildClientCmdline(int32 ClientIndex, const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraClientArgs)
@@ -300,7 +308,7 @@ namespace UE::MTF::E2E
 			if (bServer)
 			{
 				// -NoFakeForking: the cooked dedicated server's fake-fork tears down the worker's message bus.
-				return FString::Printf(TEXT("%ls -NoFakeForking%ls %ls"), *URL, *BaseDirArg, *CommonArgs);
+				return FString::Printf(TEXT("%ls -NoFakeForking%ls%ls %ls"), *URL, *BaseDirArg, *ServerWorkerProjectArgs(), *CommonArgs);
 			}
 
 			return FString::Printf(TEXT("%ls -MTF.E2EWorker.Index=%d%ls %ls"), *URL, ClientIndex, *BaseDirArg, *CommonArgs);
@@ -310,7 +318,7 @@ namespace UE::MTF::E2E
 
 		if (bServer)
 		{
-			return FString::Printf(TEXT("\"%ls\" %ls -server %ls"), *ProjectPath, *URL, *CommonArgs);
+			return FString::Printf(TEXT("\"%ls\" %ls -server%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
 		}
 
 		return FString::Printf(TEXT("\"%ls\" %ls -game -MTF.E2EWorker.Index=%d %ls"), *ProjectPath, *URL, ClientIndex, *CommonArgs);
