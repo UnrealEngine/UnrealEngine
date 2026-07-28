@@ -42,6 +42,30 @@ UEdGraphNode_Reference::UEdGraphNode_Reference(const FObjectInitializer& ObjectI
 	bIsOverflow = false;
 }
 
+namespace UE::ReferenceViewer::Private
+{
+	// A runtime-generated Verse class (PKG_RuntimeGenerated) has no content path, so callers show its Verse
+	// path unconditionally (bypassing the content-Verse-path toggle); the flag check keeps on-disk Verse
+	// classes out of that unconditional path.
+	UE::Core::FVersePath GetRuntimeGeneratedClassVersePath(const FAssetIdentifier& AssetId)
+	{
+		if (AssetId.ObjectName.IsNone())
+		{
+			return {};
+		}
+
+		const FString ClassPath = AssetId.PackageName.ToString() + TEXT(".") + AssetId.ObjectName.ToString();
+		if (const UClass* NodeClass = FindObject<UClass>(nullptr, *ClassPath))
+		{
+			if (NodeClass->GetPackage()->HasAnyPackageFlags(PKG_RuntimeGenerated))
+			{
+				return NodeClass->GetVersePath();
+			}
+		}
+		return {};
+	}
+}
+
 void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const TArray<FAssetIdentifier>& NewIdentifiers, const FAssetData& InAssetData, bool bInAllowThumbnail, bool bInIsADuplicate)
 {
 	check(NewIdentifiers.Num() > 0);
@@ -54,7 +78,7 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 	FString MainAssetName = InAssetData.AssetName.ToString();
 	FText AssetTypeDisplayName;
 
-	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));	
+	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 	if (UClass* AssetClass = InAssetData.GetClass())
 	{
 		AssetTypeDisplayName = AssetClass->GetDisplayNameText();
@@ -114,7 +138,7 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 
 		bIsPackage = false;
 	}
-	else if (First.IsPackage() && !InAssetData.IsValid()) 
+	else if (First.IsPackage() && !InAssetData.IsValid())
 	{
 		const FString PackageNameStr = Identifiers[0].PackageName.ToString();
 		if ( PackageNameStr.StartsWith(TEXT("/Script")) )// C++ Packages (/Script Code)
@@ -122,6 +146,31 @@ void UEdGraphNode_Reference::SetupReferenceNode(const FIntPoint& NodeLoc, const 
 			static const FText ScriptText = LOCTEXT("ReferenceScript", "Script");
 			MainAssetName = PackageNameStr.RightChop(8);
 			AssetTypeDisplayName = ScriptText;
+		}
+	}
+	else if (!First.PackageName.IsNone() && !First.ObjectName.IsNone())
+	{
+		// Label by ObjectName even when AssetData is valid: the package's AssetData carries the *package's*
+		// primary-asset name, not the class's, so without this a class-qualified node duplicates the package
+		// node's label.
+		MainAssetName = First.ObjectName.ToString();
+
+		// Only label from the super when it is itself a Verse type (valid GetVersePath), so native roots
+		// (BaseComponent, Object) don't leak onto the type line.
+		const FString PackageNameStr = First.PackageName.ToString();
+		if (FPackageName::IsVersePackage(PackageNameStr))
+		{
+			const FString ClassPath = PackageNameStr + TEXT(".") + First.ObjectName.ToString();
+			if (const UClass* NodeClass = FindObject<UClass>(nullptr, *ClassPath))
+			{
+				if (const UClass* SuperClass = NodeClass->GetSuperClass())
+				{
+					if (SuperClass->GetVersePath().IsValid())
+					{
+						AssetTypeDisplayName = FText::AsCultureInvariant(SuperClass->GetName());
+					}
+				}
+			}
 		}
 	}
 
@@ -307,6 +356,11 @@ FText UEdGraphNode_Reference::GetTooltipText() const
 				}
 			}
 
+			if (!VersePath.IsValid())
+			{
+				VersePath = UE::ReferenceViewer::Private::GetRuntimeGeneratedClassVersePath(AssetId);
+			}
+
 			if (VersePath.IsValid())
 			{
 				TooltipString.Append(VersePath.ToString());
@@ -422,6 +476,11 @@ void UEdGraphNode_Reference::UpdatePath()
 		if (bIsPackage && CachedAssetData.IsValid() && GetReferenceViewerGraph()->IsShowingContentVersePath())
 		{
 			VersePath = CachedAssetData.GetVersePath();
+		}
+
+		if (!VersePath.IsValid())
+		{
+			VersePath = UE::ReferenceViewer::Private::GetRuntimeGeneratedClassVersePath(Identifiers[0]);
 		}
 
 		if (VersePath.IsValid())

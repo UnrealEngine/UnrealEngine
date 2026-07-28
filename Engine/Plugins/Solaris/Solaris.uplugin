@@ -60,6 +60,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "SolarisReferenceViewerExtension",
+			"Type": "EditorNoCommandlet",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "SolarisTestUtils",
 			"Type": "Runtime",
 			"LoadingPhase": "None"
@@ -104,6 +109,13 @@
 		},
 		{
 			"Name": "ContentBrowserAliasDataSource",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
+			"Name": "AssetManagerEditor",
 			"Enabled": true,
 			"TargetAllowList": [
 				"Editor"

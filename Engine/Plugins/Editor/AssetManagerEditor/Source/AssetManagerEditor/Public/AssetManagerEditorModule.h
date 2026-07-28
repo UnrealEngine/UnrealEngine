@@ -44,6 +44,17 @@ struct FAssetManagerDependencyQuery
 	}
 };
 
+/** Node context passed to IAssetManagerEditorModule::OnResolveExtraDependencies(). */
+struct FResolveExtraDependenciesArgs
+{
+	FAssetIdentifier AssetId;
+
+	/** True for incoming referencers, false for outgoing dependencies. */
+	bool bReferencers = false;
+
+	FAssetManagerDependencyQuery Query;
+};
+
 DECLARE_LOG_CATEGORY_EXTERN(LogAssetManagerEditor, Log, All);
 
 DECLARE_DELEGATE_RetVal(FText, FOnGetPrimaryAssetDisplayText);
@@ -53,6 +64,7 @@ DECLARE_DELEGATE_OneParam(FOnSetPrimaryAssetId, FPrimaryAssetId);
 class SToolTip;
 class SWidget;
 struct FAssetData;
+struct FAssetDependency;
 
 /** Struct containing the information about currently investigated asset context */
 struct FAssetManagerEditorRegistrySource
@@ -533,6 +545,10 @@ public:
 	/** Passes commandlist and command info array to be updated by any of the registered delegates. Broadcast from AppendRegisteredCommandsToCommandList */
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FRegisterAdditionalReferenceViewerCommands, TSharedRef<FUICommandList>, TArray<TSharedPtr<FUICommandInfo>>&);
 	virtual FRegisterAdditionalReferenceViewerCommands &OnRegisterAdditionalReferenceViewerCommands() = 0;
+
+	/** Lets external modules contribute extra dependencies/referencers the Asset Registry can't describe. */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnResolveExtraDependencies, const FResolveExtraDependenciesArgs&, TArray<FAssetDependency>&);
+	virtual FOnResolveExtraDependencies& OnResolveExtraDependencies() = 0;
 
 	/** Returns our list of command info populated by OnRegisterAdditionalReferenceViewerCommands. Needed to be tracked separately from command list to populate commands in menu ui */
 	virtual const TArray<TSharedPtr<FUICommandInfo>>& GetRegisteredAdditionalReferenceViewerCommands() = 0;

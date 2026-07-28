@@ -377,6 +377,7 @@ public:
 	virtual void AppendRegisteredCommandsToCommandList(TSharedRef<FUICommandList> ListToAppendTo) override;
 	virtual FRegisterAdditionalReferenceViewerCommands& OnRegisterAdditionalReferenceViewerCommands() override { return RegisteredCommands; }
 	virtual const TArray<TSharedPtr<FUICommandInfo>>& GetRegisteredAdditionalReferenceViewerCommands() override { return AdditionalCommandsInfoList; }
+	virtual FOnResolveExtraDependencies& OnResolveExtraDependencies() override { return ResolveExtraDependenciesDelegate; }
 	virtual TSharedRef<SWidget> CreateAssetSourceControlContextMenu(const TArray<FAssetData>& SelectedAssets) override;
 
 private:
@@ -458,6 +459,8 @@ private:
 
 	/**Delegate for registering additional Commands */
 	FRegisterAdditionalReferenceViewerCommands RegisteredCommands;
+
+	FOnResolveExtraDependencies ResolveExtraDependenciesDelegate;
 
 	TArray<TSharedPtr<FUICommandInfo>> AdditionalCommandsInfoList;
 

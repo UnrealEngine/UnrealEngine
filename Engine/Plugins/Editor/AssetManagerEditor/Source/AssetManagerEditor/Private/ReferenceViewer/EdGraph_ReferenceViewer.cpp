@@ -1017,6 +1017,14 @@ void UEdGraph_ReferenceViewer::GetSortedLinks(const TArray<FAssetIdentifier>& Id
 			AssetRegistry.GetDependencies(AssetId, LinksToAsset, Query.Categories, Query.Flags);
 		}
 
+		{
+			FResolveExtraDependenciesArgs Args;
+			Args.AssetId = AssetId;
+			Args.bReferencers = bReferencers;
+			Args.Query = Query;
+			IAssetManagerEditorModule::Get().OnResolveExtraDependencies().Broadcast(Args, LinksToAsset);
+		}
+
 		// Sort the links from most important kind of link to least important kind of link, so that if we can't display them all in an ExceedsMaxSearchBreadth test, we
 		// show the most important links.
 		Algo::Sort(LinksToAsset, [&CategoryOrder, &IsHard](const FAssetDependency& A, const FAssetDependency& B)
