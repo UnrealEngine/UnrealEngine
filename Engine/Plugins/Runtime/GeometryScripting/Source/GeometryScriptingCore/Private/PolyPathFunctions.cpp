@@ -3,6 +3,7 @@
 #include "GeometryScript/PolyPathFunctions.h"
 
 #include "Curve/CurveUtil.h"
+#include "SplineSamplingUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PolyPathFunctions)
 
@@ -191,241 +192,13 @@ void UGeometryScriptLibrary_PolyPathFunctions::ConvertArrayOfVector2DToPolyPath(
 	}
 }
 
-namespace UE::Local::SplinePathHelpers
-{
-	// Get the sampling range, and whether it is a distance range (otherwise, assume it's a time range)
-	void GetRangeFromSamplingOptions(const USplineComponent* Spline, const FGeometryScriptSplineSamplingOptions& SamplingOptions, float& OutStart, float& OutEnd, bool& bOutIsDistanceRange)
-	{
-		OutStart = SamplingOptions.RangeStart;
-		OutEnd = SamplingOptions.RangeEnd;
-		bOutIsDistanceRange = 
-			   SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::FullSpline
-			|| SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::DistanceRange;
-		if (bOutIsDistanceRange)
-		{
-			float SplineLength = Spline->GetSplineLength();
-			
-			if (SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::FullSpline)
-			{
-				OutStart = 0;
-				OutEnd = SplineLength;
-			}
-		}
-		// else it's a time range; values can be left as they are
-	}
-
-	// Note: this does *not* support wrapped values
-	float DistanceToTime(const USplineComponent* Spline, float Distance, bool bConstantSpeed)
-	{
-		if (bConstantSpeed)
-		{
-			return Distance * Spline->Duration / Spline->GetSplineLength();
-		}
-		else
-		{
-			checkSlow(Distance >= 0 && Distance <= Spline->GetSplineLength());
-			return Spline->GetTimeAtDistanceAlongSpline(Distance);
-		}
-	};
-
-	// Convert a Time parameter from a 'Constant Speed' to a 'Varying Speed' value, or vice versa
-	// e.g., if bWasConstantSpeed is true, this reports what Time would get to the same location on the spline if we were instead evaluating the spline at varying speed
-	float SwitchTimeType(const USplineComponent* Spline, float Time, bool bWasConstantSpeed, bool bAllowWrappingIfClosed = true)
-	{
-		const float Duration = Spline->Duration;
-		float InRangeTime = Time;
-		float TimeAtStartOfLoop = 0;
-		if (!bAllowWrappingIfClosed)
-		{
-			InRangeTime = FMath::Clamp(Time, 0, Duration);
-		}
-		else
-		{
-			InRangeTime = FMath::Fmod(Time, Duration);
-			if (InRangeTime < 0)
-			{
-				InRangeTime += Duration;
-			}
-			TimeAtStartOfLoop = FMath::Floor(Time / Duration) * Duration;
-		}
-		const float InRangeTimeFrac = InRangeTime / Duration;
-		float InRangeDistance = 0;
-		if (bWasConstantSpeed)
-		{
-			InRangeDistance = InRangeTimeFrac * Spline->GetSplineLength();
-		}
-		else
-		{
-			const int32 NumSegments = Spline->GetNumberOfSplineSegments();
-			// Note: 'InputKey' values correspond to the spline in parameter space, in the range of 0 to NumSegments
-			const float InRangeInputKey = InRangeTimeFrac * NumSegments;
-			InRangeDistance = Spline->GetDistanceAlongSplineAtSplineInputKey(InRangeInputKey);
-		}
-
-		float ConvertedInRangeTime = DistanceToTime(Spline, InRangeDistance, !bWasConstantSpeed);
-		return TimeAtStartOfLoop + ConvertedInRangeTime;
-	}
-
-	// Helper to handle UniformDistance or UniformTime sampling
-	bool IterateSamplesInRange(
-		const USplineComponent* Spline,
-		const FGeometryScriptSplineSamplingOptions& SamplingOptions,
-		bool bWantPos,
-		TFunctionRef<void(const FVector&)> PositionFunc,
-		bool bWantTime,
-		TFunctionRef<void(float)> TimeFunc
-	)
-	{
-		if (!bWantPos && !bWantTime)
-		{
-			return false;
-		}
-
-		float Start, End;
-		bool bWasDistanceRange;
-		GetRangeFromSamplingOptions(Spline, SamplingOptions, Start, End, bWasDistanceRange);
-		// For consistent handling below, always convert Distance to a TimeRange_ConstantSpeed-based range (by re-scaling)
-		if (bWasDistanceRange)
-		{
-			float DistanceToTimeFrac = Spline->Duration / Spline->GetSplineLength();
-			Start *= DistanceToTimeFrac;
-			End *= DistanceToTimeFrac;
-		}
-
-		const bool bAllowWrap = Spline->IsClosedLoop() && SamplingOptions.RangeMethod != EGeometryScriptEvaluateSplineRange::FullSpline;
-
-		// UniformDistance and UniformTime sampling correspond to two different parameterizations of the spline:
-		// TimeRange_ConstantSpeed and TimeRange_VariableSpeed, respectively.
-		// To make the sampling easier, we convert the range values to use the same parameterization as the sampling.
-		bool bTimeRangeWasConstantSpeed = SamplingOptions.RangeMethod != EGeometryScriptEvaluateSplineRange::TimeRange_VariableSpeed;
-		const bool bUniformSampleSpacing = SamplingOptions.SampleSpacing == EGeometryScriptSampleSpacing::UniformDistance;
-		if (bUniformSampleSpacing != bTimeRangeWasConstantSpeed)
-		{
-			Start = UE::Local::SplinePathHelpers::SwitchTimeType(Spline, Start, bTimeRangeWasConstantSpeed, bAllowWrap);
-			End = UE::Local::SplinePathHelpers::SwitchTimeType(Spline, End, bTimeRangeWasConstantSpeed, bAllowWrap);
-		}
-		
-		const float MaxValue = Spline->Duration;
-		if (!bAllowWrap)
-		{
-			End = FMath::Min(MaxValue, End);
-			Start = FMath::Max(0, Start);
-		}
-
-		const float Range = End - Start;
-		if (Range < 0)
-		{
-			return false;
-		}
-
-		auto GetPos = [bUniformSampleSpacing, Spline, &SamplingOptions](float Value) -> FVector
-		{
-			return Spline->GetLocationAtTime(Value, SamplingOptions.CoordinateSpace, bUniformSampleSpacing);
-		};
-		auto WrapValue = [MaxValue](float Value)
-		{
-			float WrappedValue = FMath::Fmod(Value, MaxValue);
-			if (WrappedValue < 0)
-			{
-				WrappedValue += MaxValue;
-			}
-			return WrappedValue;
-		};
-
-		int32 UseSamples = FMath::Max(2, SamplingOptions.NumSamples);
-		// If we span 0 range, just report the single point
-		if (Range == 0)
-		{
-			UseSamples = 1;
-		}
-		// In non-loops, we adjust DivNum so we exactly sample the end of the spline
-		// In loops we don't sample the endpoint, by convention, as it's the same as the start
-		const bool bSampleExactEnd = !(Spline->IsClosedLoop() && SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::FullSpline);
-		const float DivNum = float(UseSamples - (int32)bSampleExactEnd);
-
-		for (int32 Idx = 0; Idx < UseSamples; Idx++)
-		{
-			float Value = Start + Range * ((float)Idx / DivNum);
-			if (bAllowWrap)
-			{
-				Value = WrapValue(Value);
-			}
-
-			if (bWantPos)
-			{
-				FVector Pos = GetPos(Value);
-				PositionFunc(Pos);
-			}
-			if (bWantTime)
-			{
-				TimeFunc(Value);
-			}
-		}
-		return true;
-	}
-
-	// return true if it's a full loop, and we've omitted the final point (which matched the start point)
-	bool ErrorBasedSampleInRange(const USplineComponent* Spline, FGeometryScriptSplineSamplingOptions SamplingOptions, TArray<FVector>& OutPositions, TArray<double>& OutDistances)
-	{
-		// this function does error tolerance sampling so we expect the options to match that
-		ensure(SamplingOptions.SampleSpacing == EGeometryScriptSampleSpacing::ErrorTolerance);
-
-		bool bIsLoop = Spline->IsClosedLoop() && SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::FullSpline;
-		float SquaredErrorTolerance = FMath::Max(KINDA_SMALL_NUMBER, SamplingOptions.ErrorTolerance * SamplingOptions.ErrorTolerance);
-		float UseRangeStart, UseRangeEnd;
-		bool bIsDistanceRange;
-		UE::Local::SplinePathHelpers::GetRangeFromSamplingOptions(Spline, SamplingOptions, UseRangeStart, UseRangeEnd, bIsDistanceRange);
-		if (bIsDistanceRange)
-		{
-			bool bAllowWrap = SamplingOptions.RangeMethod != EGeometryScriptEvaluateSplineRange::FullSpline;
-			Spline->ConvertSplineToPolyline_InDistanceRange(
-				SamplingOptions.CoordinateSpace, SquaredErrorTolerance, UseRangeStart, UseRangeEnd, OutPositions, OutDistances, bAllowWrap);
-		}
-		else
-		{
-			bool bConstantSpeed = SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::TimeRange_ConstantSpeed;
-			Spline->ConvertSplineToPolyline_InTimeRange(
-				SamplingOptions.CoordinateSpace, SquaredErrorTolerance, UseRangeStart, UseRangeEnd, bConstantSpeed, OutPositions, OutDistances, true);
-		}
-		if (bIsLoop && !OutPositions.IsEmpty())
-		{
-			// delete the duplicate end-point for loops
-			OutPositions.RemoveAt(OutPositions.Num() - 1);
-			OutDistances.RemoveAt(OutDistances.Num() - 1);
-		}
-		checkSlow(OutPositions.Num() == OutDistances.Num());
-
-		return bIsLoop;
-	}
-}
-
 void UGeometryScriptLibrary_PolyPathFunctions::ConvertSplineToPolyPath(const USplineComponent* Spline, FGeometryScriptPolyPath& PolyPath, FGeometryScriptSplineSamplingOptions SamplingOptions)
 {
 	PolyPath.Reset();
 	if (Spline)
 	{
-		bool bIsLoop = Spline->IsClosedLoop() && SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::FullSpline;
-		PolyPath.bClosedLoop = bIsLoop;
-		if (SamplingOptions.SampleSpacing == EGeometryScriptSampleSpacing::ErrorTolerance)
-		{
-			TArray<double> Distances_Unused;
-			UE::Local::SplinePathHelpers::ErrorBasedSampleInRange(Spline, SamplingOptions, *PolyPath.Path, Distances_Unused);
-		}
-		else
-		{
-			int32 ExpectSamples = FMath::Max(2, SamplingOptions.NumSamples);
-			PolyPath.Path->Reserve(ExpectSamples);
-			UE::Local::SplinePathHelpers::IterateSamplesInRange(
-				Spline,
-				SamplingOptions,
-				true,
-				[&PolyPath](FVector Pos)
-				{
-					PolyPath.Path->Add(Pos);
-				},
-				false,
-				[](float) {});
-		}
+		PolyPath.bClosedLoop = Spline->IsClosedLoop() && SamplingOptions.RangeMethod == EGeometryScriptEvaluateSplineRange::FullSpline;
+		UE::Private::SplineSampling::SampleSplinePositions(Spline, SamplingOptions, *PolyPath.Path);
 	}
 }
 
@@ -470,12 +243,12 @@ bool UGeometryScriptLibrary_PolyPathFunctions::SampleSplineToTransforms(
 	{
 		TArray<double> Distances;
 		TArray<FVector> Positions_Unused;
-		UE::Local::SplinePathHelpers::ErrorBasedSampleInRange(Spline, SamplingOptions, Positions_Unused, Distances);
+		UE::Private::SplineSampling::ErrorBasedSampleInRange(Spline, SamplingOptions, Positions_Unused, Distances);
 		Frames.Reserve(Distances.Num());
 		FrameTimes.Reserve(Distances.Num());
 		for (float Dist : Distances)
 		{
-			float Time = UE::Local::SplinePathHelpers::DistanceToTime(Spline, Dist, bOutputConstantSpeed);
+			float Time = UE::Private::SplineSampling::DistanceToTime(Spline, Dist, bOutputConstantSpeed);
 			AddAtTime(Time);
 		}
 	}
@@ -484,7 +257,7 @@ bool UGeometryScriptLibrary_PolyPathFunctions::SampleSplineToTransforms(
 		int32 ExpectSamples = FMath::Max(2, SamplingOptions.NumSamples);
 		Frames.Reserve(ExpectSamples);
 		FrameTimes.Reserve(ExpectSamples);
-		UE::Local::SplinePathHelpers::IterateSamplesInRange(
+		UE::Private::SplineSampling::IterateSamplesInRange(
 			Spline,
 			SamplingOptions,
 			false,
