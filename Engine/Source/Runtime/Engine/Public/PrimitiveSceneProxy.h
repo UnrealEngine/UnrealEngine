@@ -704,20 +704,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void SetCollisionEnabled_RenderThread(const bool bNewEnabled);
 
 	/**
-	* Set the custom depth enabled flag
-	*
-	* @param the new value
-	*/
-	void SetCustomDepthEnabled_GameThread(const bool bInRenderCustomDepth);
-
-	/**
-	* Set the custom depth enabled flag (RENDER THREAD)
-	*
-	* @param the new value
-	*/
-	void SetCustomDepthEnabled_RenderThread(const bool bInRenderCustomDepth);
-
-	/**
 	* Set the custom depth stencil value
 	*
 	* @param the new value

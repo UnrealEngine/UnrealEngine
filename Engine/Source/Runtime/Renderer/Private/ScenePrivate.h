@@ -1854,7 +1854,6 @@ public:
 	virtual bool RequestGPUSceneUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo, EPrimitiveDirtyState PrimitiveDirtyState) override;
 	virtual bool RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo) override;
 
-	virtual void RefreshNaniteRasterBins(FPrimitiveSceneInfo& PrimitiveSceneInfo) override;
 	virtual void ReloadNaniteFixedFunctionBins() override;
 
 	FVirtualShadowMapArrayCacheManager* GetVirtualShadowMapCache();

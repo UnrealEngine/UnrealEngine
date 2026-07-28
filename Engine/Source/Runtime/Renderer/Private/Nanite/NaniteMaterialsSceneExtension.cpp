@@ -209,20 +209,6 @@ void FMaterialsSceneExtension::RefreshNaniteRasterBins(FMaterialsPrimitiveBins& 
 	SetNaniteRasterBinsRenderCustomDepth(PersistentIndex, bShouldRenderCustomDepth);
 }
 
-void FMaterialsSceneExtension::RefreshNaniteRasterBins(FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth)
-{
-	// Out-of-band custom-depth toggle (FScene::RefreshNaniteRasterBins). Acquire our own write view to reach the bin entry.
-	auto BinsView = PrimitiveBins.GetWriteView();
-	if (BinsView.Contains(PersistentIndex))
-	{
-		RefreshNaniteRasterBins(BinsView[PersistentIndex], PersistentIndex, bShouldRenderCustomDepth);
-	}
-	else
-	{
-		SetNaniteRasterBinsRenderCustomDepth(PersistentIndex, bShouldRenderCustomDepth);
-	}
-}
-
 static void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneInfo, bool bLumenEnabled, FNaniteMaterialListContext& MaterialListContext)
 {
 	FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;

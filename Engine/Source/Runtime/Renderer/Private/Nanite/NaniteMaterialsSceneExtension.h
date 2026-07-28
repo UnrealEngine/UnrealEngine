@@ -130,7 +130,6 @@ public:
 	auto GetPrimitiveBinsWriteView() { return PrimitiveBins.GetWriteView(); }
 	bool ContainsPrimitiveBins(FPersistentPrimitiveIndex PersistentIndex) const { return PrimitiveBins.Contains(PersistentIndex); }
 	void RefreshNaniteRasterBins(FMaterialsPrimitiveBins& Bins, FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth);
-	void RefreshNaniteRasterBins(FPersistentPrimitiveIndex PersistentIndex, bool bShouldRenderCustomDepth);
 	bool GetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex) const;
 	void SetNaniteRasterBinsRenderCustomDepth(FPersistentPrimitiveIndex PersistentIndex, bool bValue);
 

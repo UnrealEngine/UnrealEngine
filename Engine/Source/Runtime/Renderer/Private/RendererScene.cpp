@@ -838,14 +838,6 @@ bool FScene::RequestUniformBufferUpdate(FPrimitiveSceneInfo& PrimitiveSceneInfo)
 	return PrimitiveSceneInfo.RequestUniformBufferUpdate();
 }
 
-void FScene::RefreshNaniteRasterBins(FPrimitiveSceneInfo& PrimitiveSceneInfo)
-{
-	if (auto MaterialsExtension = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())
-	{
-		MaterialsExtension->RefreshNaniteRasterBins(PrimitiveSceneInfo.GetPersistentIndex(), PrimitiveSceneInfo.Proxy->ShouldRenderCustomDepth());
-}
-}
-
 void FScene::ReloadNaniteFixedFunctionBins()
 {
 	if (auto MaterialsExtension = GetExtensionPtr<Nanite::FMaterialsSceneExtension>())

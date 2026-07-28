@@ -1066,48 +1066,6 @@ void FPrimitiveSceneProxy::SetLevelInstanceEditingState_GameThread(const bool bI
 }
 
 /**
-* Set the custom depth enabled flag
-*
-* @param the new value
-*/
-void FPrimitiveSceneProxy::SetCustomDepthEnabled_GameThread(const bool bInRenderCustomDepth)
-{
-	check(IsInGameThread());
-
-	ENQUEUE_RENDER_COMMAND(FSetCustomDepthEnabled)(
-		[this, bInRenderCustomDepth](FRHICommandList& RHICmdList)
-		{
-			this->SetCustomDepthEnabled_RenderThread(bInRenderCustomDepth);
-		});
-}
-
-/**
-* Set the custom depth enabled flag (RENDER THREAD)
-*
-* @param the new value
-*/
-void FPrimitiveSceneProxy::SetCustomDepthEnabled_RenderThread(const bool bInRenderCustomDepth)
-{
-	check(IsInRenderingThread());
-	if (bRenderCustomDepth != bInRenderCustomDepth)
-	{
-		bRenderCustomDepth = bInRenderCustomDepth;
-
-		if (PrimitiveSceneInfo)
-		{
-			Scene->RequestUniformBufferUpdate(*PrimitiveSceneInfo);
-
-			if (IsNaniteMesh())
-			{
-				// We have to invalidate the primitive scene info's Nanite raster bins to refresh
-				// whether or not they should render custom depth.
-				Scene->RefreshNaniteRasterBins(*PrimitiveSceneInfo);
-			}
-		}
-	}
-}
-
-/**
 * Set the DrawInGame and the DrawInEditor flags (RENDER THREAD)
 *
 * @param the new value
