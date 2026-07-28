@@ -9,6 +9,7 @@
 #include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
+#include "EdGraphSchema_K2.h"
 #include "ScopedTransaction.h"
 #endif
 
