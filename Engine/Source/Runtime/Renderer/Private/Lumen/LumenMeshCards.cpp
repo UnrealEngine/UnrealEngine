@@ -463,7 +463,7 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 		{
 			LumenSceneData.PrimitivesToUpdateMeshCards.Reset();
 
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene.Primitives.Num(); ++PrimitiveIndex)
+			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene.GetNumPrimitives(); ++PrimitiveIndex)
 			{
 				LumenSceneData.PrimitivesToUpdateMeshCards.Add(PrimitiveIndex);
 			}
@@ -480,7 +480,7 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 			auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 			for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
 			{
-				if (PrimitiveIndex < Scene.Primitives.Num())
+				if (Scene.IsValidPackedPrimitiveIndex(PrimitiveIndex))
 				{
 					FPersistentPrimitiveIndex Id = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
 					const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
@@ -500,16 +500,17 @@ void UpdateLumenMeshCards(FRDGBuilder& GraphBuilder, FRDGScatterUploadBuilder& U
 				[&LumenSceneData, &Scene, NumIndices] (FRDGScatterUploader& Uploader)
 			{
 				auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+				const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 
 				for (int32 PrimitiveIndex : LumenSceneData.PrimitivesToUpdateMeshCards)
 				{
-					if (PrimitiveIndex < Scene.Primitives.Num())
+					if (Scene.IsValidPackedPrimitiveIndex(PrimitiveIndex))
 					{
 						FPersistentPrimitiveIndex Id = Scene.GetPersistentPrimitiveIndex(PrimitiveIndex);
 						const FInstanceDataAllocation& InstanceDataAllocation = InstanceDataAllocations[Id];
 						const int32 NumInstances = InstanceDataAllocation.NumInstanceSceneDataEntries;
 						const int32 InstanceDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
-						FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[PrimitiveIndex];
+						FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[Id];
 						for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
 						{
 							const int32 MeshCardsIndex = LumenSceneData.GetMeshCardsIndex(PrimitiveSceneInfo, InstanceIndex);

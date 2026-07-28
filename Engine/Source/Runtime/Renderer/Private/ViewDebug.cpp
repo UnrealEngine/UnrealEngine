@@ -8,6 +8,7 @@
 #if !UE_BUILD_SHIPPING
 
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "Materials/Material.h"
@@ -288,11 +289,11 @@ void FViewDebugInfo::ProcessPrimitives(FScene* Scene, const FViewInfo& View, con
 		}
 		
 		Primitives.Empty();
- 
-		for (FSceneSetBitIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
+
+		const auto SceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
+		for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 		{
-			const int32 PrimitiveIndex = BitIt.GetIndex();
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
+			FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[BitIt.GetIndex()];
 			ProcessPrimitive(PrimitiveSceneInfo, View, Scene, PrimitiveSceneInfo->GetComponentInterfaceForDebugOnly());
 		}
 

@@ -193,11 +193,10 @@ static const FPrimitiveSceneInfo* GetMeshSceneInfo(FSceneInterface* Scene, FHair
 		PrimitiveSceneInfo = (PrimitiveSceneInfo && PrimitiveSceneInfo->PrimitiveComponentId == Instance->Debug.MeshComponentId) ? PrimitiveSceneInfo : nullptr;
 	}
 
-	// If this fails, find the primitive index, and then the primitive scene info (slow)
+	// If this fails, look the primitive scene info up by component id
 	if (PrimitiveSceneInfo == nullptr)
 	{
-		const int32 PrimitiveIndex = Scene->GetScenePrimitiveComponentIds().Find(Instance->Debug.MeshComponentId);
-		PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(PrimitiveIndex);
+		PrimitiveSceneInfo = Scene->GetPrimitiveSceneInfo(Instance->Debug.MeshComponentId);
 		Instance->Debug.CachedMeshPersistentPrimitiveIndex = PrimitiveSceneInfo ? PrimitiveSceneInfo->GetPersistentIndex() : FPersistentPrimitiveIndex();
 	}
 

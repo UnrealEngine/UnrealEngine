@@ -6,6 +6,7 @@
 #include "Containers/ContainersFwd.h"
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
+#include "ScenePrivateBase.h"
 #include "UniformBuffer.h"
 #include "RHIFwd.h"
 #include "RHIGPUReadback.h"
@@ -187,39 +188,39 @@ public:
 		, UpdateCount(0)
 	{}
 
-	bool IsNodeFading(const int32 PrimIndex) const
+	bool IsNodeFading(FPersistentPrimitiveIndex ScenePrimitiveId) const
 	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return PrimitiveFadingLODMap[PrimIndex];
+		checkSlow(IsValidIndex(ScenePrimitiveId));
+		return PrimitiveFadingLODMap[ScenePrimitiveId];
 	}
 
-	bool IsNodeFadingOut(const int32 PrimIndex) const
+	bool IsNodeFadingOut(FPersistentPrimitiveIndex ScenePrimitiveId) const
 	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return PrimitiveFadingOutLODMap[PrimIndex];
+		checkSlow(IsValidIndex(ScenePrimitiveId));
+		return PrimitiveFadingOutLODMap[ScenePrimitiveId];
 	}
 
-	bool IsNodeForcedVisible(const int32 PrimIndex) const
+	bool IsNodeForcedVisible(FPersistentPrimitiveIndex ScenePrimitiveId) const
 	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return  ForcedVisiblePrimitiveMap[PrimIndex];
+		checkSlow(IsValidIndex(ScenePrimitiveId));
+		return ForcedVisiblePrimitiveMap[ScenePrimitiveId];
 	}
 
-	bool IsNodeForcedHidden(const int32 PrimIndex) const
+	bool IsNodeForcedHidden(FPersistentPrimitiveIndex ScenePrimitiveId) const
 	{
-		checkSlow(IsValidPrimitiveIndex(PrimIndex));
-		return ForcedHiddenPrimitiveMap[PrimIndex];
+		checkSlow(IsValidIndex(ScenePrimitiveId));
+		return ForcedHiddenPrimitiveMap[ScenePrimitiveId];
 	}
 
-	bool IsValidPrimitiveIndex(const int32 PrimIndex) const
+	bool IsValidIndex(FPersistentPrimitiveIndex ScenePrimitiveId) const
 	{
-		return ForcedHiddenPrimitiveMap.IsValidIndex(PrimIndex);
+		return ForcedHiddenPrimitiveMap.IsValidIndex(ScenePrimitiveId);
 	}
 
-	TBitArray<>	PrimitiveFadingLODMap;
-	TBitArray<>	PrimitiveFadingOutLODMap;
-	TBitArray<>	ForcedVisiblePrimitiveMap;
-	TBitArray<>	ForcedHiddenPrimitiveMap;
+	FScenePrimitiveBitArray PrimitiveFadingLODMap;
+	FScenePrimitiveBitArray PrimitiveFadingOutLODMap;
+	FScenePrimitiveBitArray ForcedVisiblePrimitiveMap;
+	FScenePrimitiveBitArray ForcedHiddenPrimitiveMap;
 	float		TemporalLODSyncTime;
 	float		FOVDistanceScaleSq;
 	uint16		UpdateCount;

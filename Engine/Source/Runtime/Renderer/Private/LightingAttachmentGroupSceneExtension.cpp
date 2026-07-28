@@ -42,15 +42,15 @@ void FLightingAttachmentGroupSceneExtension::GatherLightingAttachmentGroupPrimit
 
 FBoxSphereBounds FLightingAttachmentGroupSceneExtension::GetAttachmentGroupBounds(FPersistentPrimitiveIndex InPersistentIndex) const
 {
-	const FPrimitiveSceneInfo* SceneInfo = Scene.GetPrimitiveSceneInfo(InPersistentIndex);
+	const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
 
-	FBoxSphereBounds Bounds = Scene.PrimitiveBounds[SceneInfo->GetIndex()].BoxSphereBounds;
+	FBoxSphereBounds Bounds = PrimitiveBounds[InPersistentIndex].BoxSphereBounds;
 
 	if (Groups.Contains(InPersistentIndex))
 	{
 		for (FPersistentPrimitiveIndex MemberId : Groups[InPersistentIndex].Members)
 		{
-			Bounds = Bounds + Scene.PrimitiveBounds[Scene.GetPrimitiveSceneInfo(MemberId)->GetIndex()].BoxSphereBounds;
+			Bounds = Bounds + PrimitiveBounds[MemberId].BoxSphereBounds;
 		}
 	}
 
@@ -152,6 +152,7 @@ public:
 	{
 		auto AttachmentsRW = Extension.Attachments.GetWriteView();
 		auto GroupsRW = Extension.Groups.GetWriteView();
+		auto OcclusionFlagsRW = Extension.Scene.PrimitiveData.OcclusionFlags.GetWriteView();
 
 		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
 		{
@@ -161,7 +162,7 @@ public:
 			{
 				// AddToScene computed the occlusion flags before the attachment root was registered.
 				// Must stay synchronous: the flags are consumed by the visibility tasks launched at the end of the scene update.
-				Extension.Scene.PrimitiveOcclusionFlags[PrimitiveSceneInfo->GetIndex()] |= EOcclusionFlags::AllowApproximateOcclusion;
+				OcclusionFlagsRW[PrimitiveSceneInfo->GetPersistentIndex()] |= EOcclusionFlags::AllowApproximateOcclusion;
 			}
 		}
 
@@ -171,7 +172,7 @@ public:
 			Extension.UnlinkPrimitive(AttachmentsRW, GroupsRW, *Item.SceneInfo);
 			Extension.LinkPrimitive(AttachmentsRW, GroupsRW, *Item.SceneInfo, Item.Payload.Value);
 
-			uint8& OcclusionFlags = Extension.Scene.PrimitiveOcclusionFlags[Item.SceneInfo->GetIndex()];
+			uint8& OcclusionFlags = OcclusionFlagsRW[Item.SceneInfo->GetPersistentIndex()];
 			if (Item.Payload.Value.IsValid())
 			{
 				OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;

@@ -12,6 +12,7 @@
 #include "LODHierarchySceneExtension.h"
 #include "ScenePrivate.h"
 #include "NaniteMaterialsSceneExtension.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneTextureParameters.h"
 #include "GPUScene.h"
 #include "LogRenderer.h"
@@ -4375,10 +4376,10 @@ void FRenderer::AddPass_PrimitiveFilter()
 			// HLOD visibily state
 			if (HiddenHLODPrimitiveCount > 0)
 			{
-				for (TConstSetBitIterator It(SceneView.ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap); It; ++It)
+				const auto PrimitiveComponentIds = Scene.PrimitiveData.PrimitiveComponentIds.GetReadView();
+				for (FScenePrimitiveBitArray::FIterator It(SceneView.ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap); It; ++It)
 				{
-					const int32 Index = It.GetIndex();
-					const FPrimitiveComponentId& PrimitiveComponentId = Scene.PrimitiveComponentIds[Index];
+					const FPrimitiveComponentId& PrimitiveComponentId = PrimitiveComponentIds[It.GetIndex()];
 					HiddenPrimitiveIds.Add(PrimitiveComponentId.PrimIDValue);
 				}
 			}

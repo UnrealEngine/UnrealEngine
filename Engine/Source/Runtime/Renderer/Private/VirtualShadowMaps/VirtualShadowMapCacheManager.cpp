@@ -485,8 +485,7 @@ public:
 			return;
 		}
 
-		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
-		const FPrimitiveFlagsCompact PrimitiveFlagsCompact = Scene.PrimitiveFlagsCompact[PrimitiveID];
+		const FPrimitiveFlagsCompact PrimitiveFlagsCompact = Scene.PrimitiveData.PrimitiveFlagsCompact[PersistentPrimitiveIndex];
 		if (!PrimitiveFlagsCompact.bCastDynamicShadow || PrimitiveFlagsCompact.bIsForceHidden)
 		{
 			return;
@@ -506,7 +505,7 @@ public:
 		}
 	
 		const int32 NumInstanceSceneDataEntries = InstanceDataAllocation.NumInstanceSceneDataEntries;
-		const FBoxSphereBounds& PrimitiveBounds = Scene.PrimitiveBounds[PrimitiveID].BoxSphereBounds;
+		const FBoxSphereBounds& PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds[PersistentPrimitiveIndex].BoxSphereBounds;
 		const bool bCachePrimativeAsDynamic = Manager.CachePrimitiveAsDynamic[PersistentPrimitiveIndex];
 	
 		for (auto& CacheEntry : CacheEntriesForInvalidation)
@@ -791,22 +790,23 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 
 
 		// Large page area items
-		LastLoggedPageOverlapAppTime.SetNumZeroed(Scene.GetMaxPersistentPrimitiveIndex());
+		LastLoggedPageOverlapAppTime.PadToNum(Scene.GetMaxPersistentPrimitiveIndex(), 0.0f);
 		float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
 
 		TConstArrayView<uint32> PageAreaDiags = Message.ReadCount(FVirtualShadowMapArray::MaxPageAreaDiagnosticSlots * 2);
+		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 		for (int32 Index = 0; Index < PageAreaDiags.Num(); Index += 2)
 		{
 			uint32 Overlap = PageAreaDiags[Index];
-			uint32 PersistentPrimitiveId = PageAreaDiags[Index + 1];
-			int32 PrimitiveIndex = Scene.GetPrimitiveIndex(FPersistentPrimitiveIndex{ int32(PersistentPrimitiveId) });
-			if (Overlap > 0 && PrimitiveIndex != INDEX_NONE)
+			const FPersistentPrimitiveIndex PersistentPrimitiveId = { int32(PageAreaDiags[Index + 1]) };
+			if (Overlap > 0 && Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveId))
 			{
 				if (RealTimeSeconds - LastLoggedPageOverlapAppTime[PersistentPrimitiveId] > 5.0f)
 				{
 					LastLoggedPageOverlapAppTime[PersistentPrimitiveId] = RealTimeSeconds;
-					FString ActorName = Scene.Primitives[PrimitiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly();
-					FString PrimitiveName = Scene.Primitives[PrimitiveIndex]->GetFullnameForDebuggingOnly();
+					FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[PersistentPrimitiveId];
+					FString ActorName = PrimitiveSceneInfo->GetOwnerActorNameOrLabelForDebuggingOnly();
+					FString PrimitiveName = PrimitiveSceneInfo->GetFullnameForDebuggingOnly();
 					UE_LOGF(LogRenderer, Warning, "Non-Nanite VSM page overlap performance Warning, %d, %ls, %ls", Overlap, *ActorName, *PrimitiveName);
 				}
 				LargePageAreaItems.Add(PersistentPrimitiveId, FLargePageAreaItem{ Overlap, RealTimeSeconds });
@@ -902,13 +902,14 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			}
 		}
 
+		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 		for (const auto& Item : LargePageAreaItems)
 		{
-			int32 PrimtiveIndex = Scene.GetPrimitiveIndex(FPersistentPrimitiveIndex{ int32(Item.Key) });
+			const FPersistentPrimitiveIndex PersistentPrimitiveId = Item.Key;
 			uint32 Overlap = Item.Value.PageArea;
-			if (PrimtiveIndex != INDEX_NONE && RealTimeSeconds - Item.Value.LastTimeSeen < 2.5f)
+			if (Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveId) && RealTimeSeconds - Item.Value.LastTimeSeen < 2.5f)
 			{
-				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Non-Nanite VSM page overlap performance Warning: Primitive '%s' overlapped %d Pages"), *Scene.Primitives[PrimtiveIndex]->GetOwnerActorNameOrLabelForDebuggingOnly(), Overlap)));
+				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Non-Nanite VSM page overlap performance Warning: Primitive '%s' overlapped %d Pages"), *SceneInfos[PersistentPrimitiveId]->GetOwnerActorNameOrLabelForDebuggingOnly(), Overlap)));
 			}
 		}
 		TrimLoggingInfo();
@@ -1868,7 +1869,7 @@ void FVirtualShadowMapArrayCacheManager::TrimLoggingInfo()
 #if !UE_BUILD_SHIPPING
 	// Remove old items
 	float RealTimeSeconds = float(FPlatformTime::Seconds() - GStartTime);
-	LargePageAreaItems = LargePageAreaItems.FilterByPredicate([RealTimeSeconds](const TMap<uint32, FLargePageAreaItem>::ElementType& Element)
+	LargePageAreaItems = LargePageAreaItems.FilterByPredicate([RealTimeSeconds](const TMap<FPersistentPrimitiveIndex, FLargePageAreaItem>::ElementType& Element)
 	{
 		return RealTimeSeconds - Element.Value.LastTimeSeen < 5.0f;
 	});

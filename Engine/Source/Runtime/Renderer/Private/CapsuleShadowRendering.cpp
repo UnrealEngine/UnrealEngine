@@ -15,6 +15,7 @@
 #include "StaticBoundShaderState.h"
 #include "ScenePrivate.h"
 #include "IndirectLightingSceneExtension.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
 #include "RHIStaticStates.h"
@@ -87,7 +88,7 @@ public:
 
 		if (!Extension.bTrackingCasters)
 		{
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Extension.Scene.Primitives)
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Extension.Scene.PrimitiveData.SceneInfos.GetReadView())
 			{
 				if (PrimitiveSceneInfo->Proxy->CastsDynamicIndirectShadow())
 				{

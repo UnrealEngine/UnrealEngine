@@ -1624,30 +1624,21 @@ struct FMeshDrawCommandPrimitiveIdInfo
 	FORCEINLINE FMeshDrawCommandPrimitiveIdInfo() {};
 
 	// Use this ctor for scene primitves
-	FORCEINLINE FMeshDrawCommandPrimitiveIdInfo(int32 InScenePrimitiveId, FPersistentPrimitiveIndex InDrawPrimitiveId, int32 InInstanceSceneDataOffset) :
+	FORCEINLINE FMeshDrawCommandPrimitiveIdInfo(FPersistentPrimitiveIndex InDrawPrimitiveId, int32 InInstanceSceneDataOffset) :
 		DrawPrimitiveId(InDrawPrimitiveId.Index),
-		ScenePrimitiveId(InScenePrimitiveId),
+		ScenePrimitiveId(InDrawPrimitiveId),
 		InstanceSceneDataOffset(InInstanceSceneDataOffset),
 		bIsDynamicPrimitive(0)
 	{
 	}
 
-	UE_DEPRECATED(5.4, "Use the above Ctor instead.")
-	// Use this ctor when for dynamic primitives like editor widgets
-	FORCEINLINE FMeshDrawCommandPrimitiveIdInfo(int32 InDrawPrimitiveId, int32 InScenePrimitiveId, int32 InInstanceSceneDataOffset) :
-		DrawPrimitiveId(InDrawPrimitiveId),
-		ScenePrimitiveId(InScenePrimitiveId),
-		InstanceSceneDataOffset(InInstanceSceneDataOffset),
-		bIsDynamicPrimitive(0)
-	{
-	}
-
-	// Draw PrimitiveId this draw command is associated with - used by the shader to fetch primitive data from the PrimitiveSceneData SRV.
-	// If it's < Scene->Primitives.Num() then it's a valid Scene PrimitiveIndex and can be used to backtrack to the FPrimitiveSceneInfo.
+	// GPU primitive id used by the shader to fetch primitive data from the PrimitiveSceneData SRV; 0 for draws with no scene primitive (PrimID_ForceZero).
+	// Use ScenePrimitiveId to backtrack to scene data.
 	int32 DrawPrimitiveId;
 
-	// Scene PrimitiveId that generated this draw command, or -1 if no FPrimitiveSceneInfo. Can be used to backtrack to the FPrimitiveSceneInfo.
-	int32 ScenePrimitiveId;
+	// Persistent index of the scene primitive this draw command was generated from, INDEX_NONE if there is none.
+	// Unlike DrawPrimitiveId this is valid for dynamic draw commands that belong to a scene primitive.
+	FPersistentPrimitiveIndex ScenePrimitiveId;
 
 	// Offset to the first instance belonging to the primitive in GPU scene
 	int32 InstanceSceneDataOffset : 31;
@@ -1841,7 +1832,6 @@ struct TUseBitwiseSwap<FVisibleMeshDrawCommand>
 };
 
 typedef TArray<FVisibleMeshDrawCommand, SceneRenderingAllocator> FMeshCommandOneFrameArray;
-typedef TMap<int32, FUniformBufferRHIRef, SceneRenderingSetAllocator> FTranslucentSelfShadowUniformBufferMap;
 
 /** Context used when building FMeshDrawCommands for one frame only. */
 class FDynamicPassMeshDrawListContext : public FMeshPassDrawListContext

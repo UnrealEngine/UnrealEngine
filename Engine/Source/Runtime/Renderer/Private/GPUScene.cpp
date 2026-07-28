@@ -7,6 +7,7 @@
 #include "RHI.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SpanAllocatorStatsSceneContext.h"
 #include "LogRenderer.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -458,6 +459,8 @@ struct FUploadDataSourceAdapterScenePrimitives
 {
 	FUploadDataSourceAdapterScenePrimitives(FScene& InScene, uint32 InSceneFrameNumber, FScenePrimitiveData::FFilter&& InFilter)
 		: Scene(InScene)
+		, PrimitiveSceneProxies(InScene.PrimitiveData.PrimitiveSceneProxies.GetReadView())
+		, Transforms(InScene.PrimitiveData.Transforms.GetReadView())
 		, SceneFrameNumber(InSceneFrameNumber)
 		, Filter(MoveTemp(InFilter))
 		, bAllowStaticLighting(IsStaticLightingAllowed())
@@ -529,10 +532,9 @@ struct FUploadDataSourceAdapterScenePrimitives
 	FORCEINLINE_GPUSCENE void GetPrimitiveShaderData(int32 ItemIndex, FVector4f* RESTRICT OutData) const
 	{
 		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = FPersistentPrimitiveIndex(Headers[ItemIndex].PrimitiveID);
-		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
-		if (ensure(Scene.PrimitiveSceneProxies.IsValidIndex(PrimitiveID)))
+		if (ensure(PrimitiveSceneProxies.IsValidId(PersistentPrimitiveIndex)))
 		{
-			const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy = Scene.PrimitiveSceneProxies[PrimitiveID];
+			const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy = PrimitiveSceneProxies[PersistentPrimitiveIndex];
 			FPrimitiveSceneShaderData::BuildDataFromProxy(PrimitiveSceneProxy, OutData);
 		}
 	}
@@ -540,15 +542,14 @@ struct FUploadDataSourceAdapterScenePrimitives
 	FORCEINLINE_GPUSCENE void GetInstanceInfo(int32 ItemIndex, FInstanceUploadInfo& InstanceUploadInfo, const FTaskLocalInfo& TaskLocalInfo) const
 	{
 		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = FPersistentPrimitiveIndex(Headers[ItemIndex].PrimitiveID);
-		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
 
-		check(Scene.PrimitiveSceneProxies.IsValidIndex(PrimitiveID));
+		check(PrimitiveSceneProxies.IsValidId(PersistentPrimitiveIndex));
 
 		InstanceUploadInfo.LastUpdateSceneFrameNumber = SceneFrameNumber;
-		
+
 		// HACK: ignoring IsForceHidden for non-Nanite due to issues that cropped up with water rendering.
 		// TODO: Remove the IsNaniteMesh() check
-		FPrimitiveSceneProxy* PrimitiveSceneProxy = Scene.PrimitiveSceneProxies[PrimitiveID];
+		FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneProxies[PersistentPrimitiveIndex];
 		InstanceUploadInfo.bIsPrimitiveForceHidden = PrimitiveSceneProxy->IsNaniteMesh() && PrimitiveSceneProxy->IsForceHidden();
 
 	#if DO_CHECK
@@ -573,7 +574,7 @@ struct FUploadDataSourceAdapterScenePrimitives
 		// TODO: this validation should (also?) move elsewhere and validate that the transform on RT matches that on GT
 		if (bSetPrimitiveToWorld)
 		{
-			const FMatrix LocalToWorld = Scene.PrimitiveTransforms[PrimitiveID];
+			const FMatrix LocalToWorld = Transforms[PersistentPrimitiveIndex];
 			const FDFVector3 AbsoluteOrigin(LocalToWorld.GetOrigin());
 			InstanceUploadInfo.PrimitiveToWorld = FDFMatrix::MakeToRelativeWorldMatrix(AbsoluteOrigin.High, LocalToWorld).M;
 		}
@@ -582,10 +583,9 @@ struct FUploadDataSourceAdapterScenePrimitives
 	FORCEINLINE_GPUSCENE bool GetLightMapInfo(int32 ItemIndex, FLightMapUploadInfo &UploadInfo) const
 	{
 		const FPersistentPrimitiveIndex PersistentPrimitiveIndex = FPersistentPrimitiveIndex(Headers[ItemIndex].PrimitiveID);
-		const int32 PrimitiveID = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
-		if (Scene.PrimitiveSceneProxies.IsValidIndex(PrimitiveID))
+		if (PrimitiveSceneProxies.IsValidId(PersistentPrimitiveIndex))
 		{
-			FPrimitiveSceneProxy* PrimitiveSceneProxy = Scene.PrimitiveSceneProxies[PrimitiveID];
+			FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneProxies[PersistentPrimitiveIndex];
 
 			PrimitiveSceneProxy->GetLCIs(UploadInfo.LCIs);
 			check(UploadInfo.LCIs.Num() == PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetNumLightmapDataEntries());
@@ -597,6 +597,8 @@ struct FUploadDataSourceAdapterScenePrimitives
 	}
 
 	FScene& Scene;
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+	const FScenePrimitiveData::TReadViewDirect<FMatrix> Transforms;
 	const uint32 SceneFrameNumber;
 	FScenePrimitiveData::FFilter Filter;
 	TArray<FPrimitiveUploadInfoHeader, SceneRenderingAllocator> Headers;
@@ -842,7 +844,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	check(DynamicPrimitivesOffset >= Scene.Primitives.Num());
+	check(DynamicPrimitivesOffset >= Scene.GetMaxPersistentPrimitiveIndex());
 
 	CSV_CUSTOM_STAT(GPUScene, InstanceAllocMaxSize, InstanceSceneDataAllocator.GetMaxSize(), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(GPUScene, InstanceAllocUsedSize, InstanceSceneDataAllocator.GetSparselyAllocatedSize(), ECsvCustomStatOp::Set);
@@ -939,7 +941,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	if (bFullUpdate)
 	{
 		Filter.IncludeEverything();
-		InstanceRangesToClear.Reset(Scene.Primitives.Num());
+		InstanceRangesToClear.Reset(Scene.GetNumPrimitives());
 
 		// Collect InstanceRangesToClear up-front so AddClearInstancesPass (queued before UploadGeneral)
 		// sees a populated array. Only walked under bFullUpdate; the steady-state path skips this entirely.
@@ -1962,17 +1964,20 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 	// this update. Dynamic primitives live in the collector, not Scene.Primitives, so they're never touched.
 	const int32 PackedWatermark = InstanceSceneDataAllocator.GetSparselyAllocatedSize();
 
-	TArray<FPrimitiveSceneInfo*, TInlineAllocator<16>> Candidates;
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene.Primitives)
+	TArray<FPersistentPrimitiveIndex, TInlineAllocator<16>> Candidates;
+	auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
+	auto PrimitiveSceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
+
+	for (FPersistentPrimitiveIndex Id : Scene.PrimitiveData.GetIdView())
 	{
-		if (PrimitiveSceneInfo != nullptr
-			&& PrimitiveSceneInfo->Proxy != nullptr
-			&& PrimitiveSceneInfo->GetNumInstanceSceneDataEntries() > 0
-			&& PrimitiveSceneInfo->GetInstanceSceneDataOffset() != INDEX_NONE
-			&& PrimitiveSceneInfo->GetInstanceSceneDataOffset() >= PackedWatermark
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[Id];
+		FInstanceDataAllocation InstanceDataAllocation = InstanceDataAllocations[Id];
+		if (InstanceDataAllocation.NumInstanceSceneDataEntries > 0
+			&& InstanceDataAllocation.InstanceSceneDataOffset != INDEX_NONE
+			&& InstanceDataAllocation.InstanceSceneDataOffset >= PackedWatermark
 			&& PrimitiveUpdates.FindCommand(PrimitiveSceneInfo) == nullptr)
 		{
-			Candidates.Add(PrimitiveSceneInfo);
+			Candidates.Add(Id);
 		}
 	}
 
@@ -1982,9 +1987,11 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 	}
 
 	// Highest offset first — relocating the topmost primitives shrinks the high-water fastest.
-	Candidates.Sort([](const FPrimitiveSceneInfo& A, const FPrimitiveSceneInfo& B)
+	Candidates.Sort([&](const FPersistentPrimitiveIndex& A, const FPersistentPrimitiveIndex& B)
 	{
-		return A.GetInstanceSceneDataOffset() > B.GetInstanceSceneDataOffset();
+		FInstanceDataAllocation InstanceDataAllocationA = InstanceDataAllocations[A];
+		FInstanceDataAllocation InstanceDataAllocationB = InstanceDataAllocations[B];
+		return InstanceDataAllocationA.InstanceSceneDataOffset > InstanceDataAllocationB.InstanceSceneDataOffset;
 	});
 
 	// Inject a force-reallocate instance update per primitive. The normal update flow reallocs them lower and
@@ -1992,7 +1999,7 @@ void FGPUScene::SelectInstanceDefragRelocations(FScenePrimitiveUpdates& Primitiv
 	const int32 NumToMove = FMath::Min(MaxPrimitives, Candidates.Num());
 	for (int32 Index = 0; Index < NumToMove; ++Index)
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = Candidates[Index];
+		FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[Candidates[Index]];
 
 		FUpdateInstanceCommand Command;
 		Command.PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
@@ -2087,11 +2094,10 @@ void FGPUScene::DebugRender(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Scen
 			TArray<uint32> SelectedPrimitiveFlags;
 			const int32 BitsPerWord = (sizeof(uint32) * 8U);
 			SelectedPrimitiveFlags.Init(0U, FMath::DivideAndRoundUp(Scene.GetMaxPersistentPrimitiveIndex(), BitsPerWord));
-			for (int32 PackedIndex = 0; PackedIndex < Scene.PrimitiveSceneProxies.Num(); ++PackedIndex)
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene.PrimitiveData.SceneInfos.GetReadView())
 			{
-				if (Scene.PrimitiveSceneProxies[PackedIndex]->IsSelected())
+				if (PrimitiveSceneInfo->Proxy->IsSelected())
 				{
-					FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[PackedIndex];
 					FPersistentPrimitiveIndex PersistentPrimitiveIndex = PrimitiveSceneInfo->GetPersistentIndex();
 
 					SelectedPrimitiveFlags[PersistentPrimitiveIndex.Index / BitsPerWord] |= 1U << uint32(PersistentPrimitiveIndex.Index % BitsPerWord);

@@ -458,7 +458,7 @@ private:
 	GPUMessage::FSocket StatsFeedbackSocket;
 
 	// Stores the last time (wall-clock seconds since app-start) that an non-nanite page area message was logged,
-	TArray<float> LastLoggedPageOverlapAppTime;
+	TPrimitiveIdBasedArray<float> LastLoggedPageOverlapAppTime;
 
 	// Map to track non-nanite page area items that are shown on screen
 	struct FLargePageAreaItem
@@ -466,7 +466,7 @@ private:
 		uint32 PageArea;
 		float LastTimeSeen;
 	};
-	TMap<uint32, FLargePageAreaItem> LargePageAreaItems;
+	TMap<FPersistentPrimitiveIndex, FLargePageAreaItem> LargePageAreaItems;
 
 	TArray<FString> NPFDiagnosticMessages {};
 	TMap<uint32, uint8> NPFDiagnosticTimer {};

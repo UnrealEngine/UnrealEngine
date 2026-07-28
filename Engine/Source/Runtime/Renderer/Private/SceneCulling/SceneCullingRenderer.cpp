@@ -51,14 +51,14 @@ void FSceneCullingRenderer::PreVisibilityTasks(FRDGBuilder& GraphBuilder)
 
 		// Mark all primitives (using the compact ID so we don't have to translate before looking up in the culling loop).
 		FScene& Scene = SceneCulling.Scene;
-		PrimitivesWithHierachicalCullingInfoMap.SetNum(Scene.Primitives.Num(), false);
+		PrimitivesWithHierachicalCullingInfoMap.SetNum(Scene.GetNumPrimitives(), false);
 
 		for (const auto& InfoItem : SceneCulling.CPUCullingInfos)
 		{
 			FPersistentPrimitiveIndex PersistentPrimitiveIndex = InfoItem.Key;
 
 			int32 Index = Scene.GetPrimitiveIndex(PersistentPrimitiveIndex);
-			if (Scene.Primitives.IsValidIndex(Index) && !InfoItem.Value.Items.IsEmpty())
+			if (Scene.IsValidPackedPrimitiveIndex(Index) && !InfoItem.Value.Items.IsEmpty())
 			{
 				PrimitivesWithHierachicalCullingInfoMap[Index] = true;
 			}
@@ -370,7 +370,7 @@ FSceneInstanceCullingQuery::FSceneInstanceCullingQuery(FSceneCullingRenderer& In
 TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCulling(int32 ScenePrimitiveIndex, const FBoxSphereBounds& PrimitiveBounds, const FSceneView& View, int32 ForcedLODLevel, const FDesiredLODLevel& DesiredLODLevel, float LODScale)
 {
 	const FScene& Scene = SceneCullingRenderer.SceneCulling.Scene;
-	check(Scene.Primitives.IsValidIndex(ScenePrimitiveIndex));
+	check(Scene.IsValidPackedPrimitiveIndex(ScenePrimitiveIndex));
 	if (!SceneCullingRenderer.PrimitivesWithHierachicalCullingInfoMap[ScenePrimitiveIndex])
 	{
 		return TOptional<FLODMask>{};
@@ -383,7 +383,7 @@ TOptional<FLODMask> FSceneCullingRendererHierarchicalCullingQuery::ComputeCullin
 	const float ScreenMultipleForLOD = FMath::Max(ProjMatrix.M[0][0], ProjMatrix.M[1][1]) / LODScale;
 	const FVector ViewOriginForLOD = LODView.ViewMatrices.GetViewOrigin();
 
-	const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.Primitives[ScenePrimitiveIndex];
+	const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.PrimitiveData.SceneInfos[Scene.GetPersistentPrimitiveIndex(ScenePrimitiveIndex)];
 	const float InstanceSphereRadius = PrimitiveSceneInfo->GpuLodInstanceRadius;
 	
 	// This is guaranteed by the setup, there should never be a culling info set up for a primitive without instance radius.

@@ -1390,6 +1390,22 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	}
 
 	/**
+	 * Get pointer to one id-allocator chunk (FIdAllocator::ChunkSize consecutive elements), 
+	 * Returns null when the chunk is outside the allocated range.
+	 * Read-only access with the same synchronization caveats as operator[].
+	 */
+	SCENE_DATA_FORCEINLINE const DataType* GetIdChunkData(int32 IdChunkIndex) const
+	{
+		static_assert(SceneDataMapping == EMapping::Direct, "Id-chunk block access requires dense storage");
+		const int32 FirstIndex = IdChunkIndex * FIdAllocator::ChunkSize;
+		if (FirstIndex < 0 || FirstIndex >= DataManager.GetMaxId())
+		{
+			return nullptr;
+		}
+		return &Live.ElementAt(FirstIndex);
+	}
+
+	/**
 	 * Read-only access, not synchronized but validated (when checks are enabled).
 	 *  - On RenderThread the user must therefore explicitly sync before using the data array.
 	 *  - For access in other threads, validation against the access context is performed.
@@ -1728,6 +1744,19 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 
 	/** Per-chunk summary of the value bits: bit C set => Bits.Words[C] may be non-zero (no false negatives). */
 	SCENE_DATA_FORCEINLINE const FChunkBitMask& GetChunkSummary() const { return ChunkSummary; }
+
+	/** True if any element currently stores true. Exact: verifies summary hits against the value words. */
+	SCENE_DATA_FORCEINLINE bool AnyValueSet() const
+	{
+		for (FChunkBitMask::FSetBitIterator It(ChunkSummary); It; ++It)
+		{
+			if (Bits.GetChunkWord(It.GetIndex()) != 0ULL)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 protected:
 	virtual void UpdateAllocations(int32 NewNum, const FChunkBitMask& DeletedMask, const FChunkBitMask& AddedMask) override
@@ -2216,6 +2245,10 @@ public:
 	using TReadViewSparse = TDataArrayReadView<TDataArrayImpl<DataType, TSparseStorage<DataType>, TDataManager>>;
 	template <typename DataType>
 	using TReadViewDirect = TDataArrayReadView<TDataArrayImpl<DataType, TDenseStorage<DataType>, TDataManager>>;
+	template <typename DataType>
+	using TWriteViewSparse = TDataArrayWriteView<TDataArrayImpl<DataType, TSparseStorage<DataType>, TDataManager>>;
+	template <typename DataType>
+	using TWriteViewDirect = TDataArrayWriteView<TDataArrayImpl<DataType, TDenseStorage<DataType>, TDataManager>>;
 
 	using FAccessContext = FDataManagerAccessContext;
 	using FParameters    = SceneData::FParameters;

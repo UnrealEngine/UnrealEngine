@@ -585,7 +585,7 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 				UploadDistanceFieldDataBuffer.Init(GraphBuilder, NumDFObjectUploads, GDistanceFieldObjectDataStride * sizeof(FVector4f), true, TEXT("DistanceFields.DFObjectDataUploadBuffer"));
 				UploadDistanceFieldBoundsBuffer.Init(GraphBuilder, NumDFObjectUploads, GDistanceFieldObjectBoundsStride * sizeof(FVector4f), true, TEXT("DistanceFields.DFObjectBoundsUploadBuffer"));
 
-				const TScenePrimitiveArray<FPrimitiveBounds>& PrimitiveBounds = Scene->PrimitiveBounds;
+				const auto PrimitiveBounds = Scene->PrimitiveData.PrimitiveBounds.GetReadView();
 				auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 
 				FParallelUpdateRangesDFO ParallelRanges;
@@ -679,9 +679,8 @@ void FDistanceFieldSceneData::UpdateDistanceFieldObjectBuffers(
 								const float WSign = DistanceFieldData->bMostlyTwoSided ? -1 : 1;
 								UploadObjectData[4] = FVector4f(VolumePositionExtent, WSign * ExpandSurfaceDistance);
 
-								const int32 PackedIndex = PrimAndInst.Primitive->GetIndex();
 								const FPersistentPrimitiveIndex PrimIdx = PrimAndInst.Primitive->GetPersistentIndex();
-								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[PackedIndex];
+								const FPrimitiveBounds& PrimBounds = PrimitiveBounds[PrimIdx];
 								float MinDrawDist2 = FMath::Square(PrimBounds.MinDrawDistance);
 								// For IEEE compatible machines, float operations goes to inf if overflow
 								// In this case, it will effectively disable max draw distance culling

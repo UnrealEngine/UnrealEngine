@@ -4,6 +4,7 @@
 #include "NaniteMaterials.h"
 #include "NaniteSceneProxy.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "InstanceDataSceneProxy.h"
 
 static int32 GNaniteMaterialVisibility = 0;
@@ -223,7 +224,7 @@ static FORCEINLINE bool IsNanitePrimitiveVisible(const FNaniteVisibilityQuery* Q
 	{
 		bPrimitiveVisible = false;
 
-		const FBoxSphereBounds& ProxyBounds = SceneInfo->Scene->PrimitiveBounds[SceneInfo->GetIndex()].BoxSphereBounds; // World space bounds
+		const FBoxSphereBounds& ProxyBounds = SceneInfo->Scene->PrimitiveData.PrimitiveBounds[SceneInfo->GetPersistentIndex()].BoxSphereBounds; // World space bounds
 
 		for (const FConvexVolume& View : Query->Views)
 		{

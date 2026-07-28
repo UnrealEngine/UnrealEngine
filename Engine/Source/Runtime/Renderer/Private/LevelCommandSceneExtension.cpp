@@ -59,6 +59,10 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 		}
 	};
 
+	auto PrimitiveFlagsCompactRW = Scene.PrimitiveData.PrimitiveFlagsCompact.GetWriteView();
+	auto OcclusionFlagsRW = Scene.PrimitiveData.OcclusionFlags.GetWriteView();
+	auto PrimitiveSceneProxies = Scene.PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
 	for (const FLevelCommand& Command : LevelCommands)
 	{
 		if (Command.Op == OpToProcess)
@@ -82,8 +86,8 @@ void FLevelCommandSceneExtension::ProcessLevelCommands(EOp OpToProcess)
 						PrimitiveSceneInfo->Proxy->SetForceHidden(OpToProcess != EOp::Add);
 
 						// Force hidden flag has changed, update it's dependent flags.
-						PrimitiveSceneInfo->UpdateOcclusionFlags();
-						Scene.PrimitiveFlagsCompact[PrimitiveSceneInfo->GetIndex()] = FPrimitiveFlagsCompact(PrimitiveSceneInfo->Proxy);
+						UpdatePrimitiveOcclusionFlags(Scene, Id, PrimitiveSceneProxies, OcclusionFlagsRW);
+						PrimitiveFlagsCompactRW[Id] = FPrimitiveFlagsCompact(PrimitiveSceneInfo->Proxy);
 
 						// Note: this works because the explicitly queued invalidations are not filtered by primitive flags (otherwise the bIsForceHidden would kill it).
 						if (VirtualShadowMapArrayCacheManager)

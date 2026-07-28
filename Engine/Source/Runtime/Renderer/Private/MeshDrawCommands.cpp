@@ -8,6 +8,7 @@ MeshDrawCommandSetup.cpp: Mesh draw command setup.
 #include "BasePassRendering.h"
 #include "LogRenderer.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "TranslucentRendering.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "StaticMeshBatch.h"
@@ -166,8 +167,8 @@ void UpdateTranslucentMeshSortKeys(
 	const FVector& TranslucentSortAxis,
 	const FVector& ViewOrigin,
 	const FMatrix& ViewMatrix,
-	const TScenePrimitiveArray<FPrimitiveBounds>& PrimitiveBounds,
-	ETranslucencyPass::Type TranslucencyPass, 
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveBounds>& PrimitiveBounds,
+	ETranslucencyPass::Type TranslucencyPass,
 	bool bInverseSorting,
 	FMeshCommandOneFrameArray& VisibleMeshCommands
 	)
@@ -178,8 +179,8 @@ void UpdateTranslucentMeshSortKeys(
 	{
 		FVisibleMeshDrawCommand& VisibleCommand = VisibleMeshCommands[CommandIndex];
 
-		const int32 PrimitiveIndex = VisibleCommand.PrimitiveIdInfo.ScenePrimitiveId;
-		const FVector BoundsOrigin = PrimitiveIndex >= 0 ? PrimitiveBounds[PrimitiveIndex].BoxSphereBounds.Origin : FVector::ZeroVector;
+		const FPersistentPrimitiveIndex ScenePrimitiveId = VisibleCommand.PrimitiveIdInfo.ScenePrimitiveId;
+		const FVector BoundsOrigin = PrimitiveBounds.IsValidId(ScenePrimitiveId) ? PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds.Origin : FVector::ZeroVector;
 
 		float Distance = 0.0f;
 		if (TranslucentSortPolicy == ETranslucentSortPolicy::SortByDistance)
@@ -225,7 +226,6 @@ void UpdateTranslucentMeshSortKeys(
 */
 void MergeMobileBasePassMeshDrawCommands(
 	const FMobileCSMVisibilityInfo& MobileCSMVisibilityInfo,
-	int32 ScenePrimitiveNum,
 	FMeshCommandOneFrameArray& MeshCommands,
 	FMeshCommandOneFrameArray& MeshCommandsCSM
 	)
@@ -239,7 +239,7 @@ void MergeMobileBasePassMeshDrawCommands(
 			check(!MeshCommandsCSM.Num() || MeshCommands.Num() == MeshCommandsCSM.Num());
 			for (int32 Index = 0; Index < MeshCommandsCSM.Num(); ++Index)
 			{
-				check(MeshCommands[Index].PrimitiveIdInfo.ScenePrimitiveId == MeshCommandsCSM[Index].PrimitiveIdInfo.ScenePrimitiveId);
+				check(MeshCommands[Index].PrimitiveIdInfo.DrawPrimitiveId == MeshCommandsCSM[Index].PrimitiveIdInfo.DrawPrimitiveId);
 			}
 #endif
 			if (MeshCommandsCSM.Num() > 0)
@@ -258,9 +258,10 @@ void MergeMobileBasePassMeshDrawCommands(
 				const int32 CSMBit = 1 << 30;
 				checkf(MeshCommand.StateBucketId == -1 || (MeshCommand.StateBucketId & CSMBit) == 0, TEXT("Non-CSM draw command's StateBucketID should not have the CSM bit set."));
 
-				if (MeshCommand.PrimitiveIdInfo.ScenePrimitiveId < ScenePrimitiveNum && MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[MeshCommand.PrimitiveIdInfo.ScenePrimitiveId])
+				const FPersistentPrimitiveIndex ScenePrimitiveId = MeshCommand.PrimitiveIdInfo.ScenePrimitiveId;
+				if (MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap.IsValidIndex(ScenePrimitiveId) && MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[ScenePrimitiveId])
 				{
-					checkf(MeshCommand.PrimitiveIdInfo.ScenePrimitiveId == MeshCommandCSM.PrimitiveIdInfo.ScenePrimitiveId, TEXT("VisibleMeshDrawCommands of BasePass and MobileBasePassCSM are expected to match."));
+					checkf(MeshCommand.PrimitiveIdInfo.DrawPrimitiveId == MeshCommandCSM.PrimitiveIdInfo.DrawPrimitiveId, TEXT("VisibleMeshDrawCommands of BasePass and MobileBasePassCSM are expected to match."));
 					// Use CSM's VisibleMeshDrawCommand.
 					MeshCommand = MeshCommandCSM;
 
@@ -352,7 +353,7 @@ static uint64 GetSortKey_ByState(bool bMasked, bool bBackground, uint32 Pipeline
 static void UpdateMeshSortKeys(
 	bool bMobile,
 	const FVector& ViewOrigin,
-	const TScenePrimitiveArray<FPrimitiveBounds>& ScenePrimitiveBounds,
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveBounds>& ScenePrimitiveBounds,
 	FMeshCommandOneFrameArray& VisibleMeshCommands
 )
 {
@@ -376,9 +377,10 @@ static void UpdateMeshSortKeys(
 			bool bMasked = Cmd.SortKey.BasePass.Masked == 1;
 			bool bBackground = Cmd.SortKey.BasePass.Background == 1;
 			float PrimitiveDistance = 0;
-			if (Cmd.PrimitiveIdInfo.ScenePrimitiveId < ScenePrimitiveBounds.Num())
+			const FPersistentPrimitiveIndex ScenePrimitiveId = Cmd.PrimitiveIdInfo.ScenePrimitiveId;
+			if (ScenePrimitiveBounds.IsValidId(ScenePrimitiveId))
 			{
-				const FPrimitiveBounds& PrimitiveBounds = ScenePrimitiveBounds[Cmd.PrimitiveIdInfo.ScenePrimitiveId];
+				const FPrimitiveBounds& PrimitiveBounds = ScenePrimitiveBounds[ScenePrimitiveId];
 				PrimitiveDistance = (PrimitiveBounds.BoxSphereBounds.Origin - ViewOrigin).Size();
 				bBackground |= (PrimitiveBounds.BoxSphereBounds.SphereRadius > MIN_BACKGROUND_OBJECT_RADIUS);
 			}
@@ -408,9 +410,10 @@ static void UpdateMeshSortKeys(
 		{
 			const FVisibleMeshDrawCommand& Cmd = VisibleMeshCommands[CmdIdx];
 			float PrimitiveDistance = 0.f;
-			if (Cmd.PrimitiveIdInfo.ScenePrimitiveId < ScenePrimitiveBounds.Num())
+			const FPersistentPrimitiveIndex ScenePrimitiveId = Cmd.PrimitiveIdInfo.ScenePrimitiveId;
+			if (ScenePrimitiveBounds.IsValidId(ScenePrimitiveId))
 			{
-				const FPrimitiveBounds& PrimitiveBounds = ScenePrimitiveBounds[Cmd.PrimitiveIdInfo.ScenePrimitiveId];
+				const FPrimitiveBounds& PrimitiveBounds = ScenePrimitiveBounds[ScenePrimitiveId];
 				PrimitiveDistance = (PrimitiveBounds.BoxSphereBounds.Origin - ViewOrigin).Size();
 			}
 
@@ -434,9 +437,10 @@ static void UpdateMeshSortKeys(
 			bool bMasked = Cmd.SortKey.BasePass.Masked == 1;
 			bool bBackground = Cmd.SortKey.BasePass.Background == 1;
 			float PrimitiveDistance = 0;
-			if (Cmd.PrimitiveIdInfo.ScenePrimitiveId < ScenePrimitiveBounds.Num())
+			const FPersistentPrimitiveIndex ScenePrimitiveId = Cmd.PrimitiveIdInfo.ScenePrimitiveId;
+			if (ScenePrimitiveBounds.IsValidId(ScenePrimitiveId))
 			{
-				const FPrimitiveBounds& PrimitiveBounds = ScenePrimitiveBounds[Cmd.PrimitiveIdInfo.ScenePrimitiveId];
+				const FPrimitiveBounds& PrimitiveBounds = ScenePrimitiveBounds[ScenePrimitiveId];
 				PrimitiveDistance = (PrimitiveBounds.BoxSphereBounds.Origin - ViewOrigin).Size();
 				bBackground |= (PrimitiveBounds.BoxSphereBounds.SphereRadius > MIN_BACKGROUND_OBJECT_RADIUS);
 			}
@@ -490,7 +494,7 @@ static void BuildMeshDrawCommandPrimitiveIdBuffer(
 	int32& NewPassVisibleMeshDrawCommandsNum,
 	EShaderPlatform ShaderPlatform,
 	uint32 InstanceFactor,
-	TFunctionRef<void(int32, int32, int32)> WritePrimitiveDataFn)
+	TFunctionRef<void(int32, int32, FPersistentPrimitiveIndex)> WritePrimitiveDataFn)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_BuildMeshDrawCommandPrimitiveIdBuffer);
 
@@ -748,10 +752,10 @@ void GenerateMobileBasePassDynamicMeshDrawCommands(
 				const FMeshBatchAndRelevance& MeshAndRelevance = DynamicMeshElements[MeshIndex];
 				const uint64 BatchElementMask = ~0ull;
 
-				const int32 PrimitiveIndex = MeshAndRelevance.PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetIndex();
+				const auto ScenePrimitiveId = MeshAndRelevance.PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetPersistentIndex();
 				if (!bSkipCSMShaderCulling
 					&& MobileCSMVisibilityInfo.bMobileDynamicCSMInUse
-					&& (MobileCSMVisibilityInfo.bAlwaysUseCSM || MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveIndex]))
+					&& (MobileCSMVisibilityInfo.bAlwaysUseCSM || MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[ScenePrimitiveId]))
 				{
 					MobilePassCSMPassMeshProcessor->AddMeshBatch(*MeshAndRelevance.Mesh, BatchElementMask, MeshAndRelevance.PrimitiveSceneProxy);
 				}
@@ -787,10 +791,10 @@ void GenerateMobileBasePassDynamicMeshDrawCommands(
 				MeshBatch = &ViewDependentMeshBatch;
 			}
 
-			const int32 PrimitiveIndex = Proxy->GetPrimitiveSceneInfo()->GetIndex();
+			const auto ScenePrimitiveId = StaticMeshBatch->PrimitiveSceneInfo->GetPersistentIndex();
 			if (!bSkipCSMShaderCulling
 				&& MobileCSMVisibilityInfo.bMobileDynamicCSMInUse
-				&& (MobileCSMVisibilityInfo.bAlwaysUseCSM || MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveIndex]))
+				&& (MobileCSMVisibilityInfo.bAlwaysUseCSM || MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[ScenePrimitiveId]))
 			{
 				const uint64 DefaultBatchElementMask = ~0ul;
 				MobilePassCSMPassMeshProcessor->AddMeshBatch(*MeshBatch, DefaultBatchElementMask, Proxy, StaticMeshBatchId);
@@ -1005,7 +1009,6 @@ FMeshDrawCommandPassSetupTaskContext::FMeshDrawCommandPassSetupTaskContext()
 	, NumDynamicMeshElements(0)
 	, NumDynamicMeshCommandBuildRequestElements(0)
 	, NeedsShaderInitialisation(false)
-	, PrimitiveBounds(nullptr)
 	, VisibleMeshDrawCommandsNum(0)
 	, NewPassVisibleMeshDrawCommandsNum(0)
 	, MaxInstances(1)
@@ -1058,7 +1061,6 @@ public:
 		{
 			MergeMobileBasePassMeshDrawCommands(
 				Context.View->MobileCSMVisibilityInfo,
-				Context.PrimitiveBounds->Num(),
 				Context.MeshDrawCommands,
 				Context.MobileBasePassCSMMeshDrawCommands
 			);
@@ -1125,7 +1127,7 @@ public:
 				UpdateMeshSortKeys(
 					bMobile,
 					Context.ViewOrigin,
-					*Context.PrimitiveBounds,
+					Context.Scene->PrimitiveData.PrimitiveBounds.GetReadView(),
 					Context.MeshDrawCommands
 					);
 			}
@@ -1150,7 +1152,7 @@ public:
 					Context.TranslucentSortAxis,
 					Context.ViewOrigin,
 					Context.ViewMatrix,
-					*Context.PrimitiveBounds,
+					Context.Scene->PrimitiveData.PrimitiveBounds.GetReadView(),
 					Context.TranslucencyPass,
 					bInverseSorting,
 					Context.MeshDrawCommands
@@ -1301,7 +1303,7 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 
 				const FPrimitiveUniformShaderParameters* IdentityShaderParams = (const FPrimitiveUniformShaderParameters*)GIdentityPrimitiveUniformBuffer.GetContents();
 			
-				auto WritePrimitiveDataFn = [&](int32 PrimitiveIndex, int32 DrawPrimitiveId, int32 ScenePrimitiveId)
+				auto WritePrimitiveDataFn = [&](int32 PrimitiveIndex, int32 DrawPrimitiveId, FPersistentPrimitiveIndex ScenePrimitiveId)
 				{
 					checkSlow(PrimitiveIndex < MaxNumPrimitives);
 					FBatchedPrimitiveShaderData* PrimitiveData = reinterpret_cast<FBatchedPrimitiveShaderData*>(PrimitiveIdBufferData) + PrimitiveIndex;
@@ -1321,9 +1323,9 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 					else
 					{
 						const FScene* Scene = SceneView.Family->Scene->GetRenderScene();
-						if (ScenePrimitiveId >= 0 && ScenePrimitiveId < Scene->Primitives.Num())
+						if (Scene->PrimitiveData.PrimitiveSceneProxies.IsValidId(ScenePrimitiveId))
 						{
-							FPrimitiveSceneProxy* PrimitiveProxy = Scene->PrimitiveSceneProxies[ScenePrimitiveId];
+							FPrimitiveSceneProxy* PrimitiveProxy = Scene->PrimitiveData.PrimitiveSceneProxies[ScenePrimitiveId];
 							FBatchedPrimitiveShaderData::Emplace(PrimitiveData, PrimitiveProxy);
 							FBatchedInstanceShaderData::Emplace(InstanceData, PrimitiveProxy, PrimitiveSlotIndex);
 						}
@@ -1354,7 +1356,7 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 			{
 				int32* RESTRICT PrimitiveIds = reinterpret_cast<int32*>(PrimitiveIdBufferData);
 			
-				auto WritePrimitiveDataFn = [&](int32 PrimitiveIndex, int32 DrawPrimitiveId, int32 ScenePrimitiveId) 
+				auto WritePrimitiveDataFn = [&](int32 PrimitiveIndex, int32 DrawPrimitiveId, FPersistentPrimitiveIndex ScenePrimitiveId)
 				{
 					checkSlow(PrimitiveIndex < MaxNumPrimitives);
 					PrimitiveIds[PrimitiveIndex] = TranslatePrimitiveId(DrawPrimitiveId, DynamicPrimitiveIdOffset, DynamicPrimitiveIdMax);
@@ -1438,7 +1440,6 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.TranslucentSortAxis = View.TranslucentSortAxis;
 	TaskContext.ViewOrigin = View.ViewMatrices.GetViewOrigin();
 	TaskContext.ViewMatrix = View.ViewMatrices.GetWorldToView();
-	TaskContext.PrimitiveBounds = &Scene->PrimitiveBounds;
 
 	switch (PassType)
 	{

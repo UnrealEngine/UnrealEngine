@@ -1803,7 +1803,7 @@ public:
 		NewPrimitiveState.InstanceSceneDataImmutable = MoveTemp(InstanceSceneDataImmutable);
 	}
 
-	SC_FORCEINLINE void AddInstances(FPersistentPrimitiveIndex PersistentId, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates)
+	SC_FORCEINLINE void AddInstances(FPersistentPrimitiveIndex PersistentId, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates, const auto& PrimitiveBounds)
 	{
 		BUILDER_LOG_SCOPE("AddInstances: %d", PersistentId.Index);
 		FScene &Scene = SceneCulling.Scene;
@@ -1827,10 +1827,7 @@ public:
 		check((NumInstances == 1 && InstanceSceneDataBuffers == nullptr) || (InstanceSceneDataBuffers != nullptr && InstanceSceneDataBuffers->GetNumInstances() == NumInstances));
 		FInstanceDataFlags InstanceDataFlags = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetFlags() : FInstanceDataFlags();
 
-		int32 PrimitiveIndex = Scene.GetPrimitiveIndex(PersistentId);
-		check(PrimitiveIndex != INDEX_NONE);
-
-		const FPrimitiveBounds& Bounds = Scene.PrimitiveBounds[PrimitiveIndex];
+		const FPrimitiveBounds& Bounds = PrimitiveBounds[PersistentId];
 		FPrimitiveState NewPrimitiveState = ComputePrimitiveState(Bounds, PrimitiveSceneInfo, NumInstances, InstanceDataOffset, SceneProxy, InstanceDataFlags, nullptr);
 
 		switch(NewPrimitiveState.State)
@@ -2032,7 +2029,7 @@ public:
 	}
 
 	// Mark those that need for remove, queue others for add
-	SC_FORCEINLINE void UpdateInstances(FPersistentPrimitiveIndex PersistentPrimitiveIndex, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates)
+	SC_FORCEINLINE void UpdateInstances(FPersistentPrimitiveIndex PersistentPrimitiveIndex, FPrimitiveSceneInfo* PrimitiveSceneInfo, const auto& InstanceDatas, const auto& InstanceDataAllocations, auto& PrimitiveStates, const auto& PrimitiveBounds, const auto& PrimitiveTransforms)
 	{
 		FSceneCulling::FPrimitiveState PrevPrimitiveState = PrimitiveStates[PersistentPrimitiveIndex];
 		const FInstanceDataAllocation& PrevInstanceDataAllocation = InstanceDataAllocations.GetPreviousValue(PersistentPrimitiveIndex);
@@ -2053,8 +2050,7 @@ public:
 			return;
 		}
 
-		int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
-		const FPrimitiveBounds& Bounds = SceneCulling.Scene.PrimitiveBounds[PrimitiveIndex];
+		const FPrimitiveBounds& Bounds = PrimitiveBounds[PersistentPrimitiveIndex];
 		FPrimitiveSceneProxy* SceneProxy = PrimitiveSceneInfo->Proxy;
 		const FInstanceSceneDataBuffers *InstanceSceneDataBuffers = GetInstanceSceneDataBuffers(InstanceDatas, PersistentPrimitiveIndex);
 		check((NumInstances == 1 && InstanceSceneDataBuffers == nullptr) || (InstanceSceneDataBuffers != nullptr && InstanceSceneDataBuffers->GetNumInstances() == NumInstances));
@@ -2065,7 +2061,7 @@ public:
 		const bool bInstanceDataOffsetChanged = PrevInstanceDataAllocation.InstanceSceneDataOffset != InstanceDataOffset;
 		const bool bInstanceCountChanged = PrevInstanceDataAllocation.NumInstanceSceneDataEntries != NumInstances;
 
-		const FMatrix& PrimitiveToWorld = SceneCulling.Scene.PrimitiveTransforms[PrimitiveIndex];
+		const FMatrix& PrimitiveToWorld = PrimitiveTransforms[PersistentPrimitiveIndex];
 
 		INC_DWORD_STAT_BY(STAT_SceneCulling_UpdatedInstanceCount, NumInstances);
 
@@ -2442,6 +2438,8 @@ public:
 			auto InstanceDatas = Scene.PrimitiveData.InstanceData.GetReadView();
 			auto InstanceDataAllocations = Scene.PrimitiveData.InstanceDataAllocations.GetReadView();
 			auto PrimitiveStates = SceneCulling.PrimitiveStates.GetWriteView();
+			const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+			const auto PrimitiveTransforms = Scene.PrimitiveData.Transforms.GetReadView();
 
 			auto View = Scene.PrimitiveData.GetIdView(Filter);
 			for (FPersistentPrimitiveIndex Id : View)
@@ -2449,12 +2447,12 @@ public:
 				// Maybe nice to make that part of the iterator / special iterator?
 				if (Scene.PrimitiveData.DirtyState.IsAdded(Id))
 				{
-					AddInstances(Id, Scene.GetPrimitiveSceneInfo(Id), InstanceDatas, InstanceDataAllocations, PrimitiveStates);
+					AddInstances(Id, Scene.GetPrimitiveSceneInfo(Id), InstanceDatas, InstanceDataAllocations, PrimitiveStates, PrimitiveBounds);
 				}
 				else
 				{
-					UpdateInstances(Id, Scene.GetPrimitiveSceneInfo(Id), InstanceDatas, InstanceDataAllocations, PrimitiveStates);
-				}			
+					UpdateInstances(Id, Scene.GetPrimitiveSceneInfo(Id), InstanceDatas, InstanceDataAllocations, PrimitiveStates, PrimitiveBounds, PrimitiveTransforms);
+				}
 			}
 		}
 		FinalizeTempCellsAndUncullable();
@@ -2922,7 +2920,10 @@ void FSceneCulling::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const F
 		auto Parameters = SceneCulling.Scene.PrimitiveData.MakeParameters()
 			.Write(SceneCulling.PrimitiveStates)
 			.Read(SceneCulling.Scene.PrimitiveData.InstanceData)
-			.Read(SceneCulling.Scene.PrimitiveData.InstanceDataAllocations);
+			.Read(SceneCulling.Scene.PrimitiveData.InstanceDataAllocations)
+			.Read(SceneCulling.Scene.PrimitiveData.PrimitiveBounds)
+			.Read(SceneCulling.Scene.PrimitiveData.SceneInfos)
+			.Read(SceneCulling.Scene.PrimitiveData.Transforms);
 
 	SceneCulling.PostUpdateTaskHandle = SceneData::AddProcessingTask(Parameters, { .bCondition = SceneCulling.bUseAsyncUpdate }, 
 		[this, ChangeSet]

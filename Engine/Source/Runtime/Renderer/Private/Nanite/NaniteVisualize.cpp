@@ -9,6 +9,7 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "PixelShaderUtils.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneTextureReductions.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Rendering/NaniteStreamingManager.h"
@@ -510,25 +511,24 @@ void DisplayPicking(const FScene* Scene, const FNanitePickingFeedback& PickingFe
 		return;
 	}
 
-	const int32 PickedPrimitiveIndex = Scene->GetPrimitiveIndex(FPersistentPrimitiveIndex{int32(PickingFeedback.PrimitiveId)});
-	if (!Scene->PrimitiveSceneProxies.IsValidIndex(PickedPrimitiveIndex))
+	const FPersistentPrimitiveIndex ScenePrimitiveId{ int32(PickingFeedback.PrimitiveId) };
+	if (!Scene->PrimitiveData.IsValidIndex(ScenePrimitiveId))
 	{
 		return;
 	}
 
-	const FPrimitiveSceneProxy* PickedSceneProxy = Scene->PrimitiveSceneProxies[PickedPrimitiveIndex];
+	const FPrimitiveSceneProxy* PickedSceneProxy = Scene->PrimitiveData.PrimitiveSceneProxies[ScenePrimitiveId];
 	if (!PickedSceneProxy->IsNaniteMesh())
 	{
 		return;
 	}
 
 	const Nanite::FSceneProxyBase* PickedNaniteProxy = (const Nanite::FSceneProxyBase*)PickedSceneProxy;
-	const FPrimitiveSceneInfo* PickedSceneInfo = Scene->Primitives[PickedPrimitiveIndex];
+	const FPrimitiveSceneInfo* PickedSceneInfo = Scene->PrimitiveData.SceneInfos[ScenePrimitiveId];
 
 	Writer.EmptyLine();
 
-	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Persistent Index: %d"), PickingFeedback.PersistentIndex)), 10, FColor::Yellow);
-	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Primitive Id: %d"),     PickedPrimitiveIndex)),     10, FColor::Yellow);
+	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Persistent Index: %d"), ScenePrimitiveId.GetIndex())), 10, FColor::Yellow);
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Instance Id: %d"),      PickingFeedback.InstanceId)),      10, FColor::Yellow);
 	const FInstanceSceneDataBuffers *InstanceSceneDataBuffers = PickedNaniteProxy->GetInstanceSceneDataBuffers();
 	int32 NumInstances = InstanceSceneDataBuffers ? InstanceSceneDataBuffers->GetNumInstances() : 0;
@@ -981,26 +981,11 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 
 	TMap<const FMaterialRenderProxy*, int32> MaterialCache;
 
-	TConstArrayView<FPrimitiveSceneProxy*> Proxies = Scene.GetPrimitiveSceneProxies();
-	for (int32 PackedIdx = 0; PackedIdx < Proxies.Num(); ++PackedIdx)
+	auto PrimitiveSceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
+	for (const FPersistentPrimitiveIndex ScenePrimitiveId : Scene.PrimitiveData.GetIdView())
 	{
-		const FPrimitiveSceneProxy* Proxy = Proxies[PackedIdx];
-		if (!Proxy)
-		{
-			continue;
-		}
-
-		const FPrimitiveSceneInfo* SceneInfo = Proxy->GetPrimitiveSceneInfo();
-		if (!SceneInfo)
-		{
-			continue;
-		}
-
-		const int32 PersistentIdx = SceneInfo->GetPersistentIndex().Index;
-		if (PersistentIdx < 0 || PersistentIdx >= MaxPrimitiveIndex)
-		{
-			continue;
-		}
+		const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneInfos[ScenePrimitiveId];
+		const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
 
 		int32 Deficit = 0;
 		if (bIsTexture)
@@ -1040,7 +1025,7 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 			}
 			else
 			{
-				for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes)
+				for (const FStaticMeshBatch& Mesh : PrimitiveSceneInfo->StaticMeshes)
 				{
 					AccumulateMaterialDeficit(Mesh.MaterialRenderProxy);
 				}
@@ -1055,7 +1040,7 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 			Deficit = Proxy->GetCurrentFirstLODIdx_RenderThread();
 		}
 
-		DeficitData[PersistentIdx] = static_cast<uint32>(FMath::Clamp(Deficit, 0, NumLODColorationColors - 1));
+		DeficitData[ScenePrimitiveId.Index] = static_cast<uint32>(FMath::Clamp(Deficit, 0, NumLODColorationColors - 1));
 	}
 
 	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(MaxPrimitiveIndex * sizeof(uint32)), TEXT("Nanite.StreamingDeficitData"));

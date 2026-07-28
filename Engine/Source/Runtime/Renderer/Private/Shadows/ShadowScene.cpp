@@ -2,6 +2,7 @@
 
 #include "ShadowScene.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "Algo/ForEach.h"
 #include "ShadowSceneRenderer.h"
 
@@ -168,7 +169,7 @@ void FShadowScene::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FS
 	// When toggled we must find all primitives marked for this path
 	if (bNewEnabled && !ShadowScene.bEnableVirtualShadowMapFirstPersonClipmap)
 	{
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.Scene.Primitives)
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.Scene.PrimitiveData.SceneInfos.GetReadView())
 		{
 			if (PrimitiveSceneInfo->Proxy->IsFirstPersonWorldSpaceRepresentation())
 			{

@@ -1010,31 +1010,6 @@ extern void UpdateGlobalDistanceFieldViewOrigin(const FSceneRenderUpdateInputs& 
 extern void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FSceneRenderUpdateInputs& SceneUpdateInputs);
 
 /**
- * Bounding information used to cull primitives in the scene.
- */
-struct FPrimitiveBounds
-{
-	FBoxSphereBounds BoxSphereBounds;
-	/** Square of the minimum draw distance for the primitive. */
-	float MinDrawDistance;
-	/** Maximum draw distance for the primitive. */
-	float MaxDrawDistance;
-	/** Maximum cull distance for the primitive. This is only different from the MaxDrawDistance for HLOD.*/
-	float MaxCullDistance;
-};
-
-/**
- * Precomputed primitive visibility ID.
- */
-struct FPrimitiveVisibilityId
-{
-	/** Index in to the byte where precomputed occlusion data is stored. */
-	int32 ByteIndex;
-	/** Mast of the bit where precomputed occlusion data is stored. */
-	uint8 BitMask;
-};
-
-/**
  * Flags that affect how primitives are occlusion culled.
  */
 namespace EOcclusionFlags
@@ -1270,42 +1245,27 @@ public:
 		TArray<FPrimitiveUpdateParams> Params;
 	};
 
-	/**
-	 * The following arrays are densely packed primitive data needed by various
-	 * rendering passes. PrimitiveSceneInfo->PackedIndex maintains the index
-	 * where data is stored in these arrays for a given primitive.
-	 */
-
-	/** Index into primitive arrays where the always visible partition starts. */
-	uint32 PrimitivesAlwaysVisibleOffset = ~0u;
-
 	// Scene-owned SceneData state (the scene's synchronization domain + primitive data manager) - pimpl to keep the internals out of the header.
 	TPimplPtr<FSceneDataImpl> SceneDataImpl;
 	/** Read/write accessible data interface (alias into SceneDataImpl). */
 	FScenePrimitiveDataRenderer& PrimitiveData;
 
-	/** Packed array of primitives in the scene. */
-	TArray<FPrimitiveSceneInfo*> Primitives;
-	/** Packed array of all transforms in the scene. */
-	TScenePrimitiveArray<FMatrix> PrimitiveTransforms;
-	/** Packed array of primitive scene proxies in the scene. */
-	TArray<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
-	/** Packed array of primitive bounds. */
-	TScenePrimitiveArray<FPrimitiveBounds> PrimitiveBounds;
-	/** Packed array of primitive flags. */
-	TArray<FPrimitiveFlagsCompact> PrimitiveFlagsCompact;
-	/** Packed array of precomputed primitive visibility IDs. */
-	TArray<FPrimitiveVisibilityId> PrimitiveVisibilityIds;
-	/**Array of primitive octree node index**/
+	/**Array of primitive octree node index, indexed by packed index. **/
 	TArray<uint32> PrimitiveOctreeIndex;
-	/** Packed array of primitive occlusion flags. See EOcclusionFlags. */
-	TArray<uint8> PrimitiveOcclusionFlags;
-	/** Packed array of primitive occlusion bounds. */
-	TScenePrimitiveArray<FBoxSphereBounds> PrimitiveOcclusionBounds;
-	/** Packed array of primitive components associated with the primitive. */
-	TArray<FPrimitiveComponentId> PrimitiveComponentIds;
 	/** Map from FPrimitiveComponentId to FPrimitiveSceneInfo*. */
 	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> PrimitiveComponentIdToInfoMap;
+
+	/**
+	 * Whether the always-visible fast path is active this scene update: such primitives skip frustum
+	 * culling, occlusion and relevance entirely (visibility bits set directly, see PrimitiveData.AlwaysVisible).
+	 * Recomputed once per UpdateAllPrimitiveSceneInfos so it is stable for the frame.
+	 */
+	bool bSkipAlwaysVisible = false;
+
+	bool ShouldSkipAlwaysVisible() const
+	{
+		return bSkipAlwaysVisible;
+	}
 #if RHI_RAYTRACING
 	/** Packed array of ray tracing primitive caching flags*/
 	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;
@@ -1336,7 +1296,9 @@ public:
 	Experimental::TRobinHoodHashMap<int32, FRayTracingCullingGroup> PrimitiveRayTracingGroups;
 #endif
 
+	// Indexed by packed primitive index
 	TBitArray<> PrimitivesNeedingStaticMeshUpdate;
+	// Indexed by packed primitive index
 	TBitArray<> PrimitivesNeedingUniformBufferUpdate;
 
 	TArray<int32> PersistentToPackedIndexMap;
@@ -2058,16 +2020,6 @@ public:
 
 	bool ShouldRenderSkylightInBasePass(bool bIsTranslucent) const;
 
-	virtual TConstArrayView<FPrimitiveSceneProxy*> GetPrimitiveSceneProxies() const final
-	{
-		return PrimitiveSceneProxies;
-	}
-
-	virtual TConstArrayView<FPrimitiveComponentId> GetScenePrimitiveComponentIds() const final
-	{
-		return PrimitiveComponentIds;
-	}
-
 #if WITH_EDITOR
 	virtual bool InitializePixelInspector(FRenderTarget* BufferFinalColor, FRenderTarget* BufferSceneColor, FRenderTarget* BufferDepth, FRenderTarget* BufferHDR, FRenderTarget* BufferA, FRenderTarget* BufferBCDEF, int32 BufferIndex) override;
 
@@ -2094,6 +2046,18 @@ public:
 	 * Only changes during UpdateAllPrimitiveSceneInfos.
 	 */
 	int32 GetMaxPersistentPrimitiveIndex() const;
+
+	/** Number of primitives currently in the scene (the size of the packed index domain, with no holes). */
+	FORCEINLINE int32 GetNumPrimitives() const
+	{
+		return PackedToPersistentIndexMap.Num();
+	}
+
+	/** True if PackedIndex refers to a primitive currently in the scene. */
+	FORCEINLINE bool IsValidPackedPrimitiveIndex(int32 PackedIndex) const
+	{
+		return PackedToPersistentIndexMap.IsValidIndex(PackedIndex);
+	}
 
 	FORCEINLINE int32 GetPrimitiveIndex(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const
 	{ 

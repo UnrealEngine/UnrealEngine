@@ -212,7 +212,7 @@ public:
 	uint32 bAlwaysUseCSM : 1;
 
 	/** Visibility lists for static meshes that will use expensive CSM shaders. */
-	FSceneBitArray MobilePrimitiveCSMReceiverVisibilityMap;
+	FSceneRendererPrimitiveBitArray MobilePrimitiveCSMReceiverVisibilityMap;
 	FSceneBitArray MobileCSMStaticMeshVisibilityMap;
 
 	/** Visibility lists for static meshes that will use the non CSM shaders. */
@@ -1278,23 +1278,29 @@ public:
 	/** Cached view uniform shader parameters, to allow recreating the view uniform buffer without having to fill out the entire struct. */
 	TUniquePtr<FViewUniformShaderParameters> CachedViewUniformShaderParameters;
 
-	/** A map from primitive ID to a boolean visibility value. */
-	FSceneBitArray PrimitiveVisibilityMap;
+	/** A map from persistent primitive ID to a boolean visibility value. */
+	FSceneRendererPrimitiveBitArray PrimitiveVisibilityMap;
 
-	/** A map from primitive ID to a boolean ray tracing visibility value. */
-	FSceneBitArray PrimitiveRayTracingVisibilityMap;
+	/** A map from persistent primitive ID to a boolean ray tracing visibility value. */
+	FSceneRendererPrimitiveBitArray PrimitiveRayTracingVisibilityMap;
 
 	/** Bit set when a primitive is known to be un-occluded. */
-	FSceneBitArray PrimitiveDefinitelyUnoccludedMap;
+	FSceneRendererPrimitiveBitArray PrimitiveDefinitelyUnoccludedMap;
 
-	/** A map from primitive ID to a boolean is fading value. */
-	FSceneBitArray PotentiallyFadingPrimitiveMap;
+	/** Persistent-indexed: true = primitive is explicitly hidden for this view. Empty when HiddenPrimitives is not active. */
+	FSceneRendererPrimitiveBitArray HiddenPrimitivesMap;
 
-	/** Primitive fade uniform buffers, indexed by packed primitive index. */
-	TArray<FRHIUniformBuffer*,SceneRenderingAllocator> PrimitiveFadeUniformBuffers;
+	/** Persistent-indexed: true = primitive is in the show-only set. Empty when ShowOnlyPrimitives is not active. */
+	FSceneRendererPrimitiveBitArray ShowOnlyPrimitivesMap;
+
+	/** A map from persistent primitive ID to a boolean is fading value. */
+	FSceneRendererPrimitiveBitArray PotentiallyFadingPrimitiveMap;
+
+	/** Primitive fade uniform buffers, indexed by persistent primitive index. */
+	TSceneRendererPrimitiveArray<FRHIUniformBuffer*> PrimitiveFadeUniformBuffers;
 
 	/**  Bit set when a primitive has a valid fade uniform buffer. */
-	FSceneBitArray PrimitiveFadeUniformBufferMap;
+	FSceneRendererPrimitiveBitArray PrimitiveFadeUniformBufferMap;
 
 	/** One frame dither fade in uniform buffer. */
 	FUniformBufferRHIRef DitherFadeInUniformBuffer;
@@ -1302,8 +1308,8 @@ public:
 	/** One frame dither fade out uniform buffer. */
 	FUniformBufferRHIRef DitherFadeOutUniformBuffer;
 
-	/** A map from primitive ID to the primitive's view relevance. */
-	TArray<FPrimitiveViewRelevance,SceneRenderingAllocator> PrimitiveViewRelevanceMap;
+	/** A map from persistent primitive ID to the primitive's view relevance. */
+	TSceneRendererPrimitiveArray<FPrimitiveViewRelevance> PrimitiveViewRelevanceMap;
 
 	/** A map from static mesh ID to a boolean visibility value. */
 	FSceneBitArray StaticMeshVisibilityMap;
@@ -1315,7 +1321,7 @@ public:
 	FSceneBitArray StaticMeshFadeInDitheredLODMap;
 
 	/** Will only contain relevant primitives for view and/or shadow */
-	TArray<FLODMask, SceneRenderingAllocator> PrimitivesLODMask;
+	TSceneRendererPrimitiveArray<FLODMask> PrimitivesLODMask;
 
 	/** The dynamic primitives with simple lights visible in this view. */
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> VisibleDynamicPrimitivesWithSimpleLights;
@@ -1334,7 +1340,7 @@ public:
 	UE::FMutex DirtyIndirectLightingCacheBufferPrimitivesMutex; 
 
 	/** Maps a single primitive to it's per view translucent self shadow uniform buffer. */
-	FTranslucentSelfShadowUniformBufferMap TranslucentSelfShadowUniformBufferMap;
+	TMap<FPersistentPrimitiveIndex, FUniformBufferRHIRef, SceneRenderingSetAllocator> TranslucentSelfShadowUniformBufferMap;
 
 	/** View dependent global distance field clipmap info. */
 	FGlobalDistanceFieldInfo& GlobalDistanceFieldInfo = *Allocator.Create<FGlobalDistanceFieldInfo>();
@@ -1387,8 +1393,8 @@ public:
 	/** Gathered in initviews from all the primitives with dynamic view relevance, used in each mesh pass. */
 	TArray<FMeshBatchAndRelevance,SceneRenderingAllocator> DynamicMeshElements;
 
-	/* [PrimitiveIndex] = end index index in DynamicMeshElements[], to support GetDynamicMeshElementRange(). Contains valid values only for visible primitives with bDynamicRelevance. */
-	TArray<FInt32Vector2, SceneRenderingAllocator> DynamicMeshElementRanges;
+	/* Contains valid values only for visible primitives with bDynamicRelevance. */
+	TSceneRendererPrimitiveArray<FInt32Vector2> DynamicMeshElementRanges;
 
 	/** Hair strands & cards dynamic mesh element. */
 	TArray<FMeshBatchAndRelevance, SceneRenderingAllocator> HairStrandsMeshElements;
@@ -1922,9 +1928,9 @@ public:
 
 	void Cleanup();
 
-	// Get the range in DynamicMeshElements[] for a given PrimitiveIndex
+	// Get the range in DynamicMeshElements[] for a given ScenePrimitiveId
 	// @return range (start is inclusive, end is exclusive)
-	FInt32Range GetDynamicMeshElementRange(uint32 PrimitiveIndex) const;
+	FInt32Range GetDynamicMeshElementRange(FPersistentPrimitiveIndex ScenePrimitiveId) const;
 
 	/** Get scene textures or config from the view family associated with this view */
 	const FSceneTexturesConfig& GetSceneTexturesConfig() const;
@@ -1964,9 +1970,8 @@ private:
 
 /**
  * Masks indicating for which views a primitive needs to have a certain operation on.
- * One entry per primitive in the scene.
  */
-typedef TArray<uint8, SceneRenderingAllocator> FPrimitiveViewMasks;
+using FPrimitiveViewMasks = TSceneRendererPrimitiveArray<uint8>;
 
 class FShadowMapRenderTargetsRefCounted
 {

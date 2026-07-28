@@ -797,15 +797,18 @@ void FPrimitiveSceneInfo::RemoveCachedMeshDrawCommands()
 void FScene::RefreshCachedRayTracingData()
 {
 	// Get rid of all existing cached commands
-	for (FPrimitiveSceneInfo* SceneInfo : Primitives)
+	TArray<FPrimitiveSceneInfo*> AllPrimitives;
+	AllPrimitives.Reserve(GetNumPrimitives());
+	for (FPrimitiveSceneInfo* SceneInfo : PrimitiveData.SceneInfos.GetReadView())
 	{
 		SceneInfo->RemoveCachedRayTracingPrimitives();
+		AllPrimitives.Add(SceneInfo);
 	}
 
 	check(CachedRayTracingMeshCommands.IsEmpty());
 
 	// Re-cache all current primitives
-	FPrimitiveSceneInfo::CacheRayTracingPrimitives(this, Primitives);
+	FPrimitiveSceneInfo::CacheRayTracingPrimitives(this, AllPrimitives);
 }
 
 static void CheckPrimitiveRayTracingData(const FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData, const FPrimitiveSceneProxy* SceneProxy)
@@ -1372,40 +1375,6 @@ int32 FPrimitiveSceneInfo::UpdateStaticLightingBuffer()
 	return LCIs.Num();
 }
 
-void FPrimitiveSceneInfo::UpdateOcclusionFlags()
-{
-	if (IsIndexValid())
-	{
-		uint8 OcclusionFlags = EOcclusionFlags::None;
-		// First person primitives potentially deform the geometry outside of its bounds in a view dependent way. They are very unlikely to be occluded anyways,
-		// so to avoid falsely culling them, it is better to simply don't occlusion cull them at all.
-		if (Proxy->CanBeOccluded() && !Proxy->IsFirstPerson())
-		{
-			OcclusionFlags |= EOcclusionFlags::CanBeOccluded;
-		}
-		if (Proxy->HasSubprimitiveOcclusionQueries())
-		{
-			OcclusionFlags |= EOcclusionFlags::HasSubprimitiveQueries;
-		}
-		if (Proxy->AllowApproximateOcclusion()
-			// Allow approximate occlusion if attached, even if the parent does not have bLightAttachmentsAsGroup enabled
-			|| Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().GetLightingAttachment(GetPersistentIndex()).RootId.IsValid())
-		{
-			OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
-		}
-		if (Proxy->GetVisibilityId() >= 0)
-		{
-			OcclusionFlags |= EOcclusionFlags::HasPrecomputedVisibility;
-		}
-		if (Proxy->IsForceHidden())
-		{
-			OcclusionFlags |= EOcclusionFlags::IsForceHidden;
-		}
-
-		Scene->PrimitiveOcclusionFlags[PackedIndex] = OcclusionFlags;
-	}	
-}
-
 void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 {
 	check(IsInRenderingThread());
@@ -1413,17 +1382,14 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 	
 	// Temporary conversion to array of primitive scene infos.
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> SceneInfos;
+	auto Filter = Scene->PrimitiveData.MakeFilter()
+		.Dirty(Scene->PrimitiveData.PendingAddToScene);
+	auto IdView = Scene->PrimitiveData.GetIdView(Filter);
+	SceneInfos.Reserve(IdView.GetUpperBoundCount());
+ 
+	for (FPersistentPrimitiveIndex Id : IdView)
 	{
-		auto Filter = Scene->PrimitiveData.MakeFilter()
-			.Dirty(Scene->PrimitiveData.PendingAddToScene);
-		auto IdView = Scene->PrimitiveData.GetIdView(Filter);
- 
-		SceneInfos.Reserve(IdView.GetUpperBoundCount());
- 
-		for (FPersistentPrimitiveIndex Id : IdView)
-		{
-			SceneInfos.Add(&Scene->GetPrimitiveSceneInfoChecked(Id));
-		}
+		SceneInfos.Add(&Scene->GetPrimitiveSceneInfoChecked(Id));
 	}
 
 	if (Scene->ShouldCacheReflectionCaptures())
@@ -1460,34 +1426,42 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 
 	{
 		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_UpdateBounds, FColor::Cyan);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			FPrimitiveSceneProxy* Proxy = SceneInfo->Proxy;
-			int32 PackedIndex = SceneInfo->PackedIndex;
-			FPersistentPrimitiveIndex PersistentIndex = SceneInfo->PersistentIndex;
 
-			Scene->PrimitiveSceneProxies[PackedIndex] = Proxy;
-			Scene->PrimitiveTransforms[PackedIndex] = Proxy->GetLocalToWorld();
+		auto PrimitiveSceneProxies = Scene->PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		auto TransformsRW = Scene->PrimitiveData.Transforms.GetWriteView();
+		auto PrimitiveBoundsRW = Scene->PrimitiveData.PrimitiveBounds.GetWriteView();
+		auto PrimitiveFlagsCompactRW = Scene->PrimitiveData.PrimitiveFlagsCompact.GetWriteView();
+		auto VisibilityIdsRW = Scene->PrimitiveData.VisibilityIds.GetWriteView();
+		auto OcclusionFlagsRW = Scene->PrimitiveData.OcclusionFlags.GetWriteView();
+		auto OcclusionBoundsRW = Scene->PrimitiveData.OcclusionBounds.GetWriteView();
+		auto ComponentIdsRW = Scene->PrimitiveData.PrimitiveComponentIds.GetWriteView();
+		auto PrimitiveSceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
+
+		for (FPersistentPrimitiveIndex ScenePrimitiveId : IdView)
+		{
+			FPrimitiveSceneInfo* SceneInfo = PrimitiveSceneInfos[ScenePrimitiveId];
+			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[ScenePrimitiveId];
+			
+			TransformsRW[ScenePrimitiveId] = Proxy->GetLocalToWorld();
 
 			// Set bounds.
-			Scene->PrimitiveData.PrimitiveBounds.MarkDirty(PersistentIndex);
-			FPrimitiveBounds& PrimitiveBounds = Scene->PrimitiveBounds[PackedIndex];
+			FPrimitiveBounds& PrimitiveBounds = PrimitiveBoundsRW[ScenePrimitiveId];
 			FBoxSphereBounds BoxSphereBounds = Proxy->GetBounds();
 			PrimitiveBounds.BoxSphereBounds = BoxSphereBounds;
 			PrimitiveBounds.MinDrawDistance = Proxy->GetMinDrawDistance();
 			PrimitiveBounds.MaxDrawDistance = Proxy->GetMaxDrawDistance();
 			PrimitiveBounds.MaxCullDistance = PrimitiveBounds.MaxDrawDistance;
 
-			Scene->PrimitiveFlagsCompact[PackedIndex] = FPrimitiveFlagsCompact(Proxy);
+			PrimitiveFlagsCompactRW[ScenePrimitiveId] = FPrimitiveFlagsCompact(Proxy);
 
 			// Store precomputed visibility ID.
 			int32 VisibilityBitIndex = Proxy->GetVisibilityId();
-			FPrimitiveVisibilityId& VisibilityId = Scene->PrimitiveVisibilityIds[PackedIndex];
+			FPrimitiveVisibilityId& VisibilityId = VisibilityIdsRW[ScenePrimitiveId];
 			VisibilityId.ByteIndex = VisibilityBitIndex / 8;
 			VisibilityId.BitMask = (1 << (VisibilityBitIndex & 0x7));
 
 			// Store occlusion flags.
-			SceneInfo->UpdateOcclusionFlags();
+			UpdatePrimitiveOcclusionFlags(*Scene, ScenePrimitiveId, PrimitiveSceneProxies, OcclusionFlagsRW);
 
 			// Store occlusion bounds.
 			FBoxSphereBounds OcclusionBounds = BoxSphereBounds;
@@ -1499,10 +1473,10 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 			OcclusionBounds.BoxExtent.Y = OcclusionBounds.BoxExtent.Y + OCCLUSION_SLOP;
 			OcclusionBounds.BoxExtent.Z = OcclusionBounds.BoxExtent.Z + OCCLUSION_SLOP;
 			OcclusionBounds.SphereRadius = OcclusionBounds.SphereRadius + OCCLUSION_SLOP;
-			Scene->PrimitiveOcclusionBounds[PackedIndex] = OcclusionBounds;
+			OcclusionBoundsRW[ScenePrimitiveId] = OcclusionBounds;
 
 			// Store the component.
-			Scene->PrimitiveComponentIds[PackedIndex] = SceneInfo->PrimitiveComponentId;
+			ComponentIdsRW[ScenePrimitiveId] = SceneInfo->PrimitiveComponentId;
 			Scene->PrimitiveComponentIdToInfoMap.Add(SceneInfo->PrimitiveComponentId, SceneInfo);
 
 #if RHI_RAYTRACING
@@ -1510,6 +1484,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 			const int32 RayTracingGroupId = SceneInfo->Proxy->GetRayTracingGroupId();
 			if (RayTracingGroupId != -1)
 			{
+				int32 PackedIndex = SceneInfo->PackedIndex;
 				Scene->PrimitiveRayTracingGroupIds[PackedIndex] = Scene->PrimitiveRayTracingGroups.FindId(RayTracingGroupId);
 			}
 #endif
@@ -1714,11 +1689,6 @@ uint32 FPrimitiveSceneInfo::GetMemoryFootprint()
 	return( sizeof( *this ) + HitProxies.GetAllocatedSize() + StaticMeshes.GetAllocatedSize() + StaticMeshRelevances.GetAllocatedSize() );
 }
 
-void FPrimitiveSceneInfo::ApplyWorldOffset(FRHICommandListBase& RHICmdList, FVector InOffset)
-{
-	Proxy->ApplyWorldOffset(RHICmdList, InOffset);
-}
-
 int32 FPrimitiveSceneInfo::GetLightmapDataOffset() const
 {
 	return Scene->GPUScene.GetLightmapDataOffset(PersistentIndex);
@@ -1780,7 +1750,8 @@ bool FPrimitiveSceneInfo::NeedsReflectionCaptureUpdate() const
 
 bool FPrimitiveSceneInfo::CacheReflectionCaptures()
 {
-	// do not use Scene->PrimitiveBounds here, as it may be not initialized yet
+	// do not use Scene->PrimitiveData.PrimitiveBounds here, as it may be not initialized yet
+	// TODO: Fix when moving to own scene extension
 	FBoxSphereBounds BoxSphereBounds = Proxy->GetBounds(); 
 
 	const FPlanarReflectionSceneProxy* PreviousPlanarReflectionProxy = CachedPlanarReflectionProxy;

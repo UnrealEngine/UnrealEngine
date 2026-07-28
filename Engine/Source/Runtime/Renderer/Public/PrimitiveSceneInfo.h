@@ -77,6 +77,17 @@ struct FPrimitiveFlagsCompact
 	/** True if the proxy is force hidden. */
 	uint8 bIsForceHidden : 1;
 
+	FPrimitiveFlagsCompact()
+		: bCastDynamicShadow(false)
+		, bStaticLighting(false)
+		, bCastStaticShadow(false)
+		, bIsNaniteMesh(false)
+		, bIsAlwaysVisible(false)
+		, bAllVertexFactoriesSupportGPUScene(false)
+		, bIsForceHidden(false)
+	{
+	}
+
 	FPrimitiveFlagsCompact(const FPrimitiveSceneProxy* Proxy);
 };
 
@@ -252,9 +263,6 @@ public:
 		RequestGPUSceneUpdate(PrimitiveDirtyState);
 	}
 
-	/** Update the occlusion flags for this primitive. */
-	void UpdateOcclusionFlags();
-
 	/** Size this class uses in bytes */
 	uint32 GetMemoryFootprint();
 
@@ -275,22 +283,10 @@ public:
 
 	/**
 	 * Persistent index of the primitive in the range [0, FScene::GetMaxPersistentPrimitiveIndex() ). Where the max is never higher than the high watermark of the primitives in the scene.
-	 * This index remains stable for the life-time of the primitive in the scene (i.e., same as PrimitiveSceneInfo and Proxy - between FScene::AddPrimitive / FScene::RemovePrimitive). 
-	 * The intended use is to enable tracking primitive data over time in renderer systems using direct indexing, e.g., for efficiently storing a bit per primitive. 
-	 * Direct indexing also facilitates easy GPU-reflection and access of the persistent data, where it can be accessed as e.g., GetPrimitiveData(...).PersistentPrimitiveIndex.
-	 * It is allocated using FScene::PersistentPrimitiveIdAllocator from a range with holes that is kept as compact as possible up to the high-water mark of the scene primitives. 
-	 * Due to persistence this maximum can be substantially larger than the current number of Primitives at times, but never worse than the high-watermark.
-	 * In the future, the index will likely be refactored to persist for the lifetime of the component (to facilitate tracking data past proxy re-creates).
-	 * Note: It is not currently used to index any of the current FScene primitive arrays (use PackedIndex), though this is intended to change.
+	 * This index remains stable for the life-time of the primitive in the scene. It is also used for primitives in GPU-Scene.
+	 * It is managed by the FScene PrimitiveData manager and is used to index into managed scenedata arrays.
 	 */
 	inline FPersistentPrimitiveIndex GetPersistentIndex() const { return PersistentIndex; }
-
-	/**
-	 * Shifts primitive position and all relevant data by an arbitrary delta.
-	 * Called on world origin changes
-	 * @param InOffset - The delta to shift by
-	 */
-	void ApplyWorldOffset(FRHICommandListBase& RHICmdList, FVector InOffset);
 
 	/** Releases any virtual texture producer-destroyed callbacks registered by UpdateStaticLightingBuffer. */
 	void ReleaseLightmapVirtualTextureCallbacks();
@@ -356,7 +352,7 @@ public:
 		return false;
 	}
 
-	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(PackedIndex, PersistentIndex, GetInstanceSceneDataOffset());}
+	inline FMeshDrawCommandPrimitiveIdInfo GetMDCIdInfo() const { return FMeshDrawCommandPrimitiveIdInfo(PersistentIndex, GetInstanceSceneDataOffset());}
 
 	UPrimitiveComponent* GetComponentForDebugOnly() const;
 	IPrimitiveComponent* GetComponentInterfaceForDebugOnly() const;

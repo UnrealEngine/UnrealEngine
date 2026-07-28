@@ -14,6 +14,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "ScenePrimitiveUpdates.h"
 
 static TAutoConsoleVariable<bool> CVarPCGRayTracingUVCache(
@@ -139,7 +140,7 @@ void PCGRayTracingUVCache::RequestEnable_GameThread(FSceneInterface* SceneInterf
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGRayTracingUVCache::Initialize);
 		LLM_SCOPE_BYTAG(PCGCompute);
 
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : RenderScene->Primitives)
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : RenderScene->PrimitiveData.SceneInfos.GetReadView())
 		{
 			PCGRayTracingUVCache::AddPrimitiveToCache(*Ext, PrimitiveSceneInfo);
 		}
@@ -147,7 +148,7 @@ void PCGRayTracingUVCache::RequestEnable_GameThread(FSceneInterface* SceneInterf
 		Ext->SetEnabled(true);
 
 		UE_LOGF(LogPCGCompute, Verbose, "PCGRayTracingUVCache: Initialized with %d entries from %d scene primitives",
-			Ext->Cache.Num(), RenderScene->Primitives.Num());
+			Ext->Cache.Num(), RenderScene->GetNumPrimitives());
 	});
 #endif
 }

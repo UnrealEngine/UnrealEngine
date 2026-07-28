@@ -790,13 +790,6 @@ public:
 	}
 #endif //WITH_EDITOR
 
-	virtual TConstArrayView<FPrimitiveSceneProxy*> GetPrimitiveSceneProxies() const = 0;
-
-	/**
-	 * Returns the FPrimitiveComponentId for all primitives in the scene
-	 */
-	virtual TConstArrayView<FPrimitiveComponentId> GetScenePrimitiveComponentIds() const = 0;
-
 	virtual void StartFrame() {}
 	virtual void EndFrame(FRHICommandListImmediate& RHICmdList) {}
 	virtual uint32 GetFrameNumber() const { return 0; }

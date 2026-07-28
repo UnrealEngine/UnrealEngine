@@ -95,7 +95,6 @@ public:
 	FVector TranslucentSortAxis;
 	FVector ViewOrigin;
 	FMatrix ViewMatrix;
-	const TScenePrimitiveArray<struct FPrimitiveBounds>* PrimitiveBounds;
 
 	// For logging instancing stats.
 	int32 VisibleMeshDrawCommandsNum;

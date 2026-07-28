@@ -19,6 +19,7 @@
 #include "RenderUtils.h"
 #include "RHIResourceUtils.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneRendering.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "ShaderBaseClasses.h"
@@ -1677,18 +1678,21 @@ namespace RuntimeVirtualTexture
 		// Set of views for dynamic collection
 		TArray<const FSceneView*> Views{View};
 
+		const auto PrimitiveBounds = Scene->PrimitiveData.PrimitiveBounds.GetReadView();
+		const auto SceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
+		const auto PrimitiveSceneProxies = Scene->PrimitiveData.PrimitiveSceneProxies.GetReadView();
+
 		for (TIdBasedSetBitIterator<FPersistentPrimitiveIndex, FDefaultBitArrayAllocator> BitIt(*PrimitiveSet); BitIt; ++BitIt)
  		{
 			FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
-			const int32 PrimitiveIndex = Scene->GetPrimitiveIndex(ScenePrimitiveId);
 			//todo[vt]: In our case we know that frustum is an oriented box so investigate cheaper test for intersecting that
-			const FSphere SphereBounds = Scene->PrimitiveBounds[PrimitiveIndex].BoxSphereBounds.GetSphere();
+			const FSphere SphereBounds = PrimitiveBounds[ScenePrimitiveId].BoxSphereBounds.GetSphere();
 			if (!View->ViewFrustum.IntersectSphere(SphereBounds.Center, SphereBounds.W))
 			{
 				continue;
 			}
 
-			FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
+			FPrimitiveSceneInfo* RESTRICT PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 
 			// Cull primitives according to mip level or pixel coverage
 			const FPrimitiveRuntimeVirtualTextureLodInfo LodInfo = SceneExtension->GetLodInfo(ScenePrimitiveId);
@@ -1756,7 +1760,7 @@ namespace RuntimeVirtualTexture
 					{
 						// No cached draw command was available. Process the mesh batch.
 						uint64 BatchElementMask = ~0ull;
-						MeshProcessor.AddMeshBatch(PrimitiveSceneInfo->StaticMeshes[MeshIndex], BatchElementMask, Scene->PrimitiveSceneProxies[PrimitiveIndex]);
+						MeshProcessor.AddMeshBatch(PrimitiveSceneInfo->StaticMeshes[MeshIndex], BatchElementMask, PrimitiveSceneProxies[ScenePrimitiveId]);
 					}
 				}
 			}

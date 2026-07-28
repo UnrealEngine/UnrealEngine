@@ -18,6 +18,7 @@
 #include "LightingAttachmentGroupSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "PrecomputedLightVolume.h"
 #include "RenderCore.h"
 #include "UnrealEngine.h"
@@ -483,10 +484,10 @@ bool FIndirectLightingCache::IndirectLightingAllowed(FScene* Scene, FSceneRender
 
 void FIndirectLightingCache::ProcessPrimitiveUpdate(FScene* Scene, FViewInfo& View, int32 PrimitiveIndex, bool bAllowUnbuiltPreview, bool bAllowVolumeSample, TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes)
 {
-	FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
+	FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->PrimitiveData.SceneInfos[Scene->GetPersistentPrimitiveIndex(PrimitiveIndex)];
 	FIndirectLightingSceneExtension& Extension = Scene->GetExtension<FIndirectLightingSceneExtension>();
 	const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex());
-
+	
 	const FLightingAttachmentGroupSceneExtension& AttachmentGroups = Scene->GetExtension<FLightingAttachmentGroupSceneExtension>();
 	UpdateCachePrimitive(AttachmentGroups, PrimitiveSceneInfo, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 
@@ -513,13 +514,10 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 
 		if (bUpdateAllCacheEntries)
 		{
-			const uint32 PrimitiveCount = Scene->Primitives.Num();
-
 			FIndirectLightingSceneExtension& Extension = Scene->GetExtension<FIndirectLightingSceneExtension>();
 
-			for (uint32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 			{
-				FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
 				const bool bIndirectLightingCacheBufferWasDirty = Extension.NeedsBufferUpdate(PrimitiveSceneInfo->GetPersistentIndex());
 
 				UpdateCachePrimitive(AttachmentGroups, PrimitiveSceneInfo, false, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
@@ -534,7 +532,7 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 					{
 						FViewInfo& View = Renderer.Views[ViewIndex];
 
-						if (View.PrimitiveVisibilityMap[PrimitiveIndex])
+						if (View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()])
 						{
 							View.DirtyIndirectLightingCacheBufferPrimitives.Push(PrimitiveSceneInfo);
 							break; // We only need to add it in one of the view list.
@@ -549,22 +547,23 @@ void FIndirectLightingCache::UpdateCachePrimitivesInternal(FScene* Scene, FScene
 			{
 				FViewInfo& View = Renderer.Views[ViewIndex];
 
-				for (FSceneSetBitIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
+				for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 				{
-					uint32 PrimitiveIndex = BitIt.GetIndex();
+					const FPersistentPrimitiveIndex ScenePrimitiveId = BitIt.GetIndex();
+					const int32 PackedPrimitiveIndex = Scene->GetPrimitiveIndex(ScenePrimitiveId);
 					// FDrawTranslucentMeshAction::AllowIndirectLightingCacheVolumeTexture doesn't allow volume samples on translucency, so we only need to support one if the primitive has at least one opaque material
-					const bool bAllowVolumeSample = View.PrimitiveViewRelevanceMap[PrimitiveIndex].bOpaque;
-					ProcessPrimitiveUpdate(Scene, View, PrimitiveIndex, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
+					const bool bAllowVolumeSample = View.PrimitiveViewRelevanceMap[ScenePrimitiveId].bOpaque;
+					ProcessPrimitiveUpdate(Scene, View, PackedPrimitiveIndex, bAllowUnbuiltPreview, bAllowVolumeSample, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 				}
 
 				// Any visible primitives with an indirect shadow need their ILC updated, since that determines the indirect shadow direction
 				for (int32 IndirectPrimitiveIndex = 0; IndirectPrimitiveIndex < View.IndirectShadowPrimitives.Num(); IndirectPrimitiveIndex++)
 				{
-					int32 PrimitiveIndex = View.IndirectShadowPrimitives[IndirectPrimitiveIndex]->GetIndex();
+					const FPrimitiveSceneInfo* IndirectPrimitiveSceneInfo = View.IndirectShadowPrimitives[IndirectPrimitiveIndex];
 
-					if (!View.PrimitiveVisibilityMap[PrimitiveIndex])
+					if (!View.PrimitiveVisibilityMap[IndirectPrimitiveSceneInfo->GetPersistentIndex()])
 					{
-						ProcessPrimitiveUpdate(Scene, View, PrimitiveIndex, bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
+						ProcessPrimitiveUpdate(Scene, View, IndirectPrimitiveSceneInfo->GetIndex(), bAllowUnbuiltPreview, true, OutBlocksToUpdate, OutTransitionsOverTimeToUpdate, OutPrimitivesToUpdateStaticMeshes);
 					}
 				}
 			}
@@ -756,7 +755,7 @@ void FIndirectLightingCache::UpdateCachePrimitive(
 		// Cached mesh draw command shader selection depends on IndirectLightingCacheAllocation existence and bPointSample value.
 		// If any of those changes, we need to re-cache mesh draw commands.
 		if (OriginalCachedIndirectLightingCacheAllocation == nullptr
-			|| (OriginalCachedIndirectLightingCacheAllocation
+			|| (OriginalCachedIndirectLightingCacheAllocation 
 				&& NewCachedIndirectLightingCacheAllocation
 				&& OriginalCachedIndirectLightingCacheAllocation->bPointSample != NewCachedIndirectLightingCacheAllocation->bPointSample))
 		{
@@ -818,9 +817,8 @@ void FIndirectLightingCache::SetLightingCacheDirty(FScene* Scene, const FPrecomp
 {
 	if (Volume)
 	{
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
+		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 		{
-			FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene->Primitives[PrimitiveIndex];
 			FIndirectLightingCacheAllocation** PrimitiveAllocationPtr = PrimitiveAllocations.Find(PrimitiveSceneInfo->PrimitiveComponentId);
 			FIndirectLightingCacheAllocation* PrimitiveAllocation = PrimitiveAllocationPtr != NULL ? *PrimitiveAllocationPtr : NULL;
 

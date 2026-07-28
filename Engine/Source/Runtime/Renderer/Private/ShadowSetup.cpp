@@ -81,6 +81,7 @@
 #include "SceneInterface.h"
 #include "SceneManagement.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneRenderBuilder.h"
 #include "SceneRendererInterface.h"
 #include "SceneRendering.h"
@@ -2419,6 +2420,7 @@ void FProjectedShadowInfo::AddCachedMeshDrawCommands_AnyThread(
 FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(FViewInfo& CurrentView, const FBoxSphereBounds& Bounds, const FPrimitiveSceneInfo* PrimitiveSceneInfo, int32 ForcedLOD) const
 {
 	const int32 PrimitiveId = PrimitiveSceneInfo->GetIndex();
+	const FPersistentPrimitiveIndex PersistentPrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
 
 	// must match logic in FProjectedShadowInfo::ModifyViewForShadow(...)
 	const float ShadowLODDistanceFactor = GetLODDistanceFactor();
@@ -2426,7 +2428,7 @@ FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(FViewInfo& CurrentView, 
 		// Must always trigger the culling calculations for this case as they compute both the LOD mask and culling result.
 		|| (SceneCullingRendererCullingQuery && SceneCullingRendererCullingQuery->HasCullingInfo(PrimitiveId));
 
-	FLODMask ShadowLODToRender = CurrentView.PrimitivesLODMask[PrimitiveId];
+	FLODMask ShadowLODToRender = CurrentView.PrimitivesLODMask[PersistentPrimitiveId];
 	// calculate it it's not set OR if LOD is overridden
 	if (ForcedLOD > -1 || !ShadowLODToRender.IsValid() || bNeedsIndependentLODMask)
 	{
@@ -2436,7 +2438,7 @@ FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(FViewInfo& CurrentView, 
 		// TODO: support caching when ShadowLODDistanceFactorEnabled (cascades of the same type (regular/far) could reuse results)
 		if (!bNeedsIndependentLODMask)
 		{
-			CurrentView.PrimitivesLODMask[PrimitiveId] = ShadowLODToRender;
+			CurrentView.PrimitivesLODMask[PersistentPrimitiveId] = ShadowLODToRender;
 		}
 	}
 
@@ -2498,14 +2500,13 @@ FORCEINLINE bool FProjectedShadowInfo::ShouldDrawStaticMesh(const FStaticMeshBat
 bool FProjectedShadowInfo::ShouldDrawStaticMeshes(FViewInfo& InCurrentView, FPrimitiveSceneInfo* InPrimitiveSceneInfo)
 {
 	bool bDrawingStaticMeshes = false;
-	const int32 PrimitiveId = InPrimitiveSceneInfo->GetIndex();
 	const FMeshDrawCommandPrimitiveIdInfo PrimitiveIdInfo = InPrimitiveSceneInfo->GetMDCIdInfo();
 	const int32 ForcedLOD = (InCurrentView.Family->EngineShowFlags.LOD) ? (GetCVarForceLODShadow() != -1 ? GetCVarForceLODShadow() : GetCVarForceLOD()) : -1;
 	FLODMask ShadowLODToRender = CalcAndUpdateLODToRender(InCurrentView, InPrimitiveSceneInfo->Proxy->GetBounds(), InPrimitiveSceneInfo, ForcedLOD);
 	const EShadowDepthType ShadowDepthType = GetShadowDepthType();
 
 	// Don't cache if it requires per view per mesh state for distance cull fade.
-	const bool bIsPrimitiveDistanceCullFading = InCurrentView.PotentiallyFadingPrimitiveMap[PrimitiveId];
+	const bool bIsPrimitiveDistanceCullFading = InCurrentView.PotentiallyFadingPrimitiveMap[InPrimitiveSceneInfo->GetPersistentIndex()];
 	const bool bCanCache = !bIsPrimitiveDistanceCullFading;
 
 	if (bCanCache && UseCachedMeshDrawCommands(ShadowDepthType))
@@ -2656,10 +2657,11 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 		bool bHeterogeneousVolumeRelevance = false;
 
 		PrimitiveId = PrimitiveSceneInfo->GetIndex();
+		const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
 
 		for (FViewInfo& CurrentView : Views)
 		{
-			FPrimitiveViewRelevance& ViewRelevance = CurrentView.PrimitiveViewRelevanceMap[PrimitiveId];
+			FPrimitiveViewRelevance& ViewRelevance = CurrentView.PrimitiveViewRelevanceMap[ScenePrimitiveId];
 
 			if (!ViewRelevance.bInitializedThisFrame)
 			{
@@ -2682,8 +2684,8 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 
 				// Respect HLOD visibility which can hide child LOD primitives
 				if (CurrentView.ViewState &&
-					CurrentView.ViewState->HLODVisibilityState.IsValidPrimitiveIndex(PrimitiveId) &&
-					CurrentView.ViewState->HLODVisibilityState.IsNodeForcedHidden(PrimitiveId))
+					CurrentView.ViewState->HLODVisibilityState.IsValidIndex(ScenePrimitiveId) &&
+					CurrentView.ViewState->HLODVisibilityState.IsNodeForcedHidden(ScenePrimitiveId))
 				{
 					continue;
 				}
@@ -2740,7 +2742,7 @@ bool FProjectedShadowInfo::AddSubjectPrimitive(FPrimitiveSceneInfo* PrimitiveSce
 						}
 					}
 
-					if (CurrentView.PrimitiveViewRelevanceMap[PrimitiveId].bStaticRelevance)
+					if (CurrentView.PrimitiveViewRelevanceMap[ScenePrimitiveId].bStaticRelevance)
 					{
 						bDrawingStaticMeshes |= ShouldDrawStaticMeshes(CurrentView, PrimitiveSceneInfo);
 					}
@@ -2876,8 +2878,8 @@ uint64 FProjectedShadowInfo::AddSubjectPrimitive_AnyThread(
 		bool bDynamicRelevance = false;
 		bool bHeterogeneousVolumeRelevance = false;
 
-		const int32 PrimitiveId = PrimitiveSceneInfo->GetIndex();
-		FPrimitiveViewRelevance& ViewRelevance = CurrentView->PrimitiveViewRelevanceMap[PrimitiveId];
+		const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
+		FPrimitiveViewRelevance& ViewRelevance = CurrentView->PrimitiveViewRelevanceMap[ScenePrimitiveId];
 
 		if (!ViewRelevance.bInitializedThisFrame)
 		{
@@ -2907,8 +2909,8 @@ uint64 FProjectedShadowInfo::AddSubjectPrimitive_AnyThread(
 
 			// Respect HLOD visibility which can hide child LOD primitives
 			if (CurrentView->ViewState &&
-				CurrentView->ViewState->HLODVisibilityState.IsValidPrimitiveIndex(PrimitiveId) &&
-				CurrentView->ViewState->HLODVisibilityState.IsNodeForcedHidden(PrimitiveId))
+				CurrentView->ViewState->HLODVisibilityState.IsValidIndex(ScenePrimitiveId) &&
+				CurrentView->ViewState->HLODVisibilityState.IsNodeForcedHidden(ScenePrimitiveId))
 			{
 				return 0;
 			}
@@ -3376,9 +3378,9 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForProjectionStenciling(FSceneRe
 				{
 					const FPrimitiveSceneInfo* ReceiverPrimitiveSceneInfo = MaskPrimitives[PrimitiveIndex];
 
-					if (View.PrimitiveVisibilityMap[ReceiverPrimitiveSceneInfo->GetIndex()])
+					if (View.PrimitiveVisibilityMap[ReceiverPrimitiveSceneInfo->GetPersistentIndex()])
 					{
-						const FPrimitiveViewRelevance& ViewRelevance = View.PrimitiveViewRelevanceMap[ReceiverPrimitiveSceneInfo->GetIndex()];
+						const FPrimitiveViewRelevance& ViewRelevance = View.PrimitiveViewRelevanceMap[ReceiverPrimitiveSceneInfo->GetPersistentIndex()];
 
 						if (ViewRelevance.bRenderInMainPass && ViewRelevance.bStaticRelevance)
 						{
@@ -3396,7 +3398,7 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForProjectionStenciling(FSceneRe
 
 						if (ViewRelevance.bRenderInMainPass && ViewRelevance.bDynamicRelevance)
 						{
-							const FInt32Range MeshBatchRange = View.GetDynamicMeshElementRange(ReceiverPrimitiveSceneInfo->GetIndex());
+							const FInt32Range MeshBatchRange = View.GetDynamicMeshElementRange(ReceiverPrimitiveSceneInfo->GetPersistentIndex());
 
 							for (int32 MeshBatchIndex = MeshBatchRange.GetLowerBoundValue(); MeshBatchIndex < MeshBatchRange.GetUpperBoundValue(); ++MeshBatchIndex)
 							{
@@ -3514,7 +3516,7 @@ bool FProjectedShadowInfo::GatherDynamicMeshElementsArray(
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
 
 		// Lookup the primitive's cached view relevance
-		FPrimitiveViewRelevance ViewRelevance = ShadowDepthView->PrimitiveViewRelevanceMap[PrimitiveSceneInfo->GetIndex()];
+		FPrimitiveViewRelevance ViewRelevance = ShadowDepthView->PrimitiveViewRelevanceMap[PrimitiveSceneInfo->GetPersistentIndex()];
 
 		if (!ViewRelevance.bInitializedThisFrame)
 		{
@@ -3592,7 +3594,7 @@ bool FProjectedShadowInfo::SubjectsVisible(const FViewInfo& View) const
 	for(int32 PrimitiveIndex = 0;PrimitiveIndex < DynamicSubjectPrimitives.Num();PrimitiveIndex++)
 	{
 		const FPrimitiveSceneInfo* SubjectPrimitiveSceneInfo = DynamicSubjectPrimitives[PrimitiveIndex];
-		if(View.PrimitiveVisibilityMap[SubjectPrimitiveSceneInfo->GetIndex()])
+		if(View.PrimitiveVisibilityMap[SubjectPrimitiveSceneInfo->GetPersistentIndex()])
 		{
 			return true;
 		}
@@ -4072,7 +4074,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 {
 	check(bCreateOpaqueObjectShadow || bCreateTranslucentObjectShadow);
 	FPrimitiveSceneInfo* PrimitiveSceneInfo = Interaction->GetPrimitiveSceneInfo();
-	const int32 PrimitiveId = PrimitiveSceneInfo->GetIndex();
+	const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->GetPersistentIndex();
 
 	FLightSceneInfo* LightSceneInfo = Interaction->GetLight();
 	FVisibleLightInfo& VisibleLightInfo = VisibleLightInfos[LightSceneInfo->Id];
@@ -4092,7 +4094,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 		const FViewInfo& View = Views[ViewIndex];
 
 		// Lookup the primitive's cached view relevance
-		FPrimitiveViewRelevance ViewRelevance = View.PrimitiveViewRelevanceMap[PrimitiveId];
+		FPrimitiveViewRelevance ViewRelevance = View.PrimitiveViewRelevanceMap[ScenePrimitiveId];
 
 		if (!ViewRelevance.bInitializedThisFrame)
 		{
@@ -4126,7 +4128,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 		// (in this case, there will be no need to generate any preshadows for the subject)
 		if (PrimitiveSceneInfo->Proxy->ShouldRenderInMainPass())
 		{
-			const bool bSubjectIsVisibleInThisView = View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetIndex()];
+			const bool bSubjectIsVisibleInThisView = View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()];
 			bSubjectIsVisible |= bSubjectIsVisibleInThisView;
 		}
 
@@ -4463,7 +4465,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 						for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 						{
 							const FViewInfo& View = Views[ViewIndex];
-							if (View.PrimitiveVisibilityMap[ShadowChild->GetIndex()])
+							if (View.PrimitiveVisibilityMap[ShadowChild->GetPersistentIndex()])
 							{
 								bChildIsVisibleInAnyView = true;
 								break;
@@ -5696,16 +5698,20 @@ struct FGatherShadowPrimitivesPacket
 		{
 			check(NumPrimitives > 0);
 
+			const auto ScenePrimitiveFlagsCompact = TaskData.Scene->PrimitiveData.PrimitiveFlagsCompact.GetReadView();
+			const auto SceneInfos = TaskData.Scene->PrimitiveData.SceneInfos.GetReadView();
+
 			// Check primitives in this packet's range
 			for (int32 PrimitiveIndex = StartPrimitiveIndex; PrimitiveIndex < StartPrimitiveIndex + NumPrimitives; PrimitiveIndex++)
 			{
-				const FPrimitiveFlagsCompact PrimitiveFlagsCompact = TaskData.Scene->PrimitiveFlagsCompact[PrimitiveIndex];
+				const FPersistentPrimitiveIndex ScenePrimitiveId = TaskData.Scene->GetPersistentPrimitiveIndex(PrimitiveIndex);
+				const FPrimitiveFlagsCompact PrimitiveFlagsCompact = ScenePrimitiveFlagsCompact[ScenePrimitiveId];
 
 				// Nanite has its own culling
 				if (PrimitiveFlagsCompact.bCastDynamicShadow &&
 					(!PrimitiveFlagsCompact.bIsNaniteMesh || GSkipCullingNaniteMeshes == 0))
 				{
-					FPrimitiveSceneInfo* PrimitiveSceneInfo = TaskData.Scene->Primitives[PrimitiveIndex];
+					FPrimitiveSceneInfo* PrimitiveSceneInfo = SceneInfos[ScenePrimitiveId];
 					const FPrimitiveSceneInfoCompact PrimitiveSceneInfoCompact(PrimitiveSceneInfo);
 
 					FilterPrimitiveForShadows(TaskData, PrimitiveSceneInfoCompact);
@@ -6154,14 +6160,15 @@ struct FGatherShadowPrimitivesPrepareTask
 		else
 		{
 			const int32 PacketSize = CVarParallelGatherNumPrimitivesPerPacket.GetValueOnAnyThread();
-			const int32 NumPackets = FMath::DivideAndRoundUp(TaskData.Scene->Primitives.Num(), PacketSize);
+			const int32 NumScenePrimitives = TaskData.Scene->GetNumPrimitives();
+			const int32 NumPackets = FMath::DivideAndRoundUp(NumScenePrimitives, PacketSize);
 
 			TaskData.Packets.Reserve(NumPackets);
 
 			for (int32 PacketIndex = 0; PacketIndex < NumPackets; PacketIndex++)
 			{
 				const int32 StartPrimitiveIndex = PacketIndex * PacketSize;
-				const int32 NumPrimitives = FMath::Min(PacketSize, TaskData.Scene->Primitives.Num() - StartPrimitiveIndex);
+				const int32 NumPrimitives = FMath::Min(PacketSize, NumScenePrimitives - StartPrimitiveIndex);
 
 				AddSubTask(INDEX_NONE, StartPrimitiveIndex, NumPrimitives);
 			}
@@ -6675,12 +6682,12 @@ void FSceneRenderer::AllocateShadowDepthTargets(FDynamicShadowsTaskData& TaskDat
 	for (int32 TranslucentShadowIndex = 0; TranslucentShadowIndex < ShadowArrays.TranslucentShadows.Num(); ++TranslucentShadowIndex)
 	{
 		FProjectedShadowInfo* ShadowInfo = ShadowArrays.TranslucentShadows[TranslucentShadowIndex];
-		const int32 PrimitiveIndex = ShadowInfo->GetParentSceneInfo()->GetIndex();
+		const auto ScenePrimitiveId = ShadowInfo->GetParentSceneInfo()->GetPersistentIndex();
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
 			FViewInfo& View = Views[ViewIndex];
-			FUniformBufferRHIRef* UniformBufferPtr = View.TranslucentSelfShadowUniformBufferMap.Find(PrimitiveIndex);
+			FUniformBufferRHIRef* UniformBufferPtr = View.TranslucentSelfShadowUniformBufferMap.Find(ScenePrimitiveId);
 
 			if (UniformBufferPtr)
 			{

@@ -848,8 +848,8 @@ void FScene::ReloadNaniteFixedFunctionBins()
 
 SIZE_T FScene::GetSizeBytes() const
 {
-	return sizeof(*this) 
-		+ Primitives.GetAllocatedSize()
+	return sizeof(*this)
+		+ PackedToPersistentIndexMap.GetAllocatedSize()
 		+ Lights.GetAllocatedSize()
 		+ StaticMeshes.GetAllocatedSize()
 		+ ExponentialFogs.GetAllocatedSize()
@@ -867,22 +867,14 @@ void FScene::OnWorldCleanup()
 
 void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 {
-	check(Primitives.Num() == PrimitiveTransforms.Num());
-	check(Primitives.Num() == PrimitiveSceneProxies.Num());
-	check(Primitives.Num() == PrimitiveBounds.Num());
-	check(Primitives.Num() == PrimitiveFlagsCompact.Num());
-	check(Primitives.Num() == PrimitiveVisibilityIds.Num());
-	check(Primitives.Num() == PrimitiveOctreeIndex.Num());
-	check(Primitives.Num() == PrimitiveOcclusionFlags.Num());
-	check(Primitives.Num() == PrimitiveComponentIds.Num());
-	check(Primitives.Num() == PrimitiveOcclusionBounds.Num());
+	check(PackedToPersistentIndexMap.Num() == PrimitiveOctreeIndex.Num());
 #if RHI_RAYTRACING
-	check(Primitives.Num() == PrimitiveRayTracingFlags.Num());
-	check(Primitives.Num() == PrimitiveRayTracingDatas.Num());
-	check(Primitives.Num() == PrimitiveRayTracingGroupIds.Num());
+	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingFlags.Num());
+	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingDatas.Num());
+	check(PackedToPersistentIndexMap.Num() == PrimitiveRayTracingGroupIds.Num());
 #endif
-	check(Primitives.Num() == PrimitivesNeedingStaticMeshUpdate.Num());
-	check(Primitives.Num() == PrimitivesNeedingUniformBufferUpdate.Num());
+	check(PackedToPersistentIndexMap.Num() == PrimitivesNeedingStaticMeshUpdate.Num());
+	check(PackedToPersistentIndexMap.Num() == PrimitivesNeedingUniformBufferUpdate.Num());
 
 #if UE_BUILD_DEBUG
 	MaxTypeOffsetIndex = MaxTypeOffsetIndex == INDEX_NONE ? TypeOffsetTable.Num() : MaxTypeOffsetIndex;
@@ -901,8 +893,7 @@ void FScene::CheckPrimitiveArrays(int MaxTypeOffsetIndex)
 		const FTypeOffsetTableEntry& Entry = TypeOffsetTable[i];
 		for (uint32 Index = NextOffset; Index < Entry.Offset; Index++)
 		{
-			checkSlow(Primitives[Index]->Proxy == PrimitiveSceneProxies[Index]);
-			FPrimitiveSceneProxyType PrimitiveSceneProxyType = FPrimitiveSceneProxyType(PrimitiveSceneProxies[Index]);
+			FPrimitiveSceneProxyType PrimitiveSceneProxyType = FPrimitiveSceneProxyType(PrimitiveData.PrimitiveSceneProxies[PackedToPersistentIndexMap[Index]]);
 			checkfSlow(PrimitiveSceneProxyType == Entry.PrimitiveSceneProxyType, TEXT("TypeHash: %zu not matching, expected: %zu"), PrimitiveSceneProxyType.ProxyTypeHash, Entry.PrimitiveSceneProxyType.ProxyTypeHash);
 		}
 		NextOffset = Entry.Offset;
@@ -973,10 +964,8 @@ void FScene::DumpMeshDrawCommandMemoryStats()
 		StateBucketAccounted[PassIndex].AddZeroed(CachedMeshDrawCommandStateBuckets[PassIndex].GetMaxIndex());
 	}
 
-	for (int32 i = 0; i < Primitives.Num(); i++)
+	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveData.SceneInfos.GetReadView())
 	{
-		FPrimitiveSceneInfo* PrimitiveSceneInfo = Primitives[i];
-
 		TotalStaticMeshCommandInfos += PrimitiveSceneInfo->StaticMeshCommandInfos.GetAllocatedSize();
 
 		for (int32 CommandIndex = 0; CommandIndex < PrimitiveSceneInfo->StaticMeshCommandInfos.Num(); ++CommandIndex)
@@ -1281,7 +1270,7 @@ FScene::~FScene()
 #endif
 
 	checkf(PrimitiveUpdates.IsEmpty(), TEXT("All pending primitive addition operations are expected to be flushed when the scene is destroyed. Remaining operations are likely to cause a memory leak."));
-	checkf(Primitives.Num() == 0, TEXT("All primitives are expected to be removed before the scene is destroyed. Remaining primitives are likely to cause a memory leak."));
+	checkf(PackedToPersistentIndexMap.Num() == 0, TEXT("All primitives are expected to be removed before the scene is destroyed. Remaining primitives are likely to cause a memory leak."));
 
 	delete InstanceCullingOcclusionQueryRenderer;
 
@@ -1979,9 +1968,9 @@ void FScene::UpdatePrimitiveDistanceFieldSceneData_GameThread(UPrimitiveComponen
 
 FPrimitiveSceneInfo* FScene::GetPrimitiveSceneInfo(int32 PrimitiveIndex) const
 {
-	if (Primitives.IsValidIndex(PrimitiveIndex))
+	if (PackedToPersistentIndexMap.IsValidIndex(PrimitiveIndex))
 	{
-		return Primitives[PrimitiveIndex];
+		return PrimitiveData.SceneInfos[PackedToPersistentIndexMap[PrimitiveIndex]];
 	}
 	return nullptr;
 }
@@ -2141,11 +2130,11 @@ void FScene::BatchReleasePrimitivesInternal(TArrayView<T*> InPrimitives)
 		{
 			if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene->GetExtensionPtr<FIndirectLightingSceneExtension>())
 			{
-				for (FPrimitiveComponentId PrimitiveComponentId : ReleaseComponentIds)
-				{
-					// Free the space in the indirect lighting cache
+			for (FPrimitiveComponentId PrimitiveComponentId : ReleaseComponentIds)
+			{
+				// Free the space in the indirect lighting cache
 					IndirectLightingExtension->GetCache().ReleasePrimitive(PrimitiveComponentId);
-				}
+			}
 			}
 		});
 }
@@ -2843,9 +2832,9 @@ void FScene::DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Componen
 			// Only mobile and desktop forward populate CachedReflectionCaptureProxy; on deferred there is nothing to clear.
 			if (Scene->ShouldCacheReflectionCaptures())
 			{
-				for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
+				for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 				{
-					Scene->Primitives[PrimitiveIndex]->RemoveCachedReflectionCapture(Proxy);
+					PrimitiveSceneInfo->RemoveCachedReflectionCapture(Proxy);
 				}
 			}
 
@@ -4586,22 +4575,28 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	GPUScene.bUpdateAllPrimitives = true;
 
 	// Primitives
-	for (int32 Idx = 0; Idx < Primitives.Num(); ++Idx)
+	for (FPrimitiveSceneProxy* Proxy : PrimitiveData.PrimitiveSceneProxies.GetReadView())
 	{
-		Primitives[Idx]->ApplyWorldOffset(RHICmdList, InOffset);
+		// TODO: Refactor ApplyWorldOffset + SetTransform such that it doesn't do all the redundant work it currently does.
+		Proxy->ApplyWorldOffset(RHICmdList, InOffset);
 	}
 
 	// Primitive transforms
-	for (int32 Idx = 0; Idx < PrimitiveTransforms.Num(); ++Idx)
 	{
-		PrimitiveTransforms[Idx].SetOrigin(PrimitiveTransforms[Idx].GetOrigin() + InOffset);
+		auto TransformsRW = PrimitiveData.Transforms.GetWriteView();
+		for (FMatrix& PrimitiveTransform : TransformsRW)
+		{
+			PrimitiveTransform.SetOrigin(PrimitiveTransform.GetOrigin() + InOffset);
+		}
 	}
 
 	// Primitive bounds
-	for (int32 Idx = 0; Idx < PrimitiveBounds.Num(); ++Idx)
 	{
-		PrimitiveData.PrimitiveBounds.MarkDirty(GetPersistentPrimitiveIndex(Idx));
-		PrimitiveBounds[Idx].BoxSphereBounds.Origin+= InOffset;
+		auto BoundsRW = PrimitiveData.PrimitiveBounds.GetWriteView();
+		for (FPrimitiveBounds& Bounds : BoundsRW)
+		{
+			Bounds.BoxSphereBounds.Origin += InOffset;
+		}
 	}
 
 #if RHI_RAYTRACING
@@ -4612,9 +4607,12 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 #endif
 
 	// Primitive occlusion bounds
-	for (int32 Idx = 0; Idx < PrimitiveOcclusionBounds.Num(); ++Idx)
 	{
-		PrimitiveOcclusionBounds[Idx].Origin+= InOffset;
+		auto OcclusionBoundsRW = PrimitiveData.OcclusionBounds.GetWriteView();
+		for (FBoxSphereBounds& OcclusionBounds : OcclusionBoundsRW)
+		{
+			OcclusionBounds.Origin += InOffset;
+		}
 	}
 	
 	// Precomputed light volumes & indirect lighting cache invalidation
@@ -4628,7 +4626,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 	{
 		const_cast<FPrecomputedVisibilityHandler*>(PrecomputedVisibilityHandler)->ApplyWorldOffset(InOffset);
 	}
-
+	
 	// Primitives octree
 	PrimitiveOctree.ApplyOffset(InOffset, /*bGlobalOctee*/ true);
 
@@ -5214,11 +5212,7 @@ void UpdateReflectionSceneData(FScene* Scene)
 	{
 		if (IsForwardShadingEnabled(Scene->GetShaderPlatform()))
 		{
-			const int32 NumPrimitives = Scene->Primitives.Num();
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
-			{
-				Scene->PrimitivesNeedingUniformBufferUpdate[PrimitiveIndex] = true;
-			}
+			Scene->PrimitivesNeedingUniformBufferUpdate.Init(true, Scene->GetNumPrimitives());
 
 			Scene->GPUScene.bUpdateAllPrimitives = true;
 		}
@@ -5255,7 +5249,7 @@ void UpdateReflectionSceneData(FScene* Scene)
 			ReflectionSceneData.PreChangeSortOrder.Empty();
 
 			// Mark all primitives as needing an update, that are affected by a capture that was updated.
-			for (FPrimitiveSceneInfo* Primitive : Scene->Primitives)
+			for (FPrimitiveSceneInfo* Primitive : Scene->PrimitiveData.SceneInfos.GetReadView())
 			{
 				if (bPlatformNeedsStaticMeshUpdate)
 				{
@@ -5301,10 +5295,9 @@ void UpdateReflectionSceneData(FScene* Scene)
 			{
 				// Mark all primitives as needing an update
 				// Note: Only visible primitives will actually update their reflection proxy
-				const int32 NumPrimitives = Scene->Primitives.Num();
-				for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; PrimitiveIndex++)
+				for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 				{
-					Scene->Primitives[PrimitiveIndex]->RequestStaticMeshUpdate();
+					PrimitiveSceneInfo->RequestStaticMeshUpdate();
 				}
 			}
 			ReflectionSceneData.bSkylightHasChanged = false;
@@ -5662,23 +5655,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						if (DestIndex != SourceIndex)
 						{
 							checkfSlow(DestIndex > SourceIndex, TEXT("Corrupted Prefix Sum [%d, %d]"), DestIndex, SourceIndex);
-							Primitives[DestIndex]->PackedIndex = SourceIndex;
+							FPrimitiveSceneInfo* MovedSceneInfo = PrimitiveData.SceneInfos[PackedToPersistentIndexMap[DestIndex]];
+							MovedSceneInfo->PackedIndex = SourceIndex;
 							// Update (the dynamic/compacted) primitive ID for the swapped primitive (not moved), no need to do the other one since it is being removed.
-							FPersistentPrimitiveIndex MovedPersisitentIndex = Primitives[DestIndex]->PersistentIndex;
-							PersistentToPackedIndexMap[MovedPersisitentIndex.Index] = SourceIndex;
+							PersistentToPackedIndexMap[MovedSceneInfo->PersistentIndex.Index] = SourceIndex;
 
-							Primitives[SourceIndex]->PackedIndex = DestIndex;
+							PrimitiveData.SceneInfos[PackedToPersistentIndexMap[SourceIndex]]->PackedIndex = DestIndex;
 
-							TArraySwapElements(Primitives, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveTransforms, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveSceneProxies, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveBounds, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveFlagsCompact, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveVisibilityIds, DestIndex, SourceIndex);
 							TArraySwapElements(PrimitiveOctreeIndex, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveOcclusionFlags, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveComponentIds, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveOcclusionBounds, DestIndex, SourceIndex);
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
@@ -5706,12 +5690,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				TypeOffsetTable.RemoveAt(BroadIndex);
 			}
 
-			checkfSlow((TypeOffsetTable.Num() == 0 && Primitives.Num() == (RemovedLocalPrimitiveSceneInfos.Num() - StartIndex)) || TypeOffsetTable[TypeOffsetTable.Num() - 1].Offset == Primitives.Num() - (RemovedLocalPrimitiveSceneInfos.Num() - StartIndex), TEXT("Corrupted Tail Offset [%d, %d]"), TypeOffsetTable[TypeOffsetTable.Num() - 1].Offset, Primitives.Num() - (RemovedLocalPrimitiveSceneInfos.Num() - StartIndex));
+			checkfSlow((TypeOffsetTable.Num() == 0 && PackedToPersistentIndexMap.Num() == (RemovedLocalPrimitiveSceneInfos.Num() - StartIndex)) || TypeOffsetTable[TypeOffsetTable.Num() - 1].Offset == PackedToPersistentIndexMap.Num() - (RemovedLocalPrimitiveSceneInfos.Num() - StartIndex), TEXT("Corrupted Tail Offset [%d, %d]"), TypeOffsetTable[TypeOffsetTable.Num() - 1].Offset, PackedToPersistentIndexMap.Num() - (RemovedLocalPrimitiveSceneInfos.Num() - StartIndex));
 
 			for (int32 RemoveIndex = StartIndex; RemoveIndex < RemovedLocalPrimitiveSceneInfos.Num(); RemoveIndex++)
 			{
 				FPrimitiveSceneInfo* PrimitiveSceneInfo = RemovedLocalPrimitiveSceneInfos[RemoveIndex];
-				checkf(RemovedLocalPrimitiveSceneInfos[RemoveIndex]->PackedIndex >= Primitives.Num() - RemovedLocalPrimitiveSceneInfos.Num(), TEXT("Removed item should be at the end"));
+				checkf(RemovedLocalPrimitiveSceneInfos[RemoveIndex]->PackedIndex >= PackedToPersistentIndexMap.Num() - RemovedLocalPrimitiveSceneInfos.Num(), TEXT("Removed item should be at the end"));
 
 				// Store the previous index for use later, and set the PackedIndex member to invalid.
 				// FPrimitiveOctreeSemantics::SetOctreeNodeIndex will attempt to remove the node index from the 
@@ -5724,18 +5708,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 			//Remove all items from the location of StartIndex to the end of the arrays.
 			int RemoveCount = RemovedLocalPrimitiveSceneInfos.Num() - StartIndex;
-			int SourceIndex = Primitives.Num() - RemoveCount;
+			int SourceIndex = PackedToPersistentIndexMap.Num() - RemoveCount;
 
-			Primitives.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			PrimitiveTransforms.Remove(RemoveCount, EAllowShrinking::No);
-			PrimitiveSceneProxies.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			PrimitiveBounds.Remove(RemoveCount, EAllowShrinking::No);
-			PrimitiveFlagsCompact.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			PrimitiveVisibilityIds.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
 			PrimitiveOctreeIndex.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			PrimitiveOcclusionFlags.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			PrimitiveComponentIds.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
-			PrimitiveOcclusionBounds.Remove(RemoveCount, EAllowShrinking::No);
 			PackedToPersistentIndexMap.RemoveAt(SourceIndex, RemoveCount, EAllowShrinking::No);
 			#if RHI_RAYTRACING
 			PrimitiveRayTracingFlags.RemoveAt(SourceIndex, RemoveCount);
@@ -5899,15 +5874,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		if (AddedLocalPrimitiveSceneInfos.Num())
 		{
 			SCOPED_NAMED_EVENT(FScene_AddPrimitiveSceneInfos_ReserveMemory, FColor::Green);
-			Primitives.Reserve(Primitives.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveTransforms.Reserve(PrimitiveTransforms.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveSceneProxies.Reserve(PrimitiveSceneProxies.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PackedToPersistentIndexMap.Reserve(PrimitiveSceneProxies.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveFlagsCompact.Reserve(PrimitiveFlagsCompact.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveVisibilityIds.Reserve(PrimitiveVisibilityIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveOcclusionFlags.Reserve(PrimitiveOcclusionFlags.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveComponentIds.Reserve(PrimitiveComponentIds.Num() + AddedLocalPrimitiveSceneInfos.Num());
-			PrimitiveOcclusionBounds.Reserve(PrimitiveOcclusionBounds.Num() + AddedLocalPrimitiveSceneInfos.Num());
+			PackedToPersistentIndexMap.Reserve(PackedToPersistentIndexMap.Num() + AddedLocalPrimitiveSceneInfos.Num());
 		#if RHI_RAYTRACING
 			PrimitiveRayTracingFlags.Reserve(PrimitiveRayTracingFlags.Num() + AddedLocalPrimitiveSceneInfos.Num());
 			PrimitiveRayTracingDatas.Reserve(PrimitiveRayTracingDatas.Num() + AddedLocalPrimitiveSceneInfos.Num());
@@ -5930,20 +5897,22 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			{
 				SCOPED_NAMED_EVENT(FScene_AddPrimitiveSceneInfos, FColor::Turquoise);
 
+				auto SceneInfosRW = PrimitiveData.SceneInfos.GetWriteView();
+				auto ProxiesRW = PrimitiveData.PrimitiveSceneProxies.GetWriteView();
+				auto TransformsRW = PrimitiveData.Transforms.GetWriteView();
+
 				for (int32 AddIndex = StartIndex; AddIndex < AddedLocalPrimitiveSceneInfos.Num(); AddIndex++)
 				{
 					FPrimitiveSceneInfo* PrimitiveSceneInfo = AddedLocalPrimitiveSceneInfos[AddIndex];
-					Primitives.Add(PrimitiveSceneInfo);
-					const FMatrix LocalToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
-					PrimitiveTransforms.Add(LocalToWorld);
-					PrimitiveSceneProxies.Add(PrimitiveSceneInfo->Proxy);
-					PrimitiveBounds.AddUninitialized();
-					PrimitiveFlagsCompact.AddUninitialized();
-					PrimitiveVisibilityIds.AddUninitialized();
+					const FPersistentPrimitiveIndex ScenePrimitiveId = PrimitiveSceneInfo->PersistentIndex;
+					check(ScenePrimitiveId.IsValid());
+
+					SceneInfosRW[ScenePrimitiveId] = PrimitiveSceneInfo;
+					ProxiesRW[ScenePrimitiveId] = PrimitiveSceneInfo->Proxy;
+					TransformsRW[ScenePrimitiveId] = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
+					PrimitiveData.AlwaysVisible.Set(ScenePrimitiveId, PrimitiveSceneInfo->Proxy->IsAlwaysVisible());
+
 					PrimitiveOctreeIndex.Add(0);
-					PrimitiveOcclusionFlags.AddUninitialized();
-					PrimitiveComponentIds.AddUninitialized();
-					PrimitiveOcclusionBounds.AddUninitialized();
 				#if RHI_RAYTRACING
 					PrimitiveRayTracingFlags.AddZeroed();
 					PrimitiveRayTracingDatas.AddZeroed();
@@ -5952,11 +5921,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					PrimitivesNeedingStaticMeshUpdate.Add(false);
 					PrimitivesNeedingUniformBufferUpdate.Add(true);
 
-					const int32 SourceIndex = PrimitiveSceneProxies.Num() - 1;
+					const int32 SourceIndex = PackedToPersistentIndexMap.Num();
 					PrimitiveSceneInfo->PackedIndex = SourceIndex;
-					check(PrimitiveSceneInfo->PersistentIndex.IsValid());
-					PersistentToPackedIndexMap[PrimitiveSceneInfo->PersistentIndex.Index] = SourceIndex;
-					PackedToPersistentIndexMap.Add(PrimitiveSceneInfo->PersistentIndex);
+					PersistentToPackedIndexMap[ScenePrimitiveId.Index] = SourceIndex;
+					PackedToPersistentIndexMap.Add(ScenePrimitiveId);
 				}
 			}
 
@@ -5986,7 +5954,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
  					for (int32 TypeOffsetIndex = 0; TypeOffsetIndex < TypeOffsetTable.Num(); ++TypeOffsetIndex)
 					{
 						const FTypeOffsetTableEntry& TypeEntry = TypeOffsetTable[TypeOffsetIndex];
-						if (PrimitiveSceneProxies[NextTypeOffset]->IsAlwaysVisible())
+						if (PrimitiveData.PrimitiveSceneProxies[PackedToPersistentIndexMap[NextTypeOffset]]->IsAlwaysVisible())
 						{
 							BroadIndex = TypeOffsetIndex;
 							break;
@@ -6028,28 +5996,16 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 						if (DestIndex != SourceIndex)
 						{
 							checkfSlow(SourceIndex > DestIndex, TEXT("Corrupted Prefix Sum [%d, %d]"), SourceIndex, DestIndex);
-							Primitives[DestIndex]->PackedIndex = SourceIndex;
-							Primitives[SourceIndex]->PackedIndex = DestIndex;
+							FPrimitiveSceneInfo* DestSceneInfo = PrimitiveData.SceneInfos[PackedToPersistentIndexMap[DestIndex]];
+							FPrimitiveSceneInfo* SourceSceneInfo = PrimitiveData.SceneInfos[PackedToPersistentIndexMap[SourceIndex]];
+							DestSceneInfo->PackedIndex = SourceIndex;
+							SourceSceneInfo->PackedIndex = DestIndex;
 
 							// Update (the dynamic/compacted) primitive ID for the swapped primitives
-							{
-								FPersistentPrimitiveIndex PersistentIndex = Primitives[DestIndex]->PersistentIndex;
-								PersistentToPackedIndexMap[PersistentIndex.Index] = SourceIndex;
-							}
-							{
-								FPersistentPrimitiveIndex PersistentIndex = Primitives[SourceIndex]->PersistentIndex;
-								PersistentToPackedIndexMap[PersistentIndex.Index] = DestIndex;
-							}
-							TArraySwapElements(Primitives, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveTransforms, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveSceneProxies, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveBounds, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveFlagsCompact, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveVisibilityIds, DestIndex, SourceIndex);
+							PersistentToPackedIndexMap[DestSceneInfo->PersistentIndex.Index] = SourceIndex;
+							PersistentToPackedIndexMap[SourceSceneInfo->PersistentIndex.Index] = DestIndex;
+
 							TArraySwapElements(PrimitiveOctreeIndex, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveOcclusionFlags, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveComponentIds, DestIndex, SourceIndex);
-							TArraySwapElements(PrimitiveOcclusionBounds, DestIndex, SourceIndex);
 							TArraySwapElements(PackedToPersistentIndexMap, DestIndex, SourceIndex);
 						#if RHI_RAYTRACING
 							TArraySwapElements(PrimitiveRayTracingFlags, DestIndex, SourceIndex);
@@ -6150,6 +6106,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(UpdatePrimitiveTransform);
 		SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveTransformRenderThreadTime);
 
+		auto TransformsRW = PrimitiveData.Transforms.GetWriteView();
 
 		for (const auto& Item : UpdatedTransforms)
 		{
@@ -6191,12 +6148,12 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 #if RHI_RAYTRACING
 			bNeedPathTracedInvalidation = bNeedPathTracedInvalidation || (PrimitiveSceneInfo->bIsRelevantToPathTracing &&
-				!PrimitiveTransforms[PrimitiveSceneInfo->PackedIndex].Equals(LocalToWorld, SMALL_NUMBER));
+				!TransformsRW[PersistentIndex].Equals(LocalToWorld, SMALL_NUMBER));
 #endif
 
 			// Update the primitive transform.
 			PrimitiveSceneProxy->SetTransform(GraphBuilder.RHICmdList, LocalToWorld, WorldBounds, LocalBounds, AttachmentRootPosition);
-			PrimitiveTransforms[PrimitiveSceneInfo->PackedIndex] = LocalToWorld;
+			TransformsRW[PersistentIndex] = LocalToWorld;
 
 			// TODO: Implement as dependency on PrimitiveTransforms.Dirty when that is done.
 			DistanceFieldSceneData.UpdatePrimitive(PrimitiveSceneInfo);
@@ -6288,68 +6245,13 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 #endif
 	}
 
-	// Determine the test visible vs. always visible primitive index ranges
-	PrimitivesAlwaysVisibleOffset = ~0u;
-
+	// Determine whether the always-visible fast path is active for this frame.
 // TODO: Support skip always visible in the editor (need to handle dynamic relevance)
-#if !WITH_EDITOR
-	if (GVisibilitySkipAlwaysVisible != 0)
-	{
-		uint32 NextTypeOffset = 0;
-		for (int32 TypeOffsetIndex = 0; TypeOffsetIndex < TypeOffsetTable.Num(); ++TypeOffsetIndex)
-		{
-			const FTypeOffsetTableEntry& TypeEntry = TypeOffsetTable[TypeOffsetIndex];
-
-		#if UE_BUILD_DEBUG
-			// Sanity check
-			checkSlow(Primitives[NextTypeOffset]->Proxy == PrimitiveSceneProxies[NextTypeOffset]);
-
-			// Sanity check
-			const FPrimitiveSceneProxyType Type = FPrimitiveSceneProxyType(PrimitiveSceneProxies[NextTypeOffset]);
-			checkfSlow (Type == TypeEntry.PrimitiveSceneProxyType, TEXT("TypeHash: %zu not matching TypeOffsetTable, expected: %zu"), Type.ProxyTypeHash, TypeEntry.PrimitiveSceneProxyType.ProxyTypeHash);
-		#endif
-
-			if (PrimitiveSceneProxies[NextTypeOffset]->IsAlwaysVisible())
-			{
-				PrimitivesAlwaysVisibleOffset = NextTypeOffset;
-				break;
-			}
-
-			NextTypeOffset = TypeEntry.Offset;
-		}
-
-	#if 0
-		for (int32 Test = 0; Test < PrimitiveSceneProxies.Num(); ++Test)
-		{
-			const FPrimitiveSceneProxy* TestProxy = PrimitiveSceneProxies[Test];
-			const bool AlwaysVisible = TestProxy->IsAlwaysVisible();
-			const bool IsNanite = TestProxy->IsNaniteMesh();
-
-			if (uint32(Test) < PrimitivesAlwaysVisibleOffset)
-			{
-				check(!AlwaysVisible);
-			}
-			else
-			{
-				check(AlwaysVisible);
-				check(IsNanite);
-			}
-		}
-	#endif
-
-		// Align up to next full dword - this is to avoid having a single dword spanning "tested" and "always visible" primitives,
-		// making the lockless parallel calculations much more efficient. This will push a few (<32) primitives from always visible
-		// into the tested path, but this is not a big deal.
-		if (PrimitivesAlwaysVisibleOffset != ~0u)
-		{
-			PrimitivesAlwaysVisibleOffset = (PrimitivesAlwaysVisibleOffset + uint32(NumBitsPerDWORD) - 1u) & ~(uint32(NumBitsPerDWORD) - 1u);
-			if (int32(PrimitivesAlwaysVisibleOffset) >= Primitives.Num())
-			{
-				PrimitivesAlwaysVisibleOffset = ~0u;
-			}
-		}
-	}
-#endif // !WITH_EDITOR
+#if WITH_EDITOR
+	bSkipAlwaysVisible = false;
+#else
+	bSkipAlwaysVisible = GVisibilitySkipAlwaysVisible != 0 && PrimitiveData.AlwaysVisible.AnyValueSet();
+#endif
 
 	// Allocate all instance slots. Needs to happen after the instance data is updated since that may change the counts.
 	GPUScene.AllocateGPUSceneInstances();
@@ -6466,7 +6368,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		for (TConstSetBitIterator<> BitIt(PrimitivesNeedingStaticMeshUpdate); BitIt; ++BitIt)
 		{
 			const int32 Index = BitIt.GetIndex();
-			FPrimitiveSceneInfo* Primitive = Primitives[Index];
+			FPrimitiveSceneInfo* Primitive = PrimitiveData.SceneInfos[PackedToPersistentIndexMap[Index]];
 
 			Primitive->RemoveCachedMeshDrawCommands();
 			if (NaniteMaterials)
@@ -6483,6 +6385,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	{
 	auto LPITaskParameters = PrimitiveData.MakeParameters()
+		.Read(PrimitiveData.SceneInfos)
 		.Read(PrimitiveData.PendingAddToScene);
 	// LPI creation needs to launch after the static mesh update as it can call RequestStaticMeshUpdate() which modifies PrimitivesNeedingStaticMeshUpdate.
 	CreateLightPrimitiveInteractionsTask = SceneData::AddSetupTask(GraphBuilder, LPITaskParameters, { .bCondition = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CreateLightPrimitiveInteractions) }, [this]
@@ -6528,20 +6431,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 
 	});
-	}
-
-
-	if (bScenesPrimitivesNeedStaticMeshElementUpdate)
-	{
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Primitives.Num(); PrimitiveIndex++)
-		{
-			// HACK: Update Nanite primitives that need re-caching in GPU Scene
-			// TODO: Should be able to remove this after the move to compute materials.
-			if (PrimitiveSceneProxies[PrimitiveIndex] && PrimitiveSceneProxies[PrimitiveIndex]->IsNaniteMesh())
-			{
-				GPUScene.AddPrimitiveToUpdate(Primitives[PrimitiveIndex]->GetPersistentIndex(), EPrimitiveDirtyState::ChangedOther);
-			}
-		}
 	}
 
 #if RHI_RAYTRACING
@@ -6617,29 +6506,35 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		DistanceFieldSceneData.UpdatePrimitive(Item.SceneInfo);
 	}
 
-	for (const auto& OccSlackDelta : UpdatedOcclusionBoundsSlacks)
+	if (!UpdatedOcclusionBoundsSlacks.IsEmpty())
 	{
-		const FPrimitiveSceneProxy* SceneProxy = OccSlackDelta.SceneInfo->Proxy;
-		const FPrimitiveSceneInfo* SceneInfo = OccSlackDelta.SceneInfo;
-		float Delta = OccSlackDelta.Payload.Value;
-
-		FBoxSphereBounds NewOccBounds;
-		if (SceneProxy->HasCustomOcclusionBounds())
+		auto OcclusionBoundsRW = PrimitiveData.OcclusionBounds.GetWriteView();
+		for (const auto& OccSlackDelta : UpdatedOcclusionBoundsSlacks)
 		{
-			NewOccBounds = SceneProxy->GetCustomOcclusionBounds();
-		}
-		else
-		{
-			NewOccBounds = SceneProxy->GetBounds();
-		}
+			const FPrimitiveSceneProxy* SceneProxy = OccSlackDelta.SceneInfo->Proxy;
+			const FPrimitiveSceneInfo* SceneInfo = OccSlackDelta.SceneInfo;
+			float Delta = OccSlackDelta.Payload.Value;
 
-		PrimitiveOcclusionBounds[SceneInfo->PackedIndex] = NewOccBounds.ExpandBy(OCCLUSION_SLOP + Delta);
+			FBoxSphereBounds NewOccBounds;
+			if (SceneProxy->HasCustomOcclusionBounds())
+			{
+				NewOccBounds = SceneProxy->GetCustomOcclusionBounds();
+			}
+			else
+			{
+				NewOccBounds = SceneProxy->GetBounds();
+			}
+
+			OcclusionBoundsRW[SceneInfo->GetPersistentIndex()] = NewOccBounds.ExpandBy(OCCLUSION_SLOP + Delta);
+		}
 	}
 
 	if (!GSafeCullDistanceUpdate)
 	{
 		UpdateCullDistances();
 	}
+
+	auto PrimitiveBoundsRW = PrimitiveData.PrimitiveBounds.GetWriteView();
 
 	for (const auto& DrawDistance : UpdatedDrawDistance)
 	{
@@ -6653,9 +6548,10 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 		if (SceneInfo->PackedIndex != INDEX_NONE)
 		{
-			PrimitiveBounds[SceneInfo->PackedIndex].MinDrawDistance = SceneProxy->GetMinDrawDistance();
-			PrimitiveBounds[SceneInfo->PackedIndex].MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
-			PrimitiveBounds[SceneInfo->PackedIndex].MaxCullDistance = SceneProxy->GetMaxDrawDistance();
+			FPrimitiveBounds& Bounds = PrimitiveBoundsRW[SceneInfo->GetPersistentIndex()];
+			Bounds.MinDrawDistance = SceneProxy->GetMinDrawDistance();
+			Bounds.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
+			Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
 		}
 
 		// Update the primitive info in octree.
@@ -6681,7 +6577,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		for (TConstSetBitIterator<> BitIt(PrimitivesNeedingUniformBufferUpdate); BitIt; ++BitIt)
 		{
 			const int32 Index = BitIt.GetIndex();
-			FPrimitiveSceneInfo* Primitive = Primitives[Index];
+			FPrimitiveSceneInfo* Primitive = PrimitiveData.SceneInfos[PackedToPersistentIndexMap[Index]];
 			PrimitivesNeedingUniformBufferUpdate[Index] = false;
 			ProxiesToUpdate.Emplace(Primitive->Proxy);
 			GPUScene.AddPrimitiveToUpdate(Primitive->GetPersistentIndex(), EPrimitiveDirtyState::ChangedAll);
@@ -6764,14 +6660,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	LastUpdateFrameCounter = GFrameCounterRenderThread;
 
 	TRACE_COUNTER_SET(SceneLights, Lights.Num());
-	TRACE_COUNTER_SET(ScenePrimitives, Primitives.Num());
-	TRACE_COUNTER_SET(ScenePrimitivesArrayMax, Primitives.Max());
+	TRACE_COUNTER_SET(ScenePrimitives, PackedToPersistentIndexMap.Num());
+	TRACE_COUNTER_SET(ScenePrimitivesArrayMax, PackedToPersistentIndexMap.Max());
 
 #if DO_GUARD_SLOW
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveData.SceneInfos.GetReadView())
 	{
 		checkSlow(PrimitiveSceneInfo->PackedIndex != INDEX_NONE);
-		checkSlow(PrimitiveSceneInfo->PackedIndex < Primitives.Num());
+		checkSlow(PrimitiveSceneInfo->PackedIndex < PackedToPersistentIndexMap.Num());
 		checkSlow(PrimitiveSceneInfo->PersistentIndex.Index != INDEX_NONE);
 		checkSlow(PersistentToPackedIndexMap[PrimitiveSceneInfo->PersistentIndex.Index] == PrimitiveSceneInfo->PackedIndex);
 	}
@@ -7007,16 +6903,6 @@ public:
 	}
 
 	virtual bool HasAnyLights() const override { return false; }
-
-	virtual TConstArrayView<FPrimitiveSceneProxy*> GetPrimitiveSceneProxies() const override
-	{
-		return TConstArrayView<FPrimitiveSceneProxy*>();
-	}
-
-	virtual TConstArrayView<FPrimitiveComponentId> GetScenePrimitiveComponentIds() const final
-	{
-		return TConstArrayView<FPrimitiveComponentId>();
-	}
 
 	virtual void AddPrimitive(FPrimitiveSceneDesc* Primitive) override {};
 	virtual void RemovePrimitive(FPrimitiveSceneDesc* Primitive) override {};

@@ -2,6 +2,7 @@
 
 #include "Velocity/VelocitySceneExtension.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "ScenePrimitiveUpdates.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveSceneProxy.h"
@@ -84,7 +85,7 @@ void FVelocitySceneExtension::UpdatePrimitiveVelocityState(FPrimitiveSceneInfo* 
 			if (PrimitiveSceneInfo->IsIndexValid())
 			{
 				// We must register the initial LocalToWorld with the velocity state.
-				const FMatrix& LocalToWorld = Scene.PrimitiveTransforms[PrimitiveSceneInfo->GetIndex()];
+				const FMatrix& LocalToWorld = Scene.PrimitiveData.Transforms[PrimitiveSceneInfo->GetPersistentIndex()];
 				UpdateTransform(PrimitiveSceneInfo, LocalToWorld, LocalToWorld);
 			}
 		}

@@ -5,6 +5,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneRendering.h"
 #include "SceneVisibilityPrivate.h"
 #include "UnrealEngine.h"
@@ -78,7 +79,7 @@ void FLODHierarchySceneExtension::ClearVisibilityState(FViewInfo& View)
 #endif
 		FHLODVisibilityState& HLODState = ViewState->HLODVisibilityState;
 
-		if(HLODState.IsValidPrimitiveIndex(0))
+		if(HLODState.IsValidIndex(FPersistentPrimitiveIndex{ 0 }))
 		{
 			HLODState.PrimitiveFadingLODMap.Empty(0);
 			HLODState.PrimitiveFadingOutLODMap.Empty(0);
@@ -112,13 +113,13 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 		FHLODVisibilityState& HLODState = ViewState->HLODVisibilityState;
 		TMap<FPrimitiveComponentId, FHLODSceneNodeVisibilityState>& VisibilityStates = ViewState->HLODSceneNodeVisibilityStates;
 
-		HLODState.PrimitiveFadingLODMap.Init(false, Scene.Primitives.Num());
-		HLODState.PrimitiveFadingOutLODMap.Init(false, Scene.Primitives.Num());
-		HLODState.ForcedVisiblePrimitiveMap.Init(false, Scene.Primitives.Num());
-		HLODState.ForcedHiddenPrimitiveMap.Init(false, Scene.Primitives.Num());
-		TArray<FPrimitiveViewRelevance, SceneRenderingAllocator>& RelevanceMap = View.PrimitiveViewRelevanceMap;
+		const int32 MaxPersistentIndex = Scene.GetMaxPersistentPrimitiveIndex();
+		HLODState.PrimitiveFadingLODMap.Init(false, MaxPersistentIndex);
+		HLODState.PrimitiveFadingOutLODMap.Init(false, MaxPersistentIndex);
+		HLODState.ForcedVisiblePrimitiveMap.Init(false, MaxPersistentIndex);
+		HLODState.ForcedHiddenPrimitiveMap.Init(false, MaxPersistentIndex);
 
-		if (HLODState.PrimitiveFadingLODMap.Num() != Scene.Primitives.Num())
+		if (HLODState.PrimitiveFadingLODMap.Num() != MaxPersistentIndex)
 		{
 			checkf(0, TEXT("HLOD update incorrectly allocated primitive maps"));
 			return;
@@ -150,6 +151,8 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 			}
 		}
 
+		const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
+
 		for (auto Iter = SceneNodes.CreateIterator(); Iter; ++Iter)
 		{
 			FLODSceneNode& Node = Iter.Value();
@@ -169,15 +172,15 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 				continue;
 			}
 
-			const int32 NodeIndex = SceneInfo->GetIndex();
+			const FPersistentPrimitiveIndex ScenePrimitiveId = SceneInfo->GetPersistentIndex();
 
-			if (!Scene.PrimitiveBounds.IsValidIndex(NodeIndex))
+			if (!PrimitiveBounds.IsValidId(ScenePrimitiveId))
 			{
-				checkf(0, TEXT("A HLOD Node's PrimitiveSceneInfo PackedIndex was out of Scene.Primitive bounds!"));
+				checkf(0, TEXT("A HLOD Node's PrimitiveSceneInfo ScenePrimitiveId was not a valid ID!"));
 				continue;
 			}
 
-			FPrimitiveBounds& Bounds = Scene.PrimitiveBounds[NodeIndex];
+			const FPrimitiveBounds& Bounds = PrimitiveBounds[ScenePrimitiveId];
 			const bool bForcedIntoView = FMath::IsNearlyZero(Bounds.MinDrawDistance);
 
 			// Update visibility states of this node and owned children
@@ -238,15 +241,15 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 			// Force fully disabled view relevance so shadows don't attempt to recompute
 			if (!NodeVisibility.bIsVisible)
 			{
-				if (RelevanceMap.IsValidIndex(NodeIndex))
+				if (View.PrimitiveViewRelevanceMap.IsValidIndex(ScenePrimitiveId))
 				{
-					FPrimitiveViewRelevance& ViewRelevance = RelevanceMap[NodeIndex];
+					FPrimitiveViewRelevance& ViewRelevance = View.PrimitiveViewRelevanceMap[ScenePrimitiveId];
 					FMemory::Memzero(&ViewRelevance, sizeof(FPrimitiveViewRelevance));
 					ViewRelevance.bInitializedThisFrame = true;
 				}
 				else
 				{
-					checkf(0, TEXT("A HLOD Node's PrimitiveSceneInfo PackedIndex was out of View.Relevancy bounds!"));
+					checkf(0, TEXT("A HLOD Node's PersistentPrimitiveIndex was out of View.Relevancy bounds!"));
 				}
 			}
 
@@ -255,21 +258,21 @@ void FLODHierarchySceneExtension::UpdateVisibilityStates(FViewInfo& View, UE::Ta
 			if (NodeVisibility.bIsFading)
 			{
 				// Fade until state back in sync
-				HLODState.PrimitiveFadingLODMap[NodeIndex] = true;
-				HLODState.PrimitiveFadingOutLODMap[NodeIndex] = !NodeVisibility.bIsVisible;
-				HLODState.ForcedVisiblePrimitiveMap[NodeIndex] = true;
+				HLODState.PrimitiveFadingLODMap[ScenePrimitiveId] = true;
+				HLODState.PrimitiveFadingOutLODMap[ScenePrimitiveId] = !NodeVisibility.bIsVisible;
+				HLODState.ForcedVisiblePrimitiveMap[ScenePrimitiveId] = true;
 				ApplyNodeFadingToChildren(ViewState, Node, NodeVisibility, true, !!NodeVisibility.bIsVisible);
 			}
 			else if (NodeVisibility.bIsVisible)
 			{
 				// If stable and visible, override hierarchy visibility
-				HLODState.ForcedVisiblePrimitiveMap[NodeIndex] = true;
+				HLODState.ForcedVisiblePrimitiveMap[ScenePrimitiveId] = true;
 				HideNodeChildren(ViewState, Node);
 			}
 			else
 			{
 				// Not visible and waiting for a transition to fade, keep HLOD hidden
-				HLODState.ForcedHiddenPrimitiveMap[NodeIndex] = true;
+				HLODState.ForcedHiddenPrimitiveMap[ScenePrimitiveId] = true;
 
 				// Also hide children when performing far culling
 				if (bFarCulled)
@@ -314,21 +317,21 @@ void FLODHierarchySceneExtension::ApplyNodeFadingToChildren(FSceneViewState* Vie
 				continue;
 			}
 
-			const int32 ChildIndex = Child->GetIndex();
+			const FPersistentPrimitiveIndex ChildScenePrimitiveId = Child->GetPersistentIndex();
 
-			if (!HLODState.PrimitiveFadingLODMap.IsValidIndex(ChildIndex))
+			if (!HLODState.PrimitiveFadingLODMap.IsValidIndex(ChildScenePrimitiveId))
 			{
-				checkf(0, TEXT("A HLOD Child's PrimitiveSceneInfo PackedIndex was out of FadingMap's bounds!"));
+				checkf(0, TEXT("A HLOD Child's PersistentPrimitiveIndex was out of FadingMap's bounds!"));
 				continue;
 			}
 
-			HLODState.PrimitiveFadingLODMap[ChildIndex] = bIsFading;
-			HLODState.PrimitiveFadingOutLODMap[ChildIndex] = bIsFadingOut;
-			HLODState.ForcedHiddenPrimitiveMap[ChildIndex] = false;
+			HLODState.PrimitiveFadingLODMap[ChildScenePrimitiveId] = bIsFading;
+			HLODState.PrimitiveFadingOutLODMap[ChildScenePrimitiveId] = bIsFadingOut;
+			HLODState.ForcedHiddenPrimitiveMap[ChildScenePrimitiveId] = false;
 
 			if (bIsFading)
 			{
-				HLODState.ForcedVisiblePrimitiveMap[ChildIndex] = true;
+				HLODState.ForcedVisiblePrimitiveMap[ChildScenePrimitiveId] = true;
 			}
 
 			// Fading only occurs at the adjacent hierarchy level, below should be hidden
@@ -360,18 +363,18 @@ void FLODHierarchySceneExtension::HideNodeChildren(FSceneViewState* ViewState, F
 					continue;
 				}
 
-				const int32 ChildIndex = Child->GetIndex();
+				const FPersistentPrimitiveIndex ChildScenePrimitiveId = Child->GetPersistentIndex();
 
-				if (!HLODState.ForcedHiddenPrimitiveMap.IsValidIndex(ChildIndex))
+				if (!HLODState.ForcedHiddenPrimitiveMap.IsValidIndex(ChildScenePrimitiveId))
 				{
-					checkf(0, TEXT("A HLOD Child's PrimitiveSceneInfo PackedIndex was out of ForcedHidden's bounds!"));
+					checkf(0, TEXT("A HLOD Child's PersistentPrimitiveIndex was out of ForcedHidden's bounds!"));
 					continue;
 				}
 
-				HLODState.ForcedHiddenPrimitiveMap[ChildIndex] = true;
+				HLODState.ForcedHiddenPrimitiveMap[ChildScenePrimitiveId] = true;
 
 				// Clear the force visible flag in case the child was processed before it's parent
-				HLODState.ForcedVisiblePrimitiveMap[ChildIndex] = false;
+				HLODState.ForcedVisiblePrimitiveMap[ChildScenePrimitiveId] = false;
 
 				if (FLODSceneNode* ChildNode = SceneNodes.Find(Child->PrimitiveComponentId))
 				{

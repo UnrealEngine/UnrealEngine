@@ -10,6 +10,7 @@
 #include "RenderGraphUtils.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SystemTextures.h"
 #include "InstanceCulling/InstanceCullingManager.h"
 #include "InstanceCullingDefinitions.h"
@@ -1651,6 +1652,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 	// In the future we should rework the below to instead decide the draw command at the end, but this is complicated by the mobile GPU scene batching.
 	// Note: initial value is arbitrary because we will never use the result during the first iteration as CurrentStateBucketId is initialized to -1
 	bool bPrevUseIndirectDraw = false;
+	check(Scene != nullptr);
 	auto InstanceDataAllocations = Scene->PrimitiveData.InstanceDataAllocations.GetReadView();
 
 	// Mobile UBO path: relative primitive slot within the current draw. Resets to 0 each time we start a new draw
@@ -1662,6 +1664,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 		const FVisibleMeshDrawCommand& RESTRICT VisibleMeshDrawCommand = PassVisibleMeshDrawCommands[DrawCommandIndex];
 		const FMeshDrawCommand* RESTRICT MeshDrawCommand = VisibleMeshDrawCommand.MeshDrawCommand;
 
+		const FPersistentPrimitiveIndex ScenePrimitiveId = VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId;
 		const bool bFetchInstanceCountFromScene = EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::FetchInstanceCountFromScene);
 		check(!bFetchInstanceCountFromScene || Scene != nullptr);
 
@@ -1801,15 +1804,13 @@ void FInstanceCullingContext::SetupDrawCommands(
 			}
 			else if (bFetchInstanceCountFromScene)
 			{
-				check(Scene != nullptr);
 				check(!VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive);
 				
-				FPersistentPrimitiveIndex Id = { VisibleMeshDrawCommand.PrimitiveIdInfo.DrawPrimitiveId };
-				check(Scene->PrimitiveData.IsValidIndex(Id));
-				uint32 NumInstances = uint32(InstanceDataAllocations[Id].NumInstanceSceneDataEntries);
+				check(Scene->PrimitiveData.IsValidIndex(ScenePrimitiveId));
+				uint32 NumInstances = uint32(InstanceDataAllocations[ScenePrimitiveId].NumInstanceSceneDataEntries);
 				if (NumInstances > 0u)
 				{
-					if (const FSceneCulling::FPrimitiveCullingInfo* PrimitiveCullingData = CullingQuery ? CullingQuery->GetCullingInfo(Id) : nullptr)
+					if (const FSceneCulling::FPrimitiveCullingInfo* PrimitiveCullingData = CullingQuery ? CullingQuery->GetCullingInfo(ScenePrimitiveId) : nullptr)
 					{
 						FVector2f MinMaxLODScreenSize(
 							UnpackScreenSizeHelper(VisibleMeshDrawCommand.CullingPayload.MinScreenSize, CurrentCullingPayloadFlags, EMeshDrawCommandCullingPayloadFlags::MinScreenSizeCull, std::numeric_limits<float>::lowest()),
@@ -1840,14 +1841,12 @@ void FInstanceCullingContext::SetupDrawCommands(
 			}
 			else
 			{
-				if (Scene != nullptr)
+				if (!VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive && ScenePrimitiveId.IsValid())
 				{
 					// Make sure the cached MDC matches what is stored in the scene
-					checkSlow(VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive 
-						|| !bSupportsGPUSceneInstancing
-						|| VisibleMeshDrawCommand.MeshDrawCommand->NumInstances == uint32(Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId]->GetNumInstanceSceneDataEntries()));
+					checkSlow(VisibleMeshDrawCommand.MeshDrawCommand->NumInstances == uint32(InstanceDataAllocations[ScenePrimitiveId].NumInstanceSceneDataEntries));
 					// This condition is used to skip re-caching MDCs and thus should not be set on anything that doesn't take the above path
-					checkSlow(!Scene->Primitives[VisibleMeshDrawCommand.PrimitiveIdInfo.ScenePrimitiveId]->Proxy->DoesMeshBatchesUseSceneInstanceCount());
+					checkSlow(!Scene->PrimitiveData.PrimitiveSceneProxies[ScenePrimitiveId]->DoesMeshBatchesUseSceneInstanceCount());
 				}
 				AddInstancesToDrawCommand(CurrentIndirectArgsOffset, VisibleMeshDrawCommand.PrimitiveIdInfo.InstanceSceneDataOffset, 0, VisibleMeshDrawCommand.MeshDrawCommand->NumInstances, InstanceFlags, MaxInstanceBatchSize, PrimitiveSlotInDraw);
 			}

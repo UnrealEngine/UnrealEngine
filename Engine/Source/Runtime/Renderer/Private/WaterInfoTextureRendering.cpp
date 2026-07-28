@@ -6,6 +6,7 @@
 #include "DeferredShadingRenderer.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "MeshPassProcessor.inl"
 #include "PixelShaderUtils.h"
 #include "BasePassRendering.h"
@@ -683,7 +684,7 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 	MaxVisibleMeshDrawCommands.SetNum(NumDrawLists);
 
 	// Compute upper bounds for mesh draw commands
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 	{
 		if (PrimitiveSceneInfo && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 		{
@@ -703,7 +704,7 @@ static void AddWaterInfoTextureDraws(const FScene* Scene, const TArrayView<FWate
 	}
 
 	// Collect mesh draw commands
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 	{
 		if (PrimitiveSceneInfo && !PrimitiveSceneInfo->Proxy->IsNaniteMesh())
 		{

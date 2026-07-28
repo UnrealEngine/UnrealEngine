@@ -110,12 +110,11 @@ void FFirstPersonSceneExtensionRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	{
 		const FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
 		const FBoxSphereBounds Bounds = Proxy->GetBounds();
-		const int32 PrimitiveIndex = PrimitiveSceneInfo->GetIndex();
-		
+
 		for (int32 ViewIndex = 0; ViewIndex < NumViews; ++ViewIndex)
 		{
 			const FViewInfo& View = *Views[ViewIndex];
-			if (View.PrimitiveVisibilityMap[PrimitiveIndex])
+			if (View.PrimitiveVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()])
 			{
 				// Materials can lerp between first person and world space, so we compute the union of both bounds.
 				const FBoxSphereBounds ConservativeBounds = Bounds.TransformBy(View.ViewMatrices.GetWorldToFirstPerson()) + Bounds;

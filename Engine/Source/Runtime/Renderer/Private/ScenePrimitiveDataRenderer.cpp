@@ -2,13 +2,24 @@
 
 #include "ScenePrimitiveDataRenderer.h"
 #include "InstanceDataSceneProxy.h"
+#include "LightingAttachmentGroupSceneExtension.h"
+#include "ScenePrivate.h"
 
 FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer(SceneData::FDependencyManager& InDependencyManager)
 	: FScenePrimitiveDataEngine(InDependencyManager)
 	, GPUSceneDirty(*this)
-	, PrimitiveBounds(*this)
 	, PendingAddStaticMeshes(*this)
 	, PendingAddToScene(*this)
+	, SceneInfos(*this)
+	, PrimitiveSceneProxies(*this)
+	, Transforms(*this)
+	, PrimitiveBounds(*this)
+	, OcclusionBounds(*this)
+	, OcclusionFlags(*this)
+	, PrimitiveFlagsCompact(*this)
+	, PrimitiveComponentIds(*this)
+	, VisibilityIds(*this)
+	, AlwaysVisible(*this)
 	, InstanceData(*this)
 {
 }
@@ -42,4 +53,40 @@ FInstanceDataBufferHeader FPrimitiveInstanceData::GetHeader() const
 	}
 
 	return BuffersInternal->GetHeader();
+}
+
+
+void UpdatePrimitiveOcclusionFlags(const FScene& Scene, FPersistentPrimitiveIndex ScenePrimitiveId, FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*>& PrimitiveSceneProxies, FScenePrimitiveData::TWriteViewDirect<uint8>& OcclusionFlagsRW)
+{
+	check(ScenePrimitiveId.IsValid());
+
+	const FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[ScenePrimitiveId];
+
+	uint8 OcclusionFlags = EOcclusionFlags::None;
+	// First person primitives potentially deform the geometry outside of its bounds in a view dependent way. They are very unlikely to be occluded anyways,
+	// so to avoid falsely culling them, it is better to simply don't occlusion cull them at all.
+	if (Proxy->CanBeOccluded() && !Proxy->IsFirstPerson())
+	{
+		OcclusionFlags |= EOcclusionFlags::CanBeOccluded;
+	}
+	if (Proxy->HasSubprimitiveOcclusionQueries())
+	{
+		OcclusionFlags |= EOcclusionFlags::HasSubprimitiveQueries;
+	}
+	if (Proxy->AllowApproximateOcclusion()
+		// Allow approximate occlusion if attached, even if the parent does not have bLightAttachmentsAsGroup enabled
+		|| Scene.GetExtension<FLightingAttachmentGroupSceneExtension>().GetLightingAttachment(ScenePrimitiveId).RootId.IsValid())
+	{
+		OcclusionFlags |= EOcclusionFlags::AllowApproximateOcclusion;
+	}
+	if (Proxy->GetVisibilityId() >= 0)
+	{
+		OcclusionFlags |= EOcclusionFlags::HasPrecomputedVisibility;
+	}
+	if (Proxy->IsForceHidden())
+	{
+		OcclusionFlags |= EOcclusionFlags::IsForceHidden;
+	}
+
+	OcclusionFlagsRW[ScenePrimitiveId] = OcclusionFlags;
 }

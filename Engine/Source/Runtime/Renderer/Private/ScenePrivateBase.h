@@ -145,6 +145,9 @@ public:
 	using Super::Num;
 	using Super::IsEmpty;
 	using Super::GetData;
+	using Super::Init;
+	using Super::AccessCorrespondingBit;
+	using Super::Empty;
 
 	void PadToId(FIndex Index, bool bPadValue = false)
 	{
@@ -169,25 +172,61 @@ public:
 
 };
 
+/**
+ * Set-bit iterator for TIdBasedBitArray, typed to the array's index type.
+ */
 template<typename IndexType, typename Allocator>
-class TIdBasedSetBitIterator : public TConstSetBitIterator<Allocator>
+class TIdBasedSetBitIterator : public FRelativeBitReference
 {
 public:
 	using FIndex = IndexType;
 
-	FIndex GetIndex() const
+	FIndex GetIndex() const { return FIndex{ CurrentBitIndex }; }
+
+	/** Iterates set bits in [StartIndex, InEndIndex). The scan never advances past InEndIndex. */
+	[[nodiscard]] explicit TIdBasedSetBitIterator(
+		const TIdBasedBitArray<IndexType, Allocator>& InArray UE_LIFETIMEBOUND,
+		FIndex StartIndex,
+		int32 InEndIndex = MAX_int32)
+		: FRelativeBitReference(StartIndex.GetIndex())
+		, Array(InArray)
+		, EndIndex(FMath::Min(InEndIndex, InArray.Num()))
 	{
-		return FIndex { TConstSetBitIterator<Allocator>::GetIndex() };
+		check(StartIndex.GetIndex() >= 0 && StartIndex.GetIndex() <= InArray.Num());
+		AdvanceTo(StartIndex.GetIndex());
 	}
 
-	[[nodiscard]] explicit TIdBasedSetBitIterator(const TIdBasedBitArray<IndexType, Allocator>& InArray UE_LIFETIMEBOUND, FIndex StartIndex)
-		: TConstSetBitIterator<Allocator>(InArray, StartIndex.GetIndex())
-	{
-	}
-
+	/** Iterates all set bits from the beginning of the array. */
 	[[nodiscard]] explicit TIdBasedSetBitIterator(const TIdBasedBitArray<IndexType, Allocator>& InArray UE_LIFETIMEBOUND)
-		: TConstSetBitIterator<Allocator>(InArray, 0)
+		: TIdBasedSetBitIterator(InArray, FIndex{ 0 })
 	{
+	}
+
+	/** Advances to the next set bit within range. */
+	UE_FORCEINLINE_HINT TIdBasedSetBitIterator& operator++()
+	{
+		AdvanceTo(CurrentBitIndex + 1);
+		return *this;
+	}
+
+	/** True while the iterator points to a valid set bit within [StartIndex, EndIndex). */
+	[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
+	{
+		return CurrentBitIndex < EndIndex;
+	}
+
+private:
+	const TIdBasedBitArray<IndexType, Allocator>& Array;
+	int32 CurrentBitIndex;
+	int32 EndIndex;
+
+	/** Positions the iterator at the first set bit in [FromIndex, EndIndex), or at EndIndex if none. */
+	void AdvanceTo(int32 FromIndex)
+	{
+		const int32 FoundIndex = FromIndex < EndIndex ? Array.FindFrom(true, FromIndex, EndIndex) : INDEX_NONE;
+		CurrentBitIndex = FoundIndex != INDEX_NONE ? FoundIndex : EndIndex;
+		// Refresh the base so AccessCorrespondingBit resolves the current bit in other same-size arrays.
+		static_cast<FRelativeBitReference&>(*this) = FRelativeBitReference(CurrentBitIndex);
 	}
 };
 
@@ -296,6 +335,10 @@ using FSceneRendererPrimitiveBitArray = TIdBasedBitArray<FPersistentPrimitiveInd
 
 template<typename ItemType, typename Allocator = FDefaultAllocator>
 using TPrimitiveIdBasedArray = TIdBasedArray<FPersistentPrimitiveIndex, ItemType, Allocator>;
+
+/** Array indexed by FPersistentPrimitiveIndex for per-frame renderer data, using the scene rendering allocator. */
+template<typename ItemType>
+using TSceneRendererPrimitiveArray = TPrimitiveIdBasedArray<ItemType, SceneRenderingAllocator>;
 
 // Specializations for Scene / Renderer data arrays using FLightSceneId
 

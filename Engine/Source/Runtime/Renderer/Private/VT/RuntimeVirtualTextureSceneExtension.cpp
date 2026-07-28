@@ -167,18 +167,19 @@ static bool GetRuntimeVirtualTextureLODRange(TArray<FStaticMeshBatchRelevance> c
 void FRuntimeVirtualTextureSceneExtension::AddUpdateLodInfoTask(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& InAddStaticMeshesTask)
 {
 	auto Params = Scene.PrimitiveData.MakeParameters()
+		.Read(Scene.PrimitiveData.SceneInfos)
 		.Read(Scene.PrimitiveData.PendingAddStaticMeshes)
 		.Write(Data->LodInfo);
 
 	SceneData::AddSetupTask(GraphBuilder, Params, { .Prerequisites = { InAddStaticMeshesTask } }, [this]
 	{
 		auto LodInfoRW = Data->LodInfo.GetWriteView();
+		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
 
 		auto Filter = Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.PendingAddStaticMeshes);
 		for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
 		{
-			const int32 PrimitiveIndex = Scene.GetPrimitiveIndex(PersistentIndex);
-			const FPrimitiveSceneInfo& SceneInfo = *Scene.Primitives[PrimitiveIndex];
+			const FPrimitiveSceneInfo& SceneInfo = *SceneInfos[PersistentIndex];
 			FPrimitiveSceneProxy* Proxy = SceneInfo.Proxy;
 			if (!Proxy->WritesVirtualTexture())
 			{
@@ -215,6 +216,8 @@ FPrimitiveRuntimeVirtualTextureLodInfo FRuntimeVirtualTextureSceneExtension::Get
 void FRuntimeVirtualTextureSceneExtension::AddPendingFlushTask(FRDGBuilder& GraphBuilder)
 {
 	auto Params = Scene.PrimitiveData.MakeParameters()
+		.Read(Scene.PrimitiveData.PrimitiveBounds)
+		.Read(Scene.PrimitiveData.PrimitiveSceneProxies)
 		.Read(Data->FlushRequests);
 
 	SceneData::AddSetupTask(GraphBuilder, Params, [this]
@@ -229,24 +232,23 @@ void FRuntimeVirtualTextureSceneExtension::AddPendingFlushTask(FRDGBuilder& Grap
 
 void FRuntimeVirtualTextureSceneExtension::FlushPrimitive(FPersistentPrimitiveIndex PersistentIndex) const
 {
-	const int32 PrimitiveIndex = Scene.GetPrimitiveIndex(PersistentIndex);
-
 	bool bWritesRuntimeVirtualTexture = false;
 
+	const auto PrimitiveBounds = Scene.PrimitiveData.PrimitiveBounds.GetReadView();
 	for (TSparseArray<FRuntimeVirtualTextureSceneProxy*>::TConstIterator It(Data->Proxies); It; ++It)
 	{
 		const FScenePrimitiveBitArray* Entry = Data->RuntimeVirtualTextureMap.Find((*It)->RuntimeVirtualTextureId);
 		if (Entry && Entry->IsValidIndex(PersistentIndex) && (*Entry)[PersistentIndex])
 		{
 			bWritesRuntimeVirtualTexture = true;
-			(*It)->Dirty(Scene.PrimitiveBounds[PrimitiveIndex].BoxSphereBounds, EVTInvalidatePriority::Normal);
+			(*It)->Dirty(PrimitiveBounds[PersistentIndex].BoxSphereBounds, EVTInvalidatePriority::Normal);
 		}
 	}
 
 	if (bWritesRuntimeVirtualTexture)
 	{
 		// TODO: Material cache flushing still requires the primitive proxy.
-		if (FPrimitiveSceneProxy* Proxy = Scene.Primitives[PrimitiveIndex]->Proxy)
+		if (FPrimitiveSceneProxy* Proxy = Scene.PrimitiveData.PrimitiveSceneProxies[PersistentIndex])
 		{
 			if (Proxy->SupportsMaterialCache())
 			{
@@ -272,21 +274,21 @@ public:
 
 	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override
 	{
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.RemovedPrimitiveSceneInfos)
+		auto& PrimitiveData = Extension.Scene.PrimitiveData;
+		auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().OnlyDeleted()))
 		{
-			FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;
+			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[Id];
 			if (Proxy->WritesVirtualTexture())
 			{
-				const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-
 				// Flush before unregistering, while the registration bits and scene bounds are still valid.
-				Extension.FlushPrimitive(PersistentIndex);
+				Extension.FlushPrimitive(Id);
 
 				for (int32 RuntimeVirtualTextureId : Proxy->GetRuntimeVirtualTextureIds())
 				{
 					FScenePrimitiveBitArray& Entry = Data.RuntimeVirtualTextureMap.FindChecked(RuntimeVirtualTextureId);
-					ensure(Entry[PersistentIndex] == true);
-					Entry[PersistentIndex] = false;
+					ensure(Entry[Id] == true);
+					Entry[Id] = false;
 				}
 			}
 		}
@@ -294,21 +296,21 @@ public:
 
 	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override
 	{
-		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ChangeSet.AddedPrimitiveSceneInfos)
+		auto& PrimitiveData = Extension.Scene.PrimitiveData;
+		auto PrimitiveSceneProxies = PrimitiveData.PrimitiveSceneProxies.GetReadView();
+		for (FPersistentPrimitiveIndex Id : PrimitiveData.GetIdView(PrimitiveData.MakeFilter().IncludeAdded()))
 		{
-			FPrimitiveSceneProxy* Proxy = PrimitiveSceneInfo->Proxy;			
+			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[Id];
 			if (Proxy->WritesVirtualTexture())
 			{
-				const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
-
-				Data.FlushRequests.MarkDirty(PersistentIndex);
+				Data.FlushRequests.MarkDirty(Id);
 
 				for (int32 RuntimeVirtualTextureId : Proxy->GetRuntimeVirtualTextureIds())
 				{
 					FScenePrimitiveBitArray& Entry = Data.RuntimeVirtualTextureMap.FindOrAdd(RuntimeVirtualTextureId);
-					Entry.PadToId(PersistentIndex);
-					ensure(Entry[PersistentIndex] == false);
-					Entry[PersistentIndex] = true;
+					Entry.PadToId(Id);
+					ensure(Entry[Id] == false);
+					Entry[Id] = true;
 				}
 			}
 		}

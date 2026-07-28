@@ -2527,16 +2527,15 @@ FViewInfo* FViewInfo::CreateSnapshot(EViewSnapshotType Type) const
 	return ViewSnapshotCache::Create(this, Type);
 }
 
-FInt32Range FViewInfo::GetDynamicMeshElementRange(uint32 PrimitiveIndex) const
+FInt32Range FViewInfo::GetDynamicMeshElementRange(FPersistentPrimitiveIndex ScenePrimitiveId) const
 {
-	// DynamicMeshEndIndices contains valid values only for visible primitives with bDynamicRelevance.
-	if (PrimitiveVisibilityMap[PrimitiveIndex])
+	// DynamicMeshElementRanges contains valid values only for visible primitives with bDynamicRelevance.
+	if (PrimitiveVisibilityMap[ScenePrimitiveId])
 	{
-		const FPrimitiveViewRelevance& ViewRelevance = PrimitiveViewRelevanceMap[PrimitiveIndex];
+		const FPrimitiveViewRelevance& ViewRelevance = PrimitiveViewRelevanceMap[ScenePrimitiveId];
 		if (ViewRelevance.bDynamicRelevance)
 		{
-
-			return FInt32Range(DynamicMeshElementRanges[PrimitiveIndex].X, DynamicMeshElementRanges[PrimitiveIndex].Y);
+			return FInt32Range(DynamicMeshElementRanges[ScenePrimitiveId].X, DynamicMeshElementRanges[ScenePrimitiveId].Y);
 		}
 	}
 
@@ -5147,7 +5146,7 @@ void FSceneRenderer::UpdatePrimitiveIndirectLightingCacheBuffers(FRHICommandList
 
 	// Use a bit array to prevent primitives from being updated more than once.
 	FSceneBitArray UpdatedPrimitiveMap;
-	UpdatedPrimitiveMap.Init(false, Scene->Primitives.Num());
+	UpdatedPrimitiveMap.Init(false, Scene->GetNumPrimitives());
 
 	for (int32 ViewIndex = 0; IndirectLightingExtension && ViewIndex < Views.Num(); ViewIndex++)
 	{

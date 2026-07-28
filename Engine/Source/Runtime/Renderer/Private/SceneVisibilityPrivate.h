@@ -4,6 +4,7 @@
 
 #include "SceneVisibility.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "EditorSceneDataExtension.h"
 #include "SceneViewState.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
@@ -157,17 +158,42 @@ inline UE::Tasks::EExtendedTaskPriority GetExtendedTaskPriority(bool bExecuteInP
 	return bExecuteInParallel ? UE::Tasks::EExtendedTaskPriority::None : UE::Tasks::EExtendedTaskPriority::Inline;
 }
 
-using FPrimitiveIndexList = TArray<int32, SceneRenderingAllocator>;
+using FPrimitiveIndexList = TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator>;
 
+/**
+ * The set of 64-id allocator chunk indexes for a visibility task.
+ */
 struct FPrimitiveRange
 {
-	int32 StartIndex;
-	int32 EndIndex;
+	TConstArrayView<int32> Chunks;
+
+	/** returns the upper bound for valid primitives in this range, includes "ID-holes" (currently unused slots in the ID range) */
+	int32 GetMaxNumPrimitives() const
+	{
+		return Chunks.Num() * SceneData::FIdAllocator::ChunkSize;
+	}
 };
+
+/**
+ * Invokes Function for each set bit of Map within the given id chunks.
+ */
+template <typename FunctionType>
+FORCEINLINE void ForEachSetBitInChunks(const FSceneRendererPrimitiveBitArray& Map, TConstArrayView<int32> Chunks, FunctionType&& Function)
+{
+	for (int32 ChunkIndex : Chunks)
+	{
+		const int32 ChunkStartBit = ChunkIndex * SceneData::FIdAllocator::ChunkSize;
+
+		for (FSceneRendererPrimitiveBitArray::FIterator BitIt(Map, FPersistentPrimitiveIndex { ChunkStartBit }, ChunkStartBit + SceneData::FIdAllocator::ChunkSize); BitIt; ++BitIt)
+		{
+			Function(BitIt);
+		}
+	}
+}
 
 struct FDynamicPrimitive
 {
-	int32 PrimitiveIndex;
+	FPersistentPrimitiveIndex PrimitiveIndex;
 	int32 ViewIndex;
 	int32 StartElementIndex;
 	int32 EndElementIndex;
@@ -295,7 +321,7 @@ private:
 
 	const FSceneViewFamily& FirstViewFamily;
 	TArrayView<FViewInfo*> Views;
-	TArrayView<FPrimitiveSceneInfo*> Primitives;
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneInfo*> PrimitiveSceneInfos;
 	TArray<FViewFamilyGroup, TInlineAllocator<1>> ViewFamilyGroups;
 	TArray<FViewMeshArrays, TInlineAllocator<2>> ViewMeshArraysPerView;
 	TArray<FDynamicPrimitive, SceneRenderingAllocator> DynamicPrimitives;
@@ -373,32 +399,48 @@ public:
 	uint32 NumVisiblePrimitives = 0;
 	uint32 NumTestedPrimitives  = 0;
 
+	/**
+	 * Id chunks holding primitives that go through culling / occlusion / relevance, and chunks holding
+	 * always-visible primitives.
+	 */
+	TArray<int32, SceneRenderingAllocator> TestedChunks;
+	TArray<int32, SceneRenderingAllocator> AlwaysVisibleChunks;
+
 	struct FAlwaysVisible
 	{
-		static constexpr uint32 MinWordsPerTask = 32;
+		static constexpr uint32 MinChunksPerTask = 16;
 
 		const UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::High;
 
-		// Always visible tasks are fixed size and process the same number of primitives.
 		uint32 NumTasks = 0;
-		uint32 NumWordsPerTask = 0;
-		uint32 NumPrimitivesPerTask = 0;
+		uint32 NumChunksPerTask = 0;
 
 	} AlwaysVisible;
 
 	struct FFrustumCull
 	{
-		static constexpr uint32 MinWordsPerTask = 32;
+		static constexpr uint32 MinChunksPerTask = 16;
 
 		const UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::High;
 
-		// Frustum culling tasks are fixed size and process the same number of primitives.
+		// Frustum culling tasks are fixed size and process the same number of chunks.
 		uint32 NumTasks = 0;
-		uint32 NumWordsPerTask = 0;
-		uint32 NumPrimitivesPerTask = 0;
+		uint32 NumChunksPerTask = 0;
 		std::atomic_uint32_t NumCulledPrimitives{ 0 };
 
 	} FrustumCull;
+
+	TConstArrayView<int32> GetTestedChunkSlice(int32 TaskIndex) const
+	{
+		const int32 SliceBegin = TaskIndex * int32(FrustumCull.NumChunksPerTask);
+		return TConstArrayView<int32>(TestedChunks).Slice(SliceBegin, FMath::Min<int32>(FrustumCull.NumChunksPerTask, TestedChunks.Num() - SliceBegin));
+	}
+
+	TConstArrayView<int32> GetAlwaysVisibleChunkSlice(int32 TaskIndex) const
+	{
+		const int32 SliceBegin = TaskIndex * int32(AlwaysVisible.NumChunksPerTask);
+		return TConstArrayView<int32>(AlwaysVisibleChunks).Slice(SliceBegin, FMath::Min<int32>(AlwaysVisible.NumChunksPerTask, AlwaysVisibleChunks.Num() - SliceBegin));
+	}
 
 	struct FOcclusionCull
 	{
@@ -700,7 +742,7 @@ struct FDrawCommandRelevancePacket
 	bool bUseCachedMeshDrawCommands;
 
 	void AddCommandsForMesh(
-		int32 PrimitiveIndex,
+		FPersistentPrimitiveIndex PrimitiveIndex,
 		const FPrimitiveSceneInfo* InPrimitiveSceneInfo,
 		const FStaticMeshBatchRelevance& RESTRICT StaticMeshRelevance,
 		const FStaticMeshBatch& RESTRICT StaticMesh,
@@ -746,9 +788,9 @@ private:
 	uint8* RESTRICT MarkMasks;
 	UE::Tasks::FTask PrerequisitesTask;
 
-	FRelevancePrimSet<int32> Input;
-	FRelevancePrimSet<int32> NotDrawRelevant;
-	FRelevancePrimSet<int32> TranslucentSelfShadowPrimitives;
+	FRelevancePrimSet<FPersistentPrimitiveIndex> Input;
+	FRelevancePrimSet<FPersistentPrimitiveIndex> NotDrawRelevant;
+	FRelevancePrimSet<FPersistentPrimitiveIndex> TranslucentSelfShadowPrimitives;
 	FRelevancePrimSet<FPrimitiveSceneInfo*> VisibleDynamicPrimitivesWithSimpleLights;
 	int32 NumVisibleDynamicPrimitives = 0;
 	int32 NumVisibleDynamicEditorPrimitives = 0;
@@ -766,16 +808,14 @@ private:
 
 	struct FPrimitiveLODMask
 	{
-		FPrimitiveLODMask()
-			: PrimitiveIndex(INDEX_NONE)
-		{}
+		FPrimitiveLODMask() = default;
 
-		FPrimitiveLODMask(const int32 InPrimitiveIndex, const FLODMask& InLODMask)
+		FPrimitiveLODMask(FPersistentPrimitiveIndex InPrimitiveIndex, const FLODMask& InLODMask)
 			: PrimitiveIndex(InPrimitiveIndex)
 			, LODMask(InLODMask)
 		{}
 
-		int32 PrimitiveIndex;
+		FPersistentPrimitiveIndex PrimitiveIndex;
 		FLODMask LODMask;
 	};
 
@@ -815,7 +855,7 @@ public:
 	}
 
 	void AddPrimitives(FPrimitiveIndexList&& PrimitiveIndexList);
-	void AddPrimitive(int32 Index);
+	void AddPrimitive(FPersistentPrimitiveIndex Index);
 
 	// Call when all primitives have been added.
 	void Finish(UE::Tasks::FTaskEvent& ComputeRelevanceTaskEvent);
@@ -933,15 +973,15 @@ class FGPUOcclusionPacket
 public:
 	FGPUOcclusionPacket(FVisibilityViewPacket& InViewPacket, const FGPUOcclusionState& InOcclusionState);
 
-	inline bool CanBeOccluded(int32 PrimitiveIndex, EOcclusionFlags::Type& OutOcclusionFlags) const
+	inline bool CanBeOccluded(FPersistentPrimitiveIndex ScenePrimitiveId, EOcclusionFlags::Type& OutOcclusionFlags) const
 	{
-		OutOcclusionFlags = static_cast<EOcclusionFlags::Type>(Scene.PrimitiveOcclusionFlags[PrimitiveIndex]);
+		OutOcclusionFlags = static_cast<EOcclusionFlags::Type>(PrimitiveOcclusionFlags[ScenePrimitiveId]);
 
 		bool bCanBeOccluded = EnumHasAnyFlags(EOcclusionFlags::CanBeOccluded, OutOcclusionFlags);
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
-			if (EditorSceneData && EditorSceneData->IsPrimitiveSelected(Scene.GetPersistentPrimitiveIndex(PrimitiveIndex)))
+			if (EditorSceneData && EditorSceneData->IsPrimitiveSelected(ScenePrimitiveId))
 			{
 				// to render occluded outline for selected objects
 				bCanBeOccluded = false;
@@ -959,7 +999,7 @@ public:
 	}
 
 	template <bool bIsParallel, typename VisitorType>
-	bool OcclusionCullPrimitive(VisitorType& Visitor, FOcclusionCullResult& Result, int32 Index);
+	bool OcclusionCullPrimitive(VisitorType& Visitor, FOcclusionCullResult& Result, FPersistentPrimitiveIndex Index);
 
 	//////////////////////////////////////////////////////////////////////////////
 
@@ -1102,6 +1142,11 @@ protected:
 #if WITH_EDITOR
 	const FEditorSceneDataExtension* EditorSceneData;
 #endif
+	// Scoped read views spanning the packet's lifetime; all scene data reads go through these.
+	const FScenePrimitiveData::TReadViewDirect<uint8> PrimitiveOcclusionFlags;
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+	const FScenePrimitiveData::TReadViewDirect<FPrimitiveComponentId> PrimitiveComponentIds;
+	const FScenePrimitiveData::TReadViewDirect<FBoxSphereBounds> PrimitiveOcclusionBounds;
 	const FGPUOcclusionState& OcclusionState;
 	const FVector ViewOrigin;
 	const uint32 OcclusionFrameCounter;
@@ -1145,7 +1190,7 @@ public:
 		, MaxInputSubQueries(InViewPacket.TaskConfig.OcclusionCull.Views[InViewPacket.ViewIndex].MaxQueriesPerTask)
 	{}
 
-	bool AddPrimitive(int32 PrimitiveIndex);
+	bool AddPrimitive(FPersistentPrimitiveIndex PrimitiveIndex);
 
 	bool IsFull() const
 	{
@@ -1163,7 +1208,7 @@ private:
 
 	const uint32 MaxInputSubQueries;
 	uint32 NumInputSubQueries = 0;
-	TChunkedArray<int32, ArrayChunkSize, SceneRenderingAllocator> Input;
+	TChunkedArray<FPersistentPrimitiveIndex, ArrayChunkSize, SceneRenderingAllocator> Input;
 	FRecordVisitor RecordVisitor;
 	UE::Tasks::FTask Task;
 	bool bTaskLaunched = false;

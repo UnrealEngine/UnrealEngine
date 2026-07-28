@@ -20,6 +20,7 @@
 #include "RendererUtils.h"
 #include "SceneInterface.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "SceneUniformBuffer.h"
 #include "SceneView.h"
 #include "ShaderParameterStruct.h"
@@ -145,10 +146,8 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 			TArray<TPair<FRaytracingVFUVData, uint32>, SceneRenderingAllocator> UVBuffers;
 			uint32 MaxPrimitiveId = 0;
 
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < RenderScene->Primitives.Num(); PrimitiveIndex++)
+			for (const FPrimitiveSceneInfo* Primitive : RenderScene->PrimitiveData.SceneInfos.GetReadView())
 			{
-				const FPrimitiveSceneInfo* Primitive = RenderScene->Primitives[PrimitiveIndex];
-
 				if (!Primitive || !Primitive->Proxy || !Primitive->Proxy->HasRayTracingRepresentation())
 				{
 					continue;

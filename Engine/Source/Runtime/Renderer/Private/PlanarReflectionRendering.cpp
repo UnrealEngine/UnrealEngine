@@ -24,6 +24,7 @@
 #include "SceneRenderingUtils.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
 #include "LightRendering.h"
@@ -683,9 +684,9 @@ void FScene::RemovePlanarReflection(UPlanarReflectionComponent* Component)
 			Scene->PlanarReflections.Remove(SceneProxy);
 
 			// Need to clear out all planar reflection references on removal to avoid dangling pointers.
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 			{
-				Scene->Primitives[PrimitiveIndex]->RemoveCachedPlanarReflection(SceneProxy);
+				PrimitiveSceneInfo->RemoveCachedPlanarReflection(SceneProxy);
 			}
 		});
 }

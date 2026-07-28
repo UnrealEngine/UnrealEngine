@@ -16,6 +16,7 @@ ShadowSetupMobile.cpp: Shadow setup implementation for mobile specific features.
 #include "SceneRendering.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "MeshPassProcessor.h"
 #include "UObject/UObjectIterator.h"
 #include "RenderCore.h"
@@ -100,12 +101,12 @@ static bool CouldStaticMeshEverReceiveCSMFromStationaryLight(ERHIFeatureLevel::T
 static bool EnableStaticMeshCSMVisibilityState(bool bMovableLight, const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMobileCSMVisibilityInfo& MobileCSMVisibilityInfo, FViewInfo& View)
 {
 	bool bFoundReceiver = false;
-	if (MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveSceneInfo->GetIndex()])
+	if (MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()])
 	{
 		return bFoundReceiver;
 	}
 
-	MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveSceneInfo->GetIndex()] = true;
+	MobileCSMVisibilityInfo.MobilePrimitiveCSMReceiverVisibilityMap[PrimitiveSceneInfo->GetPersistentIndex()] = true;
 	INC_DWORD_STAT_BY(STAT_CSMStaticPrimitiveReceivers, 1);
 	for (int32 MeshIndex = 0; MeshIndex < PrimitiveSceneInfo->StaticMeshes.Num(); MeshIndex++)
 	{
@@ -180,7 +181,7 @@ static bool MobileDetermineStaticMeshesCSMVisibilityStateInner(
 		{
 			FVisibleLightViewInfo& VisibleLightViewInfo = View.VisibleLightInfos[LightSceneInfo.Id];
 
-			const FPrimitiveViewRelevance& Relevance = View.PrimitiveViewRelevanceMap[PrimitiveSceneInfo->GetIndex()];
+			const FPrimitiveViewRelevance& Relevance = View.PrimitiveViewRelevanceMap[PrimitiveSceneInfo->GetPersistentIndex()];
 			const bool bLit = (Relevance.ShadingModelMask != (1 << MSM_Unlit));
 			bool bCanReceiveDynamicShadow =
 				bLit
@@ -296,7 +297,7 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 
 		if (bShouldRecordShadowSubjectsForMobile)
 		{
-			int32 PrimitiveCount = Scene->Primitives.Num();
+			int32 PrimitiveCount = Scene->GetNumPrimitives();
 			for (auto& View : Views)
 			{
 				// Mirrors logic from FScene::GetMobileDirectionalLightForView, see comment there for more info
@@ -532,9 +533,10 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 					case 0:
 					{
 						// Set all prims to receive CSM
-						for (FSceneSetBitIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
+						const auto SceneInfos = Scene->PrimitiveData.SceneInfos.GetReadView();
+						for (FSceneRendererPrimitiveBitArray::FIterator BitIt(View.PrimitiveVisibilityMap); BitIt; ++BitIt)
 						{
-							EnableStaticMeshCSMVisibilityState(bMovableLightUsingCSM, Scene->Primitives[BitIt.GetIndex()], MobileCSMVisibilityInfo, View);
+							EnableStaticMeshCSMVisibilityState(bMovableLightUsingCSM, SceneInfos[BitIt.GetIndex()], MobileCSMVisibilityInfo, View);
 						}
 						bStaticCSMReceiversFound = MobileCSMVisibilityInfo.bMobileDynamicCSMInUse = true;						
 						break;

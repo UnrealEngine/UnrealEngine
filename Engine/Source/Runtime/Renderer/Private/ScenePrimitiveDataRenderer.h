@@ -3,10 +3,36 @@
 #pragma once
 
 #include "ScenePrimitiveDataEngine.h"
+#include "PrimitiveSceneInfo.h"
 
 class FInstanceSceneDataBuffers;
 class FInstanceDataUpdateTaskInfo;
 struct FInstanceDataBufferHeader;
+
+/**
+ * Bounding information used to cull primitives in the scene.
+ */
+struct FPrimitiveBounds
+{
+	FBoxSphereBounds BoxSphereBounds;
+	/** Minimum draw distance for the primitive. */
+	float MinDrawDistance;
+	/** Maximum draw distance for the primitive. */
+	float MaxDrawDistance;
+	/** Maximum cull distance for the primitive. This is only different from the MaxDrawDistance for HLOD.*/
+	float MaxCullDistance;
+};
+
+/**
+ * Precomputed primitive visibility ID.
+ */
+struct FPrimitiveVisibilityId
+{
+	/** Index in to the byte where precomputed occlusion data is stored. */
+	int32 ByteIndex;
+	/** Mask of the bit where precomputed occlusion data is stored. */
+	uint8 BitMask;
+};
 
 struct FPrimitiveInstanceData
 {
@@ -40,16 +66,34 @@ class FScenePrimitiveDataRenderer : public FScenePrimitiveDataEngine
 public:
 	// Dirty flag arrays, used to track dirty state that has no corresponding data arrays.
 	FDataArrayDirty GPUSceneDirty;
-	// Temporary dirty flag array (will be replaced with actual bounds, so named the same).
-	FDataArrayDirty PrimitiveBounds;
 	// Primitives queued to have their static meshes (re)built this scene update.
 	FDataArrayDirty PendingAddStaticMeshes;
 	// Primitives queued for FPrimitiveSceneInfo::AddToScene this scene update (added or re-added after transform/instance changes).
 	FDataArrayDirty PendingAddToScene;
+
+	// Core per-primitive data, keyed by persistent primitive index. The packed sort order lives only in
+	// FScene::PackedToPersistentIndexMap; iteration over these arrays is guided by the allocated-id mask.
+	TDataArrayDirect<FPrimitiveSceneInfo*> SceneInfos;
+	TDataArrayDirect<FPrimitiveSceneProxy*> PrimitiveSceneProxies;
+	TDataArrayDirect<FMatrix> Transforms;
+	TDataArrayDirect<FPrimitiveBounds> PrimitiveBounds;
+	TDataArrayDirect<FBoxSphereBounds> OcclusionBounds;
+	/** See EOcclusionFlags. */
+	TDataArrayDirect<uint8> OcclusionFlags;
+	TDataArrayDirect<FPrimitiveFlagsCompact> PrimitiveFlagsCompact;
+	TDataArrayDirect<FPrimitiveComponentId> PrimitiveComponentIds;
+	TDataArrayDirect<FPrimitiveVisibilityId> VisibilityIds;
+	/** True for primitives that may skip most culling and relevancy work (see r.Visibility.SkipAlwaysVisible). */
+	TDataArrayDirect<bool> AlwaysVisible;
 
 	TDataArraySparse<FPrimitiveInstanceData> InstanceData;
 
 	// The data arrays are registered with the manager such that they can share the ID mapping & dirty state tracking.
 	explicit FScenePrimitiveDataRenderer(SceneData::FDependencyManager& InDependencyManager);
 };
+
+/**
+ * Recomputes and stores the occlusion flags for a primitive.
+ */
+void UpdatePrimitiveOcclusionFlags(const FScene& Scene, FPersistentPrimitiveIndex ScenePrimitiveId, FScenePrimitiveData::TReadViewDirect<FPrimitiveSceneProxy*>& PrimitiveSceneProxies, FScenePrimitiveData::TWriteViewDirect<uint8>& OcclusionFlagsRW);
 

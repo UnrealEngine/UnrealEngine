@@ -8,6 +8,7 @@
 #include "Components/LightComponent.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
+#include "ScenePrimitiveDataRenderer.h"
 #include "DistanceFieldLightingShared.h"
 #include "Misc/LargeWorldRenderPosition.h"
 #include "LocalLightSceneProxy.h"
@@ -103,7 +104,7 @@ void FLightSceneInfo::AddToScene()
 			Scene->DirectionalShadowCastingLightIDs.Add(Id);
 
 			// All primitives may interact with a directional light
-			for (FPrimitiveSceneInfo *PrimitiveSceneInfo : Scene->Primitives)
+			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
 			{
 				CreateLightPrimitiveInteraction(LightSceneInfoCompact, PrimitiveSceneInfo);
 			}
