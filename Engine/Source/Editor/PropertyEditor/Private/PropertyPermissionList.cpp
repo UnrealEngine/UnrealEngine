@@ -297,6 +297,18 @@ void FPropertyPermissionList::ClearCache()
 	CachedPropertyPermissionList.Reset();
 }
 
+void FPropertyPermissionList::SetImplicitRuleDelegate(const FGetImplicitPermissionListRule& InGetImplicitRule)
+{
+	FWriteScopeLock _(PermissionListRW);
+
+	ensureMsgf(!GetImplicitRuleDelegate.IsBound() || !InGetImplicitRule.IsBound(),
+		TEXT("GetImplicitRuleDelegate is not meant to be shared, but it is already set."));
+	GetImplicitRuleDelegate = InGetImplicitRule;
+
+	// Structs already flattened without (or with a previous) implicit rule are stale
+	CachedPropertyPermissionList.Reset();
+}
+
 bool FPropertyPermissionList::HasFiltering(const UStruct* ObjectStruct) const
 {
 	if (ObjectStruct && IsEnabled())
@@ -363,6 +375,7 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 #endif
 
 	TOptional<FPropertyPermissionListEntry> EntryCopy;
+	FGetImplicitPermissionListRule ImplicitRuleDelegateCopy;
 	{
 		FReadScopeLock _(PermissionListRW);
 
@@ -376,6 +389,20 @@ TSharedRef<const FPropertyPermissionList::FCachedPermissionList> FPropertyPermis
 		if (const FPropertyPermissionListEntry* Found = RawPropertyPermissionList.Find(Struct))
 		{
 			EntryCopy.Emplace(*Found);
+		}
+		else
+		{
+			ImplicitRuleDelegateCopy = GetImplicitRuleDelegate;
+		}
+	}
+
+	// No explicit rule, allow implicit rule to run (e.g. any struct in X folder is OK):
+	if (!EntryCopy.IsSet() && ImplicitRuleDelegateCopy.IsBound())
+	{
+		if (TOptional<EPropertyPermissionListRules> ImplicitRule = ImplicitRuleDelegateCopy.Execute(Struct))
+		{
+			EntryCopy.Emplace();
+			EntryCopy->Rules = ImplicitRule.GetValue();
 		}
 	}
 

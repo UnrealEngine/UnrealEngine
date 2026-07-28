@@ -1238,6 +1238,9 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 				}
 				UWidget* Widget = *WidgetPtr;
 
+				// template objects may have a REINST class, so get the authoritative class if needed:
+				UClass* WidgetClass = Widget->GetClass()->GetAuthoritativeClass();
+
 				if (bNewCreateSource)
 				{
 					FName PropertyName = PropertyPathWidgetName;
@@ -1254,7 +1257,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 					}
 
 					TSharedRef<FCompilerBindingSource> SourceContext = MakeShared<FCompilerBindingSource>();
-					SourceContext->AuthoritativeClass = Widget->GetClass();
+					SourceContext->AuthoritativeClass = WidgetClass;
 					SourceContext->Name = PropertyName;
 					SourceContext->Type = FCompilerBindingSource::EType::Widget;
 					SourceContext->bIsOptional = false;
@@ -1266,7 +1269,7 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 				if (bNewAddWidgetProperty)
 				{
 					FCompilerUserWidgetProperty& SourceVariable = Self->NeededUserWidgetProperties.AddDefaulted_GetRef();
-					SourceVariable.AuthoritativeClass = Widget->GetClass();
+					SourceVariable.AuthoritativeClass = WidgetClass;
 					SourceVariable.Name = PropertyPathWidgetName;
 					SourceVariable.Guid = WidgetBP->WidgetVariableNameToGuidMap.FindRef(Widget->GetFName());
 					SourceVariable.DisplayName = Widget->IsGeneratedName() ? FText::FromString(Widget->GetName()) : Widget->GetLabelText();

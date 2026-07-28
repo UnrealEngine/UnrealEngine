@@ -70,6 +70,12 @@ enum class EPropertyPermissionListRules : uint8
 	UseExistingPermissionList
 };
 
+/**
+ * Returns the rule to apply for a struct that has no registered permission list entry, or an unset optional to fall
+ * back to the normal inheritance flattening. See FPropertyPermissionList::SetImplicitRuleDelegate.
+ */
+DECLARE_DELEGATE_RetVal_OneParam(TOptional<EPropertyPermissionListRules>, FGetImplicitPermissionListRule, const UStruct*);
+
 struct FPropertyPermissionListEntry
 {
 	FNamePermissionList PermissionList;
@@ -127,6 +133,19 @@ public:
 	UE_API void SetEnabled(bool bEnable, bool bAnnounce = true);
 	UE_API void SetEnabled(const FDelegateEnablePathFilter& bEnable, bool bAnnounce = true);
 
+	/**
+	 * Set a delegate consulted when a struct has NO entry in the raw permission list, allowing whole families of
+	 * structs (e.g. every class under a set of mount points) to receive a rule statelessly, instead of requiring an
+	 * AddPermissionList call per struct whose timing must then be coordinated with mutators. 
+	 *
+	 * The delegate must be pure and load-free: it can be invoked from any thread that queries the filter, and its
+	 * result is baked into the per-struct flattened cache. If the answer for already-queried structs can change
+	 * (e.g. a mount point appears or disappears), call ClearCache. Setting the delegate clears the cache itself.
+	 *
+	 * A project can set a single implicit rule delegate.
+	 */
+	UE_API void SetImplicitRuleDelegate(const FGetImplicitPermissionListRule& InGetImplicitRule);
+
 	/** Checks if the provided struct has any entries in the allow, deny and deny all lists and returns true in that case. */
 	UE_API bool HasFiltering(const UStruct* ObjectStruct) const;
 
@@ -177,6 +196,9 @@ private:
 
 	/** Delegate to return whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
 	FDelegateEnablePathFilter EnablePermissionList;
+
+	/** Optional delegate providing an implicit rule for structs with no raw permission list entry. Guarded by PermissionListRW. */
+	FGetImplicitPermissionListRule GetImplicitRuleDelegate;
 
 	/** Stores assigned PermissionLists from AddPermissionList(), which are later flattened and stored in CachedPropertyPermissionList. */
 	TMap<TSoftObjectPtr<const UStruct>, FPropertyPermissionListEntry> RawPropertyPermissionList;
