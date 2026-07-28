@@ -93,10 +93,8 @@ struct FRemoteObjectData
 {
 	/** Contains a unique id of the migration this data was created for. ServerId represents the sending side */
 	FRemoteObjectId MigrationId;
-	/** Tables containing lists of unique remote ids and FNames */
+	/** Tables containing lists of unique remote ids, FNames and pathnames */
 	FRemoteObjectTables Tables;
-	/** List of unique pathnames (stored as a list of indices of unique FNames) */
-	TArray<FPackedRemoteObjectPathName> PathNames;
 	/** List of packed remote object headers of the objects serialized in this ObjectData struct (in the same order they were serialized so it matches the order of object headers after deserialization) */
 	TArray<FPackedRemoteObjectHeader> SerializedObjectHeaders;
 	/** Serialized object headers and data (properties) */
@@ -185,11 +183,8 @@ struct FRemoteObjectData
 	*/
 	inline FString GetPathName(FRemoteObjectTables::FNameIndexType PathNameIndex) const
 	{
-		return PathNames[PathNameIndex].ToString(Tables);
+		return Tables.PathNameToString(PathNameIndex);
 	}
-
-	void GlobalizePathNames();
-	void LocalizePathNames();
 
 	// Support for iterating over serialized object ids:
 	// 
@@ -220,7 +215,7 @@ inline FName FSerializedRemoteObjectIterator::GetName() const
 }
 inline UClass* FSerializedRemoteObjectIterator::GetClass() const
 {
-	return Cast<UClass>(Data.PathNames[Data.SerializedObjectHeaders[Index].ClassIndex].Resolve(Data.Tables));
+	return Cast<UClass>(Data.Tables.ResolvePathName(Data.SerializedObjectHeaders[Index].ClassIndex));
 }
 
 namespace UE::RemoteObject::Serialization::Network

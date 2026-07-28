@@ -26,17 +26,6 @@ bool FRemoteObjectData::Compare(const FRemoteObjectData& InOtherData) const
 	{
 		return false;
 	}
-	if (PathNames.Num() != InOtherData.PathNames.Num())
-	{
-		return false;
-	}
-	for (int32 Index = 0; Index < PathNames.Num(); ++Index)
-	{
-		if (!PathNames[Index].Compare(InOtherData.PathNames[Index]))
-		{
-			return false;
-		}
-	}
 	if (SerializedObjectHeaders.Num() != InOtherData.SerializedObjectHeaders.Num())
 	{
 		return false;
@@ -113,7 +102,7 @@ namespace UE::RemoteObject::Transfer::Private
 	}
 }
 
-void FRemoteObjectData::GlobalizePathNames()
+void FRemoteObjectTables::GlobalizePathNames()
 {
 	using namespace UE::RemoteObject::Transfer::Private;
 
@@ -121,15 +110,15 @@ void FRemoteObjectData::GlobalizePathNames()
 
 	for (const FPackedRemoteObjectPathName& PathName : PathNames)
 	{
-		FRemoteObjectTables::FNameIndexType PackageNameIndex = PathName.GetPackageNameIndex();
-		if (PackageNameIndex != FRemoteObjectTables::InvalidIndex)
+		FNameIndexType PackageNameIndex = PathName.GetPackageNameIndex();
+		if (PackageNameIndex != InvalidIndex)
 		{
-			Tables.SetName(PackageNameIndex, GlobalizePackageRoot(Tables.GetName(PackageNameIndex), ProjectMountPoint));
+			SetName(PackageNameIndex, GlobalizePackageRoot(GetName(PackageNameIndex), ProjectMountPoint));
 		}
 	}
 }
 
-void FRemoteObjectData::LocalizePathNames()
+void FRemoteObjectTables::LocalizePathNames()
 {
 	using namespace UE::RemoteObject::Transfer::Private;
 
@@ -137,10 +126,10 @@ void FRemoteObjectData::LocalizePathNames()
 
 	for (const FPackedRemoteObjectPathName& PathName : PathNames)
 	{
-		FRemoteObjectTables::FNameIndexType PackageNameIndex = PathName.GetPackageNameIndex();
-		if (PackageNameIndex != FRemoteObjectTables::InvalidIndex)
+		FNameIndexType PackageNameIndex = PathName.GetPackageNameIndex();
+		if (PackageNameIndex != InvalidIndex)
 		{
-			Tables.SetName(PackageNameIndex, LocalizePackageRoot(Tables.GetName(PackageNameIndex), ProjectMountPoint));
+			SetName(PackageNameIndex, LocalizePackageRoot(GetName(PackageNameIndex), ProjectMountPoint));
 		}
 	}
 }
@@ -1051,7 +1040,7 @@ public:
 			*MigrationContext.OwnerServerId.ToString(),
 			(MigrationContext.GetObjectMigrationRecvType(MigrationContext.ObjectId) == EObjectMigrationRecvType::AssignedOwnership) ? TEXT("yes") : TEXT("no"));
 
-		ObjectData.LocalizePathNames();
+		ObjectData.Tables.LocalizePathNames();
 
 #if UE_AUTORTFM
 		if (FRemoteObjectId::RemoteObjectSupportCompiledIn && GTransactionalMigration)

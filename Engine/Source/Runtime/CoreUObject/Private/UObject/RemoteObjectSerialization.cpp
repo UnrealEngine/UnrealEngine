@@ -153,7 +153,6 @@ void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 	FRemoteObjectId MigrationId = InObjectData.MigrationId;
 	Ar << MigrationId;
 	Ar << const_cast<FRemoteObjectTables&>(InObjectData.Tables);
-	Ar << const_cast<TArray<FPackedRemoteObjectPathName>&>(InObjectData.PathNames);
 	Ar << const_cast<TArray<FPackedRemoteObjectHeader>&>(InObjectData.SerializedObjectHeaders);
 }
 
@@ -161,7 +160,6 @@ void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 {
 	Ar << OutObjectData.MigrationId;
 	Ar << OutObjectData.Tables;
-	Ar << OutObjectData.PathNames;
 	Ar << OutObjectData.SerializedObjectHeaders;
 }
 
@@ -355,10 +353,10 @@ protected:
 		const int64 TotalSize = NameTableSize + ObjectData.GetNumBytes();
 
 		UE_LOGF(LogRemoteSerialization, Log, "%ls Object Data stats for %ls %ls (Object Data total: %d, total: %lld):", *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
-		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, (int32)ObjectData.Tables.GetNumNames(), (int32)ObjectData.Tables.GetNumIds(), ObjectData.PathNames.Num());
+		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, (int32)ObjectData.Tables.GetNumNames(), (int32)ObjectData.Tables.GetNumIds(), (int32)ObjectData.Tables.GetNumPathNames());
 
 		TArray<FString> SortedPathNames;
-		for (const FPackedRemoteObjectPathName& PathName : ObjectData.PathNames)
+		for (const FPackedRemoteObjectPathName& PathName : ObjectData.Tables.GetPathNames())
 		{
 			SortedPathNames.Add(PathName.ToString(ObjectData.Tables));
 		}
@@ -527,7 +525,9 @@ protected:
 	TMap<FName, FNameIndexType> NameMap;
 	/** Temporary map for quick access to the index of an already stored FRemoteObjectId */
 	TMap<FRemoteObjectId, FNameIndexType> RemoteIdMap;
-	/** Reference to FRemoteObjectData's tables where the unique FNames and FRemoteObjectIds are stored */
+	/** Temporary map for quick access to the index of an already stored pathname */
+	TMap<UObject*, FNameIndexType> PathNameMap;
+	/** Reference to FRemoteObjectData's tables where the unique FNames, FRemoteObjectIds and pathnames are stored */
 	FRemoteObjectTables& Tables;
 
 public:
@@ -537,11 +537,20 @@ public:
 	{
 	}
 
-	void Reserve(int32 NumNames, int32 NumRemoteIds)
+	void Reserve(int32 NumObjects)
 	{
+		constexpr int32 AvgNamesPerObject = 8;
+		constexpr int32 AvgIdsPerObject = 2;
+		constexpr int32 AvgPathNamesPerObject = 3;
+
+		const int32 NumNames = AvgNamesPerObject * NumObjects;
+		const int32 NumRemoteIds = AvgIdsPerObject * NumObjects;
+		const int32 NumPathNames = AvgPathNamesPerObject * NumObjects;
+
 		NameMap.Reserve(NumNames);
-		Tables.Reserve(NumNames, NumRemoteIds);
 		RemoteIdMap.Reserve(NumRemoteIds);
+		PathNameMap.Reserve(NumPathNames);
+		Tables.Reserve(NumNames, NumRemoteIds, NumPathNames);
 	}
 
 	FNameIndexType AddNameToNameMap(const FName& Name)
@@ -573,6 +582,26 @@ public:
 		}
 		return FRemoteObjectTables::InvalidIndex;
 	}
+
+	FNameIndexType AddPathNameToNameMap(UObject* Object)
+	{
+		FNameIndexType& PathNameIndex = PathNameMap.FindOrAdd(Object, FRemoteObjectTables::InvalidIndex);
+		if (PathNameIndex == FRemoteObjectTables::InvalidIndex)
+		{
+			FPackedRemoteObjectPathName NewPathName;
+
+			// Store individual indices of FNames of every object in this object's outer chain
+			for (UObject* OuterChain = Object; OuterChain; OuterChain = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterChain))
+			{
+				NewPathName.RemoteIds.Add(AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
+				NewPathName.Names.Add(AddNameToNameMap(OuterChain->GetFName()));
+			}
+
+			PathNameIndex = Tables.AddPathName(MoveTemp(NewPathName));
+			checkf(PathNameIndex != FRemoteObjectTables::InvalidIndex, TEXT("Invalid pathname (%s) index or out of allowed range"), *GetPathNameSafe(Object));
+		}
+		return PathNameIndex;
+	}
 };
 
 class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter>
@@ -582,7 +611,6 @@ protected:
 	TArray<UObject*> ObjectsToSerialize;
 	TSet<UObject*> SerializedObjects;
 	FRemoteObjectTableGenerator TableGenerator;
-	TMap<UObject*, FNameIndexType> PathNameMap;
 	TSet<UObject*>* ReferencedObjectsSet = nullptr;
 	ERemoteObjectSerializationFlags RemoteSerializationFlags = ERemoteObjectSerializationFlags::None;
 public:
@@ -616,7 +644,7 @@ public:
 			PackedHeader.NameIndex = Header.Name;
 			PackedHeader.IdIndex = Header.RemoteId;
 			PackedHeader.OuterIdIndex = TableGenerator.AddRemoteIdToIdMap(Header.Outer.GetRemoteId());
-			PackedHeader.ClassIndex = AddPathNameToNameMap(Header.Class);
+			PackedHeader.ClassIndex = TableGenerator.AddPathNameToNameMap(Header.Class);
 		}
 	}
 protected:
@@ -633,7 +661,7 @@ protected:
 		{
 			checkf(ObjPtr.GetResidence() == EResidence::Local, TEXT("%s %s %s"), EnumToString(ObjPtr.GetResidence()), *RemoteId.GetServerId().ToString(), *RemoteId.ToString(ERemoteIdToStringVerbosity::PathName));
 
-			FNameIndexType PathNameIndex = AddPathNameToNameMap(ObjPtr.Get());
+			FNameIndexType PathNameIndex = TableGenerator.AddPathNameToNameMap(ObjPtr.Get());
 			*this << PathNameIndex;
 		}
 	}
@@ -691,8 +719,6 @@ public:
 		, TableGenerator(OutObjectData.Tables)
 		, RemoteSerializationFlags(Flags)
 	{
-		static_assert(sizeof(FNameIndexType) == sizeof(FRemoteObjectTables::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
-
 		SetRootObject(InRootObject);
 		ObjectsToSerialize.Add(InRootObject);
 
@@ -702,25 +728,6 @@ public:
 	virtual UObject* GetArchetypeFromLoader(const UObject* Obj) override
 	{
 		return FindArchetype(Obj);
-	}
-
-	FNameIndexType AddPathNameToNameMap(UObject* Object)
-	{
-		FNameIndexType& PathNameIndex = PathNameMap.FindOrAdd(Object, TNumericLimits<FNameIndexType>::Max());
-		if (PathNameIndex == TNumericLimits<FNameIndexType>::Max())
-		{
-			PathNameIndex = IntCastChecked<FNameIndexType>(ObjectData.PathNames.AddDefaulted());
-
-			FPackedRemoteObjectPathName& NewPathName = ObjectData.PathNames[PathNameIndex];
-
-			// Store individual indices of FNames of every object in this object's outer chain
-			for (UObject* OuterChain = Object; OuterChain; OuterChain = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(OuterChain))
-			{
-				NewPathName.RemoteIds.Add(TableGenerator.AddRemoteIdToIdMap(FRemoteObjectId(OuterChain)));
-				NewPathName.Names.Add(TableGenerator.AddNameToNameMap(OuterChain->GetFName()));
-			}
-		}
-		return PathNameIndex;
 	}
 
 	virtual FArchive& operator<<(UObject*& Obj) override
@@ -772,11 +779,11 @@ public:
 	// Pre-size the lookup tables and serialization buffer once the object count is known
 	void Reserve(int32 NumObjects)
 	{
-		TableGenerator.Reserve(NumObjects * 8, NumObjects * 2);
-		PathNameMap.Reserve(NumObjects);
-		ObjectData.PathNames.Reserve(NumObjects);
+		constexpr int32 AvgBytesPerObject = 256;
+
+		TableGenerator.Reserve(NumObjects);
 		ObjectData.SerializedObjectHeaders.Reserve(NumObjects);
-		SerializedBytes.Reserve(NumObjects * 256);
+		SerializedBytes.Reserve(AvgBytesPerObject * NumObjects);
 	}
 
 	virtual void SerializeRemoteObject(UObject* Object, const FRemoteObjectHeader& Header)
@@ -844,8 +851,8 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 	{
 		using namespace UE::RemoteObject::Handle;
 
-		OutResolvedObjects.Reset(InObjectData.PathNames.Num());
-		for (const FPackedRemoteObjectPathName& PathName : InObjectData.PathNames)
+		OutResolvedObjects.Reset(InObjectData.Tables.GetNumPathNames());
+		for (const FPackedRemoteObjectPathName& PathName : InObjectData.Tables.GetPathNames())
 		{
 			FString PackageName(PathName.GetPackageName(InObjectData.Tables).ToString());
 			FStringView RelativePath;
@@ -1361,7 +1368,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		Ar.Reserve(Ar.GetObjectsToSerialize().Num());
 
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
-		ObjectData.GlobalizePathNames();
+		ObjectData.Tables.GlobalizePathNames();
 	}
 	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *RequestedObjectId.ToString());
 

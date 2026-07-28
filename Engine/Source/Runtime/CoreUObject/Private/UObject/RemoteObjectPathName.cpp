@@ -21,12 +21,12 @@ namespace UE::RemoteObject::Private
 {
 
 template <typename PathType>
-FORCENOINLINE FString RemotePathNameToString(const PathType& InPathName, const FRemoteObjectTables& InTables, int32 InMinPathNameIndex = 0)
+FORCENOINLINE FString RemotePathNameToString(const PathType& InPathName, const FRemoteObjectNameTables& InTables, int32 InMinPathNameIndex = 0)
 {
 	TStringBuilder<256> Result;
 	for (int32 PathSegment = InPathName.Num() - 1; PathSegment >= InMinPathNameIndex; --PathSegment)
 	{
-		InPathName.GetSegmentName(IntCastChecked<FRemoteObjectTables::FNameIndexType>(PathSegment), InTables).AppendString(Result);
+		InPathName.GetSegmentName(IntCastChecked<FRemoteObjectNameTables::FNameIndexType>(PathSegment), InTables).AppendString(Result);
 		if (PathSegment > InMinPathNameIndex)
 		{
 			if (PathSegment != (InPathName.Num() - 2))
@@ -45,7 +45,7 @@ FORCENOINLINE FString RemotePathNameToString(const PathType& InPathName, const F
 }
 
 template <typename PathType>
-FORCENOINLINE UObject* LoadRemotePathName(const PathType& InPathName, const FRemoteObjectTables& InTables, int32 InNameIndex)
+FORCENOINLINE UObject* LoadRemotePathName(const PathType& InPathName, const FRemoteObjectNameTables& InTables, int32 InNameIndex)
 {
 	FString LoadPathName = RemotePathNameToString<PathType>(InPathName, InTables, InNameIndex);
 	const int32 PackageNameIndex = InPathName.Num() - 1;
@@ -79,17 +79,17 @@ FORCENOINLINE UObject* LoadRemotePathName(const PathType& InPathName, const FRem
 }
 
 template <typename PathType>
-FORCENOINLINE UObject* ResolveRemotePathName(const PathType& InPathName, const FRemoteObjectTables& InTables)
+FORCENOINLINE UObject* ResolveRemotePathName(const PathType& InPathName, const FRemoteObjectNameTables& InTables)
 {
 	// Resolve a remote object path name starting with the outermost object and working towards the innermost one
 	UObject* Outer = nullptr;
 	UObject* Object = nullptr;
 	for (int32 PathNameIndex = InPathName.Num() - 1; PathNameIndex >= 0; --PathNameIndex)
 	{
-		Object = StaticFindObjectFast(UObject::StaticClass(), Outer, InPathName.GetSegmentName(IntCastChecked<FRemoteObjectTables::FNameIndexType>(PathNameIndex), InTables));
+		Object = StaticFindObjectFast(UObject::StaticClass(), Outer, InPathName.GetSegmentName(IntCastChecked<FRemoteObjectNameTables::FNameIndexType>(PathNameIndex), InTables));
 		if (!Object)
 		{
-			FRemoteObjectId RemoteId = InPathName.GetSegmentId(IntCastChecked<FRemoteObjectTables::FNameIndexType>(PathNameIndex), InTables);
+			FRemoteObjectId RemoteId = InPathName.GetSegmentId(IntCastChecked<FRemoteObjectNameTables::FNameIndexType>(PathNameIndex), InTables);
 			if (RemoteId.IsAsset())
 			{
 				Object = LoadRemotePathName(InPathName, InTables, PathNameIndex);
@@ -106,7 +106,7 @@ FORCENOINLINE UObject* ResolveRemotePathName(const PathType& InPathName, const F
 
 } // namespace UE::RemoteObject::Private
 
-void FRemoteObjectTables::Serialize(FArchive& Ar)
+void FRemoteObjectNameTables::SerializeNames(FArchive& Ar)
 {
 	FNameIndexType NumNames = IntCastChecked<FNameIndexType>(Names.Num());
 	Ar << NumNames;
@@ -143,7 +143,33 @@ void FRemoteObjectTables::Serialize(FArchive& Ar)
 	}
 }
 
-UObject* FPackedRemoteObjectPathName::Resolve(const FRemoteObjectTables& InTables) const
+bool FRemoteObjectTables::Compare(const FRemoteObjectTables& InOtherTables) const
+{
+	if (!FRemoteObjectNameTables::Compare(InOtherTables))
+	{
+		return false;
+	}
+	if (PathNames.Num() != InOtherTables.PathNames.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < PathNames.Num(); ++Index)
+	{
+		if (!PathNames[Index].Compare(InOtherTables.PathNames[Index]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void FRemoteObjectTables::Serialize(FArchive& Ar)
+{
+	SerializeNames(Ar);
+	Ar << PathNames;
+}
+
+UObject* FPackedRemoteObjectPathName::Resolve(const FRemoteObjectNameTables& InTables) const
 {
 	using namespace UE::RemoteObject::Private;
 	return ResolveRemotePathName(*this, InTables);
@@ -155,7 +181,7 @@ void FPackedRemoteObjectPathName::Serialize(FArchive& Ar)
 	Ar << RemoteIds;
 }
 
-FString FPackedRemoteObjectPathName::ToString(const FRemoteObjectTables& InTables, int32 InMinPathSegmentIndex /*= 0*/) const
+FString FPackedRemoteObjectPathName::ToString(const FRemoteObjectNameTables& InTables, int32 InMinPathSegmentIndex /*= 0*/) const
 {
 	using namespace UE::RemoteObject::Private;
 	checkf(InMinPathSegmentIndex >= 0, TEXT("Minimum path segment index must be > 0 (got %d)"), InMinPathSegmentIndex);

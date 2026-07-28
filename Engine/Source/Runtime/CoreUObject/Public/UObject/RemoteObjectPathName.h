@@ -3,12 +3,13 @@
 #pragma once
 
 #include "RemoteObjectTypes.h"
+#include "Containers/ArrayView.h"
 #include "Math/NumericLimits.h"
 
 /**
 * Structure that holds unique Names and RemoteIds associated with remote object data or pathnames (noexport type)
 */
-struct FRemoteObjectTables
+struct FRemoteObjectNameTables
 {
 private:
 	TArray<FName> Names;
@@ -23,7 +24,7 @@ public:
 	/**
      * Compare function instead of operator== so that it's not used accidentally for performance reasons
 	 */
-	bool Compare(const FRemoteObjectTables& InOtherTables) const
+	bool Compare(const FRemoteObjectNameTables& InOtherTables) const
 	{
 		return Names == InOtherTables.Names && RemoteIds == InOtherTables.RemoteIds;
 	}
@@ -102,28 +103,21 @@ public:
 		return IntCastChecked<FNameIndexType>(RemoteIds.Add(InRemoteId));
 	}
 
-	COREUOBJECT_API void Serialize(FArchive& Ar);
+	COREUOBJECT_API void SerializeNames(FArchive& Ar);
 };
-
-inline FArchive& operator<<(FArchive& Ar, FRemoteObjectTables& Tables)
-{
-	Tables.Serialize(Ar);
-	return Ar;
-}
-
 
 /**
 * Structure that represents remote object pathname (noexport type)
-* Stores pathnames as an array of indices (into a sidecar FRemoteObjectTables object) of FNames and associated FRemoteObjectIds
+* Stores pathnames as an array of indices (into a sidecar FRemoteObjectNameTables object) of FNames and associated FRemoteObjectIds
 * Names and Ids are stored from the innermost object first to the outermost object last
 */
 struct FPackedRemoteObjectPathName
 {
-	using FNameIndexType = FRemoteObjectTables::FNameIndexType;
+	using FNameIndexType = FRemoteObjectNameTables::FNameIndexType;
 	TArray<FNameIndexType> RemoteIds;
 	TArray<FNameIndexType> Names;
 
-	UE_REWRITE FRemoteObjectTables::FNameIndexType Num() const
+	UE_REWRITE FNameIndexType Num() const
 	{
 		check(Names.Num() == RemoteIds.Num());
 		return IntCastChecked<FNameIndexType>(Names.Num());
@@ -137,12 +131,12 @@ struct FPackedRemoteObjectPathName
 		return RemoteIds == InOtherPathName.RemoteIds && Names == InOtherPathName.Names;
 	}
 
-	UE_REWRITE FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
+	UE_REWRITE FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectNameTables& InTables) const
 	{
 		return InTables.GetName(Names[InSegmentIndex]);
 	}
 
-	UE_REWRITE FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const
+	UE_REWRITE FRemoteObjectId GetSegmentId(int32 InSegmentIndex, const FRemoteObjectNameTables& InTables) const
 	{
 		return InTables.GetRemoteObjectId(RemoteIds[InSegmentIndex]);
 	}
@@ -153,10 +147,10 @@ struct FPackedRemoteObjectPathName
 		{
 			return Names.Last();
 		}
-		return FRemoteObjectTables::InvalidIndex;
+		return FRemoteObjectNameTables::InvalidIndex;
 	}
 
-	UE_REWRITE FName GetPackageName(const FRemoteObjectTables& InTables) const
+	UE_REWRITE FName GetPackageName(const FRemoteObjectNameTables& InTables) const
 	{
 		if (Names.Num())
 		{
@@ -172,8 +166,8 @@ struct FPackedRemoteObjectPathName
 		Names.Reset();
 	}
 
-	COREUOBJECT_API UObject* Resolve(const FRemoteObjectTables& InTables) const;
-	COREUOBJECT_API FString ToString(const FRemoteObjectTables& InTables, int32 InMinPathSegmentIndex = 0) const;
+	COREUOBJECT_API UObject* Resolve(const FRemoteObjectNameTables& InTables) const;
+	COREUOBJECT_API FString ToString(const FRemoteObjectNameTables& InTables, int32 InMinPathSegmentIndex = 0) const;
 	COREUOBJECT_API void Serialize(FArchive& Ar);
 };
 
@@ -184,11 +178,92 @@ inline FArchive& operator<<(FArchive& Ar, FPackedRemoteObjectPathName& PathName)
 }
 
 /**
+* Structure that holds the unique Names, RemoteIds and pathnames associated with remote object data (noexport type)
+* Pathnames are stored alongside the tables they index into so that an index is never separated from the tables that give it meaning
+*/
+struct FRemoteObjectTables : public FRemoteObjectNameTables
+{
+private:
+	/** List of unique pathnames, each stored as a list of indices into this struct's FName and FRemoteObjectId tables */
+	TArray<FPackedRemoteObjectPathName> PathNames;
+
+public:
+
+	/**
+     * Compare function instead of operator== so that it's not used accidentally for performance reasons
+	 */
+	COREUOBJECT_API bool Compare(const FRemoteObjectTables& InOtherTables) const;
+
+	UE_REWRITE FNameIndexType GetNumPathNames() const
+	{
+		return IntCastChecked<FNameIndexType>(PathNames.Num());
+	}
+
+	UE_REWRITE TConstArrayView<FPackedRemoteObjectPathName> GetPathNames() const
+	{
+		return PathNames;
+	}
+
+	/**
+	* Returns an FString representing a unique pathname based on its index in the pathname table
+	*/
+	UE_REWRITE FString PathNameToString(FNameIndexType PathNameIndex) const
+	{
+		return PathNames[PathNameIndex].ToString(*this);
+	}
+
+	/**
+	* Attempts to find (or load, in case of assets) the object a unique pathname points at
+	*/
+	UE_REWRITE UObject* ResolvePathName(FNameIndexType PathNameIndex) const
+	{
+		return PathNames[PathNameIndex].Resolve(*this);
+	}
+
+	FNameIndexType AddPathName(FPackedRemoteObjectPathName&& InPathName)
+	{
+		return IntCastChecked<FNameIndexType>(PathNames.Add(MoveTemp(InPathName)));
+	}
+
+	/** Deliberately hides FRemoteObjectNameTables::Empty: pathnames are indices into the name tables so they can't outlive them */
+	void Empty()
+	{
+		FRemoteObjectNameTables::Empty();
+		PathNames.Empty();
+	}
+
+	/** Deliberately hides FRemoteObjectNameTables::Reserve so that all three tables are sized together */
+	void Reserve(int32 NameCapacity, int32 RemoteIdCapacity, int32 PathNameCapacity)
+	{
+		FRemoteObjectNameTables::Reserve(NameCapacity, RemoteIdCapacity);
+		PathNames.Reserve(PathNameCapacity);
+	}
+
+	/**
+	* Rewrites the package root of each pathname so that it identifies the sending server's project. @see LocalizePathNames
+	*/
+	COREUOBJECT_API void GlobalizePathNames();
+
+	/**
+	* Restores the local package root of each pathname on the receiving server. @see GlobalizePathNames
+	*/
+	COREUOBJECT_API void LocalizePathNames();
+
+	COREUOBJECT_API void Serialize(FArchive& Ar);
+};
+
+inline FArchive& operator<<(FArchive& Ar, FRemoteObjectTables& Tables)
+{
+	Tables.Serialize(Ar);
+	return Ar;
+}
+
+/**
 * Structure that represents remote object pathname (noexport type)
 * Stores pathnames as an array of FNames and associated FRemoteObjectIds
 * Names and Ids are stored from the innermost object first to the outermost object last
 */
-struct FRemoteObjectPathName : public FRemoteObjectTables
+struct FRemoteObjectPathName : public FRemoteObjectNameTables
 {
 	FRemoteObjectPathName() = default;
 	FRemoteObjectPathName(FRemoteObjectPathName&&) = default;
@@ -199,12 +274,12 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 	FRemoteObjectPathName(const FRemoteObjectPathName&) = default;
 	FRemoteObjectPathName& operator=(const FRemoteObjectPathName&) = default;
 
-	UE_REWRITE FName GetSegmentName(FRemoteObjectTables::FNameIndexType InSegmentIndex, const FRemoteObjectTables&) const
+	UE_REWRITE FName GetSegmentName(FNameIndexType InSegmentIndex, const FRemoteObjectNameTables&) const
 	{
 		return GetName(InSegmentIndex);
 	}
 
-	UE_REWRITE FRemoteObjectId GetSegmentId(FRemoteObjectTables::FNameIndexType InSegmentIndex, const FRemoteObjectTables&) const
+	UE_REWRITE FRemoteObjectId GetSegmentId(FNameIndexType InSegmentIndex, const FRemoteObjectNameTables&) const
 	{
 		return GetRemoteObjectId(InSegmentIndex);
 	}
@@ -218,7 +293,7 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 		return FName();
 	}
 
-	UE_REWRITE FRemoteObjectTables::FNameIndexType Num() const
+	UE_REWRITE FNameIndexType Num() const
 	{
 		check(GetNumNames() == GetNumIds());
 		return GetNumNames();
@@ -227,3 +302,9 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 	COREUOBJECT_API UObject* Resolve() const;
 	COREUOBJECT_API FString ToString(int32 InMinPathSegmentIndex = 0) const;
 };
+
+inline FArchive& operator<<(FArchive& Ar, FRemoteObjectPathName& PathName)
+{
+	PathName.SerializeNames(Ar);
+	return Ar;
+}

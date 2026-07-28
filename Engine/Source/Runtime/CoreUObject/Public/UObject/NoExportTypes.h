@@ -2843,7 +2843,7 @@ struct FRemoteObjectBytes
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectPathName.h
  */
 USTRUCT(noexport)
-struct FRemoteObjectTables
+struct FRemoteObjectNameTables
 {
 	UPROPERTY()
 	TArray<FName> Names;
@@ -2852,11 +2852,21 @@ struct FRemoteObjectTables
 	TArray<FRemoteObjectId> RemoteIds;
 };
 
-/** 
+/**
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectPathName.h
  */
 USTRUCT(noexport)
-struct FRemoteObjectPathName : public FRemoteObjectTables
+struct FRemoteObjectTables : public FRemoteObjectNameTables
+{
+	UPROPERTY()
+	TArray<FPackedRemoteObjectPathName> PathNames;
+};
+
+/**
+ * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectPathName.h
+ */
+USTRUCT(noexport)
+struct FRemoteObjectPathName : public FRemoteObjectNameTables
 {
 	GENERATED_BODY()
 };
@@ -2895,9 +2905,6 @@ struct FRemoteObjectData
 
 	UPROPERTY()
 	FRemoteObjectTables Tables;
-
-	UPROPERTY()
-	TArray<FPackedRemoteObjectPathName> PathNames;
 
 	UPROPERTY()
 	TArray<FPackedRemoteObjectHeader> SerializedObjectHeaders;
