@@ -4,15 +4,17 @@
 
 #include "CoreTypes.h"
 
+class FArchive;
+
 #if WITH_EDITOR
 // RAII helper for writing Property Metadata
 struct FPropertyMetadataWriter
 {
-	CORE_API FPropertyMetadataWriter(const ANSICHAR* InMessage, class FArchive& InAr);
+	CORE_API FPropertyMetadataWriter(const ANSICHAR* InMessage, FArchive& InAr);
 	CORE_API ~FPropertyMetadataWriter();
 
 	const ANSICHAR* Message;
-	class FArchive& Ar;
+	FArchive& Ar;
 	bool bWritingMetadata = false;
 
 	static const ANSICHAR* PropertyBeginPrefix;
@@ -42,5 +44,5 @@ struct FPropertyMetadataWriter
 
 namespace FPropertyMetadata
 {
-	CORE_API bool ShouldWriteMetadata(class FArchive& Ar);
+	CORE_API bool ShouldWriteMetadata(FArchive& Ar);
 }
