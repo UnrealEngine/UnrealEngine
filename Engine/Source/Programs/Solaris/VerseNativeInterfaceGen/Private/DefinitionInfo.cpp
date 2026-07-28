@@ -238,38 +238,8 @@ void FDefinitionInfoCache::FinalizeInfo(FDefinitionInfo& Info, bool bIsInterface
 	using namespace uLang;
 
 	Info.CppNameUpper = ToUpper(Info.CppName);
-
-	// For things that aren't interfaces, the names and the interface names (IName) match. In general, for these types the
-	// interface names shouldn't ever need to be used.
-	CUTF8String CppIName = Info.CppName;
-	if (!bIsInterface)
-	{
-		Info.ImportIName = Info.ImportName;
-	}
-
-	// For interface types, we have to "guess" what the interface name is based on the type
-	else
-	{
-		if (Info.ImportType != EImportType::Verse)
-		{
-			Info.ImportIName = CUTF8String("I%s__Proxy", Info.ImportName.AsCString());
-		}
-		else if (Info.CppName.ToStringView().StartsWith("U"))
-		{
-			Info.ImportIName = CUTF8String("I%s__Proxy", Info.ImportName.AsCString() + 1);
-			CppIName = Info.ImportIName;
-		}
-		else
-		{
-			Info.ImportIName = CUTF8String("I%s__Proxy", Info.ImportName.AsCString());
-			CppIName = Info.ImportIName;
-		}
-	}
-
 	Info.QualifiedCppName = CUTF8String("%s::%s", Info.CppNamespace.AsCString(), Info.CppName.AsCString());
-	Info.QualifiedCppIName = CUTF8String("%s::%s", Info.CppNamespace.AsCString(), CppIName.AsCString());
 	Info.QualifiedImportName = CUTF8String("%s::%s", Info.ImportNamespace.AsCString(), Info.ImportName.AsCString());
-	Info.QualifiedImportIName = CUTF8String("%s::%s", Info.ImportNamespace.AsCString(), Info.ImportIName.AsCString());
 }
 
 const FDefinitionInfo& FDefinitionInfoCache::GetInfo(const uLang::CClass& Type)

@@ -938,7 +938,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtObjectCppForm.TInterfaceInstance:
-					builder.Append(CppForm.GetCppTypeText()).Append('<').Append(ReferencedClass.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass).Append('>');
+					builder.Append(CppForm.GetCppTypeText()).Append('<').Append(ReferencedClass.Namespace.FullSourceName).Append(ReferencedClass.SourceName).Append('>');
 					break;
 
 				default:
@@ -1107,7 +1107,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TInterfaceInstanceProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.NativeInterfaceProxy, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.Interface, (referencedClass, typeStartPos) =>
 			{
 				return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.TInterfaceInstance, referencedClass);
 			});

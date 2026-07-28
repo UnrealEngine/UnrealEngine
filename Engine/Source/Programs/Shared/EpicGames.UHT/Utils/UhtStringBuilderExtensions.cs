@@ -332,29 +332,6 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Append the given name of the class but always encode interfaces as the native interface proxy name (i.e. "I...")
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="classObj">Class to append name</param>
-		/// <returns>Destination builder</returns>
-		/// <exception cref="NotImplementedException">Class has an unexpected class type</exception>
-		public static StringBuilder AppendClassSourceNameOrInterfaceProxyName(this StringBuilder builder, UhtClass classObj)
-		{
-			switch (classObj.ClassType)
-			{
-				case UhtClassType.Class:
-				case UhtClassType.VModule:
-					return builder.Append(classObj.SourceName);
-				case UhtClassType.NativeInterface:
-					return builder.Append(classObj.SourceName).Append(UhtNames.VerseProxySuffix);
-				case UhtClassType.Interface:
-					return builder.Append(classObj.NativeInterfaceClass.SourceName).Append(UhtNames.VerseProxySuffix);
-				default:
-					throw new NotImplementedException();
-			}
-		}
-
-		/// <summary>
 		/// Given a verse name, encode it so it can be represented as an FName
 		/// </summary>
 		/// <param name="builder">Destination builder</param>

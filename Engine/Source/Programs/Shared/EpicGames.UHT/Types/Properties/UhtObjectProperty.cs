@@ -132,7 +132,7 @@ namespace EpicGames.UHT.Types
 					}
 					else if (CppForm == UhtObjectCppForm.TInterfaceInstance)
 					{
-						builder.Append(Class.Namespace.FullSourceName).AppendClassSourceNameOrInterfaceProxyName(ReferencedClass);
+						builder.Append(Class.Namespace.FullSourceName).Append(ReferencedClass.SourceName);
 					}
 					else
 					{

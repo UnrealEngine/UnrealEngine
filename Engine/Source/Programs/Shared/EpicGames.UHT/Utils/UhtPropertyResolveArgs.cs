@@ -48,9 +48,9 @@ namespace EpicGames.UHT.Utils
 		PreserveNativeInterface,
 
 		/// <summary>
-		/// The specified type must be an interface proxy
+		/// Accept only an interface
 		/// </summary>
-		NativeInterfaceProxy,
+		Interface,
 	}
 
 	/// <summary>
@@ -243,27 +243,29 @@ namespace EpicGames.UHT.Utils
 				PropertySettings.MetaData.Add(UhtNames.NativeConstTemplateArg, "");
 			}
 
-			string scratchString;
-			if (mode == UhtTemplateObjectMode.NativeInterfaceProxy)
+			switch (mode)
 			{
-				UhtToken token = identifier.Tokens[^1];
-				if (!token.Value.Span.StartsWith("I", StringComparison.Ordinal) || !token.Value.Span.EndsWith(UhtNames.VerseProxySuffix, StringComparison.Ordinal))
-				{
-					TokenReader.LogError(token.InputLine, $"Expected a Verse interface proxy.  Must begin with 'I' and end with '{UhtNames.VerseProxySuffix}'");
-					return null;
-				}
-				scratchString = $"U{token.Value.Span[1..(token.Value.Length - UhtNames.VerseProxySuffix.Length)]}";
-				token.Value = scratchString;
-				identifier.SetToken(identifier.Tokens.Count - 1, token);
-			}
+				case UhtTemplateObjectMode.Class:
+				case UhtTemplateObjectMode.ClassNoConst:
+					return (PropertySettings.Outer.FindSourceType(UhtFindOptions.Class, identifier, TokenReader) as UhtClass)?.SelfOrInterface;
 
-			UhtClass? returnClass = PropertySettings.Outer.FindSourceType(UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
-			if (returnClass != null && (mode == UhtTemplateObjectMode.Class || mode == UhtTemplateObjectMode.ClassNoConst))
-			{
-				// Native interfaces will always return the interface and not the native interface
-				returnClass = returnClass.SelfOrInterface;
+				case UhtTemplateObjectMode.PreserveNativeInterface:
+					return PropertySettings.Outer.FindSourceType(UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
+
+				case UhtTemplateObjectMode.Interface:
+					{
+						UhtClass? returnClass = PropertySettings.Outer.FindSourceType(UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
+						if (returnClass != null && returnClass.ClassType != UhtClassType.Interface)
+						{
+							TokenReader.LogError($"\"{returnClass.SourceName}\" is not the name of an interface.  Only interface names are allowed.");
+							returnClass = null;
+						}
+						return returnClass;
+					}
+
+				default:
+					throw new UhtIceException("Unexpected value for UhtTemplateObjectMode");
 			}
-			return returnClass;
 		}
 
 		/// <summary>

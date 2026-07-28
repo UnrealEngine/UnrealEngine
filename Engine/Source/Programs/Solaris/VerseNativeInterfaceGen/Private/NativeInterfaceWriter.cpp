@@ -1204,8 +1204,8 @@ void FNativeInterfaceWriter::WriteSuperInterfaceCoercions(const FDefinitionInfo&
 
 	InteropBlock.WriteFormattedLine(
 		"template<> struct TIsSubinterfaceOf<%s,%s> { enum { Value = true }; };",
-		SuperInfo.QualifiedCppIName.AsCString(),
-		Info.QualifiedCppIName.AsCString());
+		SuperInfo.QualifiedCppName.AsCString(),
+		Info.QualifiedCppName.AsCString());
 
 	for (const uLang::CClass* SuperSuperInterface : SuperInterface->_SuperInterfaces)
 	{
@@ -1292,7 +1292,7 @@ void FNativeInterfaceWriter::WriteInterfaceForward(const uLang::CClass* Interfac
 		if (Info.ImportName.IsFilled())
 		{
 			BeginForwardDeclaration(Info, HWriter);
-			HWriter << "class " << Info.ImportIName << ';';
+			HWriter << "class " << Info.ImportName << ';';
 			EndForwardDeclaration(Info, HWriter);
 			WriteVerseUsing(Info, HWriter);
 		}
@@ -2452,7 +2452,7 @@ bool FNativeInterfaceWriter::WriteCppTypeStr(const uLang::CTypeBase* Type, ECppT
 				}
 				else if (TypeClass->IsInterface())
 				{
-					OutWriter << "TInterfaceInstance<" << (OutWriter.IsVNI() ? ClassInfo.QualifiedCppIName : ClassInfo.QualifiedImportIName) << ">";
+					OutWriter << "TInterfaceInstance<" << (OutWriter.IsVNI() ? ClassInfo.QualifiedCppName : ClassInfo.QualifiedImportName) << ">";
 					// Does not need to recurse - writes out forward declaration
 					if (OutWriter.IsVNI())
 					{
@@ -2890,7 +2890,7 @@ bool FNativeInterfaceWriter::WriteParamMarshallingMacroStart(const uLang::CTypeB
 			{
 			case EClassKind::Class: OutWriter.WriteFormat("V_MARSHAL_PARAM_OBJECT(%s, ", ClassInfo.QualifiedCppName.AsCString()); break;
 			case EClassKind::Struct: OutWriter.WriteFormat("V_MARSHAL_PARAM_STRUCT(%s, ", ClassInfo.QualifiedCppName.AsCString()); break;
-			case EClassKind::Interface: OutWriter.WriteFormat("V_MARSHAL_PARAM_INTERFACE(%s, ", ClassInfo.QualifiedCppIName.AsCString()); break;
+			case EClassKind::Interface: OutWriter.WriteFormat("V_MARSHAL_PARAM_INTERFACE(%s, ", ClassInfo.QualifiedCppName.AsCString()); break;
 			default: ULANG_UNREACHABLE();
 			}
 			return true;

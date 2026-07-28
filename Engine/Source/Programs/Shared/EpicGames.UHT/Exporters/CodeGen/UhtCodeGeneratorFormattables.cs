@@ -178,6 +178,37 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	}
 
 	/// <summary>
+	/// Proxy name of a verse class
+	/// </summary>
+	/// <param name="Class">The object in question</param>
+	public record struct UhtVerseProxyName(UhtClass Class) : ISpanFormattable
+	{
+		/// <inheritdoc/>
+		public override readonly string ToString() => $"{this}";
+
+		/// <summary>
+		/// Convert to a string
+		/// </summary>
+		/// <param name="format"></param>
+		/// <param name="formatProvider"></param>
+		/// <returns></returns>
+		public readonly string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
+
+		/// <summary>
+		/// Format the expression
+		/// </summary>
+		/// <param name="destination"></param>
+		/// <param name="charsWritten"></param>
+		/// <param name="format"></param>
+		/// <param name="provider"></param>
+		/// <returns></returns>
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+		{
+			return destination.TryWrite($"{Class.SelfOrNativeInterface.SourceName}{UhtNames.VerseProxySuffix}", out charsWritten);
+		}
+	}
+
+	/// <summary>
 	/// Collection of extensions to return the type expressions
 	/// </summary>
 #pragma warning disable CA1708 // Identifiers should differ by more than case
@@ -220,6 +251,18 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			/// </summary>
 			/// <returns></returns>
 			public UhtStaticsName StaticsName => new(type);
+		}
+
+#pragma warning disable CA1034 // Nested types should not be visible
+		extension(UhtClass type)
+#pragma warning restore CA1034 // Nested types should not be visible
+		{
+
+			/// <summary>
+			/// Return the verse proxy name
+			/// </summary>
+			/// <returns></returns>
+			public UhtVerseProxyName VerseProxyName => new(type);
 		}
 	}
 }

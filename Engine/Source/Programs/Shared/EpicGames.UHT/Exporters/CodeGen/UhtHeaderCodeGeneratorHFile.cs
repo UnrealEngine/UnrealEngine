@@ -1011,7 +1011,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (classObj.ClassType == UhtClassType.Class)
 					{
-						builder.Append("namespace verse { using ").Append(classObj.VerseName).Append(" = ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("; }\r\n");
+						builder.Append("namespace verse { using ").Append(classObj.VerseName).Append(" = ").Append(classObj.SourceName).Append("; }\r\n");
 					}
 				}
 			}
@@ -1023,7 +1023,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private static StringBuilder AppendNativeInterfaceVerseProxy(StringBuilder builder, UhtClass classObj)
 		{
-			builder.Append("class ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("\r\n");
+			// Proxy definition
+			builder.Append($"class {classObj.VerseProxyName}\r\n");
 			builder.Append("{\r\n");
 			builder.Append("public:\r\n");
 			builder.Append($"\tusing StaticClassType = {classObj.FullyQualifiedSourceName};\r\n");
@@ -1032,25 +1033,37 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendNativeInterfaceVerseProxyFunctions(builder, baseClass.InterfaceClass);
 			}
 			AppendNativeInterfaceVerseProxyFunctions(builder, classObj);
-			builder.Append('\t').AppendClassSourceNameOrInterfaceProxyName(classObj).Append("(const TNonNullPtr<UObject>& InSelf) : Self(InSelf) {}\r\n");
+			builder.Append($"\t{classObj.VerseProxyName}(const TNonNullPtr<UObject>& InSelf) : Self(InSelf) {{}}\r\n");
 			builder.Append("\t[[deprecated(\"Do not call _getUObject().\")]] UObject* _getUObject() const { return Self; }\r\n");
-			builder.Append('\t').AppendClassSourceNameOrInterfaceProxyName(classObj).Append("* operator->() { return this; }\r\n");
+			builder.Append($"\t{classObj.VerseProxyName}* operator->() {{ return this; }}\r\n");
 			builder.Append("private:\r\n");
 			builder.Append("\tTNonNullPtr<UObject> Self;\r\n");
 			builder.Append("};\r\n");
+			builder.Append("\r\n");
+
+			// Specialization of TInterfaceInstance
+			builder.Append("template<>\r\n");
+			builder.Append($"struct TInterfaceInstance<{classObj.FullyQualifiedSourceName}> : public TInterfaceInstance<{classObj.VerseProxyName}>\r\n");
+			builder.Append("{\r\n");
+			builder.Append($"\tusing TInterfaceInstance<{classObj.VerseProxyName}>::TInterfaceInstance;\r\n");
+			builder.Append("\ttemplate<typename SourceProxyType>\r\n");
+			builder.Append("\tTInterfaceInstance(TInterfaceInstance<SourceProxyType> InCopyee)\r\n");
+			builder.Append($"\t\t: TInterfaceInstance<{classObj.VerseProxyName}>(InCopyee.GetObject())\r\n");
+			builder.Append("\t{\r\n");
+			builder.Append($"\t\tstatic_assert(TIsSubinterfaceOf<{classObj.FullyQualifiedSourceName}, SourceProxyType>::Value, \"Can't coerce from a interface that isn't a subinterface of the target interface\");\r\n");
+			builder.Append("\t}\r\n");
+			builder.Append("};\r\n");
+
+			// Relationship between this interface and base interfaces
 			foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
 			{
-				builder
-					.Append("template<> struct TIsSubinterfaceOf<")
-					.AppendClassSourceNameOrInterfaceProxyName(baseClass)
-					.Append(", ")
-					.AppendClassSourceNameOrInterfaceProxyName(classObj)
-					.Append("> { enum { Value = true }; };\r\n");
+				builder.Append($"template<> struct TIsSubinterfaceOf<{baseClass.InterfaceClass.SourceName}, {classObj.SourceName}> {{ enum {{ Value = true }}; }};\r\n");
 			}
 
+			// Helper type definition
 			if (!classObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias) && classObj.Namespace.FullSourceName != "verse::")
 			{
-				builder.Append("namespace verse { using ").Append(classObj.VerseName).Append(" = ").AppendClassSourceNameOrInterfaceProxyName(classObj).Append("; }\r\n");
+				builder.Append("namespace verse { using ").Append(classObj.VerseName).Append(" = ").Append(classObj.SourceName).Append("; }\r\n");
 			}
 			return builder;
 		}

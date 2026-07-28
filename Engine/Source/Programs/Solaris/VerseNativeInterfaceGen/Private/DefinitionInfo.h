@@ -40,19 +40,16 @@ struct FDefinitionInfo
 	// Origin of the definition
 	EImportType ImportType = EImportType::None;
 
-	// CPP name of the definition as it appears in generated code.  The 'IName' versions are for use with TInterfaceInstance.
+	// CPP name of the definition as it appears in generated code.
 	uLang::CUTF8String CppNamespace;
 	uLang::CUTF8String CppName;
 	uLang::CUTF8String CppNameUpper;
 	uLang::CUTF8String QualifiedCppName;
-	uLang::CUTF8String QualifiedCppIName;
 
-	// The import names are mostly used to generate forward declaration and generating the UHT sample code.  The 'IName' versions are for use with TInterfaceInstance.
+	// The import names are mostly used to generate forward declaration and generating the UHT sample code.
 	uLang::CUTF8String ImportNamespace;
 	uLang::CUTF8String ImportName;
-	uLang::CUTF8String ImportIName;
 	uLang::CUTF8String QualifiedImportName;
-	uLang::CUTF8String QualifiedImportIName;
 
 	// Verse names that also dictate how the types are represented in UE's type system and Verse's type system
 	uLang::CUTF8String VerseName;

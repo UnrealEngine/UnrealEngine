@@ -51,7 +51,7 @@ struct TInterfaceInstance
 
 	template<typename SourceProxyType>
 	TInterfaceInstance(TInterfaceInstance<SourceProxyType> InCopyee)
-		: Object(InCopyee.Object)
+		: Object(InCopyee.GetObject())
 	{
 		static_assert(
 			TIsSubinterfaceOf<InterfaceProxyType, SourceProxyType>::Value,
@@ -81,11 +81,6 @@ struct TInterfaceInstance
 	TNonNullPtr<UObject> GetObject() const { return Object; }
 
 private:
-	template<typename OtherInterfaceProxyType>
-	friend struct TInterfaceInstance;
-
-	friend struct TOptional<TInterfaceInstance<InterfaceProxyType>>;
-
 	TNonNullPtr<UObject> Object;
 };
 
@@ -97,7 +92,7 @@ struct TOptional<TInterfaceInstance<InterfaceProxyType>>
 {
 public:
 	TOptional(const TInterfaceInstance<InterfaceProxyType>& InInstance)
-		: Object(InInstance.Object)
+		: Object(InInstance.GetObject())
 	{}
 
 	TOptional()
