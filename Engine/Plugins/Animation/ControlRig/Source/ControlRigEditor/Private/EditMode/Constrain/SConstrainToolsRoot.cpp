@@ -20,7 +20,10 @@
 namespace UE::ControlRigEditor
 {
 void SConstrainToolsRoot::Construct(
-	const FArguments& InArgs, FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
+	const FArguments& InArgs,
+	FControlRigEditMode& InOwningEditMode,
+	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+	FConstraintVisualizationManager& InVisualizationManager
 	)
 {
 	static_assert(
@@ -34,7 +37,7 @@ void SConstrainToolsRoot::Construct(
 	CommandList = InArgs._CommandList;
 
 	// Owns the constraints editor (view models and command binder); kept alive for the lifetime of this widget.
-	App = MakeUnique<FConstraintsApp>(FConstraintsAppArgs(InOwningEditMode, InSelectionViewModel));
+	App = MakeUnique<FConstraintsApp>(FConstraintsAppArgs(InOwningEditMode, InSelectionViewModel, InVisualizationManager));
 
 	// Link the constraints commands into the root command list so OnKeyDown (which processes the root list) reaches them.
 	// Append stores weak references both ways, so this self-cleans when the app (and its binder) is destroyed.

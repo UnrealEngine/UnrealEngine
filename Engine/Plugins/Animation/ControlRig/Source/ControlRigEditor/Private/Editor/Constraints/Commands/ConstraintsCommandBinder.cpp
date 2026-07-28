@@ -7,6 +7,7 @@
 #include "Editor/Constraints/ViewModels/Creation/ConstraintCreationViewModel.h"
 #include "Editor/Constraints/ViewModels/ConstraintsViewModels.h"
 #include "Editor/Constraints/ViewModels/Creation/ConstraintsAutoModeViewModel.h"
+#include "Editor/Constraints/ViewModels/Visualization/ConstraintsVisualizationInteropViewModel.h"
 
 namespace UE::ControlRigEditor
 {
@@ -14,6 +15,7 @@ FConstraintsCommandBinder::FConstraintsCommandBinder(const FConstraintsViewModel
 	: CreationViewModel(InViewModels.CreationViewModel)
 	, AutoModeViewModel(InViewModels.AutoModeViewModel)
 	, ActorPickingViewModel(InViewModels.ActorPickingViewModel)
+	, VisualizationInteropViewModel(InViewModels.VisualizationInteropViewModel)
 	, CommandList(MakeShared<FUICommandList>())
 {
 	const FControlRigConstraintsCommands& Commands = FControlRigConstraintsCommands::Get();
@@ -38,6 +40,11 @@ FConstraintsCommandBinder::FConstraintsCommandBinder(const FConstraintsViewModel
 		FExecuteAction::CreateSP(AutoModeViewModel, &FConstraintsAutoModeViewModel::ToggleCycle),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(AutoModeViewModel, &FConstraintsAutoModeViewModel::IsAutoMode, EConstraintSelectionAutoMode::Cycle)
+		);
+	CommandList->MapAction(Commands.ToggleConstraintsVisualization,
+		FExecuteAction::CreateSP(VisualizationInteropViewModel, &FConstraintsVisualizationInteropViewModel::ToggleVisualization),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(VisualizationInteropViewModel, &FConstraintsVisualizationInteropViewModel::IsVisualizationEnabled)
 		);
 }
 }

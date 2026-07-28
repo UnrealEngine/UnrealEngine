@@ -163,7 +163,7 @@ TSharedRef<SWidget> SConstraintList::CreateConstraintListView()
 		.SelectionMode(ESelectionMode::Multi)
 		.ListItemsSource(&ListViewModel->GetListItems())
 		.OnGenerateRow(this, &SConstraintList::OnGenerateRow)
-		.OnSelectionChanged(this, &SConstraintList::OnSelectionChanged);
+		.OnSelectionChanged(this, &SConstraintList::OnListViewSelectionChanged);
 }
 
 TSharedRef<SWidget> SConstraintList::CreateBakeButtonRow()
@@ -335,25 +335,35 @@ void SConstraintList::OnListChanged()
 	}
 }
 
+void SConstraintList::OnListViewSelectionChanged(TSharedPtr<FConstraintListItem> InItem, ESelectInfo::Type InSelectInfo)
+{
+	// Direct selection is the view model driving the list (e.g. from a highlight sync); reporting it back would echo.
+	if (InSelectInfo != ESelectInfo::Direct)
+	{
+		TArray<TWeakObjectPtr<UTickableConstraint>> SelectedConstraints;
+		for (const TSharedPtr<FConstraintListItem>& Item : ListView->GetSelectedItems())
+		{
+			SelectedConstraints.Add(Item->Constraint);
+		}
+
+		ListViewModel->NotifySelectionChange(SelectedConstraints);
+	}
+
+	if (!bIsSyncingSelection)
+	{
+		const TGuardValue<bool> SyncGuard(bIsSyncingSelection, true);
+
+		DetailsViewModel->ClearEditedConstraints();
+		for (const TSharedPtr<FConstraintListItem>& Item : ListView->GetSelectedItems())
+		{
+			DetailsViewModel->AddEditedConstraint(Cast<UTickableTransformConstraint>(Item->Constraint.Get()));
+		}
+	}
+}
+
 void SConstraintList::OnSelectShowConstraints(EShowConstraints InShowConstraints)
 {
 	ListViewModel->SetShowConstraints(InShowConstraints);
-}
-
-void SConstraintList::OnSelectionChanged(TSharedPtr<FConstraintListItem> InItem, ESelectInfo::Type InSelectInfo)
-{
-	if (bIsSyncingSelection || !ListView.IsValid())
-	{
-		return;
-	}
-
-	const TGuardValue<bool> SyncGuard(bIsSyncingSelection, true);
-
-	DetailsViewModel->ClearEditedConstraints();
-	for (const TSharedPtr<FConstraintListItem>& Item : ListView->GetSelectedItems())
-	{
-		DetailsViewModel->AddEditedConstraint(Cast<UTickableTransformConstraint>(Item->Constraint.Get()));
-	}
 }
 
 void SConstraintList::OnEditedObjectsChanged()

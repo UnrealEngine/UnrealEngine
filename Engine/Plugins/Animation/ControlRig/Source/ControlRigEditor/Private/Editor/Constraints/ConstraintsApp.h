@@ -12,6 +12,7 @@ class FControlRigEditMode;
 
 namespace UE::ControlRigEditor
 {
+class FConstraintVisualizationManager;
 class FRigSelectionViewModel;
 
 /** Construction inputs for FConstraintsApp, bundling the references its view models depend on. */
@@ -21,10 +22,17 @@ struct FConstraintsAppArgs
 	FControlRigEditMode& EditMode;
 	/** The viewport control selection, shared with the rest of the edit mode UI. */
 	TSharedRef<FRigSelectionViewModel> SelectionViewModel;
+	/** The in-viewport constraint visualization the UI can enable / disable. */
+	FConstraintVisualizationManager& VisualizationManager;
 
-	FConstraintsAppArgs(FControlRigEditMode& InEditMode UE_LIFETIMEBOUND, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel)
+	FConstraintsAppArgs(
+		FControlRigEditMode& InEditMode UE_LIFETIMEBOUND,
+		const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+		FConstraintVisualizationManager& InVisualizationManager UE_LIFETIMEBOUND
+		)
 		: EditMode(InEditMode)
 		, SelectionViewModel(InSelectionViewModel)
+		, VisualizationManager(InVisualizationManager)
 	{}
 };
 

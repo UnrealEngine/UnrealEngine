@@ -91,6 +91,7 @@ namespace UnrealBuildTool.Rules
                     "AnimationEditMode",
 					"SequencerWidgets",
 					"DeveloperSettings",
+					"Settings",
 					"TweeningUtils",
 					"Blutility",
 					"UMGEditor",

@@ -3,8 +3,10 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
 #include "Internationalization/Text.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -39,6 +41,9 @@ public:
 	/** Broadcast whenever the list of items changes (e.g. after a show-constraints mode change). */
 	DECLARE_MULTICAST_DELEGATE(FOnListChanged);
 
+	/** Broadcast whenever the set of selected constraints changes. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChanged, TConstArrayView<TWeakObjectPtr<UTickableConstraint>>);
+
 	FConstraintsListViewModel(FControlRigEditMode& InEditMode UE_LIFETIMEBOUND, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
 	~FConstraintsListViewModel();
 	void OnConstraintsManagerNotify(EConstraintsManagerNotifyType InNotifyType, UObject* InObject);
@@ -64,6 +69,15 @@ public:
 	 * is first switched to ShowAll so it appears. The selection is applied through the OnListChanged broadcast.
 	 */
 	void SelectItem(UTickableConstraint* InConstraint);
+
+	/**
+	 * Requests that exactly InConstraints become the selected rows. Any hidden by the current show-constraints filter
+	 * cause it to switch to ShowAll so they appear. The selection is applied through the OnListChanged broadcast.
+	 */
+	void SelectItems(TConstArrayView<TWeakObjectPtr<UTickableConstraint>> InConstraints);
+
+	/** Broadcasts OnSelectionChanged with the given selection; called by the view when its selection changes. */
+	void NotifySelectionChange(TConstArrayView<TWeakObjectPtr<UTickableConstraint>> InSelectedConstraints);
 
 	/**
 	 * Moves InItem so that it lands at InIndex (a drop position in the current list order) and notifies listeners.
@@ -96,6 +110,9 @@ public:
 	/** Delegate fired after the item list is rebuilt. */
 	FOnListChanged& OnListChanged() { return OnListChangedDelegate; }
 
+	/** Delegate fired when the set of selected constraints changes. */
+	FOnSelectionChanged& OnSelectionChanged() { return OnSelectionChangedDelegate; }
+
 	/** Display label for the given show-constraints mode. */
 	FText GetShowConstraintsText(EShowConstraints InShowConstraints) const;
 	/** Tooltip for the given show-constraints mode. */
@@ -124,6 +141,9 @@ private:
 	
 	/** Fired after ListItems is rebuilt. */
 	FOnListChanged OnListChangedDelegate;
+
+	/** Fired when the set of selected constraints changes. */
+	FOnSelectionChanged OnSelectionChangedDelegate;
 
 	/** Handle to the pending end-of-frame refresh, if one is scheduled. */
 	FDelegateHandle RefreshOnEndFrameHandle;

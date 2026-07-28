@@ -346,6 +346,17 @@ public:
 				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::PrimaryHover))
 				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::PrimaryHover))
 			);
+
+			// Visualization toggle in the active-constraints header: the constraint icon, foreground (off) vs primary blue (on).
+			const FString VisualizationName = TEXT("Slate/AnimationConstraint_16");
+			Set("ControlRig.Constraints.VisualizationToggle", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(VisualizationName, IconSize, FStyleColors::PrimaryHover))
+			);
 		}
 		
 		FSlateStyleRegistry::RegisterSlateStyle(*this);

@@ -18,12 +18,14 @@ FConstrainToolsManager::FConstrainToolsManager(
 	const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup,
 	const TSharedRef<FUICommandList>& InToolkitCommandList,
 	FControlRigEditMode& InOwningEditMode,
-	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
+	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+	FConstraintVisualizationManager& InVisualizationManager
 	)
 	: TabManager(InToolkitTabManager)
 	, WeakCommandList(InToolkitCommandList)
 	, OwningEditMode(InOwningEditMode)
 	, SelectionViewModel(InSelectionViewModel)
+	, VisualizationManager(InVisualizationManager)
 {
 	RegisterTabSpawner(TabManager, InWorkspaceMenuGroup);
 	BindCommands();
@@ -102,7 +104,7 @@ TSharedRef<SDockTab> FConstrainToolsManager::SpawnSnapperTab(const FSpawnTabArgs
 {
 	return SAssignNew(SpawnedTab, SDockTab)
 	[
-		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel)
+		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel, VisualizationManager)
 		.CommandList(WeakCommandList.Pin())
 		.OnTabSelected_Lambda([](EControlRigConstrainTab NewTab)
 		{

@@ -14,6 +14,7 @@
 #include "EditorModeManager.h"
 #include "EditMode/SControlRigEditModeTools.h"
 #include "EditMode/ControlRigEditMode.h"
+#include "EditMode/ConstraintVisualization/ConstraintVisualizationManager.h"
 #include "Modules/ModuleManager.h"
 #include "EditMode/SControlRigBaseListWidget.h"
 #include "EditMode/SControlRigSnapper.h"
@@ -77,6 +78,7 @@ TSharedPtr<SControlRigOutliner> FControlRigEditModeToolkit::Outliner = nullptr;
 FControlRigEditModeToolkit::FControlRigEditModeToolkit(FControlRigEditMode& InEditMode)
 	: EditMode(InEditMode)
 	, SelectionViewModel(MakeShared<UE::ControlRigEditor::FRigSelectionViewModel>())
+	, ConstraintVisualizationManager(MakeUnique<UE::ControlRigEditor::FConstraintVisualizationManager>())
 {}
 
 FControlRigEditModeToolkit::~FControlRigEditModeToolkit()
@@ -294,6 +296,16 @@ void FControlRigEditModeToolkit::OnControlsChanged(TConstArrayView<TWeakObjectPt
 	SelectionViewModel->SetControls(InControlRigs);
 }
 
+void FControlRigEditModeToolkit::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) const
+{
+	ConstraintVisualizationManager->Render(View, Viewport, PDI);
+}
+
+bool FControlRigEditModeToolkit::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) const
+{
+	return ConstraintVisualizationManager->HandleClick(InViewportClient, HitProxy, Click);
+}
+
 FText FControlRigEditModeToolkit::GetActiveToolDisplayName() const
 {
 	return FText::FromString(TEXT("Control Rig Editing"));
@@ -484,7 +496,7 @@ void FControlRigEditModeToolkit::InvokeUI()
 
 	checkf(WorkspaceMenuCategory, TEXT("WorkspaceMenuCategory should have been set in RequestModeUITabs by now."))
 	ConstrainToolsManager = MakeUnique<UE::ControlRigEditor::FConstrainToolsManager>(
-		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), GetToolkitCommands(), EditMode, SelectionViewModel
+		ModeUILayerPtr->GetTabManager().ToSharedRef(), GetWorkspaceMenuCategory(), GetToolkitCommands(), EditMode, SelectionViewModel, *ConstraintVisualizationManager
 		);
 	
 	const FControlRigUIRestoreStates& RestoreStates = UControlRigEditModeSettings::Get()->LastUIStates;

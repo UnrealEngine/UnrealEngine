@@ -11,6 +11,7 @@ namespace UE::ControlRigEditor
 class FActorPickingViewModel;
 class FConstraintCreationViewModel;
 class FConstraintsAutoModeViewModel;
+class FConstraintsVisualizationInteropViewModel;
 struct FConstraintsViewModels;
 
 /** Binds the constraints editor commands to the relevant view models. */
@@ -30,6 +31,8 @@ private:
 	const TSharedRef<FConstraintsAutoModeViewModel> AutoModeViewModel;
 	/** Fills the child / parent from the selection; target of the pick commands. */
 	const TSharedRef<FActorPickingViewModel> ActorPickingViewModel;
+	/** Enables / disables the in-viewport visualization; target of the visualization toggle command. */
+	const TSharedRef<FConstraintsVisualizationInteropViewModel> VisualizationInteropViewModel;
 
 	/** Holds our command bindings. */
 	const TSharedRef<FUICommandList> CommandList;

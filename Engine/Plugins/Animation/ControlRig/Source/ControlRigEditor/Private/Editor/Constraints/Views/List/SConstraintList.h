@@ -83,11 +83,11 @@ private:
 	/** Refreshes the list view when the view model's item list changes. */
 	void OnListChanged();
 
+	/** Reports a user-driven selection change to the view model; ignores programmatic (Direct) selection to avoid echoing view-model-driven changes. */
+	void OnListViewSelectionChanged(TSharedPtr<FConstraintListItem> InItem, ESelectInfo::Type InSelectInfo);
+	
 	/** Sets the current show-constraints mode from a menu selection. */
 	void OnSelectShowConstraints(EShowConstraints InShowConstraints);
-
-	/** Pushes the current row selection to the details view model so the selected constraints become the edited objects. */
-	void OnSelectionChanged(TSharedPtr<FConstraintListItem> InItem, ESelectInfo::Type InSelectInfo);
 
 	/** Clears the stale row selection once the details view model stops editing selected objects (e.g. after a type change). */
 	void OnEditedObjectsChanged();
