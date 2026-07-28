@@ -8,12 +8,18 @@ using Xunit;
 namespace UnrealGameSync.Tests
 {
 	/// <summary>
-	/// Covers <see cref="ToolUpdateMonitor.FindEnabledTools"/>, the transitive dependency
-	/// resolver the CLI now calls for uninstall guarding and the GUI uses to compute the
-	/// effective enabled set after IPC-driven settings changes.
+	/// Covers the transitive dependency resolver shared by the CLI and GUI, plus the platform
+	/// filter that prevents Horde tools for another host from appearing as available UGS tools.
 	/// </summary>
 	public class ToolUpdateMonitorTests
 	{
+		static readonly IReadOnlySet<string> s_windowsX64Rids = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+		{
+			"any",
+			"win",
+			"win-x64",
+		};
+
 		static ToolInfo Make(Guid id, params Guid[] deps)
 		{
 			ToolInfo info = new ToolInfo(id, $"Tool-{id:N}", "desc", "rev");
@@ -151,6 +157,43 @@ namespace UnrealGameSync.Tests
 			ToolUpdateMonitor.FindEnabledTools(input, tools, result);
 
 			Assert.Empty(result);
+		}
+
+		[Fact]
+		public void PlatformRestrictionOmittedKeepsToolVisibleOnEveryHost()
+		{
+			Assert.True(ToolUpdateMonitor.IsPlatformSupported(null, s_windowsX64Rids));
+		}
+
+		[Theory]
+		[InlineData("any")]
+		[InlineData("win")]
+		[InlineData("win-x64")]
+		[InlineData("WIN-X64")]
+		public void MatchingPlatformKeepsToolVisibleOnHost(string platform)
+		{
+			Assert.True(ToolUpdateMonitor.IsPlatformSupported(new[] { platform }, s_windowsX64Rids));
+		}
+
+		[Fact]
+		public void PlatformListWithOneMatchingRidKeepsToolVisibleOnHost()
+		{
+			Assert.True(ToolUpdateMonitor.IsPlatformSupported(new[] { "osx-arm64", "win-x64" }, s_windowsX64Rids));
+		}
+
+		[Theory]
+		[InlineData("osx")]
+		[InlineData("osx-arm64")]
+		[InlineData("linux-x64")]
+		public void NonMatchingPlatformHidesToolFromHost(string platform)
+		{
+			Assert.False(ToolUpdateMonitor.IsPlatformSupported(new[] { platform }, s_windowsX64Rids));
+		}
+
+		[Fact]
+		public void EmptyPlatformRestrictionHidesToolFromEveryHost()
+		{
+			Assert.False(ToolUpdateMonitor.IsPlatformSupported(Array.Empty<string>(), s_windowsX64Rids));
 		}
 	}
 }

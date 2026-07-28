@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -79,6 +80,8 @@ namespace UnrealGameSync
 
 	public sealed class ToolUpdateMonitor : IDisposable
 	{
+		static readonly IReadOnlySet<string> s_hostPlatformRids = GetHostPlatformRids();
+
 #pragma warning disable CA2213 // warning CA2213: 'ToolUpdateMonitor' contains field '_cancellationSource' that is of IDisposable type 'CancellationTokenSource', but it is never disposed. Change the Dispose method on 'ToolUpdateMonitor' to call Close or Dispose on this field.
 		readonly CancellationTokenSource _cancellationSource;
 #pragma warning restore CA2213
@@ -461,7 +464,7 @@ namespace UnrealGameSync
 			GetToolsSummaryResponse toolsResponse = await hordeHttpClient.GetToolsAsync(cancellationToken);
 			foreach (GetToolSummaryResponse toolResponse in toolsResponse.Tools)
 			{
-				if (toolResponse.ShowInUgs)
+				if (toolResponse.ShowInUgs && IsPlatformSupported(toolResponse.Platforms, s_hostPlatformRids))
 				{
 					IoHash hash = IoHash.Compute(Encoding.UTF8.GetBytes($"horde:{toolResponse.Id}"));
 					Guid guid = new Guid(hash.ToByteArray().AsSpan(0, 16));
@@ -469,6 +472,60 @@ namespace UnrealGameSync
 					tools.Add(toolInfo);
 				}
 			}
+		}
+
+		internal static bool IsPlatformSupported(IReadOnlyList<string>? platforms, IReadOnlySet<string> hostPlatformRids)
+		{
+			return platforms == null || platforms.Any(hostPlatformRids.Contains);
+		}
+
+		static HashSet<string> GetHostPlatformRids()
+		{
+			HashSet<string> platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			platforms.Add("any");
+			if (OperatingSystem.IsWindows())
+			{
+				platforms.Add("win");
+				switch (RuntimeInformation.OSArchitecture)
+				{
+					case Architecture.X64:
+						platforms.Add("win-x64");
+						break;
+					case Architecture.Arm64:
+						platforms.Add("win-arm64");
+						break;
+				}
+			}
+			else if (OperatingSystem.IsMacOS())
+			{
+				platforms.Add("osx");
+				switch (RuntimeInformation.OSArchitecture)
+				{
+					case Architecture.X64:
+						platforms.Add("osx-x64");
+						break;
+					case Architecture.Arm64:
+						platforms.Add("osx-arm64");
+						break;
+				}
+			}
+			else if (OperatingSystem.IsLinux())
+			{
+				platforms.Add("linux");
+				platforms.Add("unix");
+				switch (RuntimeInformation.OSArchitecture)
+				{
+					case Architecture.X64:
+						platforms.Add("linux-x64");
+						platforms.Add("unix-x64");
+						break;
+					case Architecture.Arm64:
+						platforms.Add("linux-arm64");
+						platforms.Add("unix-arm64");
+						break;
+				}
+			}
+			return platforms;
 		}
 
 		static async Task<ToolInfo?> ReadToolDefinitionAsync(IPerforceConnection perforce, string iniRevision, string toolRevision, CancellationToken cancellationToken)
