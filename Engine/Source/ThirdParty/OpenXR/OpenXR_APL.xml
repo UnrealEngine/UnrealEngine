@@ -114,6 +114,9 @@
 					</true>
 				</if>
 
+				<!-- SplashActivity present means it is the launcher and GameActivity is a separate immersive activity. -->
+				<setBoolIsEqual result="bSplashIsTarget" arg1="$S(targetActivityName)" arg2="com.epicgames.unreal.SplashActivity"/>
+
 				<!-- Add Activity Specific Flags -->
 				<loopElements tag="activity">
 					<setStringFromAttribute result="activityName" tag="$" name="android:name"/>
@@ -136,6 +139,26 @@
 							<addAttribute tag="$focusAware" name="android:value" value="true" />
 							<addAttribute tag="$focusAware" name="__ExcludeFromAFS" value="true" />
 							<addElement tag="activity" name="focusAware"/>
+						</true>
+					</if>
+
+					<!-- GameActivity runs the immersive session; without an immersive intent-filter the launcher hands off to a 2D panel. IMMERSIVE_HMD is what non-Meta OpenXR runtimes (Pico) key on; the Oculus VR category + focusaware are what Horizon keys on. -->
+					<setBoolIsEqual result="bMatchGameActivity" arg1="$S(activityName)" arg2="com.epicgames.unreal.GameActivity"/>
+					<if condition="bMatchGameActivity">
+						<true>
+							<if condition="bSplashIsTarget">
+								<true>
+									<log text="OpenXR_APL adding VR immersive designation to GameActivity"/>
+									<addElements tag="$">
+										<intent-filter>
+											<action android:name="android.intent.action.MAIN" />
+											<category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+											<category android:name="com.oculus.intent.category.VR" __ExcludeFromAFS="true" />
+										</intent-filter>
+										<meta-data android:name="com.oculus.vr.focusaware" android:value="true" __ExcludeFromAFS="true" />
+									</addElements>
+								</true>
+							</if>
 						</true>
 					</if>
 				</loopElements>

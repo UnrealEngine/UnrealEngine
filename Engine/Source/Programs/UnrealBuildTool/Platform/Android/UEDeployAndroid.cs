@@ -3029,6 +3029,9 @@ LD_HWASAN=1 exec $cmd";
 				}
 			}
 
+			// Plugin APLs inject dangerous perms into the GameActivity.StartupPermissions meta-data, and SplashActivity.java is its only consumer; emit it on Meta Quest (launch image stays suppressed) so those perms are requested before GameActivity.
+			bool bEmitPermissionSplash = bPackageForMetaQuest;
+
 			//figure out the app type
 			string AppType = InTargetType == TargetType.Game ? "" : InTargetType.ToString();
 			if (CookFlavor.EndsWith("Client", StringComparison.Ordinal))
@@ -3163,13 +3166,15 @@ LD_HWASAN=1 exec $cmd";
 				// for now allow restricted resizability TODO: remove for 37
 				Text.AppendLine("\t\t<property android:name=\"android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY\" android:value=\"true\"/>");
 			}
-			if (bShowLaunchImage)
+			// Quest gets the black base theme so the permission SplashActivity shows no 2D image; the compositor splash is the VR launch visual.
+			string SplashScreenTheme = bShowLaunchImage ? "@style/UnrealSplashTheme" : "@style/UnrealBaseTheme";
+			if (bShowLaunchImage || bEmitPermissionSplash)
 			{
 				// normal application settings
 				Text.AppendLine("\t\t<activity android:name=\"com.epicgames.unreal.SplashActivity\"");
 				Text.AppendLine("\t\t          android:exported=\"true\"");
 				Text.AppendLine("\t\t          android:label=\"@string/app_name\"");
-				Text.AppendLine("\t\t          android:theme=\"@style/UnrealSplashTheme\"");
+				Text.AppendLine(String.Format("\t\t          android:theme=\"{0}\"", SplashScreenTheme));
 				Text.AppendLine("\t\t          android:launchMode=\"singleTask\"");
 				if (SDKLevelInt >= 24)
 				{
@@ -3188,7 +3193,7 @@ LD_HWASAN=1 exec $cmd";
 				Text.AppendLine("\t\t<activity android:name=\"com.epicgames.unreal.GameActivity\"");
 				Text.AppendLine("\t\t          android:exported=\"true\"");
 				Text.AppendLine("\t\t          android:label=\"@string/app_name\"");
-				Text.AppendLine("\t\t          android:theme=\"@style/UnrealSplashTheme\"");
+				Text.AppendLine(String.Format("\t\t          android:theme=\"{0}\"", SplashScreenTheme));
 				Text.AppendLine(bAddDensity ? "\t\t          android:configChanges=\"mcc|mnc|uiMode|density|screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|touchscreen|locale|fontScale|layoutDirection\""
 											: "\t\t          android:configChanges=\"mcc|mnc|uiMode|screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|touchscreen|locale|fontScale|layoutDirection\"");
 			}
@@ -3217,7 +3222,7 @@ LD_HWASAN=1 exec $cmd";
 			}
 			Text.AppendLine(String.Format("\t\t          android:debuggable=\"{0}\">", bIsForDistribution ? "false" : "true"));
 			Text.AppendLine("\t\t\t<meta-data android:name=\"android.app.lib_name\" android:value=\"Unreal\"/>");
-			bool bNeedMainIntent = !bShowLaunchImage && !bASISEnabled;
+			bool bNeedMainIntent = !bShowLaunchImage && !bASISEnabled && !bEmitPermissionSplash;
 			if (bNeedMainIntent || bUsesZenStreaming)
 			{
 				Text.AppendLine("\t\t\t<intent-filter>");
