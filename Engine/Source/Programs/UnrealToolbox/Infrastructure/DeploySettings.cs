@@ -30,6 +30,7 @@ namespace UnrealToolbox
 
 	class SelfUpdateDeploySettings
 	{
+		public bool Enabled { get; set; } = true;
 		public string ToolId { get; set; } = "unreal-toolbox";
 	}
 

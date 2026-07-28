@@ -40,7 +40,7 @@ namespace UnrealToolbox
 				}
 			}
 
-			if (!args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)))
+			if (ShouldCreateSelfUpdateState(args, OperatingSystem.IsWindows()))
 			{
 				Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
 			}
@@ -58,6 +58,11 @@ namespace UnrealToolbox
 					return result;
 				}
 			}
+		}
+
+		internal static bool ShouldCreateSelfUpdateState(string[] args, bool isWindows)
+		{
+			return isWindows && !args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase));
 		}
 
 		static int RealMain(string[] args)
@@ -82,14 +87,14 @@ namespace UnrealToolbox
 				toolsEvent?.Set();
 			}
 
-			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, CommandEventName);
+			using EventWaitHandle? commandEvent = CreateNamedEvent(CommandEventName);
 			foreach (string arg in args)
 			{
 				const string UrlArgument = "-Url=";
 				if (arg.StartsWith(UrlArgument, StringComparison.OrdinalIgnoreCase))
 				{
 					CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = arg.Substring(UrlArgument.Length) });
-					commandEvent.Set();
+					commandEvent?.Set();
 				}
 
 				const string LocalToolArgument = "-LocalTool=";
@@ -146,7 +151,12 @@ namespace UnrealToolbox
 
 		static EventWaitHandle? CreateNamedEvent(string name)
 		{
-			if (OperatingSystem.IsWindows())
+			return CreateNamedEvent(name, OperatingSystem.IsWindows());
+		}
+
+		internal static EventWaitHandle? CreateNamedEvent(string name, bool isWindows)
+		{
+			if (isWindows)
 			{
 				return new EventWaitHandle(false, EventResetMode.AutoReset, name);
 			}

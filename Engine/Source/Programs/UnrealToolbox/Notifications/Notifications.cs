@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using DesktopNotifications;
 using DesktopNotifications.Windows;
 using EpicGames.Core;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
@@ -49,6 +50,7 @@ namespace UnrealToolbox
 	{
 		private INotificationManager? _platformManager;
 
+		readonly ILogger<ToolboxNotificationManager> _logger;
 		private static readonly object s_lock = new object();
 
 		private static List<ToolboxNotification> s_notifications = new List<ToolboxNotification>();
@@ -62,8 +64,9 @@ namespace UnrealToolbox
 		[DllImport("shell32.dll", SetLastError = true)]
 		private static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string appId);
 
-		public ToolboxNotificationManager()
+		public ToolboxNotificationManager(ILogger<ToolboxNotificationManager> logger)
 		{
+			_logger = logger;
 			_backgroundTask = new BackgroundTask(PostNotificationsAsync);
 		}
 
@@ -104,25 +107,29 @@ namespace UnrealToolbox
 
 		public void Start()
 		{
-			if (Environment.OSVersion.Platform == PlatformID.Win32NT)
-			{
-				// WindowsApplicationContext.FromCurrentProcess() has side effects of creating start menu items, and changing the app user model id to the executing assembly, which can be dotnet.exe
-				// WindowsApplicationContext context = WindowsApplicationContext.FromCurrentProcess();
-				WindowsApplicationContext? context = Activator.CreateInstance(type: typeof(WindowsApplicationContext), bindingAttr: BindingFlags.Instance | BindingFlags.NonPublic, binder: null, args: new object[] { "Unreal Toolbox", "Unreal Toolbox" }, culture: null) as WindowsApplicationContext;
-				SetCurrentProcessExplicitAppUserModelID("Unreal Toolbox");
+			Start(OperatingSystem.IsWindows());
+		}
 
-				_platformManager = new WindowsNotificationManager(context);
-			}
-			else
+		internal bool Start(bool isWindows)
+		{
+			if (!isWindows)
 			{
-				throw new NotImplementedException();
+				_logger.LogInformation("Desktop notifications are disabled because this host is not Windows.");
+				return false;
 			}
+
+			// WindowsApplicationContext.FromCurrentProcess() has side effects of creating start menu items, and changing the app user model id to the executing assembly, which can be dotnet.exe
+			// WindowsApplicationContext context = WindowsApplicationContext.FromCurrentProcess();
+			WindowsApplicationContext? context = Activator.CreateInstance(type: typeof(WindowsApplicationContext), bindingAttr: BindingFlags.Instance | BindingFlags.NonPublic, binder: null, args: new object[] { "Unreal Toolbox", "Unreal Toolbox" }, culture: null) as WindowsApplicationContext;
+			SetCurrentProcessExplicitAppUserModelID("Unreal Toolbox");
+
+			_platformManager = new WindowsNotificationManager(context);
 
 			// initialize and ensure with result
 			_platformManager.Initialize().GetAwaiter().GetResult();
 
 			_backgroundTask.Start();
-
+			return true;
 		}
 
 		public async ValueTask DisposeAsync()

@@ -1,0 +1,32 @@
+{
+	"hordeAgent": {
+		"enabled": false
+	},
+	"hordeProxy": {
+		"enabled": false
+	},
+	"hordeMarketplace": {
+		"enabled": false
+	},
+	"gitHubMarketplace": {
+		"enabled": false,
+		"defaultServerUrl": ""
+	},
+	"unrealGameSyncMarketplace": {
+		"enabled": false
+	},
+	"selfUpdate": {
+		"enabled": false
+	},
+	"telemetry": {
+		"enabled": false,
+		"audience": "",
+		"endpointUrl": "",
+		"buildChannel": "dev",
+		"dryRun": false
+	},
+	"toolExtensions": {
+		"hosts": [],
+		"sources": []
+	}
+}

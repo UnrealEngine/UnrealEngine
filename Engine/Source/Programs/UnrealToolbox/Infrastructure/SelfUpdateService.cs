@@ -191,7 +191,7 @@ namespace UnrealToolbox
 			public string? Version { get; set; }
 		}
 
-		static string? ReadVersion(DirectoryReference dir)
+		internal static string? ReadVersion(DirectoryReference dir)
 		{
 			FileReference file = FileReference.Combine(dir, "Version.json");
 			if (!FileReference.Exists(file))

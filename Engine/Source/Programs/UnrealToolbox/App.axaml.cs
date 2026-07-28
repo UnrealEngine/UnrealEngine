@@ -27,6 +27,12 @@ namespace UnrealToolbox
 	{
 		const string TrayIconToolTipTitle = "Unreal Toolbox";
 
+		internal readonly record struct RuntimeFeatures(
+			bool SelfUpdateEnabled,
+			bool HordeAgentEnabled,
+			bool GitHubMarketplaceEnabled,
+			bool UnrealGameSyncMarketplaceEnabled);
+
 		readonly ServiceProvider _serviceProvider;
 		readonly JsonConfig<GeneralSettings> _generalConfig;
 		readonly ILogger _logger;
@@ -55,6 +61,7 @@ namespace UnrealToolbox
 			JsonConfig<DeploySettings> deployConfig = new JsonConfig<DeploySettings>(
 				FileReference.Combine(appDir, "Deploy.json"));
 			deployConfig.LoadSettings();
+			RuntimeFeatures runtimeFeatures = GetRuntimeFeatures(deployConfig.Current, OperatingSystem.IsWindows());
 
 			JsonConfig<ToolMigrationSettings> migrationConfig = new JsonConfig<ToolMigrationSettings>(
 				FileReference.Combine(appDir, "ToolMigrations.json"));
@@ -93,12 +100,15 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
 			serviceCollection.AddSingleton<IToolboxPluginHost>(this);
-			serviceCollection.AddSingleton<SelfUpdateService>();
+			if (runtimeFeatures.SelfUpdateEnabled)
+			{
+				serviceCollection.AddSingleton<SelfUpdateService>();
+			}
 			serviceCollection.AddSingleton<ToolboxNotificationManager>();
 
 			// Configure plugins
 			serviceCollection.AddSingleton<IToolboxPlugin, ArtifactsPlugin>();
-			if (deployConfig.Current.HordeAgent.Enabled)
+			if (runtimeFeatures.HordeAgentEnabled)
 			{
 				serviceCollection.AddSingleton<IToolboxPlugin, HordeAgentPlugin>();
 			}
@@ -110,7 +120,7 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<ToolsPlugin>();
 			serviceCollection.AddSingleton<IToolboxPlugin>(sp => sp.GetRequiredService<ToolsPlugin>());
 
-			if (deployConfig.Current.GitHubMarketplace.Enabled)
+			if (runtimeFeatures.GitHubMarketplaceEnabled)
 			{
 				serviceCollection.AddSingleton(deployConfig.Current.GitHubMarketplace);
 				serviceCollection.AddSingleton<GitHubTokenStore>();
@@ -120,7 +130,7 @@ namespace UnrealToolbox
 				serviceCollection.AddSingleton<IToolboxPlugin, GitHubMarketplacePlugin>();
 			}
 
-			_ugsMarketplaceEnabled = OperatingSystem.IsWindows() && deployConfig.Current.UnrealGameSyncMarketplace.Enabled;
+			_ugsMarketplaceEnabled = runtimeFeatures.UnrealGameSyncMarketplaceEnabled;
 			if (_ugsMarketplaceEnabled)
 			{
 				serviceCollection.AddSingleton(deployConfig.Current.UnrealGameSyncMarketplace);
@@ -141,8 +151,22 @@ namespace UnrealToolbox
 			RecordAppProcessStarted();
 		}
 
+		internal static RuntimeFeatures GetRuntimeFeatures(DeploySettings settings, bool isWindows)
+		{
+			return new RuntimeFeatures(
+				settings.SelfUpdate.Enabled && isWindows,
+				settings.HordeAgent.Enabled && isWindows,
+				settings.GitHubMarketplace.Enabled && isWindows,
+				settings.UnrealGameSyncMarketplace.Enabled && isWindows);
+		}
+
 		internal static string GetAppVersion()
-			=> Program.Update?.CurrentVersionString ?? "unknown";
+			=> GetAppVersion(AppContext.BaseDirectory, Program.Update?.CurrentVersionString);
+
+		internal static string GetAppVersion(string appDirectory, string? currentUpdateVersion)
+			=> currentUpdateVersion
+				?? SelfUpdateState.ReadVersion(new DirectoryReference(appDirectory))
+				?? "unknown";
 
 		internal static void ApplyTheme(AppTheme theme)
 		{
@@ -210,9 +234,12 @@ namespace UnrealToolbox
 			toolCatalog.Start();
 			ObserveStartupCompletion(toolCatalog);
 
-			SelfUpdateService selfUpdateService = _serviceProvider.GetRequiredService<SelfUpdateService>();
-			selfUpdateService.OnUpdateReady += UpdateReady;
-			selfUpdateService.Start();
+			SelfUpdateService? selfUpdateService = _serviceProvider.GetService<SelfUpdateService>();
+			if (selfUpdateService != null)
+			{
+				selfUpdateService.OnUpdateReady += UpdateReady;
+				selfUpdateService.Start();
+			}
 
 			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
 			notificationManager.Start();
@@ -487,6 +514,17 @@ namespace UnrealToolbox
 			}
 		}
 
+		internal static NativeMenu GetOrCreateTrayMenu(TrayIcon trayIcon)
+		{
+			NativeMenu? contextMenu = trayIcon.Menu;
+			if (contextMenu == null)
+			{
+				contextMenu = new NativeMenu();
+				trayIcon.Menu = contextMenu;
+			}
+			return contextMenu;
+		}
+
 		private void UpdateMenu()
 		{
 			NativeMenuItem settingsMenuItem = new NativeMenuItem("Settings...");
@@ -495,10 +533,9 @@ namespace UnrealToolbox
 			NativeMenuItem exitMenuItem = new NativeMenuItem("Exit");
 			exitMenuItem.Click += TrayIcon_Exit;
 
-			NativeMenu contextMenu = new NativeMenu();
-
 			TrayIcon trayIcon = TrayIcon.GetIcons(this)![0];
-			trayIcon.Menu = contextMenu;
+			NativeMenu contextMenu = GetOrCreateTrayMenu(trayIcon);
+			contextMenu.Items.Clear();
 
 			foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
 			{
