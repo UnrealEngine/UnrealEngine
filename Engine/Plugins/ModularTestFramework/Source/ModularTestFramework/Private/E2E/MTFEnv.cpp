@@ -183,7 +183,15 @@ void UMTFEnv::ClearEditorHandlers()
 
 int32 UMTFEnv::ClaimAdditionalClientSlot(bool& bOutGrew)
 {
-	for (int32 Idx = 1; Idx < Clients.Num(); ++Idx)
+	bOutGrew = false;
+
+	// A late-join needs an established baseline; before finalize stamps the roster boundary, no slot can be classified as additional.
+	if (BaselineClientCount == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	for (int32 Idx = BaselineClientCount; Idx < Clients.Num(); ++Idx)
 	{
 		if (Clients[Idx] == nullptr && !PendingAdditionalClientIndices.Contains(Idx))
 		{
@@ -215,6 +223,10 @@ int32 UMTFEnv::RequestAdditionalClient()
 
 	bool bGrew = false;
 	const int32 NewIdx = ClaimAdditionalClientSlot(bGrew);
+	if (NewIdx == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
 
 	if (!BackendState->RequestAdditionalClient(NewIdx))
 	{
@@ -227,6 +239,12 @@ int32 UMTFEnv::RequestAdditionalClient()
 
 bool UMTFEnv::IsAdditionalClientReady(int32 Idx)
 {
+	// A finalized slot removed its pending index, so the connected check must come first for the result to stay stable after first true; the baseline bound keeps the misuse ensure below reachable for non-late-join indices.
+	if (BaselineClientCount != INDEX_NONE && Idx >= BaselineClientCount && Clients.IsValidIndex(Idx) && Clients[Idx] != nullptr)
+	{
+		return true;
+	}
+
 	if (BackendState.IsValid())
 	{
 		FString TerminalReason;
@@ -244,10 +262,6 @@ bool UMTFEnv::IsAdditionalClientReady(int32 Idx)
 	if (!Clients.IsValidIndex(Idx))
 	{
 		return false;
-	}
-	if (Clients[Idx] != nullptr)
-	{
-		return true;
 	}
 	if (!BackendState.IsValid())
 	{
@@ -310,9 +324,14 @@ bool UMTFEnv::WaitForAdditionalClientReady(int32 Idx, FMTFWaitOptions Opts)
 	}
 
 	FString FailureReason;
-	if (BackendState.IsValid())
+	const bool bTerminalFailure = BackendState.IsValid() && BackendState->IsAdditionalClientFailed(Idx, FailureReason);
+
+	const bool bWaitStillOwnsSlot = PendingAdditionalClientIndices.Contains(Idx);
+
+	// A test-driven abandon mid-wait is an expected exit, not a join failure; any other exit that leaves this wait owning the slot is reported and released.
+	if (!bWaitStillOwnsSlot && !bTerminalFailure)
 	{
-		BackendState->IsAdditionalClientFailed(Idx, FailureReason);
+		return false;
 	}
 
 	if (FailureReason.IsEmpty())
@@ -322,7 +341,11 @@ bool UMTFEnv::WaitForAdditionalClientReady(int32 Idx, FMTFWaitOptions Opts)
 
 	UE_LOGF(LogModularTest, Error, "Additional client %d failed to join: %ls", Idx, *FailureReason);
 
-	PendingAdditionalClientIndices.Remove(Idx);
+	if (bWaitStillOwnsSlot)
+	{
+		AbandonAdditionalClientSlot(Idx);
+	}
+
 	return false;
 }
 
@@ -335,7 +358,7 @@ void UMTFEnv::AbandonAdditionalClientSlot(int32 Idx)
 
 	PendingAdditionalClientIndices.Remove(Idx);
 
-	if (Idx >= 1 && Clients.IsValidIndex(Idx))
+	if (BaselineClientCount != INDEX_NONE && Idx >= BaselineClientCount && Clients.IsValidIndex(Idx))
 	{
 		Clients[Idx] = nullptr;
 	}

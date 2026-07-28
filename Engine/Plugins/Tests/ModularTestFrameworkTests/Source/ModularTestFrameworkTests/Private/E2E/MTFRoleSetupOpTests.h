@@ -85,6 +85,16 @@ public:
 };
 
 UCLASS()
+class UMTFRoleSetupOp_JIPAbandonPendingBeforeReady_MP : public UMTFAcc_MultiProcessTestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetTags_Implementation() const override;
+	virtual void RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client) override;
+};
+
+UCLASS()
 class UMTFRoleSetupOp_JIPReclaimedClientServesOps : public UMTFAcc_TestBase
 {
 	GENERATED_BODY()

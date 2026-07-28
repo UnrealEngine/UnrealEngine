@@ -84,6 +84,16 @@ public:
 	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
 };
 
+// Pins UMTFAcc_Suite_MultiProcessOnly for tests exercising cross-process machinery (worker spawn, wire drain, JIP claims) that InProcess cannot reach.
+UCLASS(Abstract)
+class UMTFAcc_MultiProcessTestBase : public UMTFAcc_TestBase
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+};
+
 UCLASS()
 class UMTFAcc_CVarRoundtrip : public UMTFAcc_TestBase
 {
@@ -278,6 +288,15 @@ public:
 
 UCLASS()
 class UMTFAcc_Suite_InProcessOnly : public UE2EModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
+};
+
+UCLASS()
+class UMTFAcc_Suite_MultiProcessOnly : public UE2EModularTestSuite
 {
 	GENERATED_BODY()
 

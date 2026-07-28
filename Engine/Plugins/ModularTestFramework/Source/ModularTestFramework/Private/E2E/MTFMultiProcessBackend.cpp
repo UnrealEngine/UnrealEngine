@@ -573,7 +573,8 @@ void FMTFMultiProcessBackend::AdvanceInit()
 		return;
 	}
 
-	if (!UE::MTF::AreTimeoutsSuppressed() && SpawnTime > 0.0 && !AreAllRolesSettled())
+	// The init ceiling owns init; after finalize the per-test deadlines own health, and a ceiling-flip to Failed here would stop the claimed-slot pump below.
+	if ((Phase == EPhase::Pending || Phase == EPhase::Ready) && !UE::MTF::AreTimeoutsSuppressed() && SpawnTime > 0.0 && !AreAllRolesSettled())
 	{
 		const double TimeSinceSpawn = FPlatformTime::Seconds() - SpawnTime;
 		const FMTFInitTimeouts InitTimeouts = GetInitTimeouts(GetCostMultiplier());
@@ -586,8 +587,9 @@ void FMTFMultiProcessBackend::AdvanceInit()
 		}
 	}
 
-	// A claimed slot can still be mid-reset when init reaches Ready, and the readiness gate does not pump the pool; drive claimed slots until finalize so a Resetting slot advances instead of stalling.
-	if (bUsingPool && (Phase == EPhase::Pending || Phase == EPhase::Ready))
+	// A claimed slot can still be mid-reset after the backend finalizes - the suite-level ready-wait drives this loop too, so keep pumping or a pending re-Configure is orphaned until the next init.
+	// Only Server + baseline clients are pumped; JIP slots (indices at or past RequestedClientCount) belong to the claim path, and finalized baseline roles sit Idle with Configure sent, out of reach of the destructive branches.
+	if (bUsingPool)
 	{
 		if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
 		{
@@ -1043,8 +1045,8 @@ FString FMTFMultiProcessBackend::GetInitSkipReason() const
 
 FString FMTFMultiProcessBackend::GetLiveStatusText() const
 {
-	// Init and an outstanding Join-In-Progress claim are the two waits with no role to speak for them; otherwise the roles own the story.
-	if (Phase != EPhase::Pending && !PendingJoinInProgress.IsSet())
+	// Roles cannot explain a stall that lives in the pool - a claimed slot stuck mid-reset holds server-ready at 0.
+	if (!bUsingPool)
 	{
 		return FString();
 	}
@@ -1359,6 +1361,7 @@ void FMTFMultiProcessBackend::AbandonPendingJoinInProgress()
 	const int32 SlotIndex = PendingJoinInProgress->SlotIndex;
 	const FName ClientRoleTag = UE::MTF::E2E::ClientRoleName(SlotIndex);
 
+	// The Env route releases the pool only while its backend is bound; the direct release is idempotent and covers every other shape.
 	if (UMTFEnv* Env = OwningEnv.Get())
 	{
 		Env->AbandonAdditionalClientSlot(SlotIndex);
@@ -1374,6 +1377,11 @@ void FMTFMultiProcessBackend::AbandonPendingJoinInProgress()
 
 void FMTFMultiProcessBackend::AbandonAdditionalClient(int32 ReservedIdx)
 {
+	if (PendingJoinInProgress.IsSet() && PendingJoinInProgress->SlotIndex == ReservedIdx)
+	{
+		PendingJoinInProgress.Reset();
+	}
+
 	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
 	if (Pool == nullptr)
 	{
@@ -1395,6 +1403,12 @@ void FMTFMultiProcessBackend::ResetPerTestState()
 	if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
 	{
 		Pool->ReleaseAdditionalClientSlots();
+	}
+
+	// Staged late-join roles die with their released slots; the Finalized fast-path in TryFinalize would otherwise copy them into the next test's roster.
+	if (StagedClients.Num() > RequestedClientCount)
+	{
+		StagedClients.SetNum(RequestedClientCount);
 	}
 }
 

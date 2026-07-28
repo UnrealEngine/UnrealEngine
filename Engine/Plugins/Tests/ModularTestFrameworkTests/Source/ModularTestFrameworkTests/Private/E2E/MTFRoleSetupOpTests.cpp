@@ -354,6 +354,58 @@ void UMTFRoleSetupOp_JIPAbandonPendingBeforeReady::RunTest_E2E_Implementation(UM
 	TEST_ASSERT_TRUE(TEXT("Pending abandon leaves exactly one extra connection, no ghost"), ServerSeesConnectionCount(Env, Server, 2));
 }
 
+FString UMTFRoleSetupOp_JIPAbandonPendingBeforeReady_MP::GetTags_Implementation() const
+{
+	return TEXT("[Slow]");
+}
+
+void UMTFRoleSetupOp_JIPAbandonPendingBeforeReady_MP::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* /*Client*/)
+{
+	TEST_REQUIRE_VALID(TEXT("Env"), Env);
+	TEST_REQUIRE_VALID(TEXT("Server"), Server);
+	TEST_REQUIRE_TRUE(TEXT("MP: no connection leaked into this test by an earlier test"), ServerSeesConnectionCount(Env, Server, 1));
+
+	int32 FirstIdx = INDEX_NONE;
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		FirstIdx = Env->RequestAdditionalClient();
+		TEST_REQUIRE_TRUE(TEXT("MP: first JIP requested"), FirstIdx != INDEX_NONE);
+	}
+
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		Env->AbandonAdditionalClientSlot(FirstIdx);
+	}
+
+	int32 SecondIdx = INDEX_NONE;
+	{
+		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
+
+		SecondIdx = Env->RequestAdditionalClient();
+		TEST_REQUIRE_TRUE(TEXT("MP: second JIP requested after pending abandon"), SecondIdx != INDEX_NONE);
+		TEST_REQUIRE_TRUE(TEXT("MP: second JIP ready"), Env->WaitForAdditionalClientReady(SecondIdx));
+	}
+
+	Env->TickAll(30);
+
+	TEST_ASSERT_TRUE(TEXT("MP: pending abandon leaves exactly one extra connection, no ghost at settle"), ServerSeesConnectionCount(Env, Server, 2));
+
+	Env->TickAll(30);
+
+	// A poll cannot prove stability; a one-shot sample after the second settle window can.
+	const int32 SampledConnections = Server->RunInline(MTF_OP(TEXT("JIPAbandonPendingSampleConnectionCount")),
+		[](UWorld* ServerWorld) -> int32
+		{
+			UNetDriver* ServerNetDriver = ServerWorld != nullptr ? ServerWorld->GetNetDriver() : nullptr;
+
+			return ServerNetDriver != nullptr ? ServerNetDriver->ClientConnections.Num() : -1;
+		});
+
+	TEST_ASSERT_EQUAL_INT(TEXT("MP: connection count samples exactly 2 after a second settle window"), SampledConnections, 2);
+}
+
 FString UMTFRoleSetupOp_JIPReclaimedClientServesOps::GetTags_Implementation() const
 {
 	return TEXT("[Slow]");

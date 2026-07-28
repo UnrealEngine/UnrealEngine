@@ -354,10 +354,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
 	MODULARTESTFRAMEWORK_API void ClearEditorHandlers();
 
-	// Triggers a mid-test client connect. Returns reserved index, or INDEX_NONE on failure. GetClient returns nullptr at the slot until IsAdditionalClientReady flips true.
+	// Triggers a mid-test client connect. Returns reserved index, or INDEX_NONE on failure or when called before backend finalize stamps the baseline roster. GetClient returns nullptr at the slot until IsAdditionalClientReady flips true.
 	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
 	MODULARTESTFRAMEWORK_API int32 RequestAdditionalClient();
 
+	// Op-taking overloads share the contract above, including the INDEX_NONE return before backend finalize stamps the baseline roster.
 	template <
 		uint64 InitHash, auto InitDebugSource, typename TInitLambda,
 		uint64 CleanupHash, auto CleanupDebugSource, typename TCleanupLambda,
@@ -370,11 +371,11 @@ public:
 	template <uint64 InitHash, auto InitDebugSource, typename TInitLambda, typename... TInitArgs>
 	int32 RequestAdditionalClient(TMTFOpSite<InitHash, InitDebugSource>, TInitLambda&& InitLambda, TInitArgs&&... InitArgs);
 
-	// True once the late-join client at Idx has fully connected. Stable after first true.
+	// True once the late-join client at Idx has fully connected; polling this is what drives the finalize hand-off. Stable after first true until the slot is abandoned.
 	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
 	MODULARTESTFRAMEWORK_API bool IsAdditionalClientReady(int32 Idx);
 
-	// Blocks until the late-join client at Idx is fully connected. Default budget covers MP cold-spawn (OverallCeilingSeconds, scaled by the backend cost); the wait is provisioning, so it is neither clamped by nor charged against the per-test deadline.
+	// Blocks until the late-join client at Idx is fully connected. Default budget covers MP cold-spawn (OverallCeilingSeconds, scaled by the backend cost); the wait is provisioning, so it is neither clamped by nor charged against the per-test deadline. A false return means the late-join did not complete; a reservation this wait still owned has been released.
 	MODULARTESTFRAMEWORK_API bool WaitForAdditionalClientReady(int32 Idx, FMTFWaitOptions Opts = {});
 
 	// Releases the reservation at Idx; the slot is reusable by RequestAdditionalClient.
@@ -615,6 +616,10 @@ int32 UMTFEnv::RequestAdditionalClient(
 
 	bool bGrew = false;
 	const int32 NewIdx = ClaimAdditionalClientSlot(bGrew);
+	if (NewIdx == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
 
 	if (!BackendState->RequestAdditionalClient(NewIdx, Init, Cleanup))
 	{
@@ -652,6 +657,10 @@ int32 UMTFEnv::RequestAdditionalClient(TMTFOpSite<InitHash, InitDebugSource>, TI
 
 	bool bGrew = false;
 	const int32 NewIdx = ClaimAdditionalClientSlot(bGrew);
+	if (NewIdx == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
 
 	if (!BackendState->RequestAdditionalClient(NewIdx, Init, EmptyCleanup))
 	{

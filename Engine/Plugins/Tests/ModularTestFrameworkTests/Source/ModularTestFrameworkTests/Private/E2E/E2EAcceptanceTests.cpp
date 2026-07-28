@@ -61,6 +61,11 @@ TSubclassOf<UModularTestSuite> UMTFAcc_InProcessTestBase::GetTestSuite_Implement
 	return UMTFAcc_Suite_InProcessOnly::StaticClass();
 }
 
+TSubclassOf<UModularTestSuite> UMTFAcc_MultiProcessTestBase::GetTestSuite_Implementation() const
+{
+	return UMTFAcc_Suite_MultiProcessOnly::StaticClass();
+}
+
 void UMTFAcc_CVarRoundtrip::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
 {
 	UMTFBuiltInServerOps* Ops = RequireServerOps<UMTFBuiltInServerOps>(Server);
@@ -324,6 +329,13 @@ void UMTFAcc_Suite_InProcessOnly::DeclareTopology(FMTFEnvBuilder& Builder)
 	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
 	Builder.RequireClient();
 	Builder.RequireBackend(EMTFBackend::InProcess);
+}
+
+void UMTFAcc_Suite_MultiProcessOnly::DeclareTopology(FMTFEnvBuilder& Builder)
+{
+	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireClient();
+	Builder.RequireBackend(EMTFBackend::MultiProcess);
 }
 
 void UMTFAcc_InProcessWorldAndMatchStarted::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
