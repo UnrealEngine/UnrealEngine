@@ -14,8 +14,8 @@ assert_semantic_error(3506){U := union{}}
 
 verse_vm_only
 {
-# Macro 'union' is epic_internal — gate at SemanticAnalyzer.cpp:13376 rejects non-Epic packages
-assert_semantic_error(3506) { vpackage(P,/NotVerse.org,?Scope:=PublicUser) { snippet { U := union{N:int} } } }
+# Macro "union" does not require EpicInternal user scope
+assert_valid { vpackage(P,/NotVerse.org,?Scope:=PublicUser) { snippet { U := union{N:int} } } }
 
 assert_semantic_error(3619) { u:=union{}}
 assert_valid { u:=union{U:u}}
