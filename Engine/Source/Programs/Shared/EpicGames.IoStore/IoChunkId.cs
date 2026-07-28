@@ -61,6 +61,22 @@ namespace EpicGames.IoStore
 	};
 
 	/// <summary>
+	/// Utility methods for <see cref="IoChunkType"/>.
+	/// </summary>
+	public static class IoChunkTypeExtensions
+	{
+		/// <summary>
+		/// Returns whether the chunk type addresses a bulkdata related IoChunk or not.
+		/// </summary>
+		public static bool IsBulkDataType(this IoChunkType ioChunkType)
+		{
+			return ioChunkType == IoChunkType.BulkData
+				|| ioChunkType == IoChunkType.OptionalBulkData
+				|| ioChunkType == IoChunkType.MemoryMappedBulkData;
+		}
+	}
+
+	/// <summary>
 	/// The decoded components of an <see cref="IoChunkId"/> that addresses a bulk data chunk.
 	/// </summary>
 	/// <param name="PackageId">The package that owns the bulk data.</param>
@@ -220,12 +236,17 @@ namespace EpicGames.IoStore
 				? new CbObjectId(_data)
 				: CbObjectId.Zero;
 
+		/// <summary>
+		/// Gets whether the multi-output (optional segment) index is enabled. Meaningful for any chunk ID that
+		/// belongs to a package, both the package's export data and its bulk data, as an optional segment is
+		/// cooked as a second set of chunks for the same <see cref="IoStore.PackageId"/>.
+		/// </summary>
+		public bool MultiOutputIndexEnabled => IsValid() && (_data[9] & 0x01) != 0;
+
 		private PackageId PackageId =>
 			IsValid()
 				? new PackageId(BitConverter.ToUInt64(_data, 0))
 				: new PackageId();
-
-		private bool MultiOutputIndexEnabled => IsValid() && (_data[9] & 0x01) != 0;
 
 		private BulkDataCookedIndex BulkDataCookedIndex =>
 			IsValid()
