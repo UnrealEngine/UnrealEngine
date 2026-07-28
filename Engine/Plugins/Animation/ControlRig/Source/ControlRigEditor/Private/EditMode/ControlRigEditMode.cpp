@@ -1128,6 +1128,7 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 			}
 
 			const float AxisScale = GetAxesOnSelectionScale();
+			const float AxisThickness = GetAxesOnSelectionThickness();
 
 			if (bIsEditorWorld && (IsDisplayNullsEnabled() || ControlRig->IsConstructionModeEnabled()))
 			{
@@ -1146,8 +1147,8 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					return true;
 				});
 
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, AxisScale);
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), AxisScale);
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, AxisScale, AxisThickness);
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), AxisScale, AxisThickness);
 			}
 
 			const bool bDisplayAxesOnSelection = IsDisplayAxesOnSelectionEnabled();
@@ -1164,9 +1165,9 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					FTransform ElementTransform = Hierarchy->GetGlobalTransform(SelectedElement);
 					ElementTransform = ElementTransform * ComponentTransform;
 
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(AxisScale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, AxisScale, 0.f)), FLinearColor::Green, SDPG_Foreground);
-					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, AxisScale)), FLinearColor::Blue, SDPG_Foreground);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(AxisScale, 0.f, 0.f)), FLinearColor::Red, SDPG_Foreground, AxisThickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, AxisScale, 0.f)), FLinearColor::Green, SDPG_Foreground, AxisThickness);
+					PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, AxisScale)), FLinearColor::Blue, SDPG_Foreground, AxisThickness);
 				}
 			}
 
@@ -1177,17 +1178,18 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 				AxisScale > SMALL_NUMBER)
 			{
 				const float Scale = AxisScale;
+				const float Thickness = AxisThickness;
 				PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Socket) * 3);
 				static const FLinearColor SocketColor = FControlRigEditorStyle::Get().SocketUserInterfaceColor;
 
-				Hierarchy->ForEach<FRigSocketElement>([this, Hierarchy, PDI, ComponentTransform, Scale](FRigSocketElement* Socket)
+				Hierarchy->ForEach<FRigSocketElement>([this, Hierarchy, PDI, ComponentTransform, Scale, Thickness](FRigSocketElement* Socket)
 					{
 						FTransform ElementTransform = Hierarchy->GetGlobalTransform(Socket->GetIndex());
 						ElementTransform = ElementTransform * ComponentTransform;
 
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground);
-						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(Scale, 0.f, 0.f)), SocketColor, SDPG_Foreground, Thickness);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, Scale, 0.f)), SocketColor, SDPG_Foreground, Thickness);
+						PDI->DrawLine(ElementTransform.GetTranslation(), ElementTransform.TransformPosition(FVector(0.f, 0.f, Scale)), SocketColor, SDPG_Foreground, Thickness);
 
 						return true;
 					});
@@ -3987,6 +3989,11 @@ void FControlRigEditMode::ToggleDisplayAxesOnSelection()
 float FControlRigEditMode::GetAxesOnSelectionScale() const
 {
 	return GetDefault<UControlRigEditModeSettings>()->AxisScale;
+}
+
+float FControlRigEditMode::GetAxesOnSelectionThickness() const
+{
+	return GetDefault<UControlRigEditModeSettings>()->AxisThickness;
 }
 
 bool FControlRigEditMode::AreControlsVisible() const

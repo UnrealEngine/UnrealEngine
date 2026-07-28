@@ -363,6 +363,11 @@ float FControlRigEditorEditMode::GetAxesOnSelectionScale() const
 	return GetDefault<UControlRigEditorSettings>()->AxisScale;
 }
 
+float FControlRigEditorEditMode::GetAxesOnSelectionThickness() const
+{
+	return GetDefault<UControlRigEditorSettings>()->AxisThickness;
+}
+
 void FControlRigEditorEditMode::BindEditorCommands() const
 {
 	const FControlRigEditorCommands& Commands = FControlRigEditorCommands::Get();

@@ -337,6 +337,8 @@ public:
 
 	UE_API virtual float GetAxesOnSelectionScale() const;
 
+	UE_API virtual float GetAxesOnSelectionThickness() const;
+
 	/** Toggles visibility of acive control rig shapes inside the selected module in the viewport */
 	UE_API void ToggleModuleManipulators();
 

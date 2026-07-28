@@ -41,7 +41,9 @@ public:
 	virtual bool IsDisplayAxesOnSelectionEnabled() const override;;
 	virtual void ToggleDisplayAxesOnSelection() override;;
 
-	virtual float GetAxesOnSelectionScale() const override;;
+	virtual float GetAxesOnSelectionScale() const override;
+
+	virtual float GetAxesOnSelectionThickness() const override;
 
 	/** If set to true the edit mode will additionally render all bones */
 	bool bDrawHierarchyBones = false;
