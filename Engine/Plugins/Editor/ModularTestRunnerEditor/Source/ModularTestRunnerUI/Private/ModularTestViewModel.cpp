@@ -7,7 +7,7 @@
 #include "ModularTestScheduler.h"
 #include "ModularSpec.h"
 #include "ModularTest.h"
-#include "ModularTestExecutor.h"
+#include "ModularTestLiveEvents.h"
 #include "ModularTestLog.h"
 #include "ModularTestRunnerUICore.h"
 #include "ModularTestSuite.h"
@@ -159,6 +159,9 @@ FModularTestViewModel::~FModularTestViewModel()
 	FAutomationTestFramework::Get().OnAfterAllTestsEvent.RemoveAll(this);
 	FAutomationTestFramework::Get().OnTestStartEvent.RemoveAll(this);
 	FAutomationTestFramework::Get().OnTestEndEvent.RemoveAll(this);
+
+	// The hub lazily resurrects after its module shuts down, so the instance is fetched fresh here rather than cached at bind.
+	FModularTestLiveEvents::Get().OnPhaseEvent.RemoveAll(this);
 }
 
 void FModularTestViewModel::Initialize()
@@ -167,6 +170,7 @@ void FModularTestViewModel::Initialize()
 	FAutomationTestFramework::Get().OnAfterAllTestsEvent.AddSP(this, &FModularTestViewModel::OnAfterAllTests);
 	FAutomationTestFramework::Get().OnTestStartEvent.AddSP(this, &FModularTestViewModel::OnTestStart);
 	FAutomationTestFramework::Get().OnTestEndEvent.AddSP(this, &FModularTestViewModel::OnTestEnd);
+	FModularTestLiveEvents::Get().OnPhaseEvent.AddSP(this, &FModularTestViewModel::HandlePhaseEvent);
 
 	// A persisted choice must apply before the first discovery; with none, leave the override unset so the cmdline value wins.
 	EMTFBackend PersistedBackend = EMTFBackend::InProcess;
@@ -252,6 +256,53 @@ void FModularTestViewModel::AppendRunSummaryLine(const FTestItemBase& Test, cons
 			Root->AddMessageLog(FTestLogMessage{ Summary, CompletionStatus == EAutomationState::Fail ? EAutomationEventType::Error : EAutomationEventType::Info });
 			return;
 		}
+	}
+}
+
+void FModularTestViewModel::HandlePhaseEvent(const FModularTestPhaseEvent& Event) const
+{
+	// Outcome defaults to Completed on every event, so only a completion may be read for severity.
+	const bool bCompletion = Event.Type == EModularTestPhaseEventType::PhaseCompleted || Event.Type == EModularTestPhaseEventType::RunCompleted;
+	const bool bLoudOutcome = bCompletion && (Event.Outcome == EModularTestPhaseOutcome::Failed || Event.Outcome == EModularTestPhaseOutcome::TimedOut);
+
+	const FTestLogMessage Message{ ModularTestRunnerUICore::FormatPhaseEventLine(Event, FDateTime::Now()), bLoudOutcome ? EAutomationEventType::Error : EAutomationEventType::Info };
+
+	// Run boundaries, and any milestone emitted outside a phase, name no plugin and belong on every root.
+	const bool bAllRoots = Event.PluginName.IsEmpty();
+
+	bool bAppendedLine = false;
+
+	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	{
+		if (!Root.IsValid() || (!bAllRoots && Root->GetPluginName() != Event.PluginName))
+		{
+			continue;
+		}
+
+		Root->AddMessageLog(Message);
+		bAppendedLine = true;
+
+		if (!bAllRoots)
+		{
+			break;
+		}
+	}
+
+	if (!bAllRoots && !Event.SuiteDisplayName.IsEmpty())
+	{
+		// Both lifecycle keys resolve to the same suite row, so the setup key stands in for any phase.
+		const FString SuiteKey = ModularTestRunnerUICore::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), *Event.PluginName, *Event.SuiteDisplayName));
+		if (const TSharedPtr<FTestItemBase> SuiteItem = GetTestByFullName(SuiteKey))
+		{
+			SuiteItem->AddMessageLog(Message);
+			bAppendedLine = true;
+		}
+	}
+
+	// Each broadcast costs a full filter pass and an expansion re-apply, so an event that reached no row must not pay for one.
+	if (bAppendedLine)
+	{
+		OnDataChanged.Broadcast();
 	}
 }
 

@@ -13,6 +13,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputCoreTypes.h"
 #include "Misc/ConfigCacheIni.h"
+#include "ModularTestRunner.h"
 #include "ModularTestRunnerStyle.h"
 #include "ModularTestRunnerUICore.h"
 #include "ModularTestViewModel.h"
@@ -28,6 +29,9 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Images/SThrobber.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
@@ -393,7 +397,17 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 				]
 			]
 		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4.f, 2.f, 4.f, 4.f)
+		[
+			BuildLiveStatusRow()
+		]
 	];
+
+	// The row has to surface runs this window never started, so the poll is unconditional rather than armed by the run button.
+	LiveStatusPollHandle = RegisterActiveTimer(0.25f, FWidgetActiveTimerDelegate::CreateSP(this, &SModularTestRunnerWindow::RefreshLiveStatus));
 
 	if (!bHasInjectedViewModel)
 	{
@@ -515,6 +529,42 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 	];
 
+	// Only test and suite rows carry an identity the live status names, so a plugin row never carries the live marker.
+	TAttribute<EVisibility> LiveRowVisibility;
+	if (Item->GetType() == FTestItemBase::EItemType::Test)
+	{
+		const FString RegisteredPath = ModularTestRunnerUICore::MakeRegisteredTestPath(Item);
+		LiveRowVisibility = TAttribute<EVisibility>::CreateLambda([this, RegisteredPath]() { return GetLiveTestRowVisibility(RegisteredPath); });
+	}
+	else if (Item->GetType() == FTestItemBase::EItemType::Suite)
+	{
+		const FString SuiteDisplayName = Item->GetDisplayName();
+		LiveRowVisibility = TAttribute<EVisibility>::CreateLambda([this, SuiteDisplayName]() { return GetLiveSuiteRowVisibility(SuiteDisplayName); });
+	}
+
+	if (LiveRowVisibility.IsBound())
+	{
+		RowBox->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(8.f, 0.f, 0.f, 0.f)
+		[
+			SNew(SThrobber)
+			.Visibility(LiveRowVisibility)
+		];
+
+		RowBox->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(4.f, 0.f, 0.f, 0.f)
+		[
+			SNew(STextBlock)
+			.Visibility(LiveRowVisibility)
+			.Text(this, &SModularTestRunnerWindow::GetLiveRowElapsedText)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		];
+	}
+
 	return SNew(STableRow<FTestItemPtr>, OwnerTable)
 	.Padding(FMargin(ExtraLeftPadding, 1.f, 0.f, 1.f))
 	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); })
@@ -543,7 +593,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(TSharedRef<FTestLo
 	];
 }
 
-TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton() const
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton()
 {
 	return SNew( SButton )
 	.ToolTipText_Lambda([this]() { return IsInMountMode() ? LOCTEXT("MountSelectionTip", "Mount the selected plugins") : LOCTEXT("StartStopTests", "Start / Stop tests"); })
@@ -657,6 +707,137 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildTagsInsertDropdown()
 			SNew(STextBlock)
 			.Text(LOCTEXT("TagsInsertLabel", "Tags"))
 		];
+}
+
+TSharedRef<SWidget> SModularTestRunnerWindow::BuildLiveStatusRow() const
+{
+	return SNew(SBorder)
+	.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+	.Padding(FMargin(4.f, 2.f))
+	.Visibility(this, &SModularTestRunnerWindow::GetLiveStatusRowVisibility)
+	[
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(this, &SModularTestRunnerWindow::GetLiveStatusHeadline)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(8.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SBox)
+				.WidthOverride(160.f)
+				.Visibility(this, &SModularTestRunnerWindow::GetLiveStatusBudgetVisibility)
+				[
+					SNew(SProgressBar)
+					.Percent(this, &SModularTestRunnerWindow::GetLiveStatusBudgetFraction)
+					.FillColorAndOpacity(this, &SModularTestRunnerWindow::GetLiveStatusBudgetColor)
+				]
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(STextBlock)
+			.Text(this, &SModularTestRunnerWindow::GetLiveStatusDetailText)
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.AutoWrapText(true)
+			.Visibility(this, &SModularTestRunnerWindow::GetLiveStatusDetailVisibility)
+		]
+	];
+}
+
+EActiveTimerReturnType SModularTestRunnerWindow::RefreshLiveStatus(double InCurrentTime, float InDeltaTime)
+{
+	LiveStatusSnapshot = FModularTestRunner::GetLiveRunStatus();
+
+	if (!LiveStatusSnapshot.bRunning)
+	{
+		bCancelRequested = false;
+	}
+
+	return EActiveTimerReturnType::Continue;
+}
+
+FText SModularTestRunnerWindow::GetLiveStatusHeadline() const
+{
+	return FText::FromString(ModularTestRunnerUICore::BuildLiveStatusHeadline(LiveStatusSnapshot, FPlatformTime::Seconds(), bCancelRequested));
+}
+
+FText SModularTestRunnerWindow::GetLiveStatusDetailText() const
+{
+	return FText::FromString(LiveStatusSnapshot.DetailText);
+}
+
+EVisibility SModularTestRunnerWindow::GetLiveStatusRowVisibility() const
+{
+	// The snapshot reports the run this editor hosts, so a command-line or Session Frontend run pins the row as well.
+	return LiveStatusSnapshot.bRunning ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SModularTestRunnerWindow::GetLiveStatusBudgetVisibility() const
+{
+	// The bar tracks the run count whenever it is not tracking a phase budget, so a live run always has a bar mode.
+	return LiveStatusSnapshot.bRunning ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SModularTestRunnerWindow::GetLiveStatusDetailVisibility() const
+{
+	return LiveStatusSnapshot.DetailText.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+}
+
+TOptional<float> SModularTestRunnerWindow::GetLiveStatusBudgetFraction() const
+{
+	const double NowSeconds = FPlatformTime::Seconds();
+
+	if (ModularTestRunnerUICore::IsPhaseBudgetBarMode(LiveStatusSnapshot, NowSeconds))
+	{
+		return ModularTestRunnerUICore::ComputeBudgetFraction(LiveStatusSnapshot.PhaseStartSeconds, LiveStatusSnapshot.PhaseBudgetSeconds, NowSeconds);
+	}
+
+	return ModularTestRunnerUICore::ComputeRunFraction(LiveStatusSnapshot.CompletedTests, LiveStatusSnapshot.TotalTests);
+}
+
+FSlateColor SModularTestRunnerWindow::GetLiveStatusBudgetColor() const
+{
+	const double NowSeconds = FPlatformTime::Seconds();
+
+	// Amber reads as "past a budget", so a bar tracking the run count must never borrow it.
+	if (!ModularTestRunnerUICore::IsPhaseBudgetBarMode(LiveStatusSnapshot, NowSeconds))
+	{
+		return FStyleColors::Primary;
+	}
+
+	const bool bOverBudget = ModularTestRunnerUICore::IsOverBudget(LiveStatusSnapshot.PhaseStartSeconds, LiveStatusSnapshot.PhaseBudgetSeconds, NowSeconds);
+
+	return bOverBudget ? FStyleColors::Warning : FStyleColors::Primary;
+}
+
+EVisibility SModularTestRunnerWindow::GetLiveTestRowVisibility(const FString& ItemRegisteredPath) const
+{
+	return ModularTestRunnerUICore::IsLiveTestRow(LiveStatusSnapshot, ItemRegisteredPath) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SModularTestRunnerWindow::GetLiveSuiteRowVisibility(const FString& SuiteDisplayName) const
+{
+	return ModularTestRunnerUICore::IsLiveSuiteRow(LiveStatusSnapshot, SuiteDisplayName) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FText SModularTestRunnerWindow::GetLiveRowElapsedText() const
+{
+	return FText::FromString(ModularTestRunnerUICore::FormatLiveRowElapsed(LiveStatusSnapshot.PhaseDisplayName, LiveStatusSnapshot.PhaseStartSeconds, FPlatformTime::Seconds()));
 }
 
 FText SModularTestRunnerWindow::OnGetCheckedTestsCount() const
@@ -886,7 +1067,7 @@ void SModularTestRunnerWindow::ReselectRebuiltItem()
 	}
 }
 
-FReply SModularTestRunnerWindow::OnClickRunButton() const
+FReply SModularTestRunnerWindow::OnClickRunButton()
 {
 	if (IsInMountMode())
 	{
@@ -896,10 +1077,14 @@ FReply SModularTestRunnerWindow::OnClickRunButton() const
 
 	if (ViewModel->IsRunning())
 	{
+		// Covers any snapshot that still reports a run after the request, not a progress state this window gets to paint.
+		bCancelRequested = true;
 		ViewModel->CancelTests();
 	}
 	else
 	{
+		// A re-dispatch inside the poll gap would otherwise inherit the cancelled run's flag for its whole duration.
+		bCancelRequested = false;
 		ViewModel->RunCheckedTests();
 	}
 	return FReply::Handled();

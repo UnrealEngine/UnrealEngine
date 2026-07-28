@@ -18,6 +18,7 @@
 #include "Layout/Geometry.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -31,7 +32,7 @@ FText FModularTestRunnerWindowTestAccessor::OnGetCheckedTestsCount(const SModula
 	return Window.OnGetCheckedTestsCount();
 }
 
-FReply FModularTestRunnerWindowTestAccessor::OnClickRunButton(const SModularTestRunnerWindow& Window)
+FReply FModularTestRunnerWindowTestAccessor::OnClickRunButton(SModularTestRunnerWindow& Window)
 {
 	return Window.OnClickRunButton();
 }
@@ -135,6 +136,75 @@ void FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(const SModula
 FReply FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(const SModularTestRunnerWindow& Window, const FKeyEvent& KeyEvent)
 {
 	return Window.OnLogListKeyDown(FGeometry(), KeyEvent);
+}
+
+void FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(SModularTestRunnerWindow& Window)
+{
+	if (Window.LiveStatusPollHandle.IsValid())
+	{
+		Window.UnRegisterActiveTimer(Window.LiveStatusPollHandle.ToSharedRef());
+		Window.LiveStatusPollHandle.Reset();
+	}
+}
+
+void FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(SModularTestRunnerWindow& Window, const FModularTestLiveStatus& Snapshot)
+{
+	Window.LiveStatusSnapshot = Snapshot;
+}
+
+void FModularTestRunnerWindowTestAccessor::SetCancelRequested(SModularTestRunnerWindow& Window, bool bCancelRequested)
+{
+	Window.bCancelRequested = bCancelRequested;
+}
+
+FText FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveStatusHeadline();
+}
+
+FText FModularTestRunnerWindowTestAccessor::GetLiveStatusDetailText(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveStatusDetailText();
+}
+
+EVisibility FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveStatusRowVisibility();
+}
+
+EVisibility FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetVisibility(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveStatusBudgetVisibility();
+}
+
+EVisibility FModularTestRunnerWindowTestAccessor::GetLiveStatusDetailVisibility(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveStatusDetailVisibility();
+}
+
+TOptional<float> FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetFraction(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveStatusBudgetFraction();
+}
+
+FSlateColor FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetColor(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveStatusBudgetColor();
+}
+
+EVisibility FModularTestRunnerWindowTestAccessor::GetLiveTestRowVisibility(const SModularTestRunnerWindow& Window, const FString& ItemRegisteredPath)
+{
+	return Window.GetLiveTestRowVisibility(ItemRegisteredPath);
+}
+
+EVisibility FModularTestRunnerWindowTestAccessor::GetLiveSuiteRowVisibility(const SModularTestRunnerWindow& Window, const FString& SuiteDisplayName)
+{
+	return Window.GetLiveSuiteRowVisibility(SuiteDisplayName);
+}
+
+FText FModularTestRunnerWindowTestAccessor::GetLiveRowElapsedText(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetLiveRowElapsedText();
 }
 
 void FModularTestRunnerWindowTestAccessor::ReleaseViewModel(SModularTestRunnerWindow& Window)
@@ -291,6 +361,24 @@ namespace
 		FModularTestRunnerWindowTestAccessor::SetLogSelection(Window, Message);
 
 		return CollectMenuEntryLabels(FModularTestRunnerWindowTestAccessor::OnLogContextMenuOpening(Window));
+	}
+
+	// The row reads the wall clock every paint, so phase ages are staged relative to now rather than as fixed stamps.
+	// Fixtures pause the poll before injecting, so an injected snapshot cannot be overwritten even if the It body yields.
+	FModularTestLiveStatus MakeRunningStatus(const FString& PhaseDisplayName, double PhaseAgeSeconds, double PhaseBudgetSeconds)
+	{
+		const double NowSeconds = FPlatformTime::Seconds();
+
+		FModularTestLiveStatus Status;
+		Status.bRunning = true;
+		Status.CompletedTests = 2;
+		Status.TotalTests = 12;
+		Status.PhaseDisplayName = PhaseDisplayName;
+		Status.PhaseStartSeconds = NowSeconds - PhaseAgeSeconds;
+		Status.PhaseBudgetSeconds = PhaseBudgetSeconds;
+		Status.RunStartSeconds = NowSeconds - PhaseAgeSeconds;
+
+		return Status;
 	}
 }
 
@@ -889,6 +977,225 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			// The wall lives in MountPlugins' dispatch-busy guard, not the enable; parity with the Mount all button.
 			TEST_ASSERT_TRUE(TEXT("Mount mode enables the button in-host"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
+		});
+	});
+
+	Describe(TEXT("LiveStatusRow"), [this]()
+	{
+		It(TEXT("Widget_LiveStatusRowCollapsesUntilRunning"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
+			TEST_ASSERT_TRUE(TEXT("An idle snapshot collapses the row instead of leaving a blank strip"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Collapsed);
+
+			// Nothing about this window's own run state changes across the two reads, so only the injected snapshot can drive them.
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("SuiteSetup"), 145.0, 900.0));
+			TEST_ASSERT_TRUE(TEXT("A running snapshot pins the row"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Visible);
+
+			const FString Headline = FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(*Runner).ToString();
+			TEST_ASSERT_TRUE(TEXT("The pinned headline names the live phase"), Headline.Contains(TEXT("SuiteSetup")));
+			TEST_ASSERT_TRUE(TEXT("The pinned headline clocks the phase against its budget"), Headline.Contains(TEXT("/900s")));
+		});
+
+		It(TEXT("Widget_LiveStatusBarSwitchesBudgetToRunCount"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			// Count mode reads 2 of 12; each count-mode snapshot below is phase-less or unbudgeted, so drift cannot change its mode or bring a time reading near that fill.
+			const float ExpectedRunFill = 2.0f / 12.0f;
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
+			TEST_ASSERT_TRUE(TEXT("An idle snapshot collapses the bar"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetVisibility(*Runner) == EVisibility::Collapsed);
+
+			FModularTestLiveStatus Stale = MakeRunningStatus(TEXT("SuiteSetup"), 450.0, 900.0);
+			Stale.PhaseDisplayName.Reset();
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, Stale);
+
+			TEST_ASSERT_TRUE(TEXT("A phase-less snapshot still shows a bar rather than leaving a gap mid-run"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetVisibility(*Runner) == EVisibility::Visible);
+			const TOptional<float> StaleFill = FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetFraction(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("A phase-less snapshot reports a fraction"), StaleFill.IsSet());
+			TEST_ASSERT_TRUE(TEXT("A phase-less snapshot counts tests instead of filling from a lingering phase stamp"), FMath::IsNearlyEqual(StaleFill.GetValue(), ExpectedRunFill, 0.01f));
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("SuiteSetup"), 450.0, 900.0));
+			TEST_ASSERT_TRUE(TEXT("A live phase shows the budget bar"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetVisibility(*Runner) == EVisibility::Visible);
+
+			const TOptional<float> HalfSpent = FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetFraction(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("A budgeted phase reports a fraction"), HalfSpent.IsSet());
+			TEST_ASSERT_TRUE(TEXT("Half the budget elapsed reads as a half-filled bar"), FMath::IsNearlyEqual(HalfSpent.GetValue(), 0.5f, 0.01f));
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 12.0, 0.0));
+			TEST_ASSERT_TRUE(TEXT("An unbudgeted phase still shows the bar"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetVisibility(*Runner) == EVisibility::Visible);
+			const TOptional<float> UnbudgetedFill = FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetFraction(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("An unbudgeted phase reports a fraction from the run count"), UnbudgetedFill.IsSet());
+			TEST_ASSERT_TRUE(TEXT("An unbudgeted phase counts tests"), FMath::IsNearlyEqual(UnbudgetedFill.GetValue(), ExpectedRunFill, 0.01f));
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("SuiteSetup"), 1.0, 900.0));
+			TEST_ASSERT_TRUE(TEXT("A fresh suite phase shows the bar from its first second"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetVisibility(*Runner) == EVisibility::Visible);
+			const TOptional<float> FreshSuiteFill = FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetFraction(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("A fresh suite phase reports a fraction"), FreshSuiteFill.IsSet());
+			TEST_ASSERT_TRUE(TEXT("A fresh suite phase takes its budget, so the bar reads near empty rather than at the run count"), FreshSuiteFill.GetValue() < ExpectedRunFill);
+
+			FModularTestLiveStatus Uncounted = MakeRunningStatus(TEXT("RunTest"), 145.0, 0.0);
+			Uncounted.CompletedTests = 0;
+			Uncounted.TotalTests = 0;
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, Uncounted);
+			TEST_ASSERT_TRUE(TEXT("A run counting no tests still shows the bar"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetVisibility(*Runner) == EVisibility::Visible);
+			TEST_ASSERT_FALSE(TEXT("A run counting no tests leaves the fraction unset so the bar runs as a marquee"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetFraction(*Runner).IsSet());
+		});
+
+		It(TEXT("Widget_LiveStatusBudgetColorFlipsPastBudget"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("SuiteSetup"), 145.0, 900.0));
+			TEST_ASSERT_TRUE(TEXT("A phase inside its budget fills in the ordinary bar color"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetColor(*Runner) == FStyleColors::Primary);
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("SuiteSetup"), 1000.0, 900.0));
+			TEST_ASSERT_TRUE(TEXT("A phase past its budget fills in the warning color"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetColor(*Runner) == FStyleColors::Warning);
+
+			// Amber has to mean "past a budget", so a bar counting tests keeps the ordinary color however stale its stamp reads.
+			FModularTestLiveStatus StaleOverBudget = MakeRunningStatus(TEXT("SuiteSetup"), 1000.0, 900.0);
+			StaleOverBudget.PhaseDisplayName.Reset();
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, StaleOverBudget);
+			TEST_ASSERT_TRUE(TEXT("A phase-less bar counting tests never borrows the over-budget warning color"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetColor(*Runner) == FStyleColors::Primary);
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 145.0, 0.0));
+			TEST_ASSERT_TRUE(TEXT("An unbudgeted test phase counts tests in the ordinary color"), FModularTestRunnerWindowTestAccessor::GetLiveStatusBudgetColor(*Runner) == FStyleColors::Primary);
+		});
+
+		It(TEXT("Widget_LiveStatusDetailLineCollapsesWhenEmpty"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			const FModularTestLiveStatus WithoutDetail = MakeRunningStatus(TEXT("SuiteSetup"), 145.0, 900.0);
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, WithoutDetail);
+			TEST_ASSERT_TRUE(TEXT("An empty detail leaves no blank second line"), FModularTestRunnerWindowTestAccessor::GetLiveStatusDetailVisibility(*Runner) == EVisibility::Collapsed);
+
+			FModularTestLiveStatus WithDetail = WithoutDetail;
+			WithDetail.DetailText = TEXT("server ready 1/1, clients ready 0/2");
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, WithDetail);
+
+			TEST_ASSERT_TRUE(TEXT("A populated detail shows the second line"), FModularTestRunnerWindowTestAccessor::GetLiveStatusDetailVisibility(*Runner) == EVisibility::Visible);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The detail line renders the snapshot text verbatim"), FModularTestRunnerWindowTestAccessor::GetLiveStatusDetailText(*Runner).ToString(), TEXT("server ready 1/1, clients ready 0/2"));
+		});
+
+		It(TEXT("Widget_LiveStatusHeadlineReadsCancellingOnStop"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("SuiteSetup"), 145.0, 900.0));
+			TEST_REQUIRE_TRUE(TEXT("The headline names the phase before the cancel"), FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(*Runner).ToString().Contains(TEXT("SuiteSetup")));
+
+			FModularTestRunnerWindowTestAccessor::SetCancelRequested(*Runner, true);
+			TEST_ASSERT_EQUAL_STRING(TEXT("A requested cancel replaces the whole headline"), FModularTestRunnerWindowTestAccessor::GetLiveStatusHeadline(*Runner).ToString(), TEXT("Cancelling..."));
+			TEST_ASSERT_TRUE(TEXT("The row stays pinned through the cancel so the wait stays visible"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Visible);
+		});
+
+		It(TEXT("Widget_LiveRowMarkerFollowsTheSnapshot"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			const FString LiveTestPath = TEXT("ModularTest.FixturePlugin.FixtureSuite.FixtureTest");
+
+			// A test-phase age stays far from the threshold because the wall clock moves between injection and read; tier-1 pins own the boundary.
+			FModularTestLiveStatus TestPhase = MakeRunningStatus(TEXT("RunTest"), 145.0, 900.0);
+			TestPhase.CurrentTestPath = LiveTestPath;
+			TestPhase.SuiteDisplayName = TEXT("FixtureSuite");
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, TestPhase);
+
+			TEST_ASSERT_TRUE(TEXT("The running test row shows its marker"), FModularTestRunnerWindowTestAccessor::GetLiveTestRowVisibility(*Runner, LiveTestPath) == EVisibility::Visible);
+			TEST_ASSERT_TRUE(TEXT("Every other test row stays unmarked"), FModularTestRunnerWindowTestAccessor::GetLiveTestRowVisibility(*Runner, TEXT("ModularTest.FixturePlugin.FixtureSuite.OtherTest")) == EVisibility::Collapsed);
+			TEST_ASSERT_TRUE(TEXT("A test phase leaves the owning suite row unmarked"), FModularTestRunnerWindowTestAccessor::GetLiveSuiteRowVisibility(*Runner, TEXT("FixtureSuite")) == EVisibility::Collapsed);
+			TEST_ASSERT_FALSE(TEXT("A test phase well past the threshold clocks the marked row"), FModularTestRunnerWindowTestAccessor::GetLiveRowElapsedText(*Runner).ToString().IsEmpty());
+
+			// This age sits below the threshold on purpose: a suite phase clocks regardless, so the read proves the bypass rather than the threshold.
+			FModularTestLiveStatus SuitePhase = MakeRunningStatus(TEXT("SuiteSetup"), 0.5, 900.0);
+			SuitePhase.CurrentTestPath = LiveTestPath;
+			SuitePhase.SuiteDisplayName = TEXT("FixtureSuite");
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, SuitePhase);
+
+			TEST_ASSERT_TRUE(TEXT("A suite phase moves the marker onto the suite row"), FModularTestRunnerWindowTestAccessor::GetLiveSuiteRowVisibility(*Runner, TEXT("FixtureSuite")) == EVisibility::Visible);
+			TEST_ASSERT_TRUE(TEXT("A suite phase takes the marker off the test row its path still names"), FModularTestRunnerWindowTestAccessor::GetLiveTestRowVisibility(*Runner, LiveTestPath) == EVisibility::Collapsed);
+			TEST_ASSERT_FALSE(TEXT("A suite phase clocks its row from the first second, with no threshold to cross"), FModularTestRunnerWindowTestAccessor::GetLiveRowElapsedText(*Runner).ToString().IsEmpty());
+
+			FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
+
+			TEST_ASSERT_TRUE(TEXT("An idle snapshot marks no test row"), FModularTestRunnerWindowTestAccessor::GetLiveTestRowVisibility(*Runner, LiveTestPath) == EVisibility::Collapsed);
+			TEST_ASSERT_TRUE(TEXT("An idle snapshot marks no suite row"), FModularTestRunnerWindowTestAccessor::GetLiveSuiteRowVisibility(*Runner, TEXT("FixtureSuite")) == EVisibility::Collapsed);
+			TEST_ASSERT_EQUAL_STRING(TEXT("An idle snapshot prints no clock"), FModularTestRunnerWindowTestAccessor::GetLiveRowElapsedText(*Runner).ToString(), TEXT(""));
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

@@ -15,6 +15,7 @@ class UModularTestSuite;
 class UModularTest;
 class FTestItemBase;
 struct FItemDetailsVisitor;
+struct FModularTestPhaseEvent;
 struct FModularTestUnmountParentResult;
 
 class FModularTestViewModel : public TSharedFromThis<FModularTestViewModel>
@@ -22,6 +23,12 @@ class FModularTestViewModel : public TSharedFromThis<FModularTestViewModel>
 public:
 	MODULARTESTRUNNERUI_API FModularTestViewModel();
 	MODULARTESTRUNNERUI_API ~FModularTestViewModel();
+
+	// Owns delegate registrations released in the destructor.
+	FModularTestViewModel(const FModularTestViewModel&) = delete;
+	FModularTestViewModel& operator=(const FModularTestViewModel&) = delete;
+	FModularTestViewModel(FModularTestViewModel&&) = delete;
+	FModularTestViewModel& operator=(FModularTestViewModel&&) = delete;
 
 	void Initialize();
 	MODULARTESTRUNNERUI_API void Refresh();
@@ -55,10 +62,14 @@ public:
 	FOnRunStateChanged OnRunStateChanged;
 
 private:
+	// The editor-context test companion seeds the tree and drives the live-event handler directly.
+	friend class FModularTestViewModelTestAccessor;
+
 	void OnBeforeAllTests();
 	void OnAfterAllTests();
 	void OnTestStart(FAutomationTestBase* StartedTest) const;
 	void OnTestEnd(FAutomationTestBase* CompletedTest) const;
+	MODULARTESTRUNNERUI_API void HandlePhaseEvent(const FModularTestPhaseEvent& Event) const;
 	void AppendRunSummaryLine(const FTestItemBase& Test, const FString& TestFullName, EAutomationState CompletionStatus, double DurationSeconds) const;
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 

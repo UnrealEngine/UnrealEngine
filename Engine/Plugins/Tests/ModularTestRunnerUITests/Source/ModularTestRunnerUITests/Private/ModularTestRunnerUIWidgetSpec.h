@@ -18,13 +18,13 @@ class FModularTestViewModel;
 
 #if WITH_MODULAR_TEST_RUNNER
 
-// The runner window befriends this class so tests drive its private handlers directly, without Slate input simulation.
+// The runner window befriends this class so tests inject live-status state and drive its private handlers directly, without Slate input simulation.
 class FModularTestRunnerWindowTestAccessor
 {
 public:
 	static FModularTestViewModel* GetViewModel(const SModularTestRunnerWindow& Window);
 	static FText OnGetCheckedTestsCount(const SModularTestRunnerWindow& Window);
-	static FReply OnClickRunButton(const SModularTestRunnerWindow& Window);
+	static FReply OnClickRunButton(SModularTestRunnerWindow& Window);
 	static FText GetRunButtonLabel(const SModularTestRunnerWindow& Window);
 	static bool IsRunButtonEnabled(const SModularTestRunnerWindow& Window);
 	static ECheckBoxState GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
@@ -46,6 +46,20 @@ public:
 	static TSharedPtr<SWidget> OnLogContextMenuOpening(const SModularTestRunnerWindow& Window);
 	static void CopySelectedLogMessages(const SModularTestRunnerWindow& Window);
 	static FReply OnLogListKeyDown(const SModularTestRunnerWindow& Window, const FKeyEvent& KeyEvent);
+
+	static void PauseLiveStatusPolling(SModularTestRunnerWindow& Window);
+	static void SetLiveStatusSnapshot(SModularTestRunnerWindow& Window, const FModularTestLiveStatus& Snapshot);
+	static void SetCancelRequested(SModularTestRunnerWindow& Window, bool bCancelRequested);
+	static FText GetLiveStatusHeadline(const SModularTestRunnerWindow& Window);
+	static FText GetLiveStatusDetailText(const SModularTestRunnerWindow& Window);
+	static EVisibility GetLiveStatusRowVisibility(const SModularTestRunnerWindow& Window);
+	static EVisibility GetLiveStatusBudgetVisibility(const SModularTestRunnerWindow& Window);
+	static EVisibility GetLiveStatusDetailVisibility(const SModularTestRunnerWindow& Window);
+	static TOptional<float> GetLiveStatusBudgetFraction(const SModularTestRunnerWindow& Window);
+	static FSlateColor GetLiveStatusBudgetColor(const SModularTestRunnerWindow& Window);
+	static EVisibility GetLiveTestRowVisibility(const SModularTestRunnerWindow& Window, const FString& ItemRegisteredPath);
+	static EVisibility GetLiveSuiteRowVisibility(const SModularTestRunnerWindow& Window, const FString& SuiteDisplayName);
+	static FText GetLiveRowElapsedText(const SModularTestRunnerWindow& Window);
 
 	// The window destructor cancels the runner via its viewmodel; detach it at teardown so tests do not cancel their own live run.
 	static void ReleaseViewModel(SModularTestRunnerWindow& Window);

@@ -8,6 +8,7 @@
 
 #include "Misc/FilterCollection.h"
 #include "Misc/TextFilter.h"
+#include "ModularTestLiveStatus.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -30,7 +31,7 @@ public:
 	MODULARTESTRUNNERUI_API virtual ~SModularTestRunnerWindow() override;
 
 private:
-	// The editor-context test companion drives these handlers directly.
+	// The editor-context test companion injects live-status state and drives these handlers directly.
 	friend class FModularTestRunnerWindowTestAccessor;
 
 	MODULARTESTRUNNERUI_API TSharedRef<ITableRow> OnGenerateRow(FTestItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
@@ -44,7 +45,7 @@ private:
 	void OnCheckStateChanged(ECheckBoxState NewState, FTestItemPtr Item);
 	void OnDataChanged();
 	void ReselectRebuiltItem();
-	MODULARTESTRUNNERUI_API FReply OnClickRunButton() const;
+	MODULARTESTRUNNERUI_API FReply OnClickRunButton();
 	void OnRunStateChanged() const;
 	MODULARTESTRUNNERUI_API void OnFilterTextChanged(const FText& InText);
 	MODULARTESTRUNNERUI_API void OnTagsFilterTextChanged(const FText& InText);
@@ -67,11 +68,24 @@ private:
 	void SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade = false, bool bRespectFilters = true) const;
 	MODULARTESTRUNNERUI_API void SetCheckStateForAllItems(bool bCheckAllItems);
 	const FSlateBrush* GetRunAutomationIcon() const;
-	TSharedRef<SWidget> BuildRunButton() const;
+	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;
 	TSharedRef<SWidget> BuildTagsInsertDropdown();
+	TSharedRef<SWidget> BuildLiveStatusRow() const;
 	void UpdateMessageLogs();
 	MODULARTESTRUNNERUI_API bool DoesItemPassesFilters(const FTestItemPtr& Item) const;
+
+	EActiveTimerReturnType RefreshLiveStatus(double InCurrentTime, float InDeltaTime);
+	MODULARTESTRUNNERUI_API FText GetLiveStatusHeadline() const;
+	MODULARTESTRUNNERUI_API FText GetLiveStatusDetailText() const;
+	MODULARTESTRUNNERUI_API EVisibility GetLiveStatusRowVisibility() const;
+	MODULARTESTRUNNERUI_API EVisibility GetLiveStatusBudgetVisibility() const;
+	MODULARTESTRUNNERUI_API EVisibility GetLiveStatusDetailVisibility() const;
+	MODULARTESTRUNNERUI_API TOptional<float> GetLiveStatusBudgetFraction() const;
+	MODULARTESTRUNNERUI_API FSlateColor GetLiveStatusBudgetColor() const;
+	MODULARTESTRUNNERUI_API EVisibility GetLiveTestRowVisibility(const FString& ItemRegisteredPath) const;
+	MODULARTESTRUNNERUI_API EVisibility GetLiveSuiteRowVisibility(const FString& SuiteDisplayName) const;
+	MODULARTESTRUNNERUI_API FText GetLiveRowElapsedText() const;
 
 	TSharedPtr<FModularTestViewModel> ViewModel;
 	TSharedPtr<STreeView<FTestItemPtr>> TreeView;
@@ -89,6 +103,12 @@ private:
 
 	TSet<FName> ExpandedKeys;
 	bool bHasLoadedExpandedKeys = false;
+
+	FModularTestLiveStatus LiveStatusSnapshot;
+	bool bCancelRequested = false;
+
+	// Retained so a test can stop the poll overwriting an injected snapshot; production never unregisters it.
+	TSharedPtr<FActiveTimerHandle> LiveStatusPollHandle;
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER

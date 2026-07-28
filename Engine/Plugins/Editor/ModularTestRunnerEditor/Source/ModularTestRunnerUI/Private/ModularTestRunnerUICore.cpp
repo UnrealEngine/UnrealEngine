@@ -3,6 +3,8 @@
 #include "ModularTestRunnerUICore.h"
 
 #if WITH_MODULAR_TEST_RUNNER
+#include "ModularTestLiveEvents.h"
+#include "ModularTestLiveStatus.h"
 #include "ModularTestRunner.h"
 #include "TestItems.h"
 
@@ -48,6 +50,44 @@ namespace ModularTestRunnerUICore::Private
 			States.Add(Item->GetPathKey(), MoveTemp(State));
 		}
 	};
+
+	// A test re-stamps its phase clock at every phase boundary, so a sub-threshold reading is churn rather than a wait worth showing.
+	constexpr double HeadlineElapsedMinSeconds = 5.0;
+
+	constexpr int32 HeadlineActivityMaxChars = 96;
+
+	constexpr double PhaseBudgetHardStopMultiplier = 3.0;
+
+	// Casing carries the severity: a bad outcome should read loud in a scanned log, a benign one quiet.
+	const TCHAR* OutcomeDisplayText(EModularTestPhaseOutcome Outcome)
+	{
+		switch (Outcome)
+		{
+		case EModularTestPhaseOutcome::Completed:
+			return TEXT("complete");
+		case EModularTestPhaseOutcome::Failed:
+			return TEXT("FAILED");
+		case EModularTestPhaseOutcome::TimedOut:
+			return TEXT("TIMED OUT");
+		case EModularTestPhaseOutcome::Cancelled:
+			return TEXT("cancelled");
+		case EModularTestPhaseOutcome::Skipped:
+			return TEXT("skipped");
+		}
+
+		return TEXT("");
+	}
+
+	// A suite collected mid-flow no longer resolves at the emit, so its phase completion carries no name and the bracket has to be optional.
+	FString MakeSuiteBracket(const FString& SuiteDisplayName)
+	{
+		return SuiteDisplayName.IsEmpty() ? FString() : FString::Printf(TEXT("[%ls] "), *SuiteDisplayName);
+	}
+
+	bool IsSuitePhase(const FString& PhaseDisplayName)
+	{
+		return PhaseDisplayName == TEXT("SuiteSetup") || PhaseDisplayName == TEXT("SuiteTeardown");
+	}
 }
 
 namespace ModularTestRunnerUICore
@@ -810,6 +850,168 @@ namespace ModularTestRunnerUICore
 			return LOCTEXT("PluginUnmountFailed", "(unmount failed)");
 		}
 		return FText::GetEmpty();
+	}
+
+	FString FormatPhaseEventLine(const FModularTestPhaseEvent& Event, const FDateTime& Now)
+	{
+		const FString Stamp = Now.ToString(TEXT("%H:%M:%S"));
+		const FString SuiteBracket = Private::MakeSuiteBracket(Event.SuiteDisplayName);
+
+		switch (Event.Type)
+		{
+		case EModularTestPhaseEventType::RunStarted:
+			return FString::Printf(TEXT("%ls Run started"), *Stamp);
+		case EModularTestPhaseEventType::PhaseStarted:
+			return FString::Printf(TEXT("%ls %ls%ls started"), *Stamp, *SuiteBracket, *Event.PhaseDisplayName);
+		case EModularTestPhaseEventType::Milestone:
+			return FString::Printf(TEXT("%ls %ls%ls (%.1fs)"), *Stamp, *SuiteBracket, *Event.MilestoneText, Event.DurationSeconds);
+		case EModularTestPhaseEventType::PhaseCompleted:
+			return FString::Printf(TEXT("%ls %ls%ls %ls (%.1fs)"), *Stamp, *SuiteBracket, *Event.PhaseDisplayName, Private::OutcomeDisplayText(Event.Outcome), Event.DurationSeconds);
+		case EModularTestPhaseEventType::RunCompleted:
+			return FString::Printf(TEXT("%ls Run %ls (%.1fs)"), *Stamp, Private::OutcomeDisplayText(Event.Outcome), Event.DurationSeconds);
+		}
+
+		return FString();
+	}
+
+	TOptional<float> ComputeBudgetFraction(double PhaseStartSeconds, double PhaseBudgetSeconds, double NowSeconds)
+	{
+		if (PhaseBudgetSeconds <= 0.0 || PhaseStartSeconds <= 0.0)
+		{
+			return TOptional<float>();
+		}
+
+		return static_cast<float>(FMath::Clamp((NowSeconds - PhaseStartSeconds) / PhaseBudgetSeconds, 0.0, 1.0));
+	}
+
+	bool IsOverBudget(double PhaseStartSeconds, double PhaseBudgetSeconds, double NowSeconds)
+	{
+		return PhaseBudgetSeconds > 0.0 && PhaseStartSeconds > 0.0 && NowSeconds - PhaseStartSeconds > PhaseBudgetSeconds;
+	}
+
+	TOptional<float> ComputeRunFraction(int32 CompletedTests, int32 TotalTests)
+	{
+		if (TotalTests <= 0)
+		{
+			return TOptional<float>();
+		}
+
+		return static_cast<float>(FMath::Clamp(static_cast<double>(CompletedTests) / static_cast<double>(TotalTests), 0.0, 1.0));
+	}
+
+	bool IsPhaseBudgetBarMode(const FModularTestLiveStatus& Status, double NowSeconds)
+	{
+		// Matches the condition that prints the headline's budget segment; a cancel replaces the headline text wholesale and leaves the mode alone.
+		const bool bHasLivePhase = !Status.PhaseDisplayName.IsEmpty() && Status.PhaseStartSeconds > 0.0;
+
+		return bHasLivePhase && Status.PhaseBudgetSeconds > 0.0 && ShouldShowPhaseElapsed(Status.PhaseDisplayName, Status.PhaseStartSeconds, NowSeconds);
+	}
+
+	FString BuildLiveStatusHeadline(const FModularTestLiveStatus& Status, double NowSeconds, bool bCancelRequested)
+	{
+		if (bCancelRequested)
+		{
+			return TEXT("Cancelling...");
+		}
+
+		const bool bSuitePhase = Private::IsSuitePhase(Status.PhaseDisplayName);
+		const bool bHasLivePhase = !Status.PhaseDisplayName.IsEmpty() && Status.PhaseStartSeconds > 0.0;
+
+		FString Activity = Status.PhaseDisplayName;
+		if (bSuitePhase && !Status.SuiteDisplayName.IsEmpty())
+		{
+			Activity += TEXT(": ") + Status.SuiteDisplayName;
+		}
+
+		// A skipped test stamps no phase, so the test path is the only name left to show during a cascade.
+		if (Activity.IsEmpty())
+		{
+			Activity = Status.CurrentTestPath;
+		}
+
+		// Spec inner paths are sentence-length; the tail segments are the identifying ones.
+		if (Activity.Len() > Private::HeadlineActivityMaxChars)
+		{
+			Activity = FString(TEXT("...")) + Activity.Right(Private::HeadlineActivityMaxChars - 3);
+		}
+
+		// With no phase name and no path the count is the only text left, so it says what it counts.
+		const TCHAR* CountLabel = !bHasLivePhase && Activity.IsEmpty() ? TEXT(" tests") : TEXT("");
+
+		FString Headline = FString::Printf(TEXT("%d/%d%ls"), FMath::Min(Status.CompletedTests + 1, Status.TotalTests), Status.TotalTests, CountLabel);
+		if (!Activity.IsEmpty())
+		{
+			Headline += FString::Printf(TEXT("  %ls"), *Activity);
+		}
+
+		// A phase-less window would read frozen at zero on the phase clock, so the run clock carries it.
+		const double AnchorSeconds = bHasLivePhase ? Status.PhaseStartSeconds : Status.RunStartSeconds;
+		const double ElapsedSeconds = AnchorSeconds > 0.0 ? NowSeconds - AnchorSeconds : 0.0;
+
+		if (!bSuitePhase && ElapsedSeconds < Private::HeadlineElapsedMinSeconds)
+		{
+			return Headline;
+		}
+
+		// A run clock and a phase clock read alike, so the phase-less one names which one it is.
+		Headline += bHasLivePhase ? FString::Printf(TEXT(" %.0fs"), ElapsedSeconds) : FString::Printf(TEXT("  run %.0fs"), ElapsedSeconds);
+
+		if (bHasLivePhase && Status.PhaseBudgetSeconds > 0.0)
+		{
+			Headline += FString::Printf(TEXT("/%.0fs"), Status.PhaseBudgetSeconds);
+
+			if (IsOverBudget(Status.PhaseStartSeconds, Status.PhaseBudgetSeconds, NowSeconds))
+			{
+				// The 1x cross is the soft error; PollUntilComplete force-continues at 3x.
+				Headline += FString::Printf(TEXT("  over budget - hard stop at %.0fs"), Status.PhaseBudgetSeconds * Private::PhaseBudgetHardStopMultiplier);
+			}
+		}
+
+		return Headline;
+	}
+
+	FString MakeRegisteredTestPath(const FTestItemPtr& Item)
+	{
+		if (!Item.IsValid() || Item->GetType() != FTestItemBase::EItemType::Test)
+		{
+			return FString();
+		}
+
+		const FTestCaseDetails Details = static_cast<const FTestCaseItem&>(*Item).GetDetails();
+
+		return FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Details.PluginName, *Details.SuiteName, *Details.TestName);
+	}
+
+	bool IsLiveTestRow(const FModularTestLiveStatus& Status, const FString& ItemRegisteredPath)
+	{
+		// A lazy bucket swap tears the outgoing suite down inside the incoming test's dispatch, so during a suite phase the live path names a test that has not started.
+		return Status.bRunning && !Private::IsSuitePhase(Status.PhaseDisplayName) && !ItemRegisteredPath.IsEmpty() && Status.CurrentTestPath == ItemRegisteredPath;
+	}
+
+	bool IsLiveSuiteRow(const FModularTestLiveStatus& Status, const FString& SuiteDisplayName)
+	{
+		// The live status carries no plugin name, so two plugins holding a same-named suite both match here.
+		return Status.bRunning && Private::IsSuitePhase(Status.PhaseDisplayName) && !SuiteDisplayName.IsEmpty() && Status.SuiteDisplayName == SuiteDisplayName;
+	}
+
+	bool ShouldShowPhaseElapsed(const FString& PhaseDisplayName, double PhaseStartSeconds, double NowSeconds)
+	{
+		if (PhaseStartSeconds <= 0.0)
+		{
+			return false;
+		}
+
+		return Private::IsSuitePhase(PhaseDisplayName) || NowSeconds - PhaseStartSeconds >= Private::HeadlineElapsedMinSeconds;
+	}
+
+	FString FormatLiveRowElapsed(const FString& PhaseDisplayName, double PhaseStartSeconds, double NowSeconds)
+	{
+		if (PhaseStartSeconds <= 0.0 || !ShouldShowPhaseElapsed(PhaseDisplayName, PhaseStartSeconds, NowSeconds))
+		{
+			return FString();
+		}
+
+		return FString::Printf(TEXT("%.0fs"), FMath::Max(NowSeconds - PhaseStartSeconds, 0.0));
 	}
 }
 

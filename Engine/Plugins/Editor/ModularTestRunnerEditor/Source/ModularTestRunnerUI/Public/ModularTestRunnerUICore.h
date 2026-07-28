@@ -19,6 +19,8 @@ class FTestCaseItem;
 class FAutomationTestExecutionInfo;
 struct ITestItemVisitor;
 struct FTestLogMessage;
+struct FModularTestLiveStatus;
+struct FModularTestPhaseEvent;
 enum class EPluginMountState : uint8;
 
 namespace ModularTestRunnerUICore
@@ -134,6 +136,36 @@ namespace ModularTestRunnerUICore
 	MODULARTESTRUNNERUI_API bool HasRunnableContent(const FTestItemPtr& Item);
 
 	MODULARTESTRUNNERUI_API FText GetPluginStatusSuffix(const FTestItemPtr& Item);
+
+	MODULARTESTRUNNERUI_API FString FormatPhaseEventLine(const FModularTestPhaseEvent& Event, const FDateTime& Now);
+
+	// Unset when no displayable time fraction exists: the phase has no bounded budget, or no start stamp to measure from.
+	MODULARTESTRUNNERUI_API TOptional<float> ComputeBudgetFraction(double PhaseStartSeconds, double PhaseBudgetSeconds, double NowSeconds);
+
+	MODULARTESTRUNNERUI_API bool IsOverBudget(double PhaseStartSeconds, double PhaseBudgetSeconds, double NowSeconds);
+
+	// Unset when the run counts no tests, so no completion fraction exists to report.
+	MODULARTESTRUNNERUI_API TOptional<float> ComputeRunFraction(int32 CompletedTests, int32 TotalTests);
+
+	// True when a phase-budget fraction is meaningful for this status, false when only the completed-test count is.
+	MODULARTESTRUNNERUI_API bool IsPhaseBudgetBarMode(const FModularTestLiveStatus& Status, double NowSeconds);
+
+	MODULARTESTRUNNERUI_API FString BuildLiveStatusHeadline(const FModularTestLiveStatus& Status, double NowSeconds, bool bCancelRequested);
+
+	// Rows key on the tree's slash-joined path, while the live status carries the executor's registered dot path.
+	// Composed raw, never space-normalized: the executor keys dispatch on this exact string and echoes it into the live status, so a normalized copy would match no row.
+	// The tree's broadcast keys are a separate, normalized space used only for log routing.
+	MODULARTESTRUNNERUI_API FString MakeRegisteredTestPath(const FTestItemPtr& Item);
+
+	MODULARTESTRUNNERUI_API bool IsLiveTestRow(const FModularTestLiveStatus& Status, const FString& ItemRegisteredPath);
+
+	MODULARTESTRUNNERUI_API bool IsLiveSuiteRow(const FModularTestLiveStatus& Status, const FString& SuiteDisplayName);
+
+	// True only for a stamped phase: any suite phase, or a test phase past the display threshold.
+	MODULARTESTRUNNERUI_API bool ShouldShowPhaseElapsed(const FString& PhaseDisplayName, double PhaseStartSeconds, double NowSeconds);
+
+	// Empty when ShouldShowPhaseElapsed rejects the phase, or when there is no start stamp to measure from.
+	MODULARTESTRUNNERUI_API FString FormatLiveRowElapsed(const FString& PhaseDisplayName, double PhaseStartSeconds, double NowSeconds);
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER
