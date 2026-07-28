@@ -2,6 +2,7 @@
 
 #include "SVariablePicker.h"
 
+#include "Engine/Blueprint.h"
 #include "HAL/IConsoleManager.h"
 #include "IAnimNextUncookedOnlyModule.h"
 #include "UncookedOnlyUtils.h"

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EdGraph/EdGraphPin.h"
 #include "SGraphPalette.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "Widgets/Views/STreeView.h"

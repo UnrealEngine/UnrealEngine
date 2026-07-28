@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCompiler/RigVMCodeGenerator.h"
+#include "AssetRegistry/AssetData.h"
 #include "RigVMCompiler/RigVMCodeEnvironment.h"
 #include "HAL/FileManagerGeneric.h"
 #include "HAL/IConsoleManager.h"

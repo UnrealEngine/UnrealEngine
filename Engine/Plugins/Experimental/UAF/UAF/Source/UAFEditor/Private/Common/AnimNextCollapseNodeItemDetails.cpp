@@ -2,6 +2,7 @@
 
 #include "AnimNextCollapseNodeItemDetails.h"
 
+#include "EdGraph/EdGraphSchema.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "StructUtils/InstancedStruct.h"
 #include "AnimNextAssetWorkspaceAssetUserData.h"
