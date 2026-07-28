@@ -2648,7 +2648,7 @@ void FAvaRundownServer::HandlePageActions(const FRequestInfo& InRequestInfo, con
 				const int32 NextPageId = FAvaRundownPlaybackUtils::GetPageIdToPlayNext(Rundown, UAvaRundown::InstancePageList, bInIsPreview, PreviewChannelName);
 				if (FAvaRundownPlaybackUtils::IsPageIdValid(NextPageId))
 				{
-					bSuccess = Rundown->PlayPage(NextPageId, bInIsPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart, EAvaRundownPagePlaySource::Server);
+					bSuccess = Rundown->PlayPage(NextPageId, bInIsPreview ? EAvaRundownPagePlayType::PreviewFromFrame : EAvaRundownPagePlayType::PlayFromStart, PreviewChannelName, EAvaRundownPagePlaySource::Server);
 				}
 				break;
 			}
@@ -2657,11 +2657,11 @@ void FAvaRundownServer::HandlePageActions(const FRequestInfo& InRequestInfo, con
 			{
 				// If the list of pages is empty, we will stop all the playing pages.
 				const TArray<int32> PageIds = GetPlayingPages(Rundown, bInIsPreview, CommandChannelName);
-				bSuccess = !Rundown->StopPages(PageIds, EAvaRundownPageStopOptions::Default, bInIsPreview).IsEmpty();
+				bSuccess = !Rundown->StopPages(PageIds, EAvaRundownPageStopOptions::Default, bInIsPreview, PreviewChannelName).IsEmpty();
 			}
 			else
 			{
-				bSuccess = !Rundown->StopPages(InPageIds, EAvaRundownPageStopOptions::Default, bInIsPreview).IsEmpty();
+				bSuccess = !Rundown->StopPages(InPageIds, EAvaRundownPageStopOptions::Default, bInIsPreview, PreviewChannelName).IsEmpty();
 			}
 			break;
 		case EAvaRundownPageActions::ForceStop:
@@ -2669,11 +2669,11 @@ void FAvaRundownServer::HandlePageActions(const FRequestInfo& InRequestInfo, con
 			{
 				// If the list of pages is empty, we will stop all the playing pages.
 				const TArray<int32> PageIds = GetPlayingPages(Rundown, bInIsPreview, CommandChannelName);
-				bSuccess = !Rundown->StopPages(PageIds, EAvaRundownPageStopOptions::ForceNoTransition, bInIsPreview).IsEmpty();
+				bSuccess = !Rundown->StopPages(PageIds, EAvaRundownPageStopOptions::ForceNoTransition, bInIsPreview, PreviewChannelName).IsEmpty();
 			}
 			else
 			{
-				bSuccess = !Rundown->StopPages(InPageIds, EAvaRundownPageStopOptions::ForceNoTransition, bInIsPreview).IsEmpty();
+				bSuccess = !Rundown->StopPages(InPageIds, EAvaRundownPageStopOptions::ForceNoTransition, bInIsPreview, PreviewChannelName).IsEmpty();
 			}
 			break;
 		case EAvaRundownPageActions::Continue:
