@@ -60,9 +60,14 @@ namespace UE::Subsonic::Core
 		};
 		using FCollectionAccessorPtr = TUniquePtr<ICollectionAccessor>;
 
-		UE_API static TSharedRef<FSubsonicExecutor> Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr);
+		UE_API static TSharedRef<FSubsonicExecutor> Create(Audio::FDeviceId InDeviceId, FCollectionAccessorPtr&& CollectionPtr, UObject* Parent);
 
 		UE_API bool ExecuteEvent(FName EventName, const FSubsonicParameterStore& InParameters) const;
+
+		// Provided for backward compatibility with the actor system.
+		// Best to not access directly unless supporting a legacy feature
+		// (ex. Attenuation Settings)
+		UE_INTERNAL UE_API UObject* GetParent() const;
 
 		UE_API static uint32 GetInvalidId();
 
@@ -92,6 +97,8 @@ namespace UE::Subsonic::Core
 		uint32 ExecutorId = GetInvalidId();
 
 		FSubsonicParameterStore Parameters;
+
+		TWeakObjectPtr<UObject> Parent;
 	};
 
 	struct FExecutorContext

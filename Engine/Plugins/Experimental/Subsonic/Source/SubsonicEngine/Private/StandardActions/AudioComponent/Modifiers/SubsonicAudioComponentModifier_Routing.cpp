@@ -4,7 +4,9 @@
 
 #include "Algo/Transform.h"
 #include "Components/AudioComponent.h"
+#include "Engine/World.h"
 #include "IAudioModulation.h"
+#include "SubsonicCoreLog.h"
 
 #if WITH_EDITOR
 #include "Sound/SoundAttenuation.h"
@@ -23,6 +25,25 @@ namespace UE::Subsonic
 		{
 			return;
 		}
+
+		const bool bIsPositioned = AudioComponent.IsRegistered();
+		if (const UWorld* World = AudioComponent.GetWorld(); World && (World->WorldType != EWorldType::Editor))
+		{
+			UE_CLOGF(AudioComponent.IsPlaying(), LogSubsonic, Display,
+				"Set Attenuation on audio component '%ls' does not affect playback already in progress: "
+				"order the attenuation action ahead of the action that starts playback.",
+				*AudioComponent.GetName());
+
+			UE_CLOGF(*ResolvedAttenuation && !bIsPositioned, LogSubsonic, Warning,
+				"Ignoring attenuation on audio component '%ls': the owning executor has no parent "
+				"carrying a world transform, so the sound stays non-spatialized.",
+				*AudioComponent.GetName());
+		}
+
+		const bool bAttenuate = *ResolvedAttenuation != nullptr && bIsPositioned;
+		AudioComponent.bAllowSpatialization = bAttenuate;
+		AudioComponent.bIsUISound = !bAttenuate;
+		AudioComponent.bReverb = bAttenuate;
 
 		AudioComponent.SetAttenuationSettings(*ResolvedAttenuation);
 	}

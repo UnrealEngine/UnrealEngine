@@ -26,7 +26,7 @@ namespace UE::Subsonic::Core
 		Unregister();
 	}
 
-	TSharedRef<FSubsonicExecutor> FSubsonicExecutor::Create(Audio::FDeviceId InDeviceId, FSubsonicExecutor::FCollectionAccessorPtr&& CollectionPtr)
+	TSharedRef<FSubsonicExecutor> FSubsonicExecutor::Create(Audio::FDeviceId InDeviceId, FSubsonicExecutor::FCollectionAccessorPtr&& CollectionPtr, UObject* Parent)
 	{
 		static uint32 MaxExecutorId = ExecutorPrivate::InvalidId;
 		TSharedRef<FSubsonicExecutor> NewExecutor = MakeShared<FSubsonicExecutor>();
@@ -34,7 +34,13 @@ namespace UE::Subsonic::Core
 		NewExecutor->ExecutorId = ++MaxExecutorId;
 		NewExecutor->DeviceId = InDeviceId;
 		NewExecutor->Register();
+		NewExecutor->Parent = TWeakObjectPtr<UObject>(Parent);
 		return NewExecutor;
+	}
+
+	UObject* FSubsonicExecutor::GetParent() const
+	{
+		return Parent.Get();
 	}
 
 	const FSubsonicEventCollectionDefinition* FSubsonicExecutor::GetCollection() const

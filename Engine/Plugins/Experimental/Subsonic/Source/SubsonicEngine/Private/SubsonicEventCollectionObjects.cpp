@@ -423,7 +423,7 @@ namespace UE::Subsonic
 			};
 
 			NewExecutor->Collection = &InCollection;
-			NewExecutor->Executor = Core::FSubsonicExecutor::Create(DeviceId, MakeUnique<FEventCollectionAccessor>(InCollection));
+			NewExecutor->Executor = Core::FSubsonicExecutor::Create(DeviceId, MakeUnique<FEventCollectionAccessor>(InCollection), &Parent);
 			return NewExecutor;
 		}
 

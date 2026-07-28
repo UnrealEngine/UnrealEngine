@@ -82,11 +82,23 @@ namespace UE::Subsonic
 
 			void ReleaseComponent()
 			{
-				if (ActiveComponent.Get() && ActiveComponent->IsPlaying())
+				if (UAudioComponent* Component = ActiveComponent.Get())
 				{
-					ReleasedComponents.Add(ActiveComponent);
-					OnReleaseOnFinishHandles.Add(OnFinishHandle);
+					if (Component->IsPlaying())
+					{
+						ReleasedComponents.Add(ActiveComponent);
+						OnReleaseOnFinishHandles.Add(OnFinishHandle);
+					}
+					else
+					{
+						// A component attached to a parent is registered and held by its owning
+						// actor, so bAutoDestroy never fires for one that was never played and
+						// dropping the reference alone would leave it on the actor.
+						Component->OnAudioFinishedNative.Remove(OnFinishHandle);
+						Component->DestroyComponent();
+					}
 				}
+
 				OnFinishHandle.Reset();
 				ActiveComponent = nullptr;
 			}
@@ -132,6 +144,10 @@ namespace UE::Subsonic
 
 				check(NewComponent);
 				NewComponent->AudioDeviceID = DeviceId;
+
+				// Registration must not start playback: the component is configured by
+				// subsequent actions and only plays when one of them says so.
+				NewComponent->bAutoActivate = false;
 				NewComponent->bAutoDestroy = true;
 				NewComponent->bIsUISound = true;
 				NewComponent->bAllowSpatialization = false;
@@ -344,14 +360,14 @@ namespace UE::Subsonic
 		Super::Deinitialize();
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(FName Name, bool bReleaseExisting)
+	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(UObject* Parent, FName Name, bool bReleaseExisting)
 	{
-		return Impl->AddComponent(*this, GetAudioDeviceId(), Name, bReleaseExisting);
+		return Impl->AddComponent(Parent ? *Parent : *this, GetAudioDeviceId(), Name, bReleaseExisting);
 	}
 
-	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
+	UAudioComponent* USubsonicAudioComponentSubscriber::AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
 	{
-		return Impl->AddComponent(*this, GetAudioDeviceId(), InKey, Name, bReleaseExisting);
+		return Impl->AddComponent(Parent ? *Parent : *this, GetAudioDeviceId(), InKey, Name, bReleaseExisting);
 	}
 
 	UAudioComponent* USubsonicAudioComponentSubscriber::FindComponent(FName Name)

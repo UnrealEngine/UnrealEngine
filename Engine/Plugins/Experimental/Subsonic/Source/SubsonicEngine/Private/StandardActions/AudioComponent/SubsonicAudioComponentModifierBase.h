@@ -249,7 +249,7 @@ namespace UE::Subsonic
 		// Resolves the named, scoped audio component per the requested access mode, creating
 		// one when the mode permits. Shared by the top-level access actions and the
 		// modifier-action shell.
-		UAudioComponent* AccessComponent(const Core::FExecutorScopeKey& InKey, ESubsonicAudioComponentAccess Access, ESubsonicExecutionScope Scope, FName Name);
+		UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicAudioComponentAccess Access, ESubsonicExecutionScope Scope, FName Name);
 
 		// Finds the named, scoped audio component without creating one.
 		UAudioComponent* FindScopedComponent(const Core::FExecutorScopeKey& InKey, ESubsonicExecutionScope Scope, FName Name);

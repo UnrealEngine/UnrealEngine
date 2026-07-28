@@ -22,8 +22,7 @@ namespace UE::Subsonic
 {
 	void FSubsonicEventAction_AudioComponentModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		const Core::FExecutorScopeKey ScopeKey(InExecutor);
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(ScopeKey, Access, Scope, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Scope, Name))
 		{
 			// Build a per-modifier path prefix that includes the array index, so a binding
 			// authored on a specific modifier (path "Modifiers[1].Sound") resolves only when
@@ -140,8 +139,7 @@ namespace UE::Subsonic
 			GET_MEMBER_NAME_CHECKED(FGeneratorSourceContext, SourceParameters)
 		});
 
-		const FExecutorScopeKey ScopeKey(InExecutor);
-		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(ScopeKey, Access, Scope, Name))
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InExecutor, Access, Scope, Name))
 		{
 			const TObjectPtr<USoundWave>* ResolvedSound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
 			if (ResolvedSound && *ResolvedSound)

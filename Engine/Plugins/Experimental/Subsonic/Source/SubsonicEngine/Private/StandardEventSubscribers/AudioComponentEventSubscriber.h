@@ -41,8 +41,8 @@ namespace UE::Subsonic
 		UE_INTERNAL virtual void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor) override;
 		UE_INTERNAL virtual void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor) override;
 
-		UE_INTERNAL UAudioComponent* AddComponent(FName Name, bool bReleaseExisting = true);
-		UE_INTERNAL UAudioComponent* AddComponent(const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting = true);
+		UE_INTERNAL UAudioComponent* AddComponent(UObject* Parent, FName Name, bool bReleaseExisting = true);
+		UE_INTERNAL UAudioComponent* AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting = true);
 
 		UE_INTERNAL UAudioComponent* FindComponent(FName Name);
 		UE_INTERNAL UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name);
