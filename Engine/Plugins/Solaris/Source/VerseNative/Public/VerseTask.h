@@ -353,28 +353,23 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext, T
 {
 #if WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
 	checkf(_Callee->IsValidLowLevel(), TEXT("A verse::task named '%s' was GC'ed while the task was suspended. Please make sure all suspended TVerseCalls are either visited by GC via AddReferencedObjects (preferred), or wrapped in a TStrongVerseCall while being stored."), *_Callee->GetName());
-	// Bughawk note: intentionally not checking IsValid(_Callee) here when WITH_VERSE_CALL_USE_AFTER_FREE_CHECK is false
 #endif
-
-	if (_Callee->_Phase != verse::task::EPhase::Active)
-	{
-		// The task is inactive.
-		return ECoroutineResult::Complete;
-	}
 
 	FProperty* ReturnProperty = ((UFunction*)_Callee->GetClass())->GetReturnProperty();
 	check(ReturnProperty != nullptr);
 	TResult* Dest = ReturnProperty->ContainerPtrToValuePtr<TResult>(_Callee);
 	*Dest = Forward<T>(RetVal);
 
+	// Before suspending, the caller is still on the stack and must be resumed via return.
+	// Otherwise, the caller has been suspended and needs to be re-entered.
 	if (!_Callee->_bEverSuspended)
 	{
-		// The caller is still on the stack and must be resumed via return.
 		return ECoroutineResult::Complete;
 	}
-
-	// The caller has been suspended and needs to be re-entered.
-	return _Callee->Complete();
+	else
+	{
+		return _Callee->Complete();
+	}
 }
 
 template<typename TResult>
@@ -383,23 +378,18 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext) c
 {
 #if WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
 	checkf(_Callee->IsValidLowLevel(), TEXT("A verse::task named '%s' was GC'ed while the task was suspended. Please make sure all suspended TVerseCalls are either visited by GC via AddReferencedObjects (preferred), or wrapped in a TStrongVerseCall while being stored."), *_Callee->GetName());
-	// Bughawk note: intentionally not checking IsValid(_Callee) here when WITH_VERSE_CALL_USE_AFTER_FREE_CHECK is false
 #endif
 
-	if (_Callee->_Phase != verse::task::EPhase::Active)
-	{
-		// The task is inactive.
-		return ECoroutineResult::Complete;
-	}
-
+	// Before suspending, the caller is still on the stack and must be resumed via return.
+	// Otherwise, the caller has been suspended and needs to be re-entered.
 	if (!_Callee->_bEverSuspended)
 	{
-		// The caller is still on the stack and must be resumed via return.
 		return ECoroutineResult::Complete;
 	}
-
-	// The caller has been suspended and needs to be re-entered.
-	return _Callee->Complete();
+	else
+	{
+		return _Callee->Complete();
+	}
 }
 
 template <typename ReturnType, typename... ParamTypes>
