@@ -29,6 +29,7 @@
 #include "SubsonicEventCollectionEditorCommands.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicPropertyBindingExtension.h"
+#include "SubsonicValidation.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -110,6 +111,29 @@ namespace UE::Subsonic::Editor
 
 			static const FSlateBrush NullBrush;
 			return NullBrush;
+		}
+
+		FSlateColor GetSlateColorSafe(FName InName)
+		{
+			const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
+			if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
+			{
+				return SubsonicStyle->GetSlateColor(InName);
+			}
+
+			return FSlateColor::UseForeground();
+		}
+
+		// Tint for a row's alert icon: the theme's error red for an Error finding, the style's warning
+		// amber otherwise. Both read distinctly against the foreground-tinted action icons.
+		FSlateColor GetSeverityColor(Core::Validation::ESeverity Severity)
+		{
+			if (Severity == Core::Validation::ESeverity::Error)
+			{
+				return FStyleColors::Error;
+			}
+
+			return GetSlateColorSafe("SubsonicEditor.Color.Warning");
 		}
 
 		// Shared row style for action rows: transparent normal rows over the card body, rounded Hover /
@@ -604,7 +628,6 @@ namespace UE::Subsonic::Editor
 				})
 			];
 
-			// Optional custom icon supplied by the action's editor-only hook; collapsed when none.
 			NameBox->AddSlot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -614,16 +637,17 @@ namespace UE::Subsonic::Editor
 				.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
 				.ColorAndOpacity_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
 				{
+					if (const FActionDiagnostic* Diagnostic = FindActionDiagnostic(HandleRef->GetAction()))
+					{
+						return EventCollectionEditorPrivate::GetSeverityColor(Diagnostic->Severity);
+					}
+
 					if (const USubsonicEventCollection* IconCollection = GetEventCollection())
 					{
 						const FSubsonicEventActionDefinition* ActionDef = EventCollectionEditorPrivate::FindEffectiveAction(*IconCollection, HandleRef->GetAction());
-						if (!ActionDef)
+						if (!ActionDef || !ActionDef->GetAction().GetPtr())
 						{
-							const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
-							if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
-							{
-								return SubsonicStyle->GetSlateColor("SubsonicEditor.Color.Warning");
-							}
+							return EventCollectionEditorPrivate::GetSeverityColor(Core::Validation::ESeverity::Error);
 						}
 					}
 
@@ -631,6 +655,11 @@ namespace UE::Subsonic::Editor
 				})
 				.Image_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]() -> const FSlateBrush*
 				{
+					if (FindActionDiagnostic(HandleRef->GetAction()))
+					{
+						return &EventCollectionEditorPrivate::GetSlateBrushSafe("SubsonicEditor.Alert.Triangle");
+					}
+
 					if (const USubsonicEventCollection* IconCollection = GetEventCollection())
 					{
 						if (const FSubsonicEventActionDefinition* ActionDef = EventCollectionEditorPrivate::FindEffectiveAction(*IconCollection, HandleRef->GetAction()))
@@ -641,15 +670,20 @@ namespace UE::Subsonic::Editor
 							}
 							else
 							{
-								const ISlateStyle* SubsonicStyle = FSlateStyleRegistry::FindSlateStyle("SubsonicStyle");
-								if (ensureMsgf(SubsonicStyle, TEXT("Missing slate style 'SubsonicStyle'")))
-								{
-									return SubsonicStyle->GetBrush("SubsonicEditor.Alert.Triangle");
-								}
+								return &EventCollectionEditorPrivate::GetSlateBrushSafe("SubsonicEditor.Alert.Triangle");
 							}
 						}
 					}
 					return nullptr;
+				})
+				.ToolTipText_Lambda([this, HandleRef = HandleVariant.ToSharedRef()]()
+				{
+					if (const FActionDiagnostic* Diagnostic = FindActionDiagnostic(HandleRef->GetAction()))
+					{
+						return Diagnostic->Message;
+					}
+
+					return FText::GetEmpty();
 				})
 			];
 		}
@@ -1619,6 +1653,70 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
+	void FEventCollectionEditor::RefreshValidationDiagnostics()
+	{
+		using namespace UE::Subsonic::Core;
+
+		ActionDiagnostics.Reset();
+		bHasValidationFindings = false;
+
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		Validation::FPassContext PassContext;
+		PassContext.bCheckInheritance = true;
+
+		TArray<Validation::FSubsonicDataValidationContext> Findings;
+		Validation::ValidateDefinition(Collection->GetDefinition(), PassContext, Findings);
+
+		const FCollectionHandle CollectionHandle = Collection->GetHandle();
+		for (const Validation::FSubsonicDataValidationContext& Finding : Findings)
+		{
+			// Info findings are advisory: they mark no row and leave the transport reading valid.
+			if (Finding.Severity == Validation::ESeverity::Info)
+			{
+				continue;
+			}
+
+			bHasValidationFindings = true;
+
+			if (Finding.EventName.IsNone() || Finding.ActionIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FActionHandle ActionHandle
+			{
+				.Event = { .Collection = CollectionHandle, .EventName = Finding.EventName },
+				.Index = Finding.ActionIndex
+			};
+
+			// One action can produce several findings: the row reports the worst severity and stacks
+			// the messages that carry text into its tooltip. Severity accumulates independently of the
+			// text, so a finding that carries no message still raises the row.
+			FActionDiagnostic& Diagnostic = ActionDiagnostics.FindOrAdd(ActionHandle);
+			if (Finding.Severity > Diagnostic.Severity)
+			{
+				Diagnostic.Severity = Finding.Severity;
+			}
+
+			if (!Finding.Message.IsEmpty())
+			{
+				Diagnostic.Message = Diagnostic.Message.IsEmpty()
+					? Finding.Message
+					: FText::Format(LOCTEXT("DiagnosticMessageJoin", "{0}\n{1}"), Diagnostic.Message, Finding.Message);
+			}
+		}
+	}
+
+	const FEventCollectionEditor::FActionDiagnostic* FEventCollectionEditor::FindActionDiagnostic(const Core::FActionHandle& ActionHandle) const
+	{
+		return ActionDiagnostics.Find(ActionHandle);
+	}
+
 	void FEventCollectionEditor::RebuildEventTree(bool bRebuildListView)
 	{
 		ActionComboValues.Reset();
@@ -1740,6 +1838,8 @@ namespace UE::Subsonic::Editor
 				ChildHandles.Add(MakeShared<FHandleVariant>(MoveTemp(ActionVariant)));
 			}
 		}
+
+		RefreshValidationDiagnostics();
 
 		if (bRebuildListView && EventListView.IsValid())
 		{
@@ -2528,12 +2628,14 @@ namespace UE::Subsonic::Editor
 							{
 								if (!PreviewExecutor.IsValid())
 								{
-									static const FSlateIcon IconInactive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Inactive.Valid");
-									return IconInactive;
+									static const FSlateIcon IconInactiveValid = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Inactive.Valid");
+									static const FSlateIcon IconInactiveWarning = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Inactive.Warning");
+									return bHasValidationFindings ? IconInactiveWarning : IconInactiveValid;
 								}
 
-								static const FSlateIcon IconActive = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Active.Valid");
-								return IconActive;
+								static const FSlateIcon IconActiveValid = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Active.Valid");
+								static const FSlateIcon IconActiveWarning = FSlateIcon("SubsonicStyle", "SubsonicEditor.Play.Active.Warning");
+								return bHasValidationFindings ? IconActiveWarning : IconActiveValid;
 							})
 						);
 					}
@@ -2568,7 +2670,13 @@ namespace UE::Subsonic::Editor
 	{
 		if (!PreviewExecutor.IsValid())
 		{
+			// Starting the executor validates as part of the audition attempt.
 			RestartAudition(false /* bAutoEventsEnabled */);
+		}
+		else
+		{
+			// Auditioning against an executor that is already running is still an audition attempt.
+			RefreshValidationDiagnostics();
 		}
 
 		if (PreviewExecutor.IsValid())
@@ -2746,6 +2854,11 @@ namespace UE::Subsonic::Editor
 
 	void FEventCollectionEditor::RestartAudition(bool bAutoEventsEnabled)
 	{
+		// Every path that spins up the preview executor funnels through here, so this is where an
+		// audition attempt re-runs validation: the rows and the transport icon report the collection's
+		// current state before it is heard, not the state it was in at the last edit.
+		RefreshValidationDiagnostics();
+
 		if (const USubsonicEventCollection* EventCollection = GetEventCollection())
 		{
 			if (FAudioDeviceManager* DeviceManager = GEngine->GetAudioDeviceManager())

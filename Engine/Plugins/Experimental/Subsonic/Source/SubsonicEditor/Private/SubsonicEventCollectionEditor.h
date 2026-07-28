@@ -9,6 +9,7 @@
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionViews.h"
+#include "SubsonicValidation.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/AssetEditorToolkit.h"
@@ -129,6 +130,26 @@ namespace UE::Subsonic
 				}
 			};
 
+			// One action's findings from the most recent validation pass: the worst severity recorded
+			// against it, and the message text of each finding, joined when more than one carried text.
+			struct FActionDiagnostic
+			{
+				// Seeded below every severity that can be recorded, so accumulating the worst is a plain
+				// maximum that does not depend on which finding arrived first or whether it carried text.
+				Core::Validation::ESeverity Severity = Core::Validation::ESeverity::Info;
+				FText Message;
+			};
+
+			// Re-runs the collection's data validation, replacing the cached row diagnostics and the
+			// has-findings state with what was last reported.
+			void RefreshValidationDiagnostics();
+
+			// Findings the last pass recorded against the action at the given handle, or nullptr when it
+			// has none. Omission does not indicate validity. Info-severity findings are discarded outright,
+			// and a Warning / Error finding the pass could not attribute to a specific event and action
+			// index raises bHasValidationFindings without being recorded against any row.
+			const FActionDiagnostic* FindActionDiagnostic(const Core::FActionHandle& ActionHandle) const;
+
 			// Inserts action. If the handle variant points at an event, adds to end of event array.
 			// If it points to an action, inserts before the given action.
 			Core::FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
@@ -238,38 +259,23 @@ namespace UE::Subsonic
 			bool bIsSyncingSelection = false;
 			FString EventViewFilter;
 
-			// When set, a freshly added event (AddEvent) should drop straight into rename mode. The row
-			// generator stores the matching row's name text box in PendingRenameTextBox as it is built;
-			// a polling timer started by AddEvent focuses that box and selects its text once realized,
-			// then clears both fields. Decoupling the focus from row generation avoids registering a
-			// timer mid-generation and survives row re-generation (virtualization / re-measure passes).
 			FName PendingRenameEventName;
 			TWeakPtr<SEditableTextBox> PendingRenameTextBox;
 
-			// Event-tree inheritance state, rebuilt each RebuildEventTree. An event name is in
-			// InheritedEventNames when it is contributed solely by an ancestor (no local entry); it is in
-			// OverriddenEventNames when a local entry shadows an ancestor entry of the same name. Local-only
-			// events appear in neither. The row generator reads these to render inherited rows disabled and
-			// to drive the lock (override) / unlock (revert) toggle in the trash-icon slot.
 			TSet<FName> InheritedEventNames;
 			TSet<FName> OverriddenEventNames;
 
-			// Value names of selectable actions in event tree view
 			TArray<TSharedPtr<FString>> ActionComboValues;
 
-			// Single property view of collection for use to capture bespoke property handles
-			// for visualization in contexts outside of a contextual details layout/panel
 			TSharedPtr<ISinglePropertyView> CollectionView;
 
+			FDelegateHandle AncestorSignatureChangedHandle;
 			FDelegateHandle StaleBindingsDelegateHandle;
 
-			// Subscription to this editor's own collection's OnAncestorSignatureChanged, fired when an
-			// ancestor edit re-materializes this collection's inherited content. Refreshes the views.
-			FDelegateHandle AncestorSignatureChangedHandle;
-
-			// Tracks the last time each event was test-executed via the play button,
-			// used to Lerp the button green and fade back to white.
 			TMap<FName, double> EventExecuteLerpTimes;
+			TMap<Core::FActionHandle, FActionDiagnostic> ActionDiagnostics;
+
+			bool bHasValidationFindings = false;
 		};
 	} // namespace Editor
 } // namespace UE::Subsonic
