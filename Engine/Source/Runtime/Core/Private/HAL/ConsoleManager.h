@@ -128,6 +128,13 @@ private:
 	 */
 	void UnregisterConsoleObject(const TCHAR* Name, bool bKeepState);
 
+	/**
+	 * Keeps a console object alive after a newer registration of the same name has displaced it.
+	 *
+	 * @param ReplacedObject the displaced object, must not be null
+	 */
+	void RetireReplacedConsoleObject(IConsoleObject* ReplacedObject);
+
 	/** Reads HistoryEntriesMap from the .ini file (if not already loaded) */
 	void LoadHistoryIfNeeded();
 
@@ -139,6 +146,15 @@ private:
 	 * [name] = pointer (pointer must not be 0)
 	 */
 	TMap<FString, IConsoleObject*> ConsoleObjects;
+
+	/**
+	 * Holds console objects that have been replaced in ConsoleObjects while an FAutoConsoleObject somewhere still
+	 * points at them. Nothing removes entries from this list. Each object has to outlive its owner, and that owner
+	 * can be a static in a hot reloaded module, which is never unmapped and so does not destroy its statics until
+	 * the process exits. The singleton FConsoleManager is deliberately leaked, so these are never freed, nor is any
+	 * priority history a retained variable had allocated.
+	 */
+	TArray<IConsoleObject*> RetiredConsoleObjects;
 
 	bool bHistoryWasLoaded;
 	TMap<FString, TArray<FString>> HistoryEntriesMap;

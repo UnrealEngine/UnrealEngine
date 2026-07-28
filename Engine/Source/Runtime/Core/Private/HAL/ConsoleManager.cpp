@@ -2592,7 +2592,10 @@ void FConsoleManager::UnregisterConsoleObject(IConsoleObject* CVar, bool bKeepSt
 
 	// Slow search for console object
 	const FString ObjName = FindConsoleObjectName( CVar );
-	if( !ObjName.IsEmpty() )
+
+	// When CVar is not registered under any name, FindConsoleObjectName() falls back to its parent's name, which
+	// belongs to a different and still registered object. Only unregister a name that resolves back to CVar.
+	if( !ObjName.IsEmpty() && ConsoleObjects.FindRef(ObjName) == CVar )
 	{
 		UnregisterConsoleObject(*ObjName, bKeepState);
 	}
@@ -3256,6 +3259,27 @@ void FConsoleManager::AddShadowConsoleObject(const TCHAR* Name, IConsoleObject* 
 	ConsoleObjects.Add(Name, Obj);
 }
 
+void FConsoleManager::RetireReplacedConsoleObject(IConsoleObject* ReplacedObject)
+{
+	check(ReplacedObject);
+
+	// Scrub it from the global tagged-cvar registry. Tag operations iterate that registry directly, so an object
+	// left in it keeps being driven by tag updates even though it is no longer the registration anyone can reach by
+	// name. Only tag-tracked variables are ever in there, so this is a no-op for everything else.
+	if (IConsoleVariable* Var = ReplacedObject->AsVariable())
+	{
+		for (TPair<FName, TSet<IConsoleVariable*>*>& Pair : UE::ConsoleManager::Private::TaggedCVars)
+		{
+			Pair.Value->Remove(Var);
+		}
+	}
+
+	// Added to the list instead of released. The FAutoConsoleObject that registered ReplacedObject was handed this
+	// pointer by an earlier AddConsoleObject() call and still holds it, so it will pass it to
+	// UnregisterConsoleObject() from its destructor.
+	RetiredConsoleObjects.Add(ReplacedObject);
+}
+
 IConsoleObject* FConsoleManager::AddConsoleObject(const TCHAR* Name, IConsoleObject* Obj)
 {
 	check(Name);
@@ -3366,7 +3390,7 @@ IConsoleObject* FConsoleManager::AddConsoleObject(const TCHAR* Name, IConsoleObj
 						Var->Set(*ExistingVar->GetString());
 					}
 				}
-				ExistingVar->Release();
+				RetireReplacedConsoleObject(ExistingVar);
 				ConsoleObjects.Add(Name, Var);
 				return Var;
 			}
@@ -3388,10 +3412,10 @@ IConsoleObject* FConsoleManager::AddConsoleObject(const TCHAR* Name, IConsoleObj
 		}
 		else if( ExistingCmd )
 		{
-			// Replace console command with the new one and release the existing one.
-			// This should be safe, because we don't have FindConsoleVariable equivalent for commands.
+			// Replace console command with the new one. Nothing can look the existing one up again, but an
+			// FAutoConsoleCommand may still own it.
 			ConsoleObjects.Add( Name, Cmd );
-			ExistingCmd->Release();
+			RetireReplacedConsoleObject(ExistingCmd);
 
 			return Cmd;
 		}
