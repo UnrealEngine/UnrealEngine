@@ -19,7 +19,6 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"EnhancedInput",
 					"AnimGraphRuntime",
-					"Renderer",
 					"ChaosVehiclesCore",
 					"ChaosModularVehicle",
 					"NetCore",
@@ -27,6 +26,11 @@ namespace UnrealBuildTool.Rules
 					"ChaosSolverEngine"
 				}
 			);
+
+			if (Target.Type != TargetType.Server)
+			{
+				PublicDependencyModuleNames.Add("Renderer");
+			}
 
 			PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");
 			SetupIrisSupport(Target);
