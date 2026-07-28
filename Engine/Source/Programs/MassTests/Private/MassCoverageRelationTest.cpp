@@ -33,6 +33,9 @@ struct FMassLLTRelationCoverageFixture : FMassLLTEntityFixture
 		UScriptStruct* NewStruct = NewObject<UScriptStruct>(GetTransientPackageAsObject(),
 			FName(*FString::Printf(TEXT("CoverageRelation_%s"), *TypeName.ToString())), RF_Public);
 		NewStruct->SetSuperStruct(FMassRelation::StaticStruct());
+		// Nothing links a fabricated struct for us: this computes size and alignment and marks the C++ struct ops
+		// as resolved, which UScriptStruct's accessors assert on.
+		NewStruct->StaticLink(/*bRelinkExistingProperties=*/true);
 		return NewStruct;
 	}
 

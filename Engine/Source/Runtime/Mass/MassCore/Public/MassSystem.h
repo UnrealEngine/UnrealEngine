@@ -77,6 +77,15 @@ struct FGenericSystemWrapper : public FMassSystem
 	GENERATED_BODY()
 };
 
+// Runtime-created wrappers are UScriptStructs fabricated without C++ struct ops, so they cannot faithfully represent
+// a base carrying data or custom native behavior (no native constructor or destructor, and none of the base's
+// STRUCT_*Native flags). They're used purely as identity keys in FMassSystemBitSet and are never instantiated, which
+// requires this type to stay empty and trivial.
+static_assert(sizeof(FGenericSystemWrapper) == 1
+	&& std::is_trivially_default_constructible_v<FGenericSystemWrapper>
+	&& std::is_trivially_destructible_v<FGenericSystemWrapper>
+	, "FGenericSystemWrapper must remain empty and trivial - see UE::Mass::FTypeManager::GetOrCreateGenericSystemWrapper");
+
 /**
  * Traits describing how a given external system can be used by Mass.
  * Specialize this template for each FMassSystem-derived type to declare

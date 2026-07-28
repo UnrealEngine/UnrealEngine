@@ -22,9 +22,9 @@ namespace UE::Mass::Test::SparseElements
 	{
 		UScriptStruct* NewScriptStruct = NewObject<UScriptStruct>(GetTransientPackageAsObject(), FName(*FString::Printf(TEXT("%s"), *TypeName.ToString())), RF_Public);
 		NewScriptStruct->SetSuperStruct(BaseElementType);
-		NewScriptStruct->Bind();
-		NewScriptStruct->PrepareCppStructOps();
-		NewScriptStruct->StaticLink(true);
+		// Computes size and alignment and marks the C++ struct ops as resolved, both required before Mass can lay
+		// the type out in an archetype.
+		NewScriptStruct->StaticLink(/*bRelinkExistingProperties=*/true);
 		NewScriptStruct->AddToRoot();
 		return NewScriptStruct;
 	}

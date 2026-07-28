@@ -160,6 +160,11 @@ namespace UE::Mass
 				, WrapperName, RF_Public | RF_Transient
 			);
 			Wrapper->SetSuperStruct(FGenericSystemWrapper::StaticStruct());
+			// Nothing links a fabricated struct for us. Linking computes size and alignment, builds the property
+			// chains and marks the C++ struct ops as resolved, which UScriptStruct's accessors assert on. Wrappers
+			// are only ever used as type keys, but they stay rooted for the lifetime of the process where generic
+			// UScriptStruct code can encounter them.
+			Wrapper->StaticLink(/*bRelinkExistingProperties=*/true);
 			Wrapper->AddToRoot();
 			UE::Mass::Private::GetDynamicSystemWrappers().Add(SubsystemClass, Wrapper);
 
