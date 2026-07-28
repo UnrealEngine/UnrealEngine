@@ -145,9 +145,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public List<UEBuildModule>? PublicDependencyModules;
 
-		/// <summary>
-		/// Names of DLLs that this module should delay load
-		/// </summary>
+		/// <inheritdoc cref="ModuleRules.PublicDelayLoadDLLs"/>
 		public HashSet<string> PublicDelayLoadDLLs;
 
 		/// <summary>

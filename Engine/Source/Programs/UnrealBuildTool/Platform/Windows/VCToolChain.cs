@@ -3291,9 +3291,9 @@ namespace UnrealBuildTool
 			if (!bIsBuildingLibraryOrImportLibrary)
 			{
 				// Delay-load these DLLs.
-				foreach (string DelayLoadDLL in LinkEnvironment.DelayLoadDLLs.Distinct())
+				foreach (string DelayLoadDLLName in LinkEnvironment.DelayLoadDLLs.Select(x => Path.GetFileName(x)).Distinct())
 				{
-					Arguments.Add($"/DELAYLOAD:\"{DelayLoadDLL}\"");
+					Arguments.Add($"/DELAYLOAD:\"{DelayLoadDLLName}\"");
 				}
 
 				// Pass the module definition file to the linker if we have one

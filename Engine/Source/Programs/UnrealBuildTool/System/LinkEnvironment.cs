@@ -110,10 +110,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public List<UEBuildBundleResource> AdditionalBundleResources = [];
 
-		/// <summary>
-		/// A list of the dynamically linked libraries that shouldn't be loaded until they are first called
-		/// into.
-		/// </summary>
+		/// <inheritdoc cref="ModuleRules.PublicDelayLoadDLLs"/>
 		public List<string> DelayLoadDLLs = [];
 
 		/// <summary>

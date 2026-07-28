@@ -1409,8 +1409,29 @@ namespace UnrealBuildTool
 		public List<TypeLibrary> TypeLibraries = [];
 
 		/// <summary>
-		/// List of delay load DLLs - typically used for External (third party) modules
+		/// List of dynamic libraries to opt into the behaviours described in the Remarks section below.
 		/// </summary>
+		/// <remarks>
+		/// Supports token expansion of values such as <c>$(EngineDir)</c> and <c>$(ProjectDir)</c> at the start of the value.
+		/// <para/>
+		/// This is consumed differently based on the platform being targeted:
+		/// <list type="bullet">
+		/// <item>
+		/// Windows: The specified libraries will be passed to the linker with <c>/DELAYLOAD:foo.dll</c>.
+		/// Items may be specified as full paths or filenames; only the filename is passed to the linker.
+		/// The DLL is loaded automatically on the first call to one of its imported functions.
+		/// See <see href="https://learn.microsoft.com/en-us/cpp/build/reference/delayload-delay-load-import"/>
+		/// </item>
+		/// <item>
+		/// macOS: The specified libraries will be passed to the linker with <c>-weak_library /path/to/foo</c>.
+		/// Items must be specified as full paths.
+		/// Note that this is weak linking, not delayed loading - the library is still loaded at launch if present,
+		/// but symbols resolve to null when it is absent, so call sites must null-check.
+		/// See <see href="https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPFrameworks/Concepts/WeakLinking.html"/>
+		/// </item>
+		/// <item>Other platforms: Currently silently ignored</item>
+		/// </list>
+		/// </remarks>
 		public List<string> PublicDelayLoadDLLs = [];
 
 		/// <summary>
