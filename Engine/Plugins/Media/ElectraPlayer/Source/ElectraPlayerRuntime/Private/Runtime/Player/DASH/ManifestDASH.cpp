@@ -9,8 +9,6 @@
 #include "Player/StreamSegmentReaderCommon.h"
 #include "MP4Boxes.h"
 #include "MP4Utilities.h"
-#include "Demuxer/ParserISO14496-12.h"
-#include "Demuxer/ParserISO14496-12_Utils.h"
 #include "Demuxer/ParserMKV.h"
 #include "Player/PlayerSessionServices.h"
 #include "SynchronizedClock.h"
@@ -203,16 +201,6 @@ private:
 		int32 Bitrate = 0;
 		bool bRequested = false;
 		TSharedPtrTS<FMPDLoadRequestDASH> LoadRequest;
-
-		class FAcceptBoxes : public IParserISO14496_12::IBoxCallback
-		{
-		public:
-			virtual ~FAcceptBoxes() = default;
-			IParserISO14496_12::IBoxCallback::EParseContinuation OnFoundBox(IParserISO14496_12::FBoxType Box, int64 BoxSizeInBytes, int64 FileDataOffset, int64 BoxDataOffset) override
-			{ return IParserISO14496_12::IBoxCallback::EParseContinuation::Continue; }
-			IParserISO14496_12::IBoxCallback::EParseContinuation OnEndOfBox(IParserISO14496_12::FBoxType Box, int64 BoxSizeInBytes, int64 FileDataOffset, int64 BoxDataOffset) override
-			{ return IParserISO14496_12::IBoxCallback::EParseContinuation::Continue; }
-		};
 	};
 
 	TSharedPtrTS<FManifestDASHInternal> GetCurrentManifest() const;
@@ -2085,42 +2073,17 @@ void FDASHPlayPeriod::InitSegmentMP4DownloadComplete(TSharedPtrTS<FMPDLoadReques
 {
 	if (bSuccess)
 	{
-		if (Stream::CVarElectraStreamUseLegacyMP4.GetValueOnAnyThread())
+		TSharedPtrTS<IPlayerEntityCache> EntityCache = PlayerSessionServices ? PlayerSessionServices->GetEntityCache() : nullptr;
+		if (EntityCache)
 		{
-			FInitSegmentInfo::FAcceptBoxes AllBoxes;
-			FMP4StaticDataReader StaticDataReader;
-			StaticDataReader.SetParseData(LoadRequest->Request->GetResponseBuffer());
-			TSharedPtrTS<IParserISO14496_12> Init = IParserISO14496_12::CreateParser();
-			UEMediaError parseError = Init->ParseHeader(&StaticDataReader, &AllBoxes, PlayerSessionServices, nullptr);
-			if (parseError == UEMEDIA_ERROR_OK || parseError == UEMEDIA_ERROR_END_OF_STREAM)
+			TSharedPtr<FParsedMOOVCommon, ESPMode::ThreadSafe> ParsedMOOV = MakeShared<FParsedMOOVCommon, ESPMode::ThreadSafe>();
+			if (ParsedMOOV->Parse(MakeConstArrayView<uint8>(LoadRequest->Request->GetResponseBuffer()->GetLinearReadData(), LoadRequest->Request->GetResponseBuffer()->GetLinearReadSize())))
 			{
-				// Parse the tracks of the init segment. We do this mainly to get to the CSD we might need should we have to insert filler data later.
-				parseError = Init->PrepareTracks(PlayerSessionServices, TSharedPtrTS<const IParserISO14496_12>());
-				if (parseError == UEMEDIA_ERROR_OK)
-				{
-					// Add this to the entity cache in case it needs to be retrieved again.
-					IPlayerEntityCache::FCacheItem CacheItem;
-					CacheItem.URL = LoadRequest->Url.URL;
-					CacheItem.Range = LoadRequest->Range;
-					CacheItem.Parsed14496_12Data = Init;
-					PlayerSessionServices->GetEntityCache()->CacheEntity(CacheItem);
-				}
-			}
-		}
-		else
-		{
-			TSharedPtrTS<IPlayerEntityCache> EntityCache = PlayerSessionServices ? PlayerSessionServices->GetEntityCache() : nullptr;
-			if (EntityCache)
-			{
-				TSharedPtr<FParsedMOOVCommon, ESPMode::ThreadSafe> ParsedMOOV = MakeShared<FParsedMOOVCommon, ESPMode::ThreadSafe>();
-				if (ParsedMOOV->Parse(MakeConstArrayView<uint8>(LoadRequest->Request->GetResponseBuffer()->GetLinearReadData(), LoadRequest->Request->GetResponseBuffer()->GetLinearReadSize())))
-				{
-					IPlayerEntityCache::FCacheItem CacheItem;
-					CacheItem.URL = LoadRequest->Url.URL;
-					CacheItem.Range = LoadRequest->Range;
-					CacheItem.ParsedMOOV = MoveTemp(ParsedMOOV);
-					EntityCache->CacheEntity(CacheItem);
-				}
+				IPlayerEntityCache::FCacheItem CacheItem;
+				CacheItem.URL = LoadRequest->Url.URL;
+				CacheItem.Range = LoadRequest->Range;
+				CacheItem.ParsedMOOV = MoveTemp(ParsedMOOV);
+				EntityCache->CacheEntity(CacheItem);
 			}
 		}
 	}

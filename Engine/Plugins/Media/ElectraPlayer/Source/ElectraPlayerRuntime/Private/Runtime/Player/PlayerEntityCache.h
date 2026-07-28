@@ -11,7 +11,6 @@
 namespace Electra
 {
 class IPlayerSessionServices;
-class IParserISO14496_12;
 class FParsedMOOVCommon;
 class IParserMKV;
 
@@ -36,7 +35,6 @@ public:
 		FTimeValue ExpiresAtUTC;
 		TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe> ISOBMFFBox;
 		TSharedPtr<FParsedMOOVCommon, ESPMode::ThreadSafe> ParsedMOOV;
-		TSharedPtrTS<const IParserISO14496_12>	Parsed14496_12Data;
 		TSharedPtrTS<const IParserMKV>	ParsedMatroskaData;
 		TSharedPtrTS<const TArray<uint8>> RawPayloadData;
 	};

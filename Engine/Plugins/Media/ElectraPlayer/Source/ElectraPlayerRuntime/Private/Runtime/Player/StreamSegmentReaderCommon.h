@@ -11,7 +11,6 @@
 #include "MP4Utilities.h"
 #include "Utilities/MP4Helpers.h"
 #include "Utils/MPEG/ElectraUtilsMP4.h"
-#include "Demuxer/ParserISO14496-12.h"
 #include "Demuxer/ParserMKV.h"
 #include "HTTP/HTTPManager.h"
 #include "Player/DRM/DRMManager.h"
@@ -22,10 +21,6 @@
 
 namespace Electra
 {
-namespace Stream
-{
-extern TAutoConsoleVariable<bool> CVarElectraStreamUseLegacyMP4;
-}
 
 struct FMediaPlaylistAndStateHLS;
 
@@ -715,7 +710,6 @@ private:
 		void HandleCommonMediaBegin(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		void HandleCommonMediaEnd(EHandleResult InSegmentResult, TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleMP4Media(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
-		EHandleResult HandleMP4MediaLegacy(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleMKVMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleTSMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest);
 		EHandleResult HandleID3RawMedia(TSharedPtrTS<FStreamSegmentRequestCommon> InRequest, int32 InID3HeaderSize);
@@ -726,8 +720,6 @@ private:
 		void CheckForInbandDASHEvents(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest);
 		void HandleMP4Metadata(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& InMoovMetaBox, const TSharedPtr<MP4Boxes::FMP4BoxMETA, ESPMode::ThreadSafe>& InMoofMetaBox);
 		void HandleMP4EventMessages(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtr<MP4Boxes::FMP4BoxSIDX, ESPMode::ThreadSafe>& InSidxBox, const TArray<TSharedPtr<MP4Boxes::FMP4BoxEMSG, ESPMode::ThreadSafe>>& InEventMessageBoxes);
-		void HandleMP4MetadataLegacy(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser, const TSharedPtrTS<const IParserISO14496_12>& InMP4InitSegment, const FTimeValue& InBaseTime);
-		void HandleMP4EventMessagesLegacy(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest, const TSharedPtrTS<IParserISO14496_12>& InMP4Parser);
 
 		void SelectPrimaryTrackData(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest);
 		EEmitResult EmitSamples(EEmitType InEmitType);
@@ -771,7 +763,7 @@ private:
 		FString ABRAbortReason;
 
 		struct FNoInitSegmentData {int32 Zero=0;};
-		TVariant<FNoInitSegmentData, TSharedPtrTS<FParsedMOOVCommon>, TSharedPtrTS<const IParserISO14496_12>, TSharedPtrTS<const IParserMKV>, TSharedPtrTS<const TArray<uint8>>> InitSegmentData;
+		TVariant<FNoInitSegmentData, TSharedPtrTS<FParsedMOOVCommon>, TSharedPtrTS<const IParserMKV>, TSharedPtrTS<const TArray<uint8>>> InitSegmentData;
 		Metrics::FSegmentDownloadStats DownloadStats;
 		HTTP::FConnectionInfo CurrentConnectionInfo;
 		TSharedPtrTS<IElectraHttpManager::FProgressListener> ProgressListener;

@@ -5,7 +5,6 @@
 #include "Player/AdaptiveStreamingPlayerInternal.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/HLS/PlaylistHandlerHLS.h"
-#include "Player/mp4/PlaylistReaderMP4.h"
 #include "Player/isobmff/PlaylistReaderISOBMFF.h"
 #include "Player/DASH/PlaylistReaderDASH.h"
 #include "Player/mkv/PlaylistReaderMKV.h"
@@ -15,17 +14,6 @@
 #include "Utilities/URLParser.h"
 #include "ParameterDictionary.h"
 #include "MediaStreamMetadata.h"
-
-
-/*********************************************************************************************************************/
-
-#include "HAL/IConsoleManager.h"
-static TAutoConsoleVariable<bool> CVarElectraUseLegacyMP4Player(
-	TEXT("Electra.UseLegacyMP4Player"),
-	false,
-	TEXT("Use old sequentially reading mp4 player instead of new player.\n")
-	TEXT(" true: use old player, false use new player"),
-	ECVF_Default);
 
 /*********************************************************************************************************************/
 
@@ -243,14 +231,7 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 			}
 			else if (mimeType == Playlist::MIMETypeMP4 || mimeType == Playlist::MIMETypeMP4A || mimeType == Playlist::MIMETypeQuickTime)
 			{
-				if (CVarElectraUseLegacyMP4Player.GetValueOnAnyThread())
-				{
-					ManifestReader = IPlaylistReaderMP4::Create(this);
-				}
-				else
-				{
-					ManifestReader = IPlaylistReaderISOBMFF::Create(this);
-				}
+				ManifestReader = IPlaylistReaderISOBMFF::Create(this);
 			}
 			else if (mimeType == Playlist::MIMETypeDASH)
 			{
