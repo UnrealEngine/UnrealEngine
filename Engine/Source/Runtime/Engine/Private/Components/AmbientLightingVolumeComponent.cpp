@@ -87,16 +87,17 @@ void UAmbientLightingVolumeComponent::DestroyRenderState_Concurrent()
 	}
 }
 
-#define ALV_BLUEPRINT_SETFUNCTION_LINEARCOLOR01(MemberName) void UAmbientLightingVolumeComponent::Set##MemberName(FLinearColor NewValue)\
+#define ALV_BLUEPRINT_SETFUNCTION_LINEARCOLOR_POSITIVE(MemberName) void UAmbientLightingVolumeComponent::Set##MemberName(FLinearColor NewValue)\
 {\
-	if (AreDynamicDataChangesAllowed() && MemberName != NewValue)\
+	const FLinearColor NewClampedValue = NewValue.GetClamped(0.0f, MaxTint);\
+	if (AreDynamicDataChangesAllowed() && MemberName != NewClampedValue)\
 	{\
-		MemberName = NewValue.GetClamped(0.0f, 1.0f); \
+		MemberName = NewClampedValue; \
 		MarkRenderStateDirty();\
 	}\
 }\
 
-ALV_BLUEPRINT_SETFUNCTION_LINEARCOLOR01(Tint);
+ALV_BLUEPRINT_SETFUNCTION_LINEARCOLOR_POSITIVE(Tint);
 
 
 #if WITH_EDITOR

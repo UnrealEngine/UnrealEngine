@@ -27,8 +27,8 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering")
 	UAmbientLightingVolumeComponentShape VolumeShape = UAmbientLightingVolumeComponentShape::Box;
 
-	/** Tint applied to the sky lighting contribution of this volume. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (ClampMin = 0.0, ClampMax = 1.0))
+	/** Tint applied to the sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
 	FLinearColor Tint = FLinearColor::Gray;
 
 	/** The distance over which the volume's influence transitions from full to zero. */
@@ -52,6 +52,9 @@ public:
 
 	/** Callback to create the rendering thread mirror. */
 	ENGINE_API FAmbientLightingVolumeSceneProxy* CreateSceneProxy();
+
+	// Tint is not restricted to [0,1]  but a large finite is still enforced as a sanity bound.
+	static constexpr float MaxTint = 65504.0f; // Largest finite half float value.
 
 protected:
 	//~ Begin UActorComponent Interface.
