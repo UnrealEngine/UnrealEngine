@@ -6592,6 +6592,10 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
         const uLang::SCommandLine& CmdLine = uLang::CommandLine::Get();
 
+#if WITH_VERSE_VM
+        Verse::CVarEnableVerseUnions->Set(true, ECVF_SetByCommandline);
+#endif
+
         static constexpr char AutoRTFMRuntimeText[] = "-autortfm-runtime=";
         const uLang::CUTF8String* AutoRTFMRuntimeOption = CmdLine._Switches.FindByPredicate(
             [](const uLang::CUTF8String& Switch) { return Switch.ToStringView().StartsWith(AutoRTFMRuntimeText); });

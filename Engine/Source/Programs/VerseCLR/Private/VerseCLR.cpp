@@ -12,6 +12,7 @@
 #include "SolBuildDiagnostic.h"
 #include "ULangUEUtils.h" // for FULangConversionUtils
 #include "UObject/ReachabilityAnalysis.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseCLRLog.h"
 #include "VerseCLR.gen.h"
 #include "VerseCLR.gen.ipp"
@@ -345,6 +346,10 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
         //FModuleManager::LoadModuleChecked<IModuleInterface>(FName(TEXT("VerseSimulationMetadata")));
 
         uLang::CommandLine::Init(argc, argv);
+
+#if WITH_VERSE_VM
+        Verse::CVarEnableVerseUnions->Set(true, ECVF_SetByCommandline);
+#endif
 
         // Always enable AutoRTFM for testing when its compile on.
         AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);

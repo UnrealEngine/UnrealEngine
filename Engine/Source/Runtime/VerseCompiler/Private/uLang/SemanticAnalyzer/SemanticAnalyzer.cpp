@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/IConsoleManager.h"
 #include "Misc/MemStack.h"
 #include "Templates/Function.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzer.h"
@@ -45,6 +46,7 @@
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Syntax/VstNode.h"
+
 #include <cmath> // nexttoward
 #include <errno.h> // errno
 #include <stdlib.h> // itoa, ftoa, strtoll
@@ -54,6 +56,12 @@
 
 namespace
 {
+
+bool AreVerseUnionsGloballyEnabled()
+{
+    const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("verse.EnableUnions"));
+    return CVar != nullptr && CVar->GetBool();
+}
 
 template <typename T, typename U>
 void AssignMin(T& Left, U&& Right)
@@ -13312,7 +13320,7 @@ private:
             || Identifier._Symbol == _InnateMacros._spawn
             || Identifier._Symbol == _InnateMacros._sync
             || Identifier._Symbol == _InnateMacros._struct
-            || (Identifier._Symbol == _InnateMacros._union && _BuildParams._TargetVM == SBuildParams::EWhichVM::VerseVM && _Context._Scope->CanAccessEpicInternal())
+            || (Identifier._Symbol == _InnateMacros._union && _BuildParams._TargetVM == SBuildParams::EWhichVM::VerseVM && AreVerseUnionsGloballyEnabled())
             || (Identifier._Symbol == _InnateMacros._upon && VerseFN::UploadedAtFNVersion::EnableAwaitMacro(_Context._Package->_UploadedAtFNVersion))
             || Identifier._Symbol == _InnateMacros._using
             || (Identifier._Symbol == _InnateMacros._when && VerseFN::UploadedAtFNVersion::EnableAwaitMacro(_Context._Package->_UploadedAtFNVersion)))

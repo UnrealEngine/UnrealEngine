@@ -34,6 +34,7 @@ TAutoConsoleVariable<float> CVarUObjectProbability(TEXT("verse.UObjectProbablity
 FRandomStream RandomUObjectProbability{42}; // Constant seed so sequence is deterministic
 TAutoConsoleVariable<bool> CVarUObjectLeniency(TEXT("verse.UObjectLeniency"), false, TEXT("When true, UObject allocation is done without the effect token in the open (see SOL-8757)."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarEnableFastArrayAppend(TEXT("verse.EnableFastArrayAppend"), true, TEXT("When true, we enable an optimization to make appending to a mutable array faster."), ECVF_Default);
+TAutoConsoleVariable<bool> CVarEnableVerseUnions(TEXT("verse.EnableUnions"), false, TEXT("When true, the union macro is available to every Verse program compiled in this process, bypassing the epic-internal access check. VerseVM only."), ECVF_Default);
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 
