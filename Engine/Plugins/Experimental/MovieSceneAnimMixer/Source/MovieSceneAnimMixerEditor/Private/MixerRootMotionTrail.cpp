@@ -302,15 +302,13 @@ bool FMixerRootMotionTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, 
 
 	// Accumulate the drag delta, matching the edit mode's InputDelta pattern. The offset
 	// channels receive absolute values: DragStartOffset + AccumulatedDelta. The helper maps
-	// the world drag into the offset's space using the mesh, actor, and accumulated-root
-	// rotations the evaluator applies.
+	// the world drag into the offset's space using the mesh and accumulated-root rotations
+	// the evaluator applies.
 	const bool bWorldSpace = (EMovieSceneRootMotionSpace)Decoration->RootMotionSpace.GetDefault().Get(
 		(uint8)EMovieSceneRootMotionSpace::AnimationSpace) == EMovieSceneRootMotionSpace::WorldSpace;
 	const FTransform ComponentTransform = WeakBoundComponent.IsValid()
 		? WeakBoundComponent->GetComponentTransform()
 		: FTransform::Identity;
-	const FQuat ActorRotation = UAnimationMixerTrackEditMode::GetRootMotionActorRotation(
-		SequencerPin.Get(), WeakBoundComponent.Get());
 
 	UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
 		GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName));
@@ -318,7 +316,7 @@ bool FMixerRootMotionTrail::ApplyDelta(const FVector& Pos, const FRotator& Rot, 
 		? MixerEditMode->GetCachedAnimSpaceAccumulatedRotation(Decoration->GetTypedOuter<UMovieSceneSection>())
 		: FQuat::Identity;
 
-	DragState.AccumulateWorldDelta(Pos, Rot, ComponentTransform, ActorRotation, AccumulatedRotation, bWorldSpace);
+	DragState.AccumulateWorldDelta(Pos, Rot, ComponentTransform, AccumulatedRotation, bWorldSpace);
 
 	FFrameNumber KeyTime = KeyTool->GetPrimarySelectedKeyTime();
 
