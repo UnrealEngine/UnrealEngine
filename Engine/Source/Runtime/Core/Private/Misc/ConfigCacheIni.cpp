@@ -535,33 +535,35 @@ bool DoesConfigFileExistWrapper(const TCHAR* IniFile, const TSet<FString>* IniCa
 	return bFileExistsCached;
 }
 
+// We read the Base.ini and PluginBase.ini files many many times, so cache them
+static FString GBaseIniContents;
+static FString GPluginBaseIniContents;
+
 /**
  * Load ini file, but allowing a delegate to handle the loading instead of the standard file load
  */
 static bool LoadConfigFileWrapper(const TCHAR* IniFile, FString& Contents, bool bIsOverride = false)
 {
-	// We read the Base.ini and PluginBase.ini files many many times, so cache them
-	static FString BaseIniContents;
-	static FString PluginBaseIniContents;
-
 	const TCHAR* LastSlash = FCString::Strrchr(IniFile, '/');
 	if (LastSlash == nullptr)
 	{
 		LastSlash = FCString::Strrchr(IniFile, '\\');
 	}
 
-	bool bIsBaseIni = LastSlash != nullptr && FCString::Stricmp(LastSlash + 1, TEXT("Base.ini")) == 0;
-	if (bIsBaseIni && BaseIniContents.Len() > 0)
+	// serve Base.ini and PluginBase.ini from the caches primed by PrimeBaseConfigFileCaches()
+	if (LastSlash != nullptr)
 	{
-		Contents = BaseIniContents;
-		return true;
-	}
+		if (GBaseIniContents.Len() > 0 && FCString::Stricmp(LastSlash + 1, TEXT("Base.ini")) == 0)
+		{
+			Contents = GBaseIniContents;
+			return true;
+		}
 
-	bool bIsPluginBaseIni = LastSlash != nullptr && FCString::Stricmp(LastSlash + 1, TEXT("PluginBase.ini")) == 0;
-	if (bIsPluginBaseIni && PluginBaseIniContents.Len() > 0)
-	{
-		Contents = PluginBaseIniContents;
-		return true;
+		if (GPluginBaseIniContents.Len() > 0 && FCString::Stricmp(LastSlash + 1, TEXT("PluginBase.ini")) == 0)
+		{
+			Contents = GPluginBaseIniContents;
+			return true;
+		}
 	}
 
 	// let other systems load the file instead of the standard load below
@@ -586,19 +588,34 @@ static bool LoadConfigFileWrapper(const TCHAR* IniFile, FString& Contents, bool 
 	// note: we don't check if FileOperations are disabled because downloadable content calls this directly (which
 	// needs file ops), and the other caller of this is already checking for disabled file ops
 	// and don't read from the file, if the delegate got anything loaded
-	bool bResult = FFileHelper::LoadFileToString(Contents, IniFile);
-	if (bResult)
+	return FFileHelper::LoadFileToString(Contents, IniFile);
+}
+
+/**
+ * One-time priming of the caches for the two AbsoluteBase config layers (Base.ini and PluginBase.ini).
+ * Their existence is checked, and their contents read, repeatedly while building config hierarchies.
+ */
+static void PrimeBaseConfigFileCaches()
+{
+	// cache existence of a few key files that may be checked over and over
+	// this could be done with the Staged caches, but this will at least speed up a repeated FileExists check when not using binaryconfig
+	const FString BaseIniPath = FString(GConfigLayers[0].Path).Replace(TEXT("{ENGINE}/"), *FPaths::EngineDir());
+	GConfigLayers[0].bHasCheckedExist = true;
+	GConfigLayers[0].bExists = DoesConfigFileExistWrapper(*BaseIniPath);
+
+	const FString PluginBaseIniPath = FString(GPluginLayers[0].Path).Replace(TEXT("{ENGINE}/"), *FPaths::EngineDir());
+	GPluginLayers[0].bHasCheckedExist = true;
+	GPluginLayers[0].bExists = DoesConfigFileExistWrapper(*PluginBaseIniPath);
+
+	// read both files once here; LoadConfigFileWrapper serves every later request from these
+	if (GConfigLayers[0].bExists)
 	{
-		if (bIsBaseIni)
-		{
-			BaseIniContents = Contents;
-		}
-		else if (bIsPluginBaseIni)
-		{
-			PluginBaseIniContents = Contents;
-		}
+		LoadConfigFileWrapper(*BaseIniPath, GBaseIniContents);
 	}
-	return bResult;
+	if (GPluginLayers[0].bExists)
+	{
+		LoadConfigFileWrapper(*PluginBaseIniPath, GPluginBaseIniContents);
+	}
 }
 
 /**
@@ -7019,12 +7036,7 @@ static void InitializeConfigRemap()
 
 void FConfigCacheIni::InitializeConfigSystem()
 {
-	// cache existence of a few key files that may be checked over and over
-	// this could be done with the Staged caches, but this will at least speed up a repeated FilExists check when not using binaryconfig
-	GConfigLayers[0].bHasCheckedExist = true;
-	GConfigLayers[0].bExists = DoesConfigFileExistWrapper(*FString(GConfigLayers[0].Path).Replace(TEXT("{ENGINE}/"), *FPaths::EngineDir()));
-	GPluginLayers[0].bHasCheckedExist = true;
-	GPluginLayers[0].bExists = DoesConfigFileExistWrapper(*FString(GPluginLayers[0].Path).Replace(TEXT("{ENGINE}/"), *FPaths::EngineDir()));
+	PrimeBaseConfigFileCaches();
 
 	// assign the G***Ini strings for the known ini's
 	#define ASSIGN_GLOBAL_INI_STRING(IniName) G##IniName##Ini = FString(#IniName);
