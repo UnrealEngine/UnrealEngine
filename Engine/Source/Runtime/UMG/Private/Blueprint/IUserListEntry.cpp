@@ -5,6 +5,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/DragDropOperation.h"
 #include "Components/ListViewBase.h"
+#include "Extensions/ListEntryEventExtension.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IUserListEntry)
 
@@ -25,6 +26,12 @@ void IUserListEntry::ReleaseEntry(UUserWidget& ListEntryWidget)
 	{
 		Execute_BP_OnEntryReleased(&ListEntryWidget);
 	}
+
+	// Lazy multicast surface for observers attached to the entry (see UListEntryEventExtension).
+	if (UListEntryEventExtension* EntryExt = ListEntryWidget.GetExtension<UListEntryEventExtension>())
+	{
+		EntryExt->OnEntryReleased().Broadcast();
+	}
 }
 
 void IUserListEntry::UpdateItemSelection(UUserWidget& ListEntryWidget, bool bIsSelected)
@@ -37,6 +44,11 @@ void IUserListEntry::UpdateItemSelection(UUserWidget& ListEntryWidget, bool bIsS
 	{
 		Execute_BP_OnItemSelectionChanged(&ListEntryWidget, bIsSelected);
 	}
+
+	if (UListEntryEventExtension* EntryExt = ListEntryWidget.GetExtension<UListEntryEventExtension>())
+	{
+		EntryExt->OnItemSelectionChanged().Broadcast(bIsSelected);
+	}
 }
 
 void IUserListEntry::UpdateItemExpansion(UUserWidget& ListEntryWidget, bool bIsExpanded)
@@ -48,6 +60,11 @@ void IUserListEntry::UpdateItemExpansion(UUserWidget& ListEntryWidget, bool bIsE
 	else if (ListEntryWidget.Implements<UUserListEntry>())
 	{
 		Execute_BP_OnItemExpansionChanged(&ListEntryWidget, bIsExpanded);
+	}
+
+	if (UListEntryEventExtension* EntryExt = ListEntryWidget.GetExtension<UListEntryEventExtension>())
+	{
+		EntryExt->OnItemExpansionChanged().Broadcast(bIsExpanded);
 	}
 }
 

@@ -552,6 +552,8 @@ public:
 	FCommonButtonEvent& OnFocusLost() const { return OnFocusLostEvent; }
 	FCommonButtonEvent& OnLockClicked() const { return OnLockClickedEvent; }
 	FCommonButtonEvent& OnLockDoubleClicked() const { return OnLockDoubleClickedEvent; }
+	FCommonButtonEvent& OnEnabled() const { return OnEnabledEvent; }
+	FCommonButtonEvent& OnDisabled() const { return OnDisabledEvent; }
 
 	FOnDragDetected& OnCommonButtonDragDetected() const { return OnDragDetectedEvent; }
 	FOnDragEnter& OnCommonButtonDragEnter() const { return OnDragEnterEvent; }
@@ -1137,6 +1139,8 @@ private:
 	mutable FCommonButtonEvent OnFocusLostEvent;
 	mutable FCommonButtonEvent OnLockClickedEvent;
 	mutable FCommonButtonEvent OnLockDoubleClickedEvent;
+	mutable FCommonButtonEvent OnEnabledEvent;
+	mutable FCommonButtonEvent OnDisabledEvent;
 	mutable FOnDragDetected OnDragDetectedEvent;
 	mutable FOnDragEnter OnDragEnterEvent;
 	mutable FOnDragLeave OnDragLeaveEvent;

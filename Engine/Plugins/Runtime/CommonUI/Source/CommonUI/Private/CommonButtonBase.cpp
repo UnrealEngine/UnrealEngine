@@ -1933,12 +1933,14 @@ void UCommonButtonBase::NativeOnEnabled()
 {
 	BP_OnEnabled();
 	NativeOnCurrentTextStyleChanged();
+	OnEnabledEvent.Broadcast();
 }
 
 void UCommonButtonBase::NativeOnDisabled()
 {
 	BP_OnDisabled();
 	NativeOnCurrentTextStyleChanged();
+	OnDisabledEvent.Broadcast();
 }
 
 bool UCommonButtonBase::GetButtonAnalyticInfo(FString& ButtonName, FString& ABTestName, FString& ExtraData) const 

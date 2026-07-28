@@ -3,6 +3,7 @@
 #include "Blueprint/IUserObjectListEntry.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/ListView.h"
+#include "Extensions/ListEntryEventExtension.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IUserObjectListEntry)
 
@@ -30,6 +31,16 @@ void IUserObjectListEntry::SetListItemObject(UUserWidget& ListEntryWidget, UObje
 	else if (ListEntryWidget.Implements<UUserObjectListEntry>())
 	{
 		Execute_OnListItemObjectSet(&ListEntryWidget, ListItemObject);
+	}
+
+	// Lazy multicast surface for observers attached to the entry (see UListEntryEventExtension).
+	// Gated on the interface so the broadcast mirrors the dispatch above rather than widening it.
+	if (ListEntryWidget.Implements<UUserObjectListEntry>())
+	{
+		if (UListEntryEventExtension* EntryExt = ListEntryWidget.GetExtension<UListEntryEventExtension>())
+		{
+			EntryExt->OnListItemObjectSet().Broadcast(ListItemObject);
+		}
 	}
 }
 
