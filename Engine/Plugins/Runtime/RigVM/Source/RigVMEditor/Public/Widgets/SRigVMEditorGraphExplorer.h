@@ -125,6 +125,12 @@ public:
 private:
 	bool bNeedsRefresh = true;
 
+	/** Scrolls a freshly promoted variable into view and enters rename mode, when it belongs to this editor's asset. */
+	void HandlePinPromotedToVariable(UObject* InAsset, const FName& InVariableName, bool bInIsLocal);
+
+	/** The variable row awaiting scroll-into-view and rename, serviced across two Ticks after the tree rebuilds. */
+	TOptional<FRigVMExplorerElementKey> PendingRenameKey;
+
 	FEdGraphPinType LastPinType;
 
 	/** Command list for widget-level keyboard shortcuts */
