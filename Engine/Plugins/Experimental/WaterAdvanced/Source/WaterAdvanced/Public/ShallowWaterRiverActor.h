@@ -261,8 +261,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	float BottomContourCaptureOffset = 15000.f;
 
+	/**
+	 * Scales the distance used for LOD selection in the bottom contour depth captures.
+	 * 0 forces the highest-detail LOD (the renderer clamps it to 0.01), so the baked heightfield
+	 * matches the real collision geometry rather than a distance-reduced LOD of it.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions", meta = (DisplayName = "Scene Capture LOD Distance Factor"))
-	float SceneCaptureLODDistanceFactor = 1.0f;
+	float SceneCaptureLODDistanceFactor = 0.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Collisions")
 	TArray<TSoftObjectPtr<AActor>> DilatedBottomContourActors;
