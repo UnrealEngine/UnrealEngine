@@ -7,6 +7,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "ParameterCollection.h"
+#include "RenderUtils.h"
 
 #if WITH_EDITOR
 
@@ -145,6 +146,12 @@ void FModule::AddIntegerEnvironmentDefine(FName Name, int32 Value)
 void FModule::AddShadingModel(EMaterialShadingModel InShadingModel)
 {
 	ShadingModelsFromCompilation.AddShadingModel(InShadingModel);
+
+	// Platforms without per-pixel shading model support compile a single permutation, so keep only one model.
+	if (!AllowPerPixelShadingModels(ShaderPlatform) && ShadingModelsFromCompilation.CountShadingModels() > 1)
+	{
+		ShadingModelsFromCompilation = ShadingModelsFromCompilation.GetFirstShadingModel();
+	}
 }
 
 bool FModule::IsMaterialPropertyUsed(EMaterialProperty InProperty) const

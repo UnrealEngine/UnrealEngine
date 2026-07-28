@@ -2234,10 +2234,17 @@ void UMaterialExpressionShadingModel::Build(MIR::FEmitter& Em)
 			check(Id < MSM_NUM);
 			Context.Module->AddShadingModel(Id);
 		}
-	
+
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 		{
-			Printer << (uint32)Id;
+			// Analysis may have collapsed the set to a single model. Emit that one rather than this node's, so the
+			// value written to the GBuffer matches the compiled permutation.
+			const FMaterialShadingModelField CompiledShadingModels = Printer.Module->GetCompiledShadingModels();
+			const EMaterialShadingModel EmittedId = CompiledShadingModels.CountShadingModels() == 1
+				? CompiledShadingModels.GetFirstShadingModel()
+				: Id;
+
+			Printer << (uint32)EmittedId;
 		}
 	};
 

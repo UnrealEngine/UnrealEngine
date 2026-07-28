@@ -468,6 +468,9 @@ struct FExternPrinterHLSL
 	// The string buffer we are printing HLSL to.
 	FString& Buffer;
 
+	// The module being lowered, for reading module-wide results that analysis finalized.
+	const MIR::FModule* Module{};
+
 	// Whether the translator requested the original value or any screen-space partial differential.
 	EExternDifferential Differential;
 

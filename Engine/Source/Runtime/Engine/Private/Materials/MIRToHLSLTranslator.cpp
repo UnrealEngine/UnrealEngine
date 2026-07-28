@@ -819,6 +819,7 @@ struct FEntryPointCodeGen
 	{
 		return {
 			.Buffer             = Printer.Buffer,
+			.Module             = Module,
 			.Differential       = Differential,
 			.Stage              = CurrentStage,
 			.bIsPreviousFrame   = bCompilingPreviousFrame,
