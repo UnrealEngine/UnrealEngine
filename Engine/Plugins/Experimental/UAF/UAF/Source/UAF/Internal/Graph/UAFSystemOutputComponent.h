@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -49,6 +49,18 @@ struct FUAFSystemOutputComponent : public FUAFModuleInstanceComponent
 		return Pose;
 	}
 
+	// Current Pose serial number. Updated once per anim end tick, used by scenegraph for isolated motion vector updates
+	uint32 GetCurrentPoseSerialNumber() const
+	{
+		return CurrentPoseSerialNumber;
+	}
+
+	// Previous Pose serial number. Updated once per anim end tick, used by scenegraph for isolated motion vector updates
+	uint32 GetPreviousPoseSerialNumber() const
+	{
+		return PreviousPoseSerialNumber;
+	}
+
 	// Get the LOD we are currently outputting as
 	int32 GetLOD() const
 	{
@@ -77,6 +89,7 @@ struct FUAFSystemOutputComponent : public FUAFModuleInstanceComponent
 private:
 	// FUAFModuleInstanceComponent interface
 	UE_API virtual void OnBeginExecution(float InDeltaTime) override;
+	UE_API virtual void OnEndExecution(float InDeltaTime) override;
 
 	// Write the output
 	// @param    InValue    The value to write
@@ -138,10 +151,23 @@ private:
 	int32 LOD = 0;
 
 	// Serial number updated each time we write the output
-	uint32 SerialNumber = 0;
+	uint32 WriteSerialNumber = 0;
 
 	// Serial number for required bones
 	uint32 CurrentRequiredBonesSerial = 0;
+
+	// Legacy flag for skeletal mesh components. Used to ensure previous and final pose are as expected for motion vectors.
+	bool bHasWrittenThisFrame = false;
+
+	// Legacy snapshot of last frame's final pose for skeletal mesh components.
+	// Used for motion vector consistency against multiple UAF graph writes (Ex: Write Root Motion for Mover).
+	TArray<FTransform> PreviousPoseSnapshot;
+
+	// Current pose serial number. Used for scene graph motion vectors. Updated once per anim end tick.
+	uint32 CurrentPoseSerialNumber = 0;
+
+	// Previous pose serial number. Used for scene graph motion vectors. Updated once per anim end tick.
+	uint32 PreviousPoseSerialNumber = 0;
 };
 
 #undef UE_API
