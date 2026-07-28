@@ -721,6 +721,18 @@ void FMTFWireSession::SetRoleConfiguredForTest(FName RoleTag, bool bConfigured)
 	FScopeLock Lock(&AdvertisedLock);
 	WorkerConfigured.Add(RoleTag, bConfigured);
 }
+
+void FMTFWireSession::SetRoleGameNetConnectedForTest(FName RoleTag, bool bConnected)
+{
+	FScopeLock Lock(&AdvertisedLock);
+	WorkerGameNetConnected.Add(RoleTag, bConnected);
+}
+
+void FMTFWireSession::MarkRoleAdvertisedForTest(FName RoleTag)
+{
+	FScopeLock Lock(&AdvertisedLock);
+	LastAdvertisementTime.Add(RoleTag, FPlatformTime::Seconds());
+}
 #endif
 
 void FMTFWireSession::ClearWorkerContentUnavailable(FName RoleTag)
@@ -936,10 +948,8 @@ void FMTFWireSession::HandleWorkerAdvertisement(const FMTFWorkerAdvertisement& M
 			bConnectedKnown = true;
 		}
 		WorkerGameNetConnected.Add(Msg.RoleTag, Msg.bGameNetConnected);
-		if (!Msg.LastConnectError.IsEmpty())
-		{
-			WorkerConnectErrors.Add(Msg.RoleTag, Msg.LastConnectError);
-		}
+		// Empty is a real value here: the worker clears its error on reset, and refusing empty writes would strand the old text against every later suite.
+		WorkerConnectErrors.Add(Msg.RoleTag, Msg.LastConnectError);
 		WorkerConfigured.Add(Msg.RoleTag, Msg.bConfigured);
 
 		if (const bool* PriorSettledFound = WorkerSettled.Find(Msg.RoleTag))

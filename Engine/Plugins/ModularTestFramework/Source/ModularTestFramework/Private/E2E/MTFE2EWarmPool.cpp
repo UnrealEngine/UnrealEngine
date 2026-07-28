@@ -90,6 +90,18 @@ namespace UE::MTF::E2E
 		UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: ctor session=%ls", *SessionGuid.ToString(EGuidFormats::Digits));
 	}
 
+#if !UE_BUILD_SHIPPING
+	FMTFE2EWarmPool::FMTFE2EWarmPool(const FGuid& InSessionGuid)
+	{
+		SessionGuid = InSessionGuid;
+
+		WireSession = MakeUnique<FMTFWireSession>();
+		WireSession->Start(SessionGuid);
+
+		UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: ctor private session=%ls", *SessionGuid.ToString(EGuidFormats::Digits));
+	}
+#endif
+
 	FMTFE2EWarmPool::~FMTFE2EWarmPool()
 	{
 		ShutdownAll();
@@ -189,6 +201,24 @@ namespace UE::MTF::E2E
 				return true;
 			}
 		}
+		return false;
+	}
+
+	bool FMTFE2EWarmPool::IsClaimedSlotRecycling(FName RoleTag, const FGuid& ConfigurationGuid) const
+	{
+		for (const FWarmPoolSlot& Slot : Slots)
+		{
+			if (!Slot.bClaimed || Slot.RoleTag != RoleTag || Slot.LoadedConfigurationGuid != ConfigurationGuid)
+			{
+				continue;
+			}
+
+			if (Slot.State == EWarmPoolSlotState::Resetting || Slot.State == EWarmPoolSlotState::Disconnecting)
+			{
+				return true;
+			}
+		}
+
 		return false;
 	}
 
@@ -351,6 +381,8 @@ namespace UE::MTF::E2E
 				if (ShouldResetOnRecycle(Slot.Lifetime) && WireSession->IsRoleConfigured(Slot.RoleTag))
 				{
 					WireSession->SendReset(Slot.WorkerAddr);
+					WireSession->ClearWorkerGameNetConnected(Slot.RoleTag);
+					WireSession->ClearWorkerConfigured(Slot.RoleTag);
 					Slot.State = EWarmPoolSlotState::Resetting;
 					Slot.ResetSentTime = Now;
 					return;
@@ -669,6 +701,27 @@ namespace UE::MTF::E2E
 		if (WireSession.IsValid())
 		{
 			WireSession->SetRoleConfiguredForTest(RoleTag, bConfigured);
+		}
+	}
+
+	bool FMTFE2EWarmPool::IsRoleConfiguredForTest(FName RoleTag) const
+	{
+		return WireSession.IsValid() && WireSession->IsRoleConfigured(RoleTag);
+	}
+
+	void FMTFE2EWarmPool::SetRoleGameNetConnectedForTest(FName RoleTag, bool bConnected)
+	{
+		if (WireSession.IsValid())
+		{
+			WireSession->SetRoleGameNetConnectedForTest(RoleTag, bConnected);
+		}
+	}
+
+	void FMTFE2EWarmPool::MarkRoleAdvertisedForTest(FName RoleTag)
+	{
+		if (WireSession.IsValid())
+		{
+			WireSession->MarkRoleAdvertisedForTest(RoleTag);
 		}
 	}
 #endif
@@ -1083,6 +1136,7 @@ namespace UE::MTF::E2E
 		WireSession->ClearWorkerContentUnavailable(Slot.RoleTag);
 
 		WireSession->SendConfigure(Slot.WorkerAddr, MapURL, CompanionPlugins, CVarOverrides, InitOp, CleanupOp, bRecycleSessionInPlace);
+		RecordWireSend(TEXT("Configure"), Slot.WorkerAddr);
 		Slot.bConfigureSent = true;
 		Slot.bHasEverConfigured = true;
 		Slot.bRecycleSessionOnConfigure = false;

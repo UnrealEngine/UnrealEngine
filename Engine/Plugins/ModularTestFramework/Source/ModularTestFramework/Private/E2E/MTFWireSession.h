@@ -107,6 +107,12 @@ public:
 #if !UE_BUILD_SHIPPING
 	// Test seam: marks the role configured so a pure-pool recycle test can reach the Configure-time Reset path without a live worker advertisement.
 	void SetRoleConfiguredForTest(FName RoleTag, bool bConfigured);
+
+	// Test seam: marks the role game-net connected so a pure-pool recycle test can reach the Configure-time leave-session path without a live worker advertisement.
+	void SetRoleGameNetConnectedForTest(FName RoleTag, bool bConnected);
+
+	// Test seam: stamps the role's advertisement clock so a pure-pool test can satisfy the pool's post-Reset and post-Disconnect freshness fences without a live worker.
+	void MarkRoleAdvertisedForTest(FName RoleTag);
 #endif
 
 private:

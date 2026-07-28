@@ -88,6 +88,11 @@ namespace UE::MTF::E2E
 		MODULARTESTFRAMEWORK_API FMTFE2EWarmPool();
 		MODULARTESTFRAMEWORK_API ~FMTFE2EWarmPool();
 
+#if !UE_BUILD_SHIPPING
+		// Test seam: starts the wire session under InSessionGuid instead of the process-wide one, so a pure-pool test neither hears nor is corrupted by advertisements from real workers sharing the bus. Expects no co-session workers.
+		MODULARTESTFRAMEWORK_API explicit FMTFE2EWarmPool(const FGuid& InSessionGuid);
+#endif
+
 		// Eager-spawn the default Server + Client0 pair so they reach Idle in parallel with editor boot; suites with a null SuiteConfigGuid claim them directly.
 		void KickPreSpawn();
 
@@ -104,7 +109,10 @@ namespace UE::MTF::E2E
 
 		MODULARTESTFRAMEWORK_API bool IsSlotResetting(FName RoleTag) const;
 
-		bool IsSlotDisconnecting(FName RoleTag) const;
+		MODULARTESTFRAMEWORK_API bool IsSlotDisconnecting(FName RoleTag) const;
+
+		// Scoped to the one claimed slot in ConfigurationGuid's family. IsSlotResetting / IsSlotDisconnecting deliberately scan wider so the JIP pre-claim drain still matches an unclaimed leftover slot; a leftover under a shared RoleTag must never answer for the claimed one.
+		MODULARTESTFRAMEWORK_API bool IsClaimedSlotRecycling(FName RoleTag, const FGuid& ConfigurationGuid) const;
 
 		// Counts not Builder so this header stays free of MTFEnv.h. OutClaimedClientIndices[Index] true means ClientRoleName(Index) is warm; the warm set can be non-contiguous, so callers spawn exactly the false entries. False return only on bInUse contention.
 		MODULARTESTFRAMEWORK_API bool TryClaim(int32 RequiredServers, int32 RequiredClients, const FGuid& RequiredConfigurationGuid, int32& OutClaimedServers, TArray<bool>& OutClaimedClientIndices);
@@ -150,11 +158,11 @@ namespace UE::MTF::E2E
 		void AbandonAdditionalClientSlot(FName RoleTag);
 
 		// Returns bClaimedAsAdditional slots to warm-retained between tests so the next RequestAdditionalClient re-claims by RoleTag instead of refusing on bInUse.
-		void ReleaseAdditionalClientSlots();
+		MODULARTESTFRAMEWORK_API void ReleaseAdditionalClientSlots();
 
 		// Caller-driven slot progress. The pool no longer self-ticks; backends call ProgressClaimedSlot every wait iteration so Spawning -> Idle + Configure dispatch advance without depending on FTSTicker (which TickUntilLambda starves). TryClaim calls ProgressAllSlots before its topology check so pre-spawned slots resolve in time.
 		void ProgressAllSlots();
-		void ProgressClaimedSlot(FName RoleTag);
+		MODULARTESTFRAMEWORK_API void ProgressClaimedSlot(FName RoleTag);
 
 		// Reaches only claimed slots matching TargetConfigurationGuid; the guid filter keeps a new suite's Configure off slots DetachBackend left claimed under another family.
 		MODULARTESTFRAMEWORK_API void Configure(const FGuid& TargetConfigurationGuid, const FString& ServerMapURL, const TMap<FName, TMap<FString, FString>>& RoleCVarOverrides);
@@ -202,6 +210,15 @@ namespace UE::MTF::E2E
 
 		// Test seam: marks the role configured so a pure-pool recycle test can reach the Configure-time Reset path without a live worker advertisement.
 		MODULARTESTFRAMEWORK_API void SetRoleConfiguredForTest(FName RoleTag, bool bConfigured);
+
+		// Test seam: reads back the wire's configured flag so a pure-pool test can assert a recycle path cleared it.
+		MODULARTESTFRAMEWORK_API bool IsRoleConfiguredForTest(FName RoleTag) const;
+
+		// Test seam: marks the role game-net connected so a pure-pool test can reach the Configure-time leave-session path without a live worker advertisement.
+		MODULARTESTFRAMEWORK_API void SetRoleGameNetConnectedForTest(FName RoleTag, bool bConnected);
+
+		// Test seam: stamps the role's advertisement clock so a pure-pool test can satisfy ProgressSlotImpl's post-Reset and post-Disconnect freshness fences without a live worker.
+		MODULARTESTFRAMEWORK_API void MarkRoleAdvertisedForTest(FName RoleTag);
 #endif
 
 	private:

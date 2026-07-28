@@ -679,3 +679,39 @@ public:
 	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
+
+UCLASS()
+class UMTFInitReadiness_RoleGateDecisionTable : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class UMTFInitReadiness_ClientConnectRetryDecisionTable : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class UMTFInitReadiness_ClaimedSlotRecycleScope : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class UMTFInitReadiness_DisconnectResetRecycle : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};

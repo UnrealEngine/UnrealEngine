@@ -5,6 +5,7 @@
 #include "E2E/ModularTestE2ESuite.h"
 #include "E2E/MTFE2ELog.h"
 #include "E2E/MTFE2EWarmPool.h"
+#include "E2E/MTFInitReadiness.h"
 #include "E2E/MTFOpRegistry.h"
 #include "E2E/MTFRemoteRoles.h"
 #include "E2E/MTFRoles.h"
@@ -32,6 +33,39 @@
 #include "UObject/UObjectHash.h"
 
 DEFINE_LOG_CATEGORY(LogMTFE2EProc);
+
+namespace UE::MTF::E2E
+{
+	bool IsRoleReadyForInit(const FMTFRoleInitReadinessInputs& Inputs)
+	{
+		return Inputs.bWireReportsConfigured && !Inputs.bClaimedSlotRecycling;
+	}
+
+	EMTFClientConnectRetry DecideClientConnectRetry(const FMTFClientConnectRetryInputs& Inputs)
+	{
+		if (!Inputs.bFrameworkDrivesConnect || !Inputs.bConnectDispatched || Inputs.bClientEverConnected)
+		{
+			return EMTFClientConnectRetry::Wait;
+		}
+
+		if (!Inputs.bHasRecordedAttempt || Inputs.SecondsSinceLastAttempt < Inputs.RetryIntervalSeconds)
+		{
+			return EMTFClientConnectRetry::Wait;
+		}
+
+		if (!Inputs.bServerSettled || !Inputs.bHasServerListenAddress)
+		{
+			return EMTFClientConnectRetry::Wait;
+		}
+
+		if (!Inputs.bTimeoutsSuppressed && Inputs.RetriesUsed >= Inputs.MaxRetries)
+		{
+			return EMTFClientConnectRetry::Fail;
+		}
+
+		return EMTFClientConnectRetry::Redispatch;
+	}
+}
 
 namespace
 {
@@ -566,6 +600,47 @@ bool FMTFMultiProcessBackend::AreAllRolesSettled() const
 	return true;
 }
 
+bool FMTFMultiProcessBackend::IsAnyClaimedBaselineSlotRecycling() const
+{
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+	if (Pool == nullptr)
+	{
+		return false;
+	}
+
+	if (Pool->IsClaimedSlotRecycling(UE::MTF::E2E::NAME_Server, SuiteConfigGuid))
+	{
+		return true;
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
+	{
+		if (Pool->IsClaimedSlotRecycling(UE::MTF::E2E::ClientRoleName(ClientIndex), SuiteConfigGuid))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FMTFMultiProcessBackend::EvaluateRoleInitReadiness(FName RoleTag) const
+{
+	FMTFWireSession* ActiveSession = GetActiveWireSession();
+	if (ActiveSession == nullptr)
+	{
+		return false;
+	}
+
+	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
+
+	UE::MTF::E2E::FMTFRoleInitReadinessInputs Inputs;
+	Inputs.bWireReportsConfigured = ActiveSession->IsRoleConfigured(RoleTag);
+	Inputs.bClaimedSlotRecycling = Pool != nullptr && Pool->IsClaimedSlotRecycling(RoleTag, SuiteConfigGuid);
+
+	return UE::MTF::E2E::IsRoleReadyForInit(Inputs);
+}
+
 void FMTFMultiProcessBackend::AdvanceInit()
 {
 	if (Phase == EPhase::Failed || Phase == EPhase::Skipped)
@@ -601,6 +676,18 @@ void FMTFMultiProcessBackend::AdvanceInit()
 		}
 	}
 
+	// The retry's window is Ready/Finalized, which the Pending gate below excludes; probing health first converts a worker death into its own prompt verdict instead of connect retries at a dead address.
+	if (Phase == EPhase::Ready || Phase == EPhase::Finalized)
+	{
+		ProbeWorkerHealth();
+		if (Phase == EPhase::Failed)
+		{
+			return;
+		}
+
+		MaintainClientConnections();
+	}
+
 	if (Phase != EPhase::Pending)
 	{
 		return;
@@ -614,8 +701,13 @@ void FMTFMultiProcessBackend::AdvanceInit()
 	}
 
 	ProbeWorkerHealth();
-	MaintainClientConnections();
 	if (Phase != EPhase::Pending)
+	{
+		return;
+	}
+
+	// Every verdict below - content-unavailable, connect error, configured - reads wire state the worker published for the previous suite until its Reset lands. Defer the whole pass rather than skip or fail this suite on the previous one's answers. Death detection stays upstream.
+	if (bUsingPool && IsAnyClaimedBaselineSlotRecycling())
 	{
 		return;
 	}
@@ -694,14 +786,14 @@ void FMTFMultiProcessBackend::AdvanceInit()
 		// Pool path: every role must report bConfigured before handshake; gating only on server lets a mid-mount client produce a checksum mismatch.
 		if (bUsingPool)
 		{
-			if (!ActiveSession->IsRoleConfigured(UE::MTF::E2E::NAME_Server))
+			if (!EvaluateRoleInitReadiness(UE::MTF::E2E::NAME_Server))
 			{
 				return;
 			}
 			bool bAllClientsConfigured = true;
 			for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 			{
-				if (!ActiveSession->IsRoleConfigured(UE::MTF::E2E::ClientRoleName(ClientIndex)))
+				if (!EvaluateRoleInitReadiness(UE::MTF::E2E::ClientRoleName(ClientIndex)))
 				{
 					bAllClientsConfigured = false;
 					break;
@@ -796,6 +888,7 @@ void FMTFMultiProcessBackend::AdvanceInit()
 					}
 
 					bFrameworkDrivesClientConnect = true;
+					LastConnectRetryTime = FPlatformTime::Seconds();
 					UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: connect dispatched to %d client(s) (url=%ls, elapsed=%.1fs)", RequestedClientCount, *ClientURL, FPlatformTime::Seconds() - SpawnTime);
 				}
 
@@ -835,6 +928,13 @@ void FMTFMultiProcessBackend::MaintainClientConnections()
 		return;
 	}
 
+	// One-shot: the only evidence a healthy run leaves that this path is reachable at all, since every later line here fires only on a stalled client.
+	if (!bLoggedConnectMaintenanceArmed)
+	{
+		bLoggedConnectMaintenanceArmed = true;
+		UE_LOGF(LogMTFE2EProc, Log, "MultiProcess init: client connect maintenance armed for %d client(s)", RequestedClientCount);
+	}
+
 	bool bAnyAwaitingFirstConnect = false;
 	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 	{
@@ -857,24 +957,20 @@ void FMTFMultiProcessBackend::MaintainClientConnections()
 		return;
 	}
 
-	const double Now = FPlatformTime::Seconds();
-	if (Now - LastConnectRetryTime < ClientConnectRetryIntervalSeconds)
-	{
-		return;
-	}
-	LastConnectRetryTime = Now;
-
-	// Re-dispatching mid-restart lands on a dying listen socket; wait for the server to advertise a settled session again.
-	if (!ActiveSession->IsRoleSettled(UE::MTF::E2E::NAME_Server))
-	{
-		return;
-	}
-
 	FString ServerListenAddress;
-	if (!ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
-	{
-		return;
-	}
+	const bool bHasServerListenAddress = ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress);
+
+	UE::MTF::E2E::FMTFClientConnectRetryInputs RetryInputs;
+	RetryInputs.bFrameworkDrivesConnect = bFrameworkDrivesClientConnect;
+	RetryInputs.bConnectDispatched = bConnectToServerSent;
+	RetryInputs.bHasRecordedAttempt = LastConnectRetryTime > 0.0;
+	RetryInputs.SecondsSinceLastAttempt = FPlatformTime::Seconds() - LastConnectRetryTime;
+	RetryInputs.RetryIntervalSeconds = ClientConnectRetryIntervalSeconds;
+	// Re-dispatching mid-restart lands on a dying listen socket; wait for the server to advertise a settled session again.
+	RetryInputs.bServerSettled = ActiveSession->IsRoleSettled(UE::MTF::E2E::NAME_Server);
+	RetryInputs.bHasServerListenAddress = bHasServerListenAddress;
+	RetryInputs.MaxRetries = MaxClientConnectRetries;
+	RetryInputs.bTimeoutsSuppressed = UE::MTF::AreTimeoutsSuppressed();
 
 	FString ClientURL = ServerListenAddress;
 	if (UE::MTF::AreTimeoutsSuppressed())
@@ -890,25 +986,43 @@ void FMTFMultiProcessBackend::MaintainClientConnections()
 		}
 	}
 
+	bool bAnyRedispatched = false;
 	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 	{
-		if (ClientEverConnected[ClientIndex] || !ClientWorkerAddrs[ClientIndex].IsValid())
+		if (!ClientWorkerAddrs[ClientIndex].IsValid())
 		{
 			continue;
 		}
 
-		// Every retry below dispatched against a settled server; exhaustion is a dead client, not a slow one. Fail now instead of stalling to the suite-setup ceiling.
-		if (ClientConnectRetryCounts[ClientIndex] >= MaxClientConnectRetries)
+		RetryInputs.bClientEverConnected = ClientEverConnected[ClientIndex];
+		RetryInputs.RetriesUsed = ClientConnectRetryCounts[ClientIndex];
+
+		const UE::MTF::E2E::EMTFClientConnectRetry Action = UE::MTF::E2E::DecideClientConnectRetry(RetryInputs);
+
+		if (Action == UE::MTF::E2E::EMTFClientConnectRetry::Wait)
+		{
+			continue;
+		}
+
+		// Every retry was dispatched against a settled server; exhaustion is a dead client, not a slow one. Fail now instead of stalling to the suite-setup ceiling.
+		if (Action == UE::MTF::E2E::EMTFClientConnectRetry::Fail)
 		{
 			Phase = EPhase::Failed;
 			InitErrorText = FString::Printf(TEXT("Client%d never connected after %d ConnectToServer retries against a settled server"), ClientIndex, MaxClientConnectRetries);
 			UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
 			return;
 		}
+
 		ClientConnectRetryCounts[ClientIndex]++;
+		bAnyRedispatched = true;
 
 		ActiveSession->SendConnectToServer(ClientWorkerAddrs[ClientIndex], ClientURL);
 		UE_LOGF(LogMTFE2EProc, Warning, "MultiProcess init: Client%d disconnected before first connect; re-dispatched ConnectToServer (retry %d/%d, url=%ls)", ClientIndex, ClientConnectRetryCounts[ClientIndex], MaxClientConnectRetries, *ClientURL);
+	}
+
+	if (bAnyRedispatched)
+	{
+		LastConnectRetryTime = FPlatformTime::Seconds();
 	}
 }
 

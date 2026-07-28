@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModularTestSelfTests.h"
+#include "E2E/MTFE2EWarmPool.h"
+#include "E2E/MTFInitReadiness.h"
+#include "HAL/PlatformProcess.h"
 #include "ModularTestConfigRegistry.h"
 #include "ModularTestDiscovery.h"
 #include "ModularTestEnvFingerprint.h"
@@ -3015,4 +3018,212 @@ void USelfTest_RegistrationContract_Spec::Define()
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER
+}
+
+#if !UE_BUILD_SHIPPING
+namespace
+{
+	// Unity builds merge this file with other test sources; the name must stay unique across the module, not just this translation unit.
+	bool WireSendLogContains(const UE::MTF::E2E::FMTFE2EWarmPool& Pool, FName Kind, const FMessageAddress& Target)
+	{
+		for (const UE::MTF::E2E::FMTFWireSendRecord& Record : Pool.GetWireSendLog())
+		{
+			if (Record.Kind == Kind && Record.Target == Target)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+#endif
+
+void UMTFInitReadiness_RoleGateDecisionTable::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	using namespace UE::MTF::E2E;
+
+	FMTFRoleInitReadinessInputs ConfiguredAndSettled;
+	ConfiguredAndSettled.bWireReportsConfigured = true;
+	ConfiguredAndSettled.bClaimedSlotRecycling = false;
+
+	TEST_ASSERT_TRUE(TEXT("configured slot clear of recycle is ready"), IsRoleReadyForInit(ConfiguredAndSettled));
+
+	FMTFRoleInitReadinessInputs ConfiguredWhileRecycling = ConfiguredAndSettled;
+	ConfiguredWhileRecycling.bClaimedSlotRecycling = true;
+
+	TEST_ASSERT_FALSE(TEXT("configured flag published while the claimed slot recycles is not ready"), IsRoleReadyForInit(ConfiguredWhileRecycling));
+
+	FMTFRoleInitReadinessInputs UnconfiguredAndSettled;
+	UnconfiguredAndSettled.bWireReportsConfigured = false;
+	UnconfiguredAndSettled.bClaimedSlotRecycling = false;
+
+	TEST_ASSERT_FALSE(TEXT("unconfigured slot clear of recycle is not ready"), IsRoleReadyForInit(UnconfiguredAndSettled));
+
+	FMTFRoleInitReadinessInputs UnconfiguredWhileRecycling;
+	UnconfiguredWhileRecycling.bWireReportsConfigured = false;
+	UnconfiguredWhileRecycling.bClaimedSlotRecycling = true;
+
+	TEST_ASSERT_FALSE(TEXT("unconfigured recycling slot is not ready"), IsRoleReadyForInit(UnconfiguredWhileRecycling));
+
+	TEST_ASSERT_FALSE(TEXT("default unknown inputs are not ready"), IsRoleReadyForInit(FMTFRoleInitReadinessInputs()));
+}
+
+void UMTFInitReadiness_ClientConnectRetryDecisionTable::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	using namespace UE::MTF::E2E;
+
+	FMTFClientConnectRetryInputs AllClear;
+	AllClear.bFrameworkDrivesConnect = true;
+	AllClear.bConnectDispatched = true;
+	AllClear.bClientEverConnected = false;
+	AllClear.bHasRecordedAttempt = true;
+	AllClear.SecondsSinceLastAttempt = 20.0;
+	AllClear.RetryIntervalSeconds = 15.0;
+	AllClear.bServerSettled = true;
+	AllClear.bHasServerListenAddress = true;
+	AllClear.RetriesUsed = 0;
+	AllClear.MaxRetries = 20;
+	AllClear.bTimeoutsSuppressed = false;
+
+	TEST_ASSERT_EQUAL_INT(TEXT("all gates clear redispatches"), static_cast<int32>(DecideClientConnectRetry(AllClear)), static_cast<int32>(EMTFClientConnectRetry::Redispatch));
+	TEST_ASSERT_EQUAL_INT(TEXT("default unknown inputs wait"), static_cast<int32>(DecideClientConnectRetry(FMTFClientConnectRetryInputs())), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs SuiteDrivesConnect = AllClear;
+	SuiteDrivesConnect.bFrameworkDrivesConnect = false;
+	TEST_ASSERT_EQUAL_INT(TEXT("suite-driven connect never retries"), static_cast<int32>(DecideClientConnectRetry(SuiteDrivesConnect)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs NotDispatched = AllClear;
+	NotDispatched.bConnectDispatched = false;
+	TEST_ASSERT_EQUAL_INT(TEXT("no connect dispatched yet waits"), static_cast<int32>(DecideClientConnectRetry(NotDispatched)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs AlreadyConnected = AllClear;
+	AlreadyConnected.bClientEverConnected = true;
+	TEST_ASSERT_EQUAL_INT(TEXT("client that already connected waits"), static_cast<int32>(DecideClientConnectRetry(AlreadyConnected)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs FirstCallAfterDispatch = AllClear;
+	FirstCallAfterDispatch.bHasRecordedAttempt = false;
+	FirstCallAfterDispatch.SecondsSinceLastAttempt = 987654.0;
+	TEST_ASSERT_EQUAL_INT(TEXT("first call with no recorded attempt waits"), static_cast<int32>(DecideClientConnectRetry(FirstCallAfterDispatch)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs IntervalNotElapsed = AllClear;
+	IntervalNotElapsed.SecondsSinceLastAttempt = 1.0;
+	TEST_ASSERT_EQUAL_INT(TEXT("retry interval not elapsed waits"), static_cast<int32>(DecideClientConnectRetry(IntervalNotElapsed)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs ServerUnsettled = AllClear;
+	ServerUnsettled.bServerSettled = false;
+	TEST_ASSERT_EQUAL_INT(TEXT("unsettled server waits"), static_cast<int32>(DecideClientConnectRetry(ServerUnsettled)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs NoListenAddress = AllClear;
+	NoListenAddress.bHasServerListenAddress = false;
+	TEST_ASSERT_EQUAL_INT(TEXT("unknown server listen address waits"), static_cast<int32>(DecideClientConnectRetry(NoListenAddress)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs Exhausted = AllClear;
+	Exhausted.RetriesUsed = 20;
+	TEST_ASSERT_EQUAL_INT(TEXT("exhausted retries against a settled server fails"), static_cast<int32>(DecideClientConnectRetry(Exhausted)), static_cast<int32>(EMTFClientConnectRetry::Fail));
+
+	FMTFClientConnectRetryInputs LastRetry = AllClear;
+	LastRetry.RetriesUsed = 19;
+	TEST_ASSERT_EQUAL_INT(TEXT("final retry still redispatches"), static_cast<int32>(DecideClientConnectRetry(LastRetry)), static_cast<int32>(EMTFClientConnectRetry::Redispatch));
+
+	FMTFClientConnectRetryInputs ExhaustedUnsettled = AllClear;
+	ExhaustedUnsettled.RetriesUsed = 20;
+	ExhaustedUnsettled.bServerSettled = false;
+	TEST_ASSERT_EQUAL_INT(TEXT("exhaustion against an unsettled server waits instead of failing"), static_cast<int32>(DecideClientConnectRetry(ExhaustedUnsettled)), static_cast<int32>(EMTFClientConnectRetry::Wait));
+
+	FMTFClientConnectRetryInputs ExhaustedSuppressed = AllClear;
+	ExhaustedSuppressed.RetriesUsed = 20;
+	ExhaustedSuppressed.bTimeoutsSuppressed = true;
+	TEST_ASSERT_EQUAL_INT(TEXT("suppressed timeouts keep redispatching past exhaustion"), static_cast<int32>(DecideClientConnectRetry(ExhaustedSuppressed)), static_cast<int32>(EMTFClientConnectRetry::Redispatch));
+}
+
+void UMTFInitReadiness_ClaimedSlotRecycleScope::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if !UE_BUILD_SHIPPING
+	using namespace UE::MTF::E2E;
+
+	// Mirrors the internal NAME_Server / ClientRoleName constants, which live in a private header.
+	const FName ServerRole(TEXT("Server"));
+	const FName BaselineClientRole(TEXT("Client0"));
+	const FName AdditionalClientRole(TEXT("Client1"));
+
+	// Private session guid: a pool on the process-wide one would have its configured / connected / advertisement caches overwritten mid-test by real workers publishing every 0.5s.
+	FMTFE2EWarmPool Pool(FGuid::NewGuid());
+	const FGuid SuiteGuid = FGuid::NewGuid();
+
+	Pool.AdoptAdvertisedWorker(ServerRole, FMessageAddress::NewAddress(), EWorkerLifetime::Borrowed, SuiteGuid);
+	Pool.AdoptAdvertisedWorker(BaselineClientRole, FMessageAddress::NewAddress(), EWorkerLifetime::Borrowed, SuiteGuid);
+	Pool.AdoptAdvertisedWorker(AdditionalClientRole, FMessageAddress::NewAddress(), EWorkerLifetime::Borrowed, SuiteGuid);
+
+	int32 ClaimedServers = 0;
+	TArray<bool> ClaimedClientIndices;
+	TEST_REQUIRE_TRUE(TEXT("TryClaim takes the baseline pair"), Pool.TryClaim(1, 1, SuiteGuid, ClaimedServers, ClaimedClientIndices));
+
+	Pool.SetRoleConfiguredForTest(ServerRole, true);
+	Pool.Configure(SuiteGuid, TEXT("/Engine/Maps/Entry?listen"), TMap<FName, TMap<FString, FString>>());
+
+	TEST_REQUIRE_TRUE(TEXT("a still-configured claimed server recycles on Configure"), Pool.IsSlotResetting(ServerRole));
+	TEST_ASSERT_TRUE(TEXT("claimed recycling server reads recycling for its own guid family"), Pool.IsClaimedSlotRecycling(ServerRole, SuiteGuid));
+	TEST_ASSERT_FALSE(TEXT("claimed idle client does not read recycling"), Pool.IsClaimedSlotRecycling(BaselineClientRole, SuiteGuid));
+	TEST_ASSERT_FALSE(TEXT("another suite's guid family does not read this suite's recycling slot"), Pool.IsClaimedSlotRecycling(ServerRole, FGuid::NewGuid()));
+
+	FMessageAddress AdditionalAddr;
+	FName AdditionalTag;
+	TEST_REQUIRE_TRUE(TEXT("ClaimAdditionalClient takes the spare slot"), Pool.ClaimAdditionalClient(1, AdditionalAddr, AdditionalTag));
+
+	Pool.SetRoleGameNetConnectedForTest(AdditionalClientRole, true);
+	Pool.ReleaseAdditionalClientSlots();
+
+	TEST_REQUIRE_TRUE(TEXT("a released additional slot is left disconnecting and unclaimed"), Pool.IsSlotDisconnecting(AdditionalClientRole));
+	TEST_ASSERT_FALSE(TEXT("an unclaimed leftover slot never answers the init gate for its RoleTag"), Pool.IsClaimedSlotRecycling(AdditionalClientRole, SuiteGuid));
+#endif
+}
+
+void UMTFInitReadiness_DisconnectResetRecycle::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if !UE_BUILD_SHIPPING
+	using namespace UE::MTF::E2E;
+
+	const FName ServerRole(TEXT("Server"));
+	const FName ClientRole(TEXT("Client0"));
+
+	// Private session guid: a pool on the process-wide one would have its configured / connected / advertisement caches overwritten mid-test by real workers publishing every 0.5s.
+	FMTFE2EWarmPool Pool(FGuid::NewGuid());
+	const FGuid SuiteGuid = FGuid::NewGuid();
+	const FMessageAddress ClientAddr = FMessageAddress::NewAddress();
+
+	Pool.AdoptAdvertisedWorker(ServerRole, FMessageAddress::NewAddress(), EWorkerLifetime::Borrowed, SuiteGuid);
+	Pool.AdoptAdvertisedWorker(ClientRole, ClientAddr, EWorkerLifetime::Borrowed, SuiteGuid);
+
+	int32 ClaimedServers = 0;
+	TArray<bool> ClaimedClientIndices;
+	TEST_REQUIRE_TRUE(TEXT("TryClaim takes the baseline pair"), Pool.TryClaim(1, 1, SuiteGuid, ClaimedServers, ClaimedClientIndices));
+
+	Pool.SetRoleConfiguredForTest(ClientRole, true);
+	Pool.SetRoleGameNetConnectedForTest(ClientRole, true);
+	Pool.Configure(SuiteGuid, TEXT("/Engine/Maps/Entry?listen"), TMap<FName, TMap<FString, FString>>());
+
+	TEST_REQUIRE_TRUE(TEXT("a connected client leaves the session before the server travels"), Pool.IsSlotDisconnecting(ClientRole));
+
+	// The init guard aggregates over the server and every baseline client; a disconnecting client must hold it exactly as a resetting server does.
+	TEST_ASSERT_TRUE(TEXT("a claimed disconnecting client reads recycling"), Pool.IsClaimedSlotRecycling(ClientRole, SuiteGuid));
+	TEST_ASSERT_FALSE(TEXT("the idle server does not read recycling"), Pool.IsClaimedSlotRecycling(ServerRole, SuiteGuid));
+
+	// ProgressSlotImpl advances only on an advertisement stamped after the send; separate the two clocks so the fence is satisfiable.
+	FPlatformProcess::Sleep(0.05f);
+	Pool.MarkRoleAdvertisedForTest(ClientRole);
+	Pool.ProgressClaimedSlot(ClientRole);
+
+	TEST_REQUIRE_TRUE(TEXT("a still-configured slot that left the session is reset before re-Configure"), Pool.IsSlotResetting(ClientRole));
+	TEST_ASSERT_FALSE(TEXT("the Disconnecting to Reset edge clears the configured cache like its Configure-time sibling"), Pool.IsRoleConfiguredForTest(ClientRole));
+
+	Pool.ResetWireSendLog();
+
+	FPlatformProcess::Sleep(0.05f);
+	Pool.MarkRoleAdvertisedForTest(ClientRole);
+	Pool.ProgressClaimedSlot(ClientRole);
+
+	TEST_ASSERT_FALSE(TEXT("a completed reset returns the slot to idle"), Pool.IsSlotResetting(ClientRole));
+	TEST_ASSERT_TRUE(TEXT("a completed reset dispatches the deferred Configure"), WireSendLogContains(Pool, TEXT("Configure"), ClientAddr));
+#endif
 }

@@ -84,6 +84,11 @@ private:
 
 	bool AreAllRolesSettled() const;
 
+	// True while any claimed baseline slot is mid-recycle, i.e. every wire-published verdict for it still belongs to the previous suite.
+	bool IsAnyClaimedBaselineSlotRecycling() const;
+
+	bool EvaluateRoleInitReadiness(FName RoleTag) const;
+
 	TWeakObjectPtr<UMTFEnv> OwningEnv;
 	EPhase Phase = EPhase::Pending;
 	FString InitErrorText;
@@ -101,6 +106,7 @@ private:
 	TArray<bool> ClientEverConnected;
 	TArray<int32> ClientConnectRetryCounts;
 	double LastConnectRetryTime = 0.0;
+	bool bLoggedConnectMaintenanceArmed = false;
 
 	// True when TryClaim re-attached existing pool slots; false when this backend fresh-spawned its own. Drives the ShutdownWorkers branch: re-attach detaches, fresh-spawn hands processes to the pool via RetainBackendWorkers.
 	bool bUsingPool = false;

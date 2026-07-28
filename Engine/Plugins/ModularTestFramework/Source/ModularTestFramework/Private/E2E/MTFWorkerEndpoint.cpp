@@ -1319,9 +1319,13 @@ void FMTFWorkerEndpoint::HandleConfigure(const FMTFWorkerConfigure& Msg, const T
 			return false;
 		}
 
-		// Reused warm slot: clear any prior suite's content verdict before this Configure's probe runs.
+		// Reused warm slot: clear the prior suite's verdicts before this Configure's probe runs; Foreign lifetimes never receive Reset, so this is their only clear point.
 		Self->bContentUnavailable = false;
 		Self->MissingContent.Reset();
+		{
+			FScopeLock Lock(&Self->ConnectErrorLock);
+			Self->LastConnectError.Reset();
+		}
 
 		TArray<FModularTestUnresolvedPluginRef> CompanionRefs;
 		for (const FString& Name : CompanionPlugins)
@@ -1668,6 +1672,14 @@ void FMTFWorkerEndpoint::HandleReset(const FMTFWorkerReset& Msg, const TSharedRe
 		Self->bConfigured.store(false, std::memory_order_release);
 		Self->bConfiguredAfterTravel = false;
 		Self->PendingTravelTargetMapName.Reset();
+
+		// A reset worker must stop asserting the previous configuration's verdicts: a stale content-unavailable silently skips the next suite, and a stale connect error fails it with the wrong text.
+		Self->bContentUnavailable = false;
+		Self->MissingContent.Reset();
+		{
+			FScopeLock Lock(&Self->ConnectErrorLock);
+			Self->LastConnectError.Reset();
+		}
 
 		// Cleanup failed - publish bConfigured=false so the controller sees an honest state then exit; recycling a worker whose cleanup did not run risks silent test contamination.
 		if (bCleanupFailed)
