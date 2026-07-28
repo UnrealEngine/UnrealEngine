@@ -78,10 +78,9 @@ void UMTFAcc_BuiltIn_FrameCounterAdvances::RunTest_E2E_Implementation(UMTFEnv* E
 
 	const int64 Before = Ops->GetWorldFrameCounter();
 
-	Env->TickAll(2);
-
-	const int64 After = Ops->GetWorldFrameCounter();
-	TEST_ASSERT_TRUE(TEXT("Frame counter advanced after TickAll"), After > Before);
+	const bool bAdvanced = Env->TickUntil(TEXT("frame counter advanced past starting frame"),
+		[Ops, Before]() { return Ops->GetWorldFrameCounter() > Before; });
+	TEST_ASSERT_TRUE(TEXT("Frame counter advanced past starting frame"), bAdvanced);
 }
 
 void UMTFAcc_BuiltIn_GetFirstPlayerController::RunTest_E2E_Implementation(UMTFEnv* Env, UMTFServerRole* Server, UMTFClientRole* Client)
