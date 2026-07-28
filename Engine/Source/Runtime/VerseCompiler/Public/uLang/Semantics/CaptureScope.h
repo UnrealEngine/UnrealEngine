@@ -49,6 +49,8 @@ public:
     /// scopes's enclosing capture scope.
     void MaybeAddCapture(const CDefinition&);
 
+    void MaybeAddSuperCapture();
+
     void AddAncestorCapture(const CDefinition& Definition, const CCaptureScope& DefinitionCaptureScope);
 
 private:

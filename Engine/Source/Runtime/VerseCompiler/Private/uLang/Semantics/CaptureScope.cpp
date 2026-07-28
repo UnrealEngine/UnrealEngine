@@ -20,6 +20,24 @@ void CCaptureScope::MaybeAddCapture(const CDefinition& Definition)
     AddAncestorCapture(Definition, *DefinitionCaptureScope);
 }
 
+void CCaptureScope::MaybeAddSuperCapture()
+{
+    CCaptureScope* CaptureScope = this;
+    for (;;)
+    {
+        CScope* Scope = CaptureScope->AsScope();
+        if (Scope->GetKind() == CScope::EKind::Function && static_cast<CFunction*>(Scope)->IsInstanceMember())
+        {
+            break;
+        }
+
+        // `super` is not kept as a capture in the semantic analyzer, but added to a VScope by the code generator.
+        // Setting this flag lets the code generator know to preserve this scope chain.
+        CaptureScope->_bEmptyTransitiveCaptures = false;
+        CaptureScope = CaptureScope->GetParentCaptureScope();
+    }
+}
+
 void CCaptureScope::AddAncestorCapture(const CDefinition& Definition, const CCaptureScope& DefinitionCaptureScope)
 {
     auto J = this;

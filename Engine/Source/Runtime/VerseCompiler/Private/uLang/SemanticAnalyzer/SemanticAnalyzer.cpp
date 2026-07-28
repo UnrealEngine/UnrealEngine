@@ -12311,6 +12311,14 @@ private:
         CaptureScope->MaybeAddCapture(Definition);
     }
 
+    void MaybeAddSuperCapture()
+    {
+        if (CCaptureScope* CaptureScope = _Context._Scope->GetCaptureScope())
+        {
+            CaptureScope->MaybeAddSuperCapture();
+        }
+    }
+
     bool IsDeeplyMutable(const CReferenceType& Type)
     {
         const CClass* PositiveClass = Type.PositiveValueType()->GetNormalType().AsNullable<CClass>();
@@ -12467,6 +12475,10 @@ private:
                 });
             }
 
+            if (bSuperQualified)
+            {
+                MaybeAddSuperCapture();
+            }
             MaybeAddCapture(*Function);
 
             if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context))
