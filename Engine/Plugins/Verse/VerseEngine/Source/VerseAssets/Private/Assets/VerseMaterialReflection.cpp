@@ -155,7 +155,16 @@ namespace MaterialReflection
 
 		// Are we digesting Verse Class Editor Data or Material Parameterization
 		UMaterial* BaseMaterial = const_cast<UMaterial*>(Material->GetMaterial());
-		UVerseAssetReflectionInteropData* VerseReflectionData = EnableVerseClassEditorReflection(Input.RootModule) && BaseMaterial ? BaseMaterial->GetAssetUserData<UVerseAssetReflectionInteropData>() : nullptr;
+		UVerseAssetReflectionInteropData* VerseReflectionData = nullptr;
+#if WITH_EDITORONLY_DATA
+		if (EnableVerseClassEditorReflection(Input.RootModule) && BaseMaterial)
+		{
+			if (const UMaterialEditorOnlyData* EOData = BaseMaterial->GetEditorOnlyData())
+			{
+				VerseReflectionData = Cast<UVerseAssetReflectionInteropData>(EOData->VerseTypeDataContainer);
+			}
+		}
+#endif
 		if (VerseReflectionData)
 		{
 			// For non child materials (i.e. UMaterial not UMaterialInstance, etc) we add all our interfaces, child materials will have these defined already

@@ -429,6 +429,10 @@ public:
 	UPROPERTY()
 	int32 SubstrateVersion;
 
+	/** Store Verse type descriptor container for material parameter reflection. */
+	UPROPERTY(Instanced)
+	TObjectPtr<UAssetUserData> VerseTypeDataContainer;
+
 	/** Whether the material has been auto - converted at load time, and hasn't been saved. */
 	UPROPERTY()
 	bool bIsSubsutrateAutoConvertedAndNotSaved = false;
