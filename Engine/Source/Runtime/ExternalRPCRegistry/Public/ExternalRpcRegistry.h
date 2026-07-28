@@ -3,6 +3,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
 #include "HttpPath.h"
@@ -67,10 +68,25 @@ public:
 	TArray<FExternalRpcArgumentDesc> ExpectedArguments;
 	FString RpcCategory = "Unknown";
 	bool bAlwaysOn = false;
+	/**
+	 * When false (the default), if this route's handler is invoked before the engine loop finishes
+	 * initializing, the invocation is held and replayed once init completes. Set true only for routes
+	 * that are safe to service during startup: readiness/init-completion polls, login drive/observe,
+	 * and read-only state queries. Stateful routes must leave this false so they run post-init.
+	 */
+	bool bEngineInitSafe = false;
 
 	FExternalRouteInfo() = default;
 
-	FExternalRouteInfo(FName InRouteName, FHttpPath InRoutePath, EHttpServerRequestVerbs InRequestVerbs, FString InCategory = TEXT("Unknown"), bool bInAlwaysOn = false, FString InContentType = {}, TArray<FExternalRpcArgumentDesc> InArguments = TArray<FExternalRpcArgumentDesc>())
+	FExternalRouteInfo(
+		FName InRouteName,
+		FHttpPath InRoutePath,
+		EHttpServerRequestVerbs InRequestVerbs,
+		FString InCategory = TEXT("Unknown"),
+		bool bInAlwaysOn = false,
+		FString InContentType = {},
+		TArray<FExternalRpcArgumentDesc> InArguments = TArray<FExternalRpcArgumentDesc>(),
+		bool bInEngineInitSafe = false)
 	{
 		RouteName = InRouteName;
 		RoutePath = InRoutePath;
@@ -78,7 +94,8 @@ public:
 		InputContentType = InContentType;
 		ExpectedArguments = InArguments;
 		RpcCategory = InCategory;
-		bAlwaysOn = false;
+		bAlwaysOn = bInAlwaysOn;
+		bEngineInitSafe = bInEngineInitSafe;
 	}
 
 	bool operator==(const FExternalRouteInfo& Other) const
@@ -90,7 +107,8 @@ public:
 			InputContentType == Other.InputContentType &&
 			ExpectedArguments == Other.ExpectedArguments &&
 			RpcCategory == Other.RpcCategory &&
-			bAlwaysOn == Other.bAlwaysOn;
+			bAlwaysOn == Other.bAlwaysOn &&
+			bEngineInitSafe == Other.bEngineInitSafe;
 	}
 
 	bool operator!=(const FExternalRouteInfo& Other) const
@@ -188,13 +206,6 @@ UCLASS(MinimalAPI)
 class UExternalRpcRegistry : public UObject
 {
 	GENERATED_BODY()
-protected:
-	static EXTERNALRPCREGISTRY_API UExternalRpcRegistry * ObjectInstance;
-	TMap<FName, FExternalRouteDesc> RegisteredRoutes;
-	TArray<FString> ActiveRpcCategories;
-	TArray<FRpcLedgerEntry> RequestLedger;
-	TMap<FName, FName> MultiPortRouteMapping;
-	TArray<int> PortsToUse;
 
 public:
 	static EXTERNALRPCREGISTRY_API UExternalRpcRegistry * GetInstance();
@@ -273,4 +284,28 @@ public:
 	 */
 	EXTERNALRPCREGISTRY_API bool HttpSwaggerUI(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete);
 
+private:
+	/** Queue handler work to be replayed when the engine loop finishes init. */
+	void EnqueueRoutePendingEngineInit(TFunction<void()>&& Work);
+
+	/** Mark init complete, then run and clear all queued route work. Safe to call more than once. */
+	void FlushRoutesPendingEngineInit();
+
+	/** Wrap a handler so invocations arriving before engine-loop init completes are deferred and replayed once it does. */
+	FHttpRequestHandler MakeEngineInitGatedHandler(const FHttpRequestHandler& InnerHandler);
+
+private:
+	static EXTERNALRPCREGISTRY_API UExternalRpcRegistry* ObjectInstance;
+	TMap<FName, FExternalRouteDesc> RegisteredRoutes;
+	TArray<FString> ActiveRpcCategories;
+	TArray<FRpcLedgerEntry> RequestLedger;
+	TMap<FName, FName> MultiPortRouteMapping;
+	TArray<int> PortsToUse;
+
+	/** Handler invocations received before the engine loop finished init, waiting to be replayed. */
+	TArray<TFunction<void()>> RoutesPendingEngineInit;
+	/** True once the engine loop has finished init (or once this instance was created after it had). */
+	bool bEngineLoopInitComplete = false;
+	/** Flushes deferred routes on the first tick once GIsRunning (after FEngineLoop::Init returns). */
+	FTSTicker::FDelegateHandle EngineInitFlushTickerHandle;
 };

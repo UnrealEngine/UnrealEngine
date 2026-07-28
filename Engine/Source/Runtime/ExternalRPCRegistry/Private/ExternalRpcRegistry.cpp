@@ -69,8 +69,69 @@ bool UExternalRpcRegistry::IsActiveRpcCategory(FString InCategory)
 	return false;
 }
 
+void UExternalRpcRegistry::EnqueueRoutePendingEngineInit(TFunction<void()>&& Work)
+{
+	ensure(!bEngineLoopInitComplete);
+	RoutesPendingEngineInit.Add(MoveTemp(Work));
+}
+
+void UExternalRpcRegistry::FlushRoutesPendingEngineInit()
+{
+	bEngineLoopInitComplete = true;
+
+	// Move the queue out before running, so work that registers or dispatches during the flush
+	// is handled inline (init is now complete) rather than mutating the container we are iterating.
+	TArray<TFunction<void()>> Pending = MoveTemp(RoutesPendingEngineInit);
+	for (TFunction<void()>& Work : Pending)
+	{
+		Work();
+	}
+}
+
+FHttpRequestHandler UExternalRpcRegistry::MakeEngineInitGatedHandler(const FHttpRequestHandler& InnerHandler)
+{
+	TWeakObjectPtr<UExternalRpcRegistry> WeakThis(this);
+	return FHttpRequestHandler::CreateLambda(
+		[InnerHandler, WeakThis](const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+		{
+			UExternalRpcRegistry* Registry = WeakThis.Get();
+			if (Registry == nullptr || Registry->bEngineLoopInitComplete)
+			{
+				// Returning false on an unbound handler lets the router skip it and fall through to a 404, matching
+				// the pre-gate behavior where the router's own IsBound check inspected the real handler directly.
+				return InnerHandler.IsBound() && InnerHandler.Execute(Request, OnComplete);
+			}
+
+			UE_LOGF(LogExternalRpcRegistry, Log, "Deferring RPC route until engine loop init completes: %ls %ls",
+				*GetHttpRouteVerbString(Request.Verb), *Request.FullPath.GetPath());
+
+			// Request is only valid for this synchronous call, so the deferred work captures a copy.
+			// InnerHandler is copied (not moved) so it survives repeated invocations of this route handler.
+			TSharedRef<FHttpServerRequest> RequestCopy = MakeShared<FHttpServerRequest>(Request);
+			Registry->EnqueueRoutePendingEngineInit(
+				[InnerHandler, RequestCopy, OnComplete]()
+				{
+					// We claimed this request (returned true), so it must always be completed. A handler that
+					// declined or is no longer bound never called OnComplete, so emit the router's not-found response.
+					const bool bHandled = InnerHandler.IsBound() && InnerHandler.Execute(*RequestCopy, OnComplete);
+					if (!bHandled)
+					{
+						OnComplete(
+							FHttpServerResponse::Error(EHttpServerResponseCodes::NotFound,
+							/*ErrorCode=*/TEXT(""),
+							TEXT("Deferred route handler did not service the request.")));
+					}
+				});
+			return true;
+		});
+}
+
 UExternalRpcRegistry::~UExternalRpcRegistry()
 {
+	if (EngineInitFlushTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(EngineInitFlushTickerHandle);
+	}
 	CleanUpAllRoutes();
 }
 
@@ -178,6 +239,31 @@ UExternalRpcRegistry* UExternalRpcRegistry::GetInstance()
 	if (ObjectInstance == nullptr)
 	{		
 		ObjectInstance = NewObject<UExternalRpcRegistry>();
+
+		// If we are created before the engine loop finishes init, defer non-engine-init-safe routes until it does.
+		// If we are created afterward, GIsRunning is already true, so nothing is ever deferred.
+		ObjectInstance->bEngineLoopInitComplete = GIsRunning;
+		if (!ObjectInstance->bEngineLoopInitComplete)
+		{
+			// Flush on the first core-ticker tick after GIsRunning (once FEngineLoop::Init has returned) rather than
+			// mid-init on the OnFEngineLoopInitComplete broadcast, so a deferred async handler does not push work
+			// (and its slow-task scopes) while the remaining engine-init slow tasks are still unwinding. Also covers
+			// processes that set GIsRunning without broadcasting init-complete (some commandlets, LiveLinkHub); one-shot.
+			ObjectInstance->EngineInitFlushTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateWeakLambda(ObjectInstance, [](float /*DeltaTime*/)
+				{
+					if (!GIsRunning)
+					{
+						return true;
+					}
+					if (UExternalRpcRegistry* Registry = UExternalRpcRegistry::GetInstance())
+					{
+						Registry->FlushRoutesPendingEngineInit();
+					}
+					return false;
+				}));
+		}
+
 		FString InCommandLineValue;
 		if (FParse::Value(FCommandLine::Get(), TEXT("enabledrpccategories="), InCommandLineValue))
 		{
@@ -202,25 +288,27 @@ UExternalRpcRegistry* UExternalRpcRegistry::GetInstance()
 
 		FParse::Value(FCommandLine::Get(), TEXT("rpcledgersize="), ObjectInstance->RequestLedgerCapacity);
 
-		// We always want the ListRegisteredRpcs route bound, no matter what.
+		// These registry-owned discovery/debug routes are always bound and are queried by external tooling
+		// during startup, so they are registered engine-init-safe: the pre-init gate must not defer them.
+		auto RegisterBuiltInRoute = [](FName RouteName, const FHttpPath& RoutePath, const FHttpRequestHandler& Handler)
+		{
+			FExternalRouteInfo RouteInfo;
+			RouteInfo.RouteName = RouteName;
+			RouteInfo.RoutePath = RoutePath;
+			RouteInfo.RequestVerbs = EHttpServerRequestVerbs::VERB_GET;
+			RouteInfo.bAlwaysOn = true;
+			RouteInfo.bEngineInitSafe = true;
+			ObjectInstance->RegisterNewRoute(MoveTemp(RouteInfo), Handler, /*bOverrideIfBound*/ true);
+		};
 
-		FHttpRequestHandler ListRoutesRequestHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpListOpenRoutes);
-		ObjectInstance->RegisterNewRoute(TEXT("ListRegisteredRpcs"), FHttpPath("/listrpcs"), EHttpServerRequestVerbs::VERB_GET,
-			ListRoutesRequestHandler, true, true);
+		RegisterBuiltInRoute(TEXT("ListRegisteredRpcs"), FHttpPath("/listrpcs"), FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpListOpenRoutes));
 
-		FHttpRequestHandler PrintLedgerRequestHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpPrintRequestLedger);
-		// We always want the ListRegisteredRpcs route bound, no matter what.
-		ObjectInstance->RegisterNewRoute(TEXT("GetRequestHistory"), FHttpPath("/requesthistory"), EHttpServerRequestVerbs::VERB_GET,
-			PrintLedgerRequestHandler, true, true);
+		RegisterBuiltInRoute(TEXT("GetRequestHistory"), FHttpPath("/requesthistory"), FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpPrintRequestLedger));
 
-		FHttpRequestHandler ListOASv3RequestHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpListOASv3JSONRoutes);
-		// /swagger.json escaped as %2e
-		ObjectInstance->RegisterNewRoute(TEXT("ListSwaggerJson"), FHttpPath("/swagger.json"), EHttpServerRequestVerbs::VERB_GET,
-			ListOASv3RequestHandler, true, true);
+		// /swagger.json - the '.' appears as %2e in some external tooling
+		RegisterBuiltInRoute(TEXT("ListSwaggerJson"), FHttpPath("/swagger.json"), FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpListOASv3JSONRoutes));
 
-		FHttpRequestHandler SwaggerUIHandler = FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpSwaggerUI);
-		ObjectInstance->RegisterNewRoute(TEXT("SwaggerUIHTML"), FHttpPath("/swagger/index.html"), EHttpServerRequestVerbs::VERB_GET,
-			SwaggerUIHandler, true, true);
+		RegisterBuiltInRoute(TEXT("SwaggerUIHTML"), FHttpPath("/swagger/index.html"), FHttpRequestHandler::CreateUObject(ObjectInstance, &ThisClass::HttpSwaggerUI));
 
 		FHttpServerModule::Get().StartAllListeners();
 
@@ -297,6 +385,11 @@ void UExternalRpcRegistry::RegisterNewRoute(FExternalRouteInfo InRouteInfo, cons
 		return;
 	}
 
+	if (!ensureMsgf(Handler.IsBound(), TEXT("Refusing to register RPC route '%s' with an unbound handler."), *InRouteInfo.RouteName.ToString()))
+	{
+		return;
+	}
+
 	// create a route/route name for each port - if there are multiple ports, then their will be a "foo.portnum" named route for each port
 	// we also track a mapping from 'foo.portnum' to 'foo' for one of the routes, so when /listrpcs is called, we can report 'foo' as the rpc
 	// name that users of the api will use. 'foo.portnum' is not meant to be exposed externally
@@ -327,7 +420,7 @@ void UExternalRpcRegistry::RegisterNewRoute(FExternalRouteInfo InRouteInfo, cons
 		MultiPortRouteMapping.Add(RoutePortName, InRouteInfo.RouteName);
 
 		FExternalRouteDesc RouteDesc;
-		RouteDesc.Handle = HttpRouter->BindRoute(InRouteInfo.RoutePath, InRouteInfo.RequestVerbs, Handler);
+		RouteDesc.Handle = HttpRouter->BindRoute(InRouteInfo.RoutePath, InRouteInfo.RequestVerbs, InRouteInfo.bEngineInitSafe ? Handler : MakeEngineInitGatedHandler(Handler));
 		RouteDesc.InputContentType = InRouteInfo.InputContentType;
 		RouteDesc.ExpectedArguments = InRouteInfo.ExpectedArguments;
 		RouteDesc.RpcCategory = InRouteInfo.RpcCategory;
