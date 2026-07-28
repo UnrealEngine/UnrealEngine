@@ -176,7 +176,14 @@ namespace CVars
 	static TAutoConsoleVariable<bool> CVar_ChunkCreationTimeTrackingEnabled(
 		TEXT("iostore.ChunkCreationTimeTrackingEnabled"),
 		false,
-		TEXT("If disabled, disables tracking and removes existing sidecar files at startup. Read once at startup."),
+		TEXT("If disabled, disables tracking. Read once at startup."),
+		ECVF_SaveForNextBoot
+	);
+
+	static TAutoConsoleVariable<bool> CVar_BlockLastAccessTimeJournalingEnabled(
+		TEXT("iostore.BlockLastAccessTimeJournalingEnabled"),
+		true,
+		TEXT("If disabled, disables journaling of last access time updates."),
 		ECVF_SaveForNextBoot
 	);
 
@@ -2541,6 +2548,11 @@ int64 FCas::GetMinimumTimestamp()
 ///////////////////////////////////////////////////////////////////////////////
 static void JournalLastAccess(FCasJournal::FTransaction& Transaction, const FCas::FLastAccess& LastAccess)
 {
+	if (!CVars::CVar_BlockLastAccessTimeJournalingEnabled.GetValueOnAnyThread())
+	{
+		return;
+	}
+
 	for (const TPair<FCasBlockId, int64>& Kv : LastAccess)
 	{
 		int64 Timestamp = Kv.Value;
