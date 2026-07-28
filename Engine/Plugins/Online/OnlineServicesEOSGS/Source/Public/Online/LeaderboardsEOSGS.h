@@ -29,7 +29,7 @@ public:
 	ONLINESERVICESEOSGS_API virtual TOnlineAsyncOpHandle<FReadEntriesAroundUser> ReadEntriesAroundUser(FReadEntriesAroundUser::Params&& Params) override;
 
 private:
-	void ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries);
+	void ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries, TArray<EOS_ProductUserId>& OutProductUserIds);
 
 	EOS_HLeaderboards LeaderboardsHandle = nullptr;
 };

@@ -5,6 +5,7 @@
 #include "EOSShared.h"
 #include "IEOSSDKManager.h"
 #include "Online/AuthEOSGS.h"
+#include "Online/EpicProductUserIdResolver.h"
 #include "Online/OnlineErrorEpicCommon.h"
 #include "Online/OnlineIdEOSGS.h"
 #include "Online/OnlineServicesEOSGS.h"
@@ -144,7 +145,7 @@ void QueryLeaderboardsEOS(EOS_HLeaderboards LeaderboardsHandle, const FAccountId
 
 }
 
-void FLeaderboardsEOSGS::ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries)
+void FLeaderboardsEOSGS::ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, TArray<FLeaderboardEntry>& OutEntries, TArray<EOS_ProductUserId>& OutProductUserIds)
 {
 	for (uint32 i = StartIndex; i <= EndIndex; ++i)
 	{
@@ -157,10 +158,11 @@ void FLeaderboardsEOSGS::ReadEntriesInRange(uint32 StartIndex, uint32 EndIndex, 
 		EOS_EResult CopyResult = EOS_Leaderboards_CopyLeaderboardRecordByIndex(LeaderboardsHandle, &CopyRecordOptions, &LeaderboardRecord);
 		if (CopyResult == EOS_EResult::EOS_Success)
 		{
+			// AccountId is resolved by the caller via IEpicProductUserIdResolver, since the record may be an unknown player.
 			FLeaderboardEntry& LeaderboardEntry = OutEntries.Emplace_GetRef();
-			LeaderboardEntry.AccountId = FindAccountIdChecked(Services.GetServicesProvider(), LeaderboardRecord->UserId);
 			LeaderboardEntry.Rank = LeaderboardRecord->Rank;
 			LeaderboardEntry.Score = LeaderboardRecord->Score;
+			OutProductUserIds.Emplace(LeaderboardRecord->UserId);
 
 			EOS_Leaderboards_LeaderboardRecord_Release(LeaderboardRecord);
 		}
@@ -189,22 +191,47 @@ TOnlineAsyncOpHandle<FReadEntriesAroundRank> FLeaderboardsEOSGS::ReadEntriesArou
 			const FReadEntriesAroundRank::Params& Params = InAsyncOp.GetParams();
 			Private::QueryLeaderboardsEOS(LeaderboardsHandle, Params.LocalAccountId, Params.BoardName, MoveTemp(Promise));
 		})
-		.Then([this](TOnlineAsyncOp<FReadEntriesAroundRank>& InAsyncOp, const EOS_Leaderboards_OnQueryLeaderboardRanksCompleteCallbackInfo* Data)
+		.Then([this](TOnlineAsyncOp<FReadEntriesAroundRank>& InAsyncOp, const EOS_Leaderboards_OnQueryLeaderboardRanksCompleteCallbackInfo* Data) -> TFuture<TArray<FAccountId>>
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
 				UE_LOGF(LogOnlineServices, Warning, "EOS_Leaderboards_QueryLeaderboardRanks failed with result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
-				return;
+				return MakeFulfilledPromise<TArray<FAccountId>>().GetFuture();
 			}
 
 			const FReadEntriesAroundRank::Params& Params = InAsyncOp.GetParams();
 
-			FReadEntriesAroundRank::Result Result;
 			int32 StartIndex = Params.Rank;
 			int32 EndIndex = StartIndex + Params.Limit;
 			EndIndex = FMath::Clamp(EndIndex, 0, EOS_LEADERBOARD_MAX_ENTRIES-1);
-			ReadEntriesInRange(StartIndex, EndIndex, Result.Entries);
+
+			TArray<FLeaderboardEntry> Entries;
+			TArray<EOS_ProductUserId> ProductUserIds;
+			ReadEntriesInRange(StartIndex, EndIndex, Entries, ProductUserIds);
+			InAsyncOp.Data.Set(TEXT("LeaderboardEntries"), MoveTemp(Entries));
+
+			// Resolve PUIDs via the services-specific resolver so unknown players work under both EOSGS (PUID-only) and EOS (PUID+EAS).
+			return Services.Get<IEpicProductUserIdResolver>()->ResolveAccountIds(Params.LocalAccountId, ProductUserIds);
+		})
+		.Then([this](TOnlineAsyncOp<FReadEntriesAroundRank>& InAsyncOp, TArray<FAccountId>&& ResolvedAccountIds)
+		{
+			TArray<FLeaderboardEntry>* Entries = InAsyncOp.Data.Get<TArray<FLeaderboardEntry>>(TEXT("LeaderboardEntries"));
+			// A resolver failure (e.g. failed Connect mapping query) returns fewer ids than records; fail rather than return unresolved entries.
+			if (!Entries || Entries->Num() != ResolvedAccountIds.Num())
+			{
+				UE_LOGF(LogOnlineServices, Warning, "[FLeaderboardsEOSGS::ReadEntriesAroundRank] Failed to resolve account ids (%d resolved for %d records).", ResolvedAccountIds.Num(), Entries ? Entries->Num() : 0);
+				InAsyncOp.SetError(Errors::Unknown());
+				return;
+			}
+
+			FReadEntriesAroundRank::Result Result;
+			int32 Index = 0;
+			for (FLeaderboardEntry& Entry : *Entries)
+			{
+				Entry.AccountId = ResolvedAccountIds[Index++];
+			}
+			Result.Entries = MoveTemp(*Entries);
 			InAsyncOp.SetResult(MoveTemp(Result));
 		})
 		.Enqueue(GetSerialQueue());
@@ -234,18 +261,19 @@ TOnlineAsyncOpHandle<FReadEntriesAroundUser> FLeaderboardsEOSGS::ReadEntriesArou
 			const FReadEntriesAroundUser::Params& Params = InAsyncOp.GetParams();
 			Private::QueryLeaderboardsEOS(LeaderboardsHandle, Params.LocalAccountId, Params.BoardName, MoveTemp(Promise));
 		})
-		.Then([this](TOnlineAsyncOp<FReadEntriesAroundUser>& InAsyncOp, const EOS_Leaderboards_OnQueryLeaderboardRanksCompleteCallbackInfo* Data)
+		.Then([this](TOnlineAsyncOp<FReadEntriesAroundUser>& InAsyncOp, const EOS_Leaderboards_OnQueryLeaderboardRanksCompleteCallbackInfo* Data) -> TFuture<TArray<FAccountId>>
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
 				UE_LOGF(LogOnlineServices, Warning, "EOS_Leaderboards_QueryLeaderboardRanks failed with result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
-				return;
+				return MakeFulfilledPromise<TArray<FAccountId>>().GetFuture();
 			}
 
 			const FReadEntriesAroundUser::Params& Params = InAsyncOp.GetParams();
 
-			FReadEntriesAroundUser::Result Result;
+			TArray<FLeaderboardEntry> Entries;
+			TArray<EOS_ProductUserId> ProductUserIds;
 
 			EOS_Leaderboards_LeaderboardRecord* LeaderboardRecord = nullptr;
 			EOS_Leaderboards_CopyLeaderboardRecordByUserIdOptions CopyRecordByUserIdOptions;
@@ -259,11 +287,34 @@ TOnlineAsyncOpHandle<FReadEntriesAroundUser> FLeaderboardsEOSGS::ReadEntriesArou
 				StartIndex = FMath::Clamp(StartIndex, 0, EOS_LEADERBOARD_MAX_ENTRIES - 1);
 				int32 EndIndex = StartIndex + Params.Limit;
 				EndIndex = FMath::Clamp(EndIndex, 0, EOS_LEADERBOARD_MAX_ENTRIES - 1);
-				ReadEntriesInRange(StartIndex, EndIndex, Result.Entries);
+				ReadEntriesInRange(StartIndex, EndIndex, Entries, ProductUserIds);
 
 				EOS_Leaderboards_LeaderboardRecord_Release(LeaderboardRecord);
 			}
 
+			InAsyncOp.Data.Set(TEXT("LeaderboardEntries"), MoveTemp(Entries));
+
+			// Resolve PUIDs via the services-specific resolver so unknown players work under both EOSGS (PUID-only) and EOS (PUID+EAS).
+			return Services.Get<IEpicProductUserIdResolver>()->ResolveAccountIds(Params.LocalAccountId, ProductUserIds);
+		})
+		.Then([this](TOnlineAsyncOp<FReadEntriesAroundUser>& InAsyncOp, TArray<FAccountId>&& ResolvedAccountIds)
+		{
+			TArray<FLeaderboardEntry>* Entries = InAsyncOp.Data.Get<TArray<FLeaderboardEntry>>(TEXT("LeaderboardEntries"));
+			// A resolver failure (e.g. failed Connect mapping query) returns fewer ids than records; fail rather than return unresolved entries.
+			if (!Entries || Entries->Num() != ResolvedAccountIds.Num())
+			{
+				UE_LOGF(LogOnlineServices, Warning, "[FLeaderboardsEOSGS::ReadEntriesAroundUser] Failed to resolve account ids (%d resolved for %d records).", ResolvedAccountIds.Num(), Entries ? Entries->Num() : 0);
+				InAsyncOp.SetError(Errors::Unknown());
+				return;
+			}
+
+			FReadEntriesAroundUser::Result Result;
+			int32 Index = 0;
+			for (FLeaderboardEntry& Entry : *Entries)
+			{
+				Entry.AccountId = ResolvedAccountIds[Index++];
+			}
+			Result.Entries = MoveTemp(*Entries);
 			InAsyncOp.SetResult(MoveTemp(Result));
 		})
 		.Enqueue(GetSerialQueue());
