@@ -29,7 +29,8 @@ public class ModularTestRunnerUI : ModuleRules
 			"PropertyEditor",
 			"ToolMenus",
 			"ToolWidgets",
-			"ApplicationCore"
+			"ApplicationCore",
+			"AIAssistant"
 		]);
 	}
 }

@@ -13,6 +13,7 @@
 			"Name": "ModularTestRunnerUI",
 			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": ["Editor"],
 			"TargetConfigurationDenyList": [ "Shipping" ]
 		},
 		{
@@ -42,6 +43,10 @@
 		{
 			"Name": "PluginUtils",
 			"Enabled": true
+		},
+		{
+			"Name": "AIAssistant",
+			"Enabled": true 
 		}
 	],
 	"TestConfig": {

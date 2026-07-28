@@ -4,6 +4,7 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+#include "AIAssistantInstance.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "SourceCodeNavigation.h"
@@ -11,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "ModularTestRunnerWindow"
 
-namespace
+namespace ModularTestRunnerMenu
 {
 	FString GetModeFlagsForContext(const EMTFTestContext Context)
 	{
@@ -88,6 +89,40 @@ namespace
 				FCanExecuteAction::CreateStatic(&CanNavigateToClass, Item)));
 	}
 
+	void AddAskAIAssistantEntry(FMenuBuilder& MenuBuilder, const TSharedRef<FPluginItem>& Plugin)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AskAIForPlugin", "Create test suite using AI Assistant..."),
+			LOCTEXT("AskAIForPluginTooltip", "Open AI Assistant to create a new suite in this plugin."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([Plugin]()
+			{
+				const FText Prompt = FText::Format(LOCTEXT("AskAIPluginPrompt", "Add a new suite to {0}"), 
+					{ FText::FromString(Plugin->GetDisplayName()) });
+				const FString HiddenContext = FString::Format(
+					TEXT("This request targets the Modular Test Framework (MTF). Ask the user the name of the new suite. Add the suite to plugin '{0}'."),
+					 { Plugin->GetDisplayName() });
+				UAIAssistantInstance::Get()->SendTextMessage(FString(), Prompt.ToString(), HiddenContext);
+			})));
+	}
+
+	void AddAskAIAssistantEntry(FMenuBuilder& MenuBuilder, const TSharedRef<FSuiteItem>& Suite)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AskAIForSuite", "Create test using AI Assistant..."),
+			LOCTEXT("AskAIForSuiteTooltip", "Open AI Assistant to create a new test in this suite."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([Suite]()
+			{
+				const FText Prompt = FText::Format(LOCTEXT("AskAISuitePrompt", "Add a new test to {0} in plugin {1}"), 
+					{ FText::FromString(Suite->GetDisplayName()), FText::FromString(Suite->GetPluginName()) });
+				const FString HiddenContext = FString::Format(
+					TEXT("This request targets the Modular Test Framework (MTF). Ask the user which type of test: Blueprint, Python or C++ (not supported by EDA). Add the new test to suite '{0}' in plugin '{1}'."),
+					 { Suite->GetDisplayName(), Suite->GetPluginName() });
+				UAIAssistantInstance::Get()->SendTextMessage(FString(), Prompt.ToString(), HiddenContext);
+			})));
+	}
+
 	struct FItemMenuBuilder : ITestItemVisitor
 	{
 		FItemMenuBuilder(const TArray<TSharedPtr<FTestItemBase>>& InMountableSelection, const FModularTestRunnerMenu::FOnMountPlugins& InOnMountPlugins, const TArray<TSharedPtr<FTestItemBase>>& InUnmountableSelection, const FModularTestRunnerMenu::FOnUnmountPlugins& InOnUnmountPlugins)
@@ -105,9 +140,10 @@ namespace
 		TArray<TSharedPtr<FTestItemBase>> UnmountableSelection;
 		FModularTestRunnerMenu::FOnUnmountPlugins OnUnmountPlugins;
 
-		void Finish()
+		TSharedPtr<SWidget> CreateMenuWidget()
 		{
 			MenuBuilder.EndSection();
+			return MenuBuilder.MakeWidget();
 		}
 
 		FMenuBuilder MenuBuilder;
@@ -162,12 +198,14 @@ namespace
 			}
 
 			AddCopyNameEntry(MenuBuilder, Plugin);
+			AddAskAIAssistantEntry(MenuBuilder, Plugin);
 		}
 
 		virtual void Visit(TSharedRef<FSuiteItem> Suite) override
 		{
 			AddCopyNameEntry(MenuBuilder, Suite);
 			AddOpenInIdeEntry(MenuBuilder, Suite);
+			AddAskAIAssistantEntry(MenuBuilder, Suite);
 		}
 
 		virtual void Visit(TSharedRef<FTestCaseItem> Test) override
@@ -181,10 +219,9 @@ namespace
 
 TSharedPtr<SWidget> FModularTestRunnerMenu::BuildMenuForItem(const TSharedRef<FTestItemBase>& Item, const TArray<TSharedPtr<FTestItemBase>>& MountableSelection, const FOnMountPlugins& OnMountPlugins, const TArray<TSharedPtr<FTestItemBase>>& UnmountableSelection, const FOnUnmountPlugins& OnUnmountPlugins)
 {
-	::FItemMenuBuilder Visitor(MountableSelection, OnMountPlugins, UnmountableSelection, OnUnmountPlugins);
+	ModularTestRunnerMenu::FItemMenuBuilder Visitor(MountableSelection, OnMountPlugins, UnmountableSelection, OnUnmountPlugins);
 	Item->Accept(Visitor);
-	Visitor.Finish();
-	return Visitor.MenuBuilder.MakeWidget();
+	return Visitor.CreateMenuWidget();
 }
 
 #undef LOCTEXT_NAMESPACE
