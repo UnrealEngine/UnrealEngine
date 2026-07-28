@@ -709,7 +709,7 @@ public:
 
 	bool bProcessed = false;
 
-	void ProcessBatched(TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*> PassParameters);
+	void ProcessBatched(const TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator>& PassParameters);
 
 #if MESH_DRAW_COMMAND_STATS
 	FRHIGPUBufferReadback* MeshDrawCommandStatsIndirectArgsReadbackBuffer = nullptr;
@@ -1081,7 +1081,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 #endif
 }
 
-void FInstanceCullingDeferredContext::ProcessBatched(TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*> PassParameters)
+void FInstanceCullingDeferredContext::ProcessBatched(const TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator>& PassParameters)
 {
 	if (bProcessed)
 	{
@@ -1179,7 +1179,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, BuildRenderingCommandsDeferred, "BuildRenderingCommandsDeferred(Culling=%s)", bCullInstances ? TEXT("On") : TEXT("Off"));
 
-	TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*> PassParameters;
+	TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*, SceneRenderingAllocator> PassParameters;
 	PassParameters.SetNum(NumBins);
 	for (uint32 BinIndex = 0U; BinIndex < NumBins; ++BinIndex)
 	{

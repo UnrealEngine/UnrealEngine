@@ -2542,6 +2542,9 @@ public:
 		// we could do this expansion on the GPU instead to save some CPU time (but waste some GPU time).
 		if (!DirtyCellBoundsIndices.IsEmpty())
 		{
+			// Reserve post-update chunk count (ProcessPreSceneUpdate's Reset() used a stale one) to avoid ReallocGrow below.
+			DirtyChunkBoundsData.Reserve(SceneCulling.CellChunkIdAllocator.GetMaxSize());
+
 			for (int32& CellIndex : DirtyCellBoundsIndices)
 			{
 				bool bStaticDirty = ExplicitBoundsMode == EExplicitBoundsUpdateMode::Full || DirtyCellBoundsMaskStatic[CellIndex];

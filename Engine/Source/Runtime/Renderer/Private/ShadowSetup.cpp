@@ -1924,8 +1924,8 @@ inline bool AreAnyViewsStaticSceneOnly(TArrayView<FViewInfo> Views)
 	return false;
 }
 
-typedef TArray<FAddSubjectPrimitiveOp> FShadowSubjectPrimitives;
-typedef TArray<FAddSubjectPrimitiveStats> FPerShadowGatherStats;
+typedef TArray<FAddSubjectPrimitiveOp, SceneRenderingAllocator> FShadowSubjectPrimitives;
+typedef TArray<FAddSubjectPrimitiveStats, SceneRenderingAllocator> FPerShadowGatherStats;
 
 struct FDrawDebugShadowFrustumOp
 {
@@ -2160,8 +2160,8 @@ TConstArrayView<FProjectedShadowInfo*> GetProjectedDistanceFieldShadows(const FD
 
 struct FAddSubjectPrimitiveOverflowedIndices
 {
-	TArray<uint16> MDCIndices;
-	TArray<uint16> MeshIndices;
+	TArray<uint16, SceneRenderingAllocator> MDCIndices;
+	TArray<uint16, SceneRenderingAllocator> MeshIndices;
 };
 
 struct FFinalizeAddSubjectPrimitiveContext
@@ -5643,10 +5643,10 @@ struct FGatherShadowPrimitivesPacket
 	FPerShadowGatherStats ViewDependentWholeSceneShadowStats;
 
 	// Output
-	TArray<FAddSubjectPrimitiveOverflowedIndices> PreShadowOverflowedIndices;
-	TArray<FAddSubjectPrimitiveOverflowedIndices> ViewDependentWholeSceneShadowOverflowedIndices;
-	TArray<FShadowSubjectPrimitives> PreShadowSubjectPrimitives;
-	TArray<FShadowSubjectPrimitives> ViewDependentWholeSceneShadowSubjectPrimitives;
+	TArray<FAddSubjectPrimitiveOverflowedIndices, SceneRenderingAllocator> PreShadowOverflowedIndices;
+	TArray<FAddSubjectPrimitiveOverflowedIndices, SceneRenderingAllocator> ViewDependentWholeSceneShadowOverflowedIndices;
+	TArray<FShadowSubjectPrimitives, SceneRenderingAllocator> PreShadowSubjectPrimitives;
+	TArray<FShadowSubjectPrimitives, SceneRenderingAllocator> ViewDependentWholeSceneShadowSubjectPrimitives;
 
 	FGatherShadowPrimitivesPacket(
 		FScenePrimitiveOctree::FNodeIndex InNodeIndex,

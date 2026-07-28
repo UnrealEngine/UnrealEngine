@@ -130,7 +130,7 @@ static TAutoConsoleVariable<int32> CVarWaterMeshShowTileBoundsForeground(
 
 static TAutoConsoleVariable<int32> CVarWaterMeshPreAllocStagingInstanceMemory(
 	TEXT("r.Water.WaterMesh.PreAllocStagingInstanceMemory"),
-	0,
+	1,
 	TEXT("Pre-allocates staging instance data memory according to historical max. This reduces the overhead when the array needs to grow but may use more memory"),
 	ECVF_RenderThreadSafe);
 
@@ -516,7 +516,7 @@ void FWaterMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*
 				WaterInstanceData.BucketInstanceCounts.AddZeroed(NumBuckets);
 				if (!!CVarWaterMeshPreAllocStagingInstanceMemory.GetValueOnRenderThread())
 				{
-					WaterInstanceData.StagingInstanceData.Empty(HistoricalMaxViewInstanceCount);
+					WaterInstanceData.StagingInstanceData.Reserve(HistoricalMaxViewInstanceCount);
 				}
 
 				FWaterQuadTree::FTraversalDesc TraversalDesc;
@@ -963,6 +963,10 @@ void FWaterMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceColl
 	FWaterQuadTree::FTraversalOutput WaterInstanceData;
 	WaterInstanceData.BucketInstanceCounts.Empty(NumBuckets);
 	WaterInstanceData.BucketInstanceCounts.AddZeroed(NumBuckets);
+	if (!!CVarWaterMeshPreAllocStagingInstanceMemory.GetValueOnRenderThread())
+	{
+		WaterInstanceData.StagingInstanceData.Reserve(HistoricalMaxViewInstanceCount);
+	}
 
 	FWaterQuadTree::FTraversalDesc TraversalDesc;
 	TraversalDesc.LowestLOD = WaterLODParams.LowestLOD;

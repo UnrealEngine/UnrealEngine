@@ -537,7 +537,7 @@ static void CreateLoadBalancerGPUDataDeferred(FRDGBuilder& GraphBuilder, FInstan
 {
 	PassParameters->LoadBalancerParameters.BatchBuffer = GraphBuilder.CreateSRV(
 		CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCullingLoadBalancer.Batches"), [DeferredContext]() 
-			-> const TArray<FInstanceCullingLoadBalancerBase::FPackedBatch>& 
+			-> const TArray<FInstanceCullingLoadBalancerBase::FPackedBatch, SceneRenderingAllocator>& 
 			{ 
 				DeferredContext->Execute(); 
 				return DeferredContext->InstanceProcessingGPULoadBalancer->GetBatches(); 
@@ -545,7 +545,7 @@ static void CreateLoadBalancerGPUDataDeferred(FRDGBuilder& GraphBuilder, FInstan
 
 	PassParameters->LoadBalancerParameters.ItemBuffer = GraphBuilder.CreateSRV(
 		CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCullingLoadBalancer.Items"), [DeferredContext]() 
-			-> const TArray<FInstanceCullingLoadBalancerBase::FPackedItem>& 
+			-> const TArray<FInstanceCullingLoadBalancerBase::FPackedItem,  SceneRenderingAllocator>& 
 			{ 
 				DeferredContext->Execute(); 
 				return DeferredContext->InstanceProcessingGPULoadBalancer->GetItems(); 

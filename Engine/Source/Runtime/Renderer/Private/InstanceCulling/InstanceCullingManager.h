@@ -18,7 +18,7 @@ namespace Nanite
 	struct FPackedViewParams;
 }
 
-class FInstanceProcessingGPULoadBalancer : public TInstanceCullingLoadBalancer<>
+class FInstanceProcessingGPULoadBalancer : public TInstanceCullingLoadBalancer<SceneRenderingAllocator>
 {
 public:
 };

@@ -727,9 +727,9 @@ namespace EMarkMaskBits
 	};
 }
 
-using FPassDrawCommandArray = TArray<FVisibleMeshDrawCommand>;
-using FPassDrawCommandBuildRequestArray = TArray<const FStaticMeshBatch*>;
-using FPassDrawCommandBuildFlagsArray = TArray<EMeshDrawCommandCullingPayloadFlags>;
+using FPassDrawCommandArray = TArray<FVisibleMeshDrawCommand, SceneRenderingAllocator>;
+using FPassDrawCommandBuildRequestArray = TArray<const FStaticMeshBatch*, SceneRenderingAllocator>;
+using FPassDrawCommandBuildFlagsArray = TArray<EMeshDrawCommandCullingPayloadFlags, SceneRenderingAllocator>;
 
 struct FDrawCommandRelevancePacket
 {
