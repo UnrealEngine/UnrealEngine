@@ -1,0 +1,37 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class TextureGraphToolset : ModuleRules
+{
+	public TextureGraphToolset(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		// Must match TextureGraph/TextureGraphEditor/TextureGraphEngine. FTG_HelperFunctions
+		// returns cti::continuable_base, whose error type is std::exception_ptr with exceptions
+		// enabled and std::error_condition without. A mismatch changes the mangled name, so the
+		// link fails on targets that do not enable exceptions.
+		bEnableExceptions = true;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
+			"ToolsetRegistry",
+			"TextureGraph",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"UnrealEd",
+			"AssetTools",
+			"AssetRegistry",
+			"TextureGraphEditor",
+			"TextureGraphEngine",
+			"EditorScriptingUtilities",
+			"ImageCore",
+		});
+	}
+}
