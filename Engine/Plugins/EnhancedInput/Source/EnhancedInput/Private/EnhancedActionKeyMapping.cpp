@@ -178,7 +178,7 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 		FFormatNamedArguments Args;
 		Args.Add("InputActionName", FText::FromName(Action->GetFName()));
 		Args.Add("KeyBeingMapped", Key.GetDisplayName());
-		FText DefaultComboNonComboWarning = LOCTEXT("DefaultComboNonComboWarningText", "The mapping of {InputActionName} to {KeyBeingMapped} has a Combo Trigger ({ComboTriggerLocation}) with additional non-combo triggers ({NonComboTriggerLocation}). Mixing Combo Triggers with other types of Triggers is not supported. Consider putting the Combo Trigger(s) on a seperate mapping or making a seperate Input Action for them.");
+		FText DefaultComboNonComboWarning = LOCTEXT("DefaultComboNonComboWarningText", "The mapping of {InputActionName} to {KeyBeingMapped} has a Combo Trigger ({ComboTriggerLocation}) with additional non-combo triggers ({NonComboTriggerLocation}). Mixing Combo Triggers with other types of Triggers is not supported. Consider putting the Combo Trigger(s) on a separate mapping or making a separate Input Action for them.");
 		if (bContextContainsComboTrigger)
 		{
 			Args.Add("ComboTriggerLocation", LOCTEXT("ComboInContextText", "From the Mapping Context"));

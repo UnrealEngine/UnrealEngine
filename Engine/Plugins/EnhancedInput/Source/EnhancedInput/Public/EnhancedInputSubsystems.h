@@ -32,7 +32,7 @@ public:
 	// Begin IEnhancedInputSubsystemInterface
 	UE_API virtual UEnhancedPlayerInput* GetPlayerInput() const override;
 	UE_API virtual UEnhancedInputUserSettings* GetUserSettings() const override;
-	UE_API virtual void InitalizeUserSettings() override;
+	UE_API virtual void InitializeUserSettings() override;
 	UE_API virtual void ControlMappingsRebuiltThisFrame() override;
 	UE_API virtual void AddMappingContext(const UInputMappingContext* MappingContext, int32 Priority, const FModifyContextOptions& Options = FModifyContextOptions()) override;
 	UE_API virtual void RemoveMappingContext(const UInputMappingContext* MappingContext, const FModifyContextOptions& Options = FModifyContextOptions()) override;
@@ -173,7 +173,7 @@ protected:
 	TObjectPtr<UEnhancedPlayerInput> PlayerInput = nullptr;
 
 	/**
-	 * Input processor that is created on Initalize.
+	 * Input processor that is created on Initialize.
 	 */
 	TSharedPtr<FEnhancedInputWorldProcessor> InputPreprocessor = nullptr;	
 	

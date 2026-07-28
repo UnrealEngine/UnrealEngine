@@ -50,7 +50,7 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Logging)
 	uint8 bLogAllInput : 1;
 	
-	/** If true, then the UEnhancedInputEditorSubsystem will be started when it is initalized */
+	/** If true, then the UEnhancedInputEditorSubsystem will be started when it is initialized */
 	UPROPERTY(config, EditAnywhere, Category = Editor)
 	uint8 bAutomaticallyStartConsumingInput : 1;
 

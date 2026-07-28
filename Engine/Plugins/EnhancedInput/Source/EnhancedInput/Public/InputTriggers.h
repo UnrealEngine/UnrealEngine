@@ -433,7 +433,7 @@ protected:
 	double RepeatTime = 0.0;
 
 	/**
-	 * Tracks the number of individual taps that have occured since the last time we met
+	 * Tracks the number of individual taps that have occurred since the last time we met
 	 */
 	UPROPERTY()
 	int32 NumberOfTapsSinceLastTrigger = 0;

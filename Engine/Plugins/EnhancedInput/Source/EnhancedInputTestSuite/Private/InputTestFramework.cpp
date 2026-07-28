@@ -24,7 +24,7 @@ void UMockedEnhancedInputSubsystem::Init(const UControllablePlayer& PlayerData)
 {
 	PlayerInput = PlayerData.PlayerInput;
 	UserSettings = PlayerData.UserSettings;
-	InitalizeUserSettings();
+	InitializeUserSettings();
 }
 
 UEnhancedInputUserSettings* UMockedEnhancedInputSubsystem::GetUserSettings() const
@@ -32,7 +32,7 @@ UEnhancedInputUserSettings* UMockedEnhancedInputSubsystem::GetUserSettings() con
 	return UserSettings.Get();
 }
 
-void UMockedEnhancedInputSubsystem::InitalizeUserSettings()
+void UMockedEnhancedInputSubsystem::InitializeUserSettings()
 {
 	ULocalPlayer* LP = PlayerInput->GetOwningLocalPlayer();
 	

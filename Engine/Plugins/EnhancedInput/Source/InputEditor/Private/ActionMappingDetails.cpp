@@ -632,7 +632,7 @@ void FActionMappingsNodeBuilderEx::AddActionMappingToGroupButton_OnClick(const A
 			TSharedPtr<IPropertyHandleArray> ArrayHandle = ActionMappingsPropertyHandle->AsArray();
 			const FPropertyHandleItemAddResult Res = ArrayHandle->AddItem();
 
-			// Initalize the UInputAction property...
+			// Initialize the UInputAction property...
 			TSharedPtr<IPropertyHandle> NewMappingInputActionProperty = ArrayHandle->GetElement(Res.GetIndex())->GetChildHandle(GET_MEMBER_NAME_CHECKED(FEnhancedActionKeyMapping, Action));
 			NewMappingInputActionProperty->SetValue(MappingSet.SharedAction);
 		}

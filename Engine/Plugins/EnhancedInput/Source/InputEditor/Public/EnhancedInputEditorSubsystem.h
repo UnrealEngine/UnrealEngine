@@ -94,7 +94,7 @@ private:
 	TObjectPtr<UEnhancedPlayerInput> PlayerInput = nullptr;
 
 	/**
-	 * Input processor that is created on Initalize. This will take input from the editor and pass it through
+	 * Input processor that is created on Initialize. This will take input from the editor and pass it through
 	 * to this subsystem via InputKey.
 	 */
 	TSharedPtr<FEnhancedInputEditorProcessor> InputPreprocessor = nullptr;

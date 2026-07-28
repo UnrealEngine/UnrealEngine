@@ -46,7 +46,7 @@ void UEnhancedInputLocalPlayerSubsystem::PlayerControllerChanged(APlayerControll
 	
 	if (GetDefault<UEnhancedInputDeveloperSettings>()->bEnableUserSettings)
 	{
-		InitalizeUserSettings();
+		InitializeUserSettings();
 	}
 
 	if (UE::Input::EnableDefaultMappingContexts)
@@ -88,7 +88,7 @@ UEnhancedInputUserSettings* UEnhancedInputLocalPlayerSubsystem::GetUserSettings(
 	return UserSettings;
 }
 
-void UEnhancedInputLocalPlayerSubsystem::InitalizeUserSettings()
+void UEnhancedInputLocalPlayerSubsystem::InitializeUserSettings()
 {
 	ULocalPlayer* LP = GetLocalPlayer();
 

@@ -16,7 +16,7 @@ void UTestEnhancedInputSubsystem::Init(APlayerController* InPlayerController)
 	InputComponent = CastChecked<UEnhancedInputComponent>(PlayerController->InputComponent);
 	PlayerInput = CastChecked<UEnhancedPlayerInput>(PlayerController->PlayerInput);
 
-	InitalizeUserSettings();
+	InitializeUserSettings();
 	SetupTestBindings();
 }
 

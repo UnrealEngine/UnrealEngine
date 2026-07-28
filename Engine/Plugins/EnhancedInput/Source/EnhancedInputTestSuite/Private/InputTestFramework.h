@@ -79,7 +79,7 @@ public:
 	void Init(const class UControllablePlayer& PlayerData); 
 	virtual UEnhancedPlayerInput* GetPlayerInput() const override { return PlayerInput.Get(); }
 	virtual UEnhancedInputUserSettings* GetUserSettings() const override;
-	virtual void InitalizeUserSettings() override;
+	virtual void InitializeUserSettings() override;
 
 protected:
 	virtual TMap<TObjectPtr<const UInputAction>, FInjectedInput>& GetContinuouslyInjectedInputs() override { return ContinuouslyInjectedInputs; }

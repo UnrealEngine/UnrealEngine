@@ -131,8 +131,8 @@ protected:
 	 *
 	 * Not every enhanced input subsystem needs user settings, so this is an optional feature.
 	 */
-	UE_API virtual void InitalizeUserSettings();
-	
+	UE_API virtual void InitializeUserSettings();
+
 	/** Binds to any delegates of interest on the UEnhancedInputUserSettings if they are enabled in the developer settings. */
 	UE_API virtual void BindUserSettingDelegates();
 	
@@ -145,7 +145,10 @@ protected:
 	UE_API virtual void OnUserKeyProfileChanged(const UEnhancedPlayerMappableKeyProfile* InNewProfile);
 
 public:
-	
+
+	UE_DEPRECATED(6.0, "InitalizeUserSettings was misspelled. Call or override InitializeUserSettings instead.")
+	UE_API virtual void InitalizeUserSettings() final;
+
 	/**
 	 * Input simulation via injection. Runs modifiers and triggers delegates as if the input had come through the underlying input system as FKeys.
 	 * Applies action modifiers and triggers on top.

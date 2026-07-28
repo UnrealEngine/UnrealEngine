@@ -32,7 +32,7 @@ public:
 	//~ Begin USubsystem Interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
-	virtual void InitalizeUserSettings() override;
+	virtual void InitializeUserSettings() override;
 	virtual UEnhancedInputUserSettings* GetUserSettings() const override { return UserSettings; }
 	//~ End USubsystem Interface
 

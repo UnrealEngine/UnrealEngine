@@ -99,7 +99,7 @@ void UInputVCamSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		
 		if (GetDefault<UEnhancedInputDeveloperSettings>()->bEnableUserSettings)
 		{
-			InitalizeUserSettings();
+			InitializeUserSettings();
 		}
 	}
 }
@@ -122,7 +122,7 @@ void UInputVCamSubsystem::Deinitialize()
 	}
 }
 
-void UInputVCamSubsystem::InitalizeUserSettings()
+void UInputVCamSubsystem::InitializeUserSettings()
 {
 	UserSettings = NewObject<UEnhancedInputUserSettings>(this, TEXT("UserSettings"), RF_Transient);
 	// UEnhancedInputUserSettings's API is designed to work with ULocalPlayers. However, we won't be making any calls to functions that internally call GetOwningPlayer().

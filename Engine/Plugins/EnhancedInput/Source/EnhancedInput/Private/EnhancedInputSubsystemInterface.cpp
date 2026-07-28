@@ -93,10 +93,17 @@ void DeepCopyPtrArray(const TArray<T*>& From, TArray<TObjectPtr<T>>& To)
 	}
 }
 
-void IEnhancedInputSubsystemInterface::InitalizeUserSettings()
+void IEnhancedInputSubsystemInterface::InitializeUserSettings()
 {
 	// Not every implementer of the EI subsystem wants user settings, so leave it up to them to determine if they want it or not
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void IEnhancedInputSubsystemInterface::InitalizeUserSettings()
+{
+	InitializeUserSettings();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UEnhancedInputUserSettings* IEnhancedInputSubsystemInterface::GetUserSettings() const
 {
