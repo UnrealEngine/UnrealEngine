@@ -22,6 +22,7 @@ namespace UnrealToolbox.Tests
 			public string Name { get; init; } = "Test Tool";
 			public string Description { get; init; } = "Test description";
 			public ToolDeploymentInfo? Latest { get; init; }
+			public bool IsInstallReady { get; init; } = true;
 			public CurrentToolDeploymentInfo? Current { get; init; }
 			public PendingToolDeploymentInfo? Pending { get; init; }
 			public ToolSourceInfo? Source { get; init; }
@@ -39,6 +40,7 @@ namespace UnrealToolbox.Tests
 			public void Install() { }
 			public void Uninstall() { }
 			public void Run() { }
+			public void OpenDirectory() { }
 		}
 
 		sealed class FakeCatalog : IToolCatalog

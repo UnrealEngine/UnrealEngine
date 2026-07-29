@@ -18,6 +18,7 @@ namespace UnrealToolbox
 		readonly ILogger _logger;
 
 		Uri? _serverUri;
+		bool _interactiveLoginAttempted;
 
 		/// <inheritdoc/>
 		public bool LastRefreshWasAuthoritative { get; private set; }
@@ -56,10 +57,22 @@ namespace UnrealToolbox
 			{
 				bool serverChanged = _serverUri != null;
 				_serverUri = hordeClientRef.Client.ServerUrl;
+				_interactiveLoginAttempted = false;
 				if (serverChanged)
 				{
 					return Array.Empty<MarketplaceTool>();
 				}
+			}
+
+			if (!hordeClientRef.Client.HasValidAccessToken())
+			{
+				await hordeClientRef.Client.LoginAsync(false, cancellationToken);
+			}
+
+			if (!hordeClientRef.Client.HasValidAccessToken() && !_interactiveLoginAttempted)
+			{
+				_interactiveLoginAttempted = true;
+				await hordeClientRef.Client.LoginAsync(true, cancellationToken);
 			}
 
 			if (!hordeClientRef.Client.HasValidAccessToken())

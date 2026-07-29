@@ -169,6 +169,18 @@ namespace UnrealToolbox
 		bool _showRun;
 
 		[ObservableProperty]
+		bool _showOpenFolder;
+
+		[ObservableProperty]
+		bool _canInstall;
+
+		[ObservableProperty]
+		string _installActionTooltip = String.Empty;
+
+		[ObservableProperty]
+		string _openFolderTooltip = String.Empty;
+
+		[ObservableProperty]
 		bool _isBusy;
 
 		[ObservableProperty]
@@ -294,10 +306,19 @@ namespace UnrealToolbox
 				IsBusy = false;
 			}
 
-			ShowStatusLink = _item.Pending != null && _item.Pending.ShowLogLink;
-			ShowStatusText = !String.IsNullOrEmpty(Status) && !ShowStatusLink;
 			ShowAdd = _item.Latest != null && _item.Current == null;
 			ShowUpdate = _item.Latest != null && _item.Current != null && _item.Latest.Id != _item.Current.Id;
+			CanInstall = _item.IsInstallReady;
+			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !CanInstall;
+			InstallActionTooltip = waitingForMarketplace
+				? "Connecting to tool source"
+				: (pending == null ? (ShowUpdate ? "Update" : (ShowAdd ? "Install" : String.Empty)) : String.Empty);
+			if (waitingForMarketplace && pending == null)
+			{
+				Status = "Connecting to tool source...";
+			}
+			ShowStatusLink = _item.Pending != null && _item.Pending.ShowLogLink;
+			ShowStatusText = !String.IsNullOrEmpty(Status) && !ShowStatusLink;
 			ShowRemove = _item.Current != null;
 			IReadOnlyList<string> requiredBy = _item.RequiredByNames;
 			CanRemove = requiredBy.Count == 0;
@@ -315,6 +336,10 @@ namespace UnrealToolbox
 				ShowRequiredBy = false;
 			}
 			ShowRun = _item.Current != null && _item.Current.Config.RunCommand != null;
+			ShowOpenFolder = _item.Current != null && _item.Current.Config.RunCommand == null;
+			OpenFolderTooltip = ShowOpenFolder
+				? "No launch command is defined. Open the installed tool folder."
+				: String.Empty;
 
 			ToolSourceInfo? source = _item.Source;
 			ShowSource = source != null;
@@ -364,6 +389,12 @@ namespace UnrealToolbox
 				}
 				ShowStatusBadge = true;
 			}
+			else if (waitingForMarketplace)
+			{
+				StatusText = "Connecting...";
+				StatusBrush = s_busyBrush;
+				ShowStatusBadge = true;
+			}
 			else if (hasUpdate)
 			{
 				StatusText = "Update";
@@ -394,6 +425,12 @@ namespace UnrealToolbox
 			if (ShowRun && (pending == null || pending.Failed))
 			{
 				SecondaryBadgeText = "Run";
+				SecondaryBadgeBrush = s_runBrush;
+				ShowSecondaryBadge = true;
+			}
+			else if (ShowOpenFolder && (pending == null || pending.Failed))
+			{
+				SecondaryBadgeText = "Open";
 				SecondaryBadgeBrush = s_runBrush;
 				ShowSecondaryBadge = true;
 			}
@@ -437,6 +474,16 @@ namespace UnrealToolbox
 			{
 				tipBuilder.AppendLine();
 				tipBuilder.Append(RequiredByText);
+			}
+			if (ShowOpenFolder)
+			{
+				tipBuilder.AppendLine();
+				tipBuilder.Append(OpenFolderTooltip);
+			}
+			if (waitingForMarketplace)
+			{
+				tipBuilder.AppendLine();
+				tipBuilder.Append("Waiting for the tool source to connect before installation can start.");
 			}
 			GridTooltip = tipBuilder.ToString();
 		}
@@ -618,8 +665,16 @@ namespace UnrealToolbox
 		public void Run()
 			=> _item.Run();
 
+		public void OpenFolder()
+			=> _item.OpenDirectory();
+
 		public void Add()
-			=> _item.Install();
+		{
+			if (CanInstall)
+			{
+				_item.Install();
+			}
+		}
 
 		public void Remove()
 		{
@@ -630,7 +685,12 @@ namespace UnrealToolbox
 		}
 
 		public void Update()
-			=> _item.Install();
+		{
+			if (CanInstall)
+			{
+				_item.Install();
+			}
+		}
 
 		public void StatusBadgeCommand()
 		{
@@ -649,6 +709,10 @@ namespace UnrealToolbox
 			if (String.Equals(SecondaryBadgeText, "Run", StringComparison.Ordinal))
 			{
 				Run();
+			}
+			else if (String.Equals(SecondaryBadgeText, "Open", StringComparison.Ordinal))
+			{
+				OpenFolder();
 			}
 		}
 	}

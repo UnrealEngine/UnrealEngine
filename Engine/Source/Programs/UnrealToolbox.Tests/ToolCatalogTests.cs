@@ -117,6 +117,40 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public async Task CachedMarketplaceDeploymentCannotInstallUntilLiveRefresh()
+		{
+			ToolId toolId = new ToolId("cached-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000020"));
+			DirectoryReference.CreateDirectory(_tempRoot);
+			string state = JsonSerializer.Serialize(new
+			{
+				autoUpdate = false,
+				items = new[]
+				{
+					new
+					{
+						id = toolId.ToString(),
+						name = "Cached Tool",
+						description = "Cached metadata",
+						latestMarketplace = new { id = deploymentId.ToString(), version = "2.0" },
+					}
+				}
+			});
+			FileReference.WriteAllText(_configFile, state);
+
+			await using ToolCatalog catalog = CreateCatalog();
+			IToolCatalogItem cachedItem = Assert.Single(((IToolCatalog)catalog).Items);
+
+			Assert.NotNull(cachedItem.Latest);
+			Assert.False(cachedItem.IsInstallReady);
+
+			ApplyAndFlush(catalog, MakeTool(toolId, "Cached Tool", latest: MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0")));
+
+			IToolCatalogItem refreshedItem = Assert.Single(((IToolCatalog)catalog).Items);
+			Assert.True(refreshedItem.IsInstallReady);
+		}
+
+		[Fact]
 		public async Task MissingNonMsiDeploymentIsReconciledAsUninstalled()
 		{
 			// Persisted state must not show an extracted tool as installed after its deployment directory disappears.

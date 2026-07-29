@@ -185,7 +185,7 @@ namespace UnrealToolbox
 		{
 			bool ugsInstalled = _ugsItem != null && _ugsItem.Current != null;
 			bool hordeInstalled = _hordeItem != null && _hordeItem.Current != null;
-			bool hordeAvailable = _hordeItem != null && _hordeItem.Latest != null;
+			bool hordeAvailable = _hordeItem != null && _hordeItem.Latest != null && _hordeItem.IsInstallReady;
 
 			if (hordeInstalled && !ugsInstalled)
 			{

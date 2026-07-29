@@ -288,7 +288,7 @@
 
 								<!-- Badges and version -->
 								<StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 0 8 0">
-									<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" HorizontalAlignment="Right" Margin="0 0 0 2">
+									<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Right" Margin="0 0 0 2">
 										<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
 									</Button>
 									<TextBlock Text="{Binding VersionText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VersionTooltip}"/>
@@ -297,6 +297,9 @@
 								<!-- Run button -->
 								<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run">
 									<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
+								</Button>
+								<Button Grid.Column="3" IsVisible="{Binding ShowOpenFolder}" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}">
+									<ui:FASymbolIcon Symbol="OpenFolder" FontSize="16"/>
 								</Button>
 
 								<!-- Progress ring -->
@@ -308,8 +311,9 @@
 										<MenuFlyout>
 											<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 											<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
-											<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}"/>
-											<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}"/>
+											<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+											<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+											<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 											<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 											<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 										</MenuFlyout>
@@ -348,8 +352,9 @@
 								<MenuFlyout>
 									<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
-									<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}"/>
-									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}"/>
+									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+									<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 									<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 								</MenuFlyout>
@@ -370,9 +375,16 @@
 										<TextBlock Text="{Binding SourceLabel}" FontSize="9" FontWeight="SemiBold" IsVisible="{Binding ShowSource}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="2 -2 0 0" IsHitTestVisible="False" ToolTip.Tip="{Binding SourceTooltip}"/>
 										<DockPanel>
 											<!-- Status badge -->
-											<Button DockPanel.Dock="Bottom" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" HorizontalAlignment="Center" Margin="0 4 0 0">
+											<Button DockPanel.Dock="Bottom" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Center" Margin="0 4 0 0">
 												<TextBlock Text="{Binding StatusText}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
 											</Button>
+											<!-- Avatar -->
+											<Border Classes="Avatar" DockPanel.Dock="Top" Background="{Binding AvatarBackground}" HorizontalAlignment="Center" Margin="0 2 0 2">
+												<Panel ClipToBounds="True">
+													<Image Source="{Binding IconImage}" IsVisible="{Binding ShowIcon}" Stretch="UniformToFill"/>
+													<TextBlock Text="{Binding Initials}" IsVisible="{Binding ShowInitialsAvatar}" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White" FontWeight="Bold" FontSize="14"/>
+												</Panel>
+											</Border>
 											<!-- Name -->
 											<TextBlock Text="{Binding Name}" FontSize="12" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="104"/>
 										</DockPanel>
@@ -384,8 +396,9 @@
 												<MenuFlyout>
 													<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
-													<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}"/>
-													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}"/>
+													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
+													<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
 												</MenuFlyout>

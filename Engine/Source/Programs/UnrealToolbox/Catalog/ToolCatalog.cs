@@ -98,18 +98,18 @@ namespace UnrealToolbox
 		}
 
 		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder)
-			: this(marketplaces, logger, telemetry, telemetryEventBuilder, GetConfigFile())
+			: this(marketplaces, logger, telemetry, telemetryEventBuilder, GetConfigFile(), GetToolsDir())
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, FileReference configFile, DirectoryReference? toolsDir = null, Action? requestCleanup = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
 			_telemetry = telemetry;
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_configFile = configFile;
-			_toolsDir = toolsDir ?? GetToolsDir();
+			_toolsDir = toolsDir;
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
 			_cleanupEvent = new AsyncEvent();
@@ -396,6 +396,24 @@ namespace UnrealToolbox
 				_logger.LogWarning(ex, "Failed to launch tool {ToolId}: {Message}", item.Id, ex.Message);
 				RecordToolLaunch(item, current, success: false, GetElapsedMilliseconds(stopwatch), ToolboxTelemetryErrorKind.ProcessFailed);
 				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+			}
+		}
+
+		void OpenToolDirectory(Item item)
+		{
+			CurrentToolDeploymentInfo? current = item._mainThreadState.Current;
+			if (current == null)
+			{
+				return;
+			}
+
+			try
+			{
+				Process.Start(new ProcessStartInfo(current.Dir.FullName) { UseShellExecute = true });
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Failed to open tool directory for {ToolId}: {Message}", item.Id, ex.Message);
 			}
 		}
 

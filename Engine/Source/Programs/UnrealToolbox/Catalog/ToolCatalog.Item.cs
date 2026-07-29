@@ -33,6 +33,7 @@ namespace UnrealToolbox
 			string IToolCatalogItem.Name => _mainThreadState.Name;
 			string IToolCatalogItem.Description => _mainThreadState.Description;
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
+			bool IToolCatalogItem.IsInstallReady => _mainThreadState.LatestMarketplace?.IsCached == false;
 			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
@@ -165,6 +166,9 @@ namespace UnrealToolbox
 
 			public void Run()
 				=> _catalog.RunTool(this);
+
+			public void OpenDirectory()
+				=> _catalog.OpenToolDirectory(this);
 		}
 	}
 }

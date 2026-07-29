@@ -31,6 +31,11 @@ namespace UnrealToolbox
 		ToolDeploymentInfo? Latest { get; }
 
 		/// <summary>
+		/// Whether the latest deployment has been refreshed from its marketplace and can be installed
+		/// </summary>
+		bool IsInstallReady { get; }
+
+		/// <summary>
 		/// The current tool deployment
 		/// </summary>
 		CurrentToolDeploymentInfo? Current { get; }
@@ -95,6 +100,11 @@ namespace UnrealToolbox
 		/// Run this tool
 		/// </summary>
 		void Run();
+
+		/// <summary>
+		/// Open the directory containing the installed tool
+		/// </summary>
+		void OpenDirectory();
 	}
 
 	/// <summary>

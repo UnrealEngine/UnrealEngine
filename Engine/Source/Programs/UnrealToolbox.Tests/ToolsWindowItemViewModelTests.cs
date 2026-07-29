@@ -2,8 +2,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
+using EpicGames.Core;
+using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using Xunit;
 
@@ -28,6 +31,7 @@ namespace UnrealToolbox.Tests
 			public string Name { get; set; } = "TestTool";
 			public string Description { get; set; } = "Test description";
 			public ToolDeploymentInfo? Latest { get; set; }
+			public bool IsInstallReady { get; set; } = true;
 			public CurrentToolDeploymentInfo? Current { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; set; }
 			public ToolSourceInfo? Source { get; set; }
@@ -39,12 +43,14 @@ namespace UnrealToolbox.Tests
 
 			public int InstallCalls { get; private set; }
 			public int UninstallCalls { get; private set; }
+			public int OpenDirectoryCalls { get; private set; }
 
 			public event Action? OnItemChanged;
 			public void Cancel() { }
 			public void Install() => InstallCalls++;
 			public void Uninstall() => UninstallCalls++;
 			public void Run() { }
+			public void OpenDirectory() => OpenDirectoryCalls++;
 
 			/// <summary>Raises OnItemChanged. Tests should mutate state first, then call this.</summary>
 			public void RaiseChanged() => OnItemChanged?.Invoke();
@@ -64,6 +70,13 @@ namespace UnrealToolbox.Tests
 
 		static ToolsWindowItemViewModel CreateVm(FakeCatalogItem item)
 			=> new ToolsWindowItemViewModel(item, new FakeCatalog());
+
+		static CurrentToolDeploymentInfo MakeCurrent(ToolConfig config)
+			=> new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+				"1.0",
+				new DirectoryReference(Path.GetTempPath()),
+				config);
 
 		// ---------- Derived display properties (Theory tables) ----------
 
@@ -141,6 +154,51 @@ namespace UnrealToolbox.Tests
 			vm.Remove();
 
 			Assert.Equal(1, item.UninstallCalls);
+		}
+
+		[AvaloniaFact]
+		public void CachedMarketplaceMetadataBlocksInstallUntilLiveRefresh()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Latest = new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0"),
+				IsInstallReady = false,
+			};
+			ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.True(vm.ShowAdd);
+			Assert.False(vm.CanInstall);
+			Assert.False(vm.IsStatusBadgeClickable);
+			Assert.Equal("Connecting...", vm.StatusText);
+			vm.Add();
+			Assert.Equal(0, item.InstallCalls);
+
+			item.IsInstallReady = true;
+			item.RaiseChanged();
+
+			Assert.True(vm.CanInstall);
+			Assert.True(vm.IsStatusBadgeClickable);
+			Assert.Equal("Install", vm.StatusText);
+			vm.Add();
+			Assert.Equal(1, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public void InstalledToolWithoutRunCommandOffersOpenFolder()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = MakeCurrent(new ToolConfig()),
+			};
+			ToolsWindowItemViewModel vm = CreateVm(item);
+
+			Assert.False(vm.ShowRun);
+			Assert.True(vm.ShowOpenFolder);
+			Assert.Contains("No launch command", vm.OpenFolderTooltip, StringComparison.Ordinal);
+
+			vm.OpenFolder();
+
+			Assert.Equal(1, item.OpenDirectoryCalls);
 		}
 
 		// ---------- OnItemChanged re-derivation tests ----------

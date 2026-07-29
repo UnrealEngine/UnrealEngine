@@ -39,6 +39,7 @@ namespace UnrealToolbox.Tests
 		public async Task MigratedAvaloniaShellWindowsConstruct()
 		{
 			await using ServiceProvider services = new ServiceCollection()
+				.AddLogging()
 				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
 				.AddSingleton<IToolboxPluginHost, NullToolboxPluginHost>()
 				.AddSingleton<IToolCatalog, NullToolCatalog>()
