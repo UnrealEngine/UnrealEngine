@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ namespace UnrealToolbox
 	static class Program
 	{
 		const string MutexName = "UnrealToolbox-Mutex";
+		static readonly TimeSpan s_closeWaitTimeout = TimeSpan.FromSeconds(30);
 		public const string CloseEventName = "UnrealToolbox-Close";
 		public const string RefreshEventName = "UnrealToolbox-Refresh"; // Note: this event is set by InstallerCustomActions when agent is installed.
 		public const string SettingsEventName = "UnrealToolbox-Settings";
@@ -70,8 +72,19 @@ namespace UnrealToolbox
 			using EventWaitHandle? closeEvent = CreateNamedEvent(CloseEventName);
 			if (args.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
 			{
-				closeEvent?.Set();
-				return 0;
+				Process[] runningInstances = GetOtherProcessesWithSameName();
+				try
+				{
+					closeEvent?.Set();
+					return WaitForCurrentInstanceToExit(MutexName, s_closeWaitTimeout, runningInstances) ? 0 : 1;
+				}
+				finally
+				{
+					foreach (Process runningInstance in runningInstances)
+					{
+						runningInstance.Dispose();
+					}
+				}
 			}
 
 			using EventWaitHandle? refreshEvent = CreateNamedEvent(RefreshEventName);
@@ -105,7 +118,7 @@ namespace UnrealToolbox
 			}
 
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(MutexName);
-			if (!mutex.Wait(0))
+			if (!mutex.Wait(TimeSpan.Zero))
 			{
 				return 1;
 			}
@@ -166,6 +179,49 @@ namespace UnrealToolbox
 			}
 		}
 
+		static Process[] GetOtherProcessesWithSameName()
+		{
+			using Process currentProcess = Process.GetCurrentProcess();
+			List<Process> runningInstances = new List<Process>();
+			foreach (Process process in Process.GetProcessesByName(currentProcess.ProcessName))
+			{
+				if (process.Id == currentProcess.Id)
+				{
+					process.Dispose();
+				}
+				else
+				{
+					runningInstances.Add(process);
+				}
+			}
+			return runningInstances.ToArray();
+		}
+
+		internal static bool WaitForCurrentInstanceToExit(string mutexName, TimeSpan timeout, IReadOnlyList<Process>? runningInstances = null)
+		{
+			// Wait for the primary process to release its mutex and terminate before MSI checks installed files.
+			Stopwatch stopwatch = Stopwatch.StartNew();
+			using SingleInstanceMutex mutex = new SingleInstanceMutex(mutexName);
+			if (!mutex.Wait(timeout))
+			{
+				return false;
+			}
+
+			foreach (Process runningInstance in runningInstances ?? Array.Empty<Process>())
+			{
+				TimeSpan remainingTimeout = timeout - stopwatch.Elapsed;
+				if (remainingTimeout < TimeSpan.Zero)
+				{
+					remainingTimeout = TimeSpan.Zero;
+				}
+				if (!runningInstance.WaitForExit(remainingTimeout))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		[DllImport("user32.dll")]
 		static extern uint SetForegroundWindow(nint hWnd);
 
@@ -210,7 +266,7 @@ namespace UnrealToolbox
 			}
 		}
 
-		public bool Wait(int timeout)
+		public bool Wait(TimeSpan timeout)
 		{
 			if (!_locked)
 			{

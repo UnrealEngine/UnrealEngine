@@ -284,7 +284,8 @@ public sealed class OidcAuthState(
 			// Wait for the child task to finish being disposed
 			if (disposeTask != null)
 			{
-				await disposeTask;
+				// The scheduler for this worker is already disposed, so the continuation must run elsewhere.
+				await disposeTask.ConfigureAwait(false);
 			}
 		}
 	}
