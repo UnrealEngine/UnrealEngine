@@ -175,6 +175,13 @@ namespace verse::ControlRigReflection
 			"%s@experimental\n",
 			*Input.Indent);
 
+		const uLang::CUTF8String ObjectPathString = FULangConversionUtils::FStringToULangStr(Input.Asset.GetObjectPathString());
+		ClassStringBuilder.AppendFormat("%s@asset_proxy(\"%s\")\n", *Input.Indent, *ObjectPathString);
+		
+		// The generated class inherits from skeletal_animation, which is @available{:=4100}. Mirror
+		// that constraint so the generated class isn't visible to consumers below 4100.
+		ClassStringBuilder.AppendFormat("%s@available{MinUploadedAtFNVersion := 4100}\n", *Input.Indent);
+
 		// AssetName<public> := class<final><public>(skeletal_animation):
 		ClassStringBuilder.AppendFormat(
 			"%s%s := class<final><public>(skeletal_animation):\n",
