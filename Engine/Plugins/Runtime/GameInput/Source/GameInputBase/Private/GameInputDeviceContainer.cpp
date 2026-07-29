@@ -19,6 +19,7 @@
 #include "Processors/GameInputDeviceProcessor_ArcadeStick.h"
 
 #include "GameInputSynchronization.h"
+#include "GameInputTouch.h"
 
 FGameInputDeviceContainer::FGameInputDeviceContainer(
 	const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler,
@@ -123,12 +124,12 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 	//	Processors.Emplace(MakeShared<FGameInputMouseDeviceProcessor>(FSlateApplication::Get().GetPlatformCursor()));
 	//}
 
-#if UE_GAMEINPUT_SUPPORTS_TOUCH
-	if (DeviceKind & AllowedGameInputKinds & GameInputKindTouch)
+	// GameInputKindTouch is absent from newer ("v3") GameInput headers; use the version-agnostic value
+	// from the GameInputUtilities shim so this check compiles regardless of the active header version.
+	if (DeviceKind & AllowedGameInputKinds & static_cast<GameInputKind>(UE::GameInput::TouchReadingKindV0))
 	{
 		Processors.Emplace(MakeShared<FGameInputTouchDeviceProcessor>());
 	}
-#endif	// UE_GAMEINPUT_SUPPORTS_TOUCH
 
 	// Only allow for external controller devices have have specified configs if that is enabled
 	const UGameInputDeveloperSettings* Settings = GetDefault<UGameInputDeveloperSettings>();

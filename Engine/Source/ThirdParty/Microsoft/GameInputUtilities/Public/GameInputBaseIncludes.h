@@ -39,15 +39,14 @@ THIRD_PARTY_INCLUDES_START
 
 #endif
 
-// Depending on the Game Input API version it will support different types of input processing.
-// At the moment Game Input v1 does not support touch or raw input device processing, so we will
-// compile those device processors out. "v0", which is the GDK version, does support these methods
-// and will have them compiled in.
+// Depending on the Game Input API version it will support different types of input processing,
+// so device processors a version cannot support are compiled out. Touch is not version-gated:
+// it is read through the GDK "v0" interfaces via GameInputUtilities' GameInputTouch.h on every
+// header version.
 
 #if GAMEINPUT_API_VERSION <= 0
 
 	#define UE_GAMEINPUT_SUPPORTS_RAW 1
-	#define UE_GAMEINPUT_SUPPORTS_TOUCH 1
 	#define UE_GAMEINPUT_SUPPORTS_DEVICE_STATUS 1
 	#define UE_GAMEINPUT_SUPPORTS_TRIGGER_HAPTICS 0
 	#define UE_GAMEINPUT_SUPPORTS_SENSORS 0
@@ -55,7 +54,6 @@ THIRD_PARTY_INCLUDES_START
 #elif GAMEINPUT_API_VERSION == 1 
 
 	#define UE_GAMEINPUT_SUPPORTS_RAW 0
-	#define UE_GAMEINPUT_SUPPORTS_TOUCH 0
 	#define UE_GAMEINPUT_SUPPORTS_DEVICE_STATUS 0
 	#define UE_GAMEINPUT_SUPPORTS_TRIGGER_HAPTICS 0
 	#define UE_GAMEINPUT_SUPPORTS_SENSORS 0
@@ -63,7 +61,6 @@ THIRD_PARTY_INCLUDES_START
 #elif GAMEINPUT_API_VERSION == 2
 
 	#define UE_GAMEINPUT_SUPPORTS_RAW 0
-	#define UE_GAMEINPUT_SUPPORTS_TOUCH 0
 	#define UE_GAMEINPUT_SUPPORTS_DEVICE_STATUS 0
 	#define UE_GAMEINPUT_SUPPORTS_TRIGGER_HAPTICS 1
 	#define UE_GAMEINPUT_SUPPORTS_SENSORS 1
@@ -71,7 +68,6 @@ THIRD_PARTY_INCLUDES_START
 #else // version 3+
 
 	#define UE_GAMEINPUT_SUPPORTS_RAW 1
-	#define UE_GAMEINPUT_SUPPORTS_TOUCH 0
 	#define UE_GAMEINPUT_SUPPORTS_DEVICE_STATUS 0
 	#define UE_GAMEINPUT_SUPPORTS_TRIGGER_HAPTICS 1
 	#define UE_GAMEINPUT_SUPPORTS_SENSORS 1

@@ -4,6 +4,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "GameInputLogging.h"
+#include "GameInputTouch.h"
 #include "GameInputUtils.h"
 #include "HAL/ConsoleManager.h"
 
@@ -22,17 +23,14 @@ namespace GameInputDevicePreProcessorCVars
 		TEXT("Touch pressure value to be used in case the touch input device preprocessor receives a reading that is considered to be too small"));
 }; // namespace GameInputDevicePreProcessorCVars
 
-#if UE_GAMEINPUT_SUPPORTS_TOUCH
-
-
-
 bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& Params)
 {
-	// read the new touch events
-	int32 TouchCount = Params.Reading->GetTouchCount();
-	TArray<GameInputTouchState> InputTouchData;
-	InputTouchData.SetNum(TouchCount, EAllowShrinking::No);
-	Params.Reading->GetTouchState(TouchCount, InputTouchData.GetData());
+	// Read the new touch events. The touch reading methods live only on the GDK "v0" IGameInputReading,
+	// so go through the GameInputUtilities shim, which queries that interface via IUnknown. This keeps the
+	// touch processor compiling against GameInput headers (e.g. the NuGet "v3" header) that no longer
+	// declare touch, and degrades to an empty read when the touch interface isn't available on the machine.
+	TArray<UE::GameInput::FGameInputTouchPoint> InputTouchData;
+	const int32 TouchCount = UE::GameInput::ReadTouchPoints(Params.Reading, InputTouchData);
 
 	// no new touch events and we dont have any previous inputs
 	if (TouchCount == 0 && ActiveTouchPoints == 0)
@@ -47,9 +45,9 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 		return false;
 	}
 
-	auto FindOrAddTouch = [](TArray<FTouchData>& TouchStates, const GameInputTouchState& NewTouchData) -> int32
+	auto FindOrAddTouch = [](TArray<FTouchData>& TouchStates, const UE::GameInput::FGameInputTouchPoint& NewTouchData) -> int32
 	{
-		int32 Index = TouchStates.IndexOfByPredicate([&](const FTouchData& A) {return A.TouchId == NewTouchData.touchId; });
+		int32 Index = TouchStates.IndexOfByPredicate([&](const FTouchData& A) {return A.TouchId == NewTouchData.TouchId; });
 		if (Index == INDEX_NONE)
 		{
 			// check if we have a free slot
@@ -71,7 +69,7 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 	}
 
 	// process all previous frame events and check if there are in list of new events for this frame
-	for (const GameInputTouchState& InputTouch : InputTouchData)
+	for (const UE::GameInput::FGameInputTouchPoint& InputTouch : InputTouchData)
 	{
 		// search for the same touchId in the new events list
 		int32 Index = FindOrAddTouch(PreviousTouchData, InputTouch);
@@ -84,16 +82,16 @@ bool FGameInputTouchDeviceProcessor::ProcessInput(const FGameInputEventParams& P
 		FTouchData& TouchState = PreviousTouchData[Index];
 
 		// need to scale by resolution
-		FVector2D NewPosition = FVector2D(InputTouch.positionX * (float)MaxTouchX, InputTouch.positionY * (float)MaxTouchY).RoundToVector();
+		FVector2D NewPosition = FVector2D(InputTouch.PositionX * (float)MaxTouchX, InputTouch.PositionY * (float)MaxTouchY).RoundToVector();
 
 		// reading may fail to have a proper nonzero touch pressure, so we correct it
-		const bool bShouldCorrectTouchPressure = GameInputDevicePreProcessorCVars::bEnableTouchPressureCorrection && FMath::Abs(InputTouch.pressure) < GameInputDevicePreProcessorCVars::TouchPressureCorrectionValue;
-		const float NewTouchPressure = bShouldCorrectTouchPressure ? GameInputDevicePreProcessorCVars::TouchPressureCorrectionValue : InputTouch.pressure;
+		const bool bShouldCorrectTouchPressure = GameInputDevicePreProcessorCVars::bEnableTouchPressureCorrection && FMath::Abs(InputTouch.Pressure) < GameInputDevicePreProcessorCVars::TouchPressureCorrectionValue;
+		const float NewTouchPressure = bShouldCorrectTouchPressure ? GameInputDevicePreProcessorCVars::TouchPressureCorrectionValue : InputTouch.Pressure;
 
 		if (TouchState.TouchId == INDEX_NONE)
 		{
 			Params.MessageHandler->OnTouchStarted(nullptr, NewPosition, NewTouchPressure, Index, Params.PlatformUserId, Params.InputDeviceId);
-			TouchState.TouchId = InputTouch.touchId;
+			TouchState.TouchId = InputTouch.TouchId;
 			ActiveTouchPoints++;
 		}
 		else if (NewPosition != TouchState.Position)
@@ -143,8 +141,6 @@ void FGameInputTouchDeviceProcessor::ClearState(const FGameInputEventParams& Par
 
 GameInputKind FGameInputTouchDeviceProcessor::GetSupportedReadingKind() const
 {
-	return GameInputKindTouch;
+	return static_cast<GameInputKind>(UE::GameInput::TouchReadingKindV0);
 }
-
-#endif	// #if UE_GAMEINPUT_SUPPORTS_TOUCH
 

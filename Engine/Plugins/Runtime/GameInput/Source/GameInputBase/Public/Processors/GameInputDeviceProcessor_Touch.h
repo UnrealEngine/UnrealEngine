@@ -4,8 +4,6 @@
 
 #include "Processors/IGameInputDeviceProcessor.h"
 
-#if UE_GAMEINPUT_SUPPORTS_TOUCH
-
 /**
 * Processor for touch inputs
 */
@@ -40,5 +38,4 @@ protected:
 	int32 MaxTouchX = 1920;
 	int32 MaxTouchY = 1080;
 };
-#endif	// #if UE_GAMEINPUT_SUPPORTS_TOUCH
 

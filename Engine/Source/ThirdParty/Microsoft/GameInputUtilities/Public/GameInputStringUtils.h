@@ -4,11 +4,12 @@
 
 #include "Containers/UnrealString.h"
 #include "GameInputBaseIncludes.h"
+#include "GameInputTouch.h"
 
 // These helpers are intentionally header-only: each consumer compiles them against its own
 // platform's GameInput header (GDK "v0" on Xbox, NuGet "v3" on Windows), and GameInputUtilities
 // keeps no shim-including .cpp of its own, so its unity blob can safely contain TUs that include
-// the raw v0 header (GameInputSynchronization.cpp).
+// the raw v0 header (GameInputSynchronization.cpp, GameInputTouch.cpp).
 
 namespace UE::GameInput
 {
@@ -69,10 +70,10 @@ namespace UE::GameInput
 #if UE_GAMEINPUT_SUPPORTS_SENSORS
 		UE_GAMEINPUT_INPUT_KIND_STRING(GameInputKindSensors, TEXT("Sensors"));
 #endif
-#if UE_GAMEINPUT_SUPPORTS_TOUCH
-		UE_GAMEINPUT_INPUT_KIND_STRING(GameInputKindTouch, TEXT("Touch"));
-		UE_GAMEINPUT_INPUT_KIND_STRING(GameInputKindMotion, TEXT("Motion"));
-#endif
+		// Touch and motion exist only in the GDK "v0" header; the version-agnostic values let every
+		// header version still name them (readings taken through the "v0" interface report these bits).
+		UE_GAMEINPUT_INPUT_KIND_STRING(TouchReadingKindV0, TEXT("Touch"));
+		UE_GAMEINPUT_INPUT_KIND_STRING(MotionReadingKindV0, TEXT("Motion"));
 		UE_GAMEINPUT_INPUT_KIND_STRING(GameInputKindArcadeStick, TEXT("ArcadeStick"));
 		UE_GAMEINPUT_INPUT_KIND_STRING(GameInputKindFlightStick, TEXT("FlightStick"));
 		UE_GAMEINPUT_INPUT_KIND_STRING(GameInputKindGamepad, TEXT("Gamepad"));
