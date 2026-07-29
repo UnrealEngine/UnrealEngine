@@ -247,9 +247,14 @@ export class Gate {
 			this.lastConfiguredGate = configuredGate
 			const gateInfo = clampGate(configuredGate, this.temporaryGate)
 			if (!gateInfo) {
-				if (this.currentGateInfo) {
-					// we were waiting for a gate, so unpause and clear gate info
-					if (this.isGateOpen()) {
+				// Clear any lingering gate state. Cover both the catching-up case
+				// (currentGateInfo set) and the waiting-for-integration-window case,
+				// where currentGateInfo is null but a gate sits in queuedGates. Without
+				// the queue check the edge stays stuck on 'waiting for integration
+				// window' after the gate is removed, and it survives restarts because
+				// the queue is persisted.
+				if (this.currentGateInfo || this.queuedGates.length > 0) {
+					if (this.currentGateInfo && this.isGateOpen()) {
 						this.context.logger.info(`Gate ${this.currentGateInfo.cl} removed while catching up`)
 						this.reportCaughtUp()
 					}
@@ -1042,6 +1047,30 @@ export async function runTests(parentLogger: ContextualLogger) {
 
 	}
 
+	// Removing a gate while the edge is parked outside its integration window
+	// (queue populated, no current gate) must clear the queue so the edge resumes.
+	const removeGateWaitingForWindowTest = async () => {
+		testName = 'remove gate waiting for window'
+
+		const options: GateOptions = {
+			lastGoodCLPath: 2,
+			integrationWindow: []
+		}
+
+		// initial CL 1, gate 2, window empty (never open) -> gate queued, no current
+		const [, gate] = makeTestGate(1, options)
+		await gate.tick()
+		gate.preIntegrate(2)
+		await gate.tick()
+		assert(!gate.isGateOpen() && gate.getGateClosedMessage()!.includes('window'), 'gate closed waiting for window')
+
+		// remove the gate from config -> edge must go back to normal flow
+		options.lastGoodCLPath = undefined
+		options.integrationWindow = undefined
+		await gate.tick()
+		assert(gate.isGateOpen() && !gate.getGateClosedMessage(), 'gate cleared after removal')
+	}
+
 	const temporaryGateTest = async () => {
 		// no gate configured in the branchmap
 		const options: GateOptions = {}
@@ -1251,6 +1280,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	await temporaryGateTest()
 	await clampGateTest()
 	await temporaryGateClampTest()
+	await removeGateWaitingForWindowTest()
 
 	// try to test the case where I was missing a caught up message
 
