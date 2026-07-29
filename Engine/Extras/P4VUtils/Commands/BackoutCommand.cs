@@ -262,12 +262,25 @@ namespace P4VUtils.Commands
 			// P4V undo checks for files opened before executing 'undo'.
 			// Note: ShortOutput is intentionally omitted so the file Type and User are populated 
 			// We need those to detect exclusive locks held in other workspaces
-			List<OpenedRecord> OpenedRecords = await Perforce.OpenedAsync(OpenedOptions.AllWorkspaces, ExistingChangeRecord.Files.Select(x => x.DepotFile).ToArray(), CancellationToken.None).ToListAsync();
+			string[] DepotFiles = ExistingChangeRecord.Files.Select(x => x.DepotFile).ToArray();
 
-			// Files exclusively locked (+l filetype) outside the current workspace will block the backout
-			List<OpenedRecord> ExclusiveLocks = OpenedRecords
+			Task<List<OpenedRecord>> AllWorkspaceTask = Perforce.OpenedAsync(OpenedOptions.AllWorkspaces, DepotFiles, CancellationToken.None).ToListAsync().AsTask();
+			Task<List<OpenedRecord>> ExclusiveTask = Perforce.OpenedAsync(OpenedOptions.Exclusive, DepotFiles, CancellationToken.None).ToListAsync().AsTask();
+
+			await Task.WhenAll(AllWorkspaceTask, ExclusiveTask);
+
+			List<OpenedRecord> AllWorkspaceOpened = AllWorkspaceTask.Result;
+			List<OpenedRecord> ExclusiveOpened = ExclusiveTask.Result;
+
+			// From -a keep only the +l opens; every -x record is already exclusive so keep them all. Then
+			// drop anything held by the current workspace (that won't block our own undo) and de-duplicate
+			// files that both queries reported.
+			List<OpenedRecord> ExclusiveLocks = AllWorkspaceOpened
 				.Where(x => x.Type.Contains("+l", StringComparison.InvariantCultureIgnoreCase))
+				.Concat(ExclusiveOpened)
 				.Where(x => !String.Equals(x.Client, Info.ClientName, StringComparison.OrdinalIgnoreCase))
+				.GroupBy(x => (x.DepotFile, x.Client, x.User))
+				.Select(g => g.First())
 				.ToList();
 
 			if (ExclusiveLocks.Count > 0)
