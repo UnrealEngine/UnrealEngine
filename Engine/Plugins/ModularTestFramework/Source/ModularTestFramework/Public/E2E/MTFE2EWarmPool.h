@@ -166,6 +166,9 @@ namespace UE::MTF::E2E
 		void ProgressAllSlots();
 		MODULARTESTFRAMEWORK_API void ProgressClaimedSlot(FName RoleTag);
 
+		// An abandoned additional-client slot leaves the pumped baseline set mid-transition; its disconnect/reset must keep advancing between claims or it parks there and the next claim inherits the full transition wait.
+		void ProgressTransientSlots();
+
 		// Reaches only claimed slots matching TargetConfigurationGuid; the guid filter keeps a new suite's Configure off slots DetachBackend left claimed under another family.
 		MODULARTESTFRAMEWORK_API void Configure(const FGuid& TargetConfigurationGuid, const FString& ServerMapURL, const TMap<FName, TMap<FString, FString>>& RoleCVarOverrides);
 

@@ -311,6 +311,25 @@ namespace UE::MTF::E2E
 		}
 	}
 
+	void FMTFE2EWarmPool::ProgressTransientSlots()
+	{
+		const double Now = FPlatformTime::Seconds();
+
+		const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+		const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+		const double WorkerSilentSeconds = Settings->WorkerSilentSeconds * Scale;
+
+		for (int32 SlotIndex = Slots.Num() - 1; SlotIndex >= 0; --SlotIndex)
+		{
+			const EWarmPoolSlotState State = Slots[SlotIndex].State;
+
+			if (State == EWarmPoolSlotState::Resetting || State == EWarmPoolSlotState::Disconnecting)
+			{
+				ProgressSlotImpl(SlotIndex, Now, WorkerSilentSeconds);
+			}
+		}
+	}
+
 	void FMTFE2EWarmPool::ProgressSlotImpl(int32 SlotIndex, double Now, double WorkerSilentSeconds)
 	{
 		FWarmPoolSlot& Slot = Slots[SlotIndex];

@@ -663,7 +663,7 @@ void FMTFMultiProcessBackend::AdvanceInit()
 	}
 
 	// A claimed slot can still be mid-reset after the backend finalizes - the suite-level ready-wait drives this loop too, so keep pumping or a pending re-Configure is orphaned until the next init.
-	// Only Server + baseline clients are pumped; JIP slots (indices at or past RequestedClientCount) belong to the claim path, and finalized baseline roles sit Idle with Configure sent, out of reach of the destructive branches.
+	// Only Server + baseline clients are pumped in full; JIP slots belong to the claim path, except mid-transition states, which must keep draining or an abandoned slot parks until the next claim.
 	if (bUsingPool)
 	{
 		if (UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool())
@@ -673,6 +673,8 @@ void FMTFMultiProcessBackend::AdvanceInit()
 			{
 				Pool->ProgressClaimedSlot(UE::MTF::E2E::ClientRoleName(ClientIndex));
 			}
+
+			Pool->ProgressTransientSlots();
 		}
 	}
 
