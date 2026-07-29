@@ -68,7 +68,7 @@ struct FVariablePickerArgs
 	TArray<FAnimNextParamType> CompatibleTypes;
 
 	// Delegate called to determined context sensitivity
-	FOnIsContextSensitive* OnIsContextSensitive = nullptr;
+	FOnIsContextSensitive OnIsContextSensitive;
 
 	// Delegate called when context sensitivity changes
 	FOnContextSensitivityChanged OnContextSensitivityChanged;

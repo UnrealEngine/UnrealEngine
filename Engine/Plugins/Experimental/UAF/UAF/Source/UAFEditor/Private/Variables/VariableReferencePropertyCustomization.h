@@ -37,8 +37,6 @@ private:
 
 	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> FilterAssets;
 
-	FOnIsContextSensitive OnIsContextSensitiveDelegate;
-
 	bool bIsContextSensitive = true;
 
 	bool bMultipleValues = false;

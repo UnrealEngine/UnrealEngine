@@ -267,33 +267,14 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 			return nullptr;
 		}
 
-		if (UUAFRigVMAsset* VariableOwningRigVMAsset = Cast<UUAFRigVMAsset>(SourceObject))
+		if (UUAFSharedVariables* VariableOwningRigVMAsset = Cast<UUAFSharedVariables>(SourceObject))
 		{
 			// Satisfy host dependency
-			if (UUAFRigVMAssetEditorData* OwnerEditorData = ParentGraph->GetTypedOuter<UUAFRigVMAssetEditorData>())
+			UUAFRigVMAsset* UsingRigVMAsset = ParentGraph->GetTypedOuter<UUAFRigVMAsset>();
+			if (UsingRigVMAsset && UsingRigVMAsset != VariableOwningRigVMAsset)
 			{
-				if (UUAFRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
-				{
-					if (OwnerEditorData != VariableOwnerEditorData)
-					{
-						if (IUAFRigVMExportInterface* VariableExport = Cast<IUAFRigVMExportInterface>(VariableOwnerEditorData->FindEntry(InName)))
-						{
-							if (VariableExport->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
-							{
-								UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), VariableOwningRigVMAsset);							
-								VariableExport->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
-							}
-						}
-						
-						if (!OwnerEditorData->FindEntry(VariableOwningRigVMAsset->GetFName()))
-						{
-							UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ParentGraph->GetTypedOuter<UUAFRigVMAsset>());
-							
-							UUAFSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFSharedVariables>(VariableOwnerEditorData);
-							OwnerEditorData->AddSharedVariables(VariableOwningSharedVariables, true, false);
-						}
-					}
-				}
+				UE::UAF::UncookedOnly::FUtils::EnsureVariableIsPublic(UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset), InName);
+				UE::UAF::UncookedOnly::FUtils::EnsureSharedVariableDependency(UE::UAF::UncookedOnly::FUtils::GetEditorData(UsingRigVMAsset), VariableOwningRigVMAsset);
 			}
 		}
 

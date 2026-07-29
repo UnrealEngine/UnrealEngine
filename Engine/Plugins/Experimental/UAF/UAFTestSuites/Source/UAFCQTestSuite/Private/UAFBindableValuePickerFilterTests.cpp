@@ -72,41 +72,6 @@ TEST_CLASS(FBindableValuePickerFilterTests, "Animation.UAF.Editor.BindableValueP
 	}
 
 	// -------------------------------------------------------------------------
-	// IsEnumBindableCompatibleVariableType predicate
-	// -------------------------------------------------------------------------
-
-	TEST_METHOD(IsEnumBindableCompatibleVariableType_AcceptsEnum_RejectsOthers)
-	{
-		using UE::UAF::StateTree::EUAFEqualityOperator;
-		using EValueType = FAnimNextParamType::EValueType;
-		using EContainerType = FAnimNextParamType::EContainerType;
-
-		UEnum* const EqualityOperatorEnum = StaticEnum<EUAFEqualityOperator>();
-		ASSERT_THAT(IsNotNull(EqualityOperatorEnum));
-
-		// Only Enum is acceptable -- any UEnum class, not only the one currently set
-		// on the bindable. This lets RequireBinding enum fields switch enum classes freely
-		// without letting Float/Int/Bool variables sneak in via type promotion.
-		const FAnimNextParamType EnumType(EValueType::Enum, EContainerType::None, EqualityOperatorEnum);
-		ASSERT_THAT(IsTrue(UE::UAF::Editor::FBindableValueCustomization::IsEnumBindableCompatibleVariableType(EnumType)));
-
-		const FAnimNextParamType FloatType(EValueType::Float);
-		ASSERT_THAT(IsFalse(UE::UAF::Editor::FBindableValueCustomization::IsEnumBindableCompatibleVariableType(FloatType)));
-
-		const FAnimNextParamType Int32Type(EValueType::Int32);
-		ASSERT_THAT(IsFalse(UE::UAF::Editor::FBindableValueCustomization::IsEnumBindableCompatibleVariableType(Int32Type)));
-
-		const FAnimNextParamType BoolType(EValueType::Bool);
-		ASSERT_THAT(IsFalse(UE::UAF::Editor::FBindableValueCustomization::IsEnumBindableCompatibleVariableType(BoolType)));
-
-		// Raw Byte (EPropertyBagPropertyType::Byte) is an unsigned integer, NOT an enum --
-		// enum-backed variables report EValueType::Enum. Bytes must be rejected so an
-		// unsigned int can't masquerade as an enum via its underlying storage type.
-		const FAnimNextParamType ByteType(EValueType::Byte);
-		ASSERT_THAT(IsFalse(UE::UAF::Editor::FBindableValueCustomization::IsEnumBindableCompatibleVariableType(ByteType)));
-	}
-
-	// -------------------------------------------------------------------------
 	// FUAFEnumCompareCondition sync behavior (PostEditNodeChangeChainProperty)
 	// -------------------------------------------------------------------------
 

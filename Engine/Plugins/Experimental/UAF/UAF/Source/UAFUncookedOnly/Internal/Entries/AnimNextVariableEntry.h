@@ -37,6 +37,7 @@ namespace UE::UAF::Editor
 	struct FVariablesOutlinerEntryItem;
 	class FVariablesOutlinerMode;
 	class FUAFUserDefinedTypeChangeHelper;
+	class SBindableValueDropTarget;
 }
 
 namespace UE::UAF::Tests
@@ -94,6 +95,7 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 	friend class UE::UAF::UncookedOnly::FModule;
 	friend class UE::UAF::Tests::FVariableReferenceTest;
 	friend class UE::UAF::Editor::FUAFUserDefinedTypeChangeHelper;
+	friend class UE::UAF::Editor::SBindableValueDropTarget;
 	friend struct FAssetVariableTests;
 
 

@@ -83,6 +83,7 @@ protected:
 	virtual bool CanFindReferences() const { return false; }
 	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const { return false; }
 
+	void SetOutlinerSelection(const FSceneOutlinerItemSelection& Selection) const;
 	void ResetOutlinerSelection() const;
 
 	void SetEntryExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier AnimNextExportAccessSpecifier) const;

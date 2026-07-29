@@ -60,6 +60,24 @@ struct FUAFPropertyBinding
 	EUAFBindingSourceType SourceType = EUAFBindingSourceType::Variable;
 
 #if WITH_EDITOR
+	bool operator==(const FUAFPropertyBinding& Other) const
+	{
+		if  (SourceType == Other.SourceType)
+		{
+			switch (SourceType)
+			{
+			case EUAFBindingSourceType::Variable:
+				return SourceVariable == Other.SourceVariable;
+			case EUAFBindingSourceType::SubProperty:
+				return SourceVariable == Other.SourceVariable && SubPropertyPath == Other.SubPropertyPath;
+			case EUAFBindingSourceType::Function:
+				return SourceFunction == Other.SourceFunction;
+			}
+		}
+	
+		return false;
+	}
+
 	// Human-readable label for the source: the function's debug name, or the variable name with any sub-property path appended.
 	FString GetSourceLabel() const
 	{
@@ -75,6 +93,25 @@ struct FUAFPropertyBinding
 		}
 
 		return Label;
+	}
+
+	// The object owning this binding's source: the function's or variable/sub-property's asset, or null.
+	const UObject* GetSourceObject() const
+	{
+		switch (SourceType)
+		{
+		case EUAFBindingSourceType::Function:
+			{
+				return SourceFunction.GetObject().Get();
+			}
+		case EUAFBindingSourceType::Variable:
+		case EUAFBindingSourceType::SubProperty:
+			{
+				return SourceVariable.GetObject().Get();
+			}
+		}
+		
+		return nullptr;
 	}
 #endif
 };

@@ -44,9 +44,6 @@ private:
 	// Returns true unconditionally when CompatibleTypes is empty.
 	bool IsDirectlyCompatible(const FAnimNextParamType& TestType) const;
 
-	// Returns true if Struct has any directly-compatible leaf at any depth.
-	bool HasCompatibleLeaf(const UScriptStruct* Struct, TSet<const UScriptStruct*>& Visited) const;
-
 private:
 	friend class SVariablePickerRow;
 

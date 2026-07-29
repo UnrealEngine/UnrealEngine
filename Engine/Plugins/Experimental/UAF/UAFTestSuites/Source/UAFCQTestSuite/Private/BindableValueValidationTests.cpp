@@ -225,6 +225,69 @@ TEST_CLASS(FBindableValueValidationTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsTrue(Result == EValidation::FunctionNotCallableCrossAsset));
 			});
 	}
+	// --- Source-type out-param -----------------------------------------------
+	// OutSourceType must hand back the same type GetBindingValueType resolves, for every source kind - this is what lets
+	// the display path resolve the source value type once (via validation) instead of twice.
+
+	TEST_METHOD(ValidatePropertyBinding_VariableSource_OutSourceTypeMatchesBindingValueType)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A variable source hands back its value type via OutSourceType, matching GetBindingValueType"), [&]()
+			{
+				UUAFSystem* Asset = CreateEmptySystemAsset();
+				UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<float>(), TEXT("FloatVar"));
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::Variable;
+				Binding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("FloatVar"), Asset);
+
+				FAnimNextParamType SourceType;
+				const EValidation Result = FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<float>(), Asset, nullptr, &SourceType);
+
+				ASSERT_THAT(IsTrue(Result == EValidation::Valid));
+				ASSERT_THAT(IsTrue(SourceType == FAnimNextParamType::GetType<float>()));
+				ASSERT_THAT(IsTrue(SourceType == FValidation::GetBindingValueType(Binding)));
+			});
+	}
+
+	TEST_METHOD(ValidatePropertyBinding_SubPropertySource_OutSourceTypeMatchesBindingValueType)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A sub-property source hands back its leaf type via OutSourceType, matching GetBindingValueType"), [&]()
+			{
+				UUAFSystem* Asset = CreateEmptySystemAsset();
+				UAFTestsUtilities::AddVariable(Asset, FAnimNextParamType::GetType<FVector>(), TEXT("VectorVar"));
+
+				FUAFPropertyBinding Binding;
+				Binding.SourceType = EUAFBindingSourceType::SubProperty;
+				Binding.SourceVariable = FAnimNextVariableReference::FromName(TEXT("VectorVar"), Asset);
+				Binding.SubPropertyPath.FromString(TEXT("X"));
+
+				FAnimNextParamType SourceType;
+				const EValidation Result = FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<float>(), Asset, nullptr, &SourceType);
+
+				ASSERT_THAT(IsTrue(Result == EValidation::Valid));
+				ASSERT_THAT(IsTrue(SourceType.IsValid()));
+				ASSERT_THAT(IsTrue(SourceType == FValidation::GetBindingValueType(Binding)));
+			});
+	}
+
+	TEST_METHOD(ValidatePropertyBinding_FunctionSource_OutSourceTypeMatchesBindingValueType)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A function source hands back its return type via OutSourceType, matching GetBindingValueType"), [&]()
+			{
+				UUAFSystem* Asset = CreateAssetWithParameterlessFunction(TEXT("GetFloat"), TEXT("float"), TEXT("42.0"));
+				const FUAFPropertyBinding Binding = MakeFunctionBinding(TEXT("GetFloat"), Asset);
+
+				FAnimNextParamType SourceType;
+				const EValidation Result = FValidation::ValidatePropertyBinding(Binding, FAnimNextParamType::GetType<float>(), Asset, nullptr, &SourceType);
+
+				ASSERT_THAT(IsTrue(Result == EValidation::Valid));
+				ASSERT_THAT(IsTrue(SourceType == FAnimNextParamType::GetType<float>()));
+				ASSERT_THAT(IsTrue(SourceType == FValidation::GetBindingValueType(Binding)));
+			});
+	}
 };
 
 } // namespace UE::UAF::Tests::BindableValue::Validation

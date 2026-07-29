@@ -1098,42 +1098,63 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 
 	const UObject* ThisAsset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 
-	// Log warning with object hyperlink (currently UObject 'owning' the binding)
-	auto ReportingValidationResult = [&InContext](EBindingValidationResult InResult, const FUAFBindingSite& InSite, const FString& InBindingLabel)
-	{
-		if (InResult == EBindingValidationResult::Valid)
-		{
-			return;
-		}
-
-		// Full path to the offending bindable: owning object name + property chain
-		UObject* OwningObject = const_cast<UObject*>(InSite.GetOwningObject());
-		FString BindablePath = GetNameSafe(OwningObject);
-		if (!InSite.PropertyPath.IsEmpty())
-		{
-			BindablePath += TEXT(".") + InSite.PropertyPath;
-		}
-
-		InContext.Warning(OwningObject, LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2} @@"), FText::FromString(InBindingLabel), FText::FromString(BindablePath), BindingPropertyUtils::Validation::ResultToText(InResult));
-	};
-
 	// Variable / sub-property bindings, and bindable-hosted function sources.
-	ForEachBindingProperty<FUAFPropertyBinding>([&ReportingValidationResult, ThisAsset](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FUAFPropertyBinding>([&InContext, ThisAsset](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InSite)
 	{
 		const FAnimNextParamType TargetType = FBindableValueBase::GetBindableValueType(InSite.GetBindableType(), InSite.GetOwningBindable());
-		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidatePropertyBinding(InBinding, TargetType, ThisAsset);
-		ReportingValidationResult(ValidationResult, InSite, InBinding.GetSourceLabel());
+		FName ResolvedFunctionName;
+		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidatePropertyBinding(InBinding, TargetType, ThisAsset, &ResolvedFunctionName);
+		if (ValidationResult != EBindingValidationResult::Valid)
+		{
+			// Prefer the resolved name if available otherwise fall back to the binding's stored (bind-time) label
+			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InBinding.GetSourceLabel() : ResolvedFunctionName.ToString();
+			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2} @@"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+		}
 	});
 
 	// Backwards compat for standalone function calls (trait CallFunction, StateTree-task/condition)
-	ForEachBindingProperty<FAnimNextFunctionReference>([&ReportingValidationResult, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FAnimNextFunctionReference>([&InContext, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
 	{
 		if (InSite.GetOwningBindable() != nullptr || InReference.IsNone())
 		{
 			return;
 		}
-		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidateFunctionReference(InReference, ThisAsset);
-		ReportingValidationResult(ValidationResult, InSite, InReference.GetDebugName());
+
+		FName ResolvedFunctionName;
+		const EBindingValidationResult ValidationResult = BindingPropertyUtils::Validation::ValidateFunctionReference(InReference, ThisAsset, &ResolvedFunctionName);
+		if (ValidationResult != EBindingValidationResult::Valid)
+		{
+			// Prefer the resolved current name; fall back to the reference's stored bind-time debug name when unresolved.
+			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InReference.GetDebugName() : ResolvedFunctionName.ToString();
+			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2} @@"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+		}
+	});
+
+	// FBindableStruct with no valid StructClass/constant
+	ForEachBindingProperty<FBindableStruct>([&InContext](const FBindableStruct& InBindable, const FUAFBindingSite& InSite)
+	{
+		if (InBindable.GetStructClass() == nullptr && !InBindable.GetConstantValue().IsValid() && InBindable.GetBinding() == nullptr)
+		{
+			// Test for an array-parent-property, which could be holding the BindableStructType meta-tag instead
+			const FProperty* SiteProperty = InSite.GetProperty();
+			const FArrayProperty* OwningArray = SiteProperty ? SiteProperty->GetOwner<FArrayProperty>() : nullptr;
+			const FProperty* MetaProperty = OwningArray ? OwningArray : SiteProperty;
+			if (MetaProperty != nullptr && MetaProperty->HasMetaData(TEXT("BindableStructType")))
+			{
+				return;
+			}
+
+			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindableStructUnresolvedType", "Bindable struct '{0}' has no struct type — set its StructClass where the property is declared, or add meta=(BindableStructType=\"...\") @@"), FText::FromString(InSite.GetBindablePath()));
+		}
+	});
+
+	// FBindableEnum with no EnumClass (its int32 constant carries no type)
+	ForEachBindingProperty<FBindableEnum>([&InContext](const FBindableEnum& InBindable, const FUAFBindingSite& InSite)
+	{
+		if (InBindable.GetEnumClass() == nullptr && InBindable.GetBinding() == nullptr)
+		{
+			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindableEnumUnresolvedType", "Bindable enum '{0}' has no enum type — set its EnumClass where the property is declared @@"), FText::FromString(InSite.GetBindablePath()));
+		}
 	});
 }
 
@@ -2889,16 +2910,7 @@ UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(const UUA
 	}
 
 	// Check for duplicate entry
-	auto DuplicatePredicate = [InSharedVariables](const UUAFRigVMAssetEntry* InEntry)
-	{
-		if(const UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(InEntry))
-		{
-			return SharedVariablesEntry->GetAsset() == InSharedVariables;
-		}
-		return false;
-	};
-
-	if(Entries.ContainsByPredicate(DuplicatePredicate))
+	if(FUtils::HasSharedVariablesReference(this, InSharedVariables))
 	{
 		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Shared variables already referenced."));
 		return nullptr;

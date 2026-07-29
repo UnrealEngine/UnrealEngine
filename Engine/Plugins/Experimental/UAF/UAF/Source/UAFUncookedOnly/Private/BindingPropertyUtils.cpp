@@ -89,6 +89,17 @@ TOptional<EUAFBindingSourceType> FUAFBindingSite::GetBindingType() const
 	return {};
 }
 
+FString FUAFBindingSite::GetBindablePath() const
+{
+	FString Path = GetNameSafe(OwningObject);
+	if (!PropertyPath.IsEmpty())
+	{
+		Path += TEXT(".") + PropertyPath;
+	}
+	
+	return Path;
+}
+
 namespace
 {
 	// Bounds recursion into a bindable's binding (stored as a non-UPROPERTY TUniquePtr); guards cyclic data.
@@ -177,6 +188,7 @@ void BindingPropertyUtils::VisitStruct(const UStruct* InStructType, const void* 
 			// Full path from the owning object to this property
 			FUAFBindingSite Site = InSite;
 			Site.PropertyPath = Context.Path.ToString(TEXT("."));
+			Site.Property = Property;
 
 			if (StructProperty->Struct == FAnimNextFunctionReference::StaticStruct())
 			{
@@ -352,10 +364,15 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionRefer
 		*OutResolvedFunctionName = Header.Name;
 	}
 
+	if (!FUtils::DoesFunctionExistInLiveLibrary(InFunction))
+	{
+		return EBindingValidationResult::FunctionNotFound;
+	}
+
 	return ValidateFunctionAccessibility(InFunction, Header, InUsingAsset);
 }
 
-EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName)
+EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName, FAnimNextParamType* OutSourceType)
 {
 	const FRigVMGraphFunctionHeader Header = FUtils::ResolveFunctionHeader(InFunction);
 	if (!Header.IsValid())
@@ -363,9 +380,21 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBindi
 		return EBindingValidationResult::FunctionNotFound;
 	}
 
+	// Set last known function name from header, to handle deleted bindings which were renamed after original bind 
 	if (OutResolvedFunctionName != nullptr)
 	{
 		*OutResolvedFunctionName = Header.Name;
+	}
+
+	// ResolveFunctionHeader can match against a stale GraphFunctionStore in between compiles so confirm the function actually still exists
+	if (!FUtils::DoesFunctionExistInLiveLibrary(InFunction))
+	{
+		return EBindingValidationResult::FunctionNotFound;
+	}
+
+	if (OutSourceType != nullptr)
+	{
+		*OutSourceType = GetFunctionReturnType(Header);
 	}
 
 	// As a value source the function must be bindable-shaped (no caller inputs, single output) with a fitting return type.
@@ -377,7 +406,7 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidateFunctionBindi
 	return ValidateFunctionAccessibility(InFunction, Header, InUsingAsset);
 }
 
-EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName)
+EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName, FAnimNextParamType* OutSourceType)
 {
 	switch (InBinding.SourceType)
 	{
@@ -394,8 +423,13 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBindi
 		    {
 			    return EBindingValidationResult::VariableNotFound;
 		    }
-    
-		    // Catch type change after binding was set, data-loss coercion type does currently not output a warning 
+
+		    if (OutSourceType != nullptr)
+		    {
+			    *OutSourceType = VariableType;
+		    }
+
+		    // Catch type change after binding was set, data-loss coercion type does currently not output a warning
 		    if (InTargetType.IsValid() && !FParamUtils::GetCompatibility(InTargetType, VariableType).IsCompatibleWithDataLoss())
 		    {
 			    return EBindingValidationResult::VariableIncompatible;
@@ -429,24 +463,25 @@ EBindingValidationResult BindingPropertyUtils::Validation::ValidatePropertyBindi
 			    return EBindingValidationResult::SubPropertyNotFound;
 		    }
     
-		    // Leaf type must remain compatible with the property (Indirections is non-empty, guarded above).
-		    if (InTargetType.IsValid())
+		    // Leaf type is the source value type
+		    const FProperty* LeafProperty = Indirections.Last().GetProperty();
+		    const FAnimNextParamType LeafType = LeafProperty ? FAnimNextParamType::FromProperty(LeafProperty) : FAnimNextParamType();
+		    if (OutSourceType != nullptr)
 		    {
-			    if (const FProperty* LeafProperty = Indirections.Last().GetProperty())
-			    {
-				    const FAnimNextParamType LeafType = FAnimNextParamType::FromProperty(LeafProperty);
-				    if (LeafType.IsValid() && !FParamUtils::GetCompatibility(InTargetType, LeafType).IsCompatibleWithDataLoss())
-				    {
-					    return EBindingValidationResult::VariableIncompatible;
-				    }
-			    }
+			    *OutSourceType = LeafType;
+		    }
+
+		    // Ensure leaf type must remain compatible with the property
+		    if (InTargetType.IsValid() && LeafType.IsValid() && !FParamUtils::GetCompatibility(InTargetType, LeafType).IsCompatibleWithDataLoss())
+		    {
+			    return EBindingValidationResult::VariableIncompatible;
 		    }
     
 		    return EBindingValidationResult::Valid;
 	    }
 	case EUAFBindingSourceType::Function:
 	    {
-		    return ValidateFunctionBinding(InBinding.SourceFunction, InTargetType, InUsingAsset, OutResolvedFunctionName);
+		    return ValidateFunctionBinding(InBinding.SourceFunction, InTargetType, InUsingAsset, OutResolvedFunctionName, OutSourceType);
 	    }
 	}
 

@@ -599,13 +599,26 @@ struct FBindableStruct : public FBindableValueBase
 	void SetConstantValue(FInstancedStruct&& InValue) { ConstantValue = MoveTemp(InValue); }
 
 	UScriptStruct* GetStructClass() const { return StructClass; }
-	void           SetStructClass(UScriptStruct* InStructClass) { StructClass = InStructClass; }
+	// Sets the type filter; returns whether anything changed. Reinitializes ConstantValue for new non-compatible types
+	bool SetStructClass(UScriptStruct* InStructClass)
+	{
+		const bool bReinitConstant = InStructClass != nullptr && (!ConstantValue.IsValid() || !ConstantValue.GetScriptStruct()->IsChildOf(InStructClass));
+		const bool bChanged = GetStructClass() != InStructClass || bReinitConstant;
+
+		StructClass = InStructClass;
+		if (bReinitConstant)
+		{
+			ConstantValue.InitializeAs(InStructClass);
+		}
+
+		return bChanged;
+	}
 
 private:
 	/** Non-templated implementation; called by GetValue<T>. */
 	UAF_API void GetValueToMem(FUAFAssetInstance* Instance, const UScriptStruct* ExpectedStruct, void* OutMem) const;
 
-	/** Struct class for variable-picker filtering. Set by the declaring node's constructor. */
+	/** Struct class for variable-picker filtering and the constant's type. Set in the declaring node's constructor; SetStructClass resets ConstantValue on an incompatible type change. */
 	UPROPERTY(EditAnywhere, Category = "Value")
 	TObjectPtr<UScriptStruct> StructClass = nullptr;
 
@@ -660,7 +673,20 @@ struct FBindableObject : public FBindableValueBase
 	void     SetConstantValue(UObject* InValue) { ConstantValue = InValue; }
 
 	UClass* GetObjectClass() const { return ObjectClass; }
-	void    SetObjectClass(UClass* InClass) { ObjectClass = InClass; }
+
+	// Sets the class filter; returns whether anything changed. Drops a ConstantValue that's no longer compatible with the new class.
+	bool SetObjectClass(UClass* InClass)
+	{
+		const bool bClearConstant = InClass != nullptr && ConstantValue != nullptr && !ConstantValue->IsA(InClass);
+		const bool bChanged = GetObjectClass() != InClass || bClearConstant;
+		ObjectClass = InClass;
+		if (bClearConstant)
+		{
+			ConstantValue = nullptr;
+		}
+		
+		return bChanged;
+	}
 
 private:
 	/** Class filter for variable-picker. Set by the declaring node's constructor. */

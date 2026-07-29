@@ -93,6 +93,18 @@ struct FUtils
 		return CastChecked<EditorDataType>(GetEditorData(const_cast<NonConstAssetType*>(InAsset)));
 	}
 
+	// Forces the named variable's export public so it is reachable from another asset.
+	static UE_API void EnsureVariableIsPublic(UUAFRigVMAssetEditorData* InEditorData, FName InVariableName, bool bSetupUndoRedo = true);
+
+	// Adds a shared-asset dependency from the using asset to the source asset if one does not exist yet.
+	static UE_API void EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommands = false);
+
+	// Forces the referenced function's access to public so it is reachable from another asset.
+	static UE_API void EnsureFunctionIsPublic(const FAnimNextFunctionReference& InFunction);
+
+	// True if the referenced function still exists in its owning asset's live function library (matched by identity Guid)
+	static UE_API bool DoesFunctionExistInLiveLibrary(const FAnimNextFunctionReference& InFunction);
+
 	/**
 	 * Get an AnimNext parameter type from an FEdGraphPinType.
 	 * Note that the returned handle may not be valid, so should be checked using IsValid() before use.
@@ -262,6 +274,9 @@ struct FUtils
 	// Generates a deterministic GUID provided a UStruct FProperty entry
 	static UE_API FGuid GenerateScriptStructPropertyGUID(const FProperty* Property);
 
+	// Whether InEditorData already has a SharedVariables entry referencing InSharedVariables.
+	static UE_API bool HasSharedVariablesReference(const UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables);
+
 	// Returns whether or not it is valid to add InSharedVariables to InEditorData, and if not OutErrorMessage will contain the reasoning
 	static UE_API bool CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, FString* OutErrorMessage = nullptr);
 
@@ -289,7 +304,6 @@ struct FUtils
 	static UE_API void PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin);
 
 private:
-	static void EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 	static void SetNodeVariableReference(UUAFRigVMAssetEditorData* InEditorData, URigVMVariableNode* InNode, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 
 	static void GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables);
