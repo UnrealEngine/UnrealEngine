@@ -11,7 +11,7 @@ import { DescribeResult, OpenedFileRecord, PerforceContext } from '../common/per
 import { detectBackout } from './targets'
 import {
 	classifyBackoutSafety, generateBackoutDescription, isLockedBinary, isVersionFile,
-	partitionForConvertToEdit, resolveOriginalSubmit, toClientWarnings
+	partitionForConvertToEdit, resolveOriginalSubmit, toClientWarnings, verifyBackout
 } from './backout'
 import { backoutDisabledReason } from './backout-policy'
 
@@ -248,6 +248,69 @@ export async function runTests(parentLogger: ContextualLogger) {
 		const p4 = stubP4({ 50: 'manual\nMerge-CL: 40\n', 40: 'origin' })
 		const r = await resolveOriginalSubmit(p4, 50, logger)
 		assert(r.originalCl === 40 && !r.isOriginal, 'did not follow Merge-CL', [JSON.stringify(r)])
+	}
+
+	// ---------------- opened(): cross-server (-x) for edge checkouts ----------------
+
+	{
+		testName = 'opened: batch check uses -x in a multi-server environment'
+		// On a commit-edge server, `p4 opened -a` run against the commit misses
+		// files opened on edge servers; `-x` reports the exclusive opens across
+		// all servers. The batch (array) path must switch to -x when exclusive is
+		// requested and edges are present.
+		const captured: string[][] = []
+		const fakeThis: any = {
+			multiServerEnvironment: true,
+			execAndParse: async (_ws: any, args: string[]) => { captured.push(args); return [] }
+		}
+		await PerforceContext.prototype.opened.call(fakeThis, null, ['//depot/s/a.txt', '//depot/s/b.txt'], true)
+		assert(captured.length === 1 && captured[0][0] === 'opened', 'expected a single opened call', [JSON.stringify(captured)])
+		assert(captured[0].includes('-x') && !captured[0].includes('-a'),
+			'batch exclusive check in multi-server env should use -x, not -a', [JSON.stringify(captured[0])])
+	}
+
+	{
+		testName = 'opened: batch check stays on -a for a single-server environment'
+		const captured: string[][] = []
+		const fakeThis: any = {
+			multiServerEnvironment: false,
+			execAndParse: async (_ws: any, args: string[]) => { captured.push(args); return [] }
+		}
+		await PerforceContext.prototype.opened.call(fakeThis, null, ['//depot/s/a.txt'], true)
+		assert(captured[0].includes('-a') && !captured[0].includes('-x'),
+			'single-server batch check should use -a', [JSON.stringify(captured[0])])
+	}
+
+	// ---------------- verifyBackout: surfaces edge-server checkouts ----------------
+
+	{
+		testName = 'verifyBackout: reports a file exclusively opened on an edge server'
+		// Model a commit-edge server: the file is checked out on an edge server, so
+		// it is only visible to the cross-server (-x) opened check. A plain -a check
+		// (exclusive not requested) returns nothing, so verify would wrongly call it
+		// safe and execute would later hit the "can't open exclusive file" exception.
+		const openedByEdge = { depotFile: '//depot/s/a.txt', user: 'someone', client: 'someone_edge_ws' }
+		const p4: PerforceContext = {
+			describe: async () => makeDescribe({
+				entries: [{ depotFile: '//depot/s/a.txt', action: 'edit', rev: 2, type: 'text' }]
+			}),
+			getStreamName: async () => '//depot/s',
+			fstat: async () => [],
+			swarmURL: undefined,
+			multiServerEnvironment: true,
+			opened: async (_ws: any, arg: any, exclusive?: boolean) => {
+				if (Array.isArray(arg) && exclusive) {
+					return [openedByEdge]
+				}
+				return []
+			}
+		} as unknown as PerforceContext
+
+		const result = await verifyBackout(p4, 4242, logger)
+		assert(result.openedElsewhere.length === 1,
+			'edge-server checkout should be surfaced in openedElsewhere', [JSON.stringify(result.openedElsewhere)])
+		assert(result.warnings.some(w => w.kind === 'opened-elsewhere'),
+			'expected an opened-elsewhere warning', [JSON.stringify(result.warnings)])
 	}
 
 	if (fails === 0) {

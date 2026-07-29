@@ -1865,7 +1865,7 @@ export class PerforceContext {
 		}
 		else if (Array.isArray(arg)) {
 			// which workspace (if any) has each of these files open -- one call for the batch
-			args.push('-a', ...arg)
+			args.push(exclusive && this.multiServerEnvironment ? '-x' : '-a', ...arg)
 		}
 		else {
 			// see which workspace has a file checked out/added
