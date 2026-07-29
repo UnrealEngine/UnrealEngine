@@ -124,6 +124,10 @@ public:
 	// UObject interface
 	CONTROLRIGDEVELOPER_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	CONTROLRIGDEVELOPER_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+
+#if WITH_EDITORONLY_DATA
+	CONTROLRIGDEVELOPER_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
+#endif
 	
 	CONTROLRIGDEVELOPER_API static bool CopyBlueprintToAsset(UControlRigBlueprint* InBlueprint, UControlRigRuntimeAsset* InAsset);
 

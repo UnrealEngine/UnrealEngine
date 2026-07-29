@@ -1406,6 +1406,27 @@ void IRigVMEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext
 #endif
 }
 
+#if WITH_EDITORONLY_DATA
+void IRigVMEditorAssetInterface::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	// we append the object version to the hash so that we invalidate
+	// cooked assets based on this.
+	int32 ObjectVersion = (int32)FRigVMObjectVersion::LatestVersion;
+	Context.Update(&ObjectVersion, sizeof(ObjectVersion));
+
+	// we also append the cook version to the hash so that we invalidate
+	// cooked assets based on the enum independent from the object version.
+	int32 CookVersion = (int32)ERigVMCookVersion::LatestVersion;
+	Context.Update(&CookVersion, sizeof(CookVersion));
+	
+	// Also make sure to invalidate the cooked assets based on if we want to use the 
+	// localize registry at runtime. If so - we'll need to make sure that all assets are
+	// cooked like that.
+	bool bUseLocalizedRegistry = CVarRigVMEnableLocalizedRegistry.GetValueOnAnyThread();
+	Context.Update(&bUseLocalizedRegistry, sizeof(bUseLocalizedRegistry));
+}
+#endif
+
 void IRigVMEditorAssetInterface::PostLoad()
 {
 	const TArray<FString>& RequiredPlugins = GetRequiredPlugins(false);
@@ -1665,6 +1686,17 @@ void IRigVMEditorAssetInterface::HandlePackageDone(const FEndLoadPackageContext&
 void IRigVMEditorAssetInterface::HandlePackageDone()
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
+
+	// Guard against running twice. A dependent (e.g. a modular rig finalizing its modules before recompiling -
+	// see IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst) can drive this early/out-of-order,
+	// after which the engine's own OnEndLoadPackage dispatch must not re-run it. The RemoveAll above already
+	// deregisters this from the natural dispatch, but a dependent calls HandlePackageDone() directly, so this
+	// explicit guard is what makes those direct calls idempotent.
+	if (bHasHandledPackageDone)
+	{
+		return;
+	}
+	bHasHandledPackageDone = true;
 
 	if(URigVMBuildData* BuildData = URigVMBuildData::Get())
 	{
@@ -4810,6 +4842,12 @@ void URigVMEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
 	IRigVMEditorAssetInterface::PreSave(SaveContext);
+}
+
+void URigVMEditorAsset::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	IRigVMEditorAssetInterface::AppendToClassSchema(Context);
 }
 
 void URigVMEditorAsset::PostLoad()

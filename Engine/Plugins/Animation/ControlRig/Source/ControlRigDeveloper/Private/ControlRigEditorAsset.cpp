@@ -1076,6 +1076,21 @@ void IControlRigEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveCo
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+void IControlRigEditorAssetInterface::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	// we append the object version to the hash so that we invalidate
+	// cooked assets based on this.
+	int32 ObjectVersion = (int32)FControlRigObjectVersion::LatestVersion;
+	Context.Update(&ObjectVersion, sizeof(ObjectVersion));
+
+	// we also append the cook version to the hash so that we invalidate
+	// cooked assets based on the enum independent from the object version.
+	int32 CookVersion = (int32)EControlRigCookVersion::LatestVersion;
+	Context.Update(&CookVersion, sizeof(CookVersion));
+}
+#endif
+
 TArray<FModuleReferenceData> IControlRigEditorAssetInterface::FindReferencesToModule() const
 {
 	TArray<FModuleReferenceData> Result;
@@ -1538,6 +1553,15 @@ void IControlRigEditorAssetInterface::PostLoad()
 
 void IControlRigEditorAssetInterface::HandlePackageDone()
 {
+	// Idempotency guard. A modular rig dependent drives this directly on its modules ahead of the engine's
+	// own OnEndLoadPackage dispatch (FinalizeModuleDependenciesFirst); without this guard the later natural
+	// dispatch would re-run the modular finalize/recompile. See HasHandledPackageDone.
+	if (bHasHandledPackageDone)
+	{
+		return;
+	}
+	bHasHandledPackageDone = true;
+
 	if (ShapeLibrariesToLoadOnPackageLoaded.Num() > 0)
 	{
 		for(const FString& ShapeLibraryToLoadOnPackageLoaded : ShapeLibrariesToLoadOnPackageLoaded)
@@ -1570,6 +1594,14 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 			const_cast<FRigModuleReference*>(Element)->PatchModelsOnLoad();
 			return true;
 		});
+
+		// The modules are now loaded, but during load OnEndLoadPackage dispatches the whole package batch in
+		// registration order rather than dependency order, so a module's own HandlePackageDone (which recompiles
+		// it and reinstances its CDO/VM) may not have run yet. Recompiling the modular rig against a not-yet-
+		// finalized module builds module instances whose VM work memory references a CDO that is reinstanced
+		// afterwards - a dangling free later crashes (UE-381080 follow-up). Drive the modules' finalization first.
+		TSet<UObject*> VisitedModules;
+		FinalizeModuleDependenciesFirst(VisitedModules);
 
 		RecompileModularRig();
 	}
@@ -2013,28 +2045,103 @@ UModularRigController* IControlRigEditorAssetInterface::GetModularRigController(
 	return GetModularRigModel().GetController();
 }
 
+void IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst(TSet<UObject*>& InOutVisited)
+{
+	// Suppress the reactive per-module refresh for the duration of the finalize. Finalizing a module recompiles
+	// its VM, which broadcasts back to this modular rig and would re-enter OnModularDependencyChanged ->
+	// RefreshModuleConnectors -> hierarchy topology copy against modules that are not finalized yet (a dangling
+	// element key -> corrupt FName crash). We run that refresh exactly once at the end instead.
+	bIsFinalizingModuleDependencies = true;
+	bModuleDependencyChangeWasSuppressed = false;
+
+	// Depth-first: for each module this rig references, force the module's own HandlePackageDone (recompile)
+	// to run before we recompile the modular rig against it. See the header for why the natural load order
+	// can leave modules un-finalized at this point.
+	GetModularRigModel().ForEachModule([&InOutVisited](const FRigModuleReference* Element) -> bool
+	{
+		// Resolve the module's editor asset (its blueprint) via the established strong-reference path. The
+		// module package is already loaded by now (HandlePackageDone force-loads dependencies), so this does
+		// not trigger a new load - GetEditorAsset just returns the in-memory asset.
+		UObject* ModuleAssetObject = Element->ControlRigAssetReference.LoadStrongReference().GetEditorAsset();
+		if (ModuleAssetObject == nullptr || InOutVisited.Contains(ModuleAssetObject))
+		{
+			return true;
+		}
+		InOutVisited.Add(ModuleAssetObject);
+
+		FControlRigAssetInterfacePtr ModuleAsset = ModuleAssetObject;
+		if (!ModuleAsset)
+		{
+			return true;
+		}
+
+		// Recurse first so a module that is itself a modular rig finalizes its own modules before it does.
+		ModuleAsset->FinalizeModuleDependenciesFirst(InOutVisited);
+
+		// Only drive it if the engine's batch dispatch hasn't already finalized this module.
+		if (!ModuleAsset->HasHandledPackageDone())
+		{
+			ModuleAsset->HandlePackageDone();
+		}
+		return true;
+	});
+
+	bIsFinalizingModuleDependencies = false;
+
+	// Now that every module is finalized, run the single refresh we suppressed above (if any dependency change
+	// actually fired). nullptr means "a dependency changed, refresh everything" - see OnModularDependencyChanged.
+	if (bModuleDependencyChangeWasSuppressed)
+	{
+		bModuleDependencyChangeWasSuppressed = false;
+		OnModularDependencyChanged(nullptr);
+	}
+}
+
 void IControlRigEditorAssetInterface::RecompileModularRig()
 {
-	RefreshModuleConnectors();
-	OnModularRigPreCompiled().Broadcast(GetRigVMAssetInterface());
-	
-	FControlRigAssetStrongReference RigSource = GetControlRigAssetReference();
-	if (RigSource.IsModularRig())
+	// Coalesce re-entrant recompiles. The work below broadcasts OnModularRigCompiled / OnVMCompiled and runs
+	// RequestConstructionOnAllModules, all of which can route back to this rig's OnModularDependencyChanged and
+	// request another RecompileModularRig. Running that nested recompile now would ResetModules() and rebuild
+	// the module instances this call is still initializing, freeing their VM work memory mid-InitializeFromCDO
+	// (UE-381080 crash). If a recompile is already in flight, just remember that another was requested and let
+	// the in-flight one repeat at the end.
+	if (bIsRecompilingModularRig)
 	{
-		PropagateModuleHierarchyFromBPToInstances();
-		RequestConstructionOnAllModules();
+		bModularRigRecompilePending = true;
+		return;
 	}
-	
-	UpdateModularDependencyDelegates();
+
+	TGuardValue<bool> RecompileGuard(bIsRecompilingModularRig, true);
+
+	do
+	{
+		bModularRigRecompilePending = false;
+
+		RefreshModuleConnectors();
+		OnModularRigPreCompiled().Broadcast(GetRigVMAssetInterface());
+
+		FControlRigAssetStrongReference RigSource = GetControlRigAssetReference();
+		if (RigSource.IsModularRig())
+		{
+			PropagateModuleHierarchyFromBPToInstances();
+			RequestConstructionOnAllModules();
+		}
+
+		UpdateModularDependencyDelegates();
 
 #if WITH_EDITOR
-	if(GetObjectBeingDebugged() == nullptr)
-	{
-		GetRigVMAssetInterface()->SetObjectBeingDebugged(CreateControlRig());
-	}
+		if(GetObjectBeingDebugged() == nullptr)
+		{
+			GetRigVMAssetInterface()->SetObjectBeingDebugged(CreateControlRig());
+		}
 #endif
 
-	OnModularRigCompiled().Broadcast(GetRigVMAssetInterface());
+		OnModularRigCompiled().Broadcast(GetRigVMAssetInterface());
+
+		// If a re-entrant request arrived while we were compiling, run exactly one more pass to honor it -
+		// now serialized (not nested), so it can't tear down instances mid-initialization.
+	}
+	while (bModularRigRecompilePending);
 }
 
 #endif
@@ -2616,6 +2723,20 @@ void IControlRigEditorAssetInterface::OnModularDependencyVMCompiled(UObject* InM
 
 void IControlRigEditorAssetInterface::OnModularDependencyChanged(FRigVMEditorAssetInterfacePtr InModuleBlueprint)
 {
+	// InModuleBlueprint identifies which dependency changed but is not actually consumed here - this always
+	// does a full refresh of the modular rig. Passing nullptr is therefore valid and means "a dependency
+	// changed, refresh everything"; FinalizeModuleDependenciesFirst uses that to run a single deferred refresh.
+
+	// While we are finalizing this modular rig's modules (FinalizeModuleDependenciesFirst), each module's
+	// recompile broadcasts back here. Refreshing now would copy the hierarchy topology against modules that are
+	// not finalized yet (dangling element key -> corrupt FName crash). Suppress the reactive refresh and let
+	// FinalizeModuleDependenciesFirst run it once at the end, when all modules are finalized.
+	if (bIsFinalizingModuleDependencies)
+	{
+		bModuleDependencyChangeWasSuppressed = true;
+		return;
+	}
+
 	RefreshModuleVariables();
 	RefreshModuleConnectors();
 	RecompileModularRig();
@@ -3291,6 +3412,14 @@ void UControlRigEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
 	URigVMEditorAsset::PreSave(SaveContext);
 	IControlRigEditorAssetInterface::PreSave(SaveContext);
 }
+
+#if WITH_EDITORONLY_DATA
+void UControlRigEditorAsset::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	IControlRigEditorAssetInterface::AppendToClassSchema(Context);
+}
+#endif
 
 void UControlRigEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
 {
