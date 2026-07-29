@@ -37,6 +37,7 @@ class USkeletalMesh;
 class FStructOnScope;
 class UToolMenu;
 class FControlRigBaseEditor;
+class FControlRigPreviewMeshRefreshOverlayModel;
 
 struct FControlRigEditorModes
 {
@@ -432,6 +433,12 @@ protected:
 	/** Handle switching skeletal meshes */
 	void HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh);
 
+	/** Re-apply the preview mesh so the viewport and rig re-sync to its current skeleton. */
+	void RefreshPreviewMesh();
+
+	/** Visibility of the viewport notification that offers to re-sync the preview mesh. */
+	EVisibility GetPreviewMeshRefreshNotificationVisibility() const;
+
 	/** Push a newly compiled/opened control rig to the edit mode */
 	virtual void UpdateRigVMHostImpl();
 	virtual void UpdateRigVMHost_PreClearOldHostImpl(URigVMHost* InPreviousHost);
@@ -485,6 +492,9 @@ protected:
 
 	/** preview scene */
 	TSharedPtr<IPersonaPreviewScene> PreviewScene;
+
+	/** Drives the viewport "Refresh Preview Mesh" button when the preview mesh's skeleton changes. */
+	TSharedPtr<FControlRigPreviewMeshRefreshOverlayModel> PreviewMeshRefreshOverlayModel;
 
 	/** preview animation instance */
 	UAnimPreviewInstance* PreviewInstance;
