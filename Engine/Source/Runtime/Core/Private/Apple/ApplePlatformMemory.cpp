@@ -211,6 +211,9 @@ void FApplePlatformMemory::Init()
 	// this is incorrect as both of these numbers are system-level stats and could include
 	// memory taken up by other processes.
 	LLM(FLowLevelMemTracker::Get().SetProgramSize(0));
+#else
+	// Deferred from BaseAllocator(), which runs before GMalloc exists and so cannot allocate.
+	LLM(FLowLevelMemTracker::Get().SetProgramSize(FPlatformMemory::ProgramSize));
 #endif
 	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
@@ -326,9 +329,6 @@ FMalloc* FApplePlatformMemory::BaseAllocator()
 	}
 
 	const FPlatformMemoryStats MemStats = FApplePlatformMemory::GetStats();
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-	FLowLevelMemTracker::Get().SetProgramSize(MemStats.UsedPhysical);
-#endif
 	FPlatformMemory::ProgramSize = MemStats.UsedPhysical;
 
 	SelectAllocatorToUse(MemStats);
