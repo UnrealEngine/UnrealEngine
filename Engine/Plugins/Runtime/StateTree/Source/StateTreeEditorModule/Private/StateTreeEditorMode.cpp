@@ -427,7 +427,22 @@ void UStateTreeEditorMode::Compile()
 		return;
 	}
 
+	// Validate and dirty-mark the asset before compiling (either by editor host or normal compilation path).
 	UpdateAsset();
+
+	if (const UInteractiveToolManager* ToolManager = GetToolManager())
+	{
+		if (const UContextObjectStore* ContextObjectStore = ToolManager->GetContextObjectStore())
+		{
+			if (const UStateTreeEditorContext* Context = ContextObjectStore->FindContext<UStateTreeEditorContext>())
+			{
+				if (Context->EditorHostInterface->HandleCompile())
+				{
+					return;
+				}
+			}
+		}
+	}
 
 	if (TSharedPtr<IMessageLogListing> Listing = GetMessageLogListing())
 	{

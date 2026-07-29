@@ -14,10 +14,22 @@ namespace UE::UAF::UncookedOnly
 
 struct Compilation
 {
+	// One entry per asset that finished a compile job, carrying the wall-clock seconds that asset's compile took.
+	struct FCompileJobResult
+	{
+		UUAFRigVMAsset* Asset = nullptr;
+		double CompileSeconds = 0.0;
+	};
+
+	using FOnCompileJobBatchEvent = TTSMulticastDelegate<void(TConstArrayView<FCompileJobResult>)>;
+
 	// Request to synchronously compile the asset
 	UAFUNCOOKEDONLY_API static void RequestAssetCompilation(UUAFRigVMAsset* InAsset);
 	// Request to synchronously compile a set of assets
 	UAFUNCOOKEDONLY_API static void RequestAssetCompilation(TConstArrayView<UUAFRigVMAsset*> InAssets);
+
+	// Fires once per compile job with all assets that finished, after their per-asset notifications.
+	UAFUNCOOKEDONLY_API static FOnCompileJobBatchEvent& OnCompileJobBatchFinished();
 };
 
 // RAII helper for scoping compilation batches

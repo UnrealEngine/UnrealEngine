@@ -1433,6 +1433,7 @@ void UUAFRigVMAssetEditorData::RecompileVM()
 	bWarningsDuringCompilation = false;
 	bErrorsDuringCompilation = false;
 	bHasCompiledVariables = false;
+	LastCompileMessages.Reset();
 
 	RigGraphDisplaySettings.MinMicroSeconds = RigGraphDisplaySettings.LastMinMicroSeconds = DBL_MAX;
 	RigGraphDisplaySettings.MaxMicroSeconds = RigGraphDisplaySettings.LastMaxMicroSeconds = (double)INDEX_NONE;

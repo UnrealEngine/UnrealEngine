@@ -17,7 +17,7 @@
 #include "Common/AnimNextEdGraphNodeCustomization.h"
 #include "Module/AnimNextModule_EditorData.h"
 #include "AnimNextEdGraphNode.h"
-#include "Common/AnimNextCompilerResultsTabSummoner.h"
+#include "Common/UAFCompilerResultsTabSummoner.h"
 #include "Common/AnimNextFindTabSummoner.h"
 #include "Common/UAFBrowserTabSummoner.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -307,7 +307,7 @@ void FAnimNextEditorModule::StartupModule()
 
 	WorkspaceEditorModule.OnRegisterTabsForEditor().AddLambda([](FWorkflowAllowedTabSet& TabFactories, const TSharedRef<FTabManager>& InTabManager, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
 	{
-		TSharedRef<FAnimNextCompilerResultsTabSummoner> CompilerResultsTabSummoner = MakeShared<FAnimNextCompilerResultsTabSummoner>(InEditorPtr);
+		TSharedRef<FUAFCompilerResultsTabSummoner> CompilerResultsTabSummoner = MakeShared<FUAFCompilerResultsTabSummoner>(InEditorPtr);
 		TabFactories.RegisterFactory(CompilerResultsTabSummoner);
 		CompilerResultsTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
 
@@ -2002,10 +2002,18 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				{
 					if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
 					{
-						int32 NumEntries = FMessageLog("AnimNextCompilerResults").NumMessages(EMessageSeverity::Warning);
-						if(NumEntries > 0)
+						const TSharedPtr<IMessageLogListing> LogListing = UE::UAF::Editor::SUAFCompilerResultsWidget::GetLogListingForWorkspaceEditor(WeakWorkspaceEditor);
+						if (LogListing.IsValid())
 						{
-							WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(CompilerResultsTabName));
+							if(LogListing->NumMessages(EMessageSeverity::Warning) > 0)
+							{
+								// Only invoke tab if the Workspace editor is foregrounded to prevent jumping focus
+								TSharedPtr<SDockTab> OwnerTab = WorkspaceEditor->GetTabManager()->GetOwnerTab();
+								if (OwnerTab.IsValid() && OwnerTab->IsForeground())
+								{
+									WorkspaceEditor->GetTabManager()->TryInvokeTab(FTabId(CompilerResultsTabName));
+								}
+							}
 						}
 					}
 				});

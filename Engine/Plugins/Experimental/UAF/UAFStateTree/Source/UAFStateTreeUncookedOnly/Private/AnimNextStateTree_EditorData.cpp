@@ -13,6 +13,8 @@
 #include "BindableValue/UAFBindableTypes.h"
 #include "Compilation/AnimNextGetGraphCompileContext.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditingSubsystem.h"
@@ -54,13 +56,22 @@ void UAnimNextStateTree_EditorData::RecompileVM()
 	UAnimNextStateTree* AnimationStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
 	UE::UAF::UncookedOnly::FCompilationScope CompileScope(AnimationStateTree);
 
+	FCompilerResultsLog& CompileLog = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(AnimationStateTree);
+
+	// We can't safely recompile the StateTree while a PIE session is running, as live instances may be executing it.
+	// The RigVM asset itself was already recompiled by the base RecompileVM() call above; only skip the StateTree pass.
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		CompileLog.Note(*FString::Printf(TEXT("StateTree '%s' compilation was skipped because PIE was running"), *AnimationStateTree->GetName()));
+		return;
+	}
+
 	UStateTree* InnerStateTree = AnimationStateTree->StateTree;
 
 	// Recompile ST as we just updated our variables propertybag. It may have changed from an external shared variables update.
 	FStateTreeCompilerLog Log;
 	UStateTreeEditingSubsystem::CompileStateTree(InnerStateTree, Log);
 
-	FCompilerResultsLog& CompileLog = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(AnimationStateTree);
 	TArray<TSharedRef<FTokenizedMessage>> Messages = Log.ToTokenizedMessages();
 	for (const TSharedRef<FTokenizedMessage>& Message : Messages)
 	{

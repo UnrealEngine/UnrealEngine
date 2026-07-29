@@ -20,22 +20,10 @@ namespace UE::UAF::UncookedOnly
 void FModule::StartupModule()
 {
 	RegisterVariableBindingType("/Script/UAFUncookedOnly.AnimNextUniversalObjectLocatorBindingData", MakeShared<FUniversalObjectLocatorBindingType>());
-
-	// Register the compilation log (hidden from the main log set, it is displayed in the workspace editor)
-	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-	FMessageLogInitializationOptions LogInitOptions;
-	LogInitOptions.bShowInLogWindow = false;
-	LogInitOptions.MaxPageCount = 10;
-	MessageLogModule.RegisterLogListing("AnimNextCompilerResults", LOCTEXT("CompilerResults", "UAF Compiler Results"), LogInitOptions);
 }
 
 void FModule::ShutdownModule()
 {
-	if(FMessageLogModule* MessageLogModule = FModuleManager::GetModulePtr<FMessageLogModule>("MessageLog"))
-	{
-		MessageLogModule->UnregisterLogListing("AnimNextCompilerResults");
-	}
-
 	UnregisterVariableBindingType("/Script/UAFUncookedOnly.AnimNextUniversalObjectLocatorBindingData");
 }
 
