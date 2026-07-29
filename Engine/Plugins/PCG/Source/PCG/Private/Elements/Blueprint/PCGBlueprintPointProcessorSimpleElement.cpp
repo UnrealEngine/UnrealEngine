@@ -55,11 +55,13 @@ void UPCGBlueprintPointProcessorSimpleElement::Execute_Implementation(const FPCG
 			return RangePointLoopBody(InputRange, OutputRange);
 		};
 
-		TFunction<int32(int32, int32, int32)> PerPointProcessFunc = [this, InputPointData, OutputPointData](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
-		{
-			const FConstPCGPointValueRanges InputValueRanges(InputPointData);
-			FPCGPointValueRanges OutputValueRanges(OutputPointData, /*bAllocate=*/false);
+		// Create the value ranges once, outside of the process function: creating them on worker threads can lazily
+		// flatten a spatially-parented output, racing the flatten done on this thread when collapsing chunks (MoveDataRangeFunc).
+		const FConstPCGPointValueRanges InputValueRanges(InputPointData);
+		FPCGPointValueRanges OutputValueRanges(OutputPointData, /*bAllocate=*/false);
 
+		TFunction<int32(int32, int32, int32)> PerPointProcessFunc = [this, InputPointData, OutputPointData, &InputValueRanges, &OutputValueRanges](int32 StartReadIndex, int32 StartWriteIndex, int32 Count)
+		{
 			int32 NumWritten = 0;
 
 			for (int32 ReadIndex = StartReadIndex; ReadIndex < StartReadIndex + Count; ++ReadIndex)
