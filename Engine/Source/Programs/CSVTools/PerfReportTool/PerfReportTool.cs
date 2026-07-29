@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.282.0";
+		private static string VersionString = "4.283.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -247,6 +247,7 @@ namespace PerfReportTool
 			"  -dumpVariablesIncludeMetadata : dump metadata variables as well.\n" +
 			"  -dumpVariablesJsonPath <path> : path (usually a json filename) to write variables, keyed by csvid. Ignored unless dumpVariablesOutputFormats includes 'json'.\n" +
 			"  -dumpVariablesJsonNoIndent : don't indent json output files when using -dumpVariablesOutputFormats json.\n" +
+			"  -dumpVariablesFastMode : only dump variables then exit. Skips summary table and report processing.\n" +
 			"  -metadataProxy : when dumping variables can be used in place of a csv, proxy data can be specified in a\n" +
 			"                   csvMetadataProxies section in report XML\n" +
 			"  -overrideMetadata : when dumping variables, use to specify/override metadata\n" +
@@ -694,6 +695,8 @@ namespace PerfReportTool
 				variablesJsonOutPath: GetArg("dumpVariablesJsonPath", mandatory: variableDumpOuputs.HasFlag(XmlVariableDumpBuilder.OutputTypes.Json), raiseExceptionIfMissing: true),
 				indentJson: !GetBoolArg("dumpVariablesJsonNoIndent"));
 
+			bool dumpVariablesFastMode = GetBoolArg("dumpVariablesFastMode");
+
 			int csvCount = csvFilenames.Length;
 			for (int i = 0; i < csvCount; i++)
 			{
@@ -715,6 +718,15 @@ namespace PerfReportTool
 					}
 					else
 					{
+						if (variableDumpBuilder != null)
+						{
+							variableDumpBuilder.Add(reportXML, cachedCsvFile);
+							if (dumpVariablesFastMode)
+							{
+								continue;
+							}
+						}
+
 						SummaryTableRowData rowData = cachedCsvFile.cachedSummaryTableRowData;
 						if (rowData == null)
 						{
@@ -778,11 +790,6 @@ namespace PerfReportTool
 							summaryTableCacheStats.HitCount++;
 						}
 
-						if (variableDumpBuilder != null)
-						{
-							variableDumpBuilder.Add(reportXML, cachedCsvFile);
-						}
-
 						if (rowData != null)
 						{
 							// Filter row based on framecount if minFrameCount is specified
@@ -829,6 +836,14 @@ namespace PerfReportTool
 			if (variableDumpBuilder != null)
 			{
 				variableDumpBuilder.Dump();
+				perfLog.LogTiming("Dump Variables");
+
+				if (dumpVariablesFastMode)
+				{
+					// No need to flush telemetry as it is incompatible with this mode anyway.
+					perfLog.LogTotalTiming();
+					return;
+				}
 			}
 
 			if (cleanupTempCsv)
