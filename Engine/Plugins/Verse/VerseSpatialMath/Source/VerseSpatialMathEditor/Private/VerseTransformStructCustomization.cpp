@@ -2,14 +2,18 @@
 
 #include "VerseTransformStructCustomization.h"
 
+#include "Customizations/VerseLiteralClipboard.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
 #include "Misc/ConfigCacheIni.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "SpatialMath/Transform.h"
+#include "VerseClipboardLiteral.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/Input/NumericTypeInterface.h"
 #include "Widgets/Input/NumericUnitTypeInterface.inl"
@@ -60,6 +64,15 @@ FVerseTransformStructCustomization::FVerseTransformStructCustomization()
 , SliderScaleRatio(FVector::ZeroVector)
 {
 	GConfig->GetBool(TEXT("SelectionDetails"), TEXT("PreserveScaleRatio"), bPreserveScaleRatio, GEditorPerProjectIni);
+}
+
+void FVerseTransformStructCustomization::CustomizeHeader(TSharedRef<class IPropertyHandle> PropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	FMatrixStructCustomization<FTransform::FReal>::CustomizeHeader(PropertyHandle, HeaderRow, CustomizationUtils);
+
+	TWeakPtr<IPropertyHandle> PropertyHandleWeak = PropertyHandle;
+	HeaderRow.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseTransformStructCustomization::OnCopyTransform, PropertyHandleWeak)));
+	HeaderRow.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseTransformStructCustomization::OnPasteTransform, PropertyHandleWeak)));
 }
 
 void FVerseTransformStructCustomization::CustomizeChildren(TSharedRef<class IPropertyHandle> PropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
@@ -670,6 +683,204 @@ bool FVerseTransformStructCustomization::FlushValues(TWeakPtr<IPropertyHandle> P
 	}
 
 	return true;
+}
+
+void FVerseTransformStructCustomization::OnCopy(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr)
+{
+	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	TArray<void*> RawData;
+	PropertyHandle->AccessRawData(RawData);
+	if (RawData.IsEmpty() || RawData[0] == nullptr)
+	{
+		return;
+	}
+
+	FString CopyStr;
+	if (Type == FTransformField::Rotation)
+	{
+		CopyStr = VerseClipboard::MakeVerseRotationLiteral(*reinterpret_cast<const FVRotation*>(RawData[0]));
+	}
+	else
+	{
+		CopyStr = VerseClipboard::MakeVerseVector3Literal(*reinterpret_cast<const FVVector3*>(RawData[0]));
+	}
+	FPlatformApplicationMisc::ClipboardCopy(*CopyStr);
+}
+
+void FVerseTransformStructCustomization::OnPaste(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr)
+{
+	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	FString PastedText;
+	FPlatformApplicationMisc::ClipboardPaste(PastedText);
+
+	if (Type == FTransformField::Rotation)
+	{
+		double Left = 0.0, Up = 0.0, Forward = 0.0;
+		if (VerseLiteralClipboard::TryParseRotationDegrees(PastedText, Left, Up, Forward))
+		{
+			FScopedTransaction Transaction(LOCTEXT("PasteRotation", "Paste Rotation"));
+			CachedRotationPitch->Set(Left);
+			CachedRotationYaw->Set(Up);
+			CachedRotationRoll->Set(Forward);
+			FlushValues(PropertyHandlePtr);
+		}
+		else
+		{
+			FString EngineText = PastedText;
+			EngineText.ReplaceInline(TEXT("Pitch="), TEXT("P="));
+			EngineText.ReplaceInline(TEXT("Yaw="), TEXT("Y="));
+			EngineText.ReplaceInline(TEXT("Roll="), TEXT("R="));
+
+			FRotator EngineRotation;
+			if (EngineRotation.InitFromString(EngineText))
+			{
+				FScopedTransaction Transaction(LOCTEXT("PasteRotation", "Paste Rotation"));
+				const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> LUFEulerRads = EngineRotation.Quaternion().GetNormalized().ToLUFEuler();
+				const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> LUFEulerDegrees = VerseTransformStructCustomizationPrivate::RadiansToDegrees(LUFEulerRads);
+				CachedRotationPitch->Set(LUFEulerDegrees.Get<0>());
+				CachedRotationYaw->Set(LUFEulerDegrees.Get<1>());
+				CachedRotationRoll->Set(LUFEulerDegrees.Get<2>());
+				FlushValues(PropertyHandlePtr);
+			}
+		}
+	}
+	else
+	{
+		const TCHAR* Marker = (Type == FTransformField::Scale) ? TEXT("Scale") : TEXT("Translation");
+		const FString FieldText = VerseLiteralClipboard::ResolveTransformFieldText(PastedText, Marker);
+
+		FVVector3 VerseValue;
+		if (!VerseClipboard::TryParseVerseVector3(FieldText, VerseValue))
+		{
+			FVector Engine;
+			if (!Engine.InitFromString(FieldText))
+			{
+				return;
+			}
+			VerseValue = (Type == FTransformField::Scale) ? VerseSpatialMath::FromScalarFVector(Engine) : VerseSpatialMath::FromFVector(Engine);
+		}
+
+		if (Type == FTransformField::Scale)
+		{
+			FScopedTransaction Transaction(LOCTEXT("PasteScale", "Paste Scale"));
+			CachedScaleX->Set(VerseValue.Forward);
+			CachedScaleY->Set(VerseValue.Left);
+			CachedScaleZ->Set(VerseValue.Up);
+			FlushValues(PropertyHandlePtr);
+		}
+		else
+		{
+			FScopedTransaction Transaction(LOCTEXT("PasteLocation", "Paste Location"));
+			CachedTranslationX->Set(VerseValue.Forward);
+			CachedTranslationY->Set(VerseValue.Left);
+			CachedTranslationZ->Set(VerseValue.Up);
+			FlushValues(PropertyHandlePtr);
+		}
+	}
+}
+
+void FVerseTransformStructCustomization::OnCopyTransform(TWeakPtr<IPropertyHandle> PropertyHandlePtr)
+{
+	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	auto ReadRaw = [](const TSharedPtr<IPropertyHandle>& Handle) -> const void*
+	{
+		if (!Handle.IsValid())
+		{
+			return nullptr;
+		}
+		TArray<void*> RawData;
+		Handle->AccessRawData(RawData);
+		return (!RawData.IsEmpty()) ? RawData[0] : nullptr;
+	};
+
+	const void* TranslationRaw = ReadRaw(PropertyHandle->GetChildHandle(TranslationPropertyName));
+	const void* RotationRaw = ReadRaw(PropertyHandle->GetChildHandle(RotationPropertyName));
+	const void* ScaleRaw = ReadRaw(PropertyHandle->GetChildHandle(ScalePropertyName));
+	if (!TranslationRaw || !RotationRaw || !ScaleRaw)
+	{
+		return;
+	}
+
+	const FString CopyStr = FString::Printf(TEXT("transform{Translation:=%s, Rotation:=%s, Scale:=%s}"),
+		*VerseClipboard::MakeVerseVector3Literal(*reinterpret_cast<const FVVector3*>(TranslationRaw)),
+		*VerseClipboard::MakeVerseRotationLiteral(*reinterpret_cast<const FVRotation*>(RotationRaw)),
+		*VerseClipboard::MakeVerseVector3Literal(*reinterpret_cast<const FVVector3*>(ScaleRaw)));
+	FPlatformApplicationMisc::ClipboardCopy(*CopyStr);
+}
+
+void FVerseTransformStructCustomization::OnPasteTransform(TWeakPtr<IPropertyHandle> PropertyHandlePtr)
+{
+	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	FString PastedText;
+	FPlatformApplicationMisc::ClipboardPaste(PastedText);
+
+	FString Block;
+	FVVector3 Translation, Scale;
+	double RotLeft = 0.0, RotUp = 0.0, RotForward = 0.0;
+
+	const bool bHasTranslation = VerseLiteralClipboard::ExtractTransformField(PastedText, TEXT("Translation"), Block) && VerseClipboard::TryParseVerseVector3(Block, Translation);
+	const bool bHasRotation = VerseLiteralClipboard::TryParseRotationDegrees(PastedText, RotLeft, RotUp, RotForward);
+	const bool bHasScale = VerseLiteralClipboard::ExtractTransformField(PastedText, TEXT("Scale"), Block) && VerseClipboard::TryParseVerseVector3(Block, Scale);
+
+	if (!bHasTranslation && !bHasRotation && !bHasScale)
+	{
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("PasteTransform", "Paste Transform"));
+
+	if (bHasTranslation)
+	{
+		if (TSharedPtr<IPropertyHandle> Handle = PropertyHandle->GetChildHandle(TranslationPropertyName); Handle.IsValid())
+		{
+			CachedTranslationX->Set(Translation.Forward);
+			CachedTranslationY->Set(Translation.Left);
+			CachedTranslationZ->Set(Translation.Up);
+			FlushValues(Handle);
+		}
+	}
+
+	if (bHasRotation)
+	{
+		if (TSharedPtr<IPropertyHandle> Handle = PropertyHandle->GetChildHandle(RotationPropertyName); Handle.IsValid())
+		{
+			CachedRotationPitch->Set(RotLeft);
+			CachedRotationYaw->Set(RotUp);
+			CachedRotationRoll->Set(RotForward);
+			FlushValues(Handle);
+		}
+	}
+
+	if (bHasScale)
+	{
+		if (TSharedPtr<IPropertyHandle> Handle = PropertyHandle->GetChildHandle(ScalePropertyName); Handle.IsValid())
+		{
+			CachedScaleX->Set(Scale.Forward);
+			CachedScaleY->Set(Scale.Left);
+			CachedScaleZ->Set(Scale.Up);
+			FlushValues(Handle);
+		}
+	}
 }
 
 template<typename NumericType>

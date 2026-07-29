@@ -27,4 +27,9 @@ private:
 
 	/** FMathStructCustomization interface */
 	virtual void GetSortedChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, TArray<TSharedRef<IPropertyHandle>>& OutChildren) override;
+
+	virtual void MakeHeaderRow(TSharedRef<IPropertyHandle>& StructPropertyHandle, FDetailWidgetRow& Row) override;
+
+	void OnCopy(TWeakPtr<IPropertyHandle> PropertyHandlePtr);
+	void OnPaste(TWeakPtr<IPropertyHandle> PropertyHandlePtr);
 };

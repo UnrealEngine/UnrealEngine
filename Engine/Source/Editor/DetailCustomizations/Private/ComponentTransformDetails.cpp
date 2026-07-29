@@ -58,6 +58,7 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
+#include "Customizations/VerseLiteralClipboard.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/NumericUnitTypeInterface.inl"
@@ -335,10 +336,19 @@ void FComponentTransformDetails::CopyToText(FString& CopyStr, ETransformField::T
 	switch (InTransformField)
 	{
 	case ETransformField::Location:
-		CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), GetLocationX().GetValue(), GetLocationY().GetValue(), GetLocationZ().GetValue());
+		CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), CachedLocation.X.GetValue(), CachedLocation.Y.GetValue(), CachedLocation.Z.GetValue());
 		break;
 	case ETransformField::Rotation:
-		CopyStr = FString::Printf(TEXT("(Pitch=%f,Yaw=%f,Roll=%f)"), CachedRotation.Y.GetValue(), CachedRotation.Z.GetValue(), CachedRotation.X.GetValue());
+		if (bIsAxisDisplayLeftUpForward)
+		{
+			const FVector DisplayEuler = CachedLUFDisplayEuler.IsSet() ? CachedLUFDisplayEuler.GetValue() : FVector(CachedRotation.Y.GetValue(), CachedRotation.Z.GetValue(), CachedRotation.X.GetValue());
+			const FRotator EngineRotation = ConvertToUnrealSpace_EulerDeg(DisplayEuler);
+			CopyStr = FString::Printf(TEXT("(Pitch=%f,Yaw=%f,Roll=%f)"), EngineRotation.Pitch, EngineRotation.Yaw, EngineRotation.Roll);
+		}
+		else
+		{
+			CopyStr = FString::Printf(TEXT("(Pitch=%f,Yaw=%f,Roll=%f)"), CachedRotation.Y.GetValue(), CachedRotation.Z.GetValue(), CachedRotation.X.GetValue());
+		}
 		break;
 	case ETransformField::Scale:
 		CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), CachedScale.X.GetValue(), CachedScale.Y.GetValue(), CachedScale.Z.GetValue());
@@ -396,7 +406,26 @@ void FComponentTransformDetails::PasteFromText(
 			if (Location.InitFromString(Text))
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteLocation", "Paste Location"));
+				if (bIsAxisDisplayLeftUpForward)
+				{
+					Location.Y = -Location.Y;
+				}
 				OnSetTransform(ETransformField::Location, EAxisList::All, Location, false, true);
+			}
+			else
+			{
+				double Left = 0.0, Up = 0.0, Forward = 0.0;
+				const FString FieldText = VerseLiteralClipboard::ResolveTransformFieldText(Text, TEXT("Translation"));
+				if (VerseLiteralClipboard::TryParseVector3(FieldText, Left, Up, Forward))
+				{
+					Location = VerseLiteralClipboard::MakeEngineVectorFromLUF<double>(Left, Up, Forward, /*bFlipY=*/true);
+					FScopedTransaction Transaction(LOCTEXT("PasteLocation", "Paste Location"));
+					if (bIsAxisDisplayLeftUpForward)
+					{
+						Location.Y = -Location.Y;
+					}
+					OnSetTransform(ETransformField::Location, EAxisList::All, Location, false, true);
+				}
 			}
 		}
 		break;
@@ -409,7 +438,27 @@ void FComponentTransformDetails::PasteFromText(
 			if (Rotation.InitFromString(Text))
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteRotation", "Paste Rotation"));
-				OnSetTransform(ETransformField::Rotation, EAxisList::All, Rotation.Euler(), false, true);
+				const FVector DisplayEuler = ConvertFromUnrealSpace_EulerDeg(Rotation);
+				const FVector ValueToSet = bIsAxisDisplayLeftUpForward ? FVector(DisplayEuler.Z, DisplayEuler.X, DisplayEuler.Y) : DisplayEuler;
+				OnSetTransform(ETransformField::Rotation, EAxisList::All, ValueToSet, false, true);
+			}
+			else
+			{
+				double Left = 0.0, Up = 0.0, Forward = 0.0;
+				if (VerseLiteralClipboard::TryParseRotationDegrees(Text, Left, Up, Forward))
+				{
+					FScopedTransaction Transaction(LOCTEXT("PasteRotation", "Paste Rotation"));
+					if (bIsAxisDisplayLeftUpForward)
+					{
+						const FRotator VerseRotation(Left, Up, Forward);
+						OnSetTransform(ETransformField::Rotation, EAxisList::All, VerseRotation.Euler(), false, true);
+					}
+					else
+					{
+						const FRotator EngineRotation = VerseLiteralClipboard::MakeEngineRotatorFromLUFDegrees<FRotator::FReal>(Left, Up, Forward);
+						OnSetTransform(ETransformField::Rotation, EAxisList::All, EngineRotation.Euler(), false, true);
+					}
+				}
 			}
 		}
 		break;
@@ -420,6 +469,17 @@ void FComponentTransformDetails::PasteFromText(
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteScale", "Paste Scale"));
 				OnSetTransform(ETransformField::Scale, EAxisList::All, Scale, false, true);
+			}
+			else
+			{
+				double Left = 0.0, Up = 0.0, Forward = 0.0;
+				const FString FieldText = VerseLiteralClipboard::ResolveTransformFieldText(Text, TEXT("Scale"));
+				if (VerseLiteralClipboard::TryParseVector3(FieldText, Left, Up, Forward))
+				{
+					Scale = VerseLiteralClipboard::MakeEngineVectorFromLUF<double>(Left, Up, Forward, /*bFlipY=*/false);
+					FScopedTransaction Transaction(LOCTEXT("PasteScale", "Paste Scale"));
+					OnSetTransform(ETransformField::Scale, EAxisList::All, Scale, false, true);
+				}
 			}
 		}
 		break;

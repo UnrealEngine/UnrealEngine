@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "Customizations/MathStructProxyCustomizations.h"
+#include "Math/Quat.h"
+#include "Misc/Optional.h"
 
 class FVerseRotationStructProxyCustomization
 	: public FMathStructProxyCustomization
@@ -43,7 +46,14 @@ private:
 	
 	void OnEndSliderMovement( NumericType NewValue, TWeakPtr<IPropertyHandle> WeakHandlePtr, TSharedRef< TProxyProperty<ProxyType, NumericType> > ProxyValue );
 
-	
+	void OnCopy( TWeakPtr<IPropertyHandle> WeakHandlePtr );
+	void OnPaste( TWeakPtr<IPropertyHandle> WeakHandlePtr );
+
+	void PasteText( const FString& InText, TWeakPtr<IPropertyHandle> WeakHandlePtr );
+
+	void FlushEulerDegrees( NumericType Left, NumericType Up, NumericType Forward, TWeakPtr<IPropertyHandle> WeakHandlePtr );
+	void FlushQuaternion( const FQuat& Quaternion, TWeakPtr<IPropertyHandle> WeakHandlePtr );
+
 	/** Cached rotation values */
 	mutable TSharedRef< TProxyValue<ProxyType> > CachedRotation;
 	mutable TSharedRef< TProxyProperty<ProxyType, NumericType> > CachedRotationLeft;

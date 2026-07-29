@@ -32,6 +32,7 @@
 #include "UObject/Object.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/UnrealType.h"
+#include "Customizations/VerseLiteralClipboard.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -324,7 +325,8 @@ void FMatrixStructCustomization<T>::OnCopy(FTransformField::Type Type, TWeakPtr<
 		case FTransformField::Location:
 		{
 			UE::Math::TVector<T> Location = CachedTranslation->Get();
-			CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), Location.X, Location.Y, Location.Z);
+			const T LocationY = bUseLeftUpForwardAxisDisplayCoordinateSystem ? -Location.Y : Location.Y;
+			CopyStr = FString::Printf(TEXT("(X=%f,Y=%f,Z=%f)"), Location.X, LocationY, Location.Z);
 			break;
 		}
 
@@ -393,9 +395,23 @@ void FMatrixStructCustomization<T>::PasteFromText(
 			{
 				FScopedTransaction Transaction(LOCTEXT("PasteLocation", "Paste Location"));
 				CachedTranslationX->Set(Location.X);
-				CachedTranslationY->Set(Location.Y);
+				CachedTranslationY->Set(bUseLeftUpForwardAxisDisplayCoordinateSystem ? -Location.Y : Location.Y);
 				CachedTranslationZ->Set(Location.Z);
 				FlushValues(PropertyHandle);
+			}
+			else
+			{
+				double Left = 0.0, Up = 0.0, Forward = 0.0;
+				const FString FieldText = VerseLiteralClipboard::ResolveTransformFieldText(PastedText, TEXT("Translation"));
+				if (VerseLiteralClipboard::TryParseVector3(FieldText, Left, Up, Forward))
+				{
+					Location = VerseLiteralClipboard::MakeEngineVectorFromLUF<T>(Left, Up, Forward, /*bFlipY=*/true);
+					FScopedTransaction Transaction(LOCTEXT("PasteLocation", "Paste Location"));
+					CachedTranslationX->Set(Location.X);
+					CachedTranslationY->Set(bUseLeftUpForwardAxisDisplayCoordinateSystem ? -Location.Y : Location.Y);
+					CachedTranslationZ->Set(Location.Z);
+					FlushValues(PropertyHandle);
+				}
 			}
 			break;
 		}
@@ -414,6 +430,19 @@ void FMatrixStructCustomization<T>::PasteFromText(
 				CachedRotationRoll->Set(Rotation.Roll);
 				FlushValues(PropertyHandle);
 			}
+			else
+			{
+				double Left = 0.0, Up = 0.0, Forward = 0.0;
+				if (VerseLiteralClipboard::TryParseRotationDegrees(PastedText, Left, Up, Forward))
+				{
+					Rotation = VerseLiteralClipboard::MakeEngineRotatorFromLUFDegrees<T>(Left, Up, Forward);
+					FScopedTransaction Transaction(LOCTEXT("PasteRotation", "Paste Rotation"));
+					CachedRotationPitch->Set(Rotation.Pitch);
+					CachedRotationYaw->Set(Rotation.Yaw);
+					CachedRotationRoll->Set(Rotation.Roll);
+					FlushValues(PropertyHandle);
+				}
+			}
 			break;
 		}
 
@@ -427,6 +456,20 @@ void FMatrixStructCustomization<T>::PasteFromText(
 				CachedScaleY->Set(Scale.Y);
 				CachedScaleZ->Set(Scale.Z);
 				FlushValues(PropertyHandle);
+			}
+			else
+			{
+				double Left = 0.0, Up = 0.0, Forward = 0.0;
+				const FString FieldText = VerseLiteralClipboard::ResolveTransformFieldText(PastedText, TEXT("Scale"));
+				if (VerseLiteralClipboard::TryParseVector3(FieldText, Left, Up, Forward))
+				{
+					Scale = VerseLiteralClipboard::MakeEngineVectorFromLUF<T>(Left, Up, Forward, /*bFlipY=*/false);
+					FScopedTransaction Transaction(LOCTEXT("PasteScale", "Paste Scale"));
+					CachedScaleX->Set(Scale.X);
+					CachedScaleY->Set(Scale.Y);
+					CachedScaleZ->Set(Scale.Z);
+					FlushValues(PropertyHandle);
+				}
 			}
 			break;
 		}

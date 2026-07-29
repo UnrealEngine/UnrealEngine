@@ -1,8 +1,14 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SpatialVectorCustomization.h"
 #include "Algo/ForEach.h"
 #include "Containers/StaticArray.h"
+#include "Customizations/VerseLiteralClipboard.h"
+#include "DetailWidgetRow.h"
+#include "Framework/Commands/UIAction.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "PropertyHandle.h"
+#include "UObject/PropertyPortFlags.h"
 #include "Editor.h"
 #include "IPropertyTypeCustomization.h"
 #include "Editor/EditorEngine.h"
@@ -351,4 +357,49 @@ void FSpatialVectorCustomization::MakeHeaderRow(TSharedRef<class IPropertyHandle
 {
 	// Skip the FMathStructProxyCustomization, it is overloaded and empty
 	FMathStructCustomization::MakeHeaderRow(InStructPropertyHandle, Row);
+
+	Row.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FSpatialVectorCustomization::OnCopy)));
+	Row.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FSpatialVectorCustomization::OnPaste)));
+}
+
+void FSpatialVectorCustomization::OnCopy()
+{
+	TSharedPtr<IPropertyHandle> Handle = StructurePropertyHandle.Pin();
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+
+	FString Value;
+	if (Handle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*Value);
+	}
+}
+
+void FSpatialVectorCustomization::OnPaste()
+{
+	TSharedPtr<IPropertyHandle> Handle = StructurePropertyHandle.Pin();
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+
+	FString Pasted;
+	FPlatformApplicationMisc::ClipboardPaste(Pasted);
+	if (Pasted.IsEmpty())
+	{
+		return;
+	}
+
+	double Left = 0.0, Up = 0.0, Forward = 0.0;
+	if (VerseLiteralClipboard::TryParseVector3(Pasted, Left, Up, Forward))
+	{
+		const FVector Value = VerseLiteralClipboard::MakeEngineVectorFromLUF<FVector::FReal>(Left, Up, Forward, /*bFlipY=*/true);
+		Handle->SetValueFromFormattedString(FString::Printf(TEXT("(X=%s,Y=%s,Z=%s)"), *LexToString(Value.X), *LexToString(Value.Y), *LexToString(Value.Z)));
+	}
+	else
+	{
+		Handle->SetValueFromFormattedString(Pasted);
+	}
 }

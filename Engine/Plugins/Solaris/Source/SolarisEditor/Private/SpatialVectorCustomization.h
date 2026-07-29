@@ -33,7 +33,11 @@ public:
 private:
 
 	virtual void MakeHeaderRow(TSharedRef<class IPropertyHandle>& InStructPropertyHandle, FDetailWidgetRow& Row) override;
-	
+
+	void OnCopy();
+
+	void OnPaste();
+
 	/** IPropertyTypeCustomization interface */
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 

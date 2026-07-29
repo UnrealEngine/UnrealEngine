@@ -2,12 +2,18 @@
 
 #include "RotatorStructCustomization.h"
 
+#include "Containers/UnrealString.h"
+#include "Customizations/VerseLiteralClipboard.h"
+#include "DetailWidgetRow.h"
+#include "Framework/Commands/UIAction.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "PropertyHandle.h"
 #include "UObject/NameTypes.h"
+#include "UObject/PropertyPortFlags.h"
 #include "UObject/UnrealType.h"
 
 class IPropertyTypeCustomization;
@@ -33,6 +39,57 @@ void FRotatorStructCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> 
 	if (UE::Editor::DetailCustomizations::Private::ShowRotator3Children.GetValueOnGameThread())
 	{
 		FMathStructCustomization::CustomizeChildren(StructPropertyHandle, StructBuilder, StructCustomizationUtils);
+	}
+}
+
+void FRotatorStructCustomization::MakeHeaderRow(TSharedRef<IPropertyHandle>& StructPropertyHandle, FDetailWidgetRow& Row)
+{
+	FMathStructCustomization::MakeHeaderRow(StructPropertyHandle, Row);
+
+	TWeakPtr<IPropertyHandle> PropertyHandleWeak = StructPropertyHandle;
+	Row.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FRotatorStructCustomization::OnCopy, PropertyHandleWeak)));
+	Row.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FRotatorStructCustomization::OnPaste, PropertyHandleWeak)));
+}
+
+void FRotatorStructCustomization::OnCopy(TWeakPtr<IPropertyHandle> PropertyHandlePtr)
+{
+	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	FString Value;
+	if (PropertyHandle->GetValueAsFormattedString(Value, PPF_Copy) == FPropertyAccess::Success)
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*Value);
+	}
+}
+
+void FRotatorStructCustomization::OnPaste(TWeakPtr<IPropertyHandle> PropertyHandlePtr)
+{
+	TSharedPtr<IPropertyHandle> PropertyHandle = PropertyHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	FString PastedText;
+	FPlatformApplicationMisc::ClipboardPaste(PastedText);
+	if (PastedText.IsEmpty())
+	{
+		return;
+	}
+
+	double Left = 0.0, Up = 0.0, Forward = 0.0;
+	if (VerseLiteralClipboard::TryParseRotationDegrees(PastedText, Left, Up, Forward))
+	{
+		const UE::Math::TRotator<double> EngineRotator = VerseLiteralClipboard::MakeEngineRotatorFromLUFDegrees<double>(Left, Up, Forward);
+		PropertyHandle->SetValueFromFormattedString(FString::Printf(TEXT("(Pitch=%s,Yaw=%s,Roll=%s)"), *LexToString(EngineRotator.Pitch), *LexToString(EngineRotator.Yaw), *LexToString(EngineRotator.Roll)));
+	}
+	else
+	{
+		PropertyHandle->SetValueFromFormattedString(PastedText);
 	}
 }
 

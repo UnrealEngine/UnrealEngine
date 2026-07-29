@@ -15,6 +15,7 @@ public:
 
 protected:
 
+	virtual void CustomizeHeader(TSharedRef<class IPropertyHandle> PropertyHandle, class FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<class IPropertyHandle> PropertyHandle, class IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 
 	virtual bool CacheValues(TWeakPtr<IPropertyHandle> PropertyHandleWeak) const override;
@@ -29,6 +30,12 @@ private:
 	bool CacheTranslation(TSharedRef<IPropertyHandle> PropertyHandle) const;
 	bool CacheRotation(TSharedRef<IPropertyHandle> PropertyHandle) const;
 	bool CacheScale(TSharedRef<IPropertyHandle> PropertyHandle) const;
+
+	void OnCopy(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
+	void OnPaste(FTransformField::Type Type, TWeakPtr<IPropertyHandle> PropertyHandlePtr);
+
+	void OnCopyTransform(TWeakPtr<IPropertyHandle> PropertyHandlePtr);
+	void OnPasteTransform(TWeakPtr<IPropertyHandle> PropertyHandlePtr);
 
 	template<typename NumericType>
 	void SetPropertyValue(NumericType NewValue, TWeakPtr<IPropertyHandle> WeakHandlePtr, FTransformField::Type PropertyType, EAxisList::Type Axis);

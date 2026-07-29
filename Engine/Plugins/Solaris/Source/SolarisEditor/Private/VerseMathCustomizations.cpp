@@ -2,10 +2,12 @@
 
 #include "VerseMathCustomizations.h"
 
+#include "Customizations/VerseLiteralClipboard.h"
 #include "DetailLayoutBuilder.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "IPropertyUtilities.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "UObject/OverridableManager.h"
@@ -165,7 +167,11 @@ void FVerseRotationStructProxyCustomization::MakeHeaderRow(TSharedRef<class IPro
 			];
 	}
 	
+	TWeakPtr<IPropertyHandle> WeakStructHandlePtr = InStructPropertyHandle;
+
 	Row
+	.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseRotationStructProxyCustomization::OnCopy, WeakStructHandlePtr)))
+	.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FVerseRotationStructProxyCustomization::OnPaste, WeakStructHandlePtr)))
 	.NameContent()
 	[
 		InStructPropertyHandle->CreatePropertyNameWidget(InStructPropertyHandle->GetPropertyDisplayName())
@@ -351,6 +357,85 @@ void FVerseRotationStructProxyCustomization::OnEndSliderMovement( NumericType Ne
 
 	ProxyValue->Set(NewValue);
 	FlushValues(WeakHandlePtr);
+}
+
+void FVerseRotationStructProxyCustomization::OnCopy( TWeakPtr<IPropertyHandle> WeakHandlePtr )
+{
+	if (!CacheValues(WeakHandlePtr))
+	{
+		return;
+	}
+
+	const FString CopyStr = VerseLiteralClipboard::MakeRotationLiteral(
+		CachedRotationLeft->Get(),
+		CachedRotationUp->Get(),
+		CachedRotationForward->Get());
+
+	FPlatformApplicationMisc::ClipboardCopy(*CopyStr);
+}
+
+void FVerseRotationStructProxyCustomization::OnPaste( TWeakPtr<IPropertyHandle> WeakHandlePtr )
+{
+	FString PastedText;
+	FPlatformApplicationMisc::ClipboardPaste(PastedText);
+
+	PasteText(PastedText, WeakHandlePtr);
+}
+
+void FVerseRotationStructProxyCustomization::PasteText( const FString& InText, TWeakPtr<IPropertyHandle> WeakHandlePtr )
+{
+	TSharedPtr<IPropertyHandle> PropertyHandle = WeakHandlePtr.Pin();
+	if (!PropertyHandle.IsValid())
+	{
+		return;
+	}
+
+	NumericType Left = 0.0, Up = 0.0, Forward = 0.0;
+	if (VerseLiteralClipboard::TryParseRotationDegrees(InText, Left, Up, Forward))
+	{
+		FlushEulerDegrees(Left, Up, Forward, PropertyHandle);
+	}
+	else
+	{
+		FString RotatorText = InText;
+		RotatorText.ReplaceInline(TEXT("Pitch="), TEXT("P="));
+		RotatorText.ReplaceInline(TEXT("Yaw="), TEXT("Y="));
+		RotatorText.ReplaceInline(TEXT("Roll="), TEXT("R="));
+
+		FRotator Rotator;
+		if (Rotator.InitFromString(RotatorText))
+		{
+			FlushQuaternion(FQuat(Rotator), PropertyHandle);
+		}
+		else
+		{
+			FQuat Quaternion;
+			if (Quaternion.InitFromString(InText))
+			{
+				FlushQuaternion(Quaternion, PropertyHandle);
+			}
+		}
+	}
+}
+
+void FVerseRotationStructProxyCustomization::FlushEulerDegrees( NumericType Left, NumericType Up, NumericType Forward, TWeakPtr<IPropertyHandle> WeakHandlePtr )
+{
+	CachedRotationLeft->Set(Left);
+	CachedRotationUp->Set(Up);
+	CachedRotationForward->Set(Forward);
+
+	FlushValues(WeakHandlePtr);
+}
+
+void FVerseRotationStructProxyCustomization::FlushQuaternion( const FQuat& Quaternion, TWeakPtr<IPropertyHandle> WeakHandlePtr )
+{
+	const TTuple<FQuat::FReal, FQuat::FReal, FQuat::FReal> EulerRadians = Quaternion.GetNormalized().ToLUFEuler();
+
+	FlushEulerDegrees(
+		FMath::RadiansToDegrees(EulerRadians.Get<0>()),
+		FMath::RadiansToDegrees(EulerRadians.Get<1>()),
+		FMath::RadiansToDegrees(EulerRadians.Get<2>()),
+		WeakHandlePtr);
 }
 
 #undef LOCTEXT_NAMESPACE

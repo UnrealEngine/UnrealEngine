@@ -9,6 +9,7 @@
 #include "Misc/AxisDisplayInfo.h"
 #include "SpatialMath/Vector3.h"
 #include "UObject/OverridableManager.h"
+#include "VerseClipboardLiteral.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -176,29 +177,26 @@ void FVerseVectorStructCustomization::OnCopy()
 		return;
 	}
 
-	const FString Text = FString::Format(TEXT("(X={0},Y={1},Z={2})"), { Value.Forward, Value.Left, Value.Up });
-	if (Text.IsEmpty())
-	{
-		return;
-	}
-
-	FPlatformApplicationMisc::ClipboardCopy(*Text);
+	FPlatformApplicationMisc::ClipboardCopy(*VerseClipboard::MakeVerseVector3Literal(Value));
 }
 
 void FVerseVectorStructCustomization::OnPaste()
 {
 	FString Text;
 	FPlatformApplicationMisc::ClipboardPaste(Text);
-	
+
 	FVVector3 NewValue;
-	if (!FParse::Value(*Text, TEXT("X="), NewValue.Forward) ||
-		!FParse::Value(*Text, TEXT("Y="), NewValue.Left) ||
-		!FParse::Value(*Text, TEXT("Z="), NewValue.Up))
+	if (VerseClipboard::TryParseVerseVector3(Text, NewValue))
 	{
+		(void)SetValue(NewValue);
 		return;
 	}
 
-	(void)SetValue(NewValue);
+	FVector Engine;
+	if (Engine.InitFromString(Text))
+	{
+		(void)SetValue(VerseSpatialMath::FromFVector(Engine));
+	}
 }
 
 bool FVerseVectorStructCustomization::GetValue(FVVector3& OutValue) const

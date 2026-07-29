@@ -29,6 +29,11 @@ private:
 
 	/** FMathStructCustomization interface */
 	UE_API virtual void GetSortedChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, TArray<TSharedRef<IPropertyHandle>>& OutChildren) override;
+
+	UE_API virtual void MakeHeaderRow(TSharedRef<IPropertyHandle>& StructPropertyHandle, FDetailWidgetRow& Row) override;
+
+	void OnCopy(TWeakPtr<IPropertyHandle> PropertyHandlePtr);
+	void OnPaste(TWeakPtr<IPropertyHandle> PropertyHandlePtr);
 };
 
 #undef UE_API
