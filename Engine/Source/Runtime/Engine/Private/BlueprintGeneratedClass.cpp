@@ -2535,6 +2535,29 @@ public:
 		}
 	}
 
+	virtual void HandleObjectReferences(FObjectPtr* Objects, int32 Num, const UObject* ReferencingObject, const FProperty* ReferencingProperty) override
+	{
+		if (Num <= 0)
+		{
+			return;
+		}
+
+		// Mirror the UObject** overload: unwrap the array property so HandleObjectReference sees the inner
+		// FObjectProperty and can treat frame references as weak-clearable. Without this, TObjectPtr-backed
+		// frame arrays reach the base FObjectPtr* implementation with the FArrayProperty intact, the cast to
+		// FObjectProperty fails, and every element is kept as a hard reference.
+		const FProperty* InnerProperty = ReferencingProperty && ReferencingProperty->IsA<FArrayProperty>() ?
+			static_cast<const FArrayProperty*>(ReferencingProperty)->Inner : ReferencingProperty;
+
+		for (int32 Idx = 0; Idx < Num; ++Idx)
+		{
+			if (IsObjectHandleResolved_ForGC(Objects[Idx].GetHandle()))
+			{
+				HandleObjectReference(*reinterpret_cast<UObject**>(&Objects[Idx]), ReferencingObject, InnerProperty);
+			}
+		}
+	}
+
 	virtual bool IsIgnoringArchetypeRef() const override { return InnerCollector.IsIgnoringArchetypeRef(); }
 	virtual bool IsIgnoringTransient() const override { return InnerCollector.IsIgnoringArchetypeRef(); }
 };
