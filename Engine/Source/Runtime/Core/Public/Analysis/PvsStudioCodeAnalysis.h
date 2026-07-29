@@ -7,7 +7,7 @@
 	//-V::505,542,630,677,704,719,720,730,735,780,1002,1055,1062,1100
 	//-V:check(:501,547,560,605
 	//-V:checkSlow(:547
-	//-V:checkf(:510
+	//-V:checkf(:510,547
 	//-V:checkfSlow(:547
 	//-V:dtAssert(:568
 	//-V:rcAssert(:568
@@ -20,7 +20,7 @@
 	//-V:TestTrueExpr:501
 	//-V:DECLARE_LOG_CATEGORY_EXTERN:501
 	//-V:PLATFORM_:517,547
-	//-V:ensureMsgf:562
+	//-V:ensureMsgf:547,562
 	//-V:MAX_VERTS_PER_POLY:512
 	//-V:<<:614
 	//-V:SPAWN_INIT:595
@@ -31,6 +31,7 @@
 	//-V:UE_LOG(:501,510,560
 	//-V:UE_LOGF(:501,510,560
 	//-V:ensure(:547,595
+	//-V:npEnsure(:547
 	//-V:ALLOCATE_VERTEX_DATA_TEMPLATE:501
 	//-V:UGL_REQUIRED:501
 	//-V:DEBUG_LOG_HTTP:523

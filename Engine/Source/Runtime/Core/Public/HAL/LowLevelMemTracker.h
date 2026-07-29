@@ -352,6 +352,7 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
  */
 #define LLM_SCOPE(Tag)												FLLMScope SCOPE_NAME(Tag, false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);\
 																	UE_MEMSCOPE(Tag) 
+//-V:LLM_SCOPE_DYNAMIC:501
 #define LLM_SCOPE_DYNAMIC(UniqueName, Tracker, TagSet, Constructor) \
 	FLLMScopeDynamic SCOPE_NAME(Tracker, TagSet); \
 	UE_MEMSCOPE_UNINITIALIZED(__LINE__); \
