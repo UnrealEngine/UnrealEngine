@@ -3156,6 +3156,58 @@ bool FPluginManager::CanEnablePluginInCurrentTarget(const FStringView Name)
 	return false;
 }
 
+bool FPluginManager::EnableSingleDiscoveredCodePlugin(const FString& PluginName)
+{
+	TSharedPtr<FPlugin> Plugin = FindPluginInstance(PluginName);
+	if (!Plugin.IsValid())
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it was not discovered.", *PluginName);
+		return false;
+	}
+
+	// since we don't mount the plugin and add the mount-point, 
+	// enabled here would leave it visible to IsEnabled() queries with no way to resolve its asset paths.
+	if (Plugin->CanContainContent() || Plugin->CanContainVerse())
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it can contain content or Verse, which FPluginManager::EnableSingleDiscoveredCodePlugin() does not mount. Call MountExplicitlyLoadedPlugin instead (requires \"ExplicitlyLoaded\": true in the .uplugin).", *PluginName);
+		return false;
+	}
+
+	// only support code plugins in this flow
+	if (Plugin->Descriptor.Modules.Num() == 0)
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it declares no modules.", *PluginName);
+		return false;
+	}
+
+	// can't enable if the platform disallows it
+	if (FPlatformMisc::ShouldDisablePluginAtRuntime(Plugin->Name))
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as the platform disabled it.", *PluginName);
+		return false;
+	}
+
+	// don't enable if incompatible, matching the call in MarkEnabledPlugins
+#if !IS_MONOLITHIC && !UE_MERGED_MODULES
+	if (!IsPluginCompatible(*Plugin))
+	{
+		UE_LOGF(LogPluginManager, Error, "Cannot enable plugin '%ls' as it is not compatible with this engine version.", *PluginName);
+		return false;
+	}
+#endif
+
+	// mark the plugin enabled (not mounted)
+	Plugin->bEnabled = true;
+	PluginsEnabledForTarget.Add(Plugin->GetName());
+
+	// register the binaries directory so LoadModule can resolve the plugin's DLL in modular builds.
+	const FString PluginBinariesPath = FPaths::Combine(*FPaths::GetPath(Plugin->FileName), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory());
+	FModuleManager::Get().AddBinariesDirectory(*PluginBinariesPath, Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project);
+
+	return true;
+}
+
+
 TArray<TSharedRef<IPlugin>> FPluginManager::GetEnabledPlugins()
 {
 	TArray<TSharedRef<IPlugin>> Plugins;
