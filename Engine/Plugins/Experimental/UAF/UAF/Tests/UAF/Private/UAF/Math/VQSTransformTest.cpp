@@ -212,6 +212,104 @@ namespace UE::UAF::Tests
 		}
 	}
 
+	TEMPLATE_TEST_CASE("UAF.Math.VQSTransform.CoercionFromFTransform", "[UAF][unit][MustPass]", float, double)
+	{
+		using T = TestType;
+		using FVQS = TVQSTransform<T>;
+		using FVecT = UE::Math::TVector<T>;
+
+		const T Tol = VQSTolerance<T>();
+
+		// A float source only carries float precision, even when coercing into the
+		// double specialization, so that path needs the float tolerance.
+		const T FloatSourceTol = (T)VQSTolerance<float>();
+
+		const TArray<FVecT> Points = MakeTestPoints<T>();
+
+		// There is one non-template overload per source precision so that either
+		// FTransform precision can feed either TVQSTransform specialization.
+		static_assert(std::is_constructible_v<FVQS, FTransform3f>, "TVQSTransform must be constructible from a float FTransform.");
+		static_assert(std::is_constructible_v<FVQS, FTransform3d>, "TVQSTransform must be constructible from a double FTransform.");
+
+		// The coercion is lossy - an FTransform can hold non-uniform scale that
+		// TVQSTransform cannot represent - so it must never happen implicitly.
+		static_assert(!std::is_convertible_v<FTransform3f, FVQS>, "Coercion from a float FTransform must be explicit.");
+		static_assert(!std::is_convertible_v<FTransform3d, FVQS>, "Coercion from a double FTransform must be explicit.");
+
+		SECTION("Coercing a uniform-scale FTransform preserves every component")
+		{
+			int32 Index = 0;
+			for (const FVQSSample<T>& Sample : MakeSamples<T>())
+			{
+				const FString Where = FString::Printf(TEXT("sample %d"), Index);
+				const UE::Math::TTransform<T> Reference = MakeXform<T>(Sample);
+				const FVQS Expected = MakeVQS<T>(Sample);
+
+				// The same transform expressed in each of the two source precisions.
+				const FTransform3f SourceFloat(Reference);
+				const FTransform3d SourceDouble(Reference);
+
+				const auto CheckCoerced = [&](const TCHAR* Label, const FVQS& Coerced, T Tolerance)
+				{
+					ExpectQuatRotationEqual<T>(FString::Printf(TEXT("%s rotation %s"), Label, *Where), Coerced.GetRotation(), Expected.GetRotation(), Tolerance);
+					ExpectVectorEqual<T>(FString::Printf(TEXT("%s translation %s"), Label, *Where), Coerced.GetTranslation(), Expected.GetTranslation(), Tolerance);
+
+					// TVQSTransform keeps a single scalar scale, taken from Scale3D.X.
+					ExpectScalarEqual<T>(FString::Printf(TEXT("%s scale %s"), Label, *Where), Coerced.GetScale(), Sample.Scale, Tolerance);
+
+					// Behavioral equivalence with the source is the guarantee that matters.
+					ExpectMatrixEqual<T>(FString::Printf(TEXT("%s ToMatrix %s"), Label, *Where), Coerced.ToMatrix(), Reference.ToMatrixWithScale(), Tolerance);
+					for (const FVecT& Point : Points)
+					{
+						ExpectVectorEqual<T>(FString::Printf(TEXT("%s TransformPosition %s point %s"), Label, *Where, *Point.ToString()), Coerced.TransformPosition(Point), Reference.TransformPosition(Point), Tolerance);
+						ExpectVectorEqual<T>(FString::Printf(TEXT("%s TransformVector %s point %s"), Label, *Where, *Point.ToString()), Coerced.TransformVector(Point), Reference.TransformVector(Point), Tolerance);
+					}
+				};
+
+				CheckCoerced(TEXT("FTransform3f coercion"), FVQS(SourceFloat), FloatSourceTol);
+				CheckCoerced(TEXT("FTransform3d coercion"), FVQS(SourceDouble), Tol);
+				++Index;
+			}
+		}
+
+		SECTION("The scalar scale is taken from the X component of Scale3D")
+		{
+			// A scale that is non-uniform but still within FVector::IsUniform's
+			// tolerance stays under the constructor's ensure while pinning down
+			// *which* component the truncation keeps. Only the double source can
+			// resolve a difference this small; the float source is along for the ride.
+			const double NearlyUniformDelta = 3.e-5;
+			const FTransform3d SourceDouble(FQuat4d::Identity, FVector3d(1, 2, 3), FVector3d(2.0, 2.0 + NearlyUniformDelta, 2.0 - NearlyUniformDelta));
+			REQUIRE(SourceDouble.GetScale3D().IsUniform());
+
+			const FTransform3f SourceFloat(SourceDouble);
+
+			ExpectScalarEqual<T>(TEXT("FTransform3d truncated scale"), FVQS(SourceDouble).GetScale(), T(2), Tol);
+			ExpectScalarEqual<T>(TEXT("FTransform3f truncated scale"), FVQS(SourceFloat).GetScale(), T(2), FloatSourceTol);
+		}
+
+		SECTION("Coercing the identity FTransform yields the identity")
+		{
+			CHECK(FVQS(FTransform3f::Identity).Equals(FVQS::Identity, Tol));
+			CHECK(FVQS(FTransform3d::Identity).Equals(FVQS::Identity, Tol));
+		}
+
+		SECTION("A coerced transform is valid and NaN-free")
+		{
+			const UE::Math::TTransform<T> Reference = MakeXform<T>(MakeSamples<T>()[4]);
+			const FTransform3f SourceFloat(Reference);
+			const FTransform3d SourceDouble(Reference);
+
+			const FVQS FromFloat(SourceFloat);
+			CHECK_FALSE(FromFloat.ContainsNaN());
+			CHECK(FromFloat.IsValid());
+
+			const FVQS FromDouble(SourceDouble);
+			CHECK_FALSE(FromDouble.ContainsNaN());
+			CHECK(FromDouble.IsValid());
+		}
+	}
+
 	TEMPLATE_TEST_CASE("UAF.Math.VQSTransform.Accessors", "[UAF][unit][MustPass]", float, double)
 	{
 		using T = TestType;
