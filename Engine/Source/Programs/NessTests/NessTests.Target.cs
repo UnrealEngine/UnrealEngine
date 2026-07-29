@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms(UnrealPlatformClass.All)]
+[SupportedPlatforms("Win64")]
 public class NessTestsTarget : TestTargetRules
 {
 	public NessTestsTarget(TargetInfo Target) : base(Target)
