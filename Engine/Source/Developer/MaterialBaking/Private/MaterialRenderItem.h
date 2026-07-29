@@ -11,6 +11,7 @@ class FSceneViewFamily;
 class FMaterialRenderProxy;
 class FSceneView;
 class FRHICommandListImmediate;
+class FRenderTarget;
 struct FMaterialData;
 struct FMeshData;
 struct FMeshPassProcessorRenderState;
@@ -61,6 +62,9 @@ public:
 	/** Populate vertices and indices according to available mesh data and otherwise uses simple quad */
 	void GenerateRenderData();
 protected:
+	/** Does the actual rendering using values extracted from the canvas, so a deferred command needn't retain the FCanvas. */
+	bool Render_RenderThread_Impl(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FIntRect& ViewRect, const FMatrix& ProjectionMatrix);
+
 	/** Enqueues the current material to be rendered */
 	void QueueMaterial(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FSceneView* View);
 	

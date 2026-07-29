@@ -32,10 +32,16 @@ FMeshMaterialRenderItem::FMeshMaterialRenderItem(
 
 bool FMeshMaterialRenderItem::Render_RenderThread(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FCanvas* Canvas)
 {
-	checkSlow(ViewFamily && MeshSettings && MaterialRenderProxy);
-	// current render target set for the canvas
 	const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
 	const FIntRect ViewRect(FIntPoint(0, 0), CanvasRenderTarget->GetSizeXY());
+	const FMatrix ProjectionMatrix = Canvas->GetTransformStack().Top().GetMatrix();
+
+	return Render_RenderThread_Impl(RenderContext, DrawRenderState, ViewRect, ProjectionMatrix);
+}
+
+bool FMeshMaterialRenderItem::Render_RenderThread_Impl(FCanvasRenderContext& RenderContext, FMeshPassProcessorRenderState& DrawRenderState, const FIntRect& ViewRect, const FMatrix& ProjectionMatrix)
+{
+	checkSlow(ViewFamily && MeshSettings && MaterialRenderProxy);
 
 	// make a temporary view
 	FSceneViewInitOptions ViewInitOptions;
@@ -43,7 +49,7 @@ bool FMeshMaterialRenderItem::Render_RenderThread(FCanvasRenderContext& RenderCo
 	ViewInitOptions.SetViewRectangle(ViewRect);
 	ViewInitOptions.ViewOrigin = FVector::ZeroVector;
 	ViewInitOptions.ViewRotationMatrix = FMatrix::Identity;
-	ViewInitOptions.ProjectionMatrix = Canvas->GetTransformStack().Top().GetMatrix();
+	ViewInitOptions.ProjectionMatrix = ProjectionMatrix;
 	ViewInitOptions.BackgroundColor = FLinearColor::Black;
 	ViewInitOptions.OverlayColor = FLinearColor::White;
 
@@ -67,12 +73,18 @@ bool FMeshMaterialRenderItem::Render_RenderThread(FCanvasRenderContext& RenderCo
 
 bool FMeshMaterialRenderItem::Render_GameThread(const FCanvas* Canvas, FCanvasRenderThreadScope& RenderScope)
 {
+	// Capture the canvas-derived values now, while the Canvas is alive. Don't carry the FCanvas* into the
+	// deferred command — it may be a transient/stack object destroyed before the command executes.
+	const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
+	const FIntRect ViewRect(FIntPoint(0, 0), CanvasRenderTarget->GetSizeXY());
+	const FMatrix ProjectionMatrix = Canvas->GetTransformStack().Top().GetMatrix();
+
 	RenderScope.EnqueueRenderCommand(
-		[this, Canvas](FCanvasRenderContext& RenderContext)
+		[this, ViewRect, ProjectionMatrix](FCanvasRenderContext& RenderContext)
 		{
 			// Render_RenderThread uses its own render state
 			FMeshPassProcessorRenderState DummyRenderState;
-			Render_RenderThread(RenderContext, DummyRenderState, Canvas);
+			Render_RenderThread_Impl(RenderContext, DummyRenderState, ViewRect, ProjectionMatrix);
 		}
 	);
 

@@ -480,22 +480,26 @@ bool FCanvasBatchedElementRenderItem::Render_RenderThread(FCanvasRenderContext& 
 	{
 		bDirty = true;
 
+		// Capture what the pass needs from the Canvas now, while it's still alive.
+		const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
+		const EShaderPlatform ShaderPlatform = Canvas->GetShaderPlatform();
+		const bool bHitTesting = Canvas->IsHitTesting();
+
 		RenderContext.AddPass(
 			RDG_EVENT_NAME("CanvasBatchedElements"),
-			[LocalData = Data, DrawRenderState, Canvas](FRHICommandList& RHICmdList)
+			[LocalData = Data, DrawRenderState, CanvasRenderTarget, ShaderPlatform, bHitTesting](FRHICommandList& RHICmdList)
 		{
-			// current render target set for the canvas
-			const FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
-			float Gamma = 1.0f / CanvasRenderTarget->GetDisplayGamma();
+			const float Gamma = 1.0f / CanvasRenderTarget->GetDisplayGamma();
 
-			const FSceneView ProxyView = FBatchedElements::CreateProxySceneView(LocalData->Transform.GetMatrix(), FIntRect(0, 0, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y), Canvas->GetShaderPlatform());
+			const FSceneView ProxyView = FBatchedElements::CreateProxySceneView(LocalData->Transform.GetMatrix(), FIntRect(0, 0, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y), ShaderPlatform);
 
 			LocalData->BatchedElements.Draw(
 				RHICmdList,
 				DrawRenderState,
 				ProxyView,
-				Canvas->IsHitTesting(),
-				Gamma);
+				bHitTesting,
+				Gamma
+			);
 		});
 	}
 
