@@ -8,25 +8,25 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogDatasmithFacade, Log, All);
 
 
-class DATASMITHFACADE_API FDatasmithFacadeLog
+class FDatasmithFacadeLog
 {
 public:
 
-	FDatasmithFacadeLog();
+	DATASMITHFACADE_API FDatasmithFacadeLog();
 
 	// Append a text line to the log string.
-	void AddLine(
+	DATASMITHFACADE_API void AddLine(
 		const TCHAR* InLine // text line to append (without a newline)
 	);
 
 	// Add one level of indentation for further logged text lines.
-	void MoreIndentation();
+	DATASMITHFACADE_API void MoreIndentation();
 
 	// Remove one level of indentation for further logged text lines.
-	void LessIndentation();
+	DATASMITHFACADE_API void LessIndentation();
 
 	// Write the multi-line log string into a text file.
-	void WriteFile(
+	DATASMITHFACADE_API void WriteFile(
 		const TCHAR* InFilePath // text file path
 	) const;
 

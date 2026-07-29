@@ -6,29 +6,29 @@
 #include "DatasmithFacadeElement.h"
 
 
-class DATASMITHFACADE_API FDatasmithFacadeMaterialID : 
+class FDatasmithFacadeMaterialID : 
 	public FDatasmithFacadeElement
 {
 public:
-	FDatasmithFacadeMaterialID(
+	DATASMITHFACADE_API FDatasmithFacadeMaterialID(
 		const TCHAR* MaterialIDName
 	);
 
 	virtual ~FDatasmithFacadeMaterialID() {}
 
-	void SetId(
+	DATASMITHFACADE_API void SetId(
 		int32 Id
 	);
 	
-	int32 GetId() const;
+	DATASMITHFACADE_API int32 GetId() const;
 
 #ifdef SWIG_FACADE
 protected:
 #endif
 
-	FDatasmithFacadeMaterialID(
+	DATASMITHFACADE_API FDatasmithFacadeMaterialID(
 		const TSharedRef<IDatasmithMaterialIDElement>& InMaterialElement
 	);
 
-	TSharedRef<IDatasmithMaterialIDElement> GetMaterialIDElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithMaterialIDElement> GetMaterialIDElement() const;
 };

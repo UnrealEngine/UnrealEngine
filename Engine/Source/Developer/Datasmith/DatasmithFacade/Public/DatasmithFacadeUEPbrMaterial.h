@@ -16,18 +16,18 @@ class IDatasmithUEPbrMaterialElement;
 
 class FDatasmithFacadeMaterialExpression;
 
-class DATASMITHFACADE_API FDatasmithFacadeExpressionInput
+class FDatasmithFacadeExpressionInput
 {
 public:
-	const TCHAR* GetName() const;
-	void SetName(const TCHAR* InName);
+	DATASMITHFACADE_API const TCHAR* GetName() const;
+	DATASMITHFACADE_API void SetName(const TCHAR* InName);
 
 	/** Returns a new FDatasmithFacadeMaterialExpression pointing to the connected expression, the returned value must be deleted after used, can be nullptr. */
-	FDatasmithFacadeMaterialExpression* GetNewFacadeExpression();
-	void SetExpression( FDatasmithFacadeMaterialExpression* InExpression );
+	DATASMITHFACADE_API FDatasmithFacadeMaterialExpression* GetNewFacadeExpression();
+	DATASMITHFACADE_API void SetExpression( FDatasmithFacadeMaterialExpression* InExpression );
 
-	int32 GetOutputIndex() const;
-	void SetOutputIndex( int32 InOutputIndex );
+	DATASMITHFACADE_API int32 GetOutputIndex() const;
+	DATASMITHFACADE_API void SetOutputIndex( int32 InOutputIndex );
 
 #ifdef SWIG_FACADE
 protected:
@@ -74,33 +74,33 @@ DS_CHECK_ENUM_MISMATCH(Texture)
 DS_CHECK_ENUM_MISMATCH(TextureCoordinate)
 #undef DS_CHECK_ENUM_MISMATCH
 
-class DATASMITHFACADE_API FDatasmithFacadeMaterialExpression
+class FDatasmithFacadeMaterialExpression
 {
 public:
 
 	/** The name of the expression. Used as parameter name for material instances. */
-	const TCHAR* GetName() const;
-	void SetName( const TCHAR* InName );
+	DATASMITHFACADE_API const TCHAR* GetName() const;
+	DATASMITHFACADE_API void SetName( const TCHAR* InName );
 
-	EDatasmithFacadeMaterialExpressionType GetExpressionType() const;
+	DATASMITHFACADE_API EDatasmithFacadeMaterialExpressionType GetExpressionType() const;
 
 	/** Connects the default output to an expression input */
-	void ConnectExpression( FDatasmithFacadeExpressionInput& ExpressionInput );
+	DATASMITHFACADE_API void ConnectExpression( FDatasmithFacadeExpressionInput& ExpressionInput );
 
 	/** Connects a specific output to an expression input */
-	void ConnectExpression( FDatasmithFacadeExpressionInput& ExpressionInput, int32 OutputIndex );
+	DATASMITHFACADE_API void ConnectExpression( FDatasmithFacadeExpressionInput& ExpressionInput, int32 OutputIndex );
 
-	int32 GetInputCount() const;
+	DATASMITHFACADE_API int32 GetInputCount() const;
 	/**
 	 * Returns a pointer to a new FDatasmithFacadeExpressionInput object wrapping the IDatasmithExpressionInput at the specified index if it exists.
 	 * Returns null if the index is invalid.
 	 * The caller is responsible for the destruction of returned object.
 	 */
-	FDatasmithFacadeExpressionInput* GetNewFacadeInput( int32 Index );
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput* GetNewFacadeInput( int32 Index );
 
 	/** The output index to use by default for this expression when connecting it to other inputs. */
-	int32 GetDefaultOutputIndex() const;
-	void SetDefaultOutputIndex( int32 OutputIndex );
+	DATASMITHFACADE_API int32 GetDefaultOutputIndex() const;
+	DATASMITHFACADE_API void SetDefaultOutputIndex( int32 OutputIndex );
 
 	virtual ~FDatasmithFacadeMaterialExpression() = default;
 
@@ -311,52 +311,52 @@ protected:
 };
 
 
-class DATASMITHFACADE_API FDatasmithFacadeUEPbrMaterial :
+class FDatasmithFacadeUEPbrMaterial :
 	public FDatasmithFacadeBaseMaterial
 {
 	friend class FDatasmithFacadeScene;
 
 public:
-	FDatasmithFacadeUEPbrMaterial( const TCHAR* InElementName );
+	DATASMITHFACADE_API FDatasmithFacadeUEPbrMaterial( const TCHAR* InElementName );
 
 	virtual ~FDatasmithFacadeUEPbrMaterial() {}
 
-	FDatasmithFacadeExpressionInput GetBaseColor() const;
-	FDatasmithFacadeExpressionInput GetMetallic() const;
-	FDatasmithFacadeExpressionInput GetSpecular() const;
-	FDatasmithFacadeExpressionInput GetRoughness() const;
-	FDatasmithFacadeExpressionInput GetEmissiveColor() const;
-	FDatasmithFacadeExpressionInput GetOpacity() const;
-	FDatasmithFacadeExpressionInput GetNormal() const;
-	FDatasmithFacadeExpressionInput GetRefraction() const;
-	FDatasmithFacadeExpressionInput GetAmbientOcclusion() const;
-	FDatasmithFacadeExpressionInput GetClearCoat() const;
-	FDatasmithFacadeExpressionInput GetClearCoatRoughness() const;
-	FDatasmithFacadeExpressionInput GetWorldPositionOffset() const;
-	FDatasmithFacadeExpressionInput GetMaterialAttributes() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetBaseColor() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetMetallic() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetSpecular() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetRoughness() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetEmissiveColor() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetOpacity() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetNormal() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetRefraction() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetAmbientOcclusion() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetClearCoat() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetClearCoatRoughness() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetWorldPositionOffset() const;
+	DATASMITHFACADE_API FDatasmithFacadeExpressionInput GetMaterialAttributes() const;
 
-	int GetBlendMode() const;
-	void SetBlendMode( int bInBlendMode );
+	DATASMITHFACADE_API int GetBlendMode() const;
+	DATASMITHFACADE_API void SetBlendMode( int bInBlendMode );
 
-	bool GetTwoSided() const;
-	void SetTwoSided( bool bTwoSided );
+	DATASMITHFACADE_API bool GetTwoSided() const;
+	DATASMITHFACADE_API void SetTwoSided( bool bTwoSided );
 
-	bool GetUseMaterialAttributes() const;
-	void SetUseMaterialAttributes( bool bInUseMaterialAttributes );
+	DATASMITHFACADE_API bool GetUseMaterialAttributes() const;
+	DATASMITHFACADE_API void SetUseMaterialAttributes( bool bInUseMaterialAttributes );
 
 	/** If a material is only referenced by other materials then it is only used as a material function and there is no need to instantiate it. */
-	bool GetMaterialFunctionOnly() const;
-	void SetMaterialFunctionOnly(bool bInMaterialFunctionOnly);
+	DATASMITHFACADE_API bool GetMaterialFunctionOnly() const;
+	DATASMITHFACADE_API void SetMaterialFunctionOnly(bool bInMaterialFunctionOnly);
 
-	float GetOpacityMaskClipValue() const;
-	void SetOpacityMaskClipValue(float InClipValue);
+	DATASMITHFACADE_API float GetOpacityMaskClipValue() const;
+	DATASMITHFACADE_API void SetOpacityMaskClipValue(float InClipValue);
 
-	int32 GetExpressionsCount() const;
+	DATASMITHFACADE_API int32 GetExpressionsCount() const;
 
 	/** Returns a new FDatasmithFacadeMaterialExpression pointing to the expression at the given index, the returned value must be deleted after used, can be nullptr. */
-	FDatasmithFacadeMaterialExpression* GetNewFacadeExpression( int32 Index );
+	DATASMITHFACADE_API FDatasmithFacadeMaterialExpression* GetNewFacadeExpression( int32 Index );
 
-	int32 GetExpressionIndex( const FDatasmithFacadeMaterialExpression& Expression ) const;
+	DATASMITHFACADE_API int32 GetExpressionIndex( const FDatasmithFacadeMaterialExpression& Expression ) const;
 
 	template< typename T >
 	T AddMaterialExpression()
@@ -371,18 +371,18 @@ public:
 	}
 
 	/** If a parent material is generated from this material, this will be its label. If none, the instance and the parent will have the same label. */
-	void SetParentLabel( const TCHAR* InParentLabel );
-	const TCHAR* GetParentLabel() const;
+	DATASMITHFACADE_API void SetParentLabel( const TCHAR* InParentLabel );
+	DATASMITHFACADE_API const TCHAR* GetParentLabel() const;
 
 #ifdef SWIG_FACADE
 protected:
 #endif
 
-	FDatasmithFacadeUEPbrMaterial( const TSharedRef<IDatasmithUEPbrMaterialElement>& InMaterialRef );
+	DATASMITHFACADE_API FDatasmithFacadeUEPbrMaterial( const TSharedRef<IDatasmithUEPbrMaterialElement>& InMaterialRef );
 
-	IDatasmithMaterialExpression* AddMaterialExpression( const EDatasmithFacadeMaterialExpressionType ExpressionType );
+	DATASMITHFACADE_API IDatasmithMaterialExpression* AddMaterialExpression( const EDatasmithFacadeMaterialExpressionType ExpressionType );
 
-	TSharedRef<IDatasmithUEPbrMaterialElement> GetDatasmithUEPbrMaterialElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithUEPbrMaterialElement> GetDatasmithUEPbrMaterialElement() const;
 };
 
 template<>

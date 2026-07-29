@@ -6,7 +6,7 @@
 #include "DatasmithFacadeElement.h"
 
 
-class DATASMITHFACADE_API FDatasmithFacadeTexture : public FDatasmithFacadeElement
+class FDatasmithFacadeTexture : public FDatasmithFacadeElement
 {
 public:
 	/**
@@ -74,17 +74,17 @@ public:
 
 public:
 
-	FDatasmithFacadeTexture(
+	DATASMITHFACADE_API FDatasmithFacadeTexture(
 		const TCHAR* InElementName // Datasmith element name
 	);
 
 	virtual ~FDatasmithFacadeTexture() {}
 
 	/** Get texture filename */
-	const TCHAR* GetFile() const;
+	DATASMITHFACADE_API const TCHAR* GetFile() const;
 
 	/** Set texture filename */
-	void SetFile( const TCHAR* File );
+	DATASMITHFACADE_API void SetFile( const TCHAR* File );
 
 	/** Set the output data buffer, used only when no output filename is set
 	 *
@@ -94,64 +94,64 @@ public:
 	 *
 	 * @note The given data is not freed by the DatasmithImporter.
 	 */
-	void SetData( const uint8* InData, uint32 InDataSize, ETextureFormat InFormat );
+	DATASMITHFACADE_API void SetData( const uint8* InData, uint32 InDataSize, ETextureFormat InFormat );
 
 	/** Return the optional data, if loading from memory. Must be callable from any thread. */
-	const uint8* GetData( uint32& OutDataSize, ETextureFormat& OutFormat ) const;
+	DATASMITHFACADE_API const uint8* GetData( uint32& OutDataSize, ETextureFormat& OutFormat ) const;
 
 	/** Return a string representation of a MD5 hash of the content of the Texture Element. Used in CalculateElementHash to quickly identify Element with identical content */
-	void GetFileHash( TCHAR OutBuffer[33], size_t BufferSize ) const;
+	DATASMITHFACADE_API void GetFileHash( TCHAR OutBuffer[33], size_t BufferSize ) const;
 
 	/** Set the MD5 hash of the current texture file. This should be a hash of its content. */
-	void SetFileHash( const TCHAR* Hash );
+	DATASMITHFACADE_API void SetFileHash( const TCHAR* Hash );
 
 	/** Get texture usage */
-	ETextureMode GetTextureMode() const;
+	DATASMITHFACADE_API ETextureMode GetTextureMode() const;
 
 	/** Set texture usage */
-	void SetTextureMode( ETextureMode Mode );
+	DATASMITHFACADE_API void SetTextureMode( ETextureMode Mode );
 
 	/** Get texture filter */
-	ETextureFilter GetTextureFilter() const;
+	DATASMITHFACADE_API ETextureFilter GetTextureFilter() const;
 
 	/** Set texture filter */
-	void SetTextureFilter( ETextureFilter Filter );
+	DATASMITHFACADE_API void SetTextureFilter( ETextureFilter Filter );
 
 	/** Get texture X axis address mode */
-	ETextureAddress GetTextureAddressX() const;
+	DATASMITHFACADE_API ETextureAddress GetTextureAddressX() const;
 
 	/** Set texture X axis address mode */
-	void SetTextureAddressX( ETextureAddress Mode );
+	DATASMITHFACADE_API void SetTextureAddressX( ETextureAddress Mode );
 
 	/** Get texture Y axis address mode */
-	ETextureAddress GetTextureAddressY() const;
+	DATASMITHFACADE_API ETextureAddress GetTextureAddressY() const;
 
 	/** Set texture Y axis address mode */
-	void SetTextureAddressY( ETextureAddress Mode );
+	DATASMITHFACADE_API void SetTextureAddressY( ETextureAddress Mode );
 
 	/** Get allow texture resizing */
-	bool GetAllowResize() const;
+	DATASMITHFACADE_API bool GetAllowResize() const;
 
 	/** Set allow texture resizing */
-	void SetAllowResize( bool bAllowResize );
+	DATASMITHFACADE_API void SetAllowResize( bool bAllowResize );
 
 	/** Get texture gamma <= 0 for auto */
-	float GetRGBCurve() const;
+	DATASMITHFACADE_API float GetRGBCurve() const;
 
 	/** Set texture gamma <= 0 for auto */
-	void SetRGBCurve( const float InRGBCurve );
+	DATASMITHFACADE_API void SetRGBCurve( const float InRGBCurve );
 
 	/** Gets the color space of the texture */
-	EColorSpace GetSRGB() const;
+	DATASMITHFACADE_API EColorSpace GetSRGB() const;
 
 	/** Sets the color space of the texture */
-	void SetSRGB( EColorSpace Option );
+	DATASMITHFACADE_API void SetSRGB( EColorSpace Option );
 
 #ifdef SWIG_FACADE
 protected:
 #endif
 
-	FDatasmithFacadeTexture( TSharedRef<IDatasmithTextureElement> InTextureElement );
+	DATASMITHFACADE_API FDatasmithFacadeTexture( TSharedRef<IDatasmithTextureElement> InTextureElement );
 
-	TSharedRef<IDatasmithTextureElement> GetDatasmithTextureElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithTextureElement> GetDatasmithTextureElement() const;
 };

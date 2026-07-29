@@ -18,7 +18,7 @@ class FDatasmithFacadeTexture;
 class FDatasmithFacadeLevelVariantSets;
 class FDatasmithFacadeLevelSequence;
 
-class DATASMITHFACADE_API FDatasmithFacadeScene
+class FDatasmithFacadeScene
 {
 public:
 
@@ -32,7 +32,7 @@ public:
 		KeepChildrenAndKeepRelativeTransform,
 	};
 
-	FDatasmithFacadeScene(
+	DATASMITHFACADE_API FDatasmithFacadeScene(
 		const TCHAR* InApplicationHostName,      // name of the host application used to build the scene
 		const TCHAR* InApplicationVendorName,    // vendor name of the application used to build the scene
 		const TCHAR* InApplicationProductName,   // product name of the application used to build the scene
@@ -40,17 +40,17 @@ public:
 	);
 
 	// Collect an element for the Datasmith scene to build.
-	void AddActor(
+	DATASMITHFACADE_API void AddActor(
 		FDatasmithFacadeActor* InActorPtr // Datasmith scene element
 	);
 
-	int32 GetActorsCount() const;
+	DATASMITHFACADE_API int32 GetActorsCount() const;
 
-	FDatasmithFacadeActor* GetNewActor(
+	DATASMITHFACADE_API FDatasmithFacadeActor* GetNewActor(
 		int32 ActorIndex
 	);
 
-	void RemoveActor(
+	DATASMITHFACADE_API void RemoveActor(
 		FDatasmithFacadeActor* InActorPtr,
 		EActorRemovalRule RemovalRule = EActorRemovalRule::RemoveChildren
 	);
@@ -63,14 +63,14 @@ public:
 		SceneRef->RemoveActorAt(ActorIndex, static_cast<EDatasmithActorRemovalRule>(RemovalRule));
 	}
 
-	void AddMaterial(
+	DATASMITHFACADE_API void AddMaterial(
 		FDatasmithFacadeBaseMaterial* InMaterialPtr
 	);
 
 	/**
 	 * Returns the number of material elements added to the scene.
 	 */
-	int32 GetMaterialsCount() const;
+	DATASMITHFACADE_API int32 GetMaterialsCount() const;
 
 	/**
 	 * Returns a new FDatasmithFacadeBaseMaterial pointing to the Material at the specified index.
@@ -78,7 +78,7 @@ public:
 	 * 
 	 * @param MaterialIndex The index of the material in the scene.
 	 */
-	FDatasmithFacadeBaseMaterial* GetNewMaterial(
+	DATASMITHFACADE_API FDatasmithFacadeBaseMaterial* GetNewMaterial(
 		int32 MaterialIndex
 	);
 
@@ -87,7 +87,7 @@ public:
 	 *
 	 * @param InMaterialPtr the Material Element to remove
 	 */
-	void RemoveMaterial(
+	DATASMITHFACADE_API void RemoveMaterial(
 		FDatasmithFacadeBaseMaterial* InMaterialPtr
 	);
 
@@ -98,18 +98,18 @@ public:
 		SceneRef->RemoveMaterialAt(MaterialIndex);
 	}
 
-	FDatasmithFacadeMeshElement* ExportDatasmithMesh(
+	DATASMITHFACADE_API FDatasmithFacadeMeshElement* ExportDatasmithMesh(
 		FDatasmithFacadeMesh* Mesh,
 		FDatasmithFacadeMesh* CollisionMesh = nullptr
 	);
 
-	bool ExportDatasmithMesh(
+	DATASMITHFACADE_API bool ExportDatasmithMesh(
 		FDatasmithFacadeMeshElement* MeshElement,
 		FDatasmithFacadeMesh* Mesh,
 		FDatasmithFacadeMesh* CollisionMesh = nullptr
 	);
 
-	void AddMesh(
+	DATASMITHFACADE_API void AddMesh(
 		FDatasmithFacadeMeshElement* InMeshPtr
 	);
 
@@ -118,11 +118,11 @@ public:
 		return SceneRef->GetMeshesCount();
 	}
 
-	FDatasmithFacadeMeshElement* GetNewMesh(
+	DATASMITHFACADE_API FDatasmithFacadeMeshElement* GetNewMesh(
 		int32 MeshIndex
 	);
 
-	void RemoveMesh(
+	DATASMITHFACADE_API void RemoveMesh(
 		FDatasmithFacadeMeshElement* MeshElement
 	);
 
@@ -133,21 +133,21 @@ public:
 		SceneRef->RemoveMeshAt(MeshIndex);
 	}
 
-	void AddTexture(
+	DATASMITHFACADE_API void AddTexture(
 		FDatasmithFacadeTexture* InTexturePtr
 	);
 
-	int32 GetTexturesCount() const;
+	DATASMITHFACADE_API int32 GetTexturesCount() const;
 
 	/**
 	 *	Returns a new FDatasmithFacadeTexture pointing to the Texture at the specified index.
 	 *	If the given index is invalid, the returned value is nullptr.
 	 */
-	FDatasmithFacadeTexture* GetNewTexture(
+	DATASMITHFACADE_API FDatasmithFacadeTexture* GetNewTexture(
 		int32 TextureIndex
 	);
 
-	void RemoveTexture(
+	DATASMITHFACADE_API void RemoveTexture(
 		FDatasmithFacadeTexture* InTexturePtr
 	);
 
@@ -158,17 +158,17 @@ public:
 		SceneRef->RemoveTextureAt(TextureIndex);
 	}
 
-	void AddLevelVariantSets(
+	DATASMITHFACADE_API void AddLevelVariantSets(
 		FDatasmithFacadeLevelVariantSets* InLevelVariantSetsPtr
 	);
 
-	int32 GetLevelVariantSetsCount() const;
+	DATASMITHFACADE_API int32 GetLevelVariantSetsCount() const;
 
-	FDatasmithFacadeLevelVariantSets* GetNewLevelVariantSets(
+	DATASMITHFACADE_API FDatasmithFacadeLevelVariantSets* GetNewLevelVariantSets(
 		int32 LevelVariantSetsIndex
 	);
 
-	void RemoveLevelVariantSets(
+	DATASMITHFACADE_API void RemoveLevelVariantSets(
 		FDatasmithFacadeLevelVariantSets* InLevelVariantSetsPtr
 	);
 
@@ -179,17 +179,17 @@ public:
 		SceneRef->RemoveLevelVariantSetsAt(LevelVariantSetsIndex);
 	}
 
-	void AddLevelSequence(
+	DATASMITHFACADE_API void AddLevelSequence(
 		FDatasmithFacadeLevelSequence* InLevelSequence
 	);
 
-	int32 GetLevelSequencesCount() const;
+	DATASMITHFACADE_API int32 GetLevelSequencesCount() const;
 
-	FDatasmithFacadeLevelSequence* GetNewLevelSequence(
+	DATASMITHFACADE_API FDatasmithFacadeLevelSequence* GetNewLevelSequence(
 		int32 LevelSequenceIndex
 	);
 
-	void RemoveLevelSequence(
+	DATASMITHFACADE_API void RemoveLevelSequence(
 		FDatasmithFacadeLevelSequence* InLevelSequence
 	);
 
@@ -200,17 +200,17 @@ public:
 		SceneRef->RemoveLevelSequenceAt(LevelSequenceIndex);
 	}
 
-	void AddMetaData(
+	DATASMITHFACADE_API void AddMetaData(
 		FDatasmithFacadeMetaData* InMetaDataPtr
 	);
 
-	int32 GetMetaDataCount() const;
+	DATASMITHFACADE_API int32 GetMetaDataCount() const;
 
 	/**
 	 *	Returns a new FDatasmithFacadeMetaData pointing to the MetaData at the specified index.
 	 *	If the given index is invalid, the returned value is nullptr.
 	 */
-	FDatasmithFacadeMetaData* GetNewMetaData(
+	DATASMITHFACADE_API FDatasmithFacadeMetaData* GetNewMetaData(
 		int32 MetaDataIndex
 	);
 
@@ -218,11 +218,11 @@ public:
 	 *	Returns a new FDatasmithFacadeMetaData pointing to the MetaData associated to the specified DatasmithElement.
 	 *	If there is no associated metadata or the element is null, the returned value is nullptr.
 	 */
-	FDatasmithFacadeMetaData* GetNewMetaData(
+	DATASMITHFACADE_API FDatasmithFacadeMetaData* GetNewMetaData(
 		FDatasmithFacadeElement* Element
 	);
 
-	void RemoveMetaData(
+	DATASMITHFACADE_API void RemoveMetaData(
 		FDatasmithFacadeMetaData* InMetaDataPtr
 	);
 
@@ -234,46 +234,46 @@ public:
 	}
 	
 	/** Set the Datasmith scene name */
-	void SetName(const TCHAR* InName);
+	DATASMITHFACADE_API void SetName(const TCHAR* InName);
 
 	/** Get the Datasmith scene file name */
-	const TCHAR* GetName() const;
+	DATASMITHFACADE_API const TCHAR* GetName() const;
 
 	/** Set the path to the folder where the .datasmith file will be saved. */
-	void SetOutputPath(const TCHAR* InOutputPath);
+	DATASMITHFACADE_API void SetOutputPath(const TCHAR* InOutputPath);
 
 	/** Get the path to the folder where the .datasmith file will be saved. */
-	const TCHAR* GetOutputPath() const;
+	DATASMITHFACADE_API const TCHAR* GetOutputPath() const;
 
 	/** Get the path were additional assets will be saved to. */
-	const TCHAR* GetAssetsOutputPath() const;
+	DATASMITHFACADE_API const TCHAR* GetAssetsOutputPath() const;
 
 	/** Get the Datasmith scene Geolocation data*/
-	void GetGeolocation(double& OutLatitude, double& OutLongitude, double& OutElevation) const;
+	DATASMITHFACADE_API void GetGeolocation(double& OutLatitude, double& OutLongitude, double& OutElevation) const;
 
 	/** Set the Datasmith scene Geolocation data*/
-	void SetGeolocationLatitude(double Latitude);
-	void SetGeolocationLongitude(double Longitude);
-	void SetGeolocationElevation(double Elevation);
+	DATASMITHFACADE_API void SetGeolocationLatitude(double Latitude);
+	DATASMITHFACADE_API void SetGeolocationLongitude(double Longitude);
+	DATASMITHFACADE_API void SetGeolocationElevation(double Elevation);
 
 	/** Instantiate an exporter and register export start time */
-	void PreExport();
+	DATASMITHFACADE_API void PreExport();
 
 	/** Validate assets and remove unused ones. */
-	void CleanUp();
+	DATASMITHFACADE_API void CleanUp();
 
 	/** 
 	 * Manually shutdown the Facade and close down all the core engine systems and release the resources they allocated
 	 * You don't need to call this function on Windows platform.
 	 */
-	static void Shutdown();
+	static DATASMITHFACADE_API void Shutdown();
 
 	/** Build and export a Datasmith scene instance and its scene element assets.
 	 *  The passed InOutputPath parameter will override any Name and OutputPath previously specified.
 	 *	@param bCleanupUnusedElements Remove unused meshes, textures and materials before exporting
 	 *	@return True if the scene was properly exported.
 	 */
-	bool ExportScene(
+	DATASMITHFACADE_API bool ExportScene(
 		const TCHAR* InOutputPath, // Datasmith scene output file path
 		bool bCleanupUnusedElements = true
 	);
@@ -282,25 +282,25 @@ public:
 	 *	@param bCleanupUnusedElements Remove unused meshes, textures and materials before exporting
 	 *	@return True if the scene was properly exported.
 	 */
-	bool ExportScene(
+	DATASMITHFACADE_API bool ExportScene(
 		bool bCleanupUnusedElements = true
 	);
 
 	/** Save Datasmith LevelSequences into files and specify those files in each corresponding LevelSequenceElement
 	 */
-	void SerializeLevelSequences();
+	DATASMITHFACADE_API void SerializeLevelSequences();
 
 	/**
 	 * Set the Datasmith scene's label.
 	 * This is mainly used in conjunction with DirectLink. The scene's label is used
 	 * to name the source (stream) created to broadcast the content of the scene
 	 */
-	void SetLabel(
+	DATASMITHFACADE_API void SetLabel(
 		const TCHAR* InSceneLabel
 	);
 
 	/** Return the Datasmith scene's label. */
-	const TCHAR* GetLabel() const;
+	DATASMITHFACADE_API const TCHAR* GetLabel() const;
 
 	void Reset()
 	{
@@ -385,7 +385,7 @@ protected:
 #endif
 	
 	// Return the build Datasmith scene instance.
-	TSharedRef<IDatasmithScene> GetScene() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithScene> GetScene() const;
 
 private:
 

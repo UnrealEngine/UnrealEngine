@@ -18,16 +18,16 @@ class IDatasmithScene;
 /**
  * This is the export for a DatasmithScene. Call PreExport, then Export to finish the export process.
  */
-class DATASMITHEXPORTER_API FDatasmithSceneExporter
+class FDatasmithSceneExporter
 {
 public:
-	FDatasmithSceneExporter();
-	~FDatasmithSceneExporter();
+	DATASMITHEXPORTER_API FDatasmithSceneExporter();
+	DATASMITHEXPORTER_API ~FDatasmithSceneExporter();
 
 	/**
 	 * Indicates that we're starting the export process. Starts the export metrics.
 	 */
-	void PreExport();
+	DATASMITHEXPORTER_API void PreExport();
 
 	/**
 	 * Exports the entire scene.
@@ -35,34 +35,34 @@ public:
 	 *
 	 * @param bCleanupUnusedElements Remove unused meshes, textures and materials before exporting
 	 */
-	void Export( TSharedRef< IDatasmithScene > DatasmithScene, bool bCleanupUnusedElements = true );
+	DATASMITHEXPORTER_API void Export( TSharedRef< IDatasmithScene > DatasmithScene, bool bCleanupUnusedElements = true );
 
 	/** Resets all the settings on the scene */
 	UE_DEPRECATED(5.1, "This function was selectively reseting the export state and was preserving the export paths. We should now directly set the fields we want to change instead.")
-	void Reset();
+	DATASMITHEXPORTER_API void Reset();
 
 	/** Sets the progress manager for visual feedback on exporting */
-	void SetProgressManager( const TSharedPtr< IDatasmithProgressManager >& InProgressManager );
+	DATASMITHEXPORTER_API void SetProgressManager( const TSharedPtr< IDatasmithProgressManager >& InProgressManager );
 
 	/** Sets the logger to store the summary of the export process */
-	void SetLogger( const TSharedPtr< FDatasmithLogger >& InLogger );
+	DATASMITHEXPORTER_API void SetLogger( const TSharedPtr< FDatasmithLogger >& InLogger );
 
 	/** Sets the name of the scene to export. The resulting file and folder will use this name. */
-    void SetName(const TCHAR* InName);
+    DATASMITHEXPORTER_API void SetName(const TCHAR* InName);
 
 	/** Gets the name of the scene to export. */
-	const TCHAR* GetName() const;
+	DATASMITHEXPORTER_API const TCHAR* GetName() const;
 
 	/**
 	 * Sets the output path to where this scene will be exported.
 	 */
-	void SetOutputPath(const TCHAR* InOutputPath);
-	const TCHAR* GetOutputPath() const;
+	DATASMITHEXPORTER_API void SetOutputPath(const TCHAR* InOutputPath);
+	DATASMITHEXPORTER_API const TCHAR* GetOutputPath() const;
 
 	/**
 	 * Gets the path to the assets output folder. This is where we output the mesh files, textures, etc.
 	 */
-	const TCHAR* GetAssetsOutputPath() const;
+	DATASMITHEXPORTER_API const TCHAR* GetAssetsOutputPath() const;
 
 private:
 	TUniquePtr< FDatasmithSceneExporterImpl > Impl;

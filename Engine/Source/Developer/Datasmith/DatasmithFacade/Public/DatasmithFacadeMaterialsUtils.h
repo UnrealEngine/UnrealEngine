@@ -16,7 +16,7 @@ class IDatasmithExpressionParameter;
 
 class FDatasmithFacadeMaterialExpression;
 
-class DATASMITHFACADE_API FDatasmithFacadeMaterialsUtils
+class FDatasmithFacadeMaterialsUtils
 {
 public:
 	//This is a static only class.
@@ -25,34 +25,34 @@ public:
 	struct FUVEditParameters
 	{
 		// UV space has its origin at top-left, with U going left-to-right, V top-to-bottom
-		void SetUVOffset( float X, float Y );
-		void GetUVOffset( float& OutX, float& OutY ) const;
+		DATASMITHFACADE_API void SetUVOffset( float X, float Y );
+		DATASMITHFACADE_API void GetUVOffset( float& OutX, float& OutY ) const;
 
 		//FVector2D UVTiling;
-		void SetUVTiling( float X, float Y );
-		void GetUVTiling( float& OutX, float& OutY ) const;
+		DATASMITHFACADE_API void SetUVTiling( float X, float Y );
+		DATASMITHFACADE_API void GetUVTiling( float& OutX, float& OutY ) const;
 
 		// W rotation center
-		void SetRotationPivot( float X, float Y, float Z );
-		void GetRotationPivot( float& OutX, float& OutY, float& OutZ ) const;
+		DATASMITHFACADE_API void SetRotationPivot( float X, float Y, float Z );
+		DATASMITHFACADE_API void GetRotationPivot( float& OutX, float& OutY, float& OutZ ) const;
 
 		// W rotation in degrees (rotation is counterclockwise)
-		void SetRotationAngle( float Angle );
-		float GetRotationAngle() const;
+		DATASMITHFACADE_API void SetRotationAngle( float Angle );
+		DATASMITHFACADE_API float GetRotationAngle() const;
 
 		// UV channel to use
-		void SetChannelIndex( uint8 ChannelIndex );
-		uint8 GetChannelIndex() const;
+		DATASMITHFACADE_API void SetChannelIndex( uint8 ChannelIndex );
+		DATASMITHFACADE_API uint8 GetChannelIndex() const;
 
 		// Enable "Real-World Scale" behavior as in 3ds max
-		void SetIsUsingRealWorldScale( bool bIsUsingRealWorldScale );
-		bool GetIsUsingRealWorldScale() const;
+		DATASMITHFACADE_API void SetIsUsingRealWorldScale( bool bIsUsingRealWorldScale );
+		DATASMITHFACADE_API bool GetIsUsingRealWorldScale() const;
 
 		// Enable mirroring of texture in U and V
-		void SetMirrorU( bool bMirrorU );
-		bool GetMirrorU() const;
-		void SetMirrorV( bool bMirrorV );
-		bool GetMirrorV() const;
+		DATASMITHFACADE_API void SetMirrorU( bool bMirrorU );
+		DATASMITHFACADE_API bool GetMirrorU() const;
+		DATASMITHFACADE_API void SetMirrorV( bool bMirrorV );
+		DATASMITHFACADE_API bool GetMirrorV() const;
 
 #ifdef SWIG_FACADE
 	protected:
@@ -69,7 +69,7 @@ public:
 	 * @param UVParameters			The UVEditParameters to apply
 	 * @return						Texture expression with UVEdit applied to it; nullptr if no TextureMapPath is specified
 	 */
-	static FDatasmithFacadeMaterialExpressionTexture* CreateNewFacadeTextureExpression( FDatasmithFacadeUEPbrMaterial& MaterialElement, const TCHAR* ParameterName, const TCHAR* TextureMapPath, const FUVEditParameters& UVParameters );
+	static DATASMITHFACADE_API FDatasmithFacadeMaterialExpressionTexture* CreateNewFacadeTextureExpression( FDatasmithFacadeUEPbrMaterial& MaterialElement, const TCHAR* ParameterName, const TCHAR* TextureMapPath, const FUVEditParameters& UVParameters );
 
 	// Helper struct used for reproducing the behavior of the optional value-type in interfaced language.
 	struct FWeightedMaterialExpressionParameters
@@ -82,15 +82,15 @@ public:
 		{}
 
 		// Set the color parameter taking linear channel input.
-		void SetColor( float R, float G, float B, float A );
+		DATASMITHFACADE_API void SetColor( float R, float G, float B, float A );
 		// Set the color parameter taking non-linear sRGB channel input.
-		void SetColorsRGB( uint8 R, uint8 G, uint8 B, uint8 A );
+		DATASMITHFACADE_API void SetColorsRGB( uint8 R, uint8 G, uint8 B, uint8 A );
 
-		void SetScalar( float Value );
+		DATASMITHFACADE_API void SetScalar( float Value );
 
-		void SetTextureMode( FDatasmithFacadeTexture::ETextureMode InTextureMode );
+		DATASMITHFACADE_API void SetTextureMode( FDatasmithFacadeTexture::ETextureMode InTextureMode );
 
-		void SetExpression( const FDatasmithFacadeMaterialExpression& InExpression );
+		DATASMITHFACADE_API void SetExpression( const FDatasmithFacadeMaterialExpression& InExpression );
 
 #ifdef SWIG_FACADE
 	protected:
@@ -117,7 +117,7 @@ public:
 	 * @param ParameterName					The display name for the Color or Scalar input
 	 * @param WeightedExpressionParamater	The structure defining the parameters of this weighted expression.				
 	 */
-	static FDatasmithFacadeMaterialExpression* CreateNewFacadeWeightedMaterialExpression( FDatasmithFacadeUEPbrMaterial& MaterialElement, const TCHAR* ParameterName, FWeightedMaterialExpressionParameters& WeightedExpressionParameter );
+	static DATASMITHFACADE_API FDatasmithFacadeMaterialExpression* CreateNewFacadeWeightedMaterialExpression( FDatasmithFacadeUEPbrMaterial& MaterialElement, const TCHAR* ParameterName, FWeightedMaterialExpressionParameters& WeightedExpressionParameter );
 
 	/**
 	 * Create a new FDatasmithFacadeTexture and automatically fill its properties from the given arguments.
@@ -126,5 +126,5 @@ public:
 	 * @param InTextureFilePath	The file path of the texture, used to determine the texture name and label as well.
 	 * @param InTextureMode		The mode of the texture, used to determine the texture name and label as well.
 	 */
-	static FDatasmithFacadeTexture* CreateSimpleTextureElement( const TCHAR* InTextureFilePath, FDatasmithFacadeTexture::ETextureMode InTextureMode = FDatasmithFacadeTexture::ETextureMode::Diffuse );
+	static DATASMITHFACADE_API FDatasmithFacadeTexture* CreateSimpleTextureElement( const TCHAR* InTextureFilePath, FDatasmithFacadeTexture::ETextureMode InTextureMode = FDatasmithFacadeTexture::ETextureMode::Diffuse );
 };

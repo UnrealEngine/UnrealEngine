@@ -27,20 +27,20 @@ enum class EDSResizedTexturesPath
 	ExportFolder
 };
 
-class DATASMITHEXPORTER_API FDatasmithExportOptions
+class FDatasmithExportOptions
 {
 public:
 
 	/** Creation of automatic flatten projection of UVs to be used on lightmaps */
-	static EDSExportLightmapUV LightmapUV;
+	static DATASMITHEXPORTER_API EDSExportLightmapUV LightmapUV;
 	/** Policy to create GPU friendly texture sizes */
-	static EDSResizeTextureMode ResizeTexturesMode;
+	static DATASMITHEXPORTER_API EDSResizeTextureMode ResizeTexturesMode;
 	/** it sets where the resized textures will be stored */
-	static EDSResizedTexturesPath PathTexturesMode;
+	static DATASMITHEXPORTER_API EDSResizedTexturesPath PathTexturesMode;
 	/** Maximum texture size allowed, this will be used in conjuction with ResizeTexturesMode */
-	static int32 MaxTextureSize;
-	static const int32 MaxUnrealSupportedTextureSize;
+	static DATASMITHEXPORTER_API int32 MaxTextureSize;
+	static DATASMITHEXPORTER_API const int32 MaxUnrealSupportedTextureSize;
 
 	/** Gamma of colors, usually 2.2 for Linear Workflow or 1.0 for classic workflow */
-	static float ColorGamma;
+	static DATASMITHEXPORTER_API float ColorGamma;
 };

@@ -7,7 +7,7 @@
 
 class IDatasmithKeyValueProperty;
 
-class DATASMITHFACADE_API FDatasmithFacadeKeyValueProperty : public FDatasmithFacadeElement
+class FDatasmithFacadeKeyValueProperty : public FDatasmithFacadeElement
 {
 public:
 	enum class EKeyValuePropertyType
@@ -20,7 +20,7 @@ public:
 		Vector
 	};
 
-	FDatasmithFacadeKeyValueProperty( const TCHAR* InName );
+	DATASMITHFACADE_API FDatasmithFacadeKeyValueProperty( const TCHAR* InName );
 
 	virtual ~FDatasmithFacadeKeyValueProperty() {}
 
@@ -52,7 +52,7 @@ public:
 protected:
 #endif
 
-	FDatasmithFacadeKeyValueProperty( const TSharedRef<IDatasmithKeyValueProperty>& InKeyValueProperty );
+	DATASMITHFACADE_API FDatasmithFacadeKeyValueProperty( const TSharedRef<IDatasmithKeyValueProperty>& InKeyValueProperty );
 
 	TSharedRef<IDatasmithKeyValueProperty> GetDatasmithKeyValueProperty() const
 	{

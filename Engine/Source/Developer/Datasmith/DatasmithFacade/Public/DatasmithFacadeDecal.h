@@ -6,76 +6,76 @@
 #include "DatasmithFacadeActor.h"
 #include "DatasmithFacadeMaterial.h"
 
-class DATASMITHFACADE_API FDatasmithFacadeActorDecal : public FDatasmithFacadeActor
+class FDatasmithFacadeActorDecal : public FDatasmithFacadeActor
 {
 	friend class FDatasmithFacadeScene;
 
 public:
-	FDatasmithFacadeActorDecal(
+	DATASMITHFACADE_API FDatasmithFacadeActorDecal(
 		const TCHAR* InElementName // Datasmith element name
 	);
 
 	virtual ~FDatasmithFacadeActorDecal() {}
 
 	/** Get the Decal element size */
-	void GetDimensions(double& OutX, double& OutY, double& OutZ) const;
+	DATASMITHFACADE_API void GetDimensions(double& OutX, double& OutY, double& OutZ) const;
 
 	/** Set the Decal element size */
-	void SetDimensions(double InX, double InY, double InZ);
+	DATASMITHFACADE_API void SetDimensions(double InX, double InY, double InZ);
 
 	/** Get the path name of the Material associated with the actor */
-	const TCHAR* GetDecalMaterialPathName() const;
+	DATASMITHFACADE_API const TCHAR* GetDecalMaterialPathName() const;
 
 	/** Set the path name of the Material that the Decal actor uses */
-	void SetDecalMaterialPathName(const TCHAR*);
+	DATASMITHFACADE_API void SetDecalMaterialPathName(const TCHAR*);
 
 	/** Get the order in which Decal element is rendered */
-	int32 GetSortOrder() const;
+	DATASMITHFACADE_API int32 GetSortOrder() const;
 
 	/** Set the order in which decal elements are rendered.  Higher values draw later (on top) */
-	void SetSortOrder(int32);
+	DATASMITHFACADE_API void SetSortOrder(int32);
 
 #ifdef SWIG_FACADE
 protected:
 #endif
-	FDatasmithFacadeActorDecal(
+	DATASMITHFACADE_API FDatasmithFacadeActorDecal(
 		const TSharedRef<IDatasmithDecalActorElement>& InInternalActor
 	);
 
-	TSharedRef<IDatasmithDecalActorElement> GetDatasmithDecalActorElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithDecalActorElement> GetDatasmithDecalActorElement() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeDecalMaterial : public FDatasmithFacadeBaseMaterial
+class FDatasmithFacadeDecalMaterial : public FDatasmithFacadeBaseMaterial
 {
 	friend class FDatasmithFacadeScene;
 
 public:
 
-	FDatasmithFacadeDecalMaterial(
+	DATASMITHFACADE_API FDatasmithFacadeDecalMaterial(
 		const TCHAR* InElementName // Datasmith element name
 	);
 
 	virtual ~FDatasmithFacadeDecalMaterial() {}
 
 	/** Get path name of the diffuse texture associated with the material */
-	const TCHAR* GetDiffuseTexturePathName() const;
+	DATASMITHFACADE_API const TCHAR* GetDiffuseTexturePathName() const;
 
 	/** Set path name of the diffuse texture associated with the material */
-	void SetDiffuseTexturePathName(const TCHAR* DiffuseTexturePathName);
+	DATASMITHFACADE_API void SetDiffuseTexturePathName(const TCHAR* DiffuseTexturePathName);
 
 	/** Get path name of the normal texture associated with the material */
-	const TCHAR* GetNormalTexturePathName() const;
+	DATASMITHFACADE_API const TCHAR* GetNormalTexturePathName() const;
 
 	/** Set path name of the normal texture associated with the material */
-	void SetNormalTexturePathName(const TCHAR* NormalTexturePathName);
+	DATASMITHFACADE_API void SetNormalTexturePathName(const TCHAR* NormalTexturePathName);
 
 #ifdef SWIG_FACADE
 protected:
 #endif
 
-	FDatasmithFacadeDecalMaterial(
+	DATASMITHFACADE_API FDatasmithFacadeDecalMaterial(
 		const TSharedRef<IDatasmithDecalMaterialElement>& InMaterialRef
 	);
 
-	TSharedRef<IDatasmithDecalMaterialElement> GetDatasmithDecalMaterial() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithDecalMaterialElement> GetDatasmithDecalMaterial() const;
 };

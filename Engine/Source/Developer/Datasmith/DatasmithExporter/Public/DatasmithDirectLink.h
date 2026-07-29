@@ -18,22 +18,22 @@ namespace DirectLink
 class FEndpoint;
 }
 
-class DATASMITHEXPORTER_API FDatasmithDirectLink
+class FDatasmithDirectLink
 {
 public:
-	static int32 ValidateCommunicationSetup();
-	static bool Shutdown();
+	static DATASMITHEXPORTER_API int32 ValidateCommunicationSetup();
+	static DATASMITHEXPORTER_API bool Shutdown();
 
 public:
-	FDatasmithDirectLink();
+	DATASMITHEXPORTER_API FDatasmithDirectLink();
 
-	bool InitializeForScene(const TSharedRef<IDatasmithScene>& Scene);
-	bool UpdateScene(const TSharedRef<IDatasmithScene>& Scene);
+	DATASMITHEXPORTER_API bool InitializeForScene(const TSharedRef<IDatasmithScene>& Scene);
+	DATASMITHEXPORTER_API bool UpdateScene(const TSharedRef<IDatasmithScene>& Scene);
 
 	/**
 	 * Close the initialized DirectLink source if any.
 	 */
-	void CloseCurrentSource();
+	DATASMITHEXPORTER_API void CloseCurrentSource();
 
-	static TSharedRef<DirectLink::FEndpoint, ESPMode::ThreadSafe> GetEnpoint();
+	static DATASMITHEXPORTER_API TSharedRef<DirectLink::FEndpoint, ESPMode::ThreadSafe> GetEnpoint();
 };

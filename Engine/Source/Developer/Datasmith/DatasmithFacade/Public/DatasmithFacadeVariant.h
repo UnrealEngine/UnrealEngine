@@ -42,83 +42,83 @@ DS_CHECK_ENUM_MISMATCH(Color)
 DS_CHECK_ENUM_MISMATCH(Option)
 #undef DS_CHECK_ENUM_MISMATCH
 
-class DATASMITHFACADE_API FDatasmithFacadePropertyCapture :
+class FDatasmithFacadePropertyCapture :
 	public FDatasmithFacadeElement
 {
 public:
 
-	FDatasmithFacadePropertyCapture();
+	DATASMITHFACADE_API FDatasmithFacadePropertyCapture();
 
 	virtual ~FDatasmithFacadePropertyCapture() {}
 
-	void SetPropertyPath(const TCHAR* Path);
+	DATASMITHFACADE_API void SetPropertyPath(const TCHAR* Path);
 
-	const TCHAR* GetPropertyPath();
+	DATASMITHFACADE_API const TCHAR* GetPropertyPath();
 
-	EDatasmithFacadePropertyCategory GetCategory() const;
+	DATASMITHFACADE_API EDatasmithFacadePropertyCategory GetCategory() const;
 
 #ifdef SWIG_FACADE
 protected:
 #endif
 
-	explicit FDatasmithFacadePropertyCapture(
+	DATASMITHFACADE_API explicit FDatasmithFacadePropertyCapture(
 		const TSharedRef<IDatasmithBasePropertyCaptureElement>& InInternalPropertyCapture
 	);
 
-	TSharedRef<IDatasmithBasePropertyCaptureElement> GetDatasmithPropertyCapture() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithBasePropertyCaptureElement> GetDatasmithPropertyCapture() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeActorBinding :
+class FDatasmithFacadeActorBinding :
 	public FDatasmithFacadeElement
 {
 public:
 
-	FDatasmithFacadeActorBinding(
+	DATASMITHFACADE_API FDatasmithFacadeActorBinding(
 		FDatasmithFacadeActor* InActorPtr
 	);
 
 	virtual ~FDatasmithFacadeActorBinding() {}
 
-	void AddPropertyCapture(
+	DATASMITHFACADE_API void AddPropertyCapture(
 		FDatasmithFacadePropertyCapture* InPropertyCapturePtr
 	);
 
-	int32 GetPropertyCapturesCount() const;
+	DATASMITHFACADE_API int32 GetPropertyCapturesCount() const;
 
-	FDatasmithFacadePropertyCapture* GetNewPropertyCapture(
+	DATASMITHFACADE_API FDatasmithFacadePropertyCapture* GetNewPropertyCapture(
 		int32 PropertyCaptureIndex
 	);
 
-	void RemovePropertyCapture(
+	DATASMITHFACADE_API void RemovePropertyCapture(
 		FDatasmithFacadePropertyCapture* InPropertyCapturePtr
 	);
 
-	void AddRelativeLocationCapture(
+	DATASMITHFACADE_API void AddRelativeLocationCapture(
 		double X,
 		double Y,
 		double Z
 	);
 
-	void AddRelativeRotationCapture(
+	DATASMITHFACADE_API void AddRelativeRotationCapture(
 		double Pitch,
 		double Yaw,
 		double Roll
 	);
 
-	void AddRelativeRotationCapture(
+	DATASMITHFACADE_API void AddRelativeRotationCapture(
 		double X,
 		double Y,
 		double Z,
 		double W
 	);
 
-	void AddRelativeScaleCapture(
+	DATASMITHFACADE_API void AddRelativeScaleCapture(
 		double X,
 		double Y,
 		double Z
 	);
 
-	void AddRelativeTransformCapture(
+	DATASMITHFACADE_API void AddRelativeTransformCapture(
 		const double InMatrix[16],
 		bool bRowMajor = false
 	);
@@ -136,11 +136,11 @@ public:
 		AddRelativeTransformCapture(InMatrixD, bRowMajor);
 	}
 
-	void AddVisibilityCapture(
+	DATASMITHFACADE_API void AddVisibilityCapture(
 		bool bInVisibility
 	);
 
-	void AddMaterialCapture(
+	DATASMITHFACADE_API void AddMaterialCapture(
 		FDatasmithFacadeBaseMaterial* InMaterialPtr
 	);
 
@@ -148,35 +148,35 @@ public:
 protected:
 #endif
 
-	explicit FDatasmithFacadeActorBinding(
+	DATASMITHFACADE_API explicit FDatasmithFacadeActorBinding(
 		const TSharedRef<IDatasmithActorBindingElement>& InInternalActorBinding
 	);
 
-	TSharedRef<IDatasmithActorBindingElement> GetDatasmithActorBinding() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithActorBindingElement> GetDatasmithActorBinding() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeVariant :
+class FDatasmithFacadeVariant :
 	public FDatasmithFacadeElement
 {
 public:
 
-	FDatasmithFacadeVariant(
+	DATASMITHFACADE_API FDatasmithFacadeVariant(
 		const TCHAR* InElementName
 	);
 
 	virtual ~FDatasmithFacadeVariant() {}
 
-	void AddActorBinding(
+	DATASMITHFACADE_API void AddActorBinding(
 		FDatasmithFacadeActorBinding* InActorBindingPtr
 	);
 
-	int32 GetActorBindingsCount() const;
+	DATASMITHFACADE_API int32 GetActorBindingsCount() const;
 
-	FDatasmithFacadeActorBinding* GetNewActorBinding(
+	DATASMITHFACADE_API FDatasmithFacadeActorBinding* GetNewActorBinding(
 		int32 ActorBindingIndex
 	);
 
-	void RemoveActorBinding(
+	DATASMITHFACADE_API void RemoveActorBinding(
 		FDatasmithFacadeActorBinding* InActorBindingPtr
 	);
 
@@ -184,35 +184,35 @@ public:
 protected:
 #endif
 
-	explicit FDatasmithFacadeVariant(
+	DATASMITHFACADE_API explicit FDatasmithFacadeVariant(
 		const TSharedRef<IDatasmithVariantElement>& InInternalVariant
 	);
 
-	TSharedRef<IDatasmithVariantElement> GetDatasmithVariant() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithVariantElement> GetDatasmithVariant() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeVariantSet :
+class FDatasmithFacadeVariantSet :
 	public FDatasmithFacadeElement
 {
 public:
 
-	FDatasmithFacadeVariantSet(
+	DATASMITHFACADE_API FDatasmithFacadeVariantSet(
 		const TCHAR* InElementName
 	);
 
 	virtual ~FDatasmithFacadeVariantSet() {}
 
-	void AddVariant(
+	DATASMITHFACADE_API void AddVariant(
 		FDatasmithFacadeVariant* InVariantPtr
 	);
 
-	int32 GetVariantsCount() const;
+	DATASMITHFACADE_API int32 GetVariantsCount() const;
 
-	FDatasmithFacadeVariant* GetNewVariant(
+	DATASMITHFACADE_API FDatasmithFacadeVariant* GetNewVariant(
 		int32 VariantIndex
 	);
 
-	void RemoveVariant(
+	DATASMITHFACADE_API void RemoveVariant(
 		FDatasmithFacadeVariant* InVariantPtr
 	);
 
@@ -220,35 +220,35 @@ public:
 protected:
 #endif
 
-	explicit FDatasmithFacadeVariantSet(
+	DATASMITHFACADE_API explicit FDatasmithFacadeVariantSet(
 		const TSharedRef<IDatasmithVariantSetElement>& InInternalVariantSet
 	);
 
-	TSharedRef<IDatasmithVariantSetElement> GetDatasmithVariantSet() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithVariantSetElement> GetDatasmithVariantSet() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeLevelVariantSets :
+class FDatasmithFacadeLevelVariantSets :
 	public FDatasmithFacadeElement
 {
 public:
 
-	FDatasmithFacadeLevelVariantSets(
+	DATASMITHFACADE_API FDatasmithFacadeLevelVariantSets(
 		const TCHAR* InElementName
 	);
 
 	virtual ~FDatasmithFacadeLevelVariantSets() {}
 
-	void AddVariantSet(
+	DATASMITHFACADE_API void AddVariantSet(
 		FDatasmithFacadeVariantSet* InVariantSetPtr
 	);
 
-	int32 GetVariantSetsCount() const;
+	DATASMITHFACADE_API int32 GetVariantSetsCount() const;
 
-	FDatasmithFacadeVariantSet* GetNewVariantSet(
+	DATASMITHFACADE_API FDatasmithFacadeVariantSet* GetNewVariantSet(
 		int32 VariantSetIndex
 	);
 
-	void RemoveVariantSet(
+	DATASMITHFACADE_API void RemoveVariantSet(
 		FDatasmithFacadeVariantSet* InVariantSetPtr
 	);
 
@@ -256,9 +256,9 @@ public:
 protected:
 #endif
 
-	explicit FDatasmithFacadeLevelVariantSets(
+	DATASMITHFACADE_API explicit FDatasmithFacadeLevelVariantSets(
 		const TSharedRef<IDatasmithLevelVariantSetsElement>& InInternalLevelVariantsSet
 	);
 
-	TSharedRef<IDatasmithLevelVariantSetsElement> GetDatasmithLevelVariantSets() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithLevelVariantSetsElement> GetDatasmithLevelVariantSets() const;
 };

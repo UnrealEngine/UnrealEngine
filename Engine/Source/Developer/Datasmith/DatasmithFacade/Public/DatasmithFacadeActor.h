@@ -8,7 +8,7 @@
 class IDatasmithActorElement;
 class IDatasmithMetaDataElement;
 
-class DATASMITHFACADE_API FDatasmithFacadeActor :
+class FDatasmithFacadeActor :
 	public FDatasmithFacadeElement
 {
 public:
@@ -28,13 +28,13 @@ public:
 		Unsupported,
 	};
 
-	FDatasmithFacadeActor(
+	DATASMITHFACADE_API FDatasmithFacadeActor(
 		const TCHAR* InElementName
 	);
 
 	virtual ~FDatasmithFacadeActor() {}
 
-	void SetWorldTransform(
+	DATASMITHFACADE_API void SetWorldTransform(
 		const double InWorldMatrix[16],
 		bool bRowMajor = false
 	);
@@ -52,106 +52,106 @@ public:
 		SetWorldTransform(InMatrixD, bRowMajor);
 	}
 
-	void SetScale(
+	DATASMITHFACADE_API void SetScale(
 		double X,
 		double Y,
 		double Z
 	);
 
-	void GetScale(
+	DATASMITHFACADE_API void GetScale(
 		double& OutX,
 		double& OutY,
 		double& OutZ
 	) const;
 
-	void SetRotation(
+	DATASMITHFACADE_API void SetRotation(
 		double Pitch,
 		double Yaw,
 		double Roll
 	);
 
-	void GetRotation(
+	DATASMITHFACADE_API void GetRotation(
 		double& OutPitch,
 		double& OutYaw,
 		double& OutRoll
 	) const;
 
-	void SetRotation(
+	DATASMITHFACADE_API void SetRotation(
 		double X,
 		double Y,
 		double Z,
 		double W
 	);
 
-	void GetRotation(
+	DATASMITHFACADE_API void GetRotation(
 		double& OutX,
 		double& OutY,
 		double& OutZ,
 		double& OutW
 	) const;
 
-	void SetTranslation(
+	DATASMITHFACADE_API void SetTranslation(
 		double X,
 		double Y,
 		double Z
 	);
 
-	void GetTranslation(
+	DATASMITHFACADE_API void GetTranslation(
 		double& OutX,
 		double& OutY,
 		double& OutZ
 	) const;
 
 	// Set the layer of the Datasmith actor.
-	void SetLayer(
+	DATASMITHFACADE_API void SetLayer(
 		const TCHAR* InLayerName
 	);
 
 	// Get the layer of the Datasmith actor.
-	const TCHAR* GetLayer() const;
+	DATASMITHFACADE_API const TCHAR* GetLayer() const;
 
 	// Add a new tag to the Datasmith actor.
-	void AddTag(
+	DATASMITHFACADE_API void AddTag(
 		const TCHAR* InTag
 	);
 
 	// Remove all Tags on the Actor element
-	void ResetTags();
+	DATASMITHFACADE_API void ResetTags();
 
 	// Get the number of tags attached to an Actor element
-	int32 GetTagsCount() const;
+	DATASMITHFACADE_API int32 GetTagsCount() const;
 
 	// Get the 'TagIndex'th tag of an Actor element
-	const TCHAR* GetTag(
+	DATASMITHFACADE_API const TCHAR* GetTag(
 		int32 TagIndex
 	) const;
 
 	// Get whether or not the Datasmith actor is a component when used in a hierarchy.
-	bool IsComponent() const;
+	DATASMITHFACADE_API bool IsComponent() const;
 
 	// Set whether or not the Datasmith actor is a component when used in a hierarchy.
-	void SetIsComponent(
+	DATASMITHFACADE_API void SetIsComponent(
 		bool bInIsComponent
 	);
 
 	// Add a new child to the Datasmith actor.
-	void AddChild(
+	DATASMITHFACADE_API void AddChild(
 		FDatasmithFacadeActor* InChildActorPtr // Datasmith child actor
 	);
 
 	// Get the number of children on this actor
-	int32 GetChildrenCount() const;
+	DATASMITHFACADE_API int32 GetChildrenCount() const;
 
 	/**
 	 *	Returns a new FDatasmithFacadeActor pointing to the InIndex-th child of the mesh actor
 	 *	If there is no child at the given index, returned value is nullptr.
 	 *	The caller is responsible of deleting the returned object pointer.
 	 */
-	FDatasmithFacadeActor* GetNewChild(
+	DATASMITHFACADE_API FDatasmithFacadeActor* GetNewChild(
 		int32 InIndex
 	);
 
-	void RemoveChild(
+	DATASMITHFACADE_API void RemoveChild(
 		FDatasmithFacadeActor* InChild
 	);
 
@@ -166,42 +166,42 @@ public:
 	}
 
 	// Set a mesh actor's visibility
-	void SetVisibility(
+	DATASMITHFACADE_API void SetVisibility(
 		bool bInVisibility
 	);
 
 	// Get a mesh actor's visibility
-	bool GetVisibility() const;
+	DATASMITHFACADE_API bool GetVisibility() const;
 
-	void SetCastShadow(
+	DATASMITHFACADE_API void SetCastShadow(
 		bool bInCastShadow
 	);
 
-	bool GetCastShadow() const;
+	DATASMITHFACADE_API bool GetCastShadow() const;
 
-	EActorType GetActorType() const;
+	DATASMITHFACADE_API EActorType GetActorType() const;
 
 #ifdef SWIG_FACADE
 protected:
 #endif
 
-	explicit FDatasmithFacadeActor(
+	DATASMITHFACADE_API explicit FDatasmithFacadeActor(
 		const TSharedRef<IDatasmithActorElement>& InInternalActor
 	);
 
-	static EActorType GetActorType(
+	static DATASMITHFACADE_API EActorType GetActorType(
 		const TSharedPtr<const IDatasmithActorElement>& InActor
 	);
 
-	static FDatasmithFacadeActor* GetNewFacadeActorFromSharedPtr(
+	static DATASMITHFACADE_API FDatasmithFacadeActor* GetNewFacadeActorFromSharedPtr(
 		const TSharedPtr<IDatasmithActorElement>& InActor
 	);
 
 	// Convert a source matrix into a Datasmith actor transform.
-	FTransform ConvertTransform(
+	DATASMITHFACADE_API FTransform ConvertTransform(
 		const double InSourceMatrix[16],
 		bool bRowMajor
 	) const;
 
-	TSharedRef<IDatasmithActorElement> GetDatasmithActorElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithActorElement> GetDatasmithActorElement() const;
 };

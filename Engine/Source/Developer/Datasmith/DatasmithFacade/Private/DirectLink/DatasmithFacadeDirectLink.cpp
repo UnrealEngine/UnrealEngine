@@ -13,6 +13,9 @@
 
 #include "DatasmithDirectLink.h"
 
+FDatasmithFacadeDirectLink::FDatasmithFacadeDirectLink() = default;
+FDatasmithFacadeDirectLink::~FDatasmithFacadeDirectLink() = default;
+
 bool FDatasmithFacadeDirectLink::Init()
 {
 	return Init(false, nullptr);
@@ -41,6 +44,11 @@ bool FDatasmithFacadeDirectLink::Init(bool bUseDatasmithExporterUI, const TCHAR*
 
 	UE_LOGF(LogDatasmithFacade, Display, "FDatasmithFacadeDirectLink Init OK");
 	return true;
+}
+
+int FDatasmithFacadeDirectLink::ValidateCommunicationSetup()
+{
+	return FDatasmithDirectLink::ValidateCommunicationSetup();
 }
 
 bool FDatasmithFacadeDirectLink::Shutdown()

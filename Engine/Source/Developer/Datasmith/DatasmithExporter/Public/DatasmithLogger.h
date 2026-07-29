@@ -10,26 +10,26 @@ class FDatasmithLoggerImpl;
 * Logger that holds the errors during the export process.
 * The user plugin should display the list of errors at the end of the export.
 */
-class DATASMITHEXPORTER_API FDatasmithLogger
+class FDatasmithLogger
 {
 public:
-	FDatasmithLogger();
-	virtual ~FDatasmithLogger();
+	DATASMITHEXPORTER_API FDatasmithLogger();
+	DATASMITHEXPORTER_API virtual ~FDatasmithLogger();
 
-	void AddGeneralError(const TCHAR* InError);
-	int32 GetGeneralErrorsCount();
-	const TCHAR* GetGeneralError(int32 Index) const;
-	void ResetGeneralErrors();
+	DATASMITHEXPORTER_API void AddGeneralError(const TCHAR* InError);
+	DATASMITHEXPORTER_API int32 GetGeneralErrorsCount();
+	DATASMITHEXPORTER_API const TCHAR* GetGeneralError(int32 Index) const;
+	DATASMITHEXPORTER_API void ResetGeneralErrors();
 
-	void AddTextureError(const TCHAR* InError);
-	int32 GetTextureErrorsCount();
-	const TCHAR* GetTextureError(int32 Index) const;
-	void ResetTextureErrors();
+	DATASMITHEXPORTER_API void AddTextureError(const TCHAR* InError);
+	DATASMITHEXPORTER_API int32 GetTextureErrorsCount();
+	DATASMITHEXPORTER_API const TCHAR* GetTextureError(int32 Index) const;
+	DATASMITHEXPORTER_API void ResetTextureErrors();
 
-	void AddMissingAssetError(const TCHAR* InError);
-	int32 GetMissingAssetErrorsCount();
-	const TCHAR* GetMissingAssetError(int32 Index) const;
-	void ResetMissingAssetErrors();
+	DATASMITHEXPORTER_API void AddMissingAssetError(const TCHAR* InError);
+	DATASMITHEXPORTER_API int32 GetMissingAssetErrorsCount();
+	DATASMITHEXPORTER_API const TCHAR* GetMissingAssetError(int32 Index) const;
+	DATASMITHEXPORTER_API void ResetMissingAssetErrors();
 
 protected:
 	FDatasmithLoggerImpl* Impl;

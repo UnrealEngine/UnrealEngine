@@ -9,22 +9,22 @@ class FDatasmithFacadeKeyValueProperty;
 class FDatasmithFacadeScene;
 class IDatasmithMetaDataElement;
 
-class DATASMITHFACADE_API FDatasmithFacadeMetaData : public FDatasmithFacadeElement
+class FDatasmithFacadeMetaData : public FDatasmithFacadeElement
 {
 public:	
 
-	FDatasmithFacadeMetaData(
+	DATASMITHFACADE_API FDatasmithFacadeMetaData(
 		const TCHAR* InElementName
 	);
 
 	// Add a boolean property to this meta data.
-	void AddPropertyBoolean(
+	DATASMITHFACADE_API void AddPropertyBoolean(
 		const TCHAR* InPropertyName,
 		bool bInPropertyValue
 	);
 
 	// Add an sRGBA color property to this meta data.
-	void AddPropertyColor(
+	DATASMITHFACADE_API void AddPropertyColor(
 		const TCHAR*  InPropertyName,
 		uint8 InR,
 		uint8 InG,
@@ -33,48 +33,48 @@ public:
 	);
 
 	// Add a float property to this meta data.
-	void AddPropertyFloat(
+	DATASMITHFACADE_API void AddPropertyFloat(
 		const TCHAR* InPropertyName,
 		float InPropertyValue
 	);
 
 	// Add a string property to this meta data.
-	void AddPropertyString(
+	DATASMITHFACADE_API void AddPropertyString(
 		const TCHAR* InPropertyName,
 		const TCHAR* InPropertyValue
 	);
 
 	// Add a texture property to this meta data.
-	void AddPropertyTexture(
+	DATASMITHFACADE_API void AddPropertyTexture(
 		const TCHAR* InPropertyName,
 		const TCHAR* InTextureFilePath
 	);
 
 	// Add a vector property to this meta data.
-	void AddPropertyVector(
+	DATASMITHFACADE_API void AddPropertyVector(
 		const TCHAR* InPropertyName,
 		const TCHAR* InPropertyValue
 	);
 
-	void AddProperty(
+	DATASMITHFACADE_API void AddProperty(
 		const FDatasmithFacadeKeyValueProperty* InProperty
 	);
 
 	// Get the total amount of properties in this meta data.
-	int32 GetPropertiesCount() const;
+	DATASMITHFACADE_API int32 GetPropertiesCount() const;
 
 	/** Returns a new FDatasmithFacadeKeyValueProperty pointing to the KeyValueProperty at the given index, the returned value must be deleted after used, can be nullptr. */
-	FDatasmithFacadeKeyValueProperty* GetNewProperty(
+	DATASMITHFACADE_API FDatasmithFacadeKeyValueProperty* GetNewProperty(
 		int32 PropertyIndex
 	) const;
 	
 	/** Sets the Datasmith element that is associated with this meta data */
-	void SetAssociatedElement(
+	DATASMITHFACADE_API void SetAssociatedElement(
 		const FDatasmithFacadeElement* Element
 	);
 
 	/** Remove the property from this meta data */
-	void RemoveProperty(
+	DATASMITHFACADE_API void RemoveProperty(
 		const FDatasmithFacadeKeyValueProperty* Property
 	);
 
@@ -88,9 +88,9 @@ public:
 protected:
 #endif
 
-	FDatasmithFacadeMetaData(
+	DATASMITHFACADE_API FDatasmithFacadeMetaData(
 		const TSharedRef<IDatasmithMetaDataElement>& InMetaDataElement
 	);
 
-	TSharedRef<IDatasmithMetaDataElement> GetDatasmithMetaDataElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithMetaDataElement> GetDatasmithMetaDataElement() const;
 };

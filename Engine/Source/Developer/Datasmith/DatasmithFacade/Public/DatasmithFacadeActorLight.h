@@ -9,29 +9,29 @@
 class IDatasmithLightActorElement;
 class IDatasmithPointLightElement;
 
-class DATASMITHFACADE_API FDatasmithFacadeActorLight : public FDatasmithFacadeActor
+class FDatasmithFacadeActorLight : public FDatasmithFacadeActor
 {
 public:
 	virtual ~FDatasmithFacadeActorLight() {}
 
 	/** Return true on light enabled, false otherwise */
-	bool IsEnabled() const;
+	DATASMITHFACADE_API bool IsEnabled() const;
 
 	/** Set enable property of the light */
-	void SetEnabled(
+	DATASMITHFACADE_API void SetEnabled(
 		bool bIsEnabled
 	);
 
 	/** Get light intensity */
-	double GetIntensity() const;
+	DATASMITHFACADE_API double GetIntensity() const;
 
 	/** Set light intensity */
-	void SetIntensity(
+	DATASMITHFACADE_API void SetIntensity(
 		double Intensity
 	);
 
 	/** Get light color in sRGB mode */
-	void GetColor(
+	DATASMITHFACADE_API void GetColor(
 		uint8& OutR,
 		uint8& OutG,
 		uint8& OutB,
@@ -39,7 +39,7 @@ public:
 	) const;
 
 	/** Get light color on linear mode */
-	void GetColor(
+	DATASMITHFACADE_API void GetColor(
 		float& OutR,
 		float& OutG,
 		float& OutB,
@@ -47,7 +47,7 @@ public:
 	) const;
 
 	/** Set the Datasmith light sRGBA color. */
-	void SetColor(
+	DATASMITHFACADE_API void SetColor(
 		uint8 InR,
 		uint8 InG,
 		uint8 InB,
@@ -55,7 +55,7 @@ public:
 	);
 
 	/** Set the Datasmith light linear color. */
-	void SetColor(
+	DATASMITHFACADE_API void SetColor(
 		float InR,
 		float InG,
 		float InB,
@@ -63,61 +63,61 @@ public:
 	);
 
 	/** Get the light temperature in Kelvin */
-	double GetTemperature() const;
+	DATASMITHFACADE_API double GetTemperature() const;
 
 	/** Set the light temperature in Kelvin */
-	void SetTemperature(
+	DATASMITHFACADE_API void SetTemperature(
 		double Temperature
 	);
 
 	/** Get if the light color is controlled by temperature */
-	bool GetUseTemperature() const;
+	DATASMITHFACADE_API bool GetUseTemperature() const;
 
 	/** Set if the light color is controlled by temperature */
-	void SetUseTemperature(
+	DATASMITHFACADE_API void SetUseTemperature(
 		bool bUseTemperature
 	);
 
 	/** Get the path of the Ies definition file */
-	const TCHAR* GetIesFile() const;
+	DATASMITHFACADE_API const TCHAR* GetIesFile() const;
 
-	void WriteIESFile(
+	DATASMITHFACADE_API void WriteIESFile(
 		const TCHAR* InIESFileFolder,
 		const TCHAR* InIESFileName,
 		const TCHAR* InIESData
 	);
 
 	/** Set the path of the Ies definition file */
-	void SetIesFile(
+	DATASMITHFACADE_API void SetIesFile(
 		const TCHAR* IesFile
 	);
 
 	/** Get if this light is controlled by Ies definition file */
-	bool GetUseIes() const;
+	DATASMITHFACADE_API bool GetUseIes() const;
 
 	/** Set if this light is controlled by Ies definition file */
-	void SetUseIes(
+	DATASMITHFACADE_API void SetUseIes(
 		bool bUseIes
 	);
 
 	/** Get the Ies brightness multiplier */
-	double GetIesBrightnessScale() const;
+	DATASMITHFACADE_API double GetIesBrightnessScale() const;
 
 	/** Set the Ies brightness multiplier */
-	void SetIesBrightnessScale(
+	DATASMITHFACADE_API void SetIesBrightnessScale(
 		double IesBrightnessScale
 	);
 
 	/** Get if the emissive amount of the ies is controlled by the brightness scale */
-	bool GetUseIesBrightness() const;
+	DATASMITHFACADE_API bool GetUseIesBrightness() const;
 
 	/** Set if the emissive amount of the ies is controlled by the brightness scale */
-	void SetUseIesBrightness(
+	DATASMITHFACADE_API void SetUseIesBrightness(
 		bool bUseIesBrightness
 	);
 
 	/** Get the rotation applied to the IES shape in the form of quaternion members */
-	void GetIesRotation(
+	DATASMITHFACADE_API void GetIesRotation(
 		float& OutX,
 		float& OutY,
 		float& OutZ,
@@ -125,14 +125,14 @@ public:
 	) const;
 
 	/** Get the rotation applied to the IES shape in the form of euler angles */
-	void GetIesRotation(
+	DATASMITHFACADE_API void GetIesRotation(
 		float& OutPitch,
 		float& OutYaw,
 		float& OutRoll
 	) const;
 
 	/** Set the rotation to apply to the IES shape in Quaternion format */
-	void SetIesRotation(
+	DATASMITHFACADE_API void SetIesRotation(
 		float X,
 		float Y,
 		float Z,
@@ -140,7 +140,7 @@ public:
 	);
 
 	/** Set the rotation to apply to the IES shape from euler angles */
-	void SetIesRotation(
+	DATASMITHFACADE_API void SetIesRotation(
 		float Pitch,
 		float Yaw,
 		float Roll
@@ -151,29 +151,29 @@ public:
 	 *	If no light function material is set on this light, returned value is nullptr.
 	 *	The caller is responsible of deleting the returned object pointer.
 	 **/
-	FDatasmithFacadeMaterialID* GetNewLightFunctionMaterial();
+	DATASMITHFACADE_API FDatasmithFacadeMaterialID* GetNewLightFunctionMaterial();
 
 	/** Set the light function material on this light */
-	void SetLightFunctionMaterial(
+	DATASMITHFACADE_API void SetLightFunctionMaterial(
 		FDatasmithFacadeMaterialID& InMaterial
 	);
 
 	/** Set the light function material on this light */
-	void SetLightFunctionMaterial(
+	DATASMITHFACADE_API void SetLightFunctionMaterial(
 		const TCHAR* InMaterialName
 	);
 
 #ifdef SWIG_FACADE
 protected:
 #endif
-	FDatasmithFacadeActorLight(
+	DATASMITHFACADE_API FDatasmithFacadeActorLight(
 		const TSharedRef<IDatasmithLightActorElement>& InInternalActor
 	);
 
-	TSharedRef<IDatasmithLightActorElement> GetDatasmithLightActorElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithLightActorElement> GetDatasmithLightActorElement() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadePointLight : public FDatasmithFacadeActorLight
+class FDatasmithFacadePointLight : public FDatasmithFacadeActorLight
 {
 public:
 	// Possible Datasmith point light intensity units.
@@ -185,46 +185,46 @@ public:
 		Lumens
 	};
 
-	FDatasmithFacadePointLight(
+	DATASMITHFACADE_API FDatasmithFacadePointLight(
 		const TCHAR* InElementName
 	);
 
 	virtual ~FDatasmithFacadePointLight() {}
 
-	void SetIntensityUnits(
+	DATASMITHFACADE_API void SetIntensityUnits(
 		EPointLightIntensityUnit InUnits
 	);
 	
-	EPointLightIntensityUnit GetIntensityUnits() const;
+	DATASMITHFACADE_API EPointLightIntensityUnit GetIntensityUnits() const;
 
 	/** Get light radius, width in case of 2D light sources */
-	float GetSourceRadius() const;
+	DATASMITHFACADE_API float GetSourceRadius() const;
 
 	/** Set light radius, width in case of 2D light sources */
-	void SetSourceRadius(
+	DATASMITHFACADE_API void SetSourceRadius(
 		float SourceRadius
 	);
 
 	/** Get light length only affects 2D shaped lights */
-	float GetSourceLength() const;
+	DATASMITHFACADE_API float GetSourceLength() const;
 
 	/** Set light length only affects 2D shaped lights */
-	void SetSourceLength(
+	DATASMITHFACADE_API void SetSourceLength(
 		float SourceLength
 	);
 
 	/** Get attenuation radius in centimeters */
-	float GetAttenuationRadius() const;
+	DATASMITHFACADE_API float GetAttenuationRadius() const;
 
 	/** Set attenuation radius in centimeters */
-	void SetAttenuationRadius(
+	DATASMITHFACADE_API void SetAttenuationRadius(
 		float AttenuationRadius
 	);
 
 #ifdef SWIG_FACADE
 protected:
 #endif
-	FDatasmithFacadePointLight(
+	DATASMITHFACADE_API FDatasmithFacadePointLight(
 		const TSharedRef<IDatasmithPointLightElement>& InInternalActor
 	);
 
@@ -233,35 +233,35 @@ private:
 	TSharedRef<IDatasmithPointLightElement> GetDatasmithPointLightElement() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeSpotLight: public FDatasmithFacadePointLight
+class FDatasmithFacadeSpotLight: public FDatasmithFacadePointLight
 {
 public:
-	FDatasmithFacadeSpotLight(
+	DATASMITHFACADE_API FDatasmithFacadeSpotLight(
 		const TCHAR* InElementName
 	);
 
 	virtual ~FDatasmithFacadeSpotLight() {}
 
 	/** Get the inner cone angle for spot lights in degrees */
-	float GetInnerConeAngle() const;
+	DATASMITHFACADE_API float GetInnerConeAngle() const;
 
 	/** Set the inner cone angle for spot lights in degrees */
-	void SetInnerConeAngle(
+	DATASMITHFACADE_API void SetInnerConeAngle(
 		float InnerConeAngle
 	);
 
 	/** Get the outer cone angle for spot lights in degrees */
-	float GetOuterConeAngle() const;
+	DATASMITHFACADE_API float GetOuterConeAngle() const;
 
 	/** Set the outer cone angle for spot lights in degrees */
-	void SetOuterConeAngle(
+	DATASMITHFACADE_API void SetOuterConeAngle(
 		float OuterConeAngle
 	);
 
 #ifdef SWIG_FACADE
 protected:
 #endif
-	FDatasmithFacadeSpotLight(
+	DATASMITHFACADE_API FDatasmithFacadeSpotLight(
 		const TSharedRef<IDatasmithSpotLightElement>& InInternalActor
 	);
 
@@ -270,10 +270,10 @@ private:
 	TSharedRef<IDatasmithSpotLightElement> GetDatasmithSpotLightElement() const;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeDirectionalLight : public FDatasmithFacadeActorLight
+class FDatasmithFacadeDirectionalLight : public FDatasmithFacadeActorLight
 {
 public:
-	FDatasmithFacadeDirectionalLight(
+	DATASMITHFACADE_API FDatasmithFacadeDirectionalLight(
 		const TCHAR* InElementName
 	);
 
@@ -282,7 +282,7 @@ public:
 #ifdef SWIG_FACADE
 protected:
 #endif
-	FDatasmithFacadeDirectionalLight(
+	DATASMITHFACADE_API FDatasmithFacadeDirectionalLight(
 		const TSharedRef<IDatasmithDirectionalLightElement>& InInternalActor
 	);
 };
@@ -290,10 +290,10 @@ protected:
 /**
  * An area light is an emissive shape (light shape) with a light component (light type)
  */
-class DATASMITHFACADE_API FDatasmithFacadeAreaLight : public FDatasmithFacadeSpotLight
+class FDatasmithFacadeAreaLight : public FDatasmithFacadeSpotLight
 {
 public:
-	FDatasmithFacadeAreaLight(
+	DATASMITHFACADE_API FDatasmithFacadeAreaLight(
 		const TCHAR* InElementName
 	);
 
@@ -321,42 +321,42 @@ public:
 	};
 
 	/** Get the light shape Rectangle/Sphere/Disc/Cylinder */
-	EAreaLightShape GetLightShape() const;
+	DATASMITHFACADE_API EAreaLightShape GetLightShape() const;
 
 	/** Set the light shape Rectangle/Sphere/Disc/Cylinder */
-	void SetLightShape(
+	DATASMITHFACADE_API void SetLightShape(
 		EAreaLightShape Shape
 	);
 
 	/** Set the type of light for an area light: Point/Spot/Rect */
-	void SetLightType(
+	DATASMITHFACADE_API void SetLightType(
 		EAreaLightType LightType
 	);
 	
-	EAreaLightType GetLightType() const;
+	DATASMITHFACADE_API EAreaLightType GetLightType() const;
 
 	/** Set the area light shape size on the Y axis */
-	void SetWidth(
+	DATASMITHFACADE_API void SetWidth(
 		float InWidth
 	);
 	
-	float GetWidth() const;
+	DATASMITHFACADE_API float GetWidth() const;
 
 	/** Set the area light shape size on the X axis */
-	void SetLength(
+	DATASMITHFACADE_API void SetLength(
 		float InLength
 	);
 	
-	float GetLength() const;
+	DATASMITHFACADE_API float GetLength() const;
 
 #ifdef SWIG_FACADE
 protected:
 #endif
-	FDatasmithFacadeAreaLight(
+	DATASMITHFACADE_API FDatasmithFacadeAreaLight(
 		const TSharedRef<IDatasmithAreaLightElement>& InInternalActor
 	);
 
-	TSharedRef<IDatasmithAreaLightElement> GetDatasmithAreaLightElement() const;
+	DATASMITHFACADE_API TSharedRef<IDatasmithAreaLightElement> GetDatasmithAreaLightElement() const;
 };
 
 /**
@@ -364,10 +364,10 @@ protected:
  *
  * Use the actor scale to drive the portal dimensions
  */
-class DATASMITHFACADE_API FDatasmithFacadeLightmassPortal : public FDatasmithFacadePointLight
+class FDatasmithFacadeLightmassPortal : public FDatasmithFacadePointLight
 {
 public:
-	FDatasmithFacadeLightmassPortal(
+	DATASMITHFACADE_API FDatasmithFacadeLightmassPortal(
 		const TCHAR* InElementName
 	);
 
@@ -376,7 +376,7 @@ public:
 #ifdef SWIG_FACADE
 protected:
 #endif
-	FDatasmithFacadeLightmassPortal(
+	DATASMITHFACADE_API FDatasmithFacadeLightmassPortal(
 		const TSharedRef<IDatasmithLightmassPortalElement>& InInternalActor
 	);
 };

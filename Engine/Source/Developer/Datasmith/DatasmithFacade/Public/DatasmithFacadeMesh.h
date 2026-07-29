@@ -10,7 +10,7 @@
 class FDatasmithFacadeMaterialID;
 class IDatasmithMeshElement;
 
-class DATASMITHFACADE_API FDatasmithFacadeMesh
+class FDatasmithFacadeMesh
 {
 public:
 
@@ -32,7 +32,7 @@ public:
 	}
 
 	/** Return a MD5 hash of the content of the Datasmith Mesh */
-	void CalculateHash(TCHAR OutBuffer[33], size_t BufferSize) const;
+	DATASMITHFACADE_API void CalculateHash(TCHAR OutBuffer[33], size_t BufferSize) const;
 
 	//--------------------------
 	// Faces
@@ -144,14 +144,14 @@ public:
 	 * @param Y		position on the y axis
 	 * @param Z		position on the z axis
 	 */
-	void SetVertex(
+	DATASMITHFACADE_API void SetVertex(
 		int32 Index,
 		float X,
 		float Y,
 		float Z
 	);
 
-	void GetVertex(
+	DATASMITHFACADE_API void GetVertex(
 		int32 Index,
 		float& OutX,
 		float& OutY,
@@ -169,14 +169,14 @@ public:
 	 * @param Y		direction on the y axis
 	 * @param Z		direction on the z axis
 	 */
-	void SetNormal(
+	DATASMITHFACADE_API void SetNormal(
 		int32 Index,
 		float X,
 		float Y,
 		float Z
 	);
 
-	void GetNormal(
+	DATASMITHFACADE_API void GetNormal(
 		int32 Index,
 		float& OutX,
 		float& OutY,
@@ -445,10 +445,10 @@ private:
 	FDatasmithMesh& InternalMesh;
 };
 
-class DATASMITHFACADE_API FDatasmithFacadeMeshElement : public FDatasmithFacadeElement
+class FDatasmithFacadeMeshElement : public FDatasmithFacadeElement
 {
 public:
-	FDatasmithFacadeMeshElement(
+	DATASMITHFACADE_API FDatasmithFacadeMeshElement(
 		const TCHAR* InElementName
 	);
 
@@ -467,13 +467,13 @@ public:
 	}
 
 	/** Return a string representation of a MD5 hash of the content of the Mesh Element. Used in CalculateElementHash to quickly identify Element with identical content */
-	void GetFileHash(
+	DATASMITHFACADE_API void GetFileHash(
 		TCHAR OutBuffer[33],
 		size_t BufferSize
 	) const;
 
 	/** Set the MD5 hash of the current Mesh Element file. This should be a hash of its content. */
-	void SetFileHash(
+	DATASMITHFACADE_API void SetFileHash(
 		const TCHAR* Hash
 	);
 
@@ -565,7 +565,7 @@ public:
 	}
 
 	/** Get the material mapping for slot Index */
-	FDatasmithFacadeMaterialID* GetMaterialSlotAt(
+	DATASMITHFACADE_API FDatasmithFacadeMaterialID* GetMaterialSlotAt(
 		int32 Index
 	);
 
@@ -573,7 +573,7 @@ public:
 protected:
 #endif
 
-	FDatasmithFacadeMeshElement(
+	DATASMITHFACADE_API FDatasmithFacadeMeshElement(
 		const TSharedRef<IDatasmithMeshElement>& InMeshElement
 	);
 

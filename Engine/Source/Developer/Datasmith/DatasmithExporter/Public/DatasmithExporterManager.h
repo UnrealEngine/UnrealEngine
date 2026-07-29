@@ -12,7 +12,7 @@ class TDelegate;
 typedef TDelegate<void(), FDefaultDelegateUserPolicy> FSimpleDelegate;
 #endif // IS_PROGRAM
 
-class DATASMITHEXPORTER_API FDatasmithExporterManager
+class FDatasmithExporterManager
 {
 public:
 	struct FInitOptions
@@ -42,7 +42,7 @@ public:
 	 *
 	 * @return True if the initialization was successful
 	 */
-	static bool Initialize();
+	static DATASMITHEXPORTER_API bool Initialize();
 
 	/**
 	 * Initializes the Datasmith Exporter module.
@@ -54,36 +54,36 @@ public:
 	 * @return True if the initialization was successful
 	 */
 
-	static bool Initialize(const FInitOptions& InitOptions);
+	static DATASMITHEXPORTER_API bool Initialize(const FInitOptions& InitOptions);
 
 	/**
 	 * Shuts down the Datasmith Exporter module.
 	 * Must be called when the process performing exports exits
 	 */
-	static void Shutdown();
+	static DATASMITHEXPORTER_API void Shutdown();
 
 	/**
 	 * Run the unreal engine garbage collection on the proper thread
 	 * Exporter code that want to run garbage collection should use this function instead of the standard engine function
 	 * @return whether the Garbage Collection ran.
 	 */
-	static bool RunGarbageCollection();
+	static DATASMITHEXPORTER_API bool RunGarbageCollection();
 
 #if IS_PROGRAM
 	/**
 	 * Enqueue a command into the game thread for execution
 	 */
-	static void PushCommandIntoGameThread(FSimpleDelegate&& Command, bool bWakeUpGameThread = false);
+	static DATASMITHEXPORTER_API void PushCommandIntoGameThread(FSimpleDelegate&& Command, bool bWakeUpGameThread = false);
 
 	/**
 	 * Returns if the Exporter Manager was initialized with enabled network capabilities.
 	 */
-	static bool WasInitializedWithMessaging();
+	static DATASMITHEXPORTER_API bool WasInitializedWithMessaging();
 
 	/**
 	 * Returns if the Exporter Manager is running its own game thread.
 	 */
-	static bool WasInitializedWithGameThread();
+	static DATASMITHEXPORTER_API bool WasInitializedWithGameThread();
 
 private:
 	static bool bEngineInitialized;

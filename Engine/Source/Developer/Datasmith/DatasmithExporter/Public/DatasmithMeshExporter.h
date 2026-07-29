@@ -10,11 +10,11 @@
 class FDatasmithMesh;
 class IDatasmithMeshElement;
 
-class DATASMITHEXPORTER_API FDatasmithMeshExporter
+class FDatasmithMeshExporter
 {
 public:
-	FDatasmithMeshExporter();
-	virtual ~FDatasmithMeshExporter();
+	DATASMITHEXPORTER_API FDatasmithMeshExporter();
+	DATASMITHEXPORTER_API virtual ~FDatasmithMeshExporter();
 
 	/**
 	 * Exports the DatasmithMesh as a UObject.
@@ -27,7 +27,7 @@ public:
 	 *
 	 * @return				A IDatasmithMeshElement that refers to the exported file
 	 */
-	TSharedPtr<IDatasmithMeshElement> ExportToUObject(const TCHAR* Filepath, const TCHAR* Filename, FDatasmithMesh& Mesh, FDatasmithMesh* CollisionMesh, EDSExportLightmapUV LightmapUV);
+	DATASMITHEXPORTER_API TSharedPtr<IDatasmithMeshElement> ExportToUObject(const TCHAR* Filepath, const TCHAR* Filename, FDatasmithMesh& Mesh, FDatasmithMesh* CollisionMesh, EDSExportLightmapUV LightmapUV);
 
 	/**
 	 * Exports a FDatasmithMesh as a UObject and link it to the given IDatasmithMeshElementElement.
@@ -40,17 +40,17 @@ public:
 	 *
 	 * @return				True if export was successful.
 	 */
-	bool ExportToUObject(TSharedPtr<IDatasmithMeshElement>& MeshElement, const TCHAR* Filepath, FDatasmithMesh& Mesh, FDatasmithMesh* CollisionMesh, EDSExportLightmapUV LightmapUV);
+	DATASMITHEXPORTER_API bool ExportToUObject(TSharedPtr<IDatasmithMeshElement>& MeshElement, const TCHAR* Filepath, FDatasmithMesh& Mesh, FDatasmithMesh* CollisionMesh, EDSExportLightmapUV LightmapUV);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.")
-	bool ExportCloth(class FDatasmithCloth& Cloth, TSharedPtr<class IDatasmithClothElement>& ClothElement, const TCHAR* FilePath, const TCHAR* AssetsOutputPath) const;
+	DATASMITHEXPORTER_API bool ExportCloth(class FDatasmithCloth& Cloth, TSharedPtr<class IDatasmithClothElement>& ClothElement, const TCHAR* FilePath, const TCHAR* AssetsOutputPath) const;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * @return The error that happened during the last export, if any
 	 */
-	FString GetLastError() const;
+	DATASMITHEXPORTER_API FString GetLastError() const;
 
 private:
 	TUniquePtr<class FDatasmithMeshExporterImpl> Impl;
