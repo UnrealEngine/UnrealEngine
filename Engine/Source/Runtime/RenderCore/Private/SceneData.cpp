@@ -3,6 +3,7 @@
 #include "SceneData.h"
 #include "Containers/Map.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/IConsoleManager.h"
 #include <atomic>
 
 namespace SceneData
@@ -107,6 +108,20 @@ void FBaseDataArray::EndWrite(uint32 DebugId)
 }
 #endif
 
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+
+static bool GSceneDataEnsureAlways = false;
+static FAutoConsoleVariableRef CVarSceneDataEnsureAlways(
+	TEXT("r.SceneData.EnsureAlways"),
+	GSceneDataEnsureAlways,
+	TEXT("When enabled, SceneData access-validation ensures fire on every violation instead of once per call site."));
+
+// Access-validation ensure: once per call site by default, every violation with r.SceneData.EnsureAlways.
+#define SCENE_DATA_ENSURE_MSGF(Cond, Format, ...) \
+	(GSceneDataEnsureAlways ? ensureAlwaysMsgf(Cond, Format, ##__VA_ARGS__) : ensureMsgf(Cond, Format, ##__VA_ARGS__))
+
+#endif // SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+
 FBaseAccessContext::FBaseAccessContext(FDependencyManager& InDependencyManager)
 	: DependencyManager(InDependencyManager)
 	, ContextId(1u)
@@ -129,30 +144,100 @@ void FBaseAccessContext::BeginReadAccess(int32 ResourceId, ESyncMode SyncMode)
 		{
 			return;
 		}
-		bool bWaited = DependencyManager.WaitForResoureRead(ResourceId);
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		const bool bWaited = DependencyManager.WaitForResoureRead(ResourceId);
 
-		// check that we did not need to wait in a validate-only test
-		checkf(SyncMode == ESyncMode::SyncAndValidate || !bWaited, TEXT("Wait on access incurrect for unsynced access, missing explicit Wait."));
+		// A validate-only access must never need synchronization; the caller is missing an explicit Wait.
+		SCENE_DATA_ENSURE_MSGF(SyncMode == ESyncMode::SyncAndValidate || !bWaited,
+			TEXT("SceneData: unsynchronized (validate-only) Read had to wait on a pending task; missing explicit Wait for %s."),
+			*DependencyManager.GetResourceDebugString(ResourceId));
+#else
+		DependencyManager.WaitForResoureRead(ResourceId);
+#endif
 	}
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 	else
 	{
-		check(AccessRights->EnabledReaders[ResourceId] || AccessRights->EnabledWriters[ResourceId]);
+		SCENE_DATA_ENSURE_MSGF(AccessRights->EnabledReaders[ResourceId] || AccessRights->EnabledWriters[ResourceId],
+			TEXT("%s"), *DependencyManager.BuildAccessViolationMessage(ResourceId, /*bWriteAccess*/ false, *AccessRights));
 	}
+#endif
 }
 
 void FBaseAccessContext::BeginWriteAccess(int32 ResourceId, ESyncMode SyncMode)
 {
 	if (IsRoot())
 	{
-		bool bWaited = DependencyManager.WaitForResoureWrite(ResourceId);
-		// check that we did not need to wait in a validate-only test
-		checkf(SyncMode == ESyncMode::SyncAndValidate || !bWaited, TEXT("Wait on access incurrect for unsynced access, missing explicit Wait."));
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		const bool bWaited = DependencyManager.WaitForResoureWrite(ResourceId);
+
+		// A validate-only access must never need synchronization; the caller is missing an explicit Wait.
+		SCENE_DATA_ENSURE_MSGF(SyncMode == ESyncMode::SyncAndValidate || !bWaited,
+			TEXT("SceneData: unsynchronized (validate-only) Write had to wait on a pending task; missing explicit Wait for %s."),
+			*DependencyManager.GetResourceDebugString(ResourceId));
+#else
+		DependencyManager.WaitForResoureWrite(ResourceId);
+#endif
 	}
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 	else
 	{
-		check(AccessRights->EnabledWriters[ResourceId]);
+		SCENE_DATA_ENSURE_MSGF(AccessRights->EnabledWriters[ResourceId],
+			TEXT("%s"), *DependencyManager.BuildAccessViolationMessage(ResourceId, /*bWriteAccess*/ true, *AccessRights));
 	}
+#endif
 }
+
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+
+FString FDependencyManager::GetResourceDebugString(int32 ResourceId) const
+{
+	if (!ResourceDebugInfos.IsValidIndex(ResourceId))
+	{
+		return FString::Printf(TEXT("<unknown> [resource %d]"), ResourceId);
+	}
+	const FResourceDebugInfo& Info = ResourceDebugInfos[ResourceId];
+	if (Info.SlotInOwner == INDEX_NONE)
+	{
+		return FString::Printf(TEXT("%s<%s> [resource %d]"), Info.OwnerTypeName, Info.DataTypeName, ResourceId);
+	}
+	return FString::Printf(TEXT("%s / %s [resource %d, slot %d]"), Info.OwnerTypeName, Info.DataTypeName, ResourceId, Info.SlotInOwner);
+}
+
+FString FDependencyManager::BuildAccessViolationMessage(int32 ResourceId, bool bWriteAccess, const FTaskAccessRights& AccessRights) const
+{
+	TStringBuilder<1024> Message;
+	Message.Append(TEXT("SceneData: task accessed a resource its parameters do not declare (continuing unsynchronized).\n"));
+	Message.Appendf(TEXT("  Attempted       : %s %s\n"), bWriteAccess ? TEXT("Write") : TEXT("Read"), *GetResourceDebugString(ResourceId));
+	if (bWriteAccess && AccessRights.EnabledReaders.IsValidIndex(ResourceId) && AccessRights.EnabledReaders[ResourceId])
+	{
+		Message.Append(TEXT("                    (declared Read-only by this task; change .Read() to .Write() in the parameter declaration)\n"));
+	}
+
+	auto AppendDeclared = [&Message, this](const TCHAR* Label, const TBitArray<TInlineAllocator<8>>& Mask)
+	{
+		Message.Appendf(TEXT("  %s :"), Label);
+		bool bAny = false;
+		for (TConstSetBitIterator<TInlineAllocator<8>> It(Mask); It; ++It)
+		{
+			Message.Appendf(TEXT("%s %s"), bAny ? TEXT(",") : TEXT(""), *GetResourceDebugString(It.GetIndex()));
+			bAny = true;
+		}
+		if (!bAny)
+		{
+			Message.Append(TEXT(" (none)"));
+		}
+		Message.Append(TEXT("\n"));
+	};
+	AppendDeclared(TEXT("Declared reads "), AccessRights.EnabledReaders);
+	AppendDeclared(TEXT("Declared writes"), AccessRights.EnabledWriters);
+
+	Message.Appendf(TEXT("  Parameters from : %hs(%u)\n"), AccessRights.DeclarationFile, AccessRights.DeclarationLine);
+	Message.Appendf(TEXT("  Task            : %s"), AccessRights.TaskDebugName ? AccessRights.TaskDebugName : TEXT("<unnamed>"));
+	return FString(Message);
+}
+
+#endif // SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 
 namespace
 {
@@ -451,13 +536,17 @@ void FDependencyManager::ProcessDependencies(
 	// Append new events (after gathering, so a task doesn't depend on itself).
 	for (FParameter Parameter : ReadDeps)
 	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		ChildDepCtx.AccessRights->EnabledReaders[Parameter.ResourceId] = true;
+#endif
 		AppendReadEvent(Parameter.ResourceId);
 	}
 
 	for (FParameter Parameter : WriteDeps)
 	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		ChildDepCtx.AccessRights->EnabledWriters[Parameter.ResourceId] = true;
+#endif
 
 		// Add as a read event (to make it _not_ a barrier to subsequent reads)
 		if (EnumHasAnyFlags(Parameter.AccessFlags, EAccessFlags::RecordAsReadEvent))

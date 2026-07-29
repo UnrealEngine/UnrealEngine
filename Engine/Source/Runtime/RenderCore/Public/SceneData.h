@@ -11,6 +11,7 @@
 #include "RenderUtils.h"
 #include "Async/InheritedContext.h"
 #include "Misc/GeneratedTypeName.h"
+#include "Misc/SourceLocation.h"
 
 #include <tuple>
 
@@ -52,6 +53,7 @@ enum class EProcessingStage
  */
 struct FTaskAccessRights
 {
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 	explicit FTaskAccessRights(int32 NumResources)
 	{
 		EnabledReaders.SetNum(NumResources, false);
@@ -60,6 +62,13 @@ struct FTaskAccessRights
 
 	TBitArray<TInlineAllocator<8>> EnabledReaders;
 	TBitArray<TInlineAllocator<8>> EnabledWriters;
+	// Where the FParameters was declared and what the task was named at dispatch, for validation messages.
+	const char* DeclarationFile = "";
+	uint32 DeclarationLine = 0;
+	const TCHAR* TaskDebugName = nullptr;
+#else
+	explicit FTaskAccessRights(int32 /*NumResources*/) {}
+#endif
 };
 
 /**
@@ -859,6 +868,11 @@ protected:
 	TArray<FBaseDataArray*> DataArrays;
 	bool bLocked = true;
 	int32 BaseResourceIdOffset = INDEX_NONE;
+
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	/** Concrete manager type name for validation messages, set by TDataManager. */
+	const TCHAR* DebugTypeName = TEXT("");
+#endif
 };
 
 inline FBaseDataArray::FBaseDataArray(FBaseDataManager& InManager, const TCHAR* InDataTypeName)
@@ -1830,6 +1844,8 @@ struct FOptionalTaskArgs
 	UE::Tasks::ETaskPriority Priority = UE::Tasks::ETaskPriority::Default;
 	bool bCondition = true;
 	UE::Tasks::FPipe* Pipe = nullptr;
+	/** Names the launched task (traces) and identifies it in access-validation messages. */
+	const TCHAR* DebugName = nullptr;
 };
 
 /**
@@ -1992,8 +2008,30 @@ public:
 		const int32 BaseId = NumResourceIds;
 		NumResourceIds += Count;
 		ResourceHeadState.PadToNumDefaulted(NumResourceIds);
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		ResourceDebugInfos.SetNum(NumResourceIds);
+#endif
 		return BaseId;
 	}
+
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	/** Per-resource naming for validation messages, filled at resource-ID allocation time. */
+	struct FResourceDebugInfo
+	{
+		const TCHAR* OwnerTypeName = TEXT("");
+		const TCHAR* DataTypeName = TEXT("");
+		// RegistrationId within the owning manager; disambiguates same-typed arrays. INDEX_NONE for TResource.
+		int32 SlotInOwner = INDEX_NONE;
+	};
+
+	void SetResourceDebugInfo(int32 ResourceId, const TCHAR* OwnerTypeName, const TCHAR* DataTypeName, int32 SlotInOwner)
+	{
+		ResourceDebugInfos[ResourceId] = FResourceDebugInfo{ OwnerTypeName, DataTypeName, SlotInOwner };
+	}
+
+	RENDERCORE_API FString GetResourceDebugString(int32 ResourceId) const;
+	RENDERCORE_API FString BuildAccessViolationMessage(int32 ResourceId, bool bWriteAccess, const FTaskAccessRights& AccessRights) const;
+#endif
 
 	/**
 	 * Allocates the resource-ID block of every attached manager and closes the domain for further
@@ -2066,6 +2104,9 @@ private:
 
 	TArray<FResourceEvent>   ResourceEvents;
 	TArray<FResourceState>   ResourceHeadState;
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	TArray<FResourceDebugInfo> ResourceDebugInfos;
+#endif
 	TArray<UE::Tasks::FTask> Tasks;
 	TArray<FBaseDataManager*> AttachedManagers;
 	uint32                   CurrentContextId = 1u;
@@ -2106,6 +2147,15 @@ inline void FBaseDataManager::AllocateResourceIdBlock()
 {
 	check(BaseResourceIdOffset == INDEX_NONE);
 	BaseResourceIdOffset = DependencyManager.AllocateResourceIds(DataArrays.Num());
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	for (int32 Index = 0; Index < DataArrays.Num(); ++Index)
+	{
+		if (const FBaseDataArray* DataArray = DataArrays[Index])
+		{
+			DependencyManager.SetResourceDebugInfo(BaseResourceIdOffset + Index, DebugTypeName, DataArray->DataTypeName, Index);
+		}
+	}
+#endif
 }
 
 inline FDataManagerAccessContext& FBaseDataManager::GetRootAccessContext()
@@ -2133,6 +2183,9 @@ public:
 		: DependencyManager(InDependencyManager)
 		, ResourceId(InDependencyManager.AllocateResourceIds(1))
 	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		DependencyManager.SetResourceDebugInfo(ResourceId, TEXT("TResource"), GetGeneratedTypeName<DataType>(), INDEX_NONE);
+#endif
 	}
 
 	template <typename... ArgTypes>
@@ -2141,6 +2194,9 @@ public:
 		, DependencyManager(InDependencyManager)
 		, ResourceId(InDependencyManager.AllocateResourceIds(1))
 	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		DependencyManager.SetResourceDebugInfo(ResourceId, TEXT("TResource"), GetGeneratedTypeName<DataType>(), INDEX_NONE);
+#endif
 	}
 
 	UE_NONCOPYABLE(TResource);
@@ -2292,6 +2348,9 @@ public:
 		: FBaseDataManager(InDependencyManager)
 		, DirtyState(this)
 	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		DebugTypeName = GetGeneratedTypeName<TDataManager>();
+#endif
 	}
 
 	~TDataManager() = default;
@@ -2322,7 +2381,7 @@ public:
 	void BeginReadOnlyUntracked();
 
 	/** */
-	FParameters MakeParameters();
+	FParameters MakeParameters(UE::FSourceLocation DeclarationSite = UE::FSourceLocation::Current());
 
 	bool IsValidIndex(FId Id) const
 	{
@@ -2795,8 +2854,12 @@ public:
 class FParameters
 {
 public:
-	explicit FParameters(FDependencyManager& InDependencyManager)
+	explicit FParameters(FDependencyManager& InDependencyManager, UE::FSourceLocation InDeclarationSite = UE::FSourceLocation::Current())
 		: DependencyManager(InDependencyManager)
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		, DeclarationFile(InDeclarationSite.GetFileName())
+		, DeclarationLine(InDeclarationSite.GetLine())
+#endif
 	{
 	}
 
@@ -2869,6 +2932,11 @@ public:
 	TArray<FDependencyManager::FParameter, TInlineAllocator<8>> WriteDependencies;
 	/** Participating data managers, slotted by manager-type index — 1:1 with FExternalAccessContextContainer::Entries. */
 	TStaticArray<FBaseDataManager*, FExternalAccessContextContainer::MaxManagerTypes> ManagerSlots = {};
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+	/** Call site of the FParameters declaration, carried into the task access rights for validation messages. */
+	const char* DeclarationFile = "";
+	uint32 DeclarationLine = 0;
+#endif
 
 private:
 	void CheckSameDomain(const FDependencyManager& InDependencyManager) const
@@ -2888,12 +2956,17 @@ private:
 namespace Detail
 {
 	/** */
-	inline FBaseAccessContext* PrepareChildAccessContexts(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, FExternalAccessContextContainer& Contexts)
+	inline FBaseAccessContext* PrepareChildAccessContexts(FParameters& Params, bool bIsRunningAsync, TArray<UE::Tasks::FTask>& Prerequisites, FExternalAccessContextContainer& Contexts, const TCHAR* TaskDebugName)
 	{
 		FDependencyManager& Dep = Params.DependencyManager;
 		const int32 TaskId = Dep.GetNextTaskId();
 
 		FTaskAccessRights* AccessRights = Dep.ChildContextStorage.Create<FTaskAccessRights>(Dep.GetNumResourceIds());
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		AccessRights->DeclarationFile = Params.DeclarationFile;
+		AccessRights->DeclarationLine = Params.DeclarationLine;
+		AccessRights->TaskDebugName = TaskDebugName;
+#endif
 		FBaseAccessContext* BaseContext = Dep.ChildContextStorage.Create<FBaseAccessContext>(Dep, *AccessRights);
 		Contexts.SetBase(BaseContext);
 		Dep.ProcessDependencies(*BaseContext, Prerequisites, TaskId, Params.ReadDependencies, Params.WriteDependencies, bIsRunningAsync);
@@ -2933,7 +3006,7 @@ namespace Detail
 		{
 			// TODO: support launching through pipe if needed.
 			check(OptArgs.Pipe == nullptr);
-			Task = UE::Tasks::Launch(TEXT("FDependencyManager::Task"), MoveTemp(Wrapper), MoveTemp(Prerequisites), OptArgs.Priority);
+			Task = UE::Tasks::Launch(OptArgs.DebugName ? OptArgs.DebugName : TEXT("FDependencyManager::Task"), MoveTemp(Wrapper), MoveTemp(Prerequisites), OptArgs.Priority);
 		}
 		return Task;
 	}
@@ -2948,7 +3021,7 @@ namespace Detail
 
 		FDependencyManager& Dep = Params.DependencyManager;
 		FExternalAccessContextContainer* ArenaContexts = Dep.ChildContextStorage.Create<FExternalAccessContextContainer>();
-		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, *ArenaContexts);
+		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, *ArenaContexts, OptArgs.DebugName);
 
 		const uint16 TaskDebugId = (uint16)(BaseContext->GetContextId() & 0xFFFFu);
 
@@ -2972,7 +3045,7 @@ namespace Detail
 
 		FDependencyManager& Dep = Params.DependencyManager;
 		FExternalAccessContextContainer* ArenaContexts = Dep.ChildContextStorage.Create<FExternalAccessContextContainer>();
-		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, OptArgs.bCondition, Prerequisites, *ArenaContexts);
+		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, OptArgs.bCondition, Prerequisites, *ArenaContexts, OptArgs.DebugName);
 
 		const uint16 TaskDebugId = (uint16)(BaseContext->GetContextId() & 0xFFFFu);
 
@@ -3025,9 +3098,9 @@ inline void Wait(FParameters&& Params)
 }
 
 template <typename InDataTraitsType>
-inline FParameters TDataManager<InDataTraitsType>::MakeParameters()
+inline FParameters TDataManager<InDataTraitsType>::MakeParameters(UE::FSourceLocation DeclarationSite)
 {
-	return FParameters(DependencyManager);
+	return FParameters(DependencyManager, MoveTemp(DeclarationSite));
 }
 
 template <typename InDataTraitsType>
