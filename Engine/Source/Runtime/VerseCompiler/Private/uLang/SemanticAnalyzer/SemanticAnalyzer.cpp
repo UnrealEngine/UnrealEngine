@@ -5084,13 +5084,13 @@ private:
                 {
                     continue;
                 }
-                bool bIsInterfaceField = BaseDataMember->_EnclosingScope.AsClass(EClassKind::Interface) != nullptr;
-                if (bIsInterfaceField && !VerseFN::UploadedAtFNVersion::EnforceConcreteInterfaceData(_Context._Package->_UploadedAtFNVersion))
+                const CClass* DeclaringInterface = BaseDataMember->_EnclosingScope.AsClass(EClassKind::Interface);
+                if (DeclaringInterface && !VerseFN::UploadedAtFNVersion::EnforceConcreteInterfaceData(_Context._Package->_UploadedAtFNVersion))
                 {
                     continue;
                 }
 
-                const CClass& Superclass = bIsInterfaceField ? *ImplementingClass : *BaseDataMember->_EnclosingScope.AsClass();
+                const CClass& Superclass = DeclaringInterface ? *ImplementingClass : *BaseDataMember->_EnclosingScope.AsClass();
                 const CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
                 const CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
 
@@ -5106,28 +5106,27 @@ private:
                 {
                     continue;
                 }
-                CUTF8String Message;
-                if (&Class == &Superclass)
-                {
-                    Message = CUTF8String(
-                        "Data member `%s` of %s `%s` must have an initializer. (Reason: %sclass '%s' is `concrete`)",
-                        BaseDataMember->AsNameCString(),
-                        bIsInterfaceField ? "interface" : "class",
-                        Superclass.AsNameCString(),
-                        InitializerClass != InitialConcreteClass ? "inherited " : "",
-                        InitialConcreteClass->AsNameCString());
-                }
-                else
-                {
-                    Message = CUTF8String(
-                        "Data member `%s` of %s `%s` must have an initializer in class '%s'. (Reason: %sclass '%s' is `concrete`)",
-                        BaseDataMember->AsNameCString(),
-                        bIsInterfaceField ? "interface" : "class",
-                        Superclass.AsNameCString(),
-                        InitializerClass->AsNameCString(),
-                        InitializerClass != InitialConcreteClass ? "inherited " : "",
-                        InitialConcreteClass->AsNameCString());
-                }
+
+                // Name the scope the member is declared in, which is what the "interface"/"class"
+                // word in front of it refers to. `Superclass` is the class the member has to be
+                // initialized through, and for an interface field that is the implementing class
+                // rather than the interface holding the declaration.
+                const CClass& DeclaringScope = *BaseDataMember->_EnclosingScope.AsClass();
+
+                // Name the initializer when it differs from the declaration the message already points at.
+                const CUTF8String InitializerClause = (&Class == &Superclass)
+                    ? CUTF8String("")
+                    : CUTF8String(" in class '%s'", InitializerClass->AsNameCString());
+
+                CUTF8String Message(
+                    "Data member `%s` of %s `%s` must have an initializer%s. (Reason: %sclass '%s' is `concrete`)",
+                    BaseDataMember->AsNameCString(),
+                    DeclaringInterface ? "interface" : "class",
+                    DeclaringScope.AsNameCString(),
+                    InitializerClause.AsCString(),
+                    InitializerClass != InitialConcreteClass ? "inherited " : "",
+                    InitialConcreteClass->AsNameCString());
+
                 AppendGlitch(
                     AstNode,
                     EDiagnostic::ErrSemantic_ConcreteClassDataMemberLacksValue,
