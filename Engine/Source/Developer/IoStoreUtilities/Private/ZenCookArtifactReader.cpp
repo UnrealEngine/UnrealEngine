@@ -120,17 +120,21 @@ IFileHandle* FZenCookArtifactReader::OpenRead(const TCHAR* Filename)
 	return nullptr;
 }
 
-#if !UE_BUILD_SHIPPING
 void FZenCookArtifactReader::MarkFileDeleted(const FString& Filename)
 {
+#if !UE_BUILD_SHIPPING
 	DeletedFiles.Emplace(FPaths::CreateStandardFilename(Filename));
+#endif
 }
 
 bool FZenCookArtifactReader::IsFileDeleted(const FString& Filename)
 {
+#if !UE_BUILD_SHIPPING
 	return DeletedFiles.Contains(FPaths::CreateStandardFilename(Filename));
-}
+#else
+	return false;
 #endif
+}
 
 bool FZenCookArtifactReader::Delete(const TCHAR* Filename)
 {
