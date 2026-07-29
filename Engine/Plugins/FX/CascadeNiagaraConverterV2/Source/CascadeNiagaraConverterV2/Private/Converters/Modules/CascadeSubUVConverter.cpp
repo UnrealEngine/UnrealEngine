@@ -7,6 +7,7 @@
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "Particles/ParticleModuleRequired.h"
 #include "Particles/SubUV/ParticleModuleSubUV.h"
 
 class FCascadeSubUVConverter : public IFXModuleConverter
@@ -20,15 +21,12 @@ public:
 		using namespace CascadeConv;
 
 		UParticleModuleSubUV* Module = CastChecked<UParticleModuleSubUV>(Args.CascadeModule);
+
+	#if 0
 		UCascadeConvScriptContext* SubUVScript = Args.EmitterContext->FindOrAddModuleScript(
 			TEXT("SubUVMovie"),
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SubUVAnimationV2)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
-
-		if (Module->bUseRealTime)
-		{
-			SubUVScript->Log(TEXT("Failed to set \"Use Real Time\": Niagara does not support real-time (time-dilation-independent) SubUV playback!"), ENiagaraMessageSeverity::Error);
-		}
 
 		UDistribution* SubImageIndex = Module->SubImageIndex.Distribution;
 
@@ -50,6 +48,32 @@ public:
 			{
 				SubUVScript->SetParameter(TEXT("SubUV Animation Mode"), CreateScriptInputEnum(CascadeConvPaths::Enum_SubUVLookupModeV2, TEXT("Random")));
 			}
+		}
+	#else
+		UParticleModuleRequired* RequiredModule = Args.RequiredModule;
+
+		UCascadeConvScriptContext* SubUVScript = Args.EmitterContext->AddUniqueModuleScript(
+			TEXT("SubUVMovie"),
+			FCascadeConvCreateScriptContextArgs(CreateAssetData(TEXT("/CascadeNiagaraConverterV2/Modules/SubImageIndexModule.SubImageIndexModule"))),
+			ECascadeConvScriptExecutionCategory::ParticleUpdate
+		);
+
+		SubUVScript->SetParameter(TEXT("InterpolationMethod"), CreateScriptInputInt(RequiredModule->InterpolationMethod));
+
+		if (RequiredModule->InterpolationMethod == PSUVIM_Linear || RequiredModule->InterpolationMethod == PSUVIM_Linear_Blend)
+		{
+			SubUVScript->SetParameter(TEXT("SubImageIndex"), CreateScriptInputForDistribution(Module->SubImageIndex.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
+		}
+		else if (RequiredModule->InterpolationMethod == PSUVIM_Random || RequiredModule->InterpolationMethod == PSUVIM_Random_Blend)
+		{
+			SubUVScript->SetParameter(TEXT("RandomImageChanges"), CreateScriptInputInt(RequiredModule->RandomImageChanges));
+			SubUVScript->SetParameter(TEXT("TotalSubImages"), CreateScriptInputInt(RequiredModule->SubImages_Horizontal * RequiredModule->SubImages_Vertical));
+		}
+	#endif
+
+		if (Module->bUseRealTime)
+		{
+			SubUVScript->Log(TEXT("Failed to set \"Use Real Time\": Niagara does not support real-time (time-dilation-independent) SubUV playback!"), ENiagaraMessageSeverity::Error);
 		}
 	}
 };
