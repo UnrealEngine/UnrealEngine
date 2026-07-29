@@ -314,7 +314,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 						}
 
 					#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
-						BackgroundVisibilityAdd = LumenMaterial.RefractedThroughputPreCoverage * SurfaceCoverage;
+						BackgroundVisibilityAdd = saturate(1.0 - dot(LumenMaterial.RefractedThroughputPreCoverage, 1.0 / 3.0)) * SurfaceCoverage;
 					#else
 						BackgroundVisibilityAdd = SurfaceCoverage;
 					#endif
