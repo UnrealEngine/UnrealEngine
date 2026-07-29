@@ -76,13 +76,13 @@ class UAIAssistantToolset : public UToolsetDefinition
 
 public:
 	/// Returns important information about the current project and/or current user.
-	UFUNCTION(meta = (AICallable), Category = "AI Assistant")
+	UFUNCTION(meta = (AICallable, AIAccessMode="Read"), Category = "AI Assistant")
 	static FAIAssistantContext GetProjectContext();
 
 	/// Returns which asset editor the assistant is currently docked beside.
 	/// If the assistant is closed or not docked to an asset editor, the result
 	/// is empty.
-	UFUNCTION(meta = (AICallable), Category = "AI Assistant")
+	UFUNCTION(meta = (AICallable, AIAccessMode="Read"), Category = "AI Assistant")
 	static FAIAssistantDockContext GetDockedContext();
 
 	/// Resolves the docked context for a given host window: the asset editor (or level editor) that
