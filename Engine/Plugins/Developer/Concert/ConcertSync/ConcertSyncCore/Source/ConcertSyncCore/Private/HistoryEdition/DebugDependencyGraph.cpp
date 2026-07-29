@@ -1,5 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "HistoryEdition/DebugDependencyGraph.h"
 
 #include "ConcertSyncSessionTypes.h"
@@ -168,3 +170,5 @@ FString UE::ConcertSyncCore::Graphviz::ExportToGraphviz(const FActivityDependenc
 	Result << TEXT("\n}");
 	return Result.ToString();
 }
+
+#endif

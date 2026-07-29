@@ -1,5 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "HistoryEdition/DependencyGraphBuilder.h"
 
 #include "ConcertSyncSessionDatabase.h"
@@ -530,3 +532,5 @@ namespace UE::ConcertSyncCore
 		FORWARD_ACTIVITY(Activity, TrackAffectedPackages)
 	}
 }
+
+#endif

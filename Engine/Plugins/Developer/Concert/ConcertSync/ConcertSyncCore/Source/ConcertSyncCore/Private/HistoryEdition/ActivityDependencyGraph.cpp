@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
 #include "HistoryEdition/ActivityDependencyGraph.h"
 
 #include "ConcertLogGlobal.h"
@@ -76,3 +77,5 @@ void UE::ConcertSyncCore::FActivityDependencyGraph::ForEachNode(TFunctionRef<voi
 {
 	Algo::ForEach(Nodes, ConsumerFunc);
 }
+
+#endif

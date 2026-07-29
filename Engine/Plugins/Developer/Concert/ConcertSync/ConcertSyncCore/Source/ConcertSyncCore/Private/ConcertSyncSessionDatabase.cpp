@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "ConcertSyncSessionDatabase.h"
 #include "ConcertFileCache.h"
 #include "ConcertLogGlobal.h"
@@ -3258,3 +3260,5 @@ bool ConcertSyncSessionDatabaseFilterUtil::PackageEventPassesFilter(const int64 
 	InDatabase.IsHeadRevisionPackageEvent(InPackageEventId, bIsHeadRevision);
 	return bIsHeadRevision;
 }
+
+#endif

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "HistoryEdition/ActivityDependencyEdge.h"
 #include "CoreGlobals.h"
 
@@ -20,3 +22,5 @@ FString UE::ConcertSyncCore::LexToString(EActivityDependencyReason Reason)
 			return TEXT("Invalid");
 	}
 }
+
+#endif

@@ -1,5 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "HistoryEdition/HistoryAnalysis.h"
 
 #include "Algo/Find.h"
@@ -152,3 +154,5 @@ namespace UE::ConcertSyncCore
 }
 
 
+
+#endif

@@ -20,10 +20,17 @@ namespace UnrealBuildTool.Rules
 				{
 					"ConcertTransport",
 					"Json",
-					"SQLiteCore",
 					"TraceLog"
 				}
 			);
+
+			// Have SQLiteCore inclusion gate match the uplugin definition
+			bool bWithConcertHistory = Target.Type != TargetType.Client && Target.Type != TargetType.Server;
+			PublicDefinitions.Add("WITH_CONCERT_HISTORY=" + (bWithConcertHistory ? "1" : "0"));
+			if (bWithConcertHistory)
+			{
+				PrivateDependencyModuleNames.Add("SQLiteCore");
+			}
 
 			if (Target.bCompileAgainstEngine)
 			{

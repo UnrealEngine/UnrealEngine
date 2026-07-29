@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "HistoryEdition/HistoryEdition.h"
 
 #include "ConcertLogGlobal.h"
@@ -23,3 +25,5 @@ namespace UE::ConcertSyncCore
 	}
 }
 
+
+#endif

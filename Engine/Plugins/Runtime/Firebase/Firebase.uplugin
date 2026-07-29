@@ -24,15 +24,6 @@
 			]
 		}
 	],
-	"Plugins": [
-		{
-			"Name": "SQLiteCore",
-			"Enabled": true,
-			"PlatformAllowList": [
-				"IOS"
-			]
-		}
-	],
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"SupportURL": "",

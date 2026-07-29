@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "HistoryEdition/HistoryAnalysis.h"
 
 #include "HistoryEdition/ActivityDependencyEdge.h"
@@ -110,3 +112,5 @@ namespace UE::ConcertSyncCore
 		return Result;
 	}
 }
+
+#endif

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if WITH_CONCERT_HISTORY
+
 #include "HistoryEdition/ActivityNode.h"
 
 #include "HistoryEdition/ActivityDependencyEdge.h"
@@ -31,3 +33,5 @@ bool UE::ConcertSyncCore::FActivityNode::AffectsActivity(int64 InActivityId, con
 	const TOptional<FActivityNodeID> ActivityNodeId = Graph.FindNodeByActivity(InActivityId);
 	return ActivityNodeId && AffectedChildren.Contains(*ActivityNodeId);
 }
+
+#endif

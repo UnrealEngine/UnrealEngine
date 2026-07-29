@@ -28,7 +28,6 @@ namespace UnrealBuildTool.Rules
 			else if (Target.Platform == UnrealTargetPlatform.IOS)
 			{
                 PrivateDependencyModuleNames.Add("Swift");
-                PrivateDependencyModuleNames.Add("SQLiteCore");
    
 				PublicDefinitions.Add("WITH_FIREBASE_IOS=1");
 				string FirebaseBaseIOSDir = Path.Combine(ModuleDirectory, "ThirdParty/IOS/");
