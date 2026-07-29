@@ -83,15 +83,20 @@ float AdjustMaterialRoughness(float Roughness, float PathRoughness)
 #define PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL_DIRECTIONAL 	(TRANSLUCENCY_LIGHTING_SURFACE_LIGHTINGVOLUME || TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL)
 
 #if REFRACTION_USE_INDEX_OF_REFRACTION || REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
-
 #define PATH_TRACER_REFRACTION_ENABLED 1
+#else
+#define PATH_TRACER_REFRACTION_ENABLED 0
+#endif
 
 float GetRefractionIor(FPixelMaterialInputs PixelMaterialInputs, float3 F0)
 {
 #if REFRACTION_USE_INDEX_OF_REFRACTION
 	float Ior = GetMaterialRefractionIOR(GetMaterialRefraction(PixelMaterialInputs));
-#else // REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
+    if (Ior <= 0.0) return 1.0; // invalid inputs get mapped back to 1.0
+#elif REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
 	float Ior = DielectricF0RGBToIor(F0);
+#else
+    float Ior = 1.0;
 #endif
 	return Ior;
 }
@@ -100,12 +105,15 @@ float GetRefractionIor(FPixelMaterialInputs PixelMaterialInputs)
 {
 #if REFRACTION_USE_INDEX_OF_REFRACTION
 	float Ior = GetMaterialRefractionIOR(GetMaterialRefraction(PixelMaterialInputs));
-#else // REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
+    if (Ior <= 0.0) return 1.0; // invalid inputs get mapped back to 1.0
+#elif REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
 	float3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
 	float  Metallic = GetMaterialMetallic(PixelMaterialInputs);
 	float  Specular = GetMaterialSpecular(PixelMaterialInputs);
 	float3 F0 = ComputeF0(Specular, BaseColor, Metallic);
 	float Ior = DielectricF0RGBToIor(F0);
+#else
+    float Ior = 1.0;
 #endif
 	return Ior;
 }
@@ -129,6 +137,7 @@ float FakeCaustics(float F0, float Ior, float NoV)
 	return Pow2(1 - Fr);
 }
 
+#if MATERIAL_ISTHINSURFACE == 0
 float3 ComputeOpticalDepthForHit(float3 LocalSigmaT, bool bIsFrontFace)
 {
 	// Does the material have any kind of volumetric absorption to apply?
@@ -143,11 +152,7 @@ float3 ComputeOpticalDepthForHit(float3 LocalSigmaT, bool bIsFrontFace)
 
 	return LocalSigmaT * Distance;
 }
-
-#else
-
-#define PATH_TRACER_REFRACTION_ENABLED 0
-#endif // REFRACTION_USE_INDEX_OF_REFRACTION || REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
+#endif
 
 float3 DecodeSSSProfileRadius(uint ProfileId, float3 DiffuseColor, float Opacity)
 {
@@ -503,21 +508,23 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						}
 
 						float Ior = 1; // for refracted lobe only
+                    #if MATERIAL_ISTHINSURFACE
 						float3 Transmittance = 0;
-						float RefractMix = 0; // percentage mix of the glass lobe
+                    #endif
+                        float RefractMix = 0;
 					#if PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 						if (BSDF.bIsBottom)
 						{
 						#if PATH_TRACER_REFRACTION_ENABLED
 							Ior = GetRefractionIor(PixelMaterialInputs, F0);
 						#endif
-							Transmittance = MeanFreePathToTransmittance(MeanFreePath * CENTIMETER_TO_METER, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
 						#if MATERIAL_ISTHINSURFACE
-							RefractMix = saturate(Luminance(Transmittance));
-						#else
-							// blend towards Opaque SSS in the range of [0cm, 8cm]
-							RefractMix = saturate(max3(MeanFreePath.x, MeanFreePath.y, MeanFreePath.z));
+                            float3 LocalSigmaT = rcp(max(MeanFreePath, 0.0001));
+                            Transmittance = exp(-LocalSigmaT * SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM);
 						#endif
+                            // Bottom most lobe is always refractive when PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE is true and this is the bottom-most lobe
+                            // In this case, we want to use PATH_TRACING_SHADINGMODELID_*_GLASS (depending on MATERIAL_ISTHINSURFACE)
+                            RefractMix = 1;
 						}
 					#endif // PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 
@@ -641,10 +648,15 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.WeightV               = BSDF.LuminanceWeightV;
 							Payload.TransmittanceN        = BSDF.TransmittanceAboveAlongN;
 							Payload.CoverageAboveAlongN   = BSDF.CoverageAboveAlongN;
-							#if MATERIAL_ISTHINSURFACE
+					    #if MATERIAL_ISTHINSURFACE
 							Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_THIN_GLASS;
-							#else
+							// Set transmittance color directly in this case
+                            Payload.SetTransmittanceColor(Transmittance);
+						#else
 							Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_SOLID_GLASS;
+                            // Set a volumetric MFP for the solid case (since we'll be applying it depending on thickness)
+                            Payload.MeanFreePath = MeanFreePath;
+
 							// Albedo inversion for ambient medium
 							// NOTE: we could technically also include IOR and Phase function - but this basic inversion does most of the work
 							float3 Color = DiffuseColor;
@@ -655,8 +667,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							const float3 t2 = b1 - Color * b1;
 							const float3 s = t1 - sqrt(t1 * t1 - t2);
 							DiffuseColor = 1.0 - s * s;
-							#endif
-							Payload.DiffuseColor          = DiffuseColor; // SUBSTRATE_TODO: Add albedo inversion for solid case?
+						#endif
+							Payload.DiffuseColor          = DiffuseColor;
 							Payload.SpecularColor         = F0;
 							Payload.SpecularEdgeColor     = F90;
 							Payload.RoughnessData         = RoughnessData;
@@ -664,12 +676,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.FuzzAmount    = FuzzAmount;
 							Payload.FuzzColor     = FuzzColor;
 							Payload.FuzzRoughness = FuzzRoughness;
-							#if MATERIAL_ISTHINSURFACE
-							// Convert to transmittance color now since we won't be using the raw extinction coeffient
-							Payload.SetTransmittanceColor(exp(-MeanFreePath * SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM));
-							#else
-							Payload.MeanFreePath  = MeanFreePath;
-							#endif
 							Payload.PhaseG        = PhaseG;
 							Payload.Ior           = Ior;
 							// SUBSTRATE_TODO: should these be supported in the Glass case?
@@ -680,13 +686,15 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.GlintValue = 1.f;
 						#endif
 
-							// Material is configured as a thin surface, and refraction is disabled
+							// Material is configured as a thin surface, and refraction is disabled - use colored transparency
 							#if MATERIAL_ISTHINSURFACE && PATH_TRACER_REFRACTION_ENABLED == 0
 							{
 								// SUBSTRATE_TODO: Do we really want to keep this? Should maybe always use refraction path?
-								float3 Transmission = Payload.GetTransmittanceColor();
+                                // Removing this special case would be more consistent in terms of bounces and front/back facing results
+                                // It would almost remove the need for Transparency to be a color
 								const float NoV = saturate(dot(Payload.WorldNormal, V_World));
-								float3 Tr = ComputeThinSlabWeights(Transmission, NoV, 0.0, F0RGBToF0(Payload.SpecularColor)).Transmitted;
+								float3 Tr = ComputeThinSlabWeights(Transmittance, NoV, 0.0, F0RGBToF0(Payload.SpecularColor)).Transmitted;
+                                Payload.Ior = 0.0; // Mark special case so the thin surface doesn't include a refraction lobe
 								Payload.TransparencyColor += TotalCoverage * Tr;
 							}
 							#endif
@@ -1515,13 +1523,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 							#if PATH_TRACER_REFRACTION_ENABLED
 								Ior = GetRefractionIor(PixelMaterialInputs, F0);
 							#endif
-							#if MATERIAL_ISTHINSURFACE
-								float3 Transmittance = MeanFreePathToTransmittance(MeanFreePath * CENTIMETER_TO_METER, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
-								RefractMix = saturate(Luminance(Transmittance));
-							#else
-								// blend towards Opaque SSS in the range of [0cm, 1cm]
-								RefractMix = saturate(max3(MeanFreePath.x, MeanFreePath.y, MeanFreePath.z));
-							#endif
+                                RefractMix = 1;
 								break;
 							}
 							default:

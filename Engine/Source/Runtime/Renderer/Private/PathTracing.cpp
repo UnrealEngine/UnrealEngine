@@ -200,6 +200,7 @@ struct FPathTracingDebugModeInfo
         REGISTER_VIZ_TYPE(TEXT("DecalRadiance")         , PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE          );
         REGISTER_VIZ_TYPE(TEXT("DecalResponseMask")     , PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK     );
         REGISTER_VIZ_TYPE(TEXT("DecalUseDBuffer")       , PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER       );
+        REGISTER_VIZ_TYPE(TEXT("ThinTransmittance")     , PATH_TRACER_DEBUG_VIZ_THIN_TRANSMITTANCE      );
 
 #undef REGISTER_VIZ_TYPE
 	}
