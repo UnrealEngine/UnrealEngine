@@ -48,6 +48,39 @@ namespace UE::Subsonic
 		FGeneratorSourceContext Context;
 	};
 
+	USTRUCT(MinimalAPI, DisplayName = "Set Parameters (GeneratorSource)")
+	struct FSubsonicEventAction_GeneratorSourceSetParameters : public Core::FSubsonicEventActionBase
+	{
+		GENERATED_BODY()
+
+		virtual ~FSubsonicEventAction_GeneratorSourceSetParameters() = default;
+
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const override;
+
+#if WITH_EDITOR
+		virtual FText GetDisplayInfo() const override;
+
+		virtual void IsDataValid(const Core::FSubsonicEvent& OwningEvent, int32 ActionIndex, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const override;
+#endif // WITH_EDITOR
+
+	public:
+		// Addressable name of Generator source instance.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		FName Name;
+
+		// Scope of source accessor.  If set to executor, named source is
+		// accessible only by pool of sibling event actions for a given
+		// executor instance. If set to global, accesses any named source
+		// in the global pool.
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))
+		ESubsonicExecutionScope Scope = ESubsonicExecutionScope::Executor;
+
+		// Parameters to apply. No Sound is authored here; the parameters resolve against
+		// whichever sound is live on the addressed source.
+		UPROPERTY(EditAnywhere, Category = "Parameters")
+		FGeneratorSourceParameterStore SourceParameters;
+	};
+
 	USTRUCT(MinimalAPI, DisplayName = "Stop Sound (GeneratorSource)")
 	struct FSubsonicEventAction_GeneratorSourceStop : public Core::FSubsonicEventActionBase
 	{

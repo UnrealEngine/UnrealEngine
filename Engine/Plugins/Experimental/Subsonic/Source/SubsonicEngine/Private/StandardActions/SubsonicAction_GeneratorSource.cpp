@@ -3,6 +3,7 @@
 #include "StandardActions/SubsonicAction_GeneratorSource.h"
 
 #include "IAudioMixerGeneratorSource.h"
+#include "MetasoundSource.h"
 #include "StandardEventSubscribers/SubsonicGeneratorSourceSubscriber.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicExecutor.h"
@@ -72,14 +73,29 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_GeneratorSourcePlay::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
 	{
-		// A Play action with no Sound assigned produces no audio, so flag it as a Warning. The owning
-		// event name and action index are stamped onto the finding by Validation::ValidateDefinition.
-		if (Context.Sound == nullptr)
+		using namespace Subsonic::Core::Validation;
+
+		if (const USoundWave* Sound = Context.Sound)
 		{
-			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
+			const UClass* Class = Sound->StaticClass();
+			if (Class != USoundWave::StaticClass() && Class != UMetaSoundSource::StaticClass())
 			{
-				.Severity = Core::Validation::ESeverity::Warning,
-				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceNoSound", "Play Sound (GeneratorSource) action has no Sound assigned; it will not produce audio."),
+				OutValidationContext.Add(FSubsonicDataValidationContext
+				{
+					.Severity = ESeverity::Warning,
+					.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceInvalidClass",
+						"Play Sound (GeneratorSource) only supports type 'SoundWave' or 'MetaSoundSource'; it will not produce audio."),
+					.ProducerId = "ActionConfig"
+				});
+			}
+		}
+		else
+		{
+			OutValidationContext.Add(FSubsonicDataValidationContext
+			{
+				.Severity = ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceNoSound",
+					"Play Sound (GeneratorSource) action has no 'Sound' assigned; it will not produce audio."),
 				.ProducerId = "ActionConfig"
 			});
 		}
@@ -95,6 +111,71 @@ namespace UE::Subsonic
 
 		Context.RepopulateInterfaceParameterMetadata();
 		Context.RemoveStaleParameters();
+	}
+#endif // WITH_EDITOR
+
+	void FSubsonicEventAction_GeneratorSourceSetParameters::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
+	{
+		using namespace UE::Subsonic::Core;
+
+		static const FName SourceParamsName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_GeneratorSourceSetParameters, SourceParameters);
+
+		// ResolveParameter (vs GetParameter) overlays any per-bag-entry bindings inside
+		// SourceParameters with their store values.
+		FGeneratorSourceParameterStore Store = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
+
+		const FExecutorScopeKey ScopeKey(InExecutor);
+		if (USubsonicGeneratorSourceSubscriber* GeneratorSourceSubscriber = FindDeviceSubsystem<USubsonicGeneratorSourceSubscriber>(ScopeKey))
+		{
+			switch (Scope)
+			{
+			case ESubsonicExecutionScope::Global:
+				GeneratorSourceSubscriber->SetParameters(Name, MoveTemp(Store));
+				break;
+
+			case ESubsonicExecutionScope::Executor:
+				GeneratorSourceSubscriber->SetParameters(ScopeKey, Name, MoveTemp(Store));
+				break;
+
+			default:
+				checkNoEntry();
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	FText FSubsonicEventAction_GeneratorSourceSetParameters::GetDisplayInfo() const
+	{
+		if (!Name.IsNone())
+		{
+			return FText::FromName(Name);
+		}
+
+		return Super::GetDisplayInfo();
+	}
+
+	void FSubsonicEventAction_GeneratorSourceSetParameters::IsDataValid(const Core::FSubsonicEvent& /*OwningEvent*/, int32 /*ActionIndex*/, TArray<Core::Validation::FSubsonicDataValidationContext>& OutValidationContext) const
+	{
+		// The owning event name and action index are stamped onto the finding by Validation::ValidateDefinition.
+		if (Name.IsNone())
+		{
+			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
+			{
+				.Severity = Core::Validation::ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceSetParametersNoName", "Set Parameters (GeneratorSource) action has no source Name; it will not address a live source."),
+				.ProducerId = "ActionConfig"
+			});
+		}
+
+		if (SourceParameters.IsEmpty())
+		{
+			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
+			{
+				.Severity = Core::Validation::ESeverity::Warning,
+				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceSetParametersNoParams", "Set Parameters (GeneratorSource) action has no parameters; it will do nothing."),
+				.ProducerId = "ActionConfig"
+			});
+		}
 	}
 #endif // WITH_EDITOR
 

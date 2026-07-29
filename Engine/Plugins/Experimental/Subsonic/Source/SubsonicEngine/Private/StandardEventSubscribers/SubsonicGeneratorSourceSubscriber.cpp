@@ -39,17 +39,6 @@ namespace UE::Subsonic
 		// Starts at 1 so 0 stays unused (matches the FSoundGeneratorInitParams default sentinel).
 		static std::atomic<uint64> NextInstanceID { 1 };
 
-		// Source parameter names that route to FSubsonicGenerator's built-in parameters
-		// (Volume / PitchShift / HighpassCutoff / LowpassCutoff / FadeOutTime).
-		static bool IsBuiltInGeneratorParameter(FName Name)
-		{
-			return Name == BuiltInParameters::Volume
-				|| Name == BuiltInParameters::PitchShift
-				|| Name == BuiltInParameters::HighpassCutoff
-				|| Name == BuiltInParameters::LowpassCutoff
-				|| Name == BuiltInParameters::FadeOutTime;
-		}
-
 		// Splits ParameterStore into isolated generator parameters (for the render-thread relay)
 		// and an FAudioParameter array (for the FAudioThread transmitter dispatch). These should
 		// ideally follow the same path through the relay, but this requires a refactor from the
@@ -69,6 +58,15 @@ namespace UE::Subsonic
 			// (sanitized) and carries the associated Sound asset parameter name on
 			// FSourceParameterInfo::ParameterName, so the recovery is a direct lookup.
 			const TMap<FName, FSourceParameterInfo>& ParamInfo = ParameterStore.GetParameterInfo();
+
+			auto IsBuiltInGeneratorParameter = [](FName Name)
+			{
+				return Name == BuiltInParameters::Volume
+					|| Name == BuiltInParameters::PitchShift
+					|| Name == BuiltInParameters::HighpassCutoff
+					|| Name == BuiltInParameters::LowpassCutoff
+					|| Name == BuiltInParameters::FadeOutTime;
+			};
 
 			TArray<FPropertyBagPropertyDesc> BuiltInDescs;
 			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
@@ -400,7 +398,6 @@ namespace UE::Subsonic
 		}
 	}
 
-#if WITH_EDITOR
 	void USubsonicGeneratorSourceSubscriber::SetParameters(FName SourceName, FGeneratorSourceParameterStore Params)
 	{
 		if (FInstanceSources* Instances = SourcesDataStore.Find(SourceName))
@@ -418,10 +415,17 @@ namespace UE::Subsonic
 			Instances->ApplyParameters(*Relay);
 		}
 	}
-#endif // WITH_EDITOR
 
 	void USubsonicGeneratorSourceSubscriber::Tick(float DeltaTime)
 	{
+		// In editor, the device handle can briefly go invalid during
+		// live coding session, so wait to report until a valid mixer
+		// device is rebound or the subscriber is reinitialized.
+		if (!GetAudioDeviceHandle().IsValid())
+		{
+			return;
+		}
+
 		if (Audio::FMixerDevice* MixerDevice = GetMutableMixerDevice())
 		{
 			Relay->Tick(*MixerDevice);

@@ -97,13 +97,11 @@ namespace UE::Subsonic
 		void PlaySound(FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, bool bReleaseExisting = true);
 		void PlaySound(const FExecutorScopeKey& InKey, FName Name, USoundWave& Sound, const FGeneratorSourceParameterStore& Params, bool bReleaseExisting = true);
 
-		void StopSound(FName Name);
-		void StopSound(const FExecutorScopeKey& InKey, FName Name);
-
-#if WITH_EDITOR
 		UE_API void SetParameters(FName SourceName, FGeneratorSourceParameterStore Params);
 		UE_API void SetParameters(const FExecutorScopeKey& InKey, FName SourceName, FGeneratorSourceParameterStore Params);
-#endif // WITH_EDITOR
+
+		void StopSound(FName Name);
+		void StopSound(const FExecutorScopeKey& InKey, FName Name);
 
 		// FTickableGameObject interface
 		virtual void Tick(float DeltaTime) override;
