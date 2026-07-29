@@ -1,4 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+import * as Path from 'path'
+import * as System from '../system'
 import { FunctionalTest, P4Client, P4Util, RobomergeBranchSpec, Stream } from '../framework'
 
 // Exercises the user-facing backout facility (server-side p4 undo + convert-to-edit,
@@ -285,5 +287,63 @@ export class BackoutMultiFile extends FunctionalTest {
 			}
 		}
 		await this.ensureNotBlocked('Main', 'Dev')
+	}
+}
+
+// ============================================================================
+// Edge-server checkout: a file exclusively opened (+l) on another edge server
+// is invisible to a commit-side `p4 opened -a`, but shows under `p4 opened -x`.
+// Verify must surface it as an opened-elsewhere warning instead of proceeding
+// blindly (execute would later fail with "can't open exclusive file").
+// Main's user workspace is pinned to the edge so the checkout lives there.
+// ============================================================================
+
+const LOCKED_FILE = 'backout-locked.uasset'
+
+export class BackoutEdgeServerCheckout extends FunctionalTest {
+
+	private mainClient!: P4Client
+	private targetCl: number = 0
+	private verifyResult: any = null
+
+	getEdgePinnedStreams() { return ['Main'] }
+
+	async setup() {
+		await this.p4.depot('stream', this.depotSpec())
+		await this.createStreamsAndWorkspaces(streams)
+
+		this.mainClient = this.getClient('Main')
+
+		await P4Util.addFileAndSubmit(this.mainClient, LOCKED_FILE, 'v1', true)
+		await this.p4.populate(this.getStreamPath('Dev'), 'Branch from Main')
+	}
+
+	async run() {
+		// The backout target: make the file exclusive-open (+l) at head so a later
+		// `p4 edit` takes a global exclusive lock the commit's -x check can see.
+		await this.mainClient.edit(LOCKED_FILE, ['-t', 'binary+l'])
+		await System.writeFile(Path.join(this.mainClient.root, LOCKED_FILE), 'v2')
+		this.targetCl = await P4Util.submit(this.mainClient, `Edit ${LOCKED_FILE}`)
+		await this.waitForRobomergeIdle()
+
+		// Leave the file checked out on the edge workspace (holds the exclusive lock).
+		await this.mainClient.edit(LOCKED_FILE)
+
+		this.verifyResult = await this.verifyBackoutRequest(this.targetCl)
+	}
+
+	getBranches(): RobomergeBranchSpec[] {
+		return buildBranches(this)
+	}
+
+	async verify() {
+		const data = this.verifyResult && this.verifyResult.data
+		if (!data) {
+			throw new Error(`Backout verify returned no data: ${JSON.stringify(this.verifyResult)}`)
+		}
+		const warnings = data.warnings || []
+		if (!warnings.some((w: any) => w.kind === 'opened-elsewhere')) {
+			throw new Error(`Expected an 'opened-elsewhere' warning for the edge-server checkout, got ${JSON.stringify(warnings)}`)
+		}
 	}
 }

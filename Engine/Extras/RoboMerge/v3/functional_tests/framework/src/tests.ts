@@ -11,7 +11,7 @@ import { ApproveDenied } from './tests/approve-denied'
 import { ApproveNoFilterDenied } from './tests/approve-no-filter-denied'
 import { ChangelistFilterUserList } from './tests/changelist-filter-userlist'
 import { AllOrNothingComplete, AllOrNothingPartial, AllOrNothingBlockMode, AllOrNothingSkip, AllOrNothingCrossServer, AllOrNothingConflictAnnotation } from './tests/all-or-nothing'
-import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile } from './tests/backout'
+import { BackoutSimple, BackoutRedirectToOriginal, BackoutDisabledNode, BackoutMultiFile, BackoutEdgeServerCheckout } from './tests/backout'
 import { BlockAssets } from './tests/block-assets'
 import { BlockAssetsPausedEdge } from './tests/block-assets-paused-edge'
 import { BlockAssetsFilteredByView } from './tests/block-assets-filtered-by-view'
@@ -326,7 +326,7 @@ async function go() {
 		new BackoutRedirectToOriginal(p4),
 		new BackoutDisabledNode(p4),
 		new BackoutMultiFile(p4),
-		new IgnoreUnknownTargetsNode(p4), // 90
+		new BackoutEdgeServerCheckout(p4), // 90
 
 		new BlockAssetsPausedEdge(p4),
 		new BlockAssetsFilteredByView(p4),
@@ -349,7 +349,8 @@ async function go() {
 		new AllOrNothingConflictAnnotation(p4),
 		new ManyFilesBinaryStomp(p4),
 		new CrossServerBackoutRestoreForeignCl(p4, p4b),
-		new BranchNamesToIgnoreNode(p4)
+		new BranchNamesToIgnoreNode(p4),
+		new IgnoreUnknownTargetsNode(p4) // 110
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

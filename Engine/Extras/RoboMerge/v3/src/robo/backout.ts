@@ -414,7 +414,7 @@ export async function verifyBackout(
 	if (describe.entries.length <= OPENED_CHECK_LIMIT) {
 		try {
 			const batches = chunkByArgLength(describe.entries.map(e => e.depotFile))
-			const results = await Promise.all(batches.map(batch => p4.opened(null, batch)))
+			const results = await Promise.all(batches.map(batch => p4.opened(null, batch, true)))
 			for (const openedRecs of results) {
 				for (const rec of openedRecs) {
 					if (rec.user) {
