@@ -849,12 +849,24 @@ FRigVMVariantRef URigVMBuildData::SplitVariantFromSet(const FRigVMVariantRef& In
 	if(Result.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
+		FRigVMEditorAssetInterfacePtr RigVMBlueprint = nullptr;
 		if (AssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 		{
-			FRigVMEditorAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
+			RigVMBlueprint = AssetData.GetAsset();
+		}
+		else if (AssetData.GetClass()->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
+		{
+			TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = AssetData.GetAsset();
+			UObject* EditorAsset = RuntimeAsset->GetEditorOnlyData();
+			RigVMBlueprint = EditorAsset;
+		}
+
+		if (RigVMBlueprint)
+		{
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
-				if(Subject == RigVMBlueprint->GetObject())
+				// A variant ref stores the runtime asset path, while GetObject() is the editor-only subobject (the same object for legacy blueprints).
+				if(Subject == RigVMBlueprint->GetObject() || Subject == RigVMBlueprint->GetAssetObjectForEditor())
 				{
 					if(RigVMBlueprint->SplitAssetVariant())
 					{
@@ -886,12 +898,22 @@ FRigVMVariantRef URigVMBuildData::JoinVariantSet(const FRigVMVariantRef& InVaria
 	if(Result.IsValid() && InGuid.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
+		FRigVMEditorAssetInterfacePtr RigVMBlueprint = nullptr;
 		if (AssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 		{
-			FRigVMEditorAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
+			RigVMBlueprint = AssetData.GetAsset();
+		}
+		else if (AssetData.GetClass()->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
+		{
+			TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = AssetData.GetAsset();
+			RigVMBlueprint = RuntimeAsset->GetEditorOnlyData();
+		}
+		if (RigVMBlueprint)
+		{
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
-				if(Subject == RigVMBlueprint->GetObject())
+				// A variant ref stores the runtime asset path, while GetObject() is the editor-only subobject (the same object for legacy blueprints).
+				if(Subject == RigVMBlueprint->GetObject() || Subject == RigVMBlueprint->GetAssetObjectForEditor())
 				{
 					if(RigVMBlueprint->JoinAssetVariant(InGuid))
 					{
