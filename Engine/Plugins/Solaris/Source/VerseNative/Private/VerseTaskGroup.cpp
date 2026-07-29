@@ -115,22 +115,21 @@ void task_group::TerminateAll()
 {
 	AutoRTFMValidation.OnModifyActiveTasks();
 
+	// Detach the task list from the group, in case we recursively re-enter this function.
+	TArray<TObjectPtr<task>, FNonshrinkingAllocator> TasksToFree = MoveTemp(ActiveTasks);
+	ActiveTasks.Empty();
+
 	// Free tasks directly, without going through `task::Terminate` and `task_group::TaskFree`.
 	// This avoids repeatedly searching through `ActiveTasks`.
-	for (TObjectPtr<task>& Task : ActiveTasks)
+	for (TObjectPtr<task>& Task : TasksToFree)
 	{
-		// #jira SOL-7388: We're ending up with a task in `ActiveTasks` being null, and we
-		// don't know why (doesn't repro easily!). So to stop the servers tanking while we
-		// investigate we'll check that `Task` is null here in an ensure, so that we still
-		// record the failure (via the ensure) but not crash.
-		if (ensureMsgf(Task, TEXT("A task was unexpectedly null in the `ActiveTasks` array of `task_group`!")))
+		if (ensureMsgf(Task, TEXT("A task was unexpectedly null in the active-task list of a terminating `task_group`!")))
 		{
 			Task->_Phase = task::EPhase::Canceled;
 			TaskFreeInternal(Task);
 			Task = nullptr;
 		}
 	}
-	ActiveTasks.Empty();
 }
 
 //---------------------------------------------------------------------------------------
