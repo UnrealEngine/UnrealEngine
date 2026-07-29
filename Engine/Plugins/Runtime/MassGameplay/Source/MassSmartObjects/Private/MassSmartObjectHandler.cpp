@@ -52,7 +52,7 @@ namespace UE::Mass::SmartObject
 			const FMassBehaviorEntityContext Context(FMassEntityView(*EntityManager, Payload.Entity), *SmartObjectSubsystem);
 
 			StopInteraction(EntityManager->Defer(), Context, ClaimHandle, EMassSmartObjectInteractionStatus::Aborted);
-			if (EntityManager->IsProcessing() == false)
+			if (EntityManager->RequiresDeferredCommands() == false)
 			{
 				EntityManager->FlushCommands();
 			}

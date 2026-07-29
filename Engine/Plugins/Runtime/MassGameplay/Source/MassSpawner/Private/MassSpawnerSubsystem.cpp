@@ -80,8 +80,8 @@ void UMassSpawnerSubsystem::DestroyEntities(TConstArrayView<FMassEntityHandle> E
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("MassSpawnerSubsystem_DestroyEntities")
 
 	check(EntityManager);
-	checkf(!EntityManager->IsProcessing()
-		, TEXT("%s called while MassEntity processing in progress. This is unsupported and dangerous!"), ANSI_TO_TCHAR(__FUNCTION__));
+	checkf(!EntityManager->RequiresDeferredCommands()
+		, TEXT("%s called while MassEntity processing is in progress or from a non-game thread. This is unsupported and dangerous!"), ANSI_TO_TCHAR(__FUNCTION__));
 
 	UWorld* World = GetWorld();
 	check(World);

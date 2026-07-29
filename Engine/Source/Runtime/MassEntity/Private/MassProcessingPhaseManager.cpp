@@ -87,8 +87,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 	FMassEntityManager& EntityManager = PhaseManager->GetEntityManagerRef();
 
-	bIsDuringMassProcessing = true;
-
 	if (bRunInParallelMode && UE::Mass::Tweakables::bUseProcessingQueue && PhaseManager->IsPaused() == false)
 	{
 		ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
@@ -102,7 +100,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 				};
 			auto OnPreCommandFlush = [this]()
 				{
-					bIsDuringMassProcessing = false;
 					ObserversLockPtr = nullptr;
 				};
 			const FGraphEventRef CleanupEvent = ProcessingQueue.Execute_GetEventRef(MoveTemp(Context), OnProcessingDone, CurrentThread, OnPreCommandFlush);
@@ -166,7 +163,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 		}
 
-		bIsDuringMassProcessing = false;
 		{
 			LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));
 			OnPhaseEnd.Broadcast(DeltaTime);
@@ -177,7 +173,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 void FMassProcessingPhase::OnParallelExecutionDone(const float DeltaTime)
 {
-	bIsDuringMassProcessing = false;
 	ObserversLockPtr = nullptr;
 	{
 		LLM_SCOPE_BYNAME(TEXT("Mass/PhaseEndDelegate"));

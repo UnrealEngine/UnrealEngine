@@ -183,7 +183,8 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 		}
 	}
 
-	check(EntityManager.IsProcessing() == false);
+	checkf(EntityManager.RequiresDeferredCommands() == false
+		, TEXT("Direct entity mutation below requires the game thread with no Mass processing in flight"));
 
 	if (SpawnedActor)
 	{
@@ -222,7 +223,7 @@ AActor* UInstancedActorsRepresentationActorManagement::FindOrInstantlySpawnActor
 		Representation.PrevRepresentation = Representation.CurrentRepresentation;
 		Representation.CurrentRepresentation = EMassRepresentationType::HighResSpawnedActor;
 
-		// note that we do need to make the change synchronously since due to EntityManager.IsProcessing() == false
+		// note that we do need to make the change synchronously since due to EntityManager.RequiresDeferredCommands() == false
 		// any command we issue here might get called after LOD and Visualization processing, that could override the
 		// values we've just set
 		FMassTagBitSet TagsToRemove = UE::Mass::Utils::ConstructTagBitSet<EMassCommandCheckTime::CompileTimeCheck, FMassStationaryISMSwitcherProcessorTag, FInstancedActorsVisualizationProcessorTag>();

@@ -586,7 +586,8 @@ void UInstancedActorsData::DespawnEntities()
 
 	// BatchDestroyEntityChunks asserts if Mass is processing or observers are locked (e.g. EndPlay re-entering during an in-flight Mass phase - the original crash), so defer destruction in that case and destroy synchronously otherwise.
 	// Gated by a CVar (default on) so the deferral - and the coupled per-life re-init in CreateEntityTemplate - can be disabled together if the deferred teardown ever proves unsafe.
-	const bool bDeferDestruction = UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked && (MassEntityManager.IsProcessing() || MassEntityManager.GetObserverManager().IsLocked());
+	const bool bDeferDestruction = UE::InstancedActors::CVars::bDeferDespawnEntityDestructionWhenLocked
+		&& (MassEntityManager.RequiresDeferredCommands() || MassEntityManager.GetObserverManager().IsLocked());
 	FMassExecutionContext ExecutionContext(MassEntityManager);
 	for (FMassArchetypeEntityCollection& Collection : EntityCollectionsToDestroy)
 	{
