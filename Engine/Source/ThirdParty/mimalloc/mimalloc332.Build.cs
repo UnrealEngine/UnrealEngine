@@ -3,8 +3,6 @@
 using UnrealBuildTool;
 using System.IO;
 
-// Mimalloc 2.1.2 has not been updated with the Epic modifications yet
-// Do not use in Core until this is addressed
 public class mimalloc332 : ModuleRules
 {
 	readonly string Version = "3.3.2";
