@@ -15,9 +15,7 @@ uint2 GetDownsampleJitter2x1(uint2 DownsampledScreenCoord)
 
 uint2 GetDownsampleJitter2x2(uint2 DownsampledScreenCoord)
 {
-	uint2 CellIndex = DownsampledScreenCoord % 2;
-	uint LinearIndex = CellIndex.x + CellIndex.y * 2;
-	LinearIndex = (LinearIndex + StochasticLightingStateFrameIndex) % 4;
+	uint LinearIndex = DownsampledScreenCoord.x % 2 + DownsampledScreenCoord.y * 2 + StochasticLightingStateFrameIndex;
 
 	// 4-rooks sampling pattern
 	uint2 Jitter;

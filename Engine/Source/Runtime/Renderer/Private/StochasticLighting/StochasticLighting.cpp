@@ -129,10 +129,6 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(MegaLights::FTileClassifyParameters, MegaLightsTileClassifyParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
 		SHADER_PARAMETER(uint32, ReflectionPass)
-		SHADER_PARAMETER(FIntPoint, DownsampledViewMin2x1)
-		SHADER_PARAMETER(FIntPoint, DownsampledViewSize2x1)
-		SHADER_PARAMETER(FIntPoint, DownsampledViewMin2x2)
-		SHADER_PARAMETER(FIntPoint, DownsampledViewSize2x2)
 		SHADER_PARAMETER(uint32, LumenStochasticSampleMode)
 		SHADER_PARAMETER(uint32, MegaLightsStochasticSampleMode)
 		SHADER_PARAMETER(uint32, StochasticLightingStateFrameIndex)
@@ -427,13 +423,6 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 
 	const bool bTileClassifySubstrate = RunConfig.bTileClassifySubstrate && MaterialSource == EMaterialSource::GBuffer;
 	const bool bHistoryRejectBasedOnNormal = RunConfig.bReprojectLumen && LumenScreenProbeGather::UseRejectBasedOnNormal() && NormalAndShadingInfoHistory;
-
-	const FIntPoint DownsampledBufferSize2x1 = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FIntPoint(2, 1));
-	const FIntPoint DownsampledViewMin2x1 = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, FIntPoint(2, 1));
-	const FIntPoint DownsampledViewSize2x1 = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), FIntPoint(2, 1));
-	const FIntPoint DownsampledBufferSize2x2 = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, 2);
-	const FIntPoint DownsampledViewMin2x2 = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, 2);
-	const FIntPoint DownsampledViewSize2x2 = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), 2);
 	
 	const uint32 LumenStochasticSampleMode = uint32(LumenScreenProbeGather::IsUsingDownsampledDepthAndNormal(View) ? EStochasticSampleOffset::DownsampleFactor2x2 : EStochasticSampleOffset::None);
 	
@@ -551,10 +540,6 @@ void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 	MegaLights::SetupTileClassifyParameters(View, PassParameters->MegaLightsTileClassifyParameters);
 	PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 	PassParameters->ReflectionPass = (uint32)(MaterialSource == StochasticLighting::EMaterialSource::FrontLayerGBuffer ? ELumenReflectionPass::FrontLayerTranslucency : ELumenReflectionPass::Opaque);
-	PassParameters->DownsampledViewMin2x1 = DownsampledViewMin2x1;
-	PassParameters->DownsampledViewSize2x1 = DownsampledViewSize2x1;
-	PassParameters->DownsampledViewMin2x2 = DownsampledViewMin2x2;
-	PassParameters->DownsampledViewSize2x2 = DownsampledViewSize2x2;
 	PassParameters->LumenStochasticSampleMode = LumenStochasticSampleMode;
 	PassParameters->MegaLightsStochasticSampleMode = MegaLightsStochasticSampleMode;
 	PassParameters->StochasticLightingStateFrameIndex = StateFrameIndex;
