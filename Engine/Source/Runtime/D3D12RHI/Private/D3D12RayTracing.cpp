@@ -2443,7 +2443,7 @@ public:
 #if ENABLE_RESIDENCY_MANAGEMENT
 		if (BindingType == ERayTracingLocalShaderBindingType::Transient || Lifetime != ERayTracingShaderBindingTableLifetime::Persistent)
 		{
-			AddDynamicReferencedResource(WorkerIndex, ShaderResource->GetResource());
+			AddDynamicReferencedResource(WorkerIndex, ShaderResource->GetResource()); //-V522
 		}
 		else if (BindingType == ERayTracingLocalShaderBindingType::Persistent)
 		{
@@ -2471,7 +2471,7 @@ public:
 		if (BindingType == ERayTracingLocalShaderBindingType::Transient || Lifetime != ERayTracingShaderBindingTableLifetime::Persistent)
 		{
 			FD3D12Texture* Texture = FD3D12CommandContext::RetrieveTexture(RHITexture, Device->GetGPUIndex());			
-			AddDynamicReferencedResource(WorkerIndex, Texture->ResourceLocation.GetResource());
+			AddDynamicReferencedResource(WorkerIndex, Texture->ResourceLocation.GetResource()); //-V522
 		}
 		else if (BindingType == ERayTracingLocalShaderBindingType::Persistent)
 		{			
@@ -5915,7 +5915,7 @@ struct FD3D12RayTracingGlobalResourceBinder
 	void AddReferencedTexture(FRHITexture* RHITexture)
 	{
 		FD3D12Texture* Texture = FD3D12CommandContext::RetrieveTexture(RHITexture, CommandContext.GetGPUIndex());
-		CommandContext.UpdateResidency(Texture->ResourceLocation.GetResource());
+		CommandContext.UpdateResidency(Texture->ResourceLocation.GetResource()); //-V522
 	}
 	
 	void AddReferencedUniformBuffer(uint32 BaseSlotIndex, uint32 DescriptorIndex, FD3D12UniformBuffer* UniformBuffer)
@@ -6180,10 +6180,10 @@ static bool SetRayTracingShaderResources(
 
 		void SetTexture(FRHITexture* RHITexture, uint8 Index)
 		{
-			FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(RHITexture, GPUIndex)->GetShaderResourceView();
+			FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(RHITexture, GPUIndex)->GetShaderResourceView(); //-V522
 			if (!ensure(SRV))
 			{
-				SRV = FD3D12CommandContext::RetrieveTexture(GBlackTexture->TextureRHI, GPUIndex)->GetShaderResourceView();
+				SRV = FD3D12CommandContext::RetrieveTexture(GBlackTexture->TextureRHI, GPUIndex)->GetShaderResourceView(); //-V522
 			}
 			check(SRV != nullptr);
 

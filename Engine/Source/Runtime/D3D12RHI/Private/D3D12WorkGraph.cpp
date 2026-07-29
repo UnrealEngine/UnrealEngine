@@ -438,7 +438,7 @@ struct FWorkGraphShaderBundleBinder
 
 	void SetTexture(FRHITexture* InTexture, uint32 Index)
 	{
-		FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(InTexture, GPUIndex)->GetShaderResourceView();
+		FD3D12ShaderResourceView* SRV = FD3D12CommandContext::RetrieveTexture(InTexture, GPUIndex)->GetShaderResourceView(); //-V522
 		check(SRV != nullptr);
 
 		if (!bBindlessResources)

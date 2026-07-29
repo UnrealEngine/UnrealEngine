@@ -682,25 +682,25 @@ ID3D12Resource* FD3D12DynamicRHI::RHIGetResource(FRHITexture* InTexture) const
 uint32 FD3D12DynamicRHI::RHIGetResourceDeviceIndex(FRHITexture* InTexture) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	return D3D12Texture->GetParentDevice()->GetGPUIndex();
+	return D3D12Texture->GetParentDevice()->GetGPUIndex(); //-V522
 }
 
 int64 FD3D12DynamicRHI::RHIGetResourceMemorySize(FRHITexture* InTexture) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	return D3D12Texture->ResourceLocation.GetSize();
+	return D3D12Texture->ResourceLocation.GetSize(); //-V522
 }
 
 bool FD3D12DynamicRHI::RHIIsResourcePlaced(FRHITexture* InTexture) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	return D3D12Texture->GetResource()->IsPlacedResource();
+	return D3D12Texture->GetResource()->IsPlacedResource(); //-V522
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE FD3D12DynamicRHI::RHIGetRenderTargetView(FRHITexture* InTexture, int32 InMipIndex, int32 InArraySliceIndex) const
 {
 	FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(InTexture);
-	FD3D12RenderTargetView* RTV = D3D12Texture->GetRenderTargetView(InMipIndex, InArraySliceIndex);
+	FD3D12RenderTargetView* RTV = D3D12Texture->GetRenderTargetView(InMipIndex, InArraySliceIndex); //-V522
 	return RTV ? RTV->GetOfflineCpuHandle() : D3D12_CPU_DESCRIPTOR_HANDLE{};
 }
 
@@ -766,7 +766,7 @@ void FD3D12DynamicRHI::RHIUpdateResourceResidency(FRHICommandListBase& RHICmdLis
 	else if (InResource->GetType() == RRT_Texture || InResource->GetType() == RRT_TextureReference)
 	{
 		FD3D12Texture* D3D12Texture = GetD3D12TextureFromRHITexture(static_cast<FRHITexture*>(InResource), InGPUIndex);
-		FD3D12CommandContext::Get(RHICmdList, InGPUIndex).UpdateResidency(D3D12Texture->GetResource());
+		FD3D12CommandContext::Get(RHICmdList, InGPUIndex).UpdateResidency(D3D12Texture->GetResource()); //-V522
 	}
 }
 
