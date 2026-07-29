@@ -127,8 +127,10 @@ void VProgram::PrepareImport(FAllocationContext Context, FTopLevelAssetPath Impo
 void VProgram::AddImport(FAllocationContext Context, VNamedType& TypeWithImport)
 {
 	UField* ImportedType = TypeWithImport.GetUETypeChecked<UField>();
-	if (UStruct* Struct = Cast<UStruct>(ImportedType); Struct && !Cast<UVerseClass>(ImportedType))
+	if (UStruct* Struct = Cast<UStruct>(ImportedType))
 	{
+		V_DIE_IF_MSG(Cast<UVerseClass>(ImportedType) || Cast<UVerseStruct>(ImportedType), "AddImport should only run for non-Verse imports");
+
 		VClass& Class = TypeWithImport.StaticCast<VClass>();
 		VShape* StructShape = Class.CreateShapeForExistingUStruct(Context);
 

@@ -46,10 +46,6 @@ VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, 
 	, NativeType(Context, InImportType)
 	, bNativeBound(bInNativeBound)
 {
-	if (!InImportType.IsUninitialized())
-	{
-		Package->NotifyUsedImport(Context, this);
-	}
 }
 
 VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType)

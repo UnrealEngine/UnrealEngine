@@ -1064,14 +1064,15 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	UStruct* NativeStruct = GetUETypeChecked<UStruct>();
 	UVerseStruct* VerseStruct = Cast<UVerseStruct>(NativeStruct);
 	UVerseClass* VerseClass = Cast<UVerseClass>(NativeStruct);
-
 	if (IsStruct())
 	{
 		if (bImported)
 		{
-			GlobalProgram->AddImport(Context, *this);
 			if (VerseStruct == nullptr)
 			{
+				GlobalProgram->AddImport(Context, *this);
+				Package->NotifyUsedImport(Context, this);
+
 				// We don't currently validate imported non-Verse types.
 				CastChecked<UScriptStruct>(NativeStruct);
 				return {FOpResult::Return};
@@ -1092,9 +1093,11 @@ FOpResult VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	{
 		if (bImported)
 		{
-			GlobalProgram->AddImport(Context, *this);
 			if (VerseClass == nullptr)
 			{
+				GlobalProgram->AddImport(Context, *this);
+				Package->NotifyUsedImport(Context, this);
+
 				// We don't currently validate imported non-Verse types.
 				CastChecked<UClass>(NativeStruct);
 				return {FOpResult::Return};
