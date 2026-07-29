@@ -50,6 +50,8 @@ namespace UE::MTF::E2E
 		// False only for a never-used fresh boot, whose travel-Configure holds until settled. Retained workers count as configured.
 		bool bHasEverConfigured = false;
 		bool bLoggedConfigureHold = false;
+		// Once-per-stuck-episode warn latch; per-slot so a healthy same-tag spare cannot re-arm a stuck sibling. Mutable: written from the const live-status path.
+		mutable bool bStuckWarnLogged = false;
 		double SpawnTime = 0.0;
 		double ResetSentTime = 0.0;
 		double DisconnectSentTime = 0.0;
@@ -253,6 +255,8 @@ namespace UE::MTF::E2E
 
 		// Alive/dead comes from the process handle; stdout age rides along as detail and is never a death verdict.
 		FString DescribeSlotLiveness(const FWarmPoolSlot& Slot, double Now) const;
+
+		FString DescribeSlotWireState(const FWarmPoolSlot& Slot, double Now) const;
 
 		// Predicts HandleConfigure's travel decision from the server's advertised state; any uncertainty reads as will-travel so clients are never left connected under a traveling server.
 		bool WillServerTravelForConfigure(const FString& ServerMapURL) const;

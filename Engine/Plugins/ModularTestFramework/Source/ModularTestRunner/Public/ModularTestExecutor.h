@@ -107,8 +107,9 @@ private:
 
 	/** True when every test in Bucket would skip: an unsatisfied "Then" companion prerequisite,
 	 *  or (under -TestDependencies) every test's plugin dependency set intersecting FailedPlugins.
-	 *  Shared by the lazy bucket-swap pre-check and the SuiteSetup lifecycle flow. */
-	bool ShouldSkipEntireBucket(const struct FModularTestBucket& Bucket) const;
+	 *  Shared by the lazy bucket-swap pre-check and the SuiteSetup lifecycle flow.
+	 *  bOutSkipFromFailure reports whether the cascade is failure-rooted rather than by-design. */
+	bool ShouldSkipEntireBucket(const struct FModularTestBucket& Bucket, bool& bOutSkipFromFailure) const;
 
 	/** Counts tests whose suite can run in this process, mirroring GetTests' per-test filter. Drives the run toast's totals. */
 	int32 CountApplicableTests() const;
@@ -171,6 +172,7 @@ private:
 
 	// Skips evaluating a suite whose setup the prerequisite gate bypassed.
 	bool bSuiteSetupGateSkipped = false;
+	bool bSuiteSetupGateSkippedFromFailure = false;
 
 	TSharedPtr<FErrorLogCapture> ErrorCapture;
 	bool bErrorCaptureRegistered = false;
@@ -188,6 +190,9 @@ private:
 	// Per-prereq count of skipped dependents, rolled into the summary so a cascade isn't buried in the aggregate.
 	TMap<FString, int32> PrereqSkipCounts;
 	FString CurrentSkipReason;
+
+	// Failure-driven skips report as warning events so a red setup cannot paint its tests clean; by-design skips stay informational.
+	bool bCurrentSkipFromFailure = false;
 
 	/** First repeat marks the pass boundary - AutomationControllerManager increments CurrentTestPass
 	 *  internally with no broadcast event, so duplicate dispatch is the only signal MTF has. */

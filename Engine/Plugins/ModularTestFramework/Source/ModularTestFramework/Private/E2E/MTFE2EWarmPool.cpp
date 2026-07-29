@@ -555,6 +555,16 @@ namespace UE::MTF::E2E
 
 				if (RequiredClientIndex == INDEX_NONE || OutClaimedClientIndices[RequiredClientIndex])
 				{
+					// A prior suite's client outside this topology must also leave the session: a same-map recycle has no travel to evict it, and its lingering server-side connection breaks every session-membership count this suite's tests assert.
+					if (WireSession.IsValid() && Slot.WorkerAddr.IsValid() && WireSession->IsWorkerGameNetConnected(Slot.RoleTag))
+					{
+						WireSession->SendDisconnectFromServer(Slot.WorkerAddr);
+						WireSession->ClearWorkerGameNetConnected(Slot.RoleTag);
+						Slot.State = EWarmPoolSlotState::Disconnecting;
+						Slot.DisconnectSentTime = FPlatformTime::Seconds();
+						UE_LOGF(LogMTFE2EProc, Log, "FMTFE2EWarmPool: TryClaim: slot %ls outside the new topology - leaving game session", *Slot.RoleTag.ToString());
+					}
+
 					if (Slot.bClaimed && !Slot.bClaimedAsAdditional)
 					{
 						Slot.bClaimed = false;
@@ -1464,6 +1474,26 @@ namespace UE::MTF::E2E
 		return Result;
 	}
 
+	static constexpr double StuckSlotWarnSeconds = 120.0;
+
+	static double TimeInTransientState(const FWarmPoolSlot& Slot, double Now)
+	{
+		switch (Slot.State)
+		{
+		case EWarmPoolSlotState::Spawning:
+			return Now - Slot.SpawnTime;
+
+		case EWarmPoolSlotState::Resetting:
+			return Now - Slot.ResetSentTime;
+
+		case EWarmPoolSlotState::Disconnecting:
+			return Now - Slot.DisconnectSentTime;
+
+		default:
+			return 0.0;
+		}
+	}
+
 	FString FMTFE2EWarmPool::GetLiveStatusText() const
 	{
 		const double Now = FPlatformTime::Seconds();
@@ -1471,13 +1501,30 @@ namespace UE::MTF::E2E
 		TArray<FString> SlotTexts;
 		for (const FWarmPoolSlot& Slot : Slots)
 		{
+			// Spawning is minutes of legitimate worker boot with its own liveness reaper.
+			const bool bWarnableState = Slot.State == EWarmPoolSlotState::Resetting || Slot.State == EWarmPoolSlotState::Disconnecting;
+			if (!bWarnableState)
+			{
+				Slot.bStuckWarnLogged = false;
+			}
+
 			// An unclaimed Idle spare is nobody's wait; only slots a backend holds explain a stall.
 			if (Slot.State == EWarmPoolSlotState::Idle && !Slot.bClaimed)
 			{
 				continue;
 			}
 
-			SlotTexts.Add(FString::Printf(TEXT("%ls %ls (%ls)"), *Slot.RoleTag.ToString(), LexToString(Slot.State), *DescribeSlotLiveness(Slot, Now)));
+			const double TimeInState = TimeInTransientState(Slot, Now);
+			const FString StateText = TimeInState > 0.0 ? FString::Printf(TEXT("%ls %.0fs"), LexToString(Slot.State), TimeInState) : FString(LexToString(Slot.State));
+			const FString WireState = DescribeSlotWireState(Slot, Now);
+
+			SlotTexts.Add(FString::Printf(TEXT("%ls %ls (%ls%ls)"), *Slot.RoleTag.ToString(), *StateText, *DescribeSlotLiveness(Slot, Now), *WireState));
+
+			if (bWarnableState && TimeInState > StuckSlotWarnSeconds && !Slot.bStuckWarnLogged)
+			{
+				Slot.bStuckWarnLogged = true;
+				UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: slot %ls stuck in %ls for %.0fs (%ls%ls)", *Slot.RoleTag.ToString(), LexToString(Slot.State), TimeInState, *DescribeSlotLiveness(Slot, Now), *WireState);
+			}
 		}
 
 		return SlotTexts.IsEmpty() ? FString() : FString::Printf(TEXT("pool: %ls"), *FString::Join(SlotTexts, TEXT(", ")));
@@ -1513,5 +1560,28 @@ namespace UE::MTF::E2E
 		}
 
 		return FString::Printf(TEXT("proc alive, stdout %.0fs ago"), Now - FMath::Max(Slot.SpawnTime, LastStdoutTime));
+	}
+
+	FString FMTFE2EWarmPool::DescribeSlotWireState(const FWarmPoolSlot& Slot, double Now) const
+	{
+		if (!WireSession.IsValid())
+		{
+			return FString();
+		}
+
+		const double AdvertisementAge = WireSession->SecondsSinceLastAdvertisement(Slot.RoleTag);
+		if (AdvertisementAge >= TNumericLimits<double>::Max())
+		{
+			return TEXT("; no advertisement yet");
+		}
+
+		// Until a post-send advertisement lands, the role-keyed flags describe the pre-send worker; print the fence gap instead of stale flags.
+		const double SendTime = Slot.State == EWarmPoolSlotState::Resetting ? Slot.ResetSentTime : (Slot.State == EWarmPoolSlotState::Disconnecting ? Slot.DisconnectSentTime : 0.0);
+		if (SendTime > 0.0 && Now - AdvertisementAge <= SendTime)
+		{
+			return FString::Printf(TEXT("; last ad %.0fs before %ls send"), SendTime - (Now - AdvertisementAge), LexToString(Slot.State));
+		}
+
+		return FString::Printf(TEXT("; settled=%d configured=%d netconn=%d ad=%.0fs"), WireSession->IsRoleSettled(Slot.RoleTag) ? 1 : 0, WireSession->IsRoleConfigured(Slot.RoleTag) ? 1 : 0, WireSession->IsWorkerGameNetConnected(Slot.RoleTag) ? 1 : 0, AdvertisementAge);
 	}
 }

@@ -495,12 +495,15 @@ void FModularTestExecutor::RecordPrereqSuiteFailure(const FString& Companion, co
 	}
 }
 
-bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Bucket) const
+bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Bucket, bool& bOutSkipFromFailure) const
 {
+	bOutSkipFromFailure = false;
+
 	FString UnusedPrereq;
-	bool bUnusedPrereqFailed = false;
-	if (ShouldSkipForUnsatisfiedPrereq(Bucket.TestCompanion, FModularTestRegistry::Get().GetCompanionDependencies(), FailedCompanions, SkippedCompanions, UnusedPrereq, bUnusedPrereqFailed))
+	bool bPrereqFailed = false;
+	if (ShouldSkipForUnsatisfiedPrereq(Bucket.TestCompanion, FModularTestRegistry::Get().GetCompanionDependencies(), FailedCompanions, SkippedCompanions, UnusedPrereq, bPrereqFailed))
 	{
+		bOutSkipFromFailure = bPrereqFailed;
 		return true;
 	}
 
@@ -538,6 +541,8 @@ bool FModularTestExecutor::ShouldSkipEntireBucket(const FModularTestBucket& Buck
 		}
 	}
 
+	// The dependency cascade is keyed off FailedPlugins, so a whole-bucket dep skip is failure-rooted by construction.
+	bOutSkipFromFailure = true;
 	return true;
 }
 
@@ -837,7 +842,8 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 		if (bIsBucketSwap)
 		{
 			// Read-only pre-skip; the per-test SkipCheck records the forward-cascade when the gate fires.
-			bAllWillSkip = ShouldSkipEntireBucket(NewBucket);
+			bool bUnusedSkipFromFailure = false;
+			bAllWillSkip = ShouldSkipEntireBucket(NewBucket, bUnusedSkipFromFailure);
 		}
 
 		if (!bAllWillSkip)
@@ -859,7 +865,9 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 			UModularTest* Test = StrongTest.Get();
 			if (!Test)
 			{
-				CurrentSkipReason.Reset();
+				// A GC'd test object is an infrastructure anomaly, not a by-design skip.
+				CurrentSkipReason = TEXT("test object destroyed before dispatch");
+				bCurrentSkipFromFailure = true;
 				bSkipped = true;
 				return;
 			}
@@ -869,6 +877,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 				// Mirror the reset the skipped setup block does; without it the lazy report path re-reports this skip as a fail.
 				bSuiteSetupFailed = false;
 
+				bCurrentSkipFromFailure = true;
 				CurrentSkipReason = TEXT("suite setup failed earlier this run");
 				UE_LOGF(LogModularTest, Display, "SKIP: %ls - suite setup failed earlier this run", *Test->GetDisplayName().ToString());
 				bSkipped = true;
@@ -879,6 +888,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 			UModularTestSuite* Suite = WeakNewSuite.Get();
 			if (Suite && Suite->ShouldSkipTests())
 			{
+				bCurrentSkipFromFailure = Suite->IsSkipFromFailure();
 				CurrentSkipReason = Suite->GetSkipReason();
 				UE_LOGF(LogModularTest, Display, "SKIP: %ls - %ls",
 					*Test->GetDisplayName().ToString(), *Suite->GetSkipReason());
@@ -893,6 +903,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 			}
 			if (Test->ShouldSkip(Reason))
 			{
+				bCurrentSkipFromFailure = false;
 				CurrentSkipReason = Reason;
 				UE_LOGF(LogModularTest, Display, "SKIP: %ls - %ls",
 					*Test->GetDisplayName().ToString(), *Reason);
@@ -916,6 +927,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 					}
 					if (!FailedDep.IsEmpty())
 					{
+						bCurrentSkipFromFailure = true;
 						CurrentSkipReason = FString::Printf(TEXT("dependency '%ls' failed"), *FailedDep);
 						UE_LOGF(LogModularTest, Display, "SKIP: %ls - dependency '%ls' failed",
 							*Test->GetDisplayName().ToString(), *FailedDep);
@@ -930,6 +942,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 			if (ShouldSkipForUnsatisfiedPrereq(BucketCompanion, FModularTestRegistry::Get().GetCompanionDependencies(), FailedCompanions, SkippedCompanions, UnsatisfiedPrereqCompanion, bPrereqFailed))
 			{
 				const TCHAR* PrereqState = bPrereqFailed ? TEXT("failed") : TEXT("did not run");
+				bCurrentSkipFromFailure = bPrereqFailed;
 				CurrentSkipReason = FString::Printf(TEXT("prerequisite '%ls' %ls"), *UnsatisfiedPrereqCompanion, PrereqState);
 				UE_LOGF(LogModularTest, Display, "SKIP: %ls - prerequisite '%ls' %ls", *Test->GetDisplayName().ToString(), *UnsatisfiedPrereqCompanion, PrereqState);
 				PrereqSkipCounts.FindOrAdd(UnsatisfiedPrereqCompanion)++;
@@ -1308,6 +1321,7 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 				const TCHAR* PrereqState = bPrereqFailed ? TEXT("failed") : TEXT("did not run");
 				UE_LOGF(LogModularTest, Display, "[SuiteSkip] %ls - prerequisite '%ls' %ls; not running SetupTestSuite", *SetupCompanion, *UnsatisfiedPrereq, PrereqState);
 				bSuiteSetupGateSkipped = true;
+				bSuiteSetupGateSkippedFromFailure = bPrereqFailed;
 				FlowHandle->ContinueFlow();
 				return;
 			}
@@ -1374,7 +1388,7 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 					// Keyed off this flag, not Suite->HasErrors(), so a stray AddError isn't read as setup failure.
 					bSuiteSetupFailed = true;
 					SetupFailedBucketsThisRun.Add(BucketKey);
-					Suite->SetShouldSkipTests(true, TEXT("Suite setup failed"));
+					Suite->SetShouldSkipTests(true, TEXT("Suite setup failed"), /*bFromFailure=*/true);
 				}
 				else if (Suite->ShouldSkipTests())
 				{
@@ -1555,7 +1569,7 @@ void FModularTestExecutor::FinishAndReport()
 		++NumSkipped;
 		Info.bSuccessful = true;
 		const FString SkipMessage = CurrentSkipReason.IsEmpty() ? FString(TEXT("Skipped")) : FString::Printf(TEXT("Skipped: %ls"), *CurrentSkipReason);
-		Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, SkipMessage), 0, false);
+		Info.AddEvent(FAutomationEvent(bCurrentSkipFromFailure ? EAutomationEventType::Warning : EAutomationEventType::Info, SkipMessage), 0, false);
 		LogModularTestResult(SkipTestName, TEXT("skip"), Info.Duration);
 		EmitEndAndReport(MoveTemp(Info));
 		return;
@@ -1653,6 +1667,7 @@ void FModularTestExecutor::ExecuteSuiteLifecycle(const FString& FullTestPath, UM
 	CurrentLifecycleTest = LifecycleTest;
 	CurrentSuite = Suite;
 	bSuiteSetupGateSkipped = false;
+	bSuiteSetupGateSkippedFromFailure = false;
 	bTeardownCountSuppressed = false;
 
 	// TODO: suite-phase window unowned by error capture (ambient boot errors would fail every entry); re-own via ErrorCapture->SetCurrentTest when quiet.
@@ -1672,7 +1687,8 @@ void FModularTestExecutor::ExecuteSuiteLifecycle(const FString& FullTestPath, UM
 			// Fallback: prior bucket's SuiteTeardown entry never dispatched; tear it down here, counter stays live.
 			QueueSuiteTeardown(*Flow, CurrentHotBucketKey);
 
-			if (!ShouldSkipEntireBucket(Bucket))
+			bool bBucketSkipFromFailure = false;
+			if (!ShouldSkipEntireBucket(Bucket, bBucketSkipFromFailure))
 			{
 				QueueSuiteSetup(*Flow, TWeakObjectPtr<UModularTestSuite>(Suite), BucketKey);
 			}
@@ -1680,6 +1696,7 @@ void FModularTestExecutor::ExecuteSuiteLifecycle(const FString& FullTestPath, UM
 			{
 				UE_LOGF(LogModularTest, Display, "[SuiteSkip] %ls - all tests cascade-skipped; not running SetupTestSuite", *BucketKey);
 				bSuiteSetupGateSkipped = true;
+				bSuiteSetupGateSkippedFromFailure = bBucketSkipFromFailure;
 				CurrentHotBucketKey.Empty();
 			}
 		}
@@ -1734,7 +1751,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		if (bSuiteSetupGateSkipped)
 		{
 			Info.bSuccessful = true;
-			Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Skipped: prerequisite for '%ls' unsatisfied"), *SuiteName)), 0, false);
+			Info.AddEvent(FAutomationEvent(bSuiteSetupGateSkippedFromFailure ? EAutomationEventType::Warning : EAutomationEventType::Info, FString::Printf(TEXT("Skipped: prerequisite for '%ls' unsatisfied"), *SuiteName)), 0, false);
 			++NumSkipped;
 		}
 		else if (bSuiteSetupFailed || bCapturedErrors)
@@ -1752,7 +1769,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 			}
 			else
 			{
-				Suite->SetShouldSkipTests(true, TEXT("Suite setup assertion failed"));
+				Suite->SetShouldSkipTests(true, TEXT("Suite setup assertion failed"), /*bFromFailure=*/true);
 				bSuiteSetupFailed = true;
 			}
 
@@ -1771,7 +1788,7 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		else if (Suite->ShouldSkipTests())
 		{
 			Info.bSuccessful = true;
-			Info.AddEvent(FAutomationEvent(EAutomationEventType::Info, FString::Printf(TEXT("Skipped: %ls"), *Suite->GetSkipReason())), 0, false);
+			Info.AddEvent(FAutomationEvent(Suite->IsSkipFromFailure() ? EAutomationEventType::Warning : EAutomationEventType::Info, FString::Printf(TEXT("Skipped: %ls"), *Suite->GetSkipReason())), 0, false);
 			++NumSkipped;
 		}
 		else

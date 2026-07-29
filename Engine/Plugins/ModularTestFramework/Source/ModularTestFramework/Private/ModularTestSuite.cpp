@@ -147,9 +147,10 @@ void UModularTestSuite::ClearDiagnostics()
 #endif
 }
 
-void UModularTestSuite::SetShouldSkipTests(bool bSkip, const FString& Reason)
+void UModularTestSuite::SetShouldSkipTests(bool bSkip, const FString& Reason, bool bFromFailure)
 {
 	bShouldSkip = bSkip;
+	bSkipFromFailure = bSkip && bFromFailure;
 	SkipReason = Reason;
 }
 
@@ -158,7 +159,12 @@ bool UModularTestSuite::ShouldSkipTests() const
 	return bShouldSkip;
 }
 
-const FString& UModularTestSuite::GetSkipReason() const
+bool UModularTestSuite::IsSkipFromFailure() const
+{
+	return bSkipFromFailure;
+}
+
+FString UModularTestSuite::GetSkipReason() const
 {
 	return SkipReason;
 }

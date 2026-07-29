@@ -102,9 +102,18 @@ public:
 	MODULARTESTFRAMEWORK_API const FAutomationTestExecutionInfo& GetExecutionInfo() const;
 	MODULARTESTFRAMEWORK_API void ClearDiagnostics();
 
-	MODULARTESTFRAMEWORK_API void SetShouldSkipTests(bool bSkip, const FString& Reason);
+	// bFromFailure separates a broken prerequisite (setup failed - dependents must surface loudly) from a by-design skip (backend capability, opt-out - permanently quiet).
+	UFUNCTION(BlueprintCallable, Category = "Modular Test Suite")
+	MODULARTESTFRAMEWORK_API void SetShouldSkipTests(bool bSkip, const FString& Reason, bool bFromFailure = false);
+
+	UFUNCTION(BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API bool ShouldSkipTests() const;
-	MODULARTESTFRAMEWORK_API const FString& GetSkipReason() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Modular Test Suite")
+	MODULARTESTFRAMEWORK_API bool IsSkipFromFailure() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Modular Test Suite")
+	MODULARTESTFRAMEWORK_API FString GetSkipReason() const;
 
 	//~ Begin UObject interface
 	MODULARTESTFRAMEWORK_API virtual void PostInitProperties() override;
@@ -116,6 +125,7 @@ private:
 	TUniquePtr<class FMTFAutomationShim> Shim;
 
 	bool bShouldSkip = false;
+	bool bSkipFromFailure = false;
 	FString SkipReason;
 };
 

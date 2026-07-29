@@ -103,13 +103,16 @@ FString UE2EModularTestSuite::GetLiveStatusText_Implementation() const
 		// The setup ceiling anchors at backend-init-complete, not at phase start; report the clock a stall will actually trip.
 		const double WaitElapsedSeconds = FPlatformTime::Seconds() - ReadyWaitStartTimeSeconds;
 
+		const FString BackendDetail = Env->GetLiveStatusText();
+		const FString DetailSuffix = BackendDetail.IsEmpty() ? FString() : FString::Printf(TEXT(" (%ls)"), *BackendDetail);
+
 		// Suppressed timeouts mean nothing enforces the ceiling, so printing one would advertise a deadline that cannot fire.
 		if (UE::MTF::AreTimeoutsSuppressed())
 		{
-			return FString::Printf(TEXT("role-wait %.0fs (%ls)"), WaitElapsedSeconds, *BuildRoleStatusText());
+			return FString::Printf(TEXT("role-wait %.0fs (%ls)%ls"), WaitElapsedSeconds, *BuildRoleStatusText(), *DetailSuffix);
 		}
 
-		return FString::Printf(TEXT("role-wait %.0fs/%.0fs (%ls)"), WaitElapsedSeconds, static_cast<double>(GetPhaseTimeout()), *BuildRoleStatusText());
+		return FString::Printf(TEXT("role-wait %.0fs/%.0fs (%ls)%ls"), WaitElapsedSeconds, static_cast<double>(GetPhaseTimeout()), *BuildRoleStatusText(), *DetailSuffix);
 	}
 
 	// A Join-In-Progress claim waits after setup on a worker that is still a pool slot, so no role speaks for it yet.
@@ -157,7 +160,7 @@ bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 
 		UE_LOGF(LogMTFE2ESuite, Error, "%ls", *Reason);
 		AddError(Reason);
-		SetShouldSkipTests(true, Reason);
+		SetShouldSkipTests(true, Reason, /*bFromFailure=*/true);
 		bSetupComplete = true;
 		return true;
 	}
@@ -179,11 +182,13 @@ bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 
 		if (SetupElapsedSeconds > SetupCeilingSeconds)
 		{
-			const FString Reason = FString::Printf(TEXT("MTF E2E suite setup exceeded %.0fs ceiling waiting for server ready + client connections (%ls)"), SetupCeilingSeconds, *BuildRoleStatusText());
+			const FString BackendDetail = Env->GetLiveStatusText();
+			const FString DetailSuffix = BackendDetail.IsEmpty() ? FString() : FString::Printf(TEXT(" (%ls)"), *BackendDetail);
+			const FString Reason = FString::Printf(TEXT("MTF E2E suite setup exceeded %.0fs ceiling waiting for server ready + client connections (%ls)%ls"), SetupCeilingSeconds, *BuildRoleStatusText(), *DetailSuffix);
 
 			UE_LOGF(LogMTFE2ESuite, Error, "%ls", *Reason);
 			AddError(Reason);
-			SetShouldSkipTests(true, Reason);
+			SetShouldSkipTests(true, Reason, /*bFromFailure=*/true);
 			bSetupComplete = true;
 			return true;
 		}
