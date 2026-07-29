@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "DownlinkBandwidthManager.h"
 
 // DownlinkBandwidthManager module
@@ -11,12 +12,18 @@
 
 class FDownlinkBandwidthManagerModule : public IModuleInterface
 {
-	void StartupModule()
+	void StartupModule() override
 	{
-		FDownlinkBandwidthManager::Get().Initialize();
+		// Initialize() uses UDownlinkBandwidthManagerConfig's CDO properties which cannot be loaded from config
+		// until the class is registered correctly, and this is too early. By delaying until the object system is 
+		// ready, we know the CDO can be can be used safely
+		FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+		{
+			FDownlinkBandwidthManager::Get().Initialize();
+		});
 	}
 
-	void ShutdownModule()
+	void ShutdownModule() override
 	{
 		FDownlinkBandwidthManager::Get().Shutdown();
 	}

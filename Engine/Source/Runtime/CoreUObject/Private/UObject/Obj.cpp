@@ -97,7 +97,7 @@ LLM_DEFINE_TAG(UObject_UObjectInternals);
 
 namespace
 {
-	static int32 GPrematureConfigLoadErrorLevel = 0;
+	static int32 GPrematureConfigLoadErrorLevel = 2;
 	static FAutoConsoleVariableRef CVarPrematureConfigLoadErrorLevel(
 		TEXT("obj.PrematureConfigLoadErrorLevel"),
 		GPrematureConfigLoadErrorLevel,
@@ -111,6 +111,37 @@ namespace
 
 	// Enable additional (slow) checks in CheckDefaultSubobjects.
 	static constexpr bool bDoCheckSubobjects = false;
+
+#if DO_CHECK
+	// Some config classes are knowingly accessed before their property chain is linked (e.g. USlateThemeManager,
+	// consulted while bringing up the core Slate style) and reload their config later via ReloadConfig. Such
+	// classes are listed in the Engine ini so LoadConfig skips the check for such access, and no check is fired 
+	// (as determined by GPrematureConfigLoadErrorLevel). The class can be added to a config section to skip the check:
+	//   [Core.PrematureConfigLoad]
+	//   +ExemptClass=SlateThemeManager
+	// Entries match the class name (e.g. SlateThemeManager) or its full path (e.g. /Script/SlateCore.SlateThemeManager).
+	bool IsClassExemptFromPrematureConfigLoadCheck(const UClass* ConfigClass)
+	{
+		// this should never reach here without GConfig, but just in case, check before initializing the exempt class list
+		if (GConfig == nullptr)
+		{
+			return false;
+		}
+
+		// init the list of classes that should skip CheckEarlyAccess(), one time, thread-safe
+		static const TSet<FString> ExemptClassNames = []
+		{
+			TArray<FString> ExemptClasses;
+			GConfig->GetArray(TEXT("Core.PrematureConfigLoad"), TEXT("ExemptClass"), ExemptClasses, GEngineIni);
+
+			TSet<FString> Result;
+			Result.Append(MoveTemp(ExemptClasses));
+			return Result;
+		}();
+
+		return ExemptClassNames.Contains(ConfigClass->GetName()) || ExemptClassNames.Contains(ConfigClass->GetPathName());
+	}
+#endif
 }
 
 /*-----------------------------------------------------------------------------
@@ -3453,9 +3484,12 @@ private:
 	{
 #if DO_CHECK
 		// When a CDO is created before the Class is linked, it will have an empty set of properties. Among other issues, this can cause loading of config data to fail silently. 
-		if (!ConfigClass->DebugIsPropertyChainReady())
+		// Allow for a class to be exempted from this check, in case it needs to be created early, and will manage it's configs later (via ReloadConfig) or similar
+		if (!ConfigClass->DebugIsPropertyChainReady() && !IsClassExemptFromPrematureConfigLoadCheck(ConfigClass))
 		{
-			FString ErrorMessage = FString::Printf(TEXT("Attempting to load config data for %s before the Class has been constructed/registered/linked (likely during module loading or early startup). This will result in the load silently failing and should be fixed."), *ActiveObject->GetName());
+			FString ErrorMessage = FString::Printf(TEXT("Attempting to load config data for %s before the Class has been registered/linked (likely during module loading or early startup). This will result in ")
+				TEXT("the load silently failing and should be fixed. If this access is intentional and the class reloads its config later, add it to [Core.PrematureConfigLoad] +ExemptClass=%s in an Engine.ini file."), 
+				*ActiveObject->GetName(), *ConfigClass->GetName());
 			if (GPrematureConfigLoadErrorLevel == 0)
 			{
 				UE_LOGF(LogObj, Display, "%ls", *ErrorMessage);
