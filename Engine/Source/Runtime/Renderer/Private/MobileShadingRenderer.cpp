@@ -107,6 +107,7 @@
 #include "SceneManagement.h"
 #include "SceneOcclusion.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
@@ -395,7 +396,7 @@ static bool IsShadowOnlyTimeslice_GT(const FSceneViewFamily* InViewFamily, FScen
 	{
 		return false;
 	}
-	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT == 0;
+	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_GT == 0;
 }
 
 static bool IsShadowOnlyTimeslice_RT(const FSceneViewFamily* InViewFamily, FScene* Scene)
@@ -405,7 +406,7 @@ static bool IsShadowOnlyTimeslice_RT(const FSceneViewFamily* InViewFamily, FScen
 	{
 		return false;
 	}
-	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
+	return InViewFamily->Views[0]->IsRuntimeReflectionCapture() && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
 }
 
 FMobileSceneRenderer::FMobileSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer)
@@ -1201,7 +1202,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	// shadow casting actor moved since timeslicing started (say there is a time of day progression, or it is moved in the editor).  Even small changes
 	// to the transform will cause shadows to be radically incorrect, making this a necessity.
 	bool bShadowStateSwapped = false;
-	if (Views[0].IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame)
+	if (Views[0].IsRuntimeReflectionCapture() && Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame)
 	{
 		Scene->SwapMobileReflectionCaptureCachedShadowState();
 		bShadowStateSwapped = true;

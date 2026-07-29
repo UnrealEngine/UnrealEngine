@@ -261,6 +261,7 @@ private:
 	ENGINE_API void RuntimeCaptureFadeSet(float Value, TArray<FRuntimeFadeEntry>& BlendQueue);
 
 	friend class FReflectionCaptureProxy;
+	friend class FReflectionEnvironmentSceneExtension;
 	friend class FScene;
 };
 

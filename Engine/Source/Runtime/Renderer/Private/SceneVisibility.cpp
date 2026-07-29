@@ -2,6 +2,7 @@
 
 #include "SceneVisibility.h"
 #include "SceneVisibilityPrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 #include "CoreMinimal.h"
 #include "ComputeWorkerInterface.h"
@@ -2188,10 +2189,13 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		}
 
 		// Cache the nearest reflection proxy if needed
-		if (PrimitiveSceneInfo->NeedsReflectionCaptureUpdate())
 		{
-			// mobile should not have any outstanding reflection capture update requests at this point, except for when lighting isn't rebuilt		
-			PrimitiveSceneInfo->CacheReflectionCaptures();
+			const FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene.GetExtension<FReflectionEnvironmentSceneExtension>();
+			if (ReflectionExtension.NeedsCachedReflectionCaptureUpdate(PrimitiveSceneInfo->GetPersistentIndex()))
+			{
+				// mobile should not have any outstanding reflection capture update requests at this point, except for when lighting isn't rebuilt
+				ReflectionExtension.CacheReflectionCaptures(PrimitiveSceneInfo);
+			}
 		}
 
 		const FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>();
@@ -3700,7 +3704,7 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 	// more or less.  Completely disabling the visibility task might be another option, but it requires still running light visibility (handled
 	// by the visibility task), and several other downstream changes.  This approach of just not processing any primitives for visibility is
 	// presumed to be simpler to maintain, and we could always do something more aggressive later.
-	if (IsMobilePlatform(Scene.GetShaderPlatform()) && Views[0]->IsRuntimeReflectionCapture() && Scene.ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0)
+	if (IsMobilePlatform(Scene.GetShaderPlatform()) && Views[0]->IsRuntimeReflectionCapture() && Scene.GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0)
 	{
 		TestedChunks.Reset();
 		AlwaysVisibleChunks.Reset();
@@ -6148,7 +6152,8 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 
 void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate& RHICmdList)
 {
-	const TArray<FReflectionCaptureSortData>& SortedCaptures = Scene->ReflectionSceneData.SortedCaptures;
+	const FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+	const TArray<FReflectionCaptureSortData>& SortedCaptures = ReflectionSceneData.SortedCaptures;
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
@@ -6156,11 +6161,11 @@ void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate&
 
 		if (IsMobilePlatform(ShaderPlatform))
 		{
-			View.MobileReflectionCaptureUniformBuffer = Scene->ReflectionSceneData.MobileReflectionCaptureUniformBuffer;
+			View.MobileReflectionCaptureUniformBuffer = ReflectionSceneData.MobileReflectionCaptureUniformBuffer;
 		}
 		else
 		{
-			View.ReflectionCaptureUniformBuffer = Scene->ReflectionSceneData.ReflectionCaptureUniformBuffer;
+			View.ReflectionCaptureUniformBuffer = ReflectionSceneData.ReflectionCaptureUniformBuffer;
 		}
 		
 		View.NumBoxReflectionCaptures = 0;
@@ -6171,8 +6176,8 @@ void FSceneRenderer::SetupSceneReflectionCaptureBuffer(FRHICommandListImmediate&
 			// Avoid feedback
 			&& !View.bIsReflectionCapture)
 		{
-			View.NumBoxReflectionCaptures = Scene->ReflectionSceneData.NumBoxCaptures;
-			View.NumSphereReflectionCaptures = Scene->ReflectionSceneData.NumSphereCaptures;
+			View.NumBoxReflectionCaptures = ReflectionSceneData.NumBoxCaptures;
+			View.NumSphereReflectionCaptures = ReflectionSceneData.NumSphereCaptures;
 
 			for (int32 CaptureIndex = 0; CaptureIndex < SortedCaptures.Num(); CaptureIndex++)
 			{

@@ -35,6 +35,7 @@
 #include "SceneRenderingUtils.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "ScreenRendering.h"
 #include "PipelineStateCache.h"
@@ -1981,6 +1982,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 			FTextureRHIRef RenderTargetTexture;
 		};
 
+		FReflectionEnvironmentSceneData& ReflectionSceneData = GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
 		TUniquePtr<FCubeFaceRenderTarget> CubeFaceTarget = MakeUnique<FCubeFaceRenderTarget>(TextureRenderTarget, bIsReflectionCapture ? &ReflectionSceneData.RuntimeCaptureTarget : nullptr, CaptureSize);
 
 		// Copied from CreateSceneRendererForSceneCapture
@@ -2059,7 +2061,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				, TimeSliceFirst
 			] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 		{
-			FReflectionEnvironmentSceneData& ReflectionSceneData = Inputs.Renderer->Scene->ReflectionSceneData;
+			FReflectionEnvironmentSceneData& ReflectionSceneData = Inputs.Renderer->Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
 			int32 ReflectionCaptureIndex = INDEX_NONE;
 			if (ReflectionComponent)
 			{
@@ -2127,7 +2129,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				// causing the light render proxy to be recreated), skip copying it back to the reflection cube map array, to avoid a glitch.
 				// jhoerner_todo:  Communicate this back to the game thread to indicate that it should retry the capture immediately, rather than
 				// wait on its next timeslice.
-				if (bIncludesLastFace && !Inputs.Renderer->Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed)
+				if (bIncludesLastFace && !ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFailed)
 				{
 					// Only generate diffuse irradiance mips if the rendering feature is enabled for the reflection pass.
 					if (CVarMobileDiffuseFromCapture.GetValueOnAnyThread())

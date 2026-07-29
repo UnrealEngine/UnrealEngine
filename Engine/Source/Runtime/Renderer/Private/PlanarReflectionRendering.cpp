@@ -25,6 +25,7 @@
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "ScenePrimitiveDataRenderer.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
 #include "LightRendering.h"
@@ -665,7 +666,7 @@ void FScene::AddPlanarReflection(UPlanarReflectionComponent* Component)
 	ENQUEUE_RENDER_COMMAND(FAddPlanarReflectionCommand)(
 		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+			Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Scene->PlanarReflections.Add(SceneProxy);
 		});
 }
@@ -680,14 +681,12 @@ void FScene::RemovePlanarReflection(UPlanarReflectionComponent* Component)
 	ENQUEUE_RENDER_COMMAND(FRemovePlanarReflectionCommand)(
 		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+			FReflectionEnvironmentSceneExtension& ReflectionExtension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+			ReflectionExtension.ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Scene->PlanarReflections.Remove(SceneProxy);
 
 			// Need to clear out all planar reflection references on removal to avoid dangling pointers.
-			for (FPrimitiveSceneInfo* PrimitiveSceneInfo : Scene->PrimitiveData.SceneInfos.GetReadView())
-			{
-				PrimitiveSceneInfo->RemoveCachedPlanarReflection(SceneProxy);
-			}
+			ReflectionExtension.RemoveCachedPlanarReflectionFromAllPrimitives(SceneProxy);
 		});
 }
 
@@ -701,7 +700,7 @@ void FScene::UpdatePlanarReflectionTransform(UPlanarReflectionComponent* Compone
 	ENQUEUE_RENDER_COMMAND(FUpdatePlanarReflectionCommand)(
 		[SceneProxy, Transform, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+			Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			SceneProxy->UpdateTransform(Transform);
 		});
 }

@@ -905,10 +905,8 @@ void FPrimitiveSceneProxy::SetTransform(FRHICommandListBase& RHICmdList, const F
 	LocalBounds = PadLocalBounds(InLocalBounds, LocalToWorld, PadAmount);
 	ActorPosition = InActorPosition;
 	
-	// Update cached reflection capture.
 	if (PrimitiveSceneInfo)
 	{
-		PrimitiveSceneInfo->bNeedsCachedReflectionCaptureUpdate = true;
 		Scene->RequestUniformBufferUpdate(*PrimitiveSceneInfo);
 	}
 

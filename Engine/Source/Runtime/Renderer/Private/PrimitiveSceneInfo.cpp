@@ -43,6 +43,7 @@
 #include "ODSC/ODSCManager.h"
 #include "VirtualTextureEnum.h"
 #include "LightingAttachmentGroupSceneExtension.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
@@ -282,8 +283,6 @@ struct FPrimitiveSceneInfoAdapter
 FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAdapter, FScene* InScene):
 	Proxy(InAdapter.SceneProxy),
 	PrimitiveComponentId(InAdapter.ComponentId),
-	CachedPlanarReflectionProxy(NULL),
-	CachedReflectionCaptureProxy(NULL),
 	DefaultDynamicHitProxy(NULL),
 	LastRenderTime(-FLT_MAX),
 	LightList(NULL),
@@ -1380,19 +1379,6 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 		SceneInfos.Add(&Scene->GetPrimitiveSceneInfoChecked(Id));
 	}
 
-	if (Scene->ShouldCacheReflectionCaptures())
-	{
-		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_ReflectionCaptures, FColor::Yellow);
-		for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
-		{
-			// Cache the nearest reflection proxy if needed
-			if (SceneInfo->NeedsReflectionCaptureUpdate())
-			{
-				SceneInfo->CacheReflectionCaptures();
-			}
-		}
-	}
-
 	{
 		const bool bSkipNaniteInOctree = ShouldSkipNaniteLPIs(Scene->GetShaderPlatform());
 		SCOPED_NAMED_EVENT(FPrimitiveSceneInfo_AddToScene_AddToPrimitiveOctree, FColor::Red);
@@ -1429,7 +1415,7 @@ void FPrimitiveSceneInfo::AddToScene(FScene* Scene)
 		{
 			FPrimitiveSceneInfo* SceneInfo = PrimitiveSceneInfos[ScenePrimitiveId];
 			FPrimitiveSceneProxy* Proxy = PrimitiveSceneProxies[ScenePrimitiveId];
-			
+
 			TransformsRW[ScenePrimitiveId] = Proxy->GetLocalToWorld();
 
 			// Set bounds.
@@ -1702,47 +1688,6 @@ int32 FPrimitiveSceneInfo::GetInstancePayloadDataOffset() const
 int32 FPrimitiveSceneInfo::GetInstancePayloadDataStride() const 
 { 
 	return Scene->PrimitiveData.InstanceDataAllocations[PersistentIndex].InstancePayloadDataStride; 
-}
-
-bool FPrimitiveSceneInfo::NeedsReflectionCaptureUpdate() const
-{
-	// Cached reflection captures are only consumed on mobile and desktop forward.
-	return bNeedsCachedReflectionCaptureUpdate && Scene->ShouldCacheReflectionCaptures();
-}
-
-bool FPrimitiveSceneInfo::CacheReflectionCaptures()
-{
-	// do not use Scene->PrimitiveData.PrimitiveBounds here, as it may be not initialized yet
-	// TODO: Fix when moving to own scene extension
-	FBoxSphereBounds BoxSphereBounds = Proxy->GetBounds(); 
-
-	const FPlanarReflectionSceneProxy* PreviousPlanarReflectionProxy = CachedPlanarReflectionProxy;
-	const FReflectionCaptureProxy* PreviousReflectionCaptureProxy = CachedReflectionCaptureProxy;
-
-	CachedReflectionCaptureProxy = Scene->FindClosestReflectionCapture(BoxSphereBounds.Origin);
-	CachedPlanarReflectionProxy = Scene->FindClosestPlanarReflection(BoxSphereBounds);
-	
-	bNeedsCachedReflectionCaptureUpdate = false;
-
-	return PreviousPlanarReflectionProxy != CachedPlanarReflectionProxy || PreviousReflectionCaptureProxy != CachedReflectionCaptureProxy;
-}
-
-void FPrimitiveSceneInfo::RemoveCachedReflectionCapture(const FReflectionCaptureProxy* RemovedProxy)
-{
-	if (CachedReflectionCaptureProxy && (RemovedProxy == CachedReflectionCaptureProxy || RemovedProxy == nullptr))
-	{
-		CachedReflectionCaptureProxy = nullptr;
-		bNeedsCachedReflectionCaptureUpdate = true;
-	}
-}
-
-void FPrimitiveSceneInfo::RemoveCachedPlanarReflection(const FPlanarReflectionSceneProxy* RemovedProxy)
-{
-	if (CachedPlanarReflectionProxy && (RemovedProxy == CachedPlanarReflectionProxy || RemovedProxy == nullptr))
-	{
-		CachedPlanarReflectionProxy = nullptr;
-		bNeedsCachedReflectionCaptureUpdate = true;
-	}
 }
 
 void FPrimitiveSceneInfo::UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen)

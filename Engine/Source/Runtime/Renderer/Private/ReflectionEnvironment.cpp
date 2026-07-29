@@ -22,6 +22,7 @@
 #include "DeferredShadingRenderer.h"
 #include "BasePassRendering.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"

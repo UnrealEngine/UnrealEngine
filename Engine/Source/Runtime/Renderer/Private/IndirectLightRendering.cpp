@@ -62,6 +62,7 @@
 #include "RHIResources.h"
 #include "RHIStaticStates.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneRendering.h"
 #include "SceneTextureParameters.h"
@@ -748,13 +749,15 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 
 	if (View.Family->EngineShowFlags.ReflectionEnvironment
 		&& SupportsTextureCubeArray(View.FeatureLevel)
-		&& Scene
-		&& Scene->ReflectionSceneData.CubemapArray.IsValid()
-		&& Scene->ReflectionSceneData.RegisteredReflectionCaptures.Num())
+		&& Scene)
 	{
-		FVisualizeTexture::AddVisualizeTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), GraphBuilder.RegisterExternalTexture(Scene->ReflectionSceneData.CubemapArray.GetRenderTarget()), /*bUseConfig=*/ true);
+		const FReflectionEnvironmentSceneData& ReflectionSceneData = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData;
+		if (ReflectionSceneData.CubemapArray.IsValid() && ReflectionSceneData.RegisteredReflectionCaptures.Num())
+		{
+			FVisualizeTexture::AddVisualizeTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIShaderPlatform), GraphBuilder.RegisterExternalTexture(ReflectionSceneData.CubemapArray.GetRenderTarget()), /*bUseConfig=*/ true);
 
-		CubeArrayTexture = Scene->ReflectionSceneData.CubemapArray.GetRenderTarget()->GetRHI();
+			CubeArrayTexture = ReflectionSceneData.CubemapArray.GetRenderTarget()->GetRHI();
+		}
 	}
 
 	OutParameters.ReflectionCubemap = CubeArrayTexture;

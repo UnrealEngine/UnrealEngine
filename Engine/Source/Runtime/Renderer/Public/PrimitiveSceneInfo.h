@@ -167,16 +167,6 @@ public:
 	/** The identifier for the primitive in Scene->PrimitiveOctree. */
 	FOctreeElementId2 OctreeId;
 
-	/**
-	 * Planar reflection that was closest to this primitive, used for forward reflections.
-	 */
-	const FPlanarReflectionSceneProxy* CachedPlanarReflectionProxy;
-
-	/** 
-	 * Reflection capture proxy that was closest to this primitive, used for the forward shading rendering path. 
-	 */
-	const FReflectionCaptureProxy* CachedReflectionCaptureProxy;
-
 	/** Mapping from instance index in this primitive to index in the global distance field object buffers. */
 	TArray<int32, TInlineAllocator<1>> DistanceFieldInstanceIndices;
 
@@ -296,18 +286,6 @@ public:
 	RENDERER_API int32 GetLightmapDataOffset() const;
 	RENDERER_API int32 GetNumLightmapDataEntries() const;
 
-	/** Returns whether the primitive needs to call CacheReflectionCaptures. */
-	bool NeedsReflectionCaptureUpdate() const;
-
-	/** Cache per-primitive reflection captures used for mobile/forward rendering.  Returns true if the cached reflection captures changed. */
-	bool CacheReflectionCaptures();
-
-	/** Nulls out the cached per-primitive reflection capture, if it matches ChangedProxy or ChangedProxy is null. */
-	void RemoveCachedReflectionCapture(const FReflectionCaptureProxy* ChangedProxy = nullptr);
-
-	/** Nulls out the cached per-primitive planar reflection, if it matches ChangedProxy or ChangedProxy is null. */
-	void RemoveCachedPlanarReflection(const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
-
 	/** Helper function for writing out to the last render times to the game thread */
 	void UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen);
 
@@ -404,8 +382,6 @@ public:
 	/** Set to true for the primitive to be rendered into the real-time sky light reflection capture. */
 	bool bVisibleInRealTimeSkyCapture : 1;
 
-	/** Whether the primitive is newly registered or moved and CachedReflectionCaptureProxy needs to be updated on the next render. Not a bitfield to avoid parallel access with other bits. */
-	bool bNeedsCachedReflectionCaptureUpdate = true;
 
 #if RHI_RAYTRACING
 	bool : 0; // force separate storage unit to avoid race conditions with tasks modifying other non-raytracing bits.

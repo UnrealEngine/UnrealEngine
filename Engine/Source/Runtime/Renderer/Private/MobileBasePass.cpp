@@ -9,6 +9,7 @@
 #include "DynamicPrimitiveDrawing.h"
 #include "ScenePrivate.h"
 #include "IndirectLightingSceneExtension.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "ShaderPlatformQualitySettings.h"
@@ -694,9 +695,12 @@ void TMobileBasePassPSPolicyParamType<LightMapPolicyType>::GetShaderBindings(
 		{
 			FRHIUniformBuffer* ReflectionUB = GDefaultMobileReflectionCaptureUniformBuffer.GetUniformBufferRHI();
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveSceneProxy ? PrimitiveSceneProxy->GetPrimitiveSceneInfo() : nullptr;
-			if (PrimitiveSceneInfo && PrimitiveSceneInfo->CachedReflectionCaptureProxy)
+			const FReflectionCaptureProxy* CachedReflectionCaptureProxy = PrimitiveSceneInfo
+				? Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetCachedReflectionCaptureProxy(PrimitiveSceneInfo->GetPersistentIndex())
+				: nullptr;
+			if (CachedReflectionCaptureProxy)
 			{
-				ReflectionUB = PrimitiveSceneInfo->CachedReflectionCaptureProxy->MobileUniformBuffer;
+				ReflectionUB = CachedReflectionCaptureProxy->MobileUniformBuffer;
 			}
 			// If no reflection captures are available then attempt to use sky light's texture.
 			else if (UseSkyReflectionCapture(Scene))

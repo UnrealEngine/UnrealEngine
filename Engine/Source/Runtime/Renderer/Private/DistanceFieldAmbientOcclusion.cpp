@@ -18,6 +18,7 @@
 #include "Lumen/Lumen.h"
 #include "MegaLights/MegaLights.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "CapsuleShadowRendering.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "Substrate/Substrate.h"
@@ -719,7 +720,7 @@ bool ShouldDoReflectionEnvironment(const FScene* Scene, const FSceneViewFamily& 
 	const ERHIFeatureLevel::Type SceneFeatureLevel = Scene->GetFeatureLevel();
 
 	return IsReflectionEnvironmentAvailable(SceneFeatureLevel)
-		&& Scene->ReflectionSceneData.RegisteredReflectionCaptures.Num()
+		&& Scene->GetExtension<FReflectionEnvironmentSceneExtension>().ReflectionSceneData.RegisteredReflectionCaptures.Num()
 		&& ViewFamily.EngineShowFlags.ReflectionEnvironment;
 }
 

@@ -1,0 +1,492 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/SparseArray.h"
+#include "Math/DoubleFloat.h"
+#include "Math/Sphere.h"
+#include "PersistentPrimitiveIndex.h"
+#include "RenderResource.h"
+#include "RendererInterface.h"
+#include "SceneExtensions.h"
+#include "ScenePrivateBase.h"
+#include "ShaderParameterMacros.h"
+#include "UObject/ObjectPtr.h"
+
+class ASceneCaptureCube;
+class FMobileReflectionCaptureShaderData;
+class FPlanarReflectionSceneProxy;
+class FPrimitiveSceneInfo;
+class FReflectionCaptureData;
+class FReflectionCaptureProxy;
+class FReflectionCaptureShaderData;
+class FScene;
+class FSceneRenderer;
+class UReflectionCaptureComponent;
+
+/** Rendering resource class that manages a cubemap array for reflections. */
+class FReflectionEnvironmentCubemapArray : public FRenderResource
+{
+public:
+
+	FReflectionEnvironmentCubemapArray(EShaderPlatform InShaderPlatform)
+		: FRenderResource(InShaderPlatform)
+		, MaxCubemaps(0)
+		, NumReservedCubemaps(0)
+		, CubemapSize(0)
+	{}
+
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	virtual void ReleaseRHI() override;
+
+	/**
+	 * Updates the maximum number of cubemaps that this array is allocated for.
+	 * This reallocates the resource but does not copy over the old contents.
+	 * InMaxCubemaps is the total slice count (regular + reserved); InNumReserved is the count of slots reserved
+	 * at the tail for runtime-reflection-capture refresh blends (see r.ReflectionCapture.Runtime.RefreshBlendSlots).
+	 */
+	void UpdateMaxCubemaps(uint32 InMaxCubemaps, uint32 InNumReserved, int32 CubemapSize);
+
+	/**
+	* Updates the maximum number of cubemaps that this array is allocated for.
+	* This reallocates the resource and copies over the old contents, preserving indices.
+	* IndexRemapping is keyed by regular slot index 0..OldMaxRegularCubemaps, while ReservedTailRemapping is keyed by reserved
+	* slot index 0..OldNumReservedCubemaps, or -1 if an element is discarded due to shrink of the number reserved.
+	*/
+	void ResizeCubemapArrayGPU(uint32 InMaxCubemaps, uint32 InNumReserved, int32 CubemapSize, const TArray<int32>& IndexRemapping, const TArray<int32>& ReservedTailRemapping);
+
+	int32 GetMaxCubemaps() const { return MaxCubemaps; }
+	int32 GetMaxRegularCubemaps() const { return (int32)MaxCubemaps - (int32)NumReservedCubemaps; }
+	int32 GetNumReservedCubemaps() const { return (int32)NumReservedCubemaps; }
+	int32 GetCubemapSize() const { return CubemapSize; }
+	bool IsValid() const { return IsValidRef(ReflectionEnvs); }
+	const TRefCountPtr<IPooledRenderTarget>& GetRenderTarget() const { return ReflectionEnvs; }
+	void Reset();
+
+protected:
+	uint32 MaxCubemaps;
+
+	// Number of slots at the tail of the cubemap array reserved as RuntimeRefreshBlendSlots blend sources.
+	// Regular capture allocations live in [0, MaxCubemaps - NumReservedCubemaps); the reserved tail occupies
+	// [MaxCubemaps - NumReservedCubemaps, MaxCubemaps).
+	uint32 NumReservedCubemaps;
+
+	int32 CubemapSize;
+	TRefCountPtr<IPooledRenderTarget> ReflectionEnvs;
+
+	void ReleaseCubeArray();
+};
+
+/** Per-component reflection capture state that needs to persist through a re-register. */
+class FCaptureComponentSceneState
+{
+public:
+	/** Index of the cubemap in the array for this capture component. */
+	int32 CubemapIndex;
+
+	float AverageBrightness;
+
+	/**
+	 * False until the cubemap slot has valid rendered content for the current activation of this component.  While false, the capture
+	 * is excluded from SortedCaptures so shaders don't sample a stale slot.  Reset when the budget system (re)activates a runtime capture,
+	 * and set once the scene capture's final face has been copied into the cubemap array (or baked data has been uploaded).
+	 */
+	bool bRenderedForShading;
+
+	/**
+	 * Render-thread mirror of UReflectionCaptureComponent's fade state.  The current blend value is evaluated each frame from these fields
+	 * plus r.ReflectionCapture.Runtime.FadeInTime, and written into the uniform buffer's CaptureProperties.a.  Defaults (1,1,0) mean
+	 * "steady at 1" -- no fade in or out.
+	 */
+	float FadeStartValue;
+	float FadeTargetValue;
+	double FadeStartTime;
+
+	FCaptureComponentSceneState(int32 InCubemapIndex) :
+		CubemapIndex(InCubemapIndex),
+		AverageBrightness(0.0f),
+		bRenderedForShading(false),
+		FadeStartValue(1.0f),
+		FadeTargetValue(1.0f),
+		FadeStartTime(0.0)
+	{}
+
+	/** Compute the current fade value for the supplied time and fade duration.  Matches UReflectionCaptureComponent::ComputeCurrentRuntimeCaptureFade. */
+	float ComputeCurrentFade(double Now, float Duration) const;
+
+	bool operator==(const FCaptureComponentSceneState& Other) const
+	{
+		return CubemapIndex == Other.CubemapIndex;
+	}
+};
+
+// Subset of FReflectionCaptureSortData, to support separate sorting of the key by itself.
+struct FReflectionCaptureSortKey
+{
+	FXxHash64 Guid;
+	float Radius;
+
+	bool operator<(const FReflectionCaptureSortKey& Other) const
+	{
+		if (Radius != Other.Radius)
+		{
+			return Radius < Other.Radius;
+		}
+		else
+		{
+			return Guid < Other.Guid;
+		}
+	}
+
+	bool operator!=(const FReflectionCaptureSortKey& Other) const
+	{
+		return Guid != Other.Guid || Radius != Other.Radius;
+	}
+};
+
+struct FReflectionCaptureSortData : FReflectionCaptureSortKey
+{
+	FDFVector3 Position;
+	FMatrix44f BoxTransform;
+	int32 CubemapIndex;
+	FVector4f CaptureProperties;
+	FVector4f BoxScales;
+	FVector4f CaptureOffsetAndAverageBrightness;
+	FReflectionCaptureProxy* CaptureProxy;
+	float FadeAlpha;
+
+	// Packed smooth blend data written into PositionLow.w:
+	// Integer part = source cubemap array index, fractional part = blend alpha (1=full source, 0=full new).
+	// A value of 0 means no active blend.
+	float SmoothBlendEncoded = 0.0f;
+};
+
+
+struct FReflectionCaptureCacheEntry
+{
+	int32 RefCount;
+	FCaptureComponentSceneState SceneState;
+};
+
+
+struct FReflectionCaptureCache
+{
+public:
+
+	const FCaptureComponentSceneState* Find(const FGuid& MapBuildDataId) const;
+	FCaptureComponentSceneState* Find(const FGuid& MapBuildDataId);
+
+	const FCaptureComponentSceneState* Find(const UReflectionCaptureComponent* Component) const;
+	FCaptureComponentSceneState* Find(const UReflectionCaptureComponent* Component);
+	const FCaptureComponentSceneState& FindChecked(const UReflectionCaptureComponent* Component) const;
+	FCaptureComponentSceneState& FindChecked(const UReflectionCaptureComponent* Component);
+
+	FCaptureComponentSceneState& Add(const UReflectionCaptureComponent* Component, const FCaptureComponentSceneState& Value);
+	FCaptureComponentSceneState* AddReference(const UReflectionCaptureComponent* Component);
+	bool Remove(const UReflectionCaptureComponent* Component);
+	int32 Prune(const TSet<FGuid> KeysToKeep, TArray<int32>& ReleasedIndices);
+
+	int32 GetKeys(TArray<FGuid>& OutKeys) const;
+	int32 GetKeys(TSet<FGuid>& OutKeys) const;
+
+	void Empty();
+
+protected:
+
+	bool RemapRegisteredComponentMapBuildDataId(const UReflectionCaptureComponent* Component);
+	void RegisterComponentMapBuildDataId(const UReflectionCaptureComponent* Component);
+	void UnregisterComponentMapBuildDataId(const UReflectionCaptureComponent* Component);
+
+	// Different map build data id of a capture might share the same capture component while editing (e.g., when they move).
+	// need to replace it with the new one.
+	TMap<const UReflectionCaptureComponent*, FGuid> RegisteredComponentMapBuildDataIds;
+
+	TMap<FGuid, FReflectionCaptureCacheEntry> CaptureData;
+};
+
+struct FReflectionEnvironmentCachedShadow
+{
+	uint32 X;
+	uint32 Y;
+	FVector4 Position;
+	FMatrix WorldToLight;
+	FMatrix LightToWorld;
+};
+
+struct FReflectionEnvironmentCachedShadowAtlas
+{
+	TRefCountPtr<IPooledRenderTarget> AtlasRenderTarget;
+	FIntPoint AtlasSize = { 0, 0 };
+	uint32 TimesliceAtlasFrame = 0;
+	bool TimesliceAtlasFailed = false;							// Set to true if a valid shadow in the atlas couldn't be found
+	TArray<FReflectionEnvironmentCachedShadow> Shadows;
+};
+
+/** Scene state used to manage the reflection environment feature. */
+class FReflectionEnvironmentSceneData
+{
+public:
+
+	/**
+	 * Set to true for one frame whenever RegisteredReflectionCaptures or the transforms of any registered reflection proxy has changed,
+	 * Which allows one frame to update cached proxy associations.
+	 */
+	bool bRegisteredReflectionCapturesHasChanged;
+
+	/** Set to true for one frame whenever Scene's Skylight changes. Which allows one frame to RequestStaticMeshUpdate for the Scene's Primitives.*/
+	bool bSkylightHasChanged;
+
+	/** True if AllocatedReflectionCaptureState has changed. Allows to update cached single capture id. */
+	bool AllocatedReflectionCaptureStateHasChanged;
+
+	/** The rendering thread's list of visible reflection captures in the scene. */
+	TArray<FReflectionCaptureProxy*> RegisteredReflectionCaptures;
+	TArray<FSphere> RegisteredReflectionCapturePositionAndRadius;
+
+	/**
+	 * Cubemap array resource which contains the captured scene for each reflection capture.
+	 * This is indexed by the value of AllocatedReflectionCaptureState.CaptureIndex.
+	 */
+	FReflectionEnvironmentCubemapArray CubemapArray;
+
+	/** Rendering thread map from component to scene state.  This allows storage of RT state that needs to persist through a component re-register. */
+	FReflectionCaptureCache AllocatedReflectionCaptureState;
+
+	/** Rendering bitfield to track cubemap slots used. Needs to kept in sync with AllocatedReflectionCaptureState */
+	TBitArray<> CubemapArraySlotsUsed;
+
+	/** Sorted scene reflection captures for upload to the GPU. */
+	TArray<FReflectionCaptureSortData> SortedCaptures;
+	int32 NumBoxCaptures;
+	int32 NumSphereCaptures;
+
+	// Uniforms buffers with a sorted captures
+	TUniformBufferRef<FReflectionCaptureShaderData> ReflectionCaptureUniformBuffer;
+	TUniformBufferRef<FMobileReflectionCaptureShaderData> MobileReflectionCaptureUniformBuffer;
+
+	/**
+	 * As a mobile renderer optimization, when reflection captures change, we need to selectively update only primitives that are affected by the
+	 * change.  Previously, a full primitive scene info and subsequent mesh draw command invalidation would occur for every static mesh, on any
+	 * type of reflection capture edit.  This can drop the frame rate to low single digits depending on the complexity of scene loaded, and make
+	 * dragging or slider adjusting values impossible.
+	 *
+	 * The cases where static meshes need to be updated on reflection capture changes for mobile are threefold.  First, a uniform buffer is referenced
+	 * by static mesh draw calls, which contains a pointer to the texture for reflection captures that have a user defined texture, and settings for
+	 * intensity and blending.  The proxy and its uniform buffer are recreated whenever a reflection capture is modified, and references need to be
+	 * updated to the new uniform buffer.  Second, a reflection capture index, into the sorted reflection capture array, is stored on each primitive.
+	 * The sort order can change if the capture is resized to a point where its radius changes relative to another capture, as radius is part of the
+	 * sort key.  Finally, a change to the size or transform of a capture can cause it to intersect or no longer intersect a given primitive.
+	 *
+	 * Any static mesh that references, or previously referenced, a changed reflection capture needs to be updated.  A flag on the primitive
+	 * scene proxy tracks whether its cached reflection capture has been modified.  Note that any property edit besides a transform will remove and
+	 * recreate the render proxy, so we can just handle property changes in "remove".  Transform changes only matter for cases where a capture is newly
+	 * or no longer intersected, which is detected in the call to CacheReflectionCaptures, which is run on all primitives regardless of their flags.
+	 *
+	 * Handling sort order changes is done by caching the previous sort order keys during a change, so it can be compared with the current sort order.
+	 * On a sort order change, all primitives referencing ANY capture need to be updated, since their indices may have changed, even if they are not
+	 * the specifically edited reflection capture.
+	 */
+	TArray<FReflectionCaptureSortKey> PreChangeSortOrder;
+
+	/**
+	 * Game thread list of reflection components that have been allocated in the cubemap array.
+	 * These are not necessarily all visible or being rendered, but their scene state is stored in the cubemap array.
+	 */
+	TSparseArray<UReflectionCaptureComponent*> AllocatedReflectionCapturesGameThread;
+
+	/** Game thread tracking of what size this scene has allocated for the cubemap array. */
+	int32 MaxAllocatedReflectionCubemapsGameThread;
+
+	/** Game thread tracking of what size cubemaps are in the cubemap array. */
+	int32 ReflectionCaptureSizeGameThread;
+	int32 DesiredReflectionCaptureSizeGameThread;
+
+	/** Singleton actor used for runtime captures.  A scene capture is used, as these are more optimized than the editor reflection capture logic. */
+	TObjectPtr<ASceneCaptureCube> RuntimeCaptureActor;
+
+	/** All runtime capture components registered as candidates for the budget system. Managed on game thread. */
+	TArray<UReflectionCaptureComponent*> RuntimeCaptureBudgetCandidates;
+
+	/** Data for timesliced runtime reflection captures */
+	UReflectionCaptureComponent* RuntimeCaptureTimesliceComponent;			/** Current component being timesliced (game thread) */
+	int32 RuntimeCaptureTimesliceFaceCount_GT;								/** Number of faces rendered so far (game thread) */
+	int32 RuntimeCaptureTimesliceFaceCount_RT;								/** Mirror of above (render thread) */
+	TRefCountPtr<IPooledRenderTarget> RuntimeCaptureTarget;					/** Cached render target storing cube map faces (render thread) */
+	FReflectionEnvironmentCachedShadowAtlas RuntimeCaptureShadows;			/** Cached shadow maps shared for all cube map faces (render thread) */
+
+	/**
+	 * State used by the fast-render path to detect teleports and level-load.  RuntimeFastRenderLastCameraLocation stores the previous
+	 * frame's camera position so we can measure whether a camera jump counts as a teleport.  bRuntimeFastRenderPendingLevelLoad fires the
+	 * initial load burst at startup, then stays false for the lifetime of the scene.
+	 */
+	FVector RuntimeFastRenderLastCameraLocation;
+	bool bRuntimeFastRenderHasLastCameraLocation;
+	bool bRuntimeFastRenderPendingLevelLoad;
+
+	/**
+	 * One entry per reserved smooth blend source slot in the cubemap array (the reserved tail just past MaxAllocatedReflectionCubemapsGameThread).
+	 * Includes the slot index of the source cube map in the array, and the wall-clock time the blend started (negative until the timesliced
+	 * capture completes, after which the fade clock starts).  An entry with OwningComponent == nullptr is free.
+	 */
+	struct FSmoothBlendEntry
+	{
+		UReflectionCaptureComponent* OwningComponent = nullptr;
+		int32 SourceCubemapArrayIndex = INDEX_NONE;
+		double BlendStartTime = -1.0;
+	};
+	TArray<FSmoothBlendEntry> RuntimeSmoothBlendSlots;
+
+	FReflectionEnvironmentSceneData(EShaderPlatform InShaderPlatform) :
+		bRegisteredReflectionCapturesHasChanged(true),
+		bSkylightHasChanged(false),
+		AllocatedReflectionCaptureStateHasChanged(false),
+		CubemapArray(InShaderPlatform),
+		MaxAllocatedReflectionCubemapsGameThread(0),
+		ReflectionCaptureSizeGameThread(0),
+		DesiredReflectionCaptureSizeGameThread(0),
+		RuntimeCaptureTimesliceComponent(nullptr),
+		RuntimeCaptureTimesliceFaceCount_GT(0),
+		RuntimeCaptureTimesliceFaceCount_RT(0),
+		RuntimeFastRenderLastCameraLocation(FVector::ZeroVector),
+		bRuntimeFastRenderHasLastCameraLocation(false),
+		bRuntimeFastRenderPendingLevelLoad(true)
+	{}
+
+	/** Set Data necessary to determine if GPU resources will need future updates */
+	void SetGameThreadTrackingData(int32 MaxAllocatedCubemaps, int32 CaptureSize, int32 DesiredCaptureSize);
+
+	/** Do the resources on the GPU match our desired state?  If not, reallocation will be necessary. */
+	bool DoesAllocatedDataNeedUpdate(int32 DesiredMaxCubemaps, int32 DesiredCaptureSize) const;
+
+	void ResizeCubemapArrayGPU(uint32 InMaxCubemaps, uint32 InNumReserved, int32 InCubemapSize);
+
+	/** Resets the structure to empty, useful if you want to shrink the allocation. */
+	void Reset(FScene* Scene);
+
+	/** Mark reflection captures as changed, also initializing PreChangeSortOrder. */
+	void SetRegisteredReflectionCapturesHasChanged();
+};
+
+/**
+ * Scene extension that owns the reflection environment feature: the registered capture proxies and their cubemap
+ * array, the per-component capture state that persists across re-registers, the sorted capture list uploaded to
+ * the GPU, and the per-primitive cached capture associations used by mobile and forward shading.
+ *
+ * Note: the game-thread members of ReflectionSceneData (suffixed _GameThread, plus the runtime capture actor and
+ * budget candidate list) are accessed from the game thread exactly as they were when this data lived on FScene.
+ * The extension instance is allocated for the lifetime of the scene, so GetExtension() is as safe as the former
+ * direct member access.
+ */
+class FReflectionEnvironmentSceneExtension : public ISceneExtension
+{
+	DECLARE_SCENE_EXTENSION(RENDERER_API, FReflectionEnvironmentSceneExtension);
+
+public:
+
+	FReflectionEnvironmentSceneExtension(FScene& InScene);
+
+	/** Render thread (the scene is deleted there); releases the cubemap array's RHI resource before FRenderResource destruction. */
+	virtual ~FReflectionEnvironmentSceneExtension() override;
+
+	//~ Begin ISceneExtension Interface.
+	virtual ISceneExtensionUpdater* CreateUpdater() override;
+	//~ End ISceneExtension Interface.
+
+	/** State needed for the reflection environment feature. */
+	FReflectionEnvironmentSceneData ReflectionSceneData;
+
+	/** True on the shading paths that consume the per-primitive cached capture associations (mobile and desktop forward). */
+	bool ShouldCacheReflectionCaptures() const;
+
+	//~ Capture registration and lifetime (moved off FScene; the FSceneInterface entry points forward here).
+	void AddReflectionCapture(UReflectionCaptureComponent* Component);
+	void RemoveReflectionCapture(UReflectionCaptureComponent* Component);
+	void UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component);
+	void CreateReflectionCaptureProxy(UReflectionCaptureComponent* Component);
+	void DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Component);
+	void ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent);
+	void GetReflectionCaptureData(UReflectionCaptureComponent* Component, FReflectionCaptureData& OutCaptureData);
+	void AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick);
+	void UpdateAllReflectionCaptures(const TCHAR* CaptureReason, int32 ReflectionCaptureSize, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick);
+	void ResetReflectionCaptures(bool bOnlyIfOOM);
+	void CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* CaptureComponent, int32 ReflectionCaptureSize, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick);
+
+	/** Finds the reflection capture with the smallest influence radius that contains Position. */
+	const FReflectionCaptureProxy* FindClosestReflectionCapture(FVector Position) const;
+
+	/** Shifts the registered capture proxies for a world origin change. */
+	void ApplyWorldOffset(const FVector& InOffset);
+
+	/** Rebuilds SortedCaptures and the capture uniform buffers, and refreshes cached per-primitive capture associations. */
+	void UpdateSceneData();
+
+	//~ Per-primitive cached capture associations, previously stored on FPrimitiveSceneInfo.
+	//~ Written from parallel relevance tasks (one slot per primitive), so these are plain arrays rather than
+	//~ SceneData arrays: element writes must not touch shared dirty masks.
+	struct FPrimitiveReflectionState
+	{
+		/** Reflection capture proxy that was closest to this primitive, used for the forward shading rendering path. */
+		const FReflectionCaptureProxy* CachedReflectionCaptureProxy = nullptr;
+
+		/** Planar reflection that was closest to this primitive, used for forward reflections. */
+		const FPlanarReflectionSceneProxy* CachedPlanarReflectionProxy = nullptr;
+
+		/**
+		 * Whether the primitive is newly registered or moved and CachedReflectionCaptureProxy needs to be updated on the next render.
+		 * A byte rather than a bit, since neighbouring primitives are updated concurrently from relevance tasks.
+		 */
+		uint8 bNeedsCachedReflectionCaptureUpdate = 1;
+	};
+
+	/** Grows the per-primitive state to cover the scene's persistent primitive ids.  Render thread, outside relevance. */
+	void UpdatePrimitiveStateAllocation();
+
+	const FReflectionCaptureProxy* GetCachedReflectionCaptureProxy(FPersistentPrimitiveIndex PersistentIndex) const
+	{
+		return PrimitiveStates.IsValidIndex(PersistentIndex) ? PrimitiveStates[PersistentIndex].CachedReflectionCaptureProxy : nullptr;
+	}
+
+	const FPlanarReflectionSceneProxy* GetCachedPlanarReflectionProxy(FPersistentPrimitiveIndex PersistentIndex) const
+	{
+		return PrimitiveStates.IsValidIndex(PersistentIndex) ? PrimitiveStates[PersistentIndex].CachedPlanarReflectionProxy : nullptr;
+	}
+
+	/** Sorted capture index of the primitive's cached capture proxy, or index 0 (the default black cubemap) when none is cached. */
+	int32 GetSingleCaptureIndex(FPersistentPrimitiveIndex PersistentIndex) const;
+
+	/** Returns whether the primitive needs to call CacheReflectionCaptures. */
+	bool NeedsCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex) const;
+
+	/** Caches the closest reflection capture and planar reflection for the primitive.  Returns true if either changed. */
+	bool CacheReflectionCaptures(const FPrimitiveSceneInfo* PrimitiveSceneInfo) const;
+
+	/** Flags the primitive for a cached capture refresh on the next render (e.g. after a transform change). */
+	void RequestCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex);
+
+	/** Clears the cached capture for the primitive if it referenced ChangedProxy (or unconditionally when null). */
+	void RemoveCachedReflectionCapture(FPersistentPrimitiveIndex PersistentIndex, const FReflectionCaptureProxy* ChangedProxy = nullptr);
+	void RemoveCachedPlanarReflection(FPersistentPrimitiveIndex PersistentIndex, const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
+
+	/** Bulk variants used when a capture is removed from the scene, or when the platform stops caching captures. */
+	void RemoveCachedReflectionCaptureFromAllPrimitives(const FReflectionCaptureProxy* ChangedProxy = nullptr);
+	void RemoveCachedPlanarReflectionFromAllPrimitives(const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
+
+private:
+	friend class FReflectionEnvironmentSceneExtensionUpdater;
+
+	// Mutable so CacheReflectionCaptures can refresh the cache from the const scene access relevance tasks have.
+	mutable TPrimitiveIdBasedArray<FPrimitiveReflectionState> PrimitiveStates;
+};
+
+class FReflectionEnvironmentSceneExtensionUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FReflectionEnvironmentSceneExtensionUpdater, FReflectionEnvironmentSceneExtension);
+
+public:
+	FReflectionEnvironmentSceneExtensionUpdater(FReflectionEnvironmentSceneExtension& InExtension) : Extension(&InExtension) {}
+
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+
+private:
+	FReflectionEnvironmentSceneExtension* Extension = nullptr;
+};

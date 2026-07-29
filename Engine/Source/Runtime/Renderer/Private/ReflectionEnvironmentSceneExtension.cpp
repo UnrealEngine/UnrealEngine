@@ -1,0 +1,709 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ReflectionEnvironmentSceneExtension.h"
+
+#include "Components/ReflectionCaptureComponent.h"
+#include "PrimitiveSceneInfo.h"
+#include "PrimitiveSceneProxy.h"
+#include "ScenePrivate.h"
+#include "SceneProxies/ReflectionCaptureProxy.h"
+
+IMPLEMENT_SCENE_EXTENSION(FReflectionEnvironmentSceneExtension);
+
+extern TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeFadeInTime;
+extern TAutoConsoleVariable<float> CVarReflectionCaptureRuntimeSmoothBlendTime;
+
+FReflectionEnvironmentSceneExtension::FReflectionEnvironmentSceneExtension(FScene& InScene)
+	: ISceneExtension(InScene)
+	, ReflectionSceneData(InScene.GetShaderPlatform())
+{
+}
+
+FReflectionEnvironmentSceneExtension::~FReflectionEnvironmentSceneExtension()
+{
+	ReflectionSceneData.CubemapArray.ReleaseResource();
+}
+
+ISceneExtensionUpdater* FReflectionEnvironmentSceneExtension::CreateUpdater()
+{
+	return new FReflectionEnvironmentSceneExtensionUpdater(*this);
+}
+
+bool FReflectionEnvironmentSceneExtension::ShouldCacheReflectionCaptures() const
+{
+	return Scene.GetShadingPath() == EShadingPath::Mobile || IsForwardShadingEnabled(Scene.GetShaderPlatform());
+}
+
+void FReflectionEnvironmentSceneExtension::UpdatePrimitiveStateAllocation()
+{
+	// Grown on the render thread outside relevance; the parallel relevance tasks only write existing slots.
+	PrimitiveStates.SetNum(Scene.GetMaxPersistentPrimitiveIndex());
+}
+
+bool FReflectionEnvironmentSceneExtension::NeedsCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex) const
+{
+	// Cached reflection captures are only consumed on mobile and desktop forward.
+	return PrimitiveStates.IsValidIndex(PersistentIndex)
+		&& PrimitiveStates[PersistentIndex].bNeedsCachedReflectionCaptureUpdate
+		&& ShouldCacheReflectionCaptures();
+}
+
+bool FReflectionEnvironmentSceneExtension::CacheReflectionCaptures(const FPrimitiveSceneInfo* PrimitiveSceneInfo) const
+{
+	const FPersistentPrimitiveIndex PersistentIndex = PrimitiveSceneInfo->GetPersistentIndex();
+	if (!PrimitiveStates.IsValidIndex(PersistentIndex))
+	{
+		return false;
+	}
+
+	FPrimitiveReflectionState& State = PrimitiveStates[PersistentIndex];
+
+	// do not use Scene.PrimitiveBounds here, as it may be not initialized yet
+	const FBoxSphereBounds BoxSphereBounds = PrimitiveSceneInfo->Proxy->GetBounds();
+
+	const FPlanarReflectionSceneProxy* PreviousPlanarReflectionProxy = State.CachedPlanarReflectionProxy;
+	const FReflectionCaptureProxy* PreviousReflectionCaptureProxy = State.CachedReflectionCaptureProxy;
+
+	State.CachedReflectionCaptureProxy = FindClosestReflectionCapture(BoxSphereBounds.Origin);
+	State.CachedPlanarReflectionProxy = Scene.FindClosestPlanarReflection(BoxSphereBounds);
+
+	State.bNeedsCachedReflectionCaptureUpdate = 0;
+
+	return PreviousPlanarReflectionProxy != State.CachedPlanarReflectionProxy || PreviousReflectionCaptureProxy != State.CachedReflectionCaptureProxy;
+}
+
+int32 FReflectionEnvironmentSceneExtension::GetSingleCaptureIndex(FPersistentPrimitiveIndex PersistentIndex) const
+{
+	// Get index if proxy exists, otherwise fall back to index 0 which will contain the default black cubemap
+	const FReflectionCaptureProxy* CachedReflectionCaptureProxy = GetCachedReflectionCaptureProxy(PersistentIndex);
+	return CachedReflectionCaptureProxy ? CachedReflectionCaptureProxy->SortedCaptureIndex : 0;
+}
+
+void FReflectionEnvironmentSceneExtension::RequestCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex)
+{
+	if (PrimitiveStates.IsValidIndex(PersistentIndex))
+	{
+		PrimitiveStates[PersistentIndex].bNeedsCachedReflectionCaptureUpdate = 1;
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::RemoveCachedReflectionCapture(FPersistentPrimitiveIndex PersistentIndex, const FReflectionCaptureProxy* ChangedProxy)
+{
+	if (!PrimitiveStates.IsValidIndex(PersistentIndex))
+	{
+		return;
+	}
+
+	FPrimitiveReflectionState& State = PrimitiveStates[PersistentIndex];
+	if (State.CachedReflectionCaptureProxy && (ChangedProxy == State.CachedReflectionCaptureProxy || ChangedProxy == nullptr))
+	{
+		State.CachedReflectionCaptureProxy = nullptr;
+		State.bNeedsCachedReflectionCaptureUpdate = 1;
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::RemoveCachedPlanarReflection(FPersistentPrimitiveIndex PersistentIndex, const FPlanarReflectionSceneProxy* ChangedProxy)
+{
+	if (!PrimitiveStates.IsValidIndex(PersistentIndex))
+	{
+		return;
+	}
+
+	FPrimitiveReflectionState& State = PrimitiveStates[PersistentIndex];
+	if (State.CachedPlanarReflectionProxy && (ChangedProxy == State.CachedPlanarReflectionProxy || ChangedProxy == nullptr))
+	{
+		State.CachedPlanarReflectionProxy = nullptr;
+		State.bNeedsCachedReflectionCaptureUpdate = 1;
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::RemoveCachedReflectionCaptureFromAllPrimitives(const FReflectionCaptureProxy* ChangedProxy)
+{
+	for (FPrimitiveReflectionState& State : PrimitiveStates)
+	{
+		if (State.CachedReflectionCaptureProxy && (ChangedProxy == State.CachedReflectionCaptureProxy || ChangedProxy == nullptr))
+		{
+			State.CachedReflectionCaptureProxy = nullptr;
+			State.bNeedsCachedReflectionCaptureUpdate = 1;
+		}
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::RemoveCachedPlanarReflectionFromAllPrimitives(const FPlanarReflectionSceneProxy* ChangedProxy)
+{
+	for (FPrimitiveReflectionState& State : PrimitiveStates)
+	{
+		if (State.CachedPlanarReflectionProxy && (ChangedProxy == State.CachedPlanarReflectionProxy || ChangedProxy == nullptr))
+		{
+			State.CachedPlanarReflectionProxy = nullptr;
+			State.bNeedsCachedReflectionCaptureUpdate = 1;
+		}
+	}
+}
+
+void FReflectionEnvironmentSceneExtensionUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
+{
+	FScene& Scene = Extension->Scene;
+
+	// Cover any newly allocated persistent ids before relevance can write the new slots.
+	Extension->UpdatePrimitiveStateAllocation();
+
+	// Primitives that moved this update may have a different closest capture; refresh the association on the next render.
+	// Runs before the add pass so added primitives still end up cached below.
+	for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.Transforms)))
+	{
+		Extension->RequestCachedReflectionCaptureUpdate(PersistentIndex);
+	}
+
+	// Primitives that were added or re-added this update start from a fresh slot (persistent ids can be reused)
+	// and get their cached capture association refreshed.
+	const bool bCacheReflectionCaptures = Extension->ShouldCacheReflectionCaptures();
+	auto Filter = Scene.PrimitiveData.MakeFilter().Dirty(Scene.PrimitiveData.PendingAddToScene);
+	for (FPersistentPrimitiveIndex PersistentIndex : Scene.PrimitiveData.GetIdView(Filter))
+	{
+		if (Extension->PrimitiveStates.IsValidIndex(PersistentIndex))
+		{
+			Extension->PrimitiveStates[PersistentIndex] = FReflectionEnvironmentSceneExtension::FPrimitiveReflectionState();
+		}
+
+		if (bCacheReflectionCaptures)
+		{
+			if (const FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(PersistentIndex))
+			{
+				Extension->CacheReflectionCaptures(PrimitiveSceneInfo);
+			}
+		}
+	}
+
+	// Rebuild the sorted captures and capture uniform buffers, and refresh cached associations on capture changes.
+	Extension->UpdateSceneData();
+}
+
+
+void FReflectionEnvironmentSceneExtension::CreateReflectionCaptureProxy(UReflectionCaptureComponent* Component)
+{
+	if (!Component->SceneProxy)
+	{
+		Component->SceneProxy = Component->CreateSceneProxy();
+
+		FReflectionCaptureProxy* Proxy = Component->SceneProxy;
+		const FVector Position = Component->GetComponentLocation();
+
+		ENQUEUE_RENDER_COMMAND(FAddCaptureCommand)(
+			[this, Component, bIsRuntime = Component->IsRuntimeCapture(), Proxy, Position](FRHICommandListBase& RHICmdList)
+		{
+			if (Proxy->bUsingPreviewCaptureData)
+			{
+				FPlatformAtomics::InterlockedIncrement(&Scene.NumUnbuiltReflectionCaptures);
+			}
+
+			ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+			const int32 PackedIndex = ReflectionSceneData.RegisteredReflectionCaptures.Add(Proxy);
+
+			Proxy->PackedIndex = PackedIndex;
+			ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Add(FSphere(Position, Proxy->InfluenceRadius));
+
+			if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+			{
+				Proxy->UpdateMobileUniformBuffer(RHICmdList);
+			}
+
+			// For runtime captures, suppress shading until its cubemap has been rendered.
+			if (bIsRuntime)
+			{
+				FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedReflectionCaptureState.Find(Component);
+				if (State && State->bRenderedForShading)
+				{
+					State->bRenderedForShading = false;
+					ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+				}
+			}
+
+			checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
+		});
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Component)
+{
+	if (Component->SceneProxy)
+	{
+		FReflectionCaptureProxy* Proxy = Component->SceneProxy;
+
+		ENQUEUE_RENDER_COMMAND(FRemoveCaptureCommand)(
+			[this, Proxy] (FRHICommandListBase&)
+		{
+			if (Proxy->bUsingPreviewCaptureData)
+			{
+				FPlatformAtomics::InterlockedDecrement(&Scene.NumUnbuiltReflectionCaptures);
+			}
+
+			ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+
+			// Need to clear out all reflection captures on removal to avoid dangling pointers.
+			// Only mobile and desktop forward populate CachedReflectionCaptureProxy; on deferred there is nothing to clear.
+			if (ShouldCacheReflectionCaptures())
+			{
+				RemoveCachedReflectionCaptureFromAllPrimitives(Proxy);
+			}
+
+			int32 CaptureIndex = Proxy->PackedIndex;
+			ReflectionSceneData.RegisteredReflectionCaptures.RemoveAtSwap(CaptureIndex);
+			ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.RemoveAtSwap(CaptureIndex);
+
+			if (ReflectionSceneData.RegisteredReflectionCaptures.IsValidIndex(CaptureIndex))
+			{
+				FReflectionCaptureProxy* OtherCapture = ReflectionSceneData.RegisteredReflectionCaptures[CaptureIndex];
+				OtherCapture->PackedIndex = CaptureIndex;
+			}
+
+			delete Proxy;
+
+			checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
+		});
+
+		// Disassociate the primitive's scene proxy.
+		Component->SceneProxy = nullptr;
+
+		// Reset runtime capture related values to defaults, so it starts at a fresh state if its proxy is re-created.
+		Component->RuntimeCaptureResetState();
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::AddReflectionCapture(UReflectionCaptureComponent* Component)
+{
+	// Always track runtime captures as budget candidates so the budget CVar can be changed at runtime.
+	if (Component->IsRuntimeCapture())
+	{
+		ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(Component);
+
+		// If budgeting is active, defer proxy creation.  The budget evaluation in AllocateReflectionCaptures will activate it later.
+		static const auto CVarBudget = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime.Budget"));
+		const int32 Budget = CVarBudget ? CVarBudget->GetValueOnGameThread() : 0;
+		if (Budget > 0 && !Scene.bIsEditorScene)
+		{
+			return;
+		}
+	}
+
+	CreateReflectionCaptureProxy(Component);
+}
+
+void FReflectionEnvironmentSceneExtension::RemoveReflectionCapture(UReflectionCaptureComponent* Component)
+{
+	ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(Component);
+	DestroyReflectionCaptureProxy(Component);
+}
+
+void FReflectionEnvironmentSceneExtension::UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component)
+{
+	if (Component->SceneProxy)
+	{
+		const FReflectionCaptureMapBuildData* MapBuildData = Component->GetMapBuildData();
+		bool bUsingPreviewCaptureData = MapBuildData == NULL;
+
+		FReflectionCaptureProxy* Proxy = Component->SceneProxy;
+		FMatrix Transform = Component->GetComponentTransform().ToMatrixWithScale();
+		float InfluenceRadius = Component->GetInfluenceBoundingRadius();
+
+		ENQUEUE_RENDER_COMMAND(UpdateReflectionCaptureTransformCommand)(
+			[this, Proxy, Transform, InfluenceRadius, bUsingPreviewCaptureData](FRHICommandListBase& RHICmdList)
+		{
+			if (Proxy->bUsingPreviewCaptureData)
+			{
+				FPlatformAtomics::InterlockedDecrement(&Scene.NumUnbuiltReflectionCaptures);
+			}
+
+			Proxy->bUsingPreviewCaptureData = bUsingPreviewCaptureData;
+
+			if (Proxy->bUsingPreviewCaptureData)
+			{
+				FPlatformAtomics::InterlockedIncrement(&Scene.NumUnbuiltReflectionCaptures);
+			}
+
+			ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+			Proxy->SetTransform(Transform);
+			Proxy->InfluenceRadius = InfluenceRadius;
+
+			int32 CaptureIndex = Proxy->PackedIndex;
+			ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[CaptureIndex] = FSphere(Transform.GetOrigin(), InfluenceRadius);
+
+			if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+			{
+				Proxy->UpdateMobileUniformBuffer(RHICmdList);
+			}
+		});
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent)
+{
+	bool bRemoved = false;
+	for (TSparseArray<UReflectionCaptureComponent*>::TIterator It(ReflectionSceneData.AllocatedReflectionCapturesGameThread); It; ++It)
+	{
+		UReflectionCaptureComponent* CurrentCapture = *It;
+
+		if (CurrentCapture == CaptureComponent)
+		{
+			It.RemoveCurrent();
+			bRemoved = true;
+			break;
+		}
+	}
+
+	if (bRemoved)
+	{
+		ENQUEUE_RENDER_COMMAND(RemoveCaptureCommand)(
+			[CaptureComponent, this] (FRHICommandListBase&)
+			{
+				int32 IndexToFree = -1;
+
+				const FCaptureComponentSceneState* ComponentStatePtr = ReflectionSceneData.AllocatedReflectionCaptureState.Find(CaptureComponent);
+				if (ComponentStatePtr)
+				{
+					// We track removed captures so we can remap them when reallocating the cubemap array
+					check(ComponentStatePtr->CubemapIndex != -1);
+					IndexToFree = ComponentStatePtr->CubemapIndex;
+				}
+
+				const bool bDidRemove = ReflectionSceneData.AllocatedReflectionCaptureState.Remove(CaptureComponent);
+				if (bDidRemove && (IndexToFree != -1))
+				{
+					ReflectionSceneData.CubemapArraySlotsUsed[IndexToFree] = false;
+				}
+
+				// Free any in-flight blends owned by this component so the slot becomes available for other blends.
+				for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
+				{
+					if (Entry.OwningComponent == CaptureComponent)
+					{
+						Entry = {};
+					}
+				}
+			});
+	}
+}
+
+const FReflectionCaptureProxy* FReflectionEnvironmentSceneExtension::FindClosestReflectionCapture(FVector Position) const
+{
+	checkSlow(IsInParallelRenderingThread());
+	float ClosestDistanceSquared = FLT_MAX;
+	int32 ClosestInfluencingCaptureIndex = INDEX_NONE;
+
+	// Linear search through the scene's reflection captures
+	// ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius has been packed densely to make this coherent in memory
+	for (int32 CaptureIndex = 0; CaptureIndex < ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num(); CaptureIndex++)
+	{
+		const FSphere& ReflectionCapturePositionAndRadius = ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[CaptureIndex];
+
+		const float DistanceSquared = (ReflectionCapturePositionAndRadius.Center - Position).SizeSquared();
+
+		// If the Position is inside the InfluenceRadius of a ReflectionCapture
+		if (DistanceSquared <= FMath::Square(ReflectionCapturePositionAndRadius.W))
+		{
+			// Choose the closest ReflectionCapture or record the first one found.
+			if (ClosestInfluencingCaptureIndex == INDEX_NONE || DistanceSquared < ClosestDistanceSquared)
+			{
+				ClosestDistanceSquared = DistanceSquared;
+				ClosestInfluencingCaptureIndex = CaptureIndex;
+			}
+		}
+	}
+
+	return ClosestInfluencingCaptureIndex != INDEX_NONE ? ReflectionSceneData.RegisteredReflectionCaptures[ClosestInfluencingCaptureIndex] : NULL;
+}
+
+void FReflectionEnvironmentSceneExtension::ApplyWorldOffset(const FVector& InOffset)
+{
+	for (FReflectionCaptureProxy* CaptureProxy : ReflectionSceneData.RegisteredReflectionCaptures)
+	{
+		FMatrix NewTransform = FMatrix(CaptureProxy->BoxTransform.Inverse().ConcatTranslation((FVector3f)InOffset));
+		CaptureProxy->SetTransform(NewTransform);
+	}
+}
+
+template<class T>
+static void CreateReflectionCaptureUniformBuffer(const TArray<FReflectionCaptureSortData>& SortedCaptures, TUniformBufferRef<T>& OutReflectionCaptureUniformBuffer)
+{
+	T SamplePositionsBuffer;
+	for (int32 CaptureIndex = 0; CaptureIndex < SortedCaptures.Num(); CaptureIndex++)
+	{
+		SamplePositionsBuffer.PositionHighAndRadius[CaptureIndex] = FVector4f(SortedCaptures[CaptureIndex].Position.High, SortedCaptures[CaptureIndex].Radius);
+
+		// PositionLow.w carries the packed refresh-blend state: integer = source cubemap array index, fractional = alpha.
+		// A value of 0 means no active blend; the shader skips the cross-fade with a single compare.
+		SamplePositionsBuffer.PositionLow[CaptureIndex] = FVector4f(SortedCaptures[CaptureIndex].Position.Low, SortedCaptures[CaptureIndex].SmoothBlendEncoded);
+
+		SamplePositionsBuffer.CaptureProperties[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureProperties;
+		SamplePositionsBuffer.CaptureOffsetAndAverageBrightness[CaptureIndex] = SortedCaptures[CaptureIndex].CaptureOffsetAndAverageBrightness;
+		SamplePositionsBuffer.BoxTransform[CaptureIndex] = SortedCaptures[CaptureIndex].BoxTransform;
+		SamplePositionsBuffer.BoxScales[CaptureIndex] = SortedCaptures[CaptureIndex].BoxScales;
+	}
+
+	OutReflectionCaptureUniformBuffer = TUniformBufferRef<T>::CreateUniformBufferImmediate(SamplePositionsBuffer, UniformBuffer_MultiFrame);
+}
+
+void FReflectionEnvironmentSceneExtension::UpdateSceneData()
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_UpdateReflectionSceneData)
+
+	ReflectionSceneData.SortedCaptures.Reset(ReflectionSceneData.RegisteredReflectionCaptures.Num());
+	ReflectionSceneData.NumBoxCaptures = 0;
+	ReflectionSceneData.NumSphereCaptures = 0;
+
+	const int32 MaxCubemaps = ReflectionSceneData.CubemapArray.GetMaxRegularCubemaps();
+	int32_t PlatformMaxNumReflectionCaptures = FMath::Min(FMath::FloorToInt(GMaxTextureArrayLayers / 6.0f), GetMaxNumReflectionCaptures(Scene.GetShaderPlatform()));
+
+	// Blend-in parameters for runtime captures.  When any capture is mid-fade we need to rebuild the uniform buffer
+	// each frame so its CaptureProperties.a value advances even when nothing else has changed.
+	const float FadeInDuration = FMath::Max(0.0f, CVarReflectionCaptureRuntimeFadeInTime.GetValueOnRenderThread());
+	const double CurrentTime = FApp::GetCurrentTime();
+	bool bAnyBlendInProgress = false;
+
+	// Sweep refresh-blend slots: free any whose cross-fade has completed.  A slot's BlendStartTime is stamped by
+	// StampRefreshBlendStartTime once the new render lands; before that the slot stays pinned (BlendStartTime < 0)
+	// and the shader keeps the source at full strength.
+	const float RefreshBlendDuration = FMath::Max(0.0f, CVarReflectionCaptureRuntimeSmoothBlendTime.GetValueOnRenderThread());
+	for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
+	{
+		if (Entry.OwningComponent != nullptr && Entry.BlendStartTime >= 0.0)
+		{
+			const float Elapsed = (float)(CurrentTime - Entry.BlendStartTime);
+			if (RefreshBlendDuration <= 0.0f || Elapsed >= RefreshBlendDuration)
+			{
+				Entry = {};
+			}
+		}
+	}
+
+	// Pack visible reflection captures into the uniform buffer, each with an index to its cubemap array entry.
+	// GPUScene primitive data stores closest reflection capture as index into this buffer, so this index which must be invalidate every time OutSortData contents change.
+	for (int32 ReflectionProxyIndex = 0; ReflectionProxyIndex < ReflectionSceneData.RegisteredReflectionCaptures.Num() && ReflectionSceneData.SortedCaptures.Num() < PlatformMaxNumReflectionCaptures; ReflectionProxyIndex++)
+	{
+		FReflectionCaptureProxy* CurrentCapture = ReflectionSceneData.RegisteredReflectionCaptures[ReflectionProxyIndex];
+
+		FReflectionCaptureSortData NewSortEntry;
+
+		NewSortEntry.CubemapIndex = -1;
+		NewSortEntry.FadeAlpha = 1.0f;
+		NewSortEntry.CaptureOffsetAndAverageBrightness = FVector4f(CurrentCapture->CaptureOffset, 1.0f);
+		NewSortEntry.CaptureProxy = CurrentCapture;
+		if (SupportsTextureCubeArray(Scene.GetFeatureLevel()))
+		{
+			FCaptureComponentSceneState* ComponentStatePtr = ReflectionSceneData.AllocatedReflectionCaptureState.Find(CurrentCapture->Component);
+			if (!ComponentStatePtr)
+			{
+				// Skip reflection captures without built data to upload
+				continue;
+			}
+
+			// Skip captures that haven't finished rendering for the current activation, to avoid sampling a stale cubemap slot.
+			if (!ComponentStatePtr->bRenderedForShading)
+			{
+				continue;
+			}
+
+			NewSortEntry.CubemapIndex = ComponentStatePtr->CubemapIndex;
+			check(NewSortEntry.CubemapIndex < MaxCubemaps || NewSortEntry.CubemapIndex == 0);
+			NewSortEntry.CaptureOffsetAndAverageBrightness.W = ComponentStatePtr->AverageBrightness;
+
+			// Match this capture against any active refresh-blend slot and pack (source cube index, alpha) into a
+			// single float for PositionLow.w: integer part = SourceCubemapArrayIndex, fractional part = blend alpha.
+			// Alpha is clamped strictly below 1 so floor() in the shader recovers the cube index even when the
+			// fade has just started.  Setting any non-zero value forces a UB rebuild so the alpha advances per frame.
+			for (int32 SlotIdx = 0; SlotIdx < ReflectionSceneData.RuntimeSmoothBlendSlots.Num(); SlotIdx++)
+			{
+				const FReflectionEnvironmentSceneData::FSmoothBlendEntry& Slot = ReflectionSceneData.RuntimeSmoothBlendSlots[SlotIdx];
+				if (Slot.OwningComponent == CurrentCapture->Component && Slot.SourceCubemapArrayIndex >= 0)
+				{
+					float BlendAlpha = 1.0f;
+					if (Slot.BlendStartTime >= 0.0)
+					{
+						BlendAlpha = (RefreshBlendDuration > 0.0f)
+							? 1.0f - FMath::Clamp((float)(CurrentTime - Slot.BlendStartTime) / RefreshBlendDuration, 0.0f, 1.0f)
+							: 0.0f;
+					}
+					BlendAlpha = FMath::Min(BlendAlpha, 0.99999f);
+					NewSortEntry.SmoothBlendEncoded = (float)Slot.SourceCubemapArrayIndex + BlendAlpha;
+					bAnyBlendInProgress = true;
+					break;
+				}
+			}
+
+			// Compute fade alpha from the (Start, Target, StartTime) triple.  Non-steady state forces a uniform buffer rebuild
+			// so CaptureProperties.a advances each frame.  Once Alpha reaches Target we latch Start = Target so the next frame
+			// can skip the rebuild if no fades are active.
+			const float Alpha = ComponentStatePtr->ComputeCurrentFade(CurrentTime, FadeInDuration);
+			NewSortEntry.FadeAlpha = Alpha;
+			if (ComponentStatePtr->FadeStartValue != ComponentStatePtr->FadeTargetValue)
+			{
+				bAnyBlendInProgress = true;
+				if (Alpha == ComponentStatePtr->FadeTargetValue)
+				{
+					ComponentStatePtr->FadeStartValue = ComponentStatePtr->FadeTargetValue;
+				}
+			}
+		}
+
+		NewSortEntry.Guid = CurrentCapture->Guid;
+		NewSortEntry.Position = CurrentCapture->Position;
+		NewSortEntry.Radius = CurrentCapture->InfluenceRadius;
+		float ShapeTypeValue = (float)CurrentCapture->Shape;
+		NewSortEntry.CaptureProperties = FVector4f(CurrentCapture->Brightness, NewSortEntry.CubemapIndex, ShapeTypeValue, NewSortEntry.FadeAlpha);
+
+		if (CurrentCapture->Shape == EReflectionCaptureShape::Plane)
+		{
+			//planes count as boxes in the compute shader.
+			++ReflectionSceneData.NumBoxCaptures;
+			NewSortEntry.BoxTransform = FMatrix44f(
+				FPlane4f(CurrentCapture->LocalReflectionPlane),
+				FPlane4f((FVector4f)CurrentCapture->ReflectionXAxisAndYScale), // LWC_TODO: precision loss
+				FPlane4f(0, 0, 0, 0),
+				FPlane4f(0, 0, 0, 0));
+
+			NewSortEntry.BoxScales = FVector4f(0);
+		}
+		else if (CurrentCapture->Shape == EReflectionCaptureShape::Sphere)
+		{
+			++ReflectionSceneData.NumSphereCaptures;
+		}
+		else
+		{
+			++ReflectionSceneData.NumBoxCaptures;
+			NewSortEntry.BoxTransform = CurrentCapture->BoxTransform;
+			NewSortEntry.BoxScales = FVector4f(CurrentCapture->BoxScales, CurrentCapture->BoxTransitionDistance);
+		}
+
+		ReflectionSceneData.SortedCaptures.Add(NewSortEntry);
+	}
+
+	ReflectionSceneData.SortedCaptures.Sort();
+
+	for (int32 CaptureIndex = 0; CaptureIndex < ReflectionSceneData.SortedCaptures.Num(); CaptureIndex++)
+	{
+		ReflectionSceneData.SortedCaptures[CaptureIndex].CaptureProxy->SortedCaptureIndex = CaptureIndex;
+	}
+
+	// Create uniform buffers with sorted captures.  Also rebuild while any capture is mid blend-in, since
+	// CaptureProperties.a changes every frame until the fade completes.
+	if (ReflectionSceneData.bRegisteredReflectionCapturesHasChanged ||
+		ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged ||
+		bAnyBlendInProgress)
+	{
+		ReflectionSceneData.ReflectionCaptureUniformBuffer.SafeRelease();
+		ReflectionSceneData.MobileReflectionCaptureUniformBuffer.SafeRelease();
+
+		if (IsMobilePlatform(Scene.GetShaderPlatform()))
+		{
+			CreateReflectionCaptureUniformBuffer(ReflectionSceneData.SortedCaptures, ReflectionSceneData.MobileReflectionCaptureUniformBuffer);
+		}
+		else
+		{
+			CreateReflectionCaptureUniformBuffer(ReflectionSceneData.SortedCaptures, ReflectionSceneData.ReflectionCaptureUniformBuffer);
+		}
+	}
+
+	// If SortedCaptures change, then in case of forward renderer all scene primitives need to be updated, as they 
+	// store index into sorted reflection capture uniform buffer for the forward renderer.
+	if (ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged)
+	{
+		if (IsForwardShadingEnabled(Scene.GetShaderPlatform()))
+		{
+			const int32 NumPrimitives = Scene.GetNumPrimitives();
+			for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; ++PrimitiveIndex)
+			{
+				Scene.PrimitivesNeedingUniformBufferUpdate[PrimitiveIndex] = true;
+			}
+
+			Scene.GPUScene.bUpdateAllPrimitives = true;
+		}
+		ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = false;
+	}
+
+	// Mark all primitives for reflection proxy update
+	if (ShouldCacheReflectionCaptures())
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_MarkAllPrimitivesForReflectionProxyUpdate);
+
+		// Mobile needs to re-cache all mesh commands when scene capture data has changed
+		const bool bPlatformNeedsStaticMeshUpdate = GetFeatureLevelShadingPath(Scene.GetFeatureLevel()) == EShadingPath::Mobile;
+
+		if (ReflectionSceneData.bRegisteredReflectionCapturesHasChanged)
+		{
+			// Check if the sorted capture list changed.  If it did, we need to update all primitives that point to a reflection capture.
+			bool bSortedCapturesChanged = false;
+			if (ReflectionSceneData.SortedCaptures.Num() != ReflectionSceneData.PreChangeSortOrder.Num())
+			{
+				bSortedCapturesChanged = true;
+			}
+			else
+			{
+				for (int32 CaptureIndex = 0; CaptureIndex < ReflectionSceneData.SortedCaptures.Num(); CaptureIndex++)
+				{
+					if (ReflectionSceneData.SortedCaptures[CaptureIndex] != ReflectionSceneData.PreChangeSortOrder[CaptureIndex])
+					{
+						bSortedCapturesChanged = true;
+						break;
+					}
+				}
+			}
+			ReflectionSceneData.PreChangeSortOrder.Empty();
+
+			if (bPlatformNeedsStaticMeshUpdate)
+			{
+				// Mark all primitives as needing an update, that are affected by a capture that was updated.
+				for (FPrimitiveSceneInfo* Primitive : Scene.PrimitiveData.SceneInfos.GetReadView())
+				{
+					const FPersistentPrimitiveIndex PersistentIndex = Primitive->GetPersistentIndex();
+
+					// If we have been flagged as requiring update, track that we need an update, even if CacheReflectionCaptures (which clears this flag)
+					// returns false.  This handles the case where a primitive pointed to a modified reflection capture, but no longer does.  In that case,
+					// CacheReflectionCaptures() will return false, since the capture pointers will already have been nulled out, and won't change.  We
+					// need to generate new draw calls in that case, that don't use the reflection capture.
+					bool bNeedsUpdate = NeedsCachedReflectionCaptureUpdate(PersistentIndex);
+
+					// We need to call "CacheReflectionCaptures" for every primitive, even ones not flagged as affected by a changed capture, because it's
+					// possible a change to the size or location of a capture causes the primitive to now intersect it.
+					if (CacheReflectionCaptures(Primitive))
+					{
+						bNeedsUpdate = true;
+					}
+
+					// Finally, if the sorted captures changed, any primitive pointing to a capture whatsoever must be updated, since the sort indices
+					// will have changed globally.
+					if (bSortedCapturesChanged && GetCachedReflectionCaptureProxy(PersistentIndex))
+					{
+						bNeedsUpdate = true;
+					}
+
+					if (bNeedsUpdate)
+					{
+						Primitive->RequestStaticMeshUpdate();
+					}
+				}
+			}
+			else
+			{
+				// For platforms that don't need caching, remove the cache.
+				RemoveCachedReflectionCaptureFromAllPrimitives();
+				RemoveCachedPlanarReflectionFromAllPrimitives();
+			}
+
+			ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = false;
+		}
+		
+		if (ReflectionSceneData.bSkylightHasChanged)
+		{
+			if (bPlatformNeedsStaticMeshUpdate)
+			{
+				// Mark all primitives as needing an update
+				// Note: Only visible primitives will actually update their reflection proxy
+				for (FPrimitiveSceneInfo* Primitive : Scene.PrimitiveData.SceneInfos.GetReadView())
+				{
+					Primitive->RequestStaticMeshUpdate();
+				}
+			}
+			ReflectionSceneData.bSkylightHasChanged = false;
+		}
+	}
+}
