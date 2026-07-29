@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Editor/Hierarchy/Models/ModularRigHierarchyTreeElement.h"
-#include "Editor/Hierarchy/ModularRigHierarchyTreeDelegates.h"
+#include "Framework/SlateDelegates.h"
 #include "Internationalization/Text.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "UObject/ScriptInterface.h"
@@ -11,6 +11,8 @@
 
 class IRigVMEditorAssetInterface;
 class SRigHierarchySearchableTreeView;
+class UModularRig;
+struct FRigHierarchyTreeDelegates;
 struct FRigVMTag;
 
 class SModularRigHierarchyTreeItem : 
@@ -29,8 +31,6 @@ public:
 		const TSharedPtr<SModularRigHierarchyTreeView>& InTreeView, 
 		bool bPinned);
 
-	bool OnConnectorTargetChanged(TArray<FRigElementKey> InTargets, const FRigElementKey InConnectorKey);
-
 	void OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const;
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
 
@@ -39,6 +39,7 @@ public:
 protected:
 	//~ Begin SWidget interface
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	//~ End SWidget interface
 
 private:
@@ -48,8 +49,42 @@ private:
 	/** Creates the widget for the warnings column */
 	TSharedRef<SWidget> CreateWarningsWidget();
 
-	/** Creates the widget for the connector column */
+	/** Creates the widget for the connector column, dispatching on whether this row is a single connector, an array connector header, or an array entry */
 	TSharedRef<SWidget> CreateConnectorWidget();
+
+	/** Creates the connector-column widget for a single (non-array) connector target picker */
+	TSharedRef<SWidget> CreateSingleConnectorWidget();
+
+	/** Creates the connector-column widget hosting an array connector's array-level controls */
+	TSharedRef<SWidget> CreateArrayConnectorHeaderWidget();
+
+	/** Creates the connector-column widget editing a single entry of an array connector */
+	TSharedRef<SWidget> CreateArrayElementConnectorWidget(const int32 InDisplayIndex);
+
+	/** Creates the label for an array-connector entry row */
+	TSharedRef<SWidget> CreateArrayElementLabelWidget();
+
+	/** Called when the reorder handle receives mouse button down, useful to detect drag */
+	FReply OnReorderHandleMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+
+	/** Creates the Reset / Use-Selected / Select-in-hierarchy button group shared by the single and array-header connector widgets */
+	TSharedRef<SWidget> CreateConnectorActionButtons();
+
+	/** Builds one connector action button whose icon fades from subdued to bright on hover */
+	TSharedRef<SWidget> CreateConnectorActionButton(
+		TSharedPtr<SButton>& OutButton,
+		const FSlateBrush* InIcon,
+		const FText& InToolTip,
+		FOnClicked InOnClicked);
+
+	/** Builds the tree delegates (hierarchy access) used by the connector target pickers in this row */
+	FRigHierarchyTreeDelegates MakeConnectorTreeDelegates();
+
+	/** Whether this row's connector is an array connector */
+	bool IsArrayConnector() const;
+
+	/** Returns this connector's target at InArrayIndex, or an empty key if the index is out of range */
+	FRigElementKey GetArrayElementTargetKey(int32 InArrayIndex) const;
 
 	/** Creates the widget for the module class column */
 	TSharedRef<SWidget> CreateModuleClassWidget();
@@ -58,6 +93,9 @@ private:
 	TSharedRef<SWidget> CreateModuleTagsWidget();
 
 	TArray<FRigElementKey> GetTargetKeys() const;
+
+	/** Returns this row element's warning, or nullptr if the element is gone or has no warning */
+	TSharedPtr<UE::ControlRigEditor::FModularRigHierarchyElementWarning> GetWarning() const;
 
 	/** Returns the name of the module displayed in this row */
 	FText GetModuleName(bool bUseShortName) const;
@@ -71,13 +109,18 @@ private:
 	/** Returns the rig vm asset of the module displayed in this row, or nullptr if no module blueprint can be found */
 	const TScriptInterface<const IRigVMEditorAssetInterface> GetModuleRigVMAsset() const;
 
+	/** Returns the view model for the hierarchy view, or nullptr if this row's element is gone */
+	TSharedPtr<UE::ControlRigEditor::FModularRigHierarchyViewModel> GetViewModel() const;
+
+	/** Returns the modular rig this row's element belongs to, or nullptr if the view model or rig is gone */
+	const UModularRig* GetModularRig() const;
+
 	/** The tree element being displayed in this widget */
 	TWeakPtr<FModularRigHierarchyTreeElement> WeakRigTreeElement;
 	
 	/** The tree view that displays this widget */
 	TWeakPtr<SModularRigHierarchyTreeView> WeakTreeView;
-	
-	FModularRigHierarchyTreeDelegates Delegates;
+
 	TSharedPtr<SRigHierarchySearchableTreeView> ConnectorComboBox;
 	TSharedPtr<SButton> ResetConnectorButton;
 	TSharedPtr<SButton> UseSelectedButton;

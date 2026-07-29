@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ModularRigHierarchyTreeElementKey.h"
 #include "RigHierarchyTreeElement.h"
 
 class SModularRigHierarchyTreeItem;
@@ -16,7 +17,8 @@ namespace UE::ControlRigEditor
 }
 
 /** An item in the tree */
-class FModularRigHierarchyTreeElement : public TSharedFromThis<FModularRigHierarchyTreeElement>
+class FModularRigHierarchyTreeElement 
+	: public TSharedFromThis<FModularRigHierarchyTreeElement>
 {
 	using FModularRigHierarchyElementWarning = UE::ControlRigEditor::FModularRigHierarchyElementWarning;
 	using FModularRigHierarchyViewModel = UE::ControlRigEditor::FModularRigHierarchyViewModel;
@@ -25,16 +27,40 @@ class FModularRigHierarchyTreeElement : public TSharedFromThis<FModularRigHierar
 	friend class SModularRigHierarchyTreeItem;
 
 public:
+	/** Creates a module row, which represents the module and its primary connector. */
+	[[nodiscard]] static TSharedRef<FModularRigHierarchyTreeElement> MakeModule(
+		const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+		const FName& InModuleName);
+
+	/** Creates a secondary connector row for the given module/connector path. */
+	[[nodiscard]] static TSharedRef<FModularRigHierarchyTreeElement> MakeConnector(
+		const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+		const FRigHierarchyModulePath& InConnectorPath);
+
+	/**
+	 * Creates a row for a single entry within an array connector's target list. The entry borrows its
+	 * parent connector's module and connector so its identity still resolves to the array connector.
+	 */
+	[[nodiscard]] static TSharedRef<FModularRigHierarchyTreeElement> MakeArrayEntry(
+		const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+		const TSharedRef<FModularRigHierarchyTreeElement>& InParentConnectorElement,
+		const int32 InArrayIndex);
+
 	FModularRigHierarchyTreeElement(
-		const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel, 
-		const FString& InKey, 
+		const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+		FModularRigHierarchyTreeElementKey InKey,
 		const bool bInIsPrimary);
+
+	FModularRigHierarchyTreeElement(
+		const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+		const TSharedRef<FModularRigHierarchyTreeElement>& InParentConnectorElement,
+		const int32 InArrayIndex);
 
 	/** Returns true if this element is a primary */
 	bool IsPrimary() const { return bIsPrimary; }
 
-	/** Returns the a key that identifies this model */
-	const FString& GetKey() const { return Key; }
+	/** Returns the key that identifies this row within the tree. */
+	const FModularRigHierarchyTreeElementKey& GetKey() const { return Key; }
 	
 	/** Returns the name of the connector this element handles */
 	const FString& GetConnectorName() const { return ConnectorName; }
@@ -44,6 +70,18 @@ public:
 
 	/** Returns the short name of the module this element handles */
 	const FName& GetShortModuleName() const { return ShortName; }
+
+	/** Returns the display-row index this element occupies within its array connector, or INDEX_NONE if this element is not an array-connector entry */
+	int32 GetArrayIndex() const { return ArrayIndex; }
+
+	/** Returns true if this element is a single entry within an array connector's target list */
+	bool IsArrayElement() const { return ArrayIndex != INDEX_NONE; }
+
+	/** Returns true if this element is an array connector's header row */
+	bool IsArrayConnectorHeader() const
+	{
+		return !Children.IsEmpty() && Children[0].IsValid() && Children[0]->IsArrayElement();
+	}
 
 	/** Returns the text color to use for this element */
 	const FSlateColor& GetTextColor() const { return TextColor; }
@@ -75,6 +113,9 @@ public:
 	/** Returns the current warning, or nullptr if no warning exists */
 	const TSharedPtr<FModularRigHierarchyElementWarning>& GetWarning() const { return Warning; }
 
+	/** Returns the view model this element belongs to */
+	TSharedPtr<FModularRigHierarchyViewModel> GetViewModel() const;
+
 	/** Creates a widget for this element */
 	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigHierarchyTreeView> InTreeView, bool bPinned);
 
@@ -93,8 +134,11 @@ private:
 	TWeakPtr<FModularRigHierarchyViewModel> WeakModularRigHierarchyViewModel;
 
 	/** Element Data to display */
-	FString Key;
+	FModularRigHierarchyTreeElementKey Key;
 	bool bIsPrimary;
+
+	/** The display-row index this element occupies within its array connector, or INDEX_NONE if this element is not an array-connector entry */
+	int32 ArrayIndex = INDEX_NONE;
 
 	FName ModuleName;
 	FString ConnectorName;

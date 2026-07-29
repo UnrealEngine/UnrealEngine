@@ -17,14 +17,16 @@ TArray<TStrongObjectPtr<UTexture2D>> FModularRigHierarchyTreeElement::Icons;
 
 FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
 	const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel, 
-	const FString& InKey, 
+	FModularRigHierarchyTreeElementKey InKey,
 	const bool bInIsPrimary)
 	: WeakModularRigHierarchyViewModel(InModularRigHierarchyViewModel)
-	, Key(InKey)
+	, Key(MoveTemp(InKey))
 	, bIsPrimary(bInIsPrimary)
 {
+	const FString KeyString = Key.GetModulePath().GetPath();
+
 	FString ModuleNameString;
-	FString ConnectorNameString = Key;
+	FString ConnectorNameString = KeyString;
 	FRigHierarchyModulePath(ConnectorNameString).Split(&ModuleNameString, &ConnectorNameString);
 
 	const TSharedPtr<IControlRigBaseEditor> Editor = InModularRigHierarchyViewModel->GetControlRigEditor();
@@ -37,7 +39,7 @@ FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
 
 	if (bIsPrimary)
 	{
-		ModuleName = *Key;
+		ModuleName = *KeyString;
 
 		if (const FRigModuleInstance* Module = ModularRig->FindModule(ModuleName))
 		{
@@ -66,6 +68,60 @@ FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
 	{
 		RefreshDisplaySettings(ModularRig);
 	}
+}
+
+FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
+	const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+	const TSharedRef<FModularRigHierarchyTreeElement>& InParentConnectorElement,
+	const int32 InArrayIndex)
+	: WeakModularRigHierarchyViewModel(InModularRigHierarchyViewModel)
+	, Key(InParentConnectorElement->GetKey().GetModulePath(), InArrayIndex)
+	, bIsPrimary(false)
+	, ArrayIndex(InArrayIndex)
+{
+	ModuleName = InParentConnectorElement->ModuleName;
+	ConnectorName = InParentConnectorElement->ConnectorName;
+
+	ShortName = *FString::Printf(TEXT("[%d]"), InArrayIndex);
+
+	const UModularRig* ModularRig = InModularRigHierarchyViewModel->GetModularRig();
+	if (ModularRig)
+	{
+		RefreshDisplaySettings(ModularRig);
+	}
+}
+
+TSharedRef<FModularRigHierarchyTreeElement> FModularRigHierarchyTreeElement::MakeModule(
+	const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+	const FName& InModuleName)
+{
+	constexpr bool bIsPrimary = true;
+	return MakeShared<FModularRigHierarchyTreeElement>(
+		InModularRigHierarchyViewModel,
+		FModularRigHierarchyTreeElementKey(InModuleName),
+		bIsPrimary);
+}
+
+TSharedRef<FModularRigHierarchyTreeElement> FModularRigHierarchyTreeElement::MakeConnector(
+	const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+	const FRigHierarchyModulePath& InConnectorPath)
+{
+	constexpr bool bIsPrimary = false;
+	return MakeShared<FModularRigHierarchyTreeElement>(
+		InModularRigHierarchyViewModel,
+		FModularRigHierarchyTreeElementKey(InConnectorPath),
+		bIsPrimary);
+}
+
+TSharedRef<FModularRigHierarchyTreeElement> FModularRigHierarchyTreeElement::MakeArrayEntry(
+	const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel,
+	const TSharedRef<FModularRigHierarchyTreeElement>& InParentConnectorElement,
+	const int32 InArrayIndex)
+{
+	return MakeShared<FModularRigHierarchyTreeElement>(
+		InModularRigHierarchyViewModel,
+		InParentConnectorElement,
+		InArrayIndex);
 }
 
 void FModularRigHierarchyTreeElement::RefreshDisplaySettings(const UModularRig* InModularRig)
@@ -123,6 +179,11 @@ void FModularRigHierarchyTreeElement::SetModuleName(const FText& InNameText)
 		// No need to adopt the new name. Since a hierarchy change will occur, the tree will refresh.
 		Controller->RenameModule(ModuleName, *InNameText.ToString());
 	}
+}
+
+TSharedPtr<UE::ControlRigEditor::FModularRigHierarchyViewModel> FModularRigHierarchyTreeElement::GetViewModel() const
+{
+	return WeakModularRigHierarchyViewModel.IsValid() ? WeakModularRigHierarchyViewModel.Pin() : nullptr;
 }
 
 TPair<const FSlateBrush*, FSlateColor> FModularRigHierarchyTreeElement::GetBrushAndColor(const UModularRig* InModularRig)
