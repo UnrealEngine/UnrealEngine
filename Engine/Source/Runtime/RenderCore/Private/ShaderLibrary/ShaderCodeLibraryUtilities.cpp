@@ -190,6 +190,30 @@ namespace UE::ShaderLibrary::Private
 		return IFileManager::Get().FindFiles(Result, Filename, Files, Directories);
 	}
 
+	bool ShaderDeleteFile(const TCHAR* Filename, bool bRequireExists, bool bEvenReadOnly, bool bQuiet)
+	{
+#if WITH_EDITOR
+		if (CookArtifactReader)
+		{
+			return CookArtifactReader->Delete(Filename);
+		}
+#endif
+
+		return IFileManager::Get().Delete(Filename, bRequireExists, bEvenReadOnly, bQuiet);
+	}
+
+	bool ShaderDeleteDirectory(const TCHAR* Directory, bool bRequireExists, bool bTree)
+	{
+#if WITH_EDITOR
+		if (CookArtifactReader)
+		{
+			return CookArtifactReader->DeleteDirectory(Directory, bRequireExists, bTree);
+		}
+#endif
+
+		return IFileManager::Get().DeleteDirectory(Directory, bRequireExists, bTree);
+	}
+
 	bool IsRunningWithPakFile()
 	{
 		static const bool bRunningWithPakFile =

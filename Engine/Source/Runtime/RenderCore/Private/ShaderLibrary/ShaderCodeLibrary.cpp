@@ -1493,8 +1493,8 @@ public:
 		{
 			FString ShaderIntermediateLocation = IntermediatePathBase / Format.ToString();
 			FString ShaderPlatformIntermediateLocation = IntermediatePathBase / GetFormatAndPlatformName(Format);
-			IFileManager::Get().DeleteDirectory(*ShaderIntermediateLocation, false, true);
-			IFileManager::Get().DeleteDirectory(*ShaderPlatformIntermediateLocation, false, true);
+			ShaderDeleteDirectory(*ShaderIntermediateLocation, false, true);
+			ShaderDeleteDirectory(*ShaderPlatformIntermediateLocation, false, true);
 		}
 	}
 
@@ -1887,7 +1887,7 @@ public:
 	void DeleteShaderCodeChunks(const FString& SandboxDestinationPath, const FString& SandboxMetadataPath)
 	{
 		TArray<FString> ExistingFiles;
-		IFileManager::Get().FindFiles(ExistingFiles, *SandboxDestinationPath);
+		ShaderFindFiles(ExistingFiles, *SandboxDestinationPath, nullptr);
 		for (FString& FileName : ExistingFiles)
 		{
 			FileName = FPaths::Combine(SandboxDestinationPath, FileName);
@@ -1896,7 +1896,7 @@ public:
 		{
 			FString MetadataShaderPath = SandboxMetadataPath / TEXT("../ShaderLibrarySource");
 			TArray<FString> ExistingFilesMetadata;
-			IFileManager::Get().FindFiles(ExistingFilesMetadata, *MetadataShaderPath);
+			ShaderFindFiles(ExistingFilesMetadata, *MetadataShaderPath, nullptr);
 			for (FString& FileName : ExistingFilesMetadata)
 			{
 				FileName = FPaths::Combine(MetadataShaderPath, FileName);
@@ -1918,8 +1918,7 @@ public:
 			FRegexMatcher ChunkFileMatcher(ShaderFileForChunkPattern, LeafName);
 			if (ChunkFileMatcher.FindNext())
 			{
-				IFileManager::Get().Delete(*ExistingFileName,
-					true /* RequireExists */, false /* EvenReadOnly */, true /* Quiet */);
+				ShaderDeleteFile(*ExistingFileName, true /* RequireExists */, false /* EvenReadOnly */, true /* Quiet */);
 			}
 		}
 	}

@@ -58,6 +58,48 @@ IFileHandle* FLayeredCookArtifactReader::OpenRead(const TCHAR* Filename)
 	return nullptr;
 }
 
+bool FLayeredCookArtifactReader::Delete(const TCHAR* Filename)
+{
+	bool Success = false;
+
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
+	{
+		Success |= Layer->Delete(Filename);
+	}
+
+	return Success;
+}
+
+bool FLayeredCookArtifactReader::DirectoryExists(const TCHAR* Directory)
+{
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
+	{
+		if (Layer->DirectoryExists(Directory))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FLayeredCookArtifactReader::DeleteDirectory(const TCHAR* Directory, bool bRequireExists, bool bTree)
+{
+	if (!DirectoryExists(Directory))
+	{
+		return !bRequireExists;
+	}
+
+	bool Success = true;
+
+	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
+	{
+		Success &= Layer->DeleteDirectory(Directory, false /* bRequireExists */, bTree);
+	}
+
+	return Success;
+}
+
 TOptional<FIoHash> FLayeredCookArtifactReader::GetStorageServerHash(const TCHAR* Filename)
 {
 	for (const TSharedRef<UE::Cook::ICookArtifactReader>& Layer : Layers)
@@ -71,32 +113,6 @@ TOptional<FIoHash> FLayeredCookArtifactReader::GetStorageServerHash(const TCHAR*
 
 	return {};
 }
-
-struct FDirectoryEntry
-{
-	FString Name;
-	bool bIsDirectory;
-};
-
-class FMergingVisitor : public IPlatformFile::FDirectoryVisitor
-{
-public:
-	FRWLock FoundEntriesLock;
-	TMap<FString, bool>& FoundEntries;
-	FMergingVisitor(TMap<FString, bool>& InFoundEntries)
-		: IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe)
-		, FoundEntries(InFoundEntries)
-	{
-	}
-
-	virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
-	{
-		FString FileName(FilenameOrDirectory);
-		FRWScopeLock ScopeLock(FoundEntriesLock, SLT_Write);
-		FoundEntries.FindOrAdd(MoveTemp(FileName), bIsDirectory);
-		return true;
-	}
-};
 
 bool FLayeredCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
