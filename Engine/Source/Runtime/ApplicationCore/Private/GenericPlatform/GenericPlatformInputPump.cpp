@@ -232,7 +232,11 @@ double FGenericPlatformInputPump::ComputeDeviceDelta(IInputDevice* Device, uint6
 
 	const uint64 PreviousCycles = *StoredPtr;
 	*StoredPtr = NowCycles;
-	return FPlatformTime::ToSeconds64(NowCycles - PreviousCycles);
+
+	// Handle large quantums (same as FSlateApplication::TickTime)
+	constexpr double MaxQuantumBeforeClamp = 1.0 / 8.0;		// 8 FPS, 0.125 seconds
+	
+	return FMath::Min(FPlatformTime::ToSeconds64(NowCycles - PreviousCycles), MaxQuantumBeforeClamp);
 }
 
 void FGenericPlatformInputPump::EnqueueToAllConsumers(const FGenericPlatformInputEvent& InEvent)
