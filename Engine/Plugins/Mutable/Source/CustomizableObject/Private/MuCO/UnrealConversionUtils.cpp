@@ -2197,9 +2197,16 @@ namespace UnrealConversionUtils
 				{
 					UE_LOGF(LogMutable, Error, "Unable to read LOD %d Data from the CPU. Enable bAllowCPUAccess on the Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
 				}
+				else if (Context->OriginalLOD->StreamingBulkData.CanLoadFromDisk())
+				{
+					UE_LOGF(LogMutable, Error, "Unable to load LOD %d Data from Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
+				}
 				else
 				{
-					UE_LOGF(LogMutable, Error, "Unable to read LOD %d Data from Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
+					UE_LOGF(LogMutable, Error,
+						"Unable to load LOD %d for Skeletal Mesh %ls. Ensure SKM LOD settings are compatible with the LOD settings of the Customizable Object.",
+						LODIndex,
+						*SkeletalMesh->GetName());
 				}
 
 				return;
@@ -2277,10 +2284,19 @@ namespace UnrealConversionUtils
 							{
 								UE_LOGF(LogMutable, Error, "Unable to read LOD %d Data from the CPU. Enable bAllowCPUAccess on the Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
 							}
-							else
+							else if (Context->OriginalLOD->StreamingBulkData.CanLoadFromDisk())
 							{
 								UE_LOGF(LogMutable, Error, "Unable to read LOD %d Data from Skeletal Mesh %ls.", LODIndex, *SkeletalMesh->GetName());
 							}
+							else
+							{
+								UE_LOGF(LogMutable, Error,
+									"Unable to load LOD %d for Skeletal Mesh %ls. Ensure SKM LOD settings are compatible with the LOD settings of the Customizable Object.",
+									LODIndex,
+									*SkeletalMesh->GetName());
+							}
+							
+							return;
 						}
 					}
 
