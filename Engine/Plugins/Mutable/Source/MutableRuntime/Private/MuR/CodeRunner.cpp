@@ -7683,7 +7683,7 @@ namespace UE::Mutable::Private
 					{
 						[&]()
 						{
-							if (!SkeletalMesh)
+							if (!SkeletalMesh || SkeletalMesh->LODs.IsEmpty())
 							{
 								StoreSkeletalMesh(Item, nullptr); 
 								return;
