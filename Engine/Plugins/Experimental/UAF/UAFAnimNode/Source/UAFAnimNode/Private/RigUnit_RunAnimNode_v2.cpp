@@ -5,9 +5,11 @@
 #include "Engine/SkeletalMesh.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFAbstractSkeletonBindingComponent.h"
 #include "Module/UAFNotifyDispatcherComponent.h"
-#include "UAF/UAFSkeletonUserData.h"
+#include "Component/AnimNextComponent.h"
 #include "UAFLogging.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
@@ -138,28 +140,57 @@ FRigUnit_RunAnimNode_v2_Execute()
 
 		UAF_TRACE_ANIMOPS(AnimOpList, ModuleInstance, ModuleInstance.GetObject());
 
-		const USkeleton* EvaluatedSkeleton = nullptr;
+		const UAbstractSkeletonLabelBinding* EvaluatedLabelBinding = nullptr;
 
 		// Use AnimOps to compute our pose
 		{
 			// Note that the skeletal mesh and skeleton can be null
 			USkeletalMesh* SkeletalMesh = OutputComponent.GetSkeletalMesh();
 			USkeleton* Skeleton = SkeletalMesh != nullptr ? SkeletalMesh->GetSkeleton() : nullptr;
-			EvaluatedSkeleton = Skeleton;
 
 			if (Skeleton != nullptr)
 			{
-				TNonNullPtr<UUAFSkeletonUserData> UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				UAbstractSkeletonSetBinding* SetBinding = UserData->GetSetBinding();
-				UAbstractSkeletonLabelBinding* LabelBinding = UserData->GetLabelBinding();
+				FUAFAbstractSkeletonBindingComponent& BindingComponent = ModuleInstance.GetOrAddComponent<FUAFAbstractSkeletonBindingComponent>();
 
-				FUAFEvaluateValuesArgs EvaluateArgs(ModuleContextData.GetObject(), SetBinding, AttributeSet, SkeletalMesh, DesiredLOD, LabelBinding, AnimOpList, RefPose);
+				UAbstractSkeletonSetBinding* SetBinding = nullptr;
+				UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
+
+				if (const UUAFComponent* UAFComponent = Cast<UUAFComponent>(ModuleContextData.GetObject()))
+				{
+					SetBinding = UAFComponent->GetSetBinding();
+					LabelBinding = UAFComponent->GetLabelBinding();
+				}
+				else
+				{
+					SetBinding = BindingComponent.GetSetBinding();
+					LabelBinding = BindingComponent.GetLabelBinding();
+				}
+
+				if (SetBinding == nullptr || LabelBinding == nullptr)
+				{
+					UAbstractSkeletonSetBinding* DefaultSetBinding = nullptr;
+					UAbstractSkeletonLabelBinding* DefaultLabelBinding = nullptr;
+					UE::UAF::AbstractSkeleton::FUtils::GetOrCreateDefaultBindings(Skeleton, DefaultSetBinding, DefaultLabelBinding);
+
+					SetBinding = SetBinding != nullptr ? SetBinding : DefaultSetBinding;
+					LabelBinding = LabelBinding != nullptr ? LabelBinding : DefaultLabelBinding;
+				}
+
+				BindingComponent.SetSetBinding(SetBinding);
+				BindingComponent.SetLabelBinding(LabelBinding);
+
+				EvaluatedLabelBinding = LabelBinding;
+
+				if (SetBinding != nullptr && LabelBinding != nullptr)
+				{
+					FUAFEvaluateValuesArgs EvaluateArgs(ModuleContextData.GetObject(), SetBinding, AttributeSet, SkeletalMesh, DesiredLOD, LabelBinding, AnimOpList, RefPose);
 
 #if UE_ENABLE_DEBUG_DRAWING
-				EvaluateArgs.SetDebugDrawInterface(ModuleInstance.GetDebugDrawInterface());
+					EvaluateArgs.SetDebugDrawInterface(ModuleInstance.GetDebugDrawInterface());
 #endif
 
-				EvaluateValues(EvaluateArgs, GraphPose);
+					EvaluateValues(EvaluateArgs, GraphPose);
+				}
 			}
 			else
 			{
@@ -185,9 +216,8 @@ FRigUnit_RunAnimNode_v2_Execute()
 				Dispatcher.OnTraitEvent(*NotifyDispatchEvent);
 			}
 
-			// Expose the live pose for bone-label bindings. Guards clear it on return.
-			TGuardValue<FAnimNextGraphLODPose*> PoseGuard(Dispatcher.CurrentEvaluatedPose, &GraphPose);
-			TGuardValue<const USkeleton*> SkeletonGuard(Dispatcher.CurrentPoseSkeleton, EvaluatedSkeleton);
+			// Expose the live pose and the binding it was evaluated with for bone-label bindings. Guard clears both on return.
+			TGuardValue<FUAFNotifyEvaluationContext> EvaluationContextGuard(Dispatcher.CurrentEvaluationContext, { &GraphPose, EvaluatedLabelBinding });
 
 			// Always have the Dispatcher handle notifies. This is how we achieve notify span end events.
 			const float DeltaTime = ExecuteContext.GetDeltaTime<float>();

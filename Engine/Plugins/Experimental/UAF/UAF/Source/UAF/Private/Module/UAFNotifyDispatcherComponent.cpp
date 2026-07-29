@@ -12,6 +12,7 @@
 #include "AnimNextRigVMFunctionData.h"
 #include "Module/AnimNextModuleContextData.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFAbstractSkeletonBindingComponent.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Notify/UAFNotifyPayload.h"
@@ -84,7 +85,7 @@ namespace UE::UAF::Notify
 	// Build notify agnostic payload for handlers to use
 	static FUAFNotifyPayload BuildPayload(const FAnimNotifyEvent& InEvent, const FAnimNotifyEventReference& InEventRef,
 		UObject* InNotifyInstance, float InWeight, float InDuration, float InDeltaTime,
-		const FAnimNextGraphLODPose* InPose, const USkeleton* InSkeleton)
+		const FUAFNotifyEvaluationContext& InEvaluationContext)
 	{
 		ensureMsgf(InEventRef.GetNotifyInstanceID() != INDEX_NONE, TEXT("Notify dispatched without an instance id."));
 
@@ -97,8 +98,8 @@ namespace UE::UAF::Notify
 		Payload.SetAnimation(Cast<UAnimSequenceBase>(InNotifyInstance->GetOuter()));
 		Payload.SetNotifyInstance(InNotifyInstance);
 		Payload.SetEventReference(InEventRef);
-		Payload.SetEvaluatedPose(const_cast<FAnimNextGraphLODPose*>(InPose));
-		Payload.SetPoseSkeleton(InSkeleton);
+		Payload.SetEvaluatedPose(InEvaluationContext.Pose);
+		Payload.SetLabelBinding(InEvaluationContext.LabelBinding);
 		return Payload;
 	}
 
@@ -399,7 +400,7 @@ void FUAFNotifyDispatcherComponent::HandlePoints(FAnimNextModuleInstance& InModu
 			Entry.Ref.SetNotifyInstanceID(++NextNotifyInstanceId);
 
 			// Inline handlers get the live evaluated pose for bone-label reads.
-			FUAFNotifyPayload Payload = BuildPayload(*NotifyEvent, Entry.Ref, UAFNotify, Entry.Weight, NotifyEvent->GetDuration(), InDeltaTime, CurrentEvaluatedPose, CurrentPoseSkeleton);
+			FUAFNotifyPayload Payload = BuildPayload(*NotifyEvent, Entry.Ref, UAFNotify, Entry.Weight, NotifyEvent->GetDuration(), InDeltaTime, CurrentEvaluationContext);
 			DispatchHandler(InModuleInstance, UAFNotify->Handler, FRigUnit_HandleNotify::EventName, Payload);
 		}
 	}
@@ -430,7 +431,7 @@ void FUAFNotifyDispatcherComponent::HandleSpans(FAnimNextModuleInstance& InModul
 		UUAFAnimNotifyState* UAFNotifyState = Cast<UUAFAnimNotifyState>(InEvent.NotifyStateClass);
 		if (UAFNotifyState && UAFNotifyState->Handler)
 		{
-			FUAFNotifyPayload Payload = BuildPayload(InEvent, InEventRef, UAFNotifyState, InWeight, InEvent.GetDuration(), InDeltaTime, CurrentEvaluatedPose, CurrentPoseSkeleton);
+			FUAFNotifyPayload Payload = BuildPayload(InEvent, InEventRef, UAFNotifyState, InWeight, InEvent.GetDuration(), InDeltaTime, CurrentEvaluationContext);
 			DispatchHandler(InModuleInstance, UAFNotifyState->Handler, InEventName, Payload);
 		}
 	};
@@ -594,15 +595,14 @@ void FUAFNotifyDispatcherComponent::HandleSpanEnds(FAnimNextModuleInstance& InMo
 	using namespace UE::UAF::Notify;
 
 	// Get output pose for end of frame dispatch - there is no live evaluated pose at end of frame.
-	const FAnimNextGraphLODPose* RetainedPose = nullptr;
-	const USkeleton* RetainedSkeleton = nullptr;
+	FUAFNotifyEvaluationContext RetainedContext;
 	if (FUAFSystemOutputComponent* OutputComponent = InModuleInstance.TryGetComponent<FUAFSystemOutputComponent>())
 	{
-		RetainedPose = &OutputComponent->GetCurrentPose();
-		if (USkeletalMesh* Mesh = OutputComponent->GetSkeletalMesh())
-		{
-			RetainedSkeleton = Mesh->GetSkeleton();
-		}
+		RetainedContext.Pose = const_cast<FAnimNextGraphLODPose*>(&OutputComponent->GetCurrentPose());
+	}
+	if (const FUAFAbstractSkeletonBindingComponent* BindingComponent = InModuleInstance.TryGetComponent<FUAFAbstractSkeletonBindingComponent>())
+	{
+		RetainedContext.LabelBinding = BindingComponent->GetLabelBinding();
 	}
 
 	for (const FUAFNotifyDispatchEntry& PrevEntry : PreviousAnimNotifySpans)
@@ -633,7 +633,7 @@ void FUAFNotifyDispatcherComponent::HandleSpanEnds(FAnimNextModuleInstance& InMo
 				continue;
 			}
 
-			FUAFNotifyPayload Payload = BuildPayload(*PrevEvent, PrevEntry.Ref, UAFNotifyState, PrevEntry.Weight, PrevEvent->GetDuration(), InDeltaTime, RetainedPose, RetainedSkeleton);
+			FUAFNotifyPayload Payload = BuildPayload(*PrevEvent, PrevEntry.Ref, UAFNotifyState, PrevEntry.Weight, PrevEvent->GetDuration(), InDeltaTime, RetainedContext);
 			DispatchHandler(InModuleInstance, UAFNotifyState->Handler, FRigUnit_HandleNotifyEnd::EventName, Payload);
 
 			// The span is over: retire any spawn request it left unclaimed. 

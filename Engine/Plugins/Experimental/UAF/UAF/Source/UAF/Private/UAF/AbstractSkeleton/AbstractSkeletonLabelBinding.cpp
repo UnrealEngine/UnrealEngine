@@ -309,6 +309,12 @@ int32 UAbstractSkeletonLabelBinding::FindBindingIndex(const FUAFLabelReference I
 	});
 }
 
+FName UAbstractSkeletonLabelBinding::ResolveAttributeName(const FUAFLabelReference InLabel) const
+{
+	const TOptional<FAbstractSkeleton_LabelBinding> Binding = FindBinding(InLabel);
+	return Binding.IsSet() ? Binding->AttributeName : NAME_None;
+}
+
 #if WITH_EDITOR
 
 void UAbstractSkeletonLabelBinding::OnSkeletonChanged() const

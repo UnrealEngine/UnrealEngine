@@ -39,6 +39,7 @@
 #include "Graph/RigVMDispatch_GetUAFLabelValue.h"
 #include "ISystemOutputAdapter.h"
 #include "Module/ModuleTaskContext.h"
+#include "Module/UAFAbstractSkeletonBindingComponent.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "AnimNextTest.h"
@@ -78,8 +79,8 @@
 #include "Script/UAFAssetContextData.h"
 #include "Script/UAFRigVMComponent.h"
 #include "Subsystems/EditorActorSubsystem.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelCollection.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAFAssetInstance.h"
@@ -1657,15 +1658,6 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
 				ASSERT_THAT(IsNotNull(LabelBinding));
 
-				// Wire the skeleton's UAF user data to the test label binding (resolution reads GetLabelBinding()).
-				// LabelBinding is a private UPROPERTY, so set it via reflection.
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				ASSERT_THAT(IsNotNull(UserData));
-				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
-					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
-				ASSERT_THAT(IsNotNull(LabelBindingProp));
-				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
-				ASSERT_THAT(IsTrue(UserData->GetLabelBinding() == LabelBinding));
 
 				auto MakeBinding = [LabelCollection](FName InLabelName) -> FUAFBoneTransformLabelBinding
 				{
@@ -1742,11 +1734,15 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
-				SystemRef.QueueTask([&Adapter](const UE::UAF::FModuleTaskContext& InCtx)
+				SystemRef.QueueTask([&Adapter, LabelBinding](const UE::UAF::FModuleTaskContext& InCtx)
 				{
 					InCtx.AccessComponent<FUAFSystemOutputComponent>([&Adapter](FUAFSystemOutputComponent& InOutputComp)
 					{
 						InOutputComp.BindSystemOutputAdapter(Adapter);
+					});
+					InCtx.AccessComponent<FUAFAbstractSkeletonBindingComponent>([LabelBinding](FUAFAbstractSkeletonBindingComponent& InBindingComp)
+					{
+						InBindingComp.SetLabelBinding(LabelBinding);
 					});
 				});
 
@@ -1800,13 +1796,6 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
 				ASSERT_THAT(IsNotNull(LabelBinding));
 
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				ASSERT_THAT(IsNotNull(UserData));
-				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
-					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
-				ASSERT_THAT(IsNotNull(LabelBindingProp));
-				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
-				ASSERT_THAT(IsTrue(UserData->GetLabelBinding() == LabelBinding));
 
 				auto MakeBinding = [LabelCollection](FName InLabelName) -> FUAFBoneTransformLabelBinding
 				{
@@ -1883,11 +1872,15 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
-				SystemRef.QueueTask([&Adapter](const UE::UAF::FModuleTaskContext& InCtx)
+				SystemRef.QueueTask([&Adapter, LabelBinding](const UE::UAF::FModuleTaskContext& InCtx)
 				{
 					InCtx.AccessComponent<FUAFSystemOutputComponent>([&Adapter](FUAFSystemOutputComponent& InOutputComp)
 					{
 						InOutputComp.BindSystemOutputAdapter(Adapter);
+					});
+					InCtx.AccessComponent<FUAFAbstractSkeletonBindingComponent>([LabelBinding](FUAFAbstractSkeletonBindingComponent& InBindingComp)
+					{
+						InBindingComp.SetLabelBinding(LabelBinding);
 					});
 				});
 
@@ -1933,13 +1926,6 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
 				ASSERT_THAT(IsNotNull(LabelBinding));
 
-				// Wire the skeleton's UAF user data to the test label binding (resolution reads GetLabelBinding()).
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				ASSERT_THAT(IsNotNull(UserData));
-				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
-					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
-				ASSERT_THAT(IsNotNull(LabelBindingProp));
-				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
 
 				auto MakeBinding = [LabelCollection](FName InLabelName) -> FUAFBoneTransformLabelBinding
 				{
@@ -2017,11 +2003,15 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
-				SystemRef.QueueTask([&Adapter](const UE::UAF::FModuleTaskContext& InCtx)
+				SystemRef.QueueTask([&Adapter, LabelBinding](const UE::UAF::FModuleTaskContext& InCtx)
 				{
 					InCtx.AccessComponent<FUAFSystemOutputComponent>([&Adapter](FUAFSystemOutputComponent& InOutputComp)
 					{
 						InOutputComp.BindSystemOutputAdapter(Adapter);
+					});
+					InCtx.AccessComponent<FUAFAbstractSkeletonBindingComponent>([LabelBinding](FUAFAbstractSkeletonBindingComponent& InBindingComp)
+					{
+						InBindingComp.SetLabelBinding(LabelBinding);
 					});
 				});
 
@@ -2036,14 +2026,18 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				FTransform Transform2 = FTransform::Identity;
 				bool bResolved1 = false;
 				bool bResolved2 = false;
+				const UAbstractSkeletonLabelBinding* OutputLabelBinding = nullptr;
+				SystemRef.ReadComponent<FUAFAbstractSkeletonBindingComponent>(
+					[&OutputLabelBinding](TConstStructView<FUAFAbstractSkeletonBindingComponent> InView)
+					{
+						OutputLabelBinding = InView.Get().GetLabelBinding();
+					});
 				SystemRef.ReadComponent<FUAFSystemOutputComponent>(
 					[&](TConstStructView<FUAFSystemOutputComponent> InView)
 					{
 						const FUAFSystemOutputComponent& Output = InView.Get();
-						const USkeletalMesh* OutputMesh = Output.GetSkeletalMesh();
-						const USkeleton* OutputSkeleton = OutputMesh != nullptr ? OutputMesh->GetSkeleton() : nullptr;
-						bResolved1 = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(Binding1, OutputSkeleton, &Output.GetCurrentPose(), Transform1);
-						bResolved2 = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(Binding2, OutputSkeleton, &Output.GetCurrentPose(), Transform2);
+						bResolved1 = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(Binding1, OutputLabelBinding, &Output.GetCurrentPose(), Transform1);
+						bResolved2 = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(Binding2, OutputLabelBinding, &Output.GetCurrentPose(), Transform2);
 					});
 
 				ASSERT_THAT(IsTrue(bResolved1));
@@ -2077,12 +2071,6 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAbstractSkeletonLabelBinding* LabelBinding = LoadObject<UAbstractSkeletonLabelBinding>(
 					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
 				ASSERT_THAT(IsNotNull(LabelBinding));
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				ASSERT_THAT(IsNotNull(UserData));
-				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
-					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
-				ASSERT_THAT(IsNotNull(LabelBindingProp));
-				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
 
 				// BoneLabel2 guid + binding for the expected-value cross-check.
 				FGuid Label2Guid;
@@ -2172,9 +2160,10 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
-				SystemRef.QueueTask([&Adapter](const UE::UAF::FModuleTaskContext& InCtx)
+				SystemRef.QueueTask([&Adapter, LabelBinding](const UE::UAF::FModuleTaskContext& InCtx)
 				{
 					InCtx.AccessComponent<FUAFSystemOutputComponent>([&Adapter](FUAFSystemOutputComponent& O) { O.BindSystemOutputAdapter(Adapter); });
+					InCtx.AccessComponent<FUAFAbstractSkeletonBindingComponent>([LabelBinding](FUAFAbstractSkeletonBindingComponent& B) { B.SetLabelBinding(LabelBinding); });
 				});
 
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
@@ -2186,12 +2175,15 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				// Expected: direct resolve off the retained pose.
 				FTransform Expected = FTransform::Identity;
 				bool bExpectedResolved = false;
+				const UAbstractSkeletonLabelBinding* RetainedLabelBinding = nullptr;
+				SystemRef.ReadComponent<FUAFAbstractSkeletonBindingComponent>([&RetainedLabelBinding](TConstStructView<FUAFAbstractSkeletonBindingComponent> V)
+				{
+					RetainedLabelBinding = V.Get().GetLabelBinding();
+				});
 				SystemRef.ReadComponent<FUAFSystemOutputComponent>([&](TConstStructView<FUAFSystemOutputComponent> V)
 				{
 					const FUAFSystemOutputComponent& O = V.Get();
-					const USkeletalMesh* M = O.GetSkeletalMesh();
-					const USkeleton* S = M ? M->GetSkeleton() : nullptr;
-					bExpectedResolved = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(ExpectedBinding, S, &O.GetCurrentPose(), Expected);
+					bExpectedResolved = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(ExpectedBinding, RetainedLabelBinding, &O.GetCurrentPose(), Expected);
 				});
 				ASSERT_THAT(IsTrue(bExpectedResolved));
 
@@ -2231,12 +2223,6 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				UAbstractSkeletonLabelBinding* LabelBinding = LoadObject<UAbstractSkeletonLabelBinding>(
 					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
 				ASSERT_THAT(IsNotNull(LabelBinding));
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
-				ASSERT_THAT(IsNotNull(UserData));
-				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
-					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
-				ASSERT_THAT(IsNotNull(LabelBindingProp));
-				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
 
 				FUAFBoneTransformLabelBinding ExpectedBinding;
 				for (const FUAFLabel& Label : LabelCollection->GetLabels())
@@ -2359,9 +2345,10 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(IsTrue(SystemRef.IsValid()));
 				FStubOutputAdapter Adapter;
 				Adapter.SkeletalMesh = SkeletalMesh;
-				SystemRef.QueueTask([&Adapter](const UE::UAF::FModuleTaskContext& InCtx)
+				SystemRef.QueueTask([&Adapter, LabelBinding](const UE::UAF::FModuleTaskContext& InCtx)
 				{
 					InCtx.AccessComponent<FUAFSystemOutputComponent>([&Adapter](FUAFSystemOutputComponent& O) { O.BindSystemOutputAdapter(Adapter); });
+					InCtx.AccessComponent<FUAFAbstractSkeletonBindingComponent>([LabelBinding](FUAFAbstractSkeletonBindingComponent& B) { B.SetLabelBinding(LabelBinding); });
 				});
 
 				const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
@@ -4298,7 +4285,8 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 	// (Get "X" -> Set "ObservedAtTop") exec-chained BEFORE the run node, then drives NumFrames.
 	// The observer proves begin-execution writes are visible to logic running ahead of the animation.
 	static FDriveResult BuildAndDrive(UUAFSharedVariables* InSV, USkeletalMesh* InSkeletalMesh,
-		const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InAnimNodeDesc, bool bInWireObserver)
+		const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InAnimNodeDesc, bool bInWireObserver,
+		UAbstractSkeletonSetBinding* InSetBinding = nullptr, UAbstractSkeletonLabelBinding* InLabelBinding = nullptr)
 	{
 		using namespace UE::UAF::Tests;
 		using namespace UE::UAF::Tests::NotifyHandler;
@@ -4378,11 +4366,16 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 
 		FStubOutputAdapter Adapter;
 		Adapter.SkeletalMesh = InSkeletalMesh;
-		SystemRef.QueueTask([&Adapter](const UE::UAF::FModuleTaskContext& InCtx)
+		SystemRef.QueueTask([&Adapter, InSetBinding, InLabelBinding](const UE::UAF::FModuleTaskContext& InCtx)
 		{
 			InCtx.AccessComponent<FUAFSystemOutputComponent>([&Adapter](FUAFSystemOutputComponent& InOutputComp)
 			{
 				InOutputComp.BindSystemOutputAdapter(Adapter);
+			});
+			InCtx.AccessComponent<FUAFAbstractSkeletonBindingComponent>([InSetBinding, InLabelBinding](FUAFAbstractSkeletonBindingComponent& InBindingComp)
+			{
+				InBindingComp.SetSetBinding(InSetBinding);
+				InBindingComp.SetLabelBinding(InLabelBinding);
 			});
 		});
 
@@ -4726,12 +4719,6 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
 				ASSERT_THAT(IsNotNull(LabelBinding));
 
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(SkeletalMesh->GetSkeleton());
-				ASSERT_THAT(IsNotNull(UserData));
-				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
-					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
-				ASSERT_THAT(IsNotNull(LabelBindingProp));
-				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
 
 				FUAFBoneTransformLabelBinding BoneBinding;
 				for (const FUAFLabel& Label : LabelCollection->GetLabels())
@@ -4751,7 +4738,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeBoneName = ResolvedTestName(TEXT("TestBone"));
 				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeFloatName = ResolvedTestName(TEXT("TestCurve"));
 
-				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(MakeSequencePlayerDesc(Sequence)), /*bInWireObserver=*/ false);
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(MakeSequencePlayerDesc(Sequence)), /*bInWireObserver=*/ false, /*InSetBinding=*/ nullptr, LabelBinding);
 				ASSERT_THAT(IsTrue(Result.bBuilt));
 
 				// The static test sequence has no movement: presence proves the plumbing; the
@@ -4798,12 +4785,6 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
 				ASSERT_THAT(IsNotNull(LabelBinding));
 
-				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(SkeletalMesh->GetSkeleton());
-				ASSERT_THAT(IsNotNull(UserData));
-				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
-					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
-				ASSERT_THAT(IsNotNull(LabelBindingProp));
-				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
 
 				FUAFBoneTransformLabelBinding BoneBinding;
 				for (const FUAFLabel& Label : LabelCollection->GetLabels())
@@ -4821,7 +4802,7 @@ TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
 				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeTransformName = ResolvedTestName(TEXT("TestRM"));
 				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeBoneName = ResolvedTestName(TEXT("TestBone"));
 
-				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(MakeSequencePlayerDesc(Sequence)), /*bInWireObserver=*/ false);
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(MakeSequencePlayerDesc(Sequence)), /*bInWireObserver=*/ false, /*InSetBinding=*/ nullptr, LabelBinding);
 				ASSERT_THAT(IsTrue(Result.bBuilt));
 
 				// The remaining root motion over [now, now + 0.5] is 50 units regardless of 'now'.

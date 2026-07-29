@@ -11,7 +11,6 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "TraitCore/TraitEventList.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "Graph/UAFSystemOutputComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v1)
