@@ -134,12 +134,17 @@ void UUAFLayerStack_EditorData::GenerateAnimNodeData(const FRigVMCompileSettings
 	LayerCreationContext.LayerStack = LayerStack;
 	LayerCreationContext.Layer = BaseLayer;
 
-	if (!BaseLayer || !BaseLayer->CreateLayerContentAnimNodeDesc(LayerCreationContext, LayerStack->AnimNodeLayerConfig.BaseNodeDesc))
+	if (!BaseLayer)
 	{
-		InSettings.ReportError(TEXT("Could not create anim node data for base layer - cannot produce meaningful anim node data"));
+		InSettings.ReportError(TEXT("Layer stack has no base layer - cannot produce meaningful anim node data"));
 		return;
 	}
-	
+
+	if (!BaseLayer->CreateLayerContentAnimNodeDesc(LayerCreationContext, LayerStack->AnimNodeLayerConfig.BaseNodeDesc))
+	{
+		return;
+	}
+
 	for (TObjectPtr<UUAFLayer>& Layer : Layers)
 	{
 		if (!Layer || Layer->GetLayerState() == EUAFLayerState::Disabled)
@@ -610,11 +615,16 @@ void UUAFLayerStack_EditorData::BroadcastLayerStackChanged(EAnimNextEditorDataNo
 
 void UUAFLayerStack_EditorData::Initialize(bool bRecompileVM)
 {
-	Super::Initialize(bRecompileVM);
-	
-	if (BaseLayer == nullptr)
+	const bool bCreatedBaseLayer = BaseLayer == nullptr;
+	if (bCreatedBaseLayer)
 	{
 		BaseLayer = NewObject<UUAFBaseLayer>(this, NAME_None, RF_Transactional);
+	}
+
+	Super::Initialize(bRecompileVM);
+
+	if (bCreatedBaseLayer)
+	{
 		OnLayerAdded(BaseLayer.Get());
 	}
 }

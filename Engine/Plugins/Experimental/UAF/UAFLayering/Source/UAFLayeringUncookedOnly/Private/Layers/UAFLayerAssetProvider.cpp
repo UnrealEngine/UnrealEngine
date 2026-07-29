@@ -103,6 +103,12 @@ bool FUAFLayerAssetProvider::CreateLayerContentAnimNodeDesc(const UE::UAF::Layer
 		if (UE::UAF::FUAFAnimNodeDataFactory::IsAssetRegistered(LayerAsset->GetClass()))
 		{
 			LayerAssetAnimNodeDesc.SetBase(UE::UAF::FUAFAnimNodeDataFactory::CreateUAFAnimNodeDataFromObject(LayerAsset));
+			if (!LayerAssetAnimNodeDesc.IsValid())
+			{
+				LayerCreationContext.CompileSettings.ReportError(FString::Printf(
+					TEXT("Could not create anim node data from asset %s on layer %s."),
+					*GetNameSafe(LayerAsset), OuterLayer.IsValid() ? *OuterLayer->GetLayerName().ToString() : TEXT("[INVALID]")));
+			}
 		}
 		else
 		{
