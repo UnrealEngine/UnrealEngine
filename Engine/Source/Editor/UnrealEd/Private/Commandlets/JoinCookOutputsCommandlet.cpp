@@ -218,7 +218,7 @@ bool UJoinCookOutputsCommandlet::LoadRuntimeAssetRegistryFromStore(FCookedPackag
 	}
 
 	FCbObject FilesObj = FilesStatus.ConsumeValueOrDie();
-	FIoChunkId RuntimeArChunkId;
+	FIoChunkId RuntimeArChunkId = FIoChunkId::InvalidChunkId;
 	for (FCbField& FileEntry : FilesObj["files"])
 	{
 		FCbObject FileObj = FileEntry.AsObject();
