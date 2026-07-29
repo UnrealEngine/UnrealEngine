@@ -2922,13 +2922,13 @@ namespace UE::Geometry::MedialAxis
 				for (int32 Idx = StartNewClusters; Idx < Skeleton.Spheres.Num(); ++Idx)
 				{
 					const int32 M = bSymmetric ? Map[Idx] : INDEX_NONE;
-					if (M == Idx)
+					if (Symmetry && M == Idx) // Note: extra Symmetry null check to satisfy static analyzer
 					{
 						// On the fixed set: project, then hold it there
 						ShrinkMedial.Project(MeshBVH, Skeleton.Spheres[Idx], -1.0, MeshFWTree, &VIDtoWeldVIDFn);
 						Skeleton.Spheres[Idx].Center = Symmetry->ProjectToFixedSet(FVector3d(Skeleton.Spheres[Idx].Center));
 					}
-					else if (M != INDEX_NONE && M >= StartNewClusters && M < Idx)
+					else if (Symmetry && M != INDEX_NONE && M >= StartNewClusters && M < Idx) // Note: extra Symmetry null check to satisfy static analyzer
 					{
 						// Higher of a new pair: map its already-projected partner, so the pair stays exactly symmetric
 						const FVector3d MappedCenter = Symmetry->MapPoint(FVector3d(Skeleton.Spheres[M].Center));
