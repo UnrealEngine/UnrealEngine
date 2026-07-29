@@ -720,6 +720,13 @@ public:
 	UE_API void LoadBuiltInGameFeaturePlugins_Amortized(const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& CompleteDelegate = FBuiltInGameFeaturePluginsLoaded());
 	UE_API void LoadBuiltInGameFeaturePlugins_Amortized(const TArray<TSharedRef<IPlugin>>& Plugins, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& CompleteDelegate = FBuiltInGameFeaturePluginsLoaded());
 
+	/**
+	 * Diagnostic only, game thread only. Appends plugins on in-flight built-in loads, amortized or not, that have not
+	 * reported a result; a load completes only once all its plugins have, so a name persisting here is holding it up.
+	 * An empty result does not imply nothing is loading - predownloads and per-plugin loads do not create this state.
+	 */
+	UE_API void GetPendingBuiltInGameFeaturePluginNames(TArray<FString>& OutPluginNames) const;
+
 	/** Builds a Name->Active map for every plugin transitively reachable from a default-Active root via Activate=true dependency edges, so dep activation is satisfied at boot rather than via a post-load SetDestination cycle. */
 	UE_API void BuildActivateDependencyAutoStateOverrides(TConstArrayView<TSharedRef<IPlugin>> Plugins, TMap<FString, EBuiltInAutoState>& OutOverrides) const;
 

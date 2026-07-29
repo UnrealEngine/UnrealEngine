@@ -3177,6 +3177,27 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 	}
 }
 
+void UGameFeaturesSubsystem::GetPendingBuiltInGameFeaturePluginNames(TArray<FString>& OutPluginNames) const
+{
+	// The map and each context's Results are mutated as plugins report in, so reads stay on the thread doing that work.
+	check(IsInGameThread());
+
+	for (const TPair<FGuid, TWeakPtr<FAmmortizedLoadContext>>& AmortizedLoad : ActiveAmmoritzedLoads)
+	{
+		if (TSharedPtr<FAmmortizedLoadContext> LoadContext = AmortizedLoad.Value.Pin())
+		{
+			for (const TPair<FString, UE::GameFeatures::FResult>& Result : LoadContext->Results)
+			{
+				// Matches the placeholder each entry is seeded with before its plugin reports a real result.
+				if (Result.Value.HasError() && Result.Value.GetError() == TEXT("Pending"))
+				{
+					OutPluginNames.AddUnique(Result.Key);
+				}
+			}
+		}
+	}
+}
+
 bool UGameFeaturesSubsystem::GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
