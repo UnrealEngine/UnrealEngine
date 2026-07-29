@@ -857,7 +857,8 @@ void UNetConnection::NotifyAnalyticsProvider()
 
 void UNetConnection::NotifyConnectionUpdated()
 {
-	if (const uint32 MyConnectionId = GetConnectionHandle().GetParentConnectionId() && OwningActor && RemoteAddr)
+	const uint32 MyConnectionId = GetConnectionHandle().GetParentConnectionId();
+	if (MyConnectionId && OwningActor && RemoteAddr)
 	{
 		UE_NET_TRACE_CONNECTION_UPDATED(NetTraceId, MyConnectionId, *(RemoteAddr->ToString(true)), *(OwningActor->GetName()));
 	}
