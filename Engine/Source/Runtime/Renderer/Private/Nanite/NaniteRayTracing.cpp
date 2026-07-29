@@ -3211,19 +3211,6 @@ namespace Nanite
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
-		auto GetMaxEmittedClusters = [](const FInternalData& Data) -> uint32
-			{
-				uint32 MaxEmittedClusters = Data.NumResidentClustersUpdate;
-
-				if (Data.NumAssemblyTransforms > 0)
-				{
-					// TODO: Investigate a more conservative NumCLAS for assemblies
-					MaxEmittedClusters *= (1 + Data.NumAssemblyTransforms); // base mesh + N instanced parts
-				}
-
-				return MaxEmittedClusters;
-			};
-
 		uint32 MaxCLASPerBLASCount = 0;
 		uint32 MaxTotalCLASCount = 0;
 
@@ -3234,7 +3221,7 @@ namespace Nanite
 		{
 			check(Data->NumResidentClustersUpdate > 0);
 
-			const uint32 MaxEmittedClusters = GetMaxEmittedClusters(*Data);
+			const uint32 MaxEmittedClusters = Data->NumResidentClustersUpdate;
 
 			MaxCLASPerBLASCount = FMath::Max(MaxCLASPerBLASCount, MaxEmittedClusters);
 			MaxTotalCLASCount += MaxEmittedClusters;
@@ -3270,7 +3257,7 @@ namespace Nanite
 			{
 				// Must match the per-geometry bound used to size CLASAddressesBuffer above,
 				// otherwise an assembly instanced clusters overrun into the next geometry's address slice.
-				const uint32 MaxEmittedClusters = GetMaxEmittedClusters(*Data);
+				const uint32 MaxEmittedClusters = Data->NumResidentClustersUpdate;
 
 				FGeometryClusterCutRequest& Request = UploadData[NumRequests];
 				Request.HierarchyOffset = Data->HierarchyOffset;
