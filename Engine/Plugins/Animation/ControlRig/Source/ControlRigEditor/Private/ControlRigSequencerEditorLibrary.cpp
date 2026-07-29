@@ -204,6 +204,14 @@ static TSharedPtr<ISequencer> GetSequencerFromAsset()
 {
 	//if getting sequencer from level sequence need to use the current(leader), not the focused
 	ULevelSequence* LevelSequence = ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence();
+	if (!LevelSequence)
+	{
+		// No level sequence open at all. Reachable from script callers (see
+		// AddControlRigToBinding), so report it rather than dereferencing null
+		// in the error path below.
+		UE_LOGF(LogControlRig, Error, "Can not open Sequencer: no current LevelSequence.");
+		return nullptr;
+	}
 	IAssetEditorInstance* AssetEditor = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(LevelSequence, false);
 	ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
 	TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor ? LevelSequenceEditor->GetSequencer() : nullptr;
@@ -214,9 +222,17 @@ static TSharedPtr<ISequencer> GetSequencerFromAsset()
 	return Sequencer;
 }
 
-static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig)
+UMovieSceneControlRigParameterTrack* UControlRigSequencerEditorLibrary::AddControlRigToBinding(ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
-	FSlateApplication::Get().DismissAllMenus();
+	// Guarded because Get() asserts (check(CurrentApplication.IsValid())) when Slate
+	// isn't up. This is now a public entry point reachable from Python, so it can be
+	// called from a commandlet or during startup/shutdown - and the assert would fire
+	// here, ahead of any argument validation. Dismissing menus is purely cosmetic
+	// cleanup for the interactive case, so skipping it headless costs nothing.
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().DismissAllMenus();
+	}
 	FControlRigAssetStrongReference RigSource = InExistingControlRig ? InExistingControlRig->GetAssetReference() : InRef;
 	const UClass* ResolvedRigClass = RigSource.GetRigClass();
 	if (!RigSource.IsValid() || !ResolvedRigClass || !ResolvedRigClass->IsChildOf(UControlRig::StaticClass()) ||
@@ -246,7 +262,11 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelS
 	
 	FScopedTransaction AddControlRigTrackTransaction(LOCTEXT("AddControlRigTrack", "Add Control Rig Track"));
 
-	UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(OwnerMovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), ObjectBinding));
+	// Optional callback lets callers (e.g. the mixer-layer entry point) plug in alternate
+	// track creation while reusing all of the CR instantiation / section setup below.
+	UMovieSceneControlRigParameterTrack* Track = InTrackCreationCallback
+		? InTrackCreationCallback(ObjectBinding)
+		: Cast<UMovieSceneControlRigParameterTrack>(OwnerMovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), ObjectBinding));
 	if (Track)
 	{
 		FString ObjectName = InRef.GetName();
@@ -312,16 +332,25 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(ULevelSequence* LevelS
 			SharedSequencer->ObjectImplicitlyAdded(ControlRig);
 		}
 
-		FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
-		if (!ControlRigEditMode)
+		// GLevelEditorModeTools() hard-asserts in a commandlet
+		// (checkf(!IsRunningCommandlet()) in UnrealEdGlobals.cpp), and this sits after
+		// the track is created but before it is returned - so an unguarded call would
+		// crash a script/commandlet caller instead of handing back the finished track.
+		// Activating the Control Rig edit mode is interactive-only polish, so skipping
+		// it headless leaves the created track fully valid.
+		if (!IsRunningCommandlet())
 		{
-			GLevelEditorModeTools().ActivateMode(FControlRigEditMode::ModeName);
-			ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+			FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+			if (!ControlRigEditMode)
+			{
+				GLevelEditorModeTools().ActivateMode(FControlRigEditMode::ModeName);
+				ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
 
-		}
-		if (ControlRigEditMode)
-		{
-			ControlRigEditMode->AddControlRigObject(ControlRig, SharedSequencer);
+			}
+			if (ControlRigEditMode)
+			{
+				ControlRigEditMode->AddControlRigObject(ControlRig, SharedSequencer);
+			}
 		}
 		return Track;
 	}
@@ -362,7 +391,7 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack
 				}
 			}
 
-			UMovieSceneControlRigParameterTrack* Track = AddControlRig(LevelSequence, InRef, InBinding.BindingID, nullptr, bIsLayeredControlRig);
+			UMovieSceneControlRigParameterTrack* Track = UControlRigSequencerEditorLibrary::AddControlRigToBinding(LevelSequence, InRef, InBinding.BindingID, nullptr, bIsLayeredControlRig, nullptr);
 
 			if (Track)
 			{
@@ -416,9 +445,15 @@ TArray<UMovieSceneTrack*> UControlRigSequencerEditorLibrary::FindOrCreateControl
 
 					if (GoodTrack == nullptr)
 					{
-						GoodTrack = AddControlRig(LevelSequence, CR->GetAssetReference(), InBinding.BindingID, CR, false);
+						GoodTrack = UControlRigSequencerEditorLibrary::AddControlRigToBinding(LevelSequence, CR->GetAssetReference(), InBinding.BindingID, CR, false, nullptr);
 					}
-					Tracks.Add(GoodTrack);
+					// AddControlRigToBinding has several nullptr-returning paths; adding
+					// unconditionally would hand a BlueprintCallable caller an array with
+					// null entries in it.
+					if (GoodTrack)
+					{
+						Tracks.Add(GoodTrack);
+					}
 				}
 			}
 		}

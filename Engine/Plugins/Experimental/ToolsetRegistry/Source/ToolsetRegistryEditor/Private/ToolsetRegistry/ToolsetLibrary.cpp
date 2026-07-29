@@ -347,10 +347,14 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 			// error path below, and callers should treat OutSetPropertyNames as authoritative
 			// only on overall success. Under-report is the safer side of this contract.
 		}
-		else
+		else if (NestedUnmatchedKeys.IsEmpty() && ConversionFailures.IsEmpty())
 		{
 			OutSetPropertyNames.Add(FName(*Key));
 		}
+		// else: ImportPropertyWithNotify reported success, but failures were recorded for
+		// nested/element paths under this key and error lines were emitted for them. Keeping
+		// the key out honours the under-report contract described above - reporting it as set
+		// would over-report on a call that goes on to return false.
 	}
 
 	// All top-level misses are against the same class, so report them as one line with a single

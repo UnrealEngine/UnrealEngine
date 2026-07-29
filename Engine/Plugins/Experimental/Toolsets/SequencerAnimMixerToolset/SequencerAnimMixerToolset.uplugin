@@ -24,6 +24,10 @@
 		{
 			"Name": "MovieSceneAnimMixer",
 			"Enabled": true
+		},
+		{
+			"Name": "MovieSceneMixedControlRig",
+			"Enabled": true
 		}
 	]
 }

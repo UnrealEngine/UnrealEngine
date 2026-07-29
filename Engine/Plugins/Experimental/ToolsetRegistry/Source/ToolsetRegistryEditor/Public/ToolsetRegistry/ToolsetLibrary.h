@@ -89,7 +89,15 @@ public:
 		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No,
 		const FString& PropertyListHint = TEXT(""));
 
-	/** C++-only overload that also reports which property names were successfully set. */
+	/**
+	 * C++-only overload that also reports which top-level property names were successfully set.
+	 *
+	 * OutSetPropertyNames deliberately UNDER-reports: a key is omitted whenever any nested or
+	 * element-level failure was recorded under it, even if the top-level write itself reported
+	 * success. Treat it as authoritative only when this returns true. On a false return it is a
+	 * conservative lower bound on what was written, not a complete record - the object may hold
+	 * partial writes for keys that are absent from the array.
+	 */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 		TArray<FName>& OutSetPropertyNames,
 		EBypassContainerCheck BypassContainerCheck = EBypassContainerCheck::No,

@@ -156,6 +156,62 @@ public:
 	}
 
 	/**
+	* Set this channel's default value by its enum value name (e.g. "AccumulatedOffset"
+	* or fully-qualified "EMovieSceneRootMotionTransformMode::AccumulatedOffset"). Looks
+	* up the value via the channel's associated UEnum.
+	*
+	* @return true on success; false if the channel handle is invalid, the channel has
+	*         no associated enum, the name does not resolve, or the resolved enum value
+	*         does not fit in the channel's uint8 storage.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Set Default By Name (Enum)"))
+	bool SetDefaultByName(FName EnumValueName)
+	{
+		FMovieSceneByteChannel* Channel = ChannelHandle.Get();
+		if (!Channel)
+		{
+			return false;
+		}
+		UEnum* Enum = Channel->GetEnum();
+		if (!Enum)
+		{
+			return false;
+		}
+		const int64 Value = Enum->GetValueByName(EnumValueName);
+		if (Value == INDEX_NONE)
+		{
+			return false;
+		}
+		// The channel stores a uint8, so an enum entry outside that range cannot be
+		// represented. Narrowing it silently would set a default corresponding to a
+		// different entry (256 -> 0, 300 -> 44) while still reporting success, and
+		// GetDefaultName() would then report the wrong name or NAME_None.
+		if (Value < 0 || Value > static_cast<int64>(MAX_uint8))
+		{
+			return false;
+		}
+		SetDefault((uint8)Value);
+		return true;
+	}
+
+	/**
+	* Get this channel's default value as its short enum name (e.g. "AccumulatedOffset").
+	* Returns NAME_None if the channel handle is invalid, the channel has no associated
+	* enum, no default value is set, or a default is set whose numeric value has no
+	* matching enum entry - NAME_None does not by itself mean "no default".
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Get Default Name (Enum)"))
+	FName GetDefaultName() const
+	{
+		FMovieSceneByteChannel* Channel = ChannelHandle.Get();
+		if (!Channel || !Channel->GetEnum() || !HasDefault())
+		{
+			return NAME_None;
+		}
+		return FName(*Channel->GetEnum()->GetNameStringByValue((int64)GetDefault()));
+	}
+
+	/**
 	 * Transform the keys in time in the channel by an offset, scale and pivot
 	 * @param	OffsetFrame	    The amount to offset the keys by
 	 * @param	Scale	        The amount to scale the keys by

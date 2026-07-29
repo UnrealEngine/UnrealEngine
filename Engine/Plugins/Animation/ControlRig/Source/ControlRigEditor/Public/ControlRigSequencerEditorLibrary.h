@@ -36,6 +36,7 @@ class UControlRig;
 class UAnimLayer;
 class UAIESelectionSets;
 class UMovieSceneScriptingChannel;
+class UMovieSceneControlRigParameterTrack;
 
 USTRUCT(BlueprintType)
 struct FControlRigSequencerBindingProxy
@@ -169,6 +170,49 @@ public:
 	// reference picker (SControlRigAssetReferenceGraphPin) is shown on the pin instead of being hidden.
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig", meta = (AutoCreateRefTerm = "InRef"))
 	static UE_API UMovieSceneTrack* FindOrCreateControlRigTrackFromReference(UWorld* World, ULevelSequence* LevelSequence, const FControlRigAssetStrongReference& InRef, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig = false);
+
+	/**
+	 * C++-only helper that performs the full Control Rig track + CR instance + section setup
+	 * for a binding, with the new track's creation delegated to an external callback.
+	 *
+	 * ADD-only: unlike FindOrCreateControlRigTrackFromReference this performs no find step
+	 * and always creates a new track, so callers that don't want duplicates must check for
+	 * an existing rig themselves.
+	 *
+	 * The caller controls WHERE the UMovieSceneControlRigParameterTrack lives. By default it
+	 * is added to the object binding identified by ObjectBinding. Downstream modules that
+	 * depend on Animation Mixer (e.g. MovieSceneMixedControlRigEditor) pass a callback that
+	 * calls UMovieSceneAnimationMixerTrack::AddChildTrack so the CR ends up as a mixer-layer
+	 * child rather than a peer of the mixer track.
+	 *
+	 * Editor-oriented, but callable headless: each of its three editor dependencies -
+	 * Slate (menu dismissal), the active Sequencer (change notification and section
+	 * selection), and the global edit-mode manager (Control Rig edit mode activation,
+	 * which asserts in a commandlet) - is individually guarded. The track is created
+	 * and returned either way; only those interactive side effects are skipped.
+	 *
+	 * Not a UFUNCTION because TFunction is not Blueprint-compatible.
+	 *
+	 * @param LevelSequence  The level sequence the binding lives in
+	 * @param InRef  Strong reference identifying the Control Rig (class or runtime asset)
+	 * @param ObjectBinding  GUID of the binding the CR is being added to
+	 * @param InExistingControlRig  Optional pre-existing UControlRig to bind (nullptr = create new).
+	 *                              When supplied, this - not InRef - provides the rig identity
+	 *                              that gets validated.
+	 * @param bIsLayeredControlRig  Whether to put the CR in additive/layered mode
+	 * @param InTrackCreationCallback  How to create the underlying parameter track. Receives the
+	 *                                 binding GUID and returns the new track. Pass nullptr to use
+	 *                                 the default binding-owned track creation.
+	 * @return  The newly created CR parameter track, or nullptr on failure. Several
+	 *          rejection paths return silently, so don't rely on a log line to diagnose it.
+	 */
+	static UE_API UMovieSceneControlRigParameterTrack* AddControlRigToBinding(
+		ULevelSequence* LevelSequence,
+		const FControlRigAssetStrongReference& InRef,
+		FGuid ObjectBinding,
+		UControlRig* InExistingControlRig,
+		bool bIsLayeredControlRig,
+		TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback);
 
 	/**
 	* Find or create a Control Rig Component
