@@ -350,7 +350,7 @@ namespace UE::UAF
 				TSharedPtr<FNotifyDispatchEvent> NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
 
 				NotifyDispatchEvent->Notifies.Reserve(NotifiesForSlot.Num());
-				for (const FAnimNotifyEventReference& Ref : NotifiesForSlot)
+				for (const FAnimNotifyEventReference& Ref : NotifiesForSlot) //-V1078
 				{
 					NotifyDispatchEvent->Notifies.AddDefaulted_GetRef().Ref = Ref;
 				}
