@@ -2006,7 +2006,17 @@ void FControlRigBaseEditor::HandleVMCompiledEventImpl(UObject* InCompiledObject,
 void FControlRigBaseEditor::SaveAsset_ExecuteImpl()
 {
 	SaveAsset_ExecuteSuper();
+	PostSaveAsset();
+}
 
+void FControlRigBaseEditor::SaveAssetAs_ExecuteImpl()
+{
+	SaveAssetAs_ExecuteSuper();
+	PostSaveAsset();
+}
+
+void FControlRigBaseEditor::PostSaveAsset()
+{
 	// Save the new state of the hierarchy in the default object, so that it has the correct values on load
 	FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
 	if(const UControlRig* ControlRig = GetControlRig())
@@ -2017,24 +2027,6 @@ void FControlRigBaseEditor::SaveAsset_ExecuteImpl()
 			CDO->DynamicHierarchy->CopyHierarchy(RigBlueprint->GetHierarchy());
 			RigBlueprint->UpdateElementKeyRedirector(CDO);
 		}
-	}
-
-	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
-	ActionDatabase.ClearAssetActions(UControlRigEditorAssetInterface::StaticClass());
-	ActionDatabase.RefreshClassActions(UControlRigEditorAssetInterface::StaticClass());
-}
-
-void FControlRigBaseEditor::SaveAssetAs_ExecuteImpl()
-{
-	SaveAssetAs_ExecuteSuper();
-
-	// Save the new state of the hierarchy in the default object, so that it has the correct values on load
-	FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface();
-	if(const UControlRig* ControlRig = GetControlRig())
-	{
-		UControlRig* CDO = ControlRig->GetClass()->GetDefaultObject<UControlRig>();
-		CDO->DynamicHierarchy->CopyHierarchy(RigBlueprint->GetHierarchy());
-		RigBlueprint->UpdateElementKeyRedirector(CDO);
 	}
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();

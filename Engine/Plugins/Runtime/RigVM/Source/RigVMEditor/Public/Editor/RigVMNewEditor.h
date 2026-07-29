@@ -79,7 +79,11 @@ protected:
 	UE_API virtual UEdGraphPin* GetCurrentlySelectedPin() const override;
 	UE_API virtual void CreateDefaultCommands() override;
 	UE_API virtual TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedRef<FTabInfo> InTabInfo, UEdGraph* InGraph) override;
+	virtual bool IsSaveAssetVisible() const override { return true; }
+	virtual bool IsSaveAssetAsVisible() const override { return true; }
 	UE_API virtual void CompileImpl() override;
+	virtual void SaveAsset_Execute() override { FRigVMEditorBase::SaveAsset_Execute(); }
+	virtual void SaveAssetAs_Execute() override { FRigVMEditorBase::SaveAssetAs_Execute(); }
 	virtual void SaveAsset_Execute_Impl() override { FWorkflowCentricApplication::SaveAsset_Execute(); }
 	virtual void SaveAssetAs_Execute_Impl() override { FWorkflowCentricApplication::SaveAssetAs_Execute(); }
 	UE_API virtual bool IsGraphInCurrentBlueprint(const UEdGraph* InGraph) const override;
