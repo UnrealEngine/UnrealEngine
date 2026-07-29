@@ -284,7 +284,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			const FMassArchetypeHandle& ArchetypeHandle = ExecutionContext.GetEntityCollection().GetArchetype();
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 
-			if (ExecutionContext.HasChunkQueueFunc())
+			if (ExecutionContext.HasChunkQueueFunc() && !ExecutionContext.CanBypassChunkQueue())
 			{
 				for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : ExecutionContext.GetEntityCollection().GetRanges())
 				{
@@ -335,7 +335,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 
 			UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
 
-			if (ExecutionContext.HasChunkQueueFunc())
+			if (ExecutionContext.HasChunkQueueFunc() && !ExecutionContext.CanBypassChunkQueue())
 			{
 				for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : ExecutionContext.GetEntityCollection().GetRanges())
 				{
@@ -375,7 +375,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 					continue;
 				}
 
-				if (ExecutionContext.HasChunkQueueFunc())
+				if (ExecutionContext.HasChunkQueueFunc() && !ExecutionContext.CanBypassChunkQueue())
 				{
 					for (int32 ChunkIndex = 0; ChunkIndex < ArchetypeData.GetChunkCount(); ChunkIndex++)
 					{
@@ -472,7 +472,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 		const int32 NumEntities = ArchetypeData.GetNumEntities();
 		if (NumEntities > 0)
 		{
-			if (ExecutionContext.HasChunkQueueFunc())
+			if (ExecutionContext.HasChunkQueueFunc() && !ExecutionContext.CanBypassChunkQueue())
 			{
 				const int32 MaxChunkIndex = FMath::Min(ArchetypeData.GetChunkCount(), Limiter.MaxChunkIndex);
 				Limiter.ChunkIndex = Limiter.ChunkIndex >= MaxChunkIndex ? 0 : FMath::Max(0, Limiter.ChunkIndex);

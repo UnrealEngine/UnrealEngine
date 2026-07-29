@@ -172,6 +172,14 @@ private:
 	SIZE_T AllocSize = 0;
 	int32 NumInstances = 0;
 	int32 SerialModificationNumber = 0;
+	/**
+	 * Runtime-only per-chunk direct-contention gate for the Mass processing queue (not serialized). Each
+	 * concurrently-runnable pair of queries with direct chunk contention shares a "color" bit; while a query
+	 * is processing this chunk its colors are OR'd in here so a conflicting query can detect it and defer.
+	 * Plain int64 (accessed atomically via FPlatformAtomics) rather than std::atomic so FMassArchetypeChunk
+	 * stays relocatable inside TArray. Always 0 outside a processing phase (acquire/release are balanced).
+	 */
+	int64 ActiveContentionMask = 0;
 	TArray<FInstancedStruct> ChunkFragmentData;
 	FMassArchetypeSharedFragmentValues SharedFragmentValues;
 	TArray<uint16, TInlineAllocator<256>> ElementTypeCounts;
@@ -311,6 +319,51 @@ public:
 		return SerialModificationNumber;
 	}
 
+	/**
+	 * Try to claim this chunk for a query whose direct-contention color mask is Mask. Lock-free.
+	 * Mask == 0 (the query conflicts with no concurrently-runnable query) is the common case and takes no
+	 * atomic at all. Returns true on success - the caller MUST later call ReleaseContention(Mask); returns
+	 * false if a conflicting query is currently processing this chunk (caller should defer and retry).
+	 */
+	bool TryAcquireContention(uint64 Mask)
+	{
+		if (Mask == 0)
+		{
+			return true;
+		}
+		for (;;)
+		{
+			const int64 Current = FPlatformAtomics::AtomicRead(&ActiveContentionMask);
+			if ((static_cast<uint64>(Current) & Mask) != 0)
+			{
+				return false;
+			}
+			const int64 Desired = static_cast<int64>(static_cast<uint64>(Current) | Mask);
+			if (FPlatformAtomics::InterlockedCompareExchange(&ActiveContentionMask, Desired, Current) == Current)
+			{
+				return true;
+			}
+		}
+	}
+
+	/** Releases the color bits previously claimed by TryAcquireContention(Mask). */
+	void ReleaseContention(uint64 Mask)
+	{
+		if (Mask == 0)
+		{
+			return;
+		}
+		for (;;)
+		{
+			const int64 Current = FPlatformAtomics::AtomicRead(&ActiveContentionMask);
+			const int64 Desired = static_cast<int64>(static_cast<uint64>(Current) & ~Mask);
+			if (FPlatformAtomics::InterlockedCompareExchange(&ActiveContentionMask, Desired, Current) == Current)
+			{
+				return;
+			}
+		}
+	}
+
 	FStructView GetMutableChunkFragmentViewChecked(const int32 Index)
 	{
 		return FStructView(ChunkFragmentData[Index]);
@@ -328,6 +381,9 @@ public:
 	{
 		checkf(NumInstances == 0, TEXT("Recycling a chunk that is not empty."));
 		SerialModificationNumber++;
+		// Plain (non-atomic) store: safe only because NumInstances == 0 guarantees no query is processing this
+		// chunk, so nothing is concurrently touching ActiveContentionMask via the atomic acquire/release path.
+		ActiveContentionMask = 0;
 		ChunkFragmentData = InChunkFragmentsTemplate;
 		SharedFragmentValues = InSharedFragmentValues;
 
@@ -669,6 +725,21 @@ public:
 
 	void ExecutionFunctionForChunk(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
 		, const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange, const FMassQueryExecutionFilter& Filter = {});
+
+	/**
+	 * Processing-queue per-chunk direct-contention gate. Forwards to the chunk's lock-free color-mask check
+	 * (see FMassArchetypeChunk::TryAcquireContention). ChunkIndex is the same index used by EntityRange.
+	 */
+	bool TryAcquireChunkContention(int32 ChunkIndex, uint64 ColorMask)
+	{
+		checkSlow(Chunks.IsValidIndex(ChunkIndex));
+		return Chunks[ChunkIndex].TryAcquireContention(ColorMask);
+	}
+	void ReleaseChunkContention(int32 ChunkIndex, uint64 ColorMask)
+	{
+		checkSlow(Chunks.IsValidIndex(ChunkIndex));
+		Chunks[ChunkIndex].ReleaseContention(ColorMask);
+	}
 
 	/**
 	 * Compacts entities to fill up chunks as much as possible

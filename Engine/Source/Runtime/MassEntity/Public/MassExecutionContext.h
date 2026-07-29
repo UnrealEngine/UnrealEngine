@@ -928,6 +928,7 @@ protected:
 	TFunction<void(const FMassEntityQuery*)> PostQueryCallbackFunc;
 
 	FMassQueueChunkFunction ChunkQueueFunc;
+	bool bCanBypassChunkQueue = false;
 
 public:
 	void SetPreQueryCallback(TFunction<void(const FMassEntityQuery*)> Function)
@@ -951,6 +952,22 @@ public:
 	bool HasChunkQueueFunc() const
 	{
 		return ChunkQueueFunc.IsSet();
+	}
+
+	/**
+	 * When set, the current query may skip the per-chunk queue callback and execute all of its chunks
+	 * directly (as the no-queue path does). The processing queue sets this for serial queries that have no
+	 * direct-chunk contention with any concurrently-runnable query (ContentionColorMask == 0), so there is
+	 * nothing the per-chunk gating would do.
+	 */
+	void SetCanBypassChunkQueue(bool bInCanBypass)
+	{
+		bCanBypassChunkQueue = bInCanBypass;
+	}
+
+	bool CanBypassChunkQueue() const
+	{
+		return bCanBypassChunkQueue;
 	}
 
 	void QueueChunkChecked(FMassChunkProcessingQueueParams&& Params)

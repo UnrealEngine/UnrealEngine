@@ -30,15 +30,10 @@ namespace UE::Mass::Tweakables
 
 static std::atomic<int32> GActiveMassProcessorCount{0};
 static std::atomic<int32> GGlobalMassConcurrencyHWM{0};
-static std::atomic<int32> GActiveMassChunkCount{0};
-static std::atomic<int32> GGlobalMassChunkHWM{0};
 
 TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ActiveProcessors,  TEXT("Mass Active Processors"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ExecutionHWM,      TEXT("Mass Execution Concurrency HWM"));
 TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_GlobalHWM,         TEXT("Mass Global Concurrency HWM"));
-TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ActiveChunks,      TEXT("Mass Active Chunks"));
-TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_ExecutionChunkHWM, TEXT("Mass Execution Chunk HWM"));
-TRACE_DECLARE_ATOMIC_INT_COUNTER(MassProcessing_GlobalChunkHWM,    TEXT("Mass Global Chunk HWM"));
 #endif
 
 namespace UE::Mass
@@ -158,8 +153,6 @@ namespace UE::Mass
 #if MASS_CONCURRENCY_STATS
 		ActiveProcessorCount.store(0, std::memory_order_relaxed);
 		ExecutionConcurrencyHWM.store(0, std::memory_order_relaxed);
-		ActiveChunkCount.store(0, std::memory_order_relaxed);
-		ExecutionChunkHWM.store(0, std::memory_order_relaxed);
 #endif
 
 #if MASS_DO_PARALLEL
@@ -413,64 +406,6 @@ namespace UE::Mass
 		return nullptr;
 	}
 
-	void FActiveChunkTracker::OnSlotExhausted()
-	{
-		static std::atomic<bool> bHasWarned{false};
-		if (!bHasWarned.exchange(true, std::memory_order_relaxed))
-		{
-			UE_LOG(LogMass, Warning,
-				TEXT("FActiveChunkTracker capacity (%d active chunks) reached. Caller will retry. ")
-				TEXT("If hit regularly, raise via *.Build.cs file."),
-				MaxActiveChunks);
-		}
-	}
-
-	bool FProcessingQueue::TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex)
-	{
-		// Calculated from "ProcessChunksBefore" or "ProcessChunksAfter"
-		if (InChunk.RemainingDependencyCount > 0)
-		{
-			return false;
-		}
-
-		const bool bActive = ActiveChunkContentionTracker.TryAcquireAccess(InChunk, DirectChunkContentionIndex);
-#if MASS_CONCURRENCY_STATS
-		if (bActive)
-		{
-			const int32 QueueActive = ++ActiveChunkCount;
-			const int32 GlobalActive = ++GActiveMassChunkCount;
-			TRACE_COUNTER_SET(MassProcessing_ActiveChunks, GlobalActive);
-
-			{
-				int32 Prev = ExecutionChunkHWM.load(std::memory_order_relaxed);
-				while (QueueActive > Prev && !ExecutionChunkHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
-			}
-			TRACE_COUNTER_SET(MassProcessing_ExecutionChunkHWM, ExecutionChunkHWM.load(std::memory_order_relaxed));
-
-			{
-				int32 Prev = GGlobalMassChunkHWM.load(std::memory_order_relaxed);
-				while (QueueActive > Prev && !GGlobalMassChunkHWM.compare_exchange_weak(Prev, QueueActive, std::memory_order_relaxed)) {}
-			}
-			TRACE_COUNTER_SET(MassProcessing_GlobalChunkHWM, GGlobalMassChunkHWM.load(std::memory_order_relaxed));
-		}
-#endif
-		return bActive;
-	}
-
-	void FProcessingQueue::DeactivateChunk(FQueuedChunk& InChunk)
-	{
-		// Bump the change tracker so ProcessChunks waiters keyed on chunk contention see the
-		// release immediately, rather than waiting for the chunk worker lambda to return and
-		// bump via its outer FChangeScope.
-		FChangeScope ReleaseScope(QueueChangeTracker);
-		ActiveChunkContentionTracker.ReleaseAccess(InChunk, InChunk.QueryInfo->ChunkContentionIndex);
-#if MASS_CONCURRENCY_STATS
-		--ActiveChunkCount;
-		const int32 GlobalActive = --GActiveMassChunkCount;
-		TRACE_COUNTER_SET(MassProcessing_ActiveChunks, GlobalActive);
-#endif
-	}
-
 	void FProcessingQueue::ProcessorFinished(FQueuedProcessor& CompletedProcessor)
 	{
 		FChangeScope QueueChange(QueueChangeTracker);
@@ -530,9 +465,8 @@ namespace UE::Mass
 
 	void FProcessingQueue::MakeChunkWorker(FQueuedChunk* AssignedChunk, bool bInline)
 	{
-		// No outer FChangeScope on QueueChangeTracker is needed here: ChunkDone's call to
-		// DeactivateChunk self-announces, and ChunksRemaining is signalled via Task.Wait, not the
-		// change tracker.
+		// ChunkDone releases the chunk's contention colors under its own FChangeScope, and ChunksRemaining is
+		// signalled via Task.Wait, so no outer FChangeScope is needed around the dispatch here.
 		if (bInline)
 		{
 			FChunkWorker ChunkWorker(*this, AssignedChunk, bInline);
@@ -838,8 +772,9 @@ namespace UE::Mass
 		ContentionMatrix.Init(GlobalContendersCount);
 		ActiveContentionTracker.Init();
 
+		// ChunkContentionMatrix holds the direct-chunk conflict graph; consumed by AssignContentionColors
+		// below to build the per-query color masks.
 		ChunkContentionMatrix.Init(DirectContendersCount);
-		ActiveChunkContentionTracker.Init(ChunkContentionMatrix);
 
 		for (int32 ProcessorIndexA = 0; ProcessorIndexA < ProcessorCount - 1; ++ProcessorIndexA)
 		{
@@ -875,6 +810,272 @@ namespace UE::Mass
 				}
 			}
 		}
+
+		// Precompute whether each query has any global (cross-chunk) contender. A query with none can skip
+		// the ChunkGlobalContentionIndex reservation entirely at execution time (it would never block or be
+		// blocked), saving a reserve/release pair per query.
+		for (FQueuedProcessor& QueuedProcessor : ProcessorQueue)
+		{
+			for (FQueryInfo& QueryInfo : QueuedProcessor.QueryInfos)
+			{
+				QueryInfo.bHasGlobalChunkContenders =
+					QueryInfo.ChunkGlobalContentionIndex != INDEX_NONE
+					&& !ContentionMatrix.IsRowEmpty(QueryInfo.ChunkGlobalContentionIndex);
+			}
+		}
+
+		// Turn the direct-chunk contention graph into per-query 64-bit "color" masks for O(1) per-chunk
+		// contention resolution at execution time.
+		AssignContentionColors();
+	}
+
+	void FProcessingQueue::AssignContentionColors()
+	{
+		// Build per-query color masks such that two queries' masks intersect iff they could concurrently
+		// conflict on a shared chunk (so a conflicting query, sharing >=1 bit, can detect another query active
+		// on the same chunk and defer). Method: cover the conflict graph's edges with cliques; each clique gets
+		// one color bit, OR'd into every member query's mask. Non-adjacent queries never share a clique ->
+		// disjoint masks -> no false contention. Computed once per pipeline build.
+		//
+		// The adjacency is direct-chunk contention (ChunkContentionMatrix) MINUS every pair that provably
+		// cannot be in the chunk-processing phase at the same time. Those pairs never need a shared color, and
+		// pruning them is what keeps the color count within the 64-bit budget (see Contends below).
+		const int32 NumQueries = ChunkContentionMatrix.GetSize();
+
+		// Dense query id -> FQueryInfo* and -> owning processor index; clear any prior masks.
+		TArray<FQueryInfo*> Queries;
+		Queries.Init(nullptr, NumQueries);
+		TArray<int32> QueryProcessorIndex;
+		QueryProcessorIndex.Init(INDEX_NONE, NumQueries);
+		for (int32 ProcessorIndex = 0; ProcessorIndex < ProcessorQueue.Num(); ++ProcessorIndex)
+		{
+			for (FQueryInfo& QueryInfo : ProcessorQueue[ProcessorIndex].QueryInfos)
+			{
+				QueryInfo.ContentionColorMask = 0;
+				// InitQueue assigns every query a dense index (DirectContendersCount++), so INDEX_NONE here means
+				// a query slipped through unassigned. Mask 0 doubles as the legitimate "contends with nobody"
+				// value, so an unassigned index would silently skip all gating (== data race) rather than fail
+				// loudly - assert instead.
+				checkSlow(QueryInfo.ChunkContentionIndex != INDEX_NONE);
+				if (Queries.IsValidIndex(QueryInfo.ChunkContentionIndex))
+				{
+					Queries[QueryInfo.ChunkContentionIndex] = &QueryInfo;
+					QueryProcessorIndex[QueryInfo.ChunkContentionIndex] = ProcessorIndex;
+				}
+			}
+		}
+
+		if (NumQueries == 0)
+		{
+			return;
+		}
+
+		// Transitive reachability over the explicit processor-ordering DAG (edge: a processor -> each of its
+		// DependentProcessorIndices, i.e. processors that must run after it). If one processor is reachable
+		// from the other, the two run in separate ordering phases and never overlap.
+		const int32 ProcessorCount = ProcessorQueue.Num();
+		const int32 ProcWordsPerRow = FMath::Max(1, (ProcessorCount + 63) / 64);
+		TArray<uint64> ProcReachable; // ProcReachable[P] = set of processors that must run after P
+		ProcReachable.SetNumZeroed(ProcessorCount * ProcWordsPerRow);
+		auto MarkReachable = [&](int32 ProcessorIndexA, int32 ProcessorIndexB)
+		{
+			ProcReachable[ProcessorIndexA * ProcWordsPerRow + (ProcessorIndexB >> 6)] |= (uint64(1) << (ProcessorIndexB & 63));
+		};
+		auto IsReachable = [&](int32 ProcessorIndexA, int32 ProcessorIndexB) -> bool
+		{
+			return (ProcReachable[ProcessorIndexA * ProcWordsPerRow + (ProcessorIndexB >> 6)] & (uint64(1) << (ProcessorIndexB & 63))) != 0;
+		};
+		{
+			TArray<int32> Stack;
+			for (int32 Root = 0; Root < ProcessorCount; ++Root)
+			{
+				Stack.Reset();
+				Stack.Add(Root);
+				while (Stack.Num() > 0)
+				{
+					const int32 Current = Stack.Pop(EAllowShrinking::No);
+					for (int32 Dependent : ProcessorQueue[Current].DependentProcessorIndices)
+					{
+						if (ProcessorQueue.IsValidIndex(Dependent) && !IsReachable(Root, Dependent))
+						{
+							MarkReachable(Root, Dependent);
+							Stack.Add(Dependent);
+						}
+					}
+				}
+			}
+		}
+
+		// Two queries need a shared color only if they have direct-chunk contention AND could actually be
+		// processing chunks at the same time. Drop the edge when they provably cannot run concurrently:
+		//  - same processor (a processor runs its queries sequentially), or
+		//  - one processor is ordered before the other in the dependency DAG (at any distance), or
+		//  - their chunk-processing reservations (ChunkGlobalContentionIndex) are globally mutually exclusive,
+		//    so the scheduler never lets both into the chunk-processing phase at once.
+		// Each is a proof that the pair never co-processes a chunk, so dropping the edge cannot cause a race.
+		auto Contends = [&](int32 QueryIndexA, int32 QueryIndexB) -> bool
+		{
+			if (!ChunkContentionMatrix.Test(QueryIndexA, QueryIndexB))
+			{
+				return false;
+			}
+			const int32 ProcA = QueryProcessorIndex[QueryIndexA];
+			const int32 ProcB = QueryProcessorIndex[QueryIndexB];
+			if (ProcA != INDEX_NONE && ProcB != INDEX_NONE)
+			{
+				// Dropping the edge for a DAG-ordered pair is load-bearing for correctness, and safe only
+				// because a prerequisite's chunk work is fully drained before any dependent is unblocked:
+				// ProcessChunks does DispatchedChunkTasks.Wait() + Reset(), and ProcessorFinished (the only
+				// place a dependent goes Ready) runs after that. If a dependent were ever unblocked before the
+				// prerequisite's chunk workers finished, the two could co-process a shared chunk with disjoint
+				// masks (missed contention = data race), so keep that ordering intact if you touch it.
+				if (ProcA == ProcB || IsReachable(ProcA, ProcB) || IsReachable(ProcB, ProcA))
+				{
+					return false;
+				}
+			}
+			const FQueryInfo* QueryA = Queries[QueryIndexA];
+			const FQueryInfo* QueryB = Queries[QueryIndexB];
+			if (QueryA && QueryB
+				&& QueryA->ChunkGlobalContentionIndex != INDEX_NONE
+				&& QueryB->ChunkGlobalContentionIndex != INDEX_NONE
+				&& ContentionMatrix.Test(QueryA->ChunkGlobalContentionIndex, QueryB->ChunkGlobalContentionIndex))
+			{
+				return false;
+			}
+			return true;
+		};
+
+		// Covered-edge bitset (lower triangle stored symmetrically via helper).
+		const int32 WordsPerRow = (NumQueries + 63) / 64;
+		TArray<uint64> Covered;
+		Covered.SetNumZeroed(NumQueries * WordsPerRow);
+		auto IsCovered = [&](int32 IndexA, int32 IndexB) -> bool
+		{
+			return (Covered[IndexA * WordsPerRow + (IndexB >> 6)] & (uint64(1) << (IndexB & 63))) != 0;
+		};
+		auto MarkCovered = [&](int32 IndexA, int32 IndexB)
+		{
+			Covered[IndexA * WordsPerRow + (IndexB >> 6)] |= (uint64(1) << (IndexB & 63));
+			Covered[IndexB * WordsPerRow + (IndexA >> 6)] |= (uint64(1) << (IndexA & 63));
+		};
+
+		TArray<uint64> ColorMasks;
+		ColorMasks.SetNumZeroed(NumQueries);
+		TArray<int32> ColorMemberCount; // per color bit: how many queries carry it (overflow load-balancing)
+		int32 ColorsRequested = 0;
+
+		auto AssignColorToClique = [&](const TArray<int32>& Clique)
+		{
+			const int32 Requested = ColorsRequested++;
+			int32 Bit;
+			if (Requested < 64)
+			{
+				Bit = Requested;
+				ColorMemberCount.Add(0);
+			}
+			else
+			{
+				// Out of bits: reuse the least-loaded existing color. Correctness-preserving (only adds
+				// conservative false contention between unrelated queries that now share this bit).
+				Bit = 0;
+				for (int32 Candidate = 1; Candidate < 64; ++Candidate)
+				{
+					if (ColorMemberCount[Candidate] < ColorMemberCount[Bit])
+					{
+						Bit = Candidate;
+					}
+				}
+			}
+			const uint64 ColorBit = uint64(1) << Bit;
+			for (int32 Member : Clique)
+			{
+				ColorMasks[Member] |= ColorBit;
+			}
+			ColorMemberCount[Bit] += Clique.Num();
+		};
+
+		TArray<int32> Clique;
+		for (int32 IndexA = 0; IndexA < NumQueries; ++IndexA)
+		{
+			// Skip queries with no direct-chunk contender at all: their row is empty, so Contends(A, *) is
+			// always false and the inner scan below would do no work. Most queries fall here (the contending
+			// subset is small), so this collapses the effective problem size to the queries that actually
+			// contend. Output-identical: an isolated query keeps its cleared mask 0 via the final write-back.
+			if (ChunkContentionMatrix.IsRowEmpty(IndexA))
+			{
+				continue;
+			}
+			for (int32 IndexB = IndexA + 1; IndexB < NumQueries; ++IndexB)
+			{
+				if (!Contends(IndexA, IndexB) || IsCovered(IndexA, IndexB))
+				{
+					continue;
+				}
+
+				// Greedily grow a maximal clique that contains edge (A,B).
+				Clique.Reset();
+				Clique.Add(IndexA);
+				Clique.Add(IndexB);
+				for (int32 IndexV = 0; IndexV < NumQueries; ++IndexV)
+				{
+					if (IndexV == IndexA || IndexV == IndexB)
+					{
+						continue;
+					}
+					bool bAdjacentToAll = true;
+					for (int32 Member : Clique)
+					{
+						if (!Contends(IndexV, Member))
+						{
+							bAdjacentToAll = false;
+							break;
+						}
+					}
+					if (bAdjacentToAll)
+					{
+						Clique.Add(IndexV);
+					}
+				}
+
+				AssignColorToClique(Clique);
+				for (int32 IndexI = 0; IndexI < Clique.Num(); ++IndexI)
+				{
+					for (int32 IndexJ = IndexI + 1; IndexJ < Clique.Num(); ++IndexJ)
+					{
+						MarkCovered(Clique[IndexI], Clique[IndexJ]);
+					}
+				}
+			}
+		}
+
+		for (int32 QueryId = 0; QueryId < NumQueries; ++QueryId)
+		{
+			if (Queries[QueryId])
+			{
+				Queries[QueryId]->ContentionColorMask = ColorMasks[QueryId];
+			}
+		}
+
+		if (ColorsRequested > 64)
+		{
+			// Overflowing the 64-color budget silently degrades scheduling (non-conflicting queries falsely
+			// serialize on shared chunks), so report it even in shipping. This runs only on queue build, not
+			// per frame, and log-once keeps it from ever becoming spam.
+			static bool bLoggedColorOverflow = false;
+			if (!bLoggedColorOverflow)
+			{
+				bLoggedColorOverflow = true;
+				UE_LOG(LogMass, Warning,
+					TEXT("Mass ProcessingQueue: direct-chunk contention needed %d color groups (> 64 bit budget); merged conservatively, so some non-conflicting queries will falsely serialize on shared chunks."),
+					ColorsRequested);
+			}
+		}
+#if !UE_BUILD_SHIPPING
+		UE_CLOG(ColorsRequested <= 64, LogMass, Verbose,
+			TEXT("Mass ProcessingQueue: %d queries resolved to %d direct-chunk contention color groups."),
+			NumQueries, ColorsRequested);
+#endif
 	}
 } // namespace UE::Mass
 
