@@ -1379,6 +1379,7 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			._LinkType = Settings.LinkSettings,
 			._bGenerateDigests = Settings.bGenerateDigests,
 			._bGenerateCode = Settings.bGenerateCode,
+			._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode,
 			._bUObjectLeniency = Settings.bUObjectLeniency,
 			._bQualifyIdentifiers = Settings.bQualifyIdentifiers || bQualifyIdentifiers,
 			._bPrintQualifiedCode = Settings.bPrintQualifiedCode || bPrintQualifiedCode,

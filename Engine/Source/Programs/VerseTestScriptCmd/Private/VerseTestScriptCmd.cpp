@@ -137,6 +137,7 @@ struct SAssert
 };
 
 constexpr int32_t MaxNumPersistentVars = 4;
+constexpr bool bGenerateAutoRTFMBytecode = UE_AUTORTFM;
 
 struct SRuntimeErrorInfo
 {
@@ -2979,7 +2980,10 @@ AUTORTFM_DISABLE bool CompileAssertProject(FVerseProjectContainer& ProjectContai
     Settings.bVerbose = GState.bVerbose;
     Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
     Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
-    const uLang::SBuildParams BuildParams{._bGenerateDigests = true, ._bGenerateCode = true};
+    Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
+    const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+                                          ._bGenerateCode = true,
+                                          ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode};
     // Run incrementalize at least once to ensure any packages that have not changed are set to `External`.
     uint32 NumIncrementalCompiles = bTestAgainstIncrementalCompiles ? 2 : 1;
     for (; NumIncrementalCompiles > 0; --NumIncrementalCompiles)
@@ -3120,13 +3124,16 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
         }
     }
 
-    const uLang::SBuildParams BuildParams{._bGenerateDigests = true, ._bGenerateCode = true};
     FSolIdeBuildSettings Settings;
     Settings.bQualifyIdentifiers = GState.bQualifyIdentifiers;
     Settings.bPrintQualifiedCode = GState.bPrintQualifiedCode;
     Settings.bVerbose = GState.bVerbose;
     Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
     Settings.MaxNumPersistentVars = MaxNumPersistentVars;
+    Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
+    const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+                                          ._bGenerateCode = true,
+                                          ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode};
 
     
     ::TMap<FName, ISolarisModule::EPackageIncrementalOutcome> IncrementalizeOutcomes;
@@ -5075,7 +5082,10 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     Settings.bVerbose = GState.bVerbose;
                     Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
                     Settings.MaxNumPersistentVars = MaxNumPersistentVars;
-                    const uLang::SBuildParams BuildParams{._bGenerateDigests = true, ._bGenerateCode = true};
+                    Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
+                    const uLang::SBuildParams BuildParams{._bGenerateDigests = true,
+                                                          ._bGenerateCode = true,
+                                                          ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode};
 
                     if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
                     {
@@ -6416,6 +6426,7 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
         TSharedRef<ISolIdeDataSource> TestScript = SolarisIde->AddDataSource(SourceFilePath);
         FSolIdeBuildSettings Settings;
         Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+        Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
         if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
         {
             ReportError(STextRange{}, "Failed to analyze amalgamated digest.");
@@ -6442,11 +6453,13 @@ AUTORTFM_DISABLE void RunTestScript(const CUTF8String& SourceFilePath, const boo
         Settings.bVerbose = GState.bVerbose;
         Settings.LinkSettings = SBuildParams::ELinkParam::RequireComplete;
         Settings.MaxNumPersistentVars = MaxNumPersistentVars; // Tested in weak_map.versetest
+        Settings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
 #if WITH_VERSE_VM
         Settings.bUObjectLeniency = Verse::CVarUObjectLeniency.GetValueOnAnyThread();
 #endif
         uLang::SBuildParams BuildParams{._bGenerateDigests = Settings.bGenerateDigests,
                                         ._bGenerateCode = Settings.bGenerateCode,
+                                        ._bGenerateAutoRTFMBytecode = Settings.bGenerateAutoRTFMBytecode,
                                         ._bUObjectLeniency = Settings.bUObjectLeniency};
         SolarisIde->GetBuildManager()->SetPathToSource(&GState.PathToSource);
         if (!SolarisIde->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
@@ -7152,8 +7165,11 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
                                                            .bQualifyIdentifiers = GState.bQualifyIdentifiers,
                                                            .bPrintQualifiedCode = GState.bPrintQualifiedCode,
                                                            .bVerbose = GState.bVerbose};
-                        uLang::SBuildParams BuildParams{._bGenerateDigests = BuildSettings.bGenerateDigests,
-                                                        ._bGenerateCode = BuildSettings.bGenerateCode};
+                        BuildSettings.bGenerateAutoRTFMBytecode = bGenerateAutoRTFMBytecode;
+                        uLang::SBuildParams BuildParams{
+                            ._bGenerateDigests = BuildSettings.bGenerateDigests,
+                            ._bGenerateCode = BuildSettings.bGenerateCode,
+                            ._bGenerateAutoRTFMBytecode = BuildSettings.bGenerateAutoRTFMBytecode};
                         const TSharedRef<ISolarisIdeDiagnostics> Diagnostics = MakeIdeDiagnostics(
                             [](const FSolDiagnostic& Diagnostic) { uLang::ReportSolDiagnostic(Diagnostic); });
 

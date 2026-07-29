@@ -34,6 +34,7 @@
 #if WITH_EDITOR
 	#include "Interfaces/ITargetPlatform.h"
 	#include "Interfaces/ITargetPlatformManagerModule.h"
+	#include "Misc/DataDrivenPlatformInfoRegistry.h"
 #endif
 
 #include "ISolarisModule.h" // for MakeDevEnvironment(), GetPackageSource()
@@ -65,6 +66,28 @@ DEFINE_LOG_CATEGORY_STATIC(LogSolLoadCompiler, Log, All);
 namespace Private
 {
 	struct FSolBuildResultsFactory;
+
+	static bool ShouldGenerateAutoRTFMBytecode()
+	{
+#if WITH_EDITOR
+		if (!IsRunningCookCommandlet() || AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			return true;
+		}
+
+		const TArray<ITargetPlatform*>& ActiveTargetPlatforms = GetTargetPlatformManagerRef().GetActiveTargetPlatforms();
+
+		// nb: windows targets are excluded from this optimization due to cross-cook data sharing of
+		//     client data with the editor
+		static const FName WindowsPlatformName{TEXT("Windows")};
+
+		return ActiveTargetPlatforms.Num() != 1
+			|| ActiveTargetPlatforms[0]->GetPlatformInfo().IniPlatformName == WindowsPlatformName
+			|| !ActiveTargetPlatforms[0]->IsClientOnly();
+#else
+		return true;
+#endif
+	}
 }
 
 /**
@@ -486,8 +509,15 @@ bool FSolarisLoadCompilerModule::JitVniPackages(TArrayView<const FVniPackageDesc
 		}
 
 		// Mark existing packages as external so they will not be rebuilt
-		FSolIdeBuildSettings BuildSettings { .LinkSettings = uLang::SBuildParams::ELinkParam::Default, .bGenerateDigests = true, .bGenerateCode = true };
-		uLang::SBuildParams BuildParams {._bGenerateDigests = BuildSettings.bGenerateDigests, ._bGenerateCode = BuildSettings.bGenerateCode};
+		FSolIdeBuildSettings BuildSettings{
+			.LinkSettings = uLang::SBuildParams::ELinkParam::Default,
+			.bGenerateDigests = true,
+			.bGenerateCode = true,
+			.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
+		uLang::SBuildParams BuildParams{
+			._bGenerateDigests = BuildSettings.bGenerateDigests,
+			._bGenerateCode = BuildSettings.bGenerateCode,
+			._bGenerateAutoRTFMBytecode = BuildSettings.bGenerateAutoRTFMBytecode};
 		if (SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams))
 		{
 			// Compile
@@ -1000,8 +1030,17 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 	EditorIde->SetSourceProject(SourceProject.ToSharedRef());
 
 	// Mark existing packages as external so they will not be rebuilt
-	FSolIdeBuildSettings BuildSettings { .MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(), .MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread(), .LinkSettings = LinkParam, .bGenerateDigests = true, .bGenerateCode = true };
-	uLang::SBuildParams BuildParams { ._bGenerateDigests = BuildSettings.bGenerateDigests, ._bGenerateCode = BuildSettings.bGenerateCode };
+	FSolIdeBuildSettings BuildSettings{
+		.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
+		.MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread(),
+		.LinkSettings = LinkParam,
+		.bGenerateDigests = true,
+		.bGenerateCode = true,
+		.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
+	uLang::SBuildParams BuildParams{
+		._bGenerateDigests = BuildSettings.bGenerateDigests,
+		._bGenerateCode = BuildSettings.bGenerateCode,
+		._bGenerateAutoRTFMBytecode = BuildSettings.bGenerateAutoRTFMBytecode};
 	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams, Params.BuildMode);
 	if (NumPackagesToCompile > 0)
 	{
@@ -1094,7 +1133,8 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 					EditorIdeForRollback->SetSourceProject(SnapshotSourceProject.ToSharedRef());
 					const FSolIdeBuildSettings Settings{
 						.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
-						.MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread()};
+						.MaxNumConcreteEntitlementSubclasses = Verse::CVarMaxNumConcreteEntitlementSubclasses.GetValueOnAnyThread(),
+						.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
 					TSharedRef<ISolarisIdeDiagnostics> RollbackIdeDiagnostics = BuildResults->MakeBuildDiagnosticsLogOnly();
 					if (EditorIdeForRollback->BuildAll(Settings, RollbackIdeDiagnostics))
 					{
@@ -1172,8 +1212,16 @@ void FSolarisLoadCompilerModule::BuildAssetDigestInternal(const TSharedRef<FSolB
 	AssetDigestProject->Filter((1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::Assets)) |
 		(1 << static_cast<std::underlying_type<EVersePackageType>::type>(EVersePackageType::VNI)));
 
-	FSolIdeBuildSettings BuildSettings { .MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(), .LinkSettings = uLang::SBuildParams::ELinkParam::Skip, .bGenerateDigests = true, .bGenerateCode = false };
-	uLang::SBuildParams BuildParams { ._bGenerateDigests = BuildSettings.bGenerateDigests, ._bGenerateCode = BuildSettings.bGenerateCode };
+	FSolIdeBuildSettings BuildSettings{
+		.MaxNumPersistentVars = Verse::CVarMaxNumPersistentVars.GetValueOnAnyThread(),
+		.LinkSettings = uLang::SBuildParams::ELinkParam::Skip,
+		.bGenerateDigests = true,
+		.bGenerateCode = false,
+		.bGenerateAutoRTFMBytecode = Private::ShouldGenerateAutoRTFMBytecode()};
+	uLang::SBuildParams BuildParams{
+		._bGenerateDigests = BuildSettings.bGenerateDigests,
+		._bGenerateCode = BuildSettings.bGenerateCode,
+		._bGenerateAutoRTFMBytecode = BuildSettings.bGenerateAutoRTFMBytecode};
 	
 	// Mark existing packages as external so they will not be rebuilt
 	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(AssetDigestProject, BuildParams, BuildMode);

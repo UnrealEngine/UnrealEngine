@@ -162,6 +162,9 @@ struct SBuildParams
     /// If to generate bytecode
     bool _bGenerateCode : 1 = true;
 
+    /// If to generate the AutoRTFM bytecode variant for BPVM Verse functions.
+    bool _bGenerateAutoRTFMBytecode : 1 = true;
+
     /// True if the CVar verse.UObjectLeniency is enabled in VerseTestScriptCmd.
     bool _bUObjectLeniency : 1 = false;
 

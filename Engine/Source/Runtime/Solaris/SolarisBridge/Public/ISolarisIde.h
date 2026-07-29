@@ -123,6 +123,7 @@ struct FSolIdeBuildSettings
 
     bool bGenerateDigests : 1 = true;
     bool bGenerateCode : 1 = true;
+    bool bGenerateAutoRTFMBytecode : 1 = true;
     bool bUObjectLeniency : 1 = false;
 
     // If set to `true`, any un-qualified identifiers will be mutated to be qualified in-place.

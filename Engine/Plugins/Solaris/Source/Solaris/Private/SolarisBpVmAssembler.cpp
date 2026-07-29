@@ -228,6 +228,7 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 	UFunction* UEFunction = BindingData->GetUEFunctionChecked();
 	FProperty* ParmProperty = BindingData->ParmProperty;
 	bool bIsCodeGeneratorOk = true;
+	const bool bGenerateAutoRTFMBytecode = BuildContext._Params._bGenerateAutoRTFMBytecode;
 
 	const uLang::CAstPackage& Package = *Function->GetPackage();
 
@@ -257,11 +258,18 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 				ClassGenerator,
 				BuildContext);
 
+			UClass* TaskClass = CastChecked<UClass>(BindingData->TaskClass->UEObject);
+			const bool bIsInstanceMethod = Function->IsInstanceMember();
+
 			TaskInitCodeGenerator.CodegenBeginVerseSTM();
-			TaskInitCodeGenerator.EmitTaskInitFunction(CastChecked<UClass>(BindingData->TaskClass->UEObject), Function->IsInstanceMember());
-			TaskInitCodeGenerator.CodegenBeginAutoRTFM();
-			TaskInitCodeGenerator.EmitTaskInitFunction(CastChecked<UClass>(BindingData->TaskClass->UEObject), Function->IsInstanceMember());
-			bIsCodeGeneratorOk = TaskInitCodeGenerator.CodegenEnd();
+			TaskInitCodeGenerator.EmitTaskInitFunction(TaskClass, bIsInstanceMethod);
+			bIsCodeGeneratorOk = TaskInitCodeGenerator.CodegenEndVerseSTM();
+			if (bGenerateAutoRTFMBytecode)
+			{
+				TaskInitCodeGenerator.CodegenBeginAutoRTFM();
+				TaskInitCodeGenerator.EmitTaskInitFunction(TaskClass, bIsInstanceMethod);
+				bIsCodeGeneratorOk &= TaskInitCodeGenerator.CodegenEndAutoRTFM();
+			}
 		}
 	}
 
@@ -312,9 +320,13 @@ AUTORTFM_DISABLE static void GenerateByteCodeForFunction(
 
 		CodeGenerator.CodegenBeginVerseSTM();
 		CodeGenerator.EmitFunctionBody(Function);
-		CodeGenerator.CodegenBeginAutoRTFM();
-		CodeGenerator.EmitFunctionBody(Function);
-		bIsCodeGeneratorOk &= CodeGenerator.CodegenEnd();
+		bIsCodeGeneratorOk &= CodeGenerator.CodegenEndVerseSTM();
+		if (bGenerateAutoRTFMBytecode)
+		{
+			CodeGenerator.CodegenBeginAutoRTFM();
+			CodeGenerator.EmitFunctionBody(Function);
+			bIsCodeGeneratorOk &= CodeGenerator.CodegenEndAutoRTFM();
+		}
 	}
 
 	// Merge debug map if requested
@@ -487,6 +499,7 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 	TSharedRef<Verse::FUObjectGenerator> UObjectGenerator = MakeShared<Verse::FUObjectGenerator>(TargetRuntime, BuildContext._Diagnostics, BuildContext._Params._UploadedAtFNVersion);
 
 	FSolClassGenerator ClassGenerator(SemanticResult, TargetRuntime, BuildContext._Params, BuildContext._Diagnostics, *UObjectGenerator);
+	const bool bGenerateAutoRTFMBytecode = BuildContext._Params._bGenerateAutoRTFMBytecode;
 
 	// Step 1 - Iterate through compilation units (ordered in sequence of dependency) and generate their backend data
 	for (const uLang::CAstCompilationUnit* CompilationUnit : SemanticResult->GetIrProject()->OrderedCompilationUnits())
@@ -617,9 +630,13 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 
 						CodeGenerator.CodegenBeginVerseSTM();
 						EmitMemberAssignments();
-						CodeGenerator.CodegenBeginAutoRTFM();
-						EmitMemberAssignments();
-						CodeGenerator.CodegenEnd();
+						CodeGenerator.CodegenEndVerseSTM();
+						if (bGenerateAutoRTFMBytecode)
+						{
+							CodeGenerator.CodegenBeginAutoRTFM();
+							EmitMemberAssignments();
+							CodeGenerator.CodegenEndAutoRTFM();
+						}
 
 						if (ScopeBindingData->UEObject->IsA<UClass>())
 						{
@@ -670,9 +687,13 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 
 						OverrideFactoryCodeGenerator.CodegenBeginVerseSTM();
 						EmitMemberAssignments();
-						OverrideFactoryCodeGenerator.CodegenBeginAutoRTFM();
-						EmitMemberAssignments();
-						OverrideFactoryCodeGenerator.CodegenEnd();
+						OverrideFactoryCodeGenerator.CodegenEndVerseSTM();
+						if (bGenerateAutoRTFMBytecode)
+						{
+							OverrideFactoryCodeGenerator.CodegenBeginAutoRTFM();
+							EmitMemberAssignments();
+							OverrideFactoryCodeGenerator.CodegenEndAutoRTFM();
+						}
 					}
 
 					if (ScopeBindingData->BlockFunction && ULANG_ENSURE(AsClass))
@@ -695,9 +716,13 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 
 						BlockCodeGenerator.CodegenBeginVerseSTM();
 						BlockCodeGenerator.EmitBlockFunction(ScopeBindingData, AsClass);
-						BlockCodeGenerator.CodegenBeginAutoRTFM();
-						BlockCodeGenerator.EmitBlockFunction(ScopeBindingData, AsClass);
-						BlockCodeGenerator.CodegenEnd();
+						BlockCodeGenerator.CodegenEndVerseSTM();
+						if (bGenerateAutoRTFMBytecode)
+						{
+							BlockCodeGenerator.CodegenBeginAutoRTFM();
+							BlockCodeGenerator.EmitBlockFunction(ScopeBindingData, AsClass);
+							BlockCodeGenerator.CodegenEndAutoRTFM();
+						}
 
 						FCodeGenerator InitCodeGenerator(
 							*SemanticScopePackage,
@@ -717,9 +742,13 @@ void FSolarisBlueprintAssembler::TranslateExpressions_GenerateCode(const uLang::
 
 						InitCodeGenerator.CodegenBeginVerseSTM();
 						InitCodeGenerator.EmitInitInstanceFunction(ScopeBindingData, AsClass);
-						InitCodeGenerator.CodegenBeginAutoRTFM();
-						InitCodeGenerator.EmitInitInstanceFunction(ScopeBindingData, AsClass);
-						InitCodeGenerator.CodegenEnd();
+						InitCodeGenerator.CodegenEndVerseSTM();
+						if (bGenerateAutoRTFMBytecode)
+						{
+							InitCodeGenerator.CodegenBeginAutoRTFM();
+							InitCodeGenerator.EmitInitInstanceFunction(ScopeBindingData, AsClass);
+							InitCodeGenerator.CodegenEndAutoRTFM();
+						}
 					}
 				}
 			}

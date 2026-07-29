@@ -126,13 +126,11 @@ public:
 		FSolarisScopeBindingDataSimple*              InLinkTimeEvaluationBindingData = nullptr);
 	~FCodeGenerator();
 
-	// the code generator is meant to be invoked twice - initially to 
-	// generate the VerseSTM-enabled variant, and a second time to 
-	// generate the AutoRTFM-enabled variant. This is medium-term
-	// temporary until AutoRTFM is battle tested and shipped.
+	// the code generator emits the VerseSTM-enabled variant and the AutoRTFM-enabled variant.
 	void CodegenBeginVerseSTM();
+	bool CodegenEndVerseSTM();
 	void CodegenBeginAutoRTFM();
-	bool CodegenEnd(); // Return false if failed
+	bool CodegenEndAutoRTFM();
 
 	bool EmitExpression(const uLang::CExpressionBase* Expression, FProperty* ResultDestination = nullptr);
 

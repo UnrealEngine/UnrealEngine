@@ -228,27 +228,30 @@ FCodeGenerator::FCodeGenerator(
 	{
 		FScopedScriptLayer TempLayer(ScriptWriter);
 
-		ScriptWriter << EX_JumpIfNot;
-		AutoRTFMStartLabel = ScriptWriter.EmitJumpTarget();
-
-		bool bCanRunOnClient{false};
-		if (InDefinition)
+		if (BuildContext._Params._bGenerateAutoRTFMBytecode)
 		{
-			if (InDefinition->_EnclosingScope.CanAccessEpicInternal())
-			{
-				bCanRunOnClient = true;
-			}
-			else if (auto* Func = InDefinition->AsNullable<uLang::CFunction>())
-			{
-				bCanRunOnClient = Func->CanBeCalledFromPredicts();
-			}
-		}
+			ScriptWriter << EX_JumpIfNot;
+			AutoRTFMStartLabel = ScriptWriter.EmitJumpTarget();
 
-		UFunction* StmEnabled = UVerseStmLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UVerseStmLibrary, StmEnabled));
-		ScriptWriter << EX_CallMath;
-		ScriptWriter << StmEnabled;
-		ScriptWriter << (bCanRunOnClient ? EX_True : EX_False);
-		ScriptWriter << EX_EndFunctionParms;
+			bool bCanRunOnClient{false};
+			if (InDefinition)
+			{
+				if (InDefinition->_EnclosingScope.CanAccessEpicInternal())
+				{
+					bCanRunOnClient = true;
+				}
+				else if (auto* Func = InDefinition->AsNullable<uLang::CFunction>())
+				{
+					bCanRunOnClient = Func->CanBeCalledFromPredicts();
+				}
+			}
+
+			UFunction* StmEnabled = UVerseStmLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UVerseStmLibrary, StmEnabled));
+			ScriptWriter << EX_CallMath;
+			ScriptWriter << StmEnabled;
+			ScriptWriter << (bCanRunOnClient ? EX_True : EX_False);
+			ScriptWriter << EX_EndFunctionParms;
+		}
 
 		EmitIrStmEnterFrame();
 	}
@@ -556,9 +559,8 @@ void FCodeGenerator::CodegenBeginVerseSTM()
 	ScriptWriter.PushLayer(Lbl);
 }
 
-void FCodeGenerator::CodegenBeginAutoRTFM()
+bool FCodeGenerator::CodegenEndVerseSTM()
 {
-	// finish up the VerseSTM codegen:
 	ScriptWriter.PopLayer();
 
 	FScriptWriter::FailureLabelArrayType FailureSkipLabels;
@@ -597,6 +599,11 @@ void FCodeGenerator::CodegenBeginAutoRTFM()
 		}
 	}
 
+	return WorkingEmitResult != EEmitResult::HasError;
+}
+
+void FCodeGenerator::CodegenBeginAutoRTFM()
+{
 	ScriptWriter.CommitJump(AutoRTFMStartLabel);
 	
 	bCodegenUsingAutoRTFM = true;
@@ -607,7 +614,7 @@ void FCodeGenerator::CodegenBeginAutoRTFM()
 	CodegenPrefix();
 }
 
-bool FCodeGenerator::CodegenEnd()
+bool FCodeGenerator::CodegenEndAutoRTFM()
 {
 	ScriptWriter.PopLayer();
 

@@ -20,6 +20,7 @@ public class SolarisLoadCompiler : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AutoRTFM",
 				"Projects",
 				"VerseNative",
 				"AssetRegistry",
