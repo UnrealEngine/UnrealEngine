@@ -184,7 +184,7 @@ extern "C"
 
 class FUbaCoordinatorHordeModule : public IModuleInterface
 {
-	UBACOORDINATORHORDE_API FUbaCoordinatorHordeModule& Get()
+	FUbaCoordinatorHordeModule& Get()
 	{
 		return FModuleManager::LoadModuleChecked<FUbaCoordinatorHordeModule>(TEXT("UbaCoordinatorHorde"));
 	}

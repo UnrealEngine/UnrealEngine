@@ -46,8 +46,8 @@ enum class EMacTargetArchitecture : uint8
 /**
  * Implements the settings for the Mac target platform.
  */
-UCLASS(config=Engine, defaultconfig)
-class MACTARGETPLATFORMSETTINGS_API UMacTargetSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UMacTargetSettings
 	: public UObject
 {
 public:

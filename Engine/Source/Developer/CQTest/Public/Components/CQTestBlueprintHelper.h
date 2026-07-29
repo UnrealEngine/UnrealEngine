@@ -30,7 +30,7 @@ TEST_CLASS_WITH_FLAGS(MyFixtureName, "BlueprintHelper.Example", EAutomationTestF
 */
 
 /** Utilities for working with Blueprint in C++ Tests */
-struct UE_DEPRECATED(5.5, "Use Helpers/CQTestAssetHelper.h instead") CQTEST_API FCQTestBlueprintHelper
+struct UE_DEPRECATED(5.5, "Use Helpers/CQTestAssetHelper.h instead") FCQTestBlueprintHelper
 {
 	/**
 	 * Finds the UObject given a directory and asset name to find.
@@ -42,7 +42,7 @@ struct UE_DEPRECATED(5.5, "Use Helpers/CQTestAssetHelper.h instead") CQTEST_API 
 	 * 
 	 * @note Method uses a static cache to store information regarding directories and assets.
 	 */
-	UObject* FindDataBlueprint(const FString& Directory, const FString& Name);
+	CQTEST_API UObject* FindDataBlueprint(const FString& Directory, const FString& Name);
 
 	/**
 	 * Gets the UClass of a UObject loaded from a given directory and asset name.
@@ -54,5 +54,5 @@ struct UE_DEPRECATED(5.5, "Use Helpers/CQTestAssetHelper.h instead") CQTEST_API 
 	 *
 	 * @note Method guarantees that the UClass returned is valid, will assert otherwise.
 	 */
-	UClass* GetBlueprintClass(const FString& Directory, const FString& Name);
+	CQTEST_API UClass* GetBlueprintClass(const FString& Directory, const FString& Name);
 };

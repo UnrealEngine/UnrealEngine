@@ -89,7 +89,7 @@ public:
 
 // #TODO 2015-07-24 Refactor
 /** A platform independent representation of a crash */
-class CRASHDEBUGHELPER_API FCrashInfo
+class FCrashInfo
 {
 public:
 	enum
@@ -140,12 +140,12 @@ public:
 	/** 
 	 * Generate a report for the crash in the requested path
 	 */
-	void GenerateReport( const FString& DiagnosticsPath );
+	CRASHDEBUGHELPER_API void GenerateReport( const FString& DiagnosticsPath );
 
 	/** 
 	 * Handle logging
 	 */
-	void Log( FString Line );
+	CRASHDEBUGHELPER_API void Log( FString Line );
 
 private:
 	/** 
@@ -174,7 +174,7 @@ struct FCrashDebugInfo
 };
 
 /** The public interface for the crash dump handler singleton. */
-class CRASHDEBUGHELPER_API ICrashDebugHelper
+class ICrashDebugHelper
 {
 public:
 	/** Virtual destructor */
@@ -185,7 +185,7 @@ public:
 	 *
 	 *	@return	bool		true if successful, false if not
 	 */
-	virtual bool Init();
+	CRASHDEBUGHELPER_API virtual bool Init();
 
 	/**
 	 *	Parse the given crash dump, determining EngineVersion of the build that produced it - if possible. 
@@ -217,7 +217,7 @@ public:
 	/**
 	 *	Extract lines from a source file, and add to the crash report.
 	 */
-	virtual void AddSourceToReport();
+	CRASHDEBUGHELPER_API virtual void AddSourceToReport();
 
 protected:
 	/**
@@ -228,7 +228,7 @@ protected:
 	 *
 	 *	@return	bool				true if successful, false if not
 	 */
-	bool ReadSourceFile( TArray<FString>& OutStrings );
+	CRASHDEBUGHELPER_API bool ReadSourceFile( TArray<FString>& OutStrings );
 
 public:
 	/** A platform independent representation of a crash */

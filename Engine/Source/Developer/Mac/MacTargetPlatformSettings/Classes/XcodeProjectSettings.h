@@ -13,8 +13,8 @@
 /**
  * Implements the settings for Xcode projects
  */
-UCLASS(config=Engine, defaultconfig)
-class MACTARGETPLATFORMSETTINGS_API UXcodeProjectSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UXcodeProjectSettings
     : public UObject
 {
 public:
