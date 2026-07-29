@@ -8,173 +8,45 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/PlatformMisc.h"
 
+#include "TestCommon/Initialization.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 
+#include <catch2/catch_tag_alias_autoregistrar.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include "Misc/FileHelper.h"
-#include "Runtime/Solaris/uLangUE/Public/ULangUEUtils.h"
 #include "uLang/Common/Common.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/HostServices/CoreHelpers.h"
 #include "uLang/HostServices/ProcessUtils.h"
 #include "uLang/SemanticAnalyzer/SemanticAnalyzerPass.h"
 #include "uLang/SourceProject/SourceDataProject.h"
 #include "uLang/Parser/ParserPass.h"
+#include "uLang/SemanticAnalyzer/SemanticAnalyzer.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogVerseMatcher, Log, All);
 
-uLang::CUTF8String CVerseCompilerLowLevelBaseTest::GetBaseResourcePath() const
+
+AssistBaseTest::AssistBaseTest()
 {
-	uLang::CUTF8String CurrentModuleFilename;
-	if (uLang::GetCurrentExecutablePath(CurrentModuleFilename))
-	{
-		uLang::CUTF8String BaseResourceDirectory = uLang::FilePathUtils::GetDirectory(CurrentModuleFilename);
-		BaseResourceDirectory = uLang::FilePathUtils::NormalizePath(BaseResourceDirectory);
-		return uLang::FilePathUtils::CombinePaths(BaseResourceDirectory, "Resources");
-	}
-	return "";
 }
 
-uLang::CUTF8String CVerseCompilerLowLevelBaseTest::GetResourcePath(const uLang::CUTF8String& FolderName, const uLang::CUTF8String& ResourceName) const
+AssistBaseTest::~AssistBaseTest()
+{
+}
+
+uLang::CUTF8String AssistBaseTest::GetBaseResourcePath() const
+{
+	uLang::CUTF8String CurrentModuleFilename;
+	const bool bStat = uLang::GetCurrentExecutablePath(CurrentModuleFilename);
+	uLang::CUTF8String BaseResourceDirectory = uLang::FilePathUtils::GetDirectory(CurrentModuleFilename);
+	BaseResourceDirectory = uLang::FilePathUtils::NormalizePath(BaseResourceDirectory);
+	return uLang::FilePathUtils::CombinePaths(BaseResourceDirectory, "Resources");
+}
+
+uLang::CUTF8String AssistBaseTest::GetResourcePath(const uLang::CUTF8String& FolderName, const uLang::CUTF8String& ResourceName) const
 {
 	const uLang::CUTF8String PlaceholdersVerseScriptPath = uLang::FilePathUtils::CombinePaths(GetBaseResourcePath(), FolderName);
 	return uLang::FilePathUtils::CombinePaths(PlaceholdersVerseScriptPath, ResourceName);
 }
 
-
-CAssistBaseTest::CAssistBaseTest()
-{
-}
-
-CAssistBaseTest::~CAssistBaseTest()
-{
-}
-
-namespace Private
-{
-	uLang::EErrorAction HandleAssert(uLang::EAssertSeverity Severity, const char* ExprText, const char* FileText, int32_t Line, const char* Format, ...)
-	{
-		va_list Args;
-		va_start(Args, Format);
-		uLang::CUTF8String Message(Format, Args);
-		va_end(Args);
-
-		UE_LOG(LogVerseMatcher, Error, TEXT("%s"), UTF8_TO_TCHAR(*Message));
-
-		return (Severity == uLang::EAssertSeverity::Fatal || FPlatformMisc::IsDebuggerPresent())
-			? uLang::EErrorAction::Break
-			: uLang::EErrorAction::Continue;
-	}
-
-	void LogMessage(uLang::ELogVerbosity Verbosity, const char* Format, ...)
-	{
-		va_list Args;
-		va_start(Args, Format);
-		uLang::CUTF8String Message(Format, Args);
-		va_end(Args);
-
-		ELogVerbosity::Type UEVerbosity;
-		switch (Verbosity)
-		{
-		case uLang::ELogVerbosity::Error:   UEVerbosity = ELogVerbosity::Error;   break;
-		case uLang::ELogVerbosity::Warning: UEVerbosity = ELogVerbosity::Warning; break;
-		case uLang::ELogVerbosity::Log:     UEVerbosity = ELogVerbosity::Log;     break;
-		case uLang::ELogVerbosity::Verbose: UEVerbosity = ELogVerbosity::Verbose; break;
-		case uLang::ELogVerbosity::Display:
-		default:                            UEVerbosity = ELogVerbosity::Display; break;
-		}
-
-		FString MessageW(*Message);
-		GLog->Serialize(*MessageW, UEVerbosity, LogVerseMatcher.GetCategoryName());
-	}
-}
-
-
-CMatcherBaseTest::CMatcherBaseTest()
-{
-	uLang::SSystemParams SystemParams = { ULANG_API_VERSION, &malloc, &realloc, &free, &Private::HandleAssert, &Private::LogMessage };
-	uLang::EResult InitResult = uLang::Initialize(SystemParams);
-	REQUIRE(InitResult == uLang::EResult::OK);
-	BuildManager = CreateBuildManager();
-}
-
-CMatcherBaseTest::~CMatcherBaseTest()
-{
-	BuildManager.Reset();
-	uLang::DeInitialize();
-}
-
-uLang::TSPtr<uLang::CProgramBuildManager> CMatcherBaseTest::CreateBuildManager()
-{
-	uLang::SBuildManagerParams BuildManagerParams = {
-		._ToolchainOverrides
-		{
-			.Parser = uLang::TSPtr<uLang::IParserPass>(uLang::TSPtr<uLang::CParserPass>::New()),
-			.SemanticAnalyzer = uLang::TSPtr<uLang::ISemanticAnalyzerPass>(uLang::TSPtr<uLang::CSemanticAnalyzerPass>::New())
-		}
-	};
-
-
-	return uLang::TSPtr<uLang::CProgramBuildManager>::New(BuildManagerParams);
-}
-
-uLang::SBuildResults CMatcherBaseTest::ParseSnippetMapHelper(const uLang::TArray<TPair<uLang::CUTF8String, uLang::CUTF8String>>& SnippetMapping,
-	uLang::TSRef<uLang::CSemanticProgram>& OutProgram)
-{
-	uLang::TSRef<uLang::CDiagnostics> Diagnostics = uLang::TSRef<uLang::CDiagnostics>::New();
-	uLang::SBuildParams BuildParams;
-	BuildParams._bSemanticAnalysisOnly = true;
-
-	const char* PackageName = "TempPackage";
-	const char* PackageVersePath = "/UnrealEngine.com";
-	const uLang::CSourceProject::SPackage& Package = BuildManager->FindOrAddSourcePackage(PackageName, PackageVersePath);
-	Package._Package->SetVerseScope(uLang::EVerseScope::InternalUser);
-	
-	for (auto& [SnippetName, SnippetText] : SnippetMapping)
-	{
-		uLang::TSRef<uLang::ISourceSnippet> Snippet = uLang::TSRef<uLang::CSourceDataSnippet>::New(uLang::CUTF8String{SnippetName}, uLang::CUTF8String{SnippetText});
-		BuildManager->GetSourceProject()->AddSnippet(Snippet, PackageName, PackageVersePath);
-	}
-	
-	
-	uLang::SBuildResults Res = BuildManager->Build(BuildParams, Diagnostics);
-	if (!Res.HasFailure())
-	{
-		OutProgram = BuildManager->GetProgramContext()._Program;
-	}
-	else
-	{
-		for (auto G : Diagnostics->GetGlitches())
-		{
-			UE_LOG(LogVerseMatcher, Error, TEXT("%hs"), G->AsFormattedString().AsCString());
-		}
-	}
-	return Res;
-}
-
-uLang::SBuildResults CMatcherBaseTest::ParseVerseOneFileHelper(const uLang::CUTF8String& VerseFilePath, uLang::TSRef<uLang::CSemanticProgram>& OutProgram)
-{
-	return ParseVerseFilesHelper({VerseFilePath}, OutProgram);
-}
-
-uLang::SBuildResults CMatcherBaseTest::ParseVerseFilesHelper(const uLang::TArray<uLang::CUTF8String>& VerseFilePaths,
-	uLang::TSRef<uLang::CSemanticProgram>& OutProgram)
-{
-	uLang::TArray<TPair<uLang::CUTF8String, uLang::CUTF8String>> SnippetMapping;
-	for (auto SnippetFileName : VerseFilePaths)
-	{
-		FString FilePath = FULangConversionUtils::ULangStrToFString(SnippetFileName);
-		FString FileContent;
-		if (!FFileHelper::LoadFileToString(FileContent, *FilePath))
-		{
-			// Failure: File could not be read
-			UE_LOG(LogTemp, Error, TEXT("Failed to read file at: %s"), *FilePath);
-			return {._IOErrorsFound = true};
-		}
-		SnippetMapping.Emplace(SnippetFileName, FULangConversionUtils::FStringToULangStr(FileContent));
-	}
-
-	return ParseSnippetMapHelper(SnippetMapping, OutProgram);
-}

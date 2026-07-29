@@ -10,75 +10,27 @@
 #include "uLang/Toolchain/ModularFeatureManager.h"
 #include "uLang/Toolchain/Toolchain.h"
 
-#include <ostream>
 
 namespace uLang
 {
-class CProgramBuildManager;
-class CParserPass;
-
-inline std::ostream& operator<<(std::ostream& OutputStream, const STextPosition& TextPosition)
-{
-	OutputStream << TextPosition._Row << ":" << TextPosition._Column;
-	return OutputStream;
+	class CProgramBuildManager;
+	class CParserPass;
 }
 
-inline std::ostream& operator<<(std::ostream& OutputStream, const STextRange& Locus)
-{
-	OutputStream << "Locus(From " << Locus.GetBegin() << " , To " <<  Locus.GetEnd() << ")";
-	return OutputStream;
-}
-
-}
-
-namespace Verse
-{
-inline std::ostream& operator<<(std::ostream& OutputStream, const SLocus& Locus)
-{
-	OutputStream << "Locus(From " << Locus.GetBegin() << " , To " <<  Locus.GetEnd() << ")";
-	return OutputStream;
-}
-}
-
-class CVerseCompilerLowLevelBaseTest
+class AssistBaseTest
 {
 public:
-	CVerseCompilerLowLevelBaseTest() = default;
-	virtual ~CVerseCompilerLowLevelBaseTest() = default;
+	AssistBaseTest();
+	virtual ~AssistBaseTest();
 
 protected:
 	
 	uLang::CUTF8String GetBaseResourcePath() const;
 	uLang::CUTF8String GetResourcePath(const uLang::CUTF8String& FolderName, const uLang::CUTF8String& ResourceName) const;
-};
-
-class CAssistBaseTest : public CVerseCompilerLowLevelBaseTest
-{
-public:
-	CAssistBaseTest();
-	virtual ~CAssistBaseTest() override;
-
-protected:
 	
 	uLang::TModularFeatureRegHandle<uLang::CParserPass> ParserPass;
 	uLang::TModularFeatureRegHandle<uLang::CAvailableAttributeVstFilter> AvailableAttributeVstFilter;
 	uLang::TModularFeatureRegHandle<uLang::CSemanticAnalyzerPass> SemanticAnalyzer;
 	uLang::TModularFeatureRegHandle<uLang::CIrGeneratorPass> IrGenerator;
 };
-
-class CMatcherBaseTest : public CVerseCompilerLowLevelBaseTest
-{
-public:
-	CMatcherBaseTest();
-	virtual ~CMatcherBaseTest() override;
-		
-	uLang::TSPtr<uLang::CProgramBuildManager> CreateBuildManager();
-	uLang::SBuildResults ParseSnippetMapHelper(const uLang::TArray<TPair<uLang::CUTF8String, uLang::CUTF8String>>& SnippetMapping, uLang::TSRef<uLang::CSemanticProgram>& OutProgram);
-	uLang::SBuildResults ParseVerseOneFileHelper(const uLang::CUTF8String& VerseFilePath, uLang::TSRef<uLang::CSemanticProgram>& OutProgram);
-	uLang::SBuildResults ParseVerseFilesHelper(const uLang::TArray<uLang::CUTF8String>& VerseFilePaths, uLang::TSRef<uLang::CSemanticProgram>& OutProgram);
-
-protected:
-	uLang::TSPtr<uLang::CProgramBuildManager> BuildManager;
-};
-
 
