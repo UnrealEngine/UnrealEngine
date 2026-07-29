@@ -10,6 +10,7 @@ FScenePrimitiveDataRenderer::FScenePrimitiveDataRenderer(SceneData::FDependencyM
 	, GPUSceneDirty(*this)
 	, PendingAddStaticMeshes(*this)
 	, PendingAddToScene(*this)
+	, IsDrawnChanged(*this)
 	, SceneInfos(*this)
 	, PrimitiveSceneProxies(*this)
 	, Transforms(*this)

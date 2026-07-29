@@ -1839,6 +1839,11 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 
 			PrimitiveSceneProxy->SetIsDrawn_RenderThread(bInIsDrawn);
 
+			if (bPrimitiveIndexValid)
+			{
+				PrimitiveData.IsDrawnChanged.MarkDirty(PrimitiveSceneInfo->GetPersistentIndex());
+			}
+
 			if (bInIsDrawn && bPrimitiveIndexValid)
 			{
 				DistanceFieldSceneData.AddPrimitive(PrimitiveSceneInfo);
@@ -4362,7 +4367,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 		for (FMatrix& PrimitiveTransform : TransformsRW)
 		{
 			PrimitiveTransform.SetOrigin(PrimitiveTransform.GetOrigin() + InOffset);
-		}
+	}
 	}
 
 	// Primitive bounds
@@ -4371,7 +4376,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 		for (FPrimitiveBounds& Bounds : BoundsRW)
 		{
 			Bounds.BoxSphereBounds.Origin += InOffset;
-		}
+	}
 	}
 
 #if RHI_RAYTRACING
@@ -4387,7 +4392,7 @@ void FScene::ApplyWorldOffset_RenderThread(FRHICommandListBase& RHICmdList, cons
 		for (FBoxSphereBounds& OcclusionBounds : OcclusionBoundsRW)
 		{
 			OcclusionBounds.Origin += InOffset;
-		}
+	}
 	}
 	
 	// Precomputed light volumes & indirect lighting cache invalidation
@@ -5337,7 +5342,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				const FInstanceDataBufferHeader& InstanceDataBufferHeader = InstanceDatas[PersistentIndex].GetHeader();
 
 				// Append to queue if not added (if it is also added it will already be queued up)
-				if (InstanceDataAllocation.NumInstanceSceneDataEntries != InstanceDataBufferHeader.NumInstances
+				if (InstanceDataAllocation.NumInstanceSceneDataEntries != InstanceDataBufferHeader.NumInstances 
 					|| (InstanceDataBufferHeader.NumInstances > 0 && InstanceDataAllocation.InstancePayloadDataStride != InstanceDataBufferHeader.PayloadDataStride)
 					// GPUScene defrag forces a realloc even when count/stride are unchanged, so the slots pack toward lower offsets.
 					|| UpdateInstance.Payload.bForceReallocate)
@@ -5603,7 +5608,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			const FMatrix& LocalToWorld = Item.Payload.LocalToWorld;
 			const FVector& AttachmentRootPosition = Item.Payload.AttachmentRootPosition;
 			const FPersistentPrimitiveIndex PersistentIndex = Item.SceneInfo->GetPersistentIndex();
-			
+
 			check(PrimitiveSceneProxy->GetPrimitiveSceneInfo()->PackedIndex != INDEX_NONE);
 
 			FScopeCycleCounter Context(PrimitiveSceneProxy->GetStatId());
@@ -5737,7 +5742,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	bSkipAlwaysVisible = false;
 #else
 	bSkipAlwaysVisible = GVisibilitySkipAlwaysVisible != 0 && PrimitiveData.AlwaysVisible.AnyValueSet();
-#endif
+		#endif
 
 	// Allocate all instance slots. Needs to happen after the instance data is updated since that may change the counts.
 	GPUScene.AllocateGPUSceneInstances();
@@ -5915,7 +5920,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 
 	});
-	}
+			}
 
 #if RHI_RAYTRACING
 	if (IsRayTracingEnabled(GetShaderPlatform()))

@@ -70,6 +70,8 @@ public:
 	FDataArrayDirty PendingAddStaticMeshes;
 	// Primitives queued for FPrimitiveSceneInfo::AddToScene this scene update (added or re-added after transform/instance changes).
 	FDataArrayDirty PendingAddToScene;
+	// Marked if changed by FScene::UpdatePrimitivesIsDrawn_RenderThread (runs between scene updates).
+	FDataArrayDirty IsDrawnChanged;
 
 	// Core per-primitive data, keyed by persistent primitive index. The packed sort order lives only in
 	// FScene::PackedToPersistentIndexMap; iteration over these arrays is guided by the allocated-id mask.
