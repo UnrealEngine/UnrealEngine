@@ -516,6 +516,8 @@ RWByteAddressBuffer RWGeometryIndexAndFlagsBuffer;
 RWStructuredBuffer<uint> RWClusterCount;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC> RWCLASBuildDescs;
 
+uint MaxGeometryIndex;
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
@@ -572,6 +574,7 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 
 			const uint RelativeMaterialIndex = GetRelativeMaterialIndex(Cluster, TriangleIndex);
 			const uint SegmentIndex = SegmentMappingBuffer.Load<uint>((RequestData.SegmentMappingOffset + RelativeMaterialIndex) * uint(sizeof(uint)));
+			check(SegmentIndex <= MaxGeometryIndex);
 			RWGeometryIndexAndFlagsBuffer.Store(RequestData.GeometryIndexAndFlagsBufferOffset + TriangleIndex * 4, SegmentIndex);
 		}
 
