@@ -16,7 +16,7 @@ import { configFilePath, loadConfigFile } from './config-loader'
 
 const logger = new ContextualLogger('OktaOAuth')
 
-const OAUTH_SCOPES = ['openid', 'profile', 'email']
+const OAUTH_SCOPES = ['openid', 'profile', 'email', 'groups']
 
 export interface OktaConfig {
 	clientId: string
@@ -93,7 +93,6 @@ export interface TokenExchangeParams {
 
 export interface TokenExchangeResult {
 	idToken: string
-	accessToken: string
 }
 
 export async function exchangeCodeForTokens(cfg: OktaConfig, params: TokenExchangeParams): Promise<TokenExchangeResult> {
@@ -116,10 +115,10 @@ export async function exchangeCodeForTokens(cfg: OktaConfig, params: TokenExchan
 	if (parsed.error) {
 		throw new Error(`Okta token exchange failed: ${parsed.error} - ${parsed.error_description ?? ''}`)
 	}
-	if (!parsed.id_token || !parsed.access_token) {
-		throw new Error('Okta token exchange response missing id_token or access_token')
+	if (!parsed.id_token) {
+		throw new Error('Okta token exchange response missing id_token')
 	}
-	return { idToken: parsed.id_token, accessToken: parsed.access_token }
+	return { idToken: parsed.id_token }
 }
 
 export async function fetchUserInfo(cfg: OktaConfig, accessToken: string): Promise<OktaUserInfo> {
