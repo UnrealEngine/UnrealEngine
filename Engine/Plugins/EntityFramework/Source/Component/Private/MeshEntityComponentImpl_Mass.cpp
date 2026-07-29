@@ -94,6 +94,11 @@ UBodySetup* FMeshEntityComponentImpl_Mass::GetBodySetup() const
 	return nullptr;
 }
 
+void FMeshEntityComponentImpl_Mass::UpdateMeshTransform(float DeltaTime)
+{
+	// @Todo implement for mass
+}
+
 void FMeshEntityComponentImpl_Mass::SetParameterFromProperty(const FProperty* InProperty)
 {
 	// @Todo implement for mass

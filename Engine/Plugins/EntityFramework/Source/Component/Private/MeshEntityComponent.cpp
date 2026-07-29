@@ -609,8 +609,6 @@ namespace verse {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::UpdateMeshTransform);
 
-		// Impls should prefer connecting directly to the transform component's transform-changed
-		// connector (as UMeshEntityComponentImpl does); this callback remains for simple impls.
 		if (Impl)
 		{
 			Impl->UpdateMeshTransform(DeltaTime);

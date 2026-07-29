@@ -44,7 +44,6 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	virtual FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const PURE_VIRTUAL(FMeshEntityComponentImpl::ComputeBounds, return FBoxSphereBounds(); );
 	virtual FBoxSphereBounds ComputeLocalBounds() const { return ComputeBounds(FTransform::Identity); }
 	UE_API virtual void UpdateRenderProxy(float DeltaTime);
-	UE_API virtual void UpdateRenderProxyTransform(float DeltaTime);
 	UE_API virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc();
 
 	// Pushes the current custom primitive data to the renderer. Called after the per-player callback pass.
@@ -55,6 +54,7 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	UE_API void ClearRenderTransformOverride();
 	const FUpdateConnector& GetRenderProxyUpdateConnector() const { return RenderProxyUpdate; }
 
+	UE_API virtual void UpdateMeshTransform(float DeltaTime) override;
 	UE_API virtual void RegisterRenderProxyUpdate();
 	UE_API virtual void UnregisterRenderProxyUpdate();
 	UE_API void SignalRenderProxyUpdate();
@@ -159,7 +159,6 @@ protected:
 	TOptional<FTransform> RenderTransformOverride;
 
 	FUpdateConnector RenderProxyUpdate;
-	FUpdateConnector RenderProxyTransformUpdate;
 	FUpdateConnector UpdateRenderProxySignal;
 
 	FPrimitiveSceneInfoData	PrimitiveSceneData;

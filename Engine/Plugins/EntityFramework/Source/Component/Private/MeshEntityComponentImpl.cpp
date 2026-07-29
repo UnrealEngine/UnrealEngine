@@ -146,18 +146,7 @@ void FMeshEntityComponentImpl::RegisterRenderProxyUpdate()
 	if (ensure(ExecutionSubSystem))
 	{
 		UpdateRenderProxySignal = ExecutionSubSystem->GetEndFrame()->RegisterSyncNode(FName("RenderProxyUpdate"), true);
-		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime){UpdateRenderProxy(DeltaTime);}, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
-
-		// Run the transform update off the transform-changed connector directly, anchored to the
-		// EndFrame window so a signal raised at any earlier point of the frame is consumed this frame.
-		verse::entity* OwningEntity = GetEntity();
-		verse::transform_component* TransformComponent = OwningEntity ? OwningEntity->GetComponentByType<verse::transform_component>() : nullptr;
-		if (TransformComponent)
-		{
-			FUpdateDependencies TransformUpdateDeps;
-			TransformUpdateDeps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-			RenderProxyTransformUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxyTransform(DeltaTime);}, TransformUpdateDeps);
-		}
+		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxy(DeltaTime); }, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
 	}
 }
 
@@ -203,10 +192,6 @@ void FMeshEntityComponentImpl::EndSimulation()
 void FMeshEntityComponentImpl::UnregisterRenderProxyUpdate()
 {
 	FExecutionManager::Get().Unregister(RenderProxyUpdate);
-	if (RenderProxyTransformUpdate.IsConnected())
-	{
-		FExecutionManager::Get().Unregister(RenderProxyTransformUpdate);
-	}
 	FExecutionManager::Get().Unregister(UpdateRenderProxySignal);
 }
 
@@ -496,10 +481,10 @@ void FMeshEntityComponentImpl::RecreateRenderState()
 	}
 }
 
-void FMeshEntityComponentImpl::UpdateRenderProxyTransform(float DeltaTime)
+void FMeshEntityComponentImpl::UpdateMeshTransform(float DeltaTime)
 {
 	bRenderTransformDirty = true;
-	UpdateRenderProxy(DeltaTime);
+	SignalRenderProxyUpdate();
 }
 
 #if WITH_EDITOR

@@ -65,6 +65,11 @@ UBodySetup* FMeshEntityComponentImpl_Landscape::GetBodySetup() const
 	return nullptr;  // ULandscapeHeightfieldCollisionComponent doesn't use a UBodySetup
 }
 
+void FMeshEntityComponentImpl_Landscape::UpdateMeshTransform(float DeltaTime)
+{
+	//Do nothing
+}
+
 void FMeshEntityComponentImpl_Landscape::SetParameterFromProperty(const FProperty* InProperty)
 {
 	// No properties managed from verse, currently.

@@ -42,7 +42,7 @@ struct FMeshEntityComponentBaseImpl
 	virtual void BeginSimulation() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::BeginSimulation, );
 	virtual void EndSimulation() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::EndSimulation, );
 	virtual UBodySetup* GetBodySetup() const PURE_VIRTUAL(FMeshEntityComponentBaseImpl::GetBodySetup, return nullptr; );
-	virtual void UpdateMeshTransform(float DeltaTime) {}
+	virtual void UpdateMeshTransform(float DeltaTime) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::UpdateMeshTransform, );
 	virtual void SetParameterFromProperty(const FProperty* InProperty) PURE_VIRTUAL(FMeshEntityComponentBaseImpl::SetParameterFromProperty, );
 	virtual void OnVisualPropertyChanged() PURE_VIRTUAL(FMeshEntityComponentBaseImpl::OnVisualPropertyChanged, );
 	virtual bool IsAddedToWorld()  PURE_VIRTUAL(FMeshEntityComponentBaseImpl::IsAddedToWorld, return false; );

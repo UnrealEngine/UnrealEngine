@@ -20,6 +20,7 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual void BeginSimulation() override;
 	virtual void EndSimulation() override;
 	virtual UBodySetup* GetBodySetup() const override;
+	virtual void UpdateMeshTransform(float DeltaTime) override;
 	virtual void SetParameterFromProperty(const FProperty* InProperty) override;
 	virtual void OnVisualPropertyChanged() override;
 	virtual bool IsAddedToWorld()  override;
