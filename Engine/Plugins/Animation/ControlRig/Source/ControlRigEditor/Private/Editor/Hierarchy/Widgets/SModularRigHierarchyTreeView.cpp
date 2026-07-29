@@ -1253,14 +1253,18 @@ bool SModularRigHierarchyTreeView::SetArrayConnectorTarget(const FRigElementKey&
 
 	TArray<FRigElementKey> Targets = GetConnectorTargets(InConnectorKey);
 
-	if (!bIsPending &&
-		(!Targets.IsValidIndex(TargetIndex) || Targets[TargetIndex] == InNewTarget))
+	// A pending row inserts at TargetIndex, so its valid range includes Targets.Num() (append).
+	const bool bIsValidTargetIndex = 
+		Targets.IsValidIndex(TargetIndex) ||
+		(bIsPending && TargetIndex == Targets.Num());
+	if (!bIsValidTargetIndex)
 	{
 		return false;
 	}
 
-	// A pending row inserts at TargetIndex, so the valid range includes Targets.Num() (append).
-	if (bIsPending && (TargetIndex < 0 || TargetIndex > Targets.Num()))
+	// Re-resolving a row to the target it already holds changes nothing.
+	const bool bIsRedundantEdit = !bIsPending && Targets[TargetIndex] == InNewTarget;
+	if (bIsRedundantEdit)
 	{
 		return false;
 	}
