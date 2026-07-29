@@ -877,6 +877,6 @@ UE_FORCEINLINE_HINT void operator<<(SlotType Slot, TPagedArray<ElementType, Page
 	UE::Core::PagedArray::Private::SerializeStructured(Slot, InOutPagedArray);
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/StructuredArchive.h"
 #endif

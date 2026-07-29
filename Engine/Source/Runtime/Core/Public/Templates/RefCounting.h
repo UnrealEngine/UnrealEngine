@@ -542,7 +542,7 @@ template <
 	return NewObject;
 }
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryLayout.h"
 #endif

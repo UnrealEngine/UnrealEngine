@@ -1871,6 +1871,6 @@ inline constexpr bool TIsTSet_V<UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>
 
 #undef TSETPRIVATEFRIEND
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/StructuredArchive.h"
 #endif

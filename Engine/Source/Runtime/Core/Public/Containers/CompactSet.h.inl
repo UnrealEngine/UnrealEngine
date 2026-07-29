@@ -1841,6 +1841,6 @@ inline constexpr bool TIsTSet_V<UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator
 #undef TSETPRIVATEFRIEND
 #undef UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/StructuredArchive.h"
 #endif
