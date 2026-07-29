@@ -25,12 +25,18 @@ namespace UE::RemoteObject::Serialization
 	*/
 	struct FRemoteObjectHeader
 	{
+		/**
+		* Offset of this object's data in the serialized object data.
+		* Headers are serialized before the object data so this value is not known when a header is written: it's serialized
+		* as a placeholder and patched up afterwards. It MUST stay the first serialized member (and so the first member here)
+		* because that's what lets the writer know where the placeholder landed (see SerializeObjectDataInternal)
+		*/
+		int32 StartOffset = 0;
 		FRemoteObjectTables::FNameIndexType Name;
-		FRemoteObjectTables::FNameIndexType RemoteId;		
+		FRemoteObjectTables::FNameIndexType RemoteId;
 		TObjectPtr<UObject> Outer;
 		TObjectPtr<UObject> Archetype;
 		int32 InternalFlags = 0;
-		int32 StartOffset = 0;
 
 		/** Transient (SerialNumber is local-only but it's stored here for convenience when deserializing object data) */
 		int32 SerialNumber = 0;

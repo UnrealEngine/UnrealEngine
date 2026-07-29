@@ -831,13 +831,16 @@ using FRemoteObjectReaderScope = TRemoteObjectArchiveScope<FMemoryReader>;
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 {
+	// StartOffset must remain the first member serialized here: the writer relies on it being at the very beginning of
+	// a header to know where its placeholder value was serialized so that it can be patched up once the object data
+	// has been serialized (see SerializeObjectDataInternal)
+	Ar << Header.StartOffset;
 	Ar << Header.Name;
 	Ar << Header.RemoteId;
 	// Header.Class is intentionally NOT serialized. It duplicates FPackedRemoteObjectHeader::ClassIndex
 	Ar << Header.Outer;
 	Ar << Header.Archetype;
 	Ar << Header.InternalFlags;
-	Ar << Header.StartOffset;
 
 	return Ar;
 }
@@ -1162,7 +1165,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	return Object;
 }
 
-FORCENOINLINE void SortRemoteObjectHeadersByOuter(FArchiveRemoteObjectWriter& Ar, TArray<FRemoteObjectHeader>& ObjectHeaders)
+FORCENOINLINE void SortObjectsToSerializeByOuter(FArchiveRemoteObjectWriter& Ar, TArray<UObject*>& ObjectsToSerialize)
 {
 	using namespace UE::CoreUObject::Private;
 
@@ -1170,10 +1173,10 @@ FORCENOINLINE void SortRemoteObjectHeadersByOuter(FArchiveRemoteObjectWriter& Ar
 	{
 		TMap<UObject*, int32> OuterLevelMap;
 
-		bool operator()(const FRemoteObjectHeader& A, const FRemoteObjectHeader& B) const
+		bool operator()(const UObject& A, const UObject& B) const
 		{
-			int32 OuterALevel = OuterLevelMap.FindChecked(NoResolveObjectHandleNoRead(A.Outer.GetHandle()));
-			int32 OuterBLevel = OuterLevelMap.FindChecked(NoResolveObjectHandleNoRead(B.Outer.GetHandle()));
+			int32 OuterALevel = OuterLevelMap.FindChecked(FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(&A));
+			int32 OuterBLevel = OuterLevelMap.FindChecked(FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(&B));
 			return OuterALevel > OuterBLevel;
 		}
 	} Predicate;
@@ -1189,10 +1192,10 @@ FORCENOINLINE void SortRemoteObjectHeadersByOuter(FArchiveRemoteObjectWriter& Ar
 	//                    |                  |
 	//                SubobjectA        SubobjectB (leaf = no index)
 
-	for (FRemoteObjectHeader& Header : ObjectHeaders)
+	for (UObject* ObjectToSerialize : ObjectsToSerialize)
 	{
 		int32 CurrentObjectOuterLevel = 0;
-		for (UObject* Outer = NoResolveObjectHandleNoRead(Header.Outer.GetHandle()); Outer; Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Outer))
+		for (UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(ObjectToSerialize); Outer; Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Outer))
 		{
 			int32& OuterIndex = Predicate.OuterLevelMap.FindOrAdd(Outer, CurrentObjectOuterLevel);
 			if (OuterIndex < CurrentObjectOuterLevel)
@@ -1203,32 +1206,31 @@ FORCENOINLINE void SortRemoteObjectHeadersByOuter(FArchiveRemoteObjectWriter& Ar
 		}
 	}
 
-	// Sort object headers from the outermost to the innermost object
+	// Sort objects from the outermost to the innermost object
 	if (Predicate.OuterLevelMap.Num() > 1)
 	{
-		ObjectHeaders.Sort<FOuterSortPredicate>(Predicate);
+		ObjectsToSerialize.Sort<FOuterSortPredicate>(Predicate);
 	}
 
-	// Make sure the root object header is still the first header in the array
-	checkf(FRemoteObjectId(Ar.GetRootObject()) == Ar.GetRemoteObjectId(ObjectHeaders[0].RemoteId), TEXT("Root object id (%s) does not match the first object header id (%s)."),
-		*FRemoteObjectId(Ar.GetRootObject()).ToString(), *Ar.GetRemoteObjectId(ObjectHeaders[0].RemoteId).ToString());
+	// Make sure the root object is still the first object in the array
+	checkf(Ar.GetRootObject() == ObjectsToSerialize[0], TEXT("Root object (%s) does not match the first object to serialize (%s)."),
+		*GetPathNameSafe(Ar.GetRootObject()), *GetPathNameSafe(ObjectsToSerialize[0]));
 
-#if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION && UE_WITH_REMOTE_OBJECT_HANDLE
-	// Make sure the header array is sorted. Build a RemoteId->index map once so this verification is O(N) instead of O(N^2).
-	TMap<FRemoteObjectId, int32> HeaderIndexByRemoteId;
-	HeaderIndexByRemoteId.Reserve(ObjectHeaders.Num());
-	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
+#if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
+	// Make sure the array is sorted. Build an object->index map once so this verification is O(N) instead of O(N^2).
+	TMap<UObject*, int32> IndexByObject;
+	IndexByObject.Reserve(ObjectsToSerialize.Num());
+	for (int32 ObjectIndex = 0; ObjectIndex < ObjectsToSerialize.Num(); ++ObjectIndex)
 	{
-		HeaderIndexByRemoteId.Add(Ar.GetRemoteObjectId(ObjectHeaders[HeaderIndex].RemoteId), HeaderIndex);
+		IndexByObject.Add(ObjectsToSerialize[ObjectIndex], ObjectIndex);
 	}
-	for (int32 HeaderIndex = 0; HeaderIndex < ObjectHeaders.Num(); ++HeaderIndex)
+	for (int32 ObjectIndex = 0; ObjectIndex < ObjectsToSerialize.Num(); ++ObjectIndex)
 	{
-		FRemoteObjectHeader& Header = ObjectHeaders[HeaderIndex];
-		FRemoteObjectId OuterId = Header.Outer.GetRemoteId();
-		const int32* OuterHeaderIndexPtr = HeaderIndexByRemoteId.Find(OuterId);
-		const int32 OuterHeaderIndex = OuterHeaderIndexPtr ? *OuterHeaderIndexPtr : INDEX_NONE;
-		checkf(OuterHeaderIndex < HeaderIndex, TEXT("Serialized object's[%d] %s Outer[%d] %s is serialized after the object"),
-			HeaderIndex, *Ar.GetRemoteObjectId(Header.RemoteId).ToString(ERemoteIdToStringVerbosity::PathName), OuterHeaderIndex, *OuterId.ToString(ERemoteIdToStringVerbosity::PathName));
+		UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(ObjectsToSerialize[ObjectIndex]);
+		const int32* OuterIndexPtr = IndexByObject.Find(Outer);
+		const int32 OuterIndex = OuterIndexPtr ? *OuterIndexPtr : INDEX_NONE;
+		checkf(OuterIndex < ObjectIndex, TEXT("Serialized object's[%d] %s Outer[%d] %s is serialized after the object"),
+			ObjectIndex, *GetPathNameSafe(ObjectsToSerialize[ObjectIndex]), OuterIndex, *GetPathNameSafe(Outer));
 	}
 #endif // UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
 }
@@ -1239,59 +1241,77 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 
 	using namespace UE::RemoteObject::Handle;
 
-	TArray<FRemoteObjectHeader> ObjectHeaders;
-	int32 HeaderOffset = 0;
-
-	int32 OffsetOfHeaderOffset = 0;
 	{
 		FRemoteObjectWriterScope Scope(Ar, TEXT("Header"));
 		Ar << RequestedObjectId;
-		OffsetOfHeaderOffset = IntCastChecked<int32>(Ar.Tell());
-		Ar << HeaderOffset;
 	}
 
-	// do/while loop was removed here. Previously we serialized the root object and discovered new objects to serialize
-	// while serializing the root object and then its subobjects. Now  we find the entire hierarchy of objects
-	// to serialize in SerializeObjectData() with GetObjectWithOuter() so no new objects to serialize will ever be discovered 
-	// while serializing the prefetched hierarchy. Also previously we could skip a subobject (which could've been the requested object)
-	// if it was not directly referenced by the root object. We no longer have this problem with GetObjectWithOuter().
-	for (int32 SerializedObjectIndex = 0; SerializedObjectIndex < Ar.GetObjectsToSerialize().Num(); ++SerializedObjectIndex)
+	// The entire hierarchy of objects to serialize is found up-front in SerializeObjectData() with GetObjectsWithOuter()
+	// and no new objects to serialize will ever be discovered while serializing it, so all object headers can be
+	// populated and serialized before any object data (the only value that isn't known yet is FRemoteObjectHeader::StartOffset
+	// which gets patched up once the object data has been serialized).
+	TArray<UObject*>& ObjectsToSerialize = Ar.GetObjectsToSerialize();
+
+	// Sort objects from the outermost to the innermost so that the receiver constructs Outers before their inner objects. Skip sorting if there's just one object.
+	if (ObjectsToSerialize.Num() > 1)
 	{
-		UObject* ObjectToSerialize = Ar.GetObjectsToSerialize()[SerializedObjectIndex];
+		TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataSortHeaders);
+		SortObjectsToSerializeByOuter(Ar, ObjectsToSerialize);
+	}
+
+	OutObjects.Append(ObjectsToSerialize);
+	checkf(OutObjects.Contains(RequestedObject), TEXT("Requested object %s was NOT serialized"), *RequestedObject->GetPathName());
+
+	TArray<FRemoteObjectHeader> ObjectHeaders;
+	ObjectHeaders.Reserve(ObjectsToSerialize.Num());
+	for (UObject* ObjectToSerialize : ObjectsToSerialize)
+	{
+		Ar.PopulateObjectHeader(ObjectToSerialize, ObjectHeaders.Emplace_GetRef());
+	}
+
+	Ar.CreatePackedObjectHeaders(ObjectHeaders);
+
+	// Serialize the object headers with a placeholder StartOffset for each of them and remember where each of the placeholders
+	// was serialized so that they can be updated with the actual object data offsets below
+	TArray<int32> StartOffsetPositions;
+	StartOffsetPositions.Reserve(ObjectHeaders.Num());
+	{
+		FRemoteObjectWriterScope Scope(Ar, TEXT("ObjectHeaders"));
+
+		// This mirrors the TArray<> format expected by 'Ar << ObjectHeaders' in DeserializeObjectDataInternal: the number of elements followed by the elements themselves
+		int32 NumObjectHeaders = ObjectHeaders.Num();
+		Ar << NumObjectHeaders;
+
+		for (FRemoteObjectHeader& Header : ObjectHeaders)
+		{
+			// StartOffset is the first member of a serialized header (see operator<<) so the current offset is where its placeholder value lands
+			StartOffsetPositions.Add(IntCastChecked<int32>(Ar.Tell()));
+			Ar << Header;
+		}
+	}
+
+	for (int32 SerializedObjectIndex = 0; SerializedObjectIndex < ObjectHeaders.Num(); ++SerializedObjectIndex)
+	{
+		UObject* ObjectToSerialize = ObjectsToSerialize[SerializedObjectIndex];
+		FRemoteObjectHeader& SerializedHeader = ObjectHeaders[SerializedObjectIndex];
 
 		FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);
-		FRemoteObjectHeader Header;
-		Ar.PopulateObjectHeader(ObjectToSerialize, Header);
-
-		FRemoteObjectHeader& SerializedHeader = ObjectHeaders.Emplace_GetRef(Header);
-		OutObjects.Add(ObjectToSerialize);
-
 		SerializedHeader.StartOffset = IntCastChecked<int32>(Ar.Tell());
 
 		Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
 	}
 
-	checkf(OutObjects.Contains(RequestedObject), TEXT("Requested object %s was NOT serialized"), *RequestedObject->GetPathName());
+	checkf(ObjectsToSerialize.Num() == ObjectHeaders.Num(), TEXT("The list of objects to serialize has changed while serializing object data for %s (%d objects, %d headers)"),
+		*RequestedObjectId.ToString(), ObjectsToSerialize.Num(), ObjectHeaders.Num());
 
-	HeaderOffset = IntCastChecked<int32>(Ar.Tell());
-	Ar.Seek(OffsetOfHeaderOffset);
-	Ar << HeaderOffset;
-	Ar.Seek(HeaderOffset);
-
-	// Sort objects from the outermost to the innermost. 
-	// Skip sorting if there's just one object or we're resetting a borrowed object because CDO delta serialization substitutes serialized objects (archetypes) with their instances and the outers don't match
-	if (OutObjects.Num() > 1)
+	// Update the already serialized StartOffsets to match where the object data was actually serialized
+	const int32 EndOfObjectDataOffset = IntCastChecked<int32>(Ar.Tell());
+	for (int32 SerializedObjectIndex = 0; SerializedObjectIndex < ObjectHeaders.Num(); ++SerializedObjectIndex)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataSortHeaders);
-		SortRemoteObjectHeadersByOuter(Ar, ObjectHeaders);
+		Ar.Seek(StartOffsetPositions[SerializedObjectIndex]);
+		Ar << ObjectHeaders[SerializedObjectIndex].StartOffset;
 	}
-
-	Ar.CreatePackedObjectHeaders(ObjectHeaders);
-
-	{
-		FRemoteObjectWriterScope Scope(Ar, TEXT("ObjectHeaders"));
-		Ar << ObjectHeaders;
-	}
+	Ar.Seek(EndOfObjectDataOffset);
 }
 
 FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags)
@@ -1419,7 +1439,6 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 	TRACE_CPUPROFILER_EVENT_SCOPE(DeserializeObjectData);
 
 	FRemoteObjectId RequestedObjectId;
-	int32 HeaderOffset = 0;
 	TArray<FRemoteObjectHeader> ObjectHeaders;
 	TArray<TObjectPtr<UObject>> ResolvedPathNameObjects;
 	int32 RequestedObjectIndex = -1;
@@ -1427,12 +1446,10 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("Header"));
 		Ar << RequestedObjectId;
-		Ar << HeaderOffset;
 	}
 
-	const int32 ObjectDataOffset = IntCastChecked<int32>(Ar.Tell());
-
-	Ar.Seek(HeaderOffset);
+	// Object headers precede the object data (see SerializeObjectDataInternal) and each of them stores the offset
+	// its object's data was serialized at, so the data is seeked to per object when deserializing it below
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("ObjectHeaders"));
 		Ar << ObjectHeaders;
@@ -1447,7 +1464,6 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 		const FNameIndexType ClassPathNameIndex = ObjectData.SerializedObjectHeaders[HeaderIndex].ClassIndex;
 		ObjectHeaders[HeaderIndex].Class = CastChecked<UClass>(Ar.GetResolvedPathNameObject(ClassPathNameIndex));
 	}
-	Ar.Seek(ObjectDataOffset);
 
 	if (ObjectHeaders.Num())
 	{
