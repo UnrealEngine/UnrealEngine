@@ -3,6 +3,7 @@
 #include "NNEModelData.h"
 
 #include "NNE.h"
+#include "Containers/StringView.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Serialization/CustomVersion.h"
@@ -28,6 +29,9 @@ namespace UE::NNE::ModelData
 
 	const FGuid GUID(0x9513202e, 0xeba1b279, 0xf17fe5ba, 0xab90c3f2);
 	FCustomVersionRegistration NNEModelDataVersion(GUID, Version::Latest, TEXT("NNEModelDataVersion"));// Always save with the latest version
+
+	// Prefix of the key that stores serialized runtime settings in the version of AdditionalFileData that is passed into INNERuntime::CanCreateModelData and INNERuntime::CreateModelData
+	constexpr FStringView RuntimeSettingsKeyPrefix = TEXTVIEW("RuntimeSettings");
 
 	FString GetRuntimesAsString(TArrayView<const FString> Runtimes)
 	{
@@ -105,7 +109,7 @@ namespace UE::NNE::ModelData
 	}
 
 	template<class Value> 
-	const FString* FindLongestKeyWithPrefix(const TMap<FString, Value>& Map, const FString& Prefix)
+	const FString* FindLongestKeyWithPrefix(const TMap<FString, Value>& Map, FStringView Prefix)
 	{
 		const FString* Result = nullptr;
 		int32 LongestLength = 0;
@@ -642,7 +646,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::CreateModelData(const FStri
 		}
 		if (const TArray64<uint8>* Settings = RuntimeSettings.Find(RuntimeName))
 		{
-			if (const FString* LongestKey = UE::NNE::ModelData::FindLongestKeyWithPrefix(AdditionalFileDataView, RuntimeSettingsKeyPrefix))
+			if (const FString* LongestKey = UE::NNE::ModelData::FindLongestKeyWithPrefix(AdditionalFileDataView, UE::NNE::ModelData::RuntimeSettingsKeyPrefix))
 			{
 				FString Key;
 				Key.Reserve(LongestKey->Len() + 1);
@@ -652,7 +656,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::CreateModelData(const FStri
 			}
 			else
 			{
-				AdditionalFileDataView.Add(RuntimeSettingsKeyPrefix, *Settings);
+				AdditionalFileDataView.Add(FString(UE::NNE::ModelData::RuntimeSettingsKeyPrefix), *Settings);
 			}
 		}
 		INNERuntime::ECanCreateModelDataStatus CanCreateModelDataStatus = NNERuntime->CanCreateModelData(FileType, FileData, AdditionalFileDataView, FileId, TargetPlatform);

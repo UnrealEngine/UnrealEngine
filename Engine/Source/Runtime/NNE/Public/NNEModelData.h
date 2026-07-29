@@ -270,9 +270,4 @@ private:
 	* Helper method for creating shared model data
 	*/
 	TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& RuntimeName, const ITargetPlatform* TargetPlatform) const;
-
-	/**
-	* Prefix of the key that stores serialized runtime settings in the version of AdditionalFileData that is passed into INNERuntime::CanCreateModelData and INNERuntime::CreateModelData
-	*/
-	static inline const FString RuntimeSettingsKeyPrefix = TEXT("RuntimeSettings");
 };
