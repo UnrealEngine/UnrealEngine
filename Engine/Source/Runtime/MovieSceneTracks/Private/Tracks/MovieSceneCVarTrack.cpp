@@ -79,7 +79,6 @@ void UMovieSceneCVarTrack::RemoveSection(UMovieSceneSection& Section)
 
 void UMovieSceneCVarTrack::RemoveSectionAt(int32 SectionIndex)
 {
-	UMovieSceneSection* SectionToDelete = Sections[SectionIndex];
 	Sections.RemoveAt(SectionIndex);
 	MovieSceneHelpers::SortConsecutiveSections(MutableView(Sections));
 }
