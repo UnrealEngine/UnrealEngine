@@ -7,8 +7,11 @@
 #include "Algo/BinarySearch.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "DerivedDataCachePolicy.h"
+#include "DerivedDataCacheRecord.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataValue.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
 
@@ -257,55 +260,99 @@ void FTestCacheStore::Put(
 
 		for (const FCachePutRequest& Request : Requests)
 		{
-			bool bOk = false;
-
+			const FCacheRecord& Record = Request.Record;
+			const FCacheKey& Key = Record.GetKey();
 			const ECachePolicy RecordPolicy = Request.Policy.GetRecordPolicy();
+
+			FCacheRecord ResponseRecord = Record;
+			EStatus Status = EStatus::Error;
+
 			if (EnumHasAnyFlags(CacheStorePolicy, RecordPolicy & ECachePolicy::Store))
 			{
-				bOk = true;
-
-				const FCacheKey& Key = Request.Record.GetKey();
-
+				// Overwrite the existing record when the store is not allowed to query for it.
+				const bool bReplaceExisting = !EnumHasAnyFlags(CacheStorePolicy, RecordPolicy & ECachePolicy::Query);
 				const bool bPartial = EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord);
-				TArray<FValueWithId> Values(Request.Record.GetValues());
-				for (FValueWithId& Value : Values)
+
+				FRecord* Existing = RecordMap.Find(Key);
+
+				FCbObject NewMeta;
+				TArray<FValueWithId> NewValues;
+				Status = EStatus::Ok;
+
+				if (Existing && !bReplaceExisting)
 				{
-					const ECachePolicy ValuePolicy = Request.Policy.GetValuePolicy(Value.GetId());
-					if (EnumHasAnyFlags(CacheStorePolicy, ValuePolicy & ECachePolicy::Store))
+					// Merge into the existing record. Try to fill missing values from the request.
+					NewMeta = Existing->Meta ? Existing->Meta : Record.GetMeta();
+					NewValues = Existing->Values;
+					for (FValueWithId& Value : NewValues)
 					{
-						if (Value.HasData())
+						if (!Value.HasData())
 						{
-							AddContent(Value.GetData());
+							if (const FValueWithId& NewValue = Record.GetValue(Value.GetId());
+								NewValue && NewValue.HasData() && NewValue.GetRawHash() == Value.GetRawHash())
+							{
+								Value = NewValue;
+							}
+							else if (!bPartial &&
+								EnumHasAnyFlags(CacheStorePolicy, Request.Policy.GetValuePolicy(Value.GetId()) & ECachePolicy::Store))
+							{
+								Status = EStatus::Error;
+							}
 						}
-						else if (FCompressedBuffer Content = FindContent(Value.GetRawHash(), Value.GetRawSize()))
+					}
+				}
+				else
+				{
+					// Fresh insert or overwrite. Try to fill missing values from the existing record.
+					NewMeta = Record.GetMeta();
+					NewValues = Record.GetValues();
+					for (FValueWithId& Value : NewValues)
+					{
+						if (!Value.HasData() && Existing)
 						{
-							Value = FValueWithId(Value.GetId(), MoveTemp(Content));
+							if (const int32 ValueIndex = Algo::BinarySearchBy(Existing->Values, Value.GetId(), &FValueWithId::GetId);
+								Existing->Values.IsValidIndex(ValueIndex) &&
+								Existing->Values[ValueIndex].HasData() &&
+								Existing->Values[ValueIndex].GetRawHash() == Value.GetRawHash())
+							{
+								Value = Existing->Values[ValueIndex];
+							}
 						}
-						else
+						if (!Value.HasData() && !bPartial &&
+							EnumHasAnyFlags(CacheStorePolicy, Request.Policy.GetValuePolicy(Value.GetId()) & ECachePolicy::Store))
 						{
-							bOk &= bPartial;
+							Status = EStatus::Error;
 						}
 					}
 				}
 
-				bool bExistingOk = false;
-				if (EnumHasAnyFlags(CacheStorePolicy, RecordPolicy & ECachePolicy::Query))
+				if (Status == EStatus::Ok)
 				{
-					bExistingOk = RecordMap.Contains(Key);
-					for (const FValueWithId& Value : FindRecord(Key))
+					FRecord& Stored = RecordMap.FindOrAdd(Key);
+					Stored.Meta = MoveTemp(NewMeta);
+					Stored.Values = MoveTemp(NewValues);
+					Stored.Values.Sort();
+					for (const FValueWithId& Value : Stored.Values)
 					{
-						const ECachePolicy ValuePolicy = Request.Policy.GetValuePolicy(Value.GetId());
-						bExistingOk &= !EnumHasAnyFlags(CacheStorePolicy, ValuePolicy & ECachePolicy::Query) || Value.HasData();
+						AddContent(Value.GetData());
 					}
-				}
 
-				if (bOk && !bExistingOk)
-				{
-					AddRecord(Key, Values, &Request.Record.GetMeta());
+					FCacheRecordBuilder RecordBuilder(Key);
+					if (Stored.Meta)
+					{
+						RecordBuilder.SetMeta(CopyTemp(Stored.Meta));
+					}
+					for (const FValueWithId& Value : Stored.Values)
+					{
+						RecordBuilder.AddValue(Value);
+					}
+					ResponseRecord = RecordBuilder.Build();
 				}
 			}
 
-			OnComplete(Request.MakeResponse(bOk ? EStatus::Ok : EStatus::Error));
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			OnComplete({Request.Name, Key, ApplySkipPolicy(ResponseRecord, Request.Policy), Request.UserData, Status});
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		}
 	});
 }
@@ -332,31 +379,41 @@ void FTestCacheStore::Get(
 
 		for (const FCacheGetRequest& Request : Requests)
 		{
-			bool bOk = false;
+			EStatus Status = EStatus::Error;
 			FCacheRecordBuilder RecordBuilder(Request.Key);
 
 			const ECachePolicy RecordPolicy = Request.Policy.GetRecordPolicy();
-			if (EnumHasAnyFlags(CacheStorePolicy, RecordPolicy & ECachePolicy::Query) && RecordMap.Contains(Request.Key))
+			if (const FRecord* Record = RecordMap.Find(Request.Key))
 			{
-				bOk = true;
+				Status = EStatus::Ok;
 
-				FCbObject Meta;
-				for (const FValueWithId& Value : FindRecord(Request.Key, &Meta))
+				if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::SkipMeta) && Record->Meta)
 				{
-					const ECachePolicy ValuePolicy = Request.Policy.GetValuePolicy(Value.GetId());
-					const bool bSkipData = EnumHasAnyFlags(ValuePolicy, ECachePolicy::SkipData);
-					const bool bQuery = EnumHasAnyFlags(ValuePolicy, ECachePolicy::Query);
-					bOk &= !bQuery || Value.HasData();
-					RecordBuilder.AddValue(bQuery && !bSkipData ? Value : Value.RemoveData());
+					RecordBuilder.SetMeta(CopyTemp(Record->Meta));
 				}
 
-				if (!bOk && !EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+				for (const FValueWithId& Value : Record->Values)
 				{
-					RecordBuilder = FCacheRecordBuilder(Request.Key);
+					const ECachePolicy ValuePolicy = Request.Policy.GetValuePolicy(Value.GetId());
+					if (!EnumHasAnyFlags(CacheStorePolicy, ValuePolicy & ECachePolicy::Query))
+					{
+						RecordBuilder.AddValue(Value.RemoveData());
+						continue;
+					}
+					if (!Value.HasData())
+					{
+						Status = EStatus::Error;
+						if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::PartialRecord))
+						{
+							RecordBuilder = FCacheRecordBuilder(Request.Key);
+							break;
+						}
+					}
+					RecordBuilder.AddValue(EnumHasAnyFlags(ValuePolicy, ECachePolicy::SkipData) ? Value.RemoveData() : Value);
 				}
 			}
 
-			OnComplete({Request.Name, RecordBuilder.Build(), Request.UserData, bOk ? EStatus::Ok : EStatus::Error});
+			OnComplete({Request.Name, RecordBuilder.Build(), Request.UserData, Status});
 		}
 	});
 }
@@ -383,12 +440,27 @@ void FTestCacheStore::PutValue(
 
 		for (const FCachePutValueRequest& Request : Requests)
 		{
-			const bool bOk = EnumHasAnyFlags(CacheStorePolicy, Request.Policy & ECachePolicy::Store);
-			if (bOk && (!EnumHasAnyFlags(CacheStorePolicy, Request.Policy & ECachePolicy::Query) || !FindValue(Request.Key).HasData()))
+			FValue ResponseValue = Request.Value;
+			EStatus Status = EStatus::Error;
+
+			if (EnumHasAnyFlags(CacheStorePolicy, Request.Policy & ECachePolicy::Store))
 			{
-				AddValue(Request.Key, Request.Value);
+				if (EnumHasAnyFlags(CacheStorePolicy, Request.Policy & ECachePolicy::Query))
+				{
+					if (FValue ExistingValue = FindValue(Request.Key); ExistingValue.HasData())
+					{
+						ResponseValue = MoveTemp(ExistingValue);
+						Status = EStatus::Ok;
+					}
+				}
+				if (Status == EStatus::Error && Request.Value.HasData())
+				{
+					AddValue(Request.Key, Request.Value);
+					Status = EStatus::Ok;
+				}
 			}
-			OnComplete(Request.MakeResponse(bOk ? EStatus::Ok : EStatus::Error));
+
+			OnComplete({Request.Name, Request.Key, ApplySkipPolicy(ResponseValue, Request.Policy), Request.UserData, Status});
 		}
 	});
 }
@@ -456,13 +528,9 @@ void FTestCacheStore::GetChunks(
 
 		for (const FCacheGetChunkRequest& Request : Requests)
 		{
-			FIoHash RawHash;
-			uint64 RawSize = 0;
-			FSharedBuffer RawData;
-			EStatus Status = EStatus::Error;
+			FValue Value;
 			if (EnumHasAnyFlags(CacheStorePolicy, Request.Policy & ECachePolicy::Query))
 			{
-				FValue Value;
 				if (Request.Id.IsNull())
 				{
 					Value = FindValue(Request.Key);
@@ -471,24 +539,32 @@ void FTestCacheStore::GetChunks(
 				{
 					TConstArrayView<FValueWithId> Values = FindRecord(Request.Key);
 					const int32 ValueIndex = Algo::BinarySearchBy(Values, Request.Id, &FValueWithId::GetId);
-					Value = Values.IsValidIndex(ValueIndex) ? Values[ValueIndex] : FValue::Null;
-				}
-				if (!(Value == FValue::Null))
-				{
-					const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
-					RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
-					RawHash = Value.GetRawHash();
-					const bool bExistsOnly = !EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData);
-					if (!bExistsOnly)
+					if (Values.IsValidIndex(ValueIndex))
 					{
-						FCompressedBufferReader ValueReader(Value.GetData());
-						RawData = ValueReader.Decompress(RawOffset, RawSize);
+						Value = Values[ValueIndex];
 					}
-					Status = bExistsOnly || RawData.GetSize() == RawSize ? EStatus::Ok : EStatus::Error;
 				}
 			}
-			OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
-				RawSize, RawHash, MoveTemp(RawData), Request.UserData, Status});
+
+			if (!(Value == FValue::Null) && (Request.RawHash.IsZero() || Request.RawHash == Value.GetRawHash()))
+			{
+				const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
+				const uint64 RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
+				FSharedBuffer RawData;
+				const bool bExistsOnly = EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData);
+				if (Value.HasData() && !bExistsOnly)
+				{
+					FCompressedBufferReader ValueReader(Value.GetData());
+					RawData = ValueReader.Decompress(RawOffset, RawSize);
+				}
+				const EStatus Status = bExistsOnly || RawData.GetSize() == RawSize ? EStatus::Ok : EStatus::Error;
+				OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
+					RawSize, Value.GetRawHash(), MoveTemp(RawData), Request.UserData, Status});
+			}
+			else
+			{
+				OnComplete(Request.MakeResponse(EStatus::Error));
+			}
 		}
 	});
 }

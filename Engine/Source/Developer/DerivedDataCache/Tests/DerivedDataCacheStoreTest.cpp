@@ -15,6 +15,7 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "TestCacheStore.h"
 
 #include "TestHarness.h"
 
@@ -1442,9 +1443,25 @@ void TestCacheDeterminism(ICache& Cache, const ETestCacheDeterminismFlags Flags)
 namespace UE::DerivedData
 {
 
+ICacheEx* CreateCacheStoreHierarchy();
+
 TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 {
 	using namespace CacheStoreTest;
+
+	SECTION("Test")
+	{
+		TUniquePtr<ICacheEx> Cache(CreateCacheStoreHierarchy());
+		CHECKED_IF(Cache)
+		{
+			ITestCacheStore* Store = CreateTestCacheStore(TEXT("Store"), Cache->GetCacheStoreOwner(), ECacheStoreFlags::Local | ECacheStoreFlags::Query | ECacheStoreFlags::Store, ETestCacheStoreFlags::None);
+
+			TestCacheValues(*Cache);
+			TestCacheRecords(*Cache);
+			TestPartialCacheRecords(*Cache);
+			TestCacheDeterminism(*Cache);
+		}
+	}
 
 	SECTION("Memory")
 	{
