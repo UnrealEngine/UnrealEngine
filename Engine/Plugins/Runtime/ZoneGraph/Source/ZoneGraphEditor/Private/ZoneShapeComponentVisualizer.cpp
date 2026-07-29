@@ -2714,7 +2714,6 @@ void FZoneShapeComponentVisualizer::CreateIntersectionForSplineShape(UZoneShapeC
 			Points0.RemoveAt(i);
 		}
 		Index0 = Points0.Num() - 1;
-		if (ShapeComponents[0])
 		{
 			// Need to update the shape as points could be removed
 			// This will rebuild the shape connectors before the GetShapeConnectorByPointIndex call
@@ -2744,7 +2743,6 @@ void FZoneShapeComponentVisualizer::CreateIntersectionForSplineShape(UZoneShapeC
 			}
 			Points1.RemoveAt(i);
 		}
-		if (ShapeComponents[1])
 		{
 			// Need to update the shape as points could be removed
 			// This will rebuild the shape connectors before the GetShapeConnectorByPointIndex call
@@ -2769,14 +2767,10 @@ void FZoneShapeComponentVisualizer::CreateIntersectionForSplineShape(UZoneShapeC
 
 		// Get points. Set positions. Set profile.
 		TArray<FZoneShapePoint>& Points = IntersectionShapeComponent->GetMutablePoints();
-		if (ShapeComponents[0] && ShapeComponents[1])
-		{
-			Points.Add(FZoneShapePoint(Points[1]));
-		}
+		Points.Add(FZoneShapePoint(Points[1]));
 
 		// Connect
 		int32 IntersectionPointIndex = 0;
-		if (ShapeComponents[0])
 		{
 			UE::ZoneGraph::Editor::Private::SetPolygonPointLaneProfileToMatchSpline(Points[IntersectionPointIndex], IntersectionShapeComponent, ShapeComponents[0]);
 
@@ -2787,7 +2781,6 @@ void FZoneShapeComponentVisualizer::CreateIntersectionForSplineShape(UZoneShapeC
 			IntersectionPointIndex++;
 		}
 
-		if (ShapeComponents[1])
 		{
 			UE::ZoneGraph::Editor::Private::SetPolygonPointLaneProfileToMatchSpline(Points[IntersectionPointIndex], IntersectionShapeComponent, ShapeComponents[1]);
 

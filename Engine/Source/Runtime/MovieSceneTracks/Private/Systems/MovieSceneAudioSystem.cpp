@@ -364,7 +364,7 @@ struct FEvaluateAudio
 
 			double VolumeMultiplier = VolumeMultipliers[Index];
 			double PitchMultiplier = PitchMultipliers[Index];
-			UObject* BoundObject = (BoundObjects.IsValid() ? BoundObjects[Index] : nullptr);
+			UObject* BoundObject = (BoundObjects.IsValid() ? BoundObjects[Index] : nullptr); //-V623
 
 			Evaluate(EntityID, AudioData, Instance, RootInstanceHandle, VolumeMultiplier, PitchMultiplier, BoundObject, bWantsRestoreState, bIsPreRollAllocation);
 		}

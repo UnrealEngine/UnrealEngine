@@ -1770,7 +1770,7 @@ static void UpdateMaterialInstanceTables(
 				const uint32 BitIndex = (Index * 4) % 32;
 				if (DwordIndex < (uint32)BaseMaskValues.Num())
 				{
-					const uint32 Nibble = (BaseMaskValues[DwordIndex] >> BitIndex) & 0xf;
+					const uint32 Nibble = (BaseMaskValues[DwordIndex] >> BitIndex) & 0xf; //-V610
 					const bool bSingleChannel = Nibble != 0 && (Nibble & (Nibble - 1)) == 0;
 					if (bSingleChannel)
 					{

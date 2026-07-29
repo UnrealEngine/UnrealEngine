@@ -702,7 +702,7 @@ private:
 				Lhs.Mask = {};
 			}
 			// Compound assignment (+=, -=, *=, etc.).
-			else if (int32 BaseOp = CompoundOpToBaseOp(LookaheadId); BaseOp != -1)
+			else if (int32 BaseOp = CompoundOpToBaseOp(LookaheadId); BaseOp != -1) //-V547
 			{
 				Scan();
 				EE_CHECK();
