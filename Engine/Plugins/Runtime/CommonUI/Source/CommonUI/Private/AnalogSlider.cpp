@@ -67,7 +67,10 @@ void UAnalogSlider::HandleOnAnalogCapture(float InValue)
 
 void UAnalogSlider::HandleInputMethodChanged(ECommonInputType CurrentInputType)
 {
-	MyAnalogSlider->SetUsingGamepad(CurrentInputType == ECommonInputType::Gamepad);
+	if (MyAnalogSlider.IsValid())
+	{
+		MyAnalogSlider->SetUsingGamepad(CurrentInputType == ECommonInputType::Gamepad);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
