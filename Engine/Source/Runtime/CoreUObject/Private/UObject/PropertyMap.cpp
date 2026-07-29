@@ -147,20 +147,6 @@ namespace UEMapProperty_Private
 			++IteratorA;
 		}
 	}
-
-	/** Returns the override operation of the instance for the given key. */
-	static EOverriddenPropertyOperation GetKeyOverride(const uint8* KeyValue, const FProperty* KeyProperty, const FOverriddenPropertyNode* Node)
-	{
-		if (KeyValue && KeyProperty && Node && !Node->GetSubPropertyNodes().IsEmpty())
-		{
-			FOverriddenPropertyNodeID NodeID = FOverriddenPropertyNodeID::FromMapKey(KeyProperty, KeyValue);
-			if (const FOverriddenPropertyNode* SubNode = Node->GetSubPropertyNodes().FindByKey(NodeID))
-			{
-				return SubNode->GetOperation();
-			}
-		}
-		return EOverriddenPropertyOperation::None;
-	}
 }
 
 IMPLEMENT_FIELD(FMapProperty)
@@ -1456,8 +1442,7 @@ void FMapProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 			uint8* PairPtr = MapHelper.GetPairPtr(It);
 
 			const uint8* DefaultPairPtr = nullptr;
-			if (OverrideOperation != EOverriddenPropertyOperation::Replace &&
-				GetKeyOverride(PairPtr, KeyProp, OverrideNode) != EOverriddenPropertyOperation::Add)
+			if (OverrideOperation != EOverriddenPropertyOperation::Replace)
 			{
 				DefaultPairPtr = DefaultMapHelper.FindMapPairPtrWithKey(PairPtr, /*IndexHint*/ It.GetLogicalIndex());
 			}

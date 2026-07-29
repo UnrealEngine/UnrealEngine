@@ -127,20 +127,6 @@ namespace UESetProperty_Private
 			++IteratorA;
 		}
 	}
-	
-	/** Returns the override operation of the instance for the given key. */
-	static EOverriddenPropertyOperation GetElementOverride(const uint8* KeyValue, const FProperty* KeyProperty, const FOverriddenPropertyNode* Node)
-	{
-		if (KeyValue && KeyProperty && Node && !Node->GetSubPropertyNodes().IsEmpty())
-		{
-			FOverriddenPropertyNodeID NodeID = FOverriddenPropertyNodeID::FromMapKey(KeyProperty, KeyValue);
-			if (const FOverriddenPropertyNode* SubNode = Node->GetSubPropertyNodes().FindByKey(NodeID))
-			{
-				return SubNode->GetOperation();
-			}
-		}
-		return EOverriddenPropertyOperation::None;
-	}
 }
 
 IMPLEMENT_FIELD(FSetProperty)
@@ -863,8 +849,7 @@ void FSetProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNotN
 		{
 			uint8* ElementPtr = SetHelper.GetElementPtr(It);
 			const uint8* DefaultElementPtr = nullptr;
-			if (OverrideOperation != EOverriddenPropertyOperation::Replace &&
-				GetElementOverride(ElementPtr, ElementProp, OverrideNode) != EOverriddenPropertyOperation::Add)
+			if (OverrideOperation != EOverriddenPropertyOperation::Replace)
 			{
 				DefaultElementPtr = DefaultSetHelper.FindElementPtr(ElementPtr, It.GetLogicalIndex());
 			}

@@ -1436,14 +1436,35 @@ void FArrayProperty::InstanceSubobjects(void* Data, void const* DefaultData, TNo
 		{
 			uint8* Value = ArrayHelper.GetRawPtr(ElementIndex);
 			uint8* DefaultValue = nullptr;
-			if (DefaultData && OverrideOperation != EOverriddenPropertyOperation::Replace &&
-				GetElementOverride(Value, Inner, OverrideNode) != EOverriddenPropertyOperation::Add)
+			if (DefaultData && OverrideOperation != EOverriddenPropertyOperation::Replace)
 			{
-				do // If this default element is override-removed in the instance, iterate until one is found that isn't.
+				bool bUseDefaultValue = GetElementOverride(Value, Inner, OverrideNode) != EOverriddenPropertyOperation::Add;
+				if (!bUseDefaultValue)
 				{
-					DefaultValue = DefaultElementIndex < DefaultArrayHelper.Num() ? DefaultArrayHelper.GetRawPtr(DefaultElementIndex) : nullptr;
-					++DefaultElementIndex;
-				} while (GetElementOverride(DefaultValue, Inner, OverrideNode) == EOverriddenPropertyOperation::Remove);
+					// Test for elements marked as "Add" that are actually inherited.
+					const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(Inner);
+					const UObject* ElementObject = InnerObjectProperty ? InnerObjectProperty->GetObjectPropertyValue(Value) : nullptr;
+					if (ElementObject)
+					{
+						// If the element is a subobject of the archetype, it is a derived element and should use the default value.
+						bool bIsSubobjectOfArchetype = ElementObject->IsTemplate() && ElementObject->GetOuter() == InOwner->GetArchetype();
+
+						// If the element is derived, it should use the default value.
+						const UObject* ElementArchetype = ElementObject->GetArchetype();
+						bool bIsDerivedSubobject = ElementArchetype && ElementArchetype->GetOuter() == InOwner->GetArchetype();
+						
+						bUseDefaultValue = bIsSubobjectOfArchetype || bIsDerivedSubobject;
+					}
+				}
+				
+				if (bUseDefaultValue)
+				{
+					do // If this default element is override-removed in the instance, iterate until one is found that isn't.
+					{
+						DefaultValue = DefaultElementIndex < DefaultArrayHelper.Num() ? DefaultArrayHelper.GetRawPtr(DefaultElementIndex) : nullptr;
+						++DefaultElementIndex;
+					} while (GetElementOverride(DefaultValue, Inner, OverrideNode) == EOverriddenPropertyOperation::Remove);
+				}
 			}
 
 			FMemory::Memmove(TempElement, Value, InnerElementSize);
