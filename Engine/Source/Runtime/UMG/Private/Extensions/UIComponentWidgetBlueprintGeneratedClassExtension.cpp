@@ -6,6 +6,7 @@
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "CoreMinimal.h"
 #include "Blueprint/WidgetTree.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentContainer.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
@@ -110,21 +111,19 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::Initialize(UUserWidget*
 
 void UUIComponentWidgetBlueprintGeneratedClassExtension::PreConstruct(UUserWidget* UserWidget, bool IsDesignTime)
 {
-	// This is where we can add the UserWidgetExtension and Duplicate the Component Container from the GeneratedClassExtension
-
-	// If the extension do not exists, Add it.
 	UUIComponentUserWidgetExtension* UserWidgetExtension = UserWidget->GetExtension<UUIComponentUserWidgetExtension>();
 	if (!UserWidgetExtension)
 	{
 		UserWidgetExtension = UserWidget->AddExtension<UUIComponentUserWidgetExtension>();
-		UserWidgetExtension->InitializeContainer(DuplicateContainer(UserWidget));
 	}
-	else
+	else if (UserWidget != UserWidgetExtension->GetOuterUUserWidget())
 	{
-		if (UserWidget != UserWidgetExtension->GetOuterUUserWidget())
-		{
-			UserWidgetExtension->Rename(nullptr, UserWidget);
-		}
+		UserWidgetExtension->Rename(nullptr, UserWidget);
+	}
+
+	if (!UserWidgetExtension->IsContainerInitialized())
+	{
+		UserWidgetExtension->InitializeContainer(DuplicateContainer(UserWidget));
 	}
 
 	if (!IsDesignTime)
@@ -145,5 +144,15 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::PreConstruct(UUserWidge
 			}
 			});
 
+		// The component instances are only assigned to their generated FObjectProperties here, during
+		// PreConstruct. This is later than UUserWidget::Initialize(), which has already run
+		// UBlueprintGeneratedClass::BindDynamicDelegates() once - at which point these properties were
+		// still null, so any UK2Node_ComponentBoundEvent targeting a UIComponent was silently skipped
+		// (see UComponentDelegateBinding::BindDynamicDelegates, which only binds when the component
+		// property already points at a live object). Now that those properties point at the live
+		// components, re-run dynamic delegate binding so the component-bound events get wired up.
+		// FMulticastInlineDelegateProperty::AddDelegate uses AddUnique, so this is idempotent and leaves
+		// already-bound widget events untouched.
+		UBlueprintGeneratedClass::BindDynamicDelegates(UserWidget->GetClass(), UserWidget);
 	}
 }
