@@ -11,62 +11,63 @@ namespace UnrealBuildTool
 	/// Holds information about the current engine version
 	/// </summary>
 	[Serializable]
-	public class BuildVersion
+	[EpicGames.SourceGenerators.Annotations.ReadOnlyWrapper]
+	public partial class BuildVersion
 	{
 		/// <summary>
 		/// The major engine version (5 for UE5)
 		/// </summary>
-		public int MajorVersion;
+		public int MajorVersion { get; set; }
 
 		/// <summary>
 		/// The minor engine version
 		/// </summary>
-		public int MinorVersion;
+		public int MinorVersion { get; set; }
 
 		/// <summary>
 		/// The hotfix/patch version
 		/// </summary>
-		public int PatchVersion;
+		public int PatchVersion { get; set; }
 
 		/// <summary>
 		/// The changelist that the engine is being built from
 		/// </summary>
-		public int Changelist;
+		public int Changelist { get; set; }
 
 		/// <summary>
 		/// The changelist that the engine maintains compatibility with
 		/// </summary>
-		public int CompatibleChangelist;
+		public int CompatibleChangelist { get; set; }
 
 		/// <summary>
 		/// Whether the changelist numbers are a licensee changelist
 		/// </summary>
-		public bool IsLicenseeVersion;
+		public bool IsLicenseeVersion { get; set; }
 
 		/// <summary>
 		/// Whether the current build is a promoted build, that is, built strictly from a clean sync of the given changelist
 		/// </summary>
-		public bool IsPromotedBuild;
+		public bool IsPromotedBuild { get; set; }
 
 		/// <summary>
 		/// Name of the current branch, with '/' characters escaped as '+'
 		/// </summary>
-		public string? BranchName;
+		public string? BranchName { get; set; }
 
 		/// <summary>
 		/// The current build id. This will be generated automatically whenever engine binaries change if not set in the default Engine/Build/Build.version.
 		/// </summary>
-		public string? BuildId;
+		public string? BuildId { get; set; }
 
 		/// <summary>
 		/// The build version string
 		/// </summary>
-		public string? BuildVersionString;
+		public string? BuildVersionString { get; set; }
 
 		/// <summary>
 		/// Optional URL for a continuous integration job associated with this build version. (e.g. the job that build a set of binaries)
 		/// </summary>
-		public string? BuildURL;
+		public string? BuildURL { get; set; }
 
 		/// <summary>
 		/// Returns the value which can be used as the compatible changelist. Requires that the regular changelist is also set, and defaults to the 
@@ -138,14 +139,22 @@ namespace UnrealBuildTool
 		public static bool TryParse(JsonObject Object, [NotNullWhen(true)] out BuildVersion? Version)
 		{
 			BuildVersion NewVersion = new BuildVersion();
-			if (!Object.TryGetIntegerField("MajorVersion", out NewVersion.MajorVersion) || !Object.TryGetIntegerField("MinorVersion", out NewVersion.MinorVersion) || !Object.TryGetIntegerField("PatchVersion", out NewVersion.PatchVersion))
+
+			// Properties can't be passed as 'out' arguments, so read each field into a local first and then assign.
+			if (!Object.TryGetIntegerField("MajorVersion", out int MajorVersion) || !Object.TryGetIntegerField("MinorVersion", out int MinorVersion) || !Object.TryGetIntegerField("PatchVersion", out int PatchVersion))
 			{
 				Version = null;
 				return false;
 			}
+			NewVersion.MajorVersion = MajorVersion;
+			NewVersion.MinorVersion = MinorVersion;
+			NewVersion.PatchVersion = PatchVersion;
 
-			Object.TryGetIntegerField("Changelist", out NewVersion.Changelist);
-			Object.TryGetIntegerField("CompatibleChangelist", out NewVersion.CompatibleChangelist);
+			Object.TryGetIntegerField("Changelist", out int Changelist);
+			NewVersion.Changelist = Changelist;
+
+			Object.TryGetIntegerField("CompatibleChangelist", out int CompatibleChangelist);
+			NewVersion.CompatibleChangelist = CompatibleChangelist;
 
 			int IsLicenseeVersionInt;
 			Object.TryGetIntegerField("IsLicenseeVersion", out IsLicenseeVersionInt);
@@ -155,10 +164,17 @@ namespace UnrealBuildTool
 			Object.TryGetIntegerField("IsPromotedBuild", out IsPromotedBuildInt);
 			NewVersion.IsPromotedBuild = IsPromotedBuildInt != 0;
 
-			Object.TryGetStringField("BranchName", out NewVersion.BranchName);
-			Object.TryGetStringField("BuildId", out NewVersion.BuildId);
-			Object.TryGetStringField("BuildVersion", out NewVersion.BuildVersionString);
-			Object.TryGetStringField("BuildURL", out NewVersion.BuildURL);
+			Object.TryGetStringField("BranchName", out string? BranchName);
+			NewVersion.BranchName = BranchName;
+
+			Object.TryGetStringField("BuildId", out string? BuildId);
+			NewVersion.BuildId = BuildId;
+
+			Object.TryGetStringField("BuildVersion", out string? BuildVersionString);
+			NewVersion.BuildVersionString = BuildVersionString;
+
+			Object.TryGetStringField("BuildURL", out string? BuildURL);
+			NewVersion.BuildURL = BuildURL;
 
 			Version = NewVersion;
 			return true;
@@ -235,26 +251,12 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Read-only wrapper for a BuildVersion instance
 	/// </summary>
-	public class ReadOnlyBuildVersion
+	public partial class ReadOnlyBuildVersion
 	{
-		/// <summary>
-		/// The inner build version
-		/// </summary>
-		private readonly BuildVersion Inner;
-
 		/// <summary>
 		/// Cached copy of the current build version
 		/// </summary>
 		private static ReadOnlyBuildVersion? CurrentCached;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Inner">The writable build version instance</param>
-		public ReadOnlyBuildVersion(BuildVersion Inner)
-		{
-			this.Inner = Inner;
-		}
 
 		/// <summary>
 		/// Gets the current build version
@@ -282,37 +284,5 @@ namespace UnrealBuildTool
 				return CurrentCached;
 			}
 		}
-
-		/// <summary>
-		/// Accessors for fields on the inner BuildVersion instance
-		/// </summary>
-		#region Read-only accessor properties 
-#pragma warning disable CS1591
-
-		public int MajorVersion => Inner.MajorVersion;
-
-		public int MinorVersion => Inner.MinorVersion;
-
-		public int PatchVersion => Inner.PatchVersion;
-
-		public int Changelist => Inner.Changelist;
-
-		public int CompatibleChangelist => Inner.CompatibleChangelist;
-
-		public int EffectiveCompatibleChangelist => Inner.EffectiveCompatibleChangelist;
-
-		public bool IsLicenseeVersion => Inner.IsLicenseeVersion;
-
-		public bool IsPromotedBuild => Inner.IsPromotedBuild;
-
-		public string? BranchName => Inner.BranchName;
-
-		public string? BuildVersionString => Inner.BuildVersionString;
-#pragma warning disable CA1056 // URI properties should not be strings - can't break user API
-		public string? BuildURL => Inner.BuildURL;
-#pragma warning restore CA1056
-
-#pragma warning restore C1591
-		#endregion
 	}
 }

@@ -11,6 +11,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Container class used for C++ compiler warning settings.
 	/// </summary>
+	[EpicGames.SourceGenerators.Annotations.ReadOnlyWrapper]
 	public partial class CppCompileWarnings
 	{
 		/*
@@ -22,15 +23,13 @@ namespace UnrealBuildTool
 		 *			set => _NEW_WARNING_LEVEL_NAME = value;
 		 *		}
 		 *		private WarningLevel _NEW_WARNING_LEVEL_NAME;
-		 * 2. Update the ReadOnlyCppCompileWarnings class to include a forwarding property:
-		 *		public WarningLevel NEW_WARNING_LEVEL_NAME => _inner.NEW_WARNING_LEVEL_NAME;
-		 * 3. Set your default WarningLevel by using WarningLevelDefault attribute (if WarningLevelDefault is not applied to the warning,it will be Default)
+		 * 2. Set your default WarningLevel by using WarningLevelDefault attribute (if WarningLevelDefault is not applied to the warning,it will be Default)
 		 *		For Target defaults - specify it's initialization context to Target 
 		 *		For regular constructor - specify it's initialization context to Constructor
 		 *		For both contexts - specify it's initialization context to Any
-		 * 4. Access the new property through the (TargetRules|ModuleRules|CppCompileEnvironment).CppCompileWarnings as needed
-		 * 5. (Optional) For compiler line support, utilize the ApplyWarningsAttribute system to participate in invocations to GenerateWarningCommandLineAgs.
-		 * 6. (Optional) For the ApplyWarningsAttribute, pass in the ArgPosition if the argument must be placed after another set.
+		 * 3. Access the new property through the (TargetRules|ModuleRules|CppCompileEnvironment).CppCompileWarnings as needed
+		 * 4. (Optional) For compiler line support, utilize the ApplyWarningsAttribute system to participate in invocations to GenerateWarningCommandLineAgs.
+		 * 5. (Optional) For the ApplyWarningsAttribute, pass in the ArgPosition if the argument must be placed after another set.
 		 * 
 		 * Note: https://github.com/llvm-mirror/clang/tree/master/test/SemaCXX contains practical examples for various clang warnings.
 		 */

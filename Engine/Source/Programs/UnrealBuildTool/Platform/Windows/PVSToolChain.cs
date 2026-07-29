@@ -197,7 +197,8 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Settings for the PVS Studio analyzer
 	/// </summary>
-	public class PVSTargetSettings
+	[EpicGames.SourceGenerators.Annotations.ReadOnlyWrapper]
+	public partial class PVSTargetSettings
 	{
 		/// <summary>
 		/// Returns the application settings
@@ -325,41 +326,12 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Read-only version of the PVS toolchain settings
 	/// </summary>
-	/// <remarks>
-	/// Constructor
-	/// </remarks>
-	/// <param name="Inner">The inner object</param>
-	public class ReadOnlyPVSTargetSettings(PVSTargetSettings Inner)
+	public partial class ReadOnlyPVSTargetSettings
 	{
 		/// <summary>
 		/// Accessor for the Application settings
 		/// </summary>
 		internal PVSApplicationSettings? ApplicationSettings => Inner.ApplicationSettings.Value;
-
-		/// <summary>
-		/// Whether to use the application settings for the mode
-		/// </summary>
-		public bool UseApplicationSettings => Inner.UseApplicationSettings;
-
-		/// <summary>
-		/// Override for the analysis mode to use
-		/// </summary>
-		public PVSAnalysisModeFlags ModeFlags => Inner.ModeFlags;
-
-		/// <summary>
-		/// Override for the analysis timeout to use
-		/// </summary>
-		public AnalysisTimeout AnalysisTimeoutFlag => Inner.AnalysisTimeoutFlag;
-
-		/// <summary>
-		/// Override NoNoise analysis setting to use
-		/// </summary>
-		public bool EnableNoNoise => Inner.EnableNoNoise;
-
-		/// <summary>
-		/// Override EnableReportDisabledRules analysis setting to use
-		/// </summary>
-		public bool EnableReportDisabledRules => Inner.EnableReportDisabledRules;
 	}
 
 	/// <summary>

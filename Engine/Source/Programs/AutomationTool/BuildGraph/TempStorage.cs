@@ -359,8 +359,8 @@ namespace AutomationTool
 		/// </summary>
 		private TempStorageBlockManifest()
 		{
-			Files = Array.Empty<TempStorageFile>();
-			ZipFiles = Array.Empty<TempStorageZipFile>();
+			Files = [];
+			ZipFiles = [];
 		}
 
 		/// <summary>

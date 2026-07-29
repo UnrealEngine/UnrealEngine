@@ -33,9 +33,9 @@ namespace AutomationToolDriver
 		private static void ParseParam(string CurrentParam, CommandInfo CurrentCommand, ILogger Logger)
 		{
 			if (AutomationToolCommandLine.IsParameterIgnored(CurrentParam))
-            {
+			{
 				return;
-            }
+			}
 
 			bool bGlobalParam = AutomationToolCommandLine.TrySetGlobal(CurrentParam);
 

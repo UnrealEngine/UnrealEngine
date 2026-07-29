@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Versioning;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.SourceGenerators.Annotations;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealBuildBase;
@@ -228,7 +229,8 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Windows-specific target settings
 	/// </summary>
-	public class WindowsTargetRules
+	[EpicGames.SourceGenerators.Annotations.ReadOnlyWrapper]
+	public partial class WindowsTargetRules
 	{
 		/// <summary>
 		/// The target rules which owns this object. Used to resolve some properties.
@@ -268,21 +270,21 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-IgnoreStalePGOData")]
-		public bool bIgnoreStalePGOData = false;
+		public bool bIgnoreStalePGOData { get; set; } = false;
 
 		/// <summary>
 		/// If specified along with -PGOProfile, then /FASTGENPROFILE will be used instead of /GENPROFILE. This usually means that the PGO data is generated faster, but the resulting data may not yield as efficient optimizations during -PGOOptimize
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-PGOFastGen")]
-		public bool bUseFastGenProfile = false;
+		public bool bUseFastGenProfile { get; set; } = false;
 
 		/// <summary>
 		/// If specified along with -PGOOptimize, will use the specified per-merged pgd file instead of the usual pgd file with loose pgc files.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-PGOMergedPGD")]
-		public string? PreMergedPgdFilename = null;
+		public string? PreMergedPgdFilename { get; set; } = null;
 
 		/// <summary>
 		/// If specified along with -PGOProfile, prevent the usage of extra counters. Please note that by default /FASTGENPROFILE doesnt use extra counters
@@ -290,14 +292,14 @@ namespace UnrealBuildTool
 		/// <seealso href="https://learn.microsoft.com/en-us/cpp/build/reference/genprofile-fastgenprofile-generate-profiling-instrumented-build">genprofile-fastgenprofile-generate-profiling-instrumented-build</seealso>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-PGONoExtraCounters")]
-		public bool bPGONoExtraCounters = false;
+		public bool bPGONoExtraCounters { get; set; } = false;
 
 		/// <summary>
 		/// If specified along with -PGOProfile, use sample-based PGO instead of instrumented. Currently Intel oneAPI 2024.0+ only.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-SampleBasedPGO")]
-		public bool bSampleBasedPGO = false;
+		public bool bSampleBasedPGO { get; set; } = false;
 
 		/// <summary>
 		/// Which level to use for Inline Function Expansion when TargetRules.bUseInlining is enabled
@@ -380,7 +382,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "CompilerVersion")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-CompilerVersion")]
-		public string? CompilerVersion = null;
+		public string? CompilerVersion { get; set; } = null;
 
 		/// <summary>
 		/// The specific msvc toolchain version to use if the compiler is not msvc. This may be a specific version number (for example, "14.13.26128"), the string "Latest" to select the newest available version, or
@@ -390,7 +392,9 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "ToolchainVersion")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-VCToolchainVersion")]
-		public string? ToolchainVersion = null;
+		// Legacy: Read-only wrapper has historically been differently-cased, don't break public API.
+		[ReadOnlyWrapperIgnore]
+		public string? ToolchainVersion { get; set; } = null;
 
 		/// <summary>
 		/// True if /fastfail should be passed to the msvc compiler and linker
@@ -399,7 +403,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bVCFastFail")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-VCFastFail")]
-		public bool bVCFastFail = false;
+		public bool bVCFastFail { get; set; } = false;
 
 		/// <summary>
 		/// True if /d2ExtendedWarningInfo should be passed to the compiler and /d2:-ExtendedWarningInfo to the linker
@@ -409,7 +413,7 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-VCExtendedWarningInfo")]
 		[CommandLine("-VCDisableExtendedWarningInfo", Value = "false")]
-		public bool bVCExtendedWarningInfo = true;
+		public bool bVCExtendedWarningInfo { get; set; } = true;
 
 		/// <summary>
 		/// True if optimizations to reduce the size of debug information should be disabled. Disabling this option can decrease pdb size but may degrade the debugging experience.
@@ -419,7 +423,7 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-ClangStandaloneDebug")]
 		[CommandLine("-NoClangStandaloneDebug", Value = "false")]
-		public bool bClangStandaloneDebug = true;
+		public bool bClangStandaloneDebug { get; set; } = true;
 
 		/// <summary>
 		/// Obsolete, LLD is always used when compiling with Clang
@@ -427,7 +431,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bAllowClangLinker")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[Obsolete("Deprecated in UE6.0. Clang-based compilers always use the Clang linker (LLD).")]
-		public bool bAllowClangLinker = true;
+		public bool bAllowClangLinker { get; set; } = true;
 
 		/// <summary>
 		/// True if we should use the Rad linker
@@ -435,7 +439,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bAllowRadLinker")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-RadLinker")]
-		public bool bAllowRadLinker = false;
+		public bool bAllowRadLinker { get; set; } = false;
 
 		/// <summary>
 		/// The specific Windows SDK version to use. This may be a specific version number (for example, "8.1", "10.0" or "10.0.10150.0"), or the string "Latest", to select the newest available version.
@@ -444,7 +448,7 @@ namespace UnrealBuildTool
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "WindowsSDKVersion")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-WindowsSDKVersion")]
-		public string? WindowsSdkVersion = null;
+		public string? WindowsSdkVersion { get; set; } = null;
 
 		/// <summary>
 		/// Value for the WINVER macro, defining the minimum supported Windows version.
@@ -490,58 +494,58 @@ namespace UnrealBuildTool
 		/// Enable PIX debugging (automatically disabled in Shipping and Test configs)
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bEnablePIXProfiling")]
-		public bool bPixProfilingEnabled = true;
+		public bool bPixProfilingEnabled { get; set; } = true;
 
 		/// <summary>
 		/// Enable building with the Win10 SDK instead of the older Win8.1 SDK 
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bUseWindowsSDK10")]
 		[Obsolete("Deprecated in UE5.8. Set MainVersion in Windows_SDK.json")]
-		public bool bUseWindowsSDK10 = false;
+		public bool bUseWindowsSDK10 { get; set; } = false;
 
 		/// <summary>
 		/// Enable building with the C++/WinRT language projection
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bUseCPPWinRT")]
-		public bool bUseCPPWinRT = false;
+		public bool bUseCPPWinRT { get; set; } = false;
 		
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "RayTracingMode")]
-		public WindowsRayTracingRuntimeMode RayTracingMode = WindowsRayTracingRuntimeMode.Disabled;
+		public WindowsRayTracingRuntimeMode RayTracingMode { get; set; } = WindowsRayTracingRuntimeMode.Disabled;
 
 		/// <summary>
 		/// The name of the company (author, provider) that created the project.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/EngineSettings.GeneralProjectSettings", "CompanyName")]
-		public string? CompanyName;
+		public string? CompanyName { get; set; }
 
 		/// <summary>
 		/// The project's copyright and/or trademark notices.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/EngineSettings.GeneralProjectSettings", "CopyrightNotice")]
-		public string? CopyrightNotice;
+		public string? CopyrightNotice { get; set; }
 
 		/// <summary>
 		/// The product name.
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Game, "/Script/EngineSettings.GeneralProjectSettings", "ProjectName")]
-		public string? ProductName;
+		public string? ProductName { get; set; }
 
 		/// <summary>
 		/// Enables address sanitizer (ASan)
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAddressSanitizer")]
 		[CommandLine("-EnableASan")]
-		public bool bEnableAddressSanitizer = false;
+		public bool bEnableAddressSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables undefined behavior sanitizer (UBSan)
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableUndefinedBehaviorSanitizer")]
 		[CommandLine("-EnableUBSan")]
-		public bool bEnableUndefinedBehaviorSanitizer = false;
+		public bool bEnableUndefinedBehaviorSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables AutoRTFM sanitizer (AutoRTFMSan)
@@ -549,64 +553,64 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAutoRTFMSanitizer")]
 		[CommandLine("-EnableAutoRTFMSan")]
 		[CommandLine("-EnableRTFMSan")]
-		public bool bEnableAutoRTFMSanitizer = false;
+		public bool bEnableAutoRTFMSanitizer { get; set; } = false;
 
 		/// <summary>
 		/// Enables instrumentation.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableInstrumentation")]
 		[CommandLine("-EnableInstrumentation")]
-		public bool bEnableInstrumentation = false;
+		public bool bEnableInstrumentation { get; set; } = false;
 
 		/// <summary>
 		/// Enables LibFuzzer.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableLibFuzzer")]
 		[CommandLine("-EnableLibFuzzer")]
-		public bool bEnableLibFuzzer = false;
+		public bool bEnableLibFuzzer { get; set; } = false;
 
 		/// <summary>
 		/// Whether .sarif files containing errors and warnings are written alongside each .obj, if supported
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bWriteSarif")]
 		[XmlConfigFile(Category = "WindowsPlatform")]
-		public bool bWriteSarif = true;
+		public bool bWriteSarif { get; set; } = true;
 
 		/// <summary>
 		/// Whether we should export a file containing .obj to source file mappings.
 		/// </summary>
 		[XmlConfigFile]
 		[CommandLine("-ObjSrcMap")]
-		public string? ObjSrcMapFile = null;
+		public string? ObjSrcMapFile { get; set; } = null;
 
 		/// <summary>
 		/// Whether to have the linker or library tool to generate a link repro in the specified directory
 		/// See https://learn.microsoft.com/en-us/cpp/build/reference/linkrepro for more information
 		/// </summary>
 		[CommandLine("-LinkRepro=")]
-		public string? LinkReproDir = null;
+		public string? LinkReproDir { get; set; } = null;
 
 		/// <summary>
 		/// Provides a Module Definition File (.def) to the linker to describe various attributes of a DLL.
 		/// Necessary when exporting functions by ordinal values instead of by name.
 		/// </summary>
-		public string? ModuleDefinitionFile;
+		public string? ModuleDefinitionFile { get; set; }
 
 		/// <summary>
 		/// Specifies the path to a manifest file for the linker to embed. Defaults to the manifest in Engine/Build/Windows/Resources.
 		/// </summary>
-		public string? ManifestFile;
+		public string? ManifestFile { get; set; }
 
 		/// <summary>
 		/// Specifies the path to an .ico file to use as the appliction icon. Can be assigned to null and will default to Engine/Build/Windows/Resources/Default.ico for engine targets or Build/Windows/Application.ico for projects.
 		/// </summary>
-		public string? ApplicationIcon;
+		public string? ApplicationIcon { get; set; }
 
 		/// <summary>
 		/// Whether to define or not the resource icon to be used in Default.rc2.
 		/// </summary>
 		[CommandLine("-NoDefineIconResource", Value ="false")]
-		public bool bDefineIconResource = true;
+		public bool bDefineIconResource { get; set; } = true;
 
 		/// <summary>
 		/// Enables strict standard conformance mode (/permissive-).
@@ -693,21 +697,21 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-StripPrivateSymbols")]
-		public bool bStripPrivateSymbols = false;
+		public bool bStripPrivateSymbols { get; set; } = false;
 
 		/// <summary>
 		/// If you supply -NoDebugInfo, windows platforms still create debug info while linking. Set this to true to not create debug info while linking in this circumstance
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-NoLinkerDebugInfo")]
-		public bool bNoLinkerDebugInfo = false;
+		public bool bNoLinkerDebugInfo { get; set; } = false;
 
 		/// <summary>
 		/// Set page size to allow for larger than 4GB PDBs to be generated by the msvc linker.
 		/// Will default to 16384 for monolithic editor builds.
 		/// Values should be a power of two such as 4096, 8192, 16384, or 32768
 		/// </summary>
-		public uint? PdbPageSize = null;
+		public uint? PdbPageSize { get; set; } = null;
 
 		/// <summary>
 		/// Specify an alternate location for the PDB file. This option does not change the location of the generated PDB file,
@@ -716,7 +720,7 @@ namespace UnrealBuildTool
 		/// See https://learn.microsoft.com/en-us/cpp/build/reference/pdbaltpath-use-alternate-pdb-path
 		/// </summary>
 		[CommandLine("-PdbAltPath")]
-		public string? PdbAlternatePath = null;
+		public string? PdbAlternatePath { get; set; } = null;
 
 		/// VS2015 updated some of the CRT definitions but not all of the Windows SDK has been updated to match.
 		/// Microsoft provides legacy_stdio_definitions library to enable building with VS2015 until they fix everything up.
@@ -727,64 +731,66 @@ namespace UnrealBuildTool
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings")]
-		public int DefaultStackSize = 12000000;
+		public int DefaultStackSize { get; set; } = 12000000;
 
 		/// <summary>
 		/// The stack size to commit when linking
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings")]
-		public int DefaultStackSizeCommit;
+		public int DefaultStackSizeCommit { get; set; }
 
 		/// <summary>
 		/// Whether the embedded manifest will indicate the application is DPI aware
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings")]
-		public bool bForceHighDPIInGameMode = false;
+		public bool bForceHighDPIInGameMode { get; set; } = false;
 
 		/// <summary>
 		/// Max number of slots FWindowsPlatformTLS::AllocTlsSlot can allocate.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
-		public int MaxNumTlsSlots = 0;
+		public int MaxNumTlsSlots { get; set; } = 0;
 
 		/// <summary>
 		/// Max number threads that can use FWindowsPlatformTLS at one time. A value of 0 or less means no cap.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
-		public int ThreadsWithTlsSlotsMax = 0;
+		public int ThreadsWithTlsSlotsMax { get; set; } = 0;
 
 		/// <summary>
 		/// Number of threads served from FWindowsPlatformTLS's statically reserved buffer before falling back to dynamic allocation.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
-		public int ThreadsWithTlsSlotsInitial = 128;
+		public int ThreadsWithTlsSlotsInitial { get; set; } = 128;
 
 		/// <summary>
 		/// Number of ThreadDatas allocated at a time when FWindowsPlatformTLS runs out of ThreadData to serve threads.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsRuntimeSettings.WindowsRuntimeSettings")]
-		public int ThreadsWithTlsSlotsBatchSize = 128;
+		public int ThreadsWithTlsSlotsBatchSize { get; set; } = 128;
 
 		/// <summary>
 		/// Determines the amount of memory that the compiler allocates to construct precompiled headers (/Zm).
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
-		public int PCHMemoryAllocationFactor = 0;
+		public int PCHMemoryAllocationFactor { get; set; } = 0;
 
 		/// <summary>
 		/// Allow the target to specify extra options for linking that aren't otherwise noted here
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
-		public string AdditionalLinkerOptions = "";
+		public string AdditionalLinkerOptions { get; set; } = "";
 
 		/// <summary>
 		/// Create an image that can be hot patched (/FUNCTIONPADMIN)
 		/// </summary>
+		// Legacy: Read-only wrapper has historically been differently-cased, don't break public API.
+		[ReadOnlyWrapperIgnore]
 		public bool bCreateHotPatchableImage
 		{
 			get => bCreateHotPatchableImagePrivate ?? Target.bWithLiveCoding;
@@ -815,14 +821,14 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to put global symbols in their own sections (/Gw), allowing the linker to discard any that are unused.
 		/// </summary>
-		public bool bOptimizeGlobalData = true;
+		public bool bOptimizeGlobalData { get; set; } = true;
 
 		/// <summary>
 		/// Tells the compiler to check only the syntax of the source files on the command line. (/Zs)
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-SyntaxCheckOnly")]
-		public bool bSyntaxCheckOnly = false;
+		public bool bSyntaxCheckOnly { get; set; } = false;
 
 		/// <summary>
 		/// Whether to reduce optimizations for huge functions over an instruction threshold to improve compile time
@@ -830,14 +836,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[RequiresUniqueBuildEnvironment]
-		public bool bReducedOptimizeHugeFunctions = false;
+		public bool bReducedOptimizeHugeFunctions { get; set; } = false;
 
 		/// <summary>
 		/// The instruction threshold to use when reducing optimizations for huge functions, default 20000.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[RequiresUniqueBuildEnvironment]
-		public int ReducedOptimizeHugeFunctionsThreshold = 20000;
+		public int ReducedOptimizeHugeFunctionsThreshold { get; set; } = 20000;
 
 		/// <summary>
 		/// (Experimental) Appends the -ftime-trace argument to the command line for Clang to output a JSON file containing a timeline for the compile. 
@@ -845,38 +851,38 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
-		public bool bClangTimeTrace = false;
+		public bool bClangTimeTrace { get; set; } = false;
 
 		/// <summary>
 		/// Outputs compile timing information so that it can be analyzed.
 		/// </summary>
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
-		public bool bCompilerTrace = false;
+		public bool bCompilerTrace { get; set; } = false;
 
 		/// <summary>
 		/// Print out files that are included by each source file
 		/// </summary>
 		[Obsolete("Deprecated in UE5.5 - Use bShowIncludes on TargetRules instead.")]
-		public bool bShowIncludes = false;
+		public bool bShowIncludes { get; set; } = false;
 
 		/// <summary>
 		/// Bundle a working version of dbghelp.dll with the application, and use this to generate minidumps. This works around a bug with the Windows 10 Fall Creators Update (1709)
 		/// where rich PE headers larger than a certain size would result in corrupt minidumps.
 		/// </summary>
-		public bool bUseBundledDbgHelp = true;
+		public bool bUseBundledDbgHelp { get; set; } = true;
 
 		/// <summary>
 		/// Whether this build will use Microsoft's custom XCurl instead of libcurl
 		/// Note that XCurl is not part of the normal Windows SDK and will require additional downloads
 		/// </summary>
 		[CommandLine("-UseXCurl")]
-		public bool bUseXCurl = false;
+		public bool bUseXCurl { get; set; } = false;
 
 		/// <summary>
 		/// Settings for PVS studio
 		/// </summary>
-		public PVSTargetSettings PVS = new PVSTargetSettings();
+		public PVSTargetSettings PVS { get; set; } = new PVSTargetSettings();
 
 		/// <summary>
 		/// The Visual C++ environment to use for this target. Only initialized after all the target settings are finalized, in ValidateTarget().
@@ -977,213 +983,40 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Read-only wrapper for Windows-specific target settings
 	/// </summary>
-	public class ReadOnlyWindowsTargetRules
+	public partial class ReadOnlyWindowsTargetRules
 	{
 		/// <summary>
-		/// The private mutable settings object
+		/// Hand-written accessors not reproduced by the generator (renamed, computed, method and internal members).
 		/// </summary>
-		private readonly WindowsTargetRules Inner;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="Inner">The settings object to wrap</param>
-		public ReadOnlyWindowsTargetRules(WindowsTargetRules Inner)
-		{
-			this.Inner = Inner;
-			PVS = new ReadOnlyPVSTargetSettings(Inner.PVS);
-		}
-
-		/// <summary>
-		/// Accessors for fields on the inner TargetRules instance
-		/// </summary>
-		#region Read-only accessor properties 
+		#region Read-only accessor properties
 #pragma warning disable CS1591
-
-		public bool bSetResourceVersions => Inner.bSetResourceVersions;
-
-		public bool bSharedResourceFiles => Inner.bSharedResourceFiles;
-
-		public bool bIgnoreStalePGOData => Inner.bIgnoreStalePGOData;
-
-		public bool bUseFastGenProfile => Inner.bUseFastGenProfile;
-
-		public string? PreMergedPgdFilename => Inner.PreMergedPgdFilename;
-
-		public bool bPGONoExtraCounters => Inner.bPGONoExtraCounters;
-
-		public bool bSampleBasedPGO => Inner.bSampleBasedPGO;
-
-		public int InlineFunctionExpansionLevel => Inner.InlineFunctionExpansionLevel;
-
-		public bool bDynamicDebugging => Inner.bDynamicDebugging;
-
-		public WindowsCompiler Compiler => Inner.Compiler;
-
-		public WindowsCompiler ToolChain => Inner.ToolChain;
-
-		public UnrealArch Architecture => Inner.Architecture;
-
-		public WarningLevel ToolchainVersionWarningLevel => Inner.ToolchainVersionWarningLevel;
-
-		public string? CompilerVersion => Inner.CompilerVersion;
-
-		public string? ToolchainVerison => Inner.ToolchainVersion;
-
-		public string? WindowsSdkVersion => Inner.WindowsSdkVersion;
-
-		public int TargetWindowsVersion => Inner.TargetWindowsVersion;
-
-		public int TargetWindowsMinorVersion => Inner.TargetWindowsMinorVersion;
-
-		public bool bPixProfilingEnabled => Inner.bPixProfilingEnabled;
-
-		public bool bUseCPPWinRT => Inner.bUseCPPWinRT;
-
-		public bool bVCFastFail => Inner.bVCFastFail;
-
-		public bool bVCExtendedWarningInfo => Inner.bVCExtendedWarningInfo;
-
-		public bool bClangStandaloneDebug => Inner.bClangStandaloneDebug;
-
-		[Obsolete("Deprecated in UE6.0. Clang-based compilers always use the Clang linker (LLD).")]
-		public bool bAllowClangLinker => Inner.bAllowClangLinker;
-
-		public bool bAllowRadLinker => Inner.bAllowRadLinker;
-
-		public WindowsRayTracingRuntimeMode RayTracingMode => Inner.RayTracingMode;
-
-		public string? CompanyName => Inner.CompanyName;
-
-		public string? CopyrightNotice => Inner.CopyrightNotice;
-
-		public string? ProductName => Inner.ProductName;
-
-		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
-
-		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
-
-		public bool bEnableAutoRTFMSanitizer => Inner.bEnableAutoRTFMSanitizer;
-
-		public bool bEnableInstrumentation => Inner.bEnableInstrumentation;
-
-		public bool bEnableLibFuzzer => Inner.bEnableLibFuzzer;
-
-		public bool bWriteSarif => Inner.bWriteSarif;
-
-		public string? ObjSrcMapFile => Inner.ObjSrcMapFile;
-
-		public string? LinkReproDir => Inner.LinkReproDir;
-
-		public string? ModuleDefinitionFile => Inner.ModuleDefinitionFile;
-
-		public string? ManifestFile => Inner.ManifestFile;
-		
-		public string? ApplicationIcon => Inner.ApplicationIcon;
-		
-		public bool bDefineIconResource => Inner.bDefineIconResource;
-
-		public bool bNeedsLegacyStdioDefinitionsLib => Inner.bNeedsLegacyStdioDefinitionsLib;
-
-		public bool bStrictConformanceMode => Inner.bStrictConformanceMode;
-
-		public bool bUpdatedCPPMacro => Inner.bUpdatedCPPMacro;
-
-		public bool bStrictInlineConformance => Inner.bStrictInlineConformance;
-
-		[Obsolete("Deprecated in UE5.8. Unreal Engine cannot be compiled without strict preprocessor conformance enabled.")]
-		public bool bStrictPreprocessorConformance => Inner.bStrictPreprocessorConformance;
-
-		public bool bStrictEnumTypesConformance => Inner.bStrictEnumTypesConformance;
-
-		public bool bStrictODRViolationConformance => Inner.bStrictODRViolationConformance;
-
-		public bool bDisableVolatileMetadata => Inner.bDisableVolatileMetadata;
-
-		public int? StructMemberAlignment => Inner.StructMemberAlignment;
-
-		public bool bStripPrivateSymbols => Inner.bStripPrivateSymbols;
-
-		public bool bNoLinkerDebugInfo => Inner.bNoLinkerDebugInfo;
-
-		public uint? PdbPageSize => Inner.PdbPageSize;
-
-		public string? PdbAlternatePath => Inner.PdbAlternatePath;
-
-		public int DefaultStackSize => Inner.DefaultStackSize;
-
-		public int DefaultStackSizeCommit => Inner.DefaultStackSizeCommit;
-
-		public int PCHMemoryAllocationFactor => Inner.PCHMemoryAllocationFactor;
-
-		public string AdditionalLinkerOptions => Inner.AdditionalLinkerOptions;
-
-		public bool bCreateHotpatchableImage => Inner.bCreateHotPatchableImage;
-
-		public bool bStripUnreferencedSymbols => Inner.bStripUnreferencedSymbols;
-
-		public bool bMergeIdenticalCOMDATs => Inner.bMergeIdenticalCOMDATs;
-
-		public bool bOptimizeGlobalData => Inner.bOptimizeGlobalData;
-
-		public bool bSyntaxCheckOnly => Inner.bSyntaxCheckOnly;
-
-		public bool bReducedOptimizeHugeFunctions => Inner.bReducedOptimizeHugeFunctions;
-
-		public int ReducedOptimizeHugeFunctionsThreshold => Inner.ReducedOptimizeHugeFunctionsThreshold;
-
-		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
-		public bool bClangTimeTrace => Inner.bClangTimeTrace;
-
-		[Obsolete("Deprecated in UE 6.0 - use TargetRules.bPrintToolChainTimingInfo")]
-		public bool bCompilerTrace => Inner.bCompilerTrace;
-
-		[Obsolete("Deprecated in UE5.5 - Use bShowIncludes on TargetRules instead.")]
-		public bool bShowIncludes => Inner.bShowIncludes;
-
 		public string GetVisualStudioCompilerVersionName()
 		{
 			return Inner.GetVisualStudioCompilerVersionName();
 		}
 
-		public bool bUseBundledDbgHelp => Inner.bUseBundledDbgHelp;
+		// Legacy: Read-only wrapper has historically been differently-cased, don't break public API.
+		/// <inheritdoc cref="WindowsTargetRules.bCreateHotPatchableImage"/>
+		public bool bCreateHotpatchableImage => Inner.bCreateHotPatchableImage;
 
-		public bool bUseXCurl => Inner.bUseXCurl;
-
-		public ReadOnlyPVSTargetSettings PVS
-		{
-			get; private set;
-		}
+		// Legacy: Read-only wrapper has historically been mis-spelled, don't break public API.
+		[Obsolete("Deprecated in UE 6.0 - mis-spelled, use ToolChainVersion.")]
+		public string? ToolchainVerison => Inner.ToolchainVersion;
 
 		internal VCEnvironment? Environment => Inner.Environment;
 
+		/// <inheritdoc cref="VCEnvironment.CompilerDir"/>
 		public string? CompilerDir => Inner.Environment?.CompilerDir.FullName ?? null;
 
+		/// <inheritdoc cref="VCEnvironment.ToolChainDir"/>
 		public string? ToolChainDir => Inner.Environment?.ToolChainDir.FullName ?? null;
-
+		
+		// Legacy: Read-only wrapper has historically been differently-cased, don't break public API.
+		/// <inheritdoc cref="WindowsTargetRules.ToolchainVersion"/>
 		public string? ToolChainVersion => Inner.Environment?.ToolChainVersion.ToString() ?? null;
 
+		/// <inheritdoc cref="VCEnvironment.WindowsSdkDir"/>
 		public string? WindowsSdkDir => Inner.Environment?.WindowsSdkDir.ToString() ?? null;
-
-		public string? NetFxSdkDir => Inner.NetFxSdkDir;
-
-		public string? DiaSdkDir => Inner.DiaSdkDir;
-
-		public string? IDEDir => Inner.IDEDir;
-
-		public string DirectXDir => Inner.DirectXDir;
-
-		public string DirectXLibDir => Inner.DirectXLibDir;
-
-		public string DirectXDllDir => Inner.DirectXDllDir;
-
-		public int MaxNumTlsSlots => Inner.MaxNumTlsSlots;
-
-		public int ThreadsWithTlsSlotsMax => Inner.ThreadsWithTlsSlotsMax;
-
-		public int ThreadsWithTlsSlotsInitial => Inner.ThreadsWithTlsSlotsInitial;
-
-		public int ThreadsWithTlsSlotsBatchSize => Inner.ThreadsWithTlsSlotsBatchSize;
 
 #pragma warning restore CS1591
 		#endregion
