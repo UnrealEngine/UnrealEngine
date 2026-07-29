@@ -164,7 +164,7 @@ private:
 		TSharedPtr<UE::Editor::DataStorage::IHierarchyViewerDataInterface> HierarchyData, bool bVisible,
 		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
 
-	// Legacy method to work on Outliner tree items since they don't use the new hierarchy interface yet.
+	// Fallback method to work on Outliner tree items, for views that don't provide any hierarchy data.
 	UE_API void SetVisibility_Recursive(UE::Editor::DataStorage::ICoreProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible,
 		UE::Editor::DataStorage::FRowHandleArray* ChangedRowsToAppendTo);
 

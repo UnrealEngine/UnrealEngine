@@ -696,6 +696,11 @@ void FTedsOutlinerImpl::RegisterTedsOutliner()
 
 		Storage->AddColumn<FTableViewerTag>(OutlinerRowHandle);
 		Storage->AddColumn(OutlinerRowHandle, FHighlightTextColumn{});
+		
+		if (HierarchyData)
+		{
+			Storage->AddColumn(OutlinerRowHandle, FHierarchyViewerDataColumn{ .HierarchyData = HierarchyData });
+		}
 
 		OnTextFilteredChangedHandle = SceneOutliner->OnTextFilterChanged().AddLambda([this]()
 			{

@@ -374,10 +374,16 @@ void STedsOutlinerVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVi
 
 	if (ICoreProvider* DataStorage = GetDataStorage())
 	{
-		// Use the hierarchy data if present
-		const RowHandle ParentRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+		if (!ShouldPropagateVisibilityChangeOnChildren())
+		{
+			CommitVisibility(*DataStorage, InRow, bVisible, ChangedRowsToAppendTo);
+			return;
+		}
 		
-		if (FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(ParentRow))
+		// Use the hierarchy data if present
+		const RowHandle TableRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+		
+		if (const FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(TableRow))
 		{
 			if (TSharedPtr<IHierarchyViewerDataInterface> DataInterface = DataColumn->HierarchyData.Pin())
 			{
@@ -389,7 +395,6 @@ void STedsOutlinerVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVi
 		{
 			SetVisibility_Recursive(*DataStorage, RowTreeItem, bVisible, ChangedRowsToAppendTo);
 		}
-		
 	}
 }
 
