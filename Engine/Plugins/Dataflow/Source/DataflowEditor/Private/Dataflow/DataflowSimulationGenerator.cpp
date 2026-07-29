@@ -349,6 +349,15 @@ void FDataflowSimulationGenerator::RequestGeneratorAction(EDataflowGeneratorActi
 	PendingAction = ActionType;
 }
 
+void FDataflowSimulationGenerator::RequestCancel()
+{
+	// Mirror the notification-Cancel path used by the async progress toast so the tick loop tears the task down.
+	if (TaskManager != nullptr)
+	{
+		TaskManager->CancelSimulationGeneration();
+	}
+}
+
 void FDataflowSimulationGenerator::FreeTaskResource(bool bCancelled)
 {
 	// Capture the outcome before FreeSimulationResource tears down the cache manager and world.

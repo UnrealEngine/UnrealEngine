@@ -201,7 +201,10 @@ namespace UE::Dataflow
 
 		/** Enqueue a generator action to be processed on the async thread */
 		void RequestGeneratorAction(EDataflowGeneratorActions Action);
-		
+
+		/** Request that the running async generation be cancelled. Safe to call when idle (no-op). */
+		void RequestCancel();
+
 		/** If the generator is running simulation */
 		bool IsSimulating() { return PendingAction != EDataflowGeneratorActions::NoAction; };
 
