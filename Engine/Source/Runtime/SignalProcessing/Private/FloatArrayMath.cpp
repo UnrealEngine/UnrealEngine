@@ -1189,6 +1189,12 @@ namespace Audio
 		int32 Num = InOutBuffer.Num();
 		float* InOutData = InOutBuffer.GetData();
 
+		// Multiplying in place by unity gain is a no-op.
+		if (InGain == 1.0f)
+		{
+			return;
+		}
+
 		if (bAudio_FloatArrayMath_ISPC_Enabled)
 		{
 #if INTEL_ISPC
@@ -1272,6 +1278,12 @@ namespace Audio
 		int32 Num = InOutBuffer.Num();
 		float* InOutData = InOutBuffer.GetData();
 
+		// Adding zero in place is a no-op.
+		if (InConstant == 0.0f)
+		{
+			return;
+		}
+
 		if (bAudio_FloatArrayMath_ISPC_Enabled)
 		{
 #if INTEL_ISPC
@@ -1309,11 +1321,17 @@ namespace Audio
 	{
 		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArrayMultiplyAddInPlace);
 		check(InValues.Num() == InAccumulateValues.Num());
-		
+
 		const int32 Num = InValues.Num();
 
 		const float* InData = InValues.GetData();
 		float* InAccumulateData = InAccumulateValues.GetData();
+
+		// Multiplying by zero contributes nothing to the accumulator.
+		if (InMultiplier == 0.0f)
+		{
+			return;
+		}
 
 		if (bAudio_FloatArrayMath_ISPC_Enabled)
 		{
@@ -1511,6 +1529,13 @@ namespace Audio
 		CSV_SCOPED_TIMING_STAT(Audio_Dsp, ArraySubtractByConstantInPlace);
 		const int32 Num = InValues.Num();
 		float* InData = InValues.GetData();
+
+		// Subtracting zero in place is a no-op.
+		if (InSubtrahend == 0.0f)
+		{
+			return;
+		}
+
 		if (bAudio_FloatArrayMath_ISPC_Enabled)
 		{
 #if INTEL_ISPC
@@ -2332,6 +2357,12 @@ namespace Audio
 		const float* InData = InFloatBuffer.GetData();
 		float* InOutData = BufferToSumTo.GetData();
 
+		// Mixing in at zero gain contributes nothing to the destination.
+		if (Gain == 0.0f)
+		{
+			return;
+		}
+
 		if (bAudio_FloatArrayMath_ISPC_Enabled)
 		{
 #if INTEL_ISPC
@@ -2476,6 +2507,12 @@ namespace Audio
 		checkf(InPcm16Buffer.Num() == BufferToSumTo.Num(), TEXT("Buffers must be equal size"));
 
 		const int32 Num = InPcm16Buffer.Num();
+
+		// Mixing in at zero gain contributes nothing to the destination.
+		if (Gain == 0.0f)
+		{
+			return;
+		}
 
 		const int32 NumToSimd = Num & MathIntrinsics::SimdMask;
 		const int32 NumNotToSimd = Num & MathIntrinsics::NotSimdMask;
