@@ -69,6 +69,8 @@ void BinkGetHDRSettings(int32& OutTonemap, int32& OutNits)
 	}
 }
 
+FCriticalSection GBinkHLProcessLock;
+
 void BinkCloseOnRenderThread(struct BINK*& InOutBnk, struct FBinkTextures*& InOutTextures)
 {
 	HBINK OldBnk                = InOutBnk;
@@ -231,6 +233,9 @@ struct FBinkMediaPlayerModule : IModuleInterface, FTickableGameObject
 		// UpdateDeferredResource and before any editor texture render commands.
 		ENQUEUE_RENDER_COMMAND(BinkProcess)([](FRHICommandListImmediate& RHICmdList)
 		{
+			// GBinkHLProcessLock keeps BinkHLProcess from decoding a Bink that the
+			// game thread has opened but not yet registered texture buffers for.
+			FScopeLock HLLock(&GBinkHLProcessLock);
 			BinkHLProcess();
 		});
 
