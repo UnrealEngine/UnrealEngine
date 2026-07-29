@@ -1097,6 +1097,16 @@ void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
 			FString::Printf(TEXT("%s is not a valid asset path."), *AssetPath));
 		return;
 	}
+	// Opening a World reloads the level from disk via a full MAP LOAD. When it is already the
+	// current editor world, that reload silently discards unsaved changes and can fatally fail the
+	// map-load GC leak check if anything still references the outgoing world, so treat it as a no-op.
+	// This guard lives here rather than in UAssetEditorSubsystem::OpenEditorForAsset on purpose: that
+	// method also backs Content Browser activation, whose reload-on-double-click of the open world is
+	// intended behavior. Guarding the subsystem regressed that path, so keep the no-op local to this tool.
+	if (const UWorld* World = Cast<UWorld>(Asset); World && World == GEditor->GetEditorWorldContext().World())
+	{
+		return;
+	}
 	UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	check(Subsystem);
 	if (!Subsystem->OpenEditorForAsset(Asset))

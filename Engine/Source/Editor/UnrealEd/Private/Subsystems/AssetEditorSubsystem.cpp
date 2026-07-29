@@ -15,7 +15,6 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/SimpleAssetEditor.h"
 #include "Engine/MapBuildDataRegistry.h"
-#include "Engine/World.h"
 #include "MRUFavoritesList.h"
 #include "Settings/EditorLoadingSavingSettings.h"
 #include "UObject/UObjectIterator.h"
@@ -530,14 +529,6 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 	TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(Asset->GetClass());
 
 	AssetEditorRequestOpenEvent.Broadcast(Asset);
-
-	// A UWorld's editor is the Level Editor itself, so it is not discoverable via FindEditorForAsset and
-	// would otherwise fall through to OpenAssetEditor below, which reloads the level from disk via a full
-	// MAP LOAD. Treat it as already open, matching the FindEditorForAsset case below.
-	if (const UWorld* RequestedWorld = Cast<UWorld>(Asset); RequestedWorld && RequestedWorld == GEditor->GetEditorWorldContext().World())
-	{
-		return true;
-	}
 
 	const bool bBringToFrontIfOpen = true;
 	if ((AssetTypeActions.IsValid() && AssetTypeActions.Pin()->ShouldFindEditorForAsset()) && FindEditorForAsset(Asset, bBringToFrontIfOpen) != nullptr)
