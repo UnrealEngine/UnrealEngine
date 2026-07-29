@@ -419,7 +419,8 @@ UE::Tasks::FTask FMaterialsSceneExtension::CacheNaniteMaterialBins(
 	if (FIndirectLightingSceneExtension* IndirectLightingExtension = Scene.GetExtensionPtr<FIndirectLightingSceneExtension>())
 	{
 		// Nanite base pass pipeline embeds the indirect lighting cache uniform buffer
-		Params.Read(IndirectLightingExtension->GetUniformBuffersArray());
+		Params.Read(IndirectLightingExtension->GetUniformBuffersArray())
+			.Read(IndirectLightingExtension->GetAllocationsArray());
 	}
 
 	return ::SceneData::AddSetupTask(GraphBuilder, Params,
