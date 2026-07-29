@@ -11,6 +11,6 @@ namespace UnrealToolbox
 
 	class GeneralSettings
 	{
-		public AppTheme Theme { get; set; } = AppTheme.System;
+		public AppTheme Theme { get; set; } = AppTheme.Dark;
 	}
 }

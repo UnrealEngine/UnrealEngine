@@ -67,6 +67,16 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void GeneralSettingsMissingFileDefaultsNewUsersToDarkTheme()
+		{
+			FileReference file = FileReference.Combine(_tempRoot, "GeneralSettings.json");
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(file);
+
+			Assert.False(config.LoadSettings());
+			Assert.Equal(AppTheme.Dark, config.Current.Theme);
+		}
+
+		[Fact]
 		public void JsonConfigUpdateSameValuesTwiceSecondReturnsFalse()
 		{
 			// The bool return is the caller's signal to skip change notifications.

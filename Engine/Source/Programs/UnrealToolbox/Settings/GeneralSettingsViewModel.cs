@@ -58,7 +58,7 @@ namespace UnrealToolbox
 			_autoUpdate = _toolCatalog?.AutoUpdate ?? true;
 
 			_generalConfig = context.ServiceProvider.GetService<JsonConfig<GeneralSettings>>();
-			_selectedThemeIndex = (int)(_generalConfig?.Current.Theme ?? AppTheme.System);
+			_selectedThemeIndex = (int)(_generalConfig?.Current.Theme ?? AppTheme.Dark);
 
 			ServerUrl = HordeOptions.GetDefaultServerUrl()?.ToString() ?? "Unknown";
 			ServerStatus = "Unknown";
