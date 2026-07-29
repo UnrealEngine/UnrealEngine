@@ -554,7 +554,7 @@ static void BuildOrthoMatrix(FIntPoint InRenderTargetSize, float InOrthoWidth, f
 	const float NearPlane = InNearPlane;
 	const float FarPlane = InFarPlane;
 
-	const float ZScale = 1.0f / (FarPlane - NearPlane);
+	const float ZScale = 1.0f / FMath::Max(FarPlane - NearPlane, KINDA_SMALL_NUMBER);
 	const float ZOffset = -NearPlane;
 
 	if (InTileID == -1)
@@ -1211,9 +1211,8 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 				else
 				{
 					// Support custom near plane and far plane while keeping the old defaults.
-					const float OrthoNearPlane = (CaptureComponent->bOverride_CustomNearClippingPlane) ? CaptureComponent->CustomNearClippingPlane : 0.0f;
-					const float OrthoFarPlane = CaptureComponent->MaxViewDistanceOverride > 0.0f ?
-						FMath::Max(CaptureComponent->MaxViewDistanceOverride, OrthoNearPlane + UE_KINDA_SMALL_NUMBER) : UE_FLOAT_HUGE_DISTANCE / 4.0f;
+					const float OrthoNearPlane = CaptureComponent->bOverride_CustomNearClippingPlane ? CaptureComponent->CustomNearClippingPlane : 0.0f;
+					const float OrthoFarPlane = CaptureComponent->MaxViewDistanceOverride > 0.0f ? CaptureComponent->MaxViewDistanceOverride : UE_FLOAT_HUGE_DISTANCE / 4.0f;
 
 					if (bEnableOrthographicTiling)
 					{
