@@ -8351,7 +8351,7 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						StoreMesh(Item, nullptr);
+						StoreSkeletalMesh(Item, nullptr);
 					}
 					break;
 				}
@@ -8432,7 +8432,7 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						StoreMesh(Item, nullptr);
+						StoreSkeletalMesh(Item, nullptr);
 					}
 					break;
 				}
