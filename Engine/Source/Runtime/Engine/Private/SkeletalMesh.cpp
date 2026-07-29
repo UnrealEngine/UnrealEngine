@@ -6114,6 +6114,12 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 
 		// Nanite skeletal mesh version
 		KeySuffix += TEXT("_NSK_WIP_2");
+		
+		// Now that we take vertex colors into account, add it to the key
+		if (GetHasVertexColors())
+		{
+			KeySuffix += TEXT("_NSK_VC");
+		}
 
 		static const FString CachedNaniteVersion = Nanite::IBuilderModule::Get().GetVersionString();
 		KeySuffix += *CachedNaniteVersion;

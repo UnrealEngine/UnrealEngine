@@ -115,7 +115,7 @@ static void BuildNaniteFallbackMeshDescription(
 		VertexInstanceNormals.Set(VertexInstanceID, TangentZ);
 		VertexInstanceTangents.Set(VertexInstanceID, TangentX);
 		VertexInstanceBinormalSigns.Set(VertexInstanceID, BinormalSign);
-		VertexInstanceColors.Set(VertexInstanceID, FVector4f(FLinearColor(Color)));
+		VertexInstanceColors.Set(VertexInstanceID, FVector4f(Color.ReinterpretAsLinear()));
 
 		for (int32 UVChannelIndex = 0; UVChannelIndex < NumUVChannels; ++UVChannelIndex)
 		{
@@ -719,6 +719,8 @@ private:
 		{
 			InputMeshData.Vertices.UVs[UVCoord].SetNumUninitialized(LODModel.NumVertices);
 		}
+		
+		InputMeshData.Vertices.Color.SetNumUninitialized(LODModel.NumVertices);
 
 		// We can save memory by figuring out the max number of influences across all sections instead of allocating MAX_TOTAL_INFLUENCES
 		// Also check if any of the sections actually require 16bit, or if 8bit will suffice
@@ -737,9 +739,6 @@ private:
 			InputMeshData.Vertices.BoneIndices[Influence].SetNumZeroed(LODModel.NumVertices);
 			InputMeshData.Vertices.BoneWeights[Influence].SetNumZeroed(LODModel.NumVertices);
 		}
-
-		// TODO: Nanite-Skinning
-		//InputMeshData.Vertices.Color.SetNumUninitialized(LODModel.NumVertices);
 
 		InputMeshData.TriangleIndices = LODModel.IndexBuffer;
 
@@ -808,7 +807,7 @@ private:
 					InputMeshData.Vertices.BoneWeights[Influence][Section.BaseVertexIndex + VertIndex] = SoftVertex.InfluenceWeights[Influence];
 				}
 
-				//InputMeshData.Vertices.Color[Section.BaseVertexIndex + VertIndex] = SoftVertex.Color;
+				InputMeshData.Vertices.Color[Section.BaseVertexIndex + VertIndex] = SoftVertex.Color;
 			}
 
 			for (uint32 MaterialIndex = 0; MaterialIndex < Section.NumTriangles; ++MaterialIndex)

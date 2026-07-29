@@ -666,16 +666,16 @@ static bool BuildIntermediateResources(
 
 	if( DAGSettings.NumRays > 1 )
 		DAGSettings.NumRays = ( DAGSettings.NumRays + 15 ) & ~15;
-
-	FVertexFormat VertexFormat;
-	VertexFormat.NumTexCoords		= (uint8)FMath::Min< uint32 >( InputMeshData.NumTexCoords, NANITE_MAX_UVS );
-	VertexFormat.NumBoneInfluences	= InputMeshData.NumBoneInfluences;
-	VertexFormat.bHasTangents		= Settings.bExplicitTangents;
-	VertexFormat.bHasCurveRadius	= InputMeshData.Vertices.CurveRadius.Num() == InputMeshData.Vertices.Position.Num() && InputMeshData.CurveIndices.Num() > 0;
-	VertexFormat.bHasColors			= InputMeshData.Vertices.Color.Num() == InputMeshData.Vertices.Position.Num();
 	
 	{
 		FConstMeshBuildVertexView VertexView = MakeConstMeshBuildVertexView(InputMeshData.Vertices);
+
+		FVertexFormat VertexFormat;
+		VertexFormat.NumTexCoords		= (uint8)FMath::Min< uint32 >( InputMeshData.NumTexCoords, NANITE_MAX_UVS );
+		VertexFormat.NumBoneInfluences	= InputMeshData.NumBoneInfluences;
+		VertexFormat.bHasTangents		= Settings.bExplicitTangents;
+		VertexFormat.bHasCurveRadius	= VertexView.CurveRadius.Num() == VertexView.Position.Num() && InputMeshData.CurveIndices.Num() > 0;
+		VertexFormat.bHasColors			= VertexView.Color.Num() == VertexView.Position.Num();
 
 		uint32 BaseTriangle = 0;
 		for (uint32 NumTriangles : InputMeshData.TriangleCounts)
