@@ -786,7 +786,7 @@ public:
 		SerializedBytes.Reserve(AvgBytesPerObject * NumObjects);
 	}
 
-	virtual void SerializeRemoteObject(UObject* Object, const FRemoteObjectHeader& Header)
+	void SerializeRemoteObject(UObject* Object)
 	{		
 		Object->Serialize(*this);
 	}
@@ -831,10 +831,6 @@ using FRemoteObjectReaderScope = TRemoteObjectArchiveScope<FMemoryReader>;
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
 {
-	// StartOffset must remain the first member serialized here: the writer relies on it being at the very beginning of
-	// a header to know where its placeholder value was serialized so that it can be patched up once the object data
-	// has been serialized (see SerializeObjectDataInternal)
-	Ar << Header.StartOffset;
 	Ar << Header.Name;
 	Ar << Header.RemoteId;
 	// Header.Class is intentionally NOT serialized. It duplicates FPackedRemoteObjectHeader::ClassIndex
@@ -1010,7 +1006,7 @@ public:
 		return *this;
 	}
 
-	virtual void SerializeRemoteObject(UObject* Object)
+	void SerializeRemoteObject(UObject* Object)
 	{
 		Object->Serialize(*this);
 	}
@@ -1235,6 +1231,37 @@ FORCENOINLINE void SortObjectsToSerializeByOuter(FArchiveRemoteObjectWriter& Ar,
 #endif // UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
 }
 
+namespace
+{
+	/**
+	 * Helper struct that in its constructor writes a temp value representing the size of data to be serialized
+	 * and in its destructor updates the temp value with the real size of data that was serialized between the constructor and the destructor invocation.
+	 */
+	struct FRemoteObjectDataSizeScope
+	{
+		FArchive& Ar;
+		const int32 DataSizeOffset;
+		int32 DataStartOffset = 0;
+		int32 DataSize = 0;
+
+		FRemoteObjectDataSizeScope(FArchive& Ar)
+			: Ar(Ar)
+			, DataSizeOffset(IntCastChecked<int32>(Ar.Tell()))
+		{
+			Ar << DataSize;
+			DataStartOffset = IntCastChecked<int32>(Ar.Tell());
+		}
+		~FRemoteObjectDataSizeScope()
+		{
+			const int32 EndOffset = IntCastChecked<int32>(Ar.Tell());
+			DataSize = EndOffset - DataStartOffset;
+			Ar.Seek(DataSizeOffset);
+			Ar << DataSize;
+			Ar.Seek(EndOffset);
+		}
+	};
+}
+
 void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* RequestedObject, FRemoteObjectId RequestedObjectId, TSet<UObject*>& OutObjects, ERemoteObjectSerializationFlags SerializationFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataInternal);
@@ -1242,14 +1269,15 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 	using namespace UE::RemoteObject::Handle;
 
 	{
+		// Remote object serialization does not require versioning. Remote objects are not serialized to a persistent archive 
+		// (except when storing to database but the database does not persist between sessions) 
 		FRemoteObjectWriterScope Scope(Ar, TEXT("Header"));
 		Ar << RequestedObjectId;
 	}
 
 	// The entire hierarchy of objects to serialize is found up-front in SerializeObjectData() with GetObjectsWithOuter()
 	// and no new objects to serialize will ever be discovered while serializing it, so all object headers can be
-	// populated and serialized before any object data (the only value that isn't known yet is FRemoteObjectHeader::StartOffset
-	// which gets patched up once the object data has been serialized).
+	// populated and serialized before any object data
 	TArray<UObject*>& ObjectsToSerialize = Ar.GetObjectsToSerialize();
 
 	// Sort objects from the outermost to the innermost so that the receiver constructs Outers before their inner objects. Skip sorting if there's just one object.
@@ -1271,47 +1299,20 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 
 	Ar.CreatePackedObjectHeaders(ObjectHeaders);
 
-	// Serialize the object headers with a placeholder StartOffset for each of them and remember where each of the placeholders
-	// was serialized so that they can be updated with the actual object data offsets below
-	TArray<int32> StartOffsetPositions;
-	StartOffsetPositions.Reserve(ObjectHeaders.Num());
 	{
 		FRemoteObjectWriterScope Scope(Ar, TEXT("ObjectHeaders"));
-
-		// This mirrors the TArray<> format expected by 'Ar << ObjectHeaders' in DeserializeObjectDataInternal: the number of elements followed by the elements themselves
-		int32 NumObjectHeaders = ObjectHeaders.Num();
-		Ar << NumObjectHeaders;
-
-		for (FRemoteObjectHeader& Header : ObjectHeaders)
-		{
-			// StartOffset is the first member of a serialized header (see operator<<) so the current offset is where its placeholder value lands
-			StartOffsetPositions.Add(IntCastChecked<int32>(Ar.Tell()));
-			Ar << Header;
-		}
+		Ar << ObjectHeaders;
 	}
 
-	for (int32 SerializedObjectIndex = 0; SerializedObjectIndex < ObjectHeaders.Num(); ++SerializedObjectIndex)
+	for (UObject* ObjectToSerialize : ObjectsToSerialize)
 	{
-		UObject* ObjectToSerialize = ObjectsToSerialize[SerializedObjectIndex];
-		FRemoteObjectHeader& SerializedHeader = ObjectHeaders[SerializedObjectIndex];
-
+		FRemoteObjectDataSizeScope SizeScope(Ar);
 		FRemoteObjectWriterScope Scope(Ar, ObjectToSerialize);
-		SerializedHeader.StartOffset = IntCastChecked<int32>(Ar.Tell());
-
-		Ar.SerializeRemoteObject(ObjectToSerialize, SerializedHeader);
+		Ar.SerializeRemoteObject(ObjectToSerialize);
 	}
 
 	checkf(ObjectsToSerialize.Num() == ObjectHeaders.Num(), TEXT("The list of objects to serialize has changed while serializing object data for %s (%d objects, %d headers)"),
 		*RequestedObjectId.ToString(), ObjectsToSerialize.Num(), ObjectHeaders.Num());
-
-	// Update the already serialized StartOffsets to match where the object data was actually serialized
-	const int32 EndOfObjectDataOffset = IntCastChecked<int32>(Ar.Tell());
-	for (int32 SerializedObjectIndex = 0; SerializedObjectIndex < ObjectHeaders.Num(); ++SerializedObjectIndex)
-	{
-		Ar.Seek(StartOffsetPositions[SerializedObjectIndex]);
-		Ar << ObjectHeaders[SerializedObjectIndex].StartOffset;
-	}
-	Ar.Seek(EndOfObjectDataOffset);
 }
 
 FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags)
@@ -1448,8 +1449,7 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 		Ar << RequestedObjectId;
 	}
 
-	// Object headers precede the object data (see SerializeObjectDataInternal) and each of them stores the offset
-	// its object's data was serialized at, so the data is seeked to per object when deserializing it below
+	// Object headers precede the object data (see SerializeObjectDataInternal) because we attempt to construct all objects first and then deserialize them in the same order their headers were serialized
 	{
 		FRemoteObjectReaderScope Scope(Ar, TEXT("ObjectHeaders"));
 		Ar << ObjectHeaders;
@@ -1586,15 +1586,22 @@ int32 DeserializeObjectDataInternal(FArchiveRemoteObjectReader& Ar,
 			Ar.SetRootObject(RootObject);
 			for (int32 ObjectIndex = 0; ObjectIndex < OutObjects.Num(); ++ObjectIndex)
 			{
+				// Read the size of data that was serialized for this object
+				int32 SerializedDataSize = 0;
+				Ar << SerializedDataSize;
 				if (UObject* Object = OutObjects[ObjectIndex])
 				{
 					FRemoteObjectReaderScope Scope(Ar, Object);
-					Ar.Seek(ObjectHeaders[ObjectIndex].StartOffset);
 					Ar.SerializeRemoteObject(Object);
 					if (RequestedObjectIndex == -1 && RequestedObjectId == FRemoteObjectId(Object))
 					{
 						RequestedObjectIndex = ObjectIndex;
 					}
+				}
+				else
+				{
+					// In case we failed to construct the object, skip its data
+					Ar.Seek(Ar.Tell() + SerializedDataSize);
 				}
 			}
 		}
