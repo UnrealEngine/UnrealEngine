@@ -1582,6 +1582,8 @@ static void AddSubstrateInternalSampleMaterialPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->TopLayerTexture = SubstrateSceneData.TopLayerTexture;
 	PassParameters->MaterialTextureArray = SubstrateSceneData.MaterialTextureArraySRV;
 	PassParameters->RWMaterialData = Out;
+	// Force ReferenceShadingPassCount to 1: this pass samples the blue noise once per frame, so it needs
+	// consecutive frame indices rather than MegaLights' reference-mode stride of FrameIndex * PassCount.
 	PassParameters->MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform(), 1);
 	PassParameters->BlueNoise = BlueNoiseUniformBuffer;
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);

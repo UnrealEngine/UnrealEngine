@@ -15,8 +15,7 @@ public:
 		return GSubclassIdentifier;
 	}
 
-	// <0 leaves the corresponding r.MegaLights CVar in effect.
-
+	// For all overrides below, <0 leaves the corresponding r.MegaLights CVar in effect.
 	// GBuffer input only; hair strands and front-layer translucency keep their CVar sample count.
 	int32 NumSamplesPerPixelOverride = -1;
 	// 0 disables guide-by-history, values above 0 enable it.
