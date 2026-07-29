@@ -102,17 +102,16 @@ struct FSharedMaterializationContext
 	FShaderGroupIoChunk TableChunk;
 };
 
-//@lh-todo
-// Move this information into FContainerSourceSpec and FContainerTargetSpec.
-// This information should be determined in `ParseContainerGenerationArguments()` when the source containers are built,
-// and then transferred to the target containers in `InitializeContainerTargetsAndPackages()`.
-// More testing beyond shaders for this is required, so keep this information private to the shader library processor for now.
-// Same goes for `IsTargetFileGlobalShaderLibrary()`, which should be determined as soon as the source container is generated
-// instead of parsing the filename later on to extract those flags.
+// IAD-ness is flagged by the chunk assigner and carried on FContainerSourceSpec/FContainerTargetSpec::bIsIAD
+// (see IsIADContainer). The remaining name-derived flags below should follow the same treatment: determine them
+// when the source containers are built and transfer them to the target containers in
+// `InitializeContainerTargetsAndPackages()`, rather than parsing the filename later.
+// Same goes for `IsTargetFileGlobalShaderLibrary()`, which should be determined as soon as the source container is
+// generated instead of parsing the filename later on to extract those flags.
 struct FContainerChunkDependency
 {
 	int32 ChunkId = INDEX_NONE;
-	bool bIsExternalContainer = false; // Is the container loaded externally? E.g. pakchunk100iad, pakchunk100ondemand, etc.
+	bool bIsExternalContainer = false; // Is the container loaded externally? IAD (flagged) or "optional"/"ondemand".
 	TSet<int32> ChunkDependencies;
 };
 

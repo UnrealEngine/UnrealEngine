@@ -2352,6 +2352,8 @@ static void InitializeContainerTargetsAndPackages(
 			ContainerTarget->ContainerFlags |= EIoContainerFlags::OnDemand;
 		}
 
+		ContainerTarget->bIsIAD = ContainerSource.bIsIAD;
+
 		if (ContainerSource.bCompress)
 		{
 			ContainerTarget->ContainerFlags |= EIoContainerFlags::Compressed;
@@ -10124,6 +10126,7 @@ bool ParseContainerGenerationArguments(FIoStoreArguments& Arguments, FIoStoreWri
 				ContainerSpec.OutputPath = FPaths::ChangeExtension(ContainerSpec.OutputPath, TEXT(""));
 			}
 			ContainerSpec.bOnDemand = FParse::Param(*Command, TEXT("OnDemand"));
+			ContainerSpec.bIsIAD = FParse::Param(*Command, TEXT("IAD"));
 			FParse::Value(*Command, TEXT("OptionalOutput="), ContainerSpec.OptionalOutputPath);
 
 			FParse::Value(*Command, TEXT("StageLooseFileRootPath="), ContainerSpec.StageLooseFileRootPath);
@@ -10647,12 +10650,14 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				NewSpec.Name = ContainerName;
 				NewSpec.OutputPath = FPaths::Combine(StagedContainerDir, CanonicalName);
 				NewSpec.bOnDemand = ContainerChunk.bOnDemand;
+				NewSpec.bIsIAD = ContainerChunk.bIsIAD;
 				ContainerIndexByName.Add(ContainerName, ContainerIndex);
 			}
 
 			FContainerSourceSpec& ContainerSpec		= Arguments.Containers[ContainerIndex];
 			ContainerSpec.bUseChunkAssignment		= true;
 			ContainerSpec.bOnDemand					|= ContainerChunk.bOnDemand;
+			ContainerSpec.bIsIAD					|= ContainerChunk.bIsIAD;
 			ContainerSpec.bCompress					|= ContainerChunk.bCompress;
 			ContainerSpec.ContainerChunkId			= ContainerChunk.ContainerChunkId;
 			if (ContainerSpec.EncryptionKeyOverrideGuid.IsEmpty() && !ContainerChunk.EncryptionKeyGuid.IsEmpty())

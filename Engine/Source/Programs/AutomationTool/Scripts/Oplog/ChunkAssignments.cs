@@ -77,6 +77,13 @@ namespace AutomationScripts.Oplog
 
 		public bool IsOnDemand { get; set; }
 
+		/// <summary>
+		/// True when the chunk assigner designates this container as Individual Asset Download (IAD) content.
+		/// Serialized as an explicit "iad" flag so the IO Store shader library processor can exclude IAD
+		/// containers from shader assignment authoritatively, instead of inferring IAD-ness from the container name.
+		/// </summary>
+		public bool IsIAD { get; set; }
+
 		public bool IsSigned { get; set; }
 
 		public bool EncryptIndex { get; set; }
@@ -101,6 +108,7 @@ namespace AutomationScripts.Oplog
 				EncryptionKeyGuid = chunkObj["encguid"].AsString(),
 				Path = ReadOptionalString(chunkObj, "path"),
 				IsOnDemand = chunkObj.Find("ondemand").AsBool(false),
+				IsIAD = chunkObj.Find("iad").AsBool(false),
 				IsSigned = chunkObj.Find("signed").AsBool(false),
 				EncryptIndex = chunkObj.Find("encrypt_index").AsBool(false),
 				Compress = chunkObj.Find("compressed").AsBool(false),
@@ -192,6 +200,10 @@ namespace AutomationScripts.Oplog
 			if (IsOnDemand)
 			{
 				Writer.WriteBool("ondemand", true);
+			}
+			if (IsIAD)
+			{
+				Writer.WriteBool("iad", true);
 			}
 			if (IsSigned)
 			{

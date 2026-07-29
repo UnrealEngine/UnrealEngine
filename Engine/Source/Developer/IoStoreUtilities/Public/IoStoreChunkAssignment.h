@@ -48,6 +48,7 @@ struct FContainerChunk
 	FString EncryptionKeyGuid;
 	FString Path;
 	bool	bOnDemand = false;
+	bool	bIsIAD = false;
 	bool	bSigned = false;
 	bool	bEncryptIndex = false;
 	// Container-level compression decision resolved by the chunk assigner. Defaults off; the op

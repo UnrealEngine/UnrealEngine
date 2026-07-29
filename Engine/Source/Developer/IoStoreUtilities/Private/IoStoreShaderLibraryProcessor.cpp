@@ -1157,30 +1157,33 @@ static FString GetShaderChunkNameFromPakChunk(const FStringView& PakChunkName, c
 	return FString::Printf(TEXT("ShaderArchive-%s_Chunk%d%s-%s"), ProjectName, ChunkId, *ChunkIdSuffix, InFormatAndPlatformName);
 }
 
-// Returns true if a parsed pakchunk suffix denotes an Install-On-Demand container.
-// Pakchunk suffixes can combine multiple tokens (e.g. "ondemandoptional"), so we substring-match
-// against the IAD-class tokens. The substring "iad" matches both "iad" and "fatiad".
-static bool IsIADChunkSuffix(FStringView ChunkIdSuffix)
-{
-	return ChunkIdSuffix.Contains(TEXTVIEW("iad")) || ChunkIdSuffix.Contains(TEXTVIEW("ondemand"));
-}
-
-// Returns true if a parsed pakchunk suffix denotes a container that is not guaranteed to be installed
-// when the game runs. This includes IAD containers and "optional" containers.
-// Used to exclude such containers from acting as parent sources during shadermap dedup, since shadermaps
-// in a not-guaranteed-installed parent can't be relied upon.
-static bool IsExternalChunkSuffix(FStringView ChunkIdSuffix)
-{
-	return IsIADChunkSuffix(ChunkIdSuffix) || ChunkIdSuffix.Contains(TEXTVIEW("optional"));
-}
-
-// Returns true if the container target's pakchunk name parses to an install-on-demand suffix ("iad"/"fatiad").
+// Returns true if the chunk assigner flagged this container as Individual Asset Download (IAD) content.
+// The flag is authored by the chunk assigner (ContainerChunk.IsIAD) and plumbed through the oplog / command
+// line onto FContainerTargetSpec::bIsIAD.
 static bool IsIADContainer(const FContainerTargetSpec& ContainerTarget)
 {
-	int32 ChunkId = INDEX_NONE;
-	FString ChunkIdSuffix;
-	(void)FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
-	return ChunkIdSuffix.Contains(TEXTVIEW("iad"));
+	return ContainerTarget.bIsIAD;
+}
+
+// Returns true if the container is not guaranteed to be installed when the game runs, i.e. it is either
+// flagged IAD by the assigner or carries the OnDemand container flag (which the assigner also drives, via
+// ContainerChunk.IsOnDemand). Such containers have their shader library TOCs relocated into an installed
+// container (see MoveShaderLibraryTOCsToInstalledContainers).
+static bool IsOnDemandContainer(const FContainerTargetSpec& ContainerTarget)
+{
+	return ContainerTarget.bIsIAD || EnumHasAnyFlags(ContainerTarget.ContainerFlags, EIoContainerFlags::OnDemand);
+}
+
+// Returns true if the container is not guaranteed to be installed alongside its dependent chunks, so it must
+// not act as a parent source during shadermap dedup. This covers on-demand/IAD containers plus "optional"
+// containers. "optional" has no dedicated assigner flag yet, so it is still derived from the pakchunk name.
+static bool IsExternalContainer(const FContainerTargetSpec& ContainerTarget)
+{
+	if (IsOnDemandContainer(ContainerTarget))
+	{
+		return true;
+	}
+	return ContainerTarget.Name.ToString().Contains(TEXT("optional"), ESearchCase::IgnoreCase);
 }
 
 // Returns true if the container's name doesn't parse to a numeric "pakchunk<N>" form.
@@ -1211,13 +1214,15 @@ static bool HasAnyShaderLibraryTargetFile(const FContainerTargetSpec& ContainerT
 	return false;
 }
 
-// Returns the parsed pakchunk ID for a container if its IAD-ness matches bOnDemandOnly, else INDEX_NONE.
+// Returns the parsed pakchunk ID for a container if its on-demand-ness matches bOnDemandOnly, else INDEX_NONE.
+// The chunk ID is still extracted from the "pakchunk<N>" name (that is how the id maps to a container); only
+// the on-demand classification comes from the flag rather than the name suffix.
 static int32 GetConditionalChunkId(const FContainerTargetSpec& InContainerTarget, bool bOnDemandOnly)
 {
 	int32 ChunkId = INDEX_NONE;
 	FString ChunkIdSuffix;
 	(void)FShaderLibraryNameInfo::ParsePakChunkId(InContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
-	const bool bIsOnDemandChunk = IsIADChunkSuffix(ChunkIdSuffix);
+	const bool bIsOnDemandChunk = IsOnDemandContainer(InContainerTarget);
 	return bIsOnDemandChunk == bOnDemandOnly ? ChunkId : INDEX_NONE;
 }
 
@@ -1318,15 +1323,12 @@ static FContainerTargetSpec* FindIADShaderRedirectDestination(TArrayView<FContai
 			{
 				// Reject external (IAD/Optional/OnDemand) destinations: they themselves get redirected away from
 				// shader assignment, which would silently drop the shadermaps routed to them.
-				int32 ChunkId = INDEX_NONE;
-				FString ChunkIdSuffix;
-				(void)FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget->Name.ToString(), ChunkId, ChunkIdSuffix);
-				if (IsExternalChunkSuffix(ChunkIdSuffix))
+				if (IsExternalContainer(*ContainerTarget))
 				{
 					UE_LOGF(LogIoStore, Error,
-						"Configured PrimaryContainerForIADShaderCodeRedirect '%ls' resolves to external container '%ls' (suffix '%ls'). "
+						"Configured PrimaryContainerForIADShaderCodeRedirect '%ls' resolves to external container '%ls' "
 						"External containers cannot be the destination. Falling back to chunk0.",
-						*ConfiguredName, *ContainerTarget->Name.ToString(), *ChunkIdSuffix);
+						*ConfiguredName, *ContainerTarget->Name.ToString());
 					break;
 				}
 				return ContainerTarget;
@@ -2169,19 +2171,14 @@ void FIoStoreShaderLibraryProcessor::ResolveFormatTargetContainerOverrides(TArra
 			continue;
 		}
 
-		// If the resolved target is an IAD container, the existing TOC-move pass will still relocate the shader library
-		// header out of it. Inform the user so the configuration's effect is unsurprising.
+		// If the resolved target is an on-demand/IAD container, the existing TOC-move pass will still relocate the
+		// shader library header out of it. Inform the user so the configuration's effect is unsurprising.
+		if (IsOnDemandContainer(*ResolvedContainer))
 		{
-			int32 ChunkId = INDEX_NONE;
-			FString ChunkIdSuffix;
-			(void)FShaderLibraryNameInfo::ParsePakChunkId(ResolvedContainer->Name.ToString(), ChunkId, ChunkIdSuffix);
-			if (IsIADChunkSuffix(ChunkIdSuffix))
-			{
-				UE_LOGF(LogIoStore, Display,
-					"FormatTargetContainer override for format '%ls' targets IAD container '%ls'; "
-					"shader code will land in this container, but the shader library TOC will still relocate per OnDemand rules.",
-					*Format, *ResolvedContainer->Name.ToString());
-			}
+			UE_LOGF(LogIoStore, Display,
+				"FormatTargetContainer override for format '%ls' targets IAD container '%ls'; "
+				"shader code will land in this container, but the shader library TOC will still relocate per OnDemand rules.",
+				*Format, *ResolvedContainer->Name.ToString());
 		}
 
 		if (FContainerTargetSpec** ExistingEntry = FormatToOverrideContainer.Find(Format))
@@ -2353,7 +2350,7 @@ void FIoStoreShaderLibraryProcessor::BuildContainerTargetChunkDependencies(const
 			ContainerChunkDependency.ChunkDependencies.Remove(ContainerChunkDependency.ChunkId);
 			// External containers (IAD or Optional) are not guaranteed to be installed alongside their dependent chunks,
 			// so they must not act as parent dedup sources for shadermaps in child chunks.
-			ContainerChunkDependency.bIsExternalContainer = IsExternalChunkSuffix(ContainerTargetChunkIdSuffix);
+			ContainerChunkDependency.bIsExternalContainer = IsExternalContainer(*ContainerTarget);
 
 			// Log information about chunk dependencies for shader library
 			UE_LOGF(LogIoStore, Display, "Processing chunk dependency for container '%ls': ChunkId=%d, bIsExternalContainer=%ls, ChunkDependencies=(%ls)",

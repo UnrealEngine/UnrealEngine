@@ -408,6 +408,7 @@ namespace AutomationScripts
 			FileReference PakOutputLocation,
 			DirectoryReference OptionalOutputLocation,
 			bool bOnDemand,
+			bool bIsIAD,
 			bool bCompressed,
 			DirectoryReference OptionalStageLooseFileRootPath,
 			EncryptionAndSigning.CryptoSettings CryptoSettings,
@@ -469,6 +470,11 @@ namespace AutomationScripts
 			if (bOnDemand)
 			{
 				CmdLine.AppendFormat(" -OnDemand");
+			}
+
+			if (bIsIAD)
+			{
+				CmdLine.AppendFormat(" -IAD");
 			}
 
 			return CmdLine.ToString();
@@ -3833,6 +3839,11 @@ namespace AutomationScripts
 			public bool bOnDemand;
 
 			/// <summary>
+			/// Whether the chunk assigner flagged this container as Individual Asset Download (IAD) content
+			/// </summary>
+			public bool bIsIAD;
+
+			/// <summary>
 			/// Whether this pak file is to copy the source files as loose files
 			/// </summary>
 			public bool bStageLoose;
@@ -3878,7 +3889,8 @@ namespace AutomationScripts
 				bool bAllowPerChunkCompression = false,
 				bool bFromOplog = false,
 				bool bIsEarlyPak = false,
-				int PakchunkIndex = -1)
+				int PakchunkIndex = -1,
+				bool bIsIAD = false)
 			{
 				this.PakName = PakName;
 				this.PakchunkIndex = PakchunkIndex;
@@ -3887,6 +3899,7 @@ namespace AutomationScripts
 				this.bRehydrateAssets = RehydrateAssets;
 				this.EncryptionKeyGuid = EncryptionKeyGuid;
 				this.bOnDemand = bOnDemand;
+				this.bIsIAD = bIsIAD;
 				this.bStageLoose = bStageLoose;
 				this.bAllowPerChunkCompression = bAllowPerChunkCompression;
 				this.bFromOplog = bFromOplog;
@@ -4728,6 +4741,7 @@ namespace AutomationScripts
 								OutputLocation,
 								SC.OptionalFileStageDirectory,
 								PakParams.bOnDemand,
+								PakParams.bIsIAD,
 								bCompressContainers,
 								StageLooseFileRootPath,
 								Params.SkipEncryption ? null : CryptoSettings,
@@ -5562,6 +5576,7 @@ namespace AutomationScripts
 				bCompressed = false;
 				bAllowPerChunkCompression = false;
 				bOnDemand = false;
+				bIsIAD = false;
 				bStageLoose = false;
 				bFromOplog = false;
 				bIsEarlyPak = false;
@@ -5591,6 +5606,9 @@ namespace AutomationScripts
 
 			// Whether the chunk is used for content-on-demand content delivery or not
 			public bool bOnDemand;
+
+			// Whether the chunk assigner flagged this container as Individual Asset Download (IAD) content
+			public bool bIsIAD;
 
 			// Whether the chunk is used for content-on-demand content delivery or not
 			public bool bStageLoose;
@@ -5725,6 +5743,7 @@ namespace AutomationScripts
 						PakchunkIndex = chunk.ContainerChunkId,
 						bFromOplog = true,
 						bOnDemand = chunk.IsOnDemand,
+						bIsIAD = chunk.IsIAD,
 						bCompressed = chunk.Compress || AutomationScripts.Oplog.PackagingFileFlags.MatchesAnyWildcard(ChunkName, CompressedChunkWildcards),
 						bAllowPerChunkCompression = chunk.Compress || AutomationScripts.Oplog.PackagingFileFlags.MatchesAnyWildcard(ChunkName, AllowPerChunkCompressionWildcards),
 					};
@@ -6242,7 +6261,8 @@ namespace AutomationScripts
 					Params.RehydrateAssets, EncryptionKeyToUse, Chunk.bOnDemand, Chunk.bStageLoose, Chunk.bAllowPerChunkCompression,
 					Chunk.bFromOplog,
 					Chunk.bIsEarlyPak,
-					Chunk.PakchunkIndex));
+					Chunk.PakchunkIndex,
+					Chunk.bIsIAD));
 			}
 
 			CreatePaks(Params, SC, PakInputs, PakCryptoSettings);

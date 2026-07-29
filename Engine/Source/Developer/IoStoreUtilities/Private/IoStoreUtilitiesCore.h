@@ -55,6 +55,8 @@ struct FContainerSourceSpec
 	FString							EncryptionKeyOverrideGuid;
 	bool							bGenerateDiffPatch = false;
 	bool							bOnDemand = false;
+	// Chunk assigner flagged this container as Individual Asset Download (IAD) content.
+	bool							bIsIAD = false;
 	bool							bUseChunkAssignment = false;
 	bool							bCompress = false;
 };
@@ -324,6 +326,7 @@ struct FContainerTargetSpec
 	TArray<FPackageRedirectRequest> PackageRedirects;
 	TArray<FPackageRedirectRequest> OptionalSegmentPackageRedirects;
 	bool bGenerateDiffPatch = false;
+	bool bIsIAD = false;
 };
 
 /**

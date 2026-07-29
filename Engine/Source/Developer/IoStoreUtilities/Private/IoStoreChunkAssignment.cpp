@@ -162,6 +162,7 @@ IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& Assign
 		Container.EncryptionKeyGuid = FString(ChunkObj["encguid"].AsString());
 		Container.Path = FString(ChunkObj["path"].AsString());
 		Container.bOnDemand = ChunkObj["ondemand"].AsBool(false);
+		Container.bIsIAD = ChunkObj["iad"].AsBool(false);
 		Container.bSigned = ChunkObj["signed"].AsBool(false);
 		Container.bEncryptIndex = ChunkObj["encrypt_index"].AsBool(false);
 		Container.bCompress = ChunkObj["compressed"].AsBool(false);
