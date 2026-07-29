@@ -784,11 +784,10 @@ namespace Jupiter.Controllers
 				bool copyAllParts = request.PartsToCopy == null || request.PartsToCopy.Contains("*");
 
 				CbObject newBuildObject = cbWriter.ToObject();
-
-				scope.SetAttribute("newBuildId", newBuildObject.ToString());
+				CbObjectId newBuildId = CbObjectId.NewObjectId();
+				scope.SetAttribute("newBuildId", newBuildId.ToString());
 
 				uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
-				CbObjectId newBuildId = CbObjectId.NewObjectId();
 				await _buildStore.PutBuildAsync(targetNamespace, targetBucket, newBuildId, newBuildObject, ttl);
 
 				BlockContext newBlockContext = BlockContext.FromObject(newBuildObject);
