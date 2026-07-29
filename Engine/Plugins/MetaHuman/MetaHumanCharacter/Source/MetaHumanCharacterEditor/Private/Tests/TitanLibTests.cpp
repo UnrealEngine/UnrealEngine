@@ -959,16 +959,29 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 						}
 					}
 					
+					// The solve target consumes the index list as triangles (Matrix3Xi,
+					// stride 3), but DNA faces are quads/n-gons, so each face must be
+					// fan-triangulated, e.g. [P0,P1,P2,P3] -> (P0,P1,P2) + (P0,P2,P3).
+					// Passing the raw quad indices produces broken topology whose
+					// degenerate triangles yield NaN vertex normals in the target mesh,
+					// intermittently poisoning the conform/refine solve (same issue as
+					// fixed in MetaHumanCreator.Character.UpdateBodyRig test).
 					TArray<int32> VertexIndices;
 					{
 						const int32 NumFaces = BodyDNAReader->GetFaceCount(MeshId); 					
 						for (int32 FaceIndex = 0; FaceIndex < NumFaces; ++FaceIndex)
 						{
 							TArrayView<const uint32> LayoutIndices = BodyDNAReader->GetFaceVertexLayoutIndices(MeshId, FaceIndex);
-							for (const uint32 LayoutIndex : LayoutIndices)
+							if (LayoutIndices.Num() < 3)
 							{
-								int32 PositionIndex = BodyDNAReader->GetVertexLayout(MeshId, LayoutIndex).Position;
-								VertexIndices.Add(PositionIndex);
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Warning, "Skipping degenerate DNA face %d (%d indices)", FaceIndex, LayoutIndices.Num());
+								continue;
+							}
+							for (int32 K = 2; K < LayoutIndices.Num(); ++K)
+							{
+								VertexIndices.Add(BodyDNAReader->GetVertexLayout(MeshId, LayoutIndices[0]).Position);
+								VertexIndices.Add(BodyDNAReader->GetVertexLayout(MeshId, LayoutIndices[K - 1]).Position);
+								VertexIndices.Add(BodyDNAReader->GetVertexLayout(MeshId, LayoutIndices[K]).Position);
 							}
 						}
 					}
