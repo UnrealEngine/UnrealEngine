@@ -37,11 +37,12 @@ struct FTrackLifecycleFixture
 	}
 
 	/** Attaches a counting decoration to an existing section and zeroes its counters. */
-	UTestTrackLifetimeDecoration* Decorate(UMovieSceneSection* Section)
+	UTestTrackLifetimeDecoration& Decorate(UMovieSceneSection& Section)
 	{
-		UTestTrackLifetimeDecoration* Decoration = Section->GetOrCreateDecoration<UTestTrackLifetimeDecoration>();
+		UTestTrackLifetimeDecoration* Decoration = Section.GetOrCreateDecoration<UTestTrackLifetimeDecoration>();
+		check(Decoration);
 		Decoration->ResetCounters();
-		return Decoration;
+		return *Decoration;
 	}
 
 	UMovieSceneTestSequence* Sequence = nullptr;
@@ -68,7 +69,12 @@ bool FMovieSceneSubTrackFindOrAddSectionLifecycleTest::RunTest(const FString& Pa
 	bool bSectionAdded = false;
 	UMovieSceneSection* Section = Track->FindOrAddSection(100, bSectionAdded);
 
-	TestTrue(TEXT("A section was created"), bSectionAdded && Section != nullptr);
+	TestTrue(TEXT("A section was added"), bSectionAdded);
+	TestNotNull(TEXT("A section was created"), Section);
+	if (Section == nullptr)
+	{
+		return false;
+	}
 	TestEqual(TEXT("Track observed the add"), Track->NumSectionAdded, 1);
 	TestTrue(TEXT("Section is on the track"), Track->HasSection(*Section));
 
@@ -102,6 +108,10 @@ bool FMovieSceneAttachTrackAddConstraintLifecycleTest::RunTest(const FString& Pa
 	UMovieSceneSection* Section = Track->AddConstraint(0, 100, NAME_None, NAME_None, FMovieSceneObjectBindingID());
 
 	TestNotNull(TEXT("A constraint section was created"), Section);
+	if (Section == nullptr)
+	{
+		return false;
+	}
 	TestEqual(TEXT("Track observed the add"), Track->NumSectionAdded, 1);
 	TestTrue(TEXT("Section is on the track"), Track->HasSection(*Section));
 
@@ -122,6 +132,10 @@ bool FMovieScenePathTrackAddConstraintLifecycleTest::RunTest(const FString& Para
 	UMovieSceneSection* Section = Track->AddConstraint(0, 100, NAME_None, NAME_None, FMovieSceneObjectBindingID());
 
 	TestNotNull(TEXT("A path section was created"), Section);
+	if (Section == nullptr)
+	{
+		return false;
+	}
 	TestEqual(TEXT("Track observed the add"), Track->NumSectionAdded, 1);
 	TestTrue(TEXT("Section is on the track"), Track->HasSection(*Section));
 
@@ -250,13 +264,19 @@ bool FMovieSceneTrackRemoveAllLifecycleTest::RunTest(const FString& Parameters)
 		UMovieScene3DAttachTrack* Track = Fixture.AddTrack<UMovieScene3DAttachTrack>();
 		UMovieSceneSection* SectionOne = Track->AddConstraint(0, 100, NAME_None, NAME_None, FMovieSceneObjectBindingID());
 		UMovieSceneSection* SectionTwo = Track->AddConstraint(200, 100, NAME_None, NAME_None, FMovieSceneObjectBindingID());
-		UTestTrackLifetimeDecoration* DecorationOne = Fixture.Decorate(SectionOne);
-		UTestTrackLifetimeDecoration* DecorationTwo = Fixture.Decorate(SectionTwo);
+		TestNotNull(TEXT("Attach section one was created"), SectionOne);
+		TestNotNull(TEXT("Attach section two was created"), SectionTwo);
+		if (SectionOne == nullptr || SectionTwo == nullptr)
+		{
+			return false;
+		}
+		UTestTrackLifetimeDecoration& DecorationOne = Fixture.Decorate(*SectionOne);
+		UTestTrackLifetimeDecoration& DecorationTwo = Fixture.Decorate(*SectionTwo);
 
 		Track->RemoveAllAnimationData();
 
-		TestEqual(TEXT("Attach section one destroyed once"), DecorationOne->NumDestroy, 1);
-		TestEqual(TEXT("Attach section two destroyed once"), DecorationTwo->NumDestroy, 1);
+		TestEqual(TEXT("Attach section one destroyed once"), DecorationOne.NumDestroy, 1);
+		TestEqual(TEXT("Attach section two destroyed once"), DecorationTwo.NumDestroy, 1);
 		TestEqual(TEXT("Attach track is empty"), Track->GetAllSections().Num(), 0);
 	}
 
@@ -265,13 +285,18 @@ bool FMovieSceneTrackRemoveAllLifecycleTest::RunTest(const FString& Parameters)
 		FTrackLifecycleFixture Fixture;
 		UMovieSceneParticleTrack* Track = Fixture.AddTrack<UMovieSceneParticleTrack>();
 		Track->AddNewSection(0);
-		UTestTrackLifetimeDecoration* Decoration = Fixture.Decorate(Track->GetAllSections()[0]);
+		TestEqual(TEXT("Particle track has one section"), Track->GetAllSections().Num(), 1);
+		if (Track->GetAllSections().Num() != 1 || Track->GetAllSections()[0] == nullptr)
+		{
+			return false;
+		}
+		UTestTrackLifetimeDecoration& Decoration = Fixture.Decorate(*Track->GetAllSections()[0]);
 
 		Track->RemoveAllAnimationData();
 
 		// UMovieSceneParticleTrack deliberately does not clear itself, so nothing should be torn down.
 		TestEqual(TEXT("Particle track intentionally removes nothing"), Track->GetAllSections().Num(), 1);
-		TestEqual(TEXT("Nothing was destroyed"), Decoration->NumDestroy, 0);
+		TestEqual(TEXT("Nothing was destroyed"), Decoration.NumDestroy, 0);
 	}
 
 	// Custom primitive data track
@@ -280,13 +305,20 @@ bool FMovieSceneTrackRemoveAllLifecycleTest::RunTest(const FString& Parameters)
 		UMovieSceneCustomPrimitiveDataTrack* Track = Fixture.AddTrack<UMovieSceneCustomPrimitiveDataTrack>();
 		Track->AddScalarParameterKey(0, 0, 0, 1.f);
 		Track->AddScalarParameterKey(0, 0, 1, 2.f);
-		UTestTrackLifetimeDecoration* DecorationOne = Fixture.Decorate(Track->GetAllSections()[0]);
-		UTestTrackLifetimeDecoration* DecorationTwo = Fixture.Decorate(Track->GetAllSections()[1]);
+		TestEqual(TEXT("CPD track has two sections"), Track->GetAllSections().Num(), 2);
+		if (Track->GetAllSections().Num() != 2
+			|| Track->GetAllSections()[0] == nullptr
+			|| Track->GetAllSections()[1] == nullptr)
+		{
+			return false;
+		}
+		UTestTrackLifetimeDecoration& DecorationOne = Fixture.Decorate(*Track->GetAllSections()[0]);
+		UTestTrackLifetimeDecoration& DecorationTwo = Fixture.Decorate(*Track->GetAllSections()[1]);
 
 		Track->RemoveAllAnimationData();
 
-		TestEqual(TEXT("CPD section one destroyed once"), DecorationOne->NumDestroy, 1);
-		TestEqual(TEXT("CPD section two destroyed once"), DecorationTwo->NumDestroy, 1);
+		TestEqual(TEXT("CPD section one destroyed once"), DecorationOne.NumDestroy, 1);
+		TestEqual(TEXT("CPD section two destroyed once"), DecorationTwo.NumDestroy, 1);
 		TestEqual(TEXT("CPD track is empty"), Track->GetAllSections().Num(), 0);
 		TestNull(TEXT("SectionToKey was cleared"), Track->GetSectionToKey());
 	}
