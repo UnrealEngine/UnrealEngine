@@ -60,11 +60,6 @@ void FZenCookArtifactReader::Initialize(bool bCleanBuild)
 bool FZenCookArtifactReader::FileExists(const TCHAR* Filename)
 {
 #if !UE_BUILD_SHIPPING
-	if (IsFileDeleted(Filename))
-	{
-		return false;
-	}
-
 	if (StorageServerPlatformFile)
 	{
 		FString StandardFilename;
@@ -81,11 +76,6 @@ bool FZenCookArtifactReader::FileExists(const TCHAR* Filename)
 int64 FZenCookArtifactReader::FileSize(const TCHAR* Filename)
 {
 #if !UE_BUILD_SHIPPING
-	if (IsFileDeleted(Filename))
-	{
-		return -1;
-	}
-
 	if (StorageServerPlatformFile)
 	{
 		FString StandardFilename;
@@ -102,11 +92,6 @@ int64 FZenCookArtifactReader::FileSize(const TCHAR* Filename)
 IFileHandle* FZenCookArtifactReader::OpenRead(const TCHAR* Filename)
 {
 #if !UE_BUILD_SHIPPING
-	if (IsFileDeleted(Filename))
-	{
-		return nullptr;
-	}
-
 	if (StorageServerPlatformFile)
 	{
 		FString StandardFilename;
@@ -118,35 +103,6 @@ IFileHandle* FZenCookArtifactReader::OpenRead(const TCHAR* Filename)
 #endif // !UE_BUILD_SHIPPING
 
 	return nullptr;
-}
-
-void FZenCookArtifactReader::MarkFileDeleted(const FString& Filename)
-{
-#if !UE_BUILD_SHIPPING
-	DeletedFiles.Emplace(FPaths::CreateStandardFilename(Filename));
-#endif
-}
-
-bool FZenCookArtifactReader::IsFileDeleted(const FString& Filename)
-{
-#if !UE_BUILD_SHIPPING
-	return DeletedFiles.Contains(FPaths::CreateStandardFilename(Filename));
-#else
-	return false;
-#endif
-}
-
-bool FZenCookArtifactReader::Delete(const TCHAR* Filename)
-{
-#if !UE_BUILD_SHIPPING
-	if (FileExists(Filename))
-	{
-		MarkFileDeleted(Filename);
-		return true;
-	}
-#endif
-
-	return false;
 }
 
 TOptional<FIoHash> FZenCookArtifactReader::GetStorageServerHash(const TCHAR* Filename)
@@ -171,131 +127,18 @@ TOptional<FIoHash> FZenCookArtifactReader::GetStorageServerHash(const TCHAR* Fil
 	return FIoHash::HashBuffer(FileBuffer.GetData(), FileBuffer.GetSize());
 }
 
-#if !UE_BUILD_SHIPPING
-static FString MakeLocalPath(const FString& Filename, const FString& ZenRoot)
-{
-	static FString ProjectPrefix = FString::Printf(TEXT("%s/"), FApp::GetProjectName());
-	FString LocalPath = Filename;
-	if (Filename.StartsWith(*FPaths::ProjectDir()))
-	{
-		return ZenRoot / ProjectPrefix / Filename.RightChop(FPaths::ProjectDir().Len());
-	}
-	else
-	{
-		constexpr int PrefixLen = 9; /* strlen(../../../) */
-		return ZenRoot / Filename.RightChop(PrefixLen);
-	}
-}
-#endif
-
 bool FZenCookArtifactReader::IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor)
 {
-	bool bRetVal = false;
-
 #if !UE_BUILD_SHIPPING
-	TMap<FString, bool> Entries;
-	FMergingVisitor MergingVisitor(Entries);
-
 	if (StorageServerPlatformFile)
 	{
 		FString StandardDirectory;
 		if (MakeStorageServerPath(Directory, StandardDirectory))
 		{
-			bRetVal = StorageServerPlatformFile->IterateDirectory(*StandardDirectory, MergingVisitor);
-		}
-	}
-
-	for (const TPair<FString, bool>& Entry : Entries)
-	{
-		FString LocalPath = MakeLocalPath(Entry.Key, ZenRootPath);
-		if (!IsFileDeleted(LocalPath))
-		{
-			if (!Visitor.CallShouldVisitAndVisit(*LocalPath, Entry.Value))
-			{
-				return false;
-			}
+			return StorageServerPlatformFile->IterateDirectory(*StandardDirectory, Visitor);
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
-
-	return bRetVal;
-}
-
-bool FZenCookArtifactReader::DirectoryExists(const TCHAR* Directory)
-{
-#if !UE_BUILD_SHIPPING
-	if (IsFileDeleted(Directory))
-	{
-		return false;
-	}
-
-	if (StorageServerPlatformFile)
-	{
-		FString StandardDirectory;
-		if (MakeStorageServerPath(Directory, StandardDirectory) && StorageServerPlatformFile->DirectoryExists(*StandardDirectory))
-		{
-			return true;
-		}
-	}
-#endif
-
-	return false;
-}
-
-bool FZenCookArtifactReader::DeleteDirectory(const TCHAR* Directory, bool bRequireExists, bool bTree)
-{
-#if !UE_BUILD_SHIPPING
-	if (StorageServerPlatformFile)
-	{
-		// Slightly duplicated DirectoryExists rather than calling it explicitly to avoid calling MakeStorageServerPath twice
-		bool bExists = false;
-		FString StandardDirectory;
-
-		if (!IsFileDeleted(Directory)
-			&& MakeStorageServerPath(Directory, StandardDirectory)
-			&& StorageServerPlatformFile->DirectoryExists(*StandardDirectory))
-		{
-			bExists = true;
-		}
-
-		if (!bExists)
-		{
-			return !bRequireExists;
-		}
-
-		TMap<FString, bool> Entries;
-		FMergingVisitor Visitor(Entries);
-
-		if (bTree)
-		{
-			StorageServerPlatformFile->IterateDirectoryRecursively(*StandardDirectory, Visitor);
-			for (const TPair<FString, bool>& Entry : Entries)
-			{
-				MarkFileDeleted(MakeLocalPath(Entry.Key, ZenRootPath));
-			}
-
-			MarkFileDeleted(MakeLocalPath(StandardDirectory, ZenRootPath));
-			return true;
-		}
-		else
-		{
-			StorageServerPlatformFile->IterateDirectory(*StandardDirectory, Visitor);
-			if (!Entries.IsEmpty())
-			{
-				for (const TPair<FString, bool>& Entry : Entries)
-				{
-					if (!IsFileDeleted(MakeLocalPath(Entry.Key, ZenRootPath)))
-					{
-						return false;
-					}
-				}
-			}
-
-			MarkFileDeleted(MakeLocalPath(StandardDirectory, ZenRootPath));
-			return true;
-		}
-	}
-#endif
 
 	return false;
 }

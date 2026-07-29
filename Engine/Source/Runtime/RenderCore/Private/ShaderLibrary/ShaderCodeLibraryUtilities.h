@@ -62,8 +62,6 @@ namespace UE::ShaderLibrary::Private
 	FArchive* CreateShaderFileReader(const TCHAR* Filename);
 	void ShaderFindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension);
 	void ShaderFindFiles(TArray<FString>& Result, const TCHAR* Filename, bool Files, bool Directories);
-	bool ShaderDeleteFile(const TCHAR* Filename, bool bRequireExists = false, bool bEvenReadOnly = false, bool bQuiet = false);
-	bool ShaderDeleteDirectory(const TCHAR* Directory, bool bRequireExists = false, bool bTree = false);
 
 	bool IsRunningWithPakFile();
 	bool IsRunningWithIoStore();

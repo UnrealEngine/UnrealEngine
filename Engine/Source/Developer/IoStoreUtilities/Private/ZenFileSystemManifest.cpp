@@ -18,6 +18,14 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenFileSystemManifest, Display, All);
 
+// There are potential issues with some of the code that uses the cook artifact reader,
+// which allows reading files from Zen as well as from the cook directory. It's possible
+// for a file to be present at the same ClientPath with different ServerPaths, but with
+// the use of CookArtifactReader here, it's not possible for us to distinguish between
+// them, so we perform some deduplication here to avoid conflicts. If the use of this bool
+// causes issues, the followup work needed to allow us to distinguish them is tracked in UE-387262.
+constexpr bool bUseCookArtifactReader = false;
+
 namespace UE::ZenFileSystemManifest
 {
 
@@ -515,8 +523,6 @@ const FZenFileSystemManifestEntry& FZenFileSystemManifest::CreateManifestEntry(c
 const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(const FIoChunkId& FileChunkId,
 	FString ServerPath, FString ClientPath)
 {
-	using namespace UE::ZenFileSystemManifest;
-
 	check(ServerPath.Len() > 0 && ClientPath.Len() > 0);
 
 	ServerPath.ReplaceInline(TEXT("\\"), TEXT("/"));
