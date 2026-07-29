@@ -8,6 +8,8 @@
 #include "CustomBoneIndexArray.h"
 #include "MirroringTask.generated.h"
 
+#define UE_API UAFMIRRORING_API
+
 class UMirrorDataTable;
 
 /**
@@ -118,8 +120,8 @@ namespace UE::UAF
  * This pop the top keyframe from the VM keyframe stack, mirrors it, and pushes
  * back the result onto the stack.
  */
-USTRUCT()
-struct UAFMIRRORING_API FAnimNextEvaluationMirroringTask : public FAnimNextEvaluationTask
+USTRUCT(MinimalAPI)
+struct FAnimNextEvaluationMirroringTask : public FAnimNextEvaluationTask
 {
 	GENERATED_BODY()
 
@@ -136,10 +138,12 @@ struct UAFMIRRORING_API FAnimNextEvaluationMirroringTask : public FAnimNextEvalu
 	mutable UE::UAF::FMirroringTraitCache Cache;
 
 	// Task entry point
-	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
+	UE_API virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
 
 private:
 
 	// Ensures the mirror cache matches the given inputs, rebuilds if stale.
-	void EnsureCache(const UE::UAF::FEvaluationVM& VM, const UE::UAF::FReferencePose& InReferencePose) const;
+	UE_API void EnsureCache(const UE::UAF::FEvaluationVM& VM, const UE::UAF::FReferencePose& InReferencePose) const;
 };
+
+#undef UE_API

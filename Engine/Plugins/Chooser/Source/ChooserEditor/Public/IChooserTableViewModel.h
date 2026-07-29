@@ -9,6 +9,8 @@
 
 #include "IChooserTableViewModel.generated.h"
 
+#define UE_API CHOOSEREDITOR_API
+
 class FUICommandList;
 class UChooserTable;
 
@@ -19,7 +21,7 @@ namespace UE::ChooserEditor
 DECLARE_DELEGATE_OneParam(FShowDetails, const TArray<UObject*>&);
 DECLARE_DELEGATE_OneParam(FOpenObject, UObject*);
 
-class CHOOSEREDITOR_API IChooserTableViewModel : public TSharedFromThis<IChooserTableViewModel>, public FNotifyHook
+class IChooserTableViewModel : public TSharedFromThis<IChooserTableViewModel>, public FNotifyHook
 {
 public:
 	virtual ~IChooserTableViewModel() {}
@@ -38,7 +40,7 @@ public:
 	virtual void AutoPopulateAll() = 0;
 	virtual void SelectRootProperties() = 0;
 	
-	static const FName ChooserToolbarName;
+	static UE_API const FName ChooserToolbarName;
 };
 
 }
@@ -51,3 +53,5 @@ class UChooserEditorToolMenuContext : public UObject
 public:
 	TWeakPtr<UE::ChooserEditor::IChooserTableViewModel> ViewModel;
 };
+
+#undef UE_API

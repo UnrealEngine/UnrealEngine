@@ -14,14 +14,14 @@ class USkeleton;
  * 
  * Our solution here isn't as robust as we would like. But it does work for UAF Browser MVP needs.
  */
-UCLASS(DisplayName="Native Classes")
-class UE_API UTaggedAssetBrowserFilter_NativeClass : public UTaggedAssetBrowserFilter_Class
+UCLASS(MinimalAPI, DisplayName="Native Classes")
+class UTaggedAssetBrowserFilter_NativeClass : public UTaggedAssetBrowserFilter_Class
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
+	UE_API virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
 
 	/** True to search for a native parent class, useful for finding BPs whose BPGCs would match but BP itself does not match. */
 	UPROPERTY(EditAnywhere, Category = "Filter")
@@ -30,19 +30,19 @@ public:
 
 
 /** Filter for a specifc skeleton */
-UCLASS(DisplayName="Skeleton")
-class UE_API UTaggedAssetBrowserFilter_Skeleton : public UTaggedAssetBrowserFilterBase
+UCLASS(MinimalAPI, DisplayName="Skeleton")
+class UTaggedAssetBrowserFilter_Skeleton : public UTaggedAssetBrowserFilterBase
 {
 	GENERATED_BODY()
 
 public:
 
-	virtual FString ToString() const override;
+	UE_API virtual FString ToString() const override;
 	virtual TOptional<FString> GetInstanceIdentifier() const override { return ToString(); }
-	virtual FText GetTooltip() const override;
-	virtual FSlateIcon GetIcon() const override;
+	UE_API virtual FText GetTooltip() const override;
+	UE_API virtual FSlateIcon GetIcon() const override;
 
-	virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
+	UE_API virtual void ModifyARFilterInternal(FARFilter& Filter) const override;
 
 	/** Skeleton to search for. */
 	UPROPERTY(EditAnywhere, Category = "Filter")
