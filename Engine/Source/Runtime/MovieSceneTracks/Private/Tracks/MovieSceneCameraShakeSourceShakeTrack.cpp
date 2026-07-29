@@ -77,6 +77,7 @@ UMovieSceneSection* UMovieSceneCameraShakeSourceShakeTrack::CreateNewSection()
 
 void UMovieSceneCameraShakeSourceShakeTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	CameraShakeSections.Empty();
 }
 

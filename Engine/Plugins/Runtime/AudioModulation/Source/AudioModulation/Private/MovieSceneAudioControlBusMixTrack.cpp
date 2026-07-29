@@ -23,7 +23,7 @@ UMovieSceneSection* UMovieSceneAudioControlBusMixTrack::AddNewControlBusMix(USou
 	NewSection->SetMixBus(BusMix);
 
 	NewSection->SetRange(TRange<FFrameNumber>::All());
-	MixSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 #if WITH_EDITORONLY_DATA
 	SetTrackRowDisplayName(FText::FromName(BusMix->GetFName()), NewSection->GetRowIndex());
@@ -39,6 +39,7 @@ bool UMovieSceneAudioControlBusMixTrack::SupportsType(TSubclassOf<UMovieSceneSec
 
 void UMovieSceneAudioControlBusMixTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	MixSections.Empty();
 }
 

@@ -51,6 +51,7 @@ bool UMovieSceneStringTrack::IsEmpty() const
 
 void UMovieSceneStringTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

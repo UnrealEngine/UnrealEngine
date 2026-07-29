@@ -99,6 +99,7 @@ FMovieSceneNestedSequenceTransform UMovieSceneTimeWarpTrack::GenerateTransform()
 
 void UMovieSceneTimeWarpTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

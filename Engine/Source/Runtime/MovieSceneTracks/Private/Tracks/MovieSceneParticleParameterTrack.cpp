@@ -34,6 +34,7 @@ UMovieSceneSection* UMovieSceneParticleParameterTrack::CreateNewSection()
 
 void UMovieSceneParticleParameterTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 
@@ -88,7 +89,7 @@ void UMovieSceneParticleParameterTrack::AddScalarParameterKey( FName ParameterNa
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
 
-		Sections.Add( NearestSection );
+		UMovieSceneTrack::AddSection( *NearestSection );
 	}
 	NearestSection->AddScalarParameterKey(ParameterName, Time, Value, DefaultInterpolation);
 }
@@ -105,7 +106,7 @@ void UMovieSceneParticleParameterTrack::AddVectorParameterKey( FName ParameterNa
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
 
-		Sections.Add( NearestSection );
+		UMovieSceneTrack::AddSection( *NearestSection );
 	}
 	NearestSection->AddVectorParameterKey( ParameterName, Time, Value, DefaultInterpolation);
 }
@@ -122,7 +123,7 @@ void UMovieSceneParticleParameterTrack::AddColorParameterKey( FName ParameterNam
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
 
-		Sections.Add( NearestSection );
+		UMovieSceneTrack::AddSection( *NearestSection );
 	}
 	NearestSection->AddColorParameterKey( ParameterName, Time, Value, DefaultInterpolation);
 }

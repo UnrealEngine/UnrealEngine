@@ -76,6 +76,7 @@ bool UMovieSceneDMXLibraryTrack::HasSection(const UMovieSceneSection& Section) c
 
 void UMovieSceneDMXLibraryTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

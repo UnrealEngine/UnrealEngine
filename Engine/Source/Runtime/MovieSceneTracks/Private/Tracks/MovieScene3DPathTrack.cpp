@@ -41,7 +41,7 @@ UMovieSceneSection* UMovieScene3DPathTrack::AddConstraint(FFrameNumber KeyTime, 
 		NewSection->InitialPlacement( ConstraintSections, KeyTime, Duration, SupportsMultipleRows() );
 	}
 
-	ConstraintSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

@@ -86,6 +86,7 @@ void UMovieSceneCVarTrack::RemoveSectionAt(int32 SectionIndex)
 
 void UMovieSceneCVarTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

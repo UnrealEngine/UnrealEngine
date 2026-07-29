@@ -73,7 +73,7 @@ void UMovieSceneParticleTrack::AddNewSection( FFrameNumber SectionTime )
 	if ( MovieSceneHelpers::FindSectionAtTime( ParticleSections, SectionTime ) == nullptr )
 	{
 		UMovieSceneParticleSection* NewSection = Cast<UMovieSceneParticleSection>( CreateNewSection() );
-		ParticleSections.Add(NewSection);
+		UMovieSceneTrack::AddSection(*NewSection);
 	}
 }
 

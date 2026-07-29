@@ -222,6 +222,7 @@ void UMovieSceneCameraCutTrack::RemoveSectionAt(int32 SectionIndex)
 
 void UMovieSceneCameraCutTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

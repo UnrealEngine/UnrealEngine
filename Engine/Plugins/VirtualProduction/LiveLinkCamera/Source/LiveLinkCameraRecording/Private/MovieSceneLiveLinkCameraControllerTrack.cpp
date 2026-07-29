@@ -46,6 +46,7 @@ bool UMovieSceneLiveLinkCameraControllerTrack::IsEmpty() const
 
 void UMovieSceneLiveLinkCameraControllerTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

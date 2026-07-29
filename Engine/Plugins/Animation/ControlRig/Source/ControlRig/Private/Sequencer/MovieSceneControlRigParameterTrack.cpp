@@ -372,6 +372,7 @@ void UMovieSceneControlRigParameterTrack::RemoveAllConstraints() const
 void UMovieSceneControlRigParameterTrack::RemoveAllAnimationData()
 {
 	RemoveAllConstraints();
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -633,7 +634,7 @@ UMovieSceneSection* UMovieSceneControlRigParameterTrack::FindOrAddSection(FFrame
 	NewSection->SetFlags(RF_Transactional);
 	NewSection->SetRange(TRange<FFrameNumber>::Inclusive(Time, Time));
 
-	Sections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	bSectionAdded = true;
 
