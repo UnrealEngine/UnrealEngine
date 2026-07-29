@@ -230,6 +230,38 @@ namespace UE::LevelEntityUtils
 				}, EEntityIterationFlags::IncludePending);
 		}
 	}
+
+	static void FilterEntitiesToReboot(TSet<TNotNull<verse::entity*>>& EntitiesToReboot)
+	{
+		// Filter and skip over entities that
+		// 1. were removed from their parent
+		// 2. will already be rebooted by their parent
+
+		TSet<TNotNull<verse::entity*>> Unfiltered;
+		Swap(Unfiltered, EntitiesToReboot);
+		EntitiesToReboot.Reserve(Unfiltered.Num());
+
+		for (TNotNull<verse::entity*> Entity : Unfiltered)
+		{
+			bool bAdd = true;
+
+			TNotNull<verse::entity*> Current = Entity;
+			while (verse::entity* Outer = Current->GetTypedOuter<verse::entity>())
+			{
+				if (Unfiltered.Contains(Outer) || !Outer->ContainsEntity(Current))
+				{
+					bAdd = false;
+					break;
+				}
+				Current = Outer;
+			}
+
+			if (bAdd)
+			{
+				EntitiesToReboot.Add(Entity);
+			}
+		}
+	}
 }
 
 
@@ -1161,61 +1193,7 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 {
 	if (UWorld* World = GetWorld())
 	{
-		auto OwnsEntity = [](TNotNull<verse::entity*> OuterEntity, TNotNull<const verse::entity*> Owned)
-		{
-			bool Result = false;
-    		FForEachEntityHelper::ForEachEntityAndDescendants(OuterEntity, [Owned, &Result](TNotNull<const verse::entity*> Entity)
-			{
-        		Result = Entity == Owned;
-        		return !Result; // Keep iterating if we haven't found the item
-    		},  /*IncludeStartingEntity*/false);
-  			return Result;
-		};
-
 		TSet<TNotNull<verse::entity*>> EntitiesToReboot;
-		auto AddEntityToReboot = [&EntitiesToReboot, &OwnsEntity](TNotNull<verse::entity*> EntityToReboot)
-		{
-			// Ignore deleted entities and all its sub entities. They were reinstantiated but no longer owned.
-			verse::entity* CurrentChild = EntityToReboot;
-			while(verse::entity* OuterEntity = CurrentChild->GetTypedOuter<verse::entity>())
-			{
-				if (!OwnsEntity(OuterEntity, CurrentChild))
-				{
-					return;
-				}
-				CurrentChild = OuterEntity;
-			}
-
-			// First check if this entity is owned by any existing one in our reboot set by walking up the outer chain 
-			for (verse::entity* Current = EntityToReboot->GetTypedOuter<verse::entity>(); Current; Current = Current->GetTypedOuter<verse::entity>())
-			{
-				if (EntitiesToReboot.Contains(TNotNull<verse::entity*>(Current)))
-				{
-					return;
-				}
-			}
-
-			// Remove any existing entities that are owned by the new entity by walking up from 
-			// each candidate entity and checking if it's owned by the new entity
-			for(TSet<TNotNull<verse::entity*>>::TIterator It(EntitiesToReboot); It; ++It)
-			{
-				bool bIsDescendant = false;
-				for (verse::entity* Current = (*It)->GetTypedOuter<verse::entity>(); Current; Current = Current->GetTypedOuter<verse::entity>())
-				{
-					if (Current == EntityToReboot)
-					{
-						bIsDescendant = true;
-						break;
-					}
-				}
-				if (bIsDescendant)
-				{
-					It.RemoveCurrent();
-				}
-			}
-			EntitiesToReboot.Add(EntityToReboot);
-		};
-
 		for (const auto& ReplacedPair : OldToNewInstanceMap)
 		{
 			UObject* NewObject = ReplacedPair.Value;
@@ -1259,7 +1237,7 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 				checkf(NewEntity->NotificationState == EEntityNotificationState::Created, TEXT("Entity is in an unexpected state (%s). Expecting the new reinstantiated entity to be Created by now."), *UEnum::GetValueAsString(NewEntity->NotificationState));
 				NewEntity->NotificationState = EEntityNotificationState::ReInstantiated;
 
-				AddEntityToReboot(NewEntity);
+				EntitiesToReboot.Add(NewEntity);
 			}
 			else if(verse::component* NewComponent = Cast<verse::component>(NewObject))
 			{
@@ -1275,7 +1253,7 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 					// The outer is not necessary an entity, (ex:having an array of components in any other object.
 					if (verse::entity* OwningEntity = UE::LevelEntityUtils::RetrieveComponentOwningEntity(NewComponent))
 					{
-						AddEntityToReboot(OwningEntity);
+						EntitiesToReboot.Add(OwningEntity);
 					}
 					else
 					{
@@ -1299,7 +1277,7 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 					checkf(!OldObject->IsA<verse::entity>() || Cast<verse::entity>(OldObject)->NotificationState == EEntityNotificationState::TearedDown, TEXT("Entity is in an unexpected state (%s). Expected the entity to be TearedDown by now."), *UEnum::GetValueAsString(CastChecked<verse::entity>(OldObject)->NotificationState));
 					checkf(!OldObject->IsA<verse::component>() || Cast<verse::component>(OldObject)->NotificationState == EEntityNotificationState::TearedDown, TEXT("Component is in an unexpected state (%s). Expected the component to be TearedDown by now."), *UEnum::GetValueAsString(CastChecked<verse::component>(OldObject)->NotificationState));
 
-					AddEntityToReboot(OuterEntity);
+					EntitiesToReboot.Add(OuterEntity);
 				}
 			}
 		}
@@ -1358,6 +1336,8 @@ void ALevelEntity::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& O
 
 			if (EntitiesToReboot.Num())
 			{
+				UE::LevelEntityUtils::FilterEntitiesToReboot(EntitiesToReboot);
+
 				verse::entity* LevelEntityPtr = GetLevelEntity();
 				if (EntitiesToReboot.Contains(LevelEntityPtr))
 				{
