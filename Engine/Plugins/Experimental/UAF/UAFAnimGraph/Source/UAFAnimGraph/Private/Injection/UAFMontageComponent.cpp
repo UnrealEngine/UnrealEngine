@@ -196,12 +196,16 @@ const FInertializationRequest* FUAFMontageComponent::GetInertializationRequestFo
 	return ActiveInertializationRequests.Find(SlotGroupName);
 }
 
-bool FUAFMontageComponent::GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const
+bool FUAFMontageComponent::AppendActiveNotifiesForSlot(FName SlotName, TAdderReserverRef<FAnimNotifyEventReference> OutNotifies) const
 {
 	const FAnimNotifyArray* FoundEntry = ActiveSlotNotifies.Find(SlotName);
 	if (FoundEntry && FoundEntry->Notifies.Num() > 0)
 	{
-		OutNotifies = FoundEntry->Notifies;
+		OutNotifies.Reserve(OutNotifies.Num() + FoundEntry->Notifies.Num());
+		for (const FAnimNotifyEventReference& Notify : FoundEntry->Notifies)
+		{
+			OutNotifies.Add(Notify);
+		}
 		return true;
 	}
 

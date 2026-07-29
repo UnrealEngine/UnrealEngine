@@ -317,8 +317,8 @@ namespace UE::UAF
 		// Gather this slot's montage notifies from the component and resolve their weight, source anim and blend-out state.
 		SlotNotifyDispatchOp.ClearNotifies();
 
-		TArray<FAnimNotifyEventReference> SlotNotifyRefs;
-		if (MontageComponent.GetActiveNotifiesForSlot(Data.SlotName, SlotNotifyRefs))
+		TArray<FAnimNotifyEventReference, TInlineAllocator<8>> SlotNotifyRefs;
+		if (MontageComponent.AppendActiveNotifiesForSlot(Data.SlotName, SlotNotifyRefs))
 		{
 			for (const FAnimNotifyEventReference& Ref : SlotNotifyRefs)
 			{
