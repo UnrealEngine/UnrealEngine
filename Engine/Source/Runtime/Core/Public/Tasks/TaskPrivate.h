@@ -328,7 +328,7 @@ namespace UE::Tasks
 					return RootNode;
 				}
 
-				FNode* CreateNode();
+				CORE_API FNode* CreateNode();
 
 				CORE_API FNodeBlock* AllocateBlock();
 
