@@ -5149,6 +5149,12 @@ bool FEditorViewportClient::Internal_InputAxis(FViewport* InViewport, FInputDevi
 	// No need to process anything else here, since some ITF Viewport interaction is handling the camera
 	if (GetViewportNavigationHelper()->bIsMouseLooking)
 	{
+		// Still record any controller motion for camera movement.
+		// This should ideally be handled by ITF, but that is not yet supported.
+		if (FCachedJoystickState* JoystickState = GetJoystickState(DeviceID.GetId()))
+		{
+			JoystickState->AxisDeltaValues.Add(Key, Delta);
+		}
 		return true;
 	}
 
