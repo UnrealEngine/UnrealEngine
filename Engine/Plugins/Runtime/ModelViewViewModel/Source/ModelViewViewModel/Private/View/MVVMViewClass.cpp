@@ -248,27 +248,58 @@ FMVVMViewClass_Source::FContextSourceInfo FMVVMViewClass_Source::GetContextSourc
 			}
 		}
 
-		// For any widget other than the originator of this call, also check the vm bindings
-		if (Index > 0)
+		// A widget has one view per WidgetBlueprint class layer that compiled bindings, so a source
+		// can live on any of the views attached to the widget. Inherited viewmodel stubs resolve
+		// against the sibling view that owns the creation logic (see the bIsInherited block in
+		// FMVVMViewBlueprintCompiler::CompileSources). Checking every view also covers outer widgets
+		// that are themselves inherited pairs. The self exclusion in the predicate only matters on
+		// the originating widget, where this source's own view is part of the search.
+		TArray<UUserWidgetExtension*> AllViews = ContextWidget->GetExtensions(UMVVMView::StaticClass());
+		auto MakeResult = [ContextWidget](const UMVVMView* InView, int32 InFoundIndex)
 		{
-			if (const UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(ContextWidget); View && View->GetViewClass())
-			{
-				const int32 FoundIndex = View->GetViewClass()->GetSources().IndexOfByPredicate([this](const FMVVMViewClass_Source& Other)
-					{
-						return Other.IsViewModel() && Other.GetSourceClass()->IsChildOf(ExpectedSourceType) &&
-							(GetName().IsNone() ? Other.GetName().IsNone() : GetName() == Other.GetName());
-					});
+			FContextSourceInfo Result;
+			Result.View = InView;
+			Result.SourceKey = InFoundIndex;
+			Result.UserWidget = const_cast<UUserWidget*>(ContextWidget);
+			Result.Source = InView->GetSource(Result.SourceKey).Source;
+			return Result;
+		};
 
+		const UMVVMView* FallbackView = nullptr;
+		int32 FallbackIndex = INDEX_NONE;
+		for (UUserWidgetExtension* Extension : AllViews)
+		{
+			const UMVVMView* View = CastChecked<UMVVMView>(Extension);
+			if (View->GetViewClass())
+			{
+				const int32 FoundIndex = View->GetViewClass()->GetSources().IndexOfByPredicate(
+					[this](const FMVVMViewClass_Source& Other)
+					{
+						return &Other != this
+							&& Other.IsViewModel()
+							&& Other.GetSourceClass()->IsChildOf(ExpectedSourceType)
+							&& (GetName().IsNone() ? Other.GetName().IsNone() : GetName() == Other.GetName());
+					});
 				if (View->GetSources().IsValidIndex(FoundIndex))
 				{
-					FContextSourceInfo Result;
-					Result.View = View;
-					Result.SourceKey = FoundIndex;
-					Result.UserWidget = const_cast<UUserWidget*>(ContextWidget);
-					Result.Source = View->GetSource(Result.SourceKey).Source;
-					return Result;
+					// Prefer the source that owns the creation logic. Another context reference
+					// stub can match here too (multi level inheritance); only settle for a stub
+					// when no view on this widget has the creator source.
+					if (!View->GetViewClass()->GetSources()[FoundIndex].IsContextReference())
+					{
+						return MakeResult(View, FoundIndex);
+					}
+					if (FallbackIndex == INDEX_NONE)
+					{
+						FallbackView = View;
+						FallbackIndex = FoundIndex;
+					}
 				}
 			}
+		}
+		if (FallbackIndex != INDEX_NONE)
+		{
+			return MakeResult(FallbackView, FallbackIndex);
 		}
 	}
 

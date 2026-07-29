@@ -313,6 +313,39 @@ void UMVVMView::InitializeSourceInternal(UObject* NewSource, FMVVMViewClass_Sour
 
 	// See comment in UMVVMView::InitializeContextSourceBinding for why we do this
 	GetUserWidget()->BroadcastFieldValueChanged(UE::FieldNotification::FFieldId(ClassSource.GetName(), 0));
+
+	// Push the new value into sibling views on this widget whose matching context reference source
+	// is still null. The field notify delegate in InitializeContextSourceBinding handles most
+	// updates, but it can miss a value when the consumer bound before this provider had one, or
+	// when a chained delegate read a middle slot that was still empty. Only filling null slots
+	// keeps this loop from running forever. A context reference always follows its provider, so
+	// like the delegate path this can replace a manually assigned value, including one that was
+	// manually cleared to null.
+	if (NewSource && ClassSource.IsViewModel())
+	{
+		UUserWidget* UserWidget = GetUserWidget();
+		TArray<UUserWidgetExtension*> AllViews = UserWidget->GetExtensions(UMVVMView::StaticClass());
+		for (UUserWidgetExtension* Extension : AllViews)
+		{
+			UMVVMView* SiblingView = CastChecked<UMVVMView>(Extension);
+			if (SiblingView == this || !SiblingView->GetViewClass())
+			{
+				continue;
+			}
+			const TArrayView<const FMVVMViewClass_Source> SiblingSources = SiblingView->GetViewClass()->GetSources();
+			for (int32 SiblingIndex = 0; SiblingIndex < SiblingSources.Num(); ++SiblingIndex)
+			{
+				const FMVVMViewClass_Source& SiblingClassSource = SiblingSources[SiblingIndex];
+				if (SiblingClassSource.IsContextReference()
+					&& SiblingClassSource.IsViewModel()
+					&& SiblingClassSource.GetName() == ClassSource.GetName()
+					&& !SiblingView->GetSource(FMVVMView_SourceKey(SiblingIndex)).Source)
+				{
+					SiblingView->SetSourceInternal(FMVVMViewClass_SourceKey(SiblingIndex), NewSource, true);
+				}
+			}
+		}
+	}
 }
 
 
@@ -372,8 +405,6 @@ void UMVVMView::InitializeContextSourceBinding(FMVVMView_SourceKey ThisSourceKey
 					}
 				});
 
-			ContextSourceInfo.UserWidget->GetFieldNotificationDescriptor();
-
 			// This is a bit of a hack. The VM variable is not marked as field notify and we don't want it to be, but we also don't want to add bespoke
 			// notification logic. We always know that there will be at least one field notify in a user widget (UWidget has a few) and field notifies
 			// use the index to enable callbacks then the names to filter them. Adding this will enable all calbacks bound to index 0 (which may be multiple)
@@ -383,6 +414,13 @@ void UMVVMView::InitializeContextSourceBinding(FMVVMView_SourceKey ThisSourceKey
 			//
 			// If any of this changes make sure to also update UMVVMView::InitializeSourceInternal and UMVVMView::UninitializeContextSourceBinding
 			ContextSourceInfo.UserWidget->AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId(ThisClassSource.GetName(), 0), MoveTemp(Delegate));
+
+			// The provider may already have a value by the time this source registers its delegate,
+			// so adopt it now instead of waiting for the next broadcast.
+			if (UObject* ExistingSource = ContextSourceInfo.View->GetSource(ContextSourceKey).Source)
+			{
+				SetSourceInternal(FMVVMViewClass_SourceKey(ThisSourceKey.GetIndex()), ExistingSource, true);
+			}
 		}
 	}
 }

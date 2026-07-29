@@ -3182,6 +3182,14 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 
 	for (FCompilerViewModelCreatorContext& SourceCreatorContext : ViewModelCreatorContexts)
 	{
+		// An inherited viewmodel is owned by a parent WidgetBlueprint class. Each class layer
+		// compiles its own view class and bindings can only anchor to sources in their own view,
+		// so the child gets a reference stub: name and expected type only, no creation logic.
+		// The parent's source keeps the user configured creation type. At runtime the
+		// ContextReference flag routes the stub through GetContextSourceInfo to find the sibling
+		// view's source on the same widget, and CanBeEvaluated is required so the sibling push in
+		// UMVVMView::InitializeSourceInternal can call SetSourceInternal on it. A future single
+		// view per widget design would remove the need for these stubs entirely.
 		if (SourceCreatorContext.bIsInherited)
 		{
 			const FMVVMBlueprintViewModelContext& ViewModelContext = SourceCreatorContext.ViewModelContext;
@@ -3192,7 +3200,9 @@ void FMVVMViewBlueprintCompiler::CompileSources(const FCompiledBindingLibraryCom
 				| (uint16)FMVVMViewClass_Source::EFlags::SetUserWidgetProperty
 				| (uint16)FMVVMViewClass_Source::EFlags::IsOptional
 				| (uint16)FMVVMViewClass_Source::EFlags::CanBeSet
-				| (uint16)FMVVMViewClass_Source::EFlags::IsViewModel;
+				| (uint16)FMVVMViewClass_Source::EFlags::CanBeEvaluated
+				| (uint16)FMVVMViewClass_Source::EFlags::IsViewModel
+				| (uint16)FMVVMViewClass_Source::EFlags::ContextReference;
 
 			FSortData SortData;
 			SortData.Source = SourceCreatorContext.Source.ToSharedRef();
