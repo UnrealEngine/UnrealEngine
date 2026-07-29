@@ -79,6 +79,7 @@ namespace UE::UAF::Editor
 	class SCommonOutliner;
 	class FOutOfDateAssetCompilation;
 	class FUAFUserDefinedTypeChangeHelper;
+	class SUAFCompilerResultsWidget;
 }
 
 namespace UE::UAF::Tests
@@ -233,6 +234,7 @@ protected:
 	friend class SUAFDiff;
 	friend class UE::UAF::Editor::SRigVMAssetView;
 	friend class UE::UAF::Editor::SRigVMAssetViewRow;
+	friend class UE::UAF::Editor::SUAFCompilerResultsWidget;
 	friend struct UE::UAF::Editor::FUtils;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend struct UE::UAF::UncookedOnly::BindingPropertyUtils::Validation;
@@ -639,6 +641,9 @@ protected:
 	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const;
 	UE_API void HandleMessageFromCompiler(TSharedRef<FTokenizedMessage> InMessage, bool bAddMessageToLog = true) const;
 
+	// Returns tokenized messages from this asset's most recent compile (read by the compiler-results tab)
+	const TArray<TSharedRef<FTokenizedMessage>>& GetLastCompileMessages() const { return LastCompileMessages; }
+
 	// Support extra references in GC
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
@@ -807,6 +812,7 @@ protected:
 	mutable bool bErrorsDuringCompilation = false;
 	mutable bool bWarningsDuringCompilation = false;
 	bool bSuspendModelNotificationsForSelf = false;
+	TArray<TSharedRef<FTokenizedMessage>> LastCompileMessages;
 	bool bSuspendAllNotifications = false;
 	bool bCompileInDebugMode = false;
 	bool bSuspendPythonMessagesForRigVMClient = true;

@@ -6,13 +6,19 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFStateTreeUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] 
+			PrivateDependencyModuleNames.AddRange(new string[]
 			{
 				"StateTreeEditorModule",
 				"PropertyBindingUtils",
 				"RigVM",
 				"RigVMDeveloper"
 			});
+
+			if (Target.bBuildEditor)
+			{
+				// GEditor / IsPlaySessionInProgress() for the PIE guard in RecompileVM.
+				PrivateDependencyModuleNames.Add("UnrealEd");
+			}
 			
 			PublicDependencyModuleNames.AddRange(
 				new string[]

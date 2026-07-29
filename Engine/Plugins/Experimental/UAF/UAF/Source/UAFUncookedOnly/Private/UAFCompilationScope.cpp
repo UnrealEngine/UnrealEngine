@@ -31,6 +31,12 @@ static FCompileJobThreadData& GetCompileJobData()
 	return GCompileJobData;
 }
 
+Compilation::FOnCompileJobBatchEvent& Compilation::OnCompileJobBatchFinished()
+{
+	static FOnCompileJobBatchEvent OnCompileJobBatchFinished;
+	return OnCompileJobBatchFinished;
+}
+
 void Compilation::RequestAssetCompilation(UUAFRigVMAsset* InAsset)
 {
 	FCompilationScope Scope(InAsset);
@@ -98,93 +104,24 @@ FCompilationScope::~FCompilationScope()
 	{
 		if(ThreadData->CompiledAssets.Num())
 		{
-			TArray<double> PerAssetTimeCompileTimeSpan;
-			for (int32 AssetIndex = 0; AssetIndex < ThreadData->CompiledAssets.Num(); ++AssetIndex)
+			TMap<const UUAFRigVMAsset*, double> AssetCompileSeconds;
+			for (TWeakObjectPtr<UUAFRigVMAsset> WeakAsset : ThreadData->CompiledAssets)
 			{
-				TWeakObjectPtr<UUAFRigVMAsset> WeakAsset = ThreadData->CompiledAssets[AssetIndex];
-				const double StartAssetTime = FPlatformTime::Seconds();
 				if (UUAFRigVMAsset* Asset = WeakAsset.Get())
 				{
 					UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 					if(EditorData != nullptr && !EditorData->bSuspendCompilationNotifications)
 					{
+						const double CompileStartSeconds = FPlatformTime::Seconds();
 						EditorData->DecrementVMRecompileBracket();
+						AssetCompileSeconds.Add(Asset, FPlatformTime::Seconds() - CompileStartSeconds);
 					}
 				}
-				const double FinishAssetTime = FPlatformTime::Seconds();
-				PerAssetTimeCompileTimeSpan.Add(FinishAssetTime - StartAssetTime);
 			}
 
-			FMessageLog MessageLog("AnimNextCompilerResults");
-
-			MessageLog.NewPage(FText::Format(LOCTEXT("MessageLogPageFormat", "{0}: {1}"), ThreadData->JobName, FText::AsDateTime(FDateTime::UtcNow())));
-
-			int32 NumErrors = 0;
-			int32 NumWarnings = 0;
-
-			for (const auto& LogPair : ThreadData->PerObjectCompileLog)
-			{
-				NumErrors += LogPair.Value.NumErrors;
-				NumWarnings += LogPair.Value.NumWarnings;
-			}
-
-			// Print summary
-			FNumberFormattingOptions TimeFormat;
-			TimeFormat.MaximumFractionalDigits = 2;
-			TimeFormat.MinimumFractionalDigits = 0;
-			TimeFormat.UseGrouping = false;
-			
-			const double ElapsedSeconds = FPlatformTime::Seconds() - ThreadData->StartTimeInSeconds;
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("JobName"), ThreadData->JobName);
-			Args.Add(TEXT("CompileTimeMs"), ElapsedSeconds * 1000.f);
-			Args.Add(TEXT("NumAssets"), ThreadData->CompiledAssets.Num());
-
-			const int32 AssetMessageIndentationLevel = ThreadData->PerObjectCompileLog.Num() == 1 ? 0 : 1;
-
-			FText JobOverViewMessage;
-			if (NumErrors > 0)
-			{
-				Args.Add(TEXT("NumErrors"), NumErrors);
-				Args.Add(TEXT("NumWarnings"),  NumWarnings);
-				JobOverViewMessage = FText::Format(LOCTEXT("CompileFailed", "[{JobName}] compilation has failed. {NumErrors} {NumErrors}|plural(one=Error,other=Errors), {NumWarnings} {NumWarnings}|plural(one=Warning,other=Warnings) [{NumAssets} {NumAssets}|plural(one=asset,other=assets) in {CompileTimeMs} ms]"), MoveTemp(Args));
-			}
-			else if(NumWarnings > 0)
-			{
-				Args.Add(TEXT("NumWarnings"),  NumWarnings);
-				JobOverViewMessage = FText::Format(LOCTEXT("CompileWarning", "[{JobName}] compilation was successful. {NumWarnings} {NumWarnings}|plural(one=Warning,other=Warnings) [{NumAssets} {NumAssets}|plural(one=asset,other=assets) in {CompileTimeMs} ms]"), MoveTemp(Args));
-			}
-			else
-			{
-				JobOverViewMessage = FText::Format(LOCTEXT("CompileSuccess", "[{JobName}] compilation was successful! [{NumAssets} {NumAssets}|plural(one=asset,other=assets) in {CompileTimeMs} ms]"), MoveTemp(Args));
-			}
-			
-			MessageLog.Info(JobOverViewMessage);
-			
-			for (const auto& LogPair : ThreadData->PerObjectCompileLog)
-			{
-				const int32 AssetIndex = ThreadData->CompiledAssets.IndexOfByKey(LogPair.Key);
-			
-				TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info);
-				Message->AddToken(FUObjectToken::Create(LogPair.Key.Get()));
-				Message->AddText(FText::Format(LOCTEXT("AssetCompileTimeFormat", "in {0} ms."), FText::AsNumber(AssetIndex != INDEX_NONE ? PerAssetTimeCompileTimeSpan[AssetIndex] * 1000.f : 0.f, &TimeFormat)));
-				Message->SetIndentationLevel(AssetMessageIndentationLevel);
-				MessageLog.AddMessage(Message);
-				
-				if (LogPair.Value.Messages.Num())
-				{
-					for (auto LogMessage : LogPair.Value.Messages)
-					{
-						LogMessage->SetIndentationLevel(AssetMessageIndentationLevel + 1);
-						MessageLog.AddMessage(LogMessage);
-					}
-					
-					NumErrors += LogPair.Value.NumErrors;
-					NumWarnings += LogPair.Value.NumWarnings;
-				}
-			}
-			
 			// Broadcast compilation finished so reallocation can occur
+			TArray<Compilation::FCompileJobResult> FinishedResults;
+			FinishedResults.Reserve(ThreadData->CompiledAssets.Num());
 			for (TWeakObjectPtr<UUAFRigVMAsset> WeakAsset : ThreadData->CompiledAssets)
 			{
 				UUAFRigVMAsset* Asset = WeakAsset.Get();
@@ -214,11 +151,27 @@ FCompilationScope::~FCompilationScope()
 					return EAnimNextRigVMAssetState::CompiledWithSuccess;
 				}();
 
+				// Store compilation messages, transiently, on asset its editor-data. This allows for retrieving them after compiler-tab/listing is recreated.
+				if (const FCompilerResultsLog* AssetCompileLog = ThreadData->PerObjectCompileLog.Find(Asset))
+				{
+					EditorData->LastCompileMessages = AssetCompileLog->Messages;
+				}
+				else
+				{
+					EditorData->LastCompileMessages.Reset();
+				}
+
 				if (!EditorData->bSuspendCompilationNotifications)
 				{
 					UUAFRigVMAsset::OnCompileJobFinished().Broadcast(Asset);
 					EditorData->OnCompileJobFinished();
+					FinishedResults.Add({ Asset, AssetCompileSeconds.FindRef(Asset) });
 				}
+			}
+
+			if (FinishedResults.Num() > 0)
+			{
+				Compilation::OnCompileJobBatchFinished().Broadcast(FinishedResults);
 			}
 		}
 

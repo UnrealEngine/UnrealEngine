@@ -4,6 +4,8 @@
 
 #include "AnimNextStateTree.h"
 #include "IAnimNextEditorModule.h"
+#include "UAFCompilationScope.h"
+#include "Common/UAFCompilerResultsTabSummoner.h"
 #include "StateTree.h"
 #include "StateTreeEditorWorkspaceTabHost.h"
 
@@ -38,6 +40,12 @@ UStateTree* FAnimNextStateTreeEditorHost::GetStateTree() const
 
 FName FAnimNextStateTreeEditorHost::GetCompilerLogName() const
 {
+	const TSharedPtr<IMessageLogListing> LogListing = UE::UAF::Editor::SUAFCompilerResultsWidget::GetLogListingForWorkspaceEditor(WeakWorkspaceEditor);
+	if (LogListing.IsValid())
+	{
+		return LogListing->GetName();
+	}
+
 	return UE::UAF::Editor::LogListingName;
 }
 
@@ -48,6 +56,21 @@ FName FAnimNextStateTreeEditorHost::GetCompilerTabName() const
 
 bool FAnimNextStateTreeEditorHost::ShouldShowCompileButton() const
 {
+	return false;
+}
+
+bool FAnimNextStateTreeEditorHost::HandleCompile()
+{
+	if (const TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
+	{
+		const UE::Workspace::FWorkspaceDocument& Document = SharedWorkspaceEditor->GetFocusedDocumentOfClass(UAnimNextStateTree::StaticClass());
+		if (UAnimNextStateTree* AnimNextStateTree = Document.GetTypedObject<UAnimNextStateTree>())
+		{
+			UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(AnimNextStateTree);
+			return true;
+		}
+	}
+
 	return false;
 }
 

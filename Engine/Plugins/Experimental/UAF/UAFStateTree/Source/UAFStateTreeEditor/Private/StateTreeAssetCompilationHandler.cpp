@@ -52,28 +52,6 @@ void FStateTreeAssetCompilationHandler::Compile(TSharedRef<Workspace::IWorkspace
 		return;
 	}
 
-	UE::UAF::UncookedOnly::FCompilationScope CompileScope(AnimNextStateTree);
-	FCompilerResultsLog& CompileLog = CompileScope.GetLogForObject(AnimNextStateTree);
-
-	// We can't recompile state tree while in PIE
-	if (!GEditor->IsPlaySessionInProgress())
-	{
-		// First compile the state tree
-		FStateTreeCompilerLog Log;
-		UStateTreeEditingSubsystem::CompileStateTree(AnimNextStateTree->StateTree, Log);
-
-		// Add to messages
-		for(const TSharedRef<FTokenizedMessage>& Message : Log.ToTokenizedMessages())
-		{
-			CompileLog.AddTokenizedMessage(Message);
-		}
-	}
-	else
-	{
-		CompileLog.Note(*FString::Printf(TEXT("StateTree '%s' compilation was skipped because PIE was running"), *InAsset->GetName()));
-	}
-
-	// Call super to compile the RigVM Asset 
 	UE::UAF::Editor::FAssetCompilationHandler::Compile(InWorkspaceEditor, InAsset);
 }
 
