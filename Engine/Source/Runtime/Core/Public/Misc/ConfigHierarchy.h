@@ -12,6 +12,7 @@ inline FConfigLayer GConfigLayers[] =
 	**** CRITICAL NOTES
 	**** If you change this array, you need to also change EnumerateConfigFileLocations() in ConfigHierarchy.cs!!!
 	**** And maybe UObject::GetDefaultConfigFilename(), UObject::GetGlobalUserConfigFilename()
+	**** Plugins do NOT have a parallel array in C#, but some hardcoded locations at bottom of EnumerateConfigFileLocations
 	**************************************************/
 
 	// Engine/Base.ini
@@ -62,6 +63,8 @@ inline FConfigLayer GPluginLayers[] =
 	// Plugin/*.ini (DEPRECATED - Use DefaultPluginName.ini instead!)
 	// UE_DEPRECATED(5.8, "Use DefaultPluginName instead")
 	{ TEXT("Plugin"),					TEXT("{PLUGIN}/Config/{TYPE}.ini"), EConfigLayerFlags::UsePluginConfigCache | EConfigLayerFlags::Deprecated },
+	// Plugin/Custom/CustomConfig/Default*.ini
+	{ TEXT("PluginCustomConfig"),		TEXT("{PLUGIN}/Config/Custom/{CUSTOMCONFIG}/Default{TYPE}.ini"), EConfigLayerFlags::RequiresCustomConfig | EConfigLayerFlags::UsePluginConfigCache },
 	// Plugin/Platform/Platform*.ini
 	{ TEXT("PluginPlatform"),			TEXT("{PLUGIN}/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini"), EConfigLayerFlags::UsePluginConfigCache },
 	// Project/Default.ini
