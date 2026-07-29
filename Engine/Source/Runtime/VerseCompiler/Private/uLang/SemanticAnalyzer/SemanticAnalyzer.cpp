@@ -10869,44 +10869,44 @@ private:
 
     void ValidateReturnContext(CAstNode& AstNode)
     {
-        if (!VerseFN::UploadedAtFNVersion::RejectReturnFromLoopInUnbreakable(_Context._Package->_UploadedAtFNVersion) &&
-            _Context._Breakable && _Context._Breakable->GetNodeType() == EAstNodeType::Flow_Loop)
+        const uLang::CExpressionBase *Returnable = _Context._Returnable;
+        if (!VerseFN::UploadedAtFNVersion::RejectReturnFromLoopInUnbreakable(_Context._Package->_UploadedAtFNVersion))
         {
-            return;
+            Returnable = _Context._Breakable;
         }
 
         // Invalid uses of return with specific error messages:
-        if (_Context._Returnable)
+        if (Returnable)
         {
-            if (_Context._Returnable->GetNodeType() == EAstNodeType::Flow_Defer)
+            if (Returnable->GetNodeType() == EAstNodeType::Flow_Defer)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfDefer);
             }
-            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_Spawn)
+            else if (Returnable->GetNodeType() == EAstNodeType::Concurrent_Spawn)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSpawn);
             }
-            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_Branch)
+            else if (Returnable->GetNodeType() == EAstNodeType::Concurrent_Branch)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfBranch);
             }
-            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
+            else if (Returnable->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfArchetype);
             }
-            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_When)
+            else if (Returnable->GetNodeType() == EAstNodeType::Concurrent_When)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfWhen);
             }
-            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Concurrent_Upon)
+            else if (Returnable->GetNodeType() == EAstNodeType::Concurrent_Upon)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfUpon);
             }
-            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Assignment)
+            else if (Returnable->GetNodeType() == EAstNodeType::Assignment)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSetLive);
             }
-            else if (_Context._Returnable->GetNodeType() == EAstNodeType::Definition_Data)
+            else if (Returnable->GetNodeType() == EAstNodeType::Definition_Data)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfVarLive);
             }
