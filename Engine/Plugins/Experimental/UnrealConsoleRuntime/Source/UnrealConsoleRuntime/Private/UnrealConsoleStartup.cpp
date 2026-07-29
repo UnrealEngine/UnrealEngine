@@ -50,6 +50,7 @@
 #include "MCP/UCMcpIntegration.h"
 #include "Serialization/DerivedData.h"
 #include "Styling/StarshipCoreStyle.h"
+#include "Virtualization/VirtualizationSystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "UObject/Package.h"
 #include "UObject/PackageResourceManager.h"
@@ -216,10 +217,29 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	FModuleManager::Get().LoadModule(TEXT("Engine"));
 	FModuleManager::Get().LoadModule(TEXT("AnimationDataController"));
 	FModuleManager::Get().LoadModule(TEXT("PropertyAccessEditor"));
+	// AudioEditor registers the SoundCue graph editor (USoundCue::SetSoundCueAudioEditor). Without it,
+	// USoundCue::PostLoad's GIsEditor branch null-derefs GetSoundCueAudioEditor() when loading any asset
+	// that references a SoundCue — common in gameplay actors dumped via DumpAsset.
+	FModuleManager::Get().LoadModule(TEXT("AudioEditor"));
+	// Registers the "Default" virtualization factory (static init in the Virtualization module) so a lazy
+	// payload pull mounts FVirtualizationManager instead of FNullVirtualizationSystem. Without it, loading
+	// any asset with a virtualized (>= MinPayloadLength) bulk payload — e.g. UEFN content — pulls 0 bytes
+	// and crashes in PostLoad (UCurveLinearColorAtlas::UpdateTextures). Runs for both boot modes.
+	FModuleManager::Get().LoadModule(TEXT("Virtualization"));
 	LOG_TIME("engine modules");
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("p4")))
 	{
+		// The curated boot skips ConfigureEnabledPlugins, so plugins the project enables (PerforceSourceControl
+		// is Editor-only enabled in FortniteGame.uproject) never get bEnabled, and the virtualization Perforce
+		// backend refuses to connect unless IPlugin::IsEnabled() is true. Force-enable it directly — fast, and
+		// bypasses the TargetAllowList/project-descriptor gating the curated boot can't satisfy.
+		if (!IPluginManager::Get().EnableSingleDiscoveredCodePlugin(TEXT("PerforceSourceControl")))
+		{
+			UE_LOGF(LogUnrealConsole, Error, "Could not enable the PerforceSourceControl plugin; the virtualization "
+				"Perforce backend will refuse to connect and virtualized payloads will not pull.");
+		}
+
 		FModuleManager::Get().LoadModule(TEXT("SourceControl"));
 		FModuleManager::Get().LoadModule(TEXT("PerforceSourceControl"));
 		ISourceControlModule::Get().SetProvider(FName(TEXT("Perforce")));
@@ -365,6 +385,13 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	GetDerivedDataCacheRef();
 	LOG_TIME("derived data cache");
 
+	// Mount the virtualization manager explicitly (the factory registered when the Virtualization module
+	// loaded above). Mirrors FEngineLoop's editor init so backend/config errors surface at a defined point
+	// rather than lazily force-initializing mid package-load. Backend connections (DDC + P4 SourceControlCache)
+	// stay lazy per [Core.VirtualizationModule]:LazyInitConnections, so this does not require -p4 by itself.
+	UE::Virtualization::Initialize(UE::Virtualization::EInitializationFlags::None);
+	LOG_TIME("virtualization");
+
 	GIsEditor = true;
 	GIsImportingT3D = true;
 	LOG_TIME("editor flags");
@@ -411,6 +438,12 @@ void FUnrealConsole::Shutdown()
 	UE::DerivedData::IoStore::TearDownIoDispatcher();
 #endif
 	FIoDispatcher::Shutdown();
+
+	// Pairs with the Initialize in Startup, and must run before the UnloadModulesAtShutdown pass below.
+	// GVirtualizationSystem is a Core global owning a manager from the Virtualization module; left to static
+	// destruction its backend dtors hit FEventRef after TLazySingleton<TEventPool> is gone, tripping check(Ptr).
+	// Mirrors FEngineLoop::Exit.
+	UE::Virtualization::Shutdown();
 
 	ShutdownRenderingThread();
 

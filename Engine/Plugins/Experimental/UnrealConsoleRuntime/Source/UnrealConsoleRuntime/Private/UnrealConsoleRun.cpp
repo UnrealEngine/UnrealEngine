@@ -1153,6 +1153,10 @@ int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FStr
 		CommandletName += TEXT("Commandlet");
 	}
 
+	// Resolve the class before flagging commandlet mode. A module loaded here to find the class would otherwise run
+	// its StartupModule with IsRunningCommandlet() true, and in the long-lived daemon/interactive loops that module
+	// state outlives the guard below — later non-commandlet dispatches would run against modules left configured
+	// for commandlet mode.
 	UClass* CommandletClass = FindFirstObject<UClass>(*CommandletName, EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("looking for commandlet"));
 	int32 PeriodIdx;
 	if (!CommandletClass && CommandletName.FindChar(TEXT('.'), PeriodIdx))
@@ -1170,6 +1174,9 @@ int FUnrealConsole::RunCommandletFromCmdLine(const FString& CmdLine, TArray<FStr
 		UE_LOGF(LogUnrealConsole, Error, "Class '%ls' is not a UCommandlet subclass", *CommandletName);
 		return 1;
 	}
+
+	// mark we are running a commandlet, scoped so we unset it for future UnrealConsole "command modes" this execution
+	TGuardValue<bool> GuardRunningCommandlet(PRIVATE_GIsRunningCommandlet, true);
 
 	UCommandlet* Commandlet = NewObject<UCommandlet>(GetTransientPackage(), CommandletClass);
 	Commandlet->AddToRoot();
