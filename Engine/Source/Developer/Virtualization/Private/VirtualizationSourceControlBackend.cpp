@@ -903,6 +903,8 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSourceControlBackend::PushData::CreateFiles);
 
+			UE_LOGF(LogVirtualization, Log, "[%ls]     Writing payload(s) to disk...", *GetDebugName());
+
 			for (const FPushRequest* Request : RequestBatch)
 			{
 				check(Request != nullptr);
@@ -966,6 +968,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSourceControlBackend::PushData::AddFiles);
+			UE_LOGF(LogVirtualization, Log, "[%ls]     Marking %d .upayload file(s) for Add...", *GetDebugName(), FilesToSubmit.Num());
 
 			if (SCCProvider->Execute(ISourceControlOperation::Create<FMarkForAdd>(), FilesToSubmit) != ECommandResult::Succeeded)
 			{
@@ -977,6 +980,8 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 		// Now submit the payload
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSourceControlBackend::PushData::SubmitFiles);
+
+			UE_LOGF(LogVirtualization, Log, "[%ls]     Submitting payload(s)...", *GetDebugName());
 
 			TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
 
