@@ -57,11 +57,22 @@ struct FLumenPackedPixelData
 {
 	uint Packed;
 
+	uint GetPacked()
+	{
+		return Packed & 0xFF;
+	}
+
 	void SetHistorySampleValidity(bool4 bSampleValid)
 	{
 		for (uint HistoryIndex = 0; HistoryIndex < 4; ++HistoryIndex)
 		{
 			Packed |= bSampleValid[HistoryIndex] ? 1u << HistoryIndex : 0;
+		}
+
+		// Only use fallback when this pixel doesn't have any valid history
+		if (AnyHistoryValid() && IsFallbackStochasticSample())
+		{
+			ClearStochasticSampleOffset();
 		}
 	}
 
@@ -80,14 +91,20 @@ struct FLumenPackedPixelData
 		return (Packed & 0xF) != 0;
 	}
 
-	void SetStochasticSampleOffset(uint2 Offset, bool bCanReconstruct)
+	void SetStochasticSampleOffset(uint2 Offset, bool bHasValidSample, bool bFallback)
 	{
-		if (bCanReconstruct)
+		if (bHasValidSample)
 		{
 			Packed |= Offset.x << 4;
 			Packed |= Offset.y << 5;
 			Packed |= 1u << 6;
+			Packed |= bFallback ? 1u << 8 : 0;
 		}
+	}
+
+	void ClearStochasticSampleOffset()
+	{
+		Packed &= ~0x70;
 	}
 
 	uint2 GetStochasticSampleOffset()
@@ -98,6 +115,11 @@ struct FLumenPackedPixelData
 	bool HasValidStochasticSample()
 	{
 		return (Packed & (1u << 6)) != 0;
+	}
+
+	bool IsFallbackStochasticSample()
+	{
+		return (Packed & (1u << 8)) != 0;
 	}
 
 	void SetHasBackfaceDiffuse(bool bBackfaceDiffuse)
@@ -120,11 +142,22 @@ struct FMegaLightsPackedPixelData
 {
 	uint Packed;
 
+	uint GetPacked()
+	{
+		return Packed & 0xFF;
+	}
+
 	void SetHistorySampleValidity(bool4 bSampleValid)
 	{
 		for (uint HistoryIndex = 0; HistoryIndex < 4; ++HistoryIndex)
 		{
 			Packed |= bSampleValid[HistoryIndex] ? 1u << HistoryIndex : 0;
+		}
+
+		// Only use fallback when this pixel doesn't have any valid history
+		if (AnyHistoryValid() && IsFallbackStochasticSample())
+		{
+			ClearStochasticSampleOffset();
 		}
 	}
 
@@ -143,14 +176,20 @@ struct FMegaLightsPackedPixelData
 		return (Packed & 0xF) != 0;
 	}
 
-	void SetStochasticSampleOffset(uint2 Offset, bool bCanReconstruct)
+	void SetStochasticSampleOffset(uint2 Offset, bool bHasValidSample, bool bFallback)
 	{
-		if (bCanReconstruct)
+		if (bHasValidSample)
 		{
 			Packed |= Offset.x << 4;
 			Packed |= Offset.y << 5;
 			Packed |= 1u << 6;
+			Packed |= bFallback ? 1u << 8 : 0;
 		}
+	}
+
+	void ClearStochasticSampleOffset()
+	{
+		Packed &= ~0x70;
 	}
 
 	uint2 GetStochasticSampleOffset()
@@ -167,6 +206,11 @@ struct FMegaLightsPackedPixelData
 	bool HasValidStochasticSample()
 	{
 		return (Packed & (1u << 6)) != 0;
+	}
+
+	bool IsFallbackStochasticSample()
+	{
+		return (Packed & (1u << 8)) != 0;
 	}
 
 	void SetBicubicFootprintValid(bool bAnyValid)
