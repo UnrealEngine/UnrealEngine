@@ -2,6 +2,7 @@
 
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 
+#include "Algo/BinarySearch.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/Core/IrisLog.h"
 
@@ -17,10 +18,57 @@ TArray<FNetObjectFactoryRegistry::FFactoryData, TFixedAllocator<FNetObjectFactor
 
 void FNetObjectFactoryRegistry::SetFactoryRegistrationAllowed(bool bAllowed)
 {
-	UE::Net::Private::bIsFactoryRegistrationAllowed = bAllowed;
+	using namespace UE::Net::Private;
+
+	const bool bWasAllowed = bIsFactoryRegistrationAllowed;
+	bIsFactoryRegistrationAllowed = bAllowed;
+
+	// Canonicalize exactly when registration closes: ids become deterministic before the first
+	// bridge reads the table, and the table cannot change again until registration reopens.
+	if (bWasAllowed && !bAllowed)
+	{
+		CanonicalizeFactoryTable();
+	}
 }
 
-void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName FactoryName)
+void FNetObjectFactoryRegistry::CanonicalizeFactoryTable()
+{
+	NetFactories.RemoveAll([](const FFactoryData& Data)
+	{
+		return Data.Name.IsNone();
+	});
+
+	NetFactories.StableSort([](const FFactoryData& Lhs, const FFactoryData& Rhs)
+	{
+		const bool bLhsPinned = Lhs.Order == ENetObjectFactoryOrder::Pinned;
+		const bool bRhsPinned = Rhs.Order == ENetObjectFactoryOrder::Pinned;
+		if (bLhsPinned != bRhsPinned)
+		{
+			return bLhsPinned;
+		}
+		if (bLhsPinned)
+		{
+			// Stable sort keeps registration order among pinned entries.
+			return false;
+		}
+		return FNameLexicalLess()(Lhs.Name, Rhs.Name);
+	});
+
+	for (int32 Index = 0; Index < NetFactories.Num(); ++Index)
+	{
+		NetFactories[Index].Id = IntCastChecked<FNetObjectFactoryId>(Index);
+	}
+
+	// The locked table is wire contract: ids ride every creation header and must be identical on
+	// server and client. Always log it so a divergence can be diagnosed from any pair of logs.
+	UE_LOGF(LogIris, Display, "FNetObjectFactoryRegistry locked with %d factories:", NetFactories.Num());
+	for (const FFactoryData& Data : NetFactories)
+	{
+		UE_LOGF(LogIris, Display, "  Factory id: %u name: %ls class: %ls%ls", Data.Id, *Data.Name.ToString(), *GetNameSafe(Data.NetFactoryClass.Get()), Data.Order == ENetObjectFactoryOrder::Pinned ? TEXT(" (pinned)") : TEXT(""));
+	}
+}
+
+void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName FactoryName, ENetObjectFactoryOrder Order)
 {
 	using namespace UE::Net::Private;
 
@@ -77,6 +125,7 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 		{
 			.Name = FactoryName,
 			.Id = IntCastChecked<FNetObjectFactoryId>(Index),
+			.Order = Order,
 			.NetFactoryClass = FactoryClass,
 		};
 	}
@@ -85,6 +134,7 @@ void FNetObjectFactoryRegistry::RegisterFactory(UClass* FactoryClass, FName Fact
 		Index = NetFactories.Emplace(FFactoryData
 		{
 			.Name = FactoryName,
+			.Order = Order,
 			.NetFactoryClass = FactoryClass,
 		});
 		NetFactories[Index].Id = IntCastChecked<FNetObjectFactoryId>(Index);
@@ -105,34 +155,61 @@ void FNetObjectFactoryRegistry::UnregisterFactory(FName FactoryName)
 		return;
 	}
 
-	for (int32 Index=0; Index < NetFactories.Num(); ++Index)
+	const int32 Index = GetFactoryIndexFromName(FactoryName);
+	if (Index != INDEX_NONE)
 	{
 		const FFactoryData& Data = NetFactories[Index];
-		if (Data.Name == FactoryName)
-		{
-			UE_LOGF(LogIris, Verbose, "FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %ls name: %ls id: %u", *GetNameSafe(Data.NetFactoryClass.Get()), *Data.Name.ToString(), Data.Id);
-			
-			// Reset the entry to keep the Id's mapped to their index
-			NetFactories[Index] = FFactoryData{};
-			return;
-		}
+		UE_LOGF(LogIris, Verbose, "FNetObjectFactoryRegistry::UnregisterFactory is unregistering factory: %ls name: %ls id: %u", *GetNameSafe(Data.NetFactoryClass.Get()), *Data.Name.ToString(), Data.Id);
+
+		// Reset the entry to keep the Id's mapped to their index
+		NetFactories[Index] = FFactoryData{};
+		return;
 	}
 
 	UE_LOGF(LogIris, Error, "FNetObjectFactoryRegistry::UnregisterFactory could not find any factories using name: %ls", *FactoryName.ToString());
 	ensure(false);
 }
-	  
+
 FNetObjectFactoryId FNetObjectFactoryRegistry::GetFactoryIdFromName(FName FactoryName)
 {
-	for (const FFactoryData& Data : NetFactories)
+	const int32 Index = GetFactoryIndexFromName(FactoryName);
+	return Index != INDEX_NONE ? NetFactories[Index].Id : InvalidNetObjectFactoryId;
+}
+
+int32 FNetObjectFactoryRegistry::GetFactoryIndexFromName(FName FactoryName)
+{
+	using namespace UE::Net::Private;
+
+	// While registration is open the table is in registration order and may contain holes, so a
+	// linear walk is the only option.
+	if (bIsFactoryRegistrationAllowed)
 	{
-		if (Data.Name == FactoryName)
+		return NetFactories.IndexOfByPredicate([FactoryName](const FFactoryData& Data)
 		{
-			return Data.Id;
+			return Data.Name == FactoryName;
+		});
+	}
+
+	// A locked table is canonical (see CanonicalizeFactoryTable): a contiguous run of pinned
+	// factories in registration order, then the rest in lexical name order with no holes. Walk
+	// the pinned prefix, then binary-search the name-sorted remainder.
+	int32 PinnedCount = 0;
+	for (; PinnedCount < NetFactories.Num() && NetFactories[PinnedCount].Order == ENetObjectFactoryOrder::Pinned; ++PinnedCount)
+	{
+		if (NetFactories[PinnedCount].Name == FactoryName)
+		{
+			return PinnedCount;
 		}
 	}
 
-	return InvalidNetObjectFactoryId;
+	const TConstArrayView<FFactoryData> NameSortedFactories = MakeConstArrayView(NetFactories.GetData() + PinnedCount, NetFactories.Num() - PinnedCount);
+	const int32 SortedIndex = Algo::LowerBoundBy(NameSortedFactories, FactoryName, &FFactoryData::Name, FNameLexicalLess());
+	if (SortedIndex < NameSortedFactories.Num() && NameSortedFactories[SortedIndex].Name == FactoryName)
+	{
+		return PinnedCount + SortedIndex;
+	}
+
+	return INDEX_NONE;
 }
 
 bool FNetObjectFactoryRegistry::IsValidFactoryId(FNetObjectFactoryId Id)

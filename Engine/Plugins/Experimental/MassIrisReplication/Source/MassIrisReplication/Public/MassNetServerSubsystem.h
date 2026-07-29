@@ -89,7 +89,7 @@ public:
 
 	UE_API UObjectReplicationBridge* GetBridge() const;
 
-	/** Returns the cached MassNet factory id, lazily re-scanning (and warning once) while unregistered. */
+	/** Resolves the MassNet factory id by name (warning once while unregistered). Not cached: ids are provisional until the Iris factory registry locks. */
 	UE_API UE::Net::FNetObjectFactoryId GetFactoryId();
 
 	// - Template Registry -
@@ -102,7 +102,6 @@ public:
 	FOnMassNetServerProxyAllocated OnServerProxyAllocated;
 
 private:
-	UE_API void CacheFactoryId();
 #if WITH_HOT_RELOAD || WITH_LIVE_CODING
 	UE_API void OnReloadComplete(EReloadCompleteReason Reason);
 	FDelegateHandle ReloadCompleteHandle;
@@ -118,7 +117,7 @@ private:
 	// entities sharing an archetype would be O(K^2) with a linear-scan guard.
 	TSet<int32> ProxyFreeList;
 
-	UE::Net::FNetObjectFactoryId MassNetFactoryId = MAX_uint8;
+	// One-shot guard so GetFactoryId's factory-not-registered warning doesn't repeat every call.
 	bool bWarnedMissingFactoryId = false;
 
 	TMap<uint32, FSoftObjectPath> TemplateIdToAssetPath;

@@ -108,4 +108,80 @@ UE_NET_TEST_FIXTURE(FNetObjectFactoryTestFixture, NetFactoryRegistration)
 	FNetObjectFactoryRegistry::UnregisterFactory(FactoryD);
 }
 
+UE_NET_TEST_FIXTURE(FNetObjectFactoryTestFixture, NetFactoryIdsAreDeterministicWhenLocked)
+{
+	// Register NameSorted factories in reverse lexical order, and a Pinned factory last, to prove
+	// the locked table does not depend on registration order.
+	const FName SortedLateName = TEXT("NetFactoryTest_Zulu");
+	const FName SortedEarlyName = TEXT("NetFactoryTest_Alpha");
+	const FName PinnedName = TEXT("NetFactoryTest_Pinned");
+
+	FNetObjectFactoryRegistry::RegisterFactory(UReplicatedTestObjectFactory::StaticClass(), SortedLateName);
+	FNetObjectFactoryRegistry::RegisterFactory(UReplicatedTestObjectFactory::StaticClass(), SortedEarlyName);
+	FNetObjectFactoryRegistry::RegisterFactory(UReplicatedTestObjectFactory::StaticClass(), PinnedName, ENetObjectFactoryOrder::Pinned);
+
+	// Locking canonicalizes the table: holes compacted, pinned entries first in registration
+	// order, everything else in lexical name order, ids matching indices.
+	FNetObjectFactoryRegistry::SetFactoryRegistrationAllowed(false);
+
+	// Validate the canonical invariants over the whole table
+	{
+		const TConstArrayView<FNetObjectFactoryRegistry::FFactoryData> Factories = FNetObjectFactoryRegistry::GetRegisteredFactories();
+
+		bool bSeenNameSorted = false;
+		FName PreviousSortedName;
+		for (int32 Index = 0; Index < Factories.Num(); ++Index)
+		{
+			const FNetObjectFactoryRegistry::FFactoryData& Data = Factories[Index];
+
+			UE_NET_ASSERT_FALSE(Data.Name.IsNone());
+			UE_NET_ASSERT_TRUE(Data.Id == static_cast<FNetObjectFactoryId>(Index));
+
+			if (Data.Order == ENetObjectFactoryOrder::Pinned)
+			{
+				// Pinned entries form the table prefix
+				UE_NET_ASSERT_FALSE(bSeenNameSorted);
+			}
+			else
+			{
+				if (bSeenNameSorted)
+				{
+					UE_NET_ASSERT_TRUE(PreviousSortedName.Compare(Data.Name) < 0);
+				}
+				bSeenNameSorted = true;
+				PreviousSortedName = Data.Name;
+			}
+		}
+	}
+
+	// Validate the relative order of this test's factories
+	{
+		const FNetObjectFactoryId PinnedId = FNetObjectFactoryRegistry::GetFactoryIdFromName(PinnedName);
+		const FNetObjectFactoryId SortedEarlyId = FNetObjectFactoryRegistry::GetFactoryIdFromName(SortedEarlyName);
+		const FNetObjectFactoryId SortedLateId = FNetObjectFactoryRegistry::GetFactoryIdFromName(SortedLateName);
+
+		UE_NET_ASSERT_TRUE(FNetObjectFactoryRegistry::IsValidFactoryId(PinnedId));
+		UE_NET_ASSERT_TRUE(FNetObjectFactoryRegistry::IsValidFactoryId(SortedEarlyId));
+		UE_NET_ASSERT_TRUE(FNetObjectFactoryRegistry::IsValidFactoryId(SortedLateId));
+
+		UE_NET_ASSERT_TRUE(PinnedId < SortedEarlyId);
+		UE_NET_ASSERT_TRUE(SortedEarlyId < SortedLateId);
+
+		// A name that is not registered must also miss through the locked-table lookup path
+		UE_NET_ASSERT_TRUE(FNetObjectFactoryRegistry::GetFactoryIdFromName(TEXT("NetFactoryTest_DoesNotExist")) == InvalidNetObjectFactoryId);
+	}
+
+	// Reopen registration and clean up the factories registered by this unit test
+	FNetObjectFactoryRegistry::SetFactoryRegistrationAllowed(true);
+	FNetObjectFactoryRegistry::UnregisterFactory(SortedLateName);
+	FNetObjectFactoryRegistry::UnregisterFactory(SortedEarlyName);
+	FNetObjectFactoryRegistry::UnregisterFactory(PinnedName);
+
+	// The lock above reassigned every id, and unregistering leaves holes ahead of the surviving
+	// factories. Round-trip the lock so the table is canonicalized again and later fixtures build
+	// bridges against the same table they started the suite with.
+	FNetObjectFactoryRegistry::SetFactoryRegistrationAllowed(false);
+	FNetObjectFactoryRegistry::SetFactoryRegistrationAllowed(true);
+}
+
 } // end namespace UE::Net::Private

@@ -22,9 +22,11 @@ void InitEngineNetObjectFactories()
 
 	if (ensure(bAreFactoriesRegistered == false))
 	{
-		FNetObjectFactoryRegistry::RegisterFactory(UNetActorFactory::StaticClass(), UNetActorFactory::GetFactoryName());
-		FNetObjectFactoryRegistry::RegisterFactory(UNetSubObjectFactory::StaticClass(), UNetSubObjectFactory::GetFactoryName());
-		FNetObjectFactoryRegistry::RegisterFactory(UNetRootObjectFactory::StaticClass(), UNetRootObjectFactory::GetFactoryName());
+		// Pinned: these register once from this single site at ObjectSystemReady, before any
+		// plugin factory can, so they keep ids 0-2 when the table is canonicalized at lock.
+		FNetObjectFactoryRegistry::RegisterFactory(UNetActorFactory::StaticClass(), UNetActorFactory::GetFactoryName(), ENetObjectFactoryOrder::Pinned);
+		FNetObjectFactoryRegistry::RegisterFactory(UNetSubObjectFactory::StaticClass(), UNetSubObjectFactory::GetFactoryName(), ENetObjectFactoryOrder::Pinned);
+		FNetObjectFactoryRegistry::RegisterFactory(UNetRootObjectFactory::StaticClass(), UNetRootObjectFactory::GetFactoryName(), ENetObjectFactoryOrder::Pinned);
 		bAreFactoriesRegistered = true;
 	}
 }

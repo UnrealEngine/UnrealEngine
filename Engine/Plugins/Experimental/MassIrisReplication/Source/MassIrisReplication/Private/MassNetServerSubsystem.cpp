@@ -29,8 +29,6 @@ void UMassNetServerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 
-	CacheFactoryId();
-
 	// Verify Iris is active. If Iris isn't enabled, none of the replication infrastructure
 	// will work - the bridge will be null, proxies won't register, and nothing replicates.
 	const UWorld* World = GetWorld();
@@ -64,40 +62,28 @@ void UMassNetServerSubsystem::OnReloadComplete(EReloadCompleteReason /*Reason*/)
 }
 #endif
 
-void UMassNetServerSubsystem::CacheFactoryId()
-{
-	using namespace UE::Net;
-	// MAX_uint8 is the "not cached" sentinel. Factory ID 0 is a legal first-registered ID -
-	// don't conflate with "invalid". Callers that need an "is registered yet" check should
-	// compare against MAX_uint8, not 0.
-	MassNetFactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(
-		UMassNetObjectFactory::GetFactoryName());
-
-	UE_LOG(LogMassIrisReplication, Log
-		, TEXT("[ServerSubsystem] CacheFactoryId: MassNetFactoryId=%u (%s)")
-		, static_cast<uint32>(MassNetFactoryId)
-		, MassNetFactoryId != MAX_uint8 ? TEXT("OK") : TEXT("NOT FOUND - will retry lazily"));
-}
-
 UE::Net::FNetObjectFactoryId UMassNetServerSubsystem::GetFactoryId()
 {
-	if (MassNetFactoryId == MAX_uint8)
+	using namespace UE::Net;
+
+	// Resolved by name on every call instead of cached: ids are provisional until the registry
+	// locks at the first Iris NetDriver (canonicalization can then reassign them), and this can
+	// run before that point. The lookup scans at most MaxFactories entries.
+	const FNetObjectFactoryId FactoryId = FNetObjectFactoryRegistry::GetFactoryIdFromName(
+		UMassNetObjectFactory::GetFactoryName());
+
+	// Warn exactly once when the factory has not registered. Downstream Iris use is guarded by
+	// IsValidFactoryId, so this is not fatal - but StartReplicatingRootObject will be skipped.
+	if (FactoryId == InvalidNetObjectFactoryId && !bWarnedMissingFactoryId)
 	{
-		CacheFactoryId();
-		// Still unregistered after a fresh re-scan: the MassNetObjectFactory has not registered its
-		// factory id yet. Warn exactly once so the lazy retry above doesn't silently re-scan on every
-		// call. Downstream Iris use is guarded by IsValidFactoryId, so this is not fatal - but it
-		// means StartReplicatingRootObject will be skipped.
-		if (MassNetFactoryId == MAX_uint8 && !bWarnedMissingFactoryId)
-		{
-			UE_LOG(LogMassIrisReplication, Warning
-				, TEXT("[ServerSubsystem] GetFactoryId: MassNetObjectFactory has not registered its "
-					 "factory id yet (MassNetFactoryId still MAX_uint8 after re-scan). Downstream Iris "
-					 "use is guarded by IsValidFactoryId and will be skipped until registration occurs."));
-			bWarnedMissingFactoryId = true;
-		}
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ServerSubsystem] GetFactoryId: MassNetObjectFactory has not been registered with "
+			  "the Iris factory registry. Downstream Iris use is guarded by IsValidFactoryId and "
+			  "will be skipped until registration occurs.");
+		bWarnedMissingFactoryId = true;
 	}
-	return MassNetFactoryId;
+
+	return FactoryId;
 }
 
 void UMassNetServerSubsystem::Deinitialize()
