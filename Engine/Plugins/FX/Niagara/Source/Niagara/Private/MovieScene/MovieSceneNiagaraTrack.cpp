@@ -26,6 +26,7 @@ bool UMovieSceneNiagaraTrack::IsEmpty() const
 
 void UMovieSceneNiagaraTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

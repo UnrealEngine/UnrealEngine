@@ -87,6 +87,7 @@ UMovieSceneSection* UMovieSceneChaosCacheTrack::CreateNewSection()
 
 void UMovieSceneChaosCacheTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 }
 

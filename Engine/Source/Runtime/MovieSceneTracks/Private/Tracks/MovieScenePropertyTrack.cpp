@@ -131,6 +131,7 @@ FName UMovieScenePropertyTrack::GetTrackName() const
 
 void UMovieScenePropertyTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }

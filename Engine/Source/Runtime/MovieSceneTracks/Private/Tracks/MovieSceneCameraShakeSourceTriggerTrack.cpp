@@ -51,6 +51,7 @@ void UMovieSceneCameraShakeSourceTriggerTrack::RemoveSectionAt(int32 SectionInde
 
 void UMovieSceneCameraShakeSourceTriggerTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

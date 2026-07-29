@@ -63,6 +63,7 @@ void UMovieSceneBindingLifetimeTrack::RemoveSectionAt(int32 SectionIndex)
 
 void UMovieSceneBindingLifetimeTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

@@ -45,6 +45,7 @@ bool UMovieSceneRotatorTrack::IsEmpty() const
 
 void UMovieSceneRotatorTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

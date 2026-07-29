@@ -165,6 +165,7 @@ void UMovieSceneSpawnTrack::RemoveSectionAt(int32 SectionIndex)
 
 void UMovieSceneSpawnTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

@@ -66,7 +66,7 @@ UMovieSceneSubSection* UMovieSceneSubTrack::AddSequenceOnRow(UMovieSceneSequence
 		}
 	}
 
-	Sections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 #if WITH_EDITORONLY_DATA
 	if (Sequence)
@@ -191,8 +191,8 @@ UMovieSceneSection* UMovieSceneSubTrack::FindOrAddSection(FFrameNumber Time, boo
 	NewSection->SetFlags(RF_Transactional);
 	NewSection->SetRange(TRange<FFrameNumber>::Inclusive(Time, Time));
 
-	Sections.Add(NewSection);
-	
+	UMovieSceneTrack::AddSection(*NewSection);
+
 	bSectionAdded = true;
 
 	return NewSection;
@@ -243,6 +243,7 @@ bool UMovieSceneSubTrack::IsEmpty() const
 
 void UMovieSceneSubTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

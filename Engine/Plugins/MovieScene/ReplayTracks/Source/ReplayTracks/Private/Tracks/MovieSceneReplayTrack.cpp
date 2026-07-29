@@ -58,6 +58,7 @@ void UMovieSceneReplayTrack::RemoveSectionAt(int32 SectionIndex)
 
 void UMovieSceneReplayTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

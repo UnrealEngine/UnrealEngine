@@ -59,6 +59,7 @@ UMovieSceneSection* UMovieSceneCameraShakeTrack::CreateNewSection()
 
 void UMovieSceneCameraShakeTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	CameraShakeSections.Empty();
 }
 

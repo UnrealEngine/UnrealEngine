@@ -46,7 +46,7 @@ UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitleOnRow(const USubtit
 		NewSection->SetColorTint(FColor::Orange);
 	}
 
-	SubtitleSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }
@@ -58,6 +58,7 @@ bool UMovieSceneSubtitlesTrack::SupportsType(TSubclassOf<UMovieSceneSection> Sec
 
 void UMovieSceneSubtitlesTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	return SubtitleSections.Empty();
 }
 

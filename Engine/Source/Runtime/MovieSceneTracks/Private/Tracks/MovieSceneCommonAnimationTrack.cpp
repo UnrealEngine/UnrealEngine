@@ -56,6 +56,7 @@ bool UMovieSceneCommonAnimationTrack::SupportsMultipleRows() const
 
 void UMovieSceneCommonAnimationTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 
 }

@@ -47,6 +47,7 @@ bool UMovieSceneVerseEventTrack::IsEmpty() const
 
 void UMovieSceneVerseEventTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

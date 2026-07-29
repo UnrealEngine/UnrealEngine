@@ -47,6 +47,7 @@ bool UMovieSceneAudioTrack::SupportsType(TSubclassOf<UMovieSceneSection> Section
 
 void UMovieSceneAudioTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AudioSections.Empty();
 }
 
@@ -143,7 +144,7 @@ UMovieSceneSection* UMovieSceneAudioTrack::AddNewSoundOnRow(USoundBase* Sound, F
 	}
 #endif
 
-	AudioSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

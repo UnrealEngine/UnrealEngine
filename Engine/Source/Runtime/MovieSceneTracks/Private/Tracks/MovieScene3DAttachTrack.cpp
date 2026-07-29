@@ -24,7 +24,7 @@ UMovieSceneSection* UMovieScene3DAttachTrack::AddConstraint(FFrameNumber KeyTime
 	NewSection->AttachSocketName = SocketName;
 	NewSection->AttachComponentName = ComponentName;
 
-	ConstraintSections.Add(NewSection);
+	UMovieSceneTrack::AddSection(*NewSection);
 
 	return NewSection;
 }

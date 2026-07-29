@@ -47,6 +47,7 @@ bool UMovieSceneLensComponentTrack::IsEmpty() const
 
 void UMovieSceneLensComponentTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 }
 

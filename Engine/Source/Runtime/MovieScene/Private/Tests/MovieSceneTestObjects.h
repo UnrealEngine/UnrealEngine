@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Compilation/IMovieSceneTrackTemplateProducer.h"
+#include "Decorations/IMovieSceneLifetimeDecoration.h"
 #include "Evaluation/MovieSceneEvalTemplate.h"
 #include "GameFramework/Actor.h"
 #include "MovieScene.h"
@@ -13,6 +14,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneSubTrack.h"
+#include "UObject/Interface.h"
 
 #include "MovieSceneTestObjects.generated.h"
 
@@ -58,6 +60,134 @@ class UTestMovieSceneSection : public UMovieSceneSection
 {
 public:
 	GENERATED_BODY()
+};
+
+/** Counts the lifetime callbacks a decoration receives so tests can assert they fire exactly once. */
+UCLASS(MinimalAPI)
+class UTestMovieSceneLifetimeDecoration
+	: public UObject
+	, public IMovieSceneLifetimeDecoration
+{
+public:
+
+	GENERATED_BODY()
+
+	void ResetCounters()
+	{
+		NumReconstruct = 0;
+		NumDestroy = 0;
+	}
+
+	int32 NumReconstruct = 0;
+	int32 NumDestroy = 0;
+
+private:
+
+	virtual void OnReconstruct(UMovieScene* MovieScene) override { ++NumReconstruct; }
+	virtual void OnDestroy(UMovieScene* MovieScene) override { ++NumDestroy; }
+};
+
+/**
+ * Track that stores its sections in the conventional way and counts the track-side section
+ * lifecycle callbacks. RemoveAllAnimationData uses the NotifyAllSectionsRemoved pattern.
+ */
+UCLASS(MinimalAPI)
+class UTestSectionLifecycleTrack : public UMovieSceneTrack
+{
+public:
+
+	GENERATED_BODY()
+
+	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override { return SectionArray; }
+	virtual bool IsEmpty() const override { return SectionArray.Num() == 0; }
+	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override { return true; }
+	virtual bool HasSection(const UMovieSceneSection& Section) const override { return SectionArray.Contains(&Section); }
+	virtual UMovieSceneSection* CreateNewSection() override { return NewObject<UTestMovieSceneSection>(this, NAME_None, RF_Transactional); }
+
+	virtual void AddSection(UMovieSceneSection& Section) override { SectionArray.Add(&Section); }
+	virtual void RemoveSection(UMovieSceneSection& Section) override { SectionArray.Remove(&Section); }
+	virtual void RemoveSectionAt(int32 SectionIndex) override { SectionArray.RemoveAt(SectionIndex); }
+
+	virtual void RemoveAllAnimationData() override
+	{
+		NotifyAllSectionsRemoved();
+		SectionArray.Empty();
+	}
+
+#if WITH_EDITORONLY_DATA
+	virtual FText GetDisplayName() const override { return FText::FromString(TEXT("Section Lifecycle Track")); }
+#endif
+
+	void ResetCounters()
+	{
+		NumSectionAdded = 0;
+		NumSectionRemoved = 0;
+	}
+
+	int32 NumSectionAdded = 0;
+	int32 NumSectionRemoved = 0;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMovieSceneSection>> SectionArray;
+
+protected:
+
+	virtual void OnSectionAddedImpl(UMovieSceneSection* Section) override { ++NumSectionAdded; }
+	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override { ++NumSectionRemoved; }
+};
+
+/**
+ * Cascades on removal: taking one section off the track also removes any section registered as
+ * dependent on it, through the public wrapper. Mirrors UMovieSceneAnimationMixerTrack, whose
+ * OnSectionRemovedImpl removes the transition sections related to the section being removed.
+ * Exists so tests can prove a bulk clear does not notify a cascade-removed section twice.
+ */
+UCLASS(MinimalAPI)
+class UTestCascadingLifecycleTrack : public UTestSectionLifecycleTrack
+{
+public:
+
+	GENERATED_BODY()
+
+	/** Removing Key also removes Value. */
+	TMap<UMovieSceneSection*, UMovieSceneSection*> Dependents;
+
+private:
+
+	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override
+	{
+		Super::OnSectionRemovedImpl(Section);
+
+		if (UMovieSceneSection** Dependent = Dependents.Find(Section))
+		{
+			if (*Dependent && HasSection(**Dependent))
+			{
+				UMovieSceneTrack::RemoveSection(**Dependent);
+			}
+		}
+	}
+};
+
+/**
+ * Clears itself by removing each section through the public wrapper instead of calling
+ * NotifyAllSectionsRemoved. Mirrors UMetaHumanMovieSceneMediaTrack, and exists so tests can
+ * prove that pattern still fires each callback exactly once rather than twice.
+ */
+UCLASS(MinimalAPI)
+class UTestWrapperClearLifecycleTrack : public UTestSectionLifecycleTrack
+{
+public:
+
+	GENERATED_BODY()
+
+	virtual void RemoveAllAnimationData() override
+	{
+		const TArray<UMovieSceneSection*> SectionsToRemove(GetAllSections());
+		for (UMovieSceneSection* Section : SectionsToRemove)
+		{
+			UMovieSceneTrack::RemoveSection(*Section);
+		}
+	}
 };
 
 UCLASS(MinimalAPI)

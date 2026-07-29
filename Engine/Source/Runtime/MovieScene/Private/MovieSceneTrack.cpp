@@ -141,6 +141,23 @@ void UMovieSceneTrack::RemoveSectionAt(FSectionIndexParameter SectionIndex)
 		if (Section)
 		{
 			Section->OnRemovedFromTrack();
+			OnSectionRemovedImpl(Section);
+		}
+	}
+}
+
+void UMovieSceneTrack::NotifyAllSectionsRemoved()
+{
+	// Copied because the hooks reach back into the track, and may remove further sections from it.
+	TArray<UMovieSceneSection*> SectionsToRemove(GetAllSections());
+	for (UMovieSceneSection* Section : SectionsToRemove)
+	{
+		// A previous callback may already have taken this section off the track and run its
+		// removal, so only notify sections that are still present.
+		if (Section && HasSection(*Section))
+		{
+			Section->OnRemovedFromTrack();
+			OnSectionRemovedImpl(Section);
 		}
 	}
 }

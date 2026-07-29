@@ -51,6 +51,7 @@ UMovieSceneSection* UMovieSceneCustomPrimitiveDataTrack::CreateNewSection()
 
 void UMovieSceneCustomPrimitiveDataTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -148,7 +149,7 @@ void UMovieSceneCustomPrimitiveDataTrack::AddScalarParameterKey(uint8 CustomPrim
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{
@@ -179,7 +180,7 @@ void UMovieSceneCustomPrimitiveDataTrack::AddVector2DParameterKey(uint8 CustomPr
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{
@@ -210,7 +211,7 @@ void UMovieSceneCustomPrimitiveDataTrack::AddVectorParameterKey(uint8 CustomPrim
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{
@@ -241,7 +242,7 @@ void UMovieSceneCustomPrimitiveDataTrack::AddColorParameterKey(uint8 CustomPrimi
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{

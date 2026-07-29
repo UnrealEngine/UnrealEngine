@@ -84,6 +84,7 @@ UMovieSceneSection* UMovieSceneGroomCacheTrack::CreateNewSection()
 
 void UMovieSceneGroomCacheTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 }
 

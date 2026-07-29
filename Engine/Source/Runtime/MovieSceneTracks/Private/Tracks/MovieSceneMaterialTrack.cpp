@@ -50,6 +50,7 @@ UMovieSceneSection* UMovieSceneMaterialTrack::CreateNewSection()
 
 void UMovieSceneMaterialTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -157,7 +158,7 @@ void UMovieSceneMaterialTrack::AddScalarParameterKey(const FMaterialParameterInf
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{
@@ -211,7 +212,7 @@ void UMovieSceneMaterialTrack::AddColorParameterKey(const FMaterialParameterInfo
 		check(MovieScene);
 
 		NearestSection->SetRange(MovieScene->GetPlaybackRange());
-		Sections.Add(NearestSection);
+		UMovieSceneTrack::AddSection(*NearestSection);
 	}
 	if (NearestSection != nullptr && NearestSection->TryModify())
 	{

@@ -103,6 +103,7 @@ UMovieSceneSection* UMovieSceneGeometryCollectionTrack::CreateNewSection()
 
 void UMovieSceneGeometryCollectionTrack::RemoveAllAnimationData()
 {
+	NotifyAllSectionsRemoved();
 	AnimationSections.Empty();
 }
 

@@ -545,6 +545,16 @@ public:
 	 */
 	MOVIESCENE_API void RemoveSectionAt(FSectionIndexParameter SectionIndex);
 
+protected:
+
+	/**
+	 * Runs the removal lifecycle for every section currently on this track without touching the
+	 * track's own storage. Call this from RemoveAllAnimationData overrides immediately before
+	 * emptying the section array, so sections and decorations are torn down the same way they
+	 * would be by a one-at-a-time RemoveSection.
+	 */
+	MOVIESCENE_API void NotifyAllSectionsRemoved();
+
 public:
 	/**
 	 * Generates a new section suitable for use with this track.
