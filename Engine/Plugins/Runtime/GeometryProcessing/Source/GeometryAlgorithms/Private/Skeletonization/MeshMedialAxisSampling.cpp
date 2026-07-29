@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Skeletonization/MeshMedialAxisSampling.h"
+#include "MeshSymmetrySource.h"
 
 #include <atomic>
 
@@ -16,6 +17,7 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 
+#include "Spatial/PointHashGrid3.h"
 #include "Util/SizedDisjointSet.h"
 #include "VectorUtil.h"
 
@@ -40,6 +42,26 @@ namespace MeshMedialAxisSamplingLocals
 {
 	using FEigMat4 = Eigen::Matrix4d;
 	using FEigVec4 = Eigen::Vector4d;
+
+	/// Symmetry-matching heuristic constants
+
+	// Two spheres can be symmetry partners only if their radii differ by at most this fraction of the larger radius
+	constexpr double PartnerMaxRelRadiusDiff = 0.5;
+	// A mapped center matches a cluster when it lands within this multiple of the pair's larger radius.
+	// Note: should be <= PartnerResidualMaxFeatures, else a mutual pair created during construction could exceed the residual gate and be demoted again by the final snap
+	constexpr double PartnerMatchDistRadiusFactor = 1.0;
+	// Demote a snapped pair when the mapped center misses its partner by more than this factor times the feature size (the largest radius of the symmetry match)
+	// Also gates the non-mutual pairing passes, so no pair is created that the snap would demote
+	constexpr double PartnerResidualMaxFeatures = 1.0;
+	// A cluster is on the symmetry's fixed set when at least this fraction of its vertices lies in the minority region
+	constexpr double OnFixedSetMinMinorityFraction = 0.2;
+	// Un-match a pair once its mapped center misses its partner by more than this multiple of the feature size --
+	// looser than PartnerResidualMaxFeatures so a cluster that un-matches and re-pairs does not oscillate
+	constexpr double PartnerDriftUnmatchFactor = 2.0;
+	// Absolute distance-to-fixed-set tolerance, as a fraction of the mesh bounds max dimension
+	constexpr double OnFixedSetDistMaxBoundsFraction = 0.02;
+	// Hard cap on how far a mapped center may sit from a candidate to still count as a symmetry match, as a fraction of the mesh bounds diagonal
+	constexpr double PartnerMatchMaxBoundsFraction = 0.5;
 
 	// Struct to sum/track/eval the spherical quadric error metric
 	struct FSQEM
@@ -136,6 +158,203 @@ namespace MeshMedialAxisSamplingLocals
 		UE::Geometry::FIndex3i Tri(A, B, C); Tri.Sort();
 		return Tri;
 	}
+	// As a heuristic, two spheres can be symmetry partners only if their radii roughly agree
+	inline bool RadiiCompatible(double RadiusA, double RadiusB)
+	{
+		return FMath::Abs(RadiusA - RadiusB) <= PartnerMaxRelRadiusDiff * FMath::Max(RadiusA, RadiusB);
+	}
+
+	// The skeleton code in this file pairs each cluster with a single symmetric partner, so it supports only
+	// order-2 symmetry (a mirror or 180-degree rotation); any other source is refused and ignored
+	const UE::Geometry::IMeshSymmetrySource* GetSupportedSymmetry(const UE::Geometry::IMeshSymmetrySource* Symmetry)
+	{
+		if (Symmetry && !ensureMsgf(Symmetry->GetOrder() == 2, TEXT("Medial skeleton symmetry supports only order-2 symmetry; ignoring a source of order %d"), Symmetry->GetOrder()))
+		{
+			return nullptr;
+		}
+		return Symmetry;
+	}
+
+	// Whether the skeleton carries symmetry data sized to its current clusters
+	bool HasSymmetryData(const UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton)
+	{
+		return !Skeleton.ClusterToSymCluster.IsEmpty() && Skeleton.ClusterToSymCluster.Num() == Skeleton.Spheres.Num();
+	}
+
+	// Remove symmetry data that can no longer be maintained
+	void DropSymmetryData(UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton)
+	{
+		Skeleton.ClusterToSymCluster.Empty();
+		Skeleton.ClusterToSymRegion.Empty();
+	}
+
+	// The partner edge of Edge under the map: the endpoints' partners in canonical order (which can be Edge itself),
+	// or Invalid when an endpoint is unpaired or the image is degenerate
+	UE::Geometry::FIndex2i GetPartnerEdge(const TArray<int32>& Partners, const UE::Geometry::FIndex2i& Edge)
+	{
+		const int32 MA = Partners.IsValidIndex(Edge.A) ? Partners[Edge.A] : INDEX_NONE;
+		const int32 MB = Partners.IsValidIndex(Edge.B) ? Partners[Edge.B] : INDEX_NONE;
+		if (MA == INDEX_NONE || MB == INDEX_NONE || MA == MB)
+		{
+			return UE::Geometry::FIndex2i::Invalid();
+		}
+		return AsEdge(MA, MB);
+	}
+
+	// Add the symmetric image of every neighbor edge whose endpoints are both paired, where AcceptSymmetrizedEdge approves the added edge
+	void SymmetrizeNeighborsWithMatches(TArray<UE::Geometry::MedialAxis::FMedialSkeleton::FNbrArray>& Neighbors, const TArray<int32>& Partners, TFunctionRef<bool(int32 SA, int32 SB)> AcceptSymmetrizedEdge)
+	{
+		if (Partners.Num() == 0)
+		{
+			return;
+		}
+		TArray<TPair<int32, int32>> EdgesToAdd;
+		for (int32 A = 0; A < Neighbors.Num(); ++A)
+		{
+			for (int32 B : Neighbors[A])
+			{
+				// each undirected edge once
+				if (B <= A)
+				{
+					continue;
+				}
+				const UE::Geometry::FIndex2i PartnerEdge = GetPartnerEdge(Partners, UE::Geometry::FIndex2i(A, B));
+				if (PartnerEdge.A != INDEX_NONE && Neighbors.IsValidIndex(PartnerEdge.B)
+					&& !Neighbors[PartnerEdge.A].Contains(PartnerEdge.B) && AcceptSymmetrizedEdge(PartnerEdge.A, PartnerEdge.B))
+				{
+					EdgesToAdd.Emplace(PartnerEdge.A, PartnerEdge.B);
+				}
+			}
+		}
+		for (const TPair<int32, int32>& E : EdgesToAdd)
+		{
+			Neighbors[E.Key].AddUnique(E.Value);
+			Neighbors[E.Value].AddUnique(E.Key);
+		}
+	}
+
+	// Add the symmetric image of every triangle whose three clusters are all paired and whose image edges all exist in Neighbors
+	void SymmetrizeTrianglesWithMatches(TArray<UE::Geometry::FIndex3i>& Triangles, const TArray<UE::Geometry::MedialAxis::FMedialSkeleton::FNbrArray>& Neighbors, const TArray<int32>& Partners)
+	{
+		using namespace UE::Geometry;
+		if (Partners.Num() == 0)
+		{
+			return;
+		}
+		TSet<FIndex3i> Existing;
+		Existing.Reserve(Triangles.Num());
+		for (const FIndex3i& T : Triangles)
+		{
+			Existing.Add(AsTri(T.A, T.B, T.C));
+		}
+		TArray<FIndex3i> ToAdd;
+		for (const FIndex3i& T : Triangles)
+		{
+			if (!Partners.IsValidIndex(T.A) || !Partners.IsValidIndex(T.B) || !Partners.IsValidIndex(T.C))
+			{
+				continue;
+			}
+			const int32 MA = Partners[T.A], MB = Partners[T.B], MC = Partners[T.C];
+			if (MA == INDEX_NONE || MB == INDEX_NONE || MC == INDEX_NONE)
+			{
+				continue;
+			}
+			const FIndex3i M = AsTri(MA, MB, MC);
+			if (M.A != M.B && M.B != M.C && M.A != M.C && !Existing.Contains(M)
+				&& Neighbors.IsValidIndex(M.C)
+				&& Neighbors[M.A].Contains(M.B) && Neighbors[M.A].Contains(M.C) && Neighbors[M.B].Contains(M.C))
+			{
+				ToAdd.Add(M);
+				Existing.Add(M);
+			}
+		}
+		Triangles.Append(ToAdd);
+	}
+
+	// Fill ClusterToSymRegion. Classify self-paired as fixed set, known-symmetric via the cluster center locations;
+	// for un-paired clusters, use the cluster's vertices to classify (as a more robust way to disambiguate near-fixed-set cases)
+	template<typename MeshType>
+	void ComputeClusterRegions(const MeshType& Mesh, UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton, const UE::Geometry::IMeshSymmetrySource& Symmetry)
+	{
+		const int32 Num = Skeleton.Spheres.Num();
+		// An order-2 symmetry has two regions; register their labels as they are first seen
+		int8 Labels[2] = { 0, 0 };
+		int32 NumLabels = 0;
+		auto LabelBucket = [&Labels, &NumLabels](int8 Label) -> int32
+		{
+			for (int32 Idx = 0; Idx < NumLabels; ++Idx)
+			{
+				if (Labels[Idx] == Label)
+				{
+					return Idx;
+				}
+			}
+			if (NumLabels < 2)
+			{
+				Labels[NumLabels] = Label;
+				return NumLabels++;
+			}
+			return INDEX_NONE; // more labels than regions: the source is mislabeled; ignore the extras
+		};
+		// A vertex on the fixed set counts toward both regions; votes are stored doubled to keep those half-votes integer
+		TArray<uint32> Counts[2];
+		Counts[0].Init(0, Num);
+		Counts[1].Init(0, Num);
+		for (int32 VID = 0; VID < Skeleton.VIDtoClusterIndex.Num(); ++VID)
+		{
+			const int32 C = Skeleton.VIDtoClusterIndex[VID];
+			// only need voting on valid cluster w/ no known symmetry partner
+			if (!Skeleton.ClusterToSymCluster.IsValidIndex(C) || Skeleton.ClusterToSymCluster[C] != INDEX_NONE)
+			{
+				continue;
+			}
+			const int8 VRegion = Symmetry.RegionOfPoint(FVector3d(Mesh.GetVertex(VID)));
+			if (VRegion == 0)
+			{
+				++Counts[0][C];
+				++Counts[1][C];
+				continue;
+			}
+			const int32 Bucket = LabelBucket(VRegion);
+			if (Bucket != INDEX_NONE)
+			{
+				Counts[Bucket][C] += 2;
+			}
+		}
+		Skeleton.ClusterToSymRegion.SetNumUninitialized(Num);
+		for (int32 C = 0; C < Num; ++C)
+		{
+			const int32 M = Skeleton.ClusterToSymCluster.IsValidIndex(C) ? Skeleton.ClusterToSymCluster[C] : INDEX_NONE;
+			if (M == C)
+			{
+				// Self-paired: on the fixed set, regardless of its votes (which can be lopsided when one side's vertices went to neighboring clusters)
+				Skeleton.ClusterToSymRegion[C] = 0;
+			}
+			else if (M != INDEX_NONE)
+			{
+				// Paired: the pair relationship already fixes the side, so votes spilled from the partner's side don't apply
+				Skeleton.ClusterToSymRegion[C] = Symmetry.RegionOfPoint(FVector3d(Skeleton.Spheres[C].Center));
+			}
+			else
+			{
+				const uint32 Lo = FMath::Min(Counts[0][C], Counts[1][C]);
+				const uint32 Total = Counts[0][C] + Counts[1][C];
+				if (Total == 0)
+				{
+					Skeleton.ClusterToSymRegion[C] = 0;
+				}
+				else if (Lo > 0 && (double)Lo / (double)Total >= OnFixedSetMinMinorityFraction) // straddles the fixed set
+				{
+					Skeleton.ClusterToSymRegion[C] = 0;
+				}
+				else
+				{
+					Skeleton.ClusterToSymRegion[C] = (Counts[0][C] >= Counts[1][C]) ? Labels[0] : Labels[1];
+				}
+			}
+		}
+	}
+
 	// helper to interpolate two spheres via lerp of centers and radii
 	FSphere LerpSphere(const FSphere& A, const FSphere& B, double T)
 	{
@@ -429,7 +648,8 @@ namespace MeshMedialAxisSamplingLocals
 		ReclusterVerticesAfterSplit(Skeleton, Mesh, VtxSQEMs, VtxAreas, PosErrorWt, StartNewClusters, ClusterCanRemapVertices);
 	}
 
-	// Collect edges that exceed the target length and produce split requests with uniform T values for refinement
+	// Collect edges that exceed the target length, as split requests with uniform Ts. With a symmetry map, an edge
+	// and its partner edge split with the same segment count, so the inserted clusters can be paired afterwards.
 	void CollectSubdivideCandidates(
 		const UE::Geometry::MedialAxis::FMedialSkeleton& InSkeleton,
 		const TMap<UE::Geometry::FIndex2i, TArray<int32>>& EdgeToOppVerts,
@@ -438,6 +658,38 @@ namespace MeshMedialAxisSamplingLocals
 		bool bSubdivideOnSurfaces)
 	{
 		using namespace UE::Geometry;
+
+		const TArray<int32>& Partners = InSkeleton.ClusterToSymCluster;
+		const bool bSymmetric = HasSymmetryData(InSkeleton);
+
+		auto EdgeAllowed = [bSubdivideOnSurfaces, &EdgeToOppVerts](const FIndex2i& Edge) -> bool
+		{
+			if (bSubdivideOnSurfaces)
+			{
+				return true;
+			}
+			const TArray<int32>* OppVerts = EdgeToOppVerts.Find(Edge);
+			return !OppVerts || OppVerts->IsEmpty();
+		};
+		// Number of segments the edge wants (1 = no split)
+		auto NumSegments = [&InSkeleton, &GetTargetEdgeLength](const FIndex2i& Edge) -> int32
+		{
+			const FSphere& SA = InSkeleton.Spheres[Edge.A];
+			const FSphere& SB = InSkeleton.Spheres[Edge.B];
+			const double EdgeLen = FVector3d::Dist(SA.Center, SB.Center);
+			const double TargetLen = GetTargetEdgeLength(SA, SB);
+			return (TargetLen <= 0 || EdgeLen <= TargetLen) ? 1 : FMath::CeilToInt32(EdgeLen / TargetLen);
+		};
+		auto EmitUniform = [&OutRequests](const FIndex2i& Edge, int32 N)
+		{
+			FEdgeSplitRequest& Req = OutRequests.AddDefaulted_GetRef();
+			Req.Edge = Edge;
+			Req.SplitTs.Reserve(N - 1);
+			for (int32 Seg = 1; Seg < N; ++Seg)
+			{
+				Req.SplitTs.Add((double)Seg / (double)N);
+			}
+		};
 
 		const int32 NumClusters = InSkeleton.Spheres.Num();
 		for (int32 ClusterIdx = 0; ClusterIdx < NumClusters; ++ClusterIdx)
@@ -448,56 +700,173 @@ namespace MeshMedialAxisSamplingLocals
 				{
 					continue;
 				}
-				FIndex2i Edge = AsEdge(ClusterIdx, NbrIdx);
+				const FIndex2i Edge = AsEdge(ClusterIdx, NbrIdx);
 
-				if (!bSubdivideOnSurfaces)
+				// The distinct partner edge, when both endpoints are paired and the partner edge exists in the graph
+				FIndex2i PartnerEdge = Edge;
+				if (bSymmetric)
 				{
-					const TArray<int32>* OppVerts = EdgeToOppVerts.Find(Edge);
-					if (OppVerts && OppVerts->Num() > 0)
+					const FIndex2i Candidate = GetPartnerEdge(Partners, Edge);
+					if (Candidate.A != INDEX_NONE && Candidate != Edge && InSkeleton.ClusterNeighbors[Candidate.A].Contains(Candidate.B))
 					{
-						continue;
+						PartnerEdge = Candidate;
 					}
 				}
-
-				const FSphere& SA = InSkeleton.Spheres[Edge.A];
-				const FSphere& SB = InSkeleton.Spheres[Edge.B];
-				const double EdgeLen = FVector3d::Dist(SA.Center, SB.Center);
-				const double TargetLen = GetTargetEdgeLength(SA, SB);
-
-				if (TargetLen <= 0 || EdgeLen <= TargetLen)
+				const bool bHasDistinctPartner = PartnerEdge != Edge;
+				// Handle each edge/partner pair once, from the lower edge
+				if (bHasDistinctPartner && (PartnerEdge.A < Edge.A || (PartnerEdge.A == Edge.A && PartnerEdge.B < Edge.B)))
 				{
 					continue;
 				}
-
-				const int32 N = FMath::CeilToInt32(EdgeLen / TargetLen);
+				if (!EdgeAllowed(Edge) || (bHasDistinctPartner && !EdgeAllowed(PartnerEdge)))
+				{
+					continue;
+				}
+				// Split both with the larger count, so both meet their target length
+				int32 N = NumSegments(Edge);
+				if (bHasDistinctPartner)
+				{
+					N = FMath::Max(N, NumSegments(PartnerEdge));
+				}
 				if (N > 1)
 				{
-					FEdgeSplitRequest& Req = OutRequests.AddDefaulted_GetRef();
-					Req.Edge = Edge;
-					Req.SplitTs.Reserve(N - 1);
-					for (int32 Seg = 1; Seg < N; ++Seg)
+					EmitUniform(Edge, N);
+					if (bHasDistinctPartner)
 					{
-						Req.SplitTs.Add((double)Seg / (double)N);
+						EmitUniform(PartnerEdge, N);
 					}
 				}
 			}
 		}
 	}
 
-	// Subdivide skeleton edges, splitting those that exceed the target length. Returns whether any edges were split.
+	// Extend the skeleton's symmetry data over the clusters appended by edge splits; an inserted cluster's partner follows from its source edge.
+	void ExtendSymmetryMapAcrossSplits(UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton, TConstArrayView<FSplitEdgeInfo> SplitEdges)
+	{
+		using namespace UE::Geometry;
+
+		TArray<int32>& Map = Skeleton.ClusterToSymCluster;
+		const int32 OldNum = Map.Num();
+		const int32 NewNum = Skeleton.Spheres.Num();
+		Map.SetNumUninitialized(NewNum);
+		for (int32 C = OldNum; C < NewNum; ++C)
+		{
+			Map[C] = INDEX_NONE;
+		}
+		TArray<int8>& Region = Skeleton.ClusterToSymRegion;
+		const bool bHasRegions = Region.Num() == OldNum;
+		if (bHasRegions)
+		{
+			Region.SetNumZeroed(NewNum);
+		}
+		else
+		{
+			Region.Empty(); // mis-sized region tags can't be extended; drop them
+		}
+		// Intermediates take the region of an endpoint off the fixed set
+		auto InheritRegion = [&Region, bHasRegions](int32 Node, const FSplitEdgeInfo& Info)
+		{
+			if (bHasRegions)
+			{
+				Region[Node] = Region[Info.A] != 0 ? Region[Info.A] : Region[Info.B];
+			}
+		};
+
+		TMap<FIndex2i, const FSplitEdgeInfo*> InfoByEdge;
+		InfoByEdge.Reserve(SplitEdges.Num());
+		for (const FSplitEdgeInfo& Info : SplitEdges)
+		{
+			InfoByEdge.Add(AsEdge(Info.A, Info.B), &Info);
+		}
+
+		for (const FSplitEdgeInfo& Info : SplitEdges)
+		{
+			const int32 MA = Map[Info.A], MB = Map[Info.B];
+			const TArray<int32, TInlineAllocator<2>>& Nodes = Info.IntermediateNodes;
+			const int32 K = Nodes.Num();
+			if (MA == INDEX_NONE || MB == INDEX_NONE)
+			{
+				// An unpaired endpoint: the intermediates stay unpaired
+				for (int32 Node : Nodes)
+				{
+					InheritRegion(Node, Info);
+				}
+			}
+			else if (MA == Info.A && MB == Info.B)
+			{
+				// Fixed-set edge: the intermediates are on the fixed set too
+				for (int32 Node : Nodes)
+				{
+					Map[Node] = Node;
+				}
+			}
+			else if (MA == Info.B && MB == Info.A)
+			{
+				// Edge linking a cluster to its own partner: intermediates pair across the middle; an odd middle self-maps
+				for (int32 J = 0; J * 2 < K; ++J)
+				{
+					const int32 P = Nodes[J], Q = Nodes[K - 1 - J];
+					Map[P] = Q;
+					Map[Q] = P;
+					if (bHasRegions && P != Q)
+					{
+						Region[P] = Region[Info.A];
+						Region[Q] = Region[Info.B];
+					}
+				}
+			}
+			else
+			{
+				// Paired edge: pair each intermediate with the partner edge's; unpaired if the partner edge wasn't split
+				const FSplitEdgeInfo* const* Found = InfoByEdge.Find(AsEdge(MA, MB));
+				const FSplitEdgeInfo* PartnerInfo = Found ? *Found : nullptr;
+				const bool bCanPair = PartnerInfo && PartnerInfo->IntermediateNodes.Num() == K;
+				for (int32 J = 0; J < K; ++J)
+				{
+					const int32 P = Nodes[J];
+					InheritRegion(P, Info);
+					if (bCanPair)
+					{
+						// The partner chain runs from A's partner when it was stored with A == MA; else it's flipped
+						const int32 Q = (PartnerInfo->A == MA) ? PartnerInfo->IntermediateNodes[J] : PartnerInfo->IntermediateNodes[K - 1 - J];
+						if (Map[P] == INDEX_NONE && Map[Q] == INDEX_NONE)
+						{
+							Map[P] = Q;
+							Map[Q] = P;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Subdivide skeleton edges past the target length, maintaining any symmetry map. Returns whether any edges were split.
 	bool SubdivideSkeletonEdges(
 		const UE::Geometry::MedialAxis::FSkeletonSubdivider& Subdivider,
 		UE::Geometry::MedialAxis::FMedialSkeleton& Skeleton,
 		int32& OutStartNewClusters,
 		TSet<int32>& OutClusterCanRemapVertices)
 	{
+		const bool bSymmetric = HasSymmetryData(Skeleton);
+		TArray<FSplitEdgeInfo> SplitEdges;
 		SplitSkeletonEdgesImpl(Skeleton,
 			[&Subdivider](const UE::Geometry::MedialAxis::FMedialSkeleton& InSkeleton, const TMap<UE::Geometry::FIndex2i, TArray<int32>>& EdgeToOppVerts, TArray<FEdgeSplitRequest>& OutRequests)
 			{
 				CollectSubdivideCandidates(InSkeleton, EdgeToOppVerts, OutRequests, Subdivider.GetTargetEdgeLength, Subdivider.bSubdivideOnSurfaces);
 			},
 			OutStartNewClusters,
-			OutClusterCanRemapVertices);
+			OutClusterCanRemapVertices,
+			bSymmetric ? &SplitEdges : nullptr);
+
+		if (bSymmetric)
+		{
+			ExtendSymmetryMapAcrossSplits(Skeleton, SplitEdges);
+		}
+		else
+		{
+			// Drop symmetry data that can't be maintained (e.g. if cluster-to-sym-cluster map was mis-sized)
+			DropSymmetryData(Skeleton);
+		}
 
 		return OutStartNewClusters < Skeleton.Spheres.Num();
 	}
@@ -684,6 +1053,8 @@ namespace MeshMedialAxisSamplingLocals
 
 		const MeshType& Mesh = *MeshBVH.GetMesh();
 
+		const int32 PreSplitNumClusters = Skeleton.Spheres.Num();
+
 		// Optionally pass through skinny triangles and split them to add extra degrees of freedom for simplification
 		TArray<FSplitEdgeInfo> SplitEdges;
 		if (Simplifier.bSplitThinTriEdges)
@@ -693,6 +1064,17 @@ namespace MeshMedialAxisSamplingLocals
 		}
 
 		const int32 InitialNumClusters = Skeleton.Spheres.Num(); // includes clusters added by SplitThinSkeletonTriEdges
+
+		// Make a copy of the symmetric partners map to maintain through simplification
+		TArray<int32> Partners;
+		const bool bSymmetric = (Simplifier.Symmetry != nullptr) && !Skeleton.ClusterToSymCluster.IsEmpty()
+			&& Skeleton.ClusterToSymCluster.Num() == PreSplitNumClusters;
+		if (bSymmetric)
+		{
+			// Pair each split cluster with its partner edge's intermediate, as in the subdivider
+			ExtendSymmetryMapAcrossSplits(Skeleton, SplitEdges);
+			Partners = Skeleton.ClusterToSymCluster;
+		}
 
 		using FNbrTriArray = TArray<FIndex2i, TInlineAllocator<8>>;
 		TArray<FNbrTriArray> NbrTris;
@@ -989,11 +1371,95 @@ namespace MeshMedialAxisSamplingLocals
 			}
 		};
 
+		// Whether collapsing Edge to MergedCenter make a skeleton edge cross the mesh surface
+		// PendingEdge/PendingCenter can provide the post-collapse position of a symmetric edge which would also need to collapse
+		auto WouldIntersect = [&Simplifier, &Skeleton, &MeshBVH](const FIndex2i& Edge, const FVector3d& MergedCenter,
+			const FIndex2i* PendingEdge = nullptr, const FVector3d* PendingCenter = nullptr) -> bool
+		{
+			if (!Simplifier.bPreventEdgeSurfaceIntersections)
+			{
+				return false;
+			}
+			for (int32 SubIdx = 0; SubIdx < 2; ++SubIdx)
+			{
+				const int32 SrcClusterIdx = Edge[SubIdx];
+				const int32 OtherIdx = Edge[1 - SubIdx];
+				for (int32 ToClusterIdx : Skeleton.ClusterNeighbors[SrcClusterIdx])
+				{
+					if (ToClusterIdx == OtherIdx)
+					{
+						continue;
+					}
+					const bool bPendingMerge = PendingEdge && (ToClusterIdx == PendingEdge->A || ToClusterIdx == PendingEdge->B);
+					const FVector3d Dest = bPendingMerge ? *PendingCenter : FVector3d(Skeleton.Spheres[ToClusterIdx].Center);
+					if (EdgeIntersectsMesh(MergedCenter, Dest, MeshBVH))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+
 		EdgeQ.Heapify();
 		int32 NumClusters = InitialNumClusters;
 
-		auto ProcessEdgeQueue = [&EdgeQ, &NumClusters, &Simplifier, &ClusterVersion, &ClusterMergeParent, &ShouldSkipEdge, &UpdateClusterIndexFromMerge, &ComputeMergeError, &Skeleton, &MeshBVH, &CollapseEdge]()
+		auto ProcessEdgeQueue = [&EdgeQ, &NumClusters, &Simplifier, &ClusterVersion, &ClusterMergeParent, &ShouldSkipEdge, &UpdateClusterIndexFromMerge, &ComputeMergeError, &Skeleton, &MeshBVH, &CollapseEdge, &WouldIntersect, &Partners]()
 		{
+			// Apply a symmetric collapse: collapse PrimaryEdge to PrimaryCenter, and MirrorEdge (if given) in lockstep.
+			// If bToFixedSet, the surviving cluster is left on the fixed set (self-paired)
+			// No-op returning false if cannot collapse (ie, would leave too few clusters, mirror can't collapse, or would intersect surface)
+			auto ApplySymmetricCollapse = [&Simplifier, &Skeleton, &Partners, &CollapseEdge, &WouldIntersect, &ShouldSkipEdge, &UpdateClusterIndexFromMerge, &NumClusters]
+				(const FIndex2i& PrimaryEdge, const FVector3d& PrimaryCenter, double Radius,
+				 const FIndex2i* MirrorEdge, const FVector3d* MirrorCenter, bool bToFixedSet) -> bool
+			{
+				if (MirrorEdge)
+				{
+					if (NumClusters - 2 < Simplifier.MinSpheres
+						|| !Skeleton.ClusterNeighbors[MirrorEdge->A].Contains(MirrorEdge->B) || ShouldSkipEdge(*MirrorEdge))
+					{
+						return false;
+					}
+					if (WouldIntersect(PrimaryEdge, PrimaryCenter, MirrorEdge, MirrorCenter)
+						|| WouldIntersect(*MirrorEdge, *MirrorCenter, &PrimaryEdge, &PrimaryCenter))
+					{
+						return false;
+					}
+				}
+				else if (WouldIntersect(PrimaryEdge, PrimaryCenter))
+				{
+					return false;
+				}
+
+				FSphere S;
+				S.Center = PrimaryCenter;
+				S.W = Radius;
+				CollapseEdge(PrimaryEdge, S);
+				NumClusters--;
+				if (MirrorEdge)
+				{
+					int32 MA = MirrorEdge->A, MB = MirrorEdge->B;
+					// The edges may share a fixed-set vertex, so re-resolve mirror edge endpoints to their surviving roots before applying collapse
+					UpdateClusterIndexFromMerge(MA);
+					UpdateClusterIndexFromMerge(MB);
+					if (MA != MB)
+					{
+						FSphere MS;
+						MS.Center = *MirrorCenter;
+						MS.W = Radius;
+						CollapseEdge(FIndex2i(MA, MB), MS);
+						NumClusters--;
+					}
+				}
+				if (bToFixedSet)
+				{
+					int32 Survivor = PrimaryEdge.A;
+					UpdateClusterIndexFromMerge(Survivor);
+					Partners[Survivor] = Survivor; // the survivor stays on the fixed set
+				}
+				return true;
+			};
+
 			while (!EdgeQ.IsEmpty() && NumClusters > Simplifier.MinSpheres)
 			{
 				FEdgeInfo EdgeInfo;
@@ -1006,6 +1472,7 @@ namespace MeshMedialAxisSamplingLocals
 				{
 					UpdateClusterIndexFromMerge(Edge.A);
 					UpdateClusterIndexFromMerge(Edge.B);
+					Edge.Sort(); // roots can arrive in either order; the partner-edge compare below assumes canonical order
 					if (Edge.A == Edge.B)
 					{
 						// edge was merged away, skip
@@ -1039,35 +1506,83 @@ namespace MeshMedialAxisSamplingLocals
 					}
 				}
 
-				if (Simplifier.bPreventEdgeSurfaceIntersections)
+				if (Partners.IsEmpty())
 				{
-					bool bFoundHit = false;
-					for (int32 SubIdx = 0; !bFoundHit && SubIdx < 2; ++SubIdx)
-					{
-						int32 SrcClusterIdx = Edge[SubIdx];
-						int32 OtherIdx = Edge[1 - SubIdx];
-						FVector3d SrcPos = EdgeInfo.MergeSphere.Center;
-						for (int32 ToClusterIdx : Skeleton.ClusterNeighbors[SrcClusterIdx])
-						{
-							if (ToClusterIdx != OtherIdx)
-							{
-								FVector3d DestPos = Skeleton.Spheres[ToClusterIdx].Center;
-								if (EdgeIntersectsMesh(SrcPos, DestPos, MeshBVH))
-								{
-									bFoundHit = true;
-									break;
-								}
-							}
-						}
-					}
-					if (bFoundHit)
+					if (WouldIntersect(Edge, EdgeInfo.MergeSphere.Center))
 					{
 						continue;
 					}
+					CollapseEdge(EdgeInfo.Edge, EdgeInfo.MergeSphere);
+					NumClusters--;
 				}
+				else
+				{
+					// Collapse any symmetric partner edge in lockstep
+					int32 MA = Partners[Edge.A], MB = Partners[Edge.B];
+					if (MA != INDEX_NONE)
+					{
+						UpdateClusterIndexFromMerge(MA);
+					}
+					if (MB != INDEX_NONE)
+					{
+						UpdateClusterIndexFromMerge(MB);
+					}
 
-				CollapseEdge(EdgeInfo.Edge, EdgeInfo.MergeSphere);
-				NumClusters--;
+					const FVector3d MergeCenter(EdgeInfo.MergeSphere.Center);
+					const double MergeRadius = EdgeInfo.MergeSphere.W;
+					const FVector3d OnPlane = Simplifier.Symmetry->ProjectToFixedSet(MergeCenter); // where a fixed-set survivor is placed
+
+					if (MA == INDEX_NONE || MB == INDEX_NONE)
+					{
+						// At least one endpoint is unpaired. If the other is on the fixed set, keep the survivor there
+						// (projected onto the plane, self-paired); otherwise the region is fully asymmetric, no constraint.
+						const bool bOnFixedSet = (MA == Edge.A || MB == Edge.B);
+						ApplySymmetricCollapse(Edge, bOnFixedSet ? OnPlane : MergeCenter, MergeRadius, nullptr, nullptr, bOnFixedSet);
+					}
+					else
+					{
+						FIndex2i PartnerEdge(MA, MB);
+						PartnerEdge.Sort();
+						if (PartnerEdge == Edge)
+						{
+							// Edge equals its own partner edge: both clusters on the fixed set, or a cluster merging with its partner
+							ApplySymmetricCollapse(Edge, OnPlane, MergeRadius, nullptr, nullptr, /*bToFixedSet*/ true);
+						}
+						else if (MA == MB)
+						{
+							// Both partners resolve to the same cluster: degenerate, refuse
+							continue;
+						}
+						else if (MA == Edge.A || MB == Edge.B)
+						{
+							// Exactly one endpoint is on the fixed set (both-on-fixed-set took the PartnerEdge == Edge branch)
+							const bool bAFixed = (MA == Edge.A);
+							const int32 FixedV = bAFixed ? Edge.A : Edge.B;
+							const int32 SpokeV = bAFixed ? Edge.B : Edge.A;
+							const int32 MirrorV = bAFixed ? MB : MA; // the paired endpoint's mirror, meeting FixedV
+							if (MirrorV == SpokeV || MirrorV == FixedV)
+							{
+								continue; // the paired endpoint's mirror already merged in: nothing distinct to collapse
+							}
+							FIndex2i MirrorEdge(MirrorV, FixedV);
+							MirrorEdge.Sort();
+							// Collapse both edges to the fixed-set cluster itself (which is already on the plane and medial center)
+							const FVector3d FixedCenter = Simplifier.Symmetry->ProjectToFixedSet(FVector3d(Skeleton.Spheres[FixedV].Center));
+							ApplySymmetricCollapse(Edge, FixedCenter, Skeleton.Spheres[FixedV].W, &MirrorEdge, &FixedCenter, /*bToFixedSet*/ true);
+						}
+						else if (PartnerEdge.A == Edge.A || PartnerEdge.A == Edge.B || PartnerEdge.B == Edge.A || PartnerEdge.B == Edge.B)
+						{
+							// Other shared-vertex configuration (not a fixed-set junction): refuse
+							continue;
+						}
+						else
+						{
+							// Distinct, disjoint partner edge: collapse both, placing the mirror at the mapped image of the merge.
+							const FVector3d MirrorCenter = Simplifier.Symmetry->MapPoint(MergeCenter);
+							ApplySymmetricCollapse(Edge, MergeCenter, MergeRadius, &PartnerEdge, &MirrorCenter, /*bToFixedSet*/ false);
+						}
+					}
+				}
 			}
 		};
 		ProcessEdgeQueue();
@@ -1163,6 +1678,51 @@ namespace MeshMedialAxisSamplingLocals
 			}
 		}
 		Skeleton.ClusterTriangles = NewTriSet.Array();
+
+		// Write the map back onto the compacted skeleton, resolving partners through the merges to the new indices
+		if (bSymmetric)
+		{
+			TArray<int32> NewMatches;
+			NewMatches.Init(INDEX_NONE, FinalNumClusters);
+			for (int32 Old = 0; Old < InitialNumClusters; ++Old)
+			{
+				// survivors (roots) only
+				if (ClusterMergeParent[Old] != Old)
+				{
+					continue;
+				}
+				const int32 New = RemapClusterIDs[Old];
+				const int32 OldPartner = Partners[Old];
+				if (OldPartner == Old)
+				{
+					NewMatches[New] = New; // on the fixed set
+				}
+				else if (OldPartner != INDEX_NONE)
+				{
+					int32 PartnerRoot = OldPartner;
+					UpdateClusterIndexFromMerge(PartnerRoot); // resolve to the partner's surviving root
+					// Point at the partner's root; the cleanup pass below clears this if the partner doesn't point back.
+					NewMatches[New] = RemapClusterIDs[PartnerRoot];
+				}
+			}
+			// A collapse can absorb a paired cluster into an unpaired survivor; clear the leftover one-way entries
+			for (int32 C = 0; C < FinalNumClusters; ++C)
+			{
+				const int32 M = NewMatches[C];
+				if (M != INDEX_NONE && NewMatches[M] != C)
+				{
+					NewMatches[C] = INDEX_NONE;
+				}
+			}
+			Skeleton.ClusterToSymCluster = MoveTemp(NewMatches);
+			// No closure here: collapses preserve symmetry already, and symmetrizing a leftover asymmetric edge could span the model
+			ComputeClusterRegions(Mesh, Skeleton, *Simplifier.Symmetry);
+		}
+		else if (!Skeleton.ClusterToSymCluster.IsEmpty())
+		{
+			// A map was carried but no symmetry source to maintain it; drop it rather than leave it stale.
+			DropSymmetryData(Skeleton);
+		}
 	}
 }
 
@@ -1222,6 +1782,21 @@ namespace UE::Geometry::MedialAxis
 			}
 		}
 
+		// Symmetry data, when present, must be 1:1 with the clusters, with valid mutual pairs
+		if (!ClusterToSymCluster.IsEmpty())
+		{
+			CheckOrFailF(ClusterToSymCluster.Num() == Spheres.Num());
+			for (int32 Idx = 0; Idx < ClusterToSymCluster.Num(); ++Idx)
+			{
+				const int32 M = ClusterToSymCluster[Idx];
+				CheckOrFailF(M == INDEX_NONE || (ClusterToSymCluster.IsValidIndex(M) && ClusterToSymCluster[M] == Idx));
+			}
+		}
+		if (!ClusterToSymRegion.IsEmpty())
+		{
+			CheckOrFailF(ClusterToSymRegion.Num() == Spheres.Num());
+		}
+
 		return bIsOk;
 	}
 
@@ -1233,6 +1808,8 @@ namespace UE::Geometry::MedialAxis
 		const TFastWindingTree<MeshType>* MeshFWTree)
 	{
 		using namespace MeshMedialAxisSamplingLocals;
+
+		Symmetry = GetSupportedSymmetry(Symmetry);
 
 		FMedialSkeleton Result;
 
@@ -1342,6 +1919,10 @@ namespace UE::Geometry::MedialAxis
 		FullPassesToUpdateCluster[0] = OptimizeSpheresForIterationsPostClusterChange;
 		VertsByCluster.SetNumUninitialized(Mesh.MaxVertexID());
 		Result.ClusterNeighbors.SetNum(1);
+		// Per-cluster partner map, kept sized with Result.Spheres during iteration; fully rederived once at the end (DeriveClusterPartners).
+		TArray<int32> ClusterToSymCluster;
+		ClusterToSymCluster.SetNum(1);
+		ClusterToSymCluster[0] = INDEX_NONE;
 		TArray<int32> ClusterIndicesToSplitHeap; // tracks candidate cluster indices to split (ordered via heap)
 		TArray<bool> HasSplitNbr;
 		TArray<TArray<int32, TInlineAllocator<3>>> ShouldSplitClusterEdge;
@@ -1512,8 +2093,161 @@ namespace UE::Geometry::MedialAxis
 			Result.VIDtoClusterIndex[VID] = BestSphere;
 		};
 
-		// Helper to update cluster assignments, either via exhuastive or local search
-		auto UpdateClusterAssignments = 
+		// Fixed-set test: within the sphere's own radius of the fixed set, plus an absolute tolerance so a huge sphere far away doesn't count
+		const double OnFixedSetAbsTolSq = FMath::Square(OnFixedSetDistMaxBoundsFraction * MeshBVH.GetBoundingBox().MaxDim());
+		// A symmetry match is never accepted past this absolute distance, regardless of sphere radius (see PartnerMatchMaxBoundsFraction)
+		const double SymmetryMaxMatchDist = PartnerMatchMaxBoundsFraction * MeshBVH.GetBoundingBox().DiagonalLength();
+		auto IsOnFixedSet = [this, OnFixedSetAbsTolSq](const FVector3d& Center, double Radius) -> bool
+		{
+			const double DistSq = FVector3d::DistSquared(Center, Symmetry->ProjectToFixedSet(Center));
+			return DistSq <= FMath::Square(Radius) && DistSq <= OnFixedSetAbsTolSq;
+		};
+
+		// Rebuild the partner map from mapped sphere centers (as seeded symmetry on construction may have been lost during position optimization / medial projection / etc)
+		// Called once, on the final clusters.
+		auto DeriveClusterPartners = [&Result, this, &IsOnFixedSet, SymmetryMaxMatchDist](TArray<int32>& InOutPartners)
+		{
+			const int32 N = Result.Spheres.Num();
+			check(InOutPartners.Num() == N);
+			const TArray<int32> PrevPartners = InOutPartners;
+
+			// Use a hash grid for initial closest-symmetry-pair mapping, w/ cells heuristically set by avg sphere radius
+			double AvgRadius = 0.0;
+			for (const FSphere& S : Result.Spheres)
+			{
+				AvgRadius += S.W;
+			}
+			AvgRadius /= FMath::Max(1, N);
+			const double CellSize = FMath::Max(2.0 * AvgRadius, UE_DOUBLE_KINDA_SMALL_NUMBER);
+			TPointHashGrid3d<int32> CenterGrid(CellSize, INDEX_NONE);
+			for (int32 C = 0; C < N; ++C)
+			{
+				CenterGrid.InsertPointUnsafe(C, FVector3d(Result.Spheres[C].Center));
+			}
+			auto DistSqToMapped = [&Result](const FVector3d& Mapped)
+			{
+				return [&Result, &Mapped](const int32& M) { return FVector3d::DistSquared(Mapped, FVector3d(Result.Spheres[M].Center)); };
+			};
+
+			// Strict candidate: nearest cluster to the mapped center that passes the strict gate
+			TArray<int32> Best;
+			Best.Init(INDEX_NONE, N);
+			for (int32 C = 0; C < N; ++C)
+			{
+				const FVector3d Mapped = Symmetry->MapPoint(FVector3d(Result.Spheres[C].Center));
+				const double RC = Result.Spheres[C].W;
+				Best[C] = CenterGrid.FindNearestInRadius(Mapped, FMath::Min(2.0 * PartnerMatchDistRadiusFactor * RC, SymmetryMaxMatchDist),
+					DistSqToMapped(Mapped),
+					[&Result, RC, &Mapped](const int32& M)
+					{
+						const double RM = Result.Spheres[M].W;
+						if (!RadiiCompatible(RC, RM))
+						{
+							return true;
+						}
+						// candidates outside their own gate are ignored, not just rejected at the end
+						return FVector3d::DistSquared(Mapped, FVector3d(Result.Spheres[M].Center)) > FMath::Square(PartnerMatchDistRadiusFactor * FMath::Max(RC, RM));
+					}).Key;
+			}
+
+			InOutPartners.Reset();
+			InOutPartners.Init(INDEX_NONE, N);
+			for (int32 C = 0; C < N; ++C)
+			{
+				const int32 M = Best[C];
+				if (M == C)
+				{
+					// Nearest to its own mapped center, but only the absolute-tolerance test puts it on the fixed set
+					if (IsOnFixedSet(FVector3d(Result.Spheres[C].Center), Result.Spheres[C].W))
+					{
+						InOutPartners[C] = C;
+					}
+				}
+				else if (Best.IsValidIndex(M) && Best[M] == C)
+				{
+					InOutPartners[C] = M;
+				}
+			}
+
+			// Restore a dropped prior pair that still fits the residual gate (trusting initial match; mutual-best and RadiiCompatible not required)
+			auto IsWithinPartnerResidual = [&Result, this, SymmetryMaxMatchDist](int32 C, int32 M) -> bool
+			{
+				const FVector3d Mapped = Symmetry->MapPoint(FVector3d(Result.Spheres[C].Center));
+				const double Tol = FMath::Min(PartnerResidualMaxFeatures * FMath::Max(Result.Spheres[C].W, Result.Spheres[M].W), SymmetryMaxMatchDist);
+				return FVector3d::DistSquared(Mapped, FVector3d(Result.Spheres[M].Center)) <= Tol * Tol;
+			};
+			for (int32 C = 0; C < N; ++C)
+			{
+				const int32 M = PrevPartners[C];
+				if (InOutPartners[C] != INDEX_NONE || M == INDEX_NONE)
+				{
+					continue;
+				}
+				if (M == C)
+				{
+					if (IsOnFixedSet(FVector3d(Result.Spheres[C].Center), Result.Spheres[C].W))
+					{
+						InOutPartners[C] = C;
+					}
+				}
+				else if (M < N && InOutPartners[M] == INDEX_NONE && PrevPartners[M] == C && IsWithinPartnerResidual(C, M))
+				{
+					InOutPartners[C] = M;
+					InOutPartners[M] = C;
+				}
+			}
+
+			// Pair remaining unmatched clusters, before the fixed-set test so a real pair near the fixed set isn't tagged as on it
+			auto NearestUnmatched = [&Result, &InOutPartners, &CenterGrid, &DistSqToMapped, this, SymmetryMaxMatchDist](int32 C) -> int32
+			{
+				const FVector3d Mapped = Symmetry->MapPoint(FVector3d(Result.Spheres[C].Center));
+				const double RC = Result.Spheres[C].W;
+				return CenterGrid.FindNearestInRadius(Mapped, FMath::Min(2.0 * PartnerResidualMaxFeatures * RC, SymmetryMaxMatchDist),
+					DistSqToMapped(Mapped),
+					[&Result, &InOutPartners, C, RC, &Mapped](const int32& M)
+					{
+						if (M == C || InOutPartners[M] != INDEX_NONE)
+						{
+							return true;
+						}
+						const double RM = Result.Spheres[M].W;
+						if (!RadiiCompatible(RC, RM))
+						{
+							return true;
+						}
+						// candidates outside their own residual gate are ignored, not just rejected at the end
+						return FVector3d::DistSquared(Mapped, FVector3d(Result.Spheres[M].Center)) > FMath::Square(PartnerResidualMaxFeatures * FMath::Max(RC, RM));
+					}).Key;
+			};
+			for (int32 C = 0; C < N; ++C)
+			{
+				if (InOutPartners[C] != INDEX_NONE)
+				{
+					continue;
+				}
+				const int32 D = NearestUnmatched(C);
+				if (D != INDEX_NONE && InOutPartners[D] == INDEX_NONE && NearestUnmatched(D) == C)
+				{
+					InOutPartners[C] = D;
+					InOutPartners[D] = C;
+				}
+			}
+			// A still-unmatched cluster on the fixed set maps to itself
+			for (int32 C = 0; C < N; ++C)
+			{
+				if (InOutPartners[C] != INDEX_NONE)
+				{
+					continue;
+				}
+				if (IsOnFixedSet(FVector3d(Result.Spheres[C].Center), Result.Spheres[C].W))
+				{
+					InOutPartners[C] = C;
+				}
+			}
+		};
+
+		// Update cluster assignments (exhaustive or local search)
+		auto UpdateClusterAssignments =
 			[&FullPassesToUpdateCluster, &Result, &Mesh, &AssignVertexCluster_LocalSearch, &AssignVertexCluster, &VIDtoWeldVIDFn, &BuildClusterNbrNbrs, this]
 			(bool bStaleClusterNeighbors)
 		{
@@ -1569,9 +2303,22 @@ namespace UE::Geometry::MedialAxis
 		
 		int32 ItersWithoutIncrease = 0;
 		bool bHasSurfaceIntersections = false;
+		// Clusters un-matched by drift in the previous iteration, to consider for re-match this iteration
+		TArray<int32> DriftReseedPrimaries;
+		// Clusters pending symmetry seeding/matching (newly created, or newly unmatched)
+		TArray<int32> PendingPartnerPrimaries;
 		while (Result.Spheres.Num() < MaxSpheres)
 		{
 			int32 LastNumSpheres = Result.Spheres.Num();
+
+			// Carry last iteration's drift-unmatched clusters into the pending queue to re-seed
+			if (Symmetry)
+			{
+				Swap(DriftReseedPrimaries, PendingPartnerPrimaries);
+				DriftReseedPrimaries.Reset();
+			}
+			// track current size to distinguish existing 'drifted' clusters from new clusters that will be added below
+			const int32 NumDriftReseeds = PendingPartnerPrimaries.Num();
 
 			MaxErrInCluster.Reset(); MaxErrInCluster.SetNumZeroed(Result.Spheres.Num());
 			HasSplitNbr.Reset(); HasSplitNbr.SetNumZeroed(Result.Spheres.Num());
@@ -1593,24 +2340,12 @@ namespace UE::Geometry::MedialAxis
 				}
 				ParallelFor(Result.Spheres.Num(), [&Result, &MeshBVH, &ShouldSplitClusterEdge](int32 ClusterIdx)
 				{
-					FVector3d ClusterCenter = Result.Spheres[ClusterIdx].Center;
+					const FVector3d ClusterCenter = Result.Spheres[ClusterIdx].Center;
 					for (int32 NbrIdx : Result.ClusterNeighbors[ClusterIdx])
 					{
-						if (NbrIdx > ClusterIdx)
+						if (NbrIdx > ClusterIdx && EdgeIntersectsMesh(ClusterCenter, FVector3d(Result.Spheres[NbrIdx].Center), MeshBVH))
 						{
-							FVector3d NbrCenter = Result.Spheres[NbrIdx].Center;
-							FVector3d Dir = NbrCenter - ClusterCenter;
-							double Len = Normalize(Dir);
-							if (Len > 0)
-							{ 
-								FRay3d Ray(ClusterCenter, Dir);
-								IMeshSpatial::FQueryOptions Options;
-								Options.MaxDistance = Len;
-								if (MeshBVH.FindNearestHitTriangle(Ray, Options) != INDEX_NONE)
-								{
-									ShouldSplitClusterEdge[ClusterIdx].Add(NbrIdx);
-								}
-							}
+							ShouldSplitClusterEdge[ClusterIdx].Add(NbrIdx);
 						}
 					}
 				});
@@ -1706,8 +2441,93 @@ namespace UE::Geometry::MedialAxis
 					Result.ClusterNeighbors[ClusterToSplit].Add(NewClusterIdx);
 					Result.ClusterNeighbors.Emplace_GetRef().Add(ClusterToSplit);
 					check(Result.ClusterNeighbors.Num() == Result.Spheres.Num());
+
+					// Keep the map sized with the clusters; queue this one for partner seeding
+					ClusterToSymCluster.Add(INDEX_NONE);
+					if (Symmetry)
+					{
+						PendingPartnerPrimaries.Add(NewClusterIdx);
+					}
 				}
 			}
+
+			// Seed a partner for each just-added cluster by mapping its center: pair with a cluster already there, else add a new sphere
+			for (int32 PendingIdx = 0; PendingIdx < PendingPartnerPrimaries.Num(); ++PendingIdx)
+			{
+				const int32 PrimaryIdx = PendingPartnerPrimaries[PendingIdx];
+				const bool bIsDriftReseed = PendingIdx < NumDriftReseeds;
+				// already paired as another's partner
+				if (ClusterToSymCluster[PrimaryIdx] != INDEX_NONE)
+				{
+					continue;
+				}
+				const FVector3d MappedCenter = Symmetry->MapPoint(FVector3d(Result.Spheres[PrimaryIdx].Center));
+				const double RP = Result.Spheres[PrimaryIdx].W;
+
+				// On the fixed set: snap onto it now; the per-iteration reprojection then holds it there
+				if (IsOnFixedSet(FVector3d(Result.Spheres[PrimaryIdx].Center), RP))
+				{
+					Result.Spheres[PrimaryIdx].Center = Symmetry->ProjectToFixedSet(FVector3d(Result.Spheres[PrimaryIdx].Center));
+					ClusterToSymCluster[PrimaryIdx] = PrimaryIdx;
+					continue;
+				}
+
+				// Nearest existing cluster to the mapped center (radius-gated)
+				int32 NearM = INDEX_NONE;
+				double BestDistSq = TNumericLimits<double>::Max();
+				for (int32 M = 0; M < Result.Spheres.Num(); ++M)
+				{
+					if (M == PrimaryIdx)
+					{
+						continue;
+					}
+					const double RM = Result.Spheres[M].W;
+					if (!RadiiCompatible(RP, RM))
+					{
+						continue;
+					}
+					const double DistSq = FVector3d::DistSquared(MappedCenter, FVector3d(Result.Spheres[M].Center));
+					if (DistSq < BestDistSq)
+					{
+						BestDistSq = DistSq;
+						NearM = M;
+					}
+				}
+
+				if (NearM != INDEX_NONE && BestDistSq <= FMath::Square(FMath::Min(PartnerMatchDistRadiusFactor * FMath::Max(RP, Result.Spheres[NearM].W), SymmetryMaxMatchDist)))
+				{
+					if (ClusterToSymCluster[NearM] == INDEX_NONE)
+					{
+						ClusterToSymCluster[PrimaryIdx] = NearM;
+						ClusterToSymCluster[NearM] = PrimaryIdx;
+					}
+					continue;
+				}
+
+				// A drift re-seed may only re-pair with an existing cluster; spawning replacement spheres tends to make results worse on approximately-symmetric shapes
+				if (bIsDriftReseed)
+				{
+					continue;
+				}
+
+				// No partner cluster yet: try to add one at the mapped point
+				FSphere Candidate = Result.Spheres[PrimaryIdx];
+				Candidate.Center = MappedCenter;
+				const bool bProjected = ShrinkMedial.Project(MeshBVH, Candidate, RP, MeshFWTree);
+				if (bProjected && Candidate.W > FailedMedialSphereThreshold
+					&& FVector3d::DistSquared(FVector3d(Candidate.Center), MappedCenter) <= FMath::Square(SymmetricSeedSlideFactor * Candidate.W))
+				{
+					const int32 ConnectCluster = (NearM != INDEX_NONE) ? NearM : PrimaryIdx;
+					const int32 PartnerClusterIdx = Result.Spheres.Add(Candidate);
+					FullPassesToUpdateCluster.Emplace(OptimizeSpheresForIterationsPostClusterChange);
+					ClusterToSymCluster.Add(PrimaryIdx);
+					ClusterToSymCluster[PrimaryIdx] = PartnerClusterIdx;
+					Result.ClusterNeighbors[ConnectCluster].Add(PartnerClusterIdx);
+					Result.ClusterNeighbors.Emplace_GetRef().Add(ConnectCluster);
+				}
+			}
+			check(Result.ClusterNeighbors.Num() == Result.Spheres.Num() && FullPassesToUpdateCluster.Num() == Result.Spheres.Num()
+				&& ClusterToSymCluster.Num() == Result.Spheres.Num());
 
 			// If no spheres were added, stop iterating
 			if (LastNumSpheres == Result.Spheres.Num())
@@ -1720,7 +2540,7 @@ namespace UE::Geometry::MedialAxis
 			// Delete clusters that are below a minimum size, and re-assign their vertices
 			{
 				UpdateClusterSize(Mesh, Result, ClusterSize);
-				RemoveSmallClusters(Result, ClusterSize, RemapClusters, FullPassesToUpdateCluster, AssignVertexCluster);
+				RemoveSmallClusters(Result, ClusterSize, RemapClusters, FullPassesToUpdateCluster, ClusterToSymCluster, AssignVertexCluster);
 
 				// Track the number of iterations where we delete as many spheres as we add --
 				// if this happens repeatedly over multiple sequential iterations, the algorithm is likely stuck
@@ -1762,7 +2582,7 @@ namespace UE::Geometry::MedialAxis
 			// Optimize the sphere for each cluster
 			ParallelFor(ClustersToUpdate.Num(),
 				[this, &MeshBVH, &MeshFWTree, &Mesh, &Result, &VIDtoTIDs, &TriAreas, &TriNormals, InitialRadius, &MaxCenterBounds, MaxRadius, &FullPassesToUpdateCluster, &ClustersToUpdate, &VtxSQEMs,
-				&ClusterVertStarts, &ClusterSize, &VertsByCluster, NormalErrorWt](int32 ClustersToUpdateIdx)
+				&ClusterVertStarts, &ClusterSize, &VertsByCluster, NormalErrorWt, &ClusterToSymCluster](int32 ClustersToUpdateIdx)
 			{
 				int32 ClusterIdx = ClustersToUpdate[ClustersToUpdateIdx];
 				if (!ensure(FullPassesToUpdateCluster[ClusterIdx] > 0))
@@ -1838,12 +2658,41 @@ namespace UE::Geometry::MedialAxis
 				// Project the optimized sphere to a medial sphere, via shrinking
 				ShrinkMedial.Project(MeshBVH, Result.Spheres[ClusterIdx], InitialRadius, MeshFWTree);
 
+				// Re-project symmetric fixed-set clusters, as optimization can move them off / isn't symmetry-aware
+				if (Symmetry && ClusterToSymCluster.IsValidIndex(ClusterIdx) && ClusterToSymCluster[ClusterIdx] == ClusterIdx)
+				{
+					Result.Spheres[ClusterIdx].Center = Symmetry->ProjectToFixedSet(FVector3d(Result.Spheres[ClusterIdx].Center));
+				}
+
 				// Decrement the UpdatedCluster counter, so we can stop updating clusters that haven't changed recently
 				if (--FullPassesToUpdateCluster[ClusterIdx] < 0)
 				{
 					FullPassesToUpdateCluster[ClusterIdx] = 0;
 				}
 			}, EParallelForFlags::Unbalanced);
+
+			if (Symmetry)
+			{
+				// Un-pair / re-seed any symmetry matches that drifted out of symmetry during optimization
+				for (int32 C : ClustersToUpdate)
+				{
+					const int32 M = ClusterToSymCluster.IsValidIndex(C) ? ClusterToSymCluster[C] : INDEX_NONE;
+					if (M == INDEX_NONE || M == C) // skips unpaired (or just-unmatched) and self-paired fixed-set clusters
+					{
+						continue;
+					}
+					const FVector3d Mapped = Symmetry->MapPoint(FVector3d(Result.Spheres[C].Center));
+					const double Feature = FMath::Max(Result.Spheres[C].W, Result.Spheres[M].W);
+					const double Residual = FVector3d::Distance(Mapped, FVector3d(Result.Spheres[M].Center)) / FMath::Max(Feature, UE_DOUBLE_SMALL_NUMBER);
+					if (Residual > PartnerDriftUnmatchFactor)
+					{
+						ClusterToSymCluster[C] = INDEX_NONE;
+						ClusterToSymCluster[M] = INDEX_NONE;
+						DriftReseedPrimaries.Add(C);
+						DriftReseedPrimaries.Add(M);
+					}
+				}
+			}
 
 			UpdateClusterAssignments(true /*bStaleClusterNeighbors, they can be stale here b/c e.g. clusters could be deleted above*/);
 
@@ -1860,9 +2709,87 @@ namespace UE::Geometry::MedialAxis
 		// Do a final pass of cluster assignment, filtering, and connectivity
 		UpdateClusterAssignments(true /*bStaleClusterNeighbors*/);
 		UpdateClusterSize(Mesh, Result, ClusterSize);
-		RemoveSmallClusters(Result, ClusterSize, RemapClusters, FullPassesToUpdateCluster, AssignVertexCluster);
+		RemoveSmallClusters(Result, ClusterSize, RemapClusters, FullPassesToUpdateCluster, ClusterToSymCluster, AssignVertexCluster);
 		Result.ComputeClusterNeighbors(Mesh, VIDtoWeldVIDFn);
+
+		// Impose symmetry on the final clusters: rebuild the partner map, snap geometry, and optionally close connectivity symmetrically.
+		if (Symmetry)
+		{
+			DeriveClusterPartners(ClusterToSymCluster);
+			const int32 N = Result.Spheres.Num();
+
+			// Snap: project a fixed-set cluster onto the fixed set; place the higher of a pair at the mapped image of the lower
+			// (re-projected to a medial sphere if that exact image lands outside the mesh), else demote the pair to unpaired
+			auto IsInsideMesh = [MeshFWTree](const FVector3d& P) -> bool
+			{
+				return MeshFWTree == nullptr || MeshFWTree->IsInside(P);
+			};
+			for (int32 C = 0; C < N; ++C)
+			{
+				const int32 M = ClusterToSymCluster[C];
+				if (M == C)
+				{
+					Result.Spheres[C].Center = Symmetry->ProjectToFixedSet(FVector3d(Result.Spheres[C].Center));
+				}
+				else if (M != INDEX_NONE && C < M)
+				{
+					// Take the mapped placement only if the pair is really symmetric and it lands inside the mesh; else demote to unpaired
+					const FVector3d MappedCenter = Symmetry->MapPoint(FVector3d(Result.Spheres[C].Center));
+					const double FeatureSize = FMath::Max((double)Result.Spheres[C].W, (double)Result.Spheres[M].W);
+					const double PartnerResidual = FVector3d::Distance(MappedCenter, FVector3d(Result.Spheres[M].Center))
+						/ FMath::Max(FeatureSize, UE_DOUBLE_SMALL_NUMBER);
+
+					FSphere Mapped = Result.Spheres[C];
+					Mapped.Center = MappedCenter;
+					if (PartnerResidual > PartnerResidualMaxFeatures)
+					{
+						ClusterToSymCluster[C] = INDEX_NONE;
+						ClusterToSymCluster[M] = INDEX_NONE;
+					}
+					else if (IsInsideMesh(FVector3d(Mapped.Center)))
+					{
+						Result.Spheres[M] = Mapped;
+					}
+					else if (ShrinkMedial.Project(MeshBVH, Mapped, Result.Spheres[C].W, MeshFWTree)
+						&& Mapped.W > FailedMedialSphereThreshold && IsInsideMesh(FVector3d(Mapped.Center))
+						// recheck mirror distance as medial projection can move ~arbtirarily far
+						&& FVector3d::Distance(FVector3d(Mapped.Center), MappedCenter) <= PartnerResidualMaxFeatures * FeatureSize)
+					{
+						Result.Spheres[M] = Mapped;
+					}
+					else
+					{
+						ClusterToSymCluster[C] = INDEX_NONE;
+						ClusterToSymCluster[M] = INDEX_NONE;
+					}
+				}
+			}
+
+			if (bSymmetricEdgeClosure)
+			{
+				// Reject a symmetrized edge that crosses the surface -- the across-the-model edge a wrong pairing fabricates
+				auto AcceptSymmetrizedEdge = [&Result, &MeshBVH](int32 SA, int32 SB) -> bool
+				{
+					return !EdgeIntersectsMesh(FVector3d(Result.Spheres[SA].Center), FVector3d(Result.Spheres[SB].Center), MeshBVH);
+				};
+				SymmetrizeNeighborsWithMatches(Result.ClusterNeighbors, ClusterToSymCluster, AcceptSymmetrizedEdge);
+			}
+
+			// Store the map on the skeleton for later stages (simplify, ToHierarchy).
+			Result.ClusterToSymCluster = ClusterToSymCluster;
+		}
+
 		Result.ComputeClusterTriangles(Mesh, VIDtoWeldVIDFn);
+
+		if (Symmetry)
+		{
+			// Symmetrize the medial sheets to match the closed edges -- ComputeClusterTriangles builds them from the asymmetric triangulation
+			if (bSymmetricEdgeClosure)
+			{
+				SymmetrizeTrianglesWithMatches(Result.ClusterTriangles, Result.ClusterNeighbors, ClusterToSymCluster);
+			}
+			ComputeClusterRegions(Mesh, Result, *Symmetry);
+		}
 
 		// For unassigned vertices, try to transfer the cluster assignment from the weld vertex
 		for (int32 VID = 0; VID < Result.VIDtoClusterIndex.Num(); ++VID)
@@ -1879,7 +2806,10 @@ namespace UE::Geometry::MedialAxis
 
 		if (Simplifier.IsSet())
 		{
-			SkeletonSimplify(*Simplifier, Result, MeshBVH, VtxSQEMs, VtxAreas);
+			// Run on a copy, so the caller's settings are not modified
+			FSkeletonSimplifier RunSimplifier = *Simplifier;
+			RunSimplifier.Symmetry = Symmetry;
+			SkeletonSimplify(RunSimplifier, Result, MeshBVH, VtxSQEMs, VtxAreas);
 		}
 
 		return Result;
@@ -1920,6 +2850,7 @@ namespace UE::Geometry::MedialAxis
 		{
 			return;
 		}
+		Symmetry = GetSupportedSymmetry(Symmetry);
 		TArray<FVector3f> TriNormals;
 		TArray<float> TriAreas;
 		TArray<FSQEM> VtxSQEMs;
@@ -1972,6 +2903,7 @@ namespace UE::Geometry::MedialAxis
 			return;
 		}
 		check(GetTargetEdgeLength);
+		Symmetry = GetSupportedSymmetry(Symmetry);
 		TArray<FVector3f> TriNormals;
 		TArray<float> TriAreas;
 		TArray<FSQEM> VtxSQEMs;
@@ -1985,9 +2917,38 @@ namespace UE::Geometry::MedialAxis
 			if (bReprojectMedialSpheres)
 			{
 				FShrinkMedialBall ShrinkMedial;
+				TArray<int32>& Map = Skeleton.ClusterToSymCluster;
+				const bool bSymmetric = (Symmetry != nullptr) && HasSymmetryData(Skeleton);
 				for (int32 Idx = StartNewClusters; Idx < Skeleton.Spheres.Num(); ++Idx)
 				{
-					ShrinkMedial.Project(MeshBVH, Skeleton.Spheres[Idx], -1.0, MeshFWTree, &VIDtoWeldVIDFn);
+					const int32 M = bSymmetric ? Map[Idx] : INDEX_NONE;
+					if (M == Idx)
+					{
+						// On the fixed set: project, then hold it there
+						ShrinkMedial.Project(MeshBVH, Skeleton.Spheres[Idx], -1.0, MeshFWTree, &VIDtoWeldVIDFn);
+						Skeleton.Spheres[Idx].Center = Symmetry->ProjectToFixedSet(FVector3d(Skeleton.Spheres[Idx].Center));
+					}
+					else if (M != INDEX_NONE && M >= StartNewClusters && M < Idx)
+					{
+						// Higher of a new pair: map its already-projected partner, so the pair stays exactly symmetric
+						const FVector3d MappedCenter = Symmetry->MapPoint(FVector3d(Skeleton.Spheres[M].Center));
+						if (MeshFWTree == nullptr || MeshFWTree->IsInside(MappedCenter))
+						{
+							Skeleton.Spheres[Idx] = Skeleton.Spheres[M];
+							Skeleton.Spheres[Idx].Center = MappedCenter;
+						}
+						else
+						{
+							// The mapped placement lands outside the surface: project independently and unpair
+							ShrinkMedial.Project(MeshBVH, Skeleton.Spheres[Idx], -1.0, MeshFWTree, &VIDtoWeldVIDFn);
+							Map[Idx] = INDEX_NONE;
+							Map[M] = INDEX_NONE;
+						}
+					}
+					else
+					{
+						ShrinkMedial.Project(MeshBVH, Skeleton.Spheres[Idx], -1.0, MeshFWTree, &VIDtoWeldVIDFn);
+					}
 				}
 			}
 			ReclusterVerticesAfterSplit(Skeleton, Mesh, VtxSQEMs, VtxAreas, ReassignClusterPosErrorWt, StartNewClusters, ClusterCanRemapVertices);
@@ -2039,11 +3000,31 @@ namespace UE::Geometry::MedialAxis
 	void FSkeletonViaSampling::RemoveSmallClusters(FMedialSkeleton& Result, TArray<int32>& InOutClusterSize, 
 		TArray<int32>& OutRemapClusters, 
 		TArray<std::atomic<int8>>& OutUpdatedClusters,
+		TArray<int32>& InOutClusterToSymCluster,
 		TFunctionRef<void(int32)> AssignVertexCluster)
 	{
 		const int32 MinimumClusterSize = FMath::Max(MinClusterSizeToKeep, 0);
 		checkSlow(InOutClusterSize.Num() == Result.Spheres.Num());
+		checkSlow(InOutClusterToSymCluster.Num() == Result.Spheres.Num());
+		// Note: assumes InOutClusterToSymCluster pairs are mutual, and does not compact ClusterToSymRegion (regions are computed after the last call)
 		OutRemapClusters.Init(INDEX_NONE, Result.Spheres.Num());
+
+		// Keep a cluster if it or its partner is large enough, so the two are removed together --
+		// except a zero-vertex cluster, which is dropped and its surviving partner left unpaired.
+		auto IsLargeEnough = [&InOutClusterSize, MinimumClusterSize](int32 ClusterIdx)
+		{
+			return InOutClusterSize[ClusterIdx] >= MinimumClusterSize;
+		};
+		auto ShouldKeep = [&InOutClusterToSymCluster, &InOutClusterSize, &IsLargeEnough](int32 ClusterIdx) -> bool
+		{
+			if (IsLargeEnough(ClusterIdx))
+			{
+				return true;
+			}
+			const int32 Partner = InOutClusterToSymCluster[ClusterIdx];
+			return Partner != INDEX_NONE && Partner != ClusterIdx && InOutClusterSize[ClusterIdx] > 0 && IsLargeEnough(Partner);
+		};
+
 		int32 ValidClusters = 0, LargestClusterIdx = 0, LargestClusterSize = -1;
 		for (int32 ClusterIdx = 0; ClusterIdx < Result.Spheres.Num(); ++ClusterIdx)
 		{
@@ -2052,7 +3033,7 @@ namespace UE::Geometry::MedialAxis
 				LargestClusterSize = InOutClusterSize[ClusterIdx];
 				LargestClusterIdx = ClusterIdx;
 			}
-			if (InOutClusterSize[ClusterIdx] < MinimumClusterSize)
+			if (!ShouldKeep(ClusterIdx))
 			{
 				OutRemapClusters[ClusterIdx] = INDEX_NONE;
 			}
@@ -2074,11 +3055,15 @@ namespace UE::Geometry::MedialAxis
 				Result.Spheres[NewIdx] = Result.Spheres[ClusterIdx];
 				InOutClusterSize[NewIdx] = InOutClusterSize[ClusterIdx];
 				OutUpdatedClusters[NewIdx] = OutUpdatedClusters[ClusterIdx].load();
+				// A partner that didn't survive leaves this cluster unpaired
+				const int32 OldPartner = InOutClusterToSymCluster[ClusterIdx];
+				InOutClusterToSymCluster[NewIdx] = (OldPartner != INDEX_NONE) ? OutRemapClusters[OldPartner] : INDEX_NONE;
 			}
 		}
 		Result.Spheres.SetNum(ValidClusters, EAllowShrinking::No);
 		InOutClusterSize.SetNum(ValidClusters, EAllowShrinking::No);
 		OutUpdatedClusters.SetNum(ValidClusters, EAllowShrinking::No);
+		InOutClusterToSymCluster.SetNum(ValidClusters, EAllowShrinking::No);
 		for (int32 VID = 0; VID < Result.VIDtoClusterIndex.Num(); ++VID)
 		{
 			int32& ClusterIdx = Result.VIDtoClusterIndex[VID];
@@ -2123,6 +3108,35 @@ namespace UE::Geometry::MedialAxis
 			return;
 		}
 
+		// With a symmetry map, build a symmetric hierarchy: add each spanning-tree edge with its partner and prefer a fixed-set root
+		const TArray<int32>& Partners = InMedialSkeleton.ClusterToSymCluster;
+		const bool bSymmetric = HasSymmetryData(InMedialSkeleton);
+
+		const TArray<int8>& Regions = InMedialSkeleton.ClusterToSymRegion;
+		const bool bHaveRegions = bSymmetric && (Regions.Num() == NumClusters);
+
+		// Edge order for the spanning tree: fixed-set spine first (0), same-region edges (1), cross-region edges last (2),
+		// so both regions attach to the spine and only cross if a region would otherwise be left disconnected
+		auto EdgeSymmetryCategory = [&Partners, &Regions, bSymmetric, bHaveRegions](const FIndex2i& E) -> int32
+		{
+			if (!bSymmetric)
+			{
+				return 0;
+			}
+			const int32 SA = Partners[E.A], SB = Partners[E.B];
+			if (SA == E.A && SB == E.B)
+			{
+				return 0; // fixed-set spine
+			}
+			const bool bLinkedToPartner = (SA == E.B && SB == E.A && E.A != E.B); // linked straight to its partner
+			const bool bCrossRegion = bHaveRegions && Regions[E.A] != 0 && Regions[E.B] != 0 && Regions[E.A] != Regions[E.B]; // opposite regions
+			if (bLinkedToPartner || bCrossRegion)
+			{
+				return 2;
+			}
+			return 1; // ordinary same-region
+		};
+
 		TArray<FIndex2i> Edges;
 		for (int32 Source = 0; Source < NumClusters; ++Source)
 		{
@@ -2144,7 +3158,7 @@ namespace UE::Geometry::MedialAxis
 		if (AvoidIntersectingMeshBVH)
 		{
 			// Note Algo::RemoveIf is actually 'move to back of array if'
-			IsIntersectingStart = Algo::RemoveIf(Edges, [&](const FIndex2i& Edge)
+			IsIntersectingStart = Algo::RemoveIf(Edges, [&InMedialSkeleton, AvoidIntersectingMeshBVH](const FIndex2i& Edge)
 			{
 				return EdgeIntersectsMesh(
 					InMedialSkeleton.Spheres[Edge.A].Center,
@@ -2158,34 +3172,37 @@ namespace UE::Geometry::MedialAxis
 		for (int32 Range = 0; Range < 2; Range++)
 		{
 			int32 Start = Range * IsIntersectingStart;
-			int32 Count = (Range ? Edges.Num() : IsIntersectingStart) - Start;;
+			int32 Count = (Range ? Edges.Num() : IsIntersectingStart) - Start;
 			TArrayView<FIndex2i> EdgesView(Edges.GetData() + Start, Count);
 			if (EdgesView.IsEmpty())
 			{
 				continue;
 			}
-			if (Options.EdgeWeightMethod == FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::ArrayOrder)
+			EdgesView.Sort([&InMedialSkeleton, &Options, bSymmetric, &EdgeSymmetryCategory](const FIndex2i& A, const FIndex2i& B)
 			{
-				EdgesView.Sort([](const FIndex2i& A, const FIndex2i& B) { return A.A + A.B < B.A + B.B; });
-			}
-			else if (Options.EdgeWeightMethod == FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::AvgRadius)
-			{
-				EdgesView.Sort([&InMedialSkeleton](const FIndex2i& A, const FIndex2i& B)
+				// Primary key: edge category
+				if (bSymmetric)
+				{
+					const int32 CatA = EdgeSymmetryCategory(A), CatB = EdgeSymmetryCategory(B);
+					if (CatA != CatB)
 					{
-						return	InMedialSkeleton.Spheres[A.A].W + InMedialSkeleton.Spheres[A.B].W > // note: greater than, so we prefer connections between larger spheres
-								InMedialSkeleton.Spheres[B.A].W + InMedialSkeleton.Spheres[B.B].W;
+						return CatA < CatB;
 					}
-				);
-			}
-			else // EdgeLength
-			{
-				EdgesView.Sort([&InMedialSkeleton](const FIndex2i& A, const FIndex2i& B)
-					{
-						return	FVector::DistSquared(InMedialSkeleton.Spheres[A.A].Center, InMedialSkeleton.Spheres[A.B].Center) <
-								FVector::DistSquared(InMedialSkeleton.Spheres[B.A].Center, InMedialSkeleton.Spheres[B.B].Center);
-					}
-				);
-			}
+				}
+				// Secondary: the configured edge weight
+				switch (Options.EdgeWeightMethod)
+				{
+				case FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::AvgRadius:
+					return	InMedialSkeleton.Spheres[A.A].W + InMedialSkeleton.Spheres[A.B].W > // greater-than: prefer connections between larger spheres
+							InMedialSkeleton.Spheres[B.A].W + InMedialSkeleton.Spheres[B.B].W;
+				case FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::EdgeLength:
+					return	FVector::DistSquared(InMedialSkeleton.Spheres[A.A].Center, InMedialSkeleton.Spheres[A.B].Center) <
+							FVector::DistSquared(InMedialSkeleton.Spheres[B.A].Center, InMedialSkeleton.Spheres[B.B].Center);
+				case FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::ArrayOrder:
+				default:
+					return A.A + A.B < B.A + B.B;
+				}
+			});
 		}
 
 		// Use a disjoint set to track the connectivity as we add one edge at a time
@@ -2195,55 +3212,93 @@ namespace UE::Geometry::MedialAxis
 		// KeptNbrs will hold the subset of the medial skeleton ClusterNeighbors that form a spanning tree
 		TArray<TArray<int32, TInlineAllocator<8>>> KeptNbrs;
 		KeptNbrs.SetNum(NumClusters);
-		for (const FIndex2i& Edge : Edges)
+		auto TryAddTreeEdge = [&MedialForest, &KeptNbrs](int32 A, int32 B)
 		{
 			// add the edge only if the clusters aren't already indirectly connected by a previously-added edge
-			if (MedialForest.Find(Edge.A) != MedialForest.Find(Edge.B))
+			if (MedialForest.Find(A) != MedialForest.Find(B))
 			{
-				MedialForest.Union(Edge.A, Edge.B);
-				KeptNbrs[Edge.A].Add(Edge.B);
-				KeptNbrs[Edge.B].Add(Edge.A);
+				MedialForest.Union(A, B);
+				KeptNbrs[A].Add(B);
+				KeptNbrs[B].Add(A);
+			}
+		};
+		// Add edges in sorted order, each together with its partner edge, so the two sides make the same spanning choices.
+		// Optionally, if bAddSymmetricTreeEdges, add symmetric edges even if not in the source graph (unless intersecting w/ AvoidIntersectingMeshBVH)
+		for (const FIndex2i& Edge : Edges)
+		{
+			TryAddTreeEdge(Edge.A, Edge.B);
+			if (bSymmetric)
+			{
+				const FIndex2i PartnerEdge = GetPartnerEdge(Partners, Edge);
+				if (PartnerEdge.A != INDEX_NONE
+					&& (Options.bAddSymmetricTreeEdges || InMedialSkeleton.ClusterNeighbors[PartnerEdge.A].Contains(PartnerEdge.B))
+					&& !(AvoidIntersectingMeshBVH && EdgeIntersectsMesh(InMedialSkeleton.Spheres[PartnerEdge.A].Center, InMedialSkeleton.Spheres[PartnerEdge.B].Center, *AvoidIntersectingMeshBVH)))
+				{
+					TryAddTreeEdge(PartnerEdge.A, PartnerEdge.B);
+				}
 			}
 		}
 
-		int32 RootIdx;
-		if (InMedialSkeleton.Spheres.IsValidIndex(InRootIndex))
+		// Select a root by the configured method among clusters passing Filter; INDEX_NONE if none pass
+		auto SelectRootByMethod = [&InMedialSkeleton, &Options, NumClusters](TFunctionRef<bool(int32)> Filter) -> int32
 		{
-			RootIdx = InRootIndex;
-		}
-		else
-		{
-			// Automatically select a root cluster based on the configured method
 			const TArray<FSphere>& Spheres = InMedialSkeleton.Spheres;
-			const FSphere* Selected = nullptr;
-			switch (Options.SelectRootMethod)
+			FVector3d BoundsCenter = FVector3d::ZeroVector;
+			if (Options.SelectRootMethod == ESelectRootMethod::ClosestToBoundsCenter)
 			{
-			case ESelectRootMethod::ClosestToPoint:
-				Selected = Algo::MinElementBy(Spheres, [&](const FSphere& S) { return FVector3d::DistSquared(S.Center, Options.RootSelectionPoint); });
-				break;
-			case ESelectRootMethod::FarthestInDirection:
-				Selected = Algo::MaxElementBy(Spheres, [&](const FSphere& S) { return S.Center.Dot(Options.RootSelectionDirection); });
-				break;
-			case ESelectRootMethod::ClosestToBoundsCenter:
-			{
+				// Measured from the whole skeleton's bounds, regardless of Filter
 				FAxisAlignedBox3d SkeletonBounds = FAxisAlignedBox3d::Empty();
 				for (const FSphere& S : Spheres)
 				{
 					SkeletonBounds.Contain(S.Center + FVector(S.W));
 					SkeletonBounds.Contain(S.Center - FVector(S.W));
 				}
-				FVector3d BoundsCenter = SkeletonBounds.Center();
-				Selected = Algo::MinElementBy(Spheres, [&](const FSphere& S) { return FVector3d::DistSquared(S.Center, BoundsCenter); });
-				break;
+				BoundsCenter = SkeletonBounds.Center();
 			}
-			case ESelectRootMethod::LargestSphere:
-				Selected = Algo::MaxElementBy(Spheres, [](const FSphere& S) { return S.W; });
-				break;
-			case ESelectRootMethod::ArrayOrder:
-			default:
-				break;
+			// Higher is better; constant for ArrayOrder, so the first candidate wins
+			auto Score = [&Options, &Spheres, &BoundsCenter](int32 C) -> double
+			{
+				switch (Options.SelectRootMethod)
+				{
+				case ESelectRootMethod::ClosestToPoint:
+					return -FVector3d::DistSquared(Spheres[C].Center, Options.RootSelectionPoint);
+				case ESelectRootMethod::FarthestInDirection:
+					return Spheres[C].Center.Dot(Options.RootSelectionDirection);
+				case ESelectRootMethod::ClosestToBoundsCenter:
+					return -FVector3d::DistSquared(Spheres[C].Center, BoundsCenter);
+				case ESelectRootMethod::LargestSphere:
+					return Spheres[C].W;
+				case ESelectRootMethod::ArrayOrder:
+				default:
+					return 0.;
+				}
+			};
+			int32 Best = INDEX_NONE;
+			double BestScore = 0.;
+			for (int32 C = 0; C < NumClusters; ++C)
+			{
+				if (Filter(C))
+				{
+					const double CandidateScore = Score(C);
+					if (Best == INDEX_NONE || CandidateScore > BestScore)
+					{
+						Best = C;
+						BestScore = CandidateScore;
+					}
+				}
 			}
-			RootIdx = Selected ? UE_PTRDIFF_TO_INT32(Selected - Spheres.GetData()) : 0;
+			return Best;
+		};
+
+		int32 RootIdx = InMedialSkeleton.Spheres.IsValidIndex(InRootIndex) ? InRootIndex : INDEX_NONE;
+		if (RootIdx == INDEX_NONE && bSymmetric)
+		{
+			// If no manually-specified root, prefer a fixed-set cluster as a root for a symmetric tree
+			RootIdx = SelectRootByMethod([&Partners](int32 C) { return Partners[C] == C; });
+		}
+		if (RootIdx == INDEX_NONE)
+		{
+			RootIdx = SelectRootByMethod([](int32) { return true; });
 		}
 
 		if (Options.MergeDisconnectedMethod == EMergeDisconnectedMethod::ConnectClosestBones)
@@ -2300,8 +3355,6 @@ namespace UE::Geometry::MedialAxis
 		}
 
 		
-		FVector3d RootCenter = InMedialSkeleton.Spheres[RootIdx].Center;
-
 		TArray<bool> Visited;
 		Visited.SetNumZeroed(NumClusters);
 

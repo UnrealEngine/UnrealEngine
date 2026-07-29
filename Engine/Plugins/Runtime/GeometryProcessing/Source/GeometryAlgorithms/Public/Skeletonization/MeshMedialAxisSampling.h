@@ -19,6 +19,8 @@ class FProgressCancel;
 namespace UE::Geometry
 {
 
+class IMeshSymmetrySource; // defined in MeshSymmetrySource.h
+
 namespace MedialAxis
 {
 	// Algorithm adapted from "3D medial axis point approximation using nearest neighbors and the normal field" by Ma et al.
@@ -281,6 +283,15 @@ namespace MedialAxis
 		// Triangles of the medial skeleton, where the skeleton is a surface rather than a chain. Note: Not oriented, and generally not manifold -- so cannot be directly appended to an FDynamicMesh3
 		TArray<FIndex3i> ClusterTriangles;
 
+		// If non-empty, maps cluster index -> its symmetry-partner cluster index, or INDEX_NONE if un-matched.
+		// Pairs are mutual (partner of partner is self); a cluster on the symmetry's fixed set maps to itself.
+		TArray<int32> ClusterToSymCluster;
+
+		// Which region a cluster's surface belongs to: the source's region label (see IMeshSymmetrySource::RegionOfPoint),
+		// or 0 when it has no single region (on the symmetry's fixed set, or straddling it).
+		// Note: Fixed-set membership itself is defined by ClusterToSymCluster self-pairs, not by this tag.
+		TArray<int8> ClusterToSymRegion;
+
 		// Check that the skeleton data structures are internally consistent
 		// Note: Relatively expensive, intended for debugging / testing
 		GEOMETRYALGORITHMS_API bool CheckValidity(EValidityCheckFailMode FailMode = EValidityCheckFailMode::Ensure) const;
@@ -387,7 +398,8 @@ namespace MedialAxis
 			AddTopLevelRoot
 		};
 
-		// Method to automatically select the medial cluster to use as animation skeleton root, if a root cluster index is not specified
+		// Method to automatically select the medial cluster to use as animation skeleton root, if a root cluster index is not specified.
+		// On a skeleton with symmetry data, only clusters on the symmetry's fixed set are candidates (when any exist).
 		enum class ESelectRootMethod
 		{
 			ClosestToPoint,
@@ -400,6 +412,10 @@ namespace MedialAxis
 		EEdgeWeightMethod EdgeWeightMethod = EEdgeWeightMethod::ArrayOrder;
 		EMergeDisconnectedMethod MergeDisconnectedMethod = EMergeDisconnectedMethod::ConnectClosestBones;
 		ESelectRootMethod SelectRootMethod = ESelectRootMethod::ArrayOrder;
+
+		// Whether to add symmetric edges to the tree even if they are not in the source medial skeleton graph.
+		// If false, the algorithm still favors any known symmetry but only for edges that exist in the source.
+		bool bAddSymmetricTreeEdges = false;
 
 		// When SelectRootMethod is ClosestToPoint, the point to use
 		FVector3d RootSelectionPoint = FVector3d::ZeroVector;
@@ -448,6 +464,10 @@ namespace MedialAxis
 
 		// If true, project newly-added spheres to the medial axis. Otherwise, new spheres will linearly interpolate their source edge spheres.
 		bool bReprojectMedialSpheres = false;
+
+		// Optional symmetry; must be order-2 (see IMeshSymmetrySource::GetOrder), else ignored.
+		// When set, bReprojectMedialSpheres places each new pair symmetrically (each the mapped image of its projected partner).
+		const IMeshSymmetrySource* Symmetry = nullptr;
 
 
 		template<typename MeshType>
@@ -512,6 +532,11 @@ namespace MedialAxis
 		// When re-clustering for split edges, weight to use for the position error term. Equivalent in meaning to PosErrorWt in FSkeletonViaSampling.
 		double SplitThinTriEdgePosErrorWt = .2;
 
+		// Optional symmetry; must be order-2 (see IMeshSymmetrySource::GetOrder), else ignored.
+		// When set, the simplifier tracks and preserves the requested symmetry.
+		// Requires symmetry data to also be present on the FMedialSkeleton (e.g. non-empty ClusterToSymCluster)
+		const IMeshSymmetrySource* Symmetry = nullptr;
+
 
 		template<typename MeshType>
 		GEOMETRYALGORITHMS_API void Simplify(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
@@ -551,6 +576,17 @@ namespace MedialAxis
 
 		// Optional simplifier, to be run after generating the initial skeleton. Saves re-computing some values compared to running the simplifier separately after.
 		TOptional<FSkeletonSimplifier> Simplifier;
+
+		// Optional symmetry; must be order-2, i.e. a mirror or 180-degree rotation (see IMeshSymmetrySource::GetOrder), else ignored.
+		// When set, the sampler attempts to build the skeleton symmetrically.
+		const IMeshSymmetrySource* Symmetry = nullptr;
+
+		// Accept a seeded symmetric sphere only if projecting onto the medial axis moved it less than this fraction of its radius
+		double SymmetricSeedSlideFactor = 0.75;
+
+		// Whether to add the symmetric images of cluster-graph edges (and triangles) whose endpoints are all symmetry-paired
+		// Note this can add edges that aren't supported by the source mesh connectivity.
+		bool bSymmetricEdgeClosure = false;
 
 		/// Additional parameters -- most users should not need to change these
 
@@ -625,9 +661,10 @@ namespace MedialAxis
 
 	private:
 
-		// Helper to remove clusters smaller than MinClusterSizeToKeep
-		void RemoveSmallClusters(FMedialSkeleton& Result, TArray<int32>& InOutClusterSize, 
+		// Remove clusters below MinClusterSizeToKeep; a cluster whose symmetry partner is large enough is also kept.
+		void RemoveSmallClusters(FMedialSkeleton& Result, TArray<int32>& InOutClusterSize,
 			TArray<int32>& OutRemapClusters, TArray<std::atomic<int8>>& OutUpdatedClusters,
+			TArray<int32>& InOutClusterToSymCluster,
 			TFunctionRef<void(int32)> AssignVertexCluster);
 
 
