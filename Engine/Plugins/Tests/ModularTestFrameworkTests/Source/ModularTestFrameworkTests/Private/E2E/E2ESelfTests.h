@@ -97,9 +97,8 @@ class UMTFDoubleRunSuite_A : public UE2EModularTestSuite
 	GENERATED_BODY()
 
 public:
-	// InProcess setup is under 30s but MultiProcess handshake takes ~80s per backend spin-up.
-	// Matches MTFAcc_Suite; bump further if session reuse lands and multi-suite runs share a backend.
-	virtual float GetPhaseTimeout_Implementation() const override { return 180.0f; }
+	// MultiProcess pays worker handshake plus a cross-map hop off the shared warm session's project map; kept tight so a recycle wedge still fails here instead of burning the init ceiling.
+	virtual float GetPhaseTimeout_Implementation() const override { return 420.0f; }
 	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
 };
 
@@ -109,7 +108,7 @@ class UMTFDoubleRunSuite_B : public UE2EModularTestSuite
 	GENERATED_BODY()
 
 public:
-	virtual float GetPhaseTimeout_Implementation() const override { return 180.0f; }
+	virtual float GetPhaseTimeout_Implementation() const override { return 420.0f; }
 	virtual void DeclareTopology(FMTFEnvBuilder& Builder) override;
 };
 

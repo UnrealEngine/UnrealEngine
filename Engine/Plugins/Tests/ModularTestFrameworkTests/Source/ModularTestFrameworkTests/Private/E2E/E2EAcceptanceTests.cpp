@@ -14,7 +14,6 @@
 #include "Async/Async.h"
 #include "Async/Future.h"
 #include "GameFramework/DefaultPawn.h"
-#include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformTime.h"
@@ -326,14 +325,14 @@ void UMTFAcc_TwoClientReplicateFanout::RunTest_E2E_Implementation(UMTFEnv* Env, 
 
 void UMTFAcc_Suite_InProcessOnly::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireServer();
 	Builder.RequireClient();
 	Builder.RequireBackend(EMTFBackend::InProcess);
 }
 
 void UMTFAcc_Suite_MultiProcessOnly::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireServer();
 	Builder.RequireClient();
 	Builder.RequireBackend(EMTFBackend::MultiProcess);
 }
@@ -439,10 +438,14 @@ void UMTFAcc_RunLatentCommand_Counter::RunTest_E2E_Implementation(UMTFEnv* Env, 
 	constexpr int32 ExpectedTicks = 3;
 	TSharedRef<UE::MTF::TStartTimePrimer<FMTFTestCounterLatentCommand>> Cmd = UE::MTF::MakeLatentCommand<FMTFTestCounterLatentCommand>(ExpectedTicks);
 
-	const bool bResult = Env->RunLatentCommand(TEXT("counter latent command"), Cmd);
+	// The contract is a tick count, not a duration; the explicit budget only bounds a starved agent's frame rate.
+	const bool bResult = Env->RunLatentCommand(TEXT("counter latent command"), Cmd, FMTFWaitOptions{.MaxSeconds = 60.0});
 
-	TEST_ASSERT_TRUE(TEXT("RunLatentCommand returns true when Update returns true"), bResult);
-	TEST_ASSERT_TRUE(TEXT("Update called exactly the expected number of times"), Cmd->GetTickCount() == ExpectedTicks);
+	const FString ResultMsg = FString::Printf(TEXT("RunLatentCommand returns true when Update returns true (ticks: %d/%d)"), Cmd->GetTickCount(), ExpectedTicks);
+	TEST_ASSERT_TRUE(*ResultMsg, bResult);
+
+	const FString CountMsg = FString::Printf(TEXT("Update called exactly the expected number of times (got: %d)"), Cmd->GetTickCount());
+	TEST_ASSERT_TRUE(*CountMsg, Cmd->GetTickCount() == ExpectedTicks);
 }
 
 bool UMTFAcc_RunLatentCommand_Timeout::ShouldRunByDefault_Implementation() const
@@ -935,7 +938,7 @@ TFuture<FMTFOpReplyResult> UMTFAcc_FlakyServerRole::DispatchOpHashedOverWireAsyn
 // InProcess-only by design: the fixture inherits UMTFServerRole_InProcess; framework-internal test, not a backend-agnostic suite.
 void UMTFAcc_Suite_Flaky::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireServer();
 	Builder.RequireClient();
 	Builder.WithServerRoleClass(UMTFAcc_FlakyServerRole::StaticClass());
 	Builder.RequireBackend(EMTFBackend::InProcess);
@@ -1068,7 +1071,7 @@ TFuture<FMTFOpReplyResult> UMTFAcc_CorruptReplyServerRole::DispatchOpHashedOverW
 
 void UMTFAcc_Suite_CorruptReply::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireServer();
 	Builder.RequireClient();
 	Builder.WithServerRoleClass(UMTFAcc_CorruptReplyServerRole::StaticClass());
 	Builder.RequireBackend(EMTFBackend::InProcess);

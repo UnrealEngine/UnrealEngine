@@ -6,7 +6,6 @@
 #include "E2E/MTFRoles.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
-#include "GameFramework/GameModeBase.h"
 #include "HAL/PlatformTime.h"
 #include "MTFTimeoutTypes.h"
 
@@ -55,7 +54,7 @@ void UMTFSmoke_LiveStatusNamesReadyRoles::RunTest_Implementation(UModularTestSui
 
 void UMTFAcc_ConnectFailFastSuite::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	Builder.RequireServer().WithMap(TEXT("/Engine/Maps/Entry")).WithGameMode(AGameModeBase::StaticClass());
+	Builder.RequireServer();
 	Builder.RequireClient();
 	Builder.RequireBackend(EMTFBackend::InProcess);
 }
