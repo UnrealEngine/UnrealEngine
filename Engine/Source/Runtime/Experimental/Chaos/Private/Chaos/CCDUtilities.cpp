@@ -60,6 +60,10 @@ namespace Chaos
 		int32 ChaosCollisionCCDCorrectionIterations = 4;
 		FAutoConsoleVariableRef CVarChaosCollisionCCDCorrectionIterations(TEXT("p.Chaos.Collision.CCD.CorrectionIterations"), ChaosCollisionCCDCorrectionIterations, TEXT("The number of post-solve CCD correction ietaryions to run."));
 
+		// The projection already reads the target separation to decide whether to act, but then removes the whole overlap, discarding a modifier's request to keep some penetration.
+		bool bChaosCollisionCCDProjectionRespectsTargetSeparation = false;
+		FAutoConsoleVariableRef CVarChaosCollisionCCDProjectionRespectsTargetSeparation(TEXT("p.Chaos.Collision.CCD.ProjectionRespectsTargetSeparation"), bChaosCollisionCCDProjectionRespectsTargetSeparation, TEXT("When true, the post-solve CCD projection corrects down to the contact's target separation rather than removing the entire overlap."));
+
 		// A multiplier on the constraint CCD threshold that determines how much penetration we allow in the correction phase
 		FRealSingle ChaosCollisionCCDCorrectionPhiToleranceScale = 0.02f;
 		FAutoConsoleVariableRef CVarChaosCollisionCCDCorrectionPhiToleranceScale(TEXT("p.Chaos.Collision.CCD.CorrectionPhiToleranceScale"), ChaosCollisionCCDCorrectionPhiToleranceScale, TEXT("How much penetration we allow during the correction phase (multiplier on shape size)"));
@@ -1063,16 +1067,19 @@ namespace Chaos
 					const FVec3 WorldNormal = Constraint->CalculateWorldContactNormal();
 					const FReal VelNormal = FMath::Min(FVec3::DotProduct(P0->V() - P1->V(), WorldNormal), FReal(0));
 
+					// Remove only the depth beyond the penetration the contact asked to keep.
+					const FReal CorrectionPhi = CVars::bChaosCollisionCCDProjectionRespectsTargetSeparation ? (Phi - TargetSeparation) : Phi;
+
 					if (Bias0 > UE_SMALL_NUMBER)
 					{
-						const FVec3 Correction0 = -Bias0 * Phi * WorldNormal;
+						const FVec3 Correction0 = -Bias0 * CorrectionPhi * WorldNormal;
 						P0->SetP(P0->P() + Correction0);
 						P0->SetV(P0->V() - Bias0 * VelNormal * WorldNormal);
 					}
 
 					if (Bias1 > UE_SMALL_NUMBER)
 					{
-						const FVec3 Correction1 = Bias1 * Phi * WorldNormal;
+						const FVec3 Correction1 = Bias1 * CorrectionPhi * WorldNormal;
 						P1->SetP(P1->P() + Correction1);
 						P1->SetV(P1->V() + Bias1 * VelNormal * WorldNormal);
 					}
