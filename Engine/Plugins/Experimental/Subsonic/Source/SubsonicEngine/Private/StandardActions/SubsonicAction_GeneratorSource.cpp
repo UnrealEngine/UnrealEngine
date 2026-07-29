@@ -83,7 +83,7 @@ namespace UE::Subsonic
 				OutValidationContext.Add(FSubsonicDataValidationContext
 				{
 					.Severity = ESeverity::Warning,
-					.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceInvalidClass",
+					.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourcePlay_InvalidClass",
 						"Play Sound (GeneratorSource) only supports type 'SoundWave' or 'MetaSoundSource'; it will not produce audio."),
 					.ProducerId = "ActionConfig"
 				});
@@ -94,7 +94,7 @@ namespace UE::Subsonic
 			OutValidationContext.Add(FSubsonicDataValidationContext
 			{
 				.Severity = ESeverity::Warning,
-				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceNoSound",
+				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourcePlay_NoSound",
 					"Play Sound (GeneratorSource) action has no 'Sound' assigned; it will not produce audio."),
 				.ProducerId = "ActionConfig"
 			});
@@ -162,7 +162,7 @@ namespace UE::Subsonic
 			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
 			{
 				.Severity = Core::Validation::ESeverity::Warning,
-				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceSetParametersNoName", "Set Parameters (GeneratorSource) action has no source Name; it will not address a live source."),
+				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourceSetParameters_NoName", "Set Parameters (GeneratorSource) action has no source Name; it will not address a live source."),
 				.ProducerId = "ActionConfig"
 			});
 		}
@@ -172,7 +172,7 @@ namespace UE::Subsonic
 			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
 			{
 				.Severity = Core::Validation::ESeverity::Warning,
-				.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceSetParametersNoParams", "Set Parameters (GeneratorSource) action has no parameters; it will do nothing."),
+				.Message = NSLOCTEXT("SubsonicEngine", "GeneratorSourceSetParameters_NoParams", "Set Parameters (GeneratorSource) action has no parameters; it will do nothing."),
 				.ProducerId = "ActionConfig"
 			});
 		}

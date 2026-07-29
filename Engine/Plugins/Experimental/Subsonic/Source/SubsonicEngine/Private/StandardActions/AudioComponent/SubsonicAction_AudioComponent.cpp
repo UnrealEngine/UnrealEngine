@@ -116,7 +116,7 @@ namespace UE::Subsonic
 			OutValidationContext.Add(Core::Validation::FSubsonicDataValidationContext
 				{
 					.Severity = Core::Validation::ESeverity::Warning,
-					.Message = NSLOCTEXT("SubsonicEditor", "GeneratorSourceNoSound", "Play Sound (GeneratorSource) action has no 'Sound' assigned; it will not produce audio."),
+					.Message = NSLOCTEXT("SubsonicEngine", "AudioComponentPlay_NoSound", "Play Sound action has no 'Sound' assigned; it will not produce audio."),
 					.ProducerId = "ActionConfig"
 				});
 		}
