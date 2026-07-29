@@ -14,9 +14,11 @@ import {
 	buildAuthorizeUrl,
 	buildCallbackUrl,
 	exchangeCodeForTokens,
+	fetchUserInfo,
 	generatePkce,
 	generateStateAndNonce,
 	loadOktaConfig,
+	OktaConfig,
 	sanitizeRedirect
 } from './okta-oauth';
 import { AuthData, getSentryUser, Session } from './session';
@@ -35,6 +37,13 @@ export let branchesRequests = 0
 // Transient, in-memory record of each user's most recent sign-in (raw groups + the
 // mapping result), for self-service diagnosis via /api/whoami
 const lastLoginDiagByUser = new Map<string, any>()
+
+// Bearer auth resolves groups from Okta's userinfo endpoint (the lean custom-AS
+// access token carries none). Cache the result per user with a short TTL so a
+// polling programmatic client doesn't trigger a userinfo round-trip on every API
+// call; group changes still propagate within the TTL.
+const bearerGroupsByUser = new Map<string, { groups: string[]; expiresAt: number }>()
+const BEARER_GROUPS_CACHE_TTL_MS = 5 * 60 * 1000
 
 let ENVIRONMENT: {[param: string]: any}
 (() => {
@@ -703,11 +712,7 @@ class RoboWebApp implements AppInterface {
 			return {statusCode: 400, message: 'Okta sign-in failed: id_token verification failed'}
 		}
 
-		const accessClaims = await validateOktaJwt(tokens.accessToken, cfg.issuer)
-		if (!accessClaims) {
-			this.webAppLogger.warn(`oktaCallback: access token verification failed for ${claims.preferred_username || claims.sub}; proceeding with no groups`)
-		}
-		const groups = accessClaims?.groups ?? []
+		const groups = claims.groups ?? []
 
 		const user = claims.preferred_username || claims.sub
 		const displayName = claims.name || user
@@ -1125,36 +1130,19 @@ class RoboWebApp implements AppInterface {
 
 	public async redirect(secureServer: boolean, requiredTags?: string[]) {
 		if (secureServer) {
-			const authToken = getCookie(this.getCookies(), 'auth')
-			if (authToken) {
-				this.authData = Session.tokenToAuthData(authToken)
-			}
-
-			// No RoboMerge auth cookie: let a programmatic client authenticate with
-			// an Okta access token via `Authorization: Bearer`. Returns a 401 when a
-			// token was supplied but failed validation; returns null (and leaves
-			// authData unset) when no Bearer header is present, so browsers fall
-			// through to the login redirect below.
-			if (!this.authData) {
-				const bearerResult = await this.tryBearerAuth()
-				if (bearerResult) {
-					return bearerResult
-				}
-			}
-
-			if (!this.authData) {
-				return this.loginRedirect()
+			const authResult = await this.resolveCookieOrBearerAuth()
+			if (authResult) {
+				return authResult
 			}
 		}
 		else if (ENVIRONMENT.devMode) {
 			if (ENVIRONMENT.useAuthInDev) {
-				const authToken = getCookie(this.getCookies(), 'auth')
-				if (authToken) {
-					this.authData = Session.tokenToAuthData(authToken)
-				}
-
-				if (!this.authData) {
-					return this.loginRedirect()
+				// Dev over plain http: same cookie-then-Bearer resolution the secure
+				// branch uses, so the API can be exercised with an Okta access token
+				// locally (prod still requires TLS to reach the secure branch).
+				const authResult = await this.resolveCookieOrBearerAuth()
+				if (authResult) {
+					return authResult
 				}
 			}
 			else {
@@ -1169,6 +1157,10 @@ class RoboWebApp implements AppInterface {
 		}
 		else {
 			return {statusCode: 403 /* Forbidden */, message: 'Sign-in over HTTPS required'}
+		}
+
+		if (!this.authData) {
+			return this.loginRedirect()
 		}
 
 		if (requiredTags) {
@@ -1193,6 +1185,63 @@ class RoboWebApp implements AppInterface {
 			['Cache-Control', 'no-store'],
 			['Pragma', 'no-cache']
 		] as [string, string][]}
+	}
+
+	// Resolve auth for a request: prefer the RoboMerge `auth` cookie, then an
+	// `Authorization: Bearer` Okta access token for programmatic clients. Returns a
+	// result to short-circuit on (a Bearer 401, or the login redirect when neither
+	// is present); returns null once this.authData is set. Shared by the secure and
+	// dev-http branches of redirect().
+	private async resolveCookieOrBearerAuth(): Promise<{statusCode: number, message: string} | null> {
+		const authToken = getCookie(this.getCookies(), 'auth')
+		if (authToken) {
+			this.authData = Session.tokenToAuthData(authToken)
+		}
+
+		// No RoboMerge auth cookie: let a programmatic client authenticate with an
+		// Okta access token via `Authorization: Bearer`. tryBearerAuth returns a 401
+		// when a token was supplied but failed validation, or null (authData unset)
+		// when no Bearer header is present so browsers fall through to login.
+		if (!this.authData) {
+			const bearerResult = await this.tryBearerAuth()
+			if (bearerResult) {
+				return bearerResult
+			}
+		}
+
+		if (!this.authData) {
+			return this.loginRedirect()
+		}
+
+		return null
+	}
+
+	// Resolve a Bearer user's groups from Okta's userinfo endpoint, cached per user
+	// with a short TTL so a polling client doesn't hit Okta on every API call. The
+	// caller has already verified the token's signature, issuer, expiry, and cid, so
+	// `user` is trusted; we additionally require the userinfo response to describe
+	// that same subject before trusting its groups. Returns [] (fail closed) on any
+	// subject mismatch or fetch error.
+	private async bearerGroupsForUser(cfg: OktaConfig, token: string, user: string): Promise<string[]> {
+		const now = Date.now()
+		const cached = bearerGroupsByUser.get(user)
+		if (cached && cached.expiresAt > now) {
+			return cached.groups
+		}
+
+		try {
+			const info = await fetchUserInfo(cfg, token)
+			if (info.user !== user) {
+				this.webAppLogger.warn(`Bearer auth: userinfo subject "${info.user}" does not match token subject "${user}"; ignoring groups`)
+				return []
+			}
+			bearerGroupsByUser.set(user, { groups: info.groups, expiresAt: now + BEARER_GROUPS_CACHE_TTL_MS })
+			return info.groups
+		}
+		catch (err) {
+			this.webAppLogger.warn(`Bearer auth: userinfo fetch failed: ${err}`)
+			return []
+		}
 	}
 
 	// Authenticate an `Authorization: Bearer <token>` Okta access token for
@@ -1248,7 +1297,11 @@ class RoboWebApp implements AppInterface {
 
 		// bot-group -> tag mapping lives in the LDAP config; make sure it's loaded
 		await Session.ensureLdapConfig(this.webAppLogger)
-		const groups = claims.groups ?? []
+
+		let groups = claims.groups ?? []
+		if (groups.length === 0) {
+			groups = await this.bearerGroupsForUser(cfg, token, user)
+		}
 		const tags = Session.groupsToTags(groups)
 
 		this.authData = {user, displayName, tags}
