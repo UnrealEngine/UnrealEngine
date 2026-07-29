@@ -6,7 +6,7 @@
 #include "Chaos/Framework/PhysicsProxy.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Chaos/PBDRigidParticles.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #endif
 #include "Chaos/PBDRigidsSOAs.h"
