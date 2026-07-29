@@ -120,16 +120,12 @@ namespace UE::UAF::Editor
 
 		WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenuCategory", "Set Binding"));
 
-		OnSkeletonChangedDelegateHandle = SetBinding->RegisterOnSkeletonChanged(FSimpleMulticastDelegate::FDelegate::CreateLambda([this]()
+		OnSkeletonChangedDelegateHandle = SetBinding->RegisterOnSkeletonChanged(FSimpleMulticastDelegate::FDelegate::CreateLambda([SetBinding = this->SetBinding]()
 			{
-				if (USkeleton* NewSkeleton = SetBinding->GetSkeleton())
-				{
-					PersonaToolkit->SetPreviewMesh(NewSkeleton->GetPreviewMesh());
-				}
-				else
-				{
-					PersonaToolkit->SetPreviewMesh(nullptr);
-				}
+				// The Persona toolkit and viewports are not well suited to having the skeleton changed.
+				// We should follow what the other editors do and reopen the editor when the skeleton changes.
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllEditorsForAsset(SetBinding);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SetBinding);
 			}));
 		
 		PersonaToolkit->GetPreviewScene()->RegisterOnSelectedBonesChanged(FOnSelectedBonesChanged::CreateLambda([this](const TArray<FName>& SelectedBoneNames, ESelectInfo::Type)
