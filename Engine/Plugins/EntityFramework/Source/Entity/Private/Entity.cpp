@@ -3569,14 +3569,12 @@ void entity::PreSave(FObjectPreSaveContext SaveContext)
 
 	// Verify consistency of bSaveOwnedEntitiesAsExternalFiles and RF_HasDynamicImports
 	const bool bDynamicImportsConsistent = (HasAnyFlags(RF_HasDynamicImports) == bSaveOwnedEntitiesAsExternalFiles);
-	if (!bDynamicImportsConsistent)
-	{
-		ensureMsgf(true,
+	if (!ensureMsgf(bDynamicImportsConsistent,
 			TEXT("About to save Entity \"%s\" which had inconsistent RF_HasDynamicImports (%s) and bSaveOwnedEntitiesAsExternalFiles (%s)"),
 			*GetName(),
 			HasAnyFlags(RF_HasDynamicImports) ? TEXT("True") : TEXT("False"),
-			bSaveOwnedEntitiesAsExternalFiles ? TEXT("True") : TEXT("False"));
-
+			bSaveOwnedEntitiesAsExternalFiles ? TEXT("True") : TEXT("False")))
+	{
 		bSaveOwnedEntitiesAsExternalFiles = HasAnyFlags(RF_HasDynamicImports);
 	}
 }
