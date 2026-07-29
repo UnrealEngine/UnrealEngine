@@ -879,7 +879,7 @@ protected:
 
 	uint32 InstanceWPODisableDistance = 0;
 
-	uint16 NumLODs = 1;
+	const uint16 NumLODs = 1;
 
 	uint8 bDynamicRayTracingGeometry : 1 = true;
 	uint8 bHasRayTracingRepresentation : 1 = true;

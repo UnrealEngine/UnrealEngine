@@ -2391,6 +2391,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 , SkinnedAsset(InMeshDesc.GetSkinnedAsset())
 , SceneExtensionProxy(MeshObject->CreateSceneExtensionProxy(SkinnedAsset, bAllowScaling))
 , RenderData(InRenderData)
+, NumLODs(RenderData->LODRenderData.Num())
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 , DebugDrawColor(InMeshDesc.GetDebugDrawColor())
 , bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
