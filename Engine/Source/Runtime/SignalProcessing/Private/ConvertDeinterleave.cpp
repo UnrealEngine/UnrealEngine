@@ -8,6 +8,21 @@
 #include "DSP/MultichannelBuffer.h"
 #include "DSP/FloatArrayMath.h"
 
+#if INTEL_ISPC && !UE_BUILD_SHIPPING
+#include "HAL/IConsoleManager.h"
+static bool bConvertDeinterleave_ISPC_Enabled = true;
+static FAutoConsoleVariableRef CVarConvertDeinterleaveISPCEnabled(
+	TEXT("au.ConvertDeinterleave.ISPC"),
+	bConvertDeinterleave_ISPC_Enabled,
+	TEXT("Whether to use ISPC optimizations in audio deinterleave operations"));
+#elif INTEL_ISPC
+static constexpr bool bConvertDeinterleave_ISPC_Enabled = true;
+#endif
+
+#if INTEL_ISPC
+#include "ConvertDeinterleave.ispc.generated.h"
+#endif
+
 namespace Audio
 {
 	namespace ConvertDeinterleavePrivate
@@ -67,6 +82,17 @@ namespace Audio
 					OutputChannelDataPtrs[OutChannelIndex] = OutMultiChannelAudio[OutChannelIndex].GetData();
 				}
 
+#if INTEL_ISPC
+				if constexpr (NumInputChannels == 2 && NumOutputChannels == 2)
+				{
+					if (bConvertDeinterleave_ISPC_Enabled)
+					{
+						ispc::ConvertDeinterleave_2_2(InSampleData, OutputChannelDataPtrs, ChannelGains.GetData(), NumFrames);
+						return;
+					}
+				}
+#endif
+				
 				for (int32 Frame = 0; Frame < NumFrames; Frame++)
 				{
 					const float* InSampleFrameStart = &InSampleData[Frame * NumInputChannels];
