@@ -28,6 +28,8 @@ class UMassUAFProcessor;
 class UMassUAFInitializer;
 struct FMeshEntityComponentImpl_Skinned;
 class UEntitySkeletonModifierStackImpl;
+class UEntitySkeletonModifierSystemDestructor;
+struct FEntitySkeletonModifierSystemFragment;
 class UMassUAFDestructor;
 
 namespace UE::UAF
@@ -37,6 +39,7 @@ struct FModuleTaskContext;
 struct FInjectionRequest;
 struct FModuleEventTickFunction;
 class FAnimNextModuleImpl;
+class ISystemOutputAdapter;
 }
 
 namespace UE::UAF::Tests
@@ -73,6 +76,7 @@ private:
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
 	friend UEntitySkeletonModifierStackImpl;
+	friend FEntitySkeletonModifierSystemFragment;
 	friend FMeshEntityComponentImpl_Skinned;
 
 	// @TODO: Temporarily friending Mass types, so that Mass can act as a system host similar to UAnimNextComponent.
@@ -103,6 +107,11 @@ private:
 	// Get the system that this handle references
 	// Can be called on any thread.
 	UE_API const UUAFSystem* GetSystem() const;
+
+	// Bind this system's output component to the supplied adapter (e.g. a skeletal mesh), so it sources the
+	// reference pose/LOD and drives the adapter's output. Used to run a system as a modifier-stack layer.
+	// Should be called only from the game thread.
+	UE_API void BindOutputToAdapter(UE::UAF::ISystemOutputAdapter& InAdapter) const;
 
 	// Enables or disables the system
 	// This operation is deferred until just before the next world tick (FWorldDelegates::OnWorldPreActorTick)

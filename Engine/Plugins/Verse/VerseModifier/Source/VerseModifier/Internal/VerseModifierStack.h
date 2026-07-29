@@ -74,6 +74,12 @@ public:
 		return CastChecked<ImplType>(GetImpl());
 	}
 
+	// Utility function to get an entry wrapper. Optional can be unset if objects are unset/non-replicated etc.
+	UE_API TOptional<FVerseModifierStackEntry> GetStackEntry(int32 InIndex) const;
+
+	// Number of entries currently on the stack.
+	UE_API int32 GetNumStackEntries() const;
+
 protected:
 	// UObject interface
 	UE_API virtual bool IsSupportedForNetworking() const override;
@@ -110,12 +116,6 @@ private:
 	// Handles notifying the stack impl if requested, optionally notifies the modifier impl depending on modifier's replication
 	// @return whether the stack impl should be informed of a change
 	bool NotifyEntryRemoved(TNonNullPtr<verse::modifier_stack_entry> InEntry, ENotifyChanged InNotifyModifiersChanged);
-
-	// Utilty function to get an entry wrapper. Optional can be unset if objects are unset/non-replicated etc.
-	UE_API TOptional<FVerseModifierStackEntry> GetStackEntry(int32 InIndex) const;
-
-	// Number of entries currently on the stack.
-	UE_API int32 GetNumStackEntries() const;
 
 	// Construct a modifier of the given class (outered to this stack) and add it at the given position.
 	//

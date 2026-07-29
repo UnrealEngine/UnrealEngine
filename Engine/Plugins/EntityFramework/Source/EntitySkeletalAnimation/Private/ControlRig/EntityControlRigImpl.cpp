@@ -2,82 +2,128 @@
 
 #include "EntityControlRigImpl.h"
 
-#include "AnimSequence/EntityAnimationSequenceImpl.h"
 #include "EntitySkeletalAnimation.h"
-#include "Factory/AnimGraphFactory.h"
-#include "ModifierStack/EntitySkeletonModifierStackImpl.h"
+#include "VerseModifierStack.h"
 #include "Assets/AssetTypes.h"
 #include "ControlRigTrait.h"
-#include "Graph/WeakAnimGraphReference.h"
 #include "Mass/MassUtils.h"
 #include "EntityModifiersUtils.h"
-#include "Mass/EntityModifierEvaluateRelevancyFragment.h"
+#include "Mass/EntitySkeletonModifierSystemFragment.h"
+#include "Mass/EntityModifierRelevancyFragment.h"
 #include "Mass/EntityTimerFragment.h"
-#include "Module/AnimNextModuleInstance.h"
 #include "Module/UAFWeakSystemReference.h"
+#include "Param/ParamType.h"
 #include "SpatialMath/Rotation.h"
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Vector3.h"
-#include "UAF/UAFAssetFactory.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "ControlRigBlueprintGeneratedClass.h"
+#include "ControlRigRuntimeAsset.h"
+#include "EntitySkeleton.h"
+#include "Math/NumericLimits.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/UAFControlRigNode.h"
+#include "UAF/AnimNodes/UAFInputValueNode.h"
+#include "UAFControlRigAssetData.h"
+#include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 
-FTopLevelAssetPath UEntityControlRigBlueprintImpl::GetClassKeyType() const
+UClass* UEntityControlRigBlueprintImpl::GetImplType() const
 {
-	return verse::control_rig_blueprint::StaticClass()->GetClassPathName();
+	return verse::control_rig_blueprint::StaticClass();
 }
 
-FTopLevelAssetPath UEntityControlRigRuntimeAssetImpl::GetClassKeyType() const
+UClass* UEntityControlRigRuntimeAssetImpl::GetImplType() const
 {
-	return verse::control_rig::StaticClass()->GetClassPathName();
+	return verse::control_rig::StaticClass();
 }
 
-void UEntityControlRigBaseImpl::OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
+TNotNull<UClass*> UEntityControlRigBaseImpl::GetModifierType() const
 {
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityControlRigBaseImpl::OnSkeletonModifierCreate: Creating Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+	return verse::modifier::StaticClass();
+}
+
+TNotNull<UStruct*> UEntityControlRigBaseImpl::GetValueType() const
+{
+	return verse::skeleton::StaticClass();
+}
+
+void UEntityControlRigBaseImpl::OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const
+{
+	UEntitySkeletonModifierStackImpl* StackImpl = Cast<UEntitySkeletonModifierStackImpl>(InTarget);
+	FMeshEntityComponentImpl_Skinned* MeshImpl = StackImpl ? StackImpl->GetMeshImpl() : nullptr;
+	if (MeshImpl)
+	{
+		EnsureUAFDataPresent(InModifier, MeshImpl);
+	}
+}
+
+void UEntityControlRigBaseImpl::OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
+{
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityControlRigBaseImpl::OnModifierCreate: Creating Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	TArray<FConstStructView, TInlineAllocator<2>> Fragments;
+	TArray<FConstStructView, TInlineAllocator<3>> Fragments;
 	FEntityTimerFragment TimerFragment(SkeletalAnimation, std::numeric_limits<double>::infinity());
 	Fragments.Add(FConstStructView::Make(TimerFragment));
-	FEntityModifierEvaluateRelevancyFragment RelevancyFragment(SkeletalAnimation);
+	FEntitySkeletonModifierSystemFragment SystemFragment;
+	Fragments.Add(FConstStructView::Make(SystemFragment));
+	FEntityModifierRelevancyFragment RelevancyFragment(SkeletalAnimation);
 	Fragments.Add(FConstStructView::Make(RelevancyFragment));
 	SkeletalAnimation->SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(InModifier.GetObject(), Fragments));
 }
 
-void UEntityControlRigBaseImpl::OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const
+void UEntityControlRigBaseImpl::OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const
 {
-	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::OnSkeletonModifierDestroy: Destroying UAF graph."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+	using namespace verse::Modifiers;
+	
+	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::OnModifierDestroy: Destroying UAF graph."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 	verse::Easing::MassUtils::DestroyEntity(SkeletalAnimation, SkeletalAnimation->GetMassEntityHandle());
 	SkeletalAnimation->SetMassEntityHandle(FMassEntityHandle());
-	SkeletalAnimation->ResetGraphReference();
 }
 
-void UEntityControlRigBaseImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const
+void UEntityControlRigBaseImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const
 {
+	using namespace UE::UAF;
+	using namespace verse::Modifiers;
+	
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 
-	// Idempotent: the graph is built once, lazily, on first visit by a target's Evaluate traversal.
-	UE::UAF::FWeakAnimGraphReference GraphReference = SkeletalAnimation->GetGraphReference();
-	if (GraphReference.IsValid() && GraphReference.GetHostSystemReference() == InSystem)
+	FEntitySkeletonModifierSystemFragment* SystemFragmentPtr = GetMassFragmentFor<FEntitySkeletonModifierSystemFragment>(InModifier);
+	if (ensure(SystemFragmentPtr))
 	{
-		return;
+		if (SystemFragmentPtr->IsValid())
+		{
+			return;
+		}
+
+		const TValueOrError<UObject*, verse::skeletal_animation::EAssetError> AssetOrError = SkeletalAnimation->GetUEAsset();
+		UObject* Object = AssetOrError.HasValue() ? AssetOrError.GetValue() : nullptr;
+		FControlRigAssetStrongReference ControlRigReference;
+		if (UControlRigBlueprintGeneratedClass* ControlRigClass = Cast<UControlRigBlueprintGeneratedClass>(Object))
+		{
+			ControlRigReference.Set(ControlRigClass);
+		}
+		else if (UControlRigRuntimeAsset* ControlRigRuntimeAsset = Cast<UControlRigRuntimeAsset>(Object))
+		{
+			ControlRigReference.Set(ControlRigRuntimeAsset);
+		}
+
+		// Build a control-rig anim node, feeding it the stack's input pose so the rig operates on the pose beneath it.
+		TInstancedStruct<FUAFAnimNodeDesc> BaseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFControlRigDesc>();
+		FUAFControlRigDesc& ControlRigDesc = BaseNode.GetMutable<FUAFControlRigDesc>();
+		ControlRigDesc.SetControlRigReference(ControlRigReference);
+		TInstancedStruct<FUAFAnimNodeDesc> InputNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFInputValueNodeDesc>();
+		InputNode.GetMutable<FUAFInputValueNodeDesc>().Input = FUAFRunAnimNodeData::GetInputPoseVariableReference();
+		ControlRigDesc.Input = FUAFAnimNodeDescEx::Make(InputNode, {});
+
+		// Use the control-rig asset (not the plain anim-node one) so the rig's RigVM variables are exposed as public
+		// system variables for HandleSetPropertyFromVerse to set.
+		TInstancedStruct<FUAFSystemFactoryAsset> UAFSystemFactoryAsset = TInstancedStruct<FUAFSystemFactoryAsset>::Make<FUAFSystemFactoryAsset_ControlRig>(FUAFAnimNodeDescEx::Make(BaseNode, {}), ControlRigReference);
+		SystemFragmentPtr->CreateSystem(InModifier, UAFSystemFactoryAsset, InMeshImpl);
+		SystemFragmentPtr->RunInitialTickInEditor();
 	}
-
-	UE_LOG(LogEntitySkeletalAnimation, Verbose, TEXT("%s: UEntityControlRigBaseImpl::EnsureUAFDataPresent: Creating UAF graph."), *verse::Modifiers::NetModeToString(InModifier.GetObject()));
-
-	FUAFGraphFactoryAsset_EntityControlRig Asset(SkeletalAnimation);
-	FAnimNextFactoryParams FactoryParams = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(Asset);
-
-	const UUAFAnimGraph* UAFAnimGraph = UE::UAF::FAnimGraphFactory::GetOrBuildGraph(Asset, FactoryParams);
-	if (ensure(UAFAnimGraph))
-	{
-		SkeletalAnimation->SetUAFData(UE::UAF::FAnimGraphReference(UAFAnimGraph, InSystem, MoveTemp(FactoryParams)));
-	}
-}
-
-UE::UAF::FWeakAnimGraphReference UEntityControlRigBaseImpl::GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const
-{
-	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	return SkeletalAnimation->GetGraphReference();
 }
 
 void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& InVerseValue) const
@@ -91,79 +137,53 @@ void UEntityControlRigBaseImpl::HandleSetPropertyFromVerse(TInterfaceInstance<ve
 		return;
 	}
 
-	// FVerseValue is not safe to copy and access in a worker thread so we extract the value on the main thread first.
-	TVariant<double, bool, int64, FVector, FRotator, FTransform> Value;
-	if (InVerseValue.Is<double>())
-	{
-		Value.Set<double>(InVerseValue.AsChecked<double>());
-	}
-	else if (InVerseValue.Is<bool>())
-	{
-		Value.Set<bool>(InVerseValue.AsChecked<bool>());
-	}
-	else if (InVerseValue.Is<int64>())
-	{
-		Value.Set<int64>(InVerseValue.AsChecked<int64>());
-	}
-	else if (InVerseValue.Is<FVVector3>())
-	{
-		Value.Set<FVector>(VerseSpatialMath::ToFVector(InVerseValue.AsChecked<FVVector3>()));
-	}
-	else if (InVerseValue.Is<FVRotation>())
-	{
-		Value.Set<FRotator>(InVerseValue.AsChecked<FVRotation>().Quaternion.Rotator());
-	}
-	else if (InVerseValue.Is<FVTransform>())
-	{
-		const FVTransform VerseTransform = InVerseValue.AsChecked<FVTransform>();
-
-		const FVector UETranslationVector = VerseSpatialMath::ToFVector(VerseTransform.Translation);
-		const FQuat UERotationQuat(VerseTransform.Rotation.Quaternion);
-		const FVector UEScaleVector = VerseSpatialMath::ToFVector(VerseTransform.Scale);
-		const FTransform UETransform(UERotationQuat, UETranslationVector, UEScaleVector);
-
-		Value.Set<FTransform>(UETransform);
-	}
-	else
+	// The control-rig system exposes the rig's RigVM variables; setting one writes into its variable store, which
+	// FUAFControlRig::MapUAFVariablesToControlRig maps into the running rig.
+	const FEntitySkeletonModifierSystemFragment* Fragment = SkeletalAnimation->GetMassFragment<FEntitySkeletonModifierSystemFragment>();
+	const FUAFWeakSystemReference RunningSystem = Fragment ? FUAFWeakSystemReference(Fragment->System) : FUAFWeakSystemReference();
+	if (!RunningSystem.IsValid())
 	{
 		return;
 	}
 
-	SkeletalAnimation->GetGraphReference().QueueTask([PropertyName, Value, AssetObject](const UE::UAF::FInstanceTaskContext& InContext)
+	const FAnimNextVariableReference VariableReference = FAnimNextVariableReference::FromName(FName(PropertyName), AssetObject);
+
+	// FVerseValue is not safe to copy and access on a worker thread, so extract on the main thread and set the typed
+	// value directly (FUAFWeakSystemReference::SetVariable is any-thread and defers the write to the system).
+	if (InVerseValue.Is<double>())
 	{
-		FAnimNextGraphInstance* GraphInstance = InContext.GetAssetInstance().AsPtr<FAnimNextGraphInstance>();
-		if (!GraphInstance)
-		{
-			return;
-		}
-
-		const FAnimNextVariableReference VarRef = FAnimNextVariableReference::FromName(FName(PropertyName), AssetObject);
-
-		if (Value.IsType<double>())
-		{
-			GraphInstance->SetVariable(VarRef, Value.Get<double>());
-		}
-		else if (Value.IsType<bool>())
-		{
-			GraphInstance->SetVariable(VarRef, Value.Get<bool>());
-		}
-		else if (Value.IsType<int64>())
-		{
-			GraphInstance->SetVariable(VarRef, Value.Get<int64>());
-		}
-		else if (Value.IsType<FVector>())
-		{
-			GraphInstance->SetVariable(VarRef, Value.Get<FVector>());
-		}
-		else if (Value.IsType<FRotator>())
-		{
-			GraphInstance->SetVariable(VarRef, Value.Get<FRotator>());
-		}
-		else if (Value.IsType<FTransform>())
-		{
-			GraphInstance->SetVariable(VarRef, Value.Get<FTransform>());
-		}
-	});
+		const double Value = InVerseValue.AsChecked<double>();
+		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<double>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+	}
+	else if (InVerseValue.Is<bool>())
+	{
+		const bool Value = InVerseValue.AsChecked<bool>();
+		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<bool>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+	}
+	else if (InVerseValue.Is<int64>())
+	{
+		const int64 Value = InVerseValue.AsChecked<int64>();
+		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<int64>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+	}
+	else if (InVerseValue.Is<FVVector3>())
+	{
+		const FVector Value = VerseSpatialMath::ToFVector(InVerseValue.AsChecked<FVVector3>());
+		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<FVector>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+	}
+	else if (InVerseValue.Is<FVRotation>())
+	{
+		const FRotator Value = InVerseValue.AsChecked<FVRotation>().Quaternion.Rotator();
+		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<FRotator>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+	}
+	else if (InVerseValue.Is<FVTransform>())
+	{
+		const FVTransform VerseTransform = InVerseValue.AsChecked<FVTransform>();
+		const FVector Translation = VerseSpatialMath::ToFVector(VerseTransform.Translation);
+		const FQuat Rotation(VerseTransform.Rotation.Quaternion);
+		const FVector Scale = VerseSpatialMath::ToFVector(VerseTransform.Scale);
+		const FTransform Value(Rotation, Translation, Scale);
+		RunningSystem.SetVariable(VariableReference, FAnimNextParamType::GetType<FTransform>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&Value), sizeof(Value)));
+	}
 }
 
 void UEntityControlRigBaseImpl::HandlePlay(TInterfaceInstance<verse::modifier> InModifier) const

@@ -2,9 +2,11 @@
 
 #include "EntityModifierBase.h"
 
+#include "EntityModifiersModule.h"
 #include "Verse.modifier.gen.h"
 #include "EntityModifiersUtils.h"
 #include "ExecutionEngine.h"
+#include "IEntityModifierImplInterface.h"
 #include "MassExecutionContext.h"
 #include "SimulationEntity.h"
 #include "VerseModifierStack.h"
@@ -12,7 +14,7 @@
 #include "Net/Core/PushModel/PushModel.h"
 #include "UObject/UObjectIterator.h"
 #include "Verse.Verse.gen.h"
-#include "Mass/EntityModifierEvaluateRelevancyFragment.h"
+#include "Mass/EntityModifierRelevancyFragment.h"
 
 void UEntityModifierBase::OnRep_Entity()
 {
@@ -98,18 +100,31 @@ bool UEntityModifierBase::LazyCreate()
 	return bIsLazyCreated;
 }
 
-void UEntityModifierBase::RecordRelevancy(TNotNull<IEntityModifierEvaluateRelevancySource*> InSource)
+void UEntityModifierBase::RecordRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InSource)
 {
 	LazyCreate();
 
-	FMassEntityView EntityView = verse::Easing::MassUtils::GetEntityView(this, MassEntityHandle);
-	if (EntityView.IsValid())
+	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
 	{
-		if (FEntityModifierEvaluateRelevancyFragment* RelevancyFragment = EntityView.GetFragmentDataPtr<FEntityModifierEvaluateRelevancyFragment>())
-		{
-			RelevancyFragment->RecordEvaluateRelevancy(InSource);
-		}
+		RelevancyFragment->RecordRelevancy(InSource);
 	}
+}
+
+void UEntityModifierBase::ClearRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InSource)
+{
+	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
+	{
+		RelevancyFragment->ClearRelevancy(InSource);
+	}
+}
+
+bool UEntityModifierBase::IsRelevant() const
+{
+	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
+	{
+		return RelevancyFragment->IsRelevant();
+	}
+	return false;
 }
 
 void UEntityModifierBase::BindToWorld(TNotNull<UWorld*> InWorld)
@@ -205,4 +220,20 @@ bool UEntityModifierBase::IsInNetworkedWorld() const
 {
 	UWorld* World = GetWorld();
 	return World && World->GetNetDriver();
+}
+
+const IEntityModifierImplInterface* UEntityModifierBase::GetModifierImpl(TObjectPtr<UStruct> InStructType) const
+{
+	if (CachedImpl == nullptr)
+	{
+		// The InStructType encodes the type t
+		CachedImpl = Cast<UObject>(CacheModifierImpl(InStructType));
+	}
+	return Cast<IEntityModifierImplInterface>(CachedImpl);
+}
+
+const IEntityModifierImplInterface* UEntityModifierBase::CacheModifierImpl(TObjectPtr<UStruct> InStructType) const
+{
+	// The InStructType encodes the type t
+	return Cast<IEntityModifierImplInterface>(EntityModifiers::GetModifierImpl(GetClass(), InStructType));
 }

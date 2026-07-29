@@ -53,6 +53,7 @@ public class VerseAssets : ModuleRules
 				"VersePredicts",
 				"Landscape",
 				"ControlRig",
+				"UAF",
 				"RigVM",
 				"Slate",
 				"SlateCore"

@@ -11,6 +11,7 @@
 #include "Factory/UAFSystemFactoryParams.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
+#include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/SystemDependency.h"
@@ -106,7 +107,17 @@ struct FCustomSystemDeleter
 		if (InInstance)
 		{
 			check(InInstance == &Private::GetPool().SystemInstances.Get(Handle));
-#if WITH_EDITOR 
+#if UE_ENABLE_DEBUG_DRAWING
+			// Unregister any debug-draw primitive synchronously. Releasing the handle only enqueues a deferred pool
+			// release below, and the FDebugDraw is not torn down until that runs - but the render scene that owns the
+			// primitive may be destroyed first (e.g. on PIE stop). Mirrors FSystemReference::Reset(); idempotent, so a
+			// no-op when Reset() already removed it.
+			InInstance->RemoveDebugDrawPrimitive();
+#endif
+			
+			// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
+			InInstance->RemoveAllTickDependencies();
+#if WITH_EDITOR
 			InInstance->bHasBeenQueuedForRelease = true;
 #endif // WITH_EDITOR
 
@@ -204,7 +215,7 @@ void FSystemReference::Reset()
 	{
 #if UE_ENABLE_DEBUG_DRAWING
 		// Remove debug drawing immediately as the renderer will need to know about this before EOF
-		Ptr->DebugDraw->RemovePrimitive();
+		Ptr->RemoveDebugDrawPrimitive();
 #endif
 
 		// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
@@ -216,6 +227,17 @@ void FSystemReference::Reset()
 bool FSystemReference::IsValid() const
 {
 	return Ptr.IsValid();
+}
+
+void FSystemReference::BindOutputToAdapter(UE::UAF::ISystemOutputAdapter& InAdapter) const
+{
+	check(IsInGameThread());
+	if (!IsValid())
+	{
+		return;
+	}
+
+	Ptr->GetOrAddComponent<FUAFSystemOutputComponent>().BindSystemOutputAdapter(InAdapter);
 }
 
 const UUAFSystem* FSystemReference::GetSystem() const

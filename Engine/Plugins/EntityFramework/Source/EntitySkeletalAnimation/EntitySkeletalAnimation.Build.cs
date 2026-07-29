@@ -43,7 +43,7 @@ public class EntitySkeletalAnimation : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"UAF",
-				"UAFAnimGraph",
+				"UAFAnimNode",
 				"UAFControlRig",
 				"Verse",
 				"EntityModifiers", 

@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Mass/EntityElementTypes.h"
+#include "Mass/ExternalSubsystemTraits.h"
+#include "Module/SystemReference.h"
+#include "Module/UAFWeakSystemReference.h"
+#include "EntityModifierBase.h"
+#include "InterfaceInstance.h"
+#include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Module/SystemDependency.h"
+#include "EntitySkeletonModifierSystemFragment.generated.h"
+
+#define UE_API ENTITYSKELETALANIMATION_API
+
+namespace verse
+{
+class modifier;
+}
+
+struct FUAFValueBundle;
+
+// Per-modifier UAF system storage, carried by every skeletal-animation modifier's Mass entity.
+USTRUCT()
+struct FEntitySkeletonModifierSystemFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	// Check whether the owned system is valid
+	bool IsValid() const
+	{
+		return System.IsValid();
+	}
+	
+	// Add a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event.
+	void AddStaticPrePhysicsPrerequisite(FUAFWeakSystemReference InPrerequisite)
+	{
+		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
+		System.AddSystemEventDependency(PrePhysicsEventName, InPrerequisite, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+	}
+	
+	void RemoveStaticPrePhysicsPrerequisite(FUAFWeakSystemReference InPrerequisite)
+	{
+		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
+		System.RemoveSystemEventDependency(PrePhysicsEventName, InPrerequisite, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+	}
+	
+	// Add a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event and record it for later removal
+	void AddDynamicPrePhysicsPrerequisite(FUAFWeakSystemReference InPrerequisite)
+	{
+		ensure(!PrerequisiteSystem.IsValid());	// Call RemoveDynamicPrePhysicsPrerequisite before this
+		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
+		System.AddSystemEventDependency(PrePhysicsEventName, InPrerequisite, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+		PrerequisiteSystem = InPrerequisite;
+	}
+	
+	// Remove a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event.
+	void RemoveDynamicPrePhysicsPrerequisite()
+	{
+		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
+		System.RemoveSystemEventDependency(PrePhysicsEventName, PrerequisiteSystem, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+		PrerequisiteSystem = FUAFWeakSystemReference();
+	}
+
+	// Create a UAF system to host the specified 'factory asset', when relevant to the specified mesh impl
+	// NOTE: InMeshImpl should be removed in future once we can run UAF systems without a direct mesh_component reference.
+	UE_API FUAFWeakSystemReference CreateSystem(TInterfaceInstance<verse::modifier> InModifier, const TInstancedStruct<FUAFSystemFactoryAsset>& InAsset, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl); 
+
+	// Destroy the system hosted by this fragment
+	UE_API void DestroySystem(); 
+
+	// Run the initial tick of this system (in editor only)
+	UE_API void RunInitialTickInEditor();
+	
+	// This modifier's own system: the host running its anim node when it is relevant to a source/stack, or the anim system of an
+	// eased target run as a managed sub-entry. Owning; one system per modifier entity.
+	UE::UAF::FSystemReference System;
+
+	// The system this modifier's system currently reads its incoming pose from and tick-depends on (the entry below it in the stack,
+	// or invalid for the base entry). The modifier records it in OnAttachInput so OnDetachInput can remove the deps.
+	FUAFWeakSystemReference PrerequisiteSystem;
+};
+
+// The owning FSystemReference members are move-only, so the struct is non-copyable; opt out of generated copy ops.
+template<>
+struct TStructOpsTypeTraits<FEntitySkeletonModifierSystemFragment> : public TStructOpsTypeTraitsBase2<FEntitySkeletonModifierSystemFragment>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
+template<>
+struct TMassFragmentTraits<FEntitySkeletonModifierSystemFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
+namespace verse::Modifiers
+{
+
+
+}
+
+#undef UE_API

@@ -3,15 +3,12 @@
 #pragma once
 
 #include "InterfaceInstance.h"
-#include "UAFGraphFactoryAsset_SkeletonModifier.h"
 #include "MassProcessor.h"
 #include "UAF/UAFAssetData.h"
-#include "EntityEasingModifier.h"
+#include "IEntityModifierImplInterface.h"
 #include "IEntitySkeletonModifierImplInterface.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "EntitySkeletonEasingModifierImpl.generated.h"
-
-struct FAnimNextGraphInstance;
 
 namespace verse
 {
@@ -20,20 +17,18 @@ namespace verse
 
 // Implementation for easing_modifier(skeleton)
 UCLASS()
-class UEntitySkeletonEasingModifierImpl : public UObject, public IEntityEasingModifierImplInterface, public IEntitySkeletonModifierImplInterface
+class UEntitySkeletonEasingModifierImpl : public UObject, public IEntitySkeletonModifierImplInterface
 {
 	GENERATED_BODY()
 
-	// IEntityEasingModifierImplInterface interface
-	virtual FTopLevelAssetPath GetValueType() const override;
-	virtual void OnEasingModifierDestroy(TNonNullPtr<verse::easing_modifier> InModifier) const override;
-	virtual void CustomEvaluate(TNonNullPtr<verse::easing_modifier> InModifier, const FEntityModifierContext& InContext) const override;
-
 	// IEntitySkeletonModifierImplInterface interface
-	virtual FTopLevelAssetPath GetClassKeyType() const override;
-	virtual void OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual void OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const override;
-	virtual UE::UAF::FWeakAnimGraphReference GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual TNotNull<UClass*> GetModifierType() const override;
+	virtual TNotNull<UStruct*> GetValueType() const override;
+	virtual void OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const override;
+	virtual void OnAttachInput(TInterfaceInstance<verse::modifier> InModifier, FUAFWeakSystemReference InPrerequisiteSystem) const override;
+	virtual void OnDetachInput(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual void OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual void OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const override;
 };
 

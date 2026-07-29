@@ -9,6 +9,7 @@
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Components/ComponentInterfaces.h"
 #include "MassEntityQuery.h"
+#include "Module/UAFWeakSystemReference.h"
 
 #include "MeshEntityComponentImpl_Skinned.generated.h"
 
@@ -26,6 +27,7 @@ struct FSkinnedMeshSceneProxyDesc;
 class UPhysicsAsset;
 struct FMeshEntityComponentImpl_Skinned;
 class FEntitySkeletalAnimationModule;
+struct FEntitySkeletonModifierSystemFragment;
 
 namespace verse
 {
@@ -93,6 +95,7 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	friend FSkinnedMeshComponentHelper;
 	friend FMeshComponentHelper;
 	friend UMeshEntityComponentImpl_SkinnedLODProcessor;
+	friend FEntitySkeletonModifierSystemFragment;
 	using FMeshEntityComponentImpl::GetMaterial;
 
 	// FMeshEntityComponentBaseImpl interface
@@ -159,6 +162,7 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	void ComputePredictedLODLevel();
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
 	void InitializeBounds();
+	verse::modifier_stack* GetModifierStack() const;
 
 	// FMeshEntityComponentBaseImpl socket interface (skeletal bones + sockets).
 	virtual bool GetSocketTransform(FName InSocketName, FTransform& OutTransform, bool bWorldSpace) const override;
@@ -174,6 +178,9 @@ struct FMeshEntityComponentImpl_Skinned : public FMeshEntityComponentImpl, publi
 	FBoxSphereBounds WorldBounds = FBoxSphereBounds(ForceInit);
 	FBoxSphereBounds LocalBounds = FBoxSphereBounds(ForceInit);
 	uint32 WriteSerialNumber = 0;
+	// Render-output system last read. When it changes (an entry added/removed on top), WriteSerialNumber holds the old
+	// system's independent serial, so UpdateSkinning forces a fresh read rather than risk a colliding serial.
+	FUAFWeakSystemReference LastRenderOutputSystemRef;
 	int32 PredictedLODLevel = 0;
 	int32 MinLodModel = 0;
 	uint8 bOverrideMinLod : 1 = false;

@@ -175,6 +175,13 @@ private:
 	// Remove all of our tick function's dependencies
 	void RemoveAllTickDependencies();
 
+#if UE_ENABLE_DEBUG_DRAWING
+	// Synchronously unregister our debug-draw primitive from the render scene, if we have one. Idempotent; game thread
+	// only. Called from FSystemReference::Reset() and from the pooled-instance deleter so the scene never retains the
+	// primitive past release of the owning handle.
+	void RemoveDebugDrawPrimitive();
+#endif
+
 	// Flip proxy variable buffers then copy any dirty values
 	void CopyProxyVariables();
 

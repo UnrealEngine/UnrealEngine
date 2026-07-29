@@ -167,9 +167,23 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 	bIsRegistered = true;
 }
 
+FDebugDraw::~FDebugDraw()
+{
+	// Safety net: the render scene must never retain our primitive past our lifetime. Idempotent, so this is a no-op
+	// when the primitive was already removed synchronously via FSystemReference::Reset() or the pooled-instance deleter.
+	RemovePrimitive();
+}
+
 void FDebugDraw::RemovePrimitive()
 {
 	UE::TWriteScopeLock WriteLock(Lock);
+
+	// Idempotent: Reset(), the pooled-instance deleter and ~FDebugDraw may each call this, but the primitive must be
+	// removed from the scene exactly once (and SceneInfoData deleted exactly once).
+	if (!bIsRegistered)
+	{
+		return;
+	}
 
 	Scene->RemovePrimitive(&SceneDesc);
 	bIsRegistered = false;
@@ -179,6 +193,7 @@ void FDebugDraw::RemovePrimitive()
 	{
 		delete SceneInfoData;
 	});
+	SceneInfoData = nullptr;
 }
 
 void FDebugDraw::Draw()
@@ -209,6 +224,11 @@ void FDebugDraw::Draw()
 void FDebugDraw::SetEnabled(bool bInIsEnabled)
 {
 	check(IsInGameThread());
+
+	if (!bIsRegistered)
+	{
+		return;
+	}
 
 	if(bInIsEnabled != bIsEnabled)
 	{

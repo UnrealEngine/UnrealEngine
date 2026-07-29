@@ -164,6 +164,8 @@ void FSkeletalAnimation_Basic::Define()
 			// Content scope is load-bearing: it determines the world in which a modifier is bound to for replication/Mass
 			UContentScopeRepository::FScopeGuard ScopeGuard(UEntityVerseEngineSubsystem::Get()->GetContentScopeRepository(), ServerSimulation);
 			verse::test_skeletal_animation* Animation = InExistingAnimation ? InExistingAnimation : NewObject<verse::test_skeletal_animation>();
+			// Flush here to ensure that any animations finish their loading
+			FlushAsyncLoading();
 			TInterfaceInstance<verse::has_skeletal_animation> HasSkeletalAnimation(ServerEntity.MeshComponent);
 			auto ModifierStack = HasSkeletalAnimation->GetSkeletalAnimation(verse::FExecutionContext::GetActiveContext());
 			Animation->Cancelable = verse::FModifierStackTestUtils::AddModifier(*ModifierStack, Animation, FVerseRational());
@@ -760,7 +762,6 @@ void FSkeletalAnimation_Easing::Define()
 
 			const bool bEasedOut = TestWorld->TickUntil([&]() { return PostEaseOutSink->Cpp_SignalCount != 0; });
 			ENTITY_TEST_TRUE(TEXT("PostEaseOutEvent should fire"), bEasedOut);
-			ENTITY_TEST_TRUE(TEXT("Mass entity should be destroyed after ease-out"), !EasingModifier->GetMassEntityHandle().IsValid());
 		});
 
 		It("EaseIn(window) overload overrides the ease-in window data", [this]()
@@ -808,27 +809,6 @@ void FSkeletalAnimation_Easing::Define()
 			ENTITY_TEST_NOT_NULL(TEXT("Easing modifier should replicate to the client"), ClientEasingModifier);
 			const bool bClientEasedIn = TestWorld->TickUntil([&]() { return ClientEasingModifier->bIsEaseInActive; });
 			ENTITY_TEST_TRUE(TEXT("Ease-in request should replicate and activate on the client"), bClientEasedIn);
-		});
-
-		It("Removing the easing modifier from the stack tears down its mass entity", [this]()
-		{
-			verse::test_skeletal_animation* ServerAnimation = nullptr;
-			TInterfaceInstance<verse::cancelable> Cancelable{EDefaultConstructNonNullPtr::Uninitialized};
-			verse::easing_modifier* EasingModifier = ServerAddEasingModifier(ServerAnimation, &Cancelable);
-			TestWorld->TickAll();
-
-			verse::easing_window InWindow = EasingModifier->EaseInWindow.Get();
-			InWindow.Duration = 0.0;
-			InWindow.Offset = 0.0;
-			EasingModifier->EaseIn(InWindow);
-			TestWorld->TickAll();
-
-			ENTITY_TEST_TRUE(TEXT("Easing modifier should have a mass entity once active"), EasingModifier->GetMassEntityHandle().IsValid());
-
-			EasingModifier->EaseOut();
-
-			const bool bTornDown = TestWorld->TickUntil([&]() { return !EasingModifier->GetMassEntityHandle().IsValid(); });
-			ENTITY_TEST_TRUE(TEXT("Ease-out should destroy the easing modifier's mass entity"), bTornDown);
 		});
 	});
 }

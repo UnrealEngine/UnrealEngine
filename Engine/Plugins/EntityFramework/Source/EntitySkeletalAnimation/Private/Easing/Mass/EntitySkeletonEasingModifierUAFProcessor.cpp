@@ -2,12 +2,13 @@
 
 #include "EntitySkeletonEasingModifierUAFProcessor.h"
 
-#include "EntitySkeletonEasingModifierUAFFragment.h"
+#include "Mass/EntitySkeletonModifierSystemFragment.h"
 #include "MassExecutionContext.h"
-#include "Easing/EntitySkeletonEasingModifierImpl.h"
-#include "Easing/UAFEntitySkeletonEasingModifierInput.h"
 #include "Mass/EntityEasingModifierSampledEasingProcessor.h"
 #include "Mass/EntityEasingModifierSampledEasingFragment.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "Module/ModuleTaskContext.h"
+#include "Module/UAFWeakSystemReference.h"
 
 UEntitySkeletonEasingModifierUAFProcessor::UEntitySkeletonEasingModifierUAFProcessor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -21,7 +22,7 @@ UEntitySkeletonEasingModifierUAFProcessor::UEntitySkeletonEasingModifierUAFProce
 void UEntitySkeletonEasingModifierUAFProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FEntityEasingModifierSampledEasingFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FEntitySkeletonEasingModifierUAFFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FEntitySkeletonModifierSystemFragment>(EMassFragmentAccess::ReadOnly);
 }
 
 void UEntitySkeletonEasingModifierUAFProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
@@ -33,19 +34,26 @@ void UEntitySkeletonEasingModifierUAFProcessor::Execute(FMassEntityManager& Enti
 		[this](FMassExecutionContext& Context)
 		{
 			TConstArrayView<FEntityEasingModifierSampledEasingFragment> EasingFragments = Context.GetFragmentView<FEntityEasingModifierSampledEasingFragment>();
-			TConstArrayView<FEntitySkeletonEasingModifierUAFFragment> SkeletonEasingFragments = Context.GetFragmentView<FEntitySkeletonEasingModifierUAFFragment>();
+			TConstArrayView<FEntitySkeletonModifierSystemFragment> SystemFragments = Context.GetFragmentView<FEntitySkeletonModifierSystemFragment>();
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				const FEntityEasingModifierSampledEasingFragment& EasingFragment = EasingFragments[EntityIt];
-				const FEntitySkeletonEasingModifierUAFFragment& SkeletonEasingFragment = SkeletonEasingFragments[EntityIt];
+				const FEntitySkeletonModifierSystemFragment& SystemFragment = SystemFragments[EntityIt];
 
-				SkeletonEasingFragment.GraphReference.QueueTask([CurrentParameter = EasingFragment.Result](const UE::UAF::FInstanceTaskContext& InContext)
+				const float CurrentParameter = EasingFragment.Result;
+
+				// Drive the easing entry's blend weight variable directly (weak access, this runs on a worker thread).
+				const FUAFWeakSystemReference EntrySystemRef(SystemFragment.System);
+				if (EntrySystemRef.IsValid())
 				{
-					ensure(InContext.AccessVariablesStruct<FUAFEntitySkeletonEasingModifierInput>([CurrentParameter](FUAFEntitySkeletonEasingModifierInput& InEasingModifierInput)
+					EntrySystemRef.QueueTask([CurrentParameter](const UE::UAF::FModuleTaskContext& InContext)
 					{
-						InEasingModifierInput.TargetInputWeight = CurrentParameter;
-					}));
-				});
+						InContext.AccessVariable<float>(FUAFRunAnimNodeData::GetWeightVariableReference(), [CurrentParameter](float& InWeight)
+						{
+							InWeight = CurrentParameter;
+						});
+					});
+				}
 			}
 		});
 }

@@ -3,6 +3,8 @@
 #include "VirtualValueBundle_SystemOutput.h"
 
 #include "Graph/UAFSystemOutputComponent.h"
+#include "Module/UAFWeakSystemReference.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 
 namespace UE::UAF
 {
@@ -38,4 +40,9 @@ void FVirtualValueBundle_SystemOutput::ReadSystemOutput() const
 	});
 }
 
+}
+
+void FUAFValueBundle::SetAsSystemOutput(const FUAFWeakSystemReference& InSystemReference)
+{
+	SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(InSystemReference);
 }

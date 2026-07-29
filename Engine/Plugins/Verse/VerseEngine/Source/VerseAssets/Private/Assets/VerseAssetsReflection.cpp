@@ -10,12 +10,12 @@
 #include "Assets/VerseParticleDataChannelReflection.h"
 #include "ISolarisModule.h"
 #include "Assets/VerseAnimationReflection.h"
+#include "Assets/VerseUAFSystemReflection.h"
 #include "Assets/VerseSkeletalMeshReflection.h"
 #include "PropertyInterface/PropertyInterfaceReflection.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
 #include "Assets/VerseControlRigReflection.h"
 #include "Assets/VerseTextureReflection.h"
-#include "Assets/VerseControlRigReflection.h"
 
 namespace verse
 {
@@ -49,6 +49,7 @@ namespace VerseAssetsReflection
 				ParticleReflection::MakeParticleSystemAssetReflection(verse::particle_system::StaticClass()->GetName()),
 				MakeShared<ParticleReflection::FParticleDataChannelReflection>(verse::particle_data_channel::StaticClass()->GetName()),
 				MakeShared<AnimationReflection::FAnimationReflection>(animation_sequence::StaticClass()->GetName()),
+				MakeShared<UAFSystemReflection::FUAFSystemReflection>(uaf_system::StaticClass()->GetName()),
 				MakeShared<FInstancedPropertyInterfaceAssetReflection>(property_interface_UE5_definition::StaticClass()->GetName()),
 				MakeShared<TextureReflection::FTextureReflection>(texture::StaticClass()->GetName()),
 				MakeShared<ControlRigReflection::FControlRigReflection>(control_rig::StaticClass()->GetName()),

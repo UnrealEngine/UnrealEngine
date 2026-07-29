@@ -17,6 +17,7 @@
 #include "Assets.client_asset.gen.h"
 #include "Assets.control_rig.gen.h"
 #include "Assets.control_rig_blueprint.gen.h"
+#include "Assets.uaf_system.gen.h"
 #include "Assets.font.gen.h"
 #include "Assets.image_dimensions.gen.h"
 #include "Assets.input_action.gen.h"
@@ -455,6 +456,14 @@ public:
 class control_rig_blueprint : public asset
 {
 	CONTROL_RIG_BLUEPRINT_DEF()
+
+public:
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+class uaf_system : public asset
+{
+	UAF_SYSTEM_DEF()
 
 public:
 	UE_API virtual UClass* GetAssetStaticClass() const override;

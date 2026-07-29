@@ -4,16 +4,16 @@
 
 #include "MassProcessor.h"
 #include "MassEntityQuery.h"
-#include "EntityModifierReplicationProcessor.generated.h"
+#include "EntityModifierRelevancyProcessor.generated.h"
 
-/** Processor responsible for tracking modifier replication on servers */
+/** Processor responsible for tracking modifier relevancy */
 UCLASS()
-class UEntityModifierReplicationProcessor : public UMassProcessor
+class UEntityModifierRelevancyProcessor : public UMassProcessor
 {
 	GENERATED_BODY()
 
 public:
-	UEntityModifierReplicationProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	UEntityModifierRelevancyProcessor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;

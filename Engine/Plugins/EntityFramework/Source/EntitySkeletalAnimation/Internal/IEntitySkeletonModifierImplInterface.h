@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "IEntityModifierImplInterface.h"
 #include "UObject/Interface.h"
 #include "InterfaceInstance.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/UAFAssetData.h"
 #include "Graph/WeakAnimGraphReference.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "VerseString.h"
@@ -17,8 +20,12 @@ class modifier;
 class listenable;
 }
 
+class UEntitySkeletonModifierStackImpl;
+struct FUAFWeakSystemReference;
+struct FMeshEntityComponentImpl_Skinned;
+
 UINTERFACE()
-class UEntitySkeletonModifierImplInterface : public UInterface
+class UEntitySkeletonModifierImplInterface : public UEntityModifierImplInterface
 {
 	GENERATED_BODY()
 };
@@ -27,27 +34,22 @@ class UEntitySkeletonModifierImplInterface : public UInterface
 // Implementations are meant to themselves be stateless (hence the const functions). 
 // Functions will be called on the CDO. 
 // Any required state can be supported by Mass.
-class IEntitySkeletonModifierImplInterface
+class IEntitySkeletonModifierImplInterface : public IEntityModifierImplInterface
 {
 	GENERATED_BODY()
 
 public:
-	// Get the Verse class key that this impl supports
-	// e.g. animation_sequence::StaticClass()->GetClassPathName() for asset-supporting impls
-	// e.g. easing_modifier::StaticClass()->GetClassPathName() for modifier-supporting impls
-	virtual FTopLevelAssetPath GetClassKeyType() const = 0;
-
-	// Called by modifier(skeleton) implementations when the modifier needs to create its resources
-	virtual void OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const = 0;
-
-	// Called by modifier(skeleton) stack implementations when the modifier needs to destroy its resources
-	virtual void OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const = 0;
-
 	// Lazily create the modifier(skeleton)'s UAF graph against the evaluating target's UAF system, if it does not already exist. 
-	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const {}
+	// NOTE: InMeshImpl is provided temporarily here as UAF systems currently require it. In the end we need to allow UAF systems to 
+	// run standalone (or be able to transitively output to multiple meshes)
+	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const {}
 
-	// Get the anim graph reference for this modifier(skeleton)
-	virtual UE::UAF::FWeakAnimGraphReference GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const = 0;
+	// Chaining lifecycle. OnAttachInput wires this modifier's system(s) to read the incoming pose from the entry below
+	// (PrerequisiteSystem; invalid = ref pose for the base entry) and tick after it; OnDetachInput removes that wiring. The
+	// stack detaches every entry, then attaches them in order, each reconcile -- so a reorder cannot leave a stale
+	// dependency. The easing modifier overrides to also feed/unfeed its eased target sub-entry.
+	virtual void OnAttachInput(TInterfaceInstance<verse::modifier> InModifier, FUAFWeakSystemReference InPrerequisiteSystem) const;
+	virtual void OnDetachInput(TInterfaceInstance<verse::modifier> InModifier) const;
 
 	// Called when a property has been set in verse on a property contained in a modifier
 	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const {}

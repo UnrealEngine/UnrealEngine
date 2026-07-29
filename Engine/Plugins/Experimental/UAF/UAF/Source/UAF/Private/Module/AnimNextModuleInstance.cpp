@@ -287,6 +287,18 @@ void FAnimNextModuleInstance::RemoveAllTickDependencies()
 	}
 }
 
+#if UE_ENABLE_DEBUG_DRAWING
+void FAnimNextModuleInstance::RemoveDebugDrawPrimitive()
+{
+	check(IsInGameThread());
+
+	if (DebugDraw)
+	{
+		DebugDraw->RemovePrimitive();
+	}
+}
+#endif
+
 void FAnimNextModuleInstance::ResetBindingsAndInstanceData()
 {
 	using namespace UE::UAF;

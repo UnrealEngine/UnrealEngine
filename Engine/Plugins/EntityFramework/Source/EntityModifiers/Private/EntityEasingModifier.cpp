@@ -2,14 +2,15 @@
 
 #include "EntityEasingModifier.h"
 
+#include "EntityModifiersModule.h"
 #include "SceneGraph.easing_modifier_base.gen.ipp"
 #include "SceneGraph.easing_modifier.gen.ipp"
 #include "SceneGraph.easing_window.gen.ipp"
 #include "Verse.modifier.gen.h"
 #include "EntityModifiersUtils.h"
 #include "ExecutionEngine.h"
-#include "IEntityEasingModifierImplInterface.h"
-#include "IEntityModifierEvaluateRelevancySource.h"
+#include "IEntityModifierImplInterface.h"
+#include "IEntityModifierRelevancyTarget.h"
 #include "IEntityTimerInterface.h"
 #include "MassExecutionContext.h"
 #include "SimulationEntity.h"
@@ -26,7 +27,7 @@
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Vector3.h"
 #include "VerseValue.h"
-#include "Mass/EntityModifierEvaluateRelevancyFragment.h"
+#include "Mass/EntityModifierRelevancyFragment.h"
 
 namespace verse::Easing
 {
@@ -114,7 +115,7 @@ void UEntityEasingModifierBase::ProcessEaseRequest()
 	UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::ProcessEaseRequest: %ls.", *verse::Modifiers::NetModeToString(this), EaseRequest.Type == FEntityEasingModifierEaseRequestType::EaseIn ? TEXT("EaseIn") : TEXT("EaseOut"));
 	
 	verse::easing_modifier* EasingModifier = CastChecked<verse::easing_modifier>(this);
-	EasingModifier->AddMassEasingFragment();
+	EasingModifier->AddMassEasingFragments();
 
 	UWorld* World = GetWorld();
 	if (World)
@@ -168,33 +169,6 @@ namespace verse
 
 EASING_MODIFIER_IMPL()
 
-namespace Easing
-{
-	// Global map of value-type class path (the t in easing_modifier(t)) -> modifier implementations. Used by the CustomEvaluate pass.
-	static TMap<FTopLevelAssetPath, const IEntityEasingModifierImplInterface*> GValueTypeImplMap;
-}
-
-void easing_modifier::RegisterTypes()
-{
-	Easing::GValueTypeImplMap.Reset();
-	for (TObjectIterator<UClass> It; It; ++It)
-	{
-		const UClass* Class = *It;
-		if (Class->ImplementsInterface(UEntityEasingModifierImplInterface::StaticClass()))
-		{
-			IEntityEasingModifierImplInterface* ImplInterface = Cast<IEntityEasingModifierImplInterface>(Class->GetDefaultObject());
-			check(ImplInterface);
-			ensure(!Easing::GValueTypeImplMap.Contains(ImplInterface->GetValueType()));
-			Easing::GValueTypeImplMap.Add(ImplInterface->GetValueType(), ImplInterface);
-		}
-	}
-}
-
-void easing_modifier::UnregisterTypes()
-{
-	Easing::GValueTypeImplMap.Empty();
-}
-
 bool easing_modifier::TryCreateModifier()
 {
 	UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::TryCreateModifier.", *verse::Modifiers::NetModeToString(this));
@@ -205,9 +179,12 @@ bool easing_modifier::TryCreateModifier()
 		return false;
 	}
 
-	if(World->IsNetMode(NM_DedicatedServer))
+	// Create mass entity now we have a world
+	CreateMassEntity();
+
+	if(World->IsNetMode(NM_DedicatedServer) && !bInitialClientDataReplicated)
 	{
-		// Create sampled approximations of easing modifiers on servers/standalone - modifiers are not necessarily replicated as they
+		// Create sampled approximations of easing modifiers on servers - modifiers are not necessarily replicated as they
 		// may be user defined Verse code.
 		// This can potentially cause issues with exotic use cases, such as modifiers that map to large ranges, or very long easing windows, but 
 		// covers a multitude of common use cases
@@ -249,11 +226,19 @@ bool easing_modifier::TryCreateModifier()
 		}
 	}
 
-	// Create mass entity now we have a world
-	CreateMassEntity();
+	if (const IEntityModifierImplInterface* ImplInterface = GetCachedModifierImpl())
+	{
+		ImplInterface->OnModifierCreate(this);
+	}
 
 	// This will process any ease requests we might have on creation
 	ProcessEaseRequest();
+
+	// Mark our targets as needing an update to their structure
+	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
+	{
+		RelevancyFragment->BumpTargetsGeneration();
+	}
 
 	UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::TryCreateModifier: Success!", *verse::Modifiers::NetModeToString(this));
 	
@@ -265,23 +250,16 @@ void easing_modifier::CreateMassEntity()
 	if (!GetMassEntityHandle().IsValid())
 	{
 		UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::CreateMassEntity", *verse::Modifiers::NetModeToString(this));
-		
-		// Create the Mass entity for the easing_modifier, without the (t:type). Resources live on the modifier itself (not a single owning stack), 
-		// so it works standalone and in multiple stacks simultaneously.
-		TArray<FConstStructView, TInlineAllocator<3>> Fragments;
-		FEntityEasingModifierFragment EasingFragment(this);
-		Fragments.Add(FConstStructView::Make(EasingFragment));
-		FEntityTimerFragment TimerFragment(this, std::numeric_limits<double>::infinity(), NAME_None);
-		Fragments.Add(FConstStructView::Make(TimerFragment));
-		FEntityModifierEvaluateRelevancyFragment RelevancyFragment(this);
-		Fragments.Add(FConstStructView::Make(RelevancyFragment));
 
+		TArray<FConstStructView, TInlineAllocator<1>> Fragments;
+		FEntityModifierRelevancyFragment RelevancyFragment(this);
+		Fragments.Add(FConstStructView::Make(RelevancyFragment));
 		SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(this, Fragments));
 		ensure(GetMassEntityHandle().IsValid());
 	}
 }
 
-void easing_modifier::AddMassEasingFragment()
+void easing_modifier::AddMassEasingFragments()
 {
 	FMassEntityView EntityView = Easing::MassUtils::GetEntityView(this, GetMassEntityHandle());
 	if (EntityView.IsValid())
@@ -289,27 +267,43 @@ void easing_modifier::AddMassEasingFragment()
 		// Add easing fragment if we dont have one already
 		if (!EntityView.HasFragment<FEntityEasingModifierSampledEasingFragment>())
 		{
-			TArray<FConstStructView, TInlineAllocator<1>> Fragments;
+			TArray<FConstStructView, TInlineAllocator<3>> Fragments;
 			FEntityEasingModifierSampledEasingFragment SampledEasingFragment(this);
 			Fragments.Add(FConstStructView::Make(SampledEasingFragment));
+			FEntityEasingModifierFragment EasingFragment(this);
+			Fragments.Add(FConstStructView::Make(EasingFragment));
+			FEntityTimerFragment TimerFragment(this, std::numeric_limits<double>::infinity(), NAME_None);
+			Fragments.Add(FConstStructView::Make(TimerFragment));
 			Easing::MassUtils::AddFragmentListToEntity(this, GetMassEntityHandle(), Fragments);
 		}
 	}
 }
 
-void easing_modifier::OnDestroyModifier()
+void easing_modifier::RemoveMassEasingFragments()
 {
-	DestroyMassEntity();
+	FMassEntityView EntityView = Easing::MassUtils::GetEntityView(this, GetMassEntityHandle());
+	if (EntityView.IsValid())
+	{
+		Easing::MassUtils::RemoveFragmentListFromEntity(this, GetMassEntityHandle(), 
+			{ 
+				FEntityEasingModifierSampledEasingFragment::StaticStruct(),
+				FEntityEasingModifierFragment::StaticStruct(),
+				FEntityTimerFragment::StaticStruct()
+			});
+	}
 }
 
-void easing_modifier::DestroyMassEntity()
+void easing_modifier::OnDestroyModifier()
 {
 	if (GetMassEntityHandle().IsValid())
 	{
-		UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::DestroyMassEntity", *verse::Modifiers::NetModeToString(this));
+		UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::OnDestroyModifier", *verse::Modifiers::NetModeToString(this));
 
-		// Destroying the Mass entity also removes the easing UAF fragment (FEntitySkeletonEasingModifierUAFFragment)
-		// that EnsureUAFDataPresent added to it, so the graph is released here rather than on stack removal.
+		if (const IEntityModifierImplInterface* ImplInterface = GetCachedModifierImpl())
+		{
+			ImplInterface->OnModifierDestroy(this);
+		}
+
 		verse::Easing::MassUtils::DestroyEntity(this, GetMassEntityHandle());
 		SetMassEntityHandle(FMassEntityHandle());
 	}
@@ -351,9 +345,8 @@ void easing_modifier::OnTimerEvent(FName InEventName)
 				UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::OnTimerEvent PostEaseOutEvent", *verse::Modifiers::NetModeToString(this));
 				CallEvent(PostEaseOutEvent);
 
-				// Once we have eased-out, we destroy our mass entity so we dont perform any more work
-				// until another ease-in
-				DestroyMassEntity();
+				// Once we have eased-out, we remove the easing fragments so we dont perform any more work until another ease-in
+				RemoveMassEasingFragments();
 			}
 			else
 			{
@@ -367,14 +360,37 @@ void easing_modifier::OnTimerEvent(FName InEventName)
 			{
 				UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::OnTimerEvent PostEaseOutEvent", *verse::Modifiers::NetModeToString(this));
 
-				// Once we have eased-out, we destroy our mass entity so we dont perform any more work
-				// until another ease-in
-				DestroyMassEntity();
+				// Once we have eased-out, we remove the easing fragments so we dont perform any more work until another ease-in
+				RemoveMassEasingFragments();
 			}
 		}
 	}
 }
 
+TConstArrayView<TInterfaceInstance<verse::modifier>> easing_modifier::GetLinkedModifiers() const
+{
+	if (Target.Get().GetObject().IsInitialized())
+	{
+		return TConstArrayView<TInterfaceInstance<verse::modifier>>(&Target.Get(), 1);
+	}
+	return TConstArrayView<TInterfaceInstance<verse::modifier>>();
+}
+
+void easing_modifier::OnRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget)
+{
+	if(const IEntityModifierImplInterface* ModifierImpl = GetModifierImpl(InTarget->GetStructType()))
+	{
+		ModifierImpl->OnRelevantWith(this, InTarget);
+	}
+}
+
+void easing_modifier::OnRemoveRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget)
+{
+	if(const IEntityModifierImplInterface* ModifierImpl = GetModifierImpl(InTarget->GetStructType()))
+	{
+		ModifierImpl->OnRemoveRelevantWith(this, InTarget);
+	}
+}
 
 FVerseValue easing_modifier::Evaluate(FVerseValue const& InValue)
 {
@@ -396,27 +412,6 @@ FVerseValue easing_modifier::Evaluate(FVerseValue const& InValue)
 	}
 
 	return InValue;
-}
-
-const IEntityEasingModifierImplInterface* easing_modifier::GetEasingImpl(TObjectPtr<UStruct> InStructType) const
-{
-	if (CachedImpl == nullptr)
-	{
-		// The InStructType encodes the type t
-		CachedImpl = Cast<UObject>(Easing::GValueTypeImplMap.FindRef(InStructType->GetStructPathName()));
-	}
-	return Cast<IEntityEasingModifierImplInterface>(CachedImpl);
-}
-
-void easing_modifier::CustomEvaluate(const FEntityModifierContext& InContext)
-{
-	LazyCreate();
-
-	// Forward to impl if we have one
-	if (const IEntityEasingModifierImplInterface* ImplInterface = GetEasingImpl(InContext.Type))
-	{
-		ImplInterface->CustomEvaluate(this, InContext);
-	}
 }
 
 void easing_modifier::EaseIn()

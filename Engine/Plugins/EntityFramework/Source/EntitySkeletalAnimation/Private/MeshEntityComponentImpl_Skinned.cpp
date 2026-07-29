@@ -558,6 +558,7 @@ void FMeshEntityComponentImpl_Skinned::DestroyMeshObject()
 void FMeshEntityComponentImpl_Skinned::InitializeSkinning()
 {
 	WriteSerialNumber = 0;
+	LastRenderOutputSystemRef = FUAFWeakSystemReference();
 	UpdateSkinning(true);
 }
 
@@ -571,6 +572,11 @@ void FMeshEntityComponentImpl_Skinned::InitializeBounds()
 	WorldBounds = LocalBounds.TransformBy(InLocalToWorld);
 }
 
+verse::modifier_stack* FMeshEntityComponentImpl_Skinned::GetModifierStack() const
+{
+	return ModifierStackImpl ? ModifierStackImpl->GetStack().Get() : nullptr;
+}
+
 void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreating)
 {
 	if(MeshObject)
@@ -580,7 +586,7 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 		// Drive the modifier_stack(skeleton) traversal poll before reading the pose
 		if (ModifierStackImpl)
 		{
-			ModifierStackImpl->EvaluateStackForUAF();
+			ModifierStackImpl->ReconcileModifierSystems();
 		}
 
 		// Here we attempt to read the pose from the UAF pose component that we assume is attached to our modifier stack
@@ -839,18 +845,32 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 			}
 		};
 
-		auto ReadOutputPoseComponent = [WriteSerialNumber = WriteSerialNumber, &bPoseWasRead, &CurrentPoseSerialNumber, &PreviousPoseSerialNumber, &ReadOutputPose](TConstStructView<FUAFSystemOutputComponent> InComponent)
-		{
-			const FUAFSystemOutputComponent& OutputComponent = InComponent.Get<FUAFSystemOutputComponent>();
-			CurrentPoseSerialNumber = OutputComponent.GetCurrentPoseSerialNumber();
-			PreviousPoseSerialNumber = OutputComponent.GetPreviousPoseSerialNumber();
-			bPoseWasRead = OutputComponent.GenerateRenderData(WriteSerialNumber, ReadOutputPose);
-		};
-
 		// Skip any pose calculations for non-observable animation
 		if (ensure(ModifierStackImpl) && verse::SkeletalAnimation::IsOutputObservable(ModifierStackImpl->GetStack()))
 		{
-			ensure(ModifierStackImpl->SystemReference.ReadComponent<FUAFSystemOutputComponent>(ReadOutputPoseComponent));
+			const FUAFWeakSystemReference RenderOutputRef = ModifierStackImpl->GetRenderOutputSystemRef();
+
+			// PoseSerialNumber is the render-output system's own counter. When that system changes (e.g. an entry was
+			// added/removed on top of the stack), the previous system's serial is meaningless against the new system's
+			// independent counter -- a coincidental match would make GenerateRenderData skip the read and leave the mesh
+			// on a stale pose. Detect the source change and force a read (serial 0) so the new pose is always picked up.
+			const uint32 LocalWriteSerialNumber = (RenderOutputRef == LastRenderOutputSystemRef) ? WriteSerialNumber : 0u;
+			LastRenderOutputSystemRef = RenderOutputRef;
+
+			auto ReadOutputPoseComponent = [LocalWriteSerialNumber = LocalWriteSerialNumber, &bPoseWasRead, &CurrentPoseSerialNumber, &PreviousPoseSerialNumber, &ReadOutputPose](TConstStructView<FUAFSystemOutputComponent> InComponent)
+			{
+				const FUAFSystemOutputComponent& OutputComponent = InComponent.Get<FUAFSystemOutputComponent>();
+				CurrentPoseSerialNumber = OutputComponent.GetCurrentPoseSerialNumber();
+				PreviousPoseSerialNumber = OutputComponent.GetPreviousPoseSerialNumber();
+				bPoseWasRead = OutputComponent.GenerateRenderData(LocalWriteSerialNumber, ReadOutputPose);
+			};
+
+			// An empty modifier stack has no render-output system (GetRenderOutputSystemRef returns an invalid
+			// reference); there is nothing to read
+			if (RenderOutputRef.IsValid())
+			{
+				ensure(RenderOutputRef.ReadComponent<FUAFSystemOutputComponent>(ReadOutputPoseComponent));
+			}
 		}
 
 		// If pose wasnt read, fill with ref-pose as a fallback if we require our dynamic data to be present on render state recreation

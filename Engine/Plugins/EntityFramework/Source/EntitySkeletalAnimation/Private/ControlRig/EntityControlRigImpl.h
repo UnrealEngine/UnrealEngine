@@ -16,11 +16,13 @@ class UEntityControlRigBaseImpl : public UObject, public IEntitySkeletonModifier
 	GENERATED_BODY()
 
 	// IEntitySkeletonModifierImplInterface interface
-	virtual FTopLevelAssetPath GetClassKeyType() const override PURE_VIRTUAL(UEntityControlRigBaseImpl::GetClassKeyType, return FTopLevelAssetPath(); );
-	virtual void OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual void OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
-	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const override;
-	virtual UE::UAF::FWeakAnimGraphReference GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual TNotNull<UClass*> GetModifierType() const override;
+	virtual TNotNull<UStruct*> GetValueType() const override;
+	virtual UClass* GetImplType() const override PURE_VIRTUAL(UEntityControlRigBaseImpl::GetImplType, return nullptr; );
+	virtual void OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const override;
+	virtual void OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual void OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
+	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const override;
 	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const override;
 	virtual void HandlePlay(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void HandlePause(TInterfaceInstance<verse::modifier> InModifier) const override;
@@ -32,7 +34,7 @@ class UEntityControlRigBlueprintImpl : public UEntityControlRigBaseImpl
 	GENERATED_BODY()
 
 	// IEntitySkeletonModifierImplInterface interface
-	virtual FTopLevelAssetPath GetClassKeyType() const override;
+	virtual UClass* GetImplType() const override;
 };
 
 UCLASS()
@@ -41,17 +43,5 @@ class UEntityControlRigRuntimeAssetImpl : public UEntityControlRigBaseImpl
 	GENERATED_BODY()
 
 	// IEntitySkeletonModifierImplInterface interface
-	virtual FTopLevelAssetPath GetClassKeyType() const override;
-};
-
-USTRUCT(meta = (Hidden))
-struct FUAFGraphFactoryAsset_EntityControlRig : public FUAFGraphFactoryAsset_EntitySkeletalAnimationBase
-{
-	GENERATED_BODY()
-
-	FUAFGraphFactoryAsset_EntityControlRig() = default;
-	FUAFGraphFactoryAsset_EntityControlRig(TNonNullPtr<verse::skeletal_animation> InSkeletalAnimation)
-		: FUAFGraphFactoryAsset_EntitySkeletalAnimationBase(InSkeletalAnimation)
-	{
-	}
+	virtual UClass* GetImplType() const override;
 };

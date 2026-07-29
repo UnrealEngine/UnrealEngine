@@ -3,33 +3,30 @@
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 
 #include "EntitySkeletalAnimation.h"
-#include "EntitySkeleton.h"
-#include "ExecutionEngine.h"
-#include "VerseValue.h"
-#include "Verse.modifier.gen.h"
-#include "Injection/InjectionUtils.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "VerseModifierStack.h"
-#include "Injection/InjectionSiteTrait.h"
 #include "Cancelable.h"
 #include "Entity.h"
-#include "EntityModifierStackAsset.h"
-#include "UAFGraphFactoryAsset_SkeletonModifier.h"
+#include "EntityEasingModifier.h"
+#include "EntitySkeleton.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "IEntitySkeletonModifierImplInterface.h"
-#include "LayerStackTrait.h"
 #include "ReplicationEntityComponent.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "UAF/UAFAssetFactory.h"
 #include "Utils/ContentScopeRepository.h"
-#include "EntityEasingModifier.h"
-#include "EntityModifiersUtils.h"
-#include "EntitySkeletonModifierUAFContextData.h"
-
-FUAFWeakSystemReference UEntitySkeletonModifierStackImpl::GetSystemReference() const
-{
-	return FUAFWeakSystemReference(SystemReference);
-}
+#include "MeshEntityComponentImpl_Skinned.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/UAFAssetData.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "Mass/EntitySkeletonModifierSystemFragment.h"
+#include "Mass/MassUtils.h"
+#include "Module/ModuleTaskContext.h"
+#include "Module/UAFWeakSystemReference.h"
+#include "Module/UAFSystemAssetData.h"
+#include "Module/SystemDependency.h"
+#include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "Graph/UAFIncomingPoseComponent.h"
+#include "UAF/EntityUAFUtils.h"
 
 void UEntitySkeletonModifierStackImpl::OnModifierAdded(const FVerseModifierStackEntry& InEntry)
 {
@@ -43,12 +40,28 @@ void UEntitySkeletonModifierStackImpl::OnModifierRemoved(const FVerseModifierSta
 
 void UEntitySkeletonModifierStackImpl::OnModifiersChanged()
 {
-	UWorld* World = GetWorld();
-	if (World && World->IsNetMode(NM_DedicatedServer))
+	BumpStructureGeneration();
+	ReconcileModifierSystems();
+}
+
+FUAFWeakSystemReference UEntitySkeletonModifierStackImpl::GetRenderOutputSystemRef() const
+{
+	TNonNullPtr<verse::modifier_stack> Stack = GetStack();
+	
+	// The top entry's system drives the mesh; invalid when the stack is empty (the mesh renders its ref pose).
+	TOptional<FVerseModifierStackEntry> LastEntry = Stack->GetStackEntry(Stack->GetNumStackEntries() - 1);
+	if (LastEntry.IsSet())
 	{
-		// Call EvaluateStack on the server to ensure we get our stack properly updated
-		EvaluateStackForRelevancy();
+		if (const UEntityModifierBase* TopModifier = Cast<UEntityModifierBase>(LastEntry.GetValue().GetModifier().GetObject().Get()))
+		{
+			if (const FEntitySkeletonModifierSystemFragment* Fragment = TopModifier->GetMassFragment<FEntitySkeletonModifierSystemFragment>())
+			{
+				return FUAFWeakSystemReference(Fragment->System);
+			}
+		}
 	}
+
+	return FUAFWeakSystemReference();
 }
 
 uint32 UEntitySkeletonModifierStackImpl::GetGeneration() const
@@ -56,152 +69,195 @@ uint32 UEntitySkeletonModifierStackImpl::GetGeneration() const
 	return GetStructureGeneration();
 }
 
-TObjectPtr<UObject> UEntitySkeletonModifierStackImpl::GetSourceObject() const
+void UEntitySkeletonModifierStackImpl::BumpGeneration()
+{
+	BumpStructureGeneration();
+}
+
+TObjectPtr<UObject> UEntitySkeletonModifierStackImpl::GetNetRelevantObject() const
 {
 	verse::entity* Entity = GetTypedOuter<verse::entity>();
 	check(Entity);
 	return Entity;
 }
 
-void UEntitySkeletonModifierStackImpl::EvaluateStack(TFunctionRef<void(TInterfaceInstance<verse::modifier>)> InVisitorFunc) const
+TObjectPtr<UStruct> UEntitySkeletonModifierStackImpl::GetStructType() const
 {
-	verse::entity* Entity = GetTypedOuter<verse::entity>();
-	check(Entity);
-
-	const int32 NumEntries = GetNumStackEntries();
-	for (int32 EntryIndex = 0; EntryIndex < NumEntries; ++EntryIndex)
-	{
-		const TOptional<FVerseModifierStackEntry> Entry = GetStackEntry(EntryIndex);
-		if (Entry.IsSet())
-		{
-			InVisitorFunc(Entry.GetValue().GetModifier());
-		}
-	}
+	return verse::skeleton::StaticClass();
 }
 
-void UEntitySkeletonModifierStackImpl::EvaluateStackForRelevancy()
+void UEntitySkeletonModifierStackImpl::ReconcileModifierSystems()
 {
-	// Should only need this on servers
-	ensure(GetWorld() && GetWorld()->IsNetMode(NM_DedicatedServer));
+	using namespace UE::UAF;
 
-	verse::modifier_stack* Stack = GetStack();
-	verse::entity* Entity = GetTypedOuter<verse::entity>();
-	check(Entity);
-
-	FEntityModifierEvaluateRelevancyContextData ContextData
-	{
-		.Source = this,
-	};
-
-	FEntityModifierContext Context
-	{
-		.Entity = Entity,
-		.Type = verse::skeleton::StaticClass(),
-		.Generation = GetStructureGeneration(),
-		.ContextData = FStructView::Make(ContextData)
-	};
-
-	EvaluateStack([Context](TInterfaceInstance<verse::modifier> InModifier)
-	{
-		if (IEntityModifierInterface* SkeletonModifier = Cast<IEntityModifierInterface>(InModifier.GetObject().Get()))
-		{
-			SkeletonModifier->CustomEvaluate(Context);
-		}
-	});
-}
-
-void UEntitySkeletonModifierStackImpl::EvaluateStackForUAF(bool bForce)
-{
-	verse::modifier_stack* Stack = GetStack();
-	if (!verse::SkeletalAnimation::IsOutputObservable(Stack))
-	{
-		return;
-	}
-	
-	if (bForce)
-	{
-		BumpStructureGeneration();
-	}
-	
-	verse::entity* Entity = GetTypedOuter<verse::entity>();
-	check(Entity);
-	
-	FEntitySkeletonModifierUAFContextData ContextData
-	{
-		.System = GetSystemReference(),
-	};
-
-	FEntityModifierContext Context
-	{
-		.Entity = Entity,
-		.Type = verse::skeleton::StaticClass(),
-		.Generation = GetStructureGeneration(),
-		.ContextData = FStructView::Make(ContextData)
-	};
-
-	FUAFWeakSystemReference WeakSystemReference = GetSystemReference();
-	EvaluateStack([&Context](TInterfaceInstance<verse::modifier> InModifier)
-	{
-		if (IEntityModifierInterface* SkeletonModifier = Cast<IEntityModifierInterface>(InModifier.GetObject().Get()))
-		{
-			SkeletonModifier->CustomEvaluate(Context);
-		}
-	});
-
-	// Apply on change only. The structure fingerprint is the fast-path early-out for the common no-change
-	// frame; the collected element hash catches readiness transitions with no structural change (e.g. an
-	// asset finishing its async load makes a previously-unready modifier contribute an element), or
-	// Add/removes within a pass single window
-	FSHA1 CollectedHasher;
-	for (FUAFLayerStackElement& Element : ContextData.CollectedElements)
-	{
-		CollectedHasher.Update(Element.ElementDesc.Asset.Get().GetAssetTypeHash());
-	}
-
-	FSHAHash CollectedHash = CollectedHasher.Finalize();
-	if (Context.Generation == LastAppliedGeneration && CollectedHash == LastAppliedElementHash)
+	// Skip if we are tearing down/disabled
+	if (!bReconcileEnabled)
 	{
 		return;
 	}
 
-	LastAppliedGeneration = Context.Generation;
-	LastAppliedElementHash = CollectedHash;
+	// Early out if structure hasnt changed
+	const uint32 CurrentGeneration = GetStructureGeneration();
+	if (LastAppliedGeneration == CurrentGeneration)
+	{
+		return;
+	}
 
-	// The ordered, traversal-collected element set replaces UpdateStackMirror's entry-iterated set.
-	SystemReference.QueueInputTraitEvent(MakeShared<UE::UAF::FLayerStack_RefreshEvent>(MoveTemp(ContextData.CollectedElements)));
+	// Phase 1: Detach every input we attached on the previous reconcile, BEFORE relevancy (below) can destroy any
+	// system. Two reasons this must come first:
+	//   - RemoveSystemEventDependency pins the prerequisite system to locate the tick function to unhook; once that
+	//     system is destroyed the edge can never be removed and the subsequent is left with a dangling FTickPrerequisite.
+	//   - A prerequisite's tick function must not be freed while a subsequent still lists it as a prerequisite.
+	// Runs unconditionally (not gated on IsOutputObservable): these edges were created under IsOutputObservable on an
+	// earlier reconcile and must be torn down even if output has since become unobservable. Mirrors ResetModifierSystems.
+	for (TWeakObjectPtr<UObject> CachedSubsequentModifier : CachedSubsequentModifiers)
+	{
+		if (UObject* Subsequent = CachedSubsequentModifier.Get())
+		{
+			const IEntitySkeletonModifierImplInterface* SubsequentImpl = verse::skeletal_animation::GetImplForModifier(Subsequent);
+			check(SubsequentImpl);
+			SubsequentImpl->OnDetachInput(Subsequent);
+		}
+	}
+	CachedSubsequentModifiers.Reset();
+
+	// Phase 2: Reconcile relevancy. Any system this destroys (a modifier now relevant to no stack) is safe to free here:
+	// Phase 1 has already removed every inbound tick-function prerequisite we created that could reference it.
+	ReconcileModifierRelevancy();
+
+	if (verse::SkeletalAnimation::IsOutputObservable(GetStack()))
+	{
+		verse::modifier_stack* Stack = GetStack().Get();
+
+		CachedSubsequentModifiers.Reserve(Stack->GetNumStackEntries() * 2);
+
+		// Phase 3: Ensure UAF data is present
+		UE::UAF::FEntityUtils::VisitModifiers(Stack, [this](TInterfaceInstance<verse::modifier> InModifier)
+		{
+			if (const IEntitySkeletonModifierImplInterface* ModifierImpl = verse::skeletal_animation::GetImplForModifier(InModifier))
+			{
+				ModifierImpl->EnsureUAFDataPresent(InModifier, MeshImpl);
+			}
+		});
+
+		// Phase 4: Recreate dependencies according to the new stack ordering
+		UE::UAF::FEntityUtils::VisitModifierDependencies(Stack, [this](TInterfaceInstance<verse::modifier> InPrerequisite, TInterfaceInstance<verse::modifier> InSubsequent)
+		{
+			const IEntitySkeletonModifierImplInterface* PrerequisiteImpl = verse::skeletal_animation::GetImplForModifier(InPrerequisite);
+			const IEntitySkeletonModifierImplInterface* SubsequentImpl = verse::skeletal_animation::GetImplForModifier(InSubsequent);
+			UEntityModifierBase* PrerequisiteModifier = Cast<UEntityModifierBase>(InPrerequisite.GetObject().Get());
+			if (PrerequisiteImpl && PrerequisiteModifier && SubsequentImpl)
+			{
+				if (const FEntitySkeletonModifierSystemFragment* PrerequisiteFragment = PrerequisiteModifier->GetMassFragment<FEntitySkeletonModifierSystemFragment>())
+				{
+					SubsequentImpl->OnAttachInput(InSubsequent.GetObject().Get(), FUAFWeakSystemReference(PrerequisiteFragment->System));
+				}
+				
+				CachedSubsequentModifiers.Add(InSubsequent.GetObject());
+			}
+		});
+	}
+	
+	LastAppliedGeneration = CurrentGeneration;
+}
+
+void UEntitySkeletonModifierStackImpl::ResetModifierSystems()
+{
+	for (TWeakObjectPtr<UObject> CachedSubsequentModifier : CachedSubsequentModifiers)
+	{
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedSubsequentModifier.Get()))
+		{
+			const IEntitySkeletonModifierImplInterface* ModifierImpl = verse::skeletal_animation::GetImplForModifier(EntityModifier);
+			check(ModifierImpl);
+			ModifierImpl->OnDetachInput(EntityModifier);
+		}
+	}
+
+	CachedSubsequentModifiers.Reset();
+
+	for (TWeakObjectPtr<UObject> CachedRelevantModifier : CachedRelevantModifiers)
+	{
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get()))
+		{
+			EntityModifier->ClearRelevancy(this);
+
+			if (!EntityModifier->IsRelevant())
+			{
+				// If a modifier is no longer relevant to ANY source, release its UAF resources here to ensure that cleanup happens before the end of
+				// the frame - this is because tick functions and rendering primitives cannot outlive this frame
+				if (FEntitySkeletonModifierSystemFragment* SystemFragment = EntityModifier->GetMassFragment<FEntitySkeletonModifierSystemFragment>())
+				{
+					SystemFragment->DestroySystem();
+				}
+			}
+		}
+	}
+
+	CachedRelevantModifiers.Reset();
+
+	BumpStructureGeneration();
+}
+
+void UEntitySkeletonModifierStackImpl::ReconcileModifierRelevancy()
+{
+	// Phase 1: Clear cached modifiers that were relevant to this stack
+	for (TWeakObjectPtr<UObject> CachedRelevantModifier : CachedRelevantModifiers)
+	{
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get()))
+		{
+			EntityModifier->ClearRelevancy(this);
+		}
+	}
+
+	// Phase 2: Record the modifiers that are relevant this time
+	// Note on VisitNonCreated: We must visit non-'fully'-created here as relevancy is recorded in modifier's mass fragments
+	// which are only added on creation
+	TArray<TWeakObjectPtr<UObject>> NewlyRelevantModifiers;
+	NewlyRelevantModifiers.Reserve(GetStack()->GetNumStackEntries());
+	UE::UAF::FEntityUtils::VisitModifiers(GetStack().Get(), [this, &NewlyRelevantModifiers](TInterfaceInstance<verse::modifier> InModifier)
+	{
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(InModifier.GetObject().Get()))
+		{
+			EntityModifier->RecordRelevancy(this);
+			NewlyRelevantModifiers.Add(EntityModifier);
+		}
+	},
+	UE::UAF::FEntityUtils::EVisitMode::VisitNonCreated);
+	
+	// Phase 3: Cleanup any modifiers that are no longer relevant to ANY stack
+	// If a modifier is no longer relevant to ANY source, release its UAF resources here to ensure that cleanup happens before the end of
+	// the frame - this is because tick functions and rendering primitives cannot outlive this frame
+	for (TWeakObjectPtr<UObject> CachedRelevantModifier : CachedRelevantModifiers)
+	{
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get()))
+		{
+			if (!EntityModifier->IsRelevant())
+			{
+				if (FEntitySkeletonModifierSystemFragment* SystemFragment = EntityModifier->GetMassFragment<FEntitySkeletonModifierSystemFragment>())
+				{
+					SystemFragment->DestroySystem();
+				}
+			}
+		}
+	}
+	
+	CachedRelevantModifiers = MoveTemp(NewlyRelevantModifiers);
 }
 
 void UEntitySkeletonModifierStackImpl::OnAddedToWorld()
 {
-	if (verse::SkeletalAnimation::IsOutputObservable(GetStack()))
-	{
-		SystemReference = UE::UAF::FSystemReference(FUAFGraphFactoryAsset_EntitySkeletonModifierStack(GetStack()), GetStack(), EAnimNextModuleInitMethod::InitializeAndPauseInEditor);
-	}
-
 	Super::OnAddedToWorld();
 
-	if (verse::SkeletalAnimation::IsOutputObservable(GetStack()))
-	{
-		// Seed the initial layer set via the traversal poll so the editor preview's initial tick has a pose.
-		EvaluateStackForUAF(true);
-
-#if WITH_EDITOR
-		SystemReference.RunInitialTickInEditor();
-#endif
-	}
-
-	UWorld* World = GetWorld();
-	if (World && World->IsNetMode(NM_DedicatedServer))
-	{
-		// Call EvaluateStack on the server to ensure we get our stack properly updated
-		EvaluateStackForRelevancy();
-	}
+	ReconcileModifierSystems();
 }
 
 void UEntitySkeletonModifierStackImpl::OnRemoveFromWorld()
 {
-	Super::OnRemoveFromWorld();
+	// Disable reconcile when tearing down so we dont recreate UAF systems
+	TGuardValue<bool> Guard(bReconcileEnabled, false);
 
-	SystemReference.Reset();
+	ResetModifierSystems();
+
+	Super::OnRemoveFromWorld();
 }
 

@@ -6,57 +6,56 @@
 #include "EntityEasingModifier.h"
 #include "EntityModifiersUtils.h"
 #include "EntitySkeletalAnimation.h"
+#include "EntitySkeleton.h"
 #include "MassExecutionContext.h"
-#include "UAFEntitySkeletonEasingModifierInput.h"
-#include "UAFGraphFactoryAsset_EntitySkeletonEasingModifier.h"
+#include "Mass/MassUtils.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "VerseModifierStack.h"
-#include "Factory/AnimGraphFactory.h"
-#include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextGraphInstance.h"
-#include "Graph/WeakAnimGraphReference.h"
-#include "Mass/EntitySkeletonEasingModifierUAFFragment.h"
-#include "Mass/MassUtils.h"
-#include "ModifierStack/LayerStackTrait.h"
-#include "Net/Core/PushModel/PushModel.h"
-#include "Graph/VirtualValueBundle_ExternalGraph.h"
-#include "VerseValue.h"
-#include "EntitySkeleton.h"
-#include "EntitySkeletonModifierUAFContextData.h"
-#include "UAF/UAFAssetFactory.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/UAFAssetData.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/UAFInputValueNode.h"
+#include "UAF/AnimNodes/UAFTwoWayBlendNode.h"
+#include "BindableValue/UAFPropertyBinding.h"
+#include "Mass/EntitySkeletonModifierSystemFragment.h"
+#include "Module/ModuleTaskContext.h"
+#include "Module/UAFWeakSystemReference.h"
 
-FTopLevelAssetPath UEntitySkeletonEasingModifierImpl::GetValueType() const
+TNotNull<UClass*> UEntitySkeletonEasingModifierImpl::GetModifierType() const
 {
-	return verse::skeleton::StaticClass()->GetClassPathName();
+	return verse::easing_modifier::StaticClass();
 }
 
-void UEntitySkeletonEasingModifierImpl::OnEasingModifierDestroy(TNonNullPtr<verse::easing_modifier> InModifier) const
+TNotNull<UStruct*> UEntitySkeletonEasingModifierImpl::GetValueType() const
 {
-	// Reset the graph reference held for this modifier
-	GetGraphReference(TInterfaceInstance<verse::modifier>(InModifier.Get())).Reset();
+	return verse::skeleton::StaticClass();
 }
 
-void UEntitySkeletonEasingModifierImpl::OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
+void UEntitySkeletonEasingModifierImpl::OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const
 {
-	
-}
-
-void UEntitySkeletonEasingModifierImpl::OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const
-{
-
-}
-
-void UEntitySkeletonEasingModifierImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const
-{
-	TNonNullPtr<verse::easing_modifier> EasingModifier = CastChecked<verse::easing_modifier>(InModifier.GetObject().Get());
-
-	UE::UAF::FWeakAnimGraphReference WeakGraphReference = GetGraphReference(InModifier);
-	
-	// Build the easing graph once, lazily, on first visit by a target's Evaluate traversal
-	if (WeakGraphReference.IsValid() && WeakGraphReference.GetHostSystemReference() == InSystem)
+	UEntitySkeletonModifierStackImpl* StackImpl = Cast<UEntitySkeletonModifierStackImpl>(InTarget);
+	FMeshEntityComponentImpl_Skinned* MeshImpl = StackImpl ? StackImpl->GetMeshImpl() : nullptr;
+	if (MeshImpl)
 	{
-		return;
+		EnsureUAFDataPresent(InModifier, MeshImpl);
 	}
+}
+
+void UEntitySkeletonEasingModifierImpl::OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
+{
+}
+
+void UEntitySkeletonEasingModifierImpl::OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const
+{
+}
+
+void UEntitySkeletonEasingModifierImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const
+{
+	using namespace UE::UAF;
+	using namespace verse::Modifiers;
+	
+	TNonNullPtr<verse::easing_modifier> EasingModifier = CastChecked<verse::easing_modifier>(InModifier.GetObject().Get());
 
 	// The easing graph + UAF fragment hang off the easing modifier's own Mass entity (created in
 	// TryCreateModifier). If creation hasn't happened yet, contribute nothing - the next poll retries.
@@ -71,115 +70,118 @@ void UEntitySkeletonEasingModifierImpl::EnsureUAFDataPresent(TInterfaceInstance<
 		return;
 	}
 
-	// Ensure the eased target's graph exists
+	// Ensure the eased target's system exists
 	TInterfaceInstance<verse::modifier> TargetModifier = EasingModifier->Target.Get();
 	const IEntitySkeletonModifierImplInterface* TargetSkeletonModifierImpl = verse::skeletal_animation::GetImplForModifier(TargetModifier);
 	if (ensure(TargetSkeletonModifierImpl))
 	{
-		TargetSkeletonModifierImpl->EnsureUAFDataPresent(TargetModifier, InSystem);
+		TargetSkeletonModifierImpl->EnsureUAFDataPresent(TargetModifier, InMeshImpl);
+	}
 
-		if (!TargetSkeletonModifierImpl->GetGraphReference(TargetModifier).IsValid())
+	const FEntitySkeletonModifierSystemFragment* TargetSystemFragment = GetMassFragmentFor<FEntitySkeletonModifierSystemFragment>(TargetModifier);
+	if (TargetSystemFragment == nullptr || !TargetSystemFragment->IsValid())
+	{
+		return;
+	}
+
+	// Dont create our system fragment twice
+	FEntitySkeletonModifierSystemFragment* SystemFragmentPtr = GetMassFragmentFor<FEntitySkeletonModifierSystemFragment>(EasingModifier.Get());
+	if (SystemFragmentPtr != nullptr)
+	{
+		return;
+	}
+
+	TArray<FConstStructView, TInlineAllocator<1>> Fragments;
+	FEntitySkeletonModifierSystemFragment SystemFragment;
+	Fragments.Add(FConstStructView::Make(SystemFragment));
+	verse::Easing::MassUtils::AddFragmentListToEntity(EasingModifier, EasingModifier->GetMassEntityHandle(), Fragments);
+
+	// We have to create the system AFTER the fragment has been installed on the mass entity, as fragments are copied-in to the entity (and system refs
+	// are move-only)
+	SystemFragmentPtr = GetMassFragmentFor<FEntitySkeletonModifierSystemFragment>(EasingModifier.Get());
+	if (ensure(SystemFragmentPtr))
+	{
+		if (SystemFragmentPtr->IsValid())
 		{
 			return;
 		}
-	}
 
-	FUAFGraphFactoryAsset_EntitySkeletonEasingModifier Asset(EasingModifier);
-	FAnimNextFactoryParams FactoryParams = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(Asset);
-	const UUAFAnimGraph* UAFAnimGraph = UE::UAF::FAnimGraphFactory::GetOrBuildGraph(Asset, FactoryParams);
-	if (ensure(UAFAnimGraph))
-	{
-		UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntitySkeletonEasingModifierImpl::EnsureUAFDataPresent: Creating UAF graph.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+		// The easing entry is always a two-way blend of the incoming pose with the target's output (read via the
+		// BlendTargetPose variable), driven by the eased Weight. The target runs as its own system on its own fragment, so
+		// the host is identical regardless of target type.
+		TInstancedStruct<FUAFAnimNodeDesc> BlendTargetNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFInputValueNodeDesc>();
+		BlendTargetNode.GetMutable<FUAFInputValueNodeDesc>().Input = FUAFRunAnimNodeData::GetBlendTargetPoseVariableReference();
 
-		UE::UAF::FAnimGraphReference GraphReference = UE::UAF::FAnimGraphReference(UAFAnimGraph, InSystem, MoveTemp(FactoryParams));
-		WeakGraphReference = UE::UAF::FWeakAnimGraphReference(GraphReference);
-
-		// Create UAF fragment now we have a valid graph instance
-		TArray<FConstStructView, TInlineAllocator<1>> Fragments;
-		FEntitySkeletonEasingModifierUAFFragment UAFFragment = FEntitySkeletonEasingModifierUAFFragment(MoveTemp(GraphReference));
-		UAFFragment.UAFLayerStackElement.ElementDesc.Asset = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(InModifier.GetObject());
-		UAFFragment.UAFLayerStackElement.ElementDesc.WeakGraphReference = WeakGraphReference;
-		Fragments.Add(FConstStructView::Make(UAFFragment));
-
-		if (TargetSkeletonModifierImpl)
+		// Build the easing blend node: a two-way blend cross-fading the input pose (InputA) with InTargetNode (InputB),
+		// driven by the Weight variable. The caller wraps it in the appropriate entry-system asset.
+		auto MakeEasingBlendNode = [](const UE::UAF::FUAFAnimNodeDescEx& InTargetNode)
 		{
-			// Initialize target link prior to first update
-			UE::UAF::FWeakAnimGraphReference WeakTargetGraphReference(TargetSkeletonModifierImpl->GetGraphReference(TargetModifier));
-			WeakGraphReference.QueueTask([WeakTargetGraphReference](const UE::UAF::FAnimGraphTaskContext& InContext)
-			{
-				ensure(InContext.AccessVariablesStruct<FUAFLayerIncomingValue>([](FUAFLayerIncomingValue& InIncomingValue)
-				{
-					// Hook input to refpose by default, presented at weight 0
-					InIncomingValue.Input.SetAsRefPose();
-				}));
+			TInstancedStruct<FUAFAnimNodeDesc> InputPoseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFInputValueNodeDesc>();
+			InputPoseNode.GetMutable<FUAFInputValueNodeDesc>().Input = FUAFRunAnimNodeData::GetInputPoseVariableReference();
 
-				ensure(InContext.AccessVariablesStruct<FUAFEntitySkeletonEasingModifierInput>([&WeakTargetGraphReference](FUAFEntitySkeletonEasingModifierInput& InEasingModifierInput)
-				{
-					// Hook up target, presented at weight 1.0
-					InEasingModifierInput.TargetInputPose.SetAs<UE::UAF::FVirtualValueBundle_ExternalGraph>(WeakTargetGraphReference);
-				}));
-			});
-		}
+			TInstancedStruct<FUAFAnimNodeDesc> BlendNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFTwoWayBlendDesc>();
+			FUAFTwoWayBlendDesc& Blend = BlendNode.GetMutable<FUAFTwoWayBlendDesc>();
+			Blend.InputA = FUAFAnimNodeDescEx::Make(InputPoseNode, {});
+			Blend.InputB = InTargetNode;
 
-		verse::Easing::MassUtils::AddFragmentListToEntity(EasingModifier, EasingModifier->GetMassEntityHandle(), Fragments);
-	}
-}
+			// The constant 0.0 is the fallback (source fully shown) used until the Weight variable is driven.
+			Blend.Alpha.SetConstantValue(0.0f);
+			FUAFPropertyBinding WeightBinding;
+			WeightBinding.SourceType = EUAFBindingSourceType::Variable;
+			WeightBinding.SourceVariable = FUAFRunAnimNodeData::GetWeightVariableReference();
+			Blend.Alpha.SetBinding(WeightBinding);
 
-void UEntitySkeletonEasingModifierImpl::CustomEvaluate(TNonNullPtr<verse::easing_modifier> InModifier, const FEntityModifierContext& InContext) const
-{
-	TNonNullPtr<verse::easing_modifier> EasingModifier = CastChecked<verse::easing_modifier>(InModifier.Get());
+			return FUAFAnimNodeDescEx::Make(BlendNode, {});
+		};
 
-	// Collect this easing modifier's UAF layer element into the context token, in visitation order
-	if (FEntitySkeletonModifierUAFContextData* UAFContextData = InContext.ContextData.GetPtr<FEntitySkeletonModifierUAFContextData>())
-	{
-		EnsureUAFDataPresent(EasingModifier.Get(), UAFContextData->System);
+		TInstancedStruct<FUAFSystemFactoryAsset> SystemFactoryAsset = TInstancedStruct<FUAFSystemFactoryAsset>::Make<FUAFSystemFactoryAsset_AnimNode>(
+			MakeEasingBlendNode(FUAFAnimNodeDescEx::Make(BlendTargetNode, {})), NAME_None);
 
-		FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(EasingModifier, EasingModifier->GetMassEntityHandle());
-		if (MassEntityView.IsValid())
-		{
-			if (FEntitySkeletonEasingModifierUAFFragment* UAFFragment = MassEntityView.GetFragmentDataPtr<FEntitySkeletonEasingModifierUAFFragment>())
-			{
-				if (UAFFragment->GraphReference.IsValid())
-				{
-					UAFContextData->CollectedElements.Add(UAFFragment->UAFLayerStackElement);
-				}
-			}
-		}
-	}
-
-	// Participate in relevancy traversals
-	if (FEntityModifierEvaluateRelevancyContextData* RelevancyContextData = InContext.ContextData.GetPtr<FEntityModifierEvaluateRelevancyContextData>())
-	{
-		EasingModifier->RecordRelevancy(RelevancyContextData->Source);
+		SystemFragmentPtr->CreateSystem(InModifier, SystemFactoryAsset, InMeshImpl);
 		
-		// Note we dont forward to the target expect for relevancy traversals - we dont want e.g. UAF traversals to pick up
-		// an animation nested inside the easing modifier as if it was in the stack
-		if (EasingModifier->Target.Get().GetObject().IsInitialized())
+		// Wire the host to read the target's output (BlendTargetPose) and tick after it
+		const FUAFWeakSystemReference TargetRef(TargetSystemFragment->System);
+		const FAnimNextVariableReference BlendTargetVariable = FUAFRunAnimNodeData::GetBlendTargetPoseVariableReference();
+		FUAFWeakSystemReference(SystemFragmentPtr->System).QueueTask([BlendTargetVariable, TargetRef](const FModuleTaskContext& InContext)
 		{
-			if (IEntityModifierInterface* ModifierInterface = Cast<IEntityModifierInterface>(EasingModifier->Target.Get().GetObject().Get()))
+			InContext.AccessVariable<FUAFValueBundle>(BlendTargetVariable, [TargetRef](FUAFValueBundle& InPose)
 			{
-				ModifierInterface->CustomEvaluate(InContext);
-			}
-		}
+				InPose.SetAsSystemOutput(TargetRef);
+			});
+		});
+
+		SystemFragmentPtr->RunInitialTickInEditor();
+
+		// Add static target prerequisite - this doesnt vary based on the containing stack 
+		SystemFragmentPtr->AddStaticPrePhysicsPrerequisite(TargetRef);
 	}
 }
 
-FTopLevelAssetPath UEntitySkeletonEasingModifierImpl::GetClassKeyType() const
+void UEntitySkeletonEasingModifierImpl::OnAttachInput(TInterfaceInstance<verse::modifier> InModifier, FUAFWeakSystemReference InPrerequisiteSystem) const
 {
-	return verse::easing_modifier::StaticClass()->GetClassPathName();
-}
+	// Default: wire the blend host's incoming pose + its below prerequisite.
+	IEntitySkeletonModifierImplInterface::OnAttachInput(InModifier, InPrerequisiteSystem);
 
-UE::UAF::FWeakAnimGraphReference UEntitySkeletonEasingModifierImpl::GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const
-{
+	// Feed the same incoming pose to the target sub-entry so it operates on the pose beneath the easing entry, and tick
+	// the below entry before it. Resulting same-frame order: below -> target -> host (no lag).
 	TNonNullPtr<verse::easing_modifier> EasingModifier = CastChecked<verse::easing_modifier>(InModifier.GetObject().Get());
-	FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(InModifier.GetObject(), EasingModifier->GetMassEntityHandle());
-	if (MassEntityView.IsValid())
+	TInterfaceInstance<verse::modifier> Target = EasingModifier->Target.Get();
+	if (const IEntitySkeletonModifierImplInterface* TargetImpl = verse::skeletal_animation::GetImplForModifier(Target))
 	{
-		if (FEntitySkeletonEasingModifierUAFFragment* UAFFragment = MassEntityView.GetFragmentDataPtr<FEntitySkeletonEasingModifierUAFFragment>())
-		{
-			return UE::UAF::FWeakAnimGraphReference(UAFFragment->GraphReference);
-		}
+		TargetImpl->OnAttachInput(Target, InPrerequisiteSystem);
 	}
-	return UE::UAF::FWeakAnimGraphReference();
 }
 
+void UEntitySkeletonEasingModifierImpl::OnDetachInput(TInterfaceInstance<verse::modifier> InModifier) const
+{
+	// Detach the target sub-entry's dependency first (while its PrerequisiteSystem still records it), then the
+	// default removes the host's dependency.
+	TNonNullPtr<verse::easing_modifier> EasingModifier = CastChecked<verse::easing_modifier>(InModifier.GetObject().Get());
+	TInterfaceInstance<verse::modifier> Target = EasingModifier->Target.Get();
+	if (const IEntitySkeletonModifierImplInterface* TargetImpl = verse::skeletal_animation::GetImplForModifier(Target))
+	{
+		TargetImpl->OnDetachInput(Target);
+	}
+
+	IEntitySkeletonModifierImplInterface::OnDetachInput(InModifier);
+}

@@ -9,17 +9,15 @@
 #include "IVerseModifierImplInterface.h"
 #include "Mass/EntityHandle.h"
 #include "EntityEasingWindow.h"
-#include "IEntityEasingModifierImplInterface.h"
 #include "Net/Iris/ReplicationSystem/NetRootObjectAdapter.h"
 #include "Cancelable.h"
 #include "EntityModifierBase.h"
-#include "IEntityModifierInterface.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "Verse.listenable.gen.h"
 #include "EntityEasingModifier.generated.h"
 
 class FEntityModifiersModule;
-class IEntityEasingModifierImplInterface;
+class IEntityModifierImplInterface;
 
 #define UE_API ENTITYMODIFIERS_API
 
@@ -85,7 +83,6 @@ UCLASS(Abstract)
 class UEntityEasingModifierBase 
 	: public UEntityModifierBase
 	, public IEntityTimerInterface
-	, public IEntityModifierInterface
 {
 	GENERATED_BODY()
 
@@ -93,8 +90,9 @@ public:
 	// IEntityTimerInterface interface
 	virtual void OnTimerEvent(FName InEventName) override PURE_VIRTUAL(UEntityEasingModifierBase::OnTimerEvent, )
 
-	// IEntityModifierInterface interface
-	virtual void CustomEvaluate(const FEntityModifierContext& InContext) override PURE_VIRTUAL(UEntityEasingModifierBase::CustomEvaluate, )
+	// UEntityModifierBase interface
+	virtual void OnRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget) override PURE_VIRTUAL(UEntityEasingModifierBase::OnRelevantWith, )
+	virtual void OnRemoveRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget) override PURE_VIRTUAL(UEntityEasingModifierBase::OnRemoveRelevantWith, )
 
 	// UObject interface
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -113,9 +111,6 @@ public:
 
 	UPROPERTY(Transient, Replicated, ReplicatedUsing = OnRep_EaseRequest)
 	FEntityEasingModifierEaseRequest EaseRequest;
-
-	UPROPERTY(Transient)
-	mutable TObjectPtr<const UObject> CachedImpl;
 
 	UPROPERTY(Transient)
 	double EaseInStartTime = std::numeric_limits<double>::infinity();
@@ -147,30 +142,23 @@ private:
 	friend FEntityModifiersModule;
 	friend UEntityEasingModifierBase;
 
-	// Register all implementations to be used with the specified stack impl class.
-	static void RegisterTypes();
-
-	// Unregister all implementations
-	static void UnregisterTypes();
-
-	// Resolve the native impl for our type t, if any, by looking at the InStructType
-	const IEntityEasingModifierImplInterface* GetEasingImpl(TObjectPtr<UStruct> InStructType) const;
-
 	// Create our mass entity if it hasnt been created already
 	void CreateMassEntity();
 
 	// Add our mass easing fragment if not already added
-	void AddMassEasingFragment();
+	void AddMassEasingFragments();
 
-	// Destroy our mass entity if it has been created already
-	void DestroyMassEntity();
+	// Remove our mass easing fragments so we dont process easing/timers any more
+	void RemoveMassEasingFragments();
 
 public:
 	// Native functions
 	virtual bool TryCreateModifier() override;
 	virtual void OnDestroyModifier() override;
 	virtual void OnTimerEvent(FName InEventName) override;
-	virtual void CustomEvaluate(const FEntityModifierContext& InContext) override;
+	virtual TConstArrayView<TInterfaceInstance<verse::modifier>> GetLinkedModifiers() const override;
+	virtual void OnRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget) override;
+	virtual void OnRemoveRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget) override;
 
 	// Verse functions
 	UE_API FVerseValue Evaluate(FVerseValue const& InValue);

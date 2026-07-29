@@ -8,11 +8,9 @@
 #include "Mass/EntityHandle.h"
 #include "SceneGraph.skeletal_animation.gen.h"
 #include "VerseModifier.h"
-#include "Graph/AnimGraphReference.h"
 #include "Net/Iris/ReplicationSystem/NetRootObjectAdapter.h"
 #include "Cancelable.h"
 #include "EntityModifierBase.h"
-#include "IEntityModifierInterface.h"
 #include "VersePredictsUtils.h"
 #include "Module/SystemReference.h"
 #include "Verse.listenable.gen.h"
@@ -27,7 +25,6 @@ class UEntitySkeletonModifierStackImpl;
 struct FEntityAnimSequenceImpl;
 class FEntitySkeletalAnimationModule;
 class IEntitySkeletonModifierImplInterface;
-struct FUAFLayerStackElement;
 
 namespace verse
 {
@@ -53,42 +50,19 @@ UCLASS(MinimalAPI, Abstract)
 class UEntitySkeletalAnimationBase
 	: public UEntityModifierBase
 	, public IEntityTimerInterface
-	, public IEntityModifierInterface
 {
 	GENERATED_BODY()
 
 public:
 	// IEntityTimerInterface interface
 	virtual void OnTimerEvent(FName InEventName) override PURE_VIRTUAL(UEntitySkeletalAnimationBase::OnTimerEvent, )
-	
-	// IEntityModifierInterface interface
-	virtual void CustomEvaluate(const FEntityModifierContext& InContext) override PURE_VIRTUAL(UEntitySkeletalAnimationBase::CustomEvaluate, )
 
 	// UObject interface
-	UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-
-	UE_API void SetUAFData(UE::UAF::FAnimGraphReference&& InGraphReference);
-
-	UE::UAF::FWeakAnimGraphReference GetGraphReference() const
-	{
-		return UE::UAF::FWeakAnimGraphReference(GraphReference);
-	}
-
-	void ResetGraphReference()
-	{
-		GraphReference.Reset();
-	}
 
 protected:
 	UFUNCTION()
 	void OnRep_CurrentSeconds();
-
-	// Cached UAF layer info for this animation
-	TSharedPtr<FUAFLayerStackElement> UAFLayerStackElement;
-
-	// UAF graph instance reference (possibly only pre-allocated)
-	UE::UAF::FAnimGraphReference GraphReference;
 
 	UPROPERTY(Transient, Replicated, ReplicatedUsing = OnRep_CurrentSeconds)
 	FEntitySkeletalAnimationCurrentSeconds CurrentSeconds;
@@ -120,12 +94,6 @@ private:
 	friend FEntitySkeletalAnimationModule;
 	friend UEntitySkeletonModifierStackImpl;
 
-	// Register all implementations to be used with the specified asset class.
-	static void RegisterTypes();
-
-	// Unregister all implementations
-	static void UnregisterTypes();
-
 public:
 	// Get an impl for the supplied modifier
 	static const IEntitySkeletonModifierImplInterface* GetImplForModifier(TInterfaceInstance<verse::modifier> InModifier);
@@ -141,11 +109,11 @@ public:
 	UE_API TNonNullPtr<asset> GetAsset() const;
 	UE_API float GetPlayRate() const;
 	UE_API float GetStartOffset() const;
-	UE_API void RequestAssetLoad();
+	UE_API bool RequestAssetLoad();
 	UE_API virtual bool TryCreateModifier() override;
 	UE_API virtual void OnDestroyModifier() override;
 	UE_API virtual void OnTimerEvent(FName InEventName) override;
-	UE_API virtual void CustomEvaluate(const FEntityModifierContext& InContext) override;
+	UE_API const IEntitySkeletonModifierImplInterface* CacheModifierImpl(TObjectPtr<UStruct> InStructType) const override;
 	void ProcessPlayPauseCurrentSeconds();
 
 	// Verse functions
@@ -174,7 +142,6 @@ public:
 
 	// Native fields
 	TSharedPtr<FStreamableHandle> AssetLoadHandle;
-	TWeakInterfacePtr<const IEntitySkeletonModifierImplInterface> WeakImpl = nullptr;
 	FPredictedBool bPlaying{MakeWeakObjectPtr(this), [this] { OnRep_PlayCounter(); }};
 	uint8 bRegisteredPreFinishEvent : 1 = false;
 };

@@ -11,6 +11,7 @@
 #include "Components/DecalComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "ControlRigRuntimeAsset.h"
+#include "Module/AnimNextModule.h"
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraVariableAssets.h"
 #include "Engine/AssetManager.h"
@@ -58,6 +59,7 @@
 #include "Assets.image_dimensions.gen.ipp"
 #include "Assets.control_rig.gen.ipp"
 #include "Assets.control_rig_blueprint.gen.ipp"
+#include "Assets.uaf_system.gen.ipp"
 #include "Assets.input_action.gen.ipp"
 #include "Assets.input_mapping.gen.ipp"
 #include "Assets.landscape_mesh.gen.ipp"
@@ -130,6 +132,7 @@ namespace verse {
 	CAMERA_RIG_ASSET_IMPL()
 	CONTROL_RIG_IMPL()
 	CONTROL_RIG_BLUEPRINT_IMPL()
+	UAF_SYSTEM_IMPL()
 	INPUT_ACTION_IMPL()
 	INPUT_MAPPING_IMPL()
 	MATERIAL_IMPL()
@@ -1383,6 +1386,11 @@ UClass* verse::control_rig_blueprint::GetAssetStaticClass() const
 {
 	// Handled by instanced reflection override
 	return nullptr;
+}
+
+UClass* verse::uaf_system::GetAssetStaticClass() const
+{
+	return UUAFSystem::StaticClass();
 }
 
 UClass* verse::camera_rig_asset::GetAssetStaticClass() const

@@ -4,37 +4,60 @@
 
 #include "EntityModifiersUtils.h"
 #include "EntitySkeletalAnimation.h"
-#include "MassEntitySubsystem.h"
-#include "ModifierStack/EntitySkeletonModifierStackImpl.h"
+#include "EntitySkeleton.h"
 #include "MassExecutionContext.h"
-#include "TimeControlTrait.h"
 #include "VerseModifierStack.h"
 #include "Animation/AnimSequence.h"
 #include "Assets/AssetTypes.h"
-#include "Factory/AnimGraphFactory.h"
-#include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextGraphInstance.h"
-#include "Graph/AnimGraphReference.h"
-#include "Graph/WeakAnimGraphReference.h"
+#include "Mass/EntitySkeletonModifierSystemFragment.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Mass/MassUtils.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
+#include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "Traits/SequencePlayerTraitData.h"
 #include "Verse.Verse.gen.h"
-#include "Mass/EntityModifierEvaluateRelevancyFragment.h"
+#include "Mass/EntityModifierRelevancyFragment.h"
+#include "Mass/EntitySkeletonModifierTaskQueueFragment.h"
+#include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "UAF/UAFAssetFactory.h"
+#include "UAF/UAFTaskQueueNode.h"
+#include "UAF/AnimNodes/IUAFAnimNodeScalePlayRate.h"
+#include "UAF/AnimNodes/UAFScalePlayRateNode.h"
 
-FTopLevelAssetPath UEntityAnimationSequenceImpl::GetClassKeyType() const
+TNotNull<UClass*> UEntityAnimationSequenceImpl::GetModifierType() const
 {
-	return verse::animation_sequence::StaticClass()->GetClassPathName();
+	return verse::modifier::StaticClass();
 }
 
-void UEntityAnimationSequenceImpl::OnSkeletonModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
+TNotNull<UStruct*> UEntityAnimationSequenceImpl::GetValueType() const
+{
+	return verse::skeleton::StaticClass();
+}
+
+UClass* UEntityAnimationSequenceImpl::GetImplType() const
+{
+	return verse::animation_sequence::StaticClass();
+}
+
+void UEntityAnimationSequenceImpl::OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const
+{
+	UEntitySkeletonModifierStackImpl* StackImpl = Cast<UEntitySkeletonModifierStackImpl>(InTarget);
+	FMeshEntityComponentImpl_Skinned* MeshImpl = StackImpl ? StackImpl->GetMeshImpl() : nullptr;
+	if (MeshImpl)
+	{
+		EnsureUAFDataPresent(InModifier, MeshImpl);
+	}
+}
+
+void UEntityAnimationSequenceImpl::OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityAnimationSequenceImpl::OnSkeletonModifierCreate: Creating Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityAnimationSequenceImpl::OnModifierCreate: Creating Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 	
-	TArray<FConstStructView, TInlineAllocator<2>> Fragments;
+	TArray<FConstStructView, TInlineAllocator<4>> Fragments;
 
 	double DefiniteDuration = std::numeric_limits<float>::infinity();
 
@@ -62,172 +85,143 @@ void UEntityAnimationSequenceImpl::OnSkeletonModifierCreate(TInterfaceInstance<v
 	}
 	
 	Fragments.Add(FConstStructView::Make(TimerFragment));
-	FEntityModifierEvaluateRelevancyFragment RelevancyFragment(SkeletalAnimation);
+
+	FEntitySkeletonModifierTaskQueueFragment TaskQueueFragment;
+	Fragments.Add(FConstStructView::Make(TaskQueueFragment));
+	FEntitySkeletonModifierSystemFragment SystemFragment;
+	Fragments.Add(FConstStructView::Make(SystemFragment));
+	FEntityModifierRelevancyFragment RelevancyFragment(SkeletalAnimation);
 	Fragments.Add(FConstStructView::Make(RelevancyFragment));
 	SkeletalAnimation->SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(InModifier.GetObject(), Fragments));
 }
 
-void UEntityAnimationSequenceImpl::OnSkeletonModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const
+void UEntityAnimationSequenceImpl::OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const
 {
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityAnimationSequenceImpl::OnSkeletonModifierDestroy: Destroying Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+	using namespace verse::Modifiers;
+
+	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityAnimationSequenceImpl::OnModifierDestroy: Destroying Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
+
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 	verse::Easing::MassUtils::DestroyEntity(SkeletalAnimation, SkeletalAnimation->GetMassEntityHandle());
 	SkeletalAnimation->SetMassEntityHandle(FMassEntityHandle());
-	SkeletalAnimation->ResetGraphReference();
 }
 
-void UEntityAnimationSequenceImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, const FUAFWeakSystemReference& InSystem) const
+void UEntityAnimationSequenceImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const
 {
+	using namespace UE::UAF;
+	using namespace verse::Modifiers;
+
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 
-	// Idempotent: the graph is built once, lazily, on first visit by a target's Evaluate traversal.
-	UE::UAF::FWeakAnimGraphReference GraphReference = SkeletalAnimation->GetGraphReference();
-	if (GraphReference.IsValid() && GraphReference.GetHostSystemReference() == InSystem)
+	FEntitySkeletonModifierSystemFragment* SystemFragment = GetMassFragmentFor<FEntitySkeletonModifierSystemFragment>(InModifier);
+	FEntitySkeletonModifierTaskQueueFragment* TaskQueueFragment = GetMassFragmentFor<FEntitySkeletonModifierTaskQueueFragment>(InModifier);
+	if (ensure(SystemFragment && TaskQueueFragment))
 	{
-		return;
-	}
-
-	TValueOrError<UObject*, verse::skeletal_animation::EAssetError> AssetOrError = SkeletalAnimation->GetUEAsset();
-	UObject* AssetObject = AssetOrError.HasValue() ? AssetOrError.GetValue() : nullptr;
-	if (AssetObject == nullptr)
-	{
-		return;
-	}
-
-	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityAnimationSequenceImpl::EnsureUAFDataPresent: Creating UAF graph.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
-
-	FUAFGraphFactoryAsset_EntityAnimSequence Asset(SkeletalAnimation);
-	FAnimNextFactoryParams FactoryParams = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(Asset);
-	const UUAFAnimGraph* UAFAnimGraph = UE::UAF::FAnimGraphFactory::GetOrBuildGraph(Asset, FactoryParams);
-	if (ensure(UAFAnimGraph))
-	{
-		// Graph is owned by the evaluating target's UAF system
-		SkeletalAnimation->SetUAFData(UE::UAF::FAnimGraphReference(UAFAnimGraph, InSystem, MoveTemp(FactoryParams)));
-	}
-}
-
-UE::UAF::FWeakAnimGraphReference UEntityAnimationSequenceImpl::GetGraphReference(TInterfaceInstance<verse::modifier> InModifier) const
-{
-	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	return SkeletalAnimation->GetGraphReference();
-}
-
-void UEntityAnimationSequenceImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& InPropertyName, FVerseValue const& InVerseValue) const
-{
-	static const FName NAME_IsLooping("IsLooping");
-	static const FName NAME_Loop("Loop");
-	
-	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-
-	// FVerseValue is not safe to copy and access in a worker thread so we extract the value on the main thread first.
-	TVariant<bool> Value;
-	FName PropertyName(InPropertyName);
-	if (InVerseValue.Is<bool>() && PropertyName == NAME_IsLooping)
-	{
-		Value.Set<bool>(InVerseValue.AsChecked<bool>());
-		PropertyName = NAME_Loop;
-	}
-	else
-	{
-		return;
-	}
-
-	SkeletalAnimation->GetGraphReference().QueueTask([PropertyName, Value](const UE::UAF::FInstanceTaskContext& InContext)
-	{
-		FAnimNextGraphInstance* GraphInstance = InContext.GetAssetInstance().AsPtr<FAnimNextGraphInstance>();
-		if (!GraphInstance)
+		if (SystemFragment->IsValid())
 		{
 			return;
 		}
 
-		if (Value.IsType<bool>() && PropertyName == NAME_Loop)
+		const TValueOrError<UObject*, verse::skeletal_animation::EAssetError> AssetOrError = SkeletalAnimation->GetUEAsset();
+		if (AssetOrError.HasError() && AssetOrError.GetError() == verse::skeletal_animation::EAssetError::UnloadedAsset)
 		{
-			GraphInstance->AccessVariablesStruct<UE::UAF::FSequencePlayerData>([&Value](UE::UAF::FSequencePlayerData& InSequencePlayerData)
-			{
-				InSequencePlayerData.LoopMode = Value.Get<bool>() ? UE::UAF::EAnimAssetLoopMode::ForceLoop : UE::UAF::EAnimAssetLoopMode::ForceNonLoop;
-			});
+			return;
 		}
-	});
+		
+		UObject* Object = AssetOrError.HasValue() ? AssetOrError.GetValue() : nullptr;
+		
+		bool bIsLooping = false;
+		if (TIfNoRuntimeError<bool> Result = SkeletalAnimation->GetIsLooping(verse::FExecutionContext::GetActiveContext()))
+		{
+			bIsLooping = Result.GetValue();
+		}
+		
+		// Build a sequence-player anim node; the modifier stack wraps it for input-pose blending where needed.
+		TInstancedStruct<FUAFAnimNodeDesc> BaseNode = TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFSequencePlayerNodeDesc>();
+		FUAFSequencePlayerNodeDesc& SeqDesc = BaseNode.GetMutable<FUAFSequencePlayerNodeDesc>();
+		SeqDesc.Sequence = Cast<UAnimSequence>(Object);
+		SeqDesc.StartTime = SkeletalAnimation->GetStartOffset();
+		SeqDesc.LoopMode = bIsLooping ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+
+		TInstancedStruct<FUAFModifierAnimNodeDesc> ScalePlayRateNode = TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFScalePlayRateNodeDesc>();
+		TInstancedStruct<FUAFModifierAnimNodeDesc> TaskQueueNode = TInstancedStruct<FUAFModifierAnimNodeDesc>::Make<FUAFTaskQueueNodeDesc>();
+		FUAFTaskQueueNodeDesc& TaskQueueDesc = TaskQueueNode.GetMutable<FUAFTaskQueueNodeDesc>();
+		TaskQueueDesc.Queue = TaskQueueFragment->GetQueue();
+
+		TInstancedStruct<FUAFSystemFactoryAsset> SystemFactoryAsset = TInstancedStruct<FUAFSystemFactoryAsset>::Make<FUAFSystemFactoryAsset_AnimNode>(FUAFAnimNodeDescEx::Make(BaseNode, { MoveTemp(ScalePlayRateNode), MoveTemp(TaskQueueNode) }));
+		SystemFragment->CreateSystem(InModifier, SystemFactoryAsset, InMeshImpl);
+		SystemFragment->RunInitialTickInEditor();
+	}
+}
+
+void UEntityAnimationSequenceImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& InPropertyName, FVerseValue const& InVerseValue) const
+{
+
 }
 
 void UEntityAnimationSequenceImpl::HandlePlay(TInterfaceInstance<verse::modifier> InModifier) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(InModifier.GetObject(), SkeletalAnimation->GetMassEntityHandle());
-	if (MassEntityView.IsValid())
+
+	if (FEntityTimerFragment* TimerFragment = SkeletalAnimation->GetMassFragment<FEntityTimerFragment>())
 	{
-		if (FEntityTimerFragment* TimerFragment = MassEntityView.GetFragmentDataPtr<FEntityTimerFragment>())
-		{
-			TimerFragment->Play();
-		}
+		TimerFragment->Play();
 	}
 
-	SkeletalAnimation->GetGraphReference().QueueTask([](const UE::UAF::FInstanceTaskContext& InContext)
+	if (FEntitySkeletonModifierTaskQueueFragment* TaskQueueFragment = SkeletalAnimation->GetMassFragment<FEntitySkeletonModifierTaskQueueFragment>())
 	{
-		FAnimNextGraphInstance* GraphInstance = InContext.GetAssetInstance().AsPtr<FAnimNextGraphInstance>();
-		if (!GraphInstance)
+		TaskQueueFragment->QueueTask([](UE::UAF::FUAFAnimNode& InNode, UE::UAF::FUAFAnimGraphUpdateContext& Context)
 		{
-			return;
-		}
-
-		GraphInstance->AccessVariablesStruct<FTimeControlTraitSharedData>([](FTimeControlTraitSharedData& InTimeControlTraitSharedData)
-		{
-			InTimeControlTraitSharedData.bPlaying = true;
+			UE::UAF::IUAFAnimNodeScalePlayRate* ScalePlayRate = InNode.FindInterface<UE::UAF::IUAFAnimNodeScalePlayRate>();
+			if (ensure(ScalePlayRate))
+			{
+				ScalePlayRate->SetPlayRate(1.0f);
+			}
 		});
-	});
+	}
 }
 
 void UEntityAnimationSequenceImpl::HandlePause(TInterfaceInstance<verse::modifier> InModifier) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(InModifier.GetObject(), SkeletalAnimation->GetMassEntityHandle());
-	if (MassEntityView.IsValid())
-	{
-		if (FEntityTimerFragment* TimerFragment = MassEntityView.GetFragmentDataPtr<FEntityTimerFragment>())
-		{
-			TimerFragment->Pause();
-		}
-	}
-	
-	SkeletalAnimation->GetGraphReference().QueueTask([](const UE::UAF::FInstanceTaskContext& InContext)
-	{
-		FAnimNextGraphInstance* GraphInstance = InContext.GetAssetInstance().AsPtr<FAnimNextGraphInstance>();
-		if (!GraphInstance)
-		{
-			return;
-		}
 
-		GraphInstance->AccessVariablesStruct<FTimeControlTraitSharedData>([](FTimeControlTraitSharedData& InTimeControlTraitSharedData)
+	if (FEntityTimerFragment* TimerFragment = SkeletalAnimation->GetMassFragment<FEntityTimerFragment>())
+	{
+		TimerFragment->Pause();
+	}
+
+	if (FEntitySkeletonModifierTaskQueueFragment* TaskQueueFragment = SkeletalAnimation->GetMassFragment<FEntitySkeletonModifierTaskQueueFragment>())
+	{
+		TaskQueueFragment->QueueTask([](UE::UAF::FUAFAnimNode& InNode, UE::UAF::FUAFAnimGraphUpdateContext& Context)
 		{
-			InTimeControlTraitSharedData.bPlaying = false;
+			UE::UAF::IUAFAnimNodeScalePlayRate* ScalePlayRate = InNode.FindInterface<UE::UAF::IUAFAnimNodeScalePlayRate>();
+			if (ensure(ScalePlayRate))
+			{
+				ScalePlayRate->SetPlayRate(0.0f);
+			}
 		});
-	});
+	}
 }
 
 void UEntityAnimationSequenceImpl::HandleSetCurrentTime(TInterfaceInstance<verse::modifier> InModifier, double InCurrentTime) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	FMassEntityView MassEntityView = verse::Easing::MassUtils::GetEntityView(InModifier.GetObject(), SkeletalAnimation->GetMassEntityHandle());
-	if (MassEntityView.IsValid())
-	{
-		if (FEntityTimerFragment* TimerFragment = MassEntityView.GetFragmentDataPtr<FEntityTimerFragment>())
-		{
-			TimerFragment->CurrentTime = InCurrentTime;
-		}
-	}
-	
-	SkeletalAnimation->GetGraphReference().QueueTask([InCurrentTime](const UE::UAF::FInstanceTaskContext& InContext)
-	{
-		FAnimNextGraphInstance* GraphInstance = InContext.GetAssetInstance().AsPtr<FAnimNextGraphInstance>();
-		if (!GraphInstance)
-		{
-			return;
-		}
 
-		GraphInstance->AccessVariablesStruct<FTimeControlTraitSharedData>([InCurrentTime](FTimeControlTraitSharedData& InTimeControlTraitSharedData)
+	if (FEntityTimerFragment* TimerFragment = SkeletalAnimation->GetMassFragment<FEntityTimerFragment>())
+	{
+		TimerFragment->CurrentTime = InCurrentTime;
+	}
+
+	if (FEntitySkeletonModifierTaskQueueFragment* TaskQueueFragment = SkeletalAnimation->GetMassFragment<FEntitySkeletonModifierTaskQueueFragment>())
+	{
+		TaskQueueFragment->QueueTask([InCurrentTime](UE::UAF::FUAFAnimNode& InNode, UE::UAF::FUAFAnimGraphUpdateContext& Context)
 		{
-			InTimeControlTraitSharedData.CurrentTimeRequest = InCurrentTime;
-			InTimeControlTraitSharedData.CurrentTimeRequestCounter++;
+			UE::UAF::IUAFAnimNodeTimeline* Timeline = InNode.FindInterface<UE::UAF::IUAFAnimNodeTimeline>();
+			if (ensure(Timeline))
+			{
+				Timeline->SetTimelineInitParams({ .Type = UE::UAF::EUAFAnimNodeTimelineInitType::Time, .Offset = (float)InCurrentTime });
+			}
 		});
-	});
+	}
+
 }

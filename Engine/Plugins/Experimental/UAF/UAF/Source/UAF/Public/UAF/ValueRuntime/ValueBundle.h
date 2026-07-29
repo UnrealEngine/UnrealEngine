@@ -20,6 +20,8 @@ namespace UE::UAF
 	class IVirtualValueBundle;
 };
 
+struct FUAFWeakSystemReference;
+
 namespace UE::UAF
 {
 	/*
@@ -151,6 +153,10 @@ struct FUAFValueBundle
 	{
 		return !Impl.IsValid();
 	}
+
+	// Set as a virtual bundle that reads another system's output pose (used to chain modifier-stack layers).
+	// Cross-module-safe wrapper around SetAs<FVirtualValueBundle_SystemOutput>, whose type is module-private.
+	UE_API void SetAsSystemOutput(const FUAFWeakSystemReference& InSystemReference);
 
 	// Set as an implementation - @see UE::UAF::IVirtualValueBundle
 	template<typename ImplType, typename... ArgsType>
