@@ -1493,6 +1493,7 @@ FSubstrateTranslatorData::FSubstrateTranslatorData()
 , bMaterialUsesRootNodeToSubstrateHiddenConversion(false)
 , bProjectSubstrateHiddenMaterialAssetConversionEnabled(false)
 , bSubstrateMaterialUsesLegacyMaterialCompilation(false)
+, MaterialShadingModelOverridenToDefaultLit(false)
 , bSubstrateWritesEmissive(false)
 , bSubstrateWritesAmbientOcclusion(false)
 , bSubstrateUsesConversionFromLegacy(false)
@@ -2391,6 +2392,8 @@ void FSubstrateTranslatorData::GenerateMaterialCompilationOutputAndDefines(
 		OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("MATERIAL_IS_SUBSTRATEHIDDENCONVERSION"),					bMaterialUsesRootNodeToSubstrateHiddenConversion ? 1 : 0));
 		OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("SUBSTRATE_PREMULTIPLIED_ALPHA_OPACITY_OVERRIDEN"),			bSubstratePremultipliedAlphaOpacityOverridden ? 1 : 0));
 		OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("DISTORTION_ACCOUNT_FOR_COVERAGE"),							bDistortionAccountForCoverage ? 1 : 0));
+		OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("MATERIAL_SUBSTRATE_OVERRIDEN_TO_DEFAULTLIT"),				MaterialShadingModelOverridenToDefaultLit ? 1 : 0));
+
 		if(bMaterialIsSubstrate)
 		{
 			OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("SUBSTRATE_USES_CONVERSION_FROM_LEGACY"),				bSubstrateUsesConversionFromLegacy ? 1 : 0));
@@ -2406,7 +2409,7 @@ void FSubstrateTranslatorData::GenerateMaterialCompilationOutputAndDefines(
 			OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("SUBSTRATE_FASTPATH"),									bSubstrateFastPath ? 1 : 0));
 			OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"),						(int32)SubstrateClampedClosureCount));
 			OutSubstrateDefines->Add(TPair<FString, int32>(TEXT("SUBSTRATE_COMPLEXSPECIALPATH"),						bSubstrateComplexSpecialPath ? 1 : 0));
-			}
+		}
 	}
 }
 

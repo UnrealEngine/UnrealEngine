@@ -2254,6 +2254,7 @@ void UMaterialExpressionShadingModel::Build(MIR::FEmitter& Em)
 	uint32 PlatformShadingModelsMask = GetPlatformShadingModelsMask(Em.GetShaderPlatform());
 	if ((PlatformShadingModelsMask & (1u << (uint32)Id)) == 0)
 	{
+		Em.GetSubstrateTranslatorData()->MaterialShadingModelOverridenToDefaultLit = true;
 		Id = MSM_DefaultLit;
 	}
 

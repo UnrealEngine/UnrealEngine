@@ -1023,6 +1023,9 @@ void WriteHair(
 #ifndef SUBSTRATE_OPAQUE_DEFERRED
 #define SUBSTRATE_OPAQUE_DEFERRED 0
 #endif
+#ifndef MATERIAL_SUBSTRATE_OVERRIDEN_TO_DEFAULTLIT
+#define MATERIAL_SUBSTRATE_OVERRIDEN_TO_DEFAULTLIT 0
+#endif
 
 // Hidden conversion from root node for opaque material guarantee that there is a BSDF output with Coverage=1 and Transmittance=0 that is always visible.
 // SUBSTRATE_TODO a simple more general way to make this work would be to make sure there is no CoverageWeight node in the graph instead of MATERIAL_IS_SUBSTRATEHIDDENCONVERSION? In this case that optimisation would be valid too.
@@ -1129,7 +1132,14 @@ FExportResult SubstrateMaterialExportOut(
 			Out.SubsurfaceColor			= SubstrateGetBSDFSubSurfaceColor(CurrentBSDF);
 			Out.SubsurfaceProfileIDFloat= ConvertSubsurfaceProfileToFloat(SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF));
 			Out.WorldTangent			= T;
+
+		#if MATERIAL_SUBSTRATE_OVERRIDEN_TO_DEFAULTLIT
+			// Mobile override the selected shading model from compilation to default lit for performance reasons when using the legacy GBuffer.
+			// But Toon cannot fall back to non toon. It is not part of the bitfield, because it is not exposed to the UI as a shading model, It is only a Substrate node.
+			Out.ShadingModelID			= BSDFType == SUBSTRATE_BSDF_TYPE_TOON ? SHADINGMODELID_SUBSTRATE_TOON : SHADINGMODELID_DEFAULT_LIT;
+		#else
 			Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);
+		#endif
 			
 		#if USE_DEVELOPMENT_SHADERS
 			Out.UnlitViewBaseColor		= CurrentBSDF.TopLayerDataWeight * SubstrateGetBSDFBaseColor(CurrentBSDF);

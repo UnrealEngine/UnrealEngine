@@ -209,6 +209,9 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 
 	uint32 bSubstrateMaterialUsesLegacyMaterialCompilation : 1;
 
+	/** True when some platform do not support a given shading model and we need to fallback to default lit.*/
+	uint32 MaterialShadingModelOverridenToDefaultLit : 1;
+
 	Substrate::FSubstrateCompilationContext SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_MAX];
 
 	Substrate::ESubstrateCompilationContext CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;

@@ -12561,6 +12561,7 @@ int32 FHLSLMaterialTranslator::ShadingModel(EMaterialShadingModel InSelectedShad
 	uint32 PlatformShadingModelsMask = GetPlatformShadingModelsMask(Platform);
 	if ((PlatformShadingModelsMask & (1u << (uint32)InSelectedShadingModel)) == 0)
 	{
+		SubstrateTranslatorData.MaterialShadingModelOverridenToDefaultLit = true;
 		InSelectedShadingModel = MSM_DefaultLit;
 	}
 	
