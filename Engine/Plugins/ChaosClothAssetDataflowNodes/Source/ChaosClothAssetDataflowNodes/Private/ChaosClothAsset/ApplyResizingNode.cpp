@@ -54,7 +54,7 @@ void FChaosClothAssetApplyResizingNode::EvaluateClothCollection(UE::Dataflow::FC
 					{
 						if (!GetValue(Context, &bForceApplyToRenderMesh) && ClothFacade.HasValidSimulationData())
 						{
-							if (bSavePreResizedSimPosition3D)
+							if (GetValue(Context, &bSavePreResizedSimPosition3D))
 							{
 								if (!ClothFacade.IsValid(EClothCollectionExtendedSchemas::Resizing))
 								{

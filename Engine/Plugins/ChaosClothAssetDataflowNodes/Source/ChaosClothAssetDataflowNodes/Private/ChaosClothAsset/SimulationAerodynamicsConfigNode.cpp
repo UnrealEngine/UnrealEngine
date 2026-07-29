@@ -10,6 +10,9 @@ FChaosClothAssetSimulationAerodynamicsConfigNode::FChaosClothAssetSimulationAero
 	: FChaosClothAssetSimulationBaseConfigNode(InParam, InGuid)
 {
 	RegisterCollectionConnections();
+	RegisterInputConnection(&WindVelocity)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
 	RegisterInputConnection(&Drag.WeightMap)
 		.SetCanHidePin(true)
 		.SetPinIsHidden(true);

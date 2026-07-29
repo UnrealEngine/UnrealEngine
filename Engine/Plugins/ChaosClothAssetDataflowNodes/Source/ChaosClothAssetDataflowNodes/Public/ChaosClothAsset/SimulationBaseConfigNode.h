@@ -8,6 +8,8 @@
 #include "ChaosClothAsset/WeightedValue.h"
 #include "ChaosClothAsset/SimulationConfigNodePropertyTypes.h"
 #include "ChaosClothAsset/ImportedValue.h"
+#include "Dataflow/DataflowAnyType.h"
+#include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "SimulationBaseConfigNode.generated.h"
@@ -87,9 +89,9 @@ protected:
 		FString GetPropertyString(const FString* PropertyReference) const;
 
 		TSharedRef<FManagedArrayCollection> GetClothCollection() const
-        {
-        	return ClothCollection;
-        }
+		{
+			return ClothCollection;
+		}
 
 		/** Set an imported solver value onto the property */
 		template<typename PropertyType>
@@ -124,8 +126,17 @@ protected:
 		
 	private:
 		
+		// TODO: resolve the property name from ConfigNode.TypedScriptStruct(),
+		// so the template parameter and the duplicated node pointer can go away
 		template<typename T UE_REQUIRES(std::is_base_of_v<FChaosClothAssetSimulationBaseConfigNode, T>)>
 		inline FName FindPropertyNameByAddress(const T* ConfigStruct, const void* PropertyAddress);
+
+		/**
+		 * Return the value from the property's registered input, or the property's own value when no input is registered.
+		 * Inputs resolve by node-relative address, so a value sharing a registered property's address must be read as that property's type.
+		 */
+		template<typename PropertyType>
+		inline const PropertyType& GetPropertyValue(const PropertyType* PropertyReference) const;
 		
 		int32 SetPropertyWeighted(const FName& PropertyName, const bool bIsAnimatable, const float& PropertyLow, const float& PropertyHigh, const FString& WeightMap, const TArray<FName>& SimilarPropertyNames, ECollectionPropertyFlags PropertyFlags) const;
 
@@ -210,9 +221,10 @@ inline int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPrope
 	ECollectionPropertyFlags PropertyFlags)
 {
 	check(PropertyValue);
+	checkf(ConfigStruct == &ConfigNode, TEXT("Properties must belong to the node being evaluated."));
 	const FName PropertyName = FindPropertyNameByAddress(ConfigStruct, PropertyValue);
 	checkf(PropertyName != NAME_None, TEXT("Unknown property."));
-	return SetProperty(PropertyName, *PropertyValue, SimilarPropertyNames, PropertyFlags);
+	return SetProperty(PropertyName, GetPropertyValue(PropertyValue), SimilarPropertyNames, PropertyFlags);
 }
 
 template<typename T UE_REQUIRES_DEFINITION(std::is_base_of_v<FChaosClothAssetSimulationBaseConfigNode, T>)>
@@ -223,13 +235,14 @@ inline int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPrope
 	ECollectionPropertyFlags PropertyFlags)
 {
 	check(PropertyValue);
+	checkf(ConfigStruct == &ConfigNode, TEXT("Properties must belong to the node being evaluated."));
 	FName PropertyName = FindPropertyNameByAddress(ConfigStruct, PropertyValue);
 	checkf(PropertyName != NAME_None, TEXT("Unknown property."));
 	FString PropertyNameString = PropertyName.ToString();
 	const bool bStartsWithLowerCaseB = PropertyNameString.RemoveFromStart(TEXT("b"), ESearchCase::CaseSensitive);
 	PropertyName = FName(*PropertyNameString);
 	checkf(bStartsWithLowerCaseB, TEXT("A C++ Boolean property name must start with a 'b'."));
-	return SetPropertyBool(PropertyName, *PropertyValue, SimilarPropertyNames, PropertyFlags);
+	return SetPropertyBool(PropertyName, GetPropertyValue(PropertyValue), SimilarPropertyNames, PropertyFlags);
 }
 
 template<typename EnumType UE_REQUIRES_DEFINITION(TIsEnumClass<EnumType>::Value)>
@@ -252,9 +265,10 @@ inline int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPrope
 	ECollectionPropertyFlags PropertyFlags)
 {
 	check(PropertyValue);
+	checkf(ConfigStruct == &ConfigNode, TEXT("Properties must belong to the node being evaluated."));
 	const FName PropertyName = FindPropertyNameByAddress(ConfigStruct, PropertyValue);
 	checkf(PropertyName != NAME_None, TEXT("Unknown property."));
-	return SetPropertyEnum(PropertyName, *PropertyValue, SimilarPropertyNames, PropertyFlags);
+	return SetPropertyEnum(PropertyName, GetPropertyValue(PropertyValue), SimilarPropertyNames, PropertyFlags);
 }
 
 template<typename T UE_REQUIRES_DEFINITION(std::is_base_of_v<FChaosClothAssetSimulationBaseConfigNode, T>)>
@@ -265,9 +279,10 @@ inline int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPrope
 	ECollectionPropertyFlags PropertyFlags)
 {
 	check(PropertyValue);
+	checkf(ConfigStruct == &ConfigNode, TEXT("Properties must belong to the node being evaluated."));
 	const FName PropertyName = FindPropertyNameByAddress(ConfigStruct, PropertyValue);
 	checkf(PropertyName != NAME_None, TEXT("Unknown property."));
-	return SetPropertyString(PropertyName, *PropertyValue, SimilarPropertyNames, PropertyFlags);
+	return SetPropertyString(PropertyName, GetPropertyValue(PropertyValue), SimilarPropertyNames, PropertyFlags);
 }
 
 template<typename T, typename WeightedValueType UE_REQUIRES_DEFINITION(std::is_base_of_v<FChaosClothAssetSimulationBaseConfigNode, T>)>
@@ -278,6 +293,7 @@ inline int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPrope
 	ECollectionPropertyFlags PropertyFlags)
 {
 	check(PropertyValue);
+	checkf(ConfigStruct == &ConfigNode, TEXT("Properties must belong to the node being evaluated."));
 	const FName PropertyName = FindPropertyNameByAddress(ConfigStruct, PropertyValue);
 	checkf(PropertyName != NAME_None, TEXT("Unknown property."));
 	return SetPropertyWeighted(PropertyName, *PropertyValue, SimilarPropertyNames, PropertyFlags);
@@ -291,9 +307,21 @@ inline int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPrope
 	ECollectionPropertyFlags PropertyFlags)
 {
 	check(PropertyValue);
+	checkf(ConfigStruct == &ConfigNode, TEXT("Properties must belong to the node being evaluated."));
 	const FName PropertyName = FindPropertyNameByAddress(ConfigStruct, PropertyValue);
 	checkf(PropertyName != NAME_None, TEXT("Unknown property."));
 	return SetPropertyString(PropertyName, *PropertyValue, SimilarPropertyNames, PropertyFlags);
+}
+
+template<typename PropertyType>
+inline const PropertyType& FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::GetPropertyValue(const PropertyType* PropertyReference) const
+{
+	static_assert(!std::is_base_of_v<FDataflowAnyType, PropertyType>, "Any types must resolve their input through their own type policy.");
+	if (const FDataflowInput* const Input = ConfigNode.FindInput(UE::Dataflow::TConnectionReference<PropertyType>(PropertyReference)))
+	{
+		return Input->GetValue<PropertyType>(Context, *PropertyReference);
+	}
+	return *PropertyReference;
 }
 
 template<typename T UE_REQUIRES_DEFINITION(std::is_base_of_v<FChaosClothAssetSimulationBaseConfigNode, T>)>

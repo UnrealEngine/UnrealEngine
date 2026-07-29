@@ -43,7 +43,7 @@ public:
 	 * The fixed wind velocity [m/s] for this asset.
 	 * For reference a wind gust is above 8m/s (18mph).
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10", InteractorName = "WindVelocity"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (DataflowInput, UIMin = "0", UIMax = "10", InteractorName = "WindVelocity"))
 	FVector3f WindVelocity = { 0.f, 0.f, 0.f };
 
 	/**

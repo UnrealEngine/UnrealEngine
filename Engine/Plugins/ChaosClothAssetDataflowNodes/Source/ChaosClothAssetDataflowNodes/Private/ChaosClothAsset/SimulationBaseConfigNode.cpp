@@ -263,7 +263,7 @@ int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPropertyStri
 
 FString FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::GetPropertyString(const FString* PropertyReference) const
 {
-	return ConfigNode.GetValue<FString>(Context, PropertyReference);
+	return GetPropertyValue(PropertyReference);
 }
 
 int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPropertyWeighted(
@@ -288,7 +288,7 @@ int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPropertyWeig
 	
 	const int32 PropertyKeyIndex = ConfigNode.AddPropertyHelper(Properties, PropertyName, SimilarPropertyNames, PropertyFlags);
 	Properties.SetWeightedValue(PropertyKeyIndex, PropertyLow, PropertyHigh);
-	Properties.SetStringValue(PropertyKeyIndex, ConfigNode.GetValue<FString>(Context, &WeightMap));
+	Properties.SetStringValue(PropertyKeyIndex, GetPropertyValue(&WeightMap));
 	return PropertyKeyIndex;
 }
 
@@ -401,7 +401,7 @@ int32 FChaosClothAssetSimulationBaseConfigNode::FPropertyHelper::SetPropertyStri
 	ECollectionPropertyFlags PropertyFlags)
 {
 	const int32 PropertyKeyIndex = ConfigNode.AddPropertyHelper(Properties, PropertyName, SimilarPropertyNames, PropertyFlags);
-	Properties.SetStringValue(PropertyKeyIndex, ConfigNode.GetValue<FString>(Context, &PropertyValue.StringValue));
+	Properties.SetStringValue(PropertyKeyIndex, GetPropertyValue(&PropertyValue.StringValue));
 	return PropertyKeyIndex;
 }
 
