@@ -258,6 +258,10 @@ private:
 	static void ReportSmallDoubleFree(void* Ptr);
 #endif
 
+#if UE_MB2_ALLOCATOR_STATS && !UE_BUILD_SHIPPING
+	std::atomic<int64> FrameAllocationCount{ 0 };
+#endif
+
 public:
 	FMallocBinned2();
 	virtual ~FMallocBinned2();
