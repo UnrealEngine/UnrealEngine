@@ -219,7 +219,8 @@ bool JsonDataToProperty(
 }
 
 TSharedPtr<FJsonObject> StructToJsonSchema(
-	TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly)
+	TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly,
+	const TSet<FString>& InSkipAuthoredNames)
 {
 	RequiredModules::EnsureLoaded();
 	FJsonSchemaPropertyFilter::CustomCallback CustomCallback;
@@ -228,6 +229,7 @@ TSharedPtr<FJsonObject> StructToJsonSchema(
 	PropertyFilter.CustomCb = &CustomCallback;
 	PropertyFilter.CheckFlags = GetCheckFlags(UserVisiblePropertiesOnly);
 	PropertyFilter.SkipFlags = CPF_Deprecated;
+	PropertyFilter.SkipPropertyMemberPaths = InSkipAuthoredNames;
 	return FJsonSchemaGenerator::UStructToJsonSchemaObject(StructDefinition, PropertyFilter);
 }
 

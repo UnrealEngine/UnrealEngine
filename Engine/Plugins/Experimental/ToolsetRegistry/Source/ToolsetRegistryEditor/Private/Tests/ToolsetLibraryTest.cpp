@@ -7,11 +7,14 @@
 #include "Editor/TransBuffer.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "PropertyPermissionList.h"
 
 #include "Animation/AnimNode_Root.h"
 #include "Tests/FunctionLibraryToolsetTest.h"
 #include "Tests/ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "ToolsetRegistry/ToolsetRegistrySettings.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
@@ -43,6 +46,75 @@ void FToolsetLibrarySpec::Define()
 			}
 			TestTrue("Schema", JsonObject->HasField(TEXT("visibleProperty")));
 			TestFalse("Schema", JsonObject->HasField(TEXT("hiddenProperty")));
+		});
+
+		It(TEXT("omits properties filtered by the property editor permission list"), [this]()
+		{
+			UClass* Class = UToolsetJsonTestObject::StaticClass();
+
+			// This test mutates the process-global permission list; restore it no matter how the test
+			// exits so a leaked enabled+near-empty allow-list can't cascade into every later spec. The
+			// enable state is saved as the predicate, not a bool: SetEnabled(bool) replaces the predicate
+			// with a constant, so a bool round-trip would silently drop a dynamic one.
+			FPropertyEditorPermissionList& List = FPropertyEditorPermissionList::Get();
+			const FDelegateEnablePathFilter SavedEnable = List.DelegateEnablePathFilter();
+			const FName TestOwner = TEXT("ToolsetLibraryListTest");
+			ON_SCOPE_EXIT
+			{
+				List.UnregisterOwner(TestOwner);
+				List.SetEnabled(SavedEnable, false);
+				List.ClearCache();
+			};
+
+			// Baseline with the list explicitly disabled (don't rely on ambient state): visibleProperty listed.
+			List.SetEnabled(false, false);
+			List.ClearCache();
+			const FString Baseline = UToolsetLibrary::ListStructProperties(Class);
+			TestTrue(TEXT("baseline lists visibleProperty"), Baseline.Contains(TEXT("visibleProperty")));
+
+			// Allow-list one real, readable property so the filtering is provably selective: asserting only
+			// that visibleProperty vanished would also pass if the schema came back empty for another reason.
+			List.AddToAllowList(Class, FName(TEXT("ReadOnlyProperty")), TestOwner);
+			List.SetEnabled(true, false);
+			List.ClearCache();
+
+			const FString Filtered = UToolsetLibrary::ListStructProperties(Class);
+			TestTrue(TEXT("allow-listed readOnlyProperty survives the permission list"),
+				Filtered.Contains(TEXT("readOnlyProperty")));
+			TestFalse(TEXT("visibleProperty omitted under permission list"),
+				Filtered.Contains(TEXT("visibleProperty")));
+
+			// A full-property request is not subject to the permission list.
+			const FString FullView = UToolsetLibrary::ListStructProperties(Class, /*bUserVisiblePropertiesOnly=*/false);
+			TestTrue(TEXT("visibleProperty present in full-property view despite permission list"),
+				FullView.Contains(TEXT("visibleProperty")));
+		});
+	});
+
+	Describe(TEXT("StructToJsonSchema skip set"), [this]()
+	{
+		It(TEXT("omits skipped authored names from the schema properties"), [this]()
+		{
+			UClass* Class = UToolsetJsonTestObject::StaticClass();
+
+			// Baseline: visibleProperty is present.
+			TSharedPtr<FJsonObject> Full = ToolsetJson::StructToJsonSchema(Class, true);
+			const TSharedPtr<FJsonObject>* FullProps = nullptr;
+			TestTrue(TEXT("baseline has properties"), Full.IsValid() && Full->TryGetObjectField(TEXT("properties"), FullProps));
+			TestTrue(TEXT("visibleProperty present by default"), FullProps && (*FullProps)->HasField(TEXT("visibleProperty")));
+
+			// With VisibleProperty in the skip set: its key is omitted.
+			TSharedPtr<FJsonObject> Skipped = ToolsetJson::StructToJsonSchema(
+				Class, true, TSet<FString>{ TEXT("VisibleProperty") });
+			const TSharedPtr<FJsonObject>* SkipProps = nullptr;
+			// Bail rather than TestFalse(SkipProps && ...): that form also passes when there is no
+			// properties object at all, turning a missing schema into a green result.
+			if (!TestTrue(TEXT("skipped has properties"),
+				Skipped.IsValid() && Skipped->TryGetObjectField(TEXT("properties"), SkipProps)))
+			{
+				return;
+			}
+			TestFalse(TEXT("visibleProperty omitted when skipped"), (*SkipProps)->HasField(TEXT("visibleProperty")));
 		});
 	});
 

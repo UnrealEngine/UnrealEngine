@@ -86,14 +86,11 @@ namespace UE::ToolsetRegistry::Internal
 	TOOLSETREGISTRY_API TSharedPtr<FJsonValue> BuildStructExemplarJson(const UStruct* Struct);
 
 	/**
-	 * Decides whether Object's Property may be set from script, honoring property flags, the
-	 * object's CanEditChange override (engine overload), and the property's top-level EditCondition
-	 * metadata (editor-only). Returns a value on success; on denial the error is a verb-leading
-	 * reason fragment meant to be composed as "'<PropertyName>' <reason>", e.g. "is read-only" →
-	 * "'MyProp' is read-only" (keep new reasons in that verb-leading shape). EditCondition
-	 * evaluation fails open on unparseable/function-call conditions. A null Object is treated as
-	 * editable (no CanEditChange/EditCondition enforcement), matching the engine overload's null
-	 * handling.
+	 * Decides whether Object's Property may be set from script, deferring to
+	 * UE::PropertyEditor::CheckCanSetProperty where that is available. Absent inputs weaken the check
+	 * rather than failing it. On denial the error is a verb-leading reason fragment meant to be composed
+	 * as "'<PropertyName>' <reason>", e.g. "is read-only" -> "'MyProp' is read-only"; keep any new
+	 * reason in that shape.
 	 */
 	TOOLSETREGISTRY_API TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property);
 }

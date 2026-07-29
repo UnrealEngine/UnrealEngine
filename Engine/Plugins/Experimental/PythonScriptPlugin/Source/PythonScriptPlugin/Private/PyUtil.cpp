@@ -43,6 +43,7 @@
 
 #if WITH_EDITOR
 #include "EditorSubsystem.h"
+#include "PropertyAccessCheck.h"
 #endif // WITH_EDITOR
 
 DEFINE_LOG_CATEGORY(LogPython);
@@ -890,17 +891,44 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 {
 	if (InStruct && InProp && ensureAlways(InStructData))
 	{
-		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanGetPropertyValue(InProp);
-		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>" and signal failure.
+		auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> PyObject*
 		{
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
-		{
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' is protected and cannot be read"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), Reason));
 			return nullptr;
-		}
+		};
 
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be read"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-			return nullptr;
+#if WITH_EDITOR
+		if (UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+		{
+			const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
+				UE::PropertyEditor::CheckCanGetProperty(InStruct, InProp);
+			if (!AccessCheck.IsAllowed())
+			{
+				using UE::PropertyEditor::EPropertyAccessDenial;
+				switch (AccessCheck.Denial)
+				{
+				case EPropertyAccessDenial::AccessProtected:
+					return Fail(TEXT("is protected and cannot be read"));
+				case EPropertyAccessDenial::PermissionListFiltered:
+					return Fail(TEXT("is not permitted by the active property allow-list"));
+				default:
+					return Fail(TEXT("cannot be read"));
+				}
+			}
+		}
+		else
+#endif // WITH_EDITOR
+		{
+			const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanGetPropertyValue(InProp);
+			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+			{
+				if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
+				{
+					return Fail(TEXT("is protected and cannot be read"));
+				}
+				return Fail(TEXT("cannot be read"));
+			}
 		}
 
 		PyObject* PyPropObj = nullptr;
@@ -915,7 +943,7 @@ PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, co
 	Py_RETURN_NONE;
 }
 
-int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData)
+int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind)
 {
 	if (!InValue)
 	{
@@ -925,35 +953,75 @@ int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InVa
 
 	if (InStruct && InProp && ensureAlways(InStructData))
 	{
-		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
-		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		// Raise "Property 'X' for attribute 'Y' on 'Z' <Reason>" and signal failure.
+		auto Fail = [InProp, InAttributeName, InStruct, InErrorCtxt](const TCHAR* Reason) -> int
 		{
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::AccessProtected))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' is protected and cannot be set"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::CannotEditTemplate))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be edited on templates"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::CannotEditInstance))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be edited on instances"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::ReadOnly))
-			{
-				SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' is read-only and cannot be set"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
-				return -1;
-			}
-
-			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' cannot be set"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName()));
+			SetPythonError(PyExc_Exception, InErrorCtxt, *FString::Printf(TEXT("Property '%s' for attribute '%s' on '%s' %s"), *InProp->GetName(), UTF8_TO_TCHAR(InAttributeName), *InStruct->GetName(), Reason));
 			return -1;
+		};
+
+		// Shared reason suffixes for the property-flags denials (both build configs).
+		auto FlagsReason = [](EPropertyAccessResultFlags Access) -> const TCHAR*
+		{
+			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::ReadOnly))
+			{
+				return TEXT("is read-only and cannot be set");
+			}
+			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditTemplate))
+			{
+				return TEXT("cannot be edited on templates");
+			}
+			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditInstance))
+			{
+				return TEXT("cannot be edited on instances");
+			}
+			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::AccessProtected))
+			{
+				return TEXT("is protected and cannot be set");
+			}
+			return TEXT("cannot be set");
+		};
+
+#if WITH_EDITOR
+		// A value under construction has no editable identity yet: its EditConditions read from
+		// default-constructed sibling fields, so gating it would reject ordinary conversions such as a
+		// dict into a struct whose members are all guarded by bOverride_ flags.
+		if (InWriteKind == EPropertyWriteKind::Edit && UE::PropertyEditor::ShouldEnforceEditorPropertyAccess())
+		{
+			UE::PropertyEditor::FCanSetPropertyContext AccessContext;
+			AccessContext.Property = InProp;
+			AccessContext.OwnerStruct = InStruct;
+			AccessContext.ContainerMemory = InStructData;
+			AccessContext.OwnerObject = InOwnerObject;
+			AccessContext.ReadOnlyFlags = InReadOnlyFlags;
+			AccessContext.OwnerIsTemplateOverride = InOwnerIsTemplate;
+			const UE::PropertyEditor::FPropertyAccessResult AccessCheck =
+				UE::PropertyEditor::CheckCanSetProperty(AccessContext);
+			if (!AccessCheck.IsAllowed())
+			{
+				using UE::PropertyEditor::EPropertyAccessDenial;
+				switch (AccessCheck.Denial)
+				{
+				case EPropertyAccessDenial::CannotEditChange:
+					return Fail(TEXT("is not currently editable (CanEditChange)"));
+				case EPropertyAccessDenial::DisabledByEditCondition:
+					return Fail(*FString::Printf(TEXT("is disabled by its EditCondition (%s)"), *AccessCheck.Detail));
+				case EPropertyAccessDenial::PermissionListFiltered:
+					return Fail(TEXT("is not permitted by the active property allow-list"));
+				default:
+					// Everything else came from the property-flags gate, which shares one message shape.
+					return Fail(FlagsReason(AccessCheck.AccessFlags));
+				}
+			}
+		}
+		else
+#endif // WITH_EDITOR
+		{
+			const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanSetPropertyValue(InProp, InReadOnlyFlags, InOwnerIsTemplate);
+			if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+			{
+				return Fail(FlagsReason(AccessResult));
+			}
 		}
 
 		if (!PyConversion::NativizeProperty_InContainer(InValue, InProp, InStructData, 0, InArchetypeInstStructData, InChangeNotify))

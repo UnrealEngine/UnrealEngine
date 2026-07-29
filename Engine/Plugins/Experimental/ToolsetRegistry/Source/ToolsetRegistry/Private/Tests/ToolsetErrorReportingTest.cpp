@@ -2,11 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "ToolsetRegistry/ToolsetErrorReporting.h"
 #include "Tests/ToolsetJsonTest.h"
 #include "UObject/UnrealType.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
+#if WITH_EDITOR
+#include "PropertyPermissionList.h"
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -159,6 +163,35 @@ void FToolsetErrorReportingSpec::Define()
 			TestTrue(TEXT("denied"), Check.HasError());
 			TestTrue(TEXT("instances reason"), Check.HasError() && Check.GetError().Contains(TEXT("instances")));
 		});
+
+#if WITH_EDITOR
+		It(TEXT("denies a property filtered out by the property editor permission list"), [this]()
+		{
+			UToolsetEditCondTestObject* Obj = NewObject<UToolsetEditCondTestObject>();
+			FProperty* Prop = FindFProperty<FProperty>(Obj->GetClass(), TEXT("AlwaysEditable"));
+
+			// Restore the process-global permission list on every exit path, and save the enable predicate
+			// rather than a bool - SetEnabled(bool) replaces the predicate with a constant, so a bool
+			// round-trip would silently drop a dynamic one.
+			FPropertyEditorPermissionList& List = FPropertyEditorPermissionList::Get();
+			const FDelegateEnablePathFilter SavedEnable = List.DelegateEnablePathFilter();
+			const FName TestOwner = TEXT("ToolsetErrorReportingTest");
+			ON_SCOPE_EXIT
+			{
+				List.UnregisterOwner(TestOwner);
+				List.SetEnabled(SavedEnable, false);
+				List.ClearCache();
+			};
+			List.AddToAllowList(Obj->GetClass(), FName(TEXT("__NoSuchProperty__")), TestOwner);
+			List.SetEnabled(true, false);
+			List.ClearCache();
+
+			const TValueOrError<void, FString> Check = CheckCanSetProperty(Obj, Prop);
+			TestTrue(TEXT("denied"), Check.HasError());
+			TestTrue(TEXT("permission-list reason"),
+				Check.HasError() && Check.GetError().Contains(TEXT("allow-list")));
+		});
+#endif
 	});
 }
 

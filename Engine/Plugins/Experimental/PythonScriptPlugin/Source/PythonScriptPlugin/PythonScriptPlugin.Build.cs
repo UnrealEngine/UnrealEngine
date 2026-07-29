@@ -49,6 +49,7 @@ namespace UnrealBuildTool.Rules
 						"LevelEditor",
 						"EditorFramework",
 						"UnrealEd",
+						"PropertyEditor",
 						"EditorSubsystem",
 						"BlueprintGraph",
 						"AssetTools",

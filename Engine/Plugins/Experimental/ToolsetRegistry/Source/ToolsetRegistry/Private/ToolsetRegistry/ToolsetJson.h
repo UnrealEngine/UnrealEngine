@@ -50,10 +50,12 @@ namespace UE::ToolsetRegistry::Internal::ToolsetJson
 	 * Converts a UStruct to JSON schema.
 	 * @param StructDefinition The UStruct type to convert.
 	 * @param UserVisiblePropertiesOnly Whether to export all properties or only the ones that appear in editor.
+	 * @param InSkipAuthoredNames Authored property names to omit from the schema, if non-empty.
 	 * @return JSON schema that represents the UStruct.
 	 */
 	TOOLSETREGISTRY_API TSharedPtr<FJsonObject> StructToJsonSchema(
-		TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false);
+		TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false,
+		const TSet<FString>& InSkipAuthoredNames = {});
 	/*
 	 * Converts a UStruct instance to JSON data.
 	 * @param StructDefinition The UStruct type to convert.

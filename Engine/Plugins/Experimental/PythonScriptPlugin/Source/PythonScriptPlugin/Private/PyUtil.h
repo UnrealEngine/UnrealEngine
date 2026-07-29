@@ -453,8 +453,23 @@ namespace PyUtil
 	/** Get the current value of the given property from the given struct */
 	PyObject* GetPropertyValue(const UStruct* InStruct, const void* InStructData, const FProperty* InProp, const char *InAttributeName, PyObject* InOwnerPyObject, const TCHAR* InErrorCtxt);
 
-	/** Set the current value of the given property from the given struct */
-	int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData);
+	/** What a property write is doing, which decides whether the editor property-access gate applies to it. */
+	enum class EPropertyWriteKind : uint8
+	{
+		/** Changing a value that already exists. Subject to the editor property-access gate. */
+		Edit,
+		/** Populating a value that is being built, which no editor UI has ever shown. Property flags only. */
+		Construct,
+	};
+
+	/**
+	 * Set the current value of the given property from the given struct.
+	 * @param InOwnerObject The object that owns the property, or null for struct data that has no owner.
+	 *        Supplies the owning instance to the editor property-access gate. Deliberately has no default:
+	 *        omitting an available owner silently weakens that gate.
+	 * @param InWriteKind Whether this write edits an existing value or populates one under construction.
+	 */
+	int SetPropertyValue(const UStruct* InStruct, void* InStructData, PyObject* InValue, const FProperty* InProp, const char *InAttributeName, const FPropertyAccessChangeNotify* InChangeNotify, const uint64 InReadOnlyFlags, const bool InOwnerIsTemplate, const TCHAR* InErrorCtxt, const TConstArrayView<void*>& InArchetypeInstStructData, const UObject* InOwnerObject, const EPropertyWriteKind InWriteKind = EPropertyWriteKind::Edit);
 
 	/**
 	 * Check to see if the given object implements a length function.

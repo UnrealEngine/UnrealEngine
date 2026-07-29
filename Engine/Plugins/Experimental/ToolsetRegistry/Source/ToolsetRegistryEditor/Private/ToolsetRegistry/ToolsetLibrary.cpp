@@ -9,6 +9,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "Misc/AssertionMacros.h"
+#include "PropertyAccessCheck.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "UnrealClient.h"
@@ -64,9 +65,25 @@ FString UToolsetLibrary::ListStructProperties(
 	{
 		return FString();
 	}
+	// For the user-visible view, omit whatever the read gate would refuse, so the schema agrees with the
+	// per-property check GetObjectProperties applies below. A full-property request lists every property
+	// including ones that cannot be read, which also discloses names a permission list would hide.
+	TSet<FString> SkipAuthoredNames;
+	if (bUserVisiblePropertiesOnly)
+	{
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+		{
+			if (!UE::PropertyEditor::CheckCanGetProperty(Struct, *It).IsAllowed())
+			{
+				SkipAuthoredNames.Add(It->GetAuthoredName());
+			}
+		}
+	}
+
 	FString JsonProperties;
 	TSharedPtr<FJsonObject> ClassSchema =
-		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Struct, bUserVisiblePropertiesOnly);
+		UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(
+			Struct, bUserVisiblePropertiesOnly, SkipAuthoredNames);
 	if (!ClassSchema)
 	{
 		return JsonProperties;
@@ -98,8 +115,7 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 			InaccessibleProperties.Add(PropertyName.ToString());
 			continue;
 		}
-		const EPropertyAccessResultFlags AccessResult = PropertyAccessUtil::CanGetPropertyValue(Property);
-		if (EnumHasAnyFlags(AccessResult, EPropertyAccessResultFlags::PermissionDenied))
+		if (!UE::PropertyEditor::CheckCanGetProperty(Object, Property).IsAllowed())
 		{
 			InaccessibleProperties.Add(PropertyName.ToString());
 			continue;

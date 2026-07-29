@@ -282,7 +282,7 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 				}
 
 				const TArray<void*> NoArchetypeInsts;
-				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, SequenceItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts);
+				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, SequenceItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts, /*InOwnerObject*/nullptr, PyUtil::EPropertyWriteKind::Construct);
 				if (Result != 0)
 				{
 					return nullptr;
@@ -323,7 +323,7 @@ FPyWrapperStruct* FPyWrapperStruct::CastPyObject(PyObject* InPyObject, PyTypeObj
 			if (MappingItem)
 			{
 				TArray<void*> NoArchetypeInsts;
-				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, MappingItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts);
+				const int Result = PyUtil::SetPropertyValue(NewStruct->ScriptStruct, NewStruct->StructInstance, MappingItem, InitParam.ParamProp, InitParam.ParamName.GetData(), nullptr, 0, false, *PyUtil::GetErrorContext(NewStruct.Get()), NoArchetypeInsts, /*InOwnerObject*/nullptr, PyUtil::EPropertyWriteKind::Construct);
 				if (Result != 0)
 				{
 					return nullptr;
@@ -447,16 +447,16 @@ int FPyWrapperStruct::SetPropertyValue(FPyWrapperStruct* InSelf, PyObject* InVal
 		return -1;
 	}
 
-	// Structs are not a template by default (for standalone structs)
-	bool OwnerIsTemplate = false;
-	if (const UObject* OwnerObject = PyUtil::GetOwnerObject((PyObject*)InSelf))
-	{
-		OwnerIsTemplate = PropertyAccessUtil::IsObjectTemplate(OwnerObject);
-	}
+	// Structs are not a template by default (for standalone structs). A struct reached through an
+	// object's property chain resolves to that object; passing it lets the gate consult the owner's
+	// CanEditChange, which struct data alone cannot reach. The rest of the gate still evaluates against
+	// the struct, so this is not identical to a write made directly on the object.
+	const UObject* OwnerObject = PyUtil::GetOwnerObject((PyObject*)InSelf);
+	const bool bOwnerIsTemplate = OwnerObject && PropertyAccessUtil::IsObjectTemplate(OwnerObject);
 
 	const TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = FPyWrapperOwnerContext((PyObject*)InSelf, InPropDef.Prop).BuildChangeNotify(InNotifyMode);
 	const TArray<void*> NoArchetypeInsts;
-	return PyGenUtil::SetPropertyValue(InSelf->ScriptStruct, InSelf->StructInstance, InValue, InPropDef, InPythonAttrName, ChangeNotify.Get(), InReadOnlyFlags, OwnerIsTemplate, *PyUtil::GetErrorContext(InSelf), NoArchetypeInsts);
+	return PyGenUtil::SetPropertyValue(InSelf->ScriptStruct, InSelf->StructInstance, InValue, InPropDef, InPythonAttrName, ChangeNotify.Get(), InReadOnlyFlags, bOwnerIsTemplate, *PyUtil::GetErrorContext(InSelf), NoArchetypeInsts, OwnerObject);
 }
 
 int FPyWrapperStruct::CallMakeFunction_Impl(FPyWrapperStruct* InSelf, PyObject* InArgs, PyObject* InKwds, const PyGenUtil::FGeneratedWrappedFunction& InFuncDef)

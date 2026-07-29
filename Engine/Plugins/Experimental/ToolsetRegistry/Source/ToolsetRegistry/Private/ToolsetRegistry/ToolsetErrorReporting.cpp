@@ -11,7 +11,7 @@
 #include "UObject/UnrealType.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #if WITH_EDITOR
-#include "EditConditionEvaluator.h"
+#include "PropertyAccessCheck.h"
 #endif
 
 namespace UE::ToolsetRegistry::Internal
@@ -76,45 +76,59 @@ namespace UE::ToolsetRegistry::Internal
 
 	TValueOrError<void, FString> CheckCanSetProperty(const UObject* Object, const FProperty* Property)
 	{
-		const bool bOwnerIsTemplate = Object && PropertyAccessUtil::IsObjectTemplate(Object);
-		const EPropertyAccessResultFlags Access = PropertyAccessUtil::CanSetPropertyValue(
-			Property, PropertyAccessUtil::EditorReadOnlyFlags, bOwnerIsTemplate);
-
-		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::PermissionDenied))
+		// Shared verb-leading fragments for the property-flags denials (both build configs).
+		auto FlagsReason = [](EPropertyAccessResultFlags Access) -> FString
 		{
 			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::ReadOnly))
 			{
-				return MakeError(TEXT("is read-only"));
+				return TEXT("is read-only");
 			}
 			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditTemplate))
 			{
-				return MakeError(TEXT("cannot be edited on templates/CDOs"));
+				return TEXT("cannot be edited on templates/CDOs");
 			}
 			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::CannotEditInstance))
 			{
-				return MakeError(TEXT("cannot be edited on instances"));
+				return TEXT("cannot be edited on instances");
 			}
 			if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::AccessProtected))
 			{
-				return MakeError(TEXT("is not marked for Blueprint or editor access"));
+				return TEXT("is not marked for Blueprint or editor access");
 			}
-			return MakeError(TEXT("is not editable from script"));
-		}
+			return TEXT("is not editable from script");
+		};
+
 #if WITH_EDITOR
-		if(Object && !Object->CanEditChange(Property))
+		using namespace UE::PropertyEditor;
+		const FPropertyAccessResult Result = UE::PropertyEditor::CheckCanSetProperty(Object, Property);
+		switch (Result.Denial)
 		{
+		case EPropertyAccessDenial::Allowed:
+			return MakeValue();
+		case EPropertyAccessDenial::CannotEditChange:
 			return MakeError(TEXT("is not editable via the property editor (CanEditChange)"));
+		case EPropertyAccessDenial::DisabledByEditCondition:
+			return MakeError(FString::Printf(TEXT("is disabled by its EditCondition (%s)"), *Result.Detail));
+		case EPropertyAccessDenial::PermissionListFiltered:
+			return MakeError(TEXT("is not permitted by the active property allow-list"));
+		default:
+			// Everything else came from the property-flags gate, which shares one message shape.
+			return MakeError(FlagsReason(Result.AccessFlags));
+		}
+#else
+		if (!Property)
+		{
+			return MakeValue();
 		}
 
-		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		const bool bEditable = !Object || EditConditionEvaluator::IsPropertyEditable(Property, Object->GetClass(), Object);
-		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		if (!bEditable)
+		const bool bOwnerIsTemplate = Object && PropertyAccessUtil::IsObjectTemplate(Object);
+		const EPropertyAccessResultFlags Access = PropertyAccessUtil::CanSetPropertyValue(
+			Property, PropertyAccessUtil::EditorReadOnlyFlags, bOwnerIsTemplate);
+		if (EnumHasAnyFlags(Access, EPropertyAccessResultFlags::PermissionDenied))
 		{
-			const FString Expr = Property->GetMetaData(TEXT("EditCondition"));
-			return MakeError(FString::Printf(TEXT("is disabled by its EditCondition (%s)"), *Expr));
+			return MakeError(FlagsReason(Access));
 		}
-#endif
 		return MakeValue();
+#endif // WITH_EDITOR
 	}
 }
