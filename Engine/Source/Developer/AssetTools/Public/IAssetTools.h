@@ -697,6 +697,13 @@ public:
 	 */
 	virtual void FixupReferencers(const TArray<UObjectRedirector*>& Objects, bool bCheckoutDialogPrompt = true, ERedirectFixupMode FixupMode = ERedirectFixupMode::DeleteFixedUpRedirectors) const = 0;
 
+	/**
+	 * Fix up references to the specified redirectors without any interactive UI, for scripted callers.
+	 * @param bDeleteRedirectors Whether to delete each redirector once its references are fully fixed up.
+	 * @return Unset if the fixup could not run; otherwise the redirectors that could not be fully fixed up.
+	 */
+	virtual TOptional<TArray<UObjectRedirector*>> FixupReferencersForScript(const TArray<UObjectRedirector*>& Objects, bool bDeleteRedirectors) const = 0;
+
 	/** Returns whether redirectors are being fixed up. */
 	virtual bool IsFixupReferencersInProgress() const = 0;
 

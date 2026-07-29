@@ -527,8 +527,8 @@ private:
 	TSharedPtr<SButton> KeepButton;
 	TSharedPtr<STreeView<TSharedPtr<FFixupReportItem>>> TreeView;
 	TArray<TSharedPtr<FFixupReportItem>> TreeItems;
-	bool bCanDelete; // Whether we offer the option to delete redirectors 
-	bool bAnyProblems; // Whether there were any redirectors that couldn't be fully fixed up
+	bool bCanDelete = false; // Whether we offer the option to delete redirectors
+	bool bAnyProblems = false; // Whether there were any redirectors that couldn't be fully fixed up
 };
 
 void FAssetFixUpRedirectors::FixupReferencers(const TArray<UObjectRedirector*>& Objects, const bool bCheckoutDialogPrompt, ERedirectFixupMode FixupMode) const
@@ -546,20 +546,74 @@ void FAssetFixUpRedirectors::FixupReferencers(const TArray<UObjectRedirector*>& 
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		if (AssetRegistryModule.Get().IsLoadingAssets())
 		{
-			// Open a dialog asking the user to wait while assets are being discovered
+			// Open a dialog asking the user to wait while assets are being discovered, then fix up in a deferred callback.
 			SDiscoveringAssetsDialog::OpenDiscoveringAssetsDialog(
-				SDiscoveringAssetsDialog::FOnAssetsDiscovered::CreateSP(this, &FAssetFixUpRedirectors::ExecuteFixUp, ObjectWeakPtrs, bCheckoutDialogPrompt, FixupMode)
+				SDiscoveringAssetsDialog::FOnAssetsDiscovered::CreateSPLambda(this, [this, ObjectWeakPtrs, bCheckoutDialogPrompt, FixupMode]()
+				{
+					ExecuteFixUp(ObjectWeakPtrs, bCheckoutDialogPrompt, FixupMode, [this](const TArray<FRedirectorRefs>& RedirectorRefsList, bool bCanDelete)
+					{
+						return ShowFixupReport(RedirectorRefsList, bCanDelete);
+					});
+				})
 				);
 		}
 		else
 		{
 			// No need to wait, attempt to fix references now.
-			ExecuteFixUp(ObjectWeakPtrs, bCheckoutDialogPrompt, FixupMode);
+			ExecuteFixUp(ObjectWeakPtrs, bCheckoutDialogPrompt, FixupMode, [this](const TArray<FRedirectorRefs>& RedirectorRefsList, bool bCanDelete)
+			{
+				return ShowFixupReport(RedirectorRefsList, bCanDelete);
+			});
 		}
 	}
 }
 
-void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirector>> Objects, const bool bCheckoutDialogPrompt, ERedirectFixupMode FixupMode) const
+TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::FixupReferencersForScript(const TArray<UObjectRedirector*>& Objects, bool bDeleteRedirectors) const
+{
+	// This entry point promises no interactive UI. Running unattended suppresses the editor dialogs the
+	// shared fixup code would otherwise show (informational and error message boxes, checkout/save prompts).
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	// Referencer lookups need a complete asset registry. The interactive path shows a discovering-assets
+	// dialog while it scans; here we simply block until the scan finishes, then fix up synchronously.
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		if (AssetRegistry.IsSearchAsync() && AssetRegistry.IsSearchAllAssets())
+		{
+			AssetRegistry.WaitForCompletion();
+		}
+		else
+		{
+			AssetRegistry.SearchAllAssets(/*bSynchronousSearch=*/true);
+		}
+	}
+
+	TArray<TWeakObjectPtr<UObjectRedirector>> ObjectWeakPtrs;
+	for (UObjectRedirector* Object : Objects)
+	{
+		ObjectWeakPtrs.Add(Object);
+	}
+
+	const ERedirectFixupMode FixupMode = bDeleteRedirectors
+		? ERedirectFixupMode::DeleteFixedUpRedirectors
+		: ERedirectFixupMode::LeaveFixedUpRedirectors;
+
+	// No report dialog: delete exactly when deletion was requested. A scripted caller cannot answer a
+	// prompt, so PromptForDeletingRedirectors is never used here.
+	return ExecuteFixUp(ObjectWeakPtrs, /*bCheckoutDialogPrompt=*/false, FixupMode, [FixupMode](const TArray<FRedirectorRefs>&, bool)
+	{
+		return FixupMode == ERedirectFixupMode::DeleteFixedUpRedirectors;
+	});
+}
+
+bool FAssetFixUpRedirectors::ShowFixupReport(const TArray<FRedirectorRefs>& RedirectorRefsList, bool bCanDelete) const
+{
+	TSharedPtr<SFixupRedirectorsReport> Dialog = SNew(SFixupRedirectorsReport, RedirectorRefsList, bCanDelete);
+	return Dialog->ShowModalDialog(LOCTEXT("RedirectorUpdateReport", "Redirector Update Report"));
+}
+
+TOptional<TArray<UObjectRedirector*>> FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirector>> Objects, const bool bCheckoutDialogPrompt, ERedirectFixupMode FixupMode, TFunctionRef<bool(const TArray<FRedirectorRefs>&, bool)> ConfirmDelete) const
 {
 	TGuardValue<bool> Guard(bIsFixupReferencersInProgress, true);
 
@@ -574,9 +628,10 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 
 	if (RedirectorRefsList.Num() == 0)
 	{
-		return;
+		// Nothing to fix up: ran successfully with no unfixed redirectors.
+		return TArray<UObjectRedirector*>();
 	}
-	
+
 	// Check if we can delete redirectors - if so we need to perform source control operations on them
 	bool bMayDeleteRedirectors = false;
 	switch (FixupMode)
@@ -602,7 +657,8 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 	if (!bAnyRefs && !bMayDeleteRedirectors)
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("NoPackagesToSave", "No referencing assets found to be resaved."));
-		return;
+		// No referencers to rewire and nothing to delete: ran successfully with nothing left unfixed.
+		return TArray<UObjectRedirector*>();
 	}
 	
 	// Build back-reference lookup for later
@@ -626,7 +682,7 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 			{
 				// We have failed to connect to source control even though it is enabled. This is critical and we can not continue
 				FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "SourceControl_ServerUnresponsive", "Revision Control is unresponsive. Please check your connection and try again.") );
-				return;
+				return {};
 			}
 		}
 
@@ -640,7 +696,7 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 		{
 			// We have failed to update source control even though it is enabled. This is critical and we can not continue
 			FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "SourceControl_UpdateFailed", "Revision Control update failed. Please check your connection and try again.") );
-			return;
+			return {};
 		}
 	}
 
@@ -703,6 +759,13 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 						ReferencingPackagesToSave.Add(Package);
 					}
 				}
+				else
+				{
+					// The referencer could not be found or loaded, so its reference cannot be rewired.
+					// Record it so the redirector is kept and reported as not fully fixed up rather than
+					// deleted out from under the unloadable referencer.
+					RedirectorRefs.OtherFailures.Add(FText::Format(LOCTEXT("RedirectorFixupFailed_ReferencerFailedToLoad", "Referencing package could not be loaded: {0}"), FText::FromName(ReferencingPackageName)));
+				}
 			}
 		}
 	}
@@ -726,7 +789,7 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 	
 	if (bCancel)
 	{
-		return;
+		return {};
 	}
 
 	// Add all referencing packages objects that aren't RF_Standalone to the root set to avoid them being GC'd during the following processing
@@ -921,7 +984,21 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 			AssetRegistryModule.Get().ScanPathsSynchronous(AssetPaths, true);
 		}
 
-		// Show user report and check whether we should delete
+		// A redirector was not fully fixed up if its own package could not be checked out (bSCCError) or
+		// any referencer could not be updated. This matches the report dialog's problem classification.
+		// Capture these now, before the delete below releases RedirectorRefsList.
+		TArray<UObjectRedirector*> Unfixed;
+		for (const FRedirectorRefs& Refs : RedirectorRefsList)
+		{
+			if (Refs.bSCCError || !Refs.LockedReferencerPackageNames.IsEmpty() || !Refs.FailedReferencerPackageNames.IsEmpty() || !Refs.OtherFailures.IsEmpty())
+			{
+				// FRedirectorRefs holds the redirector as const, but an unfixed one is never deleted.
+				Unfixed.Add(const_cast<UObjectRedirector*>(Refs.Redirector.Get()));
+			}
+		}
+
+		// Decide whether deletion is offered, then let the caller confirm it (the GUI shows a modal
+		// report; scripted callers decide directly without any UI).
 		bool bCanDelete = false;
 		switch (FixupMode)
 		{
@@ -933,33 +1010,44 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 				bCanDelete = Settings && Settings->bPromptToDeleteUnreferencedRedirectors;
 				break;
 		}
-		
 
-		TSharedPtr<SFixupRedirectorsReport> Dialog = SNew(SFixupRedirectorsReport, RedirectorRefsList, bCanDelete);
-		const bool bDoDelete = Dialog->ShowModalDialog(LOCTEXT("RedirectorUpdateReport", "Redirector Update Report"));
-		if (!bDoDelete)
+		if (!ConfirmDelete(RedirectorRefsList, bCanDelete))
 		{
-			return;
+			return Unfixed;
 		}
+
+		// A package can hold more than one redirector. The per-package expansion below deletes every
+		// redirector in an eligible redirector's package, so guard it against removing an unfixed sibling:
+		// that would orphan the references still pointing at it and dangle the pointer returned in Unfixed.
+		const TSet<UObjectRedirector*> UnfixedSet(Unfixed);
 
 		TArray<UObject*> ObjectsToDelete;
 		for (FRedirectorRefs& RedirectorRefs : RedirectorRefsList)
 		{
-			if (RedirectorRefs.OtherFailures.IsEmpty() 
+			if (RedirectorRefs.OtherFailures.IsEmpty()
 			&&  RedirectorRefs.LockedReferencerPackageNames.IsEmpty()
 			&& 	RedirectorRefs.FailedReferencerPackageNames.IsEmpty())
 			{
 				ensure(RedirectorRefs.Redirector);
-				// Add all redirectors found in this package to the redirectors to delete list.
-				// All redirectors in this package should be fixed up.
+				// Delete the redirectors in this package, except any we know could not be fully fixed up
+				// (kept below). Others are assumed fixed up: redirectors sharing a package are expected to
+				// have been fixed up together.
 				UPackage* RedirectorPackage = RedirectorRefs.Redirector->GetOutermost();
 				bool bContainsAtLeastOneOtherAsset = false;
-				ForEachObjectWithOuter(RedirectorPackage, [&ObjectsToDelete, &bContainsAtLeastOneOtherAsset](UObject* Obj)
+				ForEachObjectWithOuter(RedirectorPackage, [&ObjectsToDelete, &bContainsAtLeastOneOtherAsset, &UnfixedSet](UObject* Obj)
 				{
 					if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Obj))
 					{
-						Redirector->RemoveFromRoot();
-						ObjectsToDelete.Add(Redirector);
+						if (UnfixedSet.Contains(Redirector))
+						{
+							// Keep this redirector: its references could not be fully fixed up.
+							bContainsAtLeastOneOtherAsset = true;
+						}
+						else
+						{
+							Redirector->RemoveFromRoot();
+							ObjectsToDelete.Add(Redirector);
+						}
 					}
 					else
 					{
@@ -982,7 +1070,12 @@ void FAssetFixUpRedirectors::ExecuteFixUp(TArray<TWeakObjectPtr<UObjectRedirecto
 		{
 			ObjectTools::DeleteObjects(ObjectsToDelete, false);
 		}
+
+		return Unfixed;
 	}
+
+	// Checkout was declined, so nothing was fixed up.
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE

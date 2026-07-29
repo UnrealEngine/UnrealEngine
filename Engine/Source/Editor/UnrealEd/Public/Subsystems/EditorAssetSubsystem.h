@@ -128,7 +128,19 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
 	UNREALED_API bool ConsolidateAssets(UObject* AssetToConsolidateTo, const TArray<UObject*>& AssetsToConsolidate);
-	
+
+	/**
+	 * Fixes up references to the given object redirectors, rewiring every referencing asset to point
+	 * directly at each redirector's target and saving those referencers. This is the scripted
+	 * equivalent of the "Fix Up Redirectors" content-browser action.
+	 * @param	RedirectorPaths		Object or package paths to fix up; non-redirector paths are ignored.
+	 * @param	bDeleteRedirectors	Whether to delete each redirector once its references are fully fixed up.
+	 * @note	Blocks on a synchronous asset registry scan, which can be slow on a large project.
+	 * @return	The paths that could not be fully fixed up; empty when they all were.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset")
+	UNREALED_API TArray<FString> FixupRedirectors(const TArray<FString>& RedirectorPaths, bool bDeleteRedirectors = false);
+
 	/**
 	 * Delete an asset that is already loaded.
 	 * This is a Force Delete. It does not check if the asset has references in other Levels or by Actors.

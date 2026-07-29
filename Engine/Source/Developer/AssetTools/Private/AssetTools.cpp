@@ -6185,6 +6185,11 @@ void UAssetToolsImpl::FixupReferencers(const TArray<UObjectRedirector*>& Objects
 	AssetFixUpRedirectors->FixupReferencers(Objects, bCheckoutDialogPrompt, FixupMode);
 }
 
+TOptional<TArray<UObjectRedirector*>> UAssetToolsImpl::FixupReferencersForScript(const TArray<UObjectRedirector*>& Objects, bool bDeleteRedirectors) const
+{
+	return AssetFixUpRedirectors->FixupReferencersForScript(Objects, bDeleteRedirectors);
+}
+
 bool UAssetToolsImpl::IsFixupReferencersInProgress() const
 {
 	return AssetFixUpRedirectors->IsFixupReferencersInProgress();
