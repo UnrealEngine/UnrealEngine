@@ -946,12 +946,12 @@ void USelfTest_ErrorLogCapture::RunTest_Implementation(UModularTestSuite* Suite)
 	TEST_REQUIRE_TRUE(TEXT("UE_LOG(Error) captured by FErrorLogCapture"), ErrorsAfter > ErrorsBefore);
 }
 
-bool USelfTest_IgnoreListedErrorsDroppedWhenTolerant::ShouldFailOnIgnoreListedErrors_Implementation() const
+bool USelfTest_LogOutputDeviceDroppedWhenTolerant::ShouldFailOnIgnoreListedErrors_Implementation() const
 {
 	return false;
 }
 
-void USelfTest_IgnoreListedErrorsDroppedWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
+void USelfTest_LogOutputDeviceDroppedWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
 {
 	const int32 ErrorsBeforeReal = GetExecutionInfo().GetErrorTotal();
 
@@ -965,10 +965,12 @@ void USelfTest_IgnoreListedErrorsDroppedWhenTolerant::RunTest_Implementation(UMo
 	AssertTrue(TEXT("Non-ignored Error still fails a tolerant test"), bNonIgnoredCaptured);
 
 	const int32 ErrorsBeforeIgnored = GetExecutionInfo().GetErrorTotal();
+	const int32 WarningsBeforeIgnored = GetExecutionInfo().GetWarningTotal();
 
-	UE_LOGF(LogOutputDevice, Error, "Ignored category: dropped for a tolerant test");
+	UE_LOGF(LogOutputDevice, Error, "Ensure-floor category: dropped for a tolerant test");
 
-	AssertTrue(TEXT("Ignored-category Error is dropped for a tolerant test"), GetExecutionInfo().GetErrorTotal() == ErrorsBeforeIgnored);
+	AssertTrue(TEXT("LogOutputDevice Error is dropped for a tolerant test"), GetExecutionInfo().GetErrorTotal() == ErrorsBeforeIgnored);
+	AssertTrue(TEXT("LogOutputDevice stays a full drop, not a downgrade"), GetExecutionInfo().GetWarningTotal() == WarningsBeforeIgnored);
 
 	AssertFalse(TEXT("E2E suite is tolerant by default"), GetDefault<UE2EModularTestSuite>()->ShouldFailOnIgnoreListedErrors());
 	AssertTrue(TEXT("Default suite stays strict"), GetDefault<UDefaultModularTestSuite>()->ShouldFailOnIgnoreListedErrors());
@@ -994,6 +996,21 @@ void USelfTest_EnsureFailsWhenTolerant::RunTest_Implementation(UModularTestSuite
 	ClearDiagnostics();
 
 	AssertEqual_Int(TEXT("A tolerant test counts an ensure exactly once"), ErrorsAdded, 1);
+}
+
+void USelfTest_EnsureFailsWhenStrict::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	const int32 ErrorsBefore = GetExecutionInfo().GetErrorTotal();
+
+	UE_LOGF(LogOutputDevice, Error, "Simulated ensure log line");
+	FCoreDelegates::OnEnsureFailed.Broadcast("self-test ensure", "ModularTestSelfTests.cpp", 0, TEXT("self-test ensure"), TEXT("self-test ensure"));
+
+	const int32 ErrorsAdded = GetExecutionInfo().GetErrorTotal() - ErrorsBefore;
+
+	// Drop the injected errors so this test's own result reflects only the assertion below.
+	ClearDiagnostics();
+
+	AssertEqual_Int(TEXT("A strict test counts an ensure exactly once"), ErrorsAdded, 1);
 }
 
 void USelfTest_EnvFingerprintLines::RunTest_Implementation(UModularTestSuite* Suite)
@@ -1075,9 +1092,50 @@ void USelfTest_EnvFingerprintLines::RunTest_Implementation(UModularTestSuite* Su
 #endif // WITH_MODULAR_TEST_RUNNER
 }
 
-void USelfTest_ConfigCategoryDroppedOnlyWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
+#if WITH_MODULAR_TEST_RUNNER
+// Scoped SuppressedLogEventBehavior override for stack-local captures; restores the prior value and the
+// Engine config's Dirty bit on destruction.
+class FScopedSuppressedBehaviorConfig
+{
+public:
+	explicit FScopedSuppressedBehaviorConfig(const TCHAR* Behavior)
+	{
+		FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni);
+		bEngineConfigWasDirty = EngineConfig && EngineConfig->Dirty;
+		bHadValue = GConfig->GetString(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("SuppressedLogEventBehavior"), SavedValue, GEngineIni);
+
+		GConfig->SetString(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("SuppressedLogEventBehavior"), Behavior, GEngineIni);
+	}
+
+	~FScopedSuppressedBehaviorConfig()
+	{
+		if (bHadValue)
+		{
+			GConfig->SetString(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("SuppressedLogEventBehavior"), *SavedValue, GEngineIni);
+		}
+		else
+		{
+			GConfig->RemoveKey(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("SuppressedLogEventBehavior"), GEngineIni);
+		}
+
+		FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni);
+		if (EngineConfig)
+		{
+			EngineConfig->Dirty = bEngineConfigWasDirty;
+		}
+	}
+
+private:
+	FString SavedValue;
+	bool bHadValue = false;
+	bool bEngineConfigWasDirty = false;
+};
+#endif // WITH_MODULAR_TEST_RUNNER
+
+void USelfTest_ConfigCategoryDowngradedOnlyWhenTolerant::RunTest_Implementation(UModularTestSuite* Suite)
 {
 #if WITH_MODULAR_TEST_RUNNER
+	FScopedSuppressedBehaviorConfig BehaviorConfig(TEXT("Warn"));
 	const FString Section = TEXT("/Script/Engine.AutomationTestSettings");
 	const FString Key = TEXT("ErrorLogCategoriesToIgnore");
 
@@ -1101,12 +1159,16 @@ void USelfTest_ConfigCategoryDroppedOnlyWhenTolerant::RunTest_Implementation(UMo
 		EngineConfig->Dirty = bEngineConfigWasDirty;
 	}
 
-	UModularTest* TolerantInner = NewObject<USelfTest_IgnoreListedErrorsDroppedWhenTolerant>(GetTransientPackage());
+	UModularTest* TolerantInner = NewObject<USelfTest_LogOutputDeviceDroppedWhenTolerant>(GetTransientPackage());
 	UModularTest* StrictInner = NewObject<USelfTest_ErrorLogCapture>(GetTransientPackage());
 
 	Capture.SetCurrentTest(TolerantInner);
 	Capture.Serialize(TEXT("Config-listed category fired against a tolerant test"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSynthetic")));
-	AssertEqual_Int(TEXT("Config-listed category is dropped for a tolerant test"), TolerantInner->GetExecutionInfo().GetErrorTotal(), 0);
+	AssertEqual_Int(TEXT("Config-listed category records no error for a tolerant test"), TolerantInner->GetExecutionInfo().GetErrorTotal(), 0);
+	AssertEqual_Int(TEXT("Config-listed category downgrades to one warning for a tolerant test"), TolerantInner->GetExecutionInfo().GetWarningTotal(), 1);
+
+	const TArray<FAutomationExecutionEntry>& TolerantEntries = TolerantInner->GetExecutionInfo().GetEntries();
+	AssertTrue(TEXT("Downgraded warning carries the ignore-listed prefix"), TolerantEntries.Num() == 1 && TolerantEntries[0].Event.Message.StartsWith(FErrorLogCapture::IgnoreListedPrefix));
 
 	Capture.Serialize(TEXT("Unlisted category fired against a tolerant test"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUnlisted")));
 	AssertEqual_Int(TEXT("Unlisted category still fails a tolerant test"), TolerantInner->GetExecutionInfo().GetErrorTotal(), 1);
@@ -1114,10 +1176,267 @@ void USelfTest_ConfigCategoryDroppedOnlyWhenTolerant::RunTest_Implementation(UMo
 	Capture.SetCurrentTest(StrictInner);
 	Capture.Serialize(TEXT("Config-listed category fired against a strict test"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSynthetic")));
 	AssertEqual_Int(TEXT("Config-listed category still fails a strict test"), StrictInner->GetExecutionInfo().GetErrorTotal(), 1);
+	AssertEqual_Int(TEXT("Strict test gets no downgrade warning"), StrictInner->GetExecutionInfo().GetWarningTotal(), 0);
 
 	Capture.SetCurrentTest(nullptr);
 #else
 	AddError(TEXT("Error-capture config test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_SuspendedErrorDowngradedToWarning::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FScopedSuppressedBehaviorConfig BehaviorConfig(TEXT("Warn"));
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Capture.SetCurrentTest(Inner);
+
+	Capture.SuspendCapture();
+	Capture.Serialize(TEXT("Suspended error"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSuspend")));
+	Capture.ResumeCapture();
+
+	AssertEqual_Int(TEXT("Test-owned suspend records no error"), Inner->GetExecutionInfo().GetErrorTotal(), 0);
+	AssertEqual_Int(TEXT("Test-owned suspend records one warning"), Inner->GetExecutionInfo().GetWarningTotal(), 1);
+
+	const TArray<FAutomationExecutionEntry>& InnerEntries = Inner->GetExecutionInfo().GetEntries();
+	AssertTrue(TEXT("Downgraded warning carries the suspend prefix"), InnerEntries.Num() == 1 && InnerEntries[0].Event.Message.StartsWith(FErrorLogCapture::SuspendedPrefix));
+
+	UModularTest* FrameworkInner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Capture.SetCurrentTest(FrameworkInner);
+
+	Capture.SuspendCapture(EMTFSuppressionOwner::Framework);
+	Capture.Serialize(TEXT("Framework-suspended error"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSuspend")));
+	Capture.ResumeCapture(EMTFSuppressionOwner::Framework);
+
+	AssertEqual_Int(TEXT("Framework-owned suspend records no error"), FrameworkInner->GetExecutionInfo().GetErrorTotal(), 0);
+	AssertEqual_Int(TEXT("Framework-owned suspend records no warning"), FrameworkInner->GetExecutionInfo().GetWarningTotal(), 0);
+
+	Capture.SetCurrentTest(nullptr);
+#else
+	AddError(TEXT("Suspend-downgrade test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_SuspendedEnsureDowngradedToWarning::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FScopedSuppressedBehaviorConfig BehaviorConfig(TEXT("Warn"));
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<USelfTest_LogOutputDeviceDroppedWhenTolerant>(GetTransientPackage());
+	Capture.SetCurrentTest(Inner);
+
+	Capture.SuspendCapture();
+	Capture.HandleEnsureFailed("self-test ensure", "ModularTestSelfTests.cpp", 0, TEXT("self-test ensure"), TEXT("self-test ensure"));
+	Capture.ResumeCapture();
+
+	AssertEqual_Int(TEXT("Suspended ensure records no error"), Inner->GetExecutionInfo().GetErrorTotal(), 0);
+	AssertEqual_Int(TEXT("Suspended ensure records one warning"), Inner->GetExecutionInfo().GetWarningTotal(), 1);
+
+	const TArray<FAutomationExecutionEntry>& InnerEntries = Inner->GetExecutionInfo().GetEntries();
+	AssertTrue(TEXT("Downgraded ensure carries the suspend prefix"), InnerEntries.Num() == 1 && InnerEntries[0].Event.Message.StartsWith(FErrorLogCapture::SuspendedPrefix));
+
+	UModularTest* FrameworkInner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Capture.SetCurrentTest(FrameworkInner);
+
+	Capture.SuspendCapture(EMTFSuppressionOwner::Framework);
+	Capture.HandleEnsureFailed("self-test ensure", "ModularTestSelfTests.cpp", 0, TEXT("self-test ensure"), TEXT("self-test ensure"));
+	Capture.ResumeCapture(EMTFSuppressionOwner::Framework);
+
+	AssertEqual_Int(TEXT("Framework-suspended ensure records no error"), FrameworkInner->GetExecutionInfo().GetErrorTotal(), 0);
+	AssertEqual_Int(TEXT("Framework-suspended ensure records no warning"), FrameworkInner->GetExecutionInfo().GetWarningTotal(), 0);
+
+	Capture.SetCurrentTest(nullptr);
+#else
+	AddError(TEXT("Suspend-downgrade ensure test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_AmbientWarningCaptureWhenEnabled::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	const FString Section = TEXT("/Script/Engine.AutomationTestSettings");
+	const FString BoolKey = TEXT("bCaptureWarningLogs");
+	const FString ListKey = TEXT("WarningLogCategoriesToIgnore");
+
+	// SetBool/SetArray dirty the Engine branch on inject AND restore; put the bit back so shutdown flush behavior is unchanged.
+	FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni);
+	const bool bEngineConfigWasDirty = EngineConfig && EngineConfig->Dirty;
+
+	bool bSavedCaptureWarnings = false;
+	GConfig->GetBool(*Section, *BoolKey, bSavedCaptureWarnings, GEngineIni);
+
+	TArray<FString> SavedIgnored;
+	GConfig->GetArray(*Section, *ListKey, SavedIgnored, GEngineIni);
+
+	GConfig->SetBool(*Section, *BoolKey, true, GEngineIni);
+	TArray<FString> InjectedIgnored = SavedIgnored;
+	InjectedIgnored.Add(TEXT("LogMTFSelfTestIgnoredWarning"));
+	GConfig->SetArray(*Section, *ListKey, InjectedIgnored, GEngineIni);
+
+	FErrorLogCapture EnabledCapture;
+
+	GConfig->SetBool(*Section, *BoolKey, bSavedCaptureWarnings, GEngineIni);
+	GConfig->SetArray(*Section, *ListKey, SavedIgnored, GEngineIni);
+
+	if (EngineConfig)
+	{
+		EngineConfig->Dirty = bEngineConfigWasDirty;
+	}
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	EnabledCapture.SetCurrentTest(Inner);
+
+	EnabledCapture.Serialize(TEXT("Ambient warning"), ELogVerbosity::Warning, FName(TEXT("LogMTFSelfTestWarning")));
+	AssertEqual_Int(TEXT("Enabled capture records an ambient warning"), Inner->GetExecutionInfo().GetWarningTotal(), 1);
+
+	EnabledCapture.Serialize(TEXT("Ignored ambient warning"), ELogVerbosity::Warning, FName(TEXT("LogMTFSelfTestIgnoredWarning")));
+	AssertEqual_Int(TEXT("Ignore-listed warning category is dropped"), Inner->GetExecutionInfo().GetWarningTotal(), 1);
+
+	AssertEqual_Int(TEXT("Ambient warnings never record as errors"), Inner->GetExecutionInfo().GetErrorTotal(), 0);
+
+	UModularTest* CapInner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	EnabledCapture.SetCurrentTest(CapInner);
+
+	for (int32 Index = 0; Index < FErrorLogCapture::MaxCapturedAmbientWarnings + 5; ++Index)
+	{
+		EnabledCapture.Serialize(TEXT("Ambient spew"), ELogVerbosity::Warning, FName(TEXT("LogMTFSelfTestWarning")));
+	}
+
+	AssertEqual_Int(TEXT("Ambient records cap with one marker entry"), CapInner->GetExecutionInfo().GetWarningTotal(), FErrorLogCapture::MaxCapturedAmbientWarnings + 1);
+
+	EnabledCapture.SetCurrentTest(nullptr);
+
+	// Pin the off state explicitly; the project ini may legitimately enable capture someday.
+	GConfig->SetBool(*Section, *BoolKey, false, GEngineIni);
+
+	FErrorLogCapture DarkCapture;
+
+	GConfig->SetBool(*Section, *BoolKey, bSavedCaptureWarnings, GEngineIni);
+
+	if (EngineConfig)
+	{
+		EngineConfig->Dirty = bEngineConfigWasDirty;
+	}
+
+	UModularTest* DarkInner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	DarkCapture.SetCurrentTest(DarkInner);
+
+	DarkCapture.Serialize(TEXT("Ambient warning while dark"), ELogVerbosity::Warning, FName(TEXT("LogMTFSelfTestWarning")));
+	AssertEqual_Int(TEXT("Capture built with the bool off records no warnings"), DarkInner->GetExecutionInfo().GetWarningTotal(), 0);
+
+	DarkCapture.SetCurrentTest(nullptr);
+#else
+	AddError(TEXT("Warning-capture config test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_SuppressedWarningCap::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FScopedSuppressedBehaviorConfig BehaviorConfig(TEXT("Warn"));
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Capture.SetCurrentTest(Inner);
+
+	Capture.SuspendCapture();
+	for (int32 Index = 0; Index < FErrorLogCapture::MaxCapturedSuppressed + 5; ++Index)
+	{
+		Capture.Serialize(TEXT("Suspended spew"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSuspend")));
+	}
+	Capture.ResumeCapture();
+
+	AssertEqual_Int(TEXT("Suppressed records cap with one marker entry"), Inner->GetExecutionInfo().GetWarningTotal(), FErrorLogCapture::MaxCapturedSuppressed + 1);
+
+	Capture.SetCurrentTest(nullptr);
+#else
+	AddError(TEXT("Suppressed-cap test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_SuppressedBehaviorKnob::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	{
+		FScopedSuppressedBehaviorConfig BehaviorConfig(TEXT("Drop"));
+		FErrorLogCapture Capture;
+
+		UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+		Capture.SetCurrentTest(Inner);
+
+		Capture.SuspendCapture();
+		Capture.Serialize(TEXT("Suspended error"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSuspend")));
+		Capture.HandleEnsureFailed("self-test ensure", "ModularTestSelfTests.cpp", 0, TEXT("self-test ensure"), TEXT("self-test ensure"));
+		Capture.ResumeCapture();
+
+		AssertEqual_Int(TEXT("Drop attaches no error"), Inner->GetExecutionInfo().GetErrorTotal(), 0);
+		AssertEqual_Int(TEXT("Drop attaches no warning"), Inner->GetExecutionInfo().GetWarningTotal(), 0);
+
+		Capture.SetCurrentTest(nullptr);
+	}
+
+	{
+		FScopedSuppressedBehaviorConfig BehaviorConfig(TEXT("Error"));
+		FErrorLogCapture Capture;
+
+		UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+		Capture.SetCurrentTest(Inner);
+
+		Capture.SuspendCapture();
+		Capture.Serialize(TEXT("Suspended error"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSuspend")));
+		Capture.ResumeCapture();
+
+		AssertEqual_Int(TEXT("Error escalates the suppressed record"), Inner->GetExecutionInfo().GetErrorTotal(), 1);
+		AssertEqual_Int(TEXT("Error records no warning"), Inner->GetExecutionInfo().GetWarningTotal(), 0);
+
+		Capture.SetCurrentTest(nullptr);
+	}
+#else
+	AddError(TEXT("Behavior-knob test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
+void USelfTest_ExpectedErrorNotDowngradedToWarning::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	FScopedSuppressedBehaviorConfig BehaviorConfig(TEXT("Warn"));
+	FErrorLogCapture Capture;
+
+	UModularTest* Inner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	Inner->AddExpectedError(TEXT("declared expected spew"), 0);
+	Capture.SetCurrentTest(Inner);
+
+	Capture.SuspendCapture();
+	Capture.Serialize(TEXT("declared expected spew from the fixture"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSuspend")));
+	Capture.Serialize(TEXT("undeclared spew"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSuspend")));
+	Capture.ResumeCapture();
+
+	AssertEqual_Int(TEXT("Declared-expected suspended error records no error"), Inner->GetExecutionInfo().GetErrorTotal(), 0);
+	AssertEqual_Int(TEXT("Only the undeclared suspended error downgrades"), Inner->GetExecutionInfo().GetWarningTotal(), 1);
+
+	const TArray<FAutomationExecutionEntry>& InnerEntries = Inner->GetExecutionInfo().GetEntries();
+	AssertTrue(TEXT("Surviving warning is the undeclared one"), InnerEntries.Num() == 1 && InnerEntries[0].Event.Message.Contains(TEXT("undeclared spew")));
+
+	// Suspended fires drop without counting, so the at-least-once pattern stays unmet.
+	AssertFalse(TEXT("Suspended fires never satisfy occurrence counting"), Inner->HasMetExpectedErrors());
+
+	UModularTest* SuppressAllInner = NewObject<UExpectedErrorHarness>(GetTransientPackage());
+	SuppressAllInner->AddExpectedError(TEXT("quiet ensure"), -1);
+	Capture.SetCurrentTest(SuppressAllInner);
+
+	Capture.SuspendCapture();
+	Capture.HandleEnsureFailed("self-test ensure", "ModularTestSelfTests.cpp", 0, TEXT("quiet ensure fired"), TEXT("quiet ensure fired"));
+	Capture.ResumeCapture();
+
+	AssertEqual_Int(TEXT("Suppress-all declaration silences a suspended ensure"), SuppressAllInner->GetExecutionInfo().GetWarningTotal(), 0);
+	AssertEqual_Int(TEXT("Suppress-all declaration records no error either"), SuppressAllInner->GetExecutionInfo().GetErrorTotal(), 0);
+
+	Capture.SetCurrentTest(nullptr);
+#else
+	AddError(TEXT("Expected-error downgrade test requires WITH_MODULAR_TEST_RUNNER"));
 #endif
 }
 

@@ -9,18 +9,43 @@
 
 std::atomic<FErrorLogCapture*> FErrorLogCapture::GActive{nullptr};
 
-FErrorLogCapture::FErrorLogCapture()
+bool& FErrorLogCapture::InsideCaptureFlag()
 {
-	TArray<FString> Configured;
-	GConfig->GetArray(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("ErrorLogCategoriesToIgnore"), Configured, GEngineIni);
-	for (const FString& Category : Configured)
+	static thread_local bool bInsideCapture = false;
+
+	return bInsideCapture;
+}
+
+FErrorLogCapture::FErrorLogCapture()
+	: LogOutputDeviceCategory(TEXT("LogOutputDevice"))
+{
+	TArray<FString> ConfiguredErrorCategories;
+	GConfig->GetArray(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("ErrorLogCategoriesToIgnore"), ConfiguredErrorCategories, GEngineIni);
+	for (const FString& Category : ConfiguredErrorCategories)
 	{
 		IgnoredCategories.Add(FName(*Category));
 	}
 
-	// The ensure floor is the sole sink for ensures: drop the ensure's own LogOutputDevice line so it is not double-counted.
-	// Owned here, not the project ignore-list, so editing that list cannot break the de-dup.
-	IgnoredCategories.Add(FName(TEXT("LogOutputDevice")));
+	GConfig->GetBool(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("bCaptureWarningLogs"), bCaptureWarningLogs, GEngineIni);
+
+	FString BehaviorText;
+	GConfig->GetString(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("SuppressedLogEventBehavior"), BehaviorText, GEngineIni);
+
+	if (BehaviorText.Equals(TEXT("Warn"), ESearchCase::IgnoreCase))
+	{
+		SuppressedBehavior = EMTFSuppressedRecordBehavior::Warn;
+	}
+	else if (BehaviorText.Equals(TEXT("Error"), ESearchCase::IgnoreCase))
+	{
+		SuppressedBehavior = EMTFSuppressedRecordBehavior::Error;
+	}
+
+	TArray<FString> ConfiguredWarningCategories;
+	GConfig->GetArray(TEXT("/Script/Engine.AutomationTestSettings"), TEXT("WarningLogCategoriesToIgnore"), ConfiguredWarningCategories, GEngineIni);
+	for (const FString& Category : ConfiguredWarningCategories)
+	{
+		WarningIgnoredCategories.Add(FName(*Category));
+	}
 
 	EnsureFailedHandle = FCoreDelegates::OnEnsureFailed.AddRaw(this, &FErrorLogCapture::HandleEnsureFailed);
 }
@@ -43,21 +68,21 @@ void FErrorLogCapture::UnregisterActive(FErrorLogCapture* Capture)
 	GActive.compare_exchange_strong(Expected, nullptr, std::memory_order_relaxed);
 }
 
-void FErrorLogCapture::SuspendActive()
+void FErrorLogCapture::SuspendActive(EMTFSuppressionOwner Owner)
 {
 	FErrorLogCapture* Active = GActive.load(std::memory_order_relaxed);
 	if (Active != nullptr)
 	{
-		Active->SuspendCapture();
+		Active->SuspendCapture(Owner);
 	}
 }
 
-void FErrorLogCapture::ResumeActive()
+void FErrorLogCapture::ResumeActive(EMTFSuppressionOwner Owner)
 {
 	FErrorLogCapture* Active = GActive.load(std::memory_order_relaxed);
 	if (Active != nullptr)
 	{
-		Active->ResumeCapture();
+		Active->ResumeCapture(Owner);
 	}
 }
 

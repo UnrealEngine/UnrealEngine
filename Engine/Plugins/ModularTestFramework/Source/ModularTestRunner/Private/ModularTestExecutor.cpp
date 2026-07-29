@@ -42,7 +42,7 @@
 
 namespace
 {
-	// Structured-results schema; fields are an additive contract - bump on any rename or removal.
+	// Structured-results schema; fields and Outcome values are an additive contract - bump on any rename or removal.
 	constexpr int32 MTFResultsSchemaVersion = 1;
 
 	constexpr double LiveHeartbeatFirstEmitSeconds = 10.0;
@@ -172,7 +172,7 @@ FModularTestLiveStatus FModularTestExecutor::GetLiveStatus() const
 
 	// The final-teardown window still has a live phase after bRunStarted drops, and it is the wait most in need of a surface.
 	Status.bRunning = bRunStarted || !LivePhaseDisplayName.IsEmpty();
-	Status.CompletedTests = NumPassed + NumFailed + NumSkipped + NumXFail + NumXPass;
+	Status.CompletedTests = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass;
 	Status.TotalTests = RunApplicableTestCount;
 	Status.CurrentTestPath = LiveCurrentTestPath;
 	Status.PhaseDisplayName = LivePhaseDisplayName;
@@ -1523,6 +1523,7 @@ void FModularTestExecutor::EmitCancelledEnd()
 	if (Test && Test->Shim)
 	{
 		ErrorCapture->SetCurrentTest(nullptr);
+		Test->Shim->DrainPendingCapturedRecords();
 		const double Duration = FPlatformTime::Seconds() - TestStartTime;
 		Test->Shim->FinalizeForReporting(false, Duration);
 		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
@@ -1532,6 +1533,9 @@ void FModularTestExecutor::EmitCancelledEnd()
 
 void FModularTestExecutor::FinishAndReport()
 {
+	// OnAfterTest already detached on the natural path; re-detaching keeps the report build independent of flow-node ordering.
+	ErrorCapture->SetCurrentTest(nullptr);
+
 	FAutomationTestExecutionInfo Info;
 	Info.Duration = FPlatformTime::Seconds() - TestStartTime;
 
@@ -1578,17 +1582,21 @@ void FModularTestExecutor::FinishAndReport()
 	UModularTest* Test = CurrentTest.Get();
 	check(Test); // OnFlowComplete only fires on natural completion; CurrentTest is still live.
 
+	Test->Shim->DrainPendingCapturedRecords();
+
 	const FString TestName = Test->GetDisplayName().ToString();
 	const bool bHadErrors = Test->HasErrors();
 	const bool bHasUnexpected = Test->HasUnexpectedErrors();
 	const bool bMetExpected = Test->HasMetExpectedErrors();
 	const bool bIsXFail = Test->IsExpectedFailure();
 
+	TArray<FAutomationExecutionEntry> TestEntries;
+	Test->Shim->CopyEntriesForReport(TestEntries);
+
 	// For tests that pass despite having error entries (XFAIL or matched expected errors),
 	// downgrade errors to info so FAutomation's ReportsHaveErrors() doesn't trigger non-zero exit code.
-	const FAutomationTestExecutionInfo& TestInfo = Test->GetExecutionInfo();
 	const bool bSuccessWithErrors = (bIsXFail && bHadErrors) || (!bIsXFail && bHadErrors && !bHasUnexpected && bMetExpected);
-	for (const FAutomationExecutionEntry& Entry : TestInfo.GetEntries())
+	for (const FAutomationExecutionEntry& Entry : TestEntries)
 	{
 		if (bSuccessWithErrors && Entry.Event.Type == EAutomationEventType::Error)
 		{
@@ -1614,7 +1622,7 @@ void FModularTestExecutor::FinishAndReport()
 
 	const TCHAR* Outcome = TEXT("pass");
 
-	// Counter bump. XFAIL/XPASS emit a log line (FAutomation doesn't know XFAIL semantics);
+	// Counter bump. XFAIL/XPASS/WARN emit a log line (FAutomation doesn't know their semantics);
 	// plain pass/fail are silent here because FAutomation already emits "Test Completed. Result={...}".
 	if (bIsXFail && bHadErrors)
 	{
@@ -1634,6 +1642,12 @@ void FModularTestExecutor::FinishAndReport()
 	{
 		++NumFailed;
 		Outcome = TEXT("fail");
+	}
+	else if (Info.GetWarningTotal() > 0)
+	{
+		UE_LOGF(LogModularTest, Display, "WARN: %ls passed with %d warnings", *TestName, Info.GetWarningTotal());
+		++NumWarn;
+		Outcome = TEXT("warn");
 	}
 	else
 	{
@@ -1795,6 +1809,8 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 		{
 			SetupFailedBucketsThisRun.Remove(LifecycleTest->GetBucketKey());
 			Info.bSuccessful = true;
+
+			// Suite phases run with the capture detached, so no downgrade record can land on a lifecycle node.
 			++NumPassed;
 		}
 	}
@@ -1859,14 +1875,16 @@ void FModularTestExecutor::HandleOnTestsComplete()
 
 	// Emit summary inline so external shutdown (e.g. -ExecCmds Quit) cannot preempt OnEndFrame and lose it. Inline [MTF-SuiteLifecycle-FAIL] log already surfaces each teardown failure.
 	const double SummaryElapsedSeconds = FPlatformTime::Seconds() - RunStartTime;
-	const int32 SummaryNumTotal = NumPassed + NumFailed + NumSkipped + NumXFail + NumXPass;
+	const int32 SummaryNumTotal = NumPassed + NumWarn + NumFailed + NumSkipped + NumXFail + NumXPass;
+
+	// Field order is a scraped contract; append only.
 	UE_LOGF(LogModularTest, Display,
-		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed (%.1fs)",
-		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, SummaryElapsedSeconds);
+		"[ModularTestSummary] %d total, %d passed, %d failed, %d skipped, %d xfail, %d xpass, %d suite-teardown-failed, %d warn (%.1fs)",
+		SummaryNumTotal, NumPassed, NumFailed, NumSkipped, NumXFail, NumXPass, NumSuiteTeardownFailed, NumWarn, SummaryElapsedSeconds);
 
 	// Structured mirror of the aggregate summary for machine consumers.
 	UE_LOGFMT(LogModularTest, Display,
-		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed in {ElapsedSeconds}s",
+		"MTF run summary (schema {SchemaVersion}): {Total} total, {Passed} passed, {Failed} failed, {Skipped} skipped, {XFail} xfail, {XPass} xpass, {SuiteTeardownFailed} suite-teardown-failed, {Warn} warn in {ElapsedSeconds}s",
 		("SchemaVersion", MTFResultsSchemaVersion),
 		("Total", SummaryNumTotal),
 		("Passed", NumPassed),
@@ -1875,6 +1893,7 @@ void FModularTestExecutor::HandleOnTestsComplete()
 		("XFail", NumXFail),
 		("XPass", NumXPass),
 		("SuiteTeardownFailed", NumSuiteTeardownFailed),
+		("Warn", NumWarn),
 		("ElapsedSeconds", SummaryElapsedSeconds));
 
 	for (const TPair<FString, int32>& PrereqSkip : PrereqSkipCounts)
@@ -1891,7 +1910,7 @@ void FModularTestExecutor::HandleOnTestsComplete()
 		const bool bRunSucceeded = NumFailed == 0 && NumSuiteTeardownFailed == 0;
 		RunNotification->SetComplete(
 			LOCTEXT("RunTitle", "Modular tests"),
-			FText::Format(LOCTEXT("RunComplete", "{0} passed, {1} failed, {2} skipped ({3}s)"), NumPassed, NumFailed, NumSkipped, FText::FromString(FString::Printf(TEXT("%.1f"), SummaryElapsedSeconds))),
+			FText::Format(LOCTEXT("RunCompleteWithWarn", "{0} passed, {1} warn, {2} failed, {3} skipped ({4}s)"), NumPassed, NumWarn, NumFailed, NumSkipped, FText::FromString(FString::Printf(TEXT("%.1f"), SummaryElapsedSeconds))),
 			bRunSucceeded);
 		RunNotification.Reset();
 	}

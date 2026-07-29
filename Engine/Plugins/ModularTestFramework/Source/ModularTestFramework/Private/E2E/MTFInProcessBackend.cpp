@@ -389,10 +389,10 @@ public:
 			bool bSettled = false;
 
 			{
-				// The server's departure handling (logout, player controller teardown) spews during the drain; like parked-world noise, that is framework-owned cleanup, never the owning test's failure.
+				// The server's departure handling (logout, player controller teardown) spews during the drain.
 				[[maybe_unused]] FMTFScopedSuspendErrorCapture SuppressDepartureNoise;
 
-				// Runs inside the owning test's EndTest phase: a failed settle logs into the leaking test's window, never the next test's.
+				// Runs inside the owning test's EndTest phase: drain noise and a failed settle land on the leaking test's window, never the next test's.
 				bSettled = TickUntilLambda(TEXT("parked clients settle"), [this]() -> bool { return AreParkedClientsSettled(); }, SettleCap);
 			}
 
@@ -827,8 +827,8 @@ public:
 		}
 
 		{
-			// Parked worlds are framework-owned cleanup; their boot/travel noise is never the running test's failure.
-			[[maybe_unused]] FMTFScopedSuspendErrorCapture SuppressParkedNoise;
+			// Parked worlds outlive test boundaries and this pump runs every tick, so their noise cannot attribute to whichever test happens to be running.
+			[[maybe_unused]] FMTFScopedSuspendErrorCapture SuppressParkedNoise(EMTFSuppressionOwner::Framework);
 
 			// Parked clients left StagedClients, so this is the only site that pumps their travel; without it AreParkedClientsSettled never flips.
 			for (UMTFClientRole_InProcess* Parked : ParkedClients)

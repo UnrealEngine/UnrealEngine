@@ -199,6 +199,7 @@ private:
 	TSet<FString> DispatchedPathsThisPass;
 
 	int32 NumPassed = 0;
+	int32 NumWarn = 0;
 	int32 NumFailed = 0;
 	int32 NumSkipped = 0;
 	int32 NumXFail = 0;

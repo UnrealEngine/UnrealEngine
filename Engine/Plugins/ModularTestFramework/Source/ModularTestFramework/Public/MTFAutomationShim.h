@@ -91,16 +91,84 @@ public:
 		AddInfo(Message);
 	}
 
+	// Internal capture sink; bypasses AddWarning's matcher, which mutates the tallies HasMetExpectedErrors verifies.
+	void ReportCapturedRecord(const FString& MatchText, const FString& RecordText, bool bAsError)
+	{
+		UE::TScopeLock Lock(ReportingLock);
+
+		if (IsInGameThread())
+		{
+			if (!IsExpectedMessageReadOnly(MatchText))
+			{
+				ExecutionInfo.AddEvent(FAutomationEvent(bAsError ? EAutomationEventType::Error : EAutomationEventType::Warning, RecordText), 0, false);
+			}
+
+			return;
+		}
+
+		PendingCapturedRecords.Add({MatchText, RecordText, bAsError});
+	}
+
+	// Game-thread only; the report build drains after the capture detaches so queued records land in the emitted Info.
+	void DrainPendingCapturedRecords()
+	{
+		UE::TScopeLock Lock(ReportingLock);
+
+		for (const FPendingCapturedRecord& Pending : PendingCapturedRecords)
+		{
+			if (!IsExpectedMessageReadOnly(Pending.MatchText))
+			{
+				ExecutionInfo.AddEvent(FAutomationEvent(Pending.bAsError ? EAutomationEventType::Error : EAutomationEventType::Warning, Pending.RecordText), 0, false);
+			}
+		}
+
+		PendingCapturedRecords.Reset();
+	}
+
+	// Game-thread snapshot for the executor's report build; the lock orders it against any capture write still in flight.
+	void CopyEntriesForReport(TArray<FAutomationExecutionEntry>& OutEntries)
+	{
+		UE::TScopeLock Lock(ReportingLock);
+		OutEntries = ExecutionInfo.GetEntries();
+	}
+
 	// ClearExecutionInfo takes no lock of its own; a reset under the reporting lock cannot tear a concurrent append.
 	void ClearReported()
 	{
 		UE::TScopeLock Lock(ReportingLock);
 		ClearExecutionInfo();
+		PendingCapturedRecords.Reset();
 	}
 
 private:
+	struct FPendingCapturedRecord
+	{
+		FString MatchText;
+		FString RecordText;
+		bool bAsError = false;
+	};
+
+	// Game-thread only: engine GetExpectedMessages takes no lock. Matches on copies because Matches mutates
+	// its tally, and includes suppressed declarations.
+	bool IsExpectedMessageReadOnly(const FString& Message) const
+	{
+		TArray<FAutomationExpectedMessage> ExpectedMessageCopies;
+		GetExpectedMessages(ExpectedMessageCopies, true, ELogVerbosity::All);
+
+		for (FAutomationExpectedMessage& Expected : ExpectedMessageCopies)
+		{
+			if (Expected.Matches(Message))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	EAutomationTestFlags Flags;
 	FTransactionallySafeCriticalSection ReportingLock;
+	TArray<FPendingCapturedRecord> PendingCapturedRecords;
 };
 
 #else // !WITH_MODULAR_TEST_RUNNER

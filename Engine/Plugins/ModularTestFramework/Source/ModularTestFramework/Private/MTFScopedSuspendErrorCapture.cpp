@@ -6,14 +6,15 @@
 
 #include "ModularTestErrorCapture.h"
 
-FMTFScopedSuspendErrorCapture::FMTFScopedSuspendErrorCapture()
+FMTFScopedSuspendErrorCapture::FMTFScopedSuspendErrorCapture(EMTFSuppressionOwner InOwner)
+	: Owner(InOwner)
 {
-	FErrorLogCapture::SuspendActive();
+	FErrorLogCapture::SuspendActive(Owner);
 }
 
 FMTFScopedSuspendErrorCapture::~FMTFScopedSuspendErrorCapture()
 {
-	FErrorLogCapture::ResumeActive();
+	FErrorLogCapture::ResumeActive(Owner);
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER

@@ -46,7 +46,8 @@ public:
 	MODULARTESTFRAMEWORK_API bool ShouldRunByDefault() const;
 
 	/** Suite-level default read by UModularTest::ShouldFailOnIgnoreListedErrors. When false, Error logs in the
-	 *  project's automation ignore-list no longer fail a test (other categories and ensures/checks still do). */
+	 *  project's automation ignore-list stop failing a test and follow SuppressedLogEventBehavior instead
+	 *  (other categories and ensures/checks still fail). */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API bool ShouldFailOnIgnoreListedErrors() const;
 

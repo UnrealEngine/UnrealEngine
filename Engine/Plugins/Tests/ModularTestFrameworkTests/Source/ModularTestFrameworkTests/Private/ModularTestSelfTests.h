@@ -390,10 +390,10 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
-// With ShouldFailOnIgnoreListedErrors false, ignore-listed Error logs no longer fail the test while unlisted
-// ones still do, and the suite-level default reads false for E2E suites and true for the default suite.
+// LogOutputDevice stays a full drop even for a tolerant test - no downgrade - because the ensure floor owns
+// that category; unlisted Errors still fail, and E2E suites read tolerant while the default suite stays strict.
 UCLASS()
-class USelfTest_IgnoreListedErrorsDroppedWhenTolerant : public UModularTest
+class USelfTest_LogOutputDeviceDroppedWhenTolerant : public UModularTest
 {
 	GENERATED_BODY()
 public:
@@ -412,6 +412,16 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// A failed ensure fails a strict test exactly once through the floor; the injected error is cleared so only
+// the assertion decides the result.
+UCLASS()
+class USelfTest_EnsureFailsWhenStrict : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 // The environment fingerprint reports keys from *DeveloperSettings sections and explicitly watched sections,
 // skips everything else, and truncates oversized values.
 UCLASS()
@@ -422,10 +432,65 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
-// A category injected into the project ignore-list config is dropped for a tolerant test and kept for a strict
-// one. Drives a stack-local FErrorLogCapture directly so the executor's GLog/GActive registration is untouched.
+// Config-listed categories downgrade for a tolerant test and stay errors for a strict one. Drives a
+// stack-local FErrorLogCapture so the executor's GLog/GActive registration is untouched.
 UCLASS()
-class USelfTest_ConfigCategoryDroppedOnlyWhenTolerant : public UModularTest
+class USelfTest_ConfigCategoryDowngradedOnlyWhenTolerant : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Test-owned windows downgrade, framework-owned windows drop. Suspends the stack-local capture directly:
+// the RAII scope targets the executor's registered capture, not locals.
+UCLASS()
+class USelfTest_SuspendedErrorDowngradedToWarning : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Calls HandleEnsureFailed directly: broadcasting OnEnsureFailed would also record on the executor's capture.
+UCLASS()
+class USelfTest_SuspendedEnsureDowngradedToWarning : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+UCLASS()
+class USelfTest_AmbientWarningCaptureWhenEnabled : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Caps exist so a spewing suspend window cannot flood the report.
+UCLASS()
+class USelfTest_SuppressedWarningCap : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// The escalation knob: Drop attaches nothing to the test (ensures fall back to the log marker), Error fails it.
+UCLASS()
+class USelfTest_SuppressedBehaviorKnob : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// An author-declared expected-error pattern suppresses the capture downgrade entirely: no warning entry, and
+// no occurrence tally from suspended fires.
+UCLASS()
+class USelfTest_ExpectedErrorNotDowngradedToWarning : public UModularTest
 {
 	GENERATED_BODY()
 public:

@@ -331,6 +331,13 @@ void UModularTest::AddMessage(const FString& Message)
 #endif
 }
 
+void UModularTest::AddCapturedRecord(const FString& MatchText, const FString& RecordText, bool bAsError)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	Shim->ReportCapturedRecord(MatchText, RecordText, bAsError);
+#endif
+}
+
 void UModularTest::AddExpectedError(const FString& Pattern, int32 Occurrences)
 {
 #if WITH_MODULAR_TEST_RUNNER

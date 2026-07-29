@@ -65,7 +65,7 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API bool ShouldRunByDefault() const;
 
-	/** When false, Error logs in the project's automation ignore-list no longer fail this test (other categories and ensures/checks still do). */
+	/** When false, Error logs in the project's automation ignore-list stop failing this test and follow SuppressedLogEventBehavior instead (other categories and ensures/checks still fail). */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test")
 	MODULARTESTFRAMEWORK_API bool ShouldFailOnIgnoreListedErrors() const;
 
@@ -113,9 +113,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
 	MODULARTESTFRAMEWORK_API void AddError(const FString& Message);
 
-	/** Adds a warning. Does NOT affect pass/fail. */
+	/** Adds a warning. Warnings never fail the test, but a passed test with any warnings reports the warn outcome. */
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
 	MODULARTESTFRAMEWORK_API void AddWarning(const FString& Message);
+
+	/** Internal capture sink for suppressed/ambient log records; records without AddWarning's tally mutation. */
+	MODULARTESTFRAMEWORK_API void AddCapturedRecord(const FString& MatchText, const FString& RecordText, bool bAsError);
 
 	/** Adds a diagnostic message. Does NOT affect pass/fail. */
 	UFUNCTION(BlueprintCallable, Category = "Modular Test|Assertions")
