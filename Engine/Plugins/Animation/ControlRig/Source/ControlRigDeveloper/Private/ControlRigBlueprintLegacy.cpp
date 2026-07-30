@@ -360,7 +360,7 @@ void UControlRigBlueprint::GetBackwardsCompatibilityPublicFunctions(TArray<FName
 				for (const FRigVMGraphFunctionData& FunctionData : Store->PublicFunctions)
 				{
 					BackwardsCompatiblePublicFunctions.Add(FunctionData.Header.Name);
-					URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionData.Header.LibraryPointer.GetNodeSoftPath().ResolveObject());
+					URigVMLibraryNode* LibraryNode = FunctionData.Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(false);
 					OldHeaders.Add(LibraryNode, FunctionData.Header);
 				}
 			}

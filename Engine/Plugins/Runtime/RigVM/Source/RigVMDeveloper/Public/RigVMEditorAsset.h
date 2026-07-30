@@ -739,8 +739,6 @@ protected:
 	UE_API virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO);
 
 
-	static FSoftObjectPath PreDuplicateHostPath;
-	static FSoftObjectPath PreDuplicateFunctionLibraryPath;
 	UE_API static TArray<FRigVMEditorAssetInterfacePtr> sCurrentlyOpenedRigVMBlueprints;
 
 	UE_API void MarkDirtyDuringLoad();

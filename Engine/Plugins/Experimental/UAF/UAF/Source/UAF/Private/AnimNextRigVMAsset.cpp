@@ -135,27 +135,10 @@ void UUAFRigVMAsset::PostRename(UObject* OldOuter, const FName OldName)
 		return;
 	}
 
-	URigVMFunctionLibrary* FunctionLibrary = ClientHost->GetRigVMClient()->GetFunctionLibrary();
-	if (!FunctionLibrary)
-	{
-		return;
-	}
-
+	// On rename/move only remap stored paths; function identities are preserved.
 	const FString OldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
 	const FString NewAssetPath = GetPathName();
-	if (OldAssetPath == NewAssetPath)
-	{
-		return;
-	}
-
-	const FString NewFunctionHostPath = FSoftObjectPath(ClientHost->GetRigVMGraphFunctionHost().GetObject()).ToString();
-	const FString NewFunctionLibraryPath = FSoftObjectPath(FunctionLibrary).ToString();
-	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
-	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
-		.Replace(*NewAssetPath, *OldAssetPath)
-		.Replace(*GetFName().ToString(), *OldName.ToString());
-
-	ClientHost->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
+	ClientHost->GetRigVMClient()->HandlePostRename(OldAssetPath, NewAssetPath, OldName.ToString(), GetFName().ToString());
 #endif
 }
 

@@ -184,8 +184,6 @@ TScriptInterface<IRigVMRuntimeAssetInterface> IRigVMEditorAssetInterface::GetRun
 	return nullptr;
 }
 
-FSoftObjectPath IRigVMEditorAssetInterface::PreDuplicateHostPath;
-FSoftObjectPath IRigVMEditorAssetInterface::PreDuplicateFunctionLibraryPath;
 TArray<FRigVMEditorAssetInterfacePtr> IRigVMEditorAssetInterface::sCurrentlyOpenedRigVMBlueprints;
 #if WITH_EDITOR
 FCriticalSection IRigVMEditorAssetInterface::QueuedCompilerMessageDelegatesMutex;
@@ -296,7 +294,7 @@ void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExtern
 	check(InHeader);
 	if(InCategory == IRigVMExternalDependencyManager::RigVMGraphFunctionCategory)
 	{
-		OutDependencies.AddUnique({InHeader->LibraryPointer.GetLibraryNodePath(), InCategory});
+		OutDependencies.AddUnique({InHeader->LibraryPointer.GetLibraryNodePathString(), InCategory});
 	}
 	for(const FRigVMGraphFunctionArgument& Argument : InHeader->Arguments)
 	{
@@ -2468,13 +2466,14 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands()
 				{
 					if (URigVMFunctionReferenceNode* Reference = Cast<URigVMFunctionReferenceNode>(Node))
 					{
-						if (Reference->GetReferencedFunctionHeader().LibraryPointer.HostObject != GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject())
+						if (Reference->GetReferencedFunctionHeader().LibraryPointer.GetHostPath() != GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject())
 						{
 							continue;
 						}
 
-						URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Reference->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().ResolveObject());
-						if (!ProcessedGraphs.Contains(LibraryNode->GetContainedGraph()))
+						// Unresolved node (non-loading resolve): no local contained graph to wait on.
+						URigVMLibraryNode* LibraryNode = Reference->GetReferencedFunctionHeader().LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(false);
+						if (LibraryNode && !ProcessedGraphs.Contains(LibraryNode->GetContainedGraph()))
 						{
 							bFoundUnprocessedReference = true;
 							break;
@@ -3001,8 +3000,7 @@ void IRigVMEditorAssetInterface::ReplaceDeprecatedNodes()
 void IRigVMEditorAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupParams)
 {
 	PreDuplicateSuper(DupParams);
-	PreDuplicateHostPath = GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject();
-	PreDuplicateFunctionLibraryPath = GetRigVMClient()->GetFunctionLibrary();
+	GetRigVMClient()->HandlePreDuplicate();
 
 	// look for graphs which are no longer reachable and remove them. this can happen in case
 	// one of the default sub objects got renamed.
@@ -3027,9 +3025,10 @@ void IRigVMEditorAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupP
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void IRigVMEditorAssetInterface::ReplaceFunctionIdentifiers(const FString& OldFunctionHostPath, const FString& NewFunctionHostPath, const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath)
 {
+	// Deprecated path-only forwarder: path remap, GUIDs untouched.
 	GetRigVMClientHost()->RemapFunctionIdentifiers(
 		OldFunctionHostPath, NewFunctionHostPath,
-		OldFunctionLibraryPath, NewFunctionLibraryPath);
+		OldFunctionLibraryPath, NewFunctionLibraryPath, /*bNewFunctionGuids=*/false);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -3049,15 +3048,9 @@ void IRigVMEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 		PostDuplicateSuper(bDuplicateForPIE);
 	}
 
-	const FString OldFunctionHostPath = PreDuplicateHostPath.ToString();
-	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject()).ToString();
-	const FString OldFunctionLibraryPath = PreDuplicateFunctionLibraryPath.ToString();
-	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).ToString();
-
-	GetRigVMClientHost()->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
-
-	PreDuplicateHostPath.Reset();
-	PreDuplicateFunctionLibraryPath.Reset();
+	// Genuine duplication: give the copy fresh function identities. Must run before
+	// MarkAssetAsStructurallyModified so the dirty marking captures the rewrite.
+	GetRigVMClient()->HandlePostDuplicate(bDuplicateForPIE);
 
 	SplitAssetVariant();
 
@@ -4138,7 +4131,7 @@ void IRigVMEditorAssetInterface::GetBackwardsCompatibilityPublicFunctions(TArray
 		for (const FRigVMGraphFunctionData& FunctionData : Store->PublicFunctions)
 		{
 			BackwardsCompatiblePublicFunctions.Add(FunctionData.Header.Name);
-			URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionData.Header.LibraryPointer.GetNodeSoftPath().ResolveObject());
+			URigVMLibraryNode* LibraryNode = FunctionData.Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(false);
 			OldHeaders.Add(LibraryNode, FunctionData.Header);
 		}
 	}
@@ -4866,17 +4859,8 @@ void URigVMEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
 		return;
 	}
 
-	// Function identifier replacement using full object paths
-	// - Function host path: replace RuntimeAsset path
-	// - Function library path: replace RuntimeAsset path AND EditorAsset name (subobject after the colon)
-	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject()).ToString();
-	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).ToString();
-	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
-	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
-		.Replace(*NewAssetPath, *OldAssetPath)
-		.Replace(*GetFName().ToString(), *OldName.ToString());
-
-	GetRigVMClientHost()->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
+	// Rename / move: remap stored paths only, identities preserved.
+	GetRigVMClient()->HandlePostRename(OldAssetPath, NewAssetPath, OldName.ToString(), GetFName().ToString());
 }
 
 void URigVMEditorAsset::BeginDestroy()

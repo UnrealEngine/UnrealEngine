@@ -90,7 +90,14 @@ void SRigVMGraphFunctionBulkEditWidget::LoadAffectedAssets()
 		
 		SlowTask.MakeDialog();
 
-		Controller->GetAffectedAssets(EditType, true);
+		// These edits reconcile in dependents by GUID on next load, so skip the eager load-and-apply that
+		// would pull every referencing package into memory. Other edits still need it.
+		if (EditType != ERigVMControllerBulkEditType::RemoveFunction &&
+			EditType != ERigVMControllerBulkEditType::RemoveExposedPin &&
+			EditType != ERigVMControllerBulkEditType::ChangeExposedPinType)
+		{
+			Controller->GetAffectedAssets(EditType, true);
+		}
 	}
 
 	Controller->OnBulkEditProgressDelegate.Unbind();
@@ -125,12 +132,52 @@ void SRigVMGraphFunctionBulkEditDialog::Construct(const FArguments& InArgs)
 {
 	UserResponse = EAppReturnType::Cancel;
 
-	static const FString DialogText = TEXT(
-        "This action will affect other assets.\n\n" 
-        "Note that this action is not undoable.\n\n"
-        "All affected assets will be marked as modified\n"
-        "and require re-saving."
-    );
+	// Warn accurately per edit type; the generic "marked modified / re-save" text is wrong for load-free edits.
+	FString DialogText;
+	switch (InArgs._EditType)
+	{
+		case ERigVMControllerBulkEditType::RemoveFunction:
+			DialogText = TEXT(
+				"This function is referenced by other assets.\n\n"
+				"Deleting it leaves those references unresolved\n"
+				"(they are not auto-redirected to another function).\n\n"
+				"Loaded assets update now; unloaded assets are not\n"
+				"loaded and will show the reference unresolved when\n"
+				"next opened.\n\n"
+				"Note that this action is not undoable.");
+			break;
+
+		case ERigVMControllerBulkEditType::RemoveExposedPin:
+			DialogText = TEXT(
+				"This argument is referenced by other assets.\n\n"
+				"Removing it orphans the matching reference pin: a\n"
+				"linked pin keeps its link on the orphan, an unlinked\n"
+				"pin is removed.\n\n"
+				"Loaded assets update now; unloaded assets are not\n"
+				"loaded and will reconcile when next opened.\n\n"
+				"Note that this action is not undoable.");
+			break;
+
+		case ERigVMControllerBulkEditType::ChangeExposedPinType:
+			DialogText = TEXT(
+				"This argument is referenced by other assets.\n\n"
+				"Changing its type orphans the matching reference pin\n"
+				"when the new type no longer matches: a linked pin keeps\n"
+				"its link on the orphan, an unlinked pin is rebuilt at\n"
+				"the new type.\n\n"
+				"Loaded assets update now; unloaded assets are not\n"
+				"loaded and will reconcile when next opened.\n\n"
+				"Note that this action is not undoable.");
+			break;
+
+		default:
+			DialogText = TEXT(
+				"This action will affect other assets.\n\n"
+				"Note that this action is not undoable.\n\n"
+				"All affected assets will be marked as modified\n"
+				"and require re-saving.");
+			break;
+	}
 
 	const FString DialogTitle = FString::Printf(TEXT("Preparing Bulk-Edit - %s"), *StaticEnum<ERigVMControllerBulkEditType>()->GetDisplayNameTextByValue((int64)InArgs._EditType).ToString()); 
 	

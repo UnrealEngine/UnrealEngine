@@ -4023,7 +4023,7 @@ void FRigVMEditorBase::OnNodeDoubleClicked(FRigVMEditorAssetInterfacePtr InBluep
 			}
 			else
 			{
-				UE_LOGF(LogRigVMEditor, Warning, "Could not open graph (%ls)", *LibraryNode->GetFunctionIdentifier().GetLibraryNodePath());
+				UE_LOGF(LogRigVMEditor, Warning, "Could not open graph (%ls)", *LibraryNode->GetFunctionIdentifier().GetLibraryNodePathString());
 			}
 		}
 	}

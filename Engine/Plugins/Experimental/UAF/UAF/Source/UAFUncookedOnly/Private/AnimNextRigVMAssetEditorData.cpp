@@ -361,11 +361,27 @@ void UUAFRigVMAssetEditorData::PreDuplicate(FObjectDuplicationParameters& DupPar
 {
 	UObject::PreDuplicate(DupParams);
 	FExternalPackageHelper::DuplicateExternalPackages(this, DupParams);
+
+	GetRigVMClient()->HandlePreDuplicate();
 }
 
 void UUAFRigVMAssetEditorData::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
+
+	// Attach the external (entry) models first — GraphModels is not duplicated, and the remap below
+	// must see ALL graphs or the entry graphs' references keep the source's identities.
+	for (UUAFRigVMAssetEntry* Entry : Entries)
+	{
+		if (Entry)
+		{
+			Entry->ConditionalPostLoad();
+		}
+	}
+	RefreshExternalModels();
+
+	// Fresh function identities BEFORE HandlePackageDone patches and registers references.
+	GetRigVMClient()->HandlePostDuplicate(bDuplicateForPIE);
 
 	HandlePackageDone();
 }
@@ -873,15 +889,21 @@ void UUAFRigVMAssetEditorData::BuildFunctionHeadersContext(const FRigVMCompileSe
 
 	auto IsPrivateFunctionBound = [OwningAsset, &BoundReferences](const FRigVMGraphFunctionHeader& InHeader)
 	{
-		const FGuid& HeaderGuid = InHeader.Variant.Guid;
+		const FGuid HeaderGuid = InHeader.LibraryPointer.GetGuid();
+		// Legacy match: references saved before FromHeader switched to the identity Guid hold the variant Guid.
+		const FGuid& LegacyVariantGuid = InHeader.Variant.Guid;
 		const FName ExpectedEventName(*UE::UAF::MakeInternalCallEventName(InHeader.Name.ToString()));
-		return BoundReferences.ContainsByPredicate([OwningAsset, &HeaderGuid, &ExpectedEventName](const FAnimNextFunctionReference& InReference)
+		return BoundReferences.ContainsByPredicate([OwningAsset, &HeaderGuid, &LegacyVariantGuid, &ExpectedEventName](const FAnimNextFunctionReference& InReference)
 		{
 			if (InReference.GetObject() != OwningAsset)
 			{
 				return false;
 			}
 			if (HeaderGuid.IsValid() && InReference.GetFunctionGuid() == HeaderGuid)
+			{
+				return true;
+			}
+			if (LegacyVariantGuid.IsValid() && InReference.GetFunctionGuid() == LegacyVariantGuid)
 			{
 				return true;
 			}
@@ -1073,7 +1095,7 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 
 		const FRigVMGraphFunctionHeader& FunctionHeader = AnimNextFunctionHeader.FunctionHeader;
 
-		URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(FunctionHeader.LibraryPointer.GetNodeSoftPath().TryLoad());
+		URigVMLibraryNode* LibraryNode = FunctionHeader.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true);
 		if(LibraryNode == nullptr)
 		{
 			InSettings.ReportError(FString::Printf(TEXT("Could not find function '%s'"), *FunctionHeader.Name.ToString()));
@@ -1235,7 +1257,8 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 		bAddedWrapperEvent = true;
 
 		FAnimNextRigVMFunctionData FunctionData;
-		FunctionData.FunctionGuid = FunctionHeader.Variant.Guid;
+		// Function identity Guid, not Variant.Guid — variant Guids are shared across variants of the same function.
+		FunctionData.FunctionGuid = FunctionHeader.LibraryPointer.GetGuid();
 		FunctionData.Name = FunctionHeader.Name;
 		FunctionData.EventName = FName(*WrapperEventName);
 		FunctionData.bIsPublic = AnimNextFunctionHeader.bIsPublic;
@@ -3630,6 +3653,13 @@ void UUAFRigVMAssetEditorData::UpgradeDataInterfaces()
 
 void UUAFRigVMAssetEditorData::ConditionalPatchFunctionsOnLoad()
 {
+	// Mid-remap the store getter lands here; defer WITHOUT consuming the latch so the patch
+	// still runs from HandlePackageDone once the remap is done.
+	if (GetRigVMClient()->IsRemappingFunctionIdentifiers())
+	{
+		return;
+	}
+
 	if (!bFunctionsPatched)
 	{
 		ensure(!HasAnyFlags(RF_NeedPostLoad));

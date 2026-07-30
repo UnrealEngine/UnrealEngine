@@ -381,10 +381,12 @@ bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObje
 			}
 		}
 	}
-	const FString ReferencedAssetObjectPathString = ReferencedPublicFunctionHeader.LibraryPointer.GetNodeSoftPath().GetAssetName();
+	
+	// Hide this public entry when a context asset owns the function's package (use the local entry there).
+	const FString ReferencedPackage = ReferencedPublicFunctionHeader.LibraryPointer.GetLibraryNodePackagePath();
 	for (UObject* Blueprint : InAssets)
 	{
-		if(Blueprint->GetPathName() == ReferencedAssetObjectPathString)
+		if(Blueprint->GetPackage()->GetPathName() == ReferencedPackage)
 		{
 			return true;
 		}

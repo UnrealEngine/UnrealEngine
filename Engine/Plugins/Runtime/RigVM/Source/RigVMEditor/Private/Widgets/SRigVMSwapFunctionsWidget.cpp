@@ -388,23 +388,23 @@ bool FRigVMTreeFunctionVariantFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode
 
 bool FRigVMTreeFunctionVariantFilter::IsFunctionVariant(const FRigVMGraphFunctionIdentifier& InIdentifier) const
 {
-	if(const bool* bResult = LibraryNodePathToIsVariant.Find(InIdentifier.GetLibraryNodePath()))
+	if(const bool* bResult = LibraryNodePathToIsVariant.Find(InIdentifier.GetLibraryNodePathString()))
 	{
 		return *bResult;
 	}
 	const bool bResult = InIdentifier.IsVariant();
-	LibraryNodePathToIsVariant.Add(InIdentifier.GetLibraryNodePath(), bResult);
+	LibraryNodePathToIsVariant.Add(InIdentifier.GetLibraryNodePathString(), bResult);
 	return bResult;
 }
 
 bool FRigVMTreeFunctionVariantFilter::IsFunctionVariantOf(const FRigVMGraphFunctionIdentifier& InIdentifier, const FRigVMGraphFunctionIdentifier& InSourceIdentifier) const
 {
-	if(const TArray<FRigVMGraphFunctionIdentifier>* Identifiers = LibraryNodePathToVariants.Find(InSourceIdentifier.GetLibraryNodePath()))
+	if(const TArray<FRigVMGraphFunctionIdentifier>* Identifiers = LibraryNodePathToVariants.Find(InSourceIdentifier.GetLibraryNodePathString()))
 	{
 		return Identifiers->Contains(InIdentifier);
 	}
 	const TArray<FRigVMGraphFunctionIdentifier> Identifiers = InSourceIdentifier.GetVariantIdentifiers();
-	LibraryNodePathToVariants.Add(InSourceIdentifier.GetLibraryNodePath(), Identifiers);
+	LibraryNodePathToVariants.Add(InSourceIdentifier.GetLibraryNodePathString(), Identifiers);
 	return Identifiers.Contains(InIdentifier);
 }
 
@@ -743,14 +743,20 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapFunctionsWidget::GetFunctionIdentif
 	
 	for(const FRigVMGraphFunctionIdentifier& Identifier : Identifiers)
 	{
-		FString PackagePath = Identifier.HostObject.GetLongPackageName();
+		// Unresolvable identifiers can't be swap targets.
+		if (!Identifier.IsValid())
+		{
+			continue;
+		}
+
+		FString PackagePath = Identifier.GetHostPackageName().ToString();
 		TSharedPtr<FRigVMTreeFunctionIdentifierAssetNode> PackageCategory;
 		if(!VisitedAssets.Contains(PackagePath))
 		{
 			FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(PackagePath, false);
 			if (!AssetData.IsValid())
 			{
-				AssetData = FRigVMTreeContext::FindAssetFromAnyPath( Identifier.HostObject.GetAssetPath().ToString(), false);
+				AssetData = FRigVMTreeContext::FindAssetFromAnyPath( Identifier.GetHostPath().GetAssetPath().ToString(), false);
 			}
 			
 			if(AssetData.IsValid())
@@ -809,7 +815,7 @@ void SRigVMSwapFunctionsWidget::OnPhaseActivated(TSharedRef<FRigVMTreePhase> Pha
 		{
 			if(PickTargetContext->GetSourceIdentifier().IsValid())
 			{
-				if(const TSharedPtr<FRigVMTreeNode> Node = Phase->FindVisibleNode(PickTargetContext->GetSourceIdentifier().GetLibraryNodePath()))
+				if(const TSharedPtr<FRigVMTreeNode> Node = Phase->FindVisibleNode(PickTargetContext->GetSourceIdentifier().GetLibraryNodePathString()))
 				{
 					const TSharedPtr<SRigVMChangesTreeView> TreeView = GetBulkEditWidget()->GetTreeView();
 					TreeView->SetSelection(Node.ToSharedRef(), true);
@@ -821,7 +827,7 @@ void SRigVMSwapFunctionsWidget::OnPhaseActivated(TSharedRef<FRigVMTreePhase> Pha
 		{
 			if(PickFunctionRefsContext->GetTargetIdentifier().IsValid())
 			{
-				if(const TSharedPtr<FRigVMTreeNode> Node = Phase->FindVisibleNode(PickFunctionRefsContext->GetTargetIdentifier().GetLibraryNodePath()))
+				if(const TSharedPtr<FRigVMTreeNode> Node = Phase->FindVisibleNode(PickFunctionRefsContext->GetTargetIdentifier().GetLibraryNodePathString()))
 				{
 					const TSharedPtr<SRigVMChangesTreeView> TreeView = GetBulkEditWidget()->GetTreeView();
 					TreeView->SetSelection(Node.ToSharedRef(), true);

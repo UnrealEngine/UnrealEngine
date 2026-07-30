@@ -58,7 +58,7 @@ public:
 	* @param PerReferenceFunction The function to invoke for each reference
 	* @param bLoadIfNecessary If true, will load packages when needed
 	*/
-	UE_API void ForEachReference(const FName& InFunctionName, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary = true) const;
+	UE_API void ForEachReference(const FName& InFunctionName, TFunction<void(URigVMFunctionReferenceNode*)> PerReferenceFunction, bool bLoadIfNecessary) const;
 
 	/**
 	* Iterator function to invoke a lambda / TFunction for each reference of a function

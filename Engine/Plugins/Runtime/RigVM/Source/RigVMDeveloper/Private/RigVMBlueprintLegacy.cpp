@@ -555,17 +555,18 @@ bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMR
 			TargetClient->SetGetFunctionHostObjectPathDelegate(TargetClient->FunctionLibrary);
 		}
 
-		auto ReplaceIdentifier = [InBlueprint, InAsset, TargetClient](FRigVMGraphFunctionIdentifier& Identifier)
-			{
-				if (Identifier.HostObject == InBlueprint->GetRigVMBlueprintGeneratedClass())
-				{
-					Identifier.HostObject = InAsset;
-					if (URigVMLibraryNode* FunctionNode = TargetClient->GetFunctionLibrary()->FindFunction(Identifier.GetFunctionFName()))
-					{
-						Identifier.SetLibraryNodePath(FSoftObjectPath(FunctionNode).ToString());
-					}
-				}
-			};
+		// Duplicate the models up-front so the re-GUID pass below can re-aim their internal references.
+		TargetClient->Models.Empty();
+		TargetClient->Models.Reserve(InBlueprint->GetRigVMClient()->Models.Num());
+		for (URigVMGraph* Graph : InBlueprint->GetRigVMClient()->Models)
+		{
+			DupParams = InitStaticDuplicateObjectParams(Graph, InAsset->GetEditorOnlyData(), Graph->GetFName(), RF_Transient);
+			TargetClient->Models.Add(Cast<URigVMGraph>(StaticDuplicateObjectEx(DupParams)));
+		}
+
+		// A rig created from another rig is a duplicate, not a rename: mint fresh function identities so it never
+		// Guid-aliases the source. Must precede AddFunction, which snapshots each function's identity Guid by value.
+		TargetClient->ReassignDuplicatedFunctionGuids();
 
 		// Lets add the functions to the function store
 		FRigVMGraphFunctionStore* FunctionStore = InAsset->GetRigVMGraphFunctionStore();
@@ -575,33 +576,27 @@ bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMR
 			if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Node))
 			{
 				const bool bPublicFunction = TargetClient->FunctionLibrary->IsFunctionPublic(LibraryNode->GetFName());
-				FRigVMGraphFunctionData* NewData = FunctionStore->AddFunction(LibraryNode->GetFunctionHeader(InAsset), bPublicFunction);
-
-				if (IRigVMGraphFunctionHost* OldFunctionStoreHost = Cast<IRigVMGraphFunctionHost>(InBlueprint->GetRigVMBlueprintGeneratedClass()))
-				{
-					if (FRigVMGraphFunctionData* FunctionData = OldFunctionStoreHost->GetRigVMGraphFunctionStore()->FindFunctionByName(LibraryNode->GetFName()))
-					{
-						TMap<FRigVMGraphFunctionIdentifier, uint32> NewDependencies = FunctionData->Header.Dependencies;
-						for (TTuple<FRigVMGraphFunctionIdentifier, unsigned>& Dependency : NewDependencies)
-						{
-							ReplaceIdentifier(Dependency.Key);
-							Dependency.Value = 0;
-						}
-						FunctionStore->UpdateDependencies(NewData->Header.LibraryPointer, NewDependencies);
-					}
-				}
+				FunctionStore->AddFunction(LibraryNode->GetFunctionHeader(InAsset), bPublicFunction);
 			}
 		}
 		
-		TargetClient->Models.Empty();
-		TargetClient->Models.Reserve(InBlueprint->GetRigVMClient()->Models.Num());
-		for (URigVMGraph* Graph : InBlueprint->GetRigVMClient()->Models)
+		// Re-aim all stored host/library paths (store headers and reference nodes) from the source asset to this
+		// one. Guids were reassigned above, so pass false.
+		const FString OldFunctionHostPath = FSoftObjectPath(InBlueprint->GetRigVMBlueprintGeneratedClass()).ToString();
+		const FString NewFunctionHostPath = FSoftObjectPath(EditorAsset->GetRigVMGraphFunctionHost().GetObject()).ToString();
+		const FString OldFunctionLibraryPath = FSoftObjectPath(SourceFunctionLibrary).ToString();
+		const FString NewFunctionLibraryPath = FSoftObjectPath(TargetClient->FunctionLibrary).ToString();
+		EditorAsset->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath, /*bNewFunctionGuids=*/false);
+
+		// Recompute each function's dependencies from its re-aimed model so keys carry this asset's identities
+		// (path and Guid both new). Copying the source's map would leave the Guid mismatched against the path.
+		for (URigVMLibraryNode* Function : TargetClient->FunctionLibrary->GetFunctions())
 		{
-			DupParams = InitStaticDuplicateObjectParams(Graph, InAsset->GetEditorOnlyData(), Graph->GetFName(), RF_Transient);
-			TargetClient->Models.Add(Cast<URigVMGraph>(StaticDuplicateObjectEx(DupParams)));
+			TMap<FRigVMGraphFunctionIdentifier, uint32> Dependencies = Function->GetDependencies();
+			FunctionStore->UpdateDependencies(Function->GetFunctionIdentifier(), Dependencies);
 		}
 		
-		// Replace local function references to point to new asset
+		// Set up the duplicated graphs and register their function references (paths/Guids already remapped above).
 		TArray<URigVMGraph*> Graphs = TargetClient->GetAllModels(true, true);
 		for (URigVMGraph* Graph : Graphs)
 		{
@@ -611,14 +606,6 @@ bool URigVMBlueprint::CopyBlueprintToAsset(URigVMBlueprint* InBlueprint, URigVMR
 			{
 				if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
 				{
-					ReplaceIdentifier(FunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer);
-
-					for (TPair<FRigVMGraphFunctionIdentifier, uint32>& Dependency : FunctionReferenceNode->ReferencedFunctionHeader.Dependencies)
-					{
-						ReplaceIdentifier(Dependency.Key);
-						Dependency.Value = 0;
-					}
-
 					BuildData->RegisterFunctionReference(FunctionReferenceNode->GetFunctionIdentifier(), FunctionReferenceNode);
 				}
 			}
@@ -722,17 +709,10 @@ void URigVMBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 		}
 	}
 
-	// Update function identifiers to reflect the new asset path
+	// Update function identifiers to reflect the new asset path; identities preserved.
 	const FString NewAssetPath = FString::Printf(TEXT("%s.%s"), *GetOuter()->GetPathName(), *GetFName().ToString());
 	const FString OldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
-
-	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject()).ToString();
-	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).ToString();
-	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
-	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
-		.Replace(*NewAssetPath, *OldAssetPath)
-		.Replace(*GetFName().ToString(), *OldName.ToString());
-	GetRigVMClientHost()->RemapFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
+	GetRigVMClient()->HandlePostRename(OldAssetPath, NewAssetPath, OldName.ToString(), GetFName().ToString());
 }
 
 void URigVMBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)

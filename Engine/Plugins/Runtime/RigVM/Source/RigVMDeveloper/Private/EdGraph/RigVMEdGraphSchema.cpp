@@ -2381,14 +2381,14 @@ bool URigVMEdGraphSchema::RequestFunctionDropOnPanel(UEdGraph* InGraph, const FR
 		if(URigVMController* TargetController = TargetRigBlueprint->GetController(InGraph))
 		{
 			FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(InFunction);
-			if (IRigVMClientHost* SourceClientHost = Cast<IRigVMClientHost>(InFunction.HostObject.ResolveObject()))
+			if (IRigVMClientHost* SourceClientHost = Cast<IRigVMClientHost>(InFunction.GetHostPath().ResolveObject()))
 			{
 				if (TScriptInterface<IRigVMGraphFunctionHost> SourceFunctionHost = SourceClientHost->GetRigVMGraphFunctionHost())
 				{
 					if (FRigVMGraphFunctionStore* SourceStore = SourceFunctionHost->GetRigVMGraphFunctionStore())
 					{
 #if WITH_EDITOR
-						if(InFunction.HostObject != TargetRigBlueprint->GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject())
+						if(InFunction.GetHostPath() != TargetRigBlueprint->GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject())
 						{
 							if (!SourceStore->IsFunctionPublic(InFunction))
 							{

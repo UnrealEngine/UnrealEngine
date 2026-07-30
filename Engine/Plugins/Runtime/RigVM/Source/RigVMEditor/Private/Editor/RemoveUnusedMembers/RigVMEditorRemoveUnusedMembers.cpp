@@ -149,9 +149,7 @@ namespace UE::RigVMEditor::Private
 			}
 
 			const FRigVMGraphFunctionIdentifier FunctionIdentifier = Function->GetFunctionIdentifier();
-			const FSoftObjectPath& FunctionHostPath = Function->GetFunctionIdentifier().HostObject;
-			const UObject* RigVMBlueprintGeneratedClassObj = FunctionHostPath.TryLoad();
-			const IRigVMGraphFunctionHost* FunctionHost = Cast<const IRigVMGraphFunctionHost>(RigVMBlueprintGeneratedClassObj);
+			const IRigVMGraphFunctionHost* FunctionHost = FunctionIdentifier.ResolveHost(true);
 			const FRigVMGraphFunctionStore* FunctionStore = FunctionHost ? FunctionHost->GetRigVMGraphFunctionStore() : nullptr;
 
 			const bool bPublicFunction = FunctionStore && FunctionStore->IsFunctionPublic(FunctionIdentifier);

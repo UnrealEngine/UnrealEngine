@@ -486,7 +486,7 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 		for (const FRigVMGraphFunctionIdentifier& FunctionId : FunctionIds)
 		{
 			// Starting from a library node path
-			const FString LibraryNodePath = FunctionId.GetLibraryNodePath();
+			const FString LibraryNodePath = FunctionId.GetLibraryNodePathString();
 
 			FAssetData AssetData = FunctionId.GetAssetData();
 			if (AssetData.IsValid())  // Found in registry = exists on disk
@@ -1190,7 +1190,7 @@ void FRigVMEditorModule::GetNodeVariablesContextMenuActions(TScriptInterface<IRi
 
 		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(EdGraphNode->GetModelNode()))
 		{
-			if(!FunctionReferenceNode->IsFullyRemapped() && FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().ResolveObject())
+			if(!FunctionReferenceNode->IsFullyRemapped() && FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(false))
 			{
 				FToolMenuSection& VariablesSection = Menu->AddSection("RigVMEditorContextMenuVariables", LOCTEXT("Variables", "Variables"));
 				VariablesSection.AddMenuEntry(
@@ -1432,7 +1432,7 @@ void FRigVMEditorModule::GetNodeOrganizationContextMenuActions(TScriptInterface<
 		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
 		{
 			TSoftObjectPtr<URigVMFunctionReferenceNode> RefPtr(FunctionReferenceNode);
-			if(RefPtr.GetLongPackageName() != FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().GetLongPackageName())
+			if(RefPtr.GetLongPackageName() != FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetLibraryNodePackagePath())
 			{
 				OrganizationSection.AddMenuEntry(
 				   "Localize Function",

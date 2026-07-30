@@ -93,6 +93,9 @@ struct FRigVMObjectVersion
 		// Nativized Functions as Callable Swap-Ins
 		NativizedFunctionAsCallables,
 
+		// Rename-stable GUIDs added to function identifiers, headers, and arguments
+		GuidForFunctions,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

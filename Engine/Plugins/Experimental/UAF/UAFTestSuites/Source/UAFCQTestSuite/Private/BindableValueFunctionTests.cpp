@@ -99,7 +99,7 @@ FUAFPropertyBinding MakeFunctionBindingWithGuid(FName InFunctionName, const UUAF
 	// Build the reference with GUID via a temporary header
 	FRigVMGraphFunctionHeader TempHeader;
 	TempHeader.Name = InFunctionName;
-	TempHeader.Variant.Guid = FunctionGuid;
+	TempHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FunctionGuid);
 	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(TempHeader, InAsset);
 
 	return Binding;
@@ -282,7 +282,7 @@ TEST_CLASS(FBindableValueFunctionTests, "Animation.UAF.Functional")
 				// But keep the GUID from the original — build a reference with correct GUID + wrong EventName
 				FRigVMGraphFunctionHeader HeaderWithStaleEvent;
 				HeaderWithStaleEvent.Name = TEXT("OldName"); // wrong name
-				HeaderWithStaleEvent.Variant.Guid = UUAFTestBlueprintLibrary::GetFunctionGuid(Asset, TEXT("GetFloat"));
+				HeaderWithStaleEvent.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), UUAFTestBlueprintLibrary::GetFunctionGuid(Asset, TEXT("GetFloat")));
 				Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(HeaderWithStaleEvent, Asset);
 
 				FBindableFloat Field;

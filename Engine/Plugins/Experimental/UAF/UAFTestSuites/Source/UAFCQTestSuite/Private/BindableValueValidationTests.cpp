@@ -62,7 +62,7 @@ FUAFPropertyBinding MakeFunctionBindingWithGuid(FName InFunctionName, const UUAF
 
 	FRigVMGraphFunctionHeader TempHeader;
 	TempHeader.Name = InFunctionName;
-	TempHeader.Variant.Guid = UUAFTestBlueprintLibrary::GetFunctionGuid(InAsset, InFunctionName);
+	TempHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), UUAFTestBlueprintLibrary::GetFunctionGuid(InAsset, InFunctionName));
 	Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(TempHeader, InAsset);
 
 	return Binding;

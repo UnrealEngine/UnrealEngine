@@ -1123,7 +1123,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			{
 				if (FunctionHeader.LibraryPointer.IsValid())
 				{
-					const FName FuncPackageName = FunctionHeader.LibraryPointer.HostObject.GetAssetPath().GetPackageName();
+					const FName FuncPackageName = FunctionHeader.LibraryPointer.GetHostPackageName();
 					if (!FilterAssetPackages.IsEmpty() && !FilterAssetPackages.Contains(FuncPackageName))
 					{
 						continue;
@@ -2065,7 +2065,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 							}
 							else if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(WeakEdGraph->GetModel()->GetOuter()))
 							{
-								if (URigVMLibraryNode* ReferencedNode = Cast<URigVMLibraryNode>(FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().ResolveObject()))
+								if (URigVMLibraryNode* ReferencedNode = FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(false))
 								{
 									GraphName = FText::FromName(ReferencedNode->GetFName());
 								}

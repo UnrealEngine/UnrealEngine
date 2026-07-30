@@ -105,7 +105,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 				{
 					TSoftObjectPtr<URigVMFunctionReferenceNode> RefNodePtr(FunctionReferenceNode);
 
-					const FSoftObjectPath NodeSoftPath = ReferencedHeader.LibraryPointer.GetNodeSoftPath();
+					const FSoftObjectPath NodeSoftPath = ReferencedHeader.LibraryPointer.GetLibraryNodePath();
 					const FString& PackagePath = NodeSoftPath.GetLongPackageName();
 					if(PackagePath != RefNodePtr.GetLongPackageName())
 					{

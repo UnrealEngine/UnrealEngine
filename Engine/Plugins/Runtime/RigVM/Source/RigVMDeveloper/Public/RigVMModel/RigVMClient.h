@@ -91,13 +91,17 @@ public:
 	UE_API virtual UObject* ResolveUserDefinedTypeById(const FString& InTypeName) const;
 
 	/**
-	 * Remap cached function identifier paths after this client host's asset has been renamed
-	 * or moved. Call from the asset's PostRename so function reference nodes resolve on the
-	 * next compile. No-op when the new paths equal the old.
+	 * Remap cached function identifier paths after this host's asset was renamed, moved, or duplicated.
+	 * Call from PostRename so function reference nodes resolve on the next compile.
+	 * bNewFunctionGuids (no default, so every caller chooses):
+	 *  - false (rename / move): remap stored host/library paths only; re-GUID'ing would corrupt a rename.
+	 *  - true (duplication): also assign fresh function + argument Guids and re-aim INTERNAL references,
+	 *    even when paths are unchanged, so a duplicate never aliases the source.
 	 */
 	UE_API virtual void RemapFunctionIdentifiers(
 		const FString& OldFunctionHostPath, const FString& NewFunctionHostPath,
-		const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath);
+		const FString& OldFunctionLibraryPath, const FString& NewFunctionLibraryPath,
+		bool bNewFunctionGuids);
 
 	// Recompiles the VM if not already being compiled
 	virtual void RecompileVM() = 0;
@@ -273,6 +277,9 @@ public:
 	UE_API URigVMController* GetControllerByName(const FString InGraphName) const;
 	UE_API bool RemoveController(const URigVMGraph* InModel);
 	URigVMFunctionLibrary* GetFunctionLibrary() const { return FunctionLibrary; }
+	// Give this client's functions a fresh identity after the owning asset was duplicated: fresh function +
+	// argument Guids on every definition, internal references re-aimed; references to OTHER assets left untouched.
+	UE_API void ReassignDuplicatedFunctionGuids();
 	UE_API void SetGetFunctionHostObjectPathDelegate(URigVMFunctionLibrary* FunctionLibrary);
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
 	UE_API URigVMFunctionLibrary* GetOrCreateFunctionLibrary(TSubclassOf<URigVMSchema> InSchemaClass, bool bSetupUndoRedo, const FObjectInitializer* ObjectInitializer = nullptr, bool bCreateController = true);
@@ -318,9 +325,25 @@ public:
 
 	// backwards compatibility
 	UE_API FRigVMClientPatchResult PatchModelsOnLoad();
+	// Self-heals assets saved before CollapseNode owned a FunctionGuid by stamping a deterministic
+	// FunctionGuid (from Host+Node path) on each function definition. Deterministic, so it doesn't dirty the package.
+	UE_API FRigVMClientPatchResult PatchFunctionGuidsOnLoad();
 	UE_API void PatchFunctionReferencesOnLoad();
 	UE_API void PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
 	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
+
+	// Shared duplicate/rename entry points for all client hosts.
+	// On the SOURCE, before duplication: captures function host + library paths.
+	UE_API void HandlePreDuplicate();
+	// On the COPY, after duplication: re-GUIDs functions and remaps stored identifier paths. No-op for PIE.
+	UE_API void HandlePostDuplicate(bool bDuplicateForPIE);
+	// After rename/move: remaps stored identifier paths only; function identities are preserved.
+	UE_API void HandlePostRename(const FString& OldAssetPath, const FString& NewAssetPath, const FString& OldName, const FString& NewName);
+
+	bool IsRemappingFunctionIdentifiers() const { return bIsRemappingFunctionIdentifiers; }
+
+	// The outer host's graph function host; null when unavailable.
+	UE_API TScriptInterface<IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() const;
 
 	// try to reattach detached links and delete remaining ones
 	UE_API void ProcessDetachedLinks();
@@ -417,6 +440,17 @@ public:
 	bool bDefaultModelCanBeRemoved;
 	bool bSuspendModelNotificationsForOthers;
 private:
+	// Captured on the source by HandlePreDuplicate. Transient: copied by duplication (so the
+	// capture travels source -> copy) but never saved to disk.
+	UPROPERTY(transient)
+	FSoftObjectPath PreDuplicateHostPath;
+
+	UPROPERTY(transient)
+	FSoftObjectPath PreDuplicateFunctionLibraryPath;
+
+	// While true an identifier remap is in progress; function reference repairs must not run.
+	bool bIsRemappingFunctionIdentifiers = false;
+
 	TWeakObjectPtr<UObject> OuterClientHost;
 	FName OuterClientPropertyName;
 

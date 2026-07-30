@@ -91,7 +91,7 @@ namespace
 		Binding.SourceType = EUAFBindingSourceType::Function;
 		FRigVMGraphFunctionHeader DummyHeader;
 		DummyHeader.Name = TEXT("TestFunction");
-		DummyHeader.Variant.Guid = FGuid::NewGuid();
+		DummyHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
 		Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(DummyHeader, nullptr);
 		return Binding;
 	}
@@ -841,7 +841,7 @@ TEST_CASE("FBindableFloat.FunctionBindingFailure_ReturnsConstantValue_NotZero", 
 	// Simplest approach: use FromHeader with a fake header that has a valid GUID.
 	FRigVMGraphFunctionHeader FakeHeader;
 	FakeHeader.Name = TEXT("FakeFunction");
-	FakeHeader.Variant.Guid = FGuid::NewGuid();
+	FakeHeader.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
 	FuncBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(FakeHeader, nullptr);
 	Field.SetBinding(MoveTemp(FuncBinding));
 

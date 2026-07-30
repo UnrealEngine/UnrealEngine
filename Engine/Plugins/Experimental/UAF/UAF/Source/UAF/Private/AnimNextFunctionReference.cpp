@@ -8,7 +8,8 @@
 FAnimNextFunctionReference FAnimNextFunctionReference::FromHeader(const FRigVMGraphFunctionHeader& InHeader, const UObject* InAsset)
 {
 	FAnimNextFunctionReference Ref;
-	Ref.FunctionGuid = InHeader.Variant.Guid;
+	// Function identity Guid, not Variant.Guid — variant Guids are shared across variants of the same function.
+	Ref.FunctionGuid = InHeader.LibraryPointer.GetGuid();
 #if WITH_EDITORONLY_DATA
 	Ref.EventName = FName(UE::UAF::MakeInternalCallEventName(InHeader.Name.ToString()));
 #endif

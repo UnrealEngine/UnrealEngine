@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/RigVMBuildData.h"
+#include "RigVMDeveloperModule.h"
 #include "RigVMEditorAsset.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -61,6 +62,15 @@ void URigVMBuildData::SetupRigVMGraphFunctionPointers()
 	{
 		return FindFunctionVariantRefs(InGuid);
 	};
+	// Publishes a Guid's identifier (LibraryPointer by value). Read the copy's raw stored fields, not hook-routed accessors, or this re-enters.
+	FRigVMGraphFunctionIdentifier::GetFunctionIdentifierForGuidFunc = [this](const FGuid& InGuid) -> TOptional<FRigVMGraphFunctionIdentifier>
+	{
+		if (const FRigVMGraphFunctionHeader* Header = PublicGraphFunctions.Find(InGuid))
+		{
+			return Header->LibraryPointer;
+		}
+		return {};
+	};
 	FRigVMGraphFunctionHeader::FindFunctionHeaderFromPathFunc = [this](const FSoftObjectPath& InObjectPath, const FName& InFunctionName, bool *bOutIsPublic)
 	{
 		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -80,7 +90,7 @@ void URigVMBuildData::SetupRigVMGraphFunctionPointers()
 						// if this isn't loaded - it means that the asset is not loaded thus the function can only be public
 						*bOutIsPublic = true;
 						
-						const FSoftObjectPath LibraryNodeSoftPath = Header.LibraryPointer.GetNodeSoftPath();
+						const FSoftObjectPath LibraryNodeSoftPath = Header.LibraryPointer.GetLibraryNodePath();
 						if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(LibraryNodeSoftPath.ResolveObject()))
 						{
 							if(const URigVMFunctionLibrary* FunctionLibrary = LibraryNode->GetTypedOuter<URigVMFunctionLibrary>())
@@ -138,6 +148,7 @@ void URigVMBuildData::SetupRigVMGraphFunctionPointers()
 void URigVMBuildData::TearDownRigVMGraphFunctionPointers()
 {
 	FRigVMGraphFunctionIdentifier::GetVariantRefsByGuidFunc.Reset();
+	FRigVMGraphFunctionIdentifier::GetFunctionIdentifierForGuidFunc.Reset();
 	FRigVMGraphFunctionHeader::FindFunctionHeaderFromPathFunc.Reset();
 	FRigVMGraphFunctionData::GetFunctionHostFromObjectFunc.Reset();
 }
@@ -283,8 +294,14 @@ void URigVMBuildData::RegisterReferencesFromAsset(const FAssetData& InAssetData)
 				for(FRigVMReferenceNodeData& ReferenceNodeData : ReferenceNodeDatas)
 				{
 					const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(ReferenceNodeData.ReferenceNodePath));
-					if (ReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid())
+					if (ReferenceNodeData.ReferencedFunctionIdentifier.GetLibraryNodePath().IsValid())
 					{
+						// A tag-parsed identifier saved before HostObject was serialized has an empty host, so its
+						// Guid is uncomputable; recover the stored paths (incl. reconstructed host). No-op if host present.
+						FRigVMGraphFunctionIdentifier::PatchLegacyStoredPathsFromDeprecatedPath(
+							ReferenceNodeData.ReferencedFunctionIdentifier,
+							FSoftObjectPath(ReferenceNodeData.ReferencedFunctionIdentifier.GetLibraryNodePathString()));
+
 						BuildData->RegisterFunctionReference(ReferenceNodeData.ReferencedFunctionIdentifier, NodePath);
 					}
 					else if (ReferenceNodeData.ReferencedHeader_DEPRECATED.IsValid())
@@ -337,7 +354,13 @@ void URigVMBuildData::RegisterPublicFunctionsFromAsset(const FAssetData& InAsset
 
 const FRigVMFunctionReferenceArray* URigVMBuildData::FindFunctionReferences(const FRigVMGraphFunctionIdentifier& InFunction) const
 {
-	return GraphFunctionReferences.Find(InFunction);
+	const FGuid FunctionGuid = InFunction.GetGuid();
+	if(!FunctionGuid.IsValid())
+	{
+		// Invalid Guids are never registered, so they can never match a real entry.
+		return nullptr;
+	}
+	return GraphFunctionReferences.Find(FunctionGuid);
 }
 
 void URigVMBuildData::ForEachFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction,
@@ -351,7 +374,7 @@ void URigVMBuildData::ForEachFunctionReference(const FRigVMGraphFunctionIdentifi
 			const TSoftObjectPtr<URigVMFunctionReferenceNode>& Reference = ReferencesEntry->operator [](ReferenceIndex);
 			if (bLoadIfNecessary && !Reference.IsValid())
 			{
-				Reference.LoadSynchronous();
+				(void) Reference.LoadSynchronous();
 			}
 			if (Reference.IsValid())
 			{
@@ -394,7 +417,14 @@ void URigVMBuildData::RegisterFunctionReference(const FRigVMGraphFunctionIdentif
 		return;
 	}
 
-	if(FRigVMFunctionReferenceArray* ReferenceEntry = GraphFunctionReferences.Find(InFunction))
+	const FGuid FunctionGuid = InFunction.GetGuid();
+	if(!FunctionGuid.IsValid())
+	{
+		// Don't alias unresolved (host-less) refs into the shared invalid-Guid bucket; they self-heal on load.
+		return;
+	}
+
+	if(FRigVMFunctionReferenceArray* ReferenceEntry = GraphFunctionReferences.Find(FunctionGuid))
 	{
 		if(ReferenceEntry->FunctionReferences.Contains(InReference))
 		{
@@ -409,7 +439,7 @@ void URigVMBuildData::RegisterFunctionReference(const FRigVMGraphFunctionIdentif
 		Modify();
 		FRigVMFunctionReferenceArray NewReferenceEntry;
 		NewReferenceEntry.FunctionReferences.Add(InReference);
-		GraphFunctionReferences.Add(InFunction, NewReferenceEntry);
+		GraphFunctionReferences.Add(FunctionGuid, NewReferenceEntry);
 	}
 	
 	MarkPackageDirty();
@@ -417,53 +447,37 @@ void URigVMBuildData::RegisterFunctionReference(const FRigVMGraphFunctionIdentif
 
 void URigVMBuildData::RegisterFunctionReference(FRigVMReferenceNodeData InReferenceNodeData)
 {
-	if (InReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid())
-	{
-		const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(InReferenceNodeData.ReferenceNodePath));
-		return RegisterFunctionReference(InReferenceNodeData.ReferencedFunctionIdentifier, NodePath);
-	}
-
-	if (!InReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid())
+	// Recover the identifier from the deprecated payload when it wasn't serialized first-class.
+	if (!InReferenceNodeData.ReferencedFunctionIdentifier.GetLibraryNodePath().IsValid())
 	{
 		InReferenceNodeData.ReferencedFunctionIdentifier = InReferenceNodeData.ReferencedHeader_DEPRECATED.LibraryPointer;
 	}
 
-	if (!InReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid())
+	// Deepest fallback: rebuild both stored paths from the deprecated host + node-path fields.
+	if (!InReferenceNodeData.ReferencedFunctionIdentifier.GetLibraryNodePath().IsValid())
 	{
-		InReferenceNodeData.ReferencedFunctionIdentifier.SetLibraryNodePath(InReferenceNodeData.ReferencedFunctionPath_DEPRECATED);
+		FRigVMGraphFunctionIdentifier::SetStoredPaths(
+			InReferenceNodeData.ReferencedFunctionIdentifier,
+			InReferenceNodeData.ReferencedFunctionIdentifier.GetHostPath(),
+			InReferenceNodeData.ReferencedFunctionPath_DEPRECATED);
 	}
-	
-	check(InReferenceNodeData.ReferencedFunctionIdentifier.GetNodeSoftPath().IsValid());
 
-	FString LibraryNodePath = InReferenceNodeData.ReferencedFunctionIdentifier.GetLibraryNodePath();
-	TSoftObjectPtr<URigVMLibraryNode> LibraryNodePtr = TSoftObjectPtr<URigVMLibraryNode>(FSoftObjectPath(LibraryNodePath));
-
-	// Try to find a FunctionIdentifier with the same LibraryNodePath
-	bool bFound = false;
-	for (TPair< FRigVMGraphFunctionIdentifier, FRigVMFunctionReferenceArray >& Pair : GraphFunctionReferences)
+	// Still host-less, so GetGuid() can't derive a Guid: recover the host from the referenced library node if it
+	// is live (avoids the invalid-Guid bucket). If not loaded, leave it — the reference self-heals on that load.
+	if (!InReferenceNodeData.ReferencedFunctionIdentifier.GetGuid().IsValid())
 	{
-		if (Pair.Key.GetLibraryNodePath() == LibraryNodePath)
+		const TSoftObjectPtr<URigVMLibraryNode> LibraryNodePtr(
+			FSoftObjectPath(InReferenceNodeData.ReferencedFunctionIdentifier.GetLibraryNodePathString()));
+		if (LibraryNodePtr.IsLoaded())
 		{
-			const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(InReferenceNodeData.ReferenceNodePath));
-			Pair.Value.FunctionReferences.Add(NodePath);
-			bFound = true;
-			break;
+			UObject* ResolvedHost = Cast<UObject>(LibraryNodePtr.Get()->GetFunctionHeader().GetFunctionHostObject().GetObject());
+			FRigVMGraphFunctionIdentifier::SetStoredHostPath(InReferenceNodeData.ReferencedFunctionIdentifier, ResolvedHost);
 		}
 	}
 
-	// Otherwise, lets add a new identifier, even if it has no function host
-	if (!bFound)
-	{
-		FRigVMGraphFunctionIdentifier Pointer(nullptr, LibraryNodePath);
-		if (LibraryNodePtr.IsValid())
-		{
-			Pointer.HostObject = Cast<UObject>(LibraryNodePtr.Get()->GetFunctionHeader().GetFunctionHostObject().GetObject());
-		}
-		FRigVMFunctionReferenceArray RefArray;
-		const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(InReferenceNodeData.ReferenceNodePath));
-		RefArray.FunctionReferences.Add(NodePath);
-		GraphFunctionReferences.Add(Pointer, RefArray);
-	}
+	// Register with the full identifier: the host disambiguates libraries sharing a local sub-path and avoids the invalid-Guid bucket.
+	const TSoftObjectPtr<URigVMFunctionReferenceNode> NodePath = TSoftObjectPtr<URigVMFunctionReferenceNode>(FSoftObjectPath(InReferenceNodeData.ReferenceNodePath));
+	RegisterFunctionReference(InReferenceNodeData.ReferencedFunctionIdentifier, NodePath);
 }
 
 void URigVMBuildData::UnregisterFunctionReference(const FRigVMGraphFunctionIdentifier& InFunction,
@@ -487,7 +501,14 @@ void URigVMBuildData::UnregisterFunctionReference(const FRigVMGraphFunctionIdent
 		return;
 	}
 
-	if(FRigVMFunctionReferenceArray* ReferenceEntry = GraphFunctionReferences.Find(InFunction))
+	const FGuid FunctionGuid = InFunction.GetGuid();
+	if(!FunctionGuid.IsValid())
+	{
+		// Invalid Guids are never registered (see RegisterFunctionReference), so there is nothing to remove.
+		return;
+	}
+
+	if(FRigVMFunctionReferenceArray* ReferenceEntry = GraphFunctionReferences.Find(FunctionGuid))
 	{
 		if(!ReferenceEntry->FunctionReferences.Contains(InReference))
 		{
@@ -511,7 +532,7 @@ void URigVMBuildData::ClearInvalidReferences()
 	
 	// check each function's each reference
 	int32 NumRemoved = 0;
-	for (TTuple<FRigVMGraphFunctionIdentifier, FRigVMFunctionReferenceArray>& FunctionReferenceInfo : GraphFunctionReferences)
+	for (TTuple<FGuid, FRigVMFunctionReferenceArray>& FunctionReferenceInfo : GraphFunctionReferences)
 	{
 		FRigVMFunctionReferenceArray* ReferencesEntry = &FunctionReferenceInfo.Value;
 
@@ -538,17 +559,32 @@ void URigVMBuildData::ClearInvalidReferences()
 
 void URigVMBuildData::RegisterPublicFunction(const FRigVMGraphFunctionIdentifier& InFunction, const FRigVMGraphFunctionHeader& InHeader)
 {
-	PublicGraphFunctions.FindOrAdd(InFunction) = InHeader;
+	const FGuid FunctionGuid = InFunction.GetGuid();
+
+	// A Guid is a unique identity, so refuse to overwrite an entry registered by a DIFFERENT source.
+	if (const FRigVMGraphFunctionHeader* ExistingHeader = PublicGraphFunctions.Find(FunctionGuid))
+	{
+		const FString ExistingOwner = ExistingHeader->LibraryPointer.GetDeterministicGuidSourceString();
+		const FString IncomingOwner = InFunction.GetDeterministicGuidSourceString();
+		if (!ExistingOwner.IsEmpty() && ExistingOwner != IncomingOwner)
+		{
+			UE_LOG(LogRigVMDeveloper, Display, TEXT("RegisterPublicFunction: kept existing entry '%s', refused '%s' (same Guid, different source)."), *ExistingOwner, *IncomingOwner);
+			return;
+		}
+	}
+
+	PublicGraphFunctions.FindOrAdd(FunctionGuid) = InHeader;
 }
 
 void URigVMBuildData::UnregisterPublicFunction(const FRigVMGraphFunctionIdentifier& InFunction)
 {
-	PublicGraphFunctions.Remove(InFunction);
+	PublicGraphFunctions.Remove(InFunction.GetGuid());
 }
 
 void URigVMBuildData::UpdatePublicFunctionHeader(const FRigVMGraphFunctionIdentifier& InFunction, const FRigVMGraphFunctionHeader& InHeader)
 {
-	if (FRigVMGraphFunctionHeader* Value = PublicGraphFunctions.Find(InFunction))
+	// Only updates an existing entry; does not create one (matches the original update-only contract).
+	if (FRigVMGraphFunctionHeader* Value = PublicGraphFunctions.Find(InFunction.GetGuid()))
 	{
 		*Value = InHeader;
 	}
@@ -556,7 +592,7 @@ void URigVMBuildData::UpdatePublicFunctionHeader(const FRigVMGraphFunctionIdenti
 
 const FRigVMGraphFunctionHeader& URigVMBuildData::FindFunctionHeader(const FRigVMGraphFunctionIdentifier& InFunction)
 {
-	if (const FRigVMGraphFunctionHeader* Header = PublicGraphFunctions.Find(InFunction))
+	if (const FRigVMGraphFunctionHeader* Header = PublicGraphFunctions.Find(InFunction.GetGuid()))
 	{
 		return *Header;
 	}
@@ -622,7 +658,7 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherFunctionVariantRefsForAsset(cons
 		{
 			FRigVMVariantRef& VariantRef = Result.Add_GetRef(FRigVMVariantRef());
 			VariantRef.Variant = FunctionHeader.Variant;
-			VariantRef.ObjectPath = FunctionHeader.LibraryPointer.GetNodeSoftPath();
+			VariantRef.ObjectPath = FunctionHeader.LibraryPointer.GetLibraryNodePath();
 			if (!VariantRef.Variant.Guid.IsValid())
 			{
 				VariantRef.Variant.Guid = FRigVMVariant::GenerateGUID(VariantRef.ObjectPath.ToString());
@@ -662,8 +698,7 @@ FRigVMGraphFunctionIdentifier URigVMBuildData::GetFunctionIdentifierForVariant(c
 
 FRigVMVariantRef URigVMBuildData::CreateFunctionVariant(const FRigVMGraphFunctionIdentifier& InFunctionIdentifier, FName InName)
 {
-	const FSoftObjectPath LibraryNodePath = FSoftObjectPath(InFunctionIdentifier.GetLibraryNodePath());
-	if(const URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(LibraryNodePath.TryLoad()))
+	if(const URigVMLibraryNode* LibraryNode = InFunctionIdentifier.ResolveLibraryNode<URigVMLibraryNode>(true))
 	{
 		if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(LibraryNode->GetGraph()))
 		{
@@ -889,8 +924,13 @@ TArray<FRigVMGraphFunctionIdentifier> URigVMBuildData::GetAllFunctionIdentifiers
 	static const FName PublicGraphFunctionsName = TEXT("PublicGraphFunctions");
 	TArray<FRigVMGraphFunctionIdentifier> Identifiers;
 	TArray<UClass*> ImplementedClasses = FindAllRigVMAssetClasses();
-	
-	PublicGraphFunctions.GetKeys(Identifiers);
+
+	// The map keys are bare Guids, so recover each identifier from the stored header's LibraryPointer.
+	Identifiers.Reserve(PublicGraphFunctions.Num());
+	for (const TPair<FGuid, FRigVMGraphFunctionHeader>& PublicFunction : PublicGraphFunctions)
+	{
+		Identifiers.Add(PublicFunction.Value.LibraryPointer);
+	}
 	
 	// If looking also for private functions, look at all loaded assets
 	if (!bOnlyPublic)
@@ -954,15 +994,48 @@ TArray<FRigVMGraphFunctionIdentifier> URigVMBuildData::GetUsedFunctionIdentifier
 {
 	TArray<FRigVMGraphFunctionIdentifier> Identifiers;
 #if WITH_EDITOR
-	Identifiers = GetAllFunctionIdentifiers().FilterByPredicate([this](const FRigVMGraphFunctionIdentifier& Identifier)
+	Identifiers = GetAllFunctionIdentifiers(bOnlyPublic).FilterByPredicate([this](const FRigVMGraphFunctionIdentifier& Identifier)
 	{
 		const FRigVMFunctionReferenceArray* References = FindFunctionReferences(Identifier); 
 		return References != nullptr && References->Num() > 0;
 	});
 #else
-	// outside of editor we can't do much - just get the keys
-	// of the used references array
-	GraphFunctionReferences.GenerateKeyArray(Identifiers);
+	// A bare Guid key can't reconstruct an identifier; recover it from the public header, else a loaded reference's embedded header.
+	for (const TPair<FGuid, FRigVMFunctionReferenceArray>& ReferenceInfo : GraphFunctionReferences)
+	{
+		if (ReferenceInfo.Value.Num() == 0)
+		{
+			continue;
+		}
+
+		// Prefer the public header's identifier when this function is public.
+		if (const FRigVMGraphFunctionHeader* PublicHeader = PublicGraphFunctions.Find(ReferenceInfo.Key))
+		{
+			Identifiers.Add(PublicHeader->LibraryPointer);
+			continue;
+		}
+
+		// bOnlyPublic: skip anything not present in PublicGraphFunctions.
+		if (bOnlyPublic)
+		{
+			continue;
+		}
+
+		// Private function: recover from the first loaded reference node with a valid embedded header; skip invalid ones.
+		for (const TSoftObjectPtr<URigVMFunctionReferenceNode>& Reference : ReferenceInfo.Value.FunctionReferences)
+		{
+			if (const URigVMFunctionReferenceNode* ReferenceNode = Reference.Get())
+			{
+				const FRigVMGraphFunctionIdentifier& Recovered = ReferenceNode->GetReferencedFunctionHeader().LibraryPointer;
+				if (Recovered.GetGuid().IsValid())
+				{
+					Identifiers.Add(Recovered);
+					break;
+				}
+			}
+		}
+		// No loaded reference yields a valid identifier: skip rather than emit an invalid one.
+	}
 #endif
 	return Identifiers;
 }
@@ -970,7 +1043,7 @@ TArray<FRigVMGraphFunctionIdentifier> URigVMBuildData::GetUsedFunctionIdentifier
 FRigVMFunctionReferenceArray URigVMBuildData::GetAllFunctionReferences() const
 {
 	FRigVMFunctionReferenceArray FunctionReferences;
-	for (const TTuple<FRigVMGraphFunctionIdentifier, FRigVMFunctionReferenceArray>& FunctionReferenceInfo : GraphFunctionReferences)
+	for (const TTuple<FGuid, FRigVMFunctionReferenceArray>& FunctionReferenceInfo : GraphFunctionReferences)
 	{
 		FunctionReferences.FunctionReferences.Append(FunctionReferenceInfo.Value.FunctionReferences);
 	}
