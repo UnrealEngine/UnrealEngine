@@ -787,15 +787,16 @@ struct FRemoveUnusedOutputs : FRemoveAlgorithm
 			return true;
 		}
 
-		// Try the centroid modifier for safety
-		if (!FCString::Stristr(SemanticName, TEXT("_centroid")))
+		// Semantics may carry an interpolation modifier suffix ("TEXCOORD10_centroid"). Some backends do not 
+		// include the suffix when building the used list and some do, so try both possibilities if we did not
+		// find the exact match in the test above.
+		FString Alternate = SemanticName;
+		if (!Alternate.RemoveFromEnd(TEXT("_centroid")))
 		{
-			FString Centroid = SemanticName;
-			Centroid += "_centroid";
-			return IsStringInArray(UsedOutputs, SemanticName);
+			Alternate += TEXT("_centroid");
 		}
 
-		return false;
+		return IsStringInArray(UsedOutputs, *Alternate);
 	}
 
 	bool IsSemanticUsed(const CrossCompiler::AST::FSemanticSpecifier* Semantic) const
@@ -1173,15 +1174,16 @@ struct FRemoveUnusedInputs : FRemoveAlgorithm
 			return true;
 		}
 
-		// Try the centroid modifier for safety
-		if (!FCString::Stristr(SemanticName, TEXT("_centroid")))
+		// Semantics may carry an interpolation modifier suffix ("TEXCOORD10_centroid"). Some backends do not 
+		// include the suffix when building the used list and some do, so try both possibilities if we did not
+		// find the exact match in the test above.
+		FString Alternate = SemanticName;
+		if (!Alternate.RemoveFromEnd(TEXT("_centroid")))
 		{
-			FString Centroid = SemanticName;
-			Centroid += "_centroid";
-			return IsStringInArray(UsedInputs, SemanticName);
+			Alternate += TEXT("_centroid");
 		}
 
-		return false;
+		return IsStringInArray(UsedInputs, *Alternate);
 	}
 
 	bool IsSemanticUsed(const CrossCompiler::AST::FSemanticSpecifier* Semantic)
@@ -2384,7 +2386,7 @@ bool InlineFunction(FString& InOutSourceCode, FString& InOutEntryPoint, const FS
 
 			const FExpression* CallExpression = CallExpressionStatement->Expression;
 
-			// add declarations for function paramters
+			// add declarations for function parameters
 			const int32 NumParemeters = InlinedFunctionDefinition->Prototype->Parameters.Num();
 			const int32 NumProvidedParameters = CallExpression ? CallExpression->Expressions.Num() : 0;
 
