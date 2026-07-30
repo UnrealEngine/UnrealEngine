@@ -34,11 +34,20 @@
 			"Name": "CharacterEditToolsEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CharacterMeshConformer",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [
 		{
 			"Name": "RigLogic",
+			"Enabled": true
+		},
+		{
+			"Name": "GeometryProcessing",
 			"Enabled": true
 		}
 	]
