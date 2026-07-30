@@ -244,6 +244,7 @@ DECLARE_MEMORY_STAT(TEXT("Auxiliary Data Buffer"), STAT_NaniteRayTracingAuxiliar
 DECLARE_MEMORY_STAT(TEXT("Staging Auxiliary Data Buffer"), STAT_NaniteRayTracingStagingAuxiliaryDataBuffer, STATGROUP_NaniteRayTracing);
 
 DECLARE_MEMORY_STAT(TEXT("CLAS Allocated Size"), STAT_NaniteRayTracingCLASAllocatedSize, STATGROUP_NaniteRayTracing);
+DECLARE_MEMORY_STAT(TEXT("CLAS Required Size"), STAT_NaniteRayTracingCLASRequiredSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("CLAS Buffer Size"), STAT_NaniteRayTracingCLASBufferSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("Staging Size"), STAT_NaniteRayTracingStagingSize, STATGROUP_NaniteRayTracing);
 DECLARE_MEMORY_STAT(TEXT("Scratch Size"), STAT_NaniteRayTracingScratchSize, STATGROUP_NaniteRayTracing);
@@ -547,9 +548,9 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWPageDataBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWCLASData)
 
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWReadyPageAllocator)
-			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint2>, RWReadyPages)
-			SHADER_PARAMETER(uint32, MaxReadyPages)
+			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteRayTracingPageAllocationResult>, RWPageAllocationResults)
+			SHADER_PARAMETER(uint32, MaxPageAllocationResults)
+			SHADER_PARAMETER(uint32, BaseResultIndex)
 		END_SHADER_PARAMETER_STRUCT()
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
@@ -799,6 +800,7 @@ namespace Nanite
 
 			SHADER_PARAMETER(uint32, CLASPoolAllocationSize)
 			SHADER_PARAMETER(uint32, CLASPoolSize)
+			SHADER_PARAMETER(uint32, CLASRequiredBlocks)
 			SHADER_PARAMETER(uint32, CLASBufferSize)
 			SHADER_PARAMETER(uint32, NumCLAS)
 
@@ -1034,6 +1036,12 @@ namespace Nanite
 				if (PagesFailedAllocation.Num() > 0)
 				{
 					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Nanite Ray Tracing CLAS Buffer overflow detected, increase 'r.RayTracing.Nanite.CLASBufferSize' to avoid rendering artifacts."))));
+
+					// Only covers pages whose allocation result has been read back, so this reads low during an install burst
+					// it is a floor on what the resident set needs, not a high water mark.
+					const double RequiredMB = (double(CLASRequiredBlocks) * CLASPoolAllocationSize) / (1024.0 * 1024.0);
+					const double AvailableMB = (double(CLASPoolSize) * CLASPoolAllocationSize) / (1024.0 * 1024.0);
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT(" %d page(s) failed to allocate. Required = %.2f MB, buffer limited to %.2f MB"), PagesFailedAllocation.Num(), RequiredMB, AvailableMB)));
 				}
 			});
 #endif
@@ -1081,12 +1089,11 @@ namespace Nanite
 				ReadbackData.ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("NaniteRayTracing.CLASReadbackBuffer"));
 			}
 
-			ReadyPagesReadbackDatas.SetNum(MaxReadbackBuffers);
+			PageAllocationReadbackDatas.SetNum(MaxReadbackBuffers);
 
-			for (auto& ReadbackData : ReadyPagesReadbackDatas)
+			for (auto& ReadbackData : PageAllocationReadbackDatas)
 			{
-				ReadbackData.AllocatorReadbackBuffer = new FRHIGPUBufferReadback(TEXT("NaniteRayTracing.ReadyPagesAllocatorReadbackBuffer"));
-				ReadbackData.ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("NaniteRayTracing.ReadyPagesReadbackBuffer"));
+				ReadbackData.ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("NaniteRayTracing.PageAllocationResultsReadbackBuffer"));
 			}
 		}
 
@@ -1131,15 +1138,13 @@ namespace Nanite
 
 		CLASReadbackDatas.Empty();
 
-		for (auto& ReadbackData : ReadyPagesReadbackDatas)
+		for (auto& ReadbackData : PageAllocationReadbackDatas)
 		{
-			delete ReadbackData.AllocatorReadbackBuffer;
-			ReadbackData.AllocatorReadbackBuffer = nullptr;
 			delete ReadbackData.ReadbackBuffer;
 			ReadbackData.ReadbackBuffer = nullptr;
 		}
 
-		ReadyPagesReadbackDatas.Empty();
+		PageAllocationReadbackDatas.Empty();
 
 		CLASResourceAddressesBuffer.SafeRelease();
 		BLASResourceAddressesBuffer.SafeRelease();
@@ -1927,6 +1932,7 @@ namespace Nanite
 			CLASPoolAllocationSize = 0;
 			CLASPoolSize = 0;
 			CLASBufferAllocatedSize = 0;
+			CLASRequiredBlocks = 0;
 
 			PagesFailedAllocation = {};
 
@@ -1944,6 +1950,7 @@ namespace Nanite
 		}
 
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, CLASBufferAllocatedSize);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, uint64(CLASRequiredBlocks) * CLASPoolAllocationSize);
 	}
 
 	void FRayTracingManager::Update(FRHICommandListBase& RHICmdList)
@@ -2221,6 +2228,7 @@ namespace Nanite
 		CLASDataAllocator.Reset();
 		PendingCLASBuildPages.Reset();
 		PagesFailedAllocation.Reset();
+		CLASRequiredBlocks = 0;
 	}
 
 	uint32 FRayTracingManager::GetRequestedCLASAllocationSize() const
@@ -2532,9 +2540,9 @@ namespace Nanite
 		FRDGBuilder& GraphBuilder,
 		const TArray<FPageInfo>& Pages,
 		FRDGBufferRef ResourceAddressesBufferRDG,
-		FRDGBufferRef ReadyPageAllocatorBuffer,
-		FRDGBufferRef ReadyPagesBuffer,
-		uint32 MaxReadyPages)
+		FRDGBufferRef PageAllocationResultsBuffer,
+		uint32 MaxPageAllocationResults,
+		uint32 BaseResultIndex)
 	{
 		check(StreamOutBuffers);
 		check(StreamOutBuffers->MaxClusters >= (uint32)Pages.Num() * NANITE_MAX_CLUSTERS_PER_PAGE);
@@ -2685,14 +2693,15 @@ namespace Nanite
 			PassParameters->RWPageDataBuffer = GraphBuilder.CreateUAV(PageDataBufferRDG);
 			PassParameters->RWCLASData = GraphBuilder.CreateUAV(CLASDataBufferRDG);
 
-			PassParameters->RWReadyPageAllocator = GraphBuilder.CreateUAV(ReadyPageAllocatorBuffer);
-			PassParameters->RWReadyPages = GraphBuilder.CreateUAV(ReadyPagesBuffer);
-			PassParameters->MaxReadyPages = MaxReadyPages;
+			PassParameters->RWPageAllocationResults = GraphBuilder.CreateUAV(PageAllocationResultsBuffer);
+			PassParameters->MaxPageAllocationResults = MaxPageAllocationResults;
+			PassParameters->BaseResultIndex = BaseResultIndex;
 
 			FNaniteRayTracingAllocateClusterCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingAllocateClusterCS>(PermutationVector);
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(NumInstalledClusters, FNaniteRayTracingAllocateClusterCS::ThreadGroupSize);
+
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(Pages.Num(), FNaniteRayTracingAllocateClusterCS::ThreadGroupSize);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::AllocateClusters"), ComputeShader, PassParameters, GroupCount);
 		}
@@ -2911,6 +2920,8 @@ namespace Nanite
 			// Bump the slot generation so any in-flight CLAS readback from a prior install of this slot is rejected
 			++GPUPageIndexToVersion.FindChecked(PageInfo.GPUPageIndex);
 
+			CLASRequiredBlocks -= InstalledPage.NumRequiredBlocks;
+
 			InstalledPages.Remove(PageInfo.GPUPageIndex);
 			PagesFailedAllocation.Remove(PageInfo.GPUPageIndex);
 		}
@@ -2927,9 +2938,9 @@ namespace Nanite
 			return;
 		}
 
-		// We must be able to enqueue a ready-pages readback to confirm every page we dispatch this frame.
+		// We must be able to enqueue a page allocation result readback to confirm every page we dispatch this frame.
 		// If the readback ring is saturated, skip building this frame; pages stay pending.
-		if (ReadyPagesReadbackBuffersNumPending >= MaxReadbackBuffers)
+		if (PageAllocationReadbackBuffersNumPending >= MaxReadbackBuffers)
 		{
 			ensureMsgf(false, TEXT("Skipping ProcessPendingCLASBuildPages(...) due to readback ring buffer being saturated."));
 			return;
@@ -2938,16 +2949,10 @@ namespace Nanite
 		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
 		FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
 
-		FRDGBufferDesc ReadyPageAllocatorDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1);
-		ReadyPageAllocatorDesc.Usage = EBufferUsageFlags(ReadyPageAllocatorDesc.Usage | BUF_SourceCopy);
-		FRDGBufferRef ReadyPageAllocatorBuffer = GraphBuilder.CreateBuffer(ReadyPageAllocatorDesc, TEXT("NaniteRayTracing.ReadyPageAllocator"));
-
-		const uint32 MaxReadyPages = PendingCLASBuildPages.Num();
-		FRDGBufferDesc ReadyPagesDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FUintVector2), MaxReadyPages);	// uint2 per entry: x = GPUPageIndex, y = install generation
-		ReadyPagesDesc.Usage = EBufferUsageFlags(ReadyPagesDesc.Usage | BUF_SourceCopy);
-		FRDGBufferRef ReadyPagesBuffer = GraphBuilder.CreateBuffer(ReadyPagesDesc, TEXT("NaniteRayTracing.ReadyPages"));
-
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ReadyPageAllocatorBuffer), 0);
+		const uint32 MaxPageAllocationResults = PendingCLASBuildPages.Num();
+		FRDGBufferDesc PageAllocationResultsDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteRayTracingPageAllocationResult), MaxPageAllocationResults);
+		PageAllocationResultsDesc.Usage = EBufferUsageFlags(PageAllocationResultsDesc.Usage | BUF_SourceCopy);
+		FRDGBufferRef PageAllocationResultsBuffer = GraphBuilder.CreateBuffer(PageAllocationResultsDesc, TEXT("NaniteRayTracing.PageAllocationResults"));
 
 		// Update our addresses buffer
 		// NOTE: This is only allowed to happen one time per frame/GraphBuilder due to constraints on
@@ -2979,40 +2984,39 @@ namespace Nanite
 				});
 		}
 
+		uint32 NumDispatchedPages = 0;
+
 		{
 			const uint32 BatchSize = GetMaxPageInstallBatchSize();
 
 			TArray<FPageInfo> PagesToBuild;
 			PagesToBuild.Reserve(BatchSize);
 
-			// Record every page dispatched this frame into the readback slot we enqueue below. 
-			// This allows us to detect which pages failed allocation in ProcessReadbackResults(...) and retry the build.
-			TArray<FUintVector2>& DispatchedThisFrame = ReadyPagesReadbackDatas[ReadyPagesReadbackBuffersWriteIndex].DispatchedPages;
-			DispatchedThisFrame.Reset();
-
 			for (auto It = PendingCLASBuildPages.CreateIterator(); It; ++It)
 			{
 				if (ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
 				{
-					const FPageInfo PageInfo = *It;
-					PagesToBuild.Add(PageInfo);
-					DispatchedThisFrame.Add(FUintVector2(PageInfo.GPUPageIndex, GPUPageIndexToVersion.FindRef(PageInfo.GPUPageIndex)));
+					PagesToBuild.Add(*It);
 					It.RemoveCurrent();
 				}
 
 				if ((uint32)PagesToBuild.Num() >= BatchSize)
 				{
-					BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG, ReadyPageAllocatorBuffer, ReadyPagesBuffer, MaxReadyPages);
+					BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG, PageAllocationResultsBuffer, MaxPageAllocationResults, NumDispatchedPages);
+					NumDispatchedPages += (uint32)PagesToBuild.Num();
 					PagesToBuild.Reset();
 				}
 			}
 
 			if (!PagesToBuild.IsEmpty())
 			{
-				BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG, ReadyPageAllocatorBuffer, ReadyPagesBuffer, MaxReadyPages);
+				BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG, PageAllocationResultsBuffer, MaxPageAllocationResults, NumDispatchedPages);
+				NumDispatchedPages += (uint32)PagesToBuild.Num();
 				PagesToBuild.Reset();
 			}
 		}
+
+		check(NumDispatchedPages <= MaxPageAllocationResults);
 
 		if (CLASReadbackBuffersNumPending < MaxReadbackBuffers)
 		{
@@ -3037,30 +3041,23 @@ namespace Nanite
 			ensureMsgf(false, TEXT("Skipping readback for CLAS Allocator."));
 		}
 
-		check(ReadyPagesReadbackBuffersNumPending < MaxReadbackBuffers);
+		check(PageAllocationReadbackBuffersNumPending < MaxReadbackBuffers);
 
 		{
-			FReadyPagesReadbackData& ReadbackData = ReadyPagesReadbackDatas[ReadyPagesReadbackBuffersWriteIndex];
+			FPageAllocationReadbackData& ReadbackData = PageAllocationReadbackDatas[PageAllocationReadbackBuffersWriteIndex];
 
-			check(!ReadbackData.AllocatorReadbackBuffer->IsReady());
 			check(!ReadbackData.ReadbackBuffer->IsReady());
 
-			ReadbackData.MaxReadyPages = MaxReadyPages;
+			ReadbackData.NumDispatchedPages = NumDispatchedPages;
 
-			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), ReadyPageAllocatorBuffer,
-				[ReadbackBuffer = ReadbackData.AllocatorReadbackBuffer, ReadyPageAllocatorBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), PageAllocationResultsBuffer,
+				[ReadbackBuffer = ReadbackData.ReadbackBuffer, PageAllocationResultsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
-					ReadbackBuffer->EnqueueCopy(RHICmdList, ReadyPageAllocatorBuffer->GetRHI(), 0u);
+					ReadbackBuffer->EnqueueCopy(RHICmdList, PageAllocationResultsBuffer->GetRHI(), 0u);
 				});
 
-			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), ReadyPagesBuffer,
-				[ReadbackBuffer = ReadbackData.ReadbackBuffer, ReadyPagesBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
-				{
-					ReadbackBuffer->EnqueueCopy(RHICmdList, ReadyPagesBuffer->GetRHI(), 0u);
-				});
-
-			ReadyPagesReadbackBuffersWriteIndex = (ReadyPagesReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
-			ReadyPagesReadbackBuffersNumPending = FMath::Min(ReadyPagesReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
+			PageAllocationReadbackBuffersWriteIndex = (PageAllocationReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
+			PageAllocationReadbackBuffersNumPending = FMath::Min(PageAllocationReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
 		}
 	}
 
@@ -3091,79 +3088,68 @@ namespace Nanite
 
 		TArray<uint32> GPUPagesWithClasResident;
 		uint32 NumClasBuildFailuresThisUpdate = 0;
-		bool bAnyReadyPagesReadbackConsumed = false;
+		bool bAnyPageAllocationReadbackConsumed = false;
 
-		while (ReadyPagesReadbackBuffersNumPending > 0)
+		while (PageAllocationReadbackBuffersNumPending > 0)
 		{
-			uint32 Index = (ReadyPagesReadbackBuffersWriteIndex + MaxReadbackBuffers - ReadyPagesReadbackBuffersNumPending) % MaxReadbackBuffers;
-			FReadyPagesReadbackData& ReadbackData = ReadyPagesReadbackDatas[Index];
-			if (ReadbackData.AllocatorReadbackBuffer->IsReady() && ReadbackData.ReadbackBuffer->IsReady())
+			uint32 Index = (PageAllocationReadbackBuffersWriteIndex + MaxReadbackBuffers - PageAllocationReadbackBuffersNumPending) % MaxReadbackBuffers;
+			FPageAllocationReadbackData& ReadbackData = PageAllocationReadbackDatas[Index];
+			if (ReadbackData.ReadbackBuffer->IsReady())
 			{
-				ReadyPagesReadbackBuffersNumPending--;
-				bAnyReadyPagesReadbackConsumed = true;
+				PageAllocationReadbackBuffersNumPending--;
+				bAnyPageAllocationReadbackConsumed = true;
 
-				uint32 NumReadyPages;
+				const uint32 NumResults = ReadbackData.NumDispatchedPages;
+
+				// Nothing was dispatched into this slot, so there is no result buffer range to map.
+				if (NumResults > 0)
 				{
-					auto ReadbackBufferPtr = (const uint32*)ReadbackData.AllocatorReadbackBuffer->Lock(1 * sizeof(uint32));
-					
-					NumReadyPages = ReadbackBufferPtr[0];
-					
-					ReadbackData.AllocatorReadbackBuffer->Unlock();
-				}
-				check(NumReadyPages <= ReadbackData.MaxReadyPages);
+					auto ReadbackBufferPtr = (const FNaniteRayTracingPageAllocationResult*)ReadbackData.ReadbackBuffer->Lock(NumResults * sizeof(FNaniteRayTracingPageAllocationResult));
 
-				TSet<uint32> ReadyThisReadback;
-				ReadyThisReadback.Reserve(NumReadyPages);
-
-				{
-					auto ReadbackBufferPtr = (const FUintVector2*)ReadbackData.ReadbackBuffer->Lock(NumReadyPages * sizeof(FUintVector2));
-
-					for (uint32 ReadyPageIndex = 0; ReadyPageIndex < NumReadyPages; ++ReadyPageIndex)
+					for (uint32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 					{
-						const FUintVector2 GPUPageIndexVersion = ReadbackBufferPtr[ReadyPageIndex];
-						const uint32 GPUPageIndex = GPUPageIndexVersion.X;
-						const uint32 Version = GPUPageIndexVersion.Y;
+						const FNaniteRayTracingPageAllocationResult& Result = ReadbackBufferPtr[ResultIndex];
+						const uint32 GPUPageIndex = Result.GPUPageIndex;
 
-						// Ignore completions for slots that have been reused
+						// Ignore results for slots that have been reused
 						check(GPUPageIndexToVersion.Contains(GPUPageIndex));
-						if (GPUPageIndexToVersion.FindRef(GPUPageIndex) != Version)
+						if (GPUPageIndexToVersion.FindRef(GPUPageIndex) != Result.Version)
 						{
 							continue;
 						}
 
 						// A matching version implies the slot is still installed in the same generation.
-						check(InstalledPages.Contains(GPUPageIndex));
-						GPUPagesWithClasResident.Add(GPUPageIndex);
-						ReadyThisReadback.Add(GPUPageIndex);
+						FInstalledPage* InstalledPage = InstalledPages.Find(GPUPageIndex);
+						if (!ensure(InstalledPage != nullptr))
+						{
+							continue;
+						}
 
-						PagesFailedAllocation.Remove(GPUPageIndex);
+						CLASRequiredBlocks -= InstalledPage->NumRequiredBlocks;
+						CLASRequiredBlocks += Result.NumRequiredBlocks;
+						InstalledPage->NumRequiredBlocks = Result.NumRequiredBlocks;
+
+						if (Result.Flags & NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED)
+						{
+							InstalledPage->NumAllocatedBlocks = Result.NumRequiredBlocks;
+
+							GPUPagesWithClasResident.Add(GPUPageIndex);
+							PagesFailedAllocation.Remove(GPUPageIndex);
+						}
+						else
+						{
+							InstalledPage->NumAllocatedBlocks = 0;
+
+							++NumClasBuildFailuresThisUpdate;
+							PagesFailedAllocation.Add(GPUPageIndex);
+						}
 					}
 
 					ReadbackData.ReadbackBuffer->Unlock();
 				}
 
-				// Track pages that failed allocation
-				for (const FUintVector2& Dispatched : ReadbackData.DispatchedPages)
-				{
-					const uint32 GPUPageIndex = Dispatched.X;
-					const uint32 Version = Dispatched.Y;
-
-					check(GPUPageIndexToVersion.Contains(GPUPageIndex));
-					if (GPUPageIndexToVersion.FindRef(GPUPageIndex) != Version || ReadyThisReadback.Contains(GPUPageIndex))
-					{
-						// Slot reused since dispatch, or the build succeeded
-						continue;
-					}
-
-					// Any page dispatched into this readback slot that is not in the ready set (and whose slot has not since been reused) failed to allocate.
-
-					++NumClasBuildFailuresThisUpdate;
-					PagesFailedAllocation.Add(GPUPageIndex);
-				}
-
-				ReadbackData.AllocatorReadbackBuffer->ResetReady();
 				ReadbackData.ReadbackBuffer->ResetReady();
-				ReadbackData.DispatchedPages.Reset();
+				ReadbackData.NumDispatchedPages = 0;
 			}
 			else
 			{
@@ -3176,7 +3162,7 @@ namespace Nanite
 			Nanite::GStreamingManager.ProcessModifiedClasStatus(GraphBuilder, GPUPagesWithClasResident, {});
 		}
 
-		if (bAnyReadyPagesReadbackConsumed)
+		if (bAnyPageAllocationReadbackConsumed)
 		{
 			SET_DWORD_STAT(STAT_NaniteRayTracingCLASAllocationFailures, NumClasBuildFailuresThisUpdate);
 		}
@@ -3195,8 +3181,6 @@ namespace Nanite
 		ProcessReadbackResults(GraphBuilder);
 
 		ProcessPendingCLASBuildPages(GraphBuilder);
-
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, CLASBufferAllocatedSize);
 	}
 
 	void FRayTracingManager::UpdateBLAS(FRDGBuilder& GraphBuilder)
@@ -3688,6 +3672,7 @@ namespace Nanite
 
 			PassParameters->CLASPoolAllocationSize = CLASPoolAllocationSize;
 			PassParameters->CLASPoolSize = CLASPoolSize;
+			PassParameters->CLASRequiredBlocks = CLASRequiredBlocks;
 			PassParameters->CLASBufferSize = CLASBuffer->GetSize();
 			PassParameters->NumCLAS = CLASDataAllocator.GetSparselyAllocatedSize();
 			PassParameters->CLASAllocator = GraphBuilder.CreateSRV(CLASAllocatorBufferRDG);

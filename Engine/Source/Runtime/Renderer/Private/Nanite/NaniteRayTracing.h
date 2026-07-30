@@ -156,9 +156,9 @@ namespace Nanite
 			FRDGBuilder& GraphBuilder,
 			const TArray<FPageInfo>& Pages,
 			FRDGBufferRef ResourceAddressesBufferRDG,
-			FRDGBufferRef ReadyPageAllocatorBuffer,
-			FRDGBufferRef ReadyPagesBuffer,
-			uint32 MaxReadyPages);
+			FRDGBufferRef PageAllocationResultsBuffer,
+			uint32 MaxPageAllocationResults,
+			uint32 BaseResultIndex);
 
 		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
@@ -268,6 +268,7 @@ namespace Nanite
 		uint32 CLASPoolAllocationSize = 0;
 		uint32 CLASPoolSize = 0;
 		uint32 CLASBufferAllocatedSize = 0;
+		uint32 CLASRequiredBlocks = 0;
 		
 		// set of GPUPageIndices that failed allocation
 		TSet<uint32> PagesFailedAllocation;
@@ -284,6 +285,9 @@ namespace Nanite
 			uint32 BaseIndex;
 			uint32 NumClusters;
 			uint32 RuntimeResourceID;
+
+			uint32 NumAllocatedBlocks = 0;	// blocks currently held; 0 while the CLAS allocation has failed or not completed
+			uint32 NumRequiredBlocks = 0;	// blocks the page needs; valid even when the allocation failed
 		};
 
 		TMap<uint32, FInstalledPage> InstalledPages;
@@ -302,17 +306,15 @@ namespace Nanite
 		uint32 CLASReadbackBuffersWriteIndex = 0;
 		uint32 CLASReadbackBuffersNumPending = 0;
 
-		struct FReadyPagesReadbackData
+		struct FPageAllocationReadbackData
 		{
-			FRHIGPUBufferReadback* AllocatorReadbackBuffer = nullptr;
 			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
-			TArray<FUintVector2> DispatchedPages;	// (x = GPUPageIndex, y = install version) dispatched this readback slot
-			uint32 MaxReadyPages = 0;
+			uint32 NumDispatchedPages = 0;
 		};
 
-		TArray<FReadyPagesReadbackData> ReadyPagesReadbackDatas;
-		uint32 ReadyPagesReadbackBuffersWriteIndex = 0;
-		uint32 ReadyPagesReadbackBuffersNumPending = 0;
+		TArray<FPageAllocationReadbackData> PageAllocationReadbackDatas;
+		uint32 PageAllocationReadbackBuffersWriteIndex = 0;
+		uint32 PageAllocationReadbackBuffersNumPending = 0;
 
 		struct FReadbackData
 		{
