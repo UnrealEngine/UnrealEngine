@@ -15,12 +15,9 @@
 
 EXECUTION_API DECLARE_LOG_CATEGORY_EXTERN(LogExecutionManager, Log, All);
 
-#define UE_ENABLE_EXECUTIONMANAGER_CAPTURE 0
 #define UE_EXECUTION_NODES_NAMES	1
 
 class FExecutionManager;
-class FExecutionCaptureRecorder;
-class FExecutionCapturePlayer;
 struct FExecutionSubGraph;
 
 template <class T>
@@ -32,11 +29,6 @@ public:
 		RunBefore.Empty();
 		RunAfter.Empty();
 		Signalables.Empty();
-	}
-
-	bool IsEmpty() const
-	{
-		return RunBefore.IsEmpty() && RunAfter.IsEmpty() && Signalables.IsEmpty();
 	}
 
 	TSet<T> RunBefore;
@@ -65,13 +57,11 @@ struct FUpdateNodeBase
 	bool							bSignalable:1 = false;		// marked signalable by the system user
 	bool							bIsSignalable:1 = false;		// marked or became Signalable by virtue of being in a signalable chain
 	bool							bPendingFinishRegister:1 = false;
-	bool							bPendingRemove:1 = false;	// tagged for batch removal; actual graph compaction runs in FlushPendingRemovals
 	NodeType						Type = Invalid;
 
 	uint32							AllocIndex = INDEX_NONE;
 	uint32							Index = INDEX_NONE;
-	uint32							SubGraphIndex = 0;			// index into FExecutionSubGraph::Nodes (unordered)
-	int32							TopologicalIndex = INDEX_NONE;	// index into FExecutionSubGraph::UpdateNodeList (sorted)
+	uint32							SubGraphIndex = 0;
 	FExecutionSubGraph* SubGraph = nullptr;
 	FResolvedUpdateDependencies		Dependencies;
 	UE_API virtual ~FUpdateNodeBase();
@@ -79,7 +69,7 @@ struct FUpdateNodeBase
 	UE_API virtual void ModifiedDependencies(FExecutionManager* Owner);	
 	virtual void DisableUpdate(const FUpdateConnector& Connector) = 0;
 
-	bool IsValid() { return Type != Invalid && Index != INDEX_NONE && !bPendingRemove; }
+	bool IsValid() { return Type != Invalid && Index != INDEX_NONE; }
 
 #if UE_EXECUTION_NODES_NAMES
 	FString							NodeName;
@@ -387,7 +377,7 @@ public:
 	UE_API bool ContinuationIsEmpty(FUpdateConnectorRef FromConnector);
 
 	UE_API FExecutionManager();
-	UE_API ~FExecutionManager();
+	UE_API ~FExecutionManager(); // = default in the cpp - needed because FExecutionSubGraph is incomplete here.
 
 	static FExecutionManager& Get()
 	{
@@ -404,30 +394,18 @@ private:
 
 	UE_API void LogNode(FUpdateNodeBase* Node, bool bLogDependencies = false, const TCHAR* Desc = nullptr, ELogVerbosity::Type Verbosity = ELogVerbosity::Log);
 	UE_API void ConditionalValidate();
-	void MarkSubGraphDirty(FExecutionSubGraph& Graph);
 	UE_API void ValidateGraph();
 	
 	template<typename T>
 	void ForAllNodes(T&& Functor);
 	
 	friend struct FUObjectUpdateNode;
-	friend class FExecutionCaptureRecorder;
-	friend class FExecutionCapturePlayer;
 	UE_API void ObjectUpdateNodeModified(FUObjectUpdateNode& Node);
 	UE_API void ResolveDependencies(const FUpdateDependencies& Dependencies, FResolvedUpdateDependencies& Resolved, FUpdateNodeBase& ForNode, bool bAllowExternalChanges = true);
 	UE_API void ReOrderNodes();
 	UE_API void ReOrderNodesAndBreakCycles();
 	UE_API void AssignSubGraphs();
-	UE_API void AssignTopologicalIndices(FExecutionSubGraph& Graph);
-	UE_API void TryIncrementalInsert(FUpdateNodeBase& Node);
-	UE_API void FlushPendingRemovals();
-	UE_API void FlushPendingRemovalsIncremental();
-	UE_API void ReleaseNodeResources(FUpdateNodeBase* Node);
 	UE_API void DumpGraphs();
-	bool IsConnectedToDefaultRootNode(const FUpdateConnector& Connector) const;
-	void PropagateSignalability(FExecutionSubGraph& Graph, int32 StartIndex = 0, TBitArray<>* InitialChangedNodes = nullptr);
-	void UpdateGraphSignalability(FExecutionSubGraph& Graph, const TArray<FUpdateNodeBase*>* HeadNodes = nullptr);
-	void MaterializeStagingSubGraph(FExecutionSubGraph& Graph);
 	UE_API void ExecutePendingOperations();
 	UE_API bool RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT);
 	UE_API void Signal(TNotNull<FUpdateNodeBase*> UpdateNode);
@@ -445,18 +423,10 @@ private:
 
 	bool bIsExecuting;
 	TArray<TFunction<void()>> PendingOperations;
-	TArray<FUpdateNodeBase*> PendingRemovals;	// neighbour back-references stripped; own dependency sets retained until FlushPendingRemovals compaction
 
 	TMap<uint64, FUObjectUpdateNode*> ObjectUpdateNodes;
 	bool bNeedReorder;
 	bool bAllowContinuationReorders;
-	bool bIncrementalInsert = true;		// set false to force legacy full rebuild
-	bool bIncrementalRemove = true;		// set false to force full rebuild on every removal
-	bool bIsRebuildingGraph = false;	// true while ReOrderNodesAndBreakCycles is running; DumpGraphs uses this to skip subgraph info
-
-#if UE_ENABLE_EXECUTIONMANAGER_CAPTURE
-	FExecutionCaptureRecorder* CaptureRecorder = nullptr;
-#endif
 	
 	FIndexPool IndexPool;
 		
@@ -464,8 +434,6 @@ private:
 	TChunkedPool<FUpdateNode> UpdateNodes;	
 	TChunkedPool<FUpdateSyncNode> SyncNodes;	
 	TChunkedPool<FContinuationNode> ContinuationNodes;
-
-	FUpdateConnector	Root;
 
 };
 

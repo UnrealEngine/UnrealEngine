@@ -2775,34 +2775,6 @@ namespace FExecutionManagerTest
 			});
 		});
 
-		Describe("PendingRemoval", [this]()
-		{
-			// A node that has been Unregistered but not yet flushed (bPendingRemove=true) must
-			// appear invalid so registration and edge-creation paths cannot silently wire new
-			// edges against a slot that is about to be recycled.
-			//
-			// Failure mode without fix: IsValid() only checks Type/Index, both of which remain
-			// set until FlushPendingRemovals. A new edge wired against such a node is silently
-			// accepted by ResolveDependencies / RunAfter and becomes a dangling pointer once
-			// FlushPendingRemovals returns the slot to its pool.
-			It("PendingRemoveNodeAppearsInvalid", [this]()
-			{
-				EXECUTION_MANAGER_TEST_HARNESS
-
-				FUpdateConnector A = ExecutionManager->RegisterSyncNode(FName(TEXT("A")), false, FUpdateDependencies{});
-				FUpdateNodeBase* Node = FExecutionTestUtils::GetNodeFromConnector(A);
-				ENTITY_TEST_NOT_NULL(TEXT("Registered node must have a valid backing node"), Node);
-
-				ExecutionManager->Unregister(A);
-				// bPendingRemove=true; FlushPendingRemovals has not run yet so the pool slot
-				// (and its Type/Index) is still live -- only the logical-remove flag is set.
-
-				// A logically-removed node must appear invalid so ResolveDependencies and RunAfter
-				// cannot accept it. Without fix: true (Type/Index still set, bPendingRemove not checked).
-				ENTITY_TEST_EQUAL(TEXT("Pending-remove node should appear invalid via IsValid()"), Node->IsValid(), false);
-			});
-		});
-
 		//@todo-ec : Tests to write
 		// Multi object execution
 		// Multi object
