@@ -658,6 +658,8 @@ protected:
 
 	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
 
+	UE_API virtual void HandlePackageDone();
+
 	/** Our currently running rig vm instance */
 	virtual TObjectPtr<URigVMHost>& GetEditorHost() = 0;
 
@@ -748,11 +750,6 @@ protected:
 	bool bSuspendPythonMessagesForRigVMClient;
 	bool bMarkBlueprintAsStructurallyModifiedPending;
 
-	// Set the first time HandlePackageDone() runs for this asset. HandlePackageDone can be driven early/out-of-
-	// order by a dependent (a modular rig finalizing its modules before recompiling), so this guards against
-	// running the base load-time finalization twice for the same asset.
-	bool bHasHandledPackageDone = false;
-
 	UE_API void UpdateDebugMemoryOnHost(URigVMHost* InHost);
 	
 	TOptional<TArray<TWeakObjectPtr<URigVMPin>>> WeakWatchedPins;
@@ -765,14 +762,8 @@ protected:
 #endif
 public:
 
-	// Run this asset's load-time finalization (build data update + RecompileVM). Normally invoked by the
-	// engine's OnEndLoadPackage dispatch, but a dependent may call it directly to finalize a dependency
-	// out-of-order (see IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst). Idempotent: the
-	// bHasHandledPackageDone guard makes repeat calls (including the engine's later dispatch) a no-op.
-	UE_API virtual void HandlePackageDone();
-
 protected:
-
+	
 
 	friend class IControlRigEditorAssetInterface;
 	friend class FRigVMBlueprintCompilerContext;

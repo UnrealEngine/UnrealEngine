@@ -1666,17 +1666,6 @@ void IRigVMEditorAssetInterface::HandlePackageDone()
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
-	// Guard against running twice. A dependent (e.g. a modular rig finalizing its modules before recompiling -
-	// see IControlRigEditorAssetInterface::FinalizeModuleDependenciesFirst) can drive this early/out-of-order,
-	// after which the engine's own OnEndLoadPackage dispatch must not re-run it. The RemoveAll above already
-	// deregisters this from the natural dispatch, but a dependent calls HandlePackageDone() directly, so this
-	// explicit guard is what makes those direct calls idempotent.
-	if (bHasHandledPackageDone)
-	{
-		return;
-	}
-	bHasHandledPackageDone = true;
-
 	if(URigVMBuildData* BuildData = URigVMBuildData::Get())
 	{
 		if(URigVMFunctionLibrary* FunctionLibrary = GetRigVMClient()->GetFunctionLibrary())

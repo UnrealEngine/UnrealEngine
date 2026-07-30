@@ -6,10 +6,6 @@
 #include "ControlRig.h"
 #include "ModularRig.h"
 #include "UObject/Package.h"
-#if WITH_EDITORONLY_DATA
-#include "UObject/LinkerLoad.h"
-#include "UObject/ObjectResource.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigBlueprintGeneratedClass)
 
@@ -17,13 +13,6 @@ UControlRigBlueprintGeneratedClass::UControlRigBlueprintGeneratedClass(const FOb
 	: Super(ObjectInitializer)
 {
 }
-
-#if WITH_EDITORONLY_DATA
-void UControlRigBlueprintGeneratedClass::InjectDynamicImportsFor(const FLinkerLoad& Linker, const FObjectExport& Export, TArray<FDynamicImport>& OutDynamicImports)
-{
-	UControlRigRuntimeAsset::InjectDynamicImportsFor(Linker, Export, OutDynamicImports);
-}
-#endif
 
 void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 {
