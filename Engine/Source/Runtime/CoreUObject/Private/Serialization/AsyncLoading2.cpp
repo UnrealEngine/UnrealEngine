@@ -13048,7 +13048,8 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 
 		// if the sync count is 0, then this flush is not triggered from a sync load, broadcast the delegate in that case
 		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-		if (ThreadContext.SyncLoadUsingAsyncLoaderCount == 0)
+		const bool bIsFlushFromSyncLoad = ThreadContext.SyncLoadUsingAsyncLoaderCount != 0;
+		if (!bIsFlushFromSyncLoad)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FCoreDelegates::OnAsyncLoadingFlush);
 			FCoreDelegates::OnAsyncLoadingFlush.Broadcast();
@@ -13239,6 +13240,15 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		{
 			check(GameThreadState->PackagesOnStack.Top() == CurrentlyExecutingPackage);
 			GameThreadState->PackagesOnStack.Pop();
+		}
+
+		if (!bIsFlushFromSyncLoad)
+		{
+			const double EndTime = FPlatformTime::Seconds();
+			const double ElapsedTime = EndTime - StartTime;
+
+			GFlushAsyncLoadingTime += ElapsedTime;
+			GFlushAsyncLoadingCount++;
 		}
 
 		ConditionalProcessCallbacks();
