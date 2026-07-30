@@ -119,11 +119,12 @@ public:
 	// Returns true if any were added.
 	UE_API bool AppendActiveNotifiesForSlot(FName SlotName, TAdderReserverRef<FAnimNotifyEventReference> OutNotifies) const;
 
+	// Returns the montage inertialization request captured for the given slot group this update, or nullptr if none.
+	UE_API const FInertializationRequest* FindInertializationRequestForGroup(FName SlotGroupName) const;
+	UE_API bool HasActiveInertializationRequests() const;
+	
 private:
 	virtual void OnBindToInstance() override;
-	
-	bool HasActiveInertializationRequests() const;
-	const FInertializationRequest* GetInertializationRequestForGroupName(FName SlotGroupName) const;
 
 private:
 	// All active and weighted montages, copied from the Anim Instance
@@ -158,8 +159,7 @@ private:
 	
 	// The event name to fall back to for the module event tick function that the montage tick function will be enqueued as prerequisite for
 	static inline const FLazyName DefaultTickDependencyEventName = FLazyName("PrePhysics");
-
-	friend struct UE::UAF::FMontageTrait;
+	
 	friend struct FUAFUpdateMontageTickFunction;
 };
 

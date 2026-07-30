@@ -113,7 +113,7 @@ namespace UE::UAF
 			if (Skeleton)
 			{
 				const FName SlotGroupName = Skeleton->GetSlotGroupName(CurrentSlotName);
-				if (const ::FInertializationRequest* ActiveRequest = MontageComponent->GetInertializationRequestForGroupName(SlotGroupName))
+				if (const ::FInertializationRequest* ActiveRequest = MontageComponent->FindInertializationRequestForGroup(SlotGroupName))
 				{
 					TSharedPtr<FAnimNextInertializationRequestEvent> InertializationRequestEvent = MakeTraitEvent<FAnimNextInertializationRequestEvent>();
 					InertializationRequestEvent->Request.BlendTime = ActiveRequest->Duration;
@@ -122,13 +122,14 @@ namespace UE::UAF
 			}
 		}
 
-		if (MontageComponent->MontageEvalData.IsEmpty())
+		if (MontageComponent->GetMontageEvalData().IsEmpty())
 		{
 			return;
 		}
 		
 		InstanceData->bUsesBlendProfiles = false;
-		for (const FUAFMontageEvalData& EvalData : MontageComponent->MontageEvalData)
+		const TArray<FUAFMontageEvalData>& ComponentEvalData = MontageComponent->GetMontageEvalData();
+		for (const FUAFMontageEvalData& EvalData : ComponentEvalData)
 		{
 			if (EvalData.GetActiveBlendProfile() != nullptr)
 			{
@@ -152,9 +153,9 @@ namespace UE::UAF
 		float TotalNonAdditiveMontageWeight = 0.0f;
 		float SyncCandidate_HeighestWeight = -1.0f;
 		int32 SyncCandidate_HeighestWeightIndex = INDEX_NONE;
-		for (int32 EvalDataIndex = 0; EvalDataIndex < MontageComponent->MontageEvalData.Num(); ++EvalDataIndex)
+		for (int32 EvalDataIndex = 0; EvalDataIndex < ComponentEvalData.Num(); ++EvalDataIndex)
 		{
-			const FUAFMontageEvalData& EvalData = MontageComponent->MontageEvalData[EvalDataIndex];
+			const FUAFMontageEvalData& EvalData = ComponentEvalData[EvalDataIndex];
 			if (const UAnimMontage* const Montage = EvalData.GetMontage())
 			{
 				if (Montage->IsValidSlot(CurrentSlotName))
@@ -359,9 +360,9 @@ namespace UE::UAF
 		}
 
 		// Handle Group Synchronization data and registering
-		if (MontageComponent->MontageEvalData.IsValidIndex(SyncCandidate_HeighestWeightIndex))
+		if (ComponentEvalData.IsValidIndex(SyncCandidate_HeighestWeightIndex))
 		{
-			const FUAFMontageEvalData& SyncCandidateEvalData = MontageComponent->MontageEvalData[SyncCandidate_HeighestWeightIndex];
+			const FUAFMontageEvalData& SyncCandidateEvalData = ComponentEvalData[SyncCandidate_HeighestWeightIndex];
 			if (UAnimMontage* Montage = SyncCandidateEvalData.GetMontage())
 			{
 				const float MontageLength = Montage->CalculateSequenceLength();
@@ -545,10 +546,11 @@ namespace UE::UAF
 		{
 			return;
 		}
-
-		if (InstanceData->MontageComponent->MontageEvalData.IsValidIndex(InstanceData->SyncCandidateIndex))
+		
+		const TArray<FUAFMontageEvalData>& ComponentEvalData = InstanceData->MontageComponent->GetMontageEvalData();
+		if (ComponentEvalData.IsValidIndex(InstanceData->SyncCandidateIndex))
 		{
-			const FUAFMontageEvalData& SyncCandidateEvalData = InstanceData->MontageComponent->MontageEvalData[InstanceData->SyncCandidateIndex];
+			const FUAFMontageEvalData& SyncCandidateEvalData = ComponentEvalData[InstanceData->SyncCandidateIndex];
 			if (ensureMsgf(SyncCandidateEvalData.GetMontage(), TEXT("Get Montage SyncMarkers: SyncCandidateIndex referred to eval data with an invalid montage!")))
 			{
 				const int32 NumSyncMarkers = SyncCandidateEvalData.GetMontage()->MarkerData.AuthoredSyncMarkers.Num();
