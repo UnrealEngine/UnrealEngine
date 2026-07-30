@@ -169,11 +169,12 @@ struct FGeometrySelection
 	}
 
 	/**
-	 * Clear the Selection (may not release memory)
+	 * Clear the Selection and its soft selection weights (may not release memory)
 	 */
 	void Reset()
 	{
 		Selection.Reset();
+		SoftSelectedVertices.Reset();
 	}
 
 	/**
