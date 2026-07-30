@@ -90,6 +90,9 @@ namespace UE::UAF
 		// Returns an invalid set key if the attribute set index is invalid
 		[[nodiscard]] UE_API FAttributeSetKey GetKey(FAttributeSetIndex AttributeIndex) const;
 
+		// Returns whether or not the attribute set index is valid, O(1)
+		[[nodiscard]] bool IsValidIndex(FAttributeSetIndex AttributeIndex) const;
+
 		// Reference counting API
 		UE_API void AddRef() const;
 		UE_API uint32 Release() const;
@@ -129,6 +132,14 @@ namespace UE::UAF
 
 		friend FAttributeBindingData;
 	};
+
+	//////////////////////////////////////////////////////////////////////////
+	// Inline Implementation
+
+	inline bool FAttributeTypedSet::IsValidIndex(FAttributeSetIndex AttributeIndex) const
+	{
+		return AttributeIndex.GetInt() >= 0 && AttributeIndex.GetInt() < AttributeKeys.Num();
+	}
 }
 
 #undef UE_API

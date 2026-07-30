@@ -354,30 +354,29 @@ namespace UE::UAF::Transformers
 
 	namespace Private
 	{
-		void FLayer_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		using FLayerTransformsFun = void(*)(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& BaseInput,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& LayerInput,
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights, float DefaultLayerWeight,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output);
+
+		template<class TransformType>
+		static void LayerTransforms(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& BaseInput,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& LayerInput,
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights, float DefaultLayerWeight,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output)
 		{
-			if (OutputMap == nullptr)
-			{
-				const FBoundValueMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
-				OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
-			}
-
-			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
-			check(Base->Num() == OutputMap->Num());
-
-			// Our per-value weights should have the same shape as our base
-			check(PerValueWeights == nullptr || Base->GetTypedSet() == PerValueWeights->GetTypedSet());
-			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
-
-			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
-			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
+			const FAttributeTypedSetPtr& BaseTypedSet = BaseInput.GetTypedSet();
+			const FAttributeTypedSetPtr& LayerTypedSet = LayerInput.GetTypedSet();
 			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
 
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* LayerBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Layer);
-			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
-			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
+			const TransformType* BaseInputTransforms = BaseInput.GetData<TransformType>();
+			const TransformType* LayerInputTransforms = LayerInput.GetData<TransformType>();
+			const int32 NumBaseTransforms = BaseInput.Num();
+
+			TransformType* OutputTransforms = Output.GetData<TransformType>();
+			const TransformType* OutputTransformsEnd = OutputTransforms + NumBaseTransforms;
 
 			// Use an outer join over our base, layer, and weights
 			// If a value is in the base but not the layer, use the base value
@@ -386,34 +385,73 @@ namespace UE::UAF::Transformers
 			//
 			// Efficiency of an outer join wouldn't be great and would be difficult to port so ISPC
 			// Instead we iterate over the base set and use the binding index to get layer values and weights
-
-			const int32 NumBaseBones = BaseTypedSet->Num();
-			for (FAttributeSetIndex BaseSetIndex(0); BaseSetIndex < NumBaseBones; ++BaseSetIndex)
+			for (FAttributeSetIndex BaseSetIndex(0); BaseSetIndex < NumBaseTransforms; ++BaseSetIndex)
 			{
 				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
 				check(BaseBindingIndex.IsValid());
 
-				FTransform Result = BaseBoneTransforms->GetValue(BaseSetIndex).Value;
+				TransformType OutputTransform = BaseInputTransforms[BaseSetIndex.GetInt()];
 
 				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
 				if (LayerSetIndex.IsValid())
 				{
-					float ValueWeight = DefaultLayerWeight;
+					float LayerValueWeight = DefaultLayerWeight;
 					if (PerValueWeightTypedSet != nullptr)
 					{
 						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
 						if (PerWeightSetIndex.IsValid())
 						{
-							ValueWeight = PerValueWeightFloats->GetValue(PerWeightSetIndex).Value;
-							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
+							LayerValueWeight = PerValueWeights->GetValue(PerWeightSetIndex).Value;
+							LayerValueWeight = FMath::Clamp(LayerValueWeight, 0.0f, 1.0f);
 						}
 					}
 
-					Result.BlendWith(LayerBoneTransforms->GetValue(LayerSetIndex).Value, ValueWeight);
+					const TransformType& LayerInputTransform = LayerInputTransforms[LayerSetIndex.GetInt()];
+
+					OutputTransform.InterpolateFast(OutputTransform, LayerInputTransform, LayerValueWeight);
 				}
 
-				OutputBoneTransforms->SetValue(BaseSetIndex, FBoneTransformAnimationAttribute{ Result });
+				OutputTransforms[BaseSetIndex.GetInt()] = OutputTransform;
 			}
+		}
+
+		// Indexed by EBoneTransformType
+		static const FLayerTransformsFun LayerTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+		{
+			&LayerTransforms<FVQSTransformf>,
+			&LayerTransforms<FVQSTransformd>,
+			&LayerTransforms<FVQVTransformf>,
+			&LayerTransforms<FVQVTransformd>,
+		};
+
+		void FLayer_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* LayerBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Layer);
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = Cast<FFloatAnimationAttribute>(PerValueWeights);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = Cast<FBoneTransformAnimationAttribute>(OutputMap);
+
+			if (OutputBoneTransforms == nullptr)
+			{
+				const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(BaseBoneTransforms->GetTypedSet(), BaseBoneTransforms->GetValueType(), OutputAllocator, BaseBoneTransforms->GetTransformType());
+				OutputBoneTransforms = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+				OutputMap = OutputBoneTransforms;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
+			check(Base->Num() == OutputMap->Num());
+			check(BaseBoneTransforms->GetTransformType() == LayerBoneTransforms->GetTransformType());
+			check(BaseBoneTransforms->GetTransformType() == OutputBoneTransforms->GetTransformType());
+
+			// Our per-value weights should have the same shape as our base
+			check(PerValueWeightFloats == nullptr || Base->GetTypedSet() == PerValueWeightFloats->GetTypedSet());
+			check(PerValueWeightFloats == nullptr || Base->Num() == PerValueWeightFloats->Num());
+
+			checkf((uint32)BaseBoneTransforms->GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+			const FLayerTransformsFun ImplFun = LayerTransformsFunMap[(uint8)BaseBoneTransforms->GetTransformType()];
+			(*ImplFun)(*BaseBoneTransforms, *LayerBoneTransforms, PerValueWeightFloats, DefaultLayerWeight, *OutputBoneTransforms);
 		}
 
 		void FLayer_BoneTransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)

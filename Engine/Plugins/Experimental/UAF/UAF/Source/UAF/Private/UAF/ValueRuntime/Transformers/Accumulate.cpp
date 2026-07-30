@@ -407,65 +407,88 @@ namespace UE::UAF::Transformers
 
 	namespace Private
 	{
-		void FAccumulate_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		using FAccumulateTransformsFun = void(*)(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& InputA,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& InputB,
+			const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output);
+
+		template<class TransformType>
+		static void AccumulateTransforms(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& InputA,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& InputB,
+			const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output)
 		{
-			check(MapA->GetTypedSet() == MapB->GetTypedSet());
-			check(MapA->Num() == MapB->Num());
+			const TransformType* InputTransformsA = InputA.GetData<TransformType>();
+			const TransformType* InputTransformsB = InputB.GetData<TransformType>();
+			const int32 NumTransforms = InputA.Num();
 
-			if (OutputMap == nullptr)
-			{
-				const FBoundValueMap::FConstructArgs Args(MapA->GetTypedSet(), MapA->GetValueType(), OutputAllocator);
-				OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
-			}
-
-			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
-			check(MapA->Num() == OutputMap->Num());
-
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsA = CastChecked<FBoneTransformAnimationAttribute>(MapA);
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsB = CastChecked<FBoneTransformAnimationAttribute>(MapB);
-			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
-
-			const FBoneTransformAnimationAttribute* TransformPtrA = BoneTransformsA->GetData();
-			const FBoneTransformAnimationAttribute* TransformPtrB = BoneTransformsB->GetData();
-			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* TransformPtrAEnd = TransformPtrA + BoneTransformsA->Num();
+			TransformType* OutputTransforms = Output.GetData<TransformType>();
+			const TransformType* OutputTransformsEnd = OutputTransforms + NumTransforms;
 
 			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
 			{
-				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
-				check(MapA->Num() == PerValueWeightsB->Num());
+				check(InputA.GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(InputA.Num() == PerValueWeightsB->Num());
 
 				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
 
-				while (TransformPtrA < TransformPtrAEnd)
+				while (OutputTransforms < OutputTransformsEnd)
 				{
-					FTransform Result = TransformPtrA->Value;
-					Result.AccumulateWithShortestRotation(TransformPtrB->Value, ScalarRegister(PerValueWeightsBPtr->Value));
+					OutputTransforms->BlendAccumulate(*InputTransformsA, *InputTransformsB, PerValueWeightsBPtr->Value);
 
-					OutputTransformPtr->Value = Result;
-
-					TransformPtrA++;
-					TransformPtrB++;
+					InputTransformsA++;
+					InputTransformsB++;
 					PerValueWeightsBPtr++;
-					OutputTransformPtr++;
+					OutputTransforms++;
 				}
 			}
 			else
 			{
-				const ScalarRegister VDefaultWeightB(DefaultWeightB);
-
-				while (TransformPtrA < TransformPtrAEnd)
+				while (OutputTransforms < OutputTransformsEnd)
 				{
-					FTransform Result = TransformPtrA->Value;
-					Result.AccumulateWithShortestRotation(TransformPtrB->Value, VDefaultWeightB);
+					OutputTransforms->BlendAccumulate(*InputTransformsA, *InputTransformsB, DefaultWeightB);
 
-					OutputTransformPtr->Value = Result;
-
-					TransformPtrA++;
-					TransformPtrB++;
-					OutputTransformPtr++;
+					InputTransformsA++;
+					InputTransformsB++;
+					OutputTransforms++;
 				}
 			}
+		}
+
+		// Indexed by EBoneTransformType
+		static const FAccumulateTransformsFun AccumulateTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+		{
+			&AccumulateTransforms<FVQSTransformf>,
+			&AccumulateTransforms<FVQSTransformd>,
+			&AccumulateTransforms<FVQVTransformf>,
+			&AccumulateTransforms<FVQVTransformd>,
+		};
+
+		void FAccumulate_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsA = CastChecked<FBoneTransformAnimationAttribute>(MapA);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsB = CastChecked<FBoneTransformAnimationAttribute>(MapB);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = Cast<FBoneTransformAnimationAttribute>(OutputMap);
+
+			if (OutputBoneTransforms == nullptr)
+			{
+				const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(BoneTransformsA->GetTypedSet(), BoneTransformsA->GetValueType(), OutputAllocator, BoneTransformsA->GetTransformType());
+				OutputBoneTransforms = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+				OutputMap = OutputBoneTransforms;
+			}
+
+			check(BoneTransformsA->GetTypedSet() == BoneTransformsB->GetTypedSet());
+			check(BoneTransformsA->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(BoneTransformsA->Num() == BoneTransformsB->Num());
+			check(BoneTransformsA->Num() == OutputBoneTransforms->Num());
+			check(BoneTransformsA->GetTransformType() == BoneTransformsB->GetTransformType());
+			check(BoneTransformsA->GetTransformType() == OutputBoneTransforms->GetTransformType());
+			checkf((uint32)BoneTransformsA->GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+			const FAccumulateTransformsFun ImplFun = AccumulateTransformsFunMap[(uint8)BoneTransformsA->GetTransformType()];
+			(*ImplFun)(*BoneTransformsA, *BoneTransformsB, PerValueWeightMapB, DefaultWeightB, *OutputBoneTransforms);
 		}
 
 		void FAccumulate_BoneTransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* MapA, const FUnboundValueMap* MapB, float WeightB, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)

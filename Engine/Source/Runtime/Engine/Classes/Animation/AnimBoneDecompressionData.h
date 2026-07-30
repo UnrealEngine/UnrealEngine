@@ -31,6 +31,24 @@ struct FAnimPoseDecompressionData
 		, PoseFormat(EAnimationPoseFormatType::UAF)
 	{}
 
+	FAnimPoseDecompressionData(
+			const BoneTrackArray& InRotationPairs,
+			const BoneTrackArray& InTranslationPairs,
+			const BoneTrackArray& InScalePairs,
+			uint8* InPoseBufferData,
+			uint32 InNumBones,
+			EAnimationPoseFormatType InPoseFormat)
+		: RotationPairs(InRotationPairs)
+		, TranslationPairs(InTranslationPairs)
+		, ScalePairs(InScalePairs)
+		, OutAtomRotations(FAnimPoseDecompressionData::GetDummyQuatView())
+		, OutAtomTranslations(FAnimPoseDecompressionData::GetDummyVectorView())
+		, OutAtomScales3D(FAnimPoseDecompressionData::GetDummyVectorView())
+		, PoseBufferData(InPoseBufferData)
+		, NumBones(InNumBones)
+		, PoseFormat(InPoseFormat)
+	{}
+
 	const BoneTrackArray& GetRotationPairs() const
 	{
 		return RotationPairs;
@@ -60,6 +78,7 @@ struct FAnimPoseDecompressionData
 
 	// Returns a raw pointer to the pose buffer data
 	// For the AnimBP pose format, this is: FTransform*
+	// For the UAF pose format (FPoseValueBundle), this is: TBoundValueMap<FBoneTransformAnimationAttribute>*
 	// For the UAF pose format (FLODPose), this is: nullptr (@see GetOutAtomRotations)
 	uint8* GetPoseBufferData() const
 	{

@@ -105,39 +105,228 @@ namespace UE::UAF
 		const FSkeletonRemapping& SkeletonRemapping,
 		bool bUseSourceRetargetModes,
 		bool bDisableRetargeting,
+		EAdditiveAnimationType AdditiveType,
 		UE::UAF::FLODPose& OutPose)
 	{
 		if (!SkeletonRemapping.RequiresReferencePoseRetarget())
 		{
 			return;
 		}
-	    
+
 		const TArrayView<const FBoneIndexType> PoseToSkeletonBoneIndexMap = OutPose.GetLODBoneIndexToSkeletonBoneIndexMap();
 		const int32 NumLODBones = PoseToSkeletonBoneIndexMap.Num();
-	    
-		for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+
+		if (NumLODBones == 0)
 		{
-			const int32 TargetSkeletonBoneIndex = PoseToSkeletonBoneIndexMap[LODBoneIndex];
-			if (TargetSkeletonBoneIndex == INDEX_NONE)
-			{
-				continue;
-			}
-    
-			OutPose.LocalTransformsView[LODBoneIndex].SetRotation(
-				SkeletonRemapping.RetargetBoneRotationToTargetSkeleton(
-					TargetSkeletonBoneIndex,
-					OutPose.LocalTransformsView[LODBoneIndex].GetRotation()));
-    
-			TranslationRetargetReferencePoseBone<false>(
-				SourceSkeleton,
-				TargetSkeleton,
-				SkeletonRemapping,
-				bUseSourceRetargetModes,
-				bDisableRetargeting,
-				LODBoneIndex,
-				TargetSkeletonBoneIndex,
-				OutPose);
+			return;
 		}
+
+		// Note that the root bone does not require fix-up because it has no parent bone
+		const bool bIsFirstRootTransform = PoseToSkeletonBoneIndexMap[0] == 0;
+
+		if (AdditiveType != AAT_None)
+		{
+			// Additive
+			for (int32 LODBoneIndex = bIsFirstRootTransform ? 1 : 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+			{
+				const int32 TargetSkeletonBoneIndex = PoseToSkeletonBoneIndexMap[LODBoneIndex];
+				if (TargetSkeletonBoneIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				// Mesh space additives do not require a rotation fix-up
+				if (AdditiveType == AAT_LocalSpaceBase)
+				{
+					OutPose.LocalTransformsView[LODBoneIndex].SetRotation(
+						SkeletonRemapping.RetargetAdditiveRotationToTargetSkeleton(
+							TargetSkeletonBoneIndex,
+							OutPose.LocalTransformsView[LODBoneIndex].GetRotation()));
+				}
+
+				constexpr bool bIsAdditive = true;
+				TranslationRetargetReferencePoseBone<bIsAdditive>(
+					SourceSkeleton,
+					TargetSkeleton,
+					SkeletonRemapping,
+					bUseSourceRetargetModes,
+					bDisableRetargeting,
+					LODBoneIndex,
+					TargetSkeletonBoneIndex,
+					OutPose);
+			}
+		}
+		else
+		{
+			// Non-additive
+			for (int32 LODBoneIndex = bIsFirstRootTransform ? 1 : 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+			{
+				const int32 TargetSkeletonBoneIndex = PoseToSkeletonBoneIndexMap[LODBoneIndex];
+				if (TargetSkeletonBoneIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				OutPose.LocalTransformsView[LODBoneIndex].SetRotation(
+					SkeletonRemapping.RetargetBoneRotationToTargetSkeleton(
+						TargetSkeletonBoneIndex,
+						OutPose.LocalTransformsView[LODBoneIndex].GetRotation()));
+
+				constexpr bool bIsAdditive = false;
+				TranslationRetargetReferencePoseBone<bIsAdditive>(
+					SourceSkeleton,
+					TargetSkeleton,
+					SkeletonRemapping,
+					bUseSourceRetargetModes,
+					bDisableRetargeting,
+					LODBoneIndex,
+					TargetSkeletonBoneIndex,
+					OutPose);
+			}
+		}
+	}
+
+	using FReferencePoseRetargetTransformsFun = void(*)(
+		const USkeleton* SourceSkeleton,
+		const USkeleton* TargetSkeleton,
+		const FSkeletonRemapping& SkeletonRemapping,
+		bool bUseSourceRetargetModes,
+		bool bDisableRetargeting,
+		EAdditiveAnimationType AdditiveType,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms);
+
+	template<class TransformType>
+	static void ReferencePoseRetargetTransforms(
+		const USkeleton* SourceSkeleton,
+		const USkeleton* TargetSkeleton,
+		const FSkeletonRemapping& SkeletonRemapping,
+		bool bUseSourceRetargetModes,
+		bool bDisableRetargeting,
+		EAdditiveAnimationType AdditiveType,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms)
+	{
+		TransformType* BoneTransforms = OutBoneTransforms.GetData<TransformType>();
+
+		const FAttributeTypedSetPtr& BoneSet = OutBoneTransforms.GetTypedSet();
+		const int32 NumBoneTransforms = OutBoneTransforms.Num();
+
+		// Note that the root bone does not require fix-up because it has no parent bone
+		const bool bIsFirstRootTransform = BoneSet->GetBindingIndex(FAttributeSetIndex(0)).IsRootBone();
+
+		if (AdditiveType != AAT_None)
+		{
+			// Additive
+			for (FAttributeSetIndex BoneSetIndex(bIsFirstRootTransform ? 1 : 0); BoneSetIndex < NumBoneTransforms; ++BoneSetIndex)
+			{
+				const int32 TargetSkeletonBoneIndex = BoneSet->GetBindingIndex(BoneSetIndex).GetInt();
+				if (TargetSkeletonBoneIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				TransformType& BoneTransform = BoneTransforms[BoneSetIndex.GetInt()];
+
+				// Mesh space additives do not require fix-up
+				if (AdditiveType == AAT_LocalSpaceBase)
+				{
+					const FQuat OldRotation(BoneTransform.GetRotation());
+					const FQuat NewRotation = SkeletonRemapping.RetargetAdditiveRotationToTargetSkeleton(TargetSkeletonBoneIndex, OldRotation);
+
+					BoneTransform.SetRotation(typename TransformType::QuatType(NewRotation));
+				}
+
+				// Check what retarget mode to use for the translational retargeting for this specific bone.
+				const int32 SourceSkeletonBoneIndex = SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex);
+				const EBoneTranslationRetargetingMode::Type RetargetMode = FAnimationRuntime::GetBoneTranslationRetargetingMode(
+					bUseSourceRetargetModes,
+					SourceSkeletonBoneIndex,
+					TargetSkeletonBoneIndex,
+					SourceSkeleton,
+					TargetSkeleton,
+					bDisableRetargeting);
+
+				if (RetargetMode != EBoneTranslationRetargetingMode::Skeleton)
+				{
+					const FVector OldTranslation(BoneTransform.GetTranslation());
+					const FVector NewTranslation = SkeletonRemapping.RetargetAdditiveTranslationToTargetSkeleton(TargetSkeletonBoneIndex, OldTranslation);
+
+					BoneTransform.SetTranslation(typename TransformType::Vector3Type(NewTranslation));
+				}
+			}
+		}
+		else
+		{
+			// Non-additive
+			for (FAttributeSetIndex BoneSetIndex(bIsFirstRootTransform ? 1 : 0); BoneSetIndex < NumBoneTransforms; ++BoneSetIndex)
+			{
+				const int32 TargetSkeletonBoneIndex = BoneSet->GetBindingIndex(BoneSetIndex).GetInt();
+				if (TargetSkeletonBoneIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				TransformType& BoneTransform = BoneTransforms[BoneSetIndex.GetInt()];
+
+				{
+					const FQuat OldRotation(BoneTransform.GetRotation());
+					const FQuat NewRotation = SkeletonRemapping.RetargetBoneRotationToTargetSkeleton(TargetSkeletonBoneIndex, OldRotation);
+
+					BoneTransform.SetRotation(typename TransformType::QuatType(NewRotation));
+				}
+
+				// Check what retarget mode to use for the translational retargeting for this specific bone.
+				const int32 SourceSkeletonBoneIndex = SkeletonRemapping.GetSourceSkeletonBoneIndex(TargetSkeletonBoneIndex);
+				const EBoneTranslationRetargetingMode::Type RetargetMode = FAnimationRuntime::GetBoneTranslationRetargetingMode(
+					bUseSourceRetargetModes,
+					SourceSkeletonBoneIndex,
+					TargetSkeletonBoneIndex,
+					SourceSkeleton,
+					TargetSkeleton,
+					bDisableRetargeting);
+
+				if (RetargetMode != EBoneTranslationRetargetingMode::Skeleton)
+				{
+					const FVector OldTranslation(BoneTransform.GetTranslation());
+					const FVector NewTranslation = SkeletonRemapping.RetargetBoneTranslationToTargetSkeleton(TargetSkeletonBoneIndex, OldTranslation);
+
+					BoneTransform.SetTranslation(typename TransformType::Vector3Type(NewTranslation));
+				}
+			}
+		}
+	}
+
+	// Indexed by EBoneTransformType
+	static const FReferencePoseRetargetTransformsFun ReferencePoseRetargetTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+	{
+		&ReferencePoseRetargetTransforms<FVQSTransformf>,
+		&ReferencePoseRetargetTransforms<FVQSTransformd>,
+		&ReferencePoseRetargetTransforms<FVQVTransformf>,
+		&ReferencePoseRetargetTransforms<FVQVTransformd>,
+	};
+
+	void FRetargetingTools::ReferencePoseRetarget(
+		const USkeleton* SourceSkeleton,
+		const USkeleton* TargetSkeleton,
+		const FSkeletonRemapping& SkeletonRemapping,
+		bool bUseSourceRetargetModes,
+		bool bDisableRetargeting,
+		EAdditiveAnimationType AdditiveType,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms)
+	{
+		if (!SkeletonRemapping.RequiresReferencePoseRetarget())
+		{
+			return;
+		}
+
+		if (OutBoneTransforms.IsEmpty())
+		{
+			return;
+		}
+
+		checkf((uint32)OutBoneTransforms.GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+		const FReferencePoseRetargetTransformsFun ImplFun = ReferencePoseRetargetTransformsFunMap[(uint8)OutBoneTransforms.GetTransformType()];
+		(*ImplFun)(SourceSkeleton, TargetSkeleton, SkeletonRemapping, bUseSourceRetargetModes, bDisableRetargeting, AdditiveType, OutBoneTransforms);
 	}
 	
 	void FRetargetingTools::RetargetBoneTransform(
@@ -408,5 +597,219 @@ namespace UE::UAF
 				}
 			}
 		}
+	}
+
+	using FRetargetPoseTransformsFun = void(*)(
+		const TBoundValueMap<FBoneTransformAnimationAttribute>& TargetReferenceBoneTransforms,
+		const FSkeletonRemapping& SourceToTargetRemapping,
+		const BoneTrackArray& SkeletonRetargetingPairs,
+		const BoneTrackArray& AnimScaleRetargetingPairs,
+		const BoneTrackArray& AnimRelativeRetargetingPairs,
+		const BoneTrackArray& OrientAndScaleRetargetingPairs,
+		const TArray<FTransform>& SourceReferencePoseTransforms,
+		const bool bIsBakedAdditive,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms);
+
+	template<class TransformType>
+	static void RetargetPoseTransforms(
+		const TBoundValueMap<FBoneTransformAnimationAttribute>& TargetReferenceBoneTransforms,
+		const FSkeletonRemapping& SourceToTargetRemapping,
+		const BoneTrackArray& SkeletonRetargetingPairs,
+		const BoneTrackArray& AnimScaleRetargetingPairs,
+		const BoneTrackArray& AnimRelativeRetargetingPairs,
+		const BoneTrackArray& OrientAndScaleRetargetingPairs,
+		const TArray<FTransform>& SourceReferencePoseTransforms,
+		const bool bIsBakedAdditive,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms)
+	{
+		// Reference transforms should have the most degrees of freedom and the highest precision.
+		const FVQVTransformd* TargetReferenceBoneTransformsRaw = TargetReferenceBoneTransforms.GetData<FVQVTransformd>();
+		TransformType* BoneTransformsRaw = OutBoneTransforms.GetData<TransformType>();
+
+		const FAttributeTypedSetPtr& TargetReferenceBoneSet = TargetReferenceBoneTransforms.GetTypedSet();
+		const FAttributeTypedSetPtr& BoneSet = OutBoneTransforms.GetTypedSet();
+
+		// Anim Scale Retargeting
+		int32 const NumBonesToScaleRetarget = AnimScaleRetargetingPairs.Num();
+		if (NumBonesToScaleRetarget > 0)
+		{
+			const TArray<FTransform>& AuthoredOnRefSkeleton = SourceReferencePoseTransforms;
+
+			for (const BoneTrackPair& BonePair : AnimScaleRetargetingPairs)
+			{
+				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+				if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+				{
+					continue;
+				}
+
+				// @todo - precache that in FBoneContainer when we have SkeletonIndex->TrackIndex mapping. So we can just apply scale right away.
+				const double SourceTranslationLengthSq = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation().SizeSquared();
+				if (SourceTranslationLengthSq > (UE_KINDA_SMALL_NUMBER * UE_KINDA_SMALL_NUMBER))
+				{
+					const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
+					const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
+					const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
+					checkf(TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
+
+					const double TargetTranslationLength = TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()].GetTranslation().Size();
+
+					BoneTransformsRaw[BoneSetIndex.GetInt()].ScaleTranslation(TargetTranslationLength / FMath::Sqrt(SourceTranslationLengthSq));
+				}
+			}
+		}
+
+		// Anim Relative Retargeting
+		int32 const NumBonesToRelativeRetarget = AnimRelativeRetargetingPairs.Num();
+		if (NumBonesToRelativeRetarget > 0)
+		{
+			const TArray<FTransform>& AuthoredOnRefSkeleton = SourceReferencePoseTransforms;
+
+			for (const BoneTrackPair& BonePair : AnimRelativeRetargetingPairs)
+			{
+				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+				if (!AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
+				{
+					continue;
+				}
+
+				// Remap the base pose onto the target skeleton so that we are working entirely in target space
+				FTransform BaseTransform = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex];
+				if (SourceToTargetRemapping.RequiresReferencePoseRetarget())
+				{
+					const int32 TargetSkeletonBoneIndex = SourceToTargetRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex);
+					BaseTransform = SourceToTargetRemapping.RetargetBoneTransformToTargetSkeleton(TargetSkeletonBoneIndex, BaseTransform);
+				}
+				const TransformType BaseTransformTyped(BaseTransform);
+
+				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
+				const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
+				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
+				checkf(TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
+
+				const TransformType RefPoseTransform = TransformType(TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()]);
+
+				TransformType& BoneTransform = BoneTransformsRaw[BoneSetIndex.GetInt()];
+
+				// Apply the retargeting as if it were an additive difference between the current skeleton and the retarget skeleton.
+				BoneTransform.SetRotation(BoneTransform.GetRotation() * BaseTransformTyped.GetRotation().Inverse() * RefPoseTransform.GetRotation());
+				BoneTransform.SetTranslation(BoneTransform.GetTranslation() + (RefPoseTransform.GetTranslation() - BaseTransformTyped.GetTranslation()));
+				BoneTransform.SetScale(BoneTransform.GetScale() * (RefPoseTransform.GetScale() * BaseTransformTyped.GetSafeScaleReciprocal(BaseTransformTyped.GetScale())));
+				BoneTransform.NormalizeRotation();
+			}
+		}
+
+		if (!SkeletonRetargetingPairs.IsEmpty())
+		{
+			for (const BoneTrackPair& BonePair : SkeletonRetargetingPairs)
+			{
+				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
+				const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
+				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
+				checkf(TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex), TEXT("Invalid reference bone set index."));
+
+				// For baked additives the Skeleton-mode translation delta should be zero (matches FRetargetingTools::RetargetBoneTransform
+				// and the attribute-based DecompressPose path) using the ref pose translation would inject the rest-pose offset as a delta.
+
+				BoneTransformsRaw[BoneSetIndex.GetInt()].SetTranslation(
+					bIsBakedAdditive ?
+					TransformType::Vector3Type::ZeroVector :
+					typename TransformType::Vector3Type(TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()].GetTranslation()));
+			}
+		}
+
+		// TODO : Have to recreate GetRetargetSourceCachedData for optimization
+		const int32 NumBonesToOrientAndScaleRetarget = OrientAndScaleRetargetingPairs.Num();
+		if (NumBonesToOrientAndScaleRetarget > 0)
+		{
+			const TArray<FTransform>& AuthoredOnRefSkeleton = SourceReferencePoseTransforms;
+			const bool bValidSkeletonRemapping = SourceToTargetRemapping.IsValid();
+			const TArray<FTransform>* TargetSkeletonRefPose = bValidSkeletonRemapping ? &SourceToTargetRemapping.GetTargetSkeleton()->GetReferenceSkeleton().GetRefBonePose() : nullptr;
+
+			for (const BoneTrackPair& BonePair : OrientAndScaleRetargetingPairs)
+			{
+				const FAttributeSetIndex BoneSetIndex(BonePair.AtomIndex);
+				const FAttributeBindingIndex BoneBindingIndex = BoneSet->GetBindingIndex(BoneSetIndex);
+				const FAttributeSetIndex TargetReferenceBoneSetIndex = TargetReferenceBoneSet->GetIndex(BoneBindingIndex);
+
+				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+				const int32 TargetSkeletonBoneIndex = bValidSkeletonRemapping ? SourceToTargetRemapping.GetTargetSkeletonBoneIndex(SourceSkeletonBoneIndex) : SourceSkeletonBoneIndex;
+
+				const bool bValidTargetSkeletonIndex = bValidSkeletonRemapping ? TargetSkeletonRefPose->IsValidIndex(TargetSkeletonBoneIndex) : TargetReferenceBoneSet->IsValidIndex(TargetReferenceBoneSetIndex);
+				if (AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex) && bValidTargetSkeletonIndex)
+				{
+					const FVector SourceSkelTrans = AuthoredOnRefSkeleton[SourceSkeletonBoneIndex].GetTranslation();
+
+					// Use Skeleton ref pose in case of valid remapping, otherwise use incoming reference pose (populated with either a SkeletalMesh or Skeleton ref-skeleton)
+					const FVector TargetSkelTrans = bValidSkeletonRemapping ?
+						(*TargetSkeletonRefPose)[TargetSkeletonBoneIndex].GetTranslation() :
+						TargetReferenceBoneTransformsRaw[TargetReferenceBoneSetIndex.GetInt()].GetTranslation();
+
+					// If translations are identical, we don't need to do any retargeting
+					if (!SourceSkelTrans.Equals(TargetSkelTrans, BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION))
+					{
+						const float SourceSkelTransLength = SourceSkelTrans.Size();
+						const float TargetSkelTransLength = TargetSkelTrans.Size();
+
+						// this only works on non zero vectors.
+						if (!FMath::IsNearlyZero(SourceSkelTransLength * TargetSkelTransLength))
+						{
+							const FVector SourceSkelTransDir = SourceSkelTrans / SourceSkelTransLength;
+							const FVector TargetSkelTransDir = TargetSkelTrans / TargetSkelTransLength;
+
+							const FQuat DeltaRotation = FQuat::FindBetweenNormals(SourceSkelTransDir, TargetSkelTransDir);
+							const float Scale = TargetSkelTransLength / SourceSkelTransLength;
+
+							TransformType& BoneTransform = BoneTransformsRaw[BoneSetIndex.GetInt()];
+
+							const FVector AnimatedTranslation(BoneTransform.GetTranslation());
+							// If Translation is not animated, we can just copy the TargetTranslation. No retargeting needs to be done.
+							const FVector NewTranslation = (AnimatedTranslation - SourceSkelTrans).IsNearlyZero(BONE_TRANS_RT_ORIENT_AND_SCALE_PRECISION) ?
+								TargetSkelTrans :
+								DeltaRotation.RotateVector(AnimatedTranslation) * Scale;
+
+							BoneTransform.SetTranslation(typename TransformType::Vector3Type(NewTranslation));
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Indexed by EBoneTransformType
+	static const FRetargetPoseTransformsFun RetargetPoseTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+	{
+		&RetargetPoseTransforms<FVQSTransformf>,
+		&RetargetPoseTransforms<FVQSTransformd>,
+		&RetargetPoseTransforms<FVQVTransformf>,
+		&RetargetPoseTransforms<FVQVTransformd>,
+	};
+
+	void FRetargetingTools::RetargetPose(
+		const TBoundValueMap<FBoneTransformAnimationAttribute>& TargetReferenceBoneTransforms,
+		const FSkeletonRemapping& SourceToTargetRemapping,
+		const BoneTrackArray& SkeletonRetargetingPairs,
+		const BoneTrackArray& AnimScaleRetargetingPairs,
+		const BoneTrackArray& AnimRelativeRetargetingPairs,
+		const BoneTrackArray& OrientAndScaleRetargetingPairs,
+		const TArray<FTransform>& SourceReferencePoseTransforms,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
+		const bool bIsBakedAdditive)
+	{
+		checkf(TargetReferenceBoneTransforms.GetTransformType() == EBoneTransformType::VQVd, TEXT("Unexpected bone transform type. Reference transforms should have the most degrees of freedom and the highest precision."));
+
+		checkf((uint32)OutBoneTransforms.GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+		const FRetargetPoseTransformsFun ImplFun = RetargetPoseTransformsFunMap[(uint8)OutBoneTransforms.GetTransformType()];
+		(*ImplFun)(
+			TargetReferenceBoneTransforms,
+			SourceToTargetRemapping,
+			SkeletonRetargetingPairs,
+			AnimScaleRetargetingPairs,
+			AnimRelativeRetargetingPairs,
+			OrientAndScaleRetargetingPairs,
+			SourceReferencePoseTransforms,
+			bIsBakedAdditive,
+			OutBoneTransforms);
 	}
 } // end namespace UE::UAF

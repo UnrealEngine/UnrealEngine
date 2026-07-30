@@ -4,6 +4,8 @@
 
 #include "UAF/ValueRuntime/IteratorUtils.h"
 
+#include <type_traits>
+
 namespace UE::UAF::Transformers
 {
 	FName FExtrapolateTowards::TransformerName = TEXT("UAF::Transformers::ExtrapolateTowards");
@@ -116,31 +118,34 @@ namespace UE::UAF::Transformers
 
 	namespace Private
 	{
-		static inline FVector VectorDivMax(const float X, const FVector W, const float Epsilon = UE_SMALL_NUMBER)
+		template<typename T>
+		static inline UE::Math::TVector<T> VectorDivMax(const T X, const UE::Math::TVector<T>& W, const float Epsilon = UE_SMALL_NUMBER)
 		{
-			return FVector(
+			return UE::Math::TVector<T>(
 				X / FMath::Max(W.X, Epsilon),
 				X / FMath::Max(W.Y, Epsilon),
 				X / FMath::Max(W.Z, Epsilon));
 		}
 
-		static inline FVector VectorInvExpApprox(const FVector V)
+		template<typename T>
+		static inline UE::Math::TVector<T> VectorInvExpApprox(const UE::Math::TVector<T>& V)
 		{
-			return FVector(
+			return UE::Math::TVector<T>(
 				FMath::InvExpApprox(V.X),
 				FMath::InvExpApprox(V.Y),
 				FMath::InvExpApprox(V.Z));
 		}
 
-		static inline float DecayExtrapolate(
-			const float Value,
-			const float Velocity,
+		template<typename T> requires(std::is_floating_point_v<T>)
+		static inline T DecayExtrapolate(
+			const T Value,
+			const T Velocity,
 			const float DecaySmoothingTime,
 			const float Time)
 		{
 			if (FMath::Square(Velocity) > UE_SMALL_NUMBER)
 			{
-				return Value + DecaySmoothingTime * Velocity * (1.0f - FMath::InvExpApprox(Time / FMath::Max(DecaySmoothingTime, UE_SMALL_NUMBER)));
+				return Value + DecaySmoothingTime * Velocity * ((T)1 - FMath::InvExpApprox(Time / FMath::Max(DecaySmoothingTime, UE_SMALL_NUMBER)));
 			}
 			else
 			{
@@ -148,15 +153,16 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		static inline FVector DecayExtrapolate(
-			const FVector Translation,
-			const FVector Velocity,
-			const FVector DecaySmoothingTime,
+		template<typename T>
+		static inline UE::Math::TVector<T> DecayExtrapolate(
+			const UE::Math::TVector<T>& Translation,
+			const UE::Math::TVector<T>& Velocity,
+			const UE::Math::TVector<T>& DecaySmoothingTime,
 			const float Time)
 		{
 			if (Velocity.SquaredLength() > UE_SMALL_NUMBER)
 			{
-				return Translation + DecaySmoothingTime * Velocity * (FVector::OneVector - VectorInvExpApprox(VectorDivMax(Time, DecaySmoothingTime)));
+				return Translation + DecaySmoothingTime * Velocity * (UE::Math::TVector<T>::OneVector - VectorInvExpApprox(VectorDivMax<T>(Time, DecaySmoothingTime)));
 			}
 			else
 			{
@@ -164,15 +170,16 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		static inline FQuat DecayExtrapolate(
-			const FQuat Rotation,
-			const FVector Velocity,
-			const FVector DecaySmoothingTime,
+		template<typename T>
+		static inline UE::Math::TQuat<T> DecayExtrapolate(
+			const UE::Math::TQuat<T>& Rotation,
+			const UE::Math::TVector<T>& Velocity,
+			const UE::Math::TVector<T>& DecaySmoothingTime,
 			const float Time)
 		{
 			if (Velocity.SquaredLength() > UE_SMALL_NUMBER)
 			{
-				return FQuat::MakeFromRotationVector(DecaySmoothingTime * Velocity * (FVector::OneVector - VectorInvExpApprox(VectorDivMax(Time, DecaySmoothingTime)))) * Rotation;
+				return UE::Math::TQuat<T>::MakeFromRotationVector(DecaySmoothingTime * Velocity * (UE::Math::TVector<T>::OneVector - VectorInvExpApprox(VectorDivMax<T>(Time, DecaySmoothingTime)))) * Rotation;
 			}
 			else
 			{
@@ -180,9 +187,10 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		static inline float Extrapolate(
-			const float PrevSource,
-			const float CurrSource,
+		template<typename T> requires(std::is_floating_point_v<T>)
+		static inline T Extrapolate(
+			const T PrevSource,
+			const T CurrSource,
 			const float DeltaTime,
 			const float SmoothingTime,
 			const float ExtrapolationTime)
@@ -194,9 +202,10 @@ namespace UE::UAF::Transformers
 				ExtrapolationTime);
 		}
 
-		static inline FVector Extrapolate(
-			const FVector& PrevSource,
-			const FVector& CurrSource,
+		template<typename T>
+		static inline UE::Math::TVector<T> Extrapolate(
+			const UE::Math::TVector<T>& PrevSource,
+			const UE::Math::TVector<T>& CurrSource,
 			const float DeltaTime,
 			const float SmoothingTime,
 			const float ExtrapolationTime)
@@ -204,21 +213,22 @@ namespace UE::UAF::Transformers
 			return DecayExtrapolate(
 				CurrSource, 
 				(CurrSource - PrevSource) / FMath::Max(DeltaTime, UE_SMALL_NUMBER), 
-				FVector(SmoothingTime, SmoothingTime, SmoothingTime),
+				UE::Math::TVector<T>(SmoothingTime, SmoothingTime, SmoothingTime),
 				ExtrapolationTime);
 		}
 
-		static inline FQuat Extrapolate(
-			const FQuat& PrevSource,
-			const FQuat& CurrSource,
+		template<typename T>
+		static inline UE::Math::TQuat<T> Extrapolate(
+			const UE::Math::TQuat<T>& PrevSource,
+			const UE::Math::TQuat<T>& CurrSource,
 			const float DeltaTime,
 			const float SmoothingTime,
 			const float ExtrapolationTime)
 		{
 			return DecayExtrapolate(
 				CurrSource,
-				(CurrSource * PrevSource.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / FMath::Max(DeltaTime, UE_SMALL_NUMBER),
-				FVector(SmoothingTime, SmoothingTime, SmoothingTime),
+				(CurrSource * PrevSource.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector() / FMath::Max(DeltaTime, UE_SMALL_NUMBER),
+				UE::Math::TVector<T>(SmoothingTime, SmoothingTime, SmoothingTime),
 				ExtrapolationTime);
 		}
 
@@ -235,29 +245,56 @@ namespace UE::UAF::Transformers
 				Extrapolate(PrevSource.GetScale3D(), CurrSource.GetScale3D(), DeltaTime, SmoothingTime, ExtrapolationTime));
 		}
 
-		static inline FVector AdaptiveSmoothingTime(
-			const FVector ForwardDifference,
+		template<class TransformType>
+		static inline TransformType ExtrapolateTransform(
+			const TransformType& PrevSource,
+			const TransformType& CurrSource,
+			const float DeltaTime,
+			const float SmoothingTime,
+			const float ExtrapolationTime)
+		{
+			const auto Rotation = Extrapolate(PrevSource.GetRotation(), CurrSource.GetRotation(), DeltaTime, SmoothingTime, ExtrapolationTime);
+			const auto Translation = Extrapolate(PrevSource.GetLocation(), CurrSource.GetLocation(), DeltaTime, SmoothingTime, ExtrapolationTime);
+			const auto Scale = Extrapolate(PrevSource.GetScale(), CurrSource.GetScale(), DeltaTime, SmoothingTime, ExtrapolationTime);
+
+			return TransformType(Rotation, Translation, Scale);
+		}
+
+		template<typename T> requires(std::is_floating_point_v<T>)
+		static inline T AdaptiveSmoothingTime(
+			const T ForwardDifference,
 			const float MinSmoothingTime,
 			const float MaxSmoothingTime,
 			const float Threshold)
 		{
-			return FVector(
+			return FMath::Clamp(Threshold / FMath::Max(FMath::Abs(ForwardDifference), UE_SMALL_NUMBER), MinSmoothingTime, MaxSmoothingTime);
+		}
+
+		template<typename T>
+		static inline UE::Math::TVector<T> AdaptiveSmoothingTime(
+			const UE::Math::TVector<T> ForwardDifference,
+			const float MinSmoothingTime,
+			const float MaxSmoothingTime,
+			const float Threshold)
+		{
+			return UE::Math::TVector<T>(
 				FMath::Clamp(Threshold / FMath::Max(FMath::Abs(ForwardDifference.X), UE_SMALL_NUMBER), MinSmoothingTime, MaxSmoothingTime),
 				FMath::Clamp(Threshold / FMath::Max(FMath::Abs(ForwardDifference.Y), UE_SMALL_NUMBER), MinSmoothingTime, MaxSmoothingTime),
 				FMath::Clamp(Threshold / FMath::Max(FMath::Abs(ForwardDifference.Z), UE_SMALL_NUMBER), MinSmoothingTime, MaxSmoothingTime));
 		}
 
-		static inline FVector ExtrapolateLocationTowards(
-			const FVector& PrevSource,
-			const FVector& CurrSource,
-			const FVector& PrevTarget,
-			const FVector& CurrTarget,
+		template<typename T>
+		static inline UE::Math::TVector<T> ExtrapolateLocationTowards(
+			const UE::Math::TVector<T>& PrevSource,
+			const UE::Math::TVector<T>& CurrSource,
+			const UE::Math::TVector<T>& PrevTarget,
+			const UE::Math::TVector<T>& CurrTarget,
 			const FExtrapolateTowardsSettings& Settings)
 		{
-			const FVector SourceVelocity = ((CurrSource - PrevSource) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxLinearVelocity);
-			const FVector TargetVelocity = ((CurrTarget - PrevTarget) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxLinearVelocity);
-			const FVector SourceForward = SourceVelocity * Settings.MaxSmoothingTime + CurrSource;
-			const FVector TargetFoward = TargetVelocity * Settings.MaxSmoothingTime + CurrTarget;
+			const UE::Math::TVector<T> SourceVelocity = ((CurrSource - PrevSource) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxLinearVelocity);
+			const UE::Math::TVector<T> TargetVelocity = ((CurrTarget - PrevTarget) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxLinearVelocity);
+			const UE::Math::TVector<T> SourceForward = SourceVelocity * Settings.MaxSmoothingTime + CurrSource;
+			const UE::Math::TVector<T> TargetFoward = TargetVelocity * Settings.MaxSmoothingTime + CurrTarget;
 
 			return DecayExtrapolate(
 				CurrSource,
@@ -266,18 +303,19 @@ namespace UE::UAF::Transformers
 				Settings.ExtrapolationTime);
 		}
 
-		static inline FQuat ExtrapolateRotationTowards(
-			const FQuat& PrevSource,
-			const FQuat& CurrSource,
-			const FQuat& PrevTarget,
-			const FQuat& CurrTarget,
+		template<typename T>
+		static inline UE::Math::TQuat<T> ExtrapolateRotationTowards(
+			const UE::Math::TQuat<T>& PrevSource,
+			const UE::Math::TQuat<T>& CurrSource,
+			const UE::Math::TQuat<T>& PrevTarget,
+			const UE::Math::TQuat<T>& CurrTarget,
 			const FExtrapolateTowardsSettings& Settings)
 		{
-			const FVector SourceVelocity = ((CurrSource * PrevSource.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularVelocity));
-			const FVector TargetVelocity = ((CurrTarget * PrevTarget.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularVelocity));
-			const FQuat SourceForward = FQuat::MakeFromRotationVector(SourceVelocity * Settings.MaxSmoothingTime) * CurrSource;
-			const FQuat TargetFoward = FQuat::MakeFromRotationVector(TargetVelocity * Settings.MaxSmoothingTime) * CurrTarget;
-			const FVector RotationDifference = (SourceForward * TargetFoward.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector();
+			const UE::Math::TVector<T> SourceVelocity = ((CurrSource * PrevSource.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector() / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularVelocity));
+			const UE::Math::TVector<T> TargetVelocity = ((CurrTarget * PrevTarget.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector() / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularVelocity));
+			const UE::Math::TQuat<T> SourceForward = UE::Math::TQuat<T>::MakeFromRotationVector(SourceVelocity * Settings.MaxSmoothingTime) * CurrSource;
+			const UE::Math::TQuat<T> TargetFoward = UE::Math::TQuat<T>::MakeFromRotationVector(TargetVelocity * Settings.MaxSmoothingTime) * CurrTarget;
+			const UE::Math::TVector<T> RotationDifference = (SourceForward * TargetFoward.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector();
 
 			return DecayExtrapolate(
 				CurrSource,
@@ -286,17 +324,57 @@ namespace UE::UAF::Transformers
 				Settings.ExtrapolationTime);
 		}
 
-		static inline FVector ExtrapolateScaleTowards(
-			const FVector& PrevSource,
-			const FVector& CurrSource,
-			const FVector& PrevTarget,
-			const FVector& CurrTarget,
+		// Mirrors TVector::GetClampedToMaxSize
+		template<typename T>
+		static inline T GetClampedToMaxSize(T Input, T MaxSize)
+		{
+			if (MaxSize < UE_KINDA_SMALL_NUMBER)
+			{
+				return 0;
+			}
+
+			const T InputSq = FMath::Square(Input);
+			if (InputSq > FMath::Square(MaxSize))
+			{
+				const T Scale = MaxSize * FMath::InvSqrt(InputSq);
+				return Input * Scale;
+			}
+
+			return Input;
+		}
+
+		template<typename T> requires(std::is_floating_point_v<T>)
+		static inline T ExtrapolateScaleTowards(
+			const T PrevSource,
+			const T CurrSource,
+			const T PrevTarget,
+			const T CurrTarget,
 			const FExtrapolateTowardsSettings& Settings)
 		{
-			const FVector SourceVelocity = ((CurrSource - PrevSource) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxScalarVelocity);
-			const FVector TargetVelocity = ((CurrTarget - PrevTarget) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxScalarVelocity);
-			const FVector SourceForward = SourceVelocity * Settings.MaxSmoothingTime + CurrSource;
-			const FVector TargetFoward = TargetVelocity * Settings.MaxSmoothingTime + CurrTarget;
+			const T SourceVelocity = GetClampedToMaxSize<T>((CurrSource - PrevSource) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER), Settings.MaxScalarVelocity);
+			const T TargetVelocity = GetClampedToMaxSize<T>((CurrTarget - PrevTarget) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER), Settings.MaxScalarVelocity);
+			const T SourceForward = SourceVelocity * Settings.MaxSmoothingTime + CurrSource;
+			const T TargetFoward = TargetVelocity * Settings.MaxSmoothingTime + CurrTarget;
+
+			return DecayExtrapolate(
+				CurrSource,
+				SourceVelocity,
+				AdaptiveSmoothingTime(SourceForward - TargetFoward, Settings.MinSmoothingTime, Settings.MaxSmoothingTime, Settings.ScaleThreshold),
+				Settings.ExtrapolationTime);
+		}
+
+		template<typename T>
+		static inline UE::Math::TVector<T> ExtrapolateScaleTowards(
+			const UE::Math::TVector<T>& PrevSource,
+			const UE::Math::TVector<T>& CurrSource,
+			const UE::Math::TVector<T>& PrevTarget,
+			const UE::Math::TVector<T>& CurrTarget,
+			const FExtrapolateTowardsSettings& Settings)
+		{
+			const UE::Math::TVector<T> SourceVelocity = ((CurrSource - PrevSource) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxScalarVelocity);
+			const UE::Math::TVector<T> TargetVelocity = ((CurrTarget - PrevTarget) / FMath::Max(Settings.PoseDeltaTime, UE_SMALL_NUMBER)).GetClampedToMaxSize(Settings.MaxScalarVelocity);
+			const UE::Math::TVector<T> SourceForward = SourceVelocity * Settings.MaxSmoothingTime + CurrSource;
+			const UE::Math::TVector<T> TargetFoward = TargetVelocity * Settings.MaxSmoothingTime + CurrTarget;
 
 			return DecayExtrapolate(
 				CurrSource,
@@ -318,64 +396,125 @@ namespace UE::UAF::Transformers
 				ExtrapolateScaleTowards(PrevSource.GetScale3D(), CurrSource.GetScale3D(), PrevTarget.GetScale3D(), CurrTarget.GetScale3D(), Settings));
 		}
 
-		void FExtrapolateTowards_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const FExtrapolateTowardsSettings& Settings, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		template<class TransformType>
+		static inline TransformType ExtrapolateTransformTowards(
+			const TransformType& PrevSource,
+			const TransformType& CurrSource,
+			const TransformType& PrevTarget,
+			const TransformType& CurrTarget,
+			const FExtrapolateTowardsSettings& Settings)
 		{
-			check(PrevSource->GetTypedSet() == CurrSource->GetTypedSet());
-			check(PrevSource->Num() == CurrSource->Num());
-			check(OutputMap == nullptr);
+			const auto Rotation = ExtrapolateRotationTowards(PrevSource.GetRotation(), CurrSource.GetRotation(), PrevTarget.GetRotation(), CurrTarget.GetRotation(), Settings);
+			const auto Translation = ExtrapolateLocationTowards(PrevSource.GetLocation(), CurrSource.GetLocation(), PrevTarget.GetLocation(), CurrTarget.GetLocation(), Settings);
+			const auto Scale = ExtrapolateScaleTowards(PrevSource.GetScale(), CurrSource.GetScale(), PrevTarget.GetScale(), CurrTarget.GetScale(), Settings);
 
-			const FBoundValueMap::FConstructArgs Args(CurrSource->GetTypedSet(), CurrSource->GetValueType(), OutputAllocator);
-			OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+			return TransformType(Rotation, Translation, Scale);
+		}
 
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevSource = CastChecked<FBoneTransformAnimationAttribute>(PrevSource);
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrSource = CastChecked<FBoneTransformAnimationAttribute>(CurrSource);
-			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
+		using FExtrapolateTransformsFun = void(*)(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& PrevSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& CurrSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* PrevTarget,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* CurrTarget,
+			const FExtrapolateTowardsSettings& Settings,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output);
 
-			const FBoneTransformAnimationAttribute* TransformPtrPrevSource = BoneTransformsPrevSource->GetData();
-			const FBoneTransformAnimationAttribute* TransformPtrCurrSource = BoneTransformsCurrSource->GetData();
-			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* TransformPtrCurrSourceEnd = TransformPtrCurrSource + BoneTransformsCurrSource->Num();
+		template<class TransformType>
+		static void ExtrapolateTransforms(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& PrevSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& CurrSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* PrevTarget,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* CurrTarget,
+			const FExtrapolateTowardsSettings& Settings,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output)
+		{
+			const TransformType* PrevSourceTransforms = PrevSource.GetData<TransformType>();
+			const TransformType* CurrSourceTransforms = CurrSource.GetData<TransformType>();
+			
+			const int32 NumTransforms = CurrSource.Num();
+
+			TransformType* OutputTransforms = Output.GetData<TransformType>();
+			const TransformType* OutputTransformsEnd = OutputTransforms + NumTransforms;
 
 			if (PrevTarget && CurrTarget)
 			{
-				const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevTarget = CastChecked<FBoneTransformAnimationAttribute>(PrevTarget);
-				const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrTarget = CastChecked<FBoneTransformAnimationAttribute>(CurrTarget);
+				const TransformType* PrevTargetTransforms = PrevTarget->GetData<TransformType>();
+				const TransformType* CurrTargetTransforms = CurrTarget->GetData<TransformType>();
 
-				const FBoneTransformAnimationAttribute* TransformPtrPrevTarget = BoneTransformsPrevTarget->GetData();
-				const FBoneTransformAnimationAttribute* TransformPtrCurrTarget = BoneTransformsCurrTarget->GetData();
-
-				while (TransformPtrCurrSource < TransformPtrCurrSourceEnd)
+				while (OutputTransforms < OutputTransformsEnd)
 				{
-					OutputTransformPtr->Value = ExtrapolateTransformTowards(
-						TransformPtrPrevSource->Value, 
-						TransformPtrCurrSource->Value, 
-						TransformPtrPrevTarget->Value, 
-						TransformPtrCurrTarget->Value,
+					*OutputTransforms = ExtrapolateTransformTowards(
+						*PrevSourceTransforms,
+						*CurrSourceTransforms,
+						*PrevTargetTransforms,
+						*CurrTargetTransforms,
 						Settings);
 
-					TransformPtrCurrSource++;
-					TransformPtrPrevSource++;
-					TransformPtrPrevTarget++;
-					TransformPtrCurrTarget++;
-					OutputTransformPtr++;
+					PrevSourceTransforms++;
+					CurrSourceTransforms++;
+					PrevTargetTransforms++;
+					CurrTargetTransforms++;
+					OutputTransforms++;
 				}
 			}
 			else
 			{
-				while (TransformPtrCurrSource < TransformPtrCurrSourceEnd)
+				while (OutputTransforms < OutputTransformsEnd)
 				{
-					OutputTransformPtr->Value = ExtrapolateTransform(
-						TransformPtrPrevSource->Value, 
-						TransformPtrCurrSource->Value, 
+					*OutputTransforms = ExtrapolateTransform(
+						*PrevSourceTransforms,
+						*CurrSourceTransforms,
 						Settings.PoseDeltaTime,
 						Settings.MinSmoothingTime,
 						Settings.ExtrapolationTime);
 
-					TransformPtrCurrSource++;
-					TransformPtrPrevSource++;
-					OutputTransformPtr++;
+					PrevSourceTransforms++;
+					CurrSourceTransforms++;
+					OutputTransforms++;
 				}
 			}
+		}
+
+		// Indexed by EBoneTransformType
+		static const FExtrapolateTransformsFun ExtrapolateTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+		{
+			&ExtrapolateTransforms<FVQSTransformf>,
+			&ExtrapolateTransforms<FVQSTransformd>,
+			&ExtrapolateTransforms<FVQVTransformf>,
+			&ExtrapolateTransforms<FVQVTransformd>,
+		};
+
+		void FExtrapolateTowards_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const FExtrapolateTowardsSettings& Settings, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevSource = CastChecked<FBoneTransformAnimationAttribute>(PrevSource);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrSource = CastChecked<FBoneTransformAnimationAttribute>(CurrSource);
+
+			check(BoneTransformsPrevSource->GetTypedSet() == BoneTransformsCurrSource->GetTypedSet());
+			check(BoneTransformsPrevSource->Num() == BoneTransformsCurrSource->Num());
+			check(BoneTransformsPrevSource->GetTransformType() == BoneTransformsCurrSource->GetTransformType());
+			check(OutputMap == nullptr);
+
+			const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(BoneTransformsCurrSource->GetTypedSet(), BoneTransformsCurrSource->GetValueType(), OutputAllocator, BoneTransformsCurrSource->GetTransformType());
+			OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevTarget = Cast<FBoneTransformAnimationAttribute>(PrevTarget);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrTarget = Cast<FBoneTransformAnimationAttribute>(CurrTarget);
+
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
+
+			check(BoneTransformsPrevTarget == nullptr || BoneTransformsPrevSource->GetTypedSet() == BoneTransformsPrevTarget->GetTypedSet());
+			check(BoneTransformsCurrTarget == nullptr || BoneTransformsPrevSource->GetTypedSet() == BoneTransformsCurrTarget->GetTypedSet());
+			check(BoneTransformsPrevSource->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(BoneTransformsPrevTarget == nullptr || BoneTransformsPrevSource->Num() == BoneTransformsPrevTarget->Num());
+			check(BoneTransformsCurrTarget == nullptr || BoneTransformsPrevSource->Num() == BoneTransformsCurrTarget->Num());
+			check(BoneTransformsPrevSource->Num() == OutputBoneTransforms->Num());
+			check(BoneTransformsPrevTarget == nullptr || BoneTransformsPrevSource->GetTransformType() == BoneTransformsPrevTarget->GetTransformType());
+			check(BoneTransformsCurrTarget == nullptr || BoneTransformsPrevSource->GetTransformType() == BoneTransformsCurrTarget->GetTransformType());
+			check(BoneTransformsPrevSource->GetTransformType() == OutputBoneTransforms->GetTransformType());
+			checkf((uint32)BoneTransformsPrevSource->GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+			const FExtrapolateTransformsFun ImplFun = ExtrapolateTransformsFunMap[(uint8)BoneTransformsPrevSource->GetTransformType()];
+			(*ImplFun)(*BoneTransformsPrevSource, *BoneTransformsCurrSource, BoneTransformsPrevTarget, BoneTransformsCurrTarget, Settings, *OutputBoneTransforms);
 		}
 
 		void FExtrapolateTowards_BoneTransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* PrevSource, const FUnboundValueMap* CurrSource, const FUnboundValueMap* PrevTarget, const FUnboundValueMap* CurrTarget, const FExtrapolateTowardsSettings& Settings, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)

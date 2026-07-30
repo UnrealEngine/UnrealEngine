@@ -253,19 +253,17 @@ namespace UE::UAF::Tests
 		if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Bundle.FindBoneTransforms())
 		{
 			const int32 NumBones = BoneTransforms->Num();
-			FBoneTransformAnimationAttribute* BoneData = BoneTransforms->GetData();
-			for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+			for (FAttributeSetIndex BoneIndex(0); BoneIndex < NumBones; ++BoneIndex)
 			{
-				BoneData[BoneIndex].Value = FTransform::Identity;
+				BoneTransforms->SetValue(BoneIndex, FBoneTransformAnimationAttribute{ FTransform::Identity });
 			}
 		}
 		if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Bundle.FindFloatCurves())
 		{
 			const int32 NumCurves = FloatCurves->Num();
-			FFloatAnimationAttribute* CurveData = FloatCurves->GetData();
-			for (int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
+			for (FAttributeSetIndex CurveIndex(0); CurveIndex < NumCurves; ++CurveIndex)
 			{
-				CurveData[CurveIndex].Value = 0.f;
+				FloatCurves->SetValue(CurveIndex, FFloatAnimationAttribute{ 0.0f });
 			}
 		}
 		FPoseValueBundleCoWRef Ref = FPoseValueBundleCoWRef::MakeFrom(static_cast<FPoseValueBundle&&>(Bundle));
@@ -668,13 +666,12 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 	if (BoneTransforms != nullptr)
 	{
 		const int32 Num = BoneTransforms->Num();
-		const FBoneTransformAnimationAttribute* Data = BoneTransforms->GetData();
 		const FAttributeTypedSetPtr TypedSet = BoneTransforms->GetTypedSet();
-		for (int32 i = 0; i < Num; ++i)
+		for (FAttributeSetIndex BoneIndex(0); BoneIndex < Num; ++BoneIndex)
 		{
-			if (Data[i].Value.ContainsNaN())
+			if (BoneTransforms->GetValue(BoneIndex).Value.ContainsNaN())
 			{
-				const FName BoneName = TypedSet.IsValid() ? TypedSet->GetName(FAttributeSetIndex(i)) : NAME_None;
+				const FName BoneName = TypedSet.IsValid() ? TypedSet->GetName(BoneIndex) : NAME_None;
 				AddError(FString::Printf(TEXT("Bone transform contains NaN: %s"), *BoneName.ToString()));
 				return false;
 			}
@@ -686,10 +683,9 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 	if (FloatCurves != nullptr)
 	{
 		const int32 Num = FloatCurves->Num();
-		const FFloatAnimationAttribute* Data = FloatCurves->GetData();
-		for (int32 i = 0; i < Num; ++i)
+		for (FAttributeSetIndex i(0); i < Num; ++i)
 		{
-			if (FMath::IsNaN(Data[i].Value))
+			if (FMath::IsNaN(FloatCurves->GetValue(i).Value))
 			{
 				bCurveNaN = true;
 				break;
