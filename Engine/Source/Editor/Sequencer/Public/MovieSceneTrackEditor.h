@@ -29,7 +29,8 @@ struct FKeyPropertyResult
 		: bTrackModified(false)
 		, bHandleCreated(false)
 		, bTrackCreated(false)
-		, bKeyCreated(false) {}
+		, bKeyCreated(false)
+		, bChannelDefaultModified(false) {}
 
 	inline void operator |= (const FKeyPropertyResult& A)
 	{
@@ -37,6 +38,7 @@ struct FKeyPropertyResult
 		bHandleCreated |= A.bHandleCreated;
 		bTrackCreated |= A.bTrackCreated;
 		bKeyCreated |= A.bKeyCreated;
+		bChannelDefaultModified |= A.bChannelDefaultModified;
 		SectionsCreated.Append(A.SectionsCreated);
 		SectionsKeyed.Append(A.SectionsKeyed);
 	}
@@ -52,6 +54,9 @@ struct FKeyPropertyResult
 
 	/* Was a key created? */
 	bool bKeyCreated;
+
+	/* Was channel default value modified? */
+	bool bChannelDefaultModified;
 
 	/* Was a section created */
 	TArray<TWeakObjectPtr<UMovieSceneSection> > SectionsCreated;

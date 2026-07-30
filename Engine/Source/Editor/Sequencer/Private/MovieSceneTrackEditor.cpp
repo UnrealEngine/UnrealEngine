@@ -157,6 +157,11 @@ void FMovieSceneTrackEditor::AnimatablePropertyChanged( FOnKeyProperty OnKeyProp
 			{
 				WeakSequencerPtr.Pin()->SuppressAutoEvaluation(FocusedSequence, FocusedSequence->GetSignature());
 			}
+
+			if (KeyPropertyResult.bChannelDefaultModified)
+			{
+				WeakSequencerPtr.Pin()->NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::TrackValueChanged );
+			}
 		}
 
 		// If a handle was created, something new has been added to Sequencer, so its selection state must be synchronized
