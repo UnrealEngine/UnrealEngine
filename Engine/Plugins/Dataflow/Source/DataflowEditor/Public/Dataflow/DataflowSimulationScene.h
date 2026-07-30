@@ -256,8 +256,11 @@ public:
 	/** Check if the simulation is locked or not */
 	bool IsSimulationLocked() const  {return bIsSimulationLocked;}
 
-	/** Check if a cache is currently being recorded (live simulation writing into the cache). */
-	bool IsRecordingCache() const { return bIsRecordingCache; }
+	/** Check if a cache is currently being recorded (sync viewport recording or async generator). */
+	UE_API bool IsRecordingCache() const;
+
+	/** Stop an in-progress recording. No-op if nothing is recording. */
+	UE_API void StopRecordingCache();
 
 	/** What the viewport is currently displaying, set by the last user action (drives the viewport mode indicator). */
 	EDataflowPreviewMode GetPreviewMode() const { return PreviewMode; }
@@ -267,6 +270,12 @@ public:
 
 	/** Set the locked simulation flag */
 	void SetSimulationLocked(const bool bSimulationLocked);
+
+	/** Whether the (single) cache track ( playback ) is currently enabled */
+	UE_API bool IsCacheTrackEnabled() const;
+
+	/** Toggle cache playback for the whole cache manager and re-apply the preview mode/lock policy. */
+	UE_API void SetCacheTrackEnabled(bool bEnabled);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimeRangeUpdated, const FDataflowSimulationScene&);
 	FOnTimeRangeUpdated OnTimeRangeUpdated;
@@ -339,6 +348,9 @@ private:
 
 	/** What the viewport is currently displaying, set by the last user action (live sim / scrub / record). */
 	EDataflowPreviewMode PreviewMode = EDataflowPreviewMode::Animation;
+
+	/** True when the cache collection has recorded frames available for playback. */
+	bool HasRecordedCache() const;
 };
 
 

@@ -265,6 +265,32 @@ void  FDataflowSimulationScene::SetSimulationLocked(const bool bSimulationLocked
 		: (IsSimulationEnabled() ? EDataflowPreviewMode::LiveSimulation : EDataflowPreviewMode::Animation);
 }
 
+bool FDataflowSimulationScene::IsCacheTrackEnabled() const
+{
+	// "Cache track enabled" == "viewport is locked to the cache" — one bit of state, exposed under a UI-friendlier name.
+	return bIsSimulationLocked;
+}
+
+void FDataflowSimulationScene::SetCacheTrackEnabled(bool bEnabled)
+{
+	// Cache poses are driven by SetStartTime, which UpdateSimulationCache only calls while bIsSimulationLocked
+	// is true; flipping the lock is enough. Also refresh the mode text so the viewport indicator matches.
+	if (HasRecordedCache())
+	{
+		SetSimulationLocked(bEnabled);
+		PreviewMode = bEnabled ? EDataflowPreviewMode::CachePlayback : EDataflowPreviewMode::LiveSimulation;
+	}
+}
+
+bool FDataflowSimulationScene::HasRecordedCache() const
+{
+	if (SceneDescription && SceneDescription->CacheAsset)
+	{
+		return SceneDescription->CacheAsset->GetMaxNumFrames() > 0;
+	}
+	return false;
+}
+
 void FDataflowSimulationScene::PauseSimulationScene() const
 {
 	if(!bIsSimulationLocked)
@@ -492,6 +518,47 @@ void FDataflowSimulationScene::RecordSimulationCache()
 	}
 }
 
+bool FDataflowSimulationScene::IsRecordingCache() const
+{
+	// Sync recording drives the viewport (bIsRecordingCache); async recording runs on the generator.
+	return bIsRecordingCache || (SimulationGenerator.IsValid() && SimulationGenerator->IsSimulating());
+}
+
+void FDataflowSimulationScene::StopRecordingCache()
+{
+	// Async path: forward to the generator's cancel entry point.
+	if (SimulationGenerator.IsValid() && SimulationGenerator->IsSimulating())
+	{
+		SimulationGenerator->RequestCancel();
+		return;
+	}
+
+	// Sync path: mimic the natural finish that UpdateSimulationCache runs when SimulationTime hits TimeRange[1].
+	// Doing it inline avoids waiting for the next tick, so the button reads as "stopped" right after the click.
+	if (bIsRecordingCache)
+	{
+		if (AChaosCacheManager* const CacheManager = Cast<AChaosCacheManager>(RootSceneActor))
+		{
+			bIsRecordingCache = false;
+			bIsSimulationLocked = true;
+			PreviewMode = EDataflowPreviewMode::CachePlayback;
+
+			CacheManager->EndEvaluate();
+			if (UWorld* const World = GetWorld())
+			{
+				if (UDataflowSimulationManager* const SimManager = World->GetSubsystem<UDataflowSimulationManager>())
+				{
+					SimManager->SetSimulationEnabled(false);
+				}
+			}
+
+			CacheManager->CacheMode = ECacheMode::None;
+			CacheManager->SetObservedComponentProperties(CacheManager->CacheMode);
+			CacheManager->BeginEvaluate();
+		}
+	}
+}
+
 void FDataflowSimulationScene::UpdateSimulationCache()
 {
 	if(AChaosCacheManager* CacheManager = Cast<AChaosCacheManager>(RootSceneActor))
@@ -647,6 +714,16 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 		if(SimulationGenerator)
 		{
 			SimulationGenerator->SetCacheParams(SceneDescription->CacheParams);
+		}
+
+		// Recording uses the scene's TimeRange, so a Preview Properties edit that changes CacheParams.TimeRange
+		// (e.g. shortening the recorded window for a geometry-collection scene) must propagate to the scene and
+		// refresh the timeline widget. Without this the property edit only reaches the generator, and the
+		// viewport/record button keep using the stale animation-derived range.
+		if (SceneDescription && TimeRange != SceneDescription->CacheParams.TimeRange)
+		{
+			TimeRange = SceneDescription->CacheParams.TimeRange;
+			BroadcastTimeRangeUpdated();
 		}
 	}
 	else if(PropertyName == GET_MEMBER_NAME_CHECKED(UDataflowSimulationSceneDescription, CacheAsset))
