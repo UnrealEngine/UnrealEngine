@@ -32,14 +32,12 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
-	void SetFastCook(const bool bInFastCook) { bFastCook = bInFastCook; }
-
 private:
 	void BuildCollisionData(const MeshPartition::FTransformerContext& InTransformerContext, const int32 InEntryIndex, TArray<TSharedPtr<FMeshPartitionCollisionData>>& OutCollisionData) const;
 
 	void FinalizeCollisionData(const MeshPartition::FTransformerContext& InTransformerContext, const TArray<TSharedPtr<FMeshPartitionCollisionData>>& InCollisionData) const;
 
-private:
+protected:
 	UPROPERTY()
 	TArray<MeshPartition::FPhysicalMaterialChannel> PhysicalMaterialChannels;
 

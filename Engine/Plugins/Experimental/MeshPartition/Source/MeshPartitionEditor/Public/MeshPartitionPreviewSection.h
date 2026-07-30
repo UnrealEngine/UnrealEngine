@@ -56,7 +56,10 @@ public:
 
 	UE_API void AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescriptor& InDescriptor);
 	UE_API void SetFarFieldMesh(UStaticMesh* InStaticMesh);
+	UE_API UStaticMesh* GetFarFieldMesh() const;
+	UStaticMeshComponent* GetFarFieldMeshComponent() const { return FarFieldMeshComponent; }
 	UE_API void AddCollisionComponent(UMeshPartitionCollisionComponent* InCollisionComponent);
+	const TArray<TObjectPtr<UMeshPartitionCollisionComponent>>& GetCollisionComponents() const { return CollisionComponents; }
 	UE_API TArray<TObjectPtr<UStaticMesh>> GetMeshes() const;
 	UE_API TSharedPtr<const MeshPartition::FMeshData> GetPreviewMesh() const;
 	UPreviewMeshComponent* GetPreviewMeshComponent() const { return PreviewMeshComponent; }

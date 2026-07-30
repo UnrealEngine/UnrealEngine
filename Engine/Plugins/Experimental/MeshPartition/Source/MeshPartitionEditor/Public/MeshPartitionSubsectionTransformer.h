@@ -27,9 +27,7 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
-	void SetSubSectionSize(const uint32 InSubSectionSize) { SubSectionSize = InSubSectionSize; }
-
-private:
+protected:
 	UPROPERTY(EditAnywhere, Category="Subsection")
 	uint32 SubSectionSize = 12800;
 };

@@ -199,8 +199,6 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
-	void SetUseNanite(const bool bInUseNanite) { bUseNanite = bInUseNanite; }
-
 private:
 	TArray<UStaticMesh*> CreateStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext) const;
 
@@ -208,7 +206,7 @@ private:
 
 	void FinalizeStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask) const;
 
-private:
+protected:
 	UPROPERTY(EditAnywhere, Category = "Collision")
 	FCollisionProfileName CollisionProfile = UCollisionProfile::NoCollision_ProfileName;
 

@@ -32,9 +32,7 @@ public:
 
 	FName GetRuntimeGrid() const { return RuntimeGrid; }
 
-	void SetIsSpatiallyLoaded(const bool bInIsSpatiallyLoaded) { bIsSpatiallyLoaded = bInIsSpatiallyLoaded; }
-
-private:
+protected:
 	UPROPERTY(EditAnywhere, Category = "WorldPartition")
 	bool bIsSpatiallyLoaded = true;
 	

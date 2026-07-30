@@ -30,8 +30,6 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
-	void SetFarFieldMeshEdgeLength(const float InFarFieldMeshEdgeLength) { FarFieldMeshEdgeLength = InFarFieldMeshEdgeLength; }
-
 private:
 	TArray<UStaticMesh*> CreateStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext) const;
 
@@ -39,7 +37,7 @@ private:
 
 	void FinalizeStaticMeshes(MeshPartition::FTransformerContext& InTransformerContext, UE::Tasks::TTask<TArray<UStaticMesh*>>& InCreateStaticMeshesTask) const;
 
-private:
+protected:
 	UPROPERTY(EditAnywhere, Category="Far Field", meta=(ToolTip="Target edge length used by the simplifier when building the far field mesh."))
 	float FarFieldMeshEdgeLength = 1000;
 };

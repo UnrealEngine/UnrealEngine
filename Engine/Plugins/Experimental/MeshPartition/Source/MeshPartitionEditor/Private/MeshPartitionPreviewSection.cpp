@@ -186,6 +186,11 @@ void APreviewSection::SetFarFieldMesh(UStaticMesh* InStaticMesh)
 	InStaticMesh->OnPostMeshBuild().AddUObject(this, &APreviewSection::OnFarFieldStaticMeshBuild);
 }
 
+UStaticMesh* APreviewSection::GetFarFieldMesh() const
+{
+	return FarFieldMeshComponent != nullptr ? FarFieldMeshComponent->GetStaticMesh() : nullptr;
+}
+
 TSharedPtr<const MeshPartition::FMeshData> APreviewSection::GetPreviewMesh() const
 {
 	return PreviewMeshComponent->GetMeshData();

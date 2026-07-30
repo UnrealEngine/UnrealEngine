@@ -31,12 +31,10 @@ public:
 
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& InDependencies) const override;
 
-	void AddRuntimeVirtualTexture(URuntimeVirtualTexture* InRuntimeVirtualTexture) { RuntimeVirtualTextures.Add(InRuntimeVirtualTexture); }
-
 private:
 	void SetRuntimeVirtualTextures(const MeshPartition::FTransformerContext& InTransformerContext) const;
 
-private:
+protected:
 	UPROPERTY(EditAnywhere, Category = "Material|RVT")
 	TArray<TObjectPtr<URuntimeVirtualTexture>> RuntimeVirtualTextures;
 };
