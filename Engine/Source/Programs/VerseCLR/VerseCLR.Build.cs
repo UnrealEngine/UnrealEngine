@@ -28,6 +28,7 @@ public class VerseCLR : ModuleRules
 			"VerseVMCodeGen",
 			"VerseNative",
 			"Verse",
+			"VerseJSON",
 			"VerseSpatialMath",
 		});
 
