@@ -193,7 +193,7 @@ FNativeCallResult VIntrinsics::FitsInPlayerMapImpl(FRunningContext Context, VVal
 	checkSlow(Arguments.Num() == 1); // The interpreter already checks this
 	V_REQUIRE_CONCRETE(Arguments[0]);
 	V_FAIL_UNLESS(VerseVM::GetEngineEnvironment()->FitsInPlayerMap(Arguments[0]));
-	V_RETURN(VValue());
+	V_RETURN(Arguments[0]);
 }
 
 FNativeCallResult VIntrinsics::MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeProcedure::Args Arguments)
