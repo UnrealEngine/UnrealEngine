@@ -8,6 +8,7 @@ using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Telemetry;
@@ -16,6 +17,7 @@ using HordeServer.Analytics.Tests;
 using HordeServer.Issues;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Graphs;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Projects;
 using HordeServer.Server;
@@ -25,6 +27,7 @@ using HordeServer.Telemetry.Metrics;
 using HordeServer.Tests;
 using HordeServer.Tests.Issues;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 
 namespace HordeServer.Analytics.Integration.Tests.Telemetry
 {
@@ -50,6 +53,13 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 		#region -- Members & Properties --
 
 		public bool Enabled => true;
+
+		/// <summary>
+		/// Optional hook invoked at the start of every WriteEvent, before the payload is captured. Tests can set this to
+		/// simulate a failing telemetry writer (e.g. by throwing for specific payload types).
+		/// </summary>
+		public Action<object>? BeforeWriteEvent { get; set; }
+
 		public IReadOnlyDictionary<TelemetryStoreId, IList<Tuple<TelemetryRecordMeta?, Hashtable>>> RecordedTelemetry => _recordedTelemetry;
 		private readonly Dictionary<TelemetryStoreId, IList<Tuple<TelemetryRecordMeta?, Hashtable>>> _recordedTelemetry;
 
@@ -84,6 +94,8 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 
 		public void WriteEvent(TelemetryStoreId telemetryStoreId, TelemetryRecordMeta metadata, object payload)
 		{
+			BeforeWriteEvent?.Invoke(payload);
+
 			IList<Tuple<TelemetryRecordMeta?, Hashtable>>? telemetryStorePayloads;
 			Hashtable convertedPayload = ToHashtable(payload);
 
@@ -932,5 +944,265 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 				Assert.IsTrue(actualJobSummaryTelemetry.FailedCategories.Contains(Win64Category));
 			}
 		}
+	}
+
+	/// <summary>
+	/// Integration tests verifying that <see cref="TestDataCollectionV2"/> emits TestData telemetry through the <see cref="ITelemetryWriter"/>.
+	/// </summary>
+	[TestClass]
+	public class TestDataTelemetryIntegrationTests : BuildTestSetup
+	{
+		const string EventNameKeyStr = "EventName";
+
+		protected override void ConfigureServices(IServiceCollection services)
+		{
+			base.ConfigureServices(services);
+
+			services.AddSingleton<TestTelemetryWriter>();
+			services.AddSingleton<ITelemetryWriter>(sp => sp.GetRequiredService<TestTelemetryWriter>());
+		}
+
+		/// <summary>
+		/// Configures a project/stream/template with a telemetry store, mirroring the job telemetry test preconditions.
+		/// </summary>
+		private async Task<(StreamConfig streamConfig, TemplateId templateId, TestTelemetryWriter writer)> SetupTelemetryPreconditionsAsync()
+		{
+			TelemetryStoreConfig telemetryStoreConfig = new TelemetryStoreConfig();
+			telemetryStoreConfig.Id = TelemetryStoreId.Default;
+			AnalyticsConfig analyticsConfig = new AnalyticsConfig();
+			analyticsConfig.Stores.Add(telemetryStoreConfig);
+
+			ProjectId projectId = new ProjectId("ue5");
+			StreamId streamId = new StreamId("ue5-main");
+			TemplateId templateId = new TemplateId("template1");
+
+			StreamConfig streamConfig = new StreamConfig { Id = streamId };
+			streamConfig.Templates.Add(new TemplateRefConfig { Id = templateId, Name = "Test Template" });
+			streamConfig.Tabs.Add(new TabConfig { Title = "foo", Templates = new List<TemplateId> { templateId } });
+
+			ProjectConfig projectConfig = new ProjectConfig { Id = projectId };
+			projectConfig.Streams.Add(streamConfig);
+
+			BuildConfig buildConfig = new BuildConfig();
+			buildConfig.Projects.Add(projectConfig);
+
+			GlobalConfig globalConfig = new GlobalConfig();
+			globalConfig.Plugins.AddBuildConfig(buildConfig);
+			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
+
+			await SetConfigAsync(globalConfig);
+
+			buildConfig.GetStream(streamId).TelemetryStoreId = TelemetryStoreId.Default;
+
+			TestTelemetryWriter writer = ServiceProvider.GetRequiredService<TestTelemetryWriter>();
+			return (streamConfig, templateId, writer);
+		}
+
+		/// <summary>
+		/// Creates a job in the configured stream. Non-preflight unless a preflight commit is supplied via options.
+		/// </summary>
+		private async Task<IJob> CreateJobAsync(StreamConfig streamConfig, TemplateId templateId, CreateJobOptions options)
+		{
+			ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
+			IGraph graph = await GraphCollection.AddAsync(template);
+			return await JobService.CreateJobAsync(null, streamConfig, templateId, template.Hash, graph, "TestData Telemetry", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
+		}
+
+		/// <summary>
+		/// Parses a v2 test session document fixture into the (key, value) tuples consumed by <see cref="ITestDataCollectionV2.AddAsync"/>.
+		/// </summary>
+		private static (string key, BsonDocument value)[] ParseSessionData(string[] lines)
+		{
+			BsonDocument testData = BsonDocument.Parse(String.Join('\n', lines));
+			List<(string key, BsonDocument value)> data = new List<(string key, BsonDocument value)>();
+			foreach (BsonValue item in testData.GetValue("items").AsBsonArray.ToList())
+			{
+				BsonDocument value = item.AsBsonDocument.GetValue("data").AsBsonDocument;
+				data.Add((item.AsBsonDocument.GetValue("key").AsString, value));
+			}
+			return data.ToArray();
+		}
+
+		private static IList<Tuple<TelemetryRecordMeta?, Hashtable>> GetPayloads(TestTelemetryWriter writer)
+		{
+			return writer.RecordedTelemetry.TryGetValue(TelemetryStoreId.Default, out IList<Tuple<TelemetryRecordMeta?, Hashtable>>? payloads) ? [.. payloads] : [];
+		}
+
+		/// <summary>
+		/// A non-preflight test data upload emits one test session event and one phase event per phase.
+		/// </summary>
+		[TestMethod]
+		public async Task TestSessionAndPhaseEmissionAsync()
+		{
+			(StreamConfig streamConfig, TemplateId templateId, TestTelemetryWriter writer) = await SetupTelemetryPreconditionsAsync();
+
+			IJob job = await CreateJobAsync(streamConfig, templateId, new CreateJobOptions());
+			IJobStep step = job.Batches[0].Steps[0];
+
+			await TestDataCollectionV2.AddAsync(job, step, ParseSessionData(_sessionTestDataV2Lines));
+
+			IList<Tuple<TelemetryRecordMeta?, Hashtable>> payloads = GetPayloads(writer);
+
+			// Exactly one test session event, reflecting the summary in the fixture.
+			List<Hashtable> sessions = payloads.Where(x => (x.Item2[EventNameKeyStr] as string) == TestSessionTelemetry.DefaultEventName).Select(x => x.Item2).ToList();
+			Assert.AreEqual(1, sessions.Count);
+			Hashtable session = sessions[0];
+			Assert.AreEqual(TestOutcome.Failure, session["Outcome"]);
+			Assert.AreEqual(1075, session["PhasesTotalCount"]);
+			Assert.AreEqual(1, session["PhasesFailedCount"]);
+			Assert.AreEqual("Editor", session["TestName"]);
+			Assert.IsFalse(String.IsNullOrEmpty(session["SessionId"] as string));
+			Assert.AreEqual(job.Id.ToString(), session["JobId"]?.ToString());
+
+			// The full metadata pairs are published, not just the reference id.
+			TestMetaEntryTelemetry[] metadata = (TestMetaEntryTelemetry[])session["Metadata"]!;
+			Assert.AreEqual(5, metadata.Length);
+			Assert.AreEqual("Win64", metadata.Single(x => x.Key == "Platform").Value);
+			Assert.AreEqual("EngineTest", metadata.Single(x => x.Key == "Project").Value);
+
+			// Tags are published as names, not reference ids.
+			string[] sessionTags = (string[])session["Tags"]!;
+			CollectionAssert.AreEquivalent(new[] { "Group", "Engine" }, sessionTags);
+
+			// One phase event per phase in the fixture (3).
+			List<Hashtable> phases = payloads.Where(x => (x.Item2[EventNameKeyStr] as string) == TestPhaseSessionTelemetry.DefaultEventName).Select(x => x.Item2).ToList();
+			Assert.AreEqual(3, phases.Count);
+			Assert.IsTrue(phases.All(p => !String.IsNullOrEmpty(p["PhaseName"] as string)));
+
+			// The failing phase carries its error fingerprint.
+			Hashtable failedPhase = phases.Single(p => (TestPhaseOutcome)p["Outcome"]! == TestPhaseOutcome.Failed);
+			Assert.AreEqual("a6efc189", failedPhase["ErrorFingerprint"] as string);
+
+			// Phase tags are the names of just that phase's tags.
+			CollectionAssert.AreEquivalent(new[] { "Engine" }, (string[])failedPhase["Tags"]!);
+		}
+
+		/// <summary>
+		/// Preflight jobs are excluded from temporal test data, so no test session or phase telemetry is emitted.
+		/// </summary>
+		[TestMethod]
+		public async Task TestPreflightJobEmitsNoTelemetryAsync()
+		{
+			(StreamConfig streamConfig, TemplateId templateId, TestTelemetryWriter writer) = await SetupTelemetryPreconditionsAsync();
+
+			CreateJobOptions options = new CreateJobOptions();
+			options.PreflightCommitId = CommitId.FromPerforceChange(999);
+
+			IJob job = await CreateJobAsync(streamConfig, templateId, options);
+			IJobStep step = job.Batches[0].Steps[0];
+
+			await TestDataCollectionV2.AddAsync(job, step, ParseSessionData(_sessionTestDataV2Lines));
+
+			IList<Tuple<TelemetryRecordMeta?, Hashtable>> payloads = GetPayloads(writer);
+			Assert.IsFalse(payloads.Any(x => (x.Item2[EventNameKeyStr] as string) == TestSessionTelemetry.DefaultEventName));
+			Assert.IsFalse(payloads.Any(x => (x.Item2[EventNameKeyStr] as string) == TestPhaseSessionTelemetry.DefaultEventName));
+		}
+
+		/// <summary>
+		/// A failure while publishing TestData telemetry must not interrupt ingestion: the test session document is still persisted.
+		/// The first failure abandons the remaining events.
+		/// </summary>
+		[TestMethod]
+		public async Task TestTelemetryFailureDoesNotLoseDataAsync()
+		{
+			(StreamConfig streamConfig, TemplateId templateId, TestTelemetryWriter writer) = await SetupTelemetryPreconditionsAsync();
+
+			// Make the writer fail for every TestData telemetry event (leaving unrelated events such as job creation intact).
+			int testDataWriteAttempts = 0;
+			writer.BeforeWriteEvent = payload =>
+			{
+				if (payload is TestSessionTelemetry || payload is TestPhaseSessionTelemetry)
+				{
+					testDataWriteAttempts++;
+					throw new InvalidOperationException("Simulated TestData telemetry failure");
+				}
+			};
+
+			IJob job = await CreateJobAsync(streamConfig, templateId, new CreateJobOptions());
+			IJobStep step = job.Batches[0].Steps[0];
+
+			// Ingestion must complete without surfacing the telemetry failure.
+			await TestDataCollectionV2.AddAsync(job, step, ParseSessionData(_sessionTestDataV2Lines));
+
+			// The test session document was still persisted despite every TestData telemetry write throwing.
+			IReadOnlyList<ITestSession> sessions = await TestDataCollectionV2.FindTestSessionsAsync(new[] { streamConfig.Id });
+			Assert.AreEqual(1, sessions.Count);
+
+			// And no TestData telemetry was captured, confirming the failure path was exercised.
+			IList<Tuple<TelemetryRecordMeta?, Hashtable>> payloads = GetPayloads(writer);
+			Assert.IsFalse(payloads.Any(x => (x.Item2[EventNameKeyStr] as string) == TestSessionTelemetry.DefaultEventName));
+			Assert.IsFalse(payloads.Any(x => (x.Item2[EventNameKeyStr] as string) == TestPhaseSessionTelemetry.DefaultEventName));
+
+			// The first failure short-circuited the three phase events.
+			Assert.AreEqual(1, testDataWriteAttempts);
+		}
+
+		// A v2 test session document: one session (outcome Failure) with three phases (two Success, one Failed with an error fingerprint).
+		private readonly string[] _sessionTestDataV2Lines =
+		{
+			@"{",
+			@"  ""items"": [",
+			@"        {",
+			@"            ""key"": ""UE.Automation(Group:Editor) EngineTest"",",
+			@"            ""data"": {",
+			@"   		      ""version"" : 2,",
+			@"                ""summary"": {",
+			@"                   ""testName"": ""Editor"",",
+			@"        		     ""dateTime"": ""2025-03-03T18:14:04"",",
+			@"		             ""timeElapseSec"": 207.02324,",
+			@"        		     ""phasesTotalCount"": 1075,",
+			@"		             ""phasesSucceededCount"": 1074,",
+			@"        		     ""phasesUndefinedCount"": 0,",
+			@"		             ""phasesFailedCount"": 1",
+			@"        		  },",
+			@"                ""phases"": [",
+			@"                    {",
+			@"                        ""key"": ""874a6711"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBitFlags"",",
+			@"                        ""dateTime"": ""2025-03-03T18:07:55"",",
+			@"                        ""timeElapseSec"": 0.0879574,",
+			@"                        ""outcome"": ""Success"",",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                    },",
+			@"                    {",
+			@"                        ""key"": ""03f772e3"",",
+			@"                        ""name"": ""EditConditionParser.EvaluateBool"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:08"",",
+			@"                        ""timeElapseSec"": 0.008163903,",
+			@"                        ""outcome"": ""Success"",",
+			@"                        ""tags"": [""Group""],",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ]",
+			@"                   },",
+			@"                   {",
+			@"                        ""key"": ""62d99b42"",",
+			@"                        ""name"": ""Editor.Failing.Test"",",
+			@"                        ""dateTime"": ""2025-03-03T18:08:14"",",
+			@"                        ""timeElapseSec"": 0.1961886,",
+			@"                        ""outcome"": ""Failed"",",
+			@"                        ""errorFingerprint"": ""a6efc189"",",
+			@"                        ""tags"": [""Engine""],",
+			@"                        ""deviceKeys"": [",
+			@"                            ""9AF6B8CC484096D351EC56ABDFBB919F""",
+			@"                        ],",
+			@"                        ""eventStreamPath"": ""Engine/Programs/AutomationTool/Saved/Logs/UE.EditorAutomation/EventStreams/62d99b42.json""",
+			@"                   }",
+			@"                ],",
+			@"                ""tags"": [""Group"", ""Engine""],",
+			@"                ""metadata"": {",
+			@"                    ""Platform"": ""Win64"",",
+			@"                    ""BuildTarget"": ""Editor"",",
+			@"                    ""Configuration"": ""Development"",",
+			@"                    ""Project"": ""EngineTest"",",
+			@"                    ""RHI"": ""default""",
+			@"                }",
+			@"            }",
+			@"        }",
+			@"    ]",
+			@"}"
+		};
 	}
 }

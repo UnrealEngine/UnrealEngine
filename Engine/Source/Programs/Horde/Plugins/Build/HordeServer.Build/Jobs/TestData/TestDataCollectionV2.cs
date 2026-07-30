@@ -1,14 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Analytics;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
+using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Users;
 using HordeServer.Auditing;
 using HordeServer.Server;
+using HordeServer.Streams;
+using HordeServer.Telemetry;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -791,6 +795,8 @@ namespace HordeServer.Jobs.TestData
 		readonly IMongoCollection<TestHealthReportDocument> _testHealthReports;
 		readonly IMongoCollection<TestIssueDocument> _testIssues;
 		readonly IOptions<BuildServerConfig> _staticBuildConfig;
+		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly ITelemetryWriter _telemetryWriter;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 		readonly IAuditLog<TestId> _auditLog;
@@ -799,13 +805,15 @@ namespace HordeServer.Jobs.TestData
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger, IAuditLog<TestId> auditLog, IAuditLog<TestIssueId> issueLog, IOptions<BuildServerConfig> staticBuildConfig)
+		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger, IAuditLog<TestId> auditLog, IAuditLog<TestIssueId> issueLog, IOptions<BuildServerConfig> staticBuildConfig, IOptionsMonitor<BuildConfig> buildConfig, ITelemetryWriter telemetryWriter)
 		{
 			_tracer = tracer;
 			_logger = logger;
 			_auditLog = auditLog;
 			_issueLog = issueLog;
 			_staticBuildConfig = staticBuildConfig;
+			_buildConfig = buildConfig;
+			_telemetryWriter = telemetryWriter;
 
 			List<MongoIndex<TestDataDocument>> indexes = new List<MongoIndex<TestDataDocument>>();
 			indexes.Add(keys => keys.Descending(x => x.JobId).Descending(x => x.StepId));
@@ -1224,6 +1232,15 @@ namespace HordeServer.Jobs.TestData
 				return;
 			}
 
+			// Resolve the telemetry store for the job's stream, if telemetry is enabled and configured.
+			TelemetryStoreId telemetryStoreId = default;
+			bool emitTelemetry = false;
+			if (_telemetryWriter.Enabled && _buildConfig.CurrentValue.TryGetStream(job.StreamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
+			{
+				telemetryStoreId = streamConfig.TelemetryStoreId;
+				emitTelemetry = true;
+			}
+
 			foreach (TestDataDocument document in data)
 			{
 				AutomatedTestSessionData testSession = BsonSerializer.Deserialize<AutomatedTestSessionData>(document.Data);
@@ -1288,6 +1305,8 @@ namespace HordeServer.Jobs.TestData
 
 				// phase session
 				List<TestPhaseSessionDocument> phaseSessions = new();
+				// Telemetry inputs
+				List<(TestPhaseSessionDocument phaseDoc, string phaseName, IReadOnlyList<ITestTagRef>? tags)> phaseTelemetryInputs = new();
 				foreach (AutomatedTestSessionData.TestPhase phase in testSession.Phases)
 				{
 					ITestPhaseRef phaseRef = await AddTestPhaseAsync(testRef.Id, phase.Key, phase.Name, cancellationToken);
@@ -1313,7 +1332,8 @@ namespace HordeServer.Jobs.TestData
 					}
 					phaseDoc.Duration = TimeSpan.FromSeconds(phase.TimeElapseSec);
 					// tags
-					phaseDoc.Tags = tags?.Where(tag => phase.Tags?.Contains(tag.Name) ?? false).Select(tag => tag.Id).ToList();
+					List<ITestTagRef>? phaseTags = tags?.Where(tag => phase.Tags?.Contains(tag.Name) ?? false).ToList();
+					phaseDoc.Tags = phaseTags?.Select(tag => tag.Id).ToList();
 					// collect any error fingerprint
 					if (phase.Outcome != TestPhaseOutcome.Success && phase.ErrorFingerprint != null && errorFingerprints.Count < 50)
 					{
@@ -1332,6 +1352,11 @@ namespace HordeServer.Jobs.TestData
 					}
 
 					phaseSessions.Add(phaseDoc);
+
+					if (emitTelemetry)
+					{
+						phaseTelemetryInputs.Add((phaseDoc, phaseRef.Name, phaseTags));
+					}
 				}
 				if (phaseSessions.Count > 0)
 				{
@@ -1344,6 +1369,35 @@ namespace HordeServer.Jobs.TestData
 				}
 
 				await _testSessions.InsertOneAsync(sessionDoc, null, cancellationToken);
+
+				// Emit test session and phase telemetry.
+				if (emitTelemetry)
+				{
+					string testId = testRef.Id.ToString();
+					int totalCount = phaseTelemetryInputs.Count + 1;
+					int emittedCount = 0;
+
+					Exception? failure = TryWriteTestTelemetry(telemetryStoreId, () => new TestSessionTelemetry(job, sessionDoc, testRef.Name, metadata.Entries, tags));
+					if (failure == null)
+					{
+						emittedCount++;
+						foreach ((TestPhaseSessionDocument phaseDoc, string phaseName, IReadOnlyList<ITestTagRef>? phaseTagRefs) in phaseTelemetryInputs)
+						{
+							failure = TryWriteTestTelemetry(telemetryStoreId, () => new TestPhaseSessionTelemetry(job, phaseDoc, testId, testRef.Name, phaseName, phaseTagRefs));
+							if (failure != null)
+							{
+								break;
+							}
+							emittedCount++;
+						}
+					}
+
+					if (failure != null)
+					{
+						emitTelemetry = false;
+						_logger.LogError(failure, "Failed to publish test telemetry for job: {JobId} step: {StepId} test: {Test}. Abandoned {AbandonedCount} of {TotalCount} events; telemetry disabled for the remainder of this step.", job.Id, step.Id, testRef.Name, totalCount - emittedCount, totalCount);
+					}
+				}
 
 				// Update test issue occurence tracking
 				foreach (KeyValuePair<string, List<ITestPhaseRef>> fingerprint in errorFingerprints)
@@ -1359,6 +1413,22 @@ namespace HordeServer.Jobs.TestData
 						}
 					}
 				}
+			}
+		}
+
+		/// <summary>
+		/// Builds and emits a single telemetry event, guarding against any failure during construction or emission
+		/// </summary>
+		private Exception? TryWriteTestTelemetry(TelemetryStoreId telemetryStoreId, Func<AbstractTelemetryRecord> telemetryFactory)
+		{
+			try
+			{
+				_telemetryWriter.WriteEvent(telemetryStoreId, telemetryFactory());
+				return null;
+			}
+			catch (Exception ex)
+			{
+				return ex;
 			}
 		}
 
