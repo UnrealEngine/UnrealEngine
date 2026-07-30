@@ -216,7 +216,6 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 			if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct))
 			{
 				Reset();
-				ReportError(TempPath.Get(TEXT("Unknown path")), TEXT("Path is not valid."));
 			}
 		}
 		else
@@ -265,7 +264,6 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct))
 		{
 			Reset();
-			ReportError(TempPath.Get(TEXT("Unknown path")), TEXT("Path is not valid."));
 		}
 	}
 	else
