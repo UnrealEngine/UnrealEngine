@@ -29,7 +29,7 @@ public:
 	 * @param Path - Content folder path where the asset should be created. Defaults to "/Game/Dataflow"
 	 * @return The full asset path of the created graph, or empty string on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Graph")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Graph")
 	static FString CreateGraph(
 		const FString& Name,
 		const FString& Path);
@@ -40,7 +40,7 @@ public:
 	 * @param Graph - The Dataflow asset to inspect
 	 * @return JSON string with graph structure (nodes + connections), or error message on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Graph")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "Dataflow|Graph")
 	static FString GetGraphStructure(const UDataflow* Graph);
 
 	// Node Types ------------------------------------------------------------------------------------------------------
@@ -51,7 +51,7 @@ public:
 	 * @param bCommonOnly - When true, only return non-deprecated non-experimental nodes. Default is true.
 	 * @return JSON array of node type names
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|NodeTypes")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "Dataflow|NodeTypes")
 	static FString ListNodeTypes(const bool bCommonOnly = true);
 
 	/**
@@ -61,7 +61,7 @@ public:
 	 * @param TypeName - The node type name (e.g., "FAddFloatsDataflowNode")
 	 * @return JSON object with name, category, tooltip, inputPins, outputPins, and properties
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|NodeTypes")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "Dataflow|NodeTypes")
 	static FString GetNodeTypeSchema(const FString& TypeName);
 
 	// Nodes -----------------------------------------------------------------------------------------------------------
@@ -77,7 +77,7 @@ public:
 	 * @param Y          - Y position in the graph editor (default 0, typical node height ~100)
 	 * @return The newly created UDataflowEdNode, or nullptr on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Nodes")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Nodes")
 	static UDataflowEdNode* AddNode(
 		UDataflow* Graph,
 		const FString& TypeName,
@@ -92,7 +92,7 @@ public:
 	 * @param Node       - The EdNode to modify
 	 * @param JsonParams - JSON object of property overrides (e.g., {"Value": 3.14})
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Nodes")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Nodes")
 	static void UpdateNode(UDataflowEdNode* Node, const FString& JsonParams);
 
 	/**
@@ -101,7 +101,7 @@ public:
 	 * @param Node - The EdNode to query
 	 * @return JSON string with node info, or error message on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Nodes")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "Dataflow|Nodes")
 	static FString GetNodeInfo(UDataflowEdNode* Node);
 
 	/**
@@ -111,7 +111,7 @@ public:
 	 * @param X    - New X position
 	 * @param Y    - New Y position
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Nodes")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Nodes")
 	static void RepositionNode(UDataflowEdNode* Node, const int32 X, const int32 Y);
 
 	/**
@@ -120,7 +120,7 @@ public:
 	 * @param Graph - The Dataflow asset containing the node
 	 * @param Node  - The EdNode to remove
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Nodes")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Nodes")
 	static void RemoveNode(UDataflow* Graph, UDataflowEdNode* Node);
 
 	// Connections -----------------------------------------------------------------------------------------------------
@@ -134,7 +134,7 @@ public:
 	 * @param ToPin    - Name of the input pin on the destination node
 	 * @return true on success, false on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Connections")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Connections")
 	static bool ConnectNodePins(
 		UDataflowEdNode* FromNode, const FString& FromPin,
 		UDataflowEdNode* ToNode,   const FString& ToPin);
@@ -147,7 +147,7 @@ public:
 	 * @param ToNode   - The destination EdNode
 	 * @param ToPin    - Name of the input pin on the destination node
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Connections")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Connections")
 	static void DisconnectNodePins(
 		UDataflowEdNode* FromNode, const FString& FromPin,
 		UDataflowEdNode* ToNode,   const FString& ToPin);
@@ -161,7 +161,7 @@ public:
 	 * @param Graph - The Dataflow asset to inspect
 	 * @return JSON array of variable descriptors, or empty string on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Variables")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "Dataflow|Variables")
 	static FString ListVariables(const UDataflow* Graph);
 
 	/**
@@ -179,7 +179,7 @@ public:
 	 * @param Type  - Type string as described above
 	 * @return true on success, false if the variable already exists or the type cannot be resolved
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Variables")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Variables")
 	static bool AddVariable(UDataflow* Graph, const FString& Name, const FString& Type);
 
 	/**
@@ -188,7 +188,7 @@ public:
 	 * @param Graph - The Dataflow asset to modify
 	 * @param Name  - Name of the variable to remove
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Variables")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Variables")
 	static void RemoveVariable(UDataflow* Graph, const FString& Name);
 
 	/**
@@ -201,7 +201,7 @@ public:
 	 * @param Value - Serialized string value to assign
 	 * @return true on success, false if the variable is not found or the value cannot be parsed
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Variables")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Variables")
 	static bool SetVariable(UDataflow* Graph, const FString& Name, const FString& Value);
 
 	// Comments --------------------------------------------------------------------------------------------------------
@@ -215,7 +215,7 @@ public:
 	 * @param Color   - Background color of the comment box (defaults to White)
 	 * @return Node ID string of the created comment node, or empty string on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Comments")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Comments")
 	static FString AddCommentBox(
 		UDataflow* Graph,
 		const TArray<UDataflowEdNode*>& Nodes,
@@ -228,7 +228,7 @@ public:
 	 * @param Graph     - The Dataflow asset containing the comment
 	 * @param CommentId - The node GUID string returned by AddCommentBox
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Comments")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Comments")
 	static void RemoveCommentBox(UDataflow* Graph, const FString& CommentId);
 
 	// Assets ----------------------------------------------------------------------------------------------------------
@@ -243,7 +243,7 @@ public:
 	 *
 	 * @return JSON array of compatible asset type descriptors
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Assets")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "Dataflow|Assets")
 	static FString ListDataflowCompatibleAssetTypes();
 
 	/**
@@ -256,7 +256,7 @@ public:
 	 * @param Path      - Content folder path where the asset should be created. Defaults to "/Game/Dataflow"
 	 * @return The full asset path of the created asset, or empty string on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Assets")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Assets")
 	static FString CreateDataflowCompatibleAsset(
 		const FString& ClassName,
 		const FString& Name,
@@ -274,7 +274,7 @@ public:
 	 *                     (equivalent to CreateDataflowCompatibleAsset).
 	 * @return The full asset path of the created asset, or empty string on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Assets")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Assets")
 	static FString CreateDataflowCompatibleAssetFromTemplate(
 		const FString& ClassName,
 		const FString& Name,
@@ -293,7 +293,7 @@ public:
 	 *         "templateId" is opaque - pass it back to AssignDataflowTemplate or
 	 *         CreateDataflowCompatibleAssetFromTemplate.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Templates")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "Dataflow|Templates")
 	static FString ListDataflowTemplatesForAssetClass(
 		const FString& ClassName,
 		const bool bIncludeBlank = true);
@@ -307,6 +307,6 @@ public:
 	 *                     Pass an empty string to assign a fresh empty graph.
 	 * @return true on success, false on failure
 	 */
-	UFUNCTION(meta=(AICallable), Category = "Dataflow|Templates")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "Dataflow|Templates")
 	static bool AssignDataflowTemplate(UObject* Asset, const FString& TemplateId);
 };

@@ -52,7 +52,7 @@ public:
 	 * @param ChaosClothAssetPath Object path to the source UChaosClothAssetBase (cloth or outfit asset).
 	 * @return List of created clothing assets, or empty if failed.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static TArray<FString> CreateClothingAsset(
 		const FString& SkeletalMeshPath,
 		const FString& ChaosClothAssetPath);
@@ -72,7 +72,7 @@ public:
 	 *    (0 to NumClothingLods-1 as reported by ListClothingAssets).
 	 * @return True if the binding succeeded.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static bool AssignClothingToSection(
 		const FString& SkeletalMeshPath,
 		const FString& ClothingAssetName,
@@ -88,7 +88,7 @@ public:
 	 * @param SectionIndex Section index within the LOD.
 	 * @return True if a binding was found and removed.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static bool RemoveClothingFromSection(
 		const FString& SkeletalMeshPath,
 		int32 LodIndex,
@@ -103,7 +103,7 @@ public:
 	 * @param SkeletalMeshPath Object path to the target USkeletalMesh asset.
 	 * @return Array of clothing asset info structs.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "ChaosClothAsset")
 	static TArray<FClothingAssetInfo> ListClothingAssets(const FString& SkeletalMeshPath);
 
 	/**
@@ -113,7 +113,7 @@ public:
 	 * @param SectionIndex Section index within the LOD.
 	 * @return The name of the clothing asset, or empty if none bound.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "ChaosClothAsset")
 	static FString GetSectionClothing(
 		const FString& SkeletalMeshPath,
 		int32 LodIndex,
@@ -129,7 +129,7 @@ public:
 	 * @param AssetName         Name of the new asset; empty for default ("CA_Converted_<source>").
 	 * @return Object path of the new UChaosClothAsset; empty on failure.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "ChaosClothAsset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "ChaosClothAsset")
 	static FString ConvertClothingAssetCommonToChaosClothAsset(
 		const FString& SkeletalMeshPath,
 		const FString& ClothingAssetName,
