@@ -886,7 +886,7 @@ FVector FPhysicsAssetEditorEditMode::GetWidgetLocation() const
 	if (const FPhysicsAssetEditorSharedData::FSelection* const SelectedObject = SharedData->GetSelectedBodyOrPrimitive())
 	{
 		const int32 BoneIndex = SharedData->EditorSkelComp->GetBoneIndex(SharedData->PhysicsAsset->SkeletalBodySetups[SelectedObject->GetIndex()]->BoneName);
-		check(SelectedObject->GetPrimitiveIndex() != INDEX_NONE); // Expected valid primitive index - all body selections should reference a valid primitive
+
 		if((BoneIndex != INDEX_NONE) && (SelectedObject->GetPrimitiveIndex() != INDEX_NONE))
 		{
 			FTransform BoneTM = SharedData->EditorSkelComp->GetBoneTransform(BoneIndex);
@@ -894,6 +894,10 @@ FVector FPhysicsAssetEditorEditMode::GetWidgetLocation() const
 			BoneTM.RemoveScaling();
 
 			return SharedData->EditorSkelComp->GetPrimitiveTransform(BoneTM, SelectedObject->GetIndex(), SelectedObject->GetPrimitiveType(), SelectedObject->GetPrimitiveIndex(), Scale).GetTranslation();
+		}
+		else if(SelectedObject->GetPrimitiveIndex() == INDEX_NONE)
+		{
+			UE_LOGF(LogPhysics, Warning, "%hs Selected Body or Primitive has an invalid primitive index", __FUNCTION__);
 		}
 	}
 	else if (SharedData->GetSelectedCoM())
