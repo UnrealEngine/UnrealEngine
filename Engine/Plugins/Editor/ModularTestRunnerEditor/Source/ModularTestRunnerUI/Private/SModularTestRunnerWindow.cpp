@@ -23,6 +23,9 @@
 #include "PropertyEditorModule.h"
 #include "Styling/StyleColors.h"
 #include "TestItems.h"
+#include "Widgets/Views/SExpanderArrow.h"
+#include "Widgets/Views/SHeaderRow.h"
+#include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -38,6 +41,54 @@
 
 namespace ModularTestRunnerWindow::Private
 {
+	static const FName CheckedColumnId("Checked");
+	static const FName NameColumnId("Name");
+
+	class SModularTestRunnerRow : public SMultiColumnTableRow<FTestItemPtr>
+	{
+	public:
+		SLATE_BEGIN_ARGS(SModularTestRunnerRow) {}
+			SLATE_ARGUMENT(TSharedPtr<SWidget>, CheckboxContent)
+			SLATE_ARGUMENT(TSharedPtr<SWidget>, NameContent)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
+		{
+			CheckboxContent = InArgs._CheckboxContent;
+			NameContent = InArgs._NameContent;
+
+			SMultiColumnTableRow<FTestItemPtr>::Construct(FSuperRowType::FArguments().Padding(FMargin(0.f, 1.f, 0.f, 1.f)), OwnerTable);
+		}
+
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+		{
+			if (ColumnName == CheckedColumnId)
+			{
+				return CheckboxContent.ToSharedRef();
+			}
+
+			return SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SExpanderArrow, SharedThis(this))
+			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
+			[
+				NameContent.ToSharedRef()
+			];
+		}
+
+	private:
+		TSharedPtr<SWidget> CheckboxContent;
+		TSharedPtr<SWidget> NameContent;
+	};
+
 	const FSlateBrush* GetStatusIcon(EAutomationState Status)
 	{
 		switch (Status)
@@ -170,8 +221,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 	ViewModel->OnDataChanged.AddSP(this, &SModularTestRunnerWindow::OnDataChanged);
 	ViewModel->OnRunStateChanged.AddSP(this, &SModularTestRunnerWindow::OnRunStateChanged);
 
-	// An active display filter scopes the count/dispatch to visible rows; an unbuilt filter map means show-all.
-	ViewModel->SetVisibilityFilter([this](const TSharedPtr<FTestItemBase>& Item) { return FilteredItems.IsEmpty() || DoesItemPassesFilters(Item); });
+	ViewModel->SetVisibilityFilter([this](const TSharedPtr<FTestItemBase>& Item) { return IsItemVisibleForScope(Item); });
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs Args;
@@ -179,6 +229,27 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 	Args.bAllowSearch = false;
 	Args.bShowOptions = false;
 	DetailsView = PropertyModule.CreateDetailView(Args);
+
+	SAssignNew(TreeHeaderRow, SHeaderRow)
+
+	+ SHeaderRow::Column(ModularTestRunnerWindow::Private::CheckedColumnId)
+	.FixedWidth(28.f)
+	.HAlignHeader(HAlign_Center)
+	.VAlignHeader(VAlign_Center)
+	.HAlignCell(HAlign_Center)
+	.VAlignCell(VAlign_Center)
+	.DefaultLabel(FText::GetEmpty())
+	[
+		SNew(SCheckBox)
+		.ToolTipText(LOCTEXT("AllItemsCheckboxTooltip", "Check all items passing the current filter. Unchecking clears every item, including filtered-out ones."))
+		.IsEnabled_Lambda([this]() { return ComputeFilteredAllItemsCheckState().IsSet(); })
+		.IsChecked(this, &SModularTestRunnerWindow::GetAllItemsCheckState)
+		.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnAllItemsCheckStateChanged)
+	]
+
+	+ SHeaderRow::Column(ModularTestRunnerWindow::Private::NameColumnId)
+	.FillWidth(1.f)
+	.DefaultLabel(LOCTEXT("NameColumnLabel", "Tests"));
 
 	ChildSlot
 	[
@@ -204,38 +275,6 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 			.Padding(0.f, 0.f, 2.f, 0.f)
 			[
 				BuildRefreshButton()
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Fill)
-			.Padding(0.f, 0.f, 2.f, 0.f)
-			[
-				SNew(SButton)
-				.VAlign(VAlign_Center)
-				.Text(LOCTEXT("CheckAllButton", "Check all"))
-				.ToolTipText(LOCTEXT("CheckAllTooltip", "Check all items passing the current filter"))
-				.OnClicked_Lambda([this]()
-				{
-					SetCheckStateForAllItems(true); 
-					return FReply::Handled();
-				})
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Fill)
-			.Padding(0.f, 0.f, 2.f, 0.f)
-			[
-				SNew(SButton)
-				.VAlign(VAlign_Center)
-				.Text(LOCTEXT("UncheckAllButton", "Uncheck all"))
-				.ToolTipText(LOCTEXT("UncheckAllTooltip", "Uncheck all items"))
-				.OnClicked_Lambda([this]()
-				{
-					SetCheckStateForAllItems(false);
-					return FReply::Handled();
-				})
 			]
 
 			+ SHorizontalBox::Slot()
@@ -349,6 +388,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 				.Value(0.65f)
 				[
 					SAssignNew(TreeView, STreeView<FTestItemPtr>)
+					.HeaderRow(TreeHeaderRow)
 					.TreeItemsSource(&FilteredRootItems)
 					.OnGenerateRow(this, &SModularTestRunnerWindow::OnGenerateRow)
 					.OnGetChildren(this, &SModularTestRunnerWindow::OnGetChildren)
@@ -435,32 +475,16 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 		? FModularTestRunnerStyle::Get().GetFontStyle("ModularTestRunner.PluginSection") 
 		: FModularTestRunnerStyle::Get().GetFontStyle("ModularTestRunner.Section");
 
-	float ExtraLeftPadding = 0.f;
-	if (Item->GetType() == FTestItemBase::EItemType::Suite)
-	{
-		ExtraLeftPadding = 12.f;
-	}
-	else if (Item->GetType() == FTestItemBase::EItemType::Test)
-	{
-		ExtraLeftPadding = 24.f;
-	}
-
 	const TArray<FString>& Tokens = Item->GetTagTokens();
 
 	const bool bHasTagChips = Item->GetType() == FTestItemBase::EItemType::Test && Tokens.Num() > 0;
 
-	const TSharedRef<SHorizontalBox> RowBox = SNew(SHorizontalBox)
-
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.VAlign(VAlign_Center)
-	.Padding(2.f, 0.f, 2.f, 0.f)
-	[
-		SNew(SCheckBox)
+	const TSharedRef<SWidget> CheckboxWidget = SNew(SCheckBox)
 		.IsEnabled_Lambda([Item]() { return ModularTestRunnerUICore::HasRunnableContent(Item); })
 		.IsChecked(this, &SModularTestRunnerWindow::GetCheckState, Item)
-		.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnCheckStateChanged, Item)
-	]
+		.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnCheckStateChanged, Item);
+
+	const TSharedRef<SHorizontalBox> NameBox = SNew(SHorizontalBox)
 
 	//Status icon
 	+ SHorizontalBox::Slot()
@@ -509,7 +533,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 			];
 		}
 
-		RowBox->AddSlot()
+		NameBox->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(4.f, 0.f, 0.f, 0.f)
@@ -519,7 +543,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 	}
 
 	// Mount status suffix
-	RowBox->AddSlot()
+	NameBox->AddSlot()
 	.AutoWidth()
 	.VAlign(VAlign_Center)
 	.Padding(8.f, 0.f, 0.f, 0.f)
@@ -544,7 +568,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 
 	if (LiveRowVisibility.IsBound())
 	{
-		RowBox->AddSlot()
+		NameBox->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(8.f, 0.f, 0.f, 0.f)
@@ -553,7 +577,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 			.Visibility(LiveRowVisibility)
 		];
 
-		RowBox->AddSlot()
+		NameBox->AddSlot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(4.f, 0.f, 0.f, 0.f)
@@ -565,12 +589,10 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 		];
 	}
 
-	return SNew(STableRow<FTestItemPtr>, OwnerTable)
-	.Padding(FMargin(ExtraLeftPadding, 1.f, 0.f, 1.f))
-	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); })
-	[
-		RowBox
-	];
+	return SNew(ModularTestRunnerWindow::Private::SModularTestRunnerRow, OwnerTable)
+	.CheckboxContent(CheckboxWidget)
+	.NameContent(NameBox)
+	.IsEnabled_Lambda([this, Item]() { return Item->IsValid() && !ViewModel->IsMountInFlight(); });
 }
 
 TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(TSharedRef<FTestLogMessage> Message, const TSharedRef<STableViewBase>& OwnerTable) const
@@ -895,6 +917,24 @@ void SModularTestRunnerWindow::SetCheckStateForAllItems(bool bCheckAllItems)
 	}
 }
 
+TOptional<ECheckBoxState> SModularTestRunnerWindow::ComputeFilteredAllItemsCheckState() const
+{
+	const TFunction<bool(const TSharedPtr<FTestItemBase>&)> PassesFilter = [this](const TSharedPtr<FTestItemBase>& Item) { return IsItemVisibleForScope(Item); };
+
+	return ModularTestRunnerUICore::ComputeAllItemsCheckState(ViewModel->GetRootItems(), PassesFilter);
+}
+
+ECheckBoxState SModularTestRunnerWindow::GetAllItemsCheckState() const
+{
+	return ComputeFilteredAllItemsCheckState().Get(ECheckBoxState::Unchecked);
+}
+
+void SModularTestRunnerWindow::OnAllItemsCheckStateChanged(ECheckBoxState)
+{
+	// Slate collapses a partial-state click to Unchecked; a partial scope must arm, not clear.
+	SetCheckStateForAllItems(GetAllItemsCheckState() != ECheckBoxState::Checked);
+}
+
 void SModularTestRunnerWindow::UpdateMessageLogs()
 {
 	MessageLogs = SelectedItem.IsValid() ? SelectedItem->GetMessageLogs() : TArray<TSharedRef<FTestLogMessage>>();
@@ -908,6 +948,12 @@ bool SModularTestRunnerWindow::DoesItemPassesFilters(const FTestItemPtr& Item) c
 	}
 
 	return false;
+}
+
+// An unbuilt filter map means show-all: nothing has been filtered yet, so every item is still in scope.
+bool SModularTestRunnerWindow::IsItemVisibleForScope(const TSharedPtr<FTestItemBase>& Item) const
+{
+	return FilteredItems.IsEmpty() || DoesItemPassesFilters(Item);
 }
 
 void SModularTestRunnerWindow::OnGetChildren(FTestItemPtr Item, TArray<FTestItemPtr>& OutChildren)

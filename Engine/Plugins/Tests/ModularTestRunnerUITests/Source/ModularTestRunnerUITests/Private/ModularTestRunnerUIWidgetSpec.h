@@ -28,6 +28,7 @@ public:
 	static FText GetRunButtonLabel(const SModularTestRunnerWindow& Window);
 	static bool IsRunButtonEnabled(const SModularTestRunnerWindow& Window);
 	static ECheckBoxState GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
+	static ECheckBoxState GetAllItemsCheckState(const SModularTestRunnerWindow& Window);
 	static FTestItemPtr GetSelectedItem(const SModularTestRunnerWindow& Window);
 	static const TArray<FTestItemPtr>& GetFilteredRootItems(const SModularTestRunnerWindow& Window);
 	static const TArray<TSharedRef<FTestLogMessage>>& GetMessageLogs(const SModularTestRunnerWindow& Window);
@@ -35,11 +36,13 @@ public:
 	static bool DoesItemPassFilter(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 
 	static void SetCheckStateForAllItems(SModularTestRunnerWindow& Window, bool bCheckAllItems);
+	static void OnAllItemsCheckStateChanged(SModularTestRunnerWindow& Window, ECheckBoxState NewState);
 	static void OnItemDoubleClicked(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static void OnSelectionChanged(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static void OnFilterTextChanged(SModularTestRunnerWindow& Window, const FText& FilterText);
 
 	static TSharedRef<ITableRow> GenerateItemRow(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
+	static TSharedPtr<SWidget> GetTreeHeaderRow(const SModularTestRunnerWindow& Window);
 	static void SetTreeSelection(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static TSharedPtr<SWidget> OnContextMenuOpening(const SModularTestRunnerWindow& Window);
 	static void SetLogSelection(SModularTestRunnerWindow& Window, const TSharedRef<FTestLogMessage>& Message);

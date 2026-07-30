@@ -1031,6 +1031,142 @@ void UModularTestRunnerUICheckSpec::Define()
 		});
 	});
 
+	Describe(TEXT("ComputeAllItemsCheckState"), [this]()
+	{
+		It(TEXT("AllItems_UniformCheckedLeavesReadChecked"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakeShared<FPluginItem>(TEXT("PluginA"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("PluginA")), true);
+			const TSharedPtr<FSuiteItem> Suite = MakeShared<FSuiteItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FTestCaseItem> FirstLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> SecondLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUITaggedSmoke>());
+
+			Plugin->AddChild(Suite);
+			Suite->AddChild(FirstLeaf);
+			Suite->AddChild(SecondLeaf);
+
+			const TArray<TSharedPtr<FTestItemBase>> Roots = { Plugin };
+
+			const TOptional<ECheckBoxState> AllChecked = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots);
+			TEST_REQUIRE_TRUE(TEXT("A tree with checkable leaves folds to a set state"), AllChecked.IsSet());
+			TEST_ASSERT_TRUE(TEXT("Uniformly checked leaves read Checked"), AllChecked.GetValue() == ECheckBoxState::Checked);
+
+			FirstLeaf->SetChecked(false);
+			SecondLeaf->SetChecked(false);
+
+			const TOptional<ECheckBoxState> NoneChecked = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots);
+			TEST_REQUIRE_TRUE(TEXT("The unchecked fold still reads a set state"), NoneChecked.IsSet());
+			TEST_ASSERT_TRUE(TEXT("Uniformly unchecked leaves read Unchecked"), NoneChecked.GetValue() == ECheckBoxState::Unchecked);
+		});
+
+		It(TEXT("AllItems_MixedLeavesReadUndetermined"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakeShared<FPluginItem>(TEXT("PluginA"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("PluginA")), true);
+			const TSharedPtr<FSuiteItem> Suite = MakeShared<FSuiteItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FTestCaseItem> CheckedLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> UncheckedLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUITaggedSmoke>());
+
+			UncheckedLeaf->SetChecked(false);
+
+			Plugin->AddChild(Suite);
+			Suite->AddChild(CheckedLeaf);
+			Suite->AddChild(UncheckedLeaf);
+
+			const TArray<TSharedPtr<FTestItemBase>> Roots = { Plugin };
+
+			const TOptional<ECheckBoxState> Mixed = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots);
+			TEST_REQUIRE_TRUE(TEXT("A mixed tree folds to a set state"), Mixed.IsSet());
+			TEST_ASSERT_TRUE(TEXT("Mixed leaves read Undetermined"), Mixed.GetValue() == ECheckBoxState::Undetermined);
+		});
+
+		It(TEXT("AllItems_FilterScopesTheFold"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakeShared<FPluginItem>(TEXT("PluginA"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("PluginA")), true);
+			const TSharedPtr<FSuiteItem> Suite = MakeShared<FSuiteItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FTestCaseItem> VisibleLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> HiddenLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUITaggedSmoke>());
+
+			HiddenLeaf->SetChecked(false);
+
+			Plugin->AddChild(Suite);
+			Suite->AddChild(VisibleLeaf);
+			Suite->AddChild(HiddenLeaf);
+
+			const TArray<TSharedPtr<FTestItemBase>> Roots = { Plugin };
+
+			const TFunction<bool(const TSharedPtr<FTestItemBase>&)> OnlyVisibleLeaf = [VisibleLeaf](const TSharedPtr<FTestItemBase>& Item)
+			{
+				return Item == VisibleLeaf;
+			};
+
+			const TOptional<ECheckBoxState> Filtered = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots, OnlyVisibleLeaf);
+			TEST_REQUIRE_TRUE(TEXT("The filtered fold reads a set state"), Filtered.IsSet());
+			TEST_ASSERT_TRUE(TEXT("A hidden unchecked leaf does not dilute the visible fold"), Filtered.GetValue() == ECheckBoxState::Checked);
+		});
+
+		It(TEXT("AllItems_OptOutLeafFoldsOnlyOnceArmed"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakeShared<FPluginItem>(TEXT("PluginA"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("PluginA")), true);
+			const TSharedPtr<FSuiteItem> Suite = MakeShared<FSuiteItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FTestCaseItem> ArmedLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> OptOutLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUIOptOutTest>());
+
+			Plugin->AddChild(Suite);
+			Suite->AddChild(ArmedLeaf);
+			Suite->AddChild(OptOutLeaf);
+
+			const TArray<TSharedPtr<FTestItemBase>> Roots = { Plugin };
+
+			TEST_REQUIRE_TRUE(TEXT("The opt-out leaf starts unchecked and outside run-by-default"), !OptOutLeaf->IsChecked() && !OptOutLeaf->IsRunByDefault());
+
+			const TOptional<ECheckBoxState> WithDormantOptOut = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots);
+			TEST_REQUIRE_TRUE(TEXT("The fold reads a set state while an opt-out leaf sits dormant"), WithDormantOptOut.IsSet());
+			TEST_ASSERT_TRUE(TEXT("A dormant opt-out leaf stays out of the fold, so armed leaves read Checked"), WithDormantOptOut.GetValue() == ECheckBoxState::Checked);
+
+			OptOutLeaf->SetChecked(true);
+
+			const TOptional<ECheckBoxState> WithArmedOptOut = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots);
+			TEST_REQUIRE_TRUE(TEXT("The fold still reads a set state once the opt-out leaf is armed"), WithArmedOptOut.IsSet());
+			TEST_ASSERT_TRUE(TEXT("An armed opt-out leaf agrees with the armed leaves"), WithArmedOptOut.GetValue() == ECheckBoxState::Checked);
+
+			ArmedLeaf->SetChecked(false);
+
+			const TOptional<ECheckBoxState> MixedWithArmedOptOut = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots);
+			TEST_REQUIRE_TRUE(TEXT("The mixed fold reads a set state"), MixedWithArmedOptOut.IsSet());
+			TEST_ASSERT_TRUE(TEXT("A manually armed opt-out leaf is represented, so it dilutes an unchecked neighbour"), MixedWithArmedOptOut.GetValue() == ECheckBoxState::Undetermined);
+		});
+
+		It(TEXT("AllItems_FilterFailingParentsDoNotPruneTheirLeaf"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakeShared<FPluginItem>(TEXT("PluginA"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("PluginA")), true);
+			const TSharedPtr<FSuiteItem> Suite = MakeShared<FSuiteItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FTestCaseItem> VisibleLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+
+			Plugin->AddChild(Suite);
+			Suite->AddChild(VisibleLeaf);
+
+			const TArray<TSharedPtr<FTestItemBase>> Roots = { Plugin };
+
+			const TFunction<bool(const TSharedPtr<FTestItemBase>&)> OnlyVisibleLeaf = [VisibleLeaf](const TSharedPtr<FTestItemBase>& Item)
+			{
+				return Item == VisibleLeaf;
+			};
+
+			const TOptional<ECheckBoxState> Filtered = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots, OnlyVisibleLeaf);
+			TEST_REQUIRE_TRUE(TEXT("A leaf under filter-failing parents still reaches the fold"), Filtered.IsSet());
+			TEST_ASSERT_TRUE(TEXT("The reachable leaf decides the fold on its own"), Filtered.GetValue() == ECheckBoxState::Checked);
+		});
+
+		It(TEXT("AllItems_NoCheckableItemsReadsUnset"), [this]()
+		{
+			const TSharedPtr<FPluginItem> UnmountedPlugin = MakeShared<FPluginItem>(TEXT("PluginA"), EPluginMountState::Unmounted, FModularTestUnresolvedPluginRef(TEXT("PluginA")), true);
+
+			const TArray<TSharedPtr<FTestItemBase>> Roots = { UnmountedPlugin };
+
+			const TOptional<ECheckBoxState> Empty = ModularTestRunnerUICore::ComputeAllItemsCheckState(Roots);
+			TEST_ASSERT_FALSE(TEXT("A tree with nothing checkable folds to unset"), Empty.IsSet());
+		});
+	});
+
 	Describe(TEXT("IsRunByDefault"), [this]()
 	{
 		It(TEXT("Check_RunByDefaultIsSuiteAndTestConjunction"), [this]()

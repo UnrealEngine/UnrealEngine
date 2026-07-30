@@ -88,6 +88,41 @@ namespace ModularTestRunnerUICore::Private
 	{
 		return PhaseDisplayName == TEXT("SuiteSetup") || PhaseDisplayName == TEXT("SuiteTeardown");
 	}
+
+	void FoldAllItemsCheckState(const TArray<TSharedPtr<FTestItemBase>>& Items, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& PassesFilter, TOptional<ECheckBoxState>& Folded)
+	{
+		for (const TSharedPtr<FTestItemBase>& Item : Items)
+		{
+			if (!Item.IsValid())
+			{
+				continue;
+			}
+
+			const bool bCheckableLeaf = Item->GetType() == FTestItemBase::EItemType::Test && Item->IsValid() && (Item->IsRunByDefault() || Item->IsChecked());
+
+			if (bCheckableLeaf && (!PassesFilter || PassesFilter(Item)))
+			{
+				const ECheckBoxState ItemState = Item->IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+
+				if (!Folded.IsSet())
+				{
+					Folded = ItemState;
+				}
+				else if (Folded.GetValue() != ItemState)
+				{
+					Folded = ECheckBoxState::Undetermined;
+					return;
+				}
+			}
+
+			FoldAllItemsCheckState(Item->GetChildren(), PassesFilter, Folded);
+
+			if (Folded.IsSet() && Folded.GetValue() == ECheckBoxState::Undetermined)
+			{
+				return;
+			}
+		}
+	}
 }
 
 namespace ModularTestRunnerUICore
@@ -824,6 +859,14 @@ namespace ModularTestRunnerUICore
 
 		const FPluginItem& Plugin = static_cast<const FPluginItem&>(*Item);
 		return Plugin.GetMountState() == EPluginMountState::Mounted && !Plugin.GetChildren().IsEmpty();
+	}
+
+	TOptional<ECheckBoxState> ComputeAllItemsCheckState(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& PassesFilter)
+	{
+		TOptional<ECheckBoxState> Folded;
+		Private::FoldAllItemsCheckState(RootItems, PassesFilter, Folded);
+
+		return Folded;
 	}
 
 	FText GetPluginStatusSuffix(const FTestItemPtr& Item)

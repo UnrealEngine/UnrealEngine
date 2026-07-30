@@ -8,6 +8,7 @@
 #include "Misc/FilterCollection.h"
 #include "Misc/TextFilter.h"
 #include "ModularTestConfig.h"
+#include "Styling/SlateTypes.h"
 #include "Templates/Function.h"
 
 #if WITH_MODULAR_TEST_RUNNER
@@ -134,6 +135,9 @@ namespace ModularTestRunnerUICore
 	MODULARTESTRUNNERUI_API FTestItemPtr FindItemByPathKey(const TArray<FTestItemPtr>& Items, const FName PathKey);
 
 	MODULARTESTRUNNERUI_API bool HasRunnableContent(const FTestItemPtr& Item);
+
+	// Unset when no item is checkable, so the all-items checkbox has no state to reflect.
+	MODULARTESTRUNNERUI_API TOptional<ECheckBoxState> ComputeAllItemsCheckState(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& PassesFilter = {});
 
 	MODULARTESTRUNNERUI_API FText GetPluginStatusSuffix(const FTestItemPtr& Item);
 

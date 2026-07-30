@@ -17,6 +17,7 @@ struct FTestLogMessage;
 class FTestItemBase;
 class IDetailsView;
 class SFilterSearchBox;
+class SHeaderRow;
 
 using FTestItemPtr = TSharedPtr<FTestItemBase>;
 
@@ -67,6 +68,9 @@ private:
 	MODULARTESTRUNNERUI_API ECheckBoxState GetCheckState(FTestItemPtr Item) const;
 	void SetCheckState(const FTestItemPtr& Item, bool bChecked, bool bIsCascade = false, bool bRespectFilters = true) const;
 	MODULARTESTRUNNERUI_API void SetCheckStateForAllItems(bool bCheckAllItems);
+	TOptional<ECheckBoxState> ComputeFilteredAllItemsCheckState() const;
+	MODULARTESTRUNNERUI_API ECheckBoxState GetAllItemsCheckState() const;
+	MODULARTESTRUNNERUI_API void OnAllItemsCheckStateChanged(ECheckBoxState NewState);
 	const FSlateBrush* GetRunAutomationIcon() const;
 	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;
@@ -74,6 +78,7 @@ private:
 	TSharedRef<SWidget> BuildLiveStatusRow() const;
 	void UpdateMessageLogs();
 	MODULARTESTRUNNERUI_API bool DoesItemPassesFilters(const FTestItemPtr& Item) const;
+	bool IsItemVisibleForScope(const TSharedPtr<FTestItemBase>& Item) const;
 
 	EActiveTimerReturnType RefreshLiveStatus(double InCurrentTime, float InDeltaTime);
 	MODULARTESTRUNNERUI_API FText GetLiveStatusHeadline() const;
@@ -89,6 +94,7 @@ private:
 
 	TSharedPtr<FModularTestViewModel> ViewModel;
 	TSharedPtr<STreeView<FTestItemPtr>> TreeView;
+	TSharedPtr<SHeaderRow> TreeHeaderRow;
 	TSharedPtr<SListView<TSharedRef<FTestLogMessage>>> LogListView;
 	FTestItemPtr SelectedItem;
 	TArray<TSharedRef<FTestLogMessage>> MessageLogs;

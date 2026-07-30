@@ -19,8 +19,10 @@
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 FModularTestViewModel* FModularTestRunnerWindowTestAccessor::GetViewModel(const SModularTestRunnerWindow& Window)
 {
@@ -50,6 +52,11 @@ bool FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(const SModularTest
 ECheckBoxState FModularTestRunnerWindowTestAccessor::GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 {
 	return Window.GetCheckState(Item);
+}
+
+ECheckBoxState FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetAllItemsCheckState();
 }
 
 FTestItemPtr FModularTestRunnerWindowTestAccessor::GetSelectedItem(const SModularTestRunnerWindow& Window)
@@ -87,6 +94,11 @@ void FModularTestRunnerWindowTestAccessor::SetCheckStateForAllItems(SModularTest
 	Window.SetCheckStateForAllItems(bCheckAllItems);
 }
 
+void FModularTestRunnerWindowTestAccessor::OnAllItemsCheckStateChanged(SModularTestRunnerWindow& Window, ECheckBoxState NewState)
+{
+	Window.OnAllItemsCheckStateChanged(NewState);
+}
+
 void FModularTestRunnerWindowTestAccessor::OnItemDoubleClicked(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 {
 	Window.OnItemDoubleClicked(Item);
@@ -105,6 +117,11 @@ void FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(SModularTestRunne
 TSharedRef<ITableRow> FModularTestRunnerWindowTestAccessor::GenerateItemRow(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
 {
 	return Window.OnGenerateRow(Item, Window.TreeView.ToSharedRef());
+}
+
+TSharedPtr<SWidget> FModularTestRunnerWindowTestAccessor::GetTreeHeaderRow(const SModularTestRunnerWindow& Window)
+{
+	return Window.TreeHeaderRow;
 }
 
 void FModularTestRunnerWindowTestAccessor::SetTreeSelection(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
@@ -318,6 +335,32 @@ namespace
 		return RowWidget->IsEnabled();
 	}
 
+	TSharedPtr<SCheckBox> FindHeaderCheckbox(const SModularTestRunnerWindow& Window)
+	{
+		const TSharedPtr<SWidget> HeaderRow = FModularTestRunnerWindowTestAccessor::GetTreeHeaderRow(Window);
+		if (!HeaderRow.IsValid())
+		{
+			return nullptr;
+		}
+
+		return StaticCastSharedPtr<SCheckBox>(FindDescendantWidget(HeaderRow.ToSharedRef(), TEXT("SCheckBox")));
+	}
+
+	// Unset separates a header that carries no all-items checkbox from one whose checkbox is present but disabled.
+	TOptional<bool> GetHeaderCheckboxEnabled(const SModularTestRunnerWindow& Window)
+	{
+		const TSharedPtr<SCheckBox> CheckBox = FindHeaderCheckbox(Window);
+		if (!CheckBox.IsValid())
+		{
+			return TOptional<bool>();
+		}
+
+		// The null-renderer host never runs the prepass that binds Slate attributes, so force one before reading enablement.
+		CheckBox->SlatePrepass();
+
+		return CheckBox->IsEnabled();
+	}
+
 	// FMenuEntryBlock keeps its label in a private member with no public getter, so the label is read off each entry widget's own STextBlock.
 	TArray<FString> CollectMenuEntryLabels(const TSharedPtr<SWidget>& Menu)
 	{
@@ -361,6 +404,25 @@ namespace
 		FModularTestRunnerWindowTestAccessor::SetLogSelection(Window, Message);
 
 		return CollectMenuEntryLabels(FModularTestRunnerWindowTestAccessor::OnLogContextMenuOpening(Window));
+	}
+
+	// The clipboard is machine-global, so another process can hold or clear it between the write and the read-back.
+	bool TryWriteClipboardMarker(const FString& Marker)
+	{
+		for (int32 AttemptIndex = 0; AttemptIndex < 2; ++AttemptIndex)
+		{
+			FPlatformApplicationMisc::ClipboardCopy(*Marker);
+
+			FString Readback;
+			FPlatformApplicationMisc::ClipboardPaste(Readback);
+
+			if (Readback == Marker)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	// The row reads the wall clock every paint, so phase ages are staged relative to now rather than as fixed stamps.
@@ -514,6 +576,195 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			FModularTestRunnerWindowTestAccessor::SetCheckStateForAllItems(*Runner, true);
 			TEST_ASSERT_TRUE(TEXT("Check all arms the filter-visible leaf"), VisibleLeaf->IsChecked());
 			TEST_ASSERT_FALSE(TEXT("Check all leaves the filter-hidden leaf unarmed"), HiddenLeaf->IsChecked());
+		});
+	});
+
+	Describe(TEXT("AllItemsCheckbox"), [this]()
+	{
+		It(TEXT("Widget_AllItemsStateReflectsFilteredAggregate"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			// The all-items state folds every root, so the filter names the discovery-excluded fixture leaf: no live registry row can share that name and join the fold.
+			const TSharedPtr<FTestCaseItem> VisibleLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIFilterLeafTest>());
+			const TSharedPtr<FTestCaseItem> HiddenLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(VisibleLeaf);
+			Suite->AddChild(HiddenLeaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_ASSERT_TRUE(TEXT("Both run-by-default leaves start checked"), VisibleLeaf->IsChecked() && HiddenLeaf->IsChecked());
+
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::FromString(TEXT("FilterLeaf")));
+			TEST_REQUIRE_TRUE(TEXT("The fixture leaf passes the active filter"), FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(*Runner, VisibleLeaf));
+			TEST_REQUIRE_FALSE(TEXT("The other leaf is hidden by the active filter"), FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(*Runner, HiddenLeaf));
+
+			TEST_ASSERT_TRUE(TEXT("A uniformly checked filter scope reads checked"), FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(*Runner) == ECheckBoxState::Checked);
+
+			VisibleLeaf->SetChecked(false);
+			TEST_ASSERT_TRUE(TEXT("Unchecking the only filter-visible leaf reads unchecked, leaving the still-checked hidden leaf out of the fold"), FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(*Runner) == ECheckBoxState::Unchecked);
+			TEST_ASSERT_TRUE(TEXT("The filter-hidden leaf stays checked while the all-items checkbox reads unchecked"), HiddenLeaf->IsChecked());
+
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::GetEmpty());
+			TEST_ASSERT_TRUE(TEXT("Clearing the filter folds both leaves and reads undetermined"), FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(*Runner) == ECheckBoxState::Undetermined);
+		});
+
+		It(TEXT("Widget_AllItemsCheckArmsOnlyFilterVisibleRows"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> VisibleLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIFilterLeafTest>());
+			const TSharedPtr<FTestCaseItem> HiddenLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(VisibleLeaf);
+			Suite->AddChild(HiddenLeaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::SetCheckStateForAllItems(*Runner, false);
+			TEST_ASSERT_TRUE(TEXT("Both leaves start unchecked before the all-items check"), !VisibleLeaf->IsChecked() && !HiddenLeaf->IsChecked());
+
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::FromString(TEXT("FilterLeaf")));
+			TEST_REQUIRE_TRUE(TEXT("The fixture leaf passes the active filter"), FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(*Runner, VisibleLeaf));
+			TEST_REQUIRE_FALSE(TEXT("The other leaf is hidden by the active filter"), FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(*Runner, HiddenLeaf));
+
+			FModularTestRunnerWindowTestAccessor::OnAllItemsCheckStateChanged(*Runner, ECheckBoxState::Checked);
+			TEST_ASSERT_TRUE(TEXT("The all-items check arms the filter-visible leaf"), VisibleLeaf->IsChecked());
+			TEST_ASSERT_FALSE(TEXT("The all-items check leaves the filter-hidden leaf unarmed"), HiddenLeaf->IsChecked());
+		});
+
+		It(TEXT("Widget_AllItemsUncheckClearsHiddenRowsToo"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> VisibleLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIFilterLeafTest>());
+			const TSharedPtr<FTestCaseItem> HiddenLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(VisibleLeaf);
+			Suite->AddChild(HiddenLeaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_ASSERT_TRUE(TEXT("Both run-by-default leaves start checked"), VisibleLeaf->IsChecked() && HiddenLeaf->IsChecked());
+
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::FromString(TEXT("FilterLeaf")));
+			TEST_REQUIRE_TRUE(TEXT("The fixture leaf passes the active filter"), FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(*Runner, VisibleLeaf));
+			TEST_REQUIRE_FALSE(TEXT("The other leaf is hidden by the active filter"), FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(*Runner, HiddenLeaf));
+			TEST_ASSERT_TRUE(TEXT("The filter-hidden leaf is still checked before the all-items uncheck"), HiddenLeaf->IsChecked());
+
+			FModularTestRunnerWindowTestAccessor::OnAllItemsCheckStateChanged(*Runner, ECheckBoxState::Unchecked);
+			TEST_ASSERT_FALSE(TEXT("The all-items uncheck clears the filter-visible leaf"), VisibleLeaf->IsChecked());
+			TEST_ASSERT_FALSE(TEXT("The all-items uncheck reaches the filter-hidden leaf too"), HiddenLeaf->IsChecked());
+		});
+
+		It(TEXT("Widget_AllItemsPartialClickArmsEveryVisibleRow"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> CheckedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> UncheckedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIFilterLeafTest>());
+
+			UncheckedLeaf->SetChecked(false);
+
+			Suite->AddChild(CheckedLeaf);
+			Suite->AddChild(UncheckedLeaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			// An empty filter still has to be applied: the check dispatch reads the visibility map, which starts unbuilt.
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::GetEmpty());
+
+			const TSharedPtr<SCheckBox> HeaderCheckbox = FindHeaderCheckbox(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The tree header hosts an all-items checkbox"), HeaderCheckbox.IsValid());
+
+			HeaderCheckbox->SlatePrepass();
+
+			TEST_REQUIRE_TRUE(TEXT("The mixed tree renders the all-items checkbox partially checked"), HeaderCheckbox->GetCheckedState() == ECheckBoxState::Undetermined);
+
+			HeaderCheckbox->ToggleCheckedState();
+
+			TEST_ASSERT_TRUE(TEXT("Clicking a partial all-items checkbox arms the already-checked leaf instead of clearing it"), CheckedLeaf->IsChecked());
+			TEST_ASSERT_TRUE(TEXT("Clicking a partial all-items checkbox arms the unchecked leaf"), UncheckedLeaf->IsChecked());
+		});
+
+		It(TEXT("Widget_AllItemsDisablesWhenFilterHidesEveryCheckableRow"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> VisibleLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIFilterLeafTest>());
+			const TSharedPtr<FTestCaseItem> HiddenLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(VisibleLeaf);
+			Suite->AddChild(HiddenLeaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::FromString(TEXT("FilterLeaf")));
+			const TOptional<bool> EnabledWithMatch = GetHeaderCheckboxEnabled(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The tree header hosts an all-items checkbox"), EnabledWithMatch.IsSet());
+			TEST_ASSERT_TRUE(TEXT("A filter that still shows a checkable row leaves the all-items checkbox enabled"), EnabledWithMatch.GetValue());
+
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::FromString(TEXT("ZzzMatchesNoRow")));
+			TEST_ASSERT_FALSE(TEXT("The fixture leaf no longer passes the filter"), FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(*Runner, VisibleLeaf));
+			TEST_ASSERT_TRUE(TEXT("The filtered-out rows stay checked, so the tree still holds checkable content"), VisibleLeaf->IsChecked() && HiddenLeaf->IsChecked());
+
+			const TOptional<bool> EnabledWithoutMatch = GetHeaderCheckboxEnabled(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The tree header still hosts an all-items checkbox"), EnabledWithoutMatch.IsSet());
+			TEST_ASSERT_FALSE(TEXT("A filter that hides every checkable row disables the all-items checkbox rather than leaving an inert one"), EnabledWithoutMatch.GetValue());
+
+			TEST_ASSERT_TRUE(TEXT("An empty filter scope reads unchecked"), FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(*Runner) == ECheckBoxState::Unchecked);
 		});
 	});
 
@@ -757,13 +1008,6 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
 			};
 
-			// A headless host may have no clipboard, so probe with a GUID marker and skip the round-trip honestly when it does not survive.
-			const FString ClipboardProbe = FGuid::NewGuid().ToString();
-			FPlatformApplicationMisc::ClipboardCopy(*ClipboardProbe);
-			FString ProbeReadback;
-			FPlatformApplicationMisc::ClipboardPaste(ProbeReadback);
-			const bool bClipboardAvailable = ProbeReadback == ClipboardProbe;
-
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
 			Leaf->AddMessageLog(FTestLogMessage{ TEXT("first result line"), EAutomationEventType::Info });
@@ -789,20 +1033,19 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[2]);
 			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[0]);
 
+			if (!TryWriteClipboardMarker(FGuid::NewGuid().ToString()))
+			{
+				AddWarning(TEXT("the clipboard could not be reserved: another process holds or clears it"));
+				return;
+			}
+
 			FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(*Runner);
 
-			if (bClipboardAvailable)
-			{
-				FString Pasted;
-				FPlatformApplicationMisc::ClipboardPaste(Pasted);
+			FString Pasted;
+			FPlatformApplicationMisc::ClipboardPaste(Pasted);
 
-				const FString Expected = Logs[0]->Text + LINE_TERMINATOR + Logs[2]->Text + LINE_TERMINATOR + Logs[3]->Text;
-				TEST_ASSERT_EQUAL_STRING(TEXT("Bottom-up subset selection copies in on-screen order, not click order"), Pasted, Expected);
-			}
-			else
-			{
-				AddWarning(TEXT("clipboard unavailable in this host"));
-			}
+			const FString Expected = Logs[0]->Text + LINE_TERMINATOR + Logs[2]->Text + LINE_TERMINATOR + Logs[3]->Text;
+			TEST_ASSERT_EQUAL_STRING(TEXT("Bottom-up subset selection copies in on-screen order, not click order"), Pasted, Expected);
 		});
 	});
 
@@ -819,13 +1062,6 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			{
 				FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
 			};
-
-			// A headless host may have no clipboard, so probe with a GUID marker and gate the paste assertions honestly when it does not survive.
-			const FString ClipboardProbe = FGuid::NewGuid().ToString();
-			FPlatformApplicationMisc::ClipboardCopy(*ClipboardProbe);
-			FString ProbeReadback;
-			FPlatformApplicationMisc::ClipboardPaste(ProbeReadback);
-			const bool bClipboardAvailable = ProbeReadback == ClipboardProbe;
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
@@ -846,34 +1082,34 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_EQUAL_INT(TEXT("Selection populates the log list with the item's message"), Logs.Num(), 1);
 			FModularTestRunnerWindowTestAccessor::SetLogSelection(*Runner, Logs[0]);
 
+			if (!TryWriteClipboardMarker(FGuid::NewGuid().ToString()))
+			{
+				AddWarning(TEXT("the clipboard could not be reserved: another process holds or clears it"));
+				return;
+			}
+
 			const FKeyEvent CtrlC(EKeys::C, FModifierKeysState(false, false, true, false, false, false, false, false, false), 0, false, 0, 0);
 			const FReply CtrlCReply = FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(*Runner, CtrlC);
 			TEST_ASSERT_TRUE(TEXT("Ctrl+C over the log list is handled"), CtrlCReply.IsEventHandled());
 
-			if (bClipboardAvailable)
-			{
-				FString PastedAfterCtrlC;
-				FPlatformApplicationMisc::ClipboardPaste(PastedAfterCtrlC);
-				TEST_ASSERT_EQUAL_STRING(TEXT("Ctrl+C routes to copy and writes the selected row"), PastedAfterCtrlC, Logs[0]->Text);
-			}
-			else
-			{
-				AddWarning(TEXT("clipboard unavailable in this host"));
-			}
+			FString PastedAfterCtrlC;
+			FPlatformApplicationMisc::ClipboardPaste(PastedAfterCtrlC);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Ctrl+C routes to copy and writes the selected row"), PastedAfterCtrlC, Logs[0]->Text);
 
 			const FString Sentinel = FGuid::NewGuid().ToString();
-			FPlatformApplicationMisc::ClipboardCopy(*Sentinel);
+			if (!TryWriteClipboardMarker(Sentinel))
+			{
+				AddWarning(TEXT("the clipboard could not be reserved: another process holds or clears it"));
+				return;
+			}
 
 			const FKeyEvent PlainC(EKeys::C, FModifierKeysState(), 0, false, 0, 0);
 			const FReply PlainCReply = FModularTestRunnerWindowTestAccessor::OnLogListKeyDown(*Runner, PlainC);
 			TEST_ASSERT_FALSE(TEXT("Plain C without control is not handled"), PlainCReply.IsEventHandled());
 
-			if (bClipboardAvailable)
-			{
-				FString PastedAfterPlainC;
-				FPlatformApplicationMisc::ClipboardPaste(PastedAfterPlainC);
-				TEST_ASSERT_EQUAL_STRING(TEXT("Plain C leaves the clipboard unchanged"), PastedAfterPlainC, Sentinel);
-			}
+			FString PastedAfterPlainC;
+			FPlatformApplicationMisc::ClipboardPaste(PastedAfterPlainC);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Plain C leaves the clipboard unchanged"), PastedAfterPlainC, Sentinel);
 		});
 	});
 
