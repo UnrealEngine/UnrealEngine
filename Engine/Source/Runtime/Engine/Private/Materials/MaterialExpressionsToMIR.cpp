@@ -944,7 +944,7 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
-	FValueRef const ConditionValue = Em.CheckIsBoolean(Em.InputDefaultBool(&Value, DefaultValue));
+	const FValueRef ConditionValue = Em.CheckIsBoolean(Em.InputDefaultBool(&Value, DefaultValue));
 	UE_MIR_CHECKPOINT(Em);
 
 	// Common static permutation case takes a StaticBool or a StaticBoolParameter with Dynamic=false.
@@ -953,16 +953,11 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 		const bool bCondition = Em.ToConstantBool(ConditionValue);
 		FExpressionInput* ActiveInput = bCondition ? &A : &B;
 
-		// Compatibility profile: legacy translator falls back to the connected branch when the selected one is disconnected.
+		// Compatibility profile: the legacy translator falls back to default values when the selected case is disconnected.
+		// Strict profile falls through and reports this as an authoring error, consistent with the dynamic path below.
 		if (Em.IsCompatibilityProfile() && !ActiveInput->IsConnected())
 		{
-			FExpressionInput* const OtherInput = bCondition ? &B : &A;
-			if (!OtherInput->IsConnected())
-			{
-				// Both branches unwired.
-				return;
-			}
-			ActiveInput = OtherInput;
+			return;
 		}
 
 		Em.Output(0, Em.Input(ActiveInput));
@@ -970,19 +965,15 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 	}
 
 	// Also support branching for StaticBoolParameter with Dynamic=true.
-	FValueRef AValue = Em.TryInput(&A);
-	FValueRef BValue = Em.TryInput(&B);
+	const bool bCompatibility = Em.IsCompatibilityProfile();
+	const FValueRef AValue = bCompatibility ? Em.TryInput(&A) : Em.Input(&A);
+	const FValueRef BValue = bCompatibility ? Em.TryInput(&B) : Em.Input(&B);
 
-	// DynamicBranch falls back to the connected side when only one input is wired.
-	if (!AValue && !BValue)
-	{
-		// Both branches unwired. This is an error for strict profile.
-		if (!Em.IsCompatibilityProfile())
-		{
-			Em.Errorf(TEXT("Static switch with a non-constant condition requires at least one of the True/False inputs to be connected."));
-		}
-		return;
-	}
+	// Strict mode will error if either case is disconnected.
+	UE_MIR_CHECKPOINT(Em);
+
+	// In compatibilty mode DynamicBranch falls back to the connected side when only one input is wired.
+	// When both cases are disconnected the below evaluates to default values.
 	if (!AValue)
 	{
 		Em.Output(0, BValue);
