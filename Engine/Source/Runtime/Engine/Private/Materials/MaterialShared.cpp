@@ -2292,11 +2292,6 @@ ERefractionMode FMaterialResource::GetRefractionMode() const
 	return Material->RefractionMethod;
 }
 
-bool FMaterialResource::GetRootNodeOverridesDefaultRefraction() const
-{
-	return false;
-}
-
 FMaterialShadingModelField FMaterialResource::GetShadingModels() const 
 {
 	return MaterialInstance ? MaterialInstance->GetShadingModels() : Material->GetShadingModels();
