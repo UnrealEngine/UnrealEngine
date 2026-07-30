@@ -895,6 +895,10 @@ public:
 	}
 
 	// For low-level VectorRegister programming
+	[[nodiscard]] TransformVectorRegister GetScale3DRegister() const
+	{
+		return VectorLoadFloat3_W0(&Scale3D);
+	}
 	[[nodiscard]] TransformVectorRegister GetTranslationRegister() const
 	{
 		return VectorLoadFloat3_W0(&Translation);
@@ -902,6 +906,10 @@ public:
 	[[nodiscard]] TransformVectorRegister GetRotationRegister() const
 	{
 		return VectorLoad(&Rotation);
+	}
+	void SetScale3DRegister(TransformVectorRegister InScale3D)
+	{
+		VectorStoreFloat3(InScale3D, &Scale3D);
 	}
 	void SetTranslationRegister(TransformVectorRegister InTranslation)
 	{
