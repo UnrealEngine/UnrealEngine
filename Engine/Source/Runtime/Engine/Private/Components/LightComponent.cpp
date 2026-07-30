@@ -1030,7 +1030,12 @@ void ULightComponent::PrecachePSOs()
 	{
 		return;
 	}
-	UMaterialInterface* MaterialToPrecache = LightFunctionMaterial ? LightFunctionMaterial : UMaterial::GetDefaultMaterial(MD_LightFunction);
+	
+	UMaterialInterface* MaterialToPrecache = LightFunctionMaterial.Get();
+	if (!MaterialToPrecache)
+	{
+		MaterialToPrecache = UMaterial::GetDefaultMaterial(MD_LightFunction);
+	}
 
 	if (MaterialToPrecache)
 	{
