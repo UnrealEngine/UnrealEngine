@@ -13,7 +13,7 @@ class UUAFLayerStack : public UUAFAnimGraph
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category = "UAF")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "UAF")
 	UE::UAF::Layering::FUAFLayerConfig AnimNodeLayerConfig;
 	
 	friend class UUAFLayerStack_EditorData;
