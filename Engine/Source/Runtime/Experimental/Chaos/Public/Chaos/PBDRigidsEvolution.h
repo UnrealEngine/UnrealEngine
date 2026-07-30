@@ -606,7 +606,7 @@ public:
 		}
 	}
 
-	void DestroyParticle(FGeometryParticleHandle* Particle)
+	void DestroyParticle(FGeometryParticleHandle* Particle, const bool bUpdateViews = true)
 	{
 #if CHAOS_EVOLUTION_COLLISION_TESTMODE
 		TestModeParticleDisabled(Particle);
@@ -621,7 +621,7 @@ public:
 		DisconnectPersistentConstraints(TSet<FGeometryParticleHandle*>({ Particle }));
 		DestroyTransientConstraints(Particle);
 		IslandManager.RemoveParticle(Particle);
-		Particles.DestroyParticle(Particle);
+		Particles.DestroyParticle(Particle, bUpdateViews);
 	}
 
 	/**

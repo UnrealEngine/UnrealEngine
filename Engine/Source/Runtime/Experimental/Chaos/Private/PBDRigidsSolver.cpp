@@ -1411,7 +1411,9 @@ namespace Chaos
 			}
 		}
 
-		// Do the actual destruction
+		// Do the actual destruction. Defer each particle's view rebuild and do a single rebuild after
+		// the loop (see FPBDRigidsSOAs::DestroyParticle bUpdateViews) instead of once per particle.
+		bool bDestroyedAnyParticle = false;
 		for(int32 Idx = PendingDestroyPhysicsProxy.Num() - 1; Idx >= 0; --Idx)
 		{
 			FPendingDestroyInfo& Info = PendingDestroyPhysicsProxy[Idx];
@@ -1431,14 +1433,21 @@ namespace Chaos
 
 				if (Info.Handle)
 				{
-					// Use the handle to destroy the particle data
-					GetEvolution()->DestroyParticle(Info.Handle);
+					// Use the handle to destroy the particle data. Defer the view rebuild; done once after the loop.
+					GetEvolution()->DestroyParticle(Info.Handle, /*bUpdateViews*/ false);
+					bDestroyedAnyParticle = true;
 				}
 				Info.Proxy->SetHandle(nullptr);
 
 				delete Info.Proxy;
 				PendingDestroyPhysicsProxy.RemoveAtSwap(Idx, EAllowShrinking::No);
 			}
+		}
+
+		// Rebuild particle views once for the whole batch of destroyed single-particle proxies
+		if (bDestroyedAnyParticle)
+		{
+			GetEvolution()->GetParticles().UpdateDirtyViews();
 		}
 
 		MarshallingManager.GetCurrentPullData_Internal()->DirtyGeometryCollections.Reset();

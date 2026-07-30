@@ -536,7 +536,7 @@ public:
 		}
 	}
 
-	void DestroyParticle(FGeometryParticleHandle* Particle)
+	void DestroyParticle(FGeometryParticleHandle* Particle, const bool bUpdateViews = true)
 	{
 		if (bResimulating)
 		{
@@ -586,7 +586,10 @@ public:
 
 		ParticleHandles.DestroyHandleSwap(Particle);
 
-		UpdateViews();
+		if (bUpdateViews)
+		{
+			UpdateViews();
+		}
 	}
 
 	/**
