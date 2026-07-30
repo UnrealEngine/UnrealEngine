@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/Object.h"
+#include "MoverObjectInterface.h"
+#include "MoverTestObjectSimulation.h"
+#include "MoverTypes.h"
+#include "MoverTestBackendLiaison.generated.h"
+
+/**
+ * Test backend liaison UObject for exercising the IMoverObjectInterface
+ * without coupling to the full Mover backend infrastructure.
+ *
+ * Test cases create one, initialize it with a MoverObject, tick it, and
+ * eventually uninitialize it — mirroring how a real backend liaison works.
+ *
+ * The liaison creates and owns the UMoverTestObjectSimulation, reads the
+ * mover object's current transform each frame, seeds the sync state, runs
+ * DoSimulationTick, and propagates results back to the mover object via
+ * IMoverObjectInterface::OnStateUpdated.
+ */
+UCLASS(MinimalAPI, BlueprintType)
+class UMoverTestBackendLiaison : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	/** Bind to an object implementing IMoverObjectInterface and initialise the simulation. */
+	void Initialize(IMoverObjectInterface* InMoverObject);
+
+	/** Advance simulation by InDeltaTime seconds. */
+	void Tick(float InDeltaTime);
+
+	/** Release the bound object and destroy the simulation. */
+	void Uninitialize();
+
+	/** The bound mover object, if any. */
+	IMoverObjectInterface* GetMoverObject() const;
+
+private:
+	/** The bound object's UObject, kept alive for GC purposes. */
+	UPROPERTY(Transient)
+	TObjectPtr<UObject> MoverObjectObj;
+
+	/** Cached interface pointer into MoverObjectObj. */
+	IMoverObjectInterface* MoverObjectInterface = nullptr;
+
+	/** The simulation owned by this liaison. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMoverTestObjectSimulation> Simulation;
+
+	/** Running simulation clock for this liaison */
+	FMoverTimeStep CurrentTimeStep;
+};

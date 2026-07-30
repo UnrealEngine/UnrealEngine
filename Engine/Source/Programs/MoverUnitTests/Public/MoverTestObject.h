@@ -1,0 +1,85 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/Object.h"
+#include "MoverObjectInterface.h"
+#include "MoverSimulationTypes.h"
+#include "MovementMode.h"
+#include "MoverSimulation.h"
+#include "MoverTestObject.generated.h"
+
+/**
+ * Test UObject implementing IMoverObjectInterface and IMoverInputProducerInterface
+ * for validating the Mover abstraction layer outside of Actor or Entity frameworks.
+ * Stores local transform state and provides movement modes.
+ */
+UCLASS(BlueprintType)
+class UMoverTestObject : public UObject, public IMoverObjectInterface, public IMoverInputProducerInterface
+{
+	GENERATED_BODY()
+
+public:
+	UMoverTestObject();
+	virtual void BeginDestroy() override;
+
+	// ── begin IMoverObjectInterface ───────────────────────────────
+	virtual FVector GetMoverLocation() const override { return Location; }
+	virtual FRotator GetMoverRotation() const override { return Rotation; }
+	virtual FQuat GetMoverQuat() const override { return Rotation.Quaternion(); }
+	virtual FVector GetMoverVelocity() const override { return Velocity; }
+	virtual FVector GetMoverAngularVelocity() const override { return AngularVelocity; }
+
+	virtual void SetMoverSimulation(UMoverSimulation& InSimulation) override { MoverSimulationPtr = &InSimulation; }
+
+	virtual void OnStateUpdated(const FMoverSyncState& InSyncState, const FMoverAuxStateContext& InAuxState) override
+	{
+		LastSyncState = InSyncState;
+		LastAuxState = InAuxState;
+	}
+
+	virtual void QueueNextMode(const FModeChangeParams& InModeChangeParams) override
+	{
+		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
+		{
+			Sim->QueueNextMode(InModeChangeParams);
+		}
+	}
+	// ── end IMoverObjectInterface ───────────────────────────────
+
+
+	/** Movement-input scaling factor, range [-1, 1]. Set before each tick. */
+	float WantsToMovePct = 1.0f;
+
+	/** Turn-input scaling factor, range [-1, 1]. Set before each tick. */
+	float WantsToTurnPct = 0.0f;
+
+	// ── IMoverInputProducerInterface ────────────────────────
+	virtual void ProduceInput_Implementation(int32 SimTimeMs, FMoverInputCmdContext& InputCmdResult);
+	// -- Test Helpers (convenience wrappers, not part of IMoverObjectInterface) --------
+	void SetLocation(const FVector& InLocation) { Location = InLocation; }
+	void SetRotation(const FRotator& InRotation) { Rotation = InRotation; }
+	void SetVelocity(const FVector& InVelocity) { Velocity = InVelocity; }
+
+	/** Registered movement modes for this test object */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Instanced, Category = "Mover|Test", meta = (FullyExpand = true))
+	TMap<FName, TObjectPtr<UBaseMovementMode>> MovementModes;
+
+	/** Most recently reported sync state from the simulation tick */
+	UPROPERTY(Transient)
+	FMoverSyncState LastSyncState;
+
+	/** Most recently reported aux state from the simulation tick */
+	UPROPERTY(Transient)
+	FMoverAuxStateContext LastAuxState;
+
+private:
+	/** Weak back-pointer to the simulation, set via SetMoverSimulation. */
+	TWeakObjectPtr<UMoverSimulation> MoverSimulationPtr;
+
+	FVector Location = FVector::ZeroVector;
+	FRotator Rotation = FRotator::ZeroRotator;
+	FVector Velocity = FVector::ZeroVector;
+	FVector AngularVelocity = FVector::ZeroVector;
+};
+

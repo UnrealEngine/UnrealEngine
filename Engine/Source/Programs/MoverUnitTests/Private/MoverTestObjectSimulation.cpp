@@ -1,0 +1,120 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MoverTestObjectSimulation.h"
+#include "MovementModeStateMachine.h"
+#include "MovementMode.h"
+#include "MoverSimulationTypes.h"
+#include "MoverDataModelTypes.h"
+#include "MoverObjectInterface.h"
+
+UMoverTestObjectSimulation::UMoverTestObjectSimulation()
+{
+}
+
+void UMoverTestObjectSimulation::BeginDestroy()
+{
+	Uninit();
+	Super::BeginDestroy();
+}
+
+void UMoverTestObjectSimulation::Init(const FInitParams& InInitParams)
+{
+	Uninit();
+	InitParams = InInitParams;
+
+	LastMovementMode = InitParams.StartingMovementMode;
+
+	ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("TestSimStateMachine"), RF_Transient);
+	ModeFSM->SetSimulation(*this);
+
+	RegisterMovementModes(InitParams.ModesToRegister, InitParams.StartingMovementMode);
+}
+
+void UMoverTestObjectSimulation::InitializeSimulationState(FMoverSyncState& OutSync, FMoverAuxStateContext& OutAux)
+{
+	OutSync = FMoverSyncState();	// start fresh
+	OutAux = FMoverAuxStateContext();
+
+	// Seed the default sync state transform from the init params.
+	FMoverDefaultSyncState& MoverState = OutSync.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+	MoverState.SetTransforms_WorldSpace(
+		InitParams.InitialLocation,
+		InitParams.InitialRotation,
+		InitParams.InitialVelocity,
+		FVector::ZeroVector);	// no initial angular velocity
+
+	OutSync.MovementMode = LastMovementMode;
+}
+
+void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
+{
+	if (!ModeFSM)
+	{
+		return;
+	}
+
+	// Carry aux state forward.
+	EndData.AuxState = StartData.AuxState;
+
+	// Build the sim context. There is no UMoverComponent for a standalone test object,
+	// so SimulationOwner is the test object (or null); the state machine tolerates a
+	// non-UMoverComponent owner.
+	FMoverSimContext SimContext;
+	SimContext.Simulation = this;
+	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
+	SimContext.SimulationOwner = GetOuter();
+
+	RollbackBlackboard->BeginSimulationFrame(InTimeStep);
+
+	// Tick the state machine. No scene components in the standalone test path.
+	ModeFSM->OnSimulationTick(
+		/*UpdatedComponent=*/ nullptr,
+		/*UpdatedPrimitive=*/ nullptr,
+		GetBlackboard_Mutable(),
+		SimContext,
+		StartData,
+		InTimeStep,
+		OUT EndData);
+
+	EndData.SyncState.MovementMode = ModeFSM->GetCurrentModeName();
+
+	RollbackBlackboard->EndSimulationFrame();
+
+	// Save the current mode for the next frame's seed
+	LastMovementMode = ModeFSM->GetCurrentModeName();
+}
+
+void UMoverTestObjectSimulation::Uninit()
+{
+	if (ModeFSM)
+	{
+		ModeFSM->Uninit();
+	}
+
+	ModeFSM = nullptr;
+	InitParams = FInitParams();
+}
+
+void UMoverTestObjectSimulation::QueueNextMode(FModeChangeParams ModeChangeParams)
+{
+	if (ModeFSM && ModeChangeParams.DesiredModeName != NAME_None)
+	{
+		ModeFSM->QueueNextMode(ModeChangeParams.DesiredModeName, ModeChangeParams.bShouldReenter);
+	}
+}
+
+void UMoverTestObjectSimulation::RegisterMovementModes(const TMap<FName, TObjectPtr<UBaseMovementMode>>& ModeMap, FName StartingModeName)
+{
+	if (!ModeFSM)
+	{
+		return;
+	}
+
+	for (const auto& Pair : ModeMap)
+	{
+		if (Pair.Value)
+		{
+			ModeFSM->RegisterMovementMode(Pair.Key, Pair.Value, /*bIsDefaultMode=*/ Pair.Key == StartingModeName);
+		}
+	}
+}

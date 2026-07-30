@@ -1,0 +1,271 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MoverTestObject.h"
+#include "MoverTestBackendLiaison.h"
+#include "MoverTestTypes.h"
+#include "MoverDataModelTypes.h"
+#include "MoverSimulationTypes.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
+
+TEST_CASE("Mover::Workflow::CreateAndDestroyTestObject", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+	// Verify it implements the interface
+	IMoverObjectInterface* MoverObj = Cast<IMoverObjectInterface>(TestObj);
+	REQUIRE(MoverObj != nullptr);
+
+
+	// ── Transform round-trip ──
+	const FVector TestLocation(100.0f, 200.0f, 300.0f);
+	TestObj->SetLocation(TestLocation);
+	CHECK(MoverObj->GetMoverLocation() == TestLocation);
+
+	const FRotator TestRotation(10.0f, 20.0f, 30.0f);
+	TestObj->SetRotation(TestRotation);
+	CHECK(MoverObj->GetMoverRotation() == TestRotation);
+	CHECK(MoverObj->GetMoverQuat() == TestRotation.Quaternion());
+
+	const FVector TestVelocity(500.0f, 0.0f, 100.0f);
+	TestObj->SetVelocity(TestVelocity);
+	CHECK(MoverObj->GetMoverVelocity() == TestVelocity);
+
+	// Mark for destruction
+	TestObj->MarkAsGarbage();
+	SUCCEED("MoverTestObject created, interface verified, and destroyed successfully");
+}
+
+TEST_CASE("Mover::Workflow::MoveForwardTick", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	// Create liaison and attach it to the test object
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	const float DeltaTime = 0.1f;					// 100 ms
+	const float Speed = 100.0f;						// cm/s (default from UMoveForwardMode)
+	const float ExpectedDisplacement = Speed * DeltaTime;	// 10.0 cm
+
+	// Set a known starting transform on the test object
+	const FVector InitialLocation(100.0f, 200.0f, 0.0f);
+	TestObj->SetLocation(InitialLocation);
+	TestObj->SetRotation(FRotator::ZeroRotator);	// forward = +X
+	TestObj->SetVelocity(FVector::ZeroVector);
+
+	// Full-speed forward input
+	TestObj->WantsToMovePct = 1.0f;
+
+	// Execute one tick through the liaison
+	Liaison->Tick(DeltaTime);
+
+	// Verify the output on the test object's LastSyncState
+	CHECK(TestObj->LastSyncState.MovementMode == MoveForwardModeName);
+	const FMoverDefaultSyncState* OutputSync = TestObj->LastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	REQUIRE(OutputSync != nullptr);
+
+	const FVector ExpectedLocation = InitialLocation + FVector(ExpectedDisplacement, 0.0f, 0.0f);
+	constexpr float Tolerance = KINDA_SMALL_NUMBER;
+
+	CHECK(OutputSync->GetLocation_WorldSpace().Equals(ExpectedLocation, Tolerance));
+	CHECK(OutputSync->GetVelocity_WorldSpace().Equals(FVector(Speed, 0.0f, 0.0f), Tolerance));
+	CHECK(OutputSync->GetOrientation_WorldSpace() == FRotator::ZeroRotator);
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
+	SUCCEED("MoveForward mode ticked via liaison and produced correct forward displacement");
+}
+
+TEST_CASE("Mover::Workflow::MoveForwardHalfSpeed", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	const float DeltaTime = 0.1f;
+	const float Speed = 100.0f;
+	constexpr float InputScale = 0.5f;
+	const float ExpectedDisplacement = Speed * InputScale * DeltaTime;	// 5.0 cm
+
+	const FVector InitialLocation(0.0f, 0.0f, 0.0f);
+	TestObj->SetLocation(InitialLocation);
+	TestObj->SetRotation(FRotator::ZeroRotator);
+	TestObj->SetVelocity(FVector::ZeroVector);
+
+	TestObj->WantsToMovePct = InputScale;
+
+	Liaison->Tick(DeltaTime);
+
+	CHECK(TestObj->LastSyncState.MovementMode == MoveForwardModeName);
+	const FMoverDefaultSyncState* OutputSync = TestObj->LastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	REQUIRE(OutputSync != nullptr);
+
+	const FVector ExpectedLocation = InitialLocation + FVector(ExpectedDisplacement, 0.0f, 0.0f);
+	constexpr float Tolerance = KINDA_SMALL_NUMBER;
+
+	CHECK(OutputSync->GetLocation_WorldSpace().Equals(ExpectedLocation, Tolerance));
+	CHECK(OutputSync->GetVelocity_WorldSpace().Equals(FVector(Speed * InputScale, 0.0f, 0.0f), Tolerance));
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
+	SUCCEED("MoveForward half-speed input via liaison produced correct scaled displacement and velocity");
+}
+
+TEST_CASE("Mover::Workflow::MoveForwardThenTurn", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	constexpr float DeltaTime = 0.1f;
+	constexpr float Speed = 100.0f;
+	constexpr float TurnRate = 180.0f;
+
+	// ── Phase 1: Move forward for one tick ──
+	TestObj->SetLocation(FVector::ZeroVector);
+	TestObj->SetRotation(FRotator::ZeroRotator);
+	TestObj->SetVelocity(FVector::ZeroVector);
+	TestObj->WantsToMovePct = 1.0f;
+
+	Liaison->Tick(DeltaTime);
+
+	CHECK(TestObj->LastSyncState.MovementMode == MoveForwardModeName);
+
+	const FMoverDefaultSyncState* Sync1 = TestObj->LastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	REQUIRE(Sync1 != nullptr);
+	CHECK(Sync1->GetLocation_WorldSpace().Equals(FVector(Speed * DeltaTime, 0.0f, 0.0f), KINDA_SMALL_NUMBER));
+	CHECK(Sync1->GetOrientation_WorldSpace() == FRotator::ZeroRotator);
+
+	// ── Phase 2: Queue transition to TurnClockwise ──
+	FModeChangeParams ModeChange;
+	ModeChange.DesiredModeName = TurnClockwiseModeName;
+	TestObj->QueueNextMode(ModeChange);
+
+	TestObj->WantsToMovePct = 0.0f;
+	TestObj->WantsToTurnPct = 0.0f;
+
+	// Tick. The transition consumes the queued mode, activates TurnClockwise,
+	Liaison->Tick(DeltaTime);
+	CHECK(TestObj->LastSyncState.MovementMode == TurnClockwiseModeName);
+
+	// ── Phase 3: Accumulate rotation over several ticks ──
+	TestObj->WantsToTurnPct = 1.0f;
+	constexpr int32 NumRotateTicks = 5;
+	for (int32 i = 0; i < NumRotateTicks; ++i)
+	{
+		Liaison->Tick(DeltaTime);
+	}
+
+	// After the transition, TurnClockwise has run for NumRotateTicks frames.
+	const FMoverDefaultSyncState* Sync2 = TestObj->LastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	REQUIRE(Sync2 != nullptr);
+
+	const float ExpectedRotationDeg = NumRotateTicks * DeltaTime * TurnRate;	// 5 * 0.1 * 180 = 90 deg
+	constexpr float Tolerance = 1.0f;
+	CHECK_FALSE(Sync2->GetOrientation_WorldSpace() == FRotator::ZeroRotator);
+	CHECK(Sync2->GetOrientation_WorldSpace().Yaw == Catch::Approx(ExpectedRotationDeg).margin(Tolerance));
+
+	// Location should not have moved further during the turn
+	CHECK(Sync2->GetLocation_WorldSpace().Equals(FVector(Speed * DeltaTime, 0.0f, 0.0f), KINDA_SMALL_NUMBER));
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
+	SUCCEED("Moved forward, transitioned to TurnClockwise mode, and accumulated rotation");
+}
+
+TEST_CASE("Mover::Workflow::TurnClockwiseWhilePitched", "[Mover][Workflow]")
+{
+	UMoverTestObject* TestObj = NewObject<UMoverTestObject>();
+	REQUIRE(TestObj != nullptr);
+
+	UMoverTestBackendLiaison* Liaison = NewObject<UMoverTestBackendLiaison>();
+	REQUIRE(Liaison != nullptr);
+	Liaison->Initialize(TestObj);
+
+	constexpr float DeltaTime = 0.1f;
+	constexpr float TurnRate = 180.0f;					// deg/s, default from UTurnClockwiseMode
+	constexpr float InitialPitch = 30.0f;
+	constexpr int32 NumTurnTicks = 5;
+	constexpr float ExpectedTurnDeg = NumTurnTicks * DeltaTime * TurnRate;	// 5 * 0.1 * 180 = 90 deg
+
+	// Pitching the object up tilts its up axis InitialPitch degrees away from world +Z, which is what
+	// makes a turn about that axis distinguishable from a world-space yaw.
+	const FRotator InitialRotation(InitialPitch, 0.0f, 0.0f);
+	const FQuat InitialQuat = InitialRotation.Quaternion();
+	const FVector InitialUpAxis = InitialQuat.GetUpVector();
+
+	const FVector InitialLocation = FVector::ZeroVector;
+	TestObj->SetLocation(InitialLocation);
+	TestObj->SetRotation(InitialRotation);
+	TestObj->SetVelocity(FVector::ZeroVector);
+
+	// No linear input in this test, so any location change would be a defect.
+	TestObj->WantsToMovePct = 0.0f;
+	TestObj->WantsToTurnPct = 0.0f;
+
+	// Transition out of the default MoveForward mode. This tick consumes the queued mode and turn
+	// input is still zero, so no rotation should accumulate yet.
+	FModeChangeParams ModeChange;
+	ModeChange.DesiredModeName = TurnClockwiseModeName;
+	TestObj->QueueNextMode(ModeChange);
+
+	Liaison->Tick(DeltaTime);
+	REQUIRE(TestObj->LastSyncState.MovementMode == TurnClockwiseModeName);
+
+	const FMoverDefaultSyncState* SyncAfterTransition = TestObj->LastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	REQUIRE(SyncAfterTransition != nullptr);
+	CHECK(SyncAfterTransition->GetOrientation_WorldSpace().Equals(InitialRotation, KINDA_SMALL_NUMBER));
+
+	// Turn at full rate about the pitched up axis.
+	TestObj->WantsToTurnPct = 1.0f;
+	for (int32 TickIndex = 0; TickIndex < NumTurnTicks; ++TickIndex)
+	{
+		Liaison->Tick(DeltaTime);
+	}
+
+	const FMoverDefaultSyncState* OutputSync = TestObj->LastSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	REQUIRE(OutputSync != nullptr);
+
+	const FRotator FinalRotation = OutputSync->GetOrientation_WorldSpace();
+	const FQuat FinalQuat = FinalRotation.Quaternion();
+
+	// The turn is a body-frame rotation, so the expected result is the starting orientation composed
+	// with a rotation about its own local up axis.
+	const FQuat ExpectedQuat = InitialQuat * FQuat(FVector::UpVector, FMath::DegreesToRadians(ExpectedTurnDeg));
+	CHECK(FinalQuat.Equals(ExpectedQuat, KINDA_SMALL_NUMBER));
+
+	// Rotating about the up axis cannot move the up axis. A world +Z yaw would swing it sideways.
+	CHECK(FinalQuat.GetUpVector().Equals(InitialUpAxis, KINDA_SMALL_NUMBER));
+
+	// Inspect the accumulated world-space rotation directly: ExpectedTurnDeg about the pitched up
+	// axis, which sits InitialPitch degrees off world +Z.
+	FQuat AccumulatedTurn = FinalQuat * InitialQuat.Inverse();
+	AccumulatedTurn.Normalize();
+
+	CHECK(FMath::RadiansToDegrees(AccumulatedTurn.GetAngle()) == Catch::Approx(ExpectedTurnDeg).margin(0.1f));
+	CHECK(AccumulatedTurn.GetRotationAxis().Equals(InitialUpAxis, KINDA_SMALL_NUMBER));
+	CHECK(FVector::DotProduct(AccumulatedTurn.GetRotationAxis(), FVector::UpVector)
+		== Catch::Approx(FMath::Cos(FMath::DegreesToRadians(InitialPitch))).margin(KINDA_SMALL_NUMBER));
+
+	// Turning a pitched object about its own up axis trades pitch for roll. A world +Z implementation
+	// would instead leave Pitch at InitialPitch with Roll at zero.
+	CHECK(FinalRotation.Pitch == Catch::Approx(0.0f).margin(0.1f));
+	CHECK(FinalRotation.Yaw == Catch::Approx(ExpectedTurnDeg).margin(0.1f));
+	CHECK(FinalRotation.Roll == Catch::Approx(InitialPitch).margin(0.1f));
+
+	CHECK(OutputSync->GetLocation_WorldSpace().Equals(InitialLocation, KINDA_SMALL_NUMBER));
+
+	Liaison->Uninitialize();
+	TestObj->MarkAsGarbage();
+	SUCCEED("Turned clockwise about the object's pitched up axis rather than world +Z");
+}
