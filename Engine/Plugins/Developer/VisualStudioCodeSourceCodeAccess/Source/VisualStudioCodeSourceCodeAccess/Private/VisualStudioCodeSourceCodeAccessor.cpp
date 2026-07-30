@@ -219,6 +219,12 @@ bool FVisualStudioCodeSourceCodeAccessor::OpenSolutionAtPath(const FString& InSo
 			SolutionPath = SolutionPath + GVSCodeWorkspaceExtension;
 		}
 
+		// Treat the requested path as a hint and fall back to the recorded one, as the Visual Studio accessor does.
+		if (!FPaths::FileExists(SolutionPath))
+		{
+			SolutionPath = GetSolutionPath();
+		}
+
 		TArray<FString> Args;
 		Args.Add(MakePath(SolutionPath));
 		return Launch(Args);
