@@ -152,6 +152,13 @@ struct FControlRigObjectVersion
 		// FSoftObjectPath, so a reference to a /Engine/Transient object is never recorded in the package.
 		OverridesStoreTransientOwnerStructByName,
 
+		// Overrides now record their owner struct as a hard package reference during reference collection
+		// (see FControlRigOverrideValue::Serialize / WithSerializerObjectReferences = Strong | Soft), so the
+		// owner struct's package is a real import/dependency of the saved package and is loaded ahead of the
+		// override. Assets saved at/after this version no longer need the load-time dynamic-import injection
+		// (UControlRigRuntimeAsset::InjectDynamicImportsFor) - that path only runs for older assets.
+		OverridesStoreOwnerStructAsHardImport,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
@@ -163,5 +170,21 @@ struct FControlRigObjectVersion
 private:
 	FControlRigObjectVersion() {}
 };
+
+// This is used to version up cooked assets independent of the object version. 
+namespace EControlRigCookVersion
+{
+	enum Type : int
+	{
+		// state of things during release of 5.8.2
+		Release_5_8_2,
+
+		// control rig overrides now record their owner struct as a hard package reference. see
+		// FControlRigObjectVersion::OverridesStoreOwnerStructAsHardImport 
+		OverridesStoreOwnerStructAsHardImport,
+
+		LatestVersion
+	};
+}
 
 #undef UE_API

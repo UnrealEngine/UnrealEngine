@@ -280,6 +280,14 @@ void UControlRigBlueprint::PostEditChangeChainProperty(struct FPropertyChangedCh
 	IControlRigEditorAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 
+#if WITH_EDITORONLY_DATA
+void UControlRigBlueprint::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	IControlRigEditorAssetInterface::AppendToClassSchema(Context);
+}
+#endif
+
 #if WITH_EDITOR
 bool UControlRigBlueprint::CopyBlueprintToAsset(UControlRigBlueprint* InBlueprint, UControlRigRuntimeAsset* InAsset)
 {
