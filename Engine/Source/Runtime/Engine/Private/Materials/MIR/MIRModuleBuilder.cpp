@@ -974,6 +974,10 @@ struct MIR::Internal::FModuleBuilderImpl
 			MetadataBuilder.OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue);
 		}
 
+		// The declared models narrowed to what this platform actually compiles.
+		FMaterialShadingModelField PlatformShadingModels = Params.MaterialInterface->GetShadingModels();
+		UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), PlatformShadingModels);
+
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
 			// Skip CustomizedUV slots that aren't enabled as there is no output to emit for these.
@@ -1098,7 +1102,7 @@ struct MIR::Internal::FModuleBuilderImpl
 				PropertyValue = Emitter.Lerp(PropertyValue, Emitter.Swizzle(SelectionColor, MIR::FSwizzleMask::XYZ()), Emitter.Subscript(SelectionColor, 3));
 			}
 			// Append refraction depth bias to refraction for translucent and single layer water materials
-			else if (Property == MP_Refraction && (IsTranslucentBlendMode(Params.BlendMode) || Params.MaterialInterface->GetShadingModels().HasShadingModel(MSM_SingleLayerWater)))
+			else if (Property == MP_Refraction && (IsTranslucentBlendMode(Params.BlendMode) || PlatformShadingModels.HasShadingModel(MSM_SingleLayerWater)))
 			{
 				MIR::FValueRef RefractionDepthBias = Emitter.NamedPrimitiveUniform(FName(TEXT("RefractionDepthBias")), Emitter.ConstantFloat(Emitter.BaseMaterial->RefractionDepthBias));
 				PropertyValue = Emitter.Vector3(Emitter.CastToFloat(PropertyValue, 2), RefractionDepthBias);
@@ -1112,7 +1116,7 @@ struct MIR::Internal::FModuleBuilderImpl
 			else if (Property == MP_SubsurfaceColor)
 			{
 				const bool bCompilesSubsurface = Emitter.BaseMaterial->MaterialDomain == MD_Volume
-					|| (Emitter.BaseMaterial->MaterialDomain == MD_Surface && IsSubsurfaceShadingModel(Params.MaterialInterface->GetShadingModels()));
+					|| (Emitter.BaseMaterial->MaterialDomain == MD_Surface && IsSubsurfaceShadingModel(PlatformShadingModels));
 				if (bCompilesSubsurface)
 				{
 					MIR::FValueRef ColorRGB = Emitter.Swizzle(PropertyValue, MIR::FSwizzleMask::XYZ());
