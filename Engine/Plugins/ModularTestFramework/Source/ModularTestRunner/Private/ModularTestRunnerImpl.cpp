@@ -15,6 +15,8 @@
 #include "ModularTest.h"
 #include "ModularTestSuite.h"
 #include "ModularTestExecutor.h"
+#include "E2E/ModularTestE2ESuite.h"
+#include "E2E/MTFEnv.h"
 #include "MTFPluginMount.h"
 #include "Templates/SubclassOf.h"
 #include "IModularTestResolver.h"
@@ -499,6 +501,29 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 	return Result;
 }
 
+// Suites inheriting the project environment run first, on the session the pool prewarmed for that map; suites declaring their own map travel the pool away, so they run after.
+static int32 ComputeSuiteEnvRank(UModularTestSuite* Suite)
+{
+	UE2EModularTestSuite* E2ESuite = Cast<UE2EModularTestSuite>(Suite);
+	if (E2ESuite == nullptr)
+	{
+		return 0;
+	}
+
+	FMTFEnvBuilder Builder;
+	E2ESuite->DeclareTopology(Builder);
+
+	for (const FMTFRoleSpec& Role : Builder.GetRoles())
+	{
+		if (!Role.GetInitialMap().IsEmpty())
+		{
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
 // Synchronous scheduling phase, extracted from RegisterWithAutomation.
 // Runs after all async discovery work completes.
 static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString> PluginNames)
@@ -578,6 +603,7 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	const FString GlobalTagFilter = ReadGlobalTagFilter();
 
 	constexpr int32 PhaseStride = 3;
+	constexpr int32 NumEnvRanks = 2;
 	constexpr int32 SetupPhaseOffset = 0;
 	constexpr int32 BodyPhaseOffset = 1;
 	constexpr int32 TeardownPhaseOffset = 2;
@@ -597,16 +623,20 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 
 		const int32* FoundPriority = NameToPriority.Find(Bucket.TestCompanion);
 		const int32 CompanionPriority = FoundPriority ? *FoundPriority : 0;
-		const int32 BucketBandBase = CompanionPriority * PhaseStride;
+
+		// Env rank subdivides the companion band so same-environment suites run adjacent; companion order stays authoritative across bands.
+		const int32 EnvRank = ComputeSuiteEnvRank(Bucket.Suite.Get());
+		checkf(EnvRank >= 0 && EnvRank < NumEnvRanks, TEXT("Env rank %d out of range [0, %d); companion bands would collide."), EnvRank, NumEnvRanks);
+		const int32 BucketBandBase = (CompanionPriority * NumEnvRanks + EnvRank) * PhaseStride;
 		const int32 BucketSortPriority = BucketBandBase + BodyPhaseOffset;
 
 		if (FoundPriority)
 		{
-			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' dispatch band %d (tests %d).", *Bucket.TestCompanion, BucketBandBase, BucketSortPriority);
+			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' suite '%ls' env rank %d dispatch band %d (tests %d).", *Bucket.TestCompanion, *SuiteDisplayName, EnvRank, BucketBandBase, BucketSortPriority);
 		}
 		else
 		{
-			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' absent from sort graph; defaulting to band 0.", *Bucket.TestCompanion);
+			UE_LOGF(LogModularTest, Verbose, "[ModularTestRunner] Companion '%ls' absent from sort graph; suite '%ls' env rank %d dispatch band %d (tests %d).", *Bucket.TestCompanion, *SuiteDisplayName, EnvRank, BucketBandBase, BucketSortPriority);
 		}
 
 		const FString FirstAcceptedTags = Registration.TestObjects[0]->GetTags();

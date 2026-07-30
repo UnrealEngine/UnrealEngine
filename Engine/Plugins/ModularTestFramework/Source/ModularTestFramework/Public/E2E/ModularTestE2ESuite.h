@@ -26,6 +26,7 @@ public:
 	UMTFEnv* GetEnv() const { return Env; }
 
 	// Override to declare topology (RequireServer / RequireClient on the builder).
+	// Must be pure builder calls: the runner also invokes this during scheduling, before Env exists.
 	// FMTFEnvBuilder is a plain C++ class (not USTRUCT), so this is a non-reflected virtual;
 	// BP topology extension would need a USTRUCT adapter and is deferred.
 	MODULARTESTFRAMEWORK_API virtual void DeclareTopology(FMTFEnvBuilder& Builder);
