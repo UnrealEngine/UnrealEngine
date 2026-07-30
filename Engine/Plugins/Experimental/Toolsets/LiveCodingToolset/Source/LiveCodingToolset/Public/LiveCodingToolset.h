@@ -23,6 +23,6 @@ public:
 	/** Triggers a Live Coding compile and waits for the result.
 	 * Live Coding must be enabled in Editor Preferences.
 	 * @return The compile result status followed by any compiler output (errors, warnings, etc). */
-	UFUNCTION(meta = (AICallable), Category = "LiveCodingToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "LiveCodingToolset")
 	static LIVECODINGTOOLSET_API FString CompileLiveCoding();
 };

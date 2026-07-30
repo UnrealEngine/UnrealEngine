@@ -28,11 +28,11 @@ public:
 	// -- Stats / Debug --
 
 	/** Aggregate counts: tables, relation types, hierarchies, and TEDS availability. */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString Stats();
 
 	/** Capture DebugPrintQueryCallbacks output (registered query callbacks dump). */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString DebugQueries();
 
 	// -- Tables --
@@ -44,7 +44,7 @@ public:
 	 * @param Offset Pagination offset. Default 0.
 	 * @param Limit  Pagination limit (1-10000). Default 100.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ListTables(
 		const FString& Type,
 		bool bIncludeRowCount = false,
@@ -55,14 +55,14 @@ public:
 	 * Get details for a single table: type, parent, variants, derivatives, columns.
 	 * @param TableName Exact name of the table.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString GetTable(const FString& TableName);
 
 	/**
 	 * List columns declared on a table: typePath, isTag, size.
 	 * @param TableName Exact name of the table.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ListTableColumns(const FString& TableName);
 
 	/**
@@ -73,7 +73,7 @@ public:
 	 * @param Limit       Pagination limit. Capped at 100 when bExpand=true. Default 100.
 	 * @param bExpand     Serialize each row's columns. Default false.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ListTableRows(
 		const FString& TableName,
 		const FString& Variants,
@@ -87,28 +87,28 @@ public:
 	 * Fetch a single row with all its columns serialized.
 	 * @param RowHandleString Row handle as a stringified uint64.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString GetRow(const FString& RowHandleString);
 
 	/**
 	 * List the column type paths present on a row, without serializing column data.
 	 * @param RowHandleString Row handle as a stringified uint64.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ListRowColumns(const FString& RowHandleString);
 
 	/**
 	 * Create a new row in a table.
 	 * @param TableName Table to create the row in.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Write"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString CreateRow(const FString& TableName);
 
 	/**
 	 * Destroy a row.
 	 * @param RowHandleString Row handle as a stringified uint64.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Write"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString DeleteRow(const FString& RowHandleString);
 
 	/**
@@ -117,7 +117,7 @@ public:
 	 * @param Add       Column type paths to add.
 	 * @param Remove    Column type paths to remove.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Write"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ModifyRowColumns(
 		const FString& RowHandleString,
 		const TArray<FString>& Add,
@@ -140,7 +140,7 @@ public:
 	 * @param ColumnTypePath UScriptStruct path (e.g. "/Script/TypedElementFramework.SlateColorColumn").
 	 * @param JsonData       JSON object string matching the column's UPROPERTY layout.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Write"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString SetColumnData(
 		const FString& RowHandle,
 		const FString& ColumnTypePath,
@@ -158,7 +158,7 @@ public:
 	 * @param Offset Pagination offset. Default 0.
 	 * @param Limit  Pagination limit (1-10000). Default 100.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString Query(
 		const TArray<FString>& Select,
 		const TArray<FString>& All,
@@ -170,14 +170,14 @@ public:
 	// -- Relations --
 
 	/** List all registered TEDS relation types. */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ListRelationTypes();
 
 	/**
 	 * Get traits for a relation type: subject/object exclusivity, destruction policy, hierarchy mode.
 	 * @param TypeName Name of the relation type.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString GetRelationType(const FString& TypeName);
 
 	/**
@@ -185,7 +185,7 @@ public:
 	 * @param TypeName Name of the relation type.
 	 * @param Subject  Subject row handle (stringified uint64).
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString GetRelationObjects(
 		const FString& TypeName,
 		const FString& Subject);
@@ -195,7 +195,7 @@ public:
 	 * @param TypeName Name of the relation type.
 	 * @param Object   Object row handle (stringified uint64).
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString GetRelationSubjects(
 		const FString& TypeName,
 		const FString& Object);
@@ -206,7 +206,7 @@ public:
 	 * @param Subject  Subject row handle (stringified uint64).
 	 * @param Object   Object row handle (stringified uint64).
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Write"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString CreateRelation(
 		const FString& TypeName,
 		const FString& Subject,
@@ -218,7 +218,7 @@ public:
 	 * @param Subject  Subject row handle (stringified uint64).
 	 * @param Object   Object row handle (stringified uint64).
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Write"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString DestroyRelation(
 		const FString& TypeName,
 		const FString& Subject,
@@ -227,7 +227,7 @@ public:
 	// -- Hierarchies --
 
 	/** List all registered TEDS hierarchy names. */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString ListHierarchies();
 
 	/**
@@ -235,7 +235,7 @@ public:
 	 * @param Name Hierarchy name.
 	 * @param Row  Row handle (stringified uint64).
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString HierarchyParent(
 		const FString& Name,
 		const FString& Row);
@@ -247,7 +247,7 @@ public:
 	 * @param Offset Pagination offset. Default 0.
 	 * @param Limit  Pagination limit (1-10000). Default 100.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString HierarchyChildren(
 		const FString& Name,
 		const FString& Row,
@@ -259,7 +259,7 @@ public:
 	 * @param Name Hierarchy name.
 	 * @param Row  Row handle (stringified uint64).
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString HierarchyAncestors(
 		const FString& Name,
 		const FString& Row);
@@ -272,7 +272,7 @@ public:
 	 * @param Offset   Pagination offset. Default 0.
 	 * @param Limit    Pagination limit (1-10000). Default 100.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString HierarchyDescendants(
 		const FString& Name,
 		const FString& Row,
@@ -287,7 +287,7 @@ public:
 	 * @param Domain Mapping domain name.
 	 * @param Key    Mapping key string.
 	 */
-	UFUNCTION(meta=(AICallable), Category="EditorDataStorage")
+	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")
 	static EDITORDATASTORAGETOOLSET_API FString LookupMapping(
 		const FString& Domain,
 		const FString& Key);

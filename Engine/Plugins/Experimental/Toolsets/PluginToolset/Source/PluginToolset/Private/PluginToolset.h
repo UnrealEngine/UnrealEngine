@@ -166,14 +166,14 @@ public:
 	 * Lists the names of all enabled plugins, sorted alphabetically.
 	 * @return Sorted array of enabled plugin names.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static TArray<FString> ListEnabledPlugins();
 
 	/**
 	 * Lists the names of all discovered plugins (enabled and disabled), sorted alphabetically.
 	 * @return Sorted array of discovered plugin names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PluginToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static TArray<FString> ListDiscoveredPlugins();
 
 	/**
@@ -182,7 +182,7 @@ public:
 	 * @param PluginName The name of the plugin.
 	 * @return Metadata for the plugin.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static FPluginToolsetInfo GetPluginInfo(const FString& PluginName);
 
 	/**
@@ -190,7 +190,7 @@ public:
 	 * @param PluginName The name of the plugin.
 	 * @return True if the plugin is enabled, false if it is disabled.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static bool IsEnabled(const FString& PluginName);
 
 	/**
@@ -198,7 +198,7 @@ public:
 	 * @param PluginName The name of the plugin.
 	 * @return Array of dependency entries declared in the plugin's .uplugin file.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static TArray<FPluginDependencyToolsetInfo> GetPluginDependencies(const FString& PluginName);
 
 	/**
@@ -206,7 +206,7 @@ public:
 	 * @param PluginName The name of the plugin to search for as a dependency target.
 	 * @return Sorted array of plugin names that list the given plugin in their Plugins array.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static TArray<FString> GetPluginDependents(const FString& PluginName);
 
 	/**
@@ -215,7 +215,7 @@ public:
 	 * @param AssetPath The asset or mount point path to look up.
 	 * @return The name of the plugin that owns the asset.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static FString GetPluginForAsset(const FString& AssetPath);
 
 	// --- Plugin Templates  ---
@@ -224,7 +224,7 @@ public:
 	 * to create a new plugin from that template.
 	 * @return Array of available plugin template descriptors.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static TArray<FPluginTemplateDescriptionToolsetInfo> GetPluginTemplateDescriptions();
 
 	// --- Plugin Creation ---
@@ -233,7 +233,7 @@ public:
 	 * Checks whether the editor settings permit plugin creation from the plugin browser.
 	 * @return True if plugin creation is allowed, false if it is disabled in Editor Settings.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static bool IsPluginCreationAllowed();
 
 	/**
@@ -247,7 +247,7 @@ public:
 	 * @param TemplateInfo The plugin template to potentially create from.
 	 * @return True if the name and location are valid.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static bool ValidateNewPluginNameAndLocation(
 		const FString& PluginName,
 		const FString& RelativePluginLocation,
@@ -268,7 +268,7 @@ public:
 	 * @param PythonScriptAdditionalArgs Optional additional arguments for the python post-create script
 	 * @return Created plugin's descriptor filename. Empty on failure.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static FString CreatePlugin(
 		const FString& PluginName,
 		const FString& RelativePluginLocation,
@@ -283,7 +283,7 @@ public:
 	 * Checks whether the editor settings permit modifying plugins from the plugin browser.
 	 * @return True if plugin modification is allowed, false if it is disabled in Editor Settings.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static bool IsPluginModificationAllowed();
 
 	/**
@@ -291,7 +291,7 @@ public:
 	 * @param PluginName The name of the plugin.
 	 * @param bEnabled True to enable, false to disable.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static void SetPluginEnabled(const FString& PluginName, bool bEnabled);
 
 	// --- Plugin Descriptor Editing ---
@@ -301,7 +301,7 @@ public:
 	 * @param PluginName The name of the plugin.
 	 * @return The plugin's current editable descriptor fields.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
 	static FPluginDescriptorToolsetInfo GetPluginDescriptor(const FString& PluginName);
 
 	/**
@@ -311,7 +311,7 @@ public:
 	 * @param PluginName The name of the plugin to update.
 	 * @param NewDescriptor The new descriptor field values to apply.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static void UpdatePluginDescriptor(const FString& PluginName, const FPluginDescriptorToolsetInfo& NewDescriptor);
 
 	/**
@@ -323,7 +323,7 @@ public:
 	 * @param bOptional Whether the dependency is optional.
 	 * @param bEnabled Whether the dependency should be enabled.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static void AddPluginDependency(const FString& PluginName, const FString& DependencyName, bool bOptional, bool bEnabled);
 
 	/**
@@ -331,7 +331,7 @@ public:
 	 * @param PluginName The name of the plugin to modify.
 	 * @param DependencyName The name of the dependency to remove.
 	 */
-	UFUNCTION(meta=(AICallable), Category = "PluginToolset")
+	UFUNCTION(meta=(AICallable, AIAccessMode = "Write"), Category = "PluginToolset")
 	static void RemovePluginDependency(const FString& PluginName, const FString& DependencyName);
 
 private:

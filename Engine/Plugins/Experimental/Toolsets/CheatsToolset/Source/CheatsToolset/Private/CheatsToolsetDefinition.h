@@ -48,7 +48,7 @@ public:
 	 * @param NameFilter Case-insensitive substring matched against cheat names. Empty lists everything.
 	 * @return The matching cheats, or an empty array when none match the filter.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Cheats")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Cheats")
 	static TArray<FCheatInfo> ListCheats(const FString& NameFilter = TEXT(""));
 
 	/**
@@ -57,7 +57,7 @@ public:
 	 * @param Args      The arguments as a single space-separated string matching the cheat's Args hint
 	 *                  from ListCheats. Empty for a cheat that takes no arguments.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Cheats")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Cheats")
 	static void CallCheat(const FString& CheatName, const FString& Args);
 
 private:

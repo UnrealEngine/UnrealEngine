@@ -21,7 +21,7 @@ public:
 	 * Common containers are "Editor" and "Project".
 	 * @return Sorted array of container names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
 	static TArray<FString> ListContainers();
 
 	/**
@@ -30,7 +30,7 @@ public:
 	 * @param ContainerName The name of the container (e.g. "Project").
 	 * @return Sorted array of category names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
 	static TArray<FString> ListCategories(const FString& ContainerName);
 
 	/**
@@ -40,7 +40,7 @@ public:
 	 * @param CategoryName The name of the category (e.g. "Engine").
 	 * @return Sorted array of section names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
 	static TArray<FString> ListSections(const FString& ContainerName, const FString& CategoryName);
 
 	// --- Schema & Values ---
@@ -55,7 +55,7 @@ public:
 	 * @param SectionName The name of the section (e.g. "General").
 	 * @return JSON Schema string describing the section's properties, or empty string on failure.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
 	static FString GetSectionSchema(
 		const FString& ContainerName,
 		const FString& CategoryName,
@@ -71,7 +71,7 @@ public:
 	 * @param PropertyNames The names of the properties to read.
 	 * @return JSON object mapping property names to their current values, or empty string on failure.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "ConfigSettingsToolset")
 	static FString GetSectionPropertyValues(
 		const FString& ContainerName,
 		const FString& CategoryName,
@@ -92,7 +92,7 @@ public:
 	 * @param PropertiesJson JSON object with property name to new value pairs.
 	 * @return True if all properties successfully set.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ConfigSettingsToolset")
 	static bool SetSectionProperties(
 		const FString& ContainerName,
 		const FString& CategoryName,
@@ -107,7 +107,7 @@ public:
 	 * @param SectionName The name of the section (e.g. "General").
 	 * @return True on success.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ConfigSettingsToolset")
 	static bool SaveSection(
 		const FString& ContainerName,
 		const FString& CategoryName,
@@ -121,7 +121,7 @@ public:
 	 * @param SectionName The name of the section (e.g. "General").
 	 * @return True on success.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "ConfigSettingsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "ConfigSettingsToolset")
 	static bool ResetSectionToDefaults(
 		const FString& ContainerName,
 		const FString& CategoryName,

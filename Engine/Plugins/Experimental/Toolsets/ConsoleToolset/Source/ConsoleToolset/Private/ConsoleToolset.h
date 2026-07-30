@@ -25,7 +25,7 @@ public:
 	 * @param Name The partial or full name to search for.
 	 * @return A JSON dict with info about matching cvars.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "ConsoleToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "ConsoleToolset")
 	static FString SearchCVars(const FString& Name);
 
 	/*
@@ -34,7 +34,7 @@ public:
 	 * @param Name The name of the console variable.
 	 * @return The current value as a string.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "ConsoleToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "ConsoleToolset")
 	static FString GetCVarValue(const FString& Name);
 
 	/*
@@ -43,7 +43,7 @@ public:
 	 * @param Name The name of the console variable.
 	 * @param Value The new value as a string.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "ConsoleToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Write"), Category = "ConsoleToolset")
 	static void SetCVarValue(const FString& Name, const FString& Value);
 
 private:
