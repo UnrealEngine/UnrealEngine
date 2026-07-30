@@ -177,7 +177,7 @@ void FObjectGroupingByClassImpl::AddObject(FObjectNode& ObjNode)
 
 const IAssetInfoCategory& FObjectGroupingByClassImpl::GetCategoryFromClassNode(const FObjectNode& ClassNode)
 {
-	checkSlow(AssetInfoProvider);
+	check(AssetInfoProvider);
 
 	const FName ClassName(ClassNode.GetDisplayName().ToString());
 	const IAssetInfoCategory* Category = &AssetInfoProvider->GetClassCategory(ClassName);

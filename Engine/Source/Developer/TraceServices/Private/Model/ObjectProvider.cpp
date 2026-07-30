@@ -391,7 +391,7 @@ void FObjectProvider::EnumerateObjects(uint32 SnapshotId, TFunctionRef<bool(cons
 	{
 		return;
 	}
-	checkSlow(Snapshots[SnapshotId]);
+	check(Snapshots[SnapshotId]);
 	const FObjectSnapshot& Snapshot = *Snapshots[SnapshotId];
 	Snapshot.EnumerateObjects(Callback);
 }
@@ -406,7 +406,7 @@ const FObjectInfo* FObjectProvider::GetObject(uint32 SnapshotId, uint32 ObjectId
 	{
 		return nullptr;
 	}
-	checkSlow(Snapshots[SnapshotId]);
+	check(Snapshots[SnapshotId]);
 	const FObjectSnapshot& Snapshot = *Snapshots[SnapshotId];
 	return Snapshot.GetObject(ObjectId);
 }
@@ -421,7 +421,7 @@ const FObjectInfo* FObjectProvider::FindObject(uint32 SnapshotId, FStringView Na
 	{
 		return nullptr;
 	}
-	checkSlow(Snapshots[SnapshotId]);
+	check(Snapshots[SnapshotId]);
 	const FObjectSnapshot& Snapshot = *Snapshots[SnapshotId];
 	return Snapshot.FindObject(Name);
 }
@@ -471,7 +471,7 @@ void FObjectProvider::EnumerateSnapshots(TFunctionRef<bool(const IObjectSnapshot
 
 	for (const FObjectSnapshot* Snapshot : Snapshots)
 	{
-		checkSlow(Snapshot);
+		check(Snapshot);
 		if (!Callback(*Snapshot))
 		{
 			break;
