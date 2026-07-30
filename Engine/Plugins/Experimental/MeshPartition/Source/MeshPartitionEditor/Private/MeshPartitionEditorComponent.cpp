@@ -1311,7 +1311,10 @@ void UMeshPartitionEditorComponent::DestroyPreviewSections(TArray<TObjectPtr<Mes
 	UWorld* World = GetWorld();
 	
 	// Safety measure in case some handle still exist on actors we are about to destroy.
-	GEditor->GetSelectedActors()->DeselectAll(MeshPartition::APreviewSection::StaticClass());
+	if (USelection* Selection = GEditor->GetSelectedActors())
+	{
+		Selection->DeselectAll(MeshPartition::APreviewSection::StaticClass());
+	}
 	
 	TArray<UObject*> ObjectsToCancel;
 	for (MeshPartition::APreviewSection* PreviewSection : InSectionsToDestroy)
