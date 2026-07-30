@@ -45,7 +45,14 @@ public:
 		return DisplayName;
 	}
 
+	const FSlateBrush* GetIcon() const override;
+	FLinearColor GetIconColor() const override;
+
 	uint32 GetThreadId() const { return ThreadId; }
+
+	static bool IsFakeCsvThreadId(uint32 ThreadId) { return (ThreadId & 0xF0000000) == 0xF0000000; }
+	static uint32 GetActualThreadId(uint32 ThreadId) { return ThreadId & 0x0FFFFFFF; }
+
 	uint32 GetThreadSystemId() const { return ThreadSystemId; }
 	EThreadPriority GetThreadPriority() const { return ThreadPriority; }
 

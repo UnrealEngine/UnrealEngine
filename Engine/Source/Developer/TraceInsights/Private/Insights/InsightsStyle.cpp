@@ -141,8 +141,8 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.TimingView", new IMAGE_BRUSH_SVG("Timing", Icon16x16));
 	Set("Icons.TimingView.ToolBar", new IMAGE_BRUSH_SVG("Timing_20", Icon20x20));
 
-	Set("Icons.ThreadsView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
-	Set("Icons.ThreadsView.ToolBar", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon20x20));
+	Set("Icons.ThreadsView", new IMAGE_BRUSH_SVG("Threads", Icon16x16));
+	Set("Icons.ThreadsView.ToolBar", new IMAGE_BRUSH_SVG("Threads_20", Icon20x20));
 
 	Set("Icons.TimersView", new IMAGE_BRUSH_SVG("Timer", Icon16x16));
 	Set("Icons.TimersView.ToolBar", new IMAGE_BRUSH_SVG("Timer_20", Icon20x20));
@@ -312,6 +312,7 @@ void FInsightsStyle::FStyle::Initialize()
 	// Icons for tree/table items
 
 	Set("Icons.HotPath.TreeItem", new IMAGE_BRUSH_SVG("HotPath_12", Icon12x12));
+	Set("Icons.CpuThread.TreeItem", new IMAGE_BRUSH_SVG("CpuThread_12", Icon12x12));
 	Set("Icons.GpuTimer.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
 	Set("Icons.CpuTimer.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));
 	Set("Icons.Counter.TreeItem", new TODO_IMAGE_BRUSH(Icon12x12));

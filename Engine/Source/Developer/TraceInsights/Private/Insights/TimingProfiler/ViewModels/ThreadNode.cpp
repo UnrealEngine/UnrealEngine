@@ -5,6 +5,9 @@
 // TraceServices
 #include "TraceServices/Model/Threads.h"
 
+// TraceInsights
+#include "Insights/InsightsStyle.h"
+
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FThreadNode"
 
 namespace UE::Insights::TimingProfiler
@@ -29,6 +32,27 @@ FThreadNode::FThreadNode(TWeakPtr<FThreadTable> InParentTable, int32 InRowIndex,
 	else
 	{
 		DisplayName = FText::Format(LOCTEXT("UnnamedThreadFmt", "Thread {0}"), FText::AsNumber(ThreadId, &FNumberFormattingOptions::DefaultNoGrouping()));
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* FThreadNode::GetIcon() const
+{
+	return FInsightsStyle::GetBrush("Icons.CpuThread.TreeItem");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FLinearColor FThreadNode::GetIconColor() const
+{
+	if (IsFakeCsvThreadId(ThreadId))
+	{
+		return FLinearColor(0.7f, 0.5f, 1.0f, 1.0f);
+	}
+	else
+	{
+		return FLinearColor(0.5f, 0.7f, 1.0f, 1.0f);
 	}
 }
 
