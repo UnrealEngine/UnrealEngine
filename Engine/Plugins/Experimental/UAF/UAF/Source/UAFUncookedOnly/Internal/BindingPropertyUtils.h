@@ -7,6 +7,7 @@
 #include "Templates/Function.h"
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
+#include "Variables/AnimNextVariableReference.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
 
@@ -20,6 +21,7 @@ struct FRigVMGraphFunctionHeader;
 struct FUAFPropertyBinding;
 struct FInstancedStruct;
 enum class EUAFBindingSourceType : uint8;
+enum class EAnimNextExportedVariableFlags : uint32;
 
 // Type-driven editor traversal of an asset's binding properties.
 namespace UE::UAF::UncookedOnly
@@ -58,11 +60,35 @@ namespace UE::UAF::UncookedOnly
 
 	using FBindableVisitor = TFunctionRef<void(const void* NodeMemory, const FUAFBindingSite& Site)>;
 
+	// Description of a specific variable reference its location (Site)
+	struct FUAFVariableReferenceSite
+	{
+		// The current variable reference value at this location.
+		FAnimNextVariableReference Reference;
+
+		// The owning object that holds this reference (URigVMVariableNode for a node ref, the pin-hosting node or live UObject for a binding ref).
+		const UObject* OwningObject = nullptr;
+
+		// Location within OwningObject: a property path for binding refs, a value-pin path for variable-node refs.
+		FString ReferencePath;
+
+		// The specific bindable instance a binding ref is held by.
+		const FBindableValueBase* OwningBindable = nullptr;
+
+		// How the reference is used (Read/Write), for export.
+		EAnimNextExportedVariableFlags Flags = {};
+	};
+
+	using FVariableReferenceVisitor = TFunctionRef<void(const FUAFVariableReferenceSite&)>;
+
 	struct BindingPropertyUtils
 	{
 		// Walk an object/struct's properties, reporting each binding property whose (sub)type is InMatchType.
 		static UAFUNCOOKEDONLY_API void Visit(const UObject& InObject, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject = nullptr);
 		static UAFUNCOOKEDONLY_API void Visit(const FInstancedStruct& InInstancedStruct, const UStruct* InMatchType, FBindableVisitor InVisitor, const UObject* InOwningObject = nullptr);
+
+		// Resolves InPropertyPath to the bindable it points at, or null if the path doesn't end at one.
+		static UAFUNCOOKEDONLY_API FBindableValueBase* ResolvePathToBindable(void* InContainerMemory, const UStruct* InContainerStruct, const FString& InPropertyPath);
 
 		struct Validation
 		{

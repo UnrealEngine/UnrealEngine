@@ -8,6 +8,7 @@
 
 class UUAFSharedVariables;
 class UAnimNextControllerBase;
+class UUAFRigVMAssetEditorData;
 
 namespace UE::UAF::UncookedOnly
 {
@@ -36,6 +37,7 @@ private:
 	friend UAnimNextControllerBase;
 	friend UE::UAF::UncookedOnly::FUtils;
 	friend UE::UAF::Editor::FAnimNextEditorModule;
+	friend UUAFRigVMAssetEditorData;
 
 	UPROPERTY()
 	TObjectPtr<const UUAFSharedVariables> Asset;

@@ -104,7 +104,7 @@ public:
 	UE_API void ClearSelectedLayer() const;
 	
 	// Creates a new layer with a default asset and blend provider and adds it on top of the stack
-	TObjectPtr<UUAFLayer> AddDefaultAssetBasedLayer(const FAssetData& InAsset);
+	UE_API TObjectPtr<UUAFLayer> AddDefaultAssetBasedLayer(const FAssetData& InAsset);
 	
 	// Sets the given layer's content provider to NewType (must be child of FUAFLayerContentProviderBase).
 	void SetLayerContentProviderType(const TNonNullPtr<UUAFLayer> Layer, const TNonNullPtr<const UScriptStruct> NewType);
@@ -122,6 +122,7 @@ protected:
 	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
 	UE_API virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const override;
+	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo) override;
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
 	// End UUAFAnimGraph_EditorData interface
 	

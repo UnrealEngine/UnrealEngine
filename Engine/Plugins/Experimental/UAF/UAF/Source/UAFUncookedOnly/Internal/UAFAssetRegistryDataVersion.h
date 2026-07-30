@@ -15,6 +15,9 @@ struct FUAFAssetRegistryDataVersion
 		// First versioned export of the pre-existing reference format.
 		InitialVersionedExports,
 
+		// Reference exports use ReferencePath and now include bindable-binding references.
+		VariableReferenceExportsIncludeBindables,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

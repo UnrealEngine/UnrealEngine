@@ -6,6 +6,7 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextFunctionReference.h"
 #include "BindingPropertyUtils.h"
+#include "AnimNextExports.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "PropertyBindingPath.h"
@@ -45,6 +46,12 @@
 #include "RigVMModel/RigVMNotifications.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
+#include "AnimNextSharedVariableNode.h"
+#include "IAnimNextUncookedOnlyModule.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "Misc/UObjectToken.h"
@@ -943,9 +950,9 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 	{
 		return;
 	}
-	
-	// Walks RigVM pin defaults to find InMatchType struct properties
-	for (const URigVMGraph* Graph : VMClient->GetAllModels(false, false))
+
+	// Walk pin defaults across all graphs (recursive, including collapse + function graphs) for InMatchType struct properties
+	for (const URigVMGraph* Graph : VMClient->GetAllModels(true, true))
 	{
 		if (Graph == nullptr)
 		{
@@ -961,34 +968,128 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 
 			for (const URigVMPin* Pin : Node->GetPins())
 			{
-				// Only struct-typed pins can host a binding / function reference.
-				const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject());
-				if (PinStruct == nullptr)
+				// Traits are deprecated; their bindables aren't supported by variable rename/replace.
+				if (!Pin->IsTraitPin())
 				{
-					continue;
-				}
-
-				if (Pin->IsTraitPin())
-				{
-					if (const URigVMPin* SharedDataStructPin = Pin->FindSubPin(TEXT("DecoratorSharedDataStruct")))
+					if (const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject()))
 					{
-						if (const UScriptStruct* SharedDataStruct = Cast<UScriptStruct>(SharedDataStructPin->GetDefaultValueObject()))
-						{
-							PinStruct = SharedDataStruct;
-						}
+						// Import the pin default value onto a struct instance and walk its properties
+						const FString DefaultValue = Pin->GetDefaultValue();
+						FInstancedStruct PinStructValue;
+						PinStructValue.InitializeAs(PinStruct);
+						PinStruct->ImportText(*DefaultValue, PinStructValue.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
+
+						UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, InVisitor, Pin);
 					}
 				}
-
-				// Import the pin default value onto a struct instance and walk its properties
-				const FString DefaultValue = Pin->GetDefaultValue();
-				FInstancedStruct PinStructValue;
-				PinStructValue.InitializeAs(PinStruct);
-				PinStruct->ImportText(*DefaultValue, PinStructValue.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
-				
-				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, InVisitor, Node);
 			}
 		}
 	}
+}
+
+void UUAFRigVMAssetEditorData::ForEachVariableReference(UE::UAF::UncookedOnly::FVariableReferenceVisitor InVisitor) const
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	const UUAFRigVMAsset* ThisAsset = FUtils::GetAsset<UUAFRigVMAsset>(this);
+	const FRigVMClient* VMClient = GetRigVMClient();
+	if (VMClient == nullptr)
+	{
+		return;
+	}
+
+	// Variable / shared-variable nodes hold the reference at the model level.
+	// Recursive: covers collapse subgraphs + function graphs, same traversal as the binding half below.
+	for (const URigVMGraph* Graph : VMClient->GetAllModels(true, true))
+	{
+		if (Graph == nullptr)
+		{
+			continue;
+		}
+
+		for (const URigVMNode* Node : Graph->GetNodes())
+		{
+			const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node);
+			if (VariableNode == nullptr)
+			{
+				continue;
+			}
+
+			const UUAFSharedVariableNode* SharedVarNode = Cast<UUAFSharedVariableNode>(VariableNode);
+			const UObject* SourceObject = SharedVarNode
+				? (SharedVarNode->Asset ? static_cast<const UObject*>(SharedVarNode->Asset) : static_cast<const UObject*>(SharedVarNode->Struct))
+				: static_cast<const UObject*>(ThisAsset);
+			if (SourceObject == nullptr)
+			{
+				continue;
+			}
+
+			const URigVMPin* ValuePin = VariableNode->GetValuePin();
+
+			FUAFVariableReferenceSite Site;
+			Site.Reference = FAnimNextVariableReference::FromName(VariableNode->GetVariableName(), SourceObject);
+			Site.OwningObject = VariableNode;
+			Site.ReferencePath = ValuePin ? ValuePin->GetPinPath() : FString();
+			Site.Flags = VariableNode->IsGetter() ? EAnimNextExportedVariableFlags::Read : EAnimNextExportedVariableFlags::Write;
+			InVisitor(Site);
+		}
+	}
+
+	// Bindable-value bindings (pin-default structs, UPROPERTYs, etc.) hold the reference inside FUAFPropertyBinding.
+	ForEachBindingProperty<FUAFPropertyBinding>([&InVisitor](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InBindingSite)
+	{
+		if (InBinding.SourceType == EUAFBindingSourceType::Function || InBinding.SourceVariable.IsNone() || InBindingSite.GetOwningObject() == nullptr)
+		{
+			return;
+		}
+
+		FUAFVariableReferenceSite Site;
+		Site.Reference = InBinding.SourceVariable;
+		Site.OwningObject = InBindingSite.GetOwningObject();
+		Site.ReferencePath = InBindingSite.PropertyPath;
+		Site.OwningBindable = InBindingSite.GetOwningBindable();
+		Site.Flags = EAnimNextExportedVariableFlags::Read;
+		InVisitor(Site);
+	});
+}
+
+bool UUAFRigVMAssetEditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+{
+	using namespace UE::UAF::UncookedOnly;
+
+	// A RigVM binding site is owned by the specific pin that hosts it
+	if (URigVMPin* Pin = Cast<URigVMPin>(const_cast<UObject*>(InSite.GetOwningObject())))
+	{
+		// Traits are deprecated; bindable write-back is supported only on regular struct pins.
+		const UScriptStruct* PinStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject());
+		if (PinStruct != nullptr && !Pin->IsTraitPin())
+		{
+			// Re-import the pin default, let the caller mutate, then write the whole value back. A leaf sub-pin
+			// nested under an instanced struct does not recompose into the pin's stored default.
+			const FString DefaultValue = Pin->GetDefaultValue();
+			FInstancedStruct MutablePinStruct;
+			MutablePinStruct.InitializeAs(PinStruct);
+			PinStruct->ImportText(*DefaultValue, MutablePinStruct.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
+
+			if (FBindableValueBase* Bindable = BindingPropertyUtils::ResolvePathToBindable(MutablePinStruct.GetMutableMemory(), PinStruct, InSite.PropertyPath))
+			{
+				InMutate(Bindable);
+
+				URigVMNode* OwningNode = Pin->GetNode();
+				URigVMGraph* OwningGraph = OwningNode ? OwningNode->GetGraph() : nullptr;
+				if (URigVMController* Controller = OwningGraph ? GetController(OwningGraph) : nullptr)
+				{
+					FString ExportedNodeText;
+					PinStruct->ExportText(ExportedNodeText, MutablePinStruct.GetMemory(), nullptr, nullptr, PPF_SerializedAsImportText, nullptr);
+					Controller->SetPinDefaultValue(Pin->GetPinPath(), ExportedNodeText, /*bResizeArrays*/ true, bSetupUndoRedo);
+				}
+				return true;
+			}
+		}
+	}
+
+	// Not a RigVM-pin binding-site or the path didn't resolve to a valid bindable
+	return false;
 }
 
 void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompileContext& InContext) const

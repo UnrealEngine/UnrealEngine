@@ -55,11 +55,15 @@
 		},		
 		{
 			"Name": "UAFStateTree",
-			"Enabled": true		
+			"Enabled": true
+		},
+		{
+			"Name": "UAFLayering",
+			"Enabled": true
 		},
 		{
 			"Name": "RigVM",
-			"Enabled": true		
+			"Enabled": true
 		},
 		{
 			"Name": "PythonAutomationTest",

@@ -10,6 +10,7 @@
 #include "AnimNextStateTreeWorkspaceAssetUserData.h"
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
 #include "BindingPropertyUtils.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "Compilation/AnimNextGetGraphCompileContext.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
 #include "Editor.h"
@@ -173,6 +174,67 @@ void UAnimNextStateTree_EditorData::ForEachBindingProperty(const UStruct* InMatc
 		}
 		return EStateTreeVisitor::Continue;
 	});
+}
+
+bool UAnimNextStateTree_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+{
+	// Base owns RigVM-pin (anim-graph) bindings; only non-base sites fall through to the state-node container.
+	if (Super::MutateBindableAtSite(InSite, InMutate, bSetupUndoRedo))
+	{
+		return true;
+	}
+
+	// Site's OwningObject in the case of StateTree is the asset itself, the references are held by BindableValue properties so compare the to-be-mutated site with the local bindable-value ptrs to (potentially) find the site which is due to be mutated
+	const FBindableValueBase* TargetBindable = InSite.GetOwningBindable();
+	if (TargetBindable == nullptr)
+	{
+		return false;
+	}
+
+	UAnimNextStateTree* AnimStateTree = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextStateTree>(this);
+	UStateTreeEditorData* StateTreeEditorData = (AnimStateTree && AnimStateTree->StateTree) ? Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData) : nullptr;
+	if (StateTreeEditorData == nullptr)
+	{
+		return false;
+	}
+
+	bool bHandled = false;
+	auto MutateNode = [&InMutate, &InSite, TargetBindable, bSetupUndoRedo, &bHandled](FStateTreeEditorNode& Node, UStateTreeState& State)
+	{
+		FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(Node.Node.GetMutableMemory(), Node.Node.GetScriptStruct(), InSite.PropertyPath);
+		if (Bindable == TargetBindable)
+		{
+			if (bSetupUndoRedo)
+			{
+				State.Modify();
+			}
+			InMutate(Bindable);
+			bHandled = true;
+		}
+	};
+
+	StateTreeEditorData->VisitHierarchy([&MutateNode, &bHandled](UStateTreeState& State, UStateTreeState* /*ParentState*/)
+	{
+		for (FStateTreeEditorNode& Node : State.EnterConditions)
+		{
+			MutateNode(Node, State);
+		}
+		for (FStateTreeTransition& Transition : State.Transitions)
+		{
+			for (FStateTreeEditorNode& Node : Transition.Conditions)
+			{
+				MutateNode(Node, State);
+			}
+		}
+		for (FStateTreeEditorNode& Node : State.Tasks)
+		{
+			MutateNode(Node, State);
+		}
+
+		return bHandled ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
+	});
+
+	return bHandled;
 }
 
 void UAnimNextStateTree_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)

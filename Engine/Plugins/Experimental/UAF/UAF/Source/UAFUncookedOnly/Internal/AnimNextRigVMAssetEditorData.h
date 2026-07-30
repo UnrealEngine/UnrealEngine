@@ -425,6 +425,12 @@ protected:
 	// Reports each binding property whose type is InMatchType or a subtype
 	UE_API virtual void ForEachBindingProperty(const UStruct* InMatchType, UE::UAF::UncookedOnly::FBindableVisitor InVisitor) const;
 
+	// Read-only walk of all variable references (nodes + bindable bindings)
+	UE_API void ForEachVariableReference(UE::UAF::UncookedOnly::FVariableReferenceVisitor InVisitor) const;
+
+	// Resolves the bindable at InSite, applying InMutate - returns true if handled.
+	UE_API virtual bool MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo);
+
 	// Compilation phase 2: Called before RigVM compilation to allow this asset to specify function headers that require generation, along with function generation metadata.
 	// While users may manually generate graphs using function headers, for convience we provide an autogeneration process for function headers requested here.
 	virtual void OnPreCompileGetProgrammaticFunctionHeaders(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) {}

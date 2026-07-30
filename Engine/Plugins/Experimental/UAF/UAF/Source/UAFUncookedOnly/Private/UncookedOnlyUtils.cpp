@@ -4,6 +4,12 @@
 
 #include "UAFAssetRegistryDataVersion.h"
 #include "AnimNextFunctionReference.h"
+#include "BindingPropertyUtils.h"
+#include "BindableValue/UAFBindableTypes.h"
+#include "BindableValue/UAFPropertyBinding.h"
+#include "RigVMModel/RigVMNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
+#include "AnimNextSharedVariableNode.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1587,20 +1593,12 @@ void FUtils::GetAssetVariableExports(const UUAFRigVMAssetEditorData* InEditorDat
 				break;
 			}
 		}
-
-		if(const IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
-		{
-			if (URigVMEdGraph* RigVMEdGraph = GraphInterface->GetEdGraph())
-			{
-				GetSubGraphVariableExportsRecursive(RigVMEdGraph, OutExports);
-			}
-		}
 	}
 
-	for (const TObjectPtr<URigVMEdGraph>& FunctionGraph : InEditorData->FunctionEdGraphs)
+	InEditorData->ForEachVariableReference([&OutExports](const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& InSite)
 	{
-		GetSubGraphVariableExportsRecursive(FunctionGraph, OutExports);
-	}
+		OutExports.Add(FAnimNextExport::MakeExport<FAnimNextVariableReferenceData>(InSite.Reference.GetName(), InSite.ReferencePath, InSite.Flags));
+	});
 }
 
 void FUtils::GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNextExport>& OutExports)
@@ -1921,46 +1919,6 @@ void FUtils::GetSubGraphWorkspaceExportsRecursive(const UUAFRigVMAssetEditorData
 	}
 }
 
-void FUtils::GetSubGraphVariableExportsRecursive(const URigVMEdGraph* RigVMEdGraph, TSet<FAnimNextExport>& OutExports)
-{
-	TArray<URigVMEdGraphNode*> EdNodes;
-	RigVMEdGraph->GetNodesOfClass(EdNodes);
-
-	for (URigVMEdGraphNode* EdNode : EdNodes)
-	{
-		if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(EdNode->GetModelNode()))
-		{
-			// Value pin can me missing (orphaned) for a no longer valid variable reference
-			if (URigVMPin* ValuePin = VariableNode->GetValuePin())
-			{
-				OutExports.Add(
-					FAnimNextExport::MakeExport<FAnimNextVariableReferenceData>
-					(
-						VariableNode->GetVariableName(),
-						RigVMEdGraph->GetFName(),
-						VariableNode->GetNodePath(),
-						ValuePin->GetPinPath(),
-						VariableNode->IsGetter() ? EAnimNextExportedVariableFlags::Read : EAnimNextExportedVariableFlags::Write
-					)
-				);
-			}
-		}
-		else if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(EdNode->GetModelNode()))
-		{
-			if (URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph())
-			{
-				if (IRigVMClientHost* ClientHost = ContainedGraph->GetImplementingOuter<IRigVMClientHost>())
-				{
-					if (URigVMEdGraph* ContainerEdGraph = Cast<URigVMEdGraph>(ClientHost->GetEditorObjectForRigVMGraph(ContainedGraph)))
-					{
-						GetSubGraphVariableExportsRecursive(ContainerEdGraph, OutExports);
-					}
-				}
-			}
-		}
-	}
-}
-
 const FText& FUtils::GetFunctionLibraryDisplayName()
 {
 	static const FText FunctionLibraryName = LOCTEXT("WorkspaceFunctionLibraryName", "Function Library");
@@ -2227,6 +2185,159 @@ void FUtils::SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimN
 	}	
 }
 
+void FUtils::EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommands)
+{
+	if (!InEditorData || !InSharedVariables)
+	{
+		return;
+	}
+
+	// GetAsset asserts on a null editor data, so resolve the owning asset only after the null guard above.
+	UUAFRigVMAsset* ThisAsset = GetAsset(InEditorData);
+	if (InSharedVariables == ThisAsset)
+	{
+		return;
+	}
+
+	const bool bHasEntry = [InEditorData, InSharedVariables]() -> bool
+	{
+		bool bFound = false;
+		InEditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&bFound, InSharedVariables](const UUAFSharedVariablesEntry* Entry)
+		{
+			if (Entry->GetType() == EAnimNextSharedVariablesType::Asset && Entry->GetAsset() == InSharedVariables)
+			{
+				bFound = true;
+				return false;
+			}
+			return true;
+		});
+		return bFound;
+	}();
+
+	if (!bHasEntry)
+	{
+		FString ErrorMessage;
+		if (CanAddSharedVariablesReference(InEditorData, InSharedVariables, &ErrorMessage))
+		{
+			FCompilationScope CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ThisAsset);
+			InEditorData->AddSharedVariables(InSharedVariables, bSetupUndoRedo, bPrintPythonCommands);
+		}
+		else
+		{
+			FNotificationInfo Notification(FText::FromString(ErrorMessage));
+			Notification.ExpireDuration = 3.0f;
+			FSlateNotificationManager::Get().AddNotification(Notification);
+			UE_LOGFMT(LogAnimation, Error, "{0}", ErrorMessage);
+		}
+	}
+}
+
+void FUtils::SetNodeVariableReference(UUAFRigVMAssetEditorData* InEditorData, URigVMVariableNode* InNode, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo, bool bPrintPythonCommands)
+{
+	if (!InEditorData || !InNode)
+	{
+		return;
+	}
+
+	const UUAFRigVMAsset* ThisAsset = GetAsset(InEditorData);
+	UAnimNextControllerBase* Controller = nullptr;
+	if (IRigVMClientHost* ClientHost = InNode->GetGraph()->GetImplementingOuter<IRigVMClientHost>())
+	{
+		Controller = Cast<UAnimNextControllerBase>(ClientHost->GetRigVMClient()->GetController(InNode->GetGraph()));
+	}
+	
+	if (!Controller)
+	{
+		return;
+	}
+
+	const UUAFRigVMAsset* NewOuterAsset = Cast<UUAFRigVMAsset>(InNewRef.GetObject());
+
+	if (UUAFSharedVariableNode* SharedVarNode = Cast<UUAFSharedVariableNode>(InNode))
+	{
+		if (InNewRef.IsNone())
+		{
+			Controller->RemoveNode(SharedVarNode, bSetupUndoRedo, bPrintPythonCommands);
+		}
+		else if (NewOuterAsset == ThisAsset)
+		{
+			Controller->ReplaceSharedVariableNodeWithVariableNode(SharedVarNode, InNewRef.GetName(), bSetupUndoRedo, bPrintPythonCommands);
+		}
+		else
+		{
+			EnsureSharedVariableDependency(InEditorData, Cast<UUAFSharedVariables>(InNewRef.GetObject()), bSetupUndoRedo, bPrintPythonCommands);
+			const FRigVMTemplateArgumentType NewRigVMType = FindVariableType(InNewRef).ToRigVMTemplateArgument();
+			constexpr bool bSetupOrphanPins = true;
+			Controller->RefreshSharedVariableNode(SharedVarNode->GetFName(), InNewRef.GetObject().GetPath(), InNewRef.GetName(), NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo, bSetupOrphanPins, bPrintPythonCommands);
+		}
+	}
+	else
+	{
+		const FName OldVarName = InNode->GetVariableName();
+		const bool bReplacingWithNone = InNewRef.IsNone();
+		const bool bDifferentSource = !bReplacingWithNone && (NewOuterAsset != ThisAsset);
+
+		if (bReplacingWithNone)
+		{
+			Controller->RemoveNode(InNode, bSetupUndoRedo, bPrintPythonCommands);
+		}
+		else if (bDifferentSource)
+		{
+			EnsureSharedVariableDependency(InEditorData, Cast<UUAFSharedVariables>(InNewRef.GetObject()), bSetupUndoRedo, bPrintPythonCommands);
+			Controller->ReplaceVariableNodeWithSharedVariableNode(InNode, InNewRef.GetName(), InNewRef.GetObject(), bSetupUndoRedo, bPrintPythonCommands);
+		}
+		else
+		{
+			const FGuid EffectiveGuid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(InNewRef.GetName(), ThisAsset);
+
+			// Compare the node's CURRENT pin type, not the variable definition: callers change the definition before
+			// calling us, so comparing against it would always match and wrongly skip the needed pin refresh.
+			const FRigVMTemplateArgumentType NewRigVMType = FindVariableType(InNewRef).ToRigVMTemplateArgument();
+			const URigVMPin* ValuePin = InNode->GetValuePin();
+			const bool bTypeChanged = ValuePin == nullptr || ValuePin->GetCPPType() != NewRigVMType.CPPType.ToString() || ValuePin->GetCPPTypeObject() != NewRigVMType.CPPTypeObject.Get();
+			if (bTypeChanged)
+			{
+				Controller->OnExternalVariableTypeChanged(EffectiveGuid, NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo);
+			}
+			
+			if (OldVarName != InNewRef.GetName())
+			{
+				Controller->OnExternalVariableRenamed(EffectiveGuid, InNewRef.GetName(), bSetupUndoRedo);
+			}
+		}
+	}
+}
+
+void FUtils::SetVariableReference(UUAFRigVMAssetEditorData* InEditorData, const FUAFVariableReferenceSite& InSite, const FAnimNextVariableReference& InNewRef, bool bSetupUndoRedo, bool bPrintPythonCommands)
+{
+	UObject* OwningObject = const_cast<UObject*>(InSite.OwningObject);
+	if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(OwningObject))
+	{
+		SetNodeVariableReference(InEditorData, VariableNode, InNewRef, bSetupUndoRedo, bPrintPythonCommands);
+	}
+	else if (InEditorData)
+	{
+		FUAFBindingSite BindingSite;
+		BindingSite.OwningObject = OwningObject;
+		BindingSite.PropertyPath = InSite.ReferencePath;
+		BindingSite.OwningBindable = InSite.OwningBindable;
+		InEditorData->MutateBindableAtSite(BindingSite, [&InNewRef](FBindableValueBase* InBindable)
+		{
+			if (InNewRef.IsNone())
+			{
+				// Variable removed: drop the binding so the bindable falls back to its constant value
+				InBindable->ClearBinding();
+			}
+			else
+			{
+				FUAFPropertyBinding NewBinding = InBindable->GetBinding() ? *InBindable->GetBinding() : FUAFPropertyBinding();
+				NewBinding.SourceVariable = InNewRef;
+				InBindable->SetBinding(MoveTemp(NewBinding));
+			}
+		}, bSetupUndoRedo);
+	}
+}
+
 void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, const FAnimNextSoftVariableReference& SoftReferenceToFind, const FAnimNextSoftVariableReference& SoftReferenceToReplaceWith, bool bForceReplace /*= false*/, bool bSetupUndoRedo /*= true*/, bool bPrintPythonCommands /*= true*/)
 {
 	if (InEditorData == nullptr)
@@ -2234,237 +2345,34 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 		return;
 	}
 
-	const FAnimNextVariableReference ReferenceToFind(SoftReferenceToFind);	
+	const FAnimNextVariableReference ReferenceToFind(SoftReferenceToFind);
 	if (ReferenceToFind.IsNone())
 	{
-		// Cannot replace an empty reference
 		return;
 	}
-		
-	UUAFRigVMAsset* ThisOuterAsset = GetAsset(InEditorData);
-	const UUAFRigVMAsset* FindOuterAsset = Cast<UUAFRigVMAsset>(ReferenceToFind.GetObject());
+
 	const FAnimNextVariableReference ReferenceToReplaceWith(SoftReferenceToReplaceWith);
-	const UUAFRigVMAsset* ReplaceOuterAsset = Cast<UUAFRigVMAsset>(ReferenceToReplaceWith.GetObject());
-
+	const UObject* FindOuterObject = ReferenceToFind.GetObject();
 	const bool bReplacingWithNone = ReferenceToReplaceWith.IsNone();
-	const FGuid ReferenceGuid = bReplacingWithNone  
-		? UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(ReferenceToFind.GetName(), FindOuterAsset)
-		: UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(ReferenceToReplaceWith.GetName(), FindOuterAsset);
-	
-	// Replacing variable ref local to this asset, with another local variable or none
-	const bool bInternalReplace = (ThisOuterAsset == FindOuterAsset) && (FindOuterAsset == ReplaceOuterAsset || bReplacingWithNone);
-	
-	// Replacing with variable from a different object vs existing reference
-	const bool bDifferentVariableSource = FindOuterAsset != ReplaceOuterAsset;
 
-	FAnimNextParamType FindReferenceType = SoftReferenceToFind.HasType() ? SoftReferenceToFind.GetType() : FindVariableType(ReferenceToFind);
-	const FAnimNextParamType ReplaceReferenceType = SoftReferenceToReplaceWith.HasType() ? SoftReferenceToReplaceWith.GetType() : FindVariableType(ReferenceToReplaceWith);
+	// Two pass iteration to prevent mutation during the loop
+	TArray<UE::UAF::UncookedOnly::FUAFVariableReferenceSite> MatchingSites;
+	InEditorData->ForEachVariableReference(
+		[ReferenceToFind, FindOuterObject, bReplacingWithNone, bForceReplace, ReferenceToReplaceWith, &MatchingSites](const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& Site)
+		{
+			const bool bNameMatches = Site.Reference.GetName() == ReferenceToFind.GetName();
+			const bool bObjectMatches = Site.Reference.GetObject() == FindOuterObject;
+			const bool bInvalidReplace = !bReplacingWithNone && !bForceReplace && !ReferenceToReplaceWith.IsValid();
 
-	// In case ReferenceToFind has already been removed/changed match it up with the replacing type (if not None) 
-	if (!FindReferenceType.IsValid() && !ReferenceToReplaceWith.IsNone())
+			if (bNameMatches && bObjectMatches && !bInvalidReplace)
+			{
+				MatchingSites.Add(Site);
+			}
+		});
+
+	for (const UE::UAF::UncookedOnly::FUAFVariableReferenceSite& Site : MatchingSites)
 	{
-		FindReferenceType = ReplaceReferenceType;
-	}
-	
-	const bool bVariableTypeChanged = FindReferenceType != ReplaceReferenceType;
-	const bool bVariableNameChanged = ReferenceToFind.GetName() != ReferenceToReplaceWith.GetName();
-
-	// Conditionally adds a SharedVariables dependency when required (no reference exists yet, and asset reference requiring one is introduced)
-	auto EnsureSharedVariableDependencyExists = [ReplaceOuterAsset, ThisOuterAsset, InEditorData, bSetupUndoRedo, bPrintPythonCommands]()
-	{
-		// Ensure that SharedVariables have been included for replace variable (if from another asset)
-		const UUAFSharedVariables* SharedVariablesReplaceOuter = Cast<UUAFSharedVariables>(ReplaceOuterAsset);
-		if (SharedVariablesReplaceOuter && ThisOuterAsset != SharedVariablesReplaceOuter)
-		{
-			bool bHasEntry = false;
-			InEditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&bHasEntry, SharedVariablesReplaceOuter](const UUAFSharedVariablesEntry* Entry)
-			{
-				if (Entry->GetType() == EAnimNextSharedVariablesType::Asset)
-				{
-					if (Entry->GetAsset() == SharedVariablesReplaceOuter)
-					{
-						bHasEntry = true;
-						return false;
-					}
-				}
-
-				return true;
-			});
-
-			if (!bHasEntry)
-			{
-				FString ErrorMessage;
-				if (CanAddSharedVariablesReference(InEditorData, SharedVariablesReplaceOuter, &ErrorMessage))
-				{
-					FCompilationScope CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ThisOuterAsset);
-					InEditorData->AddSharedVariables(SharedVariablesReplaceOuter, bSetupUndoRedo, bPrintPythonCommands);
-				}
-				else
-				{
-					FText NotificationText = FText::FromString(ErrorMessage);
-					FNotificationInfo Notification(NotificationText);
-					Notification.ExpireDuration = 3.0f;
-					FSlateNotificationManager::Get().AddNotification(Notification);
-					UE_LOGFMT(LogAnimation, Error, "{0}", ErrorMessage);
-				}
-			}
-		}
-	};	
-	
-	TArray<URigVMEdGraphNode*> EdNodes;
-
-	// Gather all the RigVM graphs to replace variables inside of
-	TArray<URigVMEdGraph*> RigVMEdGraphsToTraverse;
-	{
-		for (const UUAFRigVMAssetEntry* Entry : InEditorData->Entries)
-		{
-			if (const IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
-			{
-				if (URigVMEdGraph* RigVMEdGraph = GraphInterface->GetEdGraph())
-				{
-					RigVMEdGraphsToTraverse.Add(RigVMEdGraph);
-				}
-			}
-		}
-
-		RigVMEdGraphsToTraverse.Append(InEditorData->FunctionEdGraphs);
-	}
-
-	// Non-range-based loop as RigVMEdGraphsToTraverse can expand during iteration
-	for (int32 GraphToTraverseIndex = 0; GraphToTraverseIndex < RigVMEdGraphsToTraverse.Num(); ++GraphToTraverseIndex)
-	{
-		URigVMEdGraph* RigVMEdGraph = RigVMEdGraphsToTraverse[GraphToTraverseIndex];
-		if (!RigVMEdGraph)
-		{
-			continue;
-		}
-
-		UAnimNextControllerBase* Controller = CastChecked<UAnimNextControllerBase>(RigVMEdGraph->GetController());
-		// Rely on RigVM controller to handle local variable references
-		if (bInternalReplace)
-		{
-			if (bReplacingWithNone)
-			{
-				Controller->OnExternalVariableRemoved(ReferenceGuid, bSetupUndoRedo);
-			}
-			else
-			{
-				if (bVariableTypeChanged)
-				{
-					const FRigVMTemplateArgumentType NewRigVMType = ReplaceReferenceType.ToRigVMTemplateArgument();
-					Controller->OnExternalVariableTypeChanged(ReferenceGuid, NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo);
-				}
-
-				if (bVariableNameChanged)
-				{
-					Controller->OnExternalVariableRenamed(ReferenceGuid, ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
-				}
-			}
-		}
-		else
-		{
-			RigVMEdGraph->GetNodesOfClass(EdNodes);
-
-			for (URigVMEdGraphNode* EdNode : EdNodes)
-			{
-				if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(EdNode->GetModelNode()))
-				{
-					const bool bNameMatch = VariableNode->GetVariableName() == ReferenceToFind.GetName();
-
-					if (!bNameMatch)
-					{
-						continue;
-					}
-
-					if (UUAFSharedVariableNode* SharedVariableNode = Cast<UUAFSharedVariableNode>(VariableNode))
-					{
-						const UObject* SearchObject = ReferenceToFind.GetObject();
-						const bool bPropertySourceMatch = (SharedVariableNode->Asset && SharedVariableNode->Asset == SearchObject) || (SharedVariableNode->Struct && SharedVariableNode->Struct == SearchObject);
-						const bool bValidProperty =ReferenceToReplaceWith.ResolveProperty() != nullptr;
-
-						if (bPropertySourceMatch && (bValidProperty || bReplacingWithNone || bForceReplace))
-						{
-							if (bReplacingWithNone)
-							{
-								// [TODO] decide to either remove node or replace with None variable references (keeps node in place but will fail compilation until fixed up)
-								Controller->RemoveNode(SharedVariableNode, bSetupUndoRedo, bPrintPythonCommands);
-								//Controller->RefreshSharedVariableNode(SharedVariableNode->GetFName(), TEXT(""), ReferenceToReplaceWith.GetName(), TEXT(""), nullptr, true, true);	
-							}
-							else
-							{
-								if (bDifferentVariableSource && ReplaceOuterAsset == ThisOuterAsset)
-								{
-									Controller->ReplaceSharedVariableNodeWithVariableNode(SharedVariableNode, ReferenceToReplaceWith.GetName(), bSetupUndoRedo, bPrintPythonCommands);
-								}
-								else
-								{
-									const FRigVMTemplateArgumentType NewRigVMType = ReplaceReferenceType.ToRigVMTemplateArgument();
-
-									EnsureSharedVariableDependencyExists();
-
-									constexpr bool bSetupOrphanPins = true;
-									Controller->RefreshSharedVariableNode(SharedVariableNode->GetFName(), ReferenceToReplaceWith.GetObject().GetPath(), ReferenceToReplaceWith.GetName(), NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo, bSetupOrphanPins, bPrintPythonCommands);
-								}
-							}
-						}
-					}
-					// For regular variable nodes, the FindOuterAsset has to match the asset being processed
-					else if (FindOuterAsset == ThisOuterAsset)
-					{
-						if (bReplacingWithNone)
-						{
-							// Remove the node for now (can also leave an invalid one causing compile error/warning)
-							Controller->RemoveNode(VariableNode, bSetupUndoRedo, bPrintPythonCommands);
-						}
-						else
-						{
-							if (bDifferentVariableSource)
-							{
-								if (FindOuterAsset == ThisOuterAsset && ReplaceOuterAsset != ThisOuterAsset)
-								{
-									EnsureSharedVariableDependencyExists();
-									Controller->ReplaceVariableNodeWithSharedVariableNode(VariableNode, ReferenceToReplaceWith.GetName(), ReferenceToReplaceWith.GetObject(), bSetupUndoRedo, bPrintPythonCommands);
-								}
-								else
-								{
-									UE_LOGFMT(LogAnimation, Error, "Found matching instance of Variable Type/Name ({0}/{1}) combination on {2} which differs from {3} from which the replace operation is being executed, this instance will be skipped.",
-										FindReferenceType.ToString(), SoftReferenceToFind.GetName().ToString(), FindOuterAsset->GetPathName(), ThisOuterAsset->GetPathName());
-								}
-							}
-							else
-							{
-								if (bVariableTypeChanged)
-								{
-									const FRigVMTemplateArgumentType NewRigVMType = ReplaceReferenceType.ToRigVMTemplateArgument();
-									Controller->OnExternalVariableTypeChanged(ReferenceGuid, NewRigVMType.CPPType.ToString(), NewRigVMType.CPPTypeObject.Get(), bSetupUndoRedo);
-								}
-
-								if (bVariableNameChanged)
-								{
-									Controller->OnExternalVariableRenamed(ReferenceGuid, ReferenceToReplaceWith.GetName(), bSetupUndoRedo);
-								}
-							}
-						}
-					}
-				}
-				else if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(EdNode->GetModelNode()))
-				{
-					URigVMGraph* ContainedGraph = CollapseNode->GetContainedGraph();
-					if (IRigVMClientHost* ClientHost = ContainedGraph->GetImplementingOuter<IRigVMClientHost>())
-					{
-						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(ClientHost->GetEditorObjectForRigVMGraph(ContainedGraph)))
-						{
-							if (!RigVMEdGraphsToTraverse.Contains(ContainedEdGraph))
-							{
-								RigVMEdGraphsToTraverse.Add(ContainedEdGraph);
-							}
-						}
-					}
-				}
-			}
-
-			EdNodes.Reset();
-		}
+		SetVariableReference(InEditorData, Site, ReferenceToReplaceWith, bSetupUndoRedo, bPrintPythonCommands);
 	}
 }
 
@@ -2526,39 +2434,52 @@ void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableR
 	{
 		return;
 	}
-	
+
 	FARFilter AssetFilter;
 	AssetFilter.ClassPaths = { UUAFRigVMAsset::StaticClass()->GetClassPathName() };
 	AssetFilter.bRecursiveClasses = true;
 
 	// [TODO] would this miss out assets
 	//AssetFilter.TagsAndValues.Add(UE::UAF::ExportsAnimNextAssetRegistryTag, TOptional<FString>());
-		
+
 	TArray<FAssetData> AssetDatas;
 	FModuleManager::GetModuleChecked<FAssetRegistryModule>("AssetRegistry").Get().GetAssets(AssetFilter, AssetDatas);
 
-	TArray<UUAFRigVMAssetEditorData*> EditorDataRequiringReplacing;	
+	TArray<UUAFRigVMAssetEditorData*> EditorDataRequiringReplacing;
 	for (const FAssetData& AssetData : AssetDatas)
 	{
-		// Relates to [TODO] above
-		ensure(AssetData.FindTag(UE::UAF::ExportsAnimNextAssetRegistryTag));
-		
+		// Fetch reference exports at the current format version - force-loading out-of-date assets when permitted so
+		// their (bindable) references aren't under-reported. Returns false only when out of date and we can't load.
 		FAnimNextAssetRegistryExports AnimNextExports;
-		GetExportsOfTypeForAsset<FAnimNextVariableReferenceData>(AssetData, AnimNextExports);
+		if (!GetExportsOfTypeForAssetAtVersion<FAnimNextVariableReferenceData>(AssetData, FUAFAssetRegistryDataVersion::VariableReferenceExportsIncludeBindables, bForceLoadAssets, AnimNextExports))
+		{
+			UE_LOGFMT(LogAnimation, Warning, "ReplaceVariableReferencesAcrossProject: skipping '{Asset}' - its AssetRegistry data is out of date and force-loading is disabled, so references it may hold cannot be replaced.", ("Asset", AssetData.GetSoftObjectPath().ToString()));
+			continue;
+		}
 
+		bool bReferencesVariable = false;
 		for (const FAnimNextExport& Export : AnimNextExports.Exports)
 		{
 			if (ReferenceToFind.GetName() == Export.Identifier)
 			{
-				if (AssetData.IsAssetLoaded() || (bForceLoadAssets && AssetData.GetAsset()))
+				bReferencesVariable = true;
+				break;
+			}
+		}
+
+		if (!bReferencesVariable)
+		{
+			continue;
+		}
+
+		// Confirmed to reference the variable with current-format data; load (may already be loaded) to replace live.
+		if (AssetData.IsAssetLoaded() || (bForceLoadAssets && AssetData.GetAsset()))
+		{
+			if (UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(AssetData.GetAsset()))
+			{
+				if (UUAFRigVMAssetEditorData* EditorData = GetEditorData(RigVMAsset))
 				{
-					if (UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(AssetData.GetAsset()))
-					{
-						if (UUAFRigVMAssetEditorData* EditorData = GetEditorData(RigVMAsset))
-						{
-							EditorDataRequiringReplacing.Add(EditorData);
-						}
-					}
+					EditorDataRequiringReplacing.Add(EditorData);
 				}
 			}
 		}

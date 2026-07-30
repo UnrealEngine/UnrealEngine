@@ -2,6 +2,8 @@
 
 #include "UAFLayerStack_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
+#include "BindingPropertyUtils.h"
+#include "BindableValue/UAFBindableTypes.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "UAFLayerStack.h"
@@ -166,6 +168,31 @@ void UUAFLayerStack_EditorData::ForEachBindingProperty(const UStruct* InMatchTyp
 			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(*Layer, InMatchType, InVisitor, Layer);
 		}
 	}
+}
+
+bool UUAFLayerStack_EditorData::MutateBindableAtSite(const UE::UAF::UncookedOnly::FUAFBindingSite& InSite, TFunctionRef<void(FBindableValueBase*)> InMutate, bool bSetupUndoRedo)
+{
+	// Base owns RigVM-pin bindings; only non-base sites fall through to the live UUAFLayer container.
+	if (Super::MutateBindableAtSite(InSite, InMutate, bSetupUndoRedo))
+	{
+		return true;
+	}
+
+	if (UUAFLayer* Layer = const_cast<UUAFLayer*>(Cast<UUAFLayer>(InSite.GetOwningObject())))
+	{
+		if (FBindableValueBase* Bindable = UE::UAF::UncookedOnly::BindingPropertyUtils::ResolvePathToBindable(Layer, Layer->GetClass(), InSite.PropertyPath))
+		{
+			if (bSetupUndoRedo)
+			{
+				Layer->Modify();
+			}
+
+			InMutate(Bindable);
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void UUAFLayerStack_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
