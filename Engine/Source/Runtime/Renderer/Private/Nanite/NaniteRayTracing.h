@@ -165,6 +165,7 @@ namespace Nanite
 		void ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder);
 		void ProcessReadbackResults(FRDGBuilder& GraphBuilder);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
+		void EnqueueCLASAllocatorReadback(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
 		void ResetPageInstallationState(FRDGBuilder& GraphBuilder);
@@ -305,6 +306,7 @@ namespace Nanite
 		TArray<FCLASReadbackData> CLASReadbackDatas;
 		uint32 CLASReadbackBuffersWriteIndex = 0;
 		uint32 CLASReadbackBuffersNumPending = 0;
+		bool bPendingCLASAllocatorReadback = false;
 
 		struct FPageAllocationReadbackData
 		{

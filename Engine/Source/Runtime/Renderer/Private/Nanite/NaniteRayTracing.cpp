@@ -1832,7 +1832,7 @@ namespace Nanite
 		{
 			// readback
 			{
-				AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), MeshDataBuffer,
+				AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::MeshDataReadback"), MeshDataBuffer,
 					[MeshDataReadbackBuffer = ReadbackData.MeshDataReadbackBuffer, MeshDataBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 					{
 						MeshDataReadbackBuffer->EnqueueCopy(RHICmdList, MeshDataBuffer->GetRHI(), 0u);
@@ -1933,8 +1933,7 @@ namespace Nanite
 			CLASPoolSize = 0;
 			CLASBufferAllocatedSize = 0;
 			CLASRequiredBlocks = 0;
-
-			PagesFailedAllocation = {};
+			bPendingCLASAllocatorReadback = false;
 
 			BLASStagingBuffer = nullptr;
 
@@ -2929,6 +2928,8 @@ namespace Nanite
 		PageDataUploadBuffer.ResourceUploadTo(GraphBuilder, PageDataBufferRDG);
 
 		PendingUninstalledPages.Reset();
+
+		bPendingCLASAllocatorReadback = true;
 	}
 
 	void FRayTracingManager::ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder)
@@ -3018,29 +3019,6 @@ namespace Nanite
 
 		check(NumDispatchedPages <= MaxPageAllocationResults);
 
-		if (CLASReadbackBuffersNumPending < MaxReadbackBuffers)
-		{
-			FCLASReadbackData& CLASReadbackData = CLASReadbackDatas[CLASReadbackBuffersWriteIndex];
-
-			check(!CLASReadbackData.ReadbackBuffer->IsReady());
-
-			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), CLASAllocatorBufferRDG,
-				[ReadbackBuffer = CLASReadbackData.ReadbackBuffer, CLASAllocatorBufferRDG](FRDGAsyncTask, FRHICommandList& RHICmdList)
-				{
-					ReadbackBuffer->EnqueueCopy(RHICmdList, CLASAllocatorBufferRDG->GetRHI(), 0u);
-				});
-
-			CLASReadbackData.PoolSize = CLASPoolSize;
-			CLASReadbackData.AllocationSize = CLASPoolAllocationSize;
-
-			CLASReadbackBuffersWriteIndex = (CLASReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
-			CLASReadbackBuffersNumPending = FMath::Min(CLASReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
-		}
-		else
-		{
-			ensureMsgf(false, TEXT("Skipping readback for CLAS Allocator."));
-		}
-
 		check(PageAllocationReadbackBuffersNumPending < MaxReadbackBuffers);
 
 		{
@@ -3050,7 +3028,7 @@ namespace Nanite
 
 			ReadbackData.NumDispatchedPages = NumDispatchedPages;
 
-			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), PageAllocationResultsBuffer,
+			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::PageAllocationReadback"), PageAllocationResultsBuffer,
 				[ReadbackBuffer = ReadbackData.ReadbackBuffer, PageAllocationResultsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					ReadbackBuffer->EnqueueCopy(RHICmdList, PageAllocationResultsBuffer->GetRHI(), 0u);
@@ -3059,6 +3037,8 @@ namespace Nanite
 			PageAllocationReadbackBuffersWriteIndex = (PageAllocationReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
 			PageAllocationReadbackBuffersNumPending = FMath::Min(PageAllocationReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
 		}
+
+		bPendingCLASAllocatorReadback = true;
 	}
 
 	void FRayTracingManager::ProcessReadbackResults(FRDGBuilder& GraphBuilder)
@@ -3168,11 +3148,43 @@ namespace Nanite
 		}
 	}
 
+	void FRayTracingManager::EnqueueCLASAllocatorReadback(FRDGBuilder& GraphBuilder)
+	{
+		if (!bPendingCLASAllocatorReadback)
+		{
+			return;
+		}
+
+		if (CLASReadbackBuffersNumPending >= MaxReadbackBuffers)
+		{
+			ensureMsgf(false, TEXT("Skipping readback for CLAS Allocator."));
+			return;
+		}
+
+		FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
+
+		FCLASReadbackData& CLASReadbackData = CLASReadbackDatas[CLASReadbackBuffersWriteIndex];
+
+		check(!CLASReadbackData.ReadbackBuffer->IsReady());
+
+		AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::CLASAllocatorReadback"), CLASAllocatorBufferRDG,
+			[ReadbackBuffer = CLASReadbackData.ReadbackBuffer, CLASAllocatorBufferRDG](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				ReadbackBuffer->EnqueueCopy(RHICmdList, CLASAllocatorBufferRDG->GetRHI(), 0u);
+			});
+
+		CLASReadbackData.PoolSize = CLASPoolSize;
+		CLASReadbackData.AllocationSize = CLASPoolAllocationSize;
+
+		CLASReadbackBuffersWriteIndex = (CLASReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
+		CLASReadbackBuffersNumPending = FMath::Min(CLASReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
+
+		bPendingCLASAllocatorReadback = false;
+	}
+
 	void FRayTracingManager::ProcessPendingPages(FRDGBuilder& GraphBuilder)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
-
-		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetShaderPlatform());
 
 		ProcessPendingUninstalledPages(GraphBuilder);
 
@@ -3181,6 +3193,8 @@ namespace Nanite
 		ProcessReadbackResults(GraphBuilder);
 
 		ProcessPendingCLASBuildPages(GraphBuilder);
+
+		EnqueueCLASAllocatorReadback(GraphBuilder);
 	}
 
 	void FRayTracingManager::UpdateBLAS(FRDGBuilder& GraphBuilder)
