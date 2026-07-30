@@ -970,3 +970,24 @@ FORCEINLINE VectorRegister4Float VectorRegisterCast<VectorRegister4Float, Vector
 	// Double to float
 	return MakeVectorRegisterFloatFromDouble(Vec);
 }
+
+// On some platforms, PersistentVectorRegister4Double and VectorRegister4Double can differ
+template<typename DestinationType, typename SourceType>
+	requires(!std::is_same_v<VectorRegister4Double, PersistentVectorRegister4Double> && std::is_same_v<SourceType, PersistentVectorRegister4Double>)
+FORCEINLINE DestinationType VectorRegisterCast(SourceType Vec)
+{
+	if constexpr (std::is_same_v<DestinationType, VectorRegister4Double>)
+	{
+		// Persistent double to double
+		return Vec;
+	}
+	else if constexpr (std::is_same_v<DestinationType, VectorRegister4Float>)
+	{
+		// Persistent double to float
+		return MakeVectorRegisterFloatFromDouble(Vec);
+	}
+	else
+	{
+		static_assert(false, "Unsupported specialization");
+	}
+}

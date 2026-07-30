@@ -48,10 +48,6 @@ namespace UE::Math::VectorRegisterPrivate
 template<typename T>
 using TVectorRegisterType = typename UE::Math::VectorRegisterPrivate::TVectorRegisterTypeHelper<T>::Type;
 
-// 'Cross-platform' vector intrinsics (built on the platform-specific ones defined above)
-#include "Math/UnrealMathVectorCommon.h.inl"
-
-
 #if !defined(UE_SSE_DOUBLE_ALIGNMENT) || (UE_SSE_DOUBLE_ALIGNMENT <= 16)
 // Suitable to just use regular VectorRegister4Double as persistent variables.
 using PersistentVectorRegister4Double = VectorRegister4Double;
@@ -114,7 +110,8 @@ using PersistentVectorRegister4Float = VectorRegister4Float;
 template<typename T>
 using TPersistentVectorRegisterType = std::conditional_t<std::is_same_v<T, float>, PersistentVectorRegister4Float, std::conditional_t<std::is_same_v<T, double>, PersistentVectorRegister4Double, void> >;
 
-
+// 'Cross-platform' vector intrinsics (built on the platform-specific ones defined above)
+#include "Math/UnrealMathVectorCommon.h.inl"
 
 /** Vector that represents (1/255,1/255,1/255,1/255) */
 inline constexpr VectorRegister VECTOR_INV_255 = MakeVectorRegisterDoubleConstant(1.0 / 255, 1.0 / 255, 1.0 / 255, 1.0 / 255);
