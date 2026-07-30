@@ -31,9 +31,10 @@ namespace UE::UAF
 	struct FUAFFreezeBlendTransitionDesc : public FUAFTransitionDesc
 	{
 		GENERATED_BODY()
-
+		
+		// Duration of the transition in Seconds
 		UPROPERTY(EditAnywhere, Category = Properties)
-		float Duration = 0.1f;
+		float Duration = 0.25f;
 
 		UPROPERTY(EditAnywhere, Category = Properties)
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;

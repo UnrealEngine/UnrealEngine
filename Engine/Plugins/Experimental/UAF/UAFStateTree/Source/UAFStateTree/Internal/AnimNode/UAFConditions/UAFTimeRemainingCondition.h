@@ -34,9 +34,10 @@ struct FUAFTimeRemainingCondition : public FUAFVariableConditionBase
 
 	UPROPERTY(EditAnywhere, Category = Default)
 	UE::StateTree::EComparisonOperator Operator = UE::StateTree::EComparisonOperator::LessOrEqual;
-
+	
+	// Time in seconds, to compare against the current time remaining in the playing UAF Animation
 	UPROPERTY(EditAnywhere, Category = Default)
-	FBindableDouble CompareValue;
+	FBindableDouble CompareValue = 0.25;
 
 	// Tolerance for equality checks. When > 0, Equal means |Value - CompareValue| <= Tolerance.
 	UPROPERTY(EditAnywhere, Category = Default, Meta = (ClampMin = "0.0"))

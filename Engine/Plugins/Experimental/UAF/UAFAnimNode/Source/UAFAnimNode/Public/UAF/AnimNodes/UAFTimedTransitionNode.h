@@ -75,7 +75,8 @@ namespace UE::UAF
 		UE_API float GetSourceWeight() const;
 		UE_API float GetTargetWeight() const;
 
-		float Duration = 0.1f;
+		// Duration of the blend in Seconds
+		float Duration = 0.25;
 		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
 		EUAFTimedTransitionPhaseSync PhaseSync = EUAFTimedTransitionPhaseSync::None;
 		FUAFAnimNodeTimelineState TimelineState;
