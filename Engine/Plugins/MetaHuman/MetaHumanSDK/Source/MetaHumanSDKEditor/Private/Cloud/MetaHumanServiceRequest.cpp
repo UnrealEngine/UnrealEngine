@@ -428,14 +428,19 @@ namespace UE::MetaHuman
 						AuthClient->LoginAsync(Authentication::FOnLoginCompleteDelegate::CreateLambda([Owner, Request](TSharedRef<Authentication::FClient> EosAuthClient)
 							{
 								CompleteLogin(true);
-								// re-issue the request with the auth token
-								SetAuthHeader(Request);
-								Request->ProcessRequest();
+								// the HTTP module is torn down before the task graph, so anything queued here can outlive it
+								if (!IsEngineExitRequested())
+								{
+									// re-issue the request with the auth token
+									SetAuthHeader(Request);
+									Request->ProcessRequest();
+								}
 							}),
 							Authentication::FOnLoginFailedDelegate::CreateLambda([Owner, Context]() {
+								// clear the busy flag here rather than in the task below, which may never run
+								CompleteLogin(false);
 								AsyncTask(ENamedThreads::GameThread, [Owner, Context]()
 									{
-										CompleteLogin(false);
 										Owner->OnRequestFailed(EMetaHumanServiceRequestResult::LoginFailed, Context);
 									});
 							}));
@@ -446,12 +451,12 @@ namespace UE::MetaHuman
 						const auto StartWaitTime = FPlatformTime::Seconds();
 						AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [Owner, Request, Context, EndWaitTime = StartWaitTime + Settings->AuthTimeout, AuthPollInterval = Settings->AuthPollInterval]()
 							{
-								while (!bShuttingDown && bAuthBusy && FPlatformTime::Seconds() < EndWaitTime)
+								while (!bShuttingDown && !IsEngineExitRequested() && bAuthBusy && FPlatformTime::Seconds() < EndWaitTime)
 								{
 									// authentication is measured in seconds, so 1/2 second is a reasonable interval to wait between checks
 									FPlatformProcess::Sleep(AuthPollInterval);
 								}
-								if (!bShuttingDown)
+								if (!bShuttingDown && !IsEngineExitRequested())
 								{
 									if (!bAuthBusy)
 									{
