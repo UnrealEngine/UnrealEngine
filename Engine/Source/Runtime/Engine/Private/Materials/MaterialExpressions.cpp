@@ -21468,10 +21468,31 @@ bool UMaterialExpressionCurveAtlasRowParameter::SetParameterValue(const FName& N
 	return Super::SetParameterValue(Name, Meta, Flags);
 }
 
+bool UMaterialExpressionCurveAtlasRowParameter::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+
+	if (InProperty && InProperty->GetFName() ==
+		GET_MEMBER_NAME_CHECKED(UMaterialExpressionScalarParameter, DefaultValue))
+	{
+		// DefaultValue is always overridden
+		return false;
+	}
+
+	return true;
+}
+
 void UMaterialExpressionCurveAtlasRowParameter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas) || PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve))
+	const bool bAtlasOrCurveChanged =
+		(PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Atlas)) ||
+		(PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, Curve));
+
+	if (bAtlasOrCurveChanged)
 	{
 		int32 SlotIndex = INDEX_NONE;
 		if (Atlas && Curve)
@@ -21485,6 +21506,28 @@ void UMaterialExpressionCurveAtlasRowParameter::PostEditChangeProperty(FProperty
 		else
 		{
 			DefaultValue = 0.0f;
+		}
+	}
+
+	// Refresh DefaultValue node to reflect the value which will be used
+	if (bAtlasOrCurveChanged && GraphNode)
+	{
+		static const FName DefaultValueName =
+			GET_MEMBER_NAME_CHECKED(UMaterialExpressionScalarParameter, DefaultValue);
+
+		const int32 NumInputs = CountInputs();
+		const TArray<FProperty*> PropertyInputs = GetPropertyInputs();
+		for (int32 i = 0; i < PropertyInputs.Num(); ++i)
+		{
+			if (PropertyInputs[i] && PropertyInputs[i]->GetFName() == DefaultValueName)
+			{
+				if (UEdGraphPin* Pin = GraphNode->GetPinAt(NumInputs + i))
+				{
+					Pin->Modify();
+					Pin->DefaultValue = GetInputPinDefaultValue(NumInputs + i);
+				}
+				break;
+			}
 		}
 	}
 
