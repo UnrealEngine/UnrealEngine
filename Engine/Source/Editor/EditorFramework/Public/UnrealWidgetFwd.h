@@ -12,6 +12,7 @@ enum ECoordSystem
 	COORD_Local,
 	COORD_Parent,
 	COORD_Explicit,
+	COORD_Grid,
 	COORD_Max,
 };
 

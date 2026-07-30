@@ -2,19 +2,20 @@
 
 
 #include "EditorComponents.h"
-#include "EngineDefines.h"
-#include "HAL/IConsoleManager.h"
-#include "GameFramework/Actor.h"
-#include "Materials/Material.h"
-#include "Settings/LevelEditorViewportSettings.h"
-#include "EngineGlobals.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "EditorModeManager.h"
 #include "Engine/Selection.h"
+#include "EngineDefines.h"
+#include "EngineGlobals.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
-#include "EditorModeManager.h"
-#include "GameFramework/WorldSettings.h"
-#include "Misc/AxisDisplayInfo.h"
+#include "Settings/LevelEditorViewportSettings.h"
+#include "Subsystems/GridAlignmentSubsystem.h"
 
 static TAutoConsoleVariable<int32> CVarEditorNewLevelGrid(
 	TEXT("r.Editor.NewLevelGrid"),
@@ -143,7 +144,7 @@ static double FmodFloor(double X, double Y)
 	return Result;
 }
 
-void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* PDI)
+void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* PDI, UWorld* InWorld)
 {
 	UMaterial* GridMaterial = GetActiveLevelGridMaterial();
 
@@ -269,6 +270,9 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 	FLinearColor UAxisColor = AxisColors[1];
 	FLinearColor VAxisColor = AxisColors[0];
 
+	const TOptional<FTransform> GridOffset = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(InWorld);
+	const bool bHasGridOffset = GridOffset.IsSet();
+
 	if(!bIsPerspective)
 	{
 		double FarZ = 100000.0;
@@ -298,7 +302,18 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 			VAxisColor = AxisColors[1];
 		}
 	}
-	
+	else if (bHasGridOffset)
+	{
+		// Perspective with grid offset: project camera onto grid plane in grid-local space
+		FVector CameraPosLocal = GridOffset->InverseTransformPosition(CameraPos);
+		UVCameraPos = FVector(CameraPosLocal.X, CameraPosLocal.Y, 0);
+
+		// Build ObjectToWorld using grid rotation with origin at camera projected onto the grid plane
+		FVector PlaneOriginWorld = GridOffset->TransformPosition(FVector(CameraPosLocal.X, CameraPosLocal.Y, 0));
+		ObjectToWorld = GridOffset->ToMatrixNoScale();
+		ObjectToWorld.SetOrigin(PlaneOriginWorld);
+	}
+
 	MaterialInst->SetVectorParameterValue("UAxisColor", UAxisColor);
 	MaterialInst->SetVectorParameterValue("VAxisColor", VAxisColor);
 
@@ -310,8 +325,16 @@ void FGridWidget::DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* P
 
 	if(bIsPerspective)
 	{
-		// the higher we get the larger we make the geometry to give the illusion of an infinite grid while maintains the precision nearby
-		Radii *= FMath::Max( 1.0, FMath::Abs(CameraPos.Z) / 1000.0 );
+		// Scale the grid plane based on distance from the grid surface.
+		// When a grid offset is active the plane may be rotated, so use the camera's
+		// local-space Z (distance from the rotated grid plane) instead of world Z.
+		double CameraGridDistance = CameraPos.Z;
+		if (bHasGridOffset)
+		{
+			FVector CameraPosLocal = GridOffset->InverseTransformPosition(CameraPos);
+			CameraGridDistance = CameraPosLocal.Z;
+		}
+		Radii *= FMath::Max( 1.0, FMath::Abs(CameraGridDistance) / 1000.0 );
 	}
 	else
 	{
@@ -404,7 +427,7 @@ void FEditorCommonDrawHelper::Draw(const FSceneView* View,class FPrimitiveDrawIn
 					GridWidget = new FGridWidget;
 				}
 
-				GridWidget->DrawNewGrid(View, PDI);
+				GridWidget->DrawNewGrid(View, PDI, DrawWorld.Get());
 			}
 			else
 			{
@@ -431,6 +454,9 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 	// Draw 3D perspective grid
 	if( bIsPerspective)
 	{
+		const TOptional<FTransform> GridTransformOffset = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(DrawWorld.Get());
+		const bool bHasGridOffset = GridTransformOffset.IsSet();
+
 		// @todo: Persp grid should be changed to be adaptive and use same settings as ortho grid, including grid interval!
 		const int32 RangeInCells = NumCells / 2;
 		const int32 MajorLineInterval = NumCells / 8;
@@ -464,11 +490,26 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 				LineColor = GridColorMinor;
 			}
 
-			PDI->DrawLine(A, B, LineColor, static_cast<uint8>(eDPG), LineThickness, GridDepthBias);
+			if (bHasGridOffset)
+			{
+				FVector WorldA = GridTransformOffset->TransformPosition(A);
+				FVector WorldB = GridTransformOffset->TransformPosition(B);
+				PDI->DrawLine(WorldA, WorldB, LineColor, static_cast<uint8>(eDPG), LineThickness, GridDepthBias);
 
-			A.Y=A.X;							B.Y=B.X;
-			A.X=(PerspectiveGridSize/4.f);		B.X=-(PerspectiveGridSize/4.f);
-			PDI->DrawLine(A, B, LineColor, static_cast<uint8>(eDPG), LineThickness, GridDepthBias);
+				A.Y = A.X;							B.Y = B.X;
+				A.X = (PerspectiveGridSize / 4.f);	B.X = -(PerspectiveGridSize / 4.f);
+				WorldA = GridTransformOffset->TransformPosition(A);
+				WorldB = GridTransformOffset->TransformPosition(B);
+				PDI->DrawLine(WorldA, WorldB, LineColor, static_cast<uint8>(eDPG), LineThickness, GridDepthBias);
+			}
+			else
+			{
+				PDI->DrawLine(A, B, LineColor, static_cast<uint8>(eDPG), LineThickness, GridDepthBias);
+
+				A.Y=A.X;							B.Y=B.X;
+				A.X=(PerspectiveGridSize/4.f);		B.X=-(PerspectiveGridSize/4.f);
+				PDI->DrawLine(A, B, LineColor, static_cast<uint8>(eDPG), LineThickness, GridDepthBias);
+			}
 		}
 	}
 	// Draw ortho grid.
@@ -481,6 +522,11 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 		FLinearColor AxisColors[3];
 		GetAxisColors(AxisColors, bIsPerspective);
 
+		// Ortho grid only applies translation offset, not rotation. This is intentional —
+		// ortho views are axis-aligned by design. Users needing an arbitrarily rotated grid
+		// plane should use the perspective viewport.
+		const FVector OrthoGridOrigin = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(DrawWorld.Get()).Get(FTransform::Identity).GetTranslation();
+
 		if (bIsOrthoXY)
 		{
 			const bool bNegative = View->ViewMatrices.GetWorldToView().M[2][2] > 0;
@@ -490,10 +536,10 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 			FVector StartX(+MaxGridExtent, 0, bNegative ? MaxGridExtent : -MaxGridExtent);
 			FVector EndX(-MaxGridExtent, 0, bNegative ? MaxGridExtent : -MaxGridExtent);
 
-			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartY, &EndY, &StartY.X, &EndY.X, 0, View, PDI);
-			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartX, &EndX, &StartX.Y, &EndX.Y, 1, View, PDI);
-			DrawOriginAxisLine( &StartY, &EndY, &StartY.X, &EndY.X, View, PDI, AxisColors[1] );
-			DrawOriginAxisLine( &StartX, &EndX, &StartX.Y, &EndX.Y, View, PDI, AxisColors[0] );
+			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartY, &EndY, &StartY.X, &EndY.X, 0, View, PDI, OrthoGridOrigin);
+			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartX, &EndX, &StartX.Y, &EndX.Y, 1, View, PDI, OrthoGridOrigin);
+			DrawOriginAxisLine( &StartY, &EndY, &StartY.X, &EndY.X, 0, View, PDI, AxisColors[1], OrthoGridOrigin);
+			DrawOriginAxisLine( &StartX, &EndX, &StartX.Y, &EndX.Y, 1, View, PDI, AxisColors[0], OrthoGridOrigin);
 		}
 		else if( bIsOrthoXZ )
 		{
@@ -504,10 +550,10 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 			FVector StartX(+MaxGridExtent, bNegative ? MaxGridExtent : -MaxGridExtent, 0);
 			FVector EndX(-MaxGridExtent, bNegative ? MaxGridExtent : -MaxGridExtent, 0);
 
-			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartZ, &EndZ, &StartZ.X, &EndZ.X, 0, View, PDI);
-			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartX, &EndX, &StartX.Z, &EndX.Z, 2, View, PDI);
-			DrawOriginAxisLine( &StartZ, &EndZ, &StartZ.X, &EndZ.X, View, PDI, AxisColors[2] );
-			DrawOriginAxisLine( &StartX, &EndX, &StartX.Z, &EndX.Z, View, PDI, AxisColors[0] );
+			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartZ, &EndZ, &StartZ.X, &EndZ.X, 0, View, PDI, OrthoGridOrigin);
+			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartX, &EndX, &StartX.Z, &EndX.Z, 2, View, PDI, OrthoGridOrigin);
+			DrawOriginAxisLine( &StartZ, &EndZ, &StartZ.X, &EndZ.X, 0, View, PDI, AxisColors[2], OrthoGridOrigin);
+			DrawOriginAxisLine( &StartX, &EndX, &StartX.Z, &EndX.Z, 2, View, PDI, AxisColors[0], OrthoGridOrigin);
 		}
 		else if( bIsOrthoYZ )
 		{
@@ -518,10 +564,10 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 			FVector StartY(bNegative ? -MaxGridExtent : MaxGridExtent, +MaxGridExtent, 0);
 			FVector EndY(bNegative ? -MaxGridExtent : MaxGridExtent, -MaxGridExtent, 0);
 
-			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartZ, &EndZ, &StartZ.Y, &EndZ.Y, 1, View, PDI);
-			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartY, &EndY, &StartY.Z, &EndY.Z, 2, View, PDI);
-			DrawOriginAxisLine( &StartZ, &EndZ, &StartZ.Y, &EndZ.Y, View, PDI, AxisColors[2] );
-			DrawOriginAxisLine( &StartY, &EndY, &StartY.Z, &EndY.Z, View, PDI, AxisColors[1] );
+			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartZ, &EndZ, &StartZ.Y, &EndZ.Y, 1, View, PDI, OrthoGridOrigin);
+			DrawGridSection( GEditor->GetGridSize(), MaxGridExtent, &StartY, &EndY, &StartY.Z, &EndY.Z, 2, View, PDI, OrthoGridOrigin);
+			DrawOriginAxisLine( &StartZ, &EndZ, &StartZ.Y, &EndZ.Y, 1, View, PDI, AxisColors[2], OrthoGridOrigin);
+			DrawOriginAxisLine( &StartY, &EndY, &StartY.Z, &EndY.Z, 2, View, PDI, AxisColors[1], OrthoGridOrigin);
 		}
 
 		if( bDrawKillZ && ( bIsOrthoXZ || bIsOrthoYZ ) && GWorld->GetWorldSettings()->AreWorldBoundsChecksEnabled() )
@@ -541,7 +587,7 @@ void FEditorCommonDrawHelper::DrawOldGrid(const FSceneView* View,FPrimitiveDrawI
 }
 
 
-void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSize, FVector* A,FVector* B, FVector::FReal* AX, FVector::FReal* BX,int32 Axis,const FSceneView* View,FPrimitiveDrawInterface* PDI )
+void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSize, FVector* A, FVector* B, FVector::FReal* AX, FVector::FReal* BX, int32 Axis, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FVector& GridOrigin)
 {
 	if (FMath::IsNearlyZero(ViewportGridY))
 	{
@@ -570,9 +616,11 @@ void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSi
 		return;
 	}
 
+	const double GridAxisOffset = GridOrigin[Axis];
+
 	const FMatrix InvViewProjMatrix = View->ViewMatrices.GetClipToWorld();
-	int64 FirstLine = FMath::TruncToInt(InvViewProjMatrix.TransformPosition(FVector(-1, -1, 0.5f)).Component(Axis) / ViewportGridY);
-	int64 LastLine = FMath::TruncToInt(InvViewProjMatrix.TransformPosition(FVector(+1, +1, 0.5f)).Component(Axis) / ViewportGridY);
+	int64 FirstLine = FMath::TruncToInt((InvViewProjMatrix.TransformPosition(FVector(-1, -1, 0.5f)).Component(Axis) - GridAxisOffset) / ViewportGridY);
+	int64 LastLine = FMath::TruncToInt((InvViewProjMatrix.TransformPosition(FVector(+1, +1, 0.5f)).Component(Axis) - GridAxisOffset) / ViewportGridY);
 	if (FirstLine > LastLine)
 	{
 		Exchange(FirstLine, LastLine);
@@ -602,8 +650,8 @@ void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSi
 	const int32 MajorLineInterval = FMath::TruncToInt(GEditor->GetGridInterval());
 	for (int32 LineIndex = FirstLineClamped; LineIndex <= LastLineClamped; ++LineIndex)
 	{
-		*AX = FPlatformMath::TruncToDouble(LineIndex * ViewportGridY) * IncScale;
-		*BX = FPlatformMath::TruncToDouble(LineIndex * ViewportGridY) * IncScale;
+		*AX = FPlatformMath::TruncToDouble(LineIndex * ViewportGridY) * IncScale + GridAxisOffset;
+		*BX = FPlatformMath::TruncToDouble(LineIndex * ViewportGridY) * IncScale + GridAxisOffset;
 
 		// Only minor lines fade out with ortho zoom distance
 		const bool bIsMajorLine = (MajorLineInterval == 0) || ((LineIndex % MajorLineInterval) == 0);
@@ -624,11 +672,10 @@ void FEditorCommonDrawHelper::DrawGridSection(double ViewportGridY, double MaxSi
 }
 
 
-void FEditorCommonDrawHelper::DrawOriginAxisLine(FVector* A,FVector* B, FVector::FReal* AX, FVector::FReal* BX,const FSceneView* View,FPrimitiveDrawInterface* PDI, const FLinearColor& Color)
+void FEditorCommonDrawHelper::DrawOriginAxisLine(FVector* A, FVector* B, FVector::FReal* AX, FVector::FReal* BX, int32 Axis, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FLinearColor& Color, const FVector& GridOrigin)
 {
-	// Draw world origin lines.  We draw these last so they appear on top of the other lines.
-	*AX = 0;
-	*BX = 0;
+	*AX = GridOrigin[Axis];
+	*BX = GridOrigin[Axis];
 
 	PDI->DrawLine(*A,*B,Color,SDPG_World);
 }

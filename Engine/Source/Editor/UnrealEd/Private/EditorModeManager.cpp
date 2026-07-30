@@ -42,6 +42,7 @@
 #include "UObject/GCObjectScopeGuard.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Subsystems/EditorElementSubsystem.h"
+#include "Subsystems/GridAlignmentSubsystem.h"
 
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
@@ -243,7 +244,11 @@ void FEditorModeTools::LoadConfig(void)
 			CoordSystemAsInt = static_cast<int32>(COORD_Local);
 		}
 	}
-	
+	else if (CoordinateSystem == COORD_Grid)
+	{
+		// Grid coordinate system is runtime-only (not persisted across sessions)
+		CoordSystemAsInt = static_cast<int32>(COORD_World);
+	}
 	SetCoordSystem((ECoordSystem)CoordSystemAsInt);
 
 	LoadWidgetSettings();
@@ -1170,6 +1175,22 @@ FMatrix FEditorModeTools::GetCustomDrawingCoordinateSystem() const
 		
 		case COORD_Parent:
 			Matrix = GetParentSpaceCoordinateSystem();
+		break;
+
+		case COORD_Grid:
+			if (UGridAlignmentSubsystem* GridSubsystem = GetWorld() ? GetWorld()->GetSubsystem<UGridAlignmentSubsystem>() : nullptr)
+			{
+				if (GridSubsystem->HasGridTransformOffset())
+				{
+					Matrix = FQuatRotationMatrix(GridSubsystem->GetGridTransformOffset().GetRotation());
+				}
+			}
+			// Reset rotation context regardless — if no grid offset is set, Matrix remains identity
+			// which is the expected fallback (COORD_Grid is only reachable via command list in that case).
+			if (UEditorTransformGizmoContextObject* GizmoContextObject = WeakGizmoContext.Get())
+			{
+				GizmoContextObject->RotationContext = FRotationContext();
+			}
 		break;
 
 		case COORD_Explicit:

@@ -31,6 +31,7 @@
 #include "IPreviewProfileController.h"
 #include "ISettingsModule.h"
 #include "ShowFlagMenuCommands.h"
+#include "Subsystems/GridAlignmentSubsystem.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #if WITH_DUMPGPU
 	#include "RenderGraph.h"
@@ -561,12 +562,19 @@ void SEditorViewport::BindCommands()
 	);
 
 	CommandListRef.MapAction(
+		Commands.RelativeCoordinateSystem_Grid,
+		FExecuteAction::CreateSP(ClientRef, &FEditorViewportClient::SetWidgetCoordSystemSpace, COORD_Grid),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SEditorViewport::IsCoordSystemActive, COORD_Grid)
+	);
+
+	CommandListRef.MapAction(
 		Commands.RelativeCoordinateSystem_Explicit,
 		FExecuteAction::CreateSP(ClientRef, &FEditorViewportClient::SetWidgetCoordSystemSpace, COORD_Explicit),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SEditorViewport::IsCoordSystemActive, COORD_Explicit)
 	);
-	
+
 	CommandListRef.MapAction(
 		Commands.CycleTransformGizmos,
 		FExecuteAction::CreateSP( this, &SEditorViewport::OnCycleWidgetMode ),
@@ -1250,23 +1258,33 @@ void SEditorViewport::OnCycleWidgetMode()
 
 void SEditorViewport::OnCycleCoordinateSystem()
 {
+	const bool bNewGizmos = UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(Client->GetModeTools());
+	const bool bExplicitEnabled = bNewGizmos && UEditorInteractiveGizmoManager::IsExplicitModeEnabled();
+
+	auto HasWorldGridOffset = [this]()
+	{
+		UGridAlignmentSubsystem* GridSubsystem = Client->GetWorld()
+			? Client->GetWorld()->GetSubsystem<UGridAlignmentSubsystem>()
+			: nullptr;
+		return GridSubsystem && GridSubsystem->HasGridTransformOffset();
+	};
+
 	int32 CoordSystemAsInt = Client->GetWidgetCoordSystemSpace();
-
-	++CoordSystemAsInt;
-
-	// parent mode is only supported with new trs gizmos for now
-	int CoordMax = COORD_Parent;
-	if (UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(Client->GetModeTools()))
+	do
 	{
-		CoordMax = UEditorInteractiveGizmoManager::IsExplicitModeEnabled() ? COORD_Max : COORD_Explicit;
+		++CoordSystemAsInt;
+		if (CoordSystemAsInt >= COORD_Max)
+		{
+			CoordSystemAsInt = COORD_World;
+		}
 	}
-	
-	if( CoordSystemAsInt >= CoordMax )
-	{
-		CoordSystemAsInt = COORD_World;
-	}
+	while (
+		(CoordSystemAsInt == COORD_Parent && !bNewGizmos)
+		|| (CoordSystemAsInt == COORD_Explicit && !bExplicitEnabled)
+		|| (CoordSystemAsInt == COORD_Grid && !HasWorldGridOffset())
+	);
 
-	Client->SetWidgetCoordSystemSpace( (ECoordSystem)CoordSystemAsInt );
+	Client->SetWidgetCoordSystemSpace((ECoordSystem)CoordSystemAsInt);
 }
 
 void SEditorViewport::OnIncreaseGizmoSize()

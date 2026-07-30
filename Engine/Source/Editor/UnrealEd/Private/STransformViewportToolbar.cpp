@@ -297,6 +297,7 @@ TSharedRef< SWidget > STransformViewportToolBar::MakeTransformToolBar( const TSh
 				}
 			)
 		);
+		ToolbarBuilder.AddToolBarButton(FEditorViewportCommands::Get().AlignGridToActor);
 	}
 	ToolbarBuilder.EndSection();
 

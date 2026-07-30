@@ -132,10 +132,14 @@ private:
 		}
 	}
 	
+	void OnLevelInstanceEditModeChangedHandler(ILevelInstanceInterface* LevelInstance, ELevelInstanceEditMode NewMode);
+
 	FExitEditorModeEvent ExitEditorModeEvent;
 	FTryExitEditorModeEvent TryExitEditorModeEvent;
 
 	FOnLevelInstanceEditModeChanged OnLevelInstanceEditModeChangedDelegate;
+
+	FDelegateHandle GridAlignmentDelegateHandle;
 
 	TScriptInterface<IInputBehaviorSource> DefaultBehaviorSource;
 };

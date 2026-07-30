@@ -2988,6 +2988,8 @@ void FStarshipEditorStyle::FStyle::SetupNewViewportToolbarStyles()
 
 	// Viewport Toolbar Icons
 	{
+		Set("ViewportToolbar.AlignGrid", new IMAGE_BRUSH_SVG("Starship/Common/AlignGrid_16", Icon16x16));
+		Set("ViewportToolbar.AlignGridReset", new IMAGE_BRUSH_SVG("Starship/Common/AlignGridReset_16", Icon16x16));
 		Set("ViewportToolbar.CameraSpeed", new IMAGE_BRUSH_SVG("Starship/Common/CameraSpeed_16", Icon16x16));
 		Set("ViewportToolbar.CameraSpeedReset", new IMAGE_BRUSH_SVG("Starship/Common/CameraSpeedReset_16", Icon16x16));
 		Set("ViewportToolbar.EV100", new IMAGE_BRUSH_SVG("Starship/Common/EV100_16", Icon16x16));
@@ -5006,12 +5008,12 @@ void FStarshipEditorStyle::FStyle::SetupLevelEditorStyle()
 
 		Set("EditorViewport.ScaleGridSnap", new IMAGE_BRUSH_SVG( "Starship/EditorViewport/scale-grid-snap", Icon16x16 ) );
 		Set("EditorViewport.ToggleSurfaceSnapping", new IMAGE_BRUSH_SVG( "Starship/EditorViewport/surface-snap", Icon16x16 ) );
-		Set("EditorViewport.ToggleSurfaceSnapping", new IMAGE_BRUSH_SVG("Starship/EditorViewport/surface-snap", Icon16x16));
 		Set("EditorViewport.ToggleInGameExposure", new IMAGE_BRUSH_SVG("Starship/Common/GameSettings_16", Icon16x16));
 
 		Set("EditorViewport.RelativeCoordinateSystem_World", new IMAGE_BRUSH_SVG( "Starship/EditorViewport/globe", Icon16x16 ));
 		Set("EditorViewport.RelativeCoordinateSystem_Local", new IMAGE_BRUSH_SVG("Starship/Common/transform-local", Icon16x16));
 		Set("EditorViewport.RelativeCoordinateSystem_Parent", new CORE_IMAGE_BRUSH_SVG("Starship/Common/ParentHierarchy", Icon16x16));
+		Set("EditorViewport.RelativeCoordinateSystem_Grid", new IMAGE_BRUSH_SVG("Starship/EditorViewport/grid-space", Icon16x16));
 		Set("EditorViewport.RelativeCoordinateSystem_Explicit", new IMAGE_BRUSH_SVG("Starship/Common/transform-explicit", Icon16x16));
 		
 		Set("EditorViewport.RestoreCoordinateSpaceOnSwitch",

@@ -14,13 +14,14 @@ class FPrimitiveDrawInterface;
 class FSceneView;
 class UMaterial;
 class UMaterialInstanceDynamic;
+class UWorld;
 
 class FGridWidget : public FGCObject
 {
 public:
 	FGridWidget();
 
-	void DrawNewGrid(const FSceneView* View,FPrimitiveDrawInterface* PDI);
+	void DrawNewGrid(const FSceneView* View, FPrimitiveDrawInterface* PDI, UWorld* InWorld = nullptr);
 
 	/** 
 	 * FGCObject interface: Serializes the widget reference so they dont get garbage collected.
@@ -85,12 +86,12 @@ private:
 	/**
 	 * Draws a section(vertical lines or horizontal lines) of a viewport's grid.
 	 */
-	static void DrawGridSection(double ViewportGridY,double MaxSize,FVector* A,FVector* B,FVector::FReal* AX, FVector::FReal* BX,int32 Axis,const FSceneView* View,FPrimitiveDrawInterface* PDI);
+	static void DrawGridSection(double ViewportGridY, double MaxSize, FVector* A, FVector* B, FVector::FReal* AX, FVector::FReal* BX, int32 Axis, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FVector& GridOrigin);
 
 	/**
 	 * Draws an origin axis line for the orthographic grid
 	 */
-	static void DrawOriginAxisLine(FVector* A,FVector* B, FVector::FReal* AX, FVector::FReal* BX,const FSceneView* View,FPrimitiveDrawInterface* PDI, const FLinearColor& Color);
+	static void DrawOriginAxisLine(FVector* A, FVector* B, FVector::FReal* AX, FVector::FReal* BX, int32 Axis, const FSceneView* View, FPrimitiveDrawInterface* PDI, const FLinearColor& Color, const FVector& GridOrigin);
 
 
 	/** Draws the viewport grid. */
@@ -128,6 +129,9 @@ public:
 	float GridDepthBias;
 
 	FGridWidget* GridWidget;
+
+	/** The world this draw helper is associated with, used to query per-world grid offset. */
+	TWeakObjectPtr<UWorld> DrawWorld;
 };
 
 namespace EditorActorSelectionDefs

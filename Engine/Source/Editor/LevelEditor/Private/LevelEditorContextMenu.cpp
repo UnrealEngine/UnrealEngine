@@ -1526,6 +1526,8 @@ void FLevelEditorContextMenuImpl::FillSnapAlignMenu(UToolMenu* Menu)
 	Section.AddMenuEntry( FLevelEditorCommands::Get().SnapOriginToGrid );
 	Section.AddMenuEntry( FLevelEditorCommands::Get().SnapOriginToGridPerActor );
 	Section.AddMenuEntry( FLevelEditorCommands::Get().AlignOriginToGrid );
+	Section.AddMenuEntry( FLevelEditorCommands::Get().AlignUpVectorToGrid );
+	Section.AddMenuEntry( FLevelEditorCommands::Get().AlignRotationToGrid );
 	Section.AddMenuEntry( FLevelEditorCommands::Get().SnapTo2DLayer );
 	Section.AddMenuEntry( FLevelEditorCommands::Get().SnapToFloor );
 	Section.AddMenuEntry( FLevelEditorCommands::Get().AlignToFloor );

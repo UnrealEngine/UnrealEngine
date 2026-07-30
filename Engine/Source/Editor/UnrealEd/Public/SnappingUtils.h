@@ -9,6 +9,7 @@ class FEditorViewportClient;
 class FLevelEditorViewportClient;
 class FPrimitiveDrawInterface;
 class FSceneView;
+class UWorld;
 
 class FSnappingUtils
 {
@@ -128,12 +129,21 @@ public:
 	static UNREALED_API void AdjustPercentageBasedScale( FVector& InOutScale );
 
 	/**
-	 * Snaps a point value to the positional grid
+	 * Snaps a point value to the positional grid (axis-aligned, no grid transform offset).
 	 *
-	 * @param Point	The point to snap.  This value will be modified to account for snapping
+	 * @param Point		The point to snap. This value will be modified to account for snapping
 	 * @param GridBase	Base grid offset
 	 */
 	static UNREALED_API void SnapPointToGrid( FVector& Point, const FVector& GridBase );
+
+	/**
+	 * Snaps a point value to the positional grid using the grid offset from the specified world.
+	 *
+	 * @param Point		The point to snap. This value will be modified to account for snapping
+	 * @param GridBase	Base grid offset
+	 * @param InWorld	The world whose grid alignment subsystem to query for the grid transform offset
+	 */
+	static UNREALED_API void SnapPointToGrid( FVector& Point, const FVector& GridBase, UWorld* InWorld );
 
 	/**
 	 * Snaps a rotator to the rotational grid

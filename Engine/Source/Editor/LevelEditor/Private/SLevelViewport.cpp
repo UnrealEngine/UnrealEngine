@@ -7,6 +7,7 @@
 #include "Engine/Selection.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
+#include "IActorPickerMode.h"
 #include "Subsystems/EditorAssetSubsystem.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
@@ -865,6 +866,20 @@ FReply SLevelViewport::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& 
 	
 	if( !IsPlayInEditorViewportActive() )
 	{
+		// Give the actor picker mode priority for Escape before command bindings
+		// (otherwise SelectNone consumes it and the picker cannot be cancelled)
+		if (InKeyEvent.GetKey() == EKeys::Escape && !InKeyEvent.IsRepeat())
+		{
+			if (IActorPickerMode* ActorPicker = IActorPickerMode::Get())
+			{
+				if (ActorPicker->IsInActorPickingMode())
+				{
+					ActorPicker->EndActorPickingMode();
+					return FReply::Handled();
+				}
+			}
+		}
+
 		Reply = SEditorViewport::OnKeyDown(MyGeometry,InKeyEvent);
 
 		// Otherwise, give the in-viewport context menu a chance to handle the keypress.

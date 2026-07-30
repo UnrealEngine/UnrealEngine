@@ -109,9 +109,13 @@ void FWidget::ConvertMouseToAxis_Translate(FVector2D DragDir, FVector& InOutDelt
 	                  (CurrentAxis & EAxisList::Y) ? FVector2D::DotProduct(YAxisDir, DragDir) : 0.0f,
 	                  (CurrentAxis & EAxisList::Z) ? FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0f);
 
-	// Snap to grid in widget axis space
-	const FVector GridSize = FVector(GEditor->GetGridSize());
-	FSnappingUtils::SnapPointToGrid(OutDrag, GridSize);
+	// Snap to grid in widget axis space. Use GridSnap directly rather than SnapPointToGrid
+	// because OutDrag contains axis-projected deltas, not world-space positions.
+	// SnapPointToGrid applies GridBase offset math designed for positions, not deltas.
+	if (FSnappingUtils::IsSnapToGridEnabled())
+	{
+		OutDrag = OutDrag.GridSnap(GEditor->GetGridSize());
+	}
 
 	// Convert to effective screen space delta, and replace input delta, adjusted for inverted screen space Y axis
 	const FVector2D EffectiveDelta = OutDrag.X * XAxisDir + OutDrag.Y * YAxisDir + OutDrag.Z * ZAxisDir;
@@ -403,9 +407,13 @@ void FWidget::ConvertMouseToAxis_TranslateRotateZ(FVector2D TangentDir, FVector2
 		                  (CurrentAxis & EAxisList::Y) ? FVector2D::DotProduct(YAxisDir, DragDir) : 0.0f,
 		                  (CurrentAxis & EAxisList::Z) ? FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0f);
 
-		// Snap to grid in widget axis space
-		const FVector GridSize = FVector(GEditor->GetGridSize());
-		FSnappingUtils::SnapPointToGrid(OutDrag, GridSize);
+		// Snap to grid in widget axis space. Use GridSnap directly rather than SnapPointToGrid
+		// because OutDrag contains axis-projected deltas, not world-space positions.
+		// SnapPointToGrid would incorrectly apply grid transform position logic to these deltas.
+		if (FSnappingUtils::IsSnapToGridEnabled())
+		{
+			OutDrag = OutDrag.GridSnap(GEditor->GetGridSize());
+		}
 
 		// Convert to effective screen space delta, and replace input delta, adjusted for inverted screen space Y axis
 		const FVector2D EffectiveDelta = OutDrag.X * XAxisDir + OutDrag.Y * YAxisDir + OutDrag.Z * ZAxisDir;
@@ -449,9 +457,13 @@ void FWidget::ConvertMouseToAxis_WM_2D(FVector2D TangentDir, FVector2D DragDir, 
 		                  (CurrentAxis & EAxisList::Y) ? FVector2D::DotProduct(YAxisDir, DragDir) : 0.0f,
 		                  (CurrentAxis & EAxisList::Z) ? FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0f);
 
-		// Snap to grid in widget axis space
-		const FVector GridSize = FVector(GEditor->GetGridSize());
-		FSnappingUtils::SnapPointToGrid(OutDrag, GridSize);
+		// Snap to grid in widget axis space. Use GridSnap directly rather than SnapPointToGrid
+		// because OutDrag contains axis-projected deltas, not world-space positions.
+		// SnapPointToGrid would incorrectly apply grid transform position logic to these deltas.
+		if (FSnappingUtils::IsSnapToGridEnabled())
+		{
+			OutDrag = OutDrag.GridSnap(GEditor->GetGridSize());
+		}
 
 		// Convert to effective screen space delta, and replace input delta, adjusted for inverted screen space Y axis
 		const FVector2D EffectiveDelta = OutDrag.X * XAxisDir + OutDrag.Y * YAxisDir + OutDrag.Z * ZAxisDir;
@@ -859,9 +871,14 @@ FVector FWidget::GetAbsoluteTranslationDelta(const FAbsoluteMovementParams& InPa
 	{
 		FVector MovementAlongAxis =
 		    FVector(OutDrag | InParams.XAxis, OutDrag | InParams.YAxis, OutDrag | InParams.ZAxis);
-		//translation (either xy plane or z)
-		FSnappingUtils::SnapPointToGrid(
-		    MovementAlongAxis, FVector(GEditor->GetGridSize(), GEditor->GetGridSize(), GEditor->GetGridSize()));
+		// Snap axis-projected deltas directly via GridSnap rather than SnapPointToGrid.
+		// SnapPointToGrid applies GridBase offset math designed for world positions, not
+		// for scalar movement deltas. The grid-aligned rotation is already handled by
+		// the widget coordinate system (InParams axes are grid-rotated when using COORD_Grid).
+		if (FSnappingUtils::IsSnapToGridEnabled())
+		{
+			MovementAlongAxis = MovementAlongAxis.GridSnap(GEditor->GetGridSize());
+		}
 		OutDrag = MovementAlongAxis.X * InParams.XAxis + MovementAlongAxis.Y * InParams.YAxis +
 		    MovementAlongAxis.Z * InParams.ZAxis;
 	}

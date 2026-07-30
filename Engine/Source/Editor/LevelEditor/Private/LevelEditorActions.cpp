@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditorActions.h"
+#include "ActorPickerMode.h"
 #include "Algo/Unique.h"
 #include "SceneView.h"
 #include "Factories/Factory.h"
@@ -12,6 +13,7 @@
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementRegistry.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/MessageDialog.h"
@@ -61,7 +63,9 @@
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDetailsInterface.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Subsystems/EditorElementSubsystem.h"
+#include "Subsystems/GridAlignmentSubsystem.h"
 
 #include "LevelEditor.h"
 #include "LevelEditorInternalTools.h"
@@ -2586,6 +2590,98 @@ bool FLevelEditorActionCallbacks::LocationGridSnap_IsChecked()
 }
 
 
+namespace UE::Private::GridAlignment
+{
+	static UGridAlignmentSubsystem* GetEditorGridAlignmentSubsystem()
+	{
+		if (GEditor)
+		{
+			if (UWorld* EditorWorld = GEditor->GetEditorWorldContext().World())
+			{
+				return EditorWorld->GetSubsystem<UGridAlignmentSubsystem>();
+			}
+		}
+		return nullptr;
+	}
+} // namespace UE::Private::GridAlignment
+
+void FLevelEditorActionCallbacks::AlignGridToActor_Clicked()
+{
+	if (IActorPickerMode* ActorPicker = IActorPickerMode::Get())
+	{
+		ActorPicker->BeginElementPickingMode(
+			FOnElementSelected::CreateLambda([](const FTypedElementHandle& SelectedElement)
+			{
+				if (!SelectedElement.IsSet())
+				{
+					return;
+				}
+
+				UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+				if (!Registry)
+				{
+					return;
+				}
+
+				TTypedElement<ITypedElementWorldInterface> WorldElement =
+					Registry->GetElement<ITypedElementWorldInterface>(SelectedElement);
+				if (!WorldElement)
+				{
+					return;
+				}
+
+				FTransform ElementTransform;
+				if (WorldElement.GetWorldTransform(ElementTransform))
+				{
+					if (UGridAlignmentSubsystem* GridAlignment = UE::Private::GridAlignment::GetEditorGridAlignmentSubsystem())
+					{
+						GridAlignment->SetCustomGridTransformOffset(
+							FTransform(ElementTransform.GetRotation(), ElementTransform.GetTranslation(), FVector::OneVector));
+					}
+				}
+			})
+		);
+	}
+}
+
+
+void FLevelEditorActionCallbacks::ToggleGridAlignment_Clicked()
+{
+	if (UGridAlignmentSubsystem* GridAlignment = UE::Private::GridAlignment::GetEditorGridAlignmentSubsystem())
+	{
+		GridAlignment->SetGridAlignEnabled(!GridAlignment->IsGridAlignEnabled());
+	}
+}
+
+
+bool FLevelEditorActionCallbacks::ToggleGridAlignment_IsChecked()
+{
+	if (const UGridAlignmentSubsystem* GridAlignment = UE::Private::GridAlignment::GetEditorGridAlignmentSubsystem())
+	{
+		return GridAlignment->IsGridAlignEnabled();
+	}
+	return false;
+}
+
+
+void FLevelEditorActionCallbacks::AlignUpVectorToGrid_Clicked()
+{
+	if (UGridAlignmentSubsystem* GridAlignment = UE::Private::GridAlignment::GetEditorGridAlignmentSubsystem())
+	{
+		GridAlignment->AlignSelectedActorsUpVectorToGrid();
+	}
+}
+
+
+void FLevelEditorActionCallbacks::AlignRotationToGrid_Clicked()
+{
+	if (UGridAlignmentSubsystem* GridAlignment = UE::Private::GridAlignment::GetEditorGridAlignmentSubsystem())
+	{
+		GridAlignment->AlignSelectedActorsRotationToGrid();
+	}
+}
+
+
 void FLevelEditorActionCallbacks::RotationGridSnap_Clicked()
 {
 	GUnrealEd->Exec( GetWorld(), *FString::Printf( TEXT("MODE ROTGRID=%d"), !GetDefault<ULevelEditorViewportSettings>()->RotGridEnabled ? 1 : 0 ) );
@@ -3726,6 +3822,23 @@ void FLevelEditorActionCallbacks::MoveTo_Clicked( const UTypedElementSelectionSe
 	// Fires ULevel::LevelDirtiedEvent when falling out of scope.
 	FScopedLevelDirtied		LevelDirtyCallback;
 
+	// Grid-transform-aware snap: transform into grid-local space, snap, transform back.
+	auto SnapPointToTransformedGrid = [](const FVector& Point) -> FVector
+	{
+		const float GridSize = GEditor->GetGridSize();
+		const TOptional<FTransform> GridOffset = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(GEditor->GetEditorWorldContext().World());
+		if (!GridOffset.IsSet())
+		{
+			return Point.GridSnap(GridSize);
+		}
+		else
+		{
+			FVector LocalPoint = GridOffset->InverseTransformPosition(Point);
+			LocalPoint = LocalPoint.GridSnap(GridSize);
+			return GridOffset->TransformPosition(LocalPoint);
+		}
+	};
+
 	// Update the pivot location.
 	FVector Delta = FVector::ZeroVector;
 	FVector NewLocation = FVector::ZeroVector;
@@ -3746,13 +3859,13 @@ void FLevelEditorActionCallbacks::MoveTo_Clicked( const UTypedElementSelectionSe
 		else
 		{
 			const FVector OldPivot = GEditor->GetPivotLocation();
-			const FVector NewPivot = OldPivot.GridSnap(GEditor->GetGridSize());
+			const FVector NewPivot = SnapPointToTransformedGrid(OldPivot);
 			Delta = NewPivot - OldPivot;
 			GEditor->SetPivot(NewPivot, false, true);
 		}
 	}
 
-	InSelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([InAlign, InPerElement, &InDestination, &Delta, &NewLocation, &NewRotation, &LevelDirtyCallback](const TTypedElement<ITypedElementWorldInterface>& InElement)
+	InSelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([InAlign, InPerElement, &InDestination, &Delta, &NewLocation, &NewRotation, &LevelDirtyCallback, &SnapPointToTransformedGrid](const TTypedElement<ITypedElementWorldInterface>& InElement)
 	{
 		// Skip moving the destination element
 		if (InElement == InDestination)
@@ -3768,7 +3881,7 @@ void FLevelEditorActionCallbacks::MoveTo_Clicked( const UTypedElementSelectionSe
 				if (InPerElement)
 				{
 					const FVector OldPivot = CurrentTransform.GetLocation();
-					const FVector NewPivot = OldPivot.GridSnap(GEditor->GetGridSize());
+					const FVector NewPivot = SnapPointToTransformedGrid(OldPivot);
 					Delta = NewPivot - OldPivot;
 					GEditor->SetPivot(NewPivot, false, true);
 				}
@@ -3780,7 +3893,16 @@ void FLevelEditorActionCallbacks::MoveTo_Clicked( const UTypedElementSelectionSe
 			NewTransform.SetLocation(NewLocation);
 			if (InAlign)
 			{
-				NewTransform.SetRotation(NewRotation);
+				if (InDestination)
+				{
+					NewTransform.SetRotation(NewRotation);
+				}
+				else
+				{
+					// Align actor rotation to the grid's rotation (identity when no grid offset is set).
+					const TOptional<FTransform> AlignGridOffset = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(GEditor->GetEditorWorldContext().World());
+					NewTransform.SetRotation(AlignGridOffset.IsSet() ? AlignGridOffset->GetRotation() : FQuat::Identity);
+				}
 			}
 
 			FTransform SuitableTransform;
@@ -4476,6 +4598,8 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( SnapOriginToGrid, "Snap Origin to Grid", "Snaps the actor to the nearest grid location at its origin", EUserInterfaceActionType::Button, FInputChord( EModifierKey::Control, EKeys::End ) );
 	UI_COMMAND( SnapOriginToGridPerActor, "Snap Origin to Grid Per Actor", "Snaps each selected actor separately to the nearest grid location at its origin", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( AlignOriginToGrid, "Align Origin to Grid", "Aligns the actor to the nearest grid location at its origin", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( AlignUpVectorToGrid, "Align Up Vector to Grid", "Aligns selected actors' up vector to the grid's up vector", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( AlignRotationToGrid, "Align Rotation to Grid", "Aligns selected actors' full rotation to match the grid", EUserInterfaceActionType::Button, FInputChord() );
 
 	UI_COMMAND( SnapTo2DLayer, "Snap to 2D Layer", "Snaps the actor to the current 2D snap layer", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( MoveSelectionUpIn2DLayers, "Bring selection forward a snap layer", "Bring selection forward a snap layer", EUserInterfaceActionType::Button, FInputChord(EKeys::PageUp, EModifierKey::Control) );

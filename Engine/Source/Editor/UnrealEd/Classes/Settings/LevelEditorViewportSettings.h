@@ -476,6 +476,10 @@ public:
 	UPROPERTY(config)
 	FSnapToSurfaceSettings SnapToSurface;
 
+	/** If enabled, the grid automatically aligns to the level instance actor transform when entering level instance editing. */
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Align Grid to Level Instance"))
+	bool bAlignGridToLevelInstance = false;
+
 private:
 
 	/** If enabled, use the old-style multiplicative/percentage scaling method instead of the new additive/fraction method */

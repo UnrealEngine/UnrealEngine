@@ -45,6 +45,7 @@
 #include "SNewLevelInstanceDialog.h"
 #include "MessageLogModule.h"
 #include "Settings/EditorExperimentalSettings.h"
+#include "Settings/LevelEditorViewportSettings.h"
 #include "WorldPartition/WorldPartitionConverter.h"
 #include "WorldPartition/WorldPartitionActorLoaderInterface.h"
 #include "ScopedTransaction.h"
@@ -53,6 +54,7 @@
 #include "SceneOutlinerModule.h"
 #include "SceneOutlinerFwd.h"
 #include "Subsystems/BrowseToAssetOverrideSubsystem.h"
+#include "Subsystems/GridAlignmentSubsystem.h"
 #include "SceneOutlinerPublicTypes.h"
 
 IMPLEMENT_MODULE( FLevelInstanceEditorModule, LevelInstanceEditor );
@@ -800,7 +802,7 @@ struct FLevelInstanceMenuUtils
 
 		if (!bSuccess)
 		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("AddPartitionedLevelInstanceStreamingSupportError", "An error occured when adding partitioned level instance streaming support, check logs for details.."));
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("AddPartitionedLevelInstanceStreamingSupportError", "An error occurred when adding partitioned level instance streaming support, check logs for details.."));
 		}
 	}
 
@@ -1009,6 +1011,8 @@ void FLevelInstanceEditorModule::StartupModule()
 		
 	FLevelInstanceEditorModeCommands::Register();
 
+	GridAlignmentDelegateHandle = OnLevelInstanceEditModeChangedDelegate.AddRaw(this, &FLevelInstanceEditorModule::OnLevelInstanceEditModeChangedHandler);
+
 	ULevelInstanceSubsystem::RegisterPrimitiveColorHandler();
 
 	if (UBrowseToAssetOverrideSubsystem* BrowseToAssetOverrideSubsystem = UBrowseToAssetOverrideSubsystem::Get())
@@ -1026,6 +1030,22 @@ void FLevelInstanceEditorModule::ShutdownModule()
 	}
 	
 	ULevelInstanceSubsystem::UnregisterPrimitiveColorHandler();
+
+	OnLevelInstanceEditModeChangedDelegate.Remove(GridAlignmentDelegateHandle);
+
+	if (GEditor)
+	{
+		if (UWorld* EditorWorld = GEditor->GetEditorWorldContext().World())
+		{
+			if (UGridAlignmentSubsystem* GridAlignment = EditorWorld->GetSubsystem<UGridAlignmentSubsystem>())
+			{
+				if (GridAlignment->HasGridTransformOffset())
+				{
+					GridAlignment->ClearContextualGridTransformOffset();
+				}
+			}
+		}
+	}
 
 	if (FModuleManager::Get().IsModuleLoaded("LevelEditor"))
 	{
@@ -1060,6 +1080,38 @@ void FLevelInstanceEditorModule::ShutdownModule()
 TSharedRef<ISceneOutlinerColumn> FLevelInstanceEditorModule::CreateLevelInstanceColumn(ISceneOutliner& SceneOutliner) const
 {
 	return MakeShareable(new FLevelInstanceSceneOutlinerColumn(SceneOutliner));
+}
+
+void FLevelInstanceEditorModule::OnLevelInstanceEditModeChangedHandler(ILevelInstanceInterface* LevelInstance, ELevelInstanceEditMode NewMode)
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
+	UGridAlignmentSubsystem* GridAlignment = EditorWorld ? EditorWorld->GetSubsystem<UGridAlignmentSubsystem>() : nullptr;
+
+	if (NewMode == ELevelInstanceEditMode::None)
+	{
+		if (GridAlignment)
+		{
+			GridAlignment->ClearContextualGridTransformOffset();
+		}
+	}
+	else if (LevelInstance)
+	{
+		const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+		if (ViewportSettings && ViewportSettings->bAlignGridToLevelInstance && GridAlignment)
+		{
+			if (AActor* LevelInstanceActor = Cast<AActor>(LevelInstance))
+			{
+				const FTransform& ActorTransform = LevelInstanceActor->GetActorTransform();
+				FTransform GridTransform(ActorTransform.GetRotation(), ActorTransform.GetTranslation(), FVector::OneVector);
+				GridAlignment->SetContextualGridTransformOffset(GridTransform);
+			}
+		}
+	}
 }
 
 void FLevelInstanceEditorModule::OnEditorModeIDChanged(const FEditorModeID& InModeID, bool bIsEnteringMode)

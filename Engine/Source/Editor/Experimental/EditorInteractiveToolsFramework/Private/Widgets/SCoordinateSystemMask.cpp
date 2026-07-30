@@ -26,11 +26,13 @@ namespace CoordinateSystemMaskLocals
             return LOCTEXT("COORD_Parent", "Parent");
         case COORD_Explicit:
             return LOCTEXT("COORD_Explicit", "Explicit");
+        case COORD_Grid:
+            return LOCTEXT("COORD_Grid", "Grid Space");
         default:
             return FText::GetEmpty();
         }
     }
- 
+
     /** Gets the tooltip text for a coordinate system. */
     FText GetCoordinateSystemTooltipText(const ECoordSystem InCoordinateSystem)
     {
@@ -44,6 +46,8 @@ namespace CoordinateSystemMaskLocals
             return LOCTEXT("COORD_Parent_Tooltip", "Transform relative to the parent object's axes.");
         case COORD_Explicit:
             return LOCTEXT("COORD_Explicit_Tooltip", "Transform relative to an explicitly set coordinate frame.");
+        case COORD_Grid:
+            return LOCTEXT("COORD_Grid_Tooltip", "Transform relative to the grid transform axes.");
         default:
             return FText::GetEmpty();
         }
@@ -55,7 +59,7 @@ namespace CoordinateSystemMaskLocals
         {
         case COORD_World:
         {
-            static FName WorldIcon("EditorViewport.RelativeCoordinateSystem_World");
+            static const FName WorldIcon("EditorViewport.RelativeCoordinateSystem_World");
             return FSlateIcon(FAppStyle::GetAppStyleSetName(), WorldIcon);
         }
   
@@ -73,10 +77,16 @@ namespace CoordinateSystemMaskLocals
  
         case COORD_Local:
         {
-            static FName LocalIcon("EditorViewport.RelativeCoordinateSystem_Local");
+            static const FName LocalIcon("EditorViewport.RelativeCoordinateSystem_Local");
             return FSlateIcon(FAppStyle::GetAppStyleSetName(), LocalIcon);
         }
-            
+
+        case COORD_Grid:
+        {
+            static const FName GridIcon("EditorViewport.RelativeCoordinateSystem_Grid");
+            return FSlateIcon(FAppStyle::GetAppStyleSetName(), GridIcon);
+        }
+
         default:
             return FSlateIcon();
         }

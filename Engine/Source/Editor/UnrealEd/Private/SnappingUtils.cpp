@@ -1,27 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SnappingUtils.h"
-#include "Model.h"
-#include "Modules/ModuleManager.h"
-#include "GameFramework/Actor.h"
-#include "Settings/LevelEditorViewportSettings.h"
-#include "Editor/GroupActor.h"
-#include "GameFramework/PhysicsVolume.h"
-#include "Engine/PostProcessVolume.h"
-#include "GameFramework/WorldSettings.h"
-#include "EngineUtils.h"
-#include "LevelEditorViewport.h"
-#include "Engine/Selection.h"
-#include "EditorModeManager.h"
-#include "ScopedTransaction.h"
+#include "ActorGroupingUtils.h"
 #include "EdMode.h"
+#include "Editor/GroupActor.h"
+#include "EditorModeManager.h"
+#include "Elements/Actor/ActorElementData.h"
+#include "Engine/PostProcessVolume.h"
+#include "Engine/Selection.h"
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/PhysicsVolume.h"
+#include "GameFramework/WorldSettings.h"
+#include "ISnappingPolicy.h"
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
+#include "LevelEditorViewport.h"
+#include "Model.h"
+#include "Modules/ModuleManager.h"
+#include "ScopedTransaction.h"
+#include "Settings/LevelEditorViewportSettings.h"
+#include "Subsystems/GridAlignmentSubsystem.h"
 #include "VertexSnapping.h"
-#include "ISnappingPolicy.h"
 #include "ViewportSnappingModule.h"
-#include "ActorGroupingUtils.h"
-#include "Elements/Actor/ActorElementData.h"
 
 namespace SnappingUtilsLocals
 {
@@ -31,6 +32,25 @@ namespace SnappingUtilsLocals
 		bAlwaysSnapPercentageBasedScaleToGrid,
 		TEXT("When true (default), grid snapping is always used when scaling an object with Percentage based scaling, regardless of snap state."));
 }
+
+namespace UE::Private::GridAlignment
+{
+	void SnapPointToGridWithOffset(FVector& Point, const FVector& GridBase, float GridSize, const TOptional<FTransform>& GridOffset)
+	{
+		if (!GridOffset.IsSet())
+		{
+			Point = (Point - GridBase).GridSnap(GridSize) + GridBase;
+		}
+		else
+		{
+			const FTransform& Offset = GridOffset.GetValue();
+			FVector LocalPoint = Offset.InverseTransformPosition(Point);
+			FVector LocalGridBase = Offset.InverseTransformVectorNoScale(GridBase);
+			LocalPoint = (LocalPoint - LocalGridBase).GridSnap(GridSize) + LocalGridBase;
+			Point = Offset.TransformPosition(LocalPoint);
+		}
+	}
+} // namespace UE::Private::GridAlignment
 
 //////////////////////////////////////////////////////////////////////////
 // FEditorViewportSnapping
@@ -356,7 +376,7 @@ void FEditorViewportSnapping::SnapPointToGrid(FVector& Point, const FVector& Gri
 {
 	if( IsSnapToGridEnabled() )
 	{
-		Point = (Point - GridBase).GridSnap( GEditor->GetGridSize() ) + GridBase;
+		Point = (Point - GridBase).GridSnap(GEditor->GetGridSize()) + GridBase;
 	}
 }
 
@@ -633,6 +653,17 @@ void FSnappingUtils::AdjustPercentageBasedScale(FVector& InOutScale)
 void FSnappingUtils::SnapPointToGrid(FVector& Point, const FVector& GridBase)
 {
 	IViewportSnappingModule::GetSnapManager()->SnapPointToGrid(Point, GridBase);
+}
+
+void FSnappingUtils::SnapPointToGrid(FVector& Point, const FVector& GridBase, UWorld* InWorld)
+{
+	if (!FSnappingUtils::IsSnapToGridEnabled())
+	{
+		return;
+	}
+
+	TOptional<FTransform> GridOffset = UGridAlignmentSubsystem::GetGridTransformOffsetForWorld(InWorld);
+	UE::Private::GridAlignment::SnapPointToGridWithOffset(Point, GridBase, GEditor->GetGridSize(), GridOffset);
 }
 
 void FSnappingUtils::SnapRotatorToGrid(FRotator& Rotation)

@@ -185,6 +185,13 @@ void FEditorViewportCommands::RegisterCommands()
 		FInputChord()
 	);
 	UI_COMMAND(
+		RelativeCoordinateSystem_Grid,
+		"Grid Space",
+		"Move and rotate objects relative to the grid transform axes",
+		EUserInterfaceActionType::RadioButton,
+		FInputChord()
+	);
+	UI_COMMAND(
 		RelativeCoordinateSystem_Explicit,
 		"Explicit Space",
 		"Move objects relative to the parent's axes and rotate them using gimbal axes",
@@ -220,6 +227,8 @@ void FEditorViewportCommands::RegisterCommands()
 	UI_COMMAND( CurrentTRSSnapToggle, "Toggle Current TRS Snap", "Temporarily enables or disables snapping for the current transform mode while held; quick-press to toggle permanently.", EUserInterfaceActionType::Button, FInputChord( EKeys::X ) );
 	UI_COMMAND( SurfaceSnapping, "Surface Snapping", "Toggle whether objects snap to surfaces when you drag them.\nUse the submenu to set up the snapping behavior.", EUserInterfaceActionType::ToggleButton, FInputChord( EKeys::Z ) );
 	UI_COMMAND( RotateToSurfaceNormal, "Rotate to Surface Normal", "If enabled, actors rotation will match that of their snapping surface", EUserInterfaceActionType::ToggleButton, FInputChord() );
+	UI_COMMAND( AlignGridToActor, "Align Grid to Actor", "Pick an actor to align the editor grid to its transform and enable grid alignment.", EUserInterfaceActionType::Button, FInputChord() );
+	UI_COMMAND( ToggleGridAlignment, "Grid Alignment", "Enable or disable grid alignment. The custom transform is preserved when toggling off.", EUserInterfaceActionType::ToggleButton, FInputChord() );
 
 	UI_COMMAND( ToggleAutoExposure, "Auto", "If enabled, enables automatic exposure", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ToggleInGameExposure, "Game Settings", "If enabled, uses game settings", EUserInterfaceActionType::ToggleButton, FInputChord() );

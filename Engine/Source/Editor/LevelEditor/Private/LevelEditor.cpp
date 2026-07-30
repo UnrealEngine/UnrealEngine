@@ -1301,6 +1301,18 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		);
 
 	ActionList.MapAction(
+		Commands.AlignUpVectorToGrid,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::AlignUpVectorToGrid_Clicked),
+		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ElementSelected_CanExecuteMove)
+		);
+
+	ActionList.MapAction(
+		Commands.AlignRotationToGrid,
+		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::AlignRotationToGrid_Clicked),
+		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ElementSelected_CanExecuteMove)
+		);
+
+	ActionList.MapAction(
 		Commands.SnapOriginToActor,
 		FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::MoveElementsToElement_Clicked, /*bAlign*/false),
 		FCanExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::ElementsSelected_CanExecuteMove)
@@ -2258,6 +2270,16 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 		FExecuteAction::CreateStatic(FLevelEditorActionCallbacks::LocationGridSnap_Clicked),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateStatic(FLevelEditorActionCallbacks::LocationGridSnap_IsChecked)
+		);
+	ActionList.MapAction(
+		FEditorViewportCommands::Get().AlignGridToActor,
+		FExecuteAction::CreateStatic(FLevelEditorActionCallbacks::AlignGridToActor_Clicked)
+		);
+	ActionList.MapAction(
+		FEditorViewportCommands::Get().ToggleGridAlignment,
+		FExecuteAction::CreateStatic(FLevelEditorActionCallbacks::ToggleGridAlignment_Clicked),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateStatic(FLevelEditorActionCallbacks::ToggleGridAlignment_IsChecked)
 		);
 	ActionList.MapAction(
 		FEditorViewportCommands::Get().RotationGridSnap,

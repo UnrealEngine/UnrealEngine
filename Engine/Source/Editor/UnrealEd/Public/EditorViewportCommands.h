@@ -252,6 +252,9 @@ public:
 	/** Parent-relative coordinate system */
 	TSharedPtr<FUICommandInfo> RelativeCoordinateSystem_Parent;
 
+	/** Grid-relative coordinate system */
+	TSharedPtr<FUICommandInfo> RelativeCoordinateSystem_Grid;
+
 	/** Explicit coordinate system (Rotation Order/Gimbal or Parent-relative coordinate system */
 	TSharedPtr<FUICommandInfo> RelativeCoordinateSystem_Explicit;
 
@@ -311,6 +314,12 @@ public:
 
 	/** Enables or disables rotating to surface normal when snapping to surfaces */
 	TSharedPtr< FUICommandInfo > RotateToSurfaceNormal;
+
+	/** Picks an actor to align the editor grid to its transform and enables grid alignment */
+	TSharedPtr< FUICommandInfo > AlignGridToActor;
+
+	/** Toggles grid alignment on or off (preserves the custom transform) */
+	TSharedPtr< FUICommandInfo > ToggleGridAlignment;
 
 	/** Enables or disables scaling the perspective camera speed, based on the distance between the camera and its look-at position */
 	TSharedPtr<FUICommandInfo> ToggleDistanceBasedCameraSpeed;

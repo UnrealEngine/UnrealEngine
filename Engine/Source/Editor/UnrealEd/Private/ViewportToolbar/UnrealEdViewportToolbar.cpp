@@ -5,6 +5,8 @@
 #include "AdvancedPreviewSceneCommands.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "EditorViewportClient.h"
@@ -14,18 +16,24 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
+#include "IActorPickerMode.h"
+#include "IDetailCustomization.h"
 #include "IPreviewProfileController.h"
 #include "IPreviewLODController.h"
 #include "ISettingsModule.h"
+#include "IStructureDetailsView.h"
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
 #include "LevelEditorBridge.h"
 #include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
+#include "RenderUtils.h"
 #include "SEditorViewport.h"
 #include "SScalabilitySettings.h"
 #include "ShowFlagMenuCommands.h"
 #include "Settings/EditorProjectSettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
+#include "Subsystems/GridAlignmentSubsystem.h"
 #include "Styling/SlateIconFinder.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
@@ -34,13 +42,13 @@
 #include "ToolMenus.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Tests/ToolMenusTestUtilities.h"
+#include "UObject/StructOnScope.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SToolTip.h"
-#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEdViewportToolbar"
 
@@ -1056,6 +1064,272 @@ private:
 	float Max = 10000.0f;
 };
 
+namespace UE::Private::GridAlignment
+{
+
+class FGridTransformCustomization : public IDetailCustomization
+{
+public:
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override
+	{
+		DetailBuilder.HideProperty("Scale3D");
+
+		IDetailCategoryBuilder& TransformCategory =
+			DetailBuilder.EditCategory("Transform", FText::GetEmpty(), ECategoryPriority::Important);
+
+		TransformCategory.AddProperty(DetailBuilder.GetProperty("Translation"));
+		TransformCategory.AddProperty(DetailBuilder.GetProperty("Rotation"));
+	}
+};
+
+void BuildAlignGridSubmenu(UToolMenu* Submenu)
+{
+	TWeakPtr<SEditorViewport> WeakViewport;
+	if (UUnrealEdViewportToolbarContext* Context = Submenu->Context.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		WeakViewport = Context->Viewport;
+	}
+
+	auto GetWorld = [WeakViewport]() -> UWorld*
+	{
+		if (TSharedPtr<SEditorViewport> Viewport = WeakViewport.Pin())
+		{
+			if (TSharedPtr<FEditorViewportClient> Client = Viewport->GetViewportClient())
+			{
+				return Client->GetWorld();
+			}
+		}
+		return nullptr;
+	};
+
+	// Section 1: Grid Align Enabled checkbox
+	FToolMenuSection& StatusSection =
+		Submenu->FindOrAddSection("GridAlignStatus", LOCTEXT("GridAlignStatusLabel", "Status"));
+
+	StatusSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+		"GridAlignEnabled",
+		FEditorViewportCommands::Get().ToggleGridAlignment,
+		LOCTEXT("GridAlignmentLabel", "Grid Alignment"),
+		LOCTEXT("GridAlignmentTooltip",
+			"Enable or disable grid alignment. The custom transform is preserved when toggling off. "
+			"Use the toolbar button to pick an actor and set a new transform.")
+	));
+
+	StatusSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+		"AlignGridToLevelInstance",
+		LOCTEXT("AlignGridToLevelInstanceLabel", "Align Grid to Level Instance"),
+		LOCTEXT("AlignGridToLevelInstanceTooltip",
+			"When enabled, the grid automatically aligns to the level instance actor transform when entering level instance editing."),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([]
+			{
+				ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>();
+				Settings->bAlignGridToLevelInstance = !Settings->bAlignGridToLevelInstance;
+				Settings->PostEditChange();
+				Settings->SaveConfig();
+			}),
+			FCanExecuteAction(),
+			FGetActionCheckState::CreateLambda([]
+			{
+				return GetDefault<ULevelEditorViewportSettings>()->bAlignGridToLevelInstance
+					? ECheckBoxState::Checked
+					: ECheckBoxState::Unchecked;
+			})
+		),
+		EUserInterfaceActionType::ToggleButton
+	));
+
+	// Section 2: Pick actor button
+	FToolMenuSection& ActorPickerSection =
+		Submenu->FindOrAddSection("GridAlignActorPicker", LOCTEXT("GridAlignActorPickerLabel", "Actor Picker"));
+
+	ActorPickerSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+		"AlignGridToActor",
+		FEditorViewportCommands::Get().AlignGridToActor
+	));
+
+	// Section 3: Transform editor (Location + Rotation, no Scale)
+	FToolMenuSection& TransformSection =
+		Submenu->FindOrAddSection("GridAlignTransform", LOCTEXT("GridAlignTransformLabel", "Transform"));
+
+	TSharedPtr<FStructOnScope> TransformScope =
+		MakeShared<FStructOnScope>(TBaseStructure<FTransform>::Get());
+	FTransform* TransformData = reinterpret_cast<FTransform*>(TransformScope->GetStructMemory());
+
+	if (UWorld* World = GetWorld())
+	{
+		if (const UGridAlignmentSubsystem* Subsystem = World->GetSubsystem<UGridAlignmentSubsystem>())
+		{
+			*TransformData = Subsystem->GetCustomGridTransformOffset();
+		}
+	}
+
+	FPropertyEditorModule& PropertyModule =
+		FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+	FDetailsViewArgs DetailsArgs;
+	DetailsArgs.bAllowSearch = false;
+	DetailsArgs.bHideSelectionTip = true;
+	DetailsArgs.bShowOptions = false;
+	DetailsArgs.bShowModifiedPropertiesOption = false;
+	DetailsArgs.bShowObjectLabel = false;
+	DetailsArgs.bShowScrollBar = false;
+	DetailsArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+
+	FStructureDetailsViewArgs StructArgs;
+
+	TSharedRef<IStructureDetailsView> DetailsView =
+		PropertyModule.CreateStructureDetailView(DetailsArgs, StructArgs, TransformScope);
+
+	DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyLayout(
+		TBaseStructure<FTransform>::Get(),
+		FOnGetDetailCustomizationInstance::CreateLambda([]()
+		{
+			return MakeShared<FGridTransformCustomization>();
+		})
+	);
+
+	DetailsView->GetDetailsView()->ForceRefresh();
+
+	DetailsView->GetOnFinishedChangingPropertiesDelegate().AddLambda(
+		[TransformScope, GetWorld](const FPropertyChangedEvent&)
+		{
+			if (!TransformScope.IsValid())
+			{
+				return;
+			}
+
+			UWorld* World = GetWorld();
+			UGridAlignmentSubsystem* Subsystem = World
+				? World->GetSubsystem<UGridAlignmentSubsystem>()
+				: nullptr;
+
+			if (Subsystem)
+			{
+				const FTransform* Transform =
+					reinterpret_cast<const FTransform*>(TransformScope->GetStructMemory());
+				if (Transform->Equals(FTransform::Identity))
+				{
+					Subsystem->ResetGridTransformOffset();
+				}
+				else
+				{
+					Subsystem->SetCustomGridTransformOffset(*Transform);
+				}
+			}
+		}
+	);
+
+	TSharedRef<SWidget> TransformWidget =
+		SNew(SBox)
+		.WidthOverride(300.f)
+		[
+			DetailsView->GetWidget().ToSharedRef()
+		];
+
+	TransformSection.AddEntry(
+		FToolMenuEntry::InitWidget("GridTransformEditor", TransformWidget, FText())
+	);
+}
+
+} // namespace UE::Private::GridAlignment
+
+FToolMenuEntry CreateAlignGridToActorEntry(const FToolMenuContext& InContext)
+{
+	TWeakPtr<SEditorViewport> WeakViewport;
+	if (UUnrealEdViewportToolbarContext* Context = InContext.FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		WeakViewport = Context->Viewport;
+	}
+
+	auto GetWorld = [WeakViewport]() -> UWorld*
+	{
+		if (TSharedPtr<SEditorViewport> Viewport = WeakViewport.Pin())
+		{
+			if (TSharedPtr<FEditorViewportClient> Client = Viewport->GetViewportClient())
+			{
+				return Client->GetWorld();
+			}
+		}
+		return nullptr;
+	};
+
+	const TSharedPtr<FUICommandInfo> ToggleCommand = FEditorViewportCommands::Get().ToggleGridAlignment;
+
+	FUIAction Action;
+
+	if (const FUIAction* FoundAction = InContext.GetActionForCommand(ToggleCommand))
+	{
+		Action = *FoundAction;
+	}
+	else
+	{
+		Action.ExecuteAction.BindLambda([GetWorld]
+		{
+			if (UWorld* World = GetWorld())
+			{
+				if (UGridAlignmentSubsystem* Subsystem = World->GetSubsystem<UGridAlignmentSubsystem>())
+				{
+					Subsystem->SetGridAlignEnabled(!Subsystem->IsGridAlignEnabled());
+				}
+			}
+		});
+		Action.GetActionCheckState.BindLambda([GetWorld]
+		{
+			if (UWorld* World = GetWorld())
+			{
+				if (const UGridAlignmentSubsystem* Subsystem = World->GetSubsystem<UGridAlignmentSubsystem>())
+				{
+					return Subsystem->IsGridAlignEnabled()
+						? ECheckBoxState::Checked
+						: ECheckBoxState::Unchecked;
+				}
+			}
+			return ECheckBoxState::Unchecked;
+		});
+	}
+
+	TAttribute<FSlateIcon> DynamicIcon = TAttribute<FSlateIcon>::CreateLambda([GetWorld]
+	{
+		bool bEnabled = false;
+		if (UWorld* World = GetWorld())
+		{
+			if (const UGridAlignmentSubsystem* Subsystem = World->GetSubsystem<UGridAlignmentSubsystem>())
+			{
+				bEnabled = Subsystem->IsGridAlignEnabled();
+			}
+		}
+		return bEnabled
+			? FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.AlignGridReset")
+			: FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.AlignGrid");
+	});
+
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"AlignGridToActor",
+		LOCTEXT("AlignGridToActorLabel", "Align Grid"),
+		ToggleCommand->GetDescription(),
+		FNewToolMenuDelegate::CreateStatic(&UE::Private::GridAlignment::BuildAlignGridSubmenu),
+		Action,
+		EUserInterfaceActionType::ToggleButton,
+		false,
+		DynamicIcon
+	);
+
+	Entry.ToolBarData.LabelOverride = FText::GetEmpty();
+
+	Entry.Visibility = TAttribute<bool>::CreateLambda([GetWorld]
+	{
+		if (UWorld* World = GetWorld())
+		{
+			return World->GetSubsystem<UGridAlignmentSubsystem>() != nullptr;
+		}
+		return false;
+	});
+
+	return Entry;
+}
+
 } // namespace UE::UnrealEd::Private
 
 // The accessor functions are deprecated, but the functionality remains so that licensee implementers can swap back and forth easily while transitioning.
@@ -1093,6 +1367,11 @@ FSlateIcon GetIconFromCoordSystem(ECoordSystem InCoordSystem)
 		static const FName ParentIcon("EditorViewport.RelativeCoordinateSystem_Parent");
 		return FSlateIcon(FAppStyle::GetAppStyleSetName(), ParentIcon);
 	}
+	else if (InCoordSystem == COORD_Grid)
+	{
+		static const FName GridIcon("EditorViewport.RelativeCoordinateSystem_Grid");
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), GridIcon);
+	}
 	else if (InCoordSystem == COORD_Explicit)
 	{
 		static const FName ExplicitIcon("EditorViewport.RelativeCoordinateSystem_Explicit");
@@ -1115,6 +1394,8 @@ FText GetNameForCoordSystem(ECoordSystem InCoordSystem)
 		return LOCTEXT("COORD_Local", "Local Space");
 	case COORD_Parent:
 		return LOCTEXT("COORD_Parent", "Parent Space");
+	case COORD_Grid:
+		return LOCTEXT("COORD_Grid", "Grid Space");
 	case COORD_Explicit:
 		return LOCTEXT("COORD_Explicit", "Explicit Space");
 	default:
@@ -1209,6 +1490,13 @@ FToolMenuEntry CreateTransformsSubmenu()
 														FEditorViewportCommands::Get().RelativeCoordinateSystem_Local
 													);
 													UnnamedSection.AddEntry(LocalCoords);
+
+													{
+														FToolMenuEntry GridCoords = FToolMenuEntry::InitMenuEntry(
+															FEditorViewportCommands::Get().RelativeCoordinateSystem_Grid
+														);
+														UnnamedSection.AddEntry(GridCoords);
+													}
 
 													if (TSharedPtr<FEditorViewportClient> Client = UUnrealEdViewportToolbarContext::GetEditorViewportClient(InSubmenu->Context))
 													{
@@ -1704,6 +1992,7 @@ FToolMenuEntry CreateSnappingSubmenu()
 				SnappingSection.AddEntry(Private::CreateRotationSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
 				SnappingSection.AddEntry(Private::CreateScaleSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
 				SnappingSection.AddEntry(Private::CreateLayer2DSnapCheckboxMenu(Submenu->Context)).SetShowInToolbarTopLevel(true);
+				SnappingSection.AddEntry(Private::CreateAlignGridToActorEntry(Submenu->Context)).SetShowInToolbarTopLevel(true);
 			}
 		)
 	);

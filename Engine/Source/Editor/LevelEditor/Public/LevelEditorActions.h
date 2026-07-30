@@ -191,6 +191,12 @@ public:
 	/** Aligns the actor to the grid at its pivot*/
 	TSharedPtr< FUICommandInfo > AlignOriginToGrid;
 
+	/** Aligns selected actors' up vector to the grid's up vector */
+	TSharedPtr< FUICommandInfo > AlignUpVectorToGrid;
+
+	/** Aligns selected actors' rotation to match the grid */
+	TSharedPtr< FUICommandInfo > AlignRotationToGrid;
+
 	/** Snaps the actor to the 2D layer */
 	TSharedPtr< FUICommandInfo > SnapTo2DLayer;
 
@@ -1249,6 +1255,27 @@ public:
 	 * @return Returns whether or not location grid snap is enabled
 	 */
 	static UE_API bool LocationGridSnap_IsChecked();
+
+	/**
+	 * Picks an actor to align the editor grid to its transform and enables grid alignment.
+	 */
+	static UE_API void AlignGridToActor_Clicked();
+
+	/**
+	 * Toggles grid alignment on or off without starting actor picking.
+	 */
+	static UE_API void ToggleGridAlignment_Clicked();
+
+	/**
+	 * @return Returns whether or not grid alignment is currently enabled.
+	 */
+	static UE_API bool ToggleGridAlignment_IsChecked();
+
+	/** Aligns selected actors' up vector to the grid's up vector. */
+	static UE_API void AlignUpVectorToGrid_Clicked();
+
+	/** Aligns selected actors' full rotation to match the grid's rotation. */
+	static UE_API void AlignRotationToGrid_Clicked();
 
 	/**
 	 * Called when the rotation grid snap is toggled off and on

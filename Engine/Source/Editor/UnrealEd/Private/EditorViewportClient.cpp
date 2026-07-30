@@ -4905,6 +4905,7 @@ void FEditorViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface
 
 	if( bUsesDrawHelper )
 	{
+		DrawHelper.DrawWorld = GetWorld();
 		DrawHelper.Draw( View, PDI );
 	}
 
