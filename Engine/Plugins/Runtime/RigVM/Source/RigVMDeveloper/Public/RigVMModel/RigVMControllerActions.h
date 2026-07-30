@@ -21,7 +21,7 @@
  * ================================================================================
  * The RigVMController doesn't rely on the transaction system for performing,
  * tracking, undoing and redoing changes. Instead it uses an action stack which
- * stores small serialized structs for each occured action. The reason for this 
+ * stores small serialized structs for each occurred action. The reason for this 
  * is the subscription model and Python support: We need the Graph to broadcast
  * events to all subscribers - independently from where the action is coming from.
  * This includes UI views, scripting or undo / redo.
@@ -1618,6 +1618,7 @@ public:
 	UPROPERTY()
 	FName FunctionName;
 	
+	// Target public state this action establishes: Redo() sets it, Undo() sets the inverse (reverting to the prior state).
 	UPROPERTY()
 	bool bIsPublic;
 };
