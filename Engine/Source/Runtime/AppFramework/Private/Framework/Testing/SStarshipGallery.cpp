@@ -3,6 +3,7 @@
 #include "Framework/Testing/SStarshipGallery.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -390,6 +391,41 @@ public:
         return IconPath.Contains(IconSearchBox->GetText().ToString());
     }
 
+    void OpenContextMenuForIcon(const FString& InIconPath, const FPointerEvent& InMouseEvent)
+    {
+        FSlateApplication::Get().CloseToolTip();
+
+        FMenuBuilder MenuBuilder(true, nullptr);
+        MenuBuilder.SetSearchable(false);
+        MenuBuilder.AddMenuEntry(
+            LOCTEXT("CopyPathToClipboard", "Copy Path"),
+            LOCTEXT("CopyPathToClipboardToolTip", "Copies the path of icon to clipboard."),
+            FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+            FUIAction(FExecuteAction::CreateLambda([InIconPath]()
+                {
+                    FPlatformApplicationMisc::ClipboardCopy(*InIconPath);
+                })));
+        MenuBuilder.AddMenuEntry(
+            LOCTEXT("CopyNameToClipboard", "Copy Name"),
+            LOCTEXT("CopyNameToClipboardToolTip", "Copies the name of icon file (without extension) to clipboard."),
+            FSlateIcon(FAppStyle::Get().GetStyleSetName(), "GenericCommands.Copy"),
+            FUIAction(FExecuteAction::CreateLambda([InIconPath]()
+                {
+                    const FString Name = FPaths::GetBaseFilename(InIconPath);
+                    FPlatformApplicationMisc::ClipboardCopy(*Name);
+                })));
+
+        const FWidgetPath EventPath = InMouseEvent.GetEventPath() != nullptr ? *InMouseEvent.GetEventPath() : FWidgetPath();
+
+        FSlateApplication::Get().PushMenu(
+            SharedThis(this),
+            EventPath,
+            MenuBuilder.MakeWidget(),
+            InMouseEvent.GetScreenSpacePosition(),
+            FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+        );
+    }
+
     TArray< TUniquePtr< FSlateBrush > > DynamicBrushes;
     TSharedRef<SWidget> ConstructIconsGallery()
     {
@@ -418,7 +454,16 @@ public:
                     SNew(SImage)
                     .Image(DynamicBrushes.Last().Get())
                     .ToolTipText( FText::FromString( IconPath ) )
-                     .Visibility_Lambda([this, IconPath]() { return IsIconVisible(IconPath) ? EVisibility::Visible : EVisibility::Collapsed; })
+                    .Visibility_Lambda([this, IconPath]() { return IsIconVisible(IconPath) ? EVisibility::Visible : EVisibility::Collapsed; })
+                    .OnMouseButtonDown_Lambda([this, IconPath](const FGeometry&, const FPointerEvent& MouseEvent)
+                    {
+                        if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+                        {
+                            OpenContextMenuForIcon(IconPath, MouseEvent);
+                            return FReply::Handled();
+                        }
+                        return FReply::Unhandled();
+                    })
                 ];
             }
 
@@ -459,6 +504,15 @@ public:
                     .Image(DynamicBrushes.Last().Get())
                     .ToolTipText( FText::FromString( IconPath ) )
                     .Visibility_Lambda([this, IconPath]() { return IsIconVisible(IconPath) ? EVisibility::Visible : EVisibility::Collapsed; })
+                    .OnMouseButtonDown_Lambda([this, IconPath](const FGeometry&, const FPointerEvent& MouseEvent)
+                    {
+                        if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+                        {
+                            OpenContextMenuForIcon(IconPath, MouseEvent);
+                            return FReply::Handled();
+                        }
+                        return FReply::Unhandled();
+                    })
                 ];
             }
 
@@ -511,7 +565,9 @@ public:
                 +SVerticalBox::Slot().AutoHeight()[ GenerateIconLibrary(NSLOCTEXT("StarshipGallery", "FractureIconTitle", "Fracture"), "/Plugins/Experimental/ChaosEditor/Content")]
                 +SVerticalBox::Slot().AutoHeight()[ GenerateIconLibrary(NSLOCTEXT("StarshipGallery", "CurveEditorIconTitle", "CurveEditor"), "Content/Editor/Slate/GenericCurveEditor/Icons")]
                 +SVerticalBox::Slot().AutoHeight()[ GenerateIconLibrary(NSLOCTEXT("StarshipGallery", "GeneralIconTitle", "General"), "Content/Editor/Slate/Icons/GeneralTools")]
-				+SVerticalBox::Slot().AutoHeight()[ GenerateIconLibrarySVG(NSLOCTEXT("StarshipGallery", "TimelineEditorIconTitle", "TimelineEditor"), "Content/Editor/Slate/Starship/TimelineEditor")]
+                +SVerticalBox::Slot().AutoHeight()[ GenerateIconLibrarySVG(NSLOCTEXT("StarshipGallery", "TimelineEditorIconTitle", "TimelineEditor"), "Content/Editor/Slate/Starship/TimelineEditor")]
+
+                +SVerticalBox::Slot().AutoHeight()[GenerateIconLibrarySVG(NSLOCTEXT("StarshipGallery", "InsightsIconTitle", "Insights"), "Content/Slate/Starship/Insights")]
             ]
         ];
     }
