@@ -12,6 +12,7 @@
 #include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
 #include "ToolableTimeline/MouseInputData.h"
 #include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 #include "ToolableTimeline/ToolableTimeSliderController.h"
 
 #define LOCTEXT_NAMESPACE "TimelineMoveFrameKeysTool"
@@ -255,10 +256,7 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
 
 	MouseDownOp.Emplace(MouseInput, KeysToDrag, SelectedMarkedFrames, TimeSliderController->GetViewRange());
 
-	return FReply::Handled()
-		.CaptureMouse(OwnerWidget.AsShared())
-		.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-		.PreventThrottling();
+	return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 }
 
 FReply FSimpleViewMoveFrameKeysTool::OnMouseMove(SWidget& OwnerWidget
@@ -277,10 +275,7 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseMove(SWidget& OwnerWidget
 
 		OnDrag(MouseInput);
 
-		return FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 	}
 
 	return FReply::Unhandled();

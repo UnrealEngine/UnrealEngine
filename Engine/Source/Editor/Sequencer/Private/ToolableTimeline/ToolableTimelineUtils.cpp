@@ -4,6 +4,7 @@
 #include "Channels/MovieSceneChannel.h"
 #include "CurveEditor.h"
 #include "IKeyArea.h"
+#include "Input/Reply.h"
 #include "ISequencer.h"
 #include "MovieSceneSection.h"
 #include "MVVM/CurveEditorExtension.h"
@@ -319,6 +320,14 @@ bool ShouldUseControlModifierToMoveKeys()
 {
 	const UToolableTimelineSettings* const Settings = GetDefault<UToolableTimelineSettings>();
 	return !Settings || Settings->Settings.bUseControlModifierToMoveKeys;
+}
+
+FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget)
+{
+	return FReply::Handled()
+		.CaptureMouse(InOwnerWidget)
+		.UseHighPrecisionMouseMovement(InOwnerWidget)
+		.PreventThrottling();
 }
 
 } // namespace UE::Sequencer::ToolableTimeline

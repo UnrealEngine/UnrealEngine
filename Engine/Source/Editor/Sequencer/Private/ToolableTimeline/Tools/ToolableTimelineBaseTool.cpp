@@ -175,6 +175,14 @@ bool FToolableTimelineBaseTool::HitTestLabelArea(const FMouseInputData& InMouseI
 	return false;
 }
 
+bool FToolableTimelineBaseTool::IsToolActivated() const
+{
+	const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin();
+	return Timeline.IsValid()
+		? (Timeline->GetTimeSliderController()->GetActiveTool().Get() == this)
+		: false;
+}
+
 bool FToolableTimelineBaseTool::IsValidToolRange(const TRange<FFrameNumber>& InRange)
 {
 	return !InRange.IsEmpty()

@@ -175,7 +175,11 @@ private:
 		bool bAllowNoneDragMode = false;
 	};
 
+	/** Creates and roots RetimeData if it does not exist. */
+	void EnsureRetimeData();
+
 	void CreateMouseDragOperation(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget);
+	bool CreateInitialRangeMouseDownOperation(const FMouseInputData& InMouseInput);
 
 	void OnDrag_RetimeKeys(const FMouseInputData& InMouseInput
 		, const bool bInIgnoreAnchorInfluences
@@ -284,7 +288,7 @@ private:
 	/** Set when attempting to move a drag handle. */
 	TOptional<FSimpleViewRetimeDragOperation> MouseDownOp;
 
-	/**  */
+	/** Set only when activation occurred without a press-created MouseDownOp, such as double-click activation. */
 	bool bPendingInitialRangeDrag = false;
 
 	/** Hit targets for hovering and drag. */

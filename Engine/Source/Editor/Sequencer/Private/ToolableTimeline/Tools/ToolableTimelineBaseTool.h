@@ -40,6 +40,12 @@ public:
 
 	TSharedRef<FToolableTimeline> GetTimelineChecked() const;
 
+	/**
+	 * @return True while this tool is the controller's active tool.
+	 *         False for a pending tool that has only received its pre-activation mouse-down.
+	 */
+	bool IsToolActivated() const;
+
 	virtual bool IsDragging() const { return false; }
 
 	virtual bool HasHoverHit() const { return false; }

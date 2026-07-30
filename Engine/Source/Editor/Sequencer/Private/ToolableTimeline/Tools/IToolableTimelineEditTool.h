@@ -76,7 +76,19 @@ public:
 	/** @return Event that is broadcast to when the tool has been closed */
 	FSimpleMulticastDelegate& OnToolClosed() { return OnCloseDelegate; };
 
-	/**  */
+	/**
+	 * Determines if tool activation should wait until the drag threshold is crossed.
+	 * The tool still receives OnMouseButtonDown immediately so it can capture the true interaction origin.
+	 *
+	 * Contract for tools returning true:
+	 * - The press arrives before NotifyToolActivated, while IsToolActivated() is still false.
+	 * - The tool must handle that press and return FReply::Handled(), or it will never be activated.
+	 *   The controller enforces this with an ensure.
+	 * - The controller captures the mouse on the returned reply. Tools may still add reply options
+	 *   such as high precision movement or throttling prevention.
+	 * - NotifyToolActivated fires at the drag threshold. Any state created during the press is the
+	 *   tool's to preserve. The threshold-crossing event arrives afterwards as a normal mouse move.
+	 */
 	virtual bool WantsDeferredDragThresholdActivation() const { return false; }
 
 	/**

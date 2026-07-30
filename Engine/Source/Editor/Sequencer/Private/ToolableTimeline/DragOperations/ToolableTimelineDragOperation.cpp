@@ -8,14 +8,15 @@ namespace UE::Sequencer::ToolableTimeline
 
 FToolableTimelineDragOperation::FToolableTimelineDragOperation(const FMouseInputData& InMouseInput
 	, const TRange<double>& InViewRange, const EAccumulationMode InAccumulationMode)
-	: AccumulationMode(InAccumulationMode)
+	: InitialPointerEvent(InMouseInput.PointerEvent)
+	, AccumulationMode(InAccumulationMode)
 	, DelayedDrag(FDelayedDrag(
 		InMouseInput.LocalPosition,
-		InMouseInput.PointerEvent.GetEffectingButton()))
+		InitialPointerEvent.GetEffectingButton()))
 	, InitialViewRange(InViewRange)
 	, InitialLocalWidth(FMath::Max(1.0, static_cast<double>(InMouseInput.Geometry.GetLocalSize().X)))
 	, InitialLocalPointerPosition(InMouseInput.LocalPosition)
-	, InitialScreenSpacePosition(InMouseInput.PointerEvent.GetScreenSpacePosition())
+	, InitialScreenSpacePosition(InitialPointerEvent.GetScreenSpacePosition())
 	, LastLocalPointerPosition(InitialLocalPointerPosition)
 	, LastScreenSpacePosition(InitialScreenSpacePosition)
 	, AccumulatedLocalDelta(FVector2d::ZeroVector)
@@ -154,6 +155,11 @@ void FToolableTimelineDragOperation::AccumulateDrag(const FMouseInputData& InMou
 
 	const FVector2D AccumulatedLocalAdvance = AccumulatedLocalDelta - PreviousAccumulatedLocalDelta;
 	const FVector2D AccumulatedScreenAdvance = AccumulatedScreenDelta - PreviousAccumulatedScreenDelta;
+}
+
+const FPointerEvent& FToolableTimelineDragOperation::GetInitialPointerEvent() const
+{
+	return InitialPointerEvent;
 }
 
 const FFrameTime& FToolableTimelineDragOperation::GetInitialTickTime() const
