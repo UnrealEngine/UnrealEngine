@@ -5843,10 +5843,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Create the list of enabled plugins
-			EnabledPlugins = new List<UEBuildPlugin>(NameToInstance.Values);
-
 			// Test plugins: when -EnableAllTestPlugins is set, compile every plugin marked bTestPlugin without naming each in BuildPlugins
+			// Must run before the EnabledPlugins snapshot so each swept plugin's .uplugin reaches the receipt RuntimeDependencies and stages into cooked builds
 			if (Rules.bEnableAllTestPlugins)
 			{
 				if (Rules.Type == TargetType.Program)
@@ -5864,6 +5862,9 @@ namespace UnrealBuildTool
 					}
 				}
 			}
+
+			// Create the list of enabled plugins
+			EnabledPlugins = new List<UEBuildPlugin>(NameToInstance.Values);
 
 			// Configure plugins explicitly built but not enabled via target settings
 			foreach (string PluginName in Rules.BuildPlugins)

@@ -10,6 +10,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "PluginDescriptor.h"
 
 #define LOCTEXT_NAMESPACE "ModularTestTemplate"
 
@@ -22,19 +23,27 @@ namespace
 		virtual void CustomizeDescriptorBeforeCreation(FPluginDescriptor& Descriptor) override
 		{
 			Descriptor.Category = TEXT("Testing");
-			Descriptor.EnabledByDefault = EPluginEnabledByDefault::Enabled;
+			Descriptor.EnabledByDefault = EPluginEnabledByDefault::Disabled;
 			Descriptor.bExplicitlyLoaded = true;
 			Descriptor.bCanContainContent = true;
-			
-			const FName ModuleName(*Descriptor.FriendlyName);
-			if (!Descriptor.Modules.ContainsByPredicate([&](const FModuleDescriptor& Desc){ return Desc.Name == ModuleName; }))
+
+			if (Descriptor.Modules.IsEmpty())
 			{
-				Descriptor.Modules.Emplace(ModuleName, EHostType::DeveloperTool, ELoadingPhase::Default);
+				Descriptor.Modules.Emplace(FName(*Descriptor.FriendlyName), EHostType::DeveloperTool, ELoadingPhase::Default);
+			}
+
+			// DeveloperTool gates on bBuildDeveloperTools, not configuration, so Shipping needs an explicit deny
+			for (FModuleDescriptor& Module : Descriptor.Modules)
+			{
+				Module.TargetConfigurationDenyList.AddUnique(EBuildConfiguration::Shipping);
 			}
 
 			FPluginReferenceDescriptor& MtfRef = Descriptor.Plugins.AddDefaulted_GetRef();
 			MtfRef.Name = TEXT("ModularTestFramework");
 			MtfRef.bEnabled = true;
+
+			// "TestPlugin": true (the bEnableAllTestPlugins sweep compiles it; FPluginDescriptor has no field for it)
+			Descriptor.AdditionalFieldsToWrite.Add(TEXT("TestPlugin"), MakeShared<FJsonValueBoolean>(true));
 
 			// "TestConfig": { "TestPlugin": "<PluginName>" }
 			TSharedRef<FJsonObject> TestConfig = MakeShared<FJsonObject>();
