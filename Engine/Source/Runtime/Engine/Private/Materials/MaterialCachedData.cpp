@@ -977,7 +977,13 @@ int32 FMaterialCachedExpressionData::FindParameterIndex(EMaterialParameterType T
 	return ElementId.AsInteger();
 }
 
-void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const
+void FMaterialCachedExpressionData::FillParameterMetadataByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const
+{
+	FillParameterPropertiesByIndex(Type, ParameterIndex, OutResult);
+	FillParameterValueByIndex(Type, ParameterIndex, OutResult);
+}
+
+void FMaterialCachedExpressionData::FillParameterPropertiesByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const
 {
 #if WITH_EDITORONLY_DATA
 	bool bIsEditorOnlyDataStripped = true;
@@ -999,7 +1005,6 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 	switch (Type)
 	{
 	case EMaterialParameterType::Scalar:
-		OutResult.Value = ScalarValues[ParameterIndex];
 		OutResult.PrimitiveDataIndex = ScalarPrimitiveDataIndexValues[ParameterIndex];
 #if WITH_EDITORONLY_DATA
 		if (EditorOnlyData && !bIsEditorOnlyDataStripped)
@@ -1022,7 +1027,6 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 #endif // WITH_EDITORONLY_DATA
 		break;
 	case EMaterialParameterType::Vector:
-		OutResult.Value = VectorValues[ParameterIndex];
 		OutResult.PrimitiveDataIndex = VectorPrimitiveDataIndexValues[ParameterIndex];
 #if  WITH_EDITORONLY_DATA
 		if (EditorOnlyData && !bIsEditorOnlyDataStripped)
@@ -1032,17 +1036,37 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 		}
 #endif // WITH_EDITORONLY_DATA
 		break;
-	case EMaterialParameterType::DoubleVector:
-		OutResult.Value = DoubleVectorValues[ParameterIndex];
-		break;
 	case EMaterialParameterType::Texture:
-		OutResult.Value = TextureValues[ParameterIndex].LoadSynchronous();
 #if WITH_EDITORONLY_DATA
 		if (EditorOnlyData && !bIsEditorOnlyDataStripped)
 		{
 			OutResult.ChannelNames = EditorOnlyData->TextureChannelNameValues[ParameterIndex];
 		}
 #endif // WITH_EDITORONLY_DATA
+		break;
+	case EMaterialParameterType::StaticSwitch:
+		OutResult.bDynamicSwitchParameter = DynamicSwitchValues[ParameterIndex];
+		break;
+	default:
+		break;
+	}
+}
+
+void FMaterialCachedExpressionData::FillParameterValueByIndex(EMaterialParameterType Type, int32 ParameterIndex, FMaterialParameterMetadata& OutResult) const
+{
+	switch (Type)
+	{
+	case EMaterialParameterType::Scalar:
+		OutResult.Value = ScalarValues[ParameterIndex];
+		break;
+	case EMaterialParameterType::Vector:
+		OutResult.Value = VectorValues[ParameterIndex];
+		break;
+	case EMaterialParameterType::DoubleVector:
+		OutResult.Value = DoubleVectorValues[ParameterIndex];
+		break;
+	case EMaterialParameterType::Texture:
+		OutResult.Value = TextureValues[ParameterIndex].LoadSynchronous();
 		break;
 	case EMaterialParameterType::TextureCollection:
 		OutResult.Value = TextureCollectionValues[ParameterIndex].LoadSynchronous();
@@ -1064,15 +1088,21 @@ void FMaterialCachedExpressionData::GetParameterValueByIndex(EMaterialParameterT
 		break;
 	case EMaterialParameterType::StaticSwitch:
 		OutResult.Value = StaticSwitchValues[ParameterIndex];
-		OutResult.bDynamicSwitchParameter = DynamicSwitchValues[ParameterIndex];
 		break;
 #if WITH_EDITORONLY_DATA
 	case EMaterialParameterType::StaticComponentMask:
-		if (EditorOnlyData && !bIsEditorOnlyDataStripped)
+	{
+		if (EditorOnlyData)
 		{
-			OutResult.Value = EditorOnlyData->StaticComponentMaskValues[ParameterIndex];
+			const FMaterialCachedParameterEditorEntry& EditorEntry = EditorOnlyData->EditorEntries[(int32)Type];
+			const bool bIsEditorOnlyDataStripped = EditorEntry.EditorInfo.Num() == 0;
+			if (!bIsEditorOnlyDataStripped)
+			{
+				OutResult.Value = EditorOnlyData->StaticComponentMaskValues[ParameterIndex];
+			}
 		}
 		break;
+	}
 #endif // WITH_EDITORONLY_DATA
 	default:
 		checkNoEntry();
@@ -1142,7 +1172,7 @@ bool FMaterialCachedExpressionData::GetParameterValue(EMaterialParameterType Typ
 	const int32 Index = FindParameterIndex(Type, ParameterInfo);
 	if (Index != INDEX_NONE)
 	{
-		GetParameterValueByIndex(Type, Index, OutResult);
+		FillParameterMetadataByIndex(Type, Index, OutResult);
 		return true;
 	}
 
@@ -1175,7 +1205,7 @@ void FMaterialCachedExpressionData::GetAllParametersOfType(EMaterialParameterTyp
 	{
 		const FMaterialParameterInfo& ParameterInfo = Entry.ParameterInfoSet[FSetElementId::FromInteger(ParameterIndex)];
 		FMaterialParameterMetadata& Result = OutParameters.Emplace(ParameterInfo);
-		GetParameterValueByIndex(Type, ParameterIndex, Result);
+		FillParameterMetadataByIndex(Type, ParameterIndex, Result);
 	}
 }
 
@@ -1208,7 +1238,7 @@ void FMaterialCachedExpressionData::GetAllGlobalParametersOfType(EMaterialParame
 			FMaterialParameterMetadata& Meta = OutParameters.FindOrAdd(ParameterInfo);
 			if (Meta.Value.Type == EMaterialParameterType::None)
 			{
-				GetParameterValueByIndex(Type, ParameterIndex, Meta);
+				FillParameterMetadataByIndex(Type, ParameterIndex, Meta);
 			}
 		}
 	}
