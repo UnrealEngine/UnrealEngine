@@ -274,6 +274,11 @@ static void DumpCoreFeaturesAndProperties(VkPhysicalDevice PhysicalDevice, const
 	const bool bHasDescriptorIndexing = Chain(Next, &DeviceDescriptorIndexingFeatures, (bApiAtLeast1_2 || HasExt(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)));
 #endif
 
+#if VK_EXT_graphics_pipeline_library
+	VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT DeviceGraphicsPipelineLibraryFeatures = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
+	const bool bHasGraphicsPipelineLibraryFeatures = Chain(Next, &DeviceGraphicsPipelineLibraryFeatures, HasExt(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME));
+#endif
+
 #if VK_EXT_image_2d_view_of_3d
 	VkPhysicalDeviceImage2DViewOf3DFeaturesEXT DeviceImage2DViewOf3DFeatures = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_2D_VIEW_OF_3D_FEATURES_EXT};
 	const bool bHasImage2DViewOf3D = Chain(Next, &DeviceImage2DViewOf3DFeatures, HasExt(VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME));
@@ -406,6 +411,11 @@ static void DumpCoreFeaturesAndProperties(VkPhysicalDevice PhysicalDevice, const
 	const bool bHasFloatControls = Chain(Next, &DeviceFloatControlsProperties, (bApiAtLeast1_2 || HasExt(VK_KHR_SHADER_FLOAT_CONTROLS_EXTENSION_NAME)));
 #endif
 
+#if VK_EXT_graphics_pipeline_library
+	VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT DeviceGraphicsPipelineLibraryProperties = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT};
+	const bool bHasGraphicsPipelineLibraryProperties = Chain(Next, &DeviceGraphicsPipelineLibraryProperties, HasExt(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME));
+#endif
+
 #if VK_KHR_multiview
 	VkPhysicalDeviceMultiviewProperties DeviceMultiviewProperties = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES};
 	const bool bHasMultiviewProperties = Chain(Next, &DeviceMultiviewProperties, (bApiAtLeast1_1 || HasExt(VK_KHR_MULTIVIEW_EXTENSION_NAME)));
@@ -491,6 +501,16 @@ static void DumpCoreFeaturesAndProperties(VkPhysicalDevice PhysicalDevice, const
 	if (bHasFloatControls)
 	{
 		VK_DEVICE_ANALYTICS_KEYS_FLOAT_CONTROLS_PROPERTIES(VKA_EMIT, DeviceFloatControlsProperties)
+	}
+#endif
+#if VK_EXT_graphics_pipeline_library
+	if (bHasGraphicsPipelineLibraryFeatures)
+	{
+		VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT(VKA_EMIT, DeviceGraphicsPipelineLibraryFeatures)
+	}
+	if (bHasGraphicsPipelineLibraryProperties)
+	{
+		VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT(VKA_EMIT, DeviceGraphicsPipelineLibraryProperties)
 	}
 #endif
 #if VK_EXT_image_2d_view_of_3d

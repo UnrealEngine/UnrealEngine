@@ -640,6 +640,15 @@ static const uint16 RHIDeviceAnalyticsVulkanSchemaVersion = 1;
 	M(C, VertexAttributeDivisorFeatures_, vertexAttributeInstanceRateDivisor,     2282) \
 	M(C, VertexAttributeDivisorFeatures_, vertexAttributeInstanceRateZeroDivisor, 2283)
 
+// VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT
+#define VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT(M, C) \
+	M(C, GraphicsPipelineLibraryFeaturesEXT_, graphicsPipelineLibrary, 2284)
+
+// VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT
+#define VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT(M, C) \
+	M(C, GraphicsPipelineLibraryPropertiesEXT_, graphicsPipelineLibraryFastLinking,                        2285) \
+	M(C, GraphicsPipelineLibraryPropertiesEXT_, graphicsPipelineLibraryIndependentInterpolationDecoration, 2286)
+
 // VkFormat × VkFormatProperties (linear / optimal / buffer)
 #define VK_DEVICE_ANALYTICS_KEYS_FORMATS(M, C) \
 	M(C, Format_, VK_FORMAT_R4G4_UNORM_PACK8,           2400) \
@@ -1409,6 +1418,8 @@ static const uint16 RHIDeviceAnalyticsVulkanSchemaVersion = 1;
 	VK_DEVICE_ANALYTICS_KEYS_TRANSFORM_FEEDBACK_FEATURES_EXT                   (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_VARIABLE_POINTERS_FEATURES                        (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_VERTEX_ATTRIBUTE_DIVISOR_FEATURES                 (VKA_EMIT, C) \
+	VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT            (VKA_EMIT, C) \
+	VK_DEVICE_ANALYTICS_KEYS_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT          (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_FORMATS                                           (VKA_EMIT_FORMAT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_EXT_DEVICE                                        (VKA_EMIT, C) \
 	VK_DEVICE_ANALYTICS_KEYS_EXT_INSTANCE                                      (VKA_EMIT, C) \
