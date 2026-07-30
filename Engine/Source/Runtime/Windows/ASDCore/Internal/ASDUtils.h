@@ -44,7 +44,20 @@ ASDCORE_API uint64 GetDefaultAppVersion();
  *  engine identity is M.m.p; CL belongs in AppVersion. */
 ASDCORE_API uint64 GetDefaultEngineVersion();
 
-/** Canonical PSDB directory: <ProjectPersistentDownloadDir>/ASD/. Empty if PPDD unsupported. */
+/** Subdir under the install root where PSDBs live (".egstore/ASD"). Shared by ASDTool
+ *  downloadpsdb (writer) and runtime auto-registration (reader). */
+ASDCORE_API FString GetDefaultPSDBInstallSubdir();
+
+/** Canonical PSDB directory for runtime auto-registration: <install_root>/.egstore/ASD, where
+ *  install_root is the parent of FPaths::ProjectDir(). Only empty if ProjectDir() itself is empty;
+ *  ProjectDir() falls back to an engine-relative path when no project is loaded, so callers must
+ *  not read an empty return as "no project". */
 ASDCORE_API FString GetDefaultPSDBDirectory();
+
+/** Replace every filesystem-unsafe character in an adapter family name with '_' so the result can
+ *  be used as a directory name. Shared by the compile side (PSDB output layout), downloadpsdb (the
+ *  download wildcard) and registerpsdb (lookup), so all three agree on the on-disk name -- changing
+ *  the mapping invalidates the paths inside already-published builds. */
+ASDCORE_API FString SanitizeAdapterFamilyName(const FString& RawName);
 
 } // namespace ASDCore

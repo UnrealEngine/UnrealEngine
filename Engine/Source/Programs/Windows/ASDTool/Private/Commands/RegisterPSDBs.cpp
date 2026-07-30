@@ -119,9 +119,7 @@ static int32 FindPSDBFiles(const FRegisterPSDBsArgs& Args,
 		return 1;
 	}
 
-	// Sanitized family name for folder lookup (: replaced with _)
-	FString SafeFamilyName = AdapterFamily;
-	SafeFamilyName.ReplaceCharInline(TCHAR(':'), TCHAR('_'));
+	const FString SafeFamilyName = ASDCore::SanitizeAdapterFamilyName(AdapterFamily);
 
 	FString FamilyDir = Args.PSDBDir / SafeFamilyName;
 

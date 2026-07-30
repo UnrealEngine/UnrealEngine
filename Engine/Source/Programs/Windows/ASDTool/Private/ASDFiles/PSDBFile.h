@@ -30,8 +30,9 @@ struct FPSDBEntry
 
 struct FPSDBMetadata
 {
-	// app_id row
-	FString ExePath;
+	// app_id row. ExeFilename maps to SQL column `exe_path` -- Microsoft's PSDB schema
+	// stores a filename there; we keep the column name for runtime compat.
+	FString ExeFilename;
 	FString AppName;
 	FString EngineName;
 	uint64  AppVersion        = 0;
@@ -88,5 +89,11 @@ bool ReadPSDBEntries(
 	EPSDBBackend          Backend,
 	FPSDBMetadata&        OutMeta,
 	TArray<FPSDBEntry>&   OutEntries);
+
+/** Read PSDB metadata only. Returns false on read or schema failure; OutMeta may contain
+ *  partially-read fields when the function returns false. */
+bool ReadPSDBMetadata(
+	const FString&        Path,
+	FPSDBMetadata&        OutMeta);
 
 } // namespace ASDTool

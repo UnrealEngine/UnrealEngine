@@ -83,7 +83,7 @@ static bool WritePSDBMetadataRowsSql(sqlite3* DB, const FPSDBMetadata& Meta)
 		{
 			return false;
 		}
-		const FTCHARToUTF8 ExeUtf8   (*Meta.ExePath);
+		const FTCHARToUTF8 ExeUtf8   (*Meta.ExeFilename);
 		const FTCHARToUTF8 AppUtf8   (*Meta.AppName);
 		const FTCHARToUTF8 EngineUtf8(*Meta.EngineName);
 		sqlite3_bind_text (Stmt, 1, ExeUtf8.Get(),    ExeUtf8.Length(),    SQLITE_TRANSIENT);
@@ -115,6 +115,9 @@ static bool WritePSDBEntriesSql(
 		IFileManager::Get().Delete(*Path);
 	}
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), /*Tree=*/true);
+
+	// ASDTool doesn't load SQLiteCore -- each sqlite3_open site self-bootstraps. Idempotent.
+	sqlite3_initialize();
 
 	sqlite3* DB = nullptr;
 	if (sqlite3_open(TCHAR_TO_UTF8(*Path), &DB) != SQLITE_OK || !DB)
@@ -179,22 +182,36 @@ static bool WritePSDBEntriesSql(
 	// Step an INSERT statement and fold its result into bOk. INSERT OR IGNORE returns
 	// SQLITE_DONE even when a row is ignored on a unique-constraint hit, so legitimate dedup
 	// does not trip this -- only a real runtime error (e.g. SQLITE_FULL, SQLITE_IOERR) does.
-	auto StepInsert = [&bOk](sqlite3_stmt* Stmt)
+	auto StepInsert = [&bOk, DB](sqlite3_stmt* Stmt) -> bool
 	{
-		if (sqlite3_step(Stmt) != SQLITE_DONE)
+		if (!bOk)
 		{
+			return false;
+		}
+
+		const int32 Rc = sqlite3_step(Stmt);
+		if (Rc != SQLITE_DONE)
+		{
+			UE_LOG(LogASDTool, Error,
+				TEXT("WritePSDBEntries(Sql): sqlite3_step failed (rc=%d): %hs"),
+				Rc, sqlite3_errmsg(DB));
 			bOk = false;
 		}
+		return bOk;
 	};
 
 	if (bOk)
 	{
 		for (const FPSDBEntry& Pso : Entries)
 		{
+			if (!bOk)
+			{
+				break;
+			}
 			TArray<int64, TInlineAllocator<4>> ValueKeyIds;
 			ValueKeyIds.Reserve(Pso.ValueKeys.Num());
 
-			for (int32 v = 0; v < Pso.ValueKeys.Num(); ++v)
+			for (int32 v = 0; v < Pso.ValueKeys.Num() && bOk; ++v)
 			{
 				sqlite3_reset(StmtInsKey);
 				sqlite3_bind_blob  (StmtInsKey, 1, Pso.ValueKeys[v].GetData(), Pso.ValueKeys[v].Num(), SQLITE_STATIC);
@@ -205,6 +222,10 @@ static bool WritePSDBEntriesSql(
 				// SQLite REAL convention) -- unverified against the D3D12 runtime writer.
 				sqlite3_bind_double(StmtInsKey, 2, (double)FDateTime::UtcNow().ToUnixTimestamp());
 				StepInsert(StmtInsKey);
+				if (!bOk)
+				{
+					break;
+				}
 
 				sqlite3_reset(StmtSelKey);
 				sqlite3_bind_blob(StmtSelKey, 1, Pso.ValueKeys[v].GetData(), Pso.ValueKeys[v].Num(), SQLITE_STATIC);
@@ -231,10 +252,19 @@ static bool WritePSDBEntriesSql(
 				}
 			}
 
+			if (!bOk)
+			{
+				break;
+			}
+
 			sqlite3_reset(StmtInsGK);
 			sqlite3_bind_blob(StmtInsGK, 1, Pso.GroupKey.GetData(), Pso.GroupKey.Num(), SQLITE_STATIC);
 			sqlite3_bind_int (StmtInsGK, 2, (int32)Pso.GroupVersion);
 			StepInsert(StmtInsGK);
+			if (!bOk)
+			{
+				break;
+			}
 
 			sqlite3_reset(StmtSelGK);
 			sqlite3_bind_blob(StmtSelGK, 1, Pso.GroupKey.GetData(), Pso.GroupKey.Num(), SQLITE_STATIC);
@@ -256,6 +286,10 @@ static bool WritePSDBEntriesSql(
 				sqlite3_bind_int64(StmtInsGrp, 1, GroupKeyId);
 				sqlite3_bind_int64(StmtInsGrp, 2, ValKeyId);
 				StepInsert(StmtInsGrp);
+				if (!bOk)
+				{
+					break;
+				}
 			}
 		}
 	}
@@ -317,7 +351,7 @@ static bool ReadPSDBMetadataRowsSql(sqlite3* DB, FPSDBMetadata& OutMeta)
 				const unsigned char* Exe    = sqlite3_column_text(Stmt, 0);
 				const unsigned char* App    = sqlite3_column_text(Stmt, 1);
 				const unsigned char* Engine = sqlite3_column_text(Stmt, 2);
-				if (Exe)    { OutMeta.ExePath    = UTF8_TO_TCHAR((const char*)Exe); }
+				if (Exe)    { OutMeta.ExeFilename = UTF8_TO_TCHAR((const char*)Exe); }
 				if (App)    { OutMeta.AppName    = UTF8_TO_TCHAR((const char*)App); }
 				if (Engine) { OutMeta.EngineName = UTF8_TO_TCHAR((const char*)Engine); }
 				OutMeta.AppVersion        = (uint64)sqlite3_column_int64(Stmt, 3);
@@ -339,6 +373,8 @@ static bool ReadPSDBEntriesSql(
 	TArray<FPSDBEntry>&   OutEntries)
 {
 	OutEntries.Reset();
+
+	sqlite3_initialize();
 
 	sqlite3* DB = nullptr;
 	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
@@ -621,6 +657,22 @@ bool ReadPSDBEntries(
 
 	checkNoEntry();
 	return false;
+}
+
+bool ReadPSDBMetadata(const FString& Path, FPSDBMetadata& OutMeta)
+{
+	sqlite3_initialize();
+
+	sqlite3* DB = nullptr;
+	if (sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !DB)
+	{
+		UE_LOG(LogASDTool, Error, TEXT("ReadPSDBMetadata: sqlite3_open_v2 (RO) failed: %ls"), *Path);
+		if (DB) { sqlite3_close(DB); }
+		return false;
+	}
+	ON_SCOPE_EXIT { sqlite3_close(DB); };
+
+	return ReadPSDBMetadataRowsSql(DB, OutMeta);
 }
 
 } // namespace ASDTool

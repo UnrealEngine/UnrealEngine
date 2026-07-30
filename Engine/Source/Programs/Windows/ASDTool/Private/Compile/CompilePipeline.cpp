@@ -355,11 +355,13 @@ static FPSDBMetadata BuildJobMetadata(
 	const FASDCompileJobItem&   Job)
 {
 	FPSDBMetadata Metadata;
-	Metadata.AppName    = AppDesc.AppName;
-	Metadata.ExePath    = AppDesc.ExePath;
-	Metadata.EngineName = AppDesc.EngineName;
-	Metadata.Abi        = Job.ABI;
-	Metadata.Family     = Job.AdapterFamily;
+	Metadata.AppName       = AppDesc.AppName;
+	Metadata.ExeFilename   = AppDesc.ExeFilename;
+	Metadata.EngineName    = AppDesc.EngineName;
+	Metadata.AppVersion    = AppDesc.AppVersion;
+	Metadata.EngineVersion = AppDesc.EngineVersion;
+	Metadata.Abi           = Job.ABI;
+	Metadata.Family        = Job.AdapterFamily;
 	return Metadata;
 }
 

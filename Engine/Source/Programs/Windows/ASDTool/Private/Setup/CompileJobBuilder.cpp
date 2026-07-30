@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CompileJobBuilder.h"
-#include "Commands/ASDToolCommands.h"   // LogASDTool
+#include "Commands/ASDToolCommands.h"
 
 #include "ASDCompileJobList.h"
 #include "CompileDiscovery.h"
 #include "CompileProfile.h"
+
+#include "ASDUtils.h"
 
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
@@ -113,8 +115,7 @@ static void BuildCompileJobsForFamily(
 		ABIsToCompile = Family.ABIVersions;
 	}
 
-	FString SafeFamilyName = Family.Name;
-	SafeFamilyName.ReplaceCharInline(TCHAR(':'), TCHAR('_'));
+	const FString SafeFamilyName = ASDCore::SanitizeAdapterFamilyName(Family.Name);
 
 	for (uint64 ABI : ABIsToCompile)
 	{

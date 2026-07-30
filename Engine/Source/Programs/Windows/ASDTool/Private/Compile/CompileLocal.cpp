@@ -411,15 +411,15 @@ static TArray<FPSDBEntry> HarvestShards(
 {
 	const FPSDBMetadata ExpectedMeta = FPSDBMetadata
 	{
-		/*.AppName    =*/ AppDesc.AppName,
-		/*.ExePath    =*/ AppDesc.ExePath,
-		/*.EngineName =*/ AppDesc.EngineName,
-		/*.AppVersion =*/ 0,
-		/*.EngineVersion =*/ 0,
+		/*.ExeFilename       =*/ AppDesc.ExeFilename,
+		/*.AppName           =*/ AppDesc.AppName,
+		/*.EngineName        =*/ AppDesc.EngineName,
+		/*.AppVersion        =*/ AppDesc.AppVersion,
+		/*.EngineVersion     =*/ AppDesc.EngineVersion,
 		/*.AppProfileVersion =*/ 0,
-		/*.Abi        =*/ Job.ABI,
-		/*.CompilerVersion =*/ 0,
-		/*.Family     =*/ Job.AdapterFamily
+		/*.Abi               =*/ Job.ABI,
+		/*.CompilerVersion   =*/ 0,
+		/*.Family            =*/ Job.AdapterFamily
 	};
 
 	TArray<FPSDBEntry> Compiled;
