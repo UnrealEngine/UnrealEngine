@@ -32,7 +32,7 @@ static FAutoConsoleVariableRef CVarMetalSampleComputeEncoderTimings(
 	GMetalSampleComputeEncoderTimings,
 	TEXT("Whether to include Compute Encoder Timings in GPU Stats, can cause poor perf due to splitting encoders: on"));
 
-static int32 GMetalConcurrentDispatch = 0;
+static int32 GMetalConcurrentDispatch = PLATFORM_MAC;
 static FAutoConsoleVariableRef CVarMetalConcurrentDispatch(
 	TEXT("rhi.Metal.ConcurrentDispatch"),
 	GMetalConcurrentDispatch,
