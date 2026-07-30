@@ -349,6 +349,12 @@ namespace UE::AIAssistant
 		{
 			return App.StagingBackend;
 		}
+
+		static void SetStagingBackend(
+			FWebApplication& App, TSharedPtr<IAgentStagingBackend> Backend)
+		{
+			App.StagingBackend = MoveTemp(Backend);
+		}
 	};
 
 	// Verify that conversation ID options match the expected values.
@@ -1614,6 +1620,161 @@ namespace UE::AIAssistant
 		return true;
 	}
 
+	// Tool-call scope that reports lifecycle calls into counters owned by the
+	// backend, so the counts survive the scope's destruction.
+	class FFakeToolCallScope final : public IToolCallScope
+	{
+	public:
+		FFakeToolCallScope(int32& InCompleteCount, int32& InAbortCount)
+			: CompleteCount(InCompleteCount), AbortCount(InAbortCount)
+		{
+		}
+
+		virtual void Complete() override
+		{
+			++CompleteCount;
+		}
+
+		virtual void Abort() override
+		{
+			++AbortCount;
+		}
+
+	private:
+		int32& CompleteCount;
+		int32& AbortCount;
+	};
+
+	// Staging backend that records the tool-call scope lifecycle.
+	class FFakeStagingBackend final : public IAgentStagingBackend
+	{
+	public:
+		virtual FName GetBackendName() const override
+		{
+			return FName(TEXT("Fake"));
+		}
+
+		virtual TValueOrError<TUniquePtr<IToolCallScope>, FString> BeginToolCall(
+			const FString& ToolCallName,
+			const TOptional<FString>& ToolCallId,
+			const FString& ConversationId) override
+		{
+			++BeginCount;
+			LastToolCallName = ToolCallName;
+			LastConversationId = ConversationId;
+			return MakeValue(TUniquePtr<IToolCallScope>(
+				MakeUnique<FFakeToolCallScope>(CompleteCount, AbortCount)));
+		}
+
+		virtual void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options) override
+		{
+		}
+
+		virtual void SetOnUpdatePendingFileList(
+			FOnUpdatePendingFileList InOnUpdatePendingFileList) override
+		{
+			OnUpdatePendingFileList = MoveTemp(InOnUpdatePendingFileList);
+		}
+
+		virtual TArray<FPendingFileMetadata> GetPendingFiles(
+			const FString& ConversationId) const override
+		{
+			return {};
+		}
+
+		virtual void Reset() override
+		{
+		}
+
+		int32 BeginCount = 0;
+		int32 CompleteCount = 0;
+		int32 AbortCount = 0;
+		FString LastToolCallName;
+		FString LastConversationId;
+		FOnUpdatePendingFileList OnUpdatePendingFileList;
+	};
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationStagingScopeSpec,
+		"AIAssistant.Assistant.WebApplication.StagingScope",
+		AIAssistantTest::Flags)
+		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+		TOptional<FSpyWebApplicationWithTracker> Tracker;
+		TSharedPtr<FSpyWebApplication> WebApplication;
+		TSharedPtr<FFakeStagingBackend> Backend;
+		TSharedPtr<FFakeToolset> SandwichToolset;
+		TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolCallPromise;
+
+		static constexpr const TCHAR* ToolName = TEXT("SpreadPeanutButter");
+	END_DEFINE_SPEC(FAIAssistantWebApplicationStagingScopeSpec)
+
+	void FAIAssistantWebApplicationStagingScopeSpec::Define()
+	{
+		BeforeEach([this]
+		{
+			Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+			SandwichToolset = MakeShared<FFakeToolset>(TEXT("Sandwich"));
+			ToolCallPromise = SandwichToolset->AddFakeToolCall(ToolName);
+			Registry->RegisterToolset(SandwichToolset);
+
+			Tracker.Emplace(*this);
+			WebApplication = Tracker->WebApplication;
+			WebApplication->SetRegistry(Registry);
+			if (!TestTrue(TEXT("Initialized"), Tracker->EnsureInitialized())) return;
+			WebApplication->bCallBaseAddUserMessageToConversation = false;
+
+			Backend = MakeShared<FFakeStagingBackend>();
+			FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, Backend);
+		});
+
+		AfterEach([this]
+		{
+			// Resolve an unconsumed tool promise; it checks on destruction otherwise.
+			if (SandwichToolset && !SandwichToolset->ToolResultsByName.Find(ToolName))
+			{
+				ToolCallPromise->EmplaceValue(MakeError(TEXT("canceled")));
+			}
+			Backend.Reset();
+			WebApplication.Reset();
+			Tracker.Reset();
+			Registry.Reset();
+			SandwichToolset.Reset();
+		});
+
+		It(TEXT("completes the scope when the tool succeeds"), [this]
+		{
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+
+			(void)TestEqual(TEXT("BeginToolCallCount"), Backend->BeginCount, 1);
+			(void)TestEqual(
+				TEXT("BeginToolCallName"),
+				Backend->LastToolCallName, TEXT("Sandwich.SpreadPeanutButter"));
+			(void)TestEqual(
+				TEXT("BeginConversationId"), Backend->LastConversationId, TEXT("conv-1"));
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			(void)TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 1);
+			(void)TestEqual(TEXT("AbortCount"), Backend->AbortCount, 0);
+		});
+
+		It(TEXT("aborts the scope when the tool fails"), [this]
+		{
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+
+			ToolCallPromise->SetValue(MakeError(TEXT("Sandwich caught fire, somehow")));
+
+			(void)TestEqual(TEXT("AbortCount"), Backend->AbortCount, 1);
+			(void)TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 0);
+		});
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FAIAssistantWebApplicationTestAddUserMessageToConversationNotLoaded,
 		"AIAssistant.Assistant.WebApplication.AddUserMessageToConversationNotLoaded",
@@ -2183,6 +2344,32 @@ void FAIAssistantWebApplicationTestSandbox::Define()
 			TSharedPtr<IAgentStagingBackend> Backend =
 				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
 			(void)TestFalse(TEXT("StagingBackendAbsent"), Backend.IsValid());
+		});
+
+		It(TEXT("creates the agent undo backend when EnableAgentUndoQueue is true"), [this]
+		{
+			static const FString DevOptions =
+				TEXT(R"json({"EnableAgentUndoQueue": true})json");
+			App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptions);
+			if (!TestTrue(TEXT("Initialized"), App->EnsureInitialized())) return;
+			TSharedPtr<IAgentStagingBackend> Backend =
+				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
+			if (!TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid())) return;
+			(void)TestEqual(TEXT("BackendIsAgentUndo"),
+				Backend->GetBackendName(), FName(TEXT("AgentUndo")));
+		});
+
+		It(TEXT("wraps the sandbox backend when both staging flags are set"), [this]
+		{
+			static const FString DevOptions =
+				TEXT(R"json({"EnableSandbox": true, "EnableAgentUndoQueue": true})json");
+			App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptions);
+			if (!TestTrue(TEXT("Initialized"), App->EnsureInitialized())) return;
+			TSharedPtr<IAgentStagingBackend> Backend =
+				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
+			if (!TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid())) return;
+			(void)TestEqual(TEXT("UndoQueueIsOutermost"),
+				Backend->GetBackendName(), FName(TEXT("AgentUndo")));
 		});
 	});
 

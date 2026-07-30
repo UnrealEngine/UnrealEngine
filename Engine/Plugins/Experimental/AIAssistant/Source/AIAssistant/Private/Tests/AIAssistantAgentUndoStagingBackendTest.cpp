@@ -1,0 +1,531 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Containers/Array.h"
+#include "CoreGlobals.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
+
+#include "AIAssistantAgentUndoManager.h"
+#include "AIAssistantAgentUndoStagingBackend.h"
+#include "AIAssistantTransactionBufferManager.h"
+#include "Tests/AIAssistantAgentUndoTestObjects.h"
+#include "Tests/AIAssistantTestFlags.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace UE::AIAssistant
+{
+	// Inner backend that records its lifecycle calls; scopes report into the
+	// backend so counts survive scope destruction.
+	class FRecordingInnerBackend final : public IAgentStagingBackend
+	{
+	public:
+		class FRecordingScope final : public IToolCallScope
+		{
+		public:
+			explicit FRecordingScope(FRecordingInnerBackend& InBackend)
+				: Backend(InBackend)
+			{
+			}
+
+			virtual void Complete() override
+			{
+				++Backend.CompleteCount;
+			}
+
+			virtual void Abort() override
+			{
+				++Backend.AbortCount;
+			}
+
+		private:
+			FRecordingInnerBackend& Backend;
+		};
+
+		virtual FName GetBackendName() const override
+		{
+			return FName(TEXT("RecordingInner"));
+		}
+
+		virtual TValueOrError<TUniquePtr<IToolCallScope>, FString> BeginToolCall(
+			const FString& ToolCallName,
+			const TOptional<FString>& ToolCallId,
+			const FString& ConversationId) override
+		{
+			++BeginCount;
+			if (bFailBegin)
+			{
+				return MakeError(FString(TEXT("inner backend rejected the call")));
+			}
+			return MakeValue(TUniquePtr<IToolCallScope>(MakeUnique<FRecordingScope>(*this)));
+		}
+
+		virtual void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options) override
+		{
+			++PendingFileDecisionCount;
+		}
+
+		virtual void SetOnUpdatePendingFileList(
+			FOnUpdatePendingFileList InOnUpdatePendingFileList) override
+		{
+			OnUpdatePendingFileList = MoveTemp(InOnUpdatePendingFileList);
+		}
+
+		virtual TArray<FPendingFileMetadata> GetPendingFiles(
+			const FString& ConversationId) const override
+		{
+			return PendingFiles;
+		}
+
+		virtual void Reset() override
+		{
+			++ResetCount;
+		}
+
+		// Emit an update for a conversation, as a live backend would on a
+		// staging event.
+		void EmitUpdate(const FString& ConversationId)
+		{
+			if (OnUpdatePendingFileList)
+			{
+				FUpdatePendingFileListOptions Options;
+				Options.ConversationId.Emplace(MakeConversationId(ConversationId));
+				Options.Files = PendingFiles;
+				OnUpdatePendingFileList(MoveTemp(Options));
+			}
+		}
+
+		bool bFailBegin = false;
+		int32 BeginCount = 0;
+		int32 CompleteCount = 0;
+		int32 AbortCount = 0;
+		int32 PendingFileDecisionCount = 0;
+		int32 ResetCount = 0;
+		TArray<FPendingFileMetadata> PendingFiles;
+		FOnUpdatePendingFileList OnUpdatePendingFileList;
+	};
+
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantAgentUndoStagingBackendSpec,
+		"AIAssistant.Assistant.AgentUndoStagingBackend",
+		AIAssistantTest::Flags)
+		TSharedPtr<FRecordingInnerBackend> Inner;
+		TSharedPtr<FAgentUndoStagingBackend> Backend;
+		TStrongObjectPtr<UAIAssistantAgentUndoTestObject> Object;
+		TStrongObjectPtr<UPackage> Package;
+		TStrongObjectPtr<UAIAssistantAgentUndoTestObject> PackagedObject;
+		TArray<FUpdatePendingFileListOptions> ReceivedUpdates;
+
+		static constexpr const TCHAR* ConversationId = TEXT("conv-1");
+		static constexpr const TCHAR* PackageName = TEXT("/Temp/AgentUndoBackendSpec");
+
+		// Begin a tool call, asserting success.
+		TUniquePtr<IToolCallScope> BeginToolCall()
+		{
+			TValueOrError<TUniquePtr<IToolCallScope>, FString> Result =
+				Backend->BeginToolCall(
+					TEXT("test-tool"), TOptional<FString>(), ConversationId);
+			if (!TestTrue(TEXT("BeginToolCallSucceeded"), Result.HasValue()))
+			{
+				return nullptr;
+			}
+			return Result.StealValue();
+		}
+
+		// Route the backend's pending-file-list updates into ReceivedUpdates.
+		void CaptureUpdates()
+		{
+			ReceivedUpdates.Reset();
+			Backend->SetOnUpdatePendingFileList(
+				[this](FUpdatePendingFileListOptions Options)
+				{
+					ReceivedUpdates.Add(MoveTemp(Options));
+				});
+		}
+
+		// Begin a tool call that modifies the packaged object, then commit it.
+		bool CommitPackagedObjectMutation()
+		{
+			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+			if (!Scope)
+			{
+				return false;
+			}
+			PackagedObject->Modify();
+			PackagedObject->IntValue = 42;
+			Scope->Complete();
+			return true;
+		}
+
+		// Whether any reported file's display name refers to the test package.
+		static bool ContainsPackageFile(const TArray<FPendingFileMetadata>& Files)
+		{
+			return Files.ContainsByPredicate([](const FPendingFileMetadata& File)
+				{
+					return File.DisplayName.Contains(TEXT("AgentUndoBackendSpec"));
+				});
+		}
+	END_DEFINE_SPEC(FAIAssistantAgentUndoStagingBackendSpec)
+
+	void FAIAssistantAgentUndoStagingBackendSpec::Define()
+	{
+		BeforeEach([this]
+		{
+			Inner = MakeShared<FRecordingInnerBackend>();
+			Backend = MakeShared<FAgentUndoStagingBackend>(Inner);
+			Object.Reset(NewObject<UAIAssistantAgentUndoTestObject>(GetTransientPackage()));
+			Object->SetFlags(RF_Transactional);
+			Object->IntValue = 1;
+			Package.Reset(CreatePackage(PackageName));
+			PackagedObject.Reset(NewObject<UAIAssistantAgentUndoTestObject>(
+				Package.Get(), NAME_None, RF_Transactional));
+			PackagedObject->IntValue = 1;
+		});
+
+		AfterEach([this]
+		{
+			ReceivedUpdates.Reset();
+			Backend.Reset();
+			Inner.Reset();
+			Object.Reset();
+			PackagedObject.Reset();
+			Package.Reset();
+			(void)TestFalse(
+				TEXT("NoOverrideLeaked"), FTransactionBufferManager::IsOverrideActive());
+		});
+
+		It(TEXT("commits the window and completes the inner scope on Complete"), [this]
+		{
+			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+			if (!Scope) return;
+			Object->Modify();
+			Object->IntValue = 42;
+
+			Scope->Complete();
+
+			(void)TestEqual(TEXT("InnerComplete"), Inner->CompleteCount, 1);
+			(void)TestEqual(TEXT("InnerAbort"), Inner->AbortCount, 0);
+			(void)TestEqual(TEXT("ChangeKept"), Object->IntValue, 42);
+			(void)TestEqual(
+				TEXT("EntryQueued"),
+				Backend->GetUndoManager().GetEntryCount(ConversationId), 1);
+		});
+
+		It(TEXT("rolls back and aborts the inner scope on Abort"), [this]
+		{
+			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+			if (!Scope) return;
+			Object->Modify();
+			Object->IntValue = 42;
+
+			Scope->Abort();
+
+			(void)TestEqual(TEXT("InnerAbort"), Inner->AbortCount, 1);
+			(void)TestEqual(TEXT("InnerComplete"), Inner->CompleteCount, 0);
+			(void)TestEqual(TEXT("ChangeRolledBack"), Object->IntValue, 1);
+			(void)TestEqual(
+				TEXT("NothingQueued"),
+				Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+		});
+
+		It(TEXT("discards the window without rollback when the scope is destroyed"), [this]
+		{
+			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+			if (!Scope) return;
+			Object->Modify();
+			Object->IntValue = 42;
+
+			Scope.Reset();
+
+			(void)TestEqual(TEXT("ChangeKept"), Object->IntValue, 42);
+			(void)TestEqual(
+				TEXT("NothingQueued"),
+				Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+			(void)TestFalse(
+				TEXT("WindowClosed"), Backend->GetUndoManager().IsCaptureWindowOpen());
+		});
+
+		It(TEXT("propagates inner Begin errors and discards the window"), [this]
+		{
+			Inner->bFailBegin = true;
+
+			TValueOrError<TUniquePtr<IToolCallScope>, FString> Result =
+				Backend->BeginToolCall(
+					TEXT("test-tool"), TOptional<FString>(), ConversationId);
+
+			(void)TestTrue(TEXT("BeginFailed"), Result.HasError());
+			(void)TestFalse(
+				TEXT("WindowClosed"), Backend->GetUndoManager().IsCaptureWindowOpen());
+			(void)TestFalse(
+				TEXT("NoOverrideLeaked"), FTransactionBufferManager::IsOverrideActive());
+		});
+
+		It(TEXT("runs a second tool call without rollback while a window is already open"), [this]
+		{
+			TUniquePtr<IToolCallScope> FirstScope = BeginToolCall();
+			if (!FirstScope) return;
+
+			AddExpectedMessage(
+				TEXT("capture unavailable"),
+				ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains);
+			TValueOrError<TUniquePtr<IToolCallScope>, FString> SecondResult =
+				Backend->BeginToolCall(
+					TEXT("second-tool"), TOptional<FString>(), ConversationId);
+			if (!TestTrue(TEXT("SecondBeginSucceeded"), SecondResult.HasValue())) return;
+			TUniquePtr<IToolCallScope> SecondScope = SecondResult.StealValue();
+
+			Object->Modify();
+			Object->IntValue = 42;
+
+			SecondScope->Abort();
+
+			(void)TestEqual(TEXT("InnerAbort"), Inner->AbortCount, 1);
+			(void)TestEqual(TEXT("ChangeNotRolledBack"), Object->IntValue, 42);
+			(void)TestTrue(
+				TEXT("FirstWindowStillOpen"),
+				Backend->GetUndoManager().IsCaptureWindowOpen());
+		});
+
+		It(TEXT("does not emit pending-file updates while being destroyed"), [this]
+		{
+			CaptureUpdates();
+			if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+			ReceivedUpdates.Reset();
+
+			Backend.Reset();
+
+			(void)TestTrue(TEXT("NoUpdateDuringDestruction"), ReceivedUpdates.IsEmpty());
+		});
+
+		It(TEXT("works without an inner backend"), [this]
+		{
+			Backend = MakeShared<FAgentUndoStagingBackend>(nullptr);
+
+			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+			if (!Scope) return;
+			Object->Modify();
+			Object->IntValue = 42;
+
+			Scope->Abort();
+
+			(void)TestEqual(TEXT("ChangeRolledBack"), Object->IntValue, 1);
+		});
+
+		It(TEXT("drops queues and forwards Reset"), [this]
+		{
+			TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+			if (!Scope) return;
+			Object->Modify();
+			Object->IntValue = 42;
+			Scope->Complete();
+
+			Backend->Reset();
+
+			(void)TestEqual(TEXT("InnerReset"), Inner->ResetCount, 1);
+			(void)TestEqual(
+				TEXT("QueueDropped"),
+				Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+		});
+
+		It(TEXT("forwards pending file decisions to the inner backend"), [this]
+		{
+			FOnPendingFileDecisionOptions Options;
+			Backend->OnPendingFileDecision(Options);
+			(void)TestEqual(TEXT("InnerDecision"), Inner->PendingFileDecisionCount, 1);
+		});
+
+		Describe(TEXT("pending file list"), [this]
+		{
+			It(TEXT("emits the touched packages when a tool call commits"), [this]
+			{
+				CaptureUpdates();
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+
+				if (!TestTrue(TEXT("UpdateEmitted"), !ReceivedUpdates.IsEmpty())) return;
+				const FUpdatePendingFileListOptions& Update = ReceivedUpdates.Last();
+				(void)TestTrue(
+					TEXT("ConversationIdSet"), Update.ConversationId.IsSet());
+				if (Update.ConversationId.IsSet())
+				{
+					(void)TestEqual(
+						TEXT("ConversationId"),
+						Update.ConversationId->Id, FString(ConversationId));
+				}
+				(void)TestTrue(TEXT("PackageListed"), ContainsPackageFile(Update.Files));
+			});
+
+			It(TEXT("reports touched packages through GetPendingFiles"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+
+				TArray<FPendingFileMetadata> Files =
+					Backend->GetPendingFiles(ConversationId);
+
+				(void)TestTrue(TEXT("PackageListed"), ContainsPackageFile(Files));
+			});
+
+			It(TEXT("merges inner backend files into GetPendingFiles"), [this]
+			{
+				FPendingFileMetadata& InnerFile = Inner->PendingFiles.AddDefaulted_GetRef();
+				InnerFile.DisplayName = TEXT("InnerFile.uasset");
+				InnerFile.FullPath = TEXT("C:/Fake/InnerFile.uasset");
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+
+				TArray<FPendingFileMetadata> Files =
+					Backend->GetPendingFiles(ConversationId);
+
+				(void)TestTrue(
+					TEXT("InnerFileListed"),
+					Files.ContainsByPredicate([](const FPendingFileMetadata& File)
+						{
+							return File.DisplayName == TEXT("InnerFile.uasset");
+						}));
+				(void)TestTrue(TEXT("OwnPackageListed"), ContainsPackageFile(Files));
+			});
+
+			It(TEXT("merges its own files into inner backend emissions"), [this]
+			{
+				CaptureUpdates();
+				FPendingFileMetadata& InnerFile = Inner->PendingFiles.AddDefaulted_GetRef();
+				InnerFile.DisplayName = TEXT("InnerFile.uasset");
+				InnerFile.FullPath = TEXT("C:/Fake/InnerFile.uasset");
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+				ReceivedUpdates.Reset();
+
+				Inner->EmitUpdate(ConversationId);
+
+				if (!TestTrue(TEXT("UpdateForwarded"), !ReceivedUpdates.IsEmpty())) return;
+				const FUpdatePendingFileListOptions& Update = ReceivedUpdates.Last();
+				(void)TestTrue(
+					TEXT("InnerFileListed"),
+					Update.Files.ContainsByPredicate([](const FPendingFileMetadata& File)
+						{
+							return File.DisplayName == TEXT("InnerFile.uasset");
+						}));
+				(void)TestTrue(TEXT("OwnPackageListed"), ContainsPackageFile(Update.Files));
+			});
+
+			It(TEXT("stops listing a package once the byte budget evicts its only entry"), [this]
+			{
+				if (!TestNotNull(TEXT("GConfig"), GConfig) || !GConfig)
+				{
+					return;
+				}
+				// Every committed entry busts a zero budget, so it is warned
+				// about on commit and evicted by the commit after it.
+				AddExpectedMessage(
+					TEXT("alone exceeds the"), ELogVerbosity::Warning,
+					EAutomationExpectedMessageFlags::Contains, 0);
+
+				int32 SavedMaxMb = 0;
+				const bool bHadConfiguredBudget = GConfig->GetInt(
+					TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"),
+					SavedMaxMb, GEditorPerProjectIni);
+				GConfig->SetInt(
+					TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"), 0, GEditorPerProjectIni);
+				// The budget is read at construction; rebuild the backend under
+				// the zero budget, then restore the configured value.
+				Backend = MakeShared<FAgentUndoStagingBackend>(Inner);
+				if (bHadConfiguredBudget)
+				{
+					GConfig->SetInt(
+						TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"),
+						SavedMaxMb, GEditorPerProjectIni);
+				}
+				else
+				{
+					GConfig->RemoveKey(
+						TEXT("AIAssistant"), TEXT("AgentUndoQueueMaxMB"), GEditorPerProjectIni);
+				}
+				CaptureUpdates();
+
+				// The first commit touches the test package; the second (on the
+				// transient object) busts the budget and evicts the first.
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+				TUniquePtr<IToolCallScope> Scope = BeginToolCall();
+				if (!Scope) return;
+				Object->Modify();
+				Object->IntValue = 42;
+				Scope->Complete();
+
+				(void)TestEqual(
+					TEXT("OnlyNewestQueued"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 1);
+				(void)TestEqual(
+					TEXT("EvictedChangeStaysApplied"), PackagedObject->IntValue, 42);
+				if (!TestTrue(TEXT("UpdateEmitted"), !ReceivedUpdates.IsEmpty())) return;
+				(void)TestFalse(
+					TEXT("EvictedPackageNoLongerListed"),
+					ContainsPackageFile(ReceivedUpdates.Last().Files));
+			});
+		});
+
+		Describe(TEXT("pending file decisions"), [this]
+		{
+			It(TEXT("reject with no inner backend undoes the conversation's entries"), [this]
+			{
+				Backend = MakeShared<FAgentUndoStagingBackend>(nullptr);
+				CaptureUpdates();
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+				ReceivedUpdates.Reset();
+
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId = MakeConversationId(ConversationId);
+				Options.bAccepted = false;
+				Backend->OnPendingFileDecision(Options);
+
+				(void)TestEqual(TEXT("ChangeRolledBack"), PackagedObject->IntValue, 1);
+				(void)TestEqual(
+					TEXT("EntriesDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+				if (TestTrue(TEXT("ClearedListEmitted"), !ReceivedUpdates.IsEmpty()))
+				{
+					(void)TestTrue(
+						TEXT("ListEmpty"), ReceivedUpdates.Last().Files.IsEmpty());
+				}
+			});
+
+			It(TEXT("reject with an inner backend leaves rollback to it"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId = MakeConversationId(ConversationId);
+				Options.bAccepted = false;
+				Backend->OnPendingFileDecision(Options);
+
+				(void)TestEqual(TEXT("ChangeKept"), PackagedObject->IntValue, 42);
+				(void)TestEqual(
+					TEXT("EntriesDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+				(void)TestEqual(
+					TEXT("InnerDecision"), Inner->PendingFileDecisionCount, 1);
+			});
+
+			It(TEXT("accept drops entries and keeps the changes"), [this]
+			{
+				if (!TestTrue(TEXT("Committed"), CommitPackagedObjectMutation())) return;
+
+				FOnPendingFileDecisionOptions Options;
+				Options.ConversationId = MakeConversationId(ConversationId);
+				Options.bAccepted = true;
+				Backend->OnPendingFileDecision(Options);
+
+				(void)TestEqual(TEXT("ChangeKept"), PackagedObject->IntValue, 42);
+				(void)TestEqual(
+					TEXT("EntriesDropped"),
+					Backend->GetUndoManager().GetEntryCount(ConversationId), 0);
+				(void)TestEqual(
+					TEXT("InnerDecision"), Inner->PendingFileDecisionCount, 1);
+			});
+		});
+	}
+}
+
+#endif

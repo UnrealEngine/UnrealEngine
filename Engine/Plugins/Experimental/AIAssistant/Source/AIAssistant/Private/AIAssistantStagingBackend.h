@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Misc/Optional.h"
+#include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
@@ -13,15 +15,19 @@
 namespace UE::AIAssistant
 {
 
+/** Sink for pending-file-list updates emitted by a staging backend. */
+using FOnUpdatePendingFileList = TFunction<void(FUpdatePendingFileListOptions)>;
+
 /**
  * RAII scope for a single tool call.
  *
  * Returned by IAgentStagingBackend::BeginToolCall before a tool executes. The
  * backend snapshots whatever pre-call state it needs when the scope is created;
  * the caller invokes Complete() after the tool succeeds (and after dirty packages
- * have been saved) to attribute the call's file changes and refresh the pending
- * file list. Destroying the scope without calling Complete() discards the call's
- * attribution without affecting anything already staged.
+ * have been saved) to attribute the call's file changes, or Abort() after the
+ * tool fails so the backend can react (e.g. roll back captured state). Destroying
+ * the scope without calling either discards the call's attribution without
+ * affecting anything already staged.
  */
 class IToolCallScope
 {
@@ -30,17 +36,27 @@ public:
 
 	/** Attribute this tool call's file changes. Must be called on the game thread. */
 	virtual void Complete() = 0;
+
+	/**
+	 * Notify the backend that the tool call failed. The backend discards this
+	 * call's attribution and may roll back state it captured for the call.
+	 * Default is a no-op for backends with nothing to roll back. Must be called
+	 * on the game thread; mutually exclusive with Complete().
+	 */
+	virtual void Abort()
+	{
+	}
 };
 
 /**
- * Backend that captures, lists, reverts, and accepts the agent's file changes —
+ * Backend that captures, lists, reverts, and accepts the agent's file changes -
  * the "staging area" the user inspects before keeping or discarding agent work.
  *
  * FWebApplication owns exactly one backend and drives it through this interface,
  * so the concrete implementation (sandbox, source control, ...) is swappable and
  * selectable by configuration. Implementations communicate pending file list
- * updates back to FWebApplication via the OnUpdatePendingFileList callback they
- * are constructed with. All methods run on the game thread.
+ * updates back to FWebApplication through the sink set post-construction via
+ * SetOnUpdatePendingFileList. All methods run on the game thread.
  */
 class IAgentStagingBackend
 {
@@ -71,6 +87,31 @@ public:
 	 * reverts them to their pre-agent state.
 	 */
 	virtual void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options) = 0;
+
+	/**
+	 * Set the sink this backend emits pending-file-list updates through. The
+	 * owner (FWebApplication) sets it once, on its outermost backend, after
+	 * construction. Every backend must keep the user's pending file list
+	 * accurate through this sink: emit whenever a conversation's pending files
+	 * change (tool-call attribution, asynchronous staging events, decision
+	 * processing). A backend that wraps another backend rewires the inner
+	 * backend's sink so inner updates flow through the wrapper's merge.
+	 *
+	 * @param InOnUpdatePendingFileList Update sink; may be null to disconnect.
+	 */
+	virtual void SetOnUpdatePendingFileList(
+		FOnUpdatePendingFileList InOnUpdatePendingFileList) = 0;
+
+	/**
+	 * Current pending files for one conversation. Pull counterpart to the
+	 * update sink: lets the owner query state on demand and lets a wrapping
+	 * backend merge the wrapped backend's files with its own.
+	 *
+	 * @param ConversationId Conversation to report files for.
+	 * @return Pending file metadata; empty when nothing is staged.
+	 */
+	virtual TArray<FPendingFileMetadata> GetPendingFiles(
+		const FString& ConversationId) const = 0;
 
 	/** Reset all conversation and backend state. */
 	virtual void Reset() = 0;

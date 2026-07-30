@@ -33,10 +33,11 @@ namespace UE::AIAssistant
  * delegates all sandbox-specific operations here.
  *
  * Calls the global sandbox API directly. Communicates pending file list updates
- * to the caller via the OnUpdatePendingFileList callback supplied at construction.
+ * to the caller via the OnUpdatePendingFileList sink (constructor argument or
+ * IAgentStagingBackend::SetOnUpdatePendingFileList).
  * Being non-null is the canonical check for whether sandbox support is enabled.
  *
- * Must be heap-allocated via MakeShared — derives from TSharedFromThis so that
+ * Must be heap-allocated via MakeShared - derives from TSharedFromThis so that
  * FSandboxToolCallScope can safely extend the manager's lifetime across async tool
  * execution without risking a dangling reference.
  */
@@ -48,19 +49,33 @@ public:
 	/**
 	 * Constructs the sandbox manager and registers sandbox lifecycle delegates.
 	 *
-	 * @param InOnUpdatePendingFileList  Called with each FUpdatePendingFileListOptions that
-	 *                                   the manager produces from lifecycle events.
+	 * @param InOnUpdatePendingFileList  Optional initial update sink; the owner
+	 *                                   may replace it after construction via
+	 *                                   SetOnUpdatePendingFileList.
 	 */
 	explicit FAgentSandboxManager(
-		TFunction<void(FUpdatePendingFileListOptions)> InOnUpdatePendingFileList);
+		FOnUpdatePendingFileList InOnUpdatePendingFileList = nullptr);
 	~FAgentSandboxManager() = default;
 
-	// Non-copyable, non-movable — owns unique state.
+	// Non-copyable, non-movable - owns unique state.
 	FAgentSandboxManager(const FAgentSandboxManager&) = delete;
 	FAgentSandboxManager& operator=(const FAgentSandboxManager&) = delete;
 
 	// IAgentStagingBackend: identifies this backend as "Sandbox".
 	FName GetBackendName() const override { return TEXT("Sandbox"); }
+
+	// IAgentStagingBackend: replaces the pending-file-list update sink.
+	void SetOnUpdatePendingFileList(
+		FOnUpdatePendingFileList InOnUpdatePendingFileList) override
+	{
+		OnUpdatePendingFileList = MoveTemp(InOnUpdatePendingFileList);
+	}
+
+	// IAgentStagingBackend: current pending files (the active sandbox's changes).
+	TArray<FPendingFileMetadata> GetPendingFiles(const FString& ConversationId) const override
+	{
+		return BuildPendingFileListOptions(ConversationId).Files;
+	}
 
 	// -------------------------------------------------------------------------
 	// Sandbox state queries
@@ -140,7 +155,7 @@ public:
 
 private:
 	// -------------------------------------------------------------------------
-	// Conversation sandbox tracking (private — accessed via FSandboxToolCallScope)
+	// Conversation sandbox tracking (private - accessed via FSandboxToolCallScope)
 	// -------------------------------------------------------------------------
 
 	/** Record that the agent entered a sandbox for a conversation. */
@@ -232,7 +247,7 @@ private:
 	// -------------------------------------------------------------------------
 
 	// Called with each FUpdatePendingFileListOptions produced by lifecycle events.
-	TFunction<void(FUpdatePendingFileListOptions)> OnUpdatePendingFileList;
+	FOnUpdatePendingFileList OnUpdatePendingFileList;
 
 	// Sandbox lifecycle delegate handles, registered in the constructor.
 	UE::ToolsetRegistry::FDelegateHandleRaii SandboxStartupHandle;

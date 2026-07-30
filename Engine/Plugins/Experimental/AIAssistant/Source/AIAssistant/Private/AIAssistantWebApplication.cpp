@@ -12,9 +12,11 @@
 #include "Types/SandboxedFileChangeInfo.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantConsole.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "AIAssistantFileLockManager.h"
 #include "AIAssistantRunSequential.h"
+#include "AIAssistantAgentUndoStagingBackend.h"
 #include "AIAssistantSandboxManager.h"
 #include "AIAssistantSubsystem.h"
 #include "AIAssistantTextMessage.h"
@@ -571,6 +573,10 @@ namespace UE::AIAssistant
 					}
 					Scope->Complete();
 				}
+				else if (Scope)
+				{
+					Scope->Abort();
+				}
 
 				This->ProcessedToolCallIds.Add(*ToolCallId);
 
@@ -634,21 +640,41 @@ namespace UE::AIAssistant
 
 		// Create the staging backend selected by the dev options JSON. The backend's
 		// presence is the canonical check for whether staging is active. The sandbox
-		// backend is enabled via the EnableSandbox dev option.
+		// backend is enabled via the EnableSandbox dev option; EnableAgentUndoQueue
+		// wraps whichever file-level backend was selected (or none) in the
+		// per-agent undo queue.
 		if (!StagingBackend.IsValid())
 		{
 			bool bEnableSandbox = false;
+			bool bEnableAgentUndoQueue = false;
 			TSharedPtr<FJsonObject> DevOptions;
 			const TSharedRef<TJsonReader<>> Reader =
 				TJsonReaderFactory<>::Create(DevOptionsRawJson);
 			if (FJsonSerializer::Deserialize(Reader, DevOptions) && DevOptions.IsValid())
 			{
 				DevOptions->TryGetBoolField(TEXT("EnableSandbox"), bEnableSandbox);
+				DevOptions->TryGetBoolField(
+					TEXT("EnableAgentUndoQueue"), bEnableAgentUndoQueue);
 			}
 
 			if (bEnableSandbox)
 			{
-				StagingBackend = MakeShared<FAgentSandboxManager>(
+				StagingBackend = MakeShared<FAgentSandboxManager>();
+			}
+			if (bEnableAgentUndoQueue)
+			{
+				// Default (CVar false) is the single global undo stack (native
+				// editor undo); the isolated per-agent stack is opt-in.
+				const EAgentUndoMode UndoMode = IsAgentUndoPerAgentStack()
+					? EAgentUndoMode::PerAgentStack
+					: EAgentUndoMode::GlobalStack;
+				StagingBackend = MakeShared<FAgentUndoStagingBackend>(StagingBackend, UndoMode);
+			}
+			// The outermost backend receives the update sink; wrappers rewire
+			// their inner backend's sink through their own merge.
+			if (StagingBackend)
+			{
+				StagingBackend->SetOnUpdatePendingFileList(
 					[WeakThis = SharedThis(this).ToWeakPtr()](FUpdatePendingFileListOptions Opts)
 					{
 						TSharedPtr<FWebApplication> This = WeakThis.Pin();
