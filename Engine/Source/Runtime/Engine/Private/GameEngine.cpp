@@ -1907,8 +1907,8 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_UGameEngine_Tick_CheckCaptures);
 
 			// Checking AreAlwaysLoadedLevelsLoaded() is quite expensive. Check that we have captures to update first.
-			FSceneInterface* WorldScene = Context.World() ? Context.World()->Scene : nullptr;
-			if (USkyLightComponent::HasSkyCapturesToUpdate() || (WorldScene && WorldScene->HasReflectionCapturesToUpdate()))
+			FSceneInterface* Scene = Context.World()->Scene;
+			if (USkyLightComponent::HasSkyCapturesToUpdate() || (Scene && Scene->HasReflectionCapturesToUpdate()))
 			{
 				// Only update reflection captures in game once all 'always loaded' levels have been loaded
 				// This won't work with actual level streaming though
@@ -1918,9 +1918,9 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 					// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
 					USkyLightComponent::UpdateSkyCaptureContents(Context.World());
-					if (WorldScene)
+					if (Scene)
 					{
-						WorldScene->UpdateReflectionCaptures(bInsideTick, nullptr, false, false);
+						Scene->UpdateReflectionCaptures(bInsideTick, nullptr, false, false);
 					}
 				}
 			}
