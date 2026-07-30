@@ -1277,8 +1277,7 @@ bool UNiagaraComponent::InitializeSystem()
 			}
 		}
 
-		const FNiagaraReadinessSettings& ReadinessSettings = GetReadinessSettings();
-		if (ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnInitialize || ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnActivated)
+		if (DoesInitializeSystemPrecachePSOs())
 		{
 			// this calls into CollectPSOPrecacheData() and needs a valid system instance controller to correctly precache the PSOs
 			PrecachePSOs();
@@ -1392,7 +1391,8 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 #endif
 	
 	bool bIsReady = Asset->IsReadyToRun() && IsWorldReadyToRun();
-	bIsReady &= CheckPSOCacheIsReadyToRun();
+	RequestPSOPrecacheForActivation();
+	bIsReady &= IsPSOCacheReadyToRun();
 
 	if (!bIsReady)
 	{
@@ -1529,8 +1529,10 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 	{
 		ResetMode = FNiagaraSystemInstance::EResetMode::None;//Already done a reinit set
 		
-		// creating the system instance controller can change the PSOs we need to render
-		if (!CheckPSOCacheIsReadyToRun())
+		// creating the system instance controller can change the PSOs we need to render, and CollectPSOPrecacheData
+		// gathers nothing without one, so refresh unless InitializeSystem already precached post-controller.
+		RequestPSOPrecacheForActivation(/*bForceRefresh*/ !DoesInitializeSystemPrecachePSOs());
+		if (!IsPSOCacheReadyToRun())
 		{
 			bAwaitingActivationDueToNotReady = true;
 			bActivateShouldResetWhenReady = bReset;
@@ -1695,6 +1697,11 @@ void UNiagaraComponent::DeactivateImmediateInternal(bool bIsScalabilityCull)
 	}
 
 	SetActiveFlag(false);
+
+	// Match DeactivateInternal: we are no longer waiting to activate. RequiresSoloMode() reads this flag
+	// ungated, so leaving it set on a component reclaimed into the pool makes the next OnPooledReuse pick
+	// solo mode based on the previous owner's readiness wait.
+	bAwaitingActivationDueToNotReady = false;
 
 	if (SystemInstanceController)
 	{
@@ -4797,6 +4804,13 @@ void UNiagaraComponent::SetAsset(UNiagaraSystem* InAsset, bool bResetExistingOve
 
 		UpdateAlwaysRenderDistanceCull();
 
+#if UE_WITH_PSO_PRECACHING
+		// The precache state describes the previous asset. Clear it here rather than at activation time: the
+		// Activate() below is conditional, and a caller that activates later would otherwise hit the stale
+		// bPSOPrecacheCalled latch in RequestPSOPrecacheForActivation and skip precaching the new asset entirely.
+		GetPSOPrecacheComponentData().Reset();
+#endif
+
 		// Activate
 		if ( IsRegistered() )
 		{
@@ -4898,39 +4912,73 @@ bool UNiagaraComponent::CheckEmitterPSOStillRunning() const
 	return false;
 }
 
-bool UNiagaraComponent::CheckPSOCacheIsReadyToRun()
+bool UNiagaraComponent::DoesInitializeSystemPrecachePSOs() const
+{
+	const ENiagaraPSOPrecachingTime PrecachingTime = GetReadinessSettings().PSOPrecacheSettings.PrecachingTime;
+	return PrecachingTime == ENiagaraPSOPrecachingTime::OnInitialize || PrecachingTime == ENiagaraPSOPrecachingTime::OnActivated;
+}
+
+void UNiagaraComponent::RequestPSOPrecacheForActivation(bool bForceRefresh)
 {
 #if UE_WITH_PSO_PRECACHING
 	const FNiagaraReadinessSettings& ReadinessSettings = GetReadinessSettings();
-	ENiagaraEmitterImportance EmitterImportance = GetHighestEmitterImportance();
-	bool bDelayIfPSONotReady = ReadinessSettings.PSOPrecacheSettings.DelayMode == ENiagaraSystemPSOPrecachingDelayMode::DelayActivation;
-	bool bPrecachePSOs = bDelayIfPSONotReady || ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnActivated || EmitterImportance == ENiagaraEmitterImportance::Critical;	
-	if (bPrecachePSOs)
+	const ENiagaraEmitterImportance EmitterImportance = GetHighestEmitterImportance();
+	const bool bDelayIfPSONotReady = ReadinessSettings.PSOPrecacheSettings.DelayMode == ENiagaraSystemPSOPrecachingDelayMode::DelayActivation;
+	const bool bPrecachePSOs = bDelayIfPSONotReady || ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnActivated || EmitterImportance == ENiagaraEmitterImportance::Critical;
+	if (!bPrecachePSOs)
 	{
-		PrecachePSOs();
-	
-		// check if the system as a whole needs to have all pso jobs finished before it can be activated
-		if (bDelayIfPSONotReady && IsPSOPrecaching())
+		return;
+	}
+
+	// PrecachePSOs() re-arms the job set, so issuing it every retry frame would keep IsPSOPrecaching() true forever.
+	// bRecachePSOs is handled here too: its usual consumer, PostSystemTick_GameThread, is unreachable while waiting.
+	if (!bForceRefresh && !bRecachePSOs && GetPSOPrecacheComponentData().IsPSOPrecacheCalled())
+	{
+		return;
+	}
+
+	bRecachePSOs = false;
+	PrecachePSOs();
+
+	// Boost once per armed job set: the old per-frame Reset() dropped priority back to Medium before every boost,
+	// so the requests we were blocking on never actually got prioritised.
+	if (bDelayIfPSONotReady && IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	{
+		CheckPSOPrecachingAndBoostPriority(ReadinessSettings.PSOPrecacheSettings.GetPriorityBoost());
+	}
+#endif
+}
+
+bool UNiagaraComponent::IsPSOCacheReadyToRun() const
+{
+#if UE_WITH_PSO_PRECACHING
+	const FNiagaraReadinessSettings& ReadinessSettings = GetReadinessSettings();
+	const ENiagaraEmitterImportance EmitterImportance = GetHighestEmitterImportance();
+	const bool bDelayIfPSONotReady = ReadinessSettings.PSOPrecacheSettings.DelayMode == ENiagaraSystemPSOPrecachingDelayMode::DelayActivation;
+	const bool bPrecachePSOs = bDelayIfPSONotReady || ReadinessSettings.PSOPrecacheSettings.PrecachingTime == ENiagaraPSOPrecachingTime::OnActivated || EmitterImportance == ENiagaraEmitterImportance::Critical;
+	if (!bPrecachePSOs || GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	{
+		return true;
+	}
+
+	// check if the system as a whole needs to have all pso jobs finished before it can be activated.
+	// Do not collapse to `if (bDelayIfPSONotReady)`: once precaching drains, this must fall through to the check below.
+	if (bDelayIfPSONotReady && IsPSOPrecaching())
+	{
+		UE_LOGF(LogNiagara, Verbose, "Skipping Niagara Activation for UNiagaraComponent %ls (%ls) (UNiagaraSystem PSOs are still compiling)", *GetFullName(), *GetFullNameSafe(Asset));
+		return false;
+	}
+	// check if we have one or more critical emitters waiting to be activated
+	else if (EmitterImportance == ENiagaraEmitterImportance::Critical)
+	{
+		if (CheckEmitterPSOStillRunning())
 		{
-			EPSOPrecachePriority PSOPrecachePriorityBoost = ReadinessSettings.PSOPrecacheSettings.GetPriorityBoost();
-			if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && CheckPSOPrecachingAndBoostPriority(PSOPrecachePriorityBoost))
-			{
-				UE_LOGF(LogNiagara, Verbose, "Skipping Niagara Activation for UNiagaraComponent %ls (%ls) (UNiagaraSystem PSOs are still compiling)", *GetFullName(), *GetFullNameSafe(Asset));
-				return false;
-			}
-		}
-		// check if we have one or more critical emitters waiting to be activated
-		else if (EmitterImportance == ENiagaraEmitterImportance::Critical)
-		{
-			if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && CheckEmitterPSOStillRunning())
-			{
-				UE_LOGF(LogNiagara, Verbose, "Skipping Niagara Activation for UNiagaraComponent %ls (%ls) (PSOs are still compiling for critical emitters)", *GetFullName(), *GetFullNameSafe(Asset));
-				return false;
-			}
+			UE_LOGF(LogNiagara, Verbose, "Skipping Niagara Activation for UNiagaraComponent %ls (%ls) (PSOs are still compiling for critical emitters)", *GetFullName(), *GetFullNameSafe(Asset));
+			return false;
 		}
 	}
 #endif
-	
+
 	return true;
 }
 

@@ -323,7 +323,16 @@ private:
 	
 	// returns true if the pso job is still running
 	bool CheckEmitterPSOStillRunning() const;
-	bool CheckPSOCacheIsReadyToRun();
+
+	/** True when InitializeSystem issues its own PrecachePSOs once the system instance controller exists. */
+	bool DoesInitializeSystemPrecachePSOs() const;
+
+	/** ActivateInternal only - consumes bRecachePSOs, which PostSystemTick_GameThread cannot reach while waiting.
+	  * Issues at most one precache per armed job set; bForceRefresh re-issues a set collected without a controller. */
+	void RequestPSOPrecacheForActivation(bool bForceRefresh = false);
+
+	/** Pure companion to RequestPSOPrecacheForActivation - must not mutate precache state. */
+	bool IsPSOCacheReadyToRun() const;
 
 public:
 	NIAGARA_API virtual void PrecachePSOs() override;
