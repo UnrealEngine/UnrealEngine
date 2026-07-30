@@ -97,7 +97,7 @@ FTaskTagScope::FTaskTagScope(ETaskTag InTag) : Tag(InTag)
 		// Allow overwrite only from EStaticInit -> EGameThread
 		TagOnlyIfNone = Tag != ETaskTag::EGameThread;
 
-		checkf(Tag == ETaskTag::EGameThread, TEXT("The Gamethread can only be tagged on the inital thread of the application"));
+		checkf(Tag == ETaskTag::EGameThread, TEXT("The Gamethread can only be tagged on the initial thread of the application"));
 #if !IS_RUNNING_GAMETHREAD_ON_EXTERNAL_THREAD
 #	if PLATFORM_WINDOWS && DO_CHECK
 		// When RenderDoc injects its DLL it first creates this process in a suspended
@@ -663,6 +663,12 @@ void FThreadManager::GetAllThreadStackBackTraces(TArray<FThreadStackBackTrace>& 
 #endif
 	GetAllThreadStackBackTraces_ProcessSingle(CurThreadId, GGameThreadId, TEXT("GameThread"), StackTraces.AddDefaulted_GetRef());
 
+	// ~FRunnableThread does not unregister once exit has been requested, so entries may be dangling
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+
 	ForEachThread(
 		[CurThreadId, &StackTraces] (uint32 ThreadId, FRunnableThread* Thread)
 		{
@@ -699,6 +705,12 @@ void FThreadManager::ForEachThreadStackBackTrace(TFunctionRef<bool(uint32 Thread
 		{
 			return;
 		}
+	}
+
+	// ~FRunnableThread does not unregister once exit has been requested, so entries may be dangling
+	if (IsEngineExitRequested())
+	{
+		return;
 	}
 
 	for (const TPair<uint32, FRunnableThread*>& Pair : Threads)
