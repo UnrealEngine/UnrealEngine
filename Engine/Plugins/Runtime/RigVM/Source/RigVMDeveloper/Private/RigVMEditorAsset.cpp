@@ -1622,7 +1622,7 @@ void IRigVMEditorAssetInterface::PostLoad()
 	
 	if (!GetAssetVariant().Guid.IsValid())
 	{
-		GetAssetVariant().Guid = FRigVMVariant::GenerateGUID();
+		GetAssetVariant().Guid = FRigVMVariant::GenerateGUID(GetObject()->GetPackage()->GetPathName());
 	}
 
 	if (UPackage* Package = GetObject()->GetPackage())
