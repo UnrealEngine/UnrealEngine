@@ -14,6 +14,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 
 #if WITH_EDITOR
@@ -265,6 +266,12 @@ void SMajorTabWindow::Construct(const FArguments& InArgs, const TSharedRef<SDock
 			]
 
 			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreateHintBar()
+			]
+
+			+ SVerticalBox::Slot()
 			.FillHeight(1.0f)
 			[
 				TabManager->RestoreFrom(Layout, ConstructUnderWindow, false, EOutputCanBeNullptr::IfNoTabValid).ToSharedRef()
@@ -326,6 +333,13 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SMajorTabWindow::CreateToolbar(TSharedPtr<FExtender> Extender)
 {
 	return SNew(SBox);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> SMajorTabWindow::CreateHintBar()
+{
+	return SNullWidget::NullWidget;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

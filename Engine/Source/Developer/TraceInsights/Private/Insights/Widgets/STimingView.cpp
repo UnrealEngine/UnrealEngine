@@ -63,6 +63,7 @@
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/ITimingViewExtender.h"
+#include "Insights/IUnrealInsightsModule.h"
 #include "Insights/LoadingProfiler/LoadingProfilerManager.h"
 #include "Insights/LoadingProfiler/Tracks/LoadingTimingTrack.h"
 #include "Insights/LoadingProfiler/ViewModels/LoadingSharedState.h"
@@ -102,6 +103,7 @@
 #include "Insights/ViewModels/TimingEventSearch.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
 #include "Insights/Widgets/SLogView.h"
+#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/Widgets/SQuickFind.h"
 #include "Insights/Widgets/STimingViewTrackList.h"
 
@@ -238,6 +240,61 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void STimingView::SetParentTab(const TWeakPtr<SDockTab>& InParentTab)
+{
+	ParentTabWeak = InParentTab;
+	if (FallbackHelpButton.IsValid())
+	{
+		FallbackHelpButton->SetParentTab(InParentTab);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FPanelHelpContent STimingView::GetPanelHelpContent()
+{
+	const bool bUEFN = FInsightsManager::Get()->IsInSimplifiedMode();
+
+	FPanelHelpContent Content;
+	Content.Title = NSLOCTEXT("InsightsPanelHelp", "TimingView_Title", "Timing View");
+
+	Content.WhatLines.Add(bUEFN
+		? NSLOCTEXT("InsightsPanelHelp", "TimingView_What1_UEFN", "Time runs left to right. Each row is a thread of work; tracks marked (*) carry the CSV timing data recorded from your session.")
+		: NSLOCTEXT("InsightsPanelHelp", "TimingView_What1", "Time runs left to right. Each row is a track of timed work - typically one per thread."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_What2", "The boxes are timer events. A box drawn under another box ran inside it (nesting = call depth), and a box's width is its inclusive duration - the timer plus everything it called."));
+
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Why1", "It answers: What exactly ran during this spike? What was a slow frame made of? Did several costs pile up in the same frame?"));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Why2", "This is the \"escape hatch\" view - the place to confirm, in time order, what the summary panels claim."));
+
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Click_Input", "Click"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Click_Effect", "Selects an event.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_CtrlClick_Input", "Ctrl+Click"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_CtrlClick_Effect", "Selects the time range spanning from the previously selected event to the clicked one.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Drag_Input", "Click-drag"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Drag_Effect", "Selects a time range - the Timers, Callers and Callees panels aggregate over it.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_F_Input", "F"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_F_Effect", "Zooms the view to the current selection (the selected event or the selected time range).") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Wheel_Input", "Mouse wheel"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Wheel_Effect", "Zooms in / out around the mouse cursor.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Hover_Input", "Hover"),
+		NSLOCTEXT("InsightsPanelHelp", "TimingView_How_Hover_Effect", "Shows a tooltip with the event's inclusive and exclusive time.") });
+
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow1", "Click-drag across the slow range you found in Frames."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow2", "Look for the widest boxes - deepest rows first."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "TimingView_Flow3", "Select the widest event and press F to zoom to it."));
+
+	Content.DocsUrl = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
+	return Content;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 {
 	ViewName = InViewName;
@@ -327,6 +384,17 @@ void STimingView::Construct(const FArguments& InArgs, FName InViewName)
 		{
 			Extender->ExtendMenuToolbars(*this, LeftToolbar, RightToolbar);
 		}
+	}
+
+	// The help content describes this view as hosted by the Timing Profiler.
+	if (ViewName == FInsightsManagerTabs::TimingProfilerTabId)
+	{
+		RightToolbar.BeginSection("PanelHelp");
+		RightToolbar.AddWidget(
+			SAssignNew(FallbackHelpButton, SPanelHelpButton)
+			.OnGetContent_Static(&STimingView::GetPanelHelpContent)
+			.bVisibleOnlyWhenTabWellHidden(true));
+		RightToolbar.EndSection();
 	}
 
 	//////////////////////////////////////////////////

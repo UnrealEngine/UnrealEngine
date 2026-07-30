@@ -3,6 +3,7 @@
 #include "InsightsStyle.h"
 
 #include "Brushes/SlateNoResource.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Styling/AppStyle.h"
@@ -120,6 +121,9 @@ void FInsightsStyle::FStyle::Initialize()
 
 	Set("AppIcon.Small", new IMAGE_BRUSH_SVG("UnrealInsights", FVector2D(24.0f, 24.0f)));
 	Set("AppIconPadding.Small", FMargin(4.0f, 4.0f, 0.0f, 0.0f));
+
+	// Opaque, rounded backing for the panel help button, for hosts that paint custom content behind it.
+	Set("PanelHelp.Background", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f));
 
 	//////////////////////////////////////////////////
 	// Session Info

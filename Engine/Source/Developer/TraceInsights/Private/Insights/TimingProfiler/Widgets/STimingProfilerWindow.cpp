@@ -7,7 +7,15 @@
 #include "Framework/Docking/WorkspaceItem.h"
 #include "Modules/ModuleManager.h"
 #include "SlateOptMacros.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -25,6 +33,7 @@
 #include "Insights/TimingProfiler/Widgets/SUserAnnotationsPanel.h"
 #include "Insights/Widgets/SLogView.h"
 #include "Insights/Widgets/SModulesView.h"
+#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/Widgets/STimingView.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -138,6 +147,20 @@ void STimingProfilerWindow::Reset()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+// The help button shown at the right side of a panel tab's tab well (for the foreground tab).
+static TSharedRef<SWidget> MakeTabWellHelpButton(FOnGetPanelHelpContent InOnGetContent)
+{
+	return SNew(SBox)
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
+		[
+			SNew(SPanelHelpButton)
+			.OnGetContent(InOnGetContent)
+		];
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_FramesTrack(const FSpawnTabArgs& Args)
 {
@@ -146,9 +169,15 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_FramesTrack(const FSpawnTab
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
+		.TabWellContentRight()
+		[
+			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&SFrameTrack::GetPanelHelpContent))
+		]
 		[
 			SAssignNew(FrameTrack, SFrameTrack)
 		];
+
+	FrameTrack->SetParentTab(DockTab);
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnFramesTrackTabClosed));
 	AddOpenTab(DockTab);
@@ -177,9 +206,15 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_TimingView(const FSpawnTabA
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
+		.TabWellContentRight()
+		[
+			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&STimingView::GetPanelHelpContent))
+		]
 		[
 			SAssignNew(TimingView, STimingView, FInsightsManagerTabs::TimingProfilerTabId)
 		];
+
+	TimingView->SetParentTab(DockTab);
 
 	// Listen to TimingView keyboard shortcuts from anywhere in this window. The command list is kept internally as 
 	// a weak reference, so when the TimingView is closed and destroyed, its command list will be ignored and cleaned
@@ -263,9 +298,15 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Timers(const FSpawnTabArgs&
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
+		.TabWellContentRight()
+		[
+			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&STimersView::GetPanelHelpContent))
+		]
 		[
 			SAssignNew(TimersView, STimersView)
 		];
+
+	TimersView->SetParentTab(DockTab);
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnTimersTabClosed));
 	AddOpenTab(DockTab);
@@ -294,9 +335,15 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Callers(const FSpawnTabArgs
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
+		.TabWellContentRight()
+		[
+			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&STimerTreeView::GetPanelHelpContent, STimerTreeView::ETreeType::Callers))
+		]
 		[
 			SAssignNew(CallersTreeView, STimerTreeView, LOCTEXT("CallersTreeViewName", "Callers"), STimerTreeView::ETreeType::Callers)
 		];
+
+	CallersTreeView->SetParentTab(DockTab);
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnCallersTabClosed));
 	AddOpenTab(DockTab);
@@ -325,9 +372,15 @@ TSharedRef<SDockTab> STimingProfilerWindow::SpawnTab_Callees(const FSpawnTabArgs
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
+		.TabWellContentRight()
+		[
+			MakeTabWellHelpButton(FOnGetPanelHelpContent::CreateStatic(&STimerTreeView::GetPanelHelpContent, STimerTreeView::ETreeType::Callees))
+		]
 		[
 			SAssignNew(CalleesTreeView, STimerTreeView, LOCTEXT("CalleesTreeViewName", "Callees"), STimerTreeView::ETreeType::Callees)
 		];
+
+	CalleesTreeView->SetParentTab(DockTab);
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &STimingProfilerWindow::OnCalleesTabClosed));
 	AddOpenTab(DockTab);
@@ -678,6 +731,90 @@ TSharedRef<SWidget> STimingProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::TimingProfilerTabId);
 
 	return SNew(STimingProfilerToolbar, Config).ToolbarExtender(Extender);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> STimingProfilerWindow::CreateHintBar()
+{
+	// Each panel's (?) button explains what the panel shows and how to use it.
+	const FText HintTextPart1 = LOCTEXT("FirstRunHintPart1", "New here? Each panel's");
+	const FText HintTextPart2 = LOCTEXT("FirstRunHintPart2", "button explains what the panel shows and how to use it.");
+
+	const FText DontShowAgainText = LOCTEXT("FirstRunHintDontShowAgain", "Don't show again");
+
+	// Same colors as the "Please select a time range..." status bar hints of the Timers/Callers/Callees panels.
+	const FLinearColor HintBackgroundColor(0.05f, 0.1f, 0.2f, 1.0f);
+	const FLinearColor HintTextColor(1.0f, 0.75f, 0.5f, 1.0f);
+
+	static const FTextBlockStyle BlueLinkTextStyle =
+		FTextBlockStyle(FAppStyle::Get().GetWidgetStyle<FHyperlinkStyle>("Hyperlink").TextStyle)
+		.SetColorAndOpacity(FStyleColors::AccentBlue);
+
+	// First-run hint bar pointing at the per-panel help buttons.
+	// Shown until dismissed; the flag persists in UnrealInsightsSettings.ini.
+	return SNew(SBox)
+		.Padding(FMargin(0.0f, 0.0f, 0.0f, 5.0f))
+		.Visibility_Lambda([]()
+			{
+				return FInsightsManager::GetSettings().IsPanelHelpHintDismissed() ? EVisibility::Collapsed : EVisibility::Visible;
+			})
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(HintBackgroundColor)
+			.Padding(FMargin(8.0f, 2.0f))
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(HintTextPart1)
+					.ColorAndOpacity(HintTextColor)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(4.0f, 0.0f, 4.0f, 0.0f))
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Help"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(HintTextPart2)
+					.ColorAndOpacity(HintTextColor)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.ToolTipText(DontShowAgainText)
+					.OnClicked_Lambda([]()
+						{
+							FInsightsManager::GetSettings().SetAndSavePanelHelpHintDismissed(true);
+							return FReply::Handled();
+						})
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.X"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+			]
+		];
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -375,6 +375,10 @@ public:
 	void SetShowFormatInTimerNames(bool Value) { bShowFormatInTimerNames = Value; }
 	void SetAndSaveShowFormatInTimerNames(bool Value) { SET_AND_SAVE(bShowFormatInTimerNames, Value); }
 
+	bool IsPanelHelpHintDismissed() const { return bPanelHelpHintDismissed; }
+	void SetPanelHelpHintDismissed(bool bOnOff) { bPanelHelpHintDismissed = bOnOff; }
+	void SetAndSavePanelHelpHintDismissed(bool bOnOff) { SET_AND_SAVE(bPanelHelpHintDismissed, bOnOff); }
+
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]
 
@@ -645,6 +649,9 @@ private:
 
 	/** When enabled, the format will be appended to the timers static name for events with metadata specs. */
 	bool bShowFormatInTimerNames = true;
+
+	/** If true, the first-run hint bar (pointing at the per-panel help buttons) was dismissed by the user. */
+	bool bPanelHelpHintDismissed = false;
 
 	//////////////////////////////////////////////////
 	// [Insights.TimingProfiler.FramesView]

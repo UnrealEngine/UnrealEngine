@@ -73,6 +73,9 @@ protected:
 	UE_API virtual TSharedRef<FTabManager::FLayout> CreateDefaultTabLayout() const;
 	UE_API virtual TSharedRef<SWidget> CreateToolbar(TSharedPtr<FExtender> Extender);
 
+	/** Creates an optional bar shown between the toolbar and the tab area. Returns SNullWidget by default. */
+	UE_API virtual TSharedRef<SWidget> CreateHintBar();
+
 	void SetCommandList(const TSharedPtr<FUICommandList> InCommandList) { CommandList = InCommandList; }
 
 	UE_API void AddOpenTab(const TSharedRef<SDockTab>& DockTab);

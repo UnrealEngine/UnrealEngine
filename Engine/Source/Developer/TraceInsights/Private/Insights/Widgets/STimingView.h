@@ -50,6 +50,8 @@ namespace UE::Insights
 	enum class ETimingEventsColoringMode : uint32;
 	class SLogView;
 	class FFilterConfiguratorNode;
+	class SPanelHelpButton;
+	struct FPanelHelpContent;
 }
 
 namespace UE::Insights::Timing
@@ -115,6 +117,12 @@ public:
 
 	/** Gets the name of the view. */
 	virtual const FName& GetName() const { return ViewName; }
+
+	/** Sets the tab hosting this view; used by the panel help button to query tab well visibility. */
+	void SetParentTab(const TWeakPtr<SDockTab>& InParentTab);
+
+	/** The content of this panel's help button popover (as hosted by the Timing Profiler). */
+	static FPanelHelpContent GetPanelHelpContent();
 
 	bool IsCompactModeEnabled() const;
 	void ToggleCompactMode();
@@ -650,6 +658,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 protected:
 	/** The name of the view. */
 	FName ViewName;
+
+	/** The tab hosting this view; used by the panel help button to query tab well visibility. */
+	TWeakPtr<SDockTab> ParentTabWeak;
+
+	/** The help button shown in the toolbar while the tab well is hidden (Timing Profiler instance only). */
+	TSharedPtr<SPanelHelpButton> FallbackHelpButton;
 
 	/** The track's viewport. Encapsulates info about position and scale. */
 	FTimingTrackViewport Viewport;

@@ -57,6 +57,7 @@
 #include "Insights/TimingProfiler/ViewModels/TimingExporter.h"
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
 #include "Insights/TimingProfiler/Widgets/STimersViewTooltip.h"
+#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/TimingProfiler/Widgets/STimerTableRow.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TimingProfilerCommon.h"
@@ -2525,10 +2526,97 @@ bool STimersView::CanShowColumn(const FName ColumnId) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void STimersView::SetParentTab(const TWeakPtr<SDockTab>& InParentTab)
+{
+	ParentTabWeak = InParentTab;
+	if (FallbackHelpButton.IsValid())
+	{
+		FallbackHelpButton->SetParentTab(InParentTab);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FPanelHelpContent STimersView::GetPanelHelpContent()
+{
+	FPanelHelpContent Content;
+	Content.Title = NSLOCTEXT("InsightsPanelHelp", "Timers_Title", "Timers");
+
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What1", "A table of every timer that ran in the selected time range."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What2", "Incl (inclusive) = the timer plus everything it called."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What3", "Excl (exclusive) = only the timer's own body."));
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_What4", "Count = how many times it ran in the range."));
+
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Why1", "It answers: Where did the time actually go? - ranked, without reading the timeline box by box."));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Why2", "A small Excl next to a big Incl means the cost is really in the timer's children - that is your cue to open Callees."));
+
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_SortColumn_Input", "Click a column header"),
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_SortColumn_Effect", "Sorts by that column.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_ClickRow_Input", "Click a row"),
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_ClickRow_Effect", "Selects the timer - the Callers and Callees panels follow it.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_CtrlClick_Input", "Ctrl+Click"),
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_CtrlClick_Effect", "Selects several timers to compare.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_Filter_Input", "Search box"),
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_Filter_Effect", "Narrows the list by name.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_RightClick_Input", "Right-click a row"),
+		NSLOCTEXT("InsightsPanelHelp", "Timers_How_RightClick_Effect", "More actions, including highlighting the timer's events in the Timing view.") });
+
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow1", "Select a time range in the Timing view (click-drag)."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow2", "Sort by Incl, descending."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Timers_Flow3", "Read the top rows. Big Incl with small Excl: open Callees to see which child is the real cost."));
+
+	Content.DocsUrl = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
+	return Content;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> STimersView::CreateFallbackHelpButton()
+{
+	SAssignNew(FallbackHelpButton, SPanelHelpButton)
+		.OnGetContent_Static(&STimersView::GetPanelHelpContent)
+		.bVisibleOnlyWhenTabWellHidden(true);
+	FallbackHelpButton->SetParentTab(ParentTabWeak);
+	return FallbackHelpButton.ToSharedRef();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimersView::ShowColumn(const FName ColumnId)
 {
 	FTableColumn& Column = *Table->FindColumnChecked(ColumnId);
 	Column.Show();
+
+	TSharedRef<SWidget> HeaderContentWidget =
+		SNew(STextBlock)
+		.Text(this, &STimersView::GetColumnHeaderText, Column.GetId());
+
+	// The Name column header also hosts the panel help button (visible only while the tab well is hidden).
+	if (Column.GetId() == FTimersViewColumns::NameColumnID)
+	{
+		HeaderContentWidget =
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.0f, 0.0f, 2.0f, 0.0f))
+			[
+				CreateFallbackHelpButton()
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				HeaderContentWidget
+			];
+	}
 
 	SHeaderRow::FColumn::FArguments ColumnArgs;
 	ColumnArgs
@@ -2551,8 +2639,7 @@ void STimersView::ShowColumn(const FName ColumnId)
 			.Padding(FMargin(0.0f))
 			.VAlign(VAlign_Center)
 			[
-				SNew(STextBlock)
-				.Text(this, &STimersView::GetColumnHeaderText, Column.GetId())
+				HeaderContentWidget
 			]
 		]
 		.MenuContent()

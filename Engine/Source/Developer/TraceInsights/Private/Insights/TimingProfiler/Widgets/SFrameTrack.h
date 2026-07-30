@@ -10,6 +10,7 @@
 #include "Rendering/RenderingCommon.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/SOverlay.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/FixedCircularBuffer.h"
@@ -19,7 +20,14 @@
 #include "Insights/TimingProfiler/ViewModels/FrameTrackViewport.h"
 
 class FMenuBuilder;
+class SDockTab;
 class SScrollBar;
+
+namespace UE::Insights
+{
+	class SPanelHelpButton;
+	struct FPanelHelpContent;
+}
 
 namespace UE::Insights::TimingProfiler
 {
@@ -117,6 +125,12 @@ public:
 	 * @param InArgs The declaration data for this widget
 	 */
 	void Construct(const FArguments& InArgs);
+
+	/** Sets the tab hosting this panel; used by the panel help button to query tab well visibility. */
+	void SetParentTab(const TWeakPtr<SDockTab>& InParentTab);
+
+	/** The content of this panel's help button popover. */
+	static FPanelHelpContent GetPanelHelpContent();
 
 	/**
 	 * Ticks this widget. Override in derived classes, but always call the parent implementation.
@@ -241,6 +255,15 @@ protected:
 	//////////////////////////////////////////////////
 
 	TSharedPtr<SScrollBar> HorizontalScrollBar;
+
+	/** The tab hosting this panel; used by the panel help button to query tab well visibility. */
+	TWeakPtr<SDockTab> ParentTabWeak;
+
+	/** The help button overlaid in a top corner while the tab well is hidden. */
+	TSharedPtr<SPanelHelpButton> FallbackHelpButton;
+
+	/** The overlay slot of the help button; its alignment follows the opposite side of the vertical axis labels. */
+	SOverlay::FOverlaySlot* HelpButtonSlot = nullptr;
 
 	//////////////////////////////////////////////////
 	// Panning and Zooming behaviors

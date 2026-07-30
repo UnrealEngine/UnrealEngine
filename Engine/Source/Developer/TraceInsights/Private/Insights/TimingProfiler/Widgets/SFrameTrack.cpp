@@ -37,6 +37,7 @@
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 #include "Insights/TraceInsightsModule.h"
+#include "Insights/Widgets/SPanelHelpButton.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/FrameStatsHelper.h"
 #include "Insights/TimingProfiler/ViewModels/FrameTrackHelper.h"
@@ -166,6 +167,57 @@ void SFrameTrack::Reset()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SFrameTrack::SetParentTab(const TWeakPtr<SDockTab>& InParentTab)
+{
+	ParentTabWeak = InParentTab;
+	if (FallbackHelpButton.IsValid())
+	{
+		FallbackHelpButton->SetParentTab(InParentTab);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FPanelHelpContent SFrameTrack::GetPanelHelpContent()
+{
+	const bool bUEFN = FInsightsManager::Get()->IsInSimplifiedMode();
+
+	FPanelHelpContent Content;
+	Content.Title = NSLOCTEXT("InsightsPanelHelp", "Frames_Title", "Frames");
+
+	Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_What1", "One bar per frame, across the whole capture. Bar height is how long that frame took, in milliseconds - taller means slower."));
+	Content.WhatLines.Add(bUEFN
+		? NSLOCTEXT("InsightsPanelHelp", "Frames_What2_UEFN", "Game frames come from the CsvGameFrame scope of your session. Frames slower than the upper threshold (30 fps by default; configurable) are tinted red. The outlined window is the slice of time the Timing view below is currently showing.")
+		: NSLOCTEXT("InsightsPanelHelp", "Frames_What2", "Game and rendering frames are shown as separate series. Frames slower than the upper threshold (30 fps by default; configurable) are tinted red. The outlined window is the slice of time the Timing view below is currently showing."));
+
+	Content.WhyLines.Add(bUEFN
+		? NSLOCTEXT("InsightsPanelHelp", "Frames_Why1_UEFN", "It answers: When was my island slow? Was it slow all the time, or in bursts? Which moment should I look at first?")
+		: NSLOCTEXT("InsightsPanelHelp", "Frames_Why1", "It answers: When was my application slow? Was it slow all the time, or in bursts? Which moment should I look at first?"));
+	Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Why2", "It is the map for everything else - you rarely read frames one by one, you use this to pick where to zoom."));
+
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Hover_Input", "Hover"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Hover_Effect", "Shows the frame number and its duration.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Click_Input", "Click a frame"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Click_Effect", "Selects that frame's time range and centers the Timing view on it. (Enable \"Auto Zoom on Frame Selection\" in this track's context menu to also zoom.)") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Wheel_Input", "Mouse wheel"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Wheel_Effect", "Zooms the track in / out.") });
+	Content.Interactions.Add({
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Drag_Input", "Click-drag"),
+		NSLOCTEXT("InsightsPanelHelp", "Frames_How_Drag_Effect", "Pans through the capture.") });
+
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow1", "Scan for tall (red) bars - those are your hitches."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow2", "Click the tallest one."));
+	Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Frames_Flow3", "Read the Timers panel, now scoped to what you are looking at."));
+
+	Content.DocsUrl = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
+	return Content;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SFrameTrack::Construct(const FArguments& InArgs)
 {
 	ChildSlot
@@ -184,6 +236,21 @@ void SFrameTrack::Construct(const FArguments& InArgs)
 			.Thickness(FVector2D(5.0f, 5.0f))
 			.RenderOpacity(0.75)
 			.OnUserScrolled(this, &SFrameTrack::HorizontalScrollBar_OnUserScrolled)
+		]
+
+		// The button sits in the top corner opposite to the vertical axis labels
+		// (initially left, as the labels start on the right side; see Tick).
+		+ SOverlay::Slot()
+		.Expose(HelpButtonSlot)
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Top)
+		.Padding(FMargin(6.0f, 6.0f, 6.0f, 0.0f)) // top offset clears the horizontal scrollbar
+		[
+			SAssignNew(FallbackHelpButton, SPanelHelpButton)
+			.OnGetContent_Static(&SFrameTrack::GetPanelHelpContent)
+			.bVisibleOnlyWhenTabWellHidden(true)
+			.BackgroundBrush(FInsightsStyle::GetBrush("PanelHelp.Background")) // opaque rounded backing over the custom-painted track
+			.FixedSize(22.0f)
 		]
 	];
 
@@ -273,6 +340,16 @@ void SFrameTrack::UnregisterTimingViewCallbacks()
 
 void SFrameTrack::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	// Keep the help button in the top corner opposite to the vertical axis labels.
+	if (HelpButtonSlot)
+	{
+		const EHorizontalAlignment DesiredHAlign = bDrawVerticalAxisLabelsOnLeftSide ? HAlign_Right : HAlign_Left;
+		if (HelpButtonSlot->GetHorizontalAlignment() != DesiredHAlign)
+		{
+			HelpButtonSlot->SetHorizontalAlignment(DesiredHAlign);
+		}
+	}
+
 	TSharedPtr<STimingView> OldTimingView = TimingViewWeak.Pin();
 	TSharedPtr<STimingView> NewTimingView = GetTimingView();
 	if (OldTimingView.Get() != NewTimingView.Get())

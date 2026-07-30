@@ -71,6 +71,7 @@ protected:
 	virtual void RegisterTabSpawners() override;
 	virtual TSharedRef<FTabManager::FLayout> CreateDefaultTabLayout() const override;
 	virtual TSharedRef<SWidget> CreateToolbar(TSharedPtr<FExtender> Extender);
+	virtual TSharedRef<SWidget> CreateHintBar() override;
 
 private:
 	TSharedRef<SDockTab> SpawnTab_FramesTrack(const FSpawnTabArgs& Args);

@@ -22,6 +22,7 @@
 #include "InsightsCore/Table/Widgets/SAsyncOperationStatus.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Table/ViewModels/TableCommands.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphSeries.h"
@@ -32,6 +33,8 @@
 #include "Insights/TimingProfiler/Widgets/SFrameTrack.h"
 #include "Insights/TimingProfiler/Widgets/STimersViewTooltip.h"
 #include "Insights/TimingProfiler/Widgets/STimerTableRow.h"
+#include "Insights/Widgets/SPanelHelpButton.h"
+#include "Widgets/SNullWidget.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/Widgets/STimingView.h"
 
@@ -1423,10 +1426,128 @@ bool STimerTreeView::CanShowColumn(const FName ColumnId) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void STimerTreeView::SetParentTab(const TWeakPtr<SDockTab>& InParentTab)
+{
+	ParentTabWeak = InParentTab;
+	if (FallbackHelpButton.IsValid())
+	{
+		FallbackHelpButton->SetParentTab(InParentTab);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FPanelHelpContent STimerTreeView::GetPanelHelpContent(ETreeType InTreeType)
+{
+	FPanelHelpContent Content;
+
+	if (InTreeType == ETreeType::Callers)
+	{
+		Content.Title = NSLOCTEXT("InsightsPanelHelp", "Callers_Title", "Callers");
+
+		Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Callers_What1", "For the timer selected in the Timers panel: everyone who called it, as a tree, totalled over the selected time range."));
+		Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Callers_What2", "Each row shows its inclusive time and, in the % columns, its share of its parent and of the selected timer. (The Callees panel is the mirror image: everything this timer called.)"));
+
+		Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Callers_Why1", "It answers: Who is responsible for this cost? When a shared helper is expensive, it shows which callers pay for it, and in what proportion."));
+		Content.WhyLines.Add(NSLOCTEXT("InsightsPanelHelp", "Callers_Why2", "Use it when a timer is hot in many places - it points you to the call site worth fixing first."));
+
+		Content.Interactions.Add({
+			NSLOCTEXT("InsightsPanelHelp", "Callers_How_Select_Input", "Select in Timers"),
+			NSLOCTEXT("InsightsPanelHelp", "Callers_How_Select_Effect", "This tree follows the timer selected in the Timers panel. It needs a time range selection in the Timing view.") });
+		Content.Interactions.Add({
+			NSLOCTEXT("InsightsPanelHelp", "Callers_How_Expand_Input", "Click the arrow"),
+			NSLOCTEXT("InsightsPanelHelp", "Callers_How_Expand_Effect", "Expands or collapses a branch.") });
+		Content.Interactions.Add({
+			NSLOCTEXT("InsightsPanelHelp", "Callers_How_SortColumn_Input", "Click a column header"),
+			NSLOCTEXT("InsightsPanelHelp", "Callers_How_SortColumn_Effect", "Sorts by that column.") });
+
+		Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Callers_Flow1", "Select an expensive, widely-used timer in the Timers panel."));
+		Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Callers_Flow2", "Expand its heaviest caller, then that caller's heaviest caller."));
+		Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Callers_Flow3", "The dominant path tells you which call site to look at first."));
+	}
+	else if (InTreeType == ETreeType::Callees)
+	{
+		const bool bUEFN = FInsightsManager::Get()->IsInSimplifiedMode();
+
+		Content.Title = NSLOCTEXT("InsightsPanelHelp", "Callees_Title", "Callees");
+
+		Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Callees_What1", "For the timer selected in the Timers panel: everything it called, as a tree, totalled over the selected time range."));
+		Content.WhatLines.Add(NSLOCTEXT("InsightsPanelHelp", "Callees_What2", "Each row shows its inclusive time and, in the % columns, its share of its parent and of the selected timer. \"Self\" is a timer's own body - its exclusive time. (The Callers panel is the mirror image: who called this timer.)"));
+
+		Content.WhyLines.Add(bUEFN
+			? NSLOCTEXT("InsightsPanelHelp", "Callees_Why1_UEFN", "It answers: Why is this timer expensive? It splits one cost into its parts so you can follow the hot path down to the exact function or device to fix.")
+			: NSLOCTEXT("InsightsPanelHelp", "Callees_Why1", "It answers: Why is this timer expensive? It splits one cost into its parts so you can follow the hot path down to the exact function or system to fix."));
+		Content.WhyLines.Add(bUEFN
+			? NSLOCTEXT("InsightsPanelHelp", "Callees_Why2_UEFN", "This is how \"tycoon_update is 8.2 ms\" becomes \"pay_workers inside tycoon_update is 3.7 ms - start there.\"")
+			: NSLOCTEXT("InsightsPanelHelp", "Callees_Why2", "This is how \"one function is 8.2 ms\" becomes \"this child inside it is 3.7 ms - start there.\""));
+
+		Content.Interactions.Add({
+			NSLOCTEXT("InsightsPanelHelp", "Callees_How_Select_Input", "Select in Timers"),
+			NSLOCTEXT("InsightsPanelHelp", "Callees_How_Select_Effect", "This tree follows the timer selected in the Timers panel. It needs a time range selection in the Timing view.") });
+		Content.Interactions.Add({
+			NSLOCTEXT("InsightsPanelHelp", "Callees_How_Expand_Input", "Click the arrow"),
+			NSLOCTEXT("InsightsPanelHelp", "Callees_How_Expand_Effect", "Expands or collapses a branch.") });
+		Content.Interactions.Add({
+			NSLOCTEXT("InsightsPanelHelp", "Callees_How_SortColumn_Input", "Click a column header"),
+			NSLOCTEXT("InsightsPanelHelp", "Callees_How_SortColumn_Effect", "Sorts by that column.") });
+
+		Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Callees_Flow1", "Select the top timer in the Timers panel."));
+		Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Callees_Flow2", "Expand its heaviest child, then that child's heaviest child."));
+		Content.WorkflowSteps.Add(NSLOCTEXT("InsightsPanelHelp", "Callees_Flow3", "Stop where the exclusive (self) time is big - that code is your target."));
+	}
+
+	Content.DocsUrl = TEXT("https://dev.epicgames.com/documentation/en-us/unreal-engine/timing-insights-in-unreal-engine-5");
+	return Content;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> STimerTreeView::CreateFallbackHelpButton()
+{
+	if (TreeType != ETreeType::Callers && TreeType != ETreeType::Callees)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	SAssignNew(FallbackHelpButton, SPanelHelpButton)
+		.OnGetContent_Static(&STimerTreeView::GetPanelHelpContent, TreeType)
+		.bVisibleOnlyWhenTabWellHidden(true);
+	FallbackHelpButton->SetParentTab(ParentTabWeak);
+	return FallbackHelpButton.ToSharedRef();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimerTreeView::ShowColumn(const FName ColumnId)
 {
 	FTableColumn& Column = *Table->FindColumnChecked(ColumnId);
 	Column.Show();
+
+	TSharedRef<SWidget> HeaderContentWidget =
+		SNew(STextBlock)
+		.Text(this, &STimerTreeView::GetColumnHeaderText, Column.GetId());
+
+	// The Name column header also hosts the panel help button (visible only while the tab well is hidden).
+	if (Column.GetId() == FTimersViewColumns::NameColumnID)
+	{
+		HeaderContentWidget =
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.0f, 0.0f, 2.0f, 0.0f))
+			[
+				CreateFallbackHelpButton()
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				HeaderContentWidget
+			];
+	}
 
 	SHeaderRow::FColumn::FArguments ColumnArgs;
 	ColumnArgs
@@ -1449,8 +1570,7 @@ void STimerTreeView::ShowColumn(const FName ColumnId)
 			.Padding(FMargin(0.0f))
 			.VAlign(VAlign_Center)
 			[
-				SNew(STextBlock)
-				.Text(this, &STimerTreeView::GetColumnHeaderText, Column.GetId())
+				HeaderContentWidget
 			]
 		]
 		.MenuContent()
