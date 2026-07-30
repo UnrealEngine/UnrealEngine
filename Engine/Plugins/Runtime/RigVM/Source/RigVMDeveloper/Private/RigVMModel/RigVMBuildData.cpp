@@ -468,7 +468,7 @@ void URigVMBuildData::RegisterFunctionReference(FRigVMReferenceNodeData InRefere
 	{
 		const TSoftObjectPtr<URigVMLibraryNode> LibraryNodePtr(
 			FSoftObjectPath(InReferenceNodeData.ReferencedFunctionIdentifier.GetLibraryNodePathString()));
-		if (LibraryNodePtr.IsLoaded())
+		if (LibraryNodePtr.Get() != nullptr)
 		{
 			UObject* ResolvedHost = Cast<UObject>(LibraryNodePtr.Get()->GetFunctionHeader().GetFunctionHostObject().GetObject());
 			FRigVMGraphFunctionIdentifier::SetStoredHostPath(InReferenceNodeData.ReferencedFunctionIdentifier, ResolvedHost);
