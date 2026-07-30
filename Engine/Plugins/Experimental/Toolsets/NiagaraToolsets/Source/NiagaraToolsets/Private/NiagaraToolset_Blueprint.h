@@ -42,7 +42,7 @@ public:
 	 * @param ParentClass The parent Actor class for the Blueprint (e.g., AActor)
 	 * @return The newly created Blueprint actor asset
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Util")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Util")
 	static UBlueprint* ConstructNiagaraBPWrapperFromSystem(const FString& NewAssetPath, UNiagaraSystem* System, UClass* ParentClass);
 
 	/**
@@ -56,7 +56,7 @@ public:
 	 * @param ParentClass The parent Actor class for the Blueprint (e.g., AActor)
 	 * @return The newly created Blueprint actor asset
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Util")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Util")
 	static UBlueprint* ConstructNiagaraBPWrapperFromComponent(const FString& NewAssetPath, UNiagaraComponent* Component, UClass* ParentClass);
 
 

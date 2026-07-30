@@ -97,7 +97,7 @@ public:
 	 * @param Type The Niagara type definition to find compatible dynamic inputs for
 	 * @return Array of dynamic input script assets that can be used with the specified type
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Assets")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Assets")
 	static TArray<UNiagaraScript*> GetAvailableDynamicInputs(const FNiagaraTypeDefinition& Type);
 
 	/**
@@ -109,7 +109,7 @@ public:
 	 * @param TemplateSystem Template system to base the new system on (required)
 	 * @return The newly created Niagara System asset if successful, nullptr otherwise
 	 */
-	UFUNCTION(meta = (AICallable), Category = "System")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "System")
 	static UNiagaraSystem* CreateNiagaraSystem(FString AssetName, FString AssetPath, UNiagaraSystem* TemplateSystem);
 
 
@@ -122,7 +122,7 @@ public:
 	 *
 	 * @return Schema describing all system-level properties
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_SystemSchema GetSystemSchema();
 
 	/**
@@ -131,7 +131,7 @@ public:
 	 *
 	 * @return Schema describing all emitter-level properties
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_EmitterSchema GetEmitterSchema();
 
 	/**
@@ -141,7 +141,7 @@ public:
 	 * @param RendererClass The renderer class to get the schema for (e.g., UNiagaraSpriteRendererProperties)
 	 * @return Schema describing all properties for the specified renderer class
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_RendererSchema GetRendererSchema(TSubclassOf<UNiagaraRendererProperties> RendererClass);
 
 	/**
@@ -151,7 +151,7 @@ public:
 	 * @param DataInterfaceClass The data interface class to get the schema for
 	 * @return Schema describing all properties for the specified data interface class
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_DataInterfaceSchema GetDataInterfaceSchema(TSubclassOf<UNiagaraDataInterface> DataInterfaceClass);
 
 	/**
@@ -161,7 +161,7 @@ public:
 	 * @param InputReference Reference to the stack input to get the schema for
 	 * @return Schema describing the input's type and available configuration
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_StackInputSchema GetStackInputSchema(const FNiagaraExt_StackItemReference& InputReference);
 
 	/**
@@ -171,7 +171,7 @@ public:
 	 * @param ModuleReference Reference to the module to get the schema for
 	 * @return Schema describing the module's inputs and their types
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_ModuleSchema GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleReference);
 
 	/**
@@ -181,7 +181,7 @@ public:
 	 * @param DynamicInputReference Reference to the dynamic input to get the schema for
 	 * @return Schema describing the dynamic input's parameters and their types
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_DynamicInputSchema GetDynamicInputSchema(const FNiagaraExt_StackItemReference& DynamicInputReference);
 
 	/**
@@ -191,7 +191,7 @@ public:
 	 * @param ModuleAsset The module script asset to get the schema for
 	 * @return Schema describing the module's inputs and their types
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_ModuleSchema GetModuleSchemaFromAsset(const UNiagaraScript* ModuleAsset);
 
 	/**
@@ -201,7 +201,7 @@ public:
 	 * @param DynamicInputAsset The dynamic input script asset to get the schema for
 	 * @return Schema describing the dynamic input's parameters and their types
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Schema")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Schema")
 	static FNiagaraExt_DynamicInputSchema GetDynamicInputSchemaFromAsset(const UNiagaraScript* DynamicInputAsset);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -214,7 +214,7 @@ public:
 	 * @param System The Niagara System to summarise.
 	 * @return Summary containing system name, user variables, and per-emitter metadata.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Topology")
 	static FNiagaraExt_SystemSummary GetSystemSummary(UNiagaraSystem* System);
 
 	/**
@@ -224,7 +224,7 @@ public:
 	 * @param EmitterRef Reference to the emitter to summarise.
 	 * @return Summary containing emitter name, enabled, sim target, de-duplicated renderer classes.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Topology")
 	static FNiagaraExt_EmitterSummary GetEmitterSummary(const FNiagaraExt_StackItemReference& EmitterRef);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -243,7 +243,7 @@ public:
 	 * @param EmitterRef Reference to the emitter to describe.
 	 * @return Emitter topology with all four script stacks and renderer references fully walked.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Topology")
 	static FNiagaraExt_EmitterTopology GetEmitterTopology(const FNiagaraExt_StackItemReference& EmitterRef);
 
 	/**
@@ -253,7 +253,7 @@ public:
 	 * @param ScriptRef Reference to the script stack to describe.
 	 * @return Script stack topology with all modules and inputs fully walked.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Topology")
 	static FNiagaraExt_ScriptStackTopology GetScriptStackTopology(const FNiagaraExt_StackItemReference& ScriptRef);
 
 	/**
@@ -263,7 +263,7 @@ public:
 	 * @param ModuleRef Reference to the module to describe.
 	 * @return Module topology with all inputs in walk order.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Topology")
 	static FNiagaraExt_ModuleTopology GetModuleTopology(const FNiagaraExt_StackItemReference& ModuleRef);
 
 	/**
@@ -273,7 +273,7 @@ public:
 	 * @param StackInputRef Reference to the stack input to describe.
 	 * @return Input topology with structural metadata only.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Topology")
 	static FNiagaraExt_StackInputTopology GetStackInputTopology(const FNiagaraExt_StackItemReference& StackInputRef);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -286,7 +286,7 @@ public:
 	 * @param System The Niagara System to retrieve user variables from
 	 * @return Collection of all user variables with their names, types, and default values
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static FNiagaraExt_UserVariables GetUserVariables(UNiagaraSystem* System);
 
 	/**
@@ -296,7 +296,7 @@ public:
 	 * @param System The Niagara System to retrieve data from
 	 * @return Data structure containing all system property values
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static FNiagaraExt_SystemData GetSystemData(UNiagaraSystem* System);
 
 	/**
@@ -311,7 +311,7 @@ public:
 	 * @param EmitterRef Reference to the emitter to retrieve data from
 	 * @return Data structure with PropertyValues set to a JSON blob of all emitter properties
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static FNiagaraExt_EmitterData GetEmitterData(const FNiagaraExt_StackItemReference& EmitterRef);
 
 	/**
@@ -321,7 +321,7 @@ public:
 	 * @param RendererRef Reference to the renderer to retrieve data from
 	 * @return Data structure containing all renderer property values
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static FNiagaraExt_RendererData GetRendererData(const FNiagaraExt_StackItemReference& RendererRef);
 
 	/**
@@ -331,7 +331,7 @@ public:
 	 * @param StackInputRef Reference to the stack input to retrieve data from
 	 * @return The current value and configuration of the input
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static FNiagaraExt_StackInputValue GetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef);
 
 	/**
@@ -342,7 +342,7 @@ public:
 	 * @param EmitterRef Reference to the emitter to retrieve input values from
 	 * @return Array of per-module input value bundles across all four script stacks
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static TArray<FNiagaraExt_ModuleInputValues> GetEmitterInputValues(const FNiagaraExt_StackItemReference& EmitterRef);
 
 	/**
@@ -352,7 +352,7 @@ public:
 	 * @param ScriptRef Reference to the script stack
 	 * @return Array of per-module input value bundles in execution order
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static TArray<FNiagaraExt_ModuleInputValues> GetScriptStackInputValues(const FNiagaraExt_StackItemReference& ScriptRef);
 
 	/**
@@ -362,7 +362,7 @@ public:
 	 * @param ModuleRef Reference to the module
 	 * @return Input value bundle for the module
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static FNiagaraExt_ModuleInputValues GetModuleInputValues(const FNiagaraExt_StackItemReference& ModuleRef);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -377,7 +377,7 @@ public:
 	 * @param StackInputRef Reference to the dynamic input to traverse
 	 * @return Recursive chain of entries, each carrying topology metadata and a resolved Value payload
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Topology")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Topology")
 	static FNiagaraExt_DynamicInputChainRef GetDynamicInputChain(const FNiagaraExt_StackItemReference& StackInputRef);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -391,7 +391,7 @@ public:
 	 * @param System The Niagara System to scan
 	 * @return Dependency rollup with four distinct asset sets
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Data")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Data")
 	static FNiagaraExt_SystemDependencies GetSystemDependencies(UNiagaraSystem* System);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -404,7 +404,7 @@ public:
 	 * @param System The Niagara System to modify
 	 * @param SystemData Data structure containing the property values to set
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void SetSystemData(UNiagaraSystem* System, const FNiagaraExt_SystemData& SystemData);
 
 	/**
@@ -414,7 +414,7 @@ public:
 	 * @param Emitter Reference to the emitter to modify
 	 * @param EmitterData Data structure containing the property values to set
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void SetEmitterData(const FNiagaraExt_StackItemReference& Emitter, const FNiagaraExt_EmitterData& EmitterData);
 
 	/**
@@ -426,7 +426,7 @@ public:
 	 * @param Renderer Reference to the renderer to modify
 	 * @param RendererData Data structure containing the property values to set
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void SetRendererData(const FNiagaraExt_StackItemReference& Renderer, const FNiagaraExt_RendererData& RendererData);
 
 	/**
@@ -436,7 +436,7 @@ public:
 	 * @param System The Niagara System to add variables to
 	 * @param VariablesToAdd Array of user variables to add or update
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void AddUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_UserVariable>& VariablesToAdd);
 
 	/**
@@ -446,7 +446,7 @@ public:
 	 * @param System The Niagara System to remove variables from
 	 * @param VariablesToRemove Array of variable definitions identifying which variables to remove
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void RemoveUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_Variable>& VariablesToRemove);
 
 	/**
@@ -459,7 +459,7 @@ public:
 	 * @param EmitterName Name for the new emitter instance
 	 * @return Topology of the newly added emitter with all scripts and modules walked
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static FNiagaraExt_EmitterTopology AddEmitter(UNiagaraSystem* System, UNiagaraEmitter* TemplateEmitter, FName EmitterName);
 
 	/**
@@ -468,7 +468,7 @@ public:
 	 *
 	 * @param EmitterToRemove Reference to the emitter to remove from the system
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterToRemove);
 
 	/**
@@ -481,7 +481,7 @@ public:
 	 * @param RendererClass The class of renderer to create (e.g., UNiagaraSpriteRendererProperties)
 	 * @return Renderer reference (Index + RendererClass) for the newly added renderer.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static FNiagaraExt_RendererRef AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass);
 
 	/**
@@ -490,7 +490,7 @@ public:
 	 *
 	 * @param RendererToRemove Reference to the renderer to remove
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove);
 
 	/**
@@ -502,7 +502,7 @@ public:
 	 * @param ModuleAsset The module script asset to add to the stack
 	 * @return Topology of the newly added module with all inputs populated
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static FNiagaraExt_ModuleTopology AddModule(const FNiagaraExt_StackItemReference& ModuleLocationRef, const UNiagaraScript* ModuleAsset);
 
 	/**
@@ -511,7 +511,7 @@ public:
 	 *
 	 * @param ModuleToRemove Reference to the module to remove from the stack
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove);
 
 	/**
@@ -521,7 +521,7 @@ public:
 	 * @param ModuleRef Reference to the module to enable or disable
 	 * @param bEnabled True to enable the module, false to disable it
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void SetModuleEnabled(const FNiagaraExt_StackItemReference& ModuleRef, bool bEnabled);
 
 	/**
@@ -534,7 +534,7 @@ public:
 	 * @param Parameters Array of parameter entries, each with a variable (name + type) and an optional default value
 	 * @return Topology of the newly added module, including all its inputs
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static FNiagaraExt_ModuleTopology AddSetParametersModule(const FNiagaraExt_StackItemReference& ModuleLocationRef, const TArray<FNiagaraExt_SetParameterEntry>& Parameters);
 
 	/**
@@ -546,7 +546,7 @@ public:
 	 * @param Entry The parameter to add (variable name, type, and optional default value)
 	 * @return Updated topology of the module after the parameter is added
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static FNiagaraExt_ModuleTopology AddSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, const FNiagaraExt_SetParameterEntry& Entry);
 
 	/**
@@ -557,7 +557,7 @@ public:
 	 * @param ModuleRef Reference to the existing SetParameters module
 	 * @param ParameterName Name of the parameter to remove
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static void RemoveSetParameterEntry(const FNiagaraExt_StackItemReference& ModuleRef, FName ParameterName);
 
 	/**
@@ -568,7 +568,7 @@ public:
 	 * @param InputData The new value and configuration to apply to the input
 	 * @return The value now stored on the input after the operation
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Edit")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Edit")
 	static FNiagaraExt_StackInputValue SetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, const FNiagaraExt_StackInputValue& InputData);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -580,7 +580,7 @@ public:
 	 * @param System The Niagara System to query.
 	 * @return Async result whose Value carries aggregate and per-script compile state.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Status")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Status")
 	static UNiagaraToolset_AsyncSystemCompileState* GetSystemCompileState(UNiagaraSystem* System);
 
 	/*
@@ -589,7 +589,7 @@ public:
 	 * @param System The Niagara System to query.
 	 * @return Async result whose Value carries all stack issues across the system and its emitters.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Status")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Status")
 	static UNiagaraToolset_AsyncStackIssues* GetStackIssues(UNiagaraSystem* System);
 
 	/*
@@ -601,7 +601,7 @@ public:
 	 * @param FixId   FixId from a prior FNiagaraExt_StackIssueFix.
 	 * @return Async result carrying the fix outcome and a post-fix stack-issues snapshot.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Status")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Status")
 	static UNiagaraToolset_AsyncApplyStackIssueFixResult* ApplyStackIssueFix(UNiagaraSystem* System, FString IssueId, FString FixId);
 
 	//////////////////////////////////////////////////////////////////////////

@@ -112,7 +112,7 @@ public:
 	 *
 	 * @return Configured groups, or an empty array if none are configured in NiagaraToolsetsSettings.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Assets")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Assets")
 	static TArray<FNiagaraToolsetAssetDiscoveryGroup> GetAssetDiscoveryInfo();
 
 	/**
@@ -127,7 +127,7 @@ public:
 	 * @param bIncludeDeprecated When false, assets marked deprecated are excluded.
 	 * @return Matching AssetData rows. Round-trip through GetNiagaraScriptDigest to decode tag metadata (FAssetData JSON does not serialize the tag map).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Assets")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Assets")
 	static TArray<FAssetData> FindNiagaraScripts(
 		FString FolderPath,
 		FString Name,
@@ -143,7 +143,7 @@ public:
 	 * @param ObjectPath Full object path of the script (e.g. "/Niagara/Modules/Spawn/Initialize Particle.Initialize Particle").
 	 * @return Decoded digest, or a default-initialized digest on lookup failure.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Assets")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Assets")
 	static FNiagaraExt_ScriptDigest GetNiagaraScriptDigest(FString ObjectPath);
 
 	/**
@@ -156,7 +156,7 @@ public:
 	 * @param VersionTarget Which version(s) of the script to update.
 	 * @return Result reporting success and the number of versions touched.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Assets")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Assets")
 	static FNiagaraExt_SetScriptMetadataResult SetNiagaraScriptDescription(
 		FString ObjectPath,
 		FString NewDescription,
