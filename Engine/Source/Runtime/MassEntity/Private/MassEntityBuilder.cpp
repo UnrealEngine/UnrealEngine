@@ -290,7 +290,7 @@ FMassEntityHandle FEntityBuilder::Commit()
 	CacheSharedFragmentValue();
 	CacheArchetypeHandle();
 
-	if (bForceDeferred || EntityManager->RequiresDeferredCommands())
+	if (bForceDeferred || EntityManager->IsProcessing())
 	{
 		// we need to issue commands in this case
 		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(

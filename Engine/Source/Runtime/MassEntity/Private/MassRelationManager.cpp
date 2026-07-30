@@ -281,7 +281,7 @@ namespace UE::Mass
 			? TNotNull<const UScriptStruct*>(RelationData.Traits.RoleTraits[static_cast<int32>(ERelationRole::Object)].Element)
 			: RelationTypeTag;
 
-		if (EntityManager.RequiresDeferredCommands())
+		if (EntityManager.IsProcessing())
 		{
 			TUniquePtr<FMassCommandAddElement> ElementAddingCommand = MakeUnique<FMassCommandAddElement>(SubjectElement);
 
@@ -328,7 +328,7 @@ namespace UE::Mass
 				GatherHierarchy(RelationData, Subject, SubSubjects, StartingDepth + 2);
 			}
 
-			if (EntityManager.RequiresDeferredCommands())
+			if (EntityManager.IsProcessing())
 			{
 				for (uint32 Depth = MinDepth; Depth < SubSubjects.Num(); ++Depth)
 				{

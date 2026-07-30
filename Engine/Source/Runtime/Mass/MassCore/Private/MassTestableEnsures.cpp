@@ -8,7 +8,7 @@ DEFINE_LOG_CATEGORY(LogMassTestableEnsures);
 
 namespace UE::Mass::Test
 {
-	std::atomic<int32> TestsInProgress{0};
+	int32 TestsInProgress = 0;
 }
 
 #endif // !UE_BUILD_SHIPPING && !UE_BUILD_TEST
