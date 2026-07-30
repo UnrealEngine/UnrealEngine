@@ -110,10 +110,11 @@ void FToolsetLibrarySpec::Define()
 			// Bail rather than TestFalse(SkipProps && ...): that form also passes when there is no
 			// properties object at all, turning a missing schema into a green result.
 			if (!TestTrue(TEXT("skipped has properties"),
-				Skipped.IsValid() && Skipped->TryGetObjectField(TEXT("properties"), SkipProps) && SkipProps && SkipProps->IsValid()))
+				Skipped.IsValid() && Skipped->TryGetObjectField(TEXT("properties"), SkipProps) && SkipProps && (*SkipProps)))
 			{
 				return;
 			}
+			check(SkipProps && *SkipProps);
 			TestFalse(TEXT("visibleProperty omitted when skipped"), (*SkipProps)->HasField(TEXT("visibleProperty")));
 		});
 	});
