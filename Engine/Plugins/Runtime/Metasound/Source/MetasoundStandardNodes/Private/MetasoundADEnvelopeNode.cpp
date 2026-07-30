@@ -79,6 +79,10 @@ namespace Metasound
 			}
 		};
 
+		/** Envelope-finished frames for one call: 1 entry at block rate, or one per loop completion at audio rate.
+		 *  8 covers 8 completions in a block; a loop period under NumFramesPerBlock/8 spills to the heap that block. */
+		using FFinishedFrames = TArray<int32, TInlineAllocator<8>>;
+
 		template<typename ValueType>
 		struct TADEnvelope
 		{
@@ -87,7 +91,7 @@ namespace Metasound
 		template<>
 		struct TADEnvelope<float>
 		{
-			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, TArray<int32>& OutFinishedFrames, float& OutEnvelopeValue)
+			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, FFinishedFrames& OutFinishedFrames, float& OutEnvelopeValue)
 			{
 				// Don't need to do anything if we're not generating the envelope at the top of the block since this is a block-rate envelope
 				if (StartFrame > 0 || InState.CurrentSampleIndex == INDEX_NONE)
@@ -149,7 +153,7 @@ namespace Metasound
 		template<>
 		struct TADEnvelope<FAudioBuffer>
 		{
-			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, TArray<int32>& OutFinishedFrames, FAudioBuffer& OutEnvelopeValue)
+			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, FFinishedFrames& OutFinishedFrames, FAudioBuffer& OutEnvelopeValue)
 			{
 				// If we are not active zero the buffer and early exit
 				if (InState.CurrentSampleIndex == INDEX_NONE)
@@ -398,10 +402,10 @@ namespace Metasound
 				// OnPreTrigger
 				[&](int32 StartFrame, int32 EndFrame)
 				{
-					TArray<int32> FinishedFrames;
-					TADEnvelope<ValueType>::GetNextEnvelopeOutput(EnvState, StartFrame, EndFrame, FinishedFrames, *OutputEnvelope);
+					ScratchFinishedFrames.Reset();
+					TADEnvelope<ValueType>::GetNextEnvelopeOutput(EnvState, StartFrame, EndFrame, ScratchFinishedFrames, *OutputEnvelope);
 
-					for (int32 FrameFinished : FinishedFrames)
+					for (int32 FrameFinished : ScratchFinishedFrames)
 					{
 						OnDone->TriggerFrame(FrameFinished);
 					}
@@ -418,9 +422,9 @@ namespace Metasound
 					EnvState.EnvEase.SetValue(EnvState.StartingEnvelopeValue, true /* bInit */);
 
 					// Generate the output (this will no-op if we're block rate)
-					TArray<int32> FinishedFrames;
-					TADEnvelope<ValueType>::GetNextEnvelopeOutput(EnvState, StartFrame, EndFrame, FinishedFrames, *OutputEnvelope);
-					for (int32 FrameFinished : FinishedFrames)
+					ScratchFinishedFrames.Reset();
+					TADEnvelope<ValueType>::GetNextEnvelopeOutput(EnvState, StartFrame, EndFrame, ScratchFinishedFrames, *OutputEnvelope);
+					for (int32 FrameFinished : ScratchFinishedFrames)
 					{
 						OnDone->TriggerFrame(FrameFinished);
 					}
@@ -450,6 +454,9 @@ namespace Metasound
 		int32 NumFramesPerBlock = 0;
 
 		ADEnvelopeNodePrivate::FEnvState EnvState;
+
+		// Reused each block instead of a fresh local; the Execute lambdas run sequentially, so sharing is safe.
+		ADEnvelopeNodePrivate::FFinishedFrames ScratchFinishedFrames;
 	};
 
 	/** TADEnvelopeNode

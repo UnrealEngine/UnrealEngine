@@ -110,6 +110,10 @@ namespace Metasound
 		};
 
 
+		/** Envelope-stage transition frames for one call. ADSR never loops and each stage change is one-shot, so all
+		 *  three arrays take at most 1 entry per Execute; 2 slots (8 bytes) leave headroom without a heap block. */
+		using FTransitionFrames = TArray<int32, TInlineAllocator<2>>;
+
 		struct FFloatADSREnvelope
 		{
 			static void GetInitialOutputEnvelope(float& OutputEnvelope)
@@ -122,7 +126,7 @@ namespace Metasound
 				return InOperatorSettings.GetActualBlockRate();
 			}
 
-			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, TArray<int32>& OutOnDecayFrames, TArray<int32>& OutOnSustainFrames, TArray<int32>& OutOnDoneFrames, float& OutEnvelopeValue)
+			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, FTransitionFrames& OutOnDecayFrames, FTransitionFrames& OutOnSustainFrames, FTransitionFrames& OutOnDoneFrames, float& OutEnvelopeValue)
 			{
 				// Don't need to do anything if we're not generating the envelope at the top of the block since this is a block-rate envelope
 				if (StartFrame > 0)
@@ -233,7 +237,7 @@ namespace Metasound
 					return InOperatorSettings.GetSampleRate();
 			}
 
-			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, TArray<int32>& OutOnDecayFrames, TArray<int32>& OutOnSustainFrames, TArray<int32>& OutOnDoneFrames, FAudioBuffer& OutEnvelopeValue)
+			static void GetNextEnvelopeOutput(FEnvState& InState, int32 StartFrame, int32 EndFrame, FTransitionFrames& OutOnDecayFrames, FTransitionFrames& OutOnSustainFrames, FTransitionFrames& OutOnDoneFrames, FAudioBuffer& OutEnvelopeValue)
 			{
 				// If we are not active zero the buffer and early exit
 				if (InState.CurrentSampleIndex == INDEX_NONE)
@@ -672,22 +676,22 @@ namespace Metasound
 
 		void ProcessEnvelopeOutput(int32 InStartFrame, int32 InEndFrame)
 		{
-			TArray<int32> OnDecayFrames;
-			TArray<int32> OnSustainFrames;
-			TArray<int32> OnDoneFrames;
-			EnvelopeClass::GetNextEnvelopeOutput(EnvState, InStartFrame, InEndFrame, OnDecayFrames, OnSustainFrames, OnDoneFrames, *OutputEnvelope);
+			ScratchOnDecayFrames.Reset();
+			ScratchOnSustainFrames.Reset();
+			ScratchOnDoneFrames.Reset();
+			EnvelopeClass::GetNextEnvelopeOutput(EnvState, InStartFrame, InEndFrame, ScratchOnDecayFrames, ScratchOnSustainFrames, ScratchOnDoneFrames, *OutputEnvelope);
 
-			for (int32 OnDecayFrame : OnDecayFrames)
+			for (int32 OnDecayFrame : ScratchOnDecayFrames)
 			{
 				OnDecayTrigger->TriggerFrame(OnDecayFrame);
 			}
 
-			for (int32 OnSustainFrame : OnSustainFrames)
+			for (int32 OnSustainFrame : ScratchOnSustainFrames)
 			{
 				OnSustainTrigger->TriggerFrame(OnSustainFrame);
 			}
 
-			for (int32 OnDoneFrame : OnDoneFrames)
+			for (int32 OnDoneFrame : ScratchOnDoneFrames)
 			{
 				OnDone->TriggerFrame(OnDoneFrame);
 			}
@@ -779,6 +783,11 @@ namespace Metasound
 		int32 NumFramesPerBlock = 0;
 
 		ADSREnvelopeNodePrivate::FEnvState EnvState;
+
+		// Reused each call instead of fresh locals; ProcessEnvelopeOutput runs sequentially within Execute.
+		ADSREnvelopeNodePrivate::FTransitionFrames ScratchOnDecayFrames;
+		ADSREnvelopeNodePrivate::FTransitionFrames ScratchOnSustainFrames;
+		ADSREnvelopeNodePrivate::FTransitionFrames ScratchOnDoneFrames;
 	};
 
 	/** TADSREnvelopeNode

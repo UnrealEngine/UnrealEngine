@@ -221,6 +221,9 @@ namespace Metasound
 				MultiChannelOutputView.Emplace(AudioBuffer->GetData(), AudioBuffer->Num());
 			}
 
+			// Sized once: the channel count is fixed for the operator's lifetime, so slicing never allocates.
+			ScratchOutputSlice.SetNum(MultiChannelOutputView.Num());
+
 			const float SampleRate = InArgs.Settings.GetSampleRate();
 			const int32 NumChannels = OutputAudioBuffers.Num();
 			FSoundWaveProxyPlayer::FSettings PlayerSettings(SampleRate, NumChannels);
@@ -478,8 +481,8 @@ namespace Metasound
 			TArray<FSoundWaveProxyPlayer::FSourceEvent> SourceEvents;
 			if (NumFramesToGenerate > 0)
 			{
-				Audio::FMultichannelBufferView OutputSlice = Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToGenerate);
-				ProxyPlayer->RenderMultiChannelAudio(StartFrame, OutputSlice, SourceEvents);
+				Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToGenerate, ScratchOutputSlice);
+				ProxyPlayer->RenderMultiChannelAudio(StartFrame, ScratchOutputSlice, SourceEvents);
 				bIsPlaying = !ProxyPlayer->IsFinished();
 			}
 
@@ -514,8 +517,8 @@ namespace Metasound
 			const int32 NumFramesToZero = EndFrame - StartFrame;
 			if (NumFramesToZero > 0)
 			{
-				Audio::FMultichannelBufferView OutputSlice = Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToZero);
-				for (TArrayView<float>& ChannelView : OutputSlice)
+				Audio::SliceMultichannelBufferView(MultiChannelOutputView, StartFrame, NumFramesToZero, ScratchOutputSlice);
+				for (TArrayView<float>& ChannelView : ScratchOutputSlice)
 				{
 					FMemory::Memset(ChannelView.GetData(), 0, ChannelView.Num() * ChannelView.GetTypeSize());
 				}
@@ -593,6 +596,9 @@ namespace Metasound
 		FWaveAsset CurrentWaveAsset;
 		TUniquePtr<FSoundWaveProxyPlayer> ProxyPlayer;
 		Audio::FMultichannelBufferView MultiChannelOutputView;
+		// Reused per-subblock slice of MultiChannelOutputView, sized to the channel count in the constructor so
+		// RenderFrameRange/ZeroFrameRange never heap-allocate a view array per audio block.
+		Audio::FMultichannelBufferView ScratchOutputSlice;
 	};
 
 	class FWavePlayerOperatorFactory : public IOperatorFactory

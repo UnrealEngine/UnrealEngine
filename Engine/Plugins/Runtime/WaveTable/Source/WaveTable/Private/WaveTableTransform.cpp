@@ -10,9 +10,14 @@
 
 void FWaveTableTransform::Apply(float& InOutValue, bool bInBipolar) const
 {
-	FWaveTableData TempTable(TArrayView<float>{ &InOutValue, 1 }, 0.0f);
+	// Per-thread scratch: one 4-byte alloc per thread
+	constexpr float InitialSample = 0.0f;
+	static thread_local FWaveTableData TempTable(TArrayView<const float>{ &InitialSample, 1 }, 0.0f);
+
 	TArrayView<float> TempData;
 	TempTable.GetDataView(TempData);
+	TempData[0] = InOutValue;
+	TempTable.SetFinalValue(0.0f);
 
 	// If no table data is cached, attempt to sample from curve
 	if (TableData.IsEmpty())

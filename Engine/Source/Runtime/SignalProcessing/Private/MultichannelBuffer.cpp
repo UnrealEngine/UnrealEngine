@@ -91,11 +91,17 @@ namespace Audio
 	FMultichannelBufferView SliceMultichannelBufferView(const FMultichannelBufferView& View, int32 InStartFrameIndex, int32 InNumFrames)
 	{
 		FMultichannelBufferView OutView;
+		SliceMultichannelBufferView(View, InStartFrameIndex, InNumFrames, OutView);
+		return OutView;
+	}
+
+	void SliceMultichannelBufferView(const FMultichannelBufferView& View, int32 InStartFrameIndex, int32 InNumFrames, FMultichannelBufferView& OutView)
+	{
+		OutView.SetNum(View.Num(), EAllowShrinking::No);
 		for (int32 ChannelIndex = 0; ChannelIndex < View.Num(); ChannelIndex++)
 		{
-			OutView.Emplace(View[ChannelIndex].Slice(InStartFrameIndex, InNumFrames));
+			OutView[ChannelIndex] = View[ChannelIndex].Slice(InStartFrameIndex, InNumFrames);
 		}
-		return OutView;
 	}
 
 	void ShiftMultichannelBufferView(int32 InNumFrames, FMultichannelBufferView& View)

@@ -64,6 +64,10 @@ namespace Audio
 	/** Slice a multichannel buffer view to a given frame range. */
 	SIGNALPROCESSING_API FMultichannelBufferView SliceMultichannelBufferView(const FMultichannelBufferView& View, int32 InStartFrameIndex, int32 InNumFrames);
 
+	/** Slice a multichannel buffer view into an existing view array. Does not allocate when OutView already holds
+	 *  one entry per channel, so it is safe to call on the audio render thread with a reused OutView. */
+	SIGNALPROCESSING_API void SliceMultichannelBufferView(const FMultichannelBufferView& View, int32 InStartFrameIndex, int32 InNumFrames, FMultichannelBufferView& OutView);
+
 	/** Shift the start frame of a multichannel buffer view to a given number of frames. */
 	SIGNALPROCESSING_API void ShiftMultichannelBufferView(int32 InNumFrames, FMultichannelBufferView& View);
 }
