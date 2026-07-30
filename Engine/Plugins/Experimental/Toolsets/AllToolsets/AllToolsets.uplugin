@@ -31,6 +31,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ConsoleToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "ConversationToolset",
 			"Enabled": true
 		},
