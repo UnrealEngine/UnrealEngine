@@ -374,10 +374,16 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 						else
 						{
 							// Record that we're about to process potentially unsafe data so we can warn after loading.
-							UnsafeTypesProcessed.Add(UnprocessedData->TypeName);
-							UE_LOGF(LogChaosVDEditor, Log,
-								"[%ls] Processing non-backwards-compatible data type [%ls] with Safe Loading Mode disabled. Enable Safe Loading Mode in CVD General Settings if CVD crashes unexpectedly.",
-								ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
+							// Log only on the first occurrence per type to avoid per-frame spam.
+							const bool bFirstOccurrence = !UnsafeTypesProcessed.Contains(UnprocessedData->TypeName);
+							if (bFirstOccurrence)
+							{
+								UnsafeTypesProcessed.Add(UnprocessedData->TypeName);
+
+								UE_LOGF(LogChaosVDEditor, Log,
+									"[%ls] Processing non-backwards-compatible data type [%ls] with Safe Loading Mode disabled. Enable Safe Loading Mode in CVD General Settings if CVD crashes unexpectedly.",
+									ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
+							}
 						}
 					}
 
@@ -1010,12 +1016,16 @@ FChaosVDFrameStageData* FChaosVDTraceProvider::GetCurrentSolverStageDataForCurre
 			{
 				return CreateInBetweenSolverStage(*FrameData);
 			}
+			// Empty with no CreateNewIfEmpty: fall through to CreateNewIfClosed below,
+			// since no open stage exists (equivalent to all stages being closed).
 		}
-
-		FChaosVDFrameStageData& CurrentSolverStage = FrameData->SolverSteps.Last();
-		if (EnumHasAnyFlags(CurrentSolverStage.StageFlags, EChaosVDSolverStageFlags::Open))
+		else
 		{
-			return &CurrentSolverStage;
+			FChaosVDFrameStageData& CurrentSolverStage = FrameData->SolverSteps.Last();
+			if (EnumHasAnyFlags(CurrentSolverStage.StageFlags, EChaosVDSolverStageFlags::Open))
+			{
+				return &CurrentSolverStage;
+			}
 		}
 
 		if (EnumHasAnyFlags(Flags, EChaosVDSolverStageAccessorFlags::CreateNewIfClosed))
