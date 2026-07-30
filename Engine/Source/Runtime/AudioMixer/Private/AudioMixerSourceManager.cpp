@@ -808,15 +808,19 @@ namespace Audio
 			GameThreadInfo.ModulationVolume.Add(1.0f);
 		}
 
-		// Initialize the source buffer memory usage to max source scratch buffers (num frames times max source channels)
-		for (int32 SourceId = 0; SourceId < NumTotalSources; ++SourceId)
+		// Optionally pre-allocate the per-source working buffers to the max channel count so the
+		// render thread never allocates them mid-run.
+		if (AudioMixerCVars::PreAllocateSourceBuffers)
 		{
-			FSourceInfo& SourceInfo = SourceInfos[SourceId];
+			for (int32 SourceId = 0; SourceId < NumTotalSources; ++SourceId)
+			{
+				FSourceInfo& SourceInfo = SourceInfos[SourceId];
 
-			SourceInfo.SourceBuffer.Reset(NumOutputFrames * 8);
-			SourceInfo.PreDistanceAttenuationBuffer.Reset(NumOutputFrames * 8);
-			SourceInfo.SourceEffectScratchBuffer.Reset(NumOutputFrames * 8);
-			SourceInfo.AudioPluginOutputData.AudioBuffer.Reset(NumOutputFrames * 2);
+				SourceInfo.SourceBuffer.Reset(NumOutputFrames * 8);
+				SourceInfo.PreDistanceAttenuationBuffer.Reset(NumOutputFrames * 8);
+				SourceInfo.SourceEffectScratchBuffer.Reset(NumOutputFrames * 8);
+				SourceInfo.AudioPluginOutputData.AudioBuffer.Reset(NumOutputFrames * 2);
+			}
 		}
 
 		// Cache the spatialization plugin
@@ -1148,11 +1152,23 @@ namespace Audio
 		SourceInfo.LowPassFilter.Reset();
 		SourceInfo.HighPassFilter.Reset();
 		SourceInfo.CurrentPCMBuffer = nullptr;
-		SourceInfo.SourceBuffer.Reset();
-		SourceInfo.PreDistanceAttenuationBuffer.Reset();
-		SourceInfo.PostDistanceAttenuationBuffer.Empty();
-		SourceInfo.SourceEffectScratchBuffer.Reset();
-		SourceInfo.AudioPluginOutputData.AudioBuffer.Reset();
+		if (AudioMixerCVars::PreAllocateSourceBuffers)
+		{
+			SourceInfo.SourceBuffer.Reset();
+			SourceInfo.PreDistanceAttenuationBuffer.Reset();
+			SourceInfo.PostDistanceAttenuationBuffer.Empty();
+			SourceInfo.SourceEffectScratchBuffer.Reset();
+			SourceInfo.AudioPluginOutputData.AudioBuffer.Reset();
+		}
+		else
+		{
+			// Not pre-allocating: free the scratch buffers so released sources don't retain memory.
+			SourceInfo.SourceBuffer.Empty();
+			SourceInfo.PreDistanceAttenuationBuffer.Empty();
+			SourceInfo.PostDistanceAttenuationBuffer.Empty();
+			SourceInfo.SourceEffectScratchBuffer.Empty();
+			SourceInfo.AudioPluginOutputData.AudioBuffer.Empty();
+		}
 		SourceInfo.CurrentFrameIndex = 0;
 		SourceInfo.NumFramesPlayed = 0;
 		SourceInfo.bIs3D = false;
@@ -2544,9 +2560,6 @@ namespace Audio
 		SourceInfo.PreDistanceAttenuationBuffer.Reset();
 		SourceInfo.PreDistanceAttenuationBuffer.AddZeroed(NumSamples);
 
-		SourceInfo.SourceEffectScratchBuffer.Reset();
-		SourceInfo.SourceEffectScratchBuffer.AddZeroed(NumSamples);
-
 		SourceInfo.SourceBuffer.Reset();
 		SourceInfo.SourceBuffer.AddZeroed(NumSamples);
 
@@ -3414,9 +3427,11 @@ namespace Audio
 			}
 			SourceInfo.SourceEffectInputData.SpatParams = SourceInfo.SpatParams;
 
-			// Get a ptr to pre-distance attenuation buffer ptr
+			SourceInfo.SourceEffectScratchBuffer.Reset();
+			SourceInfo.SourceEffectScratchBuffer.AddZeroed(NumSamples);
 			float* OutputSourceEffectBufferPtr = SourceInfo.SourceEffectScratchBuffer.GetData();
 
+			// Get a ptr to pre-distance attenuation buffer ptr
 			SourceInfo.SourceEffectInputData.InputSourceEffectBufferPtr = SourceInfo.PreDistanceAttenuationBuffer.GetData();
 			SourceInfo.SourceEffectInputData.NumSamples = NumSamples;
 

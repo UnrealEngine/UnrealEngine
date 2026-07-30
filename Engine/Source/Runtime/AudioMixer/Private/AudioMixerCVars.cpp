@@ -17,6 +17,14 @@ namespace AudioMixerCVars
 		TEXT("0: Disabled, 1: Enabled"),
 		ECVF_SaveForNextBoot);
 
+	int32 PreAllocateSourceBuffers = 0;
+	FAutoConsoleVariableRef CVarPreAllocateSourceBuffers(
+		TEXT("au.PreAllocateSourceBuffers"),
+		PreAllocateSourceBuffers,
+		TEXT("Whether to pre-allocate per-source scratch buffers to their max channel count when the source manager initializes and keep them across source release.\n")
+		TEXT("0: Allocate on demand and free on source release (default); 1: Pre-allocate and retain."),
+		ECVF_Default);
+
 #if ENABLE_AUDIO_DEBUG
 	FAutoConsoleCommand AudioRenderSchedulerDumpCmd(
 		TEXT("au.RenderScheduler.dump"),
