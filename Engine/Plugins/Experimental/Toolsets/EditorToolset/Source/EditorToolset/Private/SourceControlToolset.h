@@ -108,7 +108,7 @@ public:
 	 * @param AssetPath Content path of the asset.
 	 * @return The asset's source-control state.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
 	static FAssetSourceControlState GetAssetSourceControlState(const FString& AssetPath);
 
 	/**
@@ -122,7 +122,7 @@ public:
 	 * @param Revision Provider-specific revision identifier. Empty loads the latest revision.
 	 * @return The content path of the loaded revision.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
 	static UToolCallAsyncResultString* LoadAssetRevision(
 		const FString& AssetPath, const FString& Revision);
 
@@ -131,7 +131,7 @@ public:
 	 * @param AssetPath Content path of the asset (e.g. "/Game/Foo/MyAsset").
 	 * @return The revision history in newest-first order.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
 	static UToolCallAsyncResultAssetRevisions* ListAssetRevisions(
 		const FString& AssetPath);
 
@@ -143,7 +143,7 @@ public:
 	 * @return Provider-specific identifier for the new changelist (e.g. the
 	 *         Perforce changelist number as a string).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SourceControlToolset")
 	static UToolCallAsyncResultString* CreateChangelist(
 		const TArray<FString>& AssetPaths, const FString& Description);
 
@@ -156,6 +156,6 @@ public:
 	 *
 	 * @return Content paths of the opened assets.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "SourceControlToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SourceControlToolset")
 	static TArray<FString> GetCheckedOutAssets();
 };

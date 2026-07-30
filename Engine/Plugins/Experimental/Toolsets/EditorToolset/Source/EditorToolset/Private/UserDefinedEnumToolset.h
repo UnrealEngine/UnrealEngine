@@ -50,7 +50,7 @@ public:
 	 * @param AssetName The name of the new asset.
 	 * @return The created enum.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedEnumToolset")
 	static UUserDefinedEnum* Create(const FString& FolderPath, const FString& AssetName);
 
 	/**
@@ -58,7 +58,7 @@ public:
 	 * @param Enum The enum to read.
 	 * @return The enumerators, ordered by index.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UserDefinedEnumToolset")
 	static TArray<FUserDefinedEnumerator> GetEnumerators(UUserDefinedEnum* Enum);
 
 	/**
@@ -67,7 +67,7 @@ public:
 	 * @param DisplayName The display name for the new enumerator. If empty, a default name is used.
 	 * @return The appended enumerator.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedEnumToolset")
 	static FUserDefinedEnumerator AddEnumerator(UUserDefinedEnum* Enum, const FString& DisplayName);
 
 	/**
@@ -75,7 +75,7 @@ public:
 	 * @param Enum The enum to modify.
 	 * @param Index The index of the enumerator to remove.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedEnumToolset")
 	static void RemoveEnumerator(UUserDefinedEnum* Enum, int32 Index);
 
 	/**
@@ -84,7 +84,7 @@ public:
 	 * @param Index The index of the enumerator.
 	 * @param DisplayName The new display name. Must be non-empty and unique within the enum.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedEnumToolset")
 	static void SetDisplayName(UUserDefinedEnum* Enum, int32 Index, const FString& DisplayName);
 
 	/**
@@ -93,7 +93,7 @@ public:
 	 * @param FromIndex The current index of the enumerator.
 	 * @param ToIndex The index to move it to.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedEnumToolset")
 	static void MoveEnumerator(UUserDefinedEnum* Enum, int32 FromIndex, int32 ToIndex);
 
 	/**
@@ -101,7 +101,7 @@ public:
 	 * @param Enum The enum to read.
 	 * @return True if the enum is a bitflags type.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UserDefinedEnumToolset")
 	static bool IsBitflags(UUserDefinedEnum* Enum);
 
 	/**
@@ -109,7 +109,7 @@ public:
 	 * @param Enum The enum to modify.
 	 * @param bEnabled Whether the enum should be a bitflags type.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedEnumToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedEnumToolset")
 	static void SetBitflags(UUserDefinedEnum* Enum, bool bEnabled);
 
 private:

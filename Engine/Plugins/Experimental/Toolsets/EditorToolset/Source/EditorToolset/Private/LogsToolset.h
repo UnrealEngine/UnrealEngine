@@ -28,7 +28,7 @@ public:
 	 *   session's log file.
 	 * @return A list of matching log entries in chronological order.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "LogsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LogsToolset")
 	static TArray<FString> GetLogEntries(
 		const FString& Category = TEXT(""), const FString& Pattern = TEXT(""), int32 MaxEntries = 1000,
 		const FString& LogFilePath = TEXT(""));
@@ -40,7 +40,7 @@ public:
 	 *   categories are used.
 	 * @return A sorted list of log category names, e.g. ["LogBlueprint", "LogTemp"].
 	 */
-	UFUNCTION(meta = (AICallable), Category = "LogsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LogsToolset")
 	static TArray<FString> GetLogCategories(
 		const FString& Filter = TEXT(""), const FString& LogFilePath = TEXT(""));
 
@@ -51,7 +51,7 @@ public:
 	 *   "Warning", "Display", "Log", "Verbose", or "VeryVerbose". Raises a script error
 	 *   if the category is not found.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "LogsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LogsToolset")
 	static FString GetVerbosity(const FString& Category);
 
 	/**
@@ -60,7 +60,7 @@ public:
 	 * @param Verbosity The verbosity level: one of "NoLogging", "Fatal", "Error",
 	 *   "Warning", "Display", "Log", "Verbose", or "VeryVerbose".
 	 */
-	UFUNCTION(meta = (AICallable), Category = "LogsToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "LogsToolset")
 	static void SetVerbosity(const FString& Category, const FString& Verbosity);
 
 private:

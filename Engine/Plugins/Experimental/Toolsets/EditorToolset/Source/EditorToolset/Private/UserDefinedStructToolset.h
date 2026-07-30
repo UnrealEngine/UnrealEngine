@@ -69,14 +69,14 @@ public:
 	 * @param AssetName The name of the new asset.
 	 * @return The created struct.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static UUserDefinedStruct* Create(const FString& FolderPath, const FString& AssetName);
 
 	/**
 	 * Returns the struct-level developer tooltip.
 	 * @param Struct The struct to read.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UserDefinedStructToolset")
 	static FString GetTooltip(UUserDefinedStruct* Struct);
 
 	/**
@@ -84,7 +84,7 @@ public:
 	 * @param Struct The struct to modify.
 	 * @param Tooltip The new tooltip text.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void SetTooltip(UUserDefinedStruct* Struct, const FString& Tooltip);
 
 	/**
@@ -92,7 +92,7 @@ public:
 	 * @param Struct The struct to read.
 	 * @return The variables in their authored order.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UserDefinedStructToolset")
 	static TArray<FUserDefinedStructVariableInfo> ListVariables(UUserDefinedStruct* Struct);
 
 	/**
@@ -103,7 +103,7 @@ public:
 	 * @param TypeName One of the supported type names above.
 	 * @param Spec Variable spec. Name must be non-empty and unique. ElementType is ignored.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void AddVariable(
 		UUserDefinedStruct* Struct,
 		const FString& TypeName,
@@ -115,7 +115,7 @@ public:
 	 * @param StructType The script-struct type for the new variable.
 	 * @param Spec Variable spec. Name must be non-empty and unique. ElementType is ignored.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void AddStructVariable(
 		UUserDefinedStruct* Struct,
 		UScriptStruct* StructType,
@@ -127,7 +127,7 @@ public:
 	 * @param ObjectClass The class of object this variable will reference.
 	 * @param Spec Variable spec. Name must be non-empty and unique. ElementType is ignored.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void AddObjectVariable(
 		UUserDefinedStruct* Struct,
 		UClass* ObjectClass,
@@ -138,7 +138,7 @@ public:
 	 * @param Struct The struct to modify.
 	 * @param VariableName Friendly name of the variable to remove.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void RemoveVariable(UUserDefinedStruct* Struct, const FString& VariableName);
 
 	/**
@@ -147,7 +147,7 @@ public:
 	 * @param OldName Current friendly name of the variable.
 	 * @param NewName New friendly name. Must be non-empty and unique within the struct.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void RenameVariable(
 		UUserDefinedStruct* Struct, const FString& OldName, const FString& NewName);
 
@@ -157,7 +157,7 @@ public:
 	 * @param VariableName Friendly name of the variable.
 	 * @param DefaultValue String-encoded default value.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void SetVariableDefaultValue(
 		UUserDefinedStruct* Struct, const FString& VariableName, const FString& DefaultValue);
 
@@ -167,7 +167,7 @@ public:
 	 * @param VariableName Friendly name of the variable.
 	 * @param Tooltip Tooltip text.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void SetVariableTooltip(
 		UUserDefinedStruct* Struct, const FString& VariableName, const FString& Tooltip);
 
@@ -177,7 +177,7 @@ public:
 	 * @param VariableName Friendly name of the variable.
 	 * @param bEditableOnInstance Whether the variable can be edited on instances.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void SetVariableEditableOnInstance(
 		UUserDefinedStruct* Struct, const FString& VariableName, bool bEditableOnInstance);
 
@@ -187,7 +187,7 @@ public:
 	 * @param VariableName Friendly name of the variable.
 	 * @param bSaveGame Whether the variable is included in SaveGame serialization.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void SetVariableSaveGame(
 		UUserDefinedStruct* Struct, const FString& VariableName, bool bSaveGame);
 
@@ -198,7 +198,7 @@ public:
 	 * @param RelativeToName Friendly name of the anchor variable.
 	 * @param bAbove True to move above the anchor, false to move below.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UserDefinedStructToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UserDefinedStructToolset")
 	static void MoveVariable(
 		UUserDefinedStruct* Struct,
 		const FString& VariableName,

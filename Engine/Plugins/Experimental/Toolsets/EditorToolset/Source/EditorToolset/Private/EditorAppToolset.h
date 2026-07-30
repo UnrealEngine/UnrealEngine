@@ -307,7 +307,7 @@ public:
 	 * @param ExpireDuration Seconds the toast remains on screen before it fades out.
 	 *   Defaults to 1 (FNotificationInfo's own default).
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void ShowNotification(
 		const FString& Message, EEditorNotificationState State = EEditorNotificationState::None,
 		float ExpireDuration = 1.f);
@@ -318,7 +318,7 @@ public:
 	 * @param AssetPath The path to the asset, e.g. '/Game/Meshes/SM_Cube'.
 	 * @return An image of the asset.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static UToolCallAsyncResultImage* CaptureAssetImage(const FString& AssetPath);
 
 	/*
@@ -331,14 +331,14 @@ public:
 	 * @param AssetPaths The asset paths to fetch, e.g. '/Game/Meshes/SM_Cube'.
 	 * @return An async result whose value is one image per requested path, in request order.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static UToolCallAsyncResultImageArray* GetAssetThumbnails(const TArray<FString>& AssetPaths);
 
 	/*
 	 * Captures an image of the entire editor application as the user sees it.
 	 * @return An image of editor windows as they appear on the users' desktop.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FToolsetImage CaptureEditorImage();
 
 	/*
@@ -361,7 +361,7 @@ public:
 	 *   what's on screen, gizmos and all.
 	 * @return The captured image and associated metadata.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EditorAppToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EditorAppToolset")
 	static FViewportCapture CaptureViewport(
 		TOptional<FTransform> CaptureTransform,
 		TOptional<FViewportAnnotationConfig> Annotations,
@@ -371,7 +371,7 @@ public:
 	 * Gets the currently selected actors in the level editor.
 	 * @return A list of the currently selected actors.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<AActor*> GetSelectedActors();
 
 	/*
@@ -382,7 +382,7 @@ public:
 	 * @param Asset The asset whose editor selection to query. Open the editor first with OpenEditorForAsset.
 	 * @return The selection within the asset's editor. Empty if the asset is not open in an editor.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FAssetEditorSelection GetAssetEditorSelection(UObject* Asset);
 
 	/*
@@ -393,21 +393,21 @@ public:
 	 * @param Objects The objects to select: graph nodes (UEdGraphNode), plus widgets (UWidget) for
 	 *   Widget editors. An empty array clears the selection.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SelectAssetEditorObjects(UObject* Asset, const TArray<UObject*>& Objects);
 
 	/*
 	 * Selects the specified actors in the current scene.
 	 * @param Actors The actors to select.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SelectActors(const TArray<AActor*>& Actors);
 
 	/*
 	 * Gets the folder paths selected across all open scene outliners.
 	 * @return Paths of folders currently selected in the level outliners.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FString> GetSelectedOutlinerFolders();
 
 	/*
@@ -416,21 +416,21 @@ public:
 	 * are preserved.
 	 * @param FolderPaths The folder paths to select.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SelectOutlinerFolders(const TArray<FString>& FolderPaths);
 
 	/*
 	 * Returns the position and rotation of the level viewport camera.
 	 * @return The transform for the level viewport camera.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FTransform GetCameraTransform();
 
 	/*
 	 * Sets the position and rotation of the level viewport camera.
 	 * @param Transform The transform to apply to the viewport camera.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SetCameraTransform(const FTransform& Transform);
 
 	/*
@@ -438,14 +438,14 @@ public:
 	 * Cannot be called while PIE is active.
 	 * @param Actors The actors to focus the level camera on.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void FocusOnActors(const TArray<AActor*>& Actors);
 
 	/*
 	 * Returns all actors in the current level whose bounds intersect the viewport frustum.
 	 * @return The actors that are at least partially in view.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<AActor*> GetVisibleActors();
 
 	/*
@@ -453,7 +453,7 @@ public:
 	 * @param Position The world space position to convert.
 	 * @return The normalized screen-space coordinates for the position if it is in view.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FVector2D WorldPosToScreenCoords(FVector Position);
 
 	/*
@@ -462,7 +462,7 @@ public:
 	 * @param TraceDistance The maximum distance to trace within the scene.
 	 * @return The world-space coordinates of the intersection point.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FVector ScreenCoordsToWorld(FVector2D Coords, float TraceDistance = 100000.f);
 
 	/*
@@ -470,14 +470,14 @@ public:
 	 * Wireframe, Lighting-only, complexity visualizations).
 	 * @param ViewMode The view mode to apply.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SetViewportViewMode(TEnumAsByte<EViewModeIndex> ViewMode);
 
 	/*
 	 * Lists every engine show flag with its display name and editor group.
 	 * @return One entry per show flag.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FShowFlagInfo> ListShowFlags();
 
 	/*
@@ -486,7 +486,7 @@ public:
 	 * @param FlagName The show flag name (see ListShowFlags).
 	 * @return True if the flag is enabled, false if disabled.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static bool GetShowFlag(const FString& FlagName);
 
 	/*
@@ -495,14 +495,14 @@ public:
 	 * @param FlagName The show flag name (see ListShowFlags).
 	 * @param bEnabled Whether to enable or disable the flag.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SetShowFlag(const FString& FlagName, bool bEnabled);
 
 	/*
 	 * Gets the list of assets selected in the content browser.
 	 * @return A list of full object paths to the assets selected in the content browser.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FString> GetSelectedAssets();
 
 	/*
@@ -510,48 +510,48 @@ public:
 	 * Completes once the content browser has applied the selection.
 	 * @param AssetPaths The object paths of the assets to select. Bare package paths are also accepted.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static UToolCallAsyncResultVoid* SelectAssets(const TArray<FString>& AssetPaths);
 
 	/*
 	 * Gets the current path of the active content browser.
 	 * @return The path to the folder currently shown in the content browser.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static FString GetContentBrowserPath();
 
 	/*
 	 * Navigates the active content browser to the specified folder path.
 	 * @param Path The internal path to navigate to, e.g. '/Game/Meshes'.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SetContentBrowserPath(const FString& Path);
 
 	/*
 	 * Opens an asset editor for the specified asset.
 	 * @param AssetPath The object path of the asset to open. Bare package paths are also accepted.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void OpenEditorForAsset(const FString& AssetPath);
 
 	/*
 	 * Gets the list of assets currently open in asset editors.
 	 * @return A list of full object paths to the assets open in asset editors.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FString> GetOpenAssets();
 
 	/*
 	 * Lists all collections in the content browser.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FContentBrowserCollectionInfo> ListCollections();
 
 	/*
 	 * Returns the assets in the specified collection.
 	 * @param Collection The collection to query.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FString> GetCollectionAssets(const FContentBrowserCollectionInfo& Collection);
 
 	/*
@@ -559,14 +559,14 @@ public:
 	 * @param CollectionName The name of the new collection.
 	 * @param ShareType How the collection is shared.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void CreateCollection(const FString& CollectionName, ECollectionScriptingShareType ShareType);
 
 	/*
 	 * Deletes the specified collection.
 	 * @param Collection The collection to delete.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void DestroyCollection(const FContentBrowserCollectionInfo& Collection);
 
 	/*
@@ -574,7 +574,7 @@ public:
 	 * @param Collection The collection to add to.
 	 * @param AssetPaths The package paths of the assets to add.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void AddAssetsToCollection(const FContentBrowserCollectionInfo& Collection, const TArray<FString>& AssetPaths);
 
 	/*
@@ -582,7 +582,7 @@ public:
 	 * @param Collection The collection to remove from.
 	 * @param AssetPaths The package paths of the assets to remove.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void RemoveAssetsFromCollection(const FContentBrowserCollectionInfo& Collection, const TArray<FString>& AssetPaths);
 
 	/*
@@ -590,7 +590,7 @@ public:
 	 * "EM_Landscape", "EM_Foliage"), ordered by mode priority.
 	 * @return The registered editor mode IDs, in priority order.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FString> ListEditorModes();
 
 	/*
@@ -598,7 +598,7 @@ public:
 	 * be active at once; the default placement mode ("EM_Default") is usually present.
 	 * @return The active editor mode IDs.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static TArray<FString> GetActiveEditorModes();
 
 	/*
@@ -606,7 +606,7 @@ public:
 	 * return to the default placement/select mode. Cannot be used during PIE.
 	 * @param ModeId The editor mode ID to activate (see ListEditorModes).
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static void SetEditorMode(const FString& ModeId);
 
 	/*
@@ -619,21 +619,21 @@ public:
 	 * @param Options Session configuration: PIE vs Simulate, play mode, optional
 	 *   spawn transform override, warmup duration. See FPIESessionOptions.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static UToolCallAsyncResultVoid* StartPIE(const FPIESessionOptions& Options);
 
 	/*
 	 * Stops the currently running play session (PIE or Simulate).
 	 * Raises an error if no play session is running.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"))
 	static UToolCallAsyncResultVoid* StopPIE();
 
 	/*
 	 * Returns whether a Play In Editor session is currently running.
 	 * @return True if PIE is active, false otherwise.
 	 */
-	UFUNCTION(meta = (AICallable))
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"))
 	static bool IsPIERunning();
 
 private:
