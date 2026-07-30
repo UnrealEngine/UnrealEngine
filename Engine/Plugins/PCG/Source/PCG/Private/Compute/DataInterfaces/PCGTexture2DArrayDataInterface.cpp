@@ -348,6 +348,9 @@ void FPCGTexture2DArrayDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuild
 	if (Data.BindingInfo.ResourceType == EPCGTextureResourceType::TextureObject && Data.BindingInfo.Texture)
 	{
 		Texture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Data.BindingInfo.Texture, TEXT("PCGTexture2DArrayDI_SRV")));
+
+		// Other systems (e.g. materials) sample this texture outside RDG, so don't leave it in the compute-only state of its last pass here.
+		GraphBuilder.UseExternalAccessMode(Texture, ERHIAccess::SRVMask);
 	}
 	else if (Data.BindingInfo.ResourceType == EPCGTextureResourceType::ExportedTexture && Data.BindingInfo.ExportedTexture)
 	{

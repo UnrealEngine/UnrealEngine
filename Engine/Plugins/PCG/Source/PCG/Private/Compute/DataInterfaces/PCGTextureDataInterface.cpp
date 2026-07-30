@@ -494,6 +494,9 @@ void FPCGTextureDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuilder)
 		if (BindingInfos[BindingIndex].ResourceType == EPCGTextureResourceType::TextureObject && BindingInfos[BindingIndex].Texture)
 		{
 			Texture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(BindingInfos[BindingIndex].Texture, TEXT("PCGTextureDI_RenderTarget")));
+
+			// Other systems (e.g. materials) sample this texture outside RDG, so don't leave it in the compute-only state of its last pass here.
+			GraphBuilder.UseExternalAccessMode(Texture, ERHIAccess::SRVMask);
 		}
 		else if (BindingInfos[BindingIndex].ResourceType == EPCGTextureResourceType::ExportedTexture && BindingInfos[BindingIndex].ExportedTexture)
 		{
