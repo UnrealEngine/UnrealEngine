@@ -42,7 +42,12 @@ private:
 
 	/** Code based on UK2Node_Knot::PropagatePinTypeFromDirection. */
 	void PropagatePinTypeFromDirection(bool bFromInput);
-	
+
+public:
+	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
+		bool& bOutArePinsCompatible) const override;
+
+private:
 	/** Code based on UK2Node_Knot. Recursion guard boolean to prevent PropagatePinType from hanging if there is a cycle of reroute nodes. */
 	bool bRecursionGuard = false;
 };

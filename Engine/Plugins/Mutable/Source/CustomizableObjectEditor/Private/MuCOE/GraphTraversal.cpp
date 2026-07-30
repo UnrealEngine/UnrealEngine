@@ -15,7 +15,6 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackApplication.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshMorphStackDefinition.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshReshape.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
@@ -146,7 +145,13 @@ UEdGraphPin* FollowInputPin(const UEdGraphPin& Pin, bool* CycleDetected)
 
 	if (!Result.IsEmpty())
 	{
-		return Result[0];
+		UEdGraphPin* FoundPin = Result[0];
+		if (FoundPin)
+		{
+			// A reroute node should never be the owner of the returned pin as they only work as intermediary between nodes with no real functionality
+			check(!FoundPin->GetOwningNode()->IsA(UCustomizableObjectNodeReroute::StaticClass()));
+		}
+		return FoundPin;
 	}
 	else
 	{
@@ -169,7 +174,13 @@ UEdGraphPin* FollowOutputPin(const UEdGraphPin& Pin, bool* CycleDetected)
 
 	if (!Result.IsEmpty())
 	{
-		return Result[0];
+		UEdGraphPin* FoundPin = Result[0];
+		if (FoundPin)
+		{
+			// A reroute node should never be the owner of the returned pin as they only work as intermediary between nodes with no real functionality
+			check(!FoundPin->GetOwningNode()->IsA(UCustomizableObjectNodeReroute::StaticClass()));
+		}
+		return FoundPin;
 	}
 	else
 	{
