@@ -466,11 +466,16 @@ void STerminal::RegisterTextInputMethodContext()
 
 	TextInputContext->CacheWindow();
 
-	// Ensure the native OS window has focus so the IME targets it.
-	if (const TSharedPtr<FGenericWindow> NativeWindow = TextInputContext->GetWindow())
+	// Activation targets the context's native window, so a widget that is not in one has nothing to
+	// activate against and the platform text input system reports the attempt as a failure.
+	const TSharedPtr<FGenericWindow> NativeWindow = TextInputContext->GetWindow();
+	if (!NativeWindow.IsValid())
 	{
-		NativeWindow->SetWindowFocus();
+		return;
 	}
+
+	// Ensure the native OS window has focus so the IME targets it.
+	NativeWindow->SetWindowFocus();
 
 	TextInputMethodSystem->ActivateContext(TextInputContext.ToSharedRef());
 }

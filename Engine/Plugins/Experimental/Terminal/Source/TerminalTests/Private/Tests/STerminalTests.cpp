@@ -10,6 +10,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/App.h"
+#include "Misc/Guid.h"
 #include "Widgets/Layout/SScrollBar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -40,6 +41,43 @@ static FKeyEvent MakeCopyPasteKeyEvent(FKey Key)
 #else
 	return MakeKeyEvent(Key, /*bShift*/ false, /*bCtrl*/ true);
 #endif
+}
+
+/** Saves the host clipboard on construction and puts it back on destruction, so running this suite
+ *  locally does not leave the developer's clipboard holding test fixtures. */
+class FSTerminalScopedClipboard
+{
+public:
+	FSTerminalScopedClipboard()
+	{
+		FPlatformApplicationMisc::ClipboardPaste(SavedClipboard);
+	}
+
+	~FSTerminalScopedClipboard()
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*SavedClipboard);
+	}
+
+	FSTerminalScopedClipboard(const FSTerminalScopedClipboard&) = delete;
+	FSTerminalScopedClipboard& operator=(const FSTerminalScopedClipboard&) = delete;
+
+private:
+	FString SavedClipboard;
+};
+
+/** Probe the OS clipboard with a unique marker. An automation host with no clipboard owner accepts
+ *  a copy and returns nothing on the paste, which makes a round-trip assertion untestable rather
+ *  than failing; callers gate on this so the absence of a clipboard is not reported as a defect in
+ *  the widget. Call before the code under test writes its own value. */
+static bool IsClipboardRoundTripAvailable()
+{
+	const FString Probe = FGuid::NewGuid().ToString();
+	FPlatformApplicationMisc::ClipboardCopy(*Probe);
+
+	FString Readback;
+	FPlatformApplicationMisc::ClipboardPaste(Readback);
+
+	return Readback == Probe;
 }
 
 /** Minimal recording ITerminalSession implementation for widget-level tests. */
@@ -909,15 +947,25 @@ void FSTerminalSpec::Define()
 			Terminal->SelectionActive = FIntPoint(4, AbsoluteRow);
 			Terminal->bHasSelection = true;
 
+			const FSTerminalScopedClipboard ScopedClipboard;
+			const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+
 			const FGeometry Geometry = MakeGeometry();
 			Terminal->OnKeyDown(Geometry, MakeCopyPasteKeyEvent(EKeys::C));
 
 			TestFalse(TEXT("selection cleared"), Terminal->bHasSelection);
 			TestEqual(TEXT("no bytes sent to the shell"), FakeSession->WrittenBytes.Num(), 0);
 
-			FString ClipboardText;
-			FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
-			TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("Hello")));
+			if (bClipboardAvailable)
+			{
+				FString ClipboardText;
+				FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+				TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("Hello")));
+			}
+			else
+			{
+				AddWarning(TEXT("This host has no clipboard round-trip; the copy assertion was not evaluated."));
+			}
 		});
 
 		It("should send ETX on Ctrl+C when there is no selection", [this]()
@@ -1025,14 +1073,24 @@ void FSTerminalSpec::Define()
 				Terminal->SelectionActive = FIntPoint(4, AbsoluteRow);
 				Terminal->bHasSelection = true;
 
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+
 				const TOptional<FReply> Reply = Terminal->HandleCopyShortcut(MakeKeyEvent(EKeys::C), /*bCopyPasteModifier*/ true);
 
 				TestTrue(TEXT("reply set"), Reply.IsSet());
 				TestFalse(TEXT("selection cleared"), Terminal->bHasSelection);
 
-				FString ClipboardText;
-				FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
-				TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("World")));
+				if (bClipboardAvailable)
+				{
+					FString ClipboardText;
+					FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+					TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("World")));
+				}
+				else
+				{
+					AddWarning(TEXT("This host has no clipboard round-trip; the copy assertion was not evaluated."));
+				}
 			});
 
 			It("should decline without a selection so the translator can send ETX", [this]()
@@ -1065,12 +1123,22 @@ void FSTerminalSpec::Define()
 				const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
 				Terminal->Session = FakeSession;
 
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+
 				FPlatformApplicationMisc::ClipboardCopy(TEXT("paste me"));
 
 				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
 
 				TestTrue(TEXT("reply set"), Reply.IsSet());
-				TestTrue(TEXT("some bytes written"), FakeSession->WrittenBytes.Num() > 0);
+				if (bClipboardAvailable)
+				{
+					TestTrue(TEXT("some bytes written"), FakeSession->WrittenBytes.Num() > 0);
+				}
+				else
+				{
+					AddWarning(TEXT("This host has no clipboard round-trip; there was nothing for the paste to read."));
+				}
 			});
 
 			It("should wrap the paste in bracketed-paste markers when enabled", [this]()
@@ -1079,13 +1147,23 @@ void FSTerminalSpec::Define()
 				Terminal->Session = FakeSession;
 				Terminal->Parser.bBracketedPaste = true;
 
+				const FSTerminalScopedClipboard ScopedClipboard;
+				const bool bClipboardAvailable = IsClipboardRoundTripAvailable();
+
 				FPlatformApplicationMisc::ClipboardCopy(TEXT("x"));
 
 				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
 
 				TestTrue(TEXT("reply set"), Reply.IsSet());
-				const TArray<uint8> Expected = { 0x1B, '[', '2', '0', '0', '~', 'x', 0x1B, '[', '2', '0', '1', '~' };
-				TestEqual(TEXT("byte sequence"), FakeSession->WrittenBytes, Expected);
+				if (bClipboardAvailable)
+				{
+					const TArray<uint8> Expected = { 0x1B, '[', '2', '0', '0', '~', 'x', 0x1B, '[', '2', '0', '1', '~' };
+					TestEqual(TEXT("byte sequence"), FakeSession->WrittenBytes, Expected);
+				}
+				else
+				{
+					AddWarning(TEXT("This host has no clipboard round-trip; there was nothing for the paste to wrap."));
+				}
 			});
 
 			It("should decline when the paste modifier is not held", [this]()
@@ -1124,6 +1202,9 @@ void FSTerminalSpec::Define()
 			TestTrue(TEXT("extra terminal registered"), Instances.ContainsByPredicate(
 				[ExtraRaw](const TSharedRef<STerminal>& Entry) { return &Entry.Get() == ExtraRaw; }));
 
+			// GetAllInstances() hands back strong references, so the query above has to be released
+			// before the reset can actually destroy the terminal.
+			Instances.Empty();
 			Extra.Reset();
 
 			Instances = STerminal::GetAllInstances();
