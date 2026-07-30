@@ -37,7 +37,7 @@ public:
 	 * @param AssetName Name for the new asset.
 	 * @return The created query.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static UEnvQuery* CreateEnvironmentQuery(const FDirectoryPath& FolderPath, const FString& AssetName);
 
 	/**
@@ -45,7 +45,7 @@ public:
 	 * @param Query The query to inspect.
 	 * @return The root graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EnvironmentQueryToolset")
 	static UEnvironmentQueryGraphNode* GetRootGraphNode(UEnvQuery* Query);
 
 	// ---------------------------------------------------------------- //
@@ -59,7 +59,7 @@ public:
 	 * @param Index Option position; -1 appends.
 	 * @return The new option's graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static UEnvironmentQueryGraphNode* AddOption(UEnvQuery* Query, TSubclassOf<UEnvQueryGenerator> GeneratorClass, int32 Index = -1);
 
 	/**
@@ -68,14 +68,14 @@ public:
 	 * @param Option The option graph node to move.
 	 * @param NewIndex Target option position.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static void MoveOption(UEnvQuery* Query, UEnvironmentQueryGraphNode* Option, int32 NewIndex);
 
 	/**
 	 * Removes an option and its tests.
 	 * @param Option The option graph node to remove.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static void RemoveOption(UEnvironmentQueryGraphNode* Option);
 
 	/**
@@ -83,7 +83,7 @@ public:
 	 * @param Query The query to query.
 	 * @return The option graph nodes.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EnvironmentQueryToolset")
 	static TArray<UEnvironmentQueryGraphNode*> GetOptionGraphNodes(UEnvQuery* Query);
 
 	// ---------------------------------------------------------------- //
@@ -97,7 +97,7 @@ public:
 	 * @param Index Position among the option's tests; -1 appends.
 	 * @return The new test's graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static UEnvironmentQueryGraphNode* AddTest(UEnvironmentQueryGraphNode* Option, TSubclassOf<UEnvQueryTest> TestClass, int32 Index = -1);
 
 	/**
@@ -107,7 +107,7 @@ public:
 	 * @param Test The test graph node to move.
 	 * @param Index Target position among the option's tests; -1 or past the end appends.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static void MoveTest(UEnvironmentQueryGraphNode* Option, UEnvironmentQueryGraphNode* Test, int32 Index);
 
 	/**
@@ -115,7 +115,7 @@ public:
 	 * @param Option The option graph node that owns the test.
 	 * @param Test The test graph node to remove.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static void RemoveTest(UEnvironmentQueryGraphNode* Option, UEnvironmentQueryGraphNode* Test);
 
 	/**
@@ -123,7 +123,7 @@ public:
 	 * @param Test The test graph node to toggle.
 	 * @param bEnabled Whether the test is enabled.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "EnvironmentQueryToolset")
 	static void SetTestEnabled(UEnvironmentQueryGraphNode* Test, bool bEnabled);
 
 	/**
@@ -131,7 +131,7 @@ public:
 	 * @param Option The option graph node to query.
 	 * @return The test graph nodes.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EnvironmentQueryToolset")
 	static TArray<UEnvironmentQueryGraphNode*> GetTestGraphNodes(UEnvironmentQueryGraphNode* Option);
 
 	// ---------------------------------------------------------------- //
@@ -144,7 +144,7 @@ public:
 	 * @param Option The option graph node to read.
 	 * @return The generator instance, or null if the node is not an option.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EnvironmentQueryToolset")
 	static UEnvQueryGenerator* GetGenerator(UEnvironmentQueryGraphNode* Option);
 
 	/**
@@ -152,7 +152,7 @@ public:
 	 * @param Option The option graph node to read.
 	 * @return The option instance, or null if the node is not an option.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EnvironmentQueryToolset")
 	static UEnvQueryOption* GetOptionInstance(UEnvironmentQueryGraphNode* Option);
 
 	/**
@@ -160,6 +160,6 @@ public:
 	 * @param Test The test graph node to read.
 	 * @return The test instance, or null if the node is not a test.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "EnvironmentQueryToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "EnvironmentQueryToolset")
 	static UEnvQueryTest* GetTestInstance(UEnvironmentQueryGraphNode* Test);
 };

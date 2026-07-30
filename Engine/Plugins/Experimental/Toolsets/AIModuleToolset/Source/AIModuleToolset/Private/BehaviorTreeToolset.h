@@ -40,7 +40,7 @@ public:
 	 * @param AssetName Name for the new asset.
 	 * @return The created BehaviorTree.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTree* CreateBehaviorTree(const FDirectoryPath& FolderPath, const FString& AssetName);
 
 	/**
@@ -48,7 +48,7 @@ public:
 	 * @param BehaviorTree The tree to modify.
 	 * @param Blackboard The blackboard to assign, or null to clear.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void SetBlackboard(UBehaviorTree* BehaviorTree, UBlackboardData* Blackboard);
 
 	/**
@@ -56,7 +56,7 @@ public:
 	 * @param BehaviorTree The tree to query.
 	 * @return The root graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* GetRootGraphNode(UBehaviorTree* BehaviorTree);
 
 	// ---------------------------------------------------------------- //
@@ -69,7 +69,7 @@ public:
 	 * @param CompositeClass A concrete, placeable composite class.
 	 * @return The new composite's graph node, or null if a root composite already exists.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* AddRootComposite(UBehaviorTree* BehaviorTree, TSubclassOf<UBTCompositeNode> CompositeClass);
 
 	/**
@@ -79,7 +79,7 @@ public:
 	 * @param Index Sibling position; -1 appends.
 	 * @return The new composite's graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* AddComposite(UBehaviorTreeGraphNode* Parent, TSubclassOf<UBTCompositeNode> CompositeClass, int32 Index = -1);
 
 	/**
@@ -89,7 +89,7 @@ public:
 	 * @param Index Sibling position; -1 appends.
 	 * @return The new task's graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* AddTask(UBehaviorTreeGraphNode* Parent, TSubclassOf<UBTTaskNode> TaskClass, int32 Index = -1);
 
 	/**
@@ -98,14 +98,14 @@ public:
 	 * @param Child The child graph node to move.
 	 * @param NewIndex Target sibling position.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void MoveGraphNode(UBehaviorTreeGraphNode* Parent, UBehaviorTreeGraphNode* Child, int32 NewIndex);
 
 	/**
 	 * Removes a composite/task graph node, with its children and subnodes. The root cannot be removed.
 	 * @param Node The graph node to remove.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void RemoveGraphNode(UBehaviorTreeGraphNode* Node);
 
 	// ---------------------------------------------------------------- //
@@ -119,7 +119,7 @@ public:
 	 * @param Index Position among the owner's decorators; -1 appends.
 	 * @return The new decorator's graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* AddDecorator(UBehaviorTreeGraphNode* Owner, TSubclassOf<UBTDecorator> DecoratorClass, int32 Index = -1);
 
 	/**
@@ -129,7 +129,7 @@ public:
 	 * @param Index Position among the owner's services; -1 appends.
 	 * @return The new service's graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* AddService(UBehaviorTreeGraphNode* Owner, TSubclassOf<UBTService> ServiceClass, int32 Index = -1);
 
 	/**
@@ -139,7 +139,7 @@ public:
 	 * @param Index Position among the root decorators; -1 appends.
 	 * @return The new decorator's graph node.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBehaviorTreeGraphNode* AddRootDecorator(UBehaviorTree* BehaviorTree, TSubclassOf<UBTDecorator> DecoratorClass, int32 Index = -1);
 
 	/**
@@ -147,7 +147,7 @@ public:
 	 * @param Owner The owner graph node.
 	 * @param Subnode The decorator or service graph node to remove.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void RemoveSubnode(UBehaviorTreeGraphNode* Owner, UBehaviorTreeGraphNode* Subnode);
 
 	/**
@@ -157,7 +157,7 @@ public:
 	 * @param Subnode The decorator or service graph node to move.
 	 * @param Index Target position among the owner's decorators or services; -1 or past the end appends.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void MoveSubnode(UBehaviorTreeGraphNode* Owner, UBehaviorTreeGraphNode* Subnode, int32 Index);
 
 	// ---------------------------------------------------------------- //
@@ -169,7 +169,7 @@ public:
 	 * @param BehaviorTree The tree to query.
 	 * @return The blackboard, or null if unassigned.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static UBlackboardData* GetBlackboard(UBehaviorTree* BehaviorTree);
 
 	/**
@@ -177,7 +177,7 @@ public:
 	 * @param Parent The parent graph node.
 	 * @return The child graph nodes.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static TArray<UBehaviorTreeGraphNode*> GetChildGraphNodes(UBehaviorTreeGraphNode* Parent);
 
 	/**
@@ -185,7 +185,7 @@ public:
 	 * @param Owner The graph node to query.
 	 * @return The decorator subnode graph nodes.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static TArray<UBehaviorTreeGraphNode*> GetDecoratorGraphNodes(UBehaviorTreeGraphNode* Owner);
 
 	/**
@@ -193,7 +193,7 @@ public:
 	 * @param Owner The graph node to query.
 	 * @return The service subnode graph nodes.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static TArray<UBehaviorTreeGraphNode*> GetServiceGraphNodes(UBehaviorTreeGraphNode* Owner);
 
 	/**
@@ -202,7 +202,7 @@ public:
 	 * @param Node The graph node to read.
 	 * @return The node instance.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static UBTNode* GetNodeInstance(UBehaviorTreeGraphNode* Node);
 
 	/**
@@ -210,7 +210,7 @@ public:
 	 * @param Node The node instance to inspect.
 	 * @return The referenced subtree, or null if the node is not a RunBehavior task.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static UBehaviorTree* GetSubtree(UBTNode* Node);
 
 	// ---------------------------------------------------------------- //
@@ -223,7 +223,7 @@ public:
 	 * @param AssetName Name for the new asset.
 	 * @return The created BlackboardData.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBlackboardData* CreateBlackboardData(const FDirectoryPath& FolderPath, const FString& AssetName);
 
 	/**
@@ -234,7 +234,7 @@ public:
 	 * @param bInstanceSynced Whether the key is synchronized across all instances of the blackboard.
 	 * @return The new key's (instanced) key-type object, for further configuration; null if a key of that name already exists.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static UBlackboardKeyType* AddBlackboardKey(UBlackboardData* Blackboard, FName KeyName, TSubclassOf<UBlackboardKeyType> KeyType, bool bInstanceSynced = false);
 
 	/**
@@ -243,7 +243,7 @@ public:
 	 * @param KeyName The key to remove.
 	 * @return True if a key was removed, false if no key of that name exists.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static bool RemoveBlackboardKey(UBlackboardData* Blackboard, FName KeyName);
 
 	/**
@@ -251,7 +251,7 @@ public:
 	 * @param Blackboard The blackboard to query.
 	 * @return The key names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static TArray<FName> GetBlackboardKeyNames(UBlackboardData* Blackboard);
 
 	/**
@@ -262,7 +262,7 @@ public:
 	 * @param SelectorPropertyName The name of the node's key-selector property (usually "BlackboardKey").
 	 * @return The names of the keys the selector accepts.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "BehaviorTreeToolset")
 	static TArray<FName> GetAllowedBlackboardKeys(UBTNode* Node, FName SelectorPropertyName);
 
 	/**
@@ -273,6 +273,6 @@ public:
 	 * @param SelectorPropertyName The name of the node's key-selector property (usually "BlackboardKey").
 	 * @param KeyName The blackboard key to bind to; None clears the binding.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "BehaviorTreeToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "BehaviorTreeToolset")
 	static void SetNodeBlackboardKey(UBTNode* Node, FName SelectorPropertyName, FName KeyName);
 };
