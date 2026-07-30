@@ -249,7 +249,10 @@ void FPreviewScene::UpdateCaptureContents()
 	const bool bInsideTick = true;
 
 	USkyLightComponent::UpdateSkyCaptureContents(PreviewWorld);
-	UReflectionCaptureComponent::UpdateReflectionCaptureContents(PreviewWorld, nullptr, false, false, bInsideTick);
+	if (PreviewWorld && PreviewWorld->Scene)
+	{
+		PreviewWorld->Scene->UpdateReflectionCaptures(bInsideTick, nullptr, false, false);
+	}
 }
 
 void FPreviewScene::ClearLineBatcher()

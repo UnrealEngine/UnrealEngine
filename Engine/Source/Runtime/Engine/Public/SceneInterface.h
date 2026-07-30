@@ -281,7 +281,7 @@ public:
 	 * Allocates reflection captures in the scene's reflection cubemap array and updates them by recapturing the scene.
 	 * Existing captures will only be updated.  Must be called from the game thread.
 	 */
-	virtual void AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick) {}
+	virtual void AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent*>& NewBakedCaptures, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick) {}
 	virtual void ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent) {}
 
 	/**
@@ -292,6 +292,21 @@ public:
 	  * the editor.  The flag "bOnlyIfOOM" only does the reset if an OOM had occurred.
 	  */
 	virtual void ResetReflectionCaptures(bool bOnlyIfOOM) {}
+
+	/** True if the scene has any runtime reflection captures registered. Game thread. */
+	virtual bool HasRuntimeReflectionCaptures() const { return false; }
+
+	/** Updates the contents of runtime reflection captures and baked reflection captures with queued updates. Game thread. */
+	virtual void UpdateReflectionCaptures(bool bInsideTick, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile) {}
+
+	/** True if the scene has pending baked reflection capture updates or runtime captures needing per-tick updates. Game thread. */
+	virtual bool HasReflectionCapturesToUpdate() const { return false; }
+
+	/** Enqueue a baked reflection capture for upload/recapture. bFromLoad routes to the load-staged (locked) queue. Game thread. */
+	virtual void EnqueueBakedReflectionCaptureUpdate(class UReflectionCaptureComponent* Component) {}
+
+	/** Remove a baked reflection capture from the pending upload/recapture queues (on unregister/destroy). Game thread. */
+	virtual void RemoveBakedReflectionCaptureUpdate(class UReflectionCaptureComponent* Component) {}
 
 	/** 
 	 * Updates the contents of the given sky capture by rendering the scene. 

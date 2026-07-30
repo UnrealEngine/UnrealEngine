@@ -554,8 +554,8 @@ void UMapBuildDataRegistry::Serialize(FArchive& Ar)
 		Ar << LightBuildData;
 
 		// When cooking, optionally strip baked cubemap data.  When CVarReflectionCaptureCookBakedCaptures is false, all baked
-		// data is stripped, otherwise baked data is stripped only from runtime-flagged captures (where it wouldn't be used).
-		// Data is stashed rather than dropped so in-memory state can be preserved for the editor.
+		// data is stripped; otherwise it is fully retained.  Data is stashed rather than dropped so in-memory state can be
+		// preserved for the editor.
 		TMap<FGuid, FReflectionCaptureMapBuildData> StashedCaptureData;
 		if (Ar.IsCooking() && Ar.IsSaving())
 		{
@@ -566,22 +566,6 @@ void UMapBuildDataRegistry::Serialize(FArchive& Ar)
 				// Don't include any baked capture data, assuming runtime captures are to be used.  Stash everything.
 				StashedCaptureData = MoveTemp(ReflectionCaptureBuildData);
 				ReflectionCaptureBuildData.Empty();
-			}
-			else
-			{
-				// Stash data only for runtime-flagged captures.
-				for (TObjectIterator<UReflectionCaptureComponent> It; It; ++It)
-				{
-					if (It->IsRuntimeCapture())
-					{
-						const FGuid& CaptureId = It->MapBuildDataId;
-						if (FReflectionCaptureMapBuildData* Data = ReflectionCaptureBuildData.Find(CaptureId))
-						{
-							StashedCaptureData.Add(CaptureId, MoveTemp(*Data));
-							ReflectionCaptureBuildData.Remove(CaptureId);
-						}
-					}
-				}
 			}
 		}
 

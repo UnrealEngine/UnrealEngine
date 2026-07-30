@@ -27,20 +27,65 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering")
 	UAmbientLightingVolumeComponentShape VolumeShape = UAmbientLightingVolumeComponentShape::Box;
 
-	/** Tint applied to the sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
-	FLinearColor Tint = FLinearColor::Gray;
-
-	/** The distance over which the volume's influence transitions from full to zero. */
+	/** The distance over which the volume's influence transitions from full to zero. Does not apply to spherical runtime reflection captures. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Rendering", meta = (UIMin = 0.1, UIMax = 1000, ClampMin = 0.1, SliderExponent = 2.0))
 	float SoftTransitionDistance = 50.0f;
 
-	/** The priority can be used as a way to override the sorting by distance. A lower value means the volume will be considered further away, i.e. it will draw behind the one with a higher priority value. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sorting", meta = (UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
+	/** Whether to appply a tint to the skylighting contribution of this volume. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sky Lighting Tint")
+	bool bUseSkyLightingTint = true;
+
+	/** Tint applied to the sky lighting contribution of this volume. 1 is neutral, below 1 darkens and above 1 brightens. Values above 1 are allowed but not recommended. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, ClampMin = 0.0, UIMin = 0.0, UIMax = 2.0, HideAlphaChannel))
+	FLinearColor Tint = FLinearColor::Gray;
+
+	/** The priority can be used as a way to override the sorting by distance. A lower value means the volume will be considered further away, i.e. it will draw behind the one with a higher priority value. Applies only to skylight tint. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sky Lighting Tint", meta = (EditCondition = "bUseSkyLightingTint", EditConditionHides, UIMin = "-127", UIMax = "127", ClampMin = -127, ClampMax = 127))
 	int32 VolumeSortPriority = 0;
+
+	/** Whether to create a runtime reflection capture corresponding to this volume. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture")
+	bool bUseRuntimeReflectionCapture = true;
+
+	/** Post process material applied to runtime reflection captures.  Must use Blendable Location "Scene Color Before Bloom". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
+	TObjectPtr<class UMaterialInterface> PostProcessMaterial;
+
+	/** If > 0, sets a maximum render distance override.  Can be used to cull distant objects if in an enclosed area like a hallway or room. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides, UIMin="0", UIMax="100000"))
+	float MaxViewDistance = 0.0f;
+
+	/**
+	 * When true, the runtime capture renders with a finite far clipping plane.  Requires MaxViewDistance > 0 to take effect.  Useful to
+	 * exclude distant geometry such as translucent Sky from the captured cubemap, to prevent it from overwriting sky cubemap pixels.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
+	bool bFiniteFarPlane = false;
+
+	/** Skylight scale factor applied to runtime reflection capture.  Represents amount of sky light to leak where the sky isn't otherwise visible (so pitch black areas have some light). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides, ClampMin = 0.0))
+	FLinearColor RuntimeSkylightScale = FLinearColor(0.1f, 0.1f, 0.1f);
+
+	/** A brightness control to scale the captured scene's reflection intensity. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides, UIMin = ".5", UIMax = "4"))
+	float Brightness = 1.0f;
+
+	/** World space offset to apply before capturing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", AdvancedDisplay, meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
+	FVector CaptureOffset = FVector::ZeroVector;
+
 
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetTint(FLinearColor NewValue);
+
+	/**
+	 * Request this runtime capture to refresh on the next available frame.  If bFastRender is true, the capture renders all
+	 * 6 faces in a single frame rather than timeslicing across frames.  If bSmoothBlend is true and a blend slot is available
+	 * (see r.ReflectionCapture.Runtime.SmoothBlendSlots), the capture will cross-fade from its old content to the newly
+	 * rendered content over r.ReflectionCapture.Runtime.SmoothBlendTime seconds; if no slot is free the refresh pops.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Runtime Reflection Capture", meta = (AdvancedDisplay = "bFastRender,bSmoothBlend"))
+	ENGINE_API void RefreshCapture(bool bFastRender = false, bool bSmoothBlend = false);
 
 public:
 
@@ -65,7 +110,83 @@ protected:
 
 	void SendRenderTransformCommand();
 
+	/** Pushes Tint to the existing scene proxy instead of recreating the render state, avoiding a reflection recapture. */
+	void SendRenderTintCommand();
+
 private:
 
-	FAmbientLightingVolumeSceneProxy* AmbientLightingVolumeSceneProxy;
+	/** Last frame this runtime reflection capture was rendered. */
+	uint32 RuntimeLastRenderedFrame = 0;
+
+	/**
+	 * Fade-in/out state for runtime captures, for when captures go in or out of budget.  The current blend value at a given
+	 * time is computed by applying a CVar specified fade delta rate, relative to RuntimeFade.StartTime.  The FScene friend class
+	 * handles the fade, so all the related data and members can be private.
+	 */
+	struct FRuntimeFade
+	{
+		float StartValue = 1.0f;
+		float TargetValue = 1.0f;
+		double StartTime = 0.0;
+	};
+	FRuntimeFade RuntimeFade;
+
+	/** Struct that handles propagation of fade state to render thread.  Comp is not dereferenced, just used as a key for state lookup. */
+	struct FRuntimeFadeEntry : FRuntimeFade
+	{
+		const UAmbientLightingVolumeComponent* Comp;
+	};
+
+	/** When true, the capture will be prioritized for update on the next frame, then this flag is cleared. */
+	bool bRefreshRequested = false;
+
+	/** When true, the capture's next update renders all 6 faces in one frame instead of timeslicing; cleared after processing. */
+	bool bFastRenderRequested = false;
+
+	/** When true, the capture's next refresh attempts to cross-fade from old to new content; cleared after processing. */
+	bool bSmoothBlendRequested = false;
+
+	/**
+	 * Flag set at the start of time slicing of a capture being refreshed; cleared after last timeslice renders.  Used by
+	 * the budget loop to differentiate fading in and refreshed captures.  The former need to initialize their fade to
+	 * zero for when timeslicing finishes, while the latter should do nothing, as the capture is assumed to already be
+	 * in the process of fading in, or fully faded in.
+	 */
+	bool bRefreshInFlight = false;
+
+	/** The rendering thread's mirror of this ambient lighting volume. */
+	FAmbientLightingVolumeSceneProxy* SceneProxy;
+
+	/** Reset all runtime capture related state. */
+	void RuntimeCaptureResetState()
+	{
+		RuntimeLastRenderedFrame = 0;
+		RuntimeFade = {};
+		bRefreshRequested = false;
+		bFastRenderRequested = false;
+		bSmoothBlendRequested = false;
+		bRefreshInFlight = false;
+	}
+
+	/** True if the current fade state is heading toward 0 (capture is exiting the budget). */
+	bool IsRuntimeCaptureFadingOut() const
+	{
+		return RuntimeFade.TargetValue == 0.0f;
+	}
+
+	/** Compute the current blend value for the supplied time and fade duration. */
+	ENGINE_API float ComputeCurrentRuntimeCaptureFade(double Now, float Duration) const;
+
+	/** Begin a fade toward 1 (active), from StartValue.  Used for initial activation or reversing a fade-out. */
+	ENGINE_API void RuntimeCaptureFadeIn(double Now, float FromValue, TArray<FRuntimeFadeEntry>& BlendQueue);
+
+	/** Begin a fade toward 0 (eviction) starting from the current blend value. */
+	ENGINE_API void RuntimeCaptureFadeOut(double Now, float FromValue, TArray<FRuntimeFadeEntry>& BlendQueue);
+
+	/** Set fade to given steady state value. */
+	ENGINE_API void RuntimeCaptureFadeSet(float Value, TArray<FRuntimeFadeEntry>& BlendQueue);
+
+	friend class FScene;
+	friend class FReflectionEnvironmentSceneData;
+	friend class FReflectionEnvironmentSceneExtension;
 };

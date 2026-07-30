@@ -4,7 +4,6 @@
 #include "AudioDevice.h"
 #include "AvaLog.h"
 #include "AvaRemoteControlRebind.h"
-#include "Components/ReflectionCaptureComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/Console.h"
 #include "Engine/Engine.h"
@@ -12,6 +11,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Misc/TimeGuard.h"
+#include "SceneInterface.h"
 #include "Slate/SceneViewport.h"
 #include "Viewport/AvaViewportQualitySettings.h"
 
@@ -284,7 +284,10 @@ void UAvaGameInstance::EditorTick(float InDeltaSeconds)
 	{
 		// Update sky light first because it's considered direct lighting, sky diffuse will be visible in reflection capture indirect specular
 		USkyLightComponent::UpdateSkyCaptureContents(PlayWorld);
-		UReflectionCaptureComponent::UpdateReflectionCaptureContents(PlayWorld);
+		if (FSceneInterface* WorldScene = PlayWorld->Scene)
+		{
+			WorldScene->UpdateReflectionCaptures(/*bInsideTick*/ false, nullptr, false, false);
+		}
 	}
 }
 #endif // WITH_EDITOR

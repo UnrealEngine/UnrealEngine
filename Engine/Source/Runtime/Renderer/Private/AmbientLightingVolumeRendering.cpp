@@ -2,6 +2,7 @@
 
 #include "AmbientLightingVolumeRendering.h"
 #include "ScenePrivate.h"
+#include "ReflectionEnvironmentSceneExtension.h"
 #include "RendererUtils.h"
 #include "ScreenPass.h"
 #include "PixelShaderUtils.h"
@@ -155,36 +156,174 @@ void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FVi
 void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	check(VolumeProxy);
-	FScene* Scene = this;
 
 	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		return; // Skip adding anything to skip later culling, rendering, etc.
 	}
 
-	ENQUEUE_RENDER_COMMAND(FAddAmbientLightingVolumeCommand)(
-		[Scene, VolumeProxy](FRHICommandListImmediate& RHICmdList)
+	FScene* Scene = this;
+
+	// Tint registration is register-time and budget-independent: a volume contributes skylight tint whenever the tint
+	// feature is on and the proxy is present in Scene->AmbientLightingVolumes, whether or not runtime capture is enabled 
+	// or currently within budget.
+	if (VolumeProxy->bTintEnabled)
+	{
+		ENQUEUE_RENDER_COMMAND(FAddAmbientLightingVolumeTintCommand)(
+			[Scene, VolumeProxy](FRHICommandListBase&)
 		{
 			check(!Scene->AmbientLightingVolumes.Contains(VolumeProxy));
 			Scene->AmbientLightingVolumes.Push(VolumeProxy);
 		});
+	}
+
+	// Every runtime-enabled volume is a budget candidate and starts active in the consume paths; the budget loop in
+	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
+	if (VolumeProxy->bRuntimeCaptureEnabled)
+	{
+		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
+		Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(VolumeProxy->ComponentGT);
+		Extension.ActivateRuntimeReflectionCapture(VolumeProxy);
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+{
+	check(VolumeProxy);
+
+	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Add(VolumeProxy->ComponentGT);
+
+	// Component is passed to the render thread but only as a key, and should not be dereferenced
+	const UAmbientLightingVolumeComponent* ComponentKey = VolumeProxy->ComponentGT;
+
+	// The extension is allocated for the lifetime of the scene, so capturing it is as safe as capturing the scene was.
+	ENQUEUE_RENDER_COMMAND(FActivateRuntimeReflectionCaptureCommand)(
+		[this, VolumeProxy, ComponentKey](FRHICommandListBase& RHICmdList)
+	{
+		// Already in the consume paths -- reactivating an active volume is a no-op (register-time add then a budget re-activate).
+		if (VolumeProxy->PackedIndex != INDEX_NONE)
+		{
+			return;
+		}
+
+		ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+		const int32 PackedIndex = ReflectionSceneData.RegisteredReflectionCaptures.Add(VolumeProxy);
+
+		VolumeProxy->PackedIndex = PackedIndex;
+		ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Add(FSphere(VolumeProxy->Position.GetVector3d(), VolumeProxy->InfluenceRadius));
+
+		if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+		{
+			VolumeProxy->UpdateMobileUniformBuffer(RHICmdList);
+		}
+
+		// Suppress shading until the timesliced capture has produced a full cubemap. A reactivated volume
+		// re-allocates a slot and re-renders, so any prior bRenderedForShading state must not leak through the fade-in.
+		if (FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(ComponentKey))
+		{
+			State->bRenderedForShading = false;
+			ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+		}
+
+		checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
+	});
+}
+
+void FReflectionEnvironmentSceneExtension::DeactivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy)
+{
+	check(VolumeProxy);
+
+	ReflectionSceneData.AllocatedAmbientLightingVolumesGameThread.Remove(VolumeProxy->ComponentGT);
+
+	// Drop the in-flight timeslice if it belonged to this volume, so the render dispatch doesn't keep capturing faces
+	// for a volume that is no longer active.
+	if (ReflectionSceneData.RuntimeCaptureTimesliceComponent == VolumeProxy->ComponentGT)
+	{
+		ReflectionSceneData.RuntimeCaptureTimesliceComponent = nullptr;
+	}
+
+	// Reset runtime capture related values to defaults, so it starts at a fresh state if it is reactivated
+	VolumeProxy->ComponentGT->RuntimeCaptureResetState();
+
+	// Component is passed to the render thread but only as a key, and should not be dereferenced
+	const UAmbientLightingVolumeComponent* ComponentKey = VolumeProxy->ComponentGT;
+
+	ENQUEUE_RENDER_COMMAND(FDeactivateRuntimeReflectionCaptureCommand)(
+		[this, VolumeProxy, ComponentKey](FRHICommandListBase&)
+	{
+		// Free any in-flight refresh blend owned by this volume so its reserved slot becomes available again.
+		for (FReflectionEnvironmentSceneData::FSmoothBlendEntry& Entry : ReflectionSceneData.RuntimeSmoothBlendSlots)
+		{
+			if (Entry.OwningComponent == ComponentKey)
+			{
+				Entry = {};
+			}
+		}
+
+		// Release the cubemap slot and shading state this volume owns, mirroring the baked ReleaseReflectionCubemap.
+		if (const FCaptureComponentSceneState* State = ReflectionSceneData.AllocatedAmbientLightingVolumeState.Find(ComponentKey))
+		{
+			if (ReflectionSceneData.CubemapArraySlotsUsed.IsValidIndex(State->CubemapIndex))
+			{
+				ReflectionSceneData.CubemapArraySlotsUsed[State->CubemapIndex] = false;
+			}
+
+			ReflectionSceneData.AllocatedAmbientLightingVolumeState.Remove(ComponentKey);
+			ReflectionSceneData.AllocatedReflectionCaptureStateHasChanged = true;
+		}
+
+		if (ShouldCacheReflectionCaptures())
+		{
+			RemoveCachedReflectionCaptureFromAllPrimitives(VolumeProxy);
+		}
+
+		// Remove the capture from registered reflection captures and condense the array.
+		if (!ReflectionSceneData.RegisteredReflectionCaptures.IsValidIndex(VolumeProxy->PackedIndex))
+		{
+			return;
+		}
+
+		ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+
+		const int32 CaptureIndex = VolumeProxy->PackedIndex;
+		ReflectionSceneData.RegisteredReflectionCaptures.RemoveAtSwap(CaptureIndex);
+		ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.RemoveAtSwap(CaptureIndex);
+		VolumeProxy->PackedIndex = INDEX_NONE;
+
+		if (ReflectionSceneData.RegisteredReflectionCaptures.IsValidIndex(CaptureIndex))
+		{
+			FReflectionCaptureProxyBase* OtherCapture = ReflectionSceneData.RegisteredReflectionCaptures[CaptureIndex];
+			OtherCapture->PackedIndex = CaptureIndex;
+		}
+
+		checkSlow(ReflectionSceneData.RegisteredReflectionCaptures.Num() == ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num());
+	});
 }
 
 void FScene::RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)
 {
 	check(VolumeProxy);
-	FScene* Scene = this;
 
 	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		return;
 	}
 
+	FScene* Scene = this;
+
+	// Pull the volume out of the runtime consume paths first (enqueued before the delete below, so no registry entry is
+	// left pointing at a proxy about to be freed), then forget it as a budget candidate.
+	FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
+	Extension.DeactivateRuntimeReflectionCapture(VolumeProxy);
+	Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(VolumeProxy->ComponentGT);
+
+	// Remove the proxy from the skylighting tint consume path and delete it
 	ENQUEUE_RENDER_COMMAND(FRemoveAmbientLightingVolumeCommand)(
-		[Scene, VolumeProxy](FRHICommandListImmediate& RHICmdList)
-		{
-			Scene->AmbientLightingVolumes.RemoveSingle(VolumeProxy);
-		});
+		[Scene, VolumeProxy](FRHICommandListBase&)
+	{
+		Scene->AmbientLightingVolumes.RemoveSingle(VolumeProxy);
+		delete VolumeProxy;
+	});
 }
 
 bool FScene::HasAnyAmbientLightingVolume() const
@@ -348,9 +487,11 @@ static void CreateViewAmbientLightingVolumeBufferSRV(const FScene* Scene, FViewI
 	uint32 FinalCount = 0;
 	for (FAmbientLightingVolumeSceneProxy* Proxy : Scene->AmbientLightingVolumes)
 	{
-		if(Proxy->Tint.R == 1.0f && Proxy->Tint.G == 1.0f && Proxy->Tint.B == 1.0f)
+		const bool bIsTrivial = (Proxy->Tint.R == 1.0f && Proxy->Tint.G == 1.0f && Proxy->Tint.B == 1.0f);
+
+		if (!Proxy->bTintEnabled || bIsTrivial)
 		{
-			continue;	// Skip volumes that will not have any visual impact.
+			continue;
 		}
 
 		FAmbientLightingVolumeGPUInstanceData* It = &UnsortedInstanceData[FinalCount];

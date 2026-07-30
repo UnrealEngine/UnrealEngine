@@ -2123,7 +2123,10 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	{
 		// Update sky light first because sky diffuse will be visible in reflection capture indirect specular
 		USkyLightComponent::UpdateSkyCaptureContents(EditorContext.World());
-		UReflectionCaptureComponent::UpdateReflectionCaptureContents(EditorContext.World(), nullptr, false, false, bInsideTick);
+		if (EditorContext.World() && EditorContext.World()->Scene)
+		{
+			EditorContext.World()->Scene->UpdateReflectionCaptures(bInsideTick, nullptr, false, false);
+		}
 	}
 
 	EmitDynamicResolutionEvent(EDynamicResolutionStateEvent::BeginFrame);
@@ -2225,7 +2228,10 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 					{
 						// Update sky light first because sky diffuse will be visible in reflection capture indirect specular
 						USkyLightComponent::UpdateSkyCaptureContents(PlayWorld);
-						UReflectionCaptureComponent::UpdateReflectionCaptureContents(PlayWorld, nullptr, false, false, bInsideTick);
+						if (PlayWorld && PlayWorld->Scene)
+						{
+							PlayWorld->Scene->UpdateReflectionCaptures(bInsideTick, nullptr, false, false);
+						}
 					}
 
 					GetBlueprintGraphBridge().NotifyDebuggerOfEndOfGameFrame(PieContext.World());
@@ -3981,7 +3987,7 @@ void UEditorEngine::BuildReflectionCaptures(UWorld* World)
 	}
 
 	// Process any outstanding captures before we start operating on scenarios
-	UReflectionCaptureComponent::UpdateReflectionCaptureContents(World);
+	World->Scene->UpdateReflectionCaptures(/*bInsideTick*/ false, nullptr, false, false);
 
 	// Only the cubemap array path supports reading back from the GPU
 	// Calling code should not allow building reflection captures on lower feature levels
@@ -4085,7 +4091,7 @@ void UEditorEngine::BuildReflectionCaptures(UWorld* World)
 				// Queue an update
 				// Note InvalidateReflectionCaptures will guarantee this is a recapture, we don't want old data to persist
 				// We cannot modify MapBuildDataId to force a recapture as that would modify CaptureComponent's package, build operations should only modify the BuildData package
-				CaptureComponent->MarkDirtyForRecaptureOrUpload();	
+				CaptureComponent->MarkDirtyForSceneUpdate(/*bForceRecapture*/ false);
 				ReflectionCapturesToBuild.Add(CaptureComponent);
 			}
 		}
@@ -4100,7 +4106,7 @@ void UEditorEngine::BuildReflectionCaptures(UWorld* World)
 		TArray<TArray<uint8>> EncodedCaptures;
 		EncodedCaptures.AddDefaulted(ReflectionCapturesToBuild.Num());
 		{
-			UReflectionCaptureComponent::UpdateReflectionCaptureContents(World, *UpdateReason, bVerifyOnlyCapturing, bCapturingForMobile);
+			World->Scene->UpdateReflectionCaptures(/*bInsideTick*/ false, *UpdateReason, bVerifyOnlyCapturing, bCapturingForMobile);
 			for (int32 CaptureIndex = 0; CaptureIndex < ReflectionCapturesToBuild.Num(); CaptureIndex++)
 			{ 
 				UReflectionCaptureComponent* CaptureComponent = ReflectionCapturesToBuild[CaptureIndex];
@@ -4127,9 +4133,9 @@ void UEditorEngine::BuildReflectionCaptures(UWorld* World)
 		bCapturingForMobile = false;
 		for (UReflectionCaptureComponent* CaptureComponent : ReflectionCapturesToBuild)
 		{
-			CaptureComponent->MarkDirtyForRecaptureOrUpload();	
+			CaptureComponent->MarkDirtyForSceneUpdate(/*bForceRecapture*/ false);
 		}
-		UReflectionCaptureComponent::UpdateReflectionCaptureContents(World, *UpdateReason, bVerifyOnlyCapturing, bCapturingForMobile);
+		World->Scene->UpdateReflectionCaptures(/*bInsideTick*/ false, *UpdateReason, bVerifyOnlyCapturing, bCapturingForMobile);
 		for (int32 CaptureIndex = 0; CaptureIndex < ReflectionCapturesToBuild.Num(); CaptureIndex++)
 		{ 
 			UReflectionCaptureComponent* CaptureComponent = ReflectionCapturesToBuild[CaptureIndex];

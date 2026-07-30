@@ -1311,7 +1311,7 @@ USceneCaptureComponentCube::USceneCaptureComponentCube(const FObjectInitializer&
 	bCaptureRotation = false;
 	ReflectionTimeSliceFirst = 0;
 	ReflectionTimeSliceCount = 0;
-	ReflectionComponent = nullptr;
+	AmbientLightingVolumeComponent = nullptr;
 
 	// default to full blend weight..
 	PostProcessBlendWeight = 1.0f;

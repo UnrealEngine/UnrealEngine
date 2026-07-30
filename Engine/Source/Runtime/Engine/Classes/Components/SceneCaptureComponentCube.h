@@ -9,7 +9,7 @@
 #include "SceneCaptureComponentCube.generated.h"
 
 class FSceneInterface;
-class UReflectionCaptureComponent;
+class UAmbientLightingVolumeComponent;
 
 /**
  *	Used to capture a 'snapshot' of the scene from a 6 planes and feed it to a render target.
@@ -32,7 +32,7 @@ class USceneCaptureComponentCube : public USceneCaptureComponent
 	uint8 ReflectionTimeSliceCount;			// Number of slices to render
 
 	/** Transient, used for runtime reflection captures.  Not dereferenced, just used to look up the reflection cube map array index. */
-	UReflectionCaptureComponent* ReflectionComponent;
+	const UAmbientLightingVolumeComponent* AmbientLightingVolumeComponent;
 
 public:
 	UPROPERTY(interp, Category = PostProcessVolume, meta = (ShowOnlyInnerProperties))

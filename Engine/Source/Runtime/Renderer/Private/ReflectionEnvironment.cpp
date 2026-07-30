@@ -5,7 +5,10 @@
 =============================================================================*/
 
 #include "ReflectionEnvironment.h"
+#include "AmbientLightingVolumeSceneProxy.h"
+#include "Components/AmbientLightingVolumeComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
+#include "SceneProxies/ReflectionCaptureProxy.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
 #include "RHI.h"
@@ -497,19 +500,33 @@ void FReflectionEnvironmentSceneData::ResizeCubemapArrayGPU(uint32 InMaxCubemaps
 	// Reset the CubemapArraySlotsUsed array (we'll recompute it below)
 	CubemapArraySlotsUsed.Init(false, NewRegularEnd);
 
-	// Spin through the AllocatedReflectionCaptureState map and remap the indices based on the LUT
+	// Remap one state entry onto its post-compaction slot and re-mark that slot used.  Both producers must run through this:
+	// they share CubemapArraySlotsUsed, so a slot left unmarked is handed straight back out by FindOrAllocate*CubemapIndex
+	// while its owner still points at it, and a slot left out of UsedCubemapCount is dropped by the GPU copy rather than relocated.
+	int32 UsedCubemapCount = 0;
+	auto RemapCubemapSlot = [this, &IndexRemapping, &UsedCubemapCount](FCaptureComponentSceneState& State)
+	{
+		check(State.CubemapIndex < IndexRemapping.Num());
+		const int32 NewIndex = IndexRemapping[State.CubemapIndex];
+		check(NewIndex > -1);
+
+		CubemapArraySlotsUsed[NewIndex] = true;
+		State.CubemapIndex = NewIndex;
+		UsedCubemapCount = FMath::Max(UsedCubemapCount, NewIndex + 1);
+	};
+
+	// Baked captures, keyed by MapBuildDataId in the FReflectionCaptureCache.
 	TArray<FGuid> Components;
 	AllocatedReflectionCaptureState.GetKeys(Components);
-	int32 UsedCubemapCount = 0;
 	for (int32 i=0; i<Components.Num(); i++ )
 	{
-		FCaptureComponentSceneState* ComponentStatePtr = AllocatedReflectionCaptureState.Find(Components[i]);
-		check(ComponentStatePtr->CubemapIndex < IndexRemapping.Num());
-		int32 NewIndex = IndexRemapping[ComponentStatePtr->CubemapIndex];
-		CubemapArraySlotsUsed[NewIndex] = true;
-		ComponentStatePtr->CubemapIndex = NewIndex;
-		check(ComponentStatePtr->CubemapIndex > -1);
-		UsedCubemapCount = FMath::Max(UsedCubemapCount, ComponentStatePtr->CubemapIndex + 1);
+		RemapCubemapSlot(*AllocatedReflectionCaptureState.Find(Components[i]));
+	}
+
+	// Runtime volumes, keyed by component pointer in the parallel store.
+	for (TPair<const UAmbientLightingVolumeComponent*, FCaptureComponentSceneState>& Pair : AllocatedAmbientLightingVolumeState)
+	{
+		RemapCubemapSlot(Pair.Value);
 	}
 
 	// Clear elements in the remapping array which are outside the range of the used components (these were allocated but not used)
@@ -566,7 +583,16 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 		}
 	}
 
-	// Fields to reset in the game thread
+	// Runtime reflection proxies are component-owned since Ambient Lighting Volumes have functions other than runtime reflection capture,
+	// so we deactivate them (remove them from the reflection consume path) rather than deleting them entirely.
+	FReflectionEnvironmentSceneExtension& Extension = Scene->GetExtension<FReflectionEnvironmentSceneExtension>();
+	for (UAmbientLightingVolumeComponent* Volume : TSet<UAmbientLightingVolumeComponent*>(AllocatedAmbientLightingVolumesGameThread))
+	{
+		Extension.DeactivateRuntimeReflectionCapture(Volume->SceneProxy);
+	}
+
+	// Fields to reset in the game thread.
+	AllocatedAmbientLightingVolumesGameThread.Empty();
 	AllocatedReflectionCapturesGameThread.Empty();
 	RuntimeCaptureBudgetCandidates.Empty();
 	MaxAllocatedReflectionCubemapsGameThread = 0;
@@ -583,10 +609,21 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 			ReflectionCaptureUniformBuffer.SafeRelease();
 			MobileReflectionCaptureUniformBuffer.SafeRelease();
 
+			// Surviving component-owned runtime proxies must not keep stale indices into the emptied arrays.
+			for (FReflectionCaptureProxyBase* Proxy : RegisteredReflectionCaptures)
+			{
+				if (Proxy && Proxy->IsRuntimeCapture())
+				{
+					Proxy->PackedIndex = INDEX_NONE;
+					Proxy->SortedCaptureIndex = INDEX_NONE;
+				}
+			}
+
 			RegisteredReflectionCaptures.Empty();
 			RegisteredReflectionCapturePositionAndRadius.Empty();
 			CubemapArray.Reset();
 			AllocatedReflectionCaptureState.Empty();
+			AllocatedAmbientLightingVolumeState.Empty();
 			CubemapArraySlotsUsed.Empty();
 			SortedCaptures.Empty();
 			PreChangeSortOrder.Empty();
@@ -594,6 +631,16 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 			NumSphereCaptures = 0;
 			RuntimeSmoothBlendSlots.Empty();
 		});
+}
+
+FCaptureComponentSceneState* FReflectionEnvironmentSceneData::FindShadingState(const FReflectionCaptureProxyBase* Proxy)
+{
+	if (Proxy->IsRuntimeCapture())
+	{
+		return AllocatedAmbientLightingVolumeState.Find(static_cast<const FAmbientLightingVolumeSceneProxy*>(Proxy)->ComponentGT);
+	}
+
+	return AllocatedReflectionCaptureState.Find(static_cast<const FReflectionCaptureProxy*>(Proxy)->ComponentGT);
 }
 
 void FReflectionEnvironmentSceneData::SetRegisteredReflectionCapturesHasChanged()

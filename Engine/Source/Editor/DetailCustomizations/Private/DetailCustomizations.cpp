@@ -122,7 +122,7 @@
 #include "PropertyEditorModule.h"
 #include "RangeStructCustomization.h"
 #include "RawDistributionVectorStructCustomization.h"
-#include "ReflectionCaptureDetails.h"
+#include "AmbientLightingVolumeDetails.h"
 #include "RenderPassesCustomization.h"
 #include "RotatorStructCustomization.h"
 #include "SceneCaptureDetails.h"
@@ -413,7 +413,7 @@ void FDetailCustomizationsModule::RegisterObjectCustomizations()
 	RegisterCustomClassLayout("StaticMeshActor", FOnGetDetailCustomizationInstance::CreateStatic(&FStaticMeshActorDetails::MakeInstance));
 	RegisterCustomClassLayout("MeshComponent", FOnGetDetailCustomizationInstance::CreateStatic(&FMeshComponentDetails::MakeInstance));
 	RegisterCustomClassLayout("LevelSequenceActor", FOnGetDetailCustomizationInstance::CreateStatic(&FLevelSequenceActorDetails::MakeInstance));
-	RegisterCustomClassLayout("ReflectionCaptureComponent", FOnGetDetailCustomizationInstance::CreateStatic(&FReflectionCaptureDetails::MakeInstance));
+	RegisterCustomClassLayout("AmbientLightingVolumeComponent", FOnGetDetailCustomizationInstance::CreateStatic(&FAmbientLightingVolumeDetails::MakeInstance));
 	RegisterCustomClassLayout("SceneCaptureComponent", FOnGetDetailCustomizationInstance::CreateStatic(&FSceneCaptureDetails::MakeInstance));
 	RegisterCustomClassLayout("SkyLight", FOnGetDetailCustomizationInstance::CreateStatic(&FSkyLightComponentDetails::MakeInstance));
 	RegisterCustomClassLayout("Brush", FOnGetDetailCustomizationInstance::CreateStatic(&FBrushDetails::MakeInstance));

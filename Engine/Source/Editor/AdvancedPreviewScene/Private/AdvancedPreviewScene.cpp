@@ -304,7 +304,10 @@ void FAdvancedPreviewScene::Tick(float DeltaTime)
 		InstancedSkyMaterial->PostEditChange();
 
 		const bool bInsideTick = true;
-		UReflectionCaptureComponent::UpdateReflectionCaptureContents(PreviewWorld, nullptr, false, false, bInsideTick);
+		if (PreviewWorld && PreviewWorld->Scene)
+		{
+			PreviewWorld->Scene->UpdateReflectionCaptures(bInsideTick, nullptr, false, false);
+		}
 		PreviewWorld->UpdateAllSkyCaptures();
 
 		PreviousRotation = Profile.LightingRigRotation;

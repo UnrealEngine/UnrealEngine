@@ -14,14 +14,17 @@
 #include "UObject/ObjectPtr.h"
 
 class ASceneCaptureCube;
+class FAmbientLightingVolumeSceneProxy;
 class FMobileReflectionCaptureShaderData;
 class FPlanarReflectionSceneProxy;
 class FPrimitiveSceneInfo;
 class FReflectionCaptureData;
 class FReflectionCaptureProxy;
+class FReflectionCaptureProxyBase;
 class FReflectionCaptureShaderData;
 class FScene;
 class FSceneRenderer;
+class UAmbientLightingVolumeComponent;
 class UReflectionCaptureComponent;
 
 /** Rendering resource class that manages a cubemap array for reflections. */
@@ -94,9 +97,9 @@ public:
 	bool bRenderedForShading;
 
 	/**
-	 * Render-thread mirror of UReflectionCaptureComponent's fade state.  The current blend value is evaluated each frame from these fields
-	 * plus r.ReflectionCapture.Runtime.FadeInTime, and written into the uniform buffer's CaptureProperties.a.  Defaults (1,1,0) mean
-	 * "steady at 1" -- no fade in or out.
+	 * Render-thread mirror of UAmbientLightingVolumeComponent's fade state.  The current blend value is evaluated each frame from these
+	 * fields plus r.ReflectionCapture.Runtime.FadeInTime, and written into the uniform buffer's CaptureProperties.a.  Defaults (1,1,0)
+	 * mean "steady at 1" -- no fade in or out.
 	 */
 	float FadeStartValue;
 	float FadeTargetValue;
@@ -111,7 +114,7 @@ public:
 		FadeStartTime(0.0)
 	{}
 
-	/** Compute the current fade value for the supplied time and fade duration.  Matches UReflectionCaptureComponent::ComputeCurrentRuntimeCaptureFade. */
+	/** Compute the current fade value for the supplied time and fade duration.  Matches UAmbientLightingVolumeComponent::ComputeCurrentRuntimeCaptureFade. */
 	float ComputeCurrentFade(double Now, float Duration) const;
 
 	bool operator==(const FCaptureComponentSceneState& Other) const
@@ -152,7 +155,7 @@ struct FReflectionCaptureSortData : FReflectionCaptureSortKey
 	FVector4f CaptureProperties;
 	FVector4f BoxScales;
 	FVector4f CaptureOffsetAndAverageBrightness;
-	FReflectionCaptureProxy* CaptureProxy;
+	FReflectionCaptureProxyBase* CaptureProxy;
 	float FadeAlpha;
 
 	// Packed smooth blend data written into PositionLow.w:
@@ -239,8 +242,8 @@ public:
 	/** True if AllocatedReflectionCaptureState has changed. Allows to update cached single capture id. */
 	bool AllocatedReflectionCaptureStateHasChanged;
 
-	/** The rendering thread's list of visible reflection captures in the scene. */
-	TArray<FReflectionCaptureProxy*> RegisteredReflectionCaptures;
+	/** The rendering thread's list of visible reflection captures in the scene, both baked and runtime. */
+	TArray<FReflectionCaptureProxyBase*> RegisteredReflectionCaptures;
 	TArray<FSphere> RegisteredReflectionCapturePositionAndRadius;
 
 	/**
@@ -249,10 +252,13 @@ public:
 	 */
 	FReflectionEnvironmentCubemapArray CubemapArray;
 
-	/** Rendering thread map from component to scene state.  This allows storage of RT state that needs to persist through a component re-register. */
+	/** Rendering thread map from reflection capture components (baked captures) to scene state. This allows storage of RT state that needs to persist through a component re-register. */
 	FReflectionCaptureCache AllocatedReflectionCaptureState;
 
-	/** Rendering bitfield to track cubemap slots used. Needs to kept in sync with AllocatedReflectionCaptureState */
+	/** Rendering thread map from ambient lighting volumes components (runtime captures) to scene state. We can use a simple map since we don't need to track baked data. */
+	TMap<const UAmbientLightingVolumeComponent*, FCaptureComponentSceneState> AllocatedAmbientLightingVolumeState;
+
+	/** Rendering bitfield to track cubemap slots used. Needs to kept in sync with AllocatedReflectionCaptureState and AllocatedAmbientLightingVolumeState. */
 	TBitArray<> CubemapArraySlotsUsed;
 
 	/** Sorted scene reflection captures for upload to the GPU. */
@@ -289,10 +295,25 @@ public:
 	TArray<FReflectionCaptureSortKey> PreChangeSortOrder;
 
 	/**
-	 * Game thread list of reflection components that have been allocated in the cubemap array.
+	 * Game thread list of reflection components (baked captures) that have been allocated in the cubemap array.
 	 * These are not necessarily all visible or being rendered, but their scene state is stored in the cubemap array.
 	 */
 	TSparseArray<UReflectionCaptureComponent*> AllocatedReflectionCapturesGameThread;
+
+	/**
+	 * Game thread set of ambient lighting volume components (runtime captures) that have been allocated in the cubemap array.
+	 * Only includes runtime captures which are active in our budget (see r.ReflectionCapture.Runtime.Budget, Activate/DeactivateRuntimeReflectionCapture).
+	 * Uses a set rather than an array so we can check if a capture is active with Contains(AmbientLightingVolumeComponent) in O(1).
+	 */
+	TSet<UAmbientLightingVolumeComponent*> AllocatedAmbientLightingVolumesGameThread;
+
+	/**
+	 * Queue of baked reflection capture components pending upload/recapture, drained each tick by
+	 * FScene::UpdateReflectionCaptures. Guarded by a lock because enqueues can come from async worker
+	 * threads during parallel component registration (CreateRenderState_Concurrent).
+	 */
+	TArray<UReflectionCaptureComponent*> BakedReflectionCapturesToUpdate;
+	FCriticalSection BakedReflectionCapturesToUpdateLock;
 
 	/** Game thread tracking of what size this scene has allocated for the cubemap array. */
 	int32 MaxAllocatedReflectionCubemapsGameThread;
@@ -304,11 +325,11 @@ public:
 	/** Singleton actor used for runtime captures.  A scene capture is used, as these are more optimized than the editor reflection capture logic. */
 	TObjectPtr<ASceneCaptureCube> RuntimeCaptureActor;
 
-	/** All runtime capture components registered as candidates for the budget system. Managed on game thread. */
-	TArray<UReflectionCaptureComponent*> RuntimeCaptureBudgetCandidates;
+	/** All runtime capture ambient lighting volumes registered as candidates for the budget system. Managed on game thread. */
+	TArray<UAmbientLightingVolumeComponent*> RuntimeCaptureBudgetCandidates;
 
 	/** Data for timesliced runtime reflection captures */
-	UReflectionCaptureComponent* RuntimeCaptureTimesliceComponent;			/** Current component being timesliced (game thread) */
+	UAmbientLightingVolumeComponent* RuntimeCaptureTimesliceComponent;		/** Current volume being timesliced (game thread) */
 	int32 RuntimeCaptureTimesliceFaceCount_GT;								/** Number of faces rendered so far (game thread) */
 	int32 RuntimeCaptureTimesliceFaceCount_RT;								/** Mirror of above (render thread) */
 	TRefCountPtr<IPooledRenderTarget> RuntimeCaptureTarget;					/** Cached render target storing cube map faces (render thread) */
@@ -330,7 +351,7 @@ public:
 	 */
 	struct FSmoothBlendEntry
 	{
-		UReflectionCaptureComponent* OwningComponent = nullptr;
+		UAmbientLightingVolumeComponent* OwningComponent = nullptr;
 		int32 SourceCubemapArrayIndex = INDEX_NONE;
 		double BlendStartTime = -1.0;
 	};
@@ -365,6 +386,14 @@ public:
 
 	/** Mark reflection captures as changed, also initializing PreChangeSortOrder. */
 	void SetRegisteredReflectionCapturesHasChanged();
+
+	/**
+	 * Look up the render-thread shading state for a registered capture proxy, baked or runtime.  RegisteredReflectionCaptures is
+	 * shared by both producers, but their state stores are not interchangeable: the baked cache keys on the component's
+	 * MapBuildDataId (so captures sharing build data share a slot), while volumes key on the component pointer.
+	 * Returns null when the capture has no state yet.
+	 */
+	FCaptureComponentSceneState* FindShadingState(const FReflectionCaptureProxyBase* Proxy);
 };
 
 /**
@@ -411,8 +440,22 @@ public:
 	void ResetReflectionCaptures(bool bOnlyIfOOM);
 	void CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* CaptureComponent, int32 ReflectionCaptureSize, bool bVerifyOnlyCapturing, bool bCapturingForMobile, bool bInsideTick);
 
-	/** Finds the reflection capture with the smallest influence radius that contains Position. */
-	const FReflectionCaptureProxy* FindClosestReflectionCapture(FVector Position) const;
+	/**
+	 * Promote/demote a runtime-enabled ambient lighting volume into or out of the runtime consume paths, driven by the runtime capture budget.
+	 * Activating a capture which is already activated or vice/versa is safe and has no effect.
+	 */
+	void ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
+	void DeactivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
+
+	//~ Runtime capture and queued baked capture updates, drained per tick.  The FSceneInterface entry points on FScene forward here.
+	bool HasRuntimeReflectionCaptures() const { return ReflectionSceneData.RuntimeCaptureBudgetCandidates.Num() > 0; }
+	void UpdateReflectionCaptures(bool bInsideTick, const TCHAR* CaptureReason, bool bVerifyOnlyCapturing, bool bCapturingForMobile);
+	void EnqueueBakedReflectionCaptureUpdate(UReflectionCaptureComponent* Component);
+	void RemoveBakedReflectionCaptureUpdate(UReflectionCaptureComponent* Component);
+	bool HasReflectionCapturesToUpdate() const;
+
+	/** Finds the reflection capture with the smallest influence radius that contains Position.  May return a baked capture or a runtime volume. */
+	const FReflectionCaptureProxyBase* FindClosestReflectionCapture(FVector Position) const;
 
 	/** Shifts the registered capture proxies for a world origin change. */
 	void ApplyWorldOffset(const FVector& InOffset);
@@ -425,8 +468,8 @@ public:
 	//~ SceneData arrays: element writes must not touch shared dirty masks.
 	struct FPrimitiveReflectionState
 	{
-		/** Reflection capture proxy that was closest to this primitive, used for the forward shading rendering path. */
-		const FReflectionCaptureProxy* CachedReflectionCaptureProxy = nullptr;
+		/** Reflection capture proxy that was closest to this primitive, baked or runtime.  Used for the forward shading rendering path. */
+		const FReflectionCaptureProxyBase* CachedReflectionCaptureProxy = nullptr;
 
 		/** Planar reflection that was closest to this primitive, used for forward reflections. */
 		const FPlanarReflectionSceneProxy* CachedPlanarReflectionProxy = nullptr;
@@ -441,7 +484,7 @@ public:
 	/** Grows the per-primitive state to cover the scene's persistent primitive ids.  Render thread, outside relevance. */
 	void UpdatePrimitiveStateAllocation();
 
-	const FReflectionCaptureProxy* GetCachedReflectionCaptureProxy(FPersistentPrimitiveIndex PersistentIndex) const
+	const FReflectionCaptureProxyBase* GetCachedReflectionCaptureProxy(FPersistentPrimitiveIndex PersistentIndex) const
 	{
 		return PrimitiveStates.IsValidIndex(PersistentIndex) ? PrimitiveStates[PersistentIndex].CachedReflectionCaptureProxy : nullptr;
 	}
@@ -464,11 +507,11 @@ public:
 	void RequestCachedReflectionCaptureUpdate(FPersistentPrimitiveIndex PersistentIndex);
 
 	/** Clears the cached capture for the primitive if it referenced ChangedProxy (or unconditionally when null). */
-	void RemoveCachedReflectionCapture(FPersistentPrimitiveIndex PersistentIndex, const FReflectionCaptureProxy* ChangedProxy = nullptr);
+	void RemoveCachedReflectionCapture(FPersistentPrimitiveIndex PersistentIndex, const FReflectionCaptureProxyBase* ChangedProxy = nullptr);
 	void RemoveCachedPlanarReflection(FPersistentPrimitiveIndex PersistentIndex, const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
 
 	/** Bulk variants used when a capture is removed from the scene, or when the platform stops caching captures. */
-	void RemoveCachedReflectionCaptureFromAllPrimitives(const FReflectionCaptureProxy* ChangedProxy = nullptr);
+	void RemoveCachedReflectionCaptureFromAllPrimitives(const FReflectionCaptureProxyBase* ChangedProxy = nullptr);
 	void RemoveCachedPlanarReflectionFromAllPrimitives(const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
 
 private:

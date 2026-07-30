@@ -24,14 +24,19 @@ namespace EReflectionCaptureShape
 	};
 }
 
+/** Reflection capture types. Baked captures are owned by Reflection Capture components, and Runtime captures are owned by Ambient Lighting Volume components. */
+enum class EReflectionCaptureProxyType : uint8
+{
+	Baked,			
+	Runtime
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-/** Represents a reflection capture to the renderer. */
-
-class FReflectionCaptureProxy
+class FReflectionCaptureProxyBase
 {
 public:
-	const class UReflectionCaptureComponent* Component;
+	EReflectionCaptureProxyType ProxyType;
 
 	int32 PackedIndex;
 
@@ -53,7 +58,27 @@ public:
 	// Box properties
 	FMatrix44f BoxTransform;
 	FVector3f BoxScales;
-	float BoxTransitionDistance;
+	float BoxTransitionDistance = 0.0f;
+
+public:
+	explicit FReflectionCaptureProxyBase(EReflectionCaptureProxyType InProxyType)
+		: ProxyType(InProxyType)
+	{}
+
+	virtual ~FReflectionCaptureProxyBase() = default;
+
+	virtual void SetTransform(const FMatrix& InTransform) = 0;
+	ENGINE_API void UpdateMobileUniformBuffer(FRHICommandListBase& RHICmdList);
+
+	bool IsRuntimeCapture() const { return ProxyType == EReflectionCaptureProxyType::Runtime; }
+};
+
+/** Represents a baked capture to the renderer. */
+
+class FReflectionCaptureProxy : public FReflectionCaptureProxyBase
+{
+public:
+	class UReflectionCaptureComponent* ComponentGT;
 
 	// Plane properties
 	FPlane4f LocalReflectionPlane;
@@ -61,13 +86,9 @@ public:
 
 	bool bUsingPreviewCaptureData;
 
-	ENGINE_API FReflectionCaptureProxy(const class UReflectionCaptureComponent* InComponent);
+	ENGINE_API FReflectionCaptureProxy(class UReflectionCaptureComponent* InComponent);
 
-	ENGINE_API void SetTransform(const FMatrix& InTransform);
-	ENGINE_API void UpdateMobileUniformBuffer(FRHICommandListBase& RHICmdList);
-	
-	UE_DEPRECATED(5.3, "UpdateMobileUniformBuffer now takes a command list.")
-	ENGINE_API void UpdateMobileUniformBuffer();
+	ENGINE_API void SetTransform(const FMatrix& InTransform) override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

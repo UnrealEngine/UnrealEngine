@@ -12,12 +12,15 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/Texture2D.h"
 #include "RenderingThread.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AmbientLightingVolumeComponent)
 
+DEFINE_LOG_CATEGORY_STATIC(LogAmbientLightingVolume, Log, All);
+
 UAmbientLightingVolumeComponent::UAmbientLightingVolumeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, AmbientLightingVolumeSceneProxy(nullptr)
+	, SceneProxy(nullptr)
 {
 	Mobility = EComponentMobility::Movable;
 
@@ -30,14 +33,13 @@ UAmbientLightingVolumeComponent::~UAmbientLightingVolumeComponent()
 
 void UAmbientLightingVolumeComponent::SendRenderTransformCommand()
 {
-	if (AmbientLightingVolumeSceneProxy)
+	if (SceneProxy)
 	{
 		FTransform ComponentTransform = GetComponentTransform();
-		FAmbientLightingVolumeSceneProxy* SceneProxy = AmbientLightingVolumeSceneProxy;
 		ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeSceneProxyTransformCommand)(
-			[SceneProxy, ComponentTransform](FRHICommandList& RHICmdList)
+			[SceneProxy = this->SceneProxy, ComponentTransform](FRHICommandList& RHICmdList)
 			{
-				SceneProxy->UpdateComponentTransform(ComponentTransform);
+				SceneProxy->SetTransform(ComponentTransform.ToMatrixWithScale());
 			});
 	}
 }
@@ -55,10 +57,13 @@ void UAmbientLightingVolumeComponent::CreateRenderState_Concurrent(FRegisterComp
 		bHidden = true;
 	}
 
-	if (GetVisibleFlag() && !bHidden && ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
+	if (GetVisibleFlag() && !bHidden 
+		&& ShouldComponentAddToScene() && ShouldRender() 
+		&& IsRegistered() && (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)) 
+		&& (bUseSkyLightingTint || bUseRuntimeReflectionCapture))
 	{
-		AmbientLightingVolumeSceneProxy = CreateSceneProxy();
-		GetWorld()->Scene->AddAmbientLightingVolume(AmbientLightingVolumeSceneProxy);
+		SceneProxy = CreateSceneProxy();
+		GetWorld()->Scene->AddAmbientLightingVolume(SceneProxy);
 	}
 }
 
@@ -72,32 +77,101 @@ void UAmbientLightingVolumeComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
 
-	if (AmbientLightingVolumeSceneProxy)
+	if (SceneProxy)
 	{
-		GetWorld()->Scene->RemoveAmbientLightingVolume(AmbientLightingVolumeSceneProxy);
-
-		FAmbientLightingVolumeSceneProxy* SceneProxy = AmbientLightingVolumeSceneProxy;
-		ENQUEUE_RENDER_COMMAND(FDestroyAmbientLightingVolumeSceneProxyCommand)(
-			[SceneProxy](FRHICommandList& RHICmdList)
-			{
-				delete SceneProxy;
-			});
-
-		AmbientLightingVolumeSceneProxy = nullptr;
+		GetWorld()->Scene->RemoveAmbientLightingVolume(SceneProxy);
+		SceneProxy = nullptr;
 	}
 }
 
-#define ALV_BLUEPRINT_SETFUNCTION_LINEARCOLOR_POSITIVE(MemberName) void UAmbientLightingVolumeComponent::Set##MemberName(FLinearColor NewValue)\
-{\
-	const FLinearColor NewClampedValue = NewValue.GetClamped(0.0f, MaxTint);\
-	if (AreDynamicDataChangesAllowed() && MemberName != NewClampedValue)\
-	{\
-		MemberName = NewClampedValue; \
-		MarkRenderStateDirty();\
-	}\
-}\
+void UAmbientLightingVolumeComponent::SendRenderTintCommand()
+{
+	if (SceneProxy)
+	{
+		const FLinearColor CurrentTint = Tint;
+		ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeSceneProxyTintCommand)(
+			[SceneProxy = this->SceneProxy, CurrentTint](FRHICommandListBase&)
+			{
+				SceneProxy->Tint = CurrentTint;
+			});
+	}
+}
 
-ALV_BLUEPRINT_SETFUNCTION_LINEARCOLOR_POSITIVE(Tint);
+void UAmbientLightingVolumeComponent::SetTint(FLinearColor NewValue)
+{
+	NewValue = NewValue.GetClamped(0.0f, MaxTint);
+
+	if (AreDynamicDataChangesAllowed() && Tint != NewValue)
+	{
+		Tint = NewValue;
+		SendRenderTintCommand();
+	}
+}
+
+void UAmbientLightingVolumeComponent::RefreshCapture(bool bFastRender, bool bSmoothBlend)
+{
+	if (!bUseRuntimeReflectionCapture)
+	{
+		UE_LOGF(LogAmbientLightingVolume, Warning, "RefreshCapture called on '%ls' which does not have runtime reflection capture enabled (bUseRuntimeReflectionCapture=false). Refresh is a no-op.", *GetPathName());
+		return;
+	}
+
+	if (bSmoothBlend)
+	{
+		static const auto CVarSmoothBlendSlots = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ReflectionCapture.Runtime.SmoothBlendSlots"));
+		if (!CVarSmoothBlendSlots || CVarSmoothBlendSlots->GetValueOnGameThread() == 0)
+		{
+			UE_LOGF(LogAmbientLightingVolume, Warning, "RefreshCapture(bSmoothBlend=true) on '%ls' will pop instead of cross-fading because r.ReflectionCapture.Runtime.SmoothBlendSlots is 0. Set it >0 (max %d) to enable smooth refresh blends.", *GetPathName(), 4);
+		}
+	}
+
+	bRefreshRequested = true;
+	bFastRenderRequested = bFastRender;
+	bSmoothBlendRequested = bSmoothBlend;
+}
+
+float UAmbientLightingVolumeComponent::ComputeCurrentRuntimeCaptureFade(double Now, float Duration) const
+{
+	if (RuntimeFade.StartValue == RuntimeFade.TargetValue)
+	{
+		return RuntimeFade.TargetValue;
+	}
+	if (Duration <= 0.0f)
+	{
+		return RuntimeFade.TargetValue;
+	}
+	const float Elapsed = static_cast<float>(Now - RuntimeFade.StartTime);
+	const float Delta = Elapsed / Duration;
+	const float Direction = (RuntimeFade.TargetValue >= RuntimeFade.StartValue) ? 1.0f : -1.0f;
+	const float Value = RuntimeFade.StartValue + Direction * Delta;
+	return FMath::Clamp(Value,
+		FMath::Min(RuntimeFade.StartValue, RuntimeFade.TargetValue),
+		FMath::Max(RuntimeFade.StartValue, RuntimeFade.TargetValue));
+}
+
+void UAmbientLightingVolumeComponent::RuntimeCaptureFadeIn(double Now, float FromValue, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = FromValue;
+	RuntimeFade.TargetValue = 1.0f;
+	RuntimeFade.StartTime = Now;
+	FadeEntries.Add({ RuntimeFade, this });
+}
+
+void UAmbientLightingVolumeComponent::RuntimeCaptureFadeOut(double Now, float FromValue, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = FromValue;
+	RuntimeFade.TargetValue = 0.0f;
+	RuntimeFade.StartTime = Now;
+	FadeEntries.Add({ RuntimeFade, this });
+}
+
+void UAmbientLightingVolumeComponent::RuntimeCaptureFadeSet(float Value, TArray<FRuntimeFadeEntry>& FadeEntries)
+{
+	RuntimeFade.StartValue = Value;
+	RuntimeFade.TargetValue = Value;
+	RuntimeFade.StartTime = 0.0;
+	FadeEntries.Add({ RuntimeFade, this });
+}
 
 
 #if WITH_EDITOR
@@ -114,6 +188,19 @@ void UAmbientLightingVolumeComponent::PostEditChangeProperty(FPropertyChangedEve
 		PropertyName == TEXT("RelativeScale3D"))
 	{
 		SendRenderTransformCommand();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, Tint))
+	{
+		// Pushed to the live proxy rather than recreating the render state, which would cost a full recapture.
+		SendRenderTintCommand();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, RuntimeSkylightScale) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, MaxViewDistance) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, bFiniteFarPlane) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UAmbientLightingVolumeComponent, PostProcessMaterial))
+	{
+		// Read off the component on the game thread when the runtime capture is dispatched, never mirrored onto the proxy, so
+		// these need no render-state work at all -- they take effect on the volume's next capture.
 	}
 	else
 	{

@@ -54,6 +54,7 @@
 #include "LightSceneDesc.h"
 #include "ScenePrivate.h"
 #include "Velocity/VelocitySceneExtension.h"
+#include "AmbientLightingVolumeSceneProxy.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
