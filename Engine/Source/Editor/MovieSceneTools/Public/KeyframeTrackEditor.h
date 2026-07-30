@@ -43,7 +43,8 @@ struct IImpl
 	/* Returns whether a key was created */
 	virtual bool Apply(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, EMovieSceneKeyInterpolation InterpolationMode, bool bKeyEvenIfUnchanged, bool bKeyEvenIfEmpty) const { return false; }
 
-	virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const { }
+	/* Returns whether default was actually modified */
+	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const { return false; }
 
 	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) { return false; }
 
@@ -92,19 +93,25 @@ struct TAddKeyImpl : IImpl
 		return bKeyCreated;
 	}
 
-	virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
+		// A channel with no keys evaluates to its default at any time, so comparing against
+		// time zero reports whether this value would actually change the default, using the
+		// same tolerance the channel applies to keyed values.
 		ChannelType* Channel = Proxy.GetChannel<ChannelType>(ChannelIndex);
-		if (Channel && Channel->GetData().GetTimes().Num() == 0)
+		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
+			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
 			if (Section->TryModify())
 			{
 				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
+				return true;
 			}
 		}
+		return false;
 	}
 	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) { return false; }
 
@@ -153,20 +160,22 @@ struct TAddKeyImpl<FMovieSceneBoolChannel, bool> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
 		FMovieSceneBoolChannel* Channel = Proxy.GetChannel<FMovieSceneBoolChannel>(ChannelIndex);
-		if (Channel && Channel->GetData().GetTimes().Num() == 0 && Channel->GetDefault() != ValueToSet
+		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
 			if (Section->TryModify())
 			{
 				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
+				return true;
 			}
 		}
+		return false;
 	}
 	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) { return false; }
 
@@ -214,20 +223,22 @@ struct TAddKeyImpl<FMovieSceneDoubleChannel, double> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
 		FMovieSceneDoubleChannel* Channel = Proxy.GetChannel<FMovieSceneDoubleChannel>(ChannelIndex);
-		if (Channel && Channel->GetData().GetTimes().Num() == 0  && Channel->GetDefault() != ValueToSet
+		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
 			if (Section->TryModify())
 			{
 				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
+				return true;
 			}
 		}
+		return false;
 	}
 
 	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) override
@@ -293,20 +304,22 @@ struct TAddKeyImpl<FMovieSceneFloatChannel, float> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
 		FMovieSceneFloatChannel* Channel = Proxy.GetChannel<FMovieSceneFloatChannel>(ChannelIndex);
-		if (Channel && Channel->GetData().GetTimes().Num() == 0  && Channel->GetDefault() != ValueToSet
+		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
 			if (Section->TryModify())
 			{
 				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
+				return true;
 			}
 		}
+		return false;
 	}
 
 	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) override
@@ -372,20 +385,22 @@ struct TAddKeyImpl<FMovieSceneIntegerChannel, int32> : IImpl
 		return bKeyCreated;
 	}
 
-	virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+	virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 	{
 		using namespace UE::MovieScene;
 
 		FMovieSceneIntegerChannel* Channel = Proxy.GetChannel<FMovieSceneIntegerChannel>(ChannelIndex);
-		if (Channel && Channel->GetData().GetTimes().Num() == 0 && Channel->GetDefault() != ValueToSet
+		if (Channel && Channel->GetData().GetTimes().Num() == 0 && !ValueExistsAtTime(Channel, FFrameNumber(0), ValueToSet)
 			&& (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefault || (SetDefault == EKeyFrameTrackEditorSetDefault::SetDefaultOnAddKeys && bAddKey)))
 		{
 			if (Section->TryModify())
 			{
 				using namespace UE::MovieScene;
 				SetChannelDefault(Channel, ValueToSet);
+				return true;
 			}
 		}
+		return false;
 	}
 
 	virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) override
@@ -489,7 +504,7 @@ private:
 			return bKeyCreated;
 		}
 
-		virtual void ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
+		virtual bool ApplyDefault(UMovieSceneSection* Section, FMovieSceneChannelProxy& Proxy, EKeyFrameTrackEditorSetDefault SetDefault) const override
 		{
 			using namespace UE::MovieScene;
 
@@ -500,8 +515,10 @@ private:
 				if (Section->TryModify())
 				{
 					ChannelValue->SetDefault(Channel);
+					return true;
 				}
 			}
+			return false;
 		}
 
 		virtual bool ModifyByCurrentAndWeight(FMovieSceneChannelProxy& Proxy, FFrameNumber InTime, void* VCurrentValue, float Weight) override
@@ -745,7 +762,10 @@ protected:
 		{
 			for (const FMovieSceneChannelValueSetter& GeneratedKey : Keys)
 			{
-				GeneratedKey->ApplyDefault(Section, Proxy, SetDefault);
+				if (GeneratedKey->ApplyDefault(Section, Proxy, SetDefault))
+				{
+					KeyPropertyResult.bChannelDefaultModified = true;
+				}
 			}
 		}
 

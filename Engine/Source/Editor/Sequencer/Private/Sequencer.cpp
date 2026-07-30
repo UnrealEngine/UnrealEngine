@@ -2915,7 +2915,23 @@ void FSequencer::NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChan
 	}
 
 	bGlobalMarkedFramesCached = false;
-	bNeedsEvaluate = true;
+
+	// Suppress auto evaluation if the sequence signature matches the one to be suppressed
+	if (!SuppressAutoEvalSignature.IsSet())
+	{
+		bNeedsEvaluate = true;
+	}
+	else
+	{
+		UMovieSceneSequence* SuppressSequence = SuppressAutoEvalSignature->Get<0>().Get();
+		const FGuid& SuppressSignature = SuppressAutoEvalSignature->Get<1>();
+
+		if (!SuppressSequence || SuppressSequence->GetSignature() != SuppressSignature)
+		{
+			bNeedsEvaluate = true;
+		}
+	}
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if(bResetCache == true)
 	{ 
