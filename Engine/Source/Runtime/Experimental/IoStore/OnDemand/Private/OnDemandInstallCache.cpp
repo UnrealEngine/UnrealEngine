@@ -4542,12 +4542,12 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 
 		if (OutResult.HasError())
 		{
-			UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag put chunk %ls failed", *LexToString(Chunk.Hash));
+			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Eager Defrag put chunk %ls failed", *LexToString(Chunk.Hash));
 			break;
 		}
 		else
 		{
-			UE_LOGF(LogIoStoreOnDemand, Log, "Eager Defrag put chunk %ls ok", *LexToString(Chunk.Hash));
+			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Eager Defrag put chunk %ls ok", *LexToString(Chunk.Hash));
 		}
 	}
 
