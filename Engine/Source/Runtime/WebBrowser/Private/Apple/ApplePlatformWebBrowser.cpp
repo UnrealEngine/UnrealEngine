@@ -20,7 +20,10 @@
 #include "HAL/PlatformProcess.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Rendering/SlateRenderer.h"
 #include "Textures/SlateUpdatableTexture.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -145,10 +148,80 @@ class SAppleWebBrowserWidget : public SViewport
 #endif
 		
 		FCoreDelegates::OnEnginePreExit.AddSP(SharedThis, &SAppleWebBrowserWidget::OnEnginePreExit);
-		
+
+		UICommandList = MakeShareable(new FUICommandList());
+
+		UICommandList->MapAction(FGenericCommands::Get().Cut,
+			FExecuteAction::CreateRaw(this, &SAppleWebBrowserWidget::CutSelectedTextToClipboard),
+			FCanExecuteAction::CreateRaw(this, &SAppleWebBrowserWidget::CanExecuteCut)
+			);
+
+		UICommandList->MapAction(FGenericCommands::Get().Paste,
+			FExecuteAction::CreateRaw(this, &SAppleWebBrowserWidget::PasteTextFromClipboard),
+			FCanExecuteAction::CreateRaw(this, &SAppleWebBrowserWidget::CanExecutePaste),
+			EUIActionRepeatMode::RepeatEnabled
+			);
+
+		UICommandList->MapAction(FGenericCommands::Get().Copy,
+			FExecuteAction::CreateRaw(this, &SAppleWebBrowserWidget::CopySelectedTextToClipboard),
+			FCanExecuteAction::CreateRaw(this, &SAppleWebBrowserWidget::CanExecuteCopy)
+			);
+
 		LoadURL(Args._InitialURL);
 	}
-	
+
+	bool CanExecuteCut() const
+	{
+		return true;
+	}
+
+	void CutSelectedTextToClipboard()
+	{
+		if (WebViewWrapper != nil)
+		{
+			[(id)WebViewWrapper.WebView cut:nil];
+		}
+	}
+
+	bool CanExecuteCopy() const
+	{
+		return true;
+	}
+
+	void CopySelectedTextToClipboard()
+	{
+		if (WebViewWrapper != nil)
+		{
+			[(id)WebViewWrapper.WebView copy:nil];
+		}
+	}
+
+	bool CanExecutePaste() const
+	{
+		bool bCanExecute = true;
+
+		// Can't paste unless the clipboard has a string in it
+		FString ClipboardContent;
+		FPlatformApplicationMisc::ClipboardPaste(ClipboardContent);
+		if (ClipboardContent.IsEmpty())
+		{
+			bCanExecute = false;
+		}
+
+		return bCanExecute;
+	}
+
+	void PasteTextFromClipboard()
+	{
+		FString PastedText;
+		FPlatformApplicationMisc::ClipboardPaste(PastedText);
+
+		if (PastedText.Len() > 0 && WebViewWrapper != nil)
+		{
+			[(id)WebViewWrapper.WebView paste:nil];
+		}
+	}
+
 	bool UsingIndirectRendering() const
 	{
 		return Is3DBrowser || (WebViewWrapper != nil && [WebViewWrapper isUsingIndirectRendering]);
@@ -828,11 +901,18 @@ class SAppleWebBrowserWidget : public SViewport
 	{
 		return WebViewWrapper != nil && [WebViewWrapper inKeyWindow];
 	}
-	
+
+	bool ProcessCommandBindings(const FKeyEvent& InKeyEvent)
+	{
+		return WebViewWrapper != nil && [WebViewWrapper isVisible] && UICommandList->ProcessCommandBindings(InKeyEvent);
+	}
+
 	~SAppleWebBrowserWidget()
 	{
 		Close();
 	}
+
+	TSharedPtr<FUICommandList> UICommandList;
 
 protected:
 	mutable __strong AppleWebViewWrapper* WebViewWrapper;
@@ -1337,6 +1417,11 @@ private:
 		}
 	});
 #endif
+}
+
+-(bool)isVisible;
+{
+	return ![self.WebViewContainer isHidden];
 }
 
 -(void)stopLoading;
@@ -1859,7 +1944,12 @@ bool FWebBrowserWindow::OnKeyDown(const FKeyEvent& InKeyEvent)
 	}
 	else
 	{
-		RedirectNSEvent();
+		// Process cmd+x/cmd+c/cmd+v separately to forward them over properly to WebKit
+		if (!BrowserWidget.IsValid() || !BrowserWidget->ProcessCommandBindings(InKeyEvent))
+		{
+			RedirectNSEvent();
+		}
+
 	}
 	return true;
 }
