@@ -7,6 +7,8 @@
 #include "Containers/UnrealString.h"
 #include "IAnimRecorderInstance.h"
 
+class USkeletalMeshComponent;
+
 namespace UE::RecordFeatures
 {
 
@@ -21,6 +23,12 @@ class UE_EXPERIMENTAL(5.8, "This is an experimental class and should only be use
 {
 public:
 	virtual ~IRecorderFeature() = default;
+
+	/**
+	 * Return false to skip recording animation for this component entirely, so that no animation asset,
+	 * track or section is created for it.
+	 */
+	virtual bool ShouldRecordAnimationForComponent(const USkeletalMeshComponent* InComponent) const { return true; }
 
 	/** Get a new instance of an IAnimRecorderInstance. */
 	virtual TSharedPtr<UE::AnimationRecording::IAnimRecorderInstance> MakeAnimationRecorderInstance() const = 0;

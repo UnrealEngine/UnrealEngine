@@ -50,6 +50,18 @@ bool FMovieSceneAnimationTrackRecorderFactory::CanRecordObject(UObject* InObject
 		USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InObjectToRecord);
 		if (SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset())
 		{
+		#if !WITH_EDITOR
+
+			if (const UE::RecordFeatures::IRecorderFeature* RecorderFeature = UE::RecordFeatures::FRecordingFeatures::GetRecorderFeature())
+			{
+				if (!RecorderFeature->ShouldRecordAnimationForComponent(SkeletalMeshComponent))
+				{
+					return false;
+				}
+			}
+
+		#endif // !WITH_EDITOR
+
 			return true;
 		}
 	}
