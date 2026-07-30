@@ -2441,7 +2441,16 @@ public:
 	bool GetEnableLODStreaming(const class ITargetPlatform* TargetPlatform) const;
 
 	/* Get a static mesh render data for requested platform. */
-	static FStaticMeshRenderData& GetPlatformStaticMeshRenderData(UStaticMesh* Mesh, const ITargetPlatform* Platform);
+	static ENGINE_API FStaticMeshRenderData& GetPlatformStaticMeshRenderData(UStaticMesh* Mesh, const ITargetPlatform* Platform);
+
+	/** Set a per-process salt that is appended to BuildStaticMeshDerivedDataKeySuffix to
+	 *  force the DDC key to differ between otherwise-identical builds. Used by
+	 *  determinism-investigation tools so each iteration of a loop produces a unique key
+	 *  and re-runs the builder rather than returning cached bytes. Pass empty to clear.
+	 *  Diagnostic use only — pollutes the DDC with salt-keyed entries that will never be
+	 *  re-read; pair with -DDC=Cold to keep the local cache clean. */
+	static ENGINE_API void SetDiagnosticDDCKeySalt(FStringView Salt);
+	static ENGINE_API FString GetDiagnosticDDCKeySalt();
 
 private:
 	/**

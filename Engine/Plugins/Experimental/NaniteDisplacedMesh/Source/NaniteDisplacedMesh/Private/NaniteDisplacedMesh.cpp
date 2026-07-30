@@ -30,6 +30,13 @@
 #include "StaticMeshCompiler.h"
 #endif
 
+// Determinism-diagnostic CRC logging toggle. Mirrors NANITE_LOG_BUILD_CRC in the NaniteBuilder
+// module's ClusterDAG.h — the builder and this displaced-mesh path are separate modules, so each
+// carries the same #ifndef default (0 = off). Enable it globally (a -D define or a Build.cs
+// GlobalDefinition) to compile the CRC computations + logging into both at once.
+#ifndef NANITE_LOG_BUILD_CRC
+	#define NANITE_LOG_BUILD_CRC 0
+#endif
 
 #if WITH_EDITOR && WITH_EDITORONLY_DATA
 
@@ -484,6 +491,19 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 		false /* bNeedWedgeMap */
 	);
 
+#if NANITE_LOG_BUILD_CRC
+	// Determinism diagnostic: CRC the raw post-BuildVertexBuffer position stream so we can
+	// bisect "non-determinism comes from before displacement" vs "from within displacement".
+	// Paired with DispMesh.BaseMesh.PostDisplace.Position CRC below — if these two CRCs
+	// match across runs but the post-displace CRC differs, the displacement step itself is
+	// the source. If pre-displace already differs, BuildVertexBuffer / MeshDescriptionHelper
+	// is non-deterministic.
+	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.PreDisplace.Position CRC %u (count=%d)"),
+		FCrc::MemCrc32(InputMeshData.Vertices.Position.GetData(),
+			InputMeshData.Vertices.Position.Num() * InputMeshData.Vertices.Position.GetTypeSize()),
+		InputMeshData.Vertices.Position.Num());
+#endif
+
 	if (Owner.IsCanceled())
 	{
 		return false;
@@ -503,6 +523,16 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 		InputMeshData.TriangleIndices,
 		bNeeds32BitIndices
 	);
+
+#if NANITE_LOG_BUILD_CRC
+	// Determinism diagnostic: indices should be identical across runs of the same mesh.
+	// If this CRC differs while pre-displace positions also differ, the mesh-description
+	// → vertex-buffer conversion is non-deterministic (e.g., section-iteration order).
+	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.Indices CRC %u (count=%d)"),
+		FCrc::MemCrc32(InputMeshData.TriangleIndices.GetData(),
+			InputMeshData.TriangleIndices.Num() * InputMeshData.TriangleIndices.GetTypeSize()),
+		InputMeshData.TriangleIndices.Num());
+#endif
 
 	if (Owner.IsCanceled())
 	{
@@ -547,6 +577,21 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 		UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to build perform displacement mapping for Nanite displaced mesh asset.");
 		return false;
 	}
+
+#if NANITE_LOG_BUILD_CRC
+	// Determinism diagnostic: positions and indices both post-displacement. If pre-displace
+	// CRC matched but this differs, DisplaceNaniteMesh (the AdaptiveTessellator + crack-free
+	// + displacement-apply pipeline) is the non-determinism source. Index count may rise
+	// here because tessellation can subdivide triangles.
+	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.PostDisplace.Position CRC %u (count=%d)"),
+		FCrc::MemCrc32(InputMeshData.Vertices.Position.GetData(),
+			InputMeshData.Vertices.Position.Num() * InputMeshData.Vertices.Position.GetTypeSize()),
+		InputMeshData.Vertices.Position.Num());
+	UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("DispMesh.BaseMesh.PostDisplace.Indices CRC %u (count=%d)"),
+		FCrc::MemCrc32(InputMeshData.TriangleIndices.GetData(),
+			InputMeshData.TriangleIndices.Num() * InputMeshData.TriangleIndices.GetTypeSize()),
+		InputMeshData.TriangleIndices.Num());
+#endif
 
 	if (Owner.IsCanceled())
 	{
@@ -876,6 +921,24 @@ void UNaniteDisplacedMesh::NotifyOnRenderingDataChanged()
 	OnRenderingDataChanged.Broadcast();
 }
 
+namespace UE::NaniteDisplacedMesh::Private
+{
+	// Diagnostic salt used by determinism-investigation tools (DumpNaniteFingerprint -Iterations).
+	// Set/cleared by UNaniteDisplacedMesh::SetDiagnosticDDCKeySalt; sequential set→build→wait
+	// usage means no concurrent access in practice, so a plain static FString is sufficient.
+	static FString GDiagnosticDDCKeySalt;
+}
+
+void UNaniteDisplacedMesh::SetDiagnosticDDCKeySalt(FStringView Salt)
+{
+	UE::NaniteDisplacedMesh::Private::GDiagnosticDDCKeySalt = FString(Salt);
+}
+
+FString UNaniteDisplacedMesh::GetDiagnosticDDCKeySalt()
+{
+	return UE::NaniteDisplacedMesh::Private::GDiagnosticDDCKeySalt;
+}
+
 FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
 {
 	if (!DoesTargetPlatformSupportNanite(TargetPlatform) || !Parameters.IsDisplacementRequired())
@@ -932,6 +995,16 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 	FString ArmSuffix(TEXT("_arm64"));
 	Writer << ArmSuffix;
 #endif
+
+	// Optional diagnostic salt to force the DDC key to differ across otherwise-identical
+	// builds. Used by DumpNaniteFingerprint -Iterations to make each iteration a natural
+	// cache miss so the builder actually runs. Intentionally not surfaced in
+	// GetDerivedDataKeyDescription so the description stays comparable across iterations.
+	FString DiagnosticSalt = GetDiagnosticDDCKeySalt();
+	if (!DiagnosticSalt.IsEmpty())
+	{
+		Writer << DiagnosticSalt;
+	}
 
 	return Writer.Finalize();
 }
@@ -1086,6 +1159,97 @@ void UNaniteDisplacedMesh::EndCacheDerivedData(const FIoHash& KeyHash)
 	{
 		Task->Wait();
 	}
+}
+
+FString UNaniteDisplacedMesh::GetDerivedDataKeyDescription(const ITargetPlatform* TargetPlatform) const
+{
+	if (!TargetPlatform || !DoesTargetPlatformSupportNanite(TargetPlatform) || !Parameters.IsDisplacementRequired())
+	{
+		return FString();
+	}
+
+	// Mirrors CreateDerivedDataKeyHash above. Anything that goes into the Blake3 hasher
+	// there should appear as a labeled line here. Keep the two in sync.
+	FString Out;
+	const FGuid DisplacedMeshVersionGuid(0x30E6E166, 0xB41F49F7, 0xBD245D08, 0x62B124DB);
+	Out += FString::Printf(TEXT("displaced_mesh_version_guid = %s\n"), *DisplacedMeshVersionGuid.ToString());
+
+	const FGuid NaniteVersionGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER);
+	Out += FString::Printf(TEXT("nanite_version_guid         = %s\n"), *NaniteVersionGuid.ToString());
+
+	const FStaticMeshLODSettings& PlatformLODSettings = TargetPlatform->GetStaticMeshLODSettings();
+	if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(Parameters.BaseMesh))
+	{
+		const FStaticMeshLODGroup& LODGroup = PlatformLODSettings.GetLODGroup(Parameters.BaseMesh->GetLODGroup());
+		const FString StaticMeshKey = UE::Private::StaticMesh::BuildStaticMeshDerivedDataKey(TargetPlatform, Parameters.BaseMesh, LODGroup);
+		Out += FString::Printf(TEXT("base_mesh_static_mesh_key   = %s\n"), *StaticMeshKey);
+	}
+
+	// %.9g is the round-trip precision for a 32-bit float (FLT_DECIMAL_DIG), so distinct values
+	// that hash differently in CreateDerivedDataKeyHash also render as distinct text here. %.6f
+	// would collapse near-identical floats (e.g. two values ~1.9e-9 apart near 0.03) to one string.
+	Out += FString::Printf(TEXT("relative_error              = %.9g\n"), Parameters.RelativeError);
+
+	for (int32 i = 0; i < Parameters.DisplacementMaps.Num(); ++i)
+	{
+		const FNaniteDisplacedMeshDisplacementMap& Map = Parameters.DisplacementMaps[i];
+		if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(Map.Texture))
+		{
+			const FGuid TextureId = Map.Texture->Source.GetId();
+			Out += FString::Printf(TEXT("disp_map[%d].texture_id      = %s\n"), i, *TextureId.ToString());
+			Out += FString::Printf(TEXT("disp_map[%d].address_x       = %d\n"), i, (int32)Map.Texture->AddressX);
+			Out += FString::Printf(TEXT("disp_map[%d].address_y       = %d\n"), i, (int32)Map.Texture->AddressY);
+		}
+		Out += FString::Printf(TEXT("disp_map[%d].magnitude       = %.9g\n"), i, Map.Magnitude);
+		Out += FString::Printf(TEXT("disp_map[%d].center          = %.9g\n"), i, Map.Center);
+		if (Map.UVChannel != 0 || Map.MaskUVChannel != 1)
+		{
+			Out += FString::Printf(TEXT("disp_map[%d].uv_channel      = %d\n"), i, Map.UVChannel);
+			Out += FString::Printf(TEXT("disp_map[%d].mask_uv_channel = %d\n"), i, Map.MaskUVChannel);
+		}
+	}
+
+#if PLATFORM_CPU_ARM_FAMILY
+	Out += TEXT("arm_suffix                  = _arm64\n");
+#endif
+
+	return Out;
+}
+
+FNaniteData* UNaniteDisplacedMesh::GetNaniteDataForPlatform(const ITargetPlatform* TargetPlatform)
+{
+	if (!TargetPlatform)
+	{
+		return nullptr;
+	}
+
+	// "Built" means the resource holds actual streamed page data — NOT merely that ResourcesPtr is
+	// allocated. The constructor calls ClearNaniteResources -> InitNaniteResources, which allocates
+	// an empty FResources up front, and the async cache path inserts/initializes a map entry before
+	// its build completes. Mirror HasValidNaniteData and test for built page content instead, so an
+	// unbuilt (or failed-to-build) asset returns nullptr as the contract documents.
+	auto IsBuilt = [](const FNaniteData& InData)
+	{
+		return InData.ResourcesPtr.IsValid() && InData.ResourcesPtr->PageStreamingStates.Num() > 0;
+	};
+
+	if (TargetPlatform->IsRunningPlatform())
+	{
+		// The running platform's data lives in the main Data field, which always exists; return it
+		// only once it has actually been built, else nullptr like the non-running path.
+		return IsBuilt(Data) ? &Data : nullptr;
+	}
+	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+	if (KeyHash.IsZero())
+	{
+		return nullptr;
+	}
+	if (TUniquePtr<FNaniteData>* Found = DataByPlatformKeyHash.Find(KeyHash))
+	{
+		FNaniteData* PlatformData = Found->Get();
+		return (PlatformData && IsBuilt(*PlatformData)) ? PlatformData : nullptr;
+	}
+	return nullptr;
 }
 
 FNaniteData& UNaniteDisplacedMesh::CacheDerivedData(const ITargetPlatform* TargetPlatform)

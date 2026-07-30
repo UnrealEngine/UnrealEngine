@@ -211,6 +211,31 @@ public:
 	UE_API virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
 	UE_API virtual void ClearAllCachedCookedPlatformData() override;
 
+	/** Return the FNaniteData for a specific target platform, or nullptr if it hasn't been built.
+	 *  The running platform's data lives in the main Data field; other platforms live in the
+	 *  internal per-platform cache keyed by the platform's DDC key hash. Call
+	 *  BeginCacheForCookedPlatformData + poll IsCachedCookedPlatformDataLoaded first. */
+	UE_API FNaniteData* GetNaniteDataForPlatform(const ITargetPlatform* TargetPlatform);
+
+	/** Return a multi-line textual breakdown of the inputs that feed CreateDerivedDataKeyHash
+	 *  for the given platform: version GUIDs, the base mesh's static mesh DDC key (which
+	 *  carries the platform-variable suffix tokens), displacement-map settings, and the ARM
+	 *  suffix when applicable. Diagnostic only — diffing this string between two builds
+	 *  localizes which component caused the DDC key to flip. Empty if Nanite or displacement
+	 *  isn't enabled for the platform. */
+	UE_API FString GetDerivedDataKeyDescription(const ITargetPlatform* TargetPlatform) const;
+
+	/** Set a per-process salt that is mixed into CreateDerivedDataKeyHash to force the DDC
+	 *  key to differ between builds. Used by determinism-investigation tools to ensure each
+	 *  iteration of a loop actually re-runs the Nanite builder instead of returning cached
+	 *  bytes from a previous build. Pass an empty string to clear. Intentionally NOT
+	 *  surfaced in GetDerivedDataKeyDescription so the description stays comparable across
+	 *  diagnostic iterations. Diagnostic use only — pollutes the DDC with salt-keyed
+	 *  entries that will never be re-read; pair with -DDC=Cold to keep the local cache
+	 *  clean. */
+	UE_API static void SetDiagnosticDDCKeySalt(FStringView Salt);
+	UE_API static FString GetDiagnosticDDCKeySalt();
+
 	/** Returns whether or not the asset is currently being compiled */
 	UE_API bool IsCompiling() const override;
 

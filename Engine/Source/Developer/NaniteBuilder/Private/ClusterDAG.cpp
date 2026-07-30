@@ -26,7 +26,16 @@ void FClusterDAG::AddMesh(
 
 	uint32 Time0 = FPlatformTime::Cycles();
 
-	LOG_CRC( Verts );
+#if NANITE_LOG_BUILD_CRC
+	{
+		uint32 PositionCrc = 0;
+		for( const FVector3f& P : Verts.Position )
+		{
+			PositionCrc = FCrc::MemCrc32( &P, sizeof( P ), PositionCrc );
+		}
+		UE_LOG( LogStaticMesh, Log, TEXT("Verts.Position CRC %u"), PositionCrc );
+	}
+#endif
 	LOG_CRC( Indexes );
 
 	MaxTexCoords		= FMath::Max(MaxTexCoords, VertexFormat.NumTexCoords);

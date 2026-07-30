@@ -3905,6 +3905,24 @@ static void AppendNaniteMeshKeyInputs(UE::DerivedData::FCacheKeyBuilder& Key, co
 	}
 }
 
+// Diagnostic salt used by determinism-investigation tools (DumpNaniteFingerprint -Iterations).
+// Set/cleared via UStaticMesh::SetDiagnosticDDCKeySalt; sequential set->build->wait usage means
+// no concurrent access in practice, so a plain file-scope FString is sufficient. Folded into BOTH
+// the outer StaticMesh render-data key (BuildStaticMeshDerivedDataKeySuffix) and the separate
+// Nanite mesh cache key (TryMakeNaniteMeshCacheKey) so a salted iteration misses both records and
+// actually reruns the Nanite builder rather than reloading identical cached Nanite output.
+static FString GDiagnosticStaticMeshDDCKeySalt;
+
+void UStaticMesh::SetDiagnosticDDCKeySalt(FStringView Salt)
+{
+	GDiagnosticStaticMeshDDCKeySalt = FString(Salt);
+}
+
+FString UStaticMesh::GetDiagnosticDDCKeySalt()
+{
+	return GDiagnosticStaticMeshDDCKeySalt;
+}
+
 namespace UE::StaticMesh
 {
 
@@ -3949,6 +3967,11 @@ bool TryMakeNaniteMeshCacheKey(const ITargetPlatform* TargetPlatform, const USta
 	if (GIsAutomationTesting && Mesh->BuildCacheAutomationTestGuid.IsValid())
 	{
 		Key << Mesh->BuildCacheAutomationTestGuid;
+	}
+
+	if (!GDiagnosticStaticMeshDDCKeySalt.IsEmpty())
+	{
+		Key << GDiagnosticStaticMeshDDCKeySalt;
 	}
 
 	OutKey = Key.Build(GetNaniteMeshCacheBucket());
@@ -4182,6 +4205,16 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 	const int32 bReversedIndexBuffers = CVarSupportReversedIndexBuffers.GetValueOnAnyThread() ? 1 : 0;
 
 	KeySuffix += FString::Printf(TEXT("_IB%x"), (bDepthOnlyIndexBuffers << 0) | (bReversedIndexBuffers << 1));
+
+	// Optional diagnostic salt to force the DDC key to differ across otherwise-identical builds
+	// so each iteration of a determinism sweep is a natural cache miss and re-runs the builder.
+	// DumpNaniteFingerprint strips the "_DIAG_" suffix before displaying the key so fingerprints
+	// stay comparable across iterations.
+	if (!GDiagnosticStaticMeshDDCKeySalt.IsEmpty())
+	{
+		KeySuffix += TEXT("_DIAG_");
+		KeySuffix += GDiagnosticStaticMeshDDCKeySalt;
+	}
 
 	return KeySuffix;
 }

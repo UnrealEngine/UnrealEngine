@@ -7,8 +7,13 @@
 #include "NaniteRayTracingScene.h"
 #include "Rendering/NaniteResources.h"
 
-// Log CRCs to test for deterministic building
-#if 0
+// Log CRCs to test for deterministic building. Diagnostic only — set NANITE_LOG_BUILD_CRC to 1
+// to enable. Default 0 so the per-build CRC computations and logging are compiled out entirely.
+#ifndef NANITE_LOG_BUILD_CRC
+	#define NANITE_LOG_BUILD_CRC 0
+#endif
+
+#if NANITE_LOG_BUILD_CRC
 	#define LOG_CRC( Array ) UE_LOG( LogStaticMesh, Log, TEXT(#Array " CRC %u"), FCrc::MemCrc32( Array.GetData(), Array.Num() * Array.GetTypeSize() ) )
 #else
 	#define LOG_CRC( Array )

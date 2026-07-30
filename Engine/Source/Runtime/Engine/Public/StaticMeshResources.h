@@ -887,7 +887,7 @@ public:
 	int32 GetNumNonOptionalLODs() const;
 
 	/** Serialization. */
-	void Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCooked);
+	ENGINE_API void Serialize(FArchive& Ar, UStaticMesh* Owner, bool bCooked);
 
 	/** Serialize mesh build data which is inlined. */
 	void SerializeInlineDataRepresentations(FArchive& Ar, UStaticMesh* Owner);
