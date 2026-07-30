@@ -35,7 +35,7 @@
 
 #define LOCTEXT_NAMESPACE "A3Nodes"
 
-class ANIMGRAPH_API IAnimStateTransitionNodeSharedDataHelper
+class IAnimStateTransitionNodeSharedDataHelper
 {
 public:
 	void UpdateSharedData(UAnimStateTransitionNode* Node, TSharedPtr<INameValidatorInterface> NameValidator);
@@ -52,7 +52,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // FAnimStateTransitionNodeSharedRulesHelper
 
-class ANIMGRAPH_API FAnimStateTransitionNodeSharedRulesHelper : public IAnimStateTransitionNodeSharedDataHelper
+class FAnimStateTransitionNodeSharedRulesHelper : public IAnimStateTransitionNodeSharedDataHelper
 {
 protected:
 	virtual bool CheckIfNodesShouldShareData(const UAnimStateTransitionNode* NodeA, const UAnimStateTransitionNode* NodeB) override;
@@ -65,7 +65,7 @@ protected:
 //////////////////////////////////////////////////////////////////////////
 // FAnimStateTransitionNodeSharedCrossfadeHelper
 
-class ANIMGRAPH_API FAnimStateTransitionNodeSharedCrossfadeHelper : public IAnimStateTransitionNodeSharedDataHelper
+class FAnimStateTransitionNodeSharedCrossfadeHelper : public IAnimStateTransitionNodeSharedDataHelper
 {
 protected:
 	virtual bool CheckIfNodesShouldShareData(const UAnimStateTransitionNode* NodeA, const UAnimStateTransitionNode* NodeB) override;

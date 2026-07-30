@@ -258,28 +258,28 @@ public:
 
 /** An inverse filter that allows display of content in developer folders that are not the current user's */
 class UE_DEPRECATED(5.5, "This frontend filter has been deprecated and replaced with backend filtering. see FFilter_HideOtherDevelopers.")
-CONTENTBROWSER_API FFrontendFilter_ShowOtherDevelopers : public FFrontendFilter
+FFrontendFilter_ShowOtherDevelopers : public FFrontendFilter
 {
 public:
 	/** Constructor */
-	FFrontendFilter_ShowOtherDevelopers(TSharedPtr<FFrontendFilterCategory> InCategory);
+	UE_API FFrontendFilter_ShowOtherDevelopers(TSharedPtr<FFrontendFilterCategory> InCategory);
 
 	// FFrontendFilter implementation
 	virtual FString GetName() const override { return TEXT("ShowOtherDevelopers"); }
 	virtual FText GetDisplayName() const override { return LOCTEXT("FrontendFilter_ShowOtherDevelopers", "Other Developers"); }
 	virtual FText GetToolTipText() const override { return LOCTEXT("FrontendFilter_ShowOtherDevelopersTooltip", "Allow display of assets in developer folders that aren't yours."); }
 	virtual bool IsInverseFilter() const override { return true; }
-	virtual void SetCurrentFilter(TArrayView<const FName> InSourcePaths, const FContentBrowserDataFilter& InBaseFilter) override;
+	UE_API virtual void SetCurrentFilter(TArrayView<const FName> InSourcePaths, const FContentBrowserDataFilter& InBaseFilter) override;
 
 	// IFilter implementation
-	virtual bool PassesFilter(FAssetFilterType InItem) const override;
+	UE_API virtual bool PassesFilter(FAssetFilterType InItem) const override;
 
 public:
 	/** Sets if we should filter out assets from other developers */
-	void SetShowOtherDeveloperAssets(bool bValue);
+	UE_API void SetShowOtherDeveloperAssets(bool bValue);
 
 	/** Gets if we should filter out assets from other developers */
-	bool GetShowOtherDeveloperAssets() const;
+	UE_API bool GetShowOtherDeveloperAssets() const;
 
 private:
 	FString BaseDeveloperPath;
@@ -291,21 +291,21 @@ private:
 
 /** An inverse filter that allows display of object redirectors */
 class UE_DEPRECATED(5.5, "FFrontendFilter_ShowRedirectors is deprecated. FFilter_ShowRedirectors is a virtual filter which controls backend search state instead.")
-	CONTENTBROWSER_API FFrontendFilter_ShowRedirectors : public FFrontendFilter
+	FFrontendFilter_ShowRedirectors : public FFrontendFilter
 {
 public:
 	/** Constructor */
-	FFrontendFilter_ShowRedirectors(TSharedPtr<FFrontendFilterCategory> InCategory);
+	UE_API FFrontendFilter_ShowRedirectors(TSharedPtr<FFrontendFilterCategory> InCategory);
 
 	// FFrontendFilter implementation
 	virtual FString GetName() const override { return TEXT("ShowRedirectors"); }
 	virtual FText GetDisplayName() const override { return LOCTEXT("FrontendFilter_ShowRedirectors", "Show Redirectors"); }
 	virtual FText GetToolTipText() const override { return LOCTEXT("FrontendFilter_ShowRedirectorsToolTip", "Allow display of Redirectors."); }
 	virtual bool IsInverseFilter() const override { return true; }
-	virtual void SetCurrentFilter(TArrayView<const FName> InSourcePaths, const FContentBrowserDataFilter& InBaseFilter) override;
+	UE_API virtual void SetCurrentFilter(TArrayView<const FName> InSourcePaths, const FContentBrowserDataFilter& InBaseFilter) override;
 
 	// IFilter implementation
-	virtual bool PassesFilter(FAssetFilterType InItem) const override;
+	UE_API virtual bool PassesFilter(FAssetFilterType InItem) const override;
 
 private:
 	bool bAreRedirectorsInBaseFilter;

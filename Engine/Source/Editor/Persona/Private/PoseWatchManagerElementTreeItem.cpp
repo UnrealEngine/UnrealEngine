@@ -13,7 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "PoseWatchManagerElementTreeItem"
 
-struct PERSONA_API SPoseWatchManagerElementTreeLabel : FPoseWatchManagerCommonLabelData, public SCompoundWidget
+struct SPoseWatchManagerElementTreeLabel : FPoseWatchManagerCommonLabelData, public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SPoseWatchManagerElementTreeLabel) {}
 	SLATE_END_ARGS()

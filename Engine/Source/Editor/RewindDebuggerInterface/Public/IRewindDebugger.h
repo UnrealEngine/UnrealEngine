@@ -77,7 +77,7 @@ public:
 	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedTrack;
 };
 
-class REWINDDEBUGGERINTERFACE_API UE_DEPRECATED(5.7, "Use URewindDebuggerTrackContextMenuContext instead") UComponentContextMenuContext : public URewindDebuggerTrackContextMenuContext
+class UE_DEPRECATED(5.7, "Use URewindDebuggerTrackContextMenuContext instead") UComponentContextMenuContext : public URewindDebuggerTrackContextMenuContext
 {
 };
 

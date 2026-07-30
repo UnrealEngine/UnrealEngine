@@ -9,7 +9,7 @@
 /**
  * Unreal level editor actions
  */
-class LEVELEDITOR_API FLevelEditorModesCommands : public TCommands<FLevelEditorModesCommands>
+class FLevelEditorModesCommands : public TCommands<FLevelEditorModesCommands>
 {
 
 public:
@@ -26,7 +26,7 @@ public:
 	/**
 	 * Initialize commands
 	 */
-	virtual void RegisterCommands() override;
+	LEVELEDITOR_API virtual void RegisterCommands() override;
 
 public:
 	

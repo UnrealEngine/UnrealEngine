@@ -6,7 +6,7 @@
 #include "Styling/CoreStyle.h"
 #include "Framework/Commands/Commands.h"
 
-class DATAHIERARCHYEDITOR_API FDataHierarchyEditorCommands : public TCommands<FDataHierarchyEditorCommands>
+class FDataHierarchyEditorCommands : public TCommands<FDataHierarchyEditorCommands>
 {
 public:
 	
@@ -17,7 +17,7 @@ public:
 
 	virtual ~FDataHierarchyEditorCommands() override = default;
 
-	virtual void RegisterCommands() override;	
+	DATAHIERARCHYEDITOR_API virtual void RegisterCommands() override;	
 
 	TSharedPtr<FUICommandInfo> FindInHierarchy;
 };

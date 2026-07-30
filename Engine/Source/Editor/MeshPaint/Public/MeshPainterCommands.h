@@ -11,15 +11,15 @@
 class FUICommandInfo;
 
 /** Base set of mesh painter commands */
-class MESHPAINT_API FMeshPainterCommands : public TCommands<FMeshPainterCommands>
+class FMeshPainterCommands : public TCommands<FMeshPainterCommands>
 {
 public:
-	FMeshPainterCommands();
+	MESHPAINT_API FMeshPainterCommands();
 
 	/**
 	* Initialize commands
 	*/
-	virtual void RegisterCommands() override;
+	MESHPAINT_API virtual void RegisterCommands() override;
 
 public:
 	TSharedPtr<FUICommandInfo> IncreaseBrushRadius;

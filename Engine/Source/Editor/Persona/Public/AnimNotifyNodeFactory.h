@@ -30,7 +30,7 @@ public:
 
 private:
 
-	static TArray<FAnimNotifyNodeFactoryFunction> RegisteredFactories;
+	static UE_API TArray<FAnimNotifyNodeFactoryFunction> RegisteredFactories;
 	static TArray<FDelegateHandle> RegisteredFactoryHandles;
 };
 

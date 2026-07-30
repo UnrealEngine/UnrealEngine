@@ -27,7 +27,7 @@
 ***************************************************************
 */
 
-class UNREALED_API FVolumeTextureThumbnailScene : public FThumbnailPreviewScene
+class FVolumeTextureThumbnailScene : public FThumbnailPreviewScene
 {
 public:	
 	/** Constructor */

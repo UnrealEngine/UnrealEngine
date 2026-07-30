@@ -13,7 +13,7 @@
 
 class FUICommandInfo;
 
-class PERSONA_API FPersonaCommonCommands : public TCommands<FPersonaCommonCommands>
+class FPersonaCommonCommands : public TCommands<FPersonaCommonCommands>
 {
 public:
 	FPersonaCommonCommands()
@@ -21,8 +21,8 @@ public:
 	{
 	}
 
-	virtual void RegisterCommands() override;
-	FORCENOINLINE static const FPersonaCommonCommands& Get();
+	PERSONA_API virtual void RegisterCommands() override;
+	static PERSONA_API FORCENOINLINE const FPersonaCommonCommands& Get();
 
 public:
 	// Toggle playback

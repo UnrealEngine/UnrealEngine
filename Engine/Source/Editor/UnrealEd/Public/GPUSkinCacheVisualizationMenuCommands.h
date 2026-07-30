@@ -11,7 +11,7 @@
 
 class FEditorViewportClient;
 
-class UNREALED_API FGPUSkinCacheVisualizationMenuCommands : public TCommands<FGPUSkinCacheVisualizationMenuCommands>
+class FGPUSkinCacheVisualizationMenuCommands : public TCommands<FGPUSkinCacheVisualizationMenuCommands>
 {
 public:
 	enum class FGPUSkinCacheVisualizationType : uint8
@@ -38,15 +38,15 @@ public:
 	typedef TMultiMap<FName, FGPUSkinCacheVisualizationRecord> TGPUSkinCacheVisualizationModeCommandMap;
 	typedef TGPUSkinCacheVisualizationModeCommandMap::TConstIterator TCommandConstIterator;
 
-	FGPUSkinCacheVisualizationMenuCommands();
+	UNREALED_API FGPUSkinCacheVisualizationMenuCommands();
 
-	TCommandConstIterator CreateCommandConstIterator() const;
+	UNREALED_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UNREALED_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
 
-	virtual void RegisterCommands() override;
+	UNREALED_API virtual void RegisterCommands() override;
 
-	void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
+	UNREALED_API void BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const;
 
 	inline bool IsPopulated() const
 	{

@@ -110,7 +110,7 @@ public:
 	TWeakPtr<SLevelViewportToolBar> LevelViewportToolBarWidget;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_API virtual FLevelEditorViewportClient* GetLevelViewportClient() const { return nullptr; }
+	virtual FLevelEditorViewportClient* GetLevelViewportClient() const { return nullptr; }
 };
 
 

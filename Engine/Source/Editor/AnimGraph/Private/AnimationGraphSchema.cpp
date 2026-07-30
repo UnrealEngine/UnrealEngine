@@ -76,7 +76,7 @@ namespace UE::Anim::BP::Editor
 /////////////////////////////////////////////////////
 // FAnimationLayerDragDropAction
 /** DragDropAction class for drag and dropping animation layers */
-class ANIMGRAPH_API FAnimationLayerDragDropAction : public FGraphSchemaActionDragDropAction
+class FAnimationLayerDragDropAction : public FGraphSchemaActionDragDropAction
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FAnimationLayerDragDropAction, FGraphSchemaActionDragDropAction)

@@ -383,7 +383,7 @@ struct FEditorDelegates
  * Scoped delegate wrapper
  */
  #define DECLARE_SCOPED_DELEGATE( CallbackName, TriggerFunc )						\
-	class UNREALED_API FScoped##CallbackName##Impl										\
+	class FScoped##CallbackName##Impl												\
 	{																				\
 	public:																			\
 		static void FireCallback() { TriggerFunc; }									\

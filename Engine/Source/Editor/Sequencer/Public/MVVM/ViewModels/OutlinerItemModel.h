@@ -135,7 +135,7 @@ private:
 	mutable bool bInitializedExpansion;
 	mutable bool bInitializedPinnedState;
 
-	static FOnPinStateChanged PinStateChangedDelegate;
+	static UE_API FOnPinStateChanged PinStateChangedDelegate;
 };
 
 //

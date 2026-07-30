@@ -13,7 +13,7 @@
 class FUICommandInfo;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // For ToggleGrid
-class ADVANCEDPREVIEWSCENE_API FAdvancedPreviewSceneCommands 
+class FAdvancedPreviewSceneCommands 
 	: public TCommands<FAdvancedPreviewSceneCommands>
 {
 
@@ -49,6 +49,6 @@ public:
 	/**
 	 * Initialize commands
 	 */
-	virtual void RegisterCommands() override;
+	ADVANCEDPREVIEWSCENE_API virtual void RegisterCommands() override;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS // For ToggleGrid
