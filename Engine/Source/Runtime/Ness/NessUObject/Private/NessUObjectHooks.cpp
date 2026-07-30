@@ -170,8 +170,12 @@ static bool MatchBatchSchemas(FUObjectBatch& Batch, const FUObjectPacket& Packet
 	FLinkerPropertyBatch CheckProperties(Linker);
 	FLinkerPropertyBindings CheckCustoms(CheckProperties, GUE.Customs);
 
-	if (!MatchBatchSchemas(Batch.GetTranslatedSchemas(), Batch.GetLoadStructIds(), 
-							CheckCustoms.Overlay, Linker.LinkerRoot ? Linker.LinkerRoot->GetFName() : FName()))
+	// InstancedStructTypeHandle has a fixed, engine-defined schema but the loader binds it lazily in
+	// FBatchLoader's ctor (after this match). Bind it into the same overlay here so packages containing
+	// instanced structs / property bags resolve its declaration and get validated rather than skipped.
+	FInstancedStructTypeHandleBinding InstancedStructScope(CheckCustoms.Overlay);
+
+	if (!MatchBatchSchemas(Batch.GetTranslatedSchemas(), Batch.GetLoadStructIds(), CheckCustoms.Overlay))
 	{
 		UE_LOGFMT(LogNessUObject, Warning, "Ness schema mismatch in {Package}; skipping Ness serialization", Linker.LinkerRoot ? Linker.LinkerRoot->GetName() : FString(TEXT("<unknown>")));
 		return false;

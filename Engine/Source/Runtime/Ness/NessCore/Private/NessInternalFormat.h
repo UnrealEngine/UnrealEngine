@@ -161,6 +161,12 @@ inline bool IsStructOrEnum(FMemberType Type)
 	return Type.IsStruct() || IsEnum(Type);
 }
 
+// True if a struct/enum member stores an inner id (declaration side) / inner schema (save side).
+inline bool HasInnerId(FMemberType Type)
+{
+	return Type.IsStruct() ? !Type.AsStruct().IsDynamic : IsEnum(Type);
+}
+
 inline bool IsSuper(FMemberType Type)
 {
 	return Type.IsStruct() && Type.AsStruct().IsSuper;

@@ -31,6 +31,8 @@ UE_API FType 	IndexType(const UField* Field);
 bool			ShouldBind(const UStruct* Struct);
 const UStruct*	SkipEmptyBases(const UStruct* Struct);
 
+bool			IsTypeNative(FType Type);
+
 // Helpers for native UField and FProperty meta bindings
 FType			IndexMetaType(const UField* Field);
 FType			IndexStructDefaultInstance(const UStruct* Struct);

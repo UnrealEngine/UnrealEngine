@@ -209,6 +209,7 @@ public:
 
 	const FSchemaBatch& GetTranslatedSchemas() const { return *TranslatedSchemas; }
 	TConstArrayView<FStructId> GetLoadStructIds() const { return LoadStructIds; }
+	FSchemaBatchId GetMountedBatch() const { return MountedBatch; }
 
 private:
 	friend class FBatchLoader;
@@ -224,8 +225,7 @@ private:
 };
 
 
-bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds,
-					   const FCustomBindings& Customs, FName PackageName);
+bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs);
 
 ////////////////////////////////////////////////////////////////////////////////
 class FBatchLoader

@@ -160,11 +160,6 @@ struct FMemberSchemaIterator
 	}
 
 private:
-	bool HasInnerId(FMemberType Member) const
-	{
-		return Member.IsStruct() ? !Member.AsStruct().IsDynamic : IsEnum(Member);
-	}
-
 	TConstArrayView<FMemberType> Members;
 	TConstArrayView<FMemberType> InnerRangeTypes;
 	TConstArrayView<FInnerId> InnerIds;

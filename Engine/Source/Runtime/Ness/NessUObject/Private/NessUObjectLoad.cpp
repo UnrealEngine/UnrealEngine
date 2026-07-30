@@ -243,8 +243,7 @@ TArray<FSensitiveName> ReadStableNames(FByteReader& It)
 	return Names;
 }
 
-bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds,
-					   const FCustomBindings& Customs, FName PackageName)
+bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FStructId> LoadStructIds, const FCustomBindings& Customs)
 {
 	// Index the translated types to runtime ids so custom types (e.g. SoftObjectPtr) resolve.
 	TArray<FInnerId> RuntimeIds = IndexAllRuntimeIds(TranslatedSchemas, GUE.Names);
@@ -254,22 +253,49 @@ bool MatchBatchSchemas(const FSchemaBatch& TranslatedSchemas, TConstArrayView<FS
 	const uint32 NumStructs = static_cast<uint32>(LoadStructIds.Num());
 	TBitArray<> ExclusionFilter(false, NumStructs);
 
-	// Struct schemas defined by the loading package are declared during its own load, so they have no
-	// runtime declaration at match time. Exclude any schema whose outermost (root) scope is that package.
-	if (!PackageName.IsNone())
+	const FStructId LoweredBases[] = { GUE.Structs.ScriptInterface, GUE.Structs.MulticastDelegate };
+
+	for (uint32 Idx = 0; Idx < NumStructs; ++Idx)
 	{
-		const FNameId PackageScopeName = GUE.Names.NameScope(PackageName).Name;
-		for (uint32 Idx = 0; Idx < NumStructs; ++Idx)
+		const FType Type = GUE.Names.Resolve(LoadStructIds[Idx]);
+
+		// Exclude asset-defined types rooted in a content mount (e.g. /Game, /Engine content, plugin mounts)
+		// rather than a C++ module (/Script/...). Those types are bound lazily when their defining asset loads,
+		// so they have no runtime declaration at match time. IsTypeNative also treats a parametric type as
+		// non-native if any of its parameters is asset-defined.
+		if (!IsTypeNative(Type))
 		{
-			FScopeId Scope = GUE.Names.Resolve(LoadStructIds[Idx]).Scope;
-			while (Scope.IsNested())
+			ExclusionFilter[Idx] = true;
+			continue;
+		}
+
+		// Parametric struct types (e.g. TPair<K,V> map/set elements) are structurally derived from their type
+		// parameters and are synthesized on demand, so nested instantiations have no runtime declaration at
+		// match time. IsTypeNative above only rejects instantiations with an asset-defined parameter, so
+		// fully-native ones (e.g. TPair<int32,float>) still reach here and must be excluded explicitly.
+		if (Type.Name.IsParametric())
+		{
+			ExclusionFilter[Idx] = true;
+			continue;
+		}
+
+		// Lowered custom bindings (ScriptInterface, MulticastDelegate) persist under a shared, non-parametric
+		// base id that nothing registers a declaration for - the loader resolves each member from its own
+		// lowered bind id instead. So the base has no runtime declaration at match time, and the parametric-
+		// name check above misses it (the persisted name is the base, not the instantiation).
+		bool bIsLoweredBase = false;
+		for (FStructId Base : LoweredBases)
+		{
+			if (LoadStructIds[Idx] == Base)
 			{
-				Scope = GUE.Names.Resolve(Scope.AsNested()).Outer;
+				bIsLoweredBase = true;
+				break;
 			}
-			if (Scope.IsFlat() && Scope.AsFlat().Name == PackageScopeName)
-			{
-				ExclusionFilter[Idx] = true;
-			}
+		}
+		if (bIsLoweredBase)
+		{
+			ExclusionFilter[Idx] = true;
+			continue;
 		}
 	}
 
