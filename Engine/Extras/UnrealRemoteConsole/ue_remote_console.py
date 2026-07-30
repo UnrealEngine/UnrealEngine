@@ -124,12 +124,27 @@ def _discover_all_targets(backends, args=None, quiet=False):
             print("  No platform SDKs available.", file=sys.stderr)
         return []
 
-    # Phase 2: probe all candidates in parallel, cancel remaining on first success
+    # Some backends tunnel to the target over a proxy where a probe connect() is
+    # NOT free -- e.g. iOS 'iproxy', which accepts the probe as a real client and
+    # tears down the freshly-built USB bridge on close, poisoning the caller's
+    # first real connect. Such backends set PROBE_TARGETS = False; their discover()
+    # already confirmed the device is present, so we accept them without probing.
     results = []
-    with ThreadPoolExecutor(max_workers=len(candidates)) as pool:
+    probe_candidates = []
+    for mod, t, host, port, label in candidates:
+        if getattr(mod, "PROBE_TARGETS", True):
+            probe_candidates.append((mod, t, host, port, label))
+        else:
+            results.append((mod, t))
+
+    if not probe_candidates:
+        return results
+
+    # Phase 2: probe the remaining candidates in parallel.
+    with ThreadPoolExecutor(max_workers=len(probe_candidates)) as pool:
         future_to_candidate = {
             pool.submit(_probe_port, host, port): (mod, t, host, port, label)
-            for mod, t, host, port, label in candidates
+            for mod, t, host, port, label in probe_candidates
         }
         try:
             for future in as_completed(future_to_candidate):

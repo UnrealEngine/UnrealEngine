@@ -9,7 +9,7 @@
  * Console platforms provide their own transports (see Engine/Platforms/<Platform>/Source/Runtime/Launch).
  */
 #ifndef WITH_TCP_REMOTE_CONSOLE
-#define WITH_TCP_REMOTE_CONSOLE (WITH_REMOTE_CONSOLE_SERVER && (PLATFORM_WINDOWS || PLATFORM_ANDROID))
+#define WITH_TCP_REMOTE_CONSOLE (WITH_REMOTE_CONSOLE_SERVER && (PLATFORM_WINDOWS || PLATFORM_ANDROID || PLATFORM_IOS))
 #endif
 
 #if WITH_TCP_REMOTE_CONSOLE

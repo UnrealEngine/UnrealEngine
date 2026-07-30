@@ -333,11 +333,12 @@ static void StartListener()
 		TEXT("Listening on %s:%u (-RemoteConsoleIP=<addr|all> to bind elsewhere, -RemoteConsolePort=N to override)."),
 		*BindAddress.ToString(), Port);
 
-#if PLATFORM_ANDROID
+#if PLATFORM_ANDROID || PLATFORM_IOS
 	if (BindAddress == FIPv4Address(127, 0, 0, 1))
 	{
 		UE_LOG(LogTcpRemoteConsole, Log,
-			TEXT("Loopback bind: connect from the host via 'adb forward tcp:%u tcp:%u'."), Port, Port);
+			TEXT("Loopback bind: forward the port from the host over USB (Android: 'adb forward tcp:%u tcp:%u'; iOS: 'iproxy %u %u')."),
+			Port, Port, Port, Port);
 	}
 #endif
 }
