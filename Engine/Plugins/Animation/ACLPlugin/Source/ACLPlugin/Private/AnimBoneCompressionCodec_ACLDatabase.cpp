@@ -251,67 +251,50 @@ void UAnimBoneCompressionCodec_ACLDatabase::ByteSwapOut(ICompressedAnimData& Ani
 #endif
 }
 
+bool UAnimBoneCompressionCodec_ACLDatabase::SupportsPoseFormat(EAnimationPoseFormatType FormatType) const
+{
+	return DecompressionFunMap[(uint32)FormatType] != nullptr;
+}
+
 void UAnimBoneCompressionCodec_ACLDatabase::DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs, TArrayView<FTransform>& OutAtoms) const
 {
 	const FACLDatabaseCompressedAnimData& AnimData = static_cast<const FACLDatabaseCompressedAnimData&>(DecompContext.CompressedAnimData);
 
-	acl::decompression_context<UEDefaultDBDecompressionSettings> ACLContext;
+	acl::decompression_context<DecompressionSettingsType> ACLContext;
 
-#if WITH_EDITORONLY_DATA
-	acl::database_context<UEDefaultDatabaseSettings>* DatabaseContext = DatabaseAsset != nullptr ? &DatabaseAsset->DatabaseContext : nullptr;
-	if (DatabaseContext != nullptr && DatabaseContext->is_initialized())
+	if (!InitializeDecompressionContext(AnimData, ACLContext))
 	{
-		// We are previewing, use the database and the anim sequence data contained within it
-
-		// Lookup our anim sequence from the database asset
-		// We search by the sequence hash which lives in the top 32 bits of each entry
-		const int32 SequenceIndex = Algo::BinarySearchBy(DatabaseAsset->PreviewAnimSequenceMappings, AnimData.SequenceNameHash, [](uint64 InValue) { return uint32(InValue >> 32); });
-		if (SequenceIndex != INDEX_NONE)
-		{
-			const uint32 CompressedClipOffset = uint32(DatabaseAsset->PreviewAnimSequenceMappings[SequenceIndex]);	// Truncate top 32 bits
-			const uint8* CompressedBytes = DatabaseAsset->PreviewCompressedBytes.GetData() + CompressedClipOffset;
-
-			const acl::compressed_tracks* CompressedClipData = acl::make_compressed_tracks(CompressedBytes);
-			check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
-
-			ACLContext.initialize(*CompressedClipData, *DatabaseContext);
-		}
+		return;
 	}
-
-	if (!ACLContext.is_initialized())
-	{
-		// No preview or we live updated things and the monitor hasn't caught up yet
-		// Use the full quality that lives in the anim sequence
-		const acl::compressed_tracks* CompressedClipData = AnimData.GetCompressedTracks();
-		check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
-
-		ACLContext.initialize(*CompressedClipData);
-	}
-#else
-	if (AnimData.CompressedByteStream.Num() == 0)
-	{
-		return;	// Our mapping must have been stale
-	}
-
-	const acl::compressed_tracks* CompressedClipData = AnimData.GetCompressedTracks();
-	check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
-
-	if (AnimData.DatabaseContext == nullptr || !ACLContext.initialize(*CompressedClipData, *AnimData.DatabaseContext))
-	{
-		UE_LOGF(LogAnimationCompression, Warning, "ACL failed initialize decompression context, database won't be used");
-
-		ACLContext.initialize(*CompressedClipData);
-	}
-#endif
 
 	::DecompressPose(DecompContext, ACLContext, RotationPairs, TranslationPairs, ScalePairs, OutAtoms);
+}
+
+void UAnimBoneCompressionCodec_ACLDatabase::DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const UE::Anim::FAnimPoseDecompressionData& DecompressionData) const
+{
+	if (FDecompressionFun DecompressionFun = DecompressionFunMap[(uint32)DecompressionData.GetPoseFormat()]) [[likely]]
+	{
+		(*DecompressionFun)(this, DecompContext, DecompressionData);
+	}
 }
 
 void UAnimBoneCompressionCodec_ACLDatabase::DecompressBone(FAnimSequenceDecompressionContext& DecompContext, int32 TrackIndex, FTransform& OutAtom) const
 {
 	const FACLDatabaseCompressedAnimData& AnimData = static_cast<const FACLDatabaseCompressedAnimData&>(DecompContext.CompressedAnimData);
 
-	acl::decompression_context<UEDefaultDBDecompressionSettings> ACLContext;
+	acl::decompression_context<DecompressionSettingsType> ACLContext;
+
+	if (!InitializeDecompressionContext(AnimData, ACLContext))
+	{
+		return;
+	}
+
+	::DecompressBone(DecompContext, ACLContext, TrackIndex, OutAtom);
+}
+
+bool UAnimBoneCompressionCodec_ACLDatabase::InitializeDecompressionContext(const FACLCompressedAnimDataBase& AnimData, acl::decompression_context<DecompressionSettingsType>& ACLContext) const
+{
+	const FACLDatabaseCompressedAnimData& TypedAnimData = static_cast<const FACLDatabaseCompressedAnimData&>(AnimData);
 
 #if WITH_EDITORONLY_DATA
 	acl::database_context<UEDefaultDatabaseSettings>* DatabaseContext = DatabaseAsset != nullptr ? &DatabaseAsset->DatabaseContext : nullptr;
@@ -321,7 +304,7 @@ void UAnimBoneCompressionCodec_ACLDatabase::DecompressBone(FAnimSequenceDecompre
 
 		// Lookup our anim sequence from the database asset
 		// We search by the sequence hash which lives in the top 32 bits of each entry
-		const int32 SequenceIndex = Algo::BinarySearchBy(DatabaseAsset->PreviewAnimSequenceMappings, AnimData.SequenceNameHash, [](uint64 InValue) { return uint32(InValue >> 32); });
+		const int32 SequenceIndex = Algo::BinarySearchBy(DatabaseAsset->PreviewAnimSequenceMappings, TypedAnimData.SequenceNameHash, [](uint64 InValue) { return uint32(InValue >> 32); });
 		if (SequenceIndex != INDEX_NONE)
 		{
 			const uint32 CompressedClipOffset = uint32(DatabaseAsset->PreviewAnimSequenceMappings[SequenceIndex]);	// Truncate top 32 bits
@@ -338,21 +321,21 @@ void UAnimBoneCompressionCodec_ACLDatabase::DecompressBone(FAnimSequenceDecompre
 	{
 		// No preview or we live updated things and the monitor hasn't caught up yet
 		// Use the full quality that lives in the anim sequence
-		const acl::compressed_tracks* CompressedClipData = AnimData.GetCompressedTracks();
+		const acl::compressed_tracks* CompressedClipData = TypedAnimData.GetCompressedTracks();
 		check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
 
 		ACLContext.initialize(*CompressedClipData);
 	}
 #else
-	if (AnimData.CompressedByteStream.Num() == 0)
+	if (TypedAnimData.CompressedByteStream.Num() == 0)
 	{
-		return;	// Our mapping must have been stale
+		return false;	// Our mapping must have been stale
 	}
 
-	const acl::compressed_tracks* CompressedClipData = AnimData.GetCompressedTracks();
+	const acl::compressed_tracks* CompressedClipData = TypedAnimData.GetCompressedTracks();
 	check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
 
-	if (AnimData.DatabaseContext == nullptr || !ACLContext.initialize(*CompressedClipData, *AnimData.DatabaseContext))
+	if (TypedAnimData.DatabaseContext == nullptr || !ACLContext.initialize(*CompressedClipData, *TypedAnimData.DatabaseContext))
 	{
 		UE_LOGF(LogAnimationCompression, Warning, "ACL failed initialize decompression context, database won't be used");
 
@@ -360,5 +343,11 @@ void UAnimBoneCompressionCodec_ACLDatabase::DecompressBone(FAnimSequenceDecompre
 	}
 #endif
 
-	::DecompressBone(DecompContext, ACLContext, TrackIndex, OutAtom);
+	return true;
 }
+
+UAnimBoneCompressionCodec_ACLDatabase::FDecompressionFun UAnimBoneCompressionCodec_ACLDatabase::DecompressionFunMap[NUM_ANIMATION_POSE_FORMAT_TYPES] =
+{
+	&UAnimBoneCompressionCodec_ACLBase::DecompressPose_AnimBP<UAnimBoneCompressionCodec_ACLDatabase>,
+	nullptr,
+};

@@ -384,17 +384,12 @@ FORCEINLINE_DEBUGGABLE void DecompressBone(FAnimSequenceDecompressionContext& De
 	}
 }
 
-template<class ACLContextType>
-FORCEINLINE_DEBUGGABLE void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, ACLContextType& ACLContext,
-	const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs,
-	TArrayView<FTransform>& OutAtoms)
+inline const FAtomIndices* BuildTrackToAtomsMap(
+	const acl::compressed_tracks* CompressedClipData,
+	const BoneTrackArray& RotationPairs,
+	const BoneTrackArray& TranslationPairs,
+	const BoneTrackArray& ScalePairs)
 {
-	const float Time = DecompContext.GetEvaluationTime();
-
-	// Seek first, we'll start prefetching ahead right away
-	ACLContext.seek(Time, get_rounding_policy(DecompContext.Interpolation));
-
-	const acl::compressed_tracks* CompressedClipData = ACLContext.get_compressed_tracks();
 	const int32 ACLBoneCount = CompressedClipData->get_num_tracks();
 
 	// TODO: Allocate this with padding and use SIMD to set everything to 0xFF
@@ -411,35 +406,14 @@ FORCEINLINE_DEBUGGABLE void DecompressPose(FAnimSequenceDecompressionContext& De
 	// Ultimately, when we load these indices, they will be in the L1 since we write them here just before
 	// we use them during decompression. Optimizing for quick loading/unpacking it best.
 
-#if DO_CHECK
-	int32 MinAtomIndex = OutAtoms.Num();
-	int32 MaxAtomIndex = -1;
-	int32 MinTrackIndex = INT_MAX;
-	int32 MaxTrackIndex = -1;
-#endif
-
 	for (const BoneTrackPair& Pair : RotationPairs)
 	{
 		TrackToAtomsMap[Pair.TrackIndex].Rotation = (uint16)Pair.AtomIndex;
-
-#if DO_CHECK
-		MinAtomIndex = FMath::Min(MinAtomIndex, Pair.AtomIndex);
-		MaxAtomIndex = FMath::Max(MaxAtomIndex, Pair.AtomIndex);
-		MinTrackIndex = FMath::Min(MinTrackIndex, Pair.TrackIndex);
-		MaxTrackIndex = FMath::Max(MaxTrackIndex, Pair.TrackIndex);
-#endif
 	}
 
 	for (const BoneTrackPair& Pair : TranslationPairs)
 	{
 		TrackToAtomsMap[Pair.TrackIndex].Translation = (uint16)Pair.AtomIndex;
-
-#if DO_CHECK
-		MinAtomIndex = FMath::Min(MinAtomIndex, Pair.AtomIndex);
-		MaxAtomIndex = FMath::Max(MaxAtomIndex, Pair.AtomIndex);
-		MinTrackIndex = FMath::Min(MinTrackIndex, Pair.TrackIndex);
-		MaxTrackIndex = FMath::Max(MaxTrackIndex, Pair.TrackIndex);
-#endif
 	}
 
 	const acl::acl_impl::tracks_header& TracksHeader = acl::acl_impl::get_tracks_header(*CompressedClipData);
@@ -448,23 +422,25 @@ FORCEINLINE_DEBUGGABLE void DecompressPose(FAnimSequenceDecompressionContext& De
 		for (const BoneTrackPair& Pair : ScalePairs)
 		{
 			TrackToAtomsMap[Pair.TrackIndex].Scale = (uint16)Pair.AtomIndex;
-
-#if DO_CHECK
-			MinAtomIndex = FMath::Min(MinAtomIndex, Pair.AtomIndex);
-			MaxAtomIndex = FMath::Max(MaxAtomIndex, Pair.AtomIndex);
-			MinTrackIndex = FMath::Min(MinTrackIndex, Pair.TrackIndex);
-			MaxTrackIndex = FMath::Max(MaxTrackIndex, Pair.TrackIndex);
-#endif
 		}
 	}
 
-#if DO_CHECK
-	// Only assert once for performance reasons, when we write the pose, we won't perform the checks
-	checkf(OutAtoms.IsValidIndex(MinAtomIndex), TEXT("Invalid atom index: %d"), MinAtomIndex);
-	checkf(OutAtoms.IsValidIndex(MaxAtomIndex), TEXT("Invalid atom index: %d"), MaxAtomIndex);
-	checkf(MinTrackIndex >= 0, TEXT("Invalid track index: %d"), MinTrackIndex);
-	checkf(MaxTrackIndex < ACLBoneCount, TEXT("Invalid track index: %d"), MaxTrackIndex);
-#endif
+	return TrackToAtomsMap;
+}
+
+template<class ACLContextType>
+FORCEINLINE_DEBUGGABLE void DecompressPose(FAnimSequenceDecompressionContext& DecompContext, ACLContextType& ACLContext,
+	const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs,
+	TArrayView<FTransform>& OutAtoms)
+{
+	const float Time = DecompContext.GetEvaluationTime();
+
+	// Seek first, we'll start prefetching ahead right away
+	ACLContext.seek(Time, get_rounding_policy(DecompContext.Interpolation));
+
+	const acl::compressed_tracks* CompressedClipData = ACLContext.get_compressed_tracks();
+
+	const FAtomIndices* TrackToAtomsMap = BuildTrackToAtomsMap(CompressedClipData, RotationPairs, TranslationPairs, ScalePairs);
 
 	// We will decompress the whole pose even if we only care about a smaller subset of bone tracks.
 	// This ensures we read the compressed pose data once, linearly.
@@ -504,40 +480,8 @@ FORCEINLINE_DEBUGGABLE void DecompressPose(
 	ACLContext.seek(Time, get_rounding_policy(DecompContext.Interpolation));
 
 	const acl::compressed_tracks* CompressedClipData = ACLContext.get_compressed_tracks();
-	const int32 TrackCount = CompressedClipData->get_num_tracks();
 
-	// TODO: Allocate this with padding and use SIMD to set everything to 0xFF
-	FAtomIndices* TrackToAtomsMap = new(FMemStack::Get()) FAtomIndices[TrackCount];
-	FMemory::Memset(TrackToAtomsMap, 0xFF, sizeof(FAtomIndices) * TrackCount);
-
-	// TODO: We should only need 1x uint16 atom index for each track/bone index
-	// and we need 3 bits to tell whether we care about the rot/trans/scale
-	// The rot and scale pairs are often the same array, skip the scale iteration and set both flags while
-	// iterating on the rotation pairs. This will reduce the mapping size by 2 bytes if we use 4 bytes.
-	// All reads will be aligned, can we pack further with 1x uint16 and 1x uint8 and do unaligned loads?
-	// Need to double check what the ASM looks like on x64 and ARM first to make sure it's good
-	// Maybe having two arrays side by side is better with uint16/uint8? Or having 1 bitset array?
-	// Ultimately, when we load these indices, they will be in the L1 since we write them here just before
-	// we use them during decompression. Optimizing for quick loading/unpacking it best.
-
-	for (const BoneTrackPair& Pair : DecompressionData.GetRotationPairs())
-	{
-		TrackToAtomsMap[Pair.TrackIndex].Rotation = (uint16)Pair.AtomIndex;
-	}
-
-	for (const BoneTrackPair& Pair : DecompressionData.GetTranslationPairs())
-	{
-		TrackToAtomsMap[Pair.TrackIndex].Translation = (uint16)Pair.AtomIndex;
-	}
-
-	const acl::acl_impl::tracks_header& TracksHeader = acl::acl_impl::get_tracks_header(*CompressedClipData);
-	if (TracksHeader.get_has_scale())
-	{
-		for (const BoneTrackPair& Pair : DecompressionData.GetScalePairs())
-		{
-			TrackToAtomsMap[Pair.TrackIndex].Scale = (uint16)Pair.AtomIndex;
-		}
-	}
+	const FAtomIndices* TrackToAtomsMap = BuildTrackToAtomsMap(CompressedClipData, DecompressionData.GetRotationPairs(), DecompressionData.GetTranslationPairs(), DecompressionData.GetScalePairs());
 
 	// We will decompress the whole pose even if we only care about a smaller subset of bone tracks.
 	// This ensures we read the compressed pose data once, linearly.

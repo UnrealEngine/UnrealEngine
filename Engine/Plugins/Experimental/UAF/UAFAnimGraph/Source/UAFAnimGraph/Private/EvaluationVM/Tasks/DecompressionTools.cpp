@@ -1273,7 +1273,15 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 		{
 #if DEFAULT_SOA
 			// get the remaining bone atoms
-			CompressedData.BoneCompressionCodec->DecompressPose(DecompressionContext, UE::Anim::FAnimPoseDecompressionData(RotationScalePairs, TranslationPairs, RotationScalePairs, OutAnimationPoseData.LocalTransformsView.Rotations, OutAnimationPoseData.LocalTransformsView.Translations, OutAnimationPoseData.LocalTransformsView.Scales3D));
+			if (CompressedData.BoneCompressionCodec->SupportsPoseFormat(EAnimationPoseFormatType::UAF))
+			{
+				CompressedData.BoneCompressionCodec->DecompressPose(DecompressionContext, UE::Anim::FAnimPoseDecompressionData(RotationScalePairs, TranslationPairs, RotationScalePairs, OutAnimationPoseData.LocalTransformsView.Rotations, OutAnimationPoseData.LocalTransformsView.Translations, OutAnimationPoseData.LocalTransformsView.Scales3D));
+			}
+			else
+			{
+				// Codecs that don't support the UAF pose format use a fallback that swizzles the data in/out with a temporary pose buffer
+				CompressedData.BoneCompressionCodec->UAnimBoneCompressionCodec::DecompressPose(DecompressionContext, UE::Anim::FAnimPoseDecompressionData(RotationScalePairs, TranslationPairs, RotationScalePairs, OutAnimationPoseData.LocalTransformsView.Rotations, OutAnimationPoseData.LocalTransformsView.Translations, OutAnimationPoseData.LocalTransformsView.Scales3D));
+			}
 #else
 			// get the remaining bone atoms
 			TArrayView<FTransform> OutPoseBones = OutAnimationPoseData.LocalTransforms.Transforms;

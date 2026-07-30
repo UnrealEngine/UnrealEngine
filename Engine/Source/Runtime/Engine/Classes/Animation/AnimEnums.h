@@ -77,3 +77,16 @@ enum AnimationCompressionFormat : int
 	ACF_Identity,
 	ACF_MAX UMETA(Hidden),
 };
+
+// An enum to encapsulate the shape of the animation pose format
+enum class EAnimationPoseFormatType : uint8
+{
+	// Uses FCompactPose, FBlendedCurve, FStackAttributeContainer, and similar variants
+	AnimBP,
+
+	// Uses FPoseValueBundle
+	UAF,
+};
+
+// How many animation pose formats are supported, @see EAnimationPoseFormatType
+static constexpr uint32 NUM_ANIMATION_POSE_FORMAT_TYPES = 2;

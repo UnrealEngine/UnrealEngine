@@ -64,13 +64,18 @@ void UAnimBoneCompressionCodec_ACL::PopulateDDCKey(const UE::Anim::Compression::
 }
 #endif // WITH_EDITORONLY_DATA
 
+bool UAnimBoneCompressionCodec_ACL::SupportsPoseFormat(EAnimationPoseFormatType FormatType) const
+{
+	return DecompressionFunMap[(uint32)FormatType] != nullptr;
+}
+
 void UAnimBoneCompressionCodec_ACL::DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const BoneTrackArray& RotationPairs, const BoneTrackArray& TranslationPairs, const BoneTrackArray& ScalePairs, TArrayView<FTransform>& OutAtoms) const
 {
 	const FACLCompressedAnimData& AnimData = static_cast<const FACLCompressedAnimData&>(DecompContext.CompressedAnimData);
 	const acl::compressed_tracks* CompressedClipData = AnimData.GetCompressedTracks();
 	check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
 
-	acl::decompression_context<UEDefaultDecompressionSettings> ACLContext;
+	acl::decompression_context<DecompressionSettingsType> ACLContext;
 	ACLContext.initialize(*CompressedClipData);
 
 	::DecompressPose(DecompContext, ACLContext, RotationPairs, TranslationPairs, ScalePairs, OutAtoms);
@@ -78,14 +83,10 @@ void UAnimBoneCompressionCodec_ACL::DecompressPose(FAnimSequenceDecompressionCon
 
 void UAnimBoneCompressionCodec_ACL::DecompressPose(FAnimSequenceDecompressionContext& DecompContext, const UE::Anim::FAnimPoseDecompressionData& DecompressionData) const
 {
-	const FACLCompressedAnimData& AnimData = static_cast<const FACLCompressedAnimData&>(DecompContext.CompressedAnimData);
-	const acl::compressed_tracks* CompressedClipData = AnimData.GetCompressedTracks();
-	check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
-
-	acl::decompression_context<UEDefaultDecompressionSettings> ACLContext;
-	ACLContext.initialize(*CompressedClipData);
-
-	::DecompressPose(DecompContext, ACLContext, DecompressionData);
+	if (FDecompressionFun DecompressionFun = DecompressionFunMap[(uint32)DecompressionData.GetPoseFormat()]) [[likely]]
+	{
+		(*DecompressionFun)(this, DecompContext, DecompressionData);
+	}
 }
 
 void UAnimBoneCompressionCodec_ACL::DecompressBone(FAnimSequenceDecompressionContext& DecompContext, int32 TrackIndex, FTransform& OutAtom) const
@@ -94,8 +95,24 @@ void UAnimBoneCompressionCodec_ACL::DecompressBone(FAnimSequenceDecompressionCon
 	const acl::compressed_tracks* CompressedClipData = AnimData.GetCompressedTracks();
 	check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
 
-	acl::decompression_context<UEDefaultDecompressionSettings> ACLContext;
+	acl::decompression_context<DecompressionSettingsType> ACLContext;
 	ACLContext.initialize(*CompressedClipData);
 
 	::DecompressBone(DecompContext, ACLContext, TrackIndex, OutAtom);
 }
+
+bool UAnimBoneCompressionCodec_ACL::InitializeDecompressionContext(const FACLCompressedAnimDataBase& AnimData, acl::decompression_context<DecompressionSettingsType>& ACLContext) const
+{
+	const FACLCompressedAnimData& TypedAnimData = static_cast<const FACLCompressedAnimData&>(AnimData);
+	const acl::compressed_tracks* CompressedClipData = TypedAnimData.GetCompressedTracks();
+	check(CompressedClipData != nullptr && CompressedClipData->is_valid(false).empty());
+
+	ACLContext.initialize(*CompressedClipData);
+	return true;
+}
+
+UAnimBoneCompressionCodec_ACL::FDecompressionFun UAnimBoneCompressionCodec_ACL::DecompressionFunMap[NUM_ANIMATION_POSE_FORMAT_TYPES] =
+{
+	&UAnimBoneCompressionCodec_ACLBase::DecompressPose_AnimBP<UAnimBoneCompressionCodec_ACL>,
+	nullptr,
+};
