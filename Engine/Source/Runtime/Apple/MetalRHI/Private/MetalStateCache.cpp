@@ -509,6 +509,12 @@ bool FMetalStateCache::SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTarge
 			uint32_t RTWidth = FMath::Max(RenderPassInfo.ResolveRect.X2, GetViewport(0).width);
 			uint32_t RTHeight = FMath::Max(RenderPassInfo.ResolveRect.Y2, GetViewport(0).height);
 			
+			// Attachment-less passes can bind a PSO whose VS writes render_target_array_index
+			// (combined VSM/one-pass-point shadow VS); Metal requires a non-zero length.
+			if (Device.SupportsFeature(EMetalFeaturesLayeredRendering))
+			{
+				RenderPass.SetRenderTargetArrayLength(1);
+			}
 			RenderPass.SetRenderTargetWidth(RTWidth);
 			RenderPass.SetRenderTargetHeight(RTHeight);
 			RenderPass.SetDefaultRasterSampleCount(1);
