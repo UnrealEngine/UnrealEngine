@@ -17,7 +17,8 @@
  *
  * Typical workflow:
  *   1. GetSessionInfo() to confirm a session is active and get the time range.
- *   2. ListObjects() to find objects by class name and get their ObjectIds.
+ *   2. GetSelectedObject() to check whether the user already has an object focused in the
+ *      outliner. If not, call ListObjects() to find objects by class name and get their ObjectIds.
  *   3. GetObjectEvents() / ListObjectTraceEvents() to see what events fired on an object
  *      in a time range. GetObjectEvents reads the generic gameplay-event channel;
  *      ListObjectTraceEvents aggregates typed trace producers that register an
@@ -72,6 +73,13 @@ public:
 	 * @return JSON object: {"ProfileTime", "ElapsedTime", "Properties": [{"Name", "Value", "ParentId"}]} */
 	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetObjectProperties(int64 ObjectId, double Time);
+
+	/** Returns the object currently selected in the Rewind Debugger outliner, if any.
+	 * @return JSON object: {"ObjectId", "Name", "ClassName"} when an object is selected and
+	 *         resolved successfully, or {"Error": "..."} when no session is active or the
+	 *         object is not recorded. */
+	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	static REWINDDEBUGGERTOOLSET_API FString GetSelectedObject();
 
 	/** Selects a recorded object in the Rewind Debugger panel and opens the details panel so
 	 * its state and timelines are visible to the user.

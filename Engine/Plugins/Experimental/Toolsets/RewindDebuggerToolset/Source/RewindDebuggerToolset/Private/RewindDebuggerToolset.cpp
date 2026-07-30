@@ -259,6 +259,63 @@ FString URewindDebuggerToolset::GetObjectProperties(int64 ObjectId, double Time)
 	return SerializeJsonObject(Root);
 }
 
+FString URewindDebuggerToolset::GetSelectedObject()
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+
+	IRewindDebugger* Debugger = IRewindDebugger::Instance();
+	if (!Debugger)
+	{
+		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetSelectedObject: no IRewindDebugger instance"));
+		Root->SetStringField(TEXT("Error"), TEXT("Rewind Debugger is not available."));
+		return SerializeJsonObject(Root);
+	}
+
+	const TraceServices::IAnalysisSession* Session = Debugger->GetAnalysisSession();
+	if (!Session)
+	{
+		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetSelectedObject: no active analysis session"));
+		Root->SetStringField(TEXT("Error"), TEXT("No active analysis session."));
+		return SerializeJsonObject(Root);
+	}
+
+	const IGameplayProvider* Provider = Session->ReadProvider<IGameplayProvider>(FName("GameplayProvider"));
+	if (!Provider)
+	{
+		UE_LOG(LogRewindDebuggerToolset, Log, TEXT("GetSelectedObject: GameplayProvider not available"));
+		Root->SetStringField(TEXT("Error"), TEXT("GameplayProvider not available."));
+		return SerializeJsonObject(Root);
+	}
+
+	const TSharedPtr<FDebugObjectInfo> Selected = Debugger->GetSelectedObject();
+	if (!Selected.IsValid())
+	{
+		Root->SetStringField(TEXT("Error"), TEXT("No object is currently selected in the Rewind Debugger."));
+		return SerializeJsonObject(Root);
+	}
+
+	const uint64 ObjectIdU64 = Selected->GetUObjectId();
+	const int64 ObjectId = static_cast<int64>(ObjectIdU64);
+
+	{
+		TraceServices::FProviderReadScopeLock ProviderReadScope(*Provider);
+
+		const FObjectInfo* ObjectInfo = Provider->FindObjectInfo(ObjectIdU64);
+		if (!ObjectInfo)
+		{
+			Root->SetStringField(TEXT("Error"), FString::Printf(TEXT("No recorded object with id %lld."), ObjectId));
+			return SerializeJsonObject(Root);
+		}
+
+		const FClassInfo* ClassInfo = Provider->FindClassInfo(ObjectInfo->ClassId);
+		Root->SetNumberField(TEXT("ObjectId"), static_cast<double>(ObjectId));
+		Root->SetStringField(TEXT("Name"), FString(ObjectInfo->Name));
+		Root->SetStringField(TEXT("ClassName"), ClassInfo ? FString(ClassInfo->Name) : FString());
+	}
+
+	return SerializeJsonObject(Root);
+}
+
 FString URewindDebuggerToolset::SelectObject(int64 ObjectId)
 {
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();

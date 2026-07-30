@@ -80,6 +80,14 @@ TEST_CLASS(RewindDebuggerToolsetTest, "AIAssistant.Toolsets.RewindDebuggerToolse
 		ASSERT_THAT(IsTrue(Result == TEXT("{}")));
 	}
 
+	// -- GetSelectedObject --
+
+	TEST_METHOD(GetSelectedObject_NoSession_ReturnsError)
+	{
+		const FString Result = URewindDebuggerToolset::GetSelectedObject();
+		ASSERT_THAT(IsTrue(Result.Contains(TEXT("\"Error\""))));
+	}
+
 	// -- SelectObject --
 
 	TEST_METHOD(SelectObject_NoSession_ReturnsError)
