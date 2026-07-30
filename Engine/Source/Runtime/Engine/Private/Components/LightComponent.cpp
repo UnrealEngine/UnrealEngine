@@ -32,6 +32,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "LocalVertexFactory.h"
 #include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UnrealType.h"
@@ -972,6 +973,15 @@ void ULightComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Co
 		const bool bHidden = !ShouldComponentAddToScene() || !ShouldRender() || !bValidIntensity;
 		if (!bHidden)
 		{
+#if UE_WITH_PSO_PRECACHING
+			if (!UPSOPrecacheSettingsManager::GetSettings().bAlwaysCreateLightProxy
+				&& IsPSOPrecaching()
+				&& GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+			{
+				return;
+			}
+#endif
+
 			InitializeStaticShadowDepthMap();
 
 			// Add the light to the scene.
@@ -1020,20 +1030,21 @@ void ULightComponent::PrecachePSOs()
 	{
 		return;
 	}
-	if (LightFunctionMaterial)
+	UMaterialInterface* MaterialToPrecache = LightFunctionMaterial ? LightFunctionMaterial : UMaterial::GetDefaultMaterial(MD_LightFunction);
+
+	if (MaterialToPrecache)
 	{
-		LightFunctionMaterial->ConditionalPostLoad();
+		MaterialToPrecache->ConditionalPostLoad();
 
 		FMaterialInterfacePSOPrecacheParams Params;
-		Params.Priority = EPSOPrecachePriority::High; //< No boosting right now - can be added
-		Params.MaterialInterface = LightFunctionMaterial;
+		Params.Priority = EPSOPrecachePriority::High;
+		Params.MaterialInterface = MaterialToPrecache;
 		Params.VertexFactoryDataList.Add(&FLocalVertexFactory::StaticType);
 				
 		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 		FGraphEventArray PSOPrecacheCompileEvents;
 		PrecacheMaterialPSOs( { Params }, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 
-		// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
 		auto Callback = [this]()
 		{
 			MarkRenderStateDirty();

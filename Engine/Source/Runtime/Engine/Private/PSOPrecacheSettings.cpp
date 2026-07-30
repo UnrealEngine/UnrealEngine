@@ -205,6 +205,32 @@ static FAutoConsoleVariableRef CVarPSOPrecacheNaniteLumenCardRequired(
 	TEXT("Make nanite lumen card PSOs required before the component can be rendered with desired material or otherwise mesh is not added to LumenScene until PSOs are compiled (-1 use engine default)"),
 	ECVF_ReadOnly);
 
+FPSOPrecacheSettings& GetMutableSettings();
+
+// True once the cached settings have been built. Only written by the first-time init in
+// GetMutableSettings(); read by the cvar delegate so a hotfix arriving before RHI init doesn't
+// force the cache to build early against a placeholder shader platform / empty config array.
+static bool GPSOPrecacheSettingsInitialized = false;
+
+static int32 GPSOPrecacheAlwaysCreateLightProxy = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheAlwaysCreateLightProxy(
+	TEXT("r.PSOPrecache.AlwaysCreateLightProxy"),
+	GPSOPrecacheAlwaysCreateLightProxy,
+	TEXT("Create the light component proxy immediately even when its PSOs are still precaching.\n")
+	TEXT("-1: Use engine defaults.\n")
+	TEXT(" 0: Delay light proxy creation while PSOs compile.\n")
+	TEXT(" 1: Always create the light proxy immediately (fallback to previous behavior)."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar)
+	{
+		// Patch the already-built cache; if not built yet, first GetSettings() seeds the member
+		// from the same global via SET_CVAR_VALUE_BOOL, so an early hotfix is not lost.
+		if (GPSOPrecacheSettingsInitialized && GPSOPrecacheAlwaysCreateLightProxy >= 0)
+		{
+			GetMutableSettings().bAlwaysCreateLightProxy = GPSOPrecacheAlwaysCreateLightProxy > 0;
+		}
+	} ),
+	ECVF_Default);
+
 static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPrecacheSettings)
 {
 #define SET_CVAR_VALUE(Value, MemberName) \
@@ -245,11 +271,12 @@ static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPreca
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials, bKeepSlatePSOsInMemoryForActiveMaterials);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteProgrammableRasterRequired, bNaniteProgrammableRasterRequired);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteLumenCardRequired, bNaniteLumenCardRequired);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheAlwaysCreateLightProxy, bAlwaysCreateLightProxy);
 
 #undef SET_CVAR_VALUE
 }
 
-const FPSOPrecacheSettings& UPSOPrecacheSettingsManager::GetSettings()
+FPSOPrecacheSettings& GetMutableSettings()
 {
 	static FPSOPrecacheSettings PSOPrecacheSettings = []()
 	{
@@ -271,9 +298,16 @@ const FPSOPrecacheSettings& UPSOPrecacheSettingsManager::GetSettings()
 
 		ApplyPSOPrecacheSettingsCVarOverrides(Settings);
 
+		GPSOPrecacheSettingsInitialized = true;
+
 		return Settings;
 	}();
 	return PSOPrecacheSettings;
+}
+
+const FPSOPrecacheSettings& UPSOPrecacheSettingsManager::GetSettings()
+{
+	return GetMutableSettings();
 }
 
 TStrongObjectPtr<UMaterial> UPSOPrecacheSettingsManager::FallbackMaterial;

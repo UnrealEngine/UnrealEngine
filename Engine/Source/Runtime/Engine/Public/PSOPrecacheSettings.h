@@ -139,6 +139,10 @@ struct FPSOPrecacheSettings
 	/** Make nanite lumen card PSOs required before the component can be rendered with desired material or otherwise the mesh is not rendered to the LumenScene yet **/
 	UPROPERTY()
 	bool bNaniteLumenCardRequired = false;
+
+	/** Create the light component proxy immediately even while its PSOs are still precaching (restores pre-delay behavior, default false) **/
+	UPROPERTY()
+	bool bAlwaysCreateLightProxy = false;
 };
 
 
@@ -156,6 +160,7 @@ public:
 
 private:
 	
+	friend FPSOPrecacheSettings& GetMutableSettings();
 	UPROPERTY(globalconfig)
 	TArray<FPSOPrecacheSettings> Settings;
 
