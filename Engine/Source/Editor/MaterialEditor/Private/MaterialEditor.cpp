@@ -5819,12 +5819,12 @@ void FMaterialEditor::OnNumericParameterDefaultChanged(class UMaterialExpression
 
 void FMaterialEditor::OnParameterDefaultChanged()
 {
-	// Brute force all flush virtual textures if this material writes to any runtime virtual texture.
-	if (Material->WritesToRuntimeVirtualTexture())
+	// Brute force all flush virtual textures if this material writes to any runtime virtual texture or material cache.
+	if (Material->WritesToRuntimeVirtualTexture() || Material->GetCachedExpressionData().bHasMaterialCacheOutput)
 	{
 		ENQUEUE_RENDER_COMMAND(FlushVTCommand)([](FRHICommandListImmediate& RHICmdList)
 		{
-			GetRendererModule().FlushVirtualTextureCache(); 
+			GetRendererModule().FlushVirtualTextureCache();
 		});
 	}
 }
