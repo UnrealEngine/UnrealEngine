@@ -70,7 +70,7 @@ public:
 	 * Use the Plugins toolset to do general plugin enable/disable tasks.
 	 * @return Sorted names of all enabled Game Feature Plugins.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static TArray<FString> ListEnabledGameFeaturePlugins();
 
 	/**
@@ -80,7 +80,7 @@ public:
 	 * Use the Plugins toolset to do general plugin enable/disable tasks.
 	 * @return Sorted names of all discovered Game Feature Plugins.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static TArray<FString> ListDiscoveredGameFeaturePlugins();
 
 	/**
@@ -89,7 +89,7 @@ public:
 	 * @param PluginName Name of the plugin
 	 * @return True if the plugin is a Game Feature Plugin
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static bool IsGameFeaturePlugin(const FString& PluginName);
 
 	/**
@@ -99,7 +99,7 @@ public:
 	 * @param PluginName Name of the Game Feature Plugin.
 	 * @return True if the Game Feature Plugin is active.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static bool IsGameFeatureActive(const FString& PluginName);
 
 	/**
@@ -108,7 +108,7 @@ public:
 	 * @return Simplified state enum. Raises an error if the subsystem is unavailable or the
 	 *         plugin is not found.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static EPluginToolsetGFPState GetGameFeatureState(const FString& PluginName);
 
 	/**
@@ -120,7 +120,7 @@ public:
 	 * @param PluginName Name of the GFP.
 	 * @return True if the request was submitted.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
 	static bool RequestActivateGameFeature(const FString& PluginName);
 
 	/**
@@ -131,7 +131,7 @@ public:
 	 * @param PluginName Name of the GFP.
 	 * @return True if the request was submitted.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
 	static bool RequestDeactivateGameFeature(const FString& PluginName);
 
 	/**
@@ -142,7 +142,7 @@ public:
 	 * @param PluginName Name of the GFP.
 	 * @return Current details (BuiltInAutoState + AdditionalMetadata).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static FGameFeaturePluginDetailsToolsetInfo GetGameFeaturePluginDetails(const FString& PluginName);
 
 	/**
@@ -152,7 +152,7 @@ public:
 	 * RemoveGameFeaturePluginMetadataValue will accept.
 	 * @return Sorted list of configured additional metadata keys.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameFeatures")
 	static TArray<FString> GetConfiguredAdditionalMetadataKeys();
 
 	/**
@@ -162,7 +162,7 @@ public:
 	 * @param NewState New BuiltInInitialFeatureState (must not be Invalid).
 	 * @return Re-parsed plugin details reflecting the new state.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
 	static FGameFeaturePluginDetailsToolsetInfo SetGameFeaturePluginBuiltInAutoState(const FString& PluginName, EPluginToolsetGFPAutoState NewState);
 
 	/**
@@ -175,7 +175,7 @@ public:
 	 * @param JsonValueLiteral JSON literal text for the new value.
 	 * @return Re-parsed plugin details reflecting the write.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
 	static FGameFeaturePluginDetailsToolsetInfo SetGameFeaturePluginMetadataValue(const FString& PluginName, const FString& Key, const FString& JsonValueLiteral);
 
 	/**
@@ -186,7 +186,7 @@ public:
 	 * @param Key Metadata key (must appear in UGameFeaturesSubsystemSettings::AdditionalPluginMetadataKeys).
 	 * @return Re-parsed plugin details reflecting the removal.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameFeatures")
 	static FGameFeaturePluginDetailsToolsetInfo RemoveGameFeaturePluginMetadataValue(const FString& PluginName, const FString& Key);
 
 };

@@ -56,7 +56,7 @@ public:
 	 *   "Character.State.Stunned", etc. Pass an empty string to return all tags.
 	 * @return A sorted list of fully-qualified tag names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayTags")
 	static TArray<FString> ListTags(const FString& ParentTag);
 
 	/**
@@ -64,7 +64,7 @@ public:
 	 * @param TagName The fully-qualified name of the tag, e.g. "Character.State.Dead".
 	 * @return The tag's developer comment, source INI file, and immediate children.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayTags")
 	static FGameplayTagInfo GetTagInfo(const FString& TagName);
 
 	/**
@@ -76,7 +76,7 @@ public:
 	 *   by the Gameplay Tags Toolset project setting "EmptySourcePolicy": either falls back
 	 *   to the GameplayTagsManager's default source, or rejects the call.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameplayTags")
 	static void AddTag(const FString& TagName, const FString& DevComment, const FString& TagSource);
 
 	/**
@@ -84,7 +84,7 @@ public:
 	 * This should ONLY be called after getting explicit direction or permission from the user.
 	 * @param TagName The fully-qualified name of the tag to remove, e.g. "Character.State.Dead".
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameplayTags")
 	static void RemoveTag(const FString& TagName);
 
 	/**
@@ -93,7 +93,7 @@ public:
 	 * @param OldTagName The fully-qualified name of the tag to rename.
 	 * @param NewTagName The new fully-qualified name for the tag.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameplayTags")
 	static void RenameTag(const FString& OldTagName, const FString& NewTagName);
 
 	/**
@@ -103,7 +103,7 @@ public:
 	 * @param TargetTagSource The INI source to move the tags into, e.g. "MyCoolPluginTags.ini".
 	 * @return The tags the module reported as moved, and any it declined to move.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "GameplayTags")
 	static FGameplayTagsMoveResult MoveTags(
 		const TArray<FString>& TagsToMove, const FString& TargetTagSource);
 
@@ -112,7 +112,7 @@ public:
 	 * @param TagSource The INI source file name to list tags from, e.g. "MyPluginGameplayTags.ini".
 	 * @return A sorted list of fully-qualified tag names explicitly defined in that source.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayTags")
 	static TArray<FString> ListTagsInSource(const FString& TagSource);
 
 	/**
@@ -120,6 +120,6 @@ public:
 	 * @param TagName The fully-qualified gameplay tag to search for, e.g. "Character.State.Dead".
 	 * @return A list of full object paths to assets that reference the tag.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "GameplayTags")
 	static TArray<FString> FindReferencersByTag(const FString& TagName);
 };

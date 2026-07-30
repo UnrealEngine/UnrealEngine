@@ -57,7 +57,7 @@ public:
 	 * Covers both native C++ subclasses and Blueprint subclasses discovered via the asset registry.
 	 * @return A list of attribute set descriptors sorted by class name.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "AttributeSets")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AttributeSets")
 	static TArray<FAttributeSetClassInfo> FindAttributeSetClasses();
 
 	/**
@@ -66,7 +66,7 @@ public:
 	 *   Raises a script error if the class is not found or is not an AttributeSet subclass.
 	 * @return A list of attribute descriptors defined on the class.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "AttributeSets")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "AttributeSets")
 	static TArray<FGameplayAttributeInfo> ListAttributes(const FString& ClassName);
 
 	friend class FAttributeSetToolsetSpec;
