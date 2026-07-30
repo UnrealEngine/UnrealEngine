@@ -1052,7 +1052,53 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 				continue;
 			}
 
+			if (const FRigVMTemplate* Template = Function.GetTemplate())
+			{
+				if (Template->NumPermutations() > 1)
+				{
+					continue;
+				}
+			}
+
 			UE::UAF::Editor::FUtils::AddSchemaRigUnitAction(URigVMUnitNode::StaticClass(), Struct, Function, InContextMenuBuilder);
+		}
+
+		for (const FRigVMTemplate& Template : FRigVMRegistry::Get().GetTemplates())
+		{
+			// dispatch-backed templates are added by the factory loop below
+			if (Template.UsesDispatch())
+			{
+				continue;
+			}
+
+			// single-permutation templates have no wildcard pin, so they are added as regular units above
+			if (Template.NumPermutations() <= 1)
+			{
+				continue;
+			}
+
+			const FRigVMFunction* PrimaryPermutation = Template.GetPermutation(0);
+			if (PrimaryPermutation == nullptr || PrimaryPermutation->Struct == nullptr)
+			{
+				continue;
+			}
+
+			if (RigVMSchema == nullptr || !RigVMSchema->SupportsTemplate(RigVMController, &Template))
+			{
+				continue;
+			}
+
+			// skip hidden templates (deprecated structs are not registered as active templates)
+			if (PrimaryPermutation->Struct->HasMetaData(FRigVMStruct::HiddenMetaName))
+			{
+				continue;
+			}
+
+			const FText NodeCategory = FText::FromString(Template.GetCategory());
+			const FText MenuDesc = FText::FromName(Template.GetName());
+			const FText ToolTip = Template.GetTooltipText();
+
+			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template.GetNotation(), NodeCategory, MenuDesc, ToolTip));
 		}
 
 		for (const FRigVMDispatchFactory* Factory : FRigVMRegistry::Get().GetFactories())
@@ -1084,7 +1130,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			FText MenuDesc = FText::FromString(Factory->GetNodeTitle(FRigVMTemplateTypeMap()));
 			FText ToolTip = Factory->GetNodeTooltip(FRigVMTemplateTypeMap());
 
-			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_DispatchFactory>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
+			InContextMenuBuilder.AddAction(MakeShared<FUAFSchemaAction_Template>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
 		};
 
 		if (URigVMFunctionLibrary* LocalFunctionLibrary = RigVMClientHost->GetLocalFunctionLibrary())

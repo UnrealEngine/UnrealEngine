@@ -58,27 +58,26 @@ private:
 	TSubclassOf<URigVMUnitNode> NodeClass;
 };
 
-
 USTRUCT()
-struct FAnimNextSchemaAction_DispatchFactory : public FAnimNextSchemaAction
+struct FUAFSchemaAction_Template : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
-	FAnimNextSchemaAction_DispatchFactory() = default;
+	FUAFSchemaAction_Template() = default;
 
-	FAnimNextSchemaAction_DispatchFactory(FName InNotation, FText InNodeCategory, FText InMenuDesc, FText InToolTip, FText InKeywords = FText::GetEmpty())
+	FUAFSchemaAction_Template(FName InNotation, FText InNodeCategory, FText InMenuDesc, FText InToolTip, FText InKeywords = FText::GetEmpty())
 		: FAnimNextSchemaAction(InNodeCategory, InMenuDesc, InToolTip, InKeywords)
 		, Notation(InNotation)
 	{}
 
 	virtual const FSlateBrush* GetIconBrush() const override;
-	
+
 	// FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode = true) override;
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override { return nullptr; }
 
 private:
-	// Notation for dispatch factory
+	// Notation of the template to spawn
 	FName Notation;
 };
 
