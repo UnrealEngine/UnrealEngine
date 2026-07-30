@@ -180,16 +180,23 @@ FRDGPooledBuffer* FRDGBufferPool::CreateBuffer(FRHICommandListBase& RHICmdList, 
 	TRACE_COUNTER_ADD(BufferPoolCreateCount, 1);
 	TRACE_COUNTER_ADD(BufferPoolSize, NumBytes);
 	
-	LLM_SCOPE_BYNAME(TEXT("RHIMisc/BufferPool"));
-	UE_TRACE_METADATA_CLEAR_SCOPE(); // Do not associate a pooled buffer with specific asset
-	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
-	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
-
 	const FRHIBufferCreateDesc CreateDesc =
 		FRHIBufferCreateDesc::Create(InDebugName, NumBytes, Desc.BytesPerElement, Desc.Usage)
 		.SetInitialState(RHIGetDefaultResourceState(Desc.Usage, false));
 
-	TRefCountPtr<FRHIBuffer> BufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+	TRefCountPtr<FRHIBuffer> BufferRHI;
+	if (EnumHasAllFlags(Desc.Usage, EBufferUsageFlags::ReservedResource))
+	{
+		BufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+	}
+	else
+	{
+		LLM_SCOPE_BYNAME(TEXT("RHIMisc/BufferPool"));
+		UE_TRACE_METADATA_CLEAR_SCOPE(); // Do not associate a pooled buffer with specific asset
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+		BufferRHI = RHICmdList.CreateBuffer(CreateDesc);
+	}
 
 	FRDGPooledBuffer* PooledBuffer = new FRDGPooledBuffer(RHICmdList, MoveTemp(BufferRHI), Desc, Desc.NumElements, InDebugName);
 	AllocatedBuffers.Add(PooledBuffer);

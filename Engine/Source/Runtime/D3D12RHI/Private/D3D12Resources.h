@@ -27,6 +27,7 @@ struct FD3D12ComputePipelineState;
 struct FD3D12WorkGraphPipelineState;
 struct FD3D12GraphicsPipelineState;
 struct FD3D12ResourceDesc;
+namespace UE::LLMPrivate { class FTagData; }
 
 class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
@@ -244,6 +245,8 @@ private:
 
 		// Available tiles at the end of the last backing heap
 		uint32 NumSlackTiles = 0;
+
+		const UE::LLMPrivate::FTagData* CommitLLMTagData = nullptr;
 	};
 	TUniquePtr<FD3D12ReservedResourceData> ReservedResourceData;
 

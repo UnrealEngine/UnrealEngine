@@ -9,6 +9,7 @@ D3D12Resources.cpp: D3D RHI utility implementation.
 #include "D3D12IntelExtensions.h"
 #include "D3D12RayTracing.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "Misc/Optional.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "RHICoreStats.h"
@@ -248,8 +249,20 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 
 	check(Desc.bReservedResource);
 	check(ReservedResourceData.IsValid());
-	LLM_REALLOC_SCOPE(ReservedResourceData.Get());
 	UE_MEMSCOPE_PTR(ReservedResourceData.Get());
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+	TOptional<FLLMScope> CommitLLMScope;
+	TOptional<FLLMScopeFromPtr> CommitLLMScopeFromPtr;
+	if (ReservedResourceData->CommitLLMTagData)
+	{
+		CommitLLMScope.Emplace(ReservedResourceData->CommitLLMTagData, false /* bIsStatTag */, ELLMTagSet::None, ELLMTracker::Default);
+	}
+	else
+	{
+		CommitLLMScopeFromPtr.Emplace(ReservedResourceData.Get(), ELLMTracker::Default);
+	}
+#endif
 
 	checkf(GRHIGlobals.ReservedResources.Supported,
 		TEXT("Current RHI does not support reserved resources"));
@@ -472,9 +485,6 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 	}
 	else // Commit / grow case
 	{
-		bool bForceGetGPUAddress = false;
-		// See FD3D12Buffer::UpdateAllocationTags: we might need to rebase the allocation tag and we need the gpu address for that
-		LLM_IF_ENABLED(bForceGetGPUAddress=true);
 		while (ReservedResourceData->NumCommittedTiles < NumRequiredCommitTiles)
 		{
 			const uint32 NumRemainingTiles = NumRequiredCommitTiles - ReservedResourceData->NumCommittedTiles;
@@ -544,7 +554,7 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 
 				TRefCountPtr<FD3D12Heap> NewHeap = new FD3D12Heap(GetParentDevice(), GetVisibilityMask());
 				// Backing-heap memory is traced on the owning resource, so don't trace it here (no TraceMemory).
-				NewHeap->SetHeap(D3DHeap, HeapNameChars, ED3D12HeapFlags::Track | (bForceGetGPUAddress ? ED3D12HeapFlags::ForceGetGPUAddress : ED3D12HeapFlags::None));
+				NewHeap->SetHeap(D3DHeap, HeapNameChars, ED3D12HeapFlags::Track);
 				NewHeap->BeginTrackingResidency(ThisHeapSize);
 
 				TConstArrayView<FD3D12ResidencyHandle*> HeapResidencyHandles = NewHeap->GetResidencyHandles();
