@@ -491,19 +491,18 @@ protected:
 	// Previous value for name lookups - this can happen to functions which get deregistered
 	TMap<FName, int32> PreviousFunctionNameToIndex;
 
-	// Functions that have been removed by RemoveFunction_NoLock are stashed here keyed by their permutation name.
-	// In monolithic builds the C++ struct / function pointer remains valid across plugin unmount/remount cycles,
-	// but RemoveFunction_NoLock clears the slot. On plugin remount, OnPluginLoaded_NoLock walks this map and
-	// restores any entry whose Struct lives in the remounting plugin, instead of relying on static initializers
-	// (which only run once per process).
-	TMap<FName, FRigVMFunction> DormantFunctions;
+	// WeakStructPtr lets revival detect an unloaded module without dereferencing the freed Struct/FunctionPtr.
+	struct FDormantFunction
+	{
+		FRigVMFunction Function;
+		TWeakObjectPtr<UScriptStruct> WeakStructPtr;
+	};
 
-	// Dispatch factory UScriptStructs that were removed by RemoveFactory_NoLock. On plugin remount,
-	// OnPluginLoaded_NoLock re-registers any whose struct lives in the remounting plugin by calling
-	// RegisterFactory_NoLock again. The factory instance gets a new address; templates/permutations are
-	// recreated lazily by RefreshFunctionsAndDispatches_NoLock, which in turn re-registers permutation
-	// functions via the PreviousFunctionNameToIndex slot-reuse path.
-	TMap<FName, UScriptStruct*> DormantFactoryStructs;
+	// Stashed by RemoveFunction_NoLock; revived while resident, dropped (reload re-registers) if the module unloaded.
+	TMap<FName, FDormantFunction> DormantFunctions;
+
+	// Factory structs stashed by RemoveFactory_NoLock, held weakly so revival skips unloaded ones.
+	TMap<FName, TWeakObjectPtr<UScriptStruct>> DormantFactoryStructs;
 
 	// Maps a nativized callable hash (uint32) to a function index in Functions.
 	// Used by the compiler to look up nativized functions by hash and substitute
