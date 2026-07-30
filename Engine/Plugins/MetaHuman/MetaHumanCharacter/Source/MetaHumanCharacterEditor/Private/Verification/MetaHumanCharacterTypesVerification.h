@@ -21,4 +21,5 @@ public:
 	virtual void VerifyOutfitAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) override;
 	virtual void VerifyMetaHumanCharacterAsset(TNotNull<const UObject*> Target, UMetaHumanAssetReport* Report) override;
 	virtual FClothingAssetDetails GetDetailsForClothingAsset(TNotNull<const UObject*> Target) override;
+	virtual FName FindWardrobeItemForPrincipal(FName FolderPath, FName MainAssetPackage) override;
 };

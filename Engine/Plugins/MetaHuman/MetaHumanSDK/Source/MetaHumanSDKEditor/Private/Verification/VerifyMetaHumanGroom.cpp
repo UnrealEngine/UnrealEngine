@@ -5,8 +5,6 @@
 #include "MetaHumanAssetReport.h"
 #include "Verification/MetaHumanCharacterVerification.h"
 
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "GroomAsset.h"
@@ -575,39 +573,6 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	}
 }
 
-void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanAssetReport* Report)
-{
-	FString RootFolder = FPaths::GetPath(GroomBindingAsset->GetPathName());
-
-	TArray<FAssetData> TopLevelItems;
-	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
-
-	bool bWardrobeItemFound = false;
-	const bool bMetaHumanCharacterEditorLoaded = FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor"));
-
-	for (const FAssetData& Item : TopLevelItems)
-	{
-		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
-		{
-			bWardrobeItemFound = true;
-			if (bMetaHumanCharacterEditorLoaded)
-			{
-				FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(Item.GetAsset(), GroomBindingAsset, Report);
-			}
-		}
-	}
-
-	if (bWardrobeItemFound && !bMetaHumanCharacterEditorLoaded)
-	{
-		Report->AddError({LOCTEXT("WardrobeItemPluginsNotLoaded", "Wardrobe Items can not be verified without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow verification of this asset.")});
-	}
-
-	// 3014 - Check for MetaHuman Wardrobe Item per asset (tbd)
-	if (!bWardrobeItemFound)
-	{
-		Report->AddWarning({LOCTEXT("MissingWardrobeItem", "The package does not contain a Wardrobe Item. Certain features will not work or will be at default values")});
-	}
-}
 } // namespace UE::MetaHuman::Private
 
 void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const
@@ -676,9 +641,12 @@ void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMeta
 
 	if (Options.bVerifyPackagingRules)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::VerifyWardrobeItem);
-		//Check that any WardrobeItems present are correct
-		VerifyWardrobeItem(GroomBindingAsset, Report);
+		TRACE_CPUPROFILER_EVENT_SCOPE(UVerifyMetaHumanGroom::Verify_Implementation_VerifyWardrobeItem);
+		UE::MetaHuman::VerifyWardrobeItemForMainAsset(GroomBindingAsset, Report,
+			[GroomBindingAsset, Report](const UObject* WardrobeItem)
+			{
+				UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifyGroomWardrobeItem(WardrobeItem, GroomBindingAsset, Report);
+			});
 	}
 
 	// Checks for global properties that affect strands

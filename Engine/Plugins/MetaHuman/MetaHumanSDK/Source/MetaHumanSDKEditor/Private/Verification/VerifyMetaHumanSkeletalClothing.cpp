@@ -25,39 +25,6 @@
 
 namespace UE::MetaHuman::Private
 {
-void VerifyWardrobeItem(const USkeletalMesh* SkeletalMeshAsset, UMetaHumanAssetReport* Report)
-{
-	FString RootFolder = FPaths::GetPath(SkeletalMeshAsset->GetPathName());
-
-	TArray<FAssetData> TopLevelItems;
-	IAssetRegistry::GetChecked().GetAssetsByPath(FName(RootFolder), TopLevelItems);
-
-	bool bWardrobeItemFound = false;
-	const bool bMetaHumanCharacterEditorLoaded = FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor"));
-
-	for (const FAssetData& Item : TopLevelItems)
-	{
-		if (FPaths::GetBaseFilename(Item.PackageName.ToString()).StartsWith(TEXT("WI_")))
-		{
-			bWardrobeItemFound = true;
-			if (bMetaHumanCharacterEditorLoaded)
-			{
-				FMetaHumanCharacterVerification::Get().VerifySkelMeshClothingWardrobeItem(Item.GetAsset(), SkeletalMeshAsset, Report);
-			}
-		}
-	}
-
-	if (bWardrobeItemFound && !bMetaHumanCharacterEditorLoaded)
-	{
-		Report->AddError({LOCTEXT("WardrobeItemPluginsNotLoaded", "Wardrobe Items can not be verified without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow verification of this asset.")});
-	}
-
-	// 2008 Check for MetaHuman Wardrobe Item per asset
-	if (!bWardrobeItemFound)
-	{
-		Report->AddWarning({LOCTEXT("MissingWardrobeItem", "The package does not contain a Wardrobe Item. Certain features will not work or will be at default values")});
-	}
-}
 
 void VerifySkeletalMeshClothing(TNotNull<const USkeletalMesh*> InSkeletalMesh, TNotNull<UMetaHumanAssetReport*> InReport)
 {
@@ -155,8 +122,11 @@ void UVerifyMetaHumanSkeletalClothing::Verify_Implementation(const UObject* ToVe
 
 	if (Options.bVerifyPackagingRules)
 	{
-		// Check any wardrobe items that are present
-		VerifyWardrobeItem(SkeletalMeshAsset, Report);
+		UE::MetaHuman::VerifyWardrobeItemForMainAsset(SkeletalMeshAsset, Report,
+			[SkeletalMeshAsset, Report](const UObject* WardrobeItem)
+			{
+				UE::MetaHuman::FMetaHumanCharacterVerification::Get().VerifySkelMeshClothingWardrobeItem(WardrobeItem, SkeletalMeshAsset, Report);
+			});
 
 		// Verify that all clothing assets in the package are compatible
 		VerifyClothingCompatibleAssets(ToVerify, Report);

@@ -37,4 +37,16 @@ public:
 
 	// Technical details for individual types
 	virtual FClothingAssetDetails GetDetailsForClothingAsset(TNotNull<const UObject*> Target) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::GetDetailsForClothingAsset_Implementation, return {};);
+
+	/**
+	 * Resolve the Wardrobe Item asset in FolderPath whose PrincipalAsset references MainAssetPackage.
+	 * Returns the resolved Wardrobe Item's package name, or FName() when no Wardrobe Item could be
+	 * resolved for MainAssetPackage. That covers an absent PrincipalAsset reference, unset inputs,
+	 * and candidates that fail to load, so callers must not read it as "the folder holds no Wardrobe
+	 * Item". Extension availability is checked by the SDK wrapper before this method is called.
+	 *
+	 * The implementation lives in the MetaHumanCharacter plugin where the UMetaHumanWardrobeItem
+	 * type is visible. This is the authoritative lookup used by both packaging and verification.
+	 */
+	virtual FName FindWardrobeItemForPrincipal(FName FolderPath, FName MainAssetPackage) PURE_VIRTUAL(UMetaHumanCharacterTypesVerificationExtensionBase::FindWardrobeItemForPrincipal_Implementation, return FName(););
 };

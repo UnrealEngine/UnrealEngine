@@ -452,9 +452,12 @@ public:
 	 * Given a main asset from an Asset Group, find the package containing the relevant Wardrobe Item if it exists
 	 *
 	 * @param MainAssetPackage The main asset to use to look for a wardrobe item
+	 * @param Report If supplied, receives an error when a Wardrobe Item is present but can not be read
+	 *               because the MetaHuman Creator plugin is not enabled. Folders holding no Wardrobe Item
+	 *               are a supported authoring state and are not reported.
 	 * @return The package containing the wardrobe Item or FName::None
 	 */
-	static UE_API FName GetWardrobeItemPackage(FName MainAssetPackage);
+	static UE_API FName GetWardrobeItemPackage(FName MainAssetPackage, UMetaHumanAssetReport* Report = nullptr);
 
 	/**
 	 * Identifies excludable sub-assets (Grooms, Clothing) within the dependency tree of a parent asset.

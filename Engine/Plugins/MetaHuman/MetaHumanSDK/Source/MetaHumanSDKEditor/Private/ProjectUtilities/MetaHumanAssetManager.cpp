@@ -521,7 +521,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 	// Add in optional WardrobeItem files as dependency roots
 	if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
 	{
-		const FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
+		const FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName, Asset.VerificationReport);
 		if (!WardrobeItem.IsNone())
 		{
 			Seeds.Add(WardrobeItem);
@@ -612,23 +612,35 @@ FTopLevelAssetPath UMetaHumanAssetManager::GetMainAssetClassPathForAssetType(con
 	return UBlueprint::StaticClass()->GetClassPathName();
 }
 
-FName UMetaHumanAssetManager::GetWardrobeItemPackage(FName MainAssetPackage)
+FName UMetaHumanAssetManager::GetWardrobeItemPackage(FName MainAssetPackage, UMetaHumanAssetReport* Report)
 {
-	using namespace UE::MetaHuman::Private;
-
-	FString RootPackageFolder = FPaths::GetPath(GetFilename(MainAssetPackage.ToString()));
-	TArray<FString> WardrobeItemFiles;
-	IFileManager::Get().FindFiles(WardrobeItemFiles, *RootPackageFolder, TEXT("WI_*.*"));
-	if (WardrobeItemFiles.Num())
+	if (MainAssetPackage.IsNone())
 	{
-		FString WardrobeItemPackageName;
-		// Take the first "WI_" file if present.
-		if (FPackageName::TryConvertFilenameToLongPackageName(RootPackageFolder / WardrobeItemFiles[0], WardrobeItemPackageName))
-		{
-			return FName(WardrobeItemPackageName);
-		}
+		return FName();
 	}
-	return FName();
+
+	const FName FolderPath(FPackageName::GetLongPackagePath(MainAssetPackage.ToString()));
+
+	UE::MetaHuman::FMetaHumanCharacterVerification& Verification = UE::MetaHuman::FMetaHumanCharacterVerification::Get();
+	if (!Verification.HasExtension())
+	{
+		// Folders without a Wardrobe Item are a supported authoring state, so only a Wardrobe Item that
+		// exists but can not be read is worth surfacing.
+		const TArray<FAssetData> WardrobeItems = UE::MetaHuman::FindWardrobeItemsInFolder(FolderPath);
+		const FName UnreadableWardrobeItem = WardrobeItems.IsEmpty() ? FName() : WardrobeItems[0].PackageName;
+		if (!UnreadableWardrobeItem.IsNone())
+		{
+			if (Report)
+			{
+				FFormatNamedArguments Args;
+				Args.Add(TEXT("WardrobeItemName"), FText::FromString(FPackageName::GetShortName(UnreadableWardrobeItem)));
+				Report->AddError({FText::Format(LOCTEXT("WardrobeItemUnresolvableDependency", "Wardrobe Item {WardrobeItemName} can not be resolved without the MetaHuman Creator plugin enabled, so it is excluded from this asset's dependencies."), Args)});
+			}
+		}
+		return FName();
+	}
+
+	return Verification.FindWardrobeItemForPrincipal(FolderPath, MainAssetPackage);
 }
 
 TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackaging(EMetaHumanAssetType AssetType)

@@ -8,12 +8,17 @@
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 
+#include "AssetRegistry/ARFilter.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/SizedOutfitSource.h"
 #include "GroomBindingAsset.h"
 #include "MetaHumanAssetReport.h"
 #include "MetaHumanItemEditorPipeline.h"
 #include "ProjectUtilities/MetaHumanAssetManager.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterTypesVerification"
 
@@ -205,12 +210,41 @@ FClothingAssetDetails UMetaHumanCharacterTypesVerification::GetDetailsForClothin
 
 	UPackage* Package = Target->GetPackage();
 	check(Package);
-	FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(Package->GetFName());
-	if (const UMetaHumanWardrobeItem* WardrobeItem = LoadObject<UMetaHumanWardrobeItem>(nullptr, *WardrobeItemPackage.ToString()))
+	// Clothing assets without a Wardrobe Item are a supported authoring state, so check before
+	// loading rather than letting the load fail and log.
+	const FName WardrobeItemPackage = UMetaHumanAssetManager::GetWardrobeItemPackage(Package->GetFName());
+	if (!WardrobeItemPackage.IsNone())
 	{
-		Details.bHasClothingMask = WardrobeItemHasClothingMask(WardrobeItem);
+		if (const UMetaHumanWardrobeItem* WardrobeItem = LoadObject<UMetaHumanWardrobeItem>(nullptr, *WardrobeItemPackage.ToString()))
+		{
+			Details.bHasClothingMask = WardrobeItemHasClothingMask(WardrobeItem);
+		}
 	}
 	return Details;
+}
+
+FName UMetaHumanCharacterTypesVerification::FindWardrobeItemForPrincipal(FName FolderPath, FName MainAssetPackage)
+{
+	FARFilter Filter;
+	Filter.PackagePaths.Add(FolderPath);
+	Filter.ClassPaths.Add(UMetaHumanWardrobeItem::StaticClass()->GetClassPathName());
+
+	TArray<FAssetData> Candidates;
+	IAssetRegistry::GetChecked().GetAssets(Filter, Candidates);
+
+	for (const FAssetData& Candidate : Candidates)
+	{
+		if (const UMetaHumanWardrobeItem* WardrobeItem = Cast<UMetaHumanWardrobeItem>(Candidate.GetAsset()))
+		{
+			const FSoftObjectPath PrincipalPath = WardrobeItem->PrincipalAsset.ToSoftObjectPath();
+			if (PrincipalPath.GetLongPackageFName() == MainAssetPackage)
+			{
+				return Candidate.PackageName;
+			}
+		}
+	}
+
+	return FName();
 }
 
 #undef LOCTEXT_NAMESPACE
