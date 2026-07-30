@@ -331,10 +331,14 @@ class TestIssueContext {
         return newProxy;
     }
 
-    async disbandIssue(issue: TestIssueType) {
+    async disbandIssue(issue: TestIssueType): Promise<boolean> {
         if (isTestIssueProxy(issue)) {
             // unlink issue
-            await issue.disband()
+            if (!await issue.disband()) {
+                // keep the issue listed and drop the staged empty phases when the post is rejected
+                issue.revert();
+                return false;
+            }
 
             if (!!issue.id) {
                 console.debug(`Test issue ${issue.displayName} id was not reset after disband`);
@@ -343,6 +347,7 @@ class TestIssueContext {
         } else {
             this.removeUnAcknowledgeIssue(issue as TestIssue);
         }
+        return true;
     }
 
     private removeKnownIssue(issue: TestIssueProxy) {
@@ -442,13 +447,13 @@ class TestIssueContext {
 
         const seen = new Set<string>();
         const related: TestIssueProxy[] = [];
-        const allIssues = this.allIssues.filter(i => i !== issue);
+        const allOtherIssues = this.allIssues.filter(i => i !== issue);
         phaseIds.forEach(phaseId => {
             const recentFingerprints = new Set<string>();
             testIssueHandler.getAllLatestPhaseOutcomes([phaseId]).get(phaseId)?.forEach(
                 chain => chain.chain.forEach(entry => { if (entry.errorFingerprint) recentFingerprints.add(entry.errorFingerprint); })
             );
-            allIssues.forEach(known => {
+            allOtherIssues.forEach(known => {
                 if (!known.phases?.some(p => p.phaseId === phaseId)) return;
                 if (seen.has(known.key)) return;
                 if (!known.errorFingerprints.some(f => recentFingerprints.has(f))) return;
@@ -568,6 +573,8 @@ type NavigateToIssueFn = (issues: TestIssueType[], context?: TestIssueContext, f
 const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatus, sessionId?: string, onFilterChange?: (testId: string, filters: string[]) => void, onDismiss?: () => void, onSelect?: (issue?: TestIssueType, context?: TestIssueContext, force?: boolean) => void, navigateRef?: React.MutableRefObject<NavigateToIssueFn | undefined> }> = observer(({handler, status, sessionId, onFilterChange, onDismiss, onSelect, navigateRef}) => {
     const statusContext = useMemo(() => new TestIssueContext(handler, status), [handler, status]);
     const [selectionCount, setSelectedCount] = useState<number>(0);
+    const [disbandableCount, setDisbandableCount] = useState<number>(0);
+    const [disbandTargets, setDisbandTargets] = useState<TestIssueType[] | undefined>();
     const [state, setState] = useState<{ message?: string, type?: MessageBarType, submitting?: boolean }>({});
     const [externalAssociationFor, setExternalAssociationFor] = useState<TestIssueType | undefined>();
     const listRef = useRef<List>();
@@ -788,11 +795,54 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
         onSelectionChanged: () => {
             const count = selection.getSelectedCount();
             setSelectedCount(count);
+            // only acknowledged issues have a server side link to drop
+            setDisbandableCount(selection.getSelection().filter(i => i.isProxy).length);
         },
         getKey: (item: TestIssueType, index?: number): string => {
             return item.key;
         }
     }), [statusContext]);
+
+    const onDisbandIssues = useCallback(async (items: TestIssueType[]) => {
+        state.message = undefined;
+        state.type = undefined;
+
+        // a new issue has no server side link to drop, the detail panel disallows it too
+        const targets = items.filter(i => i.isProxy);
+
+        if (targets.length < 1) {
+            state.message = "No acknowledged issues selected";
+            state.type = MessageBarType.warning;
+            state.submitting = false;
+            setState({ ...state });
+            return;
+        }
+
+        state.submitting = true;
+        setState({ ...state });
+
+        // a rejected post resolves false rather than throwing, so check every result
+        const results = await Promise.allSettled(targets.map(item => statusContext.disbandIssue(item)));
+        results.forEach(result => {
+            if (result.status === 'rejected') console.debug(`Failed to disband test issue: ${result.reason}`);
+        });
+        const failed = results.filter(result => result.status === 'rejected' || !result.value).length;
+
+        if (failed) {
+            state.message = targets.length === 1? "Failed to disband the issue"
+                            : failed === targets.length? `Failed to disband all ${failed} issues`
+                            : `Failed to disband ${failed} of ${targets.length} issues`;
+            state.type = MessageBarType.error;
+        }
+
+        // some issues left the list, the detail panel may be showing one of them
+        if (failed < targets.length) onSelect?.(undefined, statusContext, true);
+        // leave the failed ones selected so a retry is one click away
+        if (!failed) selection.setAllSelected(false);
+
+        state.submitting = false;
+        setState({ ...state });
+    }, [state, statusContext, selection, onSelect]);
 
     // Select + focus a row in the list, then open it in the detail panel.
     const navigateToIssue = useCallback<NavigateToIssueFn>((issues: TestIssueType[], context?: TestIssueContext, force?: boolean) => {
@@ -827,6 +877,15 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
     return <>
             <Stack horizontal style={{marginLeft: 0, marginTop: 0}}>
                 {externalAssociationFor && <AssociateExternalIssueModal issue={externalAssociationFor} statusContext={statusContext} useSkip onClose={() => { setExternalAssociationFor(undefined) }} />}
+                {!!disbandTargets?.length &&
+                    <ConfirmChangeIssueModal
+                        title={disbandTargets.length > 1? `Disband ${disbandTargets.length} Issues` : 'Disband Issue'}
+                        text={disbandTargets.length > 1? `Are you sure you want to disband these ${disbandTargets.length} issues?` : 'Are you sure you want to disband this issue?'}
+                        textButton="Disband"
+                        onClick={() => onDisbandIssues(disbandTargets)}
+                        onClose={() => setDisbandTargets(undefined)}
+                    />
+                }
                 <CommandBarButton
                     className={customClasses.actionBar}
                     styles={{ root: { padding: "10px 8px 10px 8px" } }}
@@ -842,6 +901,14 @@ const TestIssuesView: React.FC<{ handler: TestDataHandler, status: TestMetaStatu
                             })
                     }}
                     text={selectionCount < 1? "Link Issues": `Link ${selectionCount} Issue(s)`}
+                />
+                <CommandBarButton
+                    className={customClasses.actionBar}
+                    styles={{ root: { padding: "10px 8px 10px 8px" } }}
+                    iconProps={{ iconName: "RecycleBin" }}
+                    disabled={disbandableCount < 1 || state.submitting}
+                    onClick={() => setDisbandTargets(selection.getSelection().filter(i => i.isProxy))}
+                    text={disbandableCount < 1? "Disband Issues": `Disband ${disbandableCount} Issue(s)`}
                 />
                 {statusContext.hasOnFilterChangeCallback &&
                     <CommandBarButton
@@ -965,13 +1032,38 @@ const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContext: Test
     const [outcome, setOutcome] = useState<TestPhaseOutcome | undefined>();
 
     useEffect(() => {
+        let cancelled = false;
         if (!testIssueHandler.queryPhaseOutcomesLoading) {
             const fingerprints = issue.errorFingerprints;
             const outcomeFound = statusContext.findFromLatestPhaseOutcomes((_, entry) => {
                 return !!entry.errorFingerprint && fingerprints.some(f => f === entry.errorFingerprint)
             }, issue.phases?.map(p => p.phaseId) ?? [])?.outcome;
             setOutcome(outcomeFound ?? TestPhaseOutcome.Unknown);
+            const count = statusContext.getPhaseCount(issue);
+            if (!count && !!issue.phases?.length) {
+                const streams = [statusContext.stream!, ...statusContext.getAllOtherMainStreams()];
+                const phases = statusContext.getExpectedPhaseRefs(issue);
+                // fetch none failing outcomes
+                testIssueHandler.queryLatestOutcomes(streams, phases)
+                    .then(() => {
+                        if (cancelled) return;
+                        // scan all the latest results from related phases. And look for fingerprints or skipped outcome
+                        let possiblyReproduced = false;
+                        let sumOutcome = TestPhaseOutcome.Unknown;
+                        statusContext.walkAllLatestPhaseOutcomes((_, entry) => {
+                            if (possiblyReproduced) return;
+                            if (!entry.isCurrent) return;
+                            if (!!entry.errorFingerprint || entry.outcome === TestPhaseOutcome.NotRun) {
+                                possiblyReproduced = true;
+                            } else if (entry.outcome === TestPhaseOutcome.Skipped || entry.outcome === TestPhaseOutcome.Success) {
+                                sumOutcome = getPhaseOutcomeRate(entry.outcome) > getPhaseOutcomeRate(sumOutcome) ? entry.outcome : sumOutcome
+                            }
+                        }, phases.map(p => p.id));
+                        if (!possiblyReproduced && sumOutcome !== TestPhaseOutcome.Unknown) setOutcome(sumOutcome);
+                    });
+            }
         }
+        return () => { cancelled = true };
     }, [testIssueHandler.queryPhaseOutcomesLoading, statusContext, issue, issue.updated])
 
     issue.subscribeUpdated();
@@ -982,11 +1074,12 @@ const TestIssueDisplayName: React.FC<{ issue: TestIssueType, statusContext: Test
 
     const textNode = <Text style={{fontSize: isAlt? 12 : 11, fontWeight: 800, color: isAlt? theme.palette.neutralDark : theme.palette.neutralSecondaryAlt, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', cursor: !externalIssueUrl? 'default' : 'pointer'}}>{issue.displayName}</Text>;
     const iconColor = outcome? getPhaseOutcomeColor(outcome) : undefined;
+    const iconName = outcome === TestPhaseOutcome.Interrupted? "IncidentTriangle" : outcome === TestPhaseOutcome.Success? "StatusCircleInner" : "TriangleShapeSolid"
 
     return <Stack horizontal verticalAlign="center" style={{ padding: 2 }}>
                 <Stack style={{ paddingRight: 5, cursor: 'default' }} title={outcome}>
                     {!outcome && <Spinner size={SpinnerSize.xSmall} />}
-                    {!!outcome && <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={outcome === TestPhaseOutcome.Interrupted? "IncidentTriangle":"TriangleShapeSolid"} />}
+                    {!!outcome && <FontIcon style={{ fontSize: 14, color: iconColor }} iconName={iconName} />}
                 </Stack>
                 {!externalIssueUrl && textNode }
                 {!!externalIssueUrl && <Link href={externalIssueUrl} target="_blank" style={{fontSize: 11}}>{textNode}</Link>}
@@ -1763,7 +1856,7 @@ const StreamPhaseSelector: React.FC<{streamId?: string, selected: TestPhaseStatu
             <Stack style={{...issueStyles.linkTagSmall, marginTop: 2, marginBottom: 2, paddingTop: 1, paddingBottom: 1, borderColor: context.projectStreamColors.get(projectStore.streamById(streamId)?.project?.name ?? "")}}>
                 <Text style={{fontSize: 12, userSelect: 'none', color: isSelectedStream? theme.palette.neutralDark : theme.palette.neutralSecondary}}>
                     {projectStore.projectByStreamId(streamId)?.name ?? ""}
-                    {<span style={{...issueStyles.linkTagSmall, marginLeft: 6, padding: 0, paddingLeft: 3, paddingRight: 3, fontSize:11, borderColor: context.projectStreamColors.get(streamName)}}>{streamName}</span>}
+                    {<span style={{...issueStyles.linkTagSmall, marginLeft: 6, padding: 0, paddingLeft: 3, paddingRight: 3, fontSize:11, whiteSpace: 'nowrap', borderColor: context.projectStreamColors.get(streamName)}}>{streamName}</span>}
                 </Text>
             </Stack>
             {
@@ -1967,7 +2060,7 @@ const TestIssueFingerprint: React.FC<{ issue: TestIssueType, statusContext: Test
             </Stack>
 }
 
-const ConfirmChangeIssueModal: React.FC<{ title: string, text: string, textButton: string, onClick: () => Promise<void>, onClose: () => void }> = ({ title, text, textButton, onClick, onClose }) => {
+const ConfirmChangeIssueModal: React.FC<{ title: string, text: string, textButton: string, onClick: () => Promise<unknown>, onClose: () => void }> = ({ title, text, textButton, onClick, onClose }) => {
     const [state, setState] = useState({ submitting: false });
 
     return  <Dialog
