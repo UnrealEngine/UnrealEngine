@@ -14,6 +14,7 @@
 #include "RigVMModel/RigVMGraph.h"
 #include "AnimNextExports.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "UAFAssetRegistryDataVersion.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
 
@@ -50,6 +51,7 @@ namespace UE::UAF
 	static const FLazyName AnimNextPublicGraphFunctionsExportsRegistryTag = TEXT("AnimNextPublicGraphFunctions");
 	static const FLazyName AnimNextPrivateGraphFunctionsExportsRegistryTag = TEXT("AnimNextPrivateGraphFunctions");
 	static const FLazyName ControlRigAssetPublicGraphFunctionsExportsRegistryTag = TEXT("PublicGraphFunctions");
+	static const FLazyName AssetRegistryDataVersionTag = TEXT("UAFAssetRegistryDataVersion");
 }
 
 namespace UE::UAF::UncookedOnly
@@ -114,6 +116,28 @@ struct FUtils
 
 	// Gets all the variables that are exported to the asset registry
 	static UE_API bool GetExportedVariablesFromAssetRegistry(TMap<FAssetData, FAnimNextAssetRegistryExports>& OutExports);
+
+	// Reads the version stamped on an asset's exported AssetRegistry data. (BeforeCustomVersionWasAdded when AR data predates versioning)
+	static UE_API FUAFAssetRegistryDataVersion::Type GetAssetRegistryDataVersion(const FAssetData& InAssetData);
+
+	// Fetches asset's exported AssetRegistry data guaranteed at/after InRequiredVersion, either from the live object (force-loaded if cached AR data is stale) or from the up-to-date AR data. Returns false in case of failure (bLoadIfStale=False and InAssetData contains data < InRequiredVersion)
+	static UE_API bool GetAssetExportsAtVersion(const FAssetData& InAssetData, FUAFAssetRegistryDataVersion::Type InRequiredVersion, bool bLoadIfStale, FAnimNextAssetRegistryExports& OutExports);
+
+	// Same as GetAssetExportsAtVersion, but keeps only exports whose data is ExportDataType.
+	template<typename ExportDataType>
+	static bool GetExportsOfTypeForAssetAtVersion(const FAssetData& InAssetData, FUAFAssetRegistryDataVersion::Type InRequiredVersion, bool bLoadIfStale, FAnimNextAssetRegistryExports& OutExports)
+	{
+		FAnimNextAssetRegistryExports AllExports;
+		if (!GetAssetExportsAtVersion(InAssetData, InRequiredVersion, bLoadIfStale, AllExports))
+		{
+			return false;
+		}
+
+		Algo::TransformIf(AllExports.Exports, OutExports.Exports,
+			[](const FAnimNextExport& Export) { return Export.Data.GetScriptStruct() == ExportDataType::StaticStruct(); },
+			[](const FAnimNextExport& Export) { return Export; });
+		return true;
+	}
 
 	template<typename ExportDataType>
 	static bool GetExportsOfTypeForAsset(const FAssetData& InAsset, FAnimNextAssetRegistryExports& OutExports)

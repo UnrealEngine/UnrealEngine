@@ -29,6 +29,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "ObjectTools.h"
 #include "UncookedOnlyUtils.h"
+#include "UAFAssetRegistryDataVersion.h"
 #include "Animation/Skeleton.h"
 #include "AnimNextRigVMFunctionData.h"
 #include "Variables/StructDataCache.h"
@@ -310,6 +311,9 @@ void UUAFRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsContext Co
 		FString TagValue;
 		FAnimNextAssetRegistryExports::StaticStruct()->ExportText(TagValue, &CachedExports.GetValue(), nullptr, nullptr, PPF_None, nullptr);
 		Context.AddTag(FAssetRegistryTag(UE::UAF::ExportsAnimNextAssetRegistryTag, TagValue, FAssetRegistryTag::TT_Hidden));
+
+		// Export an UAF AR data version tag, used together with GetAssetExportsAtVersion to force correct AR data for functionality that depends on a specific min-version
+		Context.AddTag(FAssetRegistryTag(UE::UAF::AssetRegistryDataVersionTag, FString::FromInt(UE::UAF::UncookedOnly::FUAFAssetRegistryDataVersion::LatestVersion), FAssetRegistryTag::TT_Hidden));
 	}
 
 	const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FRigVMGraphFunctionHeaderArray, Headers)));

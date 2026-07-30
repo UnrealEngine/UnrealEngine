@@ -2,6 +2,7 @@
 
 #include "UncookedOnlyUtils.h"
 
+#include "UAFAssetRegistryDataVersion.h"
 #include "AnimNextFunctionReference.h"
 #include "EdGraphSchema_K2.h"
 #include "K2Node_CallFunction.h"
@@ -2465,6 +2466,58 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 			EdNodes.Reset();
 		}
 	}
+}
+
+FUAFAssetRegistryDataVersion::Type FUtils::GetAssetRegistryDataVersion(const FAssetData& InAssetData)
+{
+	int32 VersionInteger = 0;
+	if (InAssetData.GetTagValue(UE::UAF::AssetRegistryDataVersionTag, VersionInteger))
+	{
+		return static_cast<FUAFAssetRegistryDataVersion::Type>(VersionInteger);
+	}
+
+	// No tag => the asset's AR data was exported before versioning existed; treat as the earliest version.
+	return FUAFAssetRegistryDataVersion::BeforeCustomVersionWasAdded;
+}
+
+bool FUtils::GetAssetExportsAtVersion(const FAssetData& InAssetData, FUAFAssetRegistryDataVersion::Type InRequiredVersion, bool bLoadIfStale, FAnimNextAssetRegistryExports& OutExports)
+{
+	// Regenerate the full exports from a loaded asset's live editor data (always current format, reflects unsaved edits).
+	auto RegenerateFromLive = [&OutExports](const UObject* InLoadedAsset) -> bool
+	{
+		const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InLoadedAsset);
+		const UUAFRigVMAssetEditorData* EditorData = Asset ? GetEditorData(Asset) : nullptr;
+		if (EditorData == nullptr)
+		{
+			return false;
+		}
+
+		FAssetRegistryTagsContextData ContextData(EditorData);
+		GetAssetVariableExports(EditorData, OutExports, FAssetRegistryTagsContext(ContextData));
+		return true;
+	};
+
+	// A loaded asset is authoritative and always current-format (cached AR tags aren't refreshed for loaded/dirty packages).
+	if (InAssetData.IsAssetLoaded() && RegenerateFromLive(InAssetData.FastGetAsset(false)))
+	{
+		return true;
+	}
+
+	// Unloaded but the cached exports already meet the required version - trust them without loading.
+	if (GetAssetRegistryDataVersion(InAssetData) >= InRequiredVersion)
+	{
+		const FString TagValue = InAssetData.GetTagValueRef<FString>(UE::UAF::ExportsAnimNextAssetRegistryTag);
+		return FAnimNextAssetRegistryExports::StaticStruct()->ImportText(*TagValue, &OutExports, nullptr, PPF_None, nullptr, FAnimNextAssetRegistryExports::StaticStruct()->GetName()) != nullptr;
+	}
+
+	// Unloaded and below the required version - force-load and regenerate live, if the caller allows it.
+	if (bLoadIfStale && RegenerateFromLive(InAssetData.GetAsset()))
+	{
+		return true;
+	}
+
+	// Couldn't meet the required version (out of date, and not permitted / unable to load).
+	return false;
 }
 
 void FUtils::ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableReference& ReferenceToFind, const FAnimNextSoftVariableReference& ReferenceToReplaceWith,  bool bForceLoadAssets, bool bForceReplace /*= false*/, bool bSetupUndoRedo, bool bPrintPythonCommands)
