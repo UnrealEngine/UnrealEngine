@@ -168,6 +168,10 @@ void URigHierarchy::BeginDestroy()
 {
 	// In BeginDestroy (not the destructor) because Empty() touches UObject members that GC may have cleared by destructor time.
 	Empty();                       // clears state, fires Notify
+	if (RigHierarchyTopology.IsValid())
+	{
+		RigHierarchyTopology->ReleaseSharedInstance();
+	}
 	RigHierarchyTopology.Reset();  // drops topology ref
 	Super::BeginDestroy();
 }
@@ -918,6 +922,10 @@ void URigHierarchy::Reset(const FRigHierarchyElementsInfo& InElementsInfo)
 		RigHierarchyStorage.Empty();
 		RigHierarchyStorage.Initialize(InElementsInfo);
 
+		if (RigHierarchyTopology.IsValid())
+		{
+			RigHierarchyTopology->ReleaseSharedInstance();
+		}
 		RigHierarchyTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
 		COW_TRACE("Created topo=0x%p owner=%s", RigHierarchyTopology.Get(), *GetPathName());
 		RigHierarchyTopology->Initialize(InElementsInfo);
@@ -937,10 +945,14 @@ void URigHierarchy::Reset_Impl(bool bResetElements, bool bRecreateEmptyTopology)
 		UE::TScopeLock Lock(ElementsLock);
 
 		RigHierarchyStorage.Reset();
-		if (!RigHierarchyTopology.IsUnique())
+		if (!IsTopologyExclusivelyOwned())
 		{
 			if (bRecreateEmptyTopology)
 			{
+				if (RigHierarchyTopology.IsValid())
+				{
+					RigHierarchyTopology->ReleaseSharedInstance();
+				}
 				RigHierarchyTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
 				COW_TRACE("Created topo=0x%p owner=%s", RigHierarchyTopology.Get(), *GetPathName());
 			}
@@ -1037,7 +1049,7 @@ void URigHierarchy::ResetToDefault()
 bool URigHierarchy::CopyTopologyOnWriteIfRequired()
 {
 	LLM_SCOPE_BYTAG(ControlRig_Hierarchy);
-	if (!RigHierarchyTopology.IsUnique())
+	if (!IsTopologyExclusivelyOwned())
 	{
 		const TGuardValue<bool> MarkCopyingHierarchy(bIsCopyingHierarchy, true);
 		CopyTopologyFrom(this, true);
@@ -4255,7 +4267,7 @@ bool URigHierarchy::SwitchToParent(FRigBaseElement* InChild, FRigBaseElement* In
 			{
 				if(URigHierarchyController* Controller = GetController(true))
 				{
-					const bool bUpdateChild = !RigHierarchyTopology.IsUnique();
+					const bool bUpdateChild = !IsTopologyExclusivelyOwned();
 					if(Controller->AddParent(ChildKey, ParentKey, 0.f, true, NAME_None, false))
 					{
 						const FRigMultiParentElement* RefreshedMultiParent = CastChecked<FRigMultiParentElement>(Find(ChildKey));
@@ -4809,9 +4821,9 @@ void URigHierarchy::SetTopologyVersion(uint32 InValue)
 
 bool URigHierarchy::IsTopologyExclusivelyOwned() const
 {
-	// Inside an AutoRTFM transaction the shared-ptr decrement is deferred to commit, inflating the
-	// live count, so IsUnique() is only trustworthy outside a transaction.
-	return AutoRTFM::IsTransactional() || RigHierarchyTopology.IsUnique();
+	// A null topology counts as not-exclusively-owned so callers take the recreate/copy
+	// path instead of dereferencing it.
+	return RigHierarchyTopology.IsValid() && RigHierarchyTopology->GetSharedInstanceCount() == 1;
 }
 
 void URigHierarchy::IncrementTopologyVersion()
@@ -4893,14 +4905,14 @@ void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFul
 	{
 		if (InHierarchy == this)
 		{
-			// COW privatization: must always produce a new allocation even when content-equal --
-			// IsEqualTo trivially returns true for self, but the goal is to become IsUnique().
+			// COW privatization must always allocate a fresh copy so this hierarchy becomes the sole owner.
 			TSharedPtr<FRigHierarchyTopology, RigHierarchyTopologySPMode> NewTopology = MakeShared<FRigHierarchyTopology, RigHierarchyTopologySPMode>();
 			NewTopology->CopyFrom(this, InHierarchy, InHierarchy->GetRigHierarchyTopology());
 			FRigHierarchyTopology* const OldTopo = RigHierarchyTopology.Get();
 			// Capture refcount BEFORE we let go of OldTopo. After the reassignment, our reference
 			// is gone, so oldRefsAfter = (refsBefore - 1) is how many OTHER holders still see OldTopo.
 			const int32 OldRefsBefore = RigHierarchyTopology.GetSharedReferenceCount();
+			RigHierarchyTopology->ReleaseSharedInstance();
 			RigHierarchyTopology = MoveTemp(NewTopology);
 			COW_TRACE("Privatized oldTopo=0x%p newTopo=0x%p oldRefsAfter=%d owner=%s",
 				OldTopo,
@@ -4921,7 +4933,9 @@ void URigHierarchy::CopyTopologyFrom(const URigHierarchy* InHierarchy, bool bFul
 		// content-equal topologies must consolidate to one allocation so that a subsequent
 		// COW write produces a single private copy rather than two diverging ones.
 		check(InHierarchy != this);
+		RigHierarchyTopology->ReleaseSharedInstance();
 		RigHierarchyTopology = InHierarchy->RigHierarchyTopology;
+		RigHierarchyTopology->AcquireSharedInstance();
 		COW_TRACE("Shared topo=0x%p refs=%d from=%s to=%s",
 			RigHierarchyTopology.Get(),
 			RigHierarchyTopology.GetSharedReferenceCount(),
