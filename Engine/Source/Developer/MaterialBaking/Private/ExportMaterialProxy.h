@@ -540,9 +540,6 @@ public:
 	virtual enum EBlendMode GetBlendMode() const override { return ProxyBlendMode; }
 	virtual enum ERefractionMode GetRefractionMode() const override { return Material ? (ERefractionMode)Material->RefractionMethod : RM_None; }
 
-	UE_DEPRECATED_OVERRIDE(5.7, "This is not longer valid since even when not plugged in, the default value on the root node can be used")
-	virtual bool GetRootNodeOverridesDefaultRefraction() const override { return false; }
-
 	virtual FMaterialShadingModelField GetShadingModels() const override
 	{
 		// Substrate needs the real material shading model since the expressions access GetMaterialShadingModels() through the compiler to generate the substrate operators, 
