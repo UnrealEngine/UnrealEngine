@@ -2139,6 +2139,7 @@ void UReplicationSystem::SetGroupFilterStatus(FNetObjectGroupHandle GroupHandle,
 
 void UReplicationSystem::SetProxyConnection(uint32 ConnectionId, bool bEnabled)
 {
+	Impl->ReplicationSystemInternal.GetConnections().SetProxyConnection(ConnectionId, bEnabled);
 	Impl->ReplicationSystemInternal.GetConditionals().SetAutonomousAsSimulated(ConnectionId, bEnabled);
 }
 

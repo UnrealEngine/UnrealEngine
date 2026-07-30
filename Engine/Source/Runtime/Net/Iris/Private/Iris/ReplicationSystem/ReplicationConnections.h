@@ -32,6 +32,7 @@ struct FReplicationConnection
 	FObjectPtr UserData = nullptr;
 	ENetConnectionTraits NetConnectionTraits = {};
 	bool bIsClosing = false; // Should be set when a connection starts the graceful close process to finish flushing reliable data
+	bool bIsFromProxy = false; // Set when the remote endpoint of the connection is a proxy
 };
 
 class FReplicationConnections
@@ -78,6 +79,9 @@ public:
 
 	void AddConnection(uint32 ConnectionId, ENetConnectionTraits NetConnectionTraits);
 	void RemoveConnection(uint32 ConnectionId);
+
+	void SetProxyConnection(uint32 ConnectionId, bool bEnabled);
+	bool IsProxyConnection(uint32 ConnectionId) const;
 
 	bool HasConnectionWithAnyTraits(ENetConnectionTraits NetConnectionTraits) const;
 

@@ -1902,8 +1902,13 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 
 	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 
-	// The handle must exist in the cache or it must be a dynamic handle that will be explicitly registered
-	if (ensureMsgf(NetRefHandle.IsDynamic() || ReferenceHandleToCachedReference.Find(NetRefHandle), TEXT("FObjectReferenceCache::ReadReference: Handle %s must already be known or be dynamic"), *NetRefHandle.ToString()))
+	const FReplicationConnections& Connections = Context.GetInternalContext()->ReplicationSystem->GetReplicationSystemInternal()->GetConnections();
+	const bool bIsProxyConnection = Connections.IsProxyConnection(Context.GetLocalConnectionId());
+
+	// The handle must exist in the cache or it must be a dynamic handle that will be explicitly registered unless this is a proxy
+	// connection in which case it must always return the object reference because the proxy can be connected to multiple game servers
+	// and therefore forward an object reference that exists on another server.
+	if (bIsProxyConnection || ensureMsgf(NetRefHandle.IsDynamic() || ReferenceHandleToCachedReference.Find(NetRefHandle), TEXT("FObjectReferenceCache::ReadReference: Handle %s must already be known or be dynamic"), *NetRefHandle.ToString()))
 	{
 		UE_LOG_REFERENCECACHE(VeryVerbose, TEXT("ObjectReferenceCache::ReadReference Auth: %u %s"), IsAuthority() ? 1U : 0U, *NetRefHandle.ToString());
 		OutRef = FNetObjectReference(NetRefHandle);

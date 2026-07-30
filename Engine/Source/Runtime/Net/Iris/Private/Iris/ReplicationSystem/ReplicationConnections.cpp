@@ -59,6 +59,22 @@ void FReplicationConnections::RemoveConnection(uint32 ConnectionId)
 	ValidConnections.ClearBit(ConnectionId);
 }
 
+void FReplicationConnections::SetProxyConnection(uint32 ConnectionId, bool bEnabled)
+{
+	if (IsValidConnection(ConnectionId))
+	{
+		if (FReplicationConnection* Connection = GetConnection(ConnectionId))
+		{
+			Connection->bIsFromProxy = bEnabled;
+		}
+	}
+}
+
+bool FReplicationConnections::IsProxyConnection(uint32 ConnectionId) const
+{
+	return IsValidConnection(ConnectionId) && Connections[ConnectionId].bIsFromProxy;
+}
+
 bool FReplicationConnections::HasConnectionWithAnyTraits(ENetConnectionTraits NetConnectionTraits) const
 {
 	// For None we  check if there are any valid connections whatsoever.

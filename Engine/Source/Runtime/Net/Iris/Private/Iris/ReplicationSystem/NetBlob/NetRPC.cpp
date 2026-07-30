@@ -437,16 +437,6 @@ FNetRPC* FNetRPC::Create(UReplicationSystem* ReplicationSystem, const FNetBlobCr
 		FInternalNetSerializationContext InternalContext(ReplicationSystem);
 		
 		Context.SetInternalContext(&InternalContext);
-		
-		// The proxy uses a single, shared object reference cache and can contain references from multiple game servers, which means it can differ from
-		// the object reference caches of the individual connected clients. For this reason, any RPC arguments forwarded from a client to a game server
-		// through the proxy that are static object references should always use objects paths. This avoids the proxy generating a new object reference
-		// using a FNetRefHandle from the proxy's object reference cache when it doesn't exist on the client (the game server expects it's clients to have
-		// an object reference cache that is a subset of it's own cache).
-		if (ReplicationSystem->GetProxyType() == EProxyType::Backend)
-		{
-			InternalContext.bForceObjectPathSerialization = 1;
-		}
 
 		// Quantize the function parameters
 		FReplicationStateOperations::Quantize(Context, QuantizedBlobState.GetStateBuffer(), static_cast<const uint8*>(FunctionParameters), BlobDescriptor);
