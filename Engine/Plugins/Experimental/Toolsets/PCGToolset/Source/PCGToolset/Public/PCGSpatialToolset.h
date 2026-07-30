@@ -21,6 +21,6 @@ public:
 	 * @param Params - Key-value parameters to pass to the graph
 	 * @return Array of per-node execution messages emitted while running the graph (empty on success with no issues).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "PCG|Graph")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Execute"), Category = "PCG|Graph")
 	static UPCGExecuteGraphInstanceAsyncResult* RunPCGInstantGraph(UPCGGraph* Graph, const TMap<FString, FString>& Params);
 };
