@@ -28,6 +28,13 @@ namespace UE::Subsonic
 		FName ParameterName;
 
 #if WITH_EDITORONLY_DATA
+		// MetaSound DataType the object value class resolves from (ex. WaveAsset); the element type for
+		// an object array, None for a non-object parameter. Serialized because the value class alone
+		// does not distinguish an explicit data type from an open one, so the asset picker's
+		// exact-class rule cannot be recovered from the property-bag descriptor.
+		UPROPERTY()
+		FName ObjectDataType;
+
 		// Group (Typically Namespace or interface) parameter is visually displayed underneath.
 		// Dot '.' qualified to signify expansion points in property/tree views.
 		UPROPERTY(Transient)
@@ -44,12 +51,6 @@ namespace UE::Subsonic
 		// Sort key for UI ordering within a group.
 		UPROPERTY(Transient)
 		int32 SortOrderIndex = 0;
-
-		// For object parameters, true when the MetaSound DataType is explicit (ex. WaveAsset), so the
-		// asset picker must reject subclasses. Editor-derived from the registry; consumed by the
-		// details customization to configure the object picker's class filter.
-		UPROPERTY(Transient)
-		bool bExactClass = false;
 #endif // WITH_EDITORONLY_DATA
 	};
 
@@ -75,6 +76,23 @@ namespace UE::Subsonic
 		// "Trigger"). NAME_None when the type doesn't map to a registered MetaSound data type.
 		FName DataType;
 	};
+
+#if WITH_EDITOR
+	// A MetaSound-registry object data type offered by the free-form custom-parameter add flow. Only asset
+	// types the registry supports (ex. WaveAsset -> USoundWave, AudioBus) are offered, each identified by
+	// its registry data type name.
+	struct FSubsonicObjectParameterType
+	{
+		// MetaSound data type name (ex. WaveAsset).
+		FName DataType;
+
+		// Proxy generator class the asset picker filters to (ex. USoundWave).
+		const UClass* ValueClass = nullptr;
+
+		// Display label for the type dropdown.
+		FText DisplayName;
+	};
+#endif // WITH_EDITOR
 
 	// Parameter store for a generator source. Holds an opt-in subset of:
 	//   - the always-available "Default" built-in source parameters (Volume, PitchShift, etc.)
@@ -112,17 +130,45 @@ namespace UE::Subsonic
 		UE_API bool RemoveStaleParameters(const TMap<FName, FAvailableSourceParameter>& Available);
 
 #if WITH_EDITOR
+		// Adds a free-form parameter of the given type under Name. Container selects scalar vs array;
+		// ValueTypeObject is the value class for Object types and null otherwise; ObjectDataType records
+		// the MetaSound data type that value class resolves from. The value seeds to the type's zero.
+		// Returns false if Name is None, if Type is None, or if an entry already exists under Name's
+		// sanitized key: replacing one would discard its authored value and retype it.
+		UE_INTERNAL UE_API bool AddCustomParameter(FName Name, EPropertyBagPropertyType Type, EPropertyBagContainerType Container, const UObject* ValueTypeObject, FName ObjectDataType);
+
 		// Adds a new parameter to the opt-in set. Writes DefaultValue into the property bag
 		// under Desc.Name (the bag's sanitized identifier) and records Info under the same
 		// key in ParameterInfo, stamping Info.ParameterName = ParamName (the Sound asset's
-		// unsanitized parameter name). Returns false if Desc.Name is already present in the
-		// bag, if the descriptor is invalid, or if ParamName is None.
+		// unsanitized parameter name). An existing entry under Desc.Name is replaced so the new
+		// descriptor fully applies. Returns false if the descriptor is invalid or ParamName is None.
 		UE_INTERNAL UE_API bool AddParameter(FName ParamName, const FSourceParameterInfo& Info, const FPropertyBagPropertyDesc& Desc, const FAudioParameter& DefaultValue);
+
+		// Returns the always-on built-in "Default" candidates not yet added to this store, grouped
+		// by group name and sorted by SortOrderIndex. Independent of any Sound; used to author
+		// parameters when no Sound is available to enumerate against.
+		UE_API TMap<FName, TArray<FAvailableSourceParameter>> GetBuiltInAvailableParameters() const;
+
+		// Returns the MetaSound-registry object data types (ex. WaveAsset, AudioBus) a free-form Object
+		// parameter can adopt, each with its proxy class. Sorted by data type name.
+		UE_API static TArray<FSubsonicObjectParameterType> GetObjectParameterTypes();
+
 		UE_INTERNAL UE_API FInstancedPropertyBag& GetParameters();
 		UE_INTERNAL UE_API static FName GetParametersPropertyName();
 
-		// Returns true when Candidate is a class an object parameter can adopt: the proxy generator
-		// class of a MetaSound-registry object data type, honoring the type's exact-class rule.
+		// Returns true when Name is one of the always-on built-in "Default" source parameters (Volume,
+		// PitchShift, etc.), whether or not it has been added to this store. Name is the unsanitized
+		// parameter name, matching FSourceParameterInfo::ParameterName.
+		UE_API static bool IsBuiltInParameterName(FName Name);
+
+		// Returns true when ObjectDataType names a MetaSound object data type the registry marks
+		// explicit, meaning only the proxy generator class itself is a valid value (ex. WaveAsset
+		// accepts USoundWave and rejects every subclass). False for an unregistered or open type.
+		UE_API static bool IsExplicitObjectDataType(FName ObjectDataType);
+
+		// Returns true when Candidate is a class a free-form object parameter can adopt: the proxy
+		// generator class of a MetaSound-registry object data type, honoring the type's exact-class
+		// rule. Matches the object types surfaced by GetObjectParameterTypes.
 		UE_API static bool IsObjectParameterClassSupported(const UClass* Candidate);
 
 		// Removes the entry stored under SanitizedBagName from both the bag and ParameterInfo.
@@ -135,7 +181,7 @@ namespace UE::Subsonic
 		// Bag of values for the user-added parameters, keyed by the bag's sanitized
 		// property name. Schema is amended by AddParameter / RemoveParameter /
 		// RemoveStaleParameters. Users edit values in the details panel.
-		UPROPERTY(EditAnywhere, Category = "Parameters")
+		UPROPERTY(EditAnywhere, Category = "Parameters", meta = (ShowOnlyInnerProperties))
 		FInstancedPropertyBag Parameters;
 
 	private:

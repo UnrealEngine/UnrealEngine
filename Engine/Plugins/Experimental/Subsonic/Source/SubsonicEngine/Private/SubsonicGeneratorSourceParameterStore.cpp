@@ -86,9 +86,10 @@ namespace UE::Subsonic
 
 		static FResolvedBagType ResolveBagTypeFromDataType(FName DataType, EAudioParameterType FallbackParamType)
 		{
-			Metasound::Frontend::FDataTypeRegistryInfo Info;
-			if (!DataType.IsNone()
-				&& Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info))
+			using namespace Metasound::Frontend;
+
+			FDataTypeRegistryInfo Info;
+			if (!DataType.IsNone() && IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info))
 			{
 				const FResolvedBagType FromRegistry = MapMetasoundLiteralTypeToBagType(Info.PreferredLiteralType);
 				if (FromRegistry.IsValid())
@@ -104,22 +105,20 @@ namespace UE::Subsonic
 			return ResolveBagTypeFromDataType(Input.DataType, Input.InitValue.ParamType);
 		}
 
-		struct FResolvedObjectClass
+		// Proxy generator class the registry associates with an object DataType, or UObject for an
+		// unregistered or non-object type.
+		static const UObject* ResolveObjectDescriptorClass(FName DataType)
 		{
-			const UObject* Class = nullptr;
-			bool bExactClass = false;
-		};
+			using namespace Metasound::Frontend;
 
-		static FResolvedObjectClass ResolveObjectDescriptorClass(FName DataType)
-		{
-			Metasound::Frontend::FDataTypeRegistryInfo Info;
+			FDataTypeRegistryInfo Info;
 			if (!DataType.IsNone()
-				&& Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info)
+				&& IDataTypeRegistry::Get().GetDataTypeInfo(DataType, Info)
 				&& Info.ProxyGeneratorClass)
 			{
-				return { Info.ProxyGeneratorClass, Info.bIsExplicit };
+				return Info.ProxyGeneratorClass;
 			}
-			return { UObject::StaticClass(), false };
+			return UObject::StaticClass();
 		}
 
 		FName MapAudioParamTypeToMetasoundDataType(EAudioParameterType InType)
@@ -175,7 +174,7 @@ namespace UE::Subsonic
 				
 				case EAudioParameterType::StringArray: 
 				{
-					return CreateArrayTypeNameFromElementTypeName(Metasound::GetMetasoundDataTypeName<FString>());
+					return CreateArrayTypeNameFromElementTypeName(GetMetasoundDataTypeName<FString>());
 				}
 				
 				default:
@@ -388,41 +387,28 @@ namespace UE::Subsonic
 				// parameter's own TypeName. An array type is reduced to its element type so an object
 				// array filters by element class. Falls back to UObject when the type is unresolved.
 				const UObject* ValueClass = nullptr;
-#if WITH_EDITORONLY_DATA
-				bool bExactClass = false;
-#endif // WITH_EDITORONLY_DATA
+				FName ObjectDataType;
 				if (BagType.Value == EPropertyBagPropertyType::Object)
 				{
-					FName ObjectDataType = (RegistryInput && !RegistryInput->DataType.IsNone())
+					ObjectDataType = (RegistryInput && !RegistryInput->DataType.IsNone())
 						? RegistryInput->DataType
 						: InitValue.TypeName;
 					if (BagType.IsArray() && !ObjectDataType.IsNone())
 					{
 						ObjectDataType = Metasound::CreateElementTypeNameFromArrayTypeName(ObjectDataType);
 					}
-					if (ObjectDataType.IsNone())
-					{
-						ValueClass = UObject::StaticClass();
-					}
-					else
-					{
-						const FResolvedObjectClass Resolved = ResolveObjectDescriptorClass(ObjectDataType);
-						ValueClass = Resolved.Class;
-#if WITH_EDITORONLY_DATA
-						bExactClass = Resolved.bExactClass;
-#endif // WITH_EDITORONLY_DATA
-					}
+					ValueClass = ResolveObjectDescriptorClass(ObjectDataType);
 				}
 
 				FAvailableSourceParameter Entry;
 
 #if WITH_EDITORONLY_DATA
 				Entry.Info.ParameterName = ParamName;
+				Entry.Info.ObjectDataType = ObjectDataType;
 				Entry.Info.ParameterGroup = Namespace;
 				Entry.Info.DisplayName = FText::FromName(LeafName);
 				Entry.Info.Description = RegistryInput ? RegistryInput->Description : FText::GetEmpty();
 				Entry.Info.SortOrderIndex = RegistryInput ? RegistryInput->SortOrderIndex : FallbackSortOrder;
-				Entry.Info.bExactClass = bExactClass;
 #endif // WITH_EDITORONLY_DATA
 
 				Entry.InitValue = InitValue;
@@ -529,7 +515,8 @@ namespace UE::Subsonic
 				// metadata diff is layered on top in WITH_EDITORONLY_DATA configurations).
 				FSourceParameterInfo Info = Existing.Value;
 #if WITH_EDITORONLY_DATA
-				if (Info.ParameterGroup != Current->Info.ParameterGroup
+				if (Info.ObjectDataType != Current->Info.ObjectDataType
+					|| Info.ParameterGroup != Current->Info.ParameterGroup
 					|| Info.SortOrderIndex != Current->Info.SortOrderIndex
 					|| !Info.DisplayName.EqualTo(Current->Info.DisplayName)
 					|| !Info.Description.EqualTo(Current->Info.Description))
@@ -633,9 +620,9 @@ namespace UE::Subsonic
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
 
-		// ParameterName persists in serialized data, so this pass only refreshes the
-		// editor-only metadata fields (DisplayName / Description / SortOrderIndex /
-		// ParameterGroup / bExactClass) against the Sound's current interface surface.
+		// ParameterName persists in serialized data, so this pass refreshes the transient
+		// metadata fields (DisplayName / Description / SortOrderIndex / ParameterGroup) and
+		// re-resolves ObjectDataType against the Sound's current interface surface.
 		const TMap<FName, FAvailableSourceParameter> Available = CollectAvailableParameters(Sound);
 
 		TMap<FName, FSourceParameterInfo> Refreshed = SourceParameters.GetParameterInfo();
@@ -643,11 +630,11 @@ namespace UE::Subsonic
 		{
 			if (const FAvailableSourceParameter* Match = Available.Find(Pair.Key))
 			{
+				Pair.Value.ObjectDataType = Match->Info.ObjectDataType;
 				Pair.Value.ParameterGroup = Match->Info.ParameterGroup;
 				Pair.Value.DisplayName = Match->Info.DisplayName;
 				Pair.Value.Description = Match->Info.Description;
 				Pair.Value.SortOrderIndex = Match->Info.SortOrderIndex;
-				Pair.Value.bExactClass = Match->Info.bExactClass;
 			}
 		}
 
@@ -729,6 +716,39 @@ namespace UE::Subsonic
 	}
 
 #if WITH_EDITOR
+	bool FGeneratorSourceParameterStore::AddCustomParameter(FName Name, EPropertyBagPropertyType Type, EPropertyBagContainerType Container, const UObject* ValueTypeObject, FName ObjectDataType)
+	{
+		if (Name.IsNone() || Type == EPropertyBagPropertyType::None)
+		{
+			return false;
+		}
+
+		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(Name);
+
+		// Refuse a name already in the store rather than replacing it. AddParameter's replace semantics
+		// exist for the Sound-driven type reconcile, where dropping a value incompatible with a corrected
+		// type is the point; applying them to a hand-authored add would silently discard an authored value
+		// and retype the entry.
+		if (ParameterInfo.Contains(SanitizedName))
+		{
+			return false;
+		}
+
+		const FPropertyBagPropertyDesc Desc = (Container == EPropertyBagContainerType::Array)
+			? FPropertyBagPropertyDesc(SanitizedName, EPropertyBagContainerType::Array, Type, ValueTypeObject)
+			: FPropertyBagPropertyDesc(SanitizedName, Type, ValueTypeObject);
+
+		// No ParameterGroup: custom parameters render as flat top-level rows, not under a group header.
+		FSourceParameterInfo Info;
+		Info.ParameterName = Name;
+		Info.ObjectDataType = ObjectDataType;
+		Info.DisplayName = FText::FromName(Name);
+
+		// The property bag zero-initializes the entry on add, so a default-constructed FAudioParameter
+		// leaves the value at its type's zero (0, false, empty string/array, null object).
+		return AddParameter(Name, Info, Desc, FAudioParameter());
+	}
+
 	bool FGeneratorSourceParameterStore::AddParameter(FName ParamName, const FSourceParameterInfo& Info, const FPropertyBagPropertyDesc& Desc, const FAudioParameter& DefaultValue)
 	{
 		using namespace GeneratorSourceParameterStorePrivate;
@@ -738,10 +758,13 @@ namespace UE::Subsonic
 			return false;
 		}
 
-		// ParameterInfo and the bag are both keyed by the descriptor's sanitized name.
+		// ParameterInfo and the bag are both keyed by the descriptor's sanitized name. Drop any existing
+		// entry under this key first so a re-added name fully adopts the new descriptor (type, container,
+		// object class) rather than retaining the prior property in place.
 		if (ParameterInfo.Contains(Desc.Name))
 		{
-			return false;
+			Parameters.RemovePropertyByName(Desc.Name);
+			ParameterInfo.Remove(Desc.Name);
 		}
 
 		TArray<FPropertyBagPropertyDesc> SingleDesc;
@@ -758,14 +781,29 @@ namespace UE::Subsonic
 		return true;
 	}
 
-	FInstancedPropertyBag& FGeneratorSourceParameterStore::GetParameters()
+	TMap<FName, TArray<FAvailableSourceParameter>> FGeneratorSourceParameterStore::GetBuiltInAvailableParameters() const
 	{
-		return Parameters;
-	}
+		using namespace GeneratorSourceParameterStorePrivate;
 
-	FName FGeneratorSourceParameterStore::GetParametersPropertyName()
-	{
-		return GET_MEMBER_NAME_CHECKED(FGeneratorSourceParameterStore, Parameters);
+		TMap<FName, TArray<FAvailableSourceParameter>> Result;
+
+		const TMap<FName, FAvailableSourceParameter> Available = CollectAvailableParameters(nullptr);
+		for (const TPair<FName, FAvailableSourceParameter>& Pair : Available)
+		{
+			if (!ParameterInfo.Contains(Pair.Key))
+			{
+				Result.FindOrAdd(Pair.Value.Info.ParameterGroup).Add(Pair.Value);
+			}
+		}
+
+		for (TPair<FName, TArray<FAvailableSourceParameter>>& Pair : Result)
+		{
+			Pair.Value.Sort([](const FAvailableSourceParameter& Left, const FAvailableSourceParameter& Right)
+			{
+				return Left.Info.SortOrderIndex < Right.Info.SortOrderIndex;
+			});
+		}
+		return Result;
 	}
 
 	// A registry data type is an authorable object parameter when it produces a UObject proxy from a
@@ -778,6 +816,71 @@ namespace UE::Subsonic
 			&& Info.ProxyGeneratorClass != UMetasoundParameterPack::StaticClass()
 			&& !Info.bIsArrayType
 			&& Info.PreferredLiteralType == Metasound::ELiteralType::UObjectProxy;
+	}
+
+	TArray<FSubsonicObjectParameterType> FGeneratorSourceParameterStore::GetObjectParameterTypes()
+	{
+		using namespace Metasound::Frontend;
+
+		TArray<FSubsonicObjectParameterType> Result;
+		IDataTypeRegistry::Get().IterateDataTypeInfo([&Result](const FDataTypeRegistryInfo& Info)
+		{
+			if (!IsAuthorableObjectParameterType(Info))
+			{
+				return;
+			}
+
+			FSubsonicObjectParameterType Type;
+			Type.DataType = Info.DataTypeName;
+			Type.ValueClass = Info.ProxyGeneratorClass;
+			Type.DisplayName = Info.DataTypeDisplayText.IsEmpty()
+				? FText::FromName(Info.DataTypeName)
+				: Info.DataTypeDisplayText;
+			Result.Add(MoveTemp(Type));
+		});
+
+		Result.Sort([](const FSubsonicObjectParameterType& Left, const FSubsonicObjectParameterType& Right)
+		{
+			return Left.DataType.LexicalLess(Right.DataType);
+		});
+		return Result;
+	}
+
+	FInstancedPropertyBag& FGeneratorSourceParameterStore::GetParameters()
+	{
+		return Parameters;
+	}
+
+	FName FGeneratorSourceParameterStore::GetParametersPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(FGeneratorSourceParameterStore, Parameters);
+	}
+
+	bool FGeneratorSourceParameterStore::IsBuiltInParameterName(FName Name)
+	{
+		using namespace GeneratorSourceParameterStorePrivate;
+
+		if (Name.IsNone())
+		{
+			return false;
+		}
+
+		auto MatchesName = [Name](const FAudioParameter& Param)
+		{
+			return Param.ParamName == Name;
+		};
+		return GetDefaultGeneratorSourceSignature().ContainsByPredicate(MatchesName);
+	}
+
+	bool FGeneratorSourceParameterStore::IsExplicitObjectDataType(FName ObjectDataType)
+	{
+		using namespace Metasound::Frontend;
+
+		FDataTypeRegistryInfo Info;
+		return !ObjectDataType.IsNone()
+			&& IDataTypeRegistry::Get().GetDataTypeInfo(ObjectDataType, Info)
+			&& Info.ProxyGeneratorClass != nullptr
+			&& Info.bIsExplicit;
 	}
 
 	bool FGeneratorSourceParameterStore::IsObjectParameterClassSupported(const UClass* Candidate)

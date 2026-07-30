@@ -60,26 +60,28 @@ namespace UE::Subsonic
 			//~ End IDetailPropertyExtensionHandler
 
 		private:
-			// PropertyPath is the action-relative, dot/bracket-qualified path of the row being
-			// extended (e.g. "Sound", "Context.Sound", "Modifiers[1].Sound"). It is the key the
-			// runtime, stale-binding checks, and the Bindings map all resolve against, so the editor
-			// must key by the same path rather than the leaf FProperty name. AncestorPaths are the
-			// paths of the row's containing properties; the row's value is read-only while any of them
-			// is bound, so entries of a bound array (or fields of a bound struct) cannot be edited.
-			FPropertyBindingWidgetArgs InitWidgetRow(
+			void ApplyBinding(
+				FDetailWidgetRow& WidgetRow,
+				const TSharedPtr<IPropertyHandle>& InPropertyHandle,
+				USubsonicEventCollection& Collection,
+				USubsonicEventTreeDetailsView& View) const;
+
+			static FPropertyBindingWidgetArgs InitWidgetRow(
 				USubsonicEventCollection& Collection,
 				USubsonicEventTreeDetailsView& View,
 				const FProperty* TargetProperty,
 				FName PropertyPath,
 				const TArray<FName>& AncestorPaths,
-				FDetailWidgetRow& WidgetRow);
+				FDetailWidgetRow& WidgetRow,
+				const FNavigateToPropertyOwnerFunc& Navigate);
 
-			TSharedRef<SWidget> GenerateBindingMenu(
+			static TSharedRef<SWidget> GenerateBindingMenu(
 				const FProperty* TargetProperty,
 				FName PropertyPath,
 				TFunction<FName()> GetCurrentBindingParam,
 				TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
-				TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView);
+				TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
+				const FNavigateToPropertyOwnerFunc& Navigate);
 
 			static FText GetBindingText(
 				TFunction<FName()> GetCurrentBindingParam,

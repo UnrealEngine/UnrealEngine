@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Input/Reply.h"
 #include "IPropertyTypeCustomization.h"
 #include "Templates/SharedPointer.h"
 
@@ -21,14 +20,12 @@ namespace UE::Subsonic::Editor
 
 		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& Utils) override;
 
-		// Reset-to-default callbacks exposed so the node builder can wire them onto each row.
-		// SanitizedBagName is the bag's property identifier (FPropertyBagPropertyDesc::Name)
-		// and matches the key in FGeneratorSourceParameterStore::GetParameterInfo().
-		bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> PropertyHandle, FName SanitizedBagName);
-		void OnResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle, FName SanitizedBagName);
-
-		// Trash-icon callback exposed so the node builder can wire it onto each row.
-		FReply OnRemoveParameterClicked(FName SanitizedBagName);
+		// Row callbacks bound onto each parameter row by the shared row builder. SanitizedBagName is the
+		// bag's property identifier (FPropertyBagPropertyDesc::Name) and matches the key in
+		// FGeneratorSourceParameterStore::GetParameterInfo(). Reset resolves the default from the Sound.
+		bool IsResetToDefaultVisible(FName SanitizedBagName);
+		void OnRemoveParameter(FName SanitizedBagName);
+		void OnResetToDefault(FName SanitizedBagName);
 
 	private:
 		// Builds the "Set Parameter" drop-down menu, organised by group
@@ -37,6 +34,13 @@ namespace UE::Subsonic::Editor
 		// Returns true when at least one candidate parameter is not yet added. The Default group
 		// is always present, so this is false only when every available parameter has been added.
 		bool CanSetParameter();
+
+		// True when the cached context handle still resolves to a live property node. A cached handle can
+		// outlive its node when the referenced Sound recompiles and the enclosing instanced-struct rebuilds
+		// its rows, and IsValid() reports only the shared pointer. AccessRawData passes the pinned node
+		// straight to FPropertyNode::FindComplexParent without a null check, so this must gate every
+		// AccessRawData and NotifyPreChange call on the handle.
+		bool HasValidContextHandle() const;
 
 		// Invokes FGeneratorSourceContext::Rebuild on every struct instance the
 		// customization is editing, refreshing the sibling SourceParameters store.

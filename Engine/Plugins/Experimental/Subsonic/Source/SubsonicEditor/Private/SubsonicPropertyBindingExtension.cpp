@@ -15,6 +15,7 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicEditor"
 
@@ -220,7 +221,8 @@ namespace UE::Subsonic::Editor
 		const FProperty* TargetProperty,
 		FName PropertyPath,
 		const TArray<FName>& AncestorPaths,
-		FDetailWidgetRow& WidgetRow)
+		FDetailWidgetRow& WidgetRow,
+		const FNavigateToPropertyOwnerFunc& Navigate)
 	{
 		using namespace UE::Subsonic::Core;
 
@@ -298,9 +300,9 @@ namespace UE::Subsonic::Editor
 		Args.BindButtonStyle = &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("HoverHintOnly");
 
 		Args.OnGenerateMenu = FOnGetContent::CreateLambda(
-			[this, TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView]()
+			[TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate]()
 			{
-				return GenerateBindingMenu(TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView);
+				return GenerateBindingMenu(TargetProperty, PropertyPath, GetCurrentBindingParam, WeakCollection, WeakView, Navigate);
 			});
 
 		Args.OnRemoveBinding = FOnRemoveBinding::CreateLambda(
@@ -332,7 +334,8 @@ namespace UE::Subsonic::Editor
 		FName PropertyPath,
 		TFunction<FName()> GetCurrentBindingParam,
 		TWeakObjectPtr<USubsonicEventCollection> WeakCollection,
-		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView)
+		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView,
+		const FNavigateToPropertyOwnerFunc& Navigate)
 	{
 		using namespace UE::Subsonic::Core;
 
@@ -396,9 +399,30 @@ namespace UE::Subsonic::Editor
 			const FText Tooltip = FText::Format(LOCTEXT("BindingSourceLevel_Tooltip", "Defined in: {0}"),
 				BindingContext.DisplayText);
 
-			// For contexts that have a navigation target, the tooltip is an interactive
-			// hyperlink that selects the source in the editor when clicked. For other contexts
-			// (Collection) it is plain text.
+			// With a navigation target supplied, the tooltip is an interactive hyperlink that selects the
+			// binding source in the editor when clicked. Without one it is plain text: a link that cannot
+			// navigate still reads as clickable, so offering it would advertise an action that does nothing.
+			TSharedPtr<SWidget> TooltipContent;
+			if (Navigate)
+			{
+				TooltipContent = SNew(SHyperlink)
+					.Text(Tooltip)
+					.Style(FAppStyle::Get(), "DarkHyperlink")
+					.OnNavigate_Lambda([Navigate, bIsEvent = BindingContext.bIsEventBinding, WeakView]()
+					{
+						if (const USubsonicEventTreeDetailsView* View = WeakView.Get())
+						{
+							const FName BagEventName = bIsEvent ? View->Event : FName();
+							Navigate(BagEventName);
+						}
+					});
+			}
+			else
+			{
+				TooltipContent = SNew(STextBlock)
+					.Text(Tooltip);
+			}
+
 			TSharedRef<FCheckBoxStyle> EntryStyle = GetCheckboxEntryStyle(*BagProp);
 			TSharedRef<SToolTip> EntryTooltip = SNew(SToolTip)
 				.IsInteractive(true)
@@ -406,17 +430,7 @@ namespace UE::Subsonic::Editor
 				.TextMargin(FMargin(11.0f))
 				.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
 				[
-					SNew(SHyperlink)
-					.Text(Tooltip)
-					.Style(FAppStyle::Get(), "DarkHyperlink")
-					.OnNavigate_Lambda([NavigateToPropertyOwner = NavigateToPropertyOwner, bIsEvent = BindingContext.bIsEventBinding, WeakView]()
-					{
-						if (const USubsonicEventTreeDetailsView* View = WeakView.Get())
-						{
-							const FName BagEventName = bIsEvent ? View->Event : FName();
-							NavigateToPropertyOwner(BagEventName);
-						}
-					})
+					TooltipContent.ToSharedRef()
 				];
 
 			MenuBuilder.AddWidget(
@@ -543,8 +557,6 @@ namespace UE::Subsonic::Editor
 
 	void FSubsonicPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& WidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const UClass* InObjectClass, TSharedPtr<IPropertyHandle> InPropertyHandle)
 	{
-		using namespace UE::Subsonic::Core;
-
 		if (!IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
 		{
 			return;
@@ -570,25 +582,42 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
+		ApplyBinding(WidgetRow, InPropertyHandle, *Collection, *View);
+	}
+
+	void FSubsonicPropertyBindingExtension::ApplyBinding(
+		FDetailWidgetRow& WidgetRow,
+		const TSharedPtr<IPropertyHandle>& InPropertyHandle,
+		USubsonicEventCollection& Collection,
+		USubsonicEventTreeDetailsView& View) const
+	{
+		using namespace UE::Subsonic::Core;
+
+		if (!InPropertyHandle.IsValid() || View.ActionIndex < 0
+			|| !IModularFeatures::Get().IsModularFeatureAvailable("PropertyAccessEditor"))
+		{
+			return;
+		}
+
 		const FProperty* TargetProperty = InPropertyHandle->GetProperty();
 		if (!TargetProperty)
 		{
 			return;
 		}
 
-		const FSubsonicEventCollectionDefinition& CollectionDef = Collection->GetDefinition();
+		const FSubsonicEventCollectionDefinition& CollectionDef = Collection.GetDefinition();
 
 		// Bindings are keyed by the action-relative property path, not the leaf FProperty name, so nested
 		// fields (e.g. "Context.Sound") and array-element fields (e.g. "Modifiers[1].Sound") resolve for
 		// the value copy and at runtime. Resolve the concrete action struct to bound the path walk; skip
 		// extending the row if it does not belong to an action property.
 		const UScriptStruct* ActionStruct = nullptr;
-		if (const FSubsonicEvent* EffectiveEvent = CollectionDef.FindEffectiveEvent(View->Event))
+		if (const FSubsonicEvent* EffectiveEvent = CollectionDef.FindEffectiveEvent(View.Event))
 		{
 			const TArray<FSubsonicEventActionDefinition>& ActionCollection = EffectiveEvent->GetActionCollection();
-			if (ActionCollection.IsValidIndex(View->ActionIndex))
+			if (ActionCollection.IsValidIndex(View.ActionIndex))
 			{
-				ActionStruct = ActionCollection[View->ActionIndex].GetAction().GetScriptStruct();
+				ActionStruct = ActionCollection[View.ActionIndex].GetAction().GetScriptStruct();
 			}
 		}
 
@@ -614,10 +643,10 @@ namespace UE::Subsonic::Editor
 		// Make the value read-only whenever the row's own path or an ancestor path is bound. This runs
 		// regardless of whether a compatible parameter exists for the row itself, so entries of a bound
 		// array are read-only even when their element type is not independently bindable.
-		FPropertyBindingWidgetArgs Args = InitWidgetRow(*Collection, *View, TargetProperty, PropertyPath, AncestorPaths, WidgetRow);
+		FPropertyBindingWidgetArgs Args = InitWidgetRow(Collection, View, TargetProperty, PropertyPath, AncestorPaths, WidgetRow, NavigateToPropertyOwner);
 
 		TArray<FSubsonicBindingContextStruct> BindingContextStructs;
-		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, View->Event, BindingContextStructs);
+		BindingExtensionPrivate::BuildBindingContexts(CollectionDef, View.Event, BindingContextStructs);
 
 		// Only offer the binding dropdown when at least one compatible parameter exists (local, event,
 		// or inherited).
@@ -655,8 +684,8 @@ namespace UE::Subsonic::Editor
 
 		// Hide this row's binding widget while an ancestor is bound so a bound array's entries cannot be
 		// bound individually.
-		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(Collection);
-		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(View);
+		TWeakObjectPtr<USubsonicEventCollection> WeakCollection(&Collection);
+		TWeakObjectPtr<USubsonicEventTreeDetailsView> WeakView(&View);
 		IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
 		WidgetRow.ExtensionContent()
 		[
