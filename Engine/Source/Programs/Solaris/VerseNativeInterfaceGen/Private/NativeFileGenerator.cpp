@@ -323,7 +323,8 @@ void FNativeFileGenerator::EmitModule(const uLang::CModule& Module)
 					if (CExprClassDefinition* BodyClassDefinition = Function->GetBodyClassDefinitionIr())
 					{
 						// The `task` class and `awaitable` interface are implemented as intrinsics in VerseVM.
-						const bool bUsesVNI = bUseVerseBPVM
+						// We always emit on BPVM or if the package doesn't have VNI enabled (because we still want to the UHT samples generated)
+						const bool bUsesVNI = bUseVerseBPVM || !VstPackage->_bEnableVNI
 							|| (&BodyClassDefinition->_Class != TaskClass && &BodyClassDefinition->_Class != AwaitableInterface);
 
                         if (BodyClassDefinition->_Class.IsNative() && bUsesVNI)

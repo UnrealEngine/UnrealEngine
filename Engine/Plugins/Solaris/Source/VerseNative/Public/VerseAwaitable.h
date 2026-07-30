@@ -9,7 +9,7 @@
 namespace verse
 {
 UINTERFACE(Verse = (name = "awaitable", module = "Concurrency", noalias))
-class awaitable : public UInterface
+class Uawaitable : public UInterface
 {
 	GENERATED_BODY()
 };

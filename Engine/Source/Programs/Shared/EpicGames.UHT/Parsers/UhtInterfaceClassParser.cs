@@ -98,8 +98,8 @@ namespace EpicGames.UHT.Parsers
 
 					specifiers.ParseDeferred();
 
-					// Interfaces that aren't verse interfaces must start with a valid prefix
-					if (!classObj.IsVerseField && nameParts.Prefix != "U")
+					// Interfaces must start with a valid prefix
+					if (nameParts.Prefix != "U")
 					{
 						topScope.TokenReader.LogError($"Interface name '{classObj.SourceName}' is invalid, the first class should be identified as 'U{nameParts.EngineName}'");
 					}

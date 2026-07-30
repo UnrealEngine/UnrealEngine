@@ -695,6 +695,10 @@ void FNativeInterfaceWriter::WriteClass(
 			}
 			UhtWriter << "// Add @cpp_name(\"" << Info.QualifiedImportName << "\") to the verse declaration" << FVniBlockWriter::EndLine;
 			FUhtSpecifiers Specifiers(*SemProgram, Info, Class);
+			if (!Class.IsStruct())
+			{
+				Specifiers.Specifiers.Insert("MinimalAPI", {});
+			}
 			Specifiers.Write(Class.IsStruct() ? "USTRUCT" : "UCLASS", true, UhtWriter);
 			UhtWriter << (Class.IsStruct() ? "struct" : "class") << " " << Info.ImportName;
 			if (!Class.IsStruct())
@@ -1155,7 +1159,7 @@ void FNativeInterfaceWriter::WriteInterface(
 		UhtWriter << "// Add @cpp_name(\"" << Info.QualifiedImportName << "\") to the verse declaration" << FVniBlockWriter::EndLine;
 		FUhtSpecifiers Specifiers(*SemProgram, Info, *Interface);
 		Specifiers.Write("UINTERFACE", true, UhtWriter);
-		UhtWriter << "class " << Info.ImportName << " : public UInterface";
+		UhtWriter << "class U" << Info.ImportName << " : public UInterface";
 		WriteInterfaces(Interface->_SuperInterfaces, UhtWriter);
 		UhtWriter << FVniBlockWriter::EndLine;
 		UhtWriter << "{" << FVniBlockWriter::EndLine;
@@ -1184,7 +1188,7 @@ void FNativeInterfaceWriter::WriteInterfaceFunctionHooks(const uLang::CClass* In
 		{
 			WriteFunctionCallable(FunctionInfo, EFunctionHookContext::Interface, Interface, bWriteToUht);
 		}
-		else if (Function->IsNative() && bWriteToUht)
+		else if (bWriteToUht)
 		{
 			WriteFunctionUhtDecl(FunctionInfo, nullptr, true);
 		}
@@ -1225,7 +1229,7 @@ void FNativeInterfaceWriter::WriteInterfaces(
 		{
 			bNeedsComma = EmitOptionalComma(bNeedsComma, Writer);
 			const FDefinitionInfo& InterfaceInfo = InfoCache.GetInfo(*SuperInterface);
-			Writer << InterfaceInfo.QualifiedCppName;
+			Writer << InterfaceInfo.ImportNamespace << "::I" << InterfaceInfo.ImportName;
 		}
 		Writer << ')';
 	}
@@ -1725,6 +1729,10 @@ void FNativeInterfaceWriter::WriteFunctionUhtDecl(
 	{
 		Specifiers.VerseSpecifiers.Insert("read_only", {});
 	}
+	if (FunctionInfo.bOverride)
+	{
+		Specifiers.VerseSpecifiers.Insert("override", {});
+	}
 	Specifiers.Write("UFUNCTION", true, UhtFunctionBlock);
 	UhtFunctionBlock << FVniBlockWriter::Indent;
 	if (bIsVirtual)
@@ -1780,11 +1788,19 @@ void FNativeInterfaceWriter::WriteFunctionCallable(
 		{
 			Specifiers.VerseSpecifiers.Insert("decides", {});
 		}
+		if (FunctionInfo.bOverride)
+		{
+			Specifiers.VerseSpecifiers.Insert("override", {});
+		}
 		Specifiers.Write("UFUNCTION", true, UhtFunctionBlock);
 		UhtFunctionBlock << FVniBlockWriter::Indent;
 		if (MaybeInterface != nullptr)
 		{
 			UhtFunctionBlock << "virtual ";
+		}
+		else if (Context == EFunctionHookContext::Module)
+		{
+			UhtFunctionBlock << "static ";
 		}
 	}
 

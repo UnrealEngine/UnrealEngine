@@ -8,7 +8,7 @@
 namespace verse
 {
 UINTERFACE(Verse = (name = "property_changed_interface", module = "Native"))
-class property_changed_interface : public UInterface
+class Uproperty_changed_interface : public UInterface
 {
 	GENERATED_BODY()
 };

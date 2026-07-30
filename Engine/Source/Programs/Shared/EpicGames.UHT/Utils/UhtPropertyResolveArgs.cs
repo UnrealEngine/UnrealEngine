@@ -48,9 +48,9 @@ namespace EpicGames.UHT.Utils
 		PreserveNativeInterface,
 
 		/// <summary>
-		/// Accept only an interface
+		/// Verse interface proxy
 		/// </summary>
-		Interface,
+		VerseInterfaceProxy,
 	}
 
 	/// <summary>
@@ -252,8 +252,16 @@ namespace EpicGames.UHT.Utils
 				case UhtTemplateObjectMode.PreserveNativeInterface:
 					return PropertySettings.Outer.FindSourceType(UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
 
-				case UhtTemplateObjectMode.Interface:
+				case UhtTemplateObjectMode.VerseInterfaceProxy:
 					{
+
+						// Verse interface proxy names are just the name of the interface without the leading 'U'. Add back the 'U' for the find.
+						UhtToken token = identifier.Tokens[^1];
+						string scratchString = $"U{token.Value}";
+						token.Value = scratchString;
+						identifier.SetToken(identifier.Tokens.Count - 1, token);
+
+						// Perform the find with the updated identifiers
 						UhtClass? returnClass = PropertySettings.Outer.FindSourceType(UhtFindOptions.Class, identifier, TokenReader) as UhtClass;
 						if (returnClass != null && returnClass.ClassType != UhtClassType.Interface)
 						{

@@ -71,7 +71,6 @@ namespace EpicGames.UHT.Utils
 		public const string Visible = "Visible";
 
 		// Verse names
-		public const string VerseProxySuffix = "__Proxy";
 		public const string VerseNotNativePrefix = "__VerseOnly_";
 
 		// Compiler directives

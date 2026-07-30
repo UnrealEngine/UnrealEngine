@@ -1876,10 +1876,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (isVerseNativeCallable)
 					{
 						AppendVerseNativeCallableFunctionStub(builder, classObj, function);
-						AppendVerseNativeCallableFunction(builder, classObj, function, "");
+						AppendVerseNativeCallableFunction(builder, classObj, function, classObj.SelfOrNativeInterface.SourceName);
 						if (classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 						{
-							AppendVerseNativeCallableFunction(builder, classObj, function, UhtNames.VerseProxySuffix);
+							AppendVerseNativeCallableFunction(builder, classObj, function, classObj.VerseProxyName.ToString());
 						}
 					}
 					if (isVerseCallable)
@@ -1926,7 +1926,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder.AppendInstances(verseNativeCallableFunctions, 
 				(builder, function, _) =>
 				{
-					AppendVerseNativeCallableFunction(builder, classObj, function, UhtNames.VerseProxySuffix);
+					AppendVerseNativeCallableFunction(builder, classObj, function, classObj.VerseProxyName.ToString());
 				});
 		}
 
@@ -1989,12 +1989,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder;
 		}
 
-		private static StringBuilder AppendVerseNativeCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, string classNameSuffix)
+		private static StringBuilder AppendVerseNativeCallableFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, string className)
 		{
 			UhtProperty? returnProperty = function.ReturnProperty;
 			bool isSuspends = returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 
-			builder.AppendVerseNativeCallableSignature(classObj, function, classNameSuffix).Append("\r\n");
+			builder.AppendVerseNativeCallableSignature(classObj, function, className).Append("\r\n");
 			builder.Append("{\r\n");
 
 			// Result value declaration

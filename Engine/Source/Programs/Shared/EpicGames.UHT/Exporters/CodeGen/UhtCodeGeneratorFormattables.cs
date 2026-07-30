@@ -204,7 +204,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <returns></returns>
 		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
 		{
-			return destination.TryWrite($"{Class.SelfOrNativeInterface.SourceName}{UhtNames.VerseProxySuffix}", out charsWritten);
+			return destination.TryWrite($"{Class.SelfOrNativeInterface.SourceName[1..]}", out charsWritten);
 		}
 	}
 

@@ -1107,7 +1107,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TInterfaceInstanceProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.Interface, (referencedClass, typeStartPos) =>
+			return args.ParseTemplateClassProperty(UhtTemplateObjectMode.VerseInterfaceProxy, (referencedClass, typeStartPos) =>
 			{
 				return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.TInterfaceInstance, referencedClass);
 			});

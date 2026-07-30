@@ -3,6 +3,7 @@
 using System;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Utils;
 
@@ -132,7 +133,7 @@ namespace EpicGames.UHT.Types
 					}
 					else if (CppForm == UhtObjectCppForm.TInterfaceInstance)
 					{
-						builder.Append(Class.Namespace.FullSourceName).Append(ReferencedClass.SourceName);
+						builder.Append($"{Class.Namespace.FullSourceName}{ReferencedClass.VerseProxyName}");
 					}
 					else
 					{

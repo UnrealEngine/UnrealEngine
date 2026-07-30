@@ -672,15 +672,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="builder">Destination builder</param>
 		/// <param name="classObj">If supplied, used to append the ClassSourceName:: part of the declaration</param>
 		/// <param name="function">Function in question</param>
-		/// <param name="classNameSuffix">Appended to the end of the class name.  Used to generate the Proxy implementations</param>
+		/// <param name="className">Name of the class containing the signature.  This is different when generating the proxy name</param>
 		/// <returns>Builder</returns>
-		public static StringBuilder AppendVerseNativeCallableSignature(this StringBuilder builder, UhtClass? classObj, UhtFunction function, string classNameSuffix)
+		public static StringBuilder AppendVerseNativeCallableSignature(this StringBuilder builder, UhtClass? classObj, UhtFunction function, string className)
 		{
 			builder.AppendVerseNativeCallableReturnType(function);
 
 			if (classObj != null)
 			{
-				builder.Append($"{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}{classNameSuffix}::");
+				builder.Append($"{classObj.SelfOrNativeInterface.Namespace.FullSourceName}{className}::");
 			}
 			builder.Append(function.SourceName).Append("(V_EXEC_CONTEXT_PARAM");
 			foreach (UhtProperty property in function.ParameterProperties.Span)

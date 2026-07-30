@@ -84,6 +84,7 @@ struct FFunctionInfo
 	bool bWrites;
 	bool bNoRollback;
 	bool bAlwaysOpen;
+	bool bOverride;
 };
 
 /**

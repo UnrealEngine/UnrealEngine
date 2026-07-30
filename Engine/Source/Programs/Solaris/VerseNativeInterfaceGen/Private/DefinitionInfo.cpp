@@ -122,9 +122,14 @@ void FDefinitionInfoCache::FillImportInfo(const DefinitionType& Definition, FDef
 		}
 	}
 
+	// If we are still blank, just use the definition name
+	if (!MaybeImportPath.IsSet())
+	{
+		MaybeImportPath = CUTF8String("%s::%s", "verse", Definition.GetScopeName().AsCString());
+	}
+
 	// Fetch the import name
-	CUTF8String ImportNameStr = MaybeImportPath.IsSet() ? *MaybeImportPath : CUTF8String("");
-	CUTF8StringView ImportName = ImportNameStr.ToStringView();
+	CUTF8StringView ImportName = MaybeImportPath->ToStringView();
 
 	// If the import name starts with a namespace, then extract that
 	int StartIndex = 0;
@@ -317,6 +322,7 @@ const FFunctionInfo& FDefinitionInfoCache::GetInfo(const uLang::CFunction& Funct
 	Info.bAlwaysOpen = PrototypeFunction->HasAttributeClass(SemProgram->_rtfmAlwaysOpen, *SemProgram);
 	Info.bNative = PrototypeFunction->HasAttributeClass(SemProgram->_nativeClass, *SemProgram);
 	Info.bNativeCall = PrototypeFunction->HasAttributeClass(SemProgram->_nativeCallClass, *SemProgram);
+	Info.bOverride = PrototypeFunction->HasAttributeClass(SemProgram->_overrideClass, *SemProgram);
 
 	Info.VerseName = Function.AsNameStringView();
 	Info.DecoratedVerseName = Function.GetDecoratedName();
