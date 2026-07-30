@@ -327,7 +327,8 @@ bool IsAsyncLoadingMultithreadedCoreUObjectInternal()
 
 ELoaderType GetLoaderTypeInternal()
 {
-	return GetAsyncPackageLoader().GetLoaderType();
+	// Null after ShutdownAsyncThread; still reachable from the final UObject purge
+	return GPackageLoader ? GPackageLoader->GetLoaderType() : ELoaderType::NotInitialized;
 }
 
 void SuspendAsyncLoadingInternal()
