@@ -312,6 +312,10 @@ public:
 	/** Build (or rebuild) the cached heightfield geometry from the baked sim and create the physics actor. */
 	UE_API void BuildCollision();
 
+	/** Record on the baked sim whether our heightfield supersedes the water bodies' spline-mesh convex collision,
+	 *  and make them re-evaluate. A no-op when already in that state, so it never dirties packages needlessly. */
+	UE_API void SetHeightfieldCollisionActive(bool bActive);
+
 	/** Expand convex collision on water body spline meshes to match the baked water surface height. */
 	UE_API void ExpandConvexCollisionToWaterSurface();
 

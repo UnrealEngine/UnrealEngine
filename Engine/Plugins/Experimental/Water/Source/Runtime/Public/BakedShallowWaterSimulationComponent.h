@@ -376,6 +376,13 @@ public:
 	UPROPERTY()
 	TSet<TSoftObjectPtr<AWaterBody>> WaterBodies;
 
+	/** Set by the owning ShallowWaterRiver when its heightfield supersedes the water bodies' spline-mesh convex
+	 *  collision. Stored here rather than on the water body because this component is a subobject of the river, so
+	 *  it persists in the river's package - the one a bake always saves. The equivalent flag on the water body lived
+	 *  in a package that was never re-saved, so it loaded false in cooked builds and left both surfaces colliding. */
+	UPROPERTY()
+	bool bUseHeightfieldCollision = false;
+
 	void PostLoad() override;
 };
 

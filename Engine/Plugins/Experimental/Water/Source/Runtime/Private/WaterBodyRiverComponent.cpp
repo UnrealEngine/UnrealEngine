@@ -92,8 +92,8 @@ void UWaterBodyRiverComponent::OnPostRegisterAllComponents()
 {
 	Super::OnPostRegisterAllComponents();
 
-	// Cooked runtime never runs UpdateSplineMesh (UpdateAll is editor/dynamic-only).  Apply bExternalCollisionActive to suppress the spline-mesh convex physics.
-	if (bExternalCollisionActive && !GIsEditor)
+	// Cooked runtime never runs UpdateSplineMesh (UpdateAll is editor/dynamic-only).  Apply the baked sim's heightfield flag to suppress the spline-mesh convex physics.
+	if (IsExternalCollisionActive() && !GIsEditor)
 	{
 		for (USplineMeshComponent* MeshComp : SplineMeshComponents)
 		{
@@ -581,7 +581,7 @@ void UWaterBodyRiverComponent::UpdateSplineMesh(USplineMeshComponent* MeshComp, 
 		// This removes previously-created Chaos convex shapes from the broadphase.
 		// Preserve navmesh contribution by setting EvenIfNotCollidable before
 		// destroying physics
-		if (bExternalCollisionActive)
+		if (IsExternalCollisionActive())
 		{
 			MeshComp->SetCustomNavigableGeometry(EHasCustomNavigableGeometry::EvenIfNotCollidable);
 			if (MeshComp->IsPhysicsStateCreated())

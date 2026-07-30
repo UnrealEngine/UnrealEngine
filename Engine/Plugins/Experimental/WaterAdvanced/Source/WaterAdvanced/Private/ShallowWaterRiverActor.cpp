@@ -238,6 +238,15 @@ void UShallowWaterRiverComponent::PostLoad()
 {
 	Super::PostLoad();
 
+	// Push our heightfield setting onto the baked sim, where the water bodies read it from. This component is the
+	// authority; the copy on BakedSim is only a cache the Water module can see. Doing it here, in every build and
+	// before component registration, means a river never needs re-saving or re-baking for its water bodies to get
+	// the right answer - and a stale cached value cannot survive a load.
+	if (BakedSim != nullptr)
+	{
+		BakedSim->bUseHeightfieldCollision = bUseHeightfieldCollision;
+	}
+
 #if WITH_EDITOR
 	// Migrate legacy single-RGBA16F-surface + separate-foam bakes to the split R16F height + BC7 packed layout,
 	// re-deriving the textures from the serialized sparse sim data (+ legacy foam texture) - no re-bake needed.
@@ -417,21 +426,13 @@ void UShallowWaterRiverComponent::BeginPlay()
 
 void UShallowWaterRiverComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	// Clear bExternalCollisionActive on water bodies so they aren't left with
-	// suppressed collision after this ShallowWaterRiver goes away. The flag is
-	// just set to false — no PostEditChange or physics rebuild. The water body's
-	// next natural UpdateSplineMesh call (from property change, spline edit, or
-	// level reload) will recreate convex physics.
-	for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+	// Clear the heightfield flag so the water bodies aren't left with suppressed collision after this
+	// ShallowWaterRiver goes away. Just the flag — no PostEditChange or physics rebuild. The water body's
+	// next natural UpdateSplineMesh call (from property change, spline edit, or level reload) will recreate
+	// convex physics.
+	if (BakedSim != nullptr)
 	{
-		if (!WaterBody.IsLoaded())
-		{
-			continue;
-		}
-		else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
-		{
-			WaterBodyComponent->SetExternalCollisionActive(false);
-		}
+		BakedSim->bUseHeightfieldCollision = false;
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -1323,6 +1324,33 @@ void UShallowWaterRiverComponent::ExpandConvexCollisionToWaterSurface()
 	}
 }
 
+void UShallowWaterRiverComponent::SetHeightfieldCollisionActive(bool bActive)
+{
+	// Only act on an actual change. PostEditChange rebuilds the water body's water info static mesh, which marks its
+	// package dirty, so notifying unconditionally prompts users to save actors they never touched - most visibly on
+	// the first-tick BuildCollision that runs for every map open.
+	if (BakedSim == nullptr || BakedSim->bUseHeightfieldCollision == bActive)
+	{
+		return;
+	}
+
+	BakedSim->bUseHeightfieldCollision = bActive;
+
+	// Drives UpdateAll -> OnUpdateBody -> UpdateSplineMesh, which re-reads the flag above and either drops or
+	// rebuilds the spline-mesh convex physics.
+	for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
+	{
+		if (!WaterBody.IsLoaded())
+		{
+			continue;
+		}
+		else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
+		{
+			WaterBodyComponent->PostEditChange();
+		}
+	}
+}
+
 void UShallowWaterRiverComponent::BuildCollision()
 {
 	bCollisionBuiltThisSession = true;
@@ -1338,28 +1366,7 @@ void UShallowWaterRiverComponent::BuildCollision()
 
 
 		// Set the flag and force spline meshes to re-evaluate collision.
-		// PostEditChange triggers UpdateAll -> OnUpdateBody -> UpdateSplineMesh
-		// which reads bExternalCollisionActive and disables collision via BodyInstance.
-		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
-		{			
-			if (!WaterBody.IsLoaded())
-			{	
-				continue;
-			}
-			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
-			{
-				// Only notify when the flag actually changes. bExternalCollisionActive is
-				// serialized, so on a clean level load it is already correct and an
-				// unconditional PostEditChange would dirty the water body's package for no
-				// reason (prompting users to save actors they never touched).
-				if (!WaterBodyComponent->IsExternalCollisionActive())
-				{
-					WaterBodyComponent->SetExternalCollisionActive(true);
-					WaterBodyComponent->PostEditChange();
-				}
-			}
-		}
-	
+		SetHeightfieldCollisionActive(true);
 	}
 	else
 	{
@@ -1369,23 +1376,7 @@ void UShallowWaterRiverComponent::BuildCollision()
 		CachedHeightField = nullptr;
 
 
-		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
-		{			
-			if (!WaterBody.IsLoaded())
-			{	
-				continue;
-			}
-			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
-			{
-				// See note above: skip the redundant PostEditChange (and the dirtying it
-				// causes) when the serialized flag is already in the desired state.
-				if (WaterBodyComponent->IsExternalCollisionActive())
-				{
-					WaterBodyComponent->SetExternalCollisionActive(false);
-					WaterBodyComponent->PostEditChange();
-				}
-			}
-		}
+		SetHeightfieldCollisionActive(false);
 
 		ExpandConvexCollisionToWaterSurface();
 	}
@@ -2045,9 +2036,9 @@ void UShallowWaterRiverComponent::Bake()
 		// Expand convex collision to match the baked water surface height.
 		ExpandConvexCollisionToWaterSurface();
 	}
-	// Build collision BEFORE PostEditChange on water bodies — BuildCollision sets
-	// bExternalCollisionActive, and PostEditChange triggers UpdateSplineMesh which
-	// reads that flag to decide whether to skip convex physics.
+	// Build collision BEFORE PostEditChange on water bodies — BuildCollision sets the baked sim's heightfield
+	// flag, and PostEditChange triggers UpdateSplineMesh which reads that flag to decide whether to skip
+	// convex physics.
 	BuildCollision();
 
 	BakeTask.EnterProgressFrame(1.0f, NSLOCTEXT("ShallowWaterRiver", "BakePhaseAssign", "Assigning to water bodies..."));
@@ -2115,21 +2106,7 @@ void UShallowWaterRiverComponent::EnsureInputPaintCollision()
 		// Spline-mesh convex collision is the trace target here; make sure a prior heightfield bake
 		// hasn't left it suppressed. Only touch water bodies whose flag actually needs changing so we
 		// don't dirty their packages (mirrors BuildCollision()).
-		for (const TSoftObjectPtr<AWaterBody>& WaterBody : AllWaterBodies)
-		{
-			if (!WaterBody.IsLoaded())
-			{
-				continue;
-			}
-			else if (UWaterBodyRiverComponent* WaterBodyComponent = Cast<UWaterBodyRiverComponent>(WaterBody->GetWaterBodyComponent()))
-			{
-				if (WaterBodyComponent->IsExternalCollisionActive())
-				{
-					WaterBodyComponent->SetExternalCollisionActive(false);
-					WaterBodyComponent->PostEditChange();
-				}
-			}
-		}
+		SetHeightfieldCollisionActive(false);
 	}
 }
 
@@ -3084,15 +3061,10 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 
 #if WITH_EDITOR
 				// Water Component mode uses the spline-mesh convex as its collision. A prior heightfield bake
-				// suppresses that convex (bExternalCollisionActive) and only EndPlay/BuildCollision ever clear
-				// it, so on return here it stays suppressed and the underwater post-process sweep finds no
-				// water body. Restore it - only when actually suppressed, to avoid dirtying untouched water
-				// body packages. PostEditChange drives UpdateSplineMesh to rebuild the convex physics.
-				if (CurrWaterBodyComponent->IsExternalCollisionActive())
-				{
-					CurrWaterBodyComponent->SetExternalCollisionActive(false);
-					CurrWaterBodyComponent->PostEditChange();
-				}
+				// suppresses that convex and only EndPlay/BuildCollision ever clear it, so on return here it
+				// stays suppressed and the underwater post-process sweep finds no water body. Restore it - the
+				// call is a no-op when nothing is suppressed, so untouched water body packages stay clean.
+				SetHeightfieldCollisionActive(false);
 #endif // WITH_EDITOR
 			}
 
