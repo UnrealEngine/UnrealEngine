@@ -312,6 +312,12 @@ void FAIAssistantModule::UnregisterStatusBarPanelDrawerSummon()
 
 void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>& OutTabIdsAndLabels, const TSharedRef<SDockTab>& InParentTab) const
 {
+	// Don't offer "Ask AI" on the AI tab's own status bar.
+	if (InParentTab->GetLayoutIdentifier().TabType == AIAssistantTabName)
+	{
+		return;
+	}
+
 	OutTabIdsAndLabels.Emplace(AIAssistantTabName, LOCTEXT("StatusBarSummonAI", "Ask AI"));
 }
 
