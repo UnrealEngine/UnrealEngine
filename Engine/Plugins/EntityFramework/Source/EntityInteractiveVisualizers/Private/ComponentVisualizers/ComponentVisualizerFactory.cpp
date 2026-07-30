@@ -1,0 +1,169 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ComponentVisualizers/ComponentVisualizerFactory.h"
+
+#include "Component.h"
+#include "ComponentVisualizerProviderRegistry.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Engine/World.h"
+#include "Entity.h"
+#include "HAL/IConsoleManager.h"
+#include "VisualizerColumns.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentVisualizerFactory)
+
+namespace ComponentVisualizerFactoryLocals
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Marks every component row implied by the (de)selected object dirty for the reconcile processor. Both the
+	// add and remove selection observers funnel through here; neither touches the visualizer column directly.
+	void MarkImpliedComponentsDirty(IQueryContext& Context, UObject* SelectedObject)
+	{
+		const ICompatibilityProvider* const Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+		if (Compatibility == nullptr)
+		{
+			return;
+		}
+
+		TArray<verse::component*> Components;
+		FComponentVisualizerProviderRegistry::Get().GatherImpliedComponents(SelectedObject, Components);
+
+		for (verse::component* const Component : Components)
+		{
+			const RowHandle ComponentRow = Compatibility->FindRowWithCompatibleObject(Component);
+			if (ComponentRow != InvalidRowHandle)
+			{
+				Context.AddColumns<FComponentVisualizerReconcileTag>(ComponentRow);
+			}
+		}
+	}
+
+	// True when the component should be visualized: its own row is selected, or its owning entity (or ancestors) is selected
+	// Independent of selection add/remove ordering.
+	bool IsComponentImpliedBySelection(IQueryContext& Context, const ICompatibilityProvider& Compatibility,
+		verse::component& Component, RowHandle ComponentRow)
+	{
+		if (Context.HasColumn<FTypedElementSelectionColumn>(ComponentRow))
+		{
+			return true;
+		}
+
+		verse::entity* const OwningEntity = Component.GetEntity();
+		if (OwningEntity == nullptr)
+		{
+			return false;
+		}
+
+		const auto IsEntityRowSelected = [&Context, &Compatibility](const verse::entity* Entity)
+		{
+			const RowHandle EntityRow = Compatibility.FindRowWithCompatibleObject(Entity);
+			return EntityRow != InvalidRowHandle && Context.HasColumn<FTypedElementSelectionColumn>(EntityRow);
+		};
+
+		if (IsEntityRowSelected(OwningEntity))
+		{
+			return true;
+		}
+
+		bool bAncestorSelected = false;
+		FForEachEntityHelper::ForEachAncestorEntity(OwningEntity,
+			[&bAncestorSelected, &IsEntityRowSelected](TNotNull<verse::entity*> Ancestor)
+			{
+				if (IsEntityRowSelected(Ancestor))
+				{
+					bAncestorSelected = true;
+					return false;
+				}
+
+				return true;
+			});
+		return bAncestorSelected;
+	}
+}
+
+void UComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	using namespace ComponentVisualizerFactoryLocals;
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
+	if (EnableITFVisualizerCVar == nullptr || !EnableITFVisualizerCVar->GetBool())
+	{
+		return;
+	}
+
+	// On selection: flag the implied component rows dirty.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark component visualizer dirty on selection"),
+			FObserver::OnAdd<FTypedElementSelectionColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle /*SelectedRow*/, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				MarkImpliedComponentsDirty(Context, ObjectColumn.Object.Get());
+			})
+		.Compile());
+
+	// On deselection: flag the same rows dirty so the processor re-evaluates them.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark component visualizer dirty on deselection"),
+			FObserver::OnRemove<FTypedElementSelectionColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle /*SelectedRow*/, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				MarkImpliedComponentsDirty(Context, ObjectColumn.Object.Get());
+			})
+		.Compile());
+
+	// Reconcile after selection settles, draining the dirty tag. Converges the visualizer column to
+	// the committed selection, dispatching to the concrete visualizer via the provider registry.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Reconcile component visualizer"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				const ICompatibilityProvider* const Compatibility =
+					GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+				verse::component* const Component = Cast<verse::component>(ObjectColumn.Object.Get());
+
+				const bool bDesired = Component != nullptr && Compatibility != nullptr
+					&& IsComponentImpliedBySelection(Context, *Compatibility, *Component, Row);
+				const bool bHasVisualizer = Context.HasColumn<FITFVisualizerColumn>(Row);
+
+				if (bDesired && !bHasVisualizer)
+				{
+					if (TSharedPtr<UE::InteractiveVisualizers::IVisualizer> Visualizer =
+						FComponentVisualizerProviderRegistry::Get().MakeVisualizer(Row, *Component))
+					{
+						// UVisualizerTool matches visualizers to its world via FTypedElementWorldColumn.
+						// Compatibility rows may already carry it; if missing and the component has a world, add it.
+						if (!Context.HasColumn<FTypedElementWorldColumn>(Row))
+						{
+							if (UWorld* const World = Component->GetWorld())
+							{
+								Context.AddColumn(Row, FTypedElementWorldColumn{ .World = World });
+							}
+						}
+
+						Context.AddColumn(Row, FITFVisualizerColumn{ .Visualizer = Visualizer });
+					}
+				}
+				else if (!bDesired && bHasVisualizer)
+				{
+					Context.RemoveColumns<FITFVisualizerColumn>(Row);
+				}
+
+				// Reconciled - drop the dirty marker so this row is skipped until the next selection change.
+				Context.RemoveColumns<FComponentVisualizerReconcileTag>(Row);
+			})
+		.Where()
+			.All<FComponentVisualizerReconcileTag>()
+		.Compile());
+}

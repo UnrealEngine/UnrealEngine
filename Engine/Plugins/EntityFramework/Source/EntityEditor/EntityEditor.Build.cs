@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 				"Component",
 				"DetailCustomizations",
 				"ComponentVisualizers",
+				"InteractiveToolsFramework",
 				"TypedElementFramework",
 				"EpicGamesTemporary",
 				"WidgetRegistration",

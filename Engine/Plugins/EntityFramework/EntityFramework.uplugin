@@ -82,6 +82,14 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "ComponentVisualizerFramework",
+			"Type": "Editor"
+		},
+		{
+			"Name": "EntityInteractiveVisualizers",
+			"Type": "Editor"
+		},
+		{
 			"Name": "EntityEditor",
 			"Type": "Editor"
 		},

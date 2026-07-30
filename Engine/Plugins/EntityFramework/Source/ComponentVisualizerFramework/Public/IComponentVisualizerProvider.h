@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DataStorage/Handles.h"
+
+namespace verse
+{
+	class component;
+}
+
+namespace UE::InteractiveVisualizers
+{
+	class IVisualizer;
+}
+
+/**
+ * Visualizer factory provider interface for Entity Components. To be registered through FComponentVisualizerProviderRegistry.
+ */
+class IComponentVisualizerProvider
+{
+public:
+	virtual ~IComponentVisualizerProvider() = default;
+
+	/** Appends every component this provider handles that ContextObject implies (itself, or its subtree). ContextObject is whatever drives the gather (a selection today; a manual/other-process trigger later). */
+	virtual void GatherImpliedComponents(UObject* ContextObject, TArray<verse::component*>& OutComponents) const = 0;
+
+	/** Builds the visualizer for a component this provider handles (keyed by its TEDS row), or null otherwise. */
+	virtual TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeVisualizer(UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const = 0;
+};

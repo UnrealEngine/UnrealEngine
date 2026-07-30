@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ComponentVisualizerProviderRegistry.h"
+
+FComponentVisualizerProviderRegistry& FComponentVisualizerProviderRegistry::Get()
+{
+	static FComponentVisualizerProviderRegistry Instance;
+	return Instance;
+}
+
+FComponentVisualizerProviderHandle FComponentVisualizerProviderRegistry::Register(TSharedRef<IComponentVisualizerProvider> Provider)
+{
+	FComponentVisualizerProviderHandle Handle;
+	Handle.InternalId = NextHandleId++;
+
+	Providers.Add(FEntry{ Handle, Provider });
+
+	return Handle;
+}
+
+void FComponentVisualizerProviderRegistry::Unregister(FComponentVisualizerProviderHandle Handle)
+{
+	Providers.RemoveAll([Handle](const FEntry& Entry) { return Entry.Handle == Handle; });
+}
+
+void FComponentVisualizerProviderRegistry::GatherImpliedComponents(UObject* ContextObject, TArray<verse::component*>& OutComponents) const
+{
+	for (const FEntry& Entry : Providers)
+	{
+		Entry.Provider->GatherImpliedComponents(ContextObject, OutComponents);
+	}
+}
+
+TSharedPtr<UE::InteractiveVisualizers::IVisualizer> FComponentVisualizerProviderRegistry::MakeVisualizer(
+	UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const
+{
+	for (const FEntry& Entry : Providers)
+	{
+		if (TSharedPtr<UE::InteractiveVisualizers::IVisualizer> Visualizer = Entry.Provider->MakeVisualizer(Row, Component))
+		{
+			return Visualizer;
+		}
+	}
+
+	return nullptr;
+}

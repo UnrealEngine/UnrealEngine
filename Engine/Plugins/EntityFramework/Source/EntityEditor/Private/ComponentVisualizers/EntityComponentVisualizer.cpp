@@ -6,6 +6,7 @@
 #include "ComponentVisualizers/DecalEntityComponentVisualizer.h"
 #include "ComponentVisualizer.h"
 #include "Editor/UnrealEdEngine.h"
+#include "HAL/IConsoleManager.h"
 #include "EntityProxyActor.h"
 #include "CapsuleLightEntityComponent.h"
 #include "SphereLightEntityComponent.h"
@@ -43,11 +44,18 @@ void RegisterDefaultEntityBridgeVisualizers()
 		return FLightEntityComponentVisualizer::GetActorComponentForVisualizer(Cast<verse::light_component>(Component));
 	};
 	TSharedPtr<FComponentVisualizer> LightVisualizer = MakeShared<FLightEntityComponentVisualizer>();
-	RegisterEntityComponentBridgeVisualizer(verse::capsule_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
-	RegisterEntityComponentBridgeVisualizer(verse::sphere_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
-	RegisterEntityComponentBridgeVisualizer(verse::spot_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
-	RegisterEntityComponentBridgeVisualizer(verse::rect_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
-	RegisterEntityComponentBridgeVisualizer(verse::directional_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
+
+	// Do not register visualizer if EnableITFVisualizer are enabled to avoid double draw
+	const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
+	const bool bITFVisualizerEnabled = EnableITFVisualizerCVar != nullptr && EnableITFVisualizerCVar->GetBool();
+	if (!bITFVisualizerEnabled)
+	{
+		RegisterEntityComponentBridgeVisualizer(verse::capsule_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
+		RegisterEntityComponentBridgeVisualizer(verse::sphere_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
+		RegisterEntityComponentBridgeVisualizer(verse::spot_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
+		RegisterEntityComponentBridgeVisualizer(verse::rect_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
+		RegisterEntityComponentBridgeVisualizer(verse::directional_light_component::StaticClass()->GetFName(), LightVisualizer, LightComponentGetter);
+	}
 	RegisterEntityComponentBridgeVisualizer(verse::decal_component::StaticClass()->GetFName(), MakeShared<FDecalEntityComponentVisualizer>(),
 		[](verse::component* Component) { return FDecalEntityComponentVisualizer::GetActorComponentForVisualizer(Cast<verse::decal_component>(Component)); });
 }
