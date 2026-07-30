@@ -5,12 +5,12 @@
 #include "Factories/Factory.h"
 #include "EditorReimportHandler.h"
 
-#include "NiagaraGaussianSplatFactory.generated.h"
+#include "GaussianSplatFactory.generated.h"
 
-class UNiagaraGaussianSplatImportOptions;
+class UGaussianSplatImportOptions;
 
 UCLASS(hidecategories=Object, MinimalAPI)
-class UNiagaraGaussianSplatFactory : public UFactory, public FReimportHandler
+class UGaussianSplatFactory : public UFactory, public FReimportHandler
 {
 	GENERATED_UCLASS_BODY()
 
@@ -28,5 +28,5 @@ class UNiagaraGaussianSplatFactory : public UFactory, public FReimportHandler
 	// End: FReimportHandler Impl
 
 	UPROPERTY()
-	TObjectPtr<UNiagaraGaussianSplatImportOptions> ImportOptions;
+	TObjectPtr<UGaussianSplatImportOptions> ImportOptions;
 };

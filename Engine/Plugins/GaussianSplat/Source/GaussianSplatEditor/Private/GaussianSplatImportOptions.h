@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "NiagaraGaussianSplatImportOptions.generated.h"
+#include "GaussianSplatImportOptions.generated.h"
 
 UENUM()
-enum class ENiagaraGaussianSplatImportCoordinateSpace : uint8
+enum class EGaussianSplatImportCoordinateSpace : uint8
 {
 	// Do not apply any transformation to the incoming coordinates
 	None,
@@ -25,14 +25,14 @@ enum class ENiagaraGaussianSplatImportCoordinateSpace : uint8
 };
 
 UCLASS(hidecategories=Object, MinimalAPI)
-class UNiagaraGaussianSplatImportOptions : public UObject
+class UGaussianSplatImportOptions : public UObject
 {
 public:
 	GENERATED_BODY()
 
 	// Coordinate space conversion (if any) to apply
 	UPROPERTY(EditAnywhere, Category = "Import Settings")
-	ENiagaraGaussianSplatImportCoordinateSpace CoordinateSpace = ENiagaraGaussianSplatImportCoordinateSpace::Automatic;
+	EGaussianSplatImportCoordinateSpace CoordinateSpace = EGaussianSplatImportCoordinateSpace::Automatic;
 
 	// Scale to apply during the import
 	// Defaults to 100.0 as most formats are 1 = 1m vs 1cm
