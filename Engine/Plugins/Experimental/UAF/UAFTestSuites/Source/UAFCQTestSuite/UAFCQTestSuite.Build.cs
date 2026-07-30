@@ -7,6 +7,9 @@ public class UAFCQTestSuite : ModuleRules
 {
 	public UAFCQTestSuite(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Immediate-notify test node types live in the UE::UAF namespace, matching the runtime types.
+		bAllowUETypesInNamespaces = true;
+
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		bTreatAsEngineModule = true;
 
@@ -39,6 +42,7 @@ public class UAFCQTestSuite : ModuleRules
 			{
 				"CoreUObject",
 				"CQTest",
+				"GameplayTags",
 				"Engine",
 				"PropertyEditor",
 				"UAF",
@@ -55,7 +59,11 @@ public class UAFCQTestSuite : ModuleRules
 				"RigVMDeveloper",
 				"UAFAnimNode",
 				"UAFAnimNodeTestData",
-				"PropertyBindingUtils"
+				"UAFDefaultNotifies",
+				"PropertyBindingUtils",
+				"UAFChooser",
+				"BlueprintGraph"
+
 				// ... add private dependencies that you statically link with here ...
 			}
 		);

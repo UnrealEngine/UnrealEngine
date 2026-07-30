@@ -9,6 +9,8 @@
 #include "UAF/AnimNodes/IUAFAnimNodeDescHasAsset.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
 #include "UAF/AnimOps/UAFDecompressAnimSequenceAnimOp.h"
+#include "UAF/PoseAttribute/IUAFPoseAttributeProvider.h"
+#include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
 #include "UAF/Synchronization/UAFSynchronizationData.h"
 #include "Animation/AnimSequence.h"
 #include "Factory/AnimAssetParams.h" // for EAnimAssetLoopMode
@@ -50,8 +52,13 @@ namespace UE::UAF
 		virtual FName GetAssetPropertyName() const override { return GET_MEMBER_NAME_CHECKED(FUAFSequencePlayerNodeDesc, Sequence); }
 	};
 
-	// Anim node instance for playing an AnimSequence 
-	struct FUAFSequencePlayerNode : public FUAFAnimNode, public IUAFAnimNodeTimeline, public IUAFRootMotionProvider
+	// Anim node instance for playing an AnimSequence
+	struct FUAFSequencePlayerNode
+		: public FUAFAnimNode
+		, public IUAFAnimNodeTimeline
+		, public IUAFRootMotionProvider
+		, public IUAFPoseAttributeProvider
+		, public IUAFNodeComponentCaches<FUAFPoseAttributeRequestComponent>
 	{
 		typedef FUAFSequencePlayerNodeDesc DescType;
 

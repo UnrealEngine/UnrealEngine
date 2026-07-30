@@ -28,6 +28,7 @@ struct FUAFSystemTests;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
+struct FUAFImmediateNotifyTests;
 
 // System component used to identify output values
 USTRUCT()
@@ -128,6 +129,7 @@ private:
 	friend UUAFComponent;
 	friend UE::UAF::Tests::FUAFSystemTests;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
+	friend struct ::FUAFImmediateNotifyTests;
 
 	// The output pose that was written this time around
 	FAnimNextGraphLODPose Pose;

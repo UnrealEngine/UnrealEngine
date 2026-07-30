@@ -45,6 +45,7 @@ class FSystemReference_Creation;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
+struct FUAFImmediateNotifyTests;
 
 namespace UE::UAF
 {
@@ -70,6 +71,7 @@ private:
 	friend UE::UAF::FAnimNextModuleImpl;
 	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
+	friend struct ::FUAFImmediateNotifyTests;
 	friend UEntitySkeletonModifierStackImpl;
 	friend UMeshEntityComponentImpl_Skinned;
 

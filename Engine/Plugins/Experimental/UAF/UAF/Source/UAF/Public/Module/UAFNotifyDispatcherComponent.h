@@ -3,9 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "Module/ModuleEvents.h"
 #include "Module/UAFModuleInstanceComponent.h"
 #include "Notify/UAFNotifyDispatchEntry.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "UAFNotifyDispatcherComponent.generated.h"
 
@@ -33,6 +35,28 @@ enum class ENotifyQueryMode : uint8
 	Predicted,
 	// Current frame's spans plus last frame's spans.
 	Previous,
+};
+
+// A modifier-node spawn requested by an immediate span. See UUAFSpawnModifierNotifyState.
+//
+// @TODO: We don't aim to solve the complications related to general purpose injection.
+// If we later get that, we can update notify node spawning to use that as well.
+USTRUCT()
+struct FUAFNotifyModifierSpawnRequest
+{
+	GENERATED_BODY()
+
+	// Tag of the injection site to spawn into. Required - there is no default placement.
+	UPROPERTY()
+	FGameplayTag SiteTag;
+
+	// Desc of the modifier node to spawn; type-erased, validated by the claiming site before use.
+	UPROPERTY()
+	FInstancedStruct NodeDesc;
+
+	// The producing span. Its NotifyInstanceID keys the spawned node's lifetime.
+	UPROPERTY()
+	FAnimNotifyEventReference SpanIdentity;
 };
 
 // Component used to store and dispatch notifies
@@ -68,6 +92,10 @@ public:
 	UPROPERTY()
 	TArray<FUAFNotifyDispatchEntry> PredictedAnimNotifySpans;
 
+	// Last frame's predicted points for this frame. Not dispatched, used to facilitate same frame transitions.
+	UPROPERTY()
+	TArray<FUAFNotifyDispatchEntry> PredictedAnimNotifyPoints;
+
 	// Skeletal mesh component to 'fake' dispatch from if any. For legacy ABP Notify support.
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
@@ -79,6 +107,18 @@ public:
 
 	// API to query notify spans active of a given type.
 	UAF_API void GetActiveNotifySpans(const UClass* InNotifyStateClass, ENotifyQueryMode InMode, TArray<const FUAFNotifyDispatchEntry*>& OutSpans) const;
+
+	// Queue a modifier node spawn request.
+	UAF_API void RequestSpawnModifierNode(FUAFNotifyModifierSpawnRequest&& InRequest);
+
+	// Signal the span's modifier node to be pruned. 
+	UAF_API void RequestDespawnModifierNode(const FAnimNotifyEventReference& InSpanIdentity);
+
+	// Gets access to pending modifier spawns. Processing can't be done directly here due to need for update environment.
+	UAF_API TArray<FUAFNotifyModifierSpawnRequest>& GetPendingModifierSpawns();
+
+	// Gets access to pending modifier despawns. Processing can't be done directly here due to need for update environment.
+	UAF_API TArray<int32>& GetPendingModifierDespawns();
 
 public:
 
@@ -106,6 +146,12 @@ private:
 	// OnEndExecution passes: route this frame's legacy engine notify queue, then dispatch per-frame span Ends.
 	void RouteLegacyNotifies(FAnimNextModuleInstance& InModuleInstance, UE::UAF::FNotifyQueueDispatchEvent* InQueueEvent, float InDeltaTime);
 	void HandleSpanEnds(FAnimNextModuleInstance& InModuleInstance, UE::UAF::FNotifyQueueDispatchEvent* InQueueEvent, float InDeltaTime);
+
+private:
+
+	// Modifiers spawn requests that have yet to be processed.
+	UPROPERTY()
+	TArray<FUAFNotifyModifierSpawnRequest> PendingModifierSpawns;
 
 private:
 
@@ -140,11 +186,17 @@ private:
 	// UAF Notify spans predicted for some future DT.
 	TArray<FUAFNotifyDispatchEntry> PendingPredictedSpanEntries;
 
+	// NotifyInstanceIDs of spawned modifiers whose span has ended
+	TArray<int32> PendingModifierDespawns;
+
 	// Span classes this frame. Used to determine Begin / End Notify firing. Not reflected due to class rooting.
 	TSet<const UClass*> CurrentNotifySpanClasses;
 
 	// Span classes last frame. Used to determine Begin / End Notify firing. Not reflected due to class rooting.
 	TSet<const UClass*> PreviousNotifySpanClasses;
+
+	// Module-local source of NotifyInstanceIDs.
+	int32 NextNotifyInstanceId = 0;
 };
 
 namespace UE::UAF

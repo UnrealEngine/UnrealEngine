@@ -67,12 +67,18 @@ namespace UE::UAF
 	void FUAFModifierAnimNode::SetChild(FUAFAnimGraphUpdateContext& Context, const FUAFAnimNodePtr& Child)
 	{
 #if DO_CHECK
-		checkf(!HasUpdatedOnce(), TEXT("SetChild(..) can only be used after node construction but before any updates."));
+		checkf(!HasPreUpdated(), TEXT("SetChild(..) cannot be used after the node's PreUpdate has been called this frame."));
 #endif
+		// Always set the child even if null, this is needed so that we can relinquish ownership of a child to say a new parent
+		SetChild(Child);
+
 		if (Child)
 		{
-			SetChild(Child);
-			SetPostAnimOp(nullptr);
+			// If we have a child and no op, operate as passthrough
+			if (GetPostAnimOp() == FUAFNullAnimOp::Get())
+			{
+				SetPostAnimOp(nullptr);
+			}
 		}
 		else
 		{

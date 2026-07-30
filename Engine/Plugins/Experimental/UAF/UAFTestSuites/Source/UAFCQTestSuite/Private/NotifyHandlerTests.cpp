@@ -18,10 +18,17 @@
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
+#include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTypes.h"
+#include "Animation/AnimData/AnimDataModel.h"
 #include "Animation/AnimData/IAnimationDataController.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
+#include "Features/IModularFeatures.h"
+#include "GameplayTagsManager.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/ConfigCacheIni.h"
+#include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 #include "Component/AnimNextComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
@@ -47,11 +54,13 @@
 #include "Notify/UAFNotifyPayload.h"
 #include "Notify/RigUnit_HandleNotifyEvents.h"
 #include "Notify/RigVMTrait_UAFNotifyParameters.h"
+#include "Notifies/UAFSetVariableNotifyState.h"
 #include "Notify/UAFAnimNotify.h"
 #include "Notify/UAFNotifyHandler.h"
 #include "Notify/UAFNotifyHandlerFactory.h"
 #include "Notify/UAFNotifyHandler_EditorData.h"
 #include "NotifyHandlerTestTypes.h"
+#include "UAF/AnimNodes/UAFNotifyInjectionSiteAnimNode.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "Param/ParamType.h"
 #include "ReferenceSkeleton.h"
@@ -81,6 +90,213 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/RigVMDispatch_GetObjectProperty.h"
 #include "Variables/UAFInstanceVariableData.h"
+
+// Test injection site tag, registered lazily through the manager since native-tag statics require a Runtime module
+static FGameplayTag GetUAFTestInjectionSiteTag()
+{
+	static const FGameplayTag Tag = UGameplayTagsManager::Get().AddNativeGameplayTag(TEXT("UAF.Test.InjectionSite"));
+	return Tag;
+}
+
+// Scoped silencer for deliberately provoked ensures, reporting is skipped but the failed ensure still returns false
+struct FScopedEnsureSilencer
+{
+	FScopedEnsureSilencer()
+	{
+		bHadValue = GConfig->GetFloat(TEXT("Core.System"), TEXT("HandleEnsurePercent"), PreviousPercent, GEngineIni);
+		GConfig->SetFloat(TEXT("Core.System"), TEXT("HandleEnsurePercent"), 0.0f, GEngineIni);
+		FPlatformMisc::UpdateHotfixableEnsureSettings();
+	}
+
+	~FScopedEnsureSilencer()
+	{
+		if (bHadValue)
+		{
+			GConfig->SetFloat(TEXT("Core.System"), TEXT("HandleEnsurePercent"), PreviousPercent, GEngineIni);
+		}
+		else
+		{
+			GConfig->RemoveKey(TEXT("Core.System"), TEXT("HandleEnsurePercent"), GEngineIni);
+		}
+		FPlatformMisc::UpdateHotfixableEnsureSettings();
+	}
+
+	float PreviousPercent = 100.0f;
+	bool bHadValue = false;
+};
+
+namespace UE::UAF
+{
+	void FUAFTestMotionSourceAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
+	{
+		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+		FPoseValueBundle& ValueBundle = InputRef->GetMutable();
+		if (ValueBundle.IsEmpty())
+		{
+			return;
+		}
+
+		const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
+		if (!NamedSet)
+		{
+			return;
+		}
+
+		// Overwrite the frame's root-motion delta with the analytic value.
+		if (const FAttributeTypedSetPtr TransformSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
+		{
+			if (const FAttributeSetIndex SetIndex = TransformSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName))
+			{
+				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
+				if (TBoundValueMap<FTransformAnimationAttribute>* Map = ValueBundle.GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey))
+				{
+					Map->SetValue(SetIndex, FTransformAnimationAttribute{ FTransform(RootMotionVelocity * FrameDeltaTime) });
+				}
+			}
+		}
+
+		if (RequestsView == nullptr)
+		{
+			return;
+		}
+
+		for (int32 RequestIndex = 0; RequestIndex < RequestsView->Num(); ++RequestIndex)
+		{
+			const FInstancedStruct& RequestStruct = RequestsView->GetRequest(RequestIndex);
+			const FUAFPoseAttributeRequest* Request = RequestStruct.GetPtr<FUAFPoseAttributeRequest>();
+			if (Request == nullptr)
+			{
+				continue;
+			}
+
+			// Remove-then-add so the analytic value wins over any deeper source's fulfillment.
+			// With bFulfillRequests false the remove stands alone (and empty maps are removed
+			// outright): this branch produces nothing, a true carry-through scenario.
+			const UScriptStruct* RequestType = RequestStruct.GetScriptStruct();
+			if (RequestType == FUAFRootMotionDeltaRequest::StaticStruct())
+			{
+				if (bFulfillRequests)
+				{
+					TUnboundValueMap<FTransformAnimationAttribute>* OutMap = ValueBundle.GetUnboundValueMaps().FindOrAdd<FTransformAnimationAttribute>();
+					OutMap->Remove(Request->RequestName);
+					OutMap->Add(Request->RequestName, FTransformAnimationAttribute{ FTransform(RootMotionVelocity * Request->SampleOffsetTime) });
+					++FulfilledRequestCount;
+				}
+				else if (TUnboundValueMap<FTransformAnimationAttribute>* OutMap = ValueBundle.GetUnboundValueMaps().Find<FTransformAnimationAttribute>())
+				{
+					OutMap->Remove(Request->RequestName);
+					if (OutMap->IsEmpty())
+					{
+						ValueBundle.GetUnboundValueMaps().Remove(OutMap);
+					}
+				}
+			}
+			else if (RequestType == FUAFBoneAttributeRequest::StaticStruct())
+			{
+				// The simulated source ignores the bone identity - one analytic transform.
+				if (bFulfillRequests)
+				{
+					TUnboundValueMap<FTransformAnimationAttribute>* OutMap = ValueBundle.GetUnboundValueMaps().FindOrAdd<FTransformAnimationAttribute>();
+					OutMap->Remove(Request->RequestName);
+					OutMap->Add(Request->RequestName, FTransformAnimationAttribute{ FTransform(PoseTranslationPerSecond * (CurrentTime + Request->SampleOffsetTime)) });
+					++FulfilledRequestCount;
+				}
+				else if (TUnboundValueMap<FTransformAnimationAttribute>* OutMap = ValueBundle.GetUnboundValueMaps().Find<FTransformAnimationAttribute>())
+				{
+					OutMap->Remove(Request->RequestName);
+					if (OutMap->IsEmpty())
+					{
+						ValueBundle.GetUnboundValueMaps().Remove(OutMap);
+					}
+				}
+			}
+			else if (RequestType == FUAFCurveSampleRequest::StaticStruct())
+			{
+				if (bFulfillRequests)
+				{
+					TUnboundValueMap<FFloatAnimationAttribute>* OutMap = ValueBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>();
+					OutMap->Remove(Request->RequestName);
+					OutMap->Add(Request->RequestName, FFloatAnimationAttribute{ CurveBase + CurveSlope * (CurrentTime + Request->SampleOffsetTime) });
+					++FulfilledRequestCount;
+				}
+				else if (TUnboundValueMap<FFloatAnimationAttribute>* OutMap = ValueBundle.GetUnboundValueMaps().Find<FFloatAnimationAttribute>())
+				{
+					OutMap->Remove(Request->RequestName);
+					if (OutMap->IsEmpty())
+					{
+						ValueBundle.GetUnboundValueMaps().Remove(OutMap);
+					}
+				}
+			}
+		}
+	}
+
+	void FUAFTestMotionProbeAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
+	{
+		++EvalCount;
+
+		FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+		FPoseValueBundle& ValueBundle = InputRef->GetMutable();
+		if (ValueBundle.IsEmpty())
+		{
+			return;
+		}
+
+		const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
+		if (!NamedSet)
+		{
+			return;
+		}
+
+		if (const FAttributeTypedSetPtr TransformSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>())
+		{
+			if (const FAttributeSetIndex SetIndex = TransformSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName))
+			{
+				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
+				if (const TBoundValueMap<FTransformAnimationAttribute>* Map = ValueBundle.GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey))
+				{
+					RootMotionPerEval.Add(Map->GetValue(SetIndex).Value);
+				}
+			}
+		}
+
+		if (!ProbeBoneName.IsNone())
+		{
+			if (const TUnboundValueMap<FTransformAnimationAttribute>* Map = ValueBundle.GetUnboundValueMaps().Find<FTransformAnimationAttribute>())
+			{
+				if (const FTransformAnimationAttribute* Value = Map->Find(ProbeBoneName))
+				{
+					bLastBoneFound = true;
+					LastBoneValue = Value->Value;
+				}
+			}
+		}
+
+		if (!ProbeTransformName.IsNone())
+		{
+			if (const TUnboundValueMap<FTransformAnimationAttribute>* Map = ValueBundle.GetUnboundValueMaps().Find<FTransformAnimationAttribute>())
+			{
+				if (const FTransformAnimationAttribute* Value = Map->Find(ProbeTransformName))
+				{
+					bLastTransformFound = true;
+					LastTransformValue = Value->Value;
+				}
+			}
+		}
+
+		if (!ProbeFloatName.IsNone())
+		{
+			if (const TUnboundValueMap<FFloatAnimationAttribute>* Map = ValueBundle.GetUnboundValueMaps().Find<FFloatAnimationAttribute>())
+			{
+				if (const FFloatAnimationAttribute* Value = Map->Find(ProbeFloatName))
+				{
+					bLastFloatFound = true;
+					LastFloatValue = Value->Value;
+				}
+			}
+		}
+	}
+}
 
 // CQTest suite for the UAF Notify Handler feature. Index of tests and why each exists.
 //
@@ -119,6 +335,17 @@
 //   - Filter_StateSwitch_Continue_NoBeginEndChurn: Continue switch behavior keeps one logical span across a winner switch (Begin 1 / End 0, Tick advances).
 //   - Filter_StateSwitch_EndThenBegin_HandsOffLifecycle: EndThenBegin switch behavior ends the outgoing winner and begins the incoming one (Begin 2 / End 1).
 //   - EndToEnd_NotifiesFireInlinePerRunNode_NotQueued: notifies dispatch inline at end of each RunAnimNode Execute, not batched at end-of-tick (inline gives (1,2,1), a queued impl gives (1,1,1)).
+//
+// Animation.UAF.NotifyHandler.Immediate (FUAFImmediateNotifyTests)
+//   Immediate notifies: dispatched at begin execution from the predicted look-ahead, so writes are observable by anything updating that frame, including logic running before the animation.
+//   - ImmediateSetVariable_WriteAndRestoreObservableAtFrameTop: the production Set Variable notify writes at span begin and restores the asset default at span end, observed by a graph copy that runs before the run node each frame.
+//   - ImmediateSpanLifecycle_SingleBeginTickEnd: an immediate span dispatches exactly one Begin and one End (plus per-frame Ticks), proving the begin-execution path fires and the inline / end-of-frame paths never double-dispatch it.
+//   - SpawnModifier_NamedSite_SpawnsUpdatesAndPrunes: a spawn-modifier notify injects a test modifier at a named injection site for the span duration; the node updates and evaluates while active and is destroyed after the span ends.
+//   - PoseAttribute_Component_AddRules: identical GetOrAdd requests coalesce onto one refcounted entry; Add duplicates and GetOrAdd param mismatches ensure and are rejected with the first request keeping the name.
+//   - PoseAttribute_SequencePlayer_FulfillsRequests: a sequence player fulfills scoped root-motion/bone (label-resolved) requests into the bundle's unbound maps; an unknown curve request is skipped.
+//   - PoseAttribute_BoneRequest_RelativeToCurrentRootFrame: bone results are anchored in the source's current root-motion frame - root travel before the request (a window starting mid-sequence) never leaks into the value.
+//   - PoseAttribute_MLSimProducer_FulfillsAnalytic: a synthetic source (ML stand-in) fulfills all three request types with exact closed-form values through an intermediate modifier.
+//   - PoseAttribute_Blend50_BlendsAndCarriesResults: request results blend through a two-way blend when both sides fulfill; one-sided results carry through unchanged.
 
 namespace UE::UAF::Tests
 {
@@ -375,6 +602,77 @@ namespace UE::UAF::Tests::NotifyHandler::Pipeline
 		Controller.SetFrameRate(FrameRate, false);
 		Controller.SetNumberOfFrames(NumFrames, false);
 		Controller.CloseBracket(false);
+		Sequence->WaitOnExistingCompression();
+		return Sequence;
+	}
+
+	// Creates a transient sequence whose root bone travels linearly at InRootVelocity from time zero, with root motion enabled.
+	static UAnimSequence* CreateTransientRootMotionAnimSequence(USkeleton* InSkeleton, float InDurationSeconds, int32 InFps, const FVector& InRootVelocity)
+	{
+		// The default sequencer-backed data model evaluates hand-authored transient sequences as reference pose (only real imports set up its FKControlRig track).
+		// Suspending the model-class features makes new sequences fall back to the legacy direct-track model, whose authored keys evaluate and compress correctly.
+		struct FScopedLegacyAnimDataModel final
+		{
+			TArray<UE::Anim::DataModel::IAnimationDataModels*> SuspendedFeatures;
+
+			FScopedLegacyAnimDataModel()
+			{
+				IModularFeatures& Features = IModularFeatures::Get();
+				const FName FeatureName = UE::Anim::DataModel::IAnimationDataModels::GetModularFeatureName();
+				SuspendedFeatures = Features.GetModularFeatureImplementations<UE::Anim::DataModel::IAnimationDataModels>(FeatureName);
+				for (UE::Anim::DataModel::IAnimationDataModels* Feature : SuspendedFeatures)
+				{
+					Features.UnregisterModularFeature(FeatureName, Feature);
+				}
+			}
+			~FScopedLegacyAnimDataModel()
+			{
+				IModularFeatures& Features = IModularFeatures::Get();
+				const FName FeatureName = UE::Anim::DataModel::IAnimationDataModels::GetModularFeatureName();
+				for (UE::Anim::DataModel::IAnimationDataModels* Feature : SuspendedFeatures)
+				{
+					Features.RegisterModularFeature(FeatureName, Feature);
+				}
+			}
+		};
+		const FScopedLegacyAnimDataModel ScopedLegacyModel;
+
+		UAnimSequence* Sequence = NewObject<UAnimSequence>(GetTransientPackage(), NAME_None, RF_Transient);
+		Sequence->SetSkeleton(InSkeleton);
+		Sequence->bEnableRootMotion = true;
+
+		const FFrameRate FrameRate(InFps, 1);
+		const int32 NumFrames = FMath::Max(1, FMath::CeilToInt(InDurationSeconds * InFps));
+		const FName RootBoneName = InSkeleton->GetReferenceSkeleton().GetBoneName(0);
+		const FTransform RootRefTransform = InSkeleton->GetReferenceSkeleton().GetRefBonePose()[0];
+
+		TArray<FVector3f> PosKeys;
+		TArray<FQuat4f> RotKeys;
+		TArray<FVector3f> ScaleKeys;
+		PosKeys.Reserve(NumFrames + 1);
+		RotKeys.Reserve(NumFrames + 1);
+		ScaleKeys.Reserve(NumFrames + 1);
+		for (int32 Key = 0; Key <= NumFrames; ++Key)
+		{
+			const float KeyTime = static_cast<float>(Key) / static_cast<float>(InFps);
+			PosKeys.Add(FVector3f(RootRefTransform.GetTranslation() + InRootVelocity * KeyTime));
+			RotKeys.Add(FQuat4f(RootRefTransform.GetRotation()));
+			ScaleKeys.Add(FVector3f(RootRefTransform.GetScale3D()));
+		}
+
+		IAnimationDataController& Controller = Sequence->GetController();
+		Controller.OpenBracket(NSLOCTEXT("UAFNotifyPipelineTest", "InitRootMotionSequence", "InitRootMotionSequence"), false);
+		Controller.InitializeModel();
+		Controller.SetFrameRate(FrameRate, false);
+		Controller.SetNumberOfFrames(NumFrames, false);
+		Controller.AddBoneCurve(RootBoneName, false);
+		Controller.SetBoneTrackKeys(RootBoneName, PosKeys, RotKeys, ScaleKeys, false);
+		// Imports mark the model populated before closing the bracket - without it the authored track never reaches the samplers.
+		Controller.NotifyPopulated();
+		Controller.CloseBracket(false);
+
+		// Samplers read the compressed side, which is still the empty initialize-time state here - compress the authored track synchronously.
+		Sequence->CacheDerivedDataForCurrentPlatform();
 		Sequence->WaitOnExistingCompression();
 		return Sequence;
 	}
@@ -4136,6 +4434,713 @@ TEST_CLASS(FUAFNotifyHandlerPipelineTests, "Animation.UAF.NotifyHandler.Pipeline
 				ASSERT_THAT(AreEqual(GetInt(TEXT("bThirdNodeRead")),  1));
 
 				SystemRef.Reset();
+			});
+	}
+
+};
+
+TEST_CLASS(FUAFImmediateNotifyTests, "Animation.UAF.NotifyHandler.Immediate")
+{
+	// Everything below drives a 2s looping sequence in 0.1s ticks with a span at [0.3, 0.6]:
+	//   frame k advances (k-1)*0.1 -> k*0.1; prediction for frame k+1 samples (k*0.1, 0.1).
+	//   The span is first predicted during frame 3, so immediate Begin lands at frame 4's begin,
+	//   Ticks follow while predicted active, and End lands around frame 7's begin.
+	static constexpr float SpanStart = 0.3f;
+	static constexpr float SpanDuration = 0.3f;
+	static constexpr int32 NumFrames = 10;
+
+	// Per-frame observations of one driven system.
+	struct FDriveResult
+	{
+		bool bBuilt = false;
+		TArray<bool> ObservedAtTopPerFrame;
+		TArray<int32> AlivePerFrame;
+	};
+
+	static TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeSequencePlayerDesc(UAnimSequence* InSequence)
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
+		Desc.InitializeAs<UE::UAF::FUAFSequencePlayerNodeDesc>();
+		UE::UAF::FUAFSequencePlayerNodeDesc& PlayerDesc = Desc.GetMutable<UE::UAF::FUAFSequencePlayerNodeDesc>();
+		PlayerDesc.Sequence = InSequence;
+		PlayerDesc.LoopMode = UE::UAF::EAnimAssetLoopMode::ForceLoop;
+		return Desc;
+	}
+
+	// Builds a one-run-node system playing InAnimNodeDesc, optionally with an observer copy
+	// (Get "X" -> Set "ObservedAtTop") exec-chained BEFORE the run node, then drives NumFrames.
+	// The observer proves begin-execution writes are visible to logic running ahead of the animation.
+	static FDriveResult BuildAndDrive(UUAFSharedVariables* InSV, USkeletalMesh* InSkeletalMesh,
+		const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InAnimNodeDesc, bool bInWireObserver)
+	{
+		using namespace UE::UAF::Tests;
+		using namespace UE::UAF::Tests::NotifyHandler;
+		using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+		FDriveResult Result;
+
+		UUAFSystem* System = Cast<UUAFSystem>(
+			UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(GetTransientPackage()), UUAFSystem::StaticClass()));
+		if (System == nullptr || UAFTestsUtilities::AddSharedVariables(System, InSV) == nullptr)
+		{
+			return Result;
+		}
+
+		UUAFSystem_EditorData* SystemED = Cast<UUAFSystem_EditorData>(UE::UAF::UncookedOnly::FUtils::GetEditorData(System));
+		IRigVMClientHost* Host = Cast<IRigVMClientHost>(SystemED);
+		if (Host == nullptr)
+		{
+			return Result;
+		}
+		URigVMGraph* RigGraph = Host->GetControllerByName(TEXT("RigVMGraph"))->GetGraph();
+		UEdGraph* ParentGraph = Cast<UEdGraph>(Host->GetEditorObjectForRigVMGraph(RigGraph));
+		URigVMController* Ctrl = Host->GetController(RigGraph);
+
+		TArray<UEdGraphPin*> FromPins;
+		UEdGraphNode* RunAnimNode = UAFTestsUtilities::AddUnitNode(ParentGraph,
+			FRigUnit_RunAnimNode_v2::StaticStruct()->GetPathName(), FromPins, FVector2f(400.0f, 0.0f));
+		if (RunAnimNode == nullptr || Ctrl == nullptr)
+		{
+			return Result;
+		}
+
+		UE::UAF::FUAFAnimNodeDescEx Ex;
+		Ex.SetBase(InAnimNodeDesc);
+		FString DescText;
+		UE::UAF::FUAFAnimNodeDescEx::StaticStruct()->ExportText(DescText, &Ex, nullptr, nullptr, PPF_None, nullptr);
+		if (!Ctrl->SetPinDefaultValue(RunAnimNode->GetFName().ToString() + TEXT(".AnimNode"), DescText, true, true, false, false))
+		{
+			return Result;
+		}
+
+		if (bInWireObserver)
+		{
+			// PrePhysics -> Set(ObservedAtTop = X) -> RunAnimNode.
+			URigVMVariableNode* GetX = UAFTestsUtilities::AddVariableGetterNode(System, RigGraph, TEXT("X"), TEXT("bool"));
+			URigVMVariableNode* SetObserved = AddVariableSetterNode(System, RigGraph, TEXT("ObservedAtTop"), TEXT("bool"));
+			if (GetX == nullptr || SetObserved == nullptr)
+			{
+				return Result;
+			}
+			if (!UAFTestsUtilities::LinkPinsInGraph(System, RigGraph, GetX->GetName() + TEXT(".Value"), SetObserved->GetName() + TEXT(".Value"))
+				|| !UAFTestsUtilities::AddLink(System, TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), SetObserved->GetName() + TEXT(".ExecuteContext"))
+				|| !UAFTestsUtilities::AddLink(System, SetObserved->GetName() + TEXT(".ExecuteContext"), RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext")))
+			{
+				return Result;
+			}
+		}
+		else
+		{
+			if (!UAFTestsUtilities::AddLink(System, TEXT("RigUnit_AnimNextPrePhysicsEvent.ExecuteContext"), RunAnimNode->GetFName().ToString() + TEXT(".ExecuteContext")))
+			{
+				return Result;
+			}
+		}
+		UUAFTestBlueprintLibrary::RecompileVM(System);
+
+		UWorld* World = UE::UAF::Tests::FUtils::GetWorld();
+		if (World == nullptr)
+		{
+			return Result;
+		}
+		UE::UAF::FSystemReference SystemRef(FUAFSystemFactoryAsset_System(System), World, EAnimNextModuleInitMethod::None);
+		if (!SystemRef.IsValid())
+		{
+			return Result;
+		}
+
+		FStubOutputAdapter Adapter;
+		Adapter.SkeletalMesh = InSkeletalMesh;
+		SystemRef.QueueTask([&Adapter](const UE::UAF::FModuleTaskContext& InCtx)
+		{
+			InCtx.AccessComponent<FUAFSystemOutputComponent>([&Adapter](FUAFSystemOutputComponent& InOutputComp)
+			{
+				InOutputComp.BindSystemOutputAdapter(Adapter);
+			});
+		});
+
+		auto GetBoolVar = [&SystemRef, InSV](FName InVarName) -> bool
+		{
+			bool bValue = false;
+			SystemRef.ReadVariable(FAnimNextVariableReference::FromName(InVarName, InSV), FAnimNextParamType::GetType<bool>(),
+				[&bValue](TConstArrayView<uint8> InData) { if (InData.Num() == sizeof(bool)) { FMemory::Memcpy(&bValue, InData.GetData(), sizeof(bool)); } });
+			return bValue;
+		};
+
+		const FName PrePhysics = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
+		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
+		{
+			SystemRef.RunEvent(PrePhysics, 0.1f);
+			Result.ObservedAtTopPerFrame.Add(bInWireObserver ? GetBoolVar(TEXT("ObservedAtTop")) : false);
+			Result.AlivePerFrame.Add(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount);
+		}
+
+		SystemRef.Reset();
+		Result.bBuilt = true;
+		return Result;
+	}
+
+	TEST_METHOD(ImmediateSetVariable_WriteAndRestoreObservableAtFrameTop)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Production Set Variable immediate notify: write at span begin / restore default at span end, observed before the run node"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_ImmediateSetVariable")));
+				ASSERT_THAT(IsNotNull(SV));
+				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("X"),             TEXT("False"));
+				UAFTestsUtilities::AddVariable(SV, FAnimNextParamType::GetType<bool>(), TEXT("ObservedAtTop"), TEXT("False"));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				// Production notify: write X=true for the span; the handler restores the asset default (false) at End.
+				UUAFSetVariableNotifyState* NotifyState = NewObject<UUAFSetVariableNotifyState>(Sequence);
+				NotifyState->Variable = FAnimNextVariableReference::FromName(TEXT("X"), SV);
+				NotifyState->Value.AddProperties({ FPropertyBagPropertyDesc(TEXT("X"), EPropertyBagPropertyType::Bool) });
+				NotifyState->Value.SetValueBool(TEXT("X"), true);
+				AddUAFNotifyStateToSequence(Sequence, NotifyState, SpanStart, SpanDuration);
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeSequencePlayerDesc(Sequence), /*bInWireObserver=*/ true);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				// The observer runs before the run node, so any true frame proves the begin-execution write.
+				int32 FirstTrue = INDEX_NONE;
+				int32 LastTrue = INDEX_NONE;
+				int32 TrueCount = 0;
+				for (int32 Frame = 0; Frame < Result.ObservedAtTopPerFrame.Num(); ++Frame)
+				{
+					if (Result.ObservedAtTopPerFrame[Frame])
+					{
+						FirstTrue = (FirstTrue == INDEX_NONE) ? Frame : FirstTrue;
+						LastTrue = Frame;
+						++TrueCount;
+					}
+				}
+				ASSERT_THAT(IsTrue(FirstTrue != INDEX_NONE));
+				// 0-indexed: the span's first predicted frame publishes at frame 2 (advance 0.2->0.3), so
+				// the write must be observable by frame index 3-4 and never before index 2.
+				ASSERT_THAT(IsTrue(FirstTrue >= 2 && FirstTrue <= 4));
+				// Contiguous true window matching the span, then the End restore holds for the tail.
+				ASSERT_THAT(AreEqual(TrueCount, LastTrue - FirstTrue + 1));
+				ASSERT_THAT(IsTrue(LastTrue <= 7));
+				ASSERT_THAT(IsFalse(Result.ObservedAtTopPerFrame[NumFrames - 1]));
+			});
+	}
+
+	TEST_METHOD(ImmediateSpanLifecycle_SingleBeginTickEnd)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Immediate span dispatches exactly one Begin and one End from the begin-execution path - no inline double dispatch"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				UUAFImmediateRecordingStateTestHandler::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_ImmediateLifecycle")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				UUAFImmediateTestNotifyState* NotifyState = NewObject<UUAFImmediateTestNotifyState>(Sequence);
+				SetNotifyHandler(NotifyState, GetMutableDefault<UUAFImmediateRecordingStateTestHandler>());
+				AddUAFNotifyStateToSequence(Sequence, NotifyState, SpanStart, SpanDuration);
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeSequencePlayerDesc(Sequence), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				// One Begin + one End; a Tick per predicted-active frame. Double dispatch (immediate plus
+				// inline/end-of-frame) would inflate Begin or End beyond 1.
+				ASSERT_THAT(AreEqual(UUAFImmediateRecordingStateTestHandler::BeginCount, 1));
+				ASSERT_THAT(AreEqual(UUAFImmediateRecordingStateTestHandler::EndCount, 1));
+				ASSERT_THAT(IsTrue(UUAFImmediateRecordingStateTestHandler::TickCount >= 2 && UUAFImmediateRecordingStateTestHandler::TickCount <= 5));
+				ASSERT_THAT(IsTrue(UUAFImmediateRecordingStateTestHandler::bBeginHadVariablesOwner));
+			});
+	}
+
+	TEST_METHOD(SpawnModifier_NamedSite_SpawnsUpdatesAndPrunes)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Spawn-modifier notify injects a test modifier at a named site for the span, then it is pruned and destroyed"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				UE::UAF::FUAFTestNotifySpawnedModifierNode::ResetCounters();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_SpawnNamedSite")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				UUAFTestSpawnModifierNotifyState* NotifyState = NewObject<UUAFTestSpawnModifierNotifyState>(Sequence);
+				NotifyState->SiteTag = GetUAFTestInjectionSiteTag();
+				AddUAFNotifyStateToSequence(Sequence, NotifyState, SpanStart, SpanDuration);
+
+				// Run node hosts a named injection site whose Base is the sequence player.
+				TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> SiteDesc;
+				SiteDesc.InitializeAs<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+				UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc& Site = SiteDesc.GetMutable<UE::UAF::FUAFNotifyInjectionSiteAnimNodeDesc>();
+				Site.SiteTag = GetUAFTestInjectionSiteTag();
+				Site.Base.SetBase(MakeSequencePlayerDesc(Sequence));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, SiteDesc, /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				// Spawned while the span was predicted active, updated + evaluated per frame, destroyed after.
+				int32 MaxAlive = 0;
+				for (int32 Alive : Result.AlivePerFrame)
+				{
+					MaxAlive = FMath::Max(MaxAlive, Alive);
+				}
+				ASSERT_THAT(AreEqual(MaxAlive, 1));
+				ASSERT_THAT(AreEqual(UE::UAF::FUAFTestNotifySpawnedModifierNode::AliveCount, 0));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestNotifySpawnedModifierNode::UpdateCount >= 2));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestPassthroughAnimOp::EvalCount >= 2));
+			});
+	}
+
+	// -------------------------------------------------------------------------------------------
+	// Motion data requests
+	// -------------------------------------------------------------------------------------------
+
+	// Namespace the pose-attribute tests register and read results under.
+	static inline const FName PoseAttributeTestNamespace = FName(TEXT("UAF::Test"));
+
+	// Namespaced form of a test output name, matching what fulfillers publish.
+	static FName ResolvedTestName(FName InName)
+	{
+		return FName(*FString::Printf(TEXT("%s::%s"), *PoseAttributeTestNamespace.ToString(), *InName.ToString()));
+	}
+
+	static FInstancedStruct MakeRootMotionRequest(FName InName, float InOffset,
+		EUAFPoseAttributeRequestMode InMode = EUAFPoseAttributeRequestMode::GetOrAdd)
+	{
+		FInstancedStruct Request;
+		Request.InitializeAs<FUAFRootMotionDeltaRequest>(ResolvedTestName(InName));
+		FUAFRootMotionDeltaRequest& Data = Request.GetMutable<FUAFRootMotionDeltaRequest>();
+		Data.SampleOffsetTime = InOffset;
+		Data.Mode = InMode;
+		return Request;
+	}
+
+	static FInstancedStruct MakeBoneRequest(FName InName, float InOffset, const FUAFBoneTransformLabelBinding& InBoneLabel = FUAFBoneTransformLabelBinding())
+	{
+		FInstancedStruct Request;
+		Request.InitializeAs<FUAFBoneAttributeRequest>(ResolvedTestName(InName));
+		FUAFBoneAttributeRequest& Data = Request.GetMutable<FUAFBoneAttributeRequest>();
+		Data.SampleOffsetTime = InOffset;
+		Data.BoneLabel = InBoneLabel;
+		return Request;
+	}
+
+	static FInstancedStruct MakeCurveRequest(FName InName, FName InCurveName, float InOffset)
+	{
+		FInstancedStruct Request;
+		Request.InitializeAs<FUAFCurveSampleRequest>(ResolvedTestName(InName));
+		FUAFCurveSampleRequest& Data = Request.GetMutable<FUAFCurveSampleRequest>();
+		Data.CurveName = InCurveName;
+		Data.SampleOffsetTime = InOffset;
+		return Request;
+	}
+
+	static TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeMotionSourceDesc(
+		const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InInput,
+		const FVector& InRootMotionVelocity, const FVector& InPoseTranslationPerSecond,
+		float InCurveBase, float InCurveSlope, bool bInFulfill)
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
+		Desc.InitializeAs<UE::UAF::FUAFTestMotionSourceNodeDesc>();
+		UE::UAF::FUAFTestMotionSourceNodeDesc& Source = Desc.GetMutable<UE::UAF::FUAFTestMotionSourceNodeDesc>();
+		Source.Input = InInput;
+		Source.RootMotionVelocity = InRootMotionVelocity;
+		Source.PoseTranslationPerSecond = InPoseTranslationPerSecond;
+		Source.CurveBase = InCurveBase;
+		Source.CurveSlope = InCurveSlope;
+		Source.bFulfillRequests = bInFulfill;
+		return Desc;
+	}
+
+	static TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> MakeRequestProbeDesc(const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>& InInput)
+	{
+		TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Desc;
+		Desc.InitializeAs<UE::UAF::FUAFTestMotionRequestProbeNodeDesc>();
+		Desc.GetMutable<UE::UAF::FUAFTestMotionRequestProbeNodeDesc>().Input = InInput;
+		return Desc;
+	}
+
+	static void ResetPoseAttributeTestState()
+	{
+		UE::UAF::FUAFTestMotionProbeAnimOp::ResetProbe();
+		UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Reset();
+		UE::UAF::FUAFTestMotionSourceAnimOp::FulfilledRequestCount = 0;
+	}
+
+	TEST_METHOD(PoseAttribute_Component_AddRules)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Identical GetOrAdd requests coalesce (per-holder handles); name collisions ensure and are rejected with the first request keeping the name"), [&]()
+			{
+				using namespace UE::UAF;
+
+				// Collisions and zero offsets are provoked deliberately below; the component's ensures emit several error lines (condition, message, "Handled ensure", stack, blanks).
+				TestRunner->AddExpectedError(TEXT("Ensure condition failed"), EAutomationExpectedErrorFlags::Contains, -1);
+				TestRunner->AddExpectedError(TEXT("is already taken"), EAutomationExpectedErrorFlags::Contains, -1);
+				TestRunner->AddExpectedError(TEXT("Sample the current pose instead"), EAutomationExpectedErrorFlags::Contains, -1);
+				TestRunner->AddExpectedError(TEXT("Handled ensure"), EAutomationExpectedErrorFlags::Contains, -1);
+				TestRunner->AddExpectedError(TEXT("Stack:"), EAutomationExpectedErrorFlags::Contains, -1);
+				TestRunner->AddExpectedError(TEXT("\\[Callstack\\]"), EAutomationExpectedErrorFlags::Contains, -1);
+				TestRunner->AddExpectedError(TEXT("^$"), EAutomationExpectedErrorFlags::Contains, -1);
+
+				// The rejections below are deliberate, keep their ensures from breaking and reporting on manual runs
+				const FScopedEnsureSilencer EnsureSilencer;
+
+				FUAFPoseAttributeRequestComponent Component;
+
+				// Requesting nodes are opaque identity keys the component never dereferences - any
+				// distinct non-null pointer works for exercising the add rules.
+				uint8 NodeStorage[2] = { 0, 0 };
+				const FUAFAnimNode* NodeA = reinterpret_cast<const FUAFAnimNode*>(&NodeStorage[0]);
+				const FUAFAnimNode* NodeB = reinterpret_cast<const FUAFAnimNode*>(&NodeStorage[1]);
+
+				const int32 InitialRevision = Component.GetRegistrationRevision();
+
+				const int64 SharedFirst = Component.AddRequest(NodeA, MakeRootMotionRequest(TEXT("SharedRM"), 0.5f));
+				ASSERT_THAT(IsTrue(SharedFirst != INDEX_NONE));
+				ASSERT_THAT(IsTrue(Component.GetRegistrationRevision() != InitialRevision));
+
+				// Identical GetOrAdd coalesces onto the shared entry - each holder gets its own handle.
+				const int64 SharedSecond = Component.AddRequest(NodeB, MakeRootMotionRequest(TEXT("SharedRM"), 0.5f));
+				ASSERT_THAT(IsTrue(SharedSecond != INDEX_NONE));
+
+				// GetOrAdd with different parameters breaks the sharing contract - fails, first kept.
+				ASSERT_THAT(IsTrue(Component.AddRequest(NodeA, MakeRootMotionRequest(TEXT("SharedRM"), 0.9f)) == INDEX_NONE));
+
+				// Add mode never reuses: a duplicate name fails even when identical.
+				ASSERT_THAT(IsTrue(Component.AddRequest(NodeA, MakeRootMotionRequest(TEXT("UniqueRM"), 0.5f, EUAFPoseAttributeRequestMode::Add)) != INDEX_NONE));
+				ASSERT_THAT(IsTrue(Component.AddRequest(NodeA, MakeRootMotionRequest(TEXT("UniqueRM"), 0.5f, EUAFPoseAttributeRequestMode::Add)) == INDEX_NONE));
+
+				ASSERT_THAT(IsTrue(Component.AddRequest(NodeA, MakeBoneRequest(TEXT("SomeBone"), 0.5f)) != INDEX_NONE));
+
+				// Zero offsets are rejected at request time and on update; valid offsets update fine.
+				ASSERT_THAT(IsTrue(Component.AddRequest(NodeA, MakeRootMotionRequest(TEXT("ZeroRM"), 0.0f)) == INDEX_NONE));
+				ASSERT_THAT(IsFalse(Component.UpdateRequestSampleOffset(SharedFirst, 0.0f)));
+				ASSERT_THAT(IsTrue(Component.UpdateRequestSampleOffset(SharedFirst, 0.25f)));
+
+				// A coalesced entry lives until its last holder removes it: the name stays taken
+				// after the first removal, and frees only after the second.
+				Component.RemoveRequest(SharedFirst);
+				ASSERT_THAT(IsTrue(Component.AddRequest(NodeA, MakeRootMotionRequest(TEXT("SharedRM"), 0.9f)) == INDEX_NONE));
+				Component.RemoveRequest(SharedSecond);
+				ASSERT_THAT(IsTrue(Component.AddRequest(NodeA, MakeRootMotionRequest(TEXT("SharedRM"), 0.9f)) != INDEX_NONE));
+
+				// Stale handles no-op (removing twice is safe).
+				Component.RemoveRequest(SharedSecond);
+			});
+	}
+
+	TEST_METHOD(PoseAttribute_SequencePlayer_FulfillsRequests)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A sequence player fulfills scoped requests: root motion + sampled pose published, unknown curve skipped"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				ResetPoseAttributeTestState();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+				Sequence->bEnableRootMotion = true;
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeSeq")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				// Bone identity goes through the abstract skeleton label system: wire the
+				// skeleton's UAF user data to the test label binding (fulfillment resolves the
+				// label against the evaluation context's binding).
+				UAbstractSkeletonLabelCollection* LabelCollection = LoadObject<UAbstractSkeletonLabelCollection>(
+					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelCollection.SkeletalCube_LabelCollection"));
+				ASSERT_THAT(IsNotNull(LabelCollection));
+				UAbstractSkeletonLabelBinding* LabelBinding = LoadObject<UAbstractSkeletonLabelBinding>(
+					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
+				ASSERT_THAT(IsNotNull(LabelBinding));
+
+				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(SkeletalMesh->GetSkeleton());
+				ASSERT_THAT(IsNotNull(UserData));
+				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
+					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
+				ASSERT_THAT(IsNotNull(LabelBindingProp));
+				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
+
+				FUAFBoneTransformLabelBinding BoneBinding;
+				for (const FUAFLabel& Label : LabelCollection->GetLabels())
+				{
+					if (Label.Label == TEXT("BoneLabel1"))
+					{
+						BoneBinding.LabelReference = FUAFLabelReference(LabelCollection, Label.Guid);
+						break;
+					}
+				}
+				ASSERT_THAT(IsNotNull(BoneBinding.LabelReference.LabelCollection.Get()));
+
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeRootMotionRequest(TEXT("TestRM"), 0.5f));
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeBoneRequest(TEXT("TestBone"), 0.5f, BoneBinding));
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeCurveRequest(TEXT("TestCurve"), TEXT("NoSuchCurve"), 0.5f));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeTransformName = ResolvedTestName(TEXT("TestRM"));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeBoneName = ResolvedTestName(TEXT("TestBone"));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeFloatName = ResolvedTestName(TEXT("TestCurve"));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(MakeSequencePlayerDesc(Sequence)), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				// The static test sequence has no movement: presence proves the plumbing; the
+				// identity value proves the extraction ran against the real asset.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().IsNearlyZero(0.01)));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastBoneFound));
+				// The curve doesn't exist on the sequence, so the request goes unfulfilled.
+				ASSERT_THAT(IsFalse(UE::UAF::FUAFTestMotionProbeAnimOp::bLastFloatFound));
+			});
+	}
+
+	TEST_METHOD(PoseAttribute_BoneRequest_RelativeToCurrentRootFrame)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Bone results are anchored in the source's current root-motion frame: root travel before the request never leaks into the value"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				ResetPoseAttributeTestState();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+
+				// Root travels from time zero, so by the last fulfillment (source time 1.0) 100 units of pre-request travel exist to leak.
+				const FVector RootVelocity(100.0, 0.0, 0.0);
+				UAnimSequence* Sequence = CreateTransientRootMotionAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30, RootVelocity);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeBoneFrame")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				// Bone identity goes through the abstract skeleton label system: wire the skeleton's UAF user data to the test label binding.
+				UAbstractSkeletonLabelCollection* LabelCollection = LoadObject<UAbstractSkeletonLabelCollection>(
+					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelCollection.SkeletalCube_LabelCollection"));
+				ASSERT_THAT(IsNotNull(LabelCollection));
+				UAbstractSkeletonLabelBinding* LabelBinding = LoadObject<UAbstractSkeletonLabelBinding>(
+					nullptr, TEXT("/UAFTestSuites/SkeletalCube_LabelBinding.SkeletalCube_LabelBinding"));
+				ASSERT_THAT(IsNotNull(LabelBinding));
+
+				UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(SkeletalMesh->GetSkeleton());
+				ASSERT_THAT(IsNotNull(UserData));
+				FObjectProperty* LabelBindingProp = CastField<FObjectProperty>(
+					UUAFSkeletonUserData::StaticClass()->FindPropertyByName(TEXT("LabelBinding")));
+				ASSERT_THAT(IsNotNull(LabelBindingProp));
+				LabelBindingProp->SetObjectPropertyValue_InContainer(UserData, LabelBinding);
+
+				FUAFBoneTransformLabelBinding BoneBinding;
+				for (const FUAFLabel& Label : LabelCollection->GetLabels())
+				{
+					if (Label.Label == TEXT("BoneLabel1"))
+					{
+						BoneBinding.LabelReference = FUAFLabelReference(LabelCollection, Label.Guid);
+						break;
+					}
+				}
+				ASSERT_THAT(IsNotNull(BoneBinding.LabelReference.LabelCollection.Get()));
+
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeRootMotionRequest(TEXT("TestRM"), 0.5f));
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeBoneRequest(TEXT("TestBone"), 0.5f, BoneBinding));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeTransformName = ResolvedTestName(TEXT("TestRM"));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeBoneName = ResolvedTestName(TEXT("TestBone"));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, MakeRequestProbeDesc(MakeSequencePlayerDesc(Sequence)), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				// The remaining root motion over [now, now + 0.5] is 50 units regardless of 'now'.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().X, 50.0, 0.5)));
+
+				// The bone value is its (static, ref-pose) transform composed to the locked root frame, re-anchored by the same 50-unit delta.
+				// Raw anim-space sampling would instead leak the full 150 units of travel from time zero for a root-adjacent bone.
+				const TOptional<FAbstractSkeleton_LabelBinding> Bound = LabelBinding->FindBinding(BoneBinding.LabelReference);
+				ASSERT_THAT(IsTrue(Bound.IsSet()));
+				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetSkeleton()->GetReferenceSkeleton();
+				const int32 LabeledBoneIndex = RefSkeleton.FindBoneIndex(Bound->AttributeName);
+				ASSERT_THAT(IsTrue(LabeledBoneIndex != INDEX_NONE));
+				FTransform ExpectedBone = RefSkeleton.GetRefBonePose()[LabeledBoneIndex];
+				for (int32 ParentIndex = RefSkeleton.GetParentIndex(LabeledBoneIndex); ParentIndex != INDEX_NONE; ParentIndex = RefSkeleton.GetParentIndex(ParentIndex))
+				{
+					ExpectedBone = ExpectedBone * RefSkeleton.GetRefBonePose()[ParentIndex];
+				}
+				ExpectedBone = ExpectedBone * FTransform(RootVelocity * 0.5);
+
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastBoneFound));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::LastBoneValue.GetTranslation().Equals(ExpectedBone.GetTranslation(), 0.5)));
+
+				ResetPoseAttributeTestState();
+			});
+	}
+
+	TEST_METHOD(PoseAttribute_MLSimProducer_FulfillsAnalytic)
+	{
+		TestCommandBuilder
+			.Do(TEXT("A synthetic (ML-sim) source fulfills requests with exact closed-form values through an intermediate modifier"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				ResetPoseAttributeTestState();
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeMLSim")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeRootMotionRequest(TEXT("TestRM"), 0.5f));
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeBoneRequest(TEXT("TestBone"), 0.5f));
+				UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeCurveRequest(TEXT("TestCurve"), NAME_None, 0.5f));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeTransformName = ResolvedTestName(TEXT("TestRM"));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeBoneName = ResolvedTestName(TEXT("TestBone"));
+				UE::UAF::FUAFTestMotionProbeAnimOp::ProbeFloatName = ResolvedTestName(TEXT("TestCurve"));
+
+				const TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> Chain = MakeRequestProbeDesc(
+					MakeMotionSourceDesc(MakeSequencePlayerDesc(Sequence),
+						/*RootMotionVelocity=*/ FVector(100.0, 0.0, 0.0),
+						/*PoseTranslationPerSecond=*/ FVector(0.0, 50.0, 0.0),
+						/*CurveBase=*/ 5.0f, /*CurveSlope=*/ 2.0f, /*bFulfill=*/ true));
+
+				const FDriveResult Result = BuildAndDrive(SV, SkeletalMesh, Chain, /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(Result.bBuilt));
+
+				// Root motion over the 0.5s offset at 100 u/s along X = 50 units.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().X, 50.0, 0.1)));
+
+				// Bone sampled at (source time 1.0 after 10 x 0.1s frames) + 0.5 = 1.5s -> Y = 75.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastBoneFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastBoneValue.GetTranslation().Y, 75.0, 0.1)));
+
+				// Curve at 1.5s -> 5 + 2 * 1.5 = 8.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastFloatFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastFloatValue, 8.0f, 0.01f)));
+			});
+	}
+
+	TEST_METHOD(PoseAttribute_Blend50_BlendsAndCarriesResults)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Request results blend through a two-way blend when both sides fulfill, and carry through unchanged when only one does"), [&]()
+			{
+				using namespace UE::UAF::Tests;
+				using namespace UE::UAF::Tests::NotifyHandler;
+				using namespace UE::UAF::Tests::NotifyHandler::Pipeline;
+
+				USkeletalMesh* SkeletalMesh = LoadEngineSkeletalCube();
+				ASSERT_THAT(IsNotNull(SkeletalMesh));
+				UAnimSequence* Sequence = CreateTransientAnimSequence(SkeletalMesh->GetSkeleton(), /*Duration=*/ 2.0f, /*Fps=*/ 30);
+				ASSERT_THAT(IsNotNull(Sequence));
+
+				UUAFSharedVariables* SV = CastChecked<UUAFSharedVariables>(
+					UAFTestsUtilities::CreateFactoryObject(
+						NewObject<UUAFSharedVariablesFactory>(GetTransientPackage()),
+						UUAFSharedVariables::StaticClass(), TEXT("SV_PoseAttributeBlend")));
+				ASSERT_THAT(IsNotNull(SV));
+				UUAFTestBlueprintLibrary::RecompileVM(SV);
+
+				auto MakeBlendChain = [&](bool bInSideBFulfills) -> TInstancedStruct<UE::UAF::FUAFAnimNodeDesc>
+				{
+					TInstancedStruct<UE::UAF::FUAFAnimNodeDesc> BlendDesc;
+					BlendDesc.InitializeAs<UE::UAF::FUAFTwoWayBlendDesc>();
+					UE::UAF::FUAFTwoWayBlendDesc& Blend = BlendDesc.GetMutable<UE::UAF::FUAFTwoWayBlendDesc>();
+					Blend.InputA.SetBase(MakeMotionSourceDesc(MakeSequencePlayerDesc(Sequence),
+						FVector(100.0, 0.0, 0.0), FVector(0.0, 40.0, 0.0), 0.0f, 0.0f, /*bFulfill=*/ true));
+					Blend.InputB.SetBase(MakeMotionSourceDesc(MakeSequencePlayerDesc(Sequence),
+						FVector(200.0, 0.0, 0.0), FVector(0.0, 80.0, 0.0), 0.0f, 0.0f, /*bFulfill=*/ bInSideBFulfills));
+					Blend.Alpha.SetConstantValue(0.5f);
+					Blend.bSyncPhase = false;
+					return MakeRequestProbeDesc(BlendDesc);
+				};
+
+				auto ConfigureRequests = []()
+				{
+					UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeRootMotionRequest(TEXT("TestRM"), 0.5f));
+					UE::UAF::FUAFTestMotionRequestProbeNode::RequestsToPost.Add(MakeBoneRequest(TEXT("TestBone"), 0.5f));
+					UE::UAF::FUAFTestMotionProbeAnimOp::ProbeTransformName = ResolvedTestName(TEXT("TestRM"));
+					UE::UAF::FUAFTestMotionProbeAnimOp::ProbeBoneName = ResolvedTestName(TEXT("TestBone"));
+				};
+
+				// Both fulfill: results blend at the two-way blend's 50% through the registered
+				// transform / bone-transform transformers.
+				ResetPoseAttributeTestState();
+				ConfigureRequests();
+				const FDriveResult BothResult = BuildAndDrive(SV, SkeletalMesh, MakeBlendChain(/*bInSideBFulfills=*/ true), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(BothResult.bBuilt));
+				// RM over 0.5s: A = 50, B = 100 -> blended 75. Bone at 1.5s: A = 60, B = 120 -> blended 90.
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().X, 75.0, 0.1)));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastBoneFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastBoneValue.GetTranslation().Y, 90.0, 0.1)));
+
+				// Only A fulfills: A's results carry through the blend unchanged (map-level carry).
+				ResetPoseAttributeTestState();
+				ConfigureRequests();
+				const FDriveResult CarryResult = BuildAndDrive(SV, SkeletalMesh, MakeBlendChain(/*bInSideBFulfills=*/ false), /*bInWireObserver=*/ false);
+				ASSERT_THAT(IsTrue(CarryResult.bBuilt));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastTransformFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastTransformValue.GetTranslation().X, 50.0, 0.1)));
+				ASSERT_THAT(IsTrue(UE::UAF::FUAFTestMotionProbeAnimOp::bLastBoneFound));
+				ASSERT_THAT(IsTrue(FMath::IsNearlyEqual(UE::UAF::FUAFTestMotionProbeAnimOp::LastBoneValue.GetTranslation().Y, 60.0, 0.1)));
+
+				ResetPoseAttributeTestState();
 			});
 	}
 

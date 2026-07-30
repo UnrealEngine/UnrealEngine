@@ -497,6 +497,14 @@ const UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFuncti
 
 void FAnimNextModuleInstance::BeginExecution(float InDeltaTime)
 {
+	// Run queued begin tasks first.
+	TArray<TUniqueFunction<void(void)>> BeginTasks = MoveTemp(NextBeginAnimTickTasks);
+	NextBeginAnimTickTasks.Reset();
+	for (TUniqueFunction<void(void)>& BeginTask : BeginTasks)
+	{
+		BeginTask();
+	}
+
 	// Give each component a chance to begin execution
 	for(TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
 	{
@@ -651,6 +659,11 @@ void FAnimNextModuleInstance::RunScriptEventByName(FName InEventName, float InDe
 void FAnimNextModuleInstance::RunTaskOnGameThreadAfterTick(TUniqueFunction<void(void)>&& InFunction)
 {
 	AfterTickGameThreadTasks.Emplace(MoveTemp(InFunction));
+}
+
+void FAnimNextModuleInstance::QueueTaskNextBeginAnimTick(TUniqueFunction<void(void)>&& InFunction)
+{
+	NextBeginAnimTickTasks.Emplace(MoveTemp(InFunction));
 }
 
 TArrayView<UE::UAF::FModuleEventTickFunction> FAnimNextModuleInstance::GetTickFunctions()

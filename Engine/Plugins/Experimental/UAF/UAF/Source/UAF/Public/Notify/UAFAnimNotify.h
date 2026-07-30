@@ -61,6 +61,9 @@ namespace UE::UAF::Notify
 	// Use this to filter notify sampling at the source so we never build predicted spans the dispatcher
 	// would discard anyway.
 	UE_API bool ShouldPredictNotify(const FAnimNotifyEvent& InEvent);
+
+	// True if InEvent is a UAF notify whose handler is immediate (GetIsImmediate).
+	UE_API bool IsImmediateNotify(const FAnimNotifyEvent& InEvent);
 }
 
 #undef UE_API

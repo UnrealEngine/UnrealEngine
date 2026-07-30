@@ -12,6 +12,7 @@ class UAnimSequenceBase;
 class USkeleton;
 class UUAFComponent;
 struct FAnimNextGraphLODPose;
+struct FUAFAssetInstance;
 
 /** 
  * Notify context passed to UUAFNotifyHandler events.
@@ -95,6 +96,12 @@ public:
 	// Sets the live skeleton ptr for label reads (transient WT data).
 	UE_API void SetPoseSkeleton(const USkeleton* InPoseSkeleton);
 
+	// Get live instance owning variables. Raw ptr into transient WT data, do not cache.
+	UE_API FUAFAssetInstance* GetVariablesOwner() const;
+
+	// Sets the variables owner ptr (transient WT data).
+	UE_API void SetVariablesOwner(FUAFAssetInstance* InVariablesOwner);
+
 private:
 
 	// Authored start time of the notify in the animation, in seconds.
@@ -140,6 +147,9 @@ private:
 
 	// Live skeleton for bone/abstract-skeleton label reads. Raw ptr into temp WT data, do not cache.
 	const USkeleton* PoseSkeleton = nullptr;
+
+	// Live shared variable owner the handler can read / write. Raw ptr into temp WT data, do not cache.
+	FUAFAssetInstance* VariablesOwner = nullptr;
 };
 
 #undef UE_API

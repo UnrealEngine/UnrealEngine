@@ -171,7 +171,8 @@ namespace UE::UAF
 		}
 
 		DecompressAnimOp.SetCapturedNotifyState(Context.GetTotalWeight(), IsBlendingOut());
-		
+		DecompressAnimOp.SetPoseAttributeRequestsView(GetPoseAttributeRequestsView(*this));
+
 		UAF_TRACE_ANIMNODE_VALUE(Context, this, "DeltaTime", DeltaTime);
 	}
 

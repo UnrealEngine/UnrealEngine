@@ -7,11 +7,137 @@
 #include "EvaluationVM/EvaluationTaskContext.h"
 #include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "Notify/UAFAnimNotify.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AnimOpCore/UAFAnimOpNotifyEvaluator.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
+#include "UAF/PoseAttribute/UAFPoseAttributeRequest.h"
+#include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
 
 namespace UE::UAF
 {
+	namespace Private
+	{
+		// @TODO: Consider moving this utility method to a shared place. Avoiding for now to keep change smaller.
+		static FName ResolveBoneLabelBoneName(const FUAFAnimOpValueEvaluationContext& EvaluationContext, const FUAFLabelBinding& InLabelBinding)
+		{
+			const UAbstractSkeletonLabelBinding* LabelBinding = EvaluationContext.GetLabelBinding();
+			if (LabelBinding == nullptr)
+			{
+				return NAME_None;
+			}
+
+			const TOptional<FAbstractSkeleton_LabelBinding> BindingDesc = LabelBinding->FindBinding(InLabelBinding.LabelReference);
+			if (!BindingDesc.IsSet())
+			{
+				return NAME_None;
+			}
+
+			if (InLabelBinding.LabelRequiredType != BindingDesc->Label.FindType())
+			{
+				return NAME_None;
+			}
+
+			return BindingDesc->AttributeName;
+		}
+
+		// Resolves requested pose attributes into the value bundle
+		static void ResolvePoseAttributeRequests(
+			const FUAFPoseAttributeRequestsView& PoseAttributeRequestsView,
+			const UAnimSequence* AnimSequence, float CurrentTime, float Duration, bool bIsLooping, bool bUseRawData,
+			const FUAFAnimOpValueEvaluationContext& EvaluationContext,
+			FPoseValueBundle& ValueBundle)
+		{
+			for (int32 RequestIndex = 0; RequestIndex < PoseAttributeRequestsView.Num(); ++RequestIndex)
+			{
+				const FInstancedStruct& RequestStruct = PoseAttributeRequestsView.GetRequest(RequestIndex);
+				const FUAFPoseAttributeRequest* Request = RequestStruct.GetPtr<FUAFPoseAttributeRequest>();
+				if (Request == nullptr)
+				{
+					continue;
+				}
+
+				// Zero offsets are rejected at registration, so one arriving here indicates a bookkeeping bug.
+				if (!ensureMsgf(Request->SampleOffsetTime > 0.0f, TEXT("Pose attribute request '%s' has a zero sample offset. Sample the current pose instead."), *Request->RequestName.ToString()))
+				{
+					continue;
+				}
+
+				const UScriptStruct* RequestType = RequestStruct.GetScriptStruct();
+
+				if (RequestType == FUAFRootMotionDeltaRequest::StaticStruct())
+				{
+					if (!AnimSequence->HasRootMotion())
+					{
+						continue;
+					}
+
+					const FAnimExtractContext RangeContext((double)CurrentTime, true, FDeltaTimeRecord(Request->SampleOffsetTime), bIsLooping);
+					const FTransform RootMotionDelta = AnimSequence->ExtractRootMotion(RangeContext);
+
+					ValueBundle.GetUnboundValueMaps().FindOrAdd<FTransformAnimationAttribute>()->Add(Request->RequestName, FTransformAnimationAttribute{ RootMotionDelta });
+				}
+				else if (RequestType == FUAFBoneAttributeRequest::StaticStruct())
+				{
+					const FUAFBoneAttributeRequest& BoneRequest = RequestStruct.Get<FUAFBoneAttributeRequest>();
+					if (BoneRequest.BoneLabel.LabelReference.LabelCollection == nullptr)
+					{
+						continue;
+					}
+
+					const FName BoneName = ResolveBoneLabelBoneName(EvaluationContext, BoneRequest.BoneLabel);
+					const FReferenceSkeleton& RefSkeleton = AnimSequence->GetSkeleton()->GetReferenceSkeleton();
+					const int32 SkeletonBoneIndex = RefSkeleton.FindBoneIndex(BoneName);
+					if (SkeletonBoneIndex == INDEX_NONE)
+					{
+						continue;
+					}
+
+					float SampleTime = CurrentTime;
+					FAnimationRuntime::AdvanceTime(bIsLooping, Request->SampleOffsetTime, SampleTime, Duration);
+					const FAnimExtractContext SampleContext((double)SampleTime, true, FDeltaTimeRecord(), bIsLooping);
+
+					// Compose the parent chain bone-by-bone with the root kept ref-pose locked to match root motion extraction
+					FTransform BoneRelativeToRoot = FTransform::Identity;
+					for (int32 BoneIndex = SkeletonBoneIndex; BoneIndex != INDEX_NONE; BoneIndex = RefSkeleton.GetParentIndex(BoneIndex))
+					{
+						FTransform BoneTransform = RefSkeleton.GetRefBonePose()[BoneIndex];
+						if (RefSkeleton.GetParentIndex(BoneIndex) != INDEX_NONE)
+						{
+							AnimSequence->GetBoneTransform(BoneTransform, FSkeletonPoseBoneIndex(BoneIndex), SampleContext, bUseRawData);
+						}
+						BoneRelativeToRoot = BoneRelativeToRoot * BoneTransform;
+					}
+
+					// Convert from component to current-root-transform-relative world
+					FTransform RootMotionToSample = FTransform::Identity;
+					if (AnimSequence->HasRootMotion())
+					{
+						RootMotionToSample = AnimSequence->ExtractRootMotion(FAnimExtractContext((double)CurrentTime, true, FDeltaTimeRecord(Request->SampleOffsetTime), bIsLooping));
+					}
+
+					const FTransform BoneRelativeToNow = BoneRelativeToRoot * RootMotionToSample;
+					ValueBundle.GetUnboundValueMaps().FindOrAdd<FTransformAnimationAttribute>()->Add(Request->RequestName, FTransformAnimationAttribute{ BoneRelativeToNow });
+				}
+				else if (RequestType == FUAFCurveSampleRequest::StaticStruct())
+				{
+					const FUAFCurveSampleRequest& CurveRequest = RequestStruct.Get<FUAFCurveSampleRequest>();
+					if (CurveRequest.CurveName.IsNone() || !AnimSequence->HasCurveData(CurveRequest.CurveName, false))
+					{
+						continue;
+					}
+
+					float SampleTime = CurrentTime;
+					FAnimationRuntime::AdvanceTime(bIsLooping, Request->SampleOffsetTime, SampleTime, Duration);
+					const FAnimExtractContext SampleContext((double)SampleTime, false, FDeltaTimeRecord(), bIsLooping);
+					const float CurveValue = AnimSequence->EvaluateCurveData(CurveRequest.CurveName, SampleContext);
+
+					ValueBundle.GetUnboundValueMaps().FindOrAdd<FFloatAnimationAttribute>()->Add(Request->RequestName, FFloatAnimationAttribute{ CurveValue });
+				}
+			}
+
+		}
+	}
+
 	FUAFDecompressAnimSequenceAnimOp::FUAFDecompressAnimSequenceAnimOp()
 		: FUAFAnimOp(0, 1)
 	{
@@ -109,6 +235,12 @@ namespace UE::UAF
 					}
 				}
 			}
+
+			// Resolve pose attribute requests if any
+			if (PoseAttributeRequestsView != nullptr && !PoseAttributeRequestsView->IsEmpty())
+			{
+				Private::ResolvePoseAttributeRequests(*PoseAttributeRequestsView, AnimSequencePtr, CurrentTime, Duration, bIsLooping, bUseRawData, AnimOpEvaluationContext, ValueBundle);
+			}
 		}
 
 		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(ValueBundle)));
@@ -162,6 +294,13 @@ namespace UE::UAF
 				Entry.Weight = CapturedNotifyWeight;
 				Entry.bIsBlendingOut = bCapturedNotifyIsBlendingOut;
 				Entry.SourceAnim = AnimSequencePtr;
+
+				if (UE::UAF::Notify::IsImmediateNotify(*Event) && Event->GetTriggerTime() > CurrentTime)
+				{
+					// Immediate notify found that is genuinely predicted. Push into notify queue.
+					// If trigger time is less than current it naturally falls into the notify queue above.
+					Notifies.Add(Entry);
+				}
 			}
 		}
 	}

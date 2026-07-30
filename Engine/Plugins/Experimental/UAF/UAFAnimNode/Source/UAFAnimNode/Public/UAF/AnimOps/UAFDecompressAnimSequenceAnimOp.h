@@ -5,11 +5,17 @@
 #include "CoreMinimal.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimSequenceBase.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #include "UAFDecompressAnimSequenceAnimOp.generated.h"
 
 #define UE_API UAFANIMNODE_API
+
+namespace UE::UAF
+{
+	struct FUAFPoseAttributeRequestsView;
+}
 
 namespace UE::UAF
 {
@@ -63,6 +69,10 @@ namespace UE::UAF
 		// Sets whether this op emits the sequence's notifies during the notify pass
 		void SetExtractNotifies(bool bInExtractNotifies);
 
+		// Sets the pose-attribute requests view to fulfill during value evaluation. Bound by the
+		// owning node during its update; lifetime externally managed (valid through the frame).
+		void SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView);
+
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 		UE_API virtual void EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator) override;
@@ -112,6 +122,9 @@ namespace UE::UAF
 
 		// Blend out state captured from the update context. For notify filtering.
 		bool bCapturedNotifyIsBlendingOut = false;
+
+		// Pose-attribute requests to fulfill during evaluation, bound by the owning node.
+		const FUAFPoseAttributeRequestsView* PoseAttributeRequestsView = nullptr;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
@@ -126,6 +139,11 @@ namespace UE::UAF
 	inline void FUAFDecompressAnimSequenceAnimOp::SetExtractNotifies(bool bInExtractNotifies)
 	{
 		bExtractNotifies = bInExtractNotifies;
+	}
+
+	inline void FUAFDecompressAnimSequenceAnimOp::SetPoseAttributeRequestsView(const FUAFPoseAttributeRequestsView* InRequestsView)
+	{
+		PoseAttributeRequestsView = InRequestsView;
 	}
 
 	inline const UAnimSequence* FUAFDecompressAnimSequenceAnimOp::GetAnimSequence() const

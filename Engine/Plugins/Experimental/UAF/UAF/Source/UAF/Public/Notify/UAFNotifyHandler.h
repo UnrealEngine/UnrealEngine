@@ -86,11 +86,17 @@ public:
 	// Sets the lifecycle dispatched on a mid-span winner switch.
 	UE_API void SetStateSwitchBehavior(EUAFNotifyStateSwitchBehavior InStateSwitchBehavior);
 
-	// Get whether this handler's notifies are speculatively sampled one frame ahead.
+	// Get whether notifies are sampled one frame ahead. Always true for immediate handlers.
 	UE_API bool GetShouldPredictNotify() const;
 
 	// Sets whether this handler's notifies are speculatively sampled one frame ahead.
 	UE_API void SetShouldPredictNotify(bool bInShouldPredictNotify);
+
+	// Get whether this handler's notify states fire one frame early from the predicted look-ahead.
+	UE_API bool GetIsImmediate() const;
+
+	// Sets whether this handler's notify states fire one frame early from the look-ahead. Implies prediction.
+	UE_API void SetIsImmediate(bool bInImmediateNotify);
 
 	// Override true if this is native and should execute the C++ virtuals below (Not RigVM Scripts).
 	virtual bool IsNativeNotifyHandler() const { return false; }
@@ -130,6 +136,10 @@ private:
 	UPROPERTY(EditAnywhere, Category="Notify", meta=(AllowPrivateAccess="true"))
 	bool bShouldPredictNotify = false;
 
+	// True to fire this handler's notify states one frame early. Use QueueTaskNextBeginAnimTick to fire at next frame begin if needed.
+	UPROPERTY(EditAnywhere, Category="Notify", meta=(AllowPrivateAccess="true"))
+	bool bImmediateNotify = false;
+	
 	friend class UUAFNotifyHandlerFactory;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 };
