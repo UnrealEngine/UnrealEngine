@@ -5069,7 +5069,18 @@ private:
                     }
                     // Data definitions with initializers should appear earlier,
                     // allowing all later data definitions to be skipped.
-                    return Right.HasValue < Left.HasValue;
+                    if (!Left.HasValue && Right.HasValue)
+                    {
+                        return false;
+                    }
+                    if (Left.HasValue && !Right.HasValue)
+                    {
+                        return true;
+                    }
+                    // Prefer entries that know their implementing class, because a class overriding
+                    // an interface's data member contributes one that resolves to the interface's
+                    // base definition without recording which class implements it.
+                    return Left.ImplementingClass != nullptr && Right.ImplementingClass == nullptr;
                 });
 
             const CDataDefinition* PrevBaseDataMember = nullptr;
@@ -5090,7 +5101,8 @@ private:
                     continue;
                 }
 
-                const CClass& Superclass = DeclaringInterface ? *ImplementingClass : *BaseDataMember->_EnclosingScope.AsClass();
+                const CClass* ImplementingClassOrSelf = ImplementingClass ? ImplementingClass : &Class;
+                const CClass& Superclass = DeclaringInterface ? *ImplementingClassOrSelf : *BaseDataMember->_EnclosingScope.AsClass();
                 const CClass* ConcreteSuperclass = Superclass.FindConcreteBase();
                 const CClass* InitialConcreteClass = Class.FindInitialConcreteBase();
 
