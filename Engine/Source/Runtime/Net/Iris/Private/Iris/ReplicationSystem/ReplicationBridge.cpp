@@ -51,6 +51,13 @@ static FAutoConsoleVariableRef CVarEnableFlushReliableRPCOnDestroy(
 	TEXT("When true EEndReplicationFlags::Flush flag will be appended in EndReplication if we have pending unprocessed attachments/RPC:s when destroying a replicated object.")
 );
 
+static bool bDetachRemoteInstancesOnStreamingContainerUnload = true;
+static FAutoConsoleVariableRef CVarDetachRemoteInstancesOnStreamingContainerUnload(
+	TEXT("net.Iris.DetachRemoteInstancesOnStreamingContainerUnload"),
+	bDetachRemoteInstancesOnStreamingContainerUnload,
+	TEXT("When true, clients detach remotely instantiated objects outered to an unloading streaming container so they can be garbage collected with it.")
+);
+
 /**
  * ReplicationBridge Implementation
  */
@@ -1012,12 +1019,54 @@ void UReplicationBridge::ClearNetPushIdOnFragments(const TArrayView<const UE::Ne
 
 void UReplicationBridge::NotifyStreamingContainerUnload(const UObject* Container)
 {
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	IRIS_PROFILER_SCOPE(UReplicationBridge_NotifyStreamingContainerUnload);
+
 	// Destroy group associated with container
-	UE::Net::FNetObjectGroupHandle ContainerGroupHandle;
+	FNetObjectGroupHandle ContainerGroupHandle;
 	if (ContainerGroups.RemoveAndCopyValue(FObjectKey(Container), ContainerGroupHandle))
 	{
 		RemoveDestructionInfosForGroup(ContainerGroupHandle);
 		ReplicationSystem->DestroyGroup(ContainerGroupHandle);
+	}
+
+	// Servers only hold locally registered objects on this path, so the sweep below could never gather
+	// anything; skipping it also preserves existing behavior for proxy configurations that do hold
+	// remotely instantiated objects (e.g. MultiServerReplication) and rely on keeping them attached.
+	if (!bDetachRemoteInstancesOnStreamingContainerUnload || ReplicationSystem->IsServer())
+	{
+		return;
+	}
+
+	// Sever the local instance binding for remotely instantiated objects that EndPlay does not reach:
+	// the unload destroys them regardless, and our strong references would otherwise pin the container
+	// until server-confirmed destruction or post-GC pruning. Their net handles remain server-driven.
+	TArray<FNetRefHandle> HandlesToDetach;
+	const TNetChunkedArray<TObjectPtr<UObject>>& ReplicatedInstances = NetRefHandleManager->GetReplicatedInstances();
+	auto GatherInstancesInContainerFunc = [this, Container, &HandlesToDetach, &ReplicatedInstances](uint32 InternalObjectIndex)
+	{
+		if (NetRefHandleManager->IsLocal(InternalObjectIndex))
+		{
+			return;
+		}
+
+		const UObject* Instance = ReplicatedInstances[InternalObjectIndex];
+		if (Instance && Instance->IsIn(Container))
+		{
+			HandlesToDetach.Add(NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex).RefHandle);
+		}
+	};
+	FNetBitArrayView::ForAllSetBits(NetRefHandleManager->GetAssignedInternalIndicesView(), NetRefHandleManager->GetDestroyedStartupObjectInternalIndices(), FNetBitArrayView::AndNotOp, GatherInstancesInContainerFunc);
+
+	if (HandlesToDetach.Num() > 0)
+	{
+		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("NotifyStreamingContainerUnload detaching %d instances outered to unloading container %s"), HandlesToDetach.Num(), *GetPathNameSafe(Container));
+		for (FNetRefHandle Handle : HandlesToDetach)
+		{
+			StopReplicatingNetRefHandle(Handle, EEndReplicationFlags::SkipPendingEndReplicationValidation);
+		}
 	}
 }
 

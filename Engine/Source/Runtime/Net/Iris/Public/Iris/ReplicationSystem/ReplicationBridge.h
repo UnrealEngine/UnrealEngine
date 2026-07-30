@@ -318,8 +318,9 @@ private:
 	void InternalRequestAsyncStopReplication(UE::Net::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags Flags);
 
 	/**
-	 * Called from ReplicationSystem when a streaming container is about to unload.
-	 * Will remove the group associated with the container and remove destruction infos.
+	 * Called from ReplicationSystem when a streaming container is about to unload. Removes the container's
+	 * group and destruction infos; on clients also detaches remotely instantiated objects outered to the
+	 * container so they can be GC'd with it (net.Iris.DetachRemoteInstancesOnStreamingContainerUnload).
 	 */
 	void NotifyStreamingContainerUnload(const UObject* Container);
 

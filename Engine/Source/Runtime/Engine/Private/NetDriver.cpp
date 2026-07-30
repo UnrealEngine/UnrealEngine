@@ -4685,7 +4685,13 @@ void UNetDriver::NotifyStreamingLevelUnload(ULevel* Level)
 		}
 
 		RemoveDestroyedGuidsByLevel(Level, RemovedGUIDs);
-	}	
+	}
+	else if (ReplicationSystem)
+	{
+		// Also required on clients since remotely instantiated objects that EndPlay does not detach would stay
+		// strongly referenced by the replication system, keeping the level alive through the GC that purges it.
+		ReplicationSystem->NotifyStreamingLevelUnload(Level);
+	}
 
 	if (Level->LevelScriptActor)
 	{
