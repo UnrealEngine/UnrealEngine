@@ -943,7 +943,7 @@ void FPCGGraphCompilerGPU::WireComputeGraphTask(
 	FPCGTaskId InGPUGraphTaskId,
 	const TSet<FPCGTaskId>& InCollapsedTasks,
 	TArray<FPCGGraphTask>& InOutCompiledTasks,
-	const FTaskToSuccessors& InTaskSuccessors,
+	FTaskToSuccessors& InOutTaskSuccessors,
 	const FOriginalToVirtualPin& InOriginalToVirtualPin)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompilerGPU::WireComputeGraphTask);
@@ -963,6 +963,13 @@ void FPCGGraphCompilerGPU::WireComputeGraphTask(
 
 			FPCGGraphTaskInput& AddedInput = GPUGraphTask.Inputs.Add_GetRef(Input);
 
+			// Repoint the producer's successor entry at this compute graph task, so producers collapsed later wire their outputs into the live task.
+			if (TArray<FPCGTaskId>* ProducerSuccessors = InOutTaskSuccessors.Find(Input.TaskId))
+			{
+				ProducerSuccessors->Remove(GPUTaskId);
+				ProducerSuccessors->AddUnique(InGPUGraphTaskId);
+			}
+
 			// TODO is pinless fine with skipping?
 			if (AddedInput.DownstreamPin.IsSet())
 			{
@@ -976,27 +983,27 @@ void FPCGGraphCompilerGPU::WireComputeGraphTask(
 			}
 		}
 
-		if (!InTaskSuccessors.Contains(GPUTaskId))
+		if (!InOutTaskSuccessors.Contains(GPUTaskId))
 		{
 			continue;
 		}
 
-		// Next consider GPU to CPU edges to wire in the GPU graph node outputs.
-		for (FPCGTaskId Successor : InTaskSuccessors[GPUTaskId])
+		// Next wire the GPU graph node outputs into external consumers - CPU tasks, kernels of other compute graphs, or already-collapsed compute graph tasks.
+		for (FPCGTaskId Successor : InOutTaskSuccessors[GPUTaskId])
 		{
 			if (InCollapsedTasks.Contains(Successor))
 			{
 				continue;
 			}
 
-			// Rewire inputs of this downstream CPU node to the outputs of the compute graph task.
-			FPCGGraphTask& DownstreamCPUNode = InOutCompiledTasks[Successor];
+			// Rewire inputs of this downstream task to the outputs of the compute graph task.
+			FPCGGraphTask& DownstreamNode = InOutCompiledTasks[Successor];
 
 			// Build a new inputs array that retains the existing kernel-task entry (so CullTasks can still find and remove it later) and injects the
 			// corresponding compute-graph-task edge immediately after it. Injecting immediately after each match preserves the relative position of
 			// every entry, so the final order after CullTasks matches edge-addition order even when multiple separate GPU islands all feed the same downstream CPU node.
 			TArray<FPCGGraphTaskInput> NewInputs;
-			for (FPCGGraphTaskInput& ExistingInput : DownstreamCPUNode.Inputs)
+			for (FPCGGraphTaskInput& ExistingInput : DownstreamNode.Inputs)
 			{
 				NewInputs.Add(MoveTemp(ExistingInput));
 
@@ -1024,7 +1031,48 @@ void FPCGGraphCompilerGPU::WireComputeGraphTask(
 				NewInputs.Add(MoveTemp(NewInput));
 			}
 
-			DownstreamCPUNode.Inputs = MoveTemp(NewInputs);
+			DownstreamNode.Inputs = MoveTemp(NewInputs);
+		}
+	}
+}
+
+void FPCGGraphCompilerGPU::ValidateEdgesCrossingComputeGraphs(
+	const TArray<FPCGGraphTask>& InCompiledTasks,
+	const TArray<TSet<FPCGTaskId>>& InNodeSubsets,
+	const TArray<FPCGTaskId>& InComputeElementTasks)
+{
+	for (int32 SubsetIndex = 0; SubsetIndex < InNodeSubsets.Num(); ++SubsetIndex)
+	{
+		for (const FPCGTaskId KernelTaskId : InNodeSubsets[SubsetIndex])
+		{
+			for (const FPCGGraphTaskInput& Input : InCompiledTasks[KernelTaskId].Inputs)
+			{
+				int32 ProducerSubsetIndex = INDEX_NONE;
+				for (int32 OtherIndex = 0; OtherIndex < InNodeSubsets.Num(); ++OtherIndex)
+				{
+					if (OtherIndex != SubsetIndex && InNodeSubsets[OtherIndex].Contains(Input.TaskId))
+					{
+						ProducerSubsetIndex = OtherIndex;
+						break;
+					}
+				}
+
+				if (ProducerSubsetIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				const FPCGTaskId ConsumerCGTaskId = InComputeElementTasks[SubsetIndex];
+				const FPCGTaskId ProducerCGTaskId = InComputeElementTasks[ProducerSubsetIndex];
+				const bool bEdgePresent = InCompiledTasks[ConsumerCGTaskId].Inputs.ContainsByPredicate(
+					[ProducerCGTaskId](const FPCGGraphTaskInput& In) { return In.TaskId == ProducerCGTaskId; });
+
+				ensureMsgf(bEdgePresent,
+					TEXT("Cross-compute-graph edge dropped during wiring: kernel task %llu (compute graph %d) consumes task %llu (compute graph %d) on pin '%s', ")
+					TEXT("but no corresponding compute graph task edge exists. The downstream kernel will read an empty data collection."),
+					KernelTaskId, SubsetIndex, Input.TaskId, ProducerSubsetIndex,
+					Input.DownstreamPin.IsSet() ? *Input.DownstreamPin->Label.ToString() : TEXT("<pinless>"));
+			}
 		}
 	}
 }
@@ -2153,6 +2201,10 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 	TArray<TSet<FPCGTaskId>> NodeSubsetsToConvertToCFGraph;
 	CollectGPUNodeSubsets(InOutCompiledTasks, TaskSuccessors, GPUCompatibleTaskIds, TaskIdToKernel, NodeSubsetsToConvertToCFGraph);
 
+	// Empty subsets should never be produced. Remove any so that subset indices stay aligned with ComputeElementTasks below.
+	const int32 NumEmptySubsets = NodeSubsetsToConvertToCFGraph.RemoveAll([](const TSet<FPCGTaskId>& Subset) { return Subset.IsEmpty(); });
+	ensure(NumEmptySubsets == 0);
+
 	const uint32 NumComputeGraphs = NodeSubsetsToConvertToCFGraph.Num();
 
 	// Mapping from task ID & pin label to a virtual pin label. Compute graphs are executed within a generated element,
@@ -2168,17 +2220,16 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 	}
 
 	TArray<FPCGTaskId> ComputeElementTasks;
+	ComputeElementTasks.Reserve(NumComputeGraphs);
+
+	// Wiring repoints successor entries at each compute graph task as it collapses; the builds below need the original kernel topology, so wire on a copy.
+	// E.g. CreateDataInterfaces would otherwise register consumers' virtual pin labels (not original kernel pin labels) on output DIs, varying with collapse order.
+	FTaskToSuccessors WiringTaskSuccessors = TaskSuccessors;
 
 	// Build each compute graph.
 	for (uint32 ComputeGraphIndex = 0; ComputeGraphIndex < NumComputeGraphs; ++ComputeGraphIndex)
 	{
 		TSet<FPCGTaskId>& NodeSubsetToConvertToCFGraph = NodeSubsetsToConvertToCFGraph[ComputeGraphIndex];
-
-		if (NodeSubsetToConvertToCFGraph.IsEmpty())
-		{
-			ensure(false);
-			continue;
-		}
 
 		// Add a new compute graph task. The original GPU tasks will then be culled later below.
 		const FPCGTaskId ComputeGraphTaskId = InOutCompiledTasks.Num();
@@ -2199,7 +2250,7 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 			ComputeGraphTaskId,
 			NodeSubsetToConvertToCFGraph,
 			InOutCompiledTasks,
-			TaskSuccessors,
+			WiringTaskSuccessors,
 			OriginalToVirtualPin[ComputeGraphIndex]);
 
 		// Generate a compute graph from all of the individual GPU tasks.
@@ -2227,6 +2278,8 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 		ComputeGraphs = MoveTemp(Context.GetCompiledComputeGraphs());
 		ensure(ComputeGraphs.Num() == NumComputeGraphs);
 	}
+
+	ValidateEdgesCrossingComputeGraphs(InOutCompiledTasks, NodeSubsetsToConvertToCFGraph, ComputeElementTasks);
 
 	// Now cull all the GPU compatible nodes. The compute graph task are already wired in so we're fine to just delete.
 	FPCGGraphCompiler::CullTasks(InOutCompiledTasks, /*bAddPassthroughWires=*/false, [&NodeSubsetsToConvertToCFGraph](const FPCGGraphTask& InTask)

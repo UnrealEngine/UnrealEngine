@@ -74,9 +74,15 @@ private:
 		FPCGTaskId InGPUGraphTaskId,
 		const TSet<FPCGTaskId>& InCollapsedTasks,
 		TArray<FPCGGraphTask>& InOutCompiledTasks,
-		const TMap<FPCGTaskId, TArray<FPCGTaskId>>& InTaskSuccessors,
+		TMap<FPCGTaskId, TArray<FPCGTaskId>>& InOutTaskSuccessors,
 		const FOriginalToVirtualPin& InOriginalToVirtualPin);
-	
+
+	/** Ensures every kernel data edge crossing two compute graphs was rewired as a compute-graph-task edge, otherwise CullTasks drops it silently. */
+	static void ValidateEdgesCrossingComputeGraphs(
+		const TArray<FPCGGraphTask>& InCompiledTasks,
+		const TArray<TSet<FPCGTaskId>>& InNodeSubsets,
+		const TArray<FPCGTaskId>& InComputeElementTasks);
+
 	/** Creates compute graph with all resources and data interfaces and sets up the compute graph task. */
 	static void BuildComputeGraphTask(
 		FPCGGPUCompilationContext& InOutContext,
