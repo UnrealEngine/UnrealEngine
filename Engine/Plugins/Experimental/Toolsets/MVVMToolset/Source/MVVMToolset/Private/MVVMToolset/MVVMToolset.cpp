@@ -32,6 +32,7 @@
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMToolset)
 
@@ -368,6 +369,12 @@ UBlueprint* UMVVMToolset::CreateViewModel(const FString& ViewModelName, const FS
 		return nullptr;
 	}
 
+	if (!UToolsetLibrary::IsClassAllowed(ParentClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreateViewModel: ParentClass '%s' is not permitted in this project."), *ParentClass->GetName()));
+		return nullptr;
+	}
+
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreateViewModel: Not supported during PIE.")));
@@ -487,9 +494,13 @@ TArray<UClass*> UMVVMToolset::ListViewModels(const FString& SearchPath)
 	TArray<FAssetData> AssetList;
 	UAssetRegistryHelpers::GetBlueprintAssets(Filter, AssetList);
 	for (const FAssetData& AssetData : AssetList)
-	{		
+	{
 		Results.Add(AssetData.GetClass());
 	}
+
+	// Only surface viewmodels the creator is permitted to use, matching the class gate on
+	// AddViewModelToWidget so the agent isn't steered toward classes it can't add.
+	Results.RemoveAll([](const UClass* Class) { return !UToolsetLibrary::IsClassAllowed(Class); });
 
 	return Results;
 }
@@ -525,6 +536,19 @@ void UMVVMToolset::AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClas
 	if (!IsValid(WidgetBlueprint))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to add ViewModel to widget. Invalid widget blueprint."));
+		return;
+	}
+
+	if (!ViewModelClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddViewModelToWidget: ViewModelClass is required."));
+		return;
+	}
+
+	if (!UToolsetLibrary::IsClassAllowed(ViewModelClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddViewModelToWidget: ViewModelClass '%s' is not permitted in this project."), *ViewModelClass->GetName()));
 		return;
 	}
 

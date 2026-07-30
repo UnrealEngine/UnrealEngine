@@ -38,6 +38,7 @@
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "UIComponentWidgetBlueprintExtension.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUMGToolSet, Log, All);
 
@@ -637,6 +638,13 @@ UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(const FString& FolderPath, 
 		return nullptr;
 	}
 
+	if (!UToolsetLibrary::IsClassAllowed(ParentClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("CreateWidgetBlueprint: ParentClass '%s' is not permitted in this project."), *ParentClass->GetName()));
+		return nullptr;
+	}
+
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateWidgetBlueprint: Not supported during PIE."));
@@ -714,6 +722,13 @@ TArray<FUMGWidgetInfo> UUMGToolSet::WrapWidgets(UWidgetBlueprint* WidgetBlueprin
 		return Result;
 	}
 
+	if (!UToolsetLibrary::IsClassAllowed(WrapperClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("WrapWidgets: WrapperClass '%s' is not permitted in this project."), *WrapperClass->GetName()));
+		return Result;
+	}
+
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("WrapWidgets: Not supported during PIE."));
@@ -738,6 +753,13 @@ FUMGWidgetInfo UUMGToolSet::AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubcla
 	if (!WidgetBlueprint || !WidgetClass.Get())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidget: WidgetBlueprint and WidgetClass is required."));
+		return EmptyInfo;
+	}
+
+	if (!UToolsetLibrary::IsClassAllowed(WidgetClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddWidget: WidgetClass '%s' is not permitted in this project."), *WidgetClass->GetName()));
 		return EmptyInfo;
 	}
 
@@ -820,6 +842,13 @@ FUMGWidgetInfo UUMGToolSet::SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprin
 	if (SlotName.IsNone() || !WidgetClass || WidgetName.IsNone())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("SetNamedSlotContent: SlotName, WidgetClass, and WidgetName are required."));
+		return EmptyInfo;
+	}
+
+	if (!UToolsetLibrary::IsClassAllowed(WidgetClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("SetNamedSlotContent: WidgetClass '%s' is not permitted in this project."), *WidgetClass->GetName()));
 		return EmptyInfo;
 	}
 
@@ -1138,6 +1167,13 @@ FWidgetReplacementReport UUMGToolSet::ReplaceWidgetWithTemplate(UWidgetBlueprint
 		return Report;
 	}
 
+	if (!UToolsetLibrary::IsClassAllowed(TemplateClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("ReplaceWidgetWithTemplate: TemplateClass '%s' is not permitted in this project."), *TemplateClass->GetName()));
+		return Report;
+	}
+
 	if (GEditor->IsPlayingSessionInEditor())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("ReplaceWidgetWithTemplate: Not supported during PIE."));
@@ -1298,6 +1334,11 @@ TArray<FUMGWidgetClassEntry> UUMGToolSet::ListWidgetClasses(const FString& Filte
 			continue;
 		}
 
+		if (!UToolsetLibrary::IsClassAllowed(Class))
+		{
+			continue;
+		}
+
 		if (!Filter.IsEmpty() && !Class->GetName().Contains(Filter))
 		{
 			continue;
@@ -1442,6 +1483,13 @@ FUMGWidgetInfo UUMGToolSet::AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FN
 	if (!WidgetBlueprint || WidgetName.IsNone() || !ComponentClass)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("AddUIComponent: WidgetBlueprint, WidgetName, and ComponentClass are required."));
+		return EmptyInfo;
+	}
+
+	if (!UToolsetLibrary::IsClassAllowed(ComponentClass))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddUIComponent: ComponentClass '%s' is not permitted in this project."), *ComponentClass->GetName()));
 		return EmptyInfo;
 	}
 

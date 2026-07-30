@@ -156,6 +156,27 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API int32 GetActiveUndoCount();
+
+	/*
+	 * Returns whether Class may be used, by asking the same global Class Viewer filter the editor's
+	 * class pickers and palettes consult. A host that restricts which classes are available registers
+	 * that filter; where none is registered there is no filtering and every class is allowed, so this
+	 * is a no-op in an unrestricted editor.
+	 *
+	 * Toolsets call this before creating, instantiating, or attaching a UClass the agent supplied, and
+	 * when listing classes back to the agent, so the agent stays within the set a user could pick by
+	 * hand and does not generate content destined to fail upload validation. UX/steering guard, NOT a
+	 * security boundary — server-side upload validation is authoritative.
+	 *
+	 * @todo Asset creation performed by toolsets should funnel through a single guarded entry point
+	 *       rather than each toolset remembering to call this. Until then, every new tool that
+	 *       creates, instantiates, or attaches a caller-supplied class has to gate itself.
+	 *
+	 * @param Class The class to test.
+	 * @return True if the class is allowed, or if no global filter is registered. False for a null class.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool IsClassAllowed(const UClass* Class);
 };
 
 #undef UE_API
