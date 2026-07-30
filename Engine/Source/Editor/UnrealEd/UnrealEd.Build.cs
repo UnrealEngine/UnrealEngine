@@ -303,8 +303,7 @@ public class UnrealEd : ModuleRules
 			AddEngineThirdPartyPrivateStaticDependencies(Target,
 				"UEOgg",
 				"Vorbis",
-				"VorbisFile",
-				"DX11Audio"
+				"VorbisFile"
 			);
 		}
 

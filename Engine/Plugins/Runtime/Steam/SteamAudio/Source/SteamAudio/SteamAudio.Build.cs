@@ -45,20 +45,18 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("EditorFramework");
 				PrivateDependencyModuleNames.Add("UnrealEd");
 				PrivateDependencyModuleNames.Add("Landscape");
-            }
-            else
-            {
-                RuntimeDependencies.Add("$(ProjectDir)/Content/SteamAudio/Runtime/...");
-            }
+			}
+			else
+			{
+				RuntimeDependencies.Add("$(ProjectDir)/Content/SteamAudio/Runtime/...");
+			}
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "libPhonon");
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11Audio");
-
-                RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/Phonon/Win64/...");
-                PublicDelayLoadDLLs.Add("GPUUtilities.dll");
+				RuntimeDependencies.Add("$(EngineDir)/Binaries/ThirdParty/Phonon/Win64/...");
+				PublicDelayLoadDLLs.Add("GPUUtilities.dll");
 				PublicDelayLoadDLLs.Add("tanrt64.dll");
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Android)

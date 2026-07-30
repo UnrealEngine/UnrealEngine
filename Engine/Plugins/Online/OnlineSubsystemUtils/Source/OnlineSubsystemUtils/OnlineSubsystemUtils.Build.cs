@@ -6,23 +6,16 @@ using System.IO;
 public class OnlineSubsystemUtils : ModuleRules
 {
 	public OnlineSubsystemUtils(ReadOnlyTargetRules Target) : base(Target)
-    {
+	{
 		PublicDefinitions.Add("ONLINESUBSYSTEMUTILS_PACKAGE=1");
 
-        bool bIsWindowsPlatformBuild = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
-
-        if (bIsWindowsPlatformBuild)
-        {
-            AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11Audio");
-        }
-
-        if (Target.bCompileAgainstEngine)
-        {
-            PublicDependencyModuleNames.AddRange(
-                new string[] {
-                    "Engine"
+		if (Target.bCompileAgainstEngine)
+		{
+			PublicDependencyModuleNames.AddRange(
+				new string[] {
+					"Engine"
 				}
-            );
+			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
@@ -30,9 +23,9 @@ public class OnlineSubsystemUtils : ModuleRules
 					"AudioMixer"
 				}
 			);
-        }
+		}
 
-        PrivateDependencyModuleNames.AddRange(
+		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ImageCore",
 				"Sockets",
