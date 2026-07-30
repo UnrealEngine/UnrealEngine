@@ -187,6 +187,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PassInfo, meta = (EditCondition = "bMainViewCamera"))
 	uint32 bInheritMainViewCameraPostProcessSettings : 1;
 
+	/** If enabled, all of the post-process volumes from the world will be ignored, including Unbound volumes. Only local overrides will apply. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PassInfo)
+	uint32 bIgnorePostProcessVolumes : 1;
+
 	/** When rendering with main view resolution, ignore screen percentage scale and render at full resolution.  Temporal AA jitter is also disabled. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PassInfo)
 	uint32 bIgnoreScreenPercentage : 1;

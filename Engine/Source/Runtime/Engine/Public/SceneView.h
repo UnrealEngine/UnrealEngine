@@ -2089,8 +2089,11 @@ public:
 	/** If we late update a view, we need to also late update any planar reflection views derived from it */
 	ENGINE_API void UpdatePlanarReflectionViewMatrix(const FSceneView& SourceView, const FMirrorMatrix& MirrorMatrix);
 
-	/** Setup defaults and depending on view position (postprocess volumes) */
-	ENGINE_API void StartFinalPostprocessSettings(FVector InViewLocation);
+	/**
+	 * Setup defaults and apply post process volumes from the world
+	 * @param bApplyPostProcessVolumes Whether to apply post process volumes or not
+	 */
+	ENGINE_API void StartFinalPostprocessSettings(FVector InViewLocation, bool bApplyPostProcessVolumes = true);
 
 	/**
 	 * custom layers can be combined with the existing settings

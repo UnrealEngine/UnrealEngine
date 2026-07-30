@@ -668,7 +668,8 @@ USceneCaptureComponent2D::USceneCaptureComponent2D(const FObjectInitializer& Obj
 	bMainViewCamera = false;
 	bInheritMainViewCameraPostProcessSettings = false;
 	bIgnoreScreenPercentage = false;
-	
+	bIgnorePostProcessVolumes = false;
+
 	TileID = 0;
 
 	// Update default post-processing values to reflect default values (previously and still) applied in code.

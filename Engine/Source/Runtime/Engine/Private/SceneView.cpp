@@ -2062,7 +2062,7 @@ UBlendableInterface::UBlendableInterface(const FObjectInitializer& ObjectInitial
 
 
 
-void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation)
+void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation, bool bApplyPostProcessVolumes)
 {
 	SCOPE_CYCLE_COUNTER(STAT_StartFinalPostprocessSettings);
 
@@ -2174,12 +2174,16 @@ void FSceneView::StartFinalPostprocessSettings(FVector InViewLocation)
 		State->OnStartPostProcessing(*this);
 	}
 
-	UWorld* World = ((Family != nullptr) && (Family->Scene != nullptr)) ? Family->Scene->GetWorld() : nullptr;
-
-	// Some views have no world (e.g. material preview)
-	if (World != nullptr)
+	// Apply post-process settings if desired.
+	if (bApplyPostProcessVolumes)
 	{
-		World->AddPostProcessingSettings(InViewLocation, this);
+		UWorld* World = ((Family != nullptr) && (Family->Scene != nullptr)) ? Family->Scene->GetWorld() : nullptr;
+
+		// Some views have no world (e.g. material preview).
+		if (World != nullptr)
+		{
+			World->AddPostProcessingSettings(InViewLocation, this);
+		}
 	}
 }
 

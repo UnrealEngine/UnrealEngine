@@ -750,6 +750,8 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 			ViewInitOptions.OverlayColor = FLinearColor::Black;
 		}
 
+		bool bApplyPostProcessVolumes = true;
+
 		if (SceneCaptureComponent)
 		{
 			// Use CubemapFaceIndex if in range [0..CubeFace_MAX), otherwise use ViewIndex.  Casting to unsigned treats -1 as a large value, choosing ViewIndex.
@@ -765,6 +767,8 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 				FMinimalViewInfo ViewInfo;
 				SceneCaptureComponent2D->GetCameraView(0.0f, ViewInfo);
 				ViewInitOptions.FirstPersonParams = FFirstPersonParameters(ViewInfo.CalculateFirstPersonFOVCorrectionFactor(), ViewInfo.FirstPersonScale, ViewInfo.bUseFirstPersonParameters);
+
+				bApplyPostProcessVolumes = !SceneCaptureComponent2D->bIgnorePostProcessVolumes;
 			}
 		}
 
@@ -787,7 +791,7 @@ TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 		ViewFamily.Views.Add(View);
 		ViewPtrArray.Add(View);
 
-		View->StartFinalPostprocessSettings(SceneCaptureViewInfo.ViewOrigin);
+		View->StartFinalPostprocessSettings(SceneCaptureViewInfo.ViewOrigin, bApplyPostProcessVolumes);
 
 		if (InheritedMainViewPostProcessSettings)
 		{
