@@ -678,7 +678,10 @@ private:
 	TWeakPtr<SRigVMEditorGraphExplorer> WeakGraphExplorer;
 	
 	bool bWasAddNewItemClicked = false;
-	
+
+	/** Key of the element to reselect after the next rebuild, set when a rename commit changes an element's key */
+	TOptional<FRigVMExplorerElementKey> PendingSelectionKey;
+
 	friend class SRigVMEditorGraphExplorer;
 	friend class SRigVMEditorGraphExplorerItem;
 };

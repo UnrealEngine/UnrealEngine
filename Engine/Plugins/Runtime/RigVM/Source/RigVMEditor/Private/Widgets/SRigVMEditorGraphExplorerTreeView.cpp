@@ -512,6 +512,18 @@ void SRigVMEditorGraphExplorerItem::OnNameCommitted(const FText& InText, ETextCo
 			case ERigVMExplorerElementType::LocalVariable:
 				{
 					Delegates.RenameVariable(OldKey, *NewName);
+
+					// A variable's key is its name, so the rename rebuilds the row under a new key
+					// Queue reselection of that new key so the renamed row stays selected after the refresh
+					const bool bNameChanged = !NewName.Equals(OldKey.Name, ESearchCase::CaseSensitive);
+					if (bNameChanged)
+					{
+						if (const TSharedPtr<SRigVMEditorGraphExplorerTreeView> TreeView = WeakTreeView.Pin())
+						{
+							TreeView->PendingSelectionKey = FRigVMExplorerElementKey(OldKey.Type, NewName);
+						}
+					}
+
 					break;
 				}
 		}
@@ -1298,6 +1310,14 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 		TGuardValue<bool> Guard(Delegates.bSuspendSelectionDelegate, true);
 		ClearSelection();
 
+		// A rename replaced the selected row under a new key, so reselect that key rather than the stale pre-rename one
+		if (PendingSelectionKey.IsSet())
+		{
+			Selection.Reset();
+			Selection.Add(PendingSelectionKey.GetValue());
+			PendingSelectionKey.Reset();
+		}
+
 		if(!Selection.IsEmpty())
 		{
 			TArray<FRigVMExplorerElementKey> SelectedElements;
@@ -1315,6 +1335,10 @@ void SRigVMEditorGraphExplorerTreeView::RefreshTreeView(bool bRebuildContent)
 	}
 	else
 	{
+		// Select and scroll the new row into view so its widget is realized before requesting a rename
+		SetItemSelection(NewElement, true, ESelectInfo::Direct);
+		RequestScrollIntoView(NewElement);
+
 		NewElement->RequestRename();
 	}
 }
