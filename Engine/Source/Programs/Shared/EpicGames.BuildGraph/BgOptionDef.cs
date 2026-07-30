@@ -53,7 +53,6 @@ namespace EpicGames.BuildGraph
 	/// <summary>
 	/// Definition of a boolean option
 	/// </summary>
-	[BgObject(typeof(BgBoolOptionSerializer))]
 	public class BgBoolOptionDef : BgOptionDef
 	{
 		/// <summary>
@@ -75,23 +74,8 @@ namespace EpicGames.BuildGraph
 	}
 
 	/// <summary>
-	/// Serializer for bool options
-	/// </summary>
-	class BgBoolOptionSerializer : BgObjectSerializer<BgBoolOptionDef>
-	{
-		/// <inheritdoc/>
-		public override BgBoolOptionDef Deserialize(BgObjectDef<BgBoolOptionDef> obj)
-		{
-			BgBoolOptionDef option = new(obj.Get(x => x.Name, null!));
-			obj.CopyTo(option);
-			return option;
-		}
-	}
-
-	/// <summary>
 	/// Definition of an integer option
 	/// </summary>
-	[BgObject(typeof(BgIntOptionSerializer))]
 	public class BgIntOptionDef : BgOptionDef
 	{
 		/// <summary>
@@ -123,20 +107,6 @@ namespace EpicGames.BuildGraph
 	}
 
 	/// <summary>
-	/// Serializer for int options
-	/// </summary>
-	class BgIntOptionSerializer : BgObjectSerializer<BgIntOptionDef>
-	{
-		/// <inheritdoc/>
-		public override BgIntOptionDef Deserialize(BgObjectDef<BgIntOptionDef> obj)
-		{
-			BgIntOptionDef option = new(obj.Get(x => x.Name, null!));
-			obj.CopyTo(option);
-			return option;
-		}
-	}
-
-	/// <summary>
 	/// Style for a string option
 	/// </summary>
 	public enum BgStringOptionStyle
@@ -155,7 +125,6 @@ namespace EpicGames.BuildGraph
 	/// <summary>
 	/// Definition of a string option
 	/// </summary>
-	[BgObject(typeof(BgStringOptionSerializer))]
 	public class BgStringOptionDef : BgOptionDef
 	{
 		/// <summary>
@@ -202,20 +171,6 @@ namespace EpicGames.BuildGraph
 	}
 
 	/// <summary>
-	/// Serializer for string options
-	/// </summary>
-	class BgStringOptionSerializer : BgObjectSerializer<BgStringOptionDef>
-	{
-		/// <inheritdoc/>
-		public override BgStringOptionDef Deserialize(BgObjectDef<BgStringOptionDef> obj)
-		{
-			BgStringOptionDef option = new(obj.Get(x => x.Name, null!));
-			obj.CopyTo(option);
-			return option;
-		}
-	}
-
-	/// <summary>
 	/// Style for a list option
 	/// </summary>
 	public enum BgListOptionStyle
@@ -234,7 +189,6 @@ namespace EpicGames.BuildGraph
 	/// <summary>
 	/// A list option definition
 	/// </summary>
-	[BgObject(typeof(BgListOptionSerializer))]
 	public class BgListOptionDef : BgOptionDef
 	{
 		/// <summary>
@@ -268,19 +222,5 @@ namespace EpicGames.BuildGraph
 
 		/// <inheritdoc/>
 		public override string? GetDefaultArgument() => DefaultValue;
-	}
-
-	/// <summary>
-	/// Serializer for string options
-	/// </summary>
-	class BgListOptionSerializer : BgObjectSerializer<BgListOptionDef>
-	{
-		/// <inheritdoc/>
-		public override BgListOptionDef Deserialize(BgObjectDef<BgListOptionDef> obj)
-		{
-			BgListOptionDef option = new(obj.Get(x => x.Name, null!));
-			obj.CopyTo(option);
-			return option;
-		}
 	}
 }

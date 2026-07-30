@@ -70,9 +70,9 @@ namespace EpicGames.BuildGraph
 	}
 
 	/// <summary>
-	/// Aggregate that was created from bytecode
+	/// Aggregate authored by the direct builder API, before extraction into a <see cref="BgAggregateDef"/>.
+	/// TRANSITIONAL: goes away with the removal of the VM layer.
 	/// </summary>
-	[BgObject(typeof(BgAggregateExpressionDefSerializer))]
 	public class BgAggregateExpressionDef
 	{
 		/// <inheritdoc cref="BgAggregateDef.Name"/>
@@ -102,17 +102,6 @@ namespace EpicGames.BuildGraph
 		{
 			BgAggregateDef aggregate = new(Name);
 			aggregate.RequiredNodes.UnionWith(RequiredNodes);
-			return aggregate;
-		}
-	}
-
-	class BgAggregateExpressionDefSerializer : BgObjectSerializer<BgAggregateExpressionDef>
-	{
-		/// <inheritdoc/>
-		public override BgAggregateExpressionDef Deserialize(BgObjectDef<BgAggregateExpressionDef> obj)
-		{
-			BgAggregateExpressionDef aggregate = new(obj.Get(x => x.Name, ""));
-			obj.CopyTo(aggregate);
 			return aggregate;
 		}
 	}

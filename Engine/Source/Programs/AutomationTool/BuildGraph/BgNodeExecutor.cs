@@ -8,7 +8,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using EpicGames.BuildGraph;
-using EpicGames.BuildGraph.Expressions;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
@@ -126,20 +125,9 @@ namespace AutomationTool
 
 				for (int idx = 0; idx < outputValues.Length; idx++)
 				{
-					// A node function returns either a BgFileSet (the expression/bytecode path, which wraps
-					// a FileSet in a BgFileSetOutputExpr) or a concrete FileSet (the direct builder path).
-					// Handle both so the same executor serves either authoring style.
-					FileSet outputSet;
-					switch (outputValues[idx])
+					if (outputValues[idx] is not FileSet outputSet)
 					{
-						case BgFileSetOutputExpr fileSetExpr:
-							outputSet = fileSetExpr.Value;
-							break;
-						case FileSet fileSet:
-							outputSet = fileSet;
-							break;
-						default:
-							continue;
+						continue;
 					}
 
 					string tagName = _node.Outputs[idx + 1].TagName;

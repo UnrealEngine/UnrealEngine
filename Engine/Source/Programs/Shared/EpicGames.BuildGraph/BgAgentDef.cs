@@ -9,7 +9,6 @@ namespace EpicGames.BuildGraph
 	/// Stores a list of nodes which can be executed on a single agent
 	/// </summary>
 	[DebuggerDisplay("{Name}")]
-	[BgObject(typeof(BgAgentDefSerializer))]
 	public class BgAgentDef
 	{
 		/// <summary>
@@ -62,17 +61,6 @@ namespace EpicGames.BuildGraph
 		{
 			Name = name;
 			PossibleTypes.AddRange(types);
-		}
-	}
-
-	class BgAgentDefSerializer : BgObjectSerializer<BgAgentDef>
-	{
-		/// <inheritdoc/>
-		public override BgAgentDef Deserialize(BgObjectDef<BgAgentDef> obj)
-		{
-			BgAgentDef agent = new(obj.Get(x => x.Name, ""));
-			obj.CopyTo(agent);
-			return agent;
 		}
 	}
 }
