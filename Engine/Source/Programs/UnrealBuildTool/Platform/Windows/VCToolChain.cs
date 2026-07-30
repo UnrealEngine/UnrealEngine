@@ -1493,14 +1493,7 @@ namespace UnrealBuildTool
 					Arguments.Add("/std:c++20");
 					break;
 				case CppStandardVersion.Cpp23:
-					if (EnvVars.Compiler.IsMSVC() && EnvVars.CompilerVersion >= new VersionNumber(14, 43, 34808))
-					{
-						Arguments.Add("/std:c++23preview");
-					}
-					else
-					{
-						Arguments.Add("/std:c++latest");
-					}
+					Arguments.Add("/std:c++23preview");
 					break;
 				case CppStandardVersion.Cpp26:
 				case CppStandardVersion.Latest:
