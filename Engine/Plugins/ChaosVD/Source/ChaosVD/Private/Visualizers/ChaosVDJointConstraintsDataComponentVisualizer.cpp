@@ -180,17 +180,28 @@ void FChaosVDJointConstraintsDataComponentVisualizer::DrawVisualization(const UA
 		SelectionHandle = SelectionObject->GetCurrentSelectionHandle();
 	}
 	
-	// If nothing is selected, fallback to draw all 
-	const bool bDrawOnlySelected = VisualizationContext.IsVisualizationFlagEnabled(EChaosVDJointsDataVisualizationFlags::OnlyDrawSelected) && SelectionHandle && SelectionHandle->IsSelected();
-	if (bDrawOnlySelected)
+	// GetCurrentSelectionHandle() returns the global selection -- the same handle is shared across
+	// every solver's component visualizer, so IsSelected() is always true when anything is selected.
+	// We must verify the selected constraint actually belongs to this component before entering the
+	// selected-only path; otherwise all solver components would draw the same (potentially
+	// wrong-solver) constraint data using their own particle indices.
+	const FChaosVDJointConstraint* SelectedConstraint = SelectionHandle ? SelectionHandle->GetData<FChaosVDJointConstraint>() : nullptr;
+	TSharedPtr<FChaosVDConstraintDataWrapperBase> CurrentFrameConstraint;
+	if (SelectedConstraint)
 	{
-		if (FChaosVDJointConstraint* JointConstraintData = SelectionHandle->GetData<FChaosVDJointConstraint>())
+		CurrentFrameConstraint = JointConstraintDataComponent->GetConstraintByIndex(SelectedConstraint->GetConstraintIndex());
+		if (CurrentFrameConstraint && CurrentFrameConstraint->GetSolverID() != SelectedConstraint->GetSolverID())
 		{
-			VisualizationContext.DataSelectionHandle = SelectionHandle;
-			DrawJointConstraint(Component, *JointConstraintData, VisualizationContext, View, PDI);
+			CurrentFrameConstraint.Reset();
 		}
 	}
-	else
+	const bool bOnlyDrawSelectedEnabled = VisualizationContext.IsVisualizationFlagEnabled(EChaosVDJointsDataVisualizationFlags::OnlyDrawSelected);
+	if (bOnlyDrawSelectedEnabled && CurrentFrameConstraint)
+	{
+		VisualizationContext.DataSelectionHandle = SelectionHandle;
+		DrawJointConstraint(Component, *static_cast<FChaosVDJointConstraint*>(CurrentFrameConstraint.Get()), VisualizationContext, View, PDI);
+	}
+	else if (!bOnlyDrawSelectedEnabled)
 	{
 		for (const TSharedPtr<FChaosVDConstraintDataWrapperBase>& Constraint : JointConstraintDataComponent->GetAllConstraints())
 		{
@@ -199,7 +210,6 @@ void FChaosVDJointConstraintsDataComponentVisualizer::DrawVisualization(const UA
 			if (FChaosVDJointConstraint* JointConstraint = static_cast<FChaosVDJointConstraint*>(Constraint.Get()))
 			{
 				VisualizationContext.DataSelectionHandle = SelectionObject->MakeSelectionHandle(StaticCastSharedPtr<FChaosVDJointConstraint>(Constraint));
-
 				DrawJointConstraint(Component, *JointConstraint, VisualizationContext, View, PDI);
 			}
 		}

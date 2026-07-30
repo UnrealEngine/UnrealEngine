@@ -75,6 +75,11 @@ public:
 		return ParticleDataComponent;
 	}
 
+	UChaosVDSolverJointConstraintDataComponent* GetJointsDataComponent()
+	{
+		return JointsDataComponent;
+	}
+
 	UChaosVDSolverCharacterGroundConstraintDataComponent* GetCharacterGroundConstraintDataComponent()
 	{
 		return CharacterGroundConstraintDataComponent;

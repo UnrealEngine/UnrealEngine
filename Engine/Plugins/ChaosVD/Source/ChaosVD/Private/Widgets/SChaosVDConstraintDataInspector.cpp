@@ -7,6 +7,10 @@
 #include "PropertyEditorModule.h"
 #include "Widgets/SChaosVDMainTab.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
+#include "Components/ChaosVDSolverCharacterGroundConstraintDataComponent.h"
+#include "Components/ChaosVDSolverJointConstraintDataComponent.h"
+#include "DataWrappers/ChaosVDCharacterGroundConstraintDataWrappers.h"
+#include "DataWrappers/ChaosVDJointDataWrappers.h"
 #include "Widgets/SChaosVDWarningMessageBox.h"
 #include "Modules/ModuleManager.h"
 #include "TEDS/ChaosVDStructTypedElementData.h"
@@ -278,15 +282,72 @@ EVisibility SChaosVDConstraintDataInspector::GetNothingSelectedMessageVisibility
 
 void SChaosVDConstraintDataInspector::HandleSceneUpdated()
 {
-	// TODO: Disabling the "out of date" message system, it is a little bit confusing with joint constraints as the debug draw position will be updated between frames (because the constraint only has particles IDs)
-	// but the data itself is not updated.
-	// We are clearing out the selection altogether instead for now
+	if (!CurrentDataSelectionHandle->IsValid())
+	{
+		return;
+	}
+
+	// Assume stale; SetConstraintDataToInspect sets bIsUpToDate = true on success.
 	bIsUpToDate = false;
 
-	//ClearInspector();
+	const FChaosVDConstraintDataWrapperBase* CurrentConstraint = GetConstraintDataFromSelectionHandle();
+	if (!CurrentConstraint)
+	{
+		return;
+	}
 
-	// TODO: To Keep a selection up to date we need a persistent ID for the constraint
-	// We could hash the pointer for that or add an ID to the Constraint Handle only compiled in when CVD is enabled
+	const int32 SolverID = CurrentConstraint->GetSolverID();
+	const int32 ConstraintIndex = CurrentConstraint->GetConstraintIndex();
+	if (ConstraintIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	const TSharedPtr<FChaosVDScene> ScenePtr = SceneWeakPtr.Pin();
+	if (!ScenePtr)
+	{
+		return;
+	}
+
+	AChaosVDSolverInfoActor* SolverInfoActor = ScenePtr->GetSolverInfoActor(SolverID);
+	if (!SolverInfoActor)
+	{
+		return;
+	}
+
+	const TSharedPtr<FChaosVDSolverDataSelection> SelectionObject = ScenePtr->GetSolverDataSelectionObject().Pin();
+	if (!SelectionObject)
+	{
+		return;
+	}
+
+	TSharedPtr<FChaosVDSolverDataSelectionHandle> UpdatedHandle;
+
+	if (CurrentDataSelectionHandle->IsA<FChaosVDCharacterGroundConstraint>())
+	{
+		if (UChaosVDSolverCharacterGroundConstraintDataComponent* Comp = SolverInfoActor->GetCharacterGroundConstraintDataComponent())
+		{
+			if (TSharedPtr<FChaosVDConstraintDataWrapperBase> Updated = Comp->GetConstraintByIndex(ConstraintIndex))
+			{
+				UpdatedHandle = SelectionObject->MakeSelectionHandle(StaticCastSharedPtr<FChaosVDCharacterGroundConstraint>(Updated));
+			}
+		}
+	}
+	else if (CurrentDataSelectionHandle->IsA<FChaosVDJointConstraint>())
+	{
+		if (UChaosVDSolverJointConstraintDataComponent* Comp = SolverInfoActor->GetJointsDataComponent())
+		{
+			if (TSharedPtr<FChaosVDConstraintDataWrapperBase> Updated = Comp->GetConstraintByIndex(ConstraintIndex))
+			{
+				UpdatedHandle = SelectionObject->MakeSelectionHandle(StaticCastSharedPtr<FChaosVDJointConstraint>(Updated));
+			}
+		}
+	}
+
+	if (UpdatedHandle)
+	{
+		SetConstraintDataToInspect(UpdatedHandle);
+	}
 }
 
 void SChaosVDConstraintDataInspector::ClearInspector()

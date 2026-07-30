@@ -97,17 +97,28 @@ void FChaosVDCharacterGroundConstraintDataComponentVisualizer::DrawVisualization
 		SelectionHandle = SelectionObject->GetCurrentSelectionHandle();
 	}
 
-	// If nothing is selected, fallback to draw all character ground constraints
-	const bool bDrawOnlySelected = VisualizationContext.IsVisualizationFlagEnabled(EChaosVDCharacterGroundConstraintDataVisualizationFlags::OnlyDrawSelected) && SelectionHandle && SelectionHandle->IsSelected();
-	if (bDrawOnlySelected)
+	// GetCurrentSelectionHandle() returns the global selection -- the same handle is shared across
+	// every solver's component visualizer, so IsSelected() is always true when anything is selected.
+	// We must verify the selected constraint actually belongs to this component before entering the
+	// selected-only path; otherwise all solver components would draw the same (potentially
+	// wrong-solver) constraint data using their own particle indices.
+	const FChaosVDCharacterGroundConstraint* SelectedConstraint = SelectionHandle ? SelectionHandle->GetData<FChaosVDCharacterGroundConstraint>() : nullptr;
+	TSharedPtr<FChaosVDConstraintDataWrapperBase> CurrentFrameConstraint;
+	if (SelectedConstraint)
 	{
-		if (FChaosVDCharacterGroundConstraint* Constraint = SelectionHandle->GetData<FChaosVDCharacterGroundConstraint>())
+		CurrentFrameConstraint = ConstraintDataComponent->GetConstraintByIndex(SelectedConstraint->GetConstraintIndex());
+		if (CurrentFrameConstraint && CurrentFrameConstraint->GetSolverID() != SelectedConstraint->GetSolverID())
 		{
-			VisualizationContext.DataSelectionHandle = SelectionHandle;
-			DrawConstraint(Component, *Constraint, VisualizationContext, View, PDI);
+			CurrentFrameConstraint.Reset();
 		}
 	}
-	else
+	const bool bOnlyDrawSelectedEnabled = VisualizationContext.IsVisualizationFlagEnabled(EChaosVDCharacterGroundConstraintDataVisualizationFlags::OnlyDrawSelected);
+	if (bOnlyDrawSelectedEnabled && CurrentFrameConstraint)
+	{
+		VisualizationContext.DataSelectionHandle = SelectionHandle;
+		DrawConstraint(Component, *static_cast<FChaosVDCharacterGroundConstraint*>(CurrentFrameConstraint.Get()), VisualizationContext, View, PDI);
+	}
+	else if (!bOnlyDrawSelectedEnabled)
 	{
 		for (const TSharedPtr<FChaosVDConstraintDataWrapperBase>& Constraint : ConstraintDataComponent->GetAllConstraints())
 		{

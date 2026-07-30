@@ -30,9 +30,9 @@ public:
 
 	virtual void AppendSceneCompositionTestData(FChaosVDSceneCompositionTestData& OutStateTestData) override;
 
-protected:
+	TSharedPtr<FChaosVDConstraintDataWrapperBase> GetConstraintByIndex(int32 ConstraintIndex) const;
 
-	TSharedPtr<FChaosVDConstraintDataWrapperBase> GetConstraintByIndex(int32 ConstraintIndex);
+protected:
 
 	FChaosVDConstraintDataArray AllConstraints;
 	
