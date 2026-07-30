@@ -2,107 +2,106 @@
 
 using System.Collections.Generic;
 
-namespace EpicGames.BuildGraph
+namespace EpicGames.BuildGraph;
+
+/// <summary>
+/// Defines a agggregate within a graph, which give the combined status of one or more job steps, and allow building several steps at once.
+/// </summary>
+public class BgAggregateDef
 {
 	/// <summary>
-	/// Defines a agggregate within a graph, which give the combined status of one or more job steps, and allow building several steps at once.
+	/// Name of this badge
 	/// </summary>
-	public class BgAggregateDef
+	public string Name { get; }
+
+	/// <summary>
+	/// Set of nodes that must be run for this label to be shown.
+	/// </summary>
+	public HashSet<BgNodeDef> RequiredNodes { get; } = [];
+
+	/// <summary>
+	/// Optional label applied to this aggregate's nodes (authoring-time convenience).
+	/// </summary>
+	public BgLabelDef? Label { get; set; }
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	/// <param name="name">Name of this aggregate</param>
+	public BgAggregateDef(string name)
 	{
-		/// <summary>
-		/// Name of this badge
-		/// </summary>
-		public string Name { get; }
-
-		/// <summary>
-		/// Set of nodes that must be run for this label to be shown.
-		/// </summary>
-		public HashSet<BgNodeDef> RequiredNodes { get; } = [];
-
-		/// <summary>
-		/// Optional label applied to this aggregate's nodes (authoring-time convenience).
-		/// </summary>
-		public BgLabelDef? Label { get; set; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="name">Name of this aggregate</param>
-		public BgAggregateDef(string name)
-		{
-			Name = name;
-		}
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="name">Name of this aggregate</param>
-		/// <param name="node">Node required for the aggregate</param>
-		/// <param name="label">Optional label to apply to the aggregate's nodes</param>
-		public BgAggregateDef(string name, BgNodeDef node, BgLabelDef? label = null)
-		{
-			Name = name;
-			RequiredNodes.Add(node);
-			Label = label;
-		}
-		
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="name">Name of this aggregate</param>
-		/// <param name="nodes">Nodes required for the aggregate</param>
-		/// <param name="label">Optional label to apply to the aggregate's nodes</param>
-		public BgAggregateDef(string name, IEnumerable<BgNodeDef> nodes, BgLabelDef? label = null)
-		{
-			Name = name;
-			RequiredNodes.UnionWith(nodes);
-			Label = label;
-		}
-
-		/// <summary>
-		/// Get the name of this label
-		/// </summary>
-		/// <returns>The name of this label</returns>
-		public override string ToString()
-		{
-			return Name;
-		}
+		Name = name;
 	}
 
 	/// <summary>
-	/// Aggregate authored by the direct builder API, before extraction into a <see cref="BgAggregateDef"/>.
-	/// TRANSITIONAL: goes away with the removal of the VM layer.
+	/// Constructor
 	/// </summary>
-	public class BgAggregateExpressionDef
+	/// <param name="name">Name of this aggregate</param>
+	/// <param name="node">Node required for the aggregate</param>
+	/// <param name="label">Optional label to apply to the aggregate's nodes</param>
+	public BgAggregateDef(string name, BgNodeDef node, BgLabelDef? label = null)
 	{
-		/// <inheritdoc cref="BgAggregateDef.Name"/>
-		public string Name { get; set; }
+		Name = name;
+		RequiredNodes.Add(node);
+		Label = label;
+	}
+		
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	/// <param name="name">Name of this aggregate</param>
+	/// <param name="nodes">Nodes required for the aggregate</param>
+	/// <param name="label">Optional label to apply to the aggregate's nodes</param>
+	public BgAggregateDef(string name, IEnumerable<BgNodeDef> nodes, BgLabelDef? label = null)
+	{
+		Name = name;
+		RequiredNodes.UnionWith(nodes);
+		Label = label;
+	}
 
-		/// <inheritdoc cref="BgAggregateDef.RequiredNodes"/>
-		public List<BgNodeExpressionDef> RequiredNodes { get; } = [];
+	/// <summary>
+	/// Get the name of this label
+	/// </summary>
+	/// <returns>The name of this label</returns>
+	public override string ToString()
+	{
+		return Name;
+	}
+}
 
-		/// <summary>
-		/// Labels to add this aggregate to
-		/// </summary>
-		public BgLabelDef? Label { get; set; }
+/// <summary>
+/// Aggregate authored by the direct builder API, before extraction into a <see cref="BgAggregateDef"/>.
+/// TRANSITIONAL: goes away with the removal of the VM layer.
+/// </summary>
+public class BgAggregateExpressionDef
+{
+	/// <inheritdoc cref="BgAggregateDef.Name"/>
+	public string Name { get; set; }
 
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		public BgAggregateExpressionDef(string name)
-		{
-			Name = name;
-		}
+	/// <inheritdoc cref="BgAggregateDef.RequiredNodes"/>
+	public List<BgNodeExpressionDef> RequiredNodes { get; } = [];
 
-		/// <summary>
-		/// Construct a BgAggregateDef
-		/// </summary>
-		/// <returns></returns>
-		public BgAggregateDef ToAggregateDef()
-		{
-			BgAggregateDef aggregate = new(Name);
-			aggregate.RequiredNodes.UnionWith(RequiredNodes);
-			return aggregate;
-		}
+	/// <summary>
+	/// Labels to add this aggregate to
+	/// </summary>
+	public BgLabelDef? Label { get; set; }
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	public BgAggregateExpressionDef(string name)
+	{
+		Name = name;
+	}
+
+	/// <summary>
+	/// Construct a BgAggregateDef
+	/// </summary>
+	/// <returns></returns>
+	public BgAggregateDef ToAggregateDef()
+	{
+		BgAggregateDef aggregate = new(Name);
+		aggregate.RequiredNodes.UnionWith(RequiredNodes);
+		return aggregate;
 	}
 }

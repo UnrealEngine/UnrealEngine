@@ -1,46 +1,45 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-namespace EpicGames.BuildGraph
+namespace EpicGames.BuildGraph;
+
+/// <summary>
+/// Defines an annotation key/value pair for BuildGraph nodes
+/// </summary>
+public class BgAnnotationDef
 {
 	/// <summary>
-	/// Defines an annotation key/value pair for BuildGraph nodes
+	/// Name, or key, of the annotation
 	/// </summary>
-	public class BgAnnotationDef
+	public string Name { get; set; }
+
+	/// <summary>
+	/// Value to be paired with the annotation name
+	/// </summary>
+	public string Value { get; set; }
+
+	/// <summary>
+	/// Parameterless constructor required by template BgDefaultObjectSerializer where T : new() deserialization path.
+	/// </summary>
+	public BgAnnotationDef()
 	{
-		/// <summary>
-		/// Name, or key, of the annotation
-		/// </summary>
-		public string Name { get; set; }
+		Name = string.Empty;
+		Value = string.Empty;
+	}
 
-		/// <summary>
-		/// Value to be paired with the annotation name
-		/// </summary>
-		public string Value { get; set; }
-
-		/// <summary>
-		/// Parameterless constructor required by template BgDefaultObjectSerializer where T : new() deserialization path.
-		/// </summary>
-		public BgAnnotationDef()
-		{
-			Name = string.Empty;
-			Value = string.Empty;
-		}
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		public BgAnnotationDef(string name, string value)
-		{
-			Name = name;
-			Value = value;
-		}
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	public BgAnnotationDef(string name, string value)
+	{
+		Name = name;
+		Value = value;
+	}
 		
-		/// <summary>
-		/// Simply the annotation name.
-		/// </summary>
-		public override string ToString()
-		{
-			return Name;
-		}
+	/// <summary>
+	/// Simply the annotation name.
+	/// </summary>
+	public override string ToString()
+	{
+		return Name;
 	}
 }
