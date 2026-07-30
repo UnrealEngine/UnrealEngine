@@ -938,3 +938,35 @@ FORCEINLINE uint32 appCountTrailingZeros(uint32 Value)
 	return __builtin_ffs(Value) - 1;
 }
 #endif // _MSC_VER
+
+// Casts a vector register of one type into another (float <-> double)
+template<typename DestinationType, typename SourceType>
+DestinationType VectorRegisterCast(SourceType Vec);
+
+template<>
+FORCEINLINE VectorRegister4Float VectorRegisterCast<VectorRegister4Float, VectorRegister4Float>(VectorRegister4Float Vec)
+{
+	// Float to float
+	return Vec;
+}
+
+template<>
+FORCEINLINE VectorRegister4Double VectorRegisterCast<VectorRegister4Double, VectorRegister4Float>(VectorRegister4Float Vec)
+{
+	// Float to double
+	return VectorRegister4Double(Vec);
+}
+
+template<>
+FORCEINLINE VectorRegister4Double VectorRegisterCast<VectorRegister4Double, VectorRegister4Double>(VectorRegister4Double Vec)
+{
+	// Double to double
+	return Vec;
+}
+
+template<>
+FORCEINLINE VectorRegister4Float VectorRegisterCast<VectorRegister4Float, VectorRegister4Double>(VectorRegister4Double Vec)
+{
+	// Double to float
+	return MakeVectorRegisterFloatFromDouble(Vec);
+}
