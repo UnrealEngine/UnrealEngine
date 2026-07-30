@@ -337,10 +337,16 @@ class UMaterialExpression : public UObject
 
 
 	/**
-	* Fill the array with all textures dependence that should trig a recompile of the material.
-	*/
+	 * Textures whose PostEditChange should force materials referencing this expression to
+	 * recompile immediately.
+	 */
 	virtual void GetTexturesForceMaterialRecompile(TArray<UTexture *> &Textures) const { }
 
+	/**
+	 * Contribution to the material's shadermap DDC key from this expression's texture dependencies.
+	 * Returns a hash of ONLY the texture dependent state that would produce different Shader/ShaderMap output.
+	 */
+	virtual uint64 GetTexturesForceMaterialRecompileHash() const { return 0; }
 
 	/** 
 	 * To get any texture references this expression emits.

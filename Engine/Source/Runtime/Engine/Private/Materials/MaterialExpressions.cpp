@@ -4341,6 +4341,23 @@ void UMaterialExpressionTextureProperty::GetTexturesForceMaterialRecompile(TArra
 	}
 }
 
+uint64 UMaterialExpressionTextureProperty::GetTexturesForceMaterialRecompileHash() const
+{
+	UMaterialExpression* TextureObjectExpression = TextureObject.GetTracedInput().Expression;
+	UMaterialExpressionTextureBase* TextureExpressionBase = Cast<UMaterialExpressionTextureBase>(TextureObjectExpression);
+
+	if (!TextureExpressionBase || !TextureExpressionBase->Texture)
+	{
+		return 0;
+	}
+
+	const EMaterialValueType TextureType = TextureExpressionBase->Texture->GetMaterialType();
+	FXxHash64Builder TextureCompileDependencies;
+	TextureCompileDependencies.Update(&TextureType, sizeof(TextureType));
+
+	return TextureCompileDependencies.Finalize().Hash;
+}
+
 void UMaterialExpressionTextureProperty::GetCaption(TArray<FString>& OutCaptions) const
 {
 #if WITH_EDITOR
@@ -21268,6 +21285,28 @@ void UMaterialExpressionCurveAtlasRowParameter::GetTexturesForceMaterialRecompil
 	{
 		Textures.AddUnique(Atlas);
 	}
+}
+
+uint64 UMaterialExpressionCurveAtlasRowParameter::GetTexturesForceMaterialRecompileHash() const
+{
+	if (!Atlas || !Curve)
+	{
+		return 0;
+	}
+
+	FXxHash64Builder Builder;
+
+	// The base material's baked ScalarParameter DefaultValue = Atlas->GetCurveIndex(Curve).
+	// We need to invalidate any time that resolved index could shift, which happens if
+	// the CURRENT Curve's row in the atlas changes (curves added / removed / reordered or different Atlas texture).
+	int32 CurveIndex = 0;
+	if (!Atlas->GetCurveIndex(Curve, CurveIndex))
+	{
+		return 0;
+	}
+
+	Builder.Update(&CurveIndex, sizeof(CurveIndex));
+	return Builder.Finalize().Hash;
 }
 
 int32 UMaterialExpressionCurveAtlasRowParameter::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)

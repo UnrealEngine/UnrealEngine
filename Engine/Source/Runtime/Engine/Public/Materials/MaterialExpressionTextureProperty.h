@@ -41,6 +41,8 @@ class UMaterialExpressionTextureProperty : public UMaterialExpression
 	ENGINE_API virtual void Build(MIR::FEmitter& Emitter) override;
 	ENGINE_API virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	ENGINE_API virtual void GetTexturesForceMaterialRecompile(TArray<UTexture *> &Textures) const override;
+	ENGINE_API virtual uint64 GetTexturesForceMaterialRecompileHash() const override;
+	
 	ENGINE_API virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 	ENGINE_API virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
 	ENGINE_API virtual bool MatchesSearchQuery(const TCHAR* SearchQuery) override;

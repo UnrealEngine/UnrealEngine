@@ -354,7 +354,6 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 	CachedData.AppendReferencedParameterCollectionIdsTo(OutId.ReferencedParameterCollections);
 
 	OutId.ExternalCodeReferencesHash = CachedData.GetExternalCodeReferencesHash();
-
 	OutId.TextureReferencesHash += Material->GetForceRecompileTextureIdsHash();
 
 	if (MaterialInstance)
@@ -2495,44 +2494,30 @@ static FAutoConsoleVariable GCompileMaterialsForShaderFormatCVar(
 #if WITH_EDITOR
 uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 {
-	TArray<UTexture*> ForceRecompileTextures;
+	uint64 ForceRecompileTexturesHash = 0;
 	for (const UMaterialExpression *MaterialExpression : GetExpressions())
 	{
-		if (MaterialExpression == nullptr)
+		if (!MaterialExpression)
 		{
 			continue;
 		}
-		TArray<UTexture*> ExpressionForceRecompileTextures;
-		MaterialExpression->GetTexturesForceMaterialRecompile(ExpressionForceRecompileTextures);
-		for (UTexture *ForceRecompileTexture : ExpressionForceRecompileTextures)
-		{
-			ForceRecompileTextures.AddUnique(ForceRecompileTexture);
-		}
-	}
-	if (ForceRecompileTextures.Num() <= 0)
-	{
-		//There is no Texture that trig a recompile of the material, nothing to add to the hash
-		return 0u;
+
+		const uint64 ExpressionForceRecompileTextureHashes = MaterialExpression->GetTexturesForceMaterialRecompileHash();
+		ForceRecompileTexturesHash += ExpressionForceRecompileTextureHashes;
 	}
 
-	FXxHash64Builder TextureCompileDependencies;
-
-	for (UTexture *ForceRecompileTexture : ForceRecompileTextures)
-	{
-		TextureCompileDependencies.Update(&ForceRecompileTexture->GetLightingGuid(), sizeof(FGuid));
-	}
-
-	return TextureCompileDependencies.Finalize().Hash;
+	return ForceRecompileTexturesHash;
 }
 
 bool UMaterial::IsTextureForceRecompileCacheRessource(UTexture *Texture)
 {
 	for (const UMaterialExpression *MaterialExpression : GetExpressions())
 	{
-		if (MaterialExpression == nullptr)
+		if (!MaterialExpression)
 		{
 			continue;
 		}
+
 		TArray<UTexture*> ExpressionForceRecompileTextures;
 		MaterialExpression->GetTexturesForceMaterialRecompile(ExpressionForceRecompileTextures);
 		for (UTexture *ForceRecompileTexture : ExpressionForceRecompileTextures)
