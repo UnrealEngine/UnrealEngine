@@ -18,6 +18,26 @@ DECLARE_LOG_CATEGORY_EXTERN(InterchangeDNATranslator, Log, All);
 
 class IDNAReader;
 
+UCLASS(BlueprintType, config = EditorPerProjectUserSettings)
+class UMetaHumanInterchangeDnaImportOptions : public UInterchangeTranslatorSettings
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DNA Import",
+		meta = (DisplayName = "Recompute Normals", 
+			ToolTip = "Recompute smooth normals from geometry. DNA stores per face corner normals (flat shading); enabling this derives smooth vertex normals for the skeletal mesh."))
+	bool bRecomputeNormals = true;
+};
+
+UCLASS()
+class UMetaHumanInterchangeDnaContext : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY()
+	bool bRecomputeNormals = true;
+};
+
 class FDnaPayloadContextBase
 {
 public:
@@ -43,6 +63,7 @@ public:
 	bool bIsSkinnedMesh = false;
 	int32 DnaLodIndex;
 	int32 DnaMeshIndex;
+	bool bRecomputeNormals = true;
 private:
 	bool FetchMeshPayloadInternal(TSharedPtr<IDNAReader> InDNAReader
 		, const FTransform& MeshGlobalTransform
@@ -84,6 +105,8 @@ public:
 	UE_API virtual bool Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const override;
 	UE_API virtual void ReleaseSource() override;
 	UE_API virtual void ImportFinish() override;
+	virtual UInterchangeTranslatorSettings* GetSettings() const override;
+	virtual void SetSettings(const UInterchangeTranslatorSettings* InSettings) override;
 	/** End UInterchangeTranslatorBase API*/	
 
 	//////////////////////////////////////////////////////////////////////////
@@ -108,6 +131,9 @@ public:
 	UE_API virtual TOptional<UE::Interchange::FMeshPayloadData> GetMeshPayloadData(const FInterchangeMeshPayLoadKey& PayLoadKey, const UE::Interchange::FAttributeStorage& PayloadAttributes) const override;
 
 	///* IInterchangeMeshPayloadInterface End */
+
+	UPROPERTY()
+	mutable TObjectPtr<UMetaHumanInterchangeDnaImportOptions> ImportOptions;
 
 private:
 	mutable TSharedPtr<IDNAReader> DNAReader;

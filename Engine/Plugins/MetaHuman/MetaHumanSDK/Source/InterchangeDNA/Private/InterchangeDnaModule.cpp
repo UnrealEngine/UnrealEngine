@@ -235,7 +235,7 @@ namespace MenuExtention_DNAAsset
 		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 
 		FImportAssetParameters ImportAssetParameters;
-		ImportAssetParameters.bIsAutomated = true;
+		ImportAssetParameters.bIsAutomated = false;
 		ImportAssetParameters.bFollowRedirectors = false;
 		ImportAssetParameters.ReimportAsset = nullptr;
 		ImportAssetParameters.bReplaceExisting = true;
@@ -509,10 +509,13 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 			PipeAsset->CommonMeshesProperties->bKeepSectionsSeparate = true;
 			PipeAsset->CommonMeshesProperties->bImportLods = true;
 			PipeAsset->CommonMeshesProperties->bUseFullPrecisionUVs = true;
-			PipeAsset->CommonMeshesProperties->bRecomputeNormals = true;
+			// This flag is not available in Translator or MeshPayload so we need to make sure to set it in translator context as well.
+			PipeAsset->CommonMeshesProperties->bRecomputeNormals = false;
+			UMetaHumanInterchangeDnaContext* DNAContext = NewObject<UMetaHumanInterchangeDnaContext>(SourceData);
+			DNAContext->bRecomputeNormals = false;
+			SourceData->SetContextObjectByTag(TEXT("MetaHumanDNAContext"), DNAContext);
 
 			PipeAsset->MeshPipeline->bCreatePhysicsAsset = false;
-			PipeAsset->MeshPipeline->MorphThresholdPosition = 0.00001f;
 
 			if (!InSkeleton.IsNull() && InSkeleton.LoadSynchronous() != nullptr)
 			{

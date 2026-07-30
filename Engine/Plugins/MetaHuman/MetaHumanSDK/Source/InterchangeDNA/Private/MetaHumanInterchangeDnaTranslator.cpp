@@ -197,6 +197,30 @@ void UMetaHumanInterchangeDnaTranslator::ImportFinish()
 {
 }
 
+UInterchangeTranslatorSettings* UMetaHumanInterchangeDnaTranslator::GetSettings() const
+{
+	if (!ImportOptions)
+	{
+		ImportOptions = NewObject<UMetaHumanInterchangeDnaImportOptions>(GetTransientPackage());
+		ImportOptions->LoadSettings();
+	}
+	return ImportOptions;
+}
+
+void UMetaHumanInterchangeDnaTranslator::SetSettings(const UInterchangeTranslatorSettings* InSettings)
+{
+	if (const UMetaHumanInterchangeDnaImportOptions* Settings =
+		Cast<UMetaHumanInterchangeDnaImportOptions>(InSettings))
+	{	
+		if (!ImportOptions)
+		{
+			ImportOptions = NewObject<UMetaHumanInterchangeDnaImportOptions>(GetTransientPackage());
+		}
+		ImportOptions->bRecomputeNormals = Settings->bRecomputeNormals;
+		ImportOptions->SaveSettings();
+	}
+}
+
 bool UMetaHumanInterchangeDnaTranslator::IsThreadSafe() const
 {
 	// This translator is not using dispatcher to translate and return payloads
@@ -681,6 +705,25 @@ bool UMetaHumanInterchangeDnaTranslator::FetchMeshPayloadData(const FString& Pay
 	}
 
 	TSharedPtr<FDnaPayloadContextBase>& PayloadContext = PayloadContexts.FindChecked(PayloadKey);
+
+	// Determine bRecomputeNormals:
+	// 1. Base: ImportOptions
+	bool bLocalRecomputeNormals = ImportOptions ? ImportOptions->bRecomputeNormals : true;
+
+	// 2. Override: context object (set by module for automated imports)
+	if (const UMetaHumanInterchangeDnaContext* Ctx = Cast<UMetaHumanInterchangeDnaContext>(
+		GetSourceData()->GetContextObjectByTag(TEXT("MetaHumanDNAContext"))))
+	{
+		bLocalRecomputeNormals = Ctx->bRecomputeNormals;
+	}
+
+	// Propagate to payload context
+	if (PayloadContext->GetPayloadType() == TEXT("Mesh-PayloadContext"))
+	{
+		FDnaMeshPayloadContext* MeshCtx = static_cast<FDnaMeshPayloadContext*>(PayloadContext.Get());
+		MeshCtx->bRecomputeNormals = bLocalRecomputeNormals;
+	}
+
 	return PayloadContext->FetchMeshPayload(DNAReader, MeshGlobalTransform, OutMeshPayloadData);
 }
 
@@ -741,15 +784,17 @@ bool FDnaMeshPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNAReader> InD
 			OutJointNames.Add(JointName);
 		}
 
-		// Recompute smooth normals from geometry.
-		// DNA stores per-face-corner normals which produce flat shading when used
-		// directly. We derive smooth normals here so the built skeletal mesh
-		// matches the expected smooth result. Edge hardnesses default to all-soft
-		// (FStaticMeshAttributes::Register sets IsHard=false), so all faces
-		// average together into smooth vertex normals.
-		FStaticMeshOperations::ComputeTriangleTangentsAndNormals(OutMeshDescription, SMALL_NUMBER);
-		FStaticMeshOperations::ComputeTangentsAndNormals(OutMeshDescription, EComputeNTBsFlags::Normals);
-
+		if (bRecomputeNormals)
+		{
+			// Recompute smooth normals from geometry.
+			// DNA stores per-face-corner normals which produce flat shading when used
+			// directly. We derive smooth normals here so the built skeletal mesh
+			// matches the expected smooth result. Edge hardnesses default to all-soft
+			// (FStaticMeshAttributes::Register sets IsHard=false), so all faces
+			// average together into smooth vertex normals.
+			FStaticMeshOperations::ComputeTriangleTangentsAndNormals(OutMeshDescription, SMALL_NUMBER);
+			FStaticMeshOperations::ComputeTangentsAndNormals(OutMeshDescription, EComputeNTBsFlags::Normals);
+		}
 		return true;
 	}
 
