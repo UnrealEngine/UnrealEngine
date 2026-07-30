@@ -16,11 +16,11 @@ class FInsightsAnalytics
 {
 public:
 	/**
-	 * @EventName TimingProfiler.FrameSelected
+	 * @EventName TimingInsights.FrameSelected
 	 * @Trigger When the user clicks a frame bar in the Frames track of the Timing Profiler, in simplified (UEFN) mode only.
 	 * @Type Client
-	 * @EventParam ToolSessionId Guid of the Timing Profiler window instance, shared with the other TimingProfiler events.
-	 * @EventParam TraceId Guid of the analysis session being viewed, shared with the other TimingProfiler events.
+	 * @EventParam ToolSessionId Guid of the Timing Profiler window instance, shared with the other TimingInsights events.
+	 * @EventParam TraceId Guid of the analysis session being viewed, shared with the other TimingInsights events.
 	 * @EventParam FrameType Type of the clicked frame: Game or Rendering.
 	 * @EventParam FrameIndex Index of the clicked frame within the trace.
 	 * @EventParam FrameDurationSeconds Duration of the clicked frame, in seconds.
@@ -29,12 +29,12 @@ public:
 	static void FireEvent_TimingProfilerFrameSelected(const TCHAR* FrameType, int32 FrameIndex, double FrameDurationSeconds);
 
 	/**
-	 * @EventName TimingProfiler.TimerSelected
+	 * @EventName TimingInsights.TimerSelected
 	 * @Trigger When the user selects a timer, by clicking a timing event in the Timing view or a row in the Timers view, in simplified (UEFN)
 	 *          mode only. Selections are recorded at most once per second and only when the selected timer, surface or analysis session changes.
 	 * @Type Client
-	 * @EventParam ToolSessionId Guid of the Timing Profiler window instance, shared with the other TimingProfiler events.
-	 * @EventParam TraceId Guid of the analysis session being viewed, shared with the other TimingProfiler events.
+	 * @EventParam ToolSessionId Guid of the Timing Profiler window instance, shared with the other TimingInsights events.
+	 * @EventParam TraceId Guid of the analysis session being viewed, shared with the other TimingInsights events.
 	 * @EventParam Source Surface the timer was selected from: TimingView or TimersView.
 	 * @EventParam TimerName Name of the selected timer.
 	 * @EventParam EventDurationSeconds Duration of the clicked timing event instance, in seconds; only present for Source=TimingView.

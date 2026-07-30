@@ -47,7 +47,7 @@ void FInsightsAnalytics::FireEvent_TimingProfilerFrameSelected(const TCHAR* Fram
 	Attributes.Emplace(TEXT("FrameIndex"), FrameIndex);
 	Attributes.Emplace(TEXT("FrameDurationSeconds"), FrameDurationSeconds);
 
-	FEngineAnalytics::GetProvider().RecordEvent(TEXT("TimingProfiler.FrameSelected"), Attributes);
+	FEngineAnalytics::GetProvider().RecordEvent(TEXT("TimingInsights.FrameSelected"), Attributes);
 #endif // WITH_EDITOR
 }
 
@@ -88,7 +88,7 @@ void FInsightsAnalytics::FireEvent_TimingProfilerTimerSelected(FStringView Sourc
 		Attributes.Emplace(TEXT("EventDurationSeconds"), EventDurationSeconds.GetValue());
 	}
 
-	FEngineAnalytics::GetProvider().RecordEvent(TEXT("TimingProfiler.TimerSelected"), Attributes);
+	FEngineAnalytics::GetProvider().RecordEvent(TEXT("TimingInsights.TimerSelected"), Attributes);
 #endif // WITH_EDITOR
 }
 
