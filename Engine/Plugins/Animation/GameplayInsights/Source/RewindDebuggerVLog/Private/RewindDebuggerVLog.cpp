@@ -264,7 +264,8 @@ void FRewindDebuggerVLog::Initialize()
 		})
 	);
 
-	DelegateHandle = UDebugDrawService::Register(TEXT("VirtualTextureResidency")/*TEXT("VisLog")*/, FDebugDrawDelegate::CreateRaw(this, &FRewindDebuggerVLog::OnShowDebugInfo));
+	// Same show flag as the SVisualLogger canvas delegate and the shader-pipeline timeline dispatch, so every VLog draw surface shares one viewport toggle.
+	DelegateHandle = UDebugDrawService::Register(TEXT("VisLog"), FDebugDrawDelegate::CreateRaw(this, &FRewindDebuggerVLog::OnShowDebugInfo));
 
 	MonospaceFont = TStrongObjectPtr<UFont>(NewObject<UFont>(GetTransientPackage(), NAME_None, RF_Transient));
 	MonospaceFont->FontCacheType = EFontCacheType::Runtime;
