@@ -160,7 +160,7 @@ bool BuildVerseScriptAndFindVstRoot(
 	return true;
 }
 
-TEST_CASE_METHOD(AssistBaseTest, "Testing VerseAssist on placeholders", "[VerseAssist]")
+TEST_CASE_METHOD(CAssistBaseTest, "Testing VerseAssist on placeholders", "[VerseAssist]")
 {
 	const uLang::CUTF8String PlaceholdersVerseScriptPath = GetResourcePath("placeholders", "placeholders.verse");
 
@@ -307,7 +307,7 @@ TEST_CASE_METHOD(AssistBaseTest, "Testing VerseAssist on placeholders", "[VerseA
 	}
 }
 
-TEST_CASE_METHOD(AssistBaseTest, "Testing VerseAssist on a minimal Verse example", "[VerseAssist]")
+TEST_CASE_METHOD(CAssistBaseTest, "Testing VerseAssist on a minimal Verse example", "[VerseAssist]")
 {
 	// NOTE: (YiLiangSiew) Setup to compile and parse our minimal snippet and run the semantic analyzer on it to get a VST tree
 
