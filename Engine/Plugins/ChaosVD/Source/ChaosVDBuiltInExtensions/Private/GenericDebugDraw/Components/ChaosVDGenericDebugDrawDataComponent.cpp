@@ -35,7 +35,11 @@ void UChaosVDGenericDebugDrawDataComponent::UpdateFromSolverFrameData(const FCha
 
 void UChaosVDGenericDebugDrawDataComponent::UpdateFromNewSolverStageData(const FChaosVDSolverFrameData& InSolverFrameData, const FChaosVDFrameStageData& InSolverFrameStageData)
 {
-	CurrentSolverFrameDebugDrawData = InSolverFrameStageData.GetCustomDataHandler().GetData<FChaosVDDebugShapeDataContainer>();
+	// Stage-specific draws go into the stage slot so they update per stage.
+	// Frame-level draws (recorded outside any solver step scope) are restored from
+	// the frame data so they remain visible regardless of which stage is selected.
+	CurrentSolverStageDebugDrawData  = InSolverFrameStageData.GetCustomDataHandler().GetData<FChaosVDDebugShapeDataContainer>();
+	CurrentSolverFrameDebugDrawData  = InSolverFrameData.GetCustomData().GetData<FChaosVDDebugShapeDataContainer>();
 }
 
 void UChaosVDGenericDebugDrawDataComponent::ClearData()
