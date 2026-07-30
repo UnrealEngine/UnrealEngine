@@ -21,7 +21,27 @@ UPCGBlueprintPointProcessorSimpleElement::UPCGBlueprintPointProcessorSimpleEleme
 
 void UPCGBlueprintPointProcessorSimpleElement::Execute_Implementation(const FPCGDataCollection& Input, FPCGDataCollection& Output)
 {
-	for (const FPCGTaggedData& InputData : Input.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
+	// If the In/Out pin exists, take it, otherwise take the first point pin.
+	const TArray<FPCGPinProperties> InputPins = GetInputPins();
+	const TArray<FPCGPinProperties> OutputPins = GetOutputPins();
+
+	auto FindPinLabel = [](const TArray<FPCGPinProperties>& Pins, const FName DefaultLabel)
+	{
+		if (!Pins.ContainsByPredicate([&DefaultLabel](const FPCGPinProperties& Properties) { return Properties.Label == DefaultLabel; }))
+		{
+			if (const FPCGPinProperties* FirstPointProperties = Pins.FindByPredicate([](const FPCGPinProperties& Properties) { return Properties.AllowedTypes.Intersects(FPCGDataTypeInfoPoint::AsId()); }))
+			{
+				return FirstPointProperties->Label;
+			}
+		}
+
+		return DefaultLabel;
+	};
+
+	const FName InputPinLabel = FindPinLabel(InputPins, PCGPinConstants::DefaultInputLabel);
+	const FName OutputPinLabel = FindPinLabel(OutputPins, PCGPinConstants::DefaultOutputLabel);
+
+	for (const FPCGTaggedData& InputData : Input.GetInputsByPin(InputPinLabel))
 	{
 		const UPCGBasePointData* InputPointData = Cast<const UPCGBasePointData>(InputData.Data);
 		if (!InputPointData)
@@ -118,6 +138,6 @@ void UPCGBlueprintPointProcessorSimpleElement::Execute_Implementation(const FPCG
 		
 		FPCGTaggedData& OutputData = Output.TaggedData.Emplace_GetRef(InputData);
 		OutputData.Data = OutputPointData;
-		OutputData.Pin = PCGPinConstants::DefaultOutputLabel;
+		OutputData.Pin = OutputPinLabel;
 	}
 }
