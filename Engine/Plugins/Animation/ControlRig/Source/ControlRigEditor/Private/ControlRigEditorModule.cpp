@@ -337,34 +337,37 @@ void FControlRigEditorModule::StartupModule()
 				UContentBrowserAssetContextMenuContext* Context = InSection.FindContext<UContentBrowserAssetContextMenuContext>();
 				if (Context)
 				{
-					TArray<FAssetData> SelectedAssets = Context->SelectedAssets;
-					if (SelectedAssets.Num() != 1)
+					TArray<FSoftObjectPath> SoftObjectPaths;
+					for (const FAssetData& SelectedAssetData : Context->SelectedAssets)
 					{
-						// We only expect a single asset
-						return;
+						if (SelectedAssetData.GetClass() == UControlRigBlueprint::StaticClass())
+						{
+							SoftObjectPaths.Add(SelectedAssetData.GetSoftObjectPath());
+						}
 					}
 
-					const FAssetData& SelectedAssetData = SelectedAssets[0];
-					if (SelectedAssetData.GetClass() != UControlRigBlueprint::StaticClass())
+					if (SoftObjectPaths.IsEmpty())
 					{
-						// We aren't dealing with a URigVMExampleBlueprint 
+						// None of the selected assets are Control Rig Blueprints
 						return;
 					}
 
 					
-					FSoftObjectPath SoftObjectPath = SelectedAssetData.GetSoftObjectPath();
-					InSection.AddMenuEntry("CreateAsset", LOCTEXT("CreateAsset", "Create Control Rig asset"), LOCTEXT("CreateAsset_ToolTip", "Create a Control Rig blueprint-independent asset from this blueprint"), FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM", "RigVM.Unit"), FExecuteAction::CreateLambda([SoftObjectPath]()
+					InSection.AddMenuEntry("CreateAsset", LOCTEXT("CreateAsset", "Create Control Rig asset"), LOCTEXT("CreateAsset_ToolTip", "Create a Control Rig blueprint-independent asset from this blueprint"), FSlateIcon(FRigVMEditorStyle::Get().GetStyleSetName(), "RigVM", "RigVM.Unit"), FExecuteAction::CreateLambda([SoftObjectPaths]()
 						{
 							// Perform the load from within our lambda since this can be expensive, and should not be done speculatively
-							UObject* SelectedObject = SoftObjectPath.TryLoad();
-							if (!SelectedObject)
+							for (const FSoftObjectPath& SoftObjectPath : SoftObjectPaths)
 							{
-								return;
-							}
+								UObject* SelectedObject = SoftObjectPath.TryLoad();
+								if (!SelectedObject)
+								{
+									continue;
+								}
 
-							if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(SelectedObject))
-							{
-								FControlRigAssetActions::CreateNewControlRigAsset(Blueprint);
+								if (UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(SelectedObject))
+								{
+									FControlRigAssetActions::CreateNewControlRigAsset(Blueprint);
+								}
 							}
 						}));
 				}
