@@ -61,6 +61,8 @@
 #include "ControlRigThumbnailRenderer.h"
 #include "RigVMModel/RigVMController.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "ControlRigEditorAsset.h"
+#include "UObject/WeakInterfacePtr.h"
 #include "Dialogs/Dialogs.h"
 #include "Settings/ControlRigSettings.h"
 #include "IPersonaToolkit.h"
@@ -501,8 +503,8 @@ void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMC
 {
 	FRigVMEditorModule::GetNodeContextMenuActions(RigVMClientHost, EdGraphNode, ModelNode, Menu);
 
-	UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(RigVMClientHost.GetObject());
-	if(ControlRigBlueprint == nullptr)
+	IControlRigEditorAssetInterface* ControlRigAsset = Cast<IControlRigEditorAssetInterface>(RigVMClientHost.GetObject());
+	if(!ControlRigAsset)
 	{
 		return;
 	}
@@ -510,11 +512,14 @@ void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMC
 	URigVMGraph* Model = RigVMClientHost->GetRigVMClient()->GetModel(EdGraphNode->GetGraph());
 	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(Model);
 
+	const TWeakInterfacePtr<IControlRigEditorAssetInterface> WeakControlRigAsset(ControlRigAsset);
+	const TWeakObjectPtr<URigVMController> WeakController(Controller);
+
 	TArray<FName> SelectedNodeNames = Model->GetSelectNodes();
 	SelectedNodeNames.AddUnique(ModelNode->GetFName());
 
 	URigHierarchy* TemporaryHierarchy = NewObject<URigHierarchy>();
-	TemporaryHierarchy->CopyHierarchy(ControlRigBlueprint->Hierarchy);
+	TemporaryHierarchy->CopyHierarchy(ControlRigAsset->GetHierarchy());
 
 	TArray<FRigElementKey> RigElementsToSelect;
 	TMap<const URigVMPin*, FRigElementKey> PinToKey;
@@ -697,10 +702,13 @@ void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMC
 			LOCTEXT("SelectRigElements", "Select Rig Elements"),
 			LOCTEXT("SelectRigElements_Tooltip", "Selects the bone, controls or nulls associated with this node."),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([ControlRigBlueprint, RigElementsToSelect]() {
+			FUIAction(FExecuteAction::CreateLambda([WeakControlRigAsset, RigElementsToSelect]() {
 
-				ControlRigBlueprint->GetHierarchyController()->SetSelection(RigElementsToSelect);
-				
+				if(IControlRigEditorAssetInterface* ControlRigAsset = WeakControlRigAsset.Get())
+				{
+					ControlRigAsset->GetHierarchyController()->SetSelection(RigElementsToSelect);
+				}
+
 			})
 		));
 	}
@@ -713,7 +721,14 @@ void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMC
 			LOCTEXT("SearchAndReplaceNames", "Search & Replace / Mirror"),
 			LOCTEXT("SearchAndReplaceNames_Tooltip", "Searches within all names and replaces with a different text."),
 			FSlateIcon(),
-			FUIAction(FExecuteAction::CreateLambda([ControlRigBlueprint, Controller, PinToKey]() {
+			FUIAction(FExecuteAction::CreateLambda([WeakControlRigAsset, WeakController, PinToKey]() {
+
+				IControlRigEditorAssetInterface* ControlRigAsset = WeakControlRigAsset.Get();
+				URigVMController* Controller = WeakController.Get();
+				if(!ControlRigAsset || !Controller)
+				{
+					return;
+				}
 
 				FRigVMMirrorSettings Settings;
 				TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings));
@@ -756,14 +771,14 @@ void FControlRigEditorModule::GetNodeContextMenuActions(TScriptInterface<IRigVMC
 						{
 							Key.Name = *NewNameStr;
 
-							bool bIsValid = ControlRigBlueprint->Hierarchy->GetIndex(Key) != INDEX_NONE;
+							bool bIsValid = ControlRigAsset->GetHierarchy()->GetIndex(Key) != INDEX_NONE;
 
 							if (!bIsValid)
 							{
 								for (ERigElementType ElementType = ERigElementType::First; ElementType <= ERigElementType::Last; ElementType = static_cast<ERigElementType>(static_cast<int32>(ElementType) + 1))
 								{
 									Key.Type = ElementType;
-									if (ControlRigBlueprint->Hierarchy->GetIndex(Key) != INDEX_NONE)
+									if (ControlRigAsset->GetHierarchy()->GetIndex(Key) != INDEX_NONE)
 									{
 										bIsValid = true;
 										break;
@@ -900,9 +915,9 @@ UClass* FControlRigEditorModule::GetRigVMLegacyBlueprintClass() const
 void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost* RigVMClientHost, URigVMNode* InNode, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
     // Add direct manipulation context menu entries
-	if(UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(RigVMClientHost))
+	if(IControlRigEditorAssetInterface* ControlRigAsset = Cast<IControlRigEditorAssetInterface>(RigVMClientHost))
 	{
-		UControlRig* DebuggedRig = Cast<UControlRig>(ControlRigBlueprint->GetRigVMAssetInterface()->GetObjectBeingDebugged());
+		UControlRig* DebuggedRig = Cast<UControlRig>(ControlRigAsset->GetRigVMAssetInterface()->GetObjectBeingDebugged());
 		if(DebuggedRig == nullptr)
 		{
 			return;
@@ -943,6 +958,9 @@ void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost*
 				if(!Targets.IsEmpty())
 				{
 					FToolMenuSection& Section = Menu->AddSection("RigVMEditorContextMenuControlNode", LOCTEXT("ControlNodeDirectManipulation", "Direct Manipulation"));
+
+					const TWeakInterfacePtr<IControlRigEditorAssetInterface> WeakControlRigAsset(ControlRigAsset);
+					const TWeakObjectPtr<const URigVMUnitNode> WeakUnitNode(UnitNode);
 
 					bool bHasPosition = false;
 					bool bHasRotation = false;
@@ -1023,22 +1041,34 @@ void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost*
 							Label,
 							ToolTipAttribute,
 							FSlateIcon(),
-							FUIAction(FExecuteAction::CreateLambda([ControlRigBlueprint, UnitNode, Target]() {
+							FUIAction(FExecuteAction::CreateLambda([WeakControlRigAsset, WeakUnitNode, Target]() {
+
+								IControlRigEditorAssetInterface* ControlRigAsset = WeakControlRigAsset.Get();
+								const URigVMUnitNode* UnitNode = WeakUnitNode.Get();
+								if(!ControlRigAsset || !UnitNode)
+								{
+									return;
+								}
 
 								// Mark this node as interactive so the compiler gives it its own literal
 								// registers rather than sharing them with other nodes that have the same
 								// default values. Only recompile if the node is not already in the set.
-								auto& ASTSettings = ControlRigBlueprint->VMCompileSettings.ASTSettings;
+								FRigVMParserASTSettings& ASTSettings = ControlRigAsset->GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings;
 								if(!ASTSettings.InteractiveNodes.Contains(FObjectKey(UnitNode)))
 								{
 									ASTSettings.InteractiveNodes.Add(FObjectKey(UnitNode));
-									ControlRigBlueprint->RecompileVM();
+									ControlRigAsset->GetRigVMAssetInterface()->RecompileVM();
 								}
 
 								// run the task after a bit so that the rig has the opportunity to run first
-								ExecuteOnGameThread(UE_SOURCE_LOCATION, [ControlRigBlueprint, UnitNode, Target]()
+								ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakControlRigAsset, WeakUnitNode, Target]()
 								{
-									ControlRigBlueprint->AddTransientControl(UnitNode, Target);
+									IControlRigEditorAssetInterface* ControlRigAsset = WeakControlRigAsset.Get();
+									const URigVMUnitNode* UnitNode = WeakUnitNode.Get();
+									if(ControlRigAsset && UnitNode)
+									{
+										ControlRigAsset->AddTransientControl(UnitNode, Target);
+									}
 								});
 							}),
 							FCanExecuteAction::CreateLambda([HasNoUnconstrainedAffectedPin, IsSliced]() -> bool
