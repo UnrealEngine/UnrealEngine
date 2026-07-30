@@ -530,8 +530,21 @@ struct FCasJournal
 		void			BlockAccess(FCasBlockId BlockId, int64 UtcTicks);
 		void			CriticalError(FCasJournal::EErrorCode ErrorCode);
 
+		int32			EntryCount() const { return IntCastChecked<int32>(EntryData.Num() / FEntry::Size()); }
+
+	private:
+		template <typename EntryType>
+		void AddEntry(const EntryType& Entry)
+		{
+			static_assert(sizeof(EntryType) == sizeof(FEntry));
+			EntryData.Append(reinterpret_cast<const uint8*>(&Entry), int32(sizeof(EntryType)));
+		}
+		
+	public:
+
 		FString					JournalFile;
-		TArray<FEntry>			Entries;
+		/** Serialized entry data, written to the journal verbatim. The footer is appended to this on commit. */
+		TArray<uint8>			EntryData;
 		EOnDemandInstallCasType	CasType = EOnDemandInstallCasType::General;
 	};
 
@@ -753,7 +766,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 	OutByteCount = 0;
 	OutOpCount = 0;
 
-	if (Transaction.Entries.IsEmpty())
+	if (Transaction.EntryData.IsEmpty())
 	{
 		return MakeValue();
 	}
@@ -837,30 +850,24 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 			return Result;
 		}
 
-		const int64 TotalEntrySize = Transaction.Entries.Num() * FEntry::Size();
-		if (FileHandle->Write(
-			reinterpret_cast<const uint8*>(Transaction.Entries.GetData()),
-			TotalEntrySize) == false)
-		{
-			FResult Result = MakeJournalError(
-				ECasErrorCode::CommitJournalFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write journal entries to '%s'"), *Transaction.JournalFile));
-			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
-			return Result;
-		}
-		OutOpCount++;
-		OutByteCount += TotalEntrySize;
+		const int32 EntryCount		= Transaction.EntryCount();
+		const int64 TotalEntrySize	= Transaction.EntryData.Num();
 
+		// Append the footer to the entry data so the whole commit is a single write.
 		FFooter Footer;
 		FMemory::Memcpy(&Footer.Magic, &FFooter::MagicSequence, sizeof(FFooter::MagicSequence));
-		if (FileHandle->Write(reinterpret_cast<uint8*>(&Footer), FFooter::Size()) == false)
+		Transaction.EntryData.Append(reinterpret_cast<const uint8*>(&Footer), int32(sizeof(FFooter)));
+
+		const int64 TotalWriteSize = Transaction.EntryData.Num();
+		if (FileHandle->Write(Transaction.EntryData.GetData(), TotalWriteSize) == false)
 		{
 			FResult Result = MakeJournalError(
-				ECasErrorCode::CommitJournalFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write journal footer to '%s'"), *Transaction.JournalFile));
+				ECasErrorCode::CommitJournalFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write journal entries and footer to '%s'"), *Transaction.JournalFile));
 			FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, 0);
 			return Result;
 		}
 		OutOpCount++;
-		OutByteCount += uint64(FFooter::Size());
+		OutByteCount += uint64(TotalWriteSize);
 
 		if (FileHandle->Flush() == false)
 		{
@@ -872,7 +879,7 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 		OutOpCount++;
 
 		UE_LOGF(LogIoStoreOnDemand, Log, "Committed %d CAS journal entries of total %.2lf KiB to '%ls'",
-			Transaction.Entries.Num(), ToKiB(TotalEntrySize), *Transaction.JournalFile);
+			EntryCount, ToKiB(TotalEntrySize), *Transaction.JournalFile);
 
 		FResult Result = MakeValue();
 		FOnDemandInstallCacheStats::OnJournalCommit(Transaction.CasType, Result, TotalEntrySize);
@@ -889,56 +896,56 @@ FResult FCasJournal::Commit(FTransaction&& Transaction)
 
 void FCasJournal::FTransaction::ChunkLocation(const FCasLocation& Location, const FCasAddr& Addr, FCasMetadata Metadata)
 {
-	new(&Entries.AddDefaulted_GetRef().ChunkLocation) FEntry::FChunkLocation
+	AddEntry(FEntry::FChunkLocation
 	{
 		.CasType = CasType,
 		.CasMetadata = Metadata,
 		.CasLocation = Location,
 		.CasAddr = Addr
-	};
+	});
 }
 
 void FCasJournal::FTransaction::BlockCreated(FCasBlockId BlockId, int64 UtcTicks)
 {
-	new(&Entries.AddDefaulted_GetRef().BlockOperation) FEntry::FBlockOperation
+	AddEntry(FEntry::FBlockOperation
 	{
 		.Type = FEntry::EType::BlockCreated,
 		.CasType = CasType,
 		.BlockId = BlockId,
 		.UtcTicks = UtcTicks
-	};
+	});
 }
 
 void FCasJournal::FTransaction::BlockDeleted(FCasBlockId BlockId, int64 UtcTicks)
 {
-	new(&Entries.AddDefaulted_GetRef().BlockOperation) FEntry::FBlockOperation
+	AddEntry(FEntry::FBlockOperation
 	{
 		.Type = FEntry::EType::BlockDeleted,
 		.CasType = CasType,
 		.BlockId = BlockId,
 		.UtcTicks = UtcTicks
-	};
+	});
 }
 
 void FCasJournal::FTransaction::BlockAccess(FCasBlockId BlockId, int64 UtcTicks)
 {
-	new(&Entries.AddDefaulted_GetRef().BlockOperation) FEntry::FBlockOperation
+	AddEntry(FEntry::FBlockOperation
 	{
 		.Type = FEntry::EType::BlockAccess,
 		.CasType = CasType,
 		.BlockId = BlockId,
 		.UtcTicks = UtcTicks
-	};
+	});
 }
 
 void FCasJournal::FTransaction::CriticalError(FCasJournal::EErrorCode ErrorCode)
 {
-	new(&Entries.AddDefaulted_GetRef().CriticalError) FEntry::FCriticalError
+	AddEntry(FEntry::FCriticalError
 	{
 		.Type = FEntry::EType::CriticalError,
 		.CasType = CasType,
 		.ErrorCode = ErrorCode
-	};
+	});
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -5880,6 +5887,10 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		}
 
 		FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState.Cas.GetType(), GetJournalFilename());
+		
+		// Upper bound: one ChunkLocation per remaining chunk, plus BlockCreated and BlockAccess.
+        // Reserve before any entry is added so the transaction costs exactly one allocation.
+		Transaction.EntryData.Reserve(((Chunks.Chunks.Num() - ChunkIdx) + 2) * uint32(FCasJournal::FEntry::Size()) + uint32(FCasJournal::FFooter::Size()));
 		
 		// Only open for append if continuing a block.
 		const bool bAppendToBlock = CurrentBlockId.IsValid();
