@@ -57,7 +57,7 @@ public:
 	};
 
 	/** The number of components this vector type has. */
-	CORE_API static constexpr int32 NumComponents = 4;
+	static constexpr int32 NumComponents = 4;
 
 public:
 
