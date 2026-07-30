@@ -53,6 +53,9 @@ void FMaterialCacheUnwrapPS::ModifyCompilationEnvironment(const FMaterialShaderP
 	OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), 1);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE"), 1);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_CACHE_TAG_INDEX"), Parameters.PermutationId);
+
+	// TODO[MP]: Add permutation for lack of support
+	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 }
 
 bool FMaterialCacheNaniteShadeCS::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
