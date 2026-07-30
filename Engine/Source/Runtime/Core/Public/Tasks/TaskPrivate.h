@@ -138,17 +138,17 @@ namespace UE::Tasks
 		class FNode;
 		class FNodeRef;
 
+		enum class EPrereqFlags
+		{
+			None = 0,
+			Continuation = 1 << 0,
+		};
+
 		class FNode
 		{
 		public:
 			// Lower bits to reserve in FNode pointers for additional fields
 			static constexpr uint32 NumPackedBits = 1;
-
-			enum class EPrereqFlags
-			{
-				None = 0,
-				Continuation = 1 << 0,
-			};
 
 		private:
 			friend Private::FNodeAllocator;
@@ -164,7 +164,7 @@ namespace UE::Tasks
 
 			public:
 				FPrerequisiteLink(FNode* Node, FPrerequisiteLink* Next, EPrereqFlags Flags)
-					: Node(reinterpret_cast<uintptr_t>(Node) | ((Flags & EPrereqFlags::Continuation) ? 1 : 0)))
+					: Node(reinterpret_cast<uintptr_t>(Node) | (EnumHasAnyFlags(Flags, EPrereqFlags::Continuation) ? 1 : 0))
 					, Next(Next)
 				{}
 
@@ -911,7 +911,7 @@ public:
 			{
 				if (TimingNode && Prerequisite.TimingNode)
 				{
-					TimingNode->AddPrerequisite(Prerequisite.TimingNode, FNode::EPrereqFlags::None);
+					TimingNode->AddPrerequisite(Prerequisite.TimingNode, Timing::EPrereqFlags::None);
 				}
 			}
 		#endif
