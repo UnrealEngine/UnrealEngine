@@ -13,9 +13,10 @@ public class XInput : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			// Note, XInput.lib in this folder is patched to remove the exported symbol DllMain.
-			// Reason is because ld-lld.exe links things wrong when this symbol is exported. This must have been an oversight at microsoft
-			PublicAdditionalLibraries.Add(Path.Combine(Target.WindowsPlatform.DirectXLibDir, "XInput.lib"));
+			// Stock import library from Windows SDK 28000, the first SDK that no longer exports DllMain
+			// (ld-lld.exe links things wrong when that symbol is exported). Bundled so the fix does not depend
+			// on the installed SDK; use the system library instead once the minimum build SDK is >= 28000.
+			PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Lib", Target.Architecture.WindowsLibDir, "XInput.lib"));
 			PublicDelayLoadDLLs.Add("XInput1_4.dll");
 		}
 	}

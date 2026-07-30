@@ -1,5 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-using System.IO;
 using UnrealBuildTool;
 
 public class DirectSound : ModuleRules
@@ -12,11 +11,10 @@ public class DirectSound : ModuleRules
 		{
 			PublicDependencyModuleNames.Add("DirectX");
 
-			string DirectXLibDir = Target.WindowsPlatform.DirectXLibDir;
-			PublicAdditionalLibraries.AddRange(
+			PublicSystemLibraries.AddRange(
 				new string[] {
-					 Path.Combine(DirectXLibDir, "dxguid.lib"),
-					 Path.Combine(DirectXLibDir, "dsound.lib")
+					"dxguid.lib",
+					"dsound.lib"
 				}
 			);
 		}

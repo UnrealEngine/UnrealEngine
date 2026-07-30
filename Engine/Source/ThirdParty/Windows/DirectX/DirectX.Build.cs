@@ -33,7 +33,5 @@ public class DirectX : ModuleRules
 	public DirectX(ReadOnlyTargetRules Target) : base(Target)
 	{
 		Type = ModuleType.External;
-
-		PublicSystemIncludePaths.Add(Path.Combine(ModuleDirectory, "include"));
 	}
 }

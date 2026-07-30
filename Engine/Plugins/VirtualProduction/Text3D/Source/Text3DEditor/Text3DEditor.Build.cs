@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.IO;
 using UnrealBuildTool;
 
 public class Text3DEditor : ModuleRules
@@ -32,9 +31,7 @@ public class Text3DEditor : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("DirectX");
 
-			PublicAdditionalLibraries.AddRange(new string[] {
-				Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dwrite.lib")
-			});
+			PublicSystemLibraries.Add("dwrite.lib");
 		}
 
 		// Needed for FreeType/Font functionality
