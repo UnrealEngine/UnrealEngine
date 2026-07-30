@@ -10,7 +10,12 @@
 #include "InsightsCore/Table/ViewModels/TreeNodeGrouping.h"
 
 // TraceInsights
+#include "Insights/TimingProfiler/TimingProfilerManager.h"
+#include "Insights/TimingProfiler/Tracks/CpuTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/ThreadNode.h"
+#include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
+#include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
+#include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::SThreadTableTreeView"
 
@@ -164,6 +169,79 @@ void SThreadTableTreeView::InternalCreateGroupings()
 	{
 		CurrentGroupings.Add(*ByGroupGrouping);
 		HideColumn(FThreadTableColumns::GroupColumnId);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SThreadTableTreeView::SetTracksVisibilityForSelection(bool bVisibility)
+{
+	TArray<FTableTreeNodePtr> SelectedNodes;
+	TreeView->GetSelectedItems(SelectedNodes);
+	if (SelectedNodes.Num() > 0)
+	{
+		SetTracksVisibilityForNodes(SelectedNodes, bVisibility);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SThreadTableTreeView::SetTracksVisibilityForNodes(const TArray<FTableTreeNodePtr>& Nodes, bool bVisibility)
+{
+	TSharedPtr<STimingProfilerWindow> Window = FTimingProfilerManager::Get()->GetProfilerWindow();
+	if (!Window.IsValid())
+	{
+		return;
+	}
+
+	TSharedPtr<STimingView> TimingView = Window->GetTimingView();
+	if (!TimingView.IsValid())
+	{
+		return;
+	}
+
+	TSharedPtr<FThreadTimingSharedState> SharedState = TimingView->GetThreadTimingSharedState();
+	if (!SharedState.IsValid())
+	{
+		return;
+	}
+
+	bool bTrackVisibilityChanged = false;
+
+	for (FTableTreeNodePtr Node : Nodes)
+	{
+		if (Node->Is<FThreadNode>())
+		{
+			FThreadNode& ThreadNode = Node->As<FThreadNode>();
+
+			TSharedPtr<FCpuTimingTrack> Track = SharedState->GetCpuTrack(ThreadNode.GetThreadId());
+			if (Track.IsValid() &&
+				Track->IsVisible() != bVisibility)
+			{
+				Track->SetVisibilityFlag(bVisibility);
+				bTrackVisibilityChanged = true;
+			}
+		}
+		else if (Node->IsGroup())
+		{
+			const TArray<FBaseTreeNodePtr>& GroupChildren = Node->GetFilteredChildren();
+			if (GroupChildren.Num() > 0)
+			{
+				TArray<FTableTreeNodePtr> GroupChildrenNodes;
+				for (const FBaseTreeNodePtr& ChildPtr : GroupChildren)
+				{
+					check(ChildPtr->Is<FTableTreeNode>());
+					const FTableTreeNodePtr& NodePtr = StaticCastSharedPtr<FTableTreeNode>(ChildPtr);
+					GroupChildrenNodes.Add(NodePtr);
+				}
+				SetTracksVisibilityForNodes(GroupChildrenNodes, bVisibility);
+			}
+		}
+	}
+
+	if (bTrackVisibilityChanged)
+	{
+		TimingView->HandleTrackVisibilityChanged();
 	}
 }
 

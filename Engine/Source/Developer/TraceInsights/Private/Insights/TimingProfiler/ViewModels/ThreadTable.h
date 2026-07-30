@@ -37,6 +37,12 @@ public:
 
 private:
 	void AddDefaultColumns();
+	void AddIdColumn(int32 ColumnIndex);
+	void AddSystemIdColumn(int32 ColumnIndex);
+	void AddNameColumn(int32 ColumnIndex);
+	void AddGroupColumn(int32 ColumnIndex);
+	void AddPriorityColumn(int32 ColumnIndex);
+	void AddTrackVisibilityColumn(int32 ColumnIndex);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

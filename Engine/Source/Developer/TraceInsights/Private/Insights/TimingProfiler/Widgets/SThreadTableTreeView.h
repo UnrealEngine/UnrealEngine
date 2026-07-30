@@ -51,8 +51,13 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
+	void SetTracksVisibilityForSelection(bool bVisibility);
+
 protected:
 	virtual void InternalCreateGroupings() override;
+
+private:
+	void SetTracksVisibilityForNodes(const TArray<FTableTreeNodePtr>& Nodes, bool bVisibility);
 
 private:
 	/** The value of IThreadProvider::GetModCount() at the last sync. */
