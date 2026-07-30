@@ -46,6 +46,8 @@ struct FMassEntityQuery : public FMassFragmentRequirements, public FMassSubsyste
 	static constexpr uint32 ArchetypeMatchOverrideAlignment = MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT;
 
 	friend struct FMassDebugger;
+	// for UMassProcessor::RegisterQuery marking accepted queries as processor-hosted
+	friend class UMassProcessor;
 
 private:
 	struct FArchetypeMatchOverride
@@ -126,11 +128,11 @@ public:
 		DirtyCachedData();
 	}
 
-	inline void DirtyCachedData()
-	{
-		EntitySubsystemHash = 0;
-		LastUpdatedArchetypeDataVersion = 0;
-	}
+	/** Invalidates the cached archetype data, forcing the next CacheArchetypes call to rebuild it from scratch.
+	 *  For processor-hosted queries this also notifies the entity manager, which - with incremental graph
+	 *  invalidation enabled - results in processing graph re-solves.
+	 *  @see FMassEntityManager::GetQueryCacheFullRebuildSerial */
+	UE_API void DirtyCachedData();
 
 	using FMassSubsystemRequirements::AddSubsystemRequirement;
 
@@ -255,6 +257,11 @@ public:
 #if WITH_ARCHETYPE_MATCH_OVERRIDE
 	template<typename T> requires TArchetypeMatchOverrideConcept<T>
 	void SetArchetypeMatchOverride(const T& Override);
+
+	bool HasArchetypeMatchOverride() const
+	{
+		return bHasArchetypeMatchOverride;
+	}
 #endif
 
 	const TSharedPtr<FMassEntityManager>& GetEntityManager() const;

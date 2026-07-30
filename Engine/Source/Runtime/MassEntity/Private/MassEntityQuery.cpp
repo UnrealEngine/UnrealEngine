@@ -128,11 +128,32 @@ void FMassEntityQuery::RegisterWithProcessor(UMassProcessor& Owner)
 {
 	UE_TRACE_MASS_QUERY_REGISTERED_TO_PROCESSOR(&Owner)
 
-	ExpectedContextType = EMassExecutionContextType::Processor;
+	// RegisterQuery marks the query as processor-hosted (ExpectedContextType, registration state) - keeping
+	// that in one place ensures queries registered via UMassProcessor::RegisterQuery directly get the same
+	// treatment, since owned queries feed the processor's dependency-solver node either way
 	Owner.RegisterQuery(*this);
-#if WITH_MASSENTITY_DEBUG
-	bRegistered = true;
-#endif // WITH_MASSENTITY_DEBUG
+}
+
+void FMassEntityQuery::DirtyCachedData()
+{
+	// explicitly invalidating cached archetype data of a query that has already been cached severs the
+	// correspondence between its matched archetypes and previously recorded archetype data versions, just like
+	// a requirements-change-driven rebuild does (see the serial bump in CacheArchetypes). Without this bump the
+	// query's next cache update would walk the "first time being cached" path and skip the notification.
+	// Note the cost: the serial is manager-global, so with incremental graph invalidation enabled every bump
+	// results in each processing phase re-solving its graph at that phase's next graph check. The serial mismatch
+	// is a persistent guard rather than an immediate trigger - the check itself only runs when an archetype gets
+	// created (processor-set changes skip the check and re-solve directly, which consumes the guard too) - and
+	// bumps landing between a phase's consecutive checks coalesce into a single re-solve.
+	if (ExpectedContextType == EMassExecutionContextType::Processor
+		&& EntitySubsystemHash != 0
+		&& CachedEntityManager)
+	{
+		CachedEntityManager->IncrementQueryCacheFullRebuildSerial();
+	}
+
+	EntitySubsystemHash = 0;
+	LastUpdatedArchetypeDataVersion = 0;
 }
 
 void FMassEntityQuery::CacheArchetypes()
@@ -147,6 +168,21 @@ void FMassEntityQuery::CacheArchetypes()
 	// Force a full update if the entity system changed or if the requirements changed
 	if (EntitySubsystemHash != InEntityManagerHash || HasIncrementalChanges())
 	{
+		// a requirements-change-driven full cache rebuild severs the correspondence between this query's matched
+		// archetypes and any previously recorded archetype data versions - let the entity manager know, so that
+		// version-based consumers (see FMassProcessorDependencySolver::IsResultUpToDateIncremental) can detect it.
+		// Only processor-owned queries matter here (the other ones never participate in processing graph solving),
+		// and only for queries already cached for this manager: a first-time cache means the query couldn't have
+		// contributed to any of the manager's recorded results yet (queries bind to their manager once, for their
+		// entire lifetime - see FMassFragmentRequirements::Initialize - and the explicit cache invalidation that
+		// resets EntitySubsystemHash performs the bump itself, see DirtyCachedData).
+		if (ExpectedContextType == EMassExecutionContextType::Processor
+			&& EntitySubsystemHash == InEntityManagerHash
+			&& HasIncrementalChanges())
+		{
+			CachedEntityManager->IncrementQueryCacheFullRebuildSerial();
+		}
+
 		bUpdateArchetypes = true;
 		EntitySubsystemHash = InEntityManagerHash;
 		ValidArchetypes.Reset();

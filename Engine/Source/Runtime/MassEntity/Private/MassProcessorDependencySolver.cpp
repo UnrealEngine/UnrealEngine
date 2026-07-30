@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassProcessorDependencySolver.h"
+#include "MassArchetypeData.h"
 #include "MassProcessingTypes.h"
 #include "MassProcessor.h"
 #include "MassTypeManager.h"
@@ -31,11 +32,36 @@ namespace UE::Mass::Private
 		return ReturnVal + TEXT("]");
 	}
 
-	bool DoArchetypeContainersOverlap(TConstArrayView<FMassArchetypeHandle> A, const TArray<FMassArchetypeHandle>& B)
+	/**
+	 * Policy table for the element types whose dependency edges are gated on archetype overlap, consumed both by
+	 * FResourceUsage::SubmitNode (the per-call bSkipArchetypeOverlapTest arguments) and by IsResultUpToDateIncremental's
+	 * conflict test (HasArchetypeGatedAccessConflict). The two consumers must be kept in lockstep manually: flipping
+	 * a constant here requires revisiting the conflict test, since some constants govern cross-type SubmitNode calls
+	 * that a per-type conflict term cannot express (bIndirectFragments also gates the IndirectFragments<->Fragments
+	 * cross pairs). Not covered by the table: subsystem access (HandleElementType forces the overlap test off for
+	 * subsystem bitsets regardless of the flag), ConstSharedFragments and tags (never access-tracked).
+	 * Note that bDirectFragments only gates the Direct-Direct SubmitNode call: with bIndirectFragments == false the
+	 * Indirect-Direct call registers direct-fragment access into the shared indirect bucket ungated, so in practice
+	 * conflicting direct-fragment access always produces an edge regardless of archetype overlap. Keeping direct
+	 * fragments in the conflict test is therefore conservative-only - it can cost an unnecessary re-solve, never
+	 * mask a missing edge.
+	 */
+	namespace ArchetypeGatedElementAccess
 	{
-		for (const FMassArchetypeHandle& HandleA : A)
+		constexpr bool bDirectFragments = true;
+		constexpr bool bIndirectFragments = false;
+		constexpr bool bChunkFragments = true;
+		constexpr bool bSharedFragments = true;
+		constexpr bool bSparseElements = false;
+	}
+
+	bool DoArchetypeContainersOverlap(TConstArrayView<FMassArchetypeHandle> A, TConstArrayView<FMassArchetypeHandle> B)
+	{
+		const TConstArrayView<FMassArchetypeHandle> Smaller = A.Num() <= B.Num() ? A : B;
+		const TConstArrayView<FMassArchetypeHandle> Larger = A.Num() <= B.Num() ? B : A;
+		for (const FMassArchetypeHandle& Handle : Smaller)
 		{
-			if (B.Contains(HandleA))
+			if (Larger.Contains(Handle))
 			{
 				return true;
 			}
@@ -377,23 +403,25 @@ bool FMassProcessorDependencySolver::FResourceUsage::CanAccessRequirements(
 
 void FMassProcessorDependencySolver::FResourceUsage::SubmitNode(const int32 NodeIndex, FNode& InOutNode)
 {
+	namespace ArchetypeGatedElementAccess = UE::Mass::Private::ArchetypeGatedElementAccess;
+
 	// Populate Node data access dependencies:
 	// Fragments Direct-Direct:
-	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex);
+	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ !ArchetypeGatedElementAccess::bDirectFragments);
 	// Fragments Indirect-Indirect:
-	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ !ArchetypeGatedElementAccess::bIndirectFragments);
 	// Fragments Indirect-Direct:
-	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	HandleElementType<FMassFragmentBitSet>(IndirectFragmentsAccess, InOutNode.Requirements.Fragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ !ArchetypeGatedElementAccess::bIndirectFragments);
 	// Fragments Direct-Indirect:
-	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	HandleElementType<FMassFragmentBitSet>(FragmentsAccess, InOutNode.Requirements.IndirectFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ !ArchetypeGatedElementAccess::bIndirectFragments);
 	// Chunk Fragments:
-	HandleElementType<FMassChunkFragmentBitSet>(ChunkFragmentsAccess, InOutNode.Requirements.ChunkFragments, InOutNode, NodeIndex);
+	HandleElementType<FMassChunkFragmentBitSet>(ChunkFragmentsAccess, InOutNode.Requirements.ChunkFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ !ArchetypeGatedElementAccess::bChunkFragments);
 	// (Mutable) Shared Fragments:
-	HandleElementType<FMassSharedFragmentBitSet>(SharedFragmentsAccess, InOutNode.Requirements.SharedFragments, InOutNode, NodeIndex);
-	// Subsystems:
+	HandleElementType<FMassSharedFragmentBitSet>(SharedFragmentsAccess, InOutNode.Requirements.SharedFragments, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ !ArchetypeGatedElementAccess::bSharedFragments);
+	// Subsystems (HandleElementType forces the overlap test off for subsystem bitsets regardless of the flag):
 	HandleElementType<FMassSystemBitSet>(RequiredSubsystemsAccess, InOutNode.Requirements.RequiredSubsystems, InOutNode, NodeIndex);
-	// Sparse Elements (archetype-agnostic like indirect fragments):
-	HandleElementType<FMassElementBitSet>(SparseElementsAccess, InOutNode.Requirements.SparseElements, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ true);
+	// Sparse Elements:
+	HandleElementType<FMassElementBitSet>(SparseElementsAccess, InOutNode.Requirements.SparseElements, InOutNode, NodeIndex, /*bSkipArchetypeOverlapTest*/ !ArchetypeGatedElementAccess::bSparseElements);
 
 	// note that on purpose we're not pushing ConstSharedFragments - those are always only read, no danger of conflicting access
 	// so there's no point in tracking them
@@ -1045,6 +1073,15 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 	{
 		InOutOptionalResult->MaxSequenceLength = MaxSequenceLength;
 		InOutOptionalResult->ArchetypeDataVersion = EntityManager->GetArchetypeDataVersion();
+		InOutOptionalResult->QueryCacheFullRebuildSerial = EntityManager->GetQueryCacheFullRebuildSerial();
+
+		// pruned processors have had their nodes' Processor cleared, which makes IsGroup() treat them as groups
+		int32 ActiveProcessorNodeCount = 0;
+		for (const FNode& Node : AllNodes)
+		{
+			ActiveProcessorNodeCount += Node.IsGroup() ? 0 : 1;
+		}
+		InOutOptionalResult->ActiveProcessorCount = ActiveProcessorNodeCount;
 	}
 }
 
@@ -1052,12 +1089,237 @@ bool FMassProcessorDependencySolver::IsResultUpToDate(const FMassProcessorDepend
 {
 	// Any archetype version change invalidates the cached result. New archetypes can introduce
 	// fragment-access overlap between processors whose ValidArchetypes lists were disjoint at
-	// solve time (see FResourceUsage::HandleElementType - Read<->Write dependency edges are
-	// gated on DoArchetypeContainersOverlap). A previously edge-free pair becomes a data race
-	// if a single new archetype matches both processors' queries, so a pure version check is
-	// the correct invalidation signal - this also subsumes pruned-processor revival, since any
-	// revival requires a new matching archetype, which always bumps the version.
+	// solve time (see FResourceUsage::HandleElementType - chunk and mutable shared fragment
+	// dependency edges are gated on DoArchetypeContainersOverlap, while direct fragments produce
+	// edges regardless of overlap via the archetype-agnostic indirect bucket). A previously
+	// edge-free pair becomes a data race if a single new archetype matches both processors'
+	// queries, so a pure version check is a correct invalidation signal. It also covers
+	// pruned-processor revival through query matching, since that requires a new matching
+	// archetype. Revival via created-archetype handles is not covered, but created sets cannot
+	// change between solves - their resolution is latched, see UMassProcessor::ResolveRequestedArchetypes.
 	return EntityManager && (InResult.ArchetypeDataVersion == EntityManager->GetArchetypeDataVersion());
+}
+
+namespace UE::Mass::Private
+{
+	/**
+	 * Checks for conflicting access between two requirement sets, limited to the element types whose dependency
+	 * edges are gated on archetype overlap (per ArchetypeGatedElementAccess). Access to the remaining element
+	 * types produces edges regardless of archetypes, so archetype changes can never affect those - which is why
+	 * there are no terms for indirect fragments or sparse elements. Those omissions are only valid while the
+	 * corresponding ArchetypeGatedElementAccess constants stay false, and a faithful indirect-fragments term
+	 * would need the cross-type pairings too (see the ArchetypeGatedElementAccess note). The Fragments term is
+	 * conservative: direct-fragment conflicts produce edges regardless of overlap in the current solver, so
+	 * a conflict reported here can cost an unnecessary re-solve, never mask a missing edge.
+	 */
+	bool HasArchetypeGatedAccessConflict(const FMassExecutionRequirements& A, const FMassExecutionRequirements& B)
+	{
+		static_assert(!ArchetypeGatedElementAccess::bIndirectFragments && !ArchetypeGatedElementAccess::bSparseElements
+			, "This function has no terms for indirect fragments or sparse elements; add them (including the"
+			  " cross-type pairings for indirect fragments) before flipping either constant.");
+
+		auto Conflicts = [](const auto& X, const auto& Y)
+		{
+			return X.Write.HasAny(Y.Write) || X.Write.HasAny(Y.Read) || X.Read.HasAny(Y.Write);
+		};
+
+		return (ArchetypeGatedElementAccess::bDirectFragments && Conflicts(A.Fragments, B.Fragments))
+			|| (ArchetypeGatedElementAccess::bChunkFragments && Conflicts(A.ChunkFragments, B.ChunkFragments))
+			|| (ArchetypeGatedElementAccess::bSharedFragments && Conflicts(A.SharedFragments, B.SharedFragments));
+	}
+} // namespace UE::Mass::Private
+
+bool FMassProcessorDependencySolver::IsResultUpToDateIncremental(FResult& InOutResult, TConstArrayView<UMassProcessor*> ActiveProcessors, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	using UE::Mass::Private::DoArchetypeContainersOverlap;
+	using UE::Mass::Private::HasArchetypeGatedAccessConflict;
+
+	// any query fully rebuilding its cached archetype data (e.g. due to a requirements change) severs the
+	// correspondence between the archetypes it matches and the ones it matched when InOutResult was produced
+	// - and, more importantly, changes the set of archetypes it will actually process, so the cached graph
+	// can no longer be assumed to cover the query's access conflicts. Worker-thread cache rebuilds are made
+	// visible to this (phase-start) read by the task graph synchronization ending each phase's processing.
+	if (EntityManager->GetQueryCacheFullRebuildSerial() != InOutResult.QueryCacheFullRebuildSerial)
+	{
+		return false;
+	}
+
+	// the checks below reason about the exact processor set InOutResult was solved for (minus the pruned
+	// processors) - a set mismatch means the graph's node set changed in ways this function cannot analyze.
+	// Note a persistent mismatch (e.g. a dynamic processor that entered the solve but got filtered out of the
+	// phase's pipeline by its execution flags) durably keeps the caller on full re-solves - deliberately so:
+	// that configuration is exactly the one where a node executes outside this function's sight, and paying
+	// re-solves (visible in captures) beats silently skipping them.
+	if (ActiveProcessors.Num() != InOutResult.ActiveProcessorCount)
+	{
+		return false;
+	}
+
+	const uint32 CurrentVersion = EntityManager->GetArchetypeDataVersion();
+	if (InOutResult.ArchetypeDataVersion == CurrentVersion)
+	{
+		// note this early-out mainly serves direct callers: when invoked from the phase manager's new-archetype
+		// notification the version has necessarily moved past the stored one
+		return true;
+	}
+
+	// a new archetype matching a pruned processor's queries revives that processor, changing the solved graph's node set
+	for (UMassProcessor* PrunedProcessor : InOutResult.PrunedProcessors)
+	{
+		if (PrunedProcessor == nullptr)
+		{
+			continue;
+		}
+		if (PrunedProcessor->DoesAnyArchetypeMatchOwnedQueries(*EntityManager))
+		{
+			return false;
+		}
+		if (PrunedProcessor->HasEntityCreationRequirements())
+		{
+			// getting pruned requires an empty archetype set at solve time, so this processor reporting
+			// any created archetypes now means its state changed in a way that can revive it
+			TArray<FMassArchetypeHandle> CreatedArchetypes;
+			PrunedProcessor->ExportArchetypesCreated(CreatedArchetypes);
+			if (CreatedArchetypes.Num() > 0)
+			{
+				return false;
+			}
+		}
+	}
+
+	// for every active processor matching any of the new archetypes, gather its matched archetypes split into
+	// the ones known at the time of the last solve and the new ones
+	struct FMatchInfo
+	{
+		UMassProcessor* Processor = nullptr;
+		TArray<FMassArchetypeHandle> KnownArchetypes;
+		TArray<FMassArchetypeHandle> NewArchetypes;
+		TSet<FMassArchetypeHandle> KnownArchetypesSet;
+		FMassExecutionRequirements Requirements;
+		bool bRequirementsExported = false;
+	};
+	TArray<FMatchInfo> Candidates;
+	// FMatchInfo embeds inline-allocated requirement bitsets, so reallocation copies every element - reserve upfront
+	Candidates.Reserve(ActiveProcessors.Num());
+
+	for (UMassProcessor* Processor : ActiveProcessors)
+	{
+		if (Processor == nullptr
+			|| (Processor->GetOwnedQueriesNum() == 0 && Processor->HasEntityCreationRequirements() == false))
+		{
+			// processors with no queries and no entity creation requirements have empty archetype sets
+			// as solver nodes, so they contribute no archetype-gated dependencies
+			continue;
+		}
+
+		FMatchInfo MatchInfo;
+		if (Processor->GetOwnedQueriesNum() > 0
+			&& Processor->GetArchetypesMatchingOwnedQueriesByVersion(*EntityManager, InOutResult.ArchetypeDataVersion, MatchInfo.KnownArchetypes, MatchInfo.NewArchetypes) == false)
+		{
+			// unable to reliably determine archetype matching - conservatively treat the result as out of date
+			return false;
+		}
+
+		if (Processor->HasEntityCreationRequirements())
+		{
+			// archetypes this processor creates were a part of its node's archetype set during the last solve:
+			// creation requirements get resolved once, during processor initialization (latched via
+			// bCreatedArchetypeHandlesResolved), so through the normal flow the set cannot change between solves.
+			// The version split below still handles explicit re-resolution: a genuinely new created archetype
+			// lands in the new set and gets the full pair treatment. What the split cannot detect is the set
+			// growing to claim a pre-existing archetype - resolution dedupes against existing archetypes, which
+			// keep their original creation version - but reaching that requires the same explicit re-resolution.
+			TArray<FMassArchetypeHandle> CreatedArchetypes;
+			Processor->ExportArchetypesCreated(CreatedArchetypes);
+			for (const FMassArchetypeHandle& ArchetypeHandle : CreatedArchetypes)
+			{
+				const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+				if (ArchetypeData.GetCreatedArchetypeDataVersion() > InOutResult.ArchetypeDataVersion)
+				{
+					MatchInfo.NewArchetypes.Add(ArchetypeHandle);
+				}
+				else
+				{
+					MatchInfo.KnownArchetypes.Add(ArchetypeHandle);
+				}
+			}
+		}
+
+		if (MatchInfo.NewArchetypes.Num() > 0)
+		{
+			MatchInfo.Processor = Processor;
+			Candidates.Add(MoveTemp(MatchInfo));
+		}
+	}
+
+	// new dependency edges can only appear between processors that match the same new archetype, have conflicting
+	// access to archetype-gated element types, and had no archetype overlap at solve time. For pairs that already
+	// overlapped, new archetypes change nothing about the overlap relation (an overlap, once present, never goes
+	// away), so the cached result is no worse for such pairs than a fresh solve's output. Note that is a relative
+	// claim, not an absolute one: FResourceUsage::HandleElementType's consumption of the users lists means an
+	// overlapping conflicting pair is not guaranteed a direct edge by any solve.
+	for (int32 FirstIndex = 0; FirstIndex < Candidates.Num() - 1; ++FirstIndex)
+	{
+		FMatchInfo& First = Candidates[FirstIndex];
+		for (int32 SecondIndex = FirstIndex + 1; SecondIndex < Candidates.Num(); ++SecondIndex)
+		{
+			FMatchInfo& Second = Candidates[SecondIndex];
+
+			if (DoArchetypeContainersOverlap(First.NewArchetypes, Second.NewArchetypes) == false)
+			{
+				continue;
+			}
+
+			// exporting lazily - most candidate pairs are expected to get filtered out by the other tests
+			auto GetRequirements = [](FMatchInfo& MatchInfo) -> const FMassExecutionRequirements&
+			{
+				if (MatchInfo.bRequirementsExported == false)
+				{
+					MatchInfo.Processor->ExportRequirements(MatchInfo.Requirements);
+					MatchInfo.bRequirementsExported = true;
+				}
+				return MatchInfo.Requirements;
+			};
+
+			if (HasArchetypeGatedAccessConflict(GetRequirements(First), GetRequirements(Second)) == false)
+			{
+				continue;
+			}
+
+			// testing "known" archetype sets' overlap via a lazily built set - unlike the new-archetypes arrays
+			// above, the known sets can be large
+			if (Second.KnownArchetypesSet.IsEmpty() && Second.KnownArchetypes.Num() > 0)
+			{
+				Second.KnownArchetypesSet.Append(Second.KnownArchetypes);
+			}
+			bool bKnownOverlap = false;
+			for (const FMassArchetypeHandle& ArchetypeHandle : First.KnownArchetypes)
+			{
+				if (Second.KnownArchetypesSet.Contains(ArchetypeHandle))
+				{
+					bKnownOverlap = true;
+					break;
+				}
+			}
+
+			if (bKnownOverlap == false)
+			{
+				// this pair gains its first archetype overlap while having conflicting element access - the cached
+				// result is missing a dependency edge between the two processors
+				return false;
+			}
+		}
+	}
+
+	// re-verifying the rebuild serial: the cache updates performed by this very function could have consumed
+	// pending query requirement changes, invalidating the data the verdict above was based on
+	if (EntityManager->GetQueryCacheFullRebuildSerial() != InOutResult.QueryCacheFullRebuildSerial)
+	{
+		return false;
+	}
+
+	InOutResult.ArchetypeDataVersion = CurrentVersion;
+	return true;
 }
 
 void FMassProcessorDependencySolver::GatherSubsystemInformation(const UE::Mass::FTypeManager& TypeManager)

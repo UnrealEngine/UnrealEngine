@@ -185,6 +185,20 @@ public:
 	int32 GetOwnedQueriesNum() const;
 
 	/**
+	 * Refreshes owned queries' cached archetype data and collects the matched archetypes, split by creation version.
+	 * Both output arrays are reset on entry. Archetypes created after InArchetypeDataVersion get collected into
+	 * OutNewMatchingArchetypes, and - only when any such new matches exist - the remaining matched archetypes get
+	 * collected into OutMatchingArchetypes (skipped otherwise, since a processor with no new matches has no use for
+	 * the known set). The output arrays can contain duplicates when multiple owned queries match the same archetype.
+	 * @return false when the matching cannot be reliably determined this way - when an owned query uses an archetype
+	 *	match override, or is bound to a different entity manager than the one the version-based split is requested
+	 *	for. The output arrays are left empty in that case. Note that the call can trigger full rebuilds of owned
+	 *	queries' cached archetype data (when consuming pending requirement changes), which invalidates the returned
+	 *	split - callers are expected to detect that via FMassEntityManager::GetQueryCacheFullRebuildSerial.
+	 */
+	UE_API bool GetArchetypesMatchingOwnedQueriesByVersion(const FMassEntityManager& EntityManager, const uint32 InArchetypeDataVersion, TArray<FMassArchetypeHandle>& OutMatchingArchetypes, TArray<FMassArchetypeHandle>& OutNewMatchingArchetypes);
+
+	/**
 	 * Indicates whether or not this processor has declared in its requirements that it creates entities.
 	 */
 	UE_API bool HasEntityCreationRequirements();

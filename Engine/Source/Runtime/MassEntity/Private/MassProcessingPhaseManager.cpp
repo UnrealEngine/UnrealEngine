@@ -32,11 +32,13 @@ namespace UE::Mass::Tweakables
 	bool bFullyParallel = MASS_DO_PARALLEL;
 	bool bMakePrePhysicsTickFunctionHighPriority = true;
 	bool bUseProcessingQueue = true;
+	bool bIncrementalGraphInvalidation = false;
 
 	FAutoConsoleVariableRef CVars[] = {
 		{TEXT("mass.FullyParallel"), bFullyParallel, TEXT("Enables mass processing distribution to all available thread (via the task graph)")},
 		{TEXT("mass.MakePrePhysicsTickFunctionHighPriority"), bMakePrePhysicsTickFunctionHighPriority, TEXT("Whether to make the PrePhysics tick function high priority - can minimise GameThread waits by starting parallel work as soon as possible")},
 		{TEXT("mass.UseProcessingQueue"), bUseProcessingQueue, TEXT("Enable MassProcessingQueue for executing processing phases.")},
+		{TEXT("mass.IncrementalGraphInvalidation"), bIncrementalGraphInvalidation, TEXT("When enabled, new archetypes trigger processing graph rebuilds only when they can affect the graph's shape (a pruned processor getting revived, or an archetype overlap appearing between processors with conflicting element access). When disabled, any new archetype invalidates the graphs.")},
 	};
 } // namespace UE::Mass::Tweakables
 
@@ -213,8 +215,11 @@ void FMassPhaseProcessorConfigurationHelper::Configure(TArrayView<UMassProcessor
 
 		// reusing the processor instances pruned during previous graph builds - keeping the instances alive
 		// lets their queries retain cached archetype data, so the queries only need to process archetypes
-		// added since the last time the given query updated. ResolveDependencies call below will repopulate
-		// InOutOptionalResult with this build's results, including the new pruned processors list.
+		// added since the last time the given query updated. Note this also means a processor instance survives
+		// prune/revive cycles with its state intact rather than getting recreated from its CDO - consistent
+		// with UpdateProcessorsCollection reusing the active processor instances. ResolveDependencies call
+		// below will repopulate InOutOptionalResult with this build's results, including the new pruned
+		// processors list.
 		TmpPipeline.AppendProcessors(InOutOptionalResult.PrunedProcessors);
 		InOutOptionalResult.Reset();
 
@@ -614,13 +619,31 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass Rebuild Phase Graph");
 
 		FPhaseGraphBuildState& GraphBuildState = ProcessingGraphBuildStates[PhaseAsInt];
-		if (GraphBuildState.bInitialized == false
-			|| ProcessingGraphBuildStates[PhaseAsInt].bProcessorsNeedRebuild
-			|| FMassProcessorDependencySolver::IsResultUpToDate(GraphBuildState.LastResult, EntityManager) == false)
-		{
-			UMassCompositeProcessor* PhaseProcessor = ProcessingPhases[PhaseAsInt].PhaseProcessor;
-			check(PhaseProcessor);
+		UMassCompositeProcessor* PhaseProcessor = ProcessingPhases[PhaseAsInt].PhaseProcessor;
+		check(PhaseProcessor);
+		// phase callbacks only run between Start and Stop, which bound the entity manager's lifetime here - and
+		// every rebuild path below dereferences it unconditionally (Configure via ToSharedRef), as does phase
+		// execution itself. Enforcing the invariant up front keeps the CVar paths below behaviorally identical.
+		check(EntityManager.IsValid());
 
+		bool bResultUpToDate = false;
+		if (GraphBuildState.bInitialized && GraphBuildState.bProcessorsNeedRebuild == false)
+		{
+			if (UE::Mass::Tweakables::bIncrementalGraphInvalidation)
+			{
+				// a dedicated scope so that captures can tell a check that concluded "still valid" from an actual
+				// re-solve (both otherwise land under this function's outer scope)
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR("Mass IncrementalGraphCheck");
+				bResultUpToDate = FMassProcessorDependencySolver::IsResultUpToDateIncremental(GraphBuildState.LastResult, PhaseProcessor->GetChildProcessorsView(), EntityManager.ToSharedRef());
+			}
+			else
+			{
+				bResultUpToDate = FMassProcessorDependencySolver::IsResultUpToDate(GraphBuildState.LastResult, EntityManager);
+			}
+		}
+
+		if (bResultUpToDate == false)
+		{
 			FMassPhaseProcessorConfigurationHelper Configurator(*PhaseProcessor, ProcessingPhasesConfig[PhaseAsInt], *Owner.Get(), Phase.Phase);
 			Configurator.Configure(DynamicProcessors, RemovedDynamicProcessors, ProcessorExecutionFlags, EntityManager.ToSharedRef(), GraphBuildState.LastResult);
 

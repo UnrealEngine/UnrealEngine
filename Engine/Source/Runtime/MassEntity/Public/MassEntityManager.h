@@ -921,6 +921,32 @@ public:
 	}
 
 	/**
+	 * @return the serial number of events severing the correspondence between Processor-context queries' matched
+	 *	archetypes and previously recorded archetype data versions. Covered events: requirements-change-driven full
+	 *	rebuilds of cached archetype data, and explicit cache invalidations (FMassEntityQuery::DirtyCachedData) -
+	 *	in both cases only for queries that have already been cached for this manager. Note that a query getting
+	 *	cached for the first time does not affect the serial (it couldn't have contributed to any prior results),
+	 *	and neither do non-Processor-context queries. The serial is maintained regardless of the
+	 *	mass.IncrementalGraphInvalidation setting - the bookkeeping is cheap, and it keeps toggling the CVar at
+	 *	runtime sound (events consumed while the feature is off still invalidate once it's on).
+	 */
+	uint32 GetQueryCacheFullRebuildSerial() const
+	{
+		return QueryCacheFullRebuildSerial.load(std::memory_order_relaxed);
+	}
+
+private:
+	/** Not for general use - call sites are limited to FMassEntityQuery's cache management (see the friend
+	 *  declaration). A stray call is expensive rather than merely wrong: with incremental graph invalidation
+	 *  enabled every increment results in processing graph re-solves. @see GetQueryCacheFullRebuildSerial */
+	void IncrementQueryCacheFullRebuildSerial()
+	{
+		QueryCacheFullRebuildSerial.fetch_add(1, std::memory_order_relaxed);
+	}
+
+public:
+
+	/**
 	 * Creates and initializes a FMassExecutionContext instance.
 	 */
 	UE_API FMassExecutionContext CreateExecutionContext(const float DeltaSeconds);
@@ -1563,6 +1589,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// the "version" number increased every time an archetype gets added
 	uint32 ArchetypeDataVersion = 0;
+
+	// @see GetQueryCacheFullRebuildSerial for the exact semantics. Atomic since queries can update their
+	// caches from worker threads.
+	std::atomic<uint32> QueryCacheFullRebuildSerial = 0;
 
 	// Map of hash of sorted fragment list to archetypes with that hash
 	TMap<uint32, TArray<TSharedPtr<FMassArchetypeData>>> FragmentHashToArchetypeMap;

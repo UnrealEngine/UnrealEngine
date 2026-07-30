@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassProcessor.h"
+#include "MassArchetypeData.h"
 #include "MassEntitySettings.h"
 #include "MassProcessorDependencySolver.h"
 #include "MassLogging.h"
@@ -297,6 +298,69 @@ void UMassProcessor::GetArchetypesMatchingOwnedQueries(const FMassEntityManager&
 	}
 }
 
+bool UMassProcessor::GetArchetypesMatchingOwnedQueriesByVersion(const FMassEntityManager& EntityManager, const uint32 InArchetypeDataVersion, TArray<FMassArchetypeHandle>& OutMatchingArchetypes, TArray<FMassArchetypeHandle>& OutNewMatchingArchetypes)
+{
+	OutMatchingArchetypes.Reset();
+	OutNewMatchingArchetypes.Reset();
+
+	// the first pass refreshes the queries' caches, validates the version-based split can be trusted, and collects
+	// just the new matches - in the common case of a processor with no new matches this avoids copying the
+	// (potentially large) known-archetypes set that the caller would have no use for
+	for (FMassEntityQuery* QueryPtr : OwnedQueries)
+	{
+		CA_ASSUME(QueryPtr);
+#if WITH_ARCHETYPE_MATCH_OVERRIDE
+		if (QueryPtr->HasArchetypeMatchOverride())
+		{
+			OutNewMatchingArchetypes.Reset();
+			return false;
+		}
+#endif // WITH_ARCHETYPE_MATCH_OVERRIDE
+		// the version-based split is only meaningful for versions coming from the entity manager hosting
+		// the query's cached archetype data
+		if (QueryPtr->GetEntityManager().Get() != &EntityManager)
+		{
+			OutNewMatchingArchetypes.Reset();
+			return false;
+		}
+
+		// note that this call can consume pending query requirement changes, resulting in a full rebuild of the
+		// query's cached archetype data - which would invalidate the version-based split calculated here. It's
+		// the caller's responsibility to detect that via FMassEntityManager::GetQueryCacheFullRebuildSerial.
+		QueryPtr->CacheArchetypes();
+
+		for (const FMassArchetypeHandle& ArchetypeHandle : QueryPtr->GetArchetypes())
+		{
+			const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+			if (ArchetypeData.GetCreatedArchetypeDataVersion() > InArchetypeDataVersion)
+			{
+				OutNewMatchingArchetypes.Add(ArchetypeHandle);
+			}
+		}
+	}
+
+	if (OutNewMatchingArchetypes.Num() == 0)
+	{
+		return true;
+	}
+
+	// only processors with new matches need the known set (the caller uses it to determine preexisting overlaps)
+	for (FMassEntityQuery* QueryPtr : OwnedQueries)
+	{
+		CA_ASSUME(QueryPtr);
+		for (const FMassArchetypeHandle& ArchetypeHandle : QueryPtr->GetArchetypes())
+		{
+			const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+			if (ArchetypeData.GetCreatedArchetypeDataVersion() <= InArchetypeDataVersion)
+			{
+				OutMatchingArchetypes.Add(ArchetypeHandle);
+			}
+		}
+	}
+
+	return true;
+}
+
 bool UMassProcessor::DoesAnyArchetypeMatchOwnedQueries(const FMassEntityManager& EntityManager)
 {
 	for (FMassEntityQuery* QueryPtr : OwnedQueries)
@@ -447,6 +511,12 @@ void UMassProcessor::RegisterQuery(FMassEntityQuery& Query)
 	if (QueryStart >= ThisStart && QueryEnd <= ThisEnd)
 	{
 		OwnedQueries.AddUnique(&Query);
+		// owned queries feed this processor's dependency-solver node (requirements and archetype matching),
+		// so they get marked as processor-hosted regardless of which registration path added them
+		Query.ExpectedContextType = EMassExecutionContextType::Processor;
+#if WITH_MASSENTITY_DEBUG
+		Query.bRegistered = true;
+#endif // WITH_MASSENTITY_DEBUG
 	}
 	else
 	{

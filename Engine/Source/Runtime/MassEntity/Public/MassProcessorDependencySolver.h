@@ -193,19 +193,31 @@ private:
 
 public:
 	/** Optionally returned by ResolveDependencies and contains information about processors that have been pruned and
-	 *  other potentially useful bits. To be used in a transient fashion. */
+	 *  other potentially useful bits. Callers can cache it across frames - the processing phase manager holds one per
+	 *  phase and revalidates it via IsResultUpToDateIncremental. */
 	struct FResult
 	{
 		FString DependencyGraphFileName;
 		TArray<TObjectPtr<UMassProcessor>> PrunedProcessors;
 		int32 MaxSequenceLength = 0;
 		uint32 ArchetypeDataVersion = 0;
+		/** value of the entity manager's query-cache full rebuild serial at the time this result was produced */
+		uint32 QueryCacheFullRebuildSerial = 0;
+		/** number of non-pruned processor nodes in the solved graph - lets IsResultUpToDateIncremental detect
+		 *  processor-set changes it cannot otherwise reason about. Comparing counts suffices because the caller's
+		 *  processor view (UMassCompositeProcessor's ChildPipeline) gets built by filtering the very processor
+		 *  array the solve ran on, and for a subset equal cardinality implies equal membership. Note the subset
+		 *  property is a convention, not an enforced invariant - code mutating the pipeline outside the solve flow
+		 *  (e.g. UMassCompositeProcessor::SetProcessors) could defeat a pure count comparison. */
+		int32 ActiveProcessorCount = 0;
 
 		void Reset()
 		{
 			PrunedProcessors.Reset();
 			MaxSequenceLength = 0;
 			ArchetypeDataVersion = 0;
+			QueryCacheFullRebuildSerial = 0;
+			ActiveProcessorCount = 0;
 		}
 	};
 
@@ -216,6 +228,31 @@ public:
 
 	/** Determines whether the dependency solving that produced InResult will produce different results if run with a given EntityManager */
 	static bool IsResultUpToDate(const FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager);
+
+	/**
+	 * Incremental alternative to IsResultUpToDate: rather than treating every archetype creation as invalidating,
+	 * determines whether the changes since InOutResult was produced can actually affect the solver's output.
+	 * Side effects first: on a positive verdict InOutResult.ArchetypeDataVersion gets advanced to the current
+	 * version (so subsequent calls can short-circuit on the version comparison), and the function refreshes the
+	 * cached archetype data of ActiveProcessors' and pruned processors' owned queries - but only as far as the
+	 * verdict requires: nothing gets refreshed when the version is unchanged or the entry checks already fail,
+	 * and the refresh stops at the first processor forcing a negative verdict.
+	 * The result is declared out of date when the processor set changed, a query's requirements changed (tracked
+	 * via FMassEntityManager::GetQueryCacheFullRebuildSerial), a new archetype revives a pruned processor, or
+	 * a new archetype introduces the first archetype overlap between a pair of active processors with conflicting
+	 * access to archetype-gated element types (see FResourceUsage::HandleElementType for the overlap gating).
+	 * It is also conservatively declared out of date whenever the version-based matching cannot be trusted for
+	 * some processor - an owned query using an archetype match override, or bound to a different entity manager.
+	 * Otherwise the cached result is guaranteed to remain a valid solution for the current archetype set. Note
+	 * this is subtly weaker than being identical to what a fresh solve would produce: the solver's scheduling
+	 * fine-tuning (FResourceUsage::CanAccessRequirements) consults archetype overlaps of non-conflicting node
+	 * pairs as well, so a fresh solve could pick a different, equally valid node ordering.
+	 * @param ActiveProcessors the processor set InOutResult was solved for, minus the pruned processors (the
+	 *	processing phase manager passes the phase's child processor view); a set mismatch invalidates the result
+	 * @return true when InOutResult remains a valid solution for EntityManager's current state, false when the
+	 *	graph needs to be re-solved
+	 */
+	static UE_API bool IsResultUpToDateIncremental(FResult& InOutResult, TConstArrayView<UMassProcessor*> ActiveProcessors, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	bool IsSolvingForSingleThread() const
 	{
