@@ -24,7 +24,7 @@ bool IsVisualizeCSMDepthBuffersEnabled(EShaderPlatform Platform);
 TArray<FVisualizeCSMDepthBufferTile> CollectVisualizeCSMDepthBufferTiles(TArrayView<const FSortedShadowMapAtlas> ShadowMapAtlases);
 
 // Renders on screen tiles showing the contents of the different CSM shadow depth buffers (including far shadow)
-FScreenPassTexture AddVisualizeCSMDepthBuffersPass(
+void AddVisualizeCSMDepthBuffersPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FScreenPassTexture                              SceneColor,
@@ -32,7 +32,7 @@ FScreenPassTexture AddVisualizeCSMDepthBuffersPass(
 #else
 inline bool IsVisualizeCSMDepthBuffersEnabled(EShaderPlatform) { return false; }
 inline TArray<FVisualizeCSMDepthBufferTile> CollectVisualizeCSMDepthBufferTiles(TArrayView<const FSortedShadowMapAtlas>) { return {}; }
-inline FScreenPassTexture AddVisualizeCSMDepthBuffersPass(FRDGBuilder&, const FViewInfo&, FScreenPassTexture SceneColor, TArrayView<const FVisualizeCSMDepthBufferTile>) { return SceneColor; }
+inline void AddVisualizeCSMDepthBuffersPass(FRDGBuilder&, const FViewInfo&, FScreenPassTexture, TArrayView<const FVisualizeCSMDepthBufferTile>) {}
 #endif // WITH_DEBUG_VIEW_MODES
 
 inline bool ShouldVisualizeCSMDepthBuffers(const FSceneView& View)

@@ -130,15 +130,15 @@ class FVisualizeCSMDepthBufferPS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FVisualizeCSMDepthBufferPS, "/Engine/Private/PostProcessVisualizeCSMDepthBuffers.usf", "MainPS", SF_Pixel);
 
-FScreenPassTexture AddVisualizeCSMDepthBuffersPass(
+void AddVisualizeCSMDepthBuffersPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	FScreenPassTexture                              SceneColor,
 	TArrayView<const FVisualizeCSMDepthBufferTile>  Tiles)
 {
-	if (Tiles.IsEmpty()) 
+	if (Tiles.IsEmpty())
 	{
-		return SceneColor;
+		return;
 	}
 
 	const FIntRect ViewRect = SceneColor.ViewRect;
@@ -227,8 +227,6 @@ FScreenPassTexture AddVisualizeCSMDepthBuffersPass(
 					FLinearColor::White);
 			}
 		});
-
-	return MoveTemp(SceneColor);
 }
 
 #endif // WITH_DEBUG_VIEW_MODES
