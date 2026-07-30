@@ -128,7 +128,7 @@ namespace P4VUtils.Commands
 			{
 				// it was a cherry pick or a robomerged CL, just bail
 				Logger.LogError("CL {Change} did not originate in the current stream,\nto be safe, CLs should be backed out where the change was originally submitted", Change);
-				Result.Errors.Add(string.Format($"CL {Change} did not originate in the current stream, to be safe, CLs should be backed out where the change was originally submitted.", Change));
+				Result.Errors.Add(string.Format($"CL {Change} did not originate in the current stream, to be safe, CLs should be backed out where the change was originally submitted.\n", Change));
 			}
 
 			List<DescribeFileRecord> BinaryFiles = new List<DescribeFileRecord>();
@@ -140,7 +140,7 @@ namespace P4VUtils.Commands
 				if (VersionFileRegex.IsMatch(DescFileRec.DepotFile))
 				{
 					Logger.LogError("In CL {Change}, the file below affects asset versioning,\ntherefore it isn't safe to back it out.\n\n{FileName}", Change, DescFileRec.DepotFile);
-					Result.Errors.Add($"You should not proceed with this backout unless you are absolutely certain.\n\nIn CL {Change}, the file below affects asset versioning, therefore it isn't safe to back it out.\n\n{DescFileRec.DepotFile}");
+					Result.Errors.Add($"You should not proceed with this backout unless you are absolutely certain.\n\nIn CL {Change}, the file below affects asset versioning, therefore it isn't safe to back it out.\n\n{DescFileRec.DepotFile}\n");
 				}
 
 				// binary files need another round of validation later
@@ -166,7 +166,7 @@ namespace P4VUtils.Commands
 						{
 							Logger.LogError("\nIn CL {Change}, the file below is a binary file and revision #{Rev} isn't the head revision (#{HeadRev}),\ntherefore it isn't safe to back it out\n\n{FileName}",
 								Change, BinaryFiles[Index].Revision, StatRecord[Index].HeadRevision, BinaryFiles[Index].DepotFile);
-							Result.Errors.Add($"\nIn CL {Change}, the file below is a binary file and revision #{BinaryFiles[Index].Revision} isn't the head revision (#{StatRecord[Index].HeadRevision}), therefore it isn't safe to back it out\n\n{BinaryFiles[Index].DepotFile}");
+							Result.Errors.Add($"\nIn CL {Change}, the file below is a binary file and revision #{BinaryFiles[Index].Revision} isn't the head revision (#{StatRecord[Index].HeadRevision}), therefore it isn't safe to back it out\n\n{BinaryFiles[Index].DepotFile}\n");
 						}
 					}
 				}
@@ -231,7 +231,7 @@ namespace P4VUtils.Commands
 				MessageText.Append("This backout is potentially unsafe:\r\n");
 				MessageText.Append("\r\n");
 				MessageText.Append(ErrorString);
-				MessageText.Append("\r\n\r\n");
+				MessageText.Append("\r\n");
 				MessageText.Append("Are you sure you want to proceed with the backout operation?\r\n");
 				MessageText.Append("\r\n");
 
