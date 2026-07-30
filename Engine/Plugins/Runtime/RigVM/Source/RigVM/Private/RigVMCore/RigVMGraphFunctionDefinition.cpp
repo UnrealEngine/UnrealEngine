@@ -286,12 +286,37 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 	Ar << Data.DebugPropertyPathDescriptions;
 	Ar << Data.ExternalPropertyDescriptions;
 	Ar << Data.ExternalPropertyPathDescriptions;
-	Ar << Data.ExternalRegisterIndexToVariable;
-	Ar << Data.Operands;
+
+	// Serialize the compilation-data maps in a deterministic (sorted) order for cooked packages so byte-identical
+	// compiled functions cook identically across processes. Serialize SORTED COPIES rather than sorting the live
+	// maps in place: this operator<< also runs under non-cook saving archives - notably FDuplicateDataWriter during
+	// StaticDuplicateObject / blueprint reinstancing - and PatchSharedArgumentOperandsIfRequired (PostLoad) resolves
+	// shared-argument source pins by the first matching Operands entry.
+	if (Ar.IsCooking())
+	{
+		TMap<int32, FName> SortedExternalRegisterIndexToVariable = Data.ExternalRegisterIndexToVariable;
+		SortedExternalRegisterIndexToVariable.KeySort([](const int32& A, const int32& B) { return A < B; });
+		Ar << SortedExternalRegisterIndexToVariable;
+
+		TMap<FString, FRigVMOperand> SortedOperands = Data.Operands;
+		SortedOperands.KeySort([](const FString& A, const FString& B) { return A < B; });
+		Ar << SortedOperands;
+	}
+	else
+	{
+		Ar << Data.ExternalRegisterIndexToVariable;
+		Ar << Data.Operands;
+	}
 
 	if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::RigVMCallables)
 	{
 		Data.InterfaceOperands.Reset();
+	}
+	else if (Ar.IsCooking())
+	{
+		TMap<FName, FRigVMOperand> SortedInterfaceOperands = Data.InterfaceOperands;
+		SortedInterfaceOperands.KeySort(FNameLexicalLess());
+		Ar << SortedInterfaceOperands;
 	}
 	else
 	{
