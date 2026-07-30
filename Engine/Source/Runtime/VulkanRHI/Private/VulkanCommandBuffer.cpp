@@ -469,7 +469,7 @@ void FVulkanCommandBuffer::BindPipeline(VkPipelineBindPoint BindPoint, VkPipelin
 	}
 }
 
-void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<FVulkanShader*> VulkanShaders)
+void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<TRefCountPtr<FVulkanShader>> VulkanShaders)
 {
 	check(VulkanShaders.Num() == ShaderStage::NumGraphicsStages);
 	VkShaderStageFlagBits ShaderStages[ShaderStage::NumGraphicsStages];

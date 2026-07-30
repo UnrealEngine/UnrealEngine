@@ -263,14 +263,6 @@ FVulkanGraphicsPipelineState::~FVulkanGraphicsPipelineState()
 	DEC_DWORD_STAT(STAT_VulkanNumGraphicsPSOs);
 
 	Device->PipelineStateCache->NotifyDeletedGraphicsPSO(this);
-
-	for (int ShaderStageIndex = 0; ShaderStageIndex < ShaderStage::NumGraphicsStages; ShaderStageIndex++)
-	{
-		if (VulkanShaders[ShaderStageIndex] != nullptr)
-		{
-			VulkanShaders[ShaderStageIndex]->Release();
-		}
-	}
 }
 
 void FVulkanGraphicsPipelineState::GetOrCreateShaderModules(TRefCountPtr<FVulkanShaderModule> (&ShaderModulesOUT)[ShaderStage::NumGraphicsStages], FVulkanShader*const* Shaders)
@@ -2718,7 +2710,6 @@ FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice* InDevi
 	SGraphicsRHICount++;
 #endif
 
-	FMemory::Memset(VulkanShaders, 0, sizeof(VulkanShaders));
 	VulkanShaders[ShaderStage::Vertex] = static_cast<FVulkanVertexShader*>(PSOInitializer_.BoundShaderState.VertexShaderRHI);
 	SpecializationConstants[ShaderStage::Vertex] = PSOInitializer_.BoundShaderState.VertexShaderSpecializationConstants;
 #if PLATFORM_SUPPORTS_MESH_SHADERS
@@ -2738,10 +2729,8 @@ FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice* InDevi
 	uint32 BindlessShaderCount = 0;
 	for (int32 ShaderStageIndex = 0; ShaderStageIndex < ShaderStage::NumGraphicsStages; ShaderStageIndex++)
 	{
-		if (VulkanShaders[ShaderStageIndex] != nullptr)
+		if (VulkanShaders[ShaderStageIndex].IsValid())
 		{
-			VulkanShaders[ShaderStageIndex]->AddRef();
-
 			ActiveShaderCount++;
 			if (VulkanShaders[ShaderStageIndex]->UsesBindless())
 			{

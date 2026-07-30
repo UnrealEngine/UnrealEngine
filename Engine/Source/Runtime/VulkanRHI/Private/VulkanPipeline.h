@@ -783,14 +783,14 @@ public:
 	{
 		switch (Frequency)
 		{
-		case SF_Vertex: return static_cast<FVulkanVertexShader*>(VulkanShaders[ShaderStage::Vertex]);
-		case SF_Pixel: return static_cast<FVulkanPixelShader*>(VulkanShaders[ShaderStage::Pixel]);
+		case SF_Vertex: return static_cast<FVulkanVertexShader*>(VulkanShaders[ShaderStage::Vertex].GetReference());
+		case SF_Pixel: return static_cast<FVulkanPixelShader*>(VulkanShaders[ShaderStage::Pixel].GetReference());
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-		case SF_Mesh: return static_cast<FVulkanMeshShader*>(VulkanShaders[ShaderStage::Mesh]);
-		case SF_Amplification: return static_cast<FVulkanTaskShader*>(VulkanShaders[ShaderStage::Task]);
+		case SF_Mesh: return static_cast<FVulkanMeshShader*>(VulkanShaders[ShaderStage::Mesh].GetReference());
+		case SF_Amplification: return static_cast<FVulkanTaskShader*>(VulkanShaders[ShaderStage::Task].GetReference());
 #endif
 #if VULKAN_SUPPORTS_GEOMETRY_SHADERS
-		case SF_Geometry: return static_cast<FVulkanGeometryShader*>(VulkanShaders[ShaderStage::Geometry]);
+		case SF_Geometry: return static_cast<FVulkanGeometryShader*>(VulkanShaders[ShaderStage::Geometry].GetReference());
 #endif
 		default: return nullptr;
 		}
@@ -820,7 +820,7 @@ public:
 	FVulkanLayout* Layout;
 	FVulkanDevice* Device;
 	const FGfxPipelineDesc Desc;
-	FVulkanShader* VulkanShaders[ShaderStage::NumGraphicsStages];
+	TRefCountPtr<FVulkanShader> VulkanShaders[ShaderStage::NumGraphicsStages];
 	FSpecializationContainerType SpecializationConstants[ShaderStage::NumGraphicsStages];
 	const FVulkanRenderPass* RenderPass;
 
