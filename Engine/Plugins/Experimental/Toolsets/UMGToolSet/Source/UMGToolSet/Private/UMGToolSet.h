@@ -313,7 +313,7 @@ public:
 	 * @param AssetName Name for the new blueprint asset.
 	 * @param ParentClass The parent UUserWidget class.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
 	static UWidgetBlueprint* CreateWidgetBlueprint(const FString& FolderPath, const FString& AssetName, TSubclassOf<UUserWidget> ParentClass);
 
 	/**
@@ -325,7 +325,7 @@ public:
 	 * @param ParentWidget The panel widget to add to. Pass null to add to root, or to make this widget the root if the tree is empty.
 	 * @param ChildIndex Position in parent's child list (0 = first child). -1 (default) appends to end.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
 	static FUMGWidgetInfo AddWidget(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UWidget> WidgetClass, const FString& WidgetDisplayName, UWidget* ParentWidget = nullptr, int32 ChildIndex = -1);
 
 	/**
@@ -339,7 +339,7 @@ public:
 	 * @param WidgetName Name to find or create the new widget instance with.
 	 * @param HostWidget The widget instance that owns the named slot, or null if it's an inherited namedslot.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
 	static FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName, UWidget* HostWidget = nullptr);
 
 	// ---- Query ----
@@ -349,28 +349,28 @@ public:
 	 * Children within each parent are in their panel slot order - the hierarchy order shown in the designer.
 	 * @param WidgetBlueprint The widget blueprint asset (e.g. "/Game/UI/WBP_MyWidget"), excluding the "_C" suffix.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	static FUMGWidgetTreeInfo GetWidgets(UWidgetBlueprint* WidgetBlueprint);
 
 	/**
 	 * Returns available named slots and their content, if any (separate from tree hierarchy).
 	 * @param WidgetBlueprint The widget blueprint to query.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	static TArray<FUMGNamedSlotEntry> GetNamedSlots(UWidgetBlueprint* WidgetBlueprint);
 
 	/**
 	 * Lists widget blueprints in a content folder.
 	 * @param FolderPath Content folder to search, e.g. "/Game/UI". Searches recursively.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	static TArray<FSoftObjectPath> ListWidgetBlueprints(const FString& FolderPath);
 
 	/**
 	 * Lists available widget classes, optionally filtered by name substring.
 	 * @param Filter Substring to match against class names. Pass empty string to return all classes.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	static TArray<FUMGWidgetClassEntry> ListWidgetClasses(const FString& Filter = TEXT(""));
 
 	/**
@@ -378,7 +378,7 @@ public:
 	 * Returns an empty entry if WidgetClass is null.
 	 * @param WidgetClass The widget class to inspect.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	static FUMGWidgetClassEntry GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass);
 
 	/**
@@ -388,7 +388,7 @@ public:
 	 * @param WidgetClass The container widget class to inspect.
 	 * @return The class's navigation documentation; bDocumented is false when no Navigation* meta is found on the class or any ancestor.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	static FUMGNavigationDoc GetContainerWidgetNavigationDoc(TSubclassOf<UWidget> WidgetClass);
 
 	// ---- Modification ----
@@ -400,7 +400,7 @@ public:
 	 * @param NewParent The destination panel widget.
 	 * @param ChildIndex Position in new parent's child list (0 = first child). -1 (default) appends to end.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static FUMGWidgetInfo MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex = -1);
 
 	/**
@@ -408,7 +408,7 @@ public:
 	 * @param WidgetBlueprint The widget blueprint to modify.
 	 * @param Widget The widget to remove (along with its children).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static bool RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
 
 	/**
@@ -417,7 +417,7 @@ public:
 	 * @param Widget The widget to rename.
 	 * @param NewDisplayName The new display name.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, const FString& NewDisplayName);
 
 	/**
@@ -426,7 +426,7 @@ public:
 	 * @param Widget The widget to update.
 	 * @param bIsVariable True to expose as a blueprint variable, false to hide it.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static void ToggleWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable);
 
 	/**
@@ -445,7 +445,7 @@ public:
 	 * @param PropertyName    Name of the blueprint variable owning the event.
 	 * @param PropertyClass   Class declaring the delegate, typically the widget's class (e.g. UButton::StaticClass()).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static bool BindToEventProperty(UWidgetBlueprint* WidgetBlueprint, const FName EventName, FName PropertyName, UClass* PropertyClass);
 
 	/**
@@ -456,7 +456,7 @@ public:
 	 * @param Widgets         The widgets to wrap. Must all be in WidgetBlueprint's tree.
 	 * @param WrapperClass    The panel widget class to wrap with (must be a UPanelWidget subclass).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static TArray<FUMGWidgetInfo> WrapWidgets(UWidgetBlueprint* WidgetBlueprint, TArray<UWidget*> Widgets, TSubclassOf<UPanelWidget> WrapperClass);
 
 	// ---- Widget Description ----
@@ -469,7 +469,7 @@ public:
 	 * @param StartWidget      nullptr = full tree from root.
 	 * @param MaxDepth         -1 = no limit; 0 = StartWidget only; N = N levels.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMGToolSet|WidgetDescription")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMGToolSet|WidgetDescription")
 	static FUMGWidgetDescriptionResult GetWidgetDescription(const UWidgetBlueprint* WidgetBlueprint, const UWidget* StartWidget = nullptr, int32 MaxDepth = -1);
 
 	/**
@@ -477,7 +477,7 @@ public:
 	 *
 	 * @return Depth as int32; -1 on error.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|WidgetDescription")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "UMG|WidgetDescription")
 	static int32 GetWidgetTreeDepth(
 		const UWidgetBlueprint* WidgetBlueprint,
 		const UWidget* StartWidget = nullptr);
@@ -492,7 +492,7 @@ public:
 	 * @param ComponentClass The UIComponent subclass to add.
 	 * @return Info for the widget the component was added to, including the populated UIComponents array. Returns an empty info on failure.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
 	static FUMGWidgetInfo AddUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
 
 	/**
@@ -502,7 +502,7 @@ public:
 	 * @param ComponentClass The UIComponent subclass to remove.
 	 * @return True if the component was removed, false if it was not found.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
 	static bool RemoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClass);
 
 	/**
@@ -514,7 +514,7 @@ public:
 	 * @param bMoveAfter True to place after RelativeToComponentClass, false to place before.
 	 * @return True if the component was moved, false if either component was not found.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Components")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Components")
 	static bool MoveUIComponent(UWidgetBlueprint* WidgetBlueprint, FName WidgetName, TSubclassOf<UUIComponent> ComponentClassToMove, TSubclassOf<UUIComponent> RelativeToComponentClass, bool bMoveAfter);
 
 	/**
@@ -533,7 +533,7 @@ public:
 	 *         compatible counterpart on the new class (with the *Referenced* subsets being the
 	 *         ones the blueprint actually uses today).
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static FWidgetReplacementReport ReplaceWidgetWithTemplate(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, TSubclassOf<UWidget> TemplateClass);
 
 	/**
@@ -546,7 +546,7 @@ public:
 	 * @param NamedSlot          The slot whose content replaces WidgetToReplace.
 	 * @return true on success, false if validation failed.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static bool ReplaceWidgetWithNamedSlot(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace, FName NamedSlot);
 
 	/**
@@ -557,7 +557,7 @@ public:
 	 * @param WidgetToReplace    The panel widget to replace with its first child.
 	 * @return true on success, false if validation failed.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Modification")
 	static bool ReplaceWidgetWithChild(UWidgetBlueprint* WidgetBlueprint, UWidget* WidgetToReplace);
 
 	// ---- Lifecycle ----
@@ -567,6 +567,6 @@ public:
 	 * Errors include missing BindWidget bindings, type mismatches, and graph errors.
 	 * @param WidgetBlueprint The widget blueprint to compile.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Lifecycle")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "UMG|Lifecycle")
 	static bool CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint);
 };

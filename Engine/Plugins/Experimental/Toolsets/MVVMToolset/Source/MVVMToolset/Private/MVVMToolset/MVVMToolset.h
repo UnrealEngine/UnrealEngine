@@ -128,7 +128,7 @@ public:
 	@param ParentClass - Class of which the ViewModel should derive. Must derive UMVVMViewModelBase
 	@return newly created view model object.
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static UBlueprint* CreateViewModel(const FString& ViewModelName, const FString& PackagePath, UClass* ParentClass);
 
 	/*
@@ -139,7 +139,7 @@ public:
 	@param PropertyType - Desired type of the new property. Corresponds with PinType
 	@param DefaultValue - If a default property is desired, string representation of the value
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void AddViewModelProperty(UBlueprint* ViewModel, const FString& PropertyName, const FString& PropertyType, const FString& DefaultValue);
 
 	/*
@@ -148,7 +148,7 @@ public:
 	@param SearchPath - Mount point search path for ViewModel assets
 	@return all view model assets that match the path filter.
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<UClass*> ListViewModels(const FString& SearchPath);
 
 	/*
@@ -157,7 +157,7 @@ public:
 	@param WidgetBlueprint - Blueprint to get the view models from
 	@return All the view model classes used by the Blueprint
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<UClass*> ListWidgetViewModels(UWidgetBlueprint* WidgetBlueprint);
 
 	/*
@@ -166,7 +166,7 @@ public:
 	@param WidgetBlueprint - Blueprint to use
 	@param ViewModelClass - View model class to use.
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void AddViewModelToWidget(UWidgetBlueprint* WidgetBlueprint, UClass* ViewModelClass);
 
 	/*
@@ -175,7 +175,7 @@ public:
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@return All available view binding on the Blueprint
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<FMVVMBlueprintViewBinding> ListWidgetViewBindings(UWidgetBlueprint* WidgetBlueprint);
 
 	/*
@@ -184,7 +184,7 @@ public:
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param BindingID - The guid of the binding to remove
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void RemoveWidgetViewBinding(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID);
 	
 	/* 
@@ -195,7 +195,7 @@ public:
 	@param bEnabled - Whether the binding is enabled or disabled by default. The instance may enable the binding at runtime.
 	@param bCompile - If false then the binding is visible in the editor, but is not compiled and cannot be used at runtime.
 	*/ 
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void SetWidgetViewBindingEnabled(UWidgetBlueprint* WidgetBlueprint, const FGuid& BindingID, bool bEnabled = true, bool bCompile = true);
 
 	/*
@@ -218,7 +218,7 @@ public:
 	@param ConversionName - Optional parameter, name of a conversion function to use if needed. If none is provided, this will be inferred. See ListConversionFunctions
 	@return Valid FGuid if the binding was created, otherwise returns an invalid zero-guid
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static FGuid CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName);
 
 	/*
@@ -226,7 +226,7 @@ public:
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@return the FMVVMViewConversionFunctionDescription for available conversion functions.
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<FMVVMViewConversionFunctionDescription> ListConversionFunctions(UWidgetBlueprint* WidgetBlueprint);
 
 	/*
@@ -235,7 +235,7 @@ public:
 	@param WidgetBlueprint - WidgetBlueprint to read configuration from.
 	@return the current view configuration
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static FMVVMViewConfig GetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint);
 
 	/*
@@ -244,7 +244,7 @@ public:
 	@param WidgetBlueprint - WidgetBlueprint to write configuration to.
 	@param Configuration - New view configuration.
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
 	static void SetWidgetViewConfig(UWidgetBlueprint* WidgetBlueprint, const FMVVMViewConfig& Configuration);
 	
 	/*
@@ -252,7 +252,7 @@ public:
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@return the descriptions for each existing event binding.
 	*/
-	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
+	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
 	static TArray<FMVVMViewEventBindingDescription> ListWidgetViewEventBindings(UWidgetBlueprint* WidgetBlueprint);
 
 
