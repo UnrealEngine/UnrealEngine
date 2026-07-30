@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMVerseClass.h"
 
 inline Verse::VClass* UVerseClass::GetVerseClass(Verse::FAllocationContext Context, UClass* Class)
