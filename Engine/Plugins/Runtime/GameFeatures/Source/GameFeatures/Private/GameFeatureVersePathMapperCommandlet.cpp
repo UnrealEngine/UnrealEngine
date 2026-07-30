@@ -713,7 +713,10 @@ namespace GameFeatureVersePathMapper
 				{
 					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: loaded from binary '{Path}'", BinaryPath);
 				}
-				UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+				else
+				{
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Log, "BuildLookup: failed to deserialize binary '{Path}', falling back to AR scan", BinaryPath);
+				}
 			}
 			if (BinaryLookup.GfpInfoMap.Num() > 0)
 			{
