@@ -17,7 +17,7 @@ class FUdpSocketReceiver;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkFaceSource, Log, All)
 
-class FLiveLinkFaceSource : public ILiveLinkSource, public TSharedFromThis<FLiveLinkFaceSource>
+class LIVELINKFACESOURCE_API FLiveLinkFaceSource : public ILiveLinkSource, public TSharedFromThis<FLiveLinkFaceSource>
 {
 public:
 

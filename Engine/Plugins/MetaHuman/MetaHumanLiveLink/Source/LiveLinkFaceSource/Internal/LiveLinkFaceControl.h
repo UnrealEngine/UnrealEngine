@@ -11,7 +11,7 @@ namespace UE::CaptureManager
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLiveLinkFaceControl, Log, All)
 
-class FLiveLinkFaceControl : public FRunnable
+class LIVELINKFACESOURCE_API FLiveLinkFaceControl : public FRunnable
 {
 public:
 
