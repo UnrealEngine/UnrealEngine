@@ -228,16 +228,34 @@ struct FRigVMFunctionCompilationData
 			DataHash = HashCombine(DataHash, GetTypeHash(Path));
 		}
 		
-		for (const TPair<int32,FName>& Pair : Data.ExternalRegisterIndexToVariable)
+		// Sort map entries before hashing (like InterfaceOperands below): TMap iteration order is not part of
+		// the compilation content, and hashing it made FunctionHash differ between cook processes over
+		// byte-identical compiled output - serialized into every consumer's bytecode, that was a chronic
+		// source of non-deterministic cooked packages.
 		{
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value.ToString()));
+			TArray<TPair<int32, FName>> SortedExternalRegisters = Data.ExternalRegisterIndexToVariable.Array();
+			SortedExternalRegisters.Sort([](const TPair<int32, FName>& A, const TPair<int32, FName>& B)
+			{
+				return A.Key < B.Key;
+			});
+			for (const TPair<int32, FName>& Pair : SortedExternalRegisters)
+			{
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value.ToString()));
+			}
 		}
 
-		for (const TPair<FString, FRigVMOperand>& Pair : Data.Operands)
 		{
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
-			DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value));
+			TArray<TPair<FString, FRigVMOperand>> SortedOperands = Data.Operands.Array();
+			SortedOperands.Sort([](const TPair<FString, FRigVMOperand>& A, const TPair<FString, FRigVMOperand>& B)
+			{
+				return A.Key < B.Key;
+			});
+			for (const TPair<FString, FRigVMOperand>& Pair : SortedOperands)
+			{
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Key));
+				DataHash = HashCombine(DataHash, GetTypeHash(Pair.Value));
+			}
 		}
 
 		{
