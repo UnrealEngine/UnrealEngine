@@ -9,6 +9,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Console.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
@@ -598,9 +599,16 @@ void FRemoteConsoleServer::HandleExec(const FString& Command, FStringBuilderBase
 		}
 		if (GEngine)
 		{
-			GEngine->Exec(
-				GEngine->GetWorldContexts().Num() > 0 ? GEngine->GetWorldContexts()[0].World() : nullptr,
-				*Control->Cmd, *GLog);
+			if (ULocalPlayer* LocalPlayer = GEngine->GetDebugLocalPlayer())
+			{
+				LocalPlayer->Exec(LocalPlayer->GetWorld(), *Control->Cmd, *GLog);
+			}
+			else
+			{
+				GEngine->Exec(
+					GEngine->GetWorldContexts().Num() > 0 ? GEngine->GetWorldContexts()[0].World() : nullptr,
+					*Control->Cmd, *GLog);
+			}
 		}
 		Control->DoneEvent->Trigger();
 	}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
