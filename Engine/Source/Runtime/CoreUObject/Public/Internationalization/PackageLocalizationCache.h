@@ -54,7 +54,7 @@ public:
 	 * @param InPackageName		The name of the package to add.
 	 * @return TRUE if the supplied package is a localized asset and was added to the culture cache, FALSE otherwise
 	 */
-	COREUOBJECT_API bool AddPackage(const FString& InPackageName);
+	COREUOBJECT_API bool AddPackage(const FStringView InPackageName);
 
 	/**
 	 * Remove a package (potentially source or localized) from this cache.
@@ -62,7 +62,7 @@ public:
 	 * @param InPackageName		The name of the package to remove.
 	 * @return TRUE if the supplied package is a localized asset and was removed from the culture cache, FALSE otherwise
 	 */
-	COREUOBJECT_API bool RemovePackage(const FString& InPackageName);
+	COREUOBJECT_API bool RemovePackage(const FStringView InPackageName);
 
 	/**
 	 * Restore this cache to an empty state.

@@ -7,16 +7,28 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "UObject/NameTypes.h"
+
+static FAutoConsoleVariable CVarEngineRebuildL10NCacheOnAssetRegistryEvents(
+	TEXT("s.EngineRebuildL10NCacheOnAssetRegistryEvents"),
+	true,
+	TEXT("When true, AssetRegistry asset events will invalidate Localization cache. When disabled, ")
+	TEXT("make sure you call FPackageLocalizationManager::Get().InvalidateRootSourcePath after every AppendState or ActiveMountsLoading call."),
+	ECVF_Default
+);
 
 FEnginePackageLocalizationCache::FEnginePackageLocalizationCache()
 	: bIsScanningPath(false)
 {
-	FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (CVarEngineRebuildL10NCacheOnAssetRegistryEvents->GetBool())
+	{
+		FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
-	AssetRegistry.OnAssetAdded().AddRaw(this, &FEnginePackageLocalizationCache::HandleAssetAdded);
-	AssetRegistry.OnAssetRemoved().AddRaw(this, &FEnginePackageLocalizationCache::HandleAssetRemoved);
-	AssetRegistry.OnAssetRenamed().AddRaw(this, &FEnginePackageLocalizationCache::HandleAssetRenamed);
+		AssetRegistry.OnAssetAdded().AddRaw(this, &FEnginePackageLocalizationCache::HandleAssetAdded);
+		AssetRegistry.OnAssetRemoved().AddRaw(this, &FEnginePackageLocalizationCache::HandleAssetRemoved);
+		AssetRegistry.OnAssetRenamed().AddRaw(this, &FEnginePackageLocalizationCache::HandleAssetRenamed);
+	}
 }
 
 FEnginePackageLocalizationCache::~FEnginePackageLocalizationCache()
@@ -135,17 +147,15 @@ void FEnginePackageLocalizationCache::HandleAssetAdded(const FAssetData& InAsset
 		// Ignore this, it came from the path we're currently scanning
 		return;
 	}
-
-	// Convert the string outside the lock and loop	as this is called often while loading
-	const FString PackagePath = InAssetData.PackageName.ToString();
+	FNameBuilder PackageName(InAssetData.PackageName);
 
 	FScopeLock Lock(&LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
-		if (CultureCachePair.Value->AddPackage(PackagePath))
+		if (CultureCachePair.Value->AddPackage(PackageName))
 		{
-			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Added package '%ls' to culture cache '%ls'", *PackagePath, *CultureCachePair.Key);
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Added package '%ls' to culture cache '%ls'", PackageName.ToString(), *CultureCachePair.Key);
 			bPackageNameToAssetGroupDirty = true;
 		}
 	}
@@ -153,15 +163,15 @@ void FEnginePackageLocalizationCache::HandleAssetAdded(const FAssetData& InAsset
 
 void FEnginePackageLocalizationCache::HandleAssetRemoved(const FAssetData& InAssetData)
 {
-	const FString PackagePath = InAssetData.PackageName.ToString();
+	FNameBuilder PackageName(InAssetData.PackageName);
 
 	FScopeLock Lock(&LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
-		if (CultureCachePair.Value->RemovePackage(PackagePath))
+		if (CultureCachePair.Value->RemovePackage(PackageName))
 		{
-			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed package '%ls' from culture cache '%ls'", *PackagePath, *CultureCachePair.Key);
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed package '%ls' from culture cache '%ls'", PackageName.ToString(), *CultureCachePair.Key);
 			bPackageNameToAssetGroupDirty = true;
 		}
 	}
@@ -169,21 +179,22 @@ void FEnginePackageLocalizationCache::HandleAssetRemoved(const FAssetData& InAss
 
 void FEnginePackageLocalizationCache::HandleAssetRenamed(const FAssetData& InAssetData, const FString& InOldObjectPath)
 {
-	const FString PackagePath = InAssetData.PackageName.ToString();
-	const FString OldPackagePath = FPackageName::ObjectPathToPackageName(InOldObjectPath);
+	// Old package name has to be infered from the object name string.
+	const FStringView OldPackageName = FPackageName::ObjectPathToPackageName(FStringView(InOldObjectPath));
+	FNameBuilder NewPackageName(InAssetData.PackageName);
 
 	FScopeLock Lock(&LocalizedCachesCS);
 
 	for (auto& CultureCachePair : AllCultureCaches)
 	{
-		if (CultureCachePair.Value->RemovePackage(OldPackagePath))
+		if (CultureCachePair.Value->RemovePackage(OldPackageName))
 		{
-			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed package '%ls' from culture cache '%ls'", *OldPackagePath, *CultureCachePair.Key);
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Removed package '%.*ls' from culture cache '%ls'", OldPackageName.Len(), OldPackageName.GetData(), *CultureCachePair.Key);
 			bPackageNameToAssetGroupDirty = true;
 		}
-		if (CultureCachePair.Value->AddPackage(PackagePath))
+		if (CultureCachePair.Value->AddPackage(NewPackageName))
 		{
-			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Added package '%ls' to culture cache '%ls'", *PackagePath, *CultureCachePair.Key);
+			UE_LOGF(LogPackageLocalizationCache, VeryVerbose, "Added package '%.*ls' to culture cache '%ls'", NewPackageName.Len(), NewPackageName.GetData(), *CultureCachePair.Key);
 			bPackageNameToAssetGroupDirty = true;
 		}
 	}

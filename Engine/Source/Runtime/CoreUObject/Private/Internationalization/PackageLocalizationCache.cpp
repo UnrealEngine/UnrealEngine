@@ -6,6 +6,7 @@
 #include "Internationalization/Culture.h"
 #include "Misc/PackageName.h"
 #include "Misc/ConfigCacheIni.h"
+#include "UObject/NameTypes.h"
 
 DEFINE_LOG_CATEGORY(LogPackageLocalizationCache);
 
@@ -109,12 +110,14 @@ void FPackageLocalizationCultureCache::RemoveRootSourcePath(const FString& InRoo
 	}
 }
 
-bool FPackageLocalizationCultureCache::AddPackage(const FString& InPackageName)
+bool FPackageLocalizationCultureCache::AddPackage(const FStringView InPackageName)
 {
 	if (!FPackageName::IsLocalizedPackage(InPackageName))
 	{
 		return false;
 	}
+
+	const FName LocalizedPackageName(InPackageName);
 
 	FScopeLock Lock(&LocalizedPackagesCS);
 
@@ -125,10 +128,16 @@ bool FPackageLocalizationCultureCache::AddPackage(const FString& InPackageName)
 		{
 			if (InPackageName.StartsWith(LocalizedRootPath, ESearchCase::IgnoreCase))
 			{
-				const FName SourcePackageName = *(SourcePathToLocalizedPathsPair.Key / InPackageName.Mid(LocalizedRootPath.Len() + 1)); // +1 for the trailing slash that isn't part of the string
+				const FStringView SourcePathRoot = SourcePathToLocalizedPathsPair.Key;
+				// +1 for the trailing slash that isn't part of the string
+				const FStringView LocalizedPackageRelPath = InPackageName.Mid(LocalizedRootPath.Len() + 1);
+				const FName SourcePackageName(WriteToString<256>(
+					SourcePathRoot,
+					SourcePathRoot.EndsWith(TEXT("/")) ? TEXT("") : TEXT("/"),
+					LocalizedPackageRelPath));
 
 				TArray<FName>& PrioritizedLocalizedPackageNames = SourcePackagesToLocalizedPackages.FindOrAdd(SourcePackageName);
-				PrioritizedLocalizedPackageNames.AddUnique(*InPackageName);
+				PrioritizedLocalizedPackageNames.AddUnique(LocalizedPackageName);
 				return true;
 			}
 		}
@@ -137,20 +146,19 @@ bool FPackageLocalizationCultureCache::AddPackage(const FString& InPackageName)
 	return false;
 }
 
-bool FPackageLocalizationCultureCache::RemovePackage(const FString& InPackageName)
+bool FPackageLocalizationCultureCache::RemovePackage(const FStringView InPackageName)
 {
+	const FName PackageName(InPackageName);
 	FScopeLock Lock(&LocalizedPackagesCS);
 
 	if (FPackageName::IsLocalizedPackage(InPackageName))
 	{
-		const FName LocalizedPackageName = *InPackageName;
-
 		// Try and find the corresponding localized package to remove
 		// If the package was the last localized package for a source package, then we remove the whole mapping entry
 		for (auto& SourcePackageToLocalizedPackagesPair : SourcePackagesToLocalizedPackages)
 		{
 			TArray<FName>& PrioritizedLocalizedPackageNames = SourcePackageToLocalizedPackagesPair.Value;
-			if (PrioritizedLocalizedPackageNames.Remove(LocalizedPackageName) > 0)
+			if (PrioritizedLocalizedPackageNames.RemoveSingle(PackageName) > 0)
 			{
 				if (PrioritizedLocalizedPackageNames.Num() == 0)
 				{
@@ -162,7 +170,7 @@ bool FPackageLocalizationCultureCache::RemovePackage(const FString& InPackageNam
 	}
 	else
 	{
-		return SourcePackagesToLocalizedPackages.Remove(*InPackageName) > 0;
+		return SourcePackagesToLocalizedPackages.Remove(PackageName) > 0;
 	}
 
 	return false;
