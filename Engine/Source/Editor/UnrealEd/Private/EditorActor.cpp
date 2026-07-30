@@ -142,7 +142,7 @@ namespace UE::EditorActor::Private
 	{
 		// Gather selected rows with matching world
 		// StandardActorTableName can't be used due to circular dependencies
-		const UScriptStruct* ActorTableTag = DataStorage.GetTagForTable("Editor_StandardActorTable");
+		const UScriptStruct* ActorTableTag = DataStorage.GetTableInfo("Editor_StandardActorTable").IdTag;
 		checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 		QueryHandle Query = DataStorage.RegisterQuery(
 			Select()
@@ -193,7 +193,7 @@ namespace UE::EditorActor::Private
 
 			// Query gets world and visibility columns for all selected non-actors
 			// StandardActorTableName can't be used due to circular dependencies
-			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			const UScriptStruct* ActorTableTag = DataStorage->GetTableInfo("Editor_StandardActorTable").IdTag;
 			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 			QueryHandle Query = DataStorage->RegisterQuery(
 				Select()
@@ -249,7 +249,7 @@ namespace UE::EditorActor::Private
 		}
 		
 		// StandardActorTableName can't be used due to circular dependencies
-		const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+		const UScriptStruct* ActorTableTag = DataStorage->GetTableInfo("Editor_StandardActorTable").IdTag;
 		checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 		QueryHandle Query = DataStorage->RegisterQuery(
 			Select()
@@ -293,7 +293,7 @@ namespace UE::EditorActor::Private
 		{
 			// Query gets world and visibility columns for all selected non-actors
 			// StandardActorTableName can't be used due to circular dependencies
-			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			const UScriptStruct* ActorTableTag = DataStorage->GetTableInfo("Editor_StandardActorTable").IdTag;
 			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 			QueryHandle Query = DataStorage->RegisterQuery(
 				Select()

@@ -39,7 +39,7 @@ public:
 
 	/**
 	 * List all TEDS tables with pagination.
-	 * @param Type Filter by table type: "Declared", "Derivative", or "Variant". Pass "" for all.
+	 * @param Type Filter by table type: "Declared", "Derivative", "Variant", or "Relation". Pass "" for all.
 	 * @param bIncludeRowCount Include row count per table (slower). Default false.
 	 * @param Offset Pagination offset. Default 0.
 	 * @param Limit  Pagination limit (1-10000). Default 100.
@@ -52,7 +52,7 @@ public:
 		int32 Limit = 100);
 
 	/**
-	 * Get details for a single table: type, parent, variants, derivatives, columns.
+	 * Get details for a single table: type, source, variants, derivatives, columns.
 	 * @param TableName Exact name of the table.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode="Read"), Category="EditorDataStorage")

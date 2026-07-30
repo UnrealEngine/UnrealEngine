@@ -58,6 +58,11 @@ namespace UE::Editor::DataStorage::Queries
 		return Environment.GetEnvironment()->GetTableManager().GetInfo(Table);
 	}
 
+	FTableInfoView FTableInfoContextCapability::GetTableInfo(const IContextEnvironment& Environment, const FName& TableName)
+	{
+		return GetTableInfo(Environment, FindTable(Environment, TableName));
+	}
+
 	void FTableInfoContextCapability::ListTableRows(
 		const IContextEnvironment& Environment, TableHandle Table, TFunctionRef<void(FRowHandleArrayView)> Callback)
 	{
@@ -65,36 +70,37 @@ namespace UE::Editor::DataStorage::Queries
 	}
 
 	void FTableInfoContextCapability::ListTableForeignKeyDomains(
-		const IContextEnvironment& Environment, TableHandle Table, bool bIncludeParents, TFunctionRef<void(const FName&)> Callback)
+		const IContextEnvironment& Environment, TableHandle Table, bool bIncludeSources, TFunctionRef<void(const FName&)> Callback)
 	{
-		return Environment.GetEnvironment()->GetTableManager().ListForeignKeyDomains(Table, bIncludeParents, Callback);
-	}
-
-	const UScriptStruct* FTableInfoContextCapability::GetTagForTable(const IContextEnvironment& Environment, TableHandle Table)
-	{
-		return Environment.GetEnvironment()->GetTableManager().GetTagForTable(Table);
-	}
-
-	const UScriptStruct* FTableInfoContextCapability::GetTagForTable(const IContextEnvironment& Environment, const FName& TableName)
-	{
-		return GetTagForTable(Environment, FindTable(Environment, TableName));
+		return Environment.GetEnvironment()->GetTableManager().ListForeignKeyDomains(Table, bIncludeSources, Callback);
 	}
 
 	bool FTableInfoContextCapability::IsInTable(const IContextEnvironment& Environment, RowHandle Row, TableHandle Table)
 	{
-		return IsInTableByTag(Environment, Row, GetTagForTable(Environment, Table));
+		// Dynamic variants share the same id tag as the base table, so rows in any variant match. Derivative tables
+		// (FTableRegistrationOptions::SourceTable) carry a distinct id tag and will correctly return false.
+		return IsInTableByTag(Environment, Row, GetTableInfo(Environment, Table).IdTag);
 	}
 
 	bool FTableInfoContextCapability::IsInTable(const IContextEnvironment& Environment, RowHandle Row, const FName& TableName)
 	{
-		return IsInTableByTag(Environment, Row, GetTagForTable(Environment, TableName));
+		return IsInTableByTag(Environment, Row, GetTableInfo(Environment, TableName).IdTag);
+	}
+
+	bool FTableInfoContextCapability::IsDerivedFromTable(const IContextEnvironment& Environment, RowHandle Row, TableHandle Table)
+	{
+		// DerivativeTag is carried by the table, its variants, and every table derived from it, so this
+		// matches rows in derivative tables too (the table itself included), unlike IsInTable.
+		return IsInTableByTag(Environment, Row, GetTableInfo(Environment, Table).DerivativeTag);
+	}
+
+	bool FTableInfoContextCapability::IsDerivedFromTable(const IContextEnvironment& Environment, RowHandle Row, const FName& TableName)
+	{
+		return IsInTableByTag(Environment, Row, GetTableInfo(Environment, TableName).DerivativeTag);
 	}
 
 	bool FTableInfoContextCapability::IsInTableByTag(const IContextEnvironment& Environment, RowHandle Row, const UScriptStruct* Tag)
 	{
-		// Dynamic variants share the same tag as the base table, so TableHasColumns naturally
-		// returns true for rows in any variant. Derivative tables (FTableRegistrationOptions::SourceTable)
-		// carry a distinct tag and will correctly return false.
 		if (Tag)
 		{
 			return TableHasColumns(Environment, FindTable(Environment, Row), TConstArrayView<const UScriptStruct*>({Tag}));

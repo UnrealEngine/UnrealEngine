@@ -227,7 +227,7 @@ namespace LevelEditorActionsHelpers
 		static QueryHandle Query = [DataStorage]()
 		{
 			// StandardActorTableName can't be used due to circular dependencies
-			const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable("Editor_StandardActorTable");
+			const UScriptStruct* ActorTableTag = DataStorage->GetTableInfo("Editor_StandardActorTable").IdTag;
 			checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 			return DataStorage->RegisterQuery(
 				Select()

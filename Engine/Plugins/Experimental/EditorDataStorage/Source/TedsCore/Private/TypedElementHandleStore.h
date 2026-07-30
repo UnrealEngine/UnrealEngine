@@ -23,6 +23,9 @@ namespace UE::Editor::DataStorage
 		class Handle
 		{
 		public:
+			/** Packed value reserved as the invalid sentinel. Slot 0 with generation 0 would pack to this, so Emplace skips it. */
+			static constexpr uint64 Invalid = 0;
+
 			Handle() = default;
 			explicit Handle(uint64 InPackedData)
 				: PackedData(InPackedData)
@@ -50,7 +53,7 @@ namespace UE::Editor::DataStorage
 
 			friend auto operator<=>(const Handle&, const Handle&) = default;
 		private:
-			uint64 PackedData = TNumericLimits<uint64>::Max();
+			uint64 PackedData = Invalid;
 		};
 
 		using ListAliveEntriesConstCallback = TFunctionRef<void(Handle, const DataType&)>;
@@ -130,7 +133,7 @@ namespace UE::Editor::DataStorage
 			if (bFirstAllocation)
 			{
 				// start generation at idx=0, Gen=1
-				// Slot 0 with Gen=0 packs to 0, which is reserved as the InvalidQueryHandle sentinel.
+				// Slot 0 with Gen=0 packs to Handle::Invalid, so skip that combination.
 				Generations[0].Generation = 1;
 			}
 		}

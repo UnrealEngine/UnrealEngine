@@ -17,6 +17,7 @@ struct FIntervalEncodedHierarchyMetadata;
 namespace UE::Editor::DataStorage
 {
 	class FTableManager;
+
 	/** Maps TEDS relation types to their underlying Mass representation. */
 	class FTedsRelationAdapter final
 	{

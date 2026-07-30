@@ -71,8 +71,26 @@ namespace UE::Editor::DataStorage
 
 		enum class ETableScope : uint8
 		{
-			SelfOnly,		 //< Only include the specified table in the query.
-			IncludeParents,  //< Include the specified table and all of its parent tables in the query.
+			/** Only the specified table itself (and its dynamic variants). Derivative tables are not matched. */
+			SelfOnly,
+			/**
+			 * The specified table plus every table it was derived from, up to the root source. Follows a single line of
+			 * derivation; sibling/cousin tables are not matched.
+			 */
+			IncludeSources,
+			IncludeParents UE_DEPRECATED(6.0, "Use IncludeSources.") = IncludeSources,
+			/**
+			 * The specified table plus every table derived from it (all derivatives, recursively). Lets a query written for a
+			 * source table also run on tables derived from it.
+			 */
+			IncludeDerivatives,
+			/**
+			 * The full lineage the table sits on: the table itself, all of its sources, and all of its derivatives. Sibling/cousin
+			 * branches off the sources are still excluded. For a table with no sources this is equivalent to IncludeDerivatives.
+			 */
+			IncludeLineage,
+			/** The total number of scopes. Not a scope itself and should never be used as one. */
+			Max,
 		};
 
 		struct FFromTable

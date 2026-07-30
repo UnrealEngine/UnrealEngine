@@ -41,6 +41,7 @@ const TCHAR* LexTableType(ETableType Type)
 	case ETableType::Declared:   return TEXT("Declared");
 	case ETableType::Derivative: return TEXT("Derivative");
 	case ETableType::Variant:    return TEXT("Variant");
+	case ETableType::Relation:   return TEXT("Relation");
 	default:                     return TEXT("Invalid");
 	}
 }

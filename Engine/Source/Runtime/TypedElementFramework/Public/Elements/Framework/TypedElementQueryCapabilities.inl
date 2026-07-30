@@ -28,26 +28,45 @@ CapabilityStart(TableInfo, EContextCapabilityFlags::SupportsSingle | EContextCap
 	ConstFunction2(TableInfo, void, ListTableColumns, (TableHandle, Table), (TFunctionRef<bool(const UScriptStruct*)>, Callback))
 	/** Returns true if the table contains the requested columns, otherwise false. */
 	ConstFunction2(TableInfo, bool, TableHasColumns, (TableHandle, Table), (TConstArrayView<const UScriptStruct*>, Columns))
-	/** Returns various bits of information about the table. */
+	/**
+	 * Returns various bits of information about the table. If the handle doesn't reference a valid table the returned view
+	 * is empty, with Type set to ETableType::Invalid and both tags null.
+	 */
 	ConstFunction1(TableInfo, FTableInfoView, GetTableInfo, (TableHandle, Table))
+	/**
+	 * Returns various bits of information about the table registered under the given name. If no table is registered under
+	 * that name the returned view is empty, with Type set to ETableType::Invalid and both tags null.
+	 */
+	ConstFunction1(TableInfo, FTableInfoView, GetTableInfo, (const FName&, TableName))
 	/** Lists all rows in a table. The callback may be called multiple times, once for each chunk in the table. */
 	ConstFunction2(TableInfo, void, ListTableRows, (TableHandle, Table), (TFunctionRef<void(FRowHandleArrayView)>, Callback))
 	/** Lists all the domain names for foreign keys that have been registered with this table. */
-	ConstFunction3(TableInfo, void, ListTableForeignKeyDomains, (TableHandle, Table), (bool, bIncludeParents), (TFunctionRef<void(const FName&)>, Callback))
-	/** Get the unique tag that identifies the requested table. If the table is not found a nullptr will be returned. */
-	ConstFunction1(TableInfo, const UScriptStruct*, GetTagForTable, (TableHandle, Table))
-	/** Get the unique tag that identifies the table registered under the given name. If the table is not found a nullptr will be returned. */
-	ConstFunction1(TableInfo, const UScriptStruct*, GetTagForTable, (const FName&, TableName))
+	ConstFunction3(TableInfo, void, ListTableForeignKeyDomains, (TableHandle, Table), (bool, bIncludeSources), (TFunctionRef<void(const FName&)>, Callback))
+
 	/**
 	 * Returns true if the given row belongs to the provided table or any of its dynamic variants.
 	 * Rows in derivative tables are not matched, as derivative tables are considered distinct from their source table.
+	 * Returns false if the handle doesn't reference a valid table.
 	 */
 	ConstFunction2(TableInfo, bool, IsInTable, (RowHandle, Row), (TableHandle, Table))
 	/**
 	 * Returns true if the given row belongs to the table registered under the given name, or any of its dynamic variants.
 	 * Rows in derivative tables are not matched, as derivative tables are considered distinct from their source table.
+	 * Returns false if no table is registered under that name.
 	 */
 	ConstFunction2(TableInfo, bool, IsInTable, (RowHandle, Row), (const FName&, TableName))
+	/**
+	 * Returns true if the given row belongs to the provided table, one of its dynamic variants, or any table derived
+	 * from it. The table itself is included, so this is a superset of IsInTable; use it when derivative tables should match too.
+	 * Returns false if the handle doesn't reference a valid table.
+	 */
+	ConstFunction2(TableInfo, bool, IsDerivedFromTable, (RowHandle, Row), (TableHandle, Table))
+	/**
+	 * Returns true if the given row belongs to the table registered under the given name, one of its dynamic variants,
+	 * or any table derived from it. The table itself is included.
+	 * Returns false if no table is registered under that name.
+	 */
+	ConstFunction2(TableInfo, bool, IsDerivedFromTable, (RowHandle, Row), (const FName&, TableName))
 
 #if defined(WithWrappers)
 	/** Returns true if the table contains the requested columns, otherwise false. */
@@ -55,6 +74,19 @@ CapabilityStart(TableInfo, EContextCapabilityFlags::SupportsSingle | EContextCap
 	bool TableHasColumns(TableHandle Table) const
 	{
 		return this->TableHasColumns(Table, TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+
+	DeprecatedFunction(6.0, "Use `GetTableInfo` and retrieve the id tag.")
+	inline const UScriptStruct* GetTagForTable(TableHandle Table) const
+	{
+		FTableInfoView Info = this->GetTableInfo(Table);
+		return Info.Type == ETableType::Invalid ? nullptr : Info.IdTag;
+	}
+	DeprecatedFunction(6.0, "Use `GetTableInfo` and retrieve the id tag.")
+	inline const UScriptStruct* GetTagForTable(const FName& TableName) const
+	{
+		FTableInfoView Info = this->GetTableInfo(TableName);
+		return Info.Type == ETableType::Invalid ? nullptr : Info.IdTag;
 	}
 #endif
 CapabilityEnd(TableInfo)
@@ -67,8 +99,8 @@ CapabilityStart(CurrentTableInfo, EContextCapabilityFlags::SupportsSingle | ECon
 	ConstFunction0(CurrentTableInfo, TableHandle, GetCurrentTable)
 	/** Returns true if the current table contains the requested columns, otherwise false. */
 	ConstFunction1(CurrentTableInfo, bool, CurrentTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
-	/** Get the unique tag that identifies the current table. */
-	ConstFunction0(CurrentTableInfo, const UScriptStruct*, GetTagForCurrentTable)
+	/** Returns various bits of information about the table currently being processed. */
+	ConstFunction0(CurrentTableInfo, FTableInfoView, GetInfoForCurrentTable)
 
 #if defined(WithWrappers)
 	/** Returns true if the current table contains the requested columns, otherwise false. */
@@ -76,6 +108,13 @@ CapabilityStart(CurrentTableInfo, EContextCapabilityFlags::SupportsSingle | ECon
 	bool CurrentTableHasColumns() const
 	{
 		return this->CurrentTableHasColumns(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+
+	DeprecatedFunction(6.0, "Use `GetInfoForCurrentTable` and retrieve the id tag.")
+	inline const UScriptStruct* GetTagForCurrentTable() const
+	{
+		FTableInfoView Info = this->GetInfoForCurrentTable();
+		return Info.Type == ETableType::Invalid ? nullptr : Info.IdTag;
 	}
 #endif
 CapabilityEnd(CurrentTableInfo)

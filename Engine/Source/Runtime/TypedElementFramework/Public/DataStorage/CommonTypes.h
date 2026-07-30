@@ -109,7 +109,8 @@ namespace UE
 			Invalid, //< Not a valid table.
 			Declared, //< Table declared by user.
 			Derivative, //< Table declared by users, based on another table.
-			Variant, //< A dynamically generated variant of a declared or derivative table.
+			Variant, //< A dynamically generated variant of a declared, derivative or relation table.
+			Relation, //< A dynamically generated table tracking relations.
 		};
 
 		/** 
@@ -132,11 +133,22 @@ namespace UE
 			FName Name;
 			/** The type of table. */
 			ETableType Type = ETableType::Invalid;
+			/** The tag that's unique to this table and its variants. */
+			const UScriptStruct* IdTag = nullptr;
 			/**
-			 * If this is a variant then the Parent represents the table used as the basis for the variant. If this is a derived table then
-			 * the Parent represents the table that was passed in as the template for this table.
+			 * The tag that's shared by this table, its variants and all its derivatives. Relation tables are the exception:
+			 * they carry only their own relation tag, so IdTag and DerivativeTag are both set to it.
 			 */
-			TableHandle Parent = InvalidTableHandle;
+			const UScriptStruct* DerivativeTag = nullptr;
+			/**
+			 * If this is a variant then the Source represents the table used as the basis for the variant. If this is a derivative table
+			 * then the Source represents the table that was passed in as the template for this table.
+			 */
+			union
+			{
+				TableHandle Source = InvalidTableHandle;
+				UE_DEPRECATED(6.0, "Use Source instead.") TableHandle Parent;
+			};
 		};
 
 		struct FTableRegistrationOptions

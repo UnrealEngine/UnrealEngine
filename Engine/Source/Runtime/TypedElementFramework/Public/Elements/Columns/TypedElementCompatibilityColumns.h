@@ -63,8 +63,8 @@ struct FTypedElementClassDefaultObjectTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (DisplayName = "Actor", Deprecated = "5.8", DeprecationMessage = "Use GetTagForTable(StandardActorTableName) instead."))
-struct UE_DEPRECATED(6.0, "Use GetTagForTable(StandardActorTableName) instead.") FTypedElementActorTag final : public FEditorDataStorageTag
+USTRUCT(meta = (DisplayName = "Actor", Deprecated = "6.0", DeprecationMessage = "Use GetTableInfo(StandardActorTableName) and retrieve the id tag instead."))
+struct UE_DEPRECATED(6.0, "Use GetTableInfo(StandardActorTableName) and retrieve the id tag instead.") FTypedElementActorTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

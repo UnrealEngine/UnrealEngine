@@ -87,6 +87,8 @@ RelationTypeHandle FTedsRelationAdapter::RegisterRelationType(
 	FTableManager& TableManager,
 	const FRelationRegistrationParams& Params)
 {
+	checkf(!Params.Name.IsNone(), TEXT("Unable to register a relation type without a name."));
+
 	if (const RelationTypeHandle* ExistingHandle = NameToHandle.Find(Params.Name))
 	{
 		return *ExistingHandle;
@@ -114,8 +116,9 @@ RelationTypeHandle FTedsRelationAdapter::RegisterRelationType(
 
 		// Mass's observer infrastructure and RoleMap (used by GetRelationSubjects/Objects,
 		// GatherHierarchy, etc.) require RequiresExternalMapping = Yes. Without it,
-		// observers crash when accessing the RoleMap. Setting Element = nullptr avoids
-		// adding tags to participants but the RoleMap is still maintained.
+		// observers crash when accessing the RoleMap. A null Element makes Mass fall back to
+		// the relation tag, so subject and object rows carry that tag as well. That means a
+		// query on the relation's table matches its participants too.
 		MassRole.Element = nullptr;
 		MassRole.RequiresExternalMapping = UE::Mass::Relations::EExternalMappingRequired::Yes;
 
@@ -153,17 +156,12 @@ RelationTypeHandle FTedsRelationAdapter::RegisterRelationType(
 	NewType.MassHandle = MassHandle;
 	NewType.DynamicRelationTag.Reset(NewRelationTag);
 
-	// Register a per-type table derived from TEDSRelations, adding the relation tag
-	// so Mass creates relation entities in the correct archetype.
-	{
-		const FName RelationTableName = FName(*FString::Printf(TEXT("TedsRelation_%s"), *Params.Name.ToString()));
-		const UScriptStruct* RelationTag = NewRelationTag;
-
-		FTableRegistrationOptions Options;
-		Options.SourceTable = TableManager.Find(TEXT("TEDSRelations"));
-		ensureMsgf(Options.SourceTable != InvalidTableHandle, TEXT("RegisterRelationType: 'TEDSRelations' base table not found"));
-		TableManager.Register({&RelationTag, 1}, RelationTableName, Options);
-	}
+	// Claim the table up front so queries can reference the relation by name before any instance of it exists. Mass builds a relation
+	// entity from FMassRelationFragment plus the relation tag, so listing the fragment as this table's only column and using the tag as
+	// both identity tags produces that exact composition. Relations without hierarchy metadata therefore land in this table directly;
+	// hierarchical ones gain a metadata column on creation and land in a variant of it instead.
+	const UScriptStruct* RelationFragment = FMassRelationFragment::StaticStruct();
+	TableManager.Register({&RelationFragment, 1}, TagName, {}, ETableType::Relation, NewRelationTag, NewRelationTag);
 
 	NameToHandle.Add(Params.Name, TedsHandle);
 	return TedsHandle;

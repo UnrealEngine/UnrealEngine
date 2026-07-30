@@ -110,7 +110,7 @@ FTEDSActorOutlinerMode::FTEDSActorOutlinerMode(const FTEDSActorOutlinerModeParam
 
 	ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
 
-	const UScriptStruct* ActorTableTag = Storage->GetTagForTable(StandardActorTableName);
+	const UScriptStruct* ActorTableTag = Storage->GetTableInfo(StandardActorTableName).IdTag;
 	checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 
 	// Query to re-filter rows when their label changes

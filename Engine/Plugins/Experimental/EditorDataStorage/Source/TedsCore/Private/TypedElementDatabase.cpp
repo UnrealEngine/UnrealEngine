@@ -237,13 +237,6 @@ void UEditorDataStorage::Initialize()
 		}
 	}
 
-	// Register the shared relations table. All relation entities use this base table
-	// (or variants of it when they acquire additional columns like FIntervalEncodedHierarchyMetadata).
-	{
-		const UScriptStruct* RelationFragment = FMassRelationFragment::StaticStruct();
-		Environment->GetTableManager().Register({&RelationFragment, 1}, TEXT("TEDSRelations"));
-	}
-
 	UE_LOGF(LogEditorDataStorage, Log, "Initialized TEDS Core.");
 }
 
@@ -403,9 +396,16 @@ void UEditorDataStorage::BatchReserveRows(TArrayView<UE::Editor::DataStorage::Ro
 
 UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataStorage::TableHandle Table)
 {
-	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(), 
+	using namespace UE::Editor::DataStorage;
+
+#if DO_CHECK
+	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
 		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));
-	checkf(IsTableValid(Table), TEXT("Attempting to add a row to a non-existing table."));
+	const FTableInfoView TableInfo = Environment->GetTableManager().GetInfo(Table);
+	checkf(TableInfo.Type != ETableType::Invalid, TEXT("Attempting to add a row to a non-existing table."));
+	checkf(!TableInfo.IdTag->IsChildOf(FMassRelation::StaticStruct()),
+		TEXT("Attempting to add a row to a relation table. Use CreateRelation or BatchCreateRelations instead."));
+#endif
 	FActiveCallScope Scope(*this);
 	return ActiveEditorEntityManager->CreateEntity(Environment->GetTableManager().GetArchetype(Table)).AsNumber();
 	
@@ -417,10 +417,15 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 {
 	using namespace UE::Editor::DataStorage;
 
+#if DO_CHECK
 	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
-		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));	
-	checkf(IsTableValid(Table), TEXT("Attempting to a row to a non-existing table."));
-	
+		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));
+	const FTableInfoView TableInfo = Environment->GetTableManager().GetInfo(Table);
+	checkf(TableInfo.Type != ETableType::Invalid, TEXT("Attempting to add a row to a non-existing table."));
+	checkf(!TableInfo.IdTag->IsChildOf(FMassRelation::StaticStruct()),
+		TEXT("Attempting to add a row to a relation table. Use CreateRelation or BatchCreateRelations instead."));
+#endif
+
 	FActiveCallScope Scope(*this);
 
 	TArray<FMassEntityHandle> Entity;
@@ -436,10 +441,17 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::AddRow(UE::Editor::DataSt
 
 bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table)
 {
+	using namespace UE::Editor::DataStorage;
+
+#if DO_CHECK
 	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
 		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));
-	checkf(IsTableValid(Table), TEXT("Attempting to add a row to a non-existing table."));
+	const FTableInfoView TableInfo = Environment->GetTableManager().GetInfo(Table);
+	checkf(TableInfo.Type != ETableType::Invalid, TEXT("Attempting to add a row to a non-existing table."));
+	checkf(!TableInfo.IdTag->IsChildOf(FMassRelation::StaticStruct()),
+		TEXT("Attempting to add a row to a relation table. Use CreateRelation or BatchCreateRelations instead."));
 	checkf(!IsRowAssigned(ReservedRow), TEXT("Attempting to assign a table to row that already has a table assigned."));
+#endif
 
 	FActiveCallScope Scope(*this);
 	ActiveEditorEntityManager->BuildEntity(
@@ -452,9 +464,16 @@ bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, 
 bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, UE::Editor::DataStorage::TableHandle Table,
 	UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
+	using namespace UE::Editor::DataStorage;
+
+#if DO_CHECK
 	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
-		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));	
-	checkf(IsTableValid(Table), TEXT("Attempting to add a row to a non-existing table."));
+		TEXT("Attempting to add a row to the editor data storage before it has been fully initialized."));
+	const FTableInfoView TableInfo = Environment->GetTableManager().GetInfo(Table);
+	checkf(TableInfo.Type != ETableType::Invalid, TEXT("Attempting to add a row to a non-existing table."));
+	checkf(!TableInfo.IdTag->IsChildOf(FMassRelation::StaticStruct()),
+		TEXT("Attempting to add a row to a relation table. Use CreateRelation or BatchCreateRelations instead."));
+#endif
 
 	FActiveCallScope Scope(*this);
 	TSharedRef<FMassEntityManager::FEntityCreationContext> Context =
@@ -469,9 +488,16 @@ bool UEditorDataStorage::AddRow(UE::Editor::DataStorage::RowHandle ReservedRow, 
 bool UEditorDataStorage::BatchAddRow(
 	UE::Editor::DataStorage::TableHandle Table, int32 Count, UE::Editor::DataStorage::RowCreationCallbackRef OnCreated)
 {
+	using namespace UE::Editor::DataStorage;
+
+#if DO_CHECK
 	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
 		TEXT("Attempting to batch add rows to the editor data storage before it has been fully initialized."));
-	checkf(IsTableValid(Table), TEXT("Attempting to add rows to a non-existing table."));
+	const FTableInfoView TableInfo = Environment->GetTableManager().GetInfo(Table);
+	checkf(TableInfo.Type != ETableType::Invalid, TEXT("Attempting to add rows to a non-existing table."));
+	checkf(!TableInfo.IdTag->IsChildOf(FMassRelation::StaticStruct()),
+		TEXT("Attempting to add rows to a relation table. Use CreateRelation or BatchCreateRelations instead."));
+#endif
 
 	FActiveCallScope Scope(*this);
 
@@ -493,9 +519,14 @@ bool UEditorDataStorage::BatchAddRow(UE::Editor::DataStorage::TableHandle Table,
 {
 	using namespace UE::Editor::DataStorage;
 
+#if DO_CHECK
 	checkf(ActiveEditorEntityManager.IsValid() && Environment.IsValid(),
 		TEXT("Attempting to batch add rows to the editor data storage before it has been fully initialized."));
-	checkf(IsTableValid(Table), TEXT("Attempting to add rows to a non-existing table."));
+	const FTableInfoView TableInfo = Environment->GetTableManager().GetInfo(Table);
+	checkf(TableInfo.Type != ETableType::Invalid, TEXT("Attempting to add rows to a non-existing table."));
+	checkf(!TableInfo.IdTag->IsChildOf(FMassRelation::StaticStruct()),
+		TEXT("Attempting to add rows to a relation table. Use CreateRelation or BatchCreateRelations instead."));
+#endif
 
 	FActiveCallScope Scope(*this);
 

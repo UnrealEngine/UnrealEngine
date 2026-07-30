@@ -283,8 +283,8 @@ namespace UE::Editor::DataStorage
 				*StoredQuery.Description.Callback.Name.ToString(),
 				Private::CallbackTypeToString(StoredQuery.Description.Callback.Type),
 				StoredQuery.Description.Subqueries.Num());
-			// This will also make the handle invalid.
 			Queries.Remove(Result);
+			Result = Handle();
 		}
 		else
 		{
@@ -1125,15 +1125,43 @@ namespace UE::Editor::DataStorage
 				return false;
 			}
 
-			AddTag(TableManager.GetTagForTable(Handle));
+			FTableInfoView Info = TableManager.GetInfo(Handle);
 
-			if (Entry.Scope == FQueryDescription::ETableScope::IncludeParents)
+			bool bUseIdTag = false;
+			bool bWalkSources = false;
+			switch (Entry.Scope)
 			{
-				TableHandle ParentHandle = TableManager.GetInfo(Handle).Parent;
-				while (ParentHandle != InvalidTableHandle)
+			case FQueryDescription::ETableScope::SelfOnly:
+				bUseIdTag = true;
+				break;
+			case FQueryDescription::ETableScope::IncludeSources:
+				bUseIdTag = true;
+				bWalkSources = true;
+				break;
+			case FQueryDescription::ETableScope::IncludeDerivatives:
+				break;
+			case FQueryDescription::ETableScope::IncludeLineage:
+				bWalkSources = true;
+				break;
+			case FQueryDescription::ETableScope::Max:
+				checkf(false, TEXT("SetupFromTables: table '%ls' was given unsupported scope '%d'."),
+					*Entry.Name.ToString(), static_cast<int32>(Entry.Scope));
+				break;
+			}
+
+			// Use the id tag when derivatives aren't wanted, otherwise the derivative tag to match the whole subtree.
+			AddTag(bUseIdTag ? Info.IdTag : Info.DerivativeTag);
+
+			if (bWalkSources)
+			{
+				TableHandle SourceHandle = Info.Source;
+				while (SourceHandle != InvalidTableHandle)
 				{
-					AddTag(TableManager.GetTagForTable(ParentHandle));
-					ParentHandle = TableManager.GetInfo(ParentHandle).Parent;
+					FTableInfoView SourceInfo = TableManager.GetInfo(SourceHandle);
+					checkf(SourceInfo.Type != ETableType::Invalid, TEXT("SetupFromTables: table '%ls' has a source table that's invalid."),
+						*Entry.Name.ToString());
+					AddTag(SourceInfo.IdTag);
+					SourceHandle = SourceInfo.Source;
 				}
 			}
 		}

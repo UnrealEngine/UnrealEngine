@@ -60,9 +60,13 @@ namespace UE::Editor::DataStorage::Debug
 	void STableDebuggerTab::RefreshRootTables()
 	{
 		RootTables.Reset();
-		Storage->ListTables(ETableType::Declared, [this](TableHandle Table)
+		Storage->ListTables([this](TableHandle Table)
 			{
-				RootTables.Emplace(Table);
+				FTableInfoView TableInfo = Storage->GetTableInfo(Table);
+				if (TableInfo.Source == InvalidTableHandle)
+				{
+					RootTables.Emplace(Table);
+				}
 			});
 	}
 
@@ -115,6 +119,8 @@ namespace UE::Editor::DataStorage::Debug
 					return FString(TEXT("Derivative"));
 				case ETableType::Variant:
 					return FString(TEXT("Variant"));
+				case ETableType::Relation:
+					return FString(TEXT("Relation"));
 				default:
 					return FString(TEXT("Unknown"));
 				}

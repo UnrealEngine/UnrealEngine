@@ -23,6 +23,10 @@ namespace UE::Editor::DataStorage::Tests
 		TArray<RowHandle> Rows;
 		TArray<QueryHandle> QueryHandles;
 		TArray<RelationTypeHandle> RegisteredRelationTypes;
+		// Relation types and their tables can't be unregistered, so a test that needs a genuinely new one suffixes its
+		// name with this counter to stay meaningful when the spec runs more than once. Static so it survives the fixture
+		// being torn down and recreated.
+		static inline int32 UniqueNameCounter = 0;
 
 		TableHandle RegisterTestTable() const
 		{
@@ -789,6 +793,62 @@ namespace UE::Editor::DataStorage::Tests
 				TestTrue("Contains Subject2", Results.Contains(Subject2));
 				TestFalse("Does not contain Object", Results.Contains(Object));
 				TestFalse("Does not contain Unrelated", Results.Contains(Unrelated));
+			});
+
+			It("Relation table is queryable by name before any instance exists", [this]()
+			{
+				using namespace Queries;
+
+				// Implementation: RegisterRelationType claims the table, so a query can reference the relation by name at
+				// startup rather than only after the first instance has created the archetype. The name is unique per run
+				// because a relation registered by an earlier run would already have instances.
+				const FName RelationName = FName(*FString::Printf(TEXT("TestRel_TableByName_%d"), ++UniqueNameCounter));
+				RelationTypeHandle Type = RegisterSimpleRelation(RelationName);
+				const FName RelationTableName = FName(*FString::Printf(TEXT("TedsRelation_%s"), *RelationName.ToString()));
+
+				const TableHandle RelationTable = TedsInterface->FindTable(RelationTableName);
+				TestNotEqual("Relation table resolves by name without any instance", RelationTable, InvalidTableHandle);
+
+				QueryHandle Query = RegisterTestQuery(Select().From(RelationTableName).Compile());
+				TestNotEqual("Query on the relation table registers", Query, InvalidQueryHandle);
+
+				// The claimed table's composition matches what Mass builds for a relation entity, so the row belongs to it
+				// rather than to a separate archetype. A non-hierarchical relation adds no metadata column to move it.
+				RowHandle Subject = CreateTestRow();
+				RowHandle Object = CreateTestRow();
+				RowHandle Unrelated = CreateTestRow();
+				RowHandle Relation = TedsInterface->CreateRelation(Type, Subject, Object);
+				TestEqual("Relation row belongs to the claimed table", TedsInterface->FindTable(Relation), RelationTable);
+
+				TArray<RowHandle> Results = RunQueryCollectRows(Query);
+				TestTrue("Query returns the relation row", Results.Contains(Relation));
+				// A row that takes part in no relation must not appear, otherwise the positive checks would still pass if
+				// the scope tag never reached the query and it matched everything.
+				TestFalse("Query does not return an unrelated row", Results.Contains(Unrelated));
+				TestFalse("An unrelated row does not match the relation table",
+					TedsInterface->IsInTable(Unrelated, RelationTable));
+
+				// The capability path resolves the row's own table and checks its composition, so it's independent of the
+				// query path above and needs asserting separately.
+				TestTrue("IsInTable matches the relation row by name", TedsInterface->IsInTable(Relation, RelationTableName));
+				TestTrue("IsDerivedFromTable matches the relation row by name",
+					TedsInterface->IsDerivedFromTable(Relation, RelationTableName));
+				TestTrue("IsInTable matches the relation row by handle", TedsInterface->IsInTable(Relation, RelationTable));
+				// Mass adds the relation tag to participant rows as well, since a null role Element falls back to the
+				// relation tag, so participants match the relation table too. Asserted so this shows up if Mass changes.
+				TestTrue("A participant row also matches the relation table", TedsInterface->IsInTable(Subject, RelationTable));
+
+				// A hierarchical relation gains a metadata column on creation, so its row lands in a variant of the claimed
+				// table rather than in the table itself. Both are still reachable through the relation tag.
+				const FName HierarchicalName = FName(*FString::Printf(TEXT("TestRel_TableByNameHier_%d"), ++UniqueNameCounter));
+				RelationTypeHandle HierType = RegisterSimpleRelation(HierarchicalName, true, EHierarchyMode::IntervalEncoded);
+				const FName HierTableName = FName(*FString::Printf(TEXT("TedsRelation_%s"), *HierarchicalName.ToString()));
+				const TableHandle HierTable = TedsInterface->FindTable(HierTableName);
+
+				RowHandle HierRelation = TedsInterface->CreateRelation(HierType, CreateTestRow(), CreateTestRow());
+				TestNotEqual("Hierarchical relation row moved to a variant", TedsInterface->FindTable(HierRelation), HierTable);
+				TestTrue("Hierarchical relation row still matches its relation table",
+					TedsInterface->IsInTable(HierRelation, HierTableName));
 			});
 
 			It("IsObjectOf filters to only rows that are objects", [this]()

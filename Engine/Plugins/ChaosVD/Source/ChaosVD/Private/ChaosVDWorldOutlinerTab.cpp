@@ -43,7 +43,7 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	{
 		return;
 	}
-	const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable(StandardActorTableName);
+	const UScriptStruct* ActorTableTag = DataStorage->GetTableInfo(StandardActorTableName).IdTag;
 	checkf(ActorTableTag, TEXT("Actor table tag not found. Ensure the table is registered before this query is first built."));
 
 	FQueryDescription OutlinerQueryDescription =

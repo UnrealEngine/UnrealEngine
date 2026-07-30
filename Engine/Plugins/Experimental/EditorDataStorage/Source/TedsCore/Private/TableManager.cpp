@@ -47,30 +47,56 @@ namespace UE::Editor::DataStorage
 	TableHandle FTableManager::Register(
 		TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName, FTableRegistrationOptions Options)
 	{
+		// Add table id tag.
+		const UScriptStruct* TableIdTag = DynamicColumns.GenerateColumn(*FTableIdDynamicTag::StaticStruct(), TableName).Type;
+		checkf(TableIdTag, TEXT("Failed to generate table ID tag for table '%s'"), *TableName.ToString());
+
+		// Add table derivative tag. A table at depth N inherits its sources' tags, carrying N+1 of them, so width grows with depth.
+		const UScriptStruct* TableDerivativeTag = DynamicColumns.GenerateColumn(*FTableDerivativeDynamicTag::StaticStruct(), TableName).Type;
+		checkf(TableDerivativeTag, TEXT("Failed to generate table derivative tag for table '%s'"), *TableName.ToString());
+
+		const ETableType Type = IsTableValid(Options.SourceTable) ? ETableType::Derivative : ETableType::Declared;
+		return Register(ColumnList, TableName, Options, Type, TableIdTag, TableDerivativeTag);
+	}
+
+	TableHandle FTableManager::Register(TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName,
+		FTableRegistrationOptions Options, ETableType Type, TNonNullPtr<const UScriptStruct> IdTag,
+		TNonNullPtr<const UScriptStruct> DerivativeTag)
+	{
+		// Variants are created from OnNewArchetype, which links them into their source's variant list, so they can't be
+		// registered through here.
+		checkf(Type != ETableType::Variant, TEXT("Table '%s' can't be registered as a variant."), *TableName.ToString());
 		checkf(!NameLookup.Contains(TableName), TEXT("Table '%s' has already been registered with the editor data storage."),
 			*TableName.ToString());
 		TableHandle Result = Tables.Num();
 
-		ETableType Type;
 		FMassArchetypeCompositionDescriptor Composition;
-		if (IsTableValid(Options.SourceTable))
+		if (Type == ETableType::Derivative)
 		{
+			checkf(IsTableValid(Options.SourceTable),
+				TEXT("Unable to register derivative table '%s' because it wasn't given a valid source table."), *TableName.ToString());
 			int32 TableHandleAsIndex = ConvertTableHandleToIndex(Options.SourceTable);
 			FTableInfo& TableInfo = Tables[TableHandleAsIndex];
 			TableInfo.Derivatives.Add(Result);
 			Composition = MassEntityManager.GetArchetypeComposition(TableInfo.Archetype);
-			RemoveTableTag(Composition);
-			Type = ETableType::Derivative;
+			// Only the source's id tag is stripped; its derivative tag, and those of every table above it, stay on this table.
+			// That inherited chain lets a query scoped to a table match all its derivatives through a single tag, including
+			// derivatives registered after the query was built. Sources can't work that way because their id tags are removed
+			// here, so upward scopes walk the Source chain at registration time instead, which is safe as Source never changes.
+			RemoveTableIdTag(Composition);
 
-			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table derivative '%ls' from template '%ls", 
-				*TableName.ToString(), 
+			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table derivative '%ls' from template '%ls",
+				*TableName.ToString(),
 				*TableInfo.Name.ToString());
 		}
 		else
 		{
-			Type = ETableType::Declared;
+			// Compared against the invalid handle rather than using IsTableValid, as an out of range handle isn't valid but
+			// would still be stored as this table's source.
+			checkf(Options.SourceTable == InvalidTableHandle,
+				TEXT("Table '%s' isn't a derivative so it can't be given a source table."), *TableName.ToString());
 
-			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table declared '%ls'", *TableName.ToString());
+			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table '%ls'", *TableName.ToString());
 		}
 
 		FMassArchetypeCreationParams ArchetypeCreationParams;
@@ -81,10 +107,11 @@ namespace UE::Editor::DataStorage
 		{
 			Composition.Add(Column);
 		}
-		// Add table tag.
-		const UScriptStruct* TableTag = DynamicColumns.GenerateColumn(*FTableDynamicTag::StaticStruct(), TableName).Type;
-		checkf(TableTag, TEXT("Failed to generate table tag for table '%s'"), *TableName.ToString());
-		Composition.Add(TableTag);
+		Composition.Add(IdTag);
+		if (IdTag != DerivativeTag)
+		{
+			Composition.Add(DerivativeTag);
+		}
 
 		bRegisteringNewTable = true;
 		FMassArchetypeHandle Archetype = MassEntityManager.CreateArchetype(Composition, ArchetypeCreationParams);
@@ -95,10 +122,13 @@ namespace UE::Editor::DataStorage
 				.Archetype = Archetype,
 				.Name = TableName,
 				.Type = Type,
-				.Tag = TNonNullPtr<const UScriptStruct>(TableTag),
-				.Parent = Options.SourceTable,
+				.IdTag = IdTag,
+				.DerivativeTag = DerivativeTag,
+				.Source = Options.SourceTable,
 			});
 		NameLookup.Add(TableName, Result);
+		checkf(!MassLookup.Contains(Archetype),
+			TEXT("Table '%s' resolved to an archetype already owned by another table."), *TableName.ToString());
 		MassLookup.Add(Archetype, Result);
 		return Result;
 	}
@@ -118,19 +148,6 @@ namespace UE::Editor::DataStorage
 	TableHandle FTableManager::Find(RowHandle Row) const
 	{
 		return Find(MassEntityManager.GetArchetypeForEntity(FMassEntityHandle::FromNumber(Row)));
-	}
-
-	const UScriptStruct* FTableManager::GetTagForTable(TableHandle Table) const
-	{
-		if (IsTableValid(Table))
-		{
-			int32 TableHandleAsIndex = ConvertTableHandleToIndex(Table);
-			return Tables[TableHandleAsIndex].Tag;
-		}
-		else
-		{
-			return nullptr;
-		}
 	}
 
 	void FTableManager::List(TFunctionRef<void(TableHandle)> Callback) const
@@ -197,7 +214,9 @@ namespace UE::Editor::DataStorage
 				.Derivatives = Info.Derivatives,
 				.Name = Info.Name,
 				.Type = Info.Type,
-				.Parent = Info.Parent
+				.IdTag = Info.IdTag,
+				.DerivativeTag = Info.DerivativeTag,
+				.Source = Info.Source
 			};
 		}
 		else
@@ -261,9 +280,9 @@ namespace UE::Editor::DataStorage
 						EFunctionCallConfig::VerifyColumns
 					>(QueryResult, Contract, Response);
 				}
-				else if (IsTableValid(TableInfo->Parent))
+				else if (IsTableValid(TableInfo->Source))
 				{
-					TableHandleAsIndex = ConvertTableHandleToIndex(TableInfo->Parent);
+					TableHandleAsIndex = ConvertTableHandleToIndex(TableInfo->Source);
 					checkf(TableHandleAsIndex < Tables.Num(),
 						TEXT("Unable to retrieve internal archetype in editor storage because table handle %" PRIu64 " is invalid."), Table);
 					TableInfo = &Tables[TableHandleAsIndex];
@@ -278,7 +297,7 @@ namespace UE::Editor::DataStorage
 		return Queries::EFlowControl::Break;
 	}
 
-	void FTableManager::ListForeignKeyDomains(TableHandle Table, bool bIncludeParents, TFunctionRef<void(const FName&)> Callback) const
+	void FTableManager::ListForeignKeyDomains(TableHandle Table, bool bIncludeSources, TFunctionRef<void(const FName&)> Callback) const
 	{
 		using ForeignKeyMapConstIterator = FTableInfo::ForeignKeyMap::TConstIterator;
 
@@ -291,7 +310,7 @@ namespace UE::Editor::DataStorage
 				Callback(It.Key());
 			}
 
-			Table = bIncludeParents ? TableInfo.Parent : InvalidTableHandle;
+			Table = bIncludeSources ? TableInfo.Source : InvalidTableHandle;
 		}
 	}
 
@@ -306,67 +325,78 @@ namespace UE::Editor::DataStorage
 	{
 		if (!bRegisteringNewTable)
 		{
-			const UScriptStruct* TableTag = nullptr;
+			const UScriptStruct* TableIdTag = nullptr;
 			const UScriptStruct* RelationTag = nullptr;
 
 			FMassArchetypeCompositionDescriptor Composition = MassEntityManager.GetArchetypeComposition(Archetype);
 			const FMassElementBitSet& Columns = Composition.GetElementsBitSet();
-			Columns.ExportTypes([&TableTag, &RelationTag](const UScriptStruct* Type)
+			Columns.ExportTypes([&TableIdTag, &RelationTag](const UScriptStruct* Type)
 				{
-					if (Type->IsChildOf(FTableDynamicTag::StaticStruct()))
+					if (Type->IsChildOf(FTableIdDynamicTag::StaticStruct()))
 					{
-						TableTag = Type;
+						TableIdTag = Type;
+						// The id tag is the minimal amount of information needed, so stop scanning.
 						return false;
 					}
-					if (Type->IsChildOf(FMassRelation::StaticStruct()))
+					else if (Type->IsChildOf(FMassRelation::StaticStruct()))
 					{
 						RelationTag = Type;
 					}
 					return true;
 				});
 
-			// Relation entity archetypes are created by Mass's FRelationManager and
-			// don't carry TEDS table tags. Look up the parent table using the per-
-			// relation-type tag name -- both the tag and the registered table share the
-			// same "TedsRelation_{name}" name, so no transformation is needed.
-			if (!TableTag && RelationTag)
+			// Relation entity archetypes are created by Mass's FRelationManager and don't carry TEDS table tags. The root table is
+			// claimed by RegisterRelationType, so anything arriving here is an additional archetype for that relation, for instance
+			// after a column was added to a relation row, and becomes a variant of the root.
+			if (!TableIdTag && RelationTag)
 			{
-				FName ParentFName = FName(RelationTag->GetName());
-				TableHandle Parent = Find(ParentFName);
-				if (IsTableValid(Parent))
+				FName RelationName = FName(RelationTag->GetName());
+				TableHandle Root = Find(RelationName);
+				// Only relations registered with TEDS own a table. Any other relation, including those Mass registers for itself, is
+				// deliberately left without one. The tag comparison guards against an unrelated table having claimed the same name.
+				if (IsTableValid(Root) && Tables[ConvertTableHandleToIndex(Root)].IdTag == RelationTag)
 				{
+					// Relation archetypes carry only their relation tag, so it serves as both the id and the derivative tag, matching
+					// the root. Copying a source table's generated DerivativeTag would add a requirement no relation row satisfies.
 					int32 NewTable = Tables.Emplace(FTableInfo
 						{
 							.Archetype = Archetype,
-							.Name = ParentFName,
+							.Name = RelationName,
 							.Type = ETableType::Variant,
-							.Tag = RelationTag,
-							.Parent = Parent
+							.IdTag = RelationTag,
+							.DerivativeTag = RelationTag,
+							.Source = Root
 						});
 					MassLookup.Add(Archetype, NewTable);
-					Tables[ConvertTableHandleToIndex(Parent)].Variants.Add(NewTable);
-					UE_LOGF(LogEditorDataStorage, VeryVerbose, "New relation table variant for '%ls'", *ParentFName.ToString());
+					Tables[ConvertTableHandleToIndex(Root)].Variants.Add(NewTable);
+					UE_LOGF(LogEditorDataStorage, VeryVerbose, "New relation table variant for '%ls'", *RelationName.ToString());
 				}
 				return;
 			}
 
-			checkf(TableTag, TEXT("Expected a table tag to be on a variant archetype. This function shouldn't be called on new archetypes."));
-			const FString& ParentName = TableTag->GetMetaData(TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));
-			FName  ParentFName = FName(ParentName);
-			TableHandle Parent = Find(ParentFName);
-			checkf(IsTableValid(Parent), TEXT("Unable to register a table variant because parent table '%s' wasn't found."), *ParentName);
+			checkf(TableIdTag, TEXT("Expected a table tag to be on a variant archetype. This function shouldn't be called on new archetypes."));
+			const FString& SourceName = TableIdTag->GetMetaData(TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));
+			FName  SourceFName = FName(SourceName);
+			TableHandle Source = Find(SourceFName);
+			checkf(IsTableValid(Source), TEXT("Unable to register a table variant because source table '%s' wasn't found."), *SourceName);
+			// Reserve up front so the Emplace below can't reallocate Tables and leave SourceTableInfo dangling.
+			Tables.Reserve(Tables.Num() + 1);
+			FTableInfo& SourceTableInfo = Tables[ConvertTableHandleToIndex(Source)];
+			checkf(SourceTableInfo.IdTag == TableIdTag,
+				TEXT("Unable to register a table variant because source table '%s' doesn't have the same table tag as the variant."), *SourceName);
 			int32 NewTable = Tables.Emplace(FTableInfo
 				{
 					.Archetype = Archetype,
-					.Name = ParentFName,
+					.Name = SourceFName,
 					.Type = ETableType::Variant,
-					.Tag = TNonNullPtr<const UScriptStruct>(TableTag),
-					.Parent = Parent,
+					.IdTag = TableIdTag,
+					.DerivativeTag = SourceTableInfo.DerivativeTag,
+					.Source = Source,
 				});
-			TableHandle Variant = MassLookup.Add(Archetype, NewTable);
-			Tables[ConvertTableHandleToIndex(Parent)].Variants.Add(NewTable);
+			MassLookup.Add(Archetype, NewTable);
+			SourceTableInfo.Variants.Add(NewTable);
 
-			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table variant for '%ls'", *ParentName);
+			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table variant for '%ls'", *SourceName);
 		}
 	}
 
@@ -389,12 +419,12 @@ namespace UE::Editor::DataStorage
 			: static_cast<int32>(Settings->ChunkMemorySize);
 	}
 
-	void FTableManager::RemoveTableTag(FMassArchetypeCompositionDescriptor& Composition)
+	void FTableManager::RemoveTableIdTag(FMassArchetypeCompositionDescriptor& Composition)
 	{
 		FMassElementBitSet& Columns = Composition.GetElementsBitSet();
 		Columns.ExportTypes([&Columns](const UScriptStruct* TagType)
 			{
-				if (TagType->IsChildOf(FTableDynamicTag::StaticStruct()))
+				if (TagType->IsChildOf(FTableIdDynamicTag::StaticStruct()))
 				{
 					Columns.Remove(TagType);
 					return false;

@@ -291,11 +291,22 @@ TEST_CASE_NAMED(FTypedElementQueryBuilder_From_SingleFromClause, "Editor::DataSt
 
 TEST_CASE_NAMED(FTypedElementQueryBuilder_From_CountWithFrom, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_CountWithFrom", "[ApplicationContextMask][EngineFilter]")
 {
-	// Test: Count().From(TEXT("SomeTable")) also compiles.
+	// Test: Count().From(TEXT("SomeTable")) also compiles and defaults to SelfOnly.
 	FQueryDescription Query = Count().From(TEXT("TestTable")).Compile();
 
 	CHECK(Query.FromTables.Num() == 1);
 	CHECK(Query.FromTables[0].Name == FName(TEXT("TestTable")));
+	CHECK(Query.FromTables[0].Scope == FQueryDescription::ETableScope::SelfOnly);
+}
+
+TEST_CASE_NAMED(FTypedElementQueryBuilder_From_CountWithExplicitScope, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_CountWithExplicitScope", "[ApplicationContextMask][EngineFilter]")
+{
+	// Test: Count has its own From overload, so scopes must be stored on that path too.
+	FQueryDescription Query = Count()
+		.From(TEXT("TestTable"), FQueryDescription::ETableScope::IncludeLineage)
+		.Compile();
+
+	CHECK(Query.FromTables[0].Scope == FQueryDescription::ETableScope::IncludeLineage);
 }
 
 TEST_CASE_NAMED(FTypedElementQueryBuilder_From_ChainingMultipleClauses, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_ChainingMultipleClauses", "[ApplicationContextMask][EngineFilter]")
@@ -321,12 +332,32 @@ TEST_CASE_NAMED(FTypedElementQueryBuilder_From_DefaultScope, "Editor::DataStorag
 
 TEST_CASE_NAMED(FTypedElementQueryBuilder_From_ExplicitScope, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_ExplicitScope", "[ApplicationContextMask][EngineFilter]")
 {
-	// Test: Explicit ETableScope::IncludeParents is stored correctly.
+	// Test: Explicit ETableScope::IncludeSources is stored correctly.
 	FQueryDescription Query = Select()
-		.From(TEXT("TestTable"), FQueryDescription::ETableScope::IncludeParents)
+		.From(TEXT("TestTable"), FQueryDescription::ETableScope::IncludeSources)
 		.Compile();
 
-	CHECK(Query.FromTables[0].Scope == FQueryDescription::ETableScope::IncludeParents);
+	CHECK(Query.FromTables[0].Scope == FQueryDescription::ETableScope::IncludeSources);
+}
+
+TEST_CASE_NAMED(FTypedElementQueryBuilder_From_IncludeDerivativesScope, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_IncludeDerivativesScope", "[ApplicationContextMask][EngineFilter]")
+{
+	// Test: Explicit ETableScope::IncludeDerivatives is stored correctly.
+	FQueryDescription Query = Select()
+		.From(TEXT("TestTable"), FQueryDescription::ETableScope::IncludeDerivatives)
+		.Compile();
+
+	CHECK(Query.FromTables[0].Scope == FQueryDescription::ETableScope::IncludeDerivatives);
+}
+
+TEST_CASE_NAMED(FTypedElementQueryBuilder_From_IncludeLineageScope, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_IncludeLineageScope", "[ApplicationContextMask][EngineFilter]")
+{
+	// Test: Explicit ETableScope::IncludeLineage is stored correctly.
+	FQueryDescription Query = Select()
+		.From(TEXT("TestTable"), FQueryDescription::ETableScope::IncludeLineage)
+		.Compile();
+
+	CHECK(Query.FromTables[0].Scope == FQueryDescription::ETableScope::IncludeLineage);
 }
 
 TEST_CASE_NAMED(FTypedElementQueryBuilder_From_WithWhere, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_WithWhere", "[ApplicationContextMask][EngineFilter]")
@@ -360,7 +391,7 @@ TEST_CASE_NAMED(FTypedElementQueryBuilder_From_CompileReturnsDescription, "Edito
 	FQueryDescription Query = Select()
 		.From(TEXT("TableA"))
 		.From(TEXT("TableB"))
-		.From(TEXT("TableC"), FQueryDescription::ETableScope::IncludeParents)
+		.From(TEXT("TableC"), FQueryDescription::ETableScope::IncludeSources)
 		.Compile();
 
 	CHECK(Query.FromTables.Num() == 3);
@@ -369,7 +400,7 @@ TEST_CASE_NAMED(FTypedElementQueryBuilder_From_CompileReturnsDescription, "Edito
 	CHECK(Query.FromTables[1].Name == FName(TEXT("TableB")));
 	CHECK(Query.FromTables[1].Scope == FQueryDescription::ETableScope::SelfOnly);
 	CHECK(Query.FromTables[2].Name == FName(TEXT("TableC")));
-	CHECK(Query.FromTables[2].Scope == FQueryDescription::ETableScope::IncludeParents);
+	CHECK(Query.FromTables[2].Scope == FQueryDescription::ETableScope::IncludeSources);
 }
 
 TEST_CASE_NAMED(FTypedElementQueryBuilder_From_NoFromClauses, "Editor::DataStorage::QueryBuilder::FTypedElementQueryBuilder_From_NoFromClauses", "[ApplicationContextMask][EngineFilter]")

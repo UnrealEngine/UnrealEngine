@@ -515,7 +515,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 	};
 	
 	// Hide Temporary Actors
-	const UScriptStruct* ActorTableTag = DataStorage->GetTagForTable(StandardActorTableName);
+	const UScriptStruct* ActorTableTag = DataStorage->GetTableInfo(StandardActorTableName).IdTag;
 	const FName HideTemporaryName = TEXT("HideTemporary");
 	Filters.Add(HideTemporaryName, MakeShared<FTedsOutlinerFilter>(
 		HideTemporaryName,
@@ -651,7 +651,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		DataStorage->RegisterQuery(
 			Select()
 			.Where()
-			.None(DataStorage->GetTagForTable(ActorComponentTableName))
+			.None(DataStorage->GetTableInfo(ActorComponentTableName).IdTag)
 			.Compile()),
 		true,
 		true

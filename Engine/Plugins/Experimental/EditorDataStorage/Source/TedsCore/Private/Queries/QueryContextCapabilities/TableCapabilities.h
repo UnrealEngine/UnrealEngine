@@ -34,16 +34,18 @@ namespace UE::Editor::DataStorage::Queries
 		static bool TableHasColumns(
 			const IContextEnvironment& Environment, TableHandle Table, TConstArrayView<const UScriptStruct*> Columns);
 		static FTableInfoView GetTableInfo(const IContextEnvironment& Environment, TableHandle Table);
+		static FTableInfoView GetTableInfo(const IContextEnvironment& Environment, const FName& TableName);
 		static void ListTableRows(
 			const IContextEnvironment& Environment, TableHandle Table, TFunctionRef<void(FRowHandleArrayView)> Callback);
 		
 		static void ListTableForeignKeyDomains(
-			const IContextEnvironment& Environment, TableHandle Table, bool bIncludeParents, TFunctionRef<void(const FName&)> Callback);
+			const IContextEnvironment& Environment, TableHandle Table, bool bIncludeSources, TFunctionRef<void(const FName&)> Callback);
 
-		static const UScriptStruct* GetTagForTable(const IContextEnvironment& Environment, TableHandle Table);
-		static const UScriptStruct* GetTagForTable(const IContextEnvironment& Environment, const FName& TableName);
 		static bool IsInTable(const IContextEnvironment& Environment, RowHandle Row, TableHandle Table);
 		static bool IsInTable(const IContextEnvironment& Environment, RowHandle Row, const FName& TableName);
+
+		static bool IsDerivedFromTable(const IContextEnvironment& Environment, RowHandle Row, TableHandle Table);
+		static bool IsDerivedFromTable(const IContextEnvironment& Environment, RowHandle Row, const FName& TableName);
 
 	private:
 		static bool IsInTableByTag(const IContextEnvironment& Environment, RowHandle Row, const UScriptStruct* Tag);
@@ -64,13 +66,13 @@ namespace UE::Editor::DataStorage::Queries
 			const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
 
 		template<typename EnvironmentContextType> requires (TIsDerivedFrom<EnvironmentContextType, IContextEnvironment>::Value)
-		static const UScriptStruct* GetTagForCurrentTable(const EnvironmentContextType& Environment)
+		static FTableInfoView GetInfoForCurrentTable(const EnvironmentContextType& Environment)
 		{
 			TableHandle CurrentTable = GetCurrentTable(Environment);
 			checkf(CurrentTable != InvalidTableHandle, TEXT("If this function is reachable there should be a valid table."));
-			const UScriptStruct* Tag = FTableInfoContextCapability::GetTagForTable(Environment, CurrentTable);
-			checkf(Tag, TEXT("The current table doesn't have a tag associated with it."));
-			return Tag;
+			FTableInfoView View = FTableInfoContextCapability::GetTableInfo(Environment, CurrentTable);
+			checkf(View.Type != ETableType::Invalid, TEXT("The current table doesn't have info associated with it."));
+			return View;
 		}
 	};
 	

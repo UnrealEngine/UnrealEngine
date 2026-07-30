@@ -102,10 +102,14 @@ FString UEditorDataStorageToolset::ListTables(const FString& Type, bool bInclude
 		{
 			FilterType = ETableType::Variant;
 		}
+		else if (Type == TEXT("Relation"))
+		{
+			FilterType = ETableType::Relation;
+		}
 		else
 		{
 			return JsonError(FString::Printf(
-				TEXT("Unknown type filter '%s'. Valid: Declared, Derivative, Variant"), *Type));
+				TEXT("Unknown type filter '%s'. Valid: Declared, Derivative, Variant, Relation"), *Type));
 		}
 	}
 
@@ -134,13 +138,13 @@ FString UEditorDataStorageToolset::ListTables(const FString& Type, bool bInclude
 		Obj->SetStringField(TEXT("type"), LexTableType(Info.Type));
 		Obj->SetStringField(TEXT("handle"), HandleToStr(static_cast<uint64>(Table)));
 
-		if (Info.Parent != InvalidTableHandle)
+		if (Info.Source != InvalidTableHandle)
 		{
-			Obj->SetStringField(TEXT("parent"), CoreProvider->GetTableInfo(Info.Parent).Name.ToString());
+			Obj->SetStringField(TEXT("source"), CoreProvider->GetTableInfo(Info.Source).Name.ToString());
 		}
 		else
 		{
-			Obj->SetField(TEXT("parent"), MakeShared<FJsonValueNull>());
+			Obj->SetField(TEXT("source"), MakeShared<FJsonValueNull>());
 		}
 
 		int32 ColumnCount = 0;
@@ -192,13 +196,13 @@ FString UEditorDataStorageToolset::GetTable(const FString& TableName)
 	Obj->SetStringField(TEXT("type"), LexTableType(Info.Type));
 	Obj->SetStringField(TEXT("handle"), HandleToStr(static_cast<uint64>(Table)));
 
-	if (Info.Parent != InvalidTableHandle)
+	if (Info.Source != InvalidTableHandle)
 	{
-		Obj->SetStringField(TEXT("parent"), CoreProvider->GetTableInfo(Info.Parent).Name.ToString());
+		Obj->SetStringField(TEXT("source"), CoreProvider->GetTableInfo(Info.Source).Name.ToString());
 	}
 	else
 	{
-		Obj->SetField(TEXT("parent"), MakeShared<FJsonValueNull>());
+		Obj->SetField(TEXT("source"), MakeShared<FJsonValueNull>());
 	}
 
 	TArray<TSharedPtr<FJsonValue>> VariantsArr;
