@@ -41,13 +41,6 @@ namespace UnrealBuildTool.Rules
 			{
 				PublicDependencyModuleNames.Add("DirectX");
 
-				if (Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
-				}
-
 				PrivateDependencyModuleNames.AddAll("D3D11RHI", "D3D12RHI");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
 

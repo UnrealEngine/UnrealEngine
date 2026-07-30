@@ -30,14 +30,14 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
-                    "RHI",
-                    "Media",
+					"RHI",
+					"Media",
 					"MediaUtils",
-                    "ElectraSamples",
+					"ElectraSamples",
 					"ElectraBase",
-                    "MP4Utilities",
-                    "MP4Boxes",
-                    // Common codecs
+					"MP4Utilities",
+					"MP4Boxes",
+					// Common codecs
 					"dr_libs"					// MPEG audio layer 3
 				});
 			PublicIncludePathModuleNames.AddRange(
@@ -52,7 +52,7 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-    			PrivateDependencyModuleNames.Add("SignalProcessing");
+				PrivateDependencyModuleNames.Add("SignalProcessing");
 
 				PublicDependencyModuleNames.Add("DirectX");
 
@@ -68,13 +68,6 @@ namespace UnrealBuildTool.Rules
 				if (WinSupportsDX11())
 				{
 					PrivateDefinitions.Add("ELECTRA_DECODERS_HAVE_DX11");	// video decoding for DX11 enabled (Win8+)
-				}
-
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
 				}
 
 				PublicSystemLibraries.AddRange(new string[] {

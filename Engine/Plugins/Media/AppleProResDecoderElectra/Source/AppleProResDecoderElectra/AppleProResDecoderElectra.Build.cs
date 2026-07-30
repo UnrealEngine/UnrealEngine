@@ -13,30 +13,23 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
-                    "Projects",
+					"Projects",
 					"ElectraBase",
-                    "ElectraSamples",
+					"ElectraSamples",
 					"ElectraCodecFactory",
 					"ElectraDecoders",
-                    "MP4Utilities"
-                });
+					"MP4Utilities"
+				});
 
-            if (Target.Platform == UnrealTargetPlatform.Win64)
-            {
-                PrivateDependencyModuleNames.AddRange(
-                    new string[] {
-                    "ProResLib",
-                    });
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[] {
+					"ProResLib",
+					});
 
 				PublicDependencyModuleNames.Add("DirectX");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
-
-				if (Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
-				}
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{

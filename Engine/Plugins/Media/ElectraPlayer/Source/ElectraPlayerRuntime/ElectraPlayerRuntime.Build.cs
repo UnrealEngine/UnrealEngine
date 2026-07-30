@@ -20,11 +20,11 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
-                    "RHI",
+					"RHI",
 					"RenderCore",
 					"Json",
 					"MediaUtils",
-                    "Media",
+					"Media",
 					"ElectraBase",
 					"ElectraSamples",
 					"ElectraCodecFactory",
@@ -32,11 +32,11 @@ namespace UnrealBuildTool.Rules
 					"ElectraHTTPStream",
 					"ElectraCDM",
 					"ElectraSubtitles",
-                    "MP4Utilities",
-                    "MP4Boxes",
+					"MP4Utilities",
+					"MP4Boxes",
 					"XmlParser",
 					"SoundTouchZ",
-                    "HTTP"
+					"HTTP"
 				});
 			if (Target.bCompileAgainstEngine)
 			{
@@ -62,13 +62,6 @@ namespace UnrealBuildTool.Rules
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
 
 				PrivateDefinitions.Add("ELECTRA_HAVE_DX11");	// video decoding for DX11 enabled (Win8+)
-
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
-				}
 
 				PublicSystemLibraries.AddRange(new string[] {
 					"strmiids.lib",

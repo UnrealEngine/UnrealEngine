@@ -11,18 +11,18 @@ namespace UnrealBuildTool.Rules
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] {
 				"Core",
-                "RHI",
-			    "CUDA",
+				"RHI",
+				"CUDA",
 				"ElectraBase",
-                "ElectraSamples",
+				"ElectraSamples",
 				"ElectraCodecFactory",
 				"ElectraDecoders"
-            });
-	        PublicDependencyModuleNames.AddRange(new string[] {
-			    "nvDecode"
-	        });
+			});
+			PublicDependencyModuleNames.AddRange(new string[] {
+				"nvDecode"
+			});
 
-            bool bHaveNVDEC = false;
+			bool bHaveNVDEC = false;
 
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
@@ -30,25 +30,18 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("D3D12RHI");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
 
-                bHaveNVDEC = true;
-			    PublicDefinitions.Add("ELECTRA_DECODER_NVDEC_USE_D3D12=1");
-
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
-				}
+				bHaveNVDEC = true;
+				PublicDefinitions.Add("ELECTRA_DECODER_NVDEC_USE_D3D12=1");
 			}
 
-            if (bHaveNVDEC)
-            {
-			    PublicDefinitions.Add("ELECTRA_DECODER_HAVE_NVDEC=1");
-            }
-            else
-            {
-			    PublicDefinitions.Add("ELECTRA_DECODER_HAVE_NVDEC=0");
-            }
+			if (bHaveNVDEC)
+			{
+				PublicDefinitions.Add("ELECTRA_DECODER_HAVE_NVDEC=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("ELECTRA_DECODER_HAVE_NVDEC=0");
+			}
 		}
 	}
 }

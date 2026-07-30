@@ -11,15 +11,15 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
-                    "Projects",
+					"Projects",
 					"ElectraBase",
-                    "ElectraSamples",
+					"ElectraSamples",
 					"ElectraCodecFactory",
 					"ElectraDecoders"
-                });
+				});
 
-            if (Target.Platform == UnrealTargetPlatform.Win64)
-            {
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
 				PublicDependencyModuleNames.AddRange(
 					new string[]
 					{
@@ -30,13 +30,6 @@ namespace UnrealBuildTool.Rules
 
 				PublicDependencyModuleNames.Add("DirectX");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
-
-				if (Target.WindowsPlatform.Architecture != UnrealArch.Arm64)
-				{
-					PublicAdditionalLibraries.AddRange(new string[] {
-						Path.Combine(Target.WindowsPlatform.DirectXLibDir, "dxerr.lib"),
-					});
-				}
 			}
 		}
 	}
