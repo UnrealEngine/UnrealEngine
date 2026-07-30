@@ -38,10 +38,10 @@ public:
 	virtual				~IDiskCacheGovernor() = default;
 	virtual void		ConfigureStreamingCache(const FConfig& Config) = 0;
 	virtual int32		TryBeginWriteToStreamingCache(uint32 DemandPercent, uint32 MinAllowanceBytes = 0, uint32 MaxAllowanceBytes = 0) = 0;
-	virtual int32		EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand) = 0;
+	virtual int32		EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes = 0) = 0;
 	virtual void		OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) = 0;
 	virtual int32		TryBeginWriteToInstallCache(uint32 DemandPercent, uint32 MinAllowanceBytes = 0, uint32 MaxAllowanceBytes = 0) = 0;
-	virtual int32		EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand) = 0;
+	virtual int32		EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes = 0) = 0;
 
 	static TUniquePtr<IDiskCacheGovernor> MakeDiskCacheGovernor();
 };
@@ -56,11 +56,11 @@ public:
 
 	void	ConfigureStreamingCache(const FConfig& Config) override;
 	int32	TryBeginWriteToStreamingCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override;
-	int32	EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand) override;
+	int32	EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes = 0) override;
 	void	OnInstallCacheFlushed(uint64 ByteCount, uint32 OpCount) override;
 
 	int32	TryBeginWriteToInstallCache(uint32 DemandPercent, uint32 MinAllowanceBytes, uint32 MaxAllowanceBytes) override { return MAX_int32; } // no throttling
-	int32	EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand) override { return 0; }
+	int32	EndWriteToInstallCache(uint32 UnusedAllowance, uint32 PostFlushDemand, uint32 FlushJournalBytes = 0) override { return 0; }
 
 private:
 	struct FCacheState;
@@ -107,19 +107,15 @@ public:
 
 	void	ConfigureStreamingCache(const FConfig& InConfig) override;
 	int32	TryBeginWriteToStreamingCache(uint32 InDemandPercent, uint32 InMinAllowanceBytes, uint32 InMaxAllowanceBytes) override;
-	int32	EndWriteToStreamingCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand) override;
+	int32	EndWriteToStreamingCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand, uint32 InFlushJournalBytes = 0) override;
 	void	OnInstallCacheFlushed(uint64 InByteCount, uint32 InOpCount) override {}
 	int32	TryBeginWriteToInstallCache(uint32 InDemandPercent, uint32 InMinAllowanceBytes, uint32 InMaxAllowanceBytes) override;
-	int32	EndWriteToInstallCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand) override;
+	int32	EndWriteToInstallCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand, uint32 FlushJournalBytes = 0) override;
 
 private:
 	IPlatformWriteMonitorModule::EWriteUrgency ToUrgency(uint32 DemandPercent) const;
 
-	// op costs per write cycle derived from JournaledCache.cpp and OnDemandInstallCache.cpp
-	static const uint32 IasOpsPerWrite = 1; // WriteFile to .bin
 	static const uint32 IasOpsPerFlush = 3; // WriteFile .jrn + CreateFile .jrn reopen + CreateFile .bin reopen
-	static const uint32 IadOpsPerWrite = 6; // CreateFile + WriteFile + FlushFile (CAS) + WriteFile x2 + FlushFile (journal)
-	static const uint32 IadOpsPerFlush = 0; // each write triggers a flush anyway - we never request one - so it's factored into the write cost instead
 
 	IPlatformWriteMonitorModule::FSubscriberHandle IasHandle = IPlatformWriteMonitorModule::InvalidSubscriberHandle;
 	IPlatformWriteMonitorModule::FSubscriberHandle IadHandle = IPlatformWriteMonitorModule::InvalidSubscriberHandle;

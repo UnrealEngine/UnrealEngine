@@ -119,8 +119,8 @@ public:
 	virtual FSubscriberHandle RegisterWriteSubscriber(const TCHAR* Name, const FSubscriberConfig& Config) override;
 	virtual void UnregisterWriteSubscriber(FSubscriberHandle& Handle) override;
 	virtual void UpdateDemand(const FSubscriberHandle& Handle, EWriteUrgency Urgency) override;
-	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps = EstimateOpsFromProvider) override;
-	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 RevisedEstimatedOps = EstimateOpsFromProvider) override;
+	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes) override;
+	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 AdditionalBytesWritten = 0) override;
 
 private:
 	void OnEndFrame()
@@ -378,7 +378,7 @@ uint32 FPlatformWriteMonitorModule::GetMinWaitMs()
 }
 
 
-IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps)
+IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes)
 {
 	FWritePermission Result;
 	Result.AllowedBytes       = 0u;
@@ -395,11 +395,8 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	}
 	FWriteSubscriberState* State = StatePtr->Get();
 
-	if (EstimatedOps == EstimateOpsFromProvider)
-	{
-		IPlatformWriteMonitorProvider* Provider = GetProvider();
-		EstimatedOps = Provider ? Provider->EstimateOpsForWrite(MaxBytes) : 1;
-	}
+	IPlatformWriteMonitorProvider* Provider = GetProvider();
+	const uint32 EstimatedOps = Provider ? Provider->EstimateOpsForWrite(MaxBytes) : 1;
 
 	const FPlatformWriteInfo Info  = GetLatestWriteInfo();
 	const bool bUnthrottled        = State->Urgency == EWriteUrgency::Unthrottled; // only the ops limit is honored but write rate is ignored. hard byte limits are still applied
@@ -460,7 +457,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	{
 		const int64 RemainingCycles = State->NextAllowedCycles - Cycles;
 		const double WaitSeconds    = double(RemainingCycles) * FPlatformTime::GetSecondsPerCycle64();
-		Result.DeferMs = uint32(FMath::Min(WaitSeconds * 1000.0, double(MAX_uint32)));
+		Result.DeferMs = uint32(FMath::Clamp(WaitSeconds * 1000.0, double(GetMinWaitMs()), double(MAX_uint32)));
 		return Result;
 	}
 
@@ -510,9 +507,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 	if (MinBytes > 0 && WriteAllowance < MinBytes)
 	{
 		State->DelayReasonMsg = TEXT("below caller min write size");
-		Result.DeferMs = (WriteRate < double(MAX_int32))
-			? uint32(FMath::Min(double(MinBytes) / WriteRate * 1000.0, double(MAX_uint32)))
-			: GetMinWaitMs();
+		Result.DeferMs = uint32(FMath::Clamp(double(MinBytes) / WriteRate * 1000.0, double(GetMinWaitMs()), double(MAX_uint32)));
 		return Result;
 	}
 
@@ -538,7 +533,7 @@ IPlatformWriteMonitorModule::FWritePermission FPlatformWriteMonitorModule::TryBe
 }
 
 
-uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 RevisedEstimatedOps)
+uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 AdditionalBytesWritten)
 {
 	FScopeLock Lock(&SubscribersLock);
 	TSharedPtr<FWriteSubscriberState>* StatePtr = Subscribers.Find(Handle);
@@ -548,11 +543,16 @@ uint32 FPlatformWriteMonitorModule::EndWrite(const FSubscriberHandle& Handle, ui
 		return 0;
 	}
 	FWriteSubscriberState* State = StatePtr->Get();
+	IPlatformWriteMonitorProvider* Provider = GetProvider();
 
-	if (RevisedEstimatedOps == EstimateOpsFromProvider)
+	uint32 RevisedEstimatedOps = Provider ? Provider->EstimateOpsForWrite(ActualBytesWritten) : 1;
+
+	// a second real write (e.g. a journal commit) may be a different file with its own commit-threshold
+	// splitting, so its ops are estimated separately rather than folded into ActualBytesWritten above
+	if (AdditionalBytesWritten > 0)
 	{
-		IPlatformWriteMonitorProvider* Provider = GetProvider();
-		RevisedEstimatedOps = Provider ? Provider->EstimateOpsForWrite(ActualBytesWritten) : 1;
+		RevisedEstimatedOps += Provider ? Provider->EstimateOpsForWrite(AdditionalBytesWritten) : 1;
+		ActualBytesWritten += AdditionalBytesWritten;
 	}
 
 	State->LastWrittenBytes = ActualBytesWritten;

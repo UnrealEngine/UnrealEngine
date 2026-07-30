@@ -69,7 +69,7 @@ int32 FDiskCacheGovernor::TryBeginWriteToStreamingCache(uint32 DemandPercent, ui
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 FDiskCacheGovernor::EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 /*PostFlushDemand*/)
+int32 FDiskCacheGovernor::EndWriteToStreamingCache(uint32 UnusedAllowance, uint32 /*PostFlushDemand*/, uint32 /*FlushJournalBytes*/)
 {
 	return EndWrite(StreamingCacheState, UnusedAllowance);
 }
@@ -302,9 +302,7 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDema
 	IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
 	WriteMonitor.UpdateDemand(IasHandle, ToUrgency(InDemandPercent));
 
-	const bool bWillFlush = ((IasOpCount + 1) >= IasMaxWritesBeforeFlush);
-	const uint32 EstimatedOps = IasOpsPerWrite + (bWillFlush ? IasOpsPerFlush : 0u);
-	const IPlatformWriteMonitorModule::FWritePermission Permission = WriteMonitor.TryBeginWrite(IasHandle, InMinAllowanceBytes, InMaxAllowanceBytes, EstimatedOps);
+	const IPlatformWriteMonitorModule::FWritePermission Permission = WriteMonitor.TryBeginWrite(IasHandle, InMinAllowanceBytes, InMaxAllowanceBytes);
 
 	if (Permission.AllowedBytes > 0)
 	{
@@ -317,7 +315,7 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToStreamingCache(uint32 InDema
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 FPlatformWriteMonitorGovernor::EndWriteToStreamingCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand)
+int32 FPlatformWriteMonitorGovernor::EndWriteToStreamingCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand, uint32 InFlushJournalBytes)
 {
 	// unthrottled if requested
 	if (IasHandle == IPlatformWriteMonitorModule::InvalidSubscriberHandle)
@@ -330,9 +328,14 @@ int32 FPlatformWriteMonitorGovernor::EndWriteToStreamingCache(uint32 InUnusedAll
 	
 	const bool bDoFlush      = (++IasOpCount >= IasMaxWritesBeforeFlush);
 	const uint32 ActualBytes = IasLastAllowedBytes - InUnusedAllowance;
-	const uint32 ActualOps   = IasOpsPerWrite + (bDoFlush ? IasOpsPerFlush : 0u);
-	
-	const uint32 NextDelayMs = WriteMonitor.EndWrite(IasHandle, ActualBytes, ActualOps);
+
+	uint32 FlushJournalBytes = 0;
+	if (bDoFlush)
+	{
+		FlushJournalBytes = InFlushJournalBytes;
+	}
+
+	const uint32 NextDelayMs = WriteMonitor.EndWrite(IasHandle, ActualBytes, FlushJournalBytes);
 
 	const int64 WaitCycles = int64(FPlatformTime::SecondsToCycles64(double(NextDelayMs) / 1000.0));
 	if (bDoFlush)
@@ -362,7 +365,7 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToInstallCache(uint32 InDemand
 	IPlatformWriteMonitorModule& WriteMonitor = IPlatformWriteMonitorModule::Get();
 	WriteMonitor.UpdateDemand(IadHandle, ToUrgency(InDemandPercent));
 
-	const IPlatformWriteMonitorModule::FWritePermission Permission = WriteMonitor.TryBeginWrite(IadHandle, InMinAllowanceBytes, InMaxAllowanceBytes, IadOpsPerWrite);
+	const IPlatformWriteMonitorModule::FWritePermission Permission = WriteMonitor.TryBeginWrite(IadHandle, InMinAllowanceBytes, InMaxAllowanceBytes);
 
 	if (Permission.AllowedBytes > 0)
 	{
@@ -375,7 +378,7 @@ int32 FPlatformWriteMonitorGovernor::TryBeginWriteToInstallCache(uint32 InDemand
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 FPlatformWriteMonitorGovernor::EndWriteToInstallCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand)
+int32 FPlatformWriteMonitorGovernor::EndWriteToInstallCache(uint32 InUnusedAllowance, uint32 InPostFlushDemand, uint32 InFlushJournalBytes)
 {
 	// unthrottled if requested
 	if (IadHandle == IPlatformWriteMonitorModule::InvalidSubscriberHandle)
@@ -387,7 +390,7 @@ int32 FPlatformWriteMonitorGovernor::EndWriteToInstallCache(uint32 InUnusedAllow
 	WriteMonitor.UpdateDemand(IadHandle, ToUrgency(InPostFlushDemand));
 	
 	const uint32 ActualBytes = IadLastAllowedBytes - InUnusedAllowance;
-	const uint32 NextDelayMs = WriteMonitor.EndWrite(IadHandle, ActualBytes, IadOpsPerWrite);
+	const uint32 NextDelayMs = WriteMonitor.EndWrite(IadHandle, ActualBytes, InFlushJournalBytes);
 
 	return int32(FMath::Min(int64(FPlatformTime::SecondsToCycles64(double(NextDelayMs) / 1000.0)), int64(MAX_int32)));
 }

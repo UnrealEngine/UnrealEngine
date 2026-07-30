@@ -6055,7 +6055,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		TotalOpCount		+= JrnlOps;
 
 		const uint32 UnusedAllowance = uint32(FMath::Max(int64(0), int64(Allowance) - int64(CycleBytesWritten)));
-		Governor.EndWriteToInstallCache(UnusedAllowance, IadDemand);
+		Governor.EndWriteToInstallCache(UnusedAllowance, IadDemand, uint32(FMath::Min(JrnlBytesWritten, uint64(MAX_uint32))));
 
 		if (ChunkIdx < Chunks.Chunks.Num())
 		{

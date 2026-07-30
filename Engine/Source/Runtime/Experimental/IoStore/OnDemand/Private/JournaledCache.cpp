@@ -434,6 +434,7 @@ public:
 	uint32					GetMaxSize() const	{ return MaxSize; }
 	uint32					GetCursor() const	{ return Cursor; }
 	uint32					GetMarker() const	{ return Marker; }
+	uint32					GetPendingSize() const	{ return uint32(Entries.NumBytes()); }
 
 	bool					DoesMagicSeedMatch(uint32 MagicSeed) const;
 
@@ -654,6 +655,7 @@ class FDiskCache
 public:
 							FDiskCache(FString&& Path, uint64 InMaxDataSize, uint32 InJournalSize, uint32 InJournalMagic);
 	uint32					GetAilments() const;
+	uint32					GetPendingJournalSize() const	{ return Journal.GetPendingSize(); }
 	FDiskPhrase				OpenPhrase(uint32 DataSize);
 	void					ClosePhrase(FDiskPhrase&& Phrase);
 	bool					Has(uint64 Key) const;
@@ -1405,6 +1407,7 @@ public:
 	void			Drop();
 	uint32			GetDemand() const;
 	uint32			GetPendingBytes() const;
+	uint32			GetPendingJournalSize() const;
 	bool			Has(uint64 Key) const;
 	FGetToken		Get(uint64 Key, FIoBuffer& OutData) const;
 	bool			Put(uint64 Key, FIoBuffer& Data);
@@ -1485,6 +1488,12 @@ uint32 FCache::GetDemand() const
 uint32 FCache::GetPendingBytes() const
 {
 	return MemCache.GetUsed();
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FCache::GetPendingJournalSize() const
+{
+	return DiskCache.GetPendingJournalSize();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2214,7 +2223,7 @@ uint32 FServiceThread::UpdateCache(FCache* Cache)
 	TRACE_COUNTER_SET(IasAllowance, Unused);
 	TRACE_COUNTER_ADD(IasOpCount, 1);
 
-	int32 WaitCycles = Governor->EndWriteToStreamingCache(Unused, Demand);
+	int32 WaitCycles = Governor->EndWriteToStreamingCache(Unused, Demand, Cache->GetPendingJournalSize());
 	if (WaitCycles < 0)
 	{
 		WaitCycles = -WaitCycles;

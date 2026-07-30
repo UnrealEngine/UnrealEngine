@@ -55,9 +55,6 @@ public:
 	using FSubscriberHandle = int32;
 	static constexpr FSubscriberHandle InvalidSubscriberHandle = INDEX_NONE;
 
-	// special value for TryBeginWrite/EndWrite's estimated ops, requesting that the ops count is estimated internally instead of trusting the caller's guess.
-	static constexpr uint32 EstimateOpsFromProvider = MAX_uint32;
-
 	// Register a subscriber; returns a handle. Name is for logging only.
 	virtual FSubscriberHandle RegisterWriteSubscriber(const TCHAR* Name, const FSubscriberConfig& Config) = 0;
 
@@ -67,9 +64,9 @@ public:
 	// Set urgency for this subscriber. No-op if unchanged.
 	virtual void UpdateDemand(const FSubscriberHandle& Handle, EWriteUrgency Urgency) = 0;
 
-	// Request permission to write MinBytes..MaxBytes. EstimatedOps includes any flush ops that will follow.
-	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes, uint32 EstimatedOps = EstimateOpsFromProvider) = 0;
+	// Request permission to write MinBytes..MaxByte.
+	virtual FWritePermission TryBeginWrite(const FSubscriberHandle& Handle, uint32 MinBytes, uint32 MaxBytes) = 0;
 
-	// Notify write completion. Returns suggested delay ms before next write. RevisedEstimatedOps is never the verified true ops count, just a (possibly better-informed) estimate.
-	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 RevisedEstimatedOps = EstimateOpsFromProvider) = 0;
+	// Notify write completion. Returns suggested delay ms before next write. AdditionalBytesWritten reports a second distinct write from the same operation (e.g. a journal commit).
+	virtual uint32 EndWrite(const FSubscriberHandle& Handle, uint32 ActualBytesWritten, uint32 AdditionalBytesWritten = 0) = 0;
 };
