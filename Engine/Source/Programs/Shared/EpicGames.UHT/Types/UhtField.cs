@@ -74,19 +74,60 @@ namespace EpicGames.UHT.Types
 	public enum UhtVerseNameMode
 	{
 		/// <summary>
-		/// Default mode
+		/// Default mode (using '_' to separate modules)
 		/// </summary>
-		Default,
+		UnqualifiedWithUnderscores,
 
 		/// <summary>
-		/// Fully qualified mode
+		/// Default mode (using '/' to separate modules)
 		/// </summary>
-		Qualified,
+		UnqualifiedWithSlashes,
 
 		/// <summary>
-		/// Used to generate the name but not including the package.  Unlike the default. '/' is used instead of '_' 
+		/// Fully qualified mode (using '_' to separate modules)
 		/// </summary>
-		PackageRelative,
+		QualifiedWithUnderscores,
+
+		/// <summary>
+		/// Fully qualified mode (using '/' to separate modules)
+		/// </summary>
+		QualifiedWithSlashes,
+
+		/// <summary>
+		/// Used to generate the name but not including the package (using '/' to separate modules)
+		/// </summary>
+		PackageRelativeWithSlashes,
+
+		/// <summary>
+		/// The type is encoded as a scope including the name.
+		/// </summary>
+		AsScopeWithSlashes,
+	}
+
+	/// <summary>
+	/// Extension methods for UhtVerseNameMode
+	/// </summary>
+	public static class UhtVerseNameModeExtensions
+	{
+#pragma warning disable CA1034 // Nested types should not be visible
+		extension(UhtVerseNameMode verseNameMode)
+#pragma warning restore CA1034 // Nested types should not be visible
+		{
+			/// <summary>
+			/// Return true if the name mode is generating a qualified name
+			/// </summary>
+			public bool IsQualified => verseNameMode == UhtVerseNameMode.QualifiedWithUnderscores || verseNameMode == UhtVerseNameMode.QualifiedWithSlashes;
+
+			/// <summary>
+			/// True if the verse path should be included when formatting the scope
+			/// </summary>
+			public bool IncludeVersePath => verseNameMode != UhtVerseNameMode.PackageRelativeWithSlashes;
+
+			/// <summary>
+			/// If true, use underscores as verse module separators.  Otherwise, slashes will be used.
+			/// </summary>
+			public bool UseUnderscores => verseNameMode == UhtVerseNameMode.UnqualifiedWithUnderscores || verseNameMode == UhtVerseNameMode.QualifiedWithUnderscores;
+		}
 	}
 
 	/// <summary>
@@ -94,6 +135,9 @@ namespace EpicGames.UHT.Types
 	/// </summary>
 	public abstract class UhtField : UhtObject
 	{
+		private string? _verseModuleWithSlashes = null;
+		private string? _verseModuleWithUnderscores = null;
+
 		/// <inheritdoc/>
 		public override string EngineClassName => "Field";
 
@@ -104,9 +148,30 @@ namespace EpicGames.UHT.Types
 		public UhtFieldExportFlags FieldExportFlags { get; set; } = UhtFieldExportFlags.None;
 
 		/// <summary>
-		/// Name of the module containing the type
+		/// Name of the module containing the type with '/' as a separator
 		/// </summary>
-		public string? VerseModule { get; set; } = null;
+		public string? VerseModuleWithSlashes
+		{
+			get => _verseModuleWithSlashes;
+			set
+			{
+				_verseModuleWithSlashes = value?.Replace('_', '/');
+				_verseModuleWithUnderscores = value?.Replace('/', '_');
+			}
+		}
+
+		/// <summary>
+		/// Name of the module containing the type with '_' as a separator
+		/// </summary>
+		public string? VerseModuleWithUnderscores
+		{
+			get => _verseModuleWithUnderscores;
+			set
+			{
+				_verseModuleWithSlashes = value?.Replace('_', '/');
+				_verseModuleWithUnderscores = value?.Replace('/', '_');
+			}
+		}
 
 		/// <summary>
 		/// Cased name of the verse field
@@ -145,7 +210,7 @@ namespace EpicGames.UHT.Types
 		{
 			Namespace = reader.ReadNamespace();
 			FieldExportFlags = (UhtFieldExportFlags)reader.ReadUInt64();
-			VerseModule = reader.ReadOptionalString();
+			VerseModuleWithSlashes = reader.ReadOptionalString();
 			VerseName = reader.ReadOptionalString();
 		}
 
@@ -158,7 +223,7 @@ namespace EpicGames.UHT.Types
 			base.Write(writer);
 			writer.WriteNamespace(Namespace);
 			writer.WriteUInt64((ulong)FieldExportFlags);
-			writer.WriteOptionalString(VerseModule);
+			writer.WriteOptionalString(VerseModuleWithSlashes);
 			writer.WriteOptionalString(VerseName);
 		}
 
@@ -221,14 +286,17 @@ namespace EpicGames.UHT.Types
 		{
 			switch (mode)
 			{
-				case UhtVerseNameMode.Default:
-				case UhtVerseNameMode.Qualified:
+				case UhtVerseNameMode.UnqualifiedWithUnderscores:
+				case UhtVerseNameMode.UnqualifiedWithSlashes:
+				case UhtVerseNameMode.QualifiedWithUnderscores:
+				case UhtVerseNameMode.QualifiedWithSlashes:
 					builder.Append('(');
 					AppendVerseScope(builder, mode);
 					builder.Append(":)");
+					AppendVerseName(builder, mode);
 					break;
 
-				case UhtVerseNameMode.PackageRelative:
+				case UhtVerseNameMode.PackageRelativeWithSlashes:
 					{
 						int length = builder.Length;
 						AppendVerseScope(builder, mode);
@@ -237,9 +305,20 @@ namespace EpicGames.UHT.Types
 							builder.Append('/');
 						}
 					}
+					AppendVerseName(builder, mode);
 					break;
+
+				case UhtVerseNameMode.AsScopeWithSlashes:
+					builder.Append('(');
+					AppendVerseScope(builder, mode);
+					builder.Append('/');
+					AppendVerseName(builder, mode);
+					builder.Append(":)");
+					break;
+
+				default:
+					throw new UhtIceException("Unexpected value for UhtVerseNameMode");
 			}
-			AppendVerseName(builder, mode);
 		}
 
 		/// <summary>
@@ -271,17 +350,19 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				if (mode != UhtVerseNameMode.PackageRelative)
+				string? modulePath = mode.UseUnderscores ? VerseModuleWithUnderscores : VerseModuleWithSlashes;
+				if (mode.IncludeVersePath)
 				{
 					builder.Append(Module.Module.VersePath);
-				}
-				if (!String.IsNullOrEmpty(VerseModule))
-				{
-					if (mode != UhtVerseNameMode.PackageRelative)
+					if (!String.IsNullOrEmpty(modulePath))
 					{
 						builder.Append('/');
+						builder.Append(modulePath);
 					}
-					builder.Append(VerseModule);
+				}
+				else
+				{
+					builder.Append(modulePath);
 				}
 			}
 			AppendVerseMyScope(builder, mode, isTopLevel);

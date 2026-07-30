@@ -827,7 +827,7 @@ namespace EpicGames.UHT.Types
 			{
 				if (type.IsVerseField)
 				{
-					builder.Append(templateTypeName).Append('(').AppendVerseScopeAndName(type, UhtVerseNameMode.Default).Append(')');
+					builder.Append(templateTypeName).Append('(').AppendVerseScopeAndName(type, UhtVerseNameMode.UnqualifiedWithUnderscores).Append(')');
 				}
 				else
 				{
@@ -884,7 +884,7 @@ namespace EpicGames.UHT.Types
 				case UhtObjectCppForm.TSoftClassPtr:
 				case UhtObjectCppForm.TInterfaceInstance:
 				case UhtObjectCppForm.TSubclassOf:
-					builder.AppendVerseScopeAndName(type, UhtVerseNameMode.Default);
+					builder.AppendVerseScopeAndName(type, UhtVerseNameMode.UnqualifiedWithUnderscores);
 					break;
 
 				default:

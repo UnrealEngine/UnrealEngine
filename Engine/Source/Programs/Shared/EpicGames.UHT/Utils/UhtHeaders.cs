@@ -44,6 +44,11 @@ namespace EpicGames.UHT.Utils
 		public bool HasVerseEnum { get; set; } = false;
 
 		/// <summary>
+		/// If true, the header contains exported verse functions
+		/// </summary>
+		public bool HasVerseFunction { get; set; } = false;
+
+		/// <summary>
 		/// If true, the header contains exported verse script structs
 		/// </summary>
 		public bool HasVerseScriptStruct { get; set; } = false;
@@ -94,9 +99,14 @@ namespace EpicGames.UHT.Utils
 		public bool VersePointer { get; set; } = false;
 
 		/// <summary>
-		/// If true, VerseTask.h is required
+		/// If true, VerseTask.h is required in the header file
 		/// </summary>
-		public bool VerseTask { get; set; } = false;
+		public bool VerseTaskHeader { get; set; } = false;
+
+		/// <summary>
+		/// If true, VerseTask.h is required in the cpp file
+		/// </summary>
+		public bool VerseTaskCpp { get; set; } = false;
 
 		/// <summary>
 		/// If true, VerseCoroutine.h is required

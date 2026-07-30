@@ -576,12 +576,14 @@ namespace EpicGames.UHT.Utils
 		/// If required, generate the mangled name for a cased name
 		/// </summary>
 		/// <param name="name">Name to be mangled</param>
+		/// <param name="crcName">Optional name that includes the verse path</param>
 		/// <returns>True if the name needed to be mangled, false if not.</returns>
-		public static (bool WasMangled, string Result) MangleCasedName(string name)
+		public static (bool WasMangled, string Result) MangleCasedName(string name, string? crcName = null)
 		{
 			if (ShouldMangleCasedName(name))
 			{
-				byte[] utf8Name = Encoding.UTF8.GetBytes(name);
+				string nameToMangle = String.IsNullOrEmpty(crcName) ? name : crcName;
+				byte[] utf8Name = Encoding.UTF8.GetBytes(nameToMangle);
 				uint crc = BinaryPrimitives.ReverseEndianness(Crc.Compute(utf8Name));
 				return (true, $"{MangledPrefix}{crc:X8}_{name}");
 			}

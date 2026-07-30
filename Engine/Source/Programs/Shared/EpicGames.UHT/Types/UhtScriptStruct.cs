@@ -1191,7 +1191,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override void AppendVerseMyScope(StringBuilder builder, UhtVerseNameMode mode, bool isTopLevel)
 		{
-			if (!isTopLevel || (mode == UhtVerseNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric)))
+			if (!isTopLevel || (mode.IsQualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric)))
 			{
 				builder.Append('/').Append(VerseName);
 			}
@@ -1201,7 +1201,7 @@ namespace EpicGames.UHT.Types
 		protected override void AppendVerseName(StringBuilder builder, UhtVerseNameMode mode)
 		{
 			builder.Append(VerseName);
-			if (mode == UhtVerseNameMode.Qualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric))
+			if (mode.IsQualified && ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVerseParametric))
 			{
 				builder.Append("(t)");
 			}

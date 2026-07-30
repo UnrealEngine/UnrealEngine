@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
@@ -705,10 +706,17 @@ namespace EpicGames.UHT.Types
 		public IReadOnlyList<UhtClass> VerseInterfaces => _verseInterfaces ?? s_emptyVerseInterfaces;
 
 		/// <summary>
-		/// Flattened collection of all verse interfaces. 
+		/// Collection of all verse interfaces including those referenced by those interfaces
 		/// </summary>
 		[JsonConverter(typeof(UhtTypeReadOnlyListSourceNameJsonConverter<UhtClass>))]
-		public IReadOnlyList<UhtClass> FlattenedVerseInterfaces => _flattenedVerseInterfaces ?? s_emptyVerseInterfaces;
+		public IReadOnlyList<UhtClass> AllVerseInterfaces => _allVerseInterfaces ?? s_emptyVerseInterfaces;
+
+		/// <summary>
+		/// Collection of all verse interfaces including those referenced by those interfaces but excluding
+		/// those that already appear in the super class
+		/// </summary>
+		[JsonConverter(typeof(UhtTypeReadOnlyListSourceNameJsonConverter<UhtClass>))]
+		public IReadOnlyList<UhtClass> UniqueVerseInterfaces => _uniqueVerseInterfaces ?? s_emptyVerseInterfaces;
 
 		/// <summary>
 		/// List of all verse interfaces implemented by this interface
@@ -719,7 +727,8 @@ namespace EpicGames.UHT.Types
 
 		private static readonly List<UhtClass> s_emptyVerseInterfaces = [];
 		private List<UhtClass>? _verseInterfaces = null;
-		private List<UhtClass>? _flattenedVerseInterfaces = null;
+		private List<UhtClass>? _allVerseInterfaces = null;
+		private List<UhtClass>? _uniqueVerseInterfaces = null;
 		private UhtClass? _interfaceClass = null;
 		private UhtClass? _nativeInterfaceClass = null;
 
@@ -919,28 +928,45 @@ namespace EpicGames.UHT.Types
 						ClassFlags |= EClassFlags.MatchedSerializers;
 					}
 
-					// Roll up the verse interfaces
-					if (_verseInterfaces != null)
+					// Collect all the referenced interfaces
+					if (_verseInterfaces?.Count > 0)
 					{
-						_flattenedVerseInterfaces = [];
-						_flattenedVerseInterfaces.AddRange(_verseInterfaces);
-						int stopIndex = _flattenedVerseInterfaces.Count;
-						for (int index = 0; index < stopIndex; index++)
+
+						// Collect all referenced interfaces
+						_allVerseInterfaces = [.. _verseInterfaces];
+						for (int index = 0; index < _allVerseInterfaces.Count; index++)
 						{
-							UhtClass verseInterface = _flattenedVerseInterfaces[index];
-							if (verseInterface._flattenedVerseInterfaces != null)
+							UhtClass verseInterface = _allVerseInterfaces[index].InterfaceClass;
+							if (verseInterface._verseInterfaces?.Count > 0)
 							{
-								foreach (UhtClass subInterface in verseInterface._flattenedVerseInterfaces)
+								foreach (UhtClass subInterface in verseInterface._verseInterfaces)
 								{
-									if (!_flattenedVerseInterfaces.Contains(subInterface))
+									if (!_allVerseInterfaces.Contains(subInterface))
 									{
-										_flattenedVerseInterfaces.Add(subInterface);
+										_allVerseInterfaces.Add(subInterface);
 									}
 								}
 							}
 						}
+						
+						// Create the collection of unique interfaces
+						if (superClass?.AllVerseInterfaces.Count > 0)
+						{
+							_uniqueVerseInterfaces = [];
+							foreach (UhtClass verseInterface in _allVerseInterfaces)
+							{
+								if (!superClass.AllVerseInterfaces.Contains(verseInterface))
+								{
+									_uniqueVerseInterfaces.Add(verseInterface);
+								}
+							}
+						}
+						else
+						{
+							_uniqueVerseInterfaces = _allVerseInterfaces;
+						}
 
-						foreach (UhtClass subInterface in _flattenedVerseInterfaces)
+						foreach (UhtClass subInterface in _allVerseInterfaces)
 						{
 							HeaderFile.AddReferencedHeader(subInterface);
 						}
@@ -2343,7 +2369,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Add any verse interfaces
-			foreach (UhtStruct interfaceObj in FlattenedVerseInterfaces)
+			foreach (UhtStruct interfaceObj in AllVerseInterfaces)
 			{
 				collector.AddObjectReference(interfaceObj, UhtSingletonType.Unregistered);
 			}

@@ -2186,7 +2186,16 @@ namespace EpicGames.UHT.Types
 			}
 			if (Outer is UhtField fieldObj && fieldObj.IsVerseField)
 			{
-				return VerseNameMangling.MangleCasedName(String.IsNullOrEmpty(VerseNameOverride) ? StrippedEngineName : VerseNameOverride);
+				string name = String.IsNullOrEmpty(VerseNameOverride) ? StrippedEngineName : VerseNameOverride;
+				if (fieldObj is UhtClass classObj && classObj.ClassType == UhtClassType.Interface)
+				{
+					string fullName = $"{classObj.GetVerseScopeAndName(UhtVerseNameMode.AsScopeWithSlashes)}{name}";
+					return VerseNameMangling.MangleCasedName(name, fullName);
+				}
+				else
+				{
+					return VerseNameMangling.MangleCasedName(name);
+				}
 			}
 			return (false, EngineName);
 		}
@@ -2754,7 +2763,7 @@ namespace EpicGames.UHT.Types
 			}
 			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseTask))
 			{
-				headers.VerseTask = true;
+				headers.VerseTaskHeader = true;
 			}
 			if (PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall))
 			{

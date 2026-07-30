@@ -219,7 +219,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				includesToAdd.Add("VersePointer.h");
 			}
-			if (headerInfo.Headers.VerseTask)
+			if (headerInfo.Headers.VerseTaskHeader)
 			{
 				includesToAdd.Add("VerseTask.h");
 			}
@@ -712,13 +712,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					if (!scriptStruct.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias) && scriptStruct.Namespace.FullSourceName != "verse::")
 					{
-						builder.Append("namespace verse { using ").Append(scriptStruct.VerseName).Append(" = ").Append(scriptStruct.SourceName).Append("; }\r\n");
+						builder.Append($"namespace verse {{ using {scriptStruct.VerseName} = {scriptStruct.SourceName}; }}\r\n");
 					}
 					builder
-						.Append("V_DECLARE_STRUCT_RUNTIME_TRAITS(, ")
-						.Append(scriptStruct.SourceName).Append(", \"")
+						.Append($"V_DECLARE_STRUCT_RUNTIME_TRAITS({scriptStruct.Namespace.FullSourceNameWithoutTrailingColons}, {scriptStruct.SourceName}, \"")
 						.AppendVerseUEPackageName(scriptStruct).Append("\", \"")
-						.AppendVerseScopeAndName(scriptStruct, UhtVerseNameMode.Default).Append("\")\r\n");
+						.AppendVerseScopeAndName(scriptStruct, UhtVerseNameMode.UnqualifiedWithUnderscores).Append("\")\r\n");
 				}
 
 				Session.Tables!.CodeGeneratorInjectorTable.Inject(builder, scriptStruct, UhtCodeGeneratorInjectionLocation.Header);
@@ -951,12 +950,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendProlog(builder, classObj);
 				AppendGeneratedBodyMacroBlock(builder, classObj, classObj.NativeInterfaceClass, alternateUsesLegacy, rpcFunctions, verseNativeCallableFunctions,
 					autoGetterSetterProperties, sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks, null);
-
-				// For interfaces, the VINTERFACES macro generates nothing
-				if (classObj.VerseInterfacesLine != 0)
-				{
-					using UhtMacroCreator macro = new(builder, this, classObj.VerseInterfacesLine, VInterfacesMacroSuffix);
-				}
 			}
 			else
 			{
@@ -991,12 +984,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				using UhtMacroCreator macro = new(builder, this, classObj.VerseInterfacesLine, VInterfacesMacroSuffix);
 				if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 				{
-					if (classObj.FlattenedVerseInterfaces.Count > 0)
+					foreach (UhtClass verseInterface in classObj.UniqueVerseInterfaces)
 					{
-						foreach (UhtClass verseInterface in classObj.FlattenedVerseInterfaces)
-						{
-							builder.Append($", public {verseInterface.FullyQualifiedSourceName} \\\r\n");
-						}
+						builder.Append($", public {verseInterface.FullyQualifiedSourceName} \\\r\n");
 					}
 				}
 			}
@@ -1030,7 +1020,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("{\r\n");
 				builder.Append("public:\r\n");
 				builder.Append($"\tusing StaticClassType = {classObj.FullyQualifiedSourceName};\r\n");
-				foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
+				foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
 				{
 					AppendNativeInterfaceVerseProxyFunctions(builder, baseClass.InterfaceClass);
 				}
@@ -1045,7 +1035,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			});
 
 			// Relationship between this interface and base interfaces
-			foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
+			foreach (UhtClass baseClass in classObj.AllVerseInterfaces)
 			{
 				builder.Append($"template<> struct TIsSubinterfaceOf<{baseClass.InterfaceClass.Namespace.FullSourceName}{baseClass.InterfaceClass.VerseProxyName}, {classObj.Namespace.FullSourceName}{classObj.VerseProxyName}> {{ enum {{ Value = true }}; }};\r\n");
 			}
@@ -1246,7 +1236,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					foreach (UhtFunction function in functions)
 					{
-						builder.Append('\t').AppendVerseNativeCallableSignature(null, function, "").Append("; \\\r\n");
+						builder.Append('\t').AppendVerseNativeCallableSignature(classObj, function, "", true).Append("; \\\r\n");
 					}
 				});
 			return builder;
@@ -1264,7 +1254,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					foreach (UhtFunction function in functions)
 					{
-						builder.Append('\t').AppendVerseNativeCallableSignature(null, function, "").Append(";\r\n");
+						builder.Append('\t').AppendVerseNativeCallableSignature(classObj, function, "", true).Append(";\r\n");
 					}
 				});
 			return builder;

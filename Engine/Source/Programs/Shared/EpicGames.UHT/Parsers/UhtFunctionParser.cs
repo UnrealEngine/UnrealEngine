@@ -717,6 +717,10 @@ namespace EpicGames.UHT.Parsers
 				UhtPropertyParser.ParseTopLevel(args, disallowFlags, options, propertyCategory,
 					(UhtPropertyParseArgs args, UhtProperty property, ref UhtToken nameToken) =>
 					{
+						if (String.IsNullOrEmpty(property.SourceName))
+						{
+							property.SourceName = $"__{property.Outer!.Children.Count}";
+						}
 						property.PropertyFlags |= EPropertyFlags.Parm;
 						if (advancedDisplay.CanMarkMore() && advancedDisplay.ShouldMarkParameter(property.EngineName))
 						{

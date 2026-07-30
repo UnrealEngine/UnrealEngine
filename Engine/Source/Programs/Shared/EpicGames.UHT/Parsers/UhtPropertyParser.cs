@@ -1074,10 +1074,19 @@ namespace EpicGames.UHT.Parsers
 		[UhtKeyword(Extends = UhtTableNames.Class)]
 		[UhtKeyword(Extends = UhtTableNames.ScriptStruct)]
 		[UhtKeyword(Extends = UhtTableNames.VModule)]
+		[UhtKeyword(Extends = UhtTableNames.Interface)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtParseResult UPROPERTYKeyword(UhtParsingScope topScope, UhtParsingScope actionScope, ref UhtToken token)
 		{
+			if (topScope.ScopeType is UhtClass classObj)
+			{
+				if (classObj.ClassType == UhtClassType.Interface && !classObj.IsVerseField)
+				{
+					topScope.TokenReader.LogError("UPROPERTIES are not valid in interfaces unless they are Verse interfaces");
+					return UhtParseResult.Unhandled;
+				}
+			}
 			UhtPropertyParseOptions options = UhtPropertyParseOptions.ParseMacros | UhtPropertyParseOptions.NameList | UhtPropertyParseOptions.AddModuleRelativePath;
 			UhtPropertyParser.ParseTopLevel(new(topScope), EPropertyFlags.ParmFlags, options, UhtPropertyCategory.Member, s_propertyDelegate);
 			topScope.TokenReader.Require(';');

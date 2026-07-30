@@ -161,6 +161,11 @@ namespace EpicGames.UHT.Types
 		/// True if the function has no effect
 		/// </summary>
 		VerseNoEffect = 1 << 26,
+
+		/// <summary>
+		/// The override specifier was supplied
+		/// </summary>
+		VerseOverride = 1 << 27,
 	}
 
 	/// <summary>
@@ -250,6 +255,7 @@ namespace EpicGames.UHT.Types
 	public class UhtFunction : UhtStruct
 	{
 		private string? _strippedFunctionName = null;
+		private UhtFunction? _baseOverrideFunction = null;
 
 		/// <summary>
 		/// Suffix added to delegate engine names 
@@ -456,6 +462,15 @@ namespace EpicGames.UHT.Types
 				}
 				return false;
 			}
+		}
+
+		/// <summary>
+		/// The Verse function that has been overridden.  Requires the "override" verse specifier to be present.
+		/// The value is only valid after the resolution phases are complete.
+		/// </summary>
+		public UhtFunction BaseOverrideFunction
+		{
+			get => _baseOverrideFunction ?? this; set => _baseOverrideFunction = value;
 		}
 
 		/// <summary>
@@ -730,6 +745,8 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtResolvePhase.Final:
+					_baseOverrideFunction = GetBaseOverriddenFunction();
+
 					if (Outer is UhtClass classObj)
 					{
 						if (FunctionFlags.HasAnyFlags(EFunctionFlags.Native) &&
@@ -917,18 +934,21 @@ namespace EpicGames.UHT.Types
 
 					checkForBlueprint = FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.BlueprintEvent);
 
-					if (Outer is UhtStruct outerStruct)
+					if (!IsVerseField)
 					{
-						UhtStruct? outerSuperStruct = outerStruct.SuperStruct;
-						if (outerSuperStruct != null)
+						if (Outer is UhtStruct outerStruct)
 						{
-							// We use the engine name as the find option for a caseless compare.
-							UhtType? overriddenFunction = outerSuperStruct.FindEngineType(UhtFindOptions.Function, SourceName);
-							if (overriddenFunction != null)
+							UhtStruct? outerSuperStruct = outerStruct.SuperStruct;
+							if (outerSuperStruct != null)
 							{
-								// Native function overrides should be done in CPP text, not in a UFUNCTION() declaration (you can't change flags, and it'd otherwise be a burden to keep them identical)
-								this.LogError(
-									$"Override of UFUNCTION '{SourceName}' in parent '{overriddenFunction.Outer?.SourceName}' cannot have a UFUNCTION() declaration above it; it will use the same parameters as the original declaration.");
+								// We use the engine name as the find option for a caseless compare.
+								UhtType? overriddenFunction = outerSuperStruct.FindEngineType(UhtFindOptions.Function, SourceName);
+								if (overriddenFunction != null)
+								{
+									// Native function overrides should be done in CPP text, not in a UFUNCTION() declaration (you can't change flags, and it'd otherwise be a burden to keep them identical)
+									this.LogError(
+										$"Override of UFUNCTION '{SourceName}' in parent '{overriddenFunction.Outer?.SourceName}' cannot have a UFUNCTION() declaration above it; it will use the same parameters as the original declaration.");
+								}
 							}
 						}
 					}
@@ -1046,7 +1066,7 @@ namespace EpicGames.UHT.Types
 							this.LogError($"Verse function '{SourceName}' must either be marked as NativeCallable or VerseCallable");
 						}
 
-						if (GetVerseScopeAndName(UhtVerseNameMode.Default) == SourceName)
+						if (GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithUnderscores) == SourceName)
 						{
 							this.LogError($"Verse function '{SourceName}' has the same name as the Verse generated name.  Change the source name and then specify the name in the UFUNCTION attributes");
 						}
@@ -1431,6 +1451,15 @@ namespace EpicGames.UHT.Types
 			{
 				headers.CoreNet = true;
 			}
+			if (IsVerseField)
+			{
+				headers.HasVerseFunction = true;
+			}
+			if (FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends))
+			{
+				headers.VerseTaskCpp = true;
+			}
+
 			if (Outer is UhtStruct)
 			{
 				if (IsRpcFunction && ShouldExportFunction)
@@ -1467,6 +1496,83 @@ namespace EpicGames.UHT.Types
 				default:
 					throw new UhtIceException("Unknown enumeration value");
 			}
+		}
+
+		private UhtFunction? GetBaseOverriddenFunction()
+		{
+			if (!IsVerseField || !FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseOverride))
+			{
+				return null;
+			}
+
+			HashSet<UhtClass> scannedInterfaces = [];
+			UhtFunction? found = GetBaseOverriddenFunction(Outer as UhtClass, this, scannedInterfaces);
+			if (found == null)
+			{
+				this.LogError($"The function \"{SourceName}\" is marked as override but no matching function was found in the base classes and/or interfaces");
+			}
+			return found;
+		}
+
+		private static UhtFunction? GetBaseOverriddenFunction(UhtClass? classObj, UhtFunction functionToMatch, HashSet<UhtClass> scannedInterfaces)
+		{
+			if (classObj == null)
+			{
+				return null;
+			}
+
+			// Ignore if we aren't a verse class
+			if (!classObj.IsVerseField)
+			{
+				return null;
+			}
+
+			// If we are about to scan an interface make sure we haven't already scanned it
+			if (classObj.ClassType == UhtClassType.Interface)
+			{
+				if (!scannedInterfaces.Add(classObj))
+				{
+					return null;
+				}
+			}
+
+			// Scan the Super
+			UhtFunction? found = GetBaseOverriddenFunction(classObj.Super as UhtClass, functionToMatch, scannedInterfaces);
+			if (found != null)
+			{
+				return found;
+			}
+
+			// Scan the other bases
+			foreach (UhtClass baseObj in classObj.VerseInterfaces)
+			{
+				UhtClass interfaceObj = baseObj.ClassType == UhtClassType.NativeInterface ? baseObj.InterfaceClass : baseObj;
+				found = GetBaseOverriddenFunction(interfaceObj, functionToMatch, scannedInterfaces);
+				if (found != null)
+				{
+					return found;
+				}
+			}
+
+			// If we are searching the function's outer, then just return null
+			if (classObj == functionToMatch.Outer)
+			{
+				return null;
+			}
+
+			// Brute force lookup
+			foreach (UhtFunction function in classObj.Functions)
+			{
+				if (function.VerseName != null && function.VerseName.StartsWith(functionToMatch.VerseName!, StringComparison.Ordinal))
+				{
+					if (function.VerseName.Length == functionToMatch.VerseName!.Length ||
+						function.VerseName[functionToMatch.VerseName!.Length] == '(')
+					{
+						return function;
+					}
+				}
+			}
+			return null;
 		}
 	}
 }

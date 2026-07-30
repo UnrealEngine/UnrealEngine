@@ -670,15 +670,24 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// Append the complete signature of the native callable verse function
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
-		/// <param name="classObj">If supplied, used to append the ClassSourceName:: part of the declaration</param>
+		/// <param name="classObj">Class generating the signature</param>
 		/// <param name="function">Function in question</param>
-		/// <param name="className">Name of the class containing the signature.  This is different when generating the proxy name</param>
+		/// <param name="className">Name of the class containing the signature.  This only needs to be set when generating the body</param>
+		/// <param name="isDeclaration">If this is the declaration, this will also add the "static" if need be.</param>
 		/// <returns>Builder</returns>
-		public static StringBuilder AppendVerseNativeCallableSignature(this StringBuilder builder, UhtClass? classObj, UhtFunction function, string className)
+		public static StringBuilder AppendVerseNativeCallableSignature(this StringBuilder builder, UhtClass classObj, UhtFunction function, string className, bool isDeclaration)
 		{
+			if (isDeclaration)
+			{
+				if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Static))
+				{
+					builder.Append("static ");
+				}
+				builder.Append(classObj.Module.Api);
+			}
 			builder.AppendVerseNativeCallableReturnType(function);
 
-			if (classObj != null)
+			if (!isDeclaration)
 			{
 				builder.Append($"{classObj.SelfOrNativeInterface.Namespace.FullSourceName}{className}::");
 			}

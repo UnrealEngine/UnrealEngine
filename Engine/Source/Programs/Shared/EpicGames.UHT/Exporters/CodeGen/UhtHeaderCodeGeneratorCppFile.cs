@@ -281,7 +281,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					if (classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
 					{
-						foreach (UhtClass baseClass in classObj.FlattenedVerseInterfaces)
+						foreach (UhtClass baseClass in classObj.UniqueVerseInterfaces)
 						{
 							AppendNativeInterfaceVerseProxyFunctions(builder, classObj, baseClass.InterfaceClass);
 						}
@@ -454,6 +454,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				includesToAdd.Add("VerseVM/VVMVerseEnum.h");
 			}
+			if (headerInfo.Headers.HasVerseFunction)
+			{
+				includesToAdd.Add("VerseVM/VVMNativeConverter.h");
+				includesToAdd.Add("VerseVM/VVMNativeType.h");
+			}
 			if (headerInfo.Headers.VerseClassProperty)
 			{
 				includesToAdd.Add("UObject/VerseClassProperty.h");
@@ -467,6 +472,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				includesToAdd.Add("VerseVM/VBPVMDynamicProperty.h");  // Only needed when WITH_VERSE_BPVM
 				includesToAdd.Add("UObject/VerseValueProperty.h");
 				includesToAdd.Add("VerseValue.h");
+			}
+			if (headerInfo.Headers.VerseTaskCpp)
+			{
+				includesToAdd.Add("VerseTask.h");
 			}
 			if (headerInfo.Headers.VerseFunctionProperty)
 			{
@@ -586,7 +595,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			if (enumObj.IsVerseField)
 			{
-				builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
+				builder.Append("V_DEFINE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", \"").AppendVerseUEPackageName(enumObj).Append("\", \"").Append(enumObj.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append("\", ").Append(enumObj.SourceName).Append(");\r\n");
 			}
 
 			// Everything from this point on will be part of the definition hash
@@ -628,10 +637,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						int enumIndex = 0;
 						foreach (UhtEnumValue value in enumObj.EnumValues)
 						{
-							if (!enumObj.MetaData.TryGetValue("OverrideName", enumIndex, out string? keyName))
-							{
-								keyName = value.Name;
-							}
+							string keyName = GetEnumValueName(enumObj, enumIndex, value);
 							builder.Append("\t\tUTF8TEXT(").AppendUTF8LiteralString(keyName).Append("),\r\n");
 							++enumIndex;
 						}
@@ -656,10 +662,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						int enumIndex = 0;
 						foreach (UhtEnumValue value in enumObj.EnumValues)
 						{
-							if (!enumObj.MetaData.TryGetValue("OverrideName", enumIndex, out string? keyName))
-							{
-								keyName = value.Name;
-							}
+							string keyName = GetEnumValueName(enumObj, enumIndex, value);
 							builder.Append("\t\t{ ").AppendUTF8LiteralString(keyName).Append(", (int64)").Append(enumObj.Namespace.FullSourceName).Append(value.Name).Append(" },\r\n");
 							++enumIndex;
 						}
@@ -693,7 +696,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendConstInitObjectParams(enumObj, Linker, 1);
 					builder.Append("\tUE::CodeGen::ConstInit::FUFieldParams{},\r\n");
 					builder.Append("\tUE::CodeGen::ConstInit::FEnumParams{\r\n");
-					builder.Append("\t\t.CppTypeStaticUTF8 = UTF8TEXT(").AppendUTF8LiteralString(enumObj.CppType).Append("),\r\n");
+					// This seems wrong, but at the moment, verse enums use the engine name and not the cpptype as the generated cpptype
+					builder.Append("\t\t.CppTypeStaticUTF8 = UTF8TEXT(").AppendUTF8LiteralString(enumObj.IsVerseField ? enumObj.EngineName : enumObj.CppType).Append("),\r\n");
 					builder.Append(enumeratorNamesArray is null ? null : $"\t\t.StaticNamesUTF8 = MakeArrayView(UHT_STATICS::{enumeratorNamesArray}),\r\n");
 					builder.Append(enumeratorValuesArray is null ? null : $"\t\t.EnumValues = MakeArrayView(UHT_STATICS::{enumeratorValuesArray}),\r\n");
 					builder.Append($"\t\t.CppForm = (uint8)UEnum::ECppForm::{enumObj.CppForm.ToString()},\r\n");
@@ -705,7 +709,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (enumObj.IsVerseField)
 					{
 						builder.Append("\tUE::CodeGen::ConstInit::FVerseEnumParams{\r\n")
-							.Append("\t\t.QualifiedName = UTF8TEXT(\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.Qualified).Append("\"),\r\n")
+							.Append("\t\t.QualifiedName = UTF8TEXT(\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.QualifiedWithSlashes).Append("\"),\r\n")
 							.Append("\t\t.NativeTypeDesc = &UHT_STATICS::NativeTypeDesc,\r\n")
 							.Append("\t},\r\n");
 					}
@@ -721,8 +725,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					builder.Append($"\t(FTypeConstructFunc*){enumObj.Package.RegisteredSingletonName},\r\n");
 					builder.Append('\t').Append(enumDisplayNameFn).Append(",\r\n");
-					builder.Append('\t').AppendUTF8LiteralString(enumObj.SourceName).Append(",\r\n");
-					builder.Append('\t').AppendUTF8LiteralString(enumObj.CppType).Append(",\r\n");
+					builder.Append('\t').AppendUTF8LiteralString(enumObj.EngineName).Append(",\r\n");
+					// This seems wrong, but at the moment, verse enums use the engine name and not the cpptype as the generated cpptype
+					builder.Append('\t').AppendUTF8LiteralString(enumObj.IsVerseField ? enumObj.EngineName : enumObj.CppType).Append(",\r\n");
 					if (hasEnumValues)
 					{
 						builder.Append("\tUHT_STATICS::Enumerators,\r\n");
@@ -742,7 +747,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (enumObj.IsVerseField)
 					{
 						builder.Append("\t},\r\n");
-						builder.Append("\t\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.Qualified).Append("\",\r\n");
+						builder.Append("\t\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.QualifiedWithSlashes).Append("\",\r\n");
 						builder.Append("\t&UHT_STATICS::NativeTypeDesc,\r\n");
 					}
 					builder.Append("};\r\n");
@@ -786,6 +791,23 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				TypeInfo.Objects[enumObj.ObjectTypeIndex].Hash = IoHash.Compute<char>(borrowBuffer.Buffer.Memory.Span);
 			}
 			return builder;
+		}
+
+		private static string GetEnumValueName(UhtEnum enumObj, int enumIndex, UhtEnumValue enumValue)
+		{
+			if (!enumObj.MetaData.TryGetValue("OverrideName", enumIndex, out string? keyName))
+			{
+				if (enumObj.IsVerseField)
+				{
+					// This seems wrong, but at the moment, verse enums use the engine name and not the cpptype as the generated cpptype
+					keyName = $"{enumObj.EngineName}{enumValue.Name[enumObj.SourceName.Length..]}";
+				}
+				else
+				{
+					keyName = enumValue.Name;
+				}
+			}
+			return keyName;
 		}
 
 		private StringBuilder AppendScriptStruct(StringBuilder builder, UhtScriptStruct scriptStruct)
@@ -979,8 +1001,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
 
 				// NOTE: This is temporary while the new VM doesn't match the value in the old VM
-				string? verseDefaultName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.Default) : null;
-				string? verseQualifiedName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.Qualified) : null;
+				string? verseDefaultName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes) : null;
+				string? verseQualifiedName = scriptStruct.IsVerseField ? scriptStruct.GetVerseScopeAndName(UhtVerseNameMode.QualifiedWithSlashes) : null;
 				uint verseClassFlags = 0;
 				if (scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.IsVersePersonaConstructible))
 				{
@@ -1450,7 +1472,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				AppendPropertiesDefs(builder, context, properties, propertyNexts.Nexts, 0);
 
-				string functionEngineName = isVerseNativeCallable ? function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default) : function.EngineName;
+				string functionEngineName = isVerseNativeCallable ? function.BaseOverrideFunction.GetEncodedVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes) : function.EngineName;
 
 				string? sizeOfStatic = null;
 				string? dataSizeOfStatic = null;
@@ -1513,8 +1535,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								builder
 									.Append("\tUE::CodeGen::ConstInit::FVerseFunctionParams{\r\n")
 									.Append("\t\t.AlternateNameUTF8 = IF_WITH_VERSE_VM(")
-									.Append("UTF8TEXT(").AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append("), ")
-									.Append("UTF8TEXT(").AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append(") ")
+									.Append("UTF8TEXT(").AppendUTF8LiteralString(function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append("), ")
+									.Append("UTF8TEXT(").AppendUTF8LiteralString(function.BaseOverrideFunction.GetEncodedVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append(") ")
 									.Append("), \r\n")
 									.Append("\t},\r\n");
 							}
@@ -1559,8 +1581,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							if (function.IsVerseField)
 							{
 								builder.Append("IF_WITH_VERSE_VM(");
-								builder.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append(", ");
-								builder.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append("), ");
+								builder.AppendUTF8LiteralString(function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append(", ");
+								builder.AppendUTF8LiteralString(function.BaseOverrideFunction.GetEncodedVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append("), ");
 							}
 							break;
 
@@ -1994,7 +2016,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			UhtProperty? returnProperty = function.ReturnProperty;
 			bool isSuspends = returnProperty != null || function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 
-			builder.AppendVerseNativeCallableSignature(classObj, function, className).Append("\r\n");
+			builder.AppendVerseNativeCallableSignature(classObj, function, className, false).Append("\r\n");
 			builder.Append("{\r\n");
 
 			// Result value declaration
@@ -2026,7 +2048,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("\t\tusing CalleeType = ").AppendVerseNativeCallableTypeDef(function).Append(";\r\n");
 
 			// Callee paths
-			string verseScopeAndName = function.GetVerseScopeAndName(UhtVerseNameMode.Default);
+			string verseScopeAndName = function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes);
 			if (isVerseVM)
 			{
 				builder.Append("\t\tconst char* CalleePath = \"").Append(verseScopeAndName).Append("\";\r\n");
@@ -2040,16 +2062,31 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (classObj.ClassType == UhtClassType.Interface)
 			{
 				builder.Append("\t\tPRAGMA_DISABLE_DEPRECATION_WARNINGS\r\n");
-				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, _getUObject(), CalleePath};\r\n");
-				builder.Append("\t\tPRAGMA_ENABLE_DEPRECATION_WARNINGS\r\n");
+			}
+			builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME");
+			if (classObj.ClassType == UhtClassType.Interface)
+			{
+				builder.Append(", _getUObject()");
 			}
 			else if (classObj.ClassType == UhtClassType.VModule)
 			{
-				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, V_SAFE_STATIC_CONTEXT(), CalleePath};\r\n");
+				if (isVerseVM)
+				{
+					builder.Append($", \"{classObj.Module.Module.VersePackageName}\", \"{classObj.GetVerseScope(UhtVerseNameMode.UnqualifiedWithSlashes)}/{classObj.VerseName}\"");
+				}
+				else
+				{
+					builder.Append($", GetMutableDefault<{classObj.FullyQualifiedSourceName}>()");
+				}
 			}
 			else
 			{
-				builder.Append("\t\tCalleeType Callee{_V_EXEC_CONTEXT_PARAM_NAME, this, CalleePath};\r\n");
+				builder.Append(", this");
+			}
+			builder.Append(", CalleePath};\r\n");
+			if (classObj.ClassType == UhtClassType.Interface)
+			{
+				builder.Append("\t\tPRAGMA_ENABLE_DEPRECATION_WARNINGS\r\n");
 			}
 
 			// Invocation
@@ -2167,7 +2204,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						adjustedReturnProperty = optionalProperty.ValueProperty;
 					}
-					builder.AppendTokens(adjustedReturnProperty.TypeTokens.FullDeclarationTokens);
+
+					// We have to strip the TVerseCall<> from the macro arguments
+					builder.AppendTokens(
+						adjustedReturnProperty.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.TVerseCall) 
+						? adjustedReturnProperty.TypeTokens.DeclarationTokens 
+						: adjustedReturnProperty.TypeTokens.FullDeclarationTokens);
 				}
 				builder.Append("))\r\n");
 			}
@@ -2308,7 +2350,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\t((FTask*)V_THIS)->_bEverSuspended = true;\r\n");
 			}
 			builder.Append("\tV_NATIVE_END(").Append(isAlwaysOpen ? "true" : "false").Append(")\r\n");
-			builder.Append("\tV_REPORT_FUNCTION_CALL(").AppendUTF8LiteralString(function.GetVerseName(UhtVerseNameMode.Default)).Append(", ").AppendUTF8LiteralString(function.GetVerseScope(UhtVerseNameMode.Default)).Append(");\r\n");
+			builder.Append("\tV_REPORT_FUNCTION_CALL(").AppendUTF8LiteralString(function.GetVerseName(UhtVerseNameMode.UnqualifiedWithSlashes)).Append(", ").AppendUTF8LiteralString(function.GetVerseScope(UhtVerseNameMode.UnqualifiedWithSlashes)).Append(");\r\n");
 			return builder;
 		}
 
@@ -2813,7 +2855,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			using UhtStaticsEmitter statics = new(builder, classObj);
 
-			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.FlattenedVerseInterfaces.Count > 0;
+			bool hasInterfaces = classObj.Bases.Any(x => x is UhtClass baseClass && baseClass.ClassFlags.HasAnyFlags(EClassFlags.Interface)) || classObj.AllVerseInterfaces.Count > 0;
 
 			// Everything from this point on will be part of the definition hash
 			int hashCodeBlockStart = builder.Length;
@@ -2867,7 +2909,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 									blockEmitter.Set(function.DefineScope);
 									builder
 										.Append("\t\t{ UTF8TEXT(")
-										.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default))
+										.AppendUTF8LiteralString(function.BaseOverrideFunction.GetEncodedVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes))
 										.Append("), &")
 										.Append($"{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}")
 										.Append($"::_exec_{function.SourceName}___ }},\r\n");
@@ -2895,7 +2937,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								blockEmitter.Set(function.DefineScope);
 								builder
 									.Append("\t\t{ ")
-									.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default))
+									.AppendUTF8LiteralString(function.BaseOverrideFunction.GetVerseScopeAndName(UhtVerseNameMode.UnqualifiedWithSlashes))
 									.Append(", &")
 									.Append($"{classObj.SelfOrNativeInterface.FullyQualifiedSourceName}")
 									.Append($"::_exec_{function.SourceName}___ }},\r\n");
@@ -3048,7 +3090,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								AppendConstInitInterfaceParam(interfaceObj);
 							}
 						}
-						foreach (UhtClass interfaceObj in classObj.FlattenedVerseInterfaces)
+						foreach (UhtClass interfaceObj in classObj.AllVerseInterfaces)
 						{
 							AppendConstInitInterfaceParam(interfaceObj);
 						}
@@ -3065,7 +3107,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								AppendImplementedInterfaceParam(builder, context, classObj, interfaceObj);
 							}
 						}
-						foreach (UhtClass interfaceObj in classObj.FlattenedVerseInterfaces)
+						foreach (UhtClass interfaceObj in classObj.AllVerseInterfaces)
 						{
 							AppendImplementedInterfaceParam(builder, context, classObj, interfaceObj);
 						}
@@ -3124,7 +3166,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						EVerseClassFlags verseClassFlags = classObj.ClassType == UhtClassType.VModule ? EVerseClassFlags.Module : EVerseClassFlags.None;
 						builder.Append("\tUE::CodeGen::ConstInit::FVerseClassParams{\r\n")
-							.Append("\t\t.PackageRelativeVersePath = UTF8TEXT(\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelative).Append("\"),\r\n")
+							.Append("\t\t.PackageRelativeVersePath = UTF8TEXT(\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelativeWithSlashes).Append("\"),\r\n")
 							.Append("\t\t.MangledPackageVersePath = UTF8TEXT(\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\"),\r\n")
 							.Append("\t\t.NativeTypeDesc = &UHT_STATICS::NativeTypeDesc,\r\n");
 						if (hasVerseCallableFunctions)
@@ -3173,7 +3215,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						builder.Append("\t},\r\n");
 						if (classObj.ClassType == UhtClassType.Class || classObj.ClassType == UhtClassType.VModule || classObj.ClassType == UhtClassType.Interface)
 						{
-							builder.Append("\t\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelative).Append("\",\r\n");
+							builder.Append("\t\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelativeWithSlashes).Append("\",\r\n");
 						}
 						else
 						{

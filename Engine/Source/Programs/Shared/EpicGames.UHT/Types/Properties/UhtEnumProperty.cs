@@ -166,7 +166,7 @@ namespace EpicGames.UHT.Types
 					break;
 
 				case UhtPropertyTextType.VerseMangledType:
-					builder.AppendVerseScopeAndName(enumObj, UhtVerseNameMode.Default);
+					builder.AppendVerseScopeAndName(enumObj, UhtVerseNameMode.UnqualifiedWithUnderscores);
 					break;
 
 				default:

@@ -48,6 +48,22 @@ namespace EpicGames.UHT.Types
 		public string FullSourceName { get; init; } = fullSourceName;
 
 		/// <summary>
+		/// Return the full name of the namespace without and trailing "::"
+		/// </summary>
+		public ReadOnlySpan<char> FullSourceNameWithoutTrailingColons
+		{
+			get
+			{
+				ReadOnlySpan<char> namespaceName = FullSourceName.AsSpan();
+				if (namespaceName.EndsWith("::", StringComparison.Ordinal))
+				{
+					namespaceName = namespaceName[..^2];
+				}
+				return namespaceName;
+			}
+		}
+
+		/// <summary>
 		/// True if this is the global namespace
 		/// </summary>
 		public bool IsGlobal { get; init; } = isGlobal;
@@ -60,11 +76,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>Destination builder</returns>
 		public StringBuilder AppendSingleLine(StringBuilder builder, Action<StringBuilder> body)
 		{
-			ReadOnlySpan<char> namespaceName = FullSourceName.AsSpan();
-			if (namespaceName.EndsWith("::", StringComparison.Ordinal))
-			{
-				namespaceName = namespaceName[..^2];
-			}
+			ReadOnlySpan<char> namespaceName = FullSourceNameWithoutTrailingColons;
 			if (namespaceName.Length > 0)
 			{
 				builder.Append($"namespace {namespaceName} {{ ");
@@ -86,11 +98,7 @@ namespace EpicGames.UHT.Types
 		/// <returns>Destination builder</returns>
 		public StringBuilder AppendMultipleLines(StringBuilder builder, Action<StringBuilder> body)
 		{
-			ReadOnlySpan<char> namespaceName = FullSourceName.AsSpan();
-			if (namespaceName.EndsWith("::", StringComparison.Ordinal))
-			{
-				namespaceName = namespaceName[..^2];
-			}
+			ReadOnlySpan<char> namespaceName = FullSourceNameWithoutTrailingColons;
 			if (namespaceName.Length > 0)
 			{
 				builder.Append($"namespace {namespaceName}\r\n{{\r\n");
