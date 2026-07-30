@@ -922,7 +922,7 @@ namespace UE::Tasks
 						NewNode = CurrentNode->Allocator->CreateNode();
 					}
 
-					NewNode->AddPrerequisite(GetPreviousNode(CurrentNode->Allocator));
+					NewNode->AddPrerequisite(CurrentNode, EPrereqFlags::Continuation);
 					NewNode->SetStartTime(TimeNow);
 
 					TaskStack.Push(&NewNode);
@@ -935,7 +935,7 @@ namespace UE::Tasks
 					{
 						if (FNode* PreviousNode = GetPreviousNode(NewNode->Allocator))
 						{
-							NewNode->AddPrerequisite(PreviousNode);
+							NewNode->AddPrerequisite(PreviousNode, EPrereqFlags::None);
 						}
 						NewNode->SetStartTime(TimeNow);
 
@@ -976,7 +976,7 @@ namespace UE::Tasks
 						FNodeRef& ParentNode = *TaskStack.Top();
 
 						ParentNode = EndingNode->Allocator->CreateNode();
-						ParentNode->AddPrerequisite(EndingNode);
+						ParentNode->AddPrerequisite(EndingNode, EPrereqFlags::Continuation);
 						ParentNode->SetStartTime(TimeNow);
 					}
 				}
@@ -1002,7 +1002,7 @@ namespace UE::Tasks
 
 				// Create a continuation node
 				TaskNode = TaskNode->Allocator->CreateNode();
-				TaskNode->AddPrerequisite(Prev);
+				TaskNode->AddPrerequisite(Prev, EPrereqFlags::Continuation);
 			}
 
 			void FTLSState::SplitTask(FNodeRef& TaskNode)
@@ -1017,7 +1017,7 @@ namespace UE::Tasks
 				NewNode->SetStartTime(TimeNow);
 				NewNode->SetEndTime(TimeNow);
 
-				NewNode->AddPrerequisite(TaskNode);
+				NewNode->AddPrerequisite(TaskNode, EPrereqFlags::Continuation);
 				TaskNode = NewNode;
 			}
 
@@ -1042,10 +1042,10 @@ namespace UE::Tasks
 				
 				check(TaskNode == nullptr);
 				TaskNode = CurrentNode->Allocator->CreateNode();
-				TaskNode->AddPrerequisite(CurrentNode);
+				TaskNode->AddPrerequisite(CurrentNode, EPrereqFlags::None);
 
 				FNode* ContinuationNode = CurrentNode->Allocator->CreateNode();
-				ContinuationNode->AddPrerequisite(CurrentNode);
+				ContinuationNode->AddPrerequisite(CurrentNode, EPrereqFlags::Continuation);
 				ContinuationNode->SetStartTime(TimeNow);
 
 				CurrentNode = ContinuationNode;
@@ -1086,14 +1086,14 @@ namespace UE::Tasks
 
 				FNode* ContinuationNode = CurrentNode->Allocator->CreateNode();
 				FNode* Prev = GetPreviousNode(CurrentNode->Allocator);
-				ContinuationNode->AddPrerequisite(Prev);
+				ContinuationNode->AddPrerequisite(Prev, EPrereqFlags::Continuation);
 				ContinuationNode->SetStartTime(TimeNow);
 
 				if (Prev != CurrentNode)
 				{
 					// Link the continuation to the original wait node, so that a path exists between 
 					// the two, in case nodes from a different frame were inserted during the wait.
-					ContinuationNode->AddPrerequisite(CurrentNode);
+					ContinuationNode->AddPrerequisite(CurrentNode, EPrereqFlags::Continuation);
 				}
 
 				if (TaskToWaitFor)
@@ -1101,7 +1101,7 @@ namespace UE::Tasks
 					uint64 EndTime = TaskToWaitFor->GetEndTime();
 					check(EndTime != 0);
 
-					ContinuationNode->AddPrerequisite(TaskToWaitFor);
+					ContinuationNode->AddPrerequisite(TaskToWaitFor, EPrereqFlags::None);
 				}
 
 				CurrentNode = ContinuationNode;
@@ -1110,7 +1110,7 @@ namespace UE::Tasks
 			thread_local FTLSState TLSState;
 		}
 
-		void FNode::AddPrerequisite(FNode* Node)
+		void FNode::AddPrerequisite(FNode* Node, EPrereqFlags Flags)
 		{
 			check(Node);
 			check(Node != this);
@@ -1119,10 +1119,7 @@ namespace UE::Tasks
 
 			if (Node->Allocator == Allocator)
 			{
-				FPrerequisiteLink* Link = Private::TLSState.Allocate<FPrerequisiteLink>(Allocator);
-				Link->Next = PrereqHead;
-				PrereqHead = Link;
-				Link->Node = Node;
+				PrereqHead = Private::TLSState.Allocate<FPrerequisiteLink>(Allocator, Node, PrereqHead, Flags);
 			}
 			else
 			{
@@ -1314,26 +1311,26 @@ namespace UE::Tasks
 
 		struct FEdge
 		{
-			FNode* Node = nullptr;
+			FNode const* Node = nullptr;
 			int64 Weight = 0;
 		};
 
 		static constexpr int64 Unreachable = TNumericLimits<int64>::Max();
 
 		int64 ComputeShortestPath(
-			TArray<FNode*> const& AllNodes,
-			TMap<FNode*, TArray<FEdge>> const& Edges,
-			FNode* StartNode,
-			FNode* EndNode,
-			TArray<FNode*>& OutPath)
+			TArray<FNode const*> const& AllNodes,
+			TMap<FNode const*, TArray<FEdge>> const& Edges,
+			FNode const* StartNode,
+			FNode const* EndNode,
+			TArray<FNode const*>& OutPath)
 		{
 			OutPath.Reset();
 
-			TMap<FNode*, int64> Distance;
-			TMap<FNode*, FNode*> Predecessor;
+			TMap<FNode const*, int64> Distance;
+			TMap<FNode const*, FNode const*> Predecessor;
 			Distance.Reserve(AllNodes.Num());
 			Predecessor.Reserve(AllNodes.Num());
-			for (FNode* Node : AllNodes)
+			for (FNode const* Node : AllNodes)
 			{
 				Distance.Add(Node, Unreachable);
 				Predecessor.Add(Node, nullptr);
@@ -1346,7 +1343,7 @@ namespace UE::Tasks
 			}
 			*StartDist = 0;
 
-			for (FNode* Node : AllNodes)
+			for (FNode const* Node : AllNodes)
 			{
 				int64 const CurrentDist = Distance[Node];
 				if (CurrentDist == Unreachable)
@@ -1380,7 +1377,7 @@ namespace UE::Tasks
 			}
 
 			// Walk predecessors from end back to start, then reverse.
-			for (FNode* Cursor = EndNode; Cursor != nullptr; Cursor = Predecessor[Cursor])
+			for (FNode const* Cursor = EndNode; Cursor != nullptr; Cursor = Predecessor[Cursor])
 			{
 				OutPath.Add(Cursor);
 				if (Cursor == StartNode)
@@ -1394,14 +1391,14 @@ namespace UE::Tasks
 		}
 
 	#if UE_TASK_TIMING_DEBUG
-		bool IsValidTopologicalSort(const TArray<FNode*>& TopologicalSort)
+		bool IsValidTopologicalSort(const TArray<FNode const*>& TopologicalSort)
 		{
-			TSet<FNode*> Seen;
+			TSet<FNode const*> Seen;
 			Seen.Reserve(TopologicalSort.Num());
 
-			for (FNode* Node : TopologicalSort)
+			for (FNode const* Node : TopologicalSort)
 			{
-				for (FNode* Prereq : Node->Prerequisites)
+				for (FNode const* Prereq : Node->Prerequisites)
 				{
 					if (!Seen.Contains(Prereq))
 					{
@@ -1414,18 +1411,18 @@ namespace UE::Tasks
 			return true;
 		}
 
-		bool CheckReachable(FNode* RootNode, FNode* SinkNode, bool bIncludeSkipped)
+		bool CheckReachable(FNode const* RootNode, FNode const* SinkNode, bool bIncludeSkipped)
 		{
-			TSet<FNode*> Seen;
-			TArray<FNode*> Stack;
+			TSet<FNode const*> Seen;
+			TArray<FNode const*> Stack;
 			Stack.Push(SinkNode);
 
 			while (Stack.Num())
 			{
-				FNode* Current = Stack.Pop();
+				FNode const* Current = Stack.Pop();
 				Seen.Add(Current);
 
-				for (FNode* Prereq : Current->Prerequisites)
+				for (FNode const* Prereq : Current->Prerequisites)
 				{
 					if (!Seen.Contains(Prereq))
 					{
@@ -1435,7 +1432,7 @@ namespace UE::Tasks
 
 				if (bIncludeSkipped)
 				{
-					for (FNode* Prereq : Current->SkippedPrerequisites)
+					for (FNode const* Prereq : Current->SkippedPrerequisites)
 					{
 						if (!Seen.Contains(Prereq))
 						{
@@ -1456,7 +1453,7 @@ namespace UE::Tasks
 		// Walk Prerequisites backward from sink; nodes with empty Prerequisites are chain terminators
 		// (the reason root is unreachable). Symbolicate each terminator's construction backtrace so the
 		// launch site is visible in the log. Rate-limited so a recurring failure does not spam.
-		static void DumpDisconnectedFrontier(FNode* RootNode, FNode* SinkNode, uint64 FrameNumber)
+		static void DumpDisconnectedFrontier(FNode const* RootNode, FNode const* SinkNode, uint64 FrameNumber)
 		{
 			static std::atomic<int32> DumpCount{ 0 };
 			constexpr int32 MaxDumps = 5;
@@ -1468,15 +1465,15 @@ namespace UE::Tasks
 			UE_LOG(LogTemp, Warning, TEXT("[FramePacing] Disconnected DAG on frame %llu: root %p not reachable from sink %p. Walking Prerequisites to find chain terminators."),
 				(unsigned long long)FrameNumber, RootNode, SinkNode);
 
-			TSet<FNode*> Seen;
-			TArray<FNode*> Stack;
-			TArray<FNode*> Frontier;
+			TSet<FNode const*> Seen;
+			TArray<FNode const*> Stack;
+			TArray<FNode const*> Frontier;
 			Stack.Push(SinkNode);
 			Seen.Add(SinkNode);
 
 			while (Stack.Num())
 			{
-				FNode* Current = Stack.Pop();
+				FNode const* Current = Stack.Pop();
 
 				if (Current->Prerequisites.Num() == 0 && Current != RootNode)
 				{
@@ -1484,7 +1481,7 @@ namespace UE::Tasks
 					continue;
 				}
 
-				for (FNode* Prereq : Current->Prerequisites)
+				for (FNode const* Prereq : Current->Prerequisites)
 				{
 					bool bAlreadyIn = false;
 					Seen.Add(Prereq, &bAlreadyIn);
@@ -1502,7 +1499,7 @@ namespace UE::Tasks
 			int32 Dumped = 0;
 			FProgramCounterSymbolInfo SymbolInfo;
 
-			for (FNode* Node : Frontier)
+			for (FNode const* Node : Frontier)
 			{
 				if (Dumped >= MaxFrontierToDump)
 				{
@@ -1542,7 +1539,7 @@ namespace UE::Tasks
 				// parent: which allocator/frame it came from and where it was constructed.
 				for (int32 SkipIdx = 0; SkipIdx < Node->SkippedPrerequisites.Num(); ++SkipIdx)
 				{
-					FNode* Skipped = Node->SkippedPrerequisites[SkipIdx];
+					FNode const* Skipped = Node->SkippedPrerequisites[SkipIdx];
 					const uint64 SkippedFrameNumber = Skipped->Allocator ? Skipped->Allocator->GetFrameNumber() : 0;
 
 					UE_LOG(LogTemp, Warning, TEXT("[FramePacing]   skipped[%d] node=%p allocator=%p frame=%llu prereqs=%d skipped=%d start=%llu end=%llu"),
@@ -1580,7 +1577,7 @@ namespace UE::Tasks
 		}
 	#endif
 
-		FFrameResult::FResult FFrameResult::ComputeSlackAndWorkCycles() const
+		FNode::FResult FNode::ComputeSlackAndWorkCycles(FNode const* RootNode, FNode const* SinkNode)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ComputeSlackCycles);
 
@@ -1592,8 +1589,8 @@ namespace UE::Tasks
 			check(RootNode);
 
 		#if UE_TASK_TIMING_DEBUG
-			TArray<FNode*> AllNodes;
-			TArray<FNode*> NodesWithoutPrereqs;
+			TArray<FNode const*> AllNodes;
+			TArray<FNode const*> NodesWithoutPrereqs;
 
 			// Make a copy of the AllNodes array
 			{
@@ -1602,7 +1599,7 @@ namespace UE::Tasks
 			}
 
 			// Find nodes without prereqs
-			for (FNode* Node : AllNodes)
+			for (FNode const* Node : AllNodes)
 			{
 				if (Node->Prerequisites.Num() == 0)
 				{
@@ -1611,15 +1608,13 @@ namespace UE::Tasks
 			}
 		#endif
 
-			TMap<FNode*, TArray<FEdge>> NodesToChildren;
-			TArray<FNode*> TopologicalSort;
-
-			constexpr uint64 Inf = TNumericLimits<uint64>::Max();
+			TMap<FNode const*, TArray<FEdge>> NodesToChildren;
+			TArray<FNode const*> TopologicalSort;
 
 			struct FStackFrame
 			{
-				FNode* Current;
-				FNode* Child;
+				FNode const* Current;
+				FNode const* Child;
 				bool bPostProcess;
 			};
 			TArray<FStackFrame> Stack;
@@ -1661,9 +1656,9 @@ namespace UE::Tasks
 						// Post-process marker is pushed first so it runs after all prereqs finish.
 						Stack.Push({ Frame.Current, nullptr, true });
 
-						for (FNode* Prereq : Frame.Current->EnumeratePrerequisites())
+						for (FNode::FPrerequisite Prereq : Frame.Current->EnumeratePrerequisites())
 						{
-							Stack.Push({ Prereq, Frame.Current, false });
+							Stack.Push({ Prereq.Node, Frame.Current, false });
 						}
 					}
 				}
@@ -1698,7 +1693,7 @@ namespace UE::Tasks
 			check(bReachable);
 		#endif
 
-			TArray<FNode*> ChosenPath;
+			TArray<FNode const*> ChosenPath;
 			uint64 ShortestPathDistance = ComputeShortestPath(TopologicalSort, NodesToChildren, RootNode, SinkNode, ChosenPath);
 			check(ShortestPathDistance != Unreachable);
 
@@ -1706,7 +1701,7 @@ namespace UE::Tasks
 			Result.Slack = ShortestPathDistance;
 			Result.Work = 0;
 
-			for (FNode* Current : ChosenPath)
+			for (FNode const* Current : ChosenPath)
 			{
 				check(Current->GetEndTime() >= Current->GetStartTime());
 				Result.Work += Current->GetEndTime() - Current->GetStartTime();
@@ -1718,8 +1713,8 @@ namespace UE::Tasks
 				UE_TRACE_LOG(FramePacing, Frame, FramePacingChannel)
 					<< Frame.FrameNumber(RootNode->GetFrameNumber());
 
-				FNode* Prev = nullptr;
-				for (FNode* Node : ChosenPath)
+				FNode const* Prev = nullptr;
+				for (FNode const* Node : ChosenPath)
 				{
 					if (Prev)
 					{

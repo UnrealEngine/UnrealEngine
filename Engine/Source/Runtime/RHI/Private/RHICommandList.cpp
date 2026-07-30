@@ -125,7 +125,7 @@ std::atomic<uint64> GInputLatencyTime = 0;
 
 #if UE_TASK_TIMING_ENABLE
 uint64 GSlackTime = 0;
-RHI_API TSpscQueue<FRHIFrameTiming> GRHIFrameTimingQueue;
+RHI_API TSpscQueue<UE::Tasks::Timing::FNodeRef> GRHIFrameTimingQueue;
 #endif
 
 FRHICommandListExecutor GRHICommandList;

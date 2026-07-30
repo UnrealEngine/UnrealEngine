@@ -3089,18 +3089,20 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 		const double WorkForecastSmoothing = CVarFramePacingWorkForecastSmoothing.GetValueOnGameThread();
 		const int64  TargetSlack           = int64((CVarFramePacingTargetSlack.GetValueOnGameThread() / 1000.0) / FPlatformTime::GetSecondsPerCycle64());
 
-		// @todo task timing - actual refresh rate needs to be reported by the RHI, rather than hardcoded to 60hz.
-		const double FrameCycles = (1 / 60.0) / FPlatformTime::GetSecondsPerCycle64();
-
 		static TOptional<uint64> WorkForecast;
-		static TOptional<FRHIFrameTiming> LastTiming;
+		static TOptional<UE::Tasks::Timing::FNodeRef> LastTiming;
 
 		// Drain the RHI frame data queue, even when frame pacing is disabled, to avoid leaks.
-		FRHIFrameTiming Timing;
-		extern RHI_API TSpscQueue<FRHIFrameTiming> GRHIFrameTimingQueue;
+		UE::Tasks::Timing::FNodeRef Timing;
+		extern RHI_API TSpscQueue<UE::Tasks::Timing::FNodeRef> GRHIFrameTimingQueue;
 		while (GRHIFrameTimingQueue.Dequeue(Timing))
 		{
 			LastTiming = Timing;
+
+			UE::Tasks::Timing::FNode::FResult Result = Timing->ComputeSlackAndWorkCycles();
+
+			// Don't count the duration of the swapchain node as "work" time, since this is simply the time the completed image remains on screen for.
+			Result.Work -= Timing->GetDuration();
 
 			if (bEnabled)
 			{
@@ -3108,25 +3110,28 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 				// reported critical path work time from the previous frame.
 				if (WorkForecast.IsSet())
 				{
-					WorkForecast = (*WorkForecast) * WorkForecastSmoothing + Timing.Work * (1.0 - WorkForecastSmoothing);
+					WorkForecast = (*WorkForecast) * WorkForecastSmoothing + Result.Work * (1.0 - WorkForecastSmoothing);
 				}
 				else
 				{
-					WorkForecast = Timing.Work;
+					WorkForecast = Result.Work;
 				}
 			}
 
 			// Keep the latest reported slack in a global to report it via stat unit
-			GSlackTime = Timing.Slack;
+			GSlackTime = Result.Slack;
 		}
 
 		if (bEnabled && LastTiming.IsSet() && WorkForecast.IsSet())
 		{
+			// The duration of the swapchain node represents the minimum time the image will be on-screen,
+			// i.e. the refresh rate the engine should be targeting.
+			const double FrameCycles = (*LastTiming)->GetDuration();
+
 			// Use the latest timing data and our work forecast to compute when we should start the next frame,
 			// such that all work for the frame is completed before the vblank deadline, with "target slack" milliseconds of spare time.
-
-			int64 FrameDelta = GFrameCounter - LastTiming->FrameNumber;
-			int64 NextFlipTime = FrameDelta * FrameCycles + LastTiming->EndTime;
+			int64 FrameDelta = GFrameCounter - (*LastTiming)->GetFrameNumber();
+			int64 NextFlipTime = FrameDelta * FrameCycles + (*LastTiming)->GetStartTime();
 
 			TargetStartTime = NextFlipTime - *WorkForecast - TargetSlack;
 

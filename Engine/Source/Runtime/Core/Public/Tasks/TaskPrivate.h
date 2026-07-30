@@ -140,15 +140,55 @@ namespace UE::Tasks
 
 		class FNode
 		{
+		public:
+			// Lower bits to reserve in FNode pointers for additional fields
+			static constexpr uint32 NumPackedBits = 1;
+
+			enum class EPrereqFlags
+			{
+				None = 0,
+				Continuation = 1 << 0,
+			};
+
+		private:
 			friend Private::FNodeAllocator;
 			friend Private::FTLSState;
 			friend FFrameResult;
 			friend FNodeRef;
 
-			struct FPrerequisiteLink
+			class FPrerequisiteLink
 			{
-				FNode* Node = nullptr;
+			private:
+				uintptr_t Node = 0;
 				FPrerequisiteLink* Next = nullptr;
+
+			public:
+				FPrerequisiteLink(FNode* Node, FPrerequisiteLink* Next, EPrereqFlags Flags)
+					: Node(reinterpret_cast<uintptr_t>(Node) | ((Flags & EPrereqFlags::Continuation) ? 1 : 0)))
+					, Next(Next)
+				{}
+
+				FNode* GetNode() const
+				{
+					return reinterpret_cast<FNode*>(Node & (~(1ull)));
+				}
+
+				FPrerequisiteLink* GetNext() const
+				{
+					return Next;
+				}
+
+				// Returns true if this prerequisite link is the continuation of a previous task on the same thread.
+				bool IsContinuation() const
+				{
+					return !!(Node & 1);
+				}
+			};
+
+			struct FPrerequisite
+			{
+				FNode const* Node;
+				bool bContinuation;
 			};
 
 			Private::FNodeAllocator* const Allocator;
@@ -175,7 +215,7 @@ namespace UE::Tasks
 			CORE_API FNode(Private::FNodeAllocator* Allocator);
 
 		public:
-			CORE_API void AddPrerequisite(FNode* Node);
+			CORE_API void AddPrerequisite(FNode* Node, EPrereqFlags Flags);
 
 			CORE_API void SetStartTime(uint64 Cycles);
 			CORE_API void SetEndTime  (uint64 Cycles);
@@ -195,11 +235,20 @@ namespace UE::Tasks
 			#endif
 				return EndCycles;
 			}
+			
+			uint64 GetDuration() const
+			{
+			#if UE_TASK_TIMING_DEBUG
+				check(bStarted);
+				check(bEnded);
+			#endif
+				return EndCycles - StartCycles;
+			}
 
 			inline uint64 GetFrameNumber() const;
 			inline FNode* CreateNode() const;
 
-			auto EnumeratePrerequisites()
+			auto EnumeratePrerequisites() const
 			{
 				struct FIterator
 				{
@@ -210,14 +259,18 @@ namespace UE::Tasks
 						{
 							FPrerequisiteLink* Current;
 
-							FNode* operator* () const
+							FPrerequisite operator* () const
 							{
-								return Current->Node;
+								return
+								{
+									.Node = Current->GetNode(),
+									.bContinuation = Current->IsContinuation()
+								};
 							}
 
 							FInstance& operator++()
 							{
-								Current = Current->Next;
+								Current = Current->GetNext();
 								return *this;
 							}
 
@@ -244,7 +297,20 @@ namespace UE::Tasks
 					.First = PrereqHead
 				};
 			}
+
+			struct FResult
+			{
+				uint64 Work = 0;
+				uint64 Slack = 0;
+			};
+
+			inline FResult ComputeSlackAndWorkCycles() const;
+
+		private:
+			static CORE_API FResult ComputeSlackAndWorkCycles(FNode const* RootNode, FNode const* SinkNode);
 		};
+
+		static_assert(alignof(FNode) >= (1 << FNode::NumPackedBits), "FNode alignment must be large enough to allow packing of additional fields in the lower pointer bits.");
 
 		class FNodeRef
 		{
@@ -346,35 +412,10 @@ namespace UE::Tasks
 			return Allocator->CreateNode();
 		}
 
-		class FFrameResult
+		inline FNode::FResult FNode::ComputeSlackAndWorkCycles() const
 		{
-			FNodeRef const SinkNode = nullptr;
-			FNodeRef const RootNode = nullptr;
-
-		public:
-			FFrameResult(FNode* SinkNode)
-				: SinkNode(SinkNode)
-				, RootNode(SinkNode ? SinkNode->Allocator->GetRootNode() : nullptr)
-			{}
-
-			uint64 GetStartTime() const
-			{
-				return RootNode->GetStartTime();
-			}
-
-			uint64 GetEndTime() const
-			{
-				return SinkNode->GetStartTime();
-			}
-
-			struct FResult
-			{
-				uint64 Work = 0;
-				uint64 Slack = 0;
-			};
-
-			CORE_API FResult ComputeSlackAndWorkCycles() const;
-		};
+			return ComputeSlackAndWorkCycles(Allocator->GetRootNode(), this);
+		}
 
 		CORE_API void SetFrameCounter(uint64 FrameCounter);
 		CORE_API TOptional<uint64> GetFrameCounter();
@@ -870,7 +911,7 @@ public:
 			{
 				if (TimingNode && Prerequisite.TimingNode)
 				{
-					TimingNode->AddPrerequisite(Prerequisite.TimingNode);
+					TimingNode->AddPrerequisite(Prerequisite.TimingNode, FNode::EPrereqFlags::None);
 				}
 			}
 		#endif
