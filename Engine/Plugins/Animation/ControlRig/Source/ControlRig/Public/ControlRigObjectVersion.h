@@ -152,6 +152,13 @@ struct FControlRigObjectVersion
 		// FSoftObjectPath, so a reference to a /Engine/Transient object is never recorded in the package.
 		OverridesStoreTransientOwnerStructByName,
 
+		// Overrides now record their owner struct as a hard package reference during reference collection
+		// (see FControlRigOverrideValue::Serialize / WithSerializerObjectReferences = Strong | Soft), so the
+		// owner struct's package is a real import/dependency of the saved package and is loaded ahead of the
+		// override. Assets saved at/after this version no longer need the load-time dynamic-import injection
+		// (UControlRigRuntimeAsset::InjectDynamicImportsFor) - that path only runs for older assets.
+		OverridesStoreOwnerStructAsHardImport,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
