@@ -3925,6 +3925,17 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 		return;
 	}
 
+	// Ctrl skips the menu and drops a getter, Alt drops a setter. Holding neither shows the menu.
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+	const bool bMakeGetter = ModifierKeys.IsControlDown();
+	const bool bMakeSetter = ModifierKeys.IsAltDown();
+
+	if (bMakeGetter || bMakeSetter)
+	{
+		Controller->AddVariableNode(ExternalVariable.GetName(), ExternalVariable.GetExtendedCPPType().ToString(), const_cast<UObject*>(ExternalVariable.GetCPPTypeObject()), bMakeGetter, FString(), InDropPosition, FString(), true, true);
+		return;
+	}
+
 	FMenuBuilder MenuBuilder(true, NULL);
 	const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *ExternalVariable.GetName().ToString()));
 
@@ -4218,6 +4229,17 @@ void FRigVMEditorBase::OnGraphNodeDropToPerform(TSharedPtr<FDragDropOperation> I
 							{
 								if (URigVMController* Controller = TargetRigBlueprint->GetRigVMClient()->GetController(Graph))
 								{
+									// Ctrl skips the menu and drops a getter, Alt drops a setter. Holding neither shows the menu.
+									const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+									const bool bMakeGetter = ModifierKeys.IsControlDown();
+									const bool bMakeSetter = ModifierKeys.IsAltDown();
+
+									if (bMakeGetter || bMakeSetter)
+									{
+										Controller->AddVariableNode(LocalVariable.Name, LocalVariable.CPPType, LocalVariable.CPPTypeObject, bMakeGetter, LocalVariable.DefaultValue, FDeprecateSlateVector2D(InNodePosition), FString(), true, true);
+										return;
+									}
+
 									FMenuBuilder MenuBuilder(true, nullptr);
 									const FText VariableNameText = FText::FromName( LocalVariable.Name );
 
