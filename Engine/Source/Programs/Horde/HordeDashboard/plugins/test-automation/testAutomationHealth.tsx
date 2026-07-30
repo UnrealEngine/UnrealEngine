@@ -28,6 +28,7 @@ const harnessColors = new DomainNameColors();
 
 const healthBadgeBackground = () => dashboard.darktheme? "#67676748" : "#8f8f8f9e";
 const textEmphasisColor = () => dashboard.darktheme? "#ffffff75" : "#00000075";
+const badgeLightTextColor = () => dashboard.darktheme? "#ffffffe0" : "#ffffff";
 const borderCardColor = () => dashboard.darktheme ? "#2D2B29" : "#EDEBE9";
 
 // Makes the Pivot's outer container fill its parent so the tab content (e.g. the Issues DetailsList) can grow to the available height.
@@ -104,7 +105,7 @@ const renderIssuesBadge = (item: TestHealthItem): JSX.Element => {
                         padding: 3, borderRadius: 4, height: 24, width: 80, cursor: 'inherit'
                     }}
                     horizontal verticalAlign="center" horizontalAlign="center" grow>
-                    <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap'}}>{issuesText}</Text>
+                    <Text style={{textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', color: totalIssues > 0? badgeLightTextColor() : undefined}}>{issuesText}</Text>
                 </Stack>
             </HoverCard>
 }

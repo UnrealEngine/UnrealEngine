@@ -131,7 +131,7 @@ export const getStatusColors = (): Map<StatusColor, string> => {
                 [StatusColor.Success, dashboardStatusColors.get(StatusColor.Success)!],
                 [StatusColor.Warnings, dashboardStatusColors.get(StatusColor.Warnings)!],
                 [StatusColor.Failure, dashboardStatusColors.get(StatusColor.Failure)!],
-                [StatusColor.Skipped,  dashboard.darktheme ? "#c5c4c3ff" : "#a1a1a1ff"],
+                [StatusColor.Skipped,  dashboard.darktheme ? "#c5c4c3ff" : "rgb(62, 62, 62)"],
                 [StatusColor.Unspecified, dashboardStatusColors.get(StatusColor.User1)!],
                 [StatusColor.Waiting, dashboardStatusColors.get(StatusColor.Waiting)!]
             ]);
