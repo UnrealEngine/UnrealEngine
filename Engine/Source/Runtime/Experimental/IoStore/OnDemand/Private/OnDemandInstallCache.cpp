@@ -2917,9 +2917,10 @@ private:
 	bool										Resolve(FIoRequestImpl* Request);
 	bool										ResolveFromCas(FCacheState& CacheState, FIoRequestImpl* Request);
 	void										CompleteRequest(FIoRequestImpl* Request, EIoErrorCode Status);
-	FResult										Flush(EOnDemandInstallCasType CasType);
 	FResult										FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
+	FResult										ForceFlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks = 0);
 	FResult										FlushPendingChunksImpl(FCacheState& CacheState, const FPendingChunks& Chunks, int64 UtcAccessTicks, int32& OutFlushedChunkCount);
+	FResult										FlushCas(FCacheState& CacheState);
 	FString										GetJournalFilename() const { return CacheDirectory / TEXT("cas.jrn"); }
 	FString										GetSnapshotFilename() const { return CacheDirectory / TEXT("cas.snp"); }
 	FCacheState*								GetCacheState(EOnDemandInstallCasType CacheType);
@@ -3223,8 +3224,7 @@ void FOnDemandInstallCache::Shutdown()
 
 	for (FCacheState& CacheState : CacheStates)
 	{
-		int32 FlushedChunkCount = 0;
-		if (FResult Result = FlushPendingChunksImpl(CacheState, CacheState.PendingChunks, 0, FlushedChunkCount); Result.HasError())
+		if (FResult Result = FlushCas(CacheState); Result.HasError())
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to flush pending chunks on shutdown for %ls, reason '%ls'", 
 				LexToString(CacheState.Cas.GetType()), *Result.GetError().GetErrorMessage(true).ToString());
@@ -3892,13 +3892,6 @@ FResult FOnDemandInstallCache::PutChunkInternal(EOnDemandInstallCasType CasType,
 
 	if (CacheState->PendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
 	{
-		const uint64 TotalBlockSize = CacheState->Cas.GetTotalBlockSize();
-		if (TotalBlockSize + CacheState->PendingChunks.TotalSize > CacheState->MaxCacheSize)
-		{
-			// Special error for a full cache so the calling code can decide what to do
-			return MakeError(OnDemand::InstallerCacheFullError(CasType));
-		}
-
 		if (FResult Result = FlushPendingChunks(*CacheState, CacheState->PendingChunks); Result.HasError())
 		{
 			return Result;
@@ -4493,14 +4486,17 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 		FResult PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkMetadata.CreationTime);
 		if (PutResult.HasError() && PutResult.GetError() != OnDemand::InstallerCacheFullError)
 		{
-			OutResult = MakeError(PutResult.StealError());
+			OutResult = MoveTemp(PutResult);
 		}
 		else if (PutResult.HasError() && PutResult.GetError() == OnDemand::InstallerCacheFullError)
 		{
 			uint64 PendingSize = Chunk.DiskSize;
 			for (const FDefragChunk& PendingChunk : DefragChunksView)
 			{
-				PendingSize += PendingChunk.DiskSize;
+				if (PendingChunk.CasLoc.IsValid())
+				{
+					PendingSize += PendingChunk.DiskSize;
+				}
 			}
 
 			// Remove any already harvested pending chunks from the CAS before purging so they don't pin the block.
@@ -4512,7 +4508,6 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 				// Purge should be safe becuse it will only remove unreffed blocks.
 				// Defrag may move reffed chunks.
 
-				// TODO: does this need to be here? Can we move the installer code that does this into the cache and just have this code once?
 				bool bDidJitDefrag = false;
 				OutResult = PurgeInternal(CasType, PendingSize, &bDidJitDefrag);
 				if (!OutResult.HasError())
@@ -4530,6 +4525,13 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 								PendingDefragChunk.CasLoc = FCasLocation::Invalid;
 							}
 						}
+
+						const FCasLocation NewCasLoc = CacheState->Cas.FindChunk(Chunk.Hash, SkipLock);
+						if (Chunk.CasLoc != NewCasLoc)
+						{
+							// Chunk got moved by JIT defrag, skip
+							continue;
+						}
 					}
 
 					PutResult = PutChunkInternal(CasType, MoveTemp(Buffer), Chunk.Hash, ChunkMetadata.CreationTime);
@@ -4537,7 +4539,7 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 					{
 						if (PutResult.GetError() == InstallerCacheFullError)
 						{
-							UE_LOGF(LogIoStoreOnDemand, Error, "Insuffucient cache space after purge, this should never happen. CasType: %ls", LexToString(CasType));
+							UE_LOGF(LogIoStoreOnDemand, Error, "Insufficient cache space after eager defrag purge, this should never happen. CasType: %ls", LexToString(CasType));
 							ensure(false);
 						}
 
@@ -4549,7 +4551,8 @@ FResult FOnDemandInstallCache::EagerDefragInternal(EOnDemandInstallCasType CasTy
 
 		if (OutResult.HasError())
 		{
-			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Eager Defrag put chunk %ls failed", *LexToString(Chunk.Hash));
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag put chunk %ls failed with result %ls", 
+				*LexToString(Chunk.Hash), *OutResult.GetError().GetErrorMessage(true).ToString());
 			break;
 		}
 		else
@@ -4574,11 +4577,17 @@ FResult FOnDemandInstallCache::ConditionallyFlushInstall(FInstallCacheHandle& In
 	FResult Result = MakeValue();
 
 	// Cannot read from pending buffer for MMap chunks, must flush to disk
-	if (Handle->bUsed[EOnDemandInstallCasType::MMap])
+	if (!Handle->bUsed[EOnDemandInstallCasType::MMap])
 	{
-		// TODO: this could be a partial flush if pending chunks was sorted by request
-		Result = Flush(EOnDemandInstallCasType::MMap);
+		return Result;
 	}
+
+	// TODO: this could be a partial flush if pending chunks was sorted by request
+	
+	FCacheState* CacheState = GetCacheState(EOnDemandInstallCasType::MMap);
+	checkf(CacheState, TEXT("CAS %s is not configured! How has it been used?"), LexToString(EOnDemandInstallCasType::MMap));
+
+	Result = FlushCas(*CacheState);
 
 	return Result;
 }
@@ -5553,7 +5562,7 @@ FResult FOnDemandInstallCache::Defrag(
 						UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
 					}
 
-					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
+					if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 					{
 						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 						return Result;
@@ -5574,7 +5583,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 				if (DefragPendingChunks.TotalSize > FPendingChunks::MaxPendingBytes)
 				{
-					if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
+					if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 					{
 						FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 						return Result;
@@ -5600,7 +5609,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 			FileHandle.Reset();
 
-			if (FResult Result = FlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
+			if (FResult Result = ForceFlushPendingChunks(CacheState, DefragPendingChunks, DefragBlock.LastAccess); Result.HasError())
 			{
 				FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 				return Result;
@@ -5788,27 +5797,19 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 	return CacheUsage;
 }
 
-FResult FOnDemandInstallCache::Flush(EOnDemandInstallCasType CasType)
+FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks)
 {
-	using namespace UE::IoStore::OnDemand;
-	FCacheState* CacheState = GetCacheState(CasType);
-	if (CacheState == nullptr)
+	const uint64 TotalBlockSize = CacheState.Cas.GetTotalBlockSize();
+	if (TotalBlockSize + Chunks.TotalSize > CacheState.MaxCacheSize)
 	{
-		return MakeCasError<void>(
-			CasType, ECasErrorCode::WriteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+		// Special error for a full cache so the calling code can decide what to do
+		return MakeError(OnDemand::InstallerCacheFullError(CacheState.Cas.GetType()));
 	}
 
-	if (FResult Result = FlushPendingChunks(*CacheState, CacheState->PendingChunks); Result.HasError())
-	{
-		return Result;
-	}
-	check(CacheState->PendingChunks.IsEmpty());
-
-	CacheState->Cas.Compact();
-	return MakeValue();
+	return ForceFlushPendingChunks(CacheState, Chunks, UtcAccessTicks);
 }
 
-FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks)
+FResult FOnDemandInstallCache::ForceFlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks)
 {
 	if (Chunks.IsEmpty())
 	{
@@ -5827,7 +5828,7 @@ FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPend
 	{
 		Chunks.Dequeue(FlushedChunkCount);
 	}
-	
+
 	return Result;
 }
 
@@ -6076,6 +6077,49 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 	FResult Result = MakeValue();
 	FOnDemandInstallCacheStats::OnFlush(CacheState.Cas.GetType(), Result, TotalCasBytes, bFromDefrag);
+	return Result;
+}
+
+FResult FOnDemandInstallCache::FlushCas(FCacheState& CacheState)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	FResult Result = MakeValue();
+
+	FResult FlushResult = FlushPendingChunks(CacheState, CacheState.PendingChunks);
+	if (FlushResult.HasError() && FlushResult.GetError() != InstallerCacheFullError)
+	{
+		Result = MoveTemp(FlushResult);
+	}
+	else if (FlushResult.HasError() && FlushResult.GetError() == InstallerCacheFullError)
+	{
+		Result = PurgeInternal(CacheState.Cas.GetType(), 0);
+		if (!Result.HasError())
+		{
+			FlushResult = FlushPendingChunks(CacheState, CacheState.PendingChunks);
+			if (FlushResult.HasError())
+			{
+				if (FlushResult.GetError() == InstallerCacheFullError)
+				{
+					UE_LOGF(LogIoStoreOnDemand, Error, "Insufficient cache space after FlushCas purge, this should never happen. CasType: %ls", LexToString(CacheState.Cas.GetType()));
+					ensure(false);
+				}
+
+				Result = MoveTemp(FlushResult);
+			}
+		}
+	}
+
+	if (!Result.HasError())
+	{
+		check(CacheState.PendingChunks.IsEmpty());
+		CacheState.Cas.Compact();
+	}
+	else
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FlushCas failed with result %ls", *Result.GetError().GetErrorMessage(true).ToString());
+	}
+
 	return Result;
 }
 
