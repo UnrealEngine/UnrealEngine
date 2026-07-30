@@ -40,7 +40,7 @@ FGameInputDeviceContainer::FGameInputDeviceContainer(
 		return;
 	}
 
-	// Initalize the App Local ID, which should never change on this container
+	// Initialize the App Local ID, which should never change on this container
 	if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device))
 	{
 		LocalDeviceId = Info->deviceId;
@@ -62,7 +62,7 @@ void FGameInputDeviceContainer::SetMessageHandler(const TSharedRef<FGenericAppli
 	MessageHandler = InMessageHandler;
 }
 
-void FGameInputDeviceContainer::InitalizeDeviceProcessors()
+void FGameInputDeviceContainer::InitializeDeviceProcessors()
 {
 	if (!Device)
 	{
@@ -74,10 +74,17 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors()
 
 	const GameInputKind DeviceKind = Info->supportedInput;
 
-	UE_LOGF(LogGameInput, Log, "InitalizeDeviceProcessors for device kind %ls with an allowed kind of %ls", *UE::GameInput::LexToString(DeviceKind), *UE::GameInput::LexToString(AllowedGameInputKinds));
+	UE_LOGF(LogGameInput, Log, "InitializeDeviceProcessors for device kind %ls with an allowed kind of %ls", *UE::GameInput::LexToString(DeviceKind), *UE::GameInput::LexToString(AllowedGameInputKinds));
 
-	InitalizeDeviceProcessors_Impl();
+	InitializeDeviceProcessors_Impl();
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FGameInputDeviceContainer::InitalizeDeviceProcessors()
+{
+	InitializeDeviceProcessors();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FGameInputDeviceContainer::RecreateDeviceProcessors(const GameInputKind InAllowedGameInputKinds)
 {
@@ -92,10 +99,10 @@ void FGameInputDeviceContainer::RecreateDeviceProcessors(const GameInputKind InA
 	Processors.Empty();
 
 	// Create them again with the new allowed input kinds
-	InitalizeDeviceProcessors();
+	InitializeDeviceProcessors();
 }
 
-void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
+void FGameInputDeviceContainer::InitializeDeviceProcessors_Impl()
 {
 	if (!Device)
 	{
@@ -207,6 +214,13 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 	}
 #endif
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
+{
+	InitializeDeviceProcessors_Impl();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInput, const GameInputKind CurrentSupportedKind, const GameInputKind ProcessedKindsForPlatformUserThisFrame)
 {

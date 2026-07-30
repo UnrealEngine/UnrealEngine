@@ -160,7 +160,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 FGameInputDeviceContainer* FGameInputWindowsInputDevice::CreateDeviceData(IGameInputDevice* InDevice)
 {
 	TSharedPtr<FGameInputDeviceContainer> Container = MakeShared<FGameInputDeviceContainer>(MessageHandler, InDevice, GetCurrentGameInputKindSupport());
-	Container->InitalizeDeviceProcessors();
+	Container->InitializeDeviceProcessors();
 
 	// If this device has any processors assigned to it (meaning that it can send input events) then we want to assign it a new 
 	// input device id. If there are no processors assigned to it, then it can't possibly send input events, so don't bother

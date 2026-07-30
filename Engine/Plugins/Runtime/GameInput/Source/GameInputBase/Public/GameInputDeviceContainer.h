@@ -29,6 +29,9 @@ public:
 	virtual ~FGameInputDeviceContainer() = default;
 
 	/** Create any device processors necessary for this Game Input device to process input and send input events */
+	UE_API void InitializeDeviceProcessors();
+
+	UE_DEPRECATED(6.0, "InitalizeDeviceProcessors was misspelled. Call InitializeDeviceProcessors instead.")
 	UE_API void InitalizeDeviceProcessors();
 
 	/**
@@ -96,8 +99,13 @@ public:
 protected:
 
 	/** Create any device processors necessary for this Game Input device to process input and send input events */
-	UE_API virtual void InitalizeDeviceProcessors_Impl();
-	
+	UE_API virtual void InitializeDeviceProcessors_Impl();
+
+	// Note: final, so that any subclass still overriding the misspelled name gets a hard compile error
+	// rather than silently never being called again.
+	UE_DEPRECATED(6.0, "InitalizeDeviceProcessors_Impl was misspelled. Override InitializeDeviceProcessors_Impl instead.")
+	UE_API virtual void InitalizeDeviceProcessors_Impl() final;
+
 	/** Message handler that we can use to tell the engine about input events */
 	TSharedRef<FGenericApplicationMessageHandler> MessageHandler;
 
