@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PSOPrecacheComponent.h"
 #if WITH_EDITORONLY_DATA
 #include "RHIFeatureLevel.h"
 #endif
@@ -141,6 +142,11 @@ public:
 	 */	
 	COMPUTEFRAMEWORK_API bool HasKernelResourcesPendingShaderCompilation() const;
 
+	/** Accessor used by FPSOPrecacheFinishedTask to flip the completion state when the precache events finish. */
+	inline FPSOPrecacheComponentData& GetPSOPrecacheComponentData() { return PSOPrecacheComponentData; }
+
+	static COMPUTEFRAMEWORK_API bool IsPSOPrecachingEnabled();
+
 protected:
 	//~ Begin UObject Interface.
 	COMPUTEFRAMEWORK_API void Serialize(FArchive& Ar) override;
@@ -195,6 +201,24 @@ private:
 	void ShaderCompileCompletionCallback(FComputeKernelResource const* KernelResource);
 #endif
 
+	/**
+	 * Request PSO precaching / shader preloading of this graph's compute kernel shaders (once per asset).
+	 * Mirrors the Niagara emitter compute precache: enumerates all kernel permutations and feeds them to
+	 * RequestPrecachePSOs(Global). The resulting completion events drive the IsPSOPrecaching() gate so
+	 * consumers can defer dispatch until the kernel shaders are resident (avoids the blocking shader load).
+	 */
+	void PrecacheKernelPSOs();
+
+	/** True while this graph's kernel-shader precache/preload is still outstanding. */
+	bool IsPSOPrecaching() const;
+
+	/**
+	 * True while this graph's kernel-shader precache/preload is still outstanding, boosting the outstanding
+	 * requests to the given priority. Proxy creation is blocked on these requests, so they need to jump ahead
+	 * of the lower-priority work they would otherwise queue behind.
+	 */
+	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority PSOPrecachePriority = EPSOPrecachePriority::High) const;
+
 private:
 	/** 
 	 * Each kernel requires an associated FComputeKernelResource object containing the shader resources.
@@ -244,4 +268,10 @@ private:
 	
 	/** Render proxy that owns all render thread resources. */
 	FComputeGraphRenderProxy* RenderProxy = nullptr;
+
+	/** Gate state for kernel-shader PSO precache/preload (shared across all instances of this graph asset).
+	 *  IsPSOPrecacheCalled() doubles as the "already launched" guard for PrecacheKernelPSOs().
+	 *  Mutable so the const CreateRenderProxy() can boost precache priority while it is blocked on the gate.
+	 */
+	mutable FPSOPrecacheComponentData PSOPrecacheComponentData;
 };

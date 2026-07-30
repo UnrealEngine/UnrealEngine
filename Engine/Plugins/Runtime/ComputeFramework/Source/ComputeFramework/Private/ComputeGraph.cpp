@@ -10,13 +10,16 @@
 #include "ComputeFramework/ComputeKernelPermutationSet.h"
 #include "ComputeFramework/ComputeKernelPermutationVector.h"
 #include "ComputeFramework/ComputeKernel.h"
+#include "ComputeFramework/ComputeKernelShader.h"
 #include "ComputeFramework/ComputeKernelShared.h"
 #include "ComputeFramework/ComputeKernelSource.h"
 #include "ComputeFramework/ComputeSource.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
+#include "PSOPrecache.h"
 #include "ComputeFramework/ShaderParameterMetadataAllocation.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/App.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -31,6 +34,18 @@
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComputeGraph)
+
+static int32 GComputeGraphPreloadShaders = 1;
+static FAutoConsoleVariableRef CVarComputeGraphPreloadShaders(
+	TEXT("r.ComputeFramework.PreloadShaders"),
+	GComputeGraphPreloadShaders,
+	TEXT("Whether to preload compute graph kernel shaders and gate proxy creation until they are resident.\n")
+	TEXT("Clearing this at runtime also releases graphs whose preload is still in flight, but their proxies are\n")
+	TEXT("only rebuilt the next time UpdateResources() runs.\n")
+	TEXT("0 = Disabled - compute graphs create their render proxy immediately and may hitch on first dispatch.\n")
+	TEXT("1 = Enabled (Default) - kernel shader groups are preloaded; the render proxy is withheld until resident\n")
+	TEXT("    when the PSO precache proxy creation strategy is DelayUntilPSOPrecached."),
+	ECVF_Default);
 
 UComputeGraph::UComputeGraph() = default;
 
@@ -561,6 +576,9 @@ void UComputeGraph::UpdateResources(bool bSync)
 #endif
 
 	ReleaseRenderProxy(RenderProxy);
+
+	PrecacheKernelPSOs();
+
 	RenderProxy = CreateRenderProxy();
 }
 
@@ -569,9 +587,93 @@ bool UComputeGraph::HasKernelResourcesPendingShaderCompilation() const
 	return !KernelResourceIndicesPendingShaderCompilation.IsEmpty();
 }
 
+bool UComputeGraph::IsPSOPrecachingEnabled()
+{
+	return GComputeGraphPreloadShaders > 0 && IsComponentPSOPrecachingEnabled();
+}
+
 FComputeGraphRenderProxy const* UComputeGraph::GetRenderProxy() const 
 {
 	return RenderProxy;
+}
+
+void UComputeGraph::PrecacheKernelPSOs()
+{
+#if UE_WITH_PSO_PRECACHING
+	if (!IsPSOPrecachingEnabled() || PSOPrecacheComponentData.IsPSOPrecacheCalled())
+	{
+		return;
+	}
+
+	if (HasKernelResourcesPendingShaderCompilation())
+	{
+		return;
+	}
+
+	// Build the precache entries.
+	FPSOPrecacheDataArray PSOPrecacheDataArray;
+	for (int32 KernelIndex = 0; KernelIndex < KernelResources.Num(); ++KernelIndex)
+	{
+		FComputeKernelResource const* KernelResource = KernelResources[KernelIndex].Get();
+		if (KernelResource == nullptr)
+		{
+			continue;
+		}
+
+		const int32 NumPermutations = KernelResource->GetNumPermutations();
+		for (int32 PermutationId = 0; PermutationId < NumPermutations; ++PermutationId)
+		{
+			TShaderRef<FComputeKernelShader> Shader = KernelResource->GetShaderGameThread(PermutationId);
+			if (!Shader.IsValid())
+			{
+				continue;
+			}
+
+			FPSOPrecacheData Data;
+			Data.Type = FPSOPrecacheData::EType::Compute;
+			Data.SetComputeShader(Shader);
+			PSOPrecacheDataArray.Add(MoveTemp(Data));
+		}
+	}
+
+	FPSOPrecacheRequestResultArray PSOPrecacheRequestResultArray = RequestPrecachePSOs(EPSOPrecacheType::Global, PSOPrecacheDataArray);
+	FGraphEventArray PreloadEvents;
+	for (const FPSOPrecacheRequestResult& Result : PSOPrecacheRequestResultArray)
+	{
+		if (Result.AsyncCompileEvent.IsValid())
+		{
+			PreloadEvents.Add(Result.AsyncCompileEvent);
+		}
+	}
+
+	TArray<FMaterialPSOPrecacheRequestID> EmptyRequestIDs;
+	PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, EmptyRequestIDs, PreloadEvents,
+		[WeakThis = TWeakObjectPtr<UComputeGraph>(this)]()
+		{
+			if (UComputeGraph* Graph = WeakThis.Get())
+			{
+				Graph->UpdateResources();
+			}
+		});
+#endif // UE_WITH_PSO_PRECACHING
+}
+
+bool UComputeGraph::IsPSOPrecaching() const
+{
+#if UE_WITH_PSO_PRECACHING
+	return PSOPrecacheComponentData.IsPSOPrecaching();
+#else
+	return false;
+#endif // UE_WITH_PSO_PRECACHING
+}
+
+bool UComputeGraph::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority PSOPrecachePriority) const
+{
+#if UE_WITH_PSO_PRECACHING
+	return PSOPrecacheComponentData.CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority);
+#else
+	return false;
+#endif // UE_WITH_PSO_PRECACHING
 }
 
 namespace
@@ -656,7 +758,16 @@ FComputeGraphRenderProxy* UComputeGraph::CreateRenderProxy() const
 	{
 		return nullptr;
 	}
-	
+
+#if UE_WITH_PSO_PRECACHING
+	// Gate on IsPSOPrecachingEnabled() as well so clearing r.ComputeFramework.PreloadShaders releases graphs
+	// whose preload is already in flight, instead of withholding the proxy until those events complete.
+	if (CheckPSOPrecachingAndBoostPriority() && IsPSOPrecachingEnabled() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		return nullptr;
+	}
+#endif // UE_WITH_PSO_PRECACHING
+
 	FComputeGraphRenderProxy* Proxy = new FComputeGraphRenderProxy;
 	Proxy->GraphName = GetFName();
 	Proxy->ShaderParameterMetadataAllocations = MakeUnique<FShaderParametersMetadataAllocations>();

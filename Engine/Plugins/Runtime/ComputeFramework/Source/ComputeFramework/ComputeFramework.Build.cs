@@ -10,6 +10,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"RHI", // We include RHIDefinitions.h in a public header, which is required for the symbol HAS_GPU_STATS
+					"Engine", // ComputeGraph.h exposes FPSOPrecacheComponentData (PSOPrecacheComponent.h) by value
 				}
 			);
 
@@ -18,7 +19,6 @@ namespace UnrealBuildTool.Rules
                 {
                     "Core",
 					"CoreUObject",
-					"Engine",
 					"Projects",
 					"RenderCore",
 					"Renderer",

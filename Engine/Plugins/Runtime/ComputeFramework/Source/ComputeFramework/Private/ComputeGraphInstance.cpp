@@ -85,9 +85,8 @@ bool FComputeGraphInstance::EnqueueWork(
 	FComputeGraphRenderProxy const* GraphRenderProxy = InComputeGraph->GetRenderProxy();
 	if (GraphRenderProxy == nullptr)
 	{
-		// This can happen if we have deferred compilation.
-		// Trigger compilation now.
-		ensure(ComputeFramework::IsDeferredCompilation());
+		// This can happen if we have deferred compilation or PSO precaching
+		ensure(ComputeFramework::IsDeferredCompilation() || UComputeGraph::IsPSOPrecachingEnabled());
 
 		InComputeGraph->UpdateResources();
 		return false;
