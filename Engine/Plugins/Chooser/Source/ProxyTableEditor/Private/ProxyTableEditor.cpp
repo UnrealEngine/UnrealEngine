@@ -2,57 +2,61 @@
 
 #include "ProxyTableEditor.h"
 
+#include "AssetBrowserFilter.h"
 #include "AssetViewUtils.h"
-#include "Framework/Docking/TabManager.h"
-#include "Modules/ModuleManager.h"
-#include "Styling/AppStyle.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "PropertyEditorModule.h"
-#include "IDetailsView.h"
-#include "Editor.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Widgets/Input/SHyperlink.h"
-#include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Input/SComboButton.h"
-#include "SAssetDropTarget.h"
-#include "SClassViewer.h"
-#include "SourceCodeNavigation.h"
-#include "ProxyTable.h"
+#include "Chooser.h"
 #include "ClassViewerFilter.h"
+#include "ContentBrowserModule.h"
 #include "DetailLayoutBuilder.h"
-#include "IPropertyAccessEditor.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "DragAndDrop/AssetDragDropOp.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
-#include "GraphEditorSettings.h"
-#include "IDetailCustomization.h"
-#include "ObjectChooserClassFilter.h"
-#include "ScopedTransaction.h"
-#include "ObjectChooserWidgetFactories.h"
-#include "IObjectChooser.h"
-#include "Widgets/Layout/SSeparator.h"
-#include "Widgets/Colors/SColorBlock.h"
-#include "PropertyCustomizationHelpers.h"
-#include "ProxyTableEditorCommands.h"
-#include "LookupProxy.h"
-#include "SPropertyAccessChainWidget.h"
-#include "Widgets/Input/SSearchBox.h"
-#include "Widgets/Layout/SScrollBox.h"
-#include "ToolMenus.h"
-#include "UnrealExporter.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "Exporters/Exporter.h"
 #include "Factories.h"
-#include "Misc/StringOutputDevice.h"
-#include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "GraphEditorSettings.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "IContentBrowserSingleton.h"
-#include "ContentBrowserModule.h"
-#include "AssetBrowserFilter.h"
-#include "Editor/AssetReferenceFilter.h"
-#include "Chooser.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "DragAndDrop/AssetDragDropOp.h"
+#include "IDetailCustomization.h"
+#include "IDetailsView.h"
+#include "IObjectChooser.h"
+#include "IPropertyAccessEditor.h"
 #include "Internationalization/Text.h"
+#include "LookupProxy.h"
+#include "Misc/StringOutputDevice.h"
+#include "Modules/ModuleManager.h"
 #include "ObjectChooser_Asset.h"
+#include "ObjectChooserClassFilter.h"
+#include "ObjectChooserWidgetFactories.h"
+#include "PropertyCustomizationHelpers.h"
+#include "PropertyEditorModule.h"
+#include "ProxyTable.h"
+#include "ProxyTableEditorCommands.h"
+#include "SAssetDropTarget.h"
+#include "SClassViewer.h"
+#include "ScopedTransaction.h"
+#include "SPropertyAccessChainWidget.h"
+#include "SProxyGroupHeaderRow.h"
+#include "SProxyRowHandle.h"
+#include "SProxyTableRow.h"
+#include "SourceCodeNavigation.h"
+#include "Styling/AppStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "ToolMenus.h"
+#include "UnrealExporter.h"
+#include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SHyperlink.h"
+#include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ProxyTableEditor)
 
@@ -230,6 +234,10 @@ void FProxyTableEditor::BindCommands()
 		Commands.RemoveOverride,
 		FExecuteAction::CreateSP(this, &FProxyTableEditor::RemoveOverrideOnSelectedRows),
 		FCanExecuteAction::CreateSP(this, &FProxyTableEditor::CanRemoveOverrideSelection));
+
+	ToolkitCommands->MapAction(
+		Commands.AddGroup,
+		FExecuteAction::CreateSP(this, &FProxyTableEditor::AddGroup));
 }
 
 void FProxyTableEditor::InitEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, const TArray<UObject*>& ObjectsToEdit, FGetDetailsViewObjects GetDetailsViewObjects )
@@ -560,747 +568,6 @@ TSharedRef<SWidget> FProxyTableEditor::BuildAssetBrowserContent()
 	return ContentBrowserModule.Get().CreateAssetPicker(Config);
 }
 
-
-class FProxyRowDragDropOp : public FDecoratedDragDropOp
-{
-public:
-	DRAG_DROP_OPERATOR_TYPE(FProxyRowDragDropOp, FDecoratedDragDropOp)
-
-	TWeakObjectPtr<UProxyTable> SourceTable;
-	TArray<int32> SourceRowIndices;  // sorted ascending in source coordinates
-	TArray<FProxyEntry> Entries;     // snapshot — used directly at drop time
-
-	static TSharedRef<FProxyRowDragDropOp> New(UProxyTable* InSourceTable, TArray<int32> InSourceIndices, TArray<FProxyEntry> InEntries)
-	{
-		TSharedRef<FProxyRowDragDropOp> Operation = MakeShareable(new FProxyRowDragDropOp());
-		Operation->SourceTable = InSourceTable;
-		Operation->SourceRowIndices = MoveTemp(InSourceIndices);
-		Operation->Entries = MoveTemp(InEntries);
-		Operation->DefaultHoverText = Operation->Entries.Num() == 1
-			? LOCTEXT("Proxy Row", "Proxy Row")
-			: FText::Format(LOCTEXT("Proxy Rows Plural", "{0} Proxy Rows"), FText::AsNumber(Operation->Entries.Num()));
-		Operation->CurrentHoverText = Operation->DefaultHoverText;
-		Operation->Construct();
-		return Operation;
-	}
-};
-
-class SProxyRowHandle : public SCompoundWidget
-{
-public:
-	SLATE_BEGIN_ARGS(SProxyRowHandle)
-	{}
-	SLATE_ARGUMENT(FProxyTableEditor*, Editor)
-	SLATE_ARGUMENT(TSharedPtr<FProxyTableEditor::FProxyTableRow>, Row)
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs)
-	{
-		ProxyEditor = InArgs._Editor;
-		Row = InArgs._Row;
-
-		ChildSlot
-		[
-			SNew(SBox).Padding(0.0f).HAlign(HAlign_Center).VAlign(VAlign_Center).WidthOverride(16.0f)
-			[
-				SNew(SImage).Image(FCoreStyle::Get().GetBrush("VerticalBoxDragIndicatorShort"))
-			]
-		];
-	}
-
-	FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
-	{
-		if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton
-			&& !MouseEvent.IsControlDown() && !MouseEvent.IsShiftDown())
-		{
-			// If the row isn't already selected, select it before arming the drag
-			// so the user doesn't have to click twice.
-			if (!ProxyEditor->IsRowSelected(Row))
-			{
-				ProxyEditor->SelectRow(Row);
-			}
-			return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
-		}
-		return SCompoundWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
-	}
-
-	FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
-	{
-		UProxyTable* SourceTable = Row.IsValid() ? Row->ProxyTable.Get() : nullptr;
-		if (!SourceTable)
-		{
-			return FReply::Unhandled();
-		}
-
-		// Drag the full multi-selection when the user grabs the handle of one of the
-		// selected rows in the current table; otherwise drag just the clicked row
-		// (covers cross-table copy from inherited rows).
-		TArray<int32> Indices;
-		if (SourceTable == ProxyEditor->GetProxyTable())
-		{
-			Indices = ProxyEditor->GetSelectedRowIndicesInCurrentTable();
-		}
-		if (Indices.IsEmpty() && SourceTable->Entries.IsValidIndex(Row->RowIndex))
-		{
-			Indices.Add(Row->RowIndex);
-		}
-		if (Indices.IsEmpty())
-		{
-			return FReply::Unhandled();
-		}
-
-		TArray<FProxyEntry> Snapshot;
-		Snapshot.Reserve(Indices.Num());
-		for (int32 Index : Indices)
-		{
-			Snapshot.Add(SourceTable->Entries[Index]);
-		}
-
-		TSharedRef<FProxyRowDragDropOp> DragDropOp = FProxyRowDragDropOp::New(SourceTable, MoveTemp(Indices), MoveTemp(Snapshot));
-		return FReply::Handled().BeginDragDrop(DragDropOp);
-	}
-
-private:
-	FProxyTableEditor* ProxyEditor = nullptr;
-	TSharedPtr<FProxyTableEditor::FProxyTableRow> Row;
-};
-
-
-class SProxyTableRow : public SMultiColumnTableRow<TSharedPtr<FProxyTableEditor::FProxyTableRow>>
-{
-public:
-	SLATE_BEGIN_ARGS(SProxyTableRow) {}
-		/** The list item for this row */
-		SLATE_ARGUMENT(TSharedPtr<FProxyTableEditor::FProxyTableRow>, Entry)
-		SLATE_ARGUMENT(FProxyTableEditor*, Editor)
-	SLATE_END_ARGS()
-
-	static constexpr int SpecialIndex_AddRow = -1;
-	static constexpr int SpecialIndex_InheritedFrom = -2;
-
-	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
-	{
-		Row = Args._Entry;
-		Editor = Args._Editor;
-
-		SMultiColumnTableRow<TSharedPtr<FProxyTableEditor::FProxyTableRow>>::Construct(
-			FSuperRowType::FArguments(),
-			OwnerTableView
-		);
-	}
-
-	// Wraps a cell with a consistent minimum height (so the row pitch doesn't jump when the
-	// underlying Value widget switches between its read-only and editable variants on override
-	// toggle) and a translucent green tint background on InheritedOverridden rows.
-	//
-	// Hit-test-invisible so clicks pass through to the underlying widget. SColorBlock's Size
-	// is forced to zero so it contributes no desired height — only the SBox's MinDesiredHeight
-	// drives the row pitch.
-	TSharedRef<SWidget> WrapWithOverrideTint(TSharedRef<SWidget> CellContent) const
-	{
-		const bool bIsOverridden = Row.IsValid() && Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden;
-		return SNew(SBox)
-			.MinDesiredHeight(28.0f)
-			[
-				SNew(SOverlay)
-				+ SOverlay::Slot().Padding(0.0f)
-				[
-					SNew(SColorBlock)
-					.Color(bIsOverridden
-						? FLinearColor(0.05f, 0.9f, 0.0f, 0.28f)
-						: FLinearColor::Transparent)
-					.Size(FVector2D::ZeroVector)
-					.Visibility(EVisibility::HitTestInvisible)
-				]
-				+ SOverlay::Slot().Padding(0.0f)
-				[
-					CellContent
-				]
-			];
-	}
-
-	TSharedRef<SWidget> GenerateHandleColumnWidget()
-	{
-		return WrapWithOverrideTint(SNew(SProxyRowHandle).Row(Row).Editor(Editor));
-	}
-
-	TSharedRef<SWidget> GenerateOverrideColumnWidget()
-	{
-		return WrapWithOverrideTint(
-			SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0.0f)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.ContentPadding(FMargin(2))
-				.Visibility_Lambda([this]()
-				{
-					return (Row.IsValid()
-						&& (Row->Kind == FProxyTableEditor::ERowKind::InheritedReadOnly
-						 || Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden))
-						? EVisibility::Visible
-						: EVisibility::Collapsed;
-				})
-				.ToolTipText_Lambda([this]()
-				{
-					return Row.IsValid() && Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden
-						? LOCTEXT("RemoveOverrideTooltip", "Revert this row to its inherited value.")
-						: LOCTEXT("OverrideTooltip", "Override this inherited row for local editing. The row stays in place — only its edit state changes.");
-				})
-				.OnClicked_Lambda([this]() -> FReply
-				{
-					if (!Row.IsValid())
-					{
-						return FReply::Handled();
-					}
-					// If the clicked row isn't already in the multi-selection, narrow selection
-					// to just it before acting — matches "click a button to apply this here" muscle memory.
-					if (!Editor->IsRowSelected(Row))
-					{
-						Editor->SelectRow(Row);
-					}
-					if (Row->Kind == FProxyTableEditor::ERowKind::InheritedReadOnly)
-					{
-						Editor->OverrideSelectedRows();
-					}
-					else if (Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden)
-					{
-						Editor->RemoveOverrideOnSelectedRows();
-					}
-					return FReply::Handled();
-				})
-				.Content()
-				[
-					SNew(SImage)
-					.Image_Lambda([this]()
-					{
-						return Row.IsValid() && Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden
-							? FAppStyle::Get().GetBrush("Icons.X")
-							: FAppStyle::Get().GetBrush("Icons.Plus");
-					})
-					.ColorAndOpacity(FSlateColor::UseForeground())
-				]
-			]);
-	}
-
-	TSharedRef<SWidget> GenerateValueColumnWidget()
-	{
-		UProxyTable* PT = Row->ProxyTable.Get();
-		if (!PT || !PT->Entries.IsValidIndex(Row->RowIndex))
-		{
-			return SNullWidget::NullWidget;
-		}
-
-		UClass* ObjectType = nullptr;
-		if (PT->Entries[Row->RowIndex].Proxy)
-		{
-			ObjectType = PT->Entries[Row->RowIndex].Proxy->Type;
-		}
-		// Value is editable on LocalAddition and InheritedOverridden — read-only only when
-		// the row is a pure inherited slot.
-		const bool bReadOnly = (Row->Kind == FProxyTableEditor::ERowKind::InheritedReadOnly);
-		TSharedPtr<SWidget> ResultWidget = ChooserEditor::FObjectChooserWidgetFactories::CreateWidget( bReadOnly,
-			PT, FObjectChooserBase::StaticStruct(),
-			PT->Entries[Row->RowIndex].ValueStruct.GetMutableMemory(),
-			PT->Entries[Row->RowIndex].ValueStruct.GetScriptStruct(),
-			ObjectType,
-			FOnStructPicked::CreateLambda([this](const UScriptStruct* ChosenStruct)
-			{
-				UProxyTable* InnerPT = Row->ProxyTable.Get();
-				if (!InnerPT)
-				{
-					return;
-				}
-				{
-					const FScopedTransaction Transaction(LOCTEXT("Change Value Type", "Change Value Type"));
-					InnerPT->Modify(true);
-					InnerPT->Entries[Row->RowIndex].ValueStruct.InitializeAs(ChosenStruct);
-					InnerPT->PostEditChange();
-				}
-				ChooserEditor::FObjectChooserWidgetFactories::CreateWidget(false, InnerPT, FObjectChooserBase::StaticStruct(),
-						InnerPT->Entries[Row->RowIndex].ValueStruct.GetMutableMemory(),
-						InnerPT->Entries[Row->RowIndex].ValueStruct.GetScriptStruct(),
-						InnerPT->Entries[Row->RowIndex].Proxy ? InnerPT->Entries[Row->RowIndex].Proxy->Type.Get() : UObject::StaticClass(),
-						FOnStructPicked(), &CacheBorder);
-			}),
-			&CacheBorder
-			);
-
-		return WrapWithOverrideTint(
-			SNew(SOverlay)
-			+ SOverlay::Slot()
-			[
-				ResultWidget.ToSharedRef()
-			]
-			+ SOverlay::Slot().Padding(0.0f)
-			[
-				// Masks the red drag-over border that the inner asset reference widget
-				// paints when it doesn't recognize the dragged asset as compatible.
-				// Only visible while the cursor is in the "replace" zone of this row.
-				SNew(SColorBlock)
-				.Color(FLinearColor(0.05f, 0.9f, 0.0f, 0.4f))
-				.Size(FVector2D::ZeroVector)
-				.Visibility_Lambda([this]() { return bDropOn ? EVisibility::HitTestInvisible : EVisibility::Hidden; })
-			]
-			+ SOverlay::Slot().VAlign(VAlign_Bottom)
-			[
-				SNew(SSeparator).SeparatorImage(FCoreStyle::Get().GetBrush("FocusRectangle"))
-				.Visibility_Lambda([this]() { return bDragActive && !bDropAbove ? EVisibility::Visible : EVisibility::Hidden; })
-			]
-			+ SOverlay::Slot().VAlign(VAlign_Top)
-			[
-				SNew(SSeparator).SeparatorImage(FCoreStyle::Get().GetBrush("FocusRectangle"))
-				.Visibility_Lambda([this]() { return bDragActive && bDropAbove ? EVisibility::Visible : EVisibility::Hidden; })
-			]);
-	}
-
-	TSharedRef<SWidget> GenerateOldKeyColumnWidget()
-	{
-		// Legacy FName key — only Local Additions can edit it. Overrides carry the
-		// inherited identity by design (you Remove Override and add new instead).
-		const bool bReadOnly = (Row->Kind != FProxyTableEditor::ERowKind::LocalAddition);
-		return WrapWithOverrideTint(SNew(SEditableTextBox)
-			.IsEnabled(!bReadOnly)
-			.Text_Lambda([this]()
-			{
-				UProxyTable* PT = Row->ProxyTable.Get();
-				return (PT && PT->Entries.Num() > Row->RowIndex) ? FText::FromName(PT->Entries[Row->RowIndex].Key) : FText();
-			})
-			.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType)
-			{
-				UProxyTable* PT = Row->ProxyTable.Get();
-				if (PT && PT->Entries.Num() > Row->RowIndex)
-				{
-					const FScopedTransaction Transaction(LOCTEXT("Edit Proxy Key", "Edit Proxy Key"));
-					PT->Modify(true);
-					PT->Entries[Row->RowIndex].Key = FName(Text.ToString());
-					PT->PostEditChange();
-				}
-			}));
-	}
-
-	TSharedRef<SWidget> GenerateCommentColumnWidget()
-	{
-		const bool bReadOnly = (Row->Kind == FProxyTableEditor::ERowKind::InheritedReadOnly);
-		auto GetCommentText = [this]()
-		{
-			UProxyTable* PT = Row->ProxyTable.Get();
-			return (PT && PT->Entries.IsValidIndex(Row->RowIndex)) ? FText::FromString(PT->Entries[Row->RowIndex].Comment) : FText();
-		};
-
-		return WrapWithOverrideTint(SNew(SEditableTextBox)
-			.IsEnabled(!bReadOnly)
-			.Text_Lambda(GetCommentText)
-			.ToolTipText_Lambda(GetCommentText)
-			.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType)
-			{
-				UProxyTable* PT = Row->ProxyTable.Get();
-				if (PT && PT->Entries.IsValidIndex(Row->RowIndex))
-				{
-					const FScopedTransaction Transaction(LOCTEXT("EditProxyComment", "Edit Proxy Comment"));
-					PT->Modify(true);
-					PT->Entries[Row->RowIndex].Comment = Text.ToString();
-					PT->PostEditChange();
-				}
-			}));
-	}
-
-	TSharedRef<SWidget> GenerateKeyColumnWidget()
-	{
-		// Proxy is the identity of the entry — locked on both InheritedReadOnly and
-		// InheritedOverridden. Changing it on an override would silently re-classify the
-		// row as a Local Addition; user must Remove Override first.
-		const bool bReadOnly = (Row->Kind != FProxyTableEditor::ERowKind::LocalAddition);
-		return WrapWithOverrideTint(SNew(SObjectPropertyEntryBox).IsEnabled(!bReadOnly)
-			.AllowedClass(UProxyAsset::StaticClass())
-			.ObjectPath_Lambda([this]()
-			{
-				UProxyTable* PT = Row->ProxyTable.Get();
-				return (PT && PT->Entries.Num() > Row->RowIndex) ? PT->Entries[Row->RowIndex].Proxy.GetPath() : FString();
-			})
-			.OnObjectChanged_Lambda([this](const FAssetData& AssetData)
-			{
-				UProxyTable* PT = Row->ProxyTable.Get();
-				if (PT && PT->Entries.Num() > Row->RowIndex)
-				{
-					const FScopedTransaction Transaction(LOCTEXT("Edit Proxy Asset", "Edit Proxy Asset"));
-					PT->Modify(true);
-					PT->Entries[Row->RowIndex].Proxy = Cast<UProxyAsset>(AssetData.GetAsset());
-					PT->PostEditChange();
-
-					// ideally just need to rebuild the widget for the "Value" to update the UObject type filtering.
-					// For now just trigger a full refresh
-					Editor->UpdateTableRows();
-				}
-			}));
-	}
-
-	/** Overridden from SMultiColumnTableRow.  Generates a widget for this column of the list view. */
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
-	{
-		static FName Handles = "Handles";
-		static FName Key = "Key";
-		static FName OldKey = "OldKey";
-		static FName Value = "Value";
-		static FName OverrideCol = "Override";
-		static FName CommentCol = "Comment";
-
-		if (Row->RowIndex >= 0)
-		{
-			if (ColumnName == Handles)
-			{
-				return GenerateHandleColumnWidget();
-			}
-			else if (ColumnName == OverrideCol)
-			{
-				return GenerateOverrideColumnWidget();
-			}
-			else if (ColumnName == Value)
-			{
-				return GenerateValueColumnWidget();
-			}
-			else if (ColumnName == CommentCol)
-			{
-				return GenerateCommentColumnWidget();
-			}
-			else if (ColumnName == OldKey)
-			{
-				return GenerateOldKeyColumnWidget();
-			}
-			else if (ColumnName == Key)
-			{
-				return GenerateKeyColumnWidget();
-			}
-		}
-		else if (Row->RowIndex == SpecialIndex_AddRow && ColumnName == Value)
-		{
-			return SNew(SOverlay)
-				+ SOverlay::Slot()
-				[
-					Editor->GetCreateRowComboButton().ToSharedRef()
-				]
-				+ SOverlay::Slot().VAlign(VAlign_Top)
-				[
-					SNew(SSeparator).SeparatorImage(FCoreStyle::Get().GetBrush("FocusRectangle"))
-					.Visibility_Lambda([this]() { return bDragActive ? EVisibility::Visible : EVisibility::Hidden; })
-				];
-		}
-
-		return SNullWidget::NullWidget;
-	}
-
-	
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
-	{
-		if (Row->ProxyTable != Editor->GetProxyTable())
-		{
-			return;
-		}
-		const bool bIsRowDrag = DragDropEvent.GetOperationAs<FProxyRowDragDropOp>().IsValid();
-		const TSharedPtr<FAssetDragDropOp> AssetOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-		const bool bIsAssetDrag = AssetOperation.IsValid() && AssetOperation->GetAssets().Num() > 0;
-		if (bIsRowDrag || bIsAssetDrag)
-		{
-			bDragActive = true;
-			bMultiAssetDrag = bIsAssetDrag && AssetOperation->GetAssets().Num() > 1;
-			const float CenterY = MyGeometry.AbsolutePosition.Y + MyGeometry.Size.Y * 0.5f;
-			bDropAbove = DragDropEvent.GetScreenSpacePosition().Y < CenterY;
-		}
-	}
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override
-	{
-		bDragActive = false;
-		bDropOn = false;
-		bMultiAssetDrag = false;
-		if (TSharedPtr<FAssetDragDropOp> AssetOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
-		{
-			AssetOperation->ResetToDefaultToolTip();
-		}
-	}
-
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
-	{
-		if (Row->ProxyTable != Editor->GetProxyTable())
-		{
-			return FReply::Unhandled();
-		}
-		const bool bIsRowDrag = DragDropEvent.GetOperationAs<FProxyRowDragDropOp>().IsValid();
-		const TSharedPtr<FAssetDragDropOp> AssetOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-		const bool bIsAssetDrag = AssetOperation.IsValid() && AssetOperation->GetAssets().Num() > 0;
-		if (!bIsRowDrag && !bIsAssetDrag)
-		{
-			return FReply::Unhandled();
-		}
-
-		const float TopY = MyGeometry.AbsolutePosition.Y;
-		const float HeightY = MyGeometry.Size.Y;
-		const float RelativeY = DragDropEvent.GetScreenSpacePosition().Y - TopY;
-
-		// 3-zone hit-test for asset drags onto a writable data row: top 25% / middle 50% / bottom 25%.
-		// Middle zone = "replace" semantics on drop. Row drags still use the 50/50 above/below split.
-		// Multi-asset drags cannot replace (a row holds a single value), so the replace zone is
-		// disabled and falls back to the 50/50 insert split.
-		const bool bRowIsReplaceable = bIsAssetDrag
-			&& !bMultiAssetDrag
-			&& Row->RowIndex >= 0
-			&& (Row->Kind == FProxyTableEditor::ERowKind::LocalAddition
-			 || Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden);
-
-		const bool bInReplaceZone = bIsAssetDrag
-			&& Row->RowIndex >= 0
-			&& (Row->Kind == FProxyTableEditor::ERowKind::LocalAddition
-			 || Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden)
-			&& RelativeY > HeightY * 0.25f && RelativeY < HeightY * 0.75f;
-
-		if (bRowIsReplaceable && bInReplaceZone)
-		{
-			bDropOn = true;
-			bDropAbove = false;
-		}
-		else
-		{
-			bDropOn = false;
-			bDropAbove = RelativeY < HeightY * 0.5f;
-		}
-
-		// Replace the FAssetDragDropOp's default red "prohibited" decorator with a green-OK badge
-		// describing the drop semantics. Multi-asset drags in the replace zone get a red badge
-		// instead since a row can only hold one value.
-		if (bIsAssetDrag)
-		{
-			if (bMultiAssetDrag && bInReplaceZone)
-			{
-				AssetOperation->SetToolTip(
-					LOCTEXT("DropReplaceBlocked", "Cannot replace — multiple assets selected"),
-					FAppStyle::GetBrush("Graph.ConnectorFeedback.Error"));
-			}
-			else
-			{
-				const FText Message = bDropOn
-					? LOCTEXT("DropReplace", "Replace entry")
-					: LOCTEXT("DropInsert", "Insert new entry");
-				AssetOperation->SetToolTip(Message, FAppStyle::GetBrush("Graph.ConnectorFeedback.OK"));
-			}
-		}
-		return FReply::Handled();
-	}
-
-	// Handles asset drops from the Asset Browser tab, Content Browser, or anywhere emitting FAssetDragDropOp.
-	// Two modes depending on where the cursor landed when released:
-	//  - bWasDropOn → REPLACE the target row's ValueStruct with FAssetChooser{Asset=first dropped asset}.
-	//                 Any additional assets in the drag are inserted as new rows directly after.
-	//  - !bWasDropOn → INSERT each dropped asset as a new FProxyEntry at the bDropAbove-resolved position.
-	// New entries are Local Additions — no Proxy assigned; user wires it in afterward.
-	FReply HandleAssetDrop(const TSharedPtr<FAssetDragDropOp>& AssetOperation, bool bWasDropOn)
-	{
-		const TArray<FAssetData>& Assets = AssetOperation->GetAssets();
-		if (Assets.IsEmpty())
-		{
-			return FReply::Unhandled();
-		}
-
-		// Filter to assets that resolve (drag-drop sometimes carries stale entries).
-		TArray<UObject*> ResolvedAssets;
-		ResolvedAssets.Reserve(Assets.Num());
-		for (const FAssetData& AssetData : Assets)
-		{
-			if (UObject* DroppedAsset = AssetData.GetAsset())
-			{
-				ResolvedAssets.Add(DroppedAsset);
-			}
-		}
-		if (ResolvedAssets.IsEmpty())
-		{
-			return FReply::Unhandled();
-		}
-
-		UProxyTable* TargetTable = Editor->GetProxyTable();
-		const bool bReplaceTargetRow = bWasDropOn
-			&& Row->RowIndex >= 0
-			&& TargetTable->Entries.IsValidIndex(Row->RowIndex)
-			&& (Row->Kind == FProxyTableEditor::ERowKind::LocalAddition
-			 || Row->Kind == FProxyTableEditor::ERowKind::InheritedOverridden);
-
-		const FScopedTransaction Transaction(LOCTEXT("Drop Assets Onto Proxy Table", "Drop Assets Onto Proxy Table"));
-		TargetTable->Modify(true);
-
-		TArray<int32, TInlineAllocator<8>> TouchedIndices;
-
-		int32 NextInsertIndex = INDEX_NONE;
-		int32 FirstAssetCursor = 0;
-
-		if (bReplaceTargetRow)
-		{
-			// Replace the existing entry's value in place. Always uses FAssetChooser (hard reference)
-			// because the drag source is a resolved FAssetData — there is no way to infer whether
-			// the user wanted a soft reference (FSoftAssetChooser) from a drag gesture alone.
-			FProxyEntry& Existing = TargetTable->Entries[Row->RowIndex];
-			if (ResolvedAssets[0]->IsA<UChooserTable>())
-			{
-				Existing.ValueStruct.InitializeAs(FEvaluateChooser::StaticStruct());
-				Existing.ValueStruct.GetMutable<FEvaluateChooser>().Chooser = Cast<UChooserTable>(ResolvedAssets[0]);
-			}
-			else
-			{
-				Existing.ValueStruct.InitializeAs(FAssetChooser::StaticStruct());
-				Existing.ValueStruct.GetMutable<FAssetChooser>().Asset = ResolvedAssets[0];
-			}
-			TouchedIndices.Add(Row->RowIndex);
-			NextInsertIndex = Row->RowIndex + 1;
-			FirstAssetCursor = 1; // first asset consumed by the replace
-		}
-		else
-		{
-			// Resolve the insert position (above/below this row, or end-of-table for special rows).
-			int32 InsertIndex = Row->RowIndex;
-			if (InsertIndex < 0)
-			{
-				InsertIndex = TargetTable->Entries.Num();
-			}
-			else if (!bDropAbove)
-			{
-				InsertIndex++;
-			}
-			NextInsertIndex = FMath::Clamp(InsertIndex, 0, TargetTable->Entries.Num());
-		}
-
-		// Insert any remaining assets sequentially at NextInsertIndex.
-		for (int32 i = FirstAssetCursor; i < ResolvedAssets.Num(); ++i)
-		{
-			FProxyEntry NewEntry;
-			if (ResolvedAssets[i]->IsA<UChooserTable>())
-			{
-				NewEntry.ValueStruct.InitializeAs(FEvaluateChooser::StaticStruct());
-				NewEntry.ValueStruct.GetMutable<FEvaluateChooser>().Chooser = Cast<UChooserTable>(ResolvedAssets[i]);
-			}
-			else
-			{
-				NewEntry.ValueStruct.InitializeAs(FAssetChooser::StaticStruct());
-				NewEntry.ValueStruct.GetMutable<FAssetChooser>().Asset = ResolvedAssets[i];
-			}
-			TargetTable->Entries.Insert(MoveTemp(NewEntry), NextInsertIndex);
-			TouchedIndices.Add(NextInsertIndex);
-			NextInsertIndex++;
-		}
-
-		TargetTable->PostEditChange();
-		Editor->UpdateTableRows(/*bForceRebuild=*/true);
-		Editor->SelectByOwnRowIndices(TouchedIndices);
-		return FReply::Handled();
-	}
-
-	// Handles row drag-drop reordering (same-table move) and cross-table copy.
-	FReply HandleRowDrop(const TSharedPtr<FProxyRowDragDropOp>& Operation)
-	{
-		UProxyTable* TargetTable = Editor->GetProxyTable();
-		if (Row->ProxyTable != TargetTable)
-		{
-			return FReply::Unhandled();
-		}
-
-		UProxyTable* OpSourceTable = Operation->SourceTable.Get();
-		if (!OpSourceTable)
-		{
-			return FReply::Unhandled();
-		}
-
-		// Target index in coordinates of TargetTable->Entries *before* any mutation.
-		int32 TargetIndex = Row->RowIndex;
-		if (TargetIndex < 0)
-		{
-			TargetIndex = TargetTable->Entries.Num();
-		}
-		else if (!bDropAbove)
-		{
-			TargetIndex++;
-		}
-
-		const int32 InsertCount = Operation->Entries.Num();
-
-		if (OpSourceTable == TargetTable)
-		{
-			// same-table move: remove sources first (high-to-low so earlier indices stay valid),
-			// then adjust the target to account for removals that were below it.
-			const FScopedTransaction Transaction(LOCTEXT("Move Proxy Rows", "Move Proxy Rows"));
-			TargetTable->Modify(true);
-
-			TArray<int32> SortedDescending = Operation->SourceRowIndices;
-			SortedDescending.Sort([](int32 A, int32 B){ return A > B; });
-			for (int32 SourceIndex : SortedDescending)
-			{
-				if (TargetTable->Entries.IsValidIndex(SourceIndex))
-				{
-					TargetTable->Entries.RemoveAt(SourceIndex);
-				}
-			}
-
-			int32 AdjustedTarget = TargetIndex;
-			for (int32 SourceIndex : Operation->SourceRowIndices)
-			{
-				if (SourceIndex < TargetIndex)
-				{
-					AdjustedTarget--;
-				}
-			}
-			AdjustedTarget = FMath::Clamp(AdjustedTarget, 0, TargetTable->Entries.Num());
-
-			TargetTable->Entries.Insert(Operation->Entries, AdjustedTarget);
-			Editor->UpdateTableRows(/*bForceRebuild=*/true);
-			Editor->SelectInsertedRange(AdjustedTarget, InsertCount);
-		}
-		else
-		{
-			// cross-table copy (e.g. dragging from an inherited table into the editable one)
-			const FScopedTransaction Transaction(LOCTEXT("Insert Proxy Rows", "Insert Proxy Rows"));
-			TargetTable->Modify(true);
-
-			const int32 ClampedTarget = FMath::Clamp(TargetIndex, 0, TargetTable->Entries.Num());
-			TargetTable->Entries.Insert(Operation->Entries, ClampedTarget);
-			Editor->UpdateTableRows(/*bForceRebuild=*/true);
-			Editor->SelectInsertedRange(ClampedTarget, InsertCount);
-		}
-
-		return FReply::Handled();
-	}
-
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override
-	{
-		const bool bWasDropOn = bDropOn;
-		bDragActive = false;
-		bDropOn = false;
-
-		if (Row->ProxyTable != Editor->GetProxyTable())
-		{
-			return FReply::Unhandled();
-		}
-
-		if (TSharedPtr<FAssetDragDropOp> AssetOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>())
-		{
-			return HandleAssetDrop(AssetOperation, bWasDropOn);
-		}
-
-		TSharedPtr<FProxyRowDragDropOp> Operation = DragDropEvent.GetOperationAs<FProxyRowDragDropOp>();
-		if (!Operation.IsValid() || Operation->Entries.IsEmpty())
-		{
-			return FReply::Unhandled();
-		}
-
-		return HandleRowDrop(Operation);
-	}
-
-private:
-	TSharedPtr<FProxyTableEditor::FProxyTableRow> Row;
-	FProxyTableEditor* Editor;
-	TSharedPtr<SBorder> CacheBorder;
-	bool bDragActive = false;
-	bool bDropAbove = false;
-	// True when an asset drag is hovering the middle-half "replace" zone of this row (only
-	// meaningful when the drag op is an FAssetDragDropOp; row-move ops ignore it).
-	bool bDropOn = false;
-	// True when the current drag carries more than one asset (multi-select from the content browser).
-	bool bMultiAssetDrag = false;
-};
-
-
 TSharedRef<ITableRow> FProxyTableEditor::GenerateTableRow(TSharedPtr<FProxyTableRow> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	if (InItem->RowIndex == SProxyTableRow::SpecialIndex_InheritedFrom)
@@ -1328,6 +595,30 @@ TSharedRef<ITableRow> FProxyTableEditor::GenerateTableRow(TSharedPtr<FProxyTable
 							AssetViewUtils::OpenEditorForAsset(PT);
 						}
 					})
+			]
+		];
+	}
+	else if (InItem->Kind == FProxyTableEditor::ERowKind::GroupHeader)
+	{
+		return SNew(SProxyGroupHeaderRow, OwnerTable)
+			.Entry(InItem).Editor(this);
+	}
+	else if (InItem->Kind == FProxyTableEditor::ERowKind::InheritedGroupHeader)
+	{
+		return SNew(STableRow<TSharedRef<FProxyTableRow>>, OwnerTable)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(InItem->GroupName))
+				.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)
+			[
+				SNew(STextBlock)
+				.Text(FText::Format(LOCTEXT("InheritedGroupCount", "({0})"), FText::AsNumber(InItem->Children.Num())))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 			]
 		];
 	}
@@ -1698,6 +989,209 @@ bool FProxyTableEditor::CanRemoveOverrideSelection() const
 	return false;
 }
 
+void FProxyTableEditor::AddGroup()
+{
+	UProxyTable* Table = GetProxyTable();
+	if (!Table)
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddGroup", "Add Group"));
+	Table->Modify(true);
+	FProxyTableGroup& NewGroup = Table->Groups.AddDefaulted_GetRef();
+	NewGroup.GroupId = FGuid::NewGuid();
+
+	// Capture the GroupId before any call that could reallocate the Groups array.
+	const FGuid NewGroupId = NewGroup.GroupId;
+
+	// Generate a unique group name.
+	FString CandidateName = TEXT("New Group");
+	int32 Suffix = 2;
+	auto NameExists = [&Table](const FString& Name)
+	{
+		for (const FProxyTableGroup& Group : Table->Groups)
+		{
+			if (&Group != &Table->Groups.Last() && Group.GroupName == Name)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	while (NameExists(CandidateName))
+	{
+		CandidateName = FString::Printf(TEXT("New Group %d"), Suffix++);
+	}
+	NewGroup.GroupName = CandidateName;
+	Table->PostEditChange();
+	UpdateTableRows(/*bForceRebuild=*/true);
+
+	// Select the newly created group header.
+	for (const TSharedPtr<FProxyTableRow>& TableRow : TableRows)
+	{
+		if (TableRow->Kind == ERowKind::GroupHeader && TableRow->GroupId == NewGroupId)
+		{
+			if (TableView.IsValid())
+			{
+				TableView->SetItemSelection(TableRow, true, ESelectInfo::Direct);
+			}
+			break;
+		}
+	}
+}
+
+void FProxyTableEditor::DeleteSelectedGroup()
+{
+	const int32 GroupIdx = GetSelectedGroupIndex();
+	if (GroupIdx == INDEX_NONE)
+	{
+		return;
+	}
+
+	UProxyTable* Table = GetProxyTable();
+	if (!Table || !Table->Groups.IsValidIndex(GroupIdx))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("DeleteGroup", "Delete Group"));
+	Table->Modify(true);
+	Table->Groups.RemoveAt(GroupIdx);
+	Table->PostEditChange();
+	UpdateTableRows(/*bForceRebuild=*/true);
+}
+
+void FProxyTableEditor::RenameGroup(int32 GroupIndex, const FString& NewName)
+{
+	UProxyTable* Table = GetProxyTable();
+	if (!Table || !Table->Groups.IsValidIndex(GroupIndex))
+	{
+		return;
+	}
+	if (Table->Groups[GroupIndex].GroupName == NewName)
+	{
+		return;
+	}
+
+	// Ensure uniqueness to avoid aliasing expansion/selection state keyed by name.
+	FString UniqueName = NewName;
+	int32 Suffix = 2;
+	auto NameExistsElsewhere = [&Table, GroupIndex](const FString& Name)
+	{
+		for (int32 OtherIndex = 0; OtherIndex < Table->Groups.Num(); ++OtherIndex)
+		{
+			if (OtherIndex != GroupIndex && Table->Groups[OtherIndex].GroupName == Name)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	while (NameExistsElsewhere(UniqueName))
+	{
+		UniqueName = FString::Printf(TEXT("%s %d"), *NewName, Suffix++);
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RenameGroup", "Rename Group"));
+	Table->Modify(true);
+	Table->Groups[GroupIndex].GroupName = UniqueName;
+	Table->PostEditChange();
+	UpdateTableRows(/*bForceRebuild=*/true);
+}
+
+void FProxyTableEditor::MoveRowsToGroup(TConstArrayView<FGuid> RowGuids, int32 TargetGroupIndex, int32 InsertPosition)
+{
+	UProxyTable* Table = GetProxyTable();
+	if (!Table || !Table->Groups.IsValidIndex(TargetGroupIndex))
+	{
+		return;
+	}
+
+	// Count how many of the moved GUIDs sit before InsertPosition in the target group
+	// so we can adjust after removal (same logic as array-move index adjustment).
+	int32 AdjustedInsertPosition = InsertPosition;
+	if (AdjustedInsertPosition != INDEX_NONE)
+	{
+		TSet<FGuid> MovedSet;
+		MovedSet.Reserve(RowGuids.Num());
+		for (const FGuid& Guid : RowGuids)
+		{
+			MovedSet.Add(Guid);
+		}
+
+		const TArray<FGuid>& TargetGuids = Table->Groups[TargetGroupIndex].RowGuids;
+		for (int32 i = 0; i < FMath::Min(AdjustedInsertPosition, TargetGuids.Num()); ++i)
+		{
+			if (MovedSet.Contains(TargetGuids[i]))
+			{
+				AdjustedInsertPosition--;
+			}
+		}
+	}
+
+	// Remove from any existing group first.
+	RemoveRowsFromGroups(RowGuids);
+
+	// Insert into target group.
+	FProxyTableGroup& TargetGroup = Table->Groups[TargetGroupIndex];
+	if (AdjustedInsertPosition == INDEX_NONE || AdjustedInsertPosition >= TargetGroup.RowGuids.Num())
+	{
+		for (const FGuid& Guid : RowGuids)
+		{
+			TargetGroup.RowGuids.Add(Guid);
+		}
+	}
+	else
+	{
+		const int32 ClampedPos = FMath::Max(0, AdjustedInsertPosition);
+		for (int32 i = 0; i < RowGuids.Num(); ++i)
+		{
+			TargetGroup.RowGuids.Insert(RowGuids[i], ClampedPos + i);
+		}
+	}
+}
+
+void FProxyTableEditor::RemoveRowsFromGroups(TConstArrayView<FGuid> RowGuids)
+{
+	UProxyTable* Table = GetProxyTable();
+	if (!Table)
+	{
+		return;
+	}
+
+	TSet<FGuid> GuidsToRemove;
+	GuidsToRemove.Reserve(RowGuids.Num());
+	for (const FGuid& Guid : RowGuids)
+	{
+		GuidsToRemove.Add(Guid);
+	}
+
+	for (FProxyTableGroup& Group : Table->Groups)
+	{
+		Group.RowGuids.RemoveAll([&GuidsToRemove](const FGuid& Guid) { return GuidsToRemove.Contains(Guid); });
+	}
+}
+
+int32 FProxyTableEditor::GetSelectedGroupIndex() const
+{
+	if (!TableView.IsValid())
+	{
+		return INDEX_NONE;
+	}
+
+	TArray<TSharedPtr<FProxyTableRow>> Selected;
+	TableView->GetSelectedItems(Selected);
+	for (const TSharedPtr<FProxyTableRow>& SelectedRow : Selected)
+	{
+		if (SelectedRow.IsValid() && SelectedRow->Kind == ERowKind::GroupHeader)
+		{
+			return SelectedRow->GroupIndex;
+		}
+	}
+	return INDEX_NONE;
+}
+
 void FProxyTableEditor::DeleteSelectedRows()
 {
 	const FScopedTransaction Transaction(LOCTEXT("Delete Row Transaction", "Delete Row"));
@@ -1718,9 +1212,23 @@ void FProxyTableEditor::DeleteSelectedRowsInternal()
 
 	ProxyTable->Modify(true);
 
+	// Collect GUIDs of deleted rows to clean up group membership.
+	TSet<FGuid> DeletedGuids;
+	DeletedGuids.Reserve(RowsToDelete.Num());
+	for (int32 RowIndex : RowsToDelete)
+	{
+		DeletedGuids.Add(ProxyTable->Entries[RowIndex].GetGuid());
+	}
+
 	for (int32 i = RowsToDelete.Num() - 1; i >= 0; --i)
 	{
 		ProxyTable->Entries.RemoveAt(RowsToDelete[i]);
+	}
+
+	// Remove deleted GUIDs from all groups.
+	for (FProxyTableGroup& Group : ProxyTable->Groups)
+	{
+		Group.RowGuids.RemoveAll([&DeletedGuids](const FGuid& Guid) { return DeletedGuids.Contains(Guid); });
 	}
 
 	ProxyTable->PostEditChange();
@@ -1947,6 +1455,10 @@ void FProxyTableEditor::TreeViewExpansionChanged(TSharedPtr<FProxyTableEditor::F
 	{
 		ImportedTablesExpansionState.Add(InItem->ProxyTable.Get(), bShouldBeExpanded);
 	}
+	else if (InItem->Kind == ERowKind::GroupHeader || InItem->Kind == ERowKind::InheritedGroupHeader)
+	{
+		GroupExpansionState.Add(InItem->GroupId, bShouldBeExpanded);
+	}
 }
 
 
@@ -2021,6 +1533,23 @@ TSharedRef<SDockTab> FProxyTableEditor::SpawnTableTab( const FSpawnTabArgs& Args
 				})
 				.OnKeyDownHandler_Lambda([this](const FGeometry&, const FKeyEvent& Event)
 				{
+					// F2 triggers inline rename on the selected group header
+					if (Event.GetKey() == EKeys::F2)
+					{
+						for (const TSharedPtr<FProxyTableRow>& SelectedItem : TableView->GetSelectedItems())
+						{
+							if (SelectedItem.IsValid() && SelectedItem->Kind == ERowKind::GroupHeader)
+							{
+								TSharedPtr<SInlineEditableTextBlock> TextBlock = GroupNameWidgets.FindRef(SelectedItem->GroupId).Pin();
+								if (TextBlock.IsValid())
+								{
+									TextBlock->EnterEditingMode();
+									return FReply::Handled();
+								}
+								break;
+							}
+						}
+					}
 					if (ToolkitCommands->ProcessCommandBindings(Event))
 					{
 						return FReply::Handled();
@@ -2044,6 +1573,113 @@ TSharedRef<SDockTab> FProxyTableEditor::SpawnTableTab( const FSpawnTabArgs& Args
 					{
 						MenuBuilder.AddMenuEntry(FProxyTableEditorCommands::Get().OverrideRow);
 						MenuBuilder.AddMenuEntry(FProxyTableEditorCommands::Get().RemoveOverride);
+					}
+					MenuBuilder.EndSection();
+					MenuBuilder.BeginSection("ProxyTableGroups", LOCTEXT("ProxyTableGroups", "Groups"));
+					{
+						MenuBuilder.AddMenuEntry(FProxyTableEditorCommands::Get().AddGroup);
+
+						const bool bHasGroupSelection = GetSelectedGroupIndex() != INDEX_NONE;
+						const bool bHasDataRowSelection = HasSelectedRows();
+
+						UProxyTable* ContextTable = Cast<UProxyTable>(EditingObjects[0]);
+						if (ContextTable && ContextTable->Groups.Num() > 0 && bHasDataRowSelection && !bHasGroupSelection)
+						{
+							MenuBuilder.AddSubMenu(
+								LOCTEXT("MoveToGroup", "Move to Group"),
+								LOCTEXT("MoveToGroupTooltip", "Move selected rows into a group"),
+								FNewMenuDelegate::CreateLambda([this, ContextTable](FMenuBuilder& SubMenu)
+								{
+									// "Remove from Group" option
+									SubMenu.AddMenuEntry(
+										LOCTEXT("RemoveFromGroup", "Remove from Group"),
+										LOCTEXT("RemoveFromGroupTooltip", "Move selected rows out of their group"),
+										FSlateIcon(),
+										FUIAction(FExecuteAction::CreateLambda([this]()
+										{
+											TArray<FGuid> SelectedGuids;
+											for (const TObjectPtr<UProxyRowDetails>& Row : SelectedRows)
+											{
+												if (Row && Row->ProxyTable && Row->ProxyTable->Entries.IsValidIndex(Row->Row))
+												{
+													SelectedGuids.Add(Row->ProxyTable->Entries[Row->Row].GetGuid());
+												}
+											}
+											if (!SelectedGuids.IsEmpty())
+											{
+												UProxyTable* Table = GetProxyTable();
+												const FScopedTransaction Transaction(LOCTEXT("RemoveFromGroup", "Remove from Group"));
+												Table->Modify(true);
+												RemoveRowsFromGroups(SelectedGuids);
+												Table->PostEditChange();
+												UpdateTableRows(/*bForceRebuild=*/true);
+											}
+										})));
+
+									SubMenu.AddSeparator();
+
+									for (int32 GroupIdx = 0; GroupIdx < ContextTable->Groups.Num(); ++GroupIdx)
+									{
+										const FString& GroupName = ContextTable->Groups[GroupIdx].GroupName;
+										SubMenu.AddMenuEntry(
+											FText::FromString(GroupName),
+											FText::Format(LOCTEXT("MoveToGroupFmt", "Move selected rows to group '{0}'"), FText::FromString(GroupName)),
+											FSlateIcon(),
+											FUIAction(FExecuteAction::CreateLambda([this, GroupIdx]()
+											{
+												TArray<FGuid> SelectedGuids;
+												for (const TObjectPtr<UProxyRowDetails>& Row : SelectedRows)
+												{
+													if (Row && Row->ProxyTable && Row->ProxyTable->Entries.IsValidIndex(Row->Row))
+													{
+														SelectedGuids.Add(Row->ProxyTable->Entries[Row->Row].GetGuid());
+													}
+												}
+												if (!SelectedGuids.IsEmpty())
+												{
+													UProxyTable* Table = GetProxyTable();
+													const FScopedTransaction Transaction(LOCTEXT("MoveToGroup", "Move to Group"));
+													Table->Modify(true);
+													MoveRowsToGroup(SelectedGuids, GroupIdx);
+													Table->PostEditChange();
+													UpdateTableRows(/*bForceRebuild=*/true);
+													SelectByGuids(SelectedGuids);
+												}
+											})));
+									}
+								}));
+						}
+
+						if (bHasGroupSelection)
+						{
+							FGuid SelectedGroupId;
+							for (const TSharedPtr<FProxyTableRow>& SelectedItem : TableView->GetSelectedItems())
+							{
+								if (SelectedItem.IsValid() && SelectedItem->Kind == ERowKind::GroupHeader)
+								{
+									SelectedGroupId = SelectedItem->GroupId;
+									break;
+								}
+							}
+							MenuBuilder.AddMenuEntry(
+								LOCTEXT("RenameGroup", "Rename Group"),
+								LOCTEXT("RenameGroupTooltip", "Rename this group (F2)."),
+								FSlateIcon(),
+								FUIAction(FExecuteAction::CreateLambda([this, SelectedGroupId]()
+								{
+									TSharedPtr<SInlineEditableTextBlock> TextBlock = GroupNameWidgets.FindRef(SelectedGroupId).Pin();
+									if (TextBlock.IsValid())
+									{
+										TextBlock->EnterEditingMode();
+									}
+								})));
+
+							MenuBuilder.AddMenuEntry(
+								LOCTEXT("DeleteGroup", "Delete Group"),
+								LOCTEXT("DeleteGroupTooltip", "Delete this group. Rows become ungrouped."),
+								FSlateIcon(),
+								FUIAction(FExecuteAction::CreateSP(this, &FProxyTableEditor::DeleteSelectedGroup)));
+						}
 					}
 					MenuBuilder.EndSection();
 					return MenuBuilder.MakeWidget();
@@ -2146,19 +1782,17 @@ void FProxyTableEditor::AddInheritedRows(UProxyTable* InheritedTable, UProxyTabl
 	// Prevent infinite inheritance loops.
 	ReferencedProxyTables.Add(InheritedTable);
 
-	// "Inherited from <TableName>" header.
-	TSharedPtr<FProxyTableRow> ParentTableRow =
-		MakeShared<FProxyTableRow>(SProxyTableRow::SpecialIndex_InheritedFrom, InheritedTable, ERowKind::InheritedHeader);
-
-	for (int32 i = 0; i < InheritedTable->Entries.Num(); ++i)
+	// Helper: creates a row for an inherited entry (read-only or overridden).
+	// Returns nullptr if the entry was already seen (diamond dedup) or filtered out.
+	auto MakeInheritedRow = [&](int32 EntryIndex) -> TSharedPtr<FProxyTableRow>
 	{
-		const FProxyEntry& InheritedEntry = InheritedTable->Entries[i];
+		const FProxyEntry& InheritedEntry = InheritedTable->Entries[EntryIndex];
 
 		// Dedupe across multiple inherited tables (diamond inheritance) — first occurrence wins,
 		// matching runtime resolution at UProxyTable::FindProxyObject.
 		if (ReferencedProxyEntries.Find(InheritedEntry))
 		{
-			continue;
+			return nullptr;
 		}
 		ReferencedProxyEntries.Add(InheritedEntry);
 
@@ -2167,23 +1801,93 @@ void FProxyTableEditor::AddInheritedRows(UProxyTable* InheritedTable, UProxyTabl
 		{
 			if (!InPassesFilter(EditingTable->Entries[*OwnOverrideIndex]))
 			{
-				continue;
+				return nullptr;
 			}
-			// Override-in-place: row displays Own[*OwnOverrideIndex] (editable) but sits in the inherited slot.
 			TSharedPtr<FProxyTableRow> OverrideRow =
 				MakeShared<FProxyTableRow>(*OwnOverrideIndex, EditingTable, ERowKind::InheritedOverridden);
 			OverrideRow->InheritedSourceTable = InheritedTable;
-			OverrideRow->InheritedSourceIndex = i;
-			ParentTableRow->Children.Add(OverrideRow);
+			OverrideRow->InheritedSourceIndex = EntryIndex;
+			return OverrideRow;
 		}
-		else
+
+		if (!InPassesFilter(InheritedEntry))
 		{
-			if (!InPassesFilter(InheritedEntry))
+			return nullptr;
+		}
+		return MakeShared<FProxyTableRow>(EntryIndex, InheritedTable, ERowKind::InheritedReadOnly);
+	};
+
+	// "Inherited from <TableName>" header.
+	TSharedPtr<FProxyTableRow> ParentTableRow =
+		MakeShared<FProxyTableRow>(SProxyTableRow::SpecialIndex_InheritedFrom, InheritedTable, ERowKind::InheritedHeader);
+
+	// Build a set of GUIDs that belong to any group in the inherited table, and a map from
+	// GUID to entry index for quick lookup.
+	TSet<FGuid> InheritedGroupedGuids;
+	TMap<FGuid, int32> InheritedEntryByGuid;
+	InheritedEntryByGuid.Reserve(InheritedTable->Entries.Num());
+	for (int32 EntryIndex = 0; EntryIndex < InheritedTable->Entries.Num(); ++EntryIndex)
+	{
+		InheritedEntryByGuid.Add(InheritedTable->Entries[EntryIndex].GetGuid(), EntryIndex);
+	}
+	for (const FProxyTableGroup& Group : InheritedTable->Groups)
+	{
+		for (const FGuid& Guid : Group.RowGuids)
+		{
+			if (InheritedEntryByGuid.Contains(Guid))
+			{
+				InheritedGroupedGuids.Add(Guid);
+			}
+		}
+	}
+
+	// Emit ungrouped inherited rows first.
+	for (int32 EntryIndex = 0; EntryIndex < InheritedTable->Entries.Num(); ++EntryIndex)
+	{
+		if (InheritedGroupedGuids.Contains(InheritedTable->Entries[EntryIndex].GetGuid()))
+		{
+			continue;
+		}
+		if (TSharedPtr<FProxyTableRow> Row = MakeInheritedRow(EntryIndex))
+		{
+			ParentTableRow->Children.Add(Row);
+		}
+	}
+
+	// Emit inherited group headers with their children.
+	for (int32 GroupIdx = 0; GroupIdx < InheritedTable->Groups.Num(); ++GroupIdx)
+	{
+		const FProxyTableGroup& Group = InheritedTable->Groups[GroupIdx];
+
+		TSharedPtr<FProxyTableRow> GroupHeaderRow =
+			MakeShared<FProxyTableRow>(SProxyTableRow::SpecialIndex_GroupHeader, InheritedTable, ERowKind::InheritedGroupHeader);
+		GroupHeaderRow->GroupIndex = GroupIdx;
+		GroupHeaderRow->GroupId = Group.GroupId;
+		GroupHeaderRow->GroupName = Group.GroupName;
+
+		for (const FGuid& Guid : Group.RowGuids)
+		{
+			const int32* EntryIndex = InheritedEntryByGuid.Find(Guid);
+			if (!EntryIndex)
 			{
 				continue;
 			}
-			ParentTableRow->Children.Add(
-				MakeShared<FProxyTableRow>(i, InheritedTable, ERowKind::InheritedReadOnly));
+			if (TSharedPtr<FProxyTableRow> Row = MakeInheritedRow(*EntryIndex))
+			{
+				GroupHeaderRow->Children.Add(Row);
+			}
+		}
+
+		if (GroupHeaderRow->Children.Num() > 0)
+		{
+			ParentTableRow->Children.Add(GroupHeaderRow);
+
+			const bool* CachedExpansion = GroupExpansionState.Find(Group.GroupId);
+			const bool bExpanded = CachedExpansion ? *CachedExpansion : true;
+			if (TableView.IsValid())
+			{
+				TableView->SetItemExpansion(GroupHeaderRow, bExpanded);
+			}
 		}
 	}
 
@@ -2291,13 +1995,79 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 		}
 	}
 
-	// Emit Local Additions: Own entries whose GUID is NOT in the inheritance closure.
+	// Pre-pass C: collect all GUIDs that belong to any group (first-group-wins for dedup).
+	// Skip GUIDs not in OwnEntryByGuid (deleted rows) or those that are inherited-only
+	// (override removed — row moved back to inherited section).
+	TSet<FGuid> GroupedGuids;
+	{
+		TSet<FGuid> Seen;
+		for (FProxyTableGroup& Group : ProxyTable->Groups)
+		{
+			for (const FGuid& Guid : Group.RowGuids)
+			{
+				if (Seen.Contains(Guid))
+				{
+					continue;
+				}
+				Seen.Add(Guid);
+				const int32* OwnIndex = OwnEntryByGuid.Find(Guid);
+				if (OwnIndex && !InheritedGuids.Contains(Guid))
+				{
+					GroupedGuids.Add(Guid);
+				}
+			}
+		}
+	}
+
+	// Emit ungrouped Local Additions: Own entries whose GUID is NOT inherited and NOT grouped.
 	for (int32 i = 0; i < ProxyTable->Entries.Num(); ++i)
 	{
-		if (!InheritedGuids.Contains(ProxyTable->Entries[i].GetGuid()) && PassesFilter(ProxyTable->Entries[i]))
+		const FGuid EntryGuid = ProxyTable->Entries[i].GetGuid();
+		if (!InheritedGuids.Contains(EntryGuid) && !GroupedGuids.Contains(EntryGuid) && PassesFilter(ProxyTable->Entries[i]))
 		{
 			TableRows.Add(MakeShared<FProxyTableRow>(i, ProxyTable, ERowKind::LocalAddition));
 			ReferencedProxyEntries.Add(ProxyTable->Entries[i]);
+		}
+	}
+
+	// Emit group headers with their children.
+	const bool bIsFiltering = !SearchTokens.IsEmpty();
+	for (int32 GroupIdx = 0; GroupIdx < ProxyTable->Groups.Num(); ++GroupIdx)
+	{
+		const FProxyTableGroup& Group = ProxyTable->Groups[GroupIdx];
+
+		TSharedPtr<FProxyTableRow> GroupHeaderRow =
+			MakeShared<FProxyTableRow>(SProxyTableRow::SpecialIndex_GroupHeader, ProxyTable, ERowKind::GroupHeader);
+		GroupHeaderRow->GroupIndex = GroupIdx;
+		GroupHeaderRow->GroupId = Group.GroupId;
+		GroupHeaderRow->GroupName = Group.GroupName;
+
+		for (const FGuid& Guid : Group.RowGuids)
+		{
+			if (!GroupedGuids.Contains(Guid))
+			{
+				continue; // Stale GUID or inherited-only — skip.
+			}
+			const int32* OwnIndex = OwnEntryByGuid.Find(Guid);
+			if (!OwnIndex || !PassesFilter(ProxyTable->Entries[*OwnIndex]))
+			{
+				continue;
+			}
+			GroupHeaderRow->Children.Add(MakeShared<FProxyTableRow>(*OwnIndex, ProxyTable, ERowKind::LocalAddition));
+			ReferencedProxyEntries.Add(ProxyTable->Entries[*OwnIndex]);
+		}
+
+		// Show group header if it has visible children, or if we're not filtering (show empty groups).
+		if (GroupHeaderRow->Children.Num() > 0 || !bIsFiltering)
+		{
+			TableRows.Add(GroupHeaderRow);
+
+			const bool* CachedExpansion = GroupExpansionState.Find(Group.GroupId);
+			const bool bExpanded = CachedExpansion ? *CachedExpansion : true;
+			if (TableView.IsValid())
+			{
+				TableView->SetItemExpansion(GroupHeaderRow, bExpanded);
+			}
 		}
 	}
 
@@ -2334,35 +2104,49 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 				return false;
 			}
 		}
+		if (A->Kind == ERowKind::GroupHeader || A->Kind == ERowKind::InheritedGroupHeader)
+		{
+			if (A->GroupIndex != B->GroupIndex || A->GroupId != B->GroupId || A->GroupName != B->GroupName)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	// Recursively compares two row trees (children and grandchildren).
+	TFunction<bool(const TSharedPtr<FProxyTableRow>&, const TSharedPtr<FProxyTableRow>&)> SameShapeRecursive;
+	SameShapeRecursive = [&SameShape, &SameShapeRecursive](const TSharedPtr<FProxyTableRow>& RowA, const TSharedPtr<FProxyTableRow>& RowB) -> bool
+	{
+		if (!SameShape(RowA, RowB))
+		{
+			return false;
+		}
+		if (!RowA.IsValid() || !RowB.IsValid())
+		{
+			return true;
+		}
+		if (RowA->Children.Num() != RowB->Children.Num())
+		{
+			return false;
+		}
+		for (int32 ChildIndex = 0; ChildIndex < RowA->Children.Num(); ++ChildIndex)
+		{
+			if (!SameShapeRecursive(RowA->Children[ChildIndex], RowB->Children[ChildIndex]))
+			{
+				return false;
+			}
+		}
 		return true;
 	};
 
 	bool bShapeMatches = (TableRows.Num() == PrevRows.Num());
-	for (int32 i = 0; bShapeMatches && i < TableRows.Num(); ++i)
+	for (int32 RowIndex = 0; bShapeMatches && RowIndex < TableRows.Num(); ++RowIndex)
 	{
-		const TSharedPtr<FProxyTableRow>& NewRow = TableRows[i];
-		const TSharedPtr<FProxyTableRow>& OldRow = PrevRows[i];
-		if (!SameShape(NewRow, OldRow))
+		if (!SameShapeRecursive(TableRows[RowIndex], PrevRows[RowIndex]))
 		{
 			bShapeMatches = false;
 			break;
-		}
-		if (!NewRow.IsValid() || !OldRow.IsValid())
-		{
-			continue;
-		}
-		if (NewRow->Children.Num() != OldRow->Children.Num())
-		{
-			bShapeMatches = false;
-			break;
-		}
-		for (int32 c = 0; c < NewRow->Children.Num(); ++c)
-		{
-			if (!SameShape(NewRow->Children[c], OldRow->Children[c]))
-			{
-				bShapeMatches = false;
-				break;
-			}
 		}
 	}
 
@@ -2391,11 +2175,36 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 			}
 		}
 
+		// Also snapshot selected group header GUIDs — group headers have no entry GUID
+		// so they need separate restoration logic via their stable GroupId.
+		TArray<FGuid> PreviousSelectedGroupIds;
+		for (const TSharedPtr<FProxyTableRow>& SelectedItem : TableView->GetSelectedItems())
+		{
+			if (SelectedItem.IsValid() && SelectedItem->Kind == ERowKind::GroupHeader)
+			{
+				PreviousSelectedGroupIds.Add(SelectedItem->GroupId);
+			}
+		}
+
+		// Clear stale widget references — SProxyGroupHeaderRow::Construct re-registers
+		// them under the correct GroupId after rebuild.
+		GroupNameWidgets.Empty();
+
 		TableView->RebuildList();
 
 		if (PreviousSelectionGuids.Num() > 0)
 		{
 			SelectByGuids(PreviousSelectionGuids);
+		}
+
+		// Restore group header selection by matching stable GroupId.
+		for (const TSharedPtr<FProxyTableRow>& TableRow : TableRows)
+		{
+			if (TableRow->Kind == ERowKind::GroupHeader
+				&& PreviousSelectedGroupIds.Contains(TableRow->GroupId))
+			{
+				TableView->SetItemSelection(TableRow, true, ESelectInfo::Direct);
+			}
 		}
 	}
 }
