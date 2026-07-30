@@ -286,15 +286,6 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 	Ar << Data.DebugPropertyPathDescriptions;
 	Ar << Data.ExternalPropertyDescriptions;
 	Ar << Data.ExternalPropertyPathDescriptions;
-
-	// Serialize the map members in a deterministic (sorted) order.
-	if (Ar.IsSaving())
-	{
-		Data.ExternalRegisterIndexToVariable.KeySort([](const int32& A, const int32& B) { return A < B; });
-		Data.Operands.KeySort([](const FString& A, const FString& B) { return A < B; });
-		Data.InterfaceOperands.KeySort(FNameLexicalLess());
-	}
-
 	Ar << Data.ExternalRegisterIndexToVariable;
 	Ar << Data.Operands;
 
