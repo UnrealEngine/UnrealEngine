@@ -5670,6 +5670,12 @@ void FRenderer::PrepareRasterizerPasses(
 				continue;
 			}
 
+			// Material cache only supports a subset of combinations
+			if (bIsMaterialCache && (RasterEntry.RasterPipeline.bVoxel || RasterEntry.RasterPipeline.bCurve))
+			{
+				continue;
+			}
+
 			// Any bins within the fixed function bin mask are special cased
 			const bool bFixedFunctionBin = (RasterEntry.BinIndex & FGlobalResources::GetFixedFunctionBinMask()) == RasterEntry.BinIndex;
 			if (bFixedFunctionBin)
