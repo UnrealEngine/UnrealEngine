@@ -37,6 +37,9 @@ class UPCGProxyForGPUData : public UPCGData
 public:
 	void Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection);
 
+	/** Creates a proxy wrapping a raw GPU buffer, described as InSizeBytes / 4 uint32 elements. Returns null if the buffer is null or empty. */
+	static PCG_API UPCGProxyForGPUData* CreateForRawBuffer(FPCGContext* InContext, const TRefCountPtr<FRDGPooledBuffer>& InBuffer, uint32 InSizeBytes);
+
 	//~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoProxyForGPU)
 
@@ -76,7 +79,7 @@ public:
 	/** Returns a description of this data. Does not trigger a GPU->CPU readback. */
 	bool GetDescription(FPCGDataDesc& OutDescription) const;
 
-	TSharedPtr<const FPCGProxyForGPUDataCollection> GetGPUInfo() const;
+	PCG_API TSharedPtr<const FPCGProxyForGPUDataCollection> GetGPUInfo() const;
 
 private:
 	TSharedPtr<FPCGProxyForGPUDataCollection> GetGPUInfoMutable() const;

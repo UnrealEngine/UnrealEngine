@@ -2,8 +2,10 @@
 
 #include "Compute/Data/PCGProxyForGPUData.h"
 
+#include "PCGContext.h"
 #include "PCGDataLog.h"
 #include "PCGModule.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Helpers/PCGAsync.h"
 
@@ -28,6 +30,23 @@ void UPCGProxyForGPUData::Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> I
 {
 	DataCollectionOnGPU = InDataCollection;
 	DataIndexInCollection = InDataIndexInCollection;
+}
+
+UPCGProxyForGPUData* UPCGProxyForGPUData::CreateForRawBuffer(FPCGContext* InContext, const TRefCountPtr<FRDGPooledBuffer>& InBuffer, uint32 InSizeBytes)
+{
+	if (!InBuffer || InSizeBytes == 0)
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<FPCGDataCollectionDesc> Desc = FPCGDataCollectionDesc::MakeShared();
+	Desc->GetDataDescriptionsMutable().Add(FPCGDataDesc(FPCGDataTypeInfoRawBuffer::AsId(), static_cast<int32>(InSizeBytes / sizeof(uint32))));
+
+	TSharedPtr<FPCGProxyForGPUDataCollection> Collection = MakeShared<FPCGProxyForGPUDataCollection>(InBuffer, InSizeBytes, Desc, TArray<FString>());
+
+	UPCGProxyForGPUData* Proxy = FPCGContext::NewObject_AnyThread<UPCGProxyForGPUData>(InContext);
+	Proxy->Initialize(Collection, /*InDataIndexInCollection=*/0);
+	return Proxy;
 }
 
 void UPCGProxyForGPUData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -384,24 +403,52 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 
 	if (!RawReadbackData.IsEmpty())
 	{
-		FPCGDataCollection DataFromGPU;
-		const EPCGUnpackDataCollectionResult Result = PCGDataCollectionPackingHelpers::UnpackDataCollection(InContext, Description, RawReadbackData, /*OutputPinLabelAlias*/NAME_None, StringTable, DataFromGPU);
+		const TConstArrayView<FPCGDataDesc> DataDescs = Description ? Description->GetDataDescriptions() : TConstArrayView<FPCGDataDesc>();
+		const bool bIsRawBuffer = !DataDescs.IsEmpty() && DataDescs[0].GetType() == FPCGDataTypeInfoRawBuffer::AsId();
 
-		RawReadbackData.Empty();
-
-		if (Result != EPCGUnpackDataCollectionResult::Success)
+		// Raw buffers are not packed in the data collection format (no header), so wrap the readback bytes directly - they must never hit the unpacker.
+		if (bIsRawBuffer)
 		{
-			OutData = FPCGTaggedData();
-			return true;
-		}
+			ensure(DataDescs.Num() == 1);
 
-		ReadbackData.Reset();
-		ReadbackDataRefs.Reset();
+			UPCGRawBufferData* RawBufferData = FPCGContext::NewObject_AnyThread<UPCGRawBufferData>(InContext);
 
-		for (const FPCGTaggedData& TaggedData : DataFromGPU.TaggedData)
-		{
+			TArray<uint32> Values;
+			Values.SetNumUninitialized(RawReadbackData.Num() / sizeof(uint32));
+			FMemory::Memcpy(Values.GetData(), RawReadbackData.GetData(), Values.Num() * sizeof(uint32));
+			RawBufferData->SetData(MoveTemp(Values));
+
+			RawReadbackData.Empty();
+
+			ReadbackData.Reset();
+			ReadbackDataRefs.Reset();
+
+			FPCGTaggedData TaggedData;
+			TaggedData.Data = RawBufferData;
 			ReadbackData.Add(TaggedData);
-			ReadbackDataRefs.Add(TStrongObjectPtr<const UPCGData>(TaggedData.Data));
+			ReadbackDataRefs.Add(TStrongObjectPtr<const UPCGData>(RawBufferData));
+		}
+		else
+		{
+			FPCGDataCollection DataFromGPU;
+			const EPCGUnpackDataCollectionResult Result = PCGDataCollectionPackingHelpers::UnpackDataCollection(InContext, Description, RawReadbackData, /*OutputPinLabelAlias*/NAME_None, StringTable, DataFromGPU);
+
+			RawReadbackData.Empty();
+
+			if (Result != EPCGUnpackDataCollectionResult::Success)
+			{
+				OutData = FPCGTaggedData();
+				return true;
+			}
+
+			ReadbackData.Reset();
+			ReadbackDataRefs.Reset();
+
+			for (const FPCGTaggedData& TaggedData : DataFromGPU.TaggedData)
+			{
+				ReadbackData.Add(TaggedData);
+				ReadbackDataRefs.Add(TStrongObjectPtr<const UPCGData>(TaggedData.Data));
+			}
 		}
 	}
 

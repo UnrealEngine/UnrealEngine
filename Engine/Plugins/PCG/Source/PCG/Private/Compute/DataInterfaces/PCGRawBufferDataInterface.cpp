@@ -4,7 +4,9 @@
 
 #include "PCGCommon.h"
 #include "PCGModule.h"
+#include "PCGSubsystem.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Data/PCGRawBufferData.h"
 
 #include "RenderGraphBuilder.h"
@@ -190,10 +192,32 @@ bool UPCGRawBufferDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* In
 			ensureMsgf(TaggedDatas.Num() == 1, TEXT("UPCGRawBufferDataProvider: Multi-data is not currently supported (received %d data items)."), TaggedDatas.Num());
 
 			DataToUpload = Cast<UPCGRawBufferData>(TaggedDatas[0].Data);
+
+			// GPU-resident raw buffers are passed through by re-registering the exported buffer, avoiding a readback + upload round trip.
+			if (!DataToUpload)
+			{
+				if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(TaggedDatas[0].Data))
+				{
+					// Only reuse buffers that actually hold raw data - proxies for packed data collections have a different memory layout.
+					FPCGDataDesc DataDesc;
+					if (Proxy->GetDescription(DataDesc) && DataDesc.GetType() == FPCGDataTypeInfoRawBuffer::AsId())
+					{
+						if (TSharedPtr<const FPCGProxyForGPUDataCollection> GPUInfo = Proxy->GetGPUInfo())
+						{
+							ExternalBufferForReuse = GPUInfo->GetBuffer();
+							SizeBytes = static_cast<int32>(GPUInfo->GetBufferSizeBytes());
+						}
+					}
+				}
+			}
+
+			if (!DataToUpload && !ExternalBufferForReuse && TaggedDatas[0].Data)
+			{
+				UE_LOGF(LogPCG, Warning, "UPCGRawBufferDataProvider: input data '%ls' (type '%ls') is not a UPCGRawBufferData or a GPU proxy wrapping a raw buffer; nothing will be uploaded and the kernel will read uninitialized memory.",
+					*TaggedDatas[0].Data->GetName(), *TaggedDatas[0].Data->GetClass()->GetName());
+			}
 		}
 	}
-
-	ReadbackState = MakeShared<FReadbackState>();
 
 	return true;
 }
@@ -202,65 +226,17 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGRawBufferDataProvider::GetRenderProxy);
 
-	TWeakObjectPtr<UPCGRawBufferDataProvider> ThisWeak = MakeWeakObjectPtr(this);
-
 	FPCGRawBufferDataProviderProxy::FParams Params =
 	{
 		.SizeBytes = SizeBytes,
 		.bZeroInitialize = bZeroInitialize,
 		.DataToUpload = DataToUpload,
+		.ExternalBufferForReuse = ExternalBufferForReuse,
+		.PinDesc = GetPinDescription(),
 		.ExportMode = GetExportMode(),
 		.OutputPinLabel = GetOutputPinLabel(),
 		.OutputPinLabelAlias = GetOutputPinLabelAlias(),
-		.DataProviderWeakPtr = ThisWeak,
-	};
-
-	ensure(ReadbackState);
-
-	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = GetPinDescription();
-	ensure(PinDesc);
-
-	Params.AsyncReadbackCallback_RenderThread = [ReadbackState=ReadbackState, DataProviderWeakPtr=ThisWeak, GenerationCount=GetGenerationCounter(), ExportMode=GetExportMode(), OutputPinLabel=GetOutputPinLabel(), OutputPinLabelAlias = GetOutputPinLabelAlias(), BindingWeakPtr=TWeakObjectPtr<UPCGDataBinding>(GetDataBinding()), PinDesc](const void* InData, int InNumBytes)
-	{
-		if (!InData || !ReadbackState || !PinDesc || PinDesc->GetDataDescriptions().IsEmpty())
-		{
-			return;
-		}
-
-		LLM_SCOPE_BYTAG(PCG);
-
-		ReadbackState->Data.Append(static_cast<const uint32*>(InData), InNumBytes / sizeof(uint32));
-
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ReadbackState, DataProviderWeakPtr, GenerationCount, ExportMode, OutputPinLabel, OutputPinLabelAlias, BindingWeakPtr, PinDesc]()
-		{
-			LLM_SCOPE_BYTAG(PCG);
-
-			UPCGDataBinding* Binding = BindingWeakPtr.Get();
-			if (!Binding)
-			{
-				return;
-			}
-
-			UPCGRawBufferDataProvider* DataProvider = DataProviderWeakPtr.Get();
-			if (!DataProvider)
-			{
-				UE_LOGF(LogPCG, Error, "Could not resolve UPCGRawBufferDataProvider pointer to pass back buffer handle.");
-				return;
-			}
-
-			if (DataProvider->GetGenerationCounter() != GenerationCount)
-			{
-				// Data provider was returned to the pool, possibly due to cancellation. Nothing to do here.
-				return;
-			}
-
-			UPCGRawBufferData* RawBufferData = NewObject<UPCGRawBufferData>();
-			RawBufferData->SetData(MoveTemp(ReadbackState->Data));
-
-			Binding->ReceiveDataFromGPU_GameThread(RawBufferData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PinDesc->GetDataDescriptions()[0]);
-
-			DataProvider->OnDataExported_GameThread().Broadcast();
-		});
+		.DataProviderWeakPtr = this,
 	};
 
 	return new FPCGRawBufferDataProviderProxy(Params);
@@ -273,7 +249,7 @@ void UPCGRawBufferDataProvider::Reset()
 	SizeBytes = INDEX_NONE;
 	bZeroInitialize = false;
 	DataToUpload = nullptr;
-	ReadbackState.Reset();
+	ExternalBufferForReuse.SafeRelease();
 }
 
 FPCGRawBufferDataProviderProxy::FPCGRawBufferDataProviderProxy(const FParams& InParams)
@@ -281,9 +257,12 @@ FPCGRawBufferDataProviderProxy::FPCGRawBufferDataProviderProxy(const FParams& In
 	, ExportMode(InParams.ExportMode)
 	, OutputPinLabel(InParams.OutputPinLabel)
 	, OutputPinLabelAlias(InParams.OutputPinLabelAlias)
+	, PinDesc(InParams.PinDesc)
+	, ExternalBufferForReuse(InParams.ExternalBufferForReuse)
 	, DataProviderWeakPtr(InParams.DataProviderWeakPtr)
-	, AsyncReadbackCallback_RenderThread(InParams.AsyncReadbackCallback_RenderThread)
 {
+	OriginatingGenerationCount = DataProviderWeakPtr->GetGenerationCounter();
+
 	// Ensure we will create at least a minimal valid resource (4 bytes).
 	SizeBytes = FMath::Max(4, InParams.SizeBytes);
 
@@ -306,6 +285,15 @@ bool FPCGRawBufferDataProviderProxy::IsValid(FValidationData const& InValidation
 
 void FPCGRawBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
+	if (ExternalBufferForReuse)
+	{
+		// GPU-resident passthrough: consume the already-populated buffer, no allocation or upload.
+		Data = GraphBuilder.RegisterExternalBuffer(ExternalBufferForReuse, TEXT("PCGRawBuffer"));
+		DataSRV = GraphBuilder.CreateSRV(Data);
+		DataUAV = GraphBuilder.CreateUAV(Data);
+		return;
+	}
+
 	FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
 
 	if (ExportMode != EPCGExportMode::NoExport)
@@ -343,6 +331,52 @@ void FPCGRawBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 		GraphBuilder.QueueBufferUpload(Data, MakeConstArrayView(DataToUpload));
 	}
 #endif
+
+	// If buffer needs to be exported, can do it now. Pass back a reference to the main thread where it can be picked up by the compute graph element.
+	if (ExportMode != EPCGExportMode::NoExport)
+	{
+		const TRefCountPtr<FRDGPooledBuffer> ExportedPooledBuffer = GraphBuilder.ConvertToExternalBuffer(Data);
+		GraphBuilder.SetBufferAccessFinal(Data, ERHIAccess::CopySrc);
+
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr = DataProviderWeakPtr, PinDesc = PinDesc, OutputPinLabel = OutputPinLabel, SizeBytes = SizeBytes, ExportMode = ExportMode, OutputPinLabelAlias = OutputPinLabelAlias, GenerationCount = OriginatingGenerationCount]()
+		{
+			LLM_SCOPE_BYTAG(PCG);
+
+			// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
+			UPCGRawBufferDataProvider* DataProvider = DataProviderWeakPtr.Get();
+			if (!DataProvider)
+			{
+				UE_LOGF(LogPCG, Error, "Could not resolve UPCGRawBufferDataProvider object to pass back buffer handle.");
+				return;
+			}
+
+			if (DataProvider->GetGenerationCounter() != GenerationCount)
+			{
+				// Data provider was returned to the pool, possibly due to cancellation. Nothing to do here.
+				return;
+			}
+
+			if (!PinDesc || PinDesc->GetDataDescriptions().IsEmpty())
+			{
+				return;
+			}
+
+			UPCGDataBinding* Binding = DataProvider->GetDataBinding();
+			UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
+
+			if (Binding && Subsystem)
+			{
+				TSharedPtr<FPCGProxyForGPUDataCollection> BufferOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
+
+				UPCGProxyForGPUData* Proxy = NewObject<UPCGProxyForGPUData>();
+				Proxy->Initialize(BufferOnGPU, /*InDataIndexInCollection=*/0);
+
+				Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PinDesc->GetDataDescriptions()[0]);
+
+				DataProvider->OnDataExported_GameThread().Broadcast();
+			}
+		});
+	}
 }
 
 void FPCGRawBufferDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)
@@ -359,15 +393,3 @@ void FPCGRawBufferDataProviderProxy::GatherDispatchData(FDispatchData const& InD
 	}
 }
 
-void FPCGRawBufferDataProviderProxy::GetReadbackData(TArray<FReadbackData>& OutReadbackData) const
-{
-	if (ExportMode != EPCGExportMode::NoExport)
-	{
-		FReadbackData ReadbackData;
-		ReadbackData.Buffer = Data;
-		ReadbackData.NumBytes = SizeBytes;
-		ReadbackData.ReadbackCallback_RenderThread = &AsyncReadbackCallback_RenderThread;
-
-		OutReadbackData.Add(MoveTemp(ReadbackData));
-	}
-}

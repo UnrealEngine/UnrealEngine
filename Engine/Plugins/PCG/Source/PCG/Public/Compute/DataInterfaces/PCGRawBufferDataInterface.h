@@ -4,10 +4,12 @@
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
+#include "RenderGraphResources.h"
 #include "RHIResources.h"
 
 #include "PCGRawBufferDataInterface.generated.h"
 
+struct FPCGDataCollectionDesc;
 class FPCGRawBufferDataInterfaceParameters;
 class UPCGRawBufferData;
 
@@ -26,7 +28,6 @@ public:
 	PCG_API TCHAR const* GetShaderVirtualPath() const override;
 	PCG_API void GetShaderHash(FString& InOutKey) const override;
 	PCG_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	virtual bool GetRequiresReadback() const override { return true; }
 	PCG_API UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
@@ -60,11 +61,8 @@ protected:
 	UPROPERTY()
 	TObjectPtr<const UPCGRawBufferData> DataToUpload;
 
-	struct FReadbackState
-	{
-		TArray<uint32> Data;
-	};
-	TSharedPtr<FReadbackState, ESPMode::ThreadSafe> ReadbackState;
+	/** Set instead of DataToUpload when the input is a GPU-resident raw buffer proxy; re-registered rather than uploaded. */
+	TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;
 };
 
 class FPCGRawBufferDataProviderProxy : public FComputeDataProviderRenderProxy
@@ -75,11 +73,12 @@ public:
 		int32 SizeBytes = 0;
 		bool bZeroInitialize = false;
 		const UPCGRawBufferData* DataToUpload = nullptr;
+		TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;
+		TSharedPtr<const FPCGDataCollectionDesc> PinDesc;
 		EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 		FName OutputPinLabel;
 		FName OutputPinLabelAlias;
 		TWeakObjectPtr<UPCGRawBufferDataProvider> DataProviderWeakPtr;
-		FReadbackCallback AsyncReadbackCallback_RenderThread;
 	};
 
 	PCG_API FPCGRawBufferDataProviderProxy(const FParams& InParams);
@@ -88,7 +87,6 @@ public:
 	PCG_API bool IsValid(FValidationData const& InValidationData) const override;
 	PCG_API void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData);
 	PCG_API void GatherDispatchData(FDispatchData const& InDispatchData) override;
-	PCG_API void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
@@ -103,14 +101,18 @@ protected:
 	FName OutputPinLabel;
 	FName OutputPinLabelAlias;
 
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc;
+
+	/** Generation count of the data provider when the proxy was created. */
+	uint64 OriginatingGenerationCount = 0;
+
 	FRDGBufferRef Data = nullptr;
 	FRDGBufferSRVRef DataSRV = nullptr;
 	FRDGBufferUAVRef DataUAV = nullptr;
 
 	TArray<uint32> DataToUpload;
 
-	TWeakObjectPtr<UPCGRawBufferDataProvider> DataProviderWeakPtr;
+	TRefCountPtr<FRDGPooledBuffer> ExternalBufferForReuse;
 
-	/** Called from render thread when readback from GPU is complete. */
-	FReadbackCallback AsyncReadbackCallback_RenderThread;
+	TWeakObjectPtr<UPCGRawBufferDataProvider> DataProviderWeakPtr;
 };
