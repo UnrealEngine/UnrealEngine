@@ -7137,7 +7137,7 @@ void FSequencer::SynchronizeExternalSelectionWithSequencerSelection()
 				if ( Actor != nullptr )
 				{
 					ULevel* ActorLevel = Actor->GetLevel();
-					if (!FLevelUtils::IsLevelLocked(ActorLevel))
+					if (ActorLevel != nullptr && !FLevelUtils::IsLevelLocked(ActorLevel))
 					{
 						SelectedSequencerActors.Add(Actor);
 					}
@@ -7146,14 +7146,12 @@ void FSequencer::SynchronizeExternalSelectionWithSequencerSelection()
 				UActorComponent* ActorComponent = Cast<UActorComponent>(RuntimeObject.Get());
 				if ( ActorComponent != nullptr )
 				{
-					if (!FLevelUtils::IsLevelLocked(ActorComponent->GetOwner()->GetLevel()))
-					{	
+					AActor* ComponentOwner = ActorComponent->GetOwner();
+					ULevel* ComponentLevel = ComponentOwner ? ComponentOwner->GetLevel() : nullptr;
+					if (ComponentLevel != nullptr && !FLevelUtils::IsLevelLocked(ComponentLevel))
+					{
 						SelectedSequencerComponents.Add(ActorComponent);
-						Actor = ActorComponent->GetOwner();
-						if (Actor != nullptr)
-						{
-							SelectedSequencerActors.Add(Actor);
-						}	
+						SelectedSequencerActors.Add(ComponentOwner);
 					}
 				}
 			}
