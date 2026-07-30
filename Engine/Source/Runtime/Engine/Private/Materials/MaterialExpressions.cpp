@@ -22,8 +22,10 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "MaterialCache/MaterialCache.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
+#include "RHIShaderPlatform.h"
 #include "MaterialSharedPrivate.h"
 #include "Materials/HLSLMaterialTranslator.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
@@ -19099,6 +19101,11 @@ UMaterialExpressionMaterialCache::UMaterialExpressionMaterialCache(const FObject
 	bShowMaskColorsOnPin = false;
 	ConstructFromTag();
 #endif // WITH_EDITOR
+}
+
+bool UMaterialExpressionMaterialCache::IsAllowedIn(const UObject* MaterialOrFunction) const
+{
+	return IsMaterialCacheSupported(GMaxRHIShaderPlatform) && Super::IsAllowedIn(MaterialOrFunction);
 }
 
 #if WITH_EDITOR

@@ -1232,7 +1232,16 @@ void FPrimitiveSceneProxy::FDebugMassData::DrawDebugMass(class FPrimitiveDrawInt
 
 uint32 FPrimitiveSceneProxy::GetMaterialCacheDescriptor() const
 {
-	ensureMsgf(!bSupportsMaterialCache || MaterialCacheDescriptor.TagOffset != UINT16_MAX, TEXT("Primitive writes to material cache with an unallocated descriptor"));
+	if (bSupportsMaterialCache && MaterialCacheDescriptor.TagOffset == UINT16_MAX)
+	{
+		static bool bOnce = false;
+		if (!bOnce)
+		{
+			UE_LOG(LogMaterial, Warning, TEXT("Primitive '%s' writes to material cache with an unallocated descriptor"), *GetOwnerName().ToString());
+			bOnce = true;
+		}
+	}
+
 	return MaterialCacheDescriptor.Opaque;
 }
 

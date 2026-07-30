@@ -60,6 +60,7 @@ public:
 
 	virtual FString GetFunctionName() const override { return TEXT("GetMaterialCache"); }
 	virtual FString GetDisplayName() const override { return TEXT("MaterialCache"); }
+	virtual bool IsAllowedIn(const UObject* MaterialOrFunction) const override;
 
 	UMaterialExpressionMaterialCache(const FObjectInitializer& ObjectInitializer);
 

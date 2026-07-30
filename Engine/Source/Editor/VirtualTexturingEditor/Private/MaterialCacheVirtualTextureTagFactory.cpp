@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialCacheVirtualTextureTagFactory.h"
+#include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheVirtualTextureTag.h"
+#include "RHIShaderPlatform.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCacheVirtualTextureTagFactory)
 
@@ -20,4 +22,9 @@ UObject* UMaterialCacheVirtualTextureTagFactory::FactoryCreateNew(UClass* Class,
 	UMaterialCacheVirtualTextureTag* Tag = NewObject<UMaterialCacheVirtualTextureTag>(InParent, Class, Name, Flags);
 	check(Tag);
 	return Tag;
+}
+
+bool UMaterialCacheVirtualTextureTagFactory::ShouldShowInNewMenu() const
+{
+	return IsMaterialCacheSupported(GMaxRHIShaderPlatform);
 }
