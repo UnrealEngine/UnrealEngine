@@ -58,4 +58,4 @@ COPY ./email_templates ./email_templates
 # Copy markdown files
 COPY ./*.md ./
 
-CMD [ "node", "--max-http-header-size=32768", "--require", "source-map-support/register", "dist/robo/watchdog.js" ]
+CMD [ "node", "--require", "source-map-support/register", "dist/robo/watchdog.js" ]
