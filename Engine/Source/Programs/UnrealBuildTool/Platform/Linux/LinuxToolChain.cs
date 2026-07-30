@@ -1068,13 +1068,85 @@ namespace UnrealBuildTool
 			return OutputFile;
 		}
 
+		public override FileItem[] LinkImportLibrary(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
+		{
+			// With -MergeModules the stub is produced by the merge exports pass (UbaObjTool /L, same ImportLib/ path
+			// via GetMergedModulesImportLibPath), so skip here to avoid two actions producing the same file.
+			if (TargetRules?.bMergeModules == true)
+			{
+				return [];
+			}
+
+			if (LinkEnvironment.bIsBuildingDLL && LinkEnvironment.bIsCrossReferenced)
+			{
+				// Routed through LinkAllFiles to match the other toolchains, and so the stub is returned as one of
+				// the binary's output files. Hot reload renames a module's output files as a matched set; a stub
+				// that is not one gets its response file path suffixed but the file itself written un-suffixed.
+				return LinkAllFiles(LinkEnvironment, true, Graph);
+			}
+
+			return [];
+		}
+
+		// Generates a cross-referenced DLL's import-library stub .so from its objects so dependents can link against
+		// it directly. Dependents pick it up via LinkToImportStubFileList in LinkFiles().
+		private FileItem CreateImportStub(LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
+		{
+			// LinkFiles() does the same for the main link: the stub runs locally, so a Mac host needs real paths
+			// rather than VFS ones. This has to happen before anything normalizes a path against RootPaths.
+			if (OperatingSystem.IsMacOS())
+			{
+				LinkEnvironment.RootPaths.bUseVfs = false;
+			}
+
+			FileItem RealOutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
+			FileItem StubFile = GetImportStubOutput(LinkEnvironment.IntermediateDirectory!, RealOutputFile);
+			DirectoryReference.CreateDirectory(StubFile.Location.Directory);
+
+			Action StubAction = Graph.CreateAction(ActionType.Link);
+			StubAction.RootPaths = LinkEnvironment.RootPaths;
+			StubAction.WorkingDirectory = Unreal.EngineSourceDirectory;
+			StubAction.CommandPath = GetUbaObjToolHostPath();
+			StubAction.CommandDescription = "Stub";
+			StubAction.StatusDescription = StubFile.Location.GetFileName();
+			StubAction.bCanExecuteRemotely = false;
+			StubAction.bProducesImportLibrary = true;
+			StubAction.ProducedItems.Add(StubFile);
+
+			List<string> Args =
+			[
+				$"-writeimplib={NormalizeCommandLinePath(StubFile, LinkEnvironment.RootPaths)}",
+				$"/T:{LinkEnvironment.Platform}",
+			];
+			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
+			{
+				if (!InputFile.HasExtension(".o"))
+				{
+					continue;
+				}
+				Args.Add(NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths));
+				StubAction.PrerequisiteItems.Add(InputFile);
+			}
+
+			FileReference StubRsp = FileReference.Combine(LinkEnvironment.IntermediateDirectory!, $"{RealOutputFile.Location.GetFileName()}.importstub.rsp");
+			StubAction.ResponseFileContents = [.. Args];
+			FileItem StubRspItem = Graph.CreateIntermediateTextFile(StubRsp, StubAction.ResponseFileContents);
+			StubAction.PrerequisiteItems.Add(StubRspItem);
+			StubAction.CommandArguments = $"@\"{NormalizeCommandLinePath(StubRsp, LinkEnvironment.RootPaths)}\"";
+
+			return StubFile;
+		}
+
 		public override FileItem LinkFiles(LinkEnvironment LinkEnvironment, bool bBuildImportLibraryOnly, IActionGraphBuilder Graph)
 		{
-			Debug.Assert(!bBuildImportLibraryOnly);
+			if (bBuildImportLibraryOnly)
+			{
+				return CreateImportStub(LinkEnvironment, Graph);
+			}
 
 			List<string> RPaths = [];
 
-			if (LinkEnvironment.bIsBuildingLibrary || bBuildImportLibraryOnly)
+			if (LinkEnvironment.bIsBuildingLibrary)
 			{
 				return CreateArchiveAndIndex(LinkEnvironment, Graph);
 			}
@@ -1094,8 +1166,8 @@ namespace UnrealBuildTool
 			// Get link arguments.
 			GetLinkArguments_Global(LinkEnvironment, LinkArguments);
 
-			// Tell the action that we're building an import library here and it should conditionally be
-			// ignored as a prerequisite for other actions
+			// Mark DLL links so a dependent whose only dependency here is the import library can conditionally ignore
+			// this action being out of date (see IsImportLibraryDependency).
 			LinkAction.bProducesImportLibrary = LinkEnvironment.bIsBuildingDLL;
 
 			// Add profdata as a prerequisite for pgo optimize
@@ -1106,47 +1178,6 @@ namespace UnrealBuildTool
 
 			FileItem RealOutputFile = FileItem.GetItemByFileReference(LinkEnvironment.OutputFilePath);
 			FileItem OutputFile = RealOutputFile;
-
-			// Generate this cross-referenced DLL's import-library stub .so from its objects so dependents can link
-			// against it directly. Dependents pick it up via LinkToImportStubFileList in the loop below.
-			// With -MergeModules the stub is instead produced by the merge exports pass (UbaObjTool /L, same ImportLib/
-			// path via GetMergedModulesImportLibPath), so skip here to avoid two actions producing the same file.
-			if (LinkEnvironment.bIsBuildingDLL && LinkEnvironment.bIsCrossReferenced && TargetRules?.bMergeModules != true)
-			{
-				FileItem StubFile = GetImportStubOutput(LinkEnvironment.IntermediateDirectory!, RealOutputFile);
-				DirectoryReference.CreateDirectory(StubFile.Location.Directory);
-
-				Action StubAction = Graph.CreateAction(ActionType.Link);
-				StubAction.RootPaths = LinkEnvironment.RootPaths;
-				StubAction.WorkingDirectory = Unreal.EngineSourceDirectory;
-				StubAction.CommandPath = GetUbaObjToolHostPath();
-				StubAction.CommandDescription = "Stub";
-				StubAction.StatusDescription = StubFile.Location.GetFileName();
-				StubAction.bCanExecuteRemotely = false;
-				StubAction.bProducesImportLibrary = true;
-				StubAction.ProducedItems.Add(StubFile);
-
-				List<string> Args =
-				[
-					$"-writeimplib={NormalizeCommandLinePath(StubFile, LinkEnvironment.RootPaths)}",
-					$"/T:{LinkEnvironment.Platform}",
-				];
-				foreach (FileItem InputFile in LinkEnvironment.InputFiles)
-				{
-					if (!InputFile.HasExtension(".o"))
-					{
-						continue;
-					}
-					Args.Add(NormalizeCommandLinePath(InputFile, LinkEnvironment.RootPaths));
-					StubAction.PrerequisiteItems.Add(InputFile);
-				}
-
-				FileReference StubRsp = FileReference.Combine(LinkEnvironment.IntermediateDirectory!, $"{RealOutputFile.Location.GetFileName()}.importstub.rsp");
-				StubAction.ResponseFileContents = [.. Args];
-				FileItem StubRspItem = Graph.CreateIntermediateTextFile(StubRsp, StubAction.ResponseFileContents);
-				StubAction.PrerequisiteItems.Add(StubRspItem);
-				StubAction.CommandArguments = $"@\"{NormalizeCommandLinePath(StubRsp, LinkEnvironment.RootPaths)}\"";
-			}
 
 			// Add the output file as a production of the link action.
 			LinkAction.ProducedItems.Add(OutputFile);
