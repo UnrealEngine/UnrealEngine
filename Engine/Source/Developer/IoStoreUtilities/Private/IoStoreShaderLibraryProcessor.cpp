@@ -1214,14 +1214,17 @@ static bool HasAnyShaderLibraryTargetFile(const FContainerTargetSpec& ContainerT
 	return false;
 }
 
-// Returns the parsed pakchunk ID for a container if its on-demand-ness matches bOnDemandOnly, else INDEX_NONE.
-// The chunk ID is still extracted from the "pakchunk<N>" name (that is how the id maps to a container); only
-// the on-demand classification comes from the flag rather than the name suffix.
+// Returns the chunk ID for a container if its on-demand-ness matches bOnDemandOnly, else INDEX_NONE.
+// Chunk ID is preferred from the "pakchunk<N>" name; named pakchunks (e.g. pakchunkFooIad) don't
+// have a parseable numeric id in the name, so fall back to the assigner-stamped ContainerChunkId.
 static int32 GetConditionalChunkId(const FContainerTargetSpec& InContainerTarget, bool bOnDemandOnly)
 {
 	int32 ChunkId = INDEX_NONE;
 	FString ChunkIdSuffix;
-	(void)FShaderLibraryNameInfo::ParsePakChunkId(InContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
+	if (!FShaderLibraryNameInfo::ParsePakChunkId(InContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix))
+	{
+		ChunkId = GetContainerChunkId(InContainerTarget);
+	}
 	const bool bIsOnDemandChunk = IsOnDemandContainer(InContainerTarget);
 	return bIsOnDemandChunk == bOnDemandOnly ? ChunkId : INDEX_NONE;
 }
