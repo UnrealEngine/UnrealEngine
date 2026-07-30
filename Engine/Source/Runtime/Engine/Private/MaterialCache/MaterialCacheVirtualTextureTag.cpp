@@ -54,6 +54,7 @@ void UMaterialCacheVirtualTextureTag::PackRuntimeLayers()
 	PackInfo.bEnableCompression = bEnableCompression;
 	PackInfo.bEnableBaseColorHQ = bEnableCompression && bEnableBaseColorHQ;
 	PackInfo.bEnableNormalHQ    = bEnableCompression && bEnableNormalHQ;
+	PackInfo.bWorldSpaceNormals = bWorldSpaceNormals;
 	
 	// Repack with new attributes
 	RuntimeLayers.Reset();

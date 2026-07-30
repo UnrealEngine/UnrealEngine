@@ -34,6 +34,14 @@ public:
 	UPROPERTY(EditAnywhere, Category="Material Cache", meta = (EditCondition = "bEnableCompression"))
 	bool bEnableNormalHQ = true;
 
+	/** 
+	 * Store normals in world or tangent space.
+	 * If the normals do not deviate significantly from the aggregate dominant normal, this is fine.
+	 * However, if the normals are not sensibly reducible, this should be left disabled.
+	 **/
+	UPROPERTY(EditAnywhere, Category="Material Cache")
+	bool bWorldSpaceNormals = true;
+
 	/** Generated, the packed runtime layers of this tag */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache", AdvancedDisplay)
 	TArray<FMaterialCacheLayer> RuntimeLayers;

@@ -56,3 +56,14 @@ bool GetMaterialCacheTextureDescriptorIsValid(FPrimitiveSceneData PrimitiveData)
 {
 	return GetMaterialCacheTagOffset(PrimitiveData) != ~0u;
 }
+
+float2 PackMaterialCacheTSNormal(float3 Normal)
+{
+	return Normal.xy * 0.5f + 0.5f;
+}
+
+float3 UnpackMaterialCacheTSNormal(float2 Normal)
+{
+	Normal = Normal * 2.0f - 1.0f;
+	return float3(Normal, sqrt(saturate(1.0f - dot(Normal, Normal))));
+}

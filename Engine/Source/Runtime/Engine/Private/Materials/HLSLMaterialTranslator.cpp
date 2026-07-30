@@ -15401,8 +15401,17 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							default:
 								break;
 							case EMaterialCacheAttribute::Normal:
-								Value = FString::Printf(TEXT("OctahedronToUnitVector(%s * 2.0f - 1.0f)"), *Value);
+							{
+								if (Layer.bWorldSpaceNormals)
+								{
+									Value = FString::Printf(TEXT("OctahedronToUnitVector(%s * 2.0f - 1.0f)"), *Value);
+								}
+								else
+								{
+									Value = FString::Printf(TEXT("UnpackMaterialCacheTSNormal(%s)"), *Value);
+								}
 								break;
+							}
 						}
 						
 						GeneratedCommon += FString::Printf(
@@ -15438,11 +15447,14 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 						}
 						case EMaterialCacheAttributeIdentity::NormalSpecularOpacity:
 						{
-							GeneratedCommon += FString::Printf(
-								TEXT("\tABuffer.%s = OctahedronToUnitVector(Layer%i.xy * 2.0f - 1.0f);\n"),
+							const TCHAR* NormalDecodeFormat = Layer.bWorldSpaceNormals
+								? TEXT("\tABuffer.{0} = OctahedronToUnitVector(Layer{1}.xy * 2.0f - 1.0f);\n")
+								: TEXT("\tABuffer.{0} = UnpackMaterialCacheTSNormal(Layer{1}.xy);\n");
+							
+							GeneratedCommon += FString::Format(NormalDecodeFormat, {
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), LocalCounter++),
 								i
-							);
+							});
 								
 							GeneratedCommon += FString::Printf(
 								TEXT("\tABuffer.%s = Layer%i.z;\n"),
@@ -15641,11 +15653,20 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 						
 						switch (Attribute)
 						{
-						default:
-							break;
-						case EMaterialCacheAttribute::Normal:
-							Value = FString::Printf(TEXT("UnitVectorToOctahedron(%s.xyz) * 0.5f + 0.5f"), *Value);
-							break;
+							default:
+								break;
+							case EMaterialCacheAttribute::Normal:
+							{
+								if (Layer.bWorldSpaceNormals)
+								{
+									Value = FString::Printf(TEXT("UnitVectorToOctahedron(%s.xyz) * 0.5f + 0.5f"), *Value);
+								}
+								else
+								{
+									Value = FString::Printf(TEXT("PackMaterialCacheTSNormal(%s)"), *Value);
+								}
+								break;
+							}
 						}
 						
 						GeneratedPass += FString::Printf(
@@ -15684,13 +15705,16 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							int32 SpecularIndex = LocalCounter++;
 							int32 OpacityIndex = LocalCounter++;
 						
-							GeneratedPass += FString::Printf(
-								TEXT("\tLayer%u = float4(UnitVectorToOctahedron(ABuffer.%s.xyz) * 0.5f + 0.5f, ABuffer.%s, ABuffer.%s);\n"),
+							const TCHAR* NormalEncodeFormat = Layer.bWorldSpaceNormals
+								? TEXT("\tLayer{0} = float4(UnitVectorToOctahedron(ABuffer.{1}.xyz) * 0.5f + 0.5f, ABuffer.{2}, ABuffer.{3});\n")
+								: TEXT("\tLayer{0} = float4(PackMaterialCacheTSNormal(ABuffer.{1}), ABuffer.{2}, ABuffer.{3});\n");
+								
+							GeneratedPass += FString::Format(NormalEncodeFormat, {
 								i,
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), NormalIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), SpecularIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), OpacityIndex)
-							);
+							});
 							break;
 						}
 						case EMaterialCacheAttributeIdentity::SpecularRoughnessMetallicOpacity:

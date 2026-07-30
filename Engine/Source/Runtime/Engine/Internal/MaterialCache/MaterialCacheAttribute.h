@@ -112,6 +112,10 @@ struct FMaterialCacheLayer
 	/** Is this layer stored in YCoCg? */
 	UPROPERTY(VisibleAnywhere, Category = Layer)
 	bool bYCoCg = false;
+
+	/** World space normals? */
+	UPROPERTY(VisibleAnywhere, Category = Layer)
+	bool bWorldSpaceNormals = false;
 	
 	/** Optional, attribute identity */
 	UPROPERTY(VisibleAnywhere, Category = Layer)
@@ -346,6 +350,9 @@ struct FMaterialCachePackInfo
 	
 	/** Enable separate storage for normals? */
 	bool bEnableNormalHQ = true;
+
+	/** Store normals in world space? */
+	bool bWorldSpaceNormals = false;
 };
 
 /** Try to pack all attributes down to a set of runtime layers */
@@ -378,6 +385,7 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 			Layer.RenderFormat = PF_A2B10G10R10;
 			Layer.StorageFormat = PF_DXT5;
 			Layer.ComponentCount = 4;
+			Layer.bWorldSpaceNormals = Info.bWorldSpaceNormals;
 			Out.Add(Layer);
 		}
 
@@ -451,8 +459,9 @@ void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& Attribute
 			break;
 		case EMaterialCacheAttribute::Normal:
 			// bEnableNormalHQ or just not any matching identity
-			Layer.RenderFormat  = PF_A2B10G10R10;
-			Layer.StorageFormat = PF_BC5;
+			Layer.RenderFormat       = Info.bWorldSpaceNormals ? PF_A2B10G10R10 : PF_R8G8;
+			Layer.StorageFormat      = PF_BC5;
+			Layer.bWorldSpaceNormals = Info.bWorldSpaceNormals;
 			break;
 		case EMaterialCacheAttribute::Roughness:
 		case EMaterialCacheAttribute::Specular:
