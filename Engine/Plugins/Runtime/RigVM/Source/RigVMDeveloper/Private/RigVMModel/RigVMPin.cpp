@@ -940,6 +940,10 @@ bool URigVMPin::ShouldHideSubPins() const
 						return Property->HasMetaData(FRigVMStruct::HideSubPinsMetaName);
 					}
 				}
+				else if(const FRigVMTemplate* Template = UnitNode->GetTemplate())
+				{
+					return !Template->GetArgumentMetaData(GetFName(), FRigVMStruct::HideSubPinsMetaName).IsEmpty();
+				}
 			}
 			else if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(Node))
 			{
