@@ -13,9 +13,9 @@ class DNACalibDNAReader;
     @brief Command is an abstract class whose implementations are expected to modify the DNA provided in the run() method in some
    way.
 */
-class DNACAPI Command {
+class Command {
 public:
-    virtual ~Command();
+    DNACAPI virtual ~Command();
     virtual void run(DNACalibDNAReader* output) = 0;
 };
 

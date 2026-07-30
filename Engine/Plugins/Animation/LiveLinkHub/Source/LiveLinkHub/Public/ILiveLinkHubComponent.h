@@ -6,9 +6,12 @@
 #include "Framework/Docking/TabManager.h"
 #include "Templates/SharedPointer.h"
 
+#define UE_API LIVELINKHUB_API
+
+
 class SWindow;
 
-struct UE_DEPRECATED(5.6, "Customize LiveLinkHub by adding layouts instead.") LIVELINKHUB_API FLiveLinkHubComponentInitParams
+struct UE_DEPRECATED(5.6, "Customize LiveLinkHub by adding layouts instead.") FLiveLinkHubComponentInitParams
 {
 	/** LiveLinkHub's main Window. */
 	TSharedRef<SWindow> Window;
@@ -24,11 +27,11 @@ struct UE_DEPRECATED(5.6, "Customize LiveLinkHub by adding layouts instead.") LI
 
 
 /** Provides an interface for elements that wish to add additional content (tabs) to LiveLinkHub. */
-class UE_DEPRECATED(5.6, "Customize LiveLinkHub by adding layouts instead.") LIVELINKHUB_API ILiveLinkHubComponent : public IModularFeature
+class UE_DEPRECATED(5.6, "Customize LiveLinkHub by adding layouts instead.") ILiveLinkHubComponent : public IModularFeature
 {
 public:
 	/** Name of the modular feature. */
-	static const FName ModularFeatureName;
+	static UE_API const FName ModularFeatureName;
 
 	virtual ~ILiveLinkHubComponent() = default;
 
@@ -37,3 +40,5 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void Init(const FLiveLinkHubComponentInitParams& Params) = 0;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
+
+#undef UE_API

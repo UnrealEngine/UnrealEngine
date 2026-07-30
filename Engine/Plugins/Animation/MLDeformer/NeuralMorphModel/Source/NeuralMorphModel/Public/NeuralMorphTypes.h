@@ -99,8 +99,8 @@ public:
  * The final mask will be a merge of all the bone masks of bones listed inside this info struct.
  * There will be an array of these structs, one for each bone.
  */
-USTRUCT()
-struct UE_DEPRECATED(5.5, "This class has been deprecated, please use FMLDeformerMaskInfo instead.") NEURALMORPHMODEL_API FNeuralMorphMaskInfo
+USTRUCT(MinimalAPI)
+struct UE_DEPRECATED(5.5, "This class has been deprecated, please use FMLDeformerMaskInfo instead.") FNeuralMorphMaskInfo
 {
 	GENERATED_BODY()
 

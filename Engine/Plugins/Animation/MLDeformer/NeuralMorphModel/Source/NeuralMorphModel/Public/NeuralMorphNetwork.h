@@ -18,8 +18,8 @@ namespace UE::NNE
 
 class UNeuralMorphNetworkInstance;
 
-UCLASS()
-class UE_DEPRECATED(5.4, "Neural Morph MLP no longer used for inference.") NEURALMORPHMODEL_API UNeuralMorphMLPLayer
+UCLASS(MinimalAPI)
+class UE_DEPRECATED(5.4, "Neural Morph MLP no longer used for inference.") UNeuralMorphMLPLayer
 	: public UObject
 {
 	GENERATED_BODY()
@@ -43,8 +43,8 @@ public:
 };
 
 
-UCLASS()
-class UE_DEPRECATED(5.4, "Neural Morph MLP longer used for inference.") NEURALMORPHMODEL_API UNeuralMorphMLP
+UCLASS(MinimalAPI)
+class UE_DEPRECATED(5.4, "Neural Morph MLP longer used for inference.") UNeuralMorphMLP
 	: public UObject
 {
 	GENERATED_BODY()
@@ -53,15 +53,15 @@ public:
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-	void Empty();
-	bool IsEmpty() const;
-	bool Load(FArchive& FileReader);
-	int32 GetNumInputs() const;
-	int32 GetNumOutputs() const;
-	int32 GetNumLayers() const;
-	UNeuralMorphMLPLayer& GetLayer(int32 Index) const;
-	int32 GetMaxNumLayerInputs() const;
-	int32 GetMaxNumLayerOutputs() const;
+	NEURALMORPHMODEL_API void Empty();
+	NEURALMORPHMODEL_API bool IsEmpty() const;
+	NEURALMORPHMODEL_API bool Load(FArchive& FileReader);
+	NEURALMORPHMODEL_API int32 GetNumInputs() const;
+	NEURALMORPHMODEL_API int32 GetNumOutputs() const;
+	NEURALMORPHMODEL_API int32 GetNumLayers() const;
+	NEURALMORPHMODEL_API UNeuralMorphMLPLayer& GetLayer(int32 Index) const;
+	NEURALMORPHMODEL_API int32 GetMaxNumLayerInputs() const;
+	NEURALMORPHMODEL_API int32 GetMaxNumLayerOutputs() const;
 
 private:
 	

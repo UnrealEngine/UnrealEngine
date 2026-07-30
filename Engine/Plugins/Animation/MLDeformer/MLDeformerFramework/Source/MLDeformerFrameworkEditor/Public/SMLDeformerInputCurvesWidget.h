@@ -22,12 +22,12 @@ namespace UE::MLDeformer
 	class SMLDeformerInputWidget;
 	class FMLDeformerEditorModel;
 
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerInputCurvesWidgetCommands
+	class FMLDeformerInputCurvesWidgetCommands
 		: public TCommands<FMLDeformerInputCurvesWidgetCommands>
 	{
 	public:
-		FMLDeformerInputCurvesWidgetCommands();
-		virtual void RegisterCommands() override;
+		MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerInputCurvesWidgetCommands();
+		MLDEFORMERFRAMEWORKEDITOR_API virtual void RegisterCommands() override;
 
 	public:
 		TSharedPtr<FUICommandInfo> AddInputCurves;

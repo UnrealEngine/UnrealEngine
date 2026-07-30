@@ -10,7 +10,7 @@ UE_DECLARE_TCOMMANDS(UE::TweeningUtilsEditor::FTweeningUtilsCommands, TWEENINGUT
 
 namespace UE::TweeningUtilsEditor
 {
-class TWEENINGUTILSEDITOR_API FTweeningUtilsCommands : public TCommands<FTweeningUtilsCommands>
+class FTweeningUtilsCommands : public TCommands<FTweeningUtilsCommands>
 {
 public:
 	
@@ -48,10 +48,10 @@ public:
 	/** Positions the slider 25% to the right as if you had dragged it there. */
 	TSharedPtr<FUICommandInfo> SetSliderQuarterRight;
 
-	FTweeningUtilsCommands();
+	TWEENINGUTILSEDITOR_API FTweeningUtilsCommands();
 
 	//~ Begin TCommands Interface
-	virtual void RegisterCommands() override;
+	TWEENINGUTILSEDITOR_API virtual void RegisterCommands() override;
 	//~ End TCommands Interface
 };
 }

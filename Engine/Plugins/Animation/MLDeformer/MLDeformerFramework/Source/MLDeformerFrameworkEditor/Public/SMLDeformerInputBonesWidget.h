@@ -22,12 +22,12 @@ namespace UE::MLDeformer
 	class SMLDeformerInputWidget;
 	class FMLDeformerEditorModel;
 
-	class MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerInputBonesWidgetCommands
+	class FMLDeformerInputBonesWidgetCommands
 		: public TCommands<FMLDeformerInputBonesWidgetCommands>
 	{
 	public:
-		FMLDeformerInputBonesWidgetCommands();
-		virtual void RegisterCommands() override;
+		MLDEFORMERFRAMEWORKEDITOR_API FMLDeformerInputBonesWidgetCommands();
+		MLDEFORMERFRAMEWORKEDITOR_API virtual void RegisterCommands() override;
 
 	public:
 		TSharedPtr<FUICommandInfo> AddInputBones;

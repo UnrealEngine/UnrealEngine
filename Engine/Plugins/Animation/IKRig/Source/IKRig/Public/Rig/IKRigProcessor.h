@@ -155,9 +155,9 @@ private:
 // If you have a system built off this processor, please convert it to the FIKRigProcessor as this will be removed in a future update.
 //
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UE_DEPRECATED(5.6, "UIKRigProcessor has been replaced by FIKRigProcessor. UIKRigProcessor is now a thin wrapper around FIKRigProcessor and will be removed in a future version.")
-IKRIG_API UIKRigProcessor : public UObject
+UIKRigProcessor : public UObject
 {
 	GENERATED_BODY()
 	

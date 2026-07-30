@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Framework/Commands/Commands.h"
 
-class CONTROLRIGEDITOR_API FModularRigEventQueueCommands : public TCommands<FModularRigEventQueueCommands>
+class FModularRigEventQueueCommands : public TCommands<FModularRigEventQueueCommands>
 {
 public:
 	FModularRigEventQueueCommands() : TCommands<FModularRigEventQueueCommands>
@@ -23,5 +23,5 @@ public:
 	/**
 	 * Initialize commands
 	 */
-	virtual void RegisterCommands() override;
+	CONTROLRIGEDITOR_API virtual void RegisterCommands() override;
 };

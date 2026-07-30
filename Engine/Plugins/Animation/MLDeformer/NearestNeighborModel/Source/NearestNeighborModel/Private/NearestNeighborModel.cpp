@@ -31,7 +31,7 @@
 
 namespace UE::NearestNeighborModel
 {
-	class NEARESTNEIGHBORMODEL_API FNearestNeighborModelModule
+	class FNearestNeighborModelModule
 		: public IModuleInterface
 	{
 		void StartupModule()

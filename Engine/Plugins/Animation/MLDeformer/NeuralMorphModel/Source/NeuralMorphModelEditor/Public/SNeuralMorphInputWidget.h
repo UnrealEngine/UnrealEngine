@@ -26,12 +26,12 @@ namespace UE::NeuralMorphModel
 	class FNeuralMorphBoneGroupsTreeElement;
 	class FNeuralMorphCurveGroupsTreeElement;
 
-	class NEURALMORPHMODELEDITOR_API FNeuralMorphInputWidgetCommands
+	class FNeuralMorphInputWidgetCommands
 		: public TCommands<FNeuralMorphInputWidgetCommands>
 	{
 	public:
-		FNeuralMorphInputWidgetCommands();
-		virtual void RegisterCommands() override;
+		NEURALMORPHMODELEDITOR_API FNeuralMorphInputWidgetCommands();
+		NEURALMORPHMODELEDITOR_API virtual void RegisterCommands() override;
 
 	public:
 		TSharedPtr<FUICommandInfo> ResetAllBoneMasks;

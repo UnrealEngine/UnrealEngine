@@ -689,9 +689,9 @@ private:
 // If you have a system built off this processor, please convert it to the FIKRetargetProcessor as this will be removed in a future update.
 //
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UCLASS()
+UCLASS(MinimalAPI)
 class UE_DEPRECATED(5.6, "UIKRetargetProcessor has been replaced by FIKRetargetProcessor. UIKRetargetProcessor is now a thin wrapper around FIKRetargetProcessor and will be removed in a future version.")
-IKRIG_API UIKRetargetProcessor : public UObject
+UIKRetargetProcessor : public UObject
 {
 	GENERATED_BODY()
 	

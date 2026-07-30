@@ -207,7 +207,7 @@ public:
 	UE_API const FDNAConfig& GetConfig() const override;
 
 private:
-	UE_API dna::Reader* Unwrap() const override { return nullptr; };
+	dna::Reader* Unwrap() const override { return nullptr; };
 
 private:
 	

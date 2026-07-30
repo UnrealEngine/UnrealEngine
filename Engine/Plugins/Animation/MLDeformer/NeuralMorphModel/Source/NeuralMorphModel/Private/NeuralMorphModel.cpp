@@ -18,7 +18,7 @@
 // Implement our module.
 namespace UE::NeuralMorphModel
 {
-	class NEURALMORPHMODEL_API FNeuralMorphModelModule
+	class FNeuralMorphModelModule
 		: public IModuleInterface
 	{
 	};

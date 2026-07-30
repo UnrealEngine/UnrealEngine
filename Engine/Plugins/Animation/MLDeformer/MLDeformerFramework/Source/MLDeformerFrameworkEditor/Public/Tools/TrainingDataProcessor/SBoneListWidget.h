@@ -24,11 +24,11 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	class SBoneTreeWidget;
 	class SBoneListWidget;
 
-	class MLDEFORMERFRAMEWORKEDITOR_API FBoneListWidgetCommands final : public TCommands<FBoneListWidgetCommands>
+	class FBoneListWidgetCommands final : public TCommands<FBoneListWidgetCommands>
 	{
 	public:
-		FBoneListWidgetCommands();
-		virtual void RegisterCommands() override;
+		MLDEFORMERFRAMEWORKEDITOR_API FBoneListWidgetCommands();
+		MLDEFORMERFRAMEWORKEDITOR_API virtual void RegisterCommands() override;
 
 	public:
 		TSharedPtr<FUICommandInfo> AddBones;

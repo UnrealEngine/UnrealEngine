@@ -23,11 +23,11 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	class SBoneGroupsTreeWidget;
 	class SBoneGroupsListWidget;
 	
-	class MLDEFORMERFRAMEWORKEDITOR_API FBoneGroupsListWidgetCommands final : public TCommands<FBoneGroupsListWidgetCommands>
+	class FBoneGroupsListWidgetCommands final : public TCommands<FBoneGroupsListWidgetCommands>
 	{
 	public:
-		FBoneGroupsListWidgetCommands();
-		virtual void RegisterCommands() override;
+		MLDEFORMERFRAMEWORKEDITOR_API FBoneGroupsListWidgetCommands();
+		MLDEFORMERFRAMEWORKEDITOR_API virtual void RegisterCommands() override;
 
 	public:
 		TSharedPtr<FUICommandInfo> CreateGroup;

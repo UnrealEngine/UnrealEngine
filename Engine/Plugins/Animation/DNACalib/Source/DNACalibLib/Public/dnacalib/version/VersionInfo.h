@@ -7,11 +7,11 @@
 
 namespace dnac {
 
-struct DNACAPI VersionInfo {
-    static int getMajorVersion();
-    static int getMinorVersion();
-    static int getPatchVersion();
-    static StringView getVersionString();
+struct VersionInfo {
+    static DNACAPI int getMajorVersion();
+    static DNACAPI int getMinorVersion();
+    static DNACAPI int getPatchVersion();
+    static DNACAPI StringView getVersionString();
 };
 
 }  // namespace dnac
