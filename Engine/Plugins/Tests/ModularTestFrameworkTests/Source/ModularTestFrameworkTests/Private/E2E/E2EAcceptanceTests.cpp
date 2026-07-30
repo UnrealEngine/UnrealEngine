@@ -46,8 +46,9 @@ FVector UMTFAcc_ClientOps::GetActorLocationOnClient_Impl(const FActorHandle& Han
 
 void UMTFAcc_Suite::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	Builder.RequireServer();
-	Builder.RequireClient();
+	// Pool/slot mechanics are map-agnostic; the project map pays a heavy per-join client settle on every JIP reconnect.
+	Builder.RequireServer().WithMap(UE::MTF::E2E::GetFrameworkDefaultMap()).WithGameMode(UE::MTF::E2E::GetFrameworkDefaultGameMode());
+	Builder.RequireClient().WithMap(UE::MTF::E2E::GetFrameworkDefaultMap());
 }
 
 TSubclassOf<UModularTestSuite> UMTFAcc_TestBase::GetTestSuite_Implementation() const
@@ -332,8 +333,9 @@ void UMTFAcc_Suite_InProcessOnly::DeclareTopology(FMTFEnvBuilder& Builder)
 
 void UMTFAcc_Suite_MultiProcessOnly::DeclareTopology(FMTFEnvBuilder& Builder)
 {
-	Builder.RequireServer();
-	Builder.RequireClient();
+	// Pool/slot mechanics are map-agnostic; the project map pays a heavy per-join client settle on every JIP reconnect.
+	Builder.RequireServer().WithMap(UE::MTF::E2E::GetFrameworkDefaultMap()).WithGameMode(UE::MTF::E2E::GetFrameworkDefaultGameMode());
+	Builder.RequireClient().WithMap(UE::MTF::E2E::GetFrameworkDefaultMap());
 	Builder.RequireBackend(EMTFBackend::MultiProcess);
 }
 
