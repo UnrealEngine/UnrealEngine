@@ -27,7 +27,9 @@ void FFastGeoInstancedSkinnedMeshComponent::Serialize(FArchive& Ar)
 
 	Ar << InstanceData;
 	Ar << NumCustomDataFloats;
+	Ar << InstancingRandomSeed;
 	Ar << InstanceCustomData;
+	Ar << PerInstanceRandomIDs;
 
 	// Serialize persistent data from FInstancedSkinnedMeshSceneProxyDesc
 	Ar << SceneProxyDesc.AnimationMinScreenSize;
@@ -56,6 +58,13 @@ void FFastGeoInstancedSkinnedMeshComponent::InitializeFromComponent(UActorCompon
 	InstanceData = InstancedSkinnedMeshComponent->GetInstanceData();
 	NumCustomDataFloats = InstancedSkinnedMeshComponent->GetNumCustomDataFloats();
 	InstanceCustomData = InstancedSkinnedMeshComponent->GetInstanceCustomData();
+	InstancingRandomSeed = InstancedSkinnedMeshComponent->GetInstancingRandomSeed();
+
+	if (!InstanceData.IsEmpty())
+	{
+		PerInstanceRandomIDs.SetNumUninitialized(InstanceData.Num());
+		InstancedSkinnedMeshComponent->GenerateStableInstanceRandomIDs(PerInstanceRandomIDs);
+	}
 
 	LocalBounds = FInstancedSkinnedMeshComponentHelper::CalcBounds(*this, FTransform::Identity);
 	WorldBounds = FInstancedSkinnedMeshComponentHelper::CalcBounds(*this, WorldTransform);
@@ -93,6 +102,21 @@ FPrimitiveSceneProxy* FFastGeoInstancedSkinnedMeshComponent::AllocateSceneProxy(
 FSkeletalMeshObject* FFastGeoInstancedSkinnedMeshComponent::CreateMeshObject()
 {
 	return FInstancedSkinnedMeshComponentHelper::CreateMeshObject(*this, SceneProxyDesc);
+}
+
+void FFastGeoInstancedSkinnedMeshComponent::GenerateStableInstanceRandomIDs(TArray<float>& OutRandomIDs) const
+{
+	if (PerInstanceRandomIDs.Num() == OutRandomIDs.Num())
+	{
+		FMemory::Memcpy(OutRandomIDs.GetData(), PerInstanceRandomIDs.GetData(), PerInstanceRandomIDs.Num() * sizeof(float));
+	}
+	else if (InstancingRandomSeed != 0)
+	{
+		for (int32 InstanceIndex = 0; InstanceIndex < OutRandomIDs.Num(); ++InstanceIndex)
+		{
+			OutRandomIDs[InstanceIndex] = ComputeStableInstanceRandomID(InstancingRandomSeed, InstanceIndex);
+		}
+	}
 }
 
 void FFastGeoInstancedSkinnedMeshComponent::UpdateSkinning()

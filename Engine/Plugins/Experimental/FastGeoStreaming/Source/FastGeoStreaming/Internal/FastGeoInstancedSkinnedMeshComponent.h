@@ -57,12 +57,16 @@ protected:
 	}
 	//~ End FFastGeoSkinnedMeshComponentBase interface
 
+	void GenerateStableInstanceRandomIDs(TArray<float>& OutRandomIDs) const;
+
 	TConstArrayView<FTransform3f> GetInstancePrevTransforms() const { return {}; }
 
 private:
 	TArray<FSkinnedMeshInstanceData> InstanceData;
 	int32 NumCustomDataFloats = 0;
+	int32 InstancingRandomSeed = 0;
 	TArray<float> InstanceCustomData;
+	TArray<float> PerInstanceRandomIDs;
 
 	FInstancedSkinnedMeshSceneProxyDesc SceneProxyDesc;
 

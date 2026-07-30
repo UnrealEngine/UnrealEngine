@@ -8,6 +8,17 @@
 #include "InstancedSkinnedMeshSceneProxyDesc.h"
 #include "SkinnedMeshComponentHelper.h"
 
+inline float ComputeStableInstanceRandomID(int32 InstancingRandomSeed, int32 StableInstanceId)
+{
+	uint32 Hash = (uint32)InstancingRandomSeed ^ ((uint32)StableInstanceId * 0x9E3779B1u);
+	Hash ^= Hash >> 16;
+	Hash *= 0x85EBCA6Bu;
+	Hash ^= Hash >> 13;
+	Hash *= 0xC2B2AE35u;
+	Hash ^= Hash >> 16;
+	return (Hash & 0x00FFFFFFu) / 16777215.0f; // 24-bit mantissa -> [0,1]
+}
+
 /** Helper class used to share implementation for different InstancedSkinnedMeshComponent types */
 class FInstancedSkinnedMeshComponentHelper
 {
@@ -36,7 +47,7 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	ComponentDesc.PrimitiveMaterialDesc = FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(InComponent, ShaderPlatform);
 
 	FInstanceDataFlags Flags;
-	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;
+	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom || ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasDitheredLODTransition;
 	Flags.bHasPerInstanceCustomData = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData && InComponent.NumCustomDataFloats != 0;
 #if WITH_EDITOR
 	if constexpr (bSupportHitProxies)
@@ -86,6 +97,15 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 		bHasPerInstanceLocalBounds = Flags.bHasPerInstanceLocalBounds
 	] (FInstanceUpdateChangeSet& ChangeSet)
 	{
+		if (ChangeSet.Flags.bHasPerInstanceRandom)
+		{
+			ChangeSet.GeneratePerInstanceRandomIds =
+				[&InComponent](TArray<float>& OutRandomIDs)
+				{
+					InComponent.GenerateStableInstanceRandomIDs(OutRandomIDs);
+				};
+		}
+
 		// publish data
 		ChangeSet.GetTransformWriter().Gather([&InComponent](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
 

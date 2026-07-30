@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components/InstancedSkinnedMeshComponent.h"
+#include "Hash/CityHash.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -276,6 +277,8 @@ void UInstancedSkinnedMeshComponent::PostLoad()
 {
 	Super::PostLoad();
 
+	InitializeInstancingRandomSeed();
+
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
@@ -298,6 +301,8 @@ void UInstancedSkinnedMeshComponent::OnRegister()
 	Super::OnRegister();
 
 	PreviousComponentTransform = GetComponentTransform();
+
+	InitializeInstancingRandomSeed();
 
 	// Propagate the current number of instances to the manager. Because of the various ways
 	// instance data can be populated (property copy from archetype, ApplyInheritedPerInstanceData,
@@ -412,6 +417,34 @@ bool UInstancedSkinnedMeshComponent::IsEnabled() const
 int32 UInstancedSkinnedMeshComponent::GetInstanceCount() const
 {
 	return bIsInstanceDataGPUOnly ? NumInstancesGPUOnly : InstanceData.Num();
+}
+
+// ComputeStableInstanceRandomID now lives in InstancedSkinnedMeshComponentHelper.h
+
+void UInstancedSkinnedMeshComponent::InitializeInstancingRandomSeed()
+{
+	if (InstancingRandomSeed != 0)
+	{
+		return;
+	}
+
+	TStringBuilder<256> PathBuilder;
+	GetPathName(nullptr, PathBuilder);
+	InstancingRandomSeed = (int32)CityHash32((const char*)PathBuilder.GetData(), PathBuilder.Len() * sizeof(decltype(PathBuilder)::ElementType));
+	if (InstancingRandomSeed == 0)
+	{
+		// Fixed fallback on the (unlikely) zero hash, so seed 0 always means "uninitialized".
+		InstancingRandomSeed = 42;
+	}
+}
+
+void UInstancedSkinnedMeshComponent::GenerateStableInstanceRandomIDs(TArray<float>& OutRandomIDs) const
+{
+	for (int32 InstanceIndex = 0; InstanceIndex < OutRandomIDs.Num(); ++InstanceIndex)
+	{
+		const int32 StableId = InstanceDataManager.IndexToId(InstanceIndex).GetAsIndex();
+		OutRandomIDs[InstanceIndex] = ComputeStableInstanceRandomID(InstancingRandomSeed, StableId);
+	}
 }
 
 FPrimitiveInstanceId UInstancedSkinnedMeshComponent::GetInstanceId(int32 InstanceIndex) const
