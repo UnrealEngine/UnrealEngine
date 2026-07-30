@@ -201,13 +201,13 @@ namespace UE::Private::SplineSampling
 			Spline->ConvertSplineToPolyline_InTimeRange(
 				SamplingOptions.CoordinateSpace, SquaredErrorTolerance, UseRangeStart, UseRangeEnd, bConstantSpeed, OutPositions, OutDistances, true);
 		}
-		if (bIsLoop && !OutPositions.IsEmpty())
+		checkSlow(OutPositions.Num() == OutDistances.Num());
+		if (bIsLoop && !OutPositions.IsEmpty() && !OutDistances.IsEmpty())
 		{
 			// delete the duplicate end-point for loops
 			OutPositions.RemoveAt(OutPositions.Num() - 1);
 			OutDistances.RemoveAt(OutDistances.Num() - 1);
 		}
-		checkSlow(OutPositions.Num() == OutDistances.Num());
 
 		return bIsLoop;
 	}
