@@ -6,7 +6,11 @@
 #include "Editor/Hierarchy/Models/ModularRigHierarchyTreeElement.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ModularRig.h"
+#include "ModularRigController.h"
 #include "ControlRigAssetReference.h"
+#include "ScopedTransaction.h"
+
+#define LOCTEXT_NAMESPACE "ModularRigHierarchyViewModel"
 
 namespace UE::ControlRigEditor
 {
@@ -216,6 +220,71 @@ namespace UE::ControlRigEditor
 		constexpr bool bReplaceExistingConnections = true;
 		constexpr bool bSetupUndoRedo = true;
 		Controller->AutoConnectSecondaryConnectors(ConnectorKeys, bReplaceExistingConnections, bSetupUndoRedo);
+	}
+
+	void FModularRigHierarchyViewModel::ResolveConnector(const FRigElementKey& Connector, const TArray<FRigElementKey>& Targets)
+	{
+		UModularRig* ModularRig = GetModularRig();
+		UModularRigController* Controller = GetModularRigController();
+		if (!ModularRig ||
+			!Controller)
+		{
+			return;
+		}
+
+		const FScopedTransaction Transaction(LOCTEXT("ModularRigModelResolveConnector", "Resolve Connector"), !GIsTransacting);
+
+		if (!bIsEditingConnectors)
+		{
+			ConnectorsBeingEdited.Reset();
+		}
+
+		if (Targets.IsEmpty())
+		{
+			DisconnectConnector(Connector);
+		}
+		else
+		{
+			const TGuardValue<bool> IsEditingConnectorsGuard(bIsEditingConnectors, true);
+
+			ConnectorsBeingEdited.Add(Connector.Name);
+			Controller->ConnectConnectorToElements(Connector, Targets, true, ModularRig->GetModularRigSettings().bAutoResolve);
+		}
+
+		RefreshDetails();
+	}
+
+	void FModularRigHierarchyViewModel::DisconnectConnector(const FRigElementKey& Connector)
+	{
+		UModularRigController* Controller = GetModularRigController();
+		if (!Controller)
+		{
+			return;
+		}
+
+		const FScopedTransaction Transaction(LOCTEXT("ModularRigModelDisconnectConnector", "Disconnect Connector"), !GIsTransacting);
+
+		if (!bIsEditingConnectors)
+		{
+			ConnectorsBeingEdited.Reset();
+		}
+
+		const TGuardValue<bool> IsEditingConnectorsGuard(bIsEditingConnectors, true);
+		ConnectorsBeingEdited.Add(Connector.Name);
+		Controller->DisconnectConnector(Connector, false, true);
+	}
+
+	bool FModularRigHierarchyViewModel::IsConnectorBeingEdited(const FName& ConnectorName) const
+	{
+		return ConnectorsBeingEdited.Contains(ConnectorName);
+	}
+
+	void FModularRigHierarchyViewModel::ResetConnectorsBeingEdited()
+	{
+		if (!bIsEditingConnectors)
+		{
+			ConnectorsBeingEdited.Reset();
+		}
 	}
 
 	void FModularRigHierarchyViewModel::DuplicateModules(const TArray<FName>& ModuleNames)
@@ -468,3 +537,5 @@ namespace UE::ControlRigEditor
 		return Result;
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

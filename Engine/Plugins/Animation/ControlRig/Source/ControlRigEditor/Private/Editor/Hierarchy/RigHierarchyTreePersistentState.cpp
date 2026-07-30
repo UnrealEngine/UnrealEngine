@@ -14,7 +14,7 @@ namespace UE::ControlRigEditor::RigHierarchyTreePersistentStatePrivate
 
 	FRigHierarchElementPersistentStateKey::FRigHierarchElementPersistentStateKey(const TSharedRef<FModularRigHierarchyTreeElement>& Element)
 	{
-		VariantKey.Set<FString>(Element->GetKey());
+		VariantKey.Set<FModularRigHierarchyTreeElementKey>(Element->GetKey());
 	}
 
 	bool FRigHierarchElementPersistentStateKey::operator==(const FRigHierarchElementPersistentStateKey& Other) const
@@ -28,9 +28,9 @@ namespace UE::ControlRigEditor::RigHierarchyTreePersistentStatePrivate
 		{
 			return VariantKey.Get<FRigHierarchyKey>() == Other.VariantKey.Get<FRigHierarchyKey>();
 		}
-		else if (VariantKey.IsType<FString>())
+		else if (VariantKey.IsType<FModularRigHierarchyTreeElementKey>())
 		{
-			return VariantKey.Get<FString>() == Other.VariantKey.Get<FString>();
+			return VariantKey.Get<FModularRigHierarchyTreeElementKey>() == Other.VariantKey.Get<FModularRigHierarchyTreeElementKey>();
 		}
 		else
 		{
@@ -50,9 +50,9 @@ namespace UE::ControlRigEditor::RigHierarchyTreePersistentStatePrivate
 		{
 			return GetTypeHash(*KeyPtr);
 		}
-		else if (const FString* StringKeyPtr = Key.VariantKey.TryGet<FString>())
+		else if (const FModularRigHierarchyTreeElementKey* ElementKeyPtr = Key.VariantKey.TryGet<FModularRigHierarchyTreeElementKey>())
 		{
-			return GetTypeHash(*StringKeyPtr);
+			return GetTypeHash(*ElementKeyPtr);
 		}
 		else
 		{

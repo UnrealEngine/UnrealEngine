@@ -11,7 +11,6 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/Views/STreeView.h"
 
-// Only use in FRigHierarchyTreePersistentStateStore
 namespace UE::ControlRigEditor
 {
 	/** Delegate raised when items can be rebuilt during a tree refresh */
@@ -70,7 +69,7 @@ namespace UE::ControlRigEditor
 
 		private:
 			/** Variant key for which to store the persistent state */
-			TVariant<FRigHierarchyKey, FString> VariantKey;
+			TVariant<FRigHierarchyKey, FModularRigHierarchyTreeElementKey> VariantKey;
 		};
 
 		/** A persistent state of a specific hierarchy tree */
@@ -116,8 +115,8 @@ namespace UE::ControlRigEditor
 					}
 					else
 					{
-						// By default expand new items
-						TreeView.SetItemExpansion(Element, true);
+						// No stored state yet, so fall back to this element type's default expansion
+						TreeView.SetItemExpansion(Element, ShouldExpandNewElementByDefault(Element));
 					}
 
 					if (const bool* bSelectedPtr = GetElementSelectionState(Element))
@@ -222,6 +221,18 @@ namespace UE::ControlRigEditor
 					const FRigHierarchElementPersistentStateKey Key(Element.ToSharedRef());
 					KeyToSelectionStateMap.Add(Key, bExpanded);
 				}
+			}
+
+			/** Whether an element with no stored expansion state should start expanded. New elements expand by default. */
+			static bool ShouldExpandNewElementByDefault(const TSharedPtr<FRigHierarchyTreeElement>&)
+			{
+				return true;
+			}
+
+			/** Whether a modular element should start expanded. Array-connector headers start collapsed to hide their targets. */
+			static bool ShouldExpandNewElementByDefault(const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
+			{
+				return !(Element.IsValid() && Element->IsArrayConnectorHeader());
 			}
 
 			/** Gets the expansion state for the element. Note, the element is compared by key, not by ptr to ensure persistency. */
