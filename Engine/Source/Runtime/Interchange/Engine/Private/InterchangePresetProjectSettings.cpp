@@ -346,28 +346,56 @@ bool UInterchangePresetProjectSettings::IteratePipelineStackFromTranslator(const
 	return false;
 }
 
-void FInterchangeImportPresetProfile::RemoveDuplicates()
+void UInterchangePresetProjectSettings::PostLoadConfig()
 {
-	TMap<FSoftObjectPath, int32> PathToIndexMap;
-	PathToIndexMap.Reserve(PresetAssets.Num());
-
-	for (int32 Index = 0; Index < PresetAssets.Num(); ++Index)
+	const UInterchangePresetProjectSettingsExtension* SettingsExtension = GetDefault<UInterchangePresetProjectSettingsExtension>();
+	if(ensure(SettingsExtension) && SettingsExtension->PresetAssets.Num() > 0)
 	{
-		int32& ExistingIndex = PathToIndexMap.FindOrAdd(PresetAssets[Index].GetPresetAsset(), Index);
-		if (PresetAssets[Index].TimeStamp > PresetAssets[ExistingIndex].TimeStamp)
+		const TArray<FInterchangeImportPresetAssetSettings>& NewPresetAssetExtensions = SettingsExtension->PresetAssets;
+		DefaultProfile.PresetAssets.Reserve(DefaultProfile.PresetAssets.Num() + NewPresetAssetExtensions.Num());
+		
+		for (const FInterchangeImportPresetAssetSettings& Extension : NewPresetAssetExtensions)
 		{
-			ExistingIndex = Index;
+			FInterchangeImportPresetAssetSettings& NewSetting = DefaultProfile.PresetAssets.Add_GetRef(Extension);
+			
+			// Since the timestamp is used to remove duplicates, reset the time on settings
+			// coming from extension plugin's base registration.
+			NewSetting.TimeStamp = FDateTime();
 		}
 	}
 
-	// RemoveAll visits each element once, in order, so the running index matches
-	// the position used when picking the winners above.
-	int32 Index = 0;
-	PresetAssets.RemoveAll(
-		[&PathToIndexMap, &Index](const FInterchangeImportPresetAssetSettings& Asset)
-		{
-			return PathToIndexMap.FindRef(Asset.GetPresetAsset()) != Index++;
-		});
+	auto RemoveDuplicates = [](FInterchangeImportPresetProfile& Profile) -> void
+	{
+		TArray<FInterchangeImportPresetAssetSettings>& PresetAssets = Profile.PresetAssets;
 
-	PresetAssets.Shrink();
+		TMap<FSoftObjectPath, int32> PathToIndexMap;
+		PathToIndexMap.Reserve(PresetAssets.Num());
+
+		for (int32 Index = 0; Index < PresetAssets.Num(); ++Index)
+		{
+			int32& ExistingIndex = PathToIndexMap.FindOrAdd(PresetAssets[Index].GetPresetAsset(), Index);
+			if (PresetAssets[Index].TimeStamp > PresetAssets[ExistingIndex].TimeStamp)
+			{
+				ExistingIndex = Index;
+			}
+		}
+
+		// RemoveAll visits each element once, in order, so the running index matches
+		// the position used when picking the winners above.
+		int32 Index = 0;
+		PresetAssets.RemoveAll(
+			[&PathToIndexMap, &Index](const FInterchangeImportPresetAssetSettings& Asset)
+			{
+				return PathToIndexMap.FindRef(Asset.GetPresetAsset()) != Index++;
+			});
+
+		PresetAssets.Shrink();
+	};
+
+	RemoveDuplicates(DefaultProfile);
+
+	for (FInterchangeImportPresetProfile& Profile : Profiles)
+	{
+		RemoveDuplicates(Profile);
+	}
 }

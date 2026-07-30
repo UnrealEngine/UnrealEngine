@@ -90,6 +90,9 @@ IMPLEMENT_MODULE(FInterchangeImportModule, InterchangeImport)
 
 void FInterchangeImportModule::StartupModule()
 {
+	// Force call to FInterchangeEngineModule::StartupModule and FInterchangeEngineModule::ShutdownModule
+	FModuleManager::Get().LoadModuleChecked<IModuleInterface>(TEXT("InterchangeEngine"));
+
 	if (const URendererSettings* RendererSettings = GetDefault<URendererSettings>())
 	{
 		bIsSubstrateEnabled = RendererSettings->bEnableSubstrate;

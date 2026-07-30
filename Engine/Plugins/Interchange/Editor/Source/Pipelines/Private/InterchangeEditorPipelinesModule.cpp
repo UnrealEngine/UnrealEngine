@@ -2,9 +2,6 @@
 
 #include "InterchangeEditorPipelinesModule.h"
 
-#include "AssetTypeCategories.h"
-#include "AssetToolsModule.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "InterchangeEditorPipelineDetails.h"
 #include "InterchangeEditorPipelineStyle.h"
 #include "InterchangeImportPresetAsset.h"
@@ -16,6 +13,10 @@
 #include "InterchangeGLTFPipelineCustomizations.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangePresetProjectSettingsCustomization.h"
+
+#include "AssetTypeCategories.h"
+#include "AssetToolsModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Engine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/NamePermissionList.h"
@@ -69,7 +70,6 @@ private:
 	FDelegateHandle PreExitHandle;
 	FDelegateHandle OnPostEngineInitHandle;
 	FDelegateHandle OnScanEndedHandle;
-	FDelegateHandle ModuleCompleteHandle;
 };
 
 IMPLEMENT_MODULE(FInterchangeEditorPipelinesModule, InterchangeEditorPipelines)
@@ -133,19 +133,6 @@ void FInterchangeEditorPipelinesModule::StartupModule()
 		{
 			ReleaseResources();
 		});
-
-	ModuleCompleteHandle = FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda(
-		[]()
-		{
-			if (UInterchangePresetProjectSettings* PresetProjectSettings = GetMutableDefault<UInterchangePresetProjectSettings>())
-			{
-				PresetProjectSettings->DefaultProfile.RemoveDuplicates();
-				for (FInterchangeImportPresetProfile& Profile : PresetProjectSettings->Profiles)
-				{
-					Profile.RemoveDuplicates();
-				}
-			}
-		});
 }
 
 void FInterchangeEditorPipelinesModule::ShutdownModule()
@@ -193,10 +180,6 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 		}
 	}
 
-	if (ModuleCompleteHandle.IsValid())
-	{
-		FCoreDelegates::OnAllModuleLoadingPhasesComplete.Remove(ModuleCompleteHandle);
-	}
 
 	if(FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools"))
 	{

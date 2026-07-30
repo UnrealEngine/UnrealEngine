@@ -41,6 +41,7 @@ public class InterchangeEngine : ModuleRules
 			PrivateIncludePathModuleNames.AddRange([
 				"AssetTools",
 				"MeshUtilities",
+				"Settings",
 				"UnrealEd",
 			]);
 		}

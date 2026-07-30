@@ -46,7 +46,7 @@ struct FInterchangeImportPresetAssetSettings
 	UE_API void SetShowDialogOn(EInterchangeImportPreset Value);
 
 private:
-	friend struct FInterchangeImportPresetProfile;
+	friend class UInterchangePresetProjectSettings;
 
 	UPROPERTY(EditAnywhere, Config, Category="Import Preset", meta = (AllowedClasses = "/Script/InterchangeEngine.InterchangeImportPresetAsset"))
 	FSoftObjectPath PresetAsset;
@@ -68,9 +68,6 @@ struct FInterchangeImportPresetProfile
 
 	UPROPERTY(EditAnywhere, Config, Category="Import Preset")
 	TArray<FInterchangeImportPresetAssetSettings> PresetAssets;
-
-	/** Removes all duplicates and keep the most recent timestamp*/
-	UE_API void RemoveDuplicates();
 };
 
 UCLASS(config = Engine, BlueprintType, meta = (DisplayName = "Interchange Preset"), MinimalAPI)
@@ -142,6 +139,13 @@ public:
 	// Temporary method to validate the new project settings against the legacy import dialog
 	bool IteratePipelineStackFromTranslator(const UInterchangeTranslatorBase* Translator, bool bImportScene, TFunction<void(FName, const TArray<UObject*>&)> IterationFunc) const;
 
+	/**
+	 * Removes all duplicates and keep the most recent timestamp and add preset asset settings
+	 * registered by external translator plugins.
+	 * Note: This method should ONLY be called when the LoadConfig of the CDO has been updated from
+	 * the BaseEngine.ini file.
+	 */
+	UE_API void PostLoadConfig();
 private:
 
 	bool ResolveBuildSettingsFromTranslatorInternal(const UInterchangeTranslatorBase* Translator, UClass* Class, bool bImportScene, FInstancedStruct& OutBuildSettings) const;
@@ -194,6 +198,16 @@ public:
 private:
 
 	FOnSettingsReloaded OnSettingsReloadedDelegate;
+};
+
+UCLASS(config = Engine, MinimalAPI)
+class UInterchangePresetProjectSettingsExtension : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(Config)
+	TArray<FInterchangeImportPresetAssetSettings> PresetAssets;
 };
 
 #undef UE_API
