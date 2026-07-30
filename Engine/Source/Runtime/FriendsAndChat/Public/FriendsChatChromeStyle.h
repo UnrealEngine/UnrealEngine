@@ -14,8 +14,8 @@
 /**
  * Interface for the services manager.
  */
-USTRUCT()
-struct FRIENDSANDCHAT_API FFriendsChatChromeStyle
+USTRUCT(MinimalAPI)
+struct FFriendsChatChromeStyle
 	: public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
@@ -32,7 +32,7 @@ struct FRIENDSANDCHAT_API FFriendsChatChromeStyle
 	virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override { }
 
 	// Holds the widget type name
-	static const FName TypeName;
+	static FRIENDSANDCHAT_API const FName TypeName;
 
 	/**
 	 * Get the type name.
@@ -44,70 +44,70 @@ struct FRIENDSANDCHAT_API FFriendsChatChromeStyle
 	 * Get the default style.
 	 * @return the default style
 	 */
-	static const FFriendsChatChromeStyle& GetDefault();
+	static FRIENDSANDCHAT_API const FFriendsChatChromeStyle& GetDefault();
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ChatBackgroundBrush;
-	FFriendsChatChromeStyle& SetChatBackgroundBrush(const FSlateBrush& InChatBackgroundBrush);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatBackgroundBrush(const FSlateBrush& InChatBackgroundBrush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ChatEntryBackgroundBrush;
-	FFriendsChatChromeStyle& SetChatEntryBackgroundBrush(const FSlateBrush& InChatBackgroundBrush);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatEntryBackgroundBrush(const FSlateBrush& InChatBackgroundBrush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ChannelBackgroundBrush;
-	FFriendsChatChromeStyle& SetChannelBackgroundBrush(const FSlateBrush& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChannelBackgroundBrush(const FSlateBrush& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor ChatEntryBackgroundColor;
-	FFriendsChatChromeStyle& SetChatEntryBackgroundColor(const FLinearColor& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatEntryBackgroundColor(const FLinearColor& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush TabBackgroundBrush;
-	FFriendsChatChromeStyle& SetTabBackgroundBrush(const FSlateBrush& InTabBackgroundBrush);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetTabBackgroundBrush(const FSlateBrush& InTabBackgroundBrush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor NoneActiveTabColor;
-	FFriendsChatChromeStyle& SetNoneActiveTabColor(const FLinearColor& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetNoneActiveTabColor(const FLinearColor& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor TabFontColor;
-	FFriendsChatChromeStyle& SetTabFontColor(const FLinearColor& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetTabFontColor(const FLinearColor& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor TabFontColorInverted;
-	FFriendsChatChromeStyle& SetTabFontColorInverted(const FLinearColor& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetTabFontColorInverted(const FLinearColor& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	float TabWidth;
-	FFriendsChatChromeStyle& SetTabWidth(float Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetTabWidth(float Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin TabPadding;
-	FFriendsChatChromeStyle& SetTabPadding(const FMargin& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetTabPadding(const FMargin& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ChatWindowPadding;
-	FFriendsChatChromeStyle& SetChatWindowPadding(const FMargin& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatWindowPadding(const FMargin& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ChatWindowToEntryMargin;
-	FFriendsChatChromeStyle& SetChatWindowToEntryMargin(const FMargin& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatWindowToEntryMargin(const FMargin& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ChatChannelPadding;
-	FFriendsChatChromeStyle& SetChatChannelPadding(const FMargin& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatChannelPadding(const FMargin& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ChatEntryPadding;
-	FFriendsChatChromeStyle& SetChatEntryPadding(const FMargin& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatEntryPadding(const FMargin& Value);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor ChatBackgroundColor;
-	FFriendsChatChromeStyle& SetChatBackgroundColor(const FLinearColor& Value);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatBackgroundColor(const FLinearColor& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ChatMenuBackgroundBrush;
-	FFriendsChatChromeStyle& SetChatMenuBackgroundBrush(const FSlateBrush& InChatMenuBackgroundBrush);
+	FRIENDSANDCHAT_API FFriendsChatChromeStyle& SetChatMenuBackgroundBrush(const FSlateBrush& InChatMenuBackgroundBrush);
 };
 

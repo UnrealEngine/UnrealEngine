@@ -401,7 +401,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 		public:
 			//We should not ever really be serializing this base class. Kept it here for reference.
-			INSTALLBUNDLEMANAGER_API BEGIN_JSON_SERIALIZER
+			BEGIN_JSON_SERIALIZER
 				JSON_SERIALIZE("AnalyticsSessionID", AnalyticsSessionID);
 				JSON_SERIALIZE_MAP("CountStats", CountStatMap);
 				JSON_SERIALIZE_MAP_SERIALIZABLE("TimingStats", TimingStatsMap, FPersistentTimerData);
@@ -494,7 +494,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		class FBundlePersistentStats : public FPersistentStatsBase
 		{
 		public:
-			INSTALLBUNDLEMANAGER_API BEGIN_JSON_SERIALIZER
+			BEGIN_JSON_SERIALIZER
 				JSON_SERIALIZE("BundleName", BundleName);
 				JSON_SERIALIZE("AnalyticsSessionID", AnalyticsSessionID);
 				JSON_SERIALIZE_MAP("CountStats", CountStatMap);
@@ -526,7 +526,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		class FSessionPersistentStats : public FPersistentStatsBase
 		{
 		public:
-			INSTALLBUNDLEMANAGER_API BEGIN_JSON_SERIALIZER
+			BEGIN_JSON_SERIALIZER
 				JSON_SERIALIZE("SessionName", SessionName);
 				JSON_SERIALIZE_ARRAY("RequiredBundles", RequiredBundles);
 				JSON_SERIALIZE("AnalyticsSessionID", AnalyticsSessionID);

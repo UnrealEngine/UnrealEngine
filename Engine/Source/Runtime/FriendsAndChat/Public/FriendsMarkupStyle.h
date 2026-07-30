@@ -15,8 +15,8 @@
 /**
  * Interface for the services manager.
  */
-USTRUCT()
-struct FRIENDSANDCHAT_API FFriendsMarkupStyle
+USTRUCT(MinimalAPI)
+struct FFriendsMarkupStyle
 	: public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
@@ -37,7 +37,7 @@ struct FRIENDSANDCHAT_API FFriendsMarkupStyle
 	virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override { }
 
 	// Holds the widget type name
-	static const FName TypeName;
+	static FRIENDSANDCHAT_API const FName TypeName;
 
 	/**
 	 * Get the type name.
@@ -49,36 +49,36 @@ struct FRIENDSANDCHAT_API FFriendsMarkupStyle
 	 * Get the default style.
 	 * @return the default style
 	 */
-	static const FFriendsMarkupStyle& GetDefault();
+	static FRIENDSANDCHAT_API const FFriendsMarkupStyle& GetDefault();
 
 	/** Markup Button style */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FButtonStyle MarkupButtonStyle;
-	FFriendsMarkupStyle& SetMarkupButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsMarkupStyle& SetMarkupButtonStyle(const FButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FTextBlockStyle MarkupTextStyle;
-	FFriendsMarkupStyle& SetMarkupTextStyle(const FTextBlockStyle& InTextStyle);
+	FRIENDSANDCHAT_API FFriendsMarkupStyle& SetMarkupTextStyle(const FTextBlockStyle& InTextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush MarkupBackground;
-	FFriendsMarkupStyle& SetMarkupBackgroundBrush(const FSlateBrush& InChatBackgroundBrush);
+	FRIENDSANDCHAT_API FFriendsMarkupStyle& SetMarkupBackgroundBrush(const FSlateBrush& InChatBackgroundBrush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateColor ButtonColor;
-	FFriendsMarkupStyle& SetButtonColor(const FSlateColor& InColor);
+	FRIENDSANDCHAT_API FFriendsMarkupStyle& SetButtonColor(const FSlateColor& InColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateColor ButtonHoverColor;
-	FFriendsMarkupStyle& SetButtonHoverColor(const FSlateColor& InColor);
+	FRIENDSANDCHAT_API FFriendsMarkupStyle& SetButtonHoverColor(const FSlateColor& InColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateColor TipColor;
-	FFriendsMarkupStyle& SetTipColor(const FSlateColor& InColor);
+	FRIENDSANDCHAT_API FFriendsMarkupStyle& SetTipColor(const FSlateColor& InColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush SeperatorBrush;
-	FFriendsMarkupStyle& SetSeperatorBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsMarkupStyle& SetSeperatorBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	float SeperatorThickness;

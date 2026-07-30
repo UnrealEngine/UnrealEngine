@@ -12,7 +12,7 @@ UE_DISABLE_OPTIMIZATION
 namespace Chaos
 {
 
-	struct CHAOSVEHICLESCORE_API FTorqueControlConfig
+	struct FTorqueControlConfig
 	{
 		/** Torque Control Enabled */
 		bool Enabled;
@@ -48,7 +48,7 @@ namespace Chaos
 		}
 	};
 
-	struct CHAOSVEHICLESCORE_API FTargetRotationControlConfig
+	struct FTargetRotationControlConfig
 	{
 		/** Rotation Control Enabled */
 		bool Enabled;
@@ -100,7 +100,7 @@ namespace Chaos
 		}
 	};
 
-	struct CHAOSVEHICLESCORE_API FStabilizeControlConfig
+	struct FStabilizeControlConfig
 	{
 
 		/** Torque Control Enabled */
@@ -119,7 +119,7 @@ namespace Chaos
 		}
 	};
 
-	struct CHAOSVEHICLESCORE_API FArcadeControlConfig
+	struct FArcadeControlConfig
 	{
 		FTorqueControlConfig TorqueControl;
 
@@ -131,35 +131,35 @@ namespace Chaos
 	};
 
 
-	class CHAOSVEHICLESCORE_API FTorqueControlSim : public TVehicleSystem<FTorqueControlConfig>
+	class FTorqueControlSim : public TVehicleSystem<FTorqueControlConfig>
 	{
 	public:
 		FTorqueControlSim()
 		{}
 
-		FTorqueControlSim(const FTorqueControlConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FTorqueControlSim(const FTorqueControlConfig* SetupIn);
 
 	};
 
 
-	class CHAOSVEHICLESCORE_API FTargetRotationControlSim : public TVehicleSystem<FTargetRotationControlConfig>
+	class FTargetRotationControlSim : public TVehicleSystem<FTargetRotationControlConfig>
 	{
 	public:
 		FTargetRotationControlSim()
 		{}
 
-		FTargetRotationControlSim(const FTargetRotationControlConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FTargetRotationControlSim(const FTargetRotationControlConfig* SetupIn);
 
 	};
 
 
-	class CHAOSVEHICLESCORE_API FStabilizeControlSim : public TVehicleSystem<FStabilizeControlConfig>
+	class FStabilizeControlSim : public TVehicleSystem<FStabilizeControlConfig>
 	{
 	public:
 		FStabilizeControlSim()
 		{}
 
-		FStabilizeControlSim(const FStabilizeControlConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FStabilizeControlSim(const FStabilizeControlConfig* SetupIn);
 	};
 
 

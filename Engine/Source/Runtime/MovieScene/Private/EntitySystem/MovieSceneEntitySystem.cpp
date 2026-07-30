@@ -167,7 +167,7 @@ struct FSystemDependencyGraph
 		GLog->Log(FString::Printf(FormatString, *ToString()));
 	}
 
-	MOVIESCENE_API void DebugPrint()
+	void DebugPrint()
 	{
 		DebugPrint(true);
 	}

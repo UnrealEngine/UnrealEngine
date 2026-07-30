@@ -21,8 +21,8 @@ namespace EChatMessageType
 /**
  * Interface for the services manager.
  */
-USTRUCT()
-struct FRIENDSANDCHAT_API FFriendsChatStyle
+USTRUCT(MinimalAPI)
+struct FFriendsChatStyle
 	: public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
@@ -48,7 +48,7 @@ struct FRIENDSANDCHAT_API FFriendsChatStyle
 	virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override { }
 
 	// Holds the widget type name
-	static const FName TypeName;
+	static FRIENDSANDCHAT_API const FName TypeName;
 
 	/**
 	 * Get the type name.
@@ -60,125 +60,125 @@ struct FRIENDSANDCHAT_API FFriendsChatStyle
 	 * Get the default style.
 	 * @return the default style
 	 */
-	static const FFriendsChatStyle& GetDefault();
+	static FRIENDSANDCHAT_API const FFriendsChatStyle& GetDefault();
 
 	/** Text Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FTextBlockStyle TextStyle;
-	FFriendsChatStyle& SetTextStyle(const FTextBlockStyle& InTextStyle);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetTextStyle(const FTextBlockStyle& InTextStyle);
 
 	/** Time Stamp Text Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FTextBlockStyle TimeStampTextStyle;
-	FFriendsChatStyle& SetTimeStampTextStyle(const FTextBlockStyle& InTextStyle);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetTimeStampTextStyle(const FTextBlockStyle& InTextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	float TimeStampOpacity;
-	FFriendsChatStyle& SetTimestampOpacity(float InOpacity);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetTimestampOpacity(float InOpacity);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor DefaultChatColor;
-	FFriendsChatStyle& SetDefaultChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetDefaultChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor WhisperChatColor;
-	FFriendsChatStyle& SetWhisplerChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetWhisplerChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor GlobalChatColor;
-	FFriendsChatStyle& SetGlobalChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetGlobalChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor FounderChatColor;
-	FFriendsChatStyle& SetFounderChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetFounderChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor GameChatColor;
-	FFriendsChatStyle& SetGameChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetGameChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor TeamChatColor;
-	FFriendsChatStyle& SetTeamChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetTeamChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor PartyChatColor;
-	FFriendsChatStyle& SetPartyChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetPartyChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor AdminChatColor;
-	FFriendsChatStyle& SetAdminChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetAdminChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor GameAdminChatColor;
-	FFriendsChatStyle& SetGameAdminChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetGameAdminChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor AddedItemChatColor;
-	FFriendsChatStyle& SetAddedItemChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetAddedItemChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor CompletedItemChatColor;
-	FFriendsChatStyle& SetCompletedItemChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetCompletedItemChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor DiscardedItemChatColor;
-	FFriendsChatStyle& SetDiscardedItemChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetDiscardedItemChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor WhisperHyperlinkChatColor;
-	FFriendsChatStyle& SetWhisplerHyperlinkChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetWhisplerHyperlinkChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor GlobalHyperlinkChatColor;
-	FFriendsChatStyle& SetGlobalHyperlinkChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetGlobalHyperlinkChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor FounderHyperlinkChatColor;
-	FFriendsChatStyle& SetFounderHyperlinkChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetFounderHyperlinkChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor GameHyperlinkChatColor;
-	FFriendsChatStyle& SetGameHyperlinkChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetGameHyperlinkChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor TeamHyperlinkChatColor;
-	FFriendsChatStyle& SetTeamHyperlinkChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetTeamHyperlinkChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor PartyHyperlinkChatColor;
-	FFriendsChatStyle& SetPartyHyperlinkChatColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetPartyHyperlinkChatColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor EnemyColor;
-	FFriendsChatStyle& SetEnemyColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetEnemyColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor FriendlyColor;
-	FFriendsChatStyle& SetFriendlyColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetFriendlyColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FEditableTextBoxStyle ChatEntryTextStyle;
-	FFriendsChatStyle& SetChatEntryTextStyle(const FEditableTextBoxStyle& InEditableTextStyle);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetChatEntryTextStyle(const FEditableTextBoxStyle& InEditableTextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FEditableTextBoxStyle ChatDisplayTextStyle;
-	FFriendsChatStyle& SetChatDisplayTextStyle(const FEditableTextBoxStyle& InEditableTextStyle);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetChatDisplayTextStyle(const FEditableTextBoxStyle& InEditableTextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FScrollBoxStyle ScrollBorderStyle;
-	FFriendsChatStyle& SetScrollBorderStyle(const FScrollBoxStyle& InScrollBorderStyle);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetScrollBorderStyle(const FScrollBoxStyle& InScrollBorderStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush MessageNotificationBrush;
-	FFriendsChatStyle& SetMessageNotificationBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetMessageNotificationBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ChatEntryPadding;
-	FFriendsChatStyle& SetChatChannelPadding(const FMargin& Value);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetChatChannelPadding(const FMargin& Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	float ChatEntryHeight;
-	FFriendsChatStyle& SetChatEntryHeight(float Value);
+	FRIENDSANDCHAT_API FFriendsChatStyle& SetChatEntryHeight(float Value);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin FriendActionPadding;

@@ -39,7 +39,7 @@ namespace Chaos
 /**
 * Wheel setup data that doesn't change during simulation
 */
-struct CHAOSVEHICLESCORE_API FSimpleWheelConfig
+struct FSimpleWheelConfig
 {
 	// #todo: use this
 	enum EWheelDamageStatus
@@ -157,11 +157,11 @@ struct CHAOSVEHICLESCORE_API FSimpleWheelConfig
 /**
 * Wheel instance data changes during the simulation
 */
-class CHAOSVEHICLESCORE_API FSimpleWheelSim : public TVehicleSystem<FSimpleWheelConfig>
+class FSimpleWheelSim : public TVehicleSystem<FSimpleWheelConfig>
 {
 public:
 
-	FSimpleWheelSim(const FSimpleWheelConfig* SetupIn);
+	CHAOSVEHICLESCORE_API FSimpleWheelSim(const FSimpleWheelConfig* SetupIn);
 
 // Inputs
 
@@ -409,7 +409,7 @@ public:
 	 *	DriveTorque accelerates the wheel
 	 *	BrakeTorque decelerates the wheel
 	 */
-	void Simulate(float DeltaTime);
+	CHAOSVEHICLESCORE_API void Simulate(float DeltaTime);
 
 
 	void SetMassPerWheel(float VehicleMassPerWheel)
@@ -476,17 +476,17 @@ public:
 };
 
 
-struct CHAOSVEHICLESCORE_API FAxleConfig
+struct FAxleConfig
 {
 	TArray<uint16> WheelIndex;	// reference to wheels on this axle
 	float RollbarScaling;
 };
 
-class CHAOSVEHICLESCORE_API FAxleSim : public TVehicleSystem<FAxleConfig>
+class FAxleSim : public TVehicleSystem<FAxleConfig>
 {
 public:
 
-	FAxleSim();
+	CHAOSVEHICLESCORE_API FAxleSim();
 
 	void Simulate(float DeltaTime) {}
 

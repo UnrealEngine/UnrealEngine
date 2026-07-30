@@ -20,12 +20,12 @@ struct FStageDataBaseMessage;
  * Interface for the data provider modular feature used in engine.
  * Also contains methods for modules that would like to send data about stage status
  */
-class STAGEDATACORE_API IStageDataProvider : public IModularFeature
+class IStageDataProvider : public IModularFeature
 {
 public:
 	virtual ~IStageDataProvider() {}
 
-	static FName ModularFeatureName;
+	static STAGEDATACORE_API FName ModularFeatureName;
 
 	//~ Begin static methods for data provider users
 

@@ -838,7 +838,7 @@ void LoadVorbisLibraries()
 
 #endif		// WITH_OGGVORBIS
 
-class VORBISAUDIODECODER_API FVorbisAudioDecoderModule : public IModuleInterface
+class FVorbisAudioDecoderModule : public IModuleInterface
 {
 public:	
 	TUniquePtr<IAudioInfoFactory> Factory;

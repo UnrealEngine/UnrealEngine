@@ -248,7 +248,7 @@ protected:
 /**
 * IDatasmithClothElement class: experimental class that describes a cloth asset
 */
-class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") DATASMITHCORE_API IDatasmithClothElement : public IDatasmithElement
+class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") IDatasmithClothElement : public IDatasmithElement
 {
 public:
 	/** Get the FDatasmithCloth resource filename */
@@ -306,7 +306,7 @@ public:
 	virtual void SetStaticMeshPathName(const TCHAR* InStaticMeshPathName) = 0;
 };
 
-class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") DATASMITHCORE_API IDatasmithClothActorElement : public IDatasmithActorElement
+class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") IDatasmithClothActorElement : public IDatasmithActorElement
 {
 public:
 	virtual void SetCloth(const TCHAR* Cloth) = 0;

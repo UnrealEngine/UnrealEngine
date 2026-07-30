@@ -662,7 +662,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 protected:
 	// this will be called if a change to distance field mode is detected
 	UE_DEPRECATED(5.6, "Dynamic Mesh distance field support has been deprecated")
-	GEOMETRYFRAMEWORK_API virtual void OnNewDistanceFieldMode() {}
+	virtual void OnNewDistanceFieldMode() {}
 
 
 

@@ -13,10 +13,10 @@ class SGameMenuItemWidget;
 class SGameMenuPageWidget;
 class UGameViewportClient;
 
-class GAMEMENUBUILDER_API FGameMenuPage : public TSharedFromThis<FGameMenuPage>
+class FGameMenuPage : public TSharedFromThis<FGameMenuPage>
 {
 public:
-	FGameMenuPage();
+	GAMEMENUBUILDER_API FGameMenuPage();
 	
 	/** Delegate for when user is going back from submenu. */
 	DECLARE_DELEGATE(FOnMenuGoBack);
@@ -34,24 +34,24 @@ public:
 	 * @param	InGameViewport	Gameviewport on which to place the menu.
 	 * @returns true on success. (Will fail if viewport invalid)
 	 */
-	bool InitialiseRootMenu(APlayerController* InPCOwner, const FString& InStyleName, UGameViewportClient* InGameViewport);
+	GAMEMENUBUILDER_API bool InitialiseRootMenu(APlayerController* InPCOwner, const FString& InStyleName, UGameViewportClient* InGameViewport);
 
-	void DestroyRootMenu();
+	GAMEMENUBUILDER_API void DestroyRootMenu();
 
 	/* Return the number of items in menu item list. */
-	int32 NumItems() const;
+	GAMEMENUBUILDER_API int32 NumItems() const;
 
 	/* Get the specified item in the menu item list. Will assert if the value is out of range. */
-	TSharedPtr<FGameMenuItem> GetItem(int32 Index) const;
+	GAMEMENUBUILDER_API TSharedPtr<FGameMenuItem> GetItem(int32 Index) const;
 	
 	/* Is the supplied index with the valid range of menu items. Returns false if it is not. */
-	bool IsValidMenuEntryIndex(int32 Index) const;
+	GAMEMENUBUILDER_API bool IsValidMenuEntryIndex(int32 Index) const;
 				
 	/** Weak pointer to Owning player controller. */
 	TWeakObjectPtr<APlayerController> PCOwner;
 
 	/** Builds the menu widget and shows the menu. */
-	void ShowRootMenu();
+	GAMEMENUBUILDER_API void ShowRootMenu();
 
 	/** Current selection in this menu. */
 	int32 SelectedIndex;
@@ -66,7 +66,7 @@ public:
 	 * @param	InSubMenu	Any submenu associated with the item
 	 * @returns A shared reference to the created item
 	 */
-	TSharedRef<FGameMenuItem> AddMenuItem(const FText& Text, TSharedPtr<FGameMenuPage> InSubMenu = nullptr);
+	GAMEMENUBUILDER_API TSharedRef<FGameMenuItem> AddMenuItem(const FText& Text, TSharedPtr<FGameMenuPage> InSubMenu = nullptr);
 
 	/*
 	*
@@ -175,7 +175,7 @@ public:
 	 *
 	 * @param		bLockState	true to lock
 	 */
-	void LockControls(bool bLockState);
+	GAMEMENUBUILDER_API void LockControls(bool bLockState);
 		
 	/** The widget that is the menu. */
 	TSharedPtr<SGameMenuPageWidget> RootMenuPageWidget;
@@ -205,10 +205,10 @@ public:
 	}
 
 	/* Hide the menu. */
-	void HideMenu();
+	GAMEMENUBUILDER_API void HideMenu();
 
 	/* Remove all the items from the item array. */
-	void RemoveAllItems();
+	GAMEMENUBUILDER_API void RemoveAllItems();
 
 protected:	
 	

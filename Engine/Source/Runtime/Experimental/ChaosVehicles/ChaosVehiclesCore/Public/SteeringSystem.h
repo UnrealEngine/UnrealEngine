@@ -22,7 +22,7 @@ namespace Chaos
 		Ackermann,
 	};
 
-	struct CHAOSVEHICLESCORE_API FSimpleSteeringConfig
+	struct FSimpleSteeringConfig
 	{
 		FSimpleSteeringConfig()
 			: SteeringType(ESteerType::AngleRatio)
@@ -42,17 +42,17 @@ namespace Chaos
 		FGraph SpeedVsSteeringCurve;
 	};
 
-	class CHAOSVEHICLESCORE_API FAckermannSim : public TVehicleSystem<FSimpleSteeringConfig>
+	class FAckermannSim : public TVehicleSystem<FSimpleSteeringConfig>
 	{
 	public:
 
-		FAckermannSim(const FSimpleSteeringConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FAckermannSim(const FSimpleSteeringConfig* SetupIn);
 
-		void GetLeftHingeLocations(FVector2D& OutC1, FVector2D& OutP, FVector2D& OutC2);
+		CHAOSVEHICLESCORE_API void GetLeftHingeLocations(FVector2D& OutC1, FVector2D& OutP, FVector2D& OutC2);
 
-		void GetRightHingeLocations(FVector2D& OutC1, FVector2D& OutP, FVector2D& OutC2);
+		CHAOSVEHICLESCORE_API void GetRightHingeLocations(FVector2D& OutC1, FVector2D& OutP, FVector2D& OutC2);
 
-		void CalculateAkermannAngle(float Input, float& OutSteerLeft, float& OutSteerRight);
+		CHAOSVEHICLESCORE_API void CalculateAkermannAngle(float Input, float& OutSteerLeft, float& OutSteerRight);
 
 		float GetMaxAckermanAngle()
 		{
@@ -75,7 +75,7 @@ namespace Chaos
 
 	};
 
-	class CHAOSVEHICLESCORE_API FSimpleSteeringSim : public TVehicleSystem<FSimpleSteeringConfig>
+	class FSimpleSteeringSim : public TVehicleSystem<FSimpleSteeringConfig>
 	{
 	public:
 		FSimpleSteeringSim(const FSimpleSteeringConfig* SetupIn)

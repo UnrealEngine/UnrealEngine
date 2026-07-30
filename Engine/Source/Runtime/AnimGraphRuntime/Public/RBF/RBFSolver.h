@@ -258,7 +258,7 @@ struct FRBFParams
 	ANIMGRAPHRUNTIME_API FVector GetTwistAxisVector() const;
 };
 
-struct ANIMGRAPHRUNTIME_API FRBFSolverData;
+struct FRBFSolverData;
 
 /** Library of Radial Basis Function solver functions */
 struct FRBFSolver

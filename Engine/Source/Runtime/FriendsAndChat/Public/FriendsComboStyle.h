@@ -16,8 +16,8 @@
 /**
  * Interface for the services manager.
  */
-USTRUCT()
-struct FRIENDSANDCHAT_API FFriendsComboStyle
+USTRUCT(MinimalAPI)
+struct FFriendsComboStyle
 	: public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
@@ -34,7 +34,7 @@ struct FRIENDSANDCHAT_API FFriendsComboStyle
 	virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override { }
 
 	// Holds the widget type name
-	static const FName TypeName;
+	static FRIENDSANDCHAT_API const FName TypeName;
 
 	/**
 	 * Get the type name.
@@ -46,79 +46,79 @@ struct FRIENDSANDCHAT_API FFriendsComboStyle
 	 * Get the default style.
 	 * @return the default style
 	 */
-	static const FFriendsComboStyle& GetDefault();
+	static FRIENDSANDCHAT_API const FFriendsComboStyle& GetDefault();
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FButtonStyle ComboItemButtonStyle;
-	FFriendsComboStyle& SetComboItemButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetComboItemButtonStyle(const FButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor ComboItemTextColorNormal;
-	FFriendsComboStyle& SetComboItemTextColorNormal(const FLinearColor& InColor);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetComboItemTextColorNormal(const FLinearColor& InColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor ComboItemTextColorInverted;
-	FFriendsComboStyle& SetComboItemTextColorInverted(const FLinearColor& InColor);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetComboItemTextColorInverted(const FLinearColor& InColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FTextBlockStyle ComboItemTextStyle;
-	FFriendsComboStyle& SetComboItemTextStyle(const FTextBlockStyle& InTextStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetComboItemTextStyle(const FTextBlockStyle& InTextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FTextBlockStyle FriendsComboTextStyle;
-	FFriendsComboStyle& SetFriendsComboTextStyle(const FTextBlockStyle& InTextStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetFriendsComboTextStyle(const FTextBlockStyle& InTextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FVector2D StatusButtonSize;
-	FFriendsComboStyle& SetStatusButtonSize(const FVector2D& InStatusButtonSize);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetStatusButtonSize(const FVector2D& InStatusButtonSize);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FVector2D ActionComboButtonSize;
-	FFriendsComboStyle& SetActionComboButtonSize(const FVector2D& InActionComboButtonSize);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetActionComboButtonSize(const FVector2D& InActionComboButtonSize);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FComboButtonStyle ActionComboButtonStyle;
-	FFriendsComboStyle& SetActionComboButtonStyle(const FComboButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetActionComboButtonStyle(const FComboButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FTextBlockStyle ActionComboButtonTextStyle;
-	FFriendsComboStyle& SetActionComboButtonTextStyle(const FTextBlockStyle& TextStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetActionComboButtonTextStyle(const FTextBlockStyle& TextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ComboMenuPadding;
-	FFriendsComboStyle& SetComboMenuPadding(const FMargin& InPadding);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetComboMenuPadding(const FMargin& InPadding);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ComboItemPadding;
-	FFriendsComboStyle& SetComboItemPadding(const FMargin& InPadding);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetComboItemPadding(const FMargin& InPadding);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin ComboItemContentPadding;
-	FFriendsComboStyle& SetComboItemContentPadding(const FMargin& InPadding);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetComboItemContentPadding(const FMargin& InPadding);
 
 	/** Friends List Combo Button menu background image (left) */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FriendComboBackgroundLeftBrush;
-	FFriendsComboStyle& SetFriendComboBackgroundLeftBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetFriendComboBackgroundLeftBrush(const FSlateBrush& BrushStyle);
 
 	/** Friends List Combo Button menu background image (right) */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FriendComboBackgroundRightBrush;
-	FFriendsComboStyle& SetFriendComboBackgroundRightBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetFriendComboBackgroundRightBrush(const FSlateBrush& BrushStyle);
 
 	/** Friends List Combo Button menu background image (left-flipped) - for MenuPlacement_ComboBoxRight menus */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FriendComboBackgroundLeftFlippedBrush;
-	FFriendsComboStyle& SetFriendComboBackgroundLeftFlippedBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetFriendComboBackgroundLeftFlippedBrush(const FSlateBrush& BrushStyle);
 
 	/** Friends List Combo Button menu background image (right-flipped) - for MenuPlacement_ComboBoxRight menus */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FriendComboBackgroundRightFlippedBrush;
-	FFriendsComboStyle& SetFriendComboBackgroundRightFlippedBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetFriendComboBackgroundRightFlippedBrush(const FSlateBrush& BrushStyle);
 
 	/** Friends List Combo Button style */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FComboButtonStyle FriendListComboButtonStyle;
-	FFriendsComboStyle& SetFriendsListComboButtonStyle(const FComboButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsComboStyle& SetFriendsListComboButtonStyle(const FComboButtonStyle& ButtonStyle);
 };
 

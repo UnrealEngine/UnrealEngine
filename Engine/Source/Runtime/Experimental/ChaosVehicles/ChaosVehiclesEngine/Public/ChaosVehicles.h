@@ -13,13 +13,13 @@ class UChaosVehicles;
 * UChaosVehicles (UObject)
 *
 */
-UCLASS(customconstructor)
-class CHAOSVEHICLESENGINE_API UChaosVehicles : public UObject
+UCLASS(MinimalAPI, customconstructor)
+class UChaosVehicles : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
 public:
-	UChaosVehicles(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	CHAOSVEHICLESENGINE_API UChaosVehicles(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	bool IsVisible() { return true; }
 };
 

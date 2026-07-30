@@ -21,7 +21,7 @@ class URuntimeAssetCacheBuilder : public UInterface
 * Interface for runtime asset cache cache builders.
 * This API will be called concurrently.
 **/
-class RUNTIMEASSETCACHE_API IRuntimeAssetCacheBuilder
+class IRuntimeAssetCacheBuilder
 {
 	GENERATED_BODY()
 

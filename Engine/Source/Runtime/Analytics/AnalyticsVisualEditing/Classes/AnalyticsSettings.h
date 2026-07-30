@@ -11,8 +11,8 @@
 
 struct FPropertyChangedEvent;
 
-UCLASS(Abstract)
-class ANALYTICSVISUALEDITING_API UAnalyticsSettingsBase
+UCLASS(MinimalAPI, Abstract)
+class UAnalyticsSettingsBase
 	: public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
@@ -55,7 +55,7 @@ private:
 
 // UDeveloperSettings interface
 	/** Gets the category for the settings, some high level grouping like, Editor, Engine, Game...etc. */
-	virtual FName GetCategoryName() const override;
+	ANALYTICSVISUALEDITING_API virtual FName GetCategoryName() const override;
 
 // UAnalyticsSettingsBase interface  - derived classes should implement
 protected:

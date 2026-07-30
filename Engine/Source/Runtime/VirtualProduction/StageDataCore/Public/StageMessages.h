@@ -38,7 +38,7 @@ enum class EStageDataProviderState : uint8
 {
 	/** Actively receiving messages from */
 	Active,
-	/** Timeout intervaled occured between provider messages */
+	/** Timeout intervaled occurred between provider messages */
 	Inactive,
 	/** Provider closed */
 	Closed,
@@ -227,8 +227,8 @@ struct FStageProviderDiscoveryResponseMessage : public FStageProviderEventMessag
 	GENERATED_BODY()
 	
 public:
-	UE_API FStageProviderDiscoveryResponseMessage() = default;
-	UE_API FStageProviderDiscoveryResponseMessage(FStageInstanceDescriptor&& InDescriptor)
+	FStageProviderDiscoveryResponseMessage() = default;
+	FStageProviderDiscoveryResponseMessage(FStageInstanceDescriptor&& InDescriptor)
 		: Descriptor(MoveTemp(InDescriptor))
 		{}
 

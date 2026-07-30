@@ -31,7 +31,7 @@ public:
 };
 
 
-class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") DATASMITHCORE_API FDatasmithClothPattern
+class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") FDatasmithClothPattern
 {
 public:
 	TArray<FVector2f> SimPosition;
@@ -70,7 +70,7 @@ public:
 };
 
 
-class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") DATASMITHCORE_API FDatasmithClothPresetPropertySet
+class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") FDatasmithClothPresetPropertySet
 {
 public:
 	FString SetName;
@@ -83,7 +83,7 @@ public:
 };
 
 
-class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") DATASMITHCORE_API FDatasmithCloth
+class UE_DEPRECATED(5.5, "The experimental Cloth importer is no longer supported.") FDatasmithCloth
 {
 public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

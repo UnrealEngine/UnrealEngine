@@ -764,7 +764,7 @@ private:
 	UE_API virtual void PostInitProperties() override;
 	UE_API void HandlesRGBHWSupport();
 	UE_DEPRECATED(5.8, "HandleMetaQuestSupport deprecated and replaced by HandleXRSupport()")
-	UE_API void HandleMetaQuestSupport() { HandleXRSupport(); }
+	void HandleMetaQuestSupport() { HandleXRSupport(); }
 	UE_API void HandleXRSupport();
 	UE_API void RemoveExtraApplicationTag(FString TagToRemove);
 	

@@ -20,8 +20,8 @@ DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnAssetCacheComplete, URuntimeAssetCacheBuil
 
 class UTexture2D;
 
-UCLASS(BlueprintType)
-class RUNTIMEASSETCACHE_API URuntimeAssetCacheBuilder_ObjectBase : public UObject, public IRuntimeAssetCacheBuilder
+UCLASS(MinimalAPI, BlueprintType)
+class URuntimeAssetCacheBuilder_ObjectBase : public UObject, public IRuntimeAssetCacheBuilder
 {
 	GENERATED_BODY()
 public:
@@ -78,7 +78,7 @@ public:
 		return 1024;
 	}
 
-	FVoidPtrParam Build() override;
+	RUNTIMEASSETCACHE_API FVoidPtrParam Build() override;
 
 	/**
 	 * Call this to get the asset named AssetName from the runtime asset cache.
@@ -86,10 +86,10 @@ public:
 	 * Implement OnAssetCacheMiss in order to create the asset that you want cached.
 	 */
 	UFUNCTION(BlueprintCallable, Category = RuntimeAssetCache)
-	void GetFromCacheAsync(const FOnAssetCacheComplete& OnComplete);
+	RUNTIMEASSETCACHE_API void GetFromCacheAsync(const FOnAssetCacheComplete& OnComplete);
 
 	UFUNCTION()
-	void GetFromCacheAsyncComplete(int32 Handle, FVoidPtrParam DataPtr);
+	RUNTIMEASSETCACHE_API void GetFromCacheAsyncComplete(int32 Handle, FVoidPtrParam DataPtr);
 
 	/**
 	 * Make sure Asset is set up and ready to be loaded into
@@ -107,7 +107,7 @@ public:
 	 * This will then trigger OnAssetCacheComplete like normal, so you don't need additional code to handle it.
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = RuntimeAssetCache)
-	void OnAssetCacheMiss();
+	RUNTIMEASSETCACHE_API void OnAssetCacheMiss();
 	virtual void OnAssetCacheMiss_Implementation()
 	{
 		//
@@ -123,12 +123,12 @@ public:
 	 * This will then trigger OnAssetCacheComplete like normal, so you don't need additional code to handle it.
 	 */
 	UFUNCTION(BlueprintCallable, Category = RuntimeAssetCache)
-	void SaveNewAssetToCache(UObject* NewAsset);
+	RUNTIMEASSETCACHE_API void SaveNewAssetToCache(UObject* NewAsset);
 
 	/**
 	 * This merely sets Asset and calls OnSetAsset. Use SaveNewAssetToCache to actually cache a new asset.
 	 */
-	void SetAsset(UObject* NewAsset);
+	RUNTIMEASSETCACHE_API void SetAsset(UObject* NewAsset);
 
 	/**
 	 * Please override in your child class to provide easy access to the Asset.

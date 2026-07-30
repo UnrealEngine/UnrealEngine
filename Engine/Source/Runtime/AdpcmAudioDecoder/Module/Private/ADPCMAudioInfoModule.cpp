@@ -4,7 +4,7 @@
 #include "Decoders/ADPCMAudioInfo.h"
 #include "PcmAudioInfoHybrid.h"
 
-class ADPCMAUDIODECODER_API FAdpcmAudioDecoderModule : public IModuleInterface
+class FAdpcmAudioDecoderModule : public IModuleInterface
 {
 public:	
 	TUniquePtr<IAudioInfoFactory> PcmFactory;

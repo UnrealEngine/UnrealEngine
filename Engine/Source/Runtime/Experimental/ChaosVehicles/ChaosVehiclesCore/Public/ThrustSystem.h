@@ -23,7 +23,7 @@ namespace Chaos
 		HelicopterRotor
 	};
 
-	struct CHAOSVEHICLESCORE_API FSimpleThrustConfig
+	struct FSimpleThrustConfig
 	{
 		EThrustType Type;
 		FVector Offset;
@@ -35,11 +35,11 @@ namespace Chaos
 		// control axis
 	};
 
-	class CHAOSVEHICLESCORE_API FSimpleThrustSim : public TVehicleSystem<FSimpleThrustConfig>
+	class FSimpleThrustSim : public TVehicleSystem<FSimpleThrustConfig>
 	{
 	public:
 
-		FSimpleThrustSim(const FSimpleThrustConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FSimpleThrustSim(const FSimpleThrustConfig* SetupIn);
 
 		void SetThrottle(float InThrottle)
 		{
@@ -78,10 +78,10 @@ namespace Chaos
 			return ThrustDirection;
 		}
 
-		const FVector GetThrustLocation() const;
+		CHAOSVEHICLESCORE_API const FVector GetThrustLocation() const;
 
 		// simulate
-		void Simulate(float DeltaTime);
+		CHAOSVEHICLESCORE_API void Simulate(float DeltaTime);
 
 	protected:
 			

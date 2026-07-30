@@ -29,7 +29,7 @@ namespace Chaos::SpatialPartition
 
 	struct FQueryRuntimeData
 	{
-		CHAOSSPATIALPARTITIONS_API FQueryRuntimeData() = default;
+		FQueryRuntimeData() = default;
 		CHAOSSPATIALPARTITIONS_API FQueryRuntimeData(const FVec3& Dir, const FReal Length);
 
 		CHAOSSPATIALPARTITIONS_API void SetLength(const FReal Length);

@@ -35,7 +35,7 @@ namespace Chaos
 		RearWheelDrive,
 	};
 
-	struct CHAOSVEHICLESCORE_API FSimpleDifferentialConfig
+	struct FSimpleDifferentialConfig
 	{
 		FSimpleDifferentialConfig()
 			: DifferentialType(EDifferentialType::RearWheelDrive)
@@ -47,7 +47,7 @@ namespace Chaos
 		float FrontRearSplit;
 	};
 
-	class CHAOSVEHICLESCORE_API FSimpleDifferentialSim : public TVehicleSystem<FSimpleDifferentialConfig>
+	class FSimpleDifferentialSim : public TVehicleSystem<FSimpleDifferentialConfig>
 	{
 	public:
 		FSimpleDifferentialSim(const FSimpleDifferentialConfig* SetupIn) 
@@ -57,7 +57,7 @@ namespace Chaos
 		float FrontRearSplit;
 	};
 
-	struct CHAOSVEHICLESCORE_API FSimpleTransmissionConfig
+	struct FSimpleTransmissionConfig
 	{
 		FSimpleTransmissionConfig()
 			: FinalDriveRatio(1.f)
@@ -86,10 +86,10 @@ namespace Chaos
 	};
 
 
-	class CHAOSVEHICLESCORE_API FSimpleTransmissionSim : public TVehicleSystem<FSimpleTransmissionConfig>
+	class FSimpleTransmissionSim : public TVehicleSystem<FSimpleTransmissionConfig>
 	{
 	public:
-		FSimpleTransmissionSim(const FSimpleTransmissionConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FSimpleTransmissionSim(const FSimpleTransmissionConfig* SetupIn);
 
 		//////////////////////////////////////////////////////////////////////////
 		// Input functions
@@ -97,7 +97,7 @@ namespace Chaos
 		/** set the target gear number to change to, can change gear immediately if specified
 		 *  i.e. rather than waiting for the gear change time to elapse
 		 */
-		void SetGear(int32 InGear, bool Immediate = false);
+		CHAOSVEHICLESCORE_API void SetGear(int32 InGear, bool Immediate = false);
 
 		/** set the target gear to one higher than current target, will clamp gear index within rage */
 		void ChangeUp()
@@ -173,7 +173,7 @@ namespace Chaos
 		}
 
 		/** Get the final combined gear ratio for the specified gear (reverse gears < 0, neutral 0, forward gears > 0) */
-		float GetGearRatio(int32 InGear);
+		CHAOSVEHICLESCORE_API float GetGearRatio(int32 InGear);
 
 		/** Get the transmission RPM, from the specified engine RPM and gear selection */
 		float GetTransmissionRPM(float InEngineRPM, int InGear)
@@ -215,7 +215,7 @@ namespace Chaos
 		 * - changes gear when using automatic transmission
 		 * - implements gear change time, where gear goes through neutral
 		 */
-		void Simulate(float DeltaTime);
+		CHAOSVEHICLESCORE_API void Simulate(float DeltaTime);
 	
 		void CorrectGearInputRange(int32& GearIndexInOut)
 		{

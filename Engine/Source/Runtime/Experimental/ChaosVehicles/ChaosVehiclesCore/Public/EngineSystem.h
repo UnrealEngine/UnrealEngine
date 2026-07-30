@@ -23,7 +23,7 @@ namespace Chaos
 	 * #todo: replace hardcoded graph with curve data
 	 */
 
-	struct CHAOSVEHICLESCORE_API FSimpleEngineConfig
+	struct FSimpleEngineConfig
 	{
 		FSimpleEngineConfig()
 			: MaxTorque(0.f)
@@ -49,11 +49,11 @@ namespace Chaos
 
 	};
 
-	class CHAOSVEHICLESCORE_API FSimpleEngineSim : public TVehicleSystem<FSimpleEngineConfig>
+	class FSimpleEngineSim : public TVehicleSystem<FSimpleEngineConfig>
 	{
 	public:
 
-		FSimpleEngineSim(const FSimpleEngineConfig* StaticDataIn);
+		CHAOSVEHICLESCORE_API FSimpleEngineSim(const FSimpleEngineConfig* StaticDataIn);
 
 		/** Start the engine */
 		void StartEngine()
@@ -117,7 +117,7 @@ namespace Chaos
 		}
 
 		/* get torque value from torque curve based on input RPM */
-		float GetTorqueFromRPM(float RPM, bool LimitToIdle = true);
+		CHAOSVEHICLESCORE_API float GetTorqueFromRPM(float RPM, bool LimitToIdle = true);
 
 
 		/** get the Engine speed in Revolutions Per Minute */
@@ -146,7 +146,7 @@ namespace Chaos
 		/** 
 		 * Simulate - NOP at the moment
 		 */
-		void Simulate(float DeltaTime);
+		CHAOSVEHICLESCORE_API void Simulate(float DeltaTime);
 
 	protected:
 		float MaxTorque;		// [N.m] The peak torque Y value in the normalized torque graph

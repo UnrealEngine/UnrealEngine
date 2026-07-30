@@ -10,7 +10,7 @@ namespace Audio
 {
 	// FRtAudioInputWrapper wraps RtAudio implementation and provides a way to 
 	// capture input audio from an hardware audio device. 
-	class AUDIOCAPTURERTAUDIO_API UE_DEPRECATED(5.3, "FRtAudioInputWrapper is deprecated, please use FAudioCapture instead.") FRtAudioInputWrapper
+	class UE_DEPRECATED(5.3, "FRtAudioInputWrapper is deprecated, please use FAudioCapture instead.") FRtAudioInputWrapper
 	{
 	public:
 		static constexpr uint32 InvalidDeviceID = INDEX_NONE;
@@ -32,31 +32,31 @@ namespace Audio
 			uint32 NumChannels = 0;
 		};
 
-		FRtAudioInputWrapper();
+		AUDIOCAPTURERTAUDIO_API FRtAudioInputWrapper();
 
 		// Returns ID of default input device
-		uint32 GetDefaultInputDevice();
+		AUDIOCAPTURERTAUDIO_API uint32 GetDefaultInputDevice();
 
 		// Returns info about device.
-		FDeviceInfo GetDeviceInfo(uint32 InDeviceID);
+		AUDIOCAPTURERTAUDIO_API FDeviceInfo GetDeviceInfo(uint32 InDeviceID);
 
 		// Opens an audio stream. Returns true on success, false on error. 
-		bool OpenStream(const FStreamParameters& InStreamParams, float InDesiredSampleRate, uint32* InOutDesiredBufferNumFrames, FAudioCallback Callback, void* InUserData);
+		AUDIOCAPTURERTAUDIO_API bool OpenStream(const FStreamParameters& InStreamParams, float InDesiredSampleRate, uint32* InOutDesiredBufferNumFrames, FAudioCallback Callback, void* InUserData);
 
 		// Returns true if the stream is open.
-		bool IsStreamOpen();
+		AUDIOCAPTURERTAUDIO_API bool IsStreamOpen();
 
 		// Starts an open stream
-		void StartStream();
+		AUDIOCAPTURERTAUDIO_API void StartStream();
 
 		// Stops stream, discarding any remaining samples
-		void AbortStream();
+		AUDIOCAPTURERTAUDIO_API void AbortStream();
 
 		// Stops stream, allowing any remaining samples to be played.
-		void StopStream();
+		AUDIOCAPTURERTAUDIO_API void StopStream();
 
 		// Close stream and free associated memory.
-		void CloseStream();
+		AUDIOCAPTURERTAUDIO_API void CloseStream();
 	
 	private:
 

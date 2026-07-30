@@ -396,7 +396,7 @@ void FOpusAudioInfo::SeekToFrame(const uint32 InSeekFrame)
 	PreviousDecodedUnusedSamples.Empty();
 }
 
-class OPUSAUDIODECODER_API FOpusAudioDecoderModule : public IModuleInterface
+class FOpusAudioDecoderModule : public IModuleInterface
 {
 public:
 	TUniquePtr<IAudioInfoFactory> Factory;

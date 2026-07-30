@@ -16,8 +16,8 @@
 /**
  * Interface for the services manager.
  */
-USTRUCT()
-struct FRIENDSANDCHAT_API FFriendsListStyle
+USTRUCT(MinimalAPI)
+struct FFriendsListStyle
 	: public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
@@ -70,7 +70,7 @@ struct FRIENDSANDCHAT_API FFriendsListStyle
 	virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override { }
 
 	// Holds the widget type name
-	static const FName TypeName;
+	static FRIENDSANDCHAT_API const FName TypeName;
 
 	/**
 	 * Get the type name.
@@ -82,152 +82,152 @@ struct FRIENDSANDCHAT_API FFriendsListStyle
 	 * Get the default style.
 	 * @return the default style
 	 */
-	static const FFriendsListStyle& GetDefault();
+	static FRIENDSANDCHAT_API const FFriendsListStyle& GetDefault();
 
 	// Friends List Style
 	UPROPERTY( EditAnywhere, Category = Appearance )
 	FButtonStyle GlobalChatButtonStyle;
-	FFriendsListStyle& SetGlobalChatButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetGlobalChatButtonStyle(const FButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush GlobalChatIcon;
-	FFriendsListStyle& SetGlobalChatIcon(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetGlobalChatIcon(const FSlateBrush& BrushStyle);
 
 	/** Friends List Open Button style */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FButtonStyle FriendItemButtonStyle;
-	FFriendsListStyle& SetFriendItemButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetFriendItemButtonStyle(const FButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FButtonStyle ConfirmButtonStyle;
-	FFriendsListStyle& SetConfirmButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetConfirmButtonStyle(const FButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FButtonStyle CancelButtonStyle;
-	FFriendsListStyle& SetCancelButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetCancelButtonStyle(const FButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateColor ButtonContentColor;
-	FFriendsListStyle& SetButtonContentColor(const FSlateColor& InColor);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetButtonContentColor(const FSlateColor& InColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateColor ButtonHoverContentColor;
-	FFriendsListStyle& SetButtonHoverContentColor(const FSlateColor& InColor);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetButtonHoverContentColor(const FSlateColor& InColor);
 
 	/** Optional content for the Add Friend button */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ActionMenuArrowBrush;
-	FFriendsListStyle& SetActionMenuArrowBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetActionMenuArrowBrush(const FSlateBrush& BrushStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ToolTipArrowBrush;
-	FFriendsListStyle& SetToolTipArrowBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetToolTipArrowBrush(const FSlateBrush& BrushStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FButtonStyle BackButtonStyle;
-	FFriendsListStyle& SetBackButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetBackButtonStyle(const FButtonStyle& ButtonStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FButtonStyle HeaderButtonStyle;
-	FFriendsListStyle& SetHeaderButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetHeaderButtonStyle(const FButtonStyle& ButtonStyle);
 
 	/** Friends List Action Button style */
 	UPROPERTY( EditAnywhere, Category = Appearance )
 	FButtonStyle FriendListActionButtonStyle;
-	FFriendsListStyle& SetFriendListActionButtonStyle(const FButtonStyle& ButtonStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetFriendListActionButtonStyle(const FButtonStyle& ButtonStyle);
 
 	/** Optional content for the Add Friend button */
 	UPROPERTY( EditAnywhere, Category = Appearance )
 	FSlateBrush AddFriendButtonContentBrush;
-	FFriendsListStyle& SetAddFriendButtonContentBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetAddFriendButtonContentBrush(const FSlateBrush& BrushStyle);
 
 	/** Friend Image brush style */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush StatusIconBrush;
-	FFriendsListStyle& SetStatusIconBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetStatusIconBrush(const FSlateBrush& BrushStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush PCIconBrush;
-	FFriendsListStyle& SetPCIconBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetPCIconBrush(const FSlateBrush& BrushStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ConsoleIconBrush;
-	FFriendsListStyle& SetConsoleIconBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetConsoleIconBrush(const FSlateBrush& BrushStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush EpicIconBrush;
-	FFriendsListStyle& SetEpicIconBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetEpicIconBrush(const FSlateBrush& BrushStyle);
 
 	/** Friend Image brush style */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FriendImageBrush;
-	FFriendsListStyle& SetFriendImageBrush(const FSlateBrush& BrushStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetFriendImageBrush(const FSlateBrush& BrushStyle);
 
 	/** Offline brush style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateBrush OfflineBrush;
-	FFriendsListStyle& SetOfflineBrush(const FSlateBrush& InOffLine);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetOfflineBrush(const FSlateBrush& InOffLine);
 
 	/** Online brush style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateBrush OnlineBrush;
-	FFriendsListStyle& SetOnlineBrush(const FSlateBrush& InOnLine);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetOnlineBrush(const FSlateBrush& InOnLine);
 
 	/** Away brush style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateBrush AwayBrush;
-	FFriendsListStyle& SetAwayBrush(const FSlateBrush& AwayBrush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetAwayBrush(const FSlateBrush& AwayBrush);
 
 	/** Away brush style */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush SpectateBrush;
-	FFriendsListStyle& SetSpectateBrush(const FSlateBrush& SpectateBrush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetSpectateBrush(const FSlateBrush& SpectateBrush);
 
 	/** Friends window background */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FriendsContainerBackground;
-	FFriendsListStyle& SetFriendContainerBackground(const FSlateBrush& InFriendContainerBackground);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetFriendContainerBackground(const FSlateBrush& InFriendContainerBackground);
 
 	/** Friends window background */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FriendsListBackground;
-	FFriendsListStyle& SetFriendsListBackground(const FSlateBrush& InBrush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetFriendsListBackground(const FSlateBrush& InBrush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FEditableTextBoxStyle AddFriendEditableTextStyle;
-	FFriendsListStyle& SetAddFriendEditableTextStyle(const FEditableTextBoxStyle& InEditableTextStyle);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetAddFriendEditableTextStyle(const FEditableTextBoxStyle& InEditableTextStyle);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FVector2D UserPresenceImageSize;
-	FFriendsListStyle& SetUserPresenceImageSize(const FVector2D& InUserPresenceImageSize);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetUserPresenceImageSize(const FVector2D& InUserPresenceImageSize);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush BackBrush;
-	FFriendsListStyle& SetBackBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetBackBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush SelectedOptionBrush;
-	FFriendsListStyle& SetSelectedOptionBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetSelectedOptionBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush SettingsBrush;
-	FFriendsListStyle& SetSettingsBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetSettingsBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush SeperatorBrush;
-	FFriendsListStyle& SetSeperatorBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetSeperatorBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush PresenceSeperatorBrush;
-	FFriendsListStyle& SetPresenceSeperatorBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetPresenceSeperatorBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush FontSizeBrush;
-	FFriendsListStyle& SetFontSizeBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetFontSizeBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush SearchBrush;
-	FFriendsListStyle& SetSearchBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetSearchBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FMargin BackButtonMargin;
@@ -339,10 +339,10 @@ struct FRIENDSANDCHAT_API FFriendsListStyle
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ClanDetailsBrush;
-	FFriendsListStyle& SetClanDetailsBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetClanDetailsBrush(const FSlateBrush& Brush);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateBrush ClanMembersBrush;
-	FFriendsListStyle& SetClanMembersBrush(const FSlateBrush& Brush);
+	FRIENDSANDCHAT_API FFriendsListStyle& SetClanMembersBrush(const FSlateBrush& Brush);
 };
 

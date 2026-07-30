@@ -20,7 +20,7 @@ struct FGeometry;
 struct FPointerEvent;
 
 // Menu item widget
-class GAMEMENUBUILDER_API SGameMenuItemWidget : public SCompoundWidget
+class SGameMenuItemWidget : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam( FOnArrowPressed, int );
@@ -56,20 +56,20 @@ public:
 	SLATE_END_ARGS()
 
 	/** needed for every widget */
-	void Construct(const FArguments& InArgs);
+	GAMEMENUBUILDER_API void Construct(const FArguments& InArgs);
 
 	//~ Begin SWidget Interface
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	GAMEMENUBUILDER_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	GAMEMENUBUILDER_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	GAMEMENUBUILDER_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	//~ End SWidget Interface
 
 	/** Sets this menu item as active (selected) */
-	void SetMenuItemActive(bool bIsMenuItemActive);
+	GAMEMENUBUILDER_API void SetMenuItemActive(bool bIsMenuItemActive);
 
 	/** set in option item to enable left arrow*/
 	EVisibility LeftArrowVisible;
@@ -78,15 +78,15 @@ public:
 	EVisibility RightArrowVisible;
 
 	/** Set pointer to our parent Player Controller. */
-	void SetMenuOwner(TWeakObjectPtr<class APlayerController> InPCOwner);
+	GAMEMENUBUILDER_API void SetMenuOwner(TWeakObjectPtr<class APlayerController> InPCOwner);
 	
 	/** Set pointer to our style. */
-	void SetMenuStyle(const FGameMenuStyle* InMenuStyle);
+	GAMEMENUBUILDER_API void SetMenuStyle(const FGameMenuStyle* InMenuStyle);
 
-	void SetClickedDelegate(FOnClicked InOnClicked);
+	GAMEMENUBUILDER_API void SetClickedDelegate(FOnClicked InOnClicked);
 
 	/** Delegate to execute when one of arrows was pressed. */
-	void SetArrowPressedDelegate(FOnArrowPressed InOnArrowPressed);
+	GAMEMENUBUILDER_API void SetArrowPressedDelegate(FOnArrowPressed InOnArrowPressed);
 
 protected:
 	/** Delegate to execute when the button is clicked. */

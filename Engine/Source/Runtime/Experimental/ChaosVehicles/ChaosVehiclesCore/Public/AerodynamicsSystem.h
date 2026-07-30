@@ -19,7 +19,7 @@ namespace Chaos
 	*	#todo: Proper defaults
 	*/
 
-	struct CHAOSVEHICLESCORE_API FSimpleAerodynamicsConfig
+	struct FSimpleAerodynamicsConfig
 	{
 		FSimpleAerodynamicsConfig()
 			: AreaMetresSquared(2.0f)
@@ -37,10 +37,10 @@ namespace Chaos
 	};
 
 
-	class CHAOSVEHICLESCORE_API FSimpleAerodynamicsSim : public TVehicleSystem<FSimpleAerodynamicsConfig>
+	class FSimpleAerodynamicsSim : public TVehicleSystem<FSimpleAerodynamicsConfig>
 	{
 	public:
-		FSimpleAerodynamicsSim(const FSimpleAerodynamicsConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FSimpleAerodynamicsSim(const FSimpleAerodynamicsConfig* SetupIn);
 
 		/** set the density of the medium through which you are traveling Air/Water, etc */
 		void SetDensityOfMedium(float DensityIn)
@@ -73,7 +73,7 @@ namespace Chaos
 		}
 
 		/** Get the drag and down forces combined in a 3D vector, drag on X-axis, down-force on Z-axis*/
-		FVector GetCombinedForces(float VelocityIn);
+		CHAOSVEHICLESCORE_API FVector GetCombinedForces(float VelocityIn);
 
 	protected:
 		float DownforceCoefficient;

@@ -22,7 +22,7 @@ namespace Chaos
 		Elevator
 	};
 
-	struct CHAOSVEHICLESCORE_API FAerofoilConfig
+	struct FAerofoilConfig
 	{
 		FAerofoilConfig()
 			: Offset(FVector(0.f, 0.f, 0.0f))
@@ -55,13 +55,13 @@ namespace Chaos
 		float DragMultiplier;
 	};
 
-	class CHAOSVEHICLESCORE_API FAerofoil : public TVehicleSystem<FAerofoilConfig>
+	class FAerofoil : public TVehicleSystem<FAerofoilConfig>
 	{
 	public:
 		FAerofoil()
 		{}
 
-		FAerofoil(const FAerofoilConfig* SetupIn);
+		CHAOSVEHICLESCORE_API FAerofoil(const FAerofoilConfig* SetupIn);
 
 		/** Set a debug Id so we can identify an individual aerofoil */
 		void SetAerofoilId(int Id)
@@ -89,11 +89,11 @@ namespace Chaos
 			return Setup().Offset;
 		}
 
-		FVector GetCenterOfLiftOffset();
+		CHAOSVEHICLESCORE_API FVector GetCenterOfLiftOffset();
 
 		// returns the combined force of lift and drag at an aerofoil in world coordinates
 		// for direct application to the aircrafts rigid body.
-		FVector GetForce(FTransform& BodyTransform, const FVector& v, float Altitude, float DeltaTime);
+		CHAOSVEHICLESCORE_API FVector GetForce(FTransform& BodyTransform, const FVector& v, float Altitude, float DeltaTime);
 
 		/**
 		 * Dynamic air pressure = 0.5 * AirDensity * Vsqr
@@ -101,22 +101,22 @@ namespace Chaos
 		 * MinCeiling & MaxCeiling in order to limit the aircrafts altitude with a 'natural feel'
 		 * without having a hard limit
 		 */
-		float CalcDynamicPressure(float VelocitySqr, float InAltitude);
+		CHAOSVEHICLESCORE_API float CalcDynamicPressure(float VelocitySqr, float InAltitude);
 
 		/**  Center of lift moves fore/aft based on current AngleOfAttack */
-		float CalcCentreOfLift();
+		CHAOSVEHICLESCORE_API float CalcCentreOfLift();
 
 		/** Returns drag coefficient for the current angle of attack of the aerofoil surface */
-		float CalcDragCoefficient(float InAngleOfAttack, float InControlSurfaceAngle);
+		CHAOSVEHICLESCORE_API float CalcDragCoefficient(float InAngleOfAttack, float InControlSurfaceAngle);
 
 		/**
 		 * Returns lift coefficient for the current angle of attack of the aerofoil surface
 		 * Cheating by making control surface part of entire aerofoil movement
 		 */
-		float CalcLiftCoefficient(float InAngleOfAttack, float InControlSurfaceAngle);
+		CHAOSVEHICLESCORE_API float CalcLiftCoefficient(float InAngleOfAttack, float InControlSurfaceAngle);
 
 		/** Angle of attack is the angle between the aerofoil and the airflow vector */
-		float CalcAngleOfAttackDegrees(const FVector& UpAxis, const FVector& InAirflowVector);
+		CHAOSVEHICLESCORE_API float CalcAngleOfAttackDegrees(const FVector& UpAxis, const FVector& InAirflowVector);
 
 	private:
 		float CurrentAirDensity;

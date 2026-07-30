@@ -308,7 +308,7 @@ private:
 	static NETWORKFILE_API FString FontFileExtension;
 };
 
-class SOCKETS_API FNetworkFileHandle : public IFileHandle
+class FNetworkFileHandle : public IFileHandle
 {
 	FNetworkPlatformFile&		Network;
 	FString					Filename;

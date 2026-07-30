@@ -727,7 +727,7 @@ bool FBinkAudioInfo::HasError() const
 	return Super::HasError() || bErrorStateLatch;
 }
 
-class BINKAUDIODECODER_API FBinkAudioDecoderModule : public IModuleInterface
+class FBinkAudioDecoderModule : public IModuleInterface
 {
 public:	
 	TUniquePtr<IAudioInfoFactory> Factory;

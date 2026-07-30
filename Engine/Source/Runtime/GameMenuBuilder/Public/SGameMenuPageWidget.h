@@ -87,7 +87,7 @@ private:
 class FGameMenuPage;
 
 // Simple Menu page widget class
-class GAMEMENUBUILDER_API SGameMenuPageWidget : public SCompoundWidget
+class SGameMenuPageWidget : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SGameMenuPageWidget)
@@ -113,23 +113,23 @@ public:
 	DECLARE_DELEGATE_TwoParams(FOnSelectionChanged, TSharedPtr<class FGameMenuItem>, TSharedPtr<class FGameMenuItem>);
 
 	/** every widget needs a construction function. */
-	void Construct(const FArguments& InArgs);
+	GAMEMENUBUILDER_API void Construct(const FArguments& InArgs);
 
 	//~ Begin SWidget Interface
 	/** Update function. */
-	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
+	GAMEMENUBUILDER_API virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
 
 	/** Mouse button down handler. */
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	GAMEMENUBUILDER_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
 	/** Key down handler. */
-	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	GAMEMENUBUILDER_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	/** says that we can support keyboard focus. */
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 
 	/** The menu sets up the appropriate mouse settings upon focus. */
-	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	GAMEMENUBUILDER_API virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 
 	//~ End SWidget Interface
 
@@ -139,7 +139,7 @@ public:
 	 * @param bWasOpened	whether the panel was opened or closed. is TRUE if panel opened.
 	 *
 	 */ 
-	virtual void OnMainPanelStateChange(bool bWasOpened);
+	GAMEMENUBUILDER_API virtual void OnMainPanelStateChange(bool bWasOpened);
 
 	
 	/**
@@ -148,13 +148,13 @@ public:
 	 * @param bWasOpened	whether the panel was opened or closed. is TRUE if panel opened.
 	 *
 	 */ 
-	virtual void OnSubPanelStateChange(bool bWasOpened);
+	GAMEMENUBUILDER_API virtual void OnSubPanelStateChange(bool bWasOpened);
 
 	/** Setups misc animation sequences. */
-	void SetupAnimations();
+	GAMEMENUBUILDER_API void SetupAnimations();
 
 	/** Make the currently selected menu sub menu new main menu if valid. */
-	void EnterSubMenu(TSharedPtr<FGameMenuPage> InSubMenu);
+	GAMEMENUBUILDER_API void EnterSubMenu(TSharedPtr<FGameMenuPage> InSubMenu);
 
 	/**
 	 * Go back the the previous menu.
@@ -162,10 +162,10 @@ public:
 	 * @param	bIsCancel	if true will be treated as CANCEL (IE escape pressed).
 	 *
 	 */
-	void MenuGoBack(bool bIsCancel=false);
+	GAMEMENUBUILDER_API void MenuGoBack(bool bIsCancel=false);
 
 	/** Confirms current menu item and performs an action. Will also play selection sound. */
-	void ConfirmMenuItem();
+	GAMEMENUBUILDER_API void ConfirmMenuItem();
 
 	/**
 	 * Show the given menu and make it the current menu. 
@@ -173,10 +173,10 @@ public:
 	 * @param InMenu	The menu to show and set as the current menu. If this is NULL Current menu will be used if valid.
 	 *
 	 */
-	void BuildAndShowMenu(TSharedPtr< FGameMenuPage > InMenu);
+	GAMEMENUBUILDER_API void BuildAndShowMenu(TSharedPtr< FGameMenuPage > InMenu);
 
 	/** Hide the menu. */
-	void HideMenu();
+	GAMEMENUBUILDER_API void HideMenu();
 
 	/**
 	 * Updates arrows visibility for multi-choice menu item.
@@ -184,7 +184,7 @@ public:
 	 * @param	InMenuItem The item to update.
 	 *
 	 */
-	void UpdateArrows(TSharedPtr<class FGameMenuItem> InMenuItem);
+	GAMEMENUBUILDER_API void UpdateArrows(TSharedPtr<class FGameMenuItem> InMenuItem);
 
 	/**
 	 * Change the currently selection option of the currently selected menu item.
@@ -192,10 +192,10 @@ public:
 	 * @param	InMoveBy		Number to change the option by.
 	 *
 	 */
-	void ChangeOption(int32 InMoveBy);
+	GAMEMENUBUILDER_API void ChangeOption(int32 InMoveBy);
 
 	/** disable/enable moving around menu. */
-	void LockControls(bool bEnable);
+	GAMEMENUBUILDER_API void LockControls(bool bEnable);
 
 	/** 
 	 * Set the current menu and 'open' it as the main panel. 
@@ -203,7 +203,7 @@ public:
 	 * @param InMenu	The menu to open and set as current.
 	 *
 	 */
-	void OpenMainPanel(TSharedPtr< FGameMenuPage > InMenu);
+	GAMEMENUBUILDER_API void OpenMainPanel(TSharedPtr< FGameMenuPage > InMenu);
 		
 	/**
 	* Select a given item from an index
@@ -211,27 +211,27 @@ public:
 	* @param InSelection	The index of the item to select
 	* @returns true if selection changed.
 	*/
-	bool SelectItem(int32 InSelection);
+	GAMEMENUBUILDER_API bool SelectItem(int32 InSelection);
 
-	void ResetMenu();
+	GAMEMENUBUILDER_API void ResetMenu();
 
 	/* The viewport I am attached to. */
 	TWeakObjectPtr<UGameViewportClient> MyGameViewport;
 
-	TSharedPtr< FGameMenuPage > GetCurrentMenu();
+	GAMEMENUBUILDER_API TSharedPtr< FGameMenuPage > GetCurrentMenu();
 protected:
 
 	/* Set the current menu. Also sets the owner widget of that menu to this and resets the previous menu owner. */
-	void SetCurrentMenu(TSharedPtr< FGameMenuPage > InMenu);
+	GAMEMENUBUILDER_API void SetCurrentMenu(TSharedPtr< FGameMenuPage > InMenu);
 
 	/** Sets hit test invisibility when console is up. */
-	EVisibility GetSlateVisibility() const;
+	GAMEMENUBUILDER_API EVisibility GetSlateVisibility() const;
 
 	/* Returns true if the submenu should be visible. */
-	EVisibility GetSubMenuVisiblity() const;
+	GAMEMENUBUILDER_API EVisibility GetSubMenuVisiblity() const;
 
 	/** Gets current scale for drawing menu. */
-	float GetUIScale() const;
+	GAMEMENUBUILDER_API float GetUIScale() const;
 
 	/** 
 	 * Rebuild the widgets in the main menu widget.
@@ -242,19 +242,19 @@ protected:
 	 * @param		PreviousIndex	The previous menu index. (Can be INDEX_NONE)
 	 *
 	 */
-	void BuildPanelButtons(TSharedPtr< FGameMenuPage > InPanel, TSharedPtr<SVerticalBox> InBox, int32 InPreviousIndex);
+	GAMEMENUBUILDER_API void BuildPanelButtons(TSharedPtr< FGameMenuPage > InPanel, TSharedPtr<SVerticalBox> InBox, int32 InPreviousIndex);
 
 	/** Misc Getters used for animating/fading various menu facets. */
-	FLinearColor GetPanelsColor() const;	
-	FSlateColor GetPanelsBackgroundColor() const;
-	FMargin GetMainMenuOffset() const;
-	FMargin GetSubMenuOffset() const;
-	FMargin GetMenuTitleOffset() const;
-	FMargin GetMenuOffset() const;
-	FMargin GetMenuItemPadding() const;
-	FMargin GetSubMenuItemPadding() const;
-	FSlateColor GetTitleColor() const;
-	FSlateColor GetTextColor() const;
+	GAMEMENUBUILDER_API FLinearColor GetPanelsColor() const;	
+	GAMEMENUBUILDER_API FSlateColor GetPanelsBackgroundColor() const;
+	GAMEMENUBUILDER_API FMargin GetMainMenuOffset() const;
+	GAMEMENUBUILDER_API FMargin GetSubMenuOffset() const;
+	GAMEMENUBUILDER_API FMargin GetMenuTitleOffset() const;
+	GAMEMENUBUILDER_API FMargin GetMenuOffset() const;
+	GAMEMENUBUILDER_API FMargin GetMenuItemPadding() const;
+	GAMEMENUBUILDER_API FMargin GetSubMenuItemPadding() const;
+	GAMEMENUBUILDER_API FSlateColor GetTitleColor() const;
+	GAMEMENUBUILDER_API FSlateColor GetTextColor() const;
 
 	/** 
 	 * Callback for when one of the menu items is selected. 
@@ -262,7 +262,7 @@ protected:
 	 * @param	SelectionIndex	The index selection.
 	 * @returns	Will return UNHANDLED if the current menu is invalid, HANDLED in all other cases including if the controls are locked.
 	 */
-	virtual FReply SelectionChanged(int32 SelectionIndex);
+	GAMEMENUBUILDER_API virtual FReply SelectionChanged(int32 SelectionIndex);
 
 	/** 
 	 * Callback for handling mouse click. 
@@ -270,7 +270,7 @@ protected:
 	 * @param	SelectionIndex	The index selection.
 	 * @returns	Will return UNHANDLED if the current menu is invalid, HANDLED in all other cases including if the controls are locked.
 	 */	
-	virtual FReply MouseButtonClicked(int32 SelectionIndex);
+	GAMEMENUBUILDER_API virtual FReply MouseButtonClicked(int32 SelectionIndex);
 
 	/** 
 	 * Gets currently selected multi-choice option. 
@@ -278,26 +278,26 @@ protected:
 	 * @param	SelectionIndex	The index selection.
 	 * @returns	Will return UNHANDLED if the current menu is invalid, HANDLED in all other cases including if the controls are locked.
 	 */
-	FText GetOptionText(TSharedPtr<class FGameMenuItem> MenuItem) const;
+	GAMEMENUBUILDER_API FText GetOptionText(TSharedPtr<class FGameMenuItem> MenuItem) const;
 
 	/** Gets current menu title string. */
-	FText GetMenuTitle() const; 
+	GAMEMENUBUILDER_API FText GetMenuTitle() const; 
 
 	/** Gets the menu title visibility based on if the title text is empty. */
-	EVisibility GetMenuTitleVisibility() const;
+	GAMEMENUBUILDER_API EVisibility GetMenuTitleVisibility() const;
 
 	/** Start the main menu open fade/anim and set keyboard focu.s */
-	void FadeIn();
+	GAMEMENUBUILDER_API void FadeIn();
 
 	/** 
 	 * Animates the title widget.
 	 *
 	 * @param	bShowTitle	true to show the title, false to hide it.
 	 */
-	void SetTitleAnimation(bool bShowTitle);
+	GAMEMENUBUILDER_API void SetTitleAnimation(bool bShowTitle);
 
 	/* Opens any pending sub menu if there is one. */
-	void OpenPendingSubMenu();
+	GAMEMENUBUILDER_API void OpenPendingSubMenu();
 
 	/** Control for hiding the menu - Defaults to start button. */
 	//FKey ControllerHideMenuKey;

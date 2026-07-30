@@ -489,7 +489,7 @@ bool FRadAudioInfo::HasError() const
 	return bErrorStateLatch || Super::HasError();
 }
 
-class RADAUDIODECODER_API FRadAudioDecoderModule : public IModuleInterface
+class FRadAudioDecoderModule : public IModuleInterface
 {
 public:	
 	TUniquePtr<IAudioInfoFactory> Factory;

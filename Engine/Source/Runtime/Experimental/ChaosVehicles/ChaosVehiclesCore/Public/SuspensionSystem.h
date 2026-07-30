@@ -24,7 +24,7 @@ namespace Chaos
 
 	#define NUM_SUS_AVERAGING 10
 
-	struct CHAOSVEHICLESCORE_API FSimpleSuspensionConfig
+	struct FSimpleSuspensionConfig
 	{
 		FSimpleSuspensionConfig()
 			: SuspensionAxis(FVector(0.f, 0.f, -1.f))
@@ -81,7 +81,7 @@ namespace Chaos
 	};
 
 	/** Suspension world ray/shape trace start and end positions */
-	struct CHAOSVEHICLESCORE_API FSuspensionTrace
+	struct FSuspensionTrace
 	{
 		FVector Start;
 		FVector End;
@@ -99,7 +99,7 @@ namespace Chaos
 		}
 	};
 
-	class CHAOSVEHICLESCORE_API FSimpleSuspensionSim : public TVehicleSystem<FSimpleSuspensionConfig>
+	class FSimpleSuspensionSim : public TVehicleSystem<FSimpleSuspensionConfig>
 	{
 	public:
 		FSimpleSuspensionSim(const FSimpleSuspensionConfig* SetupIn)
@@ -178,7 +178,7 @@ namespace Chaos
 
 // Outputs
 
-		float GetSpringLength();
+		CHAOSVEHICLESCORE_API float GetSpringLength();
 
 		float GetSuspensionForce() const
 		{
@@ -203,7 +203,7 @@ namespace Chaos
 
 // Simulation
 
-		void Simulate(float DeltaTime);
+		CHAOSVEHICLESCORE_API void Simulate(float DeltaTime);
 
 		int32 GetAveragingCount() const {return AveragingCount;}
 		int32 GetAveragingNum() const { return AveragingNum; }

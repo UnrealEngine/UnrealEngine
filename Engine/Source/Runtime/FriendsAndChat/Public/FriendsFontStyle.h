@@ -17,8 +17,8 @@ struct FSlateBrush;
 /**
  * Interface for the services manager.
  */
-USTRUCT()
-struct FRIENDSANDCHAT_API FFriendsFontStyle
+USTRUCT(MinimalAPI)
+struct FFriendsFontStyle
 	: public FSlateWidgetStyle
 {
 	GENERATED_USTRUCT_BODY()
@@ -35,7 +35,7 @@ struct FRIENDSANDCHAT_API FFriendsFontStyle
 	virtual void GetResources( TArray< const FSlateBrush* >& OutBrushes ) const override { }
 
 	// Holds the widget type name
-	static const FName TypeName;
+	static FRIENDSANDCHAT_API const FName TypeName;
 
 	/**
 	 * Get the type name.
@@ -47,54 +47,54 @@ struct FRIENDSANDCHAT_API FFriendsFontStyle
 	 * Get the default style.
 	 * @return the default style
 	 */
-	static const FFriendsFontStyle& GetDefault();
+	static FRIENDSANDCHAT_API const FFriendsFontStyle& GetDefault();
 
 	/** Font Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateFontInfo FriendsFontSmall;
-	FFriendsFontStyle& SetFontSmall(const FSlateFontInfo& InFontStyle);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetFontSmall(const FSlateFontInfo& InFontStyle);
 
 	/** Font Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateFontInfo FriendsFontSmallBold;
-	FFriendsFontStyle& SetFontSmallBold(const FSlateFontInfo& InFontStyle);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetFontSmallBold(const FSlateFontInfo& InFontStyle);
 
 	/** Font Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateFontInfo FriendsFontNormal;
-	FFriendsFontStyle& SetFontNormal(const FSlateFontInfo& InFontStyle);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetFontNormal(const FSlateFontInfo& InFontStyle);
 
 	/** Font Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateFontInfo FriendsFontNormalBold;
-	FFriendsFontStyle& SetFontNormalBold(const FSlateFontInfo& InFontStyle);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetFontNormalBold(const FSlateFontInfo& InFontStyle);
 
 	/** Font Style */
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FSlateFontInfo FriendsFontLarge;
-	FFriendsFontStyle& SetFontLarge(const FSlateFontInfo& InFontStyle);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetFontLarge(const FSlateFontInfo& InFontStyle);
 
 	/** Font Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateFontInfo FriendsFontLargeBold;
-	FFriendsFontStyle& SetFontLargeBold(const FSlateFontInfo& InFontStyle);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetFontLargeBold(const FSlateFontInfo& InFontStyle);
 
 	/** Font Style */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FSlateFontInfo FriendsChatFont;
-	FFriendsFontStyle& SetChatFont(const FSlateFontInfo& InFontStyle);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetChatFont(const FSlateFontInfo& InFontStyle);
 
 	/** Default Font Color */
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor DefaultFontColor;
-	FFriendsFontStyle& SetDefaultFontColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetDefaultFontColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category=Appearance)
 	FLinearColor InvertedFontColor;
-	FFriendsFontStyle& SetInvertedFontColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetInvertedFontColor(const FLinearColor& InFontColor);
 
 	UPROPERTY(EditAnywhere, Category = Appearance)
 	FLinearColor DefaultDullFontColor;
-	FFriendsFontStyle& SetDefaultDullFontColor(const FLinearColor& InFontColor);
+	FRIENDSANDCHAT_API FFriendsFontStyle& SetDefaultDullFontColor(const FLinearColor& InFontColor);
 };
 

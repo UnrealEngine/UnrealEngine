@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 
-class CHAOSVEHICLESENGINE_API FChaosVehiclesEngineModule : public IModuleInterface
+class FChaosVehiclesEngineModule : public IModuleInterface
 {
 public:
 	virtual void StartupModule() override {};
