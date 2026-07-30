@@ -17,9 +17,21 @@ namespace UE::Core
  */
 struct FWeakVersePath
 {
-	explicit constexpr operator bool() const noexcept
+	/**
+	 * Returns true unless the path handle is an invalid handle. DOES NOT check to see if the handle is fresh or stale.
+	 * To determine if a weak handle is fresh, construct a strong handle and check it for validity.
+	 * Example:
+	 *   if (FStrongVersePath StrongHandle { WeakHandle }) { Handle is fresh } else { WeakHandle is stale or invalid }
+	 */
+	[[nodiscard]]
+	constexpr bool IsValidHandle() const noexcept
 	{
 		return Index != InvalidIndex;
+	}
+
+	explicit constexpr operator bool() const noexcept
+	{
+		return IsValidHandle();
 	}
 
 	[[nodiscard]]
@@ -71,6 +83,19 @@ struct FWeakVersePath
 	 */
 	[[nodiscard]]
 	FWeakVersePath GetNested() const;
+
+	/**
+	 * Returns the identifier for the last element of the path.
+	 * Returns an empty string if the path handle is invalid or stale or is a handle to the global root path "/".
+	 * 
+	 * Examples:
+	 *   "/example.com/A/B"              -> "B"
+	 *   "/example.com/(/verse.org/A:)B" -> "B"
+	 *   "/verse.org"                    -> "verse.org"
+	 *   "/"                             -> ""
+	 */
+	[[nodiscard]]
+	FUtf8StringView GetElementID() const;
 
 	static constexpr uint32 InvalidIndex = ~uint32(0);
 	uint32 Index;
@@ -171,9 +196,18 @@ public:
 		return *this;
 	}
 
+	/**
+	 * Returns true unless the path handle is an invalid handle.
+	 */
+	[[nodiscard]]
+	constexpr bool IsValidHandle() const noexcept
+	{
+		return Handle.IsValidHandle();
+	}
+
 	explicit constexpr operator bool() const noexcept
 	{
-		return static_cast<bool>(Handle);
+		return IsValidHandle();
 	}
 
 	[[nodiscard]]
@@ -263,6 +297,29 @@ public:
 	{
 		return Handle.GetNested();
 	}
+
+	/**
+	 * Returns the identifier for the last element of the path.
+	 * Returns an empty string if the path handle is invalid or is a handle to the global root path "/".
+	 *
+	 * Examples:
+	 *   "/example.com/A/B"              -> "B"
+	 *   "/example.com/(/verse.org/A:)B" -> "B"
+	 *   "/verse.org"                    -> "verse.org"
+	 *   "/"                             -> ""
+	 * 
+	 * Note that the returned string view will remain valid, i.e., the underlying storage will remain live, at least as
+	 * long as a strong handle reference to the path exists.
+	 */
+	[[nodiscard]]
+	FUtf8StringView GetElementID() const
+	{
+		return Handle.GetElementID();
+	}
+
+	// For internal use only
+	struct FInternal;
+	explicit FStrongVersePath(FInternal, FWeakVersePath Handle);
 
 private:
 	constexpr FWeakVersePath Release() noexcept

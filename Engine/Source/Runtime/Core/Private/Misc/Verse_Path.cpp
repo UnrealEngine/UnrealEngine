@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/VersePath.h"
+#include "Misc/VersePathBlob.h"
 
 #include "Algo/Transform.h"
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/PagedArray.h"
 #include "Hash/Fnv.h"
@@ -11,6 +13,7 @@
 #include "Misc/StringBuilder.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TVariant.h"
+#include "Serialization/Archive.h"
 #include "Templates/IsConstructible.h"
 #include "Templates/RemoveReference.h"
 #include "Templates/UniquePtr.h"
@@ -18,6 +21,8 @@
 DEFINE_LOG_CATEGORY(LogVersePathTable);
 
 using namespace UE::Core;
+
+struct UE::Core::FStrongVersePath::FInternal {};
 
 // The documented grammar for Verse paths is:
 // alpha = 'A'..'Z' | 'a'..'z' | '_'
@@ -919,9 +924,7 @@ public:
 	[[nodiscard]]
 	FWeakVersePath AddRef(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView TerminalElement)
 	{
-		if (Parent && CheckElementFormat(Parent, TerminalElement)
-			&& (Parent != GlobalVersePathRootHandle || !Nested)
-			&& Nested != GlobalVersePathRootHandle)
+		if (ValidatePathComponents(Parent, Nested, TerminalElement))
 		{
 			FWriteScopeLock WriteLock(Lock);
 			if (const FPathRecord* ParentRecord = GetRecord(Parent);
@@ -931,8 +934,7 @@ public:
 				TUtf8StringBuilder<128> Canonicalized;
 				if (!ParentRecord->Parent)
 				{
-					ToLower(Canonicalized, TerminalElement);
-					ElementID = Canonicalized.ToView();
+					ElementID = ToLower(Canonicalized, TerminalElement).ToView();
 				}
 				FPathRecord& Record = FindOrAddRecord(Parent, Nested, ElementID);
 				IncrChecked(Record.RefCount);
@@ -1028,6 +1030,210 @@ public:
 		return InvalidVersePathHandle;
 	}
 
+	[[nodiscard]]
+	FUtf8StringView GetElementID(FWeakVersePath Handle) const
+	{
+		if (Handle)
+		{
+			FReadScopeLock ReadLock(Lock);
+			if (const FPathRecord* Record = GetRecord(Handle))
+			{
+				return Record->TerminalElement;
+			}
+		}
+		return {};
+	}
+
+	[[nodiscard]]
+	FVersePathBlob::FData BuildBlob(TArrayView<const FStrongVersePath> Paths) const
+	{
+		using FBlobData = FVersePathBlob::FData;
+
+		struct FHelper : FBlobData
+		{
+			FRange AddString(FUtf8StringView String)
+			{
+				const FRange& Range = StringMap.FindOrAdd(String, FRange { StringDataSize, String.Len() });
+				if (Range.Index == StringDataSize)
+				{
+					StringDataSize += String.Len();
+				}
+				return Range;
+			}
+
+			int32 AddPath(const FVersePathTable& Table, FWeakVersePath Path)
+			{
+				if (Path == GlobalVersePathRootHandle)
+				{
+					return -1;
+				}
+				const uint32 Hash = GetTypeHash(Path);
+				if (const FMapEntry* pEntry = HierarchyMap.FindByHash(Hash, Path))
+				{
+					return pEntry->Index;
+				}
+				else
+				{
+					const FPathRecord* PathRecord = Table.GetRecord(Path);
+					check(PathRecord); // FVersePathBlob::FBuilder should not allow stale or invalid handles into its Paths array
+					const int32 ParentIndex = AddPath(Table, PathRecord->Parent);
+					const FWeakVersePath NestedPath = PathRecord->Nested;
+					const int32 NestedIndex = NestedPath ? AddPath(Table, NestedPath) : -1;
+					const FRange ElementID = AddString(PathRecord->TerminalElement);
+					const FMapEntry Entry = { HierarchyMap.Num(), { ParentIndex, NestedIndex, ElementID } };
+					return HierarchyMap.AddByHash(Hash, Path, Entry).Index;
+				}
+			}
+
+			FBlobData& Finalize()
+			{
+				HierarchyArray.SetNum(HierarchyMap.Num());
+				for (const auto& [Path, MapEntry] : HierarchyMap)
+				{
+					HierarchyArray[MapEntry.Index] = MapEntry.Entry;
+				}
+
+				StringData.SetNumZeroed(StringDataSize);
+				for (const auto& [String, Range] : StringMap)
+				{
+					check(String.Len() == Range.Length);
+					check(Range.Index >= 0 && Range.Length >= 0 && Range.Index + Range.Length <= StringData.Num());
+					FMemory::Memcpy(StringData.GetData() + Range.Index, String.GetData(), Range.Length * sizeof(UTF8CHAR));
+				}
+
+				return *this;
+			}
+
+			// Strings are already deduplicated by FPathStringTable so it's sufficient to directly compare data pointer & length
+			struct FKeyFuncs : TDefaultMapKeyFuncs<FUtf8StringView, const FRange, false>
+			{
+				[[nodiscard]] static bool Matches(FUtf8StringView A, FUtf8StringView B)
+				{
+					return A.GetData() == B.GetData() && A.Len() == B.Len();
+				}
+
+				[[nodiscard]] static uint32 GetKeyHash(FUtf8StringView Key)
+				{
+					return HashCombineFast(GetTypeHash(Key.GetData()), GetTypeHash(Key.Len()));
+				}
+			};
+
+			struct FMapEntry
+			{
+				int32 Index;
+				FHierarchyEntry Entry;
+			};
+
+			TMap<FUtf8StringView, const FRange, FDefaultSetAllocator, FKeyFuncs> StringMap;
+			TMap<FWeakVersePath, const FMapEntry> HierarchyMap;
+			int32 StringDataSize = 0;
+		} Helper;
+
+		Helper.PublicToInternal.Reserve(Paths.Num());
+		for (FReadScopeLock ReadLock(Lock); FWeakVersePath Path : Paths)
+		{
+			int32 Index = Helper.AddPath(*this, Path);
+			check((Index < 0) == (Path == GlobalVersePathRootHandle));
+			Helper.PublicToInternal.Add(Index);
+		}
+		return MoveTemp(Helper.Finalize());
+	}
+
+	[[nodiscard]]
+	TArray<FStrongVersePath> CommitBlob(const FVersePathBlob::FData& Blob)
+	{
+		using FBlobData = FVersePathBlob::FData;
+
+		TArray<FStrongVersePath> Result;
+		Result.Reserve(Blob.PublicToInternal.Num());
+
+		if (Blob.PublicToInternal.IsEmpty())
+		{
+			return Result;
+		}
+
+		// We could take certain shortcuts for blob data that results from BuildBlob, which I call "conformant data." However, a corrupt, arbitrary,
+		// or even maliciously constructed blob should not crash the engine or, worse, create an inconsitent state in the path table. Some of the
+		// cases that should never arise from conformant data are guarded by 'ensure'. Other places where we must guard against nonconformant data are
+		// commented with 'Pedantic'.
+
+		const auto GetString = [&Blob](const FBlobData::FRange& Range) -> FUtf8StringView
+			{
+				if (ensureMsgf(Range.Index >= 0 && Range.Length >= 0 && Range.Index + Range.Length <= Blob.StringData.Num(),
+					TEXT("Likely corrupt FVersePathBlob. Index = %d, Length = %d, DataSize = %d"),
+					Range.Index, Range.Length, Blob.StringData.Num()))
+				{
+					return { Blob.StringData.GetData() + Range.Index, Range.Length };
+				}
+				return {};
+			};
+
+		TArray<FWeakVersePath> Internal;
+		Internal.Reserve(Blob.HierarchyArray.Num());
+
+		TUtf8StringBuilder<128> Canonicalized;
+
+		FWriteScopeLock WriteLock(Lock);
+		for (const FBlobData::FHierarchyEntry& Entry : Blob.HierarchyArray)
+		{
+			FWeakVersePath Handle = InvalidVersePathHandle;
+			if (ensureMsgf(Entry.Parent < Internal.Num() && Entry.Nested < Internal.Num(),
+				TEXT("Likely corrupt FVersePathBlob. Parent = %d, Nested = %d, ArraySize = %d"),
+				Entry.Parent, Entry.Nested, Internal.Num()))
+			{
+				const FWeakVersePath Parent = (Entry.Parent < 0) ? GlobalVersePathRootHandle : Internal[Entry.Parent];
+				const FWeakVersePath Nested = (Entry.Nested < 0) ? InvalidVersePathHandle : Internal[Entry.Nested];
+				FUtf8StringView ElementID = GetString(Entry.ElementID);
+				if (ensureMsgf(ValidatePathComponents(Parent, Nested, ElementID), TEXT("Likely corrupt FVersePathBlob.")))
+				{
+					const FPathRecord* ParentRecord = GetRecord(Parent);
+					check(ParentRecord && (!Nested || GetRecord(Nested)));
+					if (!ParentRecord->Parent)
+					{
+						// Pedantic: conformant data will already be canonicalized.
+						Canonicalized.Reset();
+						ElementID = ToLower(Canonicalized, ElementID).ToView();
+					}
+					FPathRecord& Record = FindOrAddRecord(Parent, Nested, ElementID);
+					Handle = Record.Handle;
+					// Pedantic: for conformant data, every path in the HierarchyArray will be referenced either directly or indirectly in the Result
+					// array, making this increment and the following Release pass mutually redundant.
+					IncrChecked(Record.RefCount);
+				}
+			}
+			Internal.Emplace(Handle);
+		}
+
+		constexpr FStrongVersePath::FInternal NoLock {};
+		for (const int32 FromIndex : Blob.PublicToInternal)
+		{
+			const FWeakVersePath Handle = (FromIndex < 0)
+				? GlobalVersePathRootHandle
+				: ensureMsgf(FromIndex < Internal.Num(),
+							 TEXT("Likely corrupt FVersePathBlob. Index = %d, ArraySize = %d"),
+							 FromIndex, Internal.Num())
+					? Internal[FromIndex]
+					: InvalidVersePathHandle;
+			if (FPathRecord* Record = GetRecord(Handle))
+			{
+				IncrChecked(Record->RefCount);
+			}
+			else
+			{
+				check(!Handle);
+			}
+			Result.Emplace(NoLock, Handle);
+		}
+
+		// Pedantic: for conformant data, every path in the HierarchyArray will be referenced either directly or indirectly in the Result array,
+		// making this Release pass and the preceding increment mutually redundant.
+		for (const FWeakVersePath& Handle : Internal)
+		{
+			ReleaseInternal(Handle);
+		}
+		return Result;
+	}
+
 private:
 	struct FPathRecord
 	{
@@ -1083,6 +1289,12 @@ private:
 				return false;
 			}
 		}
+	}
+
+	static bool ValidatePathComponents(FWeakVersePath Parent, FWeakVersePath Nested, FUtf8StringView ElementID)
+	{
+		return Parent && CheckElementFormat(Parent, ElementID)
+			&& (Parent != GlobalVersePathRootHandle || !Nested) && Nested != GlobalVersePathRootHandle;
 	}
 
 	static TStringBuilderBase<UTF8CHAR>& ToLower(TStringBuilderBase<UTF8CHAR>& Builder, FUtf8StringView View)
@@ -1316,6 +1528,11 @@ FWeakVersePath FWeakVersePath::GetNested() const
 	return GetGlobalVersePathTable().GetNested(*this);
 }
 
+FUtf8StringView FWeakVersePath::GetElementID() const
+{
+	return GetGlobalVersePathTable().GetElementID(*this);
+}
+
 FStrongVersePath::FStrongVersePath(FWeakVersePath Weak)
 	: Handle(GetGlobalVersePathTable().AddRef(Weak))
 {
@@ -1341,6 +1558,11 @@ FStrongVersePath::FStrongVersePath(const FStrongVersePath& Other)
 {
 }
 
+FStrongVersePath::FStrongVersePath(FInternal, FWeakVersePath Handle)
+	: Handle(Handle)
+{
+}
+
 FStrongVersePath& FStrongVersePath::operator =(const FStrongVersePath& Other)
 {
 	if (Handle != Other.Handle)
@@ -1355,4 +1577,65 @@ void FStrongVersePath::Reset(FWeakVersePath H)
 	Swap(Handle, H);
 	GetGlobalVersePathTable().Release(H);
 }
+
+FVersePathBlob::FVersePathBlob(FData Data)
+	: Data { MoveTemp(Data) }
+{
+}
+
+int32 FVersePathBlob::FBuilder::Add(FStrongVersePath Path)
+{
+	if (Path)
+	{
+		const uint32 Hash = GetTypeHash(Path);
+		if (const int32* const pIndex = Map.FindByHash(Hash, Path.ToWeak()))
+		{
+			return *pIndex;
+		}
+		const int32 Index = Paths.Num();
+		Map.EmplaceByHash(Hash, Paths.Emplace_GetRef(MoveTemp(Path)).ToWeak(), Index);
+		return Index;
+	}
+	return -1;
+}
+
+FVersePathBlob FVersePathBlob::FBuilder::Build() const
+{
+	return GetGlobalVersePathTable().BuildBlob(Paths);
+}
+
+TArray<FStrongVersePath> FVersePathBlob::Commit() const
+{
+	return GetGlobalVersePathTable().CommitBlob(Data);
+}
+
+static inline FArchive& operator <<(FArchive& Ar, FVersePathBlob::FData::FRange& R)
+{
+	Ar << R.Index;
+	Ar << R.Length;
+	return Ar;
+}
+
+static inline FArchive& operator <<(FArchive& Ar, FVersePathBlob::FData::FHierarchyEntry& E)
+{
+	Ar << E.Parent;
+	Ar << E.Nested;
+	Ar << E.ElementID;
+	return Ar;
+}
+
+static inline FArchive& operator <<(FArchive& Ar, FVersePathBlob::FData& BlobData)
+{
+	Ar << BlobData.HierarchyArray;
+	Ar << BlobData.PublicToInternal;
+	Ar << BlobData.StringData;
+	return Ar;
+}
+
+FArchive& operator <<(FArchive& Ar, FVersePathBlob& Blob)
+{
+	Ar << Blob.Data;
+	return Ar;
+}
+
 }
