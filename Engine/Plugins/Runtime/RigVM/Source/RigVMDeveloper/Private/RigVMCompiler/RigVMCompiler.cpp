@@ -1260,9 +1260,24 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 						// values serialized into cooked rig bytecode vary run to run. During cook, always
 						// recompile so every value comes from one deterministic source; the editor keeps the
 						// persisted fast-path for iteration speed.
+						// Recompiling is not always possible, and the persisted data is the only other copy:
+						// the defining library node may not resolve (definition outside the cooked content set,
+						// orphaned function, nativized-only callable) and the recompile itself can fail on content
+						// whose function graph no longer compiles. Keep a copy so such a function falls back to
+						// its persisted instructions instead of being left empty and failing the cook. Nothing
+						// about those functions can be recompiled in any run, so persisted data is a single
+						// deterministic source for them anyway.
+						FRigVMFunctionCompilationData PersistedCompilationData;
 						if (IsRunningCookCommandlet())
 						{
-							FunctionData->ClearCompilationData();
+							PersistedCompilationData = FunctionData->CompilationData;
+
+							// Only discard the persisted data once there is something to recompile from. The
+							// recompile below resolves the same - by then loaded - library node again.
+							if (FunctionData->Header.LibraryPointer.ResolveLibraryNode<URigVMLibraryNode>(true))
+							{
+								FunctionData->ClearCompilationData();
+							}
 						}
 
 						// Clear compilation data if compiled with outdated dependency data
@@ -1339,16 +1354,34 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								}
 								else
 								{
-									// If a nativized function is registered for this hash, the missing
-									// instructions are expected — the compiler will substitute CallExtern.
-									if (!FRigVMRegistry::Get().FindFunctionByCallableHash(CompilationData->Hash))
+									// There is nothing to recompile from. A function left without instructions is
+									// reported after the fall-back below, so the only case to report here is data
+									// that is valid but flagged for recompilation - which that check cannot tell
+									// apart from data that never needed recompiling.
+									if (CompilationData->IsValid())
 									{
-										static const FString FunctionCompilationErrorMessage = TEXT("Compilation data for public function @@ has no instructions.");
-										Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, FunctionCompilationErrorMessage);
+										static const FString UnresolvedFunctionErrorMessage = TEXT("Public function @@ requires recompilation, but its definition could not be resolved.");
+										Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, UnresolvedFunctionErrorMessage);
 										bEncounteredGraphError = true;
 									}
 								}
 							}
+
+							// The cook-time recompile above produced nothing: fall back to the persisted
+							// instructions we set aside rather than cooking an empty function. This also restores
+							// CompilationData::Hash, which the nativized-callable lookup below reads. The persisted
+							// data may have been compiled against older dependencies, but no recompile is available
+							// to replace it, so the alternative is failing the cook on content that ships today.
+							if (!bSuccessfullCompilation && !CompilationData->IsValid() && PersistedCompilationData.IsValid())
+							{
+								FunctionData->CompilationData = PersistedCompilationData;
+
+								UE_LOG(LogRigVM, Display,
+									TEXT("Could not recompile rig function '%s' referenced by '%s' during cook - using its persisted compilation data instead."),
+									*FunctionData->Header.Name.ToString(),
+									*ReferenceNode->GetNodePath());
+							}
+
 							if (bSuccessfullCompilation || CompilationData->IsValid())
 							{
 								FunctionData->PatchSharedArgumentOperandsIfRequired();
