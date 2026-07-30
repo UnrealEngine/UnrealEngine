@@ -41,7 +41,8 @@ static FAutoConsoleVariableRef CVarMaterialCacheStaticMeshEnableViewportFromVS(
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
-bool GMaterialCacheVertexInvariantEnable = true;
+// Temporarily disabled due to normal layer handling
+bool GMaterialCacheVertexInvariantEnable = false;
 static FAutoConsoleVariableRef CVarMaterialCacheEnableVertexInvariant(
 	TEXT("r.MaterialCache.VertexInvariant.Enable"),
 	GMaterialCacheVertexInvariantEnable,
