@@ -107,6 +107,30 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	bool bLocalTransformsInEachLocalSpace;
 
+	/**
+	 * When mirroring controls, if there are selected keys (Curve Editor first, otherwise Sequencer) mirror those
+	 * keys at their key times and key only the channels that have selected keys. When disabled, only the current
+	 * pose is mirrored.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring")
+	bool bMirrorControlsOnKeys = true;
+
+	/**
+	 * When mirroring on keys, write the mirrored keys starting at the current time using each key's offset from
+	 * the earliest selected key, instead of at the original key times. e.g. keys at 10/15/20 with the time at 50
+	 * are written at 50/55/60.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring", meta = (EditCondition = "bMirrorControlsOnKeys"))
+	bool bMirrorControlsAtCurrentTime = false;
+
+	/** When mirroring on keys, copy the tangent information of the selected keys onto the mirrored keys. */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring", meta = (EditCondition = "bMirrorControlsOnKeys"))
+	bool bMirrorControlsCopyTangents = true;
+
+	/** When copying tangents, flip the tangents on channels whose values are mirrored (negated) so the tangent shape follows the mirrored motion. */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Mirroring", meta = (EditCondition = "bMirrorControlsOnKeys && bMirrorControlsCopyTangents"))
+	bool bMirrorControlsFlipTangents = true;
+
 	/** Data to restore the UI state control rig had last time it was open. */
 	UPROPERTY(config)
 	FControlRigUIRestoreStates LastUIStates;

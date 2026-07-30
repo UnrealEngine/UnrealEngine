@@ -22,6 +22,7 @@
 #include "Transform/TransformConstraintUtil.h"
 #include "ControlRigEditModeUtil.h"
 #include "Sequencer/EditModeAnimationUtil.h"
+#include "Tools/ControlRigPoseController.h"
 
 #include "ControlRigEditMode.generated.h"
 
@@ -804,8 +805,8 @@ private:
 	UE_API UControlRigEditModeSettings* GetMutableSettings() const;
 	mutable TWeakObjectPtr<UControlRigEditModeSettings> WeakSettings;
 
-	//pose used by the hotkeys
-	TObjectPtr<UControlRigPoseAsset> StoredPose;
+	//poses used by the hotkeys (an array internally, so multiple stored poses can be supported)
+	FControlRigPoseController StoredPose;
 	
 	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
 	UE_API FRotationContext& GetRotationContext() const;

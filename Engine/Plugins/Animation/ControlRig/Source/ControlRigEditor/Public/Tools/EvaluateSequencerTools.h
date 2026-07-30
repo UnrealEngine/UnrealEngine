@@ -283,6 +283,11 @@ struct FEvalHelpers
 
 	//Evaluate sequencer for the relevant tracks, making sure depencencies such as constraints and control rigs also tick
 	static UE_API bool EvaluateSequencer(UWorld* World, ISequencer* Sequencer, const TSet<const UMovieSceneTrack*>& RelevantTracks);
+
+	//Evaluate a single Control Rig at a frame (sequence template + constraints + rig), leaving it posed there. Much
+	//cheaper than moving the playhead (no broadcasts / path-tracer invalidation). Pass bDoubleEvaluate on the first
+	//sampled frame to flush skeletal-mesh double buffering, otherwise the first captured pose can lag a frame.
+	static UE_API void EvaluateControlRigAtFrame(ISequencer* Sequencer, UControlRig* ControlRig, FFrameNumber Frame, bool bDoubleEvaluate = false);
 };
 
 struct FControlRigAndControlsAndTrack
