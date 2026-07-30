@@ -9,6 +9,7 @@
 
 class ASideScrollingCharacter;
 class UInputMappingContext;
+class UUserWidget;
 
 /**
  *  A simple Side Scrolling Player Controller

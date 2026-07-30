@@ -7,6 +7,7 @@
 #include "TwinStickPlayerController.generated.h"
 
 class UInputMappingContext;
+class UUserWidget;
 class ATwinStickCharacter;
 
 /**

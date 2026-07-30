@@ -9,6 +9,7 @@
 class ATimeTrialTrackGate;
 class UTimeTrialUI;
 class UInputMappingContext;
+class UUserWidget;
 class UTP_VehicleAdvUI;
 class ATP_VehicleAdvPawn;
 

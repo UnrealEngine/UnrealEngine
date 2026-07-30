@@ -7,6 +7,7 @@
 #include "ShooterPlayerController.generated.h"
 
 class UInputMappingContext;
+class UUserWidget;
 class AShooterCharacter;
 class UShooterBulletCounterUI;
 

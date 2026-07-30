@@ -7,6 +7,7 @@
 #include "TP_VehicleAdvPlayerController.generated.h"
 
 class UInputMappingContext;
+class UUserWidget;
 class ATP_VehicleAdvPawn;
 class UTP_VehicleAdvUI;
 

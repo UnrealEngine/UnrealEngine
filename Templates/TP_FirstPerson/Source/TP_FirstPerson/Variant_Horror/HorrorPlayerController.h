@@ -7,6 +7,7 @@
 #include "HorrorPlayerController.generated.h"
 
 class UInputMappingContext;
+class UUserWidget;
 class UHorrorUI;
 
 /**

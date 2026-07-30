@@ -7,6 +7,7 @@
 #include "PlatformingPlayerController.generated.h"
 
 class UInputMappingContext;
+class UUserWidget;
 class APlatformingCharacter;
 
 /**
