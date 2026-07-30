@@ -232,13 +232,14 @@ namespace UE::MTF::E2E
 		const FString ProjectPath = FPaths::GetProjectFilePath();
 		const FString URL = BuildServerURL(Resolved);
 
+		// -server implies IsRunningDedicatedServer, which drops the async loading thread; -AsyncLoadingThread re-enables it to match client workers.
 		if (ExtraServerArgs.IsEmpty())
 		{
-			return FString::Printf(TEXT("\"%ls\" %ls -server%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
+			return FString::Printf(TEXT("\"%ls\" %ls -server -AsyncLoadingThread%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
 		}
 
 		// Caller args precede the config args: UE arg parsing takes the first occurrence, and per-call intent outranks project-wide config.
-		return FString::Printf(TEXT("\"%ls\" %ls -server %ls%ls %ls"), *ProjectPath, *URL, *ExtraServerArgs, *ServerWorkerProjectArgs(), *CommonArgs);
+		return FString::Printf(TEXT("\"%ls\" %ls -server -AsyncLoadingThread %ls%ls %ls"), *ProjectPath, *URL, *ExtraServerArgs, *ServerWorkerProjectArgs(), *CommonArgs);
 	}
 
 	FString BuildClientCmdline(int32 ClientIndex, const FGuid& SessionGuid, const FMTFResolvedRoleConfig& Resolved, const FString& ExtraClientArgs)
@@ -318,7 +319,8 @@ namespace UE::MTF::E2E
 
 		if (bServer)
 		{
-			return FString::Printf(TEXT("\"%ls\" %ls -server%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
+			// -server implies IsRunningDedicatedServer, which drops the async loading thread; -AsyncLoadingThread re-enables it to match client workers.
+			return FString::Printf(TEXT("\"%ls\" %ls -server -AsyncLoadingThread%ls %ls"), *ProjectPath, *URL, *ServerWorkerProjectArgs(), *CommonArgs);
 		}
 
 		return FString::Printf(TEXT("\"%ls\" %ls -game -MTF.E2EWorker.Index=%d %ls"), *ProjectPath, *URL, ClientIndex, *CommonArgs);
