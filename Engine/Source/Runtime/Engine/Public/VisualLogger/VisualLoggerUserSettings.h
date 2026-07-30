@@ -65,9 +65,10 @@ public:
 	UVisualLoggerUserSettings() = default;
 
 	/**
-	 * Primary switch for the immediate-render and trace-replay display paths.
-	 * When false (default), every VLog shape is drawn regardless of the per-category Display column - i.e. the per-category gates stored in DisplayCategoryStates are bypassed and trace-replay renders everything.
-	 * When true, both paths honor the per-category bShouldRender bit and RenderingMaxVerbosity cap.
+	 * Primary switch for the per-category rendering verbosity cap on the immediate-render and trace-replay display paths.
+	 * When false (default), the per-category RenderingMaxVerbosity cap is ignored and every verbosity renders.
+	 * When true, both paths honor the cap.
+	 * The per-category bShouldRender bit applies in both states - this switch never bypasses it.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Display", meta = (EditCondition = "bIsRenderingSupportedInBuild", EditConditionHides))
 	bool bUseVerbosityFilterWhenRendering = false;
