@@ -1,0 +1,74 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Input/Reply.h"
+#include "Misc/Optional.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/SListView.h"
+
+class ITableRow;
+class STableViewBase;
+class FDragDropEvent;
+enum class EItemDropZone;
+
+namespace UE::ControlRigEditor
+{
+class FConstraintListItem;
+class FConstraintsListViewModel;
+enum class EShowConstraints;
+
+/** View for displaying the list of constraints active. */
+class SConstraintList : public SCompoundWidget
+{
+public:
+
+	SLATE_BEGIN_ARGS(SConstraintList) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<FConstraintsListViewModel>& InListViewModel);
+
+	//~ Begin SWidget interface
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget interface
+
+private:
+
+	TSharedPtr<FConstraintsListViewModel> ListViewModel;
+
+	/** List view displaying the constraints exposed by the view model. */
+	TSharedPtr<SListView<TSharedPtr<FConstraintListItem>>> ListView;
+
+	/** Builds the row with the combo button used to pick which constraints to show. */
+	TSharedRef<SWidget> CreateSelectionWidgetRow();
+	/** Builds the combo button used to pick which constraints to show. */
+	TSharedRef<SWidget> CreateSelectionComboButton();
+	
+	/** Builds the list view that displays the active constraints. */
+	TSharedRef<SWidget> CreateConstraintListView();
+	/** Builds the row hosting the Bake button. */
+	TSharedRef<SWidget> CreateBakeButtonRow();
+	
+	/** Opens the bake dialog for the currently selected constraints. */
+	FReply OnBakeClicked() const;
+	
+	/** Generates a row widget for a single constraint item. */
+	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	
+	/** Validates a drag-drop reorder hovering over a row, returning the resolved drop zone. */
+	TOptional<EItemDropZone> OnRowCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FConstraintListItem> TargetItem);
+	/** Performs a drag-drop reorder when an item is dropped onto a row. */
+	FReply OnRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FConstraintListItem> TargetItem);
+	
+	/** Deletes the constraint backing a row when its delete button is pressed. */
+	void OnDeleteRowItem(const TSharedPtr<FConstraintListItem>& InItem);
+	
+	/** Refreshes the list view when the view model's item list changes. */
+	void OnListChanged();
+	
+	/** Sets the current show-constraints mode from a menu selection. */
+	void OnSelectShowConstraints(EShowConstraints InShowConstraints);
+};
+}
+

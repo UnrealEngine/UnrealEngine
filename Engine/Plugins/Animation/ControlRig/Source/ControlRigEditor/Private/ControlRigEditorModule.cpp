@@ -42,6 +42,7 @@
 #include <Editor/ControlRigEditorCommands.h>
 #include "ControlRigHierarchyCommands.h"
 #include "ControlRigModularRigCommands.h"
+#include "Editor/Constraints/Commands/ControlRigConstraintsCommands.h"
 #include "Editor/ModularRigEventQueueCommands.h"
 #include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "RigDependencyGraph/RigDependencyGraphCommands.h"
@@ -143,6 +144,7 @@ void FControlRigEditorModule::StartupModule()
 	FControlRigModularRigCommands::Register();
 	FModularRigEventQueueCommands::Register();
 	FRigDependencyGraphCommands::Register();
+	FControlRigConstraintsCommands::Register();
 	FControlRigEditorStyle::Get();
 
 	EdGraphPanelPinFactory = MakeShared<FControlRigGraphPanelPinFactory>();

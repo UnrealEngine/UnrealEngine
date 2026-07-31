@@ -103,6 +103,7 @@ TSharedRef<SDockTab> FConstrainToolsManager::SpawnSnapperTab(const FSpawnTabArgs
 	return SAssignNew(SpawnedTab, SDockTab)
 	[
 		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel)
+		.CommandList(WeakCommandList.Pin())
 		.OnTabSelected_Lambda([](EControlRigConstrainTab NewTab)
 		{
 			UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();

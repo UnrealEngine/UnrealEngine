@@ -3388,6 +3388,18 @@ void FControlRigParameterTrackEditor::AddConstraintToSequencer(const TSharedPtr<
 	}
 }
 
+void FControlRigParameterTrackEditor::AddConstraintToSequencer(
+	const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint, const FSequencerCreationOptions& InOptions
+	)
+{
+	if (InConstraint)
+	{
+		const TGuardValue<bool> DisableTrackCreation(bAutoGenerateControlRigTrack, false);
+		InConstraint->Evaluate();
+		FMovieSceneConstraintChannelHelper::AddConstraintToSequencer(InSequencer, InConstraint, InOptions);
+	}
+}
+
 void FControlRigParameterTrackEditor::AddTrackForComponent(USceneComponent* InComponent, FGuid InBinding) 
 {
 	if (USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(InComponent))

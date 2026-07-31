@@ -25,6 +25,7 @@
 #include "ScopedTransaction.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 
+struct FSequencerCreationOptions;
 class UTickableTransformConstraint;
 struct FAssetData;
 class FMenuBuilder;
@@ -442,6 +443,11 @@ public:
 	/** Adds the constraint to sequencer and create the bindings if needed. Note that ControlRig Track auto-generation is disabled in this function. */
 	static void AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,
 		const UConstraintCreationOptions* InSequencerOptions = nullptr);
+	
+	/** Adds the constraint to sequencer and create the bindings if needed. Note that ControlRig Track auto-generation is disabled in this function. */
+	static void AddConstraintToSequencer(
+		const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint, const FSequencerCreationOptions& InOptions
+		);
 
 	/** Whether or not the Control Element should also be selected if the parent is selected, e.g. channel, hosted channel etc*/
 	static bool ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ParentElement, FRigControlElement* ChildElement); 

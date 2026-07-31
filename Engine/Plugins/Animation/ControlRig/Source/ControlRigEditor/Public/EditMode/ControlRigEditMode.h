@@ -281,13 +281,12 @@ public:
 	UE_API void ShowControlRigControls(UControlRig* InControlRig,const TSet<FString>& Names, bool bVal);
 	UE_API void ClearOutHidden(UControlRig* InControlRig);
 
+	/** Returns the shape actor representing the named control of the given control rig, or null when none exists. */
+	UE_API AControlRigShapeActor* GetControlShapeFromControlName(UControlRig* InControlRig,const FName& InControlName) const;
+
 protected:
 
 	UE_API EControlRigInteractionTransformSpace GetTransformSpace() const;
-	
-	// shape related functions wrt enable/selection
-	/** Get the node name from the property path */
-	UE_API AControlRigShapeActor* GetControlShapeFromControlName(UControlRig* InControlRig,const FName& InControlName) const;
 
 	/** Helper function: set ControlRigs array to the details panel */
 	UE_API void SetObjects_Internal();

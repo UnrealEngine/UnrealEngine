@@ -43,11 +43,11 @@ public:
 	static const FSlateBrush* GetBrush(uint8 InType);
 	static int8 GetType(UClass* InClass);
 	static UTickableTransformConstraint* GetConfigurable(ETransformConstraintType InType);
+	static const TArray< UTickableTransformConstraint* >& GetConfigurableConstraints();
 	
 private:
 	static const TArray< const FSlateBrush* >& GetBrushes();
 	static const TMap< UClass*, ETransformConstraintType >& GetConstraintToType();
-	static const TArray< UTickableTransformConstraint* >& GetConfigurableConstraints();
 };
 
 /**

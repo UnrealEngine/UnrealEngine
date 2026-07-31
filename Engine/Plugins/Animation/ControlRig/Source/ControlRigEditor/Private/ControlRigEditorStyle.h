@@ -50,6 +50,7 @@ public:
 		const FVector2D Icon40x40(40.0f, 40.0f);
 		const FVector2D Icon128x128(128.0f, 128.0f);
 		const FString ControlRigPluginContentDir = FPaths::EnginePluginsDir() / TEXT("Animation/ControlRig/Content");
+		const FString ControlRigPluginResourcesDir = FPaths::EnginePluginsDir() / TEXT("Animation/ControlRig/Resources");
 		const FString EngineSlateDir = FPaths::EngineContentDir() / TEXT("Slate");
 		const FString EngineEditorSlateDir = FPaths::EngineContentDir() / TEXT("Editor/Slate");
 		SetContentRoot(ControlRigPluginContentDir);
@@ -276,6 +277,75 @@ public:
 			Set("ControlRig.Constrain.Spaces", new IMAGE_BRUSH_SVG("Slate/AnimationSpaces_16", Icon16x16));
 			Set("ControlRig.Constrain.Constraints", new IMAGE_BRUSH_SVG("Slate/AnimationConstraint_16", Icon16x16));
 			Set("ControlRig.Constrain.Snapper", new IMAGE_BRUSH_SVG("Slate/AnimationControlRigSnapper_16", Icon16x16));
+
+			// Arrow shown between the child and parent labels of a constraint list row.
+			Set("ControlRig.Constraints.ChildToParent", new IMAGE_BRUSH("Slate/ChildToParent_24x", Icon16x16));
+
+			// Key status icons for a constraint list row (ported from Sequencer's SetKeyAll/SetKeyChanged).
+			Set("ControlRig.Constraints.Keyed", new IMAGE_BRUSH_SVG("Slate/ConstraintKeyed", Icon16x16));
+			Set("ControlRig.Constraints.Unkeyed", new IMAGE_BRUSH_SVG("Slate/ConstraintUnkeyed", Icon16x16));
+
+			// Icons for the selection auto modes in the constraint creation form
+			Set("ControlRig.Constraints.NoneAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_None", Icon16x16));
+			Set("ControlRig.Constraints.AutoChildAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_AutoChild", Icon16x16));
+			Set("ControlRig.Constraints.AutoParentAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_AutoParent", Icon16x16));
+			Set("ControlRig.Constraints.CycleAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_Cycle", Icon16x16));
+
+			// Rounded panel behind each constraint list row: gray fill with a light-gray outline.
+			Set("ControlRig.Constraints.RowBackground", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f, FStyleColors::Secondary, 1.0f));
+
+			// Same panel as above, but with a primary (blue) outline; used to indicate the selected row.
+			Set("ControlRig.Constraints.RowBackground.Selected", new FSlateRoundedBoxBrush(FStyleColors::Select, 4.0f, FStyleColors::Select, 1.0f));
+
+			// Rounded box behind a constraint's relationship summary. One brush per active/selected combination,
+			// chosen by SConstraintRelationship to reflect the constraint's state.
+			Set("ControlRig.Constraints.RelationshipBackground.Active.Selected", new FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f));
+			Set("ControlRig.Constraints.RelationshipBackground.Active.Unselected", new FSlateRoundedBoxBrush(FStyleColors::SelectInactive, 4.0f));
+			Set("ControlRig.Constraints.RelationshipBackground.Inactive.Selected", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
+			Set("ControlRig.Constraints.RelationshipBackground.Inactive.Unselected", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f));
+
+			// Table row style for constraint list rows: PlacementBrowser.PlaceableItemRow without the focus
+			// selector outline, since the selected row is indicated by its own blue border instead.
+			FTableRowStyle ConstraintListRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("PlacementBrowser.PlaceableItemRow");
+			ConstraintListRowStyle.SetSelectorFocusedBrush(FSlateNoResource());
+			Set("ControlRig.Constraints.TableRow", ConstraintListRowStyle);
+
+			// Rounded recessed container behind the constraint list.
+			Set("ControlRig.Constraints.ListBackground", new FSlateRoundedBoxBrush(FStyleColors::Background, 4.0f));
+		}
+		
+		{
+			FCheckBoxStyle BaseCheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
+			
+			const FString CreateConstraintsName = TEXT("Slate/AnimationConstraint_16");
+			const FString ViewConstraintsName = TEXT("Slate/AnimationControlRigSnapper_16");
+			const FString AllBrushName = TEXT("Slate/AnimationSpaces_16");
+			const FVector2d IconSize(16.f, 16.f);
+			
+			Set("ControlRig.Constraints.CreateConstraints", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::PrimaryHover))
+			);
+			Set("ControlRig.Constraints.ViewConstraints", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::PrimaryHover))
+			);
+			Set("ControlRig.Constraints.All", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::PrimaryHover))
+			);
 		}
 		
 		FSlateStyleRegistry::RegisterSlateStyle(*this);

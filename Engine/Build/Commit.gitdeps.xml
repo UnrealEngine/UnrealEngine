@@ -86539,12 +86539,17 @@
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AnimationSelectOnlyControlRig.svg" Hash="748912b06497907d556c609ae24713d04f0006c8" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AnimationSpaces_16.svg" Hash="11d6b9a74a3196c943b47c259866387b3e16155e" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AnimationTweens.svg" Hash="72b77e841f81b348fd18dd85bfc76995b2d662ed" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AutoMode_AutoChild.svg" Hash="93fc265e2b7bacc6d153390629e2bb623e0de871" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AutoMode_AutoParent.svg" Hash="f86b232da633cd66aa6503122d80acca45bc87d9" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AutoMode_Cycle.svg" Hash="0097b24dff083cfbfd5fdcc53f6df2e4c0c1694b" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AutoMode_None.svg" Hash="70dab613899d426f952cc548b07947c9d381824f" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Auxiliary_16x.png" Hash="1c5b85bbaa6477c5cbec8aa46131e9b3f8b5f9ce" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Bone.svg" Hash="c105f7fe530e784360c6d0e5f0700b51abc86587" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/BoneNonWeighted.svg" Hash="70bc58df7543ce02b2a1ba45792889089e5af148" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/BoneNonWeighted_16x.png" Hash="ef5e9565b1b75d63c0e4bc4ba96911f6ea6ee02d" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Bone_16x.png" Hash="5046aa2d4a9133dc8a73740d04a29f12b66d5663" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Bone_Schematic.svg" Hash="51ded856083280bf7cce46d59b3da78a7aa715e2" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/ChildToParent_24x.png" Hash="4b1fbd02656be0fed71402d27f5c9a574395f686" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Optional.svg" Hash="a315029d18dfdf1f41b2db17124f1a28c368b3b3" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Optional_Schematic.svg" Hash="7fa502f81e9516c634e7a4127bd96a36df98a2ec" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Plain.svg" Hash="b48052f8f3567b09b5bd25bc98803809815a2a72" />
@@ -86554,6 +86559,8 @@
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Secondary_Schematic.svg" Hash="5a0a92ecbab6049ccec767a78c8056b7e6f46727" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Warning.svg" Hash="7bf6752ec6ab0392bb771b0ff1a03a36633cb8eb" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Connector_Warning_Schematic.svg" Hash="9f989330e803e8c57a69188532c26178399caf29" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/ConstraintKeyed.svg" Hash="71fa6c695cade8f753a5e798d651f1a66accf51e" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/ConstraintUnkeyed.svg" Hash="821715552421d61c873d137c24db664ba4014b7e" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/ControlRigBlueprint_16x.png" Hash="4da21a1cbb710d6b4637d3fa31597c4a52ab79b9" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/ControlRigEditorTabIcon_16x.svg" Hash="c23b916d530e9ab27752dfe7bbeb962404986e6b" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/ControlRigMode_40x.png" Hash="2d3682a4cf9d9789b859935393c16d58796f8c6e" />
