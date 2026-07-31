@@ -71,6 +71,15 @@ int32 FActionMappingsNodeBuilderEx::GetNumMappings() const
 
 void FActionMappingsNodeBuilderEx::ReorderMappings(int32 OriginalIndex, int32 NewIndex, EReorderMode ReorderMode)
 {
+	// The drop target's handler chooses the reorder mode while the drag operation supplies
+	// OriginalIndex, and a drag can outlive a rebuild of GroupedMappings, so neither index is
+	// guaranteed to address this builder's mappings.
+	const int32 NumEntries = (ReorderMode == EReorderMode::Group) ? GetNumGroupedMappings() : GetNumMappings();
+	if (!ensure(OriginalIndex >= 0 && OriginalIndex < NumEntries && NewIndex >= 0 && NewIndex < NumEntries))
+	{
+		return;
+	}
+
 	TArray<UObject*> OuterObjects;
 	ActionMappingsPropertyHandle->GetOuterObjects(OuterObjects);
 	if (OuterObjects.IsEmpty())
@@ -118,20 +127,26 @@ void FActionMappingsNodeBuilderEx::ReorderMappings(int32 OriginalIndex, int32 Ne
 		}
 
 		//2: Compute a new index to insert at the right place.
+		// Groups was just walked from the property array, so a group whose action has since been
+		// cleared or repointed will not appear in it.
 		const UInputAction* ActionOfOriginalIndex = GroupedMappings[OriginalIndex].SharedAction;
-		Groups[ActionOfOriginalIndex] = (NewIndex * 2 + ((OriginalIndex < NewIndex) ? 2 : 0));
-
-		//3: Stable sort, to sort group in the new required order, but keep the order inside each category.
-		TSharedPtr<IPropertyHandle> OuterStructContainerHandle = ActionMappingsPropertyHandle->GetParentHandle();
-		if(OuterStructContainerHandle.IsValid())
+		uint32* GroupIndexOfOriginalIndex = Groups.Find(ActionOfOriginalIndex);
+		if (GroupIndexOfOriginalIndex != nullptr)
 		{
-			void* StructData = nullptr;
-			if(FPropertyAccess::Success == OuterStructContainerHandle->GetValueData(StructData))
+			*GroupIndexOfOriginalIndex = (NewIndex * 2 + ((OriginalIndex < NewIndex) ? 2 : 0));
+
+			//3: Stable sort, to sort group in the new required order, but keep the order inside each category.
+			TSharedPtr<IPropertyHandle> OuterStructContainerHandle = ActionMappingsPropertyHandle->GetParentHandle();
+			if(OuterStructContainerHandle.IsValid())
 			{
-				FInputMappingContextMappingData* RawData = static_cast<FInputMappingContextMappingData*>(StructData);
-				if (RawData)
+				void* StructData = nullptr;
+				if(FPropertyAccess::Success == OuterStructContainerHandle->GetValueData(StructData))
 				{
-					RawData->Mappings.StableSort([&Groups](const FEnhancedActionKeyMapping& A, const FEnhancedActionKeyMapping& B) { return Groups[A.Action] < Groups[B.Action]; });
+					FInputMappingContextMappingData* RawData = static_cast<FInputMappingContextMappingData*>(StructData);
+					if (RawData)
+					{
+						RawData->Mappings.StableSort([&Groups](const FEnhancedActionKeyMapping& A, const FEnhancedActionKeyMapping& B) { return Groups.FindRef(A.Action) < Groups.FindRef(B.Action); });
+					}
 				}
 			}
 		}
@@ -210,6 +225,12 @@ public:
 		return IsGroup;
 	}
 
+	/** The builder owning the mapping list this drag started in. Indices are only meaningful to it. */
+	FActionMappingsNodeBuilderEx* GetNodeBuilder() const
+	{
+		return ActionMappingNodeBuilder;
+	}
+
 private:
 	ActionMappingDetails::FMappingSet* TargetMappingSet;
 	int32 InputMappingIndex;
@@ -243,6 +264,14 @@ public:
 	{
 		const TSharedPtr<FInputMappingIndexDragDropOp> DragOp = DragDropEvent.GetOperationAs<FInputMappingIndexDragDropOp>();
 		if (!DragOp.IsValid() || DropZone == EItemDropZone::OntoItem)
+		{
+			return false;
+		}
+
+		// The reorder mode comes from this handler but the index comes from the drag operation, so a
+		// drop from another list or another row kind would reinterpret that index against mappings it
+		// does not belong to.
+		if (DragOp->GetIsGroup() != IsGroup || DragOp->GetNodeBuilder() != ActionMappingNodeBuilder)
 		{
 			return false;
 		}
@@ -299,6 +328,14 @@ public:
 		}
 
 		if (!DragOp->GetIsGroup())
+		{
+			return TOptional<EItemDropZone>();
+		}
+
+		// Forbid drag n drop between groups owned by different mapping lists. An Input Mapping Context
+		// shows one list per FInputMappingContextMappingData, the default Mappings plus each
+		// MappingProfileOverrides entry, and every list has its own builder and group array.
+		if (DragOp->GetNodeBuilder() != ActionMappingNodeBuilder)
 		{
 			return TOptional<EItemDropZone>();
 		}
