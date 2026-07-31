@@ -44,6 +44,13 @@ private:
 	/** FSequencerSimpleViewExtender overlay-widget registration (adds STimePosingSequencerOverlay to SimpleView). */
 	FDelegateHandle TimePosingSimpleViewOverlayHandle;
 
+	/**
+	 * ToolMenus startup callback that adds the Time Posing entry to the level viewport's Transform
+	 * toolbar. Bound to this instance rather than as a static so ShutdownModule can withdraw it by
+	 * pointer - the callback is usually still queued when the module unloads.
+	 */
+	void RegisterTimePosingMenus();
+
 	//delegates
 	void OnMotionTralOptionChanged(FName PropertyName);
 

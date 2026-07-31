@@ -98,8 +98,8 @@ void FSequencerAnimToolsModule::StartupModule()
 	// and the viewport toolbar entry.
 	UE::AIE::TimePosing::FTimePosingCommands::Register();
 
-	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateStatic(
-		&::UE::AIE::TimePosing::ViewportMenu::RegisterTimePosingToolbarEntry));
+	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(
+		this, &FSequencerAnimToolsModule::RegisterTimePosingMenus));
 
 	TimePosingViewModelExtensionHandle = ::UE::Sequencer::FSequencerEditorViewModel::OnRegisterDynamicExtensions()
 		.AddStatic(&::UE::AIE::TimePosing::Private::RegisterTimePosingExtension);
@@ -125,6 +125,11 @@ void FSequencerAnimToolsModule::StartupModule()
 
 }
 
+void FSequencerAnimToolsModule::RegisterTimePosingMenus()
+{
+	::UE::AIE::TimePosing::ViewportMenu::RegisterTimePosingToolbarEntry();
+}
+
 void FSequencerAnimToolsModule::ShutdownModule()
 {
 	/* can't do this for some reason the object is already dead (but not nullptr so can't check)
@@ -140,7 +145,10 @@ void FSequencerAnimToolsModule::ShutdownModule()
 
 
 
-	// Time Posing teardown - reverse of StartupModule.
+	// Time Posing teardown - reverse of StartupModule. Withdraw the startup callback first: when the
+	// module unloads before OnPostEngineInit it is still queued in UToolMenus, holding a pointer into
+	// a module that is about to go away.
+	UToolMenus::UnRegisterStartupCallback(this);
 	::UE::AIE::TimePosing::ViewportMenu::UnregisterTimePosingToolbarEntry();
 
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>(TEXT("CurveEditor")))
