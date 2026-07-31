@@ -30,7 +30,10 @@ bool FConstraintVisualizationView::HandleClick(FEditorViewportClient* InViewport
 		Model.ClearHighlightedConstraints();
 	}
 
-	Model.SetConstraintHighlighted(ConstraintProxy->Constraint.Get(), true);
+	UTickableConstraint* Constraint = ConstraintProxy->Constraint.Get();
+	const bool bIsHighlighted = Model.IsConstraintHighlighted(Constraint);
+	Model.SetConstraintHighlighted(Constraint, !bIsHighlighted);
+	
 	OnConstraintClickedEvent.Broadcast();
 	return true;
 }
