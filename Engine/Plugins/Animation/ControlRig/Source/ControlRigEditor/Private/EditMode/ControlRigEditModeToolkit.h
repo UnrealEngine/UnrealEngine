@@ -22,12 +22,19 @@
 #define SELECTION_SETS_AS_TAB 1
 #endif
 
+class FEditorViewportClient;
+class FPrimitiveDrawInterface;
+class FSceneView;
+class FViewport;
+class HHitProxy;
 class SAnimDetailsView;
 class SControlRigOutliner;
-namespace UE::ControlRigEditor 
-{ 
+struct FViewportClick;
+namespace UE::ControlRigEditor
+{
+	class FConstraintVisualizationManager;
 	class SAnimDetailsView;
-	class SControlRigTweenWidget; 
+	class SControlRigTweenWidget;
 }
 
 class FControlRigEditModeToolkit : public FModeToolkit
@@ -70,6 +77,12 @@ public:
 
 	/** Called when the global array of control rigs changed the user is working on has changed. */
 	void OnControlsChanged(TConstArrayView<TWeakObjectPtr<UControlRig>> InControlRigs) const;
+
+	/** Draws the constraint visualization. Driven by FControlRigEditMode::Render. */
+	void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) const;
+
+	/** Handles a viewport click on the constraint visualization. Driven by FControlRigEditMode::HandleClick. @return Whether it was handled. */
+	bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, const FViewportClick& Click) const;
 
 	/** @return The constraining UI tools, which is a window containing tabs for spaces, constraining, and snapping. */
 	UE::ControlRigEditor::FConstrainToolsManager* GetConstrainToolsManager() const { return ConstrainToolsManager.Get(); }
@@ -115,6 +128,8 @@ private:
 	
 	/** Manages the tween viewport UI overlay. */
 	TUniquePtr<UE::ControlRigEditor::FTweenOverlayManager> TweenOverlayManager;
+	/** Owns the in-viewport visualization of constraints (parent/child dots joined by a line). */
+	TUniquePtr<UE::ControlRigEditor::FConstraintVisualizationManager> ConstraintVisualizationManager;
 	/** Manages the constraining UI tools, which is a window containing tabs for spaces, constraining, and snapping. */
 	TUniquePtr<UE::ControlRigEditor::FConstrainToolsManager> ConstrainToolsManager;
 #if SELECTION_SETS_AS_TAB == 0

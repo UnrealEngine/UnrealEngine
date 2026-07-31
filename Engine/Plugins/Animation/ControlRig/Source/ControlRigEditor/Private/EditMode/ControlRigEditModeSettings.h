@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "EditMode/ConstraintVisualization/Data/ConstraintVisualizationConfig.h"
 #include "Settings/ControlRigUIRestoreStates.h"
 #include "UObject/Object.h"
 #include "ControlRigEditModeSettings.generated.h"
@@ -54,6 +55,17 @@ class UControlRigEditModeSettings : public UDeveloperSettings
 public:
 
 	static UControlRigEditModeSettings* Get() { return GetMutableDefault<UControlRigEditModeSettings>(); }
+
+	/** @return The user-configurable settings for the in-viewport constraint visualization. */
+	const FControlRigEditor_ConstraintVisualizationConfig& GetConstraintVisualizationConfig() const { return ConstraintVisualizationConfig; }
+
+	/** Persists whether constraints should be visualized in the viewport. */
+	void SetConstraintsShouldVisualize(bool bShouldVisualize)
+	{
+		ConstraintVisualizationConfig.bShouldVisualize = bShouldVisualize;
+		SaveConfig();
+		OnSettingsChange.Broadcast(this);
+	}
 
 	/** Whether to show all bones in the hierarchy */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
@@ -151,6 +163,10 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Workflow")
 	bool bSupportUtilityActions = true;
+	
+	/** User-configurable settings for the in-viewport constraint visualization. */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Constraints")
+	FControlRigEditor_ConstraintVisualizationConfig ConstraintVisualizationConfig;
 	
 	/**
 	 * Enables or disables click-and-drag selection and defines how it behaves.

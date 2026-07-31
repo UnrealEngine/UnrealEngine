@@ -16,6 +16,7 @@ enum class EControlRigConstrainTab : uint8;
 
 namespace UE::ControlRigEditor
 {
+class FConstraintVisualizationManager;
 class FRigSelectionViewModel;
 class SConstrainToolsRoot;
 	
@@ -36,7 +37,8 @@ public:
 		const TSharedRef<FWorkspaceItem>& InWorkspaceMenuGroup,
 		const TSharedRef<FUICommandList>& InToolkitCommandList,
 		FControlRigEditMode& InOwningEditMode UE_LIFETIMEBOUND,
-		const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
+		const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+		FConstraintVisualizationManager& InVisualizationManager UE_LIFETIMEBOUND
 		);
 	~FConstrainToolsManager();
 	
@@ -56,6 +58,8 @@ private:
 	FControlRigEditMode& OwningEditMode;
 	/** Handles selection changing. Needed to construct widget hierarchy. */
 	const TSharedRef<FRigSelectionViewModel> SelectionViewModel;
+	/** The in-viewport constraint visualization, passed to the constraints UI so it can enable / disable it. */
+	FConstraintVisualizationManager& VisualizationManager;
 
 	/** The tab we spawned. Used to detect whether the tab is currently being shown. */
 	TWeakPtr<SDockTab> SpawnedTab;

@@ -336,23 +336,42 @@ void FConstraintsListViewModel::SelectItem(UTickableConstraint* InConstraint)
 		return;
 	}
 
-	// The list only holds the constraints allowed by the current filter, so reveal everything when this one is hidden.
+	const TWeakObjectPtr<UTickableConstraint> Constraint(InConstraint);
+	SelectItems(MakeArrayView(&Constraint, 1));
+
+	// Mirror the requested selection to listeners (e.g. the visualization), matching the view-driven selection path.
+	NotifySelectionChange(MakeArrayView(&Constraint, 1));
+}
+
+void FConstraintsListViewModel::SelectItems(TConstArrayView<TWeakObjectPtr<UTickableConstraint>> InConstraints)
+{
+	// The list only holds the constraints allowed by the current filter, so reveal everything when any is hidden.
 	UWorld* World = ConstraintsUtils::GetCurrentWorld();
-	const bool bFilteredOut = World && !Private::GatherConstraintsForMode(ShowConstraints, World).ContainsByPredicate(
-		[InConstraint](const TWeakObjectPtr<UTickableConstraint>& InCandidate)
-		{
-			return InCandidate.Get() == InConstraint;
-		});
-	if (bFilteredOut)
+	if (World)
 	{
-		// Schedules an end-of-frame rebuild whose OnListChanged broadcast applies the selection below.
-		SetShowConstraints(EShowConstraints::ShowAll);
+		const TArray<TWeakObjectPtr<UTickableConstraint>> VisibleConstraints = Private::GatherConstraintsForMode(ShowConstraints, World);
+		const bool bAnyFilteredOut = InConstraints.ContainsByPredicate(
+			[&VisibleConstraints](const TWeakObjectPtr<UTickableConstraint>& InCandidate)
+			{
+				return InCandidate.IsValid() && !VisibleConstraints.Contains(InCandidate);
+			});
+		if (bAnyFilteredOut)
+		{
+			// Schedules an end-of-frame rebuild whose OnListChanged broadcast applies the selection below.
+			SetShowConstraints(EShowConstraints::ShowAll);
+		}
 	}
 
-	ConstraintsToSelect = { InConstraint };
+	ConstraintsToSelect.Reset();
+	ConstraintsToSelect.Append(InConstraints.GetData(), InConstraints.Num());
 
 	// Apply the selection now for the already-visible case; the rebuild (if any) re-broadcasts and applies it then.
 	OnListChangedDelegate.Broadcast();
+}
+
+void FConstraintsListViewModel::NotifySelectionChange(TConstArrayView<TWeakObjectPtr<UTickableConstraint>> InSelectedConstraints)
+{
+	OnSelectionChangedDelegate.Broadcast(InSelectedConstraints);
 }
 
 void FConstraintsListViewModel::MoveConstraintToIndex(const TSharedPtr<FConstraintListItem>& InItem, int32 InIndex)

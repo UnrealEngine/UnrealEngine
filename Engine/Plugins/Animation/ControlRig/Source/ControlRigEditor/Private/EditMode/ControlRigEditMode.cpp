@@ -987,6 +987,11 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 {
 	DragToolHandler.Render3DDragTool(View, PDI);
 
+	if (Toolkit.IsValid())
+	{
+		StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->Render(View, Viewport, PDI);
+	}
+
 	const UControlRigEditModeSettings* EditModeSettings = GetSettings();
 	if (!IsDisplayControlsEnabled())
 	{
@@ -1703,6 +1708,11 @@ bool FControlRigEditMode::HandleClick(FEditorViewportClient* InViewportClient, H
 		{
 			return true;
 		}
+	}
+
+	if (Toolkit.IsValid() && StaticCastSharedPtr<FControlRigEditModeToolkit>(Toolkit)->HandleClick(InViewportClient, HitProxy, Click))
+	{
+		return true;
 	}
 
 	InteractionType = GetInteractionType(InViewportClient);

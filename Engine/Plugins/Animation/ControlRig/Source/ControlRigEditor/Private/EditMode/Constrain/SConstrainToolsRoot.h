@@ -13,6 +13,7 @@ enum class EControlRigConstrainTab : uint8;
 
 namespace UE::ControlRigEditor
 {
+class FConstraintVisualizationManager;
 class FRigSelectionViewModel;
 class SConstraintsEditionWidget_ConstrainPanel;
 class SInlineTabPanel;
@@ -37,7 +38,12 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, FControlRigEditMode& InOwningEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
+	void Construct(
+		const FArguments& InArgs,
+		FControlRigEditMode& InOwningEditMode,
+		const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+		FConstraintVisualizationManager& InVisualizationManager
+		);
 
 	/** Opens the specified tab. */
 	void OpenTab(EControlRigConstrainTab InTab) const;

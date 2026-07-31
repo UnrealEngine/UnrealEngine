@@ -41,6 +41,11 @@ void FControlRigConstraintsCommands::RegisterCommands()
 		"Toggle cycle selection: each new selection becomes the parent and the previously selected target becomes the child.",
 		EUserInterfaceActionType::ToggleButton,
 		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::C));
+
+	UI_COMMAND(ToggleConstraintsVisualization, "Toggle Constraints Visualization",
+		"Toggle the in-viewport visualization of the active constraints.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::V));
 }
 
 #undef LOCTEXT_NAMESPACE

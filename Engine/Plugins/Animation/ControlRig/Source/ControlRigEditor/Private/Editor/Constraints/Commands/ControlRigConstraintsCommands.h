@@ -27,4 +27,7 @@ public:
 
 	/** Toggles the selection auto mode between None and Cycle. */
 	TSharedPtr<FUICommandInfo> ToggleCycle;
+
+	/** Toggles the in-viewport constraint visualization on and off. */
+	TSharedPtr<FUICommandInfo> ToggleConstraintsVisualization;
 };

@@ -18,7 +18,9 @@ class FConstraintsAutoModeViewModel;
 class FConstraintsDetailsViewModel;
 class FConstraintsDisplayModeViewModel;
 class FConstraintsListViewModel;
+class FConstraintsVisualizationInteropViewModel;
 class FConstraintTargetAutoPickerModel;
+class FConstraintVisualizationManager;
 class FRigSelectionViewModel;
 class FSelectionOrderViewModel;
 
@@ -51,7 +53,14 @@ struct FConstraintsViewModels : public FGCObject
 	/** Authority for the objects the options details view edits. Declared after the creation and display-mode view models, which it listens to. */
 	const TSharedRef<FConstraintsDetailsViewModel> DetailsViewModel;
 
-	FConstraintsViewModels(FControlRigEditMode& InEditMode UE_LIFETIMEBOUND, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
+	/** Bridges the UI to the in-viewport constraint visualization. */
+	const TSharedRef<FConstraintsVisualizationInteropViewModel> VisualizationInteropViewModel;
+
+	FConstraintsViewModels(
+		FControlRigEditMode& InEditMode UE_LIFETIMEBOUND,
+		const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+		FConstraintVisualizationManager& InVisualizationManager UE_LIFETIMEBOUND
+		);
 
 	//~ Begin FGCObject Interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;

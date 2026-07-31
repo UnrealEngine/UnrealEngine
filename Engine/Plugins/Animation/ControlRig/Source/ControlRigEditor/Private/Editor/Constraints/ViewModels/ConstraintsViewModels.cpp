@@ -11,10 +11,15 @@
 #include "Editor/Constraints/Data/ConstraintCreationMainOptionsObject.h"
 #include "Editor/Constraints/Models/ConstrainableShapeActorRebindModel.h"
 #include "List/ConstraintsListViewModel.h"
+#include "Visualization/ConstraintsVisualizationInteropViewModel.h"
 
 namespace UE::ControlRigEditor
 {
-FConstraintsViewModels::FConstraintsViewModels(FControlRigEditMode& InEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel)
+FConstraintsViewModels::FConstraintsViewModels(
+	FControlRigEditMode& InEditMode,
+	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
+	FConstraintVisualizationManager& InVisualizationManager
+	)
 	: OptionsObject(NewObject<UControlRig_ConstraintCreationMainOptionsObject>(GetTransientPackageAsObject(), UControlRig_ConstraintCreationMainOptionsObject::StaticClass(), NAME_None, EObjectFlags::RF_Transactional))
 	, SelectionViewModel(InSelectionViewModel)
 	, SelectionOrderViewModel(MakeShared<FSelectionOrderViewModel>(SelectionViewModel))
@@ -25,6 +30,7 @@ FConstraintsViewModels::FConstraintsViewModels(FControlRigEditMode& InEditMode, 
 	, ShapeActorRebindModel(MakeShared<FConstrainableShapeActorRebindModel>(OptionsObject))
 	, ListViewModel(MakeShared<FConstraintsListViewModel>(InEditMode, SelectionViewModel))
 	, DetailsViewModel(MakeShared<FConstraintsDetailsViewModel>(CreationViewModel))
+	, VisualizationInteropViewModel(MakeShared<FConstraintsVisualizationInteropViewModel>(InVisualizationManager, ListViewModel))
 {}
 
 void FConstraintsViewModels::AddReferencedObjects(FReferenceCollector& Collector)
