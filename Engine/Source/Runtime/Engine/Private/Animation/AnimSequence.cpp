@@ -4786,7 +4786,17 @@ void UAnimSequence::OnModelModified(const EAnimDataModelNotifyType& NotifyType, 
 		case EAnimDataModelNotifyType::FrameRateChanged:
 		{
 			const FFrameRateChangedPayload& TypedPayload = Payload.GetPayload<FFrameRateChangedPayload>();
-			
+
+			// Keep the target sampling rate following the model rate, unless it was deliberately overridden to something
+			// else. A stale target rate lets the model hold a number of frames the target cannot represent (an odd frame
+			// count at twice the target rate).
+			// Population and undo-redo restore the property themselves, so leave those alone.
+			if (!bPopulatingDataModel && !GIsTransacting && PlatformTargetFrameRate.Default == TypedPayload.PreviousFrameRate)
+			{
+				Modify();
+				PlatformTargetFrameRate.Default = DataModelInterface->GetFrameRate();
+			}
+
 			if (NotifyCollector.IsNotWithinBracket())
 			{
 				HandleTrackDataChanged();
