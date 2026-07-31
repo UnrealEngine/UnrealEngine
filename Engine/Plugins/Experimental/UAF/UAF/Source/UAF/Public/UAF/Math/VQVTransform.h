@@ -126,14 +126,16 @@ namespace UE::UAF
 		[[nodiscard]] TVQVTransform(const Vector3Type& InX, const Vector3Type& InY, const Vector3Type& InZ, const Vector3Type& InTranslation);
 
 		// Conversion to other type.
-		template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>&& std::is_same_v<T, float>)>
+		template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg> && std::is_same_v<T, float>)>
 		[[nodiscard]] explicit TVQVTransform(const TVQVTransform<FArg>& From);
 
-		template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>&& std::is_same_v<T, double>)>
+		template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg> && std::is_same_v<T, double>)>
 		[[nodiscard]] explicit TVQVTransform(const TVQVTransform<FArg>& From);
 
 		/** Coerces from an FTransform */
-		[[nodiscard]] TVQVTransform(const UE::Math::TTransform<T>& Other);
+		[[nodiscard]] explicit TVQVTransform(const FTransform3f& From);
+
+		[[nodiscard]] explicit TVQVTransform(const FTransform3d& From);
 
 		Vector3Type GetScale() const;
 
@@ -233,22 +235,28 @@ namespace UE::UAF
 	}
 
 	template<typename T>
-	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>&& std::is_same_v<T, float>)>
+	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg> && std::is_same_v<T, float>)>
 	inline TVQVTransform<T>::TVQVTransform(const TVQVTransform<FArg>& From)
 		: UE::Math::TTransform<T>(From)
 	{
 	}
 
 	template<typename T>
-	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>&& std::is_same_v<T, double>)>
+	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg> && std::is_same_v<T, double>)>
 	inline TVQVTransform<T>::TVQVTransform(const TVQVTransform<FArg>& From)
 		: UE::Math::TTransform<T>(From)
 	{
 	}
 
 	template<typename T>
-	inline TVQVTransform<T>::TVQVTransform(const UE::Math::TTransform<T>& Other)
-		: UE::Math::TTransform<T>(Other)
+	inline TVQVTransform<T>::TVQVTransform(const FTransform3f& From)
+		: UE::Math::TTransform<T>(From)
+	{
+	}
+
+	template<typename T>
+	inline TVQVTransform<T>::TVQVTransform(const FTransform3d& From)
+		: UE::Math::TTransform<T>(From)
 	{
 	}
 

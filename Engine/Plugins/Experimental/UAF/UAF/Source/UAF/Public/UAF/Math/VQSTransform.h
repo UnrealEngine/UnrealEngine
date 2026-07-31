@@ -6,6 +6,7 @@
 #include "Math/Quat.h"
 #include "Math/Rotator.h"
 #include "Math/ScalarRegister.h"
+#include "Math/Transform.h"
 #include "Math/Vector.h"
 #include "Math/Vector4.h"
 
@@ -140,6 +141,10 @@ namespace UE::UAF
 
 		template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>&& std::is_same_v<T, double>)>
 		[[nodiscard]] explicit TVQSTransform(const TVQSTransform<FArg>& From);
+
+		// Conversion from an FTransform
+		[[nodiscard]] explicit TVQSTransform(const FTransform3f& From);
+		[[nodiscard]] explicit TVQSTransform(const FTransform3d& From);
 
 		/**
 		 * Does a debugf of the contents of this Transform.
@@ -639,6 +644,32 @@ namespace UE::UAF
 		: Rotation(MakeVectorRegisterDouble(From.GetRotationRegister()))
 		, TranslationScale(MakeVectorRegisterDouble(From.GetTranslationScaleRegister()))
 	{
+	}
+
+	template<typename T>
+	inline TVQSTransform<T>::TVQSTransform(const FTransform3f& From)
+	{
+		const RegisterType Translation = VectorRegisterCast<RegisterType>(From.GetTranslationRegister());
+
+		// Truncate scale
+		ensureMsgf(From.GetScale3D().IsUniform(), TEXT("Target transform type only supports uniform scale but source scale is non-uniform."));
+		const T Scale = (T)From.GetScale3D().X;
+
+		Rotation = VectorRegisterCast<RegisterType>(From.GetRotationRegister());
+		TranslationScale = MakeVectorRegister(VectorGetComponent(Translation, 0), VectorGetComponent(Translation, 1), VectorGetComponent(Translation, 2), Scale);
+	}
+
+	template<typename T>
+	inline TVQSTransform<T>::TVQSTransform(const FTransform3d& From)
+	{
+		const RegisterType Translation = VectorRegisterCast<RegisterType>(From.GetTranslationRegister());
+
+		// Truncate scale
+		ensureMsgf(From.GetScale3D().IsUniform(), TEXT("Target transform type only supports uniform scale but source scale is non-uniform."));
+		const T Scale = (T)From.GetScale3D().X;
+
+		Rotation = VectorRegisterCast<RegisterType>(From.GetRotationRegister());
+		TranslationScale = MakeVectorRegister(VectorGetComponent(Translation, 0), VectorGetComponent(Translation, 1), VectorGetComponent(Translation, 2), Scale);
 	}
 
 	template<typename T>
