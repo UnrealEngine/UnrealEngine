@@ -416,7 +416,9 @@ void Main(
 	ApplyPixelDepthOffsetForMobileBasePass(MaterialParameters, PixelMaterialInputs, OutDepth);
 #endif
 	  
-#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING
+// Adreno's GLSL compiler asserts (!KILLSeen && "Bary after KILL instruction") when a barycentric-interpolated read is scheduled after the opacity-mask discard 
+// On GLES, defer the masked/LOD clip to the end of the shader so the KILL is emitted after every interpolant read and no barycentric fetch can follow it. 
+#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && !COMPILER_GLSL_ES3_1
 	//Clip if the blend mode requires it.
 	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 #endif
@@ -1347,6 +1349,11 @@ void Main(
 	#if OUTPUT_GAMMA_SPACE
 		OutColor.rgb = sqrt(OutColor.rgb);
 	#endif
+#endif
+
+#if !EARLY_Z_PASS_ONLY_MATERIAL_MASKING && COMPILER_GLSL_ES3_1
+	// On GLES the masked/LOD clip only happens here so the KILL is emitted after every interpolant is read
+	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
 #endif
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
