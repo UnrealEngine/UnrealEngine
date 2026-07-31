@@ -28,6 +28,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Optional.h"
 #include "Misc/Parse.h"
+#include "Modules/ModuleManager.h"
 #include "MTFScopedSuspendErrorCapture.h"
 #include "MTFTimeoutSettings.h"
 #include "PlayInEditorDataTypes.h"
@@ -78,6 +79,7 @@ public:
 		Pending,    // our RequestPlaySession is in flight; waiting for PostPIEStarted
 		Ready,
 		Failed,
+		Skipped,    // host cannot run PIE (no level editor viewport); world test skips
 		Finalized
 	};
 
@@ -85,6 +87,7 @@ public:
 	int32 RequestedClientCount = 0;
 	EStartupPhase Phase = EStartupPhase::Queued;
 	FString FailureReason;
+	FString SkipReason;
 	double StartTimeSeconds = 0.0;
 
 	FDelegateHandle PostStartedHandle;
@@ -434,6 +437,8 @@ public:
 	virtual FString GetReferencerName() const override { return TEXT("FMTFInProcessBackend"); }
 	virtual bool IsInitFailed() const override { return Phase == EStartupPhase::Failed || !ClientConnectFailureReason.IsEmpty(); }
 	virtual FString GetInitFailureReason() const override { return FailureReason.IsEmpty() ? ClientConnectFailureReason : FailureReason; }
+	virtual bool IsInitSkipped() const override { return Phase == EStartupPhase::Skipped; }
+	virtual FString GetInitSkipReason() const override { return SkipReason; }
 	virtual double GetCostMultiplier() const override { return 1.0; }
 
 	virtual bool RequestAdditionalClient(int32 ReservedIdx, const FMTFRoleSetupOp& InInitOp, const FMTFRoleSetupOp& InCleanupOp) override
@@ -732,6 +737,13 @@ public:
 		UnregisterPIEDelegates();
 	}
 
+	void MarkSkipped(const FString& Reason)
+	{
+		SkipReason = Reason;
+		Phase = EStartupPhase::Skipped;
+		UnregisterPIEDelegates();
+	}
+
 	virtual ~FMTFInProcessBackend() override
 	{
 		// Sentinel flip must precede UnregisterPIEDelegates so late lambdas see `dead` first.
@@ -932,6 +944,15 @@ public:
 
 		if (Phase == EStartupPhase::Queued)
 		{
+			// InProcess PIE needs the level editor's viewport; a host without the LevelEditor module (lean editor host, commandlet) asserts in GeneratePIEViewportWindow.
+			if (!FModuleManager::Get().IsModuleLoaded(TEXT("LevelEditor")))
+			{
+				const FString Reason = TEXT("InProcess PIE backend unavailable without the level editor; run world tests via a child editor");
+				UE_LOGF(LogMTFE2EInProc, Display, "%ls", *Reason);
+				MarkSkipped(Reason);
+				return false;
+			}
+
 			// Prior session's async CancelRequestPlaySession would kill our RequestPlaySession.
 			if (GEditor == nullptr || GEditor->PlayWorld != nullptr)
 			{
@@ -982,7 +1003,7 @@ public:
 			}
 			return false;
 		}
-		if (Phase == EStartupPhase::Failed)
+		if (Phase == EStartupPhase::Failed || Phase == EStartupPhase::Skipped)
 		{
 			return false;
 		}
