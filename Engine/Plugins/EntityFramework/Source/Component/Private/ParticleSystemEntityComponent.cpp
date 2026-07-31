@@ -15,6 +15,7 @@
 #include "Net/DataBunch.h"
 #include "Net/UnrealNetwork.h"
 #include "ReplicationEntityComponent.h"
+#include "TimerManager.h"
 #include "VersePredicts.h"
 #include "VerseVM/VVMNames.h"
 
@@ -620,6 +621,24 @@ void particle_system_component::OnAddedToSceneInternal()
 			}
 
 		#if WITH_EDITOR
+			NiagaraComponent->OnSynchronizedWithAssetParameters().AddWeakLambda(this, [this]
+			{
+				// During undo/redo the Niagara component skips reactivation and the transaction does not restore the transient proxy, so reinitialize it once the transaction has completed
+				if (!GIsTransacting || !ParticleSystemProxy || GetWorldChecked()->IsGameWorld() || !Enabled.Get() || !AutoPlayInEditor.Get())
+				{
+					return;
+				}
+
+				GetWorldChecked()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(ParticleSystemProxy.Get(), [this]
+				{
+					UNiagaraComponent* ProxyNiagaraComponent = GetProxyNiagaraComponent();
+					if (ProxyNiagaraComponent && !ProxyNiagaraComponent->IsActive())
+					{
+						ProxyNiagaraComponent->ReinitializeSystem();
+					}
+				}));
+			});
+
 			// When in the editor OnBeginSimulationInternal will not be called so we need to manually activate if required
 			const bool bIsInEditor = !GetWorldChecked()->IsGameWorld();
 			if (bIsInEditor && Enabled.Get() && AutoPlayInEditor.Get())
@@ -644,6 +663,12 @@ void particle_system_component::OnRemovingFromSceneInternal()
 {
 	if (ParticleSystemProxy)
 	{
+#if WITH_EDITOR
+		if (UNiagaraComponent* NiagaraComponent = GetProxyNiagaraComponent())
+		{
+			NiagaraComponent->OnSynchronizedWithAssetParameters().RemoveAll(this);
+		}
+#endif
 		GetWorldChecked()->DestroyActor(ParticleSystemProxy.Get());
 		ParticleSystemProxy = nullptr;
 	}
