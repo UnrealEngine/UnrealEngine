@@ -293,6 +293,15 @@ namespace UE::DebugDraw
 #else
 
 	FORCEINLINE void Line(const FVector&, const FVector&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	struct FLineSubmission
+	{
+		FVector Start;
+		FVector End;
+		FColor Color;
+		float Thickness;
+		EDepthTest Depth;
+	};
+	FORCEINLINE void Lines(TArrayView<const FLineSubmission>) {}
 	FORCEINLINE void Box(const FVector&, const FVector&, const FQuat&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void Sphere(const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void Arrow(const FVector&, const FVector&, float, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
@@ -303,6 +312,7 @@ namespace UE::DebugDraw
 	FORCEINLINE void Frustum(const FMatrix&, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void Cylinder(const FVector&, const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void Circle(const FVector&, const FVector&, float, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
+	FORCEINLINE void Ellipse(const FVector&, const FVector&, const FVector&, int32, const FColor&, float = 0.0f, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void Point(const FVector&, float, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void Triangle(const FVector&, const FVector&, const FVector&, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}
 	FORCEINLINE void Mesh(TArrayView<const FVector>, TArrayView<const int32>, const FColor&, EDepthTest = EDepthTest::AlwaysOnTop) {}

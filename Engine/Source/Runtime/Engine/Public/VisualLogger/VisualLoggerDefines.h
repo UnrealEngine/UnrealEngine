@@ -18,9 +18,13 @@
 #define UE_DEBUG_RECORDING_USING_VLOG ((UE_DEBUG_RECORDING_ENABLED) && !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 #endif
 
-/** Indicates whether the UE_DEBUG_* macros will use immediate debug draw visualization */
+/**
+ * Indicates whether the UE_DEBUG_* macros will use immediate debug draw visualization.
+ * Never enabled on dedicated servers, which cannot render (recording uses UE_DEBUG_RECORDING_ENABLED).
+ * Note: this decouples rendering from ENABLE_VISUAL_LOG - a development dedicated server records with rendering compiled out.
+ */
 #ifndef UE_DEBUG_RENDERING_ENABLED
-#define UE_DEBUG_RENDERING_ENABLED ((ENABLE_VISUAL_LOG) || (UE_ENABLE_DEBUG_DRAWING && !NO_LOGGING))
+#define UE_DEBUG_RENDERING_ENABLED (!UE_SERVER && ((ENABLE_VISUAL_LOG) || (UE_ENABLE_DEBUG_DRAWING && !NO_LOGGING)))
 #endif
 
 /** Indicates whether the analysis of the recorded data is active and dedicated UI and tools should be compiled */

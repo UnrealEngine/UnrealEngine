@@ -24,7 +24,6 @@ namespace UnrealBuildTool.Rules
 				"Engine",
 				"Projects",
 				"RenderCore",
-				"Renderer",
 				"RHI",
 				// SlateCore + Slate are used only by the one-shot glyph table bake at module init
 				// (BakeGlyphTable_GT, gated on UE_DEBUG_RENDERING_ENABLED).
@@ -32,6 +31,13 @@ namespace UnrealBuildTool.Rules
 				"SlateCore",
 				"Slate",
 			});
+
+			// Renderer is only used by the UE_DEBUG_RENDERING_ENABLED render path, which never compiles on servers.
+			// Keep in lockstep with that macro: forcing it to 1 on a server target will fail to link without this dependency.
+			if (Target.Type != TargetType.Server)
+			{
+				PrivateDependencyModuleNames.Add("Renderer");
+			}
 		}
 	}
 }

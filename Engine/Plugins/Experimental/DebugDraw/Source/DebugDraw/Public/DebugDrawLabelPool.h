@@ -4,8 +4,6 @@
 
 #include "VisualLogger/VisualLoggerDefines.h"
 
-#if UE_DEBUG_RENDERING_ENABLED
-
 #include "Containers/StringView.h"
 #include "DebugDraw.h"
 #include "Math/Color.h"
@@ -15,6 +13,7 @@
 
 namespace UE::DebugDraw
 {
+#if UE_DEBUG_RENDERING_ENABLED
 	/**
 	 * Enqueue a world-anchored label into the DebugDraw label pool.
 	 *
@@ -36,8 +35,9 @@ namespace UE::DebugDraw
 		const FColor& Color,
 		FStringView Description,
 		EFrustumCullPolicy FrustumCullPolicy = EFrustumCullPolicy::Apply);
+#else
+	FORCEINLINE void EnqueueLabel(const FVector&, const FColor&, FStringView, EFrustumCullPolicy = EFrustumCullPolicy::Apply) {}
+#endif // UE_DEBUG_RENDERING_ENABLED
 }
 
 #undef UE_API
-
-#endif // UE_DEBUG_RENDERING_ENABLED

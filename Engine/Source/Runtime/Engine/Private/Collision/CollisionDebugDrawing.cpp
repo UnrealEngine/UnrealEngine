@@ -238,4 +238,17 @@ void DrawGeomSweeps(const UWorld* InWorld, const FVector& Start, const FVector& 
 	}
 }
 
+#else // !ENABLE_DRAW_DEBUG
+
+// No-op definitions so unguarded callers still link when debug drawing is compiled out.
+ENGINE_API void DrawLineTraces(const UWorld*, const FVector&, const FVector&, const TArray<FHitResult>&, float) {}
+ENGINE_API void DrawSphereSweeps(const UWorld*, const FVector&, const FVector&, float, const TArray<FHitResult>&, float) {}
+ENGINE_API void DrawBoxSweeps(const UWorld*, const FVector&, const FVector&, const FVector&, const FQuat&, const TArray<FHitResult>&, float) {}
+ENGINE_API void DrawCapsuleSweeps(const UWorld*, const FVector&, const FVector&, float, float, const FQuat&, const TArray<FHitResult>&, float) {}
+ENGINE_API void DrawBoxOverlap(const UWorld*, const FVector&, const FVector&, const FQuat&, TArray<struct FOverlapResult>&, float) {}
+ENGINE_API void DrawSphereOverlap(const UWorld*, const FVector&, float, TArray<struct FOverlapResult>&, float) {}
+ENGINE_API void DrawCapsuleOverlap(const UWorld*, const FVector&, float, float, const FQuat&, TArray<struct FOverlapResult>&, float) {}
+void DrawGeomOverlaps(const UWorld*, const Chaos::FImplicitObject&, const FTransform&, TArray<struct FOverlapResult>&, float) {}
+void DrawGeomSweeps(const UWorld*, const FVector&, const FVector&, const Chaos::FImplicitObject&, const FQuat&, const TArray<FHitResult>&, float) {}
+
 #endif // ENABLE_DRAW_DEBUG

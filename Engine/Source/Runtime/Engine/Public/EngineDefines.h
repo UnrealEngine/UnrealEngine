@@ -11,12 +11,14 @@
 -----------------------------------------------------------------------------*/
 
 #ifndef UE_ENABLE_DEBUG_DRAWING
-	// we can debug render data in Debug/Development builds, or the Editor in Shipping or Test builds (not a common situation, but it is possible)
-	#define UE_ENABLE_DEBUG_DRAWING (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)
+	// we can debug render data in Debug/Development builds, or the Editor in Shipping or Test builds (not a common situation, but it is possible), but never on dedicated servers
+	#define UE_ENABLE_DEBUG_DRAWING (WITH_EDITOR || (!UE_SERVER && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)))
 #endif
 
 #ifndef ENABLE_VISUAL_LOG
-	#define ENABLE_VISUAL_LOG (PLATFORM_DESKTOP && !NO_LOGGING && UE_ENABLE_DEBUG_DRAWING)
+	// Deliberately not derived from UE_ENABLE_DEBUG_DRAWING: visual-log recording stays available on dedicated servers.
+	// Only the rendering path (UE_DEBUG_RENDERING_ENABLED) is gone there.
+	#define ENABLE_VISUAL_LOG (PLATFORM_DESKTOP && !NO_LOGGING && (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST)))
 #endif
 
 // Whether lightmass generates FSHVector2 or FSHVector3. Linked with VER_UE4_INDIRECT_LIGHTING_SH3
