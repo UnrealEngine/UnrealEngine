@@ -11,6 +11,7 @@
 #include "Editor/Constraints/Customizations/Type/FilterOptionPerAxisDetailsCustomization.h"
 #include "Editor/Constraints/Data/ConstraintCreationMainOptionsObject.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/ViewModels/ConstraintsDetailsViewModel.h"
 #include "Editor/Constraints/ViewModels/Creation/ActorPickingViewModel.h"
 #include "Editor/Constraints/ViewModels/Creation/ConstraintCreationViewModel.h"
 #include "Editor/Constraints/Views/Picking/PickConstraintTargetWorkflow.h"
@@ -19,8 +20,12 @@
 #include "PropertyEditorModule.h"
 #include "SPositiveActionButton.h"
 #include "Transform/TransformConstraint.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SCreateConstraint"
 
@@ -30,13 +35,15 @@ void SConstraintCreationForm::Construct(
 	const FArguments& InArgs,
 	const TSharedRef<FConstraintCreationViewModel>& InViewModel,
 	const TSharedRef<FConstraintsAutoModeViewModel>& InAutoModeViewModel,
-	const TSharedRef<FActorPickingViewModel>& InActorPickingViewModel
+	const TSharedRef<FActorPickingViewModel>& InActorPickingViewModel,
+	const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel
 	)
 {
 	ViewModel = InViewModel;
 	AutoModeViewModel = InAutoModeViewModel;
 	ActorPickingViewModel = InActorPickingViewModel;
-	ViewModel->OnRefreshConstraintOptionsObject().AddSP(this, &SConstraintCreationForm::RefreshConstraintOptions);
+	DetailsViewModel = InDetailsViewModel;
+	DetailsViewModel->OnDetailsViewObjectsChanged().AddSP(this, &SConstraintCreationForm::RefreshConstraintOptions);
 
 	// Used when the button is clicked without a child set: pick a child in the viewport, then create the constraint.
 	ChildPickerWorkflow = MakeShared<FPickConstraintTargetWorkflow>(FOnConstrainableChanged::CreateSP(this, &SConstraintCreationForm::OnChildPicked));
@@ -48,17 +55,48 @@ void SConstraintCreationForm::Construct(
 		SNew(SVerticalBox)
 
 		+SVerticalBox::Slot()
-		.AutoHeight()
+		.FillContentHeight(1.f)
 		[
-			MainDetailsView.ToSharedRef()
-		]
+			SNew(SScrollBox)
 
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			OptionsDetailsView.ToSharedRef()
-		]
+			+SScrollBox::Slot()
+			[
+				SNew(SVerticalBox)
+				+SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					MainDetailsView.ToSharedRef()
+				]
 
+				+SVerticalBox::Slot()
+				.FillContentHeight(1.f)
+				[
+					SAssignNew(OptionsSwitcher, SWidgetSwitcher)
+					// Index 0: editable options. Index 1: message shown when incompatible constraint types are selected together.
+					.WidgetIndex_Lambda([this]{ return DetailsViewModel->HasCompatibleEditedObjects() ? 0 : 1; })
+
+					+SWidgetSwitcher::Slot()
+					[
+						OptionsDetailsView.ToSharedRef()
+					]
+
+					+SWidgetSwitcher::Slot()
+					[
+						SNew(SBox)
+						.Padding(16.f)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.AutoWrapText(true)
+							.Justification(ETextJustify::Center)
+							.Text_Lambda([this]{ return DetailsViewModel->GetIncompatibleEditedObjectsText(); })
+						]
+					]
+				]
+			]
+		]
+		
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(8.f, 2.f)
@@ -135,7 +173,7 @@ void SConstraintCreationForm::RegisterConstraintTypeCustomizations() const
 	{
 		OptionsDetailsView->RegisterInstancedCustomPropertyLayout(
 			Class,
-			FOnGetDetailCustomizationInstance::CreateStatic(&FFlattenedConstraintDetailCustomization::MakeInstance)
+			FOnGetDetailCustomizationInstance::CreateStatic(&FFlattenedConstraintDetailCustomization::MakeInstance, DetailsViewModel.ToSharedRef())
 		);
 	};
 	
@@ -150,7 +188,15 @@ void SConstraintCreationForm::RegisterConstraintTypeCustomizations() const
 
 void SConstraintCreationForm::RefreshConstraintOptions() const
 {
-	OptionsDetailsView->SetObject(ViewModel->GetConstraintOptionsObject());
+	// Incompatible selections show the explanatory message instead, so avoid multi-editing objects of different classes.
+	if (DetailsViewModel->HasCompatibleEditedObjects())
+	{
+		OptionsDetailsView->SetObjects(DetailsViewModel->GetDetailsViewObjects());
+	}
+	else
+	{
+		OptionsDetailsView->SetObjects(TArray<UObject*>());
+	}
 }
 
 FReply SConstraintCreationForm::OnCreateConstraintClicked() const

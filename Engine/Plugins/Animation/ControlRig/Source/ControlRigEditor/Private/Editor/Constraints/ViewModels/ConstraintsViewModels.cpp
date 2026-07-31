@@ -2,6 +2,7 @@
 
 #include "ConstraintsViewModels.h"
 
+#include "ConstraintsDetailsViewModel.h"
 #include "Creation/ActorPickingViewModel.h"
 #include "Creation/ConstraintCreationViewModel.h"
 #include "Creation/ConstraintTargetAutoPickerModel.h"
@@ -23,6 +24,7 @@ FConstraintsViewModels::FConstraintsViewModels(FControlRigEditMode& InEditMode, 
 	, TargetAutoPicker(MakeShared<FConstraintTargetAutoPickerModel>(OptionsObject, AutoModeViewModel, SelectionOrderViewModel))
 	, ShapeActorRebindModel(MakeShared<FConstrainableShapeActorRebindModel>(OptionsObject))
 	, ListViewModel(MakeShared<FConstraintsListViewModel>(InEditMode, SelectionViewModel))
+	, DetailsViewModel(MakeShared<FConstraintsDetailsViewModel>(CreationViewModel))
 {}
 
 void FConstraintsViewModels::AddReferencedObjects(FReferenceCollector& Collector)

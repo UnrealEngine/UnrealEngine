@@ -5,8 +5,11 @@
 #include "ControlRigEditorStyle.h"
 #include "Editor.h"
 #include "Editor/Constraints/ViewModels/BakeConstraintsViewModel.h"
+#include "Editor/Constraints/ViewModels/ConstraintsDetailsViewModel.h"
+#include "Editor/Constraints/ViewModels/List/ConstraintListItem.h"
 #include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
 #include "Editor/Constraints/Views/Bake/SBakeConstraintsView.h"
+#include "Transform/TransformConstraint.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ISequencer.h"
@@ -14,6 +17,7 @@
 #include "SConstraintListRow.h"
 #include "Sequencer/EditModeAnimationUtil.h"
 #include "Styling/AppStyle.h"
+#include "Templates/UnrealTemplate.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -27,13 +31,20 @@
 
 namespace UE::ControlRigEditor
 {
-void SConstraintList::Construct(const FArguments& InArgs, const TSharedRef<FConstraintsListViewModel>& InListViewModel)
+void SConstraintList::Construct(
+	const FArguments& InArgs,
+	const TSharedRef<FConstraintsListViewModel>& InListViewModel,
+	const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel
+	)
 {
 	ListViewModel = InListViewModel;
 	ListViewModel->OnListChanged().AddSP(this, &SConstraintList::OnListChanged);
+	
+	DetailsViewModel = InDetailsViewModel;
+	DetailsViewModel->OnDetailsViewObjectsChanged().AddSP(this, &SConstraintList::OnEditedObjectsChanged);
 
 	OnRequestShowDelegate = InArgs._OnRequestShow;
-	
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -151,7 +162,8 @@ TSharedRef<SWidget> SConstraintList::CreateConstraintListView()
 	return SAssignNew(ListView, SListView<TSharedPtr<FConstraintListItem>>)
 		.SelectionMode(ESelectionMode::Multi)
 		.ListItemsSource(&ListViewModel->GetListItems())
-		.OnGenerateRow(this, &SConstraintList::OnGenerateRow);
+		.OnGenerateRow(this, &SConstraintList::OnGenerateRow)
+		.OnSelectionChanged(this, &SConstraintList::OnSelectionChanged);
 }
 
 TSharedRef<SWidget> SConstraintList::CreateBakeButtonRow()
@@ -326,6 +338,37 @@ void SConstraintList::OnListChanged()
 void SConstraintList::OnSelectShowConstraints(EShowConstraints InShowConstraints)
 {
 	ListViewModel->SetShowConstraints(InShowConstraints);
+}
+
+void SConstraintList::OnSelectionChanged(TSharedPtr<FConstraintListItem> InItem, ESelectInfo::Type InSelectInfo)
+{
+	if (bIsSyncingSelection || !ListView.IsValid())
+	{
+		return;
+	}
+
+	const TGuardValue<bool> SyncGuard(bIsSyncingSelection, true);
+
+	DetailsViewModel->ClearEditedConstraints();
+	for (const TSharedPtr<FConstraintListItem>& Item : ListView->GetSelectedItems())
+	{
+		DetailsViewModel->AddEditedConstraint(Cast<UTickableTransformConstraint>(Item->Constraint.Get()));
+	}
+}
+
+void SConstraintList::OnEditedObjectsChanged()
+{
+	if (bIsSyncingSelection || !ListView.IsValid())
+	{
+		return;
+	}
+
+	// The edited set no longer reflects this list's selection (e.g. it reverted to the creation defaults), so drop the stale highlight.
+	if (!DetailsViewModel->IsEditingSelectedObjects())
+	{
+		const TGuardValue<bool> SyncGuard(bIsSyncingSelection, true);
+		ListView->ClearSelection();
+	}
 }
 }
 

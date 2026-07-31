@@ -9,10 +9,15 @@ class IDetailLayoutBuilder;
 
 namespace UE::ControlRigEditor
 {
+class FConstraintsDetailsViewModel;
+
 /**
  * Flattens a constraint's details so that every editable property is displayed under a single
  * "Constraint Options" category, instead of the per-property categories (Offset, Axis Filter, ...)
  * declared on UTickableTransformConstraint and its subclasses.
+ *
+ * The category title reflects what the details view is doing: configuring creation defaults, editing
+ * a single selected constraint, or editing several of the same type.
  *
  * This is registered as an instanced layout on a specific IDetailsView so it only affects that view,
  * leaving the engine class metadata - and any other panel that displays constraints - untouched.
@@ -20,11 +25,18 @@ namespace UE::ControlRigEditor
 class FFlattenedConstraintDetailCustomization : public IDetailCustomization
 {
 public:
-	
-	static TSharedRef<IDetailCustomization> MakeInstance();
+
+	explicit FFlattenedConstraintDetailCustomization(const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel);
+
+	static TSharedRef<IDetailCustomization> MakeInstance(TSharedRef<FConstraintsDetailsViewModel> InDetailsViewModel);
 
 	//~ Begin IDetailCustomization Interface
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	//~ End IDetailCustomization Interface
+
+private:
+
+	/** Knows whether the view is editing selected constraints or configuring creation defaults. */
+	TSharedRef<FConstraintsDetailsViewModel> DetailsViewModel;
 };
 }

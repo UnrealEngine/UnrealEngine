@@ -2,10 +2,11 @@
 
 #include "SConstraintRelationship.h"
 
+#include "ConstraintsManager.h"
 #include "ControlRigEditorStyle.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
-#include "Editor/Constraints/ViewModels/List/ConstraintListItem.h"
+#include "Editor/Constraints/Views/ConstraintLabelUtils.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
@@ -15,10 +16,13 @@
 
 namespace UE::ControlRigEditor
 {
-void SConstraintRelationship::Construct(const FArguments& InArgs, const TSharedPtr<FConstraintListItem>& InItem)
+void SConstraintRelationship::Construct(const FArguments& InArgs)
 {
-	Item = InItem;
+	Constraint = InArgs._Constraint;
+	IsActive = InArgs._IsActive;
 	IsSelected = InArgs._IsSelected;
+
+	const int8 Type = InArgs._Constraint ? FConstraintInfo::GetType(InArgs._Constraint->GetClass()) : 0;
 
 	ChildSlot
 	[
@@ -36,7 +40,7 @@ void SConstraintRelationship::Construct(const FArguments& InArgs, const TSharedP
 			.Padding(FMargin(8.f, 2.f, 3.f, 2.f))
 			[
 				SNew(SImage)
-				.Image(FConstraintInfo::GetBrush(static_cast<uint8>(Item->Type)))
+				.Image(FConstraintInfo::GetBrush(static_cast<uint8>(Type)))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 
@@ -89,7 +93,7 @@ const FSlateBrush* SConstraintRelationship::GetBackgroundBrush() const
 	const bool bIsSelected = IsSelected.Get(false);
 
 	FName BrushName;
-	if (Item->IsActive())
+	if (IsActive.Get(false))
 	{
 		BrushName = bIsSelected ? ActiveSelected : ActiveUnselected;
 	}
@@ -103,15 +107,16 @@ const FSlateBrush* SConstraintRelationship::GetBackgroundBrush() const
 
 FText SConstraintRelationship::GetToolTipText() const
 {
-	if (!Item.IsValid())
+	const UTickableConstraint* ConstraintPin = Constraint.Get();
+	if (!ConstraintPin)
 	{
 		return FText::GetEmpty();
 	}
 
-	const FText ChildLabel = FText::FromString(Item->GetChildLabel());
-	const FText ParentLabel = FText::FromString(Item->GetParentLabel());
+	const FText ChildLabel = FText::FromString(ConstraintLabelUtils::GetChildLabel(ConstraintPin));
+	const FText ParentLabel = FText::FromString(ConstraintLabelUtils::GetParentLabel(ConstraintPin));
 
-	const FText StateText = Item->IsActive()
+	const FText StateText = IsActive.Get(false)
 		? LOCTEXT("Active", "Constraint is active.")
 		: LOCTEXT("Inactive", "Constraint is inactive.");
 
@@ -122,12 +127,12 @@ FText SConstraintRelationship::GetToolTipText() const
 
 FText SConstraintRelationship::GetChildLabelText() const
 {
-	return Item.IsValid() ? FText::FromString(Item->GetChildLabel()) : FText::GetEmpty();
+	return FText::FromString(ConstraintLabelUtils::GetChildLabel(Constraint.Get()));
 }
 
 FText SConstraintRelationship::GetParentLabelText() const
 {
-	return Item.IsValid() ? FText::FromString(Item->GetParentLabel()) : FText::GetEmpty();
+	return FText::FromString(ConstraintLabelUtils::GetParentLabel(Constraint.Get()));
 }
 }
 

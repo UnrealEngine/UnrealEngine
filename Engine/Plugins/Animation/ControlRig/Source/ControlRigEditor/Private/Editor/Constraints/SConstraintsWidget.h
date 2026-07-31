@@ -42,6 +42,8 @@ class FConstraintInfo
 public:
 	static const FSlateBrush* GetBrush(uint8 InType);
 	static int8 GetType(UClass* InClass);
+	/** @return The constraint type's display name (e.g. "Parent") for a constraint class, or empty text if the class is not a known constraint type. */
+	static FText GetConstraintTypeDisplayName(UClass* InClass);
 	static UTickableTransformConstraint* GetConfigurable(ETransformConstraintType InType);
 	static const TArray< UTickableTransformConstraint* >& GetConfigurableConstraints();
 	
