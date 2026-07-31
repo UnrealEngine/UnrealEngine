@@ -109,6 +109,11 @@ namespace UE::UAF
 			}
 		}
 		
+		if (Id == IUAFAnimNodeScalePlayRate::InterfaceId)
+		{
+			return static_cast<IUAFAnimNodeScalePlayRate*>(this);
+		}
+		
 		return FUAFModifierAnimNode::GetInterface(Id, VisitorStack);
 	}
 

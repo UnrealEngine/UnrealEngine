@@ -12,6 +12,9 @@
 #include "UAF/AnimNodes/UAFAnimTreeNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
+#include "Factory/SystemFactory.h"
+#include "Factory/UAFSystemFactoryParams.h"
 
 namespace UE::UAF::AnimNode
 {
@@ -42,6 +45,25 @@ public:
 					UUAFAnimTree* Asset = CastChecked<UUAFAnimTree>(Object);
 					return MakeAnimNode<FUAFAnimTreeNode>(Context, Asset);
 				});
+
+		// Register a built-on-the-fly system that runs a single anim node and writes its pose to the system output
+		// (used to realize modifier-stack entries as systems).
+		{
+			FUAFSystemFactoryParams Params;
+			Params.AddComponent<FUAFRunAnimNodeComponent>();
+			Params.AddPublicVariablesStruct<FUAFRunAnimNodeData>();
+
+			FSystemFactory::RegisterAsset<FUAFSystemFactoryAsset_AnimNode>(
+				MoveTemp(Params),
+				[](const FUAFSystemFactoryAsset_AnimNode& AssetData, FUAFSystemFactoryParams& InOutParams)
+				{
+					ensure(InOutParams.AccessVariablesStruct<FUAFRunAnimNodeData>([&AssetData](FUAFRunAnimNodeData& InData)
+					{
+						InData.Node = AssetData.Node;
+						InData.AttributeSet = AssetData.AttributeSet;
+					}));
+				});
+		}
 	}
 
 	virtual void ShutdownModule() override

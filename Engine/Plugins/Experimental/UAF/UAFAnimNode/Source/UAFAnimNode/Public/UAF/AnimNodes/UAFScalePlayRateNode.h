@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IUAFAnimNodeScalePlayRate.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
@@ -28,7 +29,7 @@ namespace UE::UAF
 	};
 
 	// Anim node instance for scaling the play rate of a child
-	struct FUAFScalePlayRateNode : public FUAFModifierAnimNode, public IUAFAnimNodeTimeline
+	struct FUAFScalePlayRateNode : public FUAFModifierAnimNode, public IUAFAnimNodeTimeline, public IUAFAnimNodeScalePlayRate
 	{
 		typedef FUAFScalePlayRateNodeDesc DescType;
 		
@@ -36,7 +37,7 @@ namespace UE::UAF
 
 		// Sets the play rate
 		// This clears any existing bindings
-		UE_API void SetPlayRate(float PlayRate);
+		UE_API virtual void SetPlayRate(float PlayRate) override;
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;

@@ -19,6 +19,7 @@ struct FUAFValueBundle;
 namespace UE::UAF
 {
 struct FVirtualValueBundle_SystemOutput;
+struct FSystemReference;
 class ISystemOutputAdapter;
 }
 
@@ -128,6 +129,7 @@ private:
 	friend UE::UAF::FVirtualValueBundle_SystemOutput;
 	friend UUAFComponent;
 	friend UE::UAF::Tests::FUAFSystemTests;
+	friend struct UE::UAF::FSystemReference;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
 

@@ -24,6 +24,7 @@
 #include "ControlRigBlueprintGeneratedClass.h"
 #include "UAFControlRigAssetData.h"
 #include "UAF/UAFAssetFactory.h"
+#include "AnimNode/UAFRunAnimNodeComponent.h"
 
 struct FControlRigTraitSharedData_v2;
 
@@ -130,6 +131,30 @@ void FAnimNextControlRigModule::RegisterSystemFactories() const
 						Params.AddPublicVariablesRigVMAsset(AssetData.ControlRigAssetReference.Get());
 					}
 				});
+	}
+
+	// Control-rig entry system: same components + Node/AttributeSet init as the FUAFSystemFactoryAsset_AnimNode
+	// registration (UAFAnimNode module), plus AddPublicVariablesRigVMAsset to expose the rig's variables.
+	{
+		FUAFSystemFactoryParams Params;
+		Params.AddComponent<FUAFRunAnimNodeComponent>();
+		Params.AddPublicVariablesStruct<FUAFRunAnimNodeData>();
+
+		FSystemFactory::RegisterAsset<FUAFSystemFactoryAsset_ControlRig>(
+			MoveTemp(Params),
+			[](const FUAFSystemFactoryAsset_ControlRig& AssetData, FUAFSystemFactoryParams& InOutParams)
+			{
+				ensure(InOutParams.AccessVariablesStruct<FUAFRunAnimNodeData>([&AssetData](FUAFRunAnimNodeData& InData)
+				{
+					InData.Node = AssetData.Node;
+					InData.AttributeSet = AssetData.AttributeSet;
+				}));
+
+				if (AssetData.ControlRigReference.IsValid())
+				{
+					InOutParams.AddPublicVariablesRigVMAsset(AssetData.ControlRigReference.Get());
+				}
+			});
 	}
 }
 

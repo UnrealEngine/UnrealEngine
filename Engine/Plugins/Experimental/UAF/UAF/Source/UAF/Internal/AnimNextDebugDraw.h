@@ -46,6 +46,9 @@ struct FDebugDraw
 {
 public:
 	explicit FDebugDraw(UObject* InOwner);
+	FDebugDraw(const FDebugDraw& InOther) = delete;
+	FDebugDraw& operator=(const FDebugDraw& InOther) = delete;
+	~FDebugDraw();
 
 	// Draw any debug items in DrawInterface
 	void Draw();
