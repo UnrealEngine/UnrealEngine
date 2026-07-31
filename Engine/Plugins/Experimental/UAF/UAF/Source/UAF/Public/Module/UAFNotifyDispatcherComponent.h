@@ -16,7 +16,7 @@ struct FAnimNotifyEventReference;
 struct FAnimNextGraphLODPose;
 struct FUAFNotifyPayload;
 struct FAnimNextModuleInstance;
-class USkeleton;
+class UAbstractSkeletonLabelBinding;
 class UUAFNotifyHandler;
 
 namespace UE::UAF
@@ -57,6 +57,12 @@ struct FUAFNotifyModifierSpawnRequest
 	// The producing span. Its NotifyInstanceID keys the spawned node's lifetime.
 	UPROPERTY()
 	FAnimNotifyEventReference SpanIdentity;
+};
+
+struct FUAFNotifyEvaluationContext
+{
+	FAnimNextGraphLODPose* Pose = nullptr;
+	const UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
 };
 
 // Component used to store and dispatch notifies
@@ -122,11 +128,8 @@ public:
 
 public:
 
-	// Live pose from current anim node update pass.
-	FAnimNextGraphLODPose* CurrentEvaluatedPose = nullptr;
-
-	// Live skeleton from current anim node update pass, to acquire label bindings against
-	const USkeleton* CurrentPoseSkeleton = nullptr;
+	// Live pose from the current anim node update pass with the label binding it was evaluated with.
+	FUAFNotifyEvaluationContext CurrentEvaluationContext;
 
 	// Transient payload per event fire. Exists on component for easy access.
 	const FUAFNotifyPayload* CurrentPayload = nullptr;

@@ -22,6 +22,8 @@ namespace UE::Workspace
 
 struct FAnimNextComponentInstanceData;
 class UUAFSystem;
+class UAbstractSkeletonSetBinding;
+class UAbstractSkeletonLabelBinding;
 struct AnimNextVariableReference;
 struct FUAFBoneTransformLabelBinding;
 // TODO: if a public API is implemented, the forward declaration of this struct would no longer be needed.
@@ -258,6 +260,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF")
 	UAF_API void RemoveModuleEventSubsequent(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName);
 
+	// Returns the abstract skeleton set binding this component will evaluate with.
+	UAbstractSkeletonSetBinding* GetSetBinding() const { return SetBinding; }
+
+	// Returns the abstract skeleton label binding this component will evaluate with.
+	UAbstractSkeletonLabelBinding* GetLabelBinding() const { return LabelBinding; }
+
 	TConstStructView<FUAFSystemFactoryAsset> GetAssetData() const { return AssetData; }
 
 	// can only be called when component is not registered
@@ -375,4 +383,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Animation")
 	uint8 bSetupCharacterMovementDependency : 1 = true;
 	uint8 bCharacterMovementDependencyHasBeenSet : 1 = false;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	TObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Animation")
+	TObjectPtr<UAbstractSkeletonLabelBinding> LabelBinding;
 };

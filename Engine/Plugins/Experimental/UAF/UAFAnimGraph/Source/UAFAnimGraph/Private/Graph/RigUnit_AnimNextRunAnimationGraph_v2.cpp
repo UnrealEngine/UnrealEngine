@@ -14,7 +14,6 @@
 #include "Injection/AnimNextModuleInjectionComponent.h"
 #include "Graph/UAFAnimGraphTrace.h"
 #include "Factory/AnimGraphFactory.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"
 #include "Engine/SkeletalMesh.h"
 #include "Graph/RigUnit_UAFRunAsset.h"

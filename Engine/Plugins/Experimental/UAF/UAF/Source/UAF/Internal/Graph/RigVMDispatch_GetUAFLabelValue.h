@@ -9,7 +9,7 @@
 #include "RigVMDispatch_GetUAFLabelValue.generated.h"
 
 struct FAnimNextGraphLODPose;
-class USkeleton;
+class UAbstractSkeletonLabelBinding;
 
 #define UE_API UAF_API
 
@@ -41,17 +41,17 @@ protected:
 	// The animation-attribute UScriptStruct this variant resolves to (the binding's FAttributeType). Drives the Value output pin type.
 	UE_API virtual const UScriptStruct* GetAttributeType() const;
 
-	// Per-Execute inputs shared by every variant: the label binding, the pose to read (+ its skeleton), and the output address to write.
+	// Per-Execute inputs shared by every variant: the label binding, the pose to read (+ its label binding), and the output address to write.
 	struct FLabelReadContext
 	{
 		const FUAFLabelBinding* Binding = nullptr;
 		const FAnimNextGraphLODPose* Pose = nullptr;
-		const USkeleton* Skeleton = nullptr;
+		const UAbstractSkeletonLabelBinding* SkeletonLabelBinding = nullptr;
 		uint8* ValueAddress = nullptr;
 	};
 
-	// Read the operands and resolve the pose/skeleton from the InputBundle. False (and raises) if there's no pose or no output.
-	static UE_API bool ResolveLabelContext(FRigVMMemoryHandleArray Handles, FLabelReadContext& OutContext);
+	// Read the operands and resolve the pose from the InputBundle. False (and raises) if there's no pose or no output.
+	static UE_API bool ResolveLabelContext(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FLabelReadContext& OutContext);
 
 	// Resolve the label's pose attribute name (curve / animation-attribute key). False (and raises) if unbound.
 	static UE_API bool ResolveAttributeName(const FLabelReadContext& InContext, FName& OutAttributeName);

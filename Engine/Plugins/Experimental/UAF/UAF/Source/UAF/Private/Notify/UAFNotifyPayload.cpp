@@ -107,14 +107,14 @@ void FUAFNotifyPayload::SetEvaluatedPose(FAnimNextGraphLODPose* InEvaluatedPose)
 	EvaluatedPose = InEvaluatedPose;
 }
 
-const USkeleton* FUAFNotifyPayload::GetPoseSkeleton() const
+const UAbstractSkeletonLabelBinding* FUAFNotifyPayload::GetLabelBinding() const
 {
-	return PoseSkeleton;
+	return LabelBinding;
 }
 
-void FUAFNotifyPayload::SetPoseSkeleton(const USkeleton* InPoseSkeleton)
+void FUAFNotifyPayload::SetLabelBinding(const UAbstractSkeletonLabelBinding* InLabelBinding)
 {
-	PoseSkeleton = InPoseSkeleton;
+	LabelBinding = InLabelBinding;
 }
 
 FUAFAssetInstance* FUAFNotifyPayload::GetVariablesOwner() const

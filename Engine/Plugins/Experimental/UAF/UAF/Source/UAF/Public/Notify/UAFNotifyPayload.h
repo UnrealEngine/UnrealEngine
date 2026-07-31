@@ -9,8 +9,8 @@
 #define UE_API UAF_API
 
 class UAnimSequenceBase;
-class USkeleton;
 class UUAFComponent;
+class UAbstractSkeletonLabelBinding;
 struct FAnimNextGraphLODPose;
 struct FUAFAssetInstance;
 
@@ -20,7 +20,7 @@ struct FUAFAssetInstance;
  * Per-instance parameters arrive as pins from FRigVMTrait_UAFNotifyParameters.
  * Native C++ handlers can cast the provided notify to their expected type for this info.
  * 
- * Provides Pose / Skeleton for convience, to keep Native handlers from re-deriving this per notify.
+ * Provides Pose / label binding for convience, to keep Native handlers from re-deriving this per notify.
  * For RigVM events, use FRigUnit_UAFGetNotifyValueBundle for the same info.
  */
 USTRUCT(BlueprintType)
@@ -90,11 +90,11 @@ public:
 	// Sets the live pose ptr for label reads (transient WT data, do not cache).
 	UE_API void SetEvaluatedPose(FAnimNextGraphLODPose* InEvaluatedPose);
 
-	// Get live skeleton for label reads. Raw ptr into transient WT data, do not cache.
-	UE_API const USkeleton* GetPoseSkeleton() const;
+	// Get the label binding the graph ran with. Raw ptr into transient WT data, do not cache.
+	UE_API const UAbstractSkeletonLabelBinding* GetLabelBinding() const;
 
-	// Sets the live skeleton ptr for label reads (transient WT data).
-	UE_API void SetPoseSkeleton(const USkeleton* InPoseSkeleton);
+	// Sets the executing label binding ptr for label reads (transient WT data).
+	UE_API void SetLabelBinding(const UAbstractSkeletonLabelBinding* InLabelBinding);
 
 	// Get live instance owning variables. Raw ptr into transient WT data, do not cache.
 	UE_API FUAFAssetInstance* GetVariablesOwner() const;
@@ -145,8 +145,8 @@ private:
 	// Live pose for bone/abstract-skeleton label reads. Raw ptr into temp WT data, do not cache.
 	FAnimNextGraphLODPose* EvaluatedPose = nullptr;
 
-	// Live skeleton for bone/abstract-skeleton label reads. Raw ptr into temp WT data, do not cache.
-	const USkeleton* PoseSkeleton = nullptr;
+	// Label binding used to map labels to pose attributes. Owned by the system instance.
+	const UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
 
 	// Live shared variable owner the handler can read / write. Raw ptr into temp WT data, do not cache.
 	FUAFAssetInstance* VariablesOwner = nullptr;

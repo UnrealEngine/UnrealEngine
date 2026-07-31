@@ -84,9 +84,9 @@ public:
 	virtual void HandleNotify(UAnimNotify* /*Notify*/, const FUAFNotifyPayload& Payload) override
 	{
 		++FireCount;
-		bHadPose = (Payload.GetEvaluatedPose() != nullptr) && (Payload.GetPoseSkeleton() != nullptr);
-		bResolved1 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding1, Payload.GetPoseSkeleton(), Payload.GetEvaluatedPose(), Transform1);
-		bResolved2 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding2, Payload.GetPoseSkeleton(), Payload.GetEvaluatedPose(), Transform2);
+		bHadPose = (Payload.GetEvaluatedPose() != nullptr) && (Payload.GetLabelBinding() != nullptr);
+		bResolved1 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding1, Payload.GetLabelBinding(), Payload.GetEvaluatedPose(), Transform1);
+		bResolved2 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding2, Payload.GetLabelBinding(), Payload.GetEvaluatedPose(), Transform2);
 	}
 
 	// Set on the CDO by the test before driving.
@@ -173,9 +173,9 @@ public:
 	virtual void HandleNotifyTick(UAnimNotifyState* /*NotifyState*/, const FUAFNotifyPayload& Payload) override
 	{
 		++TickCount;
-		bHadPose = (Payload.GetEvaluatedPose() != nullptr) && (Payload.GetPoseSkeleton() != nullptr);
-		bResolved1 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding1, Payload.GetPoseSkeleton(), Payload.GetEvaluatedPose(), Transform1);
-		bResolved2 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding2, Payload.GetPoseSkeleton(), Payload.GetEvaluatedPose(), Transform2);
+		bHadPose = (Payload.GetEvaluatedPose() != nullptr) && (Payload.GetLabelBinding() != nullptr);
+		bResolved1 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding1, Payload.GetLabelBinding(), Payload.GetEvaluatedPose(), Transform1);
+		bResolved2 = UE::UAF::AbstractSkeleton::FUtils::GetLocalSpaceTransform(Binding2, Payload.GetLabelBinding(), Payload.GetEvaluatedPose(), Transform2);
 	}
 
 	virtual void HandleNotifyEnd(UAnimNotifyState* /*NotifyState*/, const FUAFNotifyPayload& /*Payload*/) override

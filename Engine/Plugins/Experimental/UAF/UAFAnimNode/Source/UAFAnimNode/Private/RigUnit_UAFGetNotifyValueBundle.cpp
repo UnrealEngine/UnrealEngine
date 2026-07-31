@@ -19,7 +19,7 @@ FRigUnit_UAFGetNotifyValueBundle_Execute()
 	const FUAFNotifyDispatcherComponent& Dispatcher = ModuleInstance.GetOrAddComponent<FUAFNotifyDispatcherComponent>();
 
 	// The dispatcher exposes the live evaluated pose only during anim node update. Nullptr elsewhere.
-	if (FAnimNextGraphLODPose* Pose = Dispatcher.CurrentEvaluatedPose)
+	if (FAnimNextGraphLODPose* Pose = Dispatcher.CurrentEvaluationContext.Pose)
 	{
 		Value.SetAs<FVirtualValueBundle_ValueBundle>(*Pose);
 	}

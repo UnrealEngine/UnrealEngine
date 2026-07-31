@@ -3,16 +3,18 @@
 #include "Graph/RigVMDispatch_GetUAFLabelValue.h"
 
 #include "Animation/BuiltInAttributeTypes.h"
-#include "Animation/Skeleton.h"
 #include "Graph/AnimNext_LODPose.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Module/UAFAbstractSkeletonBindingComponent.h"
 #include "ReferencePose.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "RigVMCore/RigVMStruct.h"
+#include "Script/UAFAssetContextData.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonUtils.h"
 #include "UAF/AbstractSkeleton/LabelBinding.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
 #include "UAF/Attributes/EngineAttributes.h"
-#include "UAF/UAFSkeletonUserData.h"
 #include "UAF/ValueRuntime/IVirtualValueBundle.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 
@@ -111,7 +113,7 @@ FRigVMTemplateTypeMap FRigVMDispatch_GetUAFLabelValue::OnNewArgumentType(const F
 	return Types;
 }
 
-bool FRigVMDispatch_GetUAFLabelValue::ResolveLabelContext(FRigVMMemoryHandleArray Handles, FLabelReadContext& OutContext)
+bool FRigVMDispatch_GetUAFLabelValue::ResolveLabelContext(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FLabelReadContext& OutContext)
 {
 	using namespace UE::UAF;
 
@@ -127,14 +129,10 @@ bool FRigVMDispatch_GetUAFLabelValue::ResolveLabelContext(FRigVMMemoryHandleArra
 		return false;
 	}
 
-	// Resolve against the InputBundle pose 
+	// Resolve against the InputBundle pose
 	if (const IVirtualValueBundle* Impl = InputBundle.GetImpl())
 	{
 		OutContext.Pose = Impl->GetLODPose();
-		if (OutContext.Pose != nullptr && OutContext.Pose->LODPose.RefPose != nullptr)
-		{
-			OutContext.Skeleton = OutContext.Pose->LODPose.RefPose->GetSkeletonAsset();
-		}
 	}
 
 	if (OutContext.Pose == nullptr)
@@ -143,15 +141,25 @@ bool FRigVMDispatch_GetUAFLabelValue::ResolveLabelContext(FRigVMMemoryHandleArra
 		return false;
 	}
 
+	const FAnimNextExecuteContext& UAFContext = InContext.GetPublicDataSafe<FAnimNextExecuteContext>();
+	const FUAFAssetContextData& AssetContextData = UAFContext.GetContextData<FUAFAssetContextData>();
+	if (FAnimNextModuleInstance* SystemInstance = AssetContextData.GetInstance().GetRootInstance())
+	{
+		if (const FUAFAbstractSkeletonBindingComponent* BindingComponent = SystemInstance->TryGetComponent<FUAFAbstractSkeletonBindingComponent>())
+		{
+			OutContext.SkeletonLabelBinding = BindingComponent->GetLabelBinding();
+		}
+	}
+
 	return true;
 }
 
 bool FRigVMDispatch_GetUAFLabelValue::ResolveAttributeName(const FLabelReadContext& InContext, FName& OutAttributeName)
 {
-	OutAttributeName = UUAFSkeletonUserData::GetLabelAttributeName(InContext.Skeleton, InContext.Binding->LabelReference);
+	OutAttributeName = InContext.SkeletonLabelBinding != nullptr ? InContext.SkeletonLabelBinding->ResolveAttributeName(InContext.Binding->LabelReference) : NAME_None;
 	if (OutAttributeName.IsNone())
 	{
-		ensureMsgf(false, TEXT("FRigVMDispatch_GetUAFLabelValue: label did not resolve to an attribute name (ensure the skeleton's UAF label binding is set). Leaving output default."));
+		ensureMsgf(false, TEXT("FRigVMDispatch_GetUAFLabelValue: label did not resolve to an attribute name (ensure the graph ran with a label binding that binds this label). Leaving output default."));
 		return false;
 	}
 	return true;
@@ -160,7 +168,7 @@ bool FRigVMDispatch_GetUAFLabelValue::ResolveAttributeName(const FLabelReadConte
 void FRigVMDispatch_GetUAFLabelValue::ExecuteBoneTransform(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
 {
 	FLabelReadContext Context;
-	if (!ResolveLabelContext(Handles, Context))
+	if (!ResolveLabelContext(InContext, Handles, Context))
 	{
 		return;
 	}
@@ -169,9 +177,9 @@ void FRigVMDispatch_GetUAFLabelValue::ExecuteBoneTransform(FRigVMExtendedExecute
 	BoneBinding.LabelReference = Context.Binding->LabelReference;
 
 	FTransform Value = FTransform::Identity;
-	if (!UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(BoneBinding, Context.Skeleton, Context.Pose, Value))
+	if (!UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(BoneBinding, Context.SkeletonLabelBinding, Context.Pose, Value))
 	{
-		ensureMsgf(false, TEXT("FRigVMDispatch_GetUAFLabelValue: bone-transform label did not resolve off the live pose (ensure the skeleton's UAF label binding is set). Returning identity."));
+		ensureMsgf(false, TEXT("FRigVMDispatch_GetUAFLabelValue: bone-transform label did not resolve off the live pose (ensure the graph ran with a label binding that binds this label). Returning identity."));
 	}
 	*reinterpret_cast<FTransform*>(Context.ValueAddress) = Value;
 }
@@ -180,7 +188,7 @@ void FRigVMDispatch_GetUAFLabelValue::ExecuteTransform(FRigVMExtendedExecuteCont
 {
 	FLabelReadContext Context;
 	FName AttributeName;
-	if (!ResolveLabelContext(Handles, Context) || !ResolveAttributeName(Context, AttributeName))
+	if (!ResolveLabelContext(InContext, Handles, Context) || !ResolveAttributeName(Context, AttributeName))
 	{
 		return;
 	}
@@ -195,7 +203,7 @@ void FRigVMDispatch_GetUAFLabelValue::ExecuteFloat(FRigVMExtendedExecuteContext&
 {
 	FLabelReadContext Context;
 	FName AttributeName;
-	if (!ResolveLabelContext(Handles, Context) || !ResolveAttributeName(Context, AttributeName))
+	if (!ResolveLabelContext(InContext, Handles, Context) || !ResolveAttributeName(Context, AttributeName))
 	{
 		return;
 	}
@@ -211,7 +219,7 @@ void FRigVMDispatch_GetUAFLabelValue::ExecuteVector(FRigVMExtendedExecuteContext
 {
 	FLabelReadContext Context;
 	FName AttributeName;
-	if (!ResolveLabelContext(Handles, Context) || !ResolveAttributeName(Context, AttributeName))
+	if (!ResolveLabelContext(InContext, Handles, Context) || !ResolveAttributeName(Context, AttributeName))
 	{
 		return;
 	}
@@ -226,7 +234,7 @@ void FRigVMDispatch_GetUAFLabelValue::ExecuteQuaternion(FRigVMExtendedExecuteCon
 {
 	FLabelReadContext Context;
 	FName AttributeName;
-	if (!ResolveLabelContext(Handles, Context) || !ResolveAttributeName(Context, AttributeName))
+	if (!ResolveLabelContext(InContext, Handles, Context) || !ResolveAttributeName(Context, AttributeName))
 	{
 		return;
 	}
@@ -241,7 +249,7 @@ void FRigVMDispatch_GetUAFLabelValue::ExecuteInteger(FRigVMExtendedExecuteContex
 {
 	FLabelReadContext Context;
 	FName AttributeName;
-	if (!ResolveLabelContext(Handles, Context) || !ResolveAttributeName(Context, AttributeName))
+	if (!ResolveLabelContext(InContext, Handles, Context) || !ResolveAttributeName(Context, AttributeName))
 	{
 		return;
 	}

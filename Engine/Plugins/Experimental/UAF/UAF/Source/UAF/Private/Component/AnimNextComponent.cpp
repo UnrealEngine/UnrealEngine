@@ -14,6 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
+#include "Module/UAFAbstractSkeletonBindingComponent.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/UAFMeshTransformComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -562,14 +563,19 @@ bool UUAFComponent::GetBoneTransformWorld(const FUAFBoneTransformLabelBinding& I
 	// @TODO: UUAFComponent is always bound to SkeletalMeshComponent right now per GetInputData. 
 	// Consider adding an equivalent of this method to ISystemOutputAdapter / Verse pipeline
 	
+	const UAbstractSkeletonLabelBinding* ResolvedLabelBinding = nullptr;
+	SystemReference.ReadComponent<FUAFAbstractSkeletonBindingComponent>(
+		[&ResolvedLabelBinding](TConstStructView<FUAFAbstractSkeletonBindingComponent> InView)
+		{
+			ResolvedLabelBinding = InView.Get().GetLabelBinding();
+		});
+
 	// ReadComponent is the GT-safe synchronous accessor, the output component retains this frame's pose to resolve against.
 	SystemReference.ReadComponent<FUAFSystemOutputComponent>(
-		[&InBinding, &ComponentSpace, &bResolved, &PoseToWorld, &bHavePoseToWorld](TConstStructView<FUAFSystemOutputComponent> InView)
+		[&InBinding, ResolvedLabelBinding, &ComponentSpace, &bResolved, &PoseToWorld, &bHavePoseToWorld](TConstStructView<FUAFSystemOutputComponent> InView)
 		{
 			const FUAFSystemOutputComponent& OutputComponent = InView.Get();
-			const USkeletalMesh* Mesh = OutputComponent.GetSkeletalMesh();
-			const USkeleton* Skeleton = Mesh != nullptr ? Mesh->GetSkeleton() : nullptr;
-			bResolved = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(InBinding, Skeleton, &OutputComponent.GetCurrentPose(), ComponentSpace);
+			bResolved = UE::UAF::AbstractSkeleton::FUtils::GetComponentSpaceTransform(InBinding, ResolvedLabelBinding, &OutputComponent.GetCurrentPose(), ComponentSpace);
 
 			// World anchor: the skeletal mesh component's world transform (offset from the actor on a character).
 			if (const USkeletalMeshComponent* MeshComponent = OutputComponent.GetSkeletalMeshComponent())

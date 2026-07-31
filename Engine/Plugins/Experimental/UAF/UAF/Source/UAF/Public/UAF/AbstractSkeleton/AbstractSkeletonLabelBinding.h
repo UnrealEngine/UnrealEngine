@@ -57,6 +57,10 @@ public:
 	UE_API TOptional<FAbstractSkeleton_LabelBinding> FindBinding(const FUAFLabelReference InLabel) const;
 	UE_API int32 FindBindingIndex(const FUAFLabelReference InLabel);
 
+	// Resolve a label to its bound attribute name.
+	// NAME_None if the label is not bound in this binding.
+	UE_API FName ResolveAttributeName(const FUAFLabelReference InLabel) const;
+
 	UE_API TConstArrayView<FAbstractSkeleton_LabelBinding> GetLabelBindings() const;
 	
 	UE_API TObjectPtr<USkeleton> GetSkeleton() const;
