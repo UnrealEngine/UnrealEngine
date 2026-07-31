@@ -101,6 +101,18 @@ FPreprocessTestResult ExecutePreprocessTest(const FShaderSource& Source)
 	return Result;
 }
 
+bool HasDiagnosticContaining(const FPreprocessTestResult& Result, const char* Substring)
+{
+	for (int Index = 0; Index < Result.NumDiagnostics; ++Index)
+	{
+		if (Result.Diagnostics[Index].message != nullptr && strstr(Result.Diagnostics[Index].message, Substring) != nullptr)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 TEST_CASE("Shaders::ShaderPreprocessor::ConditionalExpressionErrorReporting", "[EditorContext][EngineFilter]")
 {
 	// need this dance of multiple assembled string literal fragments to avoid the C++ preprocessor parsing directives inside the literal
@@ -221,6 +233,68 @@ TEST_CASE("Shaders::ShaderPreprocessor::EmitLineDirective", "[EditorContext][Eng
 	{
 		FAIL_CHECK("No line directive found");
 	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentTrimming", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define CAT(a,b) a##b\n"
+		"int CAT(foo , bar) = 0;\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	REQUIRE(Result.Source != nullptr);
+	CHECK(strstr(Result.Source, "foobar") != nullptr);
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::NestedMacroErrorNamesOuterMacro", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define INNER(a) a\n"
+		"#" "define OUTER(x) x INNER(\n"
+		"OUTER(1)\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	REQUIRE(Result.NumDiagnostics >= 1);
+	CHECK(HasDiagnosticContaining(Result, "INNER"));
+	CHECK(HasDiagnosticContaining(Result, "OUTER"));
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::UnterminatedTokenInMacroArgument", "[EditorContext][EngineFilter]")
+{
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define ONEARG(a) a\n"
+			"ONEARG(\"unterminated"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics >= 1);
+	}
+
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define ONEARG(a) a\n"
+			"ONEARG(x /* unterminated"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics >= 1);
+	}
+
+	{
+		FShaderSource Source(ANSITEXTVIEW(
+			"#" "define ONEARG(a) a\n"
+			"ONEARG(x // unterminated"));
+		FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+		CHECK(Result.NumDiagnostics >= 1);
+	}
+}
+
+TEST_CASE("Shaders::ShaderPreprocessor::MacroArgumentIsEntirelyWhitespace", "[EditorContext][EngineFilter]")
+{
+	FShaderSource Source(ANSITEXTVIEW(
+		"#" "define TWOARG(a,b) a b\n"
+		"int x = TWOARG(/**/ /**/, 1);\n"));
+	FPreprocessTestResult Result = ExecutePreprocessTest(Source);
+	CHECK(Result.NumDiagnostics == 0);
+	REQUIRE(Result.Source != nullptr);
+	CHECK(strstr(Result.Source, "1") != nullptr);
+	CHECK(strstr(Result.Source, "TWOARG") == nullptr);
 }
 
 #endif
