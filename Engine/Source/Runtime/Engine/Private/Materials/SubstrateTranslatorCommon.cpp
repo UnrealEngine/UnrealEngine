@@ -390,9 +390,10 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 		MTV_Decal = 0x100,
 		MTV_PostProcess = 0x200,
 		MTV_LightFunction = 0x400,
+		MTV_BSDF_Volume6Axis = 0x800,
 
 		MTV_SelectOp_ValidMultipleBSDFs = (MTV_BSDF_Slab | MTV_BSDF_Hair | MTV_BSDF_Eye | MTV_BSDF_Toon),	// Unlit cannot be in there yet due to the specific define for it (SUBSTRATE_OPTIMIZED_UNLIT).
-		MTV_WeightOp_AllowedList = (MTV_BSDF_Unlit | MTV_BSDF_Slab | MTV_BSDF_Toon),
+		MTV_WeightOp_AllowedList = (MTV_BSDF_Unlit | MTV_BSDF_Slab | MTV_BSDF_Toon | MTV_BSDF_Volume6Axis),
 		MTV_SelectOp_AllowedList = (MTV_SelectOp_ValidMultipleBSDFs),										// This only works because parameter blending is enforced so there will always be a single BSDF of a single type only. And hair or toon BSDFs will never pass through other operator allowed list.
 		MTV_HorizoOp_AllowedList = MTV_BSDF_Slab,
 		MTV_VerticOp_AllowedList = MTV_BSDF_Slab,
@@ -501,6 +502,10 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				{
 					NotAllowedTypeNames += TEXT("VFogCloud ");
 				}
+				if (!!(FoundNotAllowedTypeMask & MTV_BSDF_Volume6Axis))
+				{
+					NotAllowedTypeNames += TEXT("Volume6Axis ");
+				}
 				if (!!(FoundNotAllowedTypeMask & MTV_UI))
 				{
 					NotAllowedTypeNames += TEXT("UI ");
@@ -590,6 +595,10 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				else if (CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_VOLUMETRICFOGCLOUD)
 				{
 					Out.MaterialType = MTV_BSDF_VFogCloud;
+				}
+				else if (CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS)
+				{
+					Out.MaterialType = MTV_BSDF_Volume6Axis;
 				}
 				else if (CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_HAIR)
 				{
@@ -739,6 +748,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 		//
 		bool bHasUnlit = !!(SubstrateTreeValidation.MaterialType & MTV_BSDF_Unlit);
 		bool bHasVFogCloud = !!(SubstrateTreeValidation.MaterialType & MTV_BSDF_VFogCloud);
+		bool bHasVolume6Axis = !!(SubstrateTreeValidation.MaterialType & MTV_BSDF_Volume6Axis);
 		bool bHasHair = !!(SubstrateTreeValidation.MaterialType & MTV_BSDF_Hair);
 		bool bHasEye = !!(SubstrateTreeValidation.MaterialType & MTV_BSDF_Eye);
 		bool bHasSLW = !!(SubstrateTreeValidation.MaterialType & MTV_BSDF_SLW);
@@ -760,7 +770,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				const bool bUseParameterBlending = bCurrentOpRequestParameterBlending || bInsideParameterBlendingSubTree;
 
 				if (CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_SLAB																													// Any operators
-					|| CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_UNLIT																												// Weight operator
+					|| CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_UNLIT || CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS												// Weight operator
 					|| CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_HAIR || CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_EYE || CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_TOON)	// Select operator
 				{
 					// Update the parameter blending data for BSDFs supporting operators.
@@ -804,6 +814,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 					bHasSLW |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
 					bHasToon |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_TOON;
 					bHasSlab |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_SLAB;
+					bHasVolume6Axis |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS;
 					break;
 				}
 				}
@@ -1299,6 +1310,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 
 						break;
 					}
+					case SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS:
 					case SUBSTRATE_BSDF_TYPE_UNLIT:
 					{
 						// Never stored, it goes directly into the scene as emitted luminance.
@@ -1400,6 +1412,10 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 				{
 					SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.MaterialType = SUBSTRATE_MATERIAL_TYPE_VOLUMETRICFOGCLOUD;
 				}
+				else if (bHasVolume6Axis)
+				{
+					SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.MaterialType = SUBSTRATE_MATERIAL_TYPE_VOLUMETRIC6AXIS;
+				}
 				else if (bHasHair)
 				{
 					SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.MaterialType = SUBSTRATE_MATERIAL_TYPE_HAIR;
@@ -1442,6 +1458,20 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 							SubstrateTranslatorData.Errorf(TEXT("Translucent Toon materials must use Surface Per Pixel Lighting (Material TranslucencyLightingMode = Surface ForwardShading) to look correct.\n"));
 						}
 					}
+				}
+
+				if (bHasVolume6Axis && MaterialInterface)
+				{
+					if (MaterialInterface->GetBlendMode() == EBlendMode::BLEND_TranslucentColoredTransmittance)
+					{
+						// This can work but we do not allow it for now because the Volumetric6Axis BSDF does not produce any colored transmittance.
+						SubstrateTranslatorData.Errorf(TEXT("Volumetric6Axis materials do not support colored transmittance."));
+					}
+					if (!(MaterialInterface->GetBlendMode()== BLEND_TranslucentGreyTransmittance || MaterialInterface->GetBlendMode()== BLEND_AlphaComposite))
+					{
+						SubstrateTranslatorData.Errorf(TEXT("Volumetric6Axis materials can only use TranslucentGreyTransmittance or Composite."));
+					}
+
 				}
 
 				SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.bMaterialOutOfBudgetHasBeenSimplified |= !SubstrateSimplificationStatus.bMaterialFitsInMemoryBudget;

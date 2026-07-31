@@ -5900,6 +5900,11 @@ void UMaterial::RebuildShadingModelField()
 				MaterialDomain = EMaterialDomain::MD_Surface;
 				ShadingModel = MSM_DefaultLit;
 			}
+			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_Volumetric6Axis))
+			{
+				MaterialDomain = EMaterialDomain::MD_Surface;
+				ShadingModel = MSM_DefaultLit;
+			}
 			else if (SubstrateMaterialInfo.HasOnlyShadingModel(SSM_LightFunction))
 			{
 				MaterialDomain = EMaterialDomain::MD_LightFunction;

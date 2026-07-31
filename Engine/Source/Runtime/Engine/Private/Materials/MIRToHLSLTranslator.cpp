@@ -3328,6 +3328,11 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const MIR::F
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_TOON"), TEXT("1"));
 		}
 
+		if (CompilationOutput.SubstrateMaterialCompilationOutput.MaterialType == SUBSTRATE_MATERIAL_TYPE_VOLUMETRIC6AXIS)
+		{
+			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS"), TEXT("1"));
+		}
+
 		const bool bIsWaterDistanceFieldShadowEnabled = IsWaterDistanceFieldShadowEnabled(ShaderPlatform);
 		const bool bIsWaterVSMFilteringEnabled = IsWaterVirtualShadowMapFilteringEnabled(ShaderPlatform);
 		if (ShadingModels.HasShadingModel(MSM_SingleLayerWater) && (bIsWaterDistanceFieldShadowEnabled || bIsWaterVSMFilteringEnabled))

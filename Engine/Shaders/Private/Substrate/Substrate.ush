@@ -278,7 +278,9 @@ struct FSubstrateBSDF
 	float4 InlineVGPRs[3];
 #endif
 
-#if SUBSTRATE_COMPLEXSPECIALPATH	
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+	float4 VGPRs[9];
+#elif SUBSTRATE_COMPLEXSPECIALPATH	
 	float4 VGPRs[7];
 #elif SUBSTRATE_COMPLEXPATH
 	float4 VGPRs[6];
@@ -550,8 +552,13 @@ struct FSubstrateBSDF
 #endif
 
 // Accessors for the BSDF type
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+#define BSDF_GETTYPE(X) SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS
+#define BSDF_SETTYPE(X, NewType)
+#else
 #define BSDF_GETTYPE(X)					READ_BITS(X.State,  BSDF_BIT_COUNT_BSDF_TYPE, BSDF_BIT_OFFSET_BSDF_TYPE)
 #define BSDF_SETTYPE(X, NewType)		WRITE_BITS(X.State, BSDF_BIT_COUNT_BSDF_TYPE, BSDF_BIT_OFFSET_BSDF_TYPE, NewType)
+#endif
 
 // Accessors for shared local bases
 // This assumes Normals[SUBSTRATE_MAX_SHAREDLOCALBASES_REGISTERS]
@@ -675,6 +682,21 @@ struct FSubstrateBSDF
 #define VOLUMETRICFOGCLOUD_ALBEDO(X)	X.VGPRs[0].xyz
 #define VOLUMETRICFOGCLOUD_EXTINCTION(X)X.VGPRs[1].xyz
 #define VOLUMETRICFOGCLOUD_AO(X)		X.VGPRs[0].w
+
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+///////////////////////////////////////////////////////////////////////////////
+// Volumetric 6Axis BSDF members
+#define VOLUMETRIC6AXIS_ALBEDO(X)		X.VGPRs[0].xyz
+#define VOLUMETRIC6AXIS_SCATTABC(X)		X.VGPRs[1].xyz
+#define VOLUMETRIC6AXIS_SCATTDEF(X)		X.VGPRs[2].xyz
+#define VOLUMETRIC6AXIS_AAXIS(X)		X.VGPRs[3].xyz
+#define VOLUMETRIC6AXIS_BAXIS(X)		X.VGPRs[4].xyz
+#define VOLUMETRIC6AXIS_CAXIS(X)		X.VGPRs[5].xyz
+#define VOLUMETRIC6AXIS_DAXIS(X)		X.VGPRs[6].xyz
+#define VOLUMETRIC6AXIS_EAXIS(X)		X.VGPRs[7].xyz
+#define VOLUMETRIC6AXIS_FAXIS(X)		X.VGPRs[8].xyz
+#define VOLUMETRIC6AXIS_PHASEG(X)		X.VGPRs[0].w
+#endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 
 ///////////////////////////////////////////////////////////////////////////////
 // Unlit BSDF members
@@ -2041,6 +2063,55 @@ FSubstrateData GetSubstrateToonBSDF(
 
 	return SubstrateData;
 }
+
+
+// AAxis to FAxis are expected in local tangent space.
+FSubstrateData GetSubstrateVolumetric6AxisBSDF( 
+	float3 Albedo,
+	float3 BakedScatteringABC,
+	float3 BakedScatteringDEF,
+	float3 AAxis,
+	float3 BAxis,
+	float3 CAxis,
+	float3 DAxis,
+	float3 EAxis,
+	float3 FAxis,
+	float PhaseG,
+	float3 Emissive,
+	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
+{
+	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+
+	BSDF_SETISTOPLAYER				(SubstrateData.InlinedBSDF, 1);
+
+	BSDF_SETTYPE					(SubstrateData.InlinedBSDF, SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS);
+	BSDF_SETSHAREDLOCALBASISID		(SubstrateData.InlinedBSDF, SharedLocalBasisIndex);
+	BSDF_SETEMISSIVE				(SubstrateData.InlinedBSDF, Emissive);
+
+	VOLUMETRIC6AXIS_ALBEDO			(SubstrateData.InlinedBSDF) = Albedo;
+	VOLUMETRIC6AXIS_SCATTABC		(SubstrateData.InlinedBSDF) = BakedScatteringABC;
+	VOLUMETRIC6AXIS_SCATTDEF		(SubstrateData.InlinedBSDF) = BakedScatteringDEF;
+	VOLUMETRIC6AXIS_AAXIS			(SubstrateData.InlinedBSDF) = AAxis;
+	VOLUMETRIC6AXIS_BAXIS			(SubstrateData.InlinedBSDF) = BAxis;
+	VOLUMETRIC6AXIS_CAXIS			(SubstrateData.InlinedBSDF) = CAxis;
+	VOLUMETRIC6AXIS_DAXIS			(SubstrateData.InlinedBSDF) = DAxis;
+	VOLUMETRIC6AXIS_EAXIS			(SubstrateData.InlinedBSDF) = EAxis;
+	VOLUMETRIC6AXIS_FAXIS			(SubstrateData.InlinedBSDF) = FAxis;
+	VOLUMETRIC6AXIS_PHASEG			(SubstrateData.InlinedBSDF) = clamp(PhaseG, -0.99, 0.99);
+
+#if SUBSTRATE_INLINE_SHADING
+	SubstrateData.InlinedBSDF.Coverage = 1.0f;
+#endif
+
+#if USE_DEVELOPMENT_SHADERS
+	SubstrateData.PreviewColor			= Albedo;
+#endif
+
+#endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+	return SubstrateData;
+}
+
 
 ///////////////////////////////////////////////////////////////////////////////
 // Raytracing material buffer

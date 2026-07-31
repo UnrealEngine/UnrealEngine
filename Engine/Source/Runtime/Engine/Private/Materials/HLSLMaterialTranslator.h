@@ -1302,6 +1302,13 @@ protected:
 		int32 PatternUVs,
 		int32 Anisotropy, int32 Tangent,
 		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override;
+	virtual int32 SubstrateVolumetric6AxisBSDF(
+		int32 Albedo,
+		int32 BakedScatteringABC, int32 BakedScatteringDEF,
+		int32 AAxis, int32 BAxis, int32 CAxis, int32 DAxis, int32 EAxis, int32 FAxis,
+		int32 PhaseG,
+		int32 EmissiveColor,
+		const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator) override;
 	virtual int32 SubstrateHorizontalMixing(int32 Background, int32 Foreground, int32 Mix, int OperatorIndex, uint32 MaxDistanceFromLeaves) override;
 	virtual int32 SubstrateHorizontalMixingParameterBlending(int32 Background, int32 Foreground, int32 HorizontalMixCodeChunk, int32 NormalMixCodeChunk, const FString& SharedLocalBasisIndexMacro, int32 BackgroundBSDFNormalCodeChunk, int32 ForegroundBSDFNormalCodeChunk, FSubstrateOperator* PromoteToOperator) override;
 	virtual int32 SubstrateVerticalLayering(int32 Top, int32 Base, int32 Thickness, int OperatorIndex, uint32 MaxDistanceFromLeaves) override;

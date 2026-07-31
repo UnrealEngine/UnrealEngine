@@ -2500,6 +2500,11 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_TOON"), TEXT("1"));
 		}
 
+		if (SubstrateTranslatorData.GetMaterialCompilationOutput().SubstrateMaterialCompilationOutput.MaterialType == SUBSTRATE_MATERIAL_TYPE_VOLUMETRIC6AXIS)
+		{
+			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS"), TEXT("1"));
+		}
+
 		if (EnvironmentDefines->bMaterialShadingModelEyeUseCurvature)
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_EYE_USE_CURVATURE"), TEXT("1"));
@@ -13597,6 +13602,64 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 		*SubstrateGetCastParameterCode(PatternUVs, MCT_Float2),
 		*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
+		*SharedLocalBasisIndexMacro,
+		*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext)
+	);
+}
+int32 FHLSLMaterialTranslator::SubstrateVolumetric6AxisBSDF(
+	int32 Albedo,
+	int32 BakedScatteringABC, int32 BakedScatteringDEF,
+	int32 AAxis, int32 BAxis, int32 CAxis, int32 DAxis, int32 EAxis, int32 FAxis,
+	int32 PhaseG,
+	int32 EmissiveColor,
+	const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
+{
+	if (Albedo == INDEX_NONE || BakedScatteringABC == INDEX_NONE || BakedScatteringDEF == INDEX_NONE
+		|| AAxis == INDEX_NONE || BAxis == INDEX_NONE || CAxis == INDEX_NONE
+		|| DAxis == INDEX_NONE || EAxis == INDEX_NONE || FAxis == INDEX_NONE
+		|| PhaseG == INDEX_NONE || EmissiveColor == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	if (PromoteToOperator)
+	{
+		return AddCodeChunk(
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateVolumetric6AxisBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u)"),
+			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+			*SubstrateGetCastParameterCode(Albedo, MCT_Float3),
+			*SubstrateGetCastParameterCode(BakedScatteringABC, MCT_Float3),
+			*SubstrateGetCastParameterCode(BakedScatteringDEF, MCT_Float3),
+			*SubstrateGetCastParameterCode(AAxis, MCT_Float3),
+			*SubstrateGetCastParameterCode(BAxis, MCT_Float3),
+			*SubstrateGetCastParameterCode(CAxis, MCT_Float3),
+			*SubstrateGetCastParameterCode(DAxis, MCT_Float3),
+			*SubstrateGetCastParameterCode(EAxis, MCT_Float3),
+			*SubstrateGetCastParameterCode(FAxis, MCT_Float3),
+			*SubstrateGetCastParameterCode(PhaseG, MCT_Float),
+			*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
+			*SharedLocalBasisIndexMacro,
+			*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
+			PromoteToOperator->Index,
+			PromoteToOperator->BSDFIndex,
+			PromoteToOperator->LayerDepth,
+			PromoteToOperator->bIsBottom ? 1 : 0
+		);
+	}
+
+	return AddCodeChunk(
+		MCT_Substrate, TEXT("GetSubstrateVolumetric6AxisBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
+		*SubstrateGetCastParameterCode(Albedo, MCT_Float3),
+		*SubstrateGetCastParameterCode(BakedScatteringABC, MCT_Float3),
+		*SubstrateGetCastParameterCode(BakedScatteringDEF, MCT_Float3),
+		*SubstrateGetCastParameterCode(AAxis, MCT_Float3),
+		*SubstrateGetCastParameterCode(BAxis, MCT_Float3),
+		*SubstrateGetCastParameterCode(CAxis, MCT_Float3),
+		*SubstrateGetCastParameterCode(DAxis, MCT_Float3),
+		*SubstrateGetCastParameterCode(EAxis, MCT_Float3),
+		*SubstrateGetCastParameterCode(FAxis, MCT_Float3),
+		*SubstrateGetCastParameterCode(PhaseG, MCT_Float),
+		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 		*SharedLocalBasisIndexMacro,
 		*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext)
 	);

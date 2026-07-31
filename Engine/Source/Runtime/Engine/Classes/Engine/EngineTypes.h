@@ -847,6 +847,7 @@ enum ESubstrateShadingModel : int
 	SSM_Decal,
 	SSM_UI,
 	SSM_Toon,
+	SSM_Volumetric6Axis,
 	/** Number of unique shading models. */
 	SSM_NUM,
 };

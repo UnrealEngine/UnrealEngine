@@ -692,6 +692,7 @@ void SMaterialEditorSubstrateWidget::Tick(const FGeometry& AllottedGeometry, con
 				case SUBSTRATE_MATERIAL_TYPE_UI:					MaterialType = TEXT("UI"); break;
 				case SUBSTRATE_MATERIAL_TYPE_DECAL:					MaterialType = TEXT("Decal"); break;
 				case SUBSTRATE_MATERIAL_TYPE_TOON:					MaterialType = TEXT("Toon"); break;
+				case SUBSTRATE_MATERIAL_TYPE_VOLUMETRIC6AXIS:		MaterialType = TEXT("Volumetric 6 Axis"); break;
 				}
 
 				FString MaterialTypeDetail;

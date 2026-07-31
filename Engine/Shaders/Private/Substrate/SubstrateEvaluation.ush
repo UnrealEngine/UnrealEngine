@@ -484,6 +484,56 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 	const float OpaqueBSDFThroughput = 0.0f;
 
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS 
+	//isolate the 6axis evaluation since it is only used by forward shaded translucent material.
+
+	if (BSDF_GETTYPE(BSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS)
+	{
+		float3 DiffuseColor = VOLUMETRIC6AXIS_ALBEDO(BSDFContext.BSDF);
+		Sample.DiffuseColor = DiffuseColor;
+
+		const float3 ScattABC = VOLUMETRIC6AXIS_SCATTABC(BSDFContext.BSDF);
+		const float3 ScattDEF = VOLUMETRIC6AXIS_SCATTDEF(BSDFContext.BSDF);
+		const float3 AAxis = VOLUMETRIC6AXIS_AAXIS(BSDFContext.BSDF);
+		const float3 BAxis = VOLUMETRIC6AXIS_BAXIS(BSDFContext.BSDF);
+		const float3 CAxis = VOLUMETRIC6AXIS_CAXIS(BSDFContext.BSDF);
+		const float3 DAxis = VOLUMETRIC6AXIS_DAXIS(BSDFContext.BSDF);
+		const float3 EAxis = VOLUMETRIC6AXIS_EAXIS(BSDFContext.BSDF);
+		const float3 FAxis = VOLUMETRIC6AXIS_FAXIS(BSDFContext.BSDF);
+		const float PhaseG = VOLUMETRIC6AXIS_PHASEG(BSDFContext.BSDF);
+
+		const float AFactor = saturate(dot(AAxis, BSDFContext.TangentL));
+		const float BFactor = saturate(dot(BAxis, BSDFContext.TangentL));
+		const float CFactor = saturate(dot(CAxis, BSDFContext.TangentL));
+		const float DFactor = saturate(dot(DAxis, BSDFContext.TangentL));
+		const float EFactor = saturate(dot(EAxis, BSDFContext.TangentL));
+		const float FFactor = saturate(dot(FAxis, BSDFContext.TangentL));
+
+		const float IntegratedScattering = dot(ScattABC, float3(AFactor, BFactor, CFactor)) + dot(ScattDEF, float3(DFactor, EFactor, FFactor));
+
+		const float PhaseEval = HenyeyGreensteinPhase(PhaseG, dot(BSDFContext.TangentL, BSDFContext.TangentV));
+
+		// Diffuse integrated from the 6-axis
+		Sample.DiffusePathValue = IntegratedScattering * DiffuseColor * PhaseEval;
+
+		float AreaLight_NoL = 1; 
+		float AreaLight_Falloff = AreaLight.Falloff;
+		Sample.IntegratedDiffuseValue = (ShadowTerms.SurfaceShadow * AreaLight_NoL * AreaLight_Falloff) * Sample.DiffusePathValue * AreaLight.FalloffColor;
+
+		Sample.IntegratedSpecularValue = 0;
+		Sample.SpecularPathValue = 0;
+
+		Sample.DiffusePDF = BSDFContext.SatNoL / PI;
+
+		Sample.EmissivePathValue = BSDF_GETEMISSIVE(BSDFContext.BSDF);
+
+		Sample.ThroughputV = OpaqueBSDFThroughput;
+		Sample.TransmittanceAlongN = OpaqueBSDFThroughput;
+		Sample.bPostProcessSubsurface = false;
+	}
+
+#else // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+
 	const uint BSDFType = BSDF_GETTYPE(BSDFContext.BSDF);
 	switch (BSDFType)
 	{
@@ -1386,6 +1436,8 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 		#endif
 	}
 
+#endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+
 	return Sample;
 }
 
@@ -1701,7 +1753,7 @@ FBxDFEnergyTermsRGB ComputeGGXSpecEnergyTermsRGB_Env(float SafeRoughness, float 
 
 struct FSubstrateEnvLightResult
 {
-	float3 DiffuseNormal;
+	float3 DiffuseNormal; // World normal
 	float3 DiffuseWeight;
 	float3 DiffuseBackFaceWeight;
 
@@ -1731,6 +1783,59 @@ struct FSubstrateEnvLightResult
 FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDFContext, bool bEnableSpecular, FSubstrateIntegrationSettings Settings)
 {
 	FSubstrateEnvLightResult SubstrateEnvLightResult = (FSubstrateEnvLightResult)0;
+
+
+#if MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS 
+	//isolate the 6axis evaluation since it is only used by forward shaded translucent material.
+
+	if (BSDF_GETTYPE(BSDFContext.BSDF) == SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS)
+	{
+		float3 DiffuseColor = VOLUMETRIC6AXIS_ALBEDO(BSDFContext.BSDF);
+
+		const float3 ScattABC = VOLUMETRIC6AXIS_SCATTABC(BSDFContext.BSDF);
+		const float3 ScattDEF = VOLUMETRIC6AXIS_SCATTDEF(BSDFContext.BSDF);
+		const float3 AAxis = VOLUMETRIC6AXIS_AAXIS(BSDFContext.BSDF);
+		const float3 BAxis = VOLUMETRIC6AXIS_BAXIS(BSDFContext.BSDF);
+		const float3 CAxis = VOLUMETRIC6AXIS_CAXIS(BSDFContext.BSDF);
+		const float3 DAxis = VOLUMETRIC6AXIS_DAXIS(BSDFContext.BSDF);
+		const float3 EAxis = VOLUMETRIC6AXIS_EAXIS(BSDFContext.BSDF);
+		const float3 FAxis = VOLUMETRIC6AXIS_FAXIS(BSDFContext.BSDF);
+		const float PhaseG = VOLUMETRIC6AXIS_PHASEG(BSDFContext.BSDF);
+
+		float3 LocalApproxNormal =	AAxis * ScattABC.x +
+									BAxis * ScattABC.y +
+									CAxis * ScattABC.z +
+									DAxis * ScattDEF.x +
+									EAxis * ScattDEF.y +
+									FAxis * ScattDEF.z;
+		const float LocalApproxNormalLengthSquared = dot(LocalApproxNormal, LocalApproxNormal);
+
+		float3 WorldApproxNormal = BSDFContext.TangentBasis[2];
+		if (LocalApproxNormalLengthSquared > 0.0f)
+		{
+			LocalApproxNormal = LocalApproxNormal / sqrt(LocalApproxNormalLengthSquared);
+			WorldApproxNormal = normalize(mul(LocalApproxNormal, BSDFContext.TangentBasis));
+		}
+
+		SubstrateEnvLightResult.DiffuseNormal = WorldApproxNormal;
+		SubstrateEnvLightResult.bPostProcessSubsurface = false;
+
+		SubstrateEnvLightResult.DiffuseColor = DiffuseColor;
+
+		float3 SpecularColor = 0.0f;
+		float3 DiffuseEnvBRDF = 1.0f;
+		EnvBRDFApproxFullyRough(DiffuseEnvBRDF, SpecularColor);
+		SubstrateEnvLightResult.DiffuseWeight = DiffuseColor * DiffuseEnvBRDF;
+
+		SubstrateEnvLightResult.SpecularDirection = SubstrateEnvLightResult.DiffuseNormal;
+		SubstrateEnvLightResult.SpecularWeight = 0;
+		SubstrateEnvLightResult.SpecularSafeRoughness = 0;
+		SubstrateEnvLightResult.SpecularColor = 0;
+
+	}
+
+#else // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
+
 #if SUBSTRATE_EXPERIMENTAL_TOON_GI_REFLECTION
 	SubstrateEnvLightResult.ToonProfileID = -1.0f;
 #endif
@@ -2158,6 +2263,8 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 		//break;
 #endif
 	}
+
+#endif // MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 
 	return SubstrateEnvLightResult;
 }

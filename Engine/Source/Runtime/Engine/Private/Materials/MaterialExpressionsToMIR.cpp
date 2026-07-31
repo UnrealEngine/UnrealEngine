@@ -8216,6 +8216,66 @@ void UMaterialExpressionSubstrateToonBSDF::Build(MIR::FEmitter& Em)
 	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, ToonBSDF);
 }
 
+void UMaterialExpressionSubstrateVolumetric6AxisBSDF::Build(MIR::FEmitter& Em)
+{
+	FSubstrateTranslatorData* SubstrateTranslatorData = Em.GetSubstrateTranslatorData();
+
+	FGuid PathUniqueId = SubstrateTranslatorData->SubstrateTreeStackGetPathUniqueId();
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData->SubstrateCompilationGetOperator(PathUniqueId);
+
+	// This BSDF does not expose any normal input, it always relies on the vertex normal.
+	FValueRef NormalArg = MaterialToMIR::EmitVertexNormal(Em);
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = MIR::RegisterSubstrateSharedLocalBasis(SubstrateTranslatorData, &NormalArg, nullptr);
+	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+	FValueRef SharedLocalBasisIndexMacroArg = EmitSubstrateSharedLocalBasis(Em, NewRegisteredSharedLocalBasis, SubstrateTranslatorData->CurrentSubstrateCompilationContext);
+
+	FValueRef AlbedoArg				= CompileWithDefaultFloat3(Em, Albedo,				0.18f, 0.18f, 0.18f);
+	FValueRef BakedScatteringABCArg	= CompileWithDefaultFloat3(Em, BakedScatteringABC,	1.0f, 1.0f, 1.0f);
+	FValueRef BakedScatteringDEFArg	= CompileWithDefaultFloat3(Em, BakedScatteringDEF,	1.0f, 1.0f, 1.0f);
+	FValueRef PhaseGArg				= CompileWithDefaultFloat1(Em, PhaseG,				0.0f);
+	FValueRef EmissiveColorArg		= CompileWithDefaultFloat3(Em, EmissiveColor,		0.0f, 0.0f, 0.0f);
+
+	auto CompileAxisWithDefaultLocalDirection = [&Em](FExpressionInput& AxisInput, float X, float Y, float Z)
+	{
+		FValueRef LocalAxisArg = CompileWithDefaultFloat3(Em, AxisInput, X, Y, Z);
+		return LocalAxisArg;
+	};
+
+	FValueRef AAxisArg = CompileAxisWithDefaultLocalDirection(AAxis,  1.0f,  0.0f,  0.0f);
+	FValueRef BAxisArg = CompileAxisWithDefaultLocalDirection(BAxis,  0.0f,  1.0f,  0.0f);
+	FValueRef CAxisArg = CompileAxisWithDefaultLocalDirection(CAxis,  0.0f,  0.0f,  1.0f);
+	FValueRef DAxisArg = CompileAxisWithDefaultLocalDirection(DAxis, -1.0f,  0.0f,  0.0f);
+	FValueRef EAxisArg = CompileAxisWithDefaultLocalDirection(EAxis,  0.0f, -1.0f,  0.0f);
+	FValueRef FAxisArg = CompileAxisWithDefaultLocalDirection(FAxis,  0.0f,  0.0f, -1.0f);
+
+	// The shader function takes the shared local bases types as an inout parameter, and the structure it lives on depends
+	// on the compilation context we are currently generating code for.
+	const bool bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == ESubstrateCompilationContext::SCC_FullySimplified;
+	const TCHAR* CodeHLSL = bFullySimplifiedInstruction
+		? TEXT("GetSubstrateVolumetric6AxisBSDF($0, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, Parameters.SharedLocalBasesFullySimplified.Types)")
+		: TEXT("GetSubstrateVolumetric6AxisBSDF($0, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, Parameters.SharedLocalBases.Types)");
+
+	FValueRef Volumetric6AxisBSDF = Em.Extern<MIR::FExternSimpleHLSL>(
+		{
+			MIR::EExternSimpleType::SubstrateData,
+			CodeHLSL
+		},
+		AlbedoArg,
+		BakedScatteringABCArg,
+		BakedScatteringDEFArg,
+		AAxisArg,
+		BAxisArg,
+		CAxisArg,
+		DAxisArg,
+		EAxisArg,
+		FAxisArg,
+		PhaseGArg,
+		EmissiveColorArg,
+		SharedLocalBasisIndexMacroArg);
+
+	FinalizeBSDFAndPromoteToOperatorIfNeeded(Em, SubstrateOperator, Volumetric6AxisBSDF);
+}
+
 void UMaterialExpressionSubstrateLightFunction::Build(MIR::FEmitter& Em)
 {
 	BuildCommon(Em, Color);

@@ -941,6 +941,92 @@ class UMaterialExpressionSubstrateToonBSDF : public UMaterialExpressionSubstrate
 	//~ End UMaterialExpression Interface
 };
 
+
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Volumetric 6 Axes BSDF", meta = (DevelopmentStatus = "Experimental"))
+class UMaterialExpressionSubstrateVolumetric6AxisBSDF : public UMaterialExpressionSubstrateBSDF
+{
+	GENERATED_UCLASS_BODY()
+
+	/**
+	 * Albedo of the volume material. (type = float3, unit = unitless, defaults to 0.18)
+	 */
+	UPROPERTY()
+	FExpressionInput Albedo;
+
+	/**
+	 * The baked light scattering for axes A, B and C in RGB respectively. (type = float3, unit = unitless, defaults to 1.0f)
+	 */
+	UPROPERTY()
+	FExpressionInput BakedScatteringABC;
+
+	/**
+	 * The baked light scattering for axes D, E and F in RGB respectively. (type = float3, unit = unitless, defaults to 1.0f)
+	 */
+	UPROPERTY()
+	FExpressionInput BakedScatteringDEF;
+
+	/**
+	 * The A axis in local space. It must be normalised. (type = float3, unit = unitless, defaults to (1, 0, 0))
+	 */
+	UPROPERTY()
+	FExpressionInput AAxis;
+
+	/**
+	 * The B axis in local space. It must be normalised. (type = float3, unit = unitless, defaults to (0, 1, 0))
+	 */
+	UPROPERTY()
+	FExpressionInput BAxis;
+
+	/**
+	 * The C axis in local space. It must be normalised. (type = float3, unit = unitless, defaults to (0, 0, 1))
+	 */
+	UPROPERTY()
+	FExpressionInput CAxis;
+
+	/**
+	 * The D axis in local space. It must be normalised. (type = float3, unit = unitless, defaults to (-1, 0, 0))
+	 */
+	UPROPERTY()
+	FExpressionInput DAxis;
+
+	/**
+	 * The E axis in local space. It must be normalised. (type = float3, unit = unitless, defaults to (0,-1, 0))
+	 */
+	UPROPERTY()
+	FExpressionInput EAxis;
+
+	/**
+	 * The F axis in local space. It must be normalised. (type = float3, unit = unitless, defaults to (0, 0,-1))
+	 */
+	UPROPERTY()
+	FExpressionInput FAxis;
+
+	/**
+	 * The phase function to make the light scattering more forward or backward. It must be in [-1, 1]. (type = float, unit = unitless, defaults to 0.0)
+	 */
+	UPROPERTY()
+	FExpressionInput PhaseG;
+
+	/**
+	 * Emissive color on top of the surface (type = float3, unit = luminance, defaults to black)
+	 */
+	UPROPERTY()
+	FExpressionInput EmissiveColor;
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override;
+	virtual EMaterialValueType GetInputValueType(int32 InputIndex) override;
+	virtual bool IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard) override;
+	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
+	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex) override;
+#endif
+	//~ End UMaterialExpression Interface
+};
+
 UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Post Process")
 class UMaterialExpressionSubstratePostProcess : public UMaterialExpressionSubstrateBSDF
 {

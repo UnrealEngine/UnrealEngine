@@ -52,7 +52,7 @@ void UpdateSingleBSDFOperatorCoverageTransmittance(
 	float3x3 TangentBasis = SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, CurrentBSDF);
 
 	float Roughness = SubstrateGetBSDFRoughness(CurrentBSDF);
-#if SUBSTRATE_FASTPATH==0
+#if SUBSTRATE_FASTPATH==0 && !MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 	// Combine second roughness to allso affect opqaue and translucent rough refraction
 	const bool bHasHaziness = BSDF_GETHASHAZINESS(CurrentBSDF);
 	BRANCH
@@ -392,7 +392,7 @@ void FSubstrateTree::UpdateAllBSDFWithBottomUpOperatorVisit_Vertical(
 	int OpIndex,
 	int PreviousIsInputA)
 {
-#if SUBSTRATE_INLINE_SHADING
+#if SUBSTRATE_INLINE_SHADING && !MATERIAL_SHADINGMODEL_VOLUMETRIC6AXIS
 
 	// PreviousIsInputA > 0 means it is a BSDF affecting the top layer so we do not affect it by anything for this vertical layering.
 	const bool bBSDFComesFromTopLayer = PreviousIsInputA > 0;

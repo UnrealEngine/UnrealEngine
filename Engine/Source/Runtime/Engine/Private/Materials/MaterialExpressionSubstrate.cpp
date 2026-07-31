@@ -2613,6 +2613,133 @@ FSubstrateOperator* UMaterialExpressionSubstrateToonBSDF::SubstrateGenerateMater
 
 
 
+UMaterialExpressionSubstrateVolumetric6AxisBSDF::UMaterialExpressionSubstrateVolumetric6AxisBSDF(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	struct FConstructorStatics
+	{
+		FText NAME_Substrate;
+		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate BSDFs", "Substrate BSDFs")) {}
+	};
+	static FConstructorStatics ConstructorStatics;
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
+#endif
+}
+
+#if WITH_EDITOR
+int32 UMaterialExpressionSubstrateVolumetric6AxisBSDF::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
+
+	int32 NormalCodeChunk = Compiler->VertexNormal();
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk);
+
+	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+
+	auto CompileAxisWithDefaultLocalDirection = [&](FExpressionInput& AxisInput, float X, float Y, float Z)
+	{
+		const int32 LocalAxisCodeChunk = CompileWithDefaultFloat3(Compiler, AxisInput, X, Y, Z);
+		if (LocalAxisCodeChunk == INDEX_NONE)
+		{
+			return int32(INDEX_NONE);
+		}
+		return LocalAxisCodeChunk;
+	};
+
+	const int32 AAxisCodeChunk = CompileAxisWithDefaultLocalDirection(AAxis,  1.0f,  0.0f,  0.0f);
+	const int32 BAxisCodeChunk = CompileAxisWithDefaultLocalDirection(BAxis,  0.0f,  1.0f,  0.0f);
+	const int32 CAxisCodeChunk = CompileAxisWithDefaultLocalDirection(CAxis,  0.0f,  0.0f,  1.0f);
+	const int32 DAxisCodeChunk = CompileAxisWithDefaultLocalDirection(DAxis, -1.0f,  0.0f,  0.0f);
+	const int32 EAxisCodeChunk = CompileAxisWithDefaultLocalDirection(EAxis,  0.0f, -1.0f,  0.0f);
+	const int32 FAxisCodeChunk = CompileAxisWithDefaultLocalDirection(FAxis,  0.0f,  0.0f, -1.0f);
+
+	int32 OutputCodeChunk = Compiler->SubstrateVolumetric6AxisBSDF(
+		CompileWithDefaultFloat3(Compiler, Albedo, 0.18f, 0.18f, 0.18f),
+		CompileWithDefaultFloat3(Compiler, BakedScatteringABC, 1.0f, 1.0f, 1.0f),
+		CompileWithDefaultFloat3(Compiler, BakedScatteringDEF, 1.0f, 1.0f, 1.0f),
+		AAxisCodeChunk,
+		BAxisCodeChunk,
+		CAxisCodeChunk,
+		DAxisCodeChunk,
+		EAxisCodeChunk,
+		FAxisCodeChunk,
+		CompileWithDefaultFloat1(Compiler, PhaseG, 0.0f),
+		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
+		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
+		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
+
+	return OutputCodeChunk;
+}
+
+void UMaterialExpressionSubstrateVolumetric6AxisBSDF::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Substrate Volumetric 6-Axis BSDF - EXPERIMENTAL"));
+}
+
+EMaterialValueType UMaterialExpressionSubstrateVolumetric6AxisBSDF::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_Substrate;
+}
+
+EMaterialValueType UMaterialExpressionSubstrateVolumetric6AxisBSDF::GetInputValueType(int32 InputIndex)
+{
+	switch (InputIndex)
+	{
+	case 0:
+		return MCT_Float3; // Albedo
+	case 1:
+		return MCT_Float3; // BakedScatteringABC
+	case 2:
+		return MCT_Float3; // BakedScatteringDEF
+	case 3:
+		return MCT_Float3; // AAxis
+	case 4:
+		return MCT_Float3; // BAxis
+	case 5:
+		return MCT_Float3; // CAxis
+	case 6:
+		return MCT_Float3; // DAxis
+	case 7:
+		return MCT_Float3; // EAxis
+	case 8:
+		return MCT_Float3; // FAxis
+	case 9:
+		return MCT_Float1; // PhaseG
+	case 10:
+		return MCT_Float3; // Emissive Color
+	}
+
+	check(false);
+	return MCT_Float1;
+}
+
+bool UMaterialExpressionSubstrateVolumetric6AxisBSDF::IsResultSubstrateMaterial(int32 OutputIndex, TMaterialRecursionGuard<UMaterialExpression> RecursionGuard)
+{
+	return true;
+}
+
+void UMaterialExpressionSubstrateVolumetric6AxisBSDF::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	SubstrateMaterialInfo.AddShadingModel(SSM_Volumetric6Axis);
+	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+}
+
+FSubstrateOperator* UMaterialExpressionSubstrateVolumetric6AxisBSDF::SubstrateGenerateMaterialTopologyTree(
+	struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId());
+	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS;
+	SubstrateOperator.ThicknessIndex = SubstrateTranslatorData.SubstrateThicknessStackGetThicknessIndex();
+	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
+
+	return &SubstrateOperator;
+}
+#endif // WITH_EDITOR
+
+
+
+
 UMaterialExpressionSubstrateToonProfileParameter::UMaterialExpressionSubstrateToonProfileParameter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

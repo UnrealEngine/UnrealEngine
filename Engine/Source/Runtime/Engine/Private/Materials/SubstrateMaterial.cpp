@@ -24,6 +24,8 @@ FString GetSubstrateBSDFName(uint8 BSDFType)
 		return TEXT("SINGLELAYERWATER");
 	case SUBSTRATE_BSDF_TYPE_TOON:
 		return TEXT("TOON");
+	case SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS:
+		return TEXT("VOLUMETRIC6AXIS");
 	}
 	check(false);
 	return "";

@@ -40,6 +40,9 @@
 //define SUBSTRATE_BSDF_TYPE_CUSTOM						7 Reserved for Custom shading model
 // When more than 7 BSDF must exists, please update STATE_BIT_COUNT_BSDF and FSubstrateClassification.ShadingModels packing in Substrate.ush
 
+// Special BSDF types used with forward shading, never stored in GBuffer.
+#define SUBSTRATE_BSDF_TYPE_VOLUMETRIC6AXIS				0xFF
+
 // The size of Substrate material classification tiles on screen
 #define SUBSTRATE_TILE_SIZE								8
 #define SUBSTRATE_TILE_SIZE_DIV_AS_SHIFT				3
