@@ -55,8 +55,6 @@ FLoadingHooks::FLoadingHooks(FUObjectPacket&& InPacket, FUObjectBatch&& InBatch,
 	// {,,UnrealEditor-NessUObject.dll}UE::Ness::FLoadingHooks::PackageCount
 	PackageCount.fetch_add(1, std::memory_order_relaxed);
 
-	Properties.GiveTexts(MoveTemp(State.Texts));
-
 	ExpectNum = uint32(State.LinkerLoad.ExportMap.Num());
 	Num = 0;
 }

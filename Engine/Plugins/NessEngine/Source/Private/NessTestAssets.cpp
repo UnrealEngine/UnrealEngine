@@ -6,6 +6,8 @@
 
 #include "NessTestTypes.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Internationalization/StringTableRegistry.h"
+#include "Misc/DateTime.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
@@ -339,6 +341,55 @@ TArray<UObject*> CreateTestAssets()
 
 		BagTestAsset = CreateTestAsset<UNessPropertyBagTestAsset>(TEXT("NessPropertyBagTestAssetNotModified"));
 		Assets.Add(BagTestAsset);
+	}
+
+	{
+		// Register a string table so the StringTableEntry case resolves on load.
+		const FName StringTableId = TEXT("NessTextTestStringTable");
+		if (!FStringTableRegistry::Get().FindStringTable(StringTableId))
+		{
+			FStringTableRegistry::Get().Internal_NewLocTable(StringTableId, TEXT("NessTextTest"));
+			FStringTableRegistry::Get().Internal_SetLocTableEntry(StringTableId, TEXT("TableKey"), TEXT("String table entry value"));
+		}
+
+		UNessTextTestAsset* TestAsset = CreateTestAsset<UNessTextTestAsset>(TEXT("NessTextTestAssetModified"));
+
+		// Initialize every FText differently from the CDO so the saved instance carries a delta.
+		TestAsset->EmptyOverrideText = FText::GetEmpty();
+		TestAsset->CultureInvariantText = INVTEXT("ModifiedInvariant");
+		TestAsset->LocalizedText = NSLOCTEXT("NessTextTest", "ModifiedKey", "Modified localized source");
+		TestAsset->StringTableText = FText::FromStringTable(StringTableId, TEXT("TableKey"));
+		TestAsset->NamedFormatText = FText::Format(NSLOCTEXT("NessTextTest", "ModifiedNamedFormat", "Modified {Name} has {Count}"), FFormatNamedArguments{ { TEXT("Name"), FText::FromString(TEXT("Modified")) }, { TEXT("Count"), FText::AsNumber(42) } });
+		TestAsset->OrderedFormatText = FText::Format(NSLOCTEXT("NessTextTest", "ModifiedOrderedFormat", "Modified {0} of {1}"), FText::FromString(TEXT("seven")), FText::AsNumber(11));
+		TestAsset->NumberText = FText::AsNumber(1234567);
+		TestAsset->PercentText = FText::AsPercent(0.42);
+		TestAsset->CurrencyText = FText::AsCurrencyBase(650, TEXT("EUR"));
+		TestAsset->DateText = FText::AsDate(FDateTime(2024, 6, 12), EDateTimeStyle::Default, TEXT(""));
+		TestAsset->TimeText = FText::AsTime(FDateTime(2024, 6, 12, 13, 45, 30), EDateTimeStyle::Default, TEXT(""));
+		TestAsset->DateTimeText = FText::AsDateTime(FDateTime(2024, 6, 12, 13, 45, 30), EDateTimeStyle::Default, EDateTimeStyle::Default, TEXT(""));
+		TestAsset->TransformText = FText::FromString(TEXT("MODIFIED")).ToLower();
+
+		// Mirror every kind set above so range elements reconstruct through each per-kind binding.
+		TestAsset->TextArray = {
+			TestAsset->EmptyText,
+			TestAsset->CultureInvariantText,
+			TestAsset->LocalizedText,
+			TestAsset->StringTableText,
+			TestAsset->NamedFormatText,
+			TestAsset->OrderedFormatText,
+			TestAsset->NumberText,
+			TestAsset->PercentText,
+			TestAsset->CurrencyText,
+			TestAsset->DateText,
+			TestAsset->TimeText,
+			TestAsset->DateTimeText,
+			TestAsset->TransformText
+		};
+
+		Assets.Add(TestAsset);
+
+		TestAsset = CreateTestAsset<UNessTextTestAsset>(TEXT("NessTextTestAssetNotModified"));
+		Assets.Add(TestAsset);
 	}
 
 #if WITH_EDITOR

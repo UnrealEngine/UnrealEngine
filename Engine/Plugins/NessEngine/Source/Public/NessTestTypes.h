@@ -7,6 +7,7 @@
 #if WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)
 
 #include "Engine/DataAsset.h"
+#include "Internationalization/Text.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
@@ -175,6 +176,66 @@ public:
 	// Intentionally empty - exercises the null/empty case
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FInstancedPropertyBag EmptyBag;
+};
+
+/** Test asset for exercising FText serialization through the UE::Ness custom bindings. One property
+ *  per supported text kind; each is set to a non-default value on the modified instance so the saved
+ *  delta carries it, and left empty on the not-modified instance. */
+UCLASS()
+class UNessTextTestAsset : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	// Left empty on both instances - exercises the empty FText path.
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText EmptyText;
+
+	// CDO defaults non-empty; the modified instance clears it, so the saved delta is an empty FText
+	// overriding a non-empty default - exercises the empty-payload path through a real delta.
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText EmptyOverrideText = FText::FromString(TEXT("NonEmptyDefault"));
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText CultureInvariantText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText LocalizedText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText StringTableText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText NamedFormatText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText OrderedFormatText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText NumberText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText PercentText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText CurrencyText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText DateText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText TimeText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText DateTimeText;
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FText TransformText;
+
+	// Exercises FText reconstruction through the range-element (ECustomLoadMethod::Construct) path,
+	// which the scalar properties above never hit.
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TArray<FText> TextArray;
 };
 
 #endif // WITH_TESTS && !defined(PLATFORM_COMPILER_IWYU)

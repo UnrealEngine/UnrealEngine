@@ -30,7 +30,7 @@ enum ENessMarker : uint32
 static const FPackageOffsetTable::FFourCc PacketSpotFourCc("ness");
 
 ////////////////////////////////////////////////////////////////////////////////
-FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>* OutTexts)
+FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateUObjectPacket);
 
@@ -80,11 +80,6 @@ FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave, TArray<FText>*
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(BatchWrite);
 	FUObjectPacket Ret = BatchSaver.Write();
-
-	if (OutTexts != nullptr)
-	{
-		*OutTexts = MoveTemp(Properties.GrabTexts());
-	}
 
 	return Ret;
 }

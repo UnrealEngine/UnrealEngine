@@ -229,8 +229,6 @@ static void StringifyUObjectToJsonFile(const UObject* Object)
 
 struct FMemoryPropertyBatch
 {
-	TArray<FText> Texts; // Tricky to serialize intrusively
-
 	static FSoleMemberSpec Spec(FName*, FDeclId Id)
 	{
 		return {Id, GUE.Members.Id, Specify<uint64>()};
@@ -244,22 +242,6 @@ struct FMemoryPropertyBatch
 	static void Load(FName& Out, FStructLoadView In)
 	{
 		Out = FSensitiveName::FromUnstableInt(LoadSole<FSensitiveName::IntType>(In)).ToName();
-	}
-
-	static FSoleMemberSpec Spec(FText*, FDeclId Id)
-	{
-		return {Id, GUE.Members.Id, Specify<int32>()};
-	}
-
-	void Save(FMemberBuilder& Out, const FText& In, const FSaveContext&)
-	{
-		Out.Add(GUE.Members.Id, Texts.Num());
-		Texts.Add(In);
-	}
-
-	void Load(FText& Out, FStructLoadView In) const
-	{
-		Out = Texts[LoadSole<int32>(In)];
 	}
 
 	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id)
@@ -348,7 +330,7 @@ struct FMemoryBatch
 {
 	TArray64<uint8>				Data;
 	TArray<FStructId>			RuntimeIds; // To avoid reindexing schema FType
-	FMemoryPropertyBatch		Properties; // Contains FTexts referenced from Data
+	FMemoryPropertyBatch		Properties;
 };
 
 class FMemoryBatchLoader
@@ -444,19 +426,16 @@ bool ShouldUseHooks(FArchive&);
 struct FArchivedProperties
 {
 	TArray<uint8>			Data;
-	TArray<FText>			Texts;
 };
 
 static constexpr uint32 RoundtripPortFlags = PPF_UseDeprecatedProperties | PPF_ForceTaggedSerialization;
 
-// Match FMemoryPropertyBatch somewhat for a fair comparison, e.g. save FText on side and FName as integer
+// Match FMemoryPropertyBatch somewhat for a fair comparison, e.g. save FName as integer.
 class FPropertyWriter final : public FMemoryWriter
 {
-	TArray<FText>& Texts;
 public:
-	FPropertyWriter(FArchivedProperties& Out) 
+	FPropertyWriter(FArchivedProperties& Out)
 	: FMemoryWriter(Out.Data)
-	, Texts(Out.Texts)
 	{
 		SetPortFlags(RoundtripPortFlags);
 	}
@@ -469,16 +448,6 @@ public:
 		Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), DefaultsClass, reinterpret_cast<uint8*>(Defaults));
 	}
 
-	virtual FArchive& operator<<(FText& Value) override
-	{
-		int32 Idx = INDEX_NONE;
-		if (!Value.IsEmpty())
-		{
-			Idx = Texts.Num();
-			Texts.Add(Value);
-		}
-		return WriteValue(Idx);
-	}
 	virtual FArchive& operator<<(FName& Value) override				{ return WriteValue(FSensitiveName(Value).ToUnstableInt());}
 	virtual FArchive& operator<<(UObject*& Value) override			{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
 	virtual FArchive& operator<<(FObjectPtr& Value) override		{ return WriteValue(reinterpret_cast<uint64&>(Value)); }
@@ -497,11 +466,9 @@ public:
 
 class FPropertyReader final : public FMemoryReader
 {
-	const TArray<FText>& Texts;
 public:
 	FPropertyReader(const FArchivedProperties& Out)
 	: FMemoryReader(Out.Data)
-	, Texts(Out.Texts)
 	{
 		SetPortFlags(RoundtripPortFlags);
 	}
@@ -512,13 +479,6 @@ public:
 		// See DiffClass in UObject::SerializeScriptProperties
 		UClass* DefaultsClass = Object->HasAnyFlags(RF_ClassDefaultObject) ? Class->GetSuperClass() : Class;
 		Class->SerializeTaggedProperties(*this, reinterpret_cast<uint8*>(Object), DefaultsClass, reinterpret_cast<uint8*>(Defaults));
-	}
-
-	virtual FArchive& operator<<(FText& Value) override
-	{ 
-		int32 Idx = ReadValue<int32>();
-		Value = Idx == INDEX_NONE ? FText::GetEmpty() : Texts[Idx];
-		return *this;
 	}
 
 	virtual FArchive& operator<<(FName& Value) override
@@ -1031,7 +991,6 @@ private:
 	uint32 NumExcludedPackages = 0;
 	TArray<FName> PackageNames;
 	TArray<UPackage*> SavedPackages;
-	TMap<FName, TArray<FText>> SavedTexts;
 	TMap<FName, FMountedBatch*> BatchByOriginalName;
 	TMap<FName, FPackagePath> MountedBaselinePackages;
 	TMap<FName, TUniquePtr<FMountedBatch>> MountedPlainpropsPackages;
@@ -1043,8 +1002,7 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 	FName PackageName = LinkerSave.LinkerRoot->GetFName();
 
 	UE_LOGFMT(LogNessUObject, Log, " Saving Ness for {PackageName}...", PackageName);
-	TArray<FText>& Texts = SavedTexts.FindOrAdd(PackageName);
-	FUObjectPacket Packet = CreateUObjectPacket(LinkerSave, &Texts);
+	FUObjectPacket Packet = CreateUObjectPacket(LinkerSave);
 	WriteUObjectPacket(LinkerSave, Packet);
 
 	if (EnumHasAnyFlags(SaveOptions, ERoundtrip::TextMemory | ERoundtrip::TextStable))
@@ -1082,7 +1040,6 @@ void FLinkerSandbox::Empty()
 	BatchByOriginalName.Empty();
 	MountedBaselinePackages.Empty();
 	MountedPlainpropsPackages.Empty();
-	SavedTexts.Empty();
 }
 
 UPackage* FLinkerSandbox::LoadBaselinePackage(UPackage* Package)
@@ -1134,7 +1091,6 @@ FLinkerSandbox::FMountedBatch* FLinkerSandbox::EnsureBegin(UObject* Object)
 		FLoadingHooks::FState State = {
 			.LinkerLoad = LinkerLoad,
 			.NameRemap = RemapPackageName,
-			.Texts = CopyTemp(SavedTexts.FindChecked(Batch.OriginalName)),
 		};
 		Batch.Hooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State));
 		check(Batch.Hooks->GetPacket().IsValid());
@@ -1773,7 +1729,6 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, ERoundtrip InOpt
 	const int32 NumPackagesToSave = SavedPackages.Num();
 
 	bAllAssets = !Objects.Num() && !NumExcludedPackages;
-	SavedTexts.Reserve(NumPackagesToSave);
 	BatchByOriginalName.Reserve(NumPackagesToSave);
 	MountedBaselinePackages.Reserve(NumPackagesToSave);
 	MountedPlainpropsPackages.Reserve(NumPackagesToSave);

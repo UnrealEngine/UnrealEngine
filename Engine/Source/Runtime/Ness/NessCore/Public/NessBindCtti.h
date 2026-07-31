@@ -49,6 +49,18 @@ struct FRequireAll
 	static constexpr EMemberPresence Value = EMemberPresence::RequireAll;
 };
 
+template<typename Binding>
+struct TSelectOccupancy
+{
+	static constexpr EMemberPresence Value = TOccupancyOf<typename Binding::Type>::Value;
+};
+
+template<typename Binding> requires (requires { Binding::Occupancy; })
+struct TSelectOccupancy<Binding>
+{
+	static constexpr EMemberPresence Value = Binding::Occupancy;
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename T, uint32 N, uint32 Alignment>
@@ -341,7 +353,7 @@ struct TScopedStructBinding : FBothStructId, CustomBinding
 		checkf(N > 0 && CustomBinding::MemberIds[N - 1] != FMemberId{},
 			TEXT("Invalid members in custom binding for '%s' (Num=%u)"),
 			*FDebugIds(Ids::GetIndexer()).Print(Both.BindId), N);
-		FStructSpec Decl = { DeclId, Init.Super, Init.Version, TOccupancyOf<T>::Value, CustomBinding::MemberIds, Init.Members };
+		FStructSpec Decl = { DeclId, Init.Super, Init.Version, TSelectOccupancy<CustomBinding>::Value, CustomBinding::MemberIds, Init.Members };
 		Runtime::GetCustoms().BindStruct(BindId, *this, Decl, Init.LoweredInners);
 	}
 

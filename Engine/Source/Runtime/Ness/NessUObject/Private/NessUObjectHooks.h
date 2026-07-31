@@ -69,7 +69,6 @@ struct FLoadingHooks::FState
 {
 	FLinkerLoad&							LinkerLoad;
 	TPair<FSensitiveName, FSensitiveName>	NameRemap;
-	TArray<FText>							Texts;
 };
 
 } // namespace UE::Ness

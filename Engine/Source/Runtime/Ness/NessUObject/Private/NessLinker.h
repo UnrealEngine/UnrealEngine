@@ -9,7 +9,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 class FLinkerLoad;
 class FLinkerSave;
-class FText;
 struct FLazyObjectPtr;
 struct FSoftObjectPath;
 struct FSoftObjectPtr;
@@ -82,14 +81,12 @@ struct TCustomPropertyBindings
 	TCustomPropertyBindings(BatchType& Batch, const FCustomBindings& Underlay)
 	: Overlay(Underlay)
 	, Name(Batch)
-	, Text(Batch)
 	, ObjectPtr(Batch)
 	, SoftObjectPtr(Batch)
 	, WeakObjectPtr(Batch)
 	, LazyObjectPtr(Batch)
 	{
 		Bind(GUE.Structs.Name, Name);
-		Bind(GUE.Structs.Text, Text);
 		Bind(GUE.Structs.ClassPtr, ObjectPtr); // TSubclassOf<> is essentially a TObjectPtr
 		Bind(GUE.Structs.ObjectPtr, ObjectPtr);
 		Bind(GUE.Structs.SoftObjectPtr, SoftObjectPtr);
@@ -105,7 +102,6 @@ struct TCustomPropertyBindings
 
 	FCustomBindingsOverlay								Overlay;
 	TCustomPropertyBinding<FName, BatchType>			Name;
-	TCustomPropertyBinding<FText, BatchType>			Text;
 	TCustomPropertyBinding<FObjectHandle, BatchType>	ObjectPtr;
 	TCustomPropertyBinding<FSoftObjectPtr, BatchType>	SoftObjectPtr;
 	TCustomPropertyBinding<FWeakObjectPtr, BatchType>	WeakObjectPtr;
@@ -126,7 +122,6 @@ struct FLinkerPropertyBatch
 	static FSoleMemberSpec Spec(FObjectHandle*, FDeclId Id);
 	static FSoleMemberSpec Spec(FSoftObjectPath*, FDeclId Id);
 	static FSoleMemberSpec Spec(FSoftObjectPtr*, FDeclId Id);
-	static FSoleMemberSpec Spec(FText*, FDeclId Id);
 	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id);
 
 	static void Load(FLazyObjectPtr& Out, FStructLoadView In);
@@ -134,7 +129,6 @@ struct FLinkerPropertyBatch
 	void Load(FObjectHandle& Out, FStructLoadView In);
 	void Load(FSoftObjectPath& Out, FStructLoadView In);
 	void Load(FSoftObjectPtr& Out, FStructLoadView In);
-	void Load(FText& Out, FStructLoadView In) const;
 	void Load(FWeakObjectPtr& Out, FStructLoadView In);
 
 	static void Save(FMemberBuilder& Out, const FLazyObjectPtr& In, const FSaveContext& Ctx);
@@ -142,11 +136,7 @@ struct FLinkerPropertyBatch
 	void Save(FMemberBuilder& Out, const FObjectHandle& In, const FSaveContext&);
 	void Save(FMemberBuilder& Out, const FSoftObjectPath& In, const FSaveContext& Ctx);
 	void Save(FMemberBuilder& Out, const FSoftObjectPtr& In, const FSaveContext& Ctx);
-	void Save(FMemberBuilder& Out, const FText& In, const FSaveContext&);
 	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx);
-
-	TArray<FText>& GrabTexts();
-	void GiveTexts(TArray<FText>&& InTexts);
 
 private:
 	union
@@ -155,8 +145,6 @@ private:
 		FLinkerLoad* LinkerLoad;
 		const FLinker* Linker;
 	};
-
-	TArray<FText> Texts; // Tricky to serialize non-intrusively
 };
 
 struct FLinkerPropertyBindings

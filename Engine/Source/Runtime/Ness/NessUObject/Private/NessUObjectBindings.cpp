@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessUObjectBindingsInternal.h"
+#include "NessFTextBindings.h"
 #include "NessPropertyBindingFactories.h"
 #include "NessRoundtripTest.h"
 #include "NessUObjectHooks.h"
@@ -5182,6 +5183,27 @@ struct FNessBindingScope
 	TScopedStructBinding<FPropertyBagMeta, FDefaultRuntime> PropertyBagMeta{GUE.Structs.PropertyBagMeta};
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast{FBothStructId{GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate}};
+
+	// FText: a top-level binding at GUE.Structs.Text saving one dynamic-struct payload, dispatched to one of the per-kind bindings below.
+	TScopedEnumDeclaration<ERoundingMode, EEnumMode::Flat, FDefaultRuntime> RoundingMode;
+	TScopedStructBinding<FNumberFormattingOptions, FDefaultRuntime> NumberFormattingOptions;
+	TScopedStructBinding<FText, FDefaultRuntime> Text{GUE.Structs.Text};
+	TScopedStructBinding<FTextId, FDefaultRuntime> TextId;
+	TScopedStructBinding<FTextFormat, FDefaultRuntime> TextFormat;
+	TScopedStructBinding<FFormatArgumentValue, FDefaultRuntime> FormatArgumentValue;
+	TScopedStructBinding<FTextNamedFormatBinding::FTextArgumentPair, FDefaultRuntime, TPairBinding<FString, FFormatArgumentValue>> TextArgumentPair;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextInvariantBinding> TextInvariant;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextLocalizedBinding> TextLocalized;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextStringTableBinding> TextStringTable;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextNamedFormatBinding> TextNamedFormat;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextOrderedFormatBinding> TextOrderedFormat;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextAsNumberBinding> TextAsNumber;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextAsPercentBinding> TextAsPercent;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextAsCurrencyBinding> TextAsCurrency;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextAsDateBinding> TextAsDate;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextAsTimeBinding> TextAsTime;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextAsDateTimeBinding> TextAsDateTime;
+	TScopedStructBinding<FText, FDefaultRuntime, FTextTransformBinding> TextTransform;
 
 	TScopedEnumDeclaration<EClassFlags, EEnumMode::Flag, FDefaultRuntime> ClassFlags;
 	TScopedEnumDeclaration<EFunctionFlags, EEnumMode::Flag, FDefaultRuntime> FunctionFlags;

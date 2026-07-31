@@ -6,7 +6,6 @@
 #include "NessUObjectBindingsInternal.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/LinkerSave.h"
-#include "UObject/TextProperty.h"
 
 namespace UE::Private::Serialization
 {
@@ -20,7 +19,6 @@ namespace UE::Ness
 {
 
 template <> bool DiffProperty(const FName& A, const FName& B) { return !A.IsEqual(B, ENameCase::CaseSensitive); }
-template <> bool DiffProperty(const FText& A, const FText& B) { return !FTextProperty::Identical_Implementation(A, B, 0); }
 template <> bool DiffProperty(const FObjectHandle& A, const FObjectHandle& B) { return A != B; }
 template <> bool DiffProperty(const FSoftObjectPath& A, const FSoftObjectPath& B) { return A != B; }
 template <> bool DiffProperty(const FWeakObjectPtr& A, const FWeakObjectPtr& B) { return A != B; }
@@ -77,28 +75,6 @@ void FLinkerPropertyBatch::Load(FName& Out, FStructLoadView In)
 	else
 	{
 		Out = FName();
-	}
-}
-
-FSoleMemberSpec FLinkerPropertyBatch::Spec(FText*, FDeclId Id)
-{
-	return {Id, GUE.Members.Id, Specify<int32>()};
-}
-
-void FLinkerPropertyBatch::Save(FMemberBuilder& Out, const FText& In, const FSaveContext&)
-{
-	Out.Add(GUE.Members.Id, Texts.Num());
-	Texts.Add(In);
-}
-
-void FLinkerPropertyBatch::Load(FText& Out, FStructLoadView In) const
-{
-	//
-	// TODO: custom binds for FText are required. after which this if-guard should be removed.
-	//
-	if (uint32 Index = LoadSole<int32>(In); Index < uint32(Texts.Num()))
-	{
-		Out = Texts[Index];
 	}
 }
 
@@ -230,16 +206,6 @@ void FLinkerPropertyBatch::Load(FLazyObjectPtr& Out, FStructLoadView In)
 {
 	Out.ResetWeakPtr();
 	LoadSoleStruct(&Out.GetUniqueID(), In);
-}
-
-TArray<FText>& FLinkerPropertyBatch::GrabTexts()
-{
-	return Texts;
-}
-
-void FLinkerPropertyBatch::GiveTexts(TArray<FText>&& InTexts)
-{
-	Texts = MoveTemp(InTexts);
 }
 
 } // namespace UE::Ness
