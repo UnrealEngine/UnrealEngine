@@ -162,7 +162,7 @@ namespace
 			IFXModuleConverter* ModuleConverter = Registry.FindModuleConverter(Module->GetClass());
 			if (ModuleConverter == nullptr)
 			{
-				EmitterCtx->Log(FString::Printf(TEXT("Skipped converting module \"%s\": no converter script for module."), *Module->GetName()), ENiagaraMessageSeverity::Warning);
+				EmitterCtx->Log(FString::Printf(TEXT("Skipped converting module \"%s\": no converter script for module."), *Module->GetClass()->GetName()), ENiagaraMessageSeverity::Warning);
 				continue;
 			}
 

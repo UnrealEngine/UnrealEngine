@@ -12,8 +12,6 @@
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/Size/ParticleModuleSizeMultiplyLife.h"
 
-using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
-
 class FCascadeSizeMultiplyLifeConverter : public IFXModuleConverter
 {
 public:
@@ -47,6 +45,8 @@ private:
 	void ConvertRibbonSize(UParticleModuleSizeMultiplyLife* Module, UCascadeConvEmitterContext* Emitter, UNiagaraRendererProperties* Renderer)
 	{
 		using namespace CascadeConv;
+		using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
+
 		if (!Module->MultiplyX) { return; }
 
 		FDistributionConversionOptions Options;
@@ -114,6 +114,8 @@ private:
 	void ConvertSpriteSize(UParticleModuleSizeMultiplyLife* Module, UParticleModuleRequired* Required, UCascadeConvEmitterContext* Emitter)
 	{
 		using namespace CascadeConv;
+		using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
+
 		if (!Module->MultiplyX && !Module->MultiplyY) { return; }
 
 		// Stacked Size By Life modules chain by giving each its own ScaleSpriteSize instance: the first scales

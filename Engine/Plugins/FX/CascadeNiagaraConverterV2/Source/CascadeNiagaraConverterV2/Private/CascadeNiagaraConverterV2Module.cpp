@@ -4,7 +4,9 @@
 
 #include "CascadeConvOptions.h"
 #include "CascadeToNiagaraConverterV2.h"
+#include "Tools/CascadeConvConversionReport.h"
 #include "UI/SCascadeConvertOptionsDialog.h"
+#include "UI/SCascadeConvWarningsWindow.h"
 
 #include "ContentBrowserModule.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -99,14 +101,24 @@ void FCascadeNiagaraConverterV2Module::ExecuteConvert(TArray<UParticleSystem*> C
 	const FCascadeConvOptions Options = OptionsDialog->GetOptions();
 
 	const double StartTime = FPlatformTime::Seconds();
+	TArray<FCascadeConvConversionReport> Reports;
+	Reports.SetNum(Options.bShowWarningsWindow ? CascadeSystems.Num() : 0);
+
 	FScopedSlowTask SlowTask(static_cast<float>(CascadeSystems.Num()), LOCTEXT("ConvertingSystemsV2", "Converting Cascade systems to Niagara (V2)..."));
 	SlowTask.MakeDialog();
-	for (UParticleSystem* CascadeSystem : CascadeSystems)
+	for (int32 Index = 0; Index < CascadeSystems.Num(); ++Index)
 	{
+		UParticleSystem* CascadeSystem = CascadeSystems[Index];
 		SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("ConvertingSystemV2Fmt", "Converting {0}..."), FText::FromString(CascadeSystem != nullptr ? CascadeSystem->GetName() : TEXT("?"))));
-		FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), nullptr, Options);
+		FCascadeConvConversionReport* Report = Options.bShowWarningsWindow ? &Reports[Index] : nullptr;
+		FCascadeToNiagaraConverterV2::ConvertSystem(CascadeSystem, TEXT("_ConvertedV2"), Report, Options);
 	}
 	UE_LOG(LogFXConverterV2, Log, TEXT("V2 conversion of %d system(s) took %.2fs."), CascadeSystems.Num(), FPlatformTime::Seconds() - StartTime);
+
+	if (Options.bShowWarningsWindow)
+	{
+		SCascadeConvWarningsWindow::Show(Reports);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

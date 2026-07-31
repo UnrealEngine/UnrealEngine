@@ -125,6 +125,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Enum_FPSPlayrate;
 	extern const TCHAR* const Enum_GPUCollisionType;
 	extern const TCHAR* const Enum_InactiveMode;
+	extern const TCHAR* const Enum_InfiniteLoopDuration;
 	extern const TCHAR* const Enum_IntegerConversionMode;
 	extern const TCHAR* const Enum_KillVolumeOptions;
 	extern const TCHAR* const Enum_LWCConvertPosToVec;

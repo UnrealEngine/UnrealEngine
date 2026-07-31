@@ -19,6 +19,7 @@ namespace
 	const TCHAR* GConfigSection = TEXT("CascadeNiagaraConverterV2");
 	const TCHAR* GConfigLightweightKey = TEXT("bConvertToLightweightEmitters");
 	const TCHAR* GConfigWorldSpaceLightweightKey = TEXT("bConvertWorldSpaceToLightweight");
+	const TCHAR* GConfigShowWarningsKey = TEXT("bShowWarningsWindow");
 }
 
 void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
@@ -31,6 +32,10 @@ void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
 	bool bLastWorldSpaceLightweight = false;
 	GConfig->GetBool(GConfigSection, GConfigWorldSpaceLightweightKey, bLastWorldSpaceLightweight, GEditorPerProjectIni);
 	Options.bConvertWorldSpaceToLightweight = bLastWorldSpaceLightweight;
+
+	bool bLastShowWarnings = false;
+	GConfig->GetBool(GConfigSection, GConfigShowWarningsKey, bLastShowWarnings, GEditorPerProjectIni);
+	Options.bShowWarningsWindow = bLastShowWarnings;
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("Title", "Convert To Niagara (V2) - Options"))
@@ -64,6 +69,17 @@ void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
 						SNew(STextBlock)
 						.Text(LOCTEXT("WorldSpaceLightweight", "Also convert world-space emitters (motion may differ)"))
 						.ToolTipText(LOCTEXT("WorldSpaceLightweightTooltip", "Stateless emitters always simulate in local space. By default a world-space Cascade emitter falls back to the stateful stack; enable this to convert it to Lightweight anyway (position-affecting motion may differ)."))
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				[
+					SNew(SCheckBox)
+					.IsChecked(this, &SCascadeConvertOptionsDialog::GetShowWarningsCheckState)
+					.OnCheckStateChanged(this, &SCascadeConvertOptionsDialog::OnShowWarningsCheckChanged)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ShowWarnings", "Show conversion warnings in a window afterwards"))
+						.ToolTipText(LOCTEXT("ShowWarningsTooltip", "After the batch finishes, open a window listing every conversion warning and error, sorted by asset, emitter, then message."))
 					]
 				]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.0f, 8.0f, 0.0f, 0.0f)
@@ -106,6 +122,7 @@ FReply SCascadeConvertOptionsDialog::OnButtonClick(EAppReturnType::Type ButtonID
 	{
 		GConfig->SetBool(GConfigSection, GConfigLightweightKey, Options.bConvertToLightweightEmitters, GEditorPerProjectIni);
 		GConfig->SetBool(GConfigSection, GConfigWorldSpaceLightweightKey, Options.bConvertWorldSpaceToLightweight, GEditorPerProjectIni);
+		GConfig->SetBool(GConfigSection, GConfigShowWarningsKey, Options.bShowWarningsWindow, GEditorPerProjectIni);
 	}
 	RequestDestroyWindow();
 	return FReply::Handled();
@@ -129,6 +146,16 @@ ECheckBoxState SCascadeConvertOptionsDialog::GetWorldSpaceLightweightCheckState(
 void SCascadeConvertOptionsDialog::OnWorldSpaceLightweightCheckChanged(ECheckBoxState NewState)
 {
 	Options.bConvertWorldSpaceToLightweight = (NewState == ECheckBoxState::Checked);
+}
+
+ECheckBoxState SCascadeConvertOptionsDialog::GetShowWarningsCheckState() const
+{
+	return Options.bShowWarningsWindow ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SCascadeConvertOptionsDialog::OnShowWarningsCheckChanged(ECheckBoxState NewState)
+{
+	Options.bShowWarningsWindow = (NewState == ECheckBoxState::Checked);
 }
 
 bool SCascadeConvertOptionsDialog::IsWorldSpaceLightweightEnabled() const

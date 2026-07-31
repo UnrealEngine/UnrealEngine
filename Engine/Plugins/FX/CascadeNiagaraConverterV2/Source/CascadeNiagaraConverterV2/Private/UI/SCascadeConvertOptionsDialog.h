@@ -36,6 +36,9 @@ private:
 	void OnWorldSpaceLightweightCheckChanged(ECheckBoxState NewState);
 	bool IsWorldSpaceLightweightEnabled() const;
 
+	ECheckBoxState GetShowWarningsCheckState() const;
+	void OnShowWarningsCheckChanged(ECheckBoxState NewState);
+
 	FCascadeConvOptions Options;
 	EAppReturnType::Type UserResponse = EAppReturnType::Cancel;
 };

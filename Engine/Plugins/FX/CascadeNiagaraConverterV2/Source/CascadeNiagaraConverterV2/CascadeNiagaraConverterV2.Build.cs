@@ -12,6 +12,7 @@ public class CascadeNiagaraConverterV2 : ModuleRules
 			new string[]
 			{
 				"CascadeRuntime",
+				"InputCore",
 				"MessageLog",
 				"AssetTools",
 				"UnrealEd",

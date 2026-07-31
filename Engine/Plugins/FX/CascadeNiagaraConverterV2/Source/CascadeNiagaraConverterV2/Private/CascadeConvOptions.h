@@ -14,4 +14,7 @@ struct FCascadeConvOptions
 	/** Stateless emitters always simulate in local space. By default a world-space Cascade emitter falls back to the
 	 *  stateful stack (fidelity). When true, world-space emitters are also converted to Lightweight — motion may differ. */
 	bool bConvertWorldSpaceToLightweight = false;
+
+	/** When true, a summary window listing every conversion warning/error (asset -> emitter -> message) opens after the batch. */
+	bool bShowWarningsWindow = false;
 };

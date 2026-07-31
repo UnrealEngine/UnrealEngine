@@ -32,15 +32,15 @@
 
 namespace CascadeConv
 {
-	using EComp = FDistributionConversionOptions::EVectorComponent;
-
 	FDistributionConversionOptions::FDistributionConversionOptions()
 	{
 		CurveIndex.Set<FName>(CascadeConvPaths::Attr_ParticlesNormalizedAge);
 	}
 
-	namespace
+	namespace CascadeNiagaraDistributionsPrivate
 	{
+		using EComp = FDistributionConversionOptions::EVectorComponent;
+
 		// A converted constant value, either a scalar or a vector.
 		struct FVal
 		{
@@ -555,6 +555,8 @@ namespace CascadeConv
 
 	bool DistributionComponentAlwaysEquals(UDistribution* Distribution, float Value, FDistributionConversionOptions::EVectorComponent Component)
 	{
+		using namespace CascadeNiagaraDistributionsPrivate;
+
 		ECascadeConvDistributionType Type;
 		ECascadeConvDistributionValueType ValueType;
 		GetDistributionType(Distribution, Type, ValueType);
@@ -585,16 +587,19 @@ namespace CascadeConv
 
 	UCascadeConvScriptInput* CreateScriptInputRandomRangeFloat(float Min, float Max, const FDistributionConversionOptions& Options)
 	{
+		using namespace CascadeNiagaraDistributionsPrivate;
 		return MakeRandomRangeFromValues(FVal::Scalar(Min), FVal::Scalar(Max), Options);
 	}
 
 	UCascadeConvScriptInput* CreateScriptInputRandomRangeVector(const FVector& Min, const FVector& Max, const FDistributionConversionOptions& Options)
 	{
+		using namespace CascadeNiagaraDistributionsPrivate;
 		return MakeRandomRangeFromValues(FVal::Vec(Min), FVal::Vec(Max), Options);
 	}
 
 	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, FName CurveIndex)
 	{
+		using namespace CascadeNiagaraDistributionsPrivate;
 		FDistributionConversionOptions Options;
 		Options.CurveIndex.Set<FName>(CurveIndex);
 		return CreateScriptInputForDistribution(Distribution, Options);
@@ -602,6 +607,7 @@ namespace CascadeConv
 
 	UCascadeConvScriptInput* CreateScriptInputForDistribution(UDistribution* Distribution, const FDistributionConversionOptions& InOptions)
 	{
+		using namespace CascadeNiagaraDistributionsPrivate;
 		FDistributionConversionOptions Options = InOptions;
 
 		ECascadeConvDistributionType Type;
@@ -688,7 +694,7 @@ namespace CascadeConv
 		}
 	}
 
-	namespace
+	namespace CascadeNiagaraDistributionsPrivate
 	{
 		// abs(x) via length((x,0,0)) — Niagara has no scalar-abs dynamic input.
 		UCascadeConvScriptInput* MakeAbsFloat(UCascadeConvScriptInput* Input)

@@ -118,6 +118,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Enum_FPSPlayrate = TEXT("/Niagara/Enums/SpriteRenderer/ENiagara_FPSPlayrate.ENiagara_FPSPlayrate");
 	const TCHAR* const Enum_GPUCollisionType = TEXT("/Niagara/Enums/ENiagara_GPUCollisionType.ENiagara_GPUCollisionType");
 	const TCHAR* const Enum_InactiveMode = TEXT("/Niagara/Enums/ENiagaraInactiveMode.ENiagaraInactiveMode");
+	const TCHAR* const Enum_InfiniteLoopDuration = TEXT("/Niagara/Enums/ENiagara_InfiniteLoopDuration.ENiagara_InfiniteLoopDuration");
 	const TCHAR* const Enum_IntegerConversionMode = TEXT("/Niagara/Enums/Utility/ENiagara_IntegerConversion.ENiagara_IntegerConversion");
 	const TCHAR* const Enum_KillVolumeOptions = TEXT("/Niagara/Enums/ENiagaraKillVolumeOptions.ENiagaraKillVolumeOptions");
 	const TCHAR* const Enum_LWCConvertPosToVec = TEXT("/Niagara/Enums/Transforms/ENiagara_LWCConvertPosToVec.ENiagara_LWCConvertPosToVec");

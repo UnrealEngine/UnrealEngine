@@ -10,11 +10,10 @@
 
 #include "Particles/Rotation/ParticleModuleMeshRotation.h"
 
-using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
-
 void CascadeConvMeshRotation::ApplyInitialMeshOrientation(UCascadeConvEmitterContext* Emitter, UDistribution* RollPitchYaw, bool bNormalizedAngle, bool bInheritParent)
 {
 	using namespace CascadeConv;
+	using EComp = CascadeConv::FDistributionConversionOptions::EVectorComponent;
 
 	// Cascade rotates about the X/Y/Z axes by the euler components directly, so feed each StartRotation component to
 	// MakeQuaternion's matching X/Y/Z input (the mode selected by "Quaternion From").
