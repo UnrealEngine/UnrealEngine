@@ -16,6 +16,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComponentVisualizerFactory)
 
+namespace UE::InteractiveVisualizers::Entity
+{
+
 namespace ComponentVisualizerFactoryLocals
 {
 	using namespace UE::Editor::DataStorage;
@@ -38,7 +41,7 @@ namespace ComponentVisualizerFactoryLocals
 			const RowHandle ComponentRow = Compatibility->FindRowWithCompatibleObject(Component);
 			if (ComponentRow != InvalidRowHandle)
 			{
-				Context.AddColumns<FComponentVisualizerReconcileTag>(ComponentRow);
+				Context.AddColumns<FEntityComponentVisualizerReconcileTag>(ComponentRow);
 			}
 		}
 	}
@@ -86,11 +89,14 @@ namespace ComponentVisualizerFactoryLocals
 	}
 }
 
-void UComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+} // namespace UE::InteractiveVisualizers::Entity
+
+void UEntityComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
-	using namespace ComponentVisualizerFactoryLocals;
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
+	using namespace UE::InteractiveVisualizers::Entity;
+	using namespace ComponentVisualizerFactoryLocals;
 
 	const IConsoleVariable* const EnableITFVisualizerCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Editor.EnableITFVisualizer"));
 	if (EnableITFVisualizerCVar == nullptr || !EnableITFVisualizerCVar->GetBool())
@@ -161,9 +167,9 @@ void UComponentVisualizerDataStorageFactory::RegisterQueries(UE::Editor::DataSto
 				}
 
 				// Reconciled - drop the dirty marker so this row is skipped until the next selection change.
-				Context.RemoveColumns<FComponentVisualizerReconcileTag>(Row);
+				Context.RemoveColumns<FEntityComponentVisualizerReconcileTag>(Row);
 			})
 		.Where()
-			.All<FComponentVisualizerReconcileTag>()
+			.All<FEntityComponentVisualizerReconcileTag>()
 		.Compile());
 }

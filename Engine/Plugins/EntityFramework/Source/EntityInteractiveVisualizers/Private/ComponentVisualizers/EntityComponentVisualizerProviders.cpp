@@ -12,7 +12,7 @@
 #include "SphereLightEntityComponent.h"
 #include "SpotLightEntityComponent.h"
 
-namespace UE::EntityInteractiveVisualizers
+namespace UE::InteractiveVisualizers::Entity
 {
 	// Provider for the dedicated light-component visualizers
 	class FLightVisualizerProvider final : public TVerseComponentVisualizerProvider<verse::light_component>
@@ -69,4 +69,4 @@ namespace UE::EntityInteractiveVisualizers
 		}
 		GProviderHandles.Reset();
 	}
-}
+} // namespace UE::InteractiveVisualizers::Entity

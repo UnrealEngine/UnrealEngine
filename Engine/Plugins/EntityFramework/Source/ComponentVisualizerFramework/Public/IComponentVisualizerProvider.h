@@ -15,6 +15,9 @@ namespace UE::InteractiveVisualizers
 	class IVisualizer;
 }
 
+namespace UE::InteractiveVisualizers::Entity
+{
+
 /**
  * Visualizer factory provider interface for Entity Components. To be registered through FComponentVisualizerProviderRegistry.
  */
@@ -29,3 +32,5 @@ public:
 	/** Builds the visualizer for a component this provider handles (keyed by its TEDS row), or null otherwise. */
 	virtual TSharedPtr<UE::InteractiveVisualizers::IVisualizer> MakeVisualizer(UE::Editor::DataStorage::RowHandle Row, verse::component& Component) const = 0;
 };
+
+} // namespace UE::InteractiveVisualizers::Entity

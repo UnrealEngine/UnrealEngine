@@ -15,6 +15,9 @@ namespace verse
 	class light_component;
 }
 
+namespace UE::InteractiveVisualizers::Entity
+{
+
 /**
  * Shared base for the dedicated verse light-component visualizers
  */
@@ -101,3 +104,5 @@ protected:
 	virtual void DrawLight(FPrimitiveDrawInterface& PDI, const FTransform& LightToWorld, verse::light_component& Light) const override;
 	virtual double GetBoundingRadius(verse::light_component& Light) const override;
 };
+
+} // namespace UE::InteractiveVisualizers::Entity

@@ -8,20 +8,28 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-			PrivateDependencyModuleNames.AddRange(
+			// Public because Public/ComponentVisualizers/VerseComponentVisualizerProvider.h exposes types from these
+			// modules in its interface, so consumers of that header need their include paths.
+			PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
 				"CoreUObject",
+				"ComponentVisualizerFramework",
+				"Entity",
+				"EntityLevel",
+			}
+			);
+
+			PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
 				"Engine",
 				"RenderCore",
 				"InteractiveToolsFramework",
 				"InteractiveVisualizers",
 				"TypedElementFramework",
-				"ComponentVisualizerFramework",
 				"Component",
-				"Entity",
-				"EntityLevel",
 				"Verse",
 				"VerseAssets",
 				"VerseEngine",

@@ -16,6 +16,9 @@ namespace UE::InteractiveVisualizers
 	class IVisualizer;
 }
 
+namespace UE::InteractiveVisualizers::Entity
+{
+
 struct FComponentVisualizerProviderHandle
 {
 	bool IsValid() const { return InternalId != INDEX_NONE; }
@@ -57,3 +60,5 @@ private:
 	TArray<FEntry> Providers;
 	int32 NextHandleId = 0;
 };
+
+} // namespace UE::InteractiveVisualizers::Entity

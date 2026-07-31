@@ -10,7 +10,7 @@
 #include "Misc/NotNull.h"
 #include "Templates/PointerIsConvertibleFromTo.h"
 
-namespace UE::EntityInteractiveVisualizers
+namespace UE::InteractiveVisualizers::Entity
 {
 	/**
 	 * Base for a provider targeting a single verse component type. Implements the shared gather step - a
@@ -48,4 +48,4 @@ namespace UE::EntityInteractiveVisualizers
 			}
 		}
 	};
-}
+} // namespace UE::InteractiveVisualizers::Entity

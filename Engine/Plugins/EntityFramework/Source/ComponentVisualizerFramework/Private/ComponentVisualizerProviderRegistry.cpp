@@ -2,6 +2,9 @@
 
 #include "ComponentVisualizerProviderRegistry.h"
 
+namespace UE::InteractiveVisualizers::Entity
+{
+
 FComponentVisualizerProviderRegistry& FComponentVisualizerProviderRegistry::Get()
 {
 	static FComponentVisualizerProviderRegistry Instance;
@@ -44,3 +47,5 @@ TSharedPtr<UE::InteractiveVisualizers::IVisualizer> FComponentVisualizerProvider
 
 	return nullptr;
 }
+
+} // namespace UE::InteractiveVisualizers::Entity

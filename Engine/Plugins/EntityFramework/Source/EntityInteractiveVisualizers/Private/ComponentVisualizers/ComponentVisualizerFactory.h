@@ -15,7 +15,7 @@
  * Mutating the visualizer column only in a later phase avoids the add/remove race.
  */
 USTRUCT()
-struct FComponentVisualizerReconcileTag final : public FEditorDataStorageTag
+struct FEntityComponentVisualizerReconcileTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
@@ -25,7 +25,7 @@ struct FComponentVisualizerReconcileTag final : public FEditorDataStorageTag
  * Handle attaching FITFVisualizerColumn to row on selection changes.
  */
 UCLASS(Transient)
-class UComponentVisualizerDataStorageFactory : public UEditorDataStorageFactory
+class UEntityComponentVisualizerDataStorageFactory : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 

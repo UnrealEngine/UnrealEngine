@@ -19,6 +19,9 @@
 #include "ToolContextInterfaces.h"
 #include "TransformEntityComponent.h"
 
+namespace UE::InteractiveVisualizers::Entity
+{
+
 namespace LightComponentVisualizerLocals
 {
 	// Rendering constants. Match legacy visualizer values
@@ -325,3 +328,5 @@ double FDirectionalLightComponentVisualizer::GetBoundingRadius(verse::light_comp
 	// Directional lights have no attenuation; bound the debug arrow so pivot math (if ever enabled) stays sane.
 	return LightComponentVisualizerLocals::DirectionalArrowLength;
 }
+
+} // namespace UE::InteractiveVisualizers::Entity

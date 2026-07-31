@@ -8,12 +8,12 @@ class FEntityInteractiveVisualizersModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		UE::EntityInteractiveVisualizers::RegisterEntityComponentVisualizerProviders();
+		UE::InteractiveVisualizers::Entity::RegisterEntityComponentVisualizerProviders();
 	}
 
 	virtual void ShutdownModule() override
 	{
-		UE::EntityInteractiveVisualizers::UnregisterEntityComponentVisualizerProviders();
+		UE::InteractiveVisualizers::Entity::UnregisterEntityComponentVisualizerProviders();
 	}
 };
 
