@@ -40,6 +40,9 @@ struct FTranslateMaterialParams
 	// Required by TranslateMaterialToHLSL for path dispatch and the legacy translator.
 	const FMaterialShaderMapId* ShaderMapId = nullptr;
 
+	// Mirrors FMaterial::AllowPixelDepthOffset.
+	bool bAllowPixelDepthOffset = true;
+
 	// Receives MIR and HLSL translation diagnostics; null means insights are not collected.
 	FMaterialInsights* TargetInsights = nullptr;
 

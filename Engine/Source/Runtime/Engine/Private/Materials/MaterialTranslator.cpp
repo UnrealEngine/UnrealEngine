@@ -78,7 +78,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x3F82D65A, 0xC709418E, 0x5A6B93D2, 0x0E47FC83);
+static FGuid const GMaterialIRTranslationDDCVersion(0x7C41E9A2, 0x35B60D8F, 0xE1274A56, 0x9F03B8DC);
 
 static UE::DerivedData::FCacheBucket const GMaterialIRTranslationDDCBucket = UE::DerivedData::FCacheBucket(TEXT("MaterialIRTranslation"));
 static UE::DerivedData::FValueId const GMaterialIRCompilationOutputId      = UE::DerivedData::FValueId::FromName("FMaterialIR_CompilationOutput");
@@ -151,6 +151,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.Profile = MaterialInterface->GetTranslatorProfile(),
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
+		.bAllowPixelDepthOffset = Params.bAllowPixelDepthOffset,
 		.CustomOutputExpressions = MoveTemp(CustomOutputExpressions)
 	};
 

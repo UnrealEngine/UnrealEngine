@@ -1914,10 +1914,13 @@ struct MIR::Internal::FModuleBuilderImpl
 
 		// Simple on/off flags depending on whether a non-default value is set to some material property
 		CompilationOutput.bUsesWorldPositionOffset  = MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
-		CompilationOutput.bUsesPixelDepthOffset     = MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
 		CompilationOutput.bUsesAnisotropy           = MaterialPropertyHasNonZeroValue(MP_Anisotropy);
 		CompilationOutput.bUsesOpacityMask          = Module->IsMaterialPropertyUsed(MP_OpacityMask);
 		CompilationOutput.bUsesOpacity              = Module->IsMaterialPropertyUsed(MP_Opacity);
+
+		// Pixel depth offset is additionally disabled per platform (usually mobile) and per material resource (for material baking export proxies).
+		const bool bPixelDepthOffsetAllowed = AllowPixelDepthOffset(Module->GetShaderPlatform()) && Params.bAllowPixelDepthOffset;
+		CompilationOutput.bUsesPixelDepthOffset = bPixelDepthOffsetAllowed && MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
 
 		SubstrateTranslatorData.EnableAnisotropy(CompilationOutput.bUsesAnisotropy);
 

@@ -28,7 +28,8 @@ struct FModuleBuildParams
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
 	bool bIsPreviewMaterial = false;
 	bool bDefaultParametersHalf = false;
-	
+	bool bAllowPixelDepthOffset = true;
+
 	// Custom output expressions to build into the module.
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;
 };

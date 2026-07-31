@@ -3726,6 +3726,7 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId, const FStat
 	Params.PreviewExpression = GetMaterialGraphNodePreviewExpression();
 	Params.PreviewOutputIndex = GetMaterialGraphNodePreviewOutputIndex();
 	Params.ShaderMapId = &InShaderMapId;
+	Params.bAllowPixelDepthOffset = AllowPixelDepthOffset();
 	Params.OutCompileErrors = &CompileErrors;
 	Params.OutErrorExpressions = &ErrorExpressions;
 
@@ -4825,6 +4826,7 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 				LegacyParams.QualityLevel = GetQualityLevel();
 				LegacyParams.StaticParameters = &StaticParameterSet;
 				LegacyParams.ShaderMapId = &ShaderMapId;
+				LegacyParams.bAllowPixelDepthOffset = AllowPixelDepthOffset();
 				TranslateMaterialToHLSL(LegacyParams, LegacyNewCompilationOutput, LegacyMaterialEnvironment);
 			}
 
@@ -7580,6 +7582,7 @@ public:
 				.StaticParameters = &UsedStaticParams,
 				.Profile = GetMaterialInterface()->GetTranslatorProfile(),
 				.bDefaultParametersHalf = GetMaterialInterface()->GetMaterial() && GetMaterialInterface()->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
+				.bAllowPixelDepthOffset = AllowPixelDepthOffset(),
 				.CustomOutputExpressions = MoveTemp(CustomOutputExpressions)
 			};
 
