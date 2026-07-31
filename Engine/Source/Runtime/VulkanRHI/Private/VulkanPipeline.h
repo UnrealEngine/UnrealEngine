@@ -824,6 +824,7 @@ public:
 	FSpecializationContainerType SpecializationConstants[ShaderStage::NumGraphicsStages];
 	const FVulkanRenderPass* RenderPass;
 
+	FGraphEventRef InitializingEvent;
 
 	FVulkanGraphicsPipelineStateLRUNode* LRUNode = nullptr;
 	uint32 LRUFrame = UINT32_MAX;

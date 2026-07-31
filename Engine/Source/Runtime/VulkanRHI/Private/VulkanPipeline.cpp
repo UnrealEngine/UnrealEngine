@@ -2752,7 +2752,6 @@ FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice* InDevi
 
 	PSOInitializer = PSOInitializer_;
 #endif
-	PrecacheKey = RHIComputePrecachePSOHash(PSOInitializer_);
 	INC_DWORD_STAT(STAT_VulkanNumGraphicsPSOs);
 	INC_DWORD_STAT_BY(STAT_VulkanPSOKeyMemory, this->VulkanKey.GetDataRef().Num());
 }
@@ -2823,38 +2822,51 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 	}
 
 
-	FVulkanGraphicsPipelineState* NewPSO = 0;
+	FVulkanGraphicsPipelineState* NewPSO = nullptr;
+
+	for (;;)
 	{
-		SCOPE_CYCLE_COUNTER(STAT_VulkanPSOLookupTime);
-		FScopeLock Lock(&GraphicsPSOLockedCS);
+		FGraphEventRef InitializingEvent;
+
 		{
+			SCOPE_CYCLE_COUNTER(STAT_VulkanPSOLookupTime);
+			FScopeLock Lock(&GraphicsPSOLockedCS);
+
 			FVulkanGraphicsPipelineState** PSO = GraphicsPSOLockedMap.Find(Key);
-			if(PSO)
+			if (PSO)
 			{
 				check(*PSO);
-				if(!bIsPrecache)
+				if (!(*PSO)->InitializingEvent.IsValid() || (*PSO)->InitializingEvent->IsComplete())
 				{
-					LRUTouch(*PSO);
+					if (!bIsPrecache)
+					{
+						LRUTouch(*PSO);
+					}
+					return *PSO;
 				}
-				return *PSO;
+
+				InitializingEvent = (*PSO)->InitializingEvent;
+			}
+			else
+			{
+				NewPSO = new FVulkanGraphicsPipelineState(Device, Initializer, Desc, &Key);
+				NewPSO->InitializingEvent = FGraphEvent::CreateGraphEvent();
+				GraphicsPSOLockedMap.Add(MoveTemp(Key), NewPSO);
+
+				// A new entry needs to be created, exit the loop (skip the wait)
+				break;
 			}
 		}
+
+		// Entry is still being initialized by another thread; wait and re-examine.
+		InitializingEvent->Wait();
 	}
 
 
-
 	{
-		// Workers can be creating PSOs while FRHIResource::FlushPendingDeletes is running on the RHI thread
-		// so let it get enqueued for a delete with Release() instead.  Only used for failed or duplicate PSOs...
-		auto DeleteNewPSO = [](FVulkanGraphicsPipelineState* PSOPtr)
-		{
-			PSOPtr->AddRef();
-			const uint32 RefCount = PSOPtr->Release();
-			check(RefCount == 0);
-		};
-
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPSOCreationTime);
-		NewPSO = new FVulkanGraphicsPipelineState(Device, Initializer, Desc, &Key);
+		NewPSO->PrecacheKey = RHIComputePrecachePSOHash(Initializer);
+
 		{
 			FVulkanLayout* Layout = FindOrAddLayout(DescriptorSetLayoutInfo, true, NewPSO->UsesBindless());
 			NewPSO->Layout = Layout;
@@ -2902,9 +2914,19 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 			
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_CREATE_PART0);
 
-				if(!CreateGfxPipelineFromEntry(NewPSO, VulkanShaders, Initializer.GetPSOPrecacheCompileType()))
+				if (!CreateGfxPipelineFromEntry(NewPSO, VulkanShaders, Initializer.GetPSOPrecacheCompileType()))
 				{
-					DeleteNewPSO(NewPSO);
+					FScopeLock Lock(&GraphicsPSOLockedCS);
+					GraphicsPSOLockedMap.Remove(NewPSO->VulkanKey);
+					NewPSO->InitializingEvent->DispatchSubsequents();
+					NewPSO->InitializingEvent = nullptr;
+
+					// Workers can be creating PSOs while FRHIResource::FlushPendingDeletes is running on the RHI thread
+					// so let it get enqueued for a delete with Release() instead.  Only used for failed PSOs.
+					NewPSO->AddRef();
+					const uint32 RefCount = NewPSO->Release();
+					check(RefCount == 0);
+
 					return nullptr;
 				}
 				// Recover if we failed to create the pipeline.
@@ -2915,36 +2937,31 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 					UE_LOGF(LogVulkanRHI, Verbose, "Hitchy gfx pipeline (%.3f ms)", (float)(Delta * 1000.0));
 				}
 			}
-			FScopeLock Lock(&GraphicsPSOLockedCS); 
-			FVulkanGraphicsPipelineState** MapPSO = GraphicsPSOLockedMap.Find(Key);
-			if(MapPSO)//another thread could end up creating it.
+
+			// Release anyone waiting on completion, and drop the event for future lookups
+			FScopeLock Lock(&GraphicsPSOLockedCS);
+			NewPSO->InitializingEvent->DispatchSubsequents();
+			NewPSO->InitializingEvent = nullptr;
+
+			if (bUseLRU && NewPSO->GetVulkanPipeline() != VK_NULL_HANDLE)
 			{
-				DeleteNewPSO(NewPSO);
-				NewPSO = *MapPSO;
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_LRU_PSOLock);
+				// we add only created pipelines to the LRU
+				FScopeLock LockRU(&LRUCS);
+				NewPSO->bIsRegistered = true;
+				LRUTrim(NewPSO->PipelineCacheSize);
+				LRUAdd(NewPSO);
+				if (bIsPrecache)
+				{
+					// immediately evict precache PSOs from the LRU.
+					// precache PSOs can saturate the LRU. precache PSOs can end up being trimmed/evicted in the same frame which LRUTrim does not expect.
+					// This means we are LRU-ing rendered PSOs only.
+					LRURemove(NewPSO);
+				}
 			}
 			else
 			{
-				GraphicsPSOLockedMap.Add(MoveTemp(Key), NewPSO);
-				if (bUseLRU && NewPSO->VulkanPipeline != VK_NULL_HANDLE)
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateGraphicsPipelineState_LRU_PSOLock);
-					// we add only created pipelines to the LRU
-					FScopeLock LockRU(&LRUCS);
-					NewPSO->bIsRegistered = true;
-					LRUTrim(NewPSO->PipelineCacheSize);
-					LRUAdd(NewPSO);
-					if(bIsPrecache)
-					{
-						// immediately evict precache PSOs from the LRU.
-						// precache PSOs can saturate the LRU. precache PSOs can end up being trimmed/evicted in the same frame which LRUTrim does not expect.
-						// This means we are LRU-ing rendered PSOs only.
-						LRURemove(NewPSO);
-					}
-				}
-				else
-				{
-					NewPSO->bIsRegistered = true;
-				}
+				NewPSO->bIsRegistered = true;
 			}
 		}
 	}
