@@ -734,7 +734,24 @@ public:
 	/** @return a map of KeyType to ValueType type - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetMapType(const FEdGraphPinType& KeyType,const FEdGraphPinType& ValueType);
-	
+
+	/**
+	 * @return a copy of PinType with the given passing mode. An input parameter of this type matches a C++ delegate
+	 * parameter declared 'const T&' when both bPassByReference and bIsConst are set, and 'T' when neither is.
+	 * FString, FAnsiString and FUtf8String are the exception: UHT strips the const-ref flags from a 'const FString&'
+	 * parameter, so that one is matched by an input with neither flag. GetDelegateSignatureDescription reports the
+	 * mode each parameter of a given signature actually requires.
+	 *
+	 * Both flags are written as given. Setting bIsConst without bPassByReference yields a pin the signature
+	 * comparison treats as a plain by-value input, since it ignores constness on its own.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API FEdGraphPinType GetReferenceType(const FEdGraphPinType& PinType, bool bPassByReference, bool bIsConst);
+
+	/** Reads the passing mode of PinType, which is otherwise not visible to script. */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UE_API void GetPinTypeReferenceFlags(const FEdGraphPinType& PinType, bool& bOutPassByReference, bool& bOutIsConst);
+
 	/**
 	 * @ A json schema string describing the type
 	 */
@@ -865,6 +882,58 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
 	static TArray<FName> ListCompatibleFunctionsForDelegate(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Creates a function graph implementing the delegate signature of a Create Event node, and selects it as the
+	 * node's function.
+	 *
+	 * @param DesiredName	The name for the new graph, used verbatim. Pass NAME_None to have a unique name
+	 *						generated.
+	 * @return The new function graph, or nullptr if it could not be created.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UEdGraph* CreateMatchingFunctionForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
+
+	/**
+	 * Creates a custom event implementing the delegate signature of a Create Event node, and selects it as the
+	 * node's function.
+	 *
+	 * @param DesiredName	The name for the new event, used verbatim. Pass NAME_None to have a unique name
+	 *						generated.
+	 * @return The new event node, or nullptr if it could not be created. Call
+	 * CanCreateMatchingEventForDelegate first to tell an unimplementable signature from the other reasons.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UEdGraphNode* CreateMatchingEventForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName);
+
+	/**
+	 * Returns whether the delegate signature of a Create Event node can be implemented by a custom event. Signatures
+	 * with output parameters or a return value can only be implemented by a function graph.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static bool CanCreateMatchingEventForDelegate(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Returns whether a handler authored in the Blueprint that owns a Create Event node would be findable in the
+	 * scope the node resolves against.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static bool DoesDelegateBindInOwningBlueprint(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Describes the delegate signature a Create Event node's function must implement, naming each parameter's type,
+	 * direction and passing mode. Returns an empty string if the node's delegate output pin is not yet connected.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static FString GetDelegateSignatureDescription(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Describes the signature of a named function in the scope a Create Event node binds against, in the same terms
+	 * as GetDelegateSignatureDescription so the two can be compared. Returns an empty string if no such function
+	 * exists in that scope.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static FString DescribeFunctionInDelegateScope(const UK2Node_CreateDelegate* Node, FName FunctionName);
 
 	/// end UK2Node_CreateDelegate extension/script methods
 

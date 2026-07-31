@@ -73,6 +73,54 @@ DEFINE_LOG_CATEGORY(LogBlueprintEditorLib);
 namespace InternalBlueprintEditorLibrary
 {
 	/**
+	* Describes each of a function's parameters in the terms used to author them, one per line, so that the text can
+	* be acted on directly. Returns an empty string for a null function.
+	*/
+	static FString DescribeFunctionSignature(const UFunction* Function)
+	{
+		if (!Function)
+		{
+			return FString();
+		}
+
+		TArray<FString> ParamDescriptions;
+		for (TFieldIterator<FProperty> ParamIt(Function); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+		{
+			FProperty* const Param = *ParamIt;
+
+			FString PassingMode;
+			if (Param->HasAnyPropertyFlags(CPF_ReturnParm))
+			{
+				PassingMode = TEXT("return value");
+			}
+			else if (Param->HasAnyPropertyFlags(CPF_OutParm)
+				&& !Param->HasAnyPropertyFlags(CPF_ReferenceParm | CPF_ConstParm))
+			{
+				// Must stay in step with UEdGraphSchema_K2::HasFunctionAnyOutputParameter, which decides
+				// whether a custom event can implement the signature at all
+				PassingMode = TEXT("output");
+			}
+			else
+			{
+				const bool bPassByReference = Param->HasAnyPropertyFlags(CPF_ReferenceParm);
+				// An authored param cannot carry CPF_ConstParm on its own, and the signature comparison
+				// ignores it, so a const-without-reference param is matched by a plain by-value input
+				const bool bIsConst = bPassByReference && Param->HasAnyPropertyFlags(CPF_ConstParm);
+				PassingMode = FString::Printf(TEXT("input, pass_by_reference=%s, is_const=%s"),
+					bPassByReference ? TEXT("True") : TEXT("False"),
+					bIsConst ? TEXT("True") : TEXT("False"));
+			}
+
+			ParamDescriptions.Add(FString::Printf(TEXT("%s: %s [%s]"),
+				*Param->GetName(),
+				*UEdGraphSchema_K2::TypeToText(Param).ToString(),
+				*PassingMode));
+		}
+
+		return ParamDescriptions.IsEmpty() ? TEXT("(no parameters)") : FString::Join(ParamDescriptions, TEXT("\n"));
+	}
+
+	/**
 	* Replace the OldNode with the NewNode and reconnect it's pins. If the pins don't
 	* exist on the NewNode, then orphan the connections.
 	*
@@ -2464,6 +2512,20 @@ FEdGraphPinType UBlueprintEditorLibrary::GetMapType(const FEdGraphPinType& KeyTy
 	return Result;
 }
 
+FEdGraphPinType UBlueprintEditorLibrary::GetReferenceType(const FEdGraphPinType& PinType, bool bPassByReference, bool bIsConst)
+{
+	FEdGraphPinType Result = PinType;
+	Result.bIsReference = bPassByReference;
+	Result.bIsConst = bIsConst;
+	return Result;
+}
+
+void UBlueprintEditorLibrary::GetPinTypeReferenceFlags(const FEdGraphPinType& PinType, bool& bOutPassByReference, bool& bOutIsConst)
+{
+	bOutPassByReference = PinType.bIsReference;
+	bOutIsConst = PinType.bIsConst;
+}
+
 FString UBlueprintEditorLibrary::PinTypeToJsonSchema(const FEdGraphPinType& PinType, const UClass* SelfContext)
 {
 	if(PinType.PinCategory == UEdGraphSchema_K2::PC_Exec)
@@ -2997,6 +3059,92 @@ TArray<FName> UBlueprintEditorLibrary::ListCompatibleFunctionsForDelegate(const 
 		}
 	}
 	return Result;
+}
+
+UEdGraph* UBlueprintEditorLibrary::CreateMatchingFunctionForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName)
+{
+	if (!::IsValid(Node))
+	{
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("CreateMatchingDelegateFunction", "Create Matching Delegate Function"));
+
+	UEdGraph* NewGraph = Node->CreateMatchingFunction(DesiredName);
+	if (!NewGraph)
+	{
+		Transaction.Cancel();
+		return nullptr;
+	}
+
+	Node->HandleAnyChange(true);
+	return NewGraph;
+}
+
+UEdGraphNode* UBlueprintEditorLibrary::CreateMatchingEventForDelegate(UK2Node_CreateDelegate* Node, FName DesiredName)
+{
+	if (!::IsValid(Node))
+	{
+		return nullptr;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("CreateMatchingDelegateEvent", "Create Matching Delegate Event"));
+
+	UK2Node_CustomEvent* NewEventNode = Node->CreateMatchingEvent(DesiredName);
+	if (!NewEventNode)
+	{
+		Transaction.Cancel();
+		return nullptr;
+	}
+
+	Node->HandleAnyChange(true);
+	return NewEventNode;
+}
+
+bool UBlueprintEditorLibrary::CanCreateMatchingEventForDelegate(const UK2Node_CreateDelegate* Node)
+{
+	return ::IsValid(Node) && Node->CanCreateMatchingEvent();
+}
+
+bool UBlueprintEditorLibrary::DoesDelegateBindInOwningBlueprint(const UK2Node_CreateDelegate* Node)
+{
+	if (!::IsValid(Node) || !Node->HasValidBlueprint())
+	{
+		return false;
+	}
+
+	const UClass* SelfScopeClass = Node->GetBlueprint()->SkeletonGeneratedClass;
+	const UClass* ScopeClass = Node->GetScopeClass();
+	// A handler authored here lands on SelfScopeClass, and UK2Node_CreateDelegate::IsValid resolves the
+	// bound name against ScopeClass, so the scope has to be this class or something derived from it
+	return SelfScopeClass && ScopeClass
+		&& (ScopeClass->IsChildOf(SelfScopeClass) || ScopeClass->ClassGeneratedBy == SelfScopeClass->ClassGeneratedBy);
+}
+
+FString UBlueprintEditorLibrary::GetDelegateSignatureDescription(const UK2Node_CreateDelegate* Node)
+{
+	if (!::IsValid(Node))
+	{
+		return FString();
+	}
+
+	return InternalBlueprintEditorLibrary::DescribeFunctionSignature(Node->GetDelegateSignature());
+}
+
+FString UBlueprintEditorLibrary::DescribeFunctionInDelegateScope(const UK2Node_CreateDelegate* Node, FName FunctionName)
+{
+	if (!::IsValid(Node))
+	{
+		return FString();
+	}
+
+	const UClass* ScopeClass = Node->GetScopeClass();
+	if (!ScopeClass)
+	{
+		return FString();
+	}
+
+	return InternalBlueprintEditorLibrary::DescribeFunctionSignature(FindUField<UFunction>(ScopeClass, FunctionName));
 }
 
 #undef LOCTEXT_NAMESPACE	// "BlueprintEditorLibrary"
