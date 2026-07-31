@@ -1988,6 +1988,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append('\t');
 			}
 			builder.Append(function.SourceName).Append("(verse::FExecutionContext::GetActiveContext()");
+			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
+			{
+				builder.Append(", FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)");
+			}
 			foreach (UhtProperty property in function.ParameterProperties.Span)
 			{
 				builder.Append(", std::forward<decltype(").Append(property.SourceName).Append(")>(").Append(property.SourceName).Append(')');
@@ -2096,7 +2100,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("Result = ");
 			}
 			builder.Append("Callee(_V_EXEC_CONTEXT_PARAM_NAME");
-			builder.AppendVerseFunctionArgs(function, true, false, property => builder.Append(property.SourceName), () => builder.Append("FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)"));
+			builder.AppendVerseFunctionArgs(function, true, false, property => builder.Append(property.SourceName), () => builder.Append("_Verse_Private___DecidesContext"));
 			builder.Append(");\r\n");
 
 			builder.Append(isVerseVM ? "\t});\r\n" : "\t}\r\n");

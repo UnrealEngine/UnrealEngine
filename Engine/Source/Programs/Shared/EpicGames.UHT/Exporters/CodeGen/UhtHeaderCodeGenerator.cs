@@ -692,6 +692,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append($"{classObj.SelfOrNativeInterface.Namespace.FullSourceName}{className}::");
 			}
 			builder.Append(function.SourceName).Append("(V_EXEC_CONTEXT_PARAM");
+			if (function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseDecides))
+			{
+				// <native_callable><decides> functions take an FDecidesContext parameter so that the
+				// native caller is required to call FDecidesContext::Transact themselves to obtain one,
+				// ensuring a failure context exists before calling into Verse.
+				builder.Append(", FDecidesContext _Verse_Private___DecidesContext");
+			}
 			foreach (UhtProperty property in function.ParameterProperties.Span)
 			{
 				builder.Append(", ").AppendTokens(property.TypeTokens.AllTokens).Append(' ').Append(property.SourceName);
