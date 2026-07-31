@@ -2,6 +2,9 @@
 
 #include "Blueprint/UserWidgetPool.h"
 
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UserWidgetPool)
 
 FUserWidgetPool::FUserWidgetPool(UWidget& InOwningWidget)
@@ -21,6 +24,41 @@ void FUserWidgetPool::SetWorld(UWorld* InOwningWorld)
 void FUserWidgetPool::SetDefaultPlayerController(APlayerController* InDefaultPlayerController)
 {
 	DefaultPlayerController = InDefaultPlayerController;
+}
+
+UWorld* FUserWidgetPool::GetWorldForWidgetCreation() const
+{
+	if (const UWidget* OwningWidgetPtr = OwningWidget.Get())
+	{
+		if (UWorld* World = OwningWidgetPtr->GetWorld())
+		{
+			return World;
+		}
+	}
+	return OwningWorld.Get();
+}
+
+ULocalPlayer* FUserWidgetPool::GetLocalPlayerForWidgetCreation() const
+{
+	if (const UWidget* OwningWidgetPtr = OwningWidget.Get())
+	{
+		if (ULocalPlayer* LocalPlayer = OwningWidgetPtr->GetOwningLocalPlayer())
+		{
+			return LocalPlayer;
+		}
+	}
+	if (const APlayerController* PlayerControllerPtr = DefaultPlayerController.Get())
+	{
+		return PlayerControllerPtr->GetLocalPlayer();
+	}
+	if (const UWorld* WorldPtr = GetWorldForWidgetCreation())
+	{
+		if (const APlayerController* PlayerControllerPtr = WorldPtr->GetFirstPlayerController())
+		{
+			return PlayerControllerPtr->GetLocalPlayer();
+		}
+	}
+	return nullptr;
 }
 
 void FUserWidgetPool::RebuildWidgets()

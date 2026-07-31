@@ -29,8 +29,16 @@ struct FUserWidgetVariantContext
 {
 	GENERATED_BODY()
 
+	// Reflected (but not Blueprint-visible) so Blueprint's property-wise struct copies preserve
+	// them when a resolver graph pipes the context into a helper call. Weak on purpose: contexts
+	// can outlive a world transition and must not pin it.
+	UPROPERTY(Transient)
 	TWeakObjectPtr<UWorld> World;
+
+	UPROPERTY(Transient)
 	TWeakObjectPtr<ULocalPlayer> LocalPlayer;
+
+	UPROPERTY(Transient)
 	TWeakObjectPtr<UUserWidget> OuterWidget;
 
 	UPROPERTY()

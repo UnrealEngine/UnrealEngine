@@ -11,6 +11,7 @@
 #include "UserWidgetPool.generated.h"
 
 class APlayerController;
+class ULocalPlayer;
 
 /**
  * Pools UUserWidget instances to minimize UObject and SWidget allocations for UMG elements with dynamic entries.
@@ -112,7 +113,7 @@ private:
 		if (FResolveUserWidgetClassDelegate::IsBound()
 			&& UUserWidgetVariantSubsystem::IsVariantResolverClass(WidgetClass))
 		{
-			if (UClass* DelegateResolved = FResolveUserWidgetClassDelegate::Execute(WidgetClass, OwningWorld.Get(), nullptr))
+			if (UClass* DelegateResolved = FResolveUserWidgetClassDelegate::Execute(WidgetClass, GetWorldForWidgetCreation(), GetLocalPlayerForWidgetCreation()))
 			{
 				ResolvedClass = DelegateResolved;
 			}
@@ -163,6 +164,16 @@ private:
 
 		return Cast<UserWidgetT>(WidgetInstance);
 	}
+
+	/** World the pool creates widgets in: the owning widget's world when owned, else the explicitly set world. */
+	UMG_API UWorld* GetWorldForWidgetCreation() const;
+
+	/**
+	 * Player who will own created widgets, mirroring the creation priority documented on
+	 * SetDefaultPlayerController: owning widget's player, else the default player controller's,
+	 * else the world's first player. May be null.
+	 */
+	UMG_API ULocalPlayer* GetLocalPlayerForWidgetCreation() const;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UUserWidget>> ActiveWidgets;
