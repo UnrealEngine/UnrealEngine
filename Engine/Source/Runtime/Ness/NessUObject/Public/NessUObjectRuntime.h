@@ -154,8 +154,6 @@ struct FCommonStructIds
 	FDeclId						MulticastDelegate;
 	FBindId						MulticastInlineDelegate;
 	FDualStructId				MulticastSparseDelegate;
-	FDualStructId				DynamicallyTypedValue;
-	FDualStructId				ReferencePropertyValue;
 	FDualStructId				PropertyBag;
 	FDualStructId				PropertyBagContainerTypes;
 	FDualStructId				PropertyBagMeta;
@@ -184,19 +182,26 @@ struct FCommonMemberIds
 	FMemberId					Items;
 	FMemberId					DefaultStructInstance;
 	FMemberId					ClassDefaultObject;
+	FMemberId					Numerator;
+	FMemberId					Denominator;
+	FMemberId					Type;
+	FMemberId					Params;
 };
 
-struct FVerseTypenameIds
+struct FVersePrimitiveIds
 {
-	explicit FVerseTypenameIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
+	explicit FVersePrimitiveIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names);
 
-	FDualStructId Null;       // Null
-	FDualStructId Logic;      // bool
-	FDualStructId Int64;      // int64
-	FDualStructId Float;      // double
-	FDualStructId Char8;      // verse::char8
-	FDualStructId Char32;     // verse::char32
-	FDualStructId Function;	  // FVerseFunction
+	FDualStructId Dynamic;					// FDynamicallyTypedValue
+	FDualStructId Logic;					// bool
+	FDualStructId Float;					// double
+	FDualStructId Char8;					// verse::char8
+	FDualStructId Char32;					// verse::char32
+	FDualStructId Int64;					// int64
+	FDualStructId Rational;					// FVerseRational
+	FDualStructId String;					// verse::string
+	FDualStructId Function;					// FVerseFunction
+	FDualStructId ReferencePropertyValue;	// FReferencePropertyValue
 };
 
 // temporary non-intrusive mapping from UEnum->FEnumId and UStruct->FBindId,
@@ -278,7 +283,7 @@ struct FGlobals
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
 	FDynamicIds					DynamicIds;
-	FVerseTypenameIds			VerseTypenames;
+	FVersePrimitiveIds			VersePrimitiveIds;
 	//Upgrade::FHistory			Upgrades;
 	FDebugIds					Debug;
 

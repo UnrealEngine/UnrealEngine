@@ -14,7 +14,7 @@ class FField;
 class FProperty;
 class UField;
 class UStruct;
-namespace UE::Ness { struct FSaveContext; };
+namespace UE::Ness { struct FSaveContext; struct ILeafRangeBinding; };
 
 namespace UE::Ness
 {
@@ -48,6 +48,8 @@ void			BindEnumMeta(FBindId Id, const UEnum* Enum);
 void			BindEnumMeta(FBindId Id, FStructSchemaHandle Enum, TConstArrayView<FStructId> RuntimeIds);
 bool			DeclareEnum(FEnumId Id, const UEnum* Enum);
 void			DropEnum(FEnumId Id, const UEnum* Enum);
+
+UE_INTERNAL UE_API const ILeafRangeBinding& GetVerseStringLeafBinding();
 
 } // namespace UE::Ness
 

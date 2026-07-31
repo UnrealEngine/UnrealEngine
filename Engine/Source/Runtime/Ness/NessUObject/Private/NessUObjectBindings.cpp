@@ -416,8 +416,6 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , MulticastDelegate(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("MulticastDelegate")}))
 , MulticastInlineDelegate(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("MulticastInlineDelegate")}))
 , MulticastSparseDelegate(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("MulticastSparseDelegate")}))
-, DynamicallyTypedValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("DynamicallyTypedValue")}))
-, ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
 , PropertyBag(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBag")}))
 , PropertyBagContainerTypes(Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBagContainerTypes")}))
 , PropertyBagMeta(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBagMeta")}))
@@ -443,16 +441,23 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 , Items(					Names.NameMember("Items"))
 , DefaultStructInstance(	Names.NameMember("DefaultStructInstance"))
 , ClassDefaultObject(		Names.NameMember("ClassDefaultObject"))
+, Numerator(				Names.NameMember("Numerator"))
+, Denominator(				Names.NameMember("Denominator"))
+, Type(						Names.NameMember("Type"))
+, Params(					Names.NameMember("Params"))
 {}
 
-FVerseTypenameIds::FVerseTypenameIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
-: Null(						Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Null") }))
+FVersePrimitiveIds::FVersePrimitiveIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
+: Dynamic(					Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("DynamicallyTypedValue") }))
 , Logic(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Logic") }))
-, Int64(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Int64") }))
 , Float(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Float") }))
 , Char8(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Char8") }))
 , Char32(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Char32") }))
+, Int64(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("Int64") }))
+, Rational(					Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("VerseRational") }))
+, String(					Names.IndexStruct({ Scopes.VerseNative, Names.MakeTypename("String") }))
 , Function(					Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("VerseFunction") }))
+, ReferencePropertyValue(	Names.IndexStruct({ Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue") }))
 {}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -468,7 +473,7 @@ FGlobals::FGlobals()
 , Properties(Scopes, Names)
 , Typenames(Names)
 , Members(Names)
-, VerseTypenames(Scopes, Names)
+, VersePrimitiveIds(Scopes, Names)
 , Debug(Names)
 , Factories(MakeUnique<FPropertyBindingFactories>())
 {}
@@ -4079,6 +4084,11 @@ struct FStringBindings
 };
 static const FStringBindings GStrings; // static init dependency after GUE
 
+const ILeafRangeBinding& GetVerseStringLeafBinding()
+{
+	return GStrings.VerseInstance;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FLargeStaticArrayBinding : IItemRangeBinding
@@ -4364,15 +4374,15 @@ private:
 		{
 			if (PropertyTypename == VerseFunctionProperty) // FVerseFunctionProperty
 			{
-				return BindAsStruct(Property, GUE.VerseTypenames.Function);
+				return BindAsStruct(Property, GUE.VersePrimitiveIds.Function);
 			}
 			else if (PropertyTypename == VerseDynamicProperty) // FVerseDynamicProperty
 			{
-				return BindAsStruct(Property, GUE.Structs.DynamicallyTypedValue);
+				return BindAsStruct(Property, GUE.VersePrimitiveIds.Dynamic);
 			}
 			else if (PropertyTypename == ReferenceProperty) // FReferenceProperty
 			{
-				return BindAsStruct(Property, GUE.Structs.ReferencePropertyValue);
+				return BindAsStruct(Property, GUE.VersePrimitiveIds.ReferencePropertyValue);
 			}
 		}
 #endif

@@ -4,7 +4,6 @@
 
 #include "NessUObjectRuntime.h"
 #include "VerseString.h"
-#include "VerseRuntimeType.h"
 
 struct FVerseFunction;
 struct FVerseRational;
@@ -13,11 +12,6 @@ struct FReferencePropertyValue;
 namespace UE
 {
 	struct FDynamicallyTypedValue;
-
-	namespace Verse
-	{
-		struct FRuntimeType;
-	}
 }
 
 namespace UE::Ness
@@ -57,91 +51,47 @@ struct FReferencePropertyBinding : ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FDynamicallyTypedValueBinding : ICustomBinding
+struct FVerseRuntimeTypeIds;
+struct FVerseValueWrapperIds;
+
+// Saves a FDynamicallyTypedValue as { Type: <descriptor>, Value: <payload> } where the Type
+// member is a per-kind (FRuntimeType::EKind) runtime type descriptor and the payload saves
+// through the struct binding that descriptor implies: the raw payload binding for irreducible
+// kinds (e.g., int, float, etc), the dynamically bound schema for script structs, the enumerator
+// name for enums, and wrapper structs for array, option, tuple and map values. Null values save
+// no members at all, so the descriptor is the single source of type identity.
+struct FDynamicallyTypedValueBinding final : ICustomBinding
 {
 	using Type = ::UE::FDynamicallyTypedValue;
-	const FMemberId MemberIds[1];
 
-	FDynamicallyTypedValueBinding(TPropertySpecifier<1>& Spec);
+	FDynamicallyTypedValueBinding(const FVerseRuntimeTypeIds& InTypeIds, const FVerseValueWrapperIds& InWrapperIds)
+	: TypeIds(InTypeIds)
+	, WrapperIds(InWrapperIds)
+	{}
 
-	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
-	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	const FVerseRuntimeTypeIds& TypeIds;
+	const FVerseValueWrapperIds& WrapperIds;
+
+	virtual void	SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline, const FSaveContext& Ctx) override;
+	virtual void	LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override;
+	virtual bool	DiffCustom(const void* A, const void* B, const FBindContext& Ctx) const override;
+
+	// Usable without the registered binding instance, e.g. by tests.
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Utility for binding leaf types for FDynamicallyTypedValues.
-// Todo: Handle normalization for float/double values.
-template<typename T, typename RuntimeType>
-struct TDynValueLeafBinding : ICustomBinding
+struct FVerseRationalBinding : ICustomBinding
 {
-	using Type = ::UE::FDynamicallyTypedValue;
-	const FMemberId MemberIds[1];
+	using Type = FVerseRational;
+	const FMemberId MemberIds[2];
 
-	explicit TDynValueLeafBinding(TPropertySpecifier<1>& Spec)
-	: MemberIds{ GUE.Members.Value }
-	{
-		Spec.Members[0] = FMemberSpec(ReflectLeaf<T>, NoId);
-	}
+	FVerseRationalBinding(TPropertySpecifier<2>& Spec);
 
-	void Save(FMemberBuilder& Dst, const Type& Src, const Type*, const FSaveContext&) const
-	{
-		uint64 Bits = 0;
-		FMemory::Memcpy(&Bits, Src.GetDataPointer(), sizeof(T));
-		Dst.AddLeaf(MemberIds[0], { ReflectLeaf<T>.Type, ReflectLeaf<T>.Width }, NoId, Bits);
-	}
-
-	void Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod) const
-	{
-		Dst.InitializeAsType(RuntimeType::Get());
-		LoadSole<T>(Dst.GetDataPointer(), Src);
-	}
-
-	static bool Diff(const Type& A, const Type& B, const FBindContext&)
-	{
-		return *static_cast<const T*>(A.GetDataPointer()) != *static_cast<const T*>(B.GetDataPointer());
-	}
-};
-
-using FDynValueLogicBinding  = TDynValueLeafBinding<bool, ::UE::Verse::FRuntimeTypeLogic>;
-using FDynValueInt64Binding  = TDynValueLeafBinding<int64, ::UE::Verse::FRuntimeTypeInt64>;
-using FDynValueFloatBinding  = TDynValueLeafBinding<double, ::UE::Verse::FRuntimeTypeFloat>;
-using FDynValueChar8Binding  = TDynValueLeafBinding<verse::char8, ::UE::Verse::FRuntimeTypeChar8>;
-using FDynValueChar32Binding = TDynValueLeafBinding<verse::char32, ::UE::Verse::FRuntimeTypeChar32>;
-
-struct FDynValueNullBinding : ICustomBinding
-{
-	using Type = ::UE::FDynamicallyTypedValue;
-	const FMemberId MemberIds[1];
-
-	explicit FDynValueNullBinding(TPropertySpecifier<1>& Spec)
-	: MemberIds{ GUE.Members.Value }
-	{
-		Spec.Members[0] = SpecDynamicStruct;
-	}
-
-	void Save(FMemberBuilder&, const Type&, const Type*, const FSaveContext&) const {}
-
-	void Load(Type& Dst, FStructLoadView, ECustomLoadMethod) const { Dst.SetToNull(); }
-
-	static bool Diff(const Type&, const Type&, const FBindContext&) { return false; }
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-struct FVerseRuntimeTypeBindingScope
-{
-	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime, FDynValueNullBinding>	Null;
-	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime, FDynValueLogicBinding>  Logic;
-	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime, FDynValueInt64Binding>  Int64;
-	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime, FDynValueFloatBinding>  Float;
-	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime, FDynValueChar8Binding>  Char8;
-	TScopedStructBinding<::UE::FDynamicallyTypedValue, FDefaultRuntime, FDynValueChar32Binding> Char32;
-	
-	TScopedStructBinding<FVerseFunction, FDefaultRuntime, FVerseFunctionBinding> Function;
-
-	FVerseRuntimeTypeBindingScope();
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
 } // namespace UE::Ness
@@ -150,5 +100,5 @@ namespace UE::Ness
 {
 template<> struct TCustomBind<FVerseFunction>				{ using Type = FVerseFunctionBinding; };
 template<> struct TCustomBind<FReferencePropertyValue>		{ using Type = FReferencePropertyBinding; };
-template<> struct TCustomBind<::UE::FDynamicallyTypedValue> { using Type = FDynamicallyTypedValueBinding; };
+template<> struct TCustomBind<FVerseRational>				{ using Type = FVerseRationalBinding; };
 } // namespace UE::Ness
