@@ -178,7 +178,7 @@ verse::agent_group_party* UVerseSocialSynergySubsystem::UpdatePlayerParty(APlaye
 	
 	if (!IsValid(Agent))
 	{
-		checkNoEntry();
+		// PC BeginPlay could happen before the agent is assigned. This will rerun in HandleAgentJoin
 		return nullptr;
 	}
 	
