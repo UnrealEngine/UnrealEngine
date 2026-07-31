@@ -188,15 +188,17 @@ void FTransaction::CommitNested()
 		Parent->WriteLog.Push(Write);
 	}
 
-	// Similarly we need to merge the hit-sets to the parent, skipping those
-	// that are on the parent transaction's stack.
-	for (FHitSetEntry Entry : HitSet)
-	{
-		if (!Parent->IsOnStack(reinterpret_cast<void*>(Entry.Address)))
-		{
-			Parent->HitSet.FindOrTryInsert(Entry);
-		}
-	}
+	// Note: the child's hit-set is deliberately *not* merged wholesale into the
+	// parent's. The hit-set is only a deduplication cache: failing to find an
+	// entry never breaks rollback, it just means the same address may be
+	// recorded in the write log more than once, and undoing in reverse order
+	// still restores the oldest value last.
+	//
+	// The loop above has already seeded the parent's hit-set with every entry
+	// that actually carries a write-log record. The remaining child entries are
+	// writes that were skipped because they targeted memory allocated inside the
+	// child - and that memory is about to be merged into the parent's
+	// NewMemoryTracker below, so the parent will keep skipping them anyway.
 
 	// This point is likely the high-water mark for this transactional nest's memory usage.
 	// It's after we've cloned our write log and hit set into the parent transaction,
