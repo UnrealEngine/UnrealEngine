@@ -8,8 +8,10 @@
 #include "ModelContextProtocolSettings.h"
 
 #include "AnalyticsEventAttribute.h"
+#include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "IAnalyticsProviderET.h"
+#include "Misc/CoreDelegates.h"
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -243,10 +245,35 @@ void FModelContextProtocolModule::StartupModule()
 
 	FModuleManager::Get().LoadModule(TEXT("ToolsetRegistry"));
 	ToolsetRegistryAdapterManager.Initialize();
+
+	if (GIsRunning)
+	{
+		AutoStartServer();
+	}
+	else
+	{
+		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FModelContextProtocolModule::AutoStartServer);
+	}
+}
+
+void FModelContextProtocolModule::AutoStartServer()
+{
+	if (!UE::ModelContextProtocol::ShouldAutoStartServer())
+	{
+		return;
+	}
+
+	StartServer(UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
 }
 
 void FModelContextProtocolModule::ShutdownModule()
 {
+	if (PostEngineInitHandle.IsValid())
+	{
+		FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
+		PostEngineInitHandle.Reset();
+	}
+
 	StopServer();
 
 	ToolsetRegistryAdapterManager.Shutdown();
