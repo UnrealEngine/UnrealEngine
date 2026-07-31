@@ -559,6 +559,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// TargetRules is a data structure that contains the rules for defining a target (application/executable)
 	/// </summary>
+	[EpicGames.SourceGenerators.Annotations.ReadOnlyWrapper]
 	public abstract partial class TargetRules
 	{
 #pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to Rules files
@@ -861,11 +862,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		public FileReference? VSTestRunSettingsFile { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// Additional plugins that are built for this target type but not enabled.
 		/// </summary>
 		[CommandLine("-BuildPlugin=", ListSeparator = '+')]
-		public List<string> BuildPlugins = [];
+		public List<string> BuildPlugins { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// When true, UBT compiles every discovered plugin marked bTestPlugin in its .uplugin, without each
@@ -879,26 +882,27 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool bRuntimeDependenciesComeFromBuildPlugins { get; set; }
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// A list of additional plugins which need to be included in this target. This allows referencing non-optional plugin modules
 		/// which cannot be disabled, and allows building against specific modules in program targets which do not fit the categories
 		/// in ModuleHostType.
 		/// </summary>
 		[CommandLine("-AdditionalPlugins=", ListSeparator = '+')]
-		public List<string> AdditionalPlugins = [];
+		public List<string> AdditionalPlugins { get; set; } = [];
 
 		/// <summary>
 		/// Additional plugins that should be included for this target.
 		/// </summary>
 		[CommandLine("-EnablePlugin=", ListSeparator = '+')]
-		public List<string> EnablePlugins = [];
+		public List<string> EnablePlugins { get; set; } = [];
 
 		/// <summary>
 		/// List of plugins to be disabled for this target. Note that the project file may still reference them, so they should be marked
 		/// as optional to avoid failing to find them at runtime.
 		/// </summary>
 		[CommandLine("-DisablePlugin=", ListSeparator = '+')]
-		public List<string> DisablePlugins = [];
+		public List<string> DisablePlugins { get; set; } = [];
 
 		/// <summary>
 		/// Mapping of plugin name to set of modules to disable. Can be used to disable individual modules in a target that otherwise 
@@ -910,7 +914,7 @@ namespace UnrealBuildTool
 		/// Additional plugins that should be included for this target if they are found.
 		/// </summary>
 		[CommandLine("-OptionalPlugins=", ListSeparator = '+')]
-		public List<string> OptionalPlugins = [];
+		public List<string> OptionalPlugins { get; set; } = [];
 
 		/// <summary>
 		/// If false, suppress loading "enabled by default" engine plugins not explicitly enabled by the project or target files.
@@ -920,7 +924,8 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// A list of Plugin names that are allowed to exist as dependencies without being defined in the uplugin descriptor
 		/// </summary>
-		public List<string> InternalPluginDependencies = [];
+		public List<string> InternalPluginDependencies { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Path to the set of pak signing keys to embed in the executable.
@@ -1929,7 +1934,7 @@ namespace UnrealBuildTool
 		/// List of modules that disables merging module and generated cpp files in the same unity files.
 		/// </summary>
 		[XmlConfigFile(Category = "ModuleConfiguration", Name = "DisableMergingModuleAndGeneratedFilesInUnityFiles")]
-		public string[]? DisableMergingModuleAndGeneratedFilesInUnityFiles = null;
+		public string[]? DisableMergingModuleAndGeneratedFilesInUnityFiles { get; set; } = null;
 
 		/// <summary>
 		/// Use a heuristic to determine which files are currently being iterated on and exclude them from unity blobs. This results in faster
@@ -2056,7 +2061,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine("-ShowIncludes")]
-		public bool bShowIncludes = false;
+		public bool bShowIncludes { get; set; } = false;
 
 		/// <summary>
 		/// Forces frame pointers to be retained this is usually required when you want reliable callstacks e.g. mallocframeprofiler
@@ -2340,11 +2345,13 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public int StaticAnalyzerPVSPrintLevel { get; set; } = 1;
 
+#pragma warning disable CA2227 // Collection properties should be read only - preserve user-facing API
 		/// <summary>
 		/// Paths to PVS-Studio .pvsconfig configuration files
 		/// </summary>
 		[CommandLine("-StaticAnalyzerPVSConfigs=", ListSeparator = ';')]
-		public List<string> StaticAnalyzerPVSConfigs = [];
+		public List<string> StaticAnalyzerPVSConfigs { get; set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Only run static analysis against project modules, skipping engine modules
@@ -3033,33 +3040,33 @@ namespace UnrealBuildTool
 		/// List of modules to disable unity builds for
 		/// </summary>
 		[XmlConfigFile(Category = "ModuleConfiguration", Name = "DisableUnityBuild")]
-		public string[]? DisableUnityBuildForModules = null;
+		public string[]? DisableUnityBuildForModules { get; set; } = null;
 
 		/// <summary>
 		///  List of modules to enable optimizations for
 		/// </summary>
 		[XmlConfigFile(Category = "ModuleConfiguration", Name = "EnableOptimizeCode")]
-		public string[]? EnableOptimizeCodeForModules = null;
+		public string[]? EnableOptimizeCodeForModules { get; set; } = null;
 
 		/// <summary>
 		/// List of modules to disable optimizations for
 		/// </summary>
 		[XmlConfigFile(Category = "ModuleConfiguration", Name = "DisableOptimizeCode")]
-		public string[]? DisableOptimizeCodeForModules = null;
+		public string[]? DisableOptimizeCodeForModules { get; set; } = null;
 
 		/// <summary>
 		///  List of modules to optimize for size. This allows the target to override module optimization level
 		///  Note that this may disable PCH usage if a private PCH is not provided
 		/// </summary>
 		[XmlConfigFile(Category = "ModuleConfiguration", Name = "OptimizeForSize")]
-		public string[]? OptimizeForSizeModules = null;
+		public string[]? OptimizeForSizeModules { get; set; } = null;
 
 		/// <summary>
 		///  List of modules to optimize for size and speed. This allows the target to override module optimization level
 		///  Note that this may disable PCH usage if a private PCH is not provided
 		/// </summary>
 		[XmlConfigFile(Category = "ModuleConfiguration", Name = "OptimizeForSizeAndSpeed")]
-		public string[]? OptimizeForSizeAndSpeedModules = null;
+		public string[]? OptimizeForSizeAndSpeedModules { get; set; } = null;
 
 		/// <summary>
 		/// When generating project files, specifies the name of the project file to use when there are multiple targets of the same type.

@@ -622,7 +622,7 @@ namespace UnrealBuildTool
 						{
 							if (Target.SelectedTestModuleNames.Count > 0)
 							{
-								RulesObject = new TestModuleRules(RulesObject, Target.SelectedTestModuleNames);
+								RulesObject = new TestModuleRules(RulesObject, [.. Target.SelectedTestModuleNames]);
 							}
 							else
 							{
