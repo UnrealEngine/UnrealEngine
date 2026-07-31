@@ -352,6 +352,9 @@ protected:
 	virtual void SaveAsset_ExecuteImpl();
 	virtual void SaveAssetAs_ExecuteImpl();
 
+	// shared post-save work for both SaveAsset and SaveAssetAs
+	void PostSaveAsset();
+
 	// update the cached modification value
 	void UpdateBoneModification(FName BoneName, const FTransform& Transform);
 
