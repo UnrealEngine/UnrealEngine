@@ -153,7 +153,7 @@ void FMCPClientToolsetSpec::Define()
 	{
 		auto ToBody = [](const char* Text) -> TArray<uint8>
 		{
-			const int32 Len = (int32)FCStringAnsi::Strlen(Text);
+			const int32 Len = static_cast<int32>(FCStringAnsi::Strlen(Text));
 			return TArray<uint8>(reinterpret_cast<const uint8*>(Text), Len);
 		};
 
@@ -186,6 +186,74 @@ void FMCPClientToolsetSpec::Define()
 			const TArray<uint8> Body = ToBody(
 				"{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"message\":\"Cryptic.\"}}");
 			TestEqual(TEXT("no code field"), FMCP::ExtractJsonRpcErrorCode(Body), 0);
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Failed-request log excerpt: gives upstream call failures a diagnostic
+	// trail (status/reason) in the log.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("TruncatedBodyForLog"), [this]()
+	{
+		auto ToBody = [](const char* Text) -> TArray<uint8>
+		{
+			const int32 Len = static_cast<int32>(FCStringAnsi::Strlen(Text));
+			return TArray<uint8>(reinterpret_cast<const uint8*>(Text), Len);
+		};
+
+		It(TEXT("returns a placeholder for an empty body"), [this]()
+		{
+			TestEqual(TEXT("no body"), FMCP::TruncatedBodyForLog(TArray<uint8>()), TEXT("<no body>"));
+		});
+
+		It(TEXT("returns the full body when under the cap"), [this, ToBody]()
+		{
+			const TArray<uint8> Body = ToBody("unknown client_id");
+			TestEqual(TEXT("full body"), FMCP::TruncatedBodyForLog(Body), TEXT("unknown client_id"));
+		});
+
+		It(TEXT("truncates a body over the cap and marks it truncated"), [this]()
+		{
+			TArray<uint8> Body;
+			Body.Init('x', FMCP::MaxLogBodyBytes + 500);
+
+			const FString Result = FMCP::TruncatedBodyForLog(Body);
+			TestTrue(TEXT("marked truncated"), Result.EndsWith(TEXT("...(truncated)")));
+
+			FString ExpectedPrefix;
+			for (int32 Index = 0; Index < FMCP::MaxLogBodyBytes; ++Index)
+			{
+				ExpectedPrefix.AppendChar(TEXT('x'));
+			}
+			TestEqual(TEXT("kept exactly the cap's worth of the body"),
+				Result.LeftChop(FString(TEXT("...(truncated)")).Len()), ExpectedPrefix);
+		});
+
+		It(TEXT("does not mark a body exactly at the cap as truncated"), [this]()
+		{
+			TArray<uint8> Body;
+			Body.Init('x', FMCP::MaxLogBodyBytes);
+
+			const FString Result = FMCP::TruncatedBodyForLog(Body);
+			TestFalse(TEXT("not marked truncated"), Result.EndsWith(TEXT("...(truncated)")));
+			TestEqual(TEXT("full body kept"), Result.Len(), FMCP::MaxLogBodyBytes);
+		});
+
+		It(TEXT("does not crash when the cut splits a multi-byte UTF-8 sequence"), [this]()
+		{
+			TArray<uint8> Body;
+			Body.Init('a', FMCP::MaxLogBodyBytes - 1);
+			// A 3-byte UTF-8 sequence (the euro sign) straddling the cap boundary: its first byte
+			// lands at the last kept position, the other two are cut off.
+			Body.Add(0xE2);
+			Body.Add(0x82);
+			Body.Add(0xAC);
+			Body.Add('b'); // a few trailing bytes past the cap, also dropped
+
+			const FString Result = FMCP::TruncatedBodyForLog(Body);
+			TestTrue(TEXT("marked truncated"), Result.EndsWith(TEXT("...(truncated)")));
+			// The exact mangled tail character is unspecified (a split sequence is accepted, not
+			// corrected) - this only asserts the function returns cleanly instead of crashing.
 		});
 	});
 
@@ -707,13 +775,48 @@ void FMCPClientToolsetSpec::Define()
 			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
 			if (TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools)))
 			{
-				if (TestEqual(TEXT("one tool"), OutTools->Num(), 1))
+				// The one real tool, plus the always-appended synthetic reconnect tool.
+				if (TestEqual(TEXT("real tool plus reconnect tool"), OutTools->Num(), 2))
 				{
 					FString OutName;
 					TestTrue(TEXT("name string"),
 						(*OutTools)[0]->AsObject()->TryGetStringField(TEXT("name"), OutName));
 					TestEqual(TEXT("name qualified"), OutName, TEXT("MyMCP.do_thing"));
 				}
+			}
+		});
+
+		It(TEXT("always appends a synthetic <Name>.reconnect tool"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			Tools.Add(MakeToolWithSchemaExtras(TEXT("do_thing")));
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
+			if (!TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools))) { return; }
+			if (!TestEqual(TEXT("real tool plus reconnect tool"), OutTools->Num(), 2)) { return; }
+
+			FString OutName;
+			TestTrue(TEXT("name string"),
+				(*OutTools)[1]->AsObject()->TryGetStringField(TEXT("name"), OutName));
+			TestEqual(TEXT("reconnect tool qualified"), OutName, TEXT("MyMCP.reconnect"));
+		});
+
+		It(TEXT("appends the reconnect tool even with zero real tools"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+
+			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
+			if (TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools)))
+			{
+				TestEqual(TEXT("just the reconnect tool"), OutTools->Num(), 1);
 			}
 		});
 
@@ -754,7 +857,7 @@ void FMCPClientToolsetSpec::Define()
 
 			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
 			if (!TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools))) { return; }
-			if (!TestEqual(TEXT("one tool"), OutTools->Num(), 1)) { return; }
+			if (!TestEqual(TEXT("real tool plus reconnect tool"), OutTools->Num(), 2)) { return; }
 
 			const TSharedPtr<FJsonObject> ToolObj = (*OutTools)[0]->AsObject();
 			TestFalse(TEXT("execution stripped"), ToolObj->HasField(TEXT("execution")));
@@ -782,8 +885,116 @@ void FMCPClientToolsetSpec::Define()
 			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
 			if (TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools)))
 			{
-				TestEqual(TEXT("malformed entry skipped"), OutTools->Num(), 1);
+				// The malformed entry is dropped; "real" plus the appended reconnect tool remain.
+				TestEqual(TEXT("malformed entry skipped"), OutTools->Num(), 2);
 			}
+		});
+
+		It(TEXT("skips the synthetic reconnect tool when a real tool collides with it"), [this]()
+		{
+			// Case-insensitive on purpose: FString comparison (and TSet<FString> hashing) is
+			// case-insensitive, so "Reconnect" collides with the synthetic tool exactly as much as
+			// an exact-case "reconnect" would.
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			Tools.Add(MakeToolWithSchemaExtras(TEXT("Reconnect")));
+
+			bool bHasCollision = false;
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(
+				FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools, &bHasCollision));
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+			TestTrue(TEXT("collision reported to caller"), bHasCollision);
+
+			const TArray<TSharedPtr<FJsonValue>>* OutTools = nullptr;
+			if (TestTrue(TEXT("tools array"), Parsed->TryGetArrayField(TEXT("tools"), OutTools)))
+			{
+				// Only the real tool - no second, shadowing "reconnect" entry.
+				if (TestEqual(TEXT("just the real tool"), OutTools->Num(), 1))
+				{
+					FString OutName;
+					TestTrue(TEXT("name string"),
+						(*OutTools)[0]->AsObject()->TryGetStringField(TEXT("name"), OutName));
+					TestEqual(TEXT("real tool kept, unshadowed"), OutName, TEXT("MyMCP.Reconnect"));
+				}
+			}
+		});
+
+		It(TEXT("reports no collision when no real tool is named 'reconnect'"), [this]()
+		{
+			TArray<TSharedPtr<FJsonValue>> Tools;
+			Tools.Add(MakeToolWithSchemaExtras(TEXT("do_thing")));
+
+			bool bHasCollision = true; // starts true so the assertion below proves it was cleared
+			FMCP::BuildSchemaFromMCPTools(TEXT("MyMCP"), TEXT("desc"), FString(), Tools, &bHasCollision);
+			TestFalse(TEXT("no collision reported"), bHasCollision);
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// The reconnect intercept in ExecuteToolInternal, exercised directly via FPrivateToken - no
+	// live connection or network round trip involved, just the tool-dispatch short-circuit itself.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ExecuteToolInternal reconnect intercept"), [this]()
+	{
+		It(TEXT("short-circuits with the reconnecting status, deferring the actual reconnect"), [this]()
+		{
+			FMCP::FConfig Config;
+			Config.Name = TEXT("MyMCP");
+			// Heap-backed, not a stack reference: the actual call is deferred to a ticker that
+			// fires on some later tick, possibly after this It block has already returned.
+			TSharedRef<bool> bReconnectCalled = MakeShared<bool>(false);
+			Config.OnReconnectRequested = [bReconnectCalled]() { *bReconnectCalled = true; };
+
+			TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+			TValueOrError<FString, FString> Result =
+				Toolset->ExecuteToolInternal(TEXT("reconnect"), FString()).Get();
+
+			if (!TestTrue(TEXT("resolved with a value"), Result.HasValue())) { return; }
+			const TSharedPtr<FJsonObject> Parsed = ParseObject(Result.GetValue());
+			if (!TestTrue(TEXT("parsed"), Parsed.IsValid())) { return; }
+			FString Status;
+			TestTrue(TEXT("has status field"), Parsed->TryGetStringField(TEXT("status"), Status));
+			TestEqual(TEXT("status is reconnecting"), Status, TEXT("reconnecting"));
+
+			// Deferred to the next tick (so ForceReconnect can safely drop the last reference to
+			// this toolset without destroying `this` mid-call) - it hasn't run synchronously.
+			TestFalse(TEXT("not called synchronously"), *bReconnectCalled);
+		});
+
+		It(TEXT("errors immediately when no owner is registered for this connection"), [this]()
+		{
+			FMCP::FConfig Config;
+			Config.Name = TEXT("MyMCP");
+			// OnReconnectRequested left unset.
+
+			TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+			TValueOrError<FString, FString> Result =
+				Toolset->ExecuteToolInternal(TEXT("reconnect"), FString()).Get();
+
+			TestTrue(TEXT("has error"), Result.HasError());
+		});
+
+		It(TEXT("falls through to the real server instead of shadowing a genuine 'reconnect' tool"), [this]()
+		{
+			FMCP::FConfig Config;
+			Config.Name = TEXT("MyMCP");
+			TSharedRef<bool> bReconnectCalled = MakeShared<bool>(false);
+			Config.OnReconnectRequested = [bReconnectCalled]() { *bReconnectCalled = true; };
+
+			TSharedRef<FMCP> Toolset = MakeShared<FMCP>(FMCP::FPrivateToken{}, Config);
+			// As ApplyToolsListResult would set it, had the last tools/list included a real tool
+			// literally named "reconnect" (see BuildSchemaFromMCPTools's collision detection).
+			Toolset->bServerOwnsReconnectName = true;
+
+			// No MessageEndpointUrl is configured on this bare toolset, so the fallthrough tools/call
+			// path fails synchronously with "no response received" instead of hanging on real network
+			// I/O - that failure mode itself is proof the local interceptor was bypassed: a shadowed
+			// call would instead resolve immediately with the "reconnecting" status below.
+			TValueOrError<FString, FString> Result =
+				Toolset->ExecuteToolInternal(TEXT("reconnect"), FString()).Get();
+
+			TestTrue(TEXT("reached the real tools/call path and failed there, not locally"),
+				Result.HasError());
+			TestFalse(TEXT("local reconnect handler never invoked"), *bReconnectCalled);
 		});
 	});
 
@@ -949,6 +1160,34 @@ void FMCPClientToolsetSubsystemSpec::Define()
 
 			FSub::FRefreshActions Actions = FSub::ComputeRefreshActions(Desired, Live);
 			TestEqual(TEXT("one registration for the duplicate name"), Actions.ToRegister.Num(), 1);
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// The headline "always retry regardless of configured backoff" behavior, and the one
+	// exception to it: an OAuth-authed connection stops relaunching the browser automatically
+	// once it hits the attempt cap, since no amount of automatic retrying substitutes for the
+	// human action OAuth actually needs.
+	// -------------------------------------------------------------------------
+	Describe(TEXT("ShouldScheduleRetryAfterFailure"), [this]()
+	{
+		It(TEXT("always retries a non-OAuth failure, regardless of attempt count"), [this]()
+		{
+			TestTrue(TEXT("0 attempts"), FSub::ShouldScheduleRetryAfterFailure(false, 0));
+			TestTrue(TEXT("far past the OAuth cap"), FSub::ShouldScheduleRetryAfterFailure(false, 100));
+		});
+
+		It(TEXT("retries an OAuth failure while under the automatic-attempt cap"), [this]()
+		{
+			TestTrue(TEXT("under cap"), FSub::ShouldScheduleRetryAfterFailure(true, 0));
+		});
+
+		It(TEXT("stops an OAuth failure once the automatic-attempt cap is reached"), [this]()
+		{
+			TestFalse(TEXT("at cap"),
+				FSub::ShouldScheduleRetryAfterFailure(true, FSub::MaxAutomaticOAuthAttempts));
+			TestFalse(TEXT("past cap"),
+				FSub::ShouldScheduleRetryAfterFailure(true, FSub::MaxAutomaticOAuthAttempts + 1));
 		});
 	});
 

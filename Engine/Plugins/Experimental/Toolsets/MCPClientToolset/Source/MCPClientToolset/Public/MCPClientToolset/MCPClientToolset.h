@@ -90,6 +90,27 @@ public:
 		FString ExePath;
 		/** Command-line arguments. */
 		TArray<FString> Args;
+
+		/** Invoked when the synthetic "reconnect" tool is called, to re-establish a live-but-stale
+		 *  connection - a toolset that's actually in backoff was never registered in the first
+		 *  place, so this can't be called on one. Set by
+		 *  UMCPClientToolsetSubsystem::TryConnectToolset. Unset outside that owner (e.g. in unit
+		 *  tests), in which case the reconnect tool call returns an immediate error instead of
+		 *  reconnecting anything. */
+		TFunction<void()> OnReconnectRequested;
+
+		/** Invoked after a mid-session (not the initial handshake) tools/list refresh updates
+		 *  CachedSchemaJson, so the owning subsystem can re-apply the schema through the registry
+		 *  (recomputing tool filters, firing the registry's rebuild broadcasts) instead of the raw
+		 *  cache write silently drifting out of sync with them. bWentToZero is true when the
+		 *  refresh dropped a previously non-empty tool list to zero - treated as a connection
+		 *  failure (unregistered and retried through the normal backoff loop) rather than a live
+		 *  re-registration with an empty schema, since a toolset with no tools isn't useful and the
+		 *  drop itself is the strongest available signal that something broke. Set by
+		 *  UMCPClientToolsetSubsystem::TryConnectToolset; unset outside that owner, in which case a
+		 *  mid-session schema change isn't reflected in the registry until some unrelated event
+		 *  (register/unregister, RefreshTools, a tool-search toggle) rebuilds it anyway. */
+		TFunction<void(bool bWentToZero)> OnMidSessionSchemaRefreshed;
 	};
 
 	/**
@@ -128,6 +149,11 @@ private:
 	// then replayed). Any .Next() continuation MUST capture [WeakThis = AsWeak()] and Pin - never a
 	// raw 'this' - because the toolset can be destroyed across that gap.
 	TFuture<TSharedPtr<FJsonObject>> SendRequest(const FString& Method, TSharedPtr<FJsonObject> Params);
+	// Dispatches like SendRequest, but with auth-retry-on-401 disabled (stdio has no auth-retry
+	// concept either way). For a request minted from inside an auth-recovery completion itself
+	// (e.g. the post-refresh tools/list), where a second 401 must fail cleanly rather than kick
+	// off another refresh - see BeginTokenRefreshIfNeeded.
+	TFuture<TSharedPtr<FJsonObject>> SendRequestNoAuthRetry(const FString& Method, TSharedPtr<FJsonObject> Params);
 	// Fires one SSE /message POST into an existing promise. bAllowAuthRetry guards a single
 	// mid-session 401 -> refresh -> replay so a refreshed call can't loop on a second 401.
 	void FireSSERequest(
@@ -140,6 +166,8 @@ private:
 	static constexpr double ProactiveRefreshWindowMinutes = 5.0;
 	static constexpr int32  TokenExpirySkewSeconds        = 60;
 	static constexpr int32  OAuthTokenKeySize             = 32;
+	// Cap on how much of a failure response body TruncatedBodyForLog keeps.
+	static constexpr int32  MaxLogBodyBytes               = 500;
 
 	// True when the token expires within RefreshWindow of Now (including the already-expired case).
 	static bool ShouldProactivelyRefresh(const FDateTime& ExpiresAt, const FDateTime& Now, const FTimespan& RefreshWindow)
@@ -162,6 +190,9 @@ private:
 
 	// Extract the JSON-RPC `error.code` field from a UTF-8 response body; 0 when absent or malformed.
 	static int32 ExtractJsonRpcErrorCode(const TArrayView<const uint8> Body);
+
+	// UTF-8-decode Body for a log line, capped to a few hundred bytes; "<no body>" when empty.
+	static FString TruncatedBodyForLog(const TArrayView<const uint8> Body);
 
 	// Pop one complete event block from the front of Buffer at the blank-line delimiter.
 	static bool ExtractSSEEventBlock(FString& Buffer, FString& OutBlock);
@@ -208,10 +239,28 @@ private:
 	// Wrap an MCP tool result in the backend's {text: ...} envelope, joining text content items with LF.
 	static FString MCPResultToString(TSharedPtr<FJsonObject> Result);
 
-	// Build the ToolsetRegistry schema envelope; qualifies tool names and strips backend-rejected fields.
+	// Build the ToolsetRegistry schema envelope; qualifies tool names and strips backend-rejected
+	// fields. When OutHasReconnectCollision is non-null, it's set to whether a real tool's
+	// unqualified name collides (case-insensitively) with the synthetic "reconnect" tool - the
+	// caller needs this to also suppress ExecuteToolInternal's local interception of that name, or
+	// the real tool would be advertised but never actually reachable.
 	static FString BuildSchemaFromMCPTools(
 		const FString& Name, const FString& Description, const FString& Instructions,
-		const TArray<TSharedPtr<FJsonValue>>& Tools);
+		const TArray<TSharedPtr<FJsonValue>>& Tools,
+		bool* OutHasReconnectCollision = nullptr);
+
+	// Extracts the tools array from a tools/list JSON-RPC response, rebuilds CachedSchemaJson from
+	// it, and logs the outcome once (Warning if the result is empty, Log otherwise) - shared by all
+	// three transports' initial handshake and the post-refresh re-list. ContextLabel is appended
+	// after "tool(s)" to distinguish the log line's origin, e.g. " over stdio"; pass an empty string
+	// for none. When OutWentFromNonEmptyToZero is non-null, it's set to whether this call dropped a
+	// previously non-empty tool count to zero (compared against LastKnownToolCount); the three
+	// initial-handshake call sites have no meaningful "previous" state and pass nullptr. Also updates
+	// bServerOwnsReconnectName from BuildSchemaFromMCPTools's collision output, so ExecuteToolInternal
+	// stays in sync with whichever tool list this called last applied. Returns the tool count.
+	int32 ApplyToolsListResult(
+		const TSharedPtr<FJsonObject>& Response, const TCHAR* ContextLabel,
+		bool* OutWentFromNonEmptyToZero = nullptr);
 
 	// SHA-256 digest of Msg into OutHash[32]; self-contained because FPlatformMisc::GetSHA256Signature isn't on every platform.
 	static void ComputeSHA256(const uint8* Msg, uint32 MsgLen, uint8 OutHash[32]);
@@ -255,10 +304,14 @@ private:
 		const FString& Method, TSharedPtr<FJsonObject> Params,
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);
 	// Park a failed request tagged with Kind; kicks the matching coalesced recovery.
+	// bOrigAllowAuthRetry/bOrigAllowSessionRetry are the original call's retry flags, carried
+	// through so a later replay can't regain a kind the caller explicitly disabled (e.g.
+	// SendRequestNoAuthRetry). See DrainRecoveryRetries.
 	void EnqueueRecoveryRetry(
 		ERetryKind Kind,
 		const FString& Method, TSharedPtr<FJsonObject> Params,
-		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable);
+		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise, bool bIsStreamable,
+		bool bOrigAllowAuthRetry, bool bOrigAllowSessionRetry);
 	// Start a token refresh if one isn't already in flight; fails the Auth queue if we can't refresh.
 	void BeginTokenRefreshIfNeeded();
 	// Start a session re-initialize if one isn't already in flight; clears StreamableSessionId,
@@ -351,6 +404,9 @@ private:
 		TSharedPtr<FJsonObject>                       Params;
 		TSharedPtr<TPromise<TSharedPtr<FJsonObject>>> Promise;
 		bool                                          bIsStreamable = true;
+		// The original call's retry flags; see DrainRecoveryRetries for why these are preserved.
+		bool                                          bOrigAllowAuthRetry    = true;
+		bool                                          bOrigAllowSessionRetry = true;
 	};
 	bool                          bAuthRefreshInFlight   = false;
 	bool                          bSessionReinitInFlight = false;
@@ -358,6 +414,14 @@ private:
 
 	// ---- Cached schema ----
 	FString CachedSchemaJson;
+	// Tool count as of the last ApplyToolsListResult call; 0 before the first one. Lets that
+	// function detect a mid-session drop from a previously non-empty list to zero.
+	int32 LastKnownToolCount = 0;
+	// Whether the server's own tool list has a real tool literally named "reconnect" (as of the
+	// last ApplyToolsListResult call) - set from BuildSchemaFromMCPTools's collision output.
+	// ExecuteToolInternal consults this so it never intercepts that name out from under a genuine
+	// server tool of the same name.
+	bool bServerOwnsReconnectName = false;
 
 	// ---- Create() promise, fulfilled after handshake ----
 	TSharedPtr<TPromise<TValueOrError<TSharedPtr<FMCPClientToolset>, FString>>> CreatePromise;
