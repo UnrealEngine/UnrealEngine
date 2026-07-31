@@ -5765,6 +5765,40 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	RayTracingSBT.FlushAllocationsToClear(GraphBuilder.RHICmdList);
 #endif // RHI_RAYTRACING
 
+	{
+		// Applied before SceneExtensionsUpdaters.PostSceneUpdate so they observe the values through PrimitiveBounds dirty tracking.
+		auto PrimitiveBoundsRW = PrimitiveData.PrimitiveBounds.GetWriteView();
+
+		for (const auto& DrawDistance : SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDrawDistanceData>())
+		{
+			FPrimitiveSceneProxy* SceneProxy = DrawDistance.SceneInfo->Proxy;
+			FPrimitiveSceneInfo* SceneInfo = DrawDistance.SceneInfo;
+			float MinDrawDistance = DrawDistance.Payload.Value.X;
+			float MaxDrawDistance = DrawDistance.Payload.Value.Y;
+			float VirtualTextureMaxDrawDistance = DrawDistance.Payload.Value.Z;
+
+			SceneProxy->SetDrawDistance_RenderThread(MinDrawDistance, MaxDrawDistance, VirtualTextureMaxDrawDistance);
+
+			if (SceneInfo->PackedIndex != INDEX_NONE)
+			{
+				FPrimitiveBounds& Bounds = PrimitiveBoundsRW[SceneInfo->GetPersistentIndex()];
+				Bounds.MinDrawDistance = SceneProxy->GetMinDrawDistance();
+				Bounds.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
+				Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
+			}
+
+			// Update the primitive info in octree.
+			if (SceneInfo->OctreeId.IsValidId())
+			{
+				FPrimitiveSceneInfoCompact& CompactPrimitiveSceneInfo = PrimitiveOctree.GetElementById(SceneInfo->OctreeId);
+				CompactPrimitiveSceneInfo.MinDrawDistance = SceneProxy->GetMinDrawDistance();
+				CompactPrimitiveSceneInfo.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
+			}
+
+			DistanceFieldSceneData.UpdatePrimitive(SceneInfo);
+		}
+	}
+
 	SceneExtensionsUpdaters.PostSceneUpdate(GraphBuilder, SceneUpdateChangeSetStorage.GetPostUpdateSet());
 
 	const bool bAsyncCacheMeshDrawCommands = EnumHasAnyFlags(Parameters.AsyncOps, EUpdateAllPrimitiveSceneInfosAsyncOps::CacheMeshDrawCommands) && GRHISupportsMultithreadedShaderCreation;
@@ -5989,7 +6023,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 	auto DistanceFieldSceneDataUpdates = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDistanceFieldSceneData>();
 	auto UpdatedOcclusionBoundsSlacks = SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateOcclusionBoundsSlacksData>();
-	auto UpdatedDrawDistance =  SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateDrawDistanceData>();
 
 	for (const auto& Item : DistanceFieldSceneDataUpdates)
 	{
@@ -6022,37 +6055,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	if (!GSafeCullDistanceUpdate)
 	{
 		UpdateCullDistances();
-	}
-
-	auto PrimitiveBoundsRW = PrimitiveData.PrimitiveBounds.GetWriteView();
-
-	for (const auto& DrawDistance : UpdatedDrawDistance)
-	{
-		FPrimitiveSceneProxy* SceneProxy = DrawDistance.SceneInfo->Proxy;
-		FPrimitiveSceneInfo* SceneInfo = DrawDistance.SceneInfo;
-		float MinDrawDistance = DrawDistance.Payload.Value.X;
-		float MaxDrawDistance = DrawDistance.Payload.Value.Y;
-		float VirtualTextureMaxDrawDistance = DrawDistance.Payload.Value.Z;
-
-		SceneProxy->SetDrawDistance_RenderThread(MinDrawDistance, MaxDrawDistance, VirtualTextureMaxDrawDistance);
-
-		if (SceneInfo->PackedIndex != INDEX_NONE)
-		{
-			FPrimitiveBounds& Bounds = PrimitiveBoundsRW[SceneInfo->GetPersistentIndex()];
-			Bounds.MinDrawDistance = SceneProxy->GetMinDrawDistance();
-			Bounds.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
-			Bounds.MaxCullDistance = SceneProxy->GetMaxDrawDistance();
-		}
-
-		// Update the primitive info in octree.
-		if (SceneInfo->OctreeId.IsValidId())
-		{
-			FPrimitiveSceneInfoCompact& CompactPrimitiveSceneInfo = PrimitiveOctree.GetElementById(SceneInfo->OctreeId);
-			CompactPrimitiveSceneInfo.MinDrawDistance = SceneProxy->GetMinDrawDistance();
-			CompactPrimitiveSceneInfo.MaxDrawDistance = SceneProxy->GetMaxDrawDistance();
-		}
-
-		DistanceFieldSceneData.UpdatePrimitive(SceneInfo);
 	}
 
 	if (Parameters.Callbacks.PostStaticMeshUpdate)
