@@ -11,6 +11,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -128,6 +129,25 @@ void InitAll(bool bAllowLogging, bool bMultithreaded)
 	GIsRunning = true;
 }
 
+#if WITH_ENGINE && UE_LLT_USE_PLATFORM_FILE_STUB
+// The platform file stub hides every ini from the config system, so GConfig has no [Audio]
+// section when the audio device manager pre-initializes on IniSystemReady - it would log a
+// cascade of "Audio:<key> is not defined" warnings and fall back to built-in formats. Seed
+// those exact fallback values so the pre-init reads valid config instead; audio behavior is
+// unchanged. Mirrors FAudioFormatSettings::ReadConfiguration and RegisterAudioInfoFactories.
+static void SeedBuiltinAudioConfig()
+{
+	const TArray<FString> AllWaveFormats = { TEXT("BINKA"), TEXT("ADPCM"), TEXT("PCM"), TEXT("OPUS"), TEXT("RADA") };
+	const TArray<FString> AudioInfoModules = { TEXT("OpusAudioDecoder"), TEXT("VorbisAudioDecoder"), TEXT("AdpcmAudioDecoder"), TEXT("BinkAudioDecoder"), TEXT("RadAudioDecoder") };
+
+	GConfig->SetArray(TEXT("Audio"), TEXT("AllWaveFormats"), AllWaveFormats, GEngineIni);
+	GConfig->SetArray(TEXT("Audio"), TEXT("AudioInfoModules"), AudioInfoModules, GEngineIni);
+	GConfig->SetString(TEXT("Audio"), TEXT("FallbackFormat"), TEXT("ADPCM"), GEngineIni);
+	GConfig->SetString(TEXT("Audio"), TEXT("PlatformFormat"), TEXT("ADPCM"), GEngineIni);
+	GConfig->SetString(TEXT("Audio"), TEXT("PlatformStreamingFormat"), TEXT("ADPCM"), GEngineIni);
+}
+#endif // WITH_ENGINE && UE_LLT_USE_PLATFORM_FILE_STUB
+
 void PreInitPreStartup(bool bMultithreaded)
 {
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StartOfEnginePreInit);
@@ -154,6 +174,10 @@ void PreInitPreStartup(bool bMultithreaded)
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StatSystemReady);
 
 	InitConfig();
+
+#if WITH_ENGINE && UE_LLT_USE_PLATFORM_FILE_STUB
+	SeedBuiltinAudioConfig();
+#endif
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::IniSystemReady);
 
