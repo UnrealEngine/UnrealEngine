@@ -4687,7 +4687,7 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags InFlags)
 		TEXT("CPF_NonTransactional"),
 		TEXT("CPF_EditorOnly"),
 		TEXT("CPF_NoDestructor"),
-		TEXT("0x0000002000000000"),
+		TEXT("CPF_VerseOnly"),
 		TEXT("CPF_AutoWeak"),
 		TEXT("CPF_ContainsInstancedReference"),
 		TEXT("CPF_AssetRegistrySearchable"),
