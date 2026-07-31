@@ -16,6 +16,8 @@
 // Only support previous transform for deferred feature level
 #define USE_PREVIOUS_TRANSFORM (FEATURE_LEVEL >= FEATURE_LEVEL_SM4)
 
+#define PARTICLE_SUBUVS_PACKED (USE_PARTICLE_SUBUVS && NUM_CUSTOM_VERTEX_INTERPOLATORS == 0)
+
 #if USE_PREVIOUS_TRANSFORM
 #if PARTICLE_MESH_INSTANCED
 	Buffer<float4> PrevTransformBuffer;
@@ -100,12 +102,16 @@ struct FVertexFactoryInterpolantsVSToPS
 {
 	TANGENTTOWORLD_INTERPOLATOR_BLOCK
 
-#if USE_PARTICLE_SUBUVS
+#if PARTICLE_SUBUVS_PACKED
 	float4 SubUV0AndTexCoord0 : TEXCOORD1;
 	float4 SubUV1AndLerp : TEXCOORD2;
 #else
 	#if NUM_TEX_COORD_INTERPOLATORS
 	float4	TexCoords[(NUM_TEX_COORD_INTERPOLATORS+1)/2] : TEXCOORD0;
+	#endif
+	#if USE_PARTICLE_SUBUVS
+	float4 ParticleSubUVs : PARTICLE_SUBUVS;
+	nointerpolation float ParticleSubUVLerp : PARTICLE_SUBUV_LERP;
 	#endif
 #endif
 
@@ -289,10 +295,10 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	// GetMaterialPixelParameters is responsible for fully initializing the result
 	FMaterialPixelParameters Result = MakeInitializedMaterialPixelParameters();
 
-#if USE_PARTICLE_SUBUVS
-	#if NUM_MATERIAL_TEXCOORDS
+#if PARTICLE_SUBUVS_PACKED
+	#if NUM_TEX_COORD_INTERPOLATORS
 		UNROLL
-		for( int CoordinateIndex = 0; CoordinateIndex < NUM_MATERIAL_TEXCOORDS; CoordinateIndex++ )
+		for( int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS; CoordinateIndex++ )
 		{
 			Result.TexCoords[CoordinateIndex] = Interpolants.SubUV0AndTexCoord0.zw;
 		}
@@ -300,16 +306,23 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	Result.Particle.SubUVCoords[0] = Interpolants.SubUV0AndTexCoord0.xy;
 	Result.Particle.SubUVCoords[1] = Interpolants.SubUV1AndLerp.xy;
 	Result.Particle.SubUVLerp = Interpolants.SubUV1AndLerp.z;
-#elif NUM_TEX_COORD_INTERPOLATORS
-	UNROLL
-	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS / 2; ++CoordinateIndex)
-	{
-		Result.TexCoords[CoordinateIndex * 2] = Interpolants.TexCoords[CoordinateIndex].xy;
-		Result.TexCoords[CoordinateIndex * 2 + 1] = Interpolants.TexCoords[CoordinateIndex].wz;
-	}
-	#if NUM_TEX_COORD_INTERPOLATORS & 1
-		Result.TexCoords[NUM_TEX_COORD_INTERPOLATORS - 1] = Interpolants.TexCoords[NUM_TEX_COORD_INTERPOLATORS / 2].xy;
-	#endif // #if NUM_TEX_COORD_INTERPOLATORS & 1
+#else
+	#if NUM_TEX_COORD_INTERPOLATORS
+		UNROLL
+		for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS / 2; ++CoordinateIndex)
+		{
+			Result.TexCoords[CoordinateIndex * 2] = Interpolants.TexCoords[CoordinateIndex].xy;
+			Result.TexCoords[CoordinateIndex * 2 + 1] = Interpolants.TexCoords[CoordinateIndex].wz;
+		}
+		#if NUM_TEX_COORD_INTERPOLATORS & 1
+			Result.TexCoords[NUM_TEX_COORD_INTERPOLATORS - 1] = Interpolants.TexCoords[NUM_TEX_COORD_INTERPOLATORS / 2].xy;
+		#endif // #if NUM_TEX_COORD_INTERPOLATORS & 1
+	#endif
+	#if USE_PARTICLE_SUBUVS
+		Result.Particle.SubUVCoords[0] = Interpolants.ParticleSubUVs.xy;
+		Result.Particle.SubUVCoords[1] = Interpolants.ParticleSubUVs.zw;
+		Result.Particle.SubUVLerp = Interpolants.ParticleSubUVLerp;
+	#endif
 #endif
 
 	half3 TangentToWorld0 = Interpolants.TangentToWorld0.xyz;
@@ -612,37 +625,42 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 {
 	FVertexFactoryInterpolantsVSToPS Interpolants;
 
-#if USE_PARTICLE_SUBUVS
+#if PARTICLE_SUBUVS_PACKED
 	Interpolants.SubUV0AndTexCoord0.xy = Intermediates.SubUVCoords.xy;
 	Interpolants.SubUV1AndLerp.xy = Intermediates.SubUVCoords.zw;
 	Interpolants.SubUV1AndLerp.zw = Intermediates.SubUVLerp.xx;
 
-	#if NUM_MATERIAL_TEXCOORDS
-		float2 CustomizedUVs[NUM_MATERIAL_TEXCOORDS];
+	#if NUM_TEX_COORD_INTERPOLATORS
+		float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
 		GetMaterialCustomizedUVs(VertexParameters, CustomizedUVs);
 		Interpolants.SubUV0AndTexCoord0.zw = CustomizedUVs[0];
 	#else
 		Interpolants.SubUV0AndTexCoord0.zw = 0;
 	#endif
-#elif NUM_TEX_COORD_INTERPOLATORS
-	// Ensure the unused components of the last packed texture coordinate are initialized.
-	Interpolants.TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2 - 1] = 0;
+#else
+	#if NUM_TEX_COORD_INTERPOLATORS
+		// Ensure the unused components of the last packed texture coordinate are initialized.
+		Interpolants.TexCoords[(NUM_TEX_COORD_INTERPOLATORS + 1) / 2 - 1] = 0;
 
-	float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
-	GetMaterialCustomizedUVs(VertexParameters, CustomizedUVs);
-	GetCustomInterpolators(VertexParameters, CustomizedUVs);
+		float2 CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS];
+		GetMaterialCustomizedUVs(VertexParameters, CustomizedUVs);
+		GetCustomInterpolators(VertexParameters, CustomizedUVs);
 
-	UNROLL
-	for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS / 2; ++CoordinateIndex)
-	{
-		//float4 TexCoords[(2+1)/2] : TEXCOORD0;
-		// float2 CustomizedUVs[2];
-		Interpolants.TexCoords[CoordinateIndex].xy = CustomizedUVs[CoordinateIndex * 2];
-		Interpolants.TexCoords[CoordinateIndex].wz = CustomizedUVs[CoordinateIndex * 2 + 1];
-	}
-	#if NUM_TEX_COORD_INTERPOLATORS & 1
-		Interpolants.TexCoords[NUM_TEX_COORD_INTERPOLATORS / 2].xy = CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS - 1];
-	#endif // #if NUM_TEX_COORD_INTERPOLATORS & 1
+		UNROLL
+		for (int CoordinateIndex = 0; CoordinateIndex < NUM_TEX_COORD_INTERPOLATORS / 2; ++CoordinateIndex)
+		{
+			Interpolants.TexCoords[CoordinateIndex].xy = CustomizedUVs[CoordinateIndex * 2];
+			Interpolants.TexCoords[CoordinateIndex].wz = CustomizedUVs[CoordinateIndex * 2 + 1];
+		}
+		#if NUM_TEX_COORD_INTERPOLATORS & 1
+			Interpolants.TexCoords[NUM_TEX_COORD_INTERPOLATORS / 2].xy = CustomizedUVs[NUM_TEX_COORD_INTERPOLATORS - 1];
+		#endif // #if NUM_TEX_COORD_INTERPOLATORS & 1
+	#endif
+
+	#if USE_PARTICLE_SUBUVS
+		Interpolants.ParticleSubUVs = Intermediates.SubUVCoords;
+		Interpolants.ParticleSubUVLerp = Intermediates.SubUVLerp;
+	#endif
 #endif
 
 
@@ -713,11 +731,13 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 
 	float2 VertexFactoryGetRayTracingTextureCoordinate( FVertexFactoryRayTracingInterpolants Interpolants )
 	{
-	#if NUM_MATERIAL_TEXCOORDS
+	#if PARTICLE_SUBUVS_PACKED
+		return Interpolants.InterpolantsVSToPS.SubUV0AndTexCoord0.zw;
+	#elif NUM_TEX_COORD_INTERPOLATORS
 		return Interpolants.InterpolantsVSToPS.TexCoords[0].xy;
-	#else // #if NUM_MATERIAL_TEXCOORDS
+	#else
 		return float2(0,0);
-	#endif // #if NUM_MATERIAL_TEXCOORDS
+	#endif
 	}
 
 	FVertexFactoryInterpolantsVSToPS VertexFactoryAssignInterpolants(FVertexFactoryRayTracingInterpolants Input)
@@ -749,11 +769,20 @@ float3 VertexFactoryGetPreviousInstanceSpacePosition(FVertexFactoryInput Input, 
 		INTERPOLATE_MEMBER(InterpolantsVSToPS.ParticleColor);
 #endif
 
-#if NUM_TEX_COORD_INTERPOLATORS
+#if PARTICLE_SUBUVS_PACKED
+		INTERPOLATE_MEMBER(InterpolantsVSToPS.SubUV0AndTexCoord0);
+		INTERPOLATE_MEMBER(InterpolantsVSToPS.SubUV1AndLerp);
+#else
+	#if NUM_TEX_COORD_INTERPOLATORS
 		for (int i = 0; i < (NUM_TEX_COORD_INTERPOLATORS + 1) / 2; ++i)
 		{
 			INTERPOLATE_MEMBER(InterpolantsVSToPS.TexCoords[i]);
 		}
+	#endif
+	#if USE_PARTICLE_SUBUVS
+		INTERPOLATE_MEMBER(InterpolantsVSToPS.ParticleSubUVs);
+		O.InterpolantsVSToPS.ParticleSubUVLerp = a.InterpolantsVSToPS.ParticleSubUVLerp;
+	#endif
 #endif
 #if USE_DYNAMIC_PARAMETERS
 		INTERPOLATE_MEMBER(InterpolantsVSToPS.DynamicParameter);
