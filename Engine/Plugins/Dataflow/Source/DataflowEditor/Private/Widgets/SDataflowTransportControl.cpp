@@ -12,6 +12,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Modules/ModuleManager.h"
 
@@ -21,15 +22,22 @@ void SDataflowTransportControl::Construct(const FArguments& InArgs, const TShare
 {
 	SimulationBinding = InBindingAsset;
 	
-	// Skip adding the the Loop button so we can add our own
+	// widgets to be use in the transport bar 
 	TArray<FTransportControlWidget> TransportControlWidgets;
+
+	// Add record button first to match the sequencer
+	TransportControlWidgets.Add(FTransportControlWidget(FOnMakeTransportWidget::CreateSP(this, &SDataflowTransportControl::OnCreateTransportRecord)));
+
+	// Add other and skip the loop and record as we create custom version of those
 	for (const ETransportControlWidgetType Type : TEnumRange<ETransportControlWidgetType>())
 	{
-		if ((Type != ETransportControlWidgetType::Custom) && (Type != ETransportControlWidgetType::Loop))
+		if ((Type != ETransportControlWidgetType::Custom) && (Type != ETransportControlWidgetType::Loop) && (Type != ETransportControlWidgetType::Record))
 		{
 			TransportControlWidgets.Add(FTransportControlWidget(Type));
 		}
 	}
+
+	// Now add the loop mode button 
 	const FTransportControlWidget PreviewModeWidget(FOnMakeTransportWidget::CreateSP(this, &SDataflowTransportControl::OnCreateModeButton));
 	TransportControlWidgets.Add(PreviewModeWidget);
 
@@ -176,11 +184,70 @@ FReply SDataflowTransportControl::OnRecord()
 {
 	if (const TSharedPtr<FDataflowSimulationBinding> SharedBinding = SimulationBinding.Pin())
 	{
-		SharedBinding->ResetSimulationScene();
-
-		SharedBinding->RecordSimulationCache();
+		// While recording, the same button stops it; otherwise it resets the scene and starts a fresh recording.
+		if (SharedBinding->IsRecordingCache())
+		{
+			SharedBinding->StopRecordingCache();
+		}
+		else
+		{
+			SharedBinding->ResetSimulationScene();
+			SharedBinding->RecordSimulationCache();
+		}
 	}
 	return FReply::Handled();
+}
+
+TSharedRef<SWidget> SDataflowTransportControl::OnCreateTransportRecord()
+{
+	TSharedRef<SButton> RecordButton = SNew(SButton)
+		.OnClicked(this, &SDataflowTransportControl::OnRecord)
+		.ButtonStyle(FAppStyle::Get(), "Animation.PlayControlsButton")
+		.IsFocusable(false)
+		.ToolTipText_Lambda([&]()
+			{
+				bool bIsRecording = false;
+				if (const TSharedPtr<FDataflowSimulationBinding> SharedBinding = SimulationBinding.Pin())
+				{
+					bIsRecording = SharedBinding->IsRecordingCache();
+				}
+				return bIsRecording 
+					? LOCTEXT("StopRecord_Tooltip", "Stop recording") 
+					: LOCTEXT("Record_Tooltip", "Start recording");
+			})
+		.IsEnabled(true)
+		.ContentPadding(0.0f);
+
+	// Tint the record glyph red while recording so it doubles as an active-recording indicator.
+	RecordButton->SetContent(SNew(SImage)
+		.Image(FAppStyle::Get().GetBrush("Animation.Record"))
+		.ColorAndOpacity_Lambda([this]()
+		{
+			if (const TSharedPtr<FDataflowSimulationBinding> SharedBinding = SimulationBinding.Pin())
+			{
+				if (SharedBinding->IsRecordingCache())
+				{
+					return FSlateColor(FLinearColor(1.f, 0.15f, 0.15f, 1.f));
+				}
+			}
+			return FSlateColor::UseForeground();
+		})
+	);
+
+	TSharedRef<SHorizontalBox> RecordBox = SNew(SHorizontalBox);
+	RecordBox->AddSlot()
+		.AutoWidth()
+		[
+			RecordButton
+		];
+	RecordBox->AddSlot()
+		[
+			// Intentionally add some space to separate the record button so it's not easily pressed
+			SNew(SSpacer)
+				.Size(FVector2D(10.0f, 0.0f))
+		];
+
+	return RecordBox;
 }
 
 TSharedRef<SWidget> SDataflowTransportControl::OnCreateResetButton()

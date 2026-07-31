@@ -66,6 +66,14 @@ public:
 	/** Get the start time of the recorded cache in seconds (the restart start time after a partial restart). */
 	float GetCachedStartTime() const;
 
+	/**
+	 * Where the cache's recorded frames should be displayed on the timeline. AChaosCacheManager records frame
+	 * times as a 0-based TimeSinceTrigger accumulator and applies TimeRange[0] as the display offset during
+	 * playback (see UpdateSimulationCache's ScrollBarTime calc). The track bar uses the same offset so it lines
+	 * up with where scrubbing will actually replay the cache.
+	 */
+	float GetCacheDisplayStartTime() const;
+
 	/** Set the current scrub position */
 	void SetScrubPosition(FFrameTime NewScrubPostion) const;
 
@@ -75,8 +83,14 @@ public:
 	/** Handle the working range being changed */
 	void HandleWorkingRangeChanged(TRange<double> InRange);
 
+	/** report recording state */
+	bool IsRecordingCache() const;
+
 	/** Handle the recording of the simulation cache */
 	void RecordSimulationCache();
+
+	/** Stop an in-progress recording. */
+	void StopRecordingCache();
 
 	/** Handle the reset of the simulation scene */
 	void ResetSimulationScene();
@@ -89,6 +103,12 @@ public:
 
 	/** Retrieve all the cache names */
 	void FillCacheNames(TArray<FString>& CacheNames) const;
+
+	/** Whether the cache track is currently driving playback (default true). */
+	bool IsCacheEnabled() const;
+
+	/** Toggle cache playback for the whole cache manager. */
+	void SetCacheEnabled(bool bEnabled);
 
 private:
 

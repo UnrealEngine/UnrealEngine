@@ -3,6 +3,7 @@
 #include "DataflowSimulationBinding.h"
 #include "CommonFrameRates.h"
 #include "Chaos/CacheCollection.h"
+#include "Chaos/CacheManagerActor.h"
 #include "Chaos/ChaosCache.h"
 #include "Dataflow/DataflowSimulationScene.h"
 #include "Fonts/FontMeasure.h"
@@ -72,6 +73,15 @@ float FDataflowSimulationBinding::GetCachedStartTime() const
 	float StartTime = 0.f, EndTime = 0.f;
 	CacheAsset->GetCachedTimeRange(StartTime, EndTime);
 	return StartTime;
+}
+
+float FDataflowSimulationBinding::GetCacheDisplayStartTime() const
+{
+	if (const TSharedPtr<const FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		return PreviewScene->GetTimeRange()[0];
+	}
+	return 0.f;
 }
 
 FFrameRate FDataflowSimulationBinding::GetFrameRate() const
@@ -165,6 +175,32 @@ float FDataflowSimulationBinding::GetScrubTime() const
 	return 0.0f;
 }
 
+namespace UE::Dataflow::Private
+{
+	/**
+	 * Apply the preview-mode / lock policy after a scrub. Cache track enabled + cache present → locked cache
+	 * playback (scrub drives OnStartFrameChanged); disabled → live simulation (solver ticks, cache bypassed).
+	 */
+	static void ApplyScrubPreviewMode(FDataflowSimulationScene& PreviewScene, bool bCachePresent, bool bCacheEnabled)
+	{
+		if (bCachePresent && bCacheEnabled)
+		{
+			PreviewScene.SetPreviewMode(EDataflowPreviewMode::CachePlayback);
+			PreviewScene.SetSimulationLocked(true);
+		}
+		else if (bCachePresent)
+		{
+			PreviewScene.SetPreviewMode(EDataflowPreviewMode::LiveSimulation);
+			PreviewScene.SetSimulationLocked(false);
+		}
+		else
+		{
+			PreviewScene.SetPreviewMode(EDataflowPreviewMode::Animation);
+			PreviewScene.SetSimulationLocked(false);
+		}
+	}
+}
+
 void FDataflowSimulationBinding::SetScrubPosition(FFrameTime ScrubPosition) const
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
@@ -172,8 +208,8 @@ void FDataflowSimulationBinding::SetScrubPosition(FFrameTime ScrubPosition) cons
 		const float TickResolution = static_cast<float>(GetTickResolution());
 		const float ScrubTime = ScrubPosition.AsDecimal() / TickResolution;
 		PreviewScene->SimulationTime = ScrubTime + PreviewScene->GetTimeRange()[0];
-		// Dragging the timeline slider replays the recorded cache; an empty cache just shows the animated pose.
-		PreviewScene->SetPreviewMode(GetNumCachedFrames() > 0 ? EDataflowPreviewMode::CachePlayback : EDataflowPreviewMode::Animation);
+
+		UE::Dataflow::Private::ApplyScrubPreviewMode(*PreviewScene, GetNumCachedFrames() > 0, IsCacheEnabled());
 	}
 }
 
@@ -182,8 +218,8 @@ void FDataflowSimulationBinding::SetScrubTime(const float ScrubTime)
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
 		PreviewScene->SimulationTime = ScrubTime + PreviewScene->GetTimeRange()[0];
-		// Cache transport (step / start / end) replays the recorded cache; an empty cache just shows the animated pose.
-		PreviewScene->SetPreviewMode(GetNumCachedFrames() > 0 ? EDataflowPreviewMode::CachePlayback : EDataflowPreviewMode::Animation);
+
+		UE::Dataflow::Private::ApplyScrubPreviewMode(*PreviewScene, GetNumCachedFrames() > 0, IsCacheEnabled());
 	}
 }
 
@@ -205,11 +241,28 @@ float FDataflowSimulationBinding::GetSequenceLength() const
 	return 0.0f;
 }
 
+bool FDataflowSimulationBinding::IsRecordingCache() const 
+{ 
+	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		return PreviewScene->IsRecordingCache();
+	}
+	return false;
+}
+
 void FDataflowSimulationBinding::RecordSimulationCache()
 {
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
 		return PreviewScene->RecordSimulationCache();
+	}
+}
+
+void FDataflowSimulationBinding::StopRecordingCache()
+{
+	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		PreviewScene->StopRecordingCache();
 	}
 }
 
@@ -243,18 +296,28 @@ void FDataflowSimulationBinding::SetSimulationLocked(const bool bIsSimulaitonLoc
 void FDataflowSimulationBinding::FillCacheNames(TArray<FString>& CacheNames) const
 {
 	CacheNames.Reset();
+
+	// One row per cache manager, labelled with the collection asset name.
+	if (const UChaosCacheCollection* const CacheAsset = GetCacheCollection())
+	{
+		CacheNames.Add(CacheAsset->GetName());
+	}
+}
+
+bool FDataflowSimulationBinding::IsCacheEnabled() const
+{
 	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
 	{
-		if(UDataflowSimulationSceneDescription* SceneDescription = PreviewScene->GetPreviewSceneDescription())
-		{
-			if(SceneDescription->CacheAsset)
-			{
-				for(UChaosCache* Cache : SceneDescription->CacheAsset->Caches)
-				{
-					CacheNames.Add(Cache->GetName());
-				}
-			}
-		}
+		return PreviewScene->IsCacheTrackEnabled();
+	}
+	return true;
+}
+
+void FDataflowSimulationBinding::SetCacheEnabled(bool bEnabled)
+{
+	if (const TSharedPtr<FDataflowSimulationScene> PreviewScene = SimulationScene.Pin())
+	{
+		PreviewScene->SetCacheTrackEnabled(bEnabled);
 	}
 }
 

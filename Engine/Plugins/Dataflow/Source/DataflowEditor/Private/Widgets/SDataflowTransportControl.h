@@ -44,6 +44,9 @@ private:
 	FReply OnRecord();
 	void OnTickPlayback(double InCurrentTime, float InDeltaTime);
 
+	/** Create the record button */
+	TSharedRef<SWidget> OnCreateTransportRecord();
+
 	/** Create preview mode widget */
 	TSharedRef<SWidget> OnCreateModeButton();
 
