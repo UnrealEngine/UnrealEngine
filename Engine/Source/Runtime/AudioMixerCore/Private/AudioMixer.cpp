@@ -270,6 +270,11 @@ namespace Audio
 			return false;
 		}
 
+		// Denormal flush is per-thread state. Run() establishes it for the audio render thread,
+		// but this can also be driven from other threads (e.g. FMixerPlatformNonRealtime::RenderAudio),
+		// which don't inherit it.
+		FScopedFTZFloatMode FTZ;
+
 		CSV_SCOPED_TIMING_STAT(Audio, RenderAudio);
 		SCOPE_CYCLE_COUNTER(STAT_AudioMixerRenderAudio);
 

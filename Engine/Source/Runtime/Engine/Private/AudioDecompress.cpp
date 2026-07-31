@@ -8,6 +8,7 @@
 #include "Hash/xxhash.h"
 #include "IAudioDecoderOverride.h"
 #include "Interfaces/IAudioFormat.h"
+#include "Math/VectorRegister.h"
 #include "Misc/CoreStats.h"
 #include "Misc/ScopeRWLock.h"
 #include "Stats/StatsTrace.h"
@@ -866,6 +867,9 @@ FAsyncAudioDecompressWorker::FAsyncAudioDecompressWorker(USoundWave* InWave, int
 void FAsyncAudioDecompressWorker::DoWork()
 {
 	LLM_SCOPE(ELLMTag::AudioDecompress);
+
+	// Runs on a thread pool worker, which doesn't inherit the audio render thread's denormal flush.
+	FScopedFTZFloatMode FTZ;
 
 	if (AudioInfo)
 	{

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Logging/LogMacros.h"
+#include "Math/VectorRegister.h"
 #include "MetasoundDataReferenceMacro.h"
 #include "Tasks/Task.h"
 
@@ -32,7 +33,15 @@ namespace HarmonixMetasound
 		 */
 		void KickAsyncRender(FRenderFunction&& InRenderFunction)
 		{
-			Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(InRenderFunction), LowLevelTasks::ETaskPriority::High);
+			Task = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[RenderFunction = MoveTemp(InRenderFunction)]()
+				{
+					// The render function runs on a task worker, which doesn't inherit the audio render
+					// thread's denormal flush, so establish it here.
+					FScopedFTZFloatMode FTZ;
+					RenderFunction();
+				},
+				LowLevelTasks::ETaskPriority::High);
 		}
 
 		/** This function is called by the MultiThreadedFusionSynchronizerNode

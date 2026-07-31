@@ -5,6 +5,7 @@
 #include "AudioAnalyzerModule.h"
 #include "SampleBuffer.h"
 #include "Async/Async.h"
+#include "Math/VectorRegister.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioAnalyzerNRT)
 #if WITH_EDITOR
@@ -33,6 +34,9 @@ namespace
 
 			void DoWork()
 			{
+				// Runs on a thread pool worker, which doesn't inherit the audio render thread's denormal flush.
+				FScopedFTZFloatMode FTZ;
+
 				TUniquePtr<Audio::IAnalyzerNRTResult> Result = AnalyzerFacade->AnalyzePCM16Audio(RawWaveData, NumChannels, SampleRate);
 
 				UAudioAnalyzerNRT::FResultSharedPtr ResultPtr(Result.Release());

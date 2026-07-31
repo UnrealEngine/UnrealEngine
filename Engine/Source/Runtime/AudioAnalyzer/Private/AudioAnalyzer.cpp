@@ -11,6 +11,7 @@
 #include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
 #include "Engine/Engine.h"
+#include "Math/VectorRegister.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioAnalyzer)
 
@@ -34,6 +35,9 @@ void FAudioAnalyzeTask::SetAnalyzerControls(TSharedPtr<Audio::IAnalyzerControls>
 
 void FAudioAnalyzeTask::DoWork()
 {
+	// Runs on a thread pool worker, which doesn't inherit the audio render thread's denormal flush.
+	FScopedFTZFloatMode FTZ;
+
 	check(AnalyzerFacade);
 	Results = AnalyzerFacade->AnalyzeAudioBuffer(AudioData, NumChannels, SampleRate, AnalyzerControls);
 }

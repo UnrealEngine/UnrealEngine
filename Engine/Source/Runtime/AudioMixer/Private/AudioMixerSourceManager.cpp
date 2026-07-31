@@ -16,6 +16,7 @@
 #include "DSP/FloatArrayMath.h"
 #include "DSP/Dsp.h"
 #include "IAudioExtensionPlugin.h"
+#include "Math/VectorRegister.h"
 #include "Sound/SoundModulationDestination.h"
 #include "SoundFieldRendering.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -3666,6 +3667,9 @@ namespace Audio
 						// Add a nested task to render this source
 						auto RenderOne = [this, SourceId]()
 							{
+								// Sources run on task workers, which don't inherit the render thread's denormal flush.
+								FScopedFTZFloatMode FTZ;
+
 								RenderSource(SourceId);
 							};
 						UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Render Audio Source"), MoveTemp(RenderOne), LowLevelTasks::ETaskPriority::High));

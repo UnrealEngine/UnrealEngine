@@ -6,6 +6,7 @@
 #include "AudioMixerTrace.h"
 #include "IAudioMixerRenderStep.h"
 #include "Logging/StructuredLog.h"
+#include "Math/VectorRegister.h"
 #include "Tasks/Task.h"
 
 DEFINE_LOG_CATEGORY(LogAudioRenderScheduler);
@@ -294,6 +295,9 @@ namespace Audio
 
 						auto TaskLambda = [&Entry]()
 							{
+								// Steps run on task workers, which don't inherit the render thread's denormal flush.
+								FScopedFTZFloatMode FTZ;
+
 								if (Entry.StepInterface != nullptr)
 								{
 									Entry.StepInterface->DoRenderStep();
