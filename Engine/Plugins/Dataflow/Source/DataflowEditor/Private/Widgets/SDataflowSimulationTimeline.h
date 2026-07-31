@@ -12,6 +12,7 @@
 
 class FDataflowTimeSliderController;
 class FDataflowSimulationBinding;
+class FDataflowSimulationScene;
 
 /** Main dataflow simulation timeline widget to be used in the dataflow toolkit */
 class SDataflowSimulationTimeline : public SCompoundWidget
@@ -39,6 +40,9 @@ private:
 
 	/** Init track names from the simulation binding */
 	void InitTrackNames();
+
+	/** Re-populate track names and refresh the list view. Hooked to the scene's OnTimeRangeUpdated. */
+	void RefreshTrackList(const FDataflowSimulationScene& Scene);
 
 	/** Get the column coefficient */
 	float GetColumnFillCoefficient(int32 ColumnIndex) const

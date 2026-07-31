@@ -15,8 +15,10 @@
 #include "SDataflowTimelineOverlay.h"
 #include "SDataflowSplitterOverlay.h"
 #include "SDataflowTransportControl.h"
+#include "SDataflowCacheTrackStrip.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SSearchBox.h"
 
@@ -96,12 +98,20 @@ void SDataflowSimulationTimeline::Construct(const FArguments& InArgs, const TSha
 		.Thickness(FVector2D(5.0f, 5.0f));
 	
 	InitTrackNames();
-	
+
 	TracksListView = SNew(SListView< TSharedPtr<FString> >)
 		.ExternalScrollbar(ScrollBar)
 		.ListItemsSource(&TrackNames)
 		.SelectionMode(ESelectionMode::Single)
 		.OnGenerateRow(this, &SDataflowSimulationTimeline::HandleTimelineListViewGenerateRow);
+
+	// Cache asset may not have any UChaosCache entries when the timeline is first constructed
+	// (e.g. before the user records). Refresh the row list whenever the scene time range updates
+	// (which fires on cache asset changes and recording completion).
+	if (const TSharedPtr<FDataflowSimulationScene> Scene = InSimulationBinding->GetSimulationScene().Pin())
+	{
+		Scene->OnTimeRangeUpdated.AddSP(this, &SDataflowSimulationTimeline::RefreshTrackList);
+	}
 	
 	// Grid Panel Constants
 	static constexpr int32 Column0 = 0, Column1 = 1;
@@ -248,43 +258,22 @@ void SDataflowSimulationTimeline::Construct(const FArguments& InArgs, const TSha
 						+ SGridPanel::Slot(Column0, Row1, SGridPanel::Layer(5))
 						.ColumnSpan(2)
 						[
-							SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
+							SNew(SOverlay)
+							+ SOverlay::Slot()
+							[
+								// ListView now spans both columns; each row splits itself on the same fill coefficients
+								// as the outer grid, so the checkbox+name align with column 0 and the timeline strip
+								// lines up under the time slider in column 1.
+								SNew(SScrollBorder, TracksListView.ToSharedRef())
 								[
-									SNew(SOverlay)
-										+ SOverlay::Slot()
-										[
-											SNew(SVerticalBox)
-												+ SVerticalBox::Slot()
-												.FillHeight(1.f)
-												[
-													SNew(SScrollBorder, TracksListView.ToSharedRef())
-													[
-														SNew(SHorizontalBox)
-														+SHorizontalBox::Slot()
-														.FillWidth(FillCoefficient_0)
-														[
-															SNew(SBox)
-																[
-																	TracksListView.ToSharedRef()
-																]
-														]
-														+ SHorizontalBox::Slot()
-														.FillWidth(FillCoefficient_1)
-														[
-															SNew(SBox)
-															.Padding(ResizeBarPadding)
-															.Clipping(EWidgetClipping::ClipToBounds)	
-														]
-													]
-												]
-										]
-										+ SOverlay::Slot()
-										.HAlign(HAlign_Right)
-										[
-											ScrollBar
-										]
+									TracksListView.ToSharedRef()
 								]
+							]
+							+ SOverlay::Slot()
+							.HAlign(HAlign_Right)
+							[
+								ScrollBar
+							]
 						]
 				]
 				+ SOverlay::Slot()
@@ -343,6 +332,15 @@ void SDataflowSimulationTimeline::InitTrackNames()
 	}
 }
 
+void SDataflowSimulationTimeline::RefreshTrackList(const FDataflowSimulationScene& /*Scene*/)
+{
+	InitTrackNames();
+	if (TracksListView.IsValid())
+	{
+		TracksListView->RequestListRefresh();
+	}
+}
+
 void SDataflowSimulationTimeline::OnColumnFillCoefficientChanged(float FillCoefficient, int32 ColumnIndex)
 {
 	ColumnFillCoefficients[ColumnIndex] = FillCoefficient;
@@ -350,14 +348,78 @@ void SDataflowSimulationTimeline::OnColumnFillCoefficientChanged(float FillCoeff
 
 TSharedRef<ITableRow> SDataflowSimulationTimeline::HandleTimelineListViewGenerateRow(TSharedPtr<FString> Text, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(STableRow<TSharedPtr<FString> >, OwnerTable)
+	const TWeakPtr<FDataflowSimulationBinding> WeakBinding = SimulationBinding;
+
+	// Recreate the fill-coefficient attributes locally so the row's split matches the outer grid's live values.
+	TAttribute<float> RowFillCoefficient_0;
+	RowFillCoefficient_0.Bind(TAttribute<float>::FGetter::CreateSP(this, &SDataflowSimulationTimeline::GetColumnFillCoefficient, 0));
+	TAttribute<float> RowFillCoefficient_1;
+	RowFillCoefficient_1.Bind(TAttribute<float>::FGetter::CreateSP(this, &SDataflowSimulationTimeline::GetColumnFillCoefficient, 1));
+
+	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
 		[
-			SNew(SBox)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(RowFillCoefficient_0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(10.f, 0.f, 4.f, 0.f))
+				[
+					SNew(SCheckBox)
+					.ToolTipText_Lambda([WeakBinding]()
+					{
+						const TSharedPtr<FDataflowSimulationBinding> Pinned = WeakBinding.Pin();
+						if (Pinned.IsValid() && Pinned->IsRecordingCache())
+						{
+							return LOCTEXT("CacheTrackToggleDisabledTooltip", "Disabled while recording is in progress");
+						}
+						return LOCTEXT("CacheTrackEnabledTooltip", "Toggle between cached and live output for this track");
+					})
+					// Locked while a recording is in flight (sync or async) — flipping lock/mode mid-record
+					// would leave the viewport in an inconsistent state relative to the recording thread.
+					.IsEnabled_Lambda([WeakBinding]()
+					{
+						const TSharedPtr<FDataflowSimulationBinding> Pinned = WeakBinding.Pin();
+						return !Pinned.IsValid() || !Pinned->IsRecordingCache();
+					})
+					.IsChecked_Lambda([WeakBinding]()
+					{
+						const TSharedPtr<FDataflowSimulationBinding> Pinned = WeakBinding.Pin();
+						return (Pinned.IsValid() && Pinned->IsCacheEnabled()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([WeakBinding](ECheckBoxState NewState)
+					{
+						if (const TSharedPtr<FDataflowSimulationBinding> Pinned = WeakBinding.Pin())
+						{
+							Pinned->SetCacheEnabled(NewState == ECheckBoxState::Checked);
+						}
+					})
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-						.Margin(FMargin{10,5})
-						.Text(FText::FromString(*Text))
+					.Margin(FMargin(0.f, 5.f))
+					.Text(FText::FromString(*Text))
+					.ColorAndOpacity_Lambda([WeakBinding]()
+					{
+						const TSharedPtr<FDataflowSimulationBinding> Pinned = WeakBinding.Pin();
+						const bool bEnabled = !Pinned.IsValid() || Pinned->IsCacheEnabled();
+						// Match the strip's dim-when-disabled cue: same signal, redundant channel so the checkbox intent is unambiguous.
+						return bEnabled ? FSlateColor::UseForeground() : FSlateColor(FLinearColor(1.f, 1.f, 1.f, 0.35f));
+					})
 				]
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(RowFillCoefficient_1)
+			[
+				SNew(SDataflowCacheTrackStrip, WeakBinding)
+				.ViewRange(ViewRange)
+			]
 		];
 }
 
