@@ -1011,6 +1011,12 @@ public:
 		checkNoEntry();
 	}
 
+	// Called on the game thread immediately before user input is sampled.
+	// Allows platform RHIs to report the input sample time to platform APIs.
+	virtual void RHINotifyInputSampleMarker(uint64 FrameNumber)
+	{
+	}
+
 protected:
 	TArray<uint32> PixelFormatBlockBytes;
 	friend class FValidationRHI;

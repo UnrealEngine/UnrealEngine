@@ -889,6 +889,11 @@ extern RHI_API void RHIFrameInfoSetVsyncDetails(const FRHIFlipDetails& NewFlipFr
 
 extern RHI_API void RHIFrameInfoSetInputSampleMarker(uint64 FrameNumber)
 {
+	if (GDynamicRHI)
+	{
+		GDynamicRHI->RHINotifyInputSampleMarker(FrameNumber);
+	}
+
 	GRHIFrameInfo.SetInputSampleMarker(FrameNumber);
 }
 
