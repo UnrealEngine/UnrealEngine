@@ -519,8 +519,8 @@ namespace verse
 
 		bCanAffectNavigation = bInCanAffectNavigation;
 
-		// Re-author the collision settings fragment so the value is picked up the next time navigation is
-		// evaluated. This does not re-dirty an already-built navmesh; runtime toggling is not supported yet.
+		// Re-author the collision settings fragment. The const-shared swap also re-triggers navigation evaluation:
+		// the deinitializer unregisters the entity and clears its evaluated tag, so it is re-registered with the new value.
 		UpdateCollisionSettingsFragment(*this);
 	}
 

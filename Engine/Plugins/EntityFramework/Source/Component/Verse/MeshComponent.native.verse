@@ -9,7 +9,7 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 CollidableMeshToolTip<localizes>:message = "Enable/disable collision on this mesh. If enabled, meshes may collide in the physics simulation."
 QueryableMeshToolTip<localizes>:message = "Enable/disable spatial queries against this mesh. Disabling this field will also disable EntityEnteredEvent/EntityExitedEvent."
 VisibleMeshToolTip<localizes>:message = "Enable/disable visibility of this mesh."
-CanAffectNavigationMeshToolTip<localizes>:message = "When enabled, this mesh's collision can contribute to AI navigation. Still requires collision that blocks pawns; disable for decorative collision that AI should ignore."
+CanAffectNavigationToolTip<localizes>:message = "When enabled, this mesh's collision can contribute to AI navigation. Still requires collision that blocks pawns. Use with care: NPCs will not route around meshes that do not affect navigation."
 
 @doc("Detail level tier required for a `mesh_component` to be rendered. Mirrors UE's `EDetailMode` so the ordinals line up with the `r.DetailMode` scalability CVar (Low=0, Medium=1, High=2, Epic=3).")
 detail_mode<epic_internal><native> := enum:
@@ -74,6 +74,9 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @doc("Enable/disable visibility of this mesh.")
     var Visible<public><getter(GetVisible)><setter(SetVisible)>:logic = external{}
+
+    @doc("When enabled, this mesh's collision can contribute to AI navigation. Still requires collision that blocks pawns. Use with care: NPCs will not route around meshes that do not affect navigation. Server-authoritative: this value is not replicated.")
+    var CanAffectNavigation<public><getter(GetCanAffectNavigation)><setter(SetCanAffectNavigation)>:logic = external{}
 
     @doc("Triggered at the beginning of each tick when another entity first overlaps this entity.")
     @transient
@@ -153,19 +156,12 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     # End Visible implementation
 
     # Begin CanAffectNavigation implementation
-    # Epic-internal for now. Authoring-time setting mirroring bCanEverAffectNavigation: set in the editor and
-    # replicated like the sibling collision flags, then applied to the body at init. There is no API to change it
-    # at runtime, and runtime changes are not supported yet (they would not re-dirty an already-built navmesh).
-    # A future mutable "currently affects navigation" toggle, gated by this, can add that.
     @editable:
-        EpicOnly := true
-        ToolTip := CanAffectNavigationMeshToolTip
-    @display_name("Can Affect Navigation")
-    @category("Epic Internal")
-    @replicated("RepNotify")
+        ToolTip := CanAffectNavigationToolTip
+    @display_name("CanAffectNavigation")
     var CanAffectNavigationInternal<private><native>:logic = true
-    GetCanAffectNavigation<epic_internal>()<transacts>:logic = CanAffectNavigationInternal
-    OnRep_CanAffectNavigationInternal<private><native>()<transacts>:void
+    GetCanAffectNavigation<private>(:accessor)<transacts>:logic = CanAffectNavigationInternal
+    SetCanAffectNavigation<private><native>(:accessor, NewCanAffectNavigation:logic)<transacts>:void
     # End CanAffectNavigation implementation
 
     OnRep_Enabled<private><native>():void

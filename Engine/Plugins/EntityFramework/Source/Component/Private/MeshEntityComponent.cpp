@@ -915,6 +915,24 @@ namespace verse {
 		}
 	}
 
+	void mesh_component::SetCanAffectNavigation(Eaccessor, bool bInCanAffectNavigation)
+	{
+		// Navigation is generated server-side only and this value is not replicated.
+		CA_CONSTANT_IF(WITH_SERVER_CODE)
+		{
+			if (CanAffectNavigationInternal.Get() != bInCanAffectNavigation)
+			{
+				CanAffectNavigationInternal.Set(bInCanAffectNavigation, this);
+
+				if (IsValid(RigidBodyImpl))
+				{
+					// Applies the value to the body and re-evaluates navigation relevance so the navmesh updates at runtime.
+					RigidBodyImpl->SetCanAffectNavigation(bInCanAffectNavigation);
+				}
+			}
+		}
+	}
+
 	FVerseRigidBody* mesh_component::GetVerseRigidBody()
 	{
 		if (IsValid(RigidBodyImpl))
@@ -964,14 +982,6 @@ namespace verse {
 			RigidBodyImpl->SetIsCollidable(CollidableInternal.Get());
 		}
 		// TODO: Notify
-	}
-
-	void mesh_component::OnRep_CanAffectNavigationInternal()
-	{
-		if (IsValid(RigidBodyImpl))
-		{
-			RigidBodyImpl->SetCanAffectNavigation(CanAffectNavigationInternal.Get());
-		}
 	}
 
 	void mesh_component::OnRep_QueryableInternal()

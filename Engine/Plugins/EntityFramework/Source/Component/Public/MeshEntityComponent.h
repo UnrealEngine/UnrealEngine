@@ -160,6 +160,8 @@ namespace verse {
 
 		UE_API void SetIsVisible(Eaccessor, bool bInVisible);
 
+		UE_API void SetCanAffectNavigation(Eaccessor, bool bInCanAffectNavigation);
+
 		UE_API FTransform GetTransform() const;
 
 		UE_API void GetBoundedGlobalBox(FBoundedBox& OutBoundedBox) const;
@@ -334,7 +336,6 @@ namespace verse {
 
 		UE_API void OnRep_Enabled();
 		UE_API void OnRep_CollidableInternal();
-		UE_API void OnRep_CanAffectNavigationInternal();
 		UE_API void OnRep_QueryableInternal();
 		UE_API void OnRep_VisibleInternal();
 
