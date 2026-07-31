@@ -29,6 +29,8 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/OverrideEventHelper.h"
+#include "UObject/PropertyVisitor.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
@@ -4882,6 +4884,22 @@ bool PreloadEntityNative(TNotNull<const verse::entity*> Entity, verse::Assets::E
 	Entity->CollectReferencedAssets(AssetsToPreload, EnumToUnderlyingType(AssetFlags));
 
 	return verse::Assets::PreloadAssets(AssetsToPreload, LoadAssetAsyncCallback);
+}
+
+void EditOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec)
+{
+	// VerseAccessibility is private to CoreUObject, so it is resolved by name; re-derived each call
+	// because a cached FProperty can dangle across reinstancing.
+	const FProperty* Property = Subobject->GetClass()->FindPropertyByName(FName(TEXT("VerseAccessibility")));
+	if (ensureMsgf(Property, TEXT("UBaseVerseSubobject::VerseAccessibility not found; the authored access specifier will not persist.")))
+	{
+		const FPropertyVisitorPath Path{FPropertyVisitorInfo(Property)};
+		UE::SendPreOverridePropertyEvent(Subobject, Path);
+		UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Subobject, InSpec);
+		UE::SendPostOverridePropertyEvent(Subobject, Path);
+		return;
+	}
+	UE::AccessSpecifier::SetOwningFieldAccessSpecifier(Subobject, InSpec);
 }
 }
 

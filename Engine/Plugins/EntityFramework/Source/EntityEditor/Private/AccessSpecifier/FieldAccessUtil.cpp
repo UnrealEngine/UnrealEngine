@@ -9,6 +9,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Entity.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
@@ -215,11 +216,9 @@ namespace UE::EntityEditor::AccessSpecifier
 			if (Verb == EFieldAccessVerb::Read)
 			{
 				Private::SetColumnValue(Storage, Target.FieldRow, &FVerseReadAccessColumn::ReadAccess, NewValue);
-				// Serialization mirror; see SetOwningFieldAccessSpecifier.
 				if (UBaseVerseSubobject* Subobject = Cast<UBaseVerseSubobject>(Object))
 				{
-					UE::AccessSpecifier::SetOwningFieldAccessSpecifier(
-						Subobject, FVerseAccessSpecifier(NewValue));
+					UE::SceneGraphAPI::EditOwningFieldAccessSpecifier(Subobject, FVerseAccessSpecifier(NewValue));
 				}
 			}
 			else

@@ -1352,6 +1352,21 @@ namespace UE::SceneGraphAPI
 	 * @param FinishedLoadingCallback Callback that will be called once the assets for this entity are loaded
 	 */
 	ENTITY_API bool PreloadEntityNative(TNotNull<const verse::entity*> Entity, verse::Assets::EReferencedAssetsFlags AssetFlags, FEntityLoadAsyncDelegate FinishedLoadingCallback);
+
+	/**
+	 * Sets the Verse access specifier of the field that owns the given subobject, recording the
+	 * property as overridden so the value persists under overridable serialization.
+	 * Use for user edits only. initialization paths use UE::AccessSpecifier::SetOwningFieldAccessSpecifier.
+	 *
+	 * @param Subobject The subobject whose owning field's access specifier is being edited
+	 * @param InSpec The access specifier to set
+	 * @warning This is an API that is subject to change.  The current UObject based serialization scheme for recording
+	 *  access specifier information for entity and component fields relies on saving the information to the value of the field. 
+	 *  This is subject to change when fields become first-class serializable things.
+	 * @warning The current API does not enforce whether setting the AccessSpecifier is legal to do so.
+	 */
+	UE_INTERNAL
+	ENTITY_API void EditOwningFieldAccessSpecifier(TNotNull<UBaseVerseSubobject*> Subobject, const FVerseAccessSpecifier& InSpec);
 }
 
 #if WITH_EDITOR
