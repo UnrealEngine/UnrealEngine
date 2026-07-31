@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Templates/RefCounting.h"
 #include "UAF/Attributes/AttributeNamedSet.h"
+#include "UAF/Attributes/UAFTranslationRetargetMode.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UObject/WeakObjectPtr.h"
@@ -95,6 +96,12 @@ namespace UE::UAF
 		// Returns a collection of the default attribute values for the specified named set
 		[[nodiscard]] UE_API FPoseValueBundlePtr GetDefaultAttributeValues(FName SetName) const;
 
+		// Returns the per-bone translation retarget modes for the specified named set, indexed by the bone typed set's FAttributeSetIndex
+		[[nodiscard]] UE_API TConstArrayView<EUAFTranslationRetargetMode> GetDefaultRetargetModes(FName SetName) const;
+
+		// Returns whether retarget modes should be read from the source skeleton instead of the baked defaults (compatible skeleton workflow)
+		[[nodiscard]] UE_API bool GetUseSourceRetargetModes() const;
+
 		// UE::Private::FQueryableRefCountedObject API
 		UE_API uint32 Release() const;
 
@@ -125,6 +132,12 @@ namespace UE::UAF
 
 		// Default attribute values for each named set
 		TMap<FName, FPoseValueBundlePtr> DefaultAttributeValuesByName;
+
+		// Default per-bone translation retarget modes for each named set (baked from the skeleton, indexed like the bind pose)
+		TMap<FName, TArray<EUAFTranslationRetargetMode>> DefaultRetargetModesByName;
+
+		// Whether the binding's skeleton defers retarget modes to the source (compatible) skeleton
+		bool bUseSourceRetargetModes = false;
 
 		// Only filled when executing with a skeletal mesh
 		TMap<FSkeletonPoseBoneIndex, FMeshPoseBoneIndex> SkeletonToMeshIndicesMap;

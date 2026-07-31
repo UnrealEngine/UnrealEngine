@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Templates/RefCounting.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/UAFTranslationRetargetMode.h"
 
 #define UE_API UAF_API
 
@@ -98,6 +99,12 @@ namespace UE::UAF
 
 		// Returns a collection of the default attribute values for this named set
 		[[nodiscard]] UE_API FPoseValueBundlePtr GetDefaultAttributeValues() const;
+
+		// Returns the per-bone translation retarget modes for this named set, indexed by the bone typed set's FAttributeSetIndex
+		[[nodiscard]] UE_API TConstArrayView<EUAFTranslationRetargetMode> GetDefaultRetargetModes() const;
+
+		// Returns whether retarget modes should be read from the source skeleton instead of the baked defaults (compatible skeleton workflow)
+		[[nodiscard]] UE_API bool GetUseSourceRetargetModes() const;
 
 		// Reference counting API
 		UE_API void AddRef() const;
