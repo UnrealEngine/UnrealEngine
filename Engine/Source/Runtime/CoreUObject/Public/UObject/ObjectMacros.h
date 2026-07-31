@@ -468,7 +468,7 @@ enum EPropertyFlags : uint64
 	CPF_NonTransactional				= 0x0000000400000000,	///< Property isn't transacted
 	CPF_EditorOnly						= 0x0000000800000000,	///< Property should only be loaded in the editor
 	CPF_NoDestructor					= 0x0000001000000000,	///< No destructor
-	CPF_VerseOnly						= 0x0000002000000000,	///< When set, this property is a verse only property (not native)
+	//CPF_								= 0x0000002000000000,	///<
 	CPF_AutoWeak						= 0x0000004000000000,	///< Only used for weak pointers, means the export type is autoweak
 	CPF_ContainsInstancedReference		= 0x0000008000000000,	///< Property contains component references.
 	CPF_AssetRegistrySearchable			= 0x0000010000000000,	///< asset instances will add properties with this flag to the asset registry automatically

@@ -1853,7 +1853,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								builder.AppendParamsPtr(property, context, identifier.AppendSuffix("_Legacy"), tabs + 1);
 								context.IsLegacy = true;
 							}
-							UhtProperty.AppendParamsPtr(builder, identifier, tabs + 1);
+							builder.AppendParamsPtr(property, context, identifier, tabs + 1);
 							builder.AppendLine("#else");
 						}
 						builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1);

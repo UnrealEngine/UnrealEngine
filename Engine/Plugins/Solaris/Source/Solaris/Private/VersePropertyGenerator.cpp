@@ -195,24 +195,6 @@ static bool ValidateMetaData(const FProperty* Property, FName MetaDataName, cons
 }
 #endif
 
-bool ValidateIsNative(const FProperty* ExistingProperty, bool bIsNative)
-{
-	bool bExistingIsNative = !EnumHasAnyFlags(ExistingProperty->PropertyFlags, CPF_VerseOnly);
-	if (bIsNative != bExistingIsNative)
-	{
-		if (bIsNative)
-		{
-			UE_LOGF(LogVersePropertyGenerator, Warning, "Property '%ls' native status isn't correct.  Do not wrap native properties in the UE_VERSE_FIELD macro.", *ExistingProperty->GetName());
-		}
-		else
-		{
-			UE_LOGF(LogVersePropertyGenerator, Warning, "Property '%ls' native status isn't correct.  Non-native properties must be wrapped in the UE_VERSE_FIELD macro.", *ExistingProperty->GetName());
-		}
-		return false;
-	}
-	return true;
-}
-
 template <typename ClassType>
 const ClassType* ValidatePropertyType(const FProperty* ExistingProperty, const TCHAR* FieldName = nullptr)
 {
@@ -1723,10 +1705,8 @@ bool FPropertyGenerator::ValidateProperty(const FName& Name, const uLang::CTypeB
 	using namespace Private::VersePropertyTypeTraits;
 	ULANG_ASSERT(Type);
 	const uLang::CTypeBase* CanonicalizedType = &uLang::SemanticTypeUtils::Canonicalize(*Type);
-	bool bResults = ValidateIsNative(ExistingProperty, bIsNative);
 	TOptional<bool> Result = SwitchType<ValidateArgsBPVM, TOptional<bool>>(ValidateArgsBPVM{ *this, Name, CanonicalizedType, ExistingProperty });
-	bResults &= Result && Result.GetValue();
-	return bResults;
+	return Result && Result.GetValue();
 }
 
 FProperty* FPropertyGenerator::GenerateProperty(uLang::CUTF8StringView Name, uLang::CUTF8StringView CrcName, const uLang::CTypeBase* Type, EPropertyFlags PropertyFlags, FFieldVariant Outer)
@@ -1773,9 +1753,6 @@ bool FPropertyGenerator::ValidateProperty(const FName& Name, VType* Type, const 
 		RestValueProperty->Type.Set(Context, *Type);
 	}
 
-	// Make sure we are properly marked as native or verse only
-	bool bResults = ValidateIsNative(ExistingProperty, bIsNative);
-
 	// For now, we assume that anything that is a VRestValue could be a non-native field.
 	if (!bIsNative)
 	{
@@ -1785,16 +1762,17 @@ bool FPropertyGenerator::ValidateProperty(const FName& Name, VType* Type, const 
 		}
 
 #if WITH_EDITORONLY_DATA
-		bResults &= ValidateFieldValue(RestValueProperty, RestValueProperty->bNativeRepresentation, false, TEXT("bNativeRepresentation"));
+		if (!ValidateFieldValue(RestValueProperty, RestValueProperty->bNativeRepresentation, false, TEXT("bNativeRepresentation")))
+		{
+			return false;
+		}
 #endif
 
-		bResults &= ValidateLegacyProperty(RestValueProperty);
-		return bResults;
+		return ValidateLegacyProperty(RestValueProperty);
 	}
 
 	TOptional<bool> Result = SwitchType<ValidateArgs, TOptional<bool>>(ValidateArgs{ *this, Name, Type, ExistingProperty });
-	bResults &= Result && Result.GetValue();
-	return bResults;
+	return Result && Result.GetValue();
 }
 
 FProperty* FPropertyGenerator::GenerateProperty(uLang::CUTF8StringView Name, uLang::CUTF8StringView CrcName, VValue Type, EPropertyFlags PropertyFlags, FFieldVariant Outer, bool bIsNative)

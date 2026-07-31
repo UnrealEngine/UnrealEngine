@@ -1135,10 +1135,7 @@ namespace EpicGames.Core
 		/// </summary>
 		NoDestructor = 0x0000001000000000,
 
-		/// <summary>
-		/// The property is a verse only property (not native)
-		/// </summary>
-		VerseOnly = 0x0000002000000000,
+		// Unused = 0x0000002000000000,
 
 		/// <summary>
 		/// Only used for weak pointers, means the export type is autoweak
