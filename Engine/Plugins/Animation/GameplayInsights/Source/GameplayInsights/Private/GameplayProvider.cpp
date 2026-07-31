@@ -410,8 +410,8 @@ const FClassInfo& FGameplayProvider::GetClassInfo(uint64 InClassId) const
 		return *ClassInfo;
 	}
 
-	static FText UnknownText(LOCTEXT("Unknown", "Unknown"));
-	static FClassInfo DefaultClassInfo = { 0, 0, *UnknownText.ToString(), *UnknownText.ToString() };
+	static const TCHAR* UnknownText = TEXT("Unknown");
+	static FClassInfo DefaultClassInfo = { 0, 0, UnknownText, UnknownText, UnknownText };
 	return DefaultClassInfo;
 }
 
@@ -426,7 +426,7 @@ const FClassInfo& FGameplayProvider::GetClassInfoFromObject(const uint64 InObjec
 	}
 
 	static FText UnknownText(LOCTEXT("Unknown", "Unknown"));
-	static FClassInfo DefaultClassInfo = { 0, 0, *UnknownText.ToString(), *UnknownText.ToString() };
+	static FClassInfo DefaultClassInfo = { 0, 0, *UnknownText.ToString(), *UnknownText.ToString(), *UnknownText.ToString() };
 	return DefaultClassInfo;
 }
 
@@ -466,7 +466,7 @@ const TCHAR* FGameplayProvider::GetPropertyName(uint32 InPropertyStringId) const
 	return *UnknownText.ToString();
 }
 
-void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName)
+void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName, const TCHAR* InClassDisplayName)
 {
 	EditAccessCheck();
 
@@ -476,12 +476,16 @@ void FGameplayProvider::AppendClass(uint64 InClassId, uint64 InSuperId, const TC
 	{
 		const TCHAR* NewClassName = Session.StoreString(InClassName);
 		const TCHAR* NewClassPathName = Session.StoreString(InClassPathName);
+		
+		// fallback to ClassName for DisplayName when empty
+		const TCHAR* NewClassDisplayName = InClassDisplayName && InClassDisplayName[0] ? Session.StoreString(InClassDisplayName) : NewClassName;
 
 		FClassInfo NewClassInfo;
 		NewClassInfo.Id = InClassId;
 		NewClassInfo.SuperId = InSuperId;
 		NewClassInfo.Name = NewClassName;
 		NewClassInfo.PathName = NewClassPathName;
+		NewClassInfo.DisplayName = NewClassDisplayName;
 
 		int32 NewClassInfoIndex = ClassInfos.Add(NewClassInfo);
 		ClassIdToIndexMap.Add(InClassId, NewClassInfoIndex);

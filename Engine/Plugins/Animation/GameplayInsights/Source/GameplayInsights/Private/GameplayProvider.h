@@ -96,7 +96,7 @@ public:
 	virtual FSlateIcon FindIconForClass(uint64 ClassId) const override;
 
 	/** Add a class message */
-	void AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName);
+	void AppendClass(uint64 InClassId, uint64 InSuperId, const TCHAR* InClassName, const TCHAR* InClassPathName, const TCHAR* InClassDisplayName);
 
 	/** Add an object message */
 	void AppendObject(const RewindDebugger::FObjectId& InObjectId, const RewindDebugger::FObjectId& InOuterId, uint64 InClassId, const TCHAR* InObjectName, const TCHAR* InObjectPathName, EObjectInfoFlags Flags);
