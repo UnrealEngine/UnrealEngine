@@ -81,4 +81,6 @@ namespace CascadeConvFactories
 	TUniquePtr<IFXModuleConverter> MakeMeshRotationRateMultiplyLifeConverter();
 	TUniquePtr<IFXModuleConverter> MakeCollisionConverter();
 	TUniquePtr<IFXModuleConverter> MakeVectorFieldLocalConverter();
+	TUniquePtr<IFXModuleConverter> MakeVectorFieldScaleConverter();
+	TUniquePtr<IFXModuleConverter> MakeVectorFieldScaleOverLifeConverter();
 }

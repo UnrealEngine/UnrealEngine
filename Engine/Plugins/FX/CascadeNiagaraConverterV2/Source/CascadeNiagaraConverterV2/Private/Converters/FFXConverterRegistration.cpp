@@ -75,4 +75,6 @@ void FFXConverterRegistry::RegisterAllConverters()
 	RegisterModule(MakeMeshRotationRateMultiplyLifeConverter());
 	RegisterModule(MakeCollisionConverter());
 	RegisterModule(MakeVectorFieldLocalConverter());
+	RegisterModule(MakeVectorFieldScaleConverter());
+	RegisterModule(MakeVectorFieldScaleOverLifeConverter());
 }

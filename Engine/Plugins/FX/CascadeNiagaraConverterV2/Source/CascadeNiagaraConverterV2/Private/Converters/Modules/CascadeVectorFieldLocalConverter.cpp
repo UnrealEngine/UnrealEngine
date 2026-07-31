@@ -2,13 +2,17 @@
 
 #include "Converters/IFXConverters.h"
 #include "Converters/FXConverterFactories.h"
+#include "Converters/Modules/CascadeVectorFieldScaleShared.h"
 #include "Conversion/CascadeNiagaraConverterPaths.h"
+#include "Conversion/CascadeNiagaraDistributions.h"
 #include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
 #include "NiagaraDataInterfaceVectorField.h"
 #include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "Particles/VectorField/ParticleModuleVectorFieldLocal.h"
+#include "Particles/VectorField/ParticleModuleVectorFieldScale.h"
+#include "Particles/VectorField/ParticleModuleVectorFieldScaleOverLife.h"
 
 // Local Vector Field -> Sample Vector Field (holds the field asset + transform) feeding Apply Vector Field (force/velocity).
 class FCascadeVectorFieldLocalConverter : public IFXModuleConverter
@@ -74,7 +78,35 @@ public:
 			FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_ApplyVectorField)),
 			ECascadeConvScriptExecutionCategory::ParticleUpdate);
 
-		ApplyScript->SetParameter(TEXT("Vector Field Intensity as Force"), CreateScriptInputFloat(Module->Intensity));
+		// Cascade multiplies the field intensity by a per-particle scale (spawn scale * over-life curve); fold it into the
+		// force intensity here so it is computed as this module reads it, not written elsewhere in the update stack where
+		// ordering isn't guaranteed. Spawn scale is captured per-particle into Particles.VectorFieldScale (order-safe: a
+		// spawn attribute); the over-life curve is a pure function of age, so it's evaluated inline. Velocity stays 0.
+		UCascadeConvScriptInput* ForceIntensity = CreateScriptInputFloat(Module->Intensity);
+
+		if (Args.FindModule(UParticleModuleVectorFieldScale::StaticClass()) != nullptr)
+		{
+			UCascadeConvScriptContext* ScaleScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+			ScaleScript->SetParameter(TEXT("A"), ForceIntensity);
+			ScaleScript->SetParameter(TEXT("B"), CreateScriptInputLinkedParameter(CascadeConvVectorFieldScale::AttributeName, ECascadeConvScriptInputType::Float));
+			ForceIntensity = CreateScriptInputDynamic(ScaleScript, ECascadeConvScriptInputType::Float);
+		}
+
+		for (UParticleModule* SiblingModule : Args.AllModules)
+		{
+			UParticleModuleVectorFieldScaleOverLife* OverLifeModule = Cast<UParticleModuleVectorFieldScaleOverLife>(SiblingModule);
+			if (OverLifeModule == nullptr)
+			{
+				continue;
+			}
+
+			UCascadeConvScriptContext* OverLifeScript = CreateScriptContext(FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::DI_MultiplyFloat)));
+			OverLifeScript->SetParameter(TEXT("A"), ForceIntensity);
+			OverLifeScript->SetParameter(TEXT("B"), CreateScriptInputForDistribution(OverLifeModule->VectorFieldScaleOverLifeRaw.Distribution, CascadeConvPaths::Attr_ParticlesNormalizedAge));
+			ForceIntensity = CreateScriptInputDynamic(OverLifeScript, ECascadeConvScriptInputType::Float);
+		}
+
+		ApplyScript->SetParameter(TEXT("Vector Field Intensity as Force"), ForceIntensity);
 		ApplyScript->SetParameter(TEXT("Vector Field Intensity as Velocity"), CreateScriptInputFloat(0.0f));
 		ApplyScript->SetParameter(TEXT("Vector Field Velocity Tightness"), CreateScriptInputFloat(Module->Tightness));
 
