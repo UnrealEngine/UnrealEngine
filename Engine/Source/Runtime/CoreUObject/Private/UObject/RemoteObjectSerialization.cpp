@@ -415,40 +415,15 @@ public:
 
 	virtual ~TArchiveRemoteObjectBase()
 	{
-		if (SerializedBytes.Num() > ObjectData.GetNumBytes())
-		{
-			ObjectData.Bytes.Empty();
-
-			constexpr int32 MaxChunkSize = int32(TNumericLimits<uint16>::Max()) - 1;
-			if (SerializedBytes.Num() <= MaxChunkSize)
-			{
-				// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying
-				FRemoteObjectBytes& Chunk = ObjectData.Bytes.AddDefaulted_GetRef();
-				Chunk.Bytes = MoveTemp(SerializedBytes);
-			}
-			else
-			{
-				const uint8* RawBytes = SerializedBytes.GetData();
-				int32 NumBytes = SerializedBytes.Num();
-				int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
-				ObjectData.Bytes.AddDefaulted(NumChunks);
-
-				for (FRemoteObjectBytes& Chunk : ObjectData.Bytes)
-				{
-					int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
-					if (ChunkSize > 0)
-					{
-						Chunk.Bytes.AddUninitialized(ChunkSize);
-						FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
-						RawBytes += ChunkSize;
-						NumBytes -= ChunkSize;
-					}
-				}
-			}
-		}
 #if UE_WITH_REMOTEOBJECTARCHIVE_DEBUGGING
 		DumpStatsToLog();
 #endif
+	}
+
+	/** Grants access to the raw serialized bytes */
+	TArray<uint8>& GetSerializedBytes()
+	{
+		return SerializedBytes;
 	}
 
 	virtual FString GetArchiveName() const override
@@ -608,8 +583,6 @@ class FArchiveRemoteObjectWriter : public TArchiveRemoteObjectBase<FMemoryWriter
 {
 protected:
 
-	TArray<UObject*> ObjectsToSerialize;
-	TSet<UObject*> SerializedObjects;
 	FRemoteObjectTableGenerator TableGenerator;
 	TSet<UObject*>* ReferencedObjectsSet = nullptr;
 	ERemoteObjectSerializationFlags RemoteSerializationFlags = ERemoteObjectSerializationFlags::None;
@@ -690,20 +663,6 @@ protected:
 					};
 				}
 			}
-
-#if DO_CHECK
-			// Make sure that if we're sending a reference contained within the RootObject, we've serialized it.
-			FRemoteObjectId RemoteId = ObjPtr.GetRemoteId();
-			if (RemoteId.CanBeMigrated() && Object->IsIn(RootObject))
-			{
-				// A reference to a deliberately excluded garbage subobject is allowed to dangle; it resolves on
-				// the destination as a remote reference and migrates only on explicit demand (dereference).
-				const bool bExcludeGarbageFromMigration = GRemoteObjectsExcludeGarbageFromMigration &&
-					UE::RemoteObject::Handle::IsOwned(RemoteId) && !IsValid(Object);
-
-				checkf(bExcludeGarbageFromMigration || ObjectsToSerialize.Contains(Object), TEXT("Serializing an object reference (%s) that is not in the ObjectsToSerialize list for root %s"), *GetPathNameSafe(Object), *GetPathNameSafe(RootObject));
-			}
-#endif
 		}
 	}
 
@@ -720,8 +679,6 @@ public:
 		, RemoteSerializationFlags(Flags)
 	{
 		SetRootObject(InRootObject);
-		ObjectsToSerialize.Add(InRootObject);
-
 		ReferencedObjectsSet = OutReferencedObjectsSet;
 	}
 
@@ -769,11 +726,6 @@ public:
 		WriteObjectPtr(Ptr);
 
 		return *this;
-	}
-
-	TArray<UObject*>& GetObjectsToSerialize()
-	{
-		return ObjectsToSerialize;
 	}
 
 	// Pre-size the lookup tables and serialization buffer once the object count is known
@@ -1161,9 +1113,12 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	return Object;
 }
 
-FORCENOINLINE void SortObjectsToSerializeByOuter(FArchiveRemoteObjectWriter& Ar, TArray<UObject*>& ObjectsToSerialize)
+FORCENOINLINE void SortObjectsToSerializeByOuter(TArray<UObject*>& ObjectsToSerialize)
 {
 	using namespace UE::CoreUObject::Private;
+	// When this function gets called we're guaranteed to have at least two objects in the array and the first object is the root
+	// of the hierarchy to be serialized, see SerializeObjectData
+	UObject* RootObject = ObjectsToSerialize[0];
 
 	struct FOuterSortPredicate
 	{
@@ -1207,10 +1162,6 @@ FORCENOINLINE void SortObjectsToSerializeByOuter(FArchiveRemoteObjectWriter& Ar,
 	{
 		ObjectsToSerialize.Sort<FOuterSortPredicate>(Predicate);
 	}
-
-	// Make sure the root object is still the first object in the array
-	checkf(Ar.GetRootObject() == ObjectsToSerialize[0], TEXT("Root object (%s) does not match the first object to serialize (%s)."),
-		*GetPathNameSafe(Ar.GetRootObject()), *GetPathNameSafe(ObjectsToSerialize[0]));
 
 #if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
 	// Make sure the array is sorted. Build an object->index map once so this verification is O(N) instead of O(N^2).
@@ -1260,14 +1211,55 @@ namespace
 			Ar.Seek(EndOffset);
 		}
 	};
+
+	/**
+	 * Copies bytes serialized by FArchiveRemoteObjectWriter to FRemoteObjectData container.
+	 * If the entire serialized data size is less than 64K, the copy becomes a move operation.
+	 */
+	FORCENOINLINE void CopySerializedBytesToObjectData(FRemoteObjectData& OutObjectData, TArray<uint8>& SerializedBytes)
+	{
+		OutObjectData.Bytes.Empty();
+
+		constexpr int32 MaxChunkSize = int32(TNumericLimits<uint16>::Max()) - 1;
+		if (SerializedBytes.Num() <= MaxChunkSize)
+		{
+			// Common case: the whole buffer fits in a single chunk, transfer ownership instead of copying
+			FRemoteObjectBytes& Chunk = OutObjectData.Bytes.AddDefaulted_GetRef();
+			Chunk.Bytes = MoveTemp(SerializedBytes);
+		}
+		else
+		{
+			const uint8* RawBytes = SerializedBytes.GetData();
+			int32 NumBytes = SerializedBytes.Num();
+			int32 NumChunks = (NumBytes + MaxChunkSize - 1) / MaxChunkSize;
+			OutObjectData.Bytes.AddDefaulted(NumChunks);
+
+			for (FRemoteObjectBytes& Chunk : OutObjectData.Bytes)
+			{
+				int32 ChunkSize = FMath::Min(NumBytes, MaxChunkSize);
+				if (ChunkSize > 0)
+				{
+					Chunk.Bytes.AddUninitialized(ChunkSize);
+					FMemory::Memcpy(Chunk.Bytes.GetData(), RawBytes, ChunkSize);
+					RawBytes += ChunkSize;
+					NumBytes -= ChunkSize;
+				}
+			}
+		}
+	}
 }
 
-void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* RequestedObject, FRemoteObjectId RequestedObjectId, TSet<UObject*>& OutObjects, ERemoteObjectSerializationFlags SerializationFlags)
+void SerializeObjectDataInternal(FRemoteObjectData& OutObjectData, TSet<UObject*>& OutReferencedObjects, TArray<UObject*>& ObjectsToSerialize, UObject* RequestedObject, const FUObjectMigrationContext* MigrationContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataInternal);
 
 	using namespace UE::RemoteObject::Handle;
 
+	FArchiveRemoteObjectWriter Ar(ObjectsToSerialize[0], OutObjectData, MigrationContext, nullptr, &OutReferencedObjects);
+	Ar.SetMigratingRemoteObjects(true);
+	Ar.Reserve(ObjectsToSerialize.Num());
+
+	FRemoteObjectId RequestedObjectId = RequestedObject->GetRemoteId();
 	{
 		// Remote object serialization does not require versioning. Remote objects are not serialized to a persistent archive 
 		// (except when storing to database but the database does not persist between sessions) 
@@ -1275,28 +1267,12 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 		Ar << RequestedObjectId;
 	}
 
-	// The entire hierarchy of objects to serialize is found up-front in SerializeObjectData() with GetObjectsWithOuter()
-	// and no new objects to serialize will ever be discovered while serializing it, so all object headers can be
-	// populated and serialized before any object data
-	TArray<UObject*>& ObjectsToSerialize = Ar.GetObjectsToSerialize();
-
-	// Sort objects from the outermost to the innermost so that the receiver constructs Outers before their inner objects. Skip sorting if there's just one object.
-	if (ObjectsToSerialize.Num() > 1)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataSortHeaders);
-		SortObjectsToSerializeByOuter(Ar, ObjectsToSerialize);
-	}
-
-	OutObjects.Append(ObjectsToSerialize);
-	checkf(OutObjects.Contains(RequestedObject), TEXT("Requested object %s was NOT serialized"), *RequestedObject->GetPathName());
-
 	TArray<FRemoteObjectHeader> ObjectHeaders;
 	ObjectHeaders.Reserve(ObjectsToSerialize.Num());
 	for (UObject* ObjectToSerialize : ObjectsToSerialize)
 	{
 		Ar.PopulateObjectHeader(ObjectToSerialize, ObjectHeaders.Emplace_GetRef());
 	}
-
 	Ar.CreatePackedObjectHeaders(ObjectHeaders);
 
 	{
@@ -1313,26 +1289,24 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 
 	checkf(ObjectsToSerialize.Num() == ObjectHeaders.Num(), TEXT("The list of objects to serialize has changed while serializing object data for %s (%d objects, %d headers)"),
 		*RequestedObjectId.ToString(), ObjectsToSerialize.Num(), ObjectHeaders.Num());
+
+	CopySerializedBytesToObjectData(OutObjectData, Ar.GetSerializedBytes());
 }
 
 FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObjects, TSet<UObject*>& OutReferencedObjects, const FUObjectMigrationContext* MigrationContext, ERemoteObjectSerializationFlags InFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectData);
 
-	UObject* Object = InObject;
+	UObject* RootObject = InObject;
 	if (GRemoteObjectsMigrateFullHierarchy && !EnumHasAnyFlags(InFlags, ERemoteObjectSerializationFlags::SkipCanonicalRootSearch))
 	{
-		Object = FindMigrationRootForSerialization(Object);
+		RootObject = FindMigrationRootForSerialization(InObject);
 	}
 
 	FRemoteObjectData ObjectData;
 	ObjectData.MigrationId = UE::RemoteObject::Serialization::Private::GetNextMigrationId();
-	FRemoteObjectId RequestedObjectId(InObject);
 
 	{
-		FArchiveRemoteObjectWriter Ar(Object, ObjectData, MigrationContext, nullptr, &OutReferencedObjects);
-		Ar.SetMigratingRemoteObjects(true);
-
 		EGetObjectsFlags GetObjectsFlags = EGetObjectsFlags::IncludeNestedObjects;
 		EObjectFlags ExclusionFlags = EObjectFlags::RF_NoFlags;
 
@@ -1341,7 +1315,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		// Prune garbage only under a live root. A garbage root migrates whole so its state rides intact; pruning it
 		// would ship a partial subtree the receiver could mistake for deliberate subobject removal.
 		const bool bExcludeGarbage = MigrationContext && !bSavingToDatabase && GRemoteObjectsExcludeGarbageFromMigration
-			&& !Ar.GetRootObject()->HasAnyFlags(EObjectFlags::RF_MirroredGarbage);
+			&& !RootObject->HasAnyFlags(EObjectFlags::RF_MirroredGarbage);
 
 		if (bSavingToDatabase)
 		{
@@ -1353,16 +1327,18 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 			// the whole garbage subtree from the gather; the carve-outs that must still travel are added back below.
 			ExclusionFlags |= EObjectFlags::RF_MirroredGarbage;
 		}
-
-		GetObjectsWithOuter(Ar.GetRootObject(), Ar.GetObjectsToSerialize(), GetObjectsFlags, ExclusionFlags);
+		
+		TArray<UObject*> ObjectsToSerialize;
+		// Root object needs to be the first object in the array (this is verified later before actually serializing all objects)
+		ObjectsToSerialize.Add(RootObject);
+		GetObjectsWithOuter(RootObject, ObjectsToSerialize, GetObjectsFlags, ExclusionFlags);
 
 		// Re-add the garbage that must still travel. A Loan's garbage may stay behind (this server keeps and serves
 		// it upon demand only); garbage whose ownership leaves with the migration would be stranded under a Remote root
 		// (Outermost), so it rides along with the requested object itself. Include those Outer chains up to the root.
 		if (bExcludeGarbage)
 		{
-			TArray<UObject*>& ObjectsToSerialize = Ar.GetObjectsToSerialize();
-			auto AddWithOuterChain = [&ObjectsToSerialize, RootObject = Ar.GetRootObject()](UObject* Obj)
+			auto AddWithOuterChain = [&ObjectsToSerialize, RootObject](UObject* Obj)
 			{
 				for (UObject* Cursor = Obj; Cursor && Cursor != RootObject; Cursor = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Cursor))
 				{
@@ -1373,7 +1349,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 			AddWithOuterChain(InObject);
 
 			TArray<UObject*> AllSubobjects;
-			GetObjectsWithOuter(Ar.GetRootObject(), AllSubobjects, GetObjectsFlags);
+			GetObjectsWithOuter(RootObject, AllSubobjects, GetObjectsFlags);
 			for (UObject* Sub : AllSubobjects)
 			{
 				// Default subobjects are reconstructed by the owner's constructor on the receiver, so re-add any to ensure
@@ -1386,12 +1362,24 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 			}
 		}
 
-		Ar.Reserve(Ar.GetObjectsToSerialize().Num());
+		// Sort objects from the outermost to the innermost so that the receiver constructs Outers before their inner objects. Skip sorting if there's just one object.
+		if (ObjectsToSerialize.Num() > 1)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(SerializeRemoteObjectDataSortHeaders);
+			SortObjectsToSerializeByOuter(ObjectsToSerialize);
+		}
+		// Verify that none of the mutations performed on the ObjectsToSerialize array have not moved the RootObject from the beginning of the array
+		checkf(RootObject == ObjectsToSerialize[0], TEXT("Root object (%s) does not match the first object to serialize (%s)."),
+			*GetPathNameSafe(RootObject), *GetPathNameSafe(ObjectsToSerialize[0]));
 
-		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects, InFlags);
+		SerializeObjectDataInternal(ObjectData, OutReferencedObjects, ObjectsToSerialize, InObject, MigrationContext);
 		ObjectData.Tables.GlobalizePathNames();
+
+		// This could be a MoveTemp if OutObjects was a TArray
+		OutObjects.Append(ObjectsToSerialize);
+		checkf(OutObjects.Contains(InObject), TEXT("Requested object %s was NOT serialized"), *InObject->GetPathName());
 	}
-	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *RequestedObjectId.ToString());
+	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *InObject->GetRemoteId().ToString());
 
 #if UE_WITH_REMOTEOBJECT_SERIALIZATION_VERIFICATION
 	// We are doing an aggressive warning log here because these missing reference issues are hard to track down:
