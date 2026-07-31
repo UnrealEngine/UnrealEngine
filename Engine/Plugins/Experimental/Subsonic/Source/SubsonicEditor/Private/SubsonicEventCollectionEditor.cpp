@@ -7,6 +7,8 @@
 #include "AudioDeviceManager.h"
 #include "Engine/Engine.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ISinglePropertyView.h"
@@ -25,6 +27,7 @@
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicEditorSubsystem.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionClipboard.h"
 #include "SubsonicEventCollectionObjects.h"
 #include "SubsonicEventCollectionEditorCommands.h"
 #include "SubsonicExecutor.h"
@@ -360,9 +363,6 @@ namespace UE::Subsonic::Editor
 			return NewRow;
 		}
 
-		// Tri-state for this row's event name (for action rows, the parent event name). Inherited rows
-		// render the same widgets but disabled; the trash-icon slot becomes a lock (override) toggle,
-		// or an unlock (revert) toggle on an overridden row.
 		const FName RowEventName = HandleVariant->GetEvent().EventName;
 		const bool bIsInherited = InheritedEventNames.Contains(RowEventName);
 		const bool bIsOverridden = OverriddenEventNames.Contains(RowEventName);
@@ -388,7 +388,7 @@ namespace UE::Subsonic::Editor
 		const TSharedPtr<FHandleVariant> HandleVariant = HandleRef;
 		const FName RowEventName = HandleVariant->GetEvent().EventName;
 
-		FText RowDisplayName = FText::FromName(NAME_None); // Valid display name for actions with no struct type set
+		FText RowDisplayName = FText::FromName(NAME_None);
 		constexpr float RowIndent = 5.f;
 		if (HandleVariant->IsAction())
 		{
@@ -414,8 +414,6 @@ namespace UE::Subsonic::Editor
 		{
 			if (bIsInherited)
 			{
-				// Inherited event: no local key handle exists, so render a read-only text box seeded
-				// with the inherited name. The row is greyed below by disabling the name container.
 				NameWidget = SNew(SEditableTextBox)
 				.Text(FText::FromName(RowEventName))
 				.IsReadOnly(true);
@@ -431,53 +429,30 @@ namespace UE::Subsonic::Editor
 						return FText::FromName(HandleRef->GetEvent().EventName);
 					})
 					.HintText(LOCTEXT("EventNameHint", "Event Name"))
-					.OnTextCommitted_Lambda([this, HandleRef = HandleVariant.ToSharedRef(), EventNameProperty](const FText& NewText, ETextCommit::Type)
+					.OnContextMenuOpening_Lambda([this, EventName = RowEventName]() -> TSharedPtr<SWidget>
 					{
-						const FName NewName(*NewText.ToString());
-						const FName OldName = HandleRef->GetEvent().EventName;
-						// Reject an empty name (reverts to the current name): an unnamed event is invalid
-						// and validation flags it. A non-empty duplicate is rejected by SetValue below.
-						if (!NewName.IsNone() && NewName != OldName)
+						SelectEventInTree(EventName);
+						return BuildEventTreeContextMenu();
+					})
+					.OnVerifyTextChanged_Lambda([](const FText& NewText, FText& OutError)
+					{
+						if (NewText.ToString().Len() >= NAME_SIZE)
 						{
-							USubsonicEventCollection* RenameCollection = GetEventCollection();
-							if (!RenameCollection)
-							{
-								return;
-							}
+							OutError = FText::Format(LOCTEXT("EventNameTooLong", "Event name must be shorter than {0} characters."), FText::AsNumber(NAME_SIZE));
+							return false;
+						}
 
-							// Re-key the Events map inside a single transaction so a single undo restores the name.
-							FScopedTransaction Transaction(LOCTEXT("RenameEventDesc", "Rename Subsonic event"));
-							RenameCollection->Modify();
-
-							// Re-key the Events map through the map key handle (rejects a duplicate name).
-							// NotTransactable keeps the re-key inside the transaction opened above instead of
-							// opening and closing its own.
-							if (EventNameProperty->SetValue(NewName, EPropertyValueSetFlags::NotTransactable) != FPropertyAccess::Success)
-							{
-								Transaction.Cancel();
-								return;
-							}
-
-							FEventHandle NewEvent = HandleRef->GetEvent();
-							NewEvent.EventName = NewName;
-							HandleRef->Set(MoveTemp(NewEvent));
-
-							// The rename re-keyed the Events map: refresh the picker registry and migrate any
-							// per-user favorite so a favorite follows the renamed event instead of orphaning.
-							SyncCollectionToRegistry();
-							if (USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr)
-							{
-								EditorSubsystem->RenameFavorite(FSoftObjectPath(RenameCollection), OldName, NewName);
-							}
-
-							RebuildEventTree(true /* bRebuildListView */);
+						return true;
+					})
+					.OnTextCommitted_Lambda([this, HandleRef = HandleVariant.ToSharedRef(), EventNameProperty](const FText& NewText, ETextCommit::Type CommitType)
+					{
+						const FName CommittedName = CommitEventRename(HandleRef, EventNameProperty, NewText);
+						if (CommitType == ETextCommit::OnEnter || CommitType == ETextCommit::OnCleared)
+						{
+							RestoreEventTreeFocus(CommittedName);
 						}
 					});
 
-					// A freshly added event (see AddEvent) drops into rename mode. Row widgets do not exist
-					// synchronously after RequestListRefresh and a row may be re-generated (virtualization /
-					// re-measure) before focus lands, so just record this row's text box here -- the polling
-					// timer AddEvent started focuses whichever box is current once it is realized.
 					if (!PendingRenameEventName.IsNone() && RowEventName == PendingRenameEventName)
 					{
 						PendingRenameTextBox = EventNameBox;
@@ -757,11 +732,11 @@ namespace UE::Subsonic::Editor
 						{
 							if (Event->GetAccess() == ESubsonicMemberAccess::Public)
 							{
-								return LOCTEXT("IsEventPublic_Tooltip", "Event can be executed from outside of internal actions.");
+								return LOCTEXT("IsEventPublic_Tooltip", "Event can be executed from outside of internal actions (i.e. Blueprint or code).");
 							}
 						}
 					}
-					return LOCTEXT("IsEventPrivate_Tooltip", "Event can only be executed from actions contained in this event collection (not from external scripts or other collections).");
+					return LOCTEXT("IsEventPrivate_Tooltip", "Event can only be executed from actions contained in this event collection (i.e. not from Blueprint or code).");
 				})
 				.ForegroundColor(FSlateColor::UseForeground())
 				.ContentPadding(0)
@@ -1006,32 +981,9 @@ namespace UE::Subsonic::Editor
 				.IsEnabled(!bIsInherited)
 				.OnClicked_Lambda([this, HandleRef]()
 				{
-					const FString HandleDesc = HandleRef->IsAction() ? HandleRef->GetAction().ToString() : HandleRef->GetEvent().ToString();
-					FText TransactionDesc = FText::Format(LOCTEXT("RemoveHandleDescription", "Remove {0} from Subsonic Event Collection"), FText::FromString(HandleDesc));
-					const bool bIsEventRow = HandleRef->IsEvent();
-					const FName RemovedEventName = HandleRef->GetEvent().EventName;
-					TransactEventCollection(TransactionDesc, [&](FSubsonicEventCollectionDefinition& Definition)
-					{
-						const FEventHandle& EventHandle = HandleRef->GetEvent();
-						bool bAddedHandleItem = HandleRef->IsEvent()
-							? Definition.RemoveEvent(EventHandle)
-							: Definition.RemoveAction(HandleRef->GetAction());
-						if (bAddedHandleItem)
-						{
-							RebuildEventTree(true /* bRebuildListView */);
-						}
-					});
-					SyncCollectionToRegistry();
-					// A deleted local event drops its per-user favorite so no favorite points at a missing event.
-					if (bIsEventRow)
-					{
-						USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr;
-						USubsonicEventCollection* OwningCollection = GetEventCollection();
-						if (EditorSubsystem && OwningCollection)
-						{
-							EditorSubsystem->RemoveFavorite(FSoftObjectPath(OwningCollection), RemovedEventName);
-						}
-					}
+					// This row, not the selection: the button is hover-revealed, so the row under the cursor
+					// need not be the selected one.
+					DeleteHandle(*HandleRef);
 					return FReply::Handled();
 				})
 				.ToolTipText(HandleRef->IsEvent()
@@ -1474,9 +1426,11 @@ namespace UE::Subsonic::Editor
 			.ListItemsSource(&EventHandle->GetActionRowHandles())
 			.OnGenerateRow(this, &FEventCollectionEditor::OnEventTree_GenerateRow)
 			.OnSelectionChanged(this, &FEventCollectionEditor::OnActionList_SelectionChanged)
+			.OnContextMenuOpening(this, &FEventCollectionEditor::BuildEventTreeContextMenu)
+			.OnKeyDownHandler(this, &FEventCollectionEditor::HandleEventTreeKeyDown)
 			.SelectionMode(ESelectionMode::Single);
 
-		ActionListViews.Add(ActionList);
+		ActionListViews.Add(EventName, ActionList);
 
 		CardRow->SetContent(
 			SNew(SSubsonicEventCard)
@@ -1533,9 +1487,9 @@ namespace UE::Subsonic::Editor
 
 		// Selecting an event clears every action list so only one row is highlighted at a time.
 		bIsSyncingSelection = true;
-		for (const TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>& ActionListWeak : ActionListViews)
+		for (const TPair<FName, TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>>& ActionListPair : ActionListViews)
 		{
-			if (const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListWeak.Pin())
+			if (const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListPair.Value.Pin())
 			{
 				ActionList->ClearSelection();
 			}
@@ -1566,9 +1520,9 @@ namespace UE::Subsonic::Editor
 		{
 			EventListView->ClearSelection();
 		}
-		for (const TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>& ActionListWeak : ActionListViews)
+		for (const TPair<FName, TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>>& ActionListPair : ActionListViews)
 		{
-			if (const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListWeak.Pin())
+			if (const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListPair.Value.Pin())
 			{
 				if (!ActionList->GetSelectedItems().Contains(ActionHandle))
 				{
@@ -2096,6 +2050,8 @@ namespace UE::Subsonic::Editor
 		ToolkitCommands->MapAction(
 			Commands.ToggleAudition,
 			FExecuteAction::CreateSP(this, &FEventCollectionEditor::ToggleAudition));
+
+		BindEventTreeCommands();
 	}
 
 	TSharedRef<SWidget> FEventCollectionEditor::InitEventTreeView()
@@ -2240,12 +2196,17 @@ namespace UE::Subsonic::Editor
 			]
 		]
 		+ SVerticalBox::Slot()
-		.AutoHeight()
+		// Fills the tab rather than hugging its rows, so the list keeps a background area below the last
+		// card. Right-clicking there is the only way to reach Paste when no row is selected, which is the
+		// whole of a collection with no events yet. It also lets the list scroll once the cards overflow.
+		.FillHeight(1.0f)
 		[
 			SAssignNew(EventListView, SListView<TSharedPtr<FHandleVariant>>)
 			.ListItemsSource(&EventTreeRootHandles)
 			.OnGenerateRow(this, &FEventCollectionEditor::OnEventList_GenerateCard)
 			.OnSelectionChanged(this, &FEventCollectionEditor::OnEventList_SelectionChanged)
+			.OnContextMenuOpening(this, &FEventCollectionEditor::BuildEventTreeContextMenu)
+			.OnKeyDownHandler(this, &FEventCollectionEditor::HandleEventTreeKeyDown)
 			.SelectionMode(ESelectionMode::Single)
 		];
 	}
@@ -2404,6 +2365,30 @@ namespace UE::Subsonic::Editor
 		RebuildEventTree(true /* bRebuildListView */);
 	}
 
+	void FEventCollectionEditor::DuplicateEvent(FName EventName)
+	{
+		using namespace UE::Subsonic::Core;
+
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const FSubsonicEvent* SourceEvent = Collection ? EventCollectionEditorPrivate::FindEffectiveEvent(*Collection, EventName) : nullptr;
+		if (!SourceEvent)
+		{
+			return;
+		}
+
+		// The full deep copy keeps every binding: the duplicate lives in the same collection under the
+		// same parameter surface, so nothing it referenced can have become unresolvable.
+		FSubsonicEvent Instance = CollectionUtilities::DuplicateEvent(*SourceEvent);
+		const FName NewEventName = GenerateUniqueEventName(EventName);
+		TransactEventCollection(LOCTEXT("DuplicateEventDescription", "Duplicate Subsonic event"), [NewEventName, &Instance](FSubsonicEventCollectionDefinition& Definition)
+		{
+			Definition.AddEvent(NewEventName, MoveTemp(Instance));
+		});
+
+		SyncCollectionToRegistry();
+		BeginInlineRename(NewEventName);
+	}
+
 	FName FEventCollectionEditor::GenerateUniqueEventName(FName BaseName) const
 	{
 		using namespace UE::Subsonic::Core;
@@ -2430,7 +2415,10 @@ namespace UE::Subsonic::Editor
 		const FString BaseString = BaseName.IsNone() ? TEXT("NewEvent") : BaseName.ToString();
 		for (int32 Suffix = 1; ; ++Suffix)
 		{
-			const FName Candidate = *FString::Printf(TEXT("%s_%d"), *BaseString, Suffix);
+			// The base gives up its tail to make room for the suffix. A base already at the FName limit
+			// plus a suffix is NAME_SIZE or longer, which is a fatal check rather than a soft failure.
+			const FString SuffixString = FString::Printf(TEXT("_%d"), Suffix);
+			const FName Candidate = *(BaseString.Left(NAME_SIZE - 1 - SuffixString.Len()) + SuffixString);
 			if (!ExistingNames.Contains(Candidate))
 			{
 				return Candidate;
@@ -2482,6 +2470,129 @@ namespace UE::Subsonic::Editor
 					return EActiveTimerReturnType::Continue;
 				}));
 		}
+	}
+
+	FName FEventCollectionEditor::CommitEventRename(const TSharedRef<FHandleVariant>& HandleRef, const TSharedPtr<IPropertyHandle>& EventNameProperty, const FText& NewText)
+	{
+		using namespace UE::Subsonic::Core;
+
+		const FName OldName = HandleRef->GetEvent().EventName;
+
+		const FString NewNameString = NewText.ToString();
+		if (NewNameString.Len() >= NAME_SIZE)
+		{
+			return OldName;
+		}
+
+		const FName NewName(*NewNameString);
+		if (NewName.IsNone() || NewName == OldName)
+		{
+			return OldName;
+		}
+
+		USubsonicEventCollection* RenameCollection = GetEventCollection();
+		if (!RenameCollection || !EventNameProperty.IsValid())
+		{
+			return OldName;
+		}
+
+		FScopedTransaction Transaction(LOCTEXT("RenameEventDesc", "Rename Subsonic event"));
+		RenameCollection->Modify();
+
+		if (EventNameProperty->SetValue(NewName, EPropertyValueSetFlags::NotTransactable) != FPropertyAccess::Success)
+		{
+			Transaction.Cancel();
+			return OldName;
+		}
+
+		FEventHandle NewEvent = HandleRef->GetEvent();
+		NewEvent.EventName = NewName;
+		HandleRef->Set(MoveTemp(NewEvent));
+
+		SyncCollectionToRegistry();
+		if (USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr)
+		{
+			EditorSubsystem->RenameFavorite(FSoftObjectPath(RenameCollection), OldName, NewName);
+		}
+
+		RebuildEventTree(true /* bRebuildListView */);
+		return NewName;
+	}
+
+	void FEventCollectionEditor::RestoreEventTreeFocus(FName EventName)
+	{
+		if (!EventListView.IsValid())
+		{
+			return;
+		}
+
+		EventListView->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda(
+			[this, EventName](double, float) -> EActiveTimerReturnType
+			{
+				SelectEventInTree(EventName);
+				if (EventListView.IsValid())
+				{
+					FSlateApplication::Get().SetKeyboardFocus(EventListView, EFocusCause::SetDirectly);
+				}
+				return EActiveTimerReturnType::Stop;
+			}));
+	}
+
+	void FEventCollectionEditor::SelectActionInTree(const FActionHandle& ActionHandle)
+	{
+		PendingActionSelection = ActionHandle;
+		RebuildEventTree(true /* bRebuildListView */);
+
+		if (!EventListView.IsValid())
+		{
+			PendingActionSelection = { };
+			return;
+		}
+
+		const double StartTime = FSlateApplication::Get().GetCurrentTime();
+		EventListView->RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda(
+			[this, StartTime](double CurrentTime, float) -> EActiveTimerReturnType
+			{
+				if (PendingActionSelection.Index == INDEX_NONE)
+				{
+					return EActiveTimerReturnType::Stop;
+				}
+
+				const FName PendingEventName = PendingActionSelection.Event.EventName;
+				const TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>* ActionListWeak = ActionListViews.Find(PendingEventName);
+				const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListWeak ? ActionListWeak->Pin() : nullptr;
+				if (ActionList.IsValid())
+				{
+					for (const TSharedPtr<FHandleVariant>& RootHandle : EventTreeRootHandles)
+					{
+						if (!RootHandle.IsValid() || RootHandle->GetEvent().EventName != PendingEventName)
+						{
+							continue;
+						}
+
+						const TArray<TSharedPtr<FHandleVariant>>& ActionRowHandles = RootHandle->GetActionRowHandles();
+						if (ActionRowHandles.IsValidIndex(PendingActionSelection.Index))
+						{
+							ActionList->SetSelection(ActionRowHandles[PendingActionSelection.Index], ESelectInfo::Direct);
+							ActionList->RequestScrollIntoView(ActionRowHandles[PendingActionSelection.Index]);
+
+							FSlateApplication::Get().SetKeyboardFocus(ActionList, EFocusCause::SetDirectly);
+						}
+						break;
+					}
+
+					PendingActionSelection = { };
+					return EActiveTimerReturnType::Stop;
+				}
+
+				if (CurrentTime - StartTime > 2.0)
+				{
+					PendingActionSelection = { };
+					return EActiveTimerReturnType::Stop;
+				}
+
+				return EActiveTimerReturnType::Continue;
+			}));
 	}
 
 	void FEventCollectionEditor::AddEvent()
@@ -2606,6 +2717,504 @@ namespace UE::Subsonic::Editor
 		});
 
 		RebuildEventTree(true /* bRebuildListView */);
+	}
+
+	void FEventCollectionEditor::BindEventTreeCommands()
+	{
+		FGenericCommands::Register();
+		const FGenericCommands& Commands = FGenericCommands::Get();
+
+		EventTreeCommands = MakeShared<FUICommandList>();
+
+		EventTreeCommands->MapAction(
+			Commands.Cut,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::CutSelection),
+			FCanExecuteAction::CreateSP(this, &FEventCollectionEditor::CanCutSelection));
+
+		EventTreeCommands->MapAction(
+			Commands.Copy,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::CopySelection),
+			FCanExecuteAction::CreateSP(this, &FEventCollectionEditor::CanCopySelection));
+
+		EventTreeCommands->MapAction(
+			Commands.Duplicate,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::DuplicateSelection),
+			FCanExecuteAction::CreateSP(this, &FEventCollectionEditor::CanDuplicateSelection));
+
+		EventTreeCommands->MapAction(
+			Commands.Paste,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::PasteFromClipboard),
+			FCanExecuteAction::CreateSP(this, &FEventCollectionEditor::CanPasteFromClipboard));
+
+		EventTreeCommands->MapAction(
+			Commands.Rename,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::RenameSelection),
+			FCanExecuteAction::CreateSP(this, &FEventCollectionEditor::CanRenameSelection));
+
+		EventTreeCommands->MapAction(
+			Commands.Delete,
+			FExecuteAction::CreateSP(this, &FEventCollectionEditor::DeleteSelection),
+			FCanExecuteAction::CreateSP(this, &FEventCollectionEditor::CanDeleteSelection));
+	}
+
+	TSharedPtr<SWidget> FEventCollectionEditor::BuildEventTreeContextMenu()
+	{
+		if (!EventTreeCommands.IsValid())
+		{
+			return { };
+		}
+
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+
+		const FGenericCommands& Commands = FGenericCommands::Get();
+
+		FMenuBuilder MenuBuilder(true /* bShouldCloseWindowAfterMenuSelection */, EventTreeCommands);
+		MenuBuilder.BeginSection("SubsonicEventTreeEdit", LOCTEXT("EventTreeEditSection", "Edit"));
+		{
+			MenuBuilder.AddMenuEntry(Commands.Cut);
+			MenuBuilder.AddMenuEntry(Commands.Copy);
+			MenuBuilder.AddMenuEntry(Commands.Duplicate);
+			MenuBuilder.AddMenuEntry(Commands.Paste);
+			MenuBuilder.AddSeparator();
+
+			// An action has no name of its own, so Rename is offered only on an event row (disabled there
+			// when the event is inherited, whose name box is read-only).
+			if (SelectedHandle.IsValid() && SelectedHandle->IsEvent())
+			{
+				MenuBuilder.AddMenuEntry(Commands.Rename);
+			}
+
+			MenuBuilder.AddMenuEntry(Commands.Delete);
+		}
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	FReply FEventCollectionEditor::HandleEventTreeKeyDown(const FGeometry& /*Geometry*/, const FKeyEvent& KeyEvent) const
+	{
+		if (EventTreeCommands.IsValid() && IsEventTreeListFocused() && EventTreeCommands->ProcessCommandBindings(KeyEvent))
+		{
+			return FReply::Handled();
+		}
+
+		return FReply::Unhandled();
+	}
+
+	bool FEventCollectionEditor::IsEventTreeListFocused() const
+	{
+		// Key presses bubble from a row's own controls up to the list view, and several of the mapped
+		// chords are bare keys. Unguarded, a Backspace typed into an inline rename box would reach the
+		// Delete chord and destroy the event being renamed, so only act when a list view has focus.
+		const TSharedPtr<SWidget> FocusedWidget = FSlateApplication::Get().GetKeyboardFocusedWidget();
+		const SWidget* FocusedRaw = FocusedWidget.Get();
+		if (!FocusedRaw)
+		{
+			return false;
+		}
+
+		if (FocusedRaw == EventListView.Get())
+		{
+			return true;
+		}
+
+		for (const TPair<FName, TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>>& ActionListPair : ActionListViews)
+		{
+			if (ActionListPair.Value.Pin().Get() == FocusedRaw)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	TSharedPtr<FEventCollectionEditor::FHandleVariant> FEventCollectionEditor::GetSelectedHandle() const
+	{
+		if (EventListView.IsValid())
+		{
+			const TArray<TSharedPtr<FHandleVariant>> SelectedEvents = EventListView->GetSelectedItems();
+			if (!SelectedEvents.IsEmpty())
+			{
+				return SelectedEvents[0];
+			}
+		}
+
+		for (const TPair<FName, TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>>& ActionListPair : ActionListViews)
+		{
+			if (CollapsedEventNames.Contains(ActionListPair.Key))
+			{
+				continue;
+			}
+
+			if (const TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> ActionList = ActionListPair.Value.Pin())
+			{
+				const TArray<TSharedPtr<FHandleVariant>> SelectedActions = ActionList->GetSelectedItems();
+				if (!SelectedActions.IsEmpty())
+				{
+					return SelectedActions[0];
+				}
+			}
+		}
+
+		return { };
+	}
+
+	void FEventCollectionEditor::CopySelection() const
+	{
+		using namespace UE::Subsonic::Core;
+
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		if (!Collection || !SelectedHandle.IsValid())
+		{
+			return;
+		}
+
+		FSubsonicEventCollectionClipboardData ClipboardData;
+		if (SelectedHandle->IsAction())
+		{
+			if (const FSubsonicEventActionDefinition* Action = EventCollectionEditorPrivate::FindEffectiveAction(*Collection, SelectedHandle->GetAction()))
+			{
+				ClipboardData.Actions.Add(*Action);
+				CopyActionsToClipboard(ClipboardData);
+			}
+			return;
+		}
+
+		const FName EventName = SelectedHandle->GetEvent().EventName;
+		if (const FSubsonicEvent* Event = EventCollectionEditorPrivate::FindEffectiveEvent(*Collection, EventName))
+		{
+			ClipboardData.EventNames.Add(EventName);
+			ClipboardData.Events.Add(CollectionUtilities::DuplicateEvent(*Event));
+			CopyEventsToClipboard(ClipboardData);
+		}
+	}
+
+	bool FEventCollectionEditor::CanCopySelection() const
+	{
+		return GetSelectedHandle().IsValid();
+	}
+
+	void FEventCollectionEditor::CutSelection()
+	{
+		CopySelection();
+		DeleteSelection();
+	}
+
+	bool FEventCollectionEditor::CanCutSelection() const
+	{
+		return CanCopySelection() && CanDeleteSelection();
+	}
+
+	void FEventCollectionEditor::DeleteHandle(const FHandleVariant& HandleVariant)
+	{
+		using namespace UE::Subsonic::Core;
+
+		const USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		const bool bIsEventRow = HandleVariant.IsEvent();
+		const FName RemovedEventName = HandleVariant.GetEvent().EventName;
+
+		FText TransactionDesc;
+		if (bIsEventRow)
+		{
+			TransactionDesc = FText::Format(
+				LOCTEXT("RemoveEventDescription", "Remove Event \"{0}\" from Collection \"{1}\""),
+				FText::FromName(RemovedEventName),
+				FText::FromString(Collection->GetName()));
+		}
+		else
+		{
+			const FActionHandle ActionHandle = HandleVariant.GetAction();
+
+			FText ActionDisplayName = FText::FromName(NAME_None);
+			if (const FSubsonicEventActionDefinition* Action = EventCollectionEditorPrivate::FindEffectiveAction(*Collection, ActionHandle))
+			{
+				if (const UScriptStruct* ActionStruct = Action->GetAction().GetScriptStruct())
+				{
+					ActionDisplayName = ActionStruct->GetDisplayNameText();
+				}
+			}
+
+			TransactionDesc = FText::Format(
+				LOCTEXT("RemoveActionDescription", "Remove Action \"{0}\" (Index {1}) from Event \"{2}\""),
+				ActionDisplayName,
+				FText::AsNumber(ActionHandle.Index, &FNumberFormattingOptions::DefaultNoGrouping()),
+				FText::FromName(RemovedEventName));
+		}
+
+		TransactEventCollection(TransactionDesc, [&](FSubsonicEventCollectionDefinition& Definition)
+		{
+			const bool bRemovedHandleItem = bIsEventRow
+				? Definition.RemoveEvent(HandleVariant.GetEvent())
+				: Definition.RemoveAction(HandleVariant.GetAction());
+			if (bRemovedHandleItem)
+			{
+				RebuildEventTree(true /* bRebuildListView */);
+			}
+		});
+		SyncCollectionToRegistry();
+
+		if (bIsEventRow)
+		{
+			if (USubsonicEditorSubsystem* EditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<USubsonicEditorSubsystem>() : nullptr)
+			{
+				EditorSubsystem->RemoveFavorite(FSoftObjectPath(Collection), RemovedEventName);
+			}
+		}
+	}
+
+	void FEventCollectionEditor::DeleteSelection()
+	{
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		if (!SelectedHandle.IsValid())
+		{
+			return;
+		}
+
+		DeleteHandle(*SelectedHandle);
+
+		if (EventListView.IsValid())
+		{
+			FSlateApplication::Get().SetKeyboardFocus(EventListView, EFocusCause::SetDirectly);
+		}
+	}
+
+	bool FEventCollectionEditor::CanDeleteSelection() const
+	{
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		if (!SelectedHandle.IsValid())
+		{
+			return false;
+		}
+
+		const FName RowEventName = SelectedHandle->GetEvent().EventName;
+		if (InheritedEventNames.Contains(RowEventName))
+		{
+			return false;
+		}
+
+		return !SelectedHandle->IsEvent() || !OverriddenEventNames.Contains(RowEventName);
+	}
+
+	void FEventCollectionEditor::DuplicateSelection()
+	{
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		if (!SelectedHandle.IsValid())
+		{
+			return;
+		}
+
+		if (SelectedHandle->IsAction())
+		{
+			const FActionHandle SourceAction = SelectedHandle->GetAction();
+			DuplicateAction(SourceAction);
+
+			const FActionHandle CopiedAction = { .Event = SourceAction.Event, .Index = SourceAction.Index + 1 };
+			SelectActionInTree(CopiedAction);
+		}
+		else
+		{
+			DuplicateEvent(SelectedHandle->GetEvent().EventName);
+		}
+	}
+
+	bool FEventCollectionEditor::CanDuplicateSelection() const
+	{
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		if (!SelectedHandle.IsValid())
+		{
+			return false;
+		}
+
+		return SelectedHandle->IsEvent() || !InheritedEventNames.Contains(SelectedHandle->GetEvent().EventName);
+	}
+
+	void FEventCollectionEditor::PasteFromClipboard()
+	{
+		using namespace UE::Subsonic::Core;
+
+		const ESubsonicClipboardContent ClipboardContent = PeekClipboardContent();
+		if (ClipboardContent == ESubsonicClipboardContent::Events)
+		{
+			FSubsonicEventCollectionClipboardData ClipboardData;
+			if (PasteEventsFromClipboard(ClipboardData))
+			{
+				PasteEvents(ClipboardData);
+			}
+			return;
+		}
+
+		if (ClipboardContent != ESubsonicClipboardContent::Actions)
+		{
+			return;
+		}
+
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		if (!SelectedHandle.IsValid() || InheritedEventNames.Contains(SelectedHandle->GetEvent().EventName))
+		{
+			return;
+		}
+
+		FSubsonicEventCollectionClipboardData ClipboardData;
+		if (PasteActionsFromClipboard(ClipboardData))
+		{
+			const int32 InsertIndex = SelectedHandle->IsAction() ? SelectedHandle->GetAction().Index + 1 : INDEX_NONE;
+			PasteActions(ClipboardData, SelectedHandle->GetEvent(), InsertIndex);
+		}
+	}
+
+	bool FEventCollectionEditor::CanPasteFromClipboard() const
+	{
+		switch (PeekClipboardContent())
+		{
+			case ESubsonicClipboardContent::Events:
+			{
+				return true;
+			}
+
+			case ESubsonicClipboardContent::Actions:
+			{
+				const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+				return SelectedHandle.IsValid() && !InheritedEventNames.Contains(SelectedHandle->GetEvent().EventName);
+			}
+
+			default:
+			{
+				return false;
+			}
+		}
+	}
+
+	void FEventCollectionEditor::PasteEvents(const FSubsonicEventCollectionClipboardData& ClipboardData)
+	{
+		using namespace UE::Subsonic::Core;
+
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		FName FirstPastedName;
+		TransactEventCollection(LOCTEXT("PasteEventsDescription", "Paste Subsonic events"), [this, &ClipboardData, &FirstPastedName, Collection](FSubsonicEventCollectionDefinition& Definition)
+		{
+			for (int32 EventIndex = 0; EventIndex < ClipboardData.Events.Num(); ++EventIndex)
+			{
+				const FName NewEventName = GenerateUniqueEventName(ClipboardData.EventNames[EventIndex]);
+				FSubsonicEvent Instance = CollectionUtilities::DuplicateEvent(ClipboardData.Events[EventIndex]);
+				FSubsonicEvent* PastedEvent = Definition.AddEvent(NewEventName, MoveTemp(Instance));
+				if (!PastedEvent)
+				{
+					continue;
+				}
+
+				for (FSubsonicEventActionDefinition& ActionDefinition : PastedEvent->GetMutableActionCollection())
+				{
+					if (FSubsonicEventActionBase* ActionBase = ActionDefinition.GetMutableActionBase())
+					{
+						ActionBase->OnPostLoad();
+					}
+				}
+
+				if (FirstPastedName.IsNone())
+				{
+					FirstPastedName = NewEventName;
+				}
+			}
+
+			Definition.RemoveStaleBindings(Collection->GetHandle());
+			Definition.BindAllParameters();
+		});
+
+		SyncCollectionToRegistry();
+
+		if (FirstPastedName.IsNone())
+		{
+			RebuildEventTree(true /* bRebuildListView */);
+			return;
+		}
+
+		BeginInlineRename(FirstPastedName);
+	}
+
+	void FEventCollectionEditor::PasteActions(const FSubsonicEventCollectionClipboardData& ClipboardData, const FEventHandle& EventHandle, int32 InsertIndex)
+	{
+		using namespace UE::Subsonic::Core;
+
+		USubsonicEventCollection* Collection = GetEventCollection();
+		const FSubsonicEvent* TargetEvent = Collection ? Collection->GetDefinition().FindEvent(EventHandle) : nullptr;
+		if (!TargetEvent)
+		{
+			return;
+		}
+
+		const int32 NumExistingActions = TargetEvent->GetActionCollection().Num();
+		const int32 FirstPastedIndex = (InsertIndex >= 0 && InsertIndex < NumExistingActions) ? InsertIndex : NumExistingActions;
+
+		const FText TransactionDesc = FText::Format(
+			LOCTEXT("PasteActionsDescription", "Paste actions into event '{0}'"),
+			FText::FromName(EventHandle.EventName));
+
+		int32 NumPasted = 0;
+		TransactEventCollection(TransactionDesc, [&ClipboardData, &EventHandle, FirstPastedIndex, &NumPasted, Collection](FSubsonicEventCollectionDefinition& Definition)
+		{
+			for (const FSubsonicEventActionDefinition& SourceAction : ClipboardData.Actions)
+			{
+				FSubsonicEventActionDefinition* PastedAction = Definition.AddAction(EventHandle, FirstPastedIndex + NumPasted);
+				if (!PastedAction)
+				{
+					break;
+				}
+
+				*PastedAction = SourceAction;
+
+				if (FSubsonicEventActionBase* ActionBase = PastedAction->GetMutableActionBase())
+				{
+					ActionBase->OnPostLoad();
+				}
+
+				++NumPasted;
+			}
+
+			Definition.RemoveStaleBindings(Collection->GetHandle());
+			Definition.BindAllParameters();
+		});
+
+		if (NumPasted == 0)
+		{
+			return;
+		}
+
+		SyncCollectionToRegistry();
+
+		// Select the last of the run so a repeated paste continues below it rather than re-inserting at
+		// the original position.
+		const FActionHandle PastedHandle = { .Event = EventHandle, .Index = FirstPastedIndex + NumPasted - 1 };
+		SelectActionInTree(PastedHandle);
+	}
+
+	void FEventCollectionEditor::RenameSelection()
+	{
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		if (SelectedHandle.IsValid() && SelectedHandle->IsEvent())
+		{
+			BeginInlineRename(SelectedHandle->GetEvent().EventName);
+		}
+	}
+
+	bool FEventCollectionEditor::CanRenameSelection() const
+	{
+		// An action has no name of its own, and an inherited event row renders a read-only name box.
+		const TSharedPtr<FHandleVariant> SelectedHandle = GetSelectedHandle();
+		return SelectedHandle.IsValid()
+			&& SelectedHandle->IsEvent()
+			&& !InheritedEventNames.Contains(SelectedHandle->GetEvent().EventName);
 	}
 
 	void FEventCollectionEditor::BuildTransport()

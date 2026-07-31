@@ -19,6 +19,7 @@ public class SubsonicEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"ApplicationCore",
 				"AssetDefinition",
 				"AssetRegistry",
 				"AudioEditor",

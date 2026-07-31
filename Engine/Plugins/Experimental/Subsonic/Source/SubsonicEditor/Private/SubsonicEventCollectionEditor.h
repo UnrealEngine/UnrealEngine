@@ -18,6 +18,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+class FUICommandList;
+class IPropertyHandle;
 class SEditableTextBox;
 struct FSoftObjectPath;
 
@@ -26,6 +28,8 @@ namespace UE::Subsonic
 {
 	namespace Editor
 	{
+		struct FSubsonicEventCollectionClipboardData;
+
 		class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
 		{
 		public:
@@ -162,6 +166,11 @@ namespace UE::Subsonic
 			// the per-action-row duplicate button. Local rows only (the source is resolved local-first).
 			void DuplicateAction(const Core::FActionHandle ActionHandle);
 
+			// Adds an independent copy of the event under a unique name and drops it into inline rename.
+			// Resolves the source from the effective set, so duplicating an inherited row yields a local
+			// event rather than a second override.
+			void DuplicateEvent(FName EventName);
+
 			// Adds a new event under a unique "NewEvent_N" name, refreshes the tree, selects the new row,
 			// and drops its name text box into rename mode (focused, text selected) so the user can rename
 			// it immediately. Backs the Add Event button.
@@ -178,8 +187,75 @@ namespace UE::Subsonic
 			// Selects a freshly added event and drops its name box into inline rename once the row realizes.
 			void BeginInlineRename(FName EventName);
 
+			// Applies a committed event-name edit: re-keys the Events map through its key handle inside one
+			// transaction, migrates the per-user favorite, and rebuilds the tree. Returns the event's name
+			// after the attempt -- the new name once the rename takes, the current one when the edit was
+			// empty, unchanged, over-length, or rejected as a duplicate.
+			FName CommitEventRename(const TSharedRef<FHandleVariant>& HandleRef, const TSharedPtr<IPropertyHandle>& EventNameProperty, const FText& NewText);
+
+			// Reselects the event row and returns keyboard focus to the event list, deferred one tick.
+			// Needed once an inline rename commits: SEditableTextBox clears keyboard focus on commit, and a
+			// rename that takes rebuilds the tree and drops the list's selection, so the tab is left with
+			// nothing focused -- arrow navigation and every edit chord stay dead until a row is clicked.
+			void RestoreEventTreeFocus(FName EventName);
+
+			// Selects the action row at the given handle once the owning event card and its nested action
+			// list are realized. Sibling of SelectEventInTree for action rows, which live in the per-card
+			// nested lists rather than in the event list.
+			void SelectActionInTree(const Core::FActionHandle& ActionHandle);
+
 			// Moves an action to the position relative to TargetAction per the given DropZone.
 			void MoveDroppedAction(const Core::FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
+
+			// Event Tree edit commands. Mapped onto EventTreeCommands, which the event list and every
+			// nested action list route their unhandled key presses through, and which backs the
+			// right-click menu so each entry renders its own chord. Deliberately not mapped onto the
+			// toolkit command list: that would take Ctrl+C / Ctrl+V from the Inspector and Variables
+			// details panels, which have their own per-property copy and paste.
+			void BindEventTreeCommands();
+			TSharedPtr<SWidget> BuildEventTreeContextMenu();
+			FReply HandleEventTreeKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
+
+			// Whether one of the tree's own list views holds keyboard focus, as opposed to a control inside
+			// a row. Gates the key handler: keys bubble up the focus path, so a press inside a row's event
+			// name box reaches the list too, and several of the chords are bare keys that a text box leaves
+			// unhandled on key-down.
+			bool IsEventTreeListFocused() const;
+
+			// The one selected row across the event list and every nested action list, or null when
+			// nothing is selected. Every list is single-selection and the selection handlers keep at most
+			// one row selected across all of them.
+			TSharedPtr<FHandleVariant> GetSelectedHandle() const;
+
+			void CopySelection() const;
+			bool CanCopySelection() const;
+
+			void CutSelection();
+			bool CanCutSelection() const;
+
+			// Removes the row at the given handle, dropping a deleted event's per-user favorite. Backs both
+			// the per-row trash button (which targets its own row, hovered or not) and the Delete command
+			// (which targets the selection).
+			void DeleteHandle(const FHandleVariant& HandleVariant);
+			void DeleteSelection();
+			bool CanDeleteSelection() const;
+
+			void DuplicateSelection();
+			bool CanDuplicateSelection() const;
+
+			void PasteFromClipboard();
+			bool CanPasteFromClipboard() const;
+
+			void RenameSelection();
+			bool CanRenameSelection() const;
+
+			// Adds every clipboard event under a unique name, then drops the first into inline rename.
+			void PasteEvents(const FSubsonicEventCollectionClipboardData& ClipboardData);
+
+			// Inserts every clipboard action into the event at InsertIndex (appending when the index is
+			// past the end), rebuilds the pasted actions' transient editor state, and drops any binding
+			// the destination cannot resolve.
+			void PasteActions(const FSubsonicEventCollectionClipboardData& ClipboardData, const Core::FEventHandle& EventHandle, int32 InsertIndex);
 
 			void BuildTransport();
 
@@ -254,13 +330,23 @@ namespace UE::Subsonic
 
 			TArray<TSharedPtr<FHandleVariant>> EventTreeRootHandles;
 			TSharedPtr<SListView<TSharedPtr<FHandleVariant>>> EventListView;
-			TArray<TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>> ActionListViews;
+
+			// Each event card's nested action list, keyed by the event it renders, so a single action row
+			// can be reached without scanning every card. Rebuilt as the cards regenerate; entries whose
+			// card has been released pin to null.
+			TMap<FName, TWeakPtr<SListView<TSharedPtr<FHandleVariant>>>> ActionListViews;
 			TSet<FName> CollapsedEventNames;
 			bool bIsSyncingSelection = false;
 			FString EventViewFilter;
 
 			FName PendingRenameEventName;
 			TWeakPtr<SEditableTextBox> PendingRenameTextBox;
+
+			// Action row awaiting selection once its card and nested list are realized. An index of
+			// INDEX_NONE means nothing is pending.
+			Core::FActionHandle PendingActionSelection;
+
+			TSharedPtr<FUICommandList> EventTreeCommands;
 
 			TSet<FName> InheritedEventNames;
 			TSet<FName> OverriddenEventNames;
