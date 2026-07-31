@@ -86,8 +86,10 @@ namespace UE::Subsonic
 		// Sets a parameter by name from an arbitrary FProperty + value address.
 		// Adds the property to the bag if it is not already present, using the
 		// source property's type. Lets callers grow the bag as a sparse overlay
-		// without having to pre-seed every slot.
-		UE_API EPropertyBagResult SetValue(FName Name, const FProperty* SourceProperty, const void* SourceContainerAddress);
+		// without having to pre-seed every slot. Leaves the bag unchanged when the
+		// value cannot be written. Clear bSanitizeName only when Name is already a
+		// bag key, since the bag stores and finds slots under sanitized names.
+		UE_API EPropertyBagResult SetValue(FName Name, const FProperty* SourceProperty, const void* SourceContainerAddress, bool bSanitizeName = true);
 
 		// Custom serializer. On cook saves, prunes any parameter from the runtime
 		// `Parameters` bag whose ESubsonicMemberAccess is not `Public`, so cooked

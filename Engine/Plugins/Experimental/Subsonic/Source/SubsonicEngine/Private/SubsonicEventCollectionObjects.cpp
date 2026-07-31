@@ -62,13 +62,12 @@ namespace UE::Subsonic
 					continue;
 				}
 
-				// SetValue grows the bag before dispatching on the property type, so an unsupported type
-				// leaves behind a slot that was created but never written. Left in place that empty slot
-				// would still take precedence over the collection's authored value, silently clearing it.
+				// Names arrive as authored here, so SetValue sanitizes. It also leaves the store unchanged
+				// when the write fails, which matters because a slot present but never written would still
+				// outrank the collection's authored value.
 				const EPropertyBagResult Result = Store.SetValue(Pin.Name, Pin.Property, Pin.Address);
 				if (Result != EPropertyBagResult::Success)
 				{
-					Store.RemoveParameter(Pin.Name);
 					UE_LOGF(LogSubsonic, Warning,
 						"Dropped parameter '%ls' of unsupported type '%ls' from a Subsonic parameter write.",
 						*Pin.Name.ToString(), *Pin.Property->GetCPPType());

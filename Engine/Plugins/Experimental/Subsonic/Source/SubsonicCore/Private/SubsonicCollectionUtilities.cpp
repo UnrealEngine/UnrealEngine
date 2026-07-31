@@ -35,7 +35,7 @@ namespace UE::Subsonic::Core::CollectionUtilities
 		}
 
 		const void* SourceValueAddress = Desc->CachedProperty->ContainerPtrToValuePtr<const void>(BagMemory);
-		OutStore.SetValue(SanitizedBagName, Desc->CachedProperty, SourceValueAddress);
+		OutStore.SetValue(SanitizedBagName, Desc->CachedProperty, SourceValueAddress, /*bSanitizeName=*/false);
 	}
 
 #if WITH_EDITOR

@@ -5,6 +5,80 @@
 
 namespace UE::Subsonic
 {
+	namespace ParameterStorePrivate
+	{
+		// Dispatches by FProperty subclass and forwards to the bag's strongly-typed SetValueX setters.
+		// BagName must already be a bag key.
+		EPropertyBagResult WriteValue(FInstancedPropertyBag& Parameters, FName BagName, const FProperty* SourceProperty, const void* SourceContainerAddress)
+		{
+			if (const FBoolProperty* BoolProp = CastField<FBoolProperty>(SourceProperty))
+			{
+				// FBoolProperty handles native-bool / bitfield variants internally;
+				// always go through GetPropertyValue rather than reinterpreting the
+				// raw byte.
+				return Parameters.SetValueBool(BagName, BoolProp->GetPropertyValue(SourceContainerAddress));
+			}
+
+			if (CastField<FByteProperty>(SourceProperty))
+			{
+				return Parameters.SetValueByte(BagName, *static_cast<const uint8*>(SourceContainerAddress));
+			}
+
+			if (CastField<FIntProperty>(SourceProperty))
+			{
+				return Parameters.SetValueInt32(BagName, *static_cast<const int32*>(SourceContainerAddress));
+			}
+
+			if (CastField<FInt64Property>(SourceProperty))
+			{
+				return Parameters.SetValueInt64(BagName, *static_cast<const int64*>(SourceContainerAddress));
+			}
+
+			if (CastField<FFloatProperty>(SourceProperty))
+			{
+				return Parameters.SetValueFloat(BagName, *static_cast<const float*>(SourceContainerAddress));
+			}
+
+			if (CastField<FDoubleProperty>(SourceProperty))
+			{
+				return Parameters.SetValueDouble(BagName, *static_cast<const double*>(SourceContainerAddress));
+			}
+
+			if (CastField<FNameProperty>(SourceProperty))
+			{
+				return Parameters.SetValueName(BagName, *static_cast<const FName*>(SourceContainerAddress));
+			}
+
+			if (CastField<FStrProperty>(SourceProperty))
+			{
+				return Parameters.SetValueString(BagName, *static_cast<const FString*>(SourceContainerAddress));
+			}
+
+			if (const FObjectProperty* ObjectProp = CastField<FObjectProperty>(SourceProperty))
+			{
+				// Covers FObjectProperty and FClassProperty (the latter derives from
+				// FObjectProperty). The bag's SetValueObject accepts UClass* through
+				// UObject* implicit conversion when the slot type is Class.
+				return Parameters.SetValueObject(BagName, ObjectProp->GetObjectPropertyValue(SourceContainerAddress));
+			}
+
+			if (const FSoftObjectProperty* SoftObjectProp = CastField<FSoftObjectProperty>(SourceProperty))
+			{
+				// Separate branch is needed because FSoftObjectProperty is a sibling of FObjectProperty under
+				// FObjectPropertyBase rather than subclasses, so the branch above cannot reach them. The path
+				// is forwarded rather than a resolved object so an unloaded asset stays unloaded.
+				return Parameters.SetValueSoftPath(BagName, SoftObjectProp->GetPropertyValue(SourceContainerAddress).ToSoftObjectPath());
+			}
+
+			if (const FStructProperty* StructProp = CastField<FStructProperty>(SourceProperty))
+			{
+				return Parameters.SetValueStruct(BagName, FConstStructView(StructProp->Struct, static_cast<const uint8*>(SourceContainerAddress)));
+			}
+
+			return EPropertyBagResult::TypeMismatch;
+		}
+	} // namespace ParameterStorePrivate
+
 	bool FSubsonicParameterStore::HasParameter(FName SanitizedBagName) const
 	{
 		return FindPropertyDescByName(SanitizedBagName) != nullptr;
@@ -116,68 +190,36 @@ namespace UE::Subsonic
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	EPropertyBagResult FSubsonicParameterStore::SetValue(FName Name, const FProperty* SourceProperty, const void* SourceContainerAddress)
+	EPropertyBagResult FSubsonicParameterStore::SetValue(FName Name, const FProperty* SourceProperty, const void* SourceContainerAddress, bool bSanitizeName)
 	{
 		if (Name.IsNone() || SourceProperty == nullptr || SourceContainerAddress == nullptr)
 		{
 			return EPropertyBagResult::PropertyNotFound;
 		}
 
+		// The bag stores every slot under the sanitized form of its name and its lookups do not sanitize,
+		// so an authored name would add the slot under one key and then fail to write it under another.
+		const FName BagName = bSanitizeName ? FInstancedPropertyBag::SanitizePropertyName(Name) : Name;
+
+		const bool bWasAlreadyPresent = FindPropertyDescByName(BagName) != nullptr;
+
 		// AddProperty is a no-op when a matching property already exists (bOverwrite=true
 		// still preserves existing values) and otherwise grows the bag's schema with the
 		// incoming property's type. This lets callers treat the store as a "sparse
 		// overlay" without having to pre-seed every slot.
-		Parameters.AddProperty(Name, SourceProperty);
+		Parameters.AddProperty(BagName, SourceProperty);
 
-		// Dispatch by FProperty subclass and forward to the bag's strongly-typed SetValueX setters.
-		if (const FBoolProperty* BoolProp = CastField<FBoolProperty>(SourceProperty))
+		const EPropertyBagResult Result = ParameterStorePrivate::WriteValue(Parameters, BagName, SourceProperty, SourceContainerAddress);
+
+		// The schema grew before the type dispatch ran, so an unsupported type would strand a slot that
+		// was created but never written, and an empty slot still outranks whatever it overlays. Only a
+		// slot this call introduced is withdrawn, so a pre-existing value survives a failed write.
+		if (Result != EPropertyBagResult::Success && !bWasAlreadyPresent)
 		{
-			// FBoolProperty handles native-bool / bitfield variants internally;
-			// always go through GetPropertyValue rather than reinterpreting the
-			// raw byte.
-			return Parameters.SetValueBool(Name, BoolProp->GetPropertyValue(SourceContainerAddress));
-		}
-		if (CastField<FByteProperty>(SourceProperty))
-		{
-			return Parameters.SetValueByte(Name, *static_cast<const uint8*>(SourceContainerAddress));
-		}
-		if (CastField<FIntProperty>(SourceProperty))
-		{
-			return Parameters.SetValueInt32(Name, *static_cast<const int32*>(SourceContainerAddress));
-		}
-		if (CastField<FInt64Property>(SourceProperty))
-		{
-			return Parameters.SetValueInt64(Name, *static_cast<const int64*>(SourceContainerAddress));
-		}
-		if (CastField<FFloatProperty>(SourceProperty))
-		{
-			return Parameters.SetValueFloat(Name, *static_cast<const float*>(SourceContainerAddress));
-		}
-		if (CastField<FDoubleProperty>(SourceProperty))
-		{
-			return Parameters.SetValueDouble(Name, *static_cast<const double*>(SourceContainerAddress));
-		}
-		if (CastField<FNameProperty>(SourceProperty))
-		{
-			return Parameters.SetValueName(Name, *static_cast<const FName*>(SourceContainerAddress));
-		}
-		if (CastField<FStrProperty>(SourceProperty))
-		{
-			return Parameters.SetValueString(Name, *static_cast<const FString*>(SourceContainerAddress));
-		}
-		if (const FObjectProperty* ObjectProp = CastField<FObjectProperty>(SourceProperty))
-		{
-			// Covers FObjectProperty and FClassProperty (the latter derives from
-			// FObjectProperty). The bag's SetValueObject accepts UClass* through
-			// UObject* implicit conversion when the slot type is Class.
-			return Parameters.SetValueObject(Name, ObjectProp->GetObjectPropertyValue(SourceContainerAddress));
-		}
-		if (const FStructProperty* StructProp = CastField<FStructProperty>(SourceProperty))
-		{
-			return Parameters.SetValueStruct(Name, FConstStructView(StructProp->Struct, static_cast<const uint8*>(SourceContainerAddress)));
+			Parameters.RemovePropertyByName(BagName);
 		}
 
-		return EPropertyBagResult::TypeMismatch;
+		return Result;
 	}
 
 	bool FSubsonicParameterStore::Serialize(FArchive& Ar)
