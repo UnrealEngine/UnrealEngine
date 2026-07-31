@@ -50,7 +50,7 @@ namespace Metasound
 			const FLazyName InstanceID = "InstanceID";
 			
 			// An array representing the graph hierarchy.
-			const FLazyName GraphHierarchy = "GraphHierarhcy";
+			const FLazyName GraphHierarchy = "GraphHierarchy";
 		}
 	}
 }
