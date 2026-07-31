@@ -144,7 +144,7 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 
 				const bool bIsDecalReceiver = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_DECAL_RECEIVER) != 0 && View.ShowDecalsMask > 0;
 				const bool bHasRayTracingRepresentation = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_RAY_TRACING_REPRESENTATION) != 0;
-				const bool bCastShadow = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0;
+				const bool bCastShadow = (PrimitiveData.Flags & (PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS | PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON)) != 0; // First person always disables shadows, but we need self-shadowing on it
 
 				SceneDepthValue = NaniteDepthValue;
 
