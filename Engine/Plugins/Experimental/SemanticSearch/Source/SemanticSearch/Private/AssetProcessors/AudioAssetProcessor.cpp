@@ -203,23 +203,6 @@ void FAudioAssetProcessor::GenerateCaptionRequest(
 		CaptionRequest.AssetType = InAsset->AssetClassPath.ToString();
 		CaptionRequest.Metadata  = MoveTemp(Metadata);
 		CaptionRequest.AssetMedia.Add(MoveTemp(Media));
-
-		CaptionRequest.UserPrompt =
-			TEXT("Describe the audio with maximum specificity so that similar sounds naturally cluster together based on your text.\n")
-			TEXT("\n")
-			TEXT("### Instructions:\n")
-			TEXT("1. Respond as a veteran live sound engineer.\n")
-			TEXT("2. Describe the Scene Setting: Identify the environment (e.g., indoor/outdoor, small concrete room, dense forest, crowded stadium, studio recording, Foley stage). Include the acoustic atmosphere/ambience (e.g., highly reverberant, dead/dry acoustics, low-fi hum).\n")
-			TEXT("3. Describe the Action and Materials: Detail exactly what is happening, what items/objects are involved, and how they interact to create the sound (e.g., 'a metal key scraping against a rusty iron lock,' 'adult male voice-over speaking in a calm, authoritative tone with close-mic proximity').\n")
-			TEXT("4. Avoid Subjective Adjectives: Do not use emotional or artistic descriptors (e.g., 'spooky,' 'beautiful,' 'aggressive'). Instead, use acoustic or physical equivalents (e.g., 'minor key synth pads,' 'high-velocity impact,' 'distorted low-end frequencies').\n")
-			TEXT("5. Maintain Granularity: Capture subtle nuances like distance, speed, texture, and layering (e.g., foreground footsteps vs. background traffic).\n")
-			TEXT("\n")
-			TEXT("### Category-Specific Guidelines:\n")
-			TEXT("- **SFX:** Identify the material (wood, metal, plastic, liquid), the action (scraping, smashing, clicking, dropping), and the force/speed.\n")
-			TEXT("- **Voice Overs:** Specify the gender, approximate age, tone (whispering, shouting, monotone, energetic), and whether it is dry or has effects (reverb, echo, radio distortion). Do not transcribe the words unless necessary for context; describe the vocal delivery.\n")
-			TEXT("- **Music:** Identify the dominant instruments, tempo (fast, slow, upbeat), genre/style, and production style (lo-fi, orchestral, electronic synthesizer).\n")
-			TEXT("- **Ambience/BGE:** Describe the location (indoor, outdoor, forest, city), the weather, the density of the crowd, and any distinct background elements (distant traffic, wind rustling leaves).\n");
-			
 		(*SharedOnComplete)(true, MoveTemp(CaptionRequest), FString(), EAssetIndexFailureReason::None);
 	};
 

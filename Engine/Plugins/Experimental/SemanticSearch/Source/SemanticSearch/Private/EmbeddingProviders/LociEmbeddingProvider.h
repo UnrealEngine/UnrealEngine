@@ -11,6 +11,14 @@
 namespace UE::SemanticSearch::Private
 {
 
+/** Per-media-type model parameters, loaded from the "models" section of SemanticSearch.json. */
+struct FLociModelParams
+{
+	FString ModelName;
+	TOptional<double> Temperature;
+	TOptional<double> TopP;
+};
+
 /** Configuration for Loci embedding/captioning services, loaded from SemanticSearch.json. */
 struct FLociEmbeddingConfig
 {
@@ -19,7 +27,7 @@ struct FLociEmbeddingConfig
 	int32 EmbeddingDimension = 0;
 	FString CaptionModelVersion;
 	FString EmbeddingModelVersion;
-	TMap<FString, FString> Models;
+	TMap<FString, FLociModelParams> Models;
 
 	/** Compute a hash from the embedding model version and dimension. */
 	uint32 GetHash() const;
@@ -48,9 +56,13 @@ public:
 
 private:
 	/** Build multipart/form-data body.*/
-	TArray<uint8> BuildMultipartBody(const FCaptionRequest& Request, FString& OutBoundary) const;
+	TArray<uint8> BuildMultipartBody(const FCaptionRequest& Request, const FString& TaskPreset, FString& OutBoundary) const;
 
-	static constexpr const TCHAR* TaskPreset = TEXT("UE_ASSET_TAG_AND_CAPTION_V1");
+	/** Maps a model key ("Audio"/"Video") to the task preset used for that media type. */
+	static const TMap<FString, FString> TaskPresetMap;
+
+	/** Task preset used when the request's media doesn't match an entry in TaskPresetMap (e.g. plain image). */
+	static constexpr const TCHAR* DefaultTaskPreset = TEXT("UE_ASSET_TAG_AND_CAPTION_V1");
 
 	FLociEmbeddingConfig Config;
 	FSemanticHttpClient HttpClient;

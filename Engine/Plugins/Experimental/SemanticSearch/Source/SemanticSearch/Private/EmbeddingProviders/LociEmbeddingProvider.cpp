@@ -69,15 +69,25 @@ static FLociEmbeddingConfig ReadConfigFromFile()
 			{ TEXT("video"), TEXT("Video") }
 		};
 		for (const auto& [JsonKey, ConfigKey] : KeyMap){
-			FString Value;
-			if ((*ModelsObj)->TryGetStringField(JsonKey, Value))
+			const TSharedPtr<FJsonObject>* ModelEntry;
+			FLociModelParams Params;
+			if ((*ModelsObj)->TryGetObjectField(JsonKey, ModelEntry) && (*ModelEntry)->TryGetStringField(TEXT("model_name"), Params.ModelName))
 			{
-				
-				OutConfig.Models.Add(ConfigKey, Value);
+				double Temperature;
+				if ((*ModelEntry)->TryGetNumberField(TEXT("temperature"), Temperature))
+				{
+					Params.Temperature = Temperature;
+				}
+				double TopP;
+				if ((*ModelEntry)->TryGetNumberField(TEXT("top_p"), TopP))
+				{
+					Params.TopP = TopP;
+				}
+				OutConfig.Models.Add(ConfigKey, Params);
 			}
 			else
 			{
-				UE_LOGF(LogSemanticSearch, Warning, "Missing key 'models.%ls' in config: %ls", *JsonKey, *ConfigPath);
+				UE_LOGF(LogSemanticSearch, Warning, "Missing key 'models.%ls.model_name' in config: %ls", *JsonKey, *ConfigPath);
 			}
 		}
 	}
@@ -106,36 +116,51 @@ uint32 FLociEmbeddingProvider::GetConfigHash() const
 	return Config.GetHash();
 }
 
+const TMap<FString, FString> FLociEmbeddingProvider::TaskPresetMap = {
+	{ TEXT("Audio"), TEXT("AUDIO_TAG_AND_CAPTION_V1") },
+	{ TEXT("Video"), TEXT("ANIM_TAG_AND_CAPTION_V1") }
+};
+
 void FLociEmbeddingProvider::GenerateCaptionAsync(
 	FCaptionRequest&& Request,
 	FOnCaptionComplete&& InOnComplete,
 	DerivedData::FRequestOwner* RequestOwner)
 {
+	FString ModelKey;
+	for (const FAssetMedia& M : Request.AssetMedia)
+	{
+		if (M.MimeType.StartsWith(TEXT("audio/")))      { ModelKey = TEXT("Audio"); break; }
+		else if (M.MimeType.StartsWith(TEXT("video/"))) { ModelKey = TEXT("Video"); break; }
+	}
+
 	// Inject model_name from config if mimetype is audio or video
 	if (!Request.ModelConfig.IsValid())
 	{
-		FString ModelKey;
-		for (const FAssetMedia& M : Request.AssetMedia)
-		{
-			if (M.MimeType.StartsWith(TEXT("audio/")))      { ModelKey = TEXT("Audio"); break; }
-			else if (M.MimeType.StartsWith(TEXT("video/"))) { ModelKey = TEXT("Video"); break; }
-		}
-
-		const FString ModelName = Config.Models.FindRef(ModelKey);
-		if (!ModelName.IsEmpty())
+		const FLociModelParams* Params = Config.Models.Find(ModelKey);
+		if (Params && !Params->ModelName.IsEmpty())
 		{
 			Request.ModelConfig = MakeShared<FJsonObject>();
-			Request.ModelConfig->SetStringField(TEXT("model_name"), ModelName);
+			Request.ModelConfig->SetStringField(TEXT("model_name"), Params->ModelName);
+			if (Params->Temperature.IsSet())
+			{
+				Request.ModelConfig->SetNumberField(TEXT("temperature"), Params->Temperature.GetValue());
+			}
+			if (Params->TopP.IsSet())
+			{
+				Request.ModelConfig->SetNumberField(TEXT("top_p"), Params->TopP.GetValue());
+			}
 		}
 	}
+
+	const FString TaskPreset = TaskPresetMap.FindRef(ModelKey, DefaultTaskPreset);
 
 	const int64 TokenCost = EstimateCaptionTokenCost(Request);
 	UE_LOGF(LogSemanticSearch, Verbose, "Caption request token estimate: %lld (%ls)",
 		TokenCost, *Request.AssetPath);
-	
+
 	// Build multipart body for caption request
 	FString Boundary;
-	TArray<uint8> Body = BuildMultipartBody(Request, Boundary);
+	TArray<uint8> Body = BuildMultipartBody(Request, TaskPreset, Boundary);
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = HttpClient.CreateRetryRequest();
 	ConfigureJsonPostRequest(Http, Config.CaptionURL);
@@ -226,7 +251,7 @@ void FLociEmbeddingProvider::CancelAllPendingRequests()
 }
 
 TArray<uint8> FLociEmbeddingProvider::BuildMultipartBody(
-	const FCaptionRequest& Request, FString& OutBoundary) const
+	const FCaptionRequest& Request, const FString& TaskPreset, FString& OutBoundary) const
 {
 	OutBoundary = FString::Printf(TEXT("----UE%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 
@@ -263,7 +288,7 @@ TArray<uint8> FLociEmbeddingProvider::BuildMultipartBody(
 	// task_preset
 	Append(Delim);
 	Append(TEXT("Content-Disposition: form-data; name=\"task_preset\"\r\n\r\n"));
-	Append(FString::Printf(TEXT("%s\r\n"), TaskPreset));
+	Append(FString::Printf(TEXT("%s\r\n"), *TaskPreset));
 
 	
 	// model_config
