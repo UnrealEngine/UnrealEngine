@@ -1379,6 +1379,12 @@ namespace UE::Chaos::ClothAsset::Private
 		FVector3d BaryCoords;
 	};
 
+	struct FOriginalSimVertexData
+	{
+		FVector3d Position2D;                  // Position in the 2D mesh before remeshing
+		int32 GlobalSim3DIndex = INDEX_NONE;   // Global sim vertex 3D index in the input cloth collection
+	};
+
 	static void ReprojectAccessoryMeshes(
 		const TSharedRef<const FManagedArrayCollection>& InClothCollection,
 		const TSharedRef<FManagedArrayCollection>& OutClothCollection,
@@ -1554,6 +1560,22 @@ namespace UE::Chaos::ClothAsset::Private
 		}
 
 
+		// Record 2D position and 3D sim index for input vertices, so we can recognize unmoved vertices and restored their exact positions after remesh.
+		// Avoids reprojection step, which can otherwise fail e.g. due to degenerate triangles be removed.
+		TMap<int32, FOriginalSimVertexData> OriginalVertexData;
+		{
+			const FClothPatternToDynamicMeshMappingSupport MappingSupport2D(Mesh2D);
+			const TConstArrayView<int32> SimVertex3DLookup = InClothFacade.GetSimVertex3DLookup();
+			for (const int32 VID : Mesh2D.VertexIndicesItr())
+			{
+				const int32 SourceVID = MappingSupport2D.GetOriginalVertexID(VID);
+				if (SimVertex3DLookup.IsValidIndex(SourceVID) && SimVertex3DLookup[SourceVID] != INDEX_NONE)
+				{
+					OriginalVertexData.Add(VID, { Mesh2D.GetVertex(VID), SimVertex3DLookup[SourceVID] });
+				}
+			}
+		}
+
 		TArray<TArray<FIntVector2>> Seams;
 		Private::GetSimMeshSeams(ClothCollection, InClothFacade, Mesh2D, Seams);
 
@@ -1590,6 +1612,18 @@ namespace UE::Chaos::ClothAsset::Private
 		RemeshParams.FaceSelection = Params.FaceSelection;
 
 		UE::Chaos::ClothAsset::Private::Remesh(Mesh2D, RemeshParams, Seams);
+
+		// Keep the input vertices that survived remeshing without moving, remapped through the compaction Remesh() just performed
+		TMap<int32, int32> UnmovedVertexToGlobalSim3DIndex;
+		UnmovedVertexToGlobalSim3DIndex.Reserve(OriginalVertexData.Num());
+		for (const TPair<int32, FOriginalSimVertexData>& Pair : OriginalVertexData)
+		{
+			const int32 NewVID = CompactMaps.GetVertexMapping(Pair.Key);
+			if (NewVID != FDynamicMesh3::InvalidID && Mesh2D.GetVertex(NewVID) == Pair.Value.Position2D)
+			{
+				UnmovedVertexToGlobalSim3DIndex.Add(NewVID, Pair.Value.GlobalSim3DIndex);
+			}
+		}
 
 		// Update stitches
 		for (TArray<FIntVector2>& Seam : Seams)
@@ -1689,6 +1723,14 @@ namespace UE::Chaos::ClothAsset::Private
 
 			for (const int32 VID : PatternVertexIDs[PatternID])
 			{
+				if (const int32* const GlobalSim3DIndex = UnmovedVertexToGlobalSim3DIndex.Find(VID))
+				{
+					// Use the exact input position of vertices remeshing left in place, instead of reprojecting
+					Mesh3D.SetVertex(VID, FVector3d(InClothFacade.GetSimPosition3D()[*GlobalSim3DIndex]));
+					VertexProjectionDataMap.Add(VID, { FIndex3i(*GlobalSim3DIndex, *GlobalSim3DIndex, *GlobalSim3DIndex), FVector3d(1.0, 0.0, 0.0) });
+					continue;
+				}
+
 				const FVector3d SrcVert = Mesh2D.GetVertex(VID);
 
 				double Distance;
