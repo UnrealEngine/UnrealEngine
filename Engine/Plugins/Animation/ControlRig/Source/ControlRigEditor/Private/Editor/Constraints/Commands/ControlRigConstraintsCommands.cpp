@@ -37,6 +37,11 @@ void FControlRigConstraintsCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::Two));
 
+	UI_COMMAND(QuickBake, "Quick Bake",
+		"Bake the selected constraints into keys over the whole sequence, using the quick bake settings.",
+		EUserInterfaceActionType::Button,
+		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::B));
+
 	UI_COMMAND(ToggleCycle, "Cycle",
 		"Toggle cycle selection: each new selection becomes the parent and the previously selected target becomes the child.",
 		EUserInterfaceActionType::ToggleButton,

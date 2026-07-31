@@ -9,6 +9,7 @@
 namespace UE::ControlRigEditor
 {
 class FActorPickingViewModel;
+class FBakeConstraintsViewModel;
 class FConstraintCreationViewModel;
 class FConstraintsAutoModeViewModel;
 class FConstraintsVisualizationInteropViewModel;
@@ -33,6 +34,8 @@ private:
 	const TSharedRef<FActorPickingViewModel> ActorPickingViewModel;
 	/** Enables / disables the in-viewport visualization; target of the visualization toggle command. */
 	const TSharedRef<FConstraintsVisualizationInteropViewModel> VisualizationInteropViewModel;
+	/** Holds the constraints to bake (fed by the list selection); target of the quick bake command. */
+	const TSharedRef<FBakeConstraintsViewModel> BakeViewModel;
 
 	/** Holds our command bindings. */
 	const TSharedRef<FUICommandList> CommandList;

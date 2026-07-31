@@ -25,6 +25,9 @@ public:
 	/** Creates the constraint from the configured parent and children. */
 	TSharedPtr<FUICommandInfo> CreateConstraint;
 
+	/** Bakes the selected constraints into keys using the quick-bake settings. */
+	TSharedPtr<FUICommandInfo> QuickBake;
+
 	/** Toggles the selection auto mode between None and Cycle. */
 	TSharedPtr<FUICommandInfo> ToggleCycle;
 

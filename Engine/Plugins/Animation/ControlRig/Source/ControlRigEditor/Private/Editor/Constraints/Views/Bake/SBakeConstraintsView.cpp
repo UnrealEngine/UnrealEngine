@@ -24,6 +24,8 @@ namespace UE::ControlRigEditor
 void SBakeConstraintsView::Construct(const FArguments& InArgs, const TSharedRef<FBakeConstraintsViewModel>& InViewModel)
 {
 	ViewModel = InViewModel;
+	ViewModel->OnListChanged().AddSP(this, &SBakeConstraintsView::OnItemsToBakeChanged);
+
 	OnRequestClose = InArgs._OnRequestClose;
 
 	ChildSlot
@@ -74,6 +76,14 @@ TSharedRef<ITableRow> SBakeConstraintsView::OnGenerateRow(TSharedPtr<FConstraint
 			.Constraint(Constraint)
 			.IsActive_Lambda([InItem]() { return InItem.IsValid() && InItem->IsActive(); })
 		];
+}
+
+void SBakeConstraintsView::OnItemsToBakeChanged()
+{
+	if (ListView.IsValid())
+	{
+		ListView->RequestListRefresh();
+	}
 }
 
 TSharedRef<SWidget> SBakeConstraintsView::CreateBakeSettingsView()

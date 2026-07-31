@@ -8,13 +8,15 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
+class FDragDropEvent;
+class FUICommandList;
 class ITableRow;
 class STableViewBase;
-class FDragDropEvent;
 enum class EItemDropZone;
 
 namespace UE::ControlRigEditor
 {
+class FBakeConstraintsViewModel;
 class FConstraintListItem;
 class FConstraintsDetailsViewModel;
 class FConstraintsListViewModel;
@@ -33,7 +35,9 @@ public:
 	void Construct(
 		const FArguments& InArgs,
 		const TSharedRef<FConstraintsListViewModel>& InListViewModel,
-		const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel
+		const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel,
+		const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel,
+		const TSharedRef<FUICommandList>& InCommandList
 		);
 
 	//~ Begin SWidget interface
@@ -46,6 +50,12 @@ private:
 
 	/** Authority for the constraints edited in the options details view; fed by this list's selection. */
 	TSharedPtr<FConstraintsDetailsViewModel> DetailsViewModel;
+
+	/** Holds the constraints to bake and the bake settings; fed by this list's selection. */
+	TSharedPtr<FBakeConstraintsViewModel> BakeViewModel;
+
+	/** Drives the command-backed entries of the bake toolbar, and supplies their keyboard shortcuts. */
+	TSharedPtr<FUICommandList> CommandList;
 
 	/** List view displaying the constraints exposed by the view model. */
 	TSharedPtr<SListView<TSharedPtr<FConstraintListItem>>> ListView;
@@ -63,12 +73,16 @@ private:
 	
 	/** Builds the list view that displays the active constraints. */
 	TSharedRef<SWidget> CreateConstraintListView();
-	/** Builds the row hosting the Bake button. */
+	/** Builds the toolbar hosting the Quick Bake split button and the Bake button. */
 	TSharedRef<SWidget> CreateBakeButtonRow();
-	
+
+	/** Tooltip for the Quick Bake / Bake entries: describes the action, or why it is unavailable. */
+	FText GetQuickBakeToolTipText() const;
+	FText GetBakeToolTipText() const;
+
 	/** Opens the bake dialog for the currently selected constraints. */
-	FReply OnBakeClicked() const;
-	
+	void OpenBakeDialog();
+
 	/** Generates a row widget for a single constraint item. */
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 	

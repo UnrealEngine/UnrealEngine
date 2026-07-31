@@ -48,6 +48,8 @@ private:
 	TSharedRef<SWidget> CreateConstraintListView();
 	/** Generates a (non-interactive) row summarising a single constraint. */
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable);
+	/** Re-generates the rows after the view model's set of constraints to bake changes. */
+	void OnItemsToBakeChanged();
 
 	/** Builds the structure details view editing the bake settings. */
 	TSharedRef<SWidget> CreateBakeSettingsView();
