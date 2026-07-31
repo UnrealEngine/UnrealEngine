@@ -1,10 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StructUtils/StructTypeBitSet.h"
+#include "StructUtils/SharedStruct.h"
 #include "Serialization/Archive.h"
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogStructUtils, Warning, All);
+
+namespace UE::StructUtils
+{
+	bool IsNeutralizedStructSentinel(TNotNull<const UStruct*> InStructType)
+	{
+		if (InStructType == FNeutralizedStructSentinel::StaticStruct())
+		{
+			// neutralized stragglers flowing through bitset queries get silently neutral answers; log so they
+			// remain observable without ensure noise
+			UE_LOG(LogStructUtils, Verbose, TEXT("A neutralized shared-struct block's sentinel type flowed through a bitset query"));
+			return true;
+		}
+		return false;
+	}
+}
 
 namespace FBitSetSerializationDictionary
 {
@@ -93,8 +109,32 @@ int32 FStructTracker::FindOrAddStructTypeIndex(TNotNull<const UStruct*> InStruct
 
 	if (LIKELY(ElementId.IsValidId()))
 	{
-		return ElementId.AsInteger();
+		const int32 FoundIndex = ElementId.AsInteger();
+		// Once any type has ever been dead-marked, a hash hit can denote a stale entry: the hash maps a pointer,
+		// and a dead type's address can get recycled for an unrelated type. The stored weak pointer carries the
+		// serial number detecting that, so validate against it and treat a mismatch as a miss.
+		if (LIKELY(!bEverHadTypeDeadMarked) || StructTypesList[FoundIndex].GetEvenIfUnreachable() == InStructType)
+		{
+			return FoundIndex;
+		}
 	}
+
+	// A primary-lookup miss can still denote a known type routed via the alias map (a type revived from quarantine
+	// under a new pointer, or a type registered under a salted key due to a recycled-address hash collision).
+	// Consulting the aliases here keeps such types' steady-state lookups at a single extra map probe, rather than
+	// paying RegisterImplementation's type verification on every call.
+	if (StructTypeHashAliases.Num() > 0)
+	{
+		for (TMultiMap<uint32, int32>::TConstKeyIterator It(StructTypeHashAliases, Hash); It; ++It)
+		{
+			// aliases map a pointer hash; the stored weak pointers are the identity check
+			if (StructTypesList[It.Value()].GetEvenIfUnreachable() == InStructType)
+			{
+				return It.Value();
+			}
+		}
+	}
+
 	return RegisterImplementation(InStructType, /*bCheckExisting=*/false);
 }
 
@@ -113,17 +153,66 @@ int32 FStructTracker::RegisterImplementation(TNotNull<const UStruct*> InStructTy
 		const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
 		if (ElementId.IsValidId())
 		{
-			return ElementId.AsInteger();
+			const int32 FoundIndex = ElementId.AsInteger();
+			// see FindOrAddStructTypeIndex for why hash hits require validation once any type has ever been dead-marked
+			if (LIKELY(!bEverHadTypeDeadMarked) || StructTypesList[FoundIndex].GetEvenIfUnreachable() == InStructType)
+			{
+				return FoundIndex;
+			}
 		}
 	}
 
-	// .. or create a new one
-	const FSetElementId ElementId = StructTypeToIndexSet.AddByHash(Hash, Hash);
+	// A primary-lookup miss can still denote a known type: either a type already routed via the alias map (revived
+	// under a new pointer, or registered under a salted key due to a recycled-address hash collision), or a
+	// quarantined type getting re-registered under a new pointer (e.g. after its owning module got reloaded),
+	// which revives its original index.
+	if (StructTypeHashAliases.Num() > 0)
+	{
+		for (TMultiMap<uint32, int32>::TConstKeyIterator It(StructTypeHashAliases, Hash); It; ++It)
+		{
+			// aliases map a pointer hash; the stored weak pointers are the identity check
+			if (StructTypesList[It.Value()].GetEvenIfUnreachable() == InStructType)
+			{
+				return It.Value();
+			}
+		}
+	}
+	if (QuarantinedTypes.Num() > 0)
+	{
+		const int32 RevivedIndex = TryReviveStructType(InStructType, Hash);
+		if (RevivedIndex != INDEX_NONE)
+		{
+			return RevivedIndex;
+		}
+	}
+
+	// .. or create a new one. A freed struct's recycled address can make InStructType's pointer hash collide with
+	// a stale entry already in StructTypeToIndexSet, and stale entries cannot be removed since element ids double
+	// as type indices. In that case the new element gets stored under a salted key instead (keeping the new element
+	// id at the end of the set, so the index checks below hold), and the type's real pointer hash is routed to the
+	// new index via the alias map, consulted whenever the primary lookup misses or fails its identity validation.
+	uint32 SetKey = Hash;
+	const bool bHashOccupied = StructTypeToIndexSet.FindIdByHash(Hash, Hash).IsValidId();
+	if (UNLIKELY(bHashOccupied))
+	{
+		uint32 Salt = 0;
+		do
+		{
+			SetKey = HashCombine(SetKey, ++Salt);
+		} while (StructTypeToIndexSet.FindIdByHash(SetKey, SetKey).IsValidId());
+	}
+
+	const FSetElementId ElementId = StructTypeToIndexSet.AddByHash(SetKey, SetKey);
 	check(ElementId.IsValidId());
 
 	const int32 NewIndex = ElementId.AsInteger();
 	check(StructTypesList.Num() == NewIndex);
 	StructTypesList.Add(InStructType);
+
+	if (UNLIKELY(bHashOccupied))
+	{
+		StructTypeHashAliases.Add(Hash, NewIndex);
+	}
 
 	OnTypeRegistered.Broadcast(InStructType, NewIndex);
 
@@ -147,6 +236,27 @@ int32 FStructTracker::RegisterImplementation(TNotNull<const UStruct*> InStructTy
 #if WITH_STRUCTUTILS_DEBUG
 	DebugStructTypeNamesList.Add(InStructType->GetFName());
 	ensure(StructTypeToIndexSet.Num() == DebugStructTypeNamesList.Num());
+
+	const FTopLevelAssetPath NewTypePath(InStructType);
+	if (NewTypePath.IsValid())
+	{
+		if (const int32* ExistingIndex = DebugPathToIndexMap.Find(NewTypePath))
+		{
+			// A replacement type is expected to be preceded by MarkStructTypeDead on the type it replaces, which
+			// quarantines the path and makes the new registration revive the original index. Getting here with an
+			// existing entry under the same path means that step was skipped and the path silently forks a second
+			// index. The incumbent is resolved even if already flagged unreachable - the typical unload-miss window
+			// has the outgoing struct garbage-flagged by the time its replacement registers. The diagnostic is
+			// best-effort though: once the old object has actually been purged its identity is gone and there is
+			// nothing left to compare against.
+			const UStruct* ExistingType = StructTypesList[*ExistingIndex].GetEvenIfUnreachable();
+			ensureMsgf(ExistingType == nullptr || ExistingType == InStructType
+				, TEXT("Registering %s while a type registered under the same struct path already occupies index %d. ")
+					TEXT("Dead-mark the type being replaced first, otherwise the path forks a second index.")
+				, *NewTypePath.ToString(), *ExistingIndex);
+		}
+		DebugPathToIndexMap.Add(NewTypePath, NewIndex);
+	}
 #endif // WITH_STRUCTUTILS_DEBUG
 
 	return NewIndex;
@@ -158,7 +268,124 @@ int32 FStructTracker::FindStructTypeIndex(TNotNull<const UStruct*> InStructType)
 	const uint32 Hash = PointerHash(InStructType);
 	const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
 
-	return ElementId.IsValidId() ? ElementId.AsInteger() : INDEX_NONE;
+	if (LIKELY(ElementId.IsValidId()))
+	{
+		const int32 FoundIndex = ElementId.AsInteger();
+		// see FindOrAddStructTypeIndex for why hash hits require validation once any type has ever been dead-marked
+		if (LIKELY(!bEverHadTypeDeadMarked) || StructTypesList[FoundIndex].GetEvenIfUnreachable() == InStructType)
+		{
+			return FoundIndex;
+		}
+	}
+
+	if (StructTypeHashAliases.Num() > 0)
+	{
+		for (TMultiMap<uint32, int32>::TConstKeyIterator It(StructTypeHashAliases, Hash); It; ++It)
+		{
+			// aliases map a pointer hash; the stored weak pointers are the identity check
+			if (StructTypesList[It.Value()].GetEvenIfUnreachable() == InStructType)
+			{
+				return It.Value();
+			}
+		}
+	}
+
+	return INDEX_NONE;
+}
+
+int32 FStructTracker::MarkStructTypeDead(TNotNull<const UStruct*> InStructType)
+{
+	const int32 StructTypeIndex = FindStructTypeIndex(InStructType);
+	if (StructTypeIndex == INDEX_NONE)
+	{
+		// the type has never been registered with this tracker, there's nothing to invalidate
+		return INDEX_NONE;
+	}
+
+	if (!IsStructTypeAvailable(StructTypeIndex))
+	{
+		// already marked dead, nothing changed
+		return StructTypeIndex;
+	}
+
+	const FTopLevelAssetPath StructPath(InStructType);
+	if (ensureMsgf(StructPath.IsValid(), TEXT("Unable to quarantine %s since it's not a top-level object. Its index will remain unavailable, with no revival option.")
+		, *InStructType->GetPathName()))
+	{
+		QuarantinedTypes.Add(StructPath, StructTypeIndex);
+	}
+
+	// Drop the alias routing to this index, if any (a previous revival or a salted registration leaves at most one,
+	// which is what lets the loop stop at the first hit). An alias serves no purpose once the index is quarantined,
+	// and a stale one could hand the dead index to an unrelated type that lands on the recycled address.
+	for (TMultiMap<uint32, int32>::TIterator It = StructTypeHashAliases.CreateIterator(); It; ++It)
+	{
+		if (It->Value == StructTypeIndex)
+		{
+			It.RemoveCurrent();
+			break;
+		}
+	}
+
+	UnavailableTypesMask.AddAtIndex(StructTypeIndex);
+	bHasUnavailableTypes = true;
+	bEverHadTypeDeadMarked = true;
+	BumpAvailabilityVersion();
+
+	OnTypeDeadMarked.Broadcast(InStructType, StructTypeIndex);
+
+	return StructTypeIndex;
+}
+
+int32 FStructTracker::TryReviveStructType(TNotNull<const UStruct*> InStructType, const uint32 InPointerHash)
+{
+	const FTopLevelAssetPath StructPath(InStructType);
+	if (!StructPath.IsValid())
+	{
+		return INDEX_NONE;
+	}
+
+	int32 QuarantinedIndex = INDEX_NONE;
+	if (!QuarantinedTypes.RemoveAndCopyValue(StructPath, QuarantinedIndex))
+	{
+		return INDEX_NONE;
+	}
+
+	check(StructTypesList.IsValidIndex(QuarantinedIndex));
+
+	// Drop the alias still pointing at this index, if any (defensive - dead-marking already pruned it), keeping the
+	// invariant of at most one alias per index before adding the new one below; that same invariant lets the loop
+	// stop at the first hit.
+	for (TMultiMap<uint32, int32>::TIterator It = StructTypeHashAliases.CreateIterator(); It; ++It)
+	{
+		if (It->Value == QuarantinedIndex)
+		{
+			It.RemoveCurrent();
+			break;
+		}
+	}
+	// The stale pointer-hash entry of the dead-marked type remains in StructTypeToIndexSet (element ids double
+	// as type indices, so entries are never removed). The new pointer gets routed to the original index via
+	// the alias map, consulted on the primary-lookup miss path.
+	StructTypeHashAliases.Add(InPointerHash, QuarantinedIndex);
+
+	StructTypesList[QuarantinedIndex] = InStructType;
+	UnavailableTypesMask.RemoveAtIndex(QuarantinedIndex);
+	bHasUnavailableTypes = (UnavailableTypesMask.IsEmpty() == false);
+	BumpAvailabilityVersion();
+
+#if WITH_STRUCTUTILS_DEBUG
+	if (DebugStructTypeNamesList.IsValidIndex(QuarantinedIndex))
+	{
+		DebugStructTypeNamesList[QuarantinedIndex] = InStructType->GetFName();
+	}
+#endif // WITH_STRUCTUTILS_DEBUG
+
+	// broadcast so that listeners maintaining index-keyed side state learn the index is live again, now bound
+	// to a new type instance
+	OnTypeRegistered.Broadcast(InStructType, QuarantinedIndex);
+
+	return QuarantinedIndex;
 }
 
 void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer& StructTypesBitArray)
@@ -241,14 +468,21 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 
 			if (SerializedBaseStructType == GetBaseType())
 			{
-				// create a translator 
-				TArray<int32>& BitMapping = FBitSetSerializationDictionary::GetOrCreateBitMapping(LoadedSerializationHash);
-				if (BitMapping.Num() == 0)
+				// create a translator. Mappings containing unresolved types get used for this load but are never
+				// published to the cache: type availability can change over the process lifetime (a quarantined
+				// type revives when its module reloads), and a cached INDEX_NONE would keep dropping that type's
+				// bit forever. An empty cache entry means "not built", so the next load retries the resolve and
+				// self-heals once the type is back.
+				TArray<int32>& CachedBitMapping = FBitSetSerializationDictionary::GetOrCreateBitMapping(LoadedSerializationHash);
+				TArray<int32> LocalBitMapping;
+				const TArray<int32>* BitMapping = &CachedBitMapping;
+				if (CachedBitMapping.Num() == 0)
 				{
 					int32 StructTypesListNum = 0;
 					Ar << StructTypesListNum;
 
-					BitMapping.AddUninitialized(StructTypesListNum);
+					LocalBitMapping.AddUninitialized(StructTypesListNum);
+					bool bAllTypesResolved = true;
 
 					for (int32 Index = 0; Index < StructTypesListNum; ++Index)
 					{
@@ -258,12 +492,24 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 						if (UStruct* StructType = FindObject<UStruct>(TypePath))
 						{
 							checkSlow(StructType->IsChildOf(GetBaseType()));
-							BitMapping[Index] = FindOrAddStructTypeIndex(StructType);
+							LocalBitMapping[Index] = FindOrAddStructTypeIndex(StructType);
 						}
 						else
 						{
-							BitMapping[Index] = INDEX_NONE;
+							UE_LOG(LogStructUtils, Warning, TEXT("Serialized type %s no longer resolves to a live struct. Bitsets stored with it will load degraded, with its bits dropped.")
+								, TypePath.IsValid() ? *TypePath.ToString() : TEXT("<empty>"));
+							LocalBitMapping[Index] = INDEX_NONE;
+							bAllTypesResolved = false;
 						}
+					}
+
+					if (bAllTypesResolved)
+					{
+						CachedBitMapping = MoveTemp(LocalBitMapping);
+					}
+					else
+					{
+						BitMapping = &LocalBitMapping;
 					}
 				}
 				else
@@ -274,13 +520,20 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 				// it's where we read in data saved with a different order
 				TBitArray<> TempStructTypesBitArray;
 				Ar << TempStructTypesBitArray;
-			
+
 				StructTypesBitArray.Init(false, StructTypeToIndexSet.Num());
 				for (TBitArray<>::FConstIterator It(TempStructTypesBitArray); It; ++It)
 				{
 					if (It.GetValue())
 					{
-						const int32 TranslatedIndex = BitMapping[It.GetIndex()];
+						const int32 TranslatedIndex = (*BitMapping)[It.GetIndex()];
+						if (TranslatedIndex == INDEX_NONE)
+						{
+							// the bit's type didn't resolve while the mapping was being built (logged with its
+							// struct path at that point); load the bitset degraded rather than asserting
+							UE_LOG(LogStructUtils, Warning, TEXT("Dropping serialized bitset bit %d - its type no longer resolves to a live struct."), It.GetIndex());
+							continue;
+						}
 						StructTypesBitArray.AddAtIndex(TranslatedIndex);
 					}
 				}
@@ -295,6 +548,28 @@ void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer
 }
 
 #if WITH_STRUCTUTILS_DEBUG
+void FStructTracker::DebugResetStructTypeMappingInfo()
+{
+	StructTypeToIndexSet.Reset();
+	StructTypesList.Reset();
+	DebugStructTypeNamesList.Reset();
+	DebugPathToIndexMap.Reset();
+	UnavailableTypesMask.Reset();
+	bHasUnavailableTypes = false;
+	bEverHadTypeDeadMarked = false;
+	QuarantinedTypes.Reset();
+	StructTypeHashAliases.Reset();
+	// The serialization identity derives from the sequence of registered types, so a cleanly reset tracker winds
+	// the hash back to its initial state AND drops its registrations from the bitset serialization dictionary.
+	// Keeping either around would let archives saved before the reset take the same-tracker fast path on load and
+	// silently attribute their bits to the rebuilt, unrelated index mapping.
+	SerializationHash = 0;
+	FBitSetSerializationDictionary::UnregisterTracker(*this);
+	// Deliberately a bump rather than a rewind: bitset instances stamped before the reset have to read as stale
+	// (and get re-reconciled) rather than passing for fresh.
+	BumpAvailabilityVersion();
+}
+
 const UStruct* FStructTracker::DebugFindTypeByPartialName(const FString& PartialName) const
 {
 	for (int32 TypeIndex = 0; TypeIndex < DebugStructTypeNamesList.Num(); ++TypeIndex)

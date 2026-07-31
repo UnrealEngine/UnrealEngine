@@ -18,6 +18,37 @@ template<typename BaseStructT> struct TInstancedStruct;
 template<typename BaseStructT> struct TStructView;
 struct FConstStructView;
 template<typename BaseStructT> struct TConstStructView;
+struct FSharedStruct;
+struct FConstSharedStruct;
+
+namespace UE::StructUtils::Private
+{
+	/**
+	 * Neutralizes the shared struct memory block referenced by the given instance (see
+	 * FStructSharedMemory::NeutralizeStructMemory): performs the block's end-of-life teardown, i.e. the payload
+	 * destruction that would otherwise run when the last reference goes away, at a point where the payload's struct
+	 * type is still valid, then retargets the block to the permanent FNeutralizedStructSentinel type. Affects every
+	 * FSharedStruct/FConstSharedStruct sharing the block, which is why the operation is deliberately kept off the
+	 * shared struct types' public API. Game thread only; the mutation is internally guarded against garbage
+	 * collection. Safe no-op when the given instance is empty or its block is already neutralized.
+	 */
+	UE_API void NeutralizeSharedStructMemory(const FSharedStruct& SharedStruct);
+	UE_API void NeutralizeSharedStructMemory(const FConstSharedStruct& ConstSharedStruct);
+}
+
+///////////////////////////////////////////////////////////////// FNeutralizedStructSentinel /////////////////////////////////////////////////////////////////
+
+/**
+ * The type that neutralized FStructSharedMemory blocks report as their struct type (see FStructSharedMemory::NeutralizeStructMemory).
+ * Deliberately empty, so every reflection-driven operation performed through it is a well-defined no-op, and small enough to fit
+ * any block's allocation (enforced at retarget time). Compiled into CoreUObject, which is never unloaded, so a retargeted block
+ * can safely outlive the module that provided its original struct type.
+ */
+USTRUCT()
+struct FNeutralizedStructSentinel
+{
+	GENERATED_BODY()
+};
 
 ///////////////////////////////////////////////////////////////// FStructSharedMemory /////////////////////////////////////////////////////////////////
 
@@ -111,6 +142,26 @@ struct FStructSharedMemory
 		return LastGCPassIndex.exchange(PassIndex, std::memory_order_acq_rel) != PassIndex;
 	}
 
+	/**
+	 * Destroys the hosted struct instance and retargets this block to FNeutralizedStructSentinel, making the block inert:
+	 * the payload destructor runs immediately, while ScriptStruct still describes a valid type, the payload memory is
+	 * zeroed, and from that point on all accessors operate in terms of the permanent sentinel type. GetMemory keeps
+	 * returning a valid pointer into the block, hashing and equality remain well-defined, and destroying the block once
+	 * the last referencing FSharedStruct/FConstSharedStruct goes away is a safe no-op.
+	 *
+	 * Intended for controlled teardown of shared struct instances whose struct type is about to become invalid, e.g. when
+	 * the type's owning module is being unloaded. Requires ScriptStruct to still be valid when called. Must be called on
+	 * the game thread; the function guards the mutation against garbage collection running concurrently (GC reachability
+	 * workers read the block's type and memory). Calling this on an already neutralized block is a safe no-op.
+	 */
+	UE_API void NeutralizeStructMemory();
+
+	/** Returns whether this block has been neutralized (see NeutralizeStructMemory). */
+	bool IsNeutralized() const
+	{
+		return &GetScriptStruct() == FNeutralizedStructSentinel::StaticStruct();
+	}
+
 private:
 	explicit FStructSharedMemory(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 		: ScriptStruct(InScriptStruct)
@@ -165,6 +216,7 @@ struct [[nodiscard]] FSharedStruct
 	GENERATED_BODY();
 
 	friend struct FConstSharedStruct;
+	friend void UE::StructUtils::Private::NeutralizeSharedStructMemory(const FSharedStruct& SharedStruct);
 
 	FSharedStruct() = default;
 
@@ -199,6 +251,13 @@ struct [[nodiscard]] FSharedStruct
 	uint8* GetMemory() const
 	{
 		return StructMemoryPtr ? StructMemoryPtr.Get()->GetMutableMemory() : nullptr;
+	}
+
+	/** Returns whether the referenced shared struct memory block has been neutralized. Returns false for an empty instance. */
+	bool IsNeutralized() const
+	{
+		const FStructSharedMemory* SharedMemory = StructMemoryPtr.Get();
+		return SharedMemory && SharedMemory->IsNeutralized();
 	}
 
 	/** Reset to empty. */
@@ -553,7 +612,9 @@ struct TStructOpsTypeTraits<FSharedStruct> : public TStructOpsTypeTraitsBase2<FS
  * FConstSharedStruct is the same as the FSharedStruct but restricts the API to return a const struct type. 
  * 
  * A 'const FConstSharedStruct' cannot be made to point at another instance of a struct, whilst a vanilla FConstSharedStruct can.
- * In either case, the struct data is immutable.
+ * In either case, the struct data is immutable through this API. The one sanctioned exception is
+ * UE::StructUtils::Private::NeutralizeSharedStructMemory (friended below), which destroys the shared payload in place
+ * during controlled teardown of the payload's type - see FStructSharedMemory::NeutralizeStructMemory.
  * 
  * See FSharedStruct for more information.
  */
@@ -561,6 +622,8 @@ USTRUCT()
 struct [[nodiscard]] FConstSharedStruct
 {
 	GENERATED_BODY();
+
+	friend void UE::StructUtils::Private::NeutralizeSharedStructMemory(const FConstSharedStruct& ConstSharedStruct);
 
 	FConstSharedStruct() = default;
 
@@ -608,6 +671,13 @@ struct [[nodiscard]] FConstSharedStruct
 	const uint8* GetMemory() const
 	{
 		return StructMemoryPtr ? StructMemoryPtr.Get()->GetMemory() : nullptr;
+	}
+
+	/** Returns whether the referenced shared struct memory block has been neutralized. Returns false for an empty instance. */
+	bool IsNeutralized() const
+	{
+		const FStructSharedMemory* SharedMemory = StructMemoryPtr.Get();
+		return SharedMemory && SharedMemory->IsNeutralized();
 	}
 
 	/** Reset to empty. */

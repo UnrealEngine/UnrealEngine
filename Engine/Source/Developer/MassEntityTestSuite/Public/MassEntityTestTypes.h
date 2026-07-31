@@ -354,6 +354,20 @@ struct FTestConstSharedFragment_Float : public FMassConstSharedFragment
 	FTestConstSharedFragment_Float(const float InValue = 0) : Value(InValue) {}
 };
 
+/**
+ * Shared fragment payload holding a UObject reference. Lets tests observe how the shared struct blocks'
+ * reachability analysis (AddStructReferencedObjects walking the payload type's reflected properties) treats
+ * objects referenced by the payload.
+ */
+USTRUCT()
+struct FTestSharedFragment_ObjectRef : public FMassSharedFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<UObject> Value = nullptr;
+};
+
 /** @todo rename to FTestTag */
 USTRUCT()
 struct FTestFragment_Tag : public FMassTag
@@ -423,6 +437,23 @@ struct FTestTag_SparseB : public FMassSparseTag
 	GENERATED_BODY()
 };
 
+/**
+ * Minimal reflected owner of shared struct handles. A bare FSharedStruct on a stack frame is invisible to the
+ * garbage collector - a shared struct's AddStructReferencedObjects only runs when the struct is reachable as
+ * a property of a live UObject, which is what this holder provides.
+ */
+UCLASS(MinimalAPI)
+class UMassTestSharedStructHolder : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FSharedStruct SharedStruct;
+
+	UPROPERTY()
+	FConstSharedStruct ConstSharedStruct;
+};
 
 UCLASS(MinimalAPI)
 class UMassTestProcessorBase : public UMassProcessor

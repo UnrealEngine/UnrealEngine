@@ -7,10 +7,21 @@
 #include "StructUtils/StructUtilsTypes.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/FunctionFwd.h"
+#include <type_traits>
 
 #define UE_API COREUOBJECT_API
 
 class FArchive;
+
+namespace UE::StructUtils
+{
+	/**
+	 * Returns whether the given type is FNeutralizedStructSentinel, the type that neutralized shared-struct memory
+	 * blocks report as their struct type (see FStructSharedMemory::NeutralizeStructMemory). Declared here so bitset
+	 * queries can recognize the sentinel without pulling in SharedStruct.h.
+	 */
+	UE_API bool IsNeutralizedStructSentinel(TNotNull<const UStruct*> InStructType);
+}
 
 namespace FStructTypeBitSet
 {
@@ -385,6 +396,7 @@ struct FStructTracker
 	using FTypeValidation = TFunction<bool(const UStruct*)>;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTypeRegistered, TNotNull<const UStruct*> /*Type*/, int32 /*Index*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTypeDeadMarked, TNotNull<const UStruct*> /*Type*/, int32 /*Index*/);
 
 	/** 
 	 * The input parameter is a function that fetches the UStruct representing the base class for all the stored structs.
@@ -459,6 +471,59 @@ struct FStructTracker
 	int32 Num() const {	return StructTypeToIndexSet.Num(); }
 
 	/**
+	 * Marks the given type as no longer available, quarantining its index. A quarantined index is never reused
+	 * for a different type, and registering a type with the same struct path (e.g. a brand new UScriptStruct
+	 * instance created for the type when its owning module gets reloaded) revives the original index.
+	 * Needs to be called while InStructType is still a valid object. Follows the same threading rules as type
+	 * registration (external synchronization required).
+	 * @return the quarantined index, or INDEX_NONE if the type has never been registered with this tracker.
+	 */
+	UE_API int32 MarkStructTypeDead(TNotNull<const UStruct*> InStructType);
+
+	/**
+	 * Checks whether the type at the given index is available, i.e. has not been marked dead.
+	 * Indices never dead-marked (including indices not registered yet) report as available.
+	 * @param StructTypeIndex - The index to test. Needs to be non-negative.
+	 * @return True if the type at the given index is available.
+	 */
+	bool IsStructTypeAvailable(const int32 StructTypeIndex) const
+	{
+		return !UnavailableTypesMask.Contains(StructTypeIndex);
+	}
+
+	/**
+	 * Provides the bits of all the currently unavailable (dead-marked) type indices. Intended for masking
+	 * operations, like clearing dead bits from stored bitsets. The returned reference remains valid for the
+	 * tracker's lifetime and always reflects the current state.
+	 */
+	const FStructTypeBitSet::FConstBitSetContainer& GetUnavailableTypesMask() const
+	{
+		return UnavailableTypesMask;
+	}
+
+	/**
+	 * @return whether any type is currently marked unavailable (dead). A single-flag test intended as a cheap
+	 *	fast-path gate before any masking work: when it returns false the unavailable-types mask is guaranteed
+	 *	empty and no bitset can contain unavailable bits.
+	 */
+	bool HasUnavailableTypes() const
+	{
+		return bHasUnavailableTypes;
+	}
+
+	/**
+	 * @return the current availability version. The version gets bumped whenever type availability changes,
+	 *	i.e. when a type gets marked dead or revived. Starts at 1 and never equals 0 - the 0 value is reserved
+	 *	as the "never stamped" marker for bitset instances that have not been validated against any tracker
+	 *	state yet (e.g. default-constructed or deserialized ones). Note that the version is process-lifetime-only:
+	 *	it resets every run and is never serialized, so comparing versions across sessions is meaningless.
+	 */
+	uint32 GetAvailabilityVersion() const
+	{
+		return AvailabilityVersion;
+	}
+
+	/**
 	 * Serializes the struct types bit array using the archive provided.
 	 * @param Ar - The archive to serialize with.
 	 * @param StructTypesBitArray - The bit array representing struct types.
@@ -466,6 +531,13 @@ struct FStructTracker
 	UE_API void Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer& StructTypesBitArray);
 
 	FOnTypeRegistered OnTypeRegistered;
+
+	/**
+	 * Broadcast from MarkStructTypeDead, with the dead-marked type and its quarantined index, after the tracker's
+	 * state has been updated. Listeners maintaining index-keyed side state (classification bitsets etc.) use this
+	 * to clear the state held for the index; a later revival re-broadcasts OnTypeRegistered for it.
+	 */
+	FOnTypeDeadMarked OnTypeDeadMarked;
 
 #if WITH_STRUCTUTILS_DEBUG
 	/**
@@ -483,19 +555,27 @@ struct FStructTracker
 	}
 
 	/**
-	 * Resets all struct type mapping information. Used for debugging and testing purposes.
+	 * Resets all struct type mapping information, including the tracker's serialization identity (the hash gets
+	 * wound back and the tracker drops out of the bitset serialization dictionary). Used for debugging and testing
+	 * purposes.
 	 */
-	void DebugResetStructTypeMappingInfo()
+	UE_API void DebugResetStructTypeMappingInfo();
+
+	/**
+	 * Test seam forcing the availability version to an arbitrary value, e.g. to exercise the wrap-around
+	 * handling of version bumps. Debugging and testing purposes only.
+	 */
+	void DebugSetAvailabilityVersion(const uint32 InVersion)
 	{
-		StructTypeToIndexSet.Reset();
-		StructTypesList.Reset();
-		DebugStructTypeNamesList.Reset();
+		AvailabilityVersion = InVersion;
 	}
 
 	[[nodiscard]] UE_API const UStruct* DebugFindTypeByPartialName(const FString& PartialName) const;
 
 protected:
 	mutable TArray<FName, TInlineAllocator<64>> DebugStructTypeNamesList;
+	/** Maps struct paths of registered types to their indices, backing the path-collision diagnostic in RegisterImplementation. */
+	TMap<FTopLevelAssetPath, int32> DebugPathToIndexMap;
 #endif // WITH_STRUCTUTILS_DEBUG
 
 protected:
@@ -507,18 +587,72 @@ protected:
 		return RegisterImplementation(&InStructType, bCheckPrevious);
 	}
 
-	/** Set mapping struct type hashes to their indices */
+	/**
+	 * Set whose element ids double as type indices. Elements are the types' pointer hashes, except when a pointer
+	 * hash collides with a stale entry at registration time - such entries get stored under a salted key and their
+	 * pointer hash is routed to the index via StructTypeHashAliases. Elements are never removed.
+	 */
 	TSet<uint32> StructTypeToIndexSet;
 	/** List of weak pointers to struct types, indexed by their assigned indices */
 	TArray<TWeakObjectPtr<const UStruct>, TInlineAllocator<64>> StructTypesList;
+	/**
+	 * Bits set for indices of types that have been marked dead via MarkStructTypeDead. The default, all-clear
+	 * state means every registered type is available.
+	 */
+	FStructTypeBitSet::FBitSetContainer UnavailableTypesMask;
+	/** Maps struct paths of dead-marked types to their quarantined indices, pending potential revival. */
+	TMap<FTopLevelAssetPath, int32> QuarantinedTypes;
+	/**
+	 * Secondary lookup routing pointer hashes to type indices whenever the primary lookup cannot. Entries of
+	 * StructTypeToIndexSet are never removed (element ids double as type indices), so this map serves:
+	 * (a) types revived from quarantine under a new pointer, whose new pointer hash gets routed to the original
+	 *     index, and
+	 * (b) types whose pointer hash collided with a stale primary entry at registration time (a freed struct's
+	 *     recycled address) and therefore got their primary entry stored under a salted key.
+	 * A single hash can accumulate multiple candidate indices over a process lifetime; consumers iterate all
+	 * candidates for the hash and pick the one whose stored weak pointer matches the queried type. Consulted
+	 * only when the primary lookup misses or fails its identity validation.
+	 */
+	TMultiMap<uint32, int32> StructTypeHashAliases;
+	/** See GetAvailabilityVersion for semantics. */
+	uint32 AvailabilityVersion = 1;
 	/** Hash used during serialization to detect mismatches */
 	uint32 SerializationHash = 0;
 	/** Flag indicating whether this tracker is serializable */
 	uint32 bIsSerializable : 1 = true;
+	/**
+	 * Mirrors "UnavailableTypesMask has any bits set", maintained by dead-marking and revival. See HasUnavailableTypes.
+	 * Deliberately a standalone bool rather than a bitfield sharing a word with other flags, so a future cross-thread
+	 * contract can promote it to an atomic without unpacking a shared word. Same goes for bEverHadTypeDeadMarked.
+	 */
+	bool bHasUnavailableTypes = false;
+	/**
+	 * Set the first time any type ever gets dead-marked on this tracker and never cleared afterwards (unlike
+	 * bHasUnavailableTypes, which drops back to false once the last dead type revives). While set, primary-lookup
+	 * hash hits get validated against the stored weak pointer, since a dead type's recycled address could otherwise
+	 * route an unrelated type to a stale entry. Deliberately a standalone bool, see bHasUnavailableTypes.
+	 */
+	bool bEverHadTypeDeadMarked = false;
 	/** Function to retrieve the base UStruct */
 	const FBaseStructGetter BaseStructGetter;
 	/** Function to perform additional type verification */
 	const FTypeValidation TypeVerification;
+
+	/** Bumps the availability version, skipping over the reserved 0 value on wrap-around. */
+	void BumpAvailabilityVersion()
+	{
+		if (++AvailabilityVersion == 0)
+		{
+			AvailabilityVersion = 1;
+		}
+	}
+
+	/**
+	 * Consulted on the registration miss path: if InStructType's struct path matches a quarantined entry, the
+	 * original index gets revived and rebound to InStructType.
+	 * @return the revived index, or INDEX_NONE if the type's path is not quarantined.
+	 */
+	int32 TryReviveStructType(TNotNull<const UStruct*> InStructType, const uint32 InPointerHash);
 
 private:
 	mutable const UStruct* BaseType;
@@ -647,15 +781,33 @@ struct TTypeBitSetBase
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
-			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct()),
-				TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
-				*InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
+			if (UNLIKELY(InStructType->IsChildOf(GetBaseUStruct()) == false))
 			{
+				if constexpr (std::is_base_of_v<TUStructType, UScriptStruct>)
+				{
+					if (UE::StructUtils::IsNeutralizedStructSentinel(InStructType))
+					{
+						// Neutralized shared-struct blocks report the sentinel as their type. The sentinel is never
+						// part of any tracked hierarchy, so neutralized stragglers get silently ignored rather than
+						// firing the inheritance warning below.
+						return;
+					}
+				}
+
+				ensureMsgf(false, TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
+					*InStructType->GetPathName(), *GetBaseUStruct()->GetName());
 				return;
 			}
 		}
 
 		const int32 StructTypeIndex = GetImplementation().GetStructTracker().FindOrAddStructTypeIndex(InStructType);
+		if (UNLIKELY(StructTypeIndex == INDEX_NONE))
+		{
+			// the tracker refused the type (e.g. a neutralized shared-struct sentinel, or a type failing the
+			// registration verification in configs where the runtime inheritance test above is compiled out);
+			// there is no bit to set, and INDEX_NONE must never reach the bit array
+			return;
+		}
 		StructTypesBitArray.AddAtIndex(StructTypeIndex);
 	}
 
@@ -679,15 +831,33 @@ struct TTypeBitSetBase
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
-			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct()),
-				TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
-				*InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
+			if (UNLIKELY(InStructType->IsChildOf(GetBaseUStruct()) == false))
 			{
+				if constexpr (std::is_base_of_v<TUStructType, UScriptStruct>)
+				{
+					if (UE::StructUtils::IsNeutralizedStructSentinel(InStructType))
+					{
+						// Neutralized shared-struct blocks report the sentinel as their type. The sentinel is never
+						// part of any tracked hierarchy, so neutralized stragglers get silently ignored rather than
+						// firing the inheritance warning below.
+						return;
+					}
+				}
+
+				ensureMsgf(false, TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
+					*InStructType->GetPathName(), *GetBaseUStruct()->GetName());
 				return;
 			}
 		}
 
 		const int32 StructTypeIndex = GetImplementation().GetStructTracker().FindOrAddStructTypeIndex(InStructType);
+		if (UNLIKELY(StructTypeIndex == INDEX_NONE))
+		{
+			// the tracker refused the type (e.g. a neutralized shared-struct sentinel, or a type failing the
+			// registration verification in configs where the runtime inheritance test above is compiled out);
+			// there is no bit to clear, and INDEX_NONE must never reach the bit array
+			return;
+		}
 		StructTypesBitArray.RemoveAtIndex(StructTypeIndex);
 	}
 
@@ -720,10 +890,21 @@ struct TTypeBitSetBase
 	{
 		if constexpr (bTestInheritanceAtRuntime)
 		{
-			if (UNLIKELY(!ensureMsgf(InStructType->IsChildOf(GetBaseUStruct()),
-				TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
-				*InStructType->GetPathName(), *GetBaseUStruct()->GetName())))
+			if (UNLIKELY(InStructType->IsChildOf(GetBaseUStruct()) == false))
 			{
+				if constexpr (std::is_base_of_v<TUStructType, UScriptStruct>)
+				{
+					if (UE::StructUtils::IsNeutralizedStructSentinel(InStructType))
+					{
+						// Neutralized shared-struct blocks report the sentinel as their type. The sentinel is never
+						// part of any tracked hierarchy, so neutralized stragglers flowing through hashing/comparison/
+						// append paths get a plain "not contained" answer rather than the inheritance warning below.
+						return false;
+					}
+				}
+
+				ensureMsgf(false, TEXT("Registering '%s' with FStructTracker while it doesn't derive from the expected struct type %s"),
+					*InStructType->GetPathName(), *GetBaseUStruct()->GetName());
 				return false;
 			}
 		}
@@ -1196,6 +1377,28 @@ public:
 	}
 
 	/**
+	 * Removes the bits of all the types currently marked unavailable in the associated struct tracker (see
+	 * FStructTracker::MarkStructTypeDead). This is a raw masking primitive - whether a given bitset instance is
+	 * allowed to get masked is a policy of the owning system (masking is only ever valid for bitsets describing
+	 * an existing composition; bitsets expressing requirements must never get masked). Callers are expected to
+	 * gate on GetStructTracker().HasUnavailableTypes() first to keep the common all-types-available path free.
+	 */
+	void RemoveUnavailableTypes()
+	{
+		StructTypesBitArray -= TStructTrackerWrapper::StructTracker.GetUnavailableTypesMask();
+	}
+
+	/**
+	 * @return whether this bitset has any bits set for types currently marked unavailable in the associated
+	 *	struct tracker. Note that when GetStructTracker().HasUnavailableTypes() is false the result is trivially
+	 *	false - test that flag first on performance-sensitive paths.
+	 */
+	bool HasAnyUnavailableTypes() const
+	{
+		return StructTypesBitArray.HasAny(TStructTrackerWrapper::StructTracker.GetUnavailableTypesMask());
+	}
+
+	/**
 	 * Gets the index of a struct type within the tracker, adding it if not already present.
 	 * @param InStructType - The struct type to get the index for.
 	 * @return The index of the struct type.
@@ -1204,9 +1407,21 @@ public:
 
 	{
 #if WITH_STRUCTUTILS_DEBUG
-		ensureMsgf(InStructType->IsChildOf(GetBaseUStruct())
-			, TEXT("Creating index for '%s' while it doesn't derive from the expected struct type %s")
-			, *InStructType->GetPathName(), *GetBaseUStruct()->GetName());
+		if (UNLIKELY(InStructType->IsChildOf(GetBaseUStruct()) == false))
+		{
+			if constexpr (std::is_base_of_v<TUStructType, UScriptStruct>)
+			{
+				if (UE::StructUtils::IsNeutralizedStructSentinel(InStructType))
+				{
+					// Neutralized shared-struct blocks report the sentinel as their type. The sentinel is never part
+					// of any tracked hierarchy and never gets an index assigned.
+					return INDEX_NONE;
+				}
+			}
+
+			ensureMsgf(false, TEXT("Creating index for '%s' while it doesn't derive from the expected struct type %s")
+				, *InStructType->GetPathName(), *GetBaseUStruct()->GetName());
+		}
 #endif // WITH_STRUCTUTILS_DEBUG
 
 		return TStructTrackerWrapper::StructTracker.FindOrAddStructTypeIndex(InStructType);
