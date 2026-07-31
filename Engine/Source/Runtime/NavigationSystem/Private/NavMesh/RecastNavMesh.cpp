@@ -3517,6 +3517,8 @@ void ARecastNavMesh::DrawDebugPathCorridor(NavNodeRef const* PathPolys, int32 Nu
 
 void ARecastNavMesh::OnNavMeshTilesUpdated(const TArray<FNavTileRef>& ChangedTiles)
 {
+	TotalUpdatedTilesCount += ChangedTiles.Num();
+
 	InvalidateAffectedPaths(ChangedTiles);
 }
 

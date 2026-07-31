@@ -862,6 +862,12 @@ public:
 	const TArray<FNavigationInvokerRaw>& GetInvokerLocations() const { return InvokerLocations; }
 	const TArray<FBox>& GetInvokersSeedBounds() const { return InvokersSeedBounds; }
 
+	/**
+	 * Visits every registered invoker record (owner, radii, agents, priority). Game thread only;
+	 * the callback must not register or unregister invokers (that would mutate the visited map).
+	 */
+	NAVIGATIONSYSTEM_API void ForEachNavigationInvoker(TFunctionRef<void(const FNavigationInvoker&)> Function) const;
+
 	//----------------------------------------------------------------------//
 	// Bookkeeping 
 	//----------------------------------------------------------------------//
@@ -1004,6 +1010,12 @@ public:
 	float GetDirtyAreaWarningSizeThreshold() const { return DirtyAreaWarningSizeThreshold; }
 	float GetDirtyAreaSummaryMinGameDurationMinutes() const { return DirtyAreaSummaryMinGameDurationMinutes; }
 	int32 GetDirtyAreaTileDirtyMarksPerMinuteWarningThreshold() const { return DirtyAreaTileDirtyMarksPerMinuteWarningThreshold; }
+
+	/** Read-only access to the pending dirty-areas controller. Game thread only. */
+	const FNavigationDirtyAreasController& GetDefaultDirtyAreasController() const
+	{
+		return DefaultDirtyAreasController;
+	}
 
 	const FNavigationOctree* GetNavOctree() const { return DefaultOctreeController.GetOctree(); }
 	FNavigationOctree* GetMutableNavOctree() { return DefaultOctreeController.GetMutableOctree(); }

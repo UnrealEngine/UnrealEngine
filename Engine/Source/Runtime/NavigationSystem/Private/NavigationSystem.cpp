@@ -5909,6 +5909,16 @@ void UNavigationSystemV1::UnregisterInvoker_Internal(const UObject& Invoker)
 	Invokers.Remove(&Invoker);
 }
 
+void UNavigationSystemV1::ForEachNavigationInvoker(TFunctionRef<void(const FNavigationInvoker&)> Function) const
+{
+	check(IsInGameThread());
+
+	for (const TPair<UObject*, FNavigationInvoker>& InvokerPair : Invokers)
+	{
+		Function(InvokerPair.Value);
+	}
+}
+
 void UNavigationSystemV1::RegisterToRepositoryDelegates()
 {
 	if (Repository == nullptr)
