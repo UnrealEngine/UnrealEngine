@@ -1931,8 +1931,8 @@ namespace Nanite
 
 			CLASPoolAllocationSize = 0;
 			CLASPoolSize = 0;
-			CLASBufferAllocatedSize = 0;
 			CLASRequiredBlocks = 0;
+			CLASBlocksAllocated = 0;
 			bPendingCLASAllocatorReadback = false;
 
 			BLASStagingBuffer = nullptr;
@@ -1948,7 +1948,7 @@ namespace Nanite
 			SET_MEMORY_STAT(STAT_NaniteRayTracingScratchSize, 0);
 		}
 
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, CLASBufferAllocatedSize);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, uint64(CLASBlocksAllocated) * CLASPoolAllocationSize);
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, uint64(CLASRequiredBlocks) * CLASPoolAllocationSize);
 	}
 
@@ -2228,6 +2228,7 @@ namespace Nanite
 		PendingCLASBuildPages.Reset();
 		PagesFailedAllocation.Reset();
 		CLASRequiredBlocks = 0;
+		CLASBlocksAllocated = 0;
 	}
 
 	uint32 FRayTracingManager::GetRequestedCLASAllocationSize() const
@@ -2920,6 +2921,7 @@ namespace Nanite
 			++GPUPageIndexToVersion.FindChecked(PageInfo.GPUPageIndex);
 
 			CLASRequiredBlocks -= InstalledPage.NumRequiredBlocks;
+			CLASBlocksAllocated -= InstalledPage.NumAllocatedBlocks;
 
 			InstalledPages.Remove(PageInfo.GPUPageIndex);
 			PagesFailedAllocation.Remove(PageInfo.GPUPageIndex);
@@ -3054,7 +3056,12 @@ namespace Nanite
 				auto ReadbackBufferPtr = (const uint32*)CLASReadbackData.ReadbackBuffer->Lock(1 * sizeof(uint32));
 
 				const uint32 NumFreeAllocations = ReadbackBufferPtr[0];
-				CLASBufferAllocatedSize = (CLASReadbackData.PoolSize - NumFreeAllocations) * CLASReadbackData.AllocationSize;
+				const uint32 GPUBlocksAllocated = CLASReadbackData.PoolSize - NumFreeAllocations;
+
+				// The mirror is allowed to lag behind the GPU, since an allocation is only booked once its result lands, but it must never exceed it.
+				ensureMsgf(CLASReadbackData.BlocksAllocated <= GPUBlocksAllocated,
+					TEXT("Nanite Ray Tracing CLAS occupancy mirror exceeds the GPU allocator: CPU %u blocks, GPU %u blocks"),
+					CLASReadbackData.BlocksAllocated, GPUBlocksAllocated);
 
 				CLASReadbackData.ReadbackBuffer->Unlock();
 
@@ -3109,17 +3116,20 @@ namespace Nanite
 						CLASRequiredBlocks += Result.NumRequiredBlocks;
 						InstalledPage->NumRequiredBlocks = Result.NumRequiredBlocks;
 
-						if (Result.Flags & NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED)
-						{
-							InstalledPage->NumAllocatedBlocks = Result.NumRequiredBlocks;
+						const bool bAllocated = (Result.Flags & NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED) != 0;
+						const uint32 AllocatedBlocks = bAllocated ? Result.NumRequiredBlocks : 0u;
 
+						CLASBlocksAllocated -= InstalledPage->NumAllocatedBlocks;
+						CLASBlocksAllocated += AllocatedBlocks;
+						InstalledPage->NumAllocatedBlocks = AllocatedBlocks;
+
+						if (bAllocated)
+						{
 							GPUPagesWithClasResident.Add(GPUPageIndex);
 							PagesFailedAllocation.Remove(GPUPageIndex);
 						}
 						else
 						{
-							InstalledPage->NumAllocatedBlocks = 0;
-
 							++NumClasBuildFailuresThisUpdate;
 							PagesFailedAllocation.Add(GPUPageIndex);
 						}
@@ -3175,6 +3185,7 @@ namespace Nanite
 
 		CLASReadbackData.PoolSize = CLASPoolSize;
 		CLASReadbackData.AllocationSize = CLASPoolAllocationSize;
+		CLASReadbackData.BlocksAllocated = CLASBlocksAllocated;
 
 		CLASReadbackBuffersWriteIndex = (CLASReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
 		CLASReadbackBuffersNumPending = FMath::Min(CLASReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
@@ -3195,6 +3206,20 @@ namespace Nanite
 		ProcessPendingCLASBuildPages(GraphBuilder);
 
 		EnqueueCLASAllocatorReadback(GraphBuilder);
+
+#if DO_GUARD_SLOW
+		{
+			uint32 SumAllocatedBlocks = 0;
+			for (const TPair<uint32, FInstalledPage>& InstalledPage : InstalledPages)
+			{
+				SumAllocatedBlocks += InstalledPage.Value.NumAllocatedBlocks;
+			}
+
+			checkfSlow(CLASBlocksAllocated == SumAllocatedBlocks,
+				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over installed pages (%u)"),
+				CLASBlocksAllocated, SumAllocatedBlocks);
+		}
+#endif // DO_GUARD_SLOW
 	}
 
 	void FRayTracingManager::UpdateBLAS(FRDGBuilder& GraphBuilder)
