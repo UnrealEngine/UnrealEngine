@@ -924,12 +924,14 @@ namespace UnrealBuildTool
 		/// Directory containing ThirdParty DirectX
 		/// </summary>
 #pragma warning disable CA1822 // Mark members as static - used in module build files, leave as-is
+		[Obsolete("The bundled DirectX SDK has been removed; headers and import libraries come from the Windows SDK")]
 		public string DirectXDir => Path.Combine(Unreal.EngineSourceDirectory.FullName, "ThirdParty", "Windows", "DirectX");
 #pragma warning restore CA1822
 
 		/// <summary>
 		/// Directory containing ThirdParty DirectX libs
 		/// </summary>
+		[Obsolete("The bundled DirectX import libraries have been removed; link Windows SDK libraries by name via PublicSystemLibraries instead")]
 		public string DirectXLibDir => Path.Combine(DirectXDir, "Lib", Target.Architecture.WindowsLibDir) + "/";
 
 		/// <summary>

@@ -6,19 +6,19 @@ using UnrealBuildTool;
 
 public class DirectX : ModuleRules
 {
-	[Obsolete("Replace with Target.WindowsPlatform.DirectXDir")]
+	[Obsolete("The bundled DirectX SDK has been removed; headers and import libraries come from the Windows SDK")]
 	public static string GetDir(ReadOnlyTargetRules Target)
 	{
 		return Path.Combine(Target.UEThirdPartySourceDirectory, "Windows", "DirectX");
 	}
 
-	[Obsolete("Add DirectX to PublicDependencyModuleNames")]
+	[Obsolete("The bundled DirectX headers have been removed; include Windows SDK headers instead")]
 	public static string GetIncludeDir(ReadOnlyTargetRules Target)
 	{
 		return Path.Combine(GetDir(Target), "include");
 	}
 
-	[Obsolete("Replace with Target.WindowsPlatform.DirectXLibDir")]
+	[Obsolete("The bundled DirectX import libraries have been removed; link Windows SDK libraries by name via PublicSystemLibraries instead")]
 	public static string GetLibDir(ReadOnlyTargetRules Target)
 	{
 		return Path.Combine(GetDir(Target), "Lib", Target.Architecture.WindowsLibDir) + "/";
