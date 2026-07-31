@@ -83,6 +83,7 @@ private:
 		uint32 CachedChangeSerial = 0;
 		TArray<FSpatialPlotRegion> Regions;
 		TArray<FSpatialPlotMarker> Markers;
+		TArray<FSpatialPlotPolyline> Polylines;
 		TOptional<FSpatialPlotLegend> Legend;
 	};
 

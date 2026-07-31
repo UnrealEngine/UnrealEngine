@@ -48,6 +48,14 @@ struct UE_EXPERIMENTAL(5.8, "ISpatialPlotViewExtender API is experimental and su
 	FText Label;
 };
 
+struct UE_EXPERIMENTAL(5.8, "ISpatialPlotViewExtender API is experimental and subject to change.") FSpatialPlotPolyline
+{
+	uint64 Id = 0;
+	TArray<FVector2D> Points;
+	FLinearColor Color = FLinearColor::White;
+	float Thickness = 1.0f;
+};
+
 struct UE_EXPERIMENTAL(5.8, "ISpatialPlotViewExtender API is experimental and subject to change.") FSpatialPlotHitTestResult
 {
 	TArray<FSpatialPlotRegion> Regions;
@@ -98,6 +106,7 @@ public:
 
 	virtual void EnumerateRegions(TFunctionRef<void(const FSpatialPlotRegion&)> InCallback) { }
 	virtual void EnumerateMarkers(TFunctionRef<void(const FSpatialPlotMarker&)> InCallback) { }
+	virtual void EnumeratePolylines(TFunctionRef<void(const FSpatialPlotPolyline&)> InCallback) { }
 
 	/** Returns a legend describing the color mapping for this extender's regions. */
 	virtual TOptional<FSpatialPlotLegend> GetLegend() const { return {}; }

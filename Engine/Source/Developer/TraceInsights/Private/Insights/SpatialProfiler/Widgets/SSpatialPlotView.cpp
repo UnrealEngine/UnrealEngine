@@ -418,6 +418,7 @@ void SSpatialPlotView::CacheExtenderDrawStates(const TArray<ISpatialPlotViewExte
 			{
 				NewExtenderDrawState.Regions = MoveTemp(OldExtenderDrawStatePtr->Regions);
 				NewExtenderDrawState.Markers = MoveTemp(OldExtenderDrawStatePtr->Markers);
+				NewExtenderDrawState.Polylines = MoveTemp(OldExtenderDrawStatePtr->Polylines);
 				NewExtenderDrawState.Legend = MoveTemp(OldExtenderDrawStatePtr->Legend);
 			}
 			else
@@ -430,6 +431,11 @@ void SSpatialPlotView::CacheExtenderDrawStates(const TArray<ISpatialPlotViewExte
 				Extender->EnumerateMarkers([&NewExtenderDrawState](const FSpatialPlotMarker& Marker)
 				{
 					NewExtenderDrawState.Markers.Add(Marker);
+				});
+
+				Extender->EnumeratePolylines([&NewExtenderDrawState](const FSpatialPlotPolyline& Polyline)
+				{
+					NewExtenderDrawState.Polylines.Add(Polyline);
 				});
 
 				NewExtenderDrawState.Legend = Extender->GetLegend();
@@ -456,6 +462,13 @@ void SSpatialPlotView::AutoFrameToContent(const FGeometry& InAllottedGeometry)
 		for (const FSpatialPlotMarker& Marker : DrawState.Markers)
 		{
 			ContentBounds += Marker.Position;
+		}
+		for (const FSpatialPlotPolyline& Polyline : DrawState.Polylines)
+		{
+			for (const FVector2D& Point : Polyline.Points)
+			{
+				ContentBounds += Point;
+			}
 		}
 	}
 
@@ -846,6 +859,23 @@ int32 SSpatialPlotView::PaintExtenders(const FGeometry& AllottedGeometry, const 
 				BottomLeft
 			};
 			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), BorderPoints, ESlateDrawEffect::None, Region.BorderColor);
+		}
+
+		for (const FSpatialPlotPolyline& Polyline : ExtenderDrawState.Polylines)
+		{
+			if (Polyline.Points.Num() < 2)
+			{
+				continue;
+			}
+
+			TArray<FVector2f> ScreenPoints;
+			ScreenPoints.Reserve(Polyline.Points.Num());
+			for (const FVector2D& WorldPoint : Polyline.Points)
+			{
+				ScreenPoints.Add(FVector2f(WorldToScreen.TransformPoint(WorldPoint)));
+			}
+
+			FSlateDrawElement::MakeLines(OutDrawElements, LayerId + 1, AllottedGeometry.ToPaintGeometry(), ScreenPoints, ESlateDrawEffect::None, Polyline.Color, true, Polyline.Thickness);
 		}
 
 		for (const FSpatialPlotMarker& Marker : ExtenderDrawState.Markers)
