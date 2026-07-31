@@ -106164,6 +106164,7 @@
     <File Name="Engine/Plugins/Verse/VerseRestricted/Source/VerseRestricted/Verse/Restricted.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseSimulation/Source/VerseSimulation/Verse/Simulation/Simulation.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseSimulationMetadata/Source/VerseSimulationMetadata/Verse/Simulation/Simulation.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
+    <File Name="Engine/Plugins/Verse/VerseSocialSynergy/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Verse/VerseSpatialMath/Source/VerseSpatialMath/Verse/SpatialMath/SpatialMath.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Verse/VerseTags/Source/VerseTags/Verse/Tags.vmodule" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/VerseVM/.clang-format" Hash="08078e8ad754a7e01efafa335feeaf5fc88e50a8" />

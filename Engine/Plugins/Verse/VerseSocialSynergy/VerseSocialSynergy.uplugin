@@ -1,0 +1,52 @@
+﻿{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Verse Social Synergy",
+	"Description": "Provides social APIs for Verse",
+	"Category": "Online",
+	"CreatedBy": "Epic Games",
+	"CreatedByURL": "https://epicgames.com",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"CanContainVerse": true,
+	"VersePath": "/UnrealEngine.com/Social",
+	"VerseScope": "PublicAPI",
+	"Plugins": [
+		{
+			"Name": "Verse",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseEngine",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseSimulation",
+			"Enabled": true
+		},
+		{
+			"Name": "VerseSimulationMetadata",
+			"Enabled": true
+		},
+		{
+			"Name": "EntityFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "OnlineFramework",
+			"Enabled": true
+		}
+	],
+	"Modules": [
+		{
+			"Name": "VerseSocialSynergy",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
