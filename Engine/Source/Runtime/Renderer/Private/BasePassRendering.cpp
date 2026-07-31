@@ -261,6 +261,15 @@ template<uint32 StencilRef> void SetTranslucentPassDepthStencilState(FMeshPassPr
 	DrawRenderState.SetStencilRef(StencilRef);
 }
 
+bool TranslucentRenderStateNeedsStencilMask(const FMaterial& Material, ETranslucencyPass::Type InTranslucencyPassType)
+{
+	// When separate standard translucent is used, we must mark the distortion bit for the composition to happen correctly for any BeforeDoF translucent passes.
+	const bool bSeparatedStandardTranslucent = (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandard || InTranslucencyPassType == ETranslucencyPass::TPT_AllTranslucency) && IsStandardTranslucencyPassSeparated();
+	const bool bEnableResponsiveAA = Material.ShouldEnableResponsiveAA() && !Material.IsTranslucencyAfterMotionBlurEnabled();
+
+	return bEnableResponsiveAA || bSeparatedStandardTranslucent;
+}
+
 void SetTranslucentRenderState(FMeshPassProcessorRenderState& DrawRenderState, const FMaterial& Material, const EShaderPlatform Platform, ETranslucencyPass::Type InTranslucencyPassType)
 {
 	FRHIBlendState* BlendState = GetTranslucentBlendState(Material, InTranslucencyPassType);
@@ -272,24 +281,25 @@ void SetTranslucentRenderState(FMeshPassProcessorRenderState& DrawRenderState, c
 	const bool bDisableDepthTest = Material.ShouldDisableDepthTest();
 	const bool bEnableResponsiveAA = Material.ShouldEnableResponsiveAA();
 	const bool bIsPostMotionBlur = Material.IsTranslucencyAfterMotionBlurEnabled();
-
-	// When separate standard translucent are used, we must mark the distortion bit for the composition to happen correctly for any BeforeDoF translucent.
 	const bool bSeparatedStandardTranslucent = (InTranslucencyPassType == ETranslucencyPass::TPT_TranslucencyStandard || InTranslucencyPassType == ETranslucencyPass::TPT_AllTranslucency) && IsStandardTranslucencyPassSeparated();
 
-	if (bEnableResponsiveAA && !bIsPostMotionBlur)
+	if (TranslucentRenderStateNeedsStencilMask(Material, InTranslucencyPassType))
 	{
-		if (bSeparatedStandardTranslucent)
+		if (bEnableResponsiveAA && !bIsPostMotionBlur)
 		{
-			SetTranslucentPassDepthStencilState<STENCIL_TEMPORAL_RESPONSIVE_AA_MASK | DISTORTION_STENCIL_MASK_BIT>(DrawRenderState, bDisableDepthTest);
+			if (bSeparatedStandardTranslucent)
+			{
+				SetTranslucentPassDepthStencilState<STENCIL_TEMPORAL_RESPONSIVE_AA_MASK | DISTORTION_STENCIL_MASK_BIT>(DrawRenderState, bDisableDepthTest);
+			}
+			else
+			{
+				SetTranslucentPassDepthStencilState<STENCIL_TEMPORAL_RESPONSIVE_AA_MASK>(DrawRenderState, bDisableDepthTest);
+			}
 		}
 		else
 		{
-			SetTranslucentPassDepthStencilState<STENCIL_TEMPORAL_RESPONSIVE_AA_MASK>(DrawRenderState, bDisableDepthTest);
+			SetTranslucentPassDepthStencilState<DISTORTION_STENCIL_MASK_BIT>(DrawRenderState, bDisableDepthTest);
 		}
-		}
-	else if (bSeparatedStandardTranslucent)
-	{
-		SetTranslucentPassDepthStencilState<DISTORTION_STENCIL_MASK_BIT>(DrawRenderState, bDisableDepthTest);
 	}
 	else if (bDisableDepthTest)
 	{
