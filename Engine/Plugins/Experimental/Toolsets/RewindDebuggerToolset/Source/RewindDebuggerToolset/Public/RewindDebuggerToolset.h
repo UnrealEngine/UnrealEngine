@@ -78,7 +78,7 @@ public:
 	 * @return JSON object: {"ObjectId", "Name", "ClassName"} when an object is selected and
 	 *         resolved successfully, or {"Error": "..."} when no session is active or the
 	 *         object is not recorded. */
-	UFUNCTION(meta = (AICallable), Category = "RewindDebuggerToolset")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "RewindDebuggerToolset")
 	static REWINDDEBUGGERTOOLSET_API FString GetSelectedObject();
 
 	/** Selects a recorded object in the Rewind Debugger panel and opens the details panel so
