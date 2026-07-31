@@ -1533,7 +1533,7 @@ void FWindowsMessageInputDevice::RegisterHighPrecisionMouseMode()
 		RAWINPUTDEVICE RawInputDevice;
 		RawInputDevice.usUsagePage = 0x01; // HID_USAGE_PAGE_GENERIC
 		RawInputDevice.usUsage = 0x06; // HID_USAGE_GENERIC_KEYBOARD
-		RawInputDevice.dwFlags = RIDEV_NOLEGACY;
+		RawInputDevice.dwFlags = RIDEV_NOLEGACY | RIDEV_APPKEYS;
 		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
 		::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
 	}
