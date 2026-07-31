@@ -19,6 +19,17 @@ enum class ESubsonicMemberAccess : uint8
 	Public
 };
 
+// Controls how a write to a parameter store combines with the store's existing contents.
+UENUM(BlueprintType)
+enum class ESubsonicParameterSetMode : uint8
+{
+	// Overlay the incoming parameters. Names absent from the incoming set keep their current values.
+	Merge,
+
+	// Discard the store's current contents, then apply the incoming parameters.
+	Replace
+};
+
 namespace UE::Subsonic
 {
 	// A parameter store backed by FInstancedPropertyBag. In the editor, the store

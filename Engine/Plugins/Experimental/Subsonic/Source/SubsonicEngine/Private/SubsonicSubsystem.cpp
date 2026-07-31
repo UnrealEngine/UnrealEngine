@@ -193,4 +193,14 @@ namespace UE::Subsonic
 
 		return nullptr;
 	}
+
+	USubsonicEventCollectionExecutor* USubsonicSubsystemBlueprintLibrary::CreateExecutor(UObject* WorldContextObject, FName Name, const USubsonicEventCollection* Collection)
+	{
+		if (USubsonicSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<USubsonicSubsystem>() : nullptr)
+		{
+			return Subsystem->CreateExecutorBP(WorldContextObject, Name, Collection);
+		}
+
+		return nullptr;
+	}
 } // namespace UE::Subsonic

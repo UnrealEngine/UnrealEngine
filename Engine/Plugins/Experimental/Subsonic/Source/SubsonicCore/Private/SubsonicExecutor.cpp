@@ -147,9 +147,26 @@ namespace UE::Subsonic::Core
 		ExecutorId = ExecutorPrivate::InvalidId;
 	}
 
-	void FSubsonicExecutor::SetParameters(FSubsonicParameterStore NewParameterStore)
+	void FSubsonicExecutor::ClearParameter(FName SanitizedBagName)
 	{
-		Parameters = MoveTemp(NewParameterStore);
+		Parameters.RemoveParameter(SanitizedBagName);
+	}
+
+	void FSubsonicExecutor::ClearParameters()
+	{
+		Parameters.Reset();
+	}
+
+	void FSubsonicExecutor::SetParameters(FSubsonicParameterStore NewParameters, ESubsonicParameterSetMode Mode)
+	{
+		if (Mode == ESubsonicParameterSetMode::Replace)
+		{
+			// Steal the incoming store rather than clearing and re-copying into the existing bag.
+			Parameters = MoveTemp(NewParameters);
+			return;
+		}
+
+		Parameters.MergeFrom(NewParameters);
 	}
 
 	const FSubsonicParameterStore& FSubsonicExecutor::GetParameters() const

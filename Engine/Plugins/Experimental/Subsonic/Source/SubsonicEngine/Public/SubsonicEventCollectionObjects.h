@@ -100,6 +100,16 @@ namespace UE::Subsonic
 	public:
 		virtual void BeginDestroy() override;
 
+		// Empties the executor-scope parameter store, so the bound collection's own values apply again
+		// to every event this executor fires. Returns false if the executor is no longer valid.
+		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Clear All Parameters"))
+		UE_API bool ClearAllParameters();
+
+		// Removes one parameter from the executor-scope parameter store, so the bound collection's own
+		// value for that name applies again. Returns false if the executor is no longer valid.
+		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Clear Parameter By Name"))
+		UE_API bool ClearParameter(FName ParameterName);
+
 		// Creates a transient executor that is bound to the given collection.
 		UE_API static USubsonicEventCollectionExecutor* Create(UObject& Parent, FName Name, const USubsonicEventCollection& InCollection, Audio::FDeviceId DeviceId);
 
@@ -135,6 +145,24 @@ namespace UE::Subsonic
 
 		// Returns whether this executor is valid (has a valid ID and is bound to an event collection)
 		UE_API bool IsValid() const;
+
+		// Writes the executor-scope parameter store, which overrides the bound collection's parameters
+		// for every event this executor fires. Merge overlays the supplied names and leaves the rest
+		// untouched; Replace discards the store's current contents first. Returns true if the store was
+		// applied, false if the executor is no longer valid. Taken by value so Replace can move rather
+		// than copy.
+		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "Subsonic|Internal")
+		UE_API bool SetParameters(FSubsonicParameterStore Parameters, ESubsonicParameterSetMode Mode = ESubsonicParameterSetMode::Merge);
+
+		// Reads (FName, wildcard) pairs off the Blueprint script stack until the variadic terminator,
+		// builds a parameter store from them, overlays Override, and forwards to SetParameters. Not
+		// callable from native code directly.
+		UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, CustomThunk,
+			Category = "Subsonic|Internal",
+			meta = (Variadic, AutoCreateRefTerm = "Override"))
+		UE_API bool SetParametersBP(ESubsonicParameterSetMode Mode, UPARAM(Ref) const FSubsonicParameterStore& Override);
+
+		DECLARE_FUNCTION(execSetParametersBP);
 
 		// Unregisters the underlying executor implementation, clearing
 		// any state pertaining to the given executor managed by subscribers

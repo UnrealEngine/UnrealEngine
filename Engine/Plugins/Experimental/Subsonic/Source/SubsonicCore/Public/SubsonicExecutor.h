@@ -82,7 +82,14 @@ namespace UE::Subsonic::Core
 
 		UE_API void Unregister();
 
-		UE_API void SetParameters(FSubsonicParameterStore NewParameterStore);
+		UE_API void SetParameters(FSubsonicParameterStore NewParameters, ESubsonicParameterSetMode Mode = ESubsonicParameterSetMode::Merge);
+
+		// Empties the executor parameter store.
+		UE_API void ClearParameters();
+
+		// Removes one parameter from the executor parameter store. SanitizedBagName must already be in
+		// FInstancedPropertyBag's sanitized form.
+		UE_API void ClearParameter(FName SanitizedBagName);
 
 		// Returns the top-level executor parameter store.
 		UE_API const FSubsonicParameterStore& GetParameters() const;

@@ -18,6 +18,68 @@
 
 namespace UE::Subsonic
 {
+	namespace EventCollectionObjectsPrivate
+	{
+		// One (Name, Value) pair read off the BP script stack by a variadic CustomThunk.
+		struct FPinValueRef
+		{
+			FName Name;
+			const FProperty* Property = nullptr;
+			const void* Address = nullptr;
+		};
+
+		// TInlineAllocator avoids the heap for typical event payload sizes.
+		using FPinValueRefArray = TArray<FPinValueRef, TInlineAllocator<8>>;
+
+		// Consumes the variadic tail of a CustomThunk's arguments: (FName, wildcard) pairs until the BP
+		// VM emits EX_EndFunctionParms, stepping two arguments per iteration.
+		void ReadVariadicPinValues(FFrame& Stack, FPinValueRefArray& OutPinValues)
+		{
+			while (*Stack.Code != EX_EndFunctionParms)
+			{
+				FPinValueRef Pin;
+				Stack.StepCompiledIn<FNameProperty>(&Pin.Name);
+
+				Stack.MostRecentProperty = nullptr;
+				Stack.MostRecentPropertyAddress = nullptr;
+				Stack.StepCompiledIn<FProperty>(nullptr);
+				Pin.Property = Stack.MostRecentProperty;
+				Pin.Address = Stack.MostRecentPropertyAddress;
+
+				OutPinValues.Add(Pin);
+			}
+		}
+
+		// Builds a parameter store from the variadic pairs, then overlays Override so an explicitly
+		// supplied store outranks the individual per-parameter pins.
+		FSubsonicParameterStore BuildStoreFromPinValues(const FPinValueRefArray& PinValues, const FSubsonicParameterStore& Override)
+		{
+			FSubsonicParameterStore Store;
+			for (const FPinValueRef& Pin : PinValues)
+			{
+				if (Pin.Name.IsNone() || !Pin.Property || !Pin.Address)
+				{
+					continue;
+				}
+
+				// SetValue grows the bag before dispatching on the property type, so an unsupported type
+				// leaves behind a slot that was created but never written. Left in place that empty slot
+				// would still take precedence over the collection's authored value, silently clearing it.
+				const EPropertyBagResult Result = Store.SetValue(Pin.Name, Pin.Property, Pin.Address);
+				if (Result != EPropertyBagResult::Success)
+				{
+					Store.RemoveParameter(Pin.Name);
+					UE_LOGF(LogSubsonic, Warning,
+						"Dropped parameter '%ls' of unsupported type '%ls' from a Subsonic parameter write.",
+						*Pin.Name.ToString(), *Pin.Property->GetCPPType());
+				}
+			}
+
+			Store.MergeFrom(Override);
+			return Store;
+		}
+	} // namespace EventCollectionObjectsPrivate
+
 	const Core::FSubsonicEventCollectionDefinition& USubsonicEventCollection::GetDefinition() const
 	{
 		return CollectionDefinition;
@@ -430,6 +492,30 @@ namespace UE::Subsonic
 		return nullptr;
 	}
 
+	bool USubsonicEventCollectionExecutor::ClearAllParameters()
+	{
+		if (!Executor.IsValid() || !Executor->IsValid())
+		{
+			return false;
+		}
+
+		Executor->ClearParameters();
+		return true;
+	}
+
+	bool USubsonicEventCollectionExecutor::ClearParameter(FName ParameterName)
+	{
+		if (!Executor.IsValid() || !Executor->IsValid())
+		{
+			return false;
+		}
+
+		// The store keys parameters by FInstancedPropertyBag's sanitized name, so an authored name such
+		// as "My.Param" has to be converted before it will match.
+		Executor->ClearParameter(FInstancedPropertyBag::SanitizePropertyName(ParameterName));
+		return true;
+	}
+
 	bool USubsonicEventCollectionExecutor::ExecuteEvent(FName EventName, const FSubsonicParameterStore& Parameters)
 	{
 		return Executor.IsValid() && Executor->IsValid() && Executor->ExecuteEvent(EventName, Parameters);
@@ -437,37 +523,15 @@ namespace UE::Subsonic
 
 	DEFINE_FUNCTION(USubsonicEventCollectionExecutor::execExecuteEventBP)
 	{
-		struct FPinValueRef
-		{
-			FName Name;
-			const FProperty* Property = nullptr;
-			const void* Address = nullptr;
-		};
+		using namespace EventCollectionObjectsPrivate;
 
 		// Declared parameters first, in declaration order: EventName (FName, by value)
 		// then Override (FSubsonicParameterStore, by ref due to UPARAM(Ref)).
 		P_GET_PROPERTY(FNameProperty, EventName);
 		P_GET_STRUCT_REF(FSubsonicParameterStore, Override);
 
-		// Variadic tail: (FName, wildcard) pairs until the BP VM emits
-		// EX_EndFunctionParms. The pin layout is enforced by the K2Node's
-		// ExpandNode, which always emits paired Name/Value pins so the
-		// loop steps two args per iteration. TInlineAllocator avoids the
-		// heap for typical event payload sizes.
-		TArray<FPinValueRef, TInlineAllocator<8>> PinValues;
-		while (*Stack.Code != EX_EndFunctionParms)
-		{
-			FPinValueRef Pin;
-			Stack.StepCompiledIn<FNameProperty>(&Pin.Name);
-
-			Stack.MostRecentProperty = nullptr;
-			Stack.MostRecentPropertyAddress = nullptr;
-			Stack.StepCompiledIn<FProperty>(nullptr);
-			Pin.Property = Stack.MostRecentProperty;
-			Pin.Address = Stack.MostRecentPropertyAddress;
-
-			PinValues.Add(Pin);
-		}
+		FPinValueRefArray PinValues;
+		ReadVariadicPinValues(Stack, PinValues);
 
 		P_FINISH;
 
@@ -477,17 +541,7 @@ namespace UE::Subsonic
 		{
 			if (Self->Executor.IsValid() && Self->Executor->IsValid())
 			{
-				FSubsonicParameterStore Store;
-				for (const FPinValueRef& Pin : PinValues)
-				{
-					if (!Pin.Name.IsNone() && Pin.Property && Pin.Address)
-					{
-						Store.SetValue(Pin.Name, Pin.Property, Pin.Address);
-					}
-				}
-
-				Store.MergeFrom(Override);
-
+				const FSubsonicParameterStore Store = BuildStoreFromPinValues(PinValues, Override);
 				bResult = Self->Executor->ExecuteEvent(EventName, Store);
 			}
 		}
@@ -524,6 +578,55 @@ namespace UE::Subsonic
 	bool USubsonicEventCollectionExecutor::IsValid() const
 	{
 		return Executor.IsValid() && Executor->IsValid() && GetCollection() != nullptr;
+	}
+
+	bool USubsonicEventCollectionExecutor::SetParameters(FSubsonicParameterStore Parameters, ESubsonicParameterSetMode Mode)
+	{
+		if (!Executor.IsValid() || !Executor->IsValid())
+		{
+			return false;
+		}
+
+		Executor->SetParameters(MoveTemp(Parameters), Mode);
+		return true;
+	}
+
+	DEFINE_FUNCTION(USubsonicEventCollectionExecutor::execSetParametersBP)
+	{
+		using namespace EventCollectionObjectsPrivate;
+
+		// Declared parameters first, in declaration order: Mode (enum, by value) then
+		// Override (FSubsonicParameterStore, by ref due to UPARAM(Ref)).
+		P_GET_ENUM(ESubsonicParameterSetMode, Mode);
+		P_GET_STRUCT_REF(FSubsonicParameterStore, Override);
+
+		FPinValueRefArray PinValues;
+		ReadVariadicPinValues(Stack, PinValues);
+
+		P_FINISH;
+
+		P_NATIVE_BEGIN;
+		bool bResult = false;
+		if (USubsonicEventCollectionExecutor* Self = P_THIS)
+		{
+			if (Self->Executor.IsValid() && Self->Executor->IsValid())
+			{
+				FSubsonicParameterStore Store = BuildStoreFromPinValues(PinValues, Override);
+				Self->Executor->SetParameters(MoveTemp(Store), Mode);
+				bResult = true;
+			}
+		}
+		*static_cast<bool*>(RESULT_PARAM) = bResult;
+		P_NATIVE_END;
+	}
+
+	bool USubsonicEventCollectionExecutor::SetParametersBP(ESubsonicParameterSetMode /*Mode*/, const FSubsonicParameterStore& /*Override*/)
+	{
+		// CustomThunk placeholder: real dispatch runs in execSetParametersBP.
+		// UHT requires a definition for CustomThunk UFUNCTIONs even though the
+		// generated bytecode path never invokes this body.
+		checkNoEntry();
+		return false;
 	}
 
 	void USubsonicEventCollectionExecutor::Unregister()

@@ -3,6 +3,8 @@
 #include "EdGraphUtilities.h"
 #include "K2Node_ExecuteSubsonicEvent.h"
 #include "K2Node_ExecuteSubsonicEventCustomization.h"
+#include "K2Node_SetSubsonicExecutorParameters.h"
+#include "K2Node_SetSubsonicExecutorParametersCustomization.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SubsonicEventCollectionViews.h"
@@ -77,6 +79,10 @@ namespace UE::Subsonic::Editor
 				UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName(),
 				FOnGetDetailCustomizationInstance::CreateStatic(&FK2Node_ExecuteSubsonicEventCustomization::MakeInstance));
 
+			PropertyModule.RegisterCustomClassLayout(
+				UK2Node_SetSubsonicExecutorParameters::StaticClass()->GetFName(),
+				FOnGetDetailCustomizationInstance::CreateStatic(&FK2Node_SetSubsonicExecutorParametersCustomization::MakeInstance));
+
 			// Register the pin factory that swaps in the Event-name dropdown
 			// for UK2Node_ExecuteSubsonicEvent's Event pin when the bound
 			// Collection is resolved.
@@ -97,6 +103,8 @@ namespace UE::Subsonic::Editor
 					FGeneratorSourceContext::StaticStruct()->GetFName());
 				PropertyModule.UnregisterCustomClassLayout(
 					UK2Node_ExecuteSubsonicEvent::StaticClass()->GetFName());
+				PropertyModule.UnregisterCustomClassLayout(
+					UK2Node_SetSubsonicExecutorParameters::StaticClass()->GetFName());
 			}
 
 			if (PinFactory.IsValid())
