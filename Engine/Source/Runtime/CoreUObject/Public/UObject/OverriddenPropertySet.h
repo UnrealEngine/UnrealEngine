@@ -277,6 +277,14 @@ inline FString GetOverriddenOperationString(EOverriddenPropertyOperation Operati
 	return UEnum::GetValueAsString(Operation).RightChop(StaticEnum<EOverriddenPropertyOperation>()->GetName().Len() + /*::*/2);
 }
 
+namespace UE::OverriddenProperties
+{
+	// Backs OverridableSerialization.PathEqualityMode; see FOverriddenPropertyPath::operator==.
+	// 0 = hash only, 1 = hash + Path compare, 2 = hash only + checkf on collision (default).
+	// Declared here because operator== is inline and hot.
+	COREUOBJECT_API extern int32 GPathEqualityMode;
+}
+
 USTRUCT()
 struct FOverriddenPropertyPath
 {
@@ -302,7 +310,43 @@ struct FOverriddenPropertyPath
 
 	bool operator==(const FOverriddenPropertyPath& Other) const
 	{
-		return CachedHash == Other.CachedHash;
+		// CachedHash is a DIGEST of Path, so treating it as identity means a hash collision aliases two
+		// genuinely different paths onto one another. The aliased node was handed
+		// back by FOverriddenPropertyNode::FindOrAddNode, the incoming array element never got a node of
+		// its own, and it was saved as Shadowed rather than Added -- an entity or component silently
+		// missing from the cooked package along with its whole child subtree.
+		//
+		// Widening to a 64-bit CityHash64 fold makes that astronomically unlikely rather than merely
+		// unlikely, but "unlikely" is still a silent, unusable cook when it happens. The mode below is
+		// deliberately not a boolean: it lets us run hash-only for speed while PROVING, loudly, that no
+		// collision is occurring in practice -- and flip to the always-correct comparison the instant one
+		// does. See OverridableSerialization.PathEqualityMode.
+		if (CachedHash != Other.CachedHash)
+		{
+			return false;   // fast reject -- identical in every mode, and the overwhelmingly common case
+		}
+
+		switch (UE::OverriddenProperties::GPathEqualityMode)
+		{
+		case 0:
+			// Hash only. Fastest, and what this code did before; a collision aliases silently.
+			return true;
+
+		case 1:
+			// Hash as fast reject, Path confirms. Always correct.
+			return Path == Other.Path;
+
+		default:
+			// Hash only, but assert the paths really do match. Correct AND loud: a collision fails the
+			// cook where we can see it, instead of corrupting the package. checkf compiles out where
+			// DO_CHECK is 0, so this degrades to mode 0 in Shipping -- which is the intended fast path.
+			checkf(Path == Other.Path,
+				TEXT("FOverriddenPropertyPath hash collision: two different paths share CachedHash 0x%016llX ")
+				TEXT("('%s' vs '%s'). This aliases their override nodes and drops content from the cook ")
+				TEXT("Set OverridableSerialization.PathEqualityMode=1 to compare paths."),
+				CachedHash, *ToString(), *Other.ToString());
+			return true;
+		}
 	}
 
 	bool IsEmpty() const
@@ -324,12 +368,18 @@ private:
 	UPROPERTY()
 	TArray<FName> Path;
 
+	// 64-bit CityHash64 fold of each name's in-process FName identity (comparison index + number).
+	// Not stable across processes and never needs to be -- overridden property data is reconstructed on
+	// load. Widening this changes the serialized property type, which is harmless for the same reason:
+	// any value read from older data is recomputed before it is used.
 	UPROPERTY()
-	uint32 CachedHash = 0;
+	uint64 CachedHash = 0;
 
 	friend uint32 GetTypeHash(const FOverriddenPropertyPath& MappableString)
 	{
-		return MappableString.CachedHash;
+		// Hashed containers still want 32 bits; narrowing here only affects bucketing, never identity,
+		// because operator== compares the full 64-bit CachedHash (and, per mode, the Path itself).
+		return GetTypeHash(MappableString.CachedHash);
 	}
 };
 
