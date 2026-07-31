@@ -86528,6 +86528,7 @@
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Python/RigHierarchy/rename_items.py" Hash="eeb33d8b13d1e859285a0765367494147d750ecd" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Python/RigHierarchy/set_bone_reference_pose.py" Hash="d77bbe57ffa1f1693e1da91fc3401b5b0e3b6582" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Python/init_unreal.py" Hash="61a05ea1f5f2b4b6eb840e8cd23a73cc4ce98e9c" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AllowAllEdits.svg" Hash="5524f18c083340876d0a16f4c79770d43e8fc1d4" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AnimLayerSelected.svg" Hash="e17b767d5f999c2117317ae91f38a2552ac619e5" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AnimLayers.svg" Hash="59ab2a166ab907ee89ccb47bf776032c2f979f2a" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/AnimationConstraintTools_16.svg" Hash="14c67101336b351bb29b9a5fed3298b5638c33bf" />
@@ -86610,6 +86611,7 @@
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Socket_16x.png" Hash="067e9b8cd828003749448b32c5e9ead54ef2305b" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Socket_Closed.svg" Hash="9adb9ed9652fc23b0a9114eebebf2314dfb94239" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Socket_Open.svg" Hash="07238584abec08615aab2a134701eac87d62ce6f" />
+    <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/Swap.png" Hash="a9a5c1df56e23c2e9300a0156955caef3b839991" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/TemporaryPivot.svg" Hash="02fd821953a0394ad9c850353821d9a45be47ca1" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Slate/animation.svg" Hash="2a4c123850d30bcf35e7515ad2e905506b6345d4" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/StandardFunctionLibrary/StandardFunctionLibrary.uasset" Hash="8dffa5bf908fd74a6ec818befcedcf69101699b8" />

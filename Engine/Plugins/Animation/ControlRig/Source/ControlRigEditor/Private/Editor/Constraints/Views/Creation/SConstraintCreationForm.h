@@ -64,7 +64,7 @@ private:
 	/** Refrehses OptionsDetailsView. */
 	void RefreshConstraintOptions() const;
 
-	/** Builds the bottom button row: the Swap button followed by the Add Constraint button. */
+	/** Builds the bottom button row containing the Add Constraint button. */
 	TSharedRef<SHorizontalBox> MakeButtonsRow();
 
 	/** Handles clicking the Add Constraint button: creates the constraint when a child is set, otherwise starts the child picker. */
@@ -74,12 +74,6 @@ private:
 	/** @return The tooltip describing what the Add Constraint button will do in the current state. */
 	FText GetCreateConstraintTooltip() const;
 
-	/** Handles clicking the Swap button: exchanges the parent with the (last) child. */
-	FReply OnSwapTargetsClicked() const;
-	/** @return Whether the parent and child can currently be swapped. Drives the Swap button's enabled state. */
-	bool CanSwapTargets() const;
-	/** @return The tooltip describing what the Swap button does in the current state. */
-	FText GetSwapTargetsTooltip() const;
 	/** Creates the constraint from a child picked in the viewport (does not store the child in the options object). */
 	void OnChildPicked(const FConstrainable& InChild) const;
 };

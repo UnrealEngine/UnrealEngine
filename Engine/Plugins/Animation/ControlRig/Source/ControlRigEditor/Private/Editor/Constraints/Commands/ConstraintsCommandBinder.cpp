@@ -32,19 +32,12 @@ FConstraintsCommandBinder::FConstraintsCommandBinder(const FConstraintsViewModel
 		FExecuteAction::CreateSP(ActorPickingViewModel, &FActorPickingViewModel::PickParentFromSelection)
 		);
 
-	const auto MapAutoMode = [this](const TSharedPtr<FUICommandInfo>& InCommand, EConstraintSelectionAutoMode InMode)
-	{
-		CommandList->MapAction(InCommand,
-			FExecuteAction::CreateSP(AutoModeViewModel, &FConstraintsAutoModeViewModel::SetAutoMode, InMode),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateSP(AutoModeViewModel, &FConstraintsAutoModeViewModel::IsAutoMode, InMode)
-			);
-	};
-
-	static_assert(static_cast<int32>(EConstraintSelectionAutoMode::Count) == 4, "Map the new auto mode command below.");
-	MapAutoMode(Commands.SetAutoModeNone, EConstraintSelectionAutoMode::None);
-	MapAutoMode(Commands.SetAutoChild, EConstraintSelectionAutoMode::AutoChild);
-	MapAutoMode(Commands.SetAutoParent, EConstraintSelectionAutoMode::AutoParent);
-	MapAutoMode(Commands.SetAutoCycle, EConstraintSelectionAutoMode::Cycle);
+	static_assert(static_cast<int32>(EConstraintSelectionAutoMode::Count) == 2,
+		"ToggleCycle assumes exactly None and Cycle; revisit if more modes are added.");
+	CommandList->MapAction(Commands.ToggleCycle,
+		FExecuteAction::CreateSP(AutoModeViewModel, &FConstraintsAutoModeViewModel::ToggleCycle),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(AutoModeViewModel, &FConstraintsAutoModeViewModel::IsAutoMode, EConstraintSelectionAutoMode::Cycle)
+		);
 }
 }

@@ -6,6 +6,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "PropertyHandle.h"
+#include "Transform/TransformConstraint.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -36,18 +37,34 @@ void FFlattenedConstraintDetailCustomization::CustomizeDetails(IDetailLayoutBuil
 	{
 		GET_MEMBER_NAME_CHECKED(UTickableConstraint, Active)
 	};
+	
+	// Properties that should be displayed on the top.
+	const TSet<FName> PriorityProperties =
+	{
+		GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bDynamicOffset),
+		GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bMaintainOffset),
+		GET_MEMBER_NAME_CHECKED(UTickableTransformConstraint, bUseCurrentOffset)
+	};
+	for (const FName& PriorityPropertyName : PriorityProperties)
+	{
+		const TSharedRef<IPropertyHandle> PropertyHandle = DetailBuilder.GetProperty(PriorityPropertyName, UTickableTransformConstraint::StaticClass());
+		if (PropertyHandle->IsValidHandle())
+		{
+			TargetCategory.AddProperty(PropertyHandle);
+		}
+	}
 
-	// Re-base every editable property into the single target category. Adding a property to a custom
+	// Re-base every remaining editable property into the single target category. Adding a property to a custom
 	// category claims it, so it no longer appears under its originally-declared category.
 	for (TFieldIterator<FProperty> It(Objects[0]->GetClass()); It; ++It)
 	{
 		const FProperty* Property = *It;
-		if (!Property->HasAnyPropertyFlags(CPF_Edit))
+		if (!Property->HasAnyPropertyFlags(CPF_Edit) || PriorityProperties.Contains(Property->GetFName()))
 		{
 			continue;
 		}
 
-		const TSharedRef<IPropertyHandle> PropertyHandle = DetailBuilder.GetProperty(Property->GetFName());
+		const TSharedRef<IPropertyHandle> PropertyHandle = DetailBuilder.GetProperty(Property->GetFName(), It.GetStruct());
 		if (!PropertyHandle->IsValidHandle())
 		{
 			continue;

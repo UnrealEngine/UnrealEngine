@@ -19,12 +19,9 @@ class FSelectionOrderViewModel;
 /**
  * Auto-fills a constraint creation target (child or parent) from the viewport control selection.
  *
- * While the auto mode is AutoChild / AutoParent, selecting exactly one control in the viewport writes that control
- * into the corresponding slot of the constraint creation options, so the user can build a constraint just by
- * selecting controls instead of opening the target picker.
- *
- * The active mode is read through a TAttribute so it can later be sourced from the persisted edition state rather
- * than the (currently temporary) member on the options object, without changing this model's interface.
+ * While the auto mode is Cycle, each new viewport selection becomes the parent and the previously selected target
+ * slides down to be the child, so the user can build a constraint just by selecting controls in order instead of
+ * opening the target picker.
  */
 class FConstraintTargetAutoPickerModel : public FNoncopyable
 {
@@ -45,7 +42,7 @@ private:
 	/** Source of the current auto mode and its change notification. */
 	TSharedRef<FConstraintsAutoModeViewModel> AutoModeViewModel;
 
-	/** Source of the selection order (and its change notification) for the AutoChild / AutoParent fills. */
+	/** Source of the selection change notification that triggers a Cycle re-fill. */
 	TSharedRef<FSelectionOrderViewModel> SelectionOrderViewModel;
 
 	bool bIsMakingEdit = false;

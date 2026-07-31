@@ -37,25 +37,10 @@ void FControlRigConstraintsCommands::RegisterCommands()
 		EUserInterfaceActionType::Button,
 		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::Two));
 
-	UI_COMMAND(SetAutoModeNone, "No Auto Mode",
-		"Disable auto-fill; pick the child and parent manually.",
-		EUserInterfaceActionType::RadioButton,
-		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::Q));
-
-	UI_COMMAND(SetAutoChild, "Auto Child",
-		"Selecting controls / actors fills the constraint's children.",
-		EUserInterfaceActionType::RadioButton,
-		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::W));
-
-	UI_COMMAND(SetAutoParent, "Auto Parent",
-		"Selecting a single control / actor fills the constraint's parent.",
-		EUserInterfaceActionType::RadioButton,
-		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::E));
-
-	UI_COMMAND(SetAutoCycle, "Cycle",
-		"Each new selection becomes the parent; the previously selected target becomes the child.",
-		EUserInterfaceActionType::RadioButton,
-		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::R));
+	UI_COMMAND(ToggleCycle, "Cycle",
+		"Toggle cycle selection: each new selection becomes the parent and the previously selected target becomes the child.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EModifierKey::Control | EModifierKey::Alt | EModifierKey::Shift, EKeys::C));
 }
 
 #undef LOCTEXT_NAMESPACE

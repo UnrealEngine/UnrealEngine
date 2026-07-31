@@ -18,8 +18,7 @@ namespace UE::ControlRigEditor
 {
 FConstraintTypeNodeBuilder::FConstraintTypeNodeBuilder(TSharedPtr<IPropertyHandle> InTypeHandle)
 	: TypeHandle(InTypeHandle)
-{
-}
+{}
 
 FName FConstraintTypeNodeBuilder::GetName() const
 {

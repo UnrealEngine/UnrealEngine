@@ -285,11 +285,22 @@ public:
 			Set("ControlRig.Constraints.Keyed", new IMAGE_BRUSH_SVG("Slate/ConstraintKeyed", Icon16x16));
 			Set("ControlRig.Constraints.Unkeyed", new IMAGE_BRUSH_SVG("Slate/ConstraintUnkeyed", Icon16x16));
 
-			// Icons for the selection auto modes in the constraint creation form
-			Set("ControlRig.Constraints.NoneAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_None", Icon16x16));
-			Set("ControlRig.Constraints.AutoChildAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_AutoChild", Icon16x16));
-			Set("ControlRig.Constraints.AutoParentAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_AutoParent", Icon16x16));
-			Set("ControlRig.Constraints.CycleAutoMode", new IMAGE_BRUSH_SVG("Slate/AutoMode_Cycle", Icon16x16));
+			// Edit button on a constraint list row; summons the row's context menu.
+			Set("ControlRig.Constraints.Edit", new IMAGE_BRUSH_SVG("Slate/AllowAllEdits", Icon16x16));
+
+			// Icon-only action buttons on a constraint list row (edit / delete): an always-visible rounded box
+			// that brightens on hover and darkens when pressed.
+			Set("ControlRig.Constraints.IconButton", FButtonStyle()
+				.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.f))
+				.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.f))
+				.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Header, 4.f))
+				.SetNormalForeground(FStyleColors::Foreground)
+				.SetHoveredForeground(FStyleColors::ForegroundHover)
+				.SetPressedForeground(FStyleColors::ForegroundHover)
+				.SetNormalPadding(FMargin(2.f, 1.f, 2.f, 1.f))
+				.SetPressedPadding(FMargin(2.f, 2.f, 2.f, 0.f))
+			);
+			Set("ControlRig.Constraints.IconButtonPadding", 2.f);
 
 			// Rounded panel behind each constraint list row: gray fill with a light-gray outline.
 			Set("ControlRig.Constraints.RowBackground", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f, FStyleColors::Secondary, 1.0f));
@@ -345,6 +356,31 @@ public:
 				.SetCheckedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::Primary))
 				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::PrimaryHover))
 				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::PrimaryHover))
+			);
+
+			// Swap parent/child icon button in the constraint creation form.
+			Set("ControlRig.Constraints.Swap", new IMAGE_BRUSH("Slate/Swap", IconSize));
+
+			// Maintain-offset toggle in the constraint creation form: foreground (off) vs primary blue (on).
+			const FString MaintainOffsetName = TEXT("Slate/MaintainOffset_40x");
+			Set("ControlRig.Constraints.MaintainOffsetToggle", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::PrimaryHover))
+			);
+
+			// Auto-mode toggle in the constraint creation form: the Cycle icon, foreground (off) vs primary blue (on).
+			const FString CycleAutoModeName = TEXT("Slate/AutoMode_Cycle");
+			Set("ControlRig.Constraints.CycleAutoModeToggle", BaseCheckBoxStyle
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::ForegroundHover))
+				.SetCheckedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::Primary))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::PrimaryHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(CycleAutoModeName, IconSize, FStyleColors::PrimaryHover))
 			);
 		}
 		

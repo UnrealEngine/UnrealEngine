@@ -45,15 +45,6 @@ static TArray<FControlRig_Constrainable> MakeConstrainables(const TArray<AActor*
 	return Constrainables;
 }
 
-/** The parent is singular: fill it only when exactly one actor is selected, otherwise leave it untouched. */
-static void AutoFillParent(UControlRig_ConstraintCreationMainOptionsObject& InOptions, const TArray<AActor*>& InActors)
-{
-	if (InActors.Num() == 1)
-	{
-		InOptions.SetParent(MakeConstrainable(InActors[0]));
-	}
-}
-
 /** Resolves a weak-actor list into the live actors it points at, preserving order (dropping any that were destroyed). */
 static TArray<AActor*> ResolveLiveActors(const TArray<TWeakObjectPtr<AActor>>& InActors)
 {
@@ -67,12 +58,6 @@ static TArray<AActor*> ResolveLiveActors(const TArray<TWeakObjectPtr<AActor>>& I
 		}
 	}
 	return Actors;
-}
-
-/** The children mirror the full selection (cleared when nothing constrainable is selected). */
-static void AutoFillChildren(UControlRig_ConstraintCreationMainOptionsObject& InOptions, const TArray<AActor*>& InActors)
-{
-	InOptions.SetChildren(MakeConstrainables(InActors));
 }
 
 namespace AutoFill
@@ -205,27 +190,8 @@ void FConstraintTargetAutoPickerModel::OnAutoModeChanged()
 	// Switching modes restarts target tracking so the new mode seeds from the current selection only.
 	CycleOrder.Reset();
 
-	const TArray<AActor*> CurrentSelection = ConstraintsUtils::GetCurrentSelection().FilterByPredicate(Private::IsConstrainable);
-	static_assert(static_cast<int32>(EConstraintSelectionAutoMode::Count) == 4, "Handle the new auto mode below.");
-	switch (AutoModeViewModel->GetAutoMode())
-	{
-	case EConstraintSelectionAutoMode::AutoChild:
-	{
-		const TArray<FControlRig_Constrainable> Children = Private::MakeConstrainables(CurrentSelection);
-		OptionsObject->SetChildrenAndParent(Children, FControlRig_Constrainable());
-		break;
-	}
-	case EConstraintSelectionAutoMode::AutoParent:
-	{
-		const FControlRig_Constrainable Parent = CurrentSelection.Num() == 1 ? Private::MakeConstrainable(CurrentSelection[0]) : FControlRig_Constrainable();
-		OptionsObject->SetChildrenAndParent({}, Parent);
-		break;
-	}
-	default:
-		// None / Cycle: clear both targets; Cycle re-fills on the next selection change.
-		OptionsObject->SetChildrenAndParent({}, FControlRig_Constrainable());
-		break;
-	}
+	// None / Cycle: clear both targets; Cycle re-fills on the next selection change.
+	OptionsObject->SetChildrenAndParent({}, FControlRig_Constrainable());
 }
 
 void FConstraintTargetAutoPickerModel::OnChildrenChanged()
@@ -273,22 +239,10 @@ void FConstraintTargetAutoPickerModel::RefreshAutoFilledTargets()
 	const FScopedTransaction Transaction(LOCTEXT("AutoPick", "Auto pick actors"), GUndo && !GIsTransacting);
 	OptionsObject->Modify();
 
-	static_assert(static_cast<int32>(EConstraintSelectionAutoMode::Count) == 4, "Handle the new auto mode below.");
-	switch (Mode)
-	{
-	case EConstraintSelectionAutoMode::AutoChild:
-		Private::AutoFillChildren(*OptionsObject, SelectionOrderViewModel->ResolveSelectionOrder());
-		break;
-	case EConstraintSelectionAutoMode::AutoParent:
-		Private::AutoFillParent(*OptionsObject, SelectionOrderViewModel->ResolveSelectionOrder());
-		break;
-	case EControlRigEditor_ConstraintSelectionAutoMode::Cycle:
-		// Cycle keeps its own deselect-preserving history; it reads the raw current selection (in level order).
-		Private::AutoFill::AutoFillCycle(*OptionsObject, CycleOrder, ConstraintsUtils::GetCurrentSelection().FilterByPredicate(Private::IsConstrainable));
-		break;
-	default:
-		break;
-	}
+	// None returned early above, so Cycle is the only remaining mode to auto-fill.
+	static_assert(static_cast<int32>(EConstraintSelectionAutoMode::Count) == 2, "Handle the new auto mode below.");
+	// Cycle keeps its own deselect-preserving history; it reads the raw current selection (in level order).
+	Private::AutoFill::AutoFillCycle(*OptionsObject, CycleOrder, ConstraintsUtils::GetCurrentSelection().FilterByPredicate(Private::IsConstrainable));
 }
 }
 

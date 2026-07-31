@@ -19,7 +19,7 @@ struct FControlRig_ConstraintsEditionRestoreState
 
 	/** The selection auto mode the user had set last. */
 	UPROPERTY()
-	EControlRigEditor_ConstraintSelectionAutoMode LastAutoMode = EControlRigEditor_ConstraintSelectionAutoMode::AutoChild;
+	EControlRigEditor_ConstraintSelectionAutoMode LastAutoMode = EControlRigEditor_ConstraintSelectionAutoMode::None;
 
 	/** The bake settings the user last used in the bake constraints dialog. */
 	UPROPERTY()
