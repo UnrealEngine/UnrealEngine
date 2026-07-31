@@ -805,7 +805,7 @@ namespace AutomationTool
 					else
 					{
 						// Create a new option object to store the settings
-						BgStringOptionDef option = new BgStringOptionDef(name);
+						BgOptionDef option = new BgOptionDef(name);
 						option.Description = ReadAttribute(element, "Description");
 						option.DefaultValue = ReadAttribute(element, "DefaultValue");
 						_graph.Options.Add(option);

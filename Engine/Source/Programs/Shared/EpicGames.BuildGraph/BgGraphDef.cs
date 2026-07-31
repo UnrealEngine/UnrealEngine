@@ -117,7 +117,7 @@ public class BgGraphDef
 		BgGraphExpressionDef expr = BgGraphDefBuilder.BuildExpressionDef(nodes, aggregates);
 		AddNodesAndAggregates(expr.Nodes, expr.Aggregates);
 	}
-		
+
 	/// <summary>
 	/// Constructs a graph from aggregates only. Referenced nodes are pulled in automatically.
 	/// </summary>
@@ -764,23 +764,9 @@ public class BgGraphDef
 
 				StringBuilder description = new(option.Description);
 
-				string? defaultValue = null;
-				if (option is BgBoolOptionDef boolOption)
+				if (!String.IsNullOrEmpty(option.DefaultValue))
 				{
-					defaultValue = boolOption.DefaultValue.ToString();
-				}
-				else if (option is BgIntOptionDef intOption)
-				{
-					defaultValue = intOption.DefaultValue.ToString();
-				}
-				else if (option is BgStringOptionDef stringOption)
-				{
-					defaultValue = stringOption.DefaultValue;
-				}
-
-				if (!String.IsNullOrEmpty(defaultValue))
-				{
-					description.AppendFormat(" (Default: {0})", defaultValue);
+					description.AppendFormat(" (Default: {0})", option.DefaultValue);
 				}
 
 				parameters.Add(new KeyValuePair<string, string>(name, description.ToString()));
