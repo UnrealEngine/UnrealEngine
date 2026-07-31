@@ -47,10 +47,39 @@ public:
 	 *  programmatic edit to the settings array. */
 	MCPCLIENTTOOLSET_API void RefreshFromSettings();
 
+	/** Force an immediate reconnect of a currently-tracked server, bypassing any backoff already
+	 *  in progress. Reuses the same unregister/reregister pair RefreshFromSettings uses for config
+	 *  changes. No-op if Name isn't currently tracked. This is what the synthetic "reconnect" tool
+	 *  injected into every MCP-backed toolset's schema calls (see
+	 *  FMCPClientToolset::FConfig::OnReconnectRequested). */
+	MCPCLIENTTOOLSET_API void ForceReconnect(const FString& Name);
+
 private:
 	/** Build an FMCPClientToolset::FConfig from ServerConfig and kick off Create().
-	 *  On failure, schedules a retry via ScheduleRetry() if RetryIntervalSeconds > 0. */
-	void TryConnectToolset(const FMCPServerConfig& ServerConfig);
+	 *  On failure - including a failed Create() and a registered-but-unregisterable toolset (the
+	 *  toolset registry itself unavailable) - always schedules a retry via ScheduleRetry(); there is
+	 *  no way for an enabled server to permanently give up. bIsManualAttempt marks this specific
+	 *  attempt as manually initiated (only ForceReconnect passes true) so a failure here doesn't
+	 *  consume the connection's AutomaticOAuthAttempts allowance - see that field's comment for why
+	 *  a manual reconnect needs the allowance to actually be fresh, not just reset to 0 and then
+	 *  immediately spent by the very attempt that reset it. */
+	void TryConnectToolset(const FMCPServerConfig& ServerConfig, bool bIsManualAttempt = false);
+
+	/** Re-runs the registry's unregister/register pair on Name's already-connected toolset object
+	 *  (its CachedSchemaJson has just been updated in place) so SetNameFilters recomputes
+	 *  DisabledTools against the new tool list and the registry's rebuild broadcasts fire. Unlike
+	 *  ForceReconnect, this does not tear down or recreate the connection - the toolset is already
+	 *  live, only its advertised schema changed. No-op if Name isn't currently registered. */
+	void ReapplyToolsetSchema(const FString& Name);
+
+	/** Treats a mid-session tools/list result as if TryConnectToolset's Create() had failed:
+	 *  unregisters the toolset (tools disappear, matching an unreachable server) but keeps the
+	 *  Connections entry - and its ConsecutiveFailures count - so the normal backoff/retry loop
+	 *  picks it back up. Used when a toolset's tool count drops from nonzero to zero mid-session
+	 *  (see FMCPClientToolset::FConfig::OnMidSessionSchemaRefreshed): a toolset with no tools isn't
+	 *  useful to keep registered, and the drop itself is the strongest available signal that
+	 *  something broke. No-op if Name isn't currently tracked. */
+	void TreatAsConnectionFailure(const FString& Name);
 
 	/** Schedule a one-shot ticker that calls TryConnectToolset() after a backoff delay derived from the
 	 *  connection's consecutive-failure count. Cancelled if the subsystem is deinitialized first. */
@@ -61,6 +90,21 @@ private:
 	/** Ceiling the exponential backoff is clamped to, so a browser-based OAuth flow that keeps failing
 	 *  settles to one reconnect attempt every few minutes instead of respawning a tab on a tight timer. */
 	static constexpr float MaxRetryBackoffSeconds = 300.0f;
+
+	/** How many automatic (non-manual) attempts an OAuth-authed connection gets before its failure
+	 *  handler stops relaunching the browser tab and waits for a manual reconnect instead. Completing
+	 *  OAuth requires a human, so - unlike a plain network blip - no amount of automatic retrying can
+	 *  substitute for that; capped low so a declined or abandoned login doesn't keep popping up a
+	 *  browser tab for the rest of the editor session. Does not apply to non-OAuth failures, which
+	 *  keep retrying indefinitely. A manual reconnect (ForceReconnect) resets the count to 0. */
+	static constexpr int32 MaxAutomaticOAuthAttempts = 1;
+
+	/** Whether a connection failure should schedule another automatic retry. Non-OAuth failures
+	 *  always do, regardless of RetryBackoffBaseSeconds - there is no configuration that disables
+	 *  retrying for an enabled server. An OAuth-authed connection stops once AutomaticOAuthAttempts
+	 *  (already incremented for this failure by the caller) reaches MaxAutomaticOAuthAttempts,
+	 *  requiring a manual reconnect instead. Pure so this is unit-testable without a live connection. */
+	static bool ShouldScheduleRetryAfterFailure(bool bIsOAuth, int32 AutomaticOAuthAttempts);
 
 	/** Backoff delay for the Nth consecutive failed attempt: the first retry uses BaseInterval (raised to
 	 *  MinRetryDelaySeconds), and each further consecutive failure doubles it, clamped to
@@ -89,6 +133,11 @@ private:
 		uint64 Generation = 0;
 		/** Consecutive failed connection attempts; drives the retry backoff and resets to 0 on connect. */
 		int32 ConsecutiveFailures = 0;
+		/** Consecutive failed *automatic* attempts for an OAuth-authed connection - i.e. not counting
+		 *  a manual reconnect, which resets this to 0 (see ForceReconnect). Gates whether a failure
+		 *  is allowed to automatically relaunch the OAuth browser tab again; see
+		 *  MaxAutomaticOAuthAttempts. Meaningless (stays 0) for a non-OAuth connection. */
+		int32 AutomaticOAuthAttempts = 0;
 		/** Config this entry was last attempted/registered with. The authoritative old side for
 		 *  refresh diffs; never re-read from settings, so a URL change stays visible. */
 		FMCPServerConfig Config;

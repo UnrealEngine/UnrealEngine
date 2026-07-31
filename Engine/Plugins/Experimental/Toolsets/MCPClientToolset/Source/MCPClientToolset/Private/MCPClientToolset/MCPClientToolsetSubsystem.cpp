@@ -38,7 +38,7 @@ void UMCPClientToolsetSubsystem::Initialize(FSubsystemCollectionBase& Collection
 	}
 }
 
-void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& ServerConfig)
+void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& ServerConfig, bool bIsManualAttempt)
 {
 	using FMCPConfig = UE::ToolsetRegistry::FMCPClientToolset::FConfig;
 	FMCPConfig MCPConfig;
@@ -61,13 +61,40 @@ void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& Serve
 	MCPConfig.OAuthCallbackPort = ServerConfig.OAuthCallbackPort;
 
 	TWeakObjectPtr<UMCPClientToolsetSubsystem> WeakThis(this);
+	MCPConfig.OnReconnectRequested = [WeakThis, Name = ServerConfig.Name]
+	{
+		UMCPClientToolsetSubsystem* StrongThis = WeakThis.Get();
+		if (!StrongThis)
+		{
+			UE_LOGF(LogMCPClientToolset, Warning,
+				"MCPClientToolset: '%ls' reconnect requested but the subsystem no longer exists - nothing happened",
+				*Name);
+			return;
+		}
+		StrongThis->ForceReconnect(Name);
+	};
+	MCPConfig.OnMidSessionSchemaRefreshed = [WeakThis, Name = ServerConfig.Name](bool bWentToZero)
+	{
+		if (UMCPClientToolsetSubsystem* StrongThis = WeakThis.Get())
+		{
+			if (bWentToZero)
+			{
+				StrongThis->TreatAsConnectionFailure(Name);
+			}
+			else
+			{
+				StrongThis->ReapplyToolsetSchema(Name);
+			}
+		}
+	};
+
 	const uint64 Generation = NextGeneration;
 	FConnectionState& State = Connections.FindOrAdd(ServerConfig.Name);
 	State.Generation = Generation;
 	State.Config     = ServerConfig; // refresh old side; see FConnectionState::Config
 
 	UE::ToolsetRegistry::FMCPClientToolset::Create(MCPConfig)
-		.Next([WeakThis, ServerConfig, Generation](TValueOrError<TSharedPtr<UE::ToolsetRegistry::FMCPClientToolset>, FString> Result)
+		.Next([WeakThis, ServerConfig, Generation, bIsManualAttempt](TValueOrError<TSharedPtr<UE::ToolsetRegistry::FMCPClientToolset>, FString> Result)
 		{
 			UMCPClientToolsetSubsystem* StrongThis = WeakThis.Get();
 			if (!StrongThis)
@@ -81,35 +108,60 @@ void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& Serve
 				return;
 			}
 
-			// Removes the entry entirely (terminal-failure path).
-			auto RemoveEntry = [StrongThis, &ServerConfig, ConnState]
-			{
-				if (ConnState->RetryTicker.IsValid())
-				{
-					FTSTicker::GetCoreTicker().RemoveTicker(ConnState->RetryTicker);
-				}
-				StrongThis->Connections.Remove(ServerConfig.Name);
-			};
-
 			if (Result.HasError())
 			{
-				if (ServerConfig.RetryIntervalSeconds > 0.0f)
+				// Count this failure before scheduling so the backoff grows across attempts;
+				// ScheduleRetry derives and logs the actual delay from the updated count. Every
+				// connection failure schedules a retry, since a one-off OAuth hiccup (closed
+				// browser tab, slow login, transient network blip) shouldn't permanently drop
+				// the connection.
+				++ConnState->ConsecutiveFailures;
+
+				// Warning on the first failure and again the moment backoff saturates, so a
+				// persistently broken config (bad URL, bad ExePath) is visible at default
+				// verbosity instead of retrying forever in total silence; Verbose for the
+				// repeats in between so a long-lived retry loop doesn't spam the log every cycle.
+				const bool bJustSaturated =
+					NextRetryDelay(ServerConfig.RetryBackoffBaseSeconds, ConnState->ConsecutiveFailures) >= MaxRetryBackoffSeconds &&
+					NextRetryDelay(ServerConfig.RetryBackoffBaseSeconds, ConnState->ConsecutiveFailures - 1) < MaxRetryBackoffSeconds;
+				if (ConnState->ConsecutiveFailures == 1 || bJustSaturated)
 				{
-					// Count this failure before scheduling so the backoff grows across attempts;
-					// ScheduleRetry derives and logs the actual delay from the updated count.
-					++ConnState->ConsecutiveFailures;
-					UE_LOGF(LogMCPClientToolset, Verbose,
-						"MCPClientToolset: '%ls' not ready (%ls)",
-						*ServerConfig.Name, *Result.GetError());
-					StrongThis->ScheduleRetry(ServerConfig);
+					UE_LOGF(LogMCPClientToolset, Warning,
+						"MCPClientToolset: '%ls' failed to connect (%ls) - retry #%d",
+						*ServerConfig.Name, *Result.GetError(), ConnState->ConsecutiveFailures);
 				}
 				else
 				{
-					UE_LOGF(LogMCPClientToolset, Warning,
-						"MCPClientToolset: failed to connect '%ls' %ls",
+					UE_LOGF(LogMCPClientToolset, Verbose,
+						"MCPClientToolset: '%ls' not ready (%ls)",
 						*ServerConfig.Name, *Result.GetError());
-					RemoveEntry();
 				}
+
+				// OAuth completion needs a human; no amount of automatic retrying substitutes for
+				// that, so cap how many times a failure is allowed to relaunch the browser tab
+				// automatically before parking the connection for a manual reconnect instead (which
+				// resets this count - see ForceReconnect). Non-OAuth failures are unaffected and
+				// keep retrying indefinitely.
+				//
+				// Only counts a failure of an *automatic* attempt: a manually-initiated one
+				// (bIsManualAttempt, set by ForceReconnect) doesn't consume this allowance itself,
+				// so its failure can still schedule one automatic follow-up retry below instead of
+				// the reset-to-0 count being immediately re-spent by the very attempt that reset it.
+				const bool bIsOAuth = (ServerConfig.Transport != EMCPTransport::Stdio
+					&& ServerConfig.Auth == EMCPAuth::OAuth2);
+				if (bIsOAuth && !bIsManualAttempt)
+				{
+					++ConnState->AutomaticOAuthAttempts;
+				}
+				if (!ShouldScheduleRetryAfterFailure(bIsOAuth, ConnState->AutomaticOAuthAttempts))
+				{
+					UE_LOGF(LogMCPClientToolset, Warning,
+						"MCPClientToolset: '%ls' automatic OAuth attempts exhausted (%d) - waiting "
+						"for a manual reconnect instead of relaunching the browser again",
+						*ServerConfig.Name, ConnState->AutomaticOAuthAttempts);
+					return;
+				}
+				StrongThis->ScheduleRetry(ServerConfig);
 				return;
 			}
 
@@ -118,15 +170,32 @@ void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& Serve
 			auto RegistryResult = UToolsetRegistrySubsystem::Get();
 			if (RegistryResult.HasError())
 			{
+				// Same "always retry" policy as a Create() failure - this can plausibly be
+				// transient (module load ordering, GEditor state at the instant Create() resolves),
+				// not a reason to give up on this server permanently either.
+				++ConnState->ConsecutiveFailures;
 				UE_LOGF(LogMCPClientToolset, Warning,
-					"MCPClientToolset: could not register '%ls' %ls",
-					*Toolset->GetToolsetName(), *RegistryResult.GetError());
-				RemoveEntry();
+					"MCPClientToolset: '%ls' could not register (toolset registry unavailable: %ls) - retry #%d",
+					*Toolset->GetToolsetName(), *RegistryResult.GetError(), ConnState->ConsecutiveFailures);
+				StrongThis->ScheduleRetry(ServerConfig);
 				return;
 			}
 
+			if (!RegistryResult.GetValue()->ToolsetRegistry.RegisterToolset(Toolset))
+			{
+				// RegisterToolset already logged why (most likely a stale entry under this name is
+				// still registered - e.g. left behind by a teardown that couldn't reach the registry;
+				// see TreatAsConnectionFailure / UnregisterMCPServer). Don't adopt this Toolset or
+				// report success while the registry keeps serving whatever it already has under this
+				// name - treat it like any other connection failure and keep retrying instead.
+				++ConnState->ConsecutiveFailures;
+				UE_LOGF(LogMCPClientToolset, Warning,
+					"MCPClientToolset: '%ls' connected but the registry rejected it - retry #%d",
+					*Toolset->GetToolsetName(), ConnState->ConsecutiveFailures);
+				StrongThis->ScheduleRetry(ServerConfig);
+				return;
+			}
 			StrongThis->Toolsets.Add(Toolset);
-			RegistryResult.GetValue()->ToolsetRegistry.RegisterToolset(Toolset);
 
 			// Connected, so stop the reconnect ticker a prior failed attempt may have scheduled and
 			// clear the backoff. The entry stays in the map (its Config is the refresh old side), so
@@ -141,6 +210,11 @@ void UMCPClientToolsetSubsystem::TryConnectToolset(const FMCPServerConfig& Serve
 			UE_LOGF(LogMCPClientToolset, Log,
 				"MCPClientToolset: registered '%ls'", *Toolset->GetToolsetName());
 		});
+}
+
+bool UMCPClientToolsetSubsystem::ShouldScheduleRetryAfterFailure(bool bIsOAuth, int32 AutomaticOAuthAttempts)
+{
+	return !bIsOAuth || AutomaticOAuthAttempts < MaxAutomaticOAuthAttempts;
 }
 
 float UMCPClientToolsetSubsystem::NextRetryDelay(float BaseInterval, int32 ConsecutiveFailures)
@@ -161,7 +235,23 @@ void UMCPClientToolsetSubsystem::ScheduleRetry(const FMCPServerConfig& ServerCon
 		return;
 	}
 
-	const float Delay = NextRetryDelay(ServerConfig.RetryIntervalSeconds, State.ConsecutiveFailures);
+	// Re-read the live setting rather than trusting ServerConfig's possibly-long-stale captured
+	// value, so editing RetryBackoffBaseSeconds while this connection is mid-retry-loop takes
+	// effect on the very next scheduled retry instead of being silently inert. Unlike the
+	// connection-identity fields (URL, auth, ...), a pure timing change doesn't warrant tearing
+	// down and reconnecting a server that may currently be healthy, so this isn't part of
+	// ComputeRefreshActions' bConnectionChanged diff.
+	float BackoffBase = ServerConfig.RetryBackoffBaseSeconds;
+	if (const UMCPToolsetSettings* Settings = GetDefault<UMCPToolsetSettings>())
+	{
+		if (const FMCPServerConfig* LiveConfig = Settings->MCPServers.FindByPredicate(
+			[&ServerConfig](const FMCPServerConfig& Candidate) { return Candidate.Name == ServerConfig.Name; }))
+		{
+			BackoffBase = LiveConfig->RetryBackoffBaseSeconds;
+		}
+	}
+
+	const float Delay = NextRetryDelay(BackoffBase, State.ConsecutiveFailures);
 	UE_LOGF(LogMCPClientToolset, Verbose,
 		"MCPClientToolset: '%ls' retry #%d in %.1fs",
 		*ServerConfig.Name, State.ConsecutiveFailures, Delay);
@@ -195,15 +285,15 @@ void UMCPClientToolsetSubsystem::RegisterMCPServer(const FMCPServerConfig& Confi
 		return;
 	}
 
-	for (const TSharedPtr<UE::ToolsetRegistry::FMCPClientToolset>& Existing : Toolsets)
+	// Connections, not Toolsets: a name only reaches Toolsets once its connection succeeds, so a
+	// still-connecting or still-retrying entry (which now lives indefinitely - see TryConnectToolset)
+	// would otherwise pass this guard and race a second Create() under the same name.
+	if (Connections.Contains(Config.Name))
 	{
-		if (Existing.IsValid() && Existing->GetToolsetName() == Config.Name)
-		{
-			UE_LOGF(LogMCPClientToolset, Error,
-				"MCPClientToolset: RegisterMCPServer('%ls') refused a connection with that name is already registered",
-				*Config.Name);
-			return;
-		}
+		UE_LOGF(LogMCPClientToolset, Error,
+			"MCPClientToolset: RegisterMCPServer('%ls') refused a connection with that name is already registered",
+			*Config.Name);
+		return;
 	}
 
 	if (Config.bEnabled)
@@ -237,6 +327,107 @@ void UMCPClientToolsetSubsystem::UnregisterMCPServer(const FString& Name)
 		}
 		Connections.Remove(Name);
 	}
+}
+
+void UMCPClientToolsetSubsystem::ForceReconnect(const FString& Name)
+{
+	const FConnectionState* State = Connections.Find(Name);
+	if (!State)
+	{
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset: '%ls' reconnect requested but it isn't currently tracked - nothing happened",
+			*Name);
+		return;
+	}
+
+	// Copy out first: UnregisterMCPServer erases the Connections entry State points into.
+	const FMCPServerConfig Config = State->Config;
+	const int32 PriorConsecutiveFailures = State->ConsecutiveFailures;
+	UnregisterMCPServer(Name);
+	// bIsManualAttempt=true: this is the one call site where a failure must not itself increment
+	// AutomaticOAuthAttempts, or the fresh-0 allowance below would be spent before any automatic
+	// retry ever gets a turn - see TryConnectToolset's doc comment.
+	TryConnectToolset(Config, /*bIsManualAttempt=*/true);
+
+	// Carry the failure count across the reconnect so a model-driven reconnect loop can't pin the
+	// backoff at the floor by resetting it every time (item 6) - but AutomaticOAuthAttempts is left
+	// at the fresh 0 TryConnectToolset's new FConnectionState already has: a manual reconnect is
+	// exactly the renewed-consent signal that should get a fresh automatic-retry allowance, even
+	// though backoff timing itself should still respect the prior failure history.
+	if (FConnectionState* NewState = Connections.Find(Name))
+	{
+		NewState->ConsecutiveFailures = PriorConsecutiveFailures;
+	}
+}
+
+void UMCPClientToolsetSubsystem::ReapplyToolsetSchema(const FString& Name)
+{
+	TSharedPtr<UE::ToolsetRegistry::FMCPClientToolset>* ExistingPtr = Toolsets.FindByPredicate(
+		[&Name](const TSharedPtr<UE::ToolsetRegistry::FMCPClientToolset>& Toolset)
+		{
+			return Toolset.IsValid() && Toolset->GetToolsetName() == Name;
+		});
+	if (!ExistingPtr)
+	{
+		return;
+	}
+
+	auto RegistryResult = UToolsetRegistrySubsystem::Get();
+	if (RegistryResult.HasError())
+	{
+		return;
+	}
+	// Same object, same connection - only the schema changed. Unregister/register it through the
+	// registry (rather than leaving the earlier direct CachedSchemaJson write to stand alone) so
+	// SetNameFilters recomputes DisabledTools against the new tool list and the registry's
+	// broadcasts fire, refreshing any downstream adapter (e.g. the MCP bridge).
+	RegistryResult.GetValue()->ToolsetRegistry.UnregisterToolset(*ExistingPtr);
+	RegistryResult.GetValue()->ToolsetRegistry.RegisterToolset(*ExistingPtr);
+}
+
+void UMCPClientToolsetSubsystem::TreatAsConnectionFailure(const FString& Name)
+{
+	FConnectionState* State = Connections.Find(Name);
+	if (!State)
+	{
+		return;
+	}
+
+	// Unregister from the registry directly (not via UnregisterMCPServer, which would also erase
+	// the Connections entry and lose ConsecutiveFailures) - the toolset object itself is being
+	// dropped, matching an unreachable server, but this connection stays tracked so the normal
+	// backoff loop picks it back up.
+	auto RegistryResult = UToolsetRegistrySubsystem::Get();
+	if (RegistryResult.HasError())
+	{
+		// Can't unregister what we can't reach. Bail without touching Toolsets, or this would drop
+		// the subsystem's only reference while the registry keeps serving the stale entry forever -
+		// a later reconnect's RegisterToolset call would then be silently rejected as a duplicate
+		// name (see TryConnectToolset, which now checks that return value instead of assuming
+		// success). Leaving everything as-is means the next mid-session refresh or reconnect gets
+		// another chance once the registry is back.
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset: '%ls' tools/list dropped to zero, but the toolset registry is "
+			"unavailable (%ls) - leaving the stale connection in place until the next refresh",
+			*Name, *RegistryResult.GetError());
+		return;
+	}
+	Toolsets.RemoveAll([&RegistryResult, &Name](const TSharedPtr<UE::ToolsetRegistry::FMCPClientToolset>& Toolset)
+	{
+		if (Toolset.IsValid() && Toolset->GetToolsetName() == Name)
+		{
+			RegistryResult.GetValue()->ToolsetRegistry.UnregisterToolset(Toolset);
+			return true;
+		}
+		return false;
+	});
+
+	++State->ConsecutiveFailures;
+	UE_LOGF(LogMCPClientToolset, Warning,
+		"MCPClientToolset: '%ls' tools/list dropped to zero after previously listing tools - "
+		"treating as a connection failure and retrying",
+		*Name);
+	ScheduleRetry(State->Config);
 }
 
 void UMCPClientToolsetSubsystem::RefreshFromSettings()

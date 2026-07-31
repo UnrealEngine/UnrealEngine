@@ -41,9 +41,18 @@ struct FMCPServerConfig
 	UPROPERTY(EditAnywhere, Config, Category = "MCP Server")
 	FString Description;
 
-	/** When non-zero, the subsystem retries the connection at this interval (seconds) */
+	/** Base delay (seconds) before the first retry of a failed connection; each further consecutive
+	 *  failure doubles it, clamped to a ceiling. Values below the internal floor are raised to it -
+	 *  the default here already is that floor. Retries always happen for an enabled server; there is
+	 *  no way to disable retries short of that - to stop connecting to this server altogether, set
+	 *  bEnabled = false instead.
+	 *
+	 *  Renamed from RetryIntervalSeconds: that name implied a fixed retry cadence and that 0 meant
+	 *  "don't retry", neither of which is true (this is an exponential-backoff base, and retries
+	 *  are unconditional for an enabled server). A value saved under the old property name is not
+	 *  carried over by this rename. */
 	UPROPERTY(EditAnywhere, Config, Category = "MCP Server", meta = (ClampMin = "0", UIMin = "0"))
-	float RetryIntervalSeconds = 0.0f;
+	float RetryBackoffBaseSeconds = 0.5f;
 
 	/** Transport protocol to use when connecting to this server. */
 	UPROPERTY(EditAnywhere, Config, Category = "MCP Server")
