@@ -5553,24 +5553,19 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 			return EmitPrototype(E, DerivativeProto);
 		}
 
-		// These values don't work with analytic derivatives, and force hardware derivatives.
+		// None of these have a closed form derivative: the contents of a texture or of an HLSL function body are opaque to us.
+		// Any analytical derivative chain should terminate here (as it does in the legacy translator).
 		case VK_TextureRead:
 		case VK_Call:
 		case VK_CallParameterOutput:
-		{
-			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
-			DerivativeProto.Arg = Value;
-			DerivativeProto.Axis = Axis;
-			DerivativeProto.bHardwareDerivative = true;
-			return EmitPrototype(E, DerivativeProto);
-		}
+		case VK_PartialDerivative:
+			return {};
 
-		// Finally, these values are uniform (constant) or their differential is not provided, thus their value is always zero.
+		// Finally, these values are uniform (constant) so their derivative is always zero.
 		case VK_Constant:
 		case VK_SubsurfaceColorDefault:
 		case VK_PrimitiveUniform:
 		case VK_PreshaderParameter:
-		case VK_PartialDerivative:
 			return E.Cast(E.ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		default:
