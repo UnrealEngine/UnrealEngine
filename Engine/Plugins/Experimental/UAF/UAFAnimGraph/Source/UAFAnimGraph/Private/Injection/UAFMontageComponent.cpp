@@ -191,7 +191,7 @@ bool FUAFMontageComponent::HasActiveInertializationRequests() const
 	return !ActiveInertializationRequests.IsEmpty();
 }
 
-const FInertializationRequest* FUAFMontageComponent::GetInertializationRequestForGroupName(FName SlotGroupName) const
+const FInertializationRequest* FUAFMontageComponent::FindInertializationRequestForGroup(FName SlotGroupName) const
 {
 	return ActiveInertializationRequests.Find(SlotGroupName);
 }
