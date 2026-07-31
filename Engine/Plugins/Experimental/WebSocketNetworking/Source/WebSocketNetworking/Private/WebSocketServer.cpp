@@ -396,7 +396,7 @@ static int unreal_networking_server(
 	}
 
 	// Check if http should be enabled or not, if so, use the in-built `lws_callback_http_dummy` which handles basic http requests
-	if (Server != nullptr && Server->IsHttpEnabled())
+	if (Server != nullptr && Server->IsHttpEnabled() && !bRejectConnection)
 	{
 		return lws_callback_http_dummy(Wsi, Reason, User, In, Len);
 	}
