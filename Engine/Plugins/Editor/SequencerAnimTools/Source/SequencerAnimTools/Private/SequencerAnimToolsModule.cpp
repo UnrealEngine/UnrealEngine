@@ -20,21 +20,19 @@
 #include "CurveEditor.h"
 #include "ICurveEditorModule.h"
 #include "ICurveEditorToolExtension.h"
-#include "IControlRigEditorModule.h"
 #include "ISequencer.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Sequencer/EditModeAnimationUtil.h"
-#include "Styling/AppStyle.h"
-#include "Textures/SlateIcon.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
 #include "ISequencerModule.h"
 #include "SimpleView/SequencerSimpleViewExtender.h"
 #include "TimePosing/TimePosingCommands.h"
 #include "TimePosing/TimePosingToggle.h"
+#include "TimePosing/TimePosingViewportMenu.h"
 #include "TimePosing/CurveEditor/CurveEditorTimePosingToolExtension.h"
 #include "TimePosing/Sequencer/STimePosingSequencerOverlay.h"
 #include "TimePosing/Sequencer/TimePosingSequencerExtension.h"
@@ -62,21 +60,6 @@ namespace UE::AIE::TimePosing::Private
 				MenuBuilder.AddMenuEntry(FTimePosingCommands::Get().ActivateTimePosingTool);
 			}));
 		return Extender;
-	}
-
-	/** Toolbar contribution invoked by FControlRigEditModeToolkit::BuildToolBar via the AnimToolsExtension hook. */
-	static void FillToolbar(FToolBarBuilder& InBuilder)
-	{
-		InBuilder.AddToolBarButton(
-			FUIAction(
-				FExecuteAction::CreateStatic(&ToggleActiveSequencerTimePosing),
-				FCanExecuteAction::CreateStatic(&CanToggleActiveSequencerTimePosing),
-				FIsActionChecked::CreateStatic(&IsActiveSequencerTimePosingActive)),
-			NAME_None,
-			LOCTEXT("TimePosingButton", "Time Posing"),
-			LOCTEXT("TimePosingButtonTooltip", "Toggle the Time Posing tool"),
-			FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.TweenTool")),
-			EUserInterfaceActionType::ToggleButton);
 	}
 
 	/** Adds FTimePosingSequencerExtension to every newly-created Sequencer view model. */
@@ -112,8 +95,11 @@ void FSequencerAnimToolsModule::StartupModule()
 
 
 	// Time Posing: register commands, the per-Sequencer MVVM extension, the curve editor adapter,
-	// and the ControlRig toolbar contribution.
+	// and the viewport toolbar entry.
 	UE::AIE::TimePosing::FTimePosingCommands::Register();
+
+	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateStatic(
+		&::UE::AIE::TimePosing::ViewportMenu::RegisterTimePosingToolbarEntry));
 
 	TimePosingViewModelExtensionHandle = ::UE::Sequencer::FSequencerEditorViewModel::OnRegisterDynamicExtensions()
 		.AddStatic(&::UE::AIE::TimePosing::Private::RegisterTimePosingExtension);
@@ -137,60 +123,6 @@ void FSequencerAnimToolsModule::StartupModule()
 		CurveEditorModule.GetAllToolBarMenuExtenders().Add(MoveTemp(MenuExtender));
 	}
 
-	TimePosingToolBarExtender = MakeShared<FExtender>();
-	TimePosingToolBarExtender->AddToolBarExtension(
-		TEXT("AnimToolsExtension"),
-		EExtensionHook::After,
-		/*CommandList=*/ nullptr,
-		FToolBarExtensionDelegate::CreateStatic(&::UE::AIE::TimePosing::Private::FillToolbar));
-
-	// SequencerAnimTools loads at Default phase but ControlRigEditor loads at PostEngineInit, so
-	// the module pointer is typically null here. Try now (in case load order is different) and
-	// otherwise wait for it via OnModulesChanged.
-	TryRegisterTimePosingToolBarExtender();
-	if (!bTimePosingToolBarExtenderRegistered)
-	{
-		ModulesChangedHandle = FModuleManager::Get().OnModulesChanged().AddRaw(this, &FSequencerAnimToolsModule::OnModulesChanged);
-	}
-}
-
-void FSequencerAnimToolsModule::TryRegisterTimePosingToolBarExtender()
-{
-	if (bTimePosingToolBarExtenderRegistered || !TimePosingToolBarExtender.IsValid())
-	{
-		return;
-	}
-
-	IControlRigEditorModule* ControlRigEditorModule = FModuleManager::GetModulePtr<IControlRigEditorModule>(TEXT("ControlRigEditor"));
-	if (!ControlRigEditorModule)
-	{
-		return;
-	}
-
-	const TSharedPtr<FExtensibilityManager> Manager = ControlRigEditorModule->GetEditModeToolbarExtensibilityManager();
-	if (!Manager.IsValid())
-	{
-		return;
-	}
-
-	Manager->AddExtender(TimePosingToolBarExtender);
-	bTimePosingToolBarExtenderRegistered = true;
-}
-
-void FSequencerAnimToolsModule::OnModulesChanged(FName ModuleName, EModuleChangeReason ChangeReason)
-{
-	if (ChangeReason != EModuleChangeReason::ModuleLoaded || ModuleName != TEXT("ControlRigEditor"))
-	{
-		return;
-	}
-
-	TryRegisterTimePosingToolBarExtender();
-
-	if (bTimePosingToolBarExtenderRegistered && ModulesChangedHandle.IsValid())
-	{
-		FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
-		ModulesChangedHandle.Reset();
-	}
 }
 
 void FSequencerAnimToolsModule::ShutdownModule()
@@ -209,27 +141,7 @@ void FSequencerAnimToolsModule::ShutdownModule()
 
 
 	// Time Posing teardown - reverse of StartupModule.
-	if (ModulesChangedHandle.IsValid())
-	{
-		FModuleManager::Get().OnModulesChanged().Remove(ModulesChangedHandle);
-		ModulesChangedHandle.Reset();
-	}
-
-	if (TimePosingToolBarExtender.IsValid())
-	{
-		if (bTimePosingToolBarExtenderRegistered)
-		{
-			if (IControlRigEditorModule* ControlRigEditorModule = FModuleManager::GetModulePtr<IControlRigEditorModule>(TEXT("ControlRigEditor")))
-			{
-				if (const TSharedPtr<FExtensibilityManager> Manager = ControlRigEditorModule->GetEditModeToolbarExtensibilityManager())
-				{
-					Manager->RemoveExtender(TimePosingToolBarExtender);
-				}
-			}
-		}
-		TimePosingToolBarExtender.Reset();
-		bTimePosingToolBarExtenderRegistered = false;
-	}
+	::UE::AIE::TimePosing::ViewportMenu::UnregisterTimePosingToolbarEntry();
 
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>(TEXT("CurveEditor")))
 	{

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
+#include "Math/Color.h"
 #include "TimePosing/TimePosingTypes.h"
 
 #include "TimePosingSettings.generated.h"
@@ -70,4 +71,23 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category="Time Posing")
 	bool bSetKeyOnBoundaries = false;
+
+	/**
+	 * Color of the solid full-weight band drawn between MiddleLeft and MiddleRight. Read on every
+	 * paint, so edits show up on an already-seeded range without re-activating the tool.
+	 *
+	 * The alpha is ignored - the renderer applies its own band opacity.
+	 */
+	UPROPERTY(config, EditAnywhere, Category="Time Posing", meta=(HideAlphaChannel))
+	FLinearColor CenterColor = UE::AIE::TimePosing::DefaultCenterColor;
+
+	/**
+	 * Color of the two falloff gradients (FarLeft to MiddleLeft, MiddleRight to FarRight) and of
+	 * the four anchor bars. Read on every paint.
+	 *
+	 * The alpha is ignored - each gradient fades from fully transparent at its outer edge to the
+	 * renderer's own opacity at the full-weight boundary.
+	 */
+	UPROPERTY(config, EditAnywhere, Category="Time Posing", meta=(HideAlphaChannel))
+	FLinearColor FalloffColor = UE::AIE::TimePosing::DefaultFalloffColor;
 };

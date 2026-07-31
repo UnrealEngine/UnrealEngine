@@ -378,14 +378,10 @@ void FControlRigEditorModule::StartupModule()
 	}
 
 	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Register();
-
-	EditModeToolbarExtensibilityManager = MakeShared<FExtensibilityManager>();
 }
 
 void FControlRigEditorModule::ShutdownModule()
 {
-	EditModeToolbarExtensibilityManager.Reset();
-
 	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Unregister();
 
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>("CurveEditor"))

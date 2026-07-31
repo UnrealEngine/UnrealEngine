@@ -21,8 +21,15 @@ namespace UE::AIE::TimePosing
 		{
 		}
 
-		/** Toggle the Time Posing tool. Bound by FCurveEditorTimePosingToolExtension::BindCommands. */
+		/**
+		 * Toggle the Time Posing tool. Bound by FCurveEditorTimePosingToolExtension::BindCommands
+		 * for the curve editor's tool list, and by the viewport menu's command list, which is
+		 * appended to the level editor's global actions so the chord works over the viewport.
+		 */
 		TSharedPtr<FUICommandInfo> ActivateTimePosingTool;
+
+		/** Toggle UTimePosingSettings::bCenterOnCurrentFrame. Bound alongside ActivateTimePosingTool. */
+		TSharedPtr<FUICommandInfo> ToggleCenterOnCurrentFrame;
 
 		virtual void RegisterCommands() override;
 	};

@@ -32,8 +32,8 @@ namespace UE::AIE::TimePosing::Private
 		const FVector2D BarOffset(LocalX - HalfWidth, 0.0);
 
 		const FLinearColor BarColor = bHighlighted
-			? FMath::Lerp(InCtx.BaseColor, FLinearColor::White, 0.35f).CopyWithNewOpacity(1.0f)
-			: InCtx.BaseColor.CopyWithNewOpacity(0.9f);
+			? FMath::Lerp(InCtx.FalloffColor, FLinearColor::White, 0.35f).CopyWithNewOpacity(1.0f)
+			: InCtx.FalloffColor.CopyWithNewOpacity(0.9f);
 
 		const FGeometry BarGeometry = InCtx.Geometry.MakeChild(BarSize, FSlateLayoutTransform(BarOffset));
 
@@ -63,11 +63,11 @@ namespace UE::AIE::TimePosing::Private
 		const FGeometry GradientGeometry = InCtx.Geometry.MakeChild(Size, FSlateLayoutTransform(Offset));
 
 		const FLinearColor StartColor = bAscending
-			? InCtx.BaseColor.CopyWithNewOpacity(FalloffOuterOpacity)
-			: InCtx.BaseColor.CopyWithNewOpacity(FalloffInnerOpacity);
+			? InCtx.FalloffColor.CopyWithNewOpacity(FalloffOuterOpacity)
+			: InCtx.FalloffColor.CopyWithNewOpacity(FalloffInnerOpacity);
 		const FLinearColor EndColor = bAscending
-			? InCtx.BaseColor.CopyWithNewOpacity(FalloffInnerOpacity)
-			: InCtx.BaseColor.CopyWithNewOpacity(FalloffOuterOpacity);
+			? InCtx.FalloffColor.CopyWithNewOpacity(FalloffInnerOpacity)
+			: InCtx.FalloffColor.CopyWithNewOpacity(FalloffOuterOpacity);
 
 		TArray<FSlateGradientStop> Stops;
 		Stops.Add(FSlateGradientStop(FVector2D(0.0, 0.0), StartColor));
@@ -103,7 +103,7 @@ namespace UE::AIE::TimePosing::Private
 			FillGeometry.ToPaintGeometry(),
 			FAppStyle::GetBrush(TEXT("WhiteBrush")),
 			InCtx.DrawEffects,
-			InCtx.MiddleColor.CopyWithNewOpacity(FullWeightFillOpacity));
+			InCtx.CenterColor.CopyWithNewOpacity(FullWeightFillOpacity));
 	}
 }
 
