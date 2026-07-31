@@ -20,7 +20,7 @@ namespace UE::PoseSearch
 	struct FSearchContext;
 } // namespace UE::PoseSearch
 
-class POSESEARCH_API UE_DEPRECATED(5.8, "Use FPoseSearchFilter instead") IPoseSearchFilter
+class UE_DEPRECATED(5.8, "Use FPoseSearchFilter instead") IPoseSearchFilter
 {
 public:
 	virtual ~IPoseSearchFilter() {}
