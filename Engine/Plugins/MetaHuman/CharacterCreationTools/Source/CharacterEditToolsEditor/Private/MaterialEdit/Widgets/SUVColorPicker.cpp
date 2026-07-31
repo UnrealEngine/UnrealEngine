@@ -134,21 +134,31 @@ FReply SUVColorSwatch::OnMouseButtonUp(const FGeometry& InGeometry, const FPoint
 	return FReply::Unhandled();
 }
 
-void SUVColorSwatch::OnMouseLeave(const FPointerEvent& MouseEvent)
+void SUVColorSwatch::OnMouseLeave(const FPointerEvent& InMouseEvent)
 {
-	SCompoundWidget::OnMouseLeave(MouseEvent);
+	SCompoundWidget::OnMouseLeave(InMouseEvent);
 
 	if (!bIsDragging)
 	{
 		return;
 	}
 
-	// The pointer left mid-drag. This happens when a modal dialog steals input (e.g. the high-resolution-texture
-	// confirmation popped by the edit), so OnMouseButtonUp never fires to end the drag. End it here exactly as
-	// OnMouseButtonUp would: commit the final value (bIsDragging == false maps to a committed, non-interactive
-	// edit) and release the mouse capture taken on mouse-down. Both are required: without the commit the edit is
-	// left as a dangling interactive change, and without releasing capture the widget holds it indefinitely while
-	// OnMouseMove keeps re-asserting bIsDragging (it runs only while capture is held).
+	// Slate delivers this to the capturing widget as soon as the cursor moves outside it, and hit-testing uses the
+	// real cursor position rather than the virtual one advanced by raw deltas in OnMouseMove. So an ordinary drag
+	// leaves the swatch constantly, and ending it here would defeat that clamping, whose whole purpose is to hold
+	// the selection at the edge while the cursor carries on past it. While the button is still held there is
+	// nothing to end.
+	if (InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		return;
+	}
+
+	// The button is no longer held, yet OnMouseButtonUp never arrived, so the press was consumed elsewhere: input
+	// was stolen mid-drag, e.g. by the high-resolution-texture confirmation dialog popped by the edit. End the drag
+	// exactly as OnMouseButtonUp would: commit the final value (bIsDragging == false maps to a committed,
+	// non-interactive edit) and release the capture taken on mouse-down. Both are required: without the commit the
+	// edit is left as a dangling interactive change, and without releasing capture the widget holds it indefinitely
+	// while OnMouseMove keeps re-asserting bIsDragging (it runs only while capture is held).
 	bIsDragging = false;
 
 	const FVector2f NewUV = SwatchPositionToUV(LastSwatchPosition, GetTickSpaceGeometry().GetLocalSize());
