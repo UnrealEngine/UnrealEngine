@@ -18,6 +18,7 @@ struct FClassInfo
 	uint64 SuperId = 0;
 	const TCHAR* Name = nullptr;
 	const TCHAR* PathName = nullptr;
+	const TCHAR* DisplayName = nullptr;
 };
 
 enum class EObjectInfoFlags : uint8

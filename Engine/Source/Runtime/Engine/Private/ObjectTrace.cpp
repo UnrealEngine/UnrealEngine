@@ -21,6 +21,7 @@ UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Type)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, SuperId)
 	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Name)
 	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, Path)
+	UE_TRACE_MINIMAL_EVENT_FIELD(UE::Trace::WideString, DisplayName)
 UE_TRACE_MINIMAL_EVENT_END()
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Object)
@@ -407,6 +408,10 @@ void FObjectTrace::OutputType(const UStruct* InType)
 	OutputType(InType->GetSuperStruct());
 
 	const FString TypePathName = InType->GetPathName();
+#if WITH_EDITORONLY_DATA
+	const FString TypeDisplayName = InType->GetDisplayNameText().ToString();
+#endif
+	
 	TCHAR TypeName[FName::StringBufferSize];
 	const uint32 TypeNameLength = InType->GetFName().ToString(TypeName);
 
@@ -414,6 +419,9 @@ void FObjectTrace::OutputType(const UStruct* InType)
 		<< Type.Id(ObjectId)
 		<< Type.SuperId(GetObjectId(InType->GetSuperStruct()))
 		<< Type.Name(TypeName, TypeNameLength)
+#if WITH_EDITORONLY_DATA
+		<< Type.DisplayName(*TypeDisplayName, TypeDisplayName.Len())
+#endif
 		<< Type.Path(*TypePathName, TypePathName.Len());
 }
 
