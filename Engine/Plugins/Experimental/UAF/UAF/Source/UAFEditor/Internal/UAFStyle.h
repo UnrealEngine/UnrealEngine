@@ -27,7 +27,9 @@ private:
 	UE_API void SetAssetWizardStyles();
 
 	UE_API void SetSetBindingStyles();
-	
+
+	UE_API void SetBindableValueStyles();
+
 	UE_API void SetBlendProfileStyles();
 };
 

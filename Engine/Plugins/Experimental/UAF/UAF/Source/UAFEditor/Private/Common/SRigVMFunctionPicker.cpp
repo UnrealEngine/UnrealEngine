@@ -3,7 +3,6 @@
 #include "Common/SRigVMFunctionPicker.h"
 
 #include "AnimNextRigVMAsset.h"
-#include "HAL/IConsoleManager.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Param/ParamType.h"
 #include "DetailLayoutBuilder.h"
@@ -16,11 +15,9 @@
 #include "Widgets/Views/STableRow.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Settings/UAFEditorUserSettings.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMFunctionPicker"
-
-// Defined in UAFBindableValueCustomization.cpp.
-extern TAutoConsoleVariable<bool> CVarShowBindingGuids;
 
 namespace UE::UAF::Editor
 {
@@ -84,8 +81,8 @@ class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker
 			.Font(bIsPrivateFunction ? FCoreStyle::GetDefaultFontStyle("Italic", 10) : FCoreStyle::GetDefaultFontStyle("Regular", 10))
 		];
 
-		// GUID (debug, gated by UAF.Editor.ShowBindingGuids). Only meaningful for function entries.
-		if (Entry->Type == SRigVMFunctionPicker::EEntryType::Function && CVarShowBindingGuids.GetValueOnGameThread())
+		// GUID (debug, gated by the show-binding-GUIDs editor setting). Only meaningful for function entries.
+		if (Entry->Type == SRigVMFunctionPicker::EEntryType::Function && GetDefault<UUAFEditorUserSettings>()->bShowBindingGuids)
 		{
 			TSharedPtr<SRigVMFunctionPicker::FFunctionEntry> FuncEntry = StaticCastSharedPtr<SRigVMFunctionPicker::FFunctionEntry>(Entry);
 			RowContent->AddSlot()

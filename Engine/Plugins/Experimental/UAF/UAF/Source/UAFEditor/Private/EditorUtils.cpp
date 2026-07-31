@@ -20,6 +20,7 @@
 #include "Variables/IVariableBindingType.h"
 #include "Widgets/SNullWidget.h"
 #include "Common/GraphEditorSchemaActions.h"
+#include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorUtils"
 
@@ -32,6 +33,48 @@ void FUtils::GetAllEntryNames(const UUAFRigVMAssetEditorData* InEditorData, TSet
 	{
 		OutNames.Add(Entry->GetEntryName());
 	}
+}
+
+FText FUtils::GetFriendlyTypeName(const FAnimNextParamType& InType)
+{
+	return UEdGraphSchema_K2::TypeToText(UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(InType));
+}
+
+namespace
+{
+
+// Recursion backing FUtils::FindCompatibleStructProperty; InOutVisited breaks cycles between mutually-referencing structs.
+bool FindCompatibleStructPropertyRecursive(const UStruct* InStruct, TFunctionRef<bool(const FAnimNextParamType&)> InIsPropertyTypeCompatible, TSet<const UStruct*>& InOutVisited)
+{
+	if (InStruct == nullptr || InOutVisited.Contains(InStruct))
+	{
+		return false;
+	}
+	InOutVisited.Add(InStruct);
+	for (TFieldIterator<FProperty> It(InStruct); It; ++It)
+	{
+		const FAnimNextParamType LeafType = FAnimNextParamType::FromProperty(*It);
+		if (LeafType.IsValid() && InIsPropertyTypeCompatible(LeafType))
+		{
+			return true;
+		}
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(*It))
+		{
+			if (FindCompatibleStructPropertyRecursive(StructProp->Struct, InIsPropertyTypeCompatible, InOutVisited))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+} // anonymous namespace
+
+bool FUtils::FindCompatibleStructProperty(const UStruct* InStruct, TFunctionRef<bool(const FAnimNextParamType&)> InIsPropertyTypeCompatible)
+{
+	TSet<const UStruct*> Visited;
+	return FindCompatibleStructPropertyRecursive(InStruct, InIsPropertyTypeCompatible, Visited);
 }
 
 static const int32 MaxNameLength = 100;
@@ -433,10 +476,7 @@ void FUtils::GetRigUnitStructMetadata(const UScriptStruct* Struct, FString& OutC
 	Struct->GetStringMetaDataHierarchical(FRigVMStruct::MenuDescSuffixMetaName, &OutMenuDescSuffixMetadata);
 }
 
-bool FUtils::OpenFunctionInWorkspace(
-	const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor,
-	const URigVMLibraryNode* FunctionNode,
-	FDocumentTracker::EOpenDocumentCause OpenCause)
+bool FUtils::OpenFunctionInWorkspace(const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, const URigVMLibraryNode* FunctionNode, FDocumentTracker::EOpenDocumentCause OpenCause)
 {
 	if (!FunctionNode)
 	{
@@ -468,6 +508,28 @@ bool FUtils::OpenFunctionInWorkspace(
 	}
 
 	return false;
+}
+
+bool FUtils::OpenAssetInWorkspace(const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, UObject* InAsset, FDocumentTracker::EOpenDocumentCause OpenCause)
+{
+	if (!InAsset)
+	{
+		return false;
+	}
+
+	// Attempt to open the asset-reference export relative to the currently document
+	const UE::Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
+	const FWorkspaceOutlinerItemExport RelativeAssetExport = Document.Export.GetRelativeAssetExport(InAsset);
+	const FWorkspaceOutlinerItemExport AssetExport = UE::UAF::UncookedOnly::FUtils::MakeAssetReferenceExport(InAsset, RelativeAssetExport);
+	if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
+	{
+		WorkspaceEditor->OpenExports({ AssetExport }, OpenCause);
+		return true;
+	}
+
+	WorkspaceEditor->OpenAssets({ FAssetData(InAsset) });
+
+	return true;
 }
 
 } // end namespace

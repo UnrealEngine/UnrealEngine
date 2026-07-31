@@ -14,6 +14,7 @@
 class UObject;
 class UStruct;
 class UScriptStruct;
+class FProperty;
 struct FAnimNextFunctionReference;
 struct FAnimNextParamType;
 struct FBindableValueBase;
@@ -50,12 +51,20 @@ namespace UE::UAF::UncookedOnly
 		// Owning object for this bindable-instance (root object provided to visitor pattern)
 		const UObject* GetOwningObject() const { return OwningObject; }
 
+		// "OwnerName.Property.Path" for diagnostics; the owner name alone when there is no sub-path.
+		UAFUNCOOKEDONLY_API FString GetBindablePath() const;
+
+		const FProperty* GetProperty() const { return Property; }
+
 		const FBindableValueBase* OwningBindable = nullptr;
 		const UScriptStruct* BindableType = nullptr;
 		const UObject* OwningObject = nullptr;
 
 		// Property path from OwningObject down to the BindableValue property
 		FString PropertyPath;
+
+		// FProperty representing the BindableValue, nullptr for a pin-struct root.
+		const FProperty* Property = nullptr;
 	};
 
 	using FBindableVisitor = TFunctionRef<void(const void* NodeMemory, const FUAFBindingSite& Site)>;
@@ -95,11 +104,11 @@ namespace UE::UAF::UncookedOnly
 			// Validates whether the function exists and is valid to call from InUsingObject,
 			static UE_API EBindingValidationResult ValidateFunctionReference(const FAnimNextFunctionReference& InFunction, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
 
-			// Validates whether the function has a single output signature, the output matches the required target-type and is valid to call from InUsingAsset
-			static UE_API EBindingValidationResult ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
+			// Validates whether the function has a single output signature, the output matches the required target-type and is valid to call from InUsingAsset. Sets OutSourceType to resolved source value type (the function return type)
+			static UE_API EBindingValidationResult ValidateFunctionBinding(const FAnimNextFunctionReference& InFunction, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr, FAnimNextParamType* OutSourceType = nullptr);
 
-			// Validates whether a property binding (variable / sub-property / function source) is resolvable from within InUsingAsset.
-			static UE_API EBindingValidationResult ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr);
+			// Validates whether a property binding (variable / sub-property / function source) is resolvable from within InUsingAsset. Sets OutSourceType to resolved source value type (binding type return type).
+			static UE_API EBindingValidationResult ValidatePropertyBinding(const FUAFPropertyBinding& InBinding, const FAnimNextParamType& InTargetType, const UObject* InUsingAsset, FName* OutResolvedFunctionName = nullptr, FAnimNextParamType* OutSourceType = nullptr);
 
 			// Whether the function has a single output signature and return type matches (or coerces to) InTargetType.
 			static UE_API bool CanFunctionBindToType(const FRigVMGraphFunctionHeader& InHeader, const FAnimNextParamType& InTargetType);

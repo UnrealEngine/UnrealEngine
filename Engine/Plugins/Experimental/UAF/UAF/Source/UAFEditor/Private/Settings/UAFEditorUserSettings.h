@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
+#include "Styling/SlateColor.h"
 #include "UAFEditorUserSettings.generated.h"
+
+struct FAnimNextParamType;
 
 /**
  * UAF Editor Settings that are unique per user.
@@ -32,6 +35,21 @@ public:
 	/** If true, when user starts PIE any UAF assets requiring compilation will automatically be compiled */
 	UPROPERTY(EditAnywhere, Category="UAF", Config)
 	bool bAutoCompileOutOfDateAssets = true;
+
+	/** If true, shows the GUIDs of variables and functions in the bindable-value picker popup. */
+	UPROPERTY(EditAnywhere, Category="UAF|Bindable Values", Config)
+	bool bShowBindingGuids = false;
+
+	/** If true, the bindable-value lozenge marks local (same-asset) bindings instead of shared/cross-asset ones. */
+	UPROPERTY(EditAnywhere, Category="UAF|Bindable Values", Config)
+	bool bMarkLocalBindings = false;
+
+	/** If true, the bindable-value coercion glyph is coloured by the coerced-from (source) type's pin colour. */
+	UPROPERTY(EditAnywhere, Category="UAF|Bindable Values", Config)
+	bool bColorCoercionBySourceType = true;
+
+	/** Coercion-glyph colour for a coerced-from source type: its pin colour when bColorCoercionBySourceType is on, else foreground. */
+	FSlateColor GetCoercionGlyphColor(const FAnimNextParamType& InSourceType) const;
 
 	/** Default columns to hide in the UAF Browser asset list. Applies to all browser instances (docked, sidebar, drawer). */
 	UPROPERTY(EditAnywhere, Category="UAF|Browser", Config)

@@ -81,12 +81,10 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 
 	if (WeakFilterAsset.Get() != nullptr)
 	{
-		OnIsContextSensitiveDelegate = FOnIsContextSensitive::CreateLambda([this]()
+		Args.OnIsContextSensitive = FOnIsContextSensitive::CreateLambda([this]()
 		{
 			return bIsContextSensitive;
 		});
-
-		Args.OnIsContextSensitive = &OnIsContextSensitiveDelegate;
 		Args.OnContextSensitivityChanged = FOnContextSensitivityChanged::CreateLambda([this](bool bInIsContextSensitive)
 		{
 			bIsContextSensitive = bInIsContextSensitive;

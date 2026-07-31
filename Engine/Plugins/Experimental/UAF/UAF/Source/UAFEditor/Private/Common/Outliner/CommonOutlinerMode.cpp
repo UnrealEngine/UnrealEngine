@@ -490,14 +490,7 @@ void FCommonOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutComm
 	RegisterToolMenus();
 }
 
-void FCommonOutlinerMode::OnItemClicked(FSceneOutlinerTreeItemPtr Item)
-{
-	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
-	HandleItemSelection(Selection);
-}
-
-void FCommonOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType,
-	const FSceneOutlinerItemSelection& Selection)
+void FCommonOutlinerMode::SetOutlinerSelection(const FSceneOutlinerItemSelection& Selection) const
 {
 	if (TSharedPtr<UE::Workspace::IWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin())
 	{
@@ -505,6 +498,21 @@ void FCommonOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item,
 	}
 
 	HandleItemSelection(Selection);
+}
+
+void FCommonOutlinerMode::OnItemClicked(FSceneOutlinerTreeItemPtr Item)
+{
+	SetOutlinerSelection(SceneOutliner->GetSelection());
+}
+
+void FCommonOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType,
+	const FSceneOutlinerItemSelection& Selection)
+{
+	// Mouse clicks go through OnItemClicked; handling them here too would let a drag-start hijack the shared details view.
+	if (SelectionType != ESelectInfo::OnMouseClick)
+	{
+		SetOutlinerSelection(Selection);
+	}
 }
 
 FReply FCommonOutlinerMode::OnKeyDown(const FKeyEvent& InKeyEvent)

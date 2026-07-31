@@ -617,6 +617,15 @@ void FAnimNextEditorModule::StartupModule()
 						return FRigVMGraphMathTypeDetailCustomization::MakeInstance();
 					}));
 			}
+
+			// Registered per-DetailsView (overriding the global) so the lozenge's "Go to" navigates within this workspace editor.
+			for (const FName BindableTypeName : BindableTypes)
+			{
+				InDetailsView->RegisterInstancedCustomPropertyTypeLayout(BindableTypeName, FOnGetPropertyTypeCustomizationInstance::CreateLambda([InWorkspaceEditor]()
+				{
+					return MakeShared<UE::UAF::Editor::FBindableValueCustomization>(InWorkspaceEditor);
+				}));
+			}
 		});
 
 	UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule& UolEditorModule = FModuleManager::LoadModuleChecked<UE::UniversalObjectLocator::IUniversalObjectLocatorEditorModule>("UniversalObjectLocatorEditor");

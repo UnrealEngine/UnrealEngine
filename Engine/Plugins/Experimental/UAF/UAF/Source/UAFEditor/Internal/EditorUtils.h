@@ -6,6 +6,7 @@
 #include "Param/ParamType.h"
 #include "EdGraphSchema_K2.h"
 #include "IWorkspaceEditor.h"
+#include "Templates/Function.h"
 
 struct FAnimNextVariableBindingData;
 class UUAFSystem;
@@ -33,6 +34,12 @@ struct FUtils
 
 	static UAFEDITOR_API FAnimNextParamType GetParameterTypeFromMetaData(const FStringView& InStringView);
 
+	// Blueprint-based display name for a value type
+	static UAFEDITOR_API FText GetFriendlyTypeName(const FAnimNextParamType& InType);
+
+	// Recursively traverse InStruct properties to find a compatible one, using InIsPropertyTypeCompatible
+	static UAFEDITOR_API bool FindCompatibleStructProperty(const UStruct* InStruct, TFunctionRef<bool(const FAnimNextParamType&)> InIsPropertyTypeCompatible);
+
 	static UAFEDITOR_API void GetFilteredVariableTypeTree(TArray<TSharedPtr<UEdGraphSchema_K2::FPinTypeTreeInfo>>& TypeTree, ETypeTreeFilter TypeTreeFilter);
 
 	static UAFEDITOR_API bool IsValidParameterNameString(FStringView InStringView, FText& OutErrorText);
@@ -45,10 +52,9 @@ struct FUtils
 
 	static UAFEDITOR_API void GetRigUnitStructMetadata(const UScriptStruct* Struct, FString& OutCategoryMetadata, FString& OutDisplayNameMetadata, FString& OutMenuDescSuffixMetadata);
 
-	static UAFEDITOR_API bool OpenFunctionInWorkspace(
-		const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor,
-		const URigVMLibraryNode* FunctionNode,
-		FDocumentTracker::EOpenDocumentCause OpenCause = FDocumentTracker::NavigatingCurrentDocument);
+	static UAFEDITOR_API bool OpenFunctionInWorkspace(const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, const URigVMLibraryNode* FunctionNode, FDocumentTracker::EOpenDocumentCause OpenCause = FDocumentTracker::NavigatingCurrentDocument);
+
+	static UAFEDITOR_API bool OpenAssetInWorkspace(const TSharedRef<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, UObject* InAsset, FDocumentTracker::EOpenDocumentCause OpenCause = FDocumentTracker::NavigatingCurrentDocument);
 };
 
 }

@@ -2,6 +2,7 @@
 
 #include "SVariablePicker.h"
 
+#include "EditorUtils.h"
 #include "Engine/Blueprint.h"
 #include "HAL/IConsoleManager.h"
 #include "IAnimNextUncookedOnlyModule.h"
@@ -16,11 +17,9 @@
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 #include "Variables/AnimNextSoftVariableReference.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Settings/UAFEditorUserSettings.h"
 
 #define LOCTEXT_NAMESPACE "SVariablePicker"
-
-// Defined in UAFBindableValueCustomization.cpp.
-extern TAutoConsoleVariable<bool> CVarShowBindingGuids;
 
 namespace UE::UAF::Editor
 {
@@ -36,10 +35,8 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 	FieldIterator->bAllowStructExpansion = Args.bAllowStructExpansion || bAutoExpand;
 	FieldExpander.bAllowStructExpansion  = Args.bAllowStructExpansion || bAutoExpand;
 
-	// Only request the post-slot when GUIDs are actually shown. Binding it forces SPropertyViewer into a
-	// multi-column row layout, where the (otherwise empty) post-widget column claims ~57% of every row and
-	// clamps the variable names. When unbound, rows use a single full-width column for the name.
-	const bool bShowBindingGuids = CVarShowBindingGuids.GetValueOnGameThread();
+	// Only request the post-slot when GUIDs are actually shown — no need for a trailing GUID widget otherwise.
+	const bool bShowBindingGuids = GetDefault<UUAFEditorUserSettings>()->bShowBindingGuids;
 
 	ChildSlot
 	[
@@ -69,13 +66,13 @@ void SVariablePicker::Construct(const FArguments& InArgs)
 				.ToolTipText(LOCTEXT("ContextSensitiveTooltip", "Whether to only display variables that are valid in the current context"))
 				.Visibility_Lambda([this]()
 				{
-					return Args.OnIsContextSensitive && Args.OnIsContextSensitive->IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
+					return Args.OnIsContextSensitive.IsBound() ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				.IsChecked_Lambda([this]()
 				{
-					if (Args.OnIsContextSensitive && Args.OnIsContextSensitive->IsBound())
+					if (Args.OnIsContextSensitive.IsBound())
 					{
-						return Args.OnIsContextSensitive->Execute() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						return Args.OnIsContextSensitive.Execute() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					}
 					return ECheckBoxState::Undetermined;
 				})
@@ -136,8 +133,7 @@ void SVariablePicker::RefreshEntries()
 								{
 									if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(VariableEntry->Type.GetValueTypeObject()))
 									{
-										TSet<const UScriptStruct*> Visited;
-										bPassesTypeFilter = HasCompatibleLeaf(ScriptStruct, Visited);
+										bPassesTypeFilter = FUtils::FindCompatibleStructProperty(ScriptStruct, [this](const FAnimNextParamType& InLeafType){ return IsDirectlyCompatible(InLeafType); });
 									}
 								}
 
@@ -284,7 +280,7 @@ TSharedRef<SWidget> SVariablePicker::HandleGenerateContainer(UE::PropertyViewer:
 
 TSharedPtr<SWidget> SVariablePicker::HandleGenerateFieldPostSlot(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TArrayView<const FFieldVariant> InFields)
 {
-	if (!CVarShowBindingGuids.GetValueOnGameThread())
+	if (!GetDefault<UUAFEditorUserSettings>()->bShowBindingGuids)
 	{
 		return nullptr;
 	}
@@ -365,8 +361,7 @@ TArray<FFieldVariant> SVariablePicker::FFieldIterator::GetFields(const UStruct* 
 			// Include struct-type properties that contain any compatible leaf at any depth (handles nested structs like FTransform -> FVector -> float)
 			if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
 			{
-				TSet<const UScriptStruct*> Visited;
-				if (Outer->HasCompatibleLeaf(StructProp->Struct, Visited))
+				if (FUtils::FindCompatibleStructProperty(StructProp->Struct, [this](const FAnimNextParamType& InLeafType){ return Outer->IsDirectlyCompatible(InLeafType); }))
 				{
 					Result.Add(FFieldVariant(Property));
 				}
@@ -403,31 +398,6 @@ bool SVariablePicker::IsDirectlyCompatible(const FAnimNextParamType& TestType) c
 		if (FParamUtils::GetCompatibility(Compat, TestType).IsCompatibleWithDataLoss())
 		{
 			return true;
-		}
-	}
-	return false;
-}
-
-bool SVariablePicker::HasCompatibleLeaf(const UScriptStruct* Struct, TSet<const UScriptStruct*>& Visited) const
-{
-	if (!Struct || Visited.Contains(Struct))
-	{
-		return false;
-	}
-	Visited.Add(Struct);
-	for (TFieldIterator<FProperty> PropIt(Struct); PropIt; ++PropIt)
-	{
-		FAnimNextParamType SubType = FAnimNextParamType::FromProperty(*PropIt);
-		if (SubType.IsValid() && IsDirectlyCompatible(SubType))
-		{
-			return true;
-		}
-		if (const FStructProperty* SP = CastField<FStructProperty>(*PropIt))
-		{
-			if (HasCompatibleLeaf(SP->Struct, Visited))
-			{
-				return true;
-			}
 		}
 	}
 	return false;

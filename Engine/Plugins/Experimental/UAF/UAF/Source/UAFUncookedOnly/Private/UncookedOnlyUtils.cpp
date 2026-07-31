@@ -57,6 +57,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Compilation/AnimNextGetFunctionHeaderCompileContext.h"
 #include "UObject/PropertyIterator.h"
+#include "RigVMModel/RigVMFunctionLibrary.h"
+#include "RigVMModel/Nodes/RigVMLibraryNode.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextUncookedOnlyUtils"
 
@@ -792,6 +794,118 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 	}
 
 	OutGraphs.Add(BindingGraph);
+}
+
+void FUtils::EnsureVariableIsPublic(UUAFRigVMAssetEditorData* InEditorData, FName InVariableName, bool bSetupUndoRedo)
+{
+	if (InEditorData == nullptr)
+	{
+		return;
+	}
+
+	if (IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(InEditorData->FindEntry(InVariableName)))
+	{
+		if (Export->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
+		{
+			FCompilationScope CompileScope(LOCTEXT("ForceVariablePublicJobName", "Force Variable Public Access"), GetAsset(InEditorData));
+			Export->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public, bSetupUndoRedo);
+		}
+	}
+}
+
+bool FUtils::HasSharedVariablesReference(const UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables)
+{
+	if (InEditorData == nullptr || InSharedVariables == nullptr)
+	{
+		return false;
+	}
+
+	bool bReferenced = false;
+	InEditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&bReferenced, InSharedVariables](const UUAFSharedVariablesEntry* InEntry)
+	{
+		if (InEntry->GetAsset() == InSharedVariables)
+		{
+			bReferenced = true;
+			return false;
+		}
+		return true;
+	});
+
+	return bReferenced;
+}
+
+void FUtils::EnsureFunctionIsPublic(const FAnimNextFunctionReference& InFunction)
+{
+	if (InFunction.IsNone())
+	{
+		return;
+	}
+
+	// ResolveFunctionHeader reads the owning asset's editor data directly when it is loaded (both public and private
+	// function exports), so it resolves a still-private function at bind time.
+	const FRigVMGraphFunctionHeader Header = ResolveFunctionHeader(InFunction);
+	if (!Header.IsValid())
+	{
+		return;
+	}
+
+	// MarkFunctionPublic is a public method on IRigVMClientHost (the concrete editor-data override is protected), so
+	// reach it through the interface.
+	UObject* HostObject = const_cast<UObject*>(Header.GetFunctionHostObject().GetObject());
+	IRigVMClientHost* FunctionHost = Cast<IRigVMClientHost>(HostObject);
+	if (FunctionHost == nullptr || FunctionHost->IsFunctionPublic(Header.Name))
+	{
+		return;
+	}
+
+	// Recompile the owning asset so it re-exports the now-public function; without this a referencing asset can't resolve
+	// it until the owner is next compiled (mirrors EnsureVariableIsPublic).
+	UUAFRigVMAsset* OwningAsset = nullptr;
+	if (UUAFRigVMAssetEditorData* HostEditorData = Cast<UUAFRigVMAssetEditorData>(HostObject))
+	{
+		OwningAsset = GetAsset(HostEditorData);
+	}
+
+	if (OwningAsset != nullptr)
+	{
+		FCompilationScope CompileScope(LOCTEXT("ForceFunctionPublicJobName", "Force Function Public Access"), OwningAsset);
+		FunctionHost->MarkFunctionPublic(Header.Name, true);
+	}
+	else
+	{
+		// No owning UAF asset (e.g. a non-UAF function host) — nothing to recompile, so just mark it public.
+		FunctionHost->MarkFunctionPublic(Header.Name, true);
+	}
+}
+
+bool FUtils::DoesFunctionExistInLiveLibrary(const FAnimNextFunctionReference& InFunction)
+{
+	// No Guid (legacy name-only reference) — nothing to match against; leave header resolution authoritative.
+	const FGuid TargetGuid = InFunction.GetFunctionGuid();
+	if (!TargetGuid.IsValid())
+	{
+		return true;
+	}
+
+	// Only a fully-loaded UAF owning asset will have a valid function library
+	const UUAFRigVMAsset* OwningAsset = Cast<UUAFRigVMAsset>(InFunction.GetObject().Get());
+	if (OwningAsset == nullptr || OwningAsset->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
+	{
+		return true;
+	}
+
+	const UUAFRigVMAssetEditorData* EditorData = GetEditorData(OwningAsset);
+	const URigVMFunctionLibrary* FunctionLibrary = EditorData->GetLocalFunctionLibrary();
+	if (FunctionLibrary == nullptr)
+	{
+		return true;
+	}
+
+	// Match by identity Guid (not name) so a renamed function isn't mistaken for a deleted one.
+	return FunctionLibrary->GetFunctions().ContainsByPredicate([&TargetGuid](const URigVMLibraryNode* InFunctionNode)
+	{
+		return InFunctionNode != nullptr && InFunctionNode->GetFunctionIdentifier().GetGuid() == TargetGuid;
+	});
 }
 
 bool FUtils::CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, FString* OutErrorMessage)
@@ -2193,8 +2307,8 @@ void FUtils::EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorDa
 	}
 
 	// GetAsset asserts on a null editor data, so resolve the owning asset only after the null guard above.
-	UUAFRigVMAsset* ThisAsset = GetAsset(InEditorData);
-	if (InSharedVariables == ThisAsset)
+	UUAFRigVMAsset* UsingAsset = GetAsset(InEditorData);
+	if (InSharedVariables == UsingAsset)
 	{
 		return;
 	}
@@ -2219,7 +2333,7 @@ void FUtils::EnsureSharedVariableDependency(UUAFRigVMAssetEditorData* InEditorDa
 		FString ErrorMessage;
 		if (CanAddSharedVariablesReference(InEditorData, InSharedVariables, &ErrorMessage))
 		{
-			FCompilationScope CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ThisAsset);
+			FCompilationScope CompilerResults(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), UsingAsset);
 			InEditorData->AddSharedVariables(InSharedVariables, bSetupUndoRedo, bPrintPythonCommands);
 		}
 		else

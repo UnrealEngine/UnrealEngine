@@ -185,24 +185,28 @@ FText SFieldName::GetToolTipText() const
 #if WITH_EDITORONLY_DATA
 	if (FProperty* PropertyPtr = Field.Get<FProperty>())
 	{
-		return FText::FormatOrdered(LOCTEXT("PropertyTooltip", "{0}\nProperty: {1} {2}")
-			, PropertyPtr->GetToolTipText()
+		const FText Detail = FText::FormatOrdered(LOCTEXT("PropertyTooltip", "Property: {0} {1}")
 			, FText::FromString(PropertyPtr->GetCPPType())
 			, FText::FromString(PropertyPtr->GetName()));
+		// Prepend the doc comment only when present, otherwise the tooltip starts with a blank line.
+		const FText Doc = PropertyPtr->GetToolTipText();
+		return Doc.IsEmpty() ? Detail : FText::FormatOrdered(LOCTEXT("DocAndDetail", "{0}\n{1}"), Doc, Detail);
 	}
 	if (UFunction* FunctionPtr = Field.Get<UFunction>())
 	{
 		const FProperty* ReturnType = FunctionPtr->GetReturnProperty();
-		return FText::FormatOrdered(LOCTEXT("FunctionTooltip", "{0}\nFunction: {1}\nReturns: {2}")
-			, FunctionPtr->GetToolTipText()
+		const FText Detail = FText::FormatOrdered(LOCTEXT("FunctionTooltip", "Function: {0}\nReturns: {1}")
 			, FText::FromString(FunctionPtr->GetName())
 			, (ReturnType ? FText::FromString(ReturnType->GetCPPType()) : FText::GetEmpty()));
+		const FText Doc = FunctionPtr->GetToolTipText();
+		return Doc.IsEmpty() ? Detail : FText::FormatOrdered(LOCTEXT("DocAndDetail", "{0}\n{1}"), Doc, Detail);
 	}
 	if (UField* FieldPtr = Field.Get<UField>())
 	{
-		return FText::FormatOrdered(LOCTEXT("FieldTooltip", "{0}\nType: {1}")
-			, FieldPtr->GetToolTipText()
+		const FText Detail = FText::FormatOrdered(LOCTEXT("FieldTooltip", "Type: {0}")
 			, FText::FromString(FieldPtr->GetName()));
+		const FText Doc = FieldPtr->GetToolTipText();
+		return Doc.IsEmpty() ? Detail : FText::FormatOrdered(LOCTEXT("DocAndDetail", "{0}\n{1}"), Doc, Detail);
 	}
 #endif
 	return FText::GetEmpty();

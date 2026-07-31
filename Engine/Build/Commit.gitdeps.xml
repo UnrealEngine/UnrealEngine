@@ -93099,6 +93099,7 @@
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Templates/BasicCharacter/T_DefaultCharacter.uasset" Hash="6edf5eafb79a6e4b7f53c95ee5c9baeac9dfb7d7" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Content/Templates/BasicCharacter/W_DefaultCharacter.uasset" Hash="f4acea907a80a4f1a8d0b9c00e148dba0e64733c" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Archive_16.svg" Hash="40630ec26e912804d30d6e0adffc0dbdc99a1120" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/ExternalBinding_16.svg" Hash="be4488b904121469c85f9b86846b506466f572e3" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/LabelBinding_16.svg" Hash="da3b193e24d8968a9d25dd3866b53faa3429afb5" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/LabelCollection_16.svg" Hash="cdc8214151efcbbdda1890cb8091343c1b3c891e" />
     <File Name="Engine/Plugins/Experimental/UAF/UAF/Resources/Icons/Label_16.svg" Hash="cdc8214151efcbbdda1890cb8091343c1b3c891e" />

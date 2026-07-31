@@ -56,8 +56,6 @@ private:
 
 	TWeakObjectPtr<UUAFRigVMAsset> WeakFilterAsset;
 
-	FOnIsContextSensitive OnIsContextSensitiveDelegate;
-
 	bool bIsContextSensitive = true;
 };
 
