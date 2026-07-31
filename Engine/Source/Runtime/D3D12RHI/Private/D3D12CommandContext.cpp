@@ -767,23 +767,9 @@ IRHIComputeContext* FD3D12DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 {
 	FRHIGPUMask GPUMask = FRHIGPUMask::All();
 
-	if (GPUMask.HasSingleIndex())
-	{
-		FD3D12Device* Device = GetAdapter().GetDevice(GPUMask.ToIndex());
-
-		FD3D12CommandContext* CmdContext;
-		switch (Pipeline)
-		{
-		default: checkNoEntry(); // fallthrough
-		case ERHIPipeline::Graphics    : CmdContext = Device->ObtainContextGraphics(); break;
-		case ERHIPipeline::AsyncCompute: CmdContext = Device->ObtainContextCompute();  break;
-		}
-
-		check(CmdContext->GetPhysicalGPUMask() == GPUMask);
-
-		return CmdContext;
-	}
-	else
+#if WITH_MGPU
+	// Multiple physical GPUs: fan the work out through a redirector context.
+	if (!GPUMask.HasSingleIndex())
 	{
 		FD3D12CommandContextRedirector* CmdContextRedirector = new FD3D12CommandContextRedirector(&GetAdapter(), GetD3DCommandQueueType(Pipeline), false);
 		CmdContextRedirector->SetPhysicalGPUMask(GPUMask);
@@ -805,6 +791,22 @@ IRHIComputeContext* FD3D12DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline
 
 		return CmdContextRedirector;
 	}
+#endif // WITH_MGPU
+
+	// Single physical GPU: return its context directly.
+	FD3D12Device* Device = GetAdapter().GetDevice(GPUMask.ToIndex());
+
+	FD3D12CommandContext* CmdContext;
+	switch (Pipeline)
+	{
+	default: checkNoEntry(); // fallthrough
+	case ERHIPipeline::Graphics    : CmdContext = Device->ObtainContextGraphics(); break;
+	case ERHIPipeline::AsyncCompute: CmdContext = Device->ObtainContextCompute();  break;
+	}
+
+	check(CmdContext->GetPhysicalGPUMask() == GPUMask);
+
+	return CmdContext;
 }
 
 void FD3D12DynamicRHI::RHICreateTransition(FRHITransition* Transition, const FRHITransitionCreateInfo& CreateInfo)
