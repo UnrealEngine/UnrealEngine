@@ -10,6 +10,7 @@
 #include "ModularTestLog.h"
 #include "MTFScopedSuspendErrorCapture.h"
 #include "Logging/LogVerbosity.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include <atomic>
 
 /** Rollout ratchet for capture-originated records: Drop attaches nothing to tests (ensures still surface
@@ -19,6 +20,13 @@ enum class EMTFSuppressedRecordBehavior : uint8
 	Drop,
 	Warn,
 	Error,
+};
+
+/** One error captured while no test owned the capture; a None category is an ensure and carries pre-formatted text. */
+struct FMTFDeferredLogRecord
+{
+	FName Category;
+	FString Message;
 };
 
 /**
@@ -41,6 +49,7 @@ public:
 
 	static constexpr int32 MaxCapturedSuppressed = 25;
 	static constexpr int32 MaxCapturedAmbientWarnings = 25;
+	static constexpr int32 MaxDeferredRecords = 10;
 
 	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
@@ -66,6 +75,7 @@ public:
 		UModularTest* Test = CurrentTest.load(std::memory_order_acquire);
 		if (!Test)
 		{
+			TryDeferredCapture(Message, Verbosity, Category);
 			return;
 		}
 
@@ -191,6 +201,8 @@ public:
 		UModularTest* Test = CurrentTest.load(std::memory_order_acquire);
 		if (!Test)
 		{
+			// Buffered for a failing suite phase AND logged: the gap marker must survive even if the window is discarded.
+			TryDeferredEnsureCapture(EnsureMessage);
 			LogUnattributed(FString::Printf(TEXT("[muted:gap] %ls"), *EnsureMessage));
 			return;
 		}
@@ -217,6 +229,12 @@ public:
 
 		Test->AddError(EnsureMessage);
 	}
+
+	// Buffers no-current-test errors (suite phases) instead of dropping them; the owner drains on
+	// phase failure and replays, or discards on success, so ambient noise never fails a green phase.
+	MODULARTESTFRAMEWORK_API void BeginDeferredWindow(bool bTolerateIgnoreListedErrors);
+	MODULARTESTFRAMEWORK_API void DiscardDeferredWindow();
+	MODULARTESTFRAMEWORK_API TArray<FMTFDeferredLogRecord> DrainDeferredWindow(int32& OutDroppedCount);
 
 	static MODULARTESTFRAMEWORK_API void RegisterActive(FErrorLogCapture* Capture);
 	static MODULARTESTFRAMEWORK_API void UnregisterActive(FErrorLogCapture* Capture);
@@ -261,6 +279,10 @@ private:
 		}
 	}
 
+	MODULARTESTFRAMEWORK_API void TryDeferredCapture(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category);
+	MODULARTESTFRAMEWORK_API void TryDeferredEnsureCapture(const FString& EnsureMessage);
+	void AppendDeferredRecord(const FName& Category, const TCHAR* Message);
+
 	static constexpr int32 MaxCapturedErrors = 10;
 	static constexpr const TCHAR* SuppressedCapMarker = TEXT("[muted:cap] (additional muted entries suppressed)");
 	static constexpr const TCHAR* AmbientCapMarker = TEXT("(additional warning-level log entries suppressed)");
@@ -272,8 +294,14 @@ private:
 	std::atomic<int32> FrameworkSuspendCount{0};
 	std::atomic<bool> bFailOnIgnoreListedErrors{true};
 	std::atomic<bool> bFrameworkDropMarkerLogged{false};
+	std::atomic<bool> bDeferredWindowOpen{false};
+	std::atomic<bool> bDeferredTolerant{false};
 	bool bSuspendLeakLogged = false;
 	FDelegateHandle EnsureFailedHandle;
+
+	FTransactionallySafeCriticalSection DeferredLock;
+	TArray<FMTFDeferredLogRecord> DeferredRecords;
+	int32 DeferredDroppedCount = 0;
 
 	// Set once in the constructor from project config; immutable after, so the capture paths read lock-free.
 	bool bCaptureWarningLogs = false;

@@ -1440,6 +1440,78 @@ void USelfTest_ExpectedErrorNotDowngradedToWarning::RunTest_Implementation(UModu
 #endif
 }
 
+void USelfTest_DeferredWindowBuffersUnownedErrors::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	const FString Section = TEXT("/Script/Engine.AutomationTestSettings");
+	const FString Key = TEXT("ErrorLogCategoriesToIgnore");
+
+	// SetArray dirties the Engine branch on inject AND restore; put the bit back so shutdown flush behavior is unchanged.
+	FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni);
+	const bool bEngineConfigWasDirty = EngineConfig && EngineConfig->Dirty;
+
+	TArray<FString> SavedCategories;
+	GConfig->GetArray(*Section, *Key, SavedCategories, GEngineIni);
+
+	TArray<FString> InjectedCategories = SavedCategories;
+	InjectedCategories.Add(TEXT("LogMTFSelfTestSynthetic"));
+	GConfig->SetArray(*Section, *Key, InjectedCategories, GEngineIni);
+
+	FErrorLogCapture Capture;
+
+	GConfig->SetArray(*Section, *Key, SavedCategories, GEngineIni);
+
+	if (EngineConfig)
+	{
+		EngineConfig->Dirty = bEngineConfigWasDirty;
+	}
+
+	Capture.Serialize(TEXT("Fired before any window"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUnlisted")));
+
+	Capture.BeginDeferredWindow(/*bTolerateIgnoreListedErrors=*/true);
+	Capture.Serialize(TEXT("Buffered error"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUnlisted")));
+	Capture.Serialize(TEXT("Warning is never buffered"), ELogVerbosity::Warning, FName(TEXT("LogMTFSelfTestUnlisted")));
+	Capture.Serialize(TEXT("Ignore-listed category dropped by a tolerant window"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSynthetic")));
+
+	Capture.SuspendCapture();
+	Capture.Serialize(TEXT("Suspended error is not buffered"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUnlisted")));
+	Capture.ResumeCapture();
+
+	Capture.HandleEnsureFailed("self-test ensure", "ModularTestSelfTests.cpp", 0, TEXT("window ensure fired"), TEXT("window ensure fired"));
+
+	int32 DroppedCount = 0;
+	TArray<FMTFDeferredLogRecord> Records = Capture.DrainDeferredWindow(DroppedCount);
+
+	AssertEqual_Int(TEXT("Window buffers the unowned error and the ensure"), Records.Num(), 2);
+	AssertEqual_Int(TEXT("Nothing dropped below the cap"), DroppedCount, 0);
+	AssertTrue(TEXT("Buffered error keeps category and message"), Records.Num() == 2 && Records[0].Category == FName(TEXT("LogMTFSelfTestUnlisted")) && Records[0].Message == TEXT("Buffered error"));
+	AssertTrue(TEXT("Buffered ensure has no category and formatted text"), Records.Num() == 2 && Records[1].Category.IsNone() && Records[1].Message.Contains(TEXT("window ensure fired")));
+
+	Capture.Serialize(TEXT("Fired after the drain"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUnlisted")));
+
+	int32 PostDrainDropped = 0;
+	AssertEqual_Int(TEXT("A drained window buffers nothing further"), Capture.DrainDeferredWindow(PostDrainDropped).Num(), 0);
+
+	Capture.BeginDeferredWindow(/*bTolerateIgnoreListedErrors=*/false);
+	Capture.Serialize(TEXT("Ignore-listed category kept by a strict window"), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestSynthetic")));
+
+	for (int32 RecordIndex = 0; RecordIndex < FErrorLogCapture::MaxDeferredRecords + 4; ++RecordIndex)
+	{
+		Capture.Serialize(*FString::Printf(TEXT("Ring entry %d"), RecordIndex), ELogVerbosity::Error, FName(TEXT("LogMTFSelfTestUnlisted")));
+	}
+
+	int32 RingDropped = 0;
+	TArray<FMTFDeferredLogRecord> RingRecords = Capture.DrainDeferredWindow(RingDropped);
+
+	AssertEqual_Int(TEXT("Ring caps at the record limit"), RingRecords.Num(), FErrorLogCapture::MaxDeferredRecords);
+	AssertEqual_Int(TEXT("Ring counts the evicted records"), RingDropped, 5);
+	AssertTrue(TEXT("Ring keeps the newest record"), RingRecords.Num() > 0 && RingRecords.Last().Message == FString::Printf(TEXT("Ring entry %d"), FErrorLogCapture::MaxDeferredRecords + 3));
+	AssertTrue(TEXT("Ring evicts the strict-window record first"), RingRecords.Num() > 0 && RingRecords[0].Message.StartsWith(TEXT("Ring entry")));
+#else
+	AddError(TEXT("Deferred-window test requires WITH_MODULAR_TEST_RUNNER"));
+#endif
+}
+
 void USelfTest_RequireEqualName::RunTest_Implementation(UModularTestSuite* Suite)
 {
 	{

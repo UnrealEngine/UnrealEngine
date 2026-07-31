@@ -497,6 +497,16 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// The deferred window buffers no-current-test errors and ensures, honors tolerance and suspend scopes,
+// ring-keeps the newest records past the cap, and drains exactly once. Stack-local capture, as above.
+UCLASS()
+class USelfTest_DeferredWindowBuffersUnownedErrors : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 UCLASS()
 class USelfTest_RequireEqualName : public UModularTest
 {

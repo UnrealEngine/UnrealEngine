@@ -1124,6 +1124,7 @@ void FModularTestExecutor::Cleanup()
 		bErrorCaptureRegistered = false;
 	}
 	ErrorCapture->SetCurrentTest(nullptr);
+	ErrorCapture->DiscardDeferredWindow();
 	// Leave Test->Shim alive: Test outlives the executor in cancel paths, and post-dispatch
 	// queries of Test->GetExecutionInfo() need a live shim. Shim is destroyed on Test GC.
 	CurrentTestScope.Reset();
@@ -1684,7 +1685,9 @@ void FModularTestExecutor::ExecuteSuiteLifecycle(const FString& FullTestPath, UM
 	bSuiteSetupGateSkippedFromFailure = false;
 	bTeardownCountSuppressed = false;
 
-	// TODO: suite-phase window unowned by error capture (ambient boot errors would fail every entry); re-own via ErrorCapture->SetCurrentTest when quiet.
+	// Suite phases run with no current test on the capture; the window buffers their errors and
+	// FinishAndReportSuiteLifecycle replays them only if the phase fails, so ambient noise cannot fail a green phase.
+	ErrorCapture->BeginDeferredWindow(!Suite->ShouldFailOnIgnoreListedErrors());
 
 	TSharedRef<FControlFlow> Flow = MakeShared<FControlFlow>();
 	CurrentFlow = Flow;
@@ -1733,10 +1736,50 @@ void FModularTestExecutor::ExecuteSuiteLifecycle(const FString& FullTestPath, UM
 	Flow->ExecuteFlow();
 }
 
+// Replays the records the window buffered for a failed suite phase, skipping any that restate an
+// entry already on the report (the phase's own failure summary and the backend reason it embeds).
+static void AppendDeferredRecordsToInfo(FAutomationTestExecutionInfo& Info, const TArray<FMTFDeferredLogRecord>& DeferredRecords, int32 DroppedCount)
+{
+	for (const FMTFDeferredLogRecord& Record : DeferredRecords)
+	{
+		bool bAlreadyReported = false;
+
+		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
+		{
+			if (Entry.Event.Message.IsEmpty())
+			{
+				continue;
+			}
+
+			if (Entry.Event.Message.Contains(Record.Message) || Record.Message.Contains(Entry.Event.Message))
+			{
+				bAlreadyReported = true;
+				break;
+			}
+		}
+
+		if (bAlreadyReported)
+		{
+			continue;
+		}
+
+		const FString RecordText = Record.Category.IsNone() ? Record.Message : FString::Printf(TEXT("[%ls] %ls"), *Record.Category.ToString(), *Record.Message);
+		Info.AddEvent(FAutomationEvent(EAutomationEventType::Error, RecordText), 0, false);
+	}
+
+	if (DroppedCount > 0)
+	{
+		Info.AddEvent(FAutomationEvent(EAutomationEventType::Error, FString::Printf(TEXT("(%d earlier error-level log entries during the suite phase not shown)"), DroppedCount)), 0, false);
+	}
+}
+
 void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 {
 	FAutomationTestExecutionInfo Info;
 	Info.Duration = FPlatformTime::Seconds() - TestStartTime;
+
+	int32 DeferredDroppedCount = 0;
+	TArray<FMTFDeferredLogRecord> DeferredRecords = ErrorCapture->DrainDeferredWindow(DeferredDroppedCount);
 
 	UModularSuiteLifecycleTest* LifecycleTest = CurrentLifecycleTest.Get();
 	UModularTestSuite* Suite = CurrentSuite.Get();
@@ -1786,6 +1829,8 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 				Suite->SetShouldSkipTests(true, TEXT("Suite setup assertion failed"), /*bFromFailure=*/true);
 				bSuiteSetupFailed = true;
 			}
+
+			AppendDeferredRecordsToInfo(Info, DeferredRecords, DeferredDroppedCount);
 
 			Info.bSuccessful = false;
 			++NumFailed;
@@ -1838,6 +1883,8 @@ void FModularTestExecutor::FinishAndReportSuiteLifecycle()
 
 			if (bSuiteErrorsBeyondFence || bCapturedErrors)
 			{
+				AppendDeferredRecordsToInfo(Info, DeferredRecords, DeferredDroppedCount);
+
 				Info.bSuccessful = false;
 				++NumFailed;
 
