@@ -1854,7 +1854,7 @@ bool FBasePassMeshProcessor::Process(
 		uint8 StencilValue = 0;
 		if (bSubstrateDufferPassEnabled)
 		{
-			// Set material's decal responsness through stencil bit. This is only used when Substrate DBuffer pass is enabled.
+			// Set material's decal responsiveness through stencil bit. This is only used when Substrate DBuffer pass is enabled.
 			// This 'stencil marking' allows Substrate's DBuffer pass to blend decal appropriately. It is only used for Simple 
 			// and Single materials, as other materials (Complex, ...) get decal applied during the base pass.
 			const uint8 SubstrateMaterialType	= MaterialResource.MaterialGetSubstrateMaterialType_RenderThread();
@@ -1873,7 +1873,8 @@ bool FBasePassMeshProcessor::Process(
 		}
 		else
 		{
-			const bool bCastShadow = PrimitiveSceneProxy ? PrimitiveSceneProxy->CastsDynamicShadow() : true;
+			// First person always disables shadows, but we need self-shadowing on it
+			const bool bCastShadow = PrimitiveSceneProxy ? PrimitiveSceneProxy->CastsDynamicShadow() || PrimitiveSceneProxy->IsFirstPerson() : true;
 
 			StencilValue = 
 			  GET_STENCIL_BIT_MASK(RECEIVE_DECAL, PrimitiveSceneProxy ? !!PrimitiveSceneProxy->ReceivesDecals() : 0x00)
