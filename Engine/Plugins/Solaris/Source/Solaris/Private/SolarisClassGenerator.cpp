@@ -176,20 +176,20 @@ struct AUTORTFM_DISABLE FSolPropertyGenerator
 
 	FProperty* Add(const uLang::CUTF8String& ParamName, const uLang::CTypeBase* Type, EPropertyFlags PropertyFlags, const uLang::CAstNode* LocalAstNode = nullptr)
 	{
-		return AddCanonicalized(ParamName, ParamName, &uLang::SemanticTypeUtils::Canonicalize(*Type), PropertyFlags, LocalAstNode);
+		return AddCanonicalized(ParamName, ParamName, &uLang::SemanticTypeUtils::Canonicalize(*Type), PropertyFlags, false, LocalAstNode);
 	}
 
-	FProperty* Add(const uLang::CUTF8String& ParamName, const uLang::CUTF8String& CrcParamName, const uLang::CTypeBase* Type, EPropertyFlags PropertyFlags, const uLang::CAstNode* LocalAstNode = nullptr)
+	FProperty* Add(const uLang::CUTF8String& ParamName, const uLang::CUTF8String& CrcParamName, const uLang::CTypeBase* Type, EPropertyFlags PropertyFlags, bool bIsNativeRepresentation, const uLang::CAstNode* LocalAstNode = nullptr)
 	{
-		return AddCanonicalized(ParamName, CrcParamName, &uLang::SemanticTypeUtils::Canonicalize(*Type), PropertyFlags, LocalAstNode);
+		return AddCanonicalized(ParamName, CrcParamName, &uLang::SemanticTypeUtils::Canonicalize(*Type), PropertyFlags, bIsNativeRepresentation, LocalAstNode);
 	}
 
-	FProperty* AddCanonicalized(const uLang::CUTF8String& ParamName, const uLang::CTypeBase* CanonicalizedType, EPropertyFlags PropertyFlags, const uLang::CAstNode* LocalAstNode = nullptr)
+	FProperty* AddCanonicalized(const uLang::CUTF8String& ParamName, const uLang::CTypeBase* CanonicalizedType, EPropertyFlags PropertyFlags, bool bIsNativeRepresentation, const uLang::CAstNode* LocalAstNode = nullptr)
 	{
-		return AddCanonicalized(ParamName, ParamName, CanonicalizedType, PropertyFlags, LocalAstNode);
+		return AddCanonicalized(ParamName, ParamName, CanonicalizedType, PropertyFlags, bIsNativeRepresentation, LocalAstNode);
 	}
 
-	FProperty* AddCanonicalized(const uLang::CUTF8String& ParamName, const uLang::CUTF8String& CrcParamName, const uLang::CTypeBase* CanonicalizedType, EPropertyFlags PropertyFlags, const uLang::CAstNode* LocalAstNode = nullptr)
+	FProperty* AddCanonicalized(const uLang::CUTF8String& ParamName, const uLang::CUTF8String& CrcParamName, const uLang::CTypeBase* CanonicalizedType, EPropertyFlags PropertyFlags, bool bIsNativeRepresentation, const uLang::CAstNode* LocalAstNode = nullptr)
 	{
 		const uLang::CAstNode* MyAstNode = LocalAstNode ? LocalAstNode : AstNode;
 
@@ -219,7 +219,7 @@ struct AUTORTFM_DISABLE FSolPropertyGenerator
 			}
 
 			Verse::FPropertyGenerator Generator(ClassGenerator, &ClassGenerator->GetBuildParams(), MyAstNode);
-			if (!Generator.ValidateProperty(FName(ParamName.AsCString()), CanonicalizedType, Property, true))
+			if (!Generator.ValidateProperty(FName(ParamName.AsCString()), CanonicalizedType, Property, bIsNativeRepresentation))
 			{
 				ClassGenerator->GetDiagnostics()->AppendGlitch(
 					{ uLang::EDiagnostic::ErrAssembler_Internal,
@@ -802,7 +802,7 @@ void FSolClassGenerator::Prepare(const Verse::FInitOrValidateUVerseStruct& InitO
 		{
 			// Append property to end of list so order is correct
 			uLang::CUTF8String PropertyName = uLang::CUTF8String("Elem%i", ElemIdx);
-			FProperty* GeneratedProperty = PropertyGenerator.AddCanonicalized(PropertyName, CanonicalElementType, CPF_None);
+			FProperty* GeneratedProperty = PropertyGenerator.AddCanonicalized(PropertyName, CanonicalElementType, CPF_None, false);
 			check(GeneratedProperty);
 			ElemIdx++;
 		}
@@ -1273,7 +1273,7 @@ void FSolClassGenerator::CreateDataProperty(FSolarisScopeBindingData* BindingDat
 		PropertyFlags |= EPropertyFlags::CPF_BlueprintReadOnly;
 	}
 
-	FProperty* DataProperty = PropertyGenerator.Add(PropertyName, CrcPropertyName, BaseDataDef.GetType(), PropertyFlags, LocusExpr);
+	FProperty* DataProperty = PropertyGenerator.Add(PropertyName, CrcPropertyName, BaseDataDef.GetType(), PropertyFlags, DataDefinition->IsNativeRepresentation(), LocusExpr);
 
 	// Process custom attributes with handlers, if any
 	if (BindingData->ImportType == ESolarisImportType::Verse)

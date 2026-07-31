@@ -1681,12 +1681,13 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendParamsDefStart(StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs,
 			string paramsStructName, string paramsGenFlags, bool appendOffset)
 		{
+			EPropertyFlags propertyFlags = property.Outer is not UhtProperty && context.IsLegacy ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
 			builder
 				.AppendTabs(tabs)
 				.Append($"const UECodeGen_Private::{paramsStructName} {identifier.MakeStatics()} = {{ ")
 				.AppendUTF8LiteralString(property.EngineName).Append(", ")
 				.AppendNotifyFunc(property).Append(", ")
-				.AppendFlags(property.PropertyFlags).Append(", ")
+				.AppendFlags(propertyFlags).Append(", ")
 				.Append(paramsGenFlags).Append(", ");
 
 			if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterFound))
@@ -1776,10 +1777,23 @@ namespace EpicGames.UHT.Types
 		public virtual StringBuilder AppendParamsPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
 			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
-			{ 
+			{
 				child.Property.AppendParamsPtr(builder, context, child.Identifier, tabs);
 			}
-			builder.AppendTabs(tabs).Append($"(const UECodeGen_Private::FPropertyParamsBase*)&{identifier.MakeStatics()},\r\n");
+			AppendParamsPtr(builder, identifier, tabs);
+			return builder;
+		}
+
+		/// <summary>
+		/// Append just the given property to the params ptr.
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		public static StringBuilder AppendParamsPtr(StringBuilder builder, UhtCppIdentifier identifier, int tabs)
+		{
+			builder.Append($"{tabs.Tabs}(const UECodeGen_Private::FPropertyParamsBase*)&{identifier.MakeStatics()},\r\n");
 			return builder;
 		}
 		#endregion
@@ -1895,6 +1909,7 @@ namespace EpicGames.UHT.Types
 		public static StringBuilder AppendConstInitDefStart(StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, 
 			Action<StringBuilder>? outerFunc, string? offset, int tabs, string engineClassName)
 		{
+			EPropertyFlags propertyFlags = property.Outer is not UhtProperty && context.IsLegacy ? property.PropertyFlags : (property.PropertyFlags & ~EPropertyFlags.VerseOnly);
 			string? typePrefix = property.HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
 			string? typeSuffix = property.HasGetterOrSetter ? ">" : null;
 			builder.AppendTabs(tabs)
@@ -1965,7 +1980,7 @@ namespace EpicGames.UHT.Types
 			{
 				builder.Append(".RepNotifyFuncUTF8 = UTF8TEXT(").AppendUTF8LiteralString(property.RepNotifyName).Append("), ");
 			}
-			builder.Append(".PropertyFlags = ").AppendFlags(property.PropertyFlags).Append(", ");
+			builder.Append(".PropertyFlags = ").AppendFlags(propertyFlags).Append(", ");
 
 			builder.Append(".ArrayDim = ").AppendArrayDim(property, context).Append(", ");
 

@@ -1011,6 +1011,7 @@ namespace EpicGames.UHT.Parsers
 			if (propertyMacroType.IsVerseField())
 			{
 				newProperty.PropertyExportFlags |= UhtPropertyExportFlags.IsWrappedInRestValue;
+				newProperty.PropertyFlags |= EPropertyFlags.VerseOnly;
 			}
 
 			// Adjust the name for verse
