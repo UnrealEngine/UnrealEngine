@@ -9,11 +9,9 @@ using namespace UE::Geometry;
 
 /**
  * Find point on Detail mesh that corresponds to point on Base mesh.
- * Strategy is:
- *    1) cast a ray inwards along -Normal from BasePoint + Thickness*Normal
- *    2) cast a ray outwards along Normal from BasePoint
- *    3) cast a ray inwards along -Normal from BasePoint
- * We take (1) preferentially, and then (2), and then (3)
+ *
+ * Cast a single ray from the top of the projection cage (BasePoint + Thickness*Normal)
+ * inwards along -Normal for a length of 2*Thickness. Choose nearest triangle along that ray.
  *
  * If all of those fail, if bFailToNearestPoint is true we fall back to nearest-point,
  *
@@ -31,38 +29,19 @@ const void* UE::Geometry::GetDetailMeshTrianglePoint_Raycast(
 {
 	// TODO: should we check normals here? inverse normal should probably not be considered valid
 
-	// shoot rays forwards and backwards
-	const FRay3d InwardRay(BasePoint + Thickness * BaseNormal, -BaseNormal);
-	const FRay3d ForwardRay(BasePoint, BaseNormal);
-	const FRay3d BackwardRay(BasePoint, -BaseNormal);
-	int32 ForwardHitTID = IndexConstants::InvalidID, InwardHitTID = IndexConstants::InvalidID, BackwardHitTID = IndexConstants::InvalidID;
-	double ForwardHitDist, InwardHitDist, BackwardHitDist = TNumericLimits<float>::Max();
+	// Cast a single ray from the top of the projection cage (BasePoint + Thickness*Normal)
+	// straight down along -Normal for a length of 2*Thickness. FindNearestHitTriangle is
+	// backface agnostic, so we only need to traverse this ray once.
+	const FRay3d ProjectionRay(BasePoint + Thickness * BaseNormal, -BaseNormal);
 
 	IMeshSpatial::FQueryOptions Options;
-	Options.MaxDistance = Thickness;
+	Options.MaxDistance = 2.0 * Thickness;
 
 	int32 HitTID = IndexConstants::InvalidID;
 	FVector3d HitBaryCoords;
+	double HitDist = TNumericLimits<float>::Max();
 
-	// Inward hit test
-	const void* HitMesh = nullptr;
-	if (const void* InwardMesh = DetailSampler->FindNearestHitTriangle(InwardRay, InwardHitDist, InwardHitTID, HitBaryCoords, Options))
-	{
-		HitMesh = InwardMesh;
-		HitTID = InwardHitTID;
-	}
-	// Forward hit test
-	else if (const void* ForwardMesh = DetailSampler->FindNearestHitTriangle(ForwardRay, ForwardHitDist, ForwardHitTID, HitBaryCoords, Options))
-	{
-		HitMesh = ForwardMesh;
-		HitTID = ForwardHitTID;
-	}
-	// Backward hit test
-	else if (const void* BackwardMesh = DetailSampler->FindNearestHitTriangle(BackwardRay, BackwardHitDist, BackwardHitTID, HitBaryCoords, Options))
-	{
-		HitMesh = BackwardMesh;
-		HitTID = BackwardHitTID;
-	}
+	const void* HitMesh = DetailSampler->FindNearestHitTriangle(ProjectionRay, HitDist, HitTID, HitBaryCoords, Options);
 
 	// if we got a valid ray hit, use it
 	if (HitMesh && DetailSampler->IsTriangle(HitMesh, HitTID))
