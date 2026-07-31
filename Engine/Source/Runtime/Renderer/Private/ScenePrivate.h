@@ -1199,7 +1199,9 @@ public:
 	TArray<FExponentialHeightFogSceneInfo> ExponentialFogs;
 
 	/** The sky/atmosphere components of the scene. */
-	FSkyAtmosphereRenderSceneInfo* SkyAtmosphere;
+private:
+	TSharedPtr<FSkyAtmosphereRenderSceneInfo> SkyAtmosphere;
+public:
 
 	/** A value representing the state of the SkyAtmosphere to know if we need to update some psecific LUTs */
 	uint32 CachedTransmittanceAndMultiScatteringLUTsVersion;
@@ -1425,8 +1427,8 @@ public:
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override;
 	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) override;
-	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return SkyAtmosphere; }
-	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override { return SkyAtmosphere; }
+	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return HasSkyAtmosphere() ? SkyAtmosphere.Get() : nullptr; }
+	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override { return HasSkyAtmosphere() ? SkyAtmosphere.Get() : nullptr; }
 
 	inline uint32 GetCachedTransmittanceAndMultiScatteringLUTsVersion() const
 	{
@@ -1519,7 +1521,7 @@ public:
 
 	bool HasSkyAtmosphere() const
 	{
-		return (SkyAtmosphere != nullptr);
+		return (SkyAtmosphere != nullptr && SkyAtmosphereStack.Num() > 0);
 	}
 	bool HasVolumetricCloud() const
 	{

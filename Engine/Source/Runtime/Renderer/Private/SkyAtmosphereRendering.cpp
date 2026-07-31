@@ -618,17 +618,23 @@ bool IsLightAtmospherePerPixelTransmittanceEnabled(const FScene* Scene, const FV
 
 
 FSkyAtmosphereRenderSceneInfo::FSkyAtmosphereRenderSceneInfo(FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxyIn)
-	:SkyAtmosphereSceneProxy(SkyAtmosphereSceneProxyIn)
 {
-	CopyAtmosphereSetupToUniformShaderParameters(AtmosphereUniformShaderParameters, SkyAtmosphereSceneProxy.GetAtmosphereSetup());
-
-	// FSkyAtmosphereRenderSceneInfo must be created on the render thread to be able to create a multiframe uniform buffer. (see FScene::AddSkyAtmosphere)
-	check(IsInRenderingThread());
-	AtmosphereUniformBuffer = TUniformBufferRef<FAtmosphereUniformShaderParameters>::CreateUniformBufferImmediate(AtmosphereUniformShaderParameters, UniformBuffer_MultiFrame);
+	InitializeAtmosphere(SkyAtmosphereSceneProxyIn);
 }
 
 FSkyAtmosphereRenderSceneInfo::~FSkyAtmosphereRenderSceneInfo()
 {
+}
+
+void FSkyAtmosphereRenderSceneInfo::InitializeAtmosphere(FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxyIn)
+{
+	SkyAtmosphereSceneProxy = &SkyAtmosphereSceneProxyIn;
+	
+	CopyAtmosphereSetupToUniformShaderParameters(AtmosphereUniformShaderParameters, SkyAtmosphereSceneProxy->GetAtmosphereSetup());
+
+	// FSkyAtmosphereRenderSceneInfo must be created on the render thread to be able to create a multiframe uniform buffer. (see FScene::AddSkyAtmosphere)
+	check(IsInRenderingThread());
+	AtmosphereUniformBuffer = TUniformBufferRef<FAtmosphereUniformShaderParameters>::CreateUniformBufferImmediate(AtmosphereUniformShaderParameters, UniformBuffer_MultiFrame);
 }
 
 void FSkyAtmosphereRenderSceneInfo::CreateDistantSkyLightLutBufferAndSRV(FRDGBuilder& GraphBuilder)
@@ -689,10 +695,16 @@ void FScene::AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy,
 			check(!Scene->SkyAtmosphereStack.Contains(SkyAtmosphereSceneProxy));
 			Scene->SkyAtmosphereStack.Push(SkyAtmosphereSceneProxy);
 
-			SkyAtmosphereSceneProxy->RenderSceneInfo = new FSkyAtmosphereRenderSceneInfo(*SkyAtmosphereSceneProxy);
+			if(!Scene->SkyAtmosphere)
+			{
+				Scene->SkyAtmosphere = MakeShared<FSkyAtmosphereRenderSceneInfo>(*SkyAtmosphereSceneProxy);
+			}
+			else
+			{
+				Scene->SkyAtmosphere->InitializeAtmosphere(*SkyAtmosphereSceneProxy);
+			}
 
-			// Use the most recently enabled SkyAtmosphere
-			Scene->SkyAtmosphere = SkyAtmosphereSceneProxy->RenderSceneInfo;
+			SkyAtmosphereSceneProxy->RenderSceneInfo = Scene->SkyAtmosphere;
 			SkyAtmosphereSceneProxy->bStaticLightingBuilt = bStaticLightingBuilt;
 			if (!SkyAtmosphereSceneProxy->bStaticLightingBuilt)
 			{
@@ -715,19 +727,16 @@ void FScene::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereScenePro
 				FPlatformAtomics::InterlockedDecrement(&Scene->NumUncachedStaticLightingInteractions);
 			}
 
-			delete SkyAtmosphereSceneProxy->RenderSceneInfo;
 			SkyAtmosphereSceneProxy->RenderSceneInfo = nullptr;
 			Scene->SkyAtmosphereStack.RemoveSingle(SkyAtmosphereSceneProxy);
 
 			if (Scene->SkyAtmosphereStack.Num() > 0)
 			{
 				// Use the most recently enabled SkyAtmosphere
-				Scene->SkyAtmosphere = Scene->SkyAtmosphereStack.Last()->RenderSceneInfo;
+				Scene->SkyAtmosphere->InitializeAtmosphere(*Scene->SkyAtmosphereStack.Last());
 			}
-			else
-			{
-				Scene->SkyAtmosphere = nullptr;
-			}
+			// else do not set Scene->SkyAtmosphere to nullptr, because we want to keep it around and keep the cached evalauted texture around if this remove comes from a make dirty.
+
 			Scene->InvalidatePathTracedOutput();
 		} );
 }

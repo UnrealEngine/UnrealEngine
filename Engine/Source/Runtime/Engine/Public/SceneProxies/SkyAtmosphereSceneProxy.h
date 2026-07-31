@@ -39,7 +39,7 @@ public:
 	ENGINE_API FVector GetAtmosphereLightDirection(int32 AtmosphereLightIndex, const FVector& DefaultDirection) const;
 
 	bool bStaticLightingBuilt;
-	FSkyAtmosphereRenderSceneInfo* RenderSceneInfo;
+	TSharedPtr<FSkyAtmosphereRenderSceneInfo> RenderSceneInfo = nullptr;
 private:
 
 	FAtmosphereSetup AtmosphereSetup;

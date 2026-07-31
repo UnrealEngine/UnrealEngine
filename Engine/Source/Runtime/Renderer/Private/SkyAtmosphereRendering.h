@@ -144,6 +144,7 @@ public:
 	/** Initialization constructor. */
 	explicit FSkyAtmosphereRenderSceneInfo(FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxy);
 	~FSkyAtmosphereRenderSceneInfo();
+	void InitializeAtmosphere(FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxy);
 
 	const TUniformBufferRef<FAtmosphereUniformShaderParameters>& GetAtmosphereUniformBuffer() { return AtmosphereUniformBuffer; }
 	TRefCountPtr<IPooledRenderTarget>& GetTransmittanceLutTexture() { return TransmittanceLutTexture; }
@@ -158,13 +159,13 @@ public:
 	FRDGTextureRef GetTransmittanceLutTexture(FRDGBuilder& GraphBuilder) const { return GraphBuilder.RegisterExternalTexture(TransmittanceLutTexture); }
 
 	const FAtmosphereUniformShaderParameters* GetAtmosphereShaderParameters() const { return &AtmosphereUniformShaderParameters; }
-	const FSkyAtmosphereSceneProxy& GetSkyAtmosphereSceneProxy() const { return SkyAtmosphereSceneProxy; }
+	const FSkyAtmosphereSceneProxy& GetSkyAtmosphereSceneProxy() const { return *SkyAtmosphereSceneProxy; }
 
 	TUniformBufferRef<FSkyAtmosphereInternalCommonParameters>& GetInternalCommonParametersUniformBuffer() { return InternalCommonParametersUniformBuffer; }
 
 private:
 
-	FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxy;
+	FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy = nullptr;
 
 	FAtmosphereUniformShaderParameters AtmosphereUniformShaderParameters;
 
