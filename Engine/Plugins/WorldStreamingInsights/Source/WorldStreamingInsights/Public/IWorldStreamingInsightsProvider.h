@@ -113,6 +113,7 @@ public:
 	virtual EStreamingContainerState GetStreamingContainerStateAtTime(uint64 InWorldId, uint64 InContainerId, double InTime) const =0;
 
 	virtual float GetStreamingContainerPriorityAtTime(uint64 InWorldId, uint64 InContainerId, double InTime) const =0;
+	virtual bool HasAnyContainerPriorityData() const =0;
 
 	virtual void EnumerateStreamingSources(uint64 InWorldId, TFunctionRef<void(const FStreamingSourceInfo&)> InCallback) const =0;
 	virtual void EnumerateStreamingSourcesAtTime(uint64 InWorldId, double InTime, TFunctionRef<void(const FStreamingSourceInfo&)> InCallback) const =0;

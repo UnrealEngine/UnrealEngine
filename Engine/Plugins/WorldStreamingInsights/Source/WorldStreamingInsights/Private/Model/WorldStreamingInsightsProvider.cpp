@@ -484,6 +484,12 @@ float FWorldStreamingInsightsProvider::GetStreamingContainerPriorityAtTime(uint6
 	return -1.0f;
 }
 
+bool FWorldStreamingInsightsProvider::HasAnyContainerPriorityData() const
+{
+	Session.ReadAccessCheck();
+	return ContainerPrioritiesPerWorld.Num() > 0;
+}
+
 void FWorldStreamingInsightsProvider::EnumerateStreamingSources(uint64 InWorldId, TFunctionRef<void(const FStreamingSourceInfo&)> InCallback) const
 {
 	Session.ReadAccessCheck();

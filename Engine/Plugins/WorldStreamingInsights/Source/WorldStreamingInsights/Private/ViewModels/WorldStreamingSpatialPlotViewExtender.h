@@ -144,7 +144,6 @@ private:
 	double CachedCurrentTraceTime = 0.0;
 
 	bool bFixedScale = false;
-	bool bHasPriorityData = false;
 	int32 FixedScaleMaxMiB = 0;
 
 	FContainerMemoryEstimator MemoryEstimator;

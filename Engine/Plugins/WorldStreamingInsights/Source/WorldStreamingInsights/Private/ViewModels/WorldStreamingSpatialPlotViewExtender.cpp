@@ -176,7 +176,6 @@ void FWorldStreamingSpatialPlotViewExtender::OnBeginSession(const TraceServices:
 
 	CachedWorldId = UINT64_MAX;
 	CachedCurrentTraceTime = 0.0;
-	bHasPriorityData = false;
 
 	if (WorldStreamingInsightsProvider)
 	{
@@ -204,7 +203,6 @@ void FWorldStreamingSpatialPlotViewExtender::OnEndSession()
 	Palette = EStreamingPalette::Viridis;
 	CachedWorldId = UINT64_MAX;
 	CachedCurrentTraceTime = 0.0;
-	bHasPriorityData = false;
 }
 
 FName FWorldStreamingSpatialPlotViewExtender::GetLayerName() const
@@ -306,7 +304,6 @@ void FWorldStreamingSpatialPlotViewExtender::EnumerateRegions(TFunctionRef<void(
 						}
 						else
 						{
-							bHasPriorityData = true;
 							const float PriorityGradient = FMath::Cube(1.0f - FMath::Clamp(Priority, 0.0f, 1.0f));
 							Region.BorderColor = GetHeatmapColor(PriorityGradient, Palette);
 							Region.FillColor = Region.BorderColor.CopyWithNewOpacity(0.7f);
@@ -841,7 +838,12 @@ bool FWorldStreamingSpatialPlotViewExtender::HasDependencyData() const
 
 bool FWorldStreamingSpatialPlotViewExtender::HasPriorityData() const
 {
-	return bHasPriorityData;
+	if (WorldStreamingInsightsProvider && AnalysisSession)
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+		return WorldStreamingInsightsProvider->HasAnyContainerPriorityData();
+	}
+	return false;
 }
 
 void FWorldStreamingSpatialPlotViewExtender::SetContainerVisibility(uint64 InContainerId, bool bInVisible)
