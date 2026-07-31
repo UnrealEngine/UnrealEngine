@@ -6584,6 +6584,10 @@ public:
 				{
 					ExportClassIndices.Add(Export.ClassIndex.ToImport());
 				}
+				if (Export.SuperIndex.IsImport())
+				{
+					ExportClassIndices.Add(Export.SuperIndex.ToImport());
+				}
 			}
 
 			for (int32 ImportIndex = 0; ImportIndex < ImportMap.Num(); ++ImportIndex)
@@ -6604,7 +6608,7 @@ public:
 					continue;
 				}
 
-				// Exporting an instance of an imported class creates a dependency on its CDO.
+				// Exporting an instance or subclass of an imported class creates a dependency on its CDO.
 				if (ExportClassIndices.Contains(ImportIndex))
 				{
 					GlobalInitializers.FindOrAdd(Scope).Dependencies.Add(*ImportScope);
