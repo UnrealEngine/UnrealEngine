@@ -276,7 +276,74 @@ bool FMaterialCacheMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT Mes
 }
 
 #if WITH_EDITOR
-static bool QueryOrSignalMaterialCacheShaderMap(EShaderPlatform ShaderPlatform, const FMaterialRenderProxy* Proxy)
+enum class EMaterialCacheShaderProbe
+{
+	NaniteRaster,
+	NaniteShade,
+	StaticMesh,
+};
+
+static bool HasMaterialCacheShaders(const FMaterial* Material, EMaterialCacheShaderProbe Probe, const FVertexFactoryType* MeshVertexFactoryType)
+{
+	FMaterialShaderMap* ShaderMap = Material->GetRenderingThreadShaderMap();
+	if (!ShaderMap)
+	{
+		return false;
+	}
+
+	// We need to validate all tag shaders are ready
+	const int32 TagCount = ShaderMap->GetUniformExpressionSet().GetMaterialCacheTagStacks().Num();
+	if (!TagCount)
+	{
+		return false;
+	}
+	
+	for (int32 TagIndex = 0; TagIndex < TagCount; TagIndex++)
+	{
+		if (Probe == EMaterialCacheShaderProbe::NaniteShade)
+		{
+			const FVertexFactoryType* NaniteVertexFactoryType = Nanite::GVertexFactoryResource.GetVertexFactory()->GetType();
+			
+			// Nanite only cares about the bin shading pass
+			FMaterialShaderTypes Types;
+			Types.AddShaderType<FMaterialCacheNaniteShadeCS>(TagIndex);
+
+			FMaterialShaders ShadeShaders;
+			if (!Material->TryGetShaders(Types, NaniteVertexFactoryType, ShadeShaders))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			check(Probe == EMaterialCacheShaderProbe::StaticMesh);
+
+			// Make sure the vertex unwrap is ready
+			FMaterialShaderTypes Types;
+			if (GRHISupportsArrayIndexFromAnyShader && GMaterialCacheStaticMeshEnableViewportFromVS)
+			{
+				Types.AddShaderType<FMaterialCacheUnwrapVS<true>>(TagIndex);
+			}
+			else
+			{
+				Types.AddShaderType<FMaterialCacheUnwrapVS<false>>(TagIndex);
+			}
+			
+			// And the actual shading
+			Types.AddShaderType<FMaterialCacheUnwrapPS>(TagIndex);
+
+			FMaterialShaders UnwrapShaders;
+			if (!Material->TryGetShaders(Types, MeshVertexFactoryType, UnwrapShaders))
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+static bool QueryOrSignalMaterialCacheShaderMap(EShaderPlatform ShaderPlatform, const FMaterialRenderProxy* Proxy, EMaterialCacheShaderProbe Probe, const FVertexFactoryType* MeshVertexFactoryType = nullptr)
 {
 	UMaterialInterface* Interface = Proxy->GetMaterialInterface();
 	if (!Interface)
@@ -290,13 +357,19 @@ static bool QueryOrSignalMaterialCacheShaderMap(EShaderPlatform ShaderPlatform, 
 		return false;
 	}
 
-	if (!Resource->IsRenderingThreadShaderMapComplete())
+	if (Resource->IsRenderingThreadShaderMapComplete())
 	{
-		Resource->SubmitCompileJobs_RenderThread(EShaderCompileJobPriority::High);
-		return false;
+		return true;
 	}
 
-	return true;
+	// Selectively check for pending shaders
+	if (Probe != EMaterialCacheShaderProbe::NaniteRaster && HasMaterialCacheShaders(Resource, Probe, MeshVertexFactoryType))
+	{
+		return true;
+	}
+
+	Resource->SubmitCompileJobs_RenderThread(EShaderCompileJobPriority::High);
+	return false;
 }
 
 bool IsMaterialCacheMaterialReady(EShaderPlatform InShaderPlatform, const FPrimitiveSceneProxy* Proxy)
@@ -321,12 +394,12 @@ bool IsMaterialCacheMaterialReady(EShaderPlatform InShaderPlatform, const FPrimi
 		
 			for (const Nanite::FSceneProxyBase::FMaterialSection& MaterialSection : NaniteProxy->GetMaterialSections())
 			{
-				if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, MaterialSection.RasterMaterialProxy))
+				if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, MaterialSection.RasterMaterialProxy, EMaterialCacheShaderProbe::NaniteRaster))
 				{
 					return false;
 				}
 
-				if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, MaterialSection.ShadingMaterialProxy))
+				if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, MaterialSection.ShadingMaterialProxy, EMaterialCacheShaderProbe::NaniteShade))
 				{
 					return false;
 				}
@@ -342,7 +415,7 @@ bool IsMaterialCacheMaterialReady(EShaderPlatform InShaderPlatform, const FPrimi
 
 			for (const FStaticMeshBatch& StaticMesh : PrimitiveSceneInfo->StaticMeshes)
 			{
-				if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, StaticMesh.MaterialRenderProxy))
+				if (!QueryOrSignalMaterialCacheShaderMap(InShaderPlatform, StaticMesh.MaterialRenderProxy, EMaterialCacheShaderProbe::StaticMesh, StaticMesh.VertexFactory->GetType()))
 				{
 					return false;
 				}

@@ -14,9 +14,11 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Editor/UnrealEdEngine.h"
+#include "MaterialCache/MaterialCache.h"
 #include "MaterialEditor.h"
 #include "MaterialEditor/MaterialEditorMeshComponent.h"
 #include "MaterialEditor/PreviewMaterial.h"
+#include "RHIShaderPlatform.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/EnumerateRange.h"
@@ -405,6 +407,11 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		// Special case handling for static meshes, to use more accurate bounds via a subclass
 		UStaticMeshComponent* NewSMComponent = NewObject<UMaterialEditorMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 		NewSMComponent->SetStaticMesh(StaticMesh);
+
+		if (IsMaterialCacheEnabled(GMaxRHIShaderPlatform))
+		{
+			NewSMComponent->bWritesToMaterialCache = true;
+		}
 
 		PreviewMeshComponent = NewSMComponent;
 

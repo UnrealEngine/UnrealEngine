@@ -30,6 +30,7 @@
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionStaticComponentMaskParameter.h"
 #include "Materials/MaterialFunction.h"
+#include "MaterialCache/MaterialCache.h"
 #include "UObject/UObjectIterator.h"
 #include "PropertyEditorDelegates.h"
 #include "IDetailsView.h"
@@ -93,6 +94,11 @@ public:
 			// Nanite programmable-raster shaders for WPO/displacement preview
 			if (FCString::Stristr(ShaderType->GetName(), TEXT("MicropolyRasterize")) ||
 				FCString::Stristr(ShaderType->GetName(), TEXT("HWRasterize")))
+			{
+				return true;
+			}
+
+			if (IsMaterialCacheEnabled(GMaxRHIShaderPlatform) && FCString::Stristr(ShaderType->GetName(), TEXT("MaterialCache")))
 			{
 				return true;
 			}
