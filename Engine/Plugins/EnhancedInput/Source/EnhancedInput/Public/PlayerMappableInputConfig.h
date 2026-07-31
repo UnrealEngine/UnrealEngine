@@ -19,8 +19,8 @@ class UInputMappingContext;
  *
  * Populate this data asset with Input Mapping Contexts that have player mappable actions in them. 
  */
-UCLASS(BlueprintType, Meta = (DisplayName = "Player Mappable Input Config", ShortTooltip = "Data asset used to define a set of player mappable controller/keyboard mappings."))
-class UE_DEPRECATED(5.3, "UPlayerMappableInputConfig has been deprecated. Please use UEnhancedInputUserSettings instead.") ENHANCEDINPUT_API UPlayerMappableInputConfig : public UPrimaryDataAsset
+UCLASS(MinimalAPI, BlueprintType, Meta = (DisplayName = "Player Mappable Input Config", ShortTooltip = "Data asset used to define a set of player mappable controller/keyboard mappings."))
+class UE_DEPRECATED(5.3, "UPlayerMappableInputConfig has been deprecated. Please use UEnhancedInputUserSettings instead.") UPlayerMappableInputConfig : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
 
@@ -29,27 +29,27 @@ class UE_DEPRECATED(5.3, "UPlayerMappableInputConfig has been deprecated. Please
 public:
 
 #if WITH_EDITOR
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	ENHANCEDINPUT_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
 	/** Iterate all the player mappable keys in this config in the default input mapping contexts */
-	void ForEachDefaultPlayerMappableKey(TFunctionRef<void(const FEnhancedActionKeyMapping&)> Operation) const;
+	ENHANCEDINPUT_API void ForEachDefaultPlayerMappableKey(TFunctionRef<void(const FEnhancedActionKeyMapping&)> Operation) const;
 
 	/** Get all the player mappable keys in this config. */
 	UFUNCTION(BlueprintCallable, Category = "Input|PlayerMappable")
-	TArray<FEnhancedActionKeyMapping> GetPlayerMappableKeys() const;
+	ENHANCEDINPUT_API TArray<FEnhancedActionKeyMapping> GetPlayerMappableKeys() const;
 
 	/** Returns the action key mapping for the mapping that matches the given name */
 	UFUNCTION(BlueprintCallable, Category = "Input|PlayerMappable")
-	FEnhancedActionKeyMapping GetMappingByName(const FName MappingName) const;
+	ENHANCEDINPUT_API FEnhancedActionKeyMapping GetMappingByName(const FName MappingName) const;
 
 	/** Returns all the keys mapped to a specific Input Action in this mapping config. */
 	UFUNCTION(BlueprintCallable, Category = "Input|PlayerMappable")
-	TArray<FEnhancedActionKeyMapping> GetKeysBoundToAction(const UInputAction* InAction) const;
+	ENHANCEDINPUT_API TArray<FEnhancedActionKeyMapping> GetKeysBoundToAction(const UInputAction* InAction) const;
 
 	/** Resets this mappable config to use the keys  */
 	UFUNCTION(BlueprintCallable, Category = "Input|PlayerMappable")
-	void ResetToDefault();
+	ENHANCEDINPUT_API void ResetToDefault();
 	
 protected:
 	

@@ -47,38 +47,38 @@ enum class ETransformVerifyResult : uint8
 	Success
 };
 
-UCLASS()
-class UE_API UTransformVerificationComponent : public UActorComponent
+UCLASS(MinimalAPI)
+class UTransformVerificationComponent : public UActorComponent
 {
 	GENERATED_BODY()
 	
 public:
-	UTransformVerificationComponent();
+	UE_API UTransformVerificationComponent();
 
-	void VerifyTransform(
+	UE_API void VerifyTransform(
 		TVerseCall<bool> Call,
 		verse::entity* InEntity,
 		const FTransform& InExpectedTransform,
 		bool bIsLocalTransform,
 		float InTimeout, float InServerTimeout);
 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 	UFUNCTION(Server, Reliable)
-	void ServerReportTransformVerification(uint64 VerificationID, ETransformVerifyResult VerifyResult);
+	UE_API void ServerReportTransformVerification(uint64 VerificationID, ETransformVerifyResult VerifyResult);
 
-	void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	
-	void RemoveEntityFromVerification(uint64 VerificationID, ETransformVerifyResult VerifyResult);
+	UE_API void RemoveEntityFromVerification(uint64 VerificationID, ETransformVerifyResult VerifyResult);
 
 	UFUNCTION()
-	void OnRep_ClientEntityData();
+	UE_API void OnRep_ClientEntityData();
 
-	void ValidateClientData();
+	UE_API void ValidateClientData();
 
 private:
 	static verse::entity* GetEntityFromNetIDVariant(const UWorld* World, const UE::Net::FNetIDVariant& NetIDVariant);

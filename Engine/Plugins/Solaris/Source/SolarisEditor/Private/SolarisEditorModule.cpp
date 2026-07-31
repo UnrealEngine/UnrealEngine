@@ -292,7 +292,7 @@ TArray<uint32> FindRunningVSCodeLSPProcs()
 }
 }	 // namespace
 
-class SOLARISEDITOR_API FSolarisEditorCommands : public TCommands<FSolarisEditorCommands>
+class FSolarisEditorCommands : public TCommands<FSolarisEditorCommands>
 {
 public:
 
@@ -305,7 +305,7 @@ public:
 	{
 	}
 
-	virtual void RegisterCommands() override;
+	SOLARISEDITOR_API virtual void RegisterCommands() override;
 
 	TSharedPtr<FUICommandInfo> BuildVerse;
 };

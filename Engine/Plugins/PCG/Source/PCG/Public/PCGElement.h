@@ -268,7 +268,7 @@ public:
 	virtual FPCGContext* CreateContext() { return new ContextType(); }
 };
 
-class UE_DEPRECATED(5.4, "This class has been deprecated. Please inherit from IPCGElement directly.") PCG_API FSimplePCGElement : public IPCGElement
+class UE_DEPRECATED(5.4, "This class has been deprecated. Please inherit from IPCGElement directly.") FSimplePCGElement : public IPCGElement
 {};
 
 #undef UE_API

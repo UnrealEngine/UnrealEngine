@@ -28,11 +28,11 @@ typedef TSet<class UObject*> FGraphPanelSelectionSet;
 * FDataflowEditorCommandsImpl
 * 
 */
-class DATAFLOWEDITOR_API FDataflowEditorCommandsImpl : public TBaseCharacterFXEditorCommands<FDataflowEditorCommandsImpl>
+class FDataflowEditorCommandsImpl : public TBaseCharacterFXEditorCommands<FDataflowEditorCommandsImpl>
 {
 public:
 
-	FDataflowEditorCommandsImpl();
+	UE_API FDataflowEditorCommandsImpl();
 
 	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
 	// (See Confluence page "How to Deprecate Code in UE > How to deprecate variables inside a UStruct")
@@ -45,7 +45,7 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// TBaseCharacterFXEditorCommands<> interface
-	 virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 
 	// TInteractiveToolCommands<>
 	// Each tool will have its own TInteractiveToolCommands<> object stored in the DataflowToolRegistry, so this should not return anything
@@ -56,7 +56,7 @@ public:
 	* Call this when the active tool changes (eg on ToolManager.OnToolStarted / OnToolEnded)
 	* @param bUnbind if true, commands are removed, otherwise added
 	*/
-	 static void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
+	static UE_API void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
 	
 	TSharedPtr<FUICommandInfo> EvaluateNode;
 	TSharedPtr<FUICommandInfo> EvaluateGraph;
@@ -94,11 +94,11 @@ public:
 	TMap<FName, TSharedPtr<FUICommandInfo>> ToolPaletteCommands;
 
 	UE_DEPRECATED(5.5, "Dataflow Tool commands are now stored in FDataflowToolRegistry")
-	const static FString BeginWeightMapPaintToolIdentifier;
+	static UE_API const FString BeginWeightMapPaintToolIdentifier;
 	UE_DEPRECATED(5.5, "Dataflow Tool commands are now stored in FDataflowToolRegistry")
 	TSharedPtr<FUICommandInfo> BeginWeightMapPaintTool;
 	
-	const static FString AddWeightMapNodeIdentifier;
+	static UE_API const FString AddWeightMapNodeIdentifier;
 	TSharedPtr<FUICommandInfo> AddWeightMapNode;
 };
 

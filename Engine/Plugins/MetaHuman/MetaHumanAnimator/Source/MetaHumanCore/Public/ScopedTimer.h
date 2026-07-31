@@ -14,7 +14,7 @@ namespace core
 /**
 * @Brief ScopedTimer is rudimentary profiler that leverages std::chrono timers.
 */
-class COREAPI ScopedTimer
+class ScopedTimer
 {
 public:
     /**
@@ -26,12 +26,12 @@ public:
     * @param[in] logger logging wrapper.
     * 
     */
-    ScopedTimer(const char* functionName_, const Logger& logger_) noexcept;
+    COREAPI ScopedTimer(const char* functionName_, const Logger& logger_) noexcept;
 
     /**
     * Destructor.
     */
-    ~ScopedTimer() noexcept;
+    COREAPI ~ScopedTimer() noexcept;
 
 private:
     ScopedTimer(ScopedTimer const&) = delete;

@@ -24,14 +24,14 @@ enum class FeatureDetectorType
     FastLessPrecise
 };
 
-class TITAN_API RobustFeatureMatcher
+class RobustFeatureMatcher
 {
 public:
-    RobustFeatureMatcher();
-    ~RobustFeatureMatcher();
+    TITAN_API RobustFeatureMatcher();
+    TITAN_API ~RobustFeatureMatcher();
 
-    RobustFeatureMatcher(RobustFeatureMatcher&& InOther) noexcept;
-    RobustFeatureMatcher& operator=(RobustFeatureMatcher&& InOther) noexcept;
+    TITAN_API RobustFeatureMatcher(RobustFeatureMatcher&& InOther) noexcept;
+    TITAN_API RobustFeatureMatcher& operator=(RobustFeatureMatcher&& InOther) noexcept;
 
     RobustFeatureMatcher(const RobustFeatureMatcher&) = delete;
     RobustFeatureMatcher& operator=(const RobustFeatureMatcher&) = delete;
@@ -44,7 +44,7 @@ public:
      * @param[in] InFeatureDetectorType SlowPrecise (SIFT) or FastLessPrecise (AKAZE)
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const std::string& InCalibrationFilePath,
+    TITAN_API bool Init(const std::string& InCalibrationFilePath,
               double InReprojectionThreshold,
               double InRatioThreshold,
               FeatureDetectorType InFeatureDetectorType = FeatureDetectorType::SlowPrecise);
@@ -57,7 +57,7 @@ public:
      * @param[in] InFeatureDetectorType SlowPrecise (SIFT) or FastLessPrecise (AKAZE)
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation,
+    TITAN_API bool Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation,
              double InReprojectionThreshold,
              double InRatioThreshold,
              FeatureDetectorType InFeatureDetectorType = FeatureDetectorType::SlowPrecise);
@@ -69,7 +69,7 @@ public:
      * @param[in] InHeight Image height
      * @returns True if successful, False otherwise
      */
-    bool AddCamera(const std::string& InCameraName, int32_t InWidth, int32_t InHeight);
+    TITAN_API bool AddCamera(const std::string& InCameraName, int32_t InWidth, int32_t InHeight);
 
     /**
      * Provides the detected feature for a specific frame
@@ -80,7 +80,7 @@ public:
      * @param[out] OutVisibility Visibility of camera points
      * @returns True if successful, False otherwise
      */
-    bool GetDetectedFeatures(size_t InFrame,
+    TITAN_API bool GetDetectedFeatures(size_t InFrame,
                              std::vector<double>& OutPoints3d,
                              std::vector<std::vector<double>>& OutCameraPoints,
                              std::vector<std::vector<double>>& OutPoints3dReprojected,
@@ -95,7 +95,7 @@ public:
      * @param[out] OutVisibility Visibility of camera points
      * @returns True if successful, False otherwise
      */
-    bool GetDetectedFeatures(const std::vector<size_t>& InFrames,
+    TITAN_API bool GetDetectedFeatures(const std::vector<size_t>& InFrames,
                              std::map<size_t, std::vector<double>>& OutPoints3d,
                              std::map<size_t, std::vector<std::vector<double>>>& OutCameraPoints,
                              std::map<size_t, std::vector<std::vector<double>>>& OutPoints3dReprojected,
@@ -107,7 +107,7 @@ public:
      * @param[in] InImages An array of stereo pair frame data
      * @returns True if successful, False otherwise
      */
-    bool DetectFeatures(size_t InFrame, 
+    TITAN_API bool DetectFeatures(size_t InFrame, 
                         const std::vector<const unsigned char*>& InImages);
 
     /**
@@ -115,7 +115,7 @@ public:
      * @param[in] InImages Map containing all the frame Ids and stereo pair frame data
      * @returns True if successful, False otherwise
      */
-    bool DetectFeatures(const std::map<size_t, std::vector<const unsigned char*>>& InImages);
+    TITAN_API bool DetectFeatures(const std::map<size_t, std::vector<const unsigned char*>>& InImages);
 
 private:
     struct Private;

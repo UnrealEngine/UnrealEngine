@@ -15,14 +15,14 @@ namespace core
 * of logging functionality from external system (for example UE)
 * 
 */
-class COREAPI Logger final
+class Logger final
 {
 public:
     /**
     * Default Constructor.
     *
     */
-    Logger() noexcept;
+    COREAPI Logger() noexcept;
 
     /**
     * Constructor.
@@ -30,12 +30,12 @@ public:
     * @param[in] logFunction_ logging function provided from the external system. Initially set to DefaultLogger.
     *
     */
-    Logger(LogFunction logFunction_) noexcept;
+    COREAPI Logger(LogFunction logFunction_) noexcept;
 
     /**
     * Destructor.
     */
-    ~Logger() noexcept;
+    COREAPI ~Logger() noexcept;
 
     /**
     * Send message to log system.

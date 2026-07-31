@@ -36,7 +36,7 @@ private:
 
 // Macro for easy definition of events that don't carry any data
 #define METAHUMAN_CAPTURE_DEFINE_EMPTY_EVENT(ClassName, EventName) \
-	struct METAHUMANCAPTURESOURCE_API ClassName : public FCaptureEvent \
+	struct ClassName : public FCaptureEvent \
 	{ \
 		inline static const FString Name = TEXT(EventName); \
 		ClassName() : FCaptureEvent(Name) \

@@ -14,25 +14,25 @@ namespace TITAN_API_NAMESPACE
 /**
  * Simple class to pass landmark data to FaceTrackingAPI and ActCreationAPI.
  */
-class TITAN_API FaceTrackingLandmarkData
+class FaceTrackingLandmarkData
 {
 public:
-    FaceTrackingLandmarkData();
-    ~FaceTrackingLandmarkData();
-    FaceTrackingLandmarkData(const FaceTrackingLandmarkData& other);
-    FaceTrackingLandmarkData& operator=(const FaceTrackingLandmarkData& other);
-    void swap(FaceTrackingLandmarkData&);
-    FaceTrackingLandmarkData(FaceTrackingLandmarkData&&);
-    FaceTrackingLandmarkData& operator=(FaceTrackingLandmarkData&&);
+    TITAN_API FaceTrackingLandmarkData();
+    TITAN_API ~FaceTrackingLandmarkData();
+    TITAN_API FaceTrackingLandmarkData(const FaceTrackingLandmarkData& other);
+    TITAN_API FaceTrackingLandmarkData& operator=(const FaceTrackingLandmarkData& other);
+    TITAN_API void swap(FaceTrackingLandmarkData&);
+    TITAN_API FaceTrackingLandmarkData(FaceTrackingLandmarkData&&);
+    TITAN_API FaceTrackingLandmarkData& operator=(FaceTrackingLandmarkData&&);
 
-    const std::vector<float>& ConfidenceData() const;
-    const std::vector<float>& PointsData() const;
+    TITAN_API const std::vector<float>& ConfidenceData() const;
+    TITAN_API const std::vector<float>& PointsData() const;
 
-    int32_t NumPoints() const;
-    int32_t PointsDimension() const;
+    TITAN_API int32_t NumPoints() const;
+    TITAN_API int32_t PointsDimension() const;
 
     //! Create FaceTrackingLandmarkData from a float array and optional confidence data.
-    static FaceTrackingLandmarkData Create(const float* PointsData, const float* ConfidenceData, int32_t NumPoints, int32_t Dim);
+    static TITAN_API FaceTrackingLandmarkData Create(const float* PointsData, const float* ConfidenceData, int32_t NumPoints, int32_t Dim);
 
 private:
     struct Private;

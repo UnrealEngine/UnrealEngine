@@ -1028,7 +1028,7 @@ namespace UE::Interchange::Private::MeshHelper
 	}
 
 	template<typename MaterialType>
-	class INTERCHANGEIMPORT_API FMeshMaterialViewer
+	class FMeshMaterialViewer
 	{
 	public:
 		FMeshMaterialViewer(TArray<MaterialType>& InMaterials, int32 InMaterialIndex)
@@ -1156,7 +1156,7 @@ namespace UE::Interchange::Private::MeshHelper
 	};
 
 	template<typename MaterialType>
-	class INTERCHANGEIMPORT_API FMeshMaterialArrayViewer
+	class FMeshMaterialArrayViewer
 	{
 	public:
 		FMeshMaterialArrayViewer(TArray<MaterialType>& InMaterials, TFunction<void(MaterialType& Material)>& InEmplaceMaterialFunctor)

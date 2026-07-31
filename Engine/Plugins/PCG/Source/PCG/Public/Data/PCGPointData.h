@@ -26,16 +26,16 @@ namespace PCGPointHelpers
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-struct PCG_API UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRef instead") FPCGPointRef
+struct UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRef instead") FPCGPointRef
 {
-	FPCGPointRef(const FPCGPoint& InPoint);
-	FPCGPointRef(const FPCGPoint& InPoint, const FBox& InBoundsOverride);
+	UE_API FPCGPointRef(const FPCGPoint& InPoint);
+	UE_API FPCGPointRef(const FPCGPoint& InPoint, const FBox& InBoundsOverride);
 
 	const FPCGPoint* Point;
 	FBoxSphereBounds Bounds;
 };
 
-struct PCG_API UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRefSemantics instead") FPCGPointRefSemantics
+struct UE_DEPRECATED(5.6, "Use PCGPointOctree::FPointRefSemantics instead") FPCGPointRefSemantics
 {
 	enum { MaxElementsPerLeaf = 16 };
 	enum { MinInclusiveElementsPerNode = 7 };

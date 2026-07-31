@@ -122,7 +122,7 @@ public:
 	/** Load a trace file and starts analyzing it
 	 * @param InTraceFilename File Name including (Path Included) of the Trace file to load
 	 */
-	CHAOSVD_API FString LoadTraceFile(const FString& InTraceFilename, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr)
+	FString LoadTraceFile(const FString& InTraceFilename, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr = nullptr)
 	{
 		return FString();
 	}
@@ -180,13 +180,13 @@ public:
 	}
 
 	/** Returns a ptr to the session registered with the provided session name. Null if no session is found */
-	CHAOSVD_API TSharedPtr<const TraceServices::IAnalysisSession> GetSession(const FString& InSessionName)
+	TSharedPtr<const TraceServices::IAnalysisSession> GetSession(const FString& InSessionName)
 	{
 		return nullptr;
 	}
 
 	/** Stops and de-registers a trace session registered with the provided session name */
-	CHAOSVD_API void CloseSession(const FString& InSessionName)
+	void CloseSession(const FString& InSessionName)
 	{
 	}
 

@@ -308,7 +308,7 @@ struct UE_DEPRECATED(5.8, "Use FPCGWorldQueryFilterCache instead") FPCGWorldQuer
 
 public:
 	// No longer computed, use GetCachedFilteredObjects()
-	PCG_API const TSet<TObjectKey<AActor>>& GetCachedFilterActors() const { return CachedFilterActors; }
+	const TSet<TObjectKey<AActor>>& GetCachedFilterActors() const { return CachedFilterActors; }
 	TArray<TSoftObjectPtr<AActor>>& GetFilterActorsMutable() { CachedFilterActorsDirty = true; return FilterActors_DEPRECATED; }
 	const TArray<TSoftObjectPtr<AActor>>& GetFilterActorsConst() const { return FilterActors_DEPRECATED; }
 

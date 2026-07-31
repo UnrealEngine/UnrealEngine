@@ -8,7 +8,7 @@
 /**
  * Defines commands for the Curve Editor Tools plugin which enables most functionality of the Curve Editor.
  */
-class CURVEEDITORTOOLS_API FCurveEditorToolCommands : public TCommands<FCurveEditorToolCommands>
+class FCurveEditorToolCommands : public TCommands<FCurveEditorToolCommands>
 {
 public:
 	FCurveEditorToolCommands()
@@ -32,5 +32,5 @@ public:
 	TSharedPtr<FUICommandInfo> ActivateLatticeTool;
 
 public:
-	virtual void RegisterCommands() override;
+	CURVEEDITORTOOLS_API virtual void RegisterCommands() override;
 };

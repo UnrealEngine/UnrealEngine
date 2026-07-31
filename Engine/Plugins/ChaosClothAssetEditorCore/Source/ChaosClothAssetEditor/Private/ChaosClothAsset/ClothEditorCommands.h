@@ -6,12 +6,12 @@
 
 namespace UE::Chaos::ClothAsset
 {
-class CHAOSCLOTHASSETEDITOR_API FChaosClothAssetEditorCommands : public TBaseCharacterFXEditorCommands<FChaosClothAssetEditorCommands>
+class FChaosClothAssetEditorCommands : public TBaseCharacterFXEditorCommands<FChaosClothAssetEditorCommands>
 {
 public:
 
-	FChaosClothAssetEditorCommands();
-	~FChaosClothAssetEditorCommands();
+	CHAOSCLOTHASSETEDITOR_API FChaosClothAssetEditorCommands();
+	CHAOSCLOTHASSETEDITOR_API ~FChaosClothAssetEditorCommands();
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For OpenClothEditor
 	FChaosClothAssetEditorCommands(const FChaosClothAssetEditorCommands&) = default;
@@ -21,17 +21,17 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For OpenClothEditor
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// TBaseCharacterFXEditorCommands<> interface
-	virtual void RegisterCommands() override;
+	CHAOSCLOTHASSETEDITOR_API virtual void RegisterCommands() override;
 
 	// TInteractiveToolCommands<>
-	virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override;
+	CHAOSCLOTHASSETEDITOR_API virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override;
 
 	/**
 	 * Add or remove commands relevant to Tool to the given UICommandList.
 	 * Call this when the active tool changes (eg on ToolManager.OnToolStarted / OnToolEnded)
 	 * @param bUnbind if true, commands are removed, otherwise added
 	 */
-	static void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
+	static CHAOSCLOTHASSETEDITOR_API void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
 
 
 public:
@@ -43,41 +43,41 @@ public:
 	UE_DEPRECATED(5.8, "The Cloth Panel Editor is now deprecated, use the Dataflow Editor instead.")
 	TSharedPtr<FUICommandInfo> OpenClothAssetInDataflowEditor;  // The Dataflow Editor command is no longer needed once the deprecation is completed
 
-	const static FString BeginRemeshToolIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString BeginRemeshToolIdentifier;
 	TSharedPtr<FUICommandInfo> BeginRemeshTool;
 
-	const static FString BeginWeightMapPaintToolIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString BeginWeightMapPaintToolIdentifier;
 	TSharedPtr<FUICommandInfo> BeginWeightMapPaintTool;
-	const static FString AddWeightMapNodeIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString AddWeightMapNodeIdentifier;
 	TSharedPtr<FUICommandInfo> AddWeightMapNode;
 
-	const static FString BeginAttributeEditorToolIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString BeginAttributeEditorToolIdentifier;
 	TSharedPtr<FUICommandInfo> BeginAttributeEditorTool;
 
-	const static FString BeginTransferSkinWeightsToolIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString BeginTransferSkinWeightsToolIdentifier;
 	TSharedPtr<FUICommandInfo> BeginTransferSkinWeightsTool;
-	const static FString AddTransferSkinWeightsNodeIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString AddTransferSkinWeightsNodeIdentifier;
 	TSharedPtr<FUICommandInfo> AddTransferSkinWeightsNode;
 
-	const static FString BeginMeshSelectionToolIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString BeginMeshSelectionToolIdentifier;
 	TSharedPtr<FUICommandInfo> BeginMeshSelectionTool;
-	const static FString AddMeshSelectionNodeIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString AddMeshSelectionNodeIdentifier;
 	TSharedPtr<FUICommandInfo> AddMeshSelectionNode;
 
 	// Construction viewport commands
-	const static FString ToggleConstructionViewWireframeIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString ToggleConstructionViewWireframeIdentifier;
 	TSharedPtr<FUICommandInfo> ToggleConstructionViewWireframe;
 
-	const static FString ToggleConstructionViewSeamsIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString ToggleConstructionViewSeamsIdentifier;
 	TSharedPtr<FUICommandInfo> ToggleConstructionViewSeams;
 
-	const static FString ToggleConstructionViewSeamsCollapseIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString ToggleConstructionViewSeamsCollapseIdentifier;
 	TSharedPtr<FUICommandInfo> ToggleConstructionViewSeamsCollapse;
 
 	TSharedPtr<FUICommandInfo> TogglePatternColor;
 	TSharedPtr<FUICommandInfo> ToggleMeshStats;
 
-	const static FString ToggleConstructionViewSurfaceNormalsIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString ToggleConstructionViewSurfaceNormalsIdentifier;
 	TSharedPtr<FUICommandInfo> ToggleConstructionViewSurfaceNormals;
 
 	TSharedPtr<FUICommandInfo> SetConstructionMode2D;
@@ -85,16 +85,16 @@ public:
 	TSharedPtr<FUICommandInfo> SetConstructionModeRender;
 
 	// Preview viewport commands
-	const static FString TogglePreviewWireframeIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString TogglePreviewWireframeIdentifier;
 	TSharedPtr<FUICommandInfo> TogglePreviewWireframe;
 
-	const static FString SoftResetSimulationIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString SoftResetSimulationIdentifier;
 	TSharedPtr<FUICommandInfo> SoftResetSimulation;
 
-	const static FString HardResetSimulationIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString HardResetSimulationIdentifier;
 	TSharedPtr<FUICommandInfo> HardResetSimulation;
 
-	const static FString ToggleSimulationSuspendedIdentifier;
+	const static CHAOSCLOTHASSETEDITOR_API FString ToggleSimulationSuspendedIdentifier;
 	TSharedPtr<FUICommandInfo> ToggleSimulationSuspended;
 
 	TSharedPtr<FUICommandInfo> LODAuto;

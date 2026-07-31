@@ -32,11 +32,11 @@ enum class RefinementMeshCorrespondenceType
     UV_SPACE_PROJECTION
 };
 
-class TITAN_API ActorRefinementAPI
+class ActorRefinementAPI
 {
 public:
-    ActorRefinementAPI();
-    ~ActorRefinementAPI();
+    TITAN_API ActorRefinementAPI();
+    TITAN_API ~ActorRefinementAPI();
     ActorRefinementAPI(ActorRefinementAPI&&) = delete;
     ActorRefinementAPI(const ActorRefinementAPI&) = delete;
     ActorRefinementAPI& operator=(ActorRefinementAPI&&) = delete;
@@ -48,7 +48,7 @@ public:
      * @param[in] InMaskType mask type
      * @returns True if was successful.
      */
-    bool GetRefinementMask(float* OutVertexWeights, RefinementMaskType InMaskType) const;
+    TITAN_API bool GetRefinementMask(float* OutVertexWeights, RefinementMaskType InMaskType) const;
 
     /**
      * Set vertex weights for mask type.
@@ -57,7 +57,7 @@ public:
      * @param[in] InMaskType mask type
      * @returns True if was successful.
      */
-    bool SetRefinementMask(int32_t NumVertices, const float* InVertexWeights, RefinementMaskType InMaskType);
+    TITAN_API bool SetRefinementMask(int32_t NumVertices, const float* InVertexWeights, RefinementMaskType InMaskType);
 
     /**
      * Update teeth model and position in the rig given input data.
@@ -66,7 +66,7 @@ public:
      * @param[out] OutDnaStream  Updated dna stream.
      * @returns True if fitting and DNA update was successful.
      */
-    bool UpdateRigWithTeethMeshVertices(dna::Reader* InDnaStream, const float* InTeethMeshVertexPositions, dna::Writer* OutDnaStream);
+    TITAN_API bool UpdateRigWithTeethMeshVertices(dna::Reader* InDnaStream, const float* InTeethMeshVertexPositions, dna::Writer* OutDnaStream);
 
     /**
      * Update the joints and mesh assets using target head mesh vertex positions.
@@ -75,7 +75,7 @@ public:
      * @param[out] OutDnaStream  Updated dna stream.
      * @returns True if DNA update was successful.
      */
-    bool UpdateRigWithHeadMeshVertices(dna::Reader* InDnaStream,
+    TITAN_API bool UpdateRigWithHeadMeshVertices(dna::Reader* InDnaStream,
                                        const float* InHeadMeshVertexPositions,
                                        const float* InTeethMeshVertexPositions,
                                        const float* InEyeLeftMeshVertexPositions,
@@ -90,7 +90,7 @@ public:
      * @param[out] deltaTransferCorrespondanceData  delta transfer mesh correspondance in neutral.
      * @returns True if DNA update was successful.
      */
-    bool RefineRig(dna::Reader* InDnaStream, std::map<std::string, const float*> InVertexPositions, dna::Writer* OutDnaStream,
+    TITAN_API bool RefineRig(dna::Reader* InDnaStream, std::map<std::string, const float*> InVertexPositions, dna::Writer* OutDnaStream,
         std::map<std::string, std::tuple<std::string, std::vector<int>, std::vector<std::vector<float>>>>& OutDeltaTransferCorrespondanceData);
 
     /*
@@ -98,7 +98,7 @@ public:
      * @param[in] InControlsConfigJson: the json config defining the set of shapes which help position the teeth without intersecting the mesh
      * @returns true if controls config json is valid, false otherwise
      */
-     bool CheckControlsConfig(const char* InControlsConfigJson);
+     TITAN_API bool CheckControlsConfig(const char* InControlsConfigJson);
 
 
     /**
@@ -109,7 +109,7 @@ public:
      * @param[out] OutDnaStream  Updated dna stream.
      * @returns True if DNA update was successful.
      */
-    bool RefineTeethPlacement(dna::Reader* InDnaStream,
+    TITAN_API bool RefineTeethPlacement(dna::Reader* InDnaStream,
                               dna::Reader* InRefDnaStream,
                               const char* InControlsConfigJson,
                               dna::Writer* OutDnaStream);
@@ -121,7 +121,7 @@ public:
      * @param[out] OutDnaStream  Updated dna stream.
      * @returns True if DNA update was successful.
      */
-    bool TransformRigOrigin(dna::Reader* InDnaStream, const float* InTransformMatrix, dna::Writer* OutDnaStream);
+    TITAN_API bool TransformRigOrigin(dna::Reader* InDnaStream, const float* InTransformMatrix, dna::Writer* OutDnaStream);
 
     /**
      * Scale the rig with scale parameter and scaling pivot.
@@ -131,7 +131,7 @@ public:
      * @param[out] OutDnaStream  Updated dna stream.
      * @returns True if DNA update was successful.
      */
-    bool ScaleRig(dna::Reader* InDnaStream, const float InScale, const float* InScalingPivot, dna::Writer* OutDnaStream);
+    TITAN_API bool ScaleRig(dna::Reader* InDnaStream, const float InScale, const float* InScalingPivot, dna::Writer* OutDnaStream);
 
     /**
      * Apply transform and scale to the rig with 4x4 transform, scale parameter and scaling pivot.
@@ -142,7 +142,7 @@ public:
      * @param[out] OutDnaStream  Updated dna stream.
      * @returns True if DNA update was successful.
      */
-    bool ScaleAndTransformRig(dna::Reader* InDnaStream,
+    TITAN_API bool ScaleAndTransformRig(dna::Reader* InDnaStream,
                               const float* InTransformMatrix,
                               const float InScale,
                               const float* InScalingPivot,
@@ -157,7 +157,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool ApplyDNA(dna::Reader* InDna,
+    TITAN_API bool ApplyDNA(dna::Reader* InDna,
                   dna::Reader* InDeltaDna,
                   dna::Writer* OutFinalDna,
                   const std::vector<float>& InMask = {});
@@ -171,7 +171,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool GenerateDeltaDNA(dna::Reader* InFromDna,
+    TITAN_API bool GenerateDeltaDNA(dna::Reader* InFromDna,
                           dna::Reader* InToDna,
                           dna::Writer* OutDeltaDna,
                           const std::vector<float>& InMask = {});
@@ -182,7 +182,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool SetDrivingMeshNames(const std::vector<std::string>& InDrivingMeshNames);
+    TITAN_API bool SetDrivingMeshNames(const std::vector<std::string>& InDrivingMeshNames);
 
     /**
      * Set the joint names from the dna file which can only be transformed with global rigid transformation.
@@ -190,7 +190,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool SetInactiveJointNames(const std::vector<std::string>& InInactiveJointNames);
+    TITAN_API bool SetInactiveJointNames(const std::vector<std::string>& InInactiveJointNames);
 
     /**
      * Set the relationship between other meshes in the rig with the main reference meshes.
@@ -199,7 +199,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool SetMeshCorrespondance(const std::map<std::string, std::vector<std::string>>& InDrivenMeshNames, RefinementMeshCorrespondenceType InCorrespondanceType);
+    TITAN_API bool SetMeshCorrespondance(const std::map<std::string, std::vector<std::string>>& InDrivenMeshNames, RefinementMeshCorrespondenceType InCorrespondanceType);
 
     /**
      * Set the relationship between joints in the rig with the main reference meshes.
@@ -207,7 +207,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool SetDrivenJointNames(const std::map<std::string, std::vector<std::string>>& InDrivenJointNames);
+    TITAN_API bool SetDrivenJointNames(const std::map<std::string, std::vector<std::string>>& InDrivenJointNames);
 
     /**
      * Set the joint names from the dna file which will be placed based on the sphere optimization.
@@ -215,7 +215,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool SetOptimizationJointNames(const std::vector<std::string>& OptimizationJointNames);
+    TITAN_API bool SetOptimizationJointNames(const std::vector<std::string>& OptimizationJointNames);
 
     /**
      * Set the relationship between joints in the rig with the same position and behavior.
@@ -223,7 +223,7 @@ public:
      *
      * @returns True if operation was successful, False otherwise.
      */
-    bool SetDependentJointNames(const std::map<std::string, std::vector<std::string>>& InDependentJointNames);
+    TITAN_API bool SetDependentJointNames(const std::map<std::string, std::vector<std::string>>& InDependentJointNames);
 
 private:
     struct Private;

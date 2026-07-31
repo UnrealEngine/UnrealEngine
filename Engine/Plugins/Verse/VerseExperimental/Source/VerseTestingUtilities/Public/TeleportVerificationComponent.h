@@ -54,15 +54,15 @@ enum class ETeleportVerifyResult : uint8
 	Success
 };
 
-UCLASS()
-class UE_API UTeleportVerificationComponent : public UActorComponent
+UCLASS(MinimalAPI)
+class UTeleportVerificationComponent : public UActorComponent
 {
 	GENERATED_BODY()
 	
 public:
-	UTeleportVerificationComponent();
+	UE_API UTeleportVerificationComponent();
 
-	void VerifyTeleport(
+	UE_API void VerifyTeleport(
 		TVerseCall<bool> Call,
 		const FVector& ExpectedPosition,
 		const FQuat& ExpectedRotation,
@@ -72,23 +72,23 @@ public:
 		float VelocityTolerance,
 		float Timeout, float ServerTimeout);
 
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	UE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
-	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	UE_API virtual void BeginPlay() override;
+	UE_API virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	
 	UFUNCTION(Server, Reliable)
-	void ServerReportTeleportVerification(uint64 VerificationID, ETeleportVerifyResult VerifyResult);
+	UE_API void ServerReportTeleportVerification(uint64 VerificationID, ETeleportVerifyResult VerifyResult);
 
-	void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	UE_API void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	
-	void RemoveFromVerification(uint64 VerificationID, ETeleportVerifyResult VerifyResult);
+	UE_API void RemoveFromVerification(uint64 VerificationID, ETeleportVerifyResult VerifyResult);
 
 	UFUNCTION()
-	void OnRep_ClientTeleportData();
+	UE_API void OnRep_ClientTeleportData();
 
-	void ValidateClientData();
+	UE_API void ValidateClientData();
 	
 protected:
 	// This should only be used on server to handle the callbacks and resume the suspends.

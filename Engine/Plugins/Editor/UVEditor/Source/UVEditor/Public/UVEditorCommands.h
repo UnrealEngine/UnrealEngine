@@ -6,14 +6,14 @@
 #include "Framework/Commands/Commands.h"
 #include "Tools/InteractiveToolsCommands.h"
 
-class UVEDITOR_API FUVEditorCommands : public TCommands<FUVEditorCommands>
+class FUVEditorCommands : public TCommands<FUVEditorCommands>
 {
 public:
 
-	FUVEditorCommands();
+	UVEDITOR_API FUVEditorCommands();
 
 	// TCommands<> interface
-	virtual void RegisterCommands() override;
+	UVEDITOR_API virtual void RegisterCommands() override;
 
 public:
 	TSharedPtr<FUICommandInfo> OpenUVEditor;

@@ -58,7 +58,7 @@ public:
     class Settings;
 
 public:
-    ~MetaHumanCreatorAPI();
+    TITAN_API ~MetaHumanCreatorAPI();
     MetaHumanCreatorAPI(MetaHumanCreatorAPI&&) = delete;
     MetaHumanCreatorAPI(const MetaHumanCreatorAPI&) = delete;
     MetaHumanCreatorAPI& operator=(MetaHumanCreatorAPI&&) = delete;
@@ -170,7 +170,7 @@ private:
     Private* m {};
 };
 
-class TITAN_API MetaHumanCreatorAPI::State
+class MetaHumanCreatorAPI::State
 {
 public:
     enum class FaceAttribute
@@ -181,24 +181,24 @@ public:
     };
 
 public:
-    ~State();
+    TITAN_API ~State();
     State(State&&) = delete;
     State& operator=(State&&) = delete;
     State& operator=(const State&) = delete;
 
-    std::shared_ptr<State> Clone() const;
+    TITAN_API std::shared_ptr<State> Clone() const;
 
-    int NumGizmos() const;
-    bool EvaluateGizmos(const float* InVertices, float* OutGizmos) const;
+    TITAN_API int NumGizmos() const;
+    TITAN_API bool EvaluateGizmos(const float* InVertices, float* OutGizmos) const;
 
-    int NumLandmarks() const;
-    bool EvaluateLandmarks(const float* InVertices, float* OutLandmarks) const;
+    TITAN_API int NumLandmarks() const;
+    TITAN_API bool EvaluateLandmarks(const float* InVertices, float* OutLandmarks) const;
 
     //! Update the underlying dmt model
-    bool UpdateDmt();
+    TITAN_API bool UpdateDmt();
 
     //! Reset the model to the mean
-    bool Reset(bool resetBody = false);
+    TITAN_API bool Reset(bool resetBody = false);
 
     struct BlendOptions
     {
@@ -208,19 +208,19 @@ public:
     };
 
     //! Reset a region using @p alpha as a blend factor (1.0 will do a full reset). @p Type defines whether proportions, features, or both are reset.
-    bool ResetRegion(int GizmoIndex, float Alpha, const BlendOptions& InBlendOptions);
+    TITAN_API bool ResetRegion(int GizmoIndex, float Alpha, const BlendOptions& InBlendOptions);
 
     /**
      *  Blend region @p GizmoIndex (all regions besides neck if -1) to @p States.
      * @p Type defines whether proportions, features, or both are blended.
      */
-    bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, const BlendOptions& InBlendOptions);
+    TITAN_API bool Blend(int GizmoIndex, const std::vector<std::pair<float, const State*>>& States, const BlendOptions& InBlendOptions);
 
-    bool Randomize(float magnitude);
+    TITAN_API bool Randomize(float magnitude);
 
-    bool SelectPreset(int GizmoIndex, const std::string& PresetName, const BlendOptions& InBlendOptions);
+    TITAN_API bool SelectPreset(int GizmoIndex, const std::string& PresetName, const BlendOptions& InBlendOptions);
 
-    bool BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, const BlendOptions& InBlendOptions);
+    TITAN_API bool BlendPresets(int GizmoIndex, const std::vector<std::pair<float, std::string>>& alphaAndPresetNames, const BlendOptions& InBlendOptions);
 
     struct FitToTargetOptions
     {
@@ -247,19 +247,19 @@ public:
 #endif
 
 
-    bool FitToTarget(const float* InVertices, int NumVertices);
+    TITAN_API bool FitToTarget(const float* InVertices, int NumVertices);
 
-    bool FitToTarget(const std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InVertices, const FitToTargetOptions& options, FitToTargetResult* result = nullptr, bool useStabModel = true);
+    TITAN_API bool FitToTarget(const std::map<int, Eigen::Ref<const Eigen::Matrix<float, 3, -1>>>& InVertices, const FitToTargetOptions& options, FitToTargetResult* result = nullptr, bool useStabModel = true);
 
-    bool FitToTarget(const dna::Reader* InDnaReader, const FitToTargetOptions& option, FitToTargetResult* result = nullptr);
+    TITAN_API bool FitToTarget(const dna::Reader* InDnaReader, const FitToTargetOptions& option, FitToTargetResult* result = nullptr);
 
-    bool FitToTarget(const Eigen::Matrix<float, 3, -1>& InBodyVertices, const FitToTargetOptions& options);
+    TITAN_API bool FitToTarget(const Eigen::Matrix<float, 3, -1>& InBodyVertices, const FitToTargetOptions& options);
 
     //! Extract the head-mesh vertex block from a combined body vertex array.
-    bool GetHeadPartVerticesFromBody(const Eigen::Matrix<float, 3, -1>& InBodyVertices, Eigen::Matrix<float, 3, -1>& OutHeadVertices) const;
+    TITAN_API bool GetHeadPartVerticesFromBody(const Eigen::Matrix<float, 3, -1>& InBodyVertices, Eigen::Matrix<float, 3, -1>& OutHeadVertices) const;
 
     //! Adapt the neck by blending the vertex delta to zero. Does not do anything if the vertex delta of the neck seam is alerady zero.
-    bool AdaptNeck();
+    TITAN_API bool AdaptNeck();
 
     /**
      * Capture a runtime residual delta between @p targetFaceVertices and the face mesh
@@ -276,19 +276,19 @@ public:
      * afterwards the delta becomes stale until Reset / Calculate is called again.
      * Runtime-only - not serialized.
      */
-    bool CalculateM2MHDelta(const Eigen::Matrix<float, 3, -1>& targetFaceVertices);
+    TITAN_API bool CalculateM2MHDelta(const Eigen::Matrix<float, 3, -1>& targetFaceVertices);
 	
 	//! Calculate targetFaceVertices from body vertices and calculates M2MH Delta
-	bool CalculateM2MHDeltaFromBodyVertices(const Eigen::Matrix<float, 3, -1>& InBodyVertices);
+	TITAN_API bool CalculateM2MHDeltaFromBodyVertices(const Eigen::Matrix<float, 3, -1>& InBodyVertices);
 
     //! Clear the M2MH residual delta. Does not change face PCA / per-patch state.
-    void ResetM2MHDelta();
+    TITAN_API void ResetM2MHDelta();
 
     //! Runtime-only scale applied to the M2MH delta during Evaluate. Not serialized.
-    void SetM2MHDeltaScale(float scale);
+    TITAN_API void SetM2MHDeltaScale(float scale);
 	
 	//! Get scale applied to the M2MH delta.
-	float GetM2MHDeltaScale() const;
+	TITAN_API float GetM2MHDeltaScale() const;
 
     /**
      * Runtime toggle: when @p enabled is false, UpdateCombinedState skips the bodyState
@@ -296,9 +296,9 @@ public:
      * preview flows where the body-side contribution should be temporarily ignored.
      * Defaults to true; not serialized.
      */
-    void SetEvaluateBodyState(bool enabled);
+    TITAN_API void SetEvaluateBodyState(bool enabled);
 
-    bool HasGizmo(int GizmoIndex) const;
+    TITAN_API bool HasGizmo(int GizmoIndex) const;
 
     struct TranslateGizmoOptions
     {
@@ -307,8 +307,8 @@ public:
         float BBoxSoftBound { 0.2f };
         float BBoxReduction { 0.2f };
     };
-    bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], bool bInSymmetric);
-    bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], const TranslateGizmoOptions& InTranslateGizmoOptions);
+    TITAN_API bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], bool bInSymmetric);
+    TITAN_API bool TranslateGizmo(int GizmoIndex, const float DeltaXYZ[3], const TranslateGizmoOptions& InTranslateGizmoOptions);
 
     struct GizmoPositionOptions
     {
@@ -316,95 +316,95 @@ public:
         bool bEnforceBounds { true };
         float BBoxReduction { 0.2f };
     };
-    bool SetGizmoPosition(int InGizmoIndex, const float InPosition[3], const GizmoPositionOptions& InGizmoPositionOptions);
-    bool GetGizmoPosition(int InGizmoIndex, float OutPosition[3]) const;
+    TITAN_API bool SetGizmoPosition(int InGizmoIndex, const float InPosition[3], const GizmoPositionOptions& InGizmoPositionOptions);
+    TITAN_API bool GetGizmoPosition(int InGizmoIndex, float OutPosition[3]) const;
     /**
      * Get the bounds of the gizmo
      * @param [in] InBBoxReduction      How much to reduce the bounding box ratio.
      * @param [in] bInExpandToCurrent   Whether to expand the bounds to include the current gizmo position
      */
-    bool GetGizmoPositionBounds(int InGizmoIndex, float OutMinPosition[3], float OutMaxPosition[3], float InBBoxReduction, bool bInExpandToCurrent) const;
+    TITAN_API bool GetGizmoPositionBounds(int InGizmoIndex, float OutMinPosition[3], float OutMaxPosition[3], float InBBoxReduction, bool bInExpandToCurrent) const;
 
     struct GizmoRotationOptions
     {
         bool bSymmetric { true };
         bool bEnforceBounds { true };
     };
-    bool SetGizmoRotation(int GizmoIndex, const float Eulers[3], bool bInSymmetric);
-    bool SetGizmoRotation(int GizmoIndex, const float Eulers[3], const GizmoRotationOptions& InGizmoRotationOptions);
-    bool GetGizmoRotation(int GizmoIndex, float Euler[3]) const;
-    bool GetGizmoRotationBounds(int InGizmoIndex, float OutMinEuler[3], float OutMaxEuler[3], bool bInExpandToCurrent) const;
+    TITAN_API bool SetGizmoRotation(int GizmoIndex, const float Eulers[3], bool bInSymmetric);
+    TITAN_API bool SetGizmoRotation(int GizmoIndex, const float Eulers[3], const GizmoRotationOptions& InGizmoRotationOptions);
+    TITAN_API bool GetGizmoRotation(int GizmoIndex, float Euler[3]) const;
+    TITAN_API bool GetGizmoRotationBounds(int InGizmoIndex, float OutMinEuler[3], float OutMaxEuler[3], bool bInExpandToCurrent) const;
 
     struct GizmoScalingOptions
     {
         bool bSymmetric { true };
         bool bEnforceBounds { true };
     };
-    bool SetGizmoScale(int GizmoIndex, float scale, bool bInSymmetric);
-    bool SetGizmoScale(int GizmoIndex, float scale, const GizmoScalingOptions& InGizmoScalingOptions);
-    bool GetGizmoScale(int GizmoIndex, float& scale) const;
-    bool GetGizmoScaleBounds(int GizmoIndex, float& OutMinScale, float& OutMaxScale, bool bInExpandToCurrent) const;
+    TITAN_API bool SetGizmoScale(int GizmoIndex, float scale, bool bInSymmetric);
+    TITAN_API bool SetGizmoScale(int GizmoIndex, float scale, const GizmoScalingOptions& InGizmoScalingOptions);
+    TITAN_API bool GetGizmoScale(int GizmoIndex, float& scale) const;
+    TITAN_API bool GetGizmoScaleBounds(int GizmoIndex, float& OutMinScale, float& OutMaxScale, bool bInExpandToCurrent) const;
 
-    bool SetGlobalScale(float scale);
+    TITAN_API bool SetGlobalScale(float scale);
 
-    bool GetGlobalScale(float& scale) const;
+    TITAN_API bool GetGlobalScale(float& scale) const;
 
-    bool SetFaceScale(float scale);
+    TITAN_API bool SetFaceScale(float scale);
 
-    bool GetFaceScale(float& scale) const;
+    TITAN_API bool GetFaceScale(float& scale) const;
 
-    bool TranslateLandmark(int LandmarkIndex, const float DeltaXYZ[3], bool bInSymmetric);
+    TITAN_API bool TranslateLandmark(int LandmarkIndex, const float DeltaXYZ[3], bool bInSymmetric);
 
-    bool AddLandmark(int VertexIndex);
+    TITAN_API bool AddLandmark(int VertexIndex);
 
-    bool HasLandmark(int VertexIndex) const;
+    TITAN_API bool HasLandmark(int VertexIndex) const;
 
-    bool RemoveLandmark(int LandmarkIndex);
+    TITAN_API bool RemoveLandmark(int LandmarkIndex);
 
-    int SelectFaceVertex(const Eigen::Vector3f& InOriginXYZ, const Eigen::Vector3f& InDirectionXYZ, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
+    TITAN_API int SelectFaceVertex(const Eigen::Vector3f& InOriginXYZ, const Eigen::Vector3f& InDirectionXYZ, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
 
     /*
      * Serialize the state to a string.
      * IMPORTANT: variants, expressions, HF variant, face scale and global scale are not currently serialized; we may address this in future
      */
-    bool Serialize(std::string& OutArchive) const;
+    TITAN_API bool Serialize(std::string& OutArchive) const;
 
     /*
      * Serialize the state to a stream.
      * IMPORTANT: variants, expressions, HF variant, face scale and global scale are not currently serialized; we may address this in future
      */
-    bool Serialize(trio::BoundedIOStream* OutputStream) const;
+    TITAN_API bool Serialize(trio::BoundedIOStream* OutputStream) const;
 
-    bool Deserialize(const std::string& InArchive);
-    bool Deserialize(trio::BoundedIOStream* InputStream);
+    TITAN_API bool Deserialize(const std::string& InArchive);
+    TITAN_API bool Deserialize(trio::BoundedIOStream* InputStream);
 
-    const std::shared_ptr<const Settings>& GetSettings() const;
+    TITAN_API const std::shared_ptr<const Settings>& GetSettings() const;
 
-    void SetSettings(const std::shared_ptr<Settings>& settings);
+    TITAN_API void SetSettings(const std::shared_ptr<Settings>& settings);
 
-    bool SetExpressionActivations(const std::map<std::string, float>& expressionActivations);
+    TITAN_API bool SetExpressionActivations(const std::map<std::string, float>& expressionActivations);
 
-    bool ResetNeckExclusionMask();
+    TITAN_API bool ResetNeckExclusionMask();
 
     //! Update the face state base on the body bind pose and body "face" vertices (face vertices in the combined body/face model)
-    bool SetBodyJointsAndBodyFaceVertices(const float* InBodyBindPoses, const float* InBodyVertices);
+    TITAN_API bool SetBodyJointsAndBodyFaceVertices(const float* InBodyBindPoses, const float* InBodyVertices);
 
     //! Set high frequency variant @p HFIndex. Disable HF if @p HFIndex < 0
-    bool SetHFVariant(int HFIndex);
-    int GetHFVariant() const;
+    TITAN_API bool SetHFVariant(int HFIndex);
+    TITAN_API int GetHFVariant() const;
 
     //! Set values for variant @p VariantType. Set VariantValues to nullptr to clear the variants.
-    bool SetVariant(const std::string& VariantType, const float* VariantValues);
+    TITAN_API bool SetVariant(const std::string& VariantType, const float* VariantValues);
 
-    bool GetVariant(const std::string& VariantType, float* VariantValues) const;
+    TITAN_API bool GetVariant(const std::string& VariantType, float* VariantValues) const;
 
     //! Calibrate expressions based on the Neutral state
-    bool Calibrate();
+    TITAN_API bool Calibrate();
 
     //! Dump all data required for auto rigging to local directory @p directoryName
-    bool DumpDataForAR(const std::string& directoryName) const;
+    TITAN_API bool DumpDataForAR(const std::string& directoryName) const;
 
-    int GetSerializationVersion() const;
+    TITAN_API int GetSerializationVersion() const;
 
 private:
     State();
@@ -417,79 +417,79 @@ private:
     friend class MetaHumanCreatorAPI;
 };
 
-class TITAN_API MetaHumanCreatorAPI::Settings
+class MetaHumanCreatorAPI::Settings
 {
 public:
-    Settings();
-    ~Settings();
+    TITAN_API Settings();
+    TITAN_API ~Settings();
     Settings(Settings&&) = delete;
     Settings& operator=(Settings&&) = delete;
     Settings& operator=(const Settings&) = delete;
 
-    std::shared_ptr<Settings> Clone() const;
+    TITAN_API std::shared_ptr<Settings> Clone() const;
 
-    float GlobalVertexDeltaScale() const;
-    void SetGlobalVertexDeltaScale(float globalVertexDeltaScale);
+    TITAN_API float GlobalVertexDeltaScale() const;
+    TITAN_API void SetGlobalVertexDeltaScale(float globalVertexDeltaScale);
 
-    float RegionVertexDeltaScale(int patchId) const;
-    void SetRegionVertexDeltaScale(int patchId, float vertexDeltaScale);
+    TITAN_API float RegionVertexDeltaScale(int patchId) const;
+    TITAN_API void SetRegionVertexDeltaScale(int patchId, float vertexDeltaScale);
 
-    bool GenerateAssetsAndEvaluateAllLODs() const;
-    void SetGenerateAssetsAndEvaluateAllLODs(bool bGenerateAssetsAndEvaluateAllLODs);
+    TITAN_API bool GenerateAssetsAndEvaluateAllLODs() const;
+    TITAN_API void SetGenerateAssetsAndEvaluateAllLODs(bool bGenerateAssetsAndEvaluateAllLODs);
 
-    bool DmtWithSymmetry() const;
-    void SetDmtWithSymmetry(bool isDmtWithSymmetry);
+    TITAN_API bool DmtWithSymmetry() const;
+    TITAN_API void SetDmtWithSymmetry(bool isDmtWithSymmetry);
 
-    float DmtPcaThreshold() const;
-    void SetDmtPcaThreshold(float DmtPcaThreshold);
+    TITAN_API float DmtPcaThreshold() const;
+    TITAN_API void SetDmtPcaThreshold(float DmtPcaThreshold);
 
-    float DmtRegularization() const;
-    void SetDmtRegularization(float bInDmtRegularization);
+    TITAN_API float DmtRegularization() const;
+    TITAN_API void SetDmtRegularization(float bInDmtRegularization);
 
-    bool DmtStabilizeFixLandmarks() const;
-    void SetDmtStabilizeFixLandmarks(bool bInDmtStabilizeFixLandmarks);
+    TITAN_API bool DmtStabilizeFixLandmarks() const;
+    TITAN_API void SetDmtStabilizeFixLandmarks(bool bInDmtStabilizeFixLandmarks);
 
-    bool LockFaceScale() const;
-    void SetLockFaceScale(bool lockFaceScale);
+    TITAN_API bool LockFaceScale() const;
+    TITAN_API void SetLockFaceScale(bool lockFaceScale);
 
-    bool LockBodyFaceState() const;
-    void SetLockBodyFaceState(bool lockBodyState);
+    TITAN_API bool LockBodyFaceState() const;
+    TITAN_API void SetLockBodyFaceState(bool lockBodyState);
 
-    bool UpdateBodyJointsInEvaluation() const;
-    void SetUpdateBodyJointsInEvaluation(bool updateBodyJoints);
+    TITAN_API bool UpdateBodyJointsInEvaluation() const;
+    TITAN_API void SetUpdateBodyJointsInEvaluation(bool updateBodyJoints);
 
-    bool UpdateFaceSurfaceJointsInEvaluation() const;
-    void SetUpdateFaceSurfaceJointsInEvaluation(bool updateFaceSurfaceJoints);
+    TITAN_API bool UpdateFaceSurfaceJointsInEvaluation() const;
+    TITAN_API void SetUpdateFaceSurfaceJointsInEvaluation(bool updateFaceSurfaceJoints);
 
-    bool UpdateFaceVolumetricJointsInEvaluation() const;
-    void SetUpdateFaceVolumetricJointsInEvaluation(bool updateFaceVolumetricJoints);
+    TITAN_API bool UpdateFaceVolumetricJointsInEvaluation() const;
+    TITAN_API void SetUpdateFaceVolumetricJointsInEvaluation(bool updateFaceVolumetricJoints);
 
-    bool UpdateBodySurfaceJointsInEvaluation() const;
-    void SetUpdateBodySurfaceJointsInEvaluation(bool updateFaceSurfaceJoints);
+    TITAN_API bool UpdateBodySurfaceJointsInEvaluation() const;
+    TITAN_API void SetUpdateBodySurfaceJointsInEvaluation(bool updateFaceSurfaceJoints);
 
     //Used for restoring old states as they were dependent on body state
-    bool UseCompatibilityEvaluation() const;
+    TITAN_API bool UseCompatibilityEvaluation() const;
     //Used for restoring old states as they were dependent on body state
-    void SetUseCompatibilityEvaluation(bool useCompatibilityEvaluation);
+    TITAN_API void SetUseCompatibilityEvaluation(bool useCompatibilityEvaluation);
 
 
-    bool UseScaleInBodyFit() const;
-    void SetUseScaleInBodyFit(bool useScaleInBodyFit);
+    TITAN_API bool UseScaleInBodyFit() const;
+    TITAN_API void SetUseScaleInBodyFit(bool useScaleInBodyFit);
 
-    float BodyFitRegularization() const;
-    void SetBodyFitRegularization(float bodyFitRegularization);
+    TITAN_API float BodyFitRegularization() const;
+    TITAN_API void SetBodyFitRegularization(float bodyFitRegularization);
 
-    bool UseCanoncialBodyInEvaluation() const;
-    void SetUseCanonicalBodyInEvaluation(bool useCanconicalBodyInEvaluation);
+    TITAN_API bool UseCanoncialBodyInEvaluation() const;
+    TITAN_API void SetUseCanonicalBodyInEvaluation(bool useCanconicalBodyInEvaluation);
 
-    float GlobalHFScale() const;
-    void SetGlobalHFScale(float Scale);
+    TITAN_API float GlobalHFScale() const;
+    TITAN_API void SetGlobalHFScale(float Scale);
 
-    float RegionHfScale(int patchId) const;
-    void SetRegionHfScale(int patchId, float vertexDeltaScale);
+    TITAN_API float RegionHfScale(int patchId) const;
+    TITAN_API void SetRegionHfScale(int patchId, float vertexDeltaScale);
 
-    int HFIterations() const;
-    void SetHFIterations(int Iterations);
+    TITAN_API int HFIterations() const;
+    TITAN_API void SetHFIterations(int Iterations);
 
 private:
     Settings(const Settings&);

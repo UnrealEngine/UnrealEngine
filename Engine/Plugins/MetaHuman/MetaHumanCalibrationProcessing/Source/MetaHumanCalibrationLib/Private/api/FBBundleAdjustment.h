@@ -36,14 +36,14 @@ struct FBFullBundleAdjustmentParameters :
     bool bOptimizePoints = false;
 };
 
-class TITAN_API FeatureBasedBundleAdjustment
+class FeatureBasedBundleAdjustment
 {
 public:
-    FeatureBasedBundleAdjustment();
-    ~FeatureBasedBundleAdjustment();
+    TITAN_API FeatureBasedBundleAdjustment();
+    TITAN_API ~FeatureBasedBundleAdjustment();
 
-    FeatureBasedBundleAdjustment(FeatureBasedBundleAdjustment&& InOther) noexcept;
-    FeatureBasedBundleAdjustment& operator=(FeatureBasedBundleAdjustment&& InOther) noexcept;
+    TITAN_API FeatureBasedBundleAdjustment(FeatureBasedBundleAdjustment&& InOther) noexcept;
+    TITAN_API FeatureBasedBundleAdjustment& operator=(FeatureBasedBundleAdjustment&& InOther) noexcept;
 
     FeatureBasedBundleAdjustment(const FeatureBasedBundleAdjustment&) = delete;
     FeatureBasedBundleAdjustment& operator=(const FeatureBasedBundleAdjustment&) = delete;
@@ -53,7 +53,7 @@ public:
      * @param[in] InCalibrationInformation A map of calibration information for each camera
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation);
+    TITAN_API bool Init(const std::map<std::string, OpenCVCameraD>& InCalibrationInformation);
 
     /**
      * Runs the bundle adjustment process using the detected features (check RobustFeatureMatcher)
@@ -64,7 +64,7 @@ public:
      * @param[out] OutMse MSE calculated after bundle adjustment process
      * @returns True if initialization is successful, False otherwise.
      */
-    bool BundleAdjustment(const std::map<size_t, std::vector<double>>& InPoints3d,
+    TITAN_API bool BundleAdjustment(const std::map<size_t, std::vector<double>>& InPoints3d,
                           const std::map<size_t, std::vector<std::vector<double>>>& InCameraPoints,
                           const std::map<size_t, std::vector<std::vector<bool>>>& InVisibility,
                           const FBFullBundleAdjustmentParameters& InParams,
@@ -79,7 +79,7 @@ public:
      * @param[out] OutMse MSE calculated after bundle adjustment process
      * @returns True if initialization is successful, False otherwise.
      */
-    bool RunPipeline(const std::map<size_t, std::vector<double>>& InPoints3d,
+    TITAN_API bool RunPipeline(const std::map<size_t, std::vector<double>>& InPoints3d,
                      const std::map<size_t, std::vector<std::vector<double>>>& InCameraPoints,
                      const std::map<size_t, std::vector<std::vector<bool>>>& InVisibility,
                      const FBBundleAdjustmentParameters& InParams,
@@ -90,7 +90,7 @@ public:
      * @param[out] OutCalibrationInformation A map of calibration information for each camera
      * @returns True if initialization is successful, False otherwise.
      */
-    bool GetCalibrationInfo(std::map<std::string, OpenCVCameraD>& OutCalibrationInformation);
+    TITAN_API bool GetCalibrationInfo(std::map<std::string, OpenCVCameraD>& OutCalibrationInformation);
 
 private:
     struct Private;

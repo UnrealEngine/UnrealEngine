@@ -8,10 +8,10 @@
 /**
  * TInteractiveToolCommands implementation for Modeling Mode Tools
  */
-class SCRIPTABLETOOLSEDITORMODE_API FScriptableToolsEditorModeManagerCommands : public TCommands<FScriptableToolsEditorModeManagerCommands>
+class FScriptableToolsEditorModeManagerCommands : public TCommands<FScriptableToolsEditorModeManagerCommands>
 {
 public:
-	FScriptableToolsEditorModeManagerCommands();
+	SCRIPTABLETOOLSEDITORMODE_API FScriptableToolsEditorModeManagerCommands();
 
 protected:
 	struct FStartToolCommand
@@ -25,9 +25,9 @@ public:
 	/**
 	 * Find Tool start-command below by registered name (tool icon name in Mode palette)
 	 */
-	TSharedPtr<FUICommandInfo> FindToolByName(const FString& Name, bool& bFound) const;
+	SCRIPTABLETOOLSEDITORMODE_API TSharedPtr<FUICommandInfo> FindToolByName(const FString& Name, bool& bFound) const;
 
-	TSharedPtr<FUICommandInfo> RegisterCommand(
+	SCRIPTABLETOOLSEDITORMODE_API TSharedPtr<FUICommandInfo> RegisterCommand(
 		FName InCommandName,
 		const FText& InCommandLabel,
 		const FText& InCommandTooltip,
@@ -35,7 +35,7 @@ public:
 		const EUserInterfaceActionType InUserInterfaceType,
 		const FInputChord& InDefaultChord);
 
-	void NotifyCommandsChanged() const;
+	SCRIPTABLETOOLSEDITORMODE_API void NotifyCommandsChanged() const;
 	
 	//
 	// Accept/Cancel/Complete commands are used to end the active Tool via ToolManager
@@ -51,6 +51,6 @@ public:
 	/**
 	 * Initialize above commands
 	 */
-	virtual void RegisterCommands() override;
+	SCRIPTABLETOOLSEDITORMODE_API virtual void RegisterCommands() override;
 };
 

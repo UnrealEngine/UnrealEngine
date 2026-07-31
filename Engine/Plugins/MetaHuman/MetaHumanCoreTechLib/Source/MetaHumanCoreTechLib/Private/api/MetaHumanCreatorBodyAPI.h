@@ -56,7 +56,7 @@ public:
     };
 
 public:
-    ~MetaHumanCreatorBodyAPI();
+    TITAN_API ~MetaHumanCreatorBodyAPI();
     MetaHumanCreatorBodyAPI(MetaHumanCreatorBodyAPI&&) = delete;
     MetaHumanCreatorBodyAPI(const MetaHumanCreatorBodyAPI&) = delete;
     MetaHumanCreatorBodyAPI& operator=(MetaHumanCreatorBodyAPI&&) = delete;
@@ -111,7 +111,7 @@ public:
     TITAN_API int NumLODs() const;
 
 	//! @returns the triangle indices of LODs supported by the API
-    av::ConstArrayView<int> GetTriangles(int lod) const;
+    TITAN_API av::ConstArrayView<int> GetTriangles(int lod) const;
 
     //! @returns the number of preset bodies
     TITAN_API int NumPresetBodies() const;
@@ -341,51 +341,51 @@ private:
     Private* m {};
 };
 
-class TITAN_API MetaHumanCreatorBodyAPI::State
+class MetaHumanCreatorBodyAPI::State
 {
 public:
-    ~State();
+    TITAN_API ~State();
     State(State&&) = delete;
     State& operator=(State&&) = delete;
     State& operator=(const State&) = delete;
 
-    std::shared_ptr<State> Clone() const;
+    TITAN_API std::shared_ptr<State> Clone() const;
 
-    bool Reset();
+    TITAN_API bool Reset();
 
-    av::ConstArrayView<float> GetMesh(int lod) const;
-    av::ConstArrayView<float> GetMeshNormals(int lod) const;
-    av::ConstArrayView<float> GetBindPose() const;
-    av::ConstArrayView<float> GetWorldPose() const;
-    av::ConstArrayView<float> GetMeasurements() const;
-    av::ConstArrayView<float> GetGuiControls() const;
-    bool AreGuiControlsZero() const;
-    bool GetFacePatchBlendModelParameters(Eigen::VectorXf& OutParameters) const;
-    av::ConstArrayView<float> GetRawControls() const;
+    TITAN_API av::ConstArrayView<float> GetMesh(int lod) const;
+    TITAN_API av::ConstArrayView<float> GetMeshNormals(int lod) const;
+    TITAN_API av::ConstArrayView<float> GetBindPose() const;
+    TITAN_API av::ConstArrayView<float> GetWorldPose() const;
+    TITAN_API av::ConstArrayView<float> GetMeasurements() const;
+    TITAN_API av::ConstArrayView<float> GetGuiControls() const;
+    TITAN_API bool AreGuiControlsZero() const;
+    TITAN_API bool GetFacePatchBlendModelParameters(Eigen::VectorXf& OutParameters) const;
+    TITAN_API av::ConstArrayView<float> GetRawControls() const;
 
-    void SetCustomVertexInfluenceWeightsLOD0(const TITAN_NAMESPACE::SparseMatrix<float>& vertexInfluenceWeights); 
+    TITAN_API void SetCustomVertexInfluenceWeightsLOD0(const TITAN_NAMESPACE::SparseMatrix<float>& vertexInfluenceWeights); 
     
-    Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex) const;
-    Eigen::Matrix3Xf GetContourDebugVertices(int ConstraintIndex) const;
+    TITAN_API Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex) const;
+    TITAN_API Eigen::Matrix3Xf GetContourDebugVertices(int ConstraintIndex) const;
 
-    int GetConstraintNum() const;
-    const std::string& GetConstraintName(int ConstraintIndex) const;
-    bool GetConstraintTarget(int ConstraintIndex, float& OutTarget) const;
-    bool SetConstraintTarget(int ConstraintIndex, float Target);
-    bool RemoveConstraintTarget(int ConstraintIndex);
+    TITAN_API int GetConstraintNum() const;
+    TITAN_API const std::string& GetConstraintName(int ConstraintIndex) const;
+    TITAN_API bool GetConstraintTarget(int ConstraintIndex, float& OutTarget) const;
+    TITAN_API bool SetConstraintTarget(int ConstraintIndex, float Target);
+    TITAN_API bool RemoveConstraintTarget(int ConstraintIndex);
 
-    bool SetApplyFloorOffset(bool floorOffset);
-    bool GetApplyFloorOffset() const;
+    TITAN_API bool SetApplyFloorOffset(bool floorOffset);
+    TITAN_API bool GetApplyFloorOffset() const;
 
     // Use MetaHumanCreatorBodyAPI::UpdateEvaluatePose(state, value) — the
     // toggle re-derives VertexDeltas to preserve the mesh and needs the
     // owning API instance.
-    bool GetEvaluatePose() const;
+    TITAN_API bool GetEvaluatePose() const;
 
-    float GetFaceBlend() const;
-    float GetSeamBlend() const;
+    TITAN_API float GetFaceBlend() const;
+    TITAN_API float GetSeamBlend() const;
 
-    float VertexDeltaScale() const;
+    TITAN_API float VertexDeltaScale() const;
 
 private:
     State();

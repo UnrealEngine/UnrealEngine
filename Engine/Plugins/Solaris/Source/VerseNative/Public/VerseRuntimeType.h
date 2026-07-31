@@ -239,13 +239,13 @@ namespace Private
 }
 
 #define DEFINE_VERSE_RUNTIME_TYPE_FROM_C_TYPE(RuntimeTypeKind, CType, ValidExpr) \
-	struct VERSENATIVE_API FRuntimeType##RuntimeTypeKind : Private::TRuntimeTypeFromCType<CType> \
+	struct FRuntimeType##RuntimeTypeKind : Private::TRuntimeTypeFromCType<CType> \
 	{ \
-		static FRuntimeType##RuntimeTypeKind& Get(); \
-		virtual void ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const override; \
-		virtual bool ImportValueFromText(const TCHAR*& InputString, void* Data, UObject* Parent, FOutputDevice* ErrorText) const override; \
+		static VERSENATIVE_API FRuntimeType##RuntimeTypeKind& Get(); \
+		VERSENATIVE_API virtual void ExportValueToText(FString& OutputString, const void* Data, const void* DefaultData, UObject* Parent, UObject* ExportRootScope) const override; \
+		VERSENATIVE_API virtual bool ImportValueFromText(const TCHAR*& InputString, void* Data, UObject* Parent, FOutputDevice* ErrorText) const override; \
 		virtual bool IsValid(const void* Data) const override { return ValidExpr; } \
-		virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const override; \
+		VERSENATIVE_API virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const override; \
 	protected: \
 		FRuntimeType##RuntimeTypeKind(EKind InKind = EKind::RuntimeTypeKind) : TRuntimeTypeFromCType(InKind) {} \
 	}; \

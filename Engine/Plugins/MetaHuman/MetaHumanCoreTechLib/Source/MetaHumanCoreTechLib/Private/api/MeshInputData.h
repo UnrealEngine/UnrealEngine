@@ -7,7 +7,7 @@
 namespace TITAN_API_NAMESPACE
 {
 
-struct TITAN_API MeshInputData
+struct MeshInputData
 {
     const int m_numTriangles;
     const int* m_triangles;

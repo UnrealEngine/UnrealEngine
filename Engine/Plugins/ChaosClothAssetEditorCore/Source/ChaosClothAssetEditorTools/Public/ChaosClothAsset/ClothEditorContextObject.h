@@ -20,13 +20,13 @@ enum class EClothPatternVertexType : uint8;
 struct FManagedArrayCollection;
 
 
-UCLASS()
-class UE_DEPRECATED(5.6, "Use UDataflowContextObject instead") CHAOSCLOTHASSETEDITORTOOLS_API UClothEditorContextObject : public UObject
+UCLASS(MinimalAPI)
+class UE_DEPRECATED(5.6, "Use UDataflowContextObject instead") UClothEditorContextObject : public UObject
 {
 	GENERATED_BODY()
 
 public:
-	void Init(TWeakPtr<SDataflowGraphEditor> DataflowGraphEditor, TWeakPtr<UE::Dataflow::FEngineContext> DataflowContext, UE::Chaos::ClothAsset::EClothPatternVertexType InConstructionViewMode, TWeakPtr<FManagedArrayCollection> SelectedClothCollection, bool bInUsingInputCollection);
+	CHAOSCLOTHASSETEDITORTOOLS_API void Init(TWeakPtr<SDataflowGraphEditor> DataflowGraphEditor, TWeakPtr<UE::Dataflow::FEngineContext> DataflowContext, UE::Chaos::ClothAsset::EClothPatternVertexType InConstructionViewMode, TWeakPtr<FManagedArrayCollection> SelectedClothCollection, bool bInUsingInputCollection);
 
 	UE_DEPRECATED(5.5, "Use the Init with a DataflowContext")
 	void Init(TWeakPtr<SDataflowGraphEditor> InDataflowGraphEditor, UE::Chaos::ClothAsset::EClothPatternVertexType InConstructionViewMode, TWeakPtr<FManagedArrayCollection> InSelectedClothCollection, TWeakPtr<FManagedArrayCollection> InSelectedInputClothCollection = nullptr)
@@ -82,7 +82,7 @@ public:
 		return nullptr;
 	}
 
-	void SetClothCollection(UE::Chaos::ClothAsset::EClothPatternVertexType ViewMode, TWeakPtr<FManagedArrayCollection> ClothCollection, bool bInUsingInputCollection);
+	CHAOSCLOTHASSETEDITORTOOLS_API void SetClothCollection(UE::Chaos::ClothAsset::EClothPatternVertexType ViewMode, TWeakPtr<FManagedArrayCollection> ClothCollection, bool bInUsingInputCollection);
 
 	UE_DEPRECATED(5.5, "SetClothCollection no longer takes a separate InputClothCollection argument")
 	void SetClothCollection(UE::Chaos::ClothAsset::EClothPatternVertexType ViewMode, TWeakPtr<FManagedArrayCollection> ClothCollection, TWeakPtr<FManagedArrayCollection> InputClothCollection = nullptr)

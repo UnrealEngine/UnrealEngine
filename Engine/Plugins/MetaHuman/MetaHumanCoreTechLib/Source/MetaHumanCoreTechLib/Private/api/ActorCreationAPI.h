@@ -51,11 +51,11 @@ enum class IdentityModelType
     COMBINED
 };
 
-class TITAN_API ActorCreationAPI
+class ActorCreationAPI
 {
 public:
-    ActorCreationAPI();
-    ~ActorCreationAPI();
+    TITAN_API ActorCreationAPI();
+    TITAN_API ~ActorCreationAPI();
     ActorCreationAPI(ActorCreationAPI&&) = delete;
     ActorCreationAPI(const ActorCreationAPI&) = delete;
     ActorCreationAPI& operator=(ActorCreationAPI&&) = delete;
@@ -68,7 +68,7 @@ public:
      * @param[in] InConfigurationDirectory  Directory containing a template_description.json and a dna_description.json file.
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const std::string& InConfigurationDirectory);
+    TITAN_API bool Init(const std::string& InConfigurationDirectory);
 
 
     /**
@@ -77,12 +77,12 @@ public:
      * @param[in] InIdentityModelJson        the flattened identity model json
      * @returns True if initialization is successful, False otherwise.
      */
-    bool Init(const char* InTemplateDescriptionJson, const char* InIdentityModelJson);
+    TITAN_API bool Init(const char* InTemplateDescriptionJson, const char* InIdentityModelJson);
 
     /**
     * Set the number of processing threads for the API. Recreates the global thread pool with the specified number of threads
      */
-    bool SetNumThreads(int numThreads);
+    TITAN_API bool SetNumThreads(int numThreads);
 
     /**
      * Set the depth input data for one frame.
@@ -92,7 +92,7 @@ public:
      *
      * @warning Fails if scan data was set before.
      */
-    bool SetDepthInputData(const std::map<std::string, const std::map<std::string, FaceTrackingLandmarkData>>& InLandmarksDataPerCamera,
+    TITAN_API bool SetDepthInputData(const std::map<std::string, const std::map<std::string, FaceTrackingLandmarkData>>& InLandmarksDataPerCamera,
                            const std::map<std::string, const float*>& InDepthMaps);
 
     /**
@@ -105,7 +105,7 @@ public:
      *
      * @warning Fails if depthmap data was set before.
      */
-    bool SetScanInputData(const std::map<std::string, const FaceTrackingLandmarkData>& In3dLandmarksData,
+    TITAN_API bool SetScanInputData(const std::map<std::string, const FaceTrackingLandmarkData>& In3dLandmarksData,
                           const std::map<std::string,
                                          const std::map<std::string,
                                                         FaceTrackingLandmarkData>>& In2dLandmarksData,
@@ -117,7 +117,7 @@ public:
      * @param[in] InCameras  Input cameras for landmarks and depth projection.
      * @returns True if successful, false upon any error.
      */
-    bool SetCameras(const std::map<std::string, OpenCVCamera>& InCameras);
+    TITAN_API bool SetCameras(const std::map<std::string, OpenCVCamera>& InCameras);
 
     /**
      * Set the scan mask type. Method enables specific scan mask creation for eyes fitting or global mesh mask (masking out invalid input points).
@@ -127,127 +127,127 @@ public:
      * @param[in] InScanMaskType  Input scan mask type. Currently supports specific eye mask and global mask.
      * @returns True if successful, false upon any error.
      */
-    bool CalculateAndUpdateScanMask(const std::string& InCameraName, ScanMaskType InScanMaskType);
+    TITAN_API bool CalculateAndUpdateScanMask(const std::string& InCameraName, ScanMaskType InScanMaskType);
 
     /**
      * Get regularization for non-rigid fitting.
      * @returns regularization multiplier for non-rigid fitting.
      */
-    float GetModelRegularization() const;
+    TITAN_API float GetModelRegularization() const;
 
     /**
      * Set regularization for non-rigid fitting.
      * @param[in] regularization multiplier
      */
-    void SetModelRegularization(float regularization);
+    TITAN_API void SetModelRegularization(float regularization);
 
     /**
      * Get offset regularization for per-vertex fitting.
      * @returns regularization multiplier for per-vertex fitting.
      */
-    float GetPerVertexOffsetRegularization() const;
+    TITAN_API float GetPerVertexOffsetRegularization() const;
 
     /**
      * Set regularization for per-vertex fitting.
      * @param[in] regularization multiplier
      */
-    void SetPerVertexOffsetRegularization(float regularization);
+    TITAN_API void SetPerVertexOffsetRegularization(float regularization);
 
     /**
      * Get Laplacian regularization for per-vertex fitting.
      * @returns regularization multiplier for per-vertex fitting.
      */
-    float GetPerVertexLaplacianRegularization() const;
+    TITAN_API float GetPerVertexLaplacianRegularization() const;
 
     /**
      * Set Laplacian regularization for per-vertex fitting.
      * @param[in] regularization multiplier
      */
-    void SetPerVertexLaplacianRegularization(float regularization);
+    TITAN_API void SetPerVertexLaplacianRegularization(float regularization);
 
     /**
      * Get ICP minimum distance threshold (used for all types of fitting).
      * @returns threshold value.
      */
-    float GetMinimumDistanceThreshold() const;
+    TITAN_API float GetMinimumDistanceThreshold() const;
 
     /**
      * Set ICP minimum distance threshold (used for all types of fitting).
      * @param[in] threshold value
      */
-    void SetMinimumDistanceThreshold(float threshold);
+    TITAN_API void SetMinimumDistanceThreshold(float threshold);
 
     /**
      * Get the switch option to use / not to use ICP distance threshold.
      * @returns if true, distance threshold will be used in fitting.
      */
-    bool GetUseMinimumDistanceThreshold() const;
+    TITAN_API bool GetUseMinimumDistanceThreshold() const;
 
     /**
      * Set the switch option to use / not to use ICP distance threshold.
      * @param[in] if true, distance treshold will be used to reduce search
      */
-    void SetUseMinimumDistanceThreshold(bool useIcpDistanceThreshold);
+    TITAN_API void SetUseMinimumDistanceThreshold(bool useIcpDistanceThreshold);
 
     /**
      * Get landmarks weight (used for all types of fitting).
      * @returns landmarks weight multiplier for all types of fitting.
      */
-    float GetLandmarksWeight() const;
+    TITAN_API float GetLandmarksWeight() const;
 
     /**
      * Set landmarks weight (used for all types of fitting).
      * @param[in] weight value
      */
-    void SetLandmarksWeight(float weight);
+    TITAN_API void SetLandmarksWeight(float weight);
 
     /**
      * Get is the multi-view landmark masking enabled
      * @returns is multi-view landmark masking enabled
      */
-    bool GetAutoMultiViewLandmarkMasking() const;
+    TITAN_API bool GetAutoMultiViewLandmarkMasking() const;
 
     /**
      * Set option to use auto multi-view landmark masking
      * @param[in] bool value
      */
-    void SetAutoMultiViewLandmarkMasking(bool useLandmarkMask);
+    TITAN_API void SetAutoMultiViewLandmarkMasking(bool useLandmarkMask);
 
     /**
      * Get landmarks weight for inner lips (used for all types of fitting).
      * @returns landmarks weight multiplier for all types of fitting.
      */
-    float GetInnerLipsLandmarksWeight() const;
+    TITAN_API float GetInnerLipsLandmarksWeight() const;
 
     /**
      * Set landmarks weight (used for all types of fitting).
      * @param[in] weight value
      */
-    void SetInnerLipsLandmarksWeight(float weight);
+    TITAN_API void SetInnerLipsLandmarksWeight(float weight);
 
     /**
      * Get collision weight for inner lips (used for all types of fitting).
      * @returns collision weight multiplier for all types of fitting.
      */
-    float GetInnerLipsCollisionWeight() const;
+    TITAN_API float GetInnerLipsCollisionWeight() const;
 
     /**
      * Set collision weight (used for all types of fitting).
      * @param[in] collision weight value
      */
-    void SetInnerLipsCollisionWeight(float weight);
+    TITAN_API void SetInnerLipsCollisionWeight(float weight);
 
     /**
      * Get regularization weight for rig logic fit.
      * @returns regularization weight multiplier for rig logic.
      */
-    float GetRigLogicL1RegularizationWeight() const;
+    TITAN_API float GetRigLogicL1RegularizationWeight() const;
 
     /**
      * Set regularization weight for rig logic.
      * @param[in] regularization weight value
      */
-    void SetRigLogicL1RegularizationWeight(float weight);
+    TITAN_API void SetRigLogicL1RegularizationWeight(float weight);
 
     /**
      * Get vertex weights for mask type.
@@ -255,7 +255,7 @@ public:
      * @param[in] InMaskType mask type
      * @returns True if was successful.
      */
-    bool GetFittingMask(float* OutVertexWeights, FittingMaskType InMaskType) const;
+    TITAN_API bool GetFittingMask(float* OutVertexWeights, FittingMaskType InMaskType) const;
 
     /**
      * Set vertex weights for mask type.
@@ -263,7 +263,7 @@ public:
      * @param[in] InMaskType mask type
      * @returns True if was successful.
      */
-    bool SetFittingMask(float* InVertexWeights, FittingMaskType InMaskType);
+    TITAN_API bool SetFittingMask(float* InVertexWeights, FittingMaskType InMaskType);
 
     /**
      * Fit identity given input data.
@@ -275,7 +275,7 @@ public:
      * @param[in] InAutoMode  Enable auto mode where optimization will have iterations with decreasing regularization (InNumIters then have no effect).
      * @returns True if fitting was successful.
      */
-    bool FitRigid(float* OutVertexPositions,
+    TITAN_API bool FitRigid(float* OutVertexPositions,
                   float* OutStackedToScanTransforms,
                   float* OutStackedToScanScales,
                   int32_t InNumIters = 3,
@@ -289,7 +289,7 @@ public:
      * @param[in] InDebugDataDirectory  The folder to save the debug data to.
      * @returns True if saving the debugging data was successful.
      */
-    bool SaveDebuggingData(const std::string& InDebugDataDirectory);
+    TITAN_API bool SaveDebuggingData(const std::string& InDebugDataDirectory);
 
     /**
      * Fit identity given input data.
@@ -301,7 +301,7 @@ public:
      * @param[in] InAutoMode  Enable auto mode where optimization will have iterations with decreasing regularization (InNumIters then have no effect).
      * @returns True if fitting was successful.
      */
-    bool FitNonRigid(float* OutVertexPositions,
+    TITAN_API bool FitNonRigid(float* OutVertexPositions,
                      float* OutStackedToScanTransforms,
                      float* OutStackedToScanScales,
                      int32_t InNumIters = 3,
@@ -318,7 +318,7 @@ public:
      * face_conformed.obj
      * @returns True if fitting was successful.
      */
-    bool FitPerVertex(float* OutVertexPositions,
+    TITAN_API bool FitPerVertex(float* OutVertexPositions,
                       float* OutStackedToScanTransforms,
                       float* OutStackedToScanScales,
                       int32_t InNumIters = 3,
@@ -334,7 +334,7 @@ public:
      * @param[in] InNumIters  Number of iterations of the optimization.
      * @returns True if fitting was successful.
      */
-    bool FitRigLogic(dna::Reader* InDnaStream,
+    TITAN_API bool FitRigLogic(dna::Reader* InDnaStream,
                      float* OutVertexPositions,
                      float* OutStackedToScanTransforms,
                      float* OutStackedToScanScales,
@@ -353,7 +353,7 @@ public:
      * to the supplied folder as face_fitted.obj
      * @returns True if fitting was successful.
      */
-    bool FitPcaRig(dna::Reader* InDnaStream,
+    TITAN_API bool FitPcaRig(dna::Reader* InDnaStream,
                    float* OutVertexPositions,
                    float* OutStackedToScanTransforms,
                    float* OutStackedToScanScales,
@@ -369,21 +369,21 @@ public:
      * to the supplied folder as teeth_conformed.obj
      * @returns True if fitting was successful.
      */
-    bool FitTeeth(float* OutVertexPositions, int32_t InNumIters = 3, const std::string& InDebugDataDirectory = {});
+    TITAN_API bool FitTeeth(float* OutVertexPositions, int32_t InNumIters = 3, const std::string& InDebugDataDirectory = {});
 
     /**
      * Update teeth source mesh model. Important if depth regularization for *FitTeeth* is used since it will use the source mesh as reference.
      * @param[in] InVertexPositions  Vertex positions describing teeth shape in *RIG COORDINATE SPACE*.
      * @returns True if fitting was successful.
      */
-    bool UpdateTeethSource(const float* InVertexPositions);
+    TITAN_API bool UpdateTeethSource(const float* InVertexPositions);
 
     /**
      * Update head source mesh model. Important for ActorTeethUpdateApp so that dna identity is referenced rather than generic template.
      * @param[in] InVertexPositions  Vertex positions describing head shape assuming *RIG COORDINATE SPACE* of actor dna.
      * @returns True if fitting was successful.
      */
-    bool UpdateHeadSource(const float* InVertexPositions);
+    TITAN_API bool UpdateHeadSource(const float* InVertexPositions);
 
     /*
      * Calculate the offset in *RIG COORDINATE SPACE* to move the teeth a distance InDeltaDistanceFromCamera away from the first (1st) camera.
@@ -394,7 +394,7 @@ public:
      * @param[in] InDeltaDistanceFromCamera The distance in cm to move the current teeth away from the camera position.
      * @returns True if fitting was successful.
      */
-    bool CalcTeethDepthDelta(float InDeltaDistanceFromCamera, float& OutDx, float& OutDy, float& OutDz);
+    TITAN_API bool CalcTeethDepthDelta(float InDeltaDistanceFromCamera, float& OutDx, float& OutDy, float& OutDz);
 
     /**
      * Update eye model and position in the rig given input data.
@@ -407,7 +407,7 @@ public:
      * right eye meshes to the supplied folder as left_eye_conformed.obj and right_eye_conformed.obj
      * @returns True if fitting was successful.
      */
-    bool FitEyes(float* OutLeftEyeVertexPositions,
+    TITAN_API bool FitEyes(float* OutLeftEyeVertexPositions,
                  float* OutRightEyeVertexPositions,
                  bool InSetInterfaceForFaceFitting = true,
                  int32_t InNumIters = 3,
@@ -429,7 +429,7 @@ public:
      * the memory to the right size before calling the function.
      * @returns True if the state could be retrieved, False if there is no valid fitting state.
      */
-    bool GetFittingState(float* OutStackedToScanTransforms,
+    TITAN_API bool GetFittingState(float* OutStackedToScanTransforms,
                          float* OutStackedToScanScales,
                          float* OutFaceMeshVertices,
                          float* OutTeethMeshVertices,
@@ -441,7 +441,7 @@ public:
      * @param[out] identity model type - can be COMBINED or FACE. If combined, identity model also contains teeth and eye vertices.
      * @returns regularization multiplier for non-rigid fitting.
      */
-    bool GetIdentityModelType(IdentityModelType& OutIdentityModelType);
+    TITAN_API bool GetIdentityModelType(IdentityModelType& OutIdentityModelType);
 
     /**
      * Check that the supplied PCA from DNA rig config is valid.
@@ -449,7 +449,7 @@ public:
      * @param[in] InDnaStream  An example DNA asset to be used with the config.
      * @returns true if the config is valid, false otherwise
      */
-    static bool CheckPcaModelFromDnaRigConfig(const char* InConfigurationFileOrJson, dna::Reader* InDnaStream);
+    static TITAN_API bool CheckPcaModelFromDnaRigConfig(const char* InConfigurationFileOrJson, dna::Reader* InDnaStream);
 
     /**
      * Creates a PCA rig out of input DNA RigLogic rig. Rig is stored in dna format.
@@ -459,7 +459,7 @@ public:
      * @param[in] InDebugDataDirectory If this is not empty, save the calculated pca rig as file pca_rig.dna
      * @returns True if DNA update was successful.
      */
-    static bool CalculatePcaModelFromDnaRig(const char* InConfigurationFileOrJson,
+    static TITAN_API bool CalculatePcaModelFromDnaRig(const char* InConfigurationFileOrJson,
                                             dna::Reader* InDnaStream,
                                             dna::Writer* OutDnaStream,
                                             const std::string& InDebugDataDirectory = "");
@@ -472,24 +472,24 @@ public:
      * @param[in]  InConcatenate  Should OutJsonStream contain just projected brow landmarks (false), or to concatenate with all mesh landmarks (true).
      * @returns True if brow landmarks are generated successfully.
      */
-    bool GenerateBrowMeshLandmarks(const std::string& InCameraName, std::string& OutJsonStream, float & OutFractionLandmarksInBrowRegion, bool InConcatenate = false) const;
+    TITAN_API bool GenerateBrowMeshLandmarks(const std::string& InCameraName, std::string& OutJsonStream, float & OutFractionLandmarksInBrowRegion, bool InConcatenate = false) const;
 
     /**
      * Loads fitting parameters for multiple solvers.
      * @param[in]  InJsonStream  Serialized solver configuration json
      * @returns True if loading json was successful.
      */
-    bool LoadFittingConfigurations(const std::string& InJsonStream);
+    TITAN_API bool LoadFittingConfigurations(const std::string& InJsonStream);
 
     /**
      * Saves fitting parameters for multiple solvers.
      * @param[out]  OutJsonStream  Serialized json containing solver configuration information
      * @returns True if saving json was successful.
      */
-    bool SaveFittingConfigurations(std::string& OutJsonStream) const;
+    TITAN_API bool SaveFittingConfigurations(std::string& OutJsonStream) const;
 
     //! Resets all input data
-    bool ResetInputData();
+    TITAN_API bool ResetInputData();
 
 private:
     struct Private;

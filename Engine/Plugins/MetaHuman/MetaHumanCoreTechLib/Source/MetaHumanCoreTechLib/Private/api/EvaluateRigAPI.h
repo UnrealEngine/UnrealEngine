@@ -22,11 +22,11 @@ namespace TITAN_API_NAMESPACE
 {
 
 
-class TITAN_API EvaluateRigAPI
+class EvaluateRigAPI
 {
 public:
-    EvaluateRigAPI();
-    ~EvaluateRigAPI();
+    TITAN_API EvaluateRigAPI();
+    TITAN_API ~EvaluateRigAPI();
     EvaluateRigAPI(EvaluateRigAPI&&) = delete;
     EvaluateRigAPI(const EvaluateRigAPI&) = delete;
     EvaluateRigAPI& operator=(EvaluateRigAPI&&) = delete;
@@ -38,14 +38,14 @@ public:
 	 * @param[in] InDNAStream  DNA input stream.
 	 * @returns True if the DNA file could be loaded.
 	 */
-	bool LoadDNA(dna::Reader* InDNAStream);
+	TITAN_API bool LoadDNA(dna::Reader* InDNAStream);
 
 
 	/**
 	 * Return whether the rig DNA has been set for the class
 	 * @returns true if the rig DNA has been set, false otherwise
 	 */
-	bool IsRigDNASet() const;
+	TITAN_API bool IsRigDNASet() const;
 
 	/**
 	 * Evaluate the supplied map of raw controls, and return the evaluated mesh vertices for the specified mesh indices. Rig must have been set using LoadDNA.
@@ -56,14 +56,14 @@ public:
 	 * @param[out] OutMeshVertices: an array of array of vector. Each array contains the evaluated vertices for the specified mesh index.
 	 * @returns true if evaluated successfully, false otherwise
 	 */
-	bool EvaluateRawControls(const std::map<std::string, float>& InControls, const std::vector<int>& InMeshIndices, int InLod, std::vector<Eigen::Matrix<float, 3, -1>>& OutMeshVertices) const;
+	TITAN_API bool EvaluateRawControls(const std::map<std::string, float>& InControls, const std::vector<int>& InMeshIndices, int InLod, std::vector<Eigen::Matrix<float, 3, -1>>& OutMeshVertices) const;
 
 	/**
 	 * Get the number of meshes for the rig DNA. Rig must have been set using LoadDNA.
 	 * @param[out] OutNumMeshes: contains the number of meshes for the rig DNA.
 	 * @returns true if evaluated successfully, false otherwise
 	 */
-	bool GetNumMeshes(int& OutNumMeshes) const;
+	TITAN_API bool GetNumMeshes(int& OutNumMeshes) const;
 
 	/**
 	 * Get the mesh index for the specified mesh name for the rig DNA. Rig must have been set using LoadDNA.
@@ -71,7 +71,7 @@ public:
 	 * @param[out] OutMeshIndex: contains the corresponding mesh index for the mesh name.
 	 * @returns true if evaluated successfully, false otherwise
 	 */
-	bool GetMeshIndex(const std::string& InMeshName, int& OutMeshIndex) const;
+	TITAN_API bool GetMeshIndex(const std::string& InMeshName, int& OutMeshIndex) const;
 
 
 	/**
@@ -79,21 +79,21 @@ public:
 	 * @param[out] OutNumLODs: contains the number of lods for the rig DNA.
 	 * @returns true if evaluated successfully, false otherwise
 	 */
-	bool GetNumLODs(int& OutNumLODs) const;
+	TITAN_API bool GetNumLODs(int& OutNumLODs) const;
 
 	/**
 	 * Get the raw control names for the rig DNA. Rig must have been set using LoadDNA.
 	 * @param[out] OutRawControlNames: contains the control names
 	 * @returns true if evaluated successfully, false otherwise
 	 */
-	bool GetRawControlNames(std::vector<std::string>& OutRawControlNames)const;
+	TITAN_API bool GetRawControlNames(std::vector<std::string>& OutRawControlNames)const;
 
 	/**
 	 * Get the mesh names for the rig DNA. Rig must have been set using LoadDNA.
 	 * @param[out] OutMeshNames: contains the mesh names
 	 * @returns true if evaluated successfully, false otherwise
 	 */
-	bool GetMeshNames(std::vector<std::string>& OutMeshNames)const;
+	TITAN_API bool GetMeshNames(std::vector<std::string>& OutMeshNames)const;
 
 private:
     struct Private;
