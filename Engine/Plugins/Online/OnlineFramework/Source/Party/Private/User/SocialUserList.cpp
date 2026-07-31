@@ -496,6 +496,8 @@ struct FUserSortData
 	{
 		Online,
 		Away,
+		ExtendedAway,
+		DoNotDisturb,
 		Offline,
 		Max
 	};
@@ -561,31 +563,47 @@ struct FUserSortData
 		}
 	}
 
-	// OnlineStatus order, OnlineStatusV2 order and the expected order are not the same. Use this for custom order Online < Away < Offline
+	// OnlineStatus order, OnlineStatusV2 order and the expected order are not the same. Use this for custom order Online < Away < ExtendedAway < DoNotDisturb < Offline
 	EOnlineStatusSort GetOnlineStatusSortValue() const
 	{
 		if (OnlineStatus.IsSet())
 		{
 			switch (OnlineStatus.GetValue())
 			{
+			default:
+				ensureMsgf(false, TEXT("No case for %s in switch. Using default."), EOnlinePresenceState::ToString(OnlineStatus.GetValue()));
+				// Intentionally fall through.
+			case EOnlinePresenceState::Offline:
+				return EOnlineStatusSort::Offline;
 			case EOnlinePresenceState::Online:
 				return EOnlineStatusSort::Online;
 			case EOnlinePresenceState::Away:
+			case EOnlinePresenceState::Chat:
 				return EOnlineStatusSort::Away;
-			case EOnlinePresenceState::Offline:
-				return EOnlineStatusSort::Offline;
+			case EOnlinePresenceState::ExtendedAway:
+				return EOnlineStatusSort::ExtendedAway;
+			case EOnlinePresenceState::DoNotDisturb:
+				return EOnlineStatusSort::DoNotDisturb;
 			}
 		}
 		else if (OnlineStatusV2.IsSet())
 		{
 			switch (OnlineStatusV2.GetValue())
 			{
+			default:
+				ensureMsgf(false, TEXT("No case for %s in switch. Using default."), LexToString(OnlineStatusV2.GetValue()));
+				// Intentionally fall through.
+			case UE::Online::EUserPresenceStatus::Unknown:
+			case UE::Online::EUserPresenceStatus::Offline:
+				return EOnlineStatusSort::Offline;
 			case UE::Online::EUserPresenceStatus::Online:
 				return EOnlineStatusSort::Online;
 			case UE::Online::EUserPresenceStatus::Away:
 				return EOnlineStatusSort::Away;
-			case UE::Online::EUserPresenceStatus::Offline:
-				return EOnlineStatusSort::Offline;
+			case UE::Online::EUserPresenceStatus::ExtendedAway:
+				return EOnlineStatusSort::ExtendedAway;
+			case UE::Online::EUserPresenceStatus::DoNotDisturb:
+				return EOnlineStatusSort::DoNotDisturb;
 			}
 		}
 
