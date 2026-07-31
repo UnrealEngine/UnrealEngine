@@ -66,6 +66,16 @@ static FAutoConsoleVariableRef CVar_ImmediateAnalyticsChance(
 	GIaxImmediateAnalyticsChance,
 	TEXT("Chance of sending and immediate analytics event."));
 
+#if UE_BUILD_SHIPPING
+bool GIaxCsvStatsVerbose = false;
+#else
+bool GIaxCsvStatsVerbose = true;
+#endif // UE_BUILD_SHIPPING
+static FAutoConsoleVariableRef CVar_IaxCsvStatsVerbose(
+	TEXT("iax.CsvStats.Verbose"),
+	GIaxCsvStatsVerbose,
+	TEXT("When true, records the full set of Iax CSV counters."));
+
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommand CmdLogOnDemandContentInstallerStats(
 	TEXT("iad.LogStats"), 
@@ -1085,7 +1095,17 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 {
 	static constexpr float OneOver1024 = 1.0f / 1024.0f;
 
+	// Always-on minimal Iax CSV counters.
 	CSV_CUSTOM_STAT_DEFINED(DiskWriteRateMBps, GCacheWriteRate.Get(), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(HttpGetBytes, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetBytes), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.DurationAvgMs), ECsvCustomStatOp::Set);
+
+	// Diagnostic gated behind iax.CsvStats.Verbose
+	if (!GIaxCsvStatsVerbose)
+	{
+		return;
+	}
+
 	CSV_CUSTOM_STAT_DEFINED(InstallAverageCompletionTimeWorst30s, GCacheInstallDurationAverage30s.Get(), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT_DEFINED(InstallUnfulfilledCountWorst30s, GInstallCacheUnfulfilledRequests30s.GetAverage(), ECsvCustomStatOp::Set);
 
@@ -1163,11 +1183,10 @@ void FOnDemandIoBackendStats::UpdateCSVValues()
 
 	// HTTP stats
 	{
+		// HttpGetBytes and HttpDurationAvgMs are always-on and recorded at the top of UpdateCSVValues().
 		CSV_CUSTOM_STAT_DEFINED(HttpGetCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(HttpGetBytes, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetBytes), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(HttpRetryCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.RetryCount), ECsvCustomStatOp::Set);
 		CSV_CUSTOM_STAT_DEFINED(HttpErrorCount, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.ErrorCount), ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT_DEFINED(HttpDurationAvgMs, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.DurationAvgMs), ECsvCustomStatOp::Set);
 	}
 }
 
