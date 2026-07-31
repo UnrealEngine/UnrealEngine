@@ -240,6 +240,8 @@ verse::agent_group_party* UVerseSocialSynergySubsystem::UpdatePlayerParty(APlaye
 	
 	VersePlayerAssignedLocalParties.Add(Agent, LocalParty);
 	return LocalParty;
+#else
+	return nullptr;
 #endif
 }
 
