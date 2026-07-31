@@ -2,7 +2,6 @@
 
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
 #include "Async/UniqueLock.h"
-#include "Containers/Array.h"
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
@@ -303,39 +302,70 @@ uint64 FPooledVirtualMemoryAllocator::GetCachedFreeTotal() const
 
 void FPooledVirtualMemoryAllocator::DumpAllocatorStats(FOutputDevice& Ar)
 {
-	// IMPORTANT: do not call Ar.Logf() (or otherwise allocate) while holding this allocator's locks.
-	// Logging is not allocation-free, so snapshot the stats under each lock and only log after releasing it.
-	struct FPoolStat { double AllocatableKB; double OverheadKB; };
+	// The stats live in ClassesListHeads, protected by ClassesLocks, and nothing can allocate while
+	// that lock is held, logging included.  So we copy out a batch, drop the lock, log, and repeat.
+	struct FPoolStat
+	{
+		double AllocatableKB;
+		double OverheadKB;
+	};
 
-	// Inline storage keeps typical pool counts on the stack; any overflow growth is a small
-	// allocation (not the MallocExternalLarge path), so won't deadlock on the ClassesLocks
-	TArray<FPoolStat, TInlineAllocator<256>> PoolStats;
+	// A fixed stack buffer rather than an allocation sized to the pool count, because nothing that
+	// allocates is safe to call while the lock is held. FMemory re-enters this allocator through
+	// whatever malloc is layered on top of it, which takes its own lock first and ClassesLocks
+	// second, the reverse of the order here. FPlatformVirtualMemoryBlock looks like a way around
+	// that, but AllocateVirtual also calls FForkPageProtector::AddMemoryRegion(), which allocates
+	// when -protectforkedpages is set, and on mmap failure it calls OnOutOfMemory(), which calls
+	// back into this function. Counting first and allocating outside the lock only moves the
+	// problem, since the count can go stale before the buffer is filled.
+	constexpr int32 MaxPoolStatsPerBatch = 256;
+	FPoolStat PoolStats[MaxPoolStatsPerBatch];
 
 	for (int32 IdxSizeClass = 0; IdxSizeClass < Limits::NumAllocationSizeClasses; ++IdxSizeClass)
 	{
 		const SIZE_T AllocationSizeForClass = CalculateAllocationSizeFromClass(IdxSizeClass);
 
-		PoolStats.Reset();
+		Ar.Logf(TEXT("PooledVirtualMemoryAllocator Index: %d, SizeClass: %.2fKB"), IdxSizeClass, (double)AllocationSizeForClass / 1024.0);
 
+		// Resume by count rather than by a saved FPoolDescriptorBase*, which another thread may have
+		// freed while the lock was released.
+		int32 NumAlreadyDumped = 0;
+		for (;;)
 		{
-			UE::TUniqueLock Lock(ClassesLocks[IdxSizeClass]);
-			for (FPoolDescriptorBase* BaseDesc = ClassesListHeads[IdxSizeClass]; BaseDesc; BaseDesc = BaseDesc->Next)
+			int32 NumInBatch = 0;
 			{
-				FPoolDescriptor& Desc = static_cast<FPoolDescriptor&>(*BaseDesc);
-				PoolStats.Add({ (double)Desc.Pool->GetAllocatableMemorySize() / 1024.0,
-				                (double)Desc.Pool->GetOverheadSize() / 1024.0 });
-			}
-		}
+				UE::TUniqueLock Lock(ClassesLocks[IdxSizeClass]);
 
-		Ar.Logf(TEXT("PooledVirtualMemoryAllocator Index: %d, SizeClass: %.2fKB"),
-			IdxSizeClass,
-			(double)AllocationSizeForClass / 1024.0);
-		for (const FPoolStat& Stat : PoolStats)
-		{
-			Ar.Logf(TEXT("Pool[%3d]: %10.2fKB allocatable, %10.2fKB overhead"),
-				IdxSizeClass,
-				Stat.AllocatableKB,
-				Stat.OverheadKB);
+				FPoolDescriptorBase* BaseDesc = ClassesListHeads[IdxSizeClass];
+				for (int32 IdxSkip = 0; BaseDesc != nullptr && IdxSkip < NumAlreadyDumped; ++IdxSkip)
+				{
+					BaseDesc = BaseDesc->Next;
+				}
+
+				for (; BaseDesc != nullptr && NumInBatch < MaxPoolStatsPerBatch; BaseDesc = BaseDesc->Next)
+				{
+					FPoolDescriptor& Desc = static_cast<FPoolDescriptor&>(*BaseDesc);
+
+					PoolStats[NumInBatch].AllocatableKB = (double)Desc.Pool->GetAllocatableMemorySize() / 1024.0;
+					PoolStats[NumInBatch].OverheadKB = (double)Desc.Pool->GetOverheadSize() / 1024.0;
+					++NumInBatch;
+				}
+			}
+
+			for (int32 IdxStat = 0; IdxStat < NumInBatch; ++IdxStat)
+			{
+				Ar.Logf(TEXT("Pool[%3d]: %10.2fKB allocatable, %10.2fKB overhead"),
+					IdxSizeClass,
+					PoolStats[IdxStat].AllocatableKB,
+					PoolStats[IdxStat].OverheadKB);
+			}
+
+			if (NumInBatch < MaxPoolStatsPerBatch)
+			{
+				break;
+			}
+
+			NumAlreadyDumped += NumInBatch;
 		}
 	}
 
