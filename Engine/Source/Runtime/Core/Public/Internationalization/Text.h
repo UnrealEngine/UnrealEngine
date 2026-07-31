@@ -949,6 +949,7 @@ public:
 	friend class FTextFormatData;
 	friend class FTextSnapshot;
 	friend class FTextInspector;
+	friend class FTextPersistence;
 	friend class FTextStringHelper;
 	friend class FStringTableRegistry;
 	friend class FArchive;

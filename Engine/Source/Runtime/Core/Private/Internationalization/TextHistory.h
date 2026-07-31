@@ -19,6 +19,7 @@
 #include "UObject/NameTypes.h"
 
 class ITextGenerator;
+class FTextPersistence;
 struct FDecimalNumberFormattingRules;
 
 enum class ETextHistoryType : int8
@@ -319,6 +320,8 @@ protected:
 /** Handles history for FText::Format when passing named arguments */
 class FTextHistory_NamedFormat : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_NamedFormat() = default;
 	FTextHistory_NamedFormat(FString&& InDisplayString, FTextFormat&& InSourceFmt, FFormatNamedArguments&& InArguments);
@@ -343,6 +346,8 @@ private:
 /** Handles history for FText::Format when passing ordered arguments */
 class FTextHistory_OrderedFormat : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_OrderedFormat() = default;
 	FTextHistory_OrderedFormat(FString&& InDisplayString, FTextFormat&& InSourceFmt, FFormatOrderedArguments&& InArguments);
@@ -367,6 +372,8 @@ private:
 /** Handles history for FText::Format when passing raw argument data */
 class FTextHistory_ArgumentDataFormat : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_ArgumentDataFormat() = default;
 	FTextHistory_ArgumentDataFormat(FString&& InDisplayString, FTextFormat&& InSourceFmt, TArray<FFormatArgumentData>&& InArguments);
@@ -391,6 +398,8 @@ private:
 /** Base class for managing formatting FText's from: AsNumber, AsPercent, and AsCurrency. Manages data serialization of these history events */
 class FTextHistory_FormatNumber : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_FormatNumber() = default;
 	FTextHistory_FormatNumber(FString&& InDisplayString, FFormatArgumentValue InSourceValue, const FNumberFormattingOptions* const InFormatOptions, FCulturePtr InTargetCulture);
@@ -449,6 +458,8 @@ public:
 /**  Handles history for formatting using AsCurrency */
 class FTextHistory_AsCurrency : public FTextHistory_FormatNumber
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_AsCurrency() = default;
 	FTextHistory_AsCurrency(FString&& InDisplayString, FFormatArgumentValue InSourceValue, FString InCurrencyCode, const FNumberFormattingOptions* const InFormatOptions, FCulturePtr InTargetCulture);
@@ -469,6 +480,8 @@ private:
 /**  Handles history for formatting using AsDate */
 class FTextHistory_AsDate : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_AsDate() = default;
 	FTextHistory_AsDate(FString&& InDisplayString, FDateTime InSourceDateTime, const EDateTimeStyle::Type InDateStyle, FString InTimeZone, FCulturePtr InTargetCulture);
@@ -496,6 +509,8 @@ private:
 /**  Handles history for formatting using AsTime */
 class FTextHistory_AsTime : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_AsTime() = default;
 	FTextHistory_AsTime(FString&& InDisplayString, FDateTime InSourceDateTime, const EDateTimeStyle::Type InTimeStyle, FString InTimeZone, FCulturePtr InTargetCulture);
@@ -523,6 +538,8 @@ private:
 /**  Handles history for formatting using AsDateTime */
 class FTextHistory_AsDateTime : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	FTextHistory_AsDateTime() = default;
 	FTextHistory_AsDateTime(FString&& InDisplayString, FDateTime InSourceDateTime, const EDateTimeStyle::Type InDateStyle, const EDateTimeStyle::Type InTimeStyle, FString InTimeZone, FCulturePtr InTargetCulture);
@@ -555,6 +572,8 @@ private:
 /**  Handles history for transforming text (eg, ToLower/ToUpper) */
 class FTextHistory_Transform : public FTextHistory_Generated
 {
+	friend class FTextPersistence;
+
 public:
 	enum class ETransformType : uint8
 	{
