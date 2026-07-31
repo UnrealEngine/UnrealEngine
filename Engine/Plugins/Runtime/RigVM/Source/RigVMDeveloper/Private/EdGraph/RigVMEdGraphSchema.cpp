@@ -1610,6 +1610,27 @@ bool URigVMEdGraphSchema::MarkBlueprintDirtyFromNewNode(UBlueprint* InBlueprint,
 	return true;
 }
 
+namespace UE::RigVM::Editor::Private
+{
+	static TSet<const UScriptStruct*>& GetEditableStructs()
+	{
+		static TSet<const UScriptStruct*> EditableStructs;
+		return EditableStructs;
+	}
+}
+
+void URigVMEdGraphSchema::RegisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct)
+{
+	check(IsInGameThread());
+	UE::RigVM::Editor::Private::GetEditableStructs().Add(InStruct);
+}
+
+void URigVMEdGraphSchema::UnregisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct)
+{
+	check(IsInGameThread());
+	UE::RigVM::Editor::Private::GetEditableStructs().Remove(InStruct);
+}
+
 bool URigVMEdGraphSchema::IsStructEditable(UStruct* InStruct) const
 {
 	if (InStruct == TBaseStructure<FQuat>::Get())
@@ -1619,6 +1640,13 @@ bool URigVMEdGraphSchema::IsStructEditable(UStruct* InStruct) const
 	if (InStruct == FRuntimeFloatCurve::StaticStruct())
 	{
 		return true;
+	}
+	if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InStruct))
+	{
+		if (UE::RigVM::Editor::Private::GetEditableStructs().Contains(ScriptStruct))
+		{
+			return true;
+		}
 	}
 	return false;
 }

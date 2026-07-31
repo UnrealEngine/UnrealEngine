@@ -348,6 +348,8 @@ public:
 	using UEdGraphSchema::RequestVariableDropOnPin;
 	UE_API virtual bool RequestVariableDropOnPin(UEdGraph* InGraph, const FRigVMExternalVariable& InVariableToDrop, UEdGraphPin* InPin, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const;
 	UE_API virtual bool IsStructEditable(UStruct* InStruct) const;
+	static UE_API void RegisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct); // Game-thread only
+	static UE_API void UnregisterEditableStruct(TNonNullPtr<const UScriptStruct> InStruct); // Game-thread only
 	UE_API virtual void SetNodePosition(UEdGraphNode* Node, const FVector2f& Position) const override;
 	using UEdGraphSchema::SetNodePosition;
 	UE_API void SetNodePosition(UEdGraphNode* Node, const FVector2D& Position, bool bSetupUndo) const;
