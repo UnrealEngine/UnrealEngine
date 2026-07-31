@@ -10,6 +10,8 @@
 #include "DefaultSpectatorScreenController.h"
 #include "UObject/SoftObjectPath.h"
 #include "GenericPlatform/IInputInterface.h"
+#include "IStereoLayers.h"
+#include "OpenXRCore.h"
 #include <openxr/openxr.h>
 
 class FHeadMountedDisplayBase;
@@ -552,5 +554,40 @@ public:
 		AActor* Owner, EObjectFlags Flags)
 	{
 		return nullptr;
+	}
+
+	/**
+	 * Called before UE's default layer creation. Return true to use OutCustomLayers and skip UE's creation. This will also skip OnPostCreateCompositionLayer.
+	 * Swapchains are pre-created - reuse them. Stereo: create 2 layers (left/right). Mono: create 1 layer (BOTH).
+	 */
+	virtual bool OnCreateCompositionLayer(
+		const IStereoLayers::FLayerDesc& LayerDesc,
+		bool bIsStereo,
+		XrSwapchain RightEyeSwapchain,
+		FVector2D RightEyeSwapchainSize,
+		XrSwapchain LeftEyeSwapchain,
+		FVector2D LeftEyeSwapchainSize,
+		FTransform InvTrackingToWorld,
+		float WorldToMeters,
+		XrSpace Space,
+		EOpenXRLayerCreationFlags CreationFlags,
+		TArray<FXrCompositionLayerUnion>& OutCustomLayers)
+	{
+		return false;
+	}
+
+	/**
+	 * Called once per composition layer after UE creates it, for each extension plugin in turn.
+	 * Assign InNext to the next pointer of your struct and return your struct, or return InNext to add nothing.
+	 * WARNING: Extension structs must persist until xrEndFrame (use member vars, not stack).
+	 */
+	// FOpenXRLayer::CreateOpenXRLayer
+	virtual const void* OnPostCreateCompositionLayer(
+		const IStereoLayers::FLayerDesc& LayerDesc,
+		EOpenXRLayerCreationFlags CreationFlags,
+		const XrCompositionLayerBaseHeader* InHeader,
+		const void* InNext)
+	{
+		return InNext;
 	}
 };
