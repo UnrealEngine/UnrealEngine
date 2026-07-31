@@ -3,11 +3,11 @@
 #pragma once
 
 #include "Math/Color.h"
-#include "ConstraintVisualizationParameters.generated.h"
+#include "VisualizedConstraintParameters.generated.h"
 
 /** User-configurable appearance of the in-viewport constraint visualization (dots on parent / child joined by a line). */
 USTRUCT()
-struct FControlRigEditor_ConstraintVisualizationParameters
+struct FControlRigEditor_VisualizedConstraintParameters
 {
 	GENERATED_BODY()
 
@@ -29,18 +29,14 @@ struct FControlRigEditor_ConstraintVisualizationParameters
 
 	/** Color of the dot drawn at the constraint's child. */
 	UPROPERTY(EditAnywhere, Category = "Constraint Visualization")
-	FLinearColor ChildColor = FLinearColor(1.f, 0.6f, 0.2f);
+	FLinearColor ChildColor = FLinearColor(0.2f, 0.6f, 1.f);
 
 	/** Color of the joining line when the constraint is not highlighted. */
 	UPROPERTY(EditAnywhere, Category = "Constraint Visualization")
 	FLinearColor LineColor = FLinearColor::White;
-
-	/** Color of the joining line when the constraint is highlighted. */
-	UPROPERTY(EditAnywhere, Category = "Constraint Visualization")
-	FLinearColor HighlightLineColor = FLinearColor(1.f, 0.6f, 0.2f);
 };
 
 namespace UE::ControlRigEditor
 {
-	using FConstraintVisualizationParameters = FControlRigEditor_ConstraintVisualizationParameters;
+using FVisualizedConstraintParameters = FControlRigEditor_VisualizedConstraintParameters;
 }
