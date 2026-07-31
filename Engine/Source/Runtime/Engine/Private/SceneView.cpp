@@ -441,14 +441,12 @@ void FSceneViewStateReference::Allocate(EShaderPlatform InShaderPlatform)
 	GlobalListLink.LinkHead(GetSceneViewStateList());
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FSceneViewStateReference::Allocate(ERHIFeatureLevel::Type FeatureLevel)
 {
 	Allocate(GetFeatureLevelShaderPlatform(FeatureLevel));
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-ENGINE_API void FSceneViewStateReference::ShareOrigin(FSceneViewStateReference* Target)
+void FSceneViewStateReference::ShareOrigin(FSceneViewStateReference* Target)
 {
 	checkf(ShareOriginTarget == nullptr, TEXT("FSceneViewStateReference:  Cannot call ShareOrigin twice."));
 	checkf(ShareOriginRefCount == 0 && Target->ShareOriginTarget == nullptr, TEXT("FSceneViewStateReference:  ShareOrigin references cannot nest."));
@@ -3155,6 +3153,10 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	bRequireMultiView(CVS.bRequireMultiView),
 	SecondaryViewFraction(1.0f),
 	SecondaryScreenPercentageMethod(ESecondaryScreenPercentageMethod::LowerPixelDensitySimulation),
+#if WITH_DEBUG_VIEW_MODES
+	ViewModeParam(CVS.ViewModeParam),
+	ViewModeParamName(CVS.ViewModeParamName),
+#endif
 	SceneRenderer(nullptr),
 	ScreenPercentageInterface(nullptr),
 	TemporalUpscalerInterface(nullptr),
@@ -3171,13 +3173,6 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	{
 		Time = FGameTime::CreateDilated(0.0, Time.GetDeltaRealTimeSeconds(), 0.0, Time.GetDeltaWorldTimeSeconds());
 	}
-#endif
-
-#if WITH_DEBUG_VIEW_MODES
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ViewModeParam = CVS.ViewModeParam;
-	ViewModeParamName = CVS.ViewModeParamName;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	bCurrentlyBeingEdited = false;
@@ -3265,9 +3260,7 @@ FSceneViewFamily::FSceneViewFamily(FSceneViewFamily&& InViewFamily)
 	check(SecondarySpatialUpscalerInterface == nullptr);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FSceneViewFamily::FSceneViewFamily(const FSceneViewFamily&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 ERHIFeatureLevel::Type FSceneViewFamily::GetFeatureLevel() const
 {
@@ -3402,7 +3395,6 @@ EDebugViewShaderMode FSceneViewFamily::ChooseDebugViewShaderMode() const
 
 EDebugViewShaderMode FSceneViewFamily::GetDebugViewShaderMode() const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (DebugViewShaderMode == DVSM_MAX)
 	{
 		DebugViewShaderMode = ChooseDebugViewShaderMode();
@@ -3414,7 +3406,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 
 	return DebugViewShaderMode;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #endif // WITH_DEBUG_VIEW_MODES
