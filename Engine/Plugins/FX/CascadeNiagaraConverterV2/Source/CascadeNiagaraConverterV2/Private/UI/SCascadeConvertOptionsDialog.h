@@ -39,6 +39,9 @@ private:
 	ECheckBoxState GetShowWarningsCheckState() const;
 	void OnShowWarningsCheckChanged(ECheckBoxState NewState);
 
+	ECheckBoxState GetBindActorParametersCheckState() const;
+	void OnBindActorParametersCheckChanged(ECheckBoxState NewState);
+
 	FCascadeConvOptions Options;
 	EAppReturnType::Type UserResponse = EAppReturnType::Cancel;
 };

@@ -266,6 +266,10 @@ public:
 	void SetWarmupTime(float InWarmupTime);
 	void SetWarmupTickDelta(float InWarmupTickDelta);
 
+	/** Whether Cascade actor parameters selecting a runtime source object are exposed as Object user parameters. */
+	void SetBindActorParametersToUserParameters(bool bInBind) { bBindActorParametersToUserParameters = bInBind; }
+	bool ShouldBindActorParametersToUserParameters() const { return bBindActorParametersToUserParameters; }
+
 	/** Apply all staged emitter changes and request a compile. */
 	void Finalize();
 
@@ -285,6 +289,9 @@ private:
 
 	// User.* parameters gathered from parameter distributions during conversion, added to the system in Finalize.
 	TMap<FName, FCascadeConvUserParam> CollectedUserParams;
+
+	// When true, Cascade actor parameters selecting a runtime source object become Object user parameters (see setter).
+	bool bBindActorParametersToUserParameters = false;
 
 	// Deferred system-state completion reaction (from Cascade bKillOnDeactivate); applied in Finalize.
 	bool bSetInactiveResponseToKill = false;

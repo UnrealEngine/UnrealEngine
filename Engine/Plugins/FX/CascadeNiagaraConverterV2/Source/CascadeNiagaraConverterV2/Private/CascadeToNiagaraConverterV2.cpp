@@ -225,6 +225,7 @@ UNiagaraSystem* FCascadeToNiagaraConverterV2::ConvertSystem(UParticleSystem* Cas
 	}
 
 	UCascadeConvSystemContext* SystemCtx = CascadeConv::CreateSystemConversionContext(NewSystem);
+	SystemCtx->SetBindActorParametersToUserParameters(Options.bBindActorParametersToUserParameters);
 
 	// Warmup time (fractional round-up at an assumed 30fps tick).
 	const float WarmupTime = CascadeSystem->WarmupTime;

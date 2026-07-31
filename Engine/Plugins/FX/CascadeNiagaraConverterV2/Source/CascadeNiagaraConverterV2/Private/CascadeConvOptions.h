@@ -17,4 +17,8 @@ struct FCascadeConvOptions
 
 	/** When true, a summary window listing every conversion warning/error (asset -> emitter -> message) opens after the batch. */
 	bool bShowWarningsWindow = false;
+
+	/** When true, a Cascade actor parameter that selects a runtime source object (e.g. the bone/socket source mesh) is
+	 *  exposed as an Object user parameter and bound to the relevant data interface. When false it is skipped (logged). */
+	bool bBindActorParametersToUserParameters = false;
 };

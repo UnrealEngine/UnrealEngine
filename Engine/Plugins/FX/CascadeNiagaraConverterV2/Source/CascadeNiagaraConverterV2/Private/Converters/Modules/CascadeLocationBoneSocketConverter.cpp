@@ -116,6 +116,28 @@ public:
 #if WITH_EDITORONLY_DATA
 		SkelDI->PreviewMesh = Module->EditorSkelMesh;
 #endif
+
+		// Cascade picked the source mesh at runtime from a skeletal-mesh actor parameter. When enabled, expose that name
+		// as an Object user parameter and bind the data interface to it so the mesh can still be chosen per-instance;
+		// otherwise leave the data interface's own source in place and note that the parameter was skipped.
+		if (!Module->SkelMeshActorParamName.IsNone())
+		{
+			UCascadeConvSystemContext* Ctx = GetActiveConversion();
+			if (Ctx != nullptr && Ctx->ShouldBindActorParametersToUserParameters())
+			{
+				const FString UserName = TEXT("User.") + Module->SkelMeshActorParamName.ToString();
+				const FNiagaraTypeDefinition ObjectType(UObject::StaticClass());
+				Ctx->RegisterUserParameter(UserName, ObjectType, TConstArrayView<uint8>());
+				SkelDI->MeshUserParameter.Parameter = FNiagaraVariable(ObjectType, FName(*UserName));
+			}
+			else
+			{
+				Emitter->Log(
+					FString::Printf(TEXT("Cascade Bone/Socket Location used a skeletal-mesh actor parameter \"%ls\" to pick its source mesh at runtime; skipped (enable \"Expose actor parameters as Niagara user parameters\" to bind it)."), *Module->SkelMeshActorParamName.ToString()),
+					ENiagaraMessageSeverity::Info);
+			}
+		}
+
 		SkelLocScript->SetParameter(TEXT("Skeletal Mesh"), CreateScriptInputDI(SkelDI));
 
 		// Per-particle index used for Direct selection (and offset lookup). Sequential uses Particles.UniqueID % Count
@@ -168,13 +190,6 @@ public:
 		SkelLocScript->SetParameter(TEXT("Orientation Sampling"), CreateScriptInputEnum(CascadeConvPaths::Enum_AttributeSamplingApplyOutput, TEXT("Output")));
 
 		// --- Unsupported Cascade features (surfaced so they aren't silently dropped) ---
-		if (!Module->SkelMeshActorParamName.IsNone())
-		{
-			Emitter->LogWithTitle(
-				FString::Printf(TEXT("Cascade Bone/Socket Location used a skeletal-mesh actor parameter \"%ls\" to pick its source mesh at runtime. Niagara has no equivalent lookup; set the SkeletalMesh data interface's source on the converted emitter/component manually."), *Module->SkelMeshActorParamName.ToString()),
-				TEXT("Bone/Socket source mesh parameter not converted"),
-				ENiagaraMessageSeverity::Warning);
-		}
 		if (Module->bInheritBoneVelocity && Module->NumPreSelectedIndices > 0 && bSamplingAll)
 		{
 			Emitter->Log(TEXT("Cascade Bone/Socket Location used pre-selected bone indices for velocity inheritance; Niagara has no equivalent mode and this is approximated by direct sampling."), ENiagaraMessageSeverity::Info);

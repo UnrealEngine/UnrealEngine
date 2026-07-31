@@ -20,6 +20,7 @@ namespace
 	const TCHAR* GConfigLightweightKey = TEXT("bConvertToLightweightEmitters");
 	const TCHAR* GConfigWorldSpaceLightweightKey = TEXT("bConvertWorldSpaceToLightweight");
 	const TCHAR* GConfigShowWarningsKey = TEXT("bShowWarningsWindow");
+	const TCHAR* GConfigBindActorParametersKey = TEXT("bBindActorParametersToUserParameters");
 }
 
 void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
@@ -36,6 +37,10 @@ void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
 	bool bLastShowWarnings = false;
 	GConfig->GetBool(GConfigSection, GConfigShowWarningsKey, bLastShowWarnings, GEditorPerProjectIni);
 	Options.bShowWarningsWindow = bLastShowWarnings;
+
+	bool bLastBindActorParameters = false;
+	GConfig->GetBool(GConfigSection, GConfigBindActorParametersKey, bLastBindActorParameters, GEditorPerProjectIni);
+	Options.bBindActorParametersToUserParameters = bLastBindActorParameters;
 
 	SWindow::Construct(SWindow::FArguments()
 		.Title(LOCTEXT("Title", "Convert To Niagara (V2) - Options"))
@@ -82,6 +87,17 @@ void SCascadeConvertOptionsDialog::Construct(const FArguments& InArgs)
 						.ToolTipText(LOCTEXT("ShowWarningsTooltip", "After the batch finishes, open a window listing every conversion warning and error, sorted by asset, emitter, then message."))
 					]
 				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 8.0f)
+				[
+					SNew(SCheckBox)
+					.IsChecked(this, &SCascadeConvertOptionsDialog::GetBindActorParametersCheckState)
+					.OnCheckStateChanged(this, &SCascadeConvertOptionsDialog::OnBindActorParametersCheckChanged)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("BindActorParameters", "Expose actor parameters as Niagara user parameters"))
+						.ToolTipText(LOCTEXT("BindActorParametersTooltip", "When a Cascade module selects its source object from a named actor parameter (e.g. the bone/socket source mesh), create a matching Object user parameter and bind the data interface to it. When disabled, the parameter is skipped and noted in the conversion log."))
+					]
+				]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Right).Padding(0.0f, 8.0f, 0.0f, 0.0f)
 				[
 					SNew(SUniformGridPanel)
@@ -123,6 +139,7 @@ FReply SCascadeConvertOptionsDialog::OnButtonClick(EAppReturnType::Type ButtonID
 		GConfig->SetBool(GConfigSection, GConfigLightweightKey, Options.bConvertToLightweightEmitters, GEditorPerProjectIni);
 		GConfig->SetBool(GConfigSection, GConfigWorldSpaceLightweightKey, Options.bConvertWorldSpaceToLightweight, GEditorPerProjectIni);
 		GConfig->SetBool(GConfigSection, GConfigShowWarningsKey, Options.bShowWarningsWindow, GEditorPerProjectIni);
+		GConfig->SetBool(GConfigSection, GConfigBindActorParametersKey, Options.bBindActorParametersToUserParameters, GEditorPerProjectIni);
 	}
 	RequestDestroyWindow();
 	return FReply::Handled();
@@ -156,6 +173,16 @@ ECheckBoxState SCascadeConvertOptionsDialog::GetShowWarningsCheckState() const
 void SCascadeConvertOptionsDialog::OnShowWarningsCheckChanged(ECheckBoxState NewState)
 {
 	Options.bShowWarningsWindow = (NewState == ECheckBoxState::Checked);
+}
+
+ECheckBoxState SCascadeConvertOptionsDialog::GetBindActorParametersCheckState() const
+{
+	return Options.bBindActorParametersToUserParameters ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SCascadeConvertOptionsDialog::OnBindActorParametersCheckChanged(ECheckBoxState NewState)
+{
+	Options.bBindActorParametersToUserParameters = (NewState == ECheckBoxState::Checked);
 }
 
 bool SCascadeConvertOptionsDialog::IsWorldSpaceLightweightEnabled() const

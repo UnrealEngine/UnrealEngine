@@ -994,7 +994,7 @@ void UCascadeConvSystemContext::Finalize()
 	{
 		const FNiagaraVariable Var(Pair.Value.Type, Pair.Key);
 		ExposedParams.AddParameter(Var, /*bInitialize*/ true);
-		if (Pair.Value.DefaultData.Num() == Var.GetSizeInBytes())
+		if (Pair.Value.DefaultData.Num() > 0 && Pair.Value.DefaultData.Num() == Var.GetSizeInBytes())
 		{
 			ExposedParams.SetParameterData(Pair.Value.DefaultData.GetData(), Var);
 		}
