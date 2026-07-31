@@ -20,6 +20,7 @@
 #include "IPersonaToolkit.h"
 #include "PersonaModule.h"
 #include "Editor/ControlRigEditorEditMode.h"
+#include "Editor/SControlRigPreviewMeshRefreshOverlay.h"
 #include "EditMode/ControlRigEditModeSettings.h"
 #include "EditorModeManager.h"
 #include "RigVMBlueprintGeneratedClass.h"
@@ -442,6 +443,9 @@ void FControlRigBaseEditor::CreatePersonaToolKitIfRequired()
 		Skeleton = PreviewMesh->GetSkeleton();
 	}
 	PersonaToolkit = PersonaModule.CreatePersonaToolkit(ControlRigBlueprint.GetObject(), PersonaToolkitArgs, Skeleton);
+
+	PreviewMeshRefreshOverlayModel = MakeShared<FControlRigPreviewMeshRefreshOverlayModel>();
+	PreviewMeshRefreshOverlayModel->OnRefreshRequested().AddSP(SharedRef(), &FControlRigBaseEditor::RefreshPreviewMesh);
 
 	// set delegate prior to setting mesh
 	// otherwise, you don't get delegate
@@ -2478,6 +2482,19 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 	PreviewViewport = InViewport;
 
+	if (PreviewMeshRefreshOverlayModel.IsValid())
+	{
+		const TSharedRef<SWidget> PreviewMeshRefreshOverlay = SNew(SControlRigPreviewMeshRefreshOverlay, PreviewMeshRefreshOverlayModel.ToSharedRef());
+		const TAttribute<EVisibility> VisibilityAttribute = TAttribute<EVisibility>::CreateRaw(this, &FControlRigBaseEditor::GetPreviewMeshRefreshNotificationVisibility);
+
+		constexpr bool bCanBeDismissed = false;
+		InViewport->AddNotification(
+			EMessageSeverity::Warning,
+			bCanBeDismissed,
+			PreviewMeshRefreshOverlay,
+			FPersonaViewportNotificationOptions(VisibilityAttribute));
+	}
+
 	// TODO: this is duplicated code from FAnimBlueprintEditor, would be nice to consolidate. 
 	auto GetCompilationStateText = [this]()
 	{
@@ -3611,9 +3628,35 @@ void FControlRigBaseEditor::FindReferencesOfItem(const FRigHierarchyKey& InKey)
 	}
 }
 
+void FControlRigBaseEditor::RefreshPreviewMesh()
+{
+	const TSharedRef<IPersonaToolkit> Toolkit = GetPersonaToolkit();
+	USkeletalMesh* PreviewMesh = Toolkit->GetPreviewScene()->GetPreviewMesh();
+	if (PreviewMesh == nullptr)
+	{
+		return;
+	}
+
+	// Clear the mesh then set it anew
+	constexpr bool bSetPreviewMeshInAsset = true;
+	Toolkit->SetPreviewMesh(nullptr, !bSetPreviewMeshInAsset);
+	Toolkit->SetPreviewMesh(PreviewMesh, bSetPreviewMeshInAsset);
+}
+
+EVisibility FControlRigBaseEditor::GetPreviewMeshRefreshNotificationVisibility() const
+{
+	const bool bShouldShow = PreviewMeshRefreshOverlayModel.IsValid() && PreviewMeshRefreshOverlayModel->IsStale();
+	return bShouldShow ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
 void FControlRigBaseEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeletalMesh, USkeletalMesh* InNewSkeletalMesh)
 {
 	RebindToSkeletalMeshComponent();
+
+	if (PreviewMeshRefreshOverlayModel.IsValid())
+	{
+		PreviewMeshRefreshOverlayModel->SetMonitoredMesh(InNewSkeletalMesh);
+	}
 
 	if (GetObjectsCurrentlyBeingEdited()->Num() > 0)
 	{
@@ -3654,7 +3697,18 @@ void FControlRigBaseEditor::HandlePreviewMeshChanged(USkeletalMesh* InOldSkeleta
 						}
 						
 						USkeleton* Skeleton = InNewSkeletalMesh ? InNewSkeletalMesh->GetSkeleton() : nullptr;
-						Controller->ImportBones(Skeleton, NAME_None, true, true, false, bTransact, true);
+						if (InNewSkeletalMesh)
+						{
+							// Import from the mesh's own reference skeleton, not the shared skeleton. Bones
+							// deleted from the mesh in the Skeletal Mesh editor are removed from the mesh ref
+							// skeleton but kept in the shared skeleton, so importing from the skeleton would
+							// never prune them.
+							Controller->ImportBones(InNewSkeletalMesh, NAME_None, true, true, false, bTransact);
+						}
+						else
+						{
+							Controller->ImportBones(Skeleton, NAME_None, true, true, false, bTransact, true);
+						}	
 						if(InNewSkeletalMesh)
 						{
 							Controller->ImportCurvesFromSkeletalMesh(InNewSkeletalMesh, NAME_None, false, bTransact, true);
