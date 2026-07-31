@@ -112,6 +112,7 @@ bool FPCGGraphTask::IsApproximatelyEqual(const FPCGGraphTask& Other) const
 
 	return (Inputs == Other.Inputs)
 		&& (Node == Other.Node)
+		&& (ElementSource == Other.ElementSource)
 		&& (ExecutionSource == Other.ExecutionSource)
 		&& bElementsMatch
 		&& (Context == Other.Context)
@@ -125,7 +126,8 @@ bool FPCGGraphTask::IsApproximatelyEqual(const FPCGGraphTask& Other) const
 
 void FPCGGraphTask::PrepareForCook()
 {
-	if (ElementSource == EPCGElementSource::FromNode)
+	// Denied tasks also keep their node: the shared denied element does pin-scoped pass-through via the node's pins.
+	if (ElementSource == EPCGElementSource::FromNode || ElementSource == EPCGElementSource::DeniedNode)
 	{
 		check(Node);
 		NodePtr = Node;
@@ -134,7 +136,7 @@ void FPCGGraphTask::PrepareForCook()
 #else
 void FPCGGraphTask::LoadCookedData()
 {
-	if (ElementSource == EPCGElementSource::FromNode)
+	if (ElementSource == EPCGElementSource::FromNode || ElementSource == EPCGElementSource::DeniedNode)
 	{
 		FGCScopeGuard Guard;
 		check(NodePtr.Get());

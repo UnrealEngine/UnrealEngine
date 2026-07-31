@@ -8,6 +8,7 @@
 #include "PCGInputOutputSettings.h"
 #include "PCGModule.h"
 #include "PCGNode.h"
+#include "PCGNodeFiltering.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
@@ -71,6 +72,31 @@ namespace PCGGraph
 		TEXT("pcg.RuntimeGeneration.EnableActorComponentlessGeneration"),
 		false,
 		TEXT("Allows executing runtime PCG graphs without partition actors and local PCG components."));
+
+	bool CanAddNodeToGraph(const UPCGSettings* InSettings, const UPCGGraph* InGraph)
+	{
+		if (!InSettings)
+		{
+			return true;
+		}
+
+		PCGNodeFiltering::FPCGNodeDenialInfo DenialInfo;
+		if (PCGNodeFiltering::IsNodeAllowed(InSettings->GetClass(), InGraph, &DenialInfo))
+		{
+			return true;
+		}
+
+		if (DenialInfo.Reason == PCGNodeFiltering::EPCGNodeDenialReason::HostRestriction)
+		{
+			UE_LOGFMT(LogPCG, Error, "Refused to add node '{Class}' to graph '{Graph}'. {Reason}",
+				FSoftObjectPath(InSettings->GetClass()), FSoftObjectPath(InGraph), DenialInfo.GetDescription().ToString());
+			return false;
+		}
+
+		UE_LOGFMT(LogPCG, Warning, "Node '{Class}' added to graph '{Graph}' is not allowed by the graph's usage context and will not execute. {Reason}",
+			FSoftObjectPath(InSettings->GetClass()), FSoftObjectPath(InGraph), DenialInfo.GetDescription().ToString());
+		return true;
+	}
 }
 
 namespace PCGGraphUtils
@@ -1337,6 +1363,11 @@ UPCGNode* UPCGGraph::AddNode(UPCGSettingsInterface* InSettingsInterface)
 		return nullptr;
 	}
 
+	if (!PCGGraph::CanAddNodeToGraph(InSettingsInterface->GetSettings(), this))
+	{
+		return nullptr;
+	}
+
 	UPCGNode* Node = InSettingsInterface->GetSettings()->CreateNode();
 
 	if (Node)
@@ -1564,7 +1595,10 @@ TObjectPtr<UPCGNode> UPCGGraph::ReconstructNewNode(const UPCGNode* InNode)
 	TObjectPtr<UPCGNode> NewNode = AddNodeCopy(InNode->GetSettings(), NewSettings);
 
 #if WITH_EDITOR
-	InNode->TransferEditorProperties(NewNode);
+	if (NewNode)
+	{
+		InNode->TransferEditorProperties(NewNode);
+	}
 #endif // WITH_EDITOR
 
 	return NewNode;
@@ -1592,11 +1626,27 @@ void UPCGGraph::AddNodes_Internal(TArrayView<UPCGNode*> InNodes)
 		return;
 	}
 
-	Modify();
-
+	// Filter out denied nodes
+	TArray<UPCGNode*, TInlineAllocator<16>> NodesToAdd;
+	NodesToAdd.Reserve(InNodes.Num());
 	for (UPCGNode* Node : InNodes)
 	{
 		check(Node);
+		if (PCGGraph::CanAddNodeToGraph(Node->GetSettings(), this))
+		{
+			NodesToAdd.Add(Node);
+		}
+	}
+
+	if (NodesToAdd.IsEmpty())
+	{
+		return;
+	}
+
+	Modify();
+
+	for (UPCGNode* Node : NodesToAdd)
+	{
 		Node->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 #if WITH_EDITOR
@@ -1611,7 +1661,7 @@ void UPCGGraph::AddNodes_Internal(TArrayView<UPCGNode*> InNodes)
 		Nodes.Add(Node);
 	}
 
-	OnNodesAdded(InNodes);
+	OnNodesAdded(NodesToAdd);
 }
 
 void UPCGGraph::RemoveNode(UPCGNode* InNode)
@@ -2487,7 +2537,6 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
-		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, GraphUsageContext)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Category)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Description))
 	{
@@ -2500,6 +2549,11 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	else if (VerifyIfGraphCustomizationChanged(PropertyChangedEvent))
 	{
 		NotifyGraphChanged(EPCGChangeType::GraphCustomization);
+	}
+	else if (HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, GraphUsageContext))
+	{
+		// Graph usage can have an impact on the compilation (denied nodes), so it needs to trigger a recompilation.
+		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::Cosmetic | EPCGChangeType::GraphCustomization);
 	}
 
 	if (bHiGenSettingsChanged)

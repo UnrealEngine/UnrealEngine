@@ -3,10 +3,13 @@
 #include "Graph/PCGGraphCompiler.h"
 
 #include "PCGComponent.h"
+#include "PCGContext.h"
 #include "PCGEdge.h"
+#include "PCGElement.h"
 #include "PCGGraph.h"
 #include "PCGInputOutputSettings.h"
 #include "PCGModule.h"
+#include "PCGNodeFiltering.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "Elements/PCGGather.h"
@@ -74,6 +77,29 @@ namespace PCGGraphCompiler
 		
 		FPCGGraphTaskInput* TaskInput = nullptr;
 	};
+
+	/**
+	* Element compiled in place of nodes denied by the node restrictions. The node's real element is never created;
+	* this one reports the denial and behaves like a disabled node (data flows through the pass-through pin when one
+	* exists, otherwise the node outputs nothing).
+	*/
+	class FPCGDeniedNodeElement : public IPCGElement
+	{
+	protected:
+		virtual bool ExecuteInternal(FPCGContext* Context) const override;
+		virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
+		virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
+		virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+		virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
+	};
+
+	bool FPCGDeniedNodeElement::ExecuteInternal(FPCGContext* Context) const
+	{
+		PCGE_LOG(Log, GraphAndLog, NSLOCTEXT("PCGGraphCompiler", "DeniedNodeExecuted", "This node was denied by the node restrictions when the graph was compiled and did not execute."));
+
+		DisabledPassThroughData(Context);
+		return true;
+	}
 }
 
 UPCGComputeGraph* FPCGGraphCompilerCache::GetCompiledComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex)
@@ -156,6 +182,22 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 
 	InOutStackContext.PushFrame(InGraph);
 
+	TSet<const UPCGNode*> DeniedNodes;
+
+	{
+		TArray<PCGNodeFiltering::FPCGGraphNodeDenial> Denials;
+		if (!PCGNodeFiltering::AreGraphNodesAllowed(InGraph, &Denials))
+		{
+			DeniedNodes.Reserve(Denials.Num());
+			for (const PCGNodeFiltering::FPCGGraphNodeDenial& Denial : Denials)
+			{
+				UE_LOGFMT(LogPCG, Error, "Node '{Node}' in graph '{Graph}' is not allowed and will not execute. {Reason}",
+					FSoftObjectPath(Denial.Node), FSoftObjectPath(InGraph), Denial.DenialInfo.GetDescription().ToString());
+				DeniedNodes.Add(Denial.Node);
+			}
+		}
+	}
+
 	TArray<FPCGGraphTask> CompiledTasks;
 	TMap<const UPCGNode*, FPCGTaskId> IdMapping;
 	TArray<const UPCGNode*> NodeQueue;
@@ -186,12 +228,14 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 		const bool bIsRecursiveGraph = Subgraph && (InGraph == Subgraph || Subgraph->Contains(InGraph));
 		bool bIsDynamic = (!SubgraphSettings || SubgraphSettings->IsDynamicGraph());
 		const bool bIsNotDisabled = SubgraphSettings && SubgraphSettings->bEnabled;
+		// A denied static subgraph node is not inlined: it compiles to a single denied-node task below.
+		const bool bIsDeniedNode = !DeniedNodes.IsEmpty() && DeniedNodes.Contains(Node);
 
 #if WITH_EDITOR
 		bIsDynamic |= PCGSystemSwitches::CVarForceDynamicGraphDispatch.GetValueOnAnyThread();
 #endif
 
-		if(Subgraph && !bIsDynamic && bIsNotDisabled && !bIsRecursiveGraph)
+		if(Subgraph && !bIsDynamic && bIsNotDisabled && !bIsRecursiveGraph && !bIsDeniedNode)
 		{
 			const FPCGTaskId PreId = NextId++;
 
@@ -200,6 +244,15 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 			FPCGStackContext SubgraphStackContext;
 			// Passed uninitialized grid size to get all tasks
 			TArray<FPCGGraphTask> Subtasks = GetCompiledTasks(Subgraph, PCGHiGenGrid::UninitializedGridSize(), SubgraphStackContext, /*bIsTopGraph=*/false);
+
+			// A valid graph always compiles to at least its input/output tasks, so an empty result means the subgraph
+			// failed to compile and this graph cannot execute either.
+			if (Subtasks.IsEmpty())
+			{
+				UE_LOGFMT(LogPCG, Error, "Failed to compile graph '{Graph}': static subgraph '{Subgraph}' on node '{Node}' failed to compile.",
+					FSoftObjectPath(InGraph), FSoftObjectPath(Subgraph), FSoftObjectPath(Node));
+				return TArray<FPCGGraphTask>();
+			}
 
 #if WITH_EDITOR
 			Cache.GraphDependenciesLock.Lock();
@@ -329,6 +382,11 @@ TArray<FPCGGraphTask> FPCGGraphCompiler::CompileGraph(UPCGGraph* InGraph, FPCGTa
 			Task.Node = Node;
 			Task.NodeId = NodeId;
 			Task.StackIndex = InOutStackContext.GetCurrentStackIndex();
+
+			if (bIsDeniedNode)
+			{
+				Task.ElementSource = EPCGElementSource::DeniedNode;
+			}
 
 			for (const UPCGPin* InputPin : Node->InputPins)
 			{
@@ -1639,6 +1697,27 @@ FPCGElementPtr FPCGGraphCompiler::GetSharedTrivialPostGraphElement()
 	}
 
 	return SharedTrivialPostGraphElement;
+}
+
+FPCGElementPtr FPCGGraphCompiler::GetSharedDeniedNodeElement()
+{
+	{
+		PCG::TSharedScopeLock ReadLock(SharedDeniedNodeElementLock);
+
+		if (SharedDeniedNodeElement)
+		{
+			return SharedDeniedNodeElement;
+		}
+	}
+
+	PCG::TUniqueScopeLock WriteLock(SharedDeniedNodeElementLock);
+
+	if (!SharedDeniedNodeElement)
+	{
+		SharedDeniedNodeElement = MakeShared<PCGGraphCompiler::FPCGDeniedNodeElement>();
+	}
+
+	return SharedDeniedNodeElement;
 }
 
 void FPCGGraphCompiler::ClearCache()

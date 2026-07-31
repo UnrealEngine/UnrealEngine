@@ -33,6 +33,9 @@ enum class EPCGElementSource
 
 	/** Element does not have a node and should be recreated directly from cooked settings. */
 	FromCookedSettings,
+
+	/** Element is the shared Denied Node element, compiled in place of nodes denied by the node restrictions. */
+	DeniedNode,
 };
 
 USTRUCT()
@@ -85,7 +88,7 @@ struct FPCGGraphTask
 	/** Approximate equivalence. Does not deeply check node settings, nor does it do a deep comparison of the element. */
 	bool IsApproximatelyEqual(const FPCGGraphTask& Other) const;
 
-	/** Because we might not already have a context, but still want to attach some logs to the node, use this utility function */
+	/** Because we might not already have a context, but still want to attach some logs to the node, use this utility function. */
 	void LogVisual(ELogVerbosity::Type InVerbosity, const FText& InMessage) const;
 
 	void PrepareForCook();

@@ -8,6 +8,7 @@
 #include "PCGGraph.h"
 #include "PCGInputOutputSettings.h"
 #include "PCGModule.h"
+#include "PCGNodeRestrictions.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
 #include "PCGProfilingLog.h"
@@ -364,12 +365,20 @@ FPCGGraphExecutor::FPCGGraphExecutor(UWorld* InWorld)
 	, World(InWorld)
 {
 	GameThreadHandler = MakeShared<FGameThreadHandler>(this);
+
+	// Compiled tasks bake the node-restriction verdicts (denied nodes compile to the denied-node element), so all
+	// cached compilations must be discarded whenever the restrictions change. Calling Get() here also guarantees the
+	// registry singleton is constructed before this executor and therefore outlives it (statics are destroyed in
+	// reverse order of construction), keeping the destructor's unsubscribe safe.
+	RestrictionsChangedHandle = FPCGNodeRestrictions::Get().OnRestrictionsChanged().AddLambda([this]() { GraphCompiler.ClearCache(); });
 }
 
 FPCGGraphExecutor::~FPCGGraphExecutor()
 {
+	FPCGNodeRestrictions::Get().OnRestrictionsChanged().Remove(RestrictionsChangedHandle);
+
 	GameThreadHandler = nullptr;
-	
+
 	// We don't really need to do this here (it would be done in the destructor of these both)
 	// but this is to clarify/ensure the order in which this happens
 	GraphCache.ClearCache();
@@ -1519,6 +1528,10 @@ bool FPCGGraphExecutor::SetupTask(FPCGGraphTask& Task, FTaskIds& ResultsToMarkAs
 		else if (Task.ElementSource == EPCGElementSource::Gather)
 		{
 			Task.Element = GraphCompiler.GetSharedGatherElement();
+		}
+		else if (Task.ElementSource == EPCGElementSource::DeniedNode)
+		{
+			Task.Element = GraphCompiler.GetSharedDeniedNodeElement();
 		}
 		else if (Task.ElementSource == EPCGElementSource::FromNode)
 		{

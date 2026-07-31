@@ -8,6 +8,7 @@
 #include "PCGGraph.h"
 #include "PCGGraphExecutionInspection.h"
 #include "PCGGraphExecutionStateInterface.h"
+#include "PCGNodeFiltering.h"
 #include "PCGPin.h"
 #include "PCGSettingsWithDynamicInputs.h"
 #include "PCGSubsystem.h"
@@ -854,7 +855,17 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateErrorsAndWarnings()
 	const bool bOldHasCompilerMessage = bHasCompilerMessage;
 	const int32 OldErrorType = ErrorType;
 	const FString OldErrorMsg = ErrorMsg;
-		
+
+	// Node-legality denials are computed live rather than pulled from the execution logs, so denied nodes are badged
+	// as soon as the graph is opened, pasted into or its restrictions change, without waiting for a generation.
+	FText DenialText{};
+	const UPCGSettings* Settings = PCGNode->GetSettings();
+	PCGNodeFiltering::FPCGNodeDenialInfo DenialInfo;
+	if (Settings && !PCGNodeFiltering::IsNodeAllowed(Settings->GetClass(), PCGNode->GetGraph(), &DenialInfo))
+	{
+		DenialText = DenialInfo.GetDescription();
+	}
+
 	if (InspectedStack)
 	{
 		// Get errors/warnings for the inspected stack.
@@ -891,6 +902,13 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateErrorsAndWarnings()
 		{
 			ErrorType = 0;
 		}
+	}
+
+	if (!DenialText.IsEmpty())
+	{
+		ErrorMsg = ErrorMsg.IsEmpty() ? DenialText.ToString() : (DenialText.ToString() + TEXT("\n") + ErrorMsg);
+		bHasCompilerMessage = true;
+		ErrorType = EMessageSeverity::Error;
 	}
 
 	const bool bStateChanged = (bHasCompilerMessage != bOldHasCompilerMessage) || (ErrorType != OldErrorType) || (ErrorMsg != OldErrorMsg);

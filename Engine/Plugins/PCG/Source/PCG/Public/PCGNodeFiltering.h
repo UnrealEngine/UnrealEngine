@@ -9,11 +9,12 @@
 #include "Templates/SubclassOf.h"
 
 class UPCGGraph;
+class UPCGNode;
 class UPCGSettings;
 
 /**
-* Facade for PCG node filtering & validation queries. Both the editor (palette, paste) and the graph compiler consult
-* this logic so that the answers are consistent across all enforcement points.
+* Facade for PCG node filtering & validation queries. Both the editor (palette, paste, node badges) and the graph
+* compiler consult this logic so that the answers are consistent across all enforcement points.
 *
 * Two query tiers:
 * - IsNodeAllowed: may this node exist and execute in the given graph? Intersection of the host environment
@@ -52,6 +53,20 @@ namespace PCGNodeFiltering
 	* invoked once with the whole batch rather than per class. InOutAllowed must have the same size as InSettingsClasses.
 	*/
 	PCG_API void FilterAllowedNodeClasses(TConstArrayView<const UClass*> InSettingsClasses, const UPCGGraph* InGraph, TArrayView<bool> InOutAllowed);
+
+	struct FPCGGraphNodeDenial
+	{
+		const UPCGNode* Node = nullptr;
+		FPCGNodeDenialInfo DenialInfo;
+	};
+
+	/**
+	* Returns true if every node of the graph is allowed to exist and execute in it; denied nodes are reported through
+	* OutDenials. 
+	* Deliberately not recursive: nodes of included subgraphs must be checked against their own graph's
+	* context, not this one's.
+	*/
+	PCG_API bool AreGraphNodesAllowed(const UPCGGraph* InGraph, TArray<FPCGGraphNodeDenial>* OutDenials = nullptr);
 
 #if WITH_EDITOR
 	/** Should a node with these settings appear in the palette/context menus of the given graph? */

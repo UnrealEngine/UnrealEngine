@@ -13,6 +13,8 @@
 #include "PCGGraph.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGGraphFactory.h"
+#include "PCGNodeFiltering.h"
+#include "PCGNodeRestrictions.h"
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
@@ -26,6 +28,7 @@
 #include "Tests/Determinism/PCGDeterminismTestsCommon.h"
 
 #include "PCGEditorCommands.h"
+#include "PCGEditorCommon.h"
 #include "PCGEditorDefaultMode.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorMenuContext.h"
@@ -275,6 +278,11 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	SetCurrentMode(FPCGEditorDefaultMode::StaticName());
 
 	NotifyModuleManualEditStateChanged();
+
+	FPCGNodeRestrictions::Get().OnRestrictionsChanged().AddSP(ThisPtr.ToSharedRef(), &FPCGEditor::OnNodeRestrictionsChanged);
+
+	// Run the node-legality scan on open.
+	RefreshEditorNodeVisualization(GetPCGSourceBeingInspected(), GetStackBeingInspected(), EPCGChangeType::None);
 }
 
 UPCGGraph* FPCGEditor::GetMainGraph() const
@@ -3236,6 +3244,36 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 	TSet<UEdGraphNode*> PastedNodes;
 	FEdGraphUtilities::ImportNodesFromText(FocusedEditorGraph, TextToImport, /*out*/ PastedNodes);
 
+	UPCGGraph* PastedIntoGraph = FocusedEditorGraph->GetPCGGraph();
+
+	// Remove nodes from the paste if some are filtered out.
+	TArray<FText> StrippedNodeDescriptions;
+	for (auto It = PastedNodes.CreateIterator(); It; ++It)
+	{
+		UPCGEditorGraphNodeBase* PastedPCGGraphNode = Cast<UPCGEditorGraphNodeBase>(*It);
+		const UPCGNode* PastedPCGNode = PastedPCGGraphNode ? PastedPCGGraphNode->GetPCGNode() : nullptr;
+		const UPCGSettings* PastedSettings = PastedPCGNode ? PastedPCGNode->GetSettings() : nullptr;
+
+		PCGNodeFiltering::FPCGNodeDenialInfo DenialInfo;
+		if (PastedSettings && !PCGNodeFiltering::IsNodeAllowed(PastedSettings->GetClass(), PastedIntoGraph, &DenialInfo) && DenialInfo.Reason == PCGNodeFiltering::EPCGNodeDenialReason::HostRestriction)
+		{
+			StrippedNodeDescriptions.Add(FText::Format(LOCTEXT("PasteStrippedNodeEntry", "{0}: {1}"),
+				PastedPCGGraphNode->GetNodeTitle(ENodeTitleType::ListView), DenialInfo.GetDescription()));
+
+			PastedPCGGraphNode->DestroyNode();
+			It.RemoveCurrent();
+		}
+	}
+
+	if (!StrippedNodeDescriptions.IsEmpty())
+	{
+		FPCGEditorCommon::Helpers::DispatchEditorToast(
+			LOCTEXT("PasteStrippedNodesToast", "Some nodes were removed from the paste"),
+			FText::Join(FText::FromString(TEXT("\n")), StrippedNodeDescriptions),
+			/*Duration=*/5.0f,
+			/*AlsoLogWithType*/ELogVerbosity::Warning);
+	}
+
 	//Average position of nodes so we can move them while still maintaining relative distances to each other
 	FVector2D AvgNodePosition(0.0f, 0.0f);
 
@@ -3280,7 +3318,6 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 	}
 
 	// Need to modify the pcg graph so comments are also caught.
-	UPCGGraph* PastedIntoGraph = FocusedEditorGraph->GetPCGGraph();
 	PastedIntoGraph->Modify();
 
 	PastedIntoGraph->DisableNotificationsForEditor();
@@ -3311,6 +3348,18 @@ void FPCGEditor::PasteNodesHere(const FVector2D& Location)
 			if (UPCGSettings* Settings = PastedPCGNode->GetSettings())
 			{
 				Settings->PostPaste();
+			}
+		}
+	}
+
+	// Badge pasted nodes that are denied by the graph context right away, without waiting for a generation.
+	for (UEdGraphNode* PastedNode : PastedNodes)
+	{
+		if (UPCGEditorGraphNodeBase* PastedPCGGraphNode = Cast<UPCGEditorGraphNodeBase>(PastedNode))
+		{
+			if (PastedPCGGraphNode->UpdateErrorsAndWarnings() != EPCGChangeType::None)
+			{
+				PastedPCGGraphNode->ReconstructNode();
 			}
 		}
 	}
@@ -3613,6 +3662,8 @@ void FPCGEditor::OnClose()
 	{
 		PCGEditorModule->OnPermissionModeChanged().RemoveAll(this);
 	}
+
+	FPCGNodeRestrictions::Get().OnRestrictionsChanged().RemoveAll(this);
 
 	FPCGModule::GetGraphExecutionRegistry().OnGraphExecutionSourcesChanged().RemoveAll(this);
 }
@@ -4684,6 +4735,12 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 		}
 	}
 
+	if (!!(ChangeType & EPCGChangeType::GraphCustomization))
+	{
+		// Graph usage/customization changes can alter which nodes are legal in the graph.
+		OnNodeRestrictionsChanged();
+	}
+
 	if (!!(ChangeType & EPCGChangeType::Edge))
 	{
 		for (TSharedPtr<SPCGEditorGraphDetailsView> Widget : PropertyDetailsWidgets)
@@ -4697,6 +4754,11 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 	}
 
 	CloseInvalidDocuments();
+}
+
+void FPCGEditor::OnNodeRestrictionsChanged()
+{
+	RefreshEditorNodeVisualization(GetPCGSourceBeingInspected(), GetStackBeingInspected(), EPCGChangeType::None);
 }
 
 void FPCGEditor::OnNodeSourceCompiled(const UPCGNode* InNode, const FPCGCompilerDiagnostics& InDiagnostics)

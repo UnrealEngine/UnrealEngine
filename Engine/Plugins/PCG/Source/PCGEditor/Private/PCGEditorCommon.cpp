@@ -2,10 +2,12 @@
 
 #include "PCGEditorCommon.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorCommon)
+#include "PCGModule.h"
 
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGEditorCommon)
 
 namespace FPCGEditorCommon
 {
@@ -14,7 +16,7 @@ namespace FPCGEditorCommon
 		false,
 		TEXT("Control whether advanced attributes/properties are shown in the PCG graph editor"));
 
-	void Helpers::DispatchEditorToast(const FText& Text, const FText& SubText, const float Duration)
+	void Helpers::DispatchEditorToast(const FText& Text, const FText& SubText, const float Duration, TOptional<ELogVerbosity::Type> AlsoLogWithType)
 	{
 		FNotificationInfo ToastInfo(Text);
 		ToastInfo.ExpireDuration = Duration;
@@ -22,5 +24,10 @@ namespace FPCGEditorCommon
 		ToastInfo.SubText = SubText;
 
 		FSlateNotificationManager::Get().AddNotification(ToastInfo);
+		
+		if (AlsoLogWithType.IsSet() && GLog)
+		{
+			GLog->Serialize(*FText::Format(INVTEXT("{0}: {1}"), Text, SubText).ToString(), *AlsoLogWithType, LogPCG.GetCategoryName());
+		}
 	}
 }

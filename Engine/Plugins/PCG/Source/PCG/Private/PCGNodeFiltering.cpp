@@ -3,8 +3,11 @@
 #include "PCGNodeFiltering.h"
 
 #include "PCGGraph.h"
+#include "PCGNode.h"
 #include "PCGNodeRestrictions.h"
 #include "PCGSettings.h"
+
+#include "Algo/AllOf.h"
 
 #define LOCTEXT_NAMESPACE "PCGNodeFiltering"
 
@@ -62,6 +65,15 @@ FText FPCGNodeDenialInfo::GetDescription() const
 
 bool IsNodeAllowed(TSubclassOf<UPCGSettings> InSettingsClass, const UPCGGraph* InGraph, FPCGNodeDenialInfo* OutDenialInfo)
 {
+#if !WITH_EDITOR
+	// Outside the editor only the host-level restrictions apply (the graph context is editor data), so an empty
+	// registry allows everything without paying for the CDO fetch and capability query below.
+	if (!FPCGNodeRestrictions::Get().HasRestrictions())
+	{
+		return true;
+	}
+#endif
+
 	const UClass* SettingsClass = InSettingsClass.Get();
 	const UPCGSettings* SettingsCDO = SettingsClass ? SettingsClass->GetDefaultObject<UPCGSettings>() : nullptr;
 	if (!SettingsCDO)
@@ -115,6 +127,14 @@ void FilterAllowedNodeClasses(TConstArrayView<const UClass*> InSettingsClasses, 
 {
 	check(InSettingsClasses.Num() == InOutAllowed.Num());
 
+#if !WITH_EDITOR
+	// Outside the editor only the host-level restrictions apply; an empty registry clears nothing.
+	if (!FPCGNodeRestrictions::Get().HasRestrictions())
+	{
+		return;
+	}
+#endif
+
 	// @todo_pcg: Need to verify that CDO is good enough (and if we should use preconfigured settings instead?)
 	TArray<EPCGNodeCapabilities> Capabilities;
 	Capabilities.Reserve(InSettingsClasses.Num());
@@ -147,6 +167,63 @@ void FilterAllowedNodeClasses(TConstArrayView<const UClass*> InSettingsClasses, 
 		}
 	}
 #endif // WITH_EDITOR
+}
+
+bool AreGraphNodesAllowed(const UPCGGraph* InGraph, TArray<FPCGGraphNodeDenial>* OutDenials)
+{
+	if (!InGraph)
+	{
+		return true;
+	}
+
+#if !WITH_EDITOR
+	// Outside the editor only the host-level restrictions apply; an empty registry allows everything.
+	if (!FPCGNodeRestrictions::Get().HasRestrictions())
+	{
+		return true;
+	}
+#endif
+
+	const TArray<UPCGNode*>& Nodes = InGraph->GetNodes();
+	if (Nodes.IsEmpty())
+	{
+		return true;
+	}
+
+	TArray<const UClass*> SettingsClasses;
+	SettingsClasses.Reserve(Nodes.Num());
+	for (const UPCGNode* Node : Nodes)
+	{
+		const UPCGSettings* Settings = Node ? Node->GetSettings() : nullptr;
+		SettingsClasses.Add(Settings ? Settings->GetClass() : nullptr);
+	}
+
+	TArray<bool> Allowed;
+	Allowed.Init(true, Nodes.Num());
+	FilterAllowedNodeClasses(SettingsClasses, InGraph, Allowed);
+	
+	if (!OutDenials)
+	{
+		return Algo::AllOf(Allowed);
+	}
+	
+	bool bAllAllowed = true;
+	for (const auto& [bAllowed, Node] : UE::Zip(Allowed, Nodes))
+	{
+		bAllAllowed &= bAllowed;
+		
+		if (!bAllowed && Node)
+		{
+			// Re-run the single-class query only to recover the denial reason.
+			FPCGGraphNodeDenial& Denial = OutDenials->Emplace_GetRef();
+			Denial.Node = Node;
+
+			const UPCGSettings* Settings = Node->GetSettings();
+			IsNodeAllowed(Settings ? Settings->GetClass() : nullptr, InGraph, &Denial.DenialInfo);
+		}
+	}
+	
+	return bAllAllowed;
 }
 
 #if WITH_EDITOR

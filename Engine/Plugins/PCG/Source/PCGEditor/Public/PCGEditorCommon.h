@@ -60,7 +60,7 @@ namespace FPCGEditorCommon
 
 	namespace Helpers
 	{
-		PCGEDITOR_API void DispatchEditorToast(const FText& Text, const FText& SubText = FText{}, const float Duration = 3.f);
+		PCGEDITOR_API void DispatchEditorToast(const FText& Text, const FText& SubText = FText{}, const float Duration = 3.f, TOptional<ELogVerbosity::Type> AlsoLogWithType = {});
 	}
 }
 

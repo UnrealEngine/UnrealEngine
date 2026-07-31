@@ -339,6 +339,9 @@ protected:
 
 	PCGEDITOR_API virtual void OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType);
 
+	/** Called when the node restriction registry changes, to re-run the node-legality badges. */
+	PCGEDITOR_API void OnNodeRestrictionsChanged();
+
 	/** Called when the selection changes in the GraphEditor */
 	PCGEDITOR_API virtual void OnSelectedNodesChanged(const TSet<UObject*>& NewSelection);
 

@@ -91,6 +91,9 @@ public:
 	/** Returns the gather element object shared by all tasks that need it. */
 	FPCGElementPtr GetSharedGatherElement();
 
+	/** Returns the element object shared by all tasks compiled in place of denied nodes. */
+	FPCGElementPtr GetSharedDeniedNodeElement();
+
 	/** Culls tasks based on a given lambda. Never culls the first (input) task in the array. */
 	static void CullTasks(TArray<FPCGGraphTask>& InOutCompiledTasks, bool bAddPassthroughWires, TFunctionRef<bool(const FPCGGraphTask&)> CullTask, TArray<FPCGTaskId>* OutOptionalOldIdToNewIdMap = nullptr);
 
@@ -155,4 +158,7 @@ private:
 
 	FPCGElementPtr SharedGatherElement;
 	PCG::FSharedLock SharedGatherElementLock;
+
+	FPCGElementPtr SharedDeniedNodeElement;
+	PCG::FSharedLock SharedDeniedNodeElementLock;
 };

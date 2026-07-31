@@ -278,6 +278,9 @@ private:
 	/** Graph compiler that turns a graph into tasks */
 	FPCGGraphCompiler GraphCompiler;
 
+	/** Discards cached compilations when the node restrictions change, since compiled tasks bake the verdicts. */
+	FDelegateHandle RestrictionsChangedHandle;
+
 	/** Graph results cache */
 	FPCGGraphCache GraphCache;
 

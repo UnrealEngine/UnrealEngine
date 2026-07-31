@@ -2163,6 +2163,12 @@ void FPCGGraphCompilerGPU::CreateGPUNodes(FPCGGraphCompiler& InOutCompiler, UPCG
 	GPUCompatibleTaskIds.Reserve(InOutCompiledTasks.Num());
 	for (FPCGTaskId TaskId = 0; TaskId < InOutCompiledTasks.Num(); ++TaskId)
 	{
+		// Denied nodes execute the shared CPU passthrough element even when their settings are GPU, so compute graphs must split around them.
+		if (InOutCompiledTasks[TaskId].ElementSource == EPCGElementSource::DeniedNode)
+		{
+			continue;
+		}
+
 		const UPCGNode* Node = InOutCompiledTasks[TaskId].Node;
 		const UPCGSettings* Settings = Node ? Node->GetSettings() : nullptr;
 		if (Settings && Settings->ShouldExecuteOnGPU() && Settings->bEnabled)
