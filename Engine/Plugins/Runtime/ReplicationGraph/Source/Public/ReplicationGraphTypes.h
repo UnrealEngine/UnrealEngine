@@ -606,7 +606,7 @@ private:
  * Gives temporary read-only access to a FActorRepListRefView by holding a reference to it.
  */
 struct
-REPLICATIONGRAPH_API 
+
 UE_DEPRECATED(5.5, "Use TArrayView<const FActorRepListType> instead")
 FActorRepListConstView
 {
@@ -1071,7 +1071,7 @@ private:
 	TArray<AActor*> ParentActorList;
 };
 
-/** Templatd struct for mapping UClasses to some data type. The main things this provides is that if a UClass* was not explicitly added, it will climb the class heirachy and find the best match (and then store this for faster lookup next time) */
+/** Templatd struct for mapping UClasses to some data type. The main things this provides is that if a UClass* was not explicitly added, it will climb the class hierarchy and find the best match (and then store this for faster lookup next time) */
 template<typename ValueType>
 struct TClassMap
 {

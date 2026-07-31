@@ -29,42 +29,42 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdGeomXformable wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdGeomXformable : public FUsdTyped
+	class FUsdGeomXformable : public FUsdTyped
 	{
 	public:
-		FUsdGeomXformable();
-		FUsdGeomXformable(const FUsdGeomXformable& Other);
-		FUsdGeomXformable(FUsdGeomXformable&& Other);
+		UNREALUSDWRAPPER_API FUsdGeomXformable();
+		UNREALUSDWRAPPER_API FUsdGeomXformable(const FUsdGeomXformable& Other);
+		UNREALUSDWRAPPER_API FUsdGeomXformable(FUsdGeomXformable&& Other);
 
-		explicit FUsdGeomXformable(const FUsdPrim& Prim);
+		UNREALUSDWRAPPER_API explicit FUsdGeomXformable(const FUsdPrim& Prim);
 
-		FUsdGeomXformable& operator=(const FUsdGeomXformable& Other);
-		FUsdGeomXformable& operator=(FUsdGeomXformable&& Other);
+		UNREALUSDWRAPPER_API FUsdGeomXformable& operator=(const FUsdGeomXformable& Other);
+		UNREALUSDWRAPPER_API FUsdGeomXformable& operator=(FUsdGeomXformable&& Other);
 
-		~FUsdGeomXformable();
+		UNREALUSDWRAPPER_API ~FUsdGeomXformable();
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdGeomXformable
 	public:
 #if USE_USD_SDK
-		explicit FUsdGeomXformable(const pxr::UsdGeomXformable& InUsdGeomXformable);
-		explicit FUsdGeomXformable(pxr::UsdGeomXformable&& InUsdGeomXformable);
-		explicit FUsdGeomXformable(const pxr::UsdPrim& Prim);
+		UNREALUSDWRAPPER_API explicit FUsdGeomXformable(const pxr::UsdGeomXformable& InUsdGeomXformable);
+		UNREALUSDWRAPPER_API explicit FUsdGeomXformable(pxr::UsdGeomXformable&& InUsdGeomXformable);
+		UNREALUSDWRAPPER_API explicit FUsdGeomXformable(const pxr::UsdPrim& Prim);
 
-		operator pxr::UsdGeomXformable&();
-		operator const pxr::UsdGeomXformable&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdGeomXformable&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdGeomXformable&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::UsdGeomXformable functions, refer to the USD SDK documentation
 	public:
-		bool GetResetXformStack() const;
+		UNREALUSDWRAPPER_API bool GetResetXformStack() const;
 
-		bool TransformMightBeTimeVarying() const;
-		bool GetTimeSamples(TArray<double>* Times) const;
+		UNREALUSDWRAPPER_API bool TransformMightBeTimeVarying() const;
+		UNREALUSDWRAPPER_API bool GetTimeSamples(TArray<double>* Times) const;
 
-		FUsdAttribute GetXformOpOrderAttr() const;
-		bool ClearXformOpOrder() const;
+		UNREALUSDWRAPPER_API FUsdAttribute GetXformOpOrderAttr() const;
+		UNREALUSDWRAPPER_API bool ClearXformOpOrder() const;
 
 	private:
 		TUniquePtr<Internal::FUsdGeomXformableImpl> Impl;

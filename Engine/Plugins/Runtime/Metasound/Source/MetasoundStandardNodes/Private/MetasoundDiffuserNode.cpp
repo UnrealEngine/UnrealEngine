@@ -30,7 +30,7 @@ namespace Metasound
 		constexpr int32 MaxBufferLengthSamples = 240;
 	}
 
-	class METASOUNDSTANDARDNODES_API FDiffuserOperator : public TExecutableOperator<FDiffuserOperator>
+	class FDiffuserOperator : public TExecutableOperator<FDiffuserOperator>
 	{
 	public:
 

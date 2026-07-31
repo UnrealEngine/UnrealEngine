@@ -16,15 +16,15 @@
 #endif // ALLOW_CONSOLE
 
 /* Module definition for significance manager. Owns the references to created significance managers*/
-class SIGNIFICANCEMANAGER_API FSignificanceManagerModule : public FDefaultModuleImpl, public FGCObject
+class FSignificanceManagerModule : public FDefaultModuleImpl, public FGCObject
 {
 public:
 	// Begin IModuleInterface overrides
-	virtual void StartupModule() override;
+	SIGNIFICANCEMANAGER_API virtual void StartupModule() override;
 	// End IModuleInterface overrides
 
 	// Begin FGCObject overrides
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
+	SIGNIFICANCEMANAGER_API virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FSignificanceManagerModule");

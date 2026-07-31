@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Framework/Commands/Commands.h"
 
-class RIGVMEDITOR_API FRigVMExecutionStackCommands : public TCommands<FRigVMExecutionStackCommands>
+class FRigVMExecutionStackCommands : public TCommands<FRigVMExecutionStackCommands>
 {
 public:
 	FRigVMExecutionStackCommands() : TCommands<FRigVMExecutionStackCommands>
@@ -35,5 +35,5 @@ public:
 	/**
 	 * Initialize commands
 	 */
-	virtual void RegisterCommands() override;
+	RIGVMEDITOR_API virtual void RegisterCommands() override;
 };

@@ -31,41 +31,41 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelSkeletonQuery wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelSkeletonQuery
+	class FUsdSkelSkeletonQuery
 	{
 	public:
 		// WARNING: Default-constructed objects are permanently invalid!
 		// The default constructor is available for technical reasons, but you should create these objects
 		// by calling FUsdSkelCache::GetSkelQuery(SkeletonPrim)
-		FUsdSkelSkeletonQuery();
-		FUsdSkelSkeletonQuery(const FUsdSkelSkeletonQuery& Other);
-		FUsdSkelSkeletonQuery(FUsdSkelSkeletonQuery&& Other);
-		~FUsdSkelSkeletonQuery();
+		UNREALUSDWRAPPER_API FUsdSkelSkeletonQuery();
+		UNREALUSDWRAPPER_API FUsdSkelSkeletonQuery(const FUsdSkelSkeletonQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelSkeletonQuery(FUsdSkelSkeletonQuery&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelSkeletonQuery();
 
-		FUsdSkelSkeletonQuery& operator=(const FUsdSkelSkeletonQuery& Other);
-		FUsdSkelSkeletonQuery& operator=(FUsdSkelSkeletonQuery&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelSkeletonQuery& operator=(const FUsdSkelSkeletonQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelSkeletonQuery& operator=(FUsdSkelSkeletonQuery&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdSkelSkeletonQuery
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelSkeletonQuery(const pxr::UsdSkelSkeletonQuery& InUsdSkelSkeletonQuery);
-		explicit FUsdSkelSkeletonQuery(pxr::UsdSkelSkeletonQuery&& InUsdSkelSkeletonQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelSkeletonQuery(const pxr::UsdSkelSkeletonQuery& InUsdSkelSkeletonQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelSkeletonQuery(pxr::UsdSkelSkeletonQuery&& InUsdSkelSkeletonQuery);
 
-		operator pxr::UsdSkelSkeletonQuery&();
-		operator const pxr::UsdSkelSkeletonQuery&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelSkeletonQuery&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelSkeletonQuery&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelSkeletonQuery functions, refer to the USD SDK documentation
 	public:
-		bool IsValid() const;
+		UNREALUSDWRAPPER_API bool IsValid() const;
 
-		UE::FUsdPrim GetPrim() const;
-		UE::FUsdPrim GetSkeleton() const;
-		UE::FUsdSkelAnimQuery GetAnimQuery() const;
+		UNREALUSDWRAPPER_API UE::FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API UE::FUsdPrim GetSkeleton() const;
+		UNREALUSDWRAPPER_API UE::FUsdSkelAnimQuery GetAnimQuery() const;
 
-		bool ComputeJointLocalTransforms(TArray<FTransform>& UsdSpaceTransforms, double TimeCode, bool bAtRest = false) const;
+		UNREALUSDWRAPPER_API bool ComputeJointLocalTransforms(TArray<FTransform>& UsdSpaceTransforms, double TimeCode, bool bAtRest = false) const;
 
 	private:
 		TUniquePtr<Internal::FUsdSkelSkeletonQueryImpl> Impl;

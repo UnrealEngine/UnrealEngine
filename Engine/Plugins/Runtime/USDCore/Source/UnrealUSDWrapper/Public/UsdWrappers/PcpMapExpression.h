@@ -27,33 +27,33 @@ namespace UE
 	/**
 	 * Minimal pxr::PcpMapExpression wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FPcpMapExpression
+	class FPcpMapExpression
 	{
 	public:
-		FPcpMapExpression();
+		UNREALUSDWRAPPER_API FPcpMapExpression();
 
-		FPcpMapExpression(const FPcpMapExpression& Other);
-		FPcpMapExpression(FPcpMapExpression&& Other);
-		~FPcpMapExpression();
+		UNREALUSDWRAPPER_API FPcpMapExpression(const FPcpMapExpression& Other);
+		UNREALUSDWRAPPER_API FPcpMapExpression(FPcpMapExpression&& Other);
+		UNREALUSDWRAPPER_API ~FPcpMapExpression();
 
-		FPcpMapExpression& operator=(const FPcpMapExpression& Other);
-		FPcpMapExpression& operator=(FPcpMapExpression&& Other);
+		UNREALUSDWRAPPER_API FPcpMapExpression& operator=(const FPcpMapExpression& Other);
+		UNREALUSDWRAPPER_API FPcpMapExpression& operator=(FPcpMapExpression&& Other);
 
 		// Auto conversion from/to pxr::PcpMapExpression
 	public:
 #if USE_USD_SDK
-		explicit FPcpMapExpression(const pxr::PcpMapExpression& InPcpMapExpression);
-		explicit FPcpMapExpression(pxr::PcpMapExpression&& InPcpMapExpression);
-		FPcpMapExpression& operator=(const pxr::PcpMapExpression& InPcpMapExpression);
-		FPcpMapExpression& operator=(pxr::PcpMapExpression&& InPcpMapExpression);
+		UNREALUSDWRAPPER_API explicit FPcpMapExpression(const pxr::PcpMapExpression& InPcpMapExpression);
+		UNREALUSDWRAPPER_API explicit FPcpMapExpression(pxr::PcpMapExpression&& InPcpMapExpression);
+		UNREALUSDWRAPPER_API FPcpMapExpression& operator=(const pxr::PcpMapExpression& InPcpMapExpression);
+		UNREALUSDWRAPPER_API FPcpMapExpression& operator=(pxr::PcpMapExpression&& InPcpMapExpression);
 
-		operator pxr::PcpMapExpression&();
-		operator const pxr::PcpMapExpression&() const;
+		UNREALUSDWRAPPER_API operator pxr::PcpMapExpression&();
+		UNREALUSDWRAPPER_API operator const pxr::PcpMapExpression&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::PcpMapExpression functions, refer to the USD SDK documentation
 	public:
-		FSdfLayerOffset GetTimeOffset() const;
+		UNREALUSDWRAPPER_API FSdfLayerOffset GetTimeOffset() const;
 
 	private:
 		TUniquePtr<Internal::FPcpMapExpressionImpl> Impl;

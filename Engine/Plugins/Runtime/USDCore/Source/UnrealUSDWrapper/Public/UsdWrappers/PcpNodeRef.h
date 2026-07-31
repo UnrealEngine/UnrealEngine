@@ -43,43 +43,43 @@ namespace UE
 	/**
 	 * Minimal pxr::PcpNodeRef wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FPcpNodeRef
+	class FPcpNodeRef
 	{
 	public:
-		FPcpNodeRef();
+		UNREALUSDWRAPPER_API FPcpNodeRef();
 
-		FPcpNodeRef(const FPcpNodeRef& Other);
-		FPcpNodeRef(FPcpNodeRef&& Other);
-		~FPcpNodeRef();
+		UNREALUSDWRAPPER_API FPcpNodeRef(const FPcpNodeRef& Other);
+		UNREALUSDWRAPPER_API FPcpNodeRef(FPcpNodeRef&& Other);
+		UNREALUSDWRAPPER_API ~FPcpNodeRef();
 
-		FPcpNodeRef& operator=(const FPcpNodeRef& Other);
-		FPcpNodeRef& operator=(FPcpNodeRef&& Other);
+		UNREALUSDWRAPPER_API FPcpNodeRef& operator=(const FPcpNodeRef& Other);
+		UNREALUSDWRAPPER_API FPcpNodeRef& operator=(FPcpNodeRef&& Other);
 
-		bool operator==(const FPcpNodeRef& Other) const;
-		bool operator!=(const FPcpNodeRef& Other) const;
+		UNREALUSDWRAPPER_API bool operator==(const FPcpNodeRef& Other) const;
+		UNREALUSDWRAPPER_API bool operator!=(const FPcpNodeRef& Other) const;
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::PcpNodeRef
 	public:
 #if USE_USD_SDK
-		explicit FPcpNodeRef(const pxr::PcpNodeRef& InPcpNodeRef);
-		explicit FPcpNodeRef(pxr::PcpNodeRef&& InPcpNodeRef);
-		FPcpNodeRef& operator=(const pxr::PcpNodeRef& InPcpNodeRef);
-		FPcpNodeRef& operator=(pxr::PcpNodeRef&& InPcpNodeRef);
+		UNREALUSDWRAPPER_API explicit FPcpNodeRef(const pxr::PcpNodeRef& InPcpNodeRef);
+		UNREALUSDWRAPPER_API explicit FPcpNodeRef(pxr::PcpNodeRef&& InPcpNodeRef);
+		UNREALUSDWRAPPER_API FPcpNodeRef& operator=(const pxr::PcpNodeRef& InPcpNodeRef);
+		UNREALUSDWRAPPER_API FPcpNodeRef& operator=(pxr::PcpNodeRef&& InPcpNodeRef);
 
-		operator pxr::PcpNodeRef&();
-		operator const pxr::PcpNodeRef&() const;
+		UNREALUSDWRAPPER_API operator pxr::PcpNodeRef&();
+		UNREALUSDWRAPPER_API operator const pxr::PcpNodeRef&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::PcpNodeRef functions, refer to the USD SDK documentation
 	public:
-		EPcpArcType GetArcType() const;
-		FPcpNodeRef GetParentNode() const;
-		FPcpMapExpression GetMapToParent() const;
-		FPcpMapExpression GetMapToRoot() const;
-		FSdfPath GetPath() const;
-		FPcpLayerStack GetLayerStack() const;
+		UNREALUSDWRAPPER_API EPcpArcType GetArcType() const;
+		UNREALUSDWRAPPER_API FPcpNodeRef GetParentNode() const;
+		UNREALUSDWRAPPER_API FPcpMapExpression GetMapToParent() const;
+		UNREALUSDWRAPPER_API FPcpMapExpression GetMapToRoot() const;
+		UNREALUSDWRAPPER_API FSdfPath GetPath() const;
+		UNREALUSDWRAPPER_API FPcpLayerStack GetLayerStack() const;
 
 	private:
 		TUniquePtr<Internal::FPcpNodeRefImpl> Impl;

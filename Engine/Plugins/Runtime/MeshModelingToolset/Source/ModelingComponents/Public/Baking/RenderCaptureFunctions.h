@@ -206,7 +206,7 @@ void GetTexturesFromRenderCaptureBaker(
 	const TUniquePtr<FMeshMapBaker>& Baker,
 	FRenderCaptureTextures& TexturesOut);
 
-struct UE_DEPRECATED(5.3, "FRenderCaptureOptions is only used by deprecated functions, see those deprecation notes for more info.") MODELINGCOMPONENTS_API FRenderCaptureOptions
+struct UE_DEPRECATED(5.3, "FRenderCaptureOptions is only used by deprecated functions, see those deprecation notes for more info.") FRenderCaptureOptions
 {
 	//
 	// Material approximation settings
@@ -236,7 +236,7 @@ struct UE_DEPRECATED(5.3, "FRenderCaptureOptions is only used by deprecated func
 	bool bUsePackedMRS = true;
 };
 
-struct UE_DEPRECATED(5.3, "FRenderCaptureUpdate is only used by deprecated functions, see those deprecation notes for more info.") MODELINGCOMPONENTS_API FRenderCaptureUpdate
+struct UE_DEPRECATED(5.3, "FRenderCaptureUpdate is only used by deprecated functions, see those deprecation notes for more info.") FRenderCaptureUpdate
 {
 	// Default to true so that we can use the default value to trigger all update code paths
 	bool bUpdatedBaseColor = true;

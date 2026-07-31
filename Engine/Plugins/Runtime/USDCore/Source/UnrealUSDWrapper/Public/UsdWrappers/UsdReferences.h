@@ -33,29 +33,29 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdReferences wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdReferences
+	class FUsdReferences
 	{
 	public:
-		FUsdReferences();
-		FUsdReferences(const FUsdReferences& Other);
-		FUsdReferences(FUsdReferences&& Other);
+		UNREALUSDWRAPPER_API FUsdReferences();
+		UNREALUSDWRAPPER_API FUsdReferences(const FUsdReferences& Other);
+		UNREALUSDWRAPPER_API FUsdReferences(FUsdReferences&& Other);
 
-		FUsdReferences& operator=(const FUsdReferences& Other);
-		FUsdReferences& operator=(FUsdReferences&& Other);
+		UNREALUSDWRAPPER_API FUsdReferences& operator=(const FUsdReferences& Other);
+		UNREALUSDWRAPPER_API FUsdReferences& operator=(FUsdReferences&& Other);
 
-		~FUsdReferences();
+		UNREALUSDWRAPPER_API ~FUsdReferences();
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 #if USE_USD_SDK
 		// Auto conversion from/to pxr::UsdReferences
-		explicit FUsdReferences(const pxr::UsdReferences& InUsdReferences);
-		explicit FUsdReferences(pxr::UsdReferences&& InUsdReferences);
-		FUsdReferences& operator=(const pxr::UsdReferences& InUsdReferences);
-		FUsdReferences& operator=(pxr::UsdReferences&& InUsdReferences);
+		UNREALUSDWRAPPER_API explicit FUsdReferences(const pxr::UsdReferences& InUsdReferences);
+		UNREALUSDWRAPPER_API explicit FUsdReferences(pxr::UsdReferences&& InUsdReferences);
+		UNREALUSDWRAPPER_API FUsdReferences& operator=(const pxr::UsdReferences& InUsdReferences);
+		UNREALUSDWRAPPER_API FUsdReferences& operator=(pxr::UsdReferences&& InUsdReferences);
 
-		operator pxr::UsdReferences();
-		operator const pxr::UsdReferences() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdReferences();
+		UNREALUSDWRAPPER_API operator const pxr::UsdReferences() const;
 
 	private:
 		// FUsdReferences instances are only constructable by instances of
@@ -66,34 +66,34 @@ namespace UE
 
 		  // Wrapped pxr::UsdReferences functions, refer to the USD SDK documentation
 	public:
-		bool AddReference(const FSdfReference& Reference, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
+		UNREALUSDWRAPPER_API bool AddReference(const FSdfReference& Reference, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
 
-		bool AddReference(
+		UNREALUSDWRAPPER_API bool AddReference(
 			const FString& Identifier,
 			const FSdfPath& PrimPath,
 			const FSdfLayerOffset& LayerOffset = {},
 			EUsdListPosition Position = EUsdListPosition::BackOfPrependList
 		);
 
-		bool AddReference(
+		UNREALUSDWRAPPER_API bool AddReference(
 			const FString& Identifier,
 			const FSdfLayerOffset& LayerOffset = {},
 			EUsdListPosition Position = EUsdListPosition::BackOfPrependList
 		);
 
-		bool AddInternalReference(
+		UNREALUSDWRAPPER_API bool AddInternalReference(
 			const FSdfPath& PrimPath,
 			const FSdfLayerOffset& LayerOffset = {},
 			EUsdListPosition Position = EUsdListPosition::BackOfPrependList
 		);
 
-		bool RemoveReference(const FSdfReference& Reference);
+		UNREALUSDWRAPPER_API bool RemoveReference(const FSdfReference& Reference);
 
-		bool ClearReferences();
+		UNREALUSDWRAPPER_API bool ClearReferences();
 
-		bool SetReferences(const TArray<FSdfReference>& Items);
+		UNREALUSDWRAPPER_API bool SetReferences(const TArray<FSdfReference>& Items);
 
-		FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetPrim() const;
 
 	private:
 		TUniquePtr<Internal::FUsdReferencesImpl> Impl;

@@ -31,42 +31,42 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelAnimQuery wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelAnimQuery
+	class FUsdSkelAnimQuery
 	{
 	public:
-		FUsdSkelAnimQuery();
-		FUsdSkelAnimQuery(const FUsdSkelAnimQuery& Other);
-		FUsdSkelAnimQuery(FUsdSkelAnimQuery&& Other);
-		~FUsdSkelAnimQuery();
+		UNREALUSDWRAPPER_API FUsdSkelAnimQuery();
+		UNREALUSDWRAPPER_API FUsdSkelAnimQuery(const FUsdSkelAnimQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelAnimQuery(FUsdSkelAnimQuery&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelAnimQuery();
 
-		FUsdSkelAnimQuery& operator=(const FUsdSkelAnimQuery& Other);
-		FUsdSkelAnimQuery& operator=(FUsdSkelAnimQuery&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelAnimQuery& operator=(const FUsdSkelAnimQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelAnimQuery& operator=(FUsdSkelAnimQuery&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdSkelAnimQuery
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelAnimQuery(const pxr::UsdSkelAnimQuery& InUsdSkelAnimQuery);
-		explicit FUsdSkelAnimQuery(pxr::UsdSkelAnimQuery&& InUsdSkelAnimQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelAnimQuery(const pxr::UsdSkelAnimQuery& InUsdSkelAnimQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelAnimQuery(pxr::UsdSkelAnimQuery&& InUsdSkelAnimQuery);
 
-		operator pxr::UsdSkelAnimQuery&();
-		operator const pxr::UsdSkelAnimQuery&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelAnimQuery&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelAnimQuery&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelAnimQuery functions, refer to the USD SDK documentation
 	public:
-		bool IsValid() const;
+		UNREALUSDWRAPPER_API bool IsValid() const;
 
-		UE::FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API UE::FUsdPrim GetPrim() const;
 
-		bool ComputeBlendShapeWeights(TArray<float>& Weights, TOptional<double> TimeCode = {}) const;
+		UNREALUSDWRAPPER_API bool ComputeBlendShapeWeights(TArray<float>& Weights, TOptional<double> TimeCode = {}) const;
 
-		bool GetJointTransformTimeSamples(TArray<double>& TimeCodes) const;
-		bool GetBlendShapeWeightTimeSamples(TArray<double>& TimeCodes) const;
+		UNREALUSDWRAPPER_API bool GetJointTransformTimeSamples(TArray<double>& TimeCodes) const;
+		UNREALUSDWRAPPER_API bool GetBlendShapeWeightTimeSamples(TArray<double>& TimeCodes) const;
 
-		TArray<FString> GetJointOrder() const;
-		TArray<FString> GetBlendShapeOrder() const;
+		UNREALUSDWRAPPER_API TArray<FString> GetJointOrder() const;
+		UNREALUSDWRAPPER_API TArray<FString> GetBlendShapeOrder() const;
 
 	private:
 		TUniquePtr<Internal::FUsdSkelAnimQueryImpl> Impl;

@@ -29,37 +29,37 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdTyped wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdTyped
+	class FUsdTyped
 	{
 	public:
-		FUsdTyped();
-		FUsdTyped(const FUsdTyped& Other);
-		FUsdTyped(FUsdTyped&& Other);
+		UNREALUSDWRAPPER_API FUsdTyped();
+		UNREALUSDWRAPPER_API FUsdTyped(const FUsdTyped& Other);
+		UNREALUSDWRAPPER_API FUsdTyped(FUsdTyped&& Other);
 
-		explicit FUsdTyped(const FUsdPrim& Prim);
+		UNREALUSDWRAPPER_API explicit FUsdTyped(const FUsdPrim& Prim);
 
-		FUsdTyped& operator=(const FUsdTyped& Other);
-		FUsdTyped& operator=(FUsdTyped&& Other);
+		UNREALUSDWRAPPER_API FUsdTyped& operator=(const FUsdTyped& Other);
+		UNREALUSDWRAPPER_API FUsdTyped& operator=(FUsdTyped&& Other);
 
-		~FUsdTyped();
+		UNREALUSDWRAPPER_API ~FUsdTyped();
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdTyped
 	public:
 #if USE_USD_SDK
-		explicit FUsdTyped(const pxr::UsdTyped& InUsdTyped);
-		explicit FUsdTyped(pxr::UsdTyped&& InUsdTyped);
-		explicit FUsdTyped(const pxr::UsdPrim& Prim);
+		UNREALUSDWRAPPER_API explicit FUsdTyped(const pxr::UsdTyped& InUsdTyped);
+		UNREALUSDWRAPPER_API explicit FUsdTyped(pxr::UsdTyped&& InUsdTyped);
+		UNREALUSDWRAPPER_API explicit FUsdTyped(const pxr::UsdPrim& Prim);
 
-		operator pxr::UsdTyped&();
-		operator const pxr::UsdTyped&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdTyped&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdTyped&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::UsdTyped functions, refer to the USD SDK documentation
 	public:
-		FSdfPath GetPath() const;
-		FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API FSdfPath GetPath() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetPrim() const;
 
 	private:
 		TUniquePtr<Internal::FUsdTypedImpl> Impl;

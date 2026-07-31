@@ -103,8 +103,8 @@ struct FSmartObjectClaimHandle
 	FSmartObjectUserHandle UserHandle;
 };
 
-USTRUCT()
-struct UE_DEPRECATED(all, "Transform is moved to FSmartObjectRuntimeSlot.") SMARTOBJECTSMODULE_API FSmartObjectSlotTransform : public FSmartObjectSlotStateData
+USTRUCT(MinimalAPI)
+struct UE_DEPRECATED(all, "Transform is moved to FSmartObjectRuntimeSlot.") FSmartObjectSlotTransform : public FSmartObjectSlotStateData
 {
 	GENERATED_BODY()
 

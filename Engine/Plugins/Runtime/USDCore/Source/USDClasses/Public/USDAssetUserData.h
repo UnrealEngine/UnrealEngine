@@ -136,9 +136,9 @@ public:
 	float LayerStartOffsetSeconds = 0.0f;
 };
 
-UCLASS(BlueprintType)
+UCLASS(MinimalAPI, BlueprintType)
 class UE_DEPRECATED(all, "This class is no longer used, as AUsdStageActors now use Sequencer Universal Object Locators for persistent bindings")
-	USDCLASSES_API UUsdLevelSequenceAssetUserData : public UAssetUserData
+	UUsdLevelSequenceAssetUserData : public UAssetUserData
 {
 	GENERATED_BODY()
 

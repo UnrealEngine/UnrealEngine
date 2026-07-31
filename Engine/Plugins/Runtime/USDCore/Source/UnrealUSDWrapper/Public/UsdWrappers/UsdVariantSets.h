@@ -36,29 +36,29 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdVariantSet wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdVariantSet
+	class FUsdVariantSet
 	{
 	public:
-		FUsdVariantSet();
-		FUsdVariantSet(const FUsdVariantSet& Other);
-		FUsdVariantSet(FUsdVariantSet&& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSet();
+		UNREALUSDWRAPPER_API FUsdVariantSet(const FUsdVariantSet& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSet(FUsdVariantSet&& Other);
 
-		FUsdVariantSet& operator=(const FUsdVariantSet& Other);
-		FUsdVariantSet& operator=(FUsdVariantSet&& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSet& operator=(const FUsdVariantSet& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSet& operator=(FUsdVariantSet&& Other);
 
-		~FUsdVariantSet();
+		UNREALUSDWRAPPER_API ~FUsdVariantSet();
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 #if USE_USD_SDK
 		// Auto conversion from/to pxr::UsdVariantSet
-		explicit FUsdVariantSet(const pxr::UsdVariantSet& InUsdVariantSet);
-		explicit FUsdVariantSet(pxr::UsdVariantSet&& InUsdVariantSet);
-		FUsdVariantSet& operator=(const pxr::UsdVariantSet& InUsdVariantSet);
-		FUsdVariantSet& operator=(pxr::UsdVariantSet&& InUsdVariantSet);
+		UNREALUSDWRAPPER_API explicit FUsdVariantSet(const pxr::UsdVariantSet& InUsdVariantSet);
+		UNREALUSDWRAPPER_API explicit FUsdVariantSet(pxr::UsdVariantSet&& InUsdVariantSet);
+		UNREALUSDWRAPPER_API FUsdVariantSet& operator=(const pxr::UsdVariantSet& InUsdVariantSet);
+		UNREALUSDWRAPPER_API FUsdVariantSet& operator=(pxr::UsdVariantSet&& InUsdVariantSet);
 
-		operator pxr::UsdVariantSet();
-		operator const pxr::UsdVariantSet() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdVariantSet();
+		UNREALUSDWRAPPER_API operator const pxr::UsdVariantSet() const;
 
 	private:
 		// FUsdVariantSet instances are only constructable by instances of
@@ -70,30 +70,30 @@ namespace UE
 
 		  // Wrapped pxr::UsdVariantSet functions, refer to the USD SDK documentation
 	public:
-		bool AddVariant(const FString& VariantName, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
+		UNREALUSDWRAPPER_API bool AddVariant(const FString& VariantName, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
 
-		TArray<FString> GetVariantNames() const;
+		UNREALUSDWRAPPER_API TArray<FString> GetVariantNames() const;
 
-		bool HasAuthoredVariant(const FString& VariantName) const;
+		UNREALUSDWRAPPER_API bool HasAuthoredVariant(const FString& VariantName) const;
 
-		FString GetVariantSelection() const;
+		UNREALUSDWRAPPER_API FString GetVariantSelection() const;
 
-		bool HasAuthoredVariantSelection(FString* Value = nullptr) const;
+		UNREALUSDWRAPPER_API bool HasAuthoredVariantSelection(FString* Value = nullptr) const;
 
-		bool SetVariantSelection(const FString& VariantName);
+		UNREALUSDWRAPPER_API bool SetVariantSelection(const FString& VariantName);
 
-		bool ClearVariantSelection();
+		UNREALUSDWRAPPER_API bool ClearVariantSelection();
 
-		bool BlockVariantSelection();
+		UNREALUSDWRAPPER_API bool BlockVariantSelection();
 
 		// No support currently for accessing the edit target/context for
 		// an FUsdVariantSet.
 
-		FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetPrim() const;
 
-		FString GetName() const;
+		UNREALUSDWRAPPER_API FString GetName() const;
 
-		bool IsValid() const;
+		UNREALUSDWRAPPER_API bool IsValid() const;
 
 	private:
 		TUniquePtr<Internal::FUsdVariantSetImpl> Impl;
@@ -105,19 +105,19 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdVariantSets wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdVariantSets
+	class FUsdVariantSets
 	{
 	public:
-		FUsdVariantSets();
-		FUsdVariantSets(const FUsdVariantSets& Other);
-		FUsdVariantSets(FUsdVariantSets&& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSets();
+		UNREALUSDWRAPPER_API FUsdVariantSets(const FUsdVariantSets& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSets(FUsdVariantSets&& Other);
 
-		FUsdVariantSets& operator=(const FUsdVariantSets& Other);
-		FUsdVariantSets& operator=(FUsdVariantSets&& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSets& operator=(const FUsdVariantSets& Other);
+		UNREALUSDWRAPPER_API FUsdVariantSets& operator=(FUsdVariantSets&& Other);
 
-		~FUsdVariantSets();
+		UNREALUSDWRAPPER_API ~FUsdVariantSets();
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 #if USE_USD_SDK
 		// The pxr::UsdPrim is not accessible from an instance of
@@ -126,8 +126,8 @@ namespace UE
 		// the USD native type.
 
 		// Auto conversion to pxr::UsdVariantSets
-		operator pxr::UsdVariantSets();
-		operator const pxr::UsdVariantSets() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdVariantSets();
+		UNREALUSDWRAPPER_API operator const pxr::UsdVariantSets() const;
 
 	private:
 		// FUsdVariantSets instances are only constructable by instances of
@@ -138,24 +138,24 @@ namespace UE
 
 		  // Wrapped pxr::UsdVariantSets functions, refer to the USD SDK documentation
 	public:
-		FUsdVariantSet AddVariantSet(const FString& VariantSetName, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
+		UNREALUSDWRAPPER_API FUsdVariantSet AddVariantSet(const FString& VariantSetName, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
 
-		TArray<FString> GetNames() const;
+		UNREALUSDWRAPPER_API TArray<FString> GetNames() const;
 
 		FUsdVariantSet operator[](const FString& VariantSetName) const
 		{
 			return GetVariantSet(VariantSetName);
 		}
 
-		FUsdVariantSet GetVariantSet(const FString& VariantSetName) const;
+		UNREALUSDWRAPPER_API FUsdVariantSet GetVariantSet(const FString& VariantSetName) const;
 
-		bool HasVariantSet(const FString& VariantSetName) const;
+		UNREALUSDWRAPPER_API bool HasVariantSet(const FString& VariantSetName) const;
 
-		FString GetVariantSelection(const FString& VariantSetName) const;
+		UNREALUSDWRAPPER_API FString GetVariantSelection(const FString& VariantSetName) const;
 
-		bool SetSelection(const FString& VariantSetName, const FString& VariantName);
+		UNREALUSDWRAPPER_API bool SetSelection(const FString& VariantSetName, const FString& VariantName);
 
-		TMap<FString, FString> GetAllVariantSelections() const;
+		UNREALUSDWRAPPER_API TMap<FString, FString> GetAllVariantSelections() const;
 
 	private:
 		TUniquePtr<Internal::FUsdVariantSetsImpl> Impl;

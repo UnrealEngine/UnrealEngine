@@ -31,32 +31,32 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelBinding wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelBinding
+	class FUsdSkelBinding
 	{
 	public:
-		FUsdSkelBinding();
-		FUsdSkelBinding(const FUsdSkelBinding& Other);
-		FUsdSkelBinding(FUsdSkelBinding&& Other);
-		~FUsdSkelBinding();
+		UNREALUSDWRAPPER_API FUsdSkelBinding();
+		UNREALUSDWRAPPER_API FUsdSkelBinding(const FUsdSkelBinding& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBinding(FUsdSkelBinding&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelBinding();
 
-		FUsdSkelBinding& operator=(const FUsdSkelBinding& Other);
-		FUsdSkelBinding& operator=(FUsdSkelBinding&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBinding& operator=(const FUsdSkelBinding& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBinding& operator=(FUsdSkelBinding&& Other);
 
 		// Auto conversion from/to pxr::UsdSkelBinding
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelBinding(const pxr::UsdSkelBinding& InUsdSkelBinding);
-		explicit FUsdSkelBinding(pxr::UsdSkelBinding&& InUsdSkelBinding);
+		UNREALUSDWRAPPER_API explicit FUsdSkelBinding(const pxr::UsdSkelBinding& InUsdSkelBinding);
+		UNREALUSDWRAPPER_API explicit FUsdSkelBinding(pxr::UsdSkelBinding&& InUsdSkelBinding);
 
-		operator pxr::UsdSkelBinding&();
-		operator const pxr::UsdSkelBinding&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelBinding&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelBinding&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelBinding functions, refer to the USD SDK documentation
 	public:
-		UE::FUsdPrim GetSkeleton() const;
+		UNREALUSDWRAPPER_API UE::FUsdPrim GetSkeleton() const;
 
-		TArray<UE::FUsdSkelSkinningQuery> GetSkinningTargets() const;
+		UNREALUSDWRAPPER_API TArray<UE::FUsdSkelSkinningQuery> GetSkinningTargets() const;
 
 	private:
 		TUniquePtr<Internal::FUsdSkelBindingImpl> Impl;

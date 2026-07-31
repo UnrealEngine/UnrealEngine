@@ -30,35 +30,35 @@ namespace UE
 	/**
 	 * Minimal pxr::SdfPayloadsProxy wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FSdfPayloadsProxy
+	class FSdfPayloadsProxy
 	{
 	public:
-		FSdfPayloadsProxy();
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy();
 
-		FSdfPayloadsProxy(const FSdfPayloadsProxy& Other);
-		FSdfPayloadsProxy(FSdfPayloadsProxy&& Other);
-		~FSdfPayloadsProxy();
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy(const FSdfPayloadsProxy& Other);
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy(FSdfPayloadsProxy&& Other);
+		UNREALUSDWRAPPER_API ~FSdfPayloadsProxy();
 
-		FSdfPayloadsProxy& operator=(const FSdfPayloadsProxy& Other);
-		FSdfPayloadsProxy& operator=(FSdfPayloadsProxy&& Other);
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy& operator=(const FSdfPayloadsProxy& Other);
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy& operator=(FSdfPayloadsProxy&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::SdfPayloadsProxy
 	public:
 #if USE_USD_SDK
-		explicit FSdfPayloadsProxy(const pxr::SdfPayloadsProxy& InSdfPayloadsProxy);
-		explicit FSdfPayloadsProxy(pxr::SdfPayloadsProxy&& InSdfPayloadsProxy);
-		FSdfPayloadsProxy& operator=(const pxr::SdfPayloadsProxy& InSdfPayloadsProxy);
-		FSdfPayloadsProxy& operator=(pxr::SdfPayloadsProxy&& InSdfPayloadsProxy);
+		UNREALUSDWRAPPER_API explicit FSdfPayloadsProxy(const pxr::SdfPayloadsProxy& InSdfPayloadsProxy);
+		UNREALUSDWRAPPER_API explicit FSdfPayloadsProxy(pxr::SdfPayloadsProxy&& InSdfPayloadsProxy);
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy& operator=(const pxr::SdfPayloadsProxy& InSdfPayloadsProxy);
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy& operator=(pxr::SdfPayloadsProxy&& InSdfPayloadsProxy);
 
-		operator pxr::SdfPayloadsProxy&();
-		operator const pxr::SdfPayloadsProxy&() const;
+		UNREALUSDWRAPPER_API operator pxr::SdfPayloadsProxy&();
+		UNREALUSDWRAPPER_API operator const pxr::SdfPayloadsProxy&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::SdfPayloadsProxy functions, refer to the USD SDK documentation
 	public:
-		TArray<FSdfPayload> GetAppliedItems() const;
+		UNREALUSDWRAPPER_API TArray<FSdfPayload> GetAppliedItems() const;
 
 	private:
 		TUniquePtr<Internal::FSdfPayloadsProxyImpl> Impl;

@@ -50,135 +50,135 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdPrim wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdPrim
+	class FUsdPrim
 	{
 	public:
-		FUsdPrim();
+		UNREALUSDWRAPPER_API FUsdPrim();
 
-		FUsdPrim(const FUsdPrim& Other);
-		FUsdPrim(FUsdPrim&& Other);
-		~FUsdPrim();
+		UNREALUSDWRAPPER_API FUsdPrim(const FUsdPrim& Other);
+		UNREALUSDWRAPPER_API FUsdPrim(FUsdPrim&& Other);
+		UNREALUSDWRAPPER_API ~FUsdPrim();
 
-		FUsdPrim& operator=(const FUsdPrim& Other);
-		FUsdPrim& operator=(FUsdPrim&& Other);
+		UNREALUSDWRAPPER_API FUsdPrim& operator=(const FUsdPrim& Other);
+		UNREALUSDWRAPPER_API FUsdPrim& operator=(FUsdPrim&& Other);
 
-		bool operator==(const FUsdPrim& Other) const;
-		bool operator!=(const FUsdPrim& Other) const;
+		UNREALUSDWRAPPER_API bool operator==(const FUsdPrim& Other) const;
+		UNREALUSDWRAPPER_API bool operator!=(const FUsdPrim& Other) const;
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdPrim
 	public:
 #if USE_USD_SDK
-		explicit FUsdPrim(const pxr::UsdPrim& InUsdPrim);
-		explicit FUsdPrim(pxr::UsdPrim&& InUsdPrim);
-		FUsdPrim& operator=(const pxr::UsdPrim& InUsdPrim);
-		FUsdPrim& operator=(pxr::UsdPrim&& InUsdPrim);
+		UNREALUSDWRAPPER_API explicit FUsdPrim(const pxr::UsdPrim& InUsdPrim);
+		UNREALUSDWRAPPER_API explicit FUsdPrim(pxr::UsdPrim&& InUsdPrim);
+		UNREALUSDWRAPPER_API FUsdPrim& operator=(const pxr::UsdPrim& InUsdPrim);
+		UNREALUSDWRAPPER_API FUsdPrim& operator=(pxr::UsdPrim&& InUsdPrim);
 
-		operator pxr::UsdPrim&();
-		operator const pxr::UsdPrim&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdPrim&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdPrim&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::UsdObject functions, refer to the USD SDK documentation
 	public:
-		bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
-		bool HasMetadata(const TCHAR* Key) const;
-		bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
-		bool ClearMetadata(const TCHAR* Key) const;
-		TMap<FString, UE::FVtValue> GetAllMetadata() const;
-		TMap<FString, UE::FVtValue> GetAllAuthoredMetadata() const;
+		UNREALUSDWRAPPER_API bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
+		UNREALUSDWRAPPER_API bool HasMetadata(const TCHAR* Key) const;
+		UNREALUSDWRAPPER_API bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
+		UNREALUSDWRAPPER_API bool ClearMetadata(const TCHAR* Key) const;
+		UNREALUSDWRAPPER_API TMap<FString, UE::FVtValue> GetAllMetadata() const;
+		UNREALUSDWRAPPER_API TMap<FString, UE::FVtValue> GetAllAuthoredMetadata() const;
 
-		FString GetDisplayName() const;
-		bool SetDisplayName(const FString& Name) const;
-		bool ClearDisplayName() const;
-		bool HasAuthoredDisplayName() const;
+		UNREALUSDWRAPPER_API FString GetDisplayName() const;
+		UNREALUSDWRAPPER_API bool SetDisplayName(const FString& Name) const;
+		UNREALUSDWRAPPER_API bool ClearDisplayName() const;
+		UNREALUSDWRAPPER_API bool HasAuthoredDisplayName() const;
 
 		// Wrapped pxr::UsdPrim functions, refer to the USD SDK documentation
 	public:
-		bool SetSpecifier(ESdfSpecifier Specifier);
+		UNREALUSDWRAPPER_API bool SetSpecifier(ESdfSpecifier Specifier);
 
-		bool IsActive() const;
-		bool SetActive(bool bActive);
+		UNREALUSDWRAPPER_API bool IsActive() const;
+		UNREALUSDWRAPPER_API bool SetActive(bool bActive);
 
-		bool IsValid() const;
-		bool IsPseudoRoot() const;
-		bool IsModel() const;
-		bool IsDefined() const;
-		bool IsGroup() const;
+		UNREALUSDWRAPPER_API bool IsValid() const;
+		UNREALUSDWRAPPER_API bool IsPseudoRoot() const;
+		UNREALUSDWRAPPER_API bool IsModel() const;
+		UNREALUSDWRAPPER_API bool IsDefined() const;
+		UNREALUSDWRAPPER_API bool IsGroup() const;
 
-		TArray<FName> GetAppliedSchemas() const;
+		UNREALUSDWRAPPER_API TArray<FName> GetAppliedSchemas() const;
 
-		bool IsA(FName SchemaIdentifier) const;
-		bool HasAPI(FName SchemaIdentifier) const;
-		bool HasAPI(FName SchemaIdentifier, FName InstanceName) const;
+		UNREALUSDWRAPPER_API bool IsA(FName SchemaIdentifier) const;
+		UNREALUSDWRAPPER_API bool HasAPI(FName SchemaIdentifier) const;
+		UNREALUSDWRAPPER_API bool HasAPI(FName SchemaIdentifier, FName InstanceName) const;
 
-		bool CanApplyAPI(FName SchemaIdentifier, FString* OutWhyNot = nullptr) const;
-		bool CanApplyAPI(FName SchemaIdentifier, FName InstanceName, FString* OutWhyNot = nullptr) const;
+		UNREALUSDWRAPPER_API bool CanApplyAPI(FName SchemaIdentifier, FString* OutWhyNot = nullptr) const;
+		UNREALUSDWRAPPER_API bool CanApplyAPI(FName SchemaIdentifier, FName InstanceName, FString* OutWhyNot = nullptr) const;
 
-		bool ApplyAPI(FName SchemaIdentifier) const;
-		bool ApplyAPI(FName SchemaIdentifier, FName InstanceName) const;
+		UNREALUSDWRAPPER_API bool ApplyAPI(FName SchemaIdentifier) const;
+		UNREALUSDWRAPPER_API bool ApplyAPI(FName SchemaIdentifier, FName InstanceName) const;
 
-		bool RemoveAPI(FName SchemaIdentifier) const;
-		bool RemoveAPI(FName SchemaIdentifier, FName InstanceName) const;
+		UNREALUSDWRAPPER_API bool RemoveAPI(FName SchemaIdentifier) const;
+		UNREALUSDWRAPPER_API bool RemoveAPI(FName SchemaIdentifier, FName InstanceName) const;
 
-		const FSdfPath GetPrimPath() const;
-		FUsdStage GetStage() const;
+		UNREALUSDWRAPPER_API const FSdfPath GetPrimPath() const;
+		UNREALUSDWRAPPER_API FUsdStage GetStage() const;
 
-		FName GetName() const;
+		UNREALUSDWRAPPER_API FName GetName() const;
 
-		FName GetTypeName() const;
-		bool SetTypeName(FName TypeName) const;
-		bool ClearTypeName() const;
-		bool HasAuthoredTypeName() const;
+		UNREALUSDWRAPPER_API FName GetTypeName() const;
+		UNREALUSDWRAPPER_API bool SetTypeName(FName TypeName) const;
+		UNREALUSDWRAPPER_API bool ClearTypeName() const;
+		UNREALUSDWRAPPER_API bool HasAuthoredTypeName() const;
 
-		FUsdPrim GetParent() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetParent() const;
 
-		TArray<FUsdPrim> GetChildren() const;
-		TArray<FUsdPrim> GetFilteredChildren(bool bTraverseInstanceProxies) const;
+		UNREALUSDWRAPPER_API TArray<FUsdPrim> GetChildren() const;
+		UNREALUSDWRAPPER_API TArray<FUsdPrim> GetFilteredChildren(bool bTraverseInstanceProxies) const;
 
-		FUsdVariantSets GetVariantSets() const;
-		FUsdVariantSet GetVariantSet(const FString& VariantSetName) const;
-		bool HasVariantSets() const;
+		UNREALUSDWRAPPER_API FUsdVariantSets GetVariantSets() const;
+		UNREALUSDWRAPPER_API FUsdVariantSet GetVariantSet(const FString& VariantSetName) const;
+		UNREALUSDWRAPPER_API bool HasVariantSets() const;
 
-		FUsdPayloads GetPayloads() const;
-		bool HasAuthoredPayloads() const;
-		bool IsLoaded() const;
-		void Load(EUsdLoadPolicy Policy = EUsdLoadPolicy::UsdLoadWithDescendants);
-		void Unload();
+		UNREALUSDWRAPPER_API FUsdPayloads GetPayloads() const;
+		UNREALUSDWRAPPER_API bool HasAuthoredPayloads() const;
+		UNREALUSDWRAPPER_API bool IsLoaded() const;
+		UNREALUSDWRAPPER_API void Load(EUsdLoadPolicy Policy = EUsdLoadPolicy::UsdLoadWithDescendants);
+		UNREALUSDWRAPPER_API void Unload();
 
-		FUsdReferences GetReferences() const;
-		bool HasAuthoredReferences() const;
+		UNREALUSDWRAPPER_API FUsdReferences GetReferences() const;
+		UNREALUSDWRAPPER_API bool HasAuthoredReferences() const;
 
-		TArray<FSdfPrimSpec> GetPrimStack() const;
+		UNREALUSDWRAPPER_API TArray<FSdfPrimSpec> GetPrimStack() const;
 
-		FPcpPrimIndex GetPrimIndex() const;
-		FPcpPrimIndex ComputeExpandedPrimIndex() const;
+		UNREALUSDWRAPPER_API FPcpPrimIndex GetPrimIndex() const;
+		UNREALUSDWRAPPER_API FPcpPrimIndex ComputeExpandedPrimIndex() const;
 
-		bool RemoveProperty(FName PropName) const;
+		UNREALUSDWRAPPER_API bool RemoveProperty(FName PropName) const;
 
-		FUsdAttribute CreateAttribute(const TCHAR* AttrName, FName TypeName) const;
-		TArray<FUsdAttribute> GetAttributes() const;
-		FUsdAttribute GetAttribute(const TCHAR* AttrName) const;
-		bool HasAttribute(const TCHAR* AttrName) const;
+		UNREALUSDWRAPPER_API FUsdAttribute CreateAttribute(const TCHAR* AttrName, FName TypeName) const;
+		UNREALUSDWRAPPER_API TArray<FUsdAttribute> GetAttributes() const;
+		UNREALUSDWRAPPER_API FUsdAttribute GetAttribute(const TCHAR* AttrName) const;
+		UNREALUSDWRAPPER_API bool HasAttribute(const TCHAR* AttrName) const;
 
-		FUsdRelationship CreateRelationship(const TCHAR* RelName, bool bCustom = true) const;
-		TArray<FUsdRelationship> GetRelationships() const;
-		FUsdRelationship GetRelationship(const TCHAR* RelationshipName) const;
-		bool HasRelationship(const TCHAR* RelName) const;
+		UNREALUSDWRAPPER_API FUsdRelationship CreateRelationship(const TCHAR* RelName, bool bCustom = true) const;
+		UNREALUSDWRAPPER_API TArray<FUsdRelationship> GetRelationships() const;
+		UNREALUSDWRAPPER_API FUsdRelationship GetRelationship(const TCHAR* RelationshipName) const;
+		UNREALUSDWRAPPER_API bool HasRelationship(const TCHAR* RelName) const;
 
-		bool IsInstanceable() const;
-		bool SetInstanceable(bool bInstanceable) const;
-		bool ClearInstanceable() const;
-		bool HasAuthoredInstanceable() const;
-		bool IsInstance() const;
-		bool IsInstanceProxy() const;
-		bool IsPrototype() const;
-		bool IsInPrototype() const;
-		FUsdPrim GetPrototype() const;
-		FUsdPrim GetPrimInPrototype() const;
-		TArray<FUsdPrim> GetInstances() const;
-		static bool IsPrototypePath(const FSdfPath& Path);
-		static bool IsPathInPrototype(const FSdfPath& Path);
+		UNREALUSDWRAPPER_API bool IsInstanceable() const;
+		UNREALUSDWRAPPER_API bool SetInstanceable(bool bInstanceable) const;
+		UNREALUSDWRAPPER_API bool ClearInstanceable() const;
+		UNREALUSDWRAPPER_API bool HasAuthoredInstanceable() const;
+		UNREALUSDWRAPPER_API bool IsInstance() const;
+		UNREALUSDWRAPPER_API bool IsInstanceProxy() const;
+		UNREALUSDWRAPPER_API bool IsPrototype() const;
+		UNREALUSDWRAPPER_API bool IsInPrototype() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetPrototype() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetPrimInPrototype() const;
+		UNREALUSDWRAPPER_API TArray<FUsdPrim> GetInstances() const;
+		static UNREALUSDWRAPPER_API bool IsPrototypePath(const FSdfPath& Path);
+		static UNREALUSDWRAPPER_API bool IsPathInPrototype(const FSdfPath& Path);
 
 	private:
 		TUniquePtr<Internal::FUsdPrimImpl> Impl;

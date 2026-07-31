@@ -34,43 +34,43 @@ namespace UE
 	/**
 	 * Minimal pxr::PcpLayerStackRefPtr wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FPcpLayerStack
+	class FPcpLayerStack
 	{
 	public:
-		FPcpLayerStack();
+		UNREALUSDWRAPPER_API FPcpLayerStack();
 
-		FPcpLayerStack(const FPcpLayerStack& Other);
-		FPcpLayerStack(FPcpLayerStack&& Other);
-		~FPcpLayerStack();
+		UNREALUSDWRAPPER_API FPcpLayerStack(const FPcpLayerStack& Other);
+		UNREALUSDWRAPPER_API FPcpLayerStack(FPcpLayerStack&& Other);
+		UNREALUSDWRAPPER_API ~FPcpLayerStack();
 
-		FPcpLayerStack& operator=(const FPcpLayerStack& Other);
-		FPcpLayerStack& operator=(FPcpLayerStack&& Other);
+		UNREALUSDWRAPPER_API FPcpLayerStack& operator=(const FPcpLayerStack& Other);
+		UNREALUSDWRAPPER_API FPcpLayerStack& operator=(FPcpLayerStack&& Other);
 
-		bool operator==(const FPcpLayerStack& Other) const;
-		bool operator!=(const FPcpLayerStack& Other) const;
+		UNREALUSDWRAPPER_API bool operator==(const FPcpLayerStack& Other) const;
+		UNREALUSDWRAPPER_API bool operator!=(const FPcpLayerStack& Other) const;
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::PcpLayerStackRefPtr
 	public:
 #if USE_USD_SDK
-		explicit FPcpLayerStack(const pxr::PcpLayerStackRefPtr& InPcpLayerStack);
-		explicit FPcpLayerStack(pxr::PcpLayerStackRefPtr&& InPcpLayerStack);
-		FPcpLayerStack& operator=(const pxr::PcpLayerStackRefPtr& InPcpLayerStack);
-		FPcpLayerStack& operator=(pxr::PcpLayerStackRefPtr&& InPcpLayerStack);
+		UNREALUSDWRAPPER_API explicit FPcpLayerStack(const pxr::PcpLayerStackRefPtr& InPcpLayerStack);
+		UNREALUSDWRAPPER_API explicit FPcpLayerStack(pxr::PcpLayerStackRefPtr&& InPcpLayerStack);
+		UNREALUSDWRAPPER_API FPcpLayerStack& operator=(const pxr::PcpLayerStackRefPtr& InPcpLayerStack);
+		UNREALUSDWRAPPER_API FPcpLayerStack& operator=(pxr::PcpLayerStackRefPtr&& InPcpLayerStack);
 
-		operator pxr::PcpLayerStackRefPtr&();
-		operator const pxr::PcpLayerStackRefPtr&() const;
+		UNREALUSDWRAPPER_API operator pxr::PcpLayerStackRefPtr&();
+		UNREALUSDWRAPPER_API operator const pxr::PcpLayerStackRefPtr&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::PcpLayerStack functions, refer to the USD SDK documentation
 	public:
-		FPcpLayerStackIdentifier GetIdentifier() const;
-		TArray<FSdfLayer> GetLayers() const;
-		FSdfLayerOffset GetLayerOffsetForLayer(const FSdfLayer& Layer) const;
-		FSdfLayerOffset GetLayerOffsetForLayer(const FSdfLayerWeak& Layer) const;
-		bool HasLayer(const FSdfLayer& Layer) const;
-		bool HasLayer(const FSdfLayerWeak& Layer) const;
+		UNREALUSDWRAPPER_API FPcpLayerStackIdentifier GetIdentifier() const;
+		UNREALUSDWRAPPER_API TArray<FSdfLayer> GetLayers() const;
+		UNREALUSDWRAPPER_API FSdfLayerOffset GetLayerOffsetForLayer(const FSdfLayer& Layer) const;
+		UNREALUSDWRAPPER_API FSdfLayerOffset GetLayerOffsetForLayer(const FSdfLayerWeak& Layer) const;
+		UNREALUSDWRAPPER_API bool HasLayer(const FSdfLayer& Layer) const;
+		UNREALUSDWRAPPER_API bool HasLayer(const FSdfLayerWeak& Layer) const;
 
 	private:
 		TUniquePtr<Internal::FPcpLayerStackImpl> Impl;

@@ -31,34 +31,34 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelInbetweenShape wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelInbetweenShape
+	class FUsdSkelInbetweenShape
 	{
 	public:
-		FUsdSkelInbetweenShape();
-		FUsdSkelInbetweenShape(const FUsdSkelInbetweenShape& Other);
-		FUsdSkelInbetweenShape(FUsdSkelInbetweenShape&& Other);
-		~FUsdSkelInbetweenShape();
+		UNREALUSDWRAPPER_API FUsdSkelInbetweenShape();
+		UNREALUSDWRAPPER_API FUsdSkelInbetweenShape(const FUsdSkelInbetweenShape& Other);
+		UNREALUSDWRAPPER_API FUsdSkelInbetweenShape(FUsdSkelInbetweenShape&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelInbetweenShape();
 
-		FUsdSkelInbetweenShape& operator=(const FUsdSkelInbetweenShape& Other);
-		FUsdSkelInbetweenShape& operator=(FUsdSkelInbetweenShape&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelInbetweenShape& operator=(const FUsdSkelInbetweenShape& Other);
+		UNREALUSDWRAPPER_API FUsdSkelInbetweenShape& operator=(FUsdSkelInbetweenShape&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdSkelInbetweenShape
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelInbetweenShape(const pxr::UsdSkelInbetweenShape& InUsdSkelInbetweenShape);
-		explicit FUsdSkelInbetweenShape(pxr::UsdSkelInbetweenShape&& InUsdSkelInbetweenShape);
+		UNREALUSDWRAPPER_API explicit FUsdSkelInbetweenShape(const pxr::UsdSkelInbetweenShape& InUsdSkelInbetweenShape);
+		UNREALUSDWRAPPER_API explicit FUsdSkelInbetweenShape(pxr::UsdSkelInbetweenShape&& InUsdSkelInbetweenShape);
 
-		operator pxr::UsdSkelInbetweenShape&();
-		operator const pxr::UsdSkelInbetweenShape&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelInbetweenShape&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelInbetweenShape&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelInbetweenShape functions, refer to the USD SDK documentation
 	public:
-		bool GetWeight(float* OutWeight) const;
-		UE::FUsdAttribute GetAttr() const;
-		bool IsDefined() const;
+		UNREALUSDWRAPPER_API bool GetWeight(float* OutWeight) const;
+		UNREALUSDWRAPPER_API UE::FUsdAttribute GetAttr() const;
+		UNREALUSDWRAPPER_API bool IsDefined() const;
 
 	private:
 		TUniquePtr<Internal::FUsdSkelInbetweenShapeImpl> Impl;

@@ -34,26 +34,26 @@ public:
 	virtual ~FFusionVoiceFixLayout() = default;
 };
 
-class HARMONIXDSP_API alignas(16) FFusionVoice : FFusionVoiceFixLayout
+class alignas(16) FFusionVoice : FFusionVoiceFixLayout
 {
 public:
 
-	FFusionVoice();
+	HARMONIXDSP_API FFusionVoice();
 	virtual ~FFusionVoice() = default;
 
-	void Init(FFusionVoicePool* InOwner, uint32 InDebugID);
+	HARMONIXDSP_API void Init(FFusionVoicePool* InOwner, uint32 InDebugID);
 
-	static const double kMaxPitchOffsetCents;
+	static HARMONIXDSP_API const double kMaxPitchOffsetCents;
 
 	static const uint32 kInvalidId = 0xffffffff;
 
-	bool IsWaitingForAttack() const;
+	HARMONIXDSP_API bool IsWaitingForAttack() const;
 
-	virtual bool IsInUse() const;
+	HARMONIXDSP_API virtual bool IsInUse() const;
 
 	using FRelinquishHandler = TFunction<bool(FFusionVoice*)>;
 
-	bool AssignIDs(FFusionSampler* InSampler, const FKeyzoneSettings* KeyZone, FMidiVoiceId NoteID, FRelinquishHandler Handler, TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> Shifter = nullptr);
+	HARMONIXDSP_API bool AssignIDs(FFusionSampler* InSampler, const FKeyzoneSettings* KeyZone, FMidiVoiceId NoteID, FRelinquishHandler Handler, TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> Shifter = nullptr);
 
 	virtual TSharedPtr<IStretcherAndPitchShifter, ESPMode::ThreadSafe> GetPitchShifter() const { return PitchShifter;  }
 
@@ -72,36 +72,36 @@ public:
 	 * call this only before calling attack.
 	 * @param numCents number of cents to move pitch
 	 */
-	virtual void SetPitchOffset(double numCents);
+	HARMONIXDSP_API virtual void SetPitchOffset(double numCents);
 
 #if FUSION_VOICE_DEBUG_DUMP_ENABLED
-	virtual void AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, int32 InEventTick, int32 InTriggerTick, double InStartPointMs = 0.0f, const char* InFilePath = nullptr);
+	HARMONIXDSP_API virtual void AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, int32 InEventTick, int32 InTriggerTick, double InStartPointMs = 0.0f, const char* InFilePath = nullptr);
 #else
-	virtual void AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, int32 InEventTick, int32 InTriggerTick, double InStartPointMs = 0.0f);
+	HARMONIXDSP_API virtual void AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, int32 InEventTick, int32 InTriggerTick, double InStartPointMs = 0.0f);
 #endif
 
-	void PlaySampleSlice(float start, float end, float seconds);
+	HARMONIXDSP_API void PlaySampleSlice(float start, float end, float seconds);
 
 	// this function is called on the audio thread to have the voice fill up the given buffer
-	virtual uint32 Process(uint32 sliceIndex, uint32 subsliceIndex, float** output, uint32 numChannels, uint32 maxNumSamples, float speed = 1.0f, float tempo = 120.0f, bool MaintainPitchWhenSpeedChanges = false);
+	HARMONIXDSP_API virtual uint32 Process(uint32 sliceIndex, uint32 subsliceIndex, float** output, uint32 numChannels, uint32 maxNumSamples, float speed = 1.0f, float tempo = 120.0f, bool MaintainPitchWhenSpeedChanges = false);
 
 	// puts the voice into release stage, which lets it ramp down.
 	// the processor will free up this voice after ramp down
 	// is complete.
-	virtual void Release();
+	HARMONIXDSP_API virtual void Release();
 
 	// ramps down using a microfade to free up the voice as soon as possible
 	// without an audible pop
-	virtual void FastRelease();
+	HARMONIXDSP_API virtual void FastRelease();
 
 	// kill (and free up) the voice immediately with no ramp down.
 	// this should only be called if the voice is known
 	// to be silent anyway, or you ran out of sample data,
 	// or you have no other choice.
-	virtual void Kill();
+	HARMONIXDSP_API virtual void Kill();
 
 	// if keyzone is NULL (or not passed in), then all voices with the channel and note id will match
-	virtual bool MatchesIDs(const FFusionSampler* InSampler, FMidiVoiceId InVoiceID, const FKeyzoneSettings* keyzone = nullptr);
+	HARMONIXDSP_API virtual bool MatchesIDs(const FFusionSampler* InSampler, FMidiVoiceId InVoiceID, const FKeyzoneSettings* keyzone = nullptr);
 	int32 GetTargetMidiNote() { return int32(TargetMidiNote); }
 
 	bool UsesSampler(const FFusionSampler* InSampler) const 
@@ -117,7 +117,7 @@ public:
 
 	float GetCombinedAudioLevel() { return MaxAudioLevel; }
 
-	virtual void SetupLfo(uint8 Index, const FLfoSettings& InSettings);
+	HARMONIXDSP_API virtual void SetupLfo(uint8 Index, const FLfoSettings& InSettings);
 
 	uint8 Priority()
 	{
@@ -126,9 +126,9 @@ public:
 
 	// used by the voice aliasing system if this real voice
 	// is passed around amoung virtual voices...
-	void SetSampler(FFusionSampler* InSampler);
+	HARMONIXDSP_API void SetSampler(FFusionSampler* InSampler);
 
-	void SetPitchShiftForMidiNote(uint8 InNote);
+	HARMONIXDSP_API void SetPitchShiftForMidiNote(uint8 InNote);
 
 	virtual bool IsAlias() const { return false; }
 	virtual bool IsRendererForAlias() const { return bIsRendererForAlias; }

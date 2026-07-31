@@ -25,8 +25,8 @@ public:
 };
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UCLASS()
-class UE_DEPRECATED(all, "Use USD AssetUserData instead of AssetImportData for USD-specific info") USDCLASSES_API UUsdAnimSequenceAssetImportData
+UCLASS(MinimalAPI)
+class UE_DEPRECATED(all, "Use USD AssetUserData instead of AssetImportData for USD-specific info") UUsdAnimSequenceAssetImportData
 	: public UUsdAssetImportData
 {
 	GENERATED_BODY()
@@ -36,8 +36,8 @@ public:
 	float LayerStartOffsetSeconds = 0.0f;
 };
 
-UCLASS()
-class UE_DEPRECATED(all, "Use USD AssetUserData instead of AssetImportData for USD-specific info") USDCLASSES_API UUsdMeshAssetImportData
+UCLASS(MinimalAPI)
+class UE_DEPRECATED(all, "Use USD AssetUserData instead of AssetImportData for USD-specific info") UUsdMeshAssetImportData
 	: public UUsdAssetImportData
 {
 	GENERATED_BODY()

@@ -31,41 +31,41 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelSkinningQuery wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelSkinningQuery
+	class FUsdSkelSkinningQuery
 	{
 	public:
-		FUsdSkelSkinningQuery();
-		FUsdSkelSkinningQuery(const FUsdSkelSkinningQuery& Other);
-		FUsdSkelSkinningQuery(FUsdSkelSkinningQuery&& Other);
-		~FUsdSkelSkinningQuery();
+		UNREALUSDWRAPPER_API FUsdSkelSkinningQuery();
+		UNREALUSDWRAPPER_API FUsdSkelSkinningQuery(const FUsdSkelSkinningQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelSkinningQuery(FUsdSkelSkinningQuery&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelSkinningQuery();
 
-		FUsdSkelSkinningQuery& operator=(const FUsdSkelSkinningQuery& Other);
-		FUsdSkelSkinningQuery& operator=(FUsdSkelSkinningQuery&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelSkinningQuery& operator=(const FUsdSkelSkinningQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelSkinningQuery& operator=(FUsdSkelSkinningQuery&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdSkelSkinningQuery
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelSkinningQuery(const pxr::UsdSkelSkinningQuery& InUsdSkelSkinningQuery);
-		explicit FUsdSkelSkinningQuery(pxr::UsdSkelSkinningQuery&& InUsdSkelSkinningQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelSkinningQuery(const pxr::UsdSkelSkinningQuery& InUsdSkelSkinningQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelSkinningQuery(pxr::UsdSkelSkinningQuery&& InUsdSkelSkinningQuery);
 
-		operator pxr::UsdSkelSkinningQuery&();
-		operator const pxr::UsdSkelSkinningQuery&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelSkinningQuery&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelSkinningQuery&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelSkinningQuery functions, refer to the USD SDK documentation
 	public:
-		bool IsValid() const;
+		UNREALUSDWRAPPER_API bool IsValid() const;
 
-		UE::FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API UE::FUsdPrim GetPrim() const;
 
-		UE::FUsdRelationship GetBlendShapeTargetsRel() const;
+		UNREALUSDWRAPPER_API UE::FUsdRelationship GetBlendShapeTargetsRel() const;
 
-		bool GetBlendShapeOrder(TArray<FString>& BlendShapes) const;
+		UNREALUSDWRAPPER_API bool GetBlendShapeOrder(TArray<FString>& BlendShapes) const;
 
 		// Note: This matrix is in USD space, retrieved as-is 
-		FMatrix GetGeomBindTransform(double UsdTimeCode) const;
+		UNREALUSDWRAPPER_API FMatrix GetGeomBindTransform(double UsdTimeCode) const;
 
 	private:
 		TUniquePtr<Internal::FUsdSkelSkinningQueryImpl> Impl;

@@ -27,37 +27,37 @@ namespace UE
 	/**
 	 * Minimal pxr::PcpPrimIndex wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FPcpPrimIndex
+	class FPcpPrimIndex
 	{
 	public:
-		FPcpPrimIndex();
+		UNREALUSDWRAPPER_API FPcpPrimIndex();
 
-		FPcpPrimIndex(const FPcpPrimIndex& Other);
-		FPcpPrimIndex(FPcpPrimIndex&& Other);
-		~FPcpPrimIndex();
+		UNREALUSDWRAPPER_API FPcpPrimIndex(const FPcpPrimIndex& Other);
+		UNREALUSDWRAPPER_API FPcpPrimIndex(FPcpPrimIndex&& Other);
+		UNREALUSDWRAPPER_API ~FPcpPrimIndex();
 
-		FPcpPrimIndex& operator=(const FPcpPrimIndex& Other);
-		FPcpPrimIndex& operator=(FPcpPrimIndex&& Other);
+		UNREALUSDWRAPPER_API FPcpPrimIndex& operator=(const FPcpPrimIndex& Other);
+		UNREALUSDWRAPPER_API FPcpPrimIndex& operator=(FPcpPrimIndex&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::PcpPrimIndex
 	public:
 #if USE_USD_SDK
-		explicit FPcpPrimIndex(const pxr::PcpPrimIndex& InPcpPrimIndex);
-		explicit FPcpPrimIndex(pxr::PcpPrimIndex&& InPcpPrimIndex);
-		FPcpPrimIndex& operator=(const pxr::PcpPrimIndex& InPcpPrimIndex);
-		FPcpPrimIndex& operator=(pxr::PcpPrimIndex&& InPcpPrimIndex);
+		UNREALUSDWRAPPER_API explicit FPcpPrimIndex(const pxr::PcpPrimIndex& InPcpPrimIndex);
+		UNREALUSDWRAPPER_API explicit FPcpPrimIndex(pxr::PcpPrimIndex&& InPcpPrimIndex);
+		UNREALUSDWRAPPER_API FPcpPrimIndex& operator=(const pxr::PcpPrimIndex& InPcpPrimIndex);
+		UNREALUSDWRAPPER_API FPcpPrimIndex& operator=(pxr::PcpPrimIndex&& InPcpPrimIndex);
 
-		operator pxr::PcpPrimIndex&();
-		operator const pxr::PcpPrimIndex&() const;
+		UNREALUSDWRAPPER_API operator pxr::PcpPrimIndex&();
+		UNREALUSDWRAPPER_API operator const pxr::PcpPrimIndex&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::PcpPrimIndex functions, refer to the USD SDK documentation
 	public:
-		bool IsValid() const;
-		FPcpNodeRef GetRootNode() const;
-		FString DumpToString(bool bIncludeInheritOriginInfo = true, bool bIncludeMaps = true) const;
+		UNREALUSDWRAPPER_API bool IsValid() const;
+		UNREALUSDWRAPPER_API FPcpNodeRef GetRootNode() const;
+		UNREALUSDWRAPPER_API FString DumpToString(bool bIncludeInheritOriginInfo = true, bool bIncludeMaps = true) const;
 
 	private:
 		TUniquePtr<Internal::FPcpPrimIndexImpl> Impl;

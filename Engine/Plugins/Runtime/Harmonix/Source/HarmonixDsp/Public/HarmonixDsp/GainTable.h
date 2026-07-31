@@ -36,9 +36,9 @@ public:
 	const FChannelGains& GetGains(float PolarAngle) const;
 	void PanSample(float InSample, float PolarAngle, FChannelGains& OutGains) const;
 
-	HARMONIXDSP_API FORCEINLINE float GetDirectChannelAzimuthInCurrentLayout(ESpeakerChannelAssignment ChannelAssignment) const;
+	FORCEINLINE float GetDirectChannelAzimuthInCurrentLayout(ESpeakerChannelAssignment ChannelAssignment) const;
 
-	HARMONIXDSP_API FORCEINLINE void GetGainsForDirectAssignment(ESpeakerChannelAssignment ChannelAssignment, FChannelGains& OutGains) const;
+	FORCEINLINE void GetGainsForDirectAssignment(ESpeakerChannelAssignment ChannelAssignment, FChannelGains& OutGains) const;
 
 private:
 	EAudioBufferChannelLayout CurrentLayout = EAudioBufferChannelLayout::UnsupportedFormat;

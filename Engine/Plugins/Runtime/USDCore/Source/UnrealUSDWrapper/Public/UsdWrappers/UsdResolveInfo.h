@@ -28,28 +28,28 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdResolveInfo wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdResolveInfo
+	class FUsdResolveInfo
 	{
 	public:
-		FUsdResolveInfo();
-		FUsdResolveInfo(const FUsdResolveInfo& Other);
-		FUsdResolveInfo(FUsdResolveInfo&& Other);
+		UNREALUSDWRAPPER_API FUsdResolveInfo();
+		UNREALUSDWRAPPER_API FUsdResolveInfo(const FUsdResolveInfo& Other);
+		UNREALUSDWRAPPER_API FUsdResolveInfo(FUsdResolveInfo&& Other);
 
-		~FUsdResolveInfo();
+		UNREALUSDWRAPPER_API ~FUsdResolveInfo();
 
 		// Auto conversion from/to pxr::UsdResolveInfo
 	public:
 #if USE_USD_SDK
-		explicit FUsdResolveInfo(const pxr::UsdResolveInfo& InResolveInfo);
-		explicit FUsdResolveInfo(pxr::UsdResolveInfo&& InResolveInfo);
+		UNREALUSDWRAPPER_API explicit FUsdResolveInfo(const pxr::UsdResolveInfo& InResolveInfo);
+		UNREALUSDWRAPPER_API explicit FUsdResolveInfo(pxr::UsdResolveInfo&& InResolveInfo);
 
-		operator pxr::UsdResolveInfo&();
-		operator const pxr::UsdResolveInfo&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdResolveInfo&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdResolveInfo&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::UsdResolveInfo functions, refer to the USD SDK documentation
 	public:
-		FPcpNodeRef GetNode() const;
+		UNREALUSDWRAPPER_API FPcpNodeRef GetNode() const;
 
 	private:
 		TUniquePtr<Internal::FUsdResolveInfoImpl> Impl;

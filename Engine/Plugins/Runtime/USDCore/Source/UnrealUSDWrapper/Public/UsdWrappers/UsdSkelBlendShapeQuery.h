@@ -31,39 +31,39 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelBlendShapeQuery wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelBlendShapeQuery
+	class FUsdSkelBlendShapeQuery
 	{
 	public:
-		FUsdSkelBlendShapeQuery();
-		FUsdSkelBlendShapeQuery(const UE::FUsdPrim& SkelBindingAPIPrim);
-		FUsdSkelBlendShapeQuery(const FUsdSkelBlendShapeQuery& Other);
-		FUsdSkelBlendShapeQuery(FUsdSkelBlendShapeQuery&& Other);
-		~FUsdSkelBlendShapeQuery();
+		UNREALUSDWRAPPER_API FUsdSkelBlendShapeQuery();
+		UNREALUSDWRAPPER_API FUsdSkelBlendShapeQuery(const UE::FUsdPrim& SkelBindingAPIPrim);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShapeQuery(const FUsdSkelBlendShapeQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShapeQuery(FUsdSkelBlendShapeQuery&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelBlendShapeQuery();
 
-		FUsdSkelBlendShapeQuery& operator=(const FUsdSkelBlendShapeQuery& Other);
-		FUsdSkelBlendShapeQuery& operator=(FUsdSkelBlendShapeQuery&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShapeQuery& operator=(const FUsdSkelBlendShapeQuery& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShapeQuery& operator=(FUsdSkelBlendShapeQuery&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdSkelBlendShapeQuery
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelBlendShapeQuery(const pxr::UsdSkelBlendShapeQuery& InUsdSkelBlendShapeQuery);
-		explicit FUsdSkelBlendShapeQuery(pxr::UsdSkelBlendShapeQuery&& InUsdSkelBlendShapeQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelBlendShapeQuery(const pxr::UsdSkelBlendShapeQuery& InUsdSkelBlendShapeQuery);
+		UNREALUSDWRAPPER_API explicit FUsdSkelBlendShapeQuery(pxr::UsdSkelBlendShapeQuery&& InUsdSkelBlendShapeQuery);
 
-		operator pxr::UsdSkelBlendShapeQuery&();
-		operator const pxr::UsdSkelBlendShapeQuery&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelBlendShapeQuery&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelBlendShapeQuery&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelBlendShapeQuery functions, refer to the USD SDK documentation
 	public:
-		bool IsValid() const;
+		UNREALUSDWRAPPER_API bool IsValid() const;
 
-		UE::FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API UE::FUsdPrim GetPrim() const;
 
-		size_t GetNumBlendShapes() const;
+		UNREALUSDWRAPPER_API size_t GetNumBlendShapes() const;
 
-		UE::FUsdSkelBlendShape GetBlendShape(size_t BlendShapeIndex) const;
+		UNREALUSDWRAPPER_API UE::FUsdSkelBlendShape GetBlendShape(size_t BlendShapeIndex) const;
 
 	private:
 		TUniquePtr<Internal::FUsdSkelBlendShapeQueryImpl> Impl;

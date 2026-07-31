@@ -33,29 +33,29 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdPayloads wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdPayloads
+	class FUsdPayloads
 	{
 	public:
-		FUsdPayloads();
-		FUsdPayloads(const FUsdPayloads& Other);
-		FUsdPayloads(FUsdPayloads&& Other);
+		UNREALUSDWRAPPER_API FUsdPayloads();
+		UNREALUSDWRAPPER_API FUsdPayloads(const FUsdPayloads& Other);
+		UNREALUSDWRAPPER_API FUsdPayloads(FUsdPayloads&& Other);
 
-		FUsdPayloads& operator=(const FUsdPayloads& Other);
-		FUsdPayloads& operator=(FUsdPayloads&& Other);
+		UNREALUSDWRAPPER_API FUsdPayloads& operator=(const FUsdPayloads& Other);
+		UNREALUSDWRAPPER_API FUsdPayloads& operator=(FUsdPayloads&& Other);
 
-		~FUsdPayloads();
+		UNREALUSDWRAPPER_API ~FUsdPayloads();
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 #if USE_USD_SDK
 		// Auto conversion from/to pxr::UsdPayloads
-		explicit FUsdPayloads(const pxr::UsdPayloads& InUsdPayloads);
-		explicit FUsdPayloads(pxr::UsdPayloads&& InUsdPayloads);
-		FUsdPayloads& operator=(const pxr::UsdPayloads& InUsdPayloads);
-		FUsdPayloads& operator=(pxr::UsdPayloads&& InUsdPayloads);
+		UNREALUSDWRAPPER_API explicit FUsdPayloads(const pxr::UsdPayloads& InUsdPayloads);
+		UNREALUSDWRAPPER_API explicit FUsdPayloads(pxr::UsdPayloads&& InUsdPayloads);
+		UNREALUSDWRAPPER_API FUsdPayloads& operator=(const pxr::UsdPayloads& InUsdPayloads);
+		UNREALUSDWRAPPER_API FUsdPayloads& operator=(pxr::UsdPayloads&& InUsdPayloads);
 
-		operator pxr::UsdPayloads();
-		operator const pxr::UsdPayloads() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdPayloads();
+		UNREALUSDWRAPPER_API operator const pxr::UsdPayloads() const;
 
 	private:
 		// FUsdPayloads instances are only constructable by instances of
@@ -66,34 +66,34 @@ namespace UE
 
 		  // Wrapped pxr::UsdPayloads functions, refer to the USD SDK documentation
 	public:
-		bool AddPayload(const FSdfPayload& Payload, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
+		UNREALUSDWRAPPER_API bool AddPayload(const FSdfPayload& Payload, EUsdListPosition Position = EUsdListPosition::BackOfPrependList);
 
-		bool AddPayload(
+		UNREALUSDWRAPPER_API bool AddPayload(
 			const FString& Identifier,
 			const FSdfPath& PrimPath,
 			const FSdfLayerOffset& LayerOffset = {},
 			EUsdListPosition Position = EUsdListPosition::BackOfPrependList
 		);
 
-		bool AddPayload(
+		UNREALUSDWRAPPER_API bool AddPayload(
 			const FString& Identifier,
 			const FSdfLayerOffset& LayerOffset = {},
 			EUsdListPosition Position = EUsdListPosition::BackOfPrependList
 		);
 
-		bool AddInternalPayload(
+		UNREALUSDWRAPPER_API bool AddInternalPayload(
 			const FSdfPath& PrimPath,
 			const FSdfLayerOffset& LayerOffset = {},
 			EUsdListPosition Position = EUsdListPosition::BackOfPrependList
 		);
 
-		bool RemovePayload(const FSdfPayload& Payload);
+		UNREALUSDWRAPPER_API bool RemovePayload(const FSdfPayload& Payload);
 
-		bool ClearPayloads();
+		UNREALUSDWRAPPER_API bool ClearPayloads();
 
-		bool SetPayloads(const TArray<FSdfPayload>& Items);
+		UNREALUSDWRAPPER_API bool SetPayloads(const TArray<FSdfPayload>& Items);
 
-		FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetPrim() const;
 
 	private:
 		TUniquePtr<Internal::FUsdPayloadsImpl> Impl;

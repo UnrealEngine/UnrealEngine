@@ -96,7 +96,7 @@ namespace Metasound
 	// Specialization of TOutputNode<FStereoAudio> to support direct connection
 	// of audio buffers to left/right inputs. 
 	template<>
-	class METASOUNDSTANDARDNODES_API TOutputNode<FStereoAudioFormat> : public FNode
+	class TOutputNode<FStereoAudioFormat> : public FNode
 	{
 		// FOutputOperator primarly used to report inputs and outputs. Has no execute function.
 		class FOutputOperator : public FNoOpOperator
@@ -220,7 +220,7 @@ namespace Metasound
 
 	// Input node specialization to expose left/right audio buffers 
 	template<>
-	class METASOUNDSTANDARDNODES_API TInputNode<FStereoAudioFormat> : public FInputNode
+	class TInputNode<FStereoAudioFormat> : public FInputNode
 	{
 		// Noop operator. Used to return inputs / outputs for debugging.
 		class FInputOperator : public FNoOpOperator
@@ -330,7 +330,7 @@ namespace Metasound
 	// TOutputNode<> specialization for FMonoAudioFormat. Allows an audio buffer
 	// to be directly connected to an mono audio output.
 	template<>
-	class METASOUNDSTANDARDNODES_API TOutputNode<FMonoAudioFormat> : public FNode
+	class TOutputNode<FMonoAudioFormat> : public FNode
 	{
 		class FOutputOperator : public FNoOpOperator
 		{
@@ -451,7 +451,7 @@ namespace Metasound
 	// TInputNode<> specializastion for FMonoAudioFormat. Allows an input mono audio
 	// format to be exposed as a single buffer.
 	template<>
-	class METASOUNDSTANDARDNODES_API TInputNode<FMonoAudioFormat> : public FInputNode
+	class TInputNode<FMonoAudioFormat> : public FInputNode
 	{
 		class FInputOperator : public FNoOpOperator
 		{

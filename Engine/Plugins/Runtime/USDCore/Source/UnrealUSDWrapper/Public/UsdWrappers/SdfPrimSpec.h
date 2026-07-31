@@ -54,51 +54,51 @@ namespace UE
 	/**
 	 * Minimal pxr::SdfPrimSpecHandle wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FSdfPrimSpec
+	class FSdfPrimSpec
 	{
 	public:
-		FSdfPrimSpec();
+		UNREALUSDWRAPPER_API FSdfPrimSpec();
 
-		FSdfPrimSpec(const FSdfPrimSpec& Other);
-		FSdfPrimSpec(FSdfPrimSpec&& Other);
-		~FSdfPrimSpec();
+		UNREALUSDWRAPPER_API FSdfPrimSpec(const FSdfPrimSpec& Other);
+		UNREALUSDWRAPPER_API FSdfPrimSpec(FSdfPrimSpec&& Other);
+		UNREALUSDWRAPPER_API ~FSdfPrimSpec();
 
-		FSdfPrimSpec& operator=(const FSdfPrimSpec& Other);
-		FSdfPrimSpec& operator=(FSdfPrimSpec&& Other);
+		UNREALUSDWRAPPER_API FSdfPrimSpec& operator=(const FSdfPrimSpec& Other);
+		UNREALUSDWRAPPER_API FSdfPrimSpec& operator=(FSdfPrimSpec&& Other);
 
-		bool operator==(const FSdfPrimSpec& Other) const;
-		bool operator!=(const FSdfPrimSpec& Other) const;
+		UNREALUSDWRAPPER_API bool operator==(const FSdfPrimSpec& Other) const;
+		UNREALUSDWRAPPER_API bool operator!=(const FSdfPrimSpec& Other) const;
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::SdfPrimSpecHandle
 	public:
 #if USE_USD_SDK
-		explicit FSdfPrimSpec(const pxr::SdfPrimSpecHandle& InSdfPrimSpec);
-		explicit FSdfPrimSpec(pxr::SdfPrimSpecHandle&& InSdfPrimSpec);
-		FSdfPrimSpec& operator=(const pxr::SdfPrimSpecHandle& InSdfPrimSpec);
-		FSdfPrimSpec& operator=(pxr::SdfPrimSpecHandle&& InSdfPrimSpec);
+		UNREALUSDWRAPPER_API explicit FSdfPrimSpec(const pxr::SdfPrimSpecHandle& InSdfPrimSpec);
+		UNREALUSDWRAPPER_API explicit FSdfPrimSpec(pxr::SdfPrimSpecHandle&& InSdfPrimSpec);
+		UNREALUSDWRAPPER_API FSdfPrimSpec& operator=(const pxr::SdfPrimSpecHandle& InSdfPrimSpec);
+		UNREALUSDWRAPPER_API FSdfPrimSpec& operator=(pxr::SdfPrimSpecHandle&& InSdfPrimSpec);
 
-		operator pxr::SdfPrimSpecHandle&();
-		operator const pxr::SdfPrimSpecHandle&() const;
+		UNREALUSDWRAPPER_API operator pxr::SdfPrimSpecHandle&();
+		UNREALUSDWRAPPER_API operator const pxr::SdfPrimSpecHandle&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::SdfPrimSpecHandle functions, refer to the USD SDK documentation
 	public:
-		ESdfSpecType GetSpecType() const;
-		FSdfLayerWeak GetLayer() const;
-		FSdfPath GetPath() const;
+		UNREALUSDWRAPPER_API ESdfSpecType GetSpecType() const;
+		UNREALUSDWRAPPER_API FSdfLayerWeak GetLayer() const;
+		UNREALUSDWRAPPER_API FSdfPath GetPath() const;
 
-		FSdfPrimSpec GetRealNameParent() const;
-		bool RemoveNameChild(const FSdfPrimSpec& Child);
+		UNREALUSDWRAPPER_API FSdfPrimSpec GetRealNameParent() const;
+		UNREALUSDWRAPPER_API bool RemoveNameChild(const FSdfPrimSpec& Child);
 
-		UE::FSdfAttributeSpec GetAttributeAtPath(const UE::FSdfPath& Path) const;
+		UNREALUSDWRAPPER_API UE::FSdfAttributeSpec GetAttributeAtPath(const UE::FSdfPath& Path) const;
 
-		FSdfPayloadsProxy GetPayloadList() const;
-		FSdfReferencesProxy GetReferenceList() const;
+		UNREALUSDWRAPPER_API FSdfPayloadsProxy GetPayloadList() const;
+		UNREALUSDWRAPPER_API FSdfReferencesProxy GetReferenceList() const;
 
-		FName GetTypeName() const;
-		FName GetName() const;
+		UNREALUSDWRAPPER_API FName GetTypeName() const;
+		UNREALUSDWRAPPER_API FName GetName() const;
 
 	private:
 		TUniquePtr<Internal::FSdfPrimSpecImpl> Impl;

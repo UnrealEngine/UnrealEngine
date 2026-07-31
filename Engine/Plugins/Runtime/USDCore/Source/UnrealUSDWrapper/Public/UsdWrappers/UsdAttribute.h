@@ -32,82 +32,82 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdAttribute wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdAttribute
+	class FUsdAttribute
 	{
 	public:
-		FUsdAttribute();
+		UNREALUSDWRAPPER_API FUsdAttribute();
 
-		FUsdAttribute(const FUsdAttribute& Other);
-		FUsdAttribute(FUsdAttribute&& Other);
-		~FUsdAttribute();
+		UNREALUSDWRAPPER_API FUsdAttribute(const FUsdAttribute& Other);
+		UNREALUSDWRAPPER_API FUsdAttribute(FUsdAttribute&& Other);
+		UNREALUSDWRAPPER_API ~FUsdAttribute();
 
-		FUsdAttribute& operator=(const FUsdAttribute& Other);
-		FUsdAttribute& operator=(FUsdAttribute&& Other);
+		UNREALUSDWRAPPER_API FUsdAttribute& operator=(const FUsdAttribute& Other);
+		UNREALUSDWRAPPER_API FUsdAttribute& operator=(FUsdAttribute&& Other);
 
-		bool operator==(const FUsdAttribute& Other) const;
-		bool operator!=(const FUsdAttribute& Other) const;
+		UNREALUSDWRAPPER_API bool operator==(const FUsdAttribute& Other) const;
+		UNREALUSDWRAPPER_API bool operator!=(const FUsdAttribute& Other) const;
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdAttribute
 	public:
 #if USE_USD_SDK
-		explicit FUsdAttribute(const pxr::UsdAttribute& InUsdAttribute);
-		explicit FUsdAttribute(pxr::UsdAttribute&& InUsdAttribute);
-		FUsdAttribute& operator=(const pxr::UsdAttribute& InUsdAttribute);
-		FUsdAttribute& operator=(pxr::UsdAttribute&& InUsdAttribute);
+		UNREALUSDWRAPPER_API explicit FUsdAttribute(const pxr::UsdAttribute& InUsdAttribute);
+		UNREALUSDWRAPPER_API explicit FUsdAttribute(pxr::UsdAttribute&& InUsdAttribute);
+		UNREALUSDWRAPPER_API FUsdAttribute& operator=(const pxr::UsdAttribute& InUsdAttribute);
+		UNREALUSDWRAPPER_API FUsdAttribute& operator=(pxr::UsdAttribute&& InUsdAttribute);
 
-		operator pxr::UsdAttribute&();
-		operator const pxr::UsdAttribute&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdAttribute&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdAttribute&() const;
 
 		// Also define the conversion operators directly to the base class as we can't "forward declare the class
 		// inheritance", but it is nice to be able to pass an UE::FUsdAttribute to a function that takes an
 		// pxr::UsdProperty directly
-		operator pxr::UsdProperty&();
-		operator const pxr::UsdProperty&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdProperty&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdProperty&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::UsdObject functions, refer to the USD SDK documentation
 	public:
-		bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
-		bool HasMetadata(const TCHAR* Key) const;
-		bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
-		bool ClearMetadata(const TCHAR* Key) const;
+		UNREALUSDWRAPPER_API bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
+		UNREALUSDWRAPPER_API bool HasMetadata(const TCHAR* Key) const;
+		UNREALUSDWRAPPER_API bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
+		UNREALUSDWRAPPER_API bool ClearMetadata(const TCHAR* Key) const;
 
 		// Wrapped pxr::UsdAttribute functions, refer to the USD SDK documentation
 	public:
-		FName GetName() const;
-		FName GetBaseName() const;
-		FName GetTypeName() const;
-		FString GetCPPTypeName() const;
+		UNREALUSDWRAPPER_API FName GetName() const;
+		UNREALUSDWRAPPER_API FName GetBaseName() const;
+		UNREALUSDWRAPPER_API FName GetTypeName() const;
+		UNREALUSDWRAPPER_API FString GetCPPTypeName() const;
 
-		bool GetTimeSamples(TArray<double>& Times) const;
-		size_t GetNumTimeSamples() const;
+		UNREALUSDWRAPPER_API bool GetTimeSamples(TArray<double>& Times) const;
+		UNREALUSDWRAPPER_API size_t GetNumTimeSamples() const;
 
-		bool HasValue() const;
-		bool HasAuthoredValue() const;
-		bool HasFallbackValue() const;
+		UNREALUSDWRAPPER_API bool HasValue() const;
+		UNREALUSDWRAPPER_API bool HasAuthoredValue() const;
+		UNREALUSDWRAPPER_API bool HasFallbackValue() const;
 
-		bool ValueMightBeTimeVarying() const;
+		UNREALUSDWRAPPER_API bool ValueMightBeTimeVarying() const;
 
-		bool Get(UE::FVtValue& Value, TOptional<double> Time = {}) const;
+		UNREALUSDWRAPPER_API bool Get(UE::FVtValue& Value, TOptional<double> Time = {}) const;
 
-		FUsdResolveInfo GetResolveInfo(double Time) const;
+		UNREALUSDWRAPPER_API FUsdResolveInfo GetResolveInfo(double Time) const;
 
-		bool Set(const UE::FVtValue& Value, TOptional<double> Time = {}) const;
+		UNREALUSDWRAPPER_API bool Set(const UE::FVtValue& Value, TOptional<double> Time = {}) const;
 
 		template <typename T>
-		bool Get(T& Value, TOptional<double> Time = {}) const;
+		UNREALUSDWRAPPER_API bool Get(T& Value, TOptional<double> Time = {}) const;
 
-		bool Clear() const;
-		bool ClearAtTime(double Time) const;
+		UNREALUSDWRAPPER_API bool Clear() const;
+		UNREALUSDWRAPPER_API bool ClearAtTime(double Time) const;
 
-		bool ClearConnections() const;
+		UNREALUSDWRAPPER_API bool ClearConnections() const;
 
-		static bool GetUnionedTimeSamples(const TArray<UE::FUsdAttribute>& Attrs, TArray<double>& OutTimes);
+		static UNREALUSDWRAPPER_API bool GetUnionedTimeSamples(const TArray<UE::FUsdAttribute>& Attrs, TArray<double>& OutTimes);
 
-		FSdfPath GetPath() const;
-		FUsdPrim GetPrim() const;
+		UNREALUSDWRAPPER_API FSdfPath GetPath() const;
+		UNREALUSDWRAPPER_API FUsdPrim GetPrim() const;
 
 	private:
 		TUniquePtr<Internal::FUsdAttributeImpl> Impl;

@@ -60,7 +60,7 @@ void UAudioImpulseResponse::Serialize(FArchive& Ar)
 namespace AudioConvReverbIntrinsics
 {
 	// Task for creating convolution algorithm object.
-	class SYNTHESIS_API FCreateConvolutionReverbTask : public FNonAbandonableTask
+	class FCreateConvolutionReverbTask : public FNonAbandonableTask
 	{
 		// This task can delete itself
 		friend class FAutoDeleteAsyncTask<FCreateConvolutionReverbTask>;

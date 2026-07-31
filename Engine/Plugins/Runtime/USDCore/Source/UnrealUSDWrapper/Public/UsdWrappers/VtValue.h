@@ -24,21 +24,21 @@ namespace UE
 	/**
 	 * Minimal pxr::VtValue wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FVtValue
+	class FVtValue
 	{
 	public:
-		FVtValue();
+		UNREALUSDWRAPPER_API FVtValue();
 
-		FVtValue(const FVtValue& Other);
-		FVtValue(FVtValue&& Other);
+		UNREALUSDWRAPPER_API FVtValue(const FVtValue& Other);
+		UNREALUSDWRAPPER_API FVtValue(FVtValue&& Other);
 
-		FVtValue& operator=(const FVtValue& Other);
-		FVtValue& operator=(FVtValue&& Other);
+		UNREALUSDWRAPPER_API FVtValue& operator=(const FVtValue& Other);
+		UNREALUSDWRAPPER_API FVtValue& operator=(FVtValue&& Other);
 
-		~FVtValue();
+		UNREALUSDWRAPPER_API ~FVtValue();
 
-		bool operator==(const FVtValue& Other) const;
-		bool operator!=(const FVtValue& Other) const;
+		UNREALUSDWRAPPER_API bool operator==(const FVtValue& Other) const;
+		UNREALUSDWRAPPER_API bool operator!=(const FVtValue& Other) const;
 
 		// Auto conversion from/to pxr::VtValue
 		// We define a GetUsdValue() instead of `operator pxr::VtValue&` because pxr::VtValue itself has lower
@@ -46,23 +46,23 @@ namespace UE
 		// without having this header included (e.g. we could end up with a pxr::VtValue containing an UE::FVtValue instead)
 	public:
 #if USE_USD_SDK
-		explicit FVtValue(const pxr::VtValue& InVtValue);
-		explicit FVtValue(pxr::VtValue&& InVtValue);
-		FVtValue& operator=(const pxr::VtValue& InVtValue);
-		FVtValue& operator=(pxr::VtValue&& InVtValue);
+		UNREALUSDWRAPPER_API explicit FVtValue(const pxr::VtValue& InVtValue);
+		UNREALUSDWRAPPER_API explicit FVtValue(pxr::VtValue&& InVtValue);
+		UNREALUSDWRAPPER_API FVtValue& operator=(const pxr::VtValue& InVtValue);
+		UNREALUSDWRAPPER_API FVtValue& operator=(pxr::VtValue&& InVtValue);
 
-		pxr::VtValue& GetUsdValue();
-		const pxr::VtValue& GetUsdValue() const;
+		UNREALUSDWRAPPER_API pxr::VtValue& GetUsdValue();
+		UNREALUSDWRAPPER_API const pxr::VtValue& GetUsdValue() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::VtValue functions, refer to the USD SDK documentation
 	public:
-		FString GetTypeName() const;
-		bool IsArrayValued() const;
+		UNREALUSDWRAPPER_API FString GetTypeName() const;
+		UNREALUSDWRAPPER_API bool IsArrayValued() const;
 
 		/** Returns UE types (FQuat, TArray<FFloat16>, etc.), performing USD to Unreal conversions when needed */
 		template <typename T>
-		T Get() const;
+		UNREALUSDWRAPPER_API T Get() const;
 
 		/**
 		 * Receives UE types (FQuat, TArray<FFloat16>, etc.), performing Unreal to USD conversions when needed.
@@ -72,9 +72,9 @@ namespace UE
 		 * (e.g. assigning another pxr::VtValue or assigning an UE::FVtValue)
 		 */
 		template <typename T>
-		void Set(const T& Value);
+		UNREALUSDWRAPPER_API void Set(const T& Value);
 
-		bool IsEmpty() const;
+		UNREALUSDWRAPPER_API bool IsEmpty() const;
 
 	private:
 		TUniquePtr<Internal::FVtValueImpl> Impl;

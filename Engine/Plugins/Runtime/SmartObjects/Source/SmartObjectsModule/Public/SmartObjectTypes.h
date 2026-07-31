@@ -354,8 +354,8 @@ public:
 /**
  * Helper struct to wrap basic functionalities to store the index of a slot in a SmartObject definition
  */
-USTRUCT(BlueprintType)
-struct UE_DEPRECATED(all, "This type is deprecated and no longer being used.") SMARTOBJECTSMODULE_API FSmartObjectSlotIndex
+USTRUCT(MinimalAPI, BlueprintType)
+struct UE_DEPRECATED(all, "This type is deprecated and no longer being used.") FSmartObjectSlotIndex
 {
 	GENERATED_BODY()
 

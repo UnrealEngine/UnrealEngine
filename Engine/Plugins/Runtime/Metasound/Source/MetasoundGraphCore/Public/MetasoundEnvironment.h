@@ -16,14 +16,14 @@
 
 #define DECLARE_METASOUND_ENVIRONMENT_VARIABLE_TYPE(DLL_API, VarType) \
 	template<> \
-	struct DLL_API ::Metasound::TEnvironmentVariableTypeInfo<VarType> \
+	struct ::Metasound::TEnvironmentVariableTypeInfo<VarType> \
 	{ \
 	private: \
 		\
 		static VarType* TypePtr; \
 	public: \
 		typedef VarType Type; \
-		static FMetasoundEnvironmentVariableTypeId GetTypeId(); \
+		static DLL_API FMetasoundEnvironmentVariableTypeId GetTypeId(); \
 	};
 
 #define DEFINE_METASOUND_ENVIRONMENT_VARIABLE_TYPE(VarType) \

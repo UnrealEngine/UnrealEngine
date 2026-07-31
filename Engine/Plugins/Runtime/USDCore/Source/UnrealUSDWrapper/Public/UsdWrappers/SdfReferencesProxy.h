@@ -30,35 +30,35 @@ namespace UE
 	/**
 	 * Minimal pxr::SdfReferencesProxy wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FSdfReferencesProxy
+	class FSdfReferencesProxy
 	{
 	public:
-		FSdfReferencesProxy();
+		UNREALUSDWRAPPER_API FSdfReferencesProxy();
 
-		FSdfReferencesProxy(const FSdfReferencesProxy& Other);
-		FSdfReferencesProxy(FSdfReferencesProxy&& Other);
-		~FSdfReferencesProxy();
+		UNREALUSDWRAPPER_API FSdfReferencesProxy(const FSdfReferencesProxy& Other);
+		UNREALUSDWRAPPER_API FSdfReferencesProxy(FSdfReferencesProxy&& Other);
+		UNREALUSDWRAPPER_API ~FSdfReferencesProxy();
 
-		FSdfReferencesProxy& operator=(const FSdfReferencesProxy& Other);
-		FSdfReferencesProxy& operator=(FSdfReferencesProxy&& Other);
+		UNREALUSDWRAPPER_API FSdfReferencesProxy& operator=(const FSdfReferencesProxy& Other);
+		UNREALUSDWRAPPER_API FSdfReferencesProxy& operator=(FSdfReferencesProxy&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::SdfReferencesProxy
 	public:
 #if USE_USD_SDK
-		explicit FSdfReferencesProxy(const pxr::SdfReferencesProxy& InSdfReferencesProxy);
-		explicit FSdfReferencesProxy(pxr::SdfReferencesProxy&& InSdfReferencesProxy);
-		FSdfReferencesProxy& operator=(const pxr::SdfReferencesProxy& InSdfReferencesProxy);
-		FSdfReferencesProxy& operator=(pxr::SdfReferencesProxy&& InSdfReferencesProxy);
+		UNREALUSDWRAPPER_API explicit FSdfReferencesProxy(const pxr::SdfReferencesProxy& InSdfReferencesProxy);
+		UNREALUSDWRAPPER_API explicit FSdfReferencesProxy(pxr::SdfReferencesProxy&& InSdfReferencesProxy);
+		UNREALUSDWRAPPER_API FSdfReferencesProxy& operator=(const pxr::SdfReferencesProxy& InSdfReferencesProxy);
+		UNREALUSDWRAPPER_API FSdfReferencesProxy& operator=(pxr::SdfReferencesProxy&& InSdfReferencesProxy);
 
-		operator pxr::SdfReferencesProxy&();
-		operator const pxr::SdfReferencesProxy&() const;
+		UNREALUSDWRAPPER_API operator pxr::SdfReferencesProxy&();
+		UNREALUSDWRAPPER_API operator const pxr::SdfReferencesProxy&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::SdfReferencesProxy functions, refer to the USD SDK documentation
 	public:
-		TArray<FSdfReference> GetAppliedItems() const;
+		UNREALUSDWRAPPER_API TArray<FSdfReference> GetAppliedItems() const;
 
 	private:
 		TUniquePtr<Internal::FSdfReferencesProxyImpl> Impl;

@@ -8,7 +8,7 @@
 #include "HarmonixDsp/PannerDetails.h"
 #include "HarmonixDsp/Ramper.h"
 
-struct HARMONIXDSP_API alignas(16) FPanner
+struct alignas(16) FPanner
 {
 public:
 	FPanner()
@@ -100,8 +100,8 @@ public:
 	{ 
 		return (AggregatedPanRamper.GetCurrent() / (float)UE_PI) * 180; 
 	}
-	void  SetPanOffset_Stereo(float minusOneToOne);
-	void  SetPanOffsetTarget_Stereo(float minusOneToOne);
+	HARMONIXDSP_API void  SetPanOffset_Stereo(float minusOneToOne);
+	HARMONIXDSP_API void  SetPanOffsetTarget_Stereo(float minusOneToOne);
 	void  SetEdgeProximityOffset(float ep) 
 	{ 
 		OffsetEdgeProximity = ep; UpdateEdgeProximityRamper(true); 

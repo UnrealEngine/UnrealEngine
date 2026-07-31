@@ -34,42 +34,42 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelCache wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelCache
+	class FUsdSkelCache
 	{
 	public:
-		FUsdSkelCache();
-		FUsdSkelCache(const FUsdSkelCache& Other);
-		FUsdSkelCache(FUsdSkelCache&& Other);
-		~FUsdSkelCache();
+		UNREALUSDWRAPPER_API FUsdSkelCache();
+		UNREALUSDWRAPPER_API FUsdSkelCache(const FUsdSkelCache& Other);
+		UNREALUSDWRAPPER_API FUsdSkelCache(FUsdSkelCache&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelCache();
 
-		FUsdSkelCache& operator=(const FUsdSkelCache& Other);
-		FUsdSkelCache& operator=(FUsdSkelCache&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelCache& operator=(const FUsdSkelCache& Other);
+		UNREALUSDWRAPPER_API FUsdSkelCache& operator=(FUsdSkelCache&& Other);
 
 		// Auto conversion from/to pxr::UsdSkelCache
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelCache(const pxr::UsdSkelCache& InUsdSkelCache);
-		explicit FUsdSkelCache(pxr::UsdSkelCache&& InUsdSkelCache);
+		UNREALUSDWRAPPER_API explicit FUsdSkelCache(const pxr::UsdSkelCache& InUsdSkelCache);
+		UNREALUSDWRAPPER_API explicit FUsdSkelCache(pxr::UsdSkelCache&& InUsdSkelCache);
 
-		operator pxr::UsdSkelCache&();
-		operator const pxr::UsdSkelCache&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelCache&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelCache&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelCache functions, refer to the USD SDK documentation
 	public:
-		void Clear();
+		UNREALUSDWRAPPER_API void Clear();
 
-		bool Populate(const UE::FUsdPrim& SkelRootPrim, bool bTraverseInstanceProxies);
+		UNREALUSDWRAPPER_API bool Populate(const UE::FUsdPrim& SkelRootPrim, bool bTraverseInstanceProxies);
 
-		UE::FUsdSkelSkeletonQuery GetSkelQuery(const UE::FUsdPrim& SkeletonPrim) const;
+		UNREALUSDWRAPPER_API UE::FUsdSkelSkeletonQuery GetSkelQuery(const UE::FUsdPrim& SkeletonPrim) const;
 
-		UE::FUsdSkelAnimQuery GetAnimQuery(const UE::FUsdPrim& SkelAnimationPrim) const;
+		UNREALUSDWRAPPER_API UE::FUsdSkelAnimQuery GetAnimQuery(const UE::FUsdPrim& SkelAnimationPrim) const;
 
-		UE::FUsdSkelSkinningQuery GetSkinningQuery(const UE::FUsdPrim& SkinnedPrim) const;
+		UNREALUSDWRAPPER_API UE::FUsdSkelSkinningQuery GetSkinningQuery(const UE::FUsdPrim& SkinnedPrim) const;
 
-		bool ComputeSkelBindings(const UE::FUsdPrim& InSkelRootPrim, TArray<UE::FUsdSkelBinding>& OutBindings, bool bTraverseInstanceProxies) const;
+		UNREALUSDWRAPPER_API bool ComputeSkelBindings(const UE::FUsdPrim& InSkelRootPrim, TArray<UE::FUsdSkelBinding>& OutBindings, bool bTraverseInstanceProxies) const;
 
-		bool ComputeSkelBinding(
+		UNREALUSDWRAPPER_API bool ComputeSkelBinding(
 			const UE::FUsdPrim& InSkelRootPrim,
 			const UE::FUsdPrim& InSkeletonPrim,
 			UE::FUsdSkelBinding& OutBinding,

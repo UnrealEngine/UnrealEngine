@@ -42,7 +42,7 @@ namespace Metasound
 	DEFINE_METASOUND_ENUM_END()
 
 	template<uint32 NumBands, uint32 NumChannels>
-	class METASOUNDSTANDARDNODES_API TBandSplitterOperator : public TExecutableOperator<TBandSplitterOperator<NumBands, NumChannels>>
+	class TBandSplitterOperator : public TExecutableOperator<TBandSplitterOperator<NumBands, NumChannels>>
 	{
 	public:
 		TBandSplitterOperator(

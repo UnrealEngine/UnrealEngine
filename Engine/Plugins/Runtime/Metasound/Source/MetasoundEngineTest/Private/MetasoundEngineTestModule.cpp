@@ -11,7 +11,7 @@ METASOUND_IMPLEMENT_MODULE_REGISTRATION_LIST
 
 namespace Metasound
 {
-	class METASOUNDENGINETEST_API FMetasoundEngineTestModule : public IModuleInterface
+	class FMetasoundEngineTestModule : public IModuleInterface
 	{
 	public:
 		virtual void StartupModule() override

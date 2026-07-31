@@ -28,53 +28,53 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdRelationship wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdRelationship
+	class FUsdRelationship
 	{
 	public:
-		FUsdRelationship();
+		UNREALUSDWRAPPER_API FUsdRelationship();
 
-		FUsdRelationship(const FUsdRelationship& Other);
-		FUsdRelationship(FUsdRelationship&& Other);
-		~FUsdRelationship();
+		UNREALUSDWRAPPER_API FUsdRelationship(const FUsdRelationship& Other);
+		UNREALUSDWRAPPER_API FUsdRelationship(FUsdRelationship&& Other);
+		UNREALUSDWRAPPER_API ~FUsdRelationship();
 
-		FUsdRelationship& operator=(const FUsdRelationship& Other);
-		FUsdRelationship& operator=(FUsdRelationship&& Other);
+		UNREALUSDWRAPPER_API FUsdRelationship& operator=(const FUsdRelationship& Other);
+		UNREALUSDWRAPPER_API FUsdRelationship& operator=(FUsdRelationship&& Other);
 
-		bool operator==(const FUsdRelationship& Other) const;
-		bool operator!=(const FUsdRelationship& Other) const;
+		UNREALUSDWRAPPER_API bool operator==(const FUsdRelationship& Other) const;
+		UNREALUSDWRAPPER_API bool operator!=(const FUsdRelationship& Other) const;
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdRelationship
 	public:
 #if USE_USD_SDK
-		explicit FUsdRelationship(const pxr::UsdRelationship& InUsdRelationship);
-		explicit FUsdRelationship(pxr::UsdRelationship&& InUsdRelationship);
-		FUsdRelationship& operator=(const pxr::UsdRelationship& InUsdRelationship);
-		FUsdRelationship& operator=(pxr::UsdRelationship&& InUsdRelationship);
+		UNREALUSDWRAPPER_API explicit FUsdRelationship(const pxr::UsdRelationship& InUsdRelationship);
+		UNREALUSDWRAPPER_API explicit FUsdRelationship(pxr::UsdRelationship&& InUsdRelationship);
+		UNREALUSDWRAPPER_API FUsdRelationship& operator=(const pxr::UsdRelationship& InUsdRelationship);
+		UNREALUSDWRAPPER_API FUsdRelationship& operator=(pxr::UsdRelationship&& InUsdRelationship);
 
-		operator pxr::UsdRelationship&();
-		operator const pxr::UsdRelationship&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdRelationship&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdRelationship&() const;
 
 		// Also define the conversion operators directly to the base class as we can't "forward declare the class
 		// inheritance", but it is nice to be able to pass an UE::FUsdRelationship to a function that takes an
 		// pxr::UsdProperty directly
-		operator pxr::UsdProperty&();
-		operator const pxr::UsdProperty&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdProperty&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdProperty&() const;
 #endif	  // #if USE_USD_SDK
 
 		  // Wrapped pxr::UsdObject functions, refer to the USD SDK documentation
 	public:
-		bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
-		bool HasMetadata(const TCHAR* Key) const;
-		bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
-		bool ClearMetadata(const TCHAR* Key) const;
+		UNREALUSDWRAPPER_API bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
+		UNREALUSDWRAPPER_API bool HasMetadata(const TCHAR* Key) const;
+		UNREALUSDWRAPPER_API bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
+		UNREALUSDWRAPPER_API bool ClearMetadata(const TCHAR* Key) const;
 
 		// Wrapped pxr::UsdRelationship functions, refer to the USD SDK documentation
 	public:
-		bool SetTargets(const TArray<UE::FSdfPath>& Targets) const;
-		bool ClearTargets(bool bRemoveSpec) const;
-		bool GetTargets(TArray<UE::FSdfPath>& Targets) const;
+		UNREALUSDWRAPPER_API bool SetTargets(const TArray<UE::FSdfPath>& Targets) const;
+		UNREALUSDWRAPPER_API bool ClearTargets(bool bRemoveSpec) const;
+		UNREALUSDWRAPPER_API bool GetTargets(TArray<UE::FSdfPath>& Targets) const;
 
 	private:
 		TUniquePtr<Internal::FUsdRelationshipImpl> Impl;

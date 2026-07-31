@@ -29,35 +29,35 @@ namespace UE
 	/**
 	 * Minimal pxr::UsdSkelBlendShape wrapper for Unreal that can be used from no-rtti modules.
 	 */
-	class UNREALUSDWRAPPER_API FUsdSkelBlendShape : public FUsdTyped
+	class FUsdSkelBlendShape : public FUsdTyped
 	{
 	public:
-		FUsdSkelBlendShape();
-		FUsdSkelBlendShape(const FUsdPrim& Prim);
-		FUsdSkelBlendShape(const FUsdSkelBlendShape& Other);
-		FUsdSkelBlendShape(FUsdSkelBlendShape&& Other);
-		~FUsdSkelBlendShape();
+		UNREALUSDWRAPPER_API FUsdSkelBlendShape();
+		UNREALUSDWRAPPER_API FUsdSkelBlendShape(const FUsdPrim& Prim);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShape(const FUsdSkelBlendShape& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShape(FUsdSkelBlendShape&& Other);
+		UNREALUSDWRAPPER_API ~FUsdSkelBlendShape();
 
-		FUsdSkelBlendShape& operator=(const FUsdSkelBlendShape& Other);
-		FUsdSkelBlendShape& operator=(FUsdSkelBlendShape&& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShape& operator=(const FUsdSkelBlendShape& Other);
+		UNREALUSDWRAPPER_API FUsdSkelBlendShape& operator=(FUsdSkelBlendShape&& Other);
 
-		explicit operator bool() const;
+		UNREALUSDWRAPPER_API explicit operator bool() const;
 
 		// Auto conversion from/to pxr::UsdSkelBlendShape
 	public:
 #if USE_USD_SDK
-		explicit FUsdSkelBlendShape(const pxr::UsdSkelBlendShape& InUsdSkelBlendShape);
-		explicit FUsdSkelBlendShape(pxr::UsdSkelBlendShape&& InUsdSkelBlendShape);
-		explicit FUsdSkelBlendShape(const pxr::UsdPrim& Prim);
+		UNREALUSDWRAPPER_API explicit FUsdSkelBlendShape(const pxr::UsdSkelBlendShape& InUsdSkelBlendShape);
+		UNREALUSDWRAPPER_API explicit FUsdSkelBlendShape(pxr::UsdSkelBlendShape&& InUsdSkelBlendShape);
+		UNREALUSDWRAPPER_API explicit FUsdSkelBlendShape(const pxr::UsdPrim& Prim);
 
-		operator pxr::UsdSkelBlendShape&();
-		operator const pxr::UsdSkelBlendShape&() const;
+		UNREALUSDWRAPPER_API operator pxr::UsdSkelBlendShape&();
+		UNREALUSDWRAPPER_API operator const pxr::UsdSkelBlendShape&() const;
 #endif
 
 		// Wrapped pxr::UsdSkelBlendShape functions, refer to the USD SDK documentation
 	public:
-		FUsdSkelInbetweenShape GetInbetween(const FString& Name) const;
-		TArray<FUsdSkelInbetweenShape> GetInbetweens() const;
+		UNREALUSDWRAPPER_API FUsdSkelInbetweenShape GetInbetween(const FString& Name) const;
+		UNREALUSDWRAPPER_API TArray<FUsdSkelInbetweenShape> GetInbetweens() const;
 
 	private:
 		TUniquePtr<Internal::FUsdSkelBlendShapeImpl> Impl;

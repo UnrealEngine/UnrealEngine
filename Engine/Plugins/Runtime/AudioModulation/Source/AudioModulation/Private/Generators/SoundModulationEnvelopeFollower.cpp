@@ -38,7 +38,7 @@ namespace AudioModulation
 			ECVF_Default);
 	}
 
-	class AUDIOMODULATION_API FEnvelopeFollowerGenerator : public IGenerator
+	class FEnvelopeFollowerGenerator : public IGenerator
 	{
 	public:
 		FEnvelopeFollowerGenerator(const FEnvelopeFollowerGenerator& InGenerator)
