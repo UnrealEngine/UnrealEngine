@@ -1,0 +1,544 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using EpicGames.Core;
+using EpicGames.IoStore;
+using EpicGames.Serialization;
+using Microsoft.Extensions.Logging;
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace AutomationScripts.Oplog
+{
+#nullable enable
+	/// <summary>
+	/// The outcome of a call to <see cref="IoChunkAssigner.BuildIoChunks"/>.
+	/// </summary>
+	/// <param name="FileCount">Files added across all containers, being the export data files plus the bulkdata IoChunks.</param>
+	/// <param name="PayloadCount">Payloads accounted for. Lower than the number assigned if any could not be resolved.</param>
+	/// <param name="CookedIoChunkCount">Cooked IoChunks handed to a container as they are.</param>
+	/// <param name="SplitIoChunkCount">Cooked IoChunks whose payloads did not all want the same container.</param>
+	/// <param name="RebuiltIoChunkCount">
+	/// IoChunks created to hold the rebuilt payloads. Higher than <paramref name="SplitIoChunkCount"/> when a
+	/// rebuild drags in bulkdata that did not need splitting, as rebuilding is all or nothing per export data file.
+	/// </param>
+	/// <param name="DefunctIoChunkCount">Cooked IoChunks no longer addressed by anything, their payloads having moved into rebuilt ones.</param>
+	/// <param name="EmptyIoChunkCount">Cooked FIoChunkIds whose payloads total zero bytes, so cooking wrote no chunk for them.</param>
+	public readonly record struct IoChunkAssignerResult(
+		int FileCount,
+		int PayloadCount,
+		int CookedIoChunkCount,
+		int SplitIoChunkCount,
+		int RebuiltIoChunkCount,
+		int DefunctIoChunkCount,
+		int EmptyIoChunkCount)
+	{
+		/// <summary>Whether any of the package's bulkdata had to be rebuilt into new IoChunks.</summary>
+		public bool WasSplit => RebuiltIoChunkCount > 0;
+
+		/// <summary>Adds another result to this one, for totalling over many packages.</summary>
+		public IoChunkAssignerResult Combine(IoChunkAssignerResult other)
+		{
+			return new IoChunkAssignerResult(
+				FileCount + other.FileCount,
+				PayloadCount + other.PayloadCount,
+				CookedIoChunkCount + other.CookedIoChunkCount,
+				SplitIoChunkCount + other.SplitIoChunkCount,
+				RebuiltIoChunkCount + other.RebuiltIoChunkCount,
+				DefunctIoChunkCount + other.DefunctIoChunkCount,
+				EmptyIoChunkCount + other.EmptyIoChunkCount);
+		}
+	}
+
+	/// <summary>
+	/// Assigns the bulkdata payloads of a single cooked package to containers. Call
+	/// <see cref="AssignPayload"/> for every payload, naming the container it should end up in, then
+	/// <see cref="BuildIoChunks"/> to place the package's files. A cooked IoChunk whose payloads all agree on
+	/// one container is handed over untouched, only a disagreement forces a rebuild.
+	/// </summary>
+	public class IoChunkAssigner
+	{
+		/// <summary>
+		/// The package's export data files, from the oplog packagedata array. Expected to be a single entry, or
+		/// two when the package also has an optional segment, in which case they differ by their multi output
+		/// index and that is what decides which one a payload belongs to.
+		/// </summary>
+		private readonly IReadOnlyList<PackageFileInfo> PackageFiles;
+
+		private readonly List<(BulkDataPayloadMetaData Payload, ContainerChunk Target)> PayloadAssignments = new();
+
+		/// <summary>
+		/// The index into <see cref="PackageFiles"/> of each segment's export data file, or
+		/// <see cref="NotFound"/> if the package has no such segment. Resolved up front to keep the FIoChunkId
+		/// decode out of the per payload path.
+		/// </summary>
+		private readonly int NormalSegmentPackageFileIndex = NotFound;
+		private readonly int OptionalSegmentPackageFileIndex = NotFound;
+
+		/// <summary>The container this package's memory mapped payloads went to, if any. See <see cref="AssignPayload"/>.</summary>
+		private ContainerChunk? MemoryMappedTarget;
+
+		public IoChunkAssigner(IReadOnlyList<PackageFileInfo> packageFiles)
+		{
+			PackageFiles = packageFiles;
+
+			for (int Index = 0; Index < packageFiles.Count; Index++)
+			{
+				bool multiOutputIndexEnabled = new IoChunkId(packageFiles[Index].ChunkId).MultiOutputIndexEnabled;
+
+				if (FindPackageFileIndex(multiOutputIndexEnabled) is int existingIndex && existingIndex != NotFound)
+				{
+					// Two export data files for the same segment leaves no way to tell which of them a payload
+					// belongs to, and the one we do not pick keeps a bulkdata map whose payloads have moved.
+					Log.Logger.LogError("{PackageFile}: shares a multi output index with '{OtherPackageFile}'. Its payloads will be patched into the latter.",
+						packageFiles[Index].Filename, packageFiles[existingIndex].Filename);
+
+					continue;
+				}
+
+				if (multiOutputIndexEnabled)
+				{
+					OptionalSegmentPackageFileIndex = Index;
+				}
+				else
+				{
+					NormalSegmentPackageFileIndex = Index;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Records that <paramref name="payload"/> should end up in <paramref name="target"/>. Every payload of
+		/// the package must be assigned, in <see cref="PackageMetadata.BulkDataPayloadMetaData"/> order. The
+		/// bulkdata map that <see cref="BuildIoChunks"/> produces is applied to the cooked package header by
+		/// position, so a missing or re-ordered payload corrupts the header.
+		/// </summary>
+		public void AssignPayload(BulkDataPayloadMetaData payload, ContainerChunk target)
+		{
+			if (payload.IsInline)
+			{
+				// Inline payloads live in the export data rather than an IoChunk of their own. They are also
+				// skipped when the bulkdata map is applied to the cooked header, so they must not add an entry.
+				return;
+			}
+
+			if (payload.IsMemoryMapped)
+			{
+				// The runtime forces a memory mapped payload's cooked index back to the default when it
+				// rebuilds the FIoChunkId (see FExportArchive::SerializeBulkData), so a package cannot have a
+				// second memory mapped IoChunk to split into.
+				if (MemoryMappedTarget == null)
+				{
+					MemoryMappedTarget = target;
+				}
+				else if (MemoryMappedTarget != target)
+				{
+					Log.Logger.LogError("{PackageFile}: memory mapped payloads cannot be split across containers. Keeping the payload in '{Container}' rather than '{RejectedContainer}'.",
+						DebugName, MemoryMappedTarget.Name, target.Name);
+
+					target = MemoryMappedTarget;
+				}
+			}
+
+			PayloadAssignments.Add((payload, target));
+		}
+
+		/// <summary>
+		/// Places the package's export data files in <paramref name="packageTarget"/> and its bulkdata in the
+		/// containers that the payloads were assigned to. Should only be called once, after all payloads have
+		/// been assigned.
+		/// <para>
+		/// An export data file whose cooked IoChunks are each wanted by only one container keeps its cooked
+		/// bulkdata map and those IoChunks are handed over as they are. Otherwise its bulkdata is rebuilt into
+		/// one IoChunk per bulkdata type and target container, each given a cooked index that keeps their
+		/// FIoChunkIds apart. Rebuilding is all or nothing per export data file, as the bulkdata map is applied
+		/// to the cooked header by position and so supplying one entry means supplying them all.
+		/// </para>
+		/// </summary>
+		/// <param name="packageTarget">The container to add the package's export data files to.</param>
+		/// <param name="packageName">The name of the package that owns the payloads.</param>
+		public IoChunkAssignerResult BuildIoChunks(ContainerChunk packageTarget, string packageName)
+		{
+			if (PackageFiles.Count == 0)
+			{
+				if (PayloadAssignments.Count > 0)
+				{
+					Log.Logger.LogError("{PackageName}: {Count} bulkdata payloads were assigned but the package has no export data to patch.", packageName, PayloadAssignments.Count);
+				}
+
+				return new IoChunkAssignerResult(0, 0, 0, 0, 0, 0, 0);
+			}
+
+			List<ResolvedPayload> payloads = ResolvePayloads(packageName);
+			Dictionary<CbObjectId, long> payloadBytesByChunkId = SumPayloadBytesByChunkId(payloads);
+			bool[] requiresSplit = FindSegmentsRequiringSplit(payloads, payloadBytesByChunkId, out int splitIoChunkCount);
+
+			// Parallel to PackageFiles so that a payload's package file index finds its export data.
+			List<ContainerChunkFile> packageIoChunks = new List<ContainerChunkFile>(PackageFiles.Count);
+			foreach (PackageFileInfo packageFileInfo in PackageFiles)
+			{
+				packageIoChunks.Add(new ContainerChunkFile
+				{
+					ChunkId = packageFileInfo.ChunkId,
+					PackageName = packageName,
+					UfsPath = UfsPrefix + packageFileInfo.Filename,
+					Size = packageFileInfo.Size
+				});
+			}
+
+			// Cooked IoChunks are keyed by their cooked FIoChunkId, rebuilt ones by the properties that decide
+			// which payloads can share one. The list keeps creation order so files are added deterministically.
+			Dictionary<CbObjectId, ContainerChunkFile> cookedIoChunks = new();
+			Dictionary<(int PackageFileIndex, IoChunkType ChunkType, ContainerChunk Target), ContainerChunkFile> rebuiltIoChunks = new();
+			List<(ContainerChunk Target, ContainerChunkFile IoChunk)> bulkDataIoChunkOrder = new();
+
+			// The cooked IoChunks that a rebuild has taken over from, to work out how many of them the rebuilt
+			// IoChunks no longer stand in for.
+			HashSet<CbObjectId> replacedCookedChunkIds = new();
+
+			// The next cooked index per package file and bulkdata type. The type is already part of the
+			// FIoChunkId, so each type starts again from the default value.
+			Dictionary<(int PackageFileIndex, IoChunkType ChunkType), int> nextCookedIndex = new();
+
+			foreach (ResolvedPayload resolved in payloads)
+			{
+				CbObjectId cookedChunkId = resolved.Payload.ChunkId.AsObjectId;
+
+				if (payloadBytesByChunkId[cookedChunkId] == 0)
+				{
+					// Cooking wrote no chunk for this payload's group, so there is nothing to hand over or
+					// rebuild. The payload still owns a slot in the bulkdata map, which is applied by position,
+					// so a rebuilt map has to carry its entry through.
+					if (requiresSplit[resolved.PackageFileIndex])
+					{
+						PreservePayloadMapEntry(packageIoChunks[resolved.PackageFileIndex], resolved);
+					}
+
+					continue;
+				}
+
+				if (requiresSplit[resolved.PackageFileIndex])
+				{
+					replacedCookedChunkIds.Add(cookedChunkId);
+
+					(int PackageFileIndex, IoChunkType ChunkType, ContainerChunk Target) rebuiltKey = (resolved.PackageFileIndex, resolved.ChunkId.IoChunkType, resolved.Target);
+					if (!rebuiltIoChunks.TryGetValue(rebuiltKey, out ContainerChunkFile? rebuiltIoChunk))
+					{
+						rebuiltIoChunk = CreateBulkDataIoChunk(
+							PackageFiles[resolved.PackageFileIndex],
+							packageName,
+							resolved.ChunkId,
+							AllocateCookedIndex(nextCookedIndex, resolved.PackageFileIndex, resolved.ChunkId.IoChunkType, packageName));
+
+						rebuiltIoChunks.Add(rebuiltKey, rebuiltIoChunk);
+						bulkDataIoChunkOrder.Add((resolved.Target, rebuiltIoChunk));
+					}
+
+					AssignPayloadToIoChunk(packageIoChunks[resolved.PackageFileIndex], rebuiltIoChunk, resolved.Payload);
+				}
+				else if (!cookedIoChunks.ContainsKey(cookedChunkId))
+				{
+					// Reusing the payload's own cooked index and type reproduces the cooked IoChunk exactly, so
+					// there is nothing to patch and no segments to gather. Size is left unset as the IoStore
+					// utilities take it from the cook package store.
+					ContainerChunkFile cookedIoChunk = CreateBulkDataIoChunk(
+						PackageFiles[resolved.PackageFileIndex],
+						packageName,
+						resolved.ChunkId,
+						resolved.ChunkId.BulkDataCookedIndex);
+
+					cookedIoChunks.Add(cookedChunkId, cookedIoChunk);
+					bulkDataIoChunkOrder.Add((resolved.Target, cookedIoChunk));
+				}
+			}
+
+			int totalFiles = 0;
+
+			foreach (ContainerChunkFile packageIoChunk in packageIoChunks)
+			{
+				packageTarget.Files.Add(packageIoChunk);
+				totalFiles++;
+			}
+
+			foreach ((ContainerChunk target, ContainerChunkFile bulkDataIoChunk) in bulkDataIoChunkOrder)
+			{
+				target.Files.Add(bulkDataIoChunk);
+				totalFiles++;
+			}
+
+			return new IoChunkAssignerResult(
+				totalFiles,
+				payloads.Count,
+				cookedIoChunks.Count,
+				splitIoChunkCount,
+				rebuiltIoChunks.Count,
+				CountDefunctIoChunks(replacedCookedChunkIds, rebuiltIoChunks.Values),
+				CountEmptyIoChunks(payloadBytesByChunkId));
+		}
+
+		// -----------------------------------------------------------------------------
+		// Utility Methods
+		// -----------------------------------------------------------------------------
+
+		private const string UfsPrefix = "../../../";
+
+		private const int NotFound = -1;
+
+		/// <summary>An assigned payload paired with the values decoded from its FIoChunkId.</summary>
+		private readonly record struct ResolvedPayload(BulkDataPayloadMetaData Payload, BulkDataIoChunkId ChunkId, int PackageFileIndex, ContainerChunk Target);
+
+		/// <summary>Identifies this package in log messages before the package name is known.</summary>
+		private string DebugName => PackageFiles.Count > 0 ? PackageFiles[0].Filename : "unknown package";
+
+		/// <summary>
+		/// Decodes each assigned payload's FIoChunkId once and drops any that cannot be placed, so the passes
+		/// that follow repeat neither the work nor the validation.
+		/// </summary>
+		private List<ResolvedPayload> ResolvePayloads(string packageName)
+		{
+			List<ResolvedPayload> payloads = new List<ResolvedPayload>(PayloadAssignments.Count);
+
+			foreach ((BulkDataPayloadMetaData payload, ContainerChunk target) in PayloadAssignments)
+			{
+				BulkDataIoChunkId payloadChunkId = payload.ChunkId.AsBulkData;
+
+				if (!payloadChunkId.IoChunkType.IsBulkDataType())
+				{
+					Log.Logger.LogError("{PackageName}: payload '{ChunkId}' is not a bulkdata chunk type and cannot be assigned.", packageName, payload.ChunkId);
+					continue;
+				}
+
+				int packageFileIndex = FindPackageFileIndex(payloadChunkId.MultiOutputIndexEnabled);
+				if (packageFileIndex == NotFound)
+				{
+					Log.Logger.LogError("{PackageName}: payload '{ChunkId}' does not belong to any of the package's export data files.", packageName, payload.ChunkId);
+					continue;
+				}
+
+				payloads.Add(new ResolvedPayload(payload, payloadChunkId, packageFileIndex, target));
+			}
+
+			return payloads;
+		}
+
+		/// <summary>
+		/// Totals up the payload bytes behind each cooked FIoChunkId. Cooking appends every payload of a type
+		/// into one archive per cooked index and only writes the chunk if that archive ended up with bytes, so a
+		/// group totalling zero bytes has no IoChunk to hand over even though its payloads still carry a chunk
+		/// id. Nanite resources with no streaming pages are the common case, as the encoder forces their payload
+		/// non inline before it knows whether there is anything to stream.
+		/// </summary>
+		private static Dictionary<CbObjectId, long> SumPayloadBytesByChunkId(List<ResolvedPayload> payloads)
+		{
+			Dictionary<CbObjectId, long> payloadBytesByChunkId = new();
+
+			foreach (ResolvedPayload resolved in payloads)
+			{
+				CbObjectId cookedChunkId = resolved.Payload.ChunkId.AsObjectId;
+
+				payloadBytesByChunkId.TryGetValue(cookedChunkId, out long groupBytes);
+				payloadBytesByChunkId[cookedChunkId] = groupBytes + resolved.Payload.Size;
+			}
+
+			return payloadBytesByChunkId;
+		}
+
+		/// <summary>Counts the cooked FIoChunkIds that cooking never wrote a chunk for.</summary>
+		private static int CountEmptyIoChunks(Dictionary<CbObjectId, long> payloadBytesByChunkId)
+		{
+			int emptyIoChunkCount = 0;
+
+			foreach (KeyValuePair<CbObjectId, long> group in payloadBytesByChunkId)
+			{
+				if (group.Value == 0)
+				{
+					emptyIoChunkCount++;
+				}
+			}
+
+			return emptyIoChunkCount;
+		}
+
+		/// <summary>
+		/// Returns, per export data file, whether its bulkdata has to be rebuilt, which is only needed when the
+		/// payloads of one of its cooked IoChunks disagree about the container they belong in. Groups that
+		/// cooking wrote no chunk for are ignored, as an IoChunk that does not exist cannot be split and letting
+		/// one force a rebuild would rebuild an entire export data file's bulkdata for nothing.
+		/// </summary>
+		/// <param name="splitIoChunkCount">The number of cooked IoChunks whose payloads disagreed.</param>
+		private bool[] FindSegmentsRequiringSplit(List<ResolvedPayload> payloads, Dictionary<CbObjectId, long> payloadBytesByChunkId, out int splitIoChunkCount)
+		{
+			bool[] requiresSplit = new bool[PackageFiles.Count];
+			Dictionary<CbObjectId, ContainerChunk> targetByCookedChunkId = new();
+			HashSet<CbObjectId> splitCookedChunkIds = new();
+
+			foreach (ResolvedPayload resolved in payloads)
+			{
+				CbObjectId cookedChunkId = resolved.Payload.ChunkId.AsObjectId;
+
+				if (payloadBytesByChunkId[cookedChunkId] == 0)
+				{
+					continue;
+				}
+
+				if (targetByCookedChunkId.TryGetValue(cookedChunkId, out ContainerChunk? agreedTarget))
+				{
+					if (agreedTarget != resolved.Target)
+					{
+						requiresSplit[resolved.PackageFileIndex] = true;
+						splitCookedChunkIds.Add(cookedChunkId);
+					}
+				}
+				else
+				{
+					targetByCookedChunkId.Add(cookedChunkId, resolved.Target);
+				}
+			}
+
+			splitIoChunkCount = splitCookedChunkIds.Count;
+
+			return requiresSplit;
+		}
+
+		/// <summary>
+		/// Counts how many of the cooked IoChunks that a rebuild took over from are left without an IoChunk of
+		/// their own. A rebuilt IoChunk given the default cooked index keeps the FIoChunkId of the cooked one it
+		/// replaces, so that one is still addressable. The rest survive only as segments of the rebuilt IoChunks.
+		/// </summary>
+		private static int CountDefunctIoChunks(HashSet<CbObjectId> replacedCookedChunkIds, IEnumerable<ContainerChunkFile> rebuiltIoChunks)
+		{
+			if (replacedCookedChunkIds.Count == 0)
+			{
+				return 0;
+			}
+
+			int defunctIoChunkCount = replacedCookedChunkIds.Count;
+
+			foreach (ContainerChunkFile rebuiltIoChunk in rebuiltIoChunks)
+			{
+				if (replacedCookedChunkIds.Contains(rebuiltIoChunk.ChunkId))
+				{
+					defunctIoChunkCount--;
+				}
+			}
+
+			return defunctIoChunkCount;
+		}
+
+		/// <summary>
+		/// Creates the IoChunk that a payload of the given type and cooked index is packed into, building the
+		/// FIoChunkId from the same values the runtime rebuilds it from. Passing the payload's own cooked index
+		/// reproduces the FIoChunkId and filename that cooking gave it.
+		/// </summary>
+		private static ContainerChunkFile CreateBulkDataIoChunk(PackageFileInfo packageFileInfo, string packageName, BulkDataIoChunkId payloadChunkId, BulkDataCookedIndex cookedIndex)
+		{
+			PackageId packageId = new IoChunkId(packageFileInfo.ChunkId).AsPackage.PackageId;
+
+			return new ContainerChunkFile
+			{
+				ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, payloadChunkId.MultiOutputIndexEnabled, cookedIndex.Value, payloadChunkId.IoChunkType).AsObjectId,
+				PackageName = packageName,
+				UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, cookedIndex.Extension + GetBulkDataExtension(payloadChunkId.IoChunkType))
+			};
+		}
+
+		/// <summary>
+		/// Appends a payload to the end of an IoChunk and patches the package's bulkdata map to point at its new
+		/// home. Flags are copied untouched so it stays the kind of bulkdata it was cooked as, and the cooked
+		/// index is read back out of the IoChunk's own FIoChunkId so the two can never disagree.
+		/// </summary>
+		private static void AssignPayloadToIoChunk(ContainerChunkFile packageIoChunk, ContainerChunkFile bulkDataIoChunk, BulkDataPayloadMetaData payload)
+		{
+			packageIoChunk.BulkDataMap.Add(new BulkDataMapEntry(
+				bulkDataIoChunk.Size,
+				-1,
+				payload.Size,
+				payload.Flags,
+				new IoChunkId(bulkDataIoChunk.ChunkId).AsBulkData.BulkDataCookedIndex.Value));
+
+			// An empty payload has no bytes to gather, and the map entry above already points at the right
+			// offset for a zero length read.
+			if (payload.Size > 0)
+			{
+				bulkDataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
+					payload.ChunkId.AsObjectId,
+					payload.Offset,
+					payload.Size,
+					null));
+
+				bulkDataIoChunk.Size += payload.Size;
+			}
+		}
+
+		/// <summary>
+		/// Copies a payload's cooked bulkdata map entry through unchanged, for payloads that cooking wrote no
+		/// IoChunk for. They are not moving anywhere but their slot in the map still has to be filled. This is
+		/// the one entry that keeps its duplicate offset, the point being to leave it exactly as cooked.
+		/// </summary>
+		private static void PreservePayloadMapEntry(ContainerChunkFile packageIoChunk, ResolvedPayload resolved)
+		{
+			packageIoChunk.BulkDataMap.Add(new BulkDataMapEntry(
+				resolved.Payload.Offset,
+				resolved.Payload.DuplicateOffset,
+				resolved.Payload.Size,
+				resolved.Payload.Flags,
+				resolved.ChunkId.BulkDataCookedIndex.Value));
+		}
+
+		/// <summary>
+		/// Hands out the next unused cooked index for a package file and bulkdata type. The first IoChunk of each
+		/// type keeps the default index, so an unsplit package keeps the FIoChunkId and filename cooking gave it.
+		/// </summary>
+		private static BulkDataCookedIndex AllocateCookedIndex(Dictionary<(int PackageFileIndex, IoChunkType ChunkType), int> nextCookedIndex, int packageFileIndex, IoChunkType ioChunkType, string packageName)
+		{
+			(int PackageFileIndex, IoChunkType ChunkType) counterKey = (packageFileIndex, ioChunkType);
+
+			nextCookedIndex.TryGetValue(counterKey, out int cookedIndexValue);
+
+			if (cookedIndexValue > byte.MaxValue)
+			{
+				Log.Logger.LogError("{PackageName}: ran out of cooked index values for '{ChunkType}' payloads. IoChunks will share an FIoChunkId.", packageName, ioChunkType);
+				cookedIndexValue = byte.MaxValue;
+			}
+
+			nextCookedIndex[counterKey] = cookedIndexValue + 1;
+
+			return new BulkDataCookedIndex((byte)cookedIndexValue);
+		}
+
+		/// <summary>
+		/// Finds the export data file that a payload was serialized with. The multi output index means the
+		/// same thing on export data and bulkdata chunk ids, so the payload's own index pairs them up.
+		/// </summary>
+		private int FindPackageFileIndex(bool multiOutputIndexEnabled)
+		{
+			return multiOutputIndexEnabled ? OptionalSegmentPackageFileIndex : NormalSegmentPackageFileIndex;
+		}
+
+		/// <summary>
+		/// Returns the file extension that cooking gives to the given bulkdata type. The IoStore utilities fall
+		/// back to matching on these extensions when a chunk type cannot be derived from an FIoChunkId, so the
+		/// generated paths have to agree with them. Callers reject non bulkdata types already, so reaching the
+		/// default case means a new bulkdata type needs an extension here.
+		/// </summary>
+		private static string GetBulkDataExtension(IoChunkType ioChunkType)
+		{
+			switch (ioChunkType)
+			{
+				case IoChunkType.BulkData:
+					return ".ubulk";
+
+				case IoChunkType.OptionalBulkData:
+					return ".uptnl";
+
+				case IoChunkType.MemoryMappedBulkData:
+					return ".m.ubulk";
+
+				default:
+					Log.Logger.LogError("'{ChunkType}' has no bulkdata file extension, defaulting to '.ubulk'.", ioChunkType);
+					return ".ubulk";
+			}
+		}
+	}
+#nullable disable
+}

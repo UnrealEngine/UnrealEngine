@@ -5,20 +5,22 @@ using EpicGames.IoStore;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using UnrealBuildTool;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace AutomationScripts.Oplog
 {
 #nullable enable
 	/// <summary>
-	/// A custom chunk assigner that show cases different ways that ChunkAssigner can be used.
-	/// By default it will attempt to assign via bulkdata size.
-	/// If '-AssignOptional' is used then it will try to assign certain texture mips as optional.
-	/// If '-AssignOnDemand' is used then it will try to assign certain texture mips as ondemand.
+	/// A custom chunk assigner that show cases different ways that ChunkAssigner can be used. Every option
+	/// routes its payloads through <see cref="IoChunkAssigner"/>, which hands a cooked IoChunk over untouched
+	/// when all of its payloads agree on one container and only rebuilds the ones that actually have to move.
+	/// <list type="bullet">
+	///   <item>By default it will assign bulkdata by payload size.</item>
+	///   <item>'-AssignOptional' assigns certain texture mips to an optional container.</item>
+	///   <item>'-AssignByType' assigns each bulkdata type to a container of its own.</item>
+	///   <item>'-AssignOnDemand' assigns certain texture mips to an on demand container.</item>
+	/// </list>
 	/// </summary>
 	[ChunkAssigner("BulkDataChunkAssigner")]
 	public sealed class BulkDataChunkAssigner : ChunkAssigner
@@ -30,6 +32,10 @@ namespace AutomationScripts.Oplog
 			if (args.Contains("-AssignOptional"))
 			{
 				return AssignAsOptional(OplogEntries, TargetPlatform, Receipt);
+			}
+			else if (args.Contains("-AssignByType"))
+			{
+				return AssignByType(OplogEntries, TargetPlatform, Receipt);
 			}
 			else if (args.Contains("-AssignOnDemand"))
 			{
@@ -47,14 +53,18 @@ namespace AutomationScripts.Oplog
 		// -----------------------------------------------------------------------------
 
 		/// <summary>
-		/// Assigns export data to container 'pakchunk0' and bulkdata to either 'pakchunk1' or 'pakchunk2' depending on the bulkdata size
+		/// Assigns export data to container 'pakchunk0' and each bulkdata payload to either 'pakchunk1' or
+		/// 'pakchunk2' depending on whether it is smaller or larger than <see cref="MaxMidResSize"/>.
+		///
+		/// Splitting is expected here. A package holding payloads either side of the size limit has its
+		/// bulkdata rebuilt into one IoChunk per container, and the cooked index is what keeps the two
+		/// FIoChunkIds apart.
 		/// </summary>
 		private ChunkAssignments AssignBySize(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignBySize): assigning chunks for {Count} packages.", graph.NodeCount);
 
-			Int64 maxMidResSize = 1024 * 1024;
 			var baseContainer = new ContainerChunk
 			{
 				ContainerChunkId = 0,
@@ -73,109 +83,54 @@ namespace AutomationScripts.Oplog
 				Name = "pakchunk2"
 			};
 
+			IoChunkAssignerResult totals = new IoChunkAssignerResult();
+			int splitPackages = 0;
+
 			foreach (PackageNode node in graph.AllNodes)
 			{
 				PackageMetadata meta = graph.GetMetadata(node);
-				var packageFileInfo = meta.PackageFiles[0];
-				var packageId = new IoChunkId(packageFileInfo.ChunkId).AsPackage.PackageId;
-				var bulkMetas = meta.BulkDataPayloadMetaData.Where(bd => bd.ChunkId.AsPackage.PackageId == packageId).ToList();
 
-				var packageFile = new ContainerChunkFile
+				IoChunkAssigner ioChunkAssigner = new IoChunkAssigner(meta.PackageFiles);
+
+				foreach (BulkDataPayloadMetaData bulkMetaData in meta.BulkDataPayloadMetaData)
 				{
-					ChunkId = packageFileInfo.ChunkId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + packageFileInfo.Filename,
-					Size = packageFileInfo.Size
-				};
-
-				var midResFile = new ContainerChunkFile
-				{
-					ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, 1, IoChunkType.BulkData).AsObjectId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, ".001.ubulk")
-				};
-
-				var highResFile = new ContainerChunkFile
-				{
-					ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, 2, IoChunkType.BulkData).AsObjectId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, ".002.ubulk")
-				};
-
-				foreach (var bulkMetaData in bulkMetas)
-				{
-					if (bulkMetaData.Size >= maxMidResSize)
-					{
-						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
-							highResFile.Size,
-							-1,
-							bulkMetaData.Size,
-							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
-							2));
-
-						highResFile.BulkDataSegments.Add(new BulkDataSegments(
-							bulkMetaData.ChunkId.AsObjectId,
-							bulkMetaData.Offset,
-							bulkMetaData.Size,
-							null));
-
-						highResFile.Size += bulkMetaData.Size;
-					}
-					else
-					{
-						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
-							midResFile.Size,
-							-1,
-							bulkMetaData.Size,
-							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
-							1));
-
-						midResFile.BulkDataSegments.Add(new BulkDataSegments(
-							bulkMetaData.ChunkId.AsObjectId,
-							bulkMetaData.Offset,
-							bulkMetaData.Size,
-							null));
-
-						midResFile.Size += bulkMetaData.Size;
-					}
+					ioChunkAssigner.AssignPayload(bulkMetaData, bulkMetaData.Size >= MaxMidResSize ? highResContainer : midResContainer);
 				}
 
-				baseContainer.Files.Add(packageFile);
+				IoChunkAssignerResult result = ioChunkAssigner.BuildIoChunks(baseContainer, meta.PackageName);
 
-				if (midResFile.BulkDataSegments.Count > 0)
-				{
-					midResContainer.Files.Add(midResFile);
-				}
+				totals = totals.Combine(result);
 
-				if (highResFile.BulkDataSegments.Count > 0)
+				if (result.WasSplit)
 				{
-					highResContainer.Files.Add(highResFile);
+					splitPackages++;
 				}
 			}
 
 			var assignments = new ChunkAssignments();
-			assignments.ContainerChunks.Add(baseContainer);
-			assignments.ContainerChunks.Add(midResContainer);
-			assignments.ContainerChunks.Add(highResContainer);
+
+			AddContainer(assignments, baseContainer);
+			AddContainer(assignments, midResContainer);
+			AddContainer(assignments, highResContainer);
+
+			LogAssignerResult(assignments, totals, splitPackages);
 
 			return assignments;
 		}
 
 		/// <summary>
-		/// Assigned export data to container 'pakBase' and bulkdata to either 'pakBulkData' or if it is optional to 'pakBulkDataOptional'.
-		/// This assigner ignores any optional flags that were designated at cook time and instead only marks certain mips of textures as
-		/// optional depending on the logic of ::ShouldMipBeOptional.
-		/// 
-		/// Note that this assigner uses IoChunk splitting to assign bulkdata payloads to different containers, ignoring the IoChunk
-		/// assignments created during cooking!.
+		/// Assigns export data to container 'pakBase' and each bulkdata payload to either 'pakBulkData' or, if
+		/// ::ShouldMipBeOptional considers it optional, to 'pakBulkDataOptional'. This assigner ignores any
+		/// optional flags that were designated at cook time and instead only picks out certain mips of textures.
+		///
+		/// Note that a payload moved to 'pakBulkDataOptional' is not turned into an optional payload. It keeps
+		/// the bulkdata type that it was cooked as, so it is still found in a .ubulk IoChunk, just one living in
+		/// a different container with a different cooked index.
 		/// </summary>
 		private ChunkAssignments AssignAsOptional(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
 			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignAsOptional): assigning chunks for {Count} packages.", graph.NodeCount);
-
-			// Note that we are sending all bulkdata to pakBulkData as .ubulk OR pakBulkDataOptional as .uptnl so we generate unique FIoChunkId
-			// via IoChunkType and don't need to worry about using the CookedIndex to tell them apart.
 
 			var baseContainer = new ContainerChunk
 			{
@@ -195,103 +150,151 @@ namespace AutomationScripts.Oplog
 				Name = "pakBulkDataOptional"
 			};
 
-			var assignments = new ChunkAssignments();
+			IoChunkAssignerResult totals = new IoChunkAssignerResult();
+			int splitPackages = 0;
+			int payloadsToOptional = 0;
+			Int64 bytesToOptional = 0;
 
 			foreach (PackageNode node in graph.AllNodes)
 			{
 				PackageMetadata meta = graph.GetMetadata(node);
-				PackageFileInfo packageFileInfo = meta.PackageFiles[0];
-				PackageId packageId = new IoChunkId(packageFileInfo.ChunkId).AsPackage.PackageId;
-				List<BulkDataPayloadMetaData> bulkMetas = meta.BulkDataPayloadMetaData.Where(bd => bd.ChunkId.AsPackage.PackageId == packageId).ToList();
 
-				var packageFile = new ContainerChunkFile
-				{
-					ChunkId = packageFileInfo.ChunkId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + packageFileInfo.Filename,
-					Size = packageFileInfo.Size
-				};
+				IoChunkAssigner ioChunkAssigner = new IoChunkAssigner(meta.PackageFiles);
 
-				var bulkdataIoChunk = new ContainerChunkFile
-				{
-					ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, 0, IoChunkType.BulkData).AsObjectId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, ".ubulk")
-				};
-
-				var optionalBulkdataIoChunk = new ContainerChunkFile
-				{
-					ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, 0, IoChunkType.OptionalBulkData).AsObjectId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, ".uptnl")
-				};
-
-				foreach (BulkDataPayloadMetaData bulkMetaData in bulkMetas)
+				foreach (BulkDataPayloadMetaData bulkMetaData in meta.BulkDataPayloadMetaData)
 				{
 					if (IsTexture(bulkMetaData) && IsVirtualTexture(bulkMetaData) == false && ShouldMipBeOptional(bulkMetaData))
 					{
-						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
-							optionalBulkdataIoChunk.Size,
-							-1,
-							bulkMetaData.Size,
-							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile | BulkDataFlags.OptionalPayload,
-							0));
+						ioChunkAssigner.AssignPayload(bulkMetaData, optionalBulkDataContainer);
 
-						optionalBulkdataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
-							bulkMetaData.ChunkId.AsObjectId,
-							bulkMetaData.Offset,
-							bulkMetaData.Size,
-							null));
-
-						optionalBulkdataIoChunk.Size += bulkMetaData.Size;
+						payloadsToOptional++;
+						bytesToOptional += bulkMetaData.Size;
 					}
 					else
 					{
-						packageFile.BulkDataMap.Add(new BulkDataMapEntry(
-							bulkdataIoChunk.Size,
-							-1,
-							bulkMetaData.Size,
-							BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile,
-							0));
-
-						bulkdataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
-							bulkMetaData.ChunkId.AsObjectId,
-							bulkMetaData.Offset,
-							bulkMetaData.Size,
-							null));
-
-						bulkdataIoChunk.Size += bulkMetaData.Size;
+						ioChunkAssigner.AssignPayload(bulkMetaData, bulkdataContainer);
 					}
 				}
 
-				baseContainer.Files.Add(packageFile);
+				IoChunkAssignerResult result = ioChunkAssigner.BuildIoChunks(baseContainer, meta.PackageName);
 
-				if (bulkdataIoChunk.BulkDataSegments.Count > 0)
-				{
-					bulkdataContainer.Files.Add(bulkdataIoChunk);
-				}
+				totals = totals.Combine(result);
 
-				if (optionalBulkdataIoChunk.BulkDataSegments.Count > 0)
+				if (result.WasSplit)
 				{
-					optionalBulkDataContainer.Files.Add(optionalBulkdataIoChunk);
+					splitPackages++;
 				}
 			}
 
-			assignments.ContainerChunks.Add(baseContainer);
-			assignments.ContainerChunks.Add(bulkdataContainer);
-			assignments.ContainerChunks.Add(optionalBulkDataContainer);
+			var assignments = new ChunkAssignments();
+
+			AddContainer(assignments, baseContainer);
+			AddContainer(assignments, bulkdataContainer);
+			AddContainer(assignments, optionalBulkDataContainer);
+
+			LogAssignerResult(assignments, totals, splitPackages);
+			Log.Logger.LogInformation("Payloads treated as optional: {Count} with rawsize of {RawSize:F2} MiB", payloadsToOptional, bytesToOptional / (1024.0 * 1024.0));
 
 			return assignments;
 		}
 
 		/// <summary>
-		/// Assigned export data to container 'pakStartup' and bulkdata to either 'pakData' or if it is onDemand to 'pakOnDemand'.
-		/// The function ::HasOnDemandBulkData is used to determin if a bulkdata payload should be on demand or not.
-		/// 
-		/// Note that this assigner uses IoChunk splitting to assign bulkdata payloads to different containers, ignoring the IoChunk
-		/// assignments created during cooking!
+		/// Assigns export data to container 'pak01' and each bulkdata payload to a container picked purely by
+		/// its bulkdata type, so 'pak01-bulk', 'pak01-optionalbulk' or 'pak01-memorymappedbulk'.
+		///
+		/// The bulkdata type is part of a payload's FIoChunkId, so every payload cooked into the same IoChunk
+		/// is sent to the same container here and nothing can ever need splitting. <see cref="IoChunkAssigner"/>
+		/// should hand every cooked IoChunk over untouched and leave every bulkdata map alone, which makes this
+		/// a way to exercise that path on its own.
 		/// </summary>
-		/// <returns></returns>
+		private ChunkAssignments AssignByType(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
+		{
+			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
+			Log.Logger.LogInformation("BulkDataChunkAssigner (AssignByType): assigning chunks for {Count} packages.", graph.NodeCount);
+
+			var packageContainer = new ContainerChunk
+			{
+				ContainerChunkId = 0,
+				Name = "pak01"
+			};
+
+			var bulkDataContainer = new ContainerChunk
+			{
+				ContainerChunkId = 1,
+				Name = "pak01-bulk"
+			};
+
+			var optionalBulkDataContainer = new ContainerChunk
+			{
+				ContainerChunkId = 2,
+				Name = "pak01-optionalbulk"
+			};
+
+			var memoryMappedBulkDataContainer = new ContainerChunk
+			{
+				ContainerChunkId = 3,
+				Name = "pak01-memorymappedbulk"
+			};
+
+			IoChunkAssignerResult totals = new IoChunkAssignerResult();
+			int splitPackages = 0;
+
+			foreach (PackageNode node in graph.AllNodes)
+			{
+				PackageMetadata meta = graph.GetMetadata(node);
+
+				IoChunkAssigner ioChunkAssigner = new IoChunkAssigner(meta.PackageFiles);
+
+				foreach (BulkDataPayloadMetaData bulkMetaData in meta.BulkDataPayloadMetaData)
+				{
+					switch (bulkMetaData.ChunkId.AsBulkData.IoChunkType)
+					{
+						case IoChunkType.OptionalBulkData:
+							ioChunkAssigner.AssignPayload(bulkMetaData, optionalBulkDataContainer);
+							break;
+
+						case IoChunkType.MemoryMappedBulkData:
+							ioChunkAssigner.AssignPayload(bulkMetaData, memoryMappedBulkDataContainer);
+							break;
+
+						default:
+							ioChunkAssigner.AssignPayload(bulkMetaData, bulkDataContainer);
+							break;
+					}
+				}
+
+				IoChunkAssignerResult result = ioChunkAssigner.BuildIoChunks(packageContainer, meta.PackageName);
+
+				totals = totals.Combine(result);
+
+				if (result.WasSplit)
+				{
+					splitPackages++;
+				}
+			}
+
+			// Not every cook produces all three kinds of bulkdata, so only keep the containers that ended up
+			// with something in them.
+			var assignments = new ChunkAssignments();
+
+			AddContainer(assignments, packageContainer);
+			AddContainer(assignments, bulkDataContainer);
+			AddContainer(assignments, optionalBulkDataContainer);
+			AddContainer(assignments, memoryMappedBulkDataContainer);
+
+			LogAssignerResult(assignments, totals, splitPackages);
+			Log.Logger.LogInformation("Nothing should have needed splitting as each container holds a single bulkdata type.");
+
+			return assignments;
+		}
+
+		/// <summary>
+		/// Assigns export data to container 'pakStartup' or 'pakData' depending on whether the package is a
+		/// startup package, and each bulkdata payload that ::ShouldBeOnDemand picks out to 'pakOnDemand'.
+		///
+		/// Payloads that stay behind are left in whichever container their package went to, so a package with
+		/// no on demand data at all needs no splitting and hands its cooked IoChunks straight over.
+		/// </summary>
 		private ChunkAssignments AssignAsOnDemand(IReadOnlyList<OplogEntry> OplogEntries, UnrealTargetPlatform TargetPlatform, TargetReceipt Receipt)
 		{
 			PackageGraph graph = PackageGraphBuilder.Build(OplogEntries);
@@ -316,100 +319,54 @@ namespace AutomationScripts.Oplog
 				IsOnDemand = true
 			};
 
-			int NormalPackages = 0;
-			int SplitPackage = 0;
-			int PayloadsSplitToBase = 0;
-			int PayloadsSplitToOnDemand = 0;
+			IoChunkAssignerResult totals = new IoChunkAssignerResult();
+			int splitPackages = 0;
+			int payloadsToOnDemand = 0;
+			Int64 bytesToOnDemand = 0;
 
 			foreach (PackageNode node in graph.AllNodes)
 			{
 				PackageMetadata meta = graph.GetMetadata(node);
-				PackageFileInfo packageFileInfo = meta.PackageFiles[0];
-				PackageId packageId = new IoChunkId(packageFileInfo.ChunkId).AsPackage.PackageId;
 
-				bool isStartupPackage = meta.IsStartupPackage;
+				// A startup package has to be in the startup container, and its bulkdata follows it unless the
+				// payload is being moved out to the on demand container.
+				ContainerChunk packageTarget = meta.IsStartupPackage ? startupContainer : dataContainer;
 
-				ContainerChunk containerToUse = isStartupPackage ? startupContainer : dataContainer;
+				IoChunkAssigner ioChunkAssigner = new IoChunkAssigner(meta.PackageFiles);
 
-				List<BulkDataPayloadMetaData> bulkMetas = meta.BulkDataPayloadMetaData.Where(bd => bd.ChunkId.AsPackage.PackageId == packageId).ToList();
-
-				if (!HasOnDemandBulkData(bulkMetas))
+				foreach (BulkDataPayloadMetaData bulkMetaData in meta.BulkDataPayloadMetaData)
 				{
-					NormalPackages++;
+					if (ShouldBeOnDemand(bulkMetaData))
+					{
+						ioChunkAssigner.AssignPayload(bulkMetaData, onDemandContainer);
 
-					// No OnDemand data so we can just assign the entire thing
-					AssignPackageToContainer(containerToUse, meta);
+						payloadsToOnDemand++;
+						bytesToOnDemand += bulkMetaData.Size;
+					}
+					else
+					{
+						ioChunkAssigner.AssignPayload(bulkMetaData, packageTarget);
+					}
 				}
-				else
+
+				IoChunkAssignerResult result = ioChunkAssigner.BuildIoChunks(packageTarget, meta.PackageName);
+
+				totals = totals.Combine(result);
+
+				if (result.WasSplit)
 				{
-					SplitPackage++;
-
-					ContainerChunkFile packageFile = new ContainerChunkFile
-					{
-						ChunkId = packageFileInfo.ChunkId,
-						PackageName = meta.PackageName,
-						UfsPath = UfsPrefix + packageFileInfo.Filename,
-						Size = packageFileInfo.Size
-					};
-
-					BulkDataCookedIndex normalCookedIndex = new BulkDataCookedIndex(0);
-					ContainerChunkFile normalIoChunk = new ContainerChunkFile
-					{
-						ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, normalCookedIndex.Value, IoChunkType.BulkData).AsObjectId,
-						PackageName = meta.PackageName,
-						UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, normalCookedIndex.Extension + ".ubulk")
-					};
-
-					BulkDataCookedIndex onDemandCookedIndex = new BulkDataCookedIndex(1);
-					ContainerChunkFile onDemandIoChunk = new ContainerChunkFile
-					{
-						ChunkId = IoChunkId.CreateBulkDataIoChunkId(packageId.Value, false, onDemandCookedIndex.Value, IoChunkType.BulkData).AsObjectId,
-						PackageName = meta.PackageName,
-						UfsPath = UfsPrefix + Path.ChangeExtension(packageFileInfo.Filename, onDemandCookedIndex.Extension + ".ubulk")
-					};
-
-					BulkDataFlags Flags = BulkDataFlags.PayloadInSeparateFile | BulkDataFlags.PayloadAtEndOfFile | BulkDataFlags.NoOffsetFixUp;
-					foreach (BulkDataPayloadMetaData bulkMetaData in bulkMetas)
-					{
-						if (ShouldBeOnDemand(bulkMetaData))
-						{
-							AssignBulkDataToIoChunk(packageFile, onDemandIoChunk, bulkMetaData, Flags, onDemandCookedIndex.Value);
-						}
-						else
-						{
-							AssignBulkDataToIoChunk(packageFile, normalIoChunk, bulkMetaData, Flags, normalCookedIndex.Value);
-						}
-					}
-
-					containerToUse.Files.Add(packageFile);
-
-					if (normalIoChunk.BulkDataSegments.Count > 0)
-					{
-						PayloadsSplitToBase += normalIoChunk.BulkDataSegments.Count;
-						containerToUse.Files.Add(normalIoChunk);
-					}
-
-					if (onDemandIoChunk.BulkDataSegments.Count > 0)
-					{
-						PayloadsSplitToOnDemand  += onDemandIoChunk.BulkDataSegments.Count;
-						onDemandContainer.Files.Add(onDemandIoChunk);
-					}
+					splitPackages++;
 				}
 			}
 
 			var assignments = new ChunkAssignments();
 
-			assignments.ContainerChunks.Add(startupContainer);
-			assignments.ContainerChunks.Add(dataContainer);
-			assignments.ContainerChunks.Add(onDemandContainer);
+			AddContainer(assignments, startupContainer);
+			AddContainer(assignments, dataContainer);
+			AddContainer(assignments, onDemandContainer);
 
-			Log.Logger.LogInformation("Packages assigned: {TotalCount}", NormalPackages + SplitPackage);
-			Log.Logger.LogInformation("\tNormal: {Count}", NormalPackages);
-			Log.Logger.LogInformation("\tSplit: {Count}", SplitPackage);
-
-			Log.Logger.LogInformation("Payloads split: {TotalCount}", PayloadsSplitToBase + PayloadsSplitToOnDemand);
-			Log.Logger.LogInformation("\tBase: {Count}", PayloadsSplitToBase);
-			Log.Logger.LogInformation("\tOnDemand: {Count}", PayloadsSplitToOnDemand);
+			LogAssignerResult(assignments, totals, splitPackages);
+			Log.Logger.LogInformation("Payloads moved to on demand: {Count} with rawsize of {RawSize:F2} MiB", payloadsToOnDemand, bytesToOnDemand / (1024.0 * 1024.0));
 
 			return assignments;
 		}
@@ -418,55 +375,45 @@ namespace AutomationScripts.Oplog
 		// Utility Methods
 		// -----------------------------------------------------------------------------
 
-		private const string UfsPrefix = "../../../";
+		/// <summary>Payloads at or above this size are treated as high resolution by ::AssignBySize.</summary>
+		private const Int64 MaxMidResSize = 1024 * 1024;
 
-		private static int AssignPackageToContainer(ContainerChunk container, PackageMetadata meta)
+		/// <summary>
+		/// Reports what the <see cref="IoChunkAssigner"/> calls added up to across every package, followed by
+		/// the number of files that ended up in each container that survived.
+		/// </summary>
+		private static void LogAssignerResult(ChunkAssignments assignments, IoChunkAssignerResult totals, int splitPackages)
 		{
-			int totalFiles = 0;
+			Log.Logger.LogInformation("Files assigned: {Count}", totals.FileCount);
+			Log.Logger.LogInformation("Payloads assigned: {Count}", totals.PayloadCount);
+			Log.Logger.LogInformation("IoChunks kept as cooked: {Count}", totals.CookedIoChunkCount);
+			Log.Logger.LogInformation("IoChunks split across containers: {Count}", totals.SplitIoChunkCount);
+			Log.Logger.LogInformation("IoChunks rebuilt: {Count} across {Packages} packages", totals.RebuiltIoChunkCount, splitPackages);
+			Log.Logger.LogInformation("IoChunks left with no FIoChunkId of their own: {Count}", totals.DefunctIoChunkCount);
+			Log.Logger.LogInformation("IoChunks that cooking never wrote: {Count}", totals.EmptyIoChunkCount);
 
-			foreach (PackageFileInfo file in meta.PackageFiles)
+			// Note that these are IoChunk counts rather than payload counts, as a cooked IoChunk that was handed
+			// over untouched no longer says how many payloads are inside it.
+			foreach (ContainerChunk container in assignments.ContainerChunks)
 			{
-				container.Files.Add(new ContainerChunkFile
-				{
-					ChunkId = file.ChunkId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + file.Filename,
-					Size = file.Size,
-				});
-				totalFiles++;
+				Log.Logger.LogInformation("\t{Container}: {Count} files", container.Name, container.Files.Count);
 			}
-
-			foreach (PackageFileInfo file in meta.BulkDataFiles)
-			{
-				container.Files.Add(new ContainerChunkFile
-				{
-					ChunkId = file.ChunkId,
-					PackageName = meta.PackageName,
-					UfsPath = UfsPrefix + file.Filename,
-					Size = file.Size,
-				});
-				totalFiles++;
-			}
-
-			return totalFiles;
 		}
 
-		private static void AssignBulkDataToIoChunk(ContainerChunkFile packageIoChunk, ContainerChunkFile bulkdataIoChunk, BulkDataPayloadMetaData bulkMetaData, BulkDataFlags Flags, byte CookedIndex)
+		/// <summary>
+		/// Adds a container to the assignments unless nothing was assigned to it. An empty container is still
+		/// built, leaving behind a utoc/ucas pair holding nothing but a container header.
+		/// </summary>
+		private static void AddContainer(ChunkAssignments assignments, ContainerChunk container)
 		{
-			packageIoChunk.BulkDataMap.Add(new BulkDataMapEntry(
-				bulkdataIoChunk.Size,
-				-1,
-				bulkMetaData.Size,
-				Flags,
-				CookedIndex));
-
-			bulkdataIoChunk.BulkDataSegments.Add(new BulkDataSegments(
-				bulkMetaData.ChunkId.AsObjectId,
-				bulkMetaData.Offset,
-				bulkMetaData.Size,
-				null));
-
-			bulkdataIoChunk.Size += bulkMetaData.Size;
+			if (container.Files.Count > 0)
+			{
+				assignments.ContainerChunks.Add(container);
+			}
+			else
+			{
+				Log.Logger.LogInformation("Skipping container '{Container}' as no files were assigned to it.", container.Name);
+			}
 		}
 
 		private static bool IsTexture(BulkDataPayloadMetaData bulkMetaData)
@@ -488,7 +435,7 @@ namespace AutomationScripts.Oplog
 		{
 			if (bulkMetaData.Tags.TryGetValue("Width", out var tagValue))
 			{
-				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 128)
+				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 256)
 				{
 					return true;
 				}
@@ -526,60 +473,9 @@ namespace AutomationScripts.Oplog
 			return false;
 		}
 
-		private static bool HasOnDemandBulkData(List<BulkDataPayloadMetaData> bulkMetas)
-		{
-			if (bulkMetas.Count == 0)
-			{
-				return false;
-			}
-
-			bool hasEligableOnDemandData = false;
-
-			foreach (BulkDataPayloadMetaData bulkMetaData in bulkMetas)
-			{
-				if (DoesPreventIoChunkSplitting(bulkMetaData))
-				{
-					return false;
-				}
-				else if (ShouldBeOnDemand(bulkMetaData))
-				{
-					hasEligableOnDemandData = true;
-				}
-			}
-
-			return hasEligableOnDemandData;
-		}
-
 		private static bool ShouldBeOnDemand(BulkDataPayloadMetaData bulkMetaData)
 		{
 			return IsTexture(bulkMetaData) && !IsVirtualTexture(bulkMetaData) && ShouldMipBeOnDemand(bulkMetaData);
-		}
-
-		/// <summary>
-		/// Check to see if the BulkDataPayloadMetaData prevents IoChunk splitting or not.
-		/// 
-		/// In order to simplify things, we initially do not support splitting if the package
-		/// contains any bulkdata payload that has a multi output index (editor optional) or
-		/// is using a cooked index value.
-		/// 
-		/// These restrictions will be lifted in a future work item.
-		/// </summary>
-		/// <param name="bulkMetaData"></param>
-		/// <returns></returns>
-		private static bool DoesPreventIoChunkSplitting(BulkDataPayloadMetaData bulkMetaData)
-		{
-			BulkDataIoChunkId chunkId = bulkMetaData.ChunkId.AsBulkData;
-			if (chunkId.MultiOutputIndexEnabled)
-			{
-				return true;
-			}
-
-			if (chunkId.BulkDataCookedIndex.IsSet)
-			{
-				return true;
-			}
-
-			return false;
 		}
 	}
 #nullable disable
