@@ -4906,9 +4906,9 @@ void FShaderCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 			}
 		}
 
-		if (bShouldDump && !Ctx.bIsPipeline)
+		if (bShouldDump && !Ctx.PipelineInputHash)
 		{
-			// only need to output the debug compile input/cmdline here if we're not part of a pipeline, otherwise 
+			// only need to output the debug compile input/cmdline here if we're not part of a pipeline, otherwise
 			// it's done at the pipeline level and symlinked in the appropriate place
 			// note that we can't use FShaderCompilerInput::bCompilingForShaderPipeline as that is not set for all stages of a pipeline job
 			FShaderCompileWorkerUtil::DumpDebugCompileInput(*this, Ctx);
@@ -5138,7 +5138,11 @@ void FShaderPipelineCompileJob::SerializeOutput(FShaderCacheSerializeContext& Ct
 
 void FShaderPipelineCompileJob::OnComplete(FShaderDebugDataContext& Ctx)
 {
-	Ctx.bIsPipeline = true;
+	// Marks the stages below as belonging to a pipeline, and gives them its hash to record. A stage's
+	// compiled source depends on the other stages, since unused interpolators are stripped based on what
+	// the next stage reads, so its own input hash doesn't identify what was compiled.
+	Ctx.PipelineInputHash = &InputHash;
+
 	for (int32 Index = 0, Num = StageJobs.Num(); Index < Num; ++Index)
 	{
 		StageJobs[Index]->OnComplete(Ctx);

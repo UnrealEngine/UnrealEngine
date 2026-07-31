@@ -209,7 +209,8 @@ using FShaderCompilerInputHash = FBlake3Hash;
 
 struct FShaderDebugDataContext
 {
-	bool bIsPipeline = false;
+	/** Input hash of the owning pipeline job, shared by all of its stages. Null when not a pipeline job. */
+	const FShaderCompilerInputHash* PipelineInputHash = nullptr;
 	TArray<TPair<EShaderFrequency, FString>> DebugSourceFiles;
 };
 
