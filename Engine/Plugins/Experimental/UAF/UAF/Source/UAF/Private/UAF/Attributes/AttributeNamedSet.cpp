@@ -66,6 +66,16 @@ namespace UE::UAF
 		return Owner->GetDefaultAttributeValues(Name);
 	}
 
+	TConstArrayView<EUAFTranslationRetargetMode> FAttributeNamedSet::GetDefaultRetargetModes() const
+	{
+		return Owner->GetDefaultRetargetModes(Name);
+	}
+
+	bool FAttributeNamedSet::GetUseSourceRetargetModes() const
+	{
+		return Owner->GetUseSourceRetargetModes();
+	}
+
 	void FAttributeNamedSet::AddRef() const
 	{
 		Owner->AddRef();

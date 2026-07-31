@@ -11,6 +11,18 @@
 
 namespace UE::UAF
 {
+	// Converts the engine's per-bone translation retarget mode to the lightweight UAF mirror enum.
+	// The static_asserts guarantee the two enums stay value-compatible.
+	static EUAFTranslationRetargetMode ToUAFTranslationRetargetMode(EBoneTranslationRetargetingMode::Type Mode)
+	{
+		static_assert((uint8)EBoneTranslationRetargetingMode::Animation == (uint8)EUAFTranslationRetargetMode::Animation, "EUAFTranslationRetargetMode out of sync with EBoneTranslationRetargetingMode");
+		static_assert((uint8)EBoneTranslationRetargetingMode::Skeleton == (uint8)EUAFTranslationRetargetMode::Skeleton, "EUAFTranslationRetargetMode out of sync with EBoneTranslationRetargetingMode");
+		static_assert((uint8)EBoneTranslationRetargetingMode::AnimationScaled == (uint8)EUAFTranslationRetargetMode::AnimationScaled, "EUAFTranslationRetargetMode out of sync with EBoneTranslationRetargetingMode");
+		static_assert((uint8)EBoneTranslationRetargetingMode::AnimationRelative == (uint8)EUAFTranslationRetargetMode::AnimationRelative, "EUAFTranslationRetargetMode out of sync with EBoneTranslationRetargetingMode");
+		static_assert((uint8)EBoneTranslationRetargetingMode::OrientAndScale == (uint8)EUAFTranslationRetargetMode::OrientAndScale, "EUAFTranslationRetargetMode out of sync with EBoneTranslationRetargetingMode");
+		return static_cast<EUAFTranslationRetargetMode>(static_cast<uint8>(Mode));
+	}
+
 	namespace Private
 	{
 		// A partition of attributes for each type within our named set
@@ -383,6 +395,9 @@ namespace UE::UAF
 				? SkeletalMeshRefSkeleton->GetRefBonePose()
 				: SkeletonRefSkeleton.GetRefBonePose();
 
+			// The compatible skeleton workflow authors retarget modes once on the source skeleton
+			bUseSourceRetargetModes = Skeleton->GetUseRetargetModesFromCompatibleSkeleton();
+
 			for (auto NamedSetIt = CreateNamedSetIterator(); NamedSetIt; ++NamedSetIt)
 			{
 				FAttributeNamedSetPtr NamedSet = *NamedSetIt;
@@ -466,6 +481,10 @@ namespace UE::UAF
 
 						const int32 NumValues = DefaultValues->Num();
 
+						// Bake the per-bone translation retarget modes as a default alongside the bind pose (indexed by the same set index)
+						TArray<EUAFTranslationRetargetMode>& RetargetModes = DefaultRetargetModesByName.Add(SetName);
+						RetargetModes.SetNumZeroed(NumValues);
+
 						// Set every value within our map
 						if (SkeletalMeshRefSkeleton)
 						{
@@ -473,6 +492,8 @@ namespace UE::UAF
 							{
 								FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
 								FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
+
+								RetargetModes[ValueIndex.GetInt()] = ToUAFTranslationRetargetMode(Skeleton->GetBoneTranslationRetargetingMode(SkeletonBoneIndex.GetInt(), /*bDisableRetargeting*/ false));
 
 								FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex.GetInt());
 								int32 MeshBoneIndex = SkeletalMeshRefSkeleton->FindBoneIndex(BoneName);
@@ -485,7 +506,9 @@ namespace UE::UAF
 								}
 								else
 								{
-									DefaultValues->SetValue(ValueIndex, FBoneTransformAnimationAttribute{ FTransform::Identity });
+									// Bone exists on the skeleton but not on the mesh, fall back to the skeleton bind pose
+									// so the default is never left uninitialized
+									DefaultValues->SetValue(ValueIndex, FBoneTransformAnimationAttribute{ SkeletonRefSkeleton.GetRefBonePose()[SkeletonBoneIndex.GetInt()] });
 								}
 							}
 						}
@@ -495,6 +518,8 @@ namespace UE::UAF
 							{
 								FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
 								FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
+
+								RetargetModes[ValueIndex.GetInt()] = ToUAFTranslationRetargetMode(Skeleton->GetBoneTranslationRetargetingMode(SkeletonBoneIndex.GetInt(), /*bDisableRetargeting*/ false));
 
 								DefaultValues->SetValue(ValueIndex, FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] });
 							}
@@ -579,6 +604,22 @@ namespace UE::UAF
 
 		// Set not found
 		return FPoseValueBundlePtr();
+	}
+
+	TConstArrayView<EUAFTranslationRetargetMode> FAttributeBindingData::GetDefaultRetargetModes(FName SetName) const
+	{
+		if (const TArray<EUAFTranslationRetargetMode>* RetargetModes = DefaultRetargetModesByName.Find(SetName))
+		{
+			return *RetargetModes;
+		}
+
+		// Set not found
+		return {};
+	}
+
+	bool FAttributeBindingData::GetUseSourceRetargetModes() const
+	{
+		return bUseSourceRetargetModes;
 	}
 
 	uint32 FAttributeBindingData::Release() const

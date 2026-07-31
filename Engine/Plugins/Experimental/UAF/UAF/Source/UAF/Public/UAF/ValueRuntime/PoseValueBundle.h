@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/Attributes/UAFTranslationRetargetMode.h"
 
 namespace UE::UAF
 {
@@ -113,6 +114,13 @@ namespace UE::UAF
 		 */
 		[[nodiscard]] bool HasFloatCurves() const;
 
+		/**
+		 * Returns the per-bone translation retarget modes (baked into the named set's defaults), indexed by the
+		 * bone typed set's FAttributeSetIndex. Empty if this bundle has no named set.
+		 * Fetch this once and index it, rather than querying per bone.
+		 */
+		[[nodiscard]] TConstArrayView<EUAFTranslationRetargetMode> GetRetargetModes() const;
+
 		// -------------------------------------------------------------------
 		//  Cast helpers
 		// -------------------------------------------------------------------
@@ -216,6 +224,12 @@ namespace UE::UAF
 	inline bool FPoseValueBundle::HasFloatCurves() const
 	{
 		return FindFloatCurves() != nullptr;
+	}
+
+	inline TConstArrayView<EUAFTranslationRetargetMode> FPoseValueBundle::GetRetargetModes() const
+	{
+		const FAttributeNamedSetPtr& NamedSetPtr = GetNamedSet();
+		return NamedSetPtr.IsValid() ? NamedSetPtr->GetDefaultRetargetModes() : TConstArrayView<EUAFTranslationRetargetMode>();
 	}
 
 	inline FPoseValueBundle& FPoseValueBundle::From(FValueBundle& Bundle)
