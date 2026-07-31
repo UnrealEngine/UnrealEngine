@@ -15,6 +15,7 @@
 #include "ModularTestRunnerUIWidgetSpec.generated.h"
 
 class FModularTestViewModel;
+class SCheckBox;
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -34,12 +35,16 @@ public:
 	static const TArray<TSharedRef<FTestLogMessage>>& GetMessageLogs(const SModularTestRunnerWindow& Window);
 	static UObject* GetSelectedDetailsObject(const SModularTestRunnerWindow& Window);
 	static bool DoesItemPassFilter(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
+	static bool IsDetailsPanelVisible(const SModularTestRunnerWindow& Window);
+	static EVisibility GetDetailsPanelVisibility(const SModularTestRunnerWindow& Window);
+	static TSharedPtr<SCheckBox> GetDetailsToggleCheckbox(const SModularTestRunnerWindow& Window);
 
 	static void SetCheckStateForAllItems(SModularTestRunnerWindow& Window, bool bCheckAllItems);
 	static void OnAllItemsCheckStateChanged(SModularTestRunnerWindow& Window, ECheckBoxState NewState);
 	static void OnItemDoubleClicked(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static void OnSelectionChanged(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static void OnFilterTextChanged(SModularTestRunnerWindow& Window, const FText& FilterText);
+	static void ToggleDetailsPanel(SModularTestRunnerWindow& Window);
 
 	static TSharedRef<ITableRow> GenerateItemRow(SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static TSharedPtr<SWidget> GetTreeHeaderRow(const SModularTestRunnerWindow& Window);

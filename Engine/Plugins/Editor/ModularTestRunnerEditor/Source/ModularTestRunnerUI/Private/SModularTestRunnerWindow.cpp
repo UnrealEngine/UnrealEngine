@@ -33,6 +33,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
@@ -154,6 +155,7 @@ namespace ModularTestRunnerWindow::Private
 
 	constexpr FStringView ConfigName = TEXTVIEW("ModularTestRunnerWindow");
 	constexpr FStringView ExpandedItemsConfig = TEXTVIEW("ExpandedItems");
+	constexpr FStringView DetailsPanelVisibleConfig = TEXTVIEW("DetailsPanelVisible");
 
 	bool LoadExpansionStateFromConfig(TSet<FName>& Keys)
 	{
@@ -172,6 +174,20 @@ namespace ModularTestRunnerWindow::Private
 		Algo::Transform(Keys, ConfigKeys, [](const FName& Name)	{ return Name.ToString(); });
 
 		GConfig->SetArray(ConfigName.GetData(), ExpandedItemsConfig.GetData(), ConfigKeys, GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	bool LoadDetailsPanelVisibleFromConfig()
+	{
+		bool bVisible = false;
+		GConfig->GetBool(ConfigName.GetData(), DetailsPanelVisibleConfig.GetData(), bVisible, GEditorPerProjectIni);
+
+		return bVisible;
+	}
+
+	void SaveDetailsPanelVisibleToConfig(bool bVisible)
+	{
+		GConfig->SetBool(ConfigName.GetData(), DetailsPanelVisibleConfig.GetData(), bVisible, GEditorPerProjectIni);
 		GConfig->Flush(false, GEditorPerProjectIni);
 	}
 }
@@ -229,6 +245,8 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 	Args.bAllowSearch = false;
 	Args.bShowOptions = false;
 	DetailsView = PropertyModule.CreateDetailView(Args);
+
+	bDetailsPanelVisible = ModularTestRunnerWindow::Private::LoadDetailsPanelVisibleFromConfig();
 
 	SAssignNew(TreeHeaderRow, SHeaderRow)
 
@@ -320,6 +338,29 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 				+ SSegmentedControl<EMTFBackend>::Slot(EMTFBackend::MultiProcess)
 				.Text(LOCTEXT("BackendMultiProcess", "MultiProcess"))
 			]
+
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				SNew(SSpacer)
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 2.f, 0.f)
+			[
+				SAssignNew(DetailsToggleCheckbox, SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+				.ToolTipText(LOCTEXT("DetailsToggleTooltip", "Show or hide the details panel"))
+				.IsChecked(this, &SModularTestRunnerWindow::GetDetailsToggleCheckState)
+				.OnCheckStateChanged(this, &SModularTestRunnerWindow::OnDetailsToggleCheckStateChanged)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.Details"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
 		]
 
 		+ SVerticalBox::Slot()
@@ -402,7 +443,11 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 				+ SSplitter::Slot()
 				.Value(0.35f)
 				[
-					DetailsView.ToSharedRef()
+					SNew(SBox)
+					.Visibility(this, &SModularTestRunnerWindow::GetDetailsPanelVisibility)
+					[
+						DetailsView.ToSharedRef()
+					]
 				]
 			]
 
@@ -933,6 +978,28 @@ void SModularTestRunnerWindow::OnAllItemsCheckStateChanged(ECheckBoxState)
 {
 	// Slate collapses a partial-state click to Unchecked; a partial scope must arm, not clear.
 	SetCheckStateForAllItems(GetAllItemsCheckState() != ECheckBoxState::Checked);
+}
+
+EVisibility SModularTestRunnerWindow::GetDetailsPanelVisibility() const
+{
+	return bDetailsPanelVisible ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+ECheckBoxState SModularTestRunnerWindow::GetDetailsToggleCheckState() const
+{
+	return bDetailsPanelVisible ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SModularTestRunnerWindow::OnDetailsToggleCheckStateChanged(ECheckBoxState)
+{
+	ToggleDetailsPanel();
+}
+
+void SModularTestRunnerWindow::ToggleDetailsPanel()
+{
+	bDetailsPanelVisible = !bDetailsPanelVisible;
+
+	ModularTestRunnerWindow::Private::SaveDetailsPanelVisibleToConfig(bDetailsPanelVisible);
 }
 
 void SModularTestRunnerWindow::UpdateMessageLogs()

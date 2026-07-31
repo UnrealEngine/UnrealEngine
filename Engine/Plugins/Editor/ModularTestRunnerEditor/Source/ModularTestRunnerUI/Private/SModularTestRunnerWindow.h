@@ -16,6 +16,7 @@ class FModularTestViewModel;
 struct FTestLogMessage;
 class FTestItemBase;
 class IDetailsView;
+class SCheckBox;
 class SFilterSearchBox;
 class SHeaderRow;
 
@@ -71,6 +72,10 @@ private:
 	TOptional<ECheckBoxState> ComputeFilteredAllItemsCheckState() const;
 	MODULARTESTRUNNERUI_API ECheckBoxState GetAllItemsCheckState() const;
 	MODULARTESTRUNNERUI_API void OnAllItemsCheckStateChanged(ECheckBoxState NewState);
+	MODULARTESTRUNNERUI_API EVisibility GetDetailsPanelVisibility() const;
+	ECheckBoxState GetDetailsToggleCheckState() const;
+	void OnDetailsToggleCheckStateChanged(ECheckBoxState NewState);
+	MODULARTESTRUNNERUI_API void ToggleDetailsPanel();
 	const FSlateBrush* GetRunAutomationIcon() const;
 	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;
@@ -99,6 +104,8 @@ private:
 	FTestItemPtr SelectedItem;
 	TArray<TSharedRef<FTestLogMessage>> MessageLogs;
 	TSharedPtr<IDetailsView> DetailsView;
+	TSharedPtr<SCheckBox> DetailsToggleCheckbox;
+	bool bDetailsPanelVisible = false;
 
 	TSharedPtr<TFilterCollection<FTestItemPtr> > FilterCollection;
 	TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;

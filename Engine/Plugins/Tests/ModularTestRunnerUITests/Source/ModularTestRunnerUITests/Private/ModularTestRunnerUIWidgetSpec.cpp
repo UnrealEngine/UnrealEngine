@@ -16,6 +16,7 @@
 #include "IDetailsView.h"
 #include "InputCoreTypes.h"
 #include "Layout/Geometry.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Styling/StyleColors.h"
@@ -89,6 +90,21 @@ bool FModularTestRunnerWindowTestAccessor::DoesItemPassFilter(const SModularTest
 	return Window.DoesItemPassesFilters(Item);
 }
 
+bool FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(const SModularTestRunnerWindow& Window)
+{
+	return Window.bDetailsPanelVisible;
+}
+
+EVisibility FModularTestRunnerWindowTestAccessor::GetDetailsPanelVisibility(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetDetailsPanelVisibility();
+}
+
+TSharedPtr<SCheckBox> FModularTestRunnerWindowTestAccessor::GetDetailsToggleCheckbox(const SModularTestRunnerWindow& Window)
+{
+	return Window.DetailsToggleCheckbox;
+}
+
 void FModularTestRunnerWindowTestAccessor::SetCheckStateForAllItems(SModularTestRunnerWindow& Window, bool bCheckAllItems)
 {
 	Window.SetCheckStateForAllItems(bCheckAllItems);
@@ -112,6 +128,11 @@ void FModularTestRunnerWindowTestAccessor::OnSelectionChanged(SModularTestRunner
 void FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(SModularTestRunnerWindow& Window, const FText& FilterText)
 {
 	Window.OnFilterTextChanged(FilterText);
+}
+
+void FModularTestRunnerWindowTestAccessor::ToggleDetailsPanel(SModularTestRunnerWindow& Window)
+{
+	Window.ToggleDetailsPanel();
 }
 
 TSharedRef<ITableRow> FModularTestRunnerWindowTestAccessor::GenerateItemRow(SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
@@ -442,6 +463,46 @@ namespace
 
 		return Status;
 	}
+
+	constexpr FStringView DetailsPanelConfigSection = TEXTVIEW("ModularTestRunnerWindow");
+	constexpr FStringView DetailsPanelConfigKey = TEXTVIEW("DetailsPanelVisible");
+
+	// The persisted toggle is editor-global, so an It that reads the default has to clear it before the read.
+	void ClearPersistedDetailsPanelState()
+	{
+		GConfig->RemoveKey(DetailsPanelConfigSection.GetData(), DetailsPanelConfigKey.GetData(), GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	// Unset separates a key the toggle never wrote from one it wrote false.
+	TOptional<bool> ReadPersistedDetailsPanelState()
+	{
+		bool bPersisted = false;
+		if (GConfig->GetBool(DetailsPanelConfigSection.GetData(), DetailsPanelConfigKey.GetData(), bPersisted, GEditorPerProjectIni))
+		{
+			return bPersisted;
+		}
+
+		return TOptional<bool>();
+	}
+
+	void WritePersistedDetailsPanelState(bool bVisible)
+	{
+		GConfig->SetBool(DetailsPanelConfigSection.GetData(), DetailsPanelConfigKey.GetData(), bVisible, GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	// The key belongs to whoever runs the spec, so an unset snapshot has to leave it absent rather than written false.
+	void RestorePersistedDetailsPanelState(const TOptional<bool>& Snapshot)
+	{
+		if (Snapshot.IsSet())
+		{
+			WritePersistedDetailsPanelState(Snapshot.GetValue());
+			return;
+		}
+
+		ClearPersistedDetailsPanelState();
+	}
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER
@@ -766,6 +827,43 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			TEST_ASSERT_TRUE(TEXT("An empty filter scope reads unchecked"), FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(*Runner) == ECheckBoxState::Unchecked);
 		});
+
+		It(TEXT("Widget_AllItemsFoldIgnoresContextExcludedLeaf"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			const TSharedPtr<FTestCaseItem> ApplicableLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> ExcludedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIServerOnlyTest>());
+			Suite->AddChild(ApplicableLeaf);
+			Suite->AddChild(ExcludedLeaf);
+
+			TEST_REQUIRE_TRUE(TEXT("The smoke leaf is context-applicable and armed in the editor host"), ApplicableLeaf->IsValid() && ApplicableLeaf->IsChecked());
+			TEST_REQUIRE_FALSE(TEXT("The server-only leaf is context-excluded in the editor host"), ExcludedLeaf->IsValid());
+			TEST_REQUIRE_TRUE(TEXT("The context-excluded leaf is still born checked, so only its validity can keep it out of the fold"), ExcludedLeaf->IsChecked());
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_REQUIRE_TRUE(TEXT("No filter has been built, so the excluded leaf sits inside the fold's visibility scope and only its validity can keep it out"), FModularTestRunnerWindowTestAccessor::GetFilteredRootItems(*Runner).IsEmpty());
+
+			TEST_ASSERT_TRUE(TEXT("An unfiltered fold reads checked, leaving the context-excluded leaf out of the aggregate"), FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(*Runner) == ECheckBoxState::Checked);
+
+			// Both leaves checked reads checked either way; only a diverging excluded leaf can prove the fold gates on validity.
+			ExcludedLeaf->SetChecked(false);
+			TEST_REQUIRE_FALSE(TEXT("The context-excluded leaf takes the uncheck"), ExcludedLeaf->IsChecked());
+
+			TEST_ASSERT_TRUE(TEXT("An excluded leaf whose state diverges from the fold still stays out of it"), FModularTestRunnerWindowTestAccessor::GetAllItemsCheckState(*Runner) == ECheckBoxState::Checked);
+		});
 	});
 
 	Describe(TEXT("OnGenerateRow"), [this]()
@@ -917,6 +1015,118 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			UObject* Details = FModularTestRunnerWindowTestAccessor::GetSelectedDetailsObject(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("Selection populates the details panel"), Details != nullptr);
 			TEST_ASSERT_TRUE(TEXT("The details object matches the selected item type"), Details->IsA<UTestCaseDetailsObject>());
+		});
+	});
+
+	Describe(TEXT("DetailsPanelToggle"), [this]()
+	{
+		It(TEXT("Widget_DetailsPanelHiddenByDefaultAndToggles"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TOptional<bool> SavedDetailsPanelState = ReadPersistedDetailsPanelState();
+			ClearPersistedDetailsPanelState();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedDetailsPanelState(SavedDetailsPanelState);
+			};
+
+			// The window has to be built after the clear so Construct reads the cleared config rather than a state this It never set.
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_ASSERT_FALSE(TEXT("The details panel starts hidden"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
+
+			FModularTestRunnerWindowTestAccessor::ToggleDetailsPanel(*Runner);
+			TEST_ASSERT_TRUE(TEXT("Toggling shows the details panel"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
+
+			const TOptional<bool> PersistedWhenShown = ReadPersistedDetailsPanelState();
+			TEST_REQUIRE_TRUE(TEXT("Showing the panel writes the editor config"), PersistedWhenShown.IsSet());
+			TEST_ASSERT_TRUE(TEXT("The persisted state matches the shown panel"), PersistedWhenShown.GetValue());
+
+			FModularTestRunnerWindowTestAccessor::ToggleDetailsPanel(*Runner);
+			TEST_ASSERT_FALSE(TEXT("Toggling again hides it"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
+
+			const TOptional<bool> PersistedWhenHidden = ReadPersistedDetailsPanelState();
+			TEST_REQUIRE_TRUE(TEXT("Hiding the panel writes the editor config too"), PersistedWhenHidden.IsSet());
+			TEST_ASSERT_FALSE(TEXT("The persisted state matches the hidden panel"), PersistedWhenHidden.GetValue());
+		});
+
+		It(TEXT("Widget_DetailsPanelPopulatesWhileHidden"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TOptional<bool> SavedDetailsPanelState = ReadPersistedDetailsPanelState();
+			ClearPersistedDetailsPanelState();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedDetailsPanelState(SavedDetailsPanelState);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FTestCaseItem> Leaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_REQUIRE_FALSE(TEXT("The details panel is hidden before the selection"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
+
+			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, Leaf);
+
+			// A hidden panel still tracks the selection, so opening it later shows the current row instead of an empty view.
+			UObject* Details = FModularTestRunnerWindowTestAccessor::GetSelectedDetailsObject(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("Selection populates the details panel while it is hidden"), Details != nullptr);
+			TEST_ASSERT_TRUE(TEXT("The details object matches the selected item type"), Details->IsA<UTestCaseDetailsObject>());
+			TEST_ASSERT_FALSE(TEXT("Populating the hidden panel never opens it"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
+		});
+
+		It(TEXT("Widget_DetailsPanelRestoresPersistedVisibleState"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TOptional<bool> SavedDetailsPanelState = ReadPersistedDetailsPanelState();
+			WritePersistedDetailsPanelState(true);
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedDetailsPanelState(SavedDetailsPanelState);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_REQUIRE_TRUE(TEXT("A persisted shown state loads the panel visible"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
+			TEST_ASSERT_TRUE(TEXT("The loaded state maps the details slot to visible"), FModularTestRunnerWindowTestAccessor::GetDetailsPanelVisibility(*Runner) == EVisibility::Visible);
+
+			const TSharedPtr<SCheckBox> ToggleCheckbox = FModularTestRunnerWindowTestAccessor::GetDetailsToggleCheckbox(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The toolbar hosts a details toggle"), ToggleCheckbox.IsValid());
+
+			ToggleCheckbox->SlatePrepass();
+			TEST_ASSERT_TRUE(TEXT("The toolbar toggle renders checked while the panel is shown"), ToggleCheckbox->GetCheckedState() == ECheckBoxState::Checked);
+
+			ToggleCheckbox->ToggleCheckedState();
+
+			TEST_ASSERT_FALSE(TEXT("Clicking the real toolbar toggle hides the panel"), FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(*Runner));
+			TEST_ASSERT_TRUE(TEXT("Hiding the panel maps the details slot to collapsed"), FModularTestRunnerWindowTestAccessor::GetDetailsPanelVisibility(*Runner) == EVisibility::Collapsed);
 		});
 	});
 
