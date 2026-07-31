@@ -1,0 +1,25 @@
+{
+	"FileVersion": 1,
+	"Version": 0,
+	"VersionName": "0.0",
+	"FriendlyName": "Audio Test Helper",
+	"Description": "Reusable audio test utilities (signal generation, buffer comparison, and A/B performance-regression measurement) shared across audio test modules.",
+	"Category": "Audio",
+	"CreatedBy": "Epic Games Inc.",
+	"CreatedByURL": "http://epicgames.com",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EnabledByDefault": false,
+	"CanContainContent": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "AudioTestHelper",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}

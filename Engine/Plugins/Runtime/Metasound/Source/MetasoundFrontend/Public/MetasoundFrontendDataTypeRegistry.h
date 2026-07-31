@@ -142,7 +142,34 @@ namespace Metasound
 		};
 
 		struct IPolymorphicDataTypeInterface;
-	
+
+#if WITH_DEV_AUTOMATION_TESTS
+		/** Optional per data type test support. A registry entry returns null for types that
+		 * cannot be compared or fuzzed generically, so callers skip those types. 
+		 */
+		struct IDataTypeTestInterface
+		{
+			virtual ~IDataTypeTestInterface() = default;
+
+			/** Returns whether AreEqual is meaningful for this data type. */
+			virtual bool SupportsEquality() const = 0;
+
+			/** Compares two data references of this type. A tolerance above zero is honored for the
+			 * floating point types (float, FTime, FAudioBuffer), and any tolerance at or below zero
+			 * forces an exact comparison for every type.
+			 */
+			virtual bool AreEqual(const FAnyDataReference& InLHS, const FAnyDataReference& InRHS, float InTolerance) const = 0;
+
+			virtual FString ToString(const FAnyDataReference& InDataRef) const = 0;
+
+			/** Returns whether SetRandom produces a value for this data type. */
+			virtual bool SupportsRandom() const = 0;
+
+			/** Writes a randomized value of this type. This is the fuzz hook for generating varied inputs. */
+			virtual void SetRandom(const FOperatorSettings& InSettings, const FAnyDataReference& InDataRef) const = 0;
+		};
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 		/** Registry entry interface for a MetaSound data type. */
 		class IDataTypeRegistryEntry
 		{
@@ -266,6 +293,14 @@ namespace Metasound
 			/** Clone this registry entry. */
 			UE_DEPRECATED(5.6, "Cloning is not required for IDataTypeRegistryEntries")
 			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const { return nullptr; }
+
+#if WITH_DEV_AUTOMATION_TESTS
+			/** Return optional test support for this data type, or null when the type cannot be
+			 * compared or fuzzed generically. Non pure with a null default so the many other
+			 * registry entry implementations compile unchanged. 
+			 */
+			virtual TSharedPtr<const IDataTypeTestInterface> GetTestInterface() const { return nullptr; }
+#endif // WITH_DEV_AUTOMATION_TESTS
 		};
 
 		class IDataTypeRegistry
@@ -396,6 +431,22 @@ namespace Metasound
 			virtual TUniquePtr<INode> CreateVariableMutatorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
 			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
 			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
+
+#if WITH_DEV_AUTOMATION_TESTS
+			/** Return optional test support for a data type, or null when unsupported. Reuses
+			 * FindDataTypeRegistryEntry so it works for any registry implementation without editing
+			 * the concrete registry.
+			 */
+			virtual TSharedPtr<const IDataTypeTestInterface> GetTestInterfaceForDataType(const FName& InDataType) const
+			{
+				if (const IDataTypeRegistryEntry* Entry = FindDataTypeRegistryEntry(InDataType))
+				{
+					return Entry->GetTestInterface();
+				}
+
+				return nullptr;
+			}
+#endif // WITH_DEV_AUTOMATION_TESTS
 		};
 
 		/**

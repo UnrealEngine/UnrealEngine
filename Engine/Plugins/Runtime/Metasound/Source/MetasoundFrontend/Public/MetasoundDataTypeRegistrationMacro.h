@@ -14,6 +14,9 @@
 #include "MetasoundEnum.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDataTypeTraits.h"
+#if WITH_DEV_AUTOMATION_TESTS
+#include "MetasoundFrontendDataTypeTestSupport.h"
+#endif // WITH_DEV_AUTOMATION_TESTS
 #include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundInputNode.h"
@@ -440,6 +443,21 @@ namespace Metasound::Frontend
 					}
 				}
 
+#if WITH_DEV_AUTOMATION_TESTS
+				// Build the optional per type test support used for equality checks and fuzzed inputs. Only concrete
+				// parsable types get an interface, matching the gating on CreateDataReference, so proxy only, abstract
+				// and variable types simply get none. Present only in dev and automation builds.
+				void InitTestInterface()
+				{
+					if constexpr (bIsParsable && !std::is_abstract<TDataType>::value)
+					{
+						this->TestInterface = MakeShared<TDataTypeTestInterface<TDataType>>();
+					}
+				}
+
+				TSharedPtr<const IDataTypeTestInterface> TestInterface;
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 				void InitNodeClasses()
 				{
 					// Create class info using prototype node
@@ -489,11 +507,21 @@ namespace Metasound::Frontend
 				{
 					InitRawAssignmentFunction();
 					InitLiteralAssignmentFunction();
+#if WITH_DEV_AUTOMATION_TESTS
+					InitTestInterface();
+#endif // WITH_DEV_AUTOMATION_TESTS
 					InitNodeClasses();
 					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 					InitPolymorphicInterface();
 					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				}
+
+#if WITH_DEV_AUTOMATION_TESTS
+				virtual TSharedPtr<const IDataTypeTestInterface> GetTestInterface() const override
+				{
+					return TestInterface;
+				}
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 				virtual TUniquePtr<INode> CreateInputNode(FNodeData InNodeData) const override
 				{
