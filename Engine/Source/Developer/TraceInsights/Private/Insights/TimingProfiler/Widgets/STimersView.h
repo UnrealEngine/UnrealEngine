@@ -23,6 +23,7 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+class FInsightsSettings;
 class FMenuBuilder;
 class FUICommandList;
 
@@ -413,6 +414,12 @@ private:
 	void SaveVisibleColumnsSettings();
 	void LoadSettings();
 	void LoadVisibleColumnsSettings();
+
+	/** Selects, from the given settings, the visible columns list for the current aggregation mode. */
+	const TArray<FString>& SelectVisibleColumnsSetting(const FInsightsSettings& Source) const;
+
+	/** Hides all hideable columns, then shows only the ones in the given list. */
+	void ApplyVisibleColumns(const TArray<FString>& Columns);
 
 	void SetTimingViewFrameType();
 

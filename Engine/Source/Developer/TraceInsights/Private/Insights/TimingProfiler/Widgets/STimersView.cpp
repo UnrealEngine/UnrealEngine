@@ -2809,23 +2809,13 @@ bool STimersView::ContextMenu_ResetColumns_CanExecute() const
 
 void STimersView::ContextMenu_ResetColumns_Execute()
 {
-	ColumnBeingSorted = GetDefaultColumnBeingSorted();
-	ColumnSortMode = GetDefaultColumnSortMode();
-	UpdateCurrentSortingByColumn();
+	const FInsightsSettings& Defaults = FInsightsManager::Get()->GetSettings().GetDefaults();
+	ApplyVisibleColumns(SelectVisibleColumnsSetting(Defaults));
 
-	for (const TSharedRef<FTableColumn>& ColumnRef : Table->GetColumns())
-	{
-		const FTableColumn& Column = *ColumnRef;
+	SaveVisibleColumnsSettings();
 
-		if (Column.ShouldBeVisible() && !Column.IsVisible())
-		{
-			ShowColumn(Column.GetId());
-		}
-		else if (!Column.ShouldBeVisible() && Column.IsVisible())
-		{
-			HideColumn(Column.GetId());
-		}
-	}
+	SetSortModeForColumn(GetDefaultColumnBeingSorted(), GetDefaultColumnSortMode());
+	TreeView_Refresh();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4125,24 +4115,30 @@ void STimersView::SaveSettings()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::LoadVisibleColumnsSettings()
+const TArray<FString>& STimersView::SelectVisibleColumnsSetting(const FInsightsSettings& Source) const
 {
-	FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	TArray<FString> Columns;
-
 	switch (GetAggregationMode())
 	{
-		case ETimerAggregationMode::Instance:
-			Columns = Settings.GetTimersViewInstanceVisibleColumns();
-			break;
 		case ETimerAggregationMode::GameFrame:
-			Columns = Settings.GetTimersViewGameFrameVisibleColumns();
-			break;
+			return Source.GetTimersViewGameFrameVisibleColumns();
 		case ETimerAggregationMode::RenderingFrame:
-			Columns = Settings.GetTimersViewRenderingFrameVisibleColumns();
-			break;
+			return Source.GetTimersViewRenderingFrameVisibleColumns();
+		default:
+			return Source.GetTimersViewInstanceVisibleColumns();
 	}
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::LoadVisibleColumnsSettings()
+{
+	ApplyVisibleColumns(SelectVisibleColumnsSetting(FInsightsManager::Get()->GetSettings()));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimersView::ApplyVisibleColumns(const TArray<FString>& Columns)
+{
 	for (const TSharedRef<FTableColumn>& ColumnRef : Table->GetColumns())
 	{
 		if (ColumnRef->CanBeHidden())
@@ -4153,7 +4149,11 @@ void STimersView::LoadVisibleColumnsSettings()
 
 	for (const FString& Column : Columns)
 	{
-		ShowColumn(FName(Column));
+		const FName ColumnId(Column);
+		if (Table->FindColumn(ColumnId).IsValid())
+		{
+			ShowColumn(ColumnId);
+		}
 	}
 }
 

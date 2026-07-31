@@ -21,6 +21,7 @@
 #include "Insights/TimingProfiler/ViewModels/TimerGroupingAndSorting.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 
+class FInsightsSettings;
 class FMenuBuilder;
 class FUICommandList;
 class SDockTab;
@@ -160,6 +161,12 @@ private:
 	void SaveVisibleColumnsSettings() const;
 
 	const TArray<FString>& GetVisibleColumnsSetting() const;
+
+	/** Selects, from the given settings, the visible columns list for the current (TreeType, AggregationMode) combination. */
+	const TArray<FString>& SelectVisibleColumnsSetting(const FInsightsSettings& Source) const;
+
+	/** Hides all hideable columns, then shows only the ones in the given list. */
+	void ApplyVisibleColumns(const TArray<FString>& Columns);
 
 	FText GetColumnHeaderText(const FName ColumnId) const;
 

@@ -871,27 +871,29 @@ void STimerTreeView::InitializeAndShowHeaderColumns()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+const TArray<FString>& STimerTreeView::SelectVisibleColumnsSetting(const FInsightsSettings& Source) const
+{
+	const bool bIsCallers = (TreeType == ETreeType::Callers);
+
+	switch (AggregationMode)
+	{
+	case ETimerAggregationMode::GameFrame:
+		return bIsCallers ? Source.GetCallersViewGameFrameVisibleColumns() : Source.GetCalleesViewGameFrameVisibleColumns();
+	case ETimerAggregationMode::RenderingFrame:
+		return bIsCallers ? Source.GetCallersViewRenderingFrameVisibleColumns() : Source.GetCalleesViewRenderingFrameVisibleColumns();
+	default:
+		return bIsCallers ? Source.GetCallersViewInstanceVisibleColumns() : Source.GetCalleesViewInstanceVisibleColumns();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 const TArray<FString>& STimerTreeView::GetVisibleColumnsSetting() const
 {
 	const FInsightsSettings& Settings = FInsightsManager::Get()->GetSettings();
-	const FInsightsSettings& Defaults = Settings.GetDefaults();
-	const bool bIsCallers = (TreeType == ETreeType::Callers);
 
-	auto Select = [bIsCallers, this](const FInsightsSettings& Source) -> const TArray<FString>&
-	{
-		switch (AggregationMode)
-		{
-		case ETimerAggregationMode::GameFrame:
-			return bIsCallers ? Source.GetCallersViewGameFrameVisibleColumns() : Source.GetCalleesViewGameFrameVisibleColumns();
-		case ETimerAggregationMode::RenderingFrame:
-			return bIsCallers ? Source.GetCallersViewRenderingFrameVisibleColumns() : Source.GetCalleesViewRenderingFrameVisibleColumns();
-		default:
-			return bIsCallers ? Source.GetCallersViewInstanceVisibleColumns() : Source.GetCalleesViewInstanceVisibleColumns();
-		}
-	};
-
-	const TArray<FString>& Columns = Select(Settings);
-	return Columns.Num() > 0 ? Columns : Select(Defaults);
+	const TArray<FString>& Columns = SelectVisibleColumnsSetting(Settings);
+	return Columns.Num() > 0 ? Columns : SelectVisibleColumnsSetting(Settings.GetDefaults());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -912,8 +914,13 @@ void STimerTreeView::SetAggregationMode(ETimerAggregationMode InAggregationMode)
 
 void STimerTreeView::LoadVisibleColumnsSettings()
 {
-	const TArray<FString>& Columns = GetVisibleColumnsSetting();
+	ApplyVisibleColumns(GetVisibleColumnsSetting());
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void STimerTreeView::ApplyVisibleColumns(const TArray<FString>& Columns)
+{
 	for (const TSharedRef<FTableColumn>& ColumnRef : Table->GetColumns())
 	{
 		if (ColumnRef->CanBeHidden())
@@ -1688,23 +1695,13 @@ bool STimerTreeView::ContextMenu_ResetColumns_CanExecute() const
 
 void STimerTreeView::ContextMenu_ResetColumns_Execute()
 {
-	ColumnBeingSorted = GetDefaultColumnBeingSorted();
-	ColumnSortMode = GetDefaultColumnSortMode();
-	UpdateCurrentSortingByColumn();
+	const FInsightsSettings& Defaults = FInsightsManager::Get()->GetSettings().GetDefaults();
+	ApplyVisibleColumns(SelectVisibleColumnsSetting(Defaults));
 
-	for (const TSharedRef<FTableColumn>& ColumnRef : Table->GetColumns())
-	{
-		const FTableColumn& Column = *ColumnRef;
+	SaveVisibleColumnsSettings();
 
-		if (Column.ShouldBeVisible() && !Column.IsVisible())
-		{
-			ShowColumn(Column.GetId());
-		}
-		else if (!Column.ShouldBeVisible() && Column.IsVisible())
-		{
-			HideColumn(Column.GetId());
-		}
-	}
+	SetSortModeForColumn(GetDefaultColumnBeingSorted(), GetDefaultColumnSortMode());
+	TreeView_Refresh();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
