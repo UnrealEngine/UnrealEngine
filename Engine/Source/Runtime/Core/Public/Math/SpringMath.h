@@ -686,6 +686,12 @@ public:
 		}
 	}
 
+#ifdef _MSC_VER
+#pragma warning (push)
+	// Disable possible division by 0 warning
+#pragma warning (disable : 4723)
+#endif
+
 	/** Estimates the time in the future at which a character driven by a critical spring will reach zero acceleration. */
 	static inline TOptional<float> SpringCharacterStoppingInflectionTime(const float InitialVelocity, const float InitialAcceleration, const float SmoothingTime)
 	{
