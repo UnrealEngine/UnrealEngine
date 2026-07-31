@@ -215,7 +215,7 @@ void UWorldPartitionEditorSettings::SetAdvancedMode(bool bInAdvancedMode)
 
 void UWorldPartitionEditorSettings::TriggerPropertyChangeEvent(FName PropertyName)
 {
-	FPropertyChangedEvent PCE(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UWorldPartitionEditorSettings, CommandletClass)), EPropertyChangeType::ValueSet);
+	FPropertyChangedEvent PCE(GetClass()->FindPropertyByName(PropertyName), EPropertyChangeType::ValueSet);
 	PostEditChangeProperty(PCE);
 }
 
