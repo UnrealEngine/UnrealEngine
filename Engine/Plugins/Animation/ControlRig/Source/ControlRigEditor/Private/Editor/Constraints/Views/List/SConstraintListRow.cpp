@@ -7,7 +7,6 @@
 #include "Editor/Constraints/ViewModels/BakeConstraintsViewModel.h"
 #include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
 #include "DetailsViewArgs.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
 #include "IStructureDetailsView.h"
@@ -22,6 +21,7 @@
 #include "Transform/TransformConstraint.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -70,11 +70,16 @@ void SConstraintListRow::Construct(
 
 TSharedRef<SWidget> SConstraintListRow::MakeRowContent(const FArguments& InArgs)
 {
-	return SNew(SBorder)
-	.BorderImage(this, &SConstraintListRow::GetRowBackgroundBrush)
-	.Padding(FMargin(4.f, 2.f))
+	return SAssignNew(ContextMenuAnchor, SMenuAnchor)
+	// Below the row, flipping above automatically when the row is near the screen bottom.
+	.Placement(MenuPlacement_BelowAnchor)
+	.OnGetMenuContent(this, &SConstraintListRow::CreateContextMenu)
 	[
-		SNew(SHorizontalBox)
+		SNew(SBorder)
+		.BorderImage(this, &SConstraintListRow::GetRowBackgroundBrush)
+		.Padding(FMargin(4.f, 2.f))
+		[
+			SNew(SHorizontalBox)
 
 		// Drag handle for reordering.
 		+ SHorizontalBox::Slot()
@@ -105,6 +110,7 @@ TSharedRef<SWidget> SConstraintListRow::MakeRowContent(const FArguments& InArgs)
 		.Padding(FMargin(8.f, 0.f, 0.f, 0.f))
 		[
 			CreateButtonArea(InArgs)
+		]
 		]
 	];
 }
@@ -154,19 +160,14 @@ FReply SConstraintListRow::OnDeleteClicked()
 
 FReply SConstraintListRow::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+	// The anchor summons CreateContextMenu() lazily and re-fits it on screen each tick; guard here so we don't open an
+	// empty popup for a row whose menu would have no content.
+	const UTickableConstraint* Constraint = Item.IsValid() ? Item->Constraint.Get() : nullptr;
+	const bool bCanShowMenu = Constraint != nullptr;
+	
+	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && bCanShowMenu)
 	{
-		const TSharedRef<SWidget> MenuContent = CreateContextMenu();
-		if (MenuContent != SNullWidget::NullWidget)
-		{
-			FSlateApplication::Get().PushMenu(
-				AsShared(),
-				FWidgetPath(),
-				MenuContent,
-				MouseEvent.GetScreenSpacePosition(),
-				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
-				);
-		}
+		ContextMenuAnchor->SetIsOpen(true);
 		return FReply::Handled();
 	}
 
@@ -306,8 +307,7 @@ TSharedRef<SWidget> SConstraintListRow::CreateConstraintDetailsView(UTickableCon
 
 	DetailsView->SetObject(InConstraint);
 
-	// The width override forces a desired size now; the details view otherwise defers sizing to next tick, which
-	// would misplace the menu when summoned near a screen edge.
+	// Give the menu a consistent width; a details view left to its own devices reports a narrow width on the first frame.
 	return SNew(SBox).WidthOverride(480.f)[ DetailsView ];
 }
 
@@ -347,8 +347,7 @@ TSharedRef<SWidget> SConstraintListRow::CreateQuickBakeSettingsView(const TShare
 
 	DetailsView->SetStructureData(InViewModel->GetQuickBakeSettings());
 
-	// The width override forces a desired size now; the details view otherwise defers sizing to next tick, which
-	// would misplace the menu when summoned near a screen edge.
+	// Give the menu a consistent width; a details view left to its own devices reports a narrow width on the first frame.
 	return SNew(SBox).WidthOverride(480.f)[ DetailsView->GetWidget().ToSharedRef() ];
 }
 }
