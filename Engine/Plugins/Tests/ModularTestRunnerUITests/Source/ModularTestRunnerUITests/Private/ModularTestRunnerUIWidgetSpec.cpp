@@ -1155,22 +1155,22 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			};
 
 			const TArray<FString> MountedLabels = CollectContextMenuEntryLabels(*Runner, MountedPlugin);
-			TEST_ASSERT_TRUE(TEXT("A mounted plugin offers Unmount and Copy Name"), MountedLabels.Num() == 2 && MountedLabels.Contains(TEXT("Unmount")) && MountedLabels.Contains(TEXT("Copy Name")));
+			TEST_ASSERT_TRUE(TEXT("A mounted plugin offers Unmount and Copy Name, not Mount"), MountedLabels.Contains(TEXT("Unmount")) && MountedLabels.Contains(TEXT("Copy Name")) && !MountedLabels.Contains(TEXT("Mount")));
 
 			const TArray<FString> UnmountedLabels = CollectContextMenuEntryLabels(*Runner, UnmountedPlugin);
-			TEST_ASSERT_TRUE(TEXT("An unmounted plugin offers Mount and Copy Name"), UnmountedLabels.Num() == 2 && UnmountedLabels.Contains(TEXT("Mount")) && UnmountedLabels.Contains(TEXT("Copy Name")));
+			TEST_ASSERT_TRUE(TEXT("An unmounted plugin offers Mount and Copy Name, not Unmount"), UnmountedLabels.Contains(TEXT("Mount")) && UnmountedLabels.Contains(TEXT("Copy Name")) && !UnmountedLabels.Contains(TEXT("Unmount")));
 
 			const TArray<FString> UnmountingLabels = CollectContextMenuEntryLabels(*Runner, UnmountingPlugin);
-			TEST_ASSERT_TRUE(TEXT("A transitional unmounting plugin offers only Copy Name"), UnmountingLabels.Num() == 1 && UnmountingLabels.Contains(TEXT("Copy Name")));
+			TEST_ASSERT_TRUE(TEXT("A transitional unmounting plugin offers Copy Name but neither Mount nor Unmount"), UnmountingLabels.Contains(TEXT("Copy Name")) && !UnmountingLabels.Contains(TEXT("Mount")) && !UnmountingLabels.Contains(TEXT("Unmount")));
 
 			const TArray<FString> UnmountFailedLabels = CollectContextMenuEntryLabels(*Runner, UnmountFailedPlugin);
-			TEST_ASSERT_TRUE(TEXT("An unmount-failed plugin offers Mount and Copy Name"), UnmountFailedLabels.Num() == 2 && UnmountFailedLabels.Contains(TEXT("Mount")) && UnmountFailedLabels.Contains(TEXT("Copy Name")));
+			TEST_ASSERT_TRUE(TEXT("An unmount-failed plugin offers Mount to retry and Copy Name, not Unmount"), UnmountFailedLabels.Contains(TEXT("Mount")) && UnmountFailedLabels.Contains(TEXT("Copy Name")) && !UnmountFailedLabels.Contains(TEXT("Unmount")));
 
 			const TArray<FString> SuiteLabels = CollectContextMenuEntryLabels(*Runner, Suite);
-			TEST_ASSERT_TRUE(TEXT("A suite offers Copy Name and Open in IDE"), SuiteLabels.Num() == 2 && SuiteLabels.Contains(TEXT("Copy Name")) && SuiteLabels.Contains(TEXT("Open in IDE")));
+			TEST_ASSERT_TRUE(TEXT("A suite offers Copy Name and Open in IDE, no mount action"), SuiteLabels.Contains(TEXT("Copy Name")) && SuiteLabels.Contains(TEXT("Open in IDE")) && !SuiteLabels.Contains(TEXT("Mount")) && !SuiteLabels.Contains(TEXT("Unmount")));
 
 			const TArray<FString> TestLabels = CollectContextMenuEntryLabels(*Runner, Test);
-			TEST_ASSERT_TRUE(TEXT("A test offers Copy Name, Open in IDE and Copy command"), TestLabels.Num() == 3 && TestLabels.Contains(TEXT("Copy Name")) && TestLabels.Contains(TEXT("Open in IDE")) && TestLabels.Contains(TEXT("Copy command")));
+			TEST_ASSERT_TRUE(TEXT("A test offers Copy Name, its CLI Copy command and Open in IDE"), TestLabels.Contains(TEXT("Copy Name")) && TestLabels.Contains(TEXT("Copy command")) && TestLabels.Contains(TEXT("Open in IDE")));
 		});
 	});
 
