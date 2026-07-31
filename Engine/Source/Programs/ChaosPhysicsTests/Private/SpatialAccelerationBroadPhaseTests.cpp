@@ -28,7 +28,9 @@ namespace Chaos
 		};
 		FImplicitObjectPtr UnionImplicit = FImplicitObjectPtr(new FImplicitObjectUnion(MoveTemp(Geometry)));
 		FSingleParticlePhysicsProxy* UnionProxy0 = Scene.AddKinematicProxy(TEXT("Union0"), FTransform3d(FVector3d(0, 0, 0)), UnionImplicit);
-		FSingleParticlePhysicsProxy* UnionProxy1 = Scene.AddDynamicProxy(TEXT("Union1"), FTransform3d(FVector3d(0, 0, 60)), UnionImplicit);
+		// Note: Proxies cannot share an implicit so we must deep copy. There is a race condition due to a parallel for if this happens.
+		// The race is between SetAllowBVH (calls CheckNotLocked) and LockGeometry.
+		FSingleParticlePhysicsProxy* UnionProxy1 = Scene.AddDynamicProxy(TEXT("Union1"), FTransform3d(FVector3d(0, 0, 60)), UnionImplicit->DeepCopyGeometry());
 
 		Private::FCollisionConstraintAllocator CollisionAllocator;
 		CollisionAllocator.SetMaxContexts(1);
@@ -76,10 +78,10 @@ namespace Chaos
 			SetShapeFilter(UnionProxy1, 0, 3, EFilterFlags::All, 0b00100);
 			SetShapeFilter(UnionProxy1, 1, 3, EFilterFlags::All, 0b01000);
 
-			// Test where Shape10 should overlap Shape00.
 			Scene.TickSolver(Dt);
 			CHECK(BroadPhase.GetNumBroadPhasePairs() == 1);
 
+			// Test where Shape10 should overlap Shape00.
 			SetShapeFilter(UnionProxy0, 0, 1, EFilterFlags::All, 0b01000);
 			SetShapeFilter(UnionProxy0, 1, 2, EFilterFlags::All, 0b01000);
 			SetShapeFilter(UnionProxy1, 0, 3, EFilterFlags::All, 0b00010);
@@ -104,10 +106,10 @@ namespace Chaos
 			SetShapeFilter(UnionProxy0, 0, 3, EFilterFlags::All, 0b00100);
 			SetShapeFilter(UnionProxy0, 1, 3, EFilterFlags::All, 0b01000);
 
-			// Test where Shape00 should overlap Shape10
 			Scene.TickSolver(Dt);
 			CHECK(BroadPhase.GetNumBroadPhasePairs() == 1);
 
+			// Test where Shape00 should overlap Shape10
 			SetShapeFilter(UnionProxy1, 0, 1, EFilterFlags::All, 0b01000);
 			SetShapeFilter(UnionProxy1, 1, 2, EFilterFlags::All, 0b01000);
 			SetShapeFilter(UnionProxy0, 0, 3, EFilterFlags::All, 0b00010);
