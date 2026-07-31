@@ -84,7 +84,7 @@ public:
 	 * @return Wall-clock frame time plus per-thread and GPU times for the most
 	 *         recently completed frame.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "StatsToolset")
 	static FFrameTimings GetFrameTimings();
 
 	/**
@@ -95,14 +95,14 @@ public:
 	 * @param MinInclusiveMs  Drop nodes (and subtrees) below this. 0 = full tree.
 	 * @return Async result that completes with the captured tree.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "StatsToolset")
 	static UStatsFrameTreeResult* GetFrameTree(float MinInclusiveMs = 0.05f);
 
 	/**
 	 * Enumerates registered stat groups. Names are STATGROUP_-prefixed and
 	 * match the argument accepted by GetStatCounters.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "StatsToolset")
 	static TArray<FString> ListStatGroups();
 
 	/**
@@ -114,6 +114,6 @@ public:
 	 * @param bIncludeZero  Include counters whose sampled value is 0.
 	 * @return Async result completing with the counter list.
 	 */
-	UFUNCTION(meta = (AIRuntimeCallable), Category = "StatsToolset")
+	UFUNCTION(meta = (AIRuntimeCallable, AIAccessMode = "Read"), Category = "StatsToolset")
 	static UStatCountersResult* GetStatCounters(const FString& GroupName, bool bIncludeZero = false);
 };

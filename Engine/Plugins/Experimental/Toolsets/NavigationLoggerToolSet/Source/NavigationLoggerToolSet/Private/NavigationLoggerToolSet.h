@@ -18,19 +18,19 @@ public:
 	 *  @param bCaptureCallstack Capture a C++ callstack on each FocusReceived (heavier).
 	 *  @param bCaptureCommonUIIntent Attach CommonUI active-root/input-mode intent to focus records.
 	 *  @param BufferSize Ring buffer capacity (oldest events drop when full). */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Control")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SlateNav|Control")
 	static void StartFocusRecording(bool bCaptureCallstack = true, bool bCaptureCommonUIIntent = true, int32 BufferSize = 16384);
 
 	/** Stop recording; the buffer is retained for querying. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Control")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SlateNav|Control")
 	static void StopFocusRecording();
 
 	/** Clear all recorded events. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Control")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "SlateNav|Control")
 	static void ClearFocusLog();
 
 	/** Recording status: on/off, record count, dropped count, time span. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateNav|Query")
 	static FNavLogStatus GetFocusLogStatus();
 
 	/** Recent events (newest first), filtered.
@@ -40,18 +40,18 @@ public:
 	 *  @param UserIndex -1 = all users.
 	 *  @param MaxCount Maximum records to return.
 	 *  @param bIncludePath false = omit the widget path (leaf + cause + intent only) for cheap bulk browsing. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateNav|Query")
 	static TArray<FNavLogRecord> GetFocusEvents(const FString& WidgetNameFilter, const FString& EventTypeFilter, const FString& FocusCauseFilter = TEXT(""), int32 UserIndex = -1, int32 MaxCount = 50, bool bIncludePath = true);
 
 	/** Reconstruct the causal chain (input -> navigation -> focus + intent + callstack) that gave a widget focus.
 	 *  @param WidgetName Case-insensitive substring identifying the widget that received focus.
 	 *  @param OccurrenceFromEnd 0 = most recent time it received focus, 1 = the time before, etc. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateNav|Query")
 	static FFocusPathResult ReconstructFocusPath(const FString& WidgetName, int32 OccurrenceFromEnd = 0);
 
 	/** What has focus RIGHT NOW for a user, queried live from Slate, with its full widget path.
 	 *  @param UserIndex -1 = the keyboard user. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateNav|Query")
 	static FNavLogRecord GetCurrentFocus(int32 UserIndex = -1);
 
 	/** Lightweight chronological digest of recorded events (oldest->newest). No paths/callstack.
@@ -59,13 +59,13 @@ public:
 	 *  @param EventTypeFilter One of Input/AttemptNavigation/ExecuteNavigation/FocusChanging/FocusReceived/FocusLost. Empty = all.
 	 *  @param FocusCauseFilter One of Mouse/Navigation/SetDirectly/Cleared/OtherWidgetLostFocus/WindowActivate. Empty = all; excludes non-focus records when set.
 	 *  @param UserIndex -1 = all users. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateNav|Query")
 	static TArray<FNavLogTimelineEntry> GetFocusTimeline(int32 MaxCount = 200, const FString& EventTypeFilter = TEXT(""), const FString& FocusCauseFilter = TEXT(""), int32 UserIndex = -1);
 
 	/** The full causal chain for ONE event, located precisely by its sequence number (from any
 	 *  GetFocusEvents/GetFocusTimeline row). FocusReceived -> full path + symbolicated callstack +
 	 *  intent + linked input/nav; other event types -> that record bare. bFound=false if evicted.
 	 *  @param Seq The record's sequence number. */
-	UFUNCTION(meta = (AICallable), Category = "SlateNav|Query")
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "SlateNav|Query")
 	static FFocusPathResult GetFocusEventDetail(int64 Seq);
 };
