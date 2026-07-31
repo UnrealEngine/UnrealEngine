@@ -450,6 +450,7 @@ public:
 				TSharedPtr<FMeshPropertyMapEvaluator, ESPMode::ThreadSafe> PropertyEval = MakeShared<FMeshPropertyMapEvaluator, ESPMode::ThreadSafe>();
 				PropertyEval->Property = EMeshPropertyMapType::Normal;
 				Baker->AddEvaluator(PropertyEval);
+				break;
 			}
 			case EBakeMapType::Texture:
 			{
