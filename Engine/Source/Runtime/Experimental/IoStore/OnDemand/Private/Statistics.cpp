@@ -1308,7 +1308,7 @@ void FOnDemandIoBackendStats::ResetOnScreenStatistics()
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 
-bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
+bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail)
 {
 #if UE_ENABLE_ONSCREEN_STATISTICS
 	if (FOnDemandIoBackendStats::Get() == nullptr)
@@ -1317,10 +1317,15 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 		return false;
 	}
 
+	const bool bExtended = Detail == EIaxStatDetail::Extended;
+
 	// 1 backend status + 1 IAX Http summary + 1 IAS Http + 1 IAD Http
-	// + 1 CDN cache + 1 streaming cache + 1 streaming cache errors
-	const int32 NumFixedLines = 7;
-	OutLines.Reset(NumFixedLines + EOnDemandInstallCasType::Count + FHostGroupManager::Get().GetNumHostGroups());
+	// + 1 CDN cache + 1 streaming cache + 1 streaming cache errors + 1 shared install cache
+	const int32 NumFixedLines = 8;
+	// Per install CAS, extended emits usage, writes, reads, analytics totals, peaks, evicted chunk ages
+	// and errors, while condensed emits a single summary line plus errors
+	const int32 NumLinesPerInstallCas = bExtended ? 7 : 2;
+	OutLines.Reset(NumFixedLines + (NumLinesPerInstallCas * EOnDemandInstallCasType::Count) + FHostGroupManager::Get().GetNumHostGroups());
 
 	const FBackendStatus* BackendStatus = FOnDemandIoBackendStats::Get()->GetBackendStatus();
 
@@ -1539,26 +1544,215 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines)
 	}
 
 	// Install cache
+	//
+	// The extended detail level reports everything FOnDemandInstallCacheStats tracks, while condensed keeps a
+	// single summary line per CAS plus any errors.
+	//
+	// FOnDemandInstallCacheStats feeds two backing stores and both are reported here:
+	// FInstallCacheCounters holds session totals, while FInstallCacheAnalytics accumulates values that are
+	// reset every time analytics are reported, so anything sourced from the latter is labeled as such.
+	// FInstallCacheAnalytics::MaxCacheSize and RemovedChunkCreationTicks mirror the counters, so those two
+	// are only displayed from the counters.
+	auto ChunkAgeLabel = [](FTimespan Max) -> FString
+	{
+		if (Max == FTimespan::MaxValue())
+		{
+			return TEXT("Max");
+		}
+		if (Max < FTimespan{ 0, 0, 1, 0 })
+		{
+			return FString::Printf(TEXT("%ds"), int32(Max.GetTotalSeconds()));
+		}
+		if (Max < FTimespan{ 0, 1, 0, 0 })
+		{
+			return FString::Printf(TEXT("%dm"), int32(Max.GetTotalMinutes()));
+		}
+		if (Max < FTimespan{ 1, 0, 0, 0 })
+		{
+			return FString::Printf(TEXT("%dh"), int32(Max.GetTotalHours()));
+		}
+		return FString::Printf(TEXT("%dd"), int32(Max.GetTotalDays()));
+	};
+
 	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 	{
 		FInstallCacheCounters& InstallCacheCounters = FInstallCacheCounters::Get(CasType);
-		if (InstallCacheCounters.CasType == CasType)
+		if (InstallCacheCounters.CasType != CasType)
+		{
+			// If a CAS type is not enabled, it will fall back to EOnDemandInstallCasType::General
+			continue;
+		}
+
+		FInstallCacheAnalytics Analytics{ .CasType = CasType };
+		{
+			TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+			if (const FInstallCacheAnalytics* CurrentAnalytics = FInstallCacheAnalytics::TryGet(CasType))
+			{
+				Analytics = *CurrentAnalytics;
+			}
+		}
+
+		const TCHAR* CasTypeStr = LexToString(CasType);
+		const int64 MaxCacheSize = InstallCacheCounters.MaxCacheSize.Get();
+		const int64 CacheSize = InstallCacheCounters.CacheSize.Get();
+
+		// Both detail levels open with the same usage summary, then diverge
+		TStringBuilder<256> UsageSb;
+		UsageSb << CasTypeStr;
+		UsageSb << TEXT(" Install Cache: ");
+		if (MaxCacheSize > 0)
+		{
+			const float CacheUsagePercent = 100.f * (float(CacheSize) / float(MaxCacheSize));
+			UsageSb.Appendf(TEXT("(%.1f%%) "), CacheUsagePercent);
+		}
+		UsageSb << FText::AsMemory(CacheSize).ToString();
+		UsageSb << TEXT(" / ") << FText::AsMemory(MaxCacheSize).ToString();
+
+		if (bExtended == false)
+		{
+			// Condensed: fold the write, read and eviction totals into the usage line
+			UsageSb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
+			UsageSb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
+			UsageSb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
+			UsageSb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters.EvictedBytes.Get()).ToString();
+			AddInfo(FString(UsageSb.ToView()));
+		}
+		else
+		{
+			// Usage
+			{
+				UsageSb << TEXT(" | Pending: ") << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
+				UsageSb << TEXT(" (") << InstallCacheCounters.InMemoryCount.Get() << TEXT(")");
+				AddInfo(FString(UsageSb.ToView()));
+			}
+
+			// Writes and evictions
+			{
+				TStringBuilder<256> Sb;
+				Sb << CasTypeStr;
+				Sb << TEXT(" Install Cache Writes: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
+				Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
+				Sb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters.EvictedBytes.Get()).ToString();
+				Sb << TEXT(" | Purge: ") << InstallCacheCounters.PurgeCount.Get();
+				Sb << TEXT(" | Defrag: ") << InstallCacheCounters.DefragCount.Get();
+				AddInfo(FString(Sb.ToView()));
+			}
+
+			// Reads
+			{
+				TStringBuilder<256> Sb;
+				Sb << CasTypeStr;
+				Sb << TEXT(" Install Cache Reads: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
+				Sb << TEXT(" (") << InstallCacheCounters.ReadCount.Get() << TEXT(")");
+				AddInfo(FString(Sb.ToView()));
+			}
+
+			// Totals accumulated since the last analytics report
+			{
+				TStringBuilder<384> Sb;
+				Sb << CasTypeStr;
+				Sb << TEXT(" Install Cache (since last report):");
+				Sb << TEXT(" Flush: ") << FText::AsMemory(Analytics.FlushedBytes).ToString();
+				Sb << TEXT(" (") << Analytics.FlushCount << TEXT(")");
+				Sb << TEXT(" | DefragFlush: ") << FText::AsMemory(Analytics.DefragFlushedBytes).ToString();
+				Sb << TEXT(" (") << Analytics.DefragFlushCount << TEXT(")");
+				Sb << TEXT(" | Purged: ") << FText::AsMemory(Analytics.PurgedBytes).ToString();
+				Sb << TEXT(" (") << Analytics.PurgeCount << TEXT(")");
+				Sb << TEXT(" | Defrag: ") << Analytics.DefragCount;
+				Sb << TEXT(" | Evicted: ") << FText::AsMemory(Analytics.EvictedBytes).ToString();
+				Sb << TEXT(" | Journal: ") << Analytics.JournalCommitCount;
+				Sb << TEXT(" | Reads: ") << Analytics.ReadCount;
+				AddInfo(FString(Sb.ToView()));
+			}
+
+			// Peak sizes and fragmentation, also since the last analytics report
+			{
+				const double AvgTotalFragmentationRatio = Analytics.DefragCount > 0
+					? Analytics.TotalFragmentionRatio / double(Analytics.DefragCount)
+					: 0.0;
+				const double AvgDefraggedBlockFragmentationRatio = Analytics.DefragCount > 0
+					? Analytics.DefraggedBlockFragmentionRatio / double(Analytics.DefragCount)
+					: 0.0;
+
+				TStringBuilder<384> Sb;
+				Sb << CasTypeStr;
+				Sb << TEXT(" Install Cache Peaks (since last report):");
+				Sb << TEXT(" Usage: ") << FText::AsMemory(Analytics.MaxCacheUsageSize).ToString();
+				Sb << TEXT(" | Referenced: ") << FText::AsMemory(Analytics.MaxReferencedSize).ToString();
+				Sb << TEXT(" (blocks ") << FText::AsMemory(Analytics.MaxReferencedBlockSize).ToString() << TEXT(")");
+				Sb << TEXT(" | Fragmented: ") << FText::AsMemory(Analytics.MaxFragmentedSize).ToString();
+				Sb.Appendf(TEXT(" | Frag avg: %.1f%% (defragged blocks %.1f%%)"),
+					100.0 * AvgTotalFragmentationRatio,
+					100.0 * AvgDefraggedBlockFragmentationRatio);
+				AddInfo(FString(Sb.ToView()));
+			}
+
+			// Age of the chunks removed when evicting blocks
+			{
+				TStringBuilder<384> Sb;
+				Sb << CasTypeStr;
+				Sb << TEXT(" Install Cache Evicted Chunk Ages:");
+				for (const FInstallCacheCounters::FCounterAtomicChunkAgeBucketTracker::FAgeBucket& Bucket : InstallCacheCounters.RemovedChunkCreationTicks.Buckets)
+				{
+					Sb << TEXT(" ") << ChunkAgeLabel(Bucket.Max) << TEXT(":") << Bucket.GetCount();
+				}
+				AddInfo(FString(Sb.ToView()));
+			}
+		}
+
+		// Errors, shown at both detail levels
+		{
+			const int64 ReadErrorCount = InstallCacheCounters.ReadErrorCount.Get();
+			const int64 ReadDecodeErrorCount = InstallCacheCounters.ReadDecodeErrorCount.Get();
+			const uint64 ReportedErrorCount =
+				Analytics.FlushErrorCount +
+				Analytics.DefragFlushErrorCount +
+				Analytics.PurgeErrorCount +
+				Analytics.DefragErrorCount +
+				Analytics.JournalCommitErrorCount +
+				Analytics.VerificationRemovedBlockCount;
+
+			if (ReadErrorCount > 0 || ReadDecodeErrorCount > 0 || ReportedErrorCount > 0)
+			{
+				TStringBuilder<384> Sb;
+				Sb << CasTypeStr;
+				Sb << TEXT(" Install Cache Errors: Read: ") << ReadErrorCount;
+				Sb << TEXT(" | Read Decode: ") << ReadDecodeErrorCount;
+				Sb << TEXT(" | Flush: ") << Analytics.FlushErrorCount;
+				Sb << TEXT(" | DefragFlush: ") << Analytics.DefragFlushErrorCount;
+				Sb << TEXT(" | Purge: ") << Analytics.PurgeErrorCount;
+				Sb << TEXT(" | Defrag: ") << Analytics.DefragErrorCount;
+				Sb << TEXT(" | Journal: ") << Analytics.JournalCommitErrorCount;
+				Sb << TEXT(" | Verification removed blocks: ") << Analytics.VerificationRemovedBlockCount;
+				AddError(FString(Sb.ToView()));
+			}
+		}
+	}
+
+	// Install cache stats not associated with a particular CAS
+	{
+		const int64 UnresolvedReadCount = FInstallCacheCounters::Shared.ResolveErrorCount.Get();
+
+		uint64 ResolveErrorCount = 0;
+		{
+			TUniqueLock Lock(FInstallCacheAnalytics::Mutex);
+			ResolveErrorCount = FInstallCacheAnalytics::Shared.ResolveErrorCount;
+		}
+
+		if (UnresolvedReadCount > 0 || ResolveErrorCount > 0)
 		{
 			TStringBuilder<256> Sb;
-			Sb << LexToString(CasType);
-			Sb << TEXT(" Install Cache: ");
-			if(InstallCacheCounters.CacheSize.Get() > 0)
+			Sb << TEXT("Install Cache: Unresolved reads: ") << UnresolvedReadCount;
+			Sb << TEXT(" | Resolve errors (since last report): ") << ResolveErrorCount;
+
+			if (ResolveErrorCount > 0)
 			{
-				const float CacheUsagePercent = 100.f * (float(InstallCacheCounters.InMemoryBytes.Get()) / float(InstallCacheCounters.CacheSize.Get()));
-				Sb.Appendf(TEXT(" (%.1f%%) "), CacheUsagePercent);
+				AddError(FString(Sb.ToView()));
 			}
-			Sb << FText::AsMemory(InstallCacheCounters.InMemoryBytes.Get()).ToString();
-			Sb << TEXT(" (") << InstallCacheCounters.InMemoryCount.Get() << TEXT(")");
-			Sb << TEXT(" | Write: ") << FText::AsMemory(InstallCacheCounters.FlushedBytes.Get()).ToString();
-			Sb << TEXT(" (") << InstallCacheCounters.FlushCount.Get() << TEXT(")");
-			Sb << TEXT(" | Read: ") << FText::AsMemory(InstallCacheCounters.ReadBytes.Get()).ToString();
-			Sb << TEXT(" | Evicted: ") << FText::AsMemory(InstallCacheCounters.EvictedBytes.Get()).ToString();
-			AddInfo(FString(Sb.ToView()));
+			else
+			{
+				AddInfo(FString(Sb.ToView()));
+			}
 		}
 	}
 

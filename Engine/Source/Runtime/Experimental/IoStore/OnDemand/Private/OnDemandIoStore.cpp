@@ -1893,10 +1893,10 @@ void FOnDemandIoStore::GetHttpStats(FOnDemandHttpStats& Out) const
 	FHttpIoDispatcher::GetHttpStats(Out);
 }
 
-bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines) const
+bool FOnDemandIoStore::GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail) const
 {
 #if IAS_WITH_STATISTICS
-	return GatherIaxOnScreenStatLines(OutLines);
+	return GatherIaxOnScreenStatLines(OutLines, Detail);
 #else
 	OutLines.Reset();
 	return false;

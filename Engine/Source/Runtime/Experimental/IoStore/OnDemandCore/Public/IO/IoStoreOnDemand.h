@@ -683,6 +683,15 @@ struct FIaxStatLine
 	EIaxStatLineType Type = EIaxStatLineType::Info;
 };
 
+/** Amount of detail requested for the IAX on-screen statistics. */
+enum class EIaxStatDetail : uint8
+{
+	/** One line per section, carrying the values looked at most often. */
+	Condensed,
+	/** Every statistic a section tracks, spread over several lines. */
+	Extended,
+};
+
 /** Interface for installing and streaming content on-demand. */
 class IOnDemandIoStore
 {
@@ -772,10 +781,11 @@ public:
 	virtual void GetHttpStats(FOnDemandHttpStats& Out) const = 0;
 	/**
 	 * Clears OutLines and populates it with the current IAX statistics formatted for on-screen display.
+	 * Detail selects how much of each section is emitted.
 	 * Returns false if statistics are unavailable (e.g. the backend has not been initialized),
 	 * in which case OutLines is left empty.
 	 */
-	virtual bool GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines) const = 0;
+	virtual bool GatherOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail) const = 0;
 	/**
 	 * Reports the statistics for the current OnDemandBackend. It will record any events that have occurred from the last time that this was called.
 	 * This is a legacy method, prefer using StartAnalyticsRecording if possible.

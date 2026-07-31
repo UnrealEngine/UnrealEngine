@@ -319,10 +319,11 @@ public:
 #if IAS_WITH_STATISTICS
 /**
  * Clears OutLines and populates it with the current IAX statistics formatted for on-screen display.
+ * Detail selects how much of each section is emitted.
  * Returns false if statistics are unavailable (e.g. the backend has not been initialized),
  * in which case OutLines is left empty.
  */
-bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines);
+bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, EIaxStatDetail Detail);
 #endif // IAS_WITH_STATISTICS
 
 } // namespace UE::IoStore

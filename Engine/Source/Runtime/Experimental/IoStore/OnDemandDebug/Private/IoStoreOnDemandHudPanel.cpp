@@ -89,6 +89,13 @@ static FAutoConsoleVariableRef CVar_IaxHudDataRateSampleCount(
 	TEXT("Seconds of history retained in the data rate graph (one sample per second). Older samples are dropped off the back once this is exceeded."),
 	ECVF_Default);
 
+static int32 GIaxHudStatDetail = 0;
+static FAutoConsoleVariableRef CVar_IaxHudStatDetail(
+	TEXT("iax.HudStatDetail"),
+	GIaxHudStatDetail,
+	TEXT("Detail level of the IAX debug hud statistics. 0=condensed, 1=extended (every tracked statistic)."),
+	ECVF_Default);
+
 static int32 GIaxHudScale = 80;
 static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("iax.HudScale"),
@@ -111,6 +118,7 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("iax.HudShowDataRateCap"),
 	TEXT("iax.HudShowDataRateValues"),
 	TEXT("iax.HudDataRateSampleCount"),
+	TEXT("iax.HudStatDetail"),
 	TEXT("iax.HudScale"),
 };
 
@@ -608,9 +616,11 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 		return;
 	}
 
+	const EIaxStatDetail Detail = GIaxHudStatDetail > 0 ? EIaxStatDetail::Extended : EIaxStatDetail::Condensed;
+
 	IOnDemandIoStore* IoStore = TryGetOnDemandIoStore();
 	TArray<FIaxStatLine> Lines;
-	if (IoStore == nullptr || !IoStore->GatherOnScreenStatLines(Lines))
+	if (IoStore == nullptr || !IoStore->GatherOnScreenStatLines(Lines, Detail))
 	{
 		return;
 	}
