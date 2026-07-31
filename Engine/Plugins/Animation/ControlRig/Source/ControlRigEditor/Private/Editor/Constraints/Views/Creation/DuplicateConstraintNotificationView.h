@@ -8,7 +8,6 @@
 namespace UE::ControlRigEditor
 {
 class FConstraintCreationViewModel;
-class FConstraintsDisplayModeViewModel;
 class FConstraintsListViewModel;
 struct FDuplicateConstraintWarning;
 
@@ -19,7 +18,6 @@ public:
 
 	FDuplicateConstraintNotificationView(
 		const TSharedRef<FConstraintCreationViewModel>& InCreationViewModel,
-		const TSharedRef<FConstraintsDisplayModeViewModel>& InDisplayModeViewModel,
 		const TSharedRef<FConstraintsListViewModel>& InListViewModel
 		);
 	~FDuplicateConstraintNotificationView();
@@ -27,9 +25,6 @@ public:
 private:
 
 	const TSharedRef<FConstraintCreationViewModel> CreationViewModel;
-
-	/** Lets the "Select" button reveal the constraint list (by switching to the All display mode) when it is hidden. */
-	const TSharedRef<FConstraintsDisplayModeViewModel> DisplayModeViewModel;
 
 	/** The list the "Select" button selects the conflicting constraint in (revealing it via the show filter if needed). */
 	const TSharedRef<FConstraintsListViewModel> ListViewModel;

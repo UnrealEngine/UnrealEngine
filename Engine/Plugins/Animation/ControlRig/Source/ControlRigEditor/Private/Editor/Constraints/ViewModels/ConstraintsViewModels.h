@@ -46,8 +46,6 @@ struct FConstraintsViewModels : public FGCObject
 
 	/** Drives the list of active constraints. */
 	const TSharedRef<FConstraintsListViewModel> ListViewModel;
-	/** Tracks which part of the constraints UI is shown. */
-	const TSharedRef<FConstraintsDisplayModeViewModel> DisplayModeViewModel;
 	
 	FConstraintsViewModels(FControlRigEditMode& InEditMode UE_LIFETIMEBOUND, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel);
 

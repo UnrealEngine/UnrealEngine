@@ -332,45 +332,9 @@ public:
 			const FString ViewConstraintsName = TEXT("Slate/AnimationControlRigSnapper_16");
 			const FString AllBrushName = TEXT("Slate/AnimationSpaces_16");
 			const FVector2d IconSize(16.f, 16.f);
-			
-			Set("ControlRig.Constraints.CreateConstraints", BaseCheckBoxStyle
-				.SetUncheckedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::Foreground))
-				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::ForegroundHover))
-				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::ForegroundHover))
-				.SetCheckedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::Primary))
-				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::PrimaryHover))
-				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(CreateConstraintsName, IconSize, FStyleColors::PrimaryHover))
-			);
-			Set("ControlRig.Constraints.ViewConstraints", BaseCheckBoxStyle
-				.SetUncheckedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::Foreground))
-				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::ForegroundHover))
-				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::ForegroundHover))
-				.SetCheckedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::Primary))
-				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::PrimaryHover))
-				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(ViewConstraintsName, IconSize, FStyleColors::PrimaryHover))
-			);
-			Set("ControlRig.Constraints.All", BaseCheckBoxStyle
-				.SetUncheckedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::Foreground))
-				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::ForegroundHover))
-				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::ForegroundHover))
-				.SetCheckedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::Primary))
-				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::PrimaryHover))
-				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(AllBrushName, IconSize, FStyleColors::PrimaryHover))
-			);
 
 			// Swap parent/child icon button in the constraint creation form.
 			Set("ControlRig.Constraints.Swap", new IMAGE_BRUSH("Slate/Swap", IconSize));
-
-			// Maintain-offset toggle in the constraint creation form: foreground (off) vs primary blue (on).
-			const FString MaintainOffsetName = TEXT("Slate/MaintainOffset_40x");
-			Set("ControlRig.Constraints.MaintainOffsetToggle", BaseCheckBoxStyle
-				.SetUncheckedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::Foreground))
-				.SetUncheckedHoveredImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::ForegroundHover))
-				.SetUncheckedPressedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::ForegroundHover))
-				.SetCheckedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::Primary))
-				.SetCheckedHoveredImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::PrimaryHover))
-				.SetCheckedPressedImage(IMAGE_BRUSH(MaintainOffsetName, IconSize, FStyleColors::PrimaryHover))
-			);
 
 			// Auto-mode toggle in the constraint creation form: the Cycle icon, foreground (off) vs primary blue (on).
 			const FString CycleAutoModeName = TEXT("Slate/AutoMode_Cycle");

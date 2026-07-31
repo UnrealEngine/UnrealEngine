@@ -3,7 +3,6 @@
 #include "DuplicateConstraintNotificationView.h"
 
 #include "Editor/Constraints/Data/DuplicateConstraintWarning.h"
-#include "Editor/Constraints/ViewModels/ConstraintsDisplayModeViewModel.h"
 #include "Editor/Constraints/ViewModels/Creation/ConstraintCreationViewModel.h"
 #include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -15,22 +14,13 @@ namespace UE::ControlRigEditor
 {
 namespace DuplicateConstraintNotificationDetail
 {
-// Builds the toaster's "Select" button: it reveals the constraint list (switching the display mode to All if it is
-// hidden) and selects InConstraintToSelect in it.
 static FNotificationButtonInfo MakeSelectButton(
-	const TSharedRef<FConstraintsDisplayModeViewModel>& InDisplayModeViewModel,
 	const TSharedRef<FConstraintsListViewModel>& InListViewModel,
 	const TWeakObjectPtr<UTickableConstraint>& InConstraintToSelect
 	)
 {
-	FSimpleDelegate OnSelect = FSimpleDelegate::CreateLambda([InDisplayModeViewModel, InListViewModel, InConstraintToSelect]
+	FSimpleDelegate OnSelect = FSimpleDelegate::CreateLambda([InListViewModel, InConstraintToSelect]
 	{
-		// The selection is invisible unless the list panel is on screen, so reveal it first when the user has it hidden.
-		if (!InDisplayModeViewModel->ShouldShowViewConstraints())
-		{
-			InDisplayModeViewModel->SetDisplayMode(EConstraintsDisplayMode::All);
-		}
-
 		InListViewModel->SelectItem(InConstraintToSelect.Get());
 	});
 
@@ -45,11 +35,9 @@ static FNotificationButtonInfo MakeSelectButton(
 
 FDuplicateConstraintNotificationView::FDuplicateConstraintNotificationView(
 	const TSharedRef<FConstraintCreationViewModel>& InCreationViewModel,
-	const TSharedRef<FConstraintsDisplayModeViewModel>& InDisplayModeViewModel,
 	const TSharedRef<FConstraintsListViewModel>& InListViewModel
 	)
 	: CreationViewModel(InCreationViewModel)
-	, DisplayModeViewModel(InDisplayModeViewModel)
 	, ListViewModel(InListViewModel)
 {
 	CreationViewModel->OnDuplicateConstraintAttempted().AddRaw(this, &FDuplicateConstraintNotificationView::OnDuplicateConstraintAttempted);
@@ -70,7 +58,7 @@ void FDuplicateConstraintNotificationView::OnDuplicateConstraintAttempted(const 
 	Info.ExpireDuration = 5.0f;
 
 	// Let the user jump to the conflicting constraint; the button reveals the list if it is currently hidden.
-	Info.ButtonDetails.Add(DuplicateConstraintNotificationDetail::MakeSelectButton(DisplayModeViewModel, ListViewModel, InWarning.ConflictingConstraint));
+	Info.ButtonDetails.Add(DuplicateConstraintNotificationDetail::MakeSelectButton(ListViewModel, InWarning.ConflictingConstraint));
 
 	FSlateNotificationManager::Get().AddNotification(Info);
 }

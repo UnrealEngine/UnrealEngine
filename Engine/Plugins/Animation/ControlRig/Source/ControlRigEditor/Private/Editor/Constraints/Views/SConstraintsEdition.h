@@ -5,6 +5,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SExpandableArea;
+
 namespace UE::ControlRigEditor
 {
 class FConstraintsDisplayModeViewModel;
@@ -19,13 +21,13 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const FConstraintsViewModels& InViewModels);
-
+	
 private:
-
-	/** Determines which widgets are displayed. */
-	TSharedPtr<FConstraintsDisplayModeViewModel> DisplayModeViewModel;
-
-	TSharedRef<SWidget> MakeTabArea();
+	
+	/** Widget displaying the list area. Needed to expand when something becomes selected in the list due to a user action.  */
+	TSharedPtr<SExpandableArea> ListArea;
+	
+	void OnRequestShowListArea() const;
 };
 }
 
