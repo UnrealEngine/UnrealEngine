@@ -6,11 +6,14 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Interface.h"
 #include "MovieSceneObjectBindingID.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "MovieSceneSequencePlayer.h"
+#endif
 #include "MovieSceneBindingEventReceiverInterface.generated.h"
 
 
 class UMovieSceneSequence;
+class UMovieSceneSequencePlayer;
 class IPropertyHandle;
 class FStructOnScope;
 
