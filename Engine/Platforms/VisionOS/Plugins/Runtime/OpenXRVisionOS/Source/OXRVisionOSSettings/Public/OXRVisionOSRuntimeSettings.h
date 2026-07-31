@@ -8,17 +8,17 @@
 
 #include "OXRVisionOSRuntimeSettings.generated.h"
 
-UCLASS(config=Engine, defaultconfig)
-class OXRVISIONOSSETTINGS_API UOXRVisionOSRuntimeSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=Engine, defaultconfig)
+class UOXRVisionOSRuntimeSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UDeveloperSettings interface
-	virtual FName GetCategoryName() const;
+	OXRVISIONOSSETTINGS_API virtual FName GetCategoryName() const;
 #if WITH_EDITOR
-	virtual FText GetSectionText() const override;
-	virtual FText GetSectionDescription() const override;
+	OXRVISIONOSSETTINGS_API virtual FText GetSectionText() const override;
+	OXRVISIONOSSETTINGS_API virtual FText GetSectionDescription() const override;
 #endif
 	//~ End UDeveloperSettings interface
 	
