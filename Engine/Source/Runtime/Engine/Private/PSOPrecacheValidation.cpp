@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "PSOPrecacheValidation.h"
+#include "PSOPrecacheValidationInternal.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "PrimitiveSceneProxy.h"
 #include "UnrealEngine.h"

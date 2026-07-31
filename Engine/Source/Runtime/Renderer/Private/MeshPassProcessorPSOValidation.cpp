@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MeshPassProcessorPSOValidation.h"
+#include "PSOPrecacheValidationInternal.h"
 #include "MeshPassProcessor.h"
 #include "LogRenderer.h"
 #include "PrimitiveSceneProxy.h"

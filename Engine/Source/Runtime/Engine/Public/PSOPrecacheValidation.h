@@ -9,9 +9,7 @@
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
-#include "Hash/ShaderHash.h"
 #include "MaterialShared.h"
-#include "Misc/StringBuilder.h"
 
 // enable detailed tracking of all PSO request for better logging on PSO misses
 #define PSO_PRECACHING_TRACKING !WITH_EDITOR && !UE_BUILD_SHIPPING && !UE_BUILD_TEST && UE_WITH_PSO_PRECACHING
@@ -50,34 +48,6 @@ enum class EPSOPrecacheMissType : uint8
 	MinimalPSOState,		//< MinimalGraphicsPSO miss - shaders match, but render state is different than precached data
 	FullPSO					//< Full PSO precache miss - minimal graphics PSO match, but bound render target and depth stencil state is different
 };
-
-/**
- * String builder used to accumulate PSO miss information before logging.
- */
-using PSOMissStringBuilder = TStringBuilder<2048>;
-
-/**
- * Append the common (type-agnostic) PSO precache miss header to StringBuilder, up to and including the
- * "Shader Hashes:" label. Callers append their own shader-hash lines afterwards (the only part that
- * depends on whether the initializer is full or minimal). Exposed so the Renderer-side shaders-only
- * logger can reuse the same formatting without pulling Renderer types into Engine.
- */
-extern ENGINE_API void LogGeneralPSOMissInfo(
-	const FMaterial* Material,
-	const FVertexFactoryType* VFType,
-	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-	EPSOPrecacheType PSOPrecacheType,
-	int32 PSOCollectorIndex,
-	EPSOPrecacheMissType MissType,
-	EPSOPrecacheResult PrecacheResult,
-	PSOMissStringBuilder& StringBuilder);
-
-#if PSO_PRECACHING_TRACKING
-/**
- * Append the list of PSOs already precached for a material. Exposed for the Renderer-side shaders-only miss logger.
- */
-extern ENGINE_API void LogMaterialPSOPrecacheRequestData(const FMaterial& Material, const FVertexFactoryType* VFType, PSOMissStringBuilder& StringBuilder);
-#endif // PSO_PRECACHING_TRACKING
 
 /**
  * Log PSO miss information to give optional detailed information on what's causing the miss compared to what's already precached
@@ -152,12 +122,6 @@ namespace PSOCollectorStats
 	 * Create a shaders-only initializer where all state except for shaders is removed from the given initializer.
 	 */
 	extern ENGINE_API FGraphicsPipelineStateInitializer GetShadersOnlyInitializer(const FGraphicsPipelineStateInitializer& Initializer);
-
-	/**
-	 * Combine a set of cooked shader hashes into a single key (sorted + CityHash). Shared by the
-	 * FShaderPreloadData and minimal-bound-shader-state hash recipes so producer/consumer keys agree.
-	 */
-	extern ENGINE_API uint64 CombineShaderHashes(TArray<FShaderHash, TInlineAllocator<3>>& ShaderHashes);
 
 	/**
 	 * Compute a hash over the set of cooked shader output hashes (FShaderHash) carried by FShaderPreloadData.
