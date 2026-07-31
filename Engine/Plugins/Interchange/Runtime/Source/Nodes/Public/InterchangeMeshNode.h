@@ -414,6 +414,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Mesh")
 	UE_API bool RemoveSkeletonDependencyUid(const FString& DependencyUid);
 
+	UE_DEPRECATED(6.0, "Use GetAssemblyPartDependencies(const UInterchangeBaseNodeContainer*) instead.")
+	UE_API void GetAssemblyPartDependencies(TArray<FString>& OutDependencies) const;
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(VertexCount);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(PolygonCount);

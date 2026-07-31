@@ -461,6 +461,12 @@ bool UInterchangeMeshNode::RemoveSkeletonDependencyUid(const FString& Dependency
 	return SkeletonDependencies.RemoveItem(DependencyUid);
 }
 
+// deprecated
+void UInterchangeMeshNode::GetAssemblyPartDependencies(TArray<FString>& OutDependencies) const
+{
+	AssemblyPartDependencies.GetItems(OutDependencies);
+}
+
 int32 UInterchangeMeshNode::GetMorphTargetDependeciesCount() const
 {
 	return MorphTargetDependencies.GetCount();
