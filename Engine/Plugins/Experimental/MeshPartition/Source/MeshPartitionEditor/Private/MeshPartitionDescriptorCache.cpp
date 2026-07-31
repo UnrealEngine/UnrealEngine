@@ -59,18 +59,6 @@ TArray<MeshPartition::FSectionDescriptor> GenerateSectionDescriptorsFromPipeline
 	return SectionDescriptors;
 }
 
-FCachedDescriptors::FCachedDescriptors(const FGuid& InMeshPartitionGUID, const AMeshPartition* InMeshPartitionActor)
-{
-	check(InMeshPartitionGUID.IsValid());
-	if (InMeshPartitionActor)
-	{
-		check(InMeshPartitionActor->GetActorGuid() == InMeshPartitionGUID);
-	}
-
-	this->MeshPartitionGUID = InMeshPartitionGUID;
-	this->MeshPartitionActor = InMeshPartitionActor;
-}
-
 FCachedDescriptors::FCachedDescriptors(const AMeshPartition* InMeshPartition, TConstArrayView<MeshPartition::FModifierDesc> InAllModifiersSorted, TArray<FCompiledSectionDescriptor>&& InCompiledSections)
 {
 	check(InMeshPartition != nullptr);
@@ -173,26 +161,14 @@ void FCachedDescriptors::ForAllBuildVariants(TFunctionRef<bool(const MeshPartiti
 	}
 }
 
-void FModifierDescriptorCache::AddMeshPartitionToGuidMap(const AMeshPartition* MeshPartition)
-{
-	if (MeshPartition == nullptr)
-	{
-		return;
-	}
-
-	const FGuid& MeshPartitionGuid = MeshPartition->GetActorGuid();
-	if (MeshPartitionGuid.IsValid())
-	{
-		FSoftObjectPath MeshPartitionPath(MeshPartition);
-		GuidToMeshPartitionPath.AddUnique(MeshPartitionGuid, MeshPartitionPath);
-	}
-}
-
 void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* InWorld, TArray<FGuid> *OutAllMeshPartitionGuidsInWorld)
 {
 	using namespace Utils;
 
-	TMap<FGuid, TTuple<TArray<MeshPartition::FModifierDesc>, TArray<FCompiledSectionDescriptor>>> MeshPartitionsInWorld;
+	TMap<FGuid, TArray<MeshPartition::FModifierDesc>> ModifiersByMeshPartitionGuid;
+
+	TMap<FSoftObjectPath, TArray<FCompiledSectionDescriptor>> CompiledSectionsByMeshPartitionPath;
+
 	UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
 	if (WorldPartition == nullptr)
 	{
@@ -208,11 +184,11 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 
 	// NOTE: this only grabs actor descs from the Main world/level -- not from any level instances
 	ForEachMegaMeshDescInWorldPartition(WorldPartition,
-		[&MeshPartitionsInWorld, &Modifiers, &PIEPathFixer, bIsPIE](MeshPartition::FModifierDesc& Descriptor)
+		[&ModifiersByMeshPartitionGuid, &Modifiers, &PIEPathFixer, bIsPIE](MeshPartition::FModifierDesc& Descriptor)
 		{
 			if (Descriptor.MegaMeshGuid.IsValid())
 			{
-				TArray<MeshPartition::FModifierDesc>& ModifierDescriptors = MeshPartitionsInWorld.FindOrAdd(Descriptor.MegaMeshGuid).Get<0>();
+				TArray<MeshPartition::FModifierDesc>& ModifierDescriptors = ModifiersByMeshPartitionGuid.FindOrAdd(Descriptor.MegaMeshGuid);
 
 				// TODO: this may not correctly modify a level instanced path.. we may need to strip PIE paths from those individually?
 				if (bIsPIE)
@@ -225,15 +201,19 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 				Modifiers++;
 			}
 		},
-		[&MeshPartitionsInWorld, &CompiledSections](FCompiledSectionDescriptor& Descriptor)
+		[&CompiledSectionsByMeshPartitionPath, &CompiledSections](FCompiledSectionDescriptor& Descriptor)
 		{
-			// ignore old descriptors that don't have mesh partition GUID populated
-			if (Descriptor.Info.MegaMeshGUID.IsValid())
+			// ignore old descriptors from before the mesh partition path was recorded (FCustomVersion::AddedMeshPartitionPathToBuildInfo);
+			// we have no identity we can trust for those, so they are left out and will be rebuilt
+			if (!Descriptor.Info.MegaMeshPath.IsValid())
 			{
-				TArray<FCompiledSectionDescriptor>& CompiledSectionDescriptors = MeshPartitionsInWorld.FindOrAdd(Descriptor.Info.MegaMeshGUID).Get<1>();
-				CompiledSectionDescriptors.Add(Descriptor);
-				CompiledSections++;
+				return;
 			}
+
+			Descriptor.Info.MegaMeshPath = EditorUtils::GetEditorMeshPartitionPath(Descriptor.Info.MegaMeshPath);
+
+			CompiledSectionsByMeshPartitionPath.FindOrAdd(Descriptor.Info.MegaMeshPath).Add(Descriptor);
+			CompiledSections++;
 		});
 
 	// Build the section descriptors for each mesh partition in the world
@@ -244,71 +224,43 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 		const AMeshPartition* MeshPartition = *It;
 		const FGuid MeshPartitionGuid = MeshPartition->GetActorGuid();
 
-		// populate the GUID -> MeshPartition with the MeshPartitions that exist in the world
-		AddMeshPartitionToGuidMap(MeshPartition);
+		const FSoftObjectPath MeshPartitionPath = EditorUtils::GetEditorMeshPartitionPath(MeshPartition);
 
-		TTuple<TArray<MeshPartition::FModifierDesc>, TArray<FCompiledSectionDescriptor>>* Descriptors = MeshPartitionsInWorld.Find(MeshPartitionGuid);
-		if ((Descriptors == nullptr) || (Descriptors->Get<0>().Num() <= 0))
+		TArray<MeshPartition::FModifierDesc>* ModifierDescriptors = ModifiersByMeshPartitionGuid.Find(MeshPartitionGuid);
+		if ((ModifierDescriptors == nullptr) || ModifierDescriptors->IsEmpty())
 		{
 			// no descriptors found.. this mesh partition will be empty
 			UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition '%ls' (GUID '%ls') does not have any modifiers in the world, the MeshPartition will be empty",
-				*FSoftObjectPath(MeshPartition).ToString(),
+				*MeshPartitionPath.ToString(),
 				*MeshPartitionGuid.ToString());
 			continue;
 		}
 
-		// and try to build the section descriptors for it
-		FSoftObjectPath ObjectPath(MeshPartition);
-		TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptors.Find(ObjectPath);
-		TSharedPtr<MeshPartition::FCachedDescriptors> CacheEntry;
-		TConstArrayView<MeshPartition::FModifierDesc> AllModifiersSorted = Descriptors->Get<0>();
-		TArray<FCompiledSectionDescriptor>& AllCompiledSections = Descriptors->Get<1>();
-		if (CacheEntryPtr == nullptr)
+		TArray<FCompiledSectionDescriptor> AllCompiledSections;
+		if (TArray<FCompiledSectionDescriptor>* CompiledSectionDescriptors = CompiledSectionsByMeshPartitionPath.Find(MeshPartitionPath))
 		{
-			CacheEntry = MakeShared<MeshPartition::FCachedDescriptors>(MeshPartition, AllModifiersSorted, MoveTemp(AllCompiledSections));
-			CachedDescriptors.Emplace(ObjectPath, CacheEntry);
+			AllCompiledSections = MoveTemp(*CompiledSectionDescriptors);
 		}
-		else
-		{
-			// TODO: we could validate and/or update the existing section...  for now we just stomp it
-			CacheEntry = MakeShared<MeshPartition::FCachedDescriptors>(MeshPartition, AllModifiersSorted, MoveTemp(AllCompiledSections));
-			CachedDescriptors.Emplace(ObjectPath, CacheEntry);
-		}
+
+		// TODO: if there is an existing entry we could validate and/or update it...  for now we just stomp it
+		TConstArrayView<MeshPartition::FModifierDesc> AllModifiersSorted = *ModifierDescriptors;
+		CachedDescriptors.Emplace(MeshPartitionPath, MakeShared<MeshPartition::FCachedDescriptors>(MeshPartition, AllModifiersSorted, MoveTemp(AllCompiledSections)));
 	}
 	
 	UE_LOGF(LogCore, Verbose, "UpdateCacheForAllMeshPartitionsInWorld (%d Modifiers, %d Compiled Sections)", Modifiers, CompiledSections);
 
 	if (OutAllMeshPartitionGuidsInWorld != nullptr)
 	{
-		MeshPartitionsInWorld.GetKeys(*OutAllMeshPartitionGuidsInWorld);
+		ModifiersByMeshPartitionGuid.GetKeys(*OutAllMeshPartitionGuidsInWorld);
 	}
 }
 
 TSharedPtr<MeshPartition::FCachedDescriptors> FModifierDescriptorCache::GetCachedDescriptorsByPath(FSoftObjectPath MeshPartitionPath)
 {
-	if (TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptors.Find(MeshPartitionPath))
+	if (TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptors.Find(EditorUtils::GetEditorMeshPartitionPath(MeshPartitionPath)))
 	{
 		return *CacheEntryPtr;
 	}
-	return nullptr;
-}
-
-TSharedPtr<MeshPartition::FCachedDescriptors> FModifierDescriptorCache::GetCachedDescriptorsByGuid(FGuid MeshPartitionGUID)
-{
-	TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = nullptr;
-
-	TArray<FSoftObjectPath> MeshPartitionPaths;
-	GuidToMeshPartitionPath.MultiFind(MeshPartitionGUID, MeshPartitionPaths);
-
-	for (FSoftObjectPath MeshPartitionPath : MeshPartitionPaths)
-	{
-		CacheEntryPtr = CachedDescriptors.Find(MeshPartitionPath);
-		if (CacheEntryPtr != nullptr)
-		{
-			return *CacheEntryPtr;
-		}
-	}
-
 	return nullptr;
 }
 
@@ -345,221 +297,7 @@ TSharedPtr<MeshPartition::FCachedDescriptors> FModifierDescriptorCache::GetCache
 	const AMeshPartition* MeshPartition)
 {
 	check(MeshPartition);
-	FSoftObjectPath MeshPartitionPath(MeshPartition);
-	
-	if (TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptors.Find(MeshPartitionPath))
-	{
-		return *CacheEntryPtr;
-	}
-	else
-	{
-		// try looking it up by GUID... this will effectively grab the cached descriptors from the editor-world
-		FGuid MeshPartitionGuid = MeshPartition->GetActorGuid();
-		return GetCachedDescriptorsByGuid(MeshPartitionGuid);
-	}
-}
-
-TSharedPtr<MeshPartition::FCachedDescriptors> FWorldCachedDescriptors::GetCachedDescriptorsByPath(const FSoftObjectPath& MegaMeshPath) const
-{
-	if (const TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptorsByPath.Find(MegaMeshPath))
-	{
-		return *CacheEntryPtr;
-	}
-	return nullptr;
-}
-
-TSharedPtr<MeshPartition::FCachedDescriptors> FWorldCachedDescriptors::GetCachedDescriptorsByGuid(const FGuid& MeshPartitionGUID) const
-{
-	if (const TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptorsByGUID.Find(MeshPartitionGUID))
-	{
-		return *CacheEntryPtr;
-	}
-	return nullptr;
-}
-
-TSharedPtr<MeshPartition::FCachedDescriptors> FWorldCachedDescriptors::GetCachedDescriptors(const AMeshPartition& MeshPartitionActor) const
-{
-	// first try to look up by path
-	FSoftObjectPath MeshPartitionPath(&MeshPartitionActor);
-	if (const TSharedPtr<MeshPartition::FCachedDescriptors>* CacheEntryPtr = CachedDescriptorsByPath.Find(MeshPartitionPath))
-	{
-		return *CacheEntryPtr;
-	}
-	else
-	{
-		// otherwise look it up by guid
-		const FGuid& MeshPartitionGUID = MeshPartitionActor.GetActorGuid();
-		return GetCachedDescriptorsByGuid(MeshPartitionGUID);
-	}
-}
-
-TSharedPtr<MeshPartition::FCachedDescriptors> FWorldCachedDescriptors::FindOrAddByActor(const AMeshPartition& MeshPartitionActor)
-{
-	TSharedPtr<MeshPartition::FCachedDescriptors> Descriptors = GetCachedDescriptors(MeshPartitionActor);
-	if (Descriptors.IsValid())
-	{
-		check(Descriptors->MeshPartitionActor == &MeshPartitionActor);
-		check(Descriptors->MeshPartitionGUID == MeshPartitionActor.GetActorGuid());
-	}
-	else
-	{
-		// create a new entry
-		const FGuid& MeshPartitionGUID = MeshPartitionActor.GetActorGuid();
-		check(MeshPartitionGUID.IsValid());
-
-		FSoftObjectPath MeshPartitionPath(&MeshPartitionActor);
-		check(MeshPartitionPath.IsValid());
-
-		Descriptors = MakeShared<MeshPartition::FCachedDescriptors>(MeshPartitionGUID, &MeshPartitionActor);
-
-		// populate the lookups
-		AllMeshPartitionsCachedDescriptors.Add(Descriptors);
-		CachedDescriptorsByGUID.Add(MeshPartitionGUID, Descriptors);
-		CachedDescriptorsByPath.Add(MeshPartitionPath, Descriptors);
-	}
-	return Descriptors;
-}
-
-TSharedPtr<MeshPartition::FCachedDescriptors> FWorldCachedDescriptors::FindOrAddByGUID(const FGuid& MeshPartitionGUID)
-{
-	check(MeshPartitionGUID.IsValid());
-	TSharedPtr<MeshPartition::FCachedDescriptors> Descriptors = GetCachedDescriptorsByGuid(MeshPartitionGUID);
-	if (Descriptors.IsValid())
-	{
-		check(Descriptors->MeshPartitionGUID == MeshPartitionGUID);
-	}
-	else
-	{
-		// create a new entry (with no path)
-		Descriptors = MakeShared<MeshPartition::FCachedDescriptors>(MeshPartitionGUID, nullptr);
-
-		// populate the lookups (except path lookup)
-		AllMeshPartitionsCachedDescriptors.Add(Descriptors);
-		CachedDescriptorsByGUID.Add(MeshPartitionGUID, Descriptors);
-	}
-	return Descriptors;
-}
-
-TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForAllMeshPartitionsInWorld(UWorld* InWorld)
-{
-	using namespace Utils;
-
-	check(InWorld);
-
-	TSharedPtr<FWorldCachedDescriptors> WorldDescriptors = MakeShared<FWorldCachedDescriptors>();
-
-	// check if this is a PIE world
-	bool bIsPIE = InWorld->IsPlayInEditor();
-
-	// first iterate the mesh partitions that exist, and add them to MegaMeshesInWorld
-	// (this does not include spatially streaming AMeshPartitions or those inside of level instances, but we don't support either of those cases)
-	for (TActorIterator<AMeshPartition> It(InWorld); It; ++It)
-	{
-		const AMeshPartition* MeshPartition = *It;
-		if (ensure(MeshPartition))
-		{
-			// populate an entry for this mesh partition actor
-			WorldDescriptors->FindOrAddByActor(*MeshPartition);
-		}
-	}
-
-	UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
-	if (WorldPartition == nullptr)
-	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "World '%ls' is not World Partitioned, and does not support MeshPartition operations", *FSoftObjectPath(InWorld).ToString());
-		return WorldDescriptors;
-	}
-
-	UE::MeshPartition::EditorUtils::FPIEPathFixer& PIEPathFixer = UMeshPartitionEditorSubsystem::GetPIEPathFixer();
-
-	// Now iterate all of the descriptors in the world, and record them into the corresponding FCachedDescriptors
-	// NOTE: this only grabs actor descs from the Main world/level -- not from any level instances
-	ForEachMegaMeshDescInWorldPartition(WorldPartition,
-		[&WorldDescriptors, bIsPIE, &PIEPathFixer](MeshPartition::FModifierDesc& InDescriptor)
-		{
-			if (!InDescriptor.MegaMeshGuid.IsValid())
-			{
-				// TODO: we should warn about this modifier without an assigned mesh partition
-				return;
-			}
-
-			if (bIsPIE)
-			{
-					// replace the PIE package name with the non-PIE package name
-					PIEPathFixer.FixInPlace(InDescriptor.ModifierPath);
-			}
-
-			TSharedPtr<MeshPartition::FCachedDescriptors> Descriptors = WorldDescriptors->FindOrAddByGUID(InDescriptor.MegaMeshGuid);
-			// TODO: this is a slow add as it may insert in the middle, for O(N^2) worst case.  If we allowed modifier groups to be in an unsorted state, we could use a faster "AddUnsorted" instead
-			Descriptors->AllModifiersGroup.Add(InDescriptor);
-			WorldDescriptors->TotalModifiers++;
-		},
-		[&WorldDescriptors](FCompiledSectionDescriptor& Descriptor)
-		{
-			// ignore old descriptors that don't have megamesh GUID populated (these should not exist, outside of old test levels)
-			if (!Descriptor.Info.MegaMeshGUID.IsValid())
-			{
-				UE_LOGF(LogMegaMeshEditor, Warning, "Encountered Compiled Section descriptor without a valid GUID");
-				return;
-			}
-
-			TSharedPtr<MeshPartition::FCachedDescriptors> Descriptors = WorldDescriptors->FindOrAddByGUID(Descriptor.Info.MegaMeshGUID);
-			Descriptors->CompiledSections.Add(Descriptor);
-			WorldDescriptors->TotalCompiledSections++;
-		});
-
-	// Now iterate our collection of mesh partitions and build the section descriptors for each
-	for (TSharedPtr<MeshPartition::FCachedDescriptors> Descriptors : WorldDescriptors->AllMeshPartitionsCachedDescriptors)
-	{
-		const FGuid& MeshPartitionGUID = Descriptors->MeshPartitionGUID;
-
-		const AMeshPartition* MeshPartitionActor = Descriptors->MeshPartitionActor.Get();
-		if (MeshPartitionActor == nullptr)
-		{
-			// no mesh partition actor -- possibly deleted, marked spatially streaming (unsupported), or moved to a level instance (unsupported)
-			// this is ok if we just have compiled sections, they could be leftover from before the mesh partition was deleted, and just need to be cleaned up.
-			// however if we still have modifiers referencing this mesh partition, then the user needs to remove/fix those
-			if (Descriptors->GetAllModifiers().Num() > 0)
-			{
-				UE_LOGF(LogMegaMeshEditor, Warning, "Could not find mesh partition actor with GUID '%ls', referenced by %d modifiers", *MeshPartitionGUID.ToString(), Descriptors->GetAllModifiers().Num());
-			}
-		}
-		else
-		{
-			check(MeshPartitionActor->GetActorGuid() == MeshPartitionGUID);
-
-			const UMeshPartitionDefinition* MeshPartitionDefinition = MeshPartitionActor->GetMeshPartitionDefinition();
-			if (MeshPartitionDefinition == nullptr)
-			{
-				UE_LOGF(LogCore, Warning, "No MegaMesh Definition provided for %ls (%.6ls), using default settings.", *MeshPartitionActor->GetName(), *MeshPartitionGUID.ToString());
-				MeshPartitionDefinition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
-			}
-
-			// Sort the Modifiers by priority (and Base/Non-Base)
-			Descriptors->AllModifiersGroup.Sort(MeshPartitionDefinition->GetModifierTypePriorities());
-
-			if (Descriptors->AllModifiersGroup.BaseDescs().IsEmpty())
-			{
-				// no modifiers found.. this megamesh will be empty
-				FSoftObjectPath MeshPartitionActorPath(MeshPartitionActor);
-				UE_LOGF(LogMegaMeshEditor, Warning, "Mesh Partition '%ls' (GUID %ls) does not have any base modifiers in the world, the mesh partition will be empty", *MeshPartitionActorPath.ToString(), *MeshPartitionGUID.ToString());
-			}
-
-			// iterate all build variants and build the section descriptors for each
-			TConstArrayView<MeshPartition::FCompiledSectionBuildVariant> BuildVariantArray = MeshPartitionDefinition->GetCompiledSectionBuildVariants();
-			check(BuildVariantArray.Num() > 0);
-			for (const MeshPartition::FCompiledSectionBuildVariant& BuildVariant : BuildVariantArray)
-			{
-				FModifierGrouping& NewGroup = Descriptors->BuildVariants.Add(BuildVariant.Name, MeshPartition::FModifierGrouping(BuildVariant, *MeshPartitionDefinition, Descriptors->AllModifiersGroup, InWorld));
-				WorldDescriptors->TotalBuildVariants++;
-				WorldDescriptors->TotalSectionGroups += NewGroup.GetSectionDescriptors().Num();
-			}
-		}
-	}
-	
-	UE_LOGF(LogCore, Verbose, "GetDescriptorsForAllMeshPartitionsInWorld (%d Modifiers, %d Compiled Sections, %d Variants, %d Groups)", WorldDescriptors->TotalModifiers, WorldDescriptors->TotalCompiledSections, WorldDescriptors->TotalBuildVariants, WorldDescriptors->TotalSectionGroups);
-
-	return WorldDescriptors;
+	return GetCachedDescriptorsByPath(FSoftObjectPath(MeshPartition));
 }
 
 } // namespace UE::MeshPartition

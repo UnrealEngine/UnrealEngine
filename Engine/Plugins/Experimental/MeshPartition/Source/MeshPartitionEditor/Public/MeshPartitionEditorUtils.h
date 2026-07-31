@@ -124,12 +124,26 @@ namespace UE::MeshPartition::EditorUtils
 	  */
 	struct FPIEPathFixer
 	{
-	private:
-		TMap<FName, FName> PIEToNonPIEPackageName;
 	public:
 		void Reset();
 		void FixInPlace(FSoftObjectPath& InOutPath);
+	private:
+		TMap<FName, FName> PIEToNonPIEPackageName;
+		
+		FMutex Mutex;
 	};
+
+	/**
+	 * Returns the editor-world identity path of an AMeshPartition actor: the input path with any PIE mangling removed.
+	 *
+	 * A compiled section is bound to its mesh partition by path (FCompiledSectionBuildInfo::MegaMeshPath) rather than by
+	 * actor GUID, because paths are fixed up by duplication / Save-As / redirectors while the actor GUID is regenerated.
+	 * The one transform paths do NOT survive is PIE prefixing, so every place that stores or compares a mesh partition
+	 * identity path must convert it here first (descriptor cache keys, world updater keys, BuildInfo).
+	 * This is a no-op for paths that are not PIE paths, so it is safe (and expected) to call during compile and cook too.
+	 */
+	MESHPARTITIONEDITOR_API FSoftObjectPath GetEditorMeshPartitionPath(const FSoftObjectPath& InPath);
+	MESHPARTITIONEDITOR_API FSoftObjectPath GetEditorMeshPartitionPath(const AActor* InMeshPartitionActor);
 
 	/**
 	 * Get the current preview platform, if any (null if no preview is set)

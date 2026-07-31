@@ -164,7 +164,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		FWorldPartitionReference MeshPartitionActorRef(WorldPartition.Get(), MeshPartitionGUID);
 		const AMeshPartition* MeshPartition = Cast<AMeshPartition>(MeshPartitionActorRef.GetActor());
 
-		// Note: Not every MeshPartition GUID references a valid mesh partition actor -- for example, there may be stale compiled sections that reference the GUID of old mesh partitions that have since been deleted
+		// Note: Not every MeshPartition Path references a valid mesh partition actor -- for example, there may be stale compiled sections that reference the old mesh partitions that have since been deleted
 		if (MeshPartition != nullptr)
 		{
 			UsedDefinitions.Add(WorldPartitionMeshPartitionBuilderLocals::ResolveDefinitionOrDefault(MeshPartition));
@@ -353,8 +353,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 	// Create a new build info -- this gets recorded on all compiled sections produced here.
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo;
 	BuildInfo.BuildKey = BuildKey;
-	BuildInfo.MegaMeshGUID = MeshPartitionGUID;
-	BuildInfo.MegaMeshPath = InMeshPartition;
+	BuildInfo.MegaMeshPath = MeshPartition::EditorUtils::GetEditorMeshPartitionPath(InMeshPartition);
 
 	TSharedPtr<const MeshPartition::FCachedDescriptors> Descriptors = DescriptorCache.GetCachedDescriptors(InMeshPartition);
 	if (!Descriptors.IsValid())

@@ -9,10 +9,12 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSourceData.h"
+#include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "MeshPartitionCompiledSection.h"		// MeshPartition::FCompiledSectionBuildInfo
+#include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierDescriptors.h"	// FModifierDescriptorPair
 #include "MeshPartitionModifierUtils.h"			// BetterHashCombine
@@ -199,7 +201,7 @@ namespace UE::MeshPartition::EditorUtils
 
 		for (const FCompiledSectionDescriptor& Desc : CompiledSectionDescriptorsToSearch)
 		{
-			check(Desc.Info.MegaMeshGUID == BuildInfo.MegaMeshGUID);				// we should have filtered out mismatches by this point
+			check(Desc.Info.MegaMeshPath == BuildInfo.MegaMeshPath);				// we should have filtered out mismatches by this point
 
 			if (Desc.Info.ModifiersHash == BuildInfo.ModifiersHash &&				// catches change to any modifier hash
 				Desc.Info.BuildVariantHash == BuildInfo.BuildVariantHash &&			// catches changes to build variant
@@ -375,13 +377,36 @@ namespace UE::MeshPartition::EditorUtils
 		StaticMesh->PostEditChange();
 	}
 
+	FSoftObjectPath GetEditorMeshPartitionPath(const FSoftObjectPath& InPath)
+	{
+		FSoftObjectPath EditorPath(InPath);
+		if (!EditorPath.IsNull())
+		{
+			// The fixer lives on the editor subsystem (it caches the PIE -> non-PIE package name mapping).
+			// If the subsystem is unavailable there can be no PIE in flight, so the path is already an editor path.
+			if (UMeshPartitionEditorSubsystem::Get())
+			{
+				UMeshPartitionEditorSubsystem::GetPIEPathFixer().FixInPlace(EditorPath);
+			}
+		}
+		return EditorPath;
+	}
+
+	FSoftObjectPath GetEditorMeshPartitionPath(const AActor* InMeshPartitionActor)
+	{
+		return GetEditorMeshPartitionPath(FSoftObjectPath(InMeshPartitionActor));
+	}
+
 	void FPIEPathFixer::Reset()
 	{
+		TUniqueLock<FMutex> Lock(Mutex);
 		PIEToNonPIEPackageName.Reset();
 	}
 
 	void FPIEPathFixer::FixInPlace(FSoftObjectPath& InOutPath)
 	{
+		TUniqueLock<FMutex> Lock(Mutex);
+
 		FName OldPackageName = InOutPath.GetAssetPath().GetPackageName();
 		if (FName* NonPIEPackageName = PIEToNonPIEPackageName.Find(OldPackageName))
 		{

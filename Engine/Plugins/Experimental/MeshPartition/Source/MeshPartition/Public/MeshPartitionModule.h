@@ -43,6 +43,8 @@ struct FCustomVersion
 		AddedGridOriginToBuildInfo = 10,
 		// Added SectionDescriptorHash to FCompiledSectionBuildInfo.
 		SectionDescriptors = 11,
+		// Removed MegaMeshGUID from FCompiledSectionBuildInfo: compiled sections are bound to their mesh partition by MegaMeshPath.
+		RemovedMegaMeshGuidFromBuildInfo = 12,
 		// Add more versions as needed
 
 		LatestVersionPlusOne,

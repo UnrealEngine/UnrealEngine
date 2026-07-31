@@ -6,6 +6,7 @@
 #include "Landscape.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
+#include "WorldPartition/ActorDescContainer.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
 namespace UE::MeshPartition
@@ -40,6 +41,8 @@ void FCompiledSectionActorDesc::Init(const AActor* InActor)
 		check(CompiledSection);
 
 		this->BuildInfo = CompiledSection->GetBuildInfo();
+
+		CachedSceneOutlinerParent.Invalidate();
 	}
 }
 
@@ -50,6 +53,11 @@ void FCompiledSectionActorDesc::Serialize(FArchive& Ar)
 	if (!bIsDefaultActorDesc)
 	{
 		BuildInfo.Serialize(Ar);
+
+		if (Ar.IsLoading())
+		{
+			CachedSceneOutlinerParent.Invalidate();
+		}
 	}
 }
 
@@ -64,15 +72,32 @@ bool FCompiledSectionActorDesc::Equals(const FWorldPartitionActorDesc* Other) co
 	return false;
 }
 
+void FCompiledSectionActorDesc::SetContainer(UActorDescContainer* InContainer)
+{
+	FWorldPartitionActorDesc::SetContainer(InContainer);
+
+	// the cached parent was resolved against the previous container
+	CachedSceneOutlinerParent.Invalidate();
+}
+
 const FGuid& FCompiledSectionActorDesc::GetSceneOutlinerParent() const
 {
-	const FGuid& ParentGuid = BuildInfo.MegaMeshGUID;
-	if (ParentGuid != GetGuid())
+	if (!CachedSceneOutlinerParent.IsValid() && BuildInfo.MegaMeshPath.IsValid())
 	{
-		return ParentGuid;
+		if (const UActorDescContainer* ActorDescContainer = GetContainer())
+		{
+			if (const FWorldPartitionActorDesc* MeshPartitionActorDesc = ActorDescContainer->GetActorDescByPath(BuildInfo.MegaMeshPath))
+			{
+				// a compiled section can never be its own parent
+				if (MeshPartitionActorDesc->GetGuid() != GetGuid())
+				{
+					CachedSceneOutlinerParent = MeshPartitionActorDesc->GetGuid();
+				}
+			}
+		}
 	}
-	static FGuid NoParent;
-	return NoParent;
+
+	return CachedSceneOutlinerParent;
 }
 } // namespace UE::MeshPartition
 #endif

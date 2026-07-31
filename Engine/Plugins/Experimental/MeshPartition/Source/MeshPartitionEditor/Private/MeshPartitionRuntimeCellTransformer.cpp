@@ -101,7 +101,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 				const FMeshPartitionUpdater* MeshPartitionUpdater = WorldUpdater->GetMeshPartitionUpdaterFor(CompiledSection);
 
 				const FCompiledSectionStatus* Status = nullptr;
-				if (ensure(MeshPartitionUpdater != nullptr))
+				if (MeshPartitionUpdater != nullptr)
 				{
 					Status = MeshPartitionUpdater->GetCompiledSectionStatus(CompiledSection);
 				}

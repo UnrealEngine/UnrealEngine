@@ -184,10 +184,9 @@ static void GatherLevelInstanceActorMappings(
 
 	VisitContainer(RootContainer);
 }
-
 static bool LoadAndInitializeModifiers(
 	MeshPartition::FModifierGroup& InOutModifierGroup,
-	const FGuid& MeshPartitionGuid,
+	const FSoftObjectPath& InMeshPartitionPath,
 	UPackage* InBuilderPackage,
 	UWorld* InBuilderWorld)
 {
@@ -209,19 +208,14 @@ static bool LoadAndInitializeModifiers(
 	// Gather actor packages for each unique modifier owner from the editor world's WorldPartition.
 	TArray<FWorldPartitionRuntimeCellObjectMapping> ActorPackagesToLoad;
 
-	auto AddActorToLoad = [WorldPartition, &OriginalPackageName, &ActorPackagesToLoad](const FGuid& ActorGuid)
+	auto AddActorDescToLoad = [&OriginalPackageName, &ActorPackagesToLoad](const FWorldPartitionActorDescInstance* ActorDescInstance)
 	{
-		const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(ActorGuid);
-		if (ActorDescInstance == nullptr)
-		{
-			UE_LOGF(LogMegaMeshEditor, Warning, "No actor descriptor found for modifier owner guid: %ls", *ActorGuid.ToString());
-			return;
-		}
+		check(ActorDescInstance);
 
 		const UActorDescContainerInstance* Container = ActorDescInstance->GetContainerInstance();
 		if (!Container)
 		{
-			UE_LOGF(LogMegaMeshEditor, Warning, "No actor descriptor container found for modifier owner guid: %ls", *ActorGuid.ToString());
+			UE_LOGF(LogMegaMeshEditor, Warning, "No actor descriptor container found for actor: %ls", *ActorDescInstance->GetActorSoftPath().ToString());
 			return;
 		}
 		const FActorContainerID& ContainerID = Container->GetContainerID();
@@ -245,10 +239,37 @@ static bool LoadAndInitializeModifiers(
 		ActorPackagesToLoad.Add(MoveTemp(Mapping));
 	};
 
-	AddActorToLoad(MeshPartitionGuid);
+	// Modifier owners are actors in this same world, so resolving them by actor GUID is unambiguous.
+	auto AddActorToLoad = [WorldPartition, &AddActorDescToLoad](const FGuid& ActorGuid)
+	{
+		const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstance(ActorGuid);
+		if (ActorDescInstance == nullptr)
+		{
+			UE_LOGF(LogMegaMeshEditor, Warning, "No actor descriptor found for modifier owner guid: %ls", *ActorGuid.ToString());
+			return;
+		}
 
+		AddActorDescToLoad(ActorDescInstance);
+	};
+
+	// The mesh partition actor is resolved by PATH, not by the GUID recorded on the compiled section: the path is fixed up when a
+	// map is duplicated / saved-as while the recorded GUID goes stale, so a GUID lookup would fail for every section in a copied map.
+	// (Note that UActorDescContainer::GetActorDescByPath matches on the actor's object name, which duplication preserves.)
+	const FWorldPartitionActorDescInstance* MeshPartitionDescInstance = WorldPartition->GetActorDescInstanceByPath(InMeshPartitionPath);
+	if (MeshPartitionDescInstance == nullptr)
+	{
+		// nothing can be built without the mesh partition actor, so bail out rather than proceeding with a partial load
+		UE_LOGF(LogMegaMeshEditor, Warning, "No actor descriptor found for mesh partition '%ls' in world '%ls'", *InMeshPartitionPath.ToString(), *OriginalPackageName.ToString());
+		return false;
+	}
+
+	// the actor GUID of the mesh partition in THIS world (the one recorded on the compiled section may be stale)
+	const FGuid MeshPartitionActorGuid = MeshPartitionDescInstance->GetGuid();
+	AddActorDescToLoad(MeshPartitionDescInstance);
+
+	// seeded with the mesh partition actor, which we just added, and which may itself own modifiers
 	TSet<FGuid> SeenOwnerGuids;
-	SeenOwnerGuids.Add(MeshPartitionGuid);
+	SeenOwnerGuids.Add(MeshPartitionActorGuid);
 	for (const MeshPartition::FModifierDesc& ModifierDesc : InOutModifierGroup.AllModifierDescs())
 	{
 		bool bAlreadyAdded = false;
@@ -310,7 +331,7 @@ static bool LoadAndInitializeModifiers(
 	AMeshPartition* BuilderMeshPartition = nullptr;
 	for (AMeshPartition* MeshPartition : TActorRange<AMeshPartition>(InBuilderWorld))
 	{
-		if (MeshPartition->GetActorGuid() == MeshPartitionGuid)
+		if (MeshPartition->GetActorGuid() == MeshPartitionActorGuid)
 		{
 			BuilderMeshPartition = MeshPartition;
 			break;
@@ -492,12 +513,13 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	check(DescriptorCache);
 
-	// We search by GUID because the path can be modified by PIE
-	TSharedPtr<const MeshPartition::FCachedDescriptors> Descriptors = DescriptorCache->GetCachedDescriptorsByGuid(BuildInfo.MegaMeshGUID);
+	// We search by path, not by GUID: the path identifies the mesh partition this section was actually built for, even after
+	// the map was duplicated (which regenerates actor GUIDs).  PIE mangling was already stripped from MegaMeshPath above.
+	TSharedPtr<const MeshPartition::FCachedDescriptors> Descriptors = DescriptorCache->GetCachedDescriptorsByPath(BuildInfo.MegaMeshPath);
 
 	if (!Descriptors.IsValid())
 	{
-		UE_LOGF(LogMegaMeshEditor, Warning, "Failed to build compiled section: no cached descriptors for MeshPartition GUID %ls", *BuildInfo.MegaMeshGUID.ToString());
+		UE_LOGF(LogMegaMeshEditor, Warning, "Failed to build compiled section: no cached descriptors for MeshPartition '%ls'", *BuildInfo.MegaMeshPath.ToString());
 		return;
 	}
 
@@ -532,7 +554,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		return;
 	}
 
-	bool bAllModifiersLoaded = MeshPartitionSeparateWorldBuilderLocals::LoadAndInitializeModifiers(ModifierGroup, BuildInfo.MegaMeshGUID, BuilderPackage, BuilderWorld);
+	bool bAllModifiersLoaded = MeshPartitionSeparateWorldBuilderLocals::LoadAndInitializeModifiers(ModifierGroup, BuildInfo.MegaMeshPath, BuilderPackage, BuilderWorld);
 	
 	if (!bAllModifiersLoaded)
 	{

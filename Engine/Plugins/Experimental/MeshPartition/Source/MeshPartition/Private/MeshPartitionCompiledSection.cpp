@@ -494,7 +494,6 @@ bool FCompiledSectionBuildInfo::operator== (const FCompiledSectionBuildInfo& Oth
 		(ClassDependencies == Other.ClassDependencies) &&
 		(ClassHash == Other.ClassHash) &&
 		(BuildVariantHash == Other.BuildVariantHash) &&
-		(MegaMeshGUID == Other.MegaMeshGUID) &&
 		(MegaMeshPath == Other.MegaMeshPath) &&
 		(SectionDescriptorHash == Other.SectionDescriptorHash);
 }
@@ -544,7 +543,12 @@ void FCompiledSectionBuildInfo::Serialize(FArchive& Ar)
 	Ar << PackageHash;
 	Ar << ClassHash;
 	Ar << BuildVariantHash;
-	Ar << MegaMeshGUID;
+	if (Version < MeshPartition::FCustomVersion::RemovedMegaMeshGuidFromBuildInfo)
+	{
+		// Deprecated MegaMeshGUID. Read and discard to stay binary compatible with archives saved before the field was removed.
+		FGuid DeprecatedMegaMeshGUID;
+		Ar << DeprecatedMegaMeshGUID;
+	}
 	Ar << ModifierSetHash;
 	Ar << ClassDependencies;
 	if (Version >= MeshPartition::FCustomVersion::AddedMeshPartitionPathToBuildInfo)
@@ -602,11 +606,10 @@ void FCompiledSectionBuildInfo::Serialize(FArchive& Ar)
 bool FCompiledSectionBuildInfo::TargetsSameCompiledSectionAs(const FCompiledSectionBuildInfo& Other) const
 {
 	return (BuildVariantName == Other.BuildVariantName) &&
-		(MegaMeshGUID == Other.MegaMeshGUID) &&
+		(MegaMeshPath.IsValid()) &&
+		(MegaMeshPath == Other.MegaMeshPath) &&
 		(MegaMeshDefinitionPath == Other.MegaMeshDefinitionPath) &&
 		(BaseModifierPaths == Other.BaseModifierPaths) &&
-		// If the path is not valid, it's likely just an old compiled section, default to accept
-		((!MegaMeshPath.IsValid()) || (MegaMeshPath == Other.MegaMeshPath)) &&
 		(SectionDescriptorHash == Other.SectionDescriptorHash);
 }
 

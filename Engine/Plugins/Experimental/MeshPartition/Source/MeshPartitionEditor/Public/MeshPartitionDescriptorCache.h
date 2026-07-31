@@ -77,15 +77,10 @@ public:
 struct FCachedDescriptors
 {
 	// NOTE: this struct is copy-on-write so it is thread-safe after construction (as long as you hold a TSharedPtr to it)
-	friend struct FWorldCachedDescriptors;
 	friend struct FModifierDescriptorCache;
 
 public:
 	FCachedDescriptors(const AMeshPartition* InMeshPartition, TConstArrayView<MeshPartition::FModifierDesc> InAllModifiersSorted, TArray<FCompiledSectionDescriptor>&& InCompiledSections);
-
-	// this constructor initializes the cached descriptors, but does not fill out the data.  Used in the construction by FWorldCachedDescriptors
-	// TODO: this should be private
-	FCachedDescriptors(const FGuid& InMeshPartitionGUID, const AMeshPartition* InMeshPartitionActor);
 
 private:
 	// actor GUID of the mesh partition actor
@@ -158,38 +153,6 @@ public:
 	void ForAllBuildVariants(TFunctionRef<bool(const MeshPartition::FModifierGrouping&)> InFunc) const;
 };
 
-// stores the FCachedDescriptors for all AMeshPartition actors in a world
-struct FWorldCachedDescriptors
-{
-	friend struct FModifierDescriptorCache;
-
-private:
-	TSoftObjectPtr<const UWorld> World;
-
-	int32 TotalCompiledSections = 0;
-	int32 TotalModifiers = 0;
-	int32 TotalBuildVariants = 0;
-	int32 TotalSectionGroups = 0;
-
-	TArray<TSharedPtr<MeshPartition::FCachedDescriptors>> AllMeshPartitionsCachedDescriptors;
-
-	// Mapping storing the cached descriptors for each mega mesh actor GUID.
-	TMap<FGuid, TSharedPtr<MeshPartition::FCachedDescriptors>> CachedDescriptorsByGUID;
-
-	// Mapping storing the cached descriptors for each mega mesh actor path.  We only cache one entry per unique path
-	// Bt there can be two paths pointing to the same FCachedDescriptors, if they both share a GUID
-	TMap<FSoftObjectPath, TSharedPtr<MeshPartition::FCachedDescriptors>> CachedDescriptorsByPath;
-
-	TSharedPtr<MeshPartition::FCachedDescriptors> FindOrAddByActor(const AMeshPartition& MeshPartitionActor);
-	TSharedPtr<MeshPartition::FCachedDescriptors> FindOrAddByGUID(const FGuid& MeshPartitionGUID);
-
-public:
-	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptors(const AMeshPartition& MeshPartitionActor) const;
-	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByPath(const FSoftObjectPath& MeshPartitionPath) const;
-	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByGuid(const FGuid& MeshPartitionGUID) const;
-	TConstArrayView<TSharedPtr<MeshPartition::FCachedDescriptors>> GetAllMeshPartitionsCachedDescriptors() const { return AllMeshPartitionsCachedDescriptors; }
-};
-
 struct FModifierDescriptorCache
 {
 public:
@@ -198,23 +161,12 @@ public:
 
 	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptors(const AMeshPartition* MeshPartition);
 	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByPath(FSoftObjectPath MeshPartitionPath);
-	TSharedPtr<MeshPartition::FCachedDescriptors> GetCachedDescriptorsByGuid(FGuid MeshPartitionGUID);
 
 	void ForAllCachedDescriptors(TFunctionRef<bool(const FSoftObjectPath&, const TSharedPtr<MeshPartition::FCachedDescriptors>&)> InFunc) const;
 
 private:
-	void AddMeshPartitionToGuidMap(const AMeshPartition* MeshPartition);
-
-private:
-	// Mapping from MeshPartitionGuid (ActorGuid of AMeshPartition actor) to the soft object (path) pointer to the AMeshPartition.  Populated by cached mesh partitions.
-	// This can have multiple entries -- for example when a world is duplicated, like when PIE, the same GUID maps to a new object path.
-	TMultiMap<FGuid, FSoftObjectPath> GuidToMeshPartitionPath;
-
-	// mapping storing the cached descriptors for each mega mesh actor
+	// mapping storing the cached descriptors for each mega mesh actor, keyed by its editor path
 	TMap<FSoftObjectPath, TSharedPtr<MeshPartition::FCachedDescriptors>> CachedDescriptors;
-
-	// returns the set of MeshPartition-relevant descriptors in the input World
-	TSharedPtr<FWorldCachedDescriptors> GetDescriptorsForAllMeshPartitionsInWorld(UWorld* World);
 };
 } // namespace UE::MeshPartition
 

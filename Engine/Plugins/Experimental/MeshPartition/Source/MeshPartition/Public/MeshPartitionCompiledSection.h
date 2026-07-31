@@ -105,11 +105,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FGuid BuildVariantHash;
 
-	// actor desc GUID of the AMeshPartition actor
-	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
-	FGuid MegaMeshGUID;
-
-	// path to the AMeshPartition actor this was built for
+	// Path to the AMeshPartition actor this was built for.
+	// Always stored as an editor-world path (PIE mangling stripped UE::MeshPartition::EditorUtils::GetEditorMeshPartitionPath).
 	UPROPERTY(VisibleAnywhere, Category = "MeshPartition")
 	FSoftObjectPath MegaMeshPath;
 

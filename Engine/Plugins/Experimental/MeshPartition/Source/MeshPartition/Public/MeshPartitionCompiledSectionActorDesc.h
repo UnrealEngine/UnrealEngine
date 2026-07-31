@@ -28,11 +28,16 @@ protected:
 	virtual uint32 GetSizeOf() const override { return sizeof(MeshPartition::FCompiledSectionActorDesc); }
 	MESHPARTITION_API virtual void Serialize(FArchive& Ar) override;
 	MESHPARTITION_API virtual const FGuid& GetSceneOutlinerParent() const override;
+	MESHPARTITION_API virtual void SetContainer(UActorDescContainer* InContainer) override;
 	//~ End FWorldPartitionActorDesc Interface.
 
 
 private:
 	MeshPartition::FCompiledSectionBuildInfo BuildInfo;
+
+	// Transient cache for GetSceneOutlinerParent, resolved on demand from the parent mesh partition path.
+	// Unfortunately the GetSceneOutlinerParent function has to return a reference, so the resolved parent GUID has to live somewhere.
+	mutable FGuid CachedSceneOutlinerParent;
 };
 } // namespace UE::MeshPartition
 #endif

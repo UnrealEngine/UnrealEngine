@@ -124,8 +124,8 @@ namespace UE::MeshPartition
 		EUpdateMode UpdateMode;
 		FGuid BuildKey;
 
-		// Updater for each mesh partition in the world, indexed by mesh partition guid
-		TMap<FGuid, FMeshPartitionUpdater> MeshPartitionUpdaters;
+		// Updater for each mesh partition in the world, indexed by the mesh partition actor's editor path.
+		TMap<FSoftObjectPath, FMeshPartitionUpdater> MeshPartitionUpdaters;
 
 		// record the world that placeholders were added to, so we can remove them afterwards
 		TWeakObjectPtr<UWorld> PlaceholdersAddedToWorld;

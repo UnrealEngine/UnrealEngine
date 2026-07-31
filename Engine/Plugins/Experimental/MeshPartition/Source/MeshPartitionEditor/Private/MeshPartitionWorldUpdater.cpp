@@ -87,6 +87,8 @@ namespace UE::MeshPartition
 			{
 				const FGuid& MeshPartitionGUID = MeshPartition->GetActorGuid();
 
+				const FSoftObjectPath MeshPartitionPath = UE::MeshPartition::EditorUtils::GetEditorMeshPartitionPath(MeshPartition);
+
 				const UMeshPartitionDefinition* MPDefinition = MeshPartition->GetMeshPartitionDefinition();
 				if (MPDefinition == nullptr)
 				{
@@ -121,7 +123,10 @@ namespace UE::MeshPartition
 						}
 					}
 				}
-				check(MeshPartitionAllCachedDescriptors->GetMeshPartitionGUID() == MeshPartition->GetActorGuid());
+
+				checkf(UE::MeshPartition::EditorUtils::GetEditorMeshPartitionPath(MeshPartitionAllCachedDescriptors->GetMeshPartitionPath()) == MeshPartitionPath,
+					TEXT("Cached descriptors for MeshPartition '%s' describe a different mesh partition ('%s')"),
+					*MeshPartitionPath.ToString(), *MeshPartitionAllCachedDescriptors->GetMeshPartitionPath().ToString());
 
 				TArray<FName> BuildVariantNames;
 				switch (UpdateMode)
@@ -150,7 +155,7 @@ namespace UE::MeshPartition
 
 				// add an entry for this mesh partition
 				FMeshPartitionUpdater& MeshPartitionUpdater = MeshPartitionUpdaters.Add(
-					MeshPartitionGUID,
+					MeshPartitionPath,
 					FMeshPartitionUpdater(BuildKey, MeshPartition, *MPDefinition, MeshPartitionAllCachedDescriptors, TConstArrayView<FName>(BuildVariantNames), *AssetRegistry));
 
 				// in PIE, we create placeholders for any missing bases.  In cook, we just warn that they are missing.
@@ -355,7 +360,6 @@ namespace UE::MeshPartition
 		{
 			BuildInfo.BuildKey = InBuildKey;
 			BuildInfo.SetMegaMeshDefinition(&InMeshPartitionDefinition);
-			BuildInfo.MegaMeshGUID = InAllMeshPartitionDescriptors->GetMeshPartitionGUID();
 			BuildInfo.BuildVariantName = InTargetGrouping.GetBuildVariantName();
 			{	// hash the build variant — must match the main builder's hash (WorldPartitionMeshPartitionBuilder.cpp)
 				FDependencyHash DependencyHash;
@@ -363,8 +367,10 @@ namespace UE::MeshPartition
 				InMeshPartitionDefinition.GatherDependencies(DependencyHash, BuildInfo.BuildVariantName);
 				BuildInfo.BuildVariantHash = DependencyHash.GetDependentDataHash();
 			}
-			// Note: get the path from the descriptor ref, because it will be the original path (not the PIE temporary path)
-			BuildInfo.MegaMeshPath = InAllMeshPartitionDescriptors->GetMeshPartitionPath();
+			// Note: get the path from the descriptor ref, because it will be the original path (not the PIE temporary path).
+			// Convert anyway: the descriptors may have been (re)gathered from a PIE world, and this path is the identity
+			// that compiled sections (including PIE placeholders built from this BuildInfo) are matched by.
+			BuildInfo.MegaMeshPath = UE::MeshPartition::EditorUtils::GetEditorMeshPartitionPath(InAllMeshPartitionDescriptors->GetMeshPartitionPath());
 		}
 
 		// Note: this includes compiled sections that are not for our specific build variant
@@ -424,7 +430,7 @@ namespace UE::MeshPartition
 		check(UpdateMode == EUpdateMode::ForPIE);
 
 		int32 PlaceholdersCreated = 0;
-		for (TPair<FGuid, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
+		for (TPair<FSoftObjectPath, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
 		{
 			FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 			MeshPartitionUpdater.ForAllBuildVariants([InTargetWorld, &MeshPartitionUpdater, &PlaceholdersCreated](const FBuildVariantUpdater& BuildVariantUpdater)
@@ -567,7 +573,17 @@ namespace UE::MeshPartition
 	const FMeshPartitionUpdater* FMeshPartitionWorldUpdater::GetMeshPartitionUpdaterFor(const ACompiledSection* CompiledSection) const
 	{
 		check(CompiledSection);
-		return MeshPartitionUpdaters.Find(CompiledSection->GetBuildInfo().MegaMeshGUID);
+
+		// A section with no recorded path predates FCustomVersion::AddedMeshPartitionPathToBuildInfo
+		// (or was copied in from a foreign map), so we have no usable identity for it
+		// Let the caller treat it as unknown (i.e. remove it and rebuild).
+		const FSoftObjectPath& MegaMeshPath = CompiledSection->GetBuildInfo().MegaMeshPath;
+		if (!MegaMeshPath.IsValid())
+		{
+			return nullptr;
+		}
+
+		return MeshPartitionUpdaters.Find(UE::MeshPartition::EditorUtils::GetEditorMeshPartitionPath(MegaMeshPath));
 	}
 
 	const FCompiledSectionStatus* FMeshPartitionWorldUpdater::GetCompiledSectionStatus(const ACompiledSection* CompiledSection) const
@@ -581,7 +597,7 @@ namespace UE::MeshPartition
 
 	void FMeshPartitionWorldUpdater::ReportStats() const
 	{
-		for (const TPair<FGuid, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
+		for (const TPair<FSoftObjectPath, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
 		{
 			const FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 
@@ -596,7 +612,7 @@ namespace UE::MeshPartition
 
 	void FMeshPartitionWorldUpdater::GetStatusSummary(FStatusSummary& InOutSummary) const
 	{
-		for (const TPair<FGuid, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
+		for (const TPair<FSoftObjectPath, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
 		{
 			const FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 			MeshPartitionUpdater.GetStatusSummary(InOutSummary);
@@ -703,7 +719,7 @@ namespace UE::MeshPartition
 			}
 		}
 
-		for (const TPair<FGuid, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
+		for (const TPair<FSoftObjectPath, FMeshPartitionUpdater>& Pair : MeshPartitionUpdaters)
 		{
 			const FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 			TSet<int32> CompiledSectionIndicesReported;
