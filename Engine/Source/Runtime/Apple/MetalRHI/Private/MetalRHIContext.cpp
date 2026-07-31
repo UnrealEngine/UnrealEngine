@@ -712,6 +712,8 @@ void TMetalRHICommandContext<TEnc>::Finalize(TArray<FMetalPayload*>& OutPayloads
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
 
+	FlushProfilerStats();
+	
 	if (Encoder.IsAnyCommandEncoderActive())
 	{
 		if (Encoder.IsRenderCommandEncoderActive())
