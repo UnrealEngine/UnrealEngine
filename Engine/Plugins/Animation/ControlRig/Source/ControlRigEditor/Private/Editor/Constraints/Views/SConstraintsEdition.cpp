@@ -10,6 +10,7 @@
 #include "Editor/Constraints/Views/List/SConstraintList.h"
 #include "Editor/Constraints/Views/SConstraintDisplayModeButton.h"
 #include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -23,41 +24,46 @@ void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraints
 	DisplayModeViewModel = InViewModels.DisplayModeViewModel;
 	ChildSlot
 	[
-		SNew(SVerticalBox)
+		SNew(SScrollBox)
 
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		.Padding(3.f)
+		+SScrollBox::Slot()
 		[
-			MakeTabArea()
-		]
+			SNew(SVerticalBox)
 
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SSeparator).Orientation(Orient_Horizontal)
-		]
-
-		+SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SConstraintCreationForm, InViewModels.CreationViewModel, InViewModels.AutoModeViewModel, InViewModels.ActorPickingViewModel)
-			.Visibility_Lambda([this]{ return DisplayModeViewModel->ShouldShowCreateConstraints() ? EVisibility::Visible : EVisibility::Collapsed; })
-		]
-
-		+SVerticalBox::Slot()
-		.FillHeight(1.f)
-		[
-			SNew(SExpandableArea)
-			.Visibility_Lambda([this]{ return DisplayModeViewModel->ShouldShowViewConstraints() ? EVisibility::Visible : EVisibility::Collapsed; })
-			.AreaTitle(LOCTEXT("ActiveConstraints", "Active Constraints"))
-			.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
-			.BodyContent()
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(3.f)
 			[
-				SNew(SBox)
-				.Padding(4.f)
+				MakeTabArea()
+			]
+
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SSeparator).Orientation(Orient_Horizontal)
+			]
+
+			+SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SConstraintCreationForm, InViewModels.CreationViewModel, InViewModels.AutoModeViewModel, InViewModels.ActorPickingViewModel)
+				.Visibility_Lambda([this]{ return DisplayModeViewModel->ShouldShowCreateConstraints() ? EVisibility::Visible : EVisibility::Collapsed; })
+			]
+
+			+SVerticalBox::Slot()
+			.FillHeight(1.f)
+			[
+				SNew(SExpandableArea)
+				.Visibility_Lambda([this]{ return DisplayModeViewModel->ShouldShowViewConstraints() ? EVisibility::Visible : EVisibility::Collapsed; })
+				.AreaTitle(LOCTEXT("ActiveConstraints", "Active Constraints"))
+				.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryTop"))
+				.BodyContent()
 				[
-					SNew(SConstraintList, InViewModels.ListViewModel)
+					SNew(SBox)
+					.Padding(4.f)
+					[
+						SNew(SConstraintList, InViewModels.ListViewModel)
+					]
 				]
 			]
 		]
