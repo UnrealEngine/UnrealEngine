@@ -422,6 +422,10 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 			{
 				return Storage->HasColumns<FExpandedInUITag>(UIRow);
 			}
+			if (Storage->HasColumns<FPrefabColumn>(Row))
+			{
+				return false;
+			}
 		}
 		// Fall back to base behavior
 		return BaseGet.IsSet() ? BaseGet(Row) : true;
