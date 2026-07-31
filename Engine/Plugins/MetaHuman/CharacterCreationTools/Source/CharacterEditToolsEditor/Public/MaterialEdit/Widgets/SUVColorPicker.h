@@ -8,6 +8,8 @@
 // Slate
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API CHARACTEREDITTOOLSEDITOR_API
+
 DECLARE_DELEGATE_TwoParams(FOnUVChanged, const FVector2f& InUV, bool bInIsDragging);
 
 /**
@@ -109,9 +111,10 @@ public:
 
 	SLATE_END_ARGS()
 
-	virtual ~SUVColorPicker() override;
+	// Exported because the vtable emitted where the widget is constructed references it.
+	UE_API virtual ~SUVColorPicker() override;
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 private:
 
@@ -145,3 +148,5 @@ private:
 	// Image data to be sampled by the color block
 	FImage TextureImageData;
 };
+
+#undef UE_API
