@@ -76,19 +76,19 @@ void SetOutputTexture(inout float RayDensity, in int BoundsIndex, in uint2 Pixel
 
 FFontColor GetVectorTargetColor()
 {
-	if(GlobalTarget == LINEAR_FORCE)
+	if(GlobalTarget == PHYSICS_FIELD_LINEAR_FORCE)
 	{
 		return FontRed;
 	}
-	else if(GlobalTarget == LINEAR_VELOCITY)
+	else if(GlobalTarget == PHYSICS_FIELD_LINEAR_VELOCITY)
 	{
 		return FontGreen;
 	}
-	else if(GlobalTarget == ANGULAR_TORQUE)
+	else if(GlobalTarget == PHYSICS_FIELD_ANGULAR_TORQUE)
 	{
 		return FontBlue;
 	}
-	else if(GlobalTarget == ANGULAR_VELOCITY)
+	else if(GlobalTarget == PHYSICS_FIELD_ANGULAR_VELOCITY)
 	{
 		return FontYellow;
 	}
@@ -103,19 +103,19 @@ void PrintVectorField()
 	const FFontColor VectorColor = GetVectorTargetColor();
 
 	Print(Context, TEXT("Vector Field | Type = "));
-	if(GlobalTarget == LINEAR_FORCE)
+	if(GlobalTarget == PHYSICS_FIELD_LINEAR_FORCE)
 	{
 		Print(Context, TEXT("Linear Force "), VectorColor);
 	}
-	else if(GlobalTarget == LINEAR_VELOCITY)
+	else if(GlobalTarget == PHYSICS_FIELD_LINEAR_VELOCITY)
 	{
 		Print(Context, TEXT("Linear Velocity "), VectorColor);
 	}
-	else if(GlobalTarget == ANGULAR_TORQUE)
+	else if(GlobalTarget == PHYSICS_FIELD_ANGULAR_TORQUE)
 	{
 		Print(Context, TEXT("Angular Torque "), VectorColor);
 	}
-	else if(GlobalTarget == ANGULAR_VELOCITY)
+	else if(GlobalTarget == PHYSICS_FIELD_ANGULAR_VELOCITY)
 	{
 		Print(Context, TEXT("Angular Velocity "), VectorColor);
 	}
@@ -179,23 +179,23 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 
 FFontColor GetScalarTargetColor()
 {
-	if(GlobalTarget == EXTERNAL_STRAIN)
+	if(GlobalTarget == PHYSICS_FIELD_EXTERNAL_STRAIN)
 	{
 		return FontCyan;
 	}
-	else if(GlobalTarget == INTERNAL_STRAIN)
+	else if(GlobalTarget == PHYSICS_FIELD_INTERNAL_STRAIN)
 	{
 		return FontMagenta;
 	}
-	else if(GlobalTarget == DISABLED_THRESHOLD)
+	else if(GlobalTarget == PHYSICS_FIELD_DISABLED_THRESHOLD)
 	{
 		return FontOrange;
 	}
-	else if(GlobalTarget == SLEEPING_THRESHOLD)
+	else if(GlobalTarget == PHYSICS_FIELD_SLEEPING_THRESHOLD)
 	{
 		return FontPurple;
 	}
-	else if(GlobalTarget == KILL_PARTICLES)
+	else if(GlobalTarget == PHYSICS_FIELD_KILL_PARTICLES)
 	{
 		return FontTurquoise;
 	}
@@ -210,23 +210,23 @@ void PrintScalarField()
 	const FFontColor ScalarColor = GetScalarTargetColor();
 
 	Print(Context, TEXT("Scalar Field | Type = "));
-	if(GlobalTarget == EXTERNAL_STRAIN)
+	if(GlobalTarget == PHYSICS_FIELD_EXTERNAL_STRAIN)
 	{
 		Print(Context, TEXT("External Strain "), ScalarColor);
 	}
-	else if(GlobalTarget == INTERNAL_STRAIN)
+	else if(GlobalTarget == PHYSICS_FIELD_INTERNAL_STRAIN)
 	{
 		Print(Context, TEXT("Internal Strain "), ScalarColor);
 	}
-	else if(GlobalTarget == DISABLED_THRESHOLD)
+	else if(GlobalTarget == PHYSICS_FIELD_DISABLED_THRESHOLD)
 	{
 		Print(Context, TEXT("Disabled Threshold "), ScalarColor);
 	}
-	else if(GlobalTarget == SLEEPING_THRESHOLD)
+	else if(GlobalTarget == PHYSICS_FIELD_SLEEPING_THRESHOLD)
 	{
 		Print(Context, TEXT("Sleeping Threshold "), ScalarColor);
 	}
-	else if(GlobalTarget == KILL_PARTICLES)
+	else if(GlobalTarget == PHYSICS_FIELD_KILL_PARTICLES)
 	{
 		Print(Context, TEXT("Kill Particles "), ScalarColor);
 	}
@@ -237,15 +237,15 @@ void PrintScalarField()
 
 FFontColor GetIntegerTargetColor()
 {
-	if(GlobalTarget == DYNAMIC_STATE)
+	if(GlobalTarget == PHYSICS_FIELD_DYNAMIC_STATE)
 	{
 		return FontSilver;
 	}
-	else if(GlobalTarget == COLLISION_GROUP)
+	else if(GlobalTarget == PHYSICS_FIELD_COLLISION_GROUP)
 	{
 		return FontEmerald;
 	}
-	else if(GlobalTarget == ACTIVATE_DISABLED)
+	else if(GlobalTarget == PHYSICS_FIELD_ACTIVATE_DISABLED)
 	{
 		return FontWhite;
 	}
@@ -260,15 +260,15 @@ void PrintIntegerField()
 	const FFontColor IntegerColor = GetIntegerTargetColor();
 
 	Print(Context, TEXT("Integer Field | Type = "));
-	if(GlobalTarget == DYNAMIC_STATE)
+	if(GlobalTarget == PHYSICS_FIELD_DYNAMIC_STATE)
 	{
 		Print(Context, TEXT("Dynamic State "), IntegerColor);
 	}
-	else if(GlobalTarget == COLLISION_GROUP)
+	else if(GlobalTarget == PHYSICS_FIELD_COLLISION_GROUP)
 	{
 		Print(Context, TEXT("Collision Group "), IntegerColor);
 	}
-	else if(GlobalTarget == ACTIVATE_DISABLED)
+	else if(GlobalTarget == PHYSICS_FIELD_ACTIVATE_DISABLED)
 	{
 		Print(Context, TEXT("Activate Disabled "), IntegerColor);
 	}

@@ -119,20 +119,20 @@ void BuildPhysicsFieldClipmapCS(
 					const float3 SamplePosition = GetSamplePosition(ClipmapExtent, CellVoxel);
 					const int BufferOffset = GetBufferOffset(CellTarget, CellClipmap, CellVoxel);
 					
-					FFieldEvalContext EvalContext;
-					SampleFieldData(SamplePosition, CellTarget,
+					FPhysicsFieldEvalContext EvalContext;
+					PhysicsField_SampleFieldData(SamplePosition, CellTarget,
 						ClipmapExtent * 2 * 256 * 4 / ClipmapResolution,  ClipmapDistance * 8 / ClipmapResolution, TimeSeconds, NodesParams, NodesOffsets, TargetsOffsets, EvalContext);
 					
 					const int AttributeOffset = ClipmapResolution * ClipmapResolution * ClipmapResolution * ClipmapCount;
 					if (EvalContext.DataIndex  == 3)
 					{
-						FieldClipmap[BufferOffset] = GetFieldValue(EvalContext, 0) * ClipmapFade;
-						FieldClipmap[BufferOffset + 1 * AttributeOffset] = GetFieldValue(EvalContext, 1) * ClipmapFade;
-						FieldClipmap[BufferOffset + 2 * AttributeOffset] = GetFieldValue(EvalContext, 2) * ClipmapFade;
+						FieldClipmap[BufferOffset] = PhysicsField_GetFieldValue(EvalContext, 0) * ClipmapFade;
+						FieldClipmap[BufferOffset + 1 * AttributeOffset] = PhysicsField_GetFieldValue(EvalContext, 1) * ClipmapFade;
+						FieldClipmap[BufferOffset + 2 * AttributeOffset] = PhysicsField_GetFieldValue(EvalContext, 2) * ClipmapFade;
 					}
 					else if (EvalContext.DataIndex == 1)
 					{
-						FieldClipmap[BufferOffset] = GetFieldValue(EvalContext, 0) * ClipmapFade;
+						FieldClipmap[BufferOffset] = PhysicsField_GetFieldValue(EvalContext, 0) * ClipmapFade;
 					}
 				}
 			}
