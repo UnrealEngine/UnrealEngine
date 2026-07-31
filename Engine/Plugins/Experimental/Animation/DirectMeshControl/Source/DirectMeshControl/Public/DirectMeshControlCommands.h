@@ -8,10 +8,10 @@
 /**
  * FDirectMeshControlCommands holds the registered UI commands for the Direct Mesh Control plugin.
  */
-class DIRECTMESHCONTROL_API FDirectMeshControlCommands : public TCommands<FDirectMeshControlCommands>
+class FDirectMeshControlCommands : public TCommands<FDirectMeshControlCommands>
 {
 public:
-	FDirectMeshControlCommands();
+	DIRECTMESHCONTROL_API FDirectMeshControlCommands();
 
 	/** Global palette command. */
 	TSharedPtr<FUICommandInfo> BeginDirectMeshControlTools;
@@ -20,5 +20,5 @@ public:
 	TSharedPtr<FUICommandInfo> BeginDirectMeshPolygroupTool;
 
 	/** Initialize commands. */
-	virtual void RegisterCommands() override;
+	DIRECTMESHCONTROL_API virtual void RegisterCommands() override;
 };

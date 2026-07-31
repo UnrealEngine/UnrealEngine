@@ -6,7 +6,7 @@
 #include "Styling/AppStyle.h"
 #include "Framework/Commands/Commands.h"
 
-class GEOMETRYCOLLECTIONEDITOR_API FGeometryCollectionSelectionCommands : public TCommands<FGeometryCollectionSelectionCommands>
+class FGeometryCollectionSelectionCommands : public TCommands<FGeometryCollectionSelectionCommands>
 {
 public:
 	FGeometryCollectionSelectionCommands()
@@ -20,7 +20,7 @@ public:
 	{
 	}
 
-	virtual void RegisterCommands() override;
+	GEOMETRYCOLLECTIONEDITOR_API virtual void RegisterCommands() override;
 
 	/** Selects all Geometry Collection geometry */
 	TSharedPtr<FUICommandInfo> SelectAllGeometry;

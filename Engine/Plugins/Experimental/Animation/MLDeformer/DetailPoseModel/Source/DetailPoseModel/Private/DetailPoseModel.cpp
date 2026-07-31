@@ -15,7 +15,7 @@
 // Implement our module.
 namespace UE::DetailPoseModel
 {
-	class DETAILPOSEMODEL_API FDetailPoseModelModule
+	class FDetailPoseModelModule
 		: public IModuleInterface
 	{
 	};

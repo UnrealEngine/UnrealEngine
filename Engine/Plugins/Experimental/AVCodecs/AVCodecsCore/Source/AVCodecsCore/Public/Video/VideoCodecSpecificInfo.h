@@ -68,7 +68,7 @@ struct FCodecSpecificInfoH264
 	bool				   bIdrFrame;
 };
 
-union AVCODECSCORE_API FCodecSpecificInfoUnion
+union FCodecSpecificInfoUnion
 {
 	FCodecSpecificInfoVP8  VP8;
 	FCodecSpecificInfoVP9  VP9;

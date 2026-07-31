@@ -7,8 +7,8 @@
 
 #include "GizmoSettings.generated.h"
 
-UCLASS(config=EditorPerProjectUserSettings, meta = (DisplayName = "New TRS Gizmo"))
-class UE_DEPRECATED(5.6, "New Gizmos settings can now be found in UTransformGizmoEditorSettings") GIZMOSETTINGS_API UGizmoSettings : public UDeveloperSettings
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (DisplayName = "New TRS Gizmo"))
+class UE_DEPRECATED(5.6, "New Gizmos settings can now be found in UTransformGizmoEditorSettings") UGizmoSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
@@ -23,7 +23,7 @@ public:
 	UPROPERTY(config)
 	FGizmosParameters GizmoParameters_DEPRECATED;
 
-	virtual void PostInitProperties() override;
+	GIZMOSETTINGS_API virtual void PostInitProperties() override;
 
 	/** We don't want to show this in the Editor Preferences list */
 	virtual bool SupportsAutoRegistration() const override { return false; }

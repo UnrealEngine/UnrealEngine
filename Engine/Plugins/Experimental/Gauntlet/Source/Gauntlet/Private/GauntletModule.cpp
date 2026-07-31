@@ -16,20 +16,20 @@
 #endif
 
 
-class GAUNTLET_API FGauntletModuleImpl
+class FGauntletModuleImpl
 	: public FGauntletModule
 	, public FGCObject
 
 {
 public:
 	/** IModuleInterface interface */
-	void StartupModule() override;
-	void ShutdownModule() override;
+	GAUNTLET_API void StartupModule() override;
+	GAUNTLET_API void ShutdownModule() override;
 
 	/** GauntletModule interface */
-	void	SetGameStateToTestStateMapping(const TMap<UClass*, FName>& Mapping) override;
-	void	SetWorldToTestStateMapping(const TMap<FString, FName>& Mapping) override;
-	void	BroadcastStateChange(FName NewState) override;
+	GAUNTLET_API void	SetGameStateToTestStateMapping(const TMap<UClass*, FName>& Mapping) override;
+	GAUNTLET_API void	SetWorldToTestStateMapping(const TMap<FString, FName>& Mapping) override;
+	GAUNTLET_API void	BroadcastStateChange(FName NewState) override;
 	FName	GetCurrentState() const override { return CurrentState; }
 	double	GetTimeInCurrentState() const override { return TimeInCurrentState; }
 
@@ -37,9 +37,9 @@ public:
 
 	void			SetScreenshotPeriod(float Period) { ScreenshotPeriod = Period; }
 
-	void			MarkHeartbeatActive(const FString& OptionalStatusMessage = FString());
+	GAUNTLET_API void			MarkHeartbeatActive(const FString& OptionalStatusMessage = FString());
 
-	UGauntletTestController*	GetTestController(UClass* ControllerClass) override;
+	GAUNTLET_API UGauntletTestController*	GetTestController(UClass* ControllerClass) override;
 
 protected:
 
@@ -47,31 +47,31 @@ protected:
 	* FGCObject interface - add references to our UObject-inherited controllers to prevent
 	* them being collected
 	*/
-	void		AddReferencedObjects(FReferenceCollector& Collector) override;
+	GAUNTLET_API void		AddReferencedObjects(FReferenceCollector& Collector) override;
 	FString		GetReferencerName() const override
 	{
 		return TEXT("FGauntletModuleImpl");
 	}
 
 	/** Handler for PostMapChange delegate */
-	void		InnerPostMapChange(UWorld* World);
+	GAUNTLET_API void		InnerPostMapChange(UWorld* World);
 
 	/** Handler for PreMapChange delegate */
-	void		InnerPreMapChange(const FString& MapName);
+	GAUNTLET_API void		InnerPreMapChange(const FString& MapName);
 
 	/** Tick callback */
-	void		InnerTick(const float TimeDelta);
+	GAUNTLET_API void		InnerTick(const float TimeDelta);
 
 	/** Performs actual initialization */
-	void		PerformInitialization();
+	GAUNTLET_API void		PerformInitialization();
 
 	/** Loads all controllers based on command line arts */
-	void		LoadControllers();
+	GAUNTLET_API void		LoadControllers();
 
-	void		TakeScreenshot();
+	GAUNTLET_API void		TakeScreenshot();
 
 	/** Prints a heartbeat message to the log */
-	void		LogHeartbeat();
+	GAUNTLET_API void		LogHeartbeat();
 
 private:
 
