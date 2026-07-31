@@ -2,6 +2,7 @@
 
 #include "ConstraintsViewModels.h"
 
+#include "BakeConstraintsViewModel.h"
 #include "ConstraintsDetailsViewModel.h"
 #include "Creation/ActorPickingViewModel.h"
 #include "Creation/ConstraintCreationViewModel.h"
@@ -29,6 +30,7 @@ FConstraintsViewModels::FConstraintsViewModels(
 	, TargetAutoPicker(MakeShared<FConstraintTargetAutoPickerModel>(OptionsObject, AutoModeViewModel, SelectionOrderViewModel))
 	, ShapeActorRebindModel(MakeShared<FConstrainableShapeActorRebindModel>(OptionsObject))
 	, ListViewModel(MakeShared<FConstraintsListViewModel>(InEditMode, SelectionViewModel))
+	, BakeViewModel(MakeShared<FBakeConstraintsViewModel>())
 	, DetailsViewModel(MakeShared<FConstraintsDetailsViewModel>(CreationViewModel))
 	, VisualizationInteropViewModel(MakeShared<FConstraintsVisualizationInteropViewModel>(InVisualizationManager, ListViewModel))
 {}

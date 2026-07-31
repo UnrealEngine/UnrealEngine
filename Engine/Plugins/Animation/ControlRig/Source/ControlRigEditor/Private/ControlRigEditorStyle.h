@@ -7,7 +7,9 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
+#include "Styling/ToolBarStyle.h"
 #include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 
@@ -301,6 +303,40 @@ public:
 				.SetPressedPadding(FMargin(2.f, 2.f, 2.f, 0.f))
 			);
 			Set("ControlRig.Constraints.IconButtonPadding", 2.f);
+
+			const auto MakeOutlinedButtonStyle = [](FButtonStyle InStyle, const FVector4& InCornerRadii) -> FButtonStyle
+			{
+				const float OutlineThickness = CoreStyleConstants::InputFocusThickness;
+				return InStyle
+					.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Secondary, InCornerRadii, FStyleColors::Input, OutlineThickness))
+					.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, InCornerRadii, FStyleColors::Input, OutlineThickness))
+					.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Header, InCornerRadii, FStyleColors::Input, OutlineThickness))
+					.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, InCornerRadii, FStyleColors::Recessed, OutlineThickness));
+			};
+
+			const FToolBarStyle& CalloutToolBarStyle = FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FToolBarStyle>("CalloutToolbar");
+
+			constexpr float CornerRadius = 4.f;
+			const FVector4 AllCorners(CornerRadius, CornerRadius, CornerRadius, CornerRadius);
+			const FVector4 LeftCorners(CornerRadius, 0.f, 0.f, CornerRadius);
+			const FVector4 RightCorners(0.f, CornerRadius, CornerRadius, 0.f);
+
+			constexpr float ContentHeight = 16.f;
+			Set("ControlRig.Constraints.BakeToolBarContentHeight", ContentHeight);
+
+			// The vertical ellipsis is authored for a 20px toolbar row, so bring it down to the shared content height.
+			FComboButtonStyle SettingsComboButtonStyle = FComboButtonStyle(CalloutToolBarStyle.SettingsComboButton)
+				.SetButtonStyle(MakeOutlinedButtonStyle(CalloutToolBarStyle.SettingsComboButton.ButtonStyle, RightCorners));
+			SettingsComboButtonStyle.DownArrowImage.SetImageSize(FVector2f(6.f, ContentHeight));
+
+			Set("ControlRig.Constraints.BakeToolBar",
+				FToolBarStyle(CalloutToolBarStyle)
+				.SetBackground(FSlateNoResource())
+				.SetBackgroundPadding(FMargin(0.f))
+				.SetButtonStyle(MakeOutlinedButtonStyle(CalloutToolBarStyle.ButtonStyle, AllCorners))
+				.SetSettingsButtonStyle(MakeOutlinedButtonStyle(CalloutToolBarStyle.SettingsButtonStyle, LeftCorners))
+				.SetSettingsComboButtonStyle(SettingsComboButtonStyle)
+			);
 
 			// Rounded panel behind each constraint list row: gray fill with a light-gray outline.
 			Set("ControlRig.Constraints.RowBackground", new FSlateRoundedBoxBrush(FStyleColors::Panel, 4.0f, FStyleColors::Secondary, 1.0f));

@@ -25,12 +25,6 @@ public:
 		return MakeShareable(new FConstraintListItem(InConstraint, InType));
 	}
 
-	/** Creates a brand-new item that mirrors InItem, sharing no instance with it (e.g. to hand a list to another view model). */
-	static TSharedRef<FConstraintListItem> Copy(const TSharedPtr<FConstraintListItem>& InItem)
-	{
-		return MakeShared<FConstraintListItem>(FConstraintListItem(InItem->Constraint.Get(), InItem->Type));
-	}
-
 	TWeakObjectPtr<UTickableConstraint> Constraint = nullptr;
 	ETransformConstraintType Type = ETransformConstraintType::Parent;
 	

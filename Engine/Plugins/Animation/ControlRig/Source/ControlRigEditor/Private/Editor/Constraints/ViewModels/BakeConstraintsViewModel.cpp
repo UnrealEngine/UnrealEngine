@@ -10,6 +10,7 @@
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "ScopedTransaction.h"
+#include "Sequencer/EditModeAnimationUtil.h"
 #include "Tools/ConstraintBaker.h"
 #include "Transform/TransformConstraint.h"
 
@@ -31,49 +32,39 @@ static TOptional<TRange<FFrameNumber>> GetSequencePlaybackRange(const TSharedPtr
 
 namespace UE::ControlRigEditor
 {
-FBakeConstraintsViewModel::FBakeConstraintsViewModel(TConstArrayView<TSharedPtr<FConstraintListItem>> InItemsToBake, TWeakPtr<ISequencer> InSequencer)
-	: WeakSequencer(InSequencer)
+FBakeConstraintsViewModel::FBakeConstraintsViewModel()
 {
-	// Deep-copy the incoming items so this view model owns its own instances, never aliasing items owned elsewhere.
-	ListItems.Reserve(InItemsToBake.Num());
-	for (const TSharedPtr<FConstraintListItem>& Item : InItemsToBake)
-	{
-		if (Item.IsValid())
-		{
-			ListItems.Emplace(FConstraintListItem::Copy(Item));
-		}
-	}
-
 	// Restore the bake / quick-bake settings the user last used (persisted across sessions via the edit mode settings).
 	const FControlRig_ConstraintsEditionRestoreState& RestoreState = UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsEditionState;
-	FBakingAnimationKeySettings BakeSettings = RestoreState.BakeSettings;
-	const FBakingAnimationKeySettings QuickBakeSettingsValue = RestoreState.QuickBakeSettings;
-
-	// Seed the bake-dialog range from the focused sequence's playback range the first time a bake dialog is opened this
-	// session. (Quick Bake doesn't need seeding: it spans the full sequence range, computed fresh on every bake.)
-	static bool bRangeSeededThisSession = false;
-	if (!bRangeSeededThisSession)
-	{
-		if (const TOptional<TRange<FFrameNumber>> Range = BakeDetail::GetSequencePlaybackRange(WeakSequencer.Pin()))
-		{
-			BakeSettings.StartFrame = Range->GetLowerBoundValue();
-			BakeSettings.EndFrame = Range->GetUpperBoundValue();
-			bRangeSeededThisSession = true;
-		}
-	}
 
 	Settings = MakeShared<TStructOnScope<FBakingAnimationKeySettings>>();
-	Settings->InitializeAs<FBakingAnimationKeySettings>(BakeSettings);
+	Settings->InitializeAs<FBakingAnimationKeySettings>(RestoreState.BakeSettings);
 
 	QuickBakeSettings = MakeShared<TStructOnScope<FBakingAnimationKeySettings>>();
-	QuickBakeSettings->InitializeAs<FBakingAnimationKeySettings>(QuickBakeSettingsValue);
+	QuickBakeSettings->InitializeAs<FBakingAnimationKeySettings>(RestoreState.QuickBakeSettings);
 }
 
 FBakeConstraintsViewModel::~FBakeConstraintsViewModel() = default;
 
+void FBakeConstraintsViewModel::SetItemsToBake(TArray<TSharedPtr<FConstraintListItem>> InItemsToBake)
+{
+	ListItems = MoveTemp(InItemsToBake);
+	OnListChangedDelegate.Broadcast();
+}
+
+TWeakPtr<ISequencer> FBakeConstraintsViewModel::GetSequencer() const
+{
+	return AnimationEditMode::GetSequencer();
+}
+
 bool FBakeConstraintsViewModel::CanBake() const
 {
 	return !ListItems.IsEmpty() && Settings.IsValid();
+}
+
+bool FBakeConstraintsViewModel::CanQuickBake() const
+{
+	return !ListItems.IsEmpty() && QuickBakeSettings.IsValid() && GetSequencer().IsValid();
 }
 
 void FBakeConstraintsViewModel::BakeSelected()
@@ -101,7 +92,7 @@ void FBakeConstraintsViewModel::BakeSelected()
 	FBakingAnimationKeySettings* BakeSettings = Settings->Get();
 
 	const FScopedTransaction Transaction(LOCTEXT("BakeConstraints", "Bake Constraints"));
-	FConstraintBaker::BakeMultiple(ConstraintsUtils::GetCurrentWorld(), Constraints, WeakSequencer.Pin(), *BakeSettings);
+	FConstraintBaker::BakeMultiple(ConstraintsUtils::GetCurrentWorld(), Constraints, GetSequencer().Pin(), *BakeSettings);
 
 	// Persist these settings so they are restored the next time a bake dialog is opened (including across sessions).
 	UControlRigEditModeSettings* EditModeSettings = UControlRigEditModeSettings::Get();
@@ -139,7 +130,7 @@ void FBakeConstraintsViewModel::BakeAndDelete()
 
 void FBakeConstraintsViewModel::QuickBake()
 {
-	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer().Pin();
 	if (!Sequencer || !QuickBakeSettings.IsValid())
 	{
 		return;

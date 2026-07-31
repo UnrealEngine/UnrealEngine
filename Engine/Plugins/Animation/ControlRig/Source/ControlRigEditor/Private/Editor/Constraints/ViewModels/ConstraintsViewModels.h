@@ -12,6 +12,7 @@ class UControlRig_ConstraintCreationMainOptionsObject;
 namespace UE::ControlRigEditor
 {
 class FActorPickingViewModel;
+class FBakeConstraintsViewModel;
 class FConstrainableShapeActorRebindModel;
 class FConstraintCreationViewModel;
 class FConstraintsAutoModeViewModel;
@@ -49,6 +50,9 @@ struct FConstraintsViewModels : public FGCObject
 
 	/** Drives the list of active constraints. */
 	const TSharedRef<FConstraintsListViewModel> ListViewModel;
+
+	/** Holds the constraints to bake and the bake settings. The list view pushes its selection in as the items to bake. */
+	const TSharedRef<FBakeConstraintsViewModel> BakeViewModel;
 
 	/** Authority for the objects the options details view edits. Declared after the creation and display-mode view models, which it listens to. */
 	const TSharedRef<FConstraintsDetailsViewModel> DetailsViewModel;

@@ -115,7 +115,7 @@ static TSharedRef<SWidget> MakeActiveConstraintsHeader(const TSharedRef<FConstra
 
 namespace UE::ControlRigEditor
 {
-void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraintsViewModels& InViewModels)
+void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraintsViewModels& InViewModels, const TSharedRef<FUICommandList>& InCommandList)
 {
 	ChildSlot
 	[
@@ -144,7 +144,7 @@ void SConstraintsEdition::Construct(const FArguments& InArgs, const FConstraints
 				SNew(SBox)
 				.Padding(4.f)
 				[
-					SNew(SConstraintList, InViewModels.ListViewModel, InViewModels.DetailsViewModel)
+					SNew(SConstraintList, InViewModels.ListViewModel, InViewModels.DetailsViewModel, InViewModels.BakeViewModel, InCommandList)
 					.OnRequestShow(this, &SConstraintsEdition::OnRequestShowListArea)
 				]
 			]

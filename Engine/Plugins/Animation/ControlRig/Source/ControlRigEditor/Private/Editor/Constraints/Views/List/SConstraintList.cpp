@@ -4,21 +4,23 @@
 
 #include "ControlRigEditorStyle.h"
 #include "Editor.h"
+#include "Editor/Constraints/Commands/ControlRigConstraintsCommands.h"
 #include "Editor/Constraints/ViewModels/BakeConstraintsViewModel.h"
 #include "Editor/Constraints/ViewModels/ConstraintsDetailsViewModel.h"
 #include "Editor/Constraints/ViewModels/List/ConstraintListItem.h"
 #include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
+#include "Editor/Constraints/Views/Bake/BakeViewUtils.h"
 #include "Editor/Constraints/Views/Bake/SBakeConstraintsView.h"
 #include "Transform/TransformConstraint.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "ISequencer.h"
+#include "Framework/MultiBox/SToolBarButtonBlock.h"
 #include "Input/DragAndDrop.h"
 #include "SConstraintListRow.h"
-#include "Sequencer/EditModeAnimationUtil.h"
 #include "Styling/AppStyle.h"
+#include "Styling/ToolBarStyle.h"
 #include "Templates/UnrealTemplate.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -29,19 +31,43 @@
 
 #define LOCTEXT_NAMESPACE "SConstraintList"
 
+namespace UE::ControlRigEditor::ConstraintListDetail
+{
+/**
+ * Content for one entry of the bake toolbar. Sized to the toolbar style's shared content height so the split control's
+ * two halves come out equal, and centred because a toolbar button stretches its content to the row height.
+ */
+static TSharedRef<SWidget> MakeBakeToolBarEntryContent(const FToolBarStyle& InToolBarStyle, const FText& InLabel)
+{
+	return SNew(SBox)
+		.HeightOverride(FControlRigEditorStyle::Get().GetFloat("ControlRig.Constraints.BakeToolBarContentHeight"))
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.TextStyle(&InToolBarStyle.LabelStyle)
+			.Text(InLabel)
+		];
+}
+}
+
 namespace UE::ControlRigEditor
 {
 void SConstraintList::Construct(
 	const FArguments& InArgs,
 	const TSharedRef<FConstraintsListViewModel>& InListViewModel,
-	const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel
+	const TSharedRef<FConstraintsDetailsViewModel>& InDetailsViewModel,
+	const TSharedRef<FBakeConstraintsViewModel>& InBakeViewModel,
+	const TSharedRef<FUICommandList>& InCommandList
 	)
 {
 	ListViewModel = InListViewModel;
 	ListViewModel->OnListChanged().AddSP(this, &SConstraintList::OnListChanged);
-	
+
 	DetailsViewModel = InDetailsViewModel;
 	DetailsViewModel->OnDetailsViewObjectsChanged().AddSP(this, &SConstraintList::OnEditedObjectsChanged);
+
+	BakeViewModel = InBakeViewModel;
+	CommandList = InCommandList;
 
 	OnRequestShowDelegate = InArgs._OnRequestShow;
 
@@ -168,6 +194,49 @@ TSharedRef<SWidget> SConstraintList::CreateConstraintListView()
 
 TSharedRef<SWidget> SConstraintList::CreateBakeButtonRow()
 {
+	FSlimHorizontalToolBarBuilder ToolBarBuilder(CommandList, FMultiBoxCustomization::None);
+	ToolBarBuilder.SetStyle(&FControlRigEditorStyle::Get(), "ControlRig.Constraints.BakeToolBar");
+	// The row is only ever two entries wide, so collapsing them into an overflow menu would only hide them.
+	ToolBarBuilder.SetAllowWrapButton(false);
+
+	// These entries are label-only, but a slim toolbar button always reserves room for an icon whether or not it has one.
+	// Handing each button its label as a custom widget replaces that content wholesale, so an entry ends up only as wide
+	// as its text. The label style is the toolbar's own, which is what the replaced content would have used.
+	const FToolBarStyle& ToolBarStyle =
+		FControlRigEditorStyle::Get().GetWidgetStyle<FToolBarStyle>("ControlRig.Constraints.BakeToolBar");
+
+	const TSharedPtr<const FUICommandInfo> QuickBakeCommand = FControlRigConstraintsCommands::Get().QuickBake;
+	const TSharedPtr<FToolBarButtonBlock> QuickBakeButton = ToolBarBuilder.AddToolBarButton(
+		QuickBakeCommand,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(this, &SConstraintList::GetQuickBakeToolTipText)
+		);
+	QuickBakeButton->SetCustomWidget(ConstraintListDetail::MakeBakeToolBarEntryContent(ToolBarStyle, QuickBakeCommand->GetLabel()));
+
+	constexpr bool bSimpleComboBox = true;
+	ToolBarBuilder.AddComboButton(
+		FUIAction(),
+		FOnGetContent::CreateSPLambda(this, [this]{ return CreateQuickBakeMenu(BakeViewModel.ToSharedRef()); }),
+		TAttribute<FText>(),
+		LOCTEXT("QuickBakeSettingsTooltip", "Edit the settings the quick bake uses."),
+		TAttribute<FSlateIcon>(),
+		bSimpleComboBox
+		);
+
+	const FUIAction BakeAction(
+		FExecuteAction::CreateSP(this, &SConstraintList::OpenBakeDialog),
+		FCanExecuteAction::CreateSP(BakeViewModel.ToSharedRef(), &FBakeConstraintsViewModel::CanBake)
+		);
+	const FText BakeLabel = LOCTEXT("Bake", "Bake...");
+	const TSharedPtr<FToolBarButtonBlock> BakeButton = ToolBarBuilder.AddToolBarButton(
+		BakeAction,
+		NAME_None,
+		BakeLabel,
+		TAttribute<FText>(this, &SConstraintList::GetBakeToolTipText)
+		);
+	BakeButton->SetCustomWidget(ConstraintListDetail::MakeBakeToolBarEntryContent(ToolBarStyle, BakeLabel));
+
 	return SNew(SHorizontalBox)
 
 		+ SHorizontalBox::Slot()
@@ -181,35 +250,26 @@ TSharedRef<SWidget> SConstraintList::CreateBakeButtonRow()
 		.HAlign(HAlign_Right)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SButton)
-			.Text(LOCTEXT("Bake", "Bake..."))
-			.ToolTipText_Lambda([this]()
-			{
-				const bool bHasSelection = ListView.IsValid() && ListView->GetNumItemsSelected() > 0;
-				return bHasSelection
-					? LOCTEXT("BakeTooltip", "Bake the selected constraints into the level sequence.")
-					: LOCTEXT("BakeNoSelectionTooltip", "Select one or more constraints to bake first.");
-			})
-			.IsEnabled_Lambda([this]()
-			{
-				return ListView.IsValid() && ListView->GetNumItemsSelected() > 0;
-			})
-			.OnClicked(this, &SConstraintList::OnBakeClicked)
+			ToolBarBuilder.MakeWidget()
 		];
 }
 
-FReply SConstraintList::OnBakeClicked() const
+FText SConstraintList::GetQuickBakeToolTipText() const
 {
-	const TWeakPtr<ISequencer> WeakSequencer = AnimationEditMode::GetSequencer();
-	const TArray<TSharedPtr<FConstraintListItem>> Selection = ListView->GetSelectedItems();
-	if (Selection.IsEmpty() || !WeakSequencer.IsValid())
-	{
-		return FReply::Handled();
-	}
+	return BakeViewModel->CanQuickBake()
+		? LOCTEXT("QuickBakeTooltip", "Bake the selected constraints into the level sequence using the quick bake settings.")
+		: LOCTEXT("QuickBakeNoSelectionTooltip", "Select one or more constraints to bake first.");
+}
 
-	// The view model owns its own copy of the selected items; the bake view drives it.
-	const TSharedRef<FBakeConstraintsViewModel> BakeViewModel = MakeShared<FBakeConstraintsViewModel>(Selection, WeakSequencer);
+FText SConstraintList::GetBakeToolTipText() const
+{
+	return BakeViewModel->CanBake()
+		? LOCTEXT("BakeTooltip", "Bake the selected constraints into the level sequence.")
+		: LOCTEXT("BakeNoSelectionTooltip", "Select one or more constraints to bake first.");
+}
 
+void SConstraintList::OpenBakeDialog()
+{
 	// Place the window near the cursor, but adjusted so it stays within the cursor's monitor work area.
 	// The same size used to init the window drives the fit calculation, so the two stay in sync.
 	const FVector2f WindowSize(400.f, 450.f);
@@ -229,7 +289,7 @@ FReply SConstraintList::OnBakeClicked() const
 
 	const TWeakPtr<SWindow> WeakWindow = Window;
 	Window->SetContent(
-		SNew(SBakeConstraintsView, BakeViewModel)
+		SNew(SBakeConstraintsView, BakeViewModel.ToSharedRef())
 		.OnRequestClose_Lambda([WeakWindow]()
 		{
 			if (const TSharedPtr<SWindow> Window = WeakWindow.Pin())
@@ -241,8 +301,6 @@ FReply SConstraintList::OnBakeClicked() const
 
 	Window->MoveWindowTo(WindowPos);
 	GEditor->EditorAddModalWindow(Window);
-
-	return FReply::Handled();
 }
 
 TSharedRef<ITableRow> SConstraintList::OnGenerateRow(TSharedPtr<FConstraintListItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)
@@ -337,6 +395,9 @@ void SConstraintList::OnListChanged()
 
 void SConstraintList::OnListViewSelectionChanged(TSharedPtr<FConstraintListItem> InItem, ESelectInfo::Type InSelectInfo)
 {
+	// The bake actions all operate on the selection, so keep the bake view model's items in step with it.
+	BakeViewModel->SetItemsToBake(ListView->GetSelectedItems());
+
 	// Direct selection is the view model driving the list (e.g. from a highlight sync); reporting it back would echo.
 	if (InSelectInfo != ESelectInfo::Direct)
 	{

@@ -16,8 +16,6 @@ class UTickableConstraint;
 
 namespace UE::ControlRigEditor
 {
-class FBakeConstraintsViewModel;
-
 /** Drag-drop payload carrying the constraint list item being reordered. */
 class FConstraintListItemDragDropOp : public FDecoratedDragDropOp
 {
@@ -81,12 +79,10 @@ private:
 	TSharedRef<SWidget> MakeRowContent(const FArguments& InArgs);
 	TSharedRef<SWidget> CreateButtonArea(const FArguments& InArgs);
 
-	/** Builds the right-click context menu for this row (edit properties, bake, compensate). */
+	/** Builds the right-click context menu for this row (edit properties, compensate). */
 	TSharedRef<SWidget> CreateContextMenu();
 	/** Builds the inline details view of InConstraint's properties shown in the context menu's "Edit Constraint" section. */
 	static TSharedRef<SWidget> CreateConstraintDetailsView(UTickableConstraint* InConstraint);
-	/** Builds the inline details view of the quick-bake settings shown in the context menu's Quick Bake submenu. */
-	static TSharedRef<SWidget> CreateQuickBakeSettingsView(const TSharedRef<FBakeConstraintsViewModel>& InViewModel);
 
 	/** Row background brush; switches to a blue outline when the row is selected. */
 	const FSlateBrush* GetRowBackgroundBrush() const;

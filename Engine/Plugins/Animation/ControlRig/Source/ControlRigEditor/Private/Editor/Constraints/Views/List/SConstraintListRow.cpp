@@ -4,19 +4,15 @@
 
 #include "ConstraintsManager.h"
 #include "ControlRigEditorStyle.h"
-#include "Editor/Constraints/ViewModels/BakeConstraintsViewModel.h"
 #include "Editor/Constraints/ViewModels/List/ConstraintsListViewModel.h"
 #include "DetailsViewArgs.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailsView.h"
-#include "IStructureDetailsView.h"
-#include "ISequencer.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "SClickableConstraintRelationship.h"
 #include "SConstraintKeyStatus.h"
 #include "SConstraintListRowHandle.h"
-#include "Sequencer/EditModeAnimationUtil.h"
 #include "Styling/AppStyle.h"
 #include "Transform/TransformConstraint.h"
 #include "Widgets/Images/SImage.h"
@@ -219,36 +215,6 @@ TSharedRef<SWidget> SConstraintListRow::CreateContextMenu()
 	}
 	MenuBuilder.EndSection();
 
-	// Bake: clicking quick-bakes immediately; the submenu exposes the (persisted) quick-bake settings.
-	MenuBuilder.BeginSection("BakeConstraint", LOCTEXT("BakeConstraintHeader", "Bake Constraint"));
-	{
-		// One view model is shared by the click action and the submenu's details view, so editing the settings in the
-		// submenu and then clicking the entry bakes with those settings. It lives as long as the menu captures it.
-		const TArray<TSharedPtr<FConstraintListItem>> ItemsToBake = { Item };
-		const TSharedRef<FBakeConstraintsViewModel> BakeViewModel =
-			MakeShared<FBakeConstraintsViewModel>(ItemsToBake, UE::AnimationEditMode::GetSequencer());
-
-		const FUIAction QuickBakeAction(FExecuteAction::CreateLambda([BakeViewModel]()
-		{
-			BakeViewModel->QuickBake();
-		}));
-
-		const FNewMenuDelegate SettingsSubMenu = FNewMenuDelegate::CreateLambda([BakeViewModel](FMenuBuilder& InSubMenuBuilder)
-		{
-			constexpr bool bNoIndent = true;
-			InSubMenuBuilder.AddWidget(CreateQuickBakeSettingsView(BakeViewModel), FText::GetEmpty(), bNoIndent);
-		});
-
-		MenuBuilder.AddSubMenu(
-			LOCTEXT("BakeConstraintLabel", "Quick Bake"),
-			FText::Format(LOCTEXT("BakeConstraintTooltip", "Click to quick bake {0}."), ConstraintLabel),
-			SettingsSubMenu,
-			QuickBakeAction,
-			NAME_None,
-			EUserInterfaceActionType::Button);
-	}
-	MenuBuilder.EndSection();
-
 	// Keys: compensate the constraint's transform keys (only for dynamic-offset constraints with a sequencer).
 	if (ViewModel->CanCompensate(Item))
 	{
@@ -336,45 +302,6 @@ TSharedRef<SWidget> SConstraintListRow::CreateConstraintDetailsView(UTickableCon
 	return SNew(SBox).WidthOverride(480.f)[ DetailsView ];
 }
 
-TSharedRef<SWidget> SConstraintListRow::CreateQuickBakeSettingsView(const TSharedRef<FBakeConstraintsViewModel>& InViewModel)
-{
-	FStructureDetailsViewArgs StructureViewArgs;
-	StructureViewArgs.bShowObjects = true;
-	StructureViewArgs.bShowAssets = true;
-	StructureViewArgs.bShowClasses = true;
-	StructureViewArgs.bShowInterfaces = true;
-
-	FDetailsViewArgs ViewArgs;
-	ViewArgs.bAllowSearch = false;
-	ViewArgs.bHideSelectionTip = false;
-	ViewArgs.bShowObjectLabel = false;
-
-	FPropertyEditorModule& PropertyEditor = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
-	const TSharedRef<IStructureDetailsView> DetailsView =
-		PropertyEditor.CreateStructureDetailView(ViewArgs, StructureViewArgs, TSharedPtr<FStructOnScope>());
-
-	// The bake settings store frames as FrameNumber; show them using the sequencer's frame/timecode display.
-	if (const TSharedPtr<ISequencer> Sequencer = InViewModel->GetSequencer().Pin())
-	{
-		DetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout("FrameNumber",
-			FOnGetPropertyTypeCustomizationInstance::CreateSP(Sequencer.ToSharedRef(), &ISequencer::MakeFrameNumberDetailsCustomization));
-	}
-
-	// Quick Bake always spans the full sequence range, so the start / end frame fields don't apply here.
-	DetailsView->GetDetailsView()->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda(
-		[](const FPropertyAndParent& InPropertyAndParent)
-		{
-			const FName PropertyName = InPropertyAndParent.Property.GetFName();
-			const FName StartFrameName = GET_MEMBER_NAME_CHECKED(FBakingAnimationKeySettings, StartFrame);
-			const FName EndFrameName = GET_MEMBER_NAME_CHECKED(FBakingAnimationKeySettings, EndFrame);
-			return PropertyName != StartFrameName && PropertyName != EndFrameName;
-		}));
-
-	DetailsView->SetStructureData(InViewModel->GetQuickBakeSettings());
-
-	// Give the menu a consistent width; a details view left to its own devices reports a narrow width on the first frame.
-	return SNew(SBox).WidthOverride(480.f)[ DetailsView->GetWidget().ToSharedRef() ];
-}
 }
 
 #undef LOCTEXT_NAMESPACE

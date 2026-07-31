@@ -3,6 +3,7 @@
 #include "ConstraintsCommandBinder.h"
 
 #include "ControlRigConstraintsCommands.h"
+#include "Editor/Constraints/ViewModels/BakeConstraintsViewModel.h"
 #include "Editor/Constraints/ViewModels/Creation/ActorPickingViewModel.h"
 #include "Editor/Constraints/ViewModels/Creation/ConstraintCreationViewModel.h"
 #include "Editor/Constraints/ViewModels/ConstraintsViewModels.h"
@@ -16,6 +17,7 @@ FConstraintsCommandBinder::FConstraintsCommandBinder(const FConstraintsViewModel
 	, AutoModeViewModel(InViewModels.AutoModeViewModel)
 	, ActorPickingViewModel(InViewModels.ActorPickingViewModel)
 	, VisualizationInteropViewModel(InViewModels.VisualizationInteropViewModel)
+	, BakeViewModel(InViewModels.BakeViewModel)
 	, CommandList(MakeShared<FUICommandList>())
 {
 	const FControlRigConstraintsCommands& Commands = FControlRigConstraintsCommands::Get();
@@ -32,6 +34,10 @@ FConstraintsCommandBinder::FConstraintsCommandBinder(const FConstraintsViewModel
 		);
 	CommandList->MapAction(Commands.PickParentFromSelection,
 		FExecuteAction::CreateSP(ActorPickingViewModel, &FActorPickingViewModel::PickParentFromSelection)
+		);
+	CommandList->MapAction(Commands.QuickBake,
+		FExecuteAction::CreateSP(BakeViewModel, &FBakeConstraintsViewModel::QuickBake),
+		FCanExecuteAction::CreateSP(BakeViewModel, &FBakeConstraintsViewModel::CanQuickBake)
 		);
 
 	static_assert(static_cast<int32>(EConstraintSelectionAutoMode::Count) == 2,
