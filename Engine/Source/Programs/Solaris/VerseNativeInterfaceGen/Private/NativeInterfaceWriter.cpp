@@ -626,8 +626,7 @@ void FNativeInterfaceWriter::WriteClass(
 
 		WriteForwardDeclarations(HWriter);
 
-		const CClass* TaskClass = SemProgram->GetTaskClass();
-		const bool bIsTaskClass = &Class == TaskClass;
+		const bool bIsTaskClass = &Class == SemProgram->GetTaskClass();
 
 		// If has coroutines then will need `task` class - unless it is already the `task` class
 		if (bHasCoroutine && !bIsTaskClass)
@@ -2485,7 +2484,11 @@ bool FNativeInterfaceWriter::WriteCppTypeStr(const uLang::CTypeBase* Type, ECppT
 				else
 				{
 					// Does not need to recurse members - reference is sufficient
-					if (OutWriter.IsVNI())
+					if (TypeClass == SemProgram->GetTaskClass())
+					{
+						OutWriter << "FVerseTask";
+					}
+					else if (OutWriter.IsVNI())
 					{
 						WorkingClassDependencies.AddUnique(TypeClass);
 						OutWriter << "TNonNullPtr<" << ClassInfo.QualifiedCppName << '>';
@@ -2901,6 +2904,11 @@ bool FNativeInterfaceWriter::WriteParamMarshallingMacroStart(const uLang::CTypeB
 	case ETypeKind::Class:
 		{
 			const CClass* TypeClass = NormalType.AsChecked<CClass>()._Generalized;
+			if (TypeClass == SemProgram->GetTaskClass())
+			{
+				OutWriter << "V_MARSHAL_PARAM_TASK(";
+				return true;
+			}
 			const FDefinitionInfo& ClassInfo = InfoCache.GetInfo(*TypeClass);
 			switch (TypeClass->GetClassKind())
 			{

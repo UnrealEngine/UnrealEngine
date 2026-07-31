@@ -266,6 +266,7 @@
 #define V_MARSHAL_PARAM_FLOAT(ParamName) V_MARSHAL_PARAM_TYPED(ParamName, double)
 #define V_MARSHAL_PARAM_STRING(ParamName) V_MARSHAL_PARAM_TYPED(ParamName, verse::string)
 // NOTE: This is slightly different than new VM which has TNonNullPtr<ObjectType>
+#define V_MARSHAL_PARAM_TASK(ParamName) V_MARSHAL_PARAM_TYPED(ParamName, FVerseTask)
 #define V_MARSHAL_PARAM_OBJECT(ObjectType, ParamName) V_MARSHAL_PARAM_TYPED(ParamName, ObjectType*)
 #define V_MARSHAL_PARAM_STRUCT(StructType, ParamName) V_MARSHAL_PARAM_TYPED(ParamName, StructType)
 #define V_MARSHAL_PARAM_TUPLE(TupleType, ParamName) V_MARSHAL_PARAM_TYPED(ParamName, V_COMMA_SEPARATED(TupleType))
@@ -384,6 +385,7 @@
 #define V_MARSHAL_PARAM_INT(ParamName) V_MARSHAL_PARAM_TYPED(ParamName, int64)
 #define V_MARSHAL_PARAM_FLOAT(ParamName) V_MARSHAL_PARAM_TYPED(ParamName, double)
 #define V_MARSHAL_PARAM_STRING(ParamName) V_MARSHAL_PARAM_TYPED(ParamName, verse::string)
+#define V_MARSHAL_PARAM_TASK(ParamName) V_MARSHAL_PARAM_TYPED(ParamName, FVerseTask)
 #define V_MARSHAL_PARAM_OBJECT(ObjectType, ParamName) V_MARSHAL_PARAM_TYPED(ParamName, TNonNullPtr<ObjectType>)
 #define V_MARSHAL_PARAM_STRUCT(StructType, ParamName) V_MARSHAL_PARAM_TYPED(ParamName, StructType)
 #define V_MARSHAL_PARAM_TUPLE(TupleType, ParamName) V_MARSHAL_PARAM_TYPED(ParamName, V_COMMA_SEPARATED(TupleType))

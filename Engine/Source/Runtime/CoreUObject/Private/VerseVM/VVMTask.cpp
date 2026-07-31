@@ -181,6 +181,15 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedu
 	V_RETURN(Self->Result.Get());
 }
 
+FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
+{
+	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
+	VTask* Self = &Scope.StaticCast<VTask>();
+
+	VTask* Task = Context.NativeFrame()->Task;
+	return Self->Cancel(Context, Task);
+}
+
 // When a task is canceled, it follows these phases, completing each one before starting the next.
 // The implementation upholds and relies on these invariants throughout.
 //
@@ -199,27 +208,26 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedu
 //    cancelled synchronously by the `EndTask` instruction at the end of unwinding.
 // 4) Resume any cancelers, followed by the parent if it is in phase 2 and this is its last child.
 //    The parent task's phase 2 guarantees that its last child does not change while it is waiting.
-FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
-{
-	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
-	return Scope.StaticCast<VTask>().Cancel(Context);
-}
-
-FOpResult VTask::Cancel(FRunningContext Context)
+FOpResult VTask::Cancel(FRunningContext Context, VTask* CurrentTask)
 {
 	if (Phase < EPhase::Canceled && !Result)
 	{
 		if (!RequestCancel(Context))
 		{
-			VTask* CurrentTask = Context.NativeFrame()->Task;
-			CurrentTask->Park(Context, LastCancel);
-			CurrentTask->DeferOpen(Context, [this](FAllocationContext Context, VTask* CurrentTask) {
-				CurrentTask->Unpark(Context, LastCancel);
-			});
+			if (CurrentTask)
+			{
+				CurrentTask->Park(Context, LastCancel);
+				CurrentTask->DeferOpen(Context, [this](FAllocationContext Context, VTask* CurrentTask) {
+					CurrentTask->Unpark(Context, LastCancel);
+				});
+			}
+
 			V_YIELD();
 		}
+
 		Unwind(Context);
 	}
+
 	V_RETURN(GlobalFalse());
 }
 

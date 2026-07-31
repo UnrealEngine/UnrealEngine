@@ -371,7 +371,7 @@ void FVerseTask::Await(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_E
 inline void FVerseTask::Cancel(verse::FExecutionContext ExecContext)
 {
 	ExecContext.GetContext().EnterVM([&] {
-		_Task->CancelImpl(ExecContext.GetContext(), *_Task, Verse::VNativeProcedure::Args{});
+		_Task->Cancel(ExecContext.GetContext(), nullptr);
 	});
 }
 
@@ -472,6 +472,12 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext) c
 	}
 
 	return Result;
+}
+
+inline Verse::FOpResult Verse::FNativeConverter::FromVValue(FAllocationContext Context, const VValue Value, Verse::TFromVValue<FVerseTask>& OutNative)
+{
+	OutNative.Value._Task.Set(Context, Value.StaticCast<VTask>());
+	return {FOpResult::Return};
 }
 
 #endif // !WITH_VERSE_BPVM

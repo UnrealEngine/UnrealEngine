@@ -36,7 +36,7 @@ struct VTask : VValueObject
 	// This is independent of `Phase`, as both active and cancelling tasks may suspend.
 	bool bRunning{true};
 
-	// See the note on CancelImpl.
+	// See the note on the implementation of Cancel.
 	enum class EPhase : int8
 	{
 		Active,
@@ -123,6 +123,9 @@ struct VTask : VValueObject
 	bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
 	bool Completed() const { return !!Result; }
 
+	// Cancel this task from the context of CurrentTask. If CurrentTask is null, this is fire-and-forget.
+	AUTORTFM_DISABLE FOpResult Cancel(FRunningContext Context, VTask* CurrentTask);
+
 	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FOpResult CancelingImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
@@ -134,8 +137,6 @@ struct VTask : VValueObject
 
 	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
-
-	AUTORTFM_DISABLE FOpResult Cancel(FRunningContext Context);
 
 	AUTORTFM_DISABLE void SetPhaseTransactionally(EPhase NewPhase)
 	{

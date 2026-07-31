@@ -47,6 +47,7 @@
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
 struct FVerseValue;
+class FVerseTask;
 struct FVerseFunction;
 template <typename FunctionType>
 struct TVerseFunction;
@@ -565,6 +566,8 @@ struct AUTORTFM_DISABLE FNativeConverter
 	}
 
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<FVerseValue>& OutNative);
+
+	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<FVerseTask>& OutNative);
 
 	template <typename ReturnType, typename... ParamTypes>
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<TVerseFunction<ReturnType(ParamTypes...)>>& OutNative);

@@ -2280,7 +2280,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			return true;
 		}
-		FOpResult Result = Spawn(Context, [&] { return LiveTask->Cancel(Context); });
+		FOpResult Result = LiveTask->Cancel(Context, nullptr);
 		switch (Result.Kind)
 		{
 			case FOpResult::Return:
@@ -6345,37 +6345,6 @@ public:
 		}
 
 		return {Result, Result == FOpResult::Return ? ReturnSlot.Get(Context) : VValue()};
-	}
-
-	template <typename TFunction>
-	static FOpResult Spawn(FRunningContext Context, TFunction F)
-	{
-		FNativeFrame* NativeFrame = Context.NativeFrame();
-		V_DIE_UNLESS(NativeFrame);
-
-		VTask* Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
-		Task->AddToTaskGroup(Context);
-
-		VTask::FCallerSpec CallerSpec = VTask::MakeFrameForSpawn(Context);
-
-		FOpResult::EKind Result = FOpResult::Return;
-
-		Task->Suspend(Context); // So that Call.Return invokes Task->Resume()
-		Task->SetResumePCTransactionally(CallerSpec.PC);
-		Task->ResumeFrame.SetTransactionally(Context, CallerSpec.Frame);
-		Task->ResumeSlot.SetTransactionally(Context, CallerSpec.ReturnSlot);
-
-		Context.PushNativeFrame(
-			NativeFrame->FailureContext,
-			Task,
-			NativeFrame->BatchedRefs,
-			NativeFrame->EffectToken,
-			NativeFrame->Callee,
-			CallerSpec.PC,
-			CallerSpec.Frame,
-			[&] { Result = F().Kind; });
-
-		return {Result, *Task};
 	}
 
 	static FOpResult Spawn(FRunningContext Context, VFunction& Function, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)

@@ -3,6 +3,7 @@
 #include "Concurrency.h"
 #include "CoroUtils.h"
 #include "VerseCoroutine.h"
+#include "VerseTestScriptCmd.gen.h"
 #include "VerseTestScriptCmd.test_native_defers.gen.ipp"
 #include "VerseVM/VVMExecutionContext.h"
 
@@ -19,5 +20,7 @@ void test_native_defers::AddReferencedObjects(UObject* InThis, FReferenceCollect
     test_native_defers* This = (test_native_defers*)InThis;
     This->Task.AddReferencedObjects(Collector);
 }
+
+void VerseTestScriptCmd::CancelAndForget(FVerseTask Task) { Task.Cancel(FExecutionContext::GetActiveContext()); }
 
 } // namespace verse
