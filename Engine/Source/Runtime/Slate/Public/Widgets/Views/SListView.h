@@ -2866,11 +2866,13 @@ protected:
 	 * navigation context on the cross axis.
 	 *
 	 * Pass 1 - rendered boundary row: iterates the boundary line items, measures each rendered
-	 * widget's cross-axis center and returns the closest one.
+	 * widget's center and returns the one nearest the source center. Compares full 2D distance -
+	 * a cross-axis-only comparison ties for every candidate sharing that coordinate (e.g. a
+	 * column of tiles) and the first iterated item would always win.
 	 * Pass 2 - off-screen fallback: divides the list's cross-axis extent by NumItemsPerLine and
 	 * maps the source center to a column index.  Skipped for single-column lists.
 	 *
-	 * @param SourceWidget      Widget that held focus before navigation (used for cross-axis proximity measurement).
+	 * @param SourceWidget      Widget that held focus before navigation (used for proximity measurement).
 	 * @param InNavigationType  The navigation direction (Down, Up, Left, Right) used to determine the comparison axis.
 	 * @param ItemsSourceRef   View of the full item array.
 	 * @param NumItems         Cached count of items.
@@ -2898,9 +2900,10 @@ protected:
 			return bNavForward ? 0 : ((EffectiveNumItems - 1) / NumItemsPerLine) * NumItemsPerLine;
 		}
 
-		// The navigation direction determines which axis we compare for proximity - perpendicular
-		// to the direction of travel. Down/Up -> preserve X (horizontal position).
-		// Left/Right -> preserve Y (vertical position).
+		// The navigation direction determines the cross axis - perpendicular to the direction of
+		// travel. Down/Up -> X (horizontal position), Left/Right -> Y (vertical position). Only the
+		// off-screen fallback compares on a single axis; unrendered widgets have no usable
+		// position on the nav axis.
 		const EUINavigation NavType = InNavigationType;
 		const bool bCompareOnXAxis  = (NavType == EUINavigation::Down || NavType == EUINavigation::Up);
 
@@ -2918,14 +2921,13 @@ protected:
 		                              : bNavForward     ? FMath::Min(NumItemsPerLine, EffectiveNumItems) - 1
 		                              :                   EffectiveNumItems - 1;
 
-		const FSlateRect SourceBounds     = SourceWidget->GetCachedGeometry().GetRenderBoundingRect();
-		const float      SourceCrossCenter = bCompareOnXAxis
-			? (SourceBounds.Left + SourceBounds.Right) * 0.5f
-			: (SourceBounds.Top  + SourceBounds.Bottom) * 0.5f;
+		const FSlateRect SourceBounds      = SourceWidget->GetCachedGeometry().GetRenderBoundingRect();
+		const FVector2f  SourceCenter      = FVector2f(SourceBounds.Left + SourceBounds.Right, SourceBounds.Top + SourceBounds.Bottom) * 0.5f;
+		const float      SourceCrossCenter = bCompareOnXAxis ? SourceCenter.X : SourceCenter.Y;
 
 		// Pass 1: search rendered boundary items
 		int32 BestIndex = BoundaryLineStart;
-		float BestDist  = TNumericLimits<float>::Max();
+		float BestDistSquared = TNumericLimits<float>::Max();
 
 		for (int32 Idx = BoundaryLineStart; Idx <= BoundaryLineEnd; ++Idx)
 		{
@@ -2934,19 +2936,17 @@ protected:
 			{
 				continue;
 			}
-			const FSlateRect RowBounds      = Row->AsWidget()->GetCachedGeometry().GetRenderBoundingRect();
-			const float      ItemCrossCenter = bCompareOnXAxis
-				? (RowBounds.Left + RowBounds.Right) * 0.5f
-				: (RowBounds.Top  + RowBounds.Bottom) * 0.5f;
-			const float Dist = FMath::Abs(ItemCrossCenter - SourceCrossCenter);
-			if (Dist < BestDist)
+			const FSlateRect RowBounds  = Row->AsWidget()->GetCachedGeometry().GetRenderBoundingRect();
+			const FVector2f  ItemCenter = FVector2f(RowBounds.Left + RowBounds.Right, RowBounds.Top + RowBounds.Bottom) * 0.5f;
+			const float DistSquared = FVector2f::DistSquared(ItemCenter, SourceCenter);
+			if (DistSquared < BestDistSquared)
 			{
-				BestDist  = Dist;
+				BestDistSquared = DistSquared;
 				BestIndex = Idx;
 			}
 		}
 
-		if (BestDist < TNumericLimits<float>::Max())
+		if (BestDistSquared < TNumericLimits<float>::Max())
 		{
 			return BestIndex;
 		}
