@@ -101,6 +101,7 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_SkeletalMeshLocation;
 	extern const TCHAR* const Script_SolveForcesAndVelocity;
 	extern const TCHAR* const Script_SolveOrbit;
+	extern const TCHAR* const Script_SourceMovement;
 	extern const TCHAR* const Script_SpawnBeam;
 	extern const TCHAR* const Script_SpawnBurst;
 	extern const TCHAR* const Script_SpawnPerUnit;

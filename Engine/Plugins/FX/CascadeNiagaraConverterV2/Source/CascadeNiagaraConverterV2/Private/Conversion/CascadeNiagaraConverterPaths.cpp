@@ -94,6 +94,7 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_SkeletalMeshLocation = TEXT("/Niagara/Modules/Spawn/Location/V2/SkeletalMeshLocation.SkeletalMeshLocation");
 	const TCHAR* const Script_SolveForcesAndVelocity = TEXT("/Niagara/Modules/Solvers/SolveForcesAndVelocity.SolveForcesAndVelocity");
 	const TCHAR* const Script_SolveOrbit = TEXT("/Niagara/Modules/CascadeConversion/CascadeConversion_SolveOrbit.CascadeConversion_SolveOrbit");
+	const TCHAR* const Script_SourceMovement = TEXT("/CascadeNiagaraConverterV2/Modules/SourceMovementModule.SourceMovementModule");
 	const TCHAR* const Script_SpawnBeam = TEXT("/Niagara/Modules/Beams/SpawnBeam.SpawnBeam");
 	const TCHAR* const Script_SpawnBurst = TEXT("/Niagara/Modules/Emitter/SpawnBurst_Instantaneous.SpawnBurst_Instantaneous");
 	const TCHAR* const Script_SpawnPerUnit = TEXT("/Niagara/Modules/Emitter/SpawnPerUnit.SpawnPerUnit");

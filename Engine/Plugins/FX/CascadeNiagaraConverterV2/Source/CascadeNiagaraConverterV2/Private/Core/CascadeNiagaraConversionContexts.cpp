@@ -718,7 +718,19 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	// than inline values, so they must sit below every Set node that builds those attributes. Apply set-parameter and
 	// module actions in their original Cascade order to preserve authored ordering (e.g. a position offset stays where
 	// Cascade had it), then apply these consumers last so they land at the bottom of their category.
-	static const TSet<FName> DeferredModuleNames = { FName(TEXT("SolveForcesAndVelocity")), FName(TEXT("SolveOrbit")), FName(TEXT("UpdateMeshOrientation")), FName(TEXT("Collision")) };
+	//
+	// The consumers also depend on each other, so they are pasted in this fixed order (fixup is off for them, so paste
+	// order IS stack/execution order, top to bottom) rather than Cascade authored order:
+	//   SolveForcesAndVelocity integrates forces into the final velocity/position; Collision then reacts to that solved
+	//   position; SolveOrbit layers a render-space orbit offset onto the collided (un-orbited) position; UpdateMeshOrientation
+	//   orients from the final velocity; SourceMovement is Cascade's FinalUpdate and must run last.
+	static const TArray<FName> DeferredModuleOrder = {
+		FName(TEXT("SolveForcesAndVelocity")),
+		FName(TEXT("Collision")),
+		FName(TEXT("SolveOrbit")),
+		FName(TEXT("UpdateMeshOrientation")),
+		FName(TEXT("SourceMovement")),
+	};
 
 	TArray<FCascadeConvStackEntryAddAction*> DeferredModuleActions;
 	for (FCascadeConvStackEntryAddAction& AddAction : StackEntryAddActions)
@@ -729,7 +741,7 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 		}
 		else if (AddAction.Mode == ECascadeConvStackEntryAddActionMode::Module)
 		{
-			if (DeferredModuleNames.Contains(AddAction.ModuleName))
+			if (DeferredModuleOrder.Contains(AddAction.ModuleName))
 			{
 				DeferredModuleActions.Add(&AddAction);
 			}
@@ -742,12 +754,18 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	// Flush before the deferred consumers so they always land below the modules/sets applied above.
 	FlushBatch();
 
-	// Deferred consumers append at the bottom without dependency fixup, keeping them below the Set nodes that feed them
-	// (Solve below Drag, UpdateMeshOrientation below Set MeshRotationRate) while staying in Cascade order among themselves.
-	for (FCascadeConvStackEntryAddAction* DeferredAction : DeferredModuleActions)
+	// Deferred consumers append at the bottom without dependency fixup. Paste them in the fixed DeferredModuleOrder (not
+	// Cascade authored order) so their inter-dependencies hold, while still sitting below the Set nodes that feed them.
+	for (const FName& DeferredName : DeferredModuleOrder)
 	{
-		DeferredAction->ScriptConversionContext->SetPreserveStackOrder(true);
-		AddModuleToBatch(*DeferredAction);
+		for (FCascadeConvStackEntryAddAction* DeferredAction : DeferredModuleActions)
+		{
+			if (DeferredAction->ModuleName == DeferredName)
+			{
+				DeferredAction->ScriptConversionContext->SetPreserveStackOrder(true);
+				AddModuleToBatch(*DeferredAction);
+			}
+		}
 	}
 	FlushBatch();
 
