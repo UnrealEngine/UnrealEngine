@@ -147,24 +147,46 @@ inline bool IsFullPath(FStringView Name)
 {
 	return Name.Len() > 0 && Name[0] == TCHAR('(');
 }
-inline FUtf8StringView RemoveQualifier(FUtf8StringView QualifiedName)
+
+// The three qualifier functions below require a fully qualified name, such as
+// "(/Path/To/Scope:)Name(:int)". GetScopePath checks for you; these do not.
+
+// The length of a name's leading "(/Path/To/Scope:)" qualifier.
+inline int32 GetQualifierLength(FUtf8StringView QualifiedName)
 {
 	int32 Index = 0;
-	if (QualifiedName.FindChar(UTF8CHAR(')'), Index))
-	{
-		QualifiedName.RemovePrefix(Index + 1);
-	}
+	return QualifiedName.FindChar(UTF8CHAR(')'), Index) ? Index + 1 : 0;
+}
+inline int32 GetQualifierLength(FStringView QualifiedName)
+{
+	int32 Index = 0;
+	return QualifiedName.FindChar(')', Index) ? Index + 1 : 0;
+}
+
+// Just the name, with its leading "(/Path/To/Scope:)" qualifier dropped.
+inline FUtf8StringView RemoveQualifier(FUtf8StringView QualifiedName)
+{
+	QualifiedName.RemovePrefix(GetQualifierLength(QualifiedName));
 	return QualifiedName;
 }
 inline FStringView RemoveQualifier(FStringView QualifiedName)
 {
-	int32 Index = 0;
-	if (QualifiedName.FindChar(')', Index))
-	{
-		QualifiedName.RemovePrefix(Index + 1);
-	}
+	QualifiedName.RemovePrefix(GetQualifierLength(QualifiedName));
 	return QualifiedName;
 }
+
+// Just the leading "(/Path/To/Scope:)" qualifier.
+inline FUtf8StringView GetQualifier(FUtf8StringView QualifiedName)
+{
+	return QualifiedName.Left(GetQualifierLength(QualifiedName));
+}
+// The scope a qualified name was defined in: "(/Path/To/Scope:)Name" -> "/Path/To/Scope".
+// The inverse of GetDecoratedName. Empty if the name is not a full path.
+COREUOBJECT_API FUtf8StringView GetScopePath(FUtf8StringView QualifiedName);
+
+// The name of the class generated for the module at ScopePath, in a package rooted at RootPath.
+// Nested modules are flattened with '_': ("/A/B", "/A/B/Outer/Inner") -> "Outer_Inner".
+COREUOBJECT_API FString GetModuleClassName(FUtf8StringView RootPath, FUtf8StringView ScopePath);
 
 //--------------------------------------------------------------------------------------------------------------------
 // Property name conversions

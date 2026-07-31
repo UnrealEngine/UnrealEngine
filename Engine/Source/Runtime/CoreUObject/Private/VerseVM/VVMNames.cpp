@@ -277,6 +277,41 @@ TStringBuilderWithBuffer<CharType, DefaultNameLength> GetDecoratedName(TStringVi
 template TUtf8StringBuilder<DefaultNameLength> GetDecoratedName(FUtf8StringView Path, FUtf8StringView Name);
 template TStringBuilder<DefaultNameLength> GetDecoratedName(FStringView Path, FStringView Name);
 
+FUtf8StringView GetScopePath(FUtf8StringView QualifiedName)
+{
+	if (!IsFullPath(QualifiedName))
+	{
+		return FUtf8StringView();
+	}
+
+	// A qualifier is "(" + the scope path + ":)".
+	const FUtf8StringView Open = UTF8TEXTVIEW("(");
+	const FUtf8StringView Close = UTF8TEXTVIEW(":)");
+
+	FUtf8StringView Qualifier = GetQualifier(QualifiedName);
+	if (!Qualifier.EndsWith(Close))
+	{
+		return FUtf8StringView();
+	}
+
+	// IsFullPath established the leading "(", and it cannot overlap the trailing ":)".
+	Qualifier.RemovePrefix(Open.Len());
+	Qualifier.RemoveSuffix(Close.Len());
+	return Qualifier;
+}
+
+FString GetModuleClassName(FUtf8StringView RootPath, FUtf8StringView ScopePath)
+{
+	FString RelativePath(ScopePath);
+	RelativePath.RemoveFromStart(FString(RootPath));
+
+	// Every segment of the module's path within its package, joined up.
+	// ParseIntoArray drops the empty segment left by the leading separator.
+	TArray<FString> Segments;
+	RelativePath.ParseIntoArray(Segments, TEXT("/"));
+	return FString::Join(Segments, TEXT("_"));
+}
+
 template <typename CharType>
 TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForVni(TStringView<CharType> MountPointName, TStringView<CharType> CppModuleName)
 {
