@@ -25,6 +25,7 @@ void SClickableLabel::Construct(const FArguments& InArgs)
 			SNew(STextBlock)
 			.Font(InArgs._Font)
 			.Text(InArgs._Text)
+			.OverflowPolicy(InArgs._OverflowPolicy)
 		]
 	];
 }

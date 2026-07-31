@@ -81,36 +81,37 @@ TSharedRef<SWidget> SConstraintListRow::MakeRowContent(const FArguments& InArgs)
 		[
 			SNew(SHorizontalBox)
 
-		// Drag handle for reordering.
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.HAlign(HAlign_Left)
-		.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
-		[
-			SNew(SConstraintListRowHandle, Item)
-		]
+			// Drag handle for reordering.
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
+			[
+				SNew(SConstraintListRowHandle, Item)
+			]
 
-		// Constraint relationship: type icon and "Child -> Parent" labels.
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.HAlign(HAlign_Left)
-		.Padding(2.f)
-		[
-			SNew(SClickableConstraintRelationship, Item, ViewModel)
-			.IsSelected(IsSelected)
-		]
-		
-		// Delete button, pushed to the right end of the row.
-		+ SHorizontalBox::Slot()
-		.FillWidth(2.f)
-		.VAlign(VAlign_Center)
-		.HAlign(HAlign_Right)
-		.Padding(FMargin(8.f, 0.f, 0.f, 0.f))
-		[
-			CreateButtonArea(InArgs)
-		]
+			// Constraint relationship: type icon and "Child -> Parent" labels.
+			// Absorbs whatever the buttons leave over, so it is the part that gives way on a narrow row.
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			.Padding(2.f)
+			[
+				SNew(SClickableConstraintRelationship, Item, ViewModel)
+				.IsSelected(IsSelected)
+			]
+
+			// Edit / key / delete buttons. Sized to their content and laid out last, so they stay at the right end of the
+			// row and remain reachable no matter how narrow the list gets.
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8.f, 0.f, 0.f, 0.f))
+			[
+				CreateButtonArea(InArgs)
+			]
 		]
 	];
 }

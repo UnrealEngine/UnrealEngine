@@ -43,8 +43,10 @@ void SClickableConstraintRelationship::Construct(const FArguments& InArgs, const
 			]
 
 			// Child (constrained) label. Clicking it selects the child actor in the viewport.
+			// Both labels give way on a narrow row, shrinking in proportion to their length so the longer name is the
+			// first to be ellipsized; the icon and arrow always keep their size.
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillContentWidth(0.f, 1.f)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
 			.Padding(FMargin(0.f, 2.f))
@@ -53,6 +55,7 @@ void SClickableConstraintRelationship::Construct(const FArguments& InArgs, const
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 				.Text(this, &SClickableConstraintRelationship::GetChildLabelText)
 				.ToolTipText(this, &SClickableConstraintRelationship::GetChildLabelTooltip)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.OnClicked(FSimpleDelegate::CreateSP(this, &SClickableConstraintRelationship::SelectChildInViewport))
 			]
 
@@ -70,7 +73,7 @@ void SClickableConstraintRelationship::Construct(const FArguments& InArgs, const
 
 			// Parent (constraining) label. Clicking it selects the parent actor in the viewport.
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			.FillContentWidth(0.f, 1.f)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
 			.Padding(FMargin(0.f, 2.f, 4.f, 2.f))
@@ -79,6 +82,7 @@ void SClickableConstraintRelationship::Construct(const FArguments& InArgs, const
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 				.Text(this, &SClickableConstraintRelationship::GetParentLabelText)
 				.ToolTipText(this, &SClickableConstraintRelationship::GetParentLabelTooltip)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.OnClicked(FSimpleDelegate::CreateSP(this, &SClickableConstraintRelationship::SelectParentInViewport))
 			]
 		]

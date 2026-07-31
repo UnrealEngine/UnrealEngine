@@ -6,6 +6,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Internationalization/Text.h"
 #include "Misc/Attribute.h"
+#include "Styling/SlateTypes.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -26,6 +27,8 @@ public:
 		SLATE_ATTRIBUTE(FText, Text)
 		/** Font for the text; defaults to the standard text style when unset. */
 		SLATE_ATTRIBUTE(FSlateFontInfo, Font)
+		/** What to do with text that does not fit the allotted space; unset clips it. */
+		SLATE_ARGUMENT(TOptional<ETextOverflowPolicy>, OverflowPolicy)
 		/** Invoked when the label is left-clicked. */
 		SLATE_EVENT(FSimpleDelegate, OnClicked)
 	SLATE_END_ARGS()
