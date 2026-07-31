@@ -1883,33 +1883,6 @@ private:
 };
 
 RENDERCORE_API FExternalAccessContextContainer*& GetExternalAccessContextsRef();
-RENDERCORE_API UE::FInheritedContextExtension& GetExternalAccessExtension();
-
-/** 
- * Activates the external-access extension and publishes a pre-built FExternalAccessContextContainer table
- * on the current thread. UE::Tasks' inherited-context capture/restore propagates the table to any
- * task launched while this scope is active. 
- */
-struct FExternalAccessTableScope
-{
-	UE_NONCOPYABLE(FExternalAccessTableScope);
-
-	SCENE_DATA_FORCEINLINE FExternalAccessTableScope(FExternalAccessContextContainer& Contexts)
-		: Scope(GetExternalAccessExtension())
-		, PrevContexts(GetExternalAccessContextsRef())
-	{
-		GetExternalAccessContextsRef() = &Contexts;
-	}
-
-	SCENE_DATA_FORCEINLINE ~FExternalAccessTableScope()
-	{
-		GetExternalAccessContextsRef() = PrevContexts;
-	}
-
-private:
-	UE::FInheritedContextExtensionScope Scope;
-	FExternalAccessContextContainer* PrevContexts;
-};
 
 /**
  * Pushes a per-thread debug id used by the data-array race detector. The InheritedContext
@@ -1936,6 +1909,42 @@ private:
 #else
 	SCENE_DATA_FORCEINLINE explicit FDebugIdScope(uint16 /*NewId*/) { }
 #endif
+};
+
+/** 
+ * A task's access rights and race-detector identity as an explicit, copyable value. 
+ */
+struct FTaskAccessHandle
+{
+	FExternalAccessContextContainer* Contexts = nullptr;
+	uint16 DebugId = 0;
+};
+
+SCENE_DATA_FORCEINLINE FTaskAccessHandle CaptureTaskAccess()
+{
+	return FTaskAccessHandle{ GetExternalAccessContextsRef(), GetEffectiveDebugId() };
+}
+
+/** Grants the calling scope the access rights and race-detector identity captured in the handle. */
+struct FTaskAccessScope
+{
+	UE_NONCOPYABLE(FTaskAccessScope);
+
+	SCENE_DATA_FORCEINLINE explicit FTaskAccessScope(const FTaskAccessHandle& Handle)
+		: DebugScope(Handle.DebugId)
+		, PrevContexts(GetExternalAccessContextsRef())
+	{
+		GetExternalAccessContextsRef() = Handle.Contexts;
+	}
+
+	SCENE_DATA_FORCEINLINE ~FTaskAccessScope()
+	{
+		GetExternalAccessContextsRef() = PrevContexts;
+	}
+
+private:
+	FDebugIdScope DebugScope;
+	FExternalAccessContextContainer* PrevContexts;
 };
 
 
@@ -3023,16 +3032,15 @@ namespace Detail
 		FExternalAccessContextContainer* ArenaContexts = Dep.ChildContextStorage.Create<FExternalAccessContextContainer>();
 		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, bIsRunningAsync, Prerequisites, *ArenaContexts, OptArgs.DebugName);
 
-		const uint16 TaskDebugId = (uint16)(BaseContext->GetContextId() & 0xFFFFu);
+		const FTaskAccessHandle AccessHandle{ ArenaContexts, (uint16)(BaseContext->GetContextId() & 0xFFFFu) };
 
-		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), TaskDebugId]() mutable -> FResult
+		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle]() mutable -> FResult
 		{
 			FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
-			SceneData::FDebugIdScope DebugScope(TaskDebugId);
+			FTaskAccessScope AccessScope(AccessHandle);
 			return InnerLambda();
 		};
 
-		FExternalAccessTableScope ContextsScope(*ArenaContexts);
 		auto Task = LaunchOrRun(MoveTemp(Wrapper), bIsRunningAsync, MoveTemp(Prerequisites), OptArgs);
 		Dep.OnTaskLaunched(Task);
 		return Task;
@@ -3047,15 +3055,14 @@ namespace Detail
 		FExternalAccessContextContainer* ArenaContexts = Dep.ChildContextStorage.Create<FExternalAccessContextContainer>();
 		FBaseAccessContext* BaseContext = PrepareChildAccessContexts(Params, OptArgs.bCondition, Prerequisites, *ArenaContexts, OptArgs.DebugName);
 
-		const uint16 TaskDebugId = (uint16)(BaseContext->GetContextId() & 0xFFFFu);
+		const FTaskAccessHandle AccessHandle{ ArenaContexts, (uint16)(BaseContext->GetContextId() & 0xFFFFu) };
 
-		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), TaskDebugId]() mutable
+		auto Wrapper = [InnerLambda = MoveTemp(TaskLambda), AccessHandle]() mutable
 		{
-			SceneData::FDebugIdScope DebugScope(TaskDebugId);
+			FTaskAccessScope AccessScope(AccessHandle);
 			InnerLambda();
 		};
 
-		FExternalAccessTableScope ContextsScope(*ArenaContexts);
 		UE::Tasks::FTask Task = GraphBuilder.AddSetupTask(MoveTemp(Wrapper), OptArgs.Pipe, MoveTemp(Prerequisites), OptArgs.Priority, OptArgs.bCondition);
 		Dep.OnTaskLaunched(Task);
 		return Task;

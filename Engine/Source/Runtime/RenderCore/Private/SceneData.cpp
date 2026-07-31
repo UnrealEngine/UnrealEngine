@@ -249,12 +249,6 @@ FExternalAccessContextContainer*& GetExternalAccessContextsRef()
 	return GExternalAccessContexts;
 }
 
-UE::FInheritedContextExtension& GetExternalAccessExtension()
-{
-	static UE::FInheritedContextExtension Ext = UE::MakeInheritedContextExtension(&GetExternalAccessContextsRef);
-	return Ext;
-}
-
 #if SCENE_DATA_DEBUG_ACCESS_RACES_DYNAMIC
 
 namespace

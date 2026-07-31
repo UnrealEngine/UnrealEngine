@@ -703,10 +703,11 @@ void FPrimitiveSceneInfo::CacheMeshDrawCommands(FScene* Scene, TArrayView<FPrimi
 		}
 
 		ParallelForTemplate(
-			NumBatches, 
-			[&DrawListContexts, &DoWorkLambda](int32 Index)
+			NumBatches,
+			[&DrawListContexts, &DoWorkLambda, AccessHandle = SceneData::CaptureTaskAccess()](int32 Index)
 			{
 				FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+				SceneData::FTaskAccessScope AccessScope(AccessHandle);
 				DoWorkLambda(DrawListContexts[Index], Index);
 			},
 			EParallelForFlags::Unbalanced
