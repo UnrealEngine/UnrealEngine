@@ -479,60 +479,103 @@ namespace UE::UAF::Transformers
 		//////////////////////////////////////////////////////////////////////////
 		// MakeAdditiveSpace transformers
 
+		using FMakeAdditiveTransformsFun = void(*)(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& BaseInput,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& SourceInput,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output);
+
+		template<class TransformType>
+		static void MakeAdditiveTransforms(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& BaseInput,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& SourceInput,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output)
+		{
+			const TransformType* BaseInputTransforms = BaseInput.GetData<TransformType>();
+			const TransformType* SourceInputTransforms = SourceInput.GetData<TransformType>();
+			const int32 NumTransforms = BaseInput.Num();
+
+			TransformType* OutputTransforms = Output.GetData<TransformType>();
+			const TransformType* OutputTransformsEnd = OutputTransforms + NumTransforms;
+
+			while (OutputTransforms < OutputTransformsEnd)
+			{
+				OutputTransforms->MakeAdditive(*BaseInputTransforms, *SourceInputTransforms);
+
+				BaseInputTransforms++;
+				SourceInputTransforms++;
+				OutputTransforms++;
+			}
+		}
+
+		// Indexed by EBoneTransformType
+		static const FMakeAdditiveTransformsFun MakeAdditiveTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+		{
+			&MakeAdditiveTransforms<FVQSTransformf>,
+			&MakeAdditiveTransforms<FVQSTransformd>,
+			&MakeAdditiveTransforms<FVQVTransformf>,
+			&MakeAdditiveTransforms<FVQVTransformd>,
+		};
+
 		void FMakeAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator)
 		{
-			if (Base == nullptr)
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Input);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Output);
+
+			bool bUseTempReferenceForBase = false;
+			if (BaseBoneTransforms == nullptr)
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
 				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+
+				if (Base == nullptr)
+				{
+					UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
+					if (OutputBoneTransforms == nullptr)
+					{
+						const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(InputBoneTransforms->GetTypedSet(), InputBoneTransforms->GetValueType(), OutputAllocator, InputBoneTransforms->GetTransformType());
+						Output = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+					}
+
+					Output->FillWithIdentity(true);
+					return;
+				}
+
+				BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
+
+				if (BaseBoneTransforms->GetTransformType() != InputBoneTransforms->GetTransformType())
+				{
+					// The reference pose uses a different transform type, coerce to our desired type with a temporary copy on the MemStack
+					BaseBoneTransforms = BaseBoneTransforms->ConvertTo(InputBoneTransforms->GetTransformType(), &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc);
+					bUseTempReferenceForBase = true;
+				}
 			}
 
-			if (Output == nullptr)
+			if (OutputBoneTransforms == nullptr)
 			{
-				const FBoundValueMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
-				Output = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+				const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(InputBoneTransforms->GetTypedSet(), InputBoneTransforms->GetValueType(), OutputAllocator, InputBoneTransforms->GetTransformType());
+				OutputBoneTransforms = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+				Output = OutputBoneTransforms;
 			}
 
-			if (Base == nullptr)
+			check(BaseBoneTransforms->GetTypedSet() == InputBoneTransforms->GetTypedSet());
+			check(BaseBoneTransforms->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(BaseBoneTransforms->Num() == InputBoneTransforms->Num());
+			check(BaseBoneTransforms->Num() == OutputBoneTransforms->Num());
+			check(BaseBoneTransforms->GetTransformType() == InputBoneTransforms->GetTransformType());
+			check(BaseBoneTransforms->GetTransformType() == OutputBoneTransforms->GetTransformType());
+
+			checkf((uint32)BaseBoneTransforms->GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+			const FMakeAdditiveTransformsFun ImplFun = MakeAdditiveTransformsFunMap[(uint8)BaseBoneTransforms->GetTransformType()];
+			(*ImplFun)(*BaseBoneTransforms, *InputBoneTransforms, *OutputBoneTransforms);
+
+			if (bUseTempReferenceForBase)
 			{
-				UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
-				Output->FillWithIdentity(true);
-				return;
-			}
-
-			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
-			check(Base->Num() == Output->Num());
-
-			// Our base and input should have the same shape
-			check(Base->GetTypedSet() == Input->GetTypedSet());
-			check(Base->Num() == Input->Num());
-
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Input);
-			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Output);
-
-			const FBoneTransformAnimationAttribute* BaseTransformPtr = BaseBoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* InputTransformPtr = InputBoneTransforms->GetData();
-			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* BaseTransformPtrEnd = BaseTransformPtr + BaseBoneTransforms->Num();
-
-			while (BaseTransformPtr < BaseTransformPtrEnd)
-			{
-				OutputTransformPtr->Value.SetRotation(InputTransformPtr->Value.GetRotation() * BaseTransformPtr->Value.GetRotation().Inverse());
-				OutputTransformPtr->Value.SetTranslation(InputTransformPtr->Value.GetTranslation() - BaseTransformPtr->Value.GetTranslation());
-				// additive scale considers how much it grow or lower
-				// in order to support blending between different additive scale, we save [(target scale)/(source scale) - 1.f], and this can blend with 
-				// other delta scale value
-				// when we apply to the another scale, we apply scale * (1 + [additive scale])
-				OutputTransformPtr->Value.SetScale3D(InputTransformPtr->Value.GetScale3D() * FTransform::GetSafeScaleReciprocal(BaseTransformPtr->Value.GetScale3D()) - 1.0f);
-				OutputTransformPtr->Value.NormalizeRotation();
-
-				BaseTransformPtr++;
-				InputTransformPtr++;
-				OutputTransformPtr++;
+				// Free the temporary we allocated
+				ReleaseBoundValueMap(const_cast<TBoundValueMap<FBoneTransformAnimationAttribute>*>(BaseBoneTransforms));
 			}
 		}
 
@@ -1003,101 +1046,124 @@ namespace UE::UAF::Transformers
 		//////////////////////////////////////////////////////////////////////////
 		// ApplyAdditiveSpace transformers
 
+		using FApplyAdditiveTransformsFun = void(*)(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& BaseInput,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& AdditiveInput,
+			const FBoundValueMap* PerValueWeightMap, float DefaultWeight,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output);
+
+		template<class TransformType>
+		static void ApplyAdditiveTransforms(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& BaseInput,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& AdditiveInput,
+			const FBoundValueMap* PerValueWeightMap, float DefaultWeight,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output)
+		{
+			const TransformType* BaseInputTransforms = BaseInput.GetData<TransformType>();
+			const TransformType* AdditiveInputTransforms = AdditiveInput.GetData<TransformType>();
+			const int32 NumTransforms = BaseInput.Num();
+
+			TransformType* OutputTransforms = Output.GetData<TransformType>();
+			const TransformType* OutputTransformsEnd = OutputTransforms + NumTransforms;
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(BaseInput.GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(BaseInput.Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (OutputTransforms < OutputTransformsEnd)
+				{
+					OutputTransforms->ApplyAdditive(*BaseInputTransforms, *AdditiveInputTransforms, PerValueWeightsPtr->Value);
+
+					BaseInputTransforms++;
+					AdditiveInputTransforms++;
+					PerValueWeightsPtr++;
+					OutputTransforms++;
+				}
+			}
+			else
+			{
+				while (OutputTransforms < OutputTransformsEnd)
+				{
+					OutputTransforms->ApplyAdditive(*BaseInputTransforms, *AdditiveInputTransforms, DefaultWeight);
+
+					BaseInputTransforms++;
+					AdditiveInputTransforms++;
+					OutputTransforms++;
+				}
+			}
+		}
+
+		// Indexed by EBoneTransformType
+		static const FApplyAdditiveTransformsFun ApplyAdditiveTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+		{
+			&ApplyAdditiveTransforms<FVQSTransformf>,
+			&ApplyAdditiveTransforms<FVQSTransformd>,
+			&ApplyAdditiveTransforms<FVQVTransformf>,
+			&ApplyAdditiveTransforms<FVQVTransformd>,
+		};
+
 		void FApplyAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator)
 		{
-			if (Base == nullptr)
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Additive);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Output);
+
+			bool bUseTempReferenceForBase = false;
+			if (BaseBoneTransforms == nullptr)
 			{
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
 				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
 				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
-			}
 
-			if (Output == nullptr)
-			{
-				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
-				Output = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
-			}
-
-			if (Base == nullptr)
-			{
-				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
-				Output->FillWithIdentity(false);
-				return;
-			}
-
-			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == Output->GetTypedSet());
-			check(Base->Num() == Output->Num());
-
-			// Our base and additive should have the same shape
-			check(Base->GetTypedSet() == Additive->GetTypedSet());
-			check(Base->Num() == Additive->Num());
-
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Additive);
-			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Output);
-
-			const FBoneTransformAnimationAttribute* BaseTransformPtr = BaseBoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* AdditiveTransformPtr = AdditiveBoneTransforms->GetData();
-			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* BaseTransformPtrEnd = BaseTransformPtr + BaseBoneTransforms->Num();
-
-			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
-			{
-				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
-				check(Base->Num() == PerValueWeights->Num());
-
-				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
-
-				while (BaseTransformPtr < BaseTransformPtrEnd)
+				if (Base == nullptr)
 				{
-					FTransform Result = BaseTransformPtr->Value;
-					FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, ScalarRegister(PerValueWeightsPtr->Value));
-
-					OutputTransformPtr->Value = Result;
-
-					BaseTransformPtr++;
-					AdditiveTransformPtr++;
-					PerValueWeightsPtr++;
-					OutputTransformPtr++;
-				}
-			}
-			else
-			{
-				const ScalarRegister VDefaultWeight(DefaultWeight);
-
-				if (FAnimWeight::IsFullWeight(DefaultWeight))
-				{
-					// Our additive has full weight, no need to interpolate with identity
-					while (BaseTransformPtr < BaseTransformPtrEnd)
+					UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
+					if (OutputBoneTransforms == nullptr)
 					{
-						// TODO: The VDefaultWeight is practically 1.0, can assume that it is?
-						FTransform Result = BaseTransformPtr->Value;
-						Result.AccumulateWithAdditiveScale(AdditiveTransformPtr->Value, VDefaultWeight);
-
-						OutputTransformPtr->Value = Result;
-
-						BaseTransformPtr++;
-						AdditiveTransformPtr++;
-						OutputTransformPtr++;
+						const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(AdditiveBoneTransforms->GetTypedSet(), AdditiveBoneTransforms->GetValueType(), OutputAllocator, AdditiveBoneTransforms->GetTransformType());
+						Output = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
 					}
+
+					Output->FillWithIdentity(false);
+					return;
 				}
-				else
+
+				BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
+
+				if (BaseBoneTransforms->GetTransformType() != AdditiveBoneTransforms->GetTransformType())
 				{
-					// Interpolate with identity before adding
-					while (BaseTransformPtr < BaseTransformPtrEnd)
-					{
-						FTransform Result = BaseTransformPtr->Value;
-						FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, VDefaultWeight);
-
-						OutputTransformPtr->Value = Result;
-
-						BaseTransformPtr++;
-						AdditiveTransformPtr++;
-						OutputTransformPtr++;
-					}
+					// The reference pose uses a different transform type, coerce to our desired type with a temporary copy on the MemStack
+					BaseBoneTransforms = BaseBoneTransforms->ConvertTo(AdditiveBoneTransforms->GetTransformType(), &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc);
+					bUseTempReferenceForBase = true;
 				}
+			}
+
+			if (OutputBoneTransforms == nullptr)
+			{
+				const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(AdditiveBoneTransforms->GetTypedSet(), AdditiveBoneTransforms->GetValueType(), OutputAllocator, AdditiveBoneTransforms->GetTransformType());
+				OutputBoneTransforms = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+				Output = OutputBoneTransforms;
+			}
+
+			check(BaseBoneTransforms->GetTypedSet() == AdditiveBoneTransforms->GetTypedSet());
+			check(BaseBoneTransforms->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(BaseBoneTransforms->Num() == AdditiveBoneTransforms->Num());
+			check(BaseBoneTransforms->Num() == OutputBoneTransforms->Num());
+			check(BaseBoneTransforms->GetTransformType() == AdditiveBoneTransforms->GetTransformType());
+			check(BaseBoneTransforms->GetTransformType() == OutputBoneTransforms->GetTransformType());
+			checkf((uint32)BaseBoneTransforms->GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+			const FApplyAdditiveTransformsFun ImplFun = ApplyAdditiveTransformsFunMap[(uint8)BaseBoneTransforms->GetTransformType()];
+			(*ImplFun)(*BaseBoneTransforms, *AdditiveBoneTransforms, PerValueWeightMap, DefaultWeight, *OutputBoneTransforms);
+
+			if (bUseTempReferenceForBase)
+			{
+				// Free the temporary we allocated
+				ReleaseBoundValueMap(const_cast<TBoundValueMap<FBoneTransformAnimationAttribute>*>(BaseBoneTransforms));
 			}
 		}
 

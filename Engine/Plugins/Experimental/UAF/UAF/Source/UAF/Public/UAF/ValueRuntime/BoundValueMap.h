@@ -444,3 +444,6 @@ namespace UE::UAF
 }
 
 #undef UE_API
+
+// Include specializations
+#include "UAF/ValueRuntime/Private/BoundValueMap_BoneTransform.h.inl"

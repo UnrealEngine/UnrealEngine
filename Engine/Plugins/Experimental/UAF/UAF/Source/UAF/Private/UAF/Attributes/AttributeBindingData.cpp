@@ -458,8 +458,11 @@ namespace UE::UAF
 					}
 					else if (TypedSetIt->GetType() == FBoneTransformAnimationAttribute::StaticStruct())
 					{
+						// The reference pose uses the most degrees of freedom and the highest precision
+						const EBoneTransformType DefaultBoneTransformType = EBoneTransformType::VQVd;
+
 						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FBoneTransformAnimationAttribute>();
-						TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FBoneTransformAnimationAttribute>(MappingKey);
+						TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FBoneTransformAnimationAttribute>(MappingKey, DefaultBoneTransformType);
 
 						const int32 NumValues = DefaultValues->Num();
 
@@ -479,6 +482,10 @@ namespace UE::UAF
 								if (MeshBoneIndex != INDEX_NONE)
 								{
 									DefaultValues->SetValue(ValueIndex, FBoneTransformAnimationAttribute{ RefPose[MeshBoneIndex] });
+								}
+								else
+								{
+									DefaultValues->SetValue(ValueIndex, FBoneTransformAnimationAttribute{ FTransform::Identity });
 								}
 							}
 						}

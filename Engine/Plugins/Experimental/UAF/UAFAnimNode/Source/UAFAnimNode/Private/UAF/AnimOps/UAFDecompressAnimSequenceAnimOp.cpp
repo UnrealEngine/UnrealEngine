@@ -182,6 +182,8 @@ namespace UE::UAF
 	
 	void FUAFDecompressAnimSequenceAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
+		SCOPED_NAMED_EVENT(AnimOp_DecompressAnimSequence, FColor::Red);
+
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		FPoseValueBundleStack ValueBundle(AnimOpEvaluationContext.GetNamedSet());
@@ -206,7 +208,7 @@ namespace UE::UAF
 				ValueSpace = FValueSpace(EValueSpaceType::Local, bIsAdditive);
 			}
 
-			ValueBundle.InitWithValueSpace(ValueSpace);
+			ValueBundle.InitWithValueSpace(ValueSpace, AnimOpEvaluationContext.GetBoneTransformType());
 
 			// Coerce for now
 			FEvaluationTaskContext VMContext(AnimOpEvaluationContext.GetSetBinding(), AnimOpEvaluationContext.GetSkeletalMesh(), AnimOpEvaluationContext.GetNamedSet()->GetName());

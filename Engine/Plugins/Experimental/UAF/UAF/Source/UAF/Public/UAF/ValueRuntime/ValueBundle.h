@@ -59,8 +59,9 @@ namespace UE::UAF
 		// For local/component space, we initialize with the reference pose
 		// For additive space, we initialize with the additive identity
 		// Other spaces initialize to their identity
+		// For bone transforms, the specified format is used
 		// Note that only bound values are default initialized
-		UE_API void InitWithValueSpace(FValueSpace ValueSpace);
+		UE_API void InitWithValueSpace(FValueSpace ValueSpace, EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE);
 
 		// Returns whether or not the space our values live in is additive
 		[[nodiscard]] UE_API bool IsAdditive() const;

@@ -10,6 +10,7 @@
 #include "Animation/Skeleton.h"
 #include "Animation/SkeletonRemapping.h"
 #include "RemapPoseData.h"
+#include "UAF/ValueRuntime/BoundValueMap.h"
 
 namespace UE::UAF
 {
@@ -111,7 +112,26 @@ namespace UE::UAF
 			const FSkeletonRemapping& SkeletonRemapping,
 			bool bUseSourceRetargetModes,
 			bool bDisableRetargeting,
+			EAdditiveAnimationType AdditiveType,
 			FLODPose& OutPose);
+
+		/**
+		 * Reference-pose correction per bone.
+		 * @param SourceSkeleton            Source skeleton to retarget from.
+		 * @param TargetSkeleton            Retargeting target skeleton.
+		 * @param SkeletonRemapping         Maps source and target skeleton bone indices.
+		 * @param bUseSourceRetargetModes   Set to true when you wish to extract the retarget mode from the source skeleton instead of the target skeleton.
+		 * @param bDisableRetargeting       Is translational retargeting disabled?
+		 * @param OutBoneTransforms         Target pose to work on.
+		 */
+		static UAF_API void ReferencePoseRetarget(
+			const USkeleton* SourceSkeleton,
+			const USkeleton* TargetSkeleton,
+			const FSkeletonRemapping& SkeletonRemapping,
+			bool bUseSourceRetargetModes,
+			bool bDisableRetargeting,
+			EAdditiveAnimationType AdditiveType,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms);
 
 		/**
 		 * Translation retarget a pose.
@@ -214,6 +234,31 @@ namespace UE::UAF
 			BoneTrackArray& OrientAndScaleRetargetingPairs,
 			const TArray<FTransform>& SourceReferencePoseTransforms,
 			FLODPose& OutPose,
+			const bool bIsBakedAdditive);
+
+		/**
+		 * Translation retarget a pose.
+		 * Runs the three per-mode passes (Scaled, Relative, Orient+Scale) over OutPose.
+		 * Work scales with number of pairs, not bones.
+		 * @param TargetReferenceBoneTransforms	Target reference pose.
+		 * @param SourceToTargetRemapping		Maps source and target skeleton bone indices.
+		 * @param SkeletonRetargetingPairs		Pairs used for retargeting where bones use ref pose translation but rotate along with the source.
+		 * @param AnimScaleRetargetingPairs		Pairs for AnimationScaled pass.
+		 * @param AnimRelativeRetargetingPairs	Pairs for AnimationRelative pass.
+		 * @param OrientAndScaleRetargetingPairs Pairs for OrientAndScale pass.
+		 * @param SourceReferencePoseTransforms  Source reference pose transforms.
+		 * @param OutBoneTransforms				Target pose to work on in-place.
+		 * @param bIsBakedAdditive				Treat the pose as a baked additive (Skeleton-mode bones use a zero translation delta instead of the ref pose).
+		 */
+		static UAF_API void RetargetPose(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& TargetReferenceBoneTransforms,
+			const FSkeletonRemapping& SourceToTargetRemapping,
+			const BoneTrackArray& SkeletonRetargetingPairs,
+			const BoneTrackArray& AnimScaleRetargetingPairs,
+			const BoneTrackArray& AnimRelativeRetargetingPairs,
+			const BoneTrackArray& OrientAndScaleRetargetingPairs,
+			const TArray<FTransform>& SourceReferencePoseTransforms,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
 			const bool bIsBakedAdditive);
 	};
 } // end namespace UE::UAF

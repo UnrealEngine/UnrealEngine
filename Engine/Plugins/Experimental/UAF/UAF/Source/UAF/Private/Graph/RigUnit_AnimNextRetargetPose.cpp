@@ -58,6 +58,7 @@ FRigUnit_AnimNextRetargetPose_Execute()
 	const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
 	const bool bUseSourceRetargetModes = TargetSkeleton->GetUseRetargetModesFromCompatibleSkeleton();
 	const bool bDisableRetargeting = TargetPose.GetDisableRetargeting();
+	const EAdditiveAnimationType AdditiveType = AAT_None;	// Not yet supported
 	
 	// 1) Remap bones + attributes + curves in one call via the pool.
 	Result.LODPose.PrepareForLOD(TargetRefPose, SourcePose.LODLevel, /*bSetRefPose=*/false, SourcePose.IsAdditive());
@@ -89,6 +90,7 @@ FRigUnit_AnimNextRetargetPose_Execute()
 		SkeletonRemapping,
 		bUseSourceRetargetModes,
 		bDisableRetargeting,
+		AdditiveType,
 		TargetPose);
 
 	// 5) Apply per-bone translation retargeting using retargeting pairs.

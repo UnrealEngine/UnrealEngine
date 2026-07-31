@@ -68,6 +68,54 @@ namespace UE::UAF::Tests
 		return MakeValue(SetBinding);
 	}
 
+	// The factory used by the transformer tests to construct an input's bound value map.
+	// Defaulted to the runtime's default format; override it (e.g. via MakeBoneTransformMapFactory)
+	// to control the storage format of the input map and exercise each format variant.
+	template <typename AttributeType>
+	using TBoundMapFactory = TFunction<TBoundValueMap<AttributeType>*(FBoundMapCollection& Maps, const FAttributeMappingKey& MappingKey)>;
+
+	// The default bound map factory, constructing a map using the runtime's default format for the type.
+	template <typename AttributeType>
+	inline TBoundMapFactory<AttributeType> MakeDefaultBoundMapFactory()
+	{
+		return [](FBoundMapCollection& Maps, const FAttributeMappingKey& MappingKey)
+			{
+				return Maps.FindOrAdd<AttributeType>(MappingKey);
+			};
+	}
+
+	// Enumerates every bone transform storage types.
+	// Used to exhaustively exercise transformers against each input map format variant.
+	inline TArray<EBoneTransformType> AllBoneTransformTypes()
+	{
+		return { EBoneTransformType::VQSf, EBoneTransformType::VQSd, EBoneTransformType::VQVf, EBoneTransformType::VQVd };
+	}
+
+	// Builds a bound map factory that constructs bone transform maps using a specific transform type.
+	// Assign the result to a transformer test's MakeInputBoundMap* hook to control the input map format.
+	inline TBoundMapFactory<FBoneTransformAnimationAttribute> MakeBoneTransformMapFactory(EBoneTransformType TransformType)
+	{
+		return [TransformType](FBoundMapCollection& Maps, const FAttributeMappingKey& MappingKey)
+			{
+				return Maps.FindOrAdd<FBoneTransformAnimationAttribute>(MappingKey, TransformType);
+			};
+	}
+
+	// Adjusts a transforms' scale so it is representable in the given bone transform type, mirroring the scale a
+	// bound value map of that format would store and return. VQS stores a single uniform scale (broadcast on read), and VQV
+	// stores full scale. Use this to keep test inputs valid for a format and to derive expected results without
+	// round-tripping through a bound value map, which would ensure when scale data is discarded (see TransformSetter).
+	inline FTransform SanitizeForFormat(EBoneTransformType TransformType, const FTransform& Value)
+	{
+		FTransform Result = Value;
+		if (TransformType == EBoneTransformType::VQSf || TransformType == EBoneTransformType::VQSd)
+		{
+			// Truncate scale
+			Result.SetScale3D(FVector(Value.GetScale3D().X));
+		}
+		return Result;
+	}
+
 	// Util struct to perform a transformer on an attribute of a particular value and to validate its result.
 	// FTransformUnaryTests is for transformers taking a single input.
 	// The same operation is performed on a bound value and unbound value.
@@ -88,6 +136,13 @@ namespace UE::UAF::Tests
 		ApplyTransformerFunctionType ApplyTransformer;
 		TFunction<TOptional<FString>(TOptional<AttributeType> Result)> IsExpectedResult;
 
+		// Controls how the input's bound value map is constructed (i.e. its storage format)
+		TBoundMapFactory<AttributeType> MakeInputBoundMap = MakeDefaultBoundMapFactory<AttributeType>();
+
+		// Whether to validate the unbound value path. The unbound path is format-agnostic (it always stores
+		// full-precision values), so format-parameterized tests typically validate it only on a lossless reference format.
+		bool bValidateUnbound = true;
+
 		void Run(const FAttributeNamedSetPtr& NamedSet)
 		{
 			FValueBundleHeap InputValueBundle(NamedSet);
@@ -96,7 +151,13 @@ namespace UE::UAF::Tests
 			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
 			const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>();
 			const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
-			TBoundValueMap<AttributeType>* InputABoundValues = InputValueBundle.GetBoundValueMaps().FindOrAdd<AttributeType>(MappingKey);
+			TBoundValueMap<AttributeType>* InputABoundValues = MakeInputBoundMap(InputValueBundle.GetBoundValueMaps(), MappingKey);
+
+			if constexpr (std::is_same_v<AttributeType, FBoneTransformAnimationAttribute>)
+			{
+				InputABoundValues->FillWithIdentity(false);
+			}
+
 			InputABoundValues->SetValue(AttributeSetIndex, Input);
 
 			// Setup unbound attributes
@@ -149,6 +210,7 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
 
+			if (bValidateUnbound)
 			{
 				TOptional<AttributeType> ResultAttribute;
 
@@ -190,6 +252,14 @@ namespace UE::UAF::Tests
 
 		TFunction<TOptional<FString>(TOptional<AttributeType> Result)> IsExpectedResult;
 
+		// Controls how each input's bound value map is constructed (i.e. its storage format)
+		TBoundMapFactory<AttributeType> MakeInputBoundMapA = MakeDefaultBoundMapFactory<AttributeType>();
+		TBoundMapFactory<AttributeType> MakeInputBoundMapB = MakeDefaultBoundMapFactory<AttributeType>();
+
+		// Whether to validate the unbound value path. The unbound path is format-agnostic (it always stores
+		// full-precision values), so format-parameterized tests typically validate it only on a lossless reference format.
+		bool bValidateUnbound = true;
+
 		void Run(FAttributeNamedSetPtr NamedSet)
 		{
 			FValueBundleHeap InputAValueBundle(NamedSet);
@@ -201,8 +271,15 @@ namespace UE::UAF::Tests
 			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<AttributeType>();
 			const FAttributeTypedSetPtr& TypedSet = NamedSet->FindTypedSet<AttributeType>();
 			const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
-			TBoundValueMap<AttributeType>* InputABoundValues = InputAValueBundle.GetBoundValueMaps().FindOrAdd<AttributeType>(MappingKey);
-			TBoundValueMap<AttributeType>* InputBBoundValues = InputBValueBundle.GetBoundValueMaps().FindOrAdd<AttributeType>(MappingKey);
+			TBoundValueMap<AttributeType>* InputABoundValues = MakeInputBoundMapA(InputAValueBundle.GetBoundValueMaps(), MappingKey);
+			TBoundValueMap<AttributeType>* InputBBoundValues = MakeInputBoundMapB(InputBValueBundle.GetBoundValueMaps(), MappingKey);
+
+			if constexpr (std::is_same_v<AttributeType, FBoneTransformAnimationAttribute>)
+			{
+				InputABoundValues->FillWithIdentity(false);
+				InputBBoundValues->FillWithIdentity(false);
+			}
+
 			InputABoundValues->SetValue(AttributeSetIndex, InputA);
 			InputBBoundValues->SetValue(AttributeSetIndex, InputB);
 
@@ -254,6 +331,7 @@ namespace UE::UAF::Tests
 				CHECK_MESSAGE(ErrorMessage, !MaybeError.IsSet());
 			}
 
+			if (bValidateUnbound)
 			{
 				TOptional<AttributeType> ResultAttribute;
 
@@ -282,6 +360,14 @@ namespace UE::UAF::Tests
 		TOptional<AttributeType> InputB;
 		TFunction<TOptional<FString>(TOptional<AttributeType> Result)> IsExpectedResult;
 
+		// Controls how each input's bound value map is constructed (i.e. its storage format)
+		TBoundMapFactory<AttributeType> MakeInputBoundMapA = MakeDefaultBoundMapFactory<AttributeType>();
+		TBoundMapFactory<AttributeType> MakeInputBoundMapB = MakeDefaultBoundMapFactory<AttributeType>();
+
+		// Whether to validate the unbound value path. The unbound path is format-agnostic (it always stores
+		// full-precision values), so format-parameterized tests typically validate it only on a lossless reference format.
+		bool bValidateUnbound = true;
+
 		void Run(const FAttributeNamedSetPtr& NamedSetBase, const FAttributeNamedSetPtr& NamedSetLayer)
 		{
 			FValueBundleHeap InputAValueBundle(NamedSetBase);
@@ -295,14 +381,16 @@ namespace UE::UAF::Tests
 			{
 				const FAttributeTypedSetPtr& TypedSet = NamedSetBase->FindTypedSet<AttributeType>();
 				const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
-				TBoundValueMap<AttributeType>* InputABoundValues = InputAValueBundle.GetBoundValueMaps().FindOrAdd<AttributeType>(MappingKey);
+				TBoundValueMap<AttributeType>* InputABoundValues = MakeInputBoundMapA(InputAValueBundle.GetBoundValueMaps(), MappingKey);
+				InputABoundValues->FillWithIdentity(false);
 				InputABoundValues->SetValue(AttributeSetIndex, *InputA);
 			}
 			if (InputB.IsSet())
 			{
 				const FAttributeTypedSetPtr& TypedSet = NamedSetLayer->FindTypedSet<AttributeType>();
 				const FAttributeSetIndex AttributeSetIndex = TypedSet->FindIndex(AttributeName);
-				TBoundValueMap<AttributeType>* InputBBoundValues = InputBValueBundle.GetBoundValueMaps().FindOrAdd<AttributeType>(MappingKey);
+				TBoundValueMap<AttributeType>* InputBBoundValues = MakeInputBoundMapB(InputBValueBundle.GetBoundValueMaps(), MappingKey);
+				InputBBoundValues->FillWithIdentity(false);
 				InputBBoundValues->SetValue(AttributeSetIndex, *InputB);
 			}
 
@@ -354,6 +442,7 @@ namespace UE::UAF::Tests
 			}
 
 			// Validate unbound attribute
+			if (bValidateUnbound)
 			{
 				TOptional<AttributeType> ResultAttribute;
 

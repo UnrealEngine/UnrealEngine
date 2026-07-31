@@ -99,6 +99,9 @@ namespace UE::UAF
 		// Returns the number of maps contained within
 		[[nodiscard]] UE_API int32 Num() const;
 
+		// Reserves space for the specified number of maps
+		UE_API void Reserve(int32 Capacity);
+
 		// Constructs and adds a new bound value map with the specified mapping (attribute -> value type).
 		// Returns nullptr if we fail to add an entry (e.g. duplicate)
 		template <class ValueType, typename... TArgs> [[nodiscard]] TBoundValueMap<ValueType>* Add(const FAttributeMappingKey& MappingKey, TArgs... Args);

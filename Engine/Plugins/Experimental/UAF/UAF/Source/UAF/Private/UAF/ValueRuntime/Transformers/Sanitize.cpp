@@ -43,30 +43,27 @@ namespace UE::UAF::Transformers
 	namespace Private
 	{
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-		
 		// Don't inline this function to keep the stack usage down
 		template <typename TransformAttributeType>
 		static FORCENOINLINE void IsTransformMapValid(const TBoundValueMap<TransformAttributeType>* Transforms)
 		{
-			const TransformAttributeType* TransformPtr = Transforms->GetData();
-			const TransformAttributeType* EndTransformPtr = TransformPtr + Transforms->Num();
-
-			while (TransformPtr < EndTransformPtr)
+			const int32 NumValues = Transforms->Num();
+			for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 			{
-				if (TransformPtr->Value.ContainsNaN())
+				const TransformAttributeType Transform = Transforms->GetValue(ValueIndex);
+
+				if (Transform.Value.ContainsNaN())
 				{
 					ensureMsgf(false, TEXT("Transform (%s) contains NaN with Value:[%s]"),
-						*Transforms->GetTypedSet()->GetName(FAttributeSetIndex(TransformPtr - Transforms->GetData())).ToString(),
-						*TransformPtr->Value.ToString());
+						*Transforms->GetTypedSet()->GetName(ValueIndex).ToString(),
+						*Transform.Value.ToString());
 				}
-				else if (!TransformPtr->Value.IsRotationNormalized())
+				else if (!Transform.Value.IsRotationNormalized())
 				{
 					ensureMsgf(false, TEXT("Transform (%s) rotation not normalized with Rotation:[%s]"),
-						*Transforms->GetTypedSet()->GetName(FAttributeSetIndex(TransformPtr - Transforms->GetData())).ToString(),
-						*TransformPtr->Value.GetRotation().ToString());
+						*Transforms->GetTypedSet()->GetName(ValueIndex).ToString(),
+						*Transform.Value.GetRotation().ToString());
 				}
-
-				TransformPtr++;
 			}
 		}
 
@@ -92,19 +89,42 @@ namespace UE::UAF::Transformers
 		}
 #endif
 
+		using FNormalizeTransformRotationsFun = void(*)(TBoundValueMap<FBoneTransformAnimationAttribute>& Input);
+
+		template<class TransformType>
+		static void NormalizeTransformRotations(TBoundValueMap<FBoneTransformAnimationAttribute>& Input)
+		{
+			using RegisterType = typename TransformType::RegisterType;
+
+			TransformType* InputTransforms = Input.GetData<TransformType>();
+			const int32 NumTransforms = Input.Num();
+			const TransformType* InputTransformsEnd = InputTransforms + NumTransforms;
+
+			while (InputTransforms < InputTransformsEnd)
+			{
+				InputTransforms->NormalizeRotation();
+
+				InputTransforms++;
+			}
+		}
+
+		// Indexed by EBoneTransformType
+		static const FNormalizeTransformRotationsFun NormalizeTransformRotationsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+		{
+			&NormalizeTransformRotations<FVQSTransformf>,
+			&NormalizeTransformRotations<FVQSTransformd>,
+			&NormalizeTransformRotations<FVQVTransformf>,
+			&NormalizeTransformRotations<FVQVTransformd>,
+		};
+
 		void FSanitize_BoneTransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
 			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
 
-			FBoneTransformAnimationAttribute* TransformPtr = BoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* TransformPtrEnd = TransformPtr + BoneTransforms->Num();
+			checkf((uint32)BoneTransforms->GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
 
-			while (TransformPtr < TransformPtrEnd)
-			{
-				TransformPtr->Value.NormalizeRotation();
-
-				TransformPtr++;
-			}
+			const FNormalizeTransformRotationsFun ImplFun = NormalizeTransformRotationsFunMap[(uint8)BoneTransforms->GetTransformType()];
+			(*ImplFun)(*BoneTransforms);
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
 			IsTransformMapValid(BoneTransforms);

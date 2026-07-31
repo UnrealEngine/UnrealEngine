@@ -93,7 +93,7 @@ namespace UE::UAF
 		ValueSpace = InValueSpace;
 	}
 
-	void FValueBundle::InitWithValueSpace(FValueSpace InValueSpace)
+	void FValueBundle::InitWithValueSpace(FValueSpace InValueSpace, EBoneTransformType TransformType)
 	{
 		if (!NamedSet)
 		{
@@ -113,10 +113,31 @@ namespace UE::UAF
 			switch (SpaceType)
 			{
 			case EValueSpaceType::Local:
+			{
 				// From local space reference pose
-				*this = *NamedSet->GetDefaultAttributeValues();
+				const FPoseValueBundlePtr& DefaultValues = NamedSet->GetDefaultAttributeValues();
+
+				const FBoundMapCollection& DefaultBoundValues = DefaultValues->GetBoundValueMaps();
+				BoundMaps.Reset(NamedSet);
+				BoundMaps.Reserve(DefaultBoundValues.Num());
+
+				for (auto It = DefaultBoundValues.CreateConstIterator(); It; ++It)
+				{
+					if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
+					{
+						BoundMaps.Append(BoneTransforms->ConvertTo(TransformType, ReallocFun));
+					}
+					else
+					{
+						BoundMaps.Append(It.GetMap()->Duplicate(ReallocFun));
+					}
+				}
+
+				UnboundMaps = DefaultValues->GetUnboundValueMaps();
+
 				bIsInitialized = true;
 				break;
+			}
 			case EValueSpaceType::Component:
 				// From component space reference pose
 				checkf(false, TEXT("Not yet supported"));
@@ -133,7 +154,16 @@ namespace UE::UAF
 				// By default, attributes map to values of their type
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(TypedSet->GetType());
 
-				FBoundValueMap* Copy = BoundMaps.Add(MappingKey);
+				FBoundValueMap* Copy;
+				if (TypedSet->GetType() == FBoneTransformAnimationAttribute::StaticStruct())
+				{
+					Copy = BoundMaps.Add<FBoneTransformAnimationAttribute>(MappingKey, TransformType);
+				}
+				else
+				{
+					Copy = BoundMaps.Add(MappingKey);
+				}
+
 				Copy->FillWithIdentity(bIsAdditive);
 			}
 		}

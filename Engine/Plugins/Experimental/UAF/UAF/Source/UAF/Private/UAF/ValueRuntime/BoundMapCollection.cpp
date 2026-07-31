@@ -159,6 +159,21 @@ namespace UE::UAF
 		return MapCount;
 	}
 
+	void FBoundMapCollection::Reserve(int32 Capacity)
+	{
+		if (MapCapacity >= Capacity)
+		{
+			return;	// Nothing to do, already large enough
+		}
+
+		Maps = reinterpret_cast<FMapEntry*>((*ReallocFun)(
+			reinterpret_cast<uint8*>(Maps),
+			sizeof(FMapEntry) * MapCapacity,
+			sizeof(FMapEntry) * Capacity));
+
+		MapCapacity = Capacity;
+	}
+
 	FBoundValueMap* FBoundMapCollection::Add(const FAttributeMappingKey& MappingKey)
 	{
 		if (!NamedSet)

@@ -4,6 +4,8 @@
 
 #include "UAF/ValueRuntime/IteratorUtils.h"
 
+#include <type_traits>
+
 namespace UE::UAF::Transformers
 {
 	FName FInertialize::TransformerName = TEXT("UAF::Transformers::Inertialize");
@@ -117,22 +119,25 @@ namespace UE::UAF::Transformers
 			W1 = (T * T * T - 2.0f * T * T + T) * Duration;
 		}
 
-		static inline float Inertialize(const float Source, const float Target, const float W0)
+		template<typename T> requires(std::is_floating_point_v<T>)
+		static inline T Inertialize(const T Source, const T Target, const float W0)
 		{
 			return W0 * (Source - Target);
 		}
 
-		static inline FVector Inertialize(const FVector Source, const FVector Target, const float W0)
+		template<typename T>
+		static inline UE::Math::TVector<T> Inertialize(const UE::Math::TVector<T>& Source, const UE::Math::TVector<T>& Target, const float W0)
 		{
 			return W0 * (Source - Target);
 		}
 
-		static inline FQuat Inertialize(const FQuat Source, const FQuat Target, const float W0)
+		template<typename T>
+		static inline UE::Math::TQuat<T> Inertialize(const UE::Math::TQuat<T>& Source, const UE::Math::TQuat<T>& Target, const float W0)
 		{
-			return FQuat::MakeFromRotationVector(W0 * (Source * Target.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector());
+			return UE::Math::TQuat<T>::MakeFromRotationVector(W0 * (Source * Target.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector());
 		}
 
-		static inline FTransform Inertialize(const FTransform Source, const FTransform Target, const float W0)
+		static inline FTransform Inertialize(const FTransform& Source, const FTransform& Target, const float W0)
 		{
 			return FTransform(
 				Inertialize(Source.GetRotation(), Target.GetRotation(), W0),
@@ -140,28 +145,41 @@ namespace UE::UAF::Transformers
 				Inertialize(Source.GetScale3D(), Target.GetScale3D(), W0));
 		}
 
-		static inline float Inertialize(const float PrevSource, const float CurrSource, const float PrevTarget, const float CurrTarget, const float DeltaTime, const float W0, const float W1)
+		template<class TransformType> requires(!std::is_floating_point_v<TransformType>)
+		static inline TransformType Inertialize(const TransformType& Source, const TransformType& Target, const float W0)
 		{
-			const float SourceVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrSource - PrevSource) / DeltaTime : 0.0f;
-			const float TargetVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrTarget - PrevTarget) / DeltaTime : 0.0f;
+			const auto Rotation = Inertialize(Source.GetRotation(), Target.GetRotation(), W0);
+			const auto Translation = Inertialize(Source.GetTranslation(), Target.GetTranslation(), W0);
+			const auto Scale = Inertialize(Source.GetScale(), Target.GetScale(), W0);
+
+			return TransformType(Rotation, Translation, Scale);
+		}
+
+		template<typename T> requires(std::is_floating_point_v<T>)
+		static inline T Inertialize(const T PrevSource, const T CurrSource, const T PrevTarget, const T CurrTarget, const float DeltaTime, const float W0, const float W1)
+		{
+			const T SourceVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrSource - PrevSource) / DeltaTime : 0;
+			const T TargetVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrTarget - PrevTarget) / DeltaTime : 0;
 			return W0 * (CurrSource - CurrTarget) + W1 * (SourceVelocity - TargetVelocity);
 		}
 
-		static inline FVector Inertialize(const FVector PrevSource, const FVector CurrSource, const FVector PrevTarget, const FVector CurrTarget, const float DeltaTime, const float W0, const float W1)
+		template<typename T>
+		static inline UE::Math::TVector<T> Inertialize(const UE::Math::TVector<T>& PrevSource, const UE::Math::TVector<T>& CurrSource, const UE::Math::TVector<T>& PrevTarget, const UE::Math::TVector<T>& CurrTarget, const float DeltaTime, const float W0, const float W1)
 		{
-			const FVector SourceVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrSource - PrevSource) / DeltaTime : FVector::ZeroVector;
-			const FVector TargetVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrTarget - PrevTarget) / DeltaTime : FVector::ZeroVector;
+			const UE::Math::TVector<T> SourceVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrSource - PrevSource) / DeltaTime : UE::Math::TVector<T>::ZeroVector;
+			const UE::Math::TVector<T> TargetVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrTarget - PrevTarget) / DeltaTime : UE::Math::TVector<T>::ZeroVector;
 			return W0 * (CurrSource - CurrTarget) + W1 * (SourceVelocity - TargetVelocity);
 		}
 
-		static inline FQuat Inertialize(const FQuat PrevSource, const FQuat CurrSource, const FQuat PrevTarget, const FQuat CurrTarget, const float DeltaTime, const float W0, const float W1)
+		template<typename T>
+		static inline UE::Math::TQuat<T> Inertialize(const UE::Math::TQuat<T>& PrevSource, const UE::Math::TQuat<T>& CurrSource, const UE::Math::TQuat<T>& PrevTarget, const UE::Math::TQuat<T>& CurrTarget, const float DeltaTime, const float W0, const float W1)
 		{
-			const FVector SourceVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrSource * PrevSource.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / DeltaTime : FVector::ZeroVector;
-			const FVector TargetVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrTarget * PrevTarget.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / DeltaTime : FVector::ZeroVector;
-			return FQuat::MakeFromRotationVector(W0 * (CurrSource * CurrTarget.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() + W1 * (SourceVelocity - TargetVelocity));
+			const UE::Math::TVector<T> SourceVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrSource * PrevSource.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector() / DeltaTime : UE::Math::TVector<T>::ZeroVector;
+			const UE::Math::TVector<T> TargetVelocity = DeltaTime > UE_SMALL_NUMBER ? (CurrTarget * PrevTarget.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector() / DeltaTime : UE::Math::TVector<T>::ZeroVector;
+			return UE::Math::TQuat<T>::MakeFromRotationVector(W0 * (CurrSource * CurrTarget.Inverse()).GetShortestArcWith(UE::Math::TQuat<T>::Identity).ToRotationVector() + W1 * (SourceVelocity - TargetVelocity));
 		}
 
-		static inline FTransform Inertialize(const FTransform PrevSource, const FTransform CurrSource, const FTransform PrevTarget, const FTransform CurrTarget, const float DeltaTime, const float W0, const float W1)
+		static inline FTransform Inertialize(const FTransform& PrevSource, const FTransform& CurrSource, const FTransform& PrevTarget, const FTransform& CurrTarget, const float DeltaTime, const float W0, const float W1)
 		{
 			return FTransform(
 				Inertialize(PrevSource.GetRotation(), CurrSource.GetRotation(), PrevTarget.GetRotation(), CurrTarget.GetRotation(), DeltaTime, W0, W1),
@@ -169,67 +187,120 @@ namespace UE::UAF::Transformers
 				Inertialize(PrevSource.GetScale3D(), CurrSource.GetScale3D(), PrevTarget.GetScale3D(), CurrTarget.GetScale3D(), DeltaTime, W0, W1));
 		}
 
-		void FInertialize_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const float TimeElapsed, const float Duration, const float PoseDeltaTime, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		template<class TransformType> requires(!std::is_floating_point_v<TransformType>)
+		static inline TransformType Inertialize(const TransformType& PrevSource, const TransformType& CurrSource, const TransformType& PrevTarget, const TransformType& CurrTarget, const float DeltaTime, const float W0, const float W1)
 		{
-			check(CurrSource->GetTypedSet() == CurrTarget->GetTypedSet());
-			check(CurrSource->Num() == CurrTarget->Num());
-			check(OutputMap == nullptr);
+			const auto Rotation = Inertialize(PrevSource.GetRotation(), CurrSource.GetRotation(), PrevTarget.GetRotation(), CurrTarget.GetRotation(), DeltaTime, W0, W1);
+			const auto Translation = Inertialize(PrevSource.GetTranslation(), CurrSource.GetTranslation(), PrevTarget.GetTranslation(), CurrTarget.GetTranslation(), DeltaTime, W0, W1);
+			const auto Scale = Inertialize(PrevSource.GetScale(), CurrSource.GetScale(), PrevTarget.GetScale(), CurrTarget.GetScale(), DeltaTime, W0, W1);
 
-			const FBoundValueMap::FConstructArgs Args(CurrSource->GetTypedSet(), CurrSource->GetValueType(), OutputAllocator);
-			OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+			return TransformType(Rotation, Translation, Scale);
+		}
 
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrSource = CastChecked<FBoneTransformAnimationAttribute>(CurrSource);
-			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrTarget = CastChecked<FBoneTransformAnimationAttribute>(CurrTarget);
-			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
+		using FInertializeTransformsFun = void(*)(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* PrevSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& CurrSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* PrevTarget,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& CurrTarget,
+			const float TimeElapsed, const float Duration, const float PoseDeltaTime,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output);
 
-			const FBoneTransformAnimationAttribute* TransformPtrCurrSource = BoneTransformsCurrSource->GetData();
-			const FBoneTransformAnimationAttribute* TransformPtrCurrTarget = BoneTransformsCurrTarget->GetData();
-			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* TransformPtrCurrSourceEnd = TransformPtrCurrSource + BoneTransformsCurrSource->Num();
+		template<class TransformType>
+		static void InertializeTransforms(
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* PrevSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& CurrSource,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* PrevTarget,
+			const TBoundValueMap<FBoneTransformAnimationAttribute>& CurrTarget,
+			const float TimeElapsed, const float Duration, const float PoseDeltaTime,
+			TBoundValueMap<FBoneTransformAnimationAttribute>& Output)
+		{
+			const TransformType* CurrSourceTransforms = CurrSource.GetData<TransformType>();
+			const TransformType* CurrTargetTransforms = CurrTarget.GetData<TransformType>();
+			const int32 NumTransforms = CurrSource.Num();
+
+			TransformType* OutputTransforms = Output.GetData<TransformType>();
+			const TransformType* OutputTransformsEnd = OutputTransforms + NumTransforms;
 
 			float W0 = 0.0f, W1 = 0.0f;
 			CubicInertialWeights(W0, W1, TimeElapsed, Duration, PoseDeltaTime);
-				
+
 			if (PrevSource && PrevTarget)
 			{
-				check(PrevSource->Num() == PrevTarget->Num());
+				const TransformType* PrevSourceTransforms = PrevSource->GetData<TransformType>();
+				const TransformType* PrevTargetTransforms = PrevTarget->GetData<TransformType>();
 
-				const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevSource = CastChecked<FBoneTransformAnimationAttribute>(PrevSource);
-				const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevTarget = CastChecked<FBoneTransformAnimationAttribute>(PrevTarget);
-
-				const FBoneTransformAnimationAttribute* TransformPtrPrevSource = BoneTransformsPrevSource->GetData();
-				const FBoneTransformAnimationAttribute* TransformPtrPrevTarget = BoneTransformsPrevTarget->GetData();
-
-				while (TransformPtrCurrSource < TransformPtrCurrSourceEnd)
+				while (OutputTransforms < OutputTransformsEnd)
 				{
-					OutputTransformPtr->Value = Inertialize( 
-						TransformPtrPrevSource->Value, 
-						TransformPtrCurrSource->Value, 
-						TransformPtrPrevTarget->Value, 
-						TransformPtrCurrTarget->Value,
+					*OutputTransforms = Inertialize(
+						*PrevSourceTransforms,
+						*CurrSourceTransforms,
+						*PrevTargetTransforms,
+						*CurrTargetTransforms,
 						PoseDeltaTime, W0, W1);
 
-					TransformPtrPrevSource++;
-					TransformPtrCurrSource++;
-					TransformPtrPrevTarget++;
-					TransformPtrCurrTarget++;
-					OutputTransformPtr++;
+					PrevSourceTransforms++;
+					CurrSourceTransforms++;
+					PrevTargetTransforms++;
+					CurrTargetTransforms++;
+					OutputTransforms++;
 				}
 			}
 			else
 			{
-				while (TransformPtrCurrSource < TransformPtrCurrSourceEnd)
+				while (OutputTransforms < OutputTransformsEnd)
 				{
-					OutputTransformPtr->Value = Inertialize(
-						TransformPtrCurrSource->Value,
-						TransformPtrCurrTarget->Value,
+					*OutputTransforms = Inertialize(
+						*CurrSourceTransforms,
+						*CurrTargetTransforms,
 						W0);
 
-					TransformPtrCurrSource++;
-					TransformPtrCurrTarget++;
-					OutputTransformPtr++;
+					CurrSourceTransforms++;
+					CurrTargetTransforms++;
+					OutputTransforms++;
 				}
 			}
+		}
+
+		// Indexed by EBoneTransformType
+		static const FInertializeTransformsFun InertializeTransformsFunMap[NUM_BONE_TRANSFORM_TYPES] =
+		{
+			&InertializeTransforms<FVQSTransformf>,
+			&InertializeTransforms<FVQSTransformd>,
+			&InertializeTransforms<FVQVTransformf>,
+			&InertializeTransforms<FVQVTransformd>,
+		};
+
+		void FInertialize_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* PrevSource, const FBoundValueMap* CurrSource, const FBoundValueMap* PrevTarget, const FBoundValueMap* CurrTarget, const float TimeElapsed, const float Duration, const float PoseDeltaTime, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrSource = CastChecked<FBoneTransformAnimationAttribute>(CurrSource);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsCurrTarget = CastChecked<FBoneTransformAnimationAttribute>(CurrTarget);
+
+			check(BoneTransformsCurrSource->GetTypedSet() == BoneTransformsCurrTarget->GetTypedSet());
+			check(BoneTransformsCurrSource->Num() == BoneTransformsCurrTarget->Num());
+			check(BoneTransformsCurrSource->GetTransformType() == BoneTransformsCurrTarget->GetTransformType());
+			check(OutputMap == nullptr);
+
+			const TBoundValueMap<FBoneTransformAnimationAttribute>::FConstructArgs Args(BoneTransformsCurrSource->GetTypedSet(), BoneTransformsCurrSource->GetValueType(), OutputAllocator, BoneTransformsCurrSource->GetTransformType());
+			OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevSource = Cast<FBoneTransformAnimationAttribute>(PrevSource);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransformsPrevTarget = Cast<FBoneTransformAnimationAttribute>(PrevTarget);
+			
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
+
+			check(BoneTransformsPrevSource == nullptr || BoneTransformsCurrSource->GetTypedSet() == BoneTransformsPrevSource->GetTypedSet());
+			check(BoneTransformsPrevTarget == nullptr || BoneTransformsCurrSource->GetTypedSet() == BoneTransformsPrevTarget->GetTypedSet());
+			check(BoneTransformsCurrSource->GetTypedSet() == OutputBoneTransforms->GetTypedSet());
+			check(BoneTransformsPrevSource == nullptr || BoneTransformsCurrSource->Num() == BoneTransformsPrevSource->Num());
+			check(BoneTransformsPrevTarget == nullptr || BoneTransformsCurrSource->Num() == BoneTransformsPrevTarget->Num());
+			check(BoneTransformsCurrSource->Num() == OutputBoneTransforms->Num());
+			check(BoneTransformsPrevSource == nullptr || BoneTransformsCurrSource->GetTransformType() == BoneTransformsPrevSource->GetTransformType());
+			check(BoneTransformsPrevTarget == nullptr || BoneTransformsCurrSource->GetTransformType() == BoneTransformsPrevTarget->GetTransformType());
+			check(BoneTransformsCurrSource->GetTransformType() == OutputBoneTransforms->GetTransformType());
+			checkf((uint32)BoneTransformsCurrSource->GetTransformType() < NUM_BONE_TRANSFORM_TYPES, TEXT("Unexpected format value."));
+
+			const FInertializeTransformsFun ImplFun = InertializeTransformsFunMap[(uint8)BoneTransformsCurrSource->GetTransformType()];
+			(*ImplFun)(BoneTransformsPrevSource, *BoneTransformsCurrSource, BoneTransformsPrevTarget, *BoneTransformsCurrTarget, TimeElapsed, Duration, PoseDeltaTime, *OutputBoneTransforms);
 		}
 
 		void FInertialize_BoneTransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* PrevSource, const FUnboundValueMap* CurrSource, const FUnboundValueMap* PrevTarget, const FUnboundValueMap* CurrTarget, const float TimeElapsed, const float Duration, const float PoseDeltaTime, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)

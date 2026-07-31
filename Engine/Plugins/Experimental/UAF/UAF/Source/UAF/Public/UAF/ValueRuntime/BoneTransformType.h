@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "UAF/Math/VQSTransform.h"
+#include "UAF/Math/VQVTransform.h"
+
+namespace UE::UAF
+{
+	// List of supported bone transform types
+	enum class EBoneTransformType : uint8
+	{
+		// A VQS transform supports rotation, translation, and uniform scaling
+		// @see TVQSTransform
+		VQSf,
+		VQSd,
+
+		// A VQV transform supports rotation, translation, and pseudo-non-uniform scaling
+		// @see TVQVTransform, FTransform
+		VQVf,
+		VQVd,
+	};
+
+	// How many bone transform types we support
+	inline constexpr uint32 NUM_BONE_TRANSFORM_TYPES = 4;
+
+	// Non-uniform scale support is uncommon and so we default to uniform scale with float64
+	inline constexpr EBoneTransformType DEFAULT_BONE_TRANSFORM_TYPE = EBoneTransformType::VQSd;
+
+	// Template function that returns the bone transform type from a transform type
+	template<class TransformType>
+	constexpr EBoneTransformType GetBoneTransformType();
+
+	template<>
+	constexpr EBoneTransformType GetBoneTransformType<FVQSTransformf>()
+	{
+		return EBoneTransformType::VQSf;
+	}
+
+	template<>
+	constexpr EBoneTransformType GetBoneTransformType<FVQSTransformd>()
+	{
+		return EBoneTransformType::VQSd;
+	}
+
+	template<>
+	constexpr EBoneTransformType GetBoneTransformType<FVQVTransformf>()
+	{
+		return EBoneTransformType::VQVf;
+	}
+
+	template<>
+	constexpr EBoneTransformType GetBoneTransformType<FVQVTransformd>()
+	{
+		return EBoneTransformType::VQVd;
+	}
+}

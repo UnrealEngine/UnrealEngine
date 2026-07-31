@@ -2,6 +2,7 @@
 
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
@@ -11,6 +12,12 @@
 
 namespace UE::UAF
 {
+	namespace Private
+	{
+		int32 GForceBoneTransformType = -1;
+		static FAutoConsoleVariableRef CVar_ForceBoneTransformType(TEXT("UAF.ForceBoneTransformType"), GForceBoneTransformType, TEXT("Forces the UAF bone transform type. [-1: Default (VQSd), 0: VQSf, 1: VQSd, 2: VQVf, 3: VQVd]"));
+	}
+
 	const FUAFStackName VALUE_STACK_NAME = FName("Value Stack");
 
 	FUAFAnimOpValueEvaluationContext::FUAFAnimOpValueEvaluationContext() = default;
@@ -81,7 +88,30 @@ namespace UE::UAF
 		, ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 	{
-		EvaluationContextStack.Push(FUAFAnimOpValueEvaluationContext(SetBinding, LabelBinding, SkeletalMesh, SetName));
+		FUAFAnimOpValueEvaluationContext Context(SetBinding, LabelBinding, SkeletalMesh, SetName);
+
+		EBoneTransformType BoneTransformType = DEFAULT_BONE_TRANSFORM_TYPE;
+		switch (Private::GForceBoneTransformType)
+		{
+		case 0:
+			BoneTransformType = EBoneTransformType::VQSf;
+			break;
+		case 1:
+			BoneTransformType = EBoneTransformType::VQSd;
+			break;
+		case 2:
+			BoneTransformType = EBoneTransformType::VQVf;
+			break;
+		case 3:
+			BoneTransformType = EBoneTransformType::VQVd;
+			break;
+		default:
+			BoneTransformType = DEFAULT_BONE_TRANSFORM_TYPE;
+			break;
+		}
+		Context.SetBoneTransformType(BoneTransformType);
+
+		EvaluationContextStack.Push(MoveTemp(Context));
 		checkf(EvaluationContextStack.Last().IsValid(), TEXT("Pushed an invalid AnimOp value evaluation context."));
 	}
 
@@ -98,6 +128,8 @@ namespace UE::UAF
 	bool FUAFAnimOpValueEvaluator::PushEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, FName SetName)
 	{
 		FUAFAnimOpValueEvaluationContext NewContext(SetBinding, LabelBinding, SkeletalMesh, SetName);
+		NewContext.SetBoneTransformType(EvaluationContextStack.Last().GetBoneTransformType());
+
 		if (NewContext.IsValid())
 		{
 			EvaluationContextStack.Push(MoveTemp(NewContext));
@@ -122,6 +154,16 @@ namespace UE::UAF
 
 		// Failed to find the named set in our currently active binding
 		return false;
+	}
+
+	void FUAFAnimOpValueEvaluator::PushEvaluationContext(EBoneTransformType TransformType)
+	{
+		// Copy the currently active context
+		FUAFAnimOpValueEvaluationContext NewContext = EvaluationContextStack.Last();
+		NewContext.SetBoneTransformType(TransformType);
+
+		EvaluationContextStack.Push(MoveTemp(NewContext));
+		checkf(EvaluationContextStack.Last().IsValid(), TEXT("Pushed an invalid AnimOp value evaluation context."));
 	}
 
 	bool FUAFAnimOpValueEvaluator::PopEvaluationContext()

@@ -55,31 +55,54 @@ namespace UE::UAF::Tests
 		FAttributeNamedSetPtr SetB = BindingData->FindNamedSet("SetB");
 		FAttributeNamedSetPtr SetC = BindingData->FindNamedSet("SetC");
 
-		const FTransform TransformValueA(FQuat::Identity, FVector(100.0f, 200.0f, 300.0f), FVector::OneVector);
-		const FTransform TransformValueB(FQuat(0.0f, 1.0f, 0.0f, 0.0f), FVector(400.0f, 500.0f, 600.0f), FVector(2.0f, 2.0f, 2.0f));
+		const FTransform TransformValueA(FQuat::Identity, FVector(100.0, 200.0, 300.0), FVector(31.04, 123.3, 0.133));
+		const FTransform TransformValueB(FQuat(0.0, 1.0, 0.0, 0.0), FVector(400.0, 500.0, 600.0), FVector(2.31, 12.14, 0.145));
+
+		// Each transformer is exercised against every bone transform storage format (transform type x float precision)
+		// to validate that the format-specific getter/setter paths are correct.
+		// Inputs and expected results are passed through SanitizeForFormat so they only carry scale a given format can
+		// represent (otherwise storing them would ensure - see TransformSetter) and so the expectation matches the scale
+		// the format's getter returns. VQV/Float64 is the lossless reference: it is the only format where the bound and
+		// unbound paths agree, so the unbound path is validated only there (it is format-agnostic and always lossless).
+		const EBoneTransformType LosslessFormat = EBoneTransformType::VQVd;
+
+		// For Float32 formats the transformer computes in single precision while the expectation is computed in double
+		// precision, so a slightly looser tolerance absorbs the rounding difference. A real arithmetic bug for these
+		// magnitudes is far larger than this tolerance.
+		auto ToleranceFor = [](EBoneTransformType TransformType) -> float
+			{
+				return TransformType == EBoneTransformType::VQSf || TransformType == EBoneTransformType::VQVf ? 1.0e-3f : 1.0e-4f;
+			};
 
 		// Overwrite
 		{
 			INFO("Overwrite");
 			// 0.25 weight
+			for (EBoneTransformType TransformType : AllBoneTransformTypes())
 			{
+				INFO("TransformType=" << static_cast<int32>(TransformType));
+
 				FTransformerUnaryTest<FBoneTransformAnimationAttribute, false> TransformTest;
 				TransformTest.AttributeName = "AttrA";
-				TransformTest.Input.Value = TransformValueA;
+				TransformTest.Input.Value = SanitizeForFormat(TransformType, TransformValueA);
+				TransformTest.MakeInputBoundMap = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.bValidateUnbound = (TransformType == LosslessFormat);
 				TransformTest.ApplyTransformer = [](const FValueBundleHeap& InputValues, FValueBundleHeap& OutputValues)
 					{
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 						Transformers::FOverwrite::Apply(TransformerMap, InputValues, 0.25f, OutputValues);
 					};
-				TransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
+				TransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 					{
 						if (!Result.IsSet())
 						{
 							return FString("Overwrite - 0.25 weight - expected to produce a value but received none");
 						}
 
-						const FTransform ExpectedValue = TransformValueA * ScalarRegister(0.25f);
-						if (!ExpectedValue.Equals(Result->Value))
+						// Output format equals the input format, so both the input and the result use TransformType
+						const FTransform Computed = SanitizeForFormat(TransformType, TransformValueA) * ScalarRegister(0.25f);
+						const FTransform ExpectedValue = SanitizeForFormat(TransformType, Computed);
+						if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
 						{
 							return FString::Printf(TEXT("Overwrite - 0.25 weight - expected %s, Received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
 						}
@@ -95,25 +118,33 @@ namespace UE::UAF::Tests
 		{
 			INFO("Accumulate");
 			// 0.25 weight
+			for (EBoneTransformType TransformType : AllBoneTransformTypes())
 			{
+				INFO("TransformType=" << static_cast<int32>(TransformType));
+
 				FTransformerBinaryTest<Transformers::FAccumulate, FBoneTransformAnimationAttribute, EInplaceTransformationSupport::Allow> TransformTest;
 				TransformTest.AttributeName = "AttrA";
-				TransformTest.InputA.Value = TransformValueA;
-				TransformTest.InputB.Value = TransformValueB;
+				TransformTest.InputA.Value = SanitizeForFormat(TransformType, TransformValueA);
+				TransformTest.InputB.Value = SanitizeForFormat(TransformType, TransformValueB);
+				TransformTest.MakeInputBoundMapA = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.MakeInputBoundMapB = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.bValidateUnbound = TransformType == LosslessFormat;
 				TransformTest.ApplyTransformer = [](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
 					{
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 						Transformers::FAccumulate::Apply(TransformerMap, InputAValues, InputBValues, 0.25f, OutputValues);
 					};
-				TransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
+				TransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 					{
 						if (!Result.IsSet())
 						{
 							return FString("Accumulate - 0.25 weight - expected to produce a value but received none");
 						}
 
-						const FTransform ExpectedValue = TransformValueA + (TransformValueB * ScalarRegister(0.25f));
-						if (!ExpectedValue.Equals(Result->Value))
+						// Both inputs share Format, so the output format is Max(Format, Format) == Format
+						const FTransform Computed = SanitizeForFormat(TransformType, TransformValueA) + (SanitizeForFormat(TransformType, TransformValueB) * ScalarRegister(0.25f));
+						const FTransform ExpectedValue = SanitizeForFormat(TransformType, Computed);
+						if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
 						{
 							return FString::Printf(TEXT("Accumulate - 0.25 weight - expected %s, received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
 						}
@@ -129,26 +160,33 @@ namespace UE::UAF::Tests
 		{
 			INFO("Interpolate");
 			// 0.25 weight
+			for (EBoneTransformType TransformType : AllBoneTransformTypes())
 			{
+				INFO("TransformType=" << static_cast<int32>(TransformType));
+
 				FTransformerBinaryTest<Transformers::FInterpolate, FBoneTransformAnimationAttribute, EInplaceTransformationSupport::Allow> TransformTest;
 				TransformTest.AttributeName = "AttrA";
-				TransformTest.InputA.Value = TransformValueA;
-				TransformTest.InputB.Value = TransformValueB;
+				TransformTest.InputA.Value = SanitizeForFormat(TransformType, TransformValueA);
+				TransformTest.InputB.Value = SanitizeForFormat(TransformType, TransformValueB);
+				TransformTest.MakeInputBoundMapA = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.MakeInputBoundMapB = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.bValidateUnbound = (TransformType == LosslessFormat);
 				TransformTest.ApplyTransformer = [](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
 					{
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 						Transformers::FInterpolate::Apply(TransformerMap, InputAValues, InputBValues, 0.25f, OutputValues);
 					};
-				TransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
+				TransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 					{
 						if (!Result.IsSet())
 						{
 							return FString("Interpolate - 0.25 weight - expected to produce a value but received none");
 						}
 
-						FTransform ExpectedValue = TransformValueA;
-						ExpectedValue.BlendWith(TransformValueB, 0.25f);
-						if (!ExpectedValue.Equals(Result->Value))
+						FTransform Computed = SanitizeForFormat(TransformType, TransformValueA);
+						Computed.BlendWith(SanitizeForFormat(TransformType, TransformValueB), 0.25f);
+						const FTransform ExpectedValue = SanitizeForFormat(TransformType, Computed);
+						if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
 						{
 							return FString::Printf(TEXT("Interpolate - 0.25 weight - expected %s, received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
 						}
@@ -166,12 +204,17 @@ namespace UE::UAF::Tests
 			// Value in layer but not in base
 			{
 				// Weight 0.25
+				for (EBoneTransformType TransformType : AllBoneTransformTypes())
 				{
+					INFO("TransformType=" << static_cast<int32>(TransformType));
+
 					FTransformerBinaryTest<Transformers::FLayer, FBoneTransformAnimationAttribute, EInplaceTransformationSupport::Allow> TransformTest;
 					TransformTest.AttributeName = "AttrC";
 					TransformTest.WeightB = 0.25f;
 					TransformTest.InputA.Reset();
-					TransformTest.InputB = FBoneTransformAnimationAttribute({ TransformValueB });
+					TransformTest.InputB = FBoneTransformAnimationAttribute({ SanitizeForFormat(TransformType, TransformValueB) });
+					TransformTest.MakeInputBoundMapB = MakeBoneTransformMapFactory(TransformType);
+					TransformTest.bValidateUnbound = (TransformType == LosslessFormat);
 					TransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 						{
 							if (Result.IsSet())
@@ -189,22 +232,29 @@ namespace UE::UAF::Tests
 			// Value in both base and layer
 			{
 				// Weight 0.25
+				for (EBoneTransformType TransformType : AllBoneTransformTypes())
 				{
+					INFO("TransformType=" << static_cast<int32>(TransformType));
+
 					FTransformerBinaryTest<Transformers::FLayer, FBoneTransformAnimationAttribute, EInplaceTransformationSupport::Allow> TransformTest;
 					TransformTest.AttributeName = "AttrB";
 					TransformTest.WeightB = 0.25f;
-					TransformTest.InputA = FBoneTransformAnimationAttribute({ TransformValueA });
-					TransformTest.InputB = FBoneTransformAnimationAttribute({ TransformValueB });
-					TransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
+					TransformTest.InputA = FBoneTransformAnimationAttribute({ SanitizeForFormat(TransformType, TransformValueA) });
+					TransformTest.InputB = FBoneTransformAnimationAttribute({ SanitizeForFormat(TransformType, TransformValueB) });
+					TransformTest.MakeInputBoundMapA = MakeBoneTransformMapFactory(TransformType);
+					TransformTest.MakeInputBoundMapB = MakeBoneTransformMapFactory(TransformType);
+					TransformTest.bValidateUnbound = (TransformType == LosslessFormat);
+					TransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 						{
 							if (!Result.IsSet())
 							{
 								return FString("Layer - 0.25 weight, case 3 - expected to produce a value but received none");
 							}
 
-							FTransform ExpectedValue = TransformValueA;
-							ExpectedValue.BlendWith(TransformValueB, 0.25f);
-							if (!ExpectedValue.Equals(Result->Value))
+							FTransform Computed = SanitizeForFormat(TransformType, TransformValueA);
+							Computed.BlendWith(SanitizeForFormat(TransformType, TransformValueB), 0.25f);
+							const FTransform ExpectedValue = SanitizeForFormat(TransformType, Computed);
+							if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
 							{
 								return FString::Printf(TEXT("Layer - 0.25 weight, case 3 - expected %s, received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
 							}
@@ -220,26 +270,34 @@ namespace UE::UAF::Tests
 		// Make Additive Space
 		{
 			INFO("MakeAdditiveSpace");
+			for (EBoneTransformType TransformType : AllBoneTransformTypes())
 			{
+				INFO("TransformType=" << static_cast<int32>(TransformType));
+
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FBoneTransformAnimationAttribute, EInplaceTransformationSupport::Disallow> TransformTest;
 				TransformTest.AttributeName = "AttrA";
-				TransformTest.InputA.Value = TransformValueA;
-				TransformTest.InputB.Value = TransformValueB;
+				TransformTest.InputA.Value = SanitizeForFormat(TransformType, TransformValueA);
+				TransformTest.InputB.Value = SanitizeForFormat(TransformType, TransformValueB);
+				TransformTest.MakeInputBoundMapA = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.MakeInputBoundMapB = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.bValidateUnbound = (TransformType == LosslessFormat);
 				TransformTest.ApplyTransformer = [](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
 					{
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 						Transformers::FMakeAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, OutputValues);
 					};
-				TransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
+				TransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 					{
 						if (!Result.IsSet())
 						{
 							return FString("MakeAdditiveSpace - expected to produce a value but received none");
 						}
 
-						FTransform ExpectedValue = TransformValueB;
-						FAnimationRuntime::ConvertTransformToAdditive(ExpectedValue, TransformValueA);
-						if (!ExpectedValue.Equals(Result->Value))
+						FTransform Computed = SanitizeForFormat(TransformType, TransformValueB);
+						FAnimationRuntime::ConvertTransformToAdditive(Computed, SanitizeForFormat(TransformType, TransformValueA));
+						// The output is an additive transform, so VQ uses the additive default scale
+						const FTransform ExpectedValue = SanitizeForFormat(TransformType, Computed);
+						if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
 						{
 							return FString::Printf(TEXT("MakeAdditiveSpace - expected %s, received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
 						}
@@ -254,11 +312,17 @@ namespace UE::UAF::Tests
 		{
 			INFO("ApplyAdditiveSpace");
 			// 0.25 weight
+			for (EBoneTransformType TransformType : AllBoneTransformTypes())
 			{
+				INFO("TransformType=" << static_cast<int32>(TransformType));
+
 				FTransformerBinaryTest<Transformers::FMakeAdditiveSpace, FBoneTransformAnimationAttribute, EInplaceTransformationSupport::Allow> TransformTest;
 				TransformTest.AttributeName = "AttrA";
-				TransformTest.InputA.Value = TransformValueA;
-				TransformTest.InputB.Value = TransformValueB;
+				TransformTest.InputA.Value = SanitizeForFormat(TransformType, TransformValueA);
+				TransformTest.InputB.Value = SanitizeForFormat(TransformType, TransformValueB);
+				TransformTest.MakeInputBoundMapA = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.MakeInputBoundMapB = MakeBoneTransformMapFactory(TransformType);
+				TransformTest.bValidateUnbound = (TransformType == LosslessFormat);
 				TransformTest.ApplyTransformer = [](const FValueBundleHeap& InputAValues, const FValueBundleHeap& InputBValues, FValueBundleHeap& OutputValues)
 					{
 						const_cast<FValueBundleHeap&>(InputBValues).SetValueSpace(FValueSpace(EValueSpaceType::Local, true));
@@ -266,18 +330,20 @@ namespace UE::UAF::Tests
 						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
 						Transformers::FApplyAdditiveSpace::Apply(TransformerMap, InputAValues, InputBValues, 0.25f, OutputValues);
 					};
-				TransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
+				TransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 					{
 						if (!Result.IsSet())
 						{
 							return FString("ApplyAdditiveSpace - 0.25 weight - expected to produce a value but received none");
 						}
 
-						FTransformAnimationAttribute TransformAttribute(TransformValueA);
-						TransformAttribute.Accumulate(FTransformAnimationAttribute(TransformValueB), 0.25f, EAdditiveAnimationType::AAT_LocalSpaceBase);
-						if (!TransformAttribute.Value.Equals(Result->Value))
+						FTransformAnimationAttribute TransformAttribute(SanitizeForFormat(TransformType, TransformValueA));
+						TransformAttribute.Accumulate(FTransformAnimationAttribute(SanitizeForFormat(TransformType, TransformValueB)), 0.25f, EAdditiveAnimationType::AAT_LocalSpaceBase);
+						// Applying an additive produces a regular local-space pose, so VQ uses the non-additive default scale
+						const FTransform ExpectedValue = SanitizeForFormat(TransformType, TransformAttribute.Value);
+						if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
 						{
-							return FString::Printf(TEXT("ApplyAdditiveSpace - 0.25 weight - expected %s, received %s"), *TransformAttribute.Value.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
+							return FString::Printf(TEXT("ApplyAdditiveSpace - 0.25 weight - expected %s, received %s"), *ExpectedValue.ToHumanReadableString(), *Result->Value.ToHumanReadableString());
 						}
 
 						return TOptional<FString>();
@@ -290,33 +356,43 @@ namespace UE::UAF::Tests
 		// Sanitize
 		{
 			INFO("Sanitize");
-			FTransformerUnaryTest<FBoneTransformAnimationAttribute, true> BoneTransformTest;
-			BoneTransformTest.AttributeName = "AttrA";
-			BoneTransformTest.Input.Value = FTransform(FQuat(0.2f, 0.5f, 0.3f, 0.1f), FVector(100.0f, 50.0f, 25.0f), FVector(1.0f));
-			BoneTransformTest.ApplyTransformer = [](FValueBundleHeap& InputValues)
-				{
-					const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
-					Transformers::FSanitize::Apply(TransformerMap, InputValues);
-				};
-			BoneTransformTest.IsExpectedResult = [&](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
-				{
-					if (!Result.IsSet())
+			const FTransform SanitizeInput(FQuat(0.2f, 0.5f, 0.3f, 0.1f), FVector(100.0f, 50.0f, 25.0f), FVector(1.0f));
+			for (EBoneTransformType TransformType : AllBoneTransformTypes())
+			{
+				INFO("TransformType=" << static_cast<int32>(TransformType));
+
+				FTransformerUnaryTest<FBoneTransformAnimationAttribute, true> BoneTransformTest;
+				BoneTransformTest.AttributeName = "AttrA";
+				BoneTransformTest.Input.Value = SanitizeForFormat(TransformType, SanitizeInput);
+				BoneTransformTest.MakeInputBoundMap = MakeBoneTransformMapFactory(TransformType);
+				BoneTransformTest.bValidateUnbound = (TransformType == LosslessFormat);
+				BoneTransformTest.ApplyTransformer = [](FValueBundleHeap& InputValues)
 					{
-						return FString("Sanitize - expected to produce a value but received none");
-					}
-
-					FTransform ExpectedValue = FTransform(FQuat(0.2f, 0.5f, 0.3f, 0.1f), FVector(100.0f, 50.0f, 25.0f), FVector(1.0f));
-					ExpectedValue.NormalizeRotation();
-
-					if (!ExpectedValue.Equals(Result->Value))
+						const auto& TransformerMap = FValueRuntimeRegistry::Get().GetTransformerMap();
+						Transformers::FSanitize::Apply(TransformerMap, InputValues);
+					};
+				BoneTransformTest.IsExpectedResult = [&, TransformType](TOptional<FBoneTransformAnimationAttribute> Result) -> TOptional<FString>
 					{
-						return FString::Format(TEXT("Sanitize - expected {0}, Received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
-					}
+						if (!Result.IsSet())
+						{
+							return FString("Sanitize - expected to produce a value but received none");
+						}
 
-					return TOptional<FString>();
-				};
+						// Sanitize operates in-place, so the input and output both use Format
+						FTransform Computed = SanitizeForFormat(TransformType, SanitizeInput);
+						Computed.NormalizeRotation();
+						const FTransform ExpectedValue = SanitizeForFormat(TransformType, Computed);
 
-			BoneTransformTest.Run(SetA);
+						if (!ExpectedValue.Equals(Result->Value, ToleranceFor(TransformType)))
+						{
+							return FString::Format(TEXT("Sanitize - expected {0}, Received {1}"), { ExpectedValue.ToString(), Result->Value.ToString() });
+						}
+
+						return TOptional<FString>();
+					};
+
+				BoneTransformTest.Run(SetA);
+			}
 		}
 	}
 }

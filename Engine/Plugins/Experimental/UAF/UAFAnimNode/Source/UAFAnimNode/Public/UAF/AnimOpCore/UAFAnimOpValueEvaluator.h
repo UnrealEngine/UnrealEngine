@@ -7,6 +7,7 @@
 #include "UAF/Attributes/AttributeBindingData.h"
 #include "UAF/UAFCoWRef.h"
 #include "UAF/AbstractSkeleton/LabelReference.h"
+#include "UAF/ValueRuntime/BoneTransformType.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 
@@ -58,6 +59,12 @@ namespace UE::UAF
 		// Returns true if we succeeded and the set exists in the current binding, false otherwise
 		[[nodiscard]] UE_API bool SetNamedSet(FName SetName);
 
+		// Sets the bone transform type
+		void SetBoneTransformType(EBoneTransformType TransformType);
+
+		// Returns the bone transform type
+		EBoneTransformType GetBoneTransformType() const;
+
 		// Returns the default attribute values for the current named set (or nullptr if we aren't valid)
 		[[nodiscard]] const FPoseValueBundlePtr& GetDefaultAttributeValues() const;
 		
@@ -87,6 +94,9 @@ namespace UE::UAF
 
 		// Default values as specified by the current set binding and named set
 		FPoseValueBundlePtr DefaultAttributeValues;
+
+		// The current transform type we evaluate with
+		EBoneTransformType BoneTransformType = DEFAULT_BONE_TRANSFORM_TYPE;
 	};
 
 	/*
@@ -117,7 +127,10 @@ namespace UE::UAF
 		// Returns true if we succeeded and the set exists in the currently active binding, false otherwise
 		[[nodiscard]] UE_API bool PushEvaluationContext(FName SetName);
 
-		// Pops the current active named set
+		// Pushes a new transform type to evaluate with
+		UE_API void PushEvaluationContext(EBoneTransformType TransformType);
+
+		// Pops the current active evaluation context
 		// Returns whether or not we succeeded (we need to retain at least one named set)
 		UE_API bool PopEvaluationContext();
 
@@ -180,6 +193,16 @@ namespace UE::UAF
 	inline const FAttributeNamedSetPtr& FUAFAnimOpValueEvaluationContext::GetNamedSet() const
 	{
 		return NamedSet;
+	}
+
+	inline void FUAFAnimOpValueEvaluationContext::SetBoneTransformType(EBoneTransformType TransformType)
+	{
+		BoneTransformType = TransformType;
+	}
+
+	inline EBoneTransformType FUAFAnimOpValueEvaluationContext::GetBoneTransformType() const
+	{
+		return BoneTransformType;
 	}
 
 	inline const FPoseValueBundlePtr& FUAFAnimOpValueEvaluationContext::GetDefaultAttributeValues() const
