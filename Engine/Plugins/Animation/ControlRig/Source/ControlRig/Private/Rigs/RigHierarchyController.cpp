@@ -1515,44 +1515,50 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 	bool bSelectBones,
 	bool bSetupUndo)
 {
-	TArray<FRigElementKey> RigElementKeys;
-
-	if (InSkeletalMesh != nullptr)
+	if (InSkeletalMesh == nullptr)
 	{
-		const FReferenceSkeleton& RefSkeleton = InSkeletalMesh->GetRefSkeleton();
-		const TArray<FMeshBoneInfo>& RefBoneInfos = RefSkeleton.GetRefBoneInfo();
-		const TArray<FTransform>& RefBonePoses = RefSkeleton.GetRefBonePose();
-
-		USkeleton* MeshSkeleton = InSkeletalMesh->GetSkeleton();
-	
-		TArray<FMeshBoneInfo> BoneInfos;
-		BoneInfos.Reserve(RefBoneInfos.Num());
-		TArray<FTransform> BoneTransforms;
-		BoneTransforms.Reserve(RefBonePoses.Num());
-
-		const int32 NumSkeletonBones = RefBoneInfos.Num();
-		for (int32 i=0; i<NumSkeletonBones; ++i)
-		{
-			const FMeshBoneInfo& MeshBoneInfo = RefBoneInfos[i];
-			const int32 SkeletonBoneIndex = RefSkeleton.FindBoneIndex(MeshBoneInfo.Name);
-			if (MeshSkeleton->GetMeshBoneIndexFromSkeletonBoneIndex(InSkeletalMesh, SkeletonBoneIndex) == INDEX_NONE)
-			{
-				// if bone index is none, the bone does not exist in the mesh and it has been excluded
-				// add an empty bone info to keep the same indexes
-				BoneInfos.Add(FMeshBoneInfo());
-				BoneTransforms.Add(FTransform::Identity);
-			}
-			else
-			{
-				const FTransform& BoneTransform = RefBonePoses[i];
-				BoneInfos.Add(MeshBoneInfo);
-				BoneTransforms.Add(BoneTransform);
-			}
-		}
-
-		RigElementKeys = ImportBones(BoneInfos, BoneTransforms, InNameSpace, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
+		return TArray<FRigElementKey>();
 	}
-	return RigElementKeys;
+
+	USkeleton* MeshSkeleton = InSkeletalMesh->GetSkeleton();
+	if (MeshSkeleton == nullptr)
+	{
+		// there is no skeleton to restrict the bone list against, so the mesh's own
+		// reference skeleton is the complete list of bones by definition
+		return ImportBones(InSkeletalMesh->GetRefSkeleton(), InNameSpace, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
+	}
+
+	// walk the skeleton's reference skeleton rather than the mesh's - GetMeshBoneIndexFromSkeletonBoneIndex
+	// indexes the skeleton to mesh link up table with the bone index it is given, so passing a mesh bone
+	// index reports the wrong bones as excluded (and reads out of bounds once the mesh has more bones
+	// than the skeleton).
+	const FReferenceSkeleton& RefSkeleton = MeshSkeleton->GetReferenceSkeleton();
+	const TArray<FMeshBoneInfo>& RefBoneInfos = RefSkeleton.GetRefBoneInfo();
+	const TArray<FTransform>& RefBonePoses = RefSkeleton.GetRefBonePose();
+
+	TArray<FMeshBoneInfo> BoneInfos;
+	BoneInfos.Reserve(RefBoneInfos.Num());
+	TArray<FTransform> BoneTransforms;
+	BoneTransforms.Reserve(RefBonePoses.Num());
+
+	const int32 NumSkeletonBones = RefBoneInfos.Num();
+	for (int32 SkeletonBoneIndex = 0; SkeletonBoneIndex < NumSkeletonBones; ++SkeletonBoneIndex)
+	{
+		if (MeshSkeleton->GetMeshBoneIndexFromSkeletonBoneIndex(InSkeletalMesh, SkeletonBoneIndex) == INDEX_NONE)
+		{
+			// the bone does not exist in the mesh and has been excluded.
+			// add an empty bone info to keep the parent indices below intact
+			BoneInfos.Add(FMeshBoneInfo());
+			BoneTransforms.Add(FTransform::Identity);
+		}
+		else
+		{
+			BoneInfos.Add(RefBoneInfos[SkeletonBoneIndex]);
+			BoneTransforms.Add(RefBonePoses[SkeletonBoneIndex]);
+		}
+	}
+
+	return ImportBones(BoneInfos, BoneTransforms, InNameSpace, bReplaceExistingBones, bRemoveObsoleteBones, bSelectBones, bSetupUndo);
 }
 
 TArray<FRigElementKey> URigHierarchyController::ImportBones(const FReferenceSkeleton& InSkeleton,
@@ -1739,12 +1745,15 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 			BonesToSelect.Remove(BoneToDelete);
 		}
 
-		// update the sub index to match the bone index in the skeleton
+		// order the sub indices like the bones in the skeleton. the sub index addresses the element's
+		// slot in the per type transform storage, so it has to stay dense - excluded bones must not
+		// leave a gap or the trailing bones index past the end of the storage during construction.
 		// SubIndex is hashed by ComputeElementHash. Bump Topology so the cached hash invalidates
 		// when bones merely shift slots in the skeleton (no add/remove) -- otherwise GetTopologyHash()
 		// returns the old value until something else triggers invalidation.
 		{
 			FRigHierarchyMutationGuard MutationGuard(Hierarchy, FRigHierarchyMutationGuard::EBumpFlags::Topology);
+			int32 SubIndex = 0;
 			for (int32 Index = 0; Index < BoneInfos.Num(); ++Index)
 			{
 				const FName& BoneName = BoneInfos[Index].Name;
@@ -1756,7 +1765,7 @@ TArray<FRigElementKey> URigHierarchyController::ImportBones(
 				const FRigElementKey Key(DesiredBoneName, ERigElementType::Bone);
 				if(FRigBoneElement* BoneElement = Hierarchy->Find<FRigBoneElement>(Key))
 				{
-					BoneElement->SubIndex = Index;
+					BoneElement->SubIndex = SubIndex++;
 				}
 			}
 		}
