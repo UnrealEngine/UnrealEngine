@@ -46,6 +46,7 @@ static void PushMenu(const TSharedRef<SWidget>& InContent, const FVector2D& InLo
 static TSharedRef<SWidget> MakeSocketChooserWidget(USceneComponent* InComponent, FOnConstrainableChanged InOnConstrainableChanged)
 {
 	return SNew(SSocketChooserPopup)
+	.ProvideNoSocketOption(true)
 	.SceneComponent(InComponent)
 	.OnSocketChosen_Lambda([InOnConstrainableChanged, InComponent](FName InSocketName)
 	{
