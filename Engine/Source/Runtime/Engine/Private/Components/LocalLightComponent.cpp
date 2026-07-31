@@ -15,6 +15,7 @@ ULocalLightComponent::ULocalLightComponent(const FObjectInitializer& ObjectIniti
 	Radius_DEPRECATED = 1024.0f;
 	AttenuationRadius = 1000;
 	InverseExposureBlend = 0;
+	LightRenderingQuality = ELightRenderingQuality::High;
 }
 
 void ULocalLightComponent::SetAttenuationRadius(float NewRadius)
@@ -25,6 +26,15 @@ void ULocalLightComponent::SetAttenuationRadius(float NewRadius)
 	{
 		AttenuationRadius = NewRadius;
 		PushRadiusToRenderThread();
+	}
+}
+
+void ULocalLightComponent::SetLightRenderingQuality(ELightRenderingQuality NewQuality)
+{
+	if (AreDynamicDataChangesAllowed() && LightRenderingQuality != NewQuality)
+	{
+		LightRenderingQuality = NewQuality;
+		MarkRenderStateDirty();
 	}
 }
 
@@ -235,4 +245,5 @@ void ULocalLightComponent::BuildSceneProxyDesc(const ULocalLightComponent& InLig
 	OutProxyDesc.MaxDistanceFadeRange = InLightComponent.MaxDistanceFadeRange;
 	OutProxyDesc.InverseExposureBlend = InLightComponent.InverseExposureBlend;
 	OutProxyDesc.AttenuationRadius = InLightComponent.AttenuationRadius;
+	OutProxyDesc.LightRenderingQuality = InLightComponent.LightRenderingQuality;
 }

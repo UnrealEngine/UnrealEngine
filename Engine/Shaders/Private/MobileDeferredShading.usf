@@ -60,6 +60,8 @@
 
 float4x4 TranslatedWorldToLight;
 float2 LightFunctionParameters2;
+// Local lights fade this to 0 as they approach a simplified tier that has no light function or IES profile
+float LightFeatureFade;
 
 half ComputeLightFunctionMultiplier(float3 TranslatedWorldPosition)
 {
@@ -76,7 +78,9 @@ half ComputeLightFunctionMultiplier(float3 TranslatedWorldPosition)
 	GreyScale = lerp(LightFunctionParameters2.y, GreyScale, DistanceFadeAlpha);
 	// Fade to disabled based on ShadowFadeFraction
 	GreyScale = lerp(LightFunctionParameters2.y, GreyScale, LightFunctionParameters.y);
-	return GreyScale; 
+	// Fade to no light function at all, matching the simplified tiers this light is approaching
+	GreyScale = lerp(1.0, GreyScale, LightFeatureFade);
+	return GreyScale;
 #else
 	return 1.0;
 #endif
@@ -361,7 +365,8 @@ void MobileRadialLightPS(
 
 	// Affect the light color by any other shadow/transmittance before the lighting is evaluated
 	half Attenuation = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
-	LightData.Color *= Attenuation;
+	// Fade the IES profile out, matching the simplified tiers this light is approaching
+	LightData.Color *= lerp(1.0, Attenuation, LightFeatureFade);
 
 	half Shadow = 1.0;
 #if SUPPORT_SPOTLIGHTS_SHADOW

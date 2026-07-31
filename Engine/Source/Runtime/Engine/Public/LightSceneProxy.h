@@ -238,6 +238,7 @@ public:
 	inline bool CastsVolumetricShadow() const { return bCastVolumetricShadow; }
 	inline bool CastsHairStrandsDeepShadow() const { return bCastHairStrandsDeepShadow; }
 	inline TEnumAsByte<ECastRayTracedShadow::Type> CastsRaytracedShadow() const { return CastRaytracedShadow; }
+	inline ELightRenderingQuality GetLightRenderingQuality() const { return LightRenderingQuality; }
 	inline bool AffectReflection() const { return bAffectReflection; }
 	inline bool AffectGlobalIllumination() const { return bAffectGlobalIllumination; }
 	inline float GetFarShadowDistance() const { return FarShadowDistance; }
@@ -472,6 +473,9 @@ protected:
 
 	/** Whether the light shadows are computed with shadow-mapping or ray-tracing (when available). */
 	const TEnumAsByte<ECastRayTracedShadow::Type> CastRaytracedShadow;
+
+	/** Per-light rendering quality. */
+	const ELightRenderingQuality LightRenderingQuality;
 
 	/** Whether the light affects objects in reflections, when ray-traced reflection is enabled. */
 	const uint8 bAffectReflection : 1;

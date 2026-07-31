@@ -174,6 +174,9 @@ struct FLightSceneProxyDesc
 	/** Whether the light shadows are computed with shadow-mapping or ray-tracing (when available). */
 	TEnumAsByte<ECastRayTracedShadow::Type> CastRaytracedShadow = ECastRayTracedShadow::Disabled;
 
+	/** Per-light rendering quality */
+	ELightRenderingQuality LightRenderingQuality = ELightRenderingQuality::High;
+
 	/** Scales the additive color. */
 	float BloomScale = 1.0f;
 

@@ -36,7 +36,7 @@ struct FMobileLocalLightConeInstanceData
 	FMobileLocalLightInstanceData Light;
 };
 
-struct FMobileInstancedLightBuckets
+struct FMobileInstancedLightBucketSet
 {
 	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator> MediumPoint;
 	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator> FarPoint;
@@ -52,35 +52,48 @@ struct FMobileInstancedLightBuckets
 	}
 };
 
+// The two sets are drawn with different pipeline state, camera-relative draw mode
+struct FMobileInstancedLightBuckets
+{
+	FMobileInstancedLightBucketSet Outside;
+	FMobileInstancedLightBucketSet Inside;
+
+	bool IsEmpty() const
+	{
+		return Outside.IsEmpty() && Inside.IsEmpty();
+	}
+};
+
 bool IsMobileScalableLocalLightsEnabled();
 bool IsMobileVisualizeLightShapeEnabled();
 
 struct FMobileLocalLightClassification
 {
 	EMobileLocalLightTier Tier = EMobileLocalLightTier::Near;
-	float SpecularScale = 1.0f; // tier-transition specular weight: 1 in near/medium, ramps to 0 into the specular-less far tier
+	// Weight for the features the next cheaper tier lacks, ramping to 0 as the light approaches it.
+	float FeatureFade = 1.0f;
+	bool bCameraInside = false; // camera is inside the light volume: use the depth-always inside draw
 };
 
-// Tier for an eligible local light. Rect/IES/light channels/ortho stay Near
+// Tier for an eligible local light. Non-point/spot, lighting-channel, ortho and shadow-casting lights stay Near.
 FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, const FSortedLightSceneInfo& SortedLight);
 
 // Simple (particle) point lights never go Near
 FMobileLocalLightClassification ClassifyMobileSimpleLight(const FViewInfo& View, const FVector& BoundsCenter, float BoundsRadius);
 
-// Returns false if the light must fall back to the Near tier
-bool AddMobileLocalLightInstance(
+void AddMobileLocalLightInstance(
 	EMobileLocalLightTier Tier,
 	const FLightSceneInfo& LightSceneInfo,
 	const FLightShaderParameters& LightParameters,
-	bool bAllowCapsuleLights,
-	float SpecularFade,
+	float FeatureFade,
 	float ViewPreExposure,
+	bool bCameraInside,
 	FMobileInstancedLightBuckets& Buckets);
 
 void AddMobileSimpleLightInstance(
 	EMobileLocalLightTier Tier,
 	const FLightShaderParameters& LightParameters,
-	float SpecularFade,
+	float FeatureFade,
 	float ViewPreExposure,
 	FMobileInstancedLightBuckets& Buckets);
 

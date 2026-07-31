@@ -45,12 +45,26 @@ class ULocalLightComponent : public ULightComponent
 	UPROPERTY(interp, BlueprintReadOnly, Category=Light, meta=(UIMin = "8.0", UIMax = "16384.0", SliderExponent = "5.0", ShouldShowInViewport = true))
 	float AttenuationRadius;
 
+	/**
+	 * Rendering quality for this light.
+	 * High uses the full shading path with all features.
+	 * Medium and Low use progressively cheaper simplified shading and drop IES profiles, light functions and area (capsule) shape.
+	 * A shadow-casting light is never simplified, so this has no effect while the light casts shadows.
+	 * Currently only affects the mobile deferred renderer.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Performance, meta=(DisplayName="Rendering Quality"))
+	ELightRenderingQuality LightRenderingQuality;
+
 	/** The Lightmass settings for this object. */
 	UPROPERTY(EditAnywhere, Category=Light, meta=(ShowOnlyInnerProperties))
 	struct FLightmassPointLightSettings LightmassSettings;
 
 	UFUNCTION(BlueprintCallable, Category="Rendering|Lighting")
 	ENGINE_API void SetAttenuationRadius(float NewRadius);
+
+	/** Set the per-light rendering quality. */
+	UFUNCTION(BlueprintCallable, Category="Performance")
+	ENGINE_API void SetLightRenderingQuality(ELightRenderingQuality NewQuality);
 
 	/** Set the units used for the intensity of the light */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Components|Light")

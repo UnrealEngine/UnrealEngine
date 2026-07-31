@@ -61,7 +61,7 @@ static FAutoConsoleVariableRef CVarMobileScalableLocalLightsNearDistance(
 	TEXT("Local lights whose center is within this distance (world units) of the camera always stay in the near tier. 0 disables."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-static float GMobileScalableLocalLightsMediumScreenRadius = 0.2f;
+static float GMobileScalableLocalLightsMediumScreenRadius = 0.15f;
 static FAutoConsoleVariableRef CVarMobileScalableLocalLightsMediumScreenRadius(
 	TEXT("r.Mobile.ScalableLocalLights.MediumScreenRadius"),
 	GMobileScalableLocalLightsMediumScreenRadius,
@@ -75,11 +75,12 @@ static FAutoConsoleVariableRef CVarMobileScalableLocalLightsFarScreenRadius(
 	TEXT("A light whose projected screen radius (LOD screen-size metric, viewport fraction) drops below this, and which is past the far distance, is demoted to the far tier."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-static float GMobileScalableLocalLightsSpecularFadeFraction = 0.2f;
-static FAutoConsoleVariableRef CVarMobileScalableLocalLightsSpecularFadeFraction(
-	TEXT("r.Mobile.ScalableLocalLights.SpecularFadeFraction"),
-	GMobileScalableLocalLightsSpecularFadeFraction,
-	TEXT("Fraction of the medium screen-radius band (nearest the far boundary) over which medium-tier specular fades to zero."),
+static float GMobileScalableLocalLightsFeatureFadeFraction = 0.25f;
+static FAutoConsoleVariableRef CVarMobileScalableLocalLightsFeatureFadeFraction(
+	TEXT("r.Mobile.ScalableLocalLights.FeatureFadeFraction"),
+	GMobileScalableLocalLightsFeatureFadeFraction,
+	TEXT("Width of the fade band above each tier threshold, as a fraction of that threshold, over which a light fades out the features the next cheaper tier lacks. ")
+	TEXT("Near fades its IES profile, light function and area shape, medium fades specular. 0 disables the fade."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static float GMobileScalableLocalLightsMinPerceptibleLuminance = 0.05f;
@@ -475,40 +476,94 @@ bool IsMobileScalableLocalLightsEnabled()
 	return GMobileScalableLocalLights != 0;
 }
 
+// Ramps to 0 over a band just above the screen radius at which the light drops to the next cheaper tier.
+static float ComputeScreenRadiusFade(float ScreenRadiusSquared, float TierThreshold)
+{
+	const float Fraction = FMath::Clamp(GMobileScalableLocalLightsFeatureFadeFraction, 0.0f, 1.0f);
+	if (Fraction <= 0.0f)
+	{
+		return 1.0f;
+	}
+
+	const float ThresholdSquared = FMath::Square(TierThreshold);
+	const float BandSquared = FMath::Max(ThresholdSquared * Fraction * (2.0f + Fraction), UE_SMALL_NUMBER);
+	return FMath::Clamp((ScreenRadiusSquared - ThresholdSquared) / BandSquared, 0.0f, 1.0f);
+}
+
+// A Near light stays Near while it is either large enough on screen or close enough to the camera, so the fade tracks whichever
+// margin is the larger, and reaches 0 exactly at the boundary where the light would be demoted.
+static float ComputeNearFeatureFade(float ScreenRadiusSquared, float DistanceToCenterSquared)
+{
+	float Fade = ComputeScreenRadiusFade(ScreenRadiusSquared, GMobileScalableLocalLightsMediumScreenRadius);
+
+	const float Fraction = FMath::Clamp(GMobileScalableLocalLightsFeatureFadeFraction, 0.0f, 1.0f);
+	if (Fraction > 0.0f && GMobileScalableLocalLightsNearDistance > 0.0f)
+	{
+		const float NearDistanceSquared = FMath::Square(GMobileScalableLocalLightsNearDistance);
+		const float BandSquared = FMath::Max(NearDistanceSquared * Fraction * (2.0f - Fraction), UE_SMALL_NUMBER);
+		Fade = FMath::Max(Fade, FMath::Clamp((NearDistanceSquared - DistanceToCenterSquared) / BandSquared, 0.0f, 1.0f));
+	}
+
+	return Fade;
+}
+
 static FMobileLocalLightClassification ClassifyMobileLocalLightByBounds(const FViewInfo& View, const FVector& BoundsCenter, float BoundsRadius)
 {
 	FMobileLocalLightClassification Result;
 
 	// Keep nearby lights at full quality (and the camera outside any instanced volume) regardless of screen size.
-	if (GMobileScalableLocalLightsNearDistance > 0.0f)
-	{
-		const float DistanceToCenterSquared = (float)(BoundsCenter - View.ViewMatrices.GetViewOrigin()).SizeSquared();
-		if (DistanceToCenterSquared < FMath::Square(GMobileScalableLocalLightsNearDistance))
-		{
-			Result.Tier = EMobileLocalLightTier::Near;
-			return Result;
-		}
-	}
+	const float DistanceToCenterSquared = (float)(BoundsCenter - View.ViewMatrices.GetViewOrigin()).SizeSquared();
+	const bool bWithinNearDistance = GMobileScalableLocalLightsNearDistance > 0.0f && DistanceToCenterSquared < FMath::Square(GMobileScalableLocalLightsNearDistance);
 
 	const float ScreenRadiusSquared = ComputeBoundsScreenRadiusSquared(BoundsCenter, BoundsRadius, View);
-	
-	if (ScreenRadiusSquared >= FMath::Square(GMobileScalableLocalLightsMediumScreenRadius))
+
+	if (bWithinNearDistance || ScreenRadiusSquared >= FMath::Square(GMobileScalableLocalLightsMediumScreenRadius))
 	{
 		Result.Tier = EMobileLocalLightTier::Near;
+		Result.FeatureFade = ComputeNearFeatureFade(ScreenRadiusSquared, DistanceToCenterSquared);
 		return Result;
 	}
+
 	if (ScreenRadiusSquared <= FMath::Square(GMobileScalableLocalLightsFarScreenRadius))
 	{
 		Result.Tier = EMobileLocalLightTier::Far;
-		Result.SpecularScale = 0.0f;
 		return Result;
 	}
 
 	Result.Tier = EMobileLocalLightTier::Medium;
-	const float ScreenRadius = FMath::Sqrt(ScreenRadiusSquared);
-	const float FadeSpan = FMath::Max(GMobileScalableLocalLightsSpecularFadeFraction, UE_SMALL_NUMBER) * (GMobileScalableLocalLightsMediumScreenRadius - GMobileScalableLocalLightsFarScreenRadius);
-	Result.SpecularScale = FMath::Clamp((ScreenRadius - GMobileScalableLocalLightsFarScreenRadius) / FadeSpan, 0.0f, 1.0f);
+	Result.FeatureFade = ComputeScreenRadiusFade(ScreenRadiusSquared, GMobileScalableLocalLightsFarScreenRadius);
 	return Result;
+}
+
+static int32 GetTierRank(EMobileLocalLightTier Tier)
+{
+	switch (Tier)
+	{
+	case EMobileLocalLightTier::Medium: return 1;
+	case EMobileLocalLightTier::Far: return 2;
+	default: return 0; // Near
+	}
+}
+
+static EMobileLocalLightTier TierFromRank(int32 Rank)
+{
+	switch (Rank)
+	{
+	case 1: return EMobileLocalLightTier::Medium;
+	case 2: return EMobileLocalLightTier::Far;
+	default: return EMobileLocalLightTier::Near;
+	}
+}
+
+// The tier each quality level renders at: High = full (Near), Medium, Low = cheapest (Far).
+static int32 GetQualityTierRank(ELightRenderingQuality Quality)
+{
+	switch (Quality)
+	{
+	case ELightRenderingQuality::Medium: return 1;
+	case ELightRenderingQuality::Low: return 2;
+	default: return 0; // High
+	}
 }
 
 FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, const FSortedLightSceneInfo& SortedLight)
@@ -519,10 +574,8 @@ FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, 
 		return FMobileLocalLightClassification{};
 	}
 
-	if (SortedLight.SortKey.Fields.bShadowed ||
-		SortedLight.SortKey.Fields.bIESProfile ||
-		SortedLight.SortKey.Fields.bLightFunction ||
-		SortedLight.SortKey.Fields.bUsesLightingChannels)
+	// Lighting-channel lights can't use the instanced path (it only lights the default channel), so they stay Near regardless of quality.
+	if (SortedLight.SortKey.Fields.bUsesLightingChannels)
 	{
 		return FMobileLocalLightClassification{};
 	}
@@ -533,34 +586,69 @@ FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, 
 		return FMobileLocalLightClassification{};
 	}
 
+	// Shadow-casting lights can't be simplified (the instanced tiers have no shadow support), so they stay Near.
+	if (SortedLight.SortKey.Fields.bShadowed)
+	{
+		return FMobileLocalLightClassification{};
+	}
+
 	const FSphere Bounds = SortedLight.LightSceneInfo->Proxy->GetBoundingSphere();
-	return ClassifyMobileLocalLightByBounds(View, Bounds.Center, (float)Bounds.W);
+
+	// Distance-based simplification (a separate, orthogonal system), only when the scalable feature is enabled.
+	FMobileLocalLightClassification Result;
+	if (IsMobileScalableLocalLightsEnabled())
+	{
+		Result = ClassifyMobileLocalLightByBounds(View, Bounds.Center, (float)Bounds.W);
+	}
+
+	// The light own rendering quality selects a tier that does not vary with distance, use whichever is more simplified.
+	const int32 QualityRank = GetQualityTierRank(SortedLight.LightSceneInfo->Proxy->GetLightRenderingQuality());
+	if (QualityRank > GetTierRank(Result.Tier))
+	{
+		Result.Tier = TierFromRank(QualityRank);
+		// Quality moved the light past the tier its bounds selected, so the fade computed for that tier no longer applies.
+		// A light forced to Medium is by definition above the far threshold, so it keeps full specular.
+		Result.FeatureFade = 1.0f;
+	}
+
+	if (Result.Tier == EMobileLocalLightTier::Near)
+	{
+		return Result;
+	}
+
+	// The instanced tiers assume the camera is outside the volume, a nearby simplified light may not be.
+	const float InsideRadius = (float)Bounds.W * 1.05f + View.NearClippingDistance * 2.0f;
+	Result.bCameraInside = ((FVector)View.ViewMatrices.GetViewOrigin() - Bounds.Center).SizeSquared() < FMath::Square(InsideRadius);
+
+	return Result;
 }
 
 FMobileLocalLightClassification ClassifyMobileSimpleLight(const FViewInfo& View, const FVector& BoundsCenter, float BoundsRadius)
 {
-	// Simple lights never use the Near tier; a near-classified one becomes medium and keeps full specular.
+	// Simple lights never use the Near tier, a near-classified one becomes Medium.
 	FMobileLocalLightClassification Result = ClassifyMobileLocalLightByBounds(View, BoundsCenter, BoundsRadius);
 	if (Result.Tier == EMobileLocalLightTier::Near)
 	{
 		Result.Tier = EMobileLocalLightTier::Medium;
+		// Was fading against the medium threshold, which a Medium light is already past, and it is above the far threshold
+		Result.FeatureFade = 1.0f;
 	}
 	return Result;
 }
 
-static FMobileLocalLightInstanceData MakeLocalLightInstanceData(const FLightShaderParameters& Light, float VolumeRadiusScale, float SpecularFade)
+static FMobileLocalLightInstanceData MakeLocalLightInstanceData(const FLightShaderParameters& Light, float VolumeRadiusScale, float FeatureFade)
 {
 	FMobileLocalLightInstanceData Out;
 	Out.Data0 = FVector4f(Light.TranslatedWorldPosition, Light.InvRadius);
 	Out.Data1 = FVector4f(Light.Color, Light.FalloffExponent);
-	Out.Data2 = FVector4f(Light.Direction, Light.SpecularScale * SpecularFade);
+	Out.Data2 = FVector4f(Light.Direction, Light.SpecularScale * FeatureFade);
 	Out.Data3 = FVector4f(Light.SpotAngles.X, Light.SpotAngles.Y, Light.DiffuseScale, VolumeRadiusScale);
 	return Out;
 }
 
 // Right-handed unit basis (X = spot forward) + apex in the transform rows 
 // No scale baked in, the VS builds the cone from the light radius + outer angle. GetDirection() is the true forward (Light.Direction is negated)
-static FMobileLocalLightConeInstanceData MakeSpotInstanceData(const FLightSceneInfo& LightSceneInfo, const FLightShaderParameters& Light, float VolumeScale, float SpecularFade)
+static FMobileLocalLightConeInstanceData MakeSpotInstanceData(const FLightSceneInfo& LightSceneInfo, const FLightShaderParameters& Light, float VolumeScale, float FeatureFade)
 {
 	const FLightSceneProxy* Proxy = LightSceneInfo.Proxy;
 
@@ -574,7 +662,7 @@ static FMobileLocalLightConeInstanceData MakeSpotInstanceData(const FLightSceneI
 	Out.Transform0 = FVector4f(Forward.X, AxisY.X, AxisZ.X, Apex.X);
 	Out.Transform1 = FVector4f(Forward.Y, AxisY.Y, AxisZ.Y, Apex.Y);
 	Out.Transform2 = FVector4f(Forward.Z, AxisY.Z, AxisZ.Z, Apex.Z);
-	Out.Light = MakeLocalLightInstanceData(Light, VolumeScale, SpecularFade);
+	Out.Light = MakeLocalLightInstanceData(Light, VolumeScale, FeatureFade);
 	return Out;
 }
 
@@ -618,48 +706,41 @@ static float ComputeLightVolumeRadiusScale(const FLightShaderParameters& Light, 
 	return FMath::Clamp(NormalizedRadius, 0.0f, 1.0f);
 }
 
-bool AddMobileLocalLightInstance(
+void AddMobileLocalLightInstance(
 	EMobileLocalLightTier Tier,
 	const FLightSceneInfo& LightSceneInfo,
 	const FLightShaderParameters& LightParameters,
-	bool bAllowCapsuleLights,
-	float SpecularFade,
+	float FeatureFade,
 	float ViewPreExposure,
+	bool bCameraInside,
 	FMobileInstancedLightBuckets& Buckets)
 {
 	check(Tier != EMobileLocalLightTier::Near);
-
-	// Capsule (area) lights need the near-tier area shading.
-	const bool bCapsuleLight = bAllowCapsuleLights && (LightParameters.SourceRadius != 0.0f || LightParameters.SoftSourceRadius != 0.0f || LightParameters.SourceLength != 0.0f);
-	if (bCapsuleLight)
-	{
-		return false;
-	}
 
 	const bool bFarTier = (Tier == EMobileLocalLightTier::Far);
 	const float VolumeScale = ComputeLightVolumeRadiusScale(LightParameters, ViewPreExposure, GMobileScalableLocalLightsMinPerceptibleLuminance);
 	if (VolumeScale <= 0.0f)
 	{
-		return true; // imperceptible everywhere - cull
+		return; // imperceptible everywhere - cull
 	}
 
+	FMobileInstancedLightBucketSet& Set = bCameraInside ? Buckets.Inside : Buckets.Outside;
 	if (LightSceneInfo.Proxy->GetLightType() == LightType_Spot)
 	{
-		TArray<FMobileLocalLightConeInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Buckets.FarSpotCone : Buckets.MediumSpotCone;
-		Bucket.Add(MakeSpotInstanceData(LightSceneInfo, LightParameters, VolumeScale, SpecularFade));
+		TArray<FMobileLocalLightConeInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Set.FarSpotCone : Set.MediumSpotCone;
+		Bucket.Add(MakeSpotInstanceData(LightSceneInfo, LightParameters, VolumeScale, FeatureFade));
 	}
 	else
 	{
-		TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Buckets.FarPoint : Buckets.MediumPoint;
-		Bucket.Add(MakeLocalLightInstanceData(LightParameters, VolumeScale, SpecularFade));
+		TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Set.FarPoint : Set.MediumPoint;
+		Bucket.Add(MakeLocalLightInstanceData(LightParameters, VolumeScale, FeatureFade));
 	}
-	return true;
 }
 
 void AddMobileSimpleLightInstance(
 	EMobileLocalLightTier Tier,
 	const FLightShaderParameters& LightParameters,
-	float SpecularFade,
+	float FeatureFade,
 	float ViewPreExposure,
 	FMobileInstancedLightBuckets& Buckets)
 {
@@ -677,8 +758,9 @@ void AddMobileSimpleLightInstance(
 		}
 	}
 
-	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Buckets.FarPoint : Buckets.MediumPoint;
-	Bucket.Add(MakeLocalLightInstanceData(LightParameters, VolumeScale, SpecularFade));
+	// always outside of camera
+	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Buckets.Outside.FarPoint : Buckets.Outside.MediumPoint;
+	Bucket.Add(MakeLocalLightInstanceData(LightParameters, VolumeScale, FeatureFade));
 }
 
 static void DrawInstancedSphereBucket(
@@ -765,7 +847,7 @@ struct FMobileInstancedBucketOffsets
 
 static FBufferRHIRef BuildConcatenatedInstanceBuffer(
 	FRHICommandList& RHICmdList,
-	const FMobileInstancedLightBuckets& Buckets,
+	const FMobileInstancedLightBucketSet& Buckets,
 	const TCHAR* DebugName,
 	FMobileInstancedBucketOffsets& OutOffsets)
 {
@@ -838,14 +920,37 @@ void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& Vi
 
 	const float SphereRadiusScale = GetInstancedSphereRadiusScale();
 
-	FMobileInstancedBucketOffsets Offsets;
-	FBufferRHIRef InstanceBuffer = BuildConcatenatedInstanceBuffer(RHICmdList, Buckets, TEXT("MobileLocalLightInstances"), Offsets);
-	FRHIBuffer* InstanceBufferRHI = InstanceBuffer.GetReference();
+	if (!Buckets.Outside.IsEmpty())
+	{
+		FMobileInstancedBucketOffsets Offsets;
+		FBufferRHIRef InstanceBuffer = BuildConcatenatedInstanceBuffer(RHICmdList, Buckets.Outside, TEXT("MobileLocalLightInstances"), Offsets);
+		FRHIBuffer* InstanceBufferRHI = InstanceBuffer.GetReference();
 
-	DrawInstancedSphereBucket(RHICmdList, View, BasePSOInit, SphereVertexShader, MediumPointPixelShader, InstanceBufferRHI, Offsets.MediumPoint, Buckets.MediumPoint.Num(), SphereRadiusScale);
-	DrawInstancedSphereBucket(RHICmdList, View, BasePSOInit, SphereVertexShader, FarPointPixelShader, InstanceBufferRHI, Offsets.FarPoint, Buckets.FarPoint.Num(), SphereRadiusScale);
-	DrawInstancedConeBucket(RHICmdList, View, BasePSOInit, ConeVertexShader, MediumSpotPixelShader, InstanceBufferRHI, Offsets.MediumSpotCone, Buckets.MediumSpotCone.Num(), SphereRadiusScale);
-	DrawInstancedConeBucket(RHICmdList, View, BasePSOInit, ConeVertexShader, FarSpotPixelShader, InstanceBufferRHI, Offsets.FarSpotCone, Buckets.FarSpotCone.Num(), SphereRadiusScale);
+		DrawInstancedSphereBucket(RHICmdList, View, BasePSOInit, SphereVertexShader, MediumPointPixelShader, InstanceBufferRHI, Offsets.MediumPoint, Buckets.Outside.MediumPoint.Num(), SphereRadiusScale);
+		DrawInstancedSphereBucket(RHICmdList, View, BasePSOInit, SphereVertexShader, FarPointPixelShader, InstanceBufferRHI, Offsets.FarPoint, Buckets.Outside.FarPoint.Num(), SphereRadiusScale);
+		DrawInstancedConeBucket(RHICmdList, View, BasePSOInit, ConeVertexShader, MediumSpotPixelShader, InstanceBufferRHI, Offsets.MediumSpotCone, Buckets.Outside.MediumSpotCone.Num(), SphereRadiusScale);
+		DrawInstancedConeBucket(RHICmdList, View, BasePSOInit, ConeVertexShader, FarSpotPixelShader, InstanceBufferRHI, Offsets.FarSpotCone, Buckets.Outside.FarSpotCone.Num(), SphereRadiusScale);
+	}
+
+	if (!Buckets.Inside.IsEmpty())
+	{
+		FGraphicsPipelineStateInitializer InsidePSOInit = BasePSOInit;
+		InsidePSOInit.RasterizerState = View.bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI();
+		InsidePSOInit.DepthStencilState = TStaticDepthStencilState<
+			false, CF_Always,
+			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep, // Render lit pixels on the default lighting channel
+			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+			GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | STENCIL_LIGHTING_CHANNELS_MASK(1u << LightingChannel), 0x00>::GetRHI();
+
+		FMobileInstancedBucketOffsets Offsets;
+		FBufferRHIRef InstanceBuffer = BuildConcatenatedInstanceBuffer(RHICmdList, Buckets.Inside, TEXT("MobileLocalLightInstancesInside"), Offsets);
+		FRHIBuffer* InstanceBufferRHI = InstanceBuffer.GetReference();
+
+		DrawInstancedSphereBucket(RHICmdList, View, InsidePSOInit, SphereVertexShader, MediumPointPixelShader, InstanceBufferRHI, Offsets.MediumPoint, Buckets.Inside.MediumPoint.Num(), SphereRadiusScale);
+		DrawInstancedSphereBucket(RHICmdList, View, InsidePSOInit, SphereVertexShader, FarPointPixelShader, InstanceBufferRHI, Offsets.FarPoint, Buckets.Inside.FarPoint.Num(), SphereRadiusScale);
+		DrawInstancedConeBucket(RHICmdList, View, InsidePSOInit, ConeVertexShader, MediumSpotPixelShader, InstanceBufferRHI, Offsets.MediumSpotCone, Buckets.Inside.MediumSpotCone.Num(), SphereRadiusScale);
+		DrawInstancedConeBucket(RHICmdList, View, InsidePSOInit, ConeVertexShader, FarSpotPixelShader, InstanceBufferRHI, Offsets.FarSpotCone, Buckets.Inside.FarSpotCone.Num(), SphereRadiusScale);
+	}
 }
 
 void VisualizeMobileLightShapes(
@@ -916,10 +1021,10 @@ void VisualizeMobileLightShapes(
 		}
 	}
 
-	if (!Buckets.IsEmpty())
+	if (!Buckets.Outside.IsEmpty())
 	{
 		FMobileInstancedBucketOffsets Offsets;
-		FBufferRHIRef InstanceBuffer = BuildConcatenatedInstanceBuffer(RHICmdList, Buckets, TEXT("MobileLightTierVizInstances"), Offsets);
+		FBufferRHIRef InstanceBuffer = BuildConcatenatedInstanceBuffer(RHICmdList, Buckets.Outside, TEXT("MobileLightTierVizInstances"), Offsets);
 		FRHIBuffer* InstanceBufferRHI = InstanceBuffer.GetReference();
 
 		FMobileInstancedLocalLightVS::FPermutationDomain SphereVSPerm;
@@ -965,10 +1070,10 @@ void VisualizeMobileLightShapes(
 		FRHIVertexDeclaration* SphereDecl = GMobileLightRenderingResources.SphereVertexDeclaration;
 		FRHIVertexDeclaration* ConeDecl = GMobileLightRenderingResources.ConeVertexDeclaration;
 
-		DrawVizBucket(SphereDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.MediumPoint, Buckets.MediumPoint.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
-		DrawVizBucket(SphereDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.FarPoint, Buckets.FarPoint.Num(), SphereRadiusScale, GMobileLightTierColorFar);
-		DrawVizBucket(ConeDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.MediumSpotCone, Buckets.MediumSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
-		DrawVizBucket(ConeDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.FarSpotCone, Buckets.FarSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorFar);
+		DrawVizBucket(SphereDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.MediumPoint, Buckets.Outside.MediumPoint.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
+		DrawVizBucket(SphereDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.FarPoint, Buckets.Outside.FarPoint.Num(), SphereRadiusScale, GMobileLightTierColorFar);
+		DrawVizBucket(ConeDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.MediumSpotCone, Buckets.Outside.MediumSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
+		DrawVizBucket(ConeDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.FarSpotCone, Buckets.Outside.FarSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorFar);
 	}
 }
 
@@ -1000,7 +1105,7 @@ void MobileInstancedLocalLightGlobalPSOCollector(const FSceneTexturesConfig& Sce
 	FRHIVertexDeclaration* SphereDecl = GMobileLightRenderingResources.SphereVertexDeclaration;
 	FRHIVertexDeclaration* ConeDecl = GMobileLightRenderingResources.ConeVertexDeclaration;
 
-	auto AddPSOInitializer = [&](FRHIVertexShader* RHIVertexShader, FRHIVertexDeclaration* VertexDeclaration, bool bFarTier, bool bSpotLight, bool bReverseCulling)
+	auto AddPSOInitializer = [&](FRHIVertexShader* RHIVertexShader, FRHIVertexDeclaration* VertexDeclaration, bool bFarTier, bool bSpotLight, bool bReverseCulling, bool bCameraInside)
 	{
 		if (RHIVertexShader == nullptr || VertexDeclaration == nullptr)
 		{
@@ -1021,12 +1126,20 @@ void MobileInstancedLocalLightGlobalPSOCollector(const FSceneTexturesConfig& Sce
 		// Must match RenderInstancedLocalLights pipeline state exactly.
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-		GraphicsPSOInit.RasterizerState = bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI();
-		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
-			false, CF_DepthNearOrEqual,
-			true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
-			false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
-			GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | STENCIL_LIGHTING_CHANNELS_MASK(1u << 0), 0x00>::GetRHI();
+		GraphicsPSOInit.RasterizerState = bCameraInside
+			? (bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI())
+			: (bReverseCulling ? TStaticRasterizerState<FM_Solid, CM_CCW>::GetRHI() : TStaticRasterizerState<FM_Solid, CM_CW>::GetRHI());
+		GraphicsPSOInit.DepthStencilState = bCameraInside
+			? TStaticDepthStencilState<
+				false, CF_Always,
+				true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+				GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | STENCIL_LIGHTING_CHANNELS_MASK(1u << 0), 0x00>::GetRHI()
+			: TStaticDepthStencilState<
+				false, CF_DepthNearOrEqual,
+				true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+				false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+				GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1) | STENCIL_LIGHTING_CHANNELS_MASK(1u << 0), 0x00>::GetRHI();
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = VertexDeclaration;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = RHIVertexShader;
 		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = RHIPixelShader;
@@ -1069,14 +1182,18 @@ void MobileInstancedLocalLightGlobalPSOCollector(const FSceneTexturesConfig& Sce
 		PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 	};
 
-	// Sphere VS + point PS, cone VS + spot PS, x medium/far, x both cull modes (reverse culling in mirrored views).
-	for (int32 ReverseCulling = 0; ReverseCulling < 2; ++ReverseCulling)
+	// Sphere VS + point PS, cone VS + spot PS, x medium/far, x both cull modes (reverse culling in mirrored views), x camera outside/inside.
+	for (int32 CameraInside = 0; CameraInside < 2; ++CameraInside)
 	{
-		const bool bReverseCulling = (ReverseCulling != 0);
-		AddPSOInitializer(SphereVS, SphereDecl, /*bFarTier*/ false, /*bSpotLight*/ false, bReverseCulling);
-		AddPSOInitializer(SphereVS, SphereDecl, /*bFarTier*/ true, /*bSpotLight*/ false, bReverseCulling);
-		AddPSOInitializer(ConeVS, ConeDecl, /*bFarTier*/ false, /*bSpotLight*/ true, bReverseCulling);
-		AddPSOInitializer(ConeVS, ConeDecl, /*bFarTier*/ true, /*bSpotLight*/ true, bReverseCulling);
+		const bool bCameraInside = (CameraInside != 0);
+		for (int32 ReverseCulling = 0; ReverseCulling < 2; ++ReverseCulling)
+		{
+			const bool bReverseCulling = (ReverseCulling != 0);
+			AddPSOInitializer(SphereVS, SphereDecl, /*bFarTier*/ false, /*bSpotLight*/ false, bReverseCulling, bCameraInside);
+			AddPSOInitializer(SphereVS, SphereDecl, /*bFarTier*/ true, /*bSpotLight*/ false, bReverseCulling, bCameraInside);
+			AddPSOInitializer(ConeVS, ConeDecl, /*bFarTier*/ false, /*bSpotLight*/ true, bReverseCulling, bCameraInside);
+			AddPSOInitializer(ConeVS, ConeDecl, /*bFarTier*/ true, /*bSpotLight*/ true, bReverseCulling, bCameraInside);
+		}
 	}
 }
 

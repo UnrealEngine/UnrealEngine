@@ -51,6 +51,7 @@ void FLightSceneProxyDesc::Serialize(FArchive& Ar)
 	Ar << LightFunctionMaterial;
 	Ar << IESTexture;
 	Ar << CastRaytracedShadow;
+	Ar << LightRenderingQuality;
 	Ar << BloomScale;
 	Ar << BloomThreshold;
 	Ar << BloomMaxBrightness;

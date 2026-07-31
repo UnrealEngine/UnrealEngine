@@ -99,6 +99,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredCommonParameters, )
 	SHADER_PARAMETER(FVector4f, LightFunctionParameters)
 	SHADER_PARAMETER(FVector2f, LightFunctionParameters2)
 	SHADER_PARAMETER(FVector3f, CameraRelativeLightPosition)
+	SHADER_PARAMETER(float, LightFeatureFade)
 END_SHADER_PARAMETER_STRUCT()
 
 class FMobileDirectionalLightFunctionPS : public FMaterialShader
@@ -700,6 +701,7 @@ static void RenderDirectionalLight(
 	PassParameters.MobileDirectionalLight = Scene.UniformBuffers.MobileDirectionalLightUniformBuffers[LightingChannel + 1];
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(1.0f, 1.0f, 0.0f, 0.0f);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, DirectionalLight);
+	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = 1.0f;
 	{
 		PassParameters.MobileDeferredCommonParameters.LightFunctionParameters2 = FVector2f(DirectionalLight.Proxy->GetLightFunctionFadeDistance(), DirectionalLight.Proxy->GetLightFunctionDisabledBrightness());
 		const FVector Scale = DirectionalLight.Proxy->GetLightFunctionScale();
@@ -925,7 +927,8 @@ static void CollectLocalLightDrawCommands(
 	const FCachedLightMaterial& DefaultLightMaterial,
 	const FVisibleLightInfoArray& VisibleLightInfos,
 	int32 NumPasses,
-	TArray<FMobileLocalLightDrawCommand>& OutCommands)
+	float FeatureFade,
+	TArray<FMobileLocalLightDrawCommand, SceneRenderingAllocator>& OutCommands)
 {
 	if (!LightSceneInfo.ShouldRenderLight(View) || LightSceneInfo.Proxy->GetLightingChannelMask() == 0)
 	{
@@ -958,6 +961,10 @@ static void CollectLocalLightDrawCommands(
 	bShouldCastLocalLightShadow |= LightSceneInfo.IsAValidShadowPointLight(View, VisibleLightInfos, View.GetShaderPlatform());
 
 	PassParameters.Light = GetDeferredLightParameters(View, LightSceneInfo).LightParameters;
+	// The simplified tiers shade every light as punctual, so shrink the area shape towards that as the light approaches them
+	PassParameters.Light.SourceRadius *= FeatureFade;
+	PassParameters.Light.SoftSourceRadius *= FeatureFade;
+	PassParameters.Light.SourceLength *= FeatureFade;
 	const float TanOuterAngle = bIsSpotLight ? FMath::Tan(LightSceneInfo.Proxy->GetOuterConeAngle()) : 1.0f;
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters = FVector4f(TanOuterAngle, 1.0f /*ShadowFadeFraction*/, bIsSpotLight ? 1.0f : 0.0f, bIsPointLight ? 1.0f : 0.0f);
 	PassParameters.MobileDeferredCommonParameters.LightFunctionParameters2 = FVector2f(LightSceneInfo.Proxy->GetLightFunctionFadeDistance(), LightSceneInfo.Proxy->GetLightFunctionDisabledBrightness());
@@ -967,6 +974,7 @@ static void CollectLocalLightDrawCommands(
 	const FMatrix WorldToLight = LightSceneInfo.Proxy->GetWorldToLight() * FScaleMatrix(FVector(InverseScale));
 	PassParameters.MobileDeferredCommonParameters.TranslatedWorldToLight = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * WorldToLight);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, LightSceneInfo);
+	PassParameters.MobileDeferredCommonParameters.LightFeatureFade = FeatureFade;
 
 	const bool bCapsuleLight = CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0 && !bIsRectLight &&
 								(PassParameters.Light.SourceRadius != 0 || PassParameters.Light.SoftSourceRadius != 0 || PassParameters.Light.SourceLength != 0);
@@ -1101,8 +1109,9 @@ void MobileDeferredRenderLocalLight(
 	RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
 	const int32 NumPasses = GetLocalLightNumPasses(View, Scene);
-	TArray<FMobileLocalLightDrawCommand> Commands;
-	CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumPasses, Commands);
+	TArray<FMobileLocalLightDrawCommand, SceneRenderingAllocator> Commands;
+	// Shadowed lights are never simplified, so their features never fade
+	CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumPasses, 1.0f, Commands);
 	RenderLocalLightCommands(RHICmdList, View, Commands, NumPasses);
 }
 
@@ -1132,8 +1141,6 @@ void MobileDeferredShadingPass(
 	EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
 	const bool bMobileUseClusteredDeferredShading = UseClusteredDeferredShading(ShaderPlatform) && NumDirLights > 0;
 
-	const bool bScalableLocalLights = IsMobileScalableLocalLightsEnabled();
-	const bool bAllowCapsuleLights = CVarMobileAllowCapsuleLights.GetValueOnRenderThread() != 0;
 	FMobileInstancedLightBuckets InstancedBuckets;
 
 	if (!bMobileUseClusteredDeferredShading)
@@ -1146,7 +1153,7 @@ void MobileDeferredShadingPass(
 
 			const FMobileLocalLightClassification Classification = ClassifyMobileSimpleLight(View, SimpleLightPerViewData.Position, SimpleLight.Radius);
 			const FLightShaderParameters LightParameters = GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData).LightParameters;
-			AddMobileSimpleLightInstance(Classification.Tier, LightParameters, Classification.SpecularScale, View.PreExposure, InstancedBuckets);
+			AddMobileSimpleLightInstance(Classification.Tier, LightParameters, Classification.FeatureFade, View.PreExposure, InstancedBuckets);
 
 		}
 	}
@@ -1163,19 +1170,18 @@ void MobileDeferredShadingPass(
 	// Collect all non-clustered local lights first, then  shade them grouped by shading-model pass 
     // so a single pixel-shader permutation stays bound across the whole batch
 	const int32 NumLocalLightPasses = GetLocalLightNumPasses(View, Scene);
-	TArray<FMobileLocalLightDrawCommand> LocalLightCommands;
+	TArray<FMobileLocalLightDrawCommand, SceneRenderingAllocator> LocalLightCommands;
 	LocalLightCommands.Reserve(NumLights - StandardDeferredStart);
 
 	const bool bVisualizeLightShape = IsMobileVisualizeLightShapeEnabled();
 	TArray<const FLightSceneInfo*, SceneRenderingAllocator> NearVizLights;
 
-	// Draw non-shadowed non-light function lights
-	for (int32 LightIdx = StandardDeferredStart; LightIdx < UnbatchedLightStart; ++LightIdx)
+	for (int32 LightIdx = StandardDeferredStart; LightIdx < NumLights; ++LightIdx)
 	{
 		const FSortedLightSceneInfo& SortedLight = SortedLightSet.SortedLights[LightIdx];
 		const FLightSceneInfo& LightSceneInfo = *SortedLight.LightSceneInfo;
 
-		const FMobileLocalLightClassification Classification = bScalableLocalLights ? ClassifyMobileLocalLight(View, SortedLight) : FMobileLocalLightClassification{};
+		const FMobileLocalLightClassification Classification = ClassifyMobileLocalLight(View, SortedLight);
 		if (Classification.Tier != EMobileLocalLightTier::Near)
 		{
 			if (!LightSceneInfo.ShouldRenderLight(View))
@@ -1184,38 +1190,23 @@ void MobileDeferredShadingPass(
 			}
 
 			const FLightShaderParameters LightParameters = GetDeferredLightParameters(View, LightSceneInfo).LightParameters;
-			if (AddMobileLocalLightInstance(Classification.Tier, LightSceneInfo, LightParameters, bAllowCapsuleLights, Classification.SpecularScale, View.PreExposure, InstancedBuckets))
-			{
-				continue;
-			}
-		}
-
-		if (bVisualizeLightShape)
-		{
-			NearVizLights.Add(&LightSceneInfo);
-		}
-		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, LocalLightCommands);
-	}
-
-	for (int32 LightIdx = UnbatchedLightStart; LightIdx < NumLights; ++LightIdx)
-	{
-		const FSortedLightSceneInfo& SortedLight = SortedLightSet.SortedLights[LightIdx];
-		const FLightSceneInfo& LightSceneInfo = *SortedLight.LightSceneInfo;
-
-		// Shadowed / light-function lights are always near tier, record them for the overlay too.
-		if (bVisualizeLightShape)
-		{
-			NearVizLights.Add(&LightSceneInfo);
-		}
-
-		if (LightSceneInfo.IsAValidShadowPointLight(View, VisibleLightInfos, ShaderPlatform))
-		{
-			// Skip point light shadow as they 2 need RDG Passes (render point shadow to shadowscreenspace and renderlight).
-			// they'll be rendered after "the main pass"
+			AddMobileLocalLightInstance(Classification.Tier, LightSceneInfo, LightParameters, Classification.FeatureFade, View.PreExposure, Classification.bCameraInside, InstancedBuckets);
 			continue;
 		}
 
-		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, LocalLightCommands);
+		if (bVisualizeLightShape)
+		{
+			NearVizLights.Add(&LightSceneInfo);
+		}
+
+		// Skip point light shadow as they 2 need RDG Passes (render point shadow to shadowscreenspace and renderlight).
+		// they'll be rendered after "the main pass". GatherShadowPointLights only scans the unbatched range, so match it here.
+		if (LightIdx >= UnbatchedLightStart && LightSceneInfo.IsAValidShadowPointLight(View, VisibleLightInfos, ShaderPlatform))
+		{
+			continue;
+		}
+
+		CollectLocalLightDrawCommands(View, LightSceneInfo, DefaultMaterial, VisibleLightInfos, NumLocalLightPasses, Classification.FeatureFade, LocalLightCommands);
 	}
 
 	if (NumViews > 1)
