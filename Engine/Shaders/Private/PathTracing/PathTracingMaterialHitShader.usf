@@ -524,7 +524,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						#endif
                             // Bottom most lobe is always refractive when PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE is true and this is the bottom-most lobe
                             // In this case, we want to use PATH_TRACING_SHADINGMODELID_*_GLASS (depending on MATERIAL_ISTHINSURFACE)
-                            RefractMix = 1;
+                            // Below 0.1cm, start blending back to the opaque behavior
+                            RefractMix = saturate(max3(MeanFreePath.x, MeanFreePath.y, MeanFreePath.z) * 10.0);
 						}
 					#endif // PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 
@@ -1523,7 +1524,8 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 							#if PATH_TRACER_REFRACTION_ENABLED
 								Ior = GetRefractionIor(PixelMaterialInputs, F0);
 							#endif
-                                RefractMix = 1;
+                                // Below 0.1cm, start blending back to the opaque behavior
+                                RefractMix = saturate(max3(MeanFreePath.x, MeanFreePath.y, MeanFreePath.z) * 10.0);
 								break;
 							}
 							default:
