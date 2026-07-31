@@ -68,7 +68,7 @@ public:
 	// Public call-points for requests from VerseWorkflowServer to VerseWorkflow client(s)
 	virtual void LogMessage(const VerseWorkflowProtocol::SLogMessageParams& Params) = 0;
 	virtual void UpdateBuildState(const VerseWorkflowProtocol::EBuildState BuildState) = 0;
-	virtual void UpdatePushVerseVisibility(bool bIsVisible) = 0;
+	virtual void UpdatePushChangesMode(const VerseWorkflowProtocol::EPushChangesMode UpdateMode) = 0;
 
 	/**
 	 * Provide the .vsix path and version that connecting clients should match. The value is cached

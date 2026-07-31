@@ -398,7 +398,7 @@ private:
 	void StopServer() override;
 	void LogMessage(const VerseWorkflowProtocol::SLogMessageParams& Params) override;
 	void UpdateBuildState(const VerseWorkflowProtocol::EBuildState BuildState) override;
-	void UpdatePushVerseVisibility(bool bIsVisible) override;
+	void UpdatePushChangesMode(const VerseWorkflowProtocol::EPushChangesMode UpdateMode) override;
 	void SetVerseExtensionVsixInfo(const VerseWorkflowProtocol::SExtensionVersionInfoParams& Info) override;
 	VerseWorkflowServer::FOnBuildScripts& OnBuildScripts() override;
 	VerseWorkflowServer::FCanBuildScripts& CanBuildScripts() override;
@@ -428,7 +428,7 @@ private:
 	const int32 DefaultPortNumber = 1962; // TODO: (jcotton) Reach out to cross-platform / engine to discuss what port this should actually be on.
 
 	// Cache this so we can check we've changed before sending a notification to clients so we dont spam them with updates.
-	bool bPushVerseVisible = false;
+	VerseWorkflowProtocol::EPushChangesMode PushChangesMode = VerseWorkflowProtocol::EPushChangesMode::Inactive;
 	FDelegateHandle OnClientConnected_Handle;
 
 	// Cached Verse extension info which is sent to every client on connect
@@ -446,7 +446,7 @@ private:
 void FVerseWorkflowServerModule::StartupModule()
 {
 	OnClientConnected_Handle = MessageServer.OnClientConnected().AddLambda([this](const VerseMessageServer::EClientId ClientId) {
-		VerseWorkflow.SendNotification("canPushVerseChanges", uLang::CUTF8String(R"(%s)", bPushVerseVisible ? "true" : "false"));
+		VerseWorkflow.SendNotification("updatePushChangesMode", uLang::CUTF8String(R"(%d)", static_cast<int32>(PushChangesMode)), ClientId);
 		if (!VerseExtensionInfo.VsixPath.IsEmpty() && !VerseExtensionInfo.ExpectedVersion.IsEmpty())
 		{
 			VerseWorkflow.SendNotification("extensionVersionInfo",
@@ -509,12 +509,19 @@ void FVerseWorkflowServerModule::UpdateBuildState(const VerseWorkflowProtocol::E
 	}
 }
 
-void FVerseWorkflowServerModule::UpdatePushVerseVisibility(bool bIsVisible)
+void FVerseWorkflowServerModule::UpdatePushChangesMode(const VerseWorkflowProtocol::EPushChangesMode UpdateMode)
 {
-	if (CheckMessageServer() && bPushVerseVisible != bIsVisible)
+	if (PushChangesMode == UpdateMode)
 	{
-		bPushVerseVisible = bIsVisible;
-		VerseWorkflow.SendNotification("canPushVerseChanges", uLang::CUTF8String(R"(%s)", bIsVisible ? "true" : "false"));
+		return;
+	}
+
+	// Replayed to clients on connect, so the mode must be updated even when nobody is attached yet.
+	PushChangesMode = UpdateMode;
+
+	if (CheckMessageServer())
+	{
+		VerseWorkflow.SendNotification("updatePushChangesMode", uLang::CUTF8String(R"(%d)", static_cast<int32>(UpdateMode)));
 	}
 }
 

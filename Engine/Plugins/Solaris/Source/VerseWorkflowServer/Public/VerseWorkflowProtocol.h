@@ -36,6 +36,14 @@ enum class EBuildState : int32
 	NoBuild = 4
 };
 
+enum class EPushChangesMode : int32
+{
+	Inactive = 0,
+	NoChanges = 1,
+	VerseOnly = 2,
+	Full = 3
+};
+
 struct BaseMessage
 {
 	/**
