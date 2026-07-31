@@ -810,7 +810,7 @@ namespace GameFeatureVersePathMapper
 				TSharedPtr<IPlugin> Plugin = PluginMan.FindPlugin(PluginName);
 				if (!Plugin)
 				{
-					UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find uplugin {PluginName}", PluginName);
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Warning, "Could not find uplugin {PluginName}", PluginName);
 					return;
 				}
 
@@ -925,7 +925,7 @@ namespace GameFeatureVersePathMapper
 					TSharedPtr<IPlugin> DepPlugin = PluginMan.FindPlugin(Dependency.Name);
 					if (!DepPlugin)
 					{
-						UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find uplugin dependency {PluginName}", Dependency.Name);
+						UE_LOGFMT(LogGameFeatureVersePathMapper, Warning, "Could not find uplugin dependency {PluginName}", Dependency.Name);
 						continue;
 					}
 					if (!DepPlugin->GetDescriptor().SupportsTargetPlatform(TargetPlatformName))
