@@ -614,6 +614,10 @@ void FStreamingManager::ReleaseRHI()
 #endif
 
 	LLM_SCOPE_BYTAG(Nanite);
+
+	// Unregister with the stats
+	VirtualPageAllocator.UnregisterFromStats();
+
 	for (FFixupChunk* FixupChunk : ResidentPageFixupChunks)
 	{
 		FMemory::Free(FixupChunk);
