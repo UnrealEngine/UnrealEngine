@@ -126,6 +126,25 @@ TArray<FDataflowTemplateOption> FDataflowTemplateRegistry::GetTemplateOptions(
 		}
 	}
 
+	// Now scan the settings - intentionally after all the native template registration
+	if (const UDataflowSettings* DataflowSettings = GetDefault<UDataflowSettings>())
+	{
+		for (const FDataflowTemplateSettingsEntry& TemplateEntry: DataflowSettings->TemplateEntries)
+		{
+			const UClass* ClassForTemplate = TemplateEntry.ClassType.Get();
+			if (AssetClass && (AssetClass == ClassForTemplate || AssetClass->IsChildOf(ClassForTemplate)))
+			{
+				const FSlateIcon TemplateIcon = FSlateIconFinder::FindIconForClass(ClassForTemplate);
+				const FString& TemplateFolder = TemplateEntry.TemplateFolder.Path;
+				if (!FolderToIcon.Contains(TemplateFolder))
+				{
+					FolderToIcon.Add(TemplateFolder) = TemplateIcon;
+					OrderedFolders.Add(TemplateFolder);
+				}
+			}
+		}
+
+	}
 	if (OrderedFolders.IsEmpty())
 	{
 		return Result;

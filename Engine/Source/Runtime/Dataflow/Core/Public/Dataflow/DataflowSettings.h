@@ -4,6 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "InputCoreTypes.h"
+#include "Templates/SubclassOf.h"
 
 #include "DataflowSettings.generated.h"
 
@@ -46,10 +47,25 @@ struct FTransformLevelColors
 	FLinearColor BlankColor = FLinearColor(255, 255, 255, 255);
 };
 
+USTRUCT()
+struct FDataflowTemplateSettingsEntry
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Template)
+	TSubclassOf<UObject> ClassType;
+
+	UPROPERTY(EditAnywhere, Category = Template, meta = (ContentDir))
+	FDirectoryPath TemplateFolder;
+};
+
 UCLASS(config = Editor, defaultconfig, meta = (DisplayName = "Dataflow"), MinimalAPI)
 class UDataflowSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
+
+	UPROPERTY(config, EditAnywhere, Category = Templates)
+	TArray<FDataflowTemplateSettingsEntry> TemplateEntries;
 
 	UPROPERTY(config, EditAnywhere, Category = NodeColors)
 	TMap<FName, FNodeColors> NodeColorsMap;
