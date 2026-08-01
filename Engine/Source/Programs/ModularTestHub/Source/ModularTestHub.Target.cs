@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+[SupportedPlatforms("Win64")]
+public class ModularTestHubTarget : TargetRules
+{
+	public ModularTestHubTarget(TargetInfo Target) : base(Target)
+	{
+		Type = TargetType.Editor;
+		bExplicitTargetForType = true;
+		bGenerateProgramProject = true;
+		SolutionDirectory = "Programs/ModularTest";
+		LaunchModuleName = "ModularTestHub";
+		LinkType = TargetLinkType.Modular;
+
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
+
+		bBuildDeveloperTools = true;
+		bUsesSlate = true;
+
+		// Editor targets enable engine plugins by default; keep the hub lean and explicit.
+		bAllowEnginePluginsEnabledByDefault = false;
+
+		EnablePlugins.Add("ModularTestFramework");
+		EnablePlugins.Add("ModularTestResolver");
+		EnablePlugins.Add("ModularTestRunnerEditor");
+		EnablePlugins.Add("ModularTestFrameworkTests");
+		EnablePlugins.Add("ModularTestUnmountFixture");
+		EnablePlugins.Add("ModularTestRunnerUITests");
+
+		string BaseExeName = "ModularTestHub";
+		OutputFile = "Binaries/" + Platform.ToString() + "/" + BaseExeName;
+		if (Configuration != UndecoratedConfiguration)
+		{
+			OutputFile += "-" + Platform.ToString() + "-" + Configuration.ToString();
+		}
+		if (Platform == UnrealTargetPlatform.Win64)
+		{
+			OutputFile += ".exe";
+		}
+	}
+}
