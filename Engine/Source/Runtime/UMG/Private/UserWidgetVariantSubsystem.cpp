@@ -26,13 +26,6 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Variant Resolver Invocations"), STAT_UMG_Varian
 
 namespace UE::UMG::Variants::Private
 {
-	/**
-	 * Process-wide: interface implementation is a per-class property, not per GameInstance. Keyed by
-	 * TObjectKey so a recycled UClass address cannot mis-resolve; stale entries are harmless (they can
-	 * never alias a live class) and the map is bounded in practice by the count of distinct classes.
-	 */
-	static TMap<TObjectKey<UClass>, bool> GClassImplementsResolverCache;
-
 	static int32 GResolveCacheSize = 1024;
 
 	template <typename TCallback>
@@ -79,10 +72,9 @@ void UUserWidgetVariantSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 		bDelegateBound = true;
 	}
 
-	// Cache entries key on TObjectKey; stale UClass entries self-heal into misses on access.
 #if WITH_EDITOR
-	HotReloadHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddUObject(
-		this, &UUserWidgetVariantSubsystem::HandleHotReload);
+	HotReloadHandle = FCoreUObjectDelegates::ReloadCompleteDelegate.AddUObject(this, &UUserWidgetVariantSubsystem::HandleHotReload);
+	ObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddUObject(this, &UUserWidgetVariantSubsystem::HandleObjectsReinstanced);
 #endif
 }
 
@@ -94,6 +86,11 @@ void UUserWidgetVariantSubsystem::Deinitialize()
 		FCoreUObjectDelegates::ReloadCompleteDelegate.Remove(HotReloadHandle);
 		HotReloadHandle.Reset();
 	}
+	if (ObjectsReinstancedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectsReinstanced.Remove(ObjectsReinstancedHandle);
+		ObjectsReinstancedHandle.Reset();
+	}
 #endif
 
 	ResolveCache.Empty(FMath::Max(UE::UMG::Variants::Private::GResolveCacheSize, 1));
@@ -103,20 +100,7 @@ void UUserWidgetVariantSubsystem::Deinitialize()
 
 bool UUserWidgetVariantSubsystem::IsVariantResolverClass(UClass* RequestedClass)
 {
-	if (!RequestedClass)
-	{
-		return false;
-	}
-
-	if (const bool* CachedImpl = UE::UMG::Variants::Private::GClassImplementsResolverCache.Find(RequestedClass))
-	{
-		return *CachedImpl;
-	}
-
-	const bool bImplementsResolver =
-		RequestedClass->ImplementsInterface(UUserWidgetVariantResolver::StaticClass());
-	UE::UMG::Variants::Private::GClassImplementsResolverCache.Add(RequestedClass, bImplementsResolver);
-	return bImplementsResolver;
+	return RequestedClass && RequestedClass->ImplementsInterface(UUserWidgetVariantResolver::StaticClass());
 }
 
 UClass* UUserWidgetVariantSubsystem::ResolveClass(UClass* RequestedClass, UWorld* World, ULocalPlayer* LocalPlayer)
@@ -155,10 +139,8 @@ UClass* UUserWidgetVariantSubsystem::ResolveClass(UClass* RequestedClass, UWorld
 	const FResolveCacheKey Key{ RequestedClass, ContextHash };
 	if (FResolveCacheEntry* Cached = ResolveCache.FindAndTouch(Key))
 	{
-		// Confirm the hit: the key is only a 32-bit hash, so a collision could otherwise return a
-		// different context's result. A cached variant class can also be unloaded while the requested
-		// base stays alive, so resolve it and treat a dead class as a miss. Either path falls through
-		// to recompute and overwrite the slot.
+		// The key is only a 32-bit hash, so confirm the hit against the real context fields.
+		// A hash collision or an unloaded cached class falls through as a miss.
 		if (Cached->OuterWidgetClass == ContextOuterKey && Cached->Payload == Context.Payload)
 		{
 			if (UClass* CachedClass = Cached->ResolvedClass.ResolveObjectPtr())
@@ -178,15 +160,13 @@ UClass* UUserWidgetVariantSubsystem::ResolveClass(UClass* RequestedClass, UWorld
 
 		if (UClass* Candidate = Choice.Get())
 		{
-			// A variant may be a subclass of the requested class or a sibling that shares its
-			// immediate base (the class holding the common contract). Test against that base so
-			// both resolve; UUserWidget is not a valid contract base.
+			// A variant may subclass the requested class or be a sibling under its immediate base,
+			// so validate against that base. UUserWidget itself is not a valid contract base.
 			UClass* const ContractBase = RequestedClass->GetSuperClass();
 			if (Candidate->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
 			{
-				// NewObject on such a class asserts, and CreateInstanceInternal validates only the
-				// originally requested class (and only in non-shipping). Reject here so the path falls
-				// back to RequestedClass, which already passed that validation.
+				// NewObject would assert on such a class, and widget creation only validates the
+				// originally requested class. Fall back to RequestedClass, which already passed.
 				UE_LOG(LogUMGVariant, Warning,
 					TEXT("ResolveVariantClass on %s returned %s which is abstract, deprecated, or replaced; ignoring."),
 					*RequestedClass->GetName(), *Candidate->GetName());
@@ -251,7 +231,12 @@ void UUserWidgetVariantSubsystem::HandleHotReload(EReloadCompleteReason /*Reload
 {
 	// Live Coding / hot reload may have replaced C++ resolver implementations. Invalidate fully.
 	Invalidate();
-	UE::UMG::Variants::Private::GClassImplementsResolverCache.Reset();
+}
+
+void UUserWidgetVariantSubsystem::HandleObjectsReinstanced(const FCoreUObjectDelegates::FReplacementObjectMap& /*ObjectMap*/)
+{
+	// Blueprint recompiles regenerate classes in place, so cached resolutions can go stale without their keys changing.
+	Invalidate();
 }
 #endif
 

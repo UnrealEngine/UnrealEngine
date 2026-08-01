@@ -17,12 +17,8 @@ class UUserWidget;
 class UWorld;
 
 /**
- * UGameInstanceSubsystem that owns the variant resolver hot path and LRU cache.
- *
- * Resolution is reached via FResolveUserWidgetClassDelegate, which dispatches to the subsystem for
- * the call-site World's GameInstance (see DispatchResolveClass). UMG itself does not know about
- * hotfixes, CVars, experiments, or any other selection signal -
- * game code calls Invalidate() whenever its resolver-backing data changes.
+ * Owns the variant resolve hot path and its LRU cache, reached via FResolveUserWidgetClassDelegate.
+ * UMG knows nothing about selection signals; game code calls Invalidate() when its resolver data changes.
  */
 UCLASS(MinimalAPI)
 class UUserWidgetVariantSubsystem : public UGameInstanceSubsystem
@@ -37,18 +33,12 @@ public:
 	UMG_API void Deinitialize() override;
 	//~ End USubsystem
 
-	/**
-	 * Cached opt-in check used at CreateWidget call sites before consulting the delegate.
-	 * Returns false for nullptr and for classes that do not implement IUserWidgetVariantResolver.
-	 */
+	/** Opt-in gate used at widget creation sites before consulting the resolve delegate. */
 	static UMG_API bool IsVariantResolverClass(UClass* RequestedClass);
 
 	/**
-	 * Main entry point. Returns the class that should actually be NewObject'd in place of
-	 * RequestedClass. Callers must gate on IsVariantResolverClass before reaching this.
-	 *
-	 * Builds the merged FUserWidgetVariantContext from the active FScopedUserWidgetVariantContext
-	 * (if any) and the call-site World/LocalPlayer.
+	 * Returns the class to create in place of RequestedClass, resolved under the active scoped
+	 * variant context merged with the call-site World/LocalPlayer. Gate on IsVariantResolverClass first.
 	 */
 	UMG_API UClass* ResolveClass(UClass* RequestedClass, UWorld* World, ULocalPlayer* LocalPlayer);
 
@@ -80,16 +70,8 @@ private:
 	};
 
 	/**
-	 * Cached resolution plus the context discriminators that produced it. The key is only
-	 * (Class, ContextHash), so a 32-bit hash collision between two contexts would otherwise return
-	 * the wrong resolved class. A hit is confirmed by exactly comparing these fields against the
-	 * live context before it is trusted; a genuine collision is treated as a miss and overwrites the
-	 * slot. The fields mirror what FUserWidgetVariantContext::ComputeHash folds in (Payload and the
-	 * outer widget's class); World/LocalPlayer are intentionally excluded from both.
-	 *
-	 * Class pointers are TObjectKey: ResolvedClass resolves to null once the class is unloaded, so a
-	 * stale entry self-heals into a cache miss instead of returning a dead UClass, and OuterWidgetClass
-	 * stays ABA-safe as a discriminator. This is what lets the subsystem drop the manual GC prune.
+	 * Cached resolution plus the context fields that produced it, compared exactly on a hit because
+	 * the key is only a 32-bit hash. TObjectKey turns an unloaded class into a plain cache miss.
 	 */
 	struct FResolveCacheEntry
 	{
@@ -100,11 +82,13 @@ private:
 
 #if WITH_EDITOR
 	void HandleHotReload(EReloadCompleteReason ReloadReason);
+	void HandleObjectsReinstanced(const FCoreUObjectDelegates::FReplacementObjectMap& ObjectMap);
 #endif
 
 	TLruCache<FResolveCacheKey, FResolveCacheEntry> ResolveCache;
 
 #if WITH_EDITOR
 	FDelegateHandle HotReloadHandle;
+	FDelegateHandle ObjectsReinstancedHandle;
 #endif
 };
