@@ -1925,10 +1925,14 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 
 	auto ResolveFilePath = [InFile]() -> FString
 	{
+		// Normalize paths to prevent this from breaking on Unix when Windows style directory separators are added to config.
+		FString NormalizedFile = InFile;
+		FPaths::NormalizeFilename(NormalizedFile);
+
 		// Favor the CWD
-		if (FPaths::FileExists(InFile))
+		if (FPaths::FileExists(NormalizedFile))
 		{
-			return FPaths::ConvertRelativePathToFull(InFile);
+			return FPaths::ConvertRelativePathToFull(NormalizedFile);
 		}
 
 		// Execute Python code within this block
@@ -1939,7 +1943,7 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 			const TArray<FString> PySysPaths = PyUtil::GetSystemPaths();
 			for (const FString& PySysPath : PySysPaths)
 			{
-				const FString PotentialFilePath = PySysPath / InFile;
+				const FString PotentialFilePath = PySysPath / NormalizedFile;
 				if (FPaths::FileExists(PotentialFilePath))
 				{
 					return PotentialFilePath;
@@ -1948,7 +1952,7 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 		}
 
 		// Didn't find a match... we know this file doesn't exist, but we'll use this path in the error reporting
-		return FPaths::ConvertRelativePathToFull(InFile);
+		return FPaths::ConvertRelativePathToFull(NormalizedFile);
 	};
 
 	const FString ResolvedFilePath = ResolveFilePath();
