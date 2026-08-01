@@ -129,6 +129,150 @@ int32 GetVisualStudioVersionForCompiler()
 #endif //_MSVC_VER
 }
 
+/** The extensions of the two interchangeable serialisations of a solution, in the order they are preferred
+  * when both exist on disk. Project file generation writes both forms on every run, so this order is what
+  * decides which one we hand to Visual Studio. The XML .slnx comes first because that is the form current
+  * Visual Studio opens and reports back over DTE, which makes it the path most likely to match an instance
+  * that is already running. The classic .sln stays a fully supported alternative and is used whenever it is
+  * the only form present. Two paths that differ only by one of these still name the same solution.
+  */
+static const TCHAR* const VisualStudioSolutionExtensions[] = { TEXT(".slnx"), TEXT(".sln") };
+
+/** Every extension that names a solution we are willing to open, in the same order of preference. A solution
+  * filter is a distinct view of a solution rather than another serialisation of it, so it is recognised here
+  * but is never treated as equivalent to the solution that it filters.
+  */
+static const TCHAR* const VisualStudioRecognisedSolutionExtensions[] = { TEXT(".slnx"), TEXT(".sln"), TEXT(".slnf") };
+
+/** Does the given filename or path name a solution file that we recognise? */
+static bool IsSolutionFilename(const FString& InFilename)
+{
+	for (const TCHAR* const Extension : VisualStudioRecognisedSolutionExtensions)
+	{
+		if (InFilename.EndsWith(Extension, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/** Remove an interchangeable solution file extension from a path, leaving any other path untouched */
+static FString StripSolutionExtension(const FString& InSolutionPath)
+{
+	for (const TCHAR* const Extension : VisualStudioSolutionExtensions)
+	{
+		if (InSolutionPath.EndsWith(Extension, ESearchCase::IgnoreCase))
+		{
+			return InSolutionPath.LeftChop(FCString::Strlen(Extension));
+		}
+	}
+
+	return InSolutionPath;
+}
+
+/** Compare two solution paths, treating paths that differ only by their solution file extension as naming
+  * the same logical solution. Visual Studio can have a generated solution open as either the classic .sln
+  * or the XML .slnx, and either has to count as a match when deciding whether an instance can be reused.
+  */
+static bool AreSameSolution(const FString& InFirstPath, const FString& InSecondPath)
+{
+	if (InFirstPath.IsEmpty() || InSecondPath.IsEmpty())
+	{
+		return false;
+	}
+
+	if (InFirstPath.Equals(InSecondPath, ESearchCase::IgnoreCase))
+	{
+		return true;
+	}
+
+	/** Only the interchangeable serialisations are allowed to differ by extension. A path that carries no
+	  * such extension to reconcile, such as the directory used by .uproject support, matches exactly or not
+	  * at all, so a directory is never mistaken for a solution file sitting beside it under the same name.
+	  */
+	const FString FirstPathWithoutExtension = StripSolutionExtension(InFirstPath);
+	const FString SecondPathWithoutExtension = StripSolutionExtension(InSecondPath);
+	if ((FirstPathWithoutExtension.Len() == InFirstPath.Len()) || (SecondPathWithoutExtension.Len() == InSecondPath.Len()))
+	{
+		return false;
+	}
+
+	return FirstPathWithoutExtension.Equals(SecondPathWithoutExtension, ESearchCase::IgnoreCase);
+}
+
+/** Does the given process command line reference the requested solution? An empty solution path means we
+  * could not work out which solution to look for, in which case any running instance will do, which is how
+  * the DTE path already treats an empty solution path.
+  */
+static bool DoesCommandLineReferenceSolution(const FString& InCommandLine, const FString& InSolutionPath)
+{
+	if (InSolutionPath.IsEmpty())
+	{
+		return true;
+	}
+
+	if (InCommandLine.Contains(InSolutionPath))
+	{
+		return true;
+	}
+
+	/** A .sln may be open as the equivalent .slnx, or the other way around. A path with no solution
+	  * extension to reconcile, such as the .uproject support directory, only ever matches as-is.
+	  */
+	const FString SolutionPathWithoutExtension = StripSolutionExtension(InSolutionPath);
+	if (SolutionPathWithoutExtension.Len() == InSolutionPath.Len())
+	{
+		return false;
+	}
+
+	for (const TCHAR* const Extension : VisualStudioSolutionExtensions)
+	{
+		if (InCommandLine.Contains(SolutionPathWithoutExtension + Extension))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/** How strongly do we prefer the serialisation that this path names? Lower sorts first. A path that is not
+  * one of the interchangeable serialisations, such as a solution filter, sorts after both of them.
+  */
+static int32 GetSolutionExtensionPreference(const FString& InSolutionPath)
+{
+	for (int32 ExtensionIndex = 0; ExtensionIndex < static_cast<int32>(UE_ARRAY_COUNT(VisualStudioSolutionExtensions)); ++ExtensionIndex)
+	{
+		if (InSolutionPath.EndsWith(VisualStudioSolutionExtensions[ExtensionIndex], ESearchCase::IgnoreCase))
+		{
+			return ExtensionIndex;
+		}
+	}
+
+	return static_cast<int32>(UE_ARRAY_COUNT(VisualStudioSolutionExtensions));
+}
+
+/** Resolve a solution path that carries no extension into the solution file that exists on disk, preferring
+  * the .slnx form when both have been generated. Falls back to the preferred form so that callers which only
+  * report an expected path, such as DoesSolutionExist, still have a path to report when no solution has been
+  * generated yet. Either form on disk resolves, so a branch that only carries a .sln is unaffected.
+  */
+static FString ResolveSolutionPath(const FString& InPathWithoutExtension)
+{
+	for (const TCHAR* const Extension : VisualStudioSolutionExtensions)
+	{
+		const FString CandidatePath = InPathWithoutExtension + Extension;
+		if (FPaths::FileExists(CandidatePath))
+		{
+			return CandidatePath;
+		}
+	}
+
+	return InPathWithoutExtension + VisualStudioSolutionExtensions[0];
+}
+
 int32 GetVisualStudioVersionForSolution(const FString& InSolutionFile)
 {
 	if (FPaths::DirectoryExists(InSolutionFile))
@@ -138,8 +282,22 @@ int32 GetVisualStudioVersionForSolution(const FString& InSolutionFile)
 	}
 	static const FString VisualStudioVersionString = TEXT("# Visual Studio ");
 
+	/** The XML .slnx form carries no format version at all, and it is now the form we prefer to hand out, so
+	  * read the version out of the sibling .sln when project file generation has written one. Without this the
+	  * preference for .slnx would silently downgrade every caller to the compiler based version below.
+	  */
+	FString SolutionFileToParse = InSolutionFile;
+	if (SolutionFileToParse.EndsWith(TEXT(".slnx"), ESearchCase::IgnoreCase))
+	{
+		const FString SiblingSolutionFile = StripSolutionExtension(SolutionFileToParse) + TEXT(".sln");
+		if (FPaths::FileExists(SiblingSolutionFile))
+		{
+			SolutionFileToParse = SiblingSolutionFile;
+		}
+	}
+
 	FString SolutionFileContents;
-	if (FFileHelper::LoadFileToString(SolutionFileContents, *InSolutionFile))
+	if (FFileHelper::LoadFileToString(SolutionFileContents, *SolutionFileToParse))
 	{
 		// Find the format version from the file, it will look like "# Visual Studio 14"
 		const int32 VersionStringStart = SolutionFileContents.Find(VisualStudioVersionString);
@@ -335,7 +493,7 @@ EAccessVisualStudioResult AccessVisualStudioViaDTE(TComPtr<EnvDTE::_DTE>& OutDTE
 							if (SUCCEEDED(TempDTE.FromQueryInterface(__uuidof(EnvDTE::_DTE), ComObject)))
 							{
 								// Get the solution path for this instance
-								// If it equals the solution we would have opened above in RunVisualStudio(), we'll take that
+								// If it names the same solution we would have opened above in RunVisualStudio(), we'll take that
 								TComPtr<EnvDTE::_Solution> Solution;
 								BSTR OutPath = nullptr;
 								if (SUCCEEDED(TempDTE->get_Solution(&Solution)) &&
@@ -344,7 +502,7 @@ EAccessVisualStudioResult AccessVisualStudioViaDTE(TComPtr<EnvDTE::_DTE>& OutDTE
 									FString Filename(OutPath);
 									FPaths::NormalizeFilename(Filename);
 
-									if (Filename == InSolutionPath || InSolutionPath.IsEmpty())
+									if (InSolutionPath.IsEmpty() || AreSameSolution(Filename, InSolutionPath))
 									{
 										OutDTE = TempDTE;
 										AccessResult = EAccessVisualStudioResult::VSInstanceIsOpen;
@@ -461,7 +619,7 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaDTE(const 
 	FString SolutionPath = GetSolutionPath();
 	TArray<VisualStudioLocation> InstalledLocations = GetPrioritizedVisualStudioVersions(SolutionPath);
 
-	// Even if a solution is specified, also check open solutions and make an educated guess about the best path based on the files being requested by finding the corresponding .sln/.slnf files: 
+	// Even if a solution is specified, also check open solutions and make an educated guess about the best path based on the files being requested by finding the corresponding solution files:
 	TArray<FString> CurrentlyOpenedSolutions = RetrieveOpenedVisualStudioSolutionsViaDTE(InstalledLocations);
 	if (!SolutionPath.IsEmpty())
 	{
@@ -841,7 +999,7 @@ TArray<FString> RetrieveOpenedVisualStudioSolutionsViaProcess(const TArray<FVisu
 								FString SolutionName;
 								TArray<FString> SolutionNames;
 								Algo::TransformIf(Tokens, SolutionNames, 
-									[](const FString& InToken) { return InToken.EndsWith(TEXT(".sln"), ESearchCase::IgnoreCase) || InToken.EndsWith(TEXT(".slnf"), ESearchCase::IgnoreCase); },
+									[](const FString& InToken) { return IsSolutionFilename(InToken); },
 									[](const FString& InToken) 
 									{ 
 										FString Filename = InToken.TrimStartAndEnd();
@@ -923,7 +1081,7 @@ EAccessVisualStudioResult AccessVisualStudioViaProcess(::DWORD& OutProcessID, FS
 							if (GetProcessCommandLine(ProcEntry.th32ProcessID, CommandLine))
 							{
 								FPaths::NormalizeFilename(CommandLine);
-								if (CommandLine.Contains(InSolutionPath))
+								if (DoesCommandLineReferenceSolution(CommandLine, InSolutionPath))
 								{
 									OutProcessID = ProcEntry.th32ProcessID;
 									OutExecutablePath = Location.ExecutablePath;
@@ -1056,7 +1214,7 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioSolutionViaProcess()
 
 FString FVisualStudioSourceCodeAccessor::RetrieveSolutionForFileOpenRequests(const TArray<FileOpenRequest>& Requests, const TArray<FString>& CurrentlyOpenedSolutions) const
 {
-	// Based on the files being requested, make an educated guess as to which is the most appropriate solution to open them all by finding the corresponding .sln/.slnf files in the folder hierarchy: 
+	// Based on the files being requested, make an educated guess as to which is the most appropriate solution to open them all by finding the corresponding solution files in the folder hierarchy:
 	struct FSolutionInfo
 	{
 		FSolutionInfo(const FString& InSolutionFile)
@@ -1113,8 +1271,10 @@ FString FVisualStudioSourceCodeAccessor::RetrieveSolutionForFileOpenRequests(con
 			else
 			{
 				TArray<FString> FilesInDirectory;
-				IFileManager::Get().FindFiles(FilesInDirectory, *CurrentPath, TEXT(".sln"));
-				IFileManager::Get().FindFiles(FilesInDirectory, *CurrentPath, TEXT(".slnf"));
+				for (const TCHAR* const Extension : VisualStudioRecognisedSolutionExtensions)
+				{
+					IFileManager::Get().FindFiles(FilesInDirectory, *CurrentPath, Extension);
+				}
 				for (const FString& FileInDirectory : FilesInDirectory)
 				{
 					FString AbsoluteFileName = CurrentPath / FileInDirectory;
@@ -1127,12 +1287,12 @@ FString FVisualStudioSourceCodeAccessor::RetrieveSolutionForFileOpenRequests(con
 
 						for (const FString& OpenedSolution : CurrentlyOpenedSolutions)
 						{
-							if (OpenedSolution.Equals(AbsoluteFileName, ESearchCase::IgnoreCase))
+							if (AreSameSolution(OpenedSolution, AbsoluteFileName))
 							{
 								SolutionInfo->OpenedSolutionState = FSolutionInfo::EOpenedSolutionState::CurrentlyOpenedExactMatch;
 								break;
 							}
-							if (FPaths::GetCleanFilename(OpenedSolution).Equals(FileInDirectory, ESearchCase::IgnoreCase))
+							if (AreSameSolution(FPaths::GetCleanFilename(OpenedSolution), FileInDirectory))
 							{
 								SolutionInfo->OpenedSolutionState = FSolutionInfo::EOpenedSolutionState::CurrentlyOpened;
 							}
@@ -1155,7 +1315,16 @@ FString FVisualStudioSourceCodeAccessor::RetrieveSolutionForFileOpenRequests(con
 		}
 		else if (InLHS.RefCount == InRHS.RefCount)
 		{
-			return (static_cast<uint8>(InLHS.OpenedSolutionState) < static_cast<uint8>(InRHS.OpenedSolutionState));
+			if (InLHS.OpenedSolutionState != InRHS.OpenedSolutionState)
+			{
+				return (static_cast<uint8>(InLHS.OpenedSolutionState) < static_cast<uint8>(InRHS.OpenedSolutionState));
+			}
+
+			/** Both serialisations of one solution are found by the search above and rank identically up to
+			  * this point, so settle the tie on the preferred serialisation rather than leaving the winner to
+			  * the order that the directory happened to be enumerated in.
+			  */
+			return (GetSolutionExtensionPreference(InLHS.SolutionFile) < GetSolutionExtensionPreference(InRHS.SolutionFile));
 		}
 
 		return true;
@@ -1172,7 +1341,7 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaProcess(co
 
 	TArray<VisualStudioLocation> InstalledLocations = GetPrioritizedVisualStudioVersions(SolutionPath);
 
-	// Even if a solution is specified, also check open solutions and make an educated guess about the best path based on the files being requested by finding the corresponding .sln files: 
+	// Even if a solution is specified, also check open solutions and make an educated guess about the best path based on the files being requested by finding the corresponding solution files:
 	TArray<FString> CurrentlyOpenedSolutions = RetrieveOpenedVisualStudioSolutionsViaProcess(InstalledLocations);
 	if (!SolutionPath.IsEmpty())
 	{
@@ -1688,6 +1857,8 @@ bool FVisualStudioSourceCodeAccessor::RunVisualStudioAndOpenSolutionAndFiles(con
 		}
 	}
 
+	UE_LOGF(LogVSAccessor, Log, "No running Visual Studio instance could be reused, launching '%ls' with parameters '%ls'", *ExecutablePath, *Params);
+
 	FProcHandle WorkerHandle = FPlatformProcess::CreateProc(*ExecutablePath, *Params, true, false, false, nullptr, 0, nullptr, nullptr);
 	bool bSuccess = WorkerHandle.IsValid();
 	FPlatformProcess::CloseProc(WorkerHandle);
@@ -1731,7 +1902,7 @@ FString FVisualStudioSourceCodeAccessor::GetSolutionPath() const
 			}
 			else
 			{
-				CachedSolutionPath = CachedSolutionPathOverride + TEXT(".sln");
+				CachedSolutionPath = ResolveSolutionPath(CachedSolutionPathOverride);
 				FPaths::NormalizeFilename(CachedSolutionPath);
 			}
 		}
@@ -1765,7 +1936,7 @@ FString FVisualStudioSourceCodeAccessor::GetSolutionPath() const
 					PrimaryProjectPath = ProjectDir / BaseName;
 				}
 			}
-			CachedSolutionPath = PrimaryProjectPath + TEXT(".sln");
+			CachedSolutionPath = ResolveSolutionPath(PrimaryProjectPath);
 			FPaths::NormalizeFilename(CachedSolutionPath);
 		}
 	}
