@@ -136,5 +136,19 @@ void FChaosClothAssetSelectionToWeightMapNode::Evaluate(UE::Dataflow::FContext& 
 	}
 }
 
+FDataflowNode::FAttributeKey FChaosClothAssetSelectionToWeightMapNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	const FName InSelectionName = FName(*GetValue(Context, &SelectionName));
+	const FName InWeightmapNameStr(WeightMapName.IsEmpty() ? InSelectionName : FName(WeightMapName));
+		
+	return FDataflowNode::FAttributeKey
+	{
+		.AttributeName = FName(InWeightmapNameStr),
+		.GroupName = ClothCollectionGroup::SimVertices3D,
+	};
+}
+
 
 #undef LOCTEXT_NAMESPACE
