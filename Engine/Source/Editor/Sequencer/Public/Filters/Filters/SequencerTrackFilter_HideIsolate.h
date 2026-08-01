@@ -80,6 +80,14 @@ public:
 	bool IsTrackHidden(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
 	bool IsTrackIsolated(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InTrack) const;
 
+	/**
+	 * Returns whether the item passes the parts of this filter that should affect keying.
+	 * Isolation is view-only, but hidden items remain excluded.
+	 *
+	 * @param InItem The item to test against the keying parts of this filter
+	 */
+	bool PassesFilterForKeying(const FSequencerTrackFilterType& InItem) const;
+
 	void EmptyHiddenTracks(const bool bInBroadcastChange = true);
 	void EmptyIsolatedTracks(const bool bInBroadcastChange = true);
 

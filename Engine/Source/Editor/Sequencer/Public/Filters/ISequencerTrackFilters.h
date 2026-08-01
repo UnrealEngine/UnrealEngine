@@ -33,5 +33,11 @@ public:
 
 	virtual bool HasSelectedTracks() const = 0;
 
+	/** @return Filter data driving the view, with all active filters respected, including isolation.
+	 * The data is mutable so filters can cache resolved tracks and objects during evaluation. */
 	virtual FSequencerFilterData& GetFilterData() = 0;
+
+	/** @return Filter data suitable for keying. Isolation is view-only and is ignored, while all other filters are respected.
+	 * Computed on demand and cached until the next filter update. */
+	virtual const FSequencerFilterData& GetFilterDataForKeying() = 0;
 };

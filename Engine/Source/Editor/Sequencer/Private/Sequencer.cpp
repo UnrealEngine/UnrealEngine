@@ -10645,23 +10645,28 @@ void FSequencer::AddSelectedActors()
 
 void FSequencer::SetKey()
 {
-	const TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> Timeline = GetSimpleViewTimeline();
+	using namespace UE::Sequencer;
+
+	// Simple view has its own channel cache and needs its own processing
+	const TSharedPtr<SimpleView::FSimpleViewTimeline> Timeline = GetSimpleViewTimeline();
 	if (Timeline.IsValid() && Timeline->IsInSimpleView())
 	{
 		Timeline->ExecuteSetKeyCommand();
 		return;
 	}
 
-	if (ViewModel->GetSelection()->Outliner.Num() > 0)
+	const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection();
+	if (!Selection.IsValid() || Selection->Outliner.Num() == 0)
 	{
-		using namespace UE::Sequencer;
-
-		FScopedTransaction SetKeyTransaction( NSLOCTEXT("Sequencer", "SetKey_Transaction", "Set Key") );
-
-		const FFrameNumber KeyTime = GetLocalTime().Time.FrameNumber;
-
-		FAddKeyOperation::FromNodes(ViewModel->GetSelection()->Outliner.GetSelected()).Commit(KeyTime, *this);
+		return;
 	}
+
+	const FScopedTransaction SetKeyTransaction(LOCTEXT("SetKey_Transaction", "Set Key"));
+
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>>& SelectedNodes = Selection->Outliner.GetSelected();
+	const FSequencerFilterData& FilterData = GetFilterInterface()->GetFilterDataForKeying();
+	const FFrameNumber KeyTime = GetLocalTime().Time.FrameNumber;
+	FAddKeyOperation::FromNodes(SelectedNodes, FilterData).Commit(KeyTime, *this);
 }
 
 
