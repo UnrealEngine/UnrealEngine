@@ -1,12 +1,16 @@
 #!/bin/sh
 
-zip=$1 shift
-folder=$1 shift
-name=$1 shift
-version=$1 shift
-versionfile=$1 shift
-executable=$1 shift
-rootdir=$1 shift
+# Drop any inherited copies so these stay plain shell variables and are not
+# exported into the SubmitTool process launched at the end of this script.
+unset zip folder name version versionfile executable rootdir
+
+zip=$1; shift
+folder=$1; shift
+name=$1; shift
+version=$1; shift
+versionfile=$1; shift
+executable=$1; shift
+rootdir=$1; shift
 
 executableargs=""
 for var in "$@"
