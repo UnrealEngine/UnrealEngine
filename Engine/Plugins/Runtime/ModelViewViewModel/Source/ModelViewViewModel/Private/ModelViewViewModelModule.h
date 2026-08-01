@@ -5,7 +5,6 @@
 #include "IModelViewViewModelModule.h"
 #include "Stats/Stats.h"
 
-class FMVVMNumericImplicitConverter;
 class IConsoleVariable;
 class UBlueprint;
 
@@ -49,5 +48,4 @@ private:
 #endif
 
 	TArray<TSharedPtr<FMVVMImplicitConverter>> ImplicitConverters;
-	TSharedPtr<FMVVMNumericImplicitConverter> NumericConverter;
 };

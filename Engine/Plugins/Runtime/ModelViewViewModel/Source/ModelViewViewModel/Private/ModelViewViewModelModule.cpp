@@ -2,7 +2,9 @@
 
 #include "ModelViewViewModelModule.h"
 
+#include "Bindings/ImplicitConverters/MVVMColorImplicitConverter.h"
 #include "Bindings/ImplicitConverters/MVVMNumericImplicitConverter.h"
+#include "Bindings/ImplicitConverters/MVVMSoftClassImplicitConverter.h"
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "Types/MVVMExecutionMode.h"
@@ -23,8 +25,11 @@ void FModelViewViewModelModule::StartupModule()
 		CVarDefaultExecutionMode->OnChangedDelegate().AddRaw(this, &FModelViewViewModelModule::HandleDefaultExecutionModeChanged);
 	}
 	
-	NumericConverter = MakeShared<FMVVMNumericImplicitConverter>();
-	RegisterImplicitConverter(NumericConverter.ToSharedRef());
+	// RegisterImplicitConverter takes a TSharedRef and retains it in ImplicitConverters, so the
+	// module doesn't need separate named members to keep these alive.
+	RegisterImplicitConverter(MakeShared<FMVVMNumericImplicitConverter>());
+	RegisterImplicitConverter(MakeShared<FMVVMColorImplicitConverter>());
+	RegisterImplicitConverter(MakeShared<FMVVMSoftClassImplicitConverter>());
 
 #if WITH_EDITOR
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FModelViewViewModelModule::OnPostEngineInit);
@@ -68,9 +73,14 @@ void FModelViewViewModelModule::ShutdownModule()
 		}
 	}
 
-	if (NumericConverter.IsValid())
+	// Copy the array because UnregisterImplicitConverter mutates ImplicitConverters via Remove.
+	TArray<TSharedPtr<FMVVMImplicitConverter>> ConvertersToUnregister = ImplicitConverters;
+	for (const TSharedPtr<FMVVMImplicitConverter>& Converter : ConvertersToUnregister)
 	{
-		UnregisterImplicitConverter(NumericConverter.ToSharedRef());
+		if (Converter.IsValid())
+		{
+			UnregisterImplicitConverter(Converter.ToSharedRef());
+		}
 	}
 
 #if WITH_EDITOR
