@@ -24,6 +24,14 @@ IMPLEMENT_APPLICATION(ModularTestHub, "ModularTestHub");
 FEngineLoop GEngineLoop;
 #endif
 
+static bool IsModularTestRunRequested()
+{
+	const TCHAR* const Cmdline = FCommandLine::Get();
+
+	FString RunValue;
+	return FParse::Value(Cmdline, TEXT("ModularTest.Run="), RunValue) || FParse::Param(Cmdline, TEXT("ModularTest.RunAll"));
+}
+
 int32 RunModularTestHub(const TCHAR* CommandLine)
 {
 	FTaskTagScope Scope(ETaskTag::EGameThread);
@@ -53,6 +61,17 @@ int32 RunModularTestHub(const TCHAR* CommandLine)
 		return Result;
 	}
 
+	const bool bCommandLineRunRequested = IsModularTestRunRequested();
+
+	// The run's own completion is the only thing that ends a tabless boot, and that exit is gated on -Unattended.
+	if (bCommandLineRunRequested && !FParse::Param(FCommandLine::Get(), TEXT("Unattended")))
+	{
+		UE_LOGF(LogModularTestHub, Error, "A command-line test run requires -Unattended; without the Runner tab nothing would end the process.");
+		FPlatformMisc::RequestExitWithStatus(true, 1);
+
+		return 1;
+	}
+
 	Result = GEngineLoop.Init();
 
 	if (Result != 0)
@@ -79,7 +98,8 @@ int32 RunModularTestHub(const TCHAR* CommandLine)
 
 	FPlatformSplash::Hide();
 
-	if (FSlateApplication::IsInitialized())
+	// Without the Hub's own window the only windows left are the ones tests open, and closing those must not end the process.
+	if (FSlateApplication::IsInitialized() && !bCommandLineRunRequested)
 	{
 		FSlateApplication::Get().SetExitRequestedHandler(FSimpleDelegate::CreateLambda([]()
 		{
@@ -89,11 +109,19 @@ int32 RunModularTestHub(const TCHAR* CommandLine)
 
 	FGlobalTabmanager::Get()->SetApplicationTitle(NSLOCTEXT("ModularTestHub", "AppTitle", "Modular Test Hub"));
 
-	const TSharedPtr<SDockTab> RunnerTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId("ModularTestRunnerWindow"));
-	if (!RunnerTab.IsValid())
+	// A live tab can mount plugins mid-run and re-register over the run's own filtered registration, so a command-line run gets no tab.
+	if (bCommandLineRunRequested)
 	{
-		UE_LOGF(LogModularTestHub, Error, "Runner tab failed to spawn; exiting.");
-		return 1;
+		UE_LOGF(LogModularTestHub, Display, "Runner tab skipped for a command-line test run.");
+	}
+	else
+	{
+		const TSharedPtr<SDockTab> RunnerTab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId("ModularTestRunnerWindow"));
+		if (!RunnerTab.IsValid())
+		{
+			UE_LOGF(LogModularTestHub, Error, "Runner tab failed to spawn; exiting.");
+			return 1;
+		}
 	}
 
 	TArray<FString> EnabledNames;

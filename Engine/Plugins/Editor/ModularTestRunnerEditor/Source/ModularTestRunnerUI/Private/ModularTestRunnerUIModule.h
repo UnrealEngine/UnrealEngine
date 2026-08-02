@@ -10,5 +10,5 @@ class FModularTestRunnerUIModule : public IModuleInterface
 public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-	static const FName TabName;
+	MODULARTESTRUNNERUI_API static const FName TabName;
 };

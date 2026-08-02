@@ -2,6 +2,7 @@
 
 #include "ModularTestRunnerUITests.h"
 #include "ModularTestRunnerUICore.h"
+#include "ModularTestRunnerUIModule.h"
 #include "ModularTestViewModel.h"
 #include "TestItems.h"
 #include "TestItemDetails.h"
@@ -11,12 +12,17 @@
 #include "ModularTestRunner.h"
 #include "MTFAutomationShim.h"
 #include "Containers/VersePath.h"
+#include "Framework/Docking/TabManager.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FilterCollection.h"
 #include "Misc/Guid.h"
+#include "Misc/Parse.h"
 #include "Misc/TextFilter.h"
 #include "Modules/ModuleManager.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModularTestRunnerUITests)
 
@@ -2016,6 +2022,26 @@ void UModularTestRunnerUILiveSpec::Define()
 			const FPluginItem* CompanionParentRoot = FindPluginRoot(RootItems, TEXT("ModularTestRunnerEditor"));
 			TEST_REQUIRE_TRUE(TEXT("The companion's own parent lists as a registry-parent root"), CompanionParentRoot != nullptr);
 			TEST_ASSERT_TRUE(TEXT("The empty-MountedRefs fast path never mounts the companion parent"), CompanionParentRoot->GetMountState() == EPluginMountState::Unmounted);
+		});
+	});
+
+	Describe(TEXT("HubRunnerTab"), [this]()
+	{
+		It(TEXT("Hub_CommandLineRunLeavesTheRunnerTabClosed"), [this]()
+		{
+			const TCHAR* const Cmdline = FCommandLine::Get();
+
+			FString RunValue;
+			const bool bRunRequested = FParse::Value(Cmdline, TEXT("ModularTest.Run="), RunValue) || FParse::Param(Cmdline, TEXT("ModularTest.RunAll"));
+
+			// Only the Hub skips the tab for a command-line run; an editor host restores the nomad tab from its saved layout.
+			if (!bRunRequested || FApp::GetName() != TEXT("ModularTestHub"))
+			{
+				return;
+			}
+
+			const TSharedPtr<SDockTab> RunnerTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(FModularTestRunnerUIModule::TabName));
+			TEST_ASSERT_FALSE(TEXT("A command-line test run leaves the Runner tab unspawned, so no interactive mount can replace the run's registration"), RunnerTab.IsValid());
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER
