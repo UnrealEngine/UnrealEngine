@@ -82,13 +82,14 @@ namespace ModularTestViewModel::Private
 		return Entries;
 	}
 
-	constexpr FStringView BackendConfigSection = TEXTVIEW("ModularTestRunnerWindow");
+	constexpr FStringView WindowConfigSection = TEXTVIEW("ModularTestRunnerWindow");
 	constexpr FStringView SelectedBackendConfigKey = TEXTVIEW("SelectedBackend");
+	constexpr FStringView RunCountConfigKey = TEXTVIEW("RunConfigRunCount");
 
 	bool LoadBackendFromConfig(EMTFBackend& OutBackend)
 	{
 		FString StoredValue;
-		if (!GConfig->GetString(BackendConfigSection.GetData(), SelectedBackendConfigKey.GetData(), StoredValue, GEditorPerProjectIni))
+		if (!GConfig->GetString(WindowConfigSection.GetData(), SelectedBackendConfigKey.GetData(), StoredValue, GEditorPerProjectIni))
 		{
 			return false;
 		}
@@ -110,7 +111,18 @@ namespace ModularTestViewModel::Private
 
 	void SaveBackendToConfig(EMTFBackend Backend)
 	{
-		GConfig->SetString(BackendConfigSection.GetData(), SelectedBackendConfigKey.GetData(), LexToString(Backend), GEditorPerProjectIni);
+		GConfig->SetString(WindowConfigSection.GetData(), SelectedBackendConfigKey.GetData(), LexToString(Backend), GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	bool LoadRunCountFromConfig(int32& OutRunCount)
+	{
+		return GConfig->GetInt(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), OutRunCount, GEditorPerProjectIni);
+	}
+
+	void SaveRunCountToConfig(int32 RunCount)
+	{
+		GConfig->SetInt(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), RunCount, GEditorPerProjectIni);
 		GConfig->Flush(false, GEditorPerProjectIni);
 	}
 }
@@ -178,6 +190,12 @@ void FModularTestViewModel::Initialize()
 	{
 		SelectedBackend = PersistedBackend;
 		UMTFEnv::SetRequestedBackendOverride(SelectedBackend);
+	}
+
+	int32 PersistedRunCount = RunCount;
+	if (ModularTestViewModel::Private::LoadRunCountFromConfig(PersistedRunCount))
+	{
+		SetRunCount(PersistedRunCount);
 	}
 }
 
@@ -726,6 +744,14 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 
 	ModularTestRunnerUICore::ApplyPreservedState(RootItems, Preserved, MountedRefSet, bResetCheckDefaultsOnRebuild);
 
+	// A reset re-checks the run-by-default set; a selection handed over before the flip outranks it, and this rebuild can land async.
+	if (bResetCheckDefaultsOnRebuild && PendingCheckedTestKeys.IsSet())
+	{
+		ModularTestRunnerUICore::ApplyCheckedTestKeys(RootItems, PendingCheckedTestKeys.GetValue());
+	}
+
+	PendingCheckedTestKeys.Reset();
+
 	// One-shot: a later ordinary rebuild must preserve checks again.
 	bResetCheckDefaultsOnRebuild = false;
 
@@ -796,7 +822,7 @@ void FModularTestViewModel::SetBackend(EMTFBackend NewBackend)
 		return;
 	}
 
-	// Belt-and-suspenders against a mid-run flip; the window also disables the control while busy.
+	// Belt-and-suspenders against a mid-run flip; the run config popup also disables the control while busy.
 	if (IsRunning() || IsDispatchBusy() || IsMountInFlight())
 	{
 		return;
@@ -808,6 +834,21 @@ void FModularTestViewModel::SetBackend(EMTFBackend NewBackend)
 	ModularTestViewModel::Private::SaveBackendToConfig(NewBackend);
 
 	Refresh(/*bResetCheckDefaults=*/true);
+}
+
+void FModularTestViewModel::SetRunCount(int32 NewRunCount)
+{
+	RunCount = FMath::Clamp(NewRunCount, ModularTestRunnerUICore::MinRunCount, ModularTestRunnerUICore::MaxRunCount);
+}
+
+void FModularTestViewModel::PersistRunCount() const
+{
+	ModularTestViewModel::Private::SaveRunCountToConfig(RunCount);
+}
+
+void FModularTestViewModel::SetPendingCheckedTestKeys(TSet<FName> CheckedKeys)
+{
+	PendingCheckedTestKeys = MoveTemp(CheckedKeys);
 }
 
 UObject* FModularTestViewModel::GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const
@@ -881,6 +922,7 @@ void FModularTestViewModel::RunCheckedTests()
 
 	FModularTestRunParams Params;
 	Params.PluginNames = CheckedPlugins;
+	Params.RunCount = RunCount;
 	Params.TestFilter  = MakeUnique<FModularTestFilter>(FModularTestFilter::FPredicate::CreateLambda(
 	[CheckedRunPaths = MoveTemp(CheckedRunPaths)](const FModularTestFilterCandidate& Candidate)
 	{

@@ -19,6 +19,7 @@ class IDetailsView;
 class SCheckBox;
 class SFilterSearchBox;
 class SHeaderRow;
+class SWindow;
 
 using FTestItemPtr = TSharedPtr<FTestItemBase>;
 
@@ -48,6 +49,9 @@ private:
 	void OnDataChanged();
 	void ReselectRebuiltItem();
 	MODULARTESTRUNNERUI_API FReply OnClickRunButton();
+	MODULARTESTRUNNERUI_API void OpenRunConfigDialog();
+	void CloseRunConfigDialog();
+	void HandleRunConfigAccepted();
 	void OnRunStateChanged() const;
 	MODULARTESTRUNNERUI_API void OnFilterTextChanged(const FText& InText);
 	MODULARTESTRUNNERUI_API void OnTagsFilterTextChanged(const FText& InText);
@@ -77,6 +81,7 @@ private:
 	void OnDetailsToggleCheckStateChanged(ECheckBoxState NewState);
 	MODULARTESTRUNNERUI_API void ToggleDetailsPanel();
 	const FSlateBrush* GetRunAutomationIcon() const;
+	MODULARTESTRUNNERUI_API FSlateColor GetRunAutomationIconColor() const;
 	TSharedRef<SWidget> BuildRunButton();
 	TSharedRef<SWidget> BuildRefreshButton() const;
 	TSharedRef<SWidget> BuildTagsInsertDropdown();
@@ -106,6 +111,9 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<SCheckBox> DetailsToggleCheckbox;
 	bool bDetailsPanelVisible = false;
+
+	// Weak so a dialog closed from its own title bar leaves nothing behind for the next Play to find.
+	TWeakPtr<SWindow> RunConfigWindow;
 
 	TSharedPtr<TFilterCollection<FTestItemPtr> > FilterCollection;
 	TSharedPtr<TTextFilter<FTestItemPtr>> TextFilter;

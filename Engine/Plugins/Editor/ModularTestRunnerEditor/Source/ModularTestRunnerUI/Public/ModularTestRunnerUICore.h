@@ -26,6 +26,10 @@ enum class EPluginMountState : uint8;
 
 namespace ModularTestRunnerUICore
 {
+	// A run count is an in-process pass loop, so an unbounded value burns the whole session instead of failing fast.
+	constexpr int32 MinRunCount = 1;
+	constexpr int32 MaxRunCount = 100;
+
 	struct FRunTally
 	{
 		int32 Total = 0;
@@ -138,6 +142,11 @@ namespace ModularTestRunnerUICore
 
 	// Unset when no item is checkable, so the all-items checkbox has no state to reflect.
 	MODULARTESTRUNNERUI_API TOptional<ECheckBoxState> ComputeAllItemsCheckState(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& PassesFilter = {});
+
+	MODULARTESTRUNNERUI_API TSet<FName> CaptureCheckedTestKeys(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
+
+	// Keys the rebuilt tree no longer carries drop, so a selection cannot outlive the rows it named.
+	MODULARTESTRUNNERUI_API void ApplyCheckedTestKeys(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FName>& CheckedKeys);
 
 	MODULARTESTRUNNERUI_API FText GetPluginStatusSuffix(const FTestItemPtr& Item);
 

@@ -9,6 +9,7 @@
 #include "Filters/GenericFilter.h"
 #include "Filters/SBasicFilterBar.h"
 #include "Filters/SFilterSearchBox.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "InputCoreTypes.h"
@@ -21,6 +22,7 @@
 #include "ModularTestRunnerMenu.h"
 #include "MTFTestContext.h"
 #include "PropertyEditorModule.h"
+#include "SModularTestRunConfigDialog.h"
 #include "Styling/StyleColors.h"
 #include "TestItems.h"
 #include "Widgets/Views/SExpanderArrow.h"
@@ -31,7 +33,6 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Images/SThrobber.h"
@@ -313,33 +314,6 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 			]
 
 			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(8.f, 0.f, 2.f, 0.f)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("BackendLabel", "Backend:"))
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.f, 0.f, 2.f, 0.f)
-			[
-				SNew(SSegmentedControl<EMTFBackend>)
-				.ToolTipText(LOCTEXT("BackendToggleTooltip", "InProcess runs tests inside this editor. MultiProcess spawns worker editor processes; the first MultiProcess run is slower because the worker pool is not prewarmed."))
-				.IsEnabled_Lambda([this]() { return !ViewModel->IsRunning() && !ViewModel->IsDispatchBusy() && !ViewModel->IsMountInFlight(); })
-				.Value_Lambda([this]() { return ViewModel->GetBackend(); })
-				.OnValueChanged_Lambda([this](EMTFBackend NewBackend) { ViewModel->SetBackend(NewBackend); })
-
-				+ SSegmentedControl<EMTFBackend>::Slot(EMTFBackend::InProcess)
-				.Text(LOCTEXT("BackendInProcess", "InProcess"))
-
-				+ SSegmentedControl<EMTFBackend>::Slot(EMTFBackend::MultiProcess)
-				.Text(LOCTEXT("BackendMultiProcess", "MultiProcess"))
-			]
-
-			+ SHorizontalBox::Slot()
 			.FillWidth(1.f)
 			[
 				SNew(SSpacer)
@@ -502,6 +476,9 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 
 SModularTestRunnerWindow::~SModularTestRunnerWindow()
 {
+	// Closing the runner's tab destroys this widget without closing its parent window, which would strand the dialog.
+	CloseRunConfigDialog();
+
 	ModularTestRunnerWindow::Private::SaveExpansionStateToConfig(GetExpansionKeys());
 
 	if (ViewModel.IsValid())
@@ -676,6 +653,7 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildRunButton()
 		[
 			SNew(SImage)
 			.Image(this, &SModularTestRunnerWindow::GetRunAutomationIcon)
+			.ColorAndOpacity(this, &SModularTestRunnerWindow::GetRunAutomationIconColor)
 		]
 
 		// Test count
@@ -1196,11 +1174,74 @@ FReply SModularTestRunnerWindow::OnClickRunButton()
 	}
 	else
 	{
-		// A re-dispatch inside the poll gap would otherwise inherit the cancelled run's flag for its whole duration.
-		bCancelRequested = false;
-		ViewModel->RunCheckedTests();
+		OpenRunConfigDialog();
 	}
 	return FReply::Handled();
+}
+
+void SModularTestRunnerWindow::OpenRunConfigDialog()
+{
+	// Belt-and-suspenders against a mid-run open; the run button routes a live run to Stop before it reaches here.
+	if (ViewModel->IsRunning())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<SWindow> ExistingDialog = RunConfigWindow.Pin())
+	{
+		ExistingDialog->BringToFront();
+		return;
+	}
+
+	const TSharedRef<SModularTestRunConfigDialog> Dialog = SNew(SModularTestRunConfigDialog)
+		.ViewModel(ViewModel)
+		.OnRunRequested(this, &SModularTestRunnerWindow::HandleRunConfigAccepted)
+		.OnCancelRequested(this, &SModularTestRunnerWindow::CloseRunConfigDialog);
+
+	const TSharedRef<SWindow> DialogWindow = SNew(SWindow)
+		.Title(LOCTEXT("RunConfigTitle", "Run Configuration"))
+		.SizingRule(ESizingRule::Autosized)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false)
+		[
+			Dialog
+		];
+
+	DialogWindow->SetWidgetToFocusOnActivate(Dialog->GetInitialFocusWidget());
+
+	const TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow(SharedThis(this));
+	if (ParentWindow.IsValid())
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(DialogWindow, ParentWindow.ToSharedRef());
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(DialogWindow);
+	}
+
+	RunConfigWindow = DialogWindow;
+}
+
+void SModularTestRunnerWindow::CloseRunConfigDialog()
+{
+	const TSharedPtr<SWindow> DialogWindow = RunConfigWindow.Pin();
+
+	// Cleared before the destroy so the teardown this triggers cannot re-enter and destroy the window twice.
+	RunConfigWindow.Reset();
+
+	if (DialogWindow.IsValid())
+	{
+		FSlateApplication::Get().RequestDestroyWindow(DialogWindow.ToSharedRef());
+	}
+}
+
+void SModularTestRunnerWindow::HandleRunConfigAccepted()
+{
+	CloseRunConfigDialog();
+
+	// A re-dispatch inside the poll gap would otherwise inherit the cancelled run's flag for its whole duration.
+	bCancelRequested = false;
+	ViewModel->RunCheckedTests();
 }
 
 void SModularTestRunnerWindow::OnRunStateChanged() const
@@ -1332,6 +1373,17 @@ const FSlateBrush* SModularTestRunnerWindow::GetRunAutomationIcon() const
 {
 	return ViewModel->IsRunning() ? FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.StopTests") 
 		: FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.RunTests");
+}
+
+FSlateColor SModularTestRunnerWindow::GetRunAutomationIconColor() const
+{
+	// Mounting is neither play nor stop, so the icon stays untinted rather than promising a run the click will not start.
+	if (IsInMountMode())
+	{
+		return FSlateColor::UseForeground();
+	}
+
+	return ViewModel->IsRunning() ? FStyleColors::AccentRed : FStyleColors::AccentGreen;
 }
 
 TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const

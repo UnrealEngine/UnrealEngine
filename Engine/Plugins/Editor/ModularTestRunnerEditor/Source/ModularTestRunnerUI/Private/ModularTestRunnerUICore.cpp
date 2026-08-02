@@ -123,6 +123,43 @@ namespace ModularTestRunnerUICore::Private
 			}
 		}
 	}
+
+	void CollectCheckedTestKeys(const TArray<TSharedPtr<FTestItemBase>>& Items, TSet<FName>& CheckedKeys)
+	{
+		for (const TSharedPtr<FTestItemBase>& Item : Items)
+		{
+			if (!Item.IsValid())
+			{
+				continue;
+			}
+
+			if (Item->GetType() == FTestItemBase::EItemType::Test && Item->IsChecked())
+			{
+				CheckedKeys.Add(Item->GetPathKey());
+			}
+
+			CollectCheckedTestKeys(Item->GetChildren(), CheckedKeys);
+		}
+	}
+
+	void ApplyCheckedTestKeysRecursive(const TArray<TSharedPtr<FTestItemBase>>& Items, const TSet<FName>& CheckedKeys)
+	{
+		for (const TSharedPtr<FTestItemBase>& Item : Items)
+		{
+			if (!Item.IsValid())
+			{
+				continue;
+			}
+
+			if (Item->GetType() == FTestItemBase::EItemType::Test)
+			{
+				// A row the new tree reports invalid cannot dispatch, so it must not come back checked.
+				Item->SetChecked(Item->IsValid() && CheckedKeys.Contains(Item->GetPathKey()));
+			}
+
+			ApplyCheckedTestKeysRecursive(Item->GetChildren(), CheckedKeys);
+		}
+	}
 }
 
 namespace ModularTestRunnerUICore
@@ -867,6 +904,19 @@ namespace ModularTestRunnerUICore
 		Private::FoldAllItemsCheckState(RootItems, PassesFilter, Folded);
 
 		return Folded;
+	}
+
+	TSet<FName> CaptureCheckedTestKeys(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
+	{
+		TSet<FName> CheckedKeys;
+		Private::CollectCheckedTestKeys(RootItems, CheckedKeys);
+
+		return CheckedKeys;
+	}
+
+	void ApplyCheckedTestKeys(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FName>& CheckedKeys)
+	{
+		Private::ApplyCheckedTestKeysRecursive(RootItems, CheckedKeys);
 	}
 
 	FText GetPluginStatusSuffix(const FTestItemPtr& Item)

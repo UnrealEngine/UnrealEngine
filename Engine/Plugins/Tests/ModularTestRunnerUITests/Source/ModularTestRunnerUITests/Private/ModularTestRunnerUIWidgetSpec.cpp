@@ -7,6 +7,7 @@
 
 #if WITH_MODULAR_TEST_RUNNER
 
+#include "ModularTestRunnerUICore.h"
 #include "ModularTestViewModel.h"
 #include "TestItems.h"
 #include "TestItemDetails.h"
@@ -21,6 +22,8 @@
 #include "Misc/ScopeExit.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -48,6 +51,11 @@ FText FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(const SModularTest
 bool FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(const SModularTestRunnerWindow& Window)
 {
 	return Window.IsRunButtonEnabled();
+}
+
+FSlateColor FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(const SModularTestRunnerWindow& Window)
+{
+	return Window.GetRunAutomationIconColor();
 }
 
 ECheckBoxState FModularTestRunnerWindowTestAccessor::GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item)
@@ -245,9 +253,69 @@ FText FModularTestRunnerWindowTestAccessor::GetLiveRowElapsedText(const SModular
 	return Window.GetLiveRowElapsedText();
 }
 
+void FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(SModularTestRunnerWindow& Window)
+{
+	Window.OpenRunConfigDialog();
+}
+
+TSharedPtr<SWindow> FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(const SModularTestRunnerWindow& Window)
+{
+	return Window.RunConfigWindow.Pin();
+}
+
+void FModularTestRunnerWindowTestAccessor::SetViewModelRunning(SModularTestRunnerWindow& Window, bool bRunning)
+{
+	Window.ViewModel->Running = bRunning;
+}
+
 void FModularTestRunnerWindowTestAccessor::ReleaseViewModel(SModularTestRunnerWindow& Window)
 {
 	Window.ViewModel.Reset();
+}
+
+FText FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.GetCheckedTestsSummary();
+}
+
+int32 FModularTestRunConfigDialogTestAccessor::GetRunCount(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.GetRunCount();
+}
+
+void FModularTestRunConfigDialogTestAccessor::OnRunCountChanged(SModularTestRunConfigDialog& Dialog, int32 NewRunCount)
+{
+	Dialog.OnRunCountChanged(NewRunCount);
+}
+
+void FModularTestRunConfigDialogTestAccessor::OnRunCountCommitted(SModularTestRunConfigDialog& Dialog, int32 NewRunCount)
+{
+	Dialog.OnRunCountCommitted(NewRunCount, ETextCommit::OnEnter);
+}
+
+bool FModularTestRunConfigDialogTestAccessor::IsRunEnabled(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.IsRunEnabled();
+}
+
+FText FModularTestRunConfigDialogTestAccessor::GetRunButtonToolTip(const SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.GetRunButtonToolTip();
+}
+
+FReply FModularTestRunConfigDialogTestAccessor::OnKeyDown(SModularTestRunConfigDialog& Dialog, const FKeyEvent& KeyEvent)
+{
+	return Dialog.OnKeyDown(FGeometry(), KeyEvent);
+}
+
+FReply FModularTestRunConfigDialogTestAccessor::OnClickRun(SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.OnClickRun();
+}
+
+FReply FModularTestRunConfigDialogTestAccessor::OnClickCancel(SModularTestRunConfigDialog& Dialog)
+{
+	return Dialog.OnClickCancel();
 }
 
 namespace
@@ -502,6 +570,126 @@ namespace
 		}
 
 		ClearPersistedDetailsPanelState();
+	}
+
+	constexpr FStringView WindowConfigSection = TEXTVIEW("ModularTestRunnerWindow");
+	constexpr FStringView RunCountConfigKey = TEXTVIEW("RunConfigRunCount");
+
+	void ClearPersistedRunCount()
+	{
+		GConfig->RemoveKey(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	// Unset separates a key the dialog never wrote from one it wrote as a value.
+	TOptional<int32> ReadPersistedRunCount()
+	{
+		int32 Persisted = 0;
+		if (GConfig->GetInt(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), Persisted, GEditorPerProjectIni))
+		{
+			return Persisted;
+		}
+
+		return TOptional<int32>();
+	}
+
+	void WritePersistedRunCount(int32 RunCount)
+	{
+		GConfig->SetInt(WindowConfigSection.GetData(), RunCountConfigKey.GetData(), RunCount, GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	// The key belongs to whoever runs the spec, so an unset snapshot has to leave it absent rather than written zero.
+	void RestorePersistedRunCount(const TOptional<int32>& Snapshot)
+	{
+		if (Snapshot.IsSet())
+		{
+			WritePersistedRunCount(Snapshot.GetValue());
+			return;
+		}
+
+		ClearPersistedRunCount();
+	}
+
+	constexpr FStringView SelectedBackendConfigKey = TEXTVIEW("SelectedBackend");
+
+	// Initialize applies a persisted backend to the process-wide override, so an It that calls it snapshots, clears, and restores this key.
+	TOptional<FString> ReadPersistedBackend()
+	{
+		FString Persisted;
+		if (GConfig->GetString(WindowConfigSection.GetData(), SelectedBackendConfigKey.GetData(), Persisted, GEditorPerProjectIni))
+		{
+			return Persisted;
+		}
+
+		return TOptional<FString>();
+	}
+
+	void ClearPersistedBackend()
+	{
+		GConfig->RemoveKey(WindowConfigSection.GetData(), SelectedBackendConfigKey.GetData(), GEditorPerProjectIni);
+		GConfig->Flush(false, GEditorPerProjectIni);
+	}
+
+	void RestorePersistedBackend(const TOptional<FString>& Snapshot)
+	{
+		if (Snapshot.IsSet())
+		{
+			GConfig->SetString(WindowConfigSection.GetData(), SelectedBackendConfigKey.GetData(), *Snapshot.GetValue(), GEditorPerProjectIni);
+			GConfig->Flush(false, GEditorPerProjectIni);
+
+			return;
+		}
+
+		ClearPersistedBackend();
+	}
+
+	TSharedPtr<SModularTestRunConfigDialog> FindRunConfigDialog(const SModularTestRunnerWindow& Window)
+	{
+		const TSharedPtr<SWindow> DialogWindow = FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(Window);
+		if (!DialogWindow.IsValid())
+		{
+			return nullptr;
+		}
+
+		return StaticCastSharedPtr<SModularTestRunConfigDialog>(FindDescendantWidget(DialogWindow.ToSharedRef(), TEXT("SModularTestRunConfigDialog")));
+	}
+
+	TSharedPtr<SSpinBox<int32>> FindRunCountSpinBox(const SModularTestRunnerWindow& Window)
+	{
+		const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(Window);
+		if (!Dialog.IsValid())
+		{
+			return nullptr;
+		}
+
+		return StaticCastSharedPtr<SSpinBox<int32>>(FindDescendantWidget(Dialog.ToSharedRef(), TEXT("SSpinBox<int32>")));
+	}
+
+	// Closed here so the popup goes with the It, not with the runner destructor, which runs whenever the last widget reference drops.
+	void DestroyRunConfigDialog(const SModularTestRunnerWindow& Window)
+	{
+		const TSharedPtr<SWindow> DialogWindow = FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(Window);
+		if (DialogWindow.IsValid())
+		{
+			FSlateApplication::Get().DestroyWindowImmediately(DialogWindow.ToSharedRef());
+		}
+	}
+
+	TSharedPtr<SExpandableArea> FindAdvancedArea(const SModularTestRunnerWindow& Window)
+	{
+		const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(Window);
+		if (!Dialog.IsValid())
+		{
+			return nullptr;
+		}
+
+		return StaticCastSharedPtr<SExpandableArea>(FindDescendantWidget(Dialog.ToSharedRef(), TEXT("SExpandableArea")));
+	}
+
+	bool HasBackendControl(const TSharedRef<SWidget>& Root)
+	{
+		return FindDescendantWidget(Root, TEXT("SSegmentedControl<EMTFBackend>")).IsValid();
 	}
 }
 
@@ -1403,6 +1591,35 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_STRING(TEXT("No mountable selection keeps the bare run count"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString(), TEXT("1"));
 		});
 
+		It(TEXT("Widget_RunButtonIconTintTracksTheButtonMode"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_ASSERT_TRUE(TEXT("An idle run-mode button tints its play icon green"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FStyleColors::AccentGreen);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+			TEST_ASSERT_TRUE(TEXT("A live run tints the stop icon red"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FStyleColors::AccentRed);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, false);
+			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
+
+			// Asserting the label beside the tint is what keeps the two from ever disagreeing about which mode the button is in.
+			TEST_REQUIRE_EQUAL_STRING(TEXT("The selection puts the button in mount mode"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString(), TEXT("Mount (1)"));
+			TEST_ASSERT_TRUE(TEXT("Mount mode leaves the icon untinted"), FModularTestRunnerWindowTestAccessor::GetRunAutomationIconColor(*Runner) == FSlateColor::UseForeground());
+		});
+
 		It(TEXT("Widget_MountButtonEnabledInMountMode"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
@@ -1423,6 +1640,468 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			// The wall lives in MountPlugins' dispatch-busy guard, not the enable; parity with the Mount all button.
 			TEST_ASSERT_TRUE(TEXT("Mount mode enables the button in-host"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
+		});
+	});
+
+	// The backend flip that consumes these lives behind SetBackend's dispatch-busy guard, so the tree round trip is proven here instead.
+	Describe(TEXT("CheckedTestKeys"), [this]()
+	{
+		It(TEXT("CheckedTestKeys_CaptureCollectsOnlyCheckedLeaves"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakePlugin(TEXT("Plugin"), EPluginMountState::Mounted);
+			const TSharedPtr<FSuiteItem> Suite = MakeSuiteItem();
+			Plugin->AddChild(Suite);
+
+			const TSharedPtr<FTestCaseItem> CheckedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> ClearedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIFilterLeafTest>());
+			Suite->AddChild(CheckedLeaf);
+			Suite->AddChild(ClearedLeaf);
+
+			CheckedLeaf->SetChecked(true);
+			ClearedLeaf->SetChecked(false);
+			Suite->SetChecked(true);
+
+			const TSet<FName> Captured = ModularTestRunnerUICore::CaptureCheckedTestKeys({ Plugin });
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Only the checked leaf is captured"), Captured.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The captured key names the checked leaf"), Captured.Contains(CheckedLeaf->GetPathKey()));
+			TEST_ASSERT_FALSE(TEXT("The cleared leaf is left out"), Captured.Contains(ClearedLeaf->GetPathKey()));
+			TEST_ASSERT_FALSE(TEXT("A checked container row is not a dispatchable leaf, so it is left out"), Captured.Contains(Suite->GetPathKey()));
+		});
+
+		It(TEXT("CheckedTestKeys_ApplyRestoresCapturedSelectionAndClearsTheRest"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakePlugin(TEXT("Plugin"), EPluginMountState::Mounted);
+			const TSharedPtr<FSuiteItem> Suite = MakeSuiteItem();
+			Plugin->AddChild(Suite);
+
+			const TSharedPtr<FTestCaseItem> KeptLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> RearmedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIFilterLeafTest>());
+			Suite->AddChild(KeptLeaf);
+			Suite->AddChild(RearmedLeaf);
+
+			KeptLeaf->SetChecked(true);
+			RearmedLeaf->SetChecked(false);
+
+			const TSet<FName> Captured = ModularTestRunnerUICore::CaptureCheckedTestKeys({ Plugin });
+
+			// A rebuild re-checks the whole run-by-default set, which is the state the reapply has to undo.
+			KeptLeaf->SetChecked(true);
+			RearmedLeaf->SetChecked(true);
+
+			ModularTestRunnerUICore::ApplyCheckedTestKeys({ Plugin }, Captured);
+
+			TEST_ASSERT_TRUE(TEXT("A captured leaf comes back checked"), KeptLeaf->IsChecked());
+			TEST_ASSERT_FALSE(TEXT("A leaf the user had cleared does not survive the rebuild's defaults"), RearmedLeaf->IsChecked());
+		});
+
+		It(TEXT("CheckedTestKeys_ApplyDropsKeysTheTreeNoLongerCarries"), [this]()
+		{
+			const TSharedPtr<FPluginItem> Plugin = MakePlugin(TEXT("Plugin"), EPluginMountState::Mounted);
+			const TSharedPtr<FSuiteItem> Suite = MakeSuiteItem();
+			Plugin->AddChild(Suite);
+
+			const TSharedPtr<FTestCaseItem> SurvivingLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			Suite->AddChild(SurvivingLeaf);
+
+			SurvivingLeaf->SetChecked(false);
+
+			TSet<FName> CapturedKeys;
+			CapturedKeys.Add(SurvivingLeaf->GetPathKey());
+			CapturedKeys.Add(FName(TEXT("ModularTest.Plugin.GoneSuite.GoneTest")));
+
+			ModularTestRunnerUICore::ApplyCheckedTestKeys({ Plugin }, CapturedKeys);
+
+			TEST_ASSERT_TRUE(TEXT("A key the rebuilt tree still carries is reapplied"), SurvivingLeaf->IsChecked());
+			TEST_ASSERT_EQUAL_INT(TEXT("A key naming a row the rebuild dropped adds no row back"), Suite->GetChildren().Num(), 1);
+		});
+	});
+
+	Describe(TEXT("RunConfigDialog"), [this]()
+	{
+		It(TEXT("Widget_RunConfig_PlayOpensPopupInRunMode"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_REQUIRE_FALSE(TEXT("No selection leaves the run button out of mount mode"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString().Contains(TEXT("Mount")));
+			TEST_REQUIRE_FALSE(TEXT("The popup is absent before the first click"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+
+			FModularTestRunnerWindowTestAccessor::OnClickRunButton(*Runner);
+
+			const TSharedPtr<SWindow> OpenedDialog = FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("A run-mode click opens the run config popup"), OpenedDialog.IsValid());
+			TEST_ASSERT_EQUAL_STRING(TEXT("The popup carries the run configuration title"), OpenedDialog->GetTitle().ToString(), TEXT("Run Configuration"));
+
+			FModularTestRunnerWindowTestAccessor::OnClickRunButton(*Runner);
+
+			TEST_ASSERT_TRUE(TEXT("A second click focuses the open popup instead of spawning another"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner) == OpenedDialog);
+		});
+
+		It(TEXT("Widget_RunConfig_PlayOpensPopupWithoutDispatching"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			// A checked, runnable tree is the only state in which a dispatching Play would actually dispatch, so the guard is worthless without it.
+			TEST_REQUIRE_EQUAL_INT(TEXT("The tree carries a checked test Play could have dispatched"), ViewModel->GetCheckedTestItemsCount(), 1);
+			TEST_REQUIRE_TRUE(TEXT("The viewmodel reports the run as startable"), ViewModel->CanRun());
+
+			FModularTestRunnerWindowTestAccessor::OnClickRunButton(*Runner);
+
+			TEST_ASSERT_TRUE(TEXT("Play opens the popup"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_FALSE(TEXT("Play never starts the run itself, however runnable the tree is"), ViewModel->IsRunning());
+		});
+
+		It(TEXT("Widget_RunConfig_MountModeBypassesPopup"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FPluginItem> UnmountedPlugin = MakePlugin(TEXT("UnmountedPlugin"), EPluginMountState::Unmounted);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::SetTreeSelection(*Runner, UnmountedPlugin);
+			TEST_REQUIRE_EQUAL_STRING(TEXT("A mountable selection puts the button in mount mode"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString(), TEXT("Mount (1)"));
+
+			FModularTestRunnerWindowTestAccessor::OnClickRunButton(*Runner);
+
+			TEST_ASSERT_FALSE(TEXT("A mount-mode click never opens the run config popup"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_EQUAL_STRING(TEXT("The click leaves the button in mount mode"), FModularTestRunnerWindowTestAccessor::GetRunButtonLabel(*Runner).ToString(), TEXT("Mount (1)"));
+		});
+
+		It(TEXT("Widget_RunConfig_RunCarriesRunCountAndClosesPopup"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TOptional<int32> SavedRunCount = ReadPersistedRunCount();
+			ClearPersistedRunCount();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedRunCount(SavedRunCount);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+
+			TEST_ASSERT_TRUE(TEXT("The backend control lives in the popup"), HasBackendControl(Dialog.ToSharedRef()));
+			TEST_ASSERT_FALSE(TEXT("The toolbar no longer carries its own backend control"), HasBackendControl(Runner));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The popup summarises the checked count it is about to run"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("0 tests checked"));
+
+			// The spec host always reads dispatch-busy, so the popup opens here in exactly the state a user sees during someone else's run.
+			TEST_REQUIRE_FALSE(TEXT("Run is disabled while the host reports a dispatch in flight"), FModularTestRunConfigDialogTestAccessor::IsRunEnabled(*Dialog));
+			// The host's dispatch is not this window's run, so the tooltip has to name someone else's run rather than blame a mount or a local Stop.
+			TEST_ASSERT_EQUAL_STRING(TEXT("The disabled Run button says why it is disabled"), FModularTestRunConfigDialogTestAccessor::GetRunButtonToolTip(*Dialog).ToString(), TEXT("Another test run is in progress. Wait for it to finish."));
+
+			FModularTestRunConfigDialogTestAccessor::OnRunCountChanged(*Dialog, 3);
+
+			const TSharedPtr<SSpinBox<int32>> RunCountSpinBox = FindRunCountSpinBox(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts a run count spin box"), RunCountSpinBox.IsValid());
+
+			// The null-renderer host never runs the prepass that binds Slate attributes, so force one before reading the value.
+			RunCountSpinBox->SlatePrepass();
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The spin box renders the configured run count"), RunCountSpinBox->GetValue(), 3);
+			TEST_ASSERT_EQUAL_INT(TEXT("The configured run count reaches the dispatch state the run params read"), ViewModel->GetRunCount(), 3);
+
+			// The spin box can be collapsed behind Advanced, so the multiplier has to reach the always-visible summary line.
+			TEST_ASSERT_EQUAL_STRING(TEXT("A run count above one is surfaced on the summary line"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("0 tests checked, 3 passes"));
+
+			FModularTestRunConfigDialogTestAccessor::OnClickRun(*Dialog);
+
+			TEST_ASSERT_FALSE(TEXT("Run closes the popup"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_FALSE(TEXT("An empty checked set dispatches nothing"), ViewModel->IsRunning());
+		});
+
+		It(TEXT("Widget_RunConfig_RunCountClampsToTheSupportedRange"), [this]()
+		{
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			// The spin box bounds are a UI courtesy; callers reaching the setter directly must not be able to arm a session-long pass loop.
+			ViewModel->SetRunCount(MAX_int32);
+			TEST_ASSERT_EQUAL_INT(TEXT("A huge run count clamps to the supported maximum"), ViewModel->GetRunCount(), ModularTestRunnerUICore::MaxRunCount);
+
+			ViewModel->SetRunCount(0);
+			TEST_ASSERT_EQUAL_INT(TEXT("A zero run count clamps to the supported minimum"), ViewModel->GetRunCount(), ModularTestRunnerUICore::MinRunCount);
+
+			ViewModel->SetRunCount(-5);
+			TEST_ASSERT_EQUAL_INT(TEXT("A negative run count clamps to the supported minimum"), ViewModel->GetRunCount(), ModularTestRunnerUICore::MinRunCount);
+
+			ViewModel->SetRunCount(7);
+			TEST_ASSERT_EQUAL_INT(TEXT("An in-range run count is kept as given"), ViewModel->GetRunCount(), 7);
+		});
+
+		It(TEXT("Widget_RunConfig_SummaryReadsSingularForOneCheckedTest"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A single checked test reads singular"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*Dialog).ToString(), TEXT("1 test checked"));
+
+			// The default run count carries no multiplier to surface, so the section stays out of the way.
+			const TSharedPtr<SExpandableArea> AdvancedArea = FindAdvancedArea(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the advanced section"), AdvancedArea.IsValid());
+			TEST_ASSERT_FALSE(TEXT("A default run count leaves the advanced section collapsed"), AdvancedArea->IsExpanded());
+		});
+
+		It(TEXT("Widget_RunConfig_CancelDispatchesNothing"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TOptional<int32> SavedRunCount = ReadPersistedRunCount();
+			ClearPersistedRunCount();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedRunCount(SavedRunCount);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+
+			FModularTestRunConfigDialogTestAccessor::OnRunCountChanged(*Dialog, 7);
+			FModularTestRunConfigDialogTestAccessor::OnClickCancel(*Dialog);
+
+			TEST_ASSERT_FALSE(TEXT("Cancel closes the popup"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_FALSE(TEXT("Cancel dispatches nothing"), ViewModel->IsRunning());
+			// Cancel is not a rollback: a committed edit stays committed, and this one was never committed to begin with.
+			TEST_ASSERT_FALSE(TEXT("An uncommitted spin box change was never written, so nothing is persisted"), ReadPersistedRunCount().IsSet());
+		});
+
+		It(TEXT("Widget_RunConfig_PersistsLastUsedRunCount"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TOptional<int32> SavedRunCount = ReadPersistedRunCount();
+			const TOptional<FString> SavedBackend = ReadPersistedBackend();
+			ClearPersistedRunCount();
+			ClearPersistedBackend();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedRunCount(SavedRunCount);
+				RestorePersistedBackend(SavedBackend);
+			};
+
+			const TSharedRef<FModularTestViewModel> RunViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> RunRunner = SNew(SModularTestRunnerWindow).InjectedViewModel(RunViewModel);
+			const TSharedRef<SWindow> RunHostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ RunRunner ];
+			FSlateApplication::Get().AddWindow(RunHostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*RunRunner);
+				FSlateApplication::Get().DestroyWindowImmediately(RunHostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*RunRunner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*RunRunner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> RunDialog = FindRunConfigDialog(*RunRunner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), RunDialog.IsValid());
+
+			// Committing the edit is the whole interaction: the value has to survive even though this popup is abandoned rather than run.
+			FModularTestRunConfigDialogTestAccessor::OnRunCountCommitted(*RunDialog, 4);
+
+			const TOptional<int32> PersistedAfterCommit = ReadPersistedRunCount();
+			TEST_REQUIRE_TRUE(TEXT("Committing the run count writes the editor config without a run"), PersistedAfterCommit.IsSet());
+			TEST_ASSERT_EQUAL_INT(TEXT("The persisted run count matches the committed one"), PersistedAfterCommit.GetValue(), 4);
+
+			FModularTestRunConfigDialogTestAccessor::OnClickCancel(*RunDialog);
+			TEST_ASSERT_EQUAL_INT(TEXT("Cancelling the popup does not roll the committed run count back"), ReadPersistedRunCount().Get(0), 4);
+
+			// A viewmodel the window did not inject hydrates through Initialize, so the reload half drives that path rather than the dialog.
+			const TSharedRef<FModularTestViewModel> ReloadViewModel = MakeShared<FModularTestViewModel>();
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("A fresh viewmodel starts at the run count default"), ReloadViewModel->GetRunCount(), 1);
+
+			ReloadViewModel->Initialize();
+			TEST_ASSERT_EQUAL_INT(TEXT("Initialize hydrates the last-used run count from the editor config"), ReloadViewModel->GetRunCount(), 4);
+
+			// A config file is hand-editable, so hydration has to survive a value no spin box could have produced.
+			WritePersistedRunCount(999999);
+
+			const TSharedRef<FModularTestViewModel> ClampedViewModel = MakeShared<FModularTestViewModel>();
+			ClampedViewModel->Initialize();
+
+			TEST_ASSERT_EQUAL_INT(TEXT("An out-of-range persisted run count hydrates clamped"), ClampedViewModel->GetRunCount(), ModularTestRunnerUICore::MaxRunCount);
+
+			const TSharedRef<SModularTestRunnerWindow> ReloadRunner = SNew(SModularTestRunnerWindow).InjectedViewModel(ReloadViewModel);
+			const TSharedRef<SWindow> ReloadHostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ ReloadRunner ];
+			FSlateApplication::Get().AddWindow(ReloadHostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*ReloadRunner);
+				FSlateApplication::Get().DestroyWindowImmediately(ReloadHostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*ReloadRunner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*ReloadRunner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> ReloadDialog = FindRunConfigDialog(*ReloadRunner);
+			TEST_REQUIRE_TRUE(TEXT("The fresh popup hosts the run config dialog"), ReloadDialog.IsValid());
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The popup opens on the hydrated run count"), FModularTestRunConfigDialogTestAccessor::GetRunCount(*ReloadDialog), 4);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The hydrated multiplier is visible on the summary line"), FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(*ReloadDialog).ToString(), TEXT("0 tests checked, 4 passes"));
+
+			// A hydrated multiplier the user cannot see is the trap; the section holding its control has to open with it.
+			const TSharedPtr<SExpandableArea> AdvancedArea = FindAdvancedArea(*ReloadRunner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the advanced section"), AdvancedArea.IsValid());
+			TEST_ASSERT_TRUE(TEXT("A non-default hydrated run count opens the advanced section"), AdvancedArea->IsExpanded());
+		});
+
+		It(TEXT("Widget_RunConfig_EscapeCancelsAndEnterRespectsRunEnablement"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TOptional<int32> SavedRunCount = ReadPersistedRunCount();
+			ClearPersistedRunCount();
+			ON_SCOPE_EXIT
+			{
+				RestorePersistedRunCount(SavedRunCount);
+			};
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+
+			const TSharedPtr<SModularTestRunConfigDialog> Dialog = FindRunConfigDialog(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The popup hosts the run config dialog"), Dialog.IsValid());
+			TEST_REQUIRE_FALSE(TEXT("Run is disabled while the host reports a dispatch in flight"), FModularTestRunConfigDialogTestAccessor::IsRunEnabled(*Dialog));
+
+			const FKeyEvent EnterEvent(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+			const FReply EnterReply = FModularTestRunConfigDialogTestAccessor::OnKeyDown(*Dialog, EnterEvent);
+
+			TEST_ASSERT_FALSE(TEXT("Enter never starts a run the Run button itself refuses"), EnterReply.IsEventHandled());
+			TEST_ASSERT_TRUE(TEXT("Enter on a disabled Run leaves the popup open"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_FALSE(TEXT("Enter on a disabled Run persists nothing"), ReadPersistedRunCount().IsSet());
+
+			const FKeyEvent EscapeEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0);
+			const FReply EscapeReply = FModularTestRunConfigDialogTestAccessor::OnKeyDown(*Dialog, EscapeEvent);
+
+			TEST_ASSERT_TRUE(TEXT("Escape is consumed by the popup"), EscapeReply.IsEventHandled());
+			TEST_ASSERT_FALSE(TEXT("Escape closes the popup"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+			TEST_ASSERT_FALSE(TEXT("Escape takes the cancel path, so it dispatches nothing"), ViewModel->IsRunning());
+		});
+
+		It(TEXT("Widget_RunConfig_RunningRunKeepsStopBehavior"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				DestroyRunConfigDialog(*Runner);
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+
+			TEST_ASSERT_TRUE(TEXT("A live run keeps the button clickable so it can stop the run"), FModularTestRunnerWindowTestAccessor::IsRunButtonEnabled(*Runner));
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+			TEST_ASSERT_FALSE(TEXT("The popup never opens while a run is live"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, false);
+
+			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
+			TEST_ASSERT_TRUE(TEXT("Clearing the run flag is what lets the popup open, so the block above is not vacuous"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
 		});
 	});
 

@@ -9,6 +9,7 @@
 #include "Input/Events.h"
 #include "Input/Reply.h"
 #include "Styling/SlateTypes.h"
+#include "SModularTestRunConfigDialog.h"
 #include "SModularTestRunnerWindow.h"
 #endif // WITH_MODULAR_TEST_RUNNER
 
@@ -16,6 +17,7 @@
 
 class FModularTestViewModel;
 class SCheckBox;
+class SWindow;
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -28,6 +30,7 @@ public:
 	static FReply OnClickRunButton(SModularTestRunnerWindow& Window);
 	static FText GetRunButtonLabel(const SModularTestRunnerWindow& Window);
 	static bool IsRunButtonEnabled(const SModularTestRunnerWindow& Window);
+	static FSlateColor GetRunAutomationIconColor(const SModularTestRunnerWindow& Window);
 	static ECheckBoxState GetCheckState(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static ECheckBoxState GetAllItemsCheckState(const SModularTestRunnerWindow& Window);
 	static FTestItemPtr GetSelectedItem(const SModularTestRunnerWindow& Window);
@@ -69,8 +72,29 @@ public:
 	static EVisibility GetLiveSuiteRowVisibility(const SModularTestRunnerWindow& Window, const FString& SuiteDisplayName);
 	static FText GetLiveRowElapsedText(const SModularTestRunnerWindow& Window);
 
+	static void OpenRunConfigDialog(SModularTestRunnerWindow& Window);
+	static TSharedPtr<SWindow> GetRunConfigWindow(const SModularTestRunnerWindow& Window);
+
+	// Nothing else reaches the viewmodel's run flag without dispatching a real run, and the Stop path only exists while it is set.
+	static void SetViewModelRunning(SModularTestRunnerWindow& Window, bool bRunning);
+
 	// The window destructor cancels the runner via its viewmodel; detach it at teardown so tests do not cancel their own live run.
 	static void ReleaseViewModel(SModularTestRunnerWindow& Window);
+};
+
+// The dialog befriends this class so tests drive its buttons and controls directly, without Slate input simulation.
+class FModularTestRunConfigDialogTestAccessor
+{
+public:
+	static FText GetCheckedTestsSummary(const SModularTestRunConfigDialog& Dialog);
+	static int32 GetRunCount(const SModularTestRunConfigDialog& Dialog);
+	static void OnRunCountChanged(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);
+	static void OnRunCountCommitted(SModularTestRunConfigDialog& Dialog, int32 NewRunCount);
+	static bool IsRunEnabled(const SModularTestRunConfigDialog& Dialog);
+	static FText GetRunButtonToolTip(const SModularTestRunConfigDialog& Dialog);
+	static FReply OnKeyDown(SModularTestRunConfigDialog& Dialog, const FKeyEvent& KeyEvent);
+	static FReply OnClickRun(SModularTestRunConfigDialog& Dialog);
+	static FReply OnClickCancel(SModularTestRunConfigDialog& Dialog);
 };
 
 #endif // WITH_MODULAR_TEST_RUNNER
