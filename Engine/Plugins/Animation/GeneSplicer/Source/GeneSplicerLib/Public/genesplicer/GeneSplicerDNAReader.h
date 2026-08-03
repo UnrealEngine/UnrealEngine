@@ -10,7 +10,7 @@ namespace gs4 {
 /**
     @brief A special purpose DNA Reader type which serves as the output parameter of GeneSplicer.
 */
-class GSAPI GeneSplicerDNAReader : public Reader, public virtual Writer {
+class GeneSplicerDNAReader : public Reader, public virtual Writer {
 public:
     /**
         @brief Factory method for the creation of GeneSplicerDNAReader
@@ -27,17 +27,17 @@ public:
             User is responsible for releasing the returned pointer by calling destroy.
         @see destroy
     */
-    static GeneSplicerDNAReader* create(const dna::Reader* reader, MemoryResource* memRes = nullptr);
+    static GSAPI GeneSplicerDNAReader* create(const dna::Reader* reader, MemoryResource* memRes = nullptr);
     /**
         @brief Method for freeing a GeneSplicerDNAReader instance.
         @param instance
             Instance of GeneSplicerDNAReader to be freed.
         @see create
     */
-    static void destroy(GeneSplicerDNAReader* instance);
+    static GSAPI void destroy(GeneSplicerDNAReader* instance);
 
 protected:
-    virtual ~GeneSplicerDNAReader();
+    GSAPI virtual ~GeneSplicerDNAReader();
 };
 
 }  // namespace gs4
