@@ -256,7 +256,7 @@ struct FMetaHumanAssetDescription
 	 * The total size of all assets
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
-	int32 TotalSize = 0;
+	int64 TotalSize = 0;
 
 	/**
 	 * If present, the verification report for this Asset
@@ -408,10 +408,11 @@ public:
 	 * Updates the stored package dependencies for a MetaHuman Asset
 	 *
 	 * @param Asset The MetaHuman Asset to update
+	 * @param Report If supplied, receives messages about dependencies that can not be packaged.
 	 */
 	UFUNCTION(BlueprintCallable, Category = " MetaHuman | AssetManager ")
 	static UE_API FMetaHumanAssetDescription& UpdateAssetDependencies(UPARAM(ref)
-		FMetaHumanAssetDescription& Asset);
+		FMetaHumanAssetDescription& Asset, UMetaHumanAssetReport* Report = nullptr);
 
 
 	/**
@@ -461,9 +462,9 @@ public:
 
 	/**
 	 * Identifies excludable sub-assets (Grooms, Clothing) within the dependency tree of a parent asset.
-	 * Must be called after UpdateAssetDependencies.
+	 * Sub-assets the user has already excluded are still returned, with bIncluded set to false.
 	 *
-	 * @param Asset The parent asset whose dependencies have been computed
+	 * @param Asset The parent asset to search
 	 * @return Array of excludable sub-assets found in the dependency tree
 	 */
 	static UE_API TArray<FMetaHumanExcludableSubAsset> FindExcludableSubAssets(const FMetaHumanAssetDescription& Asset);

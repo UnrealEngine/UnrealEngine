@@ -231,7 +231,6 @@ private:
 			{
 				constexpr bool bForceRescan = true;
 				IAssetRegistry::GetChecked().ScanPathsSynchronous({SelectedItem->AssetData.PackagePath.ToString()}, bForceRescan);
-				UMetaHumanAssetManager::UpdateAssetDependencies(SelectedItem.Get());
 			}
 
 			VerifyingTask.EnterProgressFrame(1, FText::Format(LOCTEXT("LoadingMessage", "Loading {0}."), FText::FromName(SelectedItem->Name)));
@@ -270,6 +269,14 @@ private:
 
 			TStrongObjectPtr<UMetaHumanAssetReport> LifetimeManager;
 			LifetimeManager.Reset(NewObject<UMetaHumanAssetReport>());
+
+			// AddWarning decides at insertion time whether a warning is promoted to an error, and the refresh
+			// below adds warnings before ApplyAllRules would apply this option.
+			LifetimeManager->SetWarningsAsErrors(VerificationOptions.bTreatWarningsAsErrors);
+
+			UMetaHumanAssetManager::UpdateAssetDependencies(SelectedItem.Get(), LifetimeManager.Get());
+			UMetaHumanAssetManager::UpdateAssetDetails(SelectedItem.Get());
+
 			TStrongObjectPtr<UObject> Asset(SelectedItem->AssetData.GetAsset());
 			VerifyingTask.EnterProgressFrame(1, FText::Format(LOCTEXT("VerifyingMessage", "Verifying {0}."), FText::FromName(SelectedItem->Name)));
 			VerificationCollection->ApplyAllRules(Asset.Get(), LifetimeManager.Get(), VerificationOptions);

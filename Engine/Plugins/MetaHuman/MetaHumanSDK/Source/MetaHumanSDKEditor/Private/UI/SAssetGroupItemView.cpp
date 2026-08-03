@@ -94,9 +94,14 @@ public:
 		PackageName = InPackageName;
 		Name = FPaths::GetBaseFilename(InPackageName.ToString());
 
-		// We want the size on disk for the asset size
-		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName.ToString(), FPackageName::GetAssetPackageExtension());
-		Size = IFileManager::Get().FileSize(*Filename);
+		// We want the size on disk for the asset size. Resolving through DoesPackageExist covers maps,
+		// which do not use the asset package extension, and leaves the size at zero for a package that
+		// can not be found on disk rather than reporting the failure value from FileSize.
+		FString Filename;
+		if (FPackageName::DoesPackageExist(PackageName.ToString(), &Filename))
+		{
+			Size = FMath::Max<int64>(0, IFileManager::Get().FileSize(*Filename));
+		}
 
 		TArray<FAssetData> PackagedAssets;
 		IAssetRegistry::GetChecked().GetAssetsByPackageName(PackageName, PackagedAssets);
@@ -595,7 +600,7 @@ private:
 
 	FText GetItemTotalSize() const
 	{
-		const int Size = CurrentAssetGroup.IsValid() ? CurrentAssetGroup->TotalSize : 0;
+		const int64 Size = CurrentAssetGroup.IsValid() ? CurrentAssetGroup->TotalSize : 0;
 		return FText::AsMemory(Size);
 	}
 

@@ -505,12 +505,13 @@ bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescripti
 	return true;
 }
 
-FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
+FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset, UMetaHumanAssetReport* Report)
 {
 	using namespace UE::MetaHuman::DependencyWalker;
 
 	// Find all dependent packages
 	Asset.DependentPackages.Reset();
+	Asset.TotalSize = 0;
 
 	// Build the seed list separately from DependentPackages so the visitor can grow
 	// DependentPackages freely without aliasing the walker's seed view.
@@ -521,7 +522,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 	// Add in optional WardrobeItem files as dependency roots
 	if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
 	{
-		const FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName, Asset.VerificationReport);
+		const FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName, Report);
 		if (!WardrobeItem.IsNone())
 		{
 			Seeds.Add(WardrobeItem);
@@ -529,7 +530,7 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 		}
 	}
 
-	WalkDependencies(Seeds, [&Asset](const FName& /*Source*/, const FName& Dependency) -> EVisitResult
+	WalkDependencies(Seeds, [&Asset, Report](const FName& Source, const FName& Dependency) -> EVisitResult
 	{
 		// Skip excluded sub-asset roots and their entire dependency subtrees.
 		if (Asset.ExcludedSubAssetRoots.Contains(Dependency))
@@ -542,9 +543,44 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 		{
 			return EVisitResult::Skip;
 		}
+		// The Asset Registry reports soft references as well as hard ones, and a soft reference can
+		// name a package that was never generated or has since been deleted. Such a package can be
+		// neither sized nor archived, so it is not a dependency.
+		FString DependencyFilename;
+		if (!FPackageName::DoesPackageExist(Dependency.ToString(), &DependencyFilename))
+		{
+			if (Report)
+			{
+				FFormatNamedArguments Args;
+				Args.Add(TEXT("ReferencerName"), FText::FromString(FPackageName::GetShortName(Source)));
+				Args.Add(TEXT("MissingName"), FText::FromString(FPackageName::GetShortName(Dependency)));
+				const FText Message = FText::Format(LOCTEXT("MissingDependencyPackage", "{ReferencerName} references {MissingName}, which does not exist in this project and will not be included in the package."), Args);
+				Report->AddWarning({Message, nullptr, Dependency.ToString()});
+			}
+			return EVisitResult::Skip;
+		}
+
+		// A character can soft-reference a level it was authored in. Levels are not shippable MetaHuman
+		// content, and skipping prunes the level's own dependencies along with it.
+		if (DependencyFilename.EndsWith(FPackageName::GetMapPackageExtension()))
+		{
+			return EVisitResult::Skip;
+		}
+
 		Asset.DependentPackages.Add(Dependency);
 		return EVisitResult::Follow;
 	});
+
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		// The seed asset is not filtered by the walk above, so resolve rather than assume the extension
+		// and keep an unresolvable package from poisoning the total.
+		FString FileName;
+		if (FPackageName::DoesPackageExist(Package.ToString(), &FileName))
+		{
+			Asset.TotalSize += FMath::Max<int64>(0, IFileManager::Get().FileSize(*FileName));
+		}
+	}
 
 	return Asset;
 }
@@ -552,15 +588,6 @@ FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMet
 FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHumanAssetDescription& Asset)
 {
 	using namespace UE::MetaHuman::Private;
-
-	// Gather generic data
-	Asset.TotalSize = 0;
-
-	for (const FName& Package : Asset.DependentPackages)
-	{
-		FString FileName = FPackageName::LongPackageNameToFilename(Package.ToString(), FPackageName::GetAssetPackageExtension());
-		Asset.TotalSize += IFileManager::Get().FileSize(*FileName);
-	}
 
 	// Gather type-specific details
 	Asset.Details = {};
@@ -783,10 +810,18 @@ TArray<FMetaHumanExcludableSubAsset> UMetaHumanAssetManager::FindExcludableSubAs
 		return ExcludableSubAssets;
 	}
 
+	// Walk with no exclusions applied. The exclusion set is keyed on the same Wardrobe Item packages
+	// searched for below, and UpdateAssetDependencies drops excluded roots, so discovering from
+	// Asset.DependentPackages would lose a sub-asset as soon as the user excluded it, leaving no way
+	// to include it again.
+	FMetaHumanAssetDescription UnexcludedAsset = Asset;
+	UnexcludedAsset.ExcludedSubAssetRoots.Reset();
+	UpdateAssetDependencies(UnexcludedAsset);
+
 	// Find WardrobeItem packages (WI_*) in the dependency tree.
 	// These represent discrete sub-assets (Grooms, Clothing) that can be individually excluded.
 	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	for (const FName& Package : Asset.DependentPackages)
+	for (const FName& Package : UnexcludedAsset.DependentPackages)
 	{
 		const FString PackageLeaf = FPackageName::GetShortName(Package);
 		if (!PackageLeaf.StartsWith(TEXT("WI_")))
