@@ -337,13 +337,12 @@ bool FMaterialInstanceRenderProxy::GetParameterValue(EMaterialParameterType Type
 		// Substrate general SubsurfaceProfile
 		for (uint32 It = 0, Count = NumSubsurfaceProfileRT(); It < Count; ++It)
 		{
-			const USubsurfaceProfile* SSProfileRT = GetSubsurfaceProfileRT(It);
-			if (ParameterInfo.Name == SubsurfaceProfile::CreateSubsurfaceProfileParameterName(SSProfileRT))
+			if (ParameterInfo.Name == GetSubsurfaceProfileParameterNameRT(It))
 			{
 				check(ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
 
 				// Set the root material Profile, or the profile overriden by any instances.
-				OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(SSProfileOverrideRT ? SSProfileOverrideRT : SSProfileRT);
+				OutValue = SubsurfaceProfile::GetSubsurfaceProfileId(SSProfileOverrideRT ? SSProfileOverrideRT : GetSubsurfaceProfileRT(It));
 				bResult = true;
 				break;
 			}

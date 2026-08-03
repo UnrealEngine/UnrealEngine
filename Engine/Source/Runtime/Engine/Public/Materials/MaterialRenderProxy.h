@@ -224,9 +224,13 @@ public:
 	const USubsurfaceProfile* GetSubsurfaceProfileRT() const { return SubsurfaceProfileRT; }
 
 	// Subsurface profiles
-	void ClearSubsurfaceProfileRT() { SubsurfaceProfilesRT.Empty(); }
-	void AddSubsurfaceProfileRT(const USubsurfaceProfile* Ptr) { SubsurfaceProfilesRT.Add(Ptr); }
+	void ClearSubsurfaceProfileRT() { SubsurfaceProfilesRT.Empty(); SubsurfaceProfilesParameterNamesRT.Empty(); }
+	// ParameterName MUST come from SubsurfaceProfile::CreateSubsurfaceProfileParameterName so it matches the name the
+	// material translator baked into the uniform expression set. Cached at proxy-update time because rebuilding it per
+	// lookup costs two FString allocations plus a name-table hash, on the uniform expression update path.
+	void AddSubsurfaceProfileRT(const USubsurfaceProfile* Ptr, const FName& ParameterName) { SubsurfaceProfilesRT.Add(Ptr); SubsurfaceProfilesParameterNamesRT.Add(ParameterName); }
 	const USubsurfaceProfile* GetSubsurfaceProfileRT(uint32 Index) const { check(Index<uint32(SubsurfaceProfilesRT.Num())); return SubsurfaceProfilesRT[Index]; }
+	const FName& GetSubsurfaceProfileParameterNameRT(uint32 Index) const { check(Index<uint32(SubsurfaceProfilesParameterNamesRT.Num())); return SubsurfaceProfilesParameterNamesRT[Index]; }
 	const uint32 NumSubsurfaceProfileRT() const { return SubsurfaceProfilesRT.Num(); }
 
 	// Specular profiles
@@ -278,6 +282,7 @@ private:
 	/** 0 if not set, game thread pointer, do not dereference, only for comparison */
 	const USubsurfaceProfile* SubsurfaceProfileRT;	// Overrides all SubsurfaceProfilesRT when set, used when set from material instance to respect the legacy workflow
 	TArray<const USubsurfaceProfile*> SubsurfaceProfilesRT;
+	TArray<FName> SubsurfaceProfilesParameterNamesRT;	// Parallel to SubsurfaceProfilesRT
 	TArray<const USpecularProfile*> SpecularProfilesRT;
 	const USpecularProfile* SpecularProfileOverrideRT = nullptr;
 	const UNeuralProfile* NeuralProfileRT;

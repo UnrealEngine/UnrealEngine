@@ -2154,6 +2154,7 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 			{
 				USubsurfaceProfile* Profile = nullptr;
 				FSubsurfaceProfileStruct Settings;
+ 				FName ParameterName;
 			};
 			TArray<FEntry> Entries;
 			for (int32 It = 0, Count = NumSubsurfaceProfileRoot_Internal(); It < Count; ++It)
@@ -2163,6 +2164,7 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 				if (Entry.Profile)
 				{
 					Entry.Settings = Entry.Profile->Settings;
+					Entry.ParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Entry.Profile);
 				}
 			}
 			// For legacy materials not converted to Substrate, the SSS profiles array is not populated. 
@@ -2174,6 +2176,7 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 				if (Entry.Profile)
 				{
 					Entry.Settings = Entry.Profile->Settings;
+					Entry.ParameterName = SubsurfaceProfile::CreateSubsurfaceProfileParameterName(Entry.Profile);
 				}
 			}
 
@@ -2195,7 +2198,7 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 						const uint32 AllocationId = GSubsurfaceProfileTextureObject.AddOrUpdateProfile(Entry.Settings, Entry.Profile);
 						check(AllocationId >= 0 && AllocationId < MAX_SUBSURFACE_PROFILE_COUNT);
 					}
-					InProxy->AddSubsurfaceProfileRT(Entry.Profile);
+					InProxy->AddSubsurfaceProfileRT(Entry.Profile, Entry.ParameterName);
 				}
 
 				if (SubsurfaceProfileOverride)
