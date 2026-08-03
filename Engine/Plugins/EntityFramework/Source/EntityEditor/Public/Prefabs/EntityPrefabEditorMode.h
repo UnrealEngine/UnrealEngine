@@ -109,6 +109,7 @@ public:
 	// Begin UEdMode
 	UE_API virtual void Enter() override;
 	UE_API virtual void Exit() override;
+	UE_API virtual void ModeTick(float DeltaTime) override;
 	UE_API virtual void CreateToolkit() override;
 	UE_API virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override;
 	UE_API virtual bool IsSelectionAllowed(const FTypedElementHandle& InHandle, bool bInSelection) const override;
@@ -225,6 +226,9 @@ private:
 	/** Observers that tag rows added to the active prefab while editing. Registered in Enter(), unregistered in Exit(). */
 	UE::Editor::DataStorage::QueryHandle EntityAddObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ComponentAddObserverQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+
+	/** Set by TEDS observers when an entity or component joins the prefab, triggers update to isolate rendering in next ModeTick. */
+	bool bPendingRenderUpdate = false;
 };
 
 #undef UE_API

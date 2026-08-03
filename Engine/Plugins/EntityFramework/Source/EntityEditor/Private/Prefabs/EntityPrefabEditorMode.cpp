@@ -490,7 +490,9 @@ void UEntityPrefabEditorMode::Exit()
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
 	GUnrealEd->OnPasteActorsEnd().RemoveAll(this);
-	
+
+	bPendingRenderUpdate = false;
+
 	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	checkf(AssetEditorSubsystem != nullptr, TEXT("Expected asset editor subsystem to be non-null."));
 	AssetEditorSubsystem->OnAssetEditorRequestedOpen().RemoveAll(this);
@@ -695,6 +697,8 @@ void UEntityPrefabEditorMode::RegisterEditInPlaceObservers()
 				{
 					Context.AddColumns<FEditInPlaceTag>(Row);
 					EditInPlaceTaggedRows.Add(Row);
+
+					bPendingRenderUpdate = true;
 				}
 			})
 		.Compile());
@@ -709,6 +713,8 @@ void UEntityPrefabEditorMode::RegisterEditInPlaceObservers()
 				{
 					Context.AddColumns<FEditInPlaceTag>(Row);
 					EditInPlaceTaggedRows.Add(Row);
+
+					bPendingRenderUpdate = true;
 				}
 			})
 		.Compile());
@@ -1245,6 +1251,22 @@ void UEntityPrefabEditorMode::OnPasteActors(const TArray<AActor*>& Actors)
 			{
 				UE::SceneGraphAPI::AddEntity(CurrentPrefabEntity, Entity);
 			}
+		}
+	}
+}
+
+void UEntityPrefabEditorMode::ModeTick(float DeltaTime)
+{
+	using namespace EntityPrefabEditorModeLocals;
+
+	Super::ModeTick(DeltaTime);
+
+	if (bPendingRenderUpdate)
+	{
+		bPendingRenderUpdate = false;
+		if (!Entries.IsEmpty())
+		{
+			SetIsolateFlagForSubtree(Entries.Last().TempParent, true);
 		}
 	}
 }

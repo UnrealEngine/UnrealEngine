@@ -30,6 +30,7 @@
 #include "LevelEntity.h" // TODO: remove when not using actor proxy
 #include "MeshEntityComponent.h"
 #include "PhysicsEntityComponent.h"
+#include "Prefabs/EntityPrefabEditorMode.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "TransformEntityComponent.h"
@@ -645,7 +646,37 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 	{
 		return;
 	}
+	verse::entity* LevelEntity = LevelEntityActor->GetLevelEntity();
+	const TArray<TNonNullPtr<verse::entity>>& Entities = LevelEntity->GetEntities();
 	
+	// Figure out what context we're pasting in
+	UObject* OuterForRestoreParent = LevelEntityActor->GetPackage(); // default to level
+	bool bIsInPrefabEditor = InContext.World->WorldType == EWorldType::EditorPreview;
+	bool bIsInEditInPlace = false;
+	if (bIsInPrefabEditor)
+	{
+		if (!ensure(!Entities.IsEmpty()))
+		{
+			return;
+		}
+		OuterForRestoreParent = Entities[0];
+	}
+	else
+	{
+		// See if edit-in-place is active
+		FEditorModeTools& EditorModeTools = GLevelEditorModeTools();
+		if (UEntityPrefabEditorMode* EditInPlaceMode = Cast<UEntityPrefabEditorMode>(
+			EditorModeTools.GetActiveScriptableMode(UEntityPrefabEditorMode::EM_EntityPrefabEditorModeId)))
+		{
+			verse::entity* EditedPrefab = EditInPlaceMode->GetCurrentArchetype();
+			if (ensure(EditedPrefab))
+			{
+				OuterForRestoreParent = EditedPrefab;
+				bIsInEditInPlace = true;
+			}
+		}
+	}
+
 	using namespace EntityElementParseHelpers;
 	while (*CurrentPos < EndPos && FParse::Line(CurrentPos, Line))
 	{
@@ -780,11 +811,6 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 		}
 	}
 	
-	verse::entity* LevelEntity = LevelEntityActor->GetLevelEntity();
-	const TArray<TNonNullPtr<verse::entity>>& Entities = LevelEntity->GetEntities();
-	const bool bIsInPrefabEditor = (!Entities.IsEmpty() && Entities[0]->HasAnyFlags(RF_ArchetypeObject));
-	UObject* OuterForRestoreParent = bIsInPrefabEditor ? (UObject*)Entities[0] : LevelEntityActor->GetPackage();
-
 	// Each entity needs a universally unique name within its outer context, to allow multiple users to create
 	// entities in parallel without name conflicts. Thus, we rename the whole tree after duplication.
 	// This is also the step where the entity is reparented to the destination.  After this step, the PasteShim is no longer useful
@@ -797,7 +823,7 @@ void FEntityElementEditorPasteImporter::Import(FContext& InContext)
 	{
 		if (Record.ImportedEntity)
 		{
-			if (bIsInPrefabEditor)
+			if (bIsInPrefabEditor || bIsInEditInPlace)
 			{
 				Record.ImportedEntity->SetFlags(RF_ArchetypeObject);
 			}
@@ -1278,21 +1304,22 @@ void UEntityElementWorldInterface::CopyElements(TArrayView<const FTypedElementHa
 		verse::entity* ParentEntity = Entity->GetParentNative();
 		if (ParentEntity)
 		{
-			// An entity that is a template indicates that we are copying an entity from the PrefabEditor.
-			//  In that case, we want to fetch only the path relative to the root prefab, so we can apply
-			//  that relative path in the target PrefabEditor.
+			// An entity that is a template indicates that we are copying an entity from the PrefabEditor
+			//  or during edit-in-place. In that case, we want to fetch only the path relative to the root
+			//  prefab, so we can apply that relative path in the target.
 			// Otherwise, (i.e., LevelEditor) we fetch the path relative to the package.
 			const UObject* RootForRelativePath = Entity->GetPackage();
 			if (Entity->IsTemplate())
 			{
-				// At the time of writing this code, we could just go up until we find the CDO, because the CDO gets used in prefab
-				//  editor. However we'll go ahead and instead rely on going up to the last entity before the root (level), so
-				//  that we work even if the CDO itself is no longer used directly.
+				// At the time of writing this code, both edit-in-place and prefab editor use a CDO (in the case of edit-in-place,
+				//  we might actually have a nested CDO situation after a step-in). We go up until we find the CDO. Once that is
+				//  changed, we will need some other marker (likely stored in TEDS) to tell us what the root edited item is.
 				verse::entity* CurrentParent = ParentEntity;
 				verse::entity* NextParent = CurrentParent->GetParentNative();
 				const int32 SanityCheckLimit = 10000;
 				int32 Count = 0;
 				while (ensure(NextParent)
+					&& !CurrentParent->HasAnyFlags(RF_ClassDefaultObject)
 					&& !NextParent->IsRootEntity()
 					&& ensure(Count++ < SanityCheckLimit))
 				{
