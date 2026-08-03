@@ -133,8 +133,17 @@ def apply_patches(patch_dir: Path, roots: dict):
         if len(keys) != 1:
             sys.exit(f"[X] patch {patch.name} spans trees {keys}; split it per tree")
         root = roots[keys.pop()]
-        if subprocess.run(["git", "apply", "-p1", str(patch)], cwd=root, check=False).returncode:
-            sys.exit(f"[X] git apply failed: {patch.name}")
+        # The candidate tree is LF (zip bytes as-is) but P4 materializes the
+        # committed patch with client line endings (CRLF on Windows); git apply
+        # matches context bytes exactly, so normalize the patch to LF first.
+        tf = tempfile.NamedTemporaryFile(suffix=".patch", delete=False)
+        try:
+            with tf:
+                tf.write(patch.read_bytes().replace(b"\r\n", b"\n"))
+            if subprocess.run(["git", "apply", "-p1", tf.name], cwd=root, check=False).returncode:
+                sys.exit(f"[X] git apply failed: {patch.name}")
+        finally:
+            Path(tf.name).unlink(missing_ok=True)
 
 
 def build_candidate(src_root: Path, roots: dict, patch_dir: Path):

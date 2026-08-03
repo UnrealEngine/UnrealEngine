@@ -1,6 +1,8 @@
 @REM Copyright Epic Games, Inc. All Rights Reserved.
 @ECHO OFF
-SETLOCAL EnableExtensions EnableDelayedExpansion
+REM DisableDelayedExpansion (explicit -- SETLOCAL otherwise inherits): no !var!
+REM here, and URL/path arguments must survive verbatim, '!' included.
+SETLOCAL EnableExtensions DisableDelayedExpansion
 REM ============================================================================
 REM  _Download.bat <url> <dest_file> <expected_sha256> [<cache_dir>]
 REM
@@ -10,9 +12,7 @@ REM      FAIL with a message to paste it into VersionManifest.txt (never ship an
 REM      unverified blob).
 REM    * hash mismatch                 -> if the bad file came from a stale cache or
 REM      a corrupt/partial prior download, delete it and re-download ONCE from the
-REM      network (unless -offline); a second mismatch FAILS.
-REM  Honors %OFFLINE%: never reaches the network; requires a present + valid file
-REM  (in <cache_dir> or already at <dest_file>) or fails.
+REM      network; a second mismatch FAILS.
 REM ============================================================================
 SET "URL=%~1"
 SET "DEST=%~2"
@@ -45,11 +45,6 @@ GOTO :fetch
 
 :fetch
 REM Network download (also the retry target after a corrupt-file delete).
-IF DEFINED OFFLINE (
-	ECHO   [X] -offline set but "%FNAME%" not in cache and not at dest. 1>&2
-	ECHO       Warm the cache with an online run first. 1>&2
-	ENDLOCAL & EXIT /B 1
-)
 ECHO   [download] %URL%
 WHERE curl >NUL 2>&1 && (
 	curl -fL --retry 3 -o "%DEST%" "%URL%" || ( DEL /F "%DEST%" 2>NUL & ECHO   [X] download failed. 1>&2 & ENDLOCAL & EXIT /B 1 )
@@ -81,10 +76,10 @@ IF /I "%WANT%"=="TODO_FILL" (
 
 REM On mismatch: a bad file may be a stale cache entry or a corrupt/partial
 REM download. Delete it plus any cache copy and re-download ONCE from the network.
-REM A second mismatch, or -offline, is a hard fail. (Comments kept OUT of the IF
-REM block below: a :: comment inside parentheses breaks cmd's block parsing.)
+REM A second mismatch is a hard fail. (Comments kept OUT of the IF block below:
+REM a :: comment inside parentheses breaks cmd's block parsing.)
 IF /I NOT "%GOT%"=="%WANT%" (
-	IF NOT DEFINED RETRIED IF NOT DEFINED OFFLINE (
+	IF NOT DEFINED RETRIED (
 		ECHO   [retry] SHA256 mismatch for "%FNAME%"; deleting + re-downloading once.
 		DEL /F "%DEST%" 2>NUL
 		IF NOT "%CACHE%"=="" DEL /F "%CACHE%\%FNAME%" 2>NUL

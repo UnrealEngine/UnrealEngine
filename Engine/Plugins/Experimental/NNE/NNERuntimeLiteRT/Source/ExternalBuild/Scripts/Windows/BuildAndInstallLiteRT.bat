@@ -1,6 +1,9 @@
 @REM Copyright Epic Games, Inc. All Rights Reserved.
 @ECHO OFF
-SETLOCAL EnableExtensions
+REM DisableDelayedExpansion (explicit -- SETLOCAL otherwise inherits the
+REM interactive shell's state): the front door must hand _ParseArgs its
+REM arguments verbatim; a delayed-ON context would eat '!' at the CALL line.
+SETLOCAL EnableExtensions DisableDelayedExpansion
 REM ============================================================================
 REM  BuildAndInstallLiteRT.bat -- one-click front door for the NNERuntimeLiteRT
 REM  third-party build/install pipeline. Parse args once, preflight, then run the

@@ -52,7 +52,7 @@ LiteRT.CcSdk.Sha256=7c056c5d701c1e2e1ed6579d7b5c322957421526ac8e9df4cf7feb46faf0
 # pthreadpool from this TensorFlow commit -- listing those separately would create
 # a second lockfile that drifts against TF's. Record only what we override.
 # ---------------------------------------------------------------------------
-TensorFlow.Commit=TODO_FILL
+TensorFlow.Commit=a344c313f75bbe28d00abe63f5d49cd6f233b6d0
 
 # Consumer-side abseil we vendor (under a renamed inline namespace -- see Abseil.InlineNamespace below).
 # Built per platform by NNELiteRTAbseil/BuildForUE/* into the Abseil.Version
@@ -68,6 +68,32 @@ Abseil.Archive=abseil-cpp-20250814.1.zip
 Abseil.Url=https://github.com/abseil/abseil-cpp/archive/refs/tags/20250814.1.zip
 Abseil.Sha256=7a56c409044fe02851302fba09fd00c9e06bd8160278f88e51122c76b44b6c00
 Abseil.InlineNamespace=lts_litert_2_1_4
+
+# ---------------------------------------------------------------------------
+# AotHost cook-box DLLs (LiteRT half), built from the pinned LiteRT source by
+# BuildLiteRT.bat -platform AotHost and submitted as trusted artifacts (no CI
+# rebuild-and-compare). Pins are the golden build's hashes: rebuild, let
+# VerifyArtifacts AotHost print both, paste them here, submit DLLs + pins
+# together. TODO_FILL fails closed at verify. Pin from an AotHost-ONLY
+# invocation -- a combined AotHost,AotHostQualcomm run configures with QAIRT
+# headers and is not the golden configure.
+# ---------------------------------------------------------------------------
+AotHost.LiteRtAotDll.Sha256=3b77090b86bf0f2e2f1261cf96ec4a8f5e40091107e4c61d898190f0b9d4d7b2
+AotHost.LiteRtDll.Sha256=9898fb24e4dd0dcd6638eb7c2243aa44a17868d4aaa28494c6f601e2b12a3dd5
+
+# ---------------------------------------------------------------------------
+# Qualcomm AI Runtime (QAIRT) SDK -- the Qualcomm half of the host NPU AOT
+# compiler set (AotHostQualcomm target; the AotHost half needs no vendor SDK).
+# The SDK root comes from the environment (QAIRT_SDK_ROOT), never a hardcoded
+# path; this pins WHICH SDK is acceptable. The 3 host DLLs are staged into the
+# NNELiteRTNpuQualcomm home and verified against these SHA pins
+# (VerifyArtifacts AotHostQualcomm). NOT committed to the tree until their TPS
+# clears.
+# ---------------------------------------------------------------------------
+Qairt.Version=2.44.0.260225
+Qairt.QnnHtpDll.Sha256=21986e63b483ae446d138ce1c2b2a18ea95d102d87c96f6649c61892cdd14829
+Qairt.HtpPrepareDll.Sha256=ce7eb50f947a93896177e28092c64d9451c80f21c6d3094b6e84f239acc8e65e
+Qairt.QnnSystemDll.Sha256=d7c902ab0e2984ffd038ade18d15a7189abb8231abb969f2be22c1742cc2506f
 
 # ---------------------------------------------------------------------------
 # Toolchain pins. Match the engine's pinned toolset; mismatches surface as

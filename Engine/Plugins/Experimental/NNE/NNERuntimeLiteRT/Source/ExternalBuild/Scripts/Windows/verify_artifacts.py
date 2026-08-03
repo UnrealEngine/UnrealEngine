@@ -88,8 +88,11 @@ def sha256(path: Path) -> str:
 
 
 def file_ok(path: Path) -> bool:
-    """True if path is an existing, non-empty file."""
-    return path.is_file() and path.stat().st_size > 0
+    """True if path is an existing, non-empty file; I/O errors count as absent."""
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
 
 
 def main():
@@ -152,12 +155,18 @@ def main():
     if not file_ok(runtime):
         groups.append(("runtime+SHA", "", [], [f"{rfile} (missing: {runtime})"]))
     else:
-        got = sha256(runtime)
-        if got == runtime_sha:
-            groups.append(("runtime+SHA", "", [f"{rfile}  sha {got[:12]}..ok"], []))
+        # Report an I/O failure (a handle still held by a build step, a
+        # dropped share) as a normal fail entry, not a traceback.
+        try:
+            got = sha256(runtime)
+        except OSError as e:
+            groups.append(("runtime+SHA", "", [], [f"{rfile} (unreadable: {e})"]))
         else:
-            groups.append(("runtime+SHA", "", [],
-                           [f"{rfile} sha {got[:12]}.. != pin {runtime_sha[:12]}.."]))
+            if got == runtime_sha:
+                groups.append(("runtime+SHA", "", [f"{rfile}  sha {got[:12]}..ok"], []))
+            else:
+                groups.append(("runtime+SHA", "", [],
+                               [f"{rfile} sha {got[:12]}.. != pin {runtime_sha[:12]}.."]))
 
     # Render the per-category summary (full file list under --verbose).
     total_ok = total_fail = 0

@@ -6,7 +6,8 @@ upstream CMake path — which is POSIX-shaped, since Windows is Bazel-only upstr
 build under MSVC / clang-cl (Win64-from-source and clang-cl console substrates) and
 cross-compile hosts. They are applied on every platform's
 from-source build; each is a no-op where its guard (`MSVC`/`WIN32`/`LITERT_ENABLE_GPU`)
-doesn't fire.
+doesn't fire — except 06, a deliberate all-platform policy change (no implicit
+vendor-SDK fetch).
 
 | # | LiteRT target | What |
 |---|---------------|------|
@@ -15,11 +16,32 @@ doesn't fire.
 | 03 | `litert/runtime/CMakeLists.txt` | Gate `open_cl_*.cc` (need `CL/cl.h`) behind `LITERT_ENABLE_GPU` so the CPU-only build needs no OpenCL headers. |
 | 04 | `litert/core/model/CMakeLists.txt` | Prefer a host `flatc.exe` over the no-extension `flatc` (a Windows cross-host can't `cmd /C` an extension-less path). |
 | 05 | `litert/vendors/CMakeLists.txt` | Same host-`flatc.exe` preference as 04 for the vendor dispatch-library path (`_litert_add_dispatch_so`, MediaTek schema generation). |
+| 06 | `litert/vendors/CMakeLists.txt` | Drop upstream's implicit vendor-SDK fetches (configure-time downloads of the Qualcomm QAIRT zip, MediaTek NeuroPilot archive, and Samsung LiteCore tarball whenever the matching `*_HEADERS_DIR` is unset), and default `LITERT_ENABLE_SAMSUNG` to OFF like Qualcomm. SDK headers must be provided explicitly; without them every vendor target stays off. |
 
 These are upstream-patch candidates. Pins: see `../VersionManifest.txt`
 (`LiteRT.GitTag` / `LiteRT.GitCommitSha`) — patches are authored against that
 commit and re-verify on clone. If a bump shifts surrounding lines, regenerate the
 hunk headers/context.
+
+## AotHost patches (`Aot/`)
+
+Applied **only when an AOT token (`AotHost` / `AotHostQualcomm`) is requested**
+(the subdir keeps them out of the base `0*.patch` glob). They make the NPU compiler path — which the CPU-only
+runtime builds never compile — build under MSVC, and add the `LiteRtAot` C-ABI
+DLL target (sources versioned at `../AotCApi/`, copied into the clone's
+`litert/tools/aot_c_api/` by `:prepare_source`). File-disjoint from the base set;
+every hunk is `_WIN32`/`WIN32`/`LITERT_ENABLE_NPU`-guarded, so Linux/Android
+output is byte-identical and a shared clone stays valid for console builds in the
+same invocation.
+
+| # | LiteRT target | What |
+|---|---------------|------|
+| 01 | `litert/c/CMakeLists.txt` | WIN32 link branch: export the C API via the curated `windows_exported_symbols.def` (MSVC has no `--whole-archive`), generating the `LiteRt.lib` import lib transitive consumers link against. |
+| 02 | `litert/vendors/qualcomm/compiler/CMakeLists.txt` | WIN32 link branch for `qnn_compiler_plugin` (upstream had only APPLE/UNIX), mirroring the APPLE set via the `LiteRt.dll` import lib. |
+| 03 | `litert/vendors/qualcomm/qnn_manager.cc` | `_WIN32` POSIX `setenv` shim (`_putenv_s`) for the `ADSP_LIBRARY_PATH` call sites. |
+| 04 | `litert/vendors/qualcomm/compiler/qnn_compose_graph.cc` | Portable `alloca` include: `<malloc.h>` on `_WIN32` (defines `alloca` as `_alloca`), `<alloca.h>` elsewhere. `alloca` is currently unused in the file. |
+| 05 | `litert/cc/internal/litert_shared_library_windows.h` | `DlOpen`: also try the `.dll` candidate with the `lib` prefix stripped — QAIRT's Windows DLLs drop it (`QnnSystem.dll`, not `libQnnSystem.dll`). |
+| 06 | `litert/tools/CMakeLists.txt` | Add the `LiteRtAot` SHARED C-ABI target (same link set as `apply_plugin_main`), gated on `LITERT_ENABLE_NPU`. |
 
 ## Vendored-header patches (`VendoredHeaders/`)
 

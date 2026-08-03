@@ -1,6 +1,8 @@
 @REM Copyright Epic Games, Inc. All Rights Reserved.
 @ECHO OFF
-SETLOCAL EnableExtensions EnableDelayedExpansion
+REM DisableDelayedExpansion (explicit -- SETLOCAL otherwise inherits): no !var!
+REM here, and the source/work-dir path arguments must survive verbatim.
+SETLOCAL EnableExtensions DisableDelayedExpansion
 REM ============================================================================
 REM  _BuildHostFlatc.bat <litert_src> <work_dir>
 REM
@@ -24,6 +26,9 @@ IF EXIST "%FLATC%" (
 )
 
 SET "HOSTBUILD=%WORK%\host-flatc-build"
+REM A stale FETCHCONTENT_FULLY_DISCONNECTED=ON left in an existing CMake cache
+REM blocks every FetchContent download (cache vars persist); -U it up front.
+SET "NETWORK_CONFIGURE_ARG=-UFETCHCONTENT_FULLY_DISCONNECTED"
 IF NOT DEFINED VCVARSALL_PATH (
 	ECHO   [X] VCVARSALL_PATH not set -- run via BuildAndInstallLiteRT.bat ^(preflight exports it^) or set it. 1>&2
 	ENDLOCAL & EXIT /B 1
@@ -34,6 +39,7 @@ REM Configure the tflite tree natively just far enough to build the flatc target
 cmake -G Ninja -S "%LITERT_SRC%\tflite" -B "%HOSTBUILD%" ^
 	-DCMAKE_BUILD_TYPE=Release ^
 	-DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
+	%NETWORK_CONFIGURE_ARG% ^
 	-DTFLITE_ENABLE_XNNPACK=OFF -DTFLITE_ENABLE_GPU=OFF || ( ENDLOCAL & EXIT /B 1 )
 
 cmake --build "%HOSTBUILD%" --target flatc || ( ENDLOCAL & EXIT /B 1 )

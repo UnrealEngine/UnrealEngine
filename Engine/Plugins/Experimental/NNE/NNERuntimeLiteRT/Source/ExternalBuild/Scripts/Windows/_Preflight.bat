@@ -1,6 +1,9 @@
 @REM Copyright Epic Games, Inc. All Rights Reserved.
 @ECHO OFF
-SETLOCAL EnableExtensions EnableDelayedExpansion
+REM DisableDelayedExpansion (explicit -- SETLOCAL otherwise inherits): this
+REM script uses no !var! and consumes env paths (QAIRT_SDK_ROOT, VCVARSALL_PATH)
+REM that must be tested and printed verbatim, '!' included.
+SETLOCAL EnableExtensions DisableDelayedExpansion
 REM ============================================================================
 REM  _Preflight.bat -- validate the host toolchain before any long build runs.
 REM
@@ -8,8 +11,9 @@ REM  Reads pins from VersionManifest.txt (via _ReadManifest.bat) and checks the
 REM  tools each requested target needs. Fails early with a remediation message
 REM  instead of dying 20 minutes into a CMake configure.
 REM
-REM  Expects the _ParseArgs exports already in the environment: BUILD_WIN64,
-REM  BUILD_ANDROID, PLATFORM_LIST, DO_INSTALL, P4_ENABLED, REQUIRE_P4.
+REM  Expects the _ParseArgs exports already in the environment: BUILD_ANDROID,
+REM  BUILD_AOTHOST_QUALCOMM, PLATFORM_LIST, UE5_ROOT, DO_INSTALL, P4_ENABLED,
+REM  REQUIRE_P4.
 REM ============================================================================
 IF NOT DEFINED ARGS_PARSED ( ECHO _Preflight: run via the front door ^(args not parsed^).>&2 & EXIT /B 1 )
 
@@ -32,7 +36,13 @@ REM vcvarsall -- needed for every Windows-host compile (Win64 + host flatc + any
 REM clang-cl console substrate). Exported past ENDLOCAL below so the build
 REM phases (_BuildHostFlatc + the BuildForUE bats) use the validated path.
 IF NOT DEFINED VCVARSALL_PATH CALL :find_vcvarsall
-IF DEFINED VCVARSALL_PATH (
+REM Same policy as QAIRT_SDK_ROOT below: the value feeds BuildLiteRT, which
+REM runs under delayed expansion, so a '!' in it would be corrupted there.
+SET "BANG_CHECK=x%VCVARSALL_PATH%"
+IF NOT "%BANG_CHECK%"=="%BANG_CHECK:!=%" (
+	ECHO   [X] VCVARSALL_PATH must not contain '!' ^(the build scripts run under cmd delayed expansion^). 1>&2
+	SET "FAIL=1"
+) ELSE IF DEFINED VCVARSALL_PATH (
 	ECHO   [ok] vcvarsall : "%VCVARSALL_PATH%"
 ) ELSE (
 	ECHO   [X] vcvarsall.bat not found; set VCVARSALL_PATH to your VS vcvarsall.bat. 1>&2
@@ -41,6 +51,9 @@ IF DEFINED VCVARSALL_PATH (
 
 REM Android.
 IF DEFINED BUILD_ANDROID CALL :check_android
+
+REM AotHostQualcomm. The plain AotHost set needs only the always-required tools.
+IF DEFINED BUILD_AOTHOST_QUALCOMM CALL :check_qairt
 
 REM Consoles.
 REM The base tree stays platform-agnostic (no NDA names here). Each console
@@ -114,6 +127,53 @@ IF EXIST "%LOCALAPPDATA%\Android\Sdk\ndk\" (
 ECHO   [X] Android requested but ANDROID_NDK_ROOT unset and no SDK NDK found. 1>&2
 ECHO       Floor: NDK %M_Android_NdkVersionFloor%. 1>&2
 SET "FAIL=1"
+GOTO :eof
+
+:check_qairt
+REM The Qualcomm AI Runtime (QAIRT) SDK supplies the QNN headers the NPU compile
+REM links against and the 3 host DLLs the vendor plugin dlopens. Root comes from
+REM the environment -- never a hardcoded machine path; version pinned in the
+REM manifest (Qairt.Version). Fail closed on any missing piece.
+IF NOT DEFINED M_Qairt_Version (
+	ECHO   [X] VersionManifest.txt Qairt.Version is missing or empty. 1>&2
+	SET "FAIL=1"
+	GOTO :eof
+)
+IF NOT DEFINED QAIRT_SDK_ROOT (
+	ECHO   [X] AotHostQualcomm requested but QAIRT_SDK_ROOT is unset. 1>&2
+	ECHO       Point it at the QAIRT SDK root ^(manifest pin: %M_Qairt_Version%^). 1>&2
+	SET "FAIL=1"
+	GOTO :eof
+)
+REM The value feeds BuildLiteRT, which runs under delayed expansion; a '!' in
+REM it would be corrupted there. Fail closed here (same policy as _ParseArgs).
+SET "BANG_CHECK=x%QAIRT_SDK_ROOT%"
+IF NOT "%BANG_CHECK%"=="%BANG_CHECK:!=%" (
+	ECHO   [X] QAIRT_SDK_ROOT must not contain '!' ^(the build scripts run under cmd delayed expansion^). 1>&2
+	SET "FAIL=1"
+	GOTO :eof
+)
+IF NOT EXIST "%QAIRT_SDK_ROOT%\include\QNN\QnnLog.h" (
+	ECHO   [X] QAIRT_SDK_ROOT lacks include\QNN\QnnLog.h: "%QAIRT_SDK_ROOT%". 1>&2
+	SET "FAIL=1"
+	GOTO :eof
+)
+SET "QAIRT_MISSING_DLL="
+FOR %%D IN (QnnHtp.dll HtpPrepare.dll QnnSystem.dll) DO (
+	IF NOT EXIST "%QAIRT_SDK_ROOT%\lib\x86_64-windows-msvc\%%D" SET "QAIRT_MISSING_DLL=%%D"
+)
+IF DEFINED QAIRT_MISSING_DLL (
+	ECHO   [X] QAIRT host DLL missing: lib\x86_64-windows-msvc\%QAIRT_MISSING_DLL% under "%QAIRT_SDK_ROOT%". 1>&2
+	SET "FAIL=1"
+	GOTO :eof
+)
+REM Soft version reconciliation: warn when the pinned version string appears
+REM nowhere in the SDK root path (the community SDK installs into a versioned
+REM dir). The SHA pins in the manifest are the hard check (VerifyArtifacts).
+ECHO "%QAIRT_SDK_ROOT%" | FINDSTR /C:"%M_Qairt_Version%" >NUL || (
+	ECHO   [warn] QAIRT_SDK_ROOT path does not mention manifest Qairt.Version=%M_Qairt_Version%; DLL SHA pins will decide.
+)
+ECHO   [ok] QAIRT SDK : "%QAIRT_SDK_ROOT%"
 GOTO :eof
 
 :check_console

@@ -30,6 +30,12 @@ Scripts\Windows\BuildAndInstallLiteRT.bat -clean -dry-run
 
 :: just re-check the deliverables exist + match their SHA pins
 Scripts\Windows\VerifyArtifacts.bat Win64
+
+:: LiteRT AOT host set (LiteRtAot.dll + LiteRt.dll; no vendor SDK needed)
+Scripts\Windows\BuildAndInstallLiteRT.bat -platform AotHost -build
+
+:: Qualcomm cook set (vendor compiler plugin + QAIRT host DLLs; needs QAIRT_SDK_ROOT)
+Scripts\Windows\BuildAndInstallLiteRT.bat -platform AotHostQualcomm -build
 ```
 
 ---
@@ -68,14 +74,14 @@ needed for the Win64/Android prebuilt path.)_
 
 | Option | Effect |
 |---|---|
-| `-platform <list>` | `Win64` (default) · `Android` · `Auto` (Win64 + consoles) · `All` (+ Android) · explicit target names |
+| `-platform <list>` | `Win64` (default) · `Android` · `AotHost` · `AotHostQualcomm` · `Auto` (Win64 + consoles) · `All` (+ Android) · explicit target names — the `AotHost*` tokens are never part of `Auto`/`All` (`AotHostQualcomm` needs the QAIRT SDK, exactly as Android needs the NDK) |
+| `-aot-stage-dir <path>` | flat single-dir dev stage for the `AotHost*` tokens (no P4; default = split in-tree staging into the plugin's `Binaries\ThirdParty` homes; point a cook machine's `LITERT_AOT_DIR` at the flat dir) |
 | `-build` / `-install` | run only that phase (default: both) |
 | `-stage-only` / `-no-p4` | write artifacts into the tree, skip Perforce |
 | `-require-p4` | fail (not warn) if no reachable P4 workspace |
 | `-p4-cl <n>` / `-p4-desc "<t>"` | reuse a changelist / set its description |
 | `-clean` | wipe each target's deliverable homes first (forces a from-scratch rebuild) |
 | `-dry-run` | preview copies / would-open files; no writes, no P4 |
-| `-offline` | never touch the network (needs a warmed download cache) |
 | `-allow-dirty-source` | use a dirty cloned source tree as-is (else it hard-resets to the pinned tag) |
 | `-dir <path>` | scratch/build dir (default `<plugin>\Intermediate\LiteRTExternalBuild`) |
 | `-help` | full usage |
@@ -90,7 +96,7 @@ needed for the Win64/Android prebuilt path.)_
 |---|---|
 | `BuildAndInstallLiteRT.bat` | front door — parse → preflight → build → install |
 | `VendorCcSdk.bat [-verify]` | (re)vendor the C++ SDK source; `-verify` = drift check only |
-| `VerifyArtifacts.bat [Win64\|Android] [-v]` | assert deliverables exist + runtime SHA matches |
+| `VerifyArtifacts.bat [Win64\|Android\|AotHost\|AotHostQualcomm] [-stage-dir <dir>] [-v]` | assert deliverables exist + SHA pins match; `-stage-dir` = verify a flat AotHost* dev stage instead of the in-tree homes |
 | `BuildLiteRT.bat` / `InstallLiteRT.bat` | the two phases standalone (the front door is preferred) |
 
 **Don't call directly** (helpers): `_ParseArgs` · `_Preflight` · `_ReadManifest` · `_Download` ·
@@ -101,8 +107,39 @@ needed for the Win64/Android prebuilt path.)_
 ## Prereqs (on host PATH)
 
 `git`, `cmake` (≥ the floor in `VersionManifest.txt`), `ninja`, `python`, VS 2022
-`vcvarsall.bat`. Android targets also need an NDK. `_Preflight.bat` checks these and fails
-early with exactly what's missing.
+`vcvarsall.bat`. Android targets also need an NDK; `AotHostQualcomm` needs the
+QAIRT SDK (`QAIRT_SDK_ROOT` env, version + DLL SHA pins in the manifest) —
+`AotHost` does not. `_Preflight.bat` checks these and fails early with exactly
+what's missing.
+
+## AotHost / AotHostQualcomm (host NPU AOT compiler set)
+
+Two independent pipeline tokens build the cook-box set from source (NPU CMake,
+shared isolated `aot-host` build dir) and stage it into the plugin's in-tree
+homes. `AotHost` needs no vendor SDK -- the LiteRT half is rebuildable from
+LiteRT source alone; only `AotHostQualcomm` requires `QAIRT_SDK_ROOT`:
+
+| Token | Home | Files | Origin |
+|---|---|---|---|
+| `AotHost` | `Binaries/ThirdParty/NNELiteRTAotHost/Win64` + `Source/ThirdParty/NNELiteRTAotHost/Internal` | `LiteRtAot.dll`, `LiteRt.dll` (separate home from the GCS-prebuilt runtime `libLiteRt.dll` under `NNELiteRT`); `LiteRtAot.h` (the C-ABI header the UBT module compiles consumers against) | LiteRT source |
+| `AotHostQualcomm` | `Binaries/ThirdParty/NNELiteRTNpuQualcomm/Win64` | `LiteRtCompilerPlugin_Qualcomm.dll` + `QnnHtp.dll`, `HtpPrepare.dll`, `QnnSystem.dll` | LiteRT source + QAIRT SDK |
+
+The UE editor's cook-time AOT path (`NNERuntimeLiteRTAotCompiler.cpp`, landing with
+the UE-side NPU work) resolves both homes from the plugin base dir (or one flat dir
+via the `LITERT_AOT_DIR` env override, matching a `-aot-stage-dir` dev stage).
+
+- Wrapper sources are versioned at `AotCApi\` and copied into the clone's
+  `litert\tools\aot_c_api\` at build; the `Patch\Aot\` set (see `Patch\README.md`)
+  wires the CMake target + the Windows NPU-compiler fixes. The in-tree stage also
+  copies `AotCApi\LiteRtAot.h` into the `NNELiteRTAotHost` module's `Internal\`
+  include dir, so the committed header always matches the committed DLLs.
+- The two built DLLs are pinned in `VersionManifest.txt` (`AotHost.*.Sha256`) —
+  they are submitted as trusted artifacts with no CI rebuild, so the pins are the
+  only byte-level provenance check. Rebuild, let `VerifyArtifacts AotHost` print
+  the new hashes, paste the pins, submit DLLs + pins together.
+- The manifest records the staged set as exact `ReconcileFile=` entries (add/edit
+  only, never a delete) — a home can hold already-submitted binaries a directory
+  reconcile could open unintended deletes against.
 
 ## Good to know
 
