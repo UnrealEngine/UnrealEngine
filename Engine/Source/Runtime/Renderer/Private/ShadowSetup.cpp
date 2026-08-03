@@ -2153,6 +2153,7 @@ struct FDynamicShadowsTaskData
 		check(bFinishedMeshPassSetup);
 		check(CommandLists.IsEmpty());
 		check(MeshCollectors.IsEmpty());
+		check(Packets.IsEmpty());
 	}
 };
 
@@ -5660,7 +5661,8 @@ FAutoConsoleTaskPriority CPrio_GatherShadowPrimitives(
 	ENamedThreads::HighTaskPriority
 );
 
-struct FGatherShadowPrimitivesPacket
+// Packets are allocated per octree node during the gather and destroyed later in the same frame
+struct FGatherShadowPrimitivesPacket : public FSceneRenderingAllocatorObject<FGatherShadowPrimitivesPacket>
 {
 	// Inputs
 	FScenePrimitiveOctree::FNodeIndex NodeIndex = INDEX_NONE;
