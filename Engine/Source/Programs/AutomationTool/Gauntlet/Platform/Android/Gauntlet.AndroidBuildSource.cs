@@ -141,7 +141,7 @@ namespace Gauntlet
 				var OBBMatches = Regex.Matches(BatContents, @"push\s+(.+?)\s+(.+)");
 
 				// save them as a dict of full paths as keys and dest paths as values
-				Dictionary<string, string> FilesToInstall = OBBMatches.Cast<Match>().ToDictionary(M => Path.Combine(AbsPath, M.Groups[1].ToString()), M => M.Groups[2].ToString());
+				Dictionary<string, string> FilesToInstall = OBBMatches.Cast<Match>().ToDictionary(M => ResolvePushSource(AbsPath, M.Groups[1].ToString()), M => M.Groups[2].ToString().Trim('"'));
 	
 				if (string.IsNullOrEmpty(SourceApkPath))
 				{
@@ -172,15 +172,25 @@ namespace Gauntlet
 					Flags |= BuildFlags.NotBulk;
 				}
 
-				// Detect AFS token from install script for shipping builds with separate AFS APK.
+				// Detect AFS token from install script, a token is only ever passed to the file server so its
+				// presence means this script transfers its files with AFS rather than adb.
 				string ParsedAFSToken = null;
-				if (Path.GetFileName(SourceApkPath).StartsWith("AFS_"))
+				var AFSTokenMatch = Regex.Match(BatContents, @"-k\s+([A-Fa-f0-9]{32})");
+				if (AFSTokenMatch.Success)
 				{
-					var AFSTokenMatch = Regex.Match(BatContents, @"-k\s+([A-Fa-f0-9]{32})");
-					if (AFSTokenMatch.Success)
+					ParsedAFSToken = AFSTokenMatch.Groups[1].ToString();
+					Log.Info("Detected AFS build with token at {0}", AbsPath);
+
+					// Scripts that install the game APK directly still need the separate AFS APK to provide the
+					// file server, so install that one and let the game APK replace it once the files are pushed.
+					if (!Path.GetFileName(SourceApkPath).StartsWith("AFS_"))
 					{
-						ParsedAFSToken = AFSTokenMatch.Groups[1].ToString();
-						Log.Info("Detected AFS build with token at {0}", AbsPath);
+						string AFSApkPath = Path.Combine(Path.GetDirectoryName(SourceApkPath), "AFS_" + Path.GetFileName(SourceApkPath));
+						if (File.Exists(AFSApkPath))
+						{
+							Log.Info("Using AFS APK {0} to install this build", AFSApkPath);
+							SourceApkPath = AFSApkPath;
+						}
 					}
 				}
 
@@ -198,6 +208,29 @@ namespace Gauntlet
 			}
 
 			return DiscoveredBuilds;
+		}
+
+		/// <summary>
+		/// Turns a push source from an install script into a full local path. Bulk install scripts reference their
+		/// content through a BULK_PATH variable, so resolve it the way those scripts do: an existing BULK_PATH
+		/// environment variable wins, else AndroidBulkContents if that exists, else BulkContents.
+		/// </summary>
+		private static string ResolvePushSource(string AbsPath, string PushSource)
+		{
+			if (PushSource.Contains("%BULK_PATH%") || PushSource.Contains("$BULK_PATH"))
+			{
+				string BulkPath = Environment.GetEnvironmentVariable("BULK_PATH");
+
+				if (string.IsNullOrEmpty(BulkPath))
+				{
+					BulkPath = Directory.Exists(Path.Combine(AbsPath, "../AndroidBulkContents")) ? "../AndroidBulkContents" : "../BulkContents";
+				}
+
+				// the bat and sh flavors of the same script spell the variable differently
+				PushSource = PushSource.Replace("%BULK_PATH%", BulkPath).Replace("$BULK_PATH", BulkPath);
+			}
+
+			return Path.GetFullPath(Path.Combine(AbsPath, PushSource));
 		}
 	}
 	
