@@ -997,7 +997,14 @@ void FDetailPropertyRow::SetWidgetRowProperties(FDetailWidgetRow& Row) const
 
 		if (CustomPropertyWidget->CustomResetToDefault.IsSet())
 		{
-			ensureMsgf(!CustomResetToDefault.IsSet(), TEXT("Duplicate reset to default handlers set on both FDetailPropertyRow and CustomWidget()!"));
+			// A layout customization and a property type customization can each claim reset to default for the same row.
+			// The type customization built the widget, so it wins.
+			if (CustomResetToDefault.IsSet())
+			{
+				UE_LOGF(LogPropertyNode, Verbose, "Reset to default handler set on both FDetailPropertyRow and CustomWidget() for '%ls'. The CustomWidget() handler is used.",
+					PropertyHandle.IsValid() ? *PropertyHandle->GeneratePathToProperty() : TEXT("<unknown property>"));
+			}
+
 			Row.CustomResetToDefault = CustomPropertyWidget->CustomResetToDefault;
 		}
 
