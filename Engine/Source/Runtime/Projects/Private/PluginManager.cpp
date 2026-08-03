@@ -1729,8 +1729,20 @@ bool FPluginManager::FindTargetPlugins(FPluginDiscoveryContext& Context)
 
 				// Copy the plugin references, since we may modify the project if any plugins are missing
 				TArray<FPluginReferenceDescriptor> PluginReferences(ProjectDescriptor->Plugins);
+
+				FString ProjectSource = TEXT(".uproject");
+				if (FPaths::IsProjectFilePathSet())
+				{
+					ProjectSource = FPaths::GetProjectFilePath();
+					FPaths::MakePathRelativeTo(ProjectSource, *FPaths::RootDir());
+				}
+				if (!ProjectDescriptor->Description.IsEmpty())
+				{
+					ProjectSource += FString::Printf(TEXT(" (%s)"), *ProjectDescriptor->Description);
+				}
+
 				if (!ProcessPluginConfigurations(PluginReferences,
-					FString::Printf(TEXT("Enabled plugins in .uproject for %s"), *ProjectDescriptor->Description)))
+					FString::Printf(TEXT("Enabled plugins in %s"), *ProjectSource)))
 				{
 					return false;
 				}
