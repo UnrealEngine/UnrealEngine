@@ -1000,7 +1000,7 @@ void UK2Node_CallFunction::CreateExecPinsForFunctionCall(const UFunction* Functi
 			// Use 'completed' name for output pins on latent functions
 			if (Function->HasMetaData(FBlueprintMetadata::MD_Latent))
 			{
-				OutputExecPin->PinFriendlyName = FText::FromName(UEdGraphSchema_K2::PN_Completed);
+				OutputExecPin->PinFriendlyName = FText::AsCultureInvariant(UEdGraphSchema_K2::PN_Completed.ToString());
 			}
 		}
 	}
