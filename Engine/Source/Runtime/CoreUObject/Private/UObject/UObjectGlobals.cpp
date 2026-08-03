@@ -2851,9 +2851,16 @@ namespace UE::ObjectDuplication
 				UObject* DupDefaultSubobject = DstObject->GetDefaultSubobjectByName(SrcDefaultSubobject->GetFName());
 				if (DupDefaultSubobject)
 				{
-					// Map the duplicated default subobject to the source and register it for serialization.
-					DuplicatedObjectAnnotation.AddAnnotation(SrcDefaultSubobject, FDuplicatedObject(DupDefaultSubobject));
-					Writer.UnserializedObjects.Add(SrcDefaultSubobject);
+					// Make sure we haven't already annotated this subobject for duplication/serialization.
+					FDuplicatedObject DupSubobjectInfo = DuplicatedObjectAnnotation.GetAnnotation(SrcDefaultSubobject);
+					if (DupSubobjectInfo.IsDefault())
+					{
+						check(!Writer.UnserializedObjects.Contains(SrcDefaultSubobject));
+
+						// Map the duplicated default subobject to the source and register it for serialization.
+						DuplicatedObjectAnnotation.AddAnnotation(SrcDefaultSubobject, FDuplicatedObject(DupDefaultSubobject));
+						Writer.UnserializedObjects.Add(SrcDefaultSubobject);
+					}
 
 					// Recursively gather any nested default subobjects that have already been constructed through CreateDefaultSubobject().
 					GatherDefaultSubobjectsForDuplication(SrcDefaultSubobject, DupDefaultSubobject, DuplicatedObjectAnnotation, Writer);
