@@ -2,6 +2,7 @@
 
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGSkinnedMeshSpawner.h"
@@ -27,7 +28,7 @@ namespace PCGSkinnedMeshSelector
 		TSoftObjectPtr<USkinnedAsset> Asset,
 		const TArray<TSoftObjectPtr<UMaterialInterface>>& MaterialOverrides,
 		bool bReverseCulling,
-		const UPCGPointData* InPointData,
+		const UPCGBasePointData* InPointData,
 		const int AttributePartitionIndex = INDEX_NONE)
 	{
 		for (FPCGSkinnedMeshInstanceList& InstanceList : InstanceLists)
@@ -61,14 +62,14 @@ void UPCGSkinnedMeshSelector::PostLoad()
 	TemplateDescriptor.PostLoadFixup(this);
 }
 
-bool UPCGSkinnedMeshSelector::SelectInstances(
+bool UPCGSkinnedMeshSelector::SelectMeshInstances(
 	FPCGSkinnedMeshSpawnerContext& Context,
 	const UPCGSkinnedMeshSpawnerSettings* Settings,
-	const UPCGPointData* InPointData,
+	const UPCGBasePointData* InPointData,
 	TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
-	UPCGPointData* OutPointData) const
+	UPCGBasePointData* OutPointData) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelector::SelectInstances);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectMeshInstances);
 
 	if (!InPointData)
 	{
@@ -115,7 +116,10 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 	if (Context.CurrentPointIndex == 0 && OutPointData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMeshSelector::SetupOutPointData);
-		OutPointData->SetPoints(InPointData->GetPoints());
+
+		const int32 NumPoints = InPointData->GetNumPoints();
+		OutPointData->SetNumPoints(NumPoints);
+		InPointData->CopyPointsTo(OutPointData, 0, 0, NumPoints);
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries);
@@ -151,7 +155,7 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 		// When there is nothing to partition on, create a single partition containing all points so the template descriptor is used for every instance.
 		if (Context.AttributeOverridePartition.IsEmpty())
 		{
-			const int32 NumPoints = InPointData->GetPoints().Num();
+			const int32 NumPoints = InPointData->GetNumPoints();
 
 			TArray<int32>& SinglePartition = Context.AttributeOverridePartition.Emplace_GetRef();
 			SinglePartition.Reserve(NumPoints);
@@ -196,7 +200,9 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 
 	// Assign points to entries
 	int32 CurrentPartitionIndex = Context.CurrentPointIndex; // misnomer but we're reusing another concept from the context
-	const TArray<FPCGPoint>& Points = InPointData->GetPoints();
+
+	const TConstPCGValueRange<FTransform> InTransformRange = InPointData->GetConstTransformValueRange();
+	const TConstPCGValueRange<int64> InMetadataEntryRange = InPointData->GetConstMetadataEntryValueRange();
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSelector::SelectEntries::PushingPointsToInstanceLists);
@@ -248,8 +254,8 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 				int32 WriteIndex = 0;
 				for (int32 ReadIndex = 0; ReadIndex < Partition.Num(); ++ReadIndex)
 				{
-					const FPCGPoint& Point = Points[Partition[ReadIndex]];
-					if (Point.Transform.GetDeterminant() < 0)
+					const FTransform& InTransform = InTransformRange[Partition[ReadIndex]];
+					if (InTransform.GetDeterminant() < 0)
 					{
 						ReverseInstances.Add(Partition[ReadIndex]);
 					}
@@ -268,25 +274,26 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 
 			bool bHasInvalidRotations = false;
 
-			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &Context, &MaterialOverrideHelper, &Points, &bHasInvalidRotations, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
+			auto AddPointsToInstanceList = [&OutMeshInstances, &CurrentPartitionDescriptor, &Context, &MaterialOverrideHelper, &InTransformRange, &InMetadataEntryRange, &bHasInvalidRotations, PartitionIndex, InPointData](const TArray<int32>& PointIndices, bool bReverseTransform)
 			{
 				if (MaterialOverrideHelper.OverridesMaterials())
 				{
 					for (int32 PointIndex : PointIndices)
 					{
-						const FPCGPoint& Point = Points[PointIndex];
+						const FTransform& InTransform = InTransformRange[PointIndex];
 
-						if (!Point.Transform.IsRotationNormalized())
+						if (!InTransform.IsRotationNormalized())
 						{
 							bHasInvalidRotations = true;
 							continue;
 						}
 
+						const int64 InMetadataEntry = InMetadataEntryRange[PointIndex];
 						FPCGSkinnedMeshInstanceList& InstanceList = PCGSkinnedMeshSelector::GetInstanceList(
 							OutMeshInstances,
 							CurrentPartitionDescriptor,
 							CurrentPartitionDescriptor.SkinnedAsset,
-							MaterialOverrideHelper.GetMaterialOverrides(Point.MetadataEntry),
+							MaterialOverrideHelper.GetMaterialOverrides(InMetadataEntry),
 							bReverseTransform,
 							InPointData,
 							PartitionIndex
@@ -295,7 +302,7 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 						FPCGSkinnedMeshInstance Instance;
 						// AnimationIndex is the per-point animation sequence index; INDEX_NONE means no explicit selection.
 						Instance.AnimationIndex = Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE;
-						Instance.Transform = Point.Transform;
+						Instance.Transform = InTransform;
 
 						InstanceList.Instances.Emplace(Instance);
 						InstanceList.InstancePointIndices.Emplace(PointIndex);
@@ -320,9 +327,9 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 
 					for (int32 PointIndex : PointIndices)
 					{
-						const FPCGPoint& Point = Points[PointIndex];
+						const FTransform& InTransform = InTransformRange[PointIndex];
 
-						if (!Point.Transform.IsRotationNormalized())
+						if (!InTransform.IsRotationNormalized())
 						{
 							bHasInvalidRotations = true;
 							continue;
@@ -331,7 +338,7 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 						FPCGSkinnedMeshInstance Instance;
 						// AnimationIndex is the per-point animation sequence index; INDEX_NONE means no explicit selection.
 						Instance.AnimationIndex = Context.PointAnimationValues.IsValidIndex(PointIndex) ? Context.PointAnimationValues[PointIndex] : INDEX_NONE;
-						Instance.Transform = Point.Transform;
+						Instance.Transform = InTransform;
 
 						InstanceList.Instances.Emplace(Instance);
 						InstanceList.InstancePointIndices.Emplace(PointIndex);
@@ -360,6 +367,17 @@ bool UPCGSkinnedMeshSelector::SelectInstances(
 
 	Context.CurrentPointIndex = CurrentPartitionIndex; // misnomer, but we're using the same context
 	return CurrentPartitionIndex == Context.AttributeOverridePartition.Num();
+}
+
+// deprecated
+bool UPCGSkinnedMeshSelector::SelectInstances(
+	FPCGSkinnedMeshSpawnerContext& Context,
+	const UPCGSkinnedMeshSpawnerSettings* Settings,
+	const UPCGPointData* InPointData,
+	TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
+	UPCGPointData* OutPointData) const
+{
+	return SelectMeshInstances(Context, Settings, InPointData, OutMeshInstances, OutPointData);
 }
 
 #undef LOCTEXT_NAMESPACE

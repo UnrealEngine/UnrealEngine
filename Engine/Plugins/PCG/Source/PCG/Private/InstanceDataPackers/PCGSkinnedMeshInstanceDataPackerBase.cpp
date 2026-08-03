@@ -3,6 +3,7 @@
 #include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 
 #include "PCGElement.h"
+#include "Data/PCGBasePointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "MeshSelectors/PCGSkinnedMeshSelector.h"
 #include "Metadata/PCGMetadata.h"
@@ -64,10 +65,11 @@ void UPCGSkinnedMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const F
 
 void UPCGSkinnedMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const FPCGSkinnedMeshInstanceList& InstanceList, const TArray<const FPCGMetadataAttributeBase*>& Attributes, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const
 {
-	const UPCGPointData* PointData = InstanceList.PointData.Get();
+	const UPCGBasePointData* PointData = InstanceList.PointData.Get();
+	const TConstPCGValueRange<int64> MetadataEntryRange = PointData ? PointData->GetConstMetadataEntryValueRange() : TConstPCGValueRange<int64>();
 	for (const int32 Index : InstanceList.InstancePointIndices)
 	{
-		const PCGMetadataEntryKey EntryKey = PointData ? PointData->GetPoints()[Index].MetadataEntry : Index;
+		const PCGMetadataEntryKey EntryKey = PointData ? MetadataEntryRange[Index] : Index;
 		for (const FPCGMetadataAttributeBase* AttributeBase : Attributes)
 		{
 			check(AttributeBase);

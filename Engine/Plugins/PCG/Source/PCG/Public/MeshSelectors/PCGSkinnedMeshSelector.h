@@ -3,13 +3,14 @@
 #pragma once
 
 #include "PCGPoint.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Engine/CollisionProfile.h"
 #include "MeshSelectors/PCGSkinnedMeshDescriptor.h"
 #include "MeshSelectors/PCGMeshMaterialOverrideHelper.h"
 #include "Metadata/PCGMetadata.h"
 #include "PCGSkinnedMeshSelector.generated.h"
 
+class UPCGBasePointData;
 class UPCGPointData;
 class UPCGSpatialData;
 struct FPCGContext;
@@ -54,7 +55,7 @@ struct FPCGSkinnedMeshInstanceList
 	int64 AttributePartitionIndex;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	TWeakObjectPtr<const UPCGPointData> PointData;
+	TWeakObjectPtr<const UPCGBasePointData> PointData;
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	TArray<int32> InstancePointIndices;
@@ -70,12 +71,12 @@ public:
 	PCG_API virtual void PostLoad() override;
 	// ~End UObject interface
 
-	PCG_API virtual bool SelectInstances(
+	PCG_API virtual bool SelectMeshInstances(
 		FPCGSkinnedMeshSpawnerContext& Context,
 		const UPCGSkinnedMeshSpawnerSettings* Settings,
-		const UPCGPointData* InPointData,
+		const UPCGBasePointData* InPointData,
 		TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
-		UPCGPointData* OutPointData) const;
+		UPCGBasePointData* OutPointData) const;
 
 public:
 	/** Attribute in the input data that contains the path to the skinned mesh to spawn. */
@@ -94,4 +95,14 @@ public:
 	/** Per-point attribute giving the animation sequence index for each instance. Indices wrap into the provider's sequence range via a modulo, so values beyond the sequence count are valid. Falls back to sequence 0 when the attribute is absent. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector, meta = (PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyInputSelector SequenceIndexAttribute = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(TEXT("SequenceIndex"));
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(6.0, "Call / Override SelectMeshInstances with UPCGBasePointData parameter")
+	PCG_API virtual bool SelectInstances(
+		FPCGSkinnedMeshSpawnerContext& Context,
+		const UPCGSkinnedMeshSpawnerSettings* Settings,
+		const UPCGPointData* InPointData,
+		TArray<FPCGSkinnedMeshInstanceList>& OutMeshInstances,
+		UPCGPointData* OutPointData) const;
 };

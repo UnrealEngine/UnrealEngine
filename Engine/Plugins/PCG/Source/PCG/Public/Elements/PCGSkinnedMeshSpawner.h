@@ -113,7 +113,8 @@ protected:
 	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
 	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	UE_API virtual void AbortInternal(FPCGContext* Context) const override;
-	
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+
 	UE_API void SpawnSkinnedMeshInstances(
 		FPCGSkinnedMeshSpawnerContext* Context,
 		const FPCGSkinnedMeshInstanceList& InstanceList,

@@ -9,6 +9,7 @@
 #include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 
 class AActor;
+class UPCGBasePointData;
 class UPCGSpatialData;
 
 struct FPCGSkinnedMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadingContext
@@ -38,14 +39,14 @@ struct FPCGSkinnedMeshSpawnerContext : public FPCGContext, public IPCGAsyncLoadi
 	bool bSelectionDone = false;
 	bool bPartitionDone = false;
 
-	const UPCGPointData* CurrentPointData = nullptr;
-	UPCGPointData* CurrentOutputPointData = nullptr;
+	const UPCGBasePointData* CurrentPointData = nullptr;
+	UPCGBasePointData* CurrentOutputPointData = nullptr;
 	FPCGMeshMaterialOverrideHelper MaterialOverrideHelper;
 	int32 CurrentPointIndex = 0;
 
 	// Used in all selectors if we have to change the out points bounds by the mesh bounds. Will be empty otherwise.
 	// We need to keep all point indices that will spawn this mesh, in all output point data.
-	TMap<TSoftObjectPtr<USkinnedAsset>, TMap<UPCGPointData*, TArray<int32>>> MeshToOutPoints;
+	TMap<TSoftObjectPtr<USkinnedAsset>, TMap<UPCGBasePointData*, TArray<int32>>> MeshToOutPoints;
 
 	TMap<TSoftObjectPtr<USkinnedAsset>, PCGMetadataValueKey> MeshToValueKey;
 

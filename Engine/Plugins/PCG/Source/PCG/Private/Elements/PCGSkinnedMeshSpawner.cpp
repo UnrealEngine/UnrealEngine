@@ -7,7 +7,7 @@
 #include "PCGManagedResourceContainer.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/PCGSkinnedMeshSpawnerContext.h"
 #include "Elements/PCGSkinnedMeshSpawnerKernel.h"
@@ -218,7 +218,7 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 				continue;
 			}
 
-			const UPCGPointData* PointData = SpatialData->ToPointData(Context);
+			const UPCGBasePointData* PointData = SpatialData->ToBasePointData(Context);
 			if (!PointData)
 			{
 				PCGE_LOG(Error, GraphAndLog, LOCTEXT("NoPointDataInInput", "Unable to get point data from input"));
@@ -238,8 +238,11 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 			{
 				FPCGTaggedData& Output = Outputs.Add_GetRef(Input);
 
-				UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
-				OutputPointData->InitializeFromData(PointData);
+				UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
+
+				FPCGInitializeFromDataParams InitializeFromDataParams(PointData);
+				InitializeFromDataParams.bInheritSpatialData = false;
+				OutputPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 
 				Output.Data = OutputPointData;
 				check(!Context->CurrentOutputPointData);
@@ -259,7 +262,7 @@ bool FPCGSkinnedMeshSpawnerElement::PrepareDataInternal(FPCGContext* InContext) 
 		if (!Context->bSelectionDone)
 		{
 			check(Context->CurrentPointData);
-			Context->bSelectionDone = Settings->MeshSelectorParameters->SelectInstances(*Context, Settings, Context->CurrentPointData, Context->MeshInstancesData.Last().MeshInstances, Context->CurrentOutputPointData);
+			Context->bSelectionDone = Settings->MeshSelectorParameters->SelectMeshInstances(*Context, Settings, Context->CurrentPointData, Context->MeshInstancesData.Last().MeshInstances, Context->CurrentOutputPointData);
 		}
 
 		if (!Context->bSelectionDone)
@@ -366,18 +369,20 @@ bool FPCGSkinnedMeshSpawnerElement::ExecuteInternal(FPCGContext* InContext) cons
 				// Now that the mesh is loaded/spawned, set the bounds to out points if requested.
 				if (MeshInstance.Descriptor.SkinnedAsset.IsLoaded() && Settings->bApplyMeshBoundsToPoints)
 				{
-					if (TMap<UPCGPointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshInstance.Descriptor.SkinnedAsset))
+					if (TMap<UPCGBasePointData*, TArray<int32>>* OutPointDataToPointIndex = Context->MeshToOutPoints.Find(MeshInstance.Descriptor.SkinnedAsset))
 					{
 						const FBox Bounds = MeshInstance.Descriptor.SkinnedAsset->GetBounds().GetBox();
-						for (TPair<UPCGPointData*, TArray<int32>>& It : *OutPointDataToPointIndex)
+						for (TPair<UPCGBasePointData*, TArray<int32>>& It : *OutPointDataToPointIndex)
 						{
 							check(It.Key);
-							TArray<FPCGPoint>& OutPoints = It.Key->GetMutablePoints();
+
+							TPCGValueRange<FVector> BoundsMinRange = It.Key->GetBoundsMinValueRange();
+							TPCGValueRange<FVector> BoundsMaxRange = It.Key->GetBoundsMaxValueRange();
+
 							for (int32 Index : It.Value)
 							{
-								FPCGPoint& Point = OutPoints[Index];
-								Point.BoundsMin = Bounds.Min;
-								Point.BoundsMax = Bounds.Max;
+								BoundsMinRange[Index] = Bounds.Min;
+								BoundsMaxRange[Index] = Bounds.Max;
 							}
 						}
 					}

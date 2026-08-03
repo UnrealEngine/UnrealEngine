@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGElement.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
 #include "InstanceDataPackers/PCGSkinnedMeshInstanceDataPackerBase.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -39,12 +40,12 @@ void UPCGSkinnedMeshInstanceDataPackerByAttribute::PackInstances_Implementation(
 	{
 		TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InSpatialData, Selector);
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys;
-		const UPCGPointData* PointData = InstanceList.PointData.Get();
+		const UPCGBasePointData* PointData = InstanceList.PointData.Get();
 		TArray<const PCGMetadataEntryKey> ExtractedKeys;
-		
+
 		if (InSpatialData == PointData)
 		{
-			Keys = MakeUnique<const FPCGAttributeAccessorKeysPointsSubset>(PointData->GetPoints(), InstanceList.InstancePointIndices);
+			Keys = MakeUnique<const FPCGAttributeAccessorKeysPointsSubset>(PointData, InstanceList.InstancePointIndices);
 		}
 		else
 		{
