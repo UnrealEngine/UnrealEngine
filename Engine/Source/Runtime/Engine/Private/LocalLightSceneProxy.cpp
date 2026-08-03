@@ -21,6 +21,7 @@ FLocalLightSceneProxy::FLocalLightSceneProxy(const FLocalLightSceneProxyDesc& Li
 	: FLightSceneProxy(LightDesc)
 	, MaxDrawDistance(LightDesc.MaxDrawDistance)
 	, FadeRange(LightDesc.MaxDistanceFadeRange)
+	, ShadowMaxDrawDistance(LightDesc.ShadowMaxDrawDistance)
 	, InverseExposureBlend(LightDesc.InverseExposureBlend)
 {
 	UpdateRadius(LightDesc.AttenuationRadius);
@@ -46,6 +47,11 @@ float FLocalLightSceneProxy::GetMaxDrawDistance() const
 float FLocalLightSceneProxy::GetFadeRange() const
 {
 	return FadeRange;
+}
+
+float FLocalLightSceneProxy::GetShadowMaxDrawDistance() const
+{
+	return ShadowMaxDrawDistance;
 }
 
 /** @return radius of the light or 0 if no radius */

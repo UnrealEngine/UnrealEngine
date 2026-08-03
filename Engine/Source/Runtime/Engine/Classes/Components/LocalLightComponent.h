@@ -55,6 +55,15 @@ class ULocalLightComponent : public ULightComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Performance, meta=(DisplayName="Rendering Quality"))
 	ELightRenderingQuality LightRenderingQuality;
 
+	/**
+	 * World distance beyond which this light stops casting shadows. 0.0 or less means no limit.
+	 * The shadow fades out over a band just inside this distance, sized by r.Shadow.MaxDrawDistanceFadeFraction, so it is gone before it is culled.
+	 * Scaled by the r.LightMaxDrawDistanceScale scalability setting, like MaxDrawDistance.
+	 * Virtual Shadow Maps cut off at the distance without fading. Ray traced and MegaLights shadows ignore this entirely.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Performance)
+	float ShadowMaxDrawDistance;
+
 	/** The Lightmass settings for this object. */
 	UPROPERTY(EditAnywhere, Category=Light, meta=(ShowOnlyInnerProperties))
 	struct FLightmassPointLightSettings LightmassSettings;
@@ -65,6 +74,10 @@ class ULocalLightComponent : public ULightComponent
 	/** Set the per-light rendering quality. */
 	UFUNCTION(BlueprintCallable, Category="Performance")
 	ENGINE_API void SetLightRenderingQuality(ELightRenderingQuality NewQuality);
+
+	/** Set the world distance beyond which this light stops casting shadows. */
+	UFUNCTION(BlueprintCallable, Category="Performance")
+	ENGINE_API void SetShadowMaxDrawDistance(float NewValue);
 
 	/** Set the units used for the intensity of the light */
 	UFUNCTION(BlueprintCallable, Category="Rendering|Components|Light")

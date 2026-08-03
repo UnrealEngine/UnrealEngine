@@ -313,6 +313,13 @@ static TAutoConsoleVariable<int32> CVarShadowFadeResolution(
 	TEXT("Resolution in texels below which shadows are faded out"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static float GShadowMaxDrawDistanceFadeFraction = 0.2f;
+static FAutoConsoleVariableRef CVarShadowMaxDrawDistanceFadeFraction(
+	TEXT("r.Shadow.MaxDrawDistanceFadeFraction"),
+	GShadowMaxDrawDistanceFadeFraction,
+	TEXT("Shadow fade width as a fraction of 'Shadow Max Draw Distance'. 0 disables fading."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarMinShadowResolution(
 	TEXT("r.Shadow.MinResolution"),
 	32,
@@ -1162,6 +1169,23 @@ float CalculateShadowFadeAlpha(const float MaxUnclampedResolution, const uint32 
 		}
 	}
 	return FadeAlpha;
+}
+
+// Fades the shadow to zero at its scaled max draw distance. The fade width is proportional, so it stays aligned with r.LightMaxDrawDistanceScale
+static float ComputeShadowDistanceFadeAlpha(const FViewInfo& View, const FLightSceneProxy* Proxy)
+{
+	const float ShadowMaxDrawDistance = Proxy->GetShadowMaxDrawDistance();
+	if (ShadowMaxDrawDistance <= 0.0f)
+	{
+		return 1.0f;
+	}
+
+	extern float GLightMaxDrawDistanceScale;
+	const float ScaledMaxDistance = ShadowMaxDrawDistance * GLightMaxDrawDistanceScale;
+	const float FadeBand = FMath::Max(GShadowMaxDrawDistanceFadeFraction * ScaledMaxDistance, UE_SMALL_NUMBER);
+	const float Distance = (float)(Proxy->GetBoundingSphere().Center - View.ViewMatrices.GetViewOrigin()).Size();
+
+	return FMath::Clamp((ScaledMaxDistance - Distance) / FadeBand, 0.0f, 1.0f);
 }
 
 typedef TArray<FVector,TInlineAllocator<8> > FBoundingBoxVertexArray;
@@ -4239,10 +4263,11 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 
 		{
 			const float FadeCalcResolution = GDoesShadowFadeUseResolutionScale ? ClampedResolution : UnclampedResolution;
-			const float ViewSpecificAlpha = CalculateShadowFadeAlpha(FadeCalcResolution, ShadowFadeResolution, MinShadowResolution) * LightSceneInfo->Proxy->GetShadowAmount();
+			const float DistanceFadeAlpha = ComputeShadowDistanceFadeAlpha(View, LightSceneInfo->Proxy);
+			const float ViewSpecificAlpha = CalculateShadowFadeAlpha(FadeCalcResolution, ShadowFadeResolution, MinShadowResolution) * LightSceneInfo->Proxy->GetShadowAmount() * DistanceFadeAlpha;
 			MaxResolutionFadeAlpha = FMath::Max(MaxResolutionFadeAlpha, ViewSpecificAlpha);
 			ResolutionFadeAlphas.Add(ViewSpecificAlpha);
-			const float ViewSpecificPreShadowAlpha = CalculateShadowFadeAlpha(FadeCalcResolution * CVarPreShadowResolutionFactor.GetValueOnRenderThread(), PreShadowFadeResolution, MinPreShadowResolution) * LightSceneInfo->Proxy->GetShadowAmount();
+			const float ViewSpecificPreShadowAlpha = CalculateShadowFadeAlpha(FadeCalcResolution * CVarPreShadowResolutionFactor.GetValueOnRenderThread(), PreShadowFadeResolution, MinPreShadowResolution) * LightSceneInfo->Proxy->GetShadowAmount() * DistanceFadeAlpha;
 			MaxResolutionPreShadowFadeAlpha = FMath::Max(MaxResolutionPreShadowFadeAlpha, ViewSpecificPreShadowAlpha);
 			ResolutionPreShadowFadeAlphas.Add(ViewSpecificPreShadowAlpha);
 		}
@@ -4998,7 +5023,9 @@ void FSceneRenderer::CreateWholeSceneProjectedShadow(
 				// pick resolution to use for fade calcs.
 				// Compute FadeAlpha before or after ShadowResolutionScale contribution (some artists may want to modify the softness of the shadow, not change the fade ranges, others do)		
 				const float FadeCalcResolution = GDoesShadowFadeUseResolutionScale ? ClampedResolution : UnclampedResolution;
-				const float FadeAlpha = CalculateShadowFadeAlpha( FadeCalcResolution, ShadowFadeResolution, MinShadowResolution ) * LightSceneInfo->Proxy->GetShadowAmount();
+				const float FadeAlpha = CalculateShadowFadeAlpha( FadeCalcResolution, ShadowFadeResolution, MinShadowResolution )
+					* LightSceneInfo->Proxy->GetShadowAmount()
+					* ComputeShadowDistanceFadeAlpha(View, LightSceneInfo->Proxy);
 				MaxFadeAlpha = FMath::Max(MaxFadeAlpha, FadeAlpha);
 				FadeAlphas[ViewIndex] = FadeAlpha;
 			}

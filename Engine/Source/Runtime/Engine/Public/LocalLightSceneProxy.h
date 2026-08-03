@@ -29,6 +29,7 @@ public:
 	//~Begin FLightSceneProxy Interface
 	ENGINE_API virtual float GetMaxDrawDistance() const final override;
 	ENGINE_API virtual float GetFadeRange() const final override;
+	ENGINE_API virtual float GetShadowMaxDrawDistance() const final override;
 	ENGINE_API virtual float GetRadius() const override;
 	ENGINE_API virtual bool AffectsBounds(const FBoxSphereBounds& Bounds) const override;
 	ENGINE_API virtual bool GetScissorRect(FIntRect& ScissorRect, const FSceneView& View, const FIntRect& ViewRect) const override;
@@ -55,5 +56,6 @@ protected:
 
 	float MaxDrawDistance;
 	float FadeRange;
+	float ShadowMaxDrawDistance;
 	float InverseExposureBlend;
 };

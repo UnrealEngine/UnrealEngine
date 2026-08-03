@@ -8,6 +8,7 @@ void FLocalLightSceneProxyDesc::Serialize(FArchive& Ar)
 
 	Ar << MaxDrawDistance;
 	Ar << MaxDistanceFadeRange;
+	Ar << ShadowMaxDrawDistance;
 	Ar << InverseExposureBlend;
 	Ar << AttenuationRadius;
 }

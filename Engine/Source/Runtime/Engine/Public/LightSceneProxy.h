@@ -301,6 +301,7 @@ public:
 
 	virtual float GetMaxDrawDistance() const { return 0.0f; }
 	virtual float GetFadeRange() const { return 0.0f; }
+	virtual float GetShadowMaxDrawDistance() const { return 0.0f; }
 
 	// Atmosphere / Fog related functions.
 

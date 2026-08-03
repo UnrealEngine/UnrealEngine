@@ -18,6 +18,9 @@ struct FLocalLightSceneProxyDesc : public FLightSceneProxyDesc
 	/** Fade the light out as it approaches MaxDrawDistance. */
 	float MaxDistanceFadeRange = 0.0f;
 
+	/** World distance beyond which the light stops casting shadows. 0.0 or less means no limit. */
+	float ShadowMaxDrawDistance = 0.0f;
+
 	/** Blend Factor used to blend between Intensity and Intensity/Exposure. */
 	float InverseExposureBlend = 0.0f;
 
