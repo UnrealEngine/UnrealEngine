@@ -97,19 +97,6 @@ public:
 	virtual int32 GetPriority() const = 0;
 
 	/**
-	 * Resolve and fully load a set of plugins (identified by Verse path or plugin name).
-	 *
-	 * On success, GetResolvedName() on the returned handle resolves via IPluginManager::FindPlugin() and the plugin is already loaded and enabled.
-	 * Inputs that cannot be handled by this resolver should be omitted from the result array (not returned as errors) so that lower-priority resolvers get a chance to handle them.
-	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
-	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
-	 *
-	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
-	 * @param OnComplete Called with one handle/error per-resolved input; unhandled inputs are omitted.
-	 */
-	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) = 0;
-
-	/**
 	 * Resolve inputs (Verse paths or plugin names) to their test configurations.
 	 *
 	 * Each returned handle identifies the parent plugin whose TestConfig covers the input.
@@ -120,7 +107,20 @@ public:
 	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
 	 * @param OnComplete Called with one handle/error per-resolved input; unhandled inputs are omitted.
 	 */
-	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete) = 0;
+	virtual void ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete) { OnComplete({}); }
+
+	/**
+	 * Resolve and fully load a set of plugins (identified by Verse path or plugin name).
+	 *
+	 * On success, GetResolvedName() on the returned handle resolves via IPluginManager::FindPlugin() and the plugin is already loaded and enabled.
+	 * Inputs that cannot be handled by this resolver should be omitted from the result array (not returned as errors) so that lower-priority resolvers get a chance to handle them.
+	 * OnComplete is called exactly once, either synchronously before this function returns or asynchronously on the game thread.
+	 * Async implementations must copy PluginsToResolve before returning, as TConstArrayView does not extend the lifetime of its source.
+	 *
+	 * @param PluginsToResolve Plugins to resolve (may be Verse paths or plugin names).
+	 * @param OnComplete Called with one handle/error per-resolved input; unhandled inputs are omitted.
+	 */
+	virtual void ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete) { OnComplete({}); }
 };
 
 #undef UE_API

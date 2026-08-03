@@ -214,6 +214,57 @@ static TOptional<FModularTestResolvedConfigResult> TrySelfReferentialFallback(
 
 } // namespace LocalModularTestResolver
 
+void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete)
+{
+	if (PluginsToResolve.IsEmpty())
+	{
+		LocalModularTestResolver::DeliverOrDefer<FModularTestResolvedConfigResult>({}, MoveTemp(OnComplete));
+		return;
+	}
+
+	FModularTestConfigRegistry& Registry = FModularTestConfigRegistry::Get();
+	Registry.EnsureBuilt();
+
+	TMap<UE::Core::FVersePath, FString> VersePathToNameMap = LocalModularTestResolver::BuildPluginVersePathToNameMap();
+	const TWeakPtr<IModularTestResolver> WeakSelf = AsShared();
+
+	TArray<FModularTestResolvedConfigResult> Results;
+	Results.Reserve(PluginsToResolve.Num());
+
+	// Tracks companion names already covered by a result from an earlier input in this batch
+	// (mirrors the IsCompanionAlreadyClaimed check from the previous framework-side waterfall).
+	TSet<FModularTestUnresolvedPluginRef> MatchedCompanions;
+
+	for (const FModularTestUnresolvedPluginRef& Input : PluginsToResolve)
+	{
+		const FString ResolvedName = LocalModularTestResolver::ResolvePluginName(Input, VersePathToNameMap);
+		if (ResolvedName.IsEmpty())
+		{
+			continue;
+		}
+
+		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryDirectParentHit(Input, ResolvedName, Registry, MatchedCompanions, WeakSelf))
+		{
+			Results.Add(MoveTemp(Result.GetValue()));
+			continue;
+		}
+
+		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryCompanionFallback(Input, ResolvedName, Registry, MatchedCompanions, WeakSelf))
+		{
+			Results.Add(MoveTemp(Result.GetValue()));
+			continue;
+		}
+
+		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TrySelfReferentialFallback(Input, ResolvedName, MatchedCompanions, WeakSelf))
+		{
+			Results.Add(MoveTemp(Result.GetValue()));
+			continue;
+		}
+	}
+
+	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
+}
+
 void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedPluginResult>)> OnComplete)
 {
 	if (PluginsToResolve.IsEmpty())
@@ -283,57 +334,6 @@ void FLocalModularTestResolver::ResolvePlugins(TConstArrayView<FModularTestUnres
 		}
 
 		Results.Add({ PluginToResolve, MakeValue(MakeShared<FBasicModularTestResolvedPluginHandle>(MoveTemp(ResolvedPluginName), WeakSelf)) });
-	}
-
-	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
-}
-
-void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, TFunction<void(TArray<FModularTestResolvedConfigResult>)> OnComplete)
-{
-	if (PluginsToResolve.IsEmpty())
-	{
-		LocalModularTestResolver::DeliverOrDefer<FModularTestResolvedConfigResult>({}, MoveTemp(OnComplete));
-		return;
-	}
-
-	FModularTestConfigRegistry& Registry = FModularTestConfigRegistry::Get();
-	Registry.EnsureBuilt();
-
-	TMap<UE::Core::FVersePath, FString> VersePathToNameMap = LocalModularTestResolver::BuildPluginVersePathToNameMap();
-	const TWeakPtr<IModularTestResolver> WeakSelf = AsShared();
-
-	TArray<FModularTestResolvedConfigResult> Results;
-	Results.Reserve(PluginsToResolve.Num());
-
-	// Tracks companion names already covered by a result from an earlier input in this batch
-	// (mirrors the IsCompanionAlreadyClaimed check from the previous framework-side waterfall).
-	TSet<FModularTestUnresolvedPluginRef> MatchedCompanions;
-
-	for (const FModularTestUnresolvedPluginRef& Input : PluginsToResolve)
-	{
-		const FString ResolvedName = LocalModularTestResolver::ResolvePluginName(Input, VersePathToNameMap);
-		if (ResolvedName.IsEmpty())
-		{
-			continue;
-		}
-
-		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryDirectParentHit(Input, ResolvedName, Registry, MatchedCompanions, WeakSelf))
-		{
-			Results.Add(MoveTemp(Result.GetValue()));
-			continue;
-		}
-
-		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryCompanionFallback(Input, ResolvedName, Registry, MatchedCompanions, WeakSelf))
-		{
-			Results.Add(MoveTemp(Result.GetValue()));
-			continue;
-		}
-
-		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TrySelfReferentialFallback(Input, ResolvedName, MatchedCompanions, WeakSelf))
-		{
-			Results.Add(MoveTemp(Result.GetValue()));
-			continue;
-		}
 	}
 
 	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
