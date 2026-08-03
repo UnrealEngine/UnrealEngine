@@ -13,10 +13,39 @@
 #include "Engine/Texture2D.h"
 #include "RenderingThread.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AmbientLightingVolumeComponent)
 
 DEFINE_LOG_CATEGORY_STATIC(LogAmbientLightingVolume, Log, All);
+
+static void MarkAllAmbientLightingVolumeComponentsDirty()
+{
+	for (TObjectIterator<UAmbientLightingVolumeComponent> It; It; ++It)
+	{
+		(*It)->MarkRenderStateDirty();
+	}
+}
+
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeAllowRuntimeCapture(
+	TEXT("r.AmbientLightingVolume.AllowRuntimeCapture"),
+	1,
+	TEXT("Controls whether runtime reflection captures are rendered in the scene. When zero, all runtime reflection captures will be automatically disabled."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*Variable*/)
+	{
+			MarkAllAmbientLightingVolumeComponentsDirty();
+	})
+);
+
+static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeAllowSkylightTint(
+	TEXT("r.AmbientLightingVolume.AllowSkylightTint"),
+	1,
+	TEXT("Controls whether ambient lighting volume skylight tint is rendered in the scene. When zero, all tint is automatically disabled."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*Variable*/)
+	{
+			MarkAllAmbientLightingVolumeComponentsDirty();
+	})
+);
 
 UAmbientLightingVolumeComponent::UAmbientLightingVolumeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -35,12 +64,9 @@ void UAmbientLightingVolumeComponent::SendRenderTransformCommand()
 {
 	if (SceneProxy)
 	{
-		FTransform ComponentTransform = GetComponentTransform();
-		ENQUEUE_RENDER_COMMAND(FUpdateAmbientLightingVolumeSceneProxyTransformCommand)(
-			[SceneProxy = this->SceneProxy, ComponentTransform](FRHICommandList& RHICmdList)
-			{
-				SceneProxy->SetTransform(ComponentTransform.ToMatrixWithScale());
-			});
+		// Routed through the scene rather than enqueued here: moving the volume also invalidates the reflection capture
+		// registry's cached bounds and the reflection uniform buffer, which only the renderer can republish.
+		GetWorld()->Scene->UpdateRuntimeReflectionCaptureTransform(SceneProxy, GetComponentTransform().ToMatrixWithScale());
 	}
 }
 
@@ -79,6 +105,7 @@ void UAmbientLightingVolumeComponent::DestroyRenderState_Concurrent()
 
 	if (SceneProxy)
 	{
+		// RemoveAmbientLightingVolume will enqueue deletion of the SceneProxy on the render thread
 		GetWorld()->Scene->RemoveAmbientLightingVolume(SceneProxy);
 		SceneProxy = nullptr;
 	}

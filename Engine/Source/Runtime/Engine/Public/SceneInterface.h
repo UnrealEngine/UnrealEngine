@@ -274,8 +274,8 @@ public:
 	/** Reads back reflection capture data from the GPU.  Very slow operation that blocks the GPU and rendering thread many times. */
 	virtual void GetReflectionCaptureData(UReflectionCaptureComponent* Component, class FReflectionCaptureData& OutCaptureData) {}
 
-	/** Updates a reflection capture's transform, and then re-captures the scene. */
-	virtual void UpdateReflectionCaptureTransform(class UReflectionCaptureComponent* Component) {}
+	/** Updates a baked reflection capture's transform, and then re-captures the scene. */
+	virtual void UpdateBakedReflectionCaptureTransform(class UReflectionCaptureComponent* Component) {}
 
 	/** 
 	 * Allocates reflection captures in the scene's reflection cubemap array and updates them by recapturing the scene.
@@ -302,7 +302,7 @@ public:
 	/** True if the scene has pending baked reflection capture updates or runtime captures needing per-tick updates. Game thread. */
 	virtual bool HasReflectionCapturesToUpdate() const { return false; }
 
-	/** Enqueue a baked reflection capture for upload/recapture. bFromLoad routes to the load-staged (locked) queue. Game thread. */
+	/** Enqueue a baked reflection capture for upload/recapture. Game thread. */
 	virtual void EnqueueBakedReflectionCaptureUpdate(class UReflectionCaptureComponent* Component) {}
 
 	/** Remove a baked reflection capture from the pending upload/recapture queues (on unregister/destroy). Game thread. */
@@ -455,6 +455,13 @@ public:
 	 * @param VolumeProxy - ambient lighting volume proxy to remove
 	 */
 	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) = 0;
+	/** 
+	 * Republishes a runtime reflection capture's transform-derived bounds and shader data after the owning ambient lighting volume moves.
+	 * 
+	 * @param VolumeProxy - ambient lighting volume proxy to update
+	 * @param Transform - new component transform
+     */
+	virtual void UpdateRuntimeReflectionCaptureTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) = 0;
 	/**
 	 * @return True if there are any ambient lighting volume potentially enabled in the scene
 	 */

@@ -16,6 +16,7 @@ FAmbientLightingVolumeSceneProxy::FAmbientLightingVolumeSceneProxy(UAmbientLight
 	, VolumeSortPriority(uint8(127 - int8(InComponent->VolumeSortPriority))) // VolumeSortPriority on the component is in [-127,127] and needs to be negated to match expected priority behavior.
 	, bTintEnabled(InComponent->bUseSkyLightingTint)
 	, bRuntimeCaptureEnabled(InComponent->bUseRuntimeReflectionCapture)
+	, bRuntimeCaptureContributesDiffuse(InComponent->bMobileDiffuseFromCapture)
 {
 	// The clamp covering every write path: direct property edits, Sequencer tracks and serialized data. 
 	// It shares the component upper bound, and additionally rejects non finite values.

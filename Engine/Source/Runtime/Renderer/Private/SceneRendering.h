@@ -915,7 +915,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FReflectionCaptureShaderData,)
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionHighAndRadius,[GMaxNumReflectionCaptures])
 	// W is smooth blend info for runtime captures -- integer portion is source cube map index, fractional is blend, with 0 representing no active blend
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionLow,[GMaxNumReflectionCaptures])
-	// R is brightness, G is array index, B is shape, A is the fade-in alpha (0..1) for runtime captures
+	// R is brightness, G is array index, B is shape in the low bits with EReflectionCaptureShaderFlags packed above them
+	// (see PackReflectionCaptureShapeAndFlags), A is the fade-in alpha (0..1) for runtime captures
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureProperties,[GMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureOffsetAndAverageBrightness,[GMaxNumReflectionCaptures])
 	// Stores the box transform for a box shape, other data is packed for other shapes
@@ -932,7 +933,8 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FMobileReflectionCaptureShaderData, )
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionHighAndRadius,[GMobileMaxNumReflectionCaptures])
 	// W is smooth blend info for runtime captures -- integer portion is source cube map index, fractional is blend, with 0 representing no active blend
 	SHADER_PARAMETER_ARRAY(FVector4f,PositionLow,[GMobileMaxNumReflectionCaptures])
-	// R is brightness, G is array index, B is shape, A is the fade-in alpha (0..1) for runtime captures
+	// R is brightness, G is array index, B is shape in the low bits with EReflectionCaptureShaderFlags packed above them
+	// (see PackReflectionCaptureShapeAndFlags), A is the fade-in alpha (0..1) for runtime captures
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureProperties,[GMobileMaxNumReflectionCaptures])
 	SHADER_PARAMETER_ARRAY(FVector4f,CaptureOffsetAndAverageBrightness,[GMobileMaxNumReflectionCaptures])
 	// Stores the box transform for a box shape, other data is packed for other shapes

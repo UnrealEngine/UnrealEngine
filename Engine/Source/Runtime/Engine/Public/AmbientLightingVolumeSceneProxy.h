@@ -38,4 +38,5 @@ public:
 	/** Which of this volume's features are active.  A single proxy may service tint, runtime capture, or both. */
 	bool bTintEnabled;
 	bool bRuntimeCaptureEnabled;
+	bool bRuntimeCaptureContributesDiffuse;
 };

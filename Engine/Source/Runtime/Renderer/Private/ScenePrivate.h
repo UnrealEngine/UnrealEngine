@@ -1369,7 +1369,7 @@ public:
 	virtual void AddReflectionCapture(UReflectionCaptureComponent* Component) override;
 	virtual void RemoveReflectionCapture(UReflectionCaptureComponent* Component) override;
 	virtual void GetReflectionCaptureData(UReflectionCaptureComponent* Component, class FReflectionCaptureData& OutCaptureData) override;
-	virtual void UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component) override;
+	virtual void UpdateBakedReflectionCaptureTransform(UReflectionCaptureComponent* Component) override;
 	virtual void ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent) override;
 	virtual void AddPlanarReflection(class UPlanarReflectionComponent* Component) override;
 	virtual void RemovePlanarReflection(UPlanarReflectionComponent* Component) override;
@@ -1423,6 +1423,7 @@ public:
 
 	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
 	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override;
+	virtual void UpdateRuntimeReflectionCaptureTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) override;
 	virtual bool HasAnyAmbientLightingVolume() const override;
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override;

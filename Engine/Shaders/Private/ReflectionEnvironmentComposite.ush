@@ -42,9 +42,8 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 	{
 #if DIFFUSE_FROM_CAPTURE
 		BRANCH
-		if (OutDiffuseIBL.a < 0.001)
+		if (OutDiffuseIBL.a < 0.001 && ImageBasedReflections.a < 0.001)
 		{
-			OutDiffuseIBL.a = 0.0;
 			break;
 		}
 #else
@@ -71,9 +70,11 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 
 		float3 CaptureVector = TranslatedWorldPosition - CaptureTranslatedWorldPosition;
 		float CaptureVectorLength = sqrt(dot(CaptureVector, CaptureVector));		
+
 #if DIFFUSE_FROM_CAPTURE
-		// Support for normal based adjustment to capture distance.  Reduces light leaking through thin walls.
-		float NormalAdjust = dot(CaptureVector, NormalVector) / max(CaptureVectorLength, 0.00001) * 50.0;		// 0.5m adjustment -- make tunable?
+		const bool bCaptureContributesDiffuse = ReflectionCaptureContributesDiffuse(CaptureProperties);
+
+		float NormalAdjust = bCaptureContributesDiffuse ? dot(CaptureVector, NormalVector) / max(CaptureVectorLength, 0.00001) * 50.0 : 0.0;
 		float NormalizedDistanceToCapture = saturate((CaptureVectorLength + NormalAdjust) / CaptureRadius);
 #else
 		float NormalAdjust = 0.0;
@@ -98,8 +99,8 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 			#if PROJECT_ONTO_SHAPE
 				#if REFLECTION_COMPOSITE_HAS_BOX_CAPTURES
 					#if REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES
-					// Box
-					BRANCH if (CaptureProperties.b > 0)
+					// Box or Plane
+					BRANCH if (ReflectionCaptureIsBoxOrPlaneShaped(CaptureProperties))
 					#endif
 					{
 						ProjectedCaptureVector = GetLookupVectorForBoxCapture(RayDirection, TranslatedWorldPosition, float4(CaptureTranslatedWorldPosition, CaptureRadius),
@@ -129,6 +130,10 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 
 			// Fade the capture in or out over time.
 			DistanceAlpha *= CaptureFade;
+
+#if DIFFUSE_FROM_CAPTURE
+			float DiffuseAlpha = bCaptureContributesDiffuse ? DistanceAlpha : 0.0f;
+#endif
 
 			float CaptureArrayIndex = CaptureProperties.g;
 
@@ -167,8 +172,8 @@ float3 CompositeReflectionCapturesAndSkylightTWS(
 				CompositedAverageBrightness.y *= 1 - DistanceAlpha;
 
 #if DIFFUSE_FROM_CAPTURE
-				OutDiffuseIBL.rgb += DiffuseSample * (DistanceAlpha * CaptureProperties.r * OutDiffuseIBL.a);
-				OutDiffuseIBL.a *= (1 - DistanceAlpha);
+				OutDiffuseIBL.rgb += DiffuseSample * (DiffuseAlpha * CaptureProperties.r * OutDiffuseIBL.a);
+				OutDiffuseIBL.a *= (1 - DiffuseAlpha);
 #endif
 			}
 		}

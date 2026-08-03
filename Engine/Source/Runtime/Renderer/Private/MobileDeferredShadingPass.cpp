@@ -620,8 +620,8 @@ void RenderReflectionEnvironmentSkyLighting(
 	extern bool UseDistanceFieldAO();
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FSkyShadowing>(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
 
-	const bool bDiffuseFromCapture = CVarMobileDiffuseFromCapture.GetValueOnRenderThread(); // TODO - This will cause artifacts for baked reflection captures and should not be used alongside skylight tint.
-	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(bDiffuseFromCapture);
+	const bool bAllowDiffuseFromCapture = CVarMobileDiffuseFromCapture.GetValueOnRenderThread();
+	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(bAllowDiffuseFromCapture);
 
 	TShaderMapRef<FMobileReflectionEnvironmentSkyLightingPS> PixelShader(View.ShaderMap, PermutationVector);
 		

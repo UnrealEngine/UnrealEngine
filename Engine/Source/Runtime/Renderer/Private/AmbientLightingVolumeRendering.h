@@ -120,6 +120,7 @@ struct FAmbientLightingVolumeViewData
 =============================================================================*/
 
 bool ProjectSupportsAmbientLightingVolumes(FStaticShaderPlatform Platform);
+bool AreRuntimeReflectionCapturesAllowed(FStaticShaderPlatform Platform);
 bool ShouldRenderAmbientLightingVolume(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 bool ShouldRenderAmbientLightingVolumeVisualizationPass(const FScene* Scene, const FSceneViewFamily& SceneViewFamily);
 

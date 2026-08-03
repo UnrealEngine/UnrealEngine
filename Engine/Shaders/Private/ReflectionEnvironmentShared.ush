@@ -263,3 +263,18 @@ half ComputeMixingWeight(half IndirectIrradiance, half AverageBrightness, half R
 #define GetReflectionBoxScales(CaptureIndex) ReflectionCaptureSM5.BoxScales[CaptureIndex]
 #define GetReflectionPositionLow(CaptureIndex) ReflectionCaptureSM5.PositionLow[CaptureIndex]
 #endif
+
+// CaptureProperties.b is a uint carrying the capture shape in its low bits with per-capture flags packed above them.
+// Keep these in sync with ReflectionCaptureShapeBits and EReflectionCaptureShaderFlags in ReflectionCaptureProxy.h.
+#define REFLECTION_CAPTURE_SHAPE_MASK			3
+#define REFLECTION_CAPTURE_CONTRIBUTES_DIFFUSE	4
+
+bool ReflectionCaptureIsBoxOrPlaneShaped(float4 CaptureProperties)
+{
+	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_SHAPE_MASK) > 0;
+}
+
+bool ReflectionCaptureContributesDiffuse(float4 CaptureProperties)
+{
+	return (asuint(CaptureProperties.b) & REFLECTION_CAPTURE_CONTRIBUTES_DIFFUSE) != 0;
+}

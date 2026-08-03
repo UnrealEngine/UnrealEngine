@@ -722,7 +722,7 @@ void UReflectionCaptureComponent::SendRenderTransform_Concurrent()
 
 		if (ShouldComponentAddToScene() && ShouldRender())
 		{
-			GetWorld()->Scene->UpdateReflectionCaptureTransform(this);
+			GetWorld()->Scene->UpdateBakedReflectionCaptureTransform(this);
 		}
 	}
 

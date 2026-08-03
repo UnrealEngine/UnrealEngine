@@ -430,7 +430,7 @@ public:
 	//~ Capture registration and lifetime (moved off FScene; the FSceneInterface entry points forward here).
 	void AddReflectionCapture(UReflectionCaptureComponent* Component);
 	void RemoveReflectionCapture(UReflectionCaptureComponent* Component);
-	void UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component);
+	void UpdateBakedReflectionCaptureTransform(UReflectionCaptureComponent* Component);
 	void CreateReflectionCaptureProxy(UReflectionCaptureComponent* Component);
 	void DestroyReflectionCaptureProxy(UReflectionCaptureComponent* Component);
 	void ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent);
@@ -446,6 +446,10 @@ public:
 	 */
 	void ActivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
 	void DeactivateRuntimeReflectionCapture(FAmbientLightingVolumeSceneProxy* VolumeProxy);
+	void UpdateRuntimeReflectionCaptureTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform);
+
+	/** Republishes the transform-derived data that the capture registry and the reflection uniform buffer cache. */
+	void RefreshReflectionCaptureBounds(FReflectionCaptureProxyBase* Proxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList);
 
 	//~ Runtime capture and queued baked capture updates, drained per tick.  The FSceneInterface entry points on FScene forward here.
 	bool HasRuntimeReflectionCaptures() const { return ReflectionSceneData.RuntimeCaptureBudgetCandidates.Num() > 0; }

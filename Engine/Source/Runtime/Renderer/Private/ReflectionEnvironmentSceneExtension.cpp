@@ -271,7 +271,28 @@ void FReflectionEnvironmentSceneExtension::RemoveReflectionCapture(UReflectionCa
 	DestroyReflectionCaptureProxy(Component);
 }
 
-void FReflectionEnvironmentSceneExtension::UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component)
+void FReflectionEnvironmentSceneExtension::RefreshReflectionCaptureBounds(FReflectionCaptureProxyBase* Proxy, const FMatrix& Transform, FRHICommandListBase& RHICmdList)
+{
+	ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
+
+	// A runtime capture can have a live proxy with no registry slot -- tint-only volumes, volumes disabled by
+	// r.AmbientLightingVolume.AllowRuntimeCapture, and any the budget loop deactivated.
+	if (ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.IsValidIndex(Proxy->PackedIndex))
+	{
+		ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[Proxy->PackedIndex] = FSphere(Transform.GetOrigin(), Proxy->InfluenceRadius);
+	}
+	else
+	{
+		check(Proxy->IsRuntimeCapture());
+	}
+
+	if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+	{
+		Proxy->UpdateMobileUniformBuffer(RHICmdList);
+	}
+}
+
+void FReflectionEnvironmentSceneExtension::UpdateBakedReflectionCaptureTransform(UReflectionCaptureComponent* Component)
 {
 	if (Component->SceneProxy)
 	{
@@ -282,7 +303,7 @@ void FReflectionEnvironmentSceneExtension::UpdateReflectionCaptureTransform(URef
 		FMatrix Transform = Component->GetComponentTransform().ToMatrixWithScale();
 		float InfluenceRadius = Component->GetInfluenceBoundingRadius();
 
-		ENQUEUE_RENDER_COMMAND(UpdateReflectionCaptureTransformCommand)(
+		ENQUEUE_RENDER_COMMAND(UpdateBakedReflectionCaptureTransformCommand)(
 			[this, Proxy, Transform, InfluenceRadius, bUsingPreviewCaptureData](FRHICommandListBase& RHICmdList)
 		{
 			if (Proxy->bUsingPreviewCaptureData)
@@ -297,19 +318,27 @@ void FReflectionEnvironmentSceneExtension::UpdateReflectionCaptureTransform(URef
 				FPlatformAtomics::InterlockedIncrement(&Scene.NumUnbuiltReflectionCaptures);
 			}
 
-			ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Proxy->SetTransform(Transform);
 			Proxy->InfluenceRadius = InfluenceRadius;
 
-			int32 CaptureIndex = Proxy->PackedIndex;
-			ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[CaptureIndex] = FSphere(Transform.GetOrigin(), InfluenceRadius);
-
-			if (Scene.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
-			{
-				Proxy->UpdateMobileUniformBuffer(RHICmdList);
-			}
+			RefreshReflectionCaptureBounds(Proxy, Transform, RHICmdList);
 		});
 	}
+}
+
+void FReflectionEnvironmentSceneExtension::UpdateRuntimeReflectionCaptureTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
+{
+	check(VolumeProxy);
+
+	ENQUEUE_RENDER_COMMAND(UpdateRuntimeReflectionCaptureTransformCommand)(
+		[this, VolumeProxy, Transform](FRHICommandListBase& RHICmdList)
+	{
+		// FAmbientLightingVolumeSceneProxy::SetTransform derives InfluenceRadius from scale internally, so unlike the
+		// baked path there is no radius to assign here.
+		VolumeProxy->SetTransform(Transform);
+
+		RefreshReflectionCaptureBounds(VolumeProxy, Transform, RHICmdList);
+	});
 }
 
 void FReflectionEnvironmentSceneExtension::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent)
@@ -521,8 +550,17 @@ void FReflectionEnvironmentSceneExtension::UpdateSceneData()
 		NewSortEntry.Guid = CurrentCapture->Guid;
 		NewSortEntry.Position = CurrentCapture->Position;
 		NewSortEntry.Radius = CurrentCapture->InfluenceRadius;
-		float ShapeTypeValue = (float)CurrentCapture->Shape;
-		NewSortEntry.CaptureProperties = FVector4f(CurrentCapture->Brightness, NewSortEntry.CubemapIndex, ShapeTypeValue, NewSortEntry.FadeAlpha);
+
+		// Only runtime captures convolve irradiance into their low mips, so only they can be sampled for diffuse; the
+		// per-volume checkbox then decides whether an eligible volume actually opts in.  Baked captures never qualify.
+		EReflectionCaptureShaderFlags CaptureFlags = EReflectionCaptureShaderFlags::None;
+		if (CurrentCapture->IsRuntimeCapture() && static_cast<const FAmbientLightingVolumeSceneProxy*>(CurrentCapture)->bRuntimeCaptureContributesDiffuse)
+		{
+			EnumAddFlags(CaptureFlags, EReflectionCaptureShaderFlags::ContributesDiffuse);
+		}
+
+		const float ShapeAndFlagsValue = PackReflectionCaptureShapeAndFlags(CurrentCapture->Shape, CaptureFlags);
+		NewSortEntry.CaptureProperties = FVector4f(CurrentCapture->Brightness, NewSortEntry.CubemapIndex, ShapeAndFlagsValue, NewSortEntry.FadeAlpha);
 
 		if (CurrentCapture->Shape == EReflectionCaptureShape::Plane)
 		{

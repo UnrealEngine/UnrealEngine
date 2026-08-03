@@ -4,6 +4,8 @@
 
 #include "Hash/xxhash.h"
 #include "Math/DoubleFloat.h"
+#include "Misc/AssertionMacros.h"
+#include "Misc/EnumClassFlags.h"
 #include "ShaderParameterMacros.h"
 
 class FMobileReflectionCaptureShaderParameters;
@@ -22,6 +24,32 @@ namespace EReflectionCaptureShape
 		Plane,
 		Num
 	};
+}
+
+/**
+ * Per-capture flags packed into the CaptureProperties.b channel of the reflection capture uniform buffers, in the bits
+ * above the shape field.  Flag values must start above ReflectionCaptureShapeBits.
+ */
+enum class EReflectionCaptureShaderFlags : uint32
+{
+	None				= 0,
+	ContributesDiffuse	= 1u << 2,
+};
+ENUM_CLASS_FLAGS(EReflectionCaptureShaderFlags);
+
+/** Width of the shape field in CaptureProperties.b. */
+inline constexpr uint32 ReflectionCaptureShapeBits = 2;
+inline constexpr uint32 ReflectionCaptureShapeMask = (1u << ReflectionCaptureShapeBits) - 1u;
+
+static_assert(uint32(EReflectionCaptureShape::Num) <= ReflectionCaptureShapeMask + 1,
+	"EReflectionCaptureShape outgrew the low bits of CaptureProperties.b. Widen ReflectionCaptureShapeBits here and "
+	"REFLECTION_CAPTURE_SHAPE_MASK in ReflectionEnvironmentShared.ush, and shift EReflectionCaptureShaderFlags up to match.");
+
+/** Packs a capture's shape and shader flags as a uint bitwise into the single float carried in CaptureProperties.b. */
+inline float PackReflectionCaptureShapeAndFlags(EReflectionCaptureShape::Type Shape, EReflectionCaptureShaderFlags Flags)
+{
+	checkSlow((EnumToUnderlyingType(Flags) & ReflectionCaptureShapeMask) == 0);
+	return FMath::AsFloat(uint32(Shape) | EnumToUnderlyingType(Flags));
 }
 
 /** Reflection capture types. Baked captures are owned by Reflection Capture components, and Runtime captures are owned by Ambient Lighting Volume components. */

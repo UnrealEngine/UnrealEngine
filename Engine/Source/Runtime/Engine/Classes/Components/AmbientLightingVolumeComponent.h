@@ -45,7 +45,7 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 
 	/** Whether to create a runtime reflection capture corresponding to this volume. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture")
-	bool bUseRuntimeReflectionCapture = true;
+	bool bUseRuntimeReflectionCapture = false;
 
 	/** Post process material applied to runtime reflection captures.  Must use Blendable Location "Scene Color Before Bloom". */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
@@ -69,6 +69,10 @@ class UAmbientLightingVolumeComponent : public USceneComponent
 	/** A brightness control to scale the captured scene's reflection intensity. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides, UIMin = ".5", UIMax = "4"))
 	float Brightness = 1.0f;
+
+	/** Whether or not the runtime capture should also capture and apply diffuse irradiance on mobile platforms. Requires r.Mobile.DiffuseFromCapture=1. Overrides skylight tint when active. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Runtime Reflection Capture", meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))
+	bool bMobileDiffuseFromCapture = true;
 
 	/** World space offset to apply before capturing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Runtime Reflection Capture", AdvancedDisplay, meta=(EditCondition="bUseRuntimeReflectionCapture", EditConditionHides))

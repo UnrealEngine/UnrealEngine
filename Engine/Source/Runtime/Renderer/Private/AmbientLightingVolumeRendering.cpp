@@ -153,10 +153,9 @@ void SetDummyAmbientLightingVolumeForViews(FRDGBuilder& GraphBuilder, TArray<FVi
 	FScene functions
 =============================================================================*/
 
-void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)
+void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy)	
 {
 	check(VolumeProxy);
-
 	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
 	{
 		return; // Skip adding anything to skip later culling, rendering, etc.
@@ -164,10 +163,18 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 
 	FScene* Scene = this;
 
+	static auto* CVarRuntimeCapture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowRuntimeCapture"));
+	static auto* CVarSkylightTint = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientLightingVolume.AllowSkylightTint"));
+	static auto* CVarMobileDiffuseFromCapture = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Mobile.DiffuseFromCapture"));
+	
+	const bool bUseRuntimeCapture = VolumeProxy->bRuntimeCaptureEnabled && CVarRuntimeCapture && CVarRuntimeCapture->GetValueOnAnyThread() != 0;
+	const bool bMobileDiffuseFromCapture = bUseRuntimeCapture && VolumeProxy->bRuntimeCaptureContributesDiffuse && (Scene->GetShadingPath() == EShadingPath::Mobile) && CVarMobileDiffuseFromCapture && CVarMobileDiffuseFromCapture->GetValueOnAnyThread();
+	const bool bUseSkylightTint = VolumeProxy->bTintEnabled && !bMobileDiffuseFromCapture && CVarSkylightTint && CVarSkylightTint->GetValueOnAnyThread() != 0;
+
 	// Tint registration is register-time and budget-independent: a volume contributes skylight tint whenever the tint
 	// feature is on and the proxy is present in Scene->AmbientLightingVolumes, whether or not runtime capture is enabled 
-	// or currently within budget.
-	if (VolumeProxy->bTintEnabled)
+	// or currently within budget. However, if diffuse is provided by the runtime capture, manual tint will be overridden.
+	if (bUseSkylightTint)
 	{
 		ENQUEUE_RENDER_COMMAND(FAddAmbientLightingVolumeTintCommand)(
 			[Scene, VolumeProxy](FRHICommandListBase&)
@@ -179,7 +186,7 @@ void FScene::AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* Vo
 
 	// Every runtime-enabled volume is a budget candidate and starts active in the consume paths; the budget loop in
 	// AllocateReflectionCaptures deactivates the over-budget subset and reactivates when back in budget.
-	if (VolumeProxy->bRuntimeCaptureEnabled)
+	if (bUseRuntimeCapture)
 	{
 		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
 		Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.AddUnique(VolumeProxy->ComponentGT);
@@ -304,24 +311,28 @@ void FScene::RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy*
 {
 	check(VolumeProxy);
 
-	if (!ProjectSupportsAmbientLightingVolumes(ShaderPlatform))
-	{
-		return;
-	}
-
 	FScene* Scene = this;
 
-	// Pull the volume out of the runtime consume paths first (enqueued before the delete below, so no registry entry is
-	// left pointing at a proxy about to be freed), then forget it as a budget candidate.
-	FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
-	Extension.DeactivateRuntimeReflectionCapture(VolumeProxy);
-	Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(VolumeProxy->ComponentGT);
+	// If Ambient Lighting Volumes are unsupported, the proxy will not have been added to consume paths.
+	const bool bSupported = ProjectSupportsAmbientLightingVolumes(ShaderPlatform);
 
-	// Remove the proxy from the skylighting tint consume path and delete it
-	ENQUEUE_RENDER_COMMAND(FRemoveAmbientLightingVolumeCommand)(
-		[Scene, VolumeProxy](FRHICommandListBase&)
+	if (bSupported)
 	{
-		Scene->AmbientLightingVolumes.RemoveSingle(VolumeProxy);
+		// Pull the volume out of the runtime consume paths first (enqueued before the delete below, so no registry entry is
+		// left pointing at a proxy about to be freed), then forget it as a budget candidate.
+		FReflectionEnvironmentSceneExtension& Extension = GetExtension<FReflectionEnvironmentSceneExtension>();
+		Extension.DeactivateRuntimeReflectionCapture(VolumeProxy);
+		Extension.ReflectionSceneData.RuntimeCaptureBudgetCandidates.Remove(VolumeProxy->ComponentGT);
+	}
+
+	ENQUEUE_RENDER_COMMAND(FRemoveAmbientLightingVolumeCommand)(
+		[Scene, VolumeProxy, bSupported](FRHICommandListBase&)
+	{
+		if (bSupported)
+		{
+			Scene->AmbientLightingVolumes.RemoveSingle(VolumeProxy);
+		}
+
 		delete VolumeProxy;
 	});
 }

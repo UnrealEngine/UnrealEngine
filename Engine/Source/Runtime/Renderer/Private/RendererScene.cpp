@@ -2779,9 +2779,14 @@ void FScene::RemoveReflectionCapture(UReflectionCaptureComponent* Component)
 	GetExtension<FReflectionEnvironmentSceneExtension>().RemoveReflectionCapture(Component);
 }
 
-void FScene::UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Component)
+void FScene::UpdateBakedReflectionCaptureTransform(UReflectionCaptureComponent* Component)
 {
-	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateReflectionCaptureTransform(Component);
+	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateBakedReflectionCaptureTransform(Component);
+}
+
+void FScene::UpdateRuntimeReflectionCaptureTransform(FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform)
+{
+	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateRuntimeReflectionCaptureTransform(VolumeProxy, Transform);
 }
 
 void FScene::ReleaseReflectionCubemap(UReflectionCaptureComponent* CaptureComponent)
@@ -6293,6 +6298,7 @@ public:
 
 	virtual void AddAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
 	virtual void RemoveAmbientLightingVolume(class FAmbientLightingVolumeSceneProxy* VolumeProxy) override {}
+	virtual void UpdateRuntimeReflectionCaptureTransform(class FAmbientLightingVolumeSceneProxy* VolumeProxy, const FMatrix& Transform) override {}
 	virtual bool HasAnyAmbientLightingVolume() const override { return false; }
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override {}
