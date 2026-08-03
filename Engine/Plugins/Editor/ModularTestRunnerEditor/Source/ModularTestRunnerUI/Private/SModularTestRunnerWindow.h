@@ -19,6 +19,7 @@ class IDetailsView;
 class SCheckBox;
 class SFilterSearchBox;
 class SHeaderRow;
+class SModularTestRunTabs;
 class SWindow;
 
 using FTestItemPtr = TSharedPtr<FTestItemBase>;
@@ -51,7 +52,8 @@ private:
 	MODULARTESTRUNNERUI_API FReply OnClickRunButton();
 	MODULARTESTRUNNERUI_API void OpenRunConfigDialog();
 	void CloseRunConfigDialog();
-	void HandleRunConfigAccepted();
+	MODULARTESTRUNNERUI_API void HandleRunConfigAccepted();
+	void RequestCancelRun();
 	void OnRunStateChanged() const;
 	MODULARTESTRUNNERUI_API void OnFilterTextChanged(const FText& InText);
 	MODULARTESTRUNNERUI_API void OnTagsFilterTextChanged(const FText& InText);
@@ -91,6 +93,7 @@ private:
 	bool IsItemVisibleForScope(const TSharedPtr<FTestItemBase>& Item) const;
 
 	EActiveTimerReturnType RefreshLiveStatus(double InCurrentTime, float InDeltaTime);
+	MODULARTESTRUNNERUI_API void ApplyLiveStatusSnapshot(const FModularTestLiveStatus& NewSnapshot);
 	MODULARTESTRUNNERUI_API FText GetLiveStatusHeadline() const;
 	MODULARTESTRUNNERUI_API FText GetLiveStatusDetailText() const;
 	MODULARTESTRUNNERUI_API EVisibility GetLiveStatusRowVisibility() const;
@@ -105,6 +108,7 @@ private:
 	TSharedPtr<FModularTestViewModel> ViewModel;
 	TSharedPtr<STreeView<FTestItemPtr>> TreeView;
 	TSharedPtr<SHeaderRow> TreeHeaderRow;
+	TSharedPtr<SModularTestRunTabs> RunTabs;
 	TSharedPtr<SListView<TSharedRef<FTestLogMessage>>> LogListView;
 	FTestItemPtr SelectedItem;
 	TArray<TSharedRef<FTestLogMessage>> MessageLogs;

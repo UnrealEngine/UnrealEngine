@@ -23,6 +23,7 @@
 #include "MTFTestContext.h"
 #include "PropertyEditorModule.h"
 #include "SModularTestRunConfigDialog.h"
+#include "SModularTestRunTabs.h"
 #include "Styling/StyleColors.h"
 #include "TestItems.h"
 #include "Widgets/Views/SExpanderArrow.h"
@@ -270,9 +271,7 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 	.FillWidth(1.f)
 	.DefaultLabel(LOCTEXT("NameColumnLabel", "Tests"));
 
-	ChildSlot
-	[
-		SNew(SVerticalBox)
+	const TSharedRef<SWidget> TestsView = SNew(SVerticalBox)
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -455,8 +454,24 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 					]
 				]
 			]
+		];
+
+	ChildSlot
+	[
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.FillHeight(1.f)
+		[
+			SAssignNew(RunTabs, SModularTestRunTabs)
+			.OnStopRunRequested(this, &SModularTestRunnerWindow::RequestCancelRun)
+			.TestsContent()
+			[
+				TestsView
+			]
 		]
 
+		// The pinned status row stays outside the tabs so it reads on every tab, as the beacon for runs the visible tab does not own.
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(4.f, 2.f, 4.f, 4.f)
@@ -806,14 +821,32 @@ TSharedRef<SWidget> SModularTestRunnerWindow::BuildLiveStatusRow() const
 
 EActiveTimerReturnType SModularTestRunnerWindow::RefreshLiveStatus(double InCurrentTime, float InDeltaTime)
 {
-	LiveStatusSnapshot = FModularTestRunner::GetLiveRunStatus();
+	ApplyLiveStatusSnapshot(FModularTestRunner::GetLiveRunStatus());
+
+	return EActiveTimerReturnType::Continue;
+}
+
+void SModularTestRunnerWindow::ApplyLiveStatusSnapshot(const FModularTestLiveStatus& NewSnapshot)
+{
+	if (RunTabs.IsValid())
+	{
+		if (NewSnapshot.bRunning)
+		{
+			RunTabs->UpdateLiveProgress(NewSnapshot);
+		}
+		else if (RunTabs->HasLiveTabSeenRun() || !ViewModel->IsRunning())
+		{
+			// A tab whose run already reported freezes on the first idle snapshot; one still waiting freezes only once no viewmodel run is pending, because a dispatch can lag the accept.
+			RunTabs->FreezeLiveTab();
+		}
+	}
+
+	LiveStatusSnapshot = NewSnapshot;
 
 	if (!LiveStatusSnapshot.bRunning)
 	{
 		bCancelRequested = false;
 	}
-
-	return EActiveTimerReturnType::Continue;
 }
 
 FText SModularTestRunnerWindow::GetLiveStatusHeadline() const
@@ -1168,15 +1201,20 @@ FReply SModularTestRunnerWindow::OnClickRunButton()
 
 	if (ViewModel->IsRunning())
 	{
-		// Covers any snapshot that still reports a run after the request, not a progress state this window gets to paint.
-		bCancelRequested = true;
-		ViewModel->CancelTests();
+		RequestCancelRun();
 	}
 	else
 	{
 		OpenRunConfigDialog();
 	}
 	return FReply::Handled();
+}
+
+void SModularTestRunnerWindow::RequestCancelRun()
+{
+	// Covers any snapshot that still reports a run after the request, not a progress state this window gets to paint.
+	bCancelRequested = true;
+	ViewModel->CancelTests();
 }
 
 void SModularTestRunnerWindow::OpenRunConfigDialog()
@@ -1241,7 +1279,20 @@ void SModularTestRunnerWindow::HandleRunConfigAccepted()
 
 	// A re-dispatch inside the poll gap would otherwise inherit the cancelled run's flag for its whole duration.
 	bCancelRequested = false;
+
+	FModularTestRunTabConfig TabConfig;
+	TabConfig.CheckedTestCount = ViewModel->GetCheckedTestItemsCount();
+	TabConfig.RunCount = ViewModel->GetRunCount();
+	TabConfig.Backend = ViewModel->GetBackend();
+	TabConfig.StartedAt = FDateTime::Now();
+
 	ViewModel->RunCheckedTests();
+
+	// The flag only reflects synchronous refusals; the runner can still refuse async after it is set, which is why a never-reporting tab stays closable.
+	if (RunTabs.IsValid() && ViewModel->IsRunning())
+	{
+		RunTabs->AddRunTab(TabConfig);
+	}
 }
 
 void SModularTestRunnerWindow::OnRunStateChanged() const

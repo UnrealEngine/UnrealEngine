@@ -11,6 +11,7 @@
 #include "Styling/SlateTypes.h"
 #include "SModularTestRunConfigDialog.h"
 #include "SModularTestRunnerWindow.h"
+#include "SModularTestRunTabs.h"
 #endif // WITH_MODULAR_TEST_RUNNER
 
 #include "ModularTestRunnerUIWidgetSpec.generated.h"
@@ -60,6 +61,7 @@ public:
 
 	static void PauseLiveStatusPolling(SModularTestRunnerWindow& Window);
 	static void SetLiveStatusSnapshot(SModularTestRunnerWindow& Window, const FModularTestLiveStatus& Snapshot);
+	static void ApplyLiveStatusSnapshot(SModularTestRunnerWindow& Window, const FModularTestLiveStatus& Snapshot);
 	static void SetCancelRequested(SModularTestRunnerWindow& Window, bool bCancelRequested);
 	static FText GetLiveStatusHeadline(const SModularTestRunnerWindow& Window);
 	static FText GetLiveStatusDetailText(const SModularTestRunnerWindow& Window);
@@ -74,12 +76,34 @@ public:
 
 	static void OpenRunConfigDialog(SModularTestRunnerWindow& Window);
 	static TSharedPtr<SWindow> GetRunConfigWindow(const SModularTestRunnerWindow& Window);
+	static void HandleRunConfigAccepted(SModularTestRunnerWindow& Window);
+	static TSharedPtr<SModularTestRunTabs> GetRunTabs(const SModularTestRunnerWindow& Window);
 
 	// Nothing else reaches the viewmodel's run flag without dispatching a real run, and the Stop path only exists while it is set.
 	static void SetViewModelRunning(SModularTestRunnerWindow& Window, bool bRunning);
 
 	// The window destructor cancels the runner via its viewmodel; detach it at teardown so tests do not cancel their own live run.
 	static void ReleaseViewModel(SModularTestRunnerWindow& Window);
+};
+
+// The run tabs widget befriends this class so tests drive its tab handlers directly and read entry state, without Slate input simulation.
+class FModularTestRunTabsTestAccessor
+{
+public:
+	static int32 GetRunTabCount(const SModularTestRunTabs& Tabs);
+	static int32 GetActiveSwitcherIndex(const SModularTestRunTabs& Tabs);
+	static EVisibility GetTabStripVisibility(const SModularTestRunTabs& Tabs);
+	static bool IsRunTabLive(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FString GetRunTabLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FText GetRunTabHeaderText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FText GetRunTabProgressText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static void ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static void SelectRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static void SelectTestsTab(SModularTestRunTabs& Tabs);
+	static EVisibility GetStopButtonVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FReply ClickStop(SModularTestRunTabs& Tabs);
+	static bool IsStopRunRequestedBound(const SModularTestRunTabs& Tabs);
 };
 
 // The dialog befriends this class so tests drive its buttons and controls directly, without Slate input simulation.

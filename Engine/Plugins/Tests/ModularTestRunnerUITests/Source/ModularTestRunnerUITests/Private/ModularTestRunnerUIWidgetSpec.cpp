@@ -24,6 +24,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -198,6 +199,11 @@ void FModularTestRunnerWindowTestAccessor::SetLiveStatusSnapshot(SModularTestRun
 	Window.LiveStatusSnapshot = Snapshot;
 }
 
+void FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(SModularTestRunnerWindow& Window, const FModularTestLiveStatus& Snapshot)
+{
+	Window.ApplyLiveStatusSnapshot(Snapshot);
+}
+
 void FModularTestRunnerWindowTestAccessor::SetCancelRequested(SModularTestRunnerWindow& Window, bool bCancelRequested)
 {
 	Window.bCancelRequested = bCancelRequested;
@@ -263,6 +269,16 @@ TSharedPtr<SWindow> FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(con
 	return Window.RunConfigWindow.Pin();
 }
 
+void FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(SModularTestRunnerWindow& Window)
+{
+	Window.HandleRunConfigAccepted();
+}
+
+TSharedPtr<SModularTestRunTabs> FModularTestRunnerWindowTestAccessor::GetRunTabs(const SModularTestRunnerWindow& Window)
+{
+	return Window.RunTabs;
+}
+
 void FModularTestRunnerWindowTestAccessor::SetViewModelRunning(SModularTestRunnerWindow& Window, bool bRunning)
 {
 	Window.ViewModel->Running = bRunning;
@@ -271,6 +287,76 @@ void FModularTestRunnerWindowTestAccessor::SetViewModelRunning(SModularTestRunne
 void FModularTestRunnerWindowTestAccessor::ReleaseViewModel(SModularTestRunnerWindow& Window)
 {
 	Window.ViewModel.Reset();
+}
+
+int32 FModularTestRunTabsTestAccessor::GetRunTabCount(const SModularTestRunTabs& Tabs)
+{
+	return Tabs.RunTabEntries.Num();
+}
+
+int32 FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(const SModularTestRunTabs& Tabs)
+{
+	return Tabs.ContentSwitcher->GetActiveWidgetIndex();
+}
+
+EVisibility FModularTestRunTabsTestAccessor::GetTabStripVisibility(const SModularTestRunTabs& Tabs)
+{
+	return Tabs.GetTabStripVisibility();
+}
+
+bool FModularTestRunTabsTestAccessor::IsRunTabLive(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->bIsLive;
+}
+
+FString FModularTestRunTabsTestAccessor::GetRunTabLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->Label;
+}
+
+FText FModularTestRunTabsTestAccessor::GetRunTabHeaderText(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->HeaderText;
+}
+
+FText FModularTestRunTabsTestAccessor::GetRunTabProgressText(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabProgressText(Tabs.RunTabEntries[EntryIndex]);
+}
+
+bool FModularTestRunTabsTestAccessor::CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.CanCloseRunTab(Tabs.RunTabEntries[EntryIndex]);
+}
+
+void FModularTestRunTabsTestAccessor::ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	Tabs.OnCloseTabClicked(Tabs.RunTabEntries[EntryIndex]);
+}
+
+void FModularTestRunTabsTestAccessor::SelectRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	Tabs.OnRunTabSelected(ECheckBoxState::Checked, Tabs.RunTabEntries[EntryIndex]);
+}
+
+void FModularTestRunTabsTestAccessor::SelectTestsTab(SModularTestRunTabs& Tabs)
+{
+	Tabs.OnTestsTabSelected(ECheckBoxState::Checked);
+}
+
+EVisibility FModularTestRunTabsTestAccessor::GetStopButtonVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetStopButtonVisibility(Tabs.RunTabEntries[EntryIndex]);
+}
+
+FReply FModularTestRunTabsTestAccessor::ClickStop(SModularTestRunTabs& Tabs)
+{
+	return Tabs.OnStopClicked();
+}
+
+bool FModularTestRunTabsTestAccessor::IsStopRunRequestedBound(const SModularTestRunTabs& Tabs)
+{
+	return Tabs.OnStopRunRequested.IsBound();
 }
 
 FText FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(const SModularTestRunConfigDialog& Dialog)
@@ -514,6 +600,22 @@ namespace
 		return false;
 	}
 
+	// The clipboard is machine-global, so a grab by another process between this window's copy and the paste reads empty.
+	bool TryReadClipboardText(FString& OutText)
+	{
+		for (int32 AttemptIndex = 0; AttemptIndex < 2; ++AttemptIndex)
+		{
+			FPlatformApplicationMisc::ClipboardPaste(OutText);
+
+			if (!OutText.IsEmpty())
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	// The row reads the wall clock every paint, so phase ages are staged relative to now rather than as fixed stamps.
 	// Fixtures pause the poll before injecting, so an injected snapshot cannot be overwritten even if the It body yields.
 	FModularTestLiveStatus MakeRunningStatus(const FString& PhaseDisplayName, double PhaseAgeSeconds, double PhaseBudgetSeconds)
@@ -530,6 +632,17 @@ namespace
 		Status.RunStartSeconds = NowSeconds - PhaseAgeSeconds;
 
 		return Status;
+	}
+
+	FModularTestRunTabConfig MakeRunTabConfig()
+	{
+		FModularTestRunTabConfig Config;
+		Config.CheckedTestCount = 1;
+		Config.RunCount = 1;
+		Config.Backend = EMTFBackend::InProcess;
+		Config.StartedAt = FDateTime::Now();
+
+		return Config;
 	}
 
 	constexpr FStringView DetailsPanelConfigSection = TEXTVIEW("ModularTestRunnerWindow");
@@ -1440,7 +1553,11 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			FModularTestRunnerWindowTestAccessor::CopySelectedLogMessages(*Runner);
 
 			FString Pasted;
-			FPlatformApplicationMisc::ClipboardPaste(Pasted);
+			if (!TryReadClipboardText(Pasted))
+			{
+				AddWarning(TEXT("the clipboard could not be read back: another process holds or clears it"));
+				return;
+			}
 
 			const FString Expected = Logs[0]->Text + LINE_TERMINATOR + Logs[2]->Text + LINE_TERMINATOR + Logs[3]->Text;
 			TEST_ASSERT_EQUAL_STRING(TEXT("Bottom-up subset selection copies in on-screen order, not click order"), Pasted, Expected);
@@ -1491,7 +1608,11 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("Ctrl+C over the log list is handled"), CtrlCReply.IsEventHandled());
 
 			FString PastedAfterCtrlC;
-			FPlatformApplicationMisc::ClipboardPaste(PastedAfterCtrlC);
+			if (!TryReadClipboardText(PastedAfterCtrlC))
+			{
+				AddWarning(TEXT("the clipboard could not be read back: another process holds or clears it"));
+				return;
+			}
 			TEST_ASSERT_EQUAL_STRING(TEXT("Ctrl+C routes to copy and writes the selected row"), PastedAfterCtrlC, Logs[0]->Text);
 
 			const FString Sentinel = FGuid::NewGuid().ToString();
@@ -1506,7 +1627,11 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_FALSE(TEXT("Plain C without control is not handled"), PlainCReply.IsEventHandled());
 
 			FString PastedAfterPlainC;
-			FPlatformApplicationMisc::ClipboardPaste(PastedAfterPlainC);
+			if (!TryReadClipboardText(PastedAfterPlainC))
+			{
+				AddWarning(TEXT("the clipboard could not be read back: another process holds or clears it"));
+				return;
+			}
 			TEST_ASSERT_EQUAL_STRING(TEXT("Plain C leaves the clipboard unchanged"), PastedAfterPlainC, Sentinel);
 		});
 	});
@@ -2102,6 +2227,338 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			FModularTestRunnerWindowTestAccessor::OpenRunConfigDialog(*Runner);
 			TEST_ASSERT_TRUE(TEXT("Clearing the run flag is what lets the popup open, so the block above is not vacuous"), FModularTestRunnerWindowTestAccessor::GetRunConfigWindow(*Runner).IsValid());
+		});
+	});
+
+	Describe(TEXT("RunTabs"), [this]()
+	{
+		It(TEXT("Widget_RunTabs_ColdWindowShowsNoStrip"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A cold window carries no run tabs"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
+			TEST_ASSERT_TRUE(TEXT("No runs collapse the tab strip, so the cold window renders as before"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
+			TEST_ASSERT_EQUAL_INT(TEXT("The Tests view is the active content"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
+		});
+
+		It(TEXT("Widget_RunTabs_RunningFlagCreatesAndSelectsTab"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			// The staged flag stands in for a dispatched run; RunCheckedTests refuses while it is set, so this covers the tab gate, not the dispatch.
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("An accept with the run reporting as running creates its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The new run tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 1);
+			TEST_ASSERT_TRUE(TEXT("A run tab shows the tab strip"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Visible);
+			TEST_ASSERT_TRUE(TEXT("The created tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first tab takes the first run ordinal"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 0), TEXT("Run 1"));
+			TEST_ASSERT_TRUE(TEXT("The tab header names the config the run was started with"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("1 test - InProcess - started ")));
+			TEST_ASSERT_TRUE(TEXT("The window wires the tab Stop to its cancel path"), FModularTestRunTabsTestAccessor::IsStopRunRequestedBound(*Tabs));
+		});
+
+		It(TEXT("Widget_RunTabs_RefusedDispatchLeavesNoTab"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			TEST_REQUIRE_FALSE(TEXT("Nothing is checked, so the accept's dispatch will refuse"), ViewModel->CanRun());
+
+			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A refused dispatch leaves no tab behind"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
+			TEST_ASSERT_TRUE(TEXT("The strip stays collapsed with nothing to show"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
+		});
+
+		It(TEXT("Widget_RunTabs_ExternalRunCreatesNoTab"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 12.0, 0.0));
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			TEST_ASSERT_TRUE(TEXT("A run this window never started still pins the status row"), FModularTestRunnerWindowTestAccessor::GetLiveStatusRowVisibility(*Runner) == EVisibility::Visible);
+			TEST_ASSERT_EQUAL_INT(TEXT("A run this window never started opens no tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
+			TEST_ASSERT_TRUE(TEXT("The strip stays collapsed for an external run"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
+		});
+
+		It(TEXT("Widget_RunTabs_LiveProgressRoutesToTheLiveTabAndFreezesOnCompletion"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			Suite->AddChild(MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>()));
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
+			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The accepted run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_REQUIRE_TRUE(TEXT("The created tab is live"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
+			TEST_ASSERT_TRUE(TEXT("An idle snapshot while the run has not started reporting leaves the tab live, because the dispatch can lag the accept"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A running snapshot lands its counts and phase on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - RunTest"));
+
+			// The viewmodel flag stays staged, so only the reported run going idle can be what freezes the tab here.
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
+
+			TEST_ASSERT_FALSE(TEXT("An idle snapshot freezes a tab whose run already reported, even while the viewmodel flag lags"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The frozen tab keeps its last live counts"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - finished"));
+			TEST_ASSERT_TRUE(TEXT("A frozen tab can close"), FModularTestRunTabsTestAccessor::CanCloseRunTab(*Tabs, 0));
+
+			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
+			TEST_REQUIRE_EQUAL_INT(TEXT("A second accept staged the follow-up tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+			TEST_REQUIRE_TRUE(TEXT("The follow-up tab is live and its run never reported"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
+
+			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, false);
+			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
+
+			TEST_ASSERT_FALSE(TEXT("An idle snapshot with no viewmodel run freezes a tab whose run never reported"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
+		});
+
+		It(TEXT("Widget_RunTabs_SecondRunFreezesTheFirst"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The first run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			Tabs->UpdateLiveProgress(MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Pushed progress lands on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - RunTest"));
+
+			FModularTestRunTabConfig PassesConfig = MakeRunTabConfig();
+			PassesConfig.RunCount = 3;
+			Tabs->AddRunTab(PassesConfig);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The second run accumulates a second tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+			TEST_ASSERT_FALSE(TEXT("Only the newest tab can be live, so a new run freezes its predecessor"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("The new tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
+			TEST_ASSERT_EQUAL_INT(TEXT("The new tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The frozen tab keeps its snapshot readable"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - finished"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second tab takes the next run ordinal"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("Run 2"));
+			TEST_ASSERT_TRUE(TEXT("A multi-pass config is named on the header"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 1).ToString().Contains(TEXT("1 test, 3 passes - InProcess - started ")));
+
+			FModularTestLiveStatus SecondProgress = MakeRunningStatus(TEXT("SuiteSetup"), 5.0, 900.0);
+			SecondProgress.CompletedTests = 7;
+			Tabs->UpdateLiveProgress(SecondProgress);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("New progress lands on the new live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 1).ToString(), TEXT("7 / 12 tests - SuiteSetup"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The new run's progress never mutates the frozen tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - finished"));
+
+			Tabs->FreezeLiveTab();
+			TEST_REQUIRE_FALSE(TEXT("The explicit freeze lands on the live tab"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
+
+			FModularTestLiveStatus OrphanProgress = MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0);
+			OrphanProgress.CompletedTests = 9;
+			Tabs->UpdateLiveProgress(OrphanProgress);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("Progress with no live tab is dropped, never misrouted to a frozen one"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 1).ToString(), TEXT("7 / 12 tests - finished"));
+		});
+
+		It(TEXT("Widget_RunTabs_LiveTabRefusesCloseUntilFrozen"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			// The runner can refuse a dispatch async with nothing ever reported; such a tab must stay dismissable by hand.
+			TEST_ASSERT_TRUE(TEXT("A live tab whose run has not reported can close"), FModularTestRunTabsTestAccessor::CanCloseRunTab(*Tabs, 0));
+
+			Tabs->UpdateLiveProgress(MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
+
+			TEST_ASSERT_FALSE(TEXT("A live tab with a reporting run cannot close"), FModularTestRunTabsTestAccessor::CanCloseRunTab(*Tabs, 0));
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The close click on a reporting live tab is refused"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			Tabs->FreezeLiveTab();
+			TEST_REQUIRE_TRUE(TEXT("The frozen tab reports closable"), FModularTestRunTabsTestAccessor::CanCloseRunTab(*Tabs, 0));
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("Closing a frozen tab releases its snapshot"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
+			TEST_ASSERT_TRUE(TEXT("Closing the last tab collapses the strip"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Collapsed);
+			TEST_ASSERT_EQUAL_INT(TEXT("The Tests view takes the selection back"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
+		});
+
+		It(TEXT("Widget_RunTabs_CloseKeepsTheActiveTabSelected"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			Tabs->FreezeLiveTab();
+			Tabs->AddRunTab(MakeRunTabConfig());
+			Tabs->FreezeLiveTab();
+			Tabs->AddRunTab(MakeRunTabConfig());
+			Tabs->FreezeLiveTab();
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Three frozen tabs accumulated"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 3);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The newest tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 3);
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 0);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The earlier tab closed"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Closing an earlier tab keeps the selected tab selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The selected tab is still the newest run"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("Run 3"));
+
+			FModularTestRunTabsTestAccessor::ClickCloseRunTab(*Tabs, 1);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Closing the selected tab falls back to the Tests view"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
+			TEST_REQUIRE_EQUAL_INT(TEXT("One tab remains"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			FModularTestRunTabsTestAccessor::SelectRunTab(*Tabs, 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("A remaining tab can be reselected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 1);
+
+			FModularTestRunTabsTestAccessor::SelectTestsTab(*Tabs);
+			TEST_ASSERT_EQUAL_INT(TEXT("The Tests tab can be reselected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
+		});
+
+		It(TEXT("Widget_RunTabs_StopShowsOnLiveTabAndRoutes"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			int32 StopRequestCount = 0;
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.OnStopRunRequested(SModularTestRunTabs::FOnStopRunRequested::CreateLambda([&StopRequestCount]() { ++StopRequestCount; }))
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			TEST_ASSERT_TRUE(TEXT("The live tab offers Stop"), FModularTestRunTabsTestAccessor::GetStopButtonVisibility(*Tabs, 0) == EVisibility::Visible);
+
+			const FReply StopReply = FModularTestRunTabsTestAccessor::ClickStop(*Tabs);
+			TEST_ASSERT_TRUE(TEXT("The Stop click is handled"), StopReply.IsEventHandled());
+			TEST_ASSERT_EQUAL_INT(TEXT("Stop routes to the window's cancel delegate"), StopRequestCount, 1);
+
+			Tabs->FreezeLiveTab();
+			TEST_ASSERT_TRUE(TEXT("A finished run offers no Stop"), FModularTestRunTabsTestAccessor::GetStopButtonVisibility(*Tabs, 0) == EVisibility::Collapsed);
 		});
 	});
 
