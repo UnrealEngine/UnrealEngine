@@ -463,7 +463,7 @@ namespace Nanite
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
-			SHADER_PARAMETER(uint32, PoolSize)
+			SHADER_PARAMETER(uint32, NumBlocks)
 		END_SHADER_PARAMETER_STRUCT()
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
@@ -497,7 +497,7 @@ namespace Nanite
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
-			SHADER_PARAMETER(uint32, PoolSize)
+			SHADER_PARAMETER(uint32, NumBlocks)
 		END_SHADER_PARAMETER_STRUCT()
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
@@ -536,8 +536,8 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, ResourceAddresses)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
-			SHADER_PARAMETER(uint32, AllocationSize)
-			SHADER_PARAMETER(uint32, PoolSize)
+			SHADER_PARAMETER(uint32, BlockSize)
+			SHADER_PARAMETER(uint32, PoolNumBlocks)
 			SHADER_PARAMETER(uint32, CLASBufferSize)
 			SHADER_PARAMETER(uint32, CLASAlignment)
 
@@ -589,8 +589,8 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, NumCLAS)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
-			SHADER_PARAMETER(uint32, AllocationSize)
-			SHADER_PARAMETER(uint32, PoolSize)
+			SHADER_PARAMETER(uint32, BlockSize)
+			SHADER_PARAMETER(uint32, PoolNumBlocks)
 			SHADER_PARAMETER(uint32, CLASBufferSize)
 			SHADER_PARAMETER(uint32, CLASAlignment)
 
@@ -798,9 +798,9 @@ namespace Nanite
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 			SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrint)
 
-			SHADER_PARAMETER(uint32, CLASPoolAllocationSize)
-			SHADER_PARAMETER(uint32, CLASPoolSize)
-			SHADER_PARAMETER(uint32, CLASRequiredBlocks)
+			SHADER_PARAMETER(uint32, CLASPoolBlockSize)
+			SHADER_PARAMETER(uint32, CLASPoolNumBlocks)
+			SHADER_PARAMETER(uint32, CLASNumRequiredBlocks)
 			SHADER_PARAMETER(uint32, CLASBufferSize)
 			SHADER_PARAMETER(uint32, NumCLAS)
 
@@ -1039,8 +1039,8 @@ namespace Nanite
 
 					// Only covers pages whose allocation result has been read back, so this reads low during an install burst
 					// it is a floor on what the resident set needs, not a high water mark.
-					const double RequiredMB = (double(CLASRequiredBlocks) * CLASPoolAllocationSize) / (1024.0 * 1024.0);
-					const double AvailableMB = (double(CLASPoolSize) * CLASPoolAllocationSize) / (1024.0 * 1024.0);
+					const double RequiredMB = (double(CLASNumRequiredBlocks) * CLASPoolBlockSize) / (1024.0 * 1024.0);
+					const double AvailableMB = (double(CLASPoolNumBlocks) * CLASPoolBlockSize) / (1024.0 * 1024.0);
 					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT(" %d page(s) failed to allocate. Required = %.2f MB, buffer limited to %.2f MB"), PagesFailedAllocation.Num(), RequiredMB, AvailableMB)));
 				}
 			});
@@ -1929,10 +1929,10 @@ namespace Nanite
 
 			StreamOutBuffers = nullptr;
 
-			CLASPoolAllocationSize = 0;
-			CLASPoolSize = 0;
-			CLASRequiredBlocks = 0;
-			CLASBlocksAllocated = 0;
+			CLASPoolBlockSize = 0;
+			CLASPoolNumBlocks = 0;
+			CLASNumRequiredBlocks = 0;
+			CLASNumBlocksAllocated = 0;
 			bPendingCLASAllocatorReadback = false;
 
 			BLASStagingBuffer = nullptr;
@@ -1948,8 +1948,8 @@ namespace Nanite
 			SET_MEMORY_STAT(STAT_NaniteRayTracingScratchSize, 0);
 		}
 
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, uint64(CLASBlocksAllocated) * CLASPoolAllocationSize);
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, uint64(CLASRequiredBlocks) * CLASPoolAllocationSize);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, uint64(CLASNumBlocksAllocated) * CLASPoolBlockSize);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, uint64(CLASNumRequiredBlocks) * CLASPoolBlockSize);
 	}
 
 	void FRayTracingManager::Update(FRHICommandListBase& RHICmdList)
@@ -2227,11 +2227,11 @@ namespace Nanite
 		CLASDataAllocator.Reset();
 		PendingCLASBuildPages.Reset();
 		PagesFailedAllocation.Reset();
-		CLASRequiredBlocks = 0;
-		CLASBlocksAllocated = 0;
+		CLASNumRequiredBlocks = 0;
+		CLASNumBlocksAllocated = 0;
 	}
 
-	uint32 FRayTracingManager::GetRequestedCLASAllocationSize() const
+	uint32 FRayTracingManager::GetRequestedCLASBlockSize() const
 	{
 		int32 RequestedSize = CVarNaniteRayTracingCLASAllocationSize.GetValueOnRenderThread();
 		check(CLASMaxSize > 0);
@@ -2253,27 +2253,27 @@ namespace Nanite
 
 		const bool bReallocated = AllocatePooledBuffer(CLASBufferDesc, CLASBuffer, TEXT("NaniteRayTracing.CLASBuffer"));
 
-		uint32 RequestedAllocationSize = GetRequestedCLASAllocationSize();
+		uint32 RequestedBlockSize = GetRequestedCLASBlockSize();
 
-		const bool bAllocationSizeChanged = (RequestedAllocationSize != CLASPoolAllocationSize);
+		const bool bBlockSizeChanged = (RequestedBlockSize != CLASPoolBlockSize);
 
-		if (bReallocated || bAllocationSizeChanged)
+		if (bReallocated || bBlockSizeChanged)
 		{
-			if (bAllocationSizeChanged && CLASPoolAllocationSize != 0)
+			if (bBlockSizeChanged && CLASPoolBlockSize != 0)
 			{
 				UE_LOGF(LogRenderer, Warning,
 					"Nanite Ray Tracing CLAS pool per-slot size changed from (%u) to (%u) bytes at runtime "
 					"(MaxGeometryIndex %u, MaxUniqueGeometryCount %u). This resize is expensive since it invalidates all resident CLAS. "
 					"Increase r.RayTracing.Nanite.CLASAllocationSize to cover your content and avoid runtime resizes.",
-					CLASPoolAllocationSize, RequestedAllocationSize, MaxGeometryIndex, MaxUniqueGeometryCount);
+					CLASPoolBlockSize, RequestedBlockSize, MaxGeometryIndex, MaxUniqueGeometryCount);
 			}
 
-			CLASPoolAllocationSize = RequestedAllocationSize;
-			CLASPoolSize = FMath::DivideAndRoundDown(CLASBufferSize, CLASPoolAllocationSize);
+			CLASPoolBlockSize = RequestedBlockSize;
+			CLASPoolNumBlocks = FMath::DivideAndRoundDown(CLASBufferSize, CLASPoolBlockSize);
 
 			// 1 uint for count + N for free list
 			{
-				FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), 1 + CLASPoolSize);
+				FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), 1 + CLASPoolNumBlocks);
 				BufferDesc.Usage = EBufferUsageFlags(BufferDesc.Usage | BUF_SourceCopy);
 				AllocatePooledBuffer(BufferDesc, CLASAllocatorBuffer, TEXT("NaniteRayTracing.CLASAllocator"));
 			}
@@ -2286,12 +2286,12 @@ namespace Nanite
 
 				FNaniteRayTracingResetAllocatorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingResetAllocatorCS::FParameters>();
 				PassParameters->RWAllocator = CLASAllocatorBufferUAV;
-				PassParameters->PoolSize = CLASPoolSize;
+				PassParameters->NumBlocks = CLASPoolNumBlocks;
 
 				FNaniteRayTracingResetAllocatorCS::FPermutationDomain PermutationVector;
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingResetAllocatorCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASPoolSize, FNaniteRayTracingResetAllocatorCS::ThreadGroupSize);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASPoolNumBlocks, FNaniteRayTracingResetAllocatorCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ResetCLASAllocator"), ComputeShader, PassParameters, GroupCount);
 
@@ -2601,8 +2601,7 @@ namespace Nanite
 					++StreamOutIndex;
 				}
 
-				check(InstalledPages.Contains(PageInfo.GPUPageIndex));
-				FInstalledPage& InstalledPage = *InstalledPages.Find(PageInfo.GPUPageIndex);
+				FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
 
 				FAllocateClustersRequest& Request = AllocateClustersUploadData[AllocateClustersIndex];
 				Request.BaseCLASIndex = NumInstalledClustersTmp;
@@ -2683,8 +2682,8 @@ namespace Nanite
 			PassParameters->NumCLAS = NumInstalledClusters;
 			PassParameters->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
-			PassParameters->AllocationSize = CLASPoolAllocationSize;
-			PassParameters->PoolSize = CLASPoolSize;
+			PassParameters->BlockSize = CLASPoolBlockSize;
+			PassParameters->PoolNumBlocks = CLASPoolNumBlocks;
 			PassParameters->CLASBufferSize = CLASBuffer->GetSize();
 			PassParameters->CLASAlignment = GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment;
 			PassParameters->RWMoveCount = GraphBuilder.CreateUAV(MoveCountBuffer);
@@ -2750,7 +2749,7 @@ namespace Nanite
 		{
 			FNaniteRayTracingClampAllocatorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingClampAllocatorCS::FParameters>();
 			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
-			PassParameters->PoolSize = CLASPoolSize;
+			PassParameters->NumBlocks = CLASPoolNumBlocks;
 
 			FNaniteRayTracingClampAllocatorCS::FPermutationDomain PermutationVector;
 
@@ -2860,9 +2859,7 @@ namespace Nanite
 
 			for (const FPageInfo& PageInfo : PendingUninstalledPages)
 			{
-				check(InstalledPages.Contains(PageInfo.GPUPageIndex));
-
-				FInstalledPage& InstalledPage = *InstalledPages.Find(PageInfo.GPUPageIndex);
+				FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
 				check(InstalledPage.NumClusters == PageInfo.NumClusters);
 
 				FFreeClustersRequest& Request = UploadData[Index];
@@ -2882,8 +2879,8 @@ namespace Nanite
 			PassParameters->NumFreeClustersRequests = PendingUninstalledPages.Num();
 			PassParameters->NumCLAS = NumUninstalledClusters;
 			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
-			PassParameters->AllocationSize = CLASPoolAllocationSize;
-			PassParameters->PoolSize = CLASPoolSize;
+			PassParameters->BlockSize = CLASPoolBlockSize;
+			PassParameters->PoolNumBlocks = CLASPoolNumBlocks;
 			PassParameters->CLASBufferSize = CLASBufferRDG->GetSize();
 			PassParameters->CLASAlignment = GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment;
 			PassParameters->RWPageDataBuffer = GraphBuilder.CreateUAV(PageDataBufferRDG);
@@ -2901,9 +2898,7 @@ namespace Nanite
 
 		for (FPageInfo& PageInfo : PendingUninstalledPages)
 		{
-			check(InstalledPages.Contains(PageInfo.GPUPageIndex));
-
-			FInstalledPage& InstalledPage = *InstalledPages.Find(PageInfo.GPUPageIndex);
+			FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
 
 			CLASDataAllocator.Free(InstalledPage.BaseIndex, InstalledPage.NumClusters);
 
@@ -2920,8 +2915,8 @@ namespace Nanite
 			// Bump the slot generation so any in-flight CLAS readback from a prior install of this slot is rejected
 			++GPUPageIndexToVersion.FindChecked(PageInfo.GPUPageIndex);
 
-			CLASRequiredBlocks -= InstalledPage.NumRequiredBlocks;
-			CLASBlocksAllocated -= InstalledPage.NumAllocatedBlocks;
+			CLASNumRequiredBlocks -= InstalledPage.NumRequiredBlocks;
+			CLASNumBlocksAllocated -= InstalledPage.NumAllocatedBlocks;
 
 			InstalledPages.Remove(PageInfo.GPUPageIndex);
 			PagesFailedAllocation.Remove(PageInfo.GPUPageIndex);
@@ -3055,13 +3050,13 @@ namespace Nanite
 
 				auto ReadbackBufferPtr = (const uint32*)CLASReadbackData.ReadbackBuffer->Lock(1 * sizeof(uint32));
 
-				const uint32 NumFreeAllocations = ReadbackBufferPtr[0];
-				const uint32 GPUBlocksAllocated = CLASReadbackData.PoolSize - NumFreeAllocations;
+				const uint32 NumFreeBlocks = ReadbackBufferPtr[0];
+				const uint32 GPUBlocksAllocated = CLASReadbackData.PoolNumBlocks - NumFreeBlocks;
 
 				// The mirror is allowed to lag behind the GPU, since an allocation is only booked once its result lands, but it must never exceed it.
-				ensureMsgf(CLASReadbackData.BlocksAllocated <= GPUBlocksAllocated,
+				ensureMsgf(CLASReadbackData.NumBlocksAllocated <= GPUBlocksAllocated,
 					TEXT("Nanite Ray Tracing CLAS occupancy mirror exceeds the GPU allocator: CPU %u blocks, GPU %u blocks"),
-					CLASReadbackData.BlocksAllocated, GPUBlocksAllocated);
+					CLASReadbackData.NumBlocksAllocated, GPUBlocksAllocated);
 
 				CLASReadbackData.ReadbackBuffer->Unlock();
 
@@ -3112,15 +3107,15 @@ namespace Nanite
 							continue;
 						}
 
-						CLASRequiredBlocks -= InstalledPage->NumRequiredBlocks;
-						CLASRequiredBlocks += Result.NumRequiredBlocks;
+						CLASNumRequiredBlocks -= InstalledPage->NumRequiredBlocks;
+						CLASNumRequiredBlocks += Result.NumRequiredBlocks;
 						InstalledPage->NumRequiredBlocks = Result.NumRequiredBlocks;
 
 						const bool bAllocated = (Result.Flags & NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED) != 0;
 						const uint32 AllocatedBlocks = bAllocated ? Result.NumRequiredBlocks : 0u;
 
-						CLASBlocksAllocated -= InstalledPage->NumAllocatedBlocks;
-						CLASBlocksAllocated += AllocatedBlocks;
+						CLASNumBlocksAllocated -= InstalledPage->NumAllocatedBlocks;
+						CLASNumBlocksAllocated += AllocatedBlocks;
 						InstalledPage->NumAllocatedBlocks = AllocatedBlocks;
 
 						if (bAllocated)
@@ -3183,9 +3178,9 @@ namespace Nanite
 				ReadbackBuffer->EnqueueCopy(RHICmdList, CLASAllocatorBufferRDG->GetRHI(), 0u);
 			});
 
-		CLASReadbackData.PoolSize = CLASPoolSize;
-		CLASReadbackData.AllocationSize = CLASPoolAllocationSize;
-		CLASReadbackData.BlocksAllocated = CLASBlocksAllocated;
+		CLASReadbackData.PoolNumBlocks = CLASPoolNumBlocks;
+		CLASReadbackData.BlockSize = CLASPoolBlockSize;
+		CLASReadbackData.NumBlocksAllocated = CLASNumBlocksAllocated;
 
 		CLASReadbackBuffersWriteIndex = (CLASReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
 		CLASReadbackBuffersNumPending = FMath::Min(CLASReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
@@ -3215,9 +3210,9 @@ namespace Nanite
 				SumAllocatedBlocks += InstalledPage.Value.NumAllocatedBlocks;
 			}
 
-			checkfSlow(CLASBlocksAllocated == SumAllocatedBlocks,
+			checkfSlow(CLASNumBlocksAllocated == SumAllocatedBlocks,
 				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over installed pages (%u)"),
-				CLASBlocksAllocated, SumAllocatedBlocks);
+				CLASNumBlocksAllocated, SumAllocatedBlocks);
 		}
 #endif // DO_GUARD_SLOW
 	}
@@ -3709,9 +3704,9 @@ namespace Nanite
 			FNaniteRayTracingDebugCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingDebugCS::FParameters>();
 			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
 
-			PassParameters->CLASPoolAllocationSize = CLASPoolAllocationSize;
-			PassParameters->CLASPoolSize = CLASPoolSize;
-			PassParameters->CLASRequiredBlocks = CLASRequiredBlocks;
+			PassParameters->CLASPoolBlockSize = CLASPoolBlockSize;
+			PassParameters->CLASPoolNumBlocks = CLASPoolNumBlocks;
+			PassParameters->CLASNumRequiredBlocks = CLASNumRequiredBlocks;
 			PassParameters->CLASBufferSize = CLASBuffer->GetSize();
 			PassParameters->NumCLAS = CLASDataAllocator.GetSparselyAllocatedSize();
 			PassParameters->CLASAllocator = GraphBuilder.CreateSRV(CLASAllocatorBufferRDG);

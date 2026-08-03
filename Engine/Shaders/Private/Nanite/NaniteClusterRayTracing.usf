@@ -639,8 +639,8 @@ StructuredBuffer<GPU_VIRTUAL_ADDRESS> CLASAddresses;
 uint NumCLAS;
 
 RWStructuredBuffer<int> RWAllocator;
-uint AllocationSize;
-uint PoolSize;
+uint BlockSize;
+uint PoolNumBlocks;
 uint CLASBufferSize;
 
 uint CLASAlignment;
@@ -701,9 +701,9 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		check(CLASIndex < NumCLAS);
 
 		const uint CLASSize = max(1, CLASSizes[CLASIndex]);
-		check(CLASSize <= AllocationSize);
+		check(CLASSize <= BlockSize);
 
-		if (AllocationOffset + CLASSize > AllocationSize)
+		if (AllocationOffset + CLASSize > BlockSize)
 		{
 			// need new allocation
 			++NumRequiredBlocks;
@@ -759,9 +759,9 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		check(CLASIndex < NumCLAS);
 
 		const uint CLASSize = max(1, CLASSizes[CLASIndex]);
-		check(CLASSize <= AllocationSize);
+		check(CLASSize <= BlockSize);
 
-		if (AllocationIndex == -1 || AllocationOffset + CLASSize > AllocationSize)
+		if (AllocationIndex == -1 || AllocationOffset + CLASSize > BlockSize)
 		{
 			check(FreeAllocationIndex > 0);
 			
@@ -774,7 +774,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 
 		check(AllocationIndex >= 0);
 
-		const GPU_VIRTUAL_ADDRESS DstAddress = BaseAddress + AllocationIndex * AllocationSize + AllocationOffset;
+		const GPU_VIRTUAL_ADDRESS DstAddress = BaseAddress + AllocationIndex * BlockSize + AllocationOffset;
 		check(DstAddress != 0);
 
 		uint MoveIndex;
@@ -832,7 +832,7 @@ void FreeClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 			WaveInterlockedAdd_(RWAllocator[0], 1, FreeAllocationIndex);
 			FreeAllocationIndex += 1;
 			check(FreeAllocationIndex > 0);
-			check(FreeAllocationIndex <= PoolSize);
+			check(FreeAllocationIndex <= PoolNumBlocks);
 
 			RWAllocator[FreeAllocationIndex] = CLASData.AllocationIndex;
 		}
@@ -969,7 +969,7 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 #ifdef ResetAllocatorCS
 
 RWStructuredBuffer<int> RWAllocator;
-uint PoolSize;
+uint NumBlocks;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ResetAllocatorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
@@ -978,10 +978,10 @@ void ResetAllocatorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupI
 
 	if (Index == 0)
 	{
-		RWAllocator[0] = PoolSize;
+		RWAllocator[0] = NumBlocks;
 	}
 
-	if (Index < PoolSize)
+	if (Index < NumBlocks)
 	{
 		RWAllocator[Index + 1] = Index;
 	}
@@ -992,12 +992,12 @@ void ResetAllocatorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupI
 #ifdef ClampAllocatorCS
 
 RWStructuredBuffer<int> RWAllocator;
-uint PoolSize;
+uint NumBlocks;
 
 [numthreads(1, 1, 1)]
 void ClampAllocatorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	check(RWAllocator[0] <= int(PoolSize + 1));
+	check(RWAllocator[0] <= int(NumBlocks + 1));
 	RWAllocator[0] = max(RWAllocator[0], 0);
 }
 
@@ -1053,9 +1053,9 @@ void DebugHistogramCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupI
 uint CLASBufferSize;
 uint NumCLAS;
 
-uint CLASPoolAllocationSize;
-uint CLASPoolSize;
-uint CLASRequiredBlocks;
+uint CLASPoolBlockSize;
+uint CLASPoolNumBlocks;
+uint CLASNumRequiredBlocks;
 
 StructuredBuffer<int> CLASAllocator;
 StructuredBuffer<uint> CLASHistogram;
@@ -1092,12 +1092,12 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Print(Context, TEXT("- CLAS: "));
 	Newline(Context);
 
-	const float CLASPoolAllocationSizeKB = CLASPoolAllocationSize / 1024.0f;
+	const float CLASPoolBlockSizeKB = CLASPoolBlockSize / 1024.0f;
 	const float CLASBufferSizeKB = CLASBufferSize / 1024.0f;
 
-	const int CLASNumFreeAllocations = max(CLASAllocator[0], 0);
-	const float CLASAllocatedSizeKB = (CLASPoolSize - CLASNumFreeAllocations) * CLASPoolAllocationSizeKB;
-	const float CLASRequiredSizeKB = CLASRequiredBlocks * CLASPoolAllocationSizeKB;
+	const int CLASNumFreeBlocks = max(CLASAllocator[0], 0);
+	const float CLASAllocatedSizeKB = (CLASPoolNumBlocks - CLASNumFreeBlocks) * CLASPoolBlockSizeKB;
+	const float CLASRequiredSizeKB = CLASNumRequiredBlocks * CLASPoolBlockSizeKB;
 	const float CLASActualSizeKB = CLASSizeSum[0] / 1024.0f;
 	const float CLASWasteKB = CLASAllocatedSizeKB - CLASActualSizeKB;
 	const float CLASWasteFactor = (CLASAllocatedSizeKB > 0.0f) ? (CLASWasteKB / CLASAllocatedSizeKB) : 0.0f;
