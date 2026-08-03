@@ -100,12 +100,12 @@ public:
 	/** Whether the constraint backing InItem has any keys on its active channel in the focused sequence. */
 	bool IsConstraintKeyed(const TSharedPtr<FConstraintListItem>& InItem) const;
 
-	/** Whether the compensate actions are valid for InItem (dynamic-offset transform constraint, not look-at, with a sequencer). */
-	bool CanCompensate(const TSharedPtr<FConstraintListItem>& InItem) const;
-	/** Compensates the constraint's transform key at the current sequencer time. */
-	void CompensateKey(const TSharedPtr<FConstraintListItem>& InItem) const;
-	/** Compensates all of the constraint's transform keys. */
-	void CompensateAllKeys(const TSharedPtr<FConstraintListItem>& InItem) const;
+	/** Whether the compensate actions are valid for any of InItems (dynamic-offset transform constraint, not look-at, with a sequencer). */
+	bool CanCompensate(TConstArrayView<TSharedPtr<FConstraintListItem>> InItems) const;
+	/** Compensates the constraints' transform key at the current sequencer time, as a single undo step. */
+	void CompensateKey(TConstArrayView<TSharedPtr<FConstraintListItem>> InItems) const;
+	/** Compensates all of the constraints' transform keys, as a single undo step. */
+	void CompensateAllKeys(TConstArrayView<TSharedPtr<FConstraintListItem>> InItems) const;
 
 	/** Delegate fired after the item list is rebuilt. */
 	FOnListChanged& OnListChanged() { return OnListChangedDelegate; }

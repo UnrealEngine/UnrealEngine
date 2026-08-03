@@ -193,6 +193,34 @@ static void SelectHandleTargetInViewport(FControlRigEditMode& InEditMode, const 
 
 	SelectActorForHandle(InHandle, bAddToSelection);
 }
+
+/** The transform constraint backing InItem when compensation applies to it, nullptr otherwise. */
+static UTickableTransformConstraint* GetCompensatableConstraint(const TSharedPtr<FConstraintListItem>& InItem)
+{
+	UTickableTransformConstraint* Constraint = InItem.IsValid() ? Cast<UTickableTransformConstraint>(InItem->Constraint.Get()) : nullptr;
+	// Look-at constraints have no offset to compensate; compensation only applies to dynamic-offset constraints.
+	const bool bCanCompensate = Constraint
+		&& Constraint->GetClass() != UTickableLookAtConstraint::StaticClass()
+		&& Constraint->bDynamicOffset;
+	return bCanCompensate ? Constraint : nullptr;
+}
+
+/** Compensates every item that supports it at InOptionalTime, or at all of its keys when the time is unset. */
+static void CompensateItems(
+	const TSharedPtr<ISequencer>& InSequencer,
+	TConstArrayView<TSharedPtr<FConstraintListItem>> InItems,
+	const TOptional<FFrameNumber>& InOptionalTime
+	)
+{
+	constexpr bool bCompensatePreviousTick = true;
+	for (const TSharedPtr<FConstraintListItem>& Item : InItems)
+	{
+		if (const UTickableTransformConstraint* Constraint = GetCompensatableConstraint(Item))
+		{
+			FMovieSceneConstraintChannelHelper::Compensate(InSequencer, Constraint, InOptionalTime, bCompensatePreviousTick);
+		}
+	}
+}
 }
 
 FConstraintsListViewModel::FConstraintsListViewModel(FControlRigEditMode& InEditMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel)
@@ -497,48 +525,47 @@ bool FConstraintsListViewModel::IsConstraintKeyed(const TSharedPtr<FConstraintLi
 	return Channel && Channel->ActiveChannel.GetNumKeys() > 0;
 }
 
-bool FConstraintsListViewModel::CanCompensate(const TSharedPtr<FConstraintListItem>& InItem) const
+bool FConstraintsListViewModel::CanCompensate(TConstArrayView<TSharedPtr<FConstraintListItem>> InItems) const
 {
-	if (!InItem.IsValid() || !ConstraintsUtils::GetSequencerChecked().IsValid())
+	if (!ConstraintsUtils::GetSequencerChecked().IsValid())
 	{
 		return false;
 	}
 
-	const UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(InItem->Constraint.Get());
-	// Look-at constraints have no offset to compensate; compensation only applies to dynamic-offset constraints.
-	return Constraint
-		&& Constraint->GetClass() != UTickableLookAtConstraint::StaticClass()
-		&& Constraint->bDynamicOffset;
+	return InItems.ContainsByPredicate([](const TSharedPtr<FConstraintListItem>& InItem)
+	{
+		return Private::GetCompensatableConstraint(InItem) != nullptr;
+	});
 }
 
-void FConstraintsListViewModel::CompensateKey(const TSharedPtr<FConstraintListItem>& InItem) const
+void FConstraintsListViewModel::CompensateKey(TConstArrayView<TSharedPtr<FConstraintListItem>> InItems) const
 {
-	if (!CanCompensate(InItem))
+	const TSharedPtr<ISequencer> Sequencer = ConstraintsUtils::GetSequencerChecked().Pin();
+	if (!Sequencer)
 	{
 		return;
 	}
 
-	const TSharedPtr<ISequencer> Sequencer = ConstraintsUtils::GetSequencerChecked().Pin();
-	UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(InItem->Constraint.Get());
+	const FScopedTransaction Transaction(LOCTEXT("CompensateConstraintKey", "Compensate Constraint Key"));
 
 	// Compensate at the current sequencer time.
 	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
 	const FFrameNumber Time = Sequencer->GetLocalTime().ConvertTo(TickResolution).GetFrame();
-	FMovieSceneConstraintChannelHelper::Compensate(Sequencer, Constraint, TOptional<FFrameNumber>(Time), /*bCompPreviousTick*/true);
+	Private::CompensateItems(Sequencer, InItems, TOptional<FFrameNumber>(Time));
 }
 
-void FConstraintsListViewModel::CompensateAllKeys(const TSharedPtr<FConstraintListItem>& InItem) const
+void FConstraintsListViewModel::CompensateAllKeys(TConstArrayView<TSharedPtr<FConstraintListItem>> InItems) const
 {
-	if (!CanCompensate(InItem))
+	const TSharedPtr<ISequencer> Sequencer = ConstraintsUtils::GetSequencerChecked().Pin();
+	if (!Sequencer)
 	{
 		return;
 	}
 
-	const TSharedPtr<ISequencer> Sequencer = ConstraintsUtils::GetSequencerChecked().Pin();
-	UTickableTransformConstraint* Constraint = Cast<UTickableTransformConstraint>(InItem->Constraint.Get());
+	const FScopedTransaction Transaction(LOCTEXT("CompensateAllConstraintKeys", "Compensate All Constraint Keys"));
 
 	// No time means compensate every key.
-	FMovieSceneConstraintChannelHelper::Compensate(Sequencer, Constraint, TOptional<FFrameNumber>(), /*bCompPreviousTick*/true);
+	Private::CompensateItems(Sequencer, InItems, TOptional<FFrameNumber>());
 }
 
 void FConstraintsListViewModel::MoveUp(int32 InIndex)
