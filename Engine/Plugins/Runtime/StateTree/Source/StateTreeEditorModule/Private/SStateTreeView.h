@@ -12,6 +12,7 @@ class STableViewBase;
 namespace ESelectInfo { enum Type : int; }
 struct FPropertyChangedEvent;
 class UStateTreeState;
+class SBox;
 class SScrollBox;
 class FUICommandList;
 
@@ -56,6 +57,15 @@ private:
 	void HandleTreeSelectionChanged(TWeakObjectPtr<UStateTreeState> InSelectedItem, ESelectInfo::Type SelectionType);
 	void HandleTreeItemDoubleClicked(TWeakObjectPtr<UStateTreeState> InItem);
 	void HandleTreeExpansionChanged(TWeakObjectPtr<UStateTreeState> InSelectedItem, bool bExpanded);
+	/** Calls RebuildOverlaySections when the tree is scrolled so badges update without waiting for the next selection change. */
+	void HandleTreeViewScrolled(double ScrollOffset);
+
+	/** Rebuilds the overlay content from the current selection's linked states. */
+	void UpdateLinkedStatesOverlay();
+	/** Recomputes top/bottom sections from cached data and current scroll state. */
+	void RebuildOverlaySections();
+	/** Returns true if the state with the given ID has a visible row in the tree view. */
+	bool IsStateVisible(const FGuid& StateID) const;
 	
 	TSharedPtr<SWidget> HandleContextMenuOpening();
 	TSharedRef<SWidget> HandleGenerateSettingsMenu();
@@ -93,6 +103,18 @@ private:
 	TArray<TWeakObjectPtr<UStateTreeState>> Subtrees;
 
 	TSharedPtr<FUICommandList> CommandList;
+
+	/** Holds the "▲ More" badge shown when linked states are scrolled above the visible area. */
+	TSharedPtr<SBox> TopSectionContainer;
+	/** Holds the "▼ More" badge shown when linked states are scrolled below the visible area. */
+	TSharedPtr<SBox> BottomSectionContainer;
+
+	/** Linked state IDs for the current selection, used for scroll-based visibility checks. */
+	TArray<FGuid> CachedLinkedIDs;
+	TMap<FGuid, int32> CachedHierarchyOrder;
+
+	int32 CachedSelectedMax = 0;
+	int32 CachedSelectedMin = 0;
 
 	UStateTreeState* RequestedRenameState;
 	FDelegateHandle SettingsChangedHandle;

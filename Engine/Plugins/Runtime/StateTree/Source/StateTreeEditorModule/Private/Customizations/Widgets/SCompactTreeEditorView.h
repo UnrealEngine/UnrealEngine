@@ -66,6 +66,7 @@ public:
 		SLATE_ARGUMENT(bool, ShowLinkedStates)
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
+		SLATE_EVENT(FOnTableViewScrolled, OnScrolled)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<FStateTreeViewModel>& InViewModel = nullptr);

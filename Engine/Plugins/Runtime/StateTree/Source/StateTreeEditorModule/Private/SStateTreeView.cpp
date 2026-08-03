@@ -8,12 +8,17 @@
 #include "SEnumCombo.h"
 #include "SPositiveActionButton.h"
 #include "SStateTreeViewRow.h"
+#include "StateTreeEditorData.h"
 #include "StateTreeViewModel.h"
 #include "StateTreeState.h"
 #include "StateTreeEditorCommands.h"
 #include "StateTreeEditorUserSettings.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "LinkedStatesOverlayUtils.h"
+#include "Widgets/SLinkedStatesMoreIndicator.h"
+#include "Widgets/SOverlay.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -85,7 +90,46 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 		.OnExpansionChanged(this, &SStateTreeView::HandleTreeExpansionChanged)
 		.OnContextMenuOpening(this, &SStateTreeView::HandleContextMenuOpening)
 		.AllowOverscroll(EAllowOverscroll::Yes)
-		.ExternalScrollbar(VerticalScrollBar);
+		.ExternalScrollbar(VerticalScrollBar)
+		.OnTreeViewScrolled(this, &SStateTreeView::HandleTreeViewScrolled);
+
+	TSharedRef<SWidget> MainView = SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			TreeView.ToSharedRef()
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SVerticalBox)
+			.Visibility(EVisibility::HitTestInvisible)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SAssignNew(TopSectionContainer, SBox)
+				.Visibility(EVisibility::Hidden)
+				.Padding(FMargin(0.f, 8.f, 0.f, 0.f))
+				[
+					SNew(SLinkedStatesMoreIndicator)
+					.bIsTop(true)
+				]
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			[
+				SNullWidget::NullWidget
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SAssignNew(BottomSectionContainer, SBox)
+				.Visibility(EVisibility::Hidden)
+				.Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+				[
+					SNew(SLinkedStatesMoreIndicator)
+					.bIsTop(false)
+				]
+			]
+		];
 
 	TSharedRef<SWidget> StateTreeView = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -153,7 +197,7 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 				+SScrollBox::Slot()
 				.FillSize(1.0f)
 				[
-					TreeView.ToSharedRef()
+					MainView
 				]
 			]
 
@@ -376,6 +420,7 @@ void SStateTreeView::Tick(const FGeometry& AllottedGeometry, const double InCurr
 	if (bItemsDirty)
 	{
 		UpdateTree(/*bExpandPersistent*/true);
+		UpdateLinkedStatesOverlay();
 	}
 
 	if (RequestedRenameState && !TreeView->IsPendingRefresh())
@@ -502,9 +547,11 @@ void SStateTreeView::HandleModelSelectionChanged(const TArray<TWeakObjectPtr<USt
 
 		if (SelectedStates.Num() == 1)
 		{
-			TreeView->RequestScrollIntoView(SelectedStates[0]);	
+			TreeView->RequestScrollIntoView(SelectedStates[0]);
 		}
 	}
+
+	UpdateLinkedStatesOverlay();
 }
 
 
@@ -557,6 +604,7 @@ void SStateTreeView::HandleTreeSelectionChanged(TWeakObjectPtr<UStateTreeState> 
 
 	bUpdatingSelection = true;
 	StateTreeViewModel->SetSelection(SelectedItems, SelectionInfo);
+	UpdateLinkedStatesOverlay();
 	bUpdatingSelection = false;
 }
 
@@ -899,6 +947,75 @@ void SStateTreeView::SetSelection(const TArray<TWeakObjectPtr<UStateTreeState>>&
 		}
 	}
 	StateTreeViewModel->SetSelection(SelectedStates);
+}
+
+void SStateTreeView::UpdateLinkedStatesOverlay()
+{
+	CachedLinkedIDs.Reset();
+	TopSectionContainer->SetVisibility(EVisibility::Hidden);
+	BottomSectionContainer->SetVisibility(EVisibility::Hidden);
+
+	if (!StateTreeViewModel || !TopSectionContainer || !BottomSectionContainer)
+	{
+		return;
+	}
+
+	if (!UE::StateTree::Editor::Private::BuildLinkedStatesCache(
+		*StateTreeViewModel, CachedLinkedIDs, CachedHierarchyOrder,
+		CachedSelectedMin, CachedSelectedMax))
+	{
+		return;
+	}
+
+	RebuildOverlaySections();
+}
+
+void SStateTreeView::RebuildOverlaySections()
+{
+	if (!TopSectionContainer || !BottomSectionContainer || !TreeView || CachedLinkedIDs.IsEmpty())
+	{
+		return;
+	}
+
+	auto IsStateVisibleLambda = [this](FGuid ID)
+		{
+			return this->IsStateVisible(ID);
+		};
+
+	UE::StateTree::Editor::Private::RebuildOverlaySections(
+		CachedLinkedIDs, CachedHierarchyOrder, CachedSelectedMin, CachedSelectedMax,
+		IsStateVisibleLambda,
+		TopSectionContainer.ToSharedRef(),
+		BottomSectionContainer.ToSharedRef()
+		);
+}
+
+bool SStateTreeView::IsStateVisible(const FGuid& StateID) const
+{
+	if (!StateTreeViewModel || !TreeView)
+	{
+		return false;
+	}
+
+	const UStateTreeEditorData* EditorData = StateTreeViewModel->GetStateTreeEditorData();
+	if (!EditorData)
+	{
+		return false;
+	}
+
+	const UStateTreeState* State = EditorData->GetStateByID(StateID);
+	if (!State)
+	{
+		return false;
+	}
+
+	// GetStateByID returns const UStateTreeState*, but STreeView::IsItemVisible requires a non-const TWeakObjectPtr. The pointer is not mutated.
+	return TreeView->IsItemVisible(TWeakObjectPtr<UStateTreeState>(const_cast<UStateTreeState*>(State)));
+}
+
+void SStateTreeView::HandleTreeViewScrolled(double /*ScrollOffset*/)
+{
+	RebuildOverlaySections();
 }
 
 #undef LOCTEXT_NAMESPACE

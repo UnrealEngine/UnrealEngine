@@ -53,6 +53,7 @@ public:
 		SLATE_ARGUMENT(ESelectionMode::Type, SelectionMode)
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
+		SLATE_EVENT(FOnTableViewScrolled, OnScrolled)
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, TNotNull<const UStateTree*> StateTree);
@@ -62,6 +63,10 @@ public:
 
 	UE_API void SetSelection(TConstArrayView<FGuid> Selection);
 	UE_API TArray<FGuid> GetSelection() const;
+
+	/** Returns whether the state's row is currently visible in the viewport.
+	 *  Returns an empty optional if the state is not present in the current filtered view. */
+	UE_API TOptional<bool> IsStateItemVisible(FGuid StateID) const;
 
 	UE_API void Refresh();
 

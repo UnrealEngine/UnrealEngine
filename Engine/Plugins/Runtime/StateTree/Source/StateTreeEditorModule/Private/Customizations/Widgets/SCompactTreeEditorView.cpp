@@ -51,6 +51,7 @@ void SCompactTreeEditorView::Construct(const FArguments& InArgs, const TSharedPt
 			.SelectionMode(InArgs._SelectionMode)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
 			.OnContextMenuOpening(InArgs._OnContextMenuOpening)
+			.OnScrolled(InArgs._OnScrolled)
 			, StateTreeAsset);
 	}
 }

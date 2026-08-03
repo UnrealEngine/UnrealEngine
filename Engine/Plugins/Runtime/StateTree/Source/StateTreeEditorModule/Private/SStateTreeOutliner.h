@@ -10,6 +10,7 @@ class FStateTreeViewModel;
 struct FPropertyChangedEvent;
 class UStateTreeState;
 class FUICommandList;
+class SBox;
 
 namespace UE::StateTree::Editor
 {
@@ -41,6 +42,15 @@ private:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	TSharedPtr<SWidget> HandleContextMenuOpening();
 
+	/** Rebuilds the overlay content from the current selection's linked states. */
+	void UpdateLinkedStatesOverlay();
+	/** Recomputes top/bottom sections from cached data and current scroll state; rebuilds widgets if names changed. */
+	void RebuildOverlaySections();
+	/** Marks the tree as dirty and schedules a deferred refresh timer, resetting it if already pending. */
+	void ScheduleDeferredRefresh(bool bDirtyItems);
+	EActiveTimerReturnType HandleRefreshTimer(double InCurrentTime, float InDeltaTime);
+	void HandleTreeViewScrolled(double ScrollOffset);
+
 	// Action handlers
 	// @todo: these are also defined in the SStateTreeView, figure out how to share code.
 	UStateTreeState* GetFirstSelectedState() const;
@@ -67,6 +77,22 @@ private:
 	TSharedPtr<UE::StateTree::Editor::SCompactTreeEditorView> CompactTreeView;
 
 	TSharedPtr<FUICommandList> CommandList;
+
+	/** Holds the dynamically-built list of linked states that appear above the selection in the hierarchy. */
+	TSharedPtr<SBox> TopSectionContainer;
+
+	/** Holds the dynamically-built list of linked states that appear below the selection in the hierarchy. */
+	TSharedPtr<SBox> BottomSectionContainer;
+
+	/** Handle for the pending deferred refresh timer; reset when a new dirty event arrives before the timer fires. */
+	TWeakPtr<FActiveTimerHandle> PendingRefreshTimerHandle;
+
+	/** Linked state IDs for the current selection, used for scroll-based visibility checks. */
+	TArray<FGuid> CachedLinkedIDs;
+	TMap<FGuid, int32> CachedHierarchyOrder;
+
+	int32 CachedSelectedMax = 0;
+	int32 CachedSelectedMin = 0;
 
 	bool bItemsDirty = false;
 	bool bUpdatingSelection = false;

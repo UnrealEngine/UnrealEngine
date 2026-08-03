@@ -56,6 +56,7 @@ void SCompactTreeView::Construct(const FArguments& InArgs, const TNotNull<const 
 				}
 				return SNullWidget::NullWidget.ToSharedPtr();
 			})
+			.OnTreeViewScrolled(InArgs._OnScrolled)
 		]
 	];
 
@@ -106,6 +107,21 @@ void SCompactTreeView::SetSelection(const TConstArrayView<FGuid> Selection)
 	}
 
 	bIsSettingSelection = false;
+}
+
+TOptional<bool> SCompactTreeView::IsStateItemVisible(FGuid StateID) const
+{
+	if (!StateItemTree)
+	{
+		return false;
+	}
+	TArray<TSharedPtr<FStateItem>> FoundItems;
+	FindStatesByIDRecursive(FilteredRootItem, MakeArrayView(&StateID, 1), FoundItems);
+	if (FoundItems.IsEmpty())
+	{
+		return TOptional<bool>();
+	}
+	return StateItemTree->IsItemVisible(FoundItems[0]);
 }
 
 TArray<FGuid> SCompactTreeView::GetSelection() const

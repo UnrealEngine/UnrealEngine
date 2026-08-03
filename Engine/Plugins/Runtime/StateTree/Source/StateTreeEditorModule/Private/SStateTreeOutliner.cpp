@@ -11,6 +11,11 @@
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "LinkedStatesOverlayUtils.h"
+#include "Widgets/SLinkedStatesMoreIndicator.h"
+#include "Widgets/SOverlay.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -49,12 +54,49 @@ void SStateTreeOutliner::Construct(const FArguments& InArgs, TSharedRef<FStateTr
 
 	ChildSlot
 	[
-		SAssignNew(CompactTreeView, UE::StateTree::Editor::SCompactTreeEditorView, StateTreeViewModel)
-		.SelectionMode(ESelectionMode::Multi)
-		.StateTreeEditorData(StateTreeViewModel->GetStateTreeEditorData())
-		.OnSelectionChanged(this, &SStateTreeOutliner::HandleTreeViewSelectionChanged)
-		.OnContextMenuOpening(this, &SStateTreeOutliner::HandleContextMenuOpening)
-		.ShowLinkedStates(true)
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SAssignNew(CompactTreeView, UE::StateTree::Editor::SCompactTreeEditorView, StateTreeViewModel)
+			.SelectionMode(ESelectionMode::Multi)
+			.StateTreeEditorData(StateTreeViewModel->GetStateTreeEditorData())
+			.OnSelectionChanged(this, &SStateTreeOutliner::HandleTreeViewSelectionChanged)
+			.OnContextMenuOpening(this, &SStateTreeOutliner::HandleContextMenuOpening)
+			.ShowLinkedStates(true)
+			.OnScrolled(this, &SStateTreeOutliner::HandleTreeViewScrolled)
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SVerticalBox)
+			.Visibility(EVisibility::HitTestInvisible)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SAssignNew(TopSectionContainer, SBox)
+				.Visibility(EVisibility::Hidden)
+				.Padding(FMargin(0.f, 32.f, 0.f, 0.f)) // Extra top padding to clear the search box above the tree.
+				[
+					SNew(SLinkedStatesMoreIndicator)
+					.bIsTop(true)
+				]
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			[
+				SNullWidget::NullWidget
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SAssignNew(BottomSectionContainer, SBox)
+				.Visibility(EVisibility::Hidden)
+				.Padding(FMargin(0.f, 0.f, 0.f, 8.f))
+				[
+					SNew(SLinkedStatesMoreIndicator)
+					.bIsTop(false)
+				]
+			]
+		]
 	];
 	
 	CommandList = InCommandList;
@@ -184,63 +226,50 @@ void SStateTreeOutliner::BindCommands()
 
 void SStateTreeOutliner::HandleModelAssetChanged()
 {
-	bItemsDirty = true;
-
-	if (CompactTreeView && StateTreeViewModel)
-	{
-		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
-	}
+	ScheduleDeferredRefresh(true);
 }
 
 void SStateTreeOutliner::HandleModelStatesRemoved(const TSet<UStateTreeState*>& AffectedParents)
 {
-	bItemsDirty = true;
-	
-	if (CompactTreeView && StateTreeViewModel)
-	{
-		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
-	}
+	ScheduleDeferredRefresh(true);
 }
 
 void SStateTreeOutliner::HandleModelStatesMoved(const TSet<UStateTreeState*>& AffectedParents, const TSet<UStateTreeState*>& MovedStates)
 {
-	bItemsDirty = true;
-	
-	if (CompactTreeView && StateTreeViewModel)
-	{
-		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
-	}
+	ScheduleDeferredRefresh(true);
 }
 
 void SStateTreeOutliner::HandleModelStateAdded(UStateTreeState* ParentState, UStateTreeState* NewState)
 {
-	bItemsDirty = true;
-	
-	if (CompactTreeView && StateTreeViewModel)
-	{
-		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
-	}
+	ScheduleDeferredRefresh(true);
 }
 
 void SStateTreeOutliner::HandleModelStatesChanged(const TSet<UStateTreeState*>& AffectedStates, const FPropertyChangedEvent& PropertyChangedEvent)
 {
-	bool bArraysChanged = false;
+	ScheduleDeferredRefresh(true);
+}
 
-	// The purpose of the rebuild below is to update the task visualization (number of widgets change).
-	// This method is called when anything in a state changes, make sure to only rebuild when needed.
-	if (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeState, Tasks))
+void SStateTreeOutliner::ScheduleDeferredRefresh(bool bDirtyItems)
+{
+	bItemsDirty = bItemsDirty || bDirtyItems;
+	if (!PendingRefreshTimerHandle.IsValid())
 	{
-		bArraysChanged = true;
+		PendingRefreshTimerHandle = RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SStateTreeOutliner::HandleRefreshTimer));
 	}
-		
-	if (bArraysChanged)
-	{
-	}
+}
 
-	if (CompactTreeView && StateTreeViewModel)
+EActiveTimerReturnType SStateTreeOutliner::HandleRefreshTimer(double /*InCurrentTime*/, float /*InDeltaTime*/)
+{
+	PendingRefreshTimerHandle.Reset();
+
+	if (CompactTreeView && StateTreeViewModel && bItemsDirty)
 	{
+		bItemsDirty = false;
 		CompactTreeView->Refresh(StateTreeViewModel->GetStateTreeEditorData());
 	}
+	UpdateLinkedStatesOverlay();
+
+	return EActiveTimerReturnType::Stop;
 }
 
 void SStateTreeOutliner::HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates)
@@ -260,9 +289,11 @@ void SStateTreeOutliner::HandleModelSelectionChanged(const TArray<TWeakObjectPtr
 				StateIDs.Add(State->ID);
 			}
 		}
-	
+
 		CompactTreeView->SetSelection(StateIDs);
 	}
+
+	ScheduleDeferredRefresh(false);
 }
 
 void SStateTreeOutliner::HandleTreeViewSelectionChanged(TConstArrayView<FGuid> SelectedStateIDs)
@@ -357,6 +388,52 @@ TSharedPtr<SWidget> SStateTreeOutliner::HandleContextMenuOpening()
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 	
 	return MenuBuilder.MakeWidget();
+}
+
+void SStateTreeOutliner::UpdateLinkedStatesOverlay()
+{
+	CachedLinkedIDs.Reset();
+	TopSectionContainer->SetVisibility(EVisibility::Hidden);
+	BottomSectionContainer->SetVisibility(EVisibility::Hidden);
+
+	if (!StateTreeViewModel || !TopSectionContainer || !BottomSectionContainer)
+	{
+		return;
+	}
+
+	if (!UE::StateTree::Editor::Private::BuildLinkedStatesCache(
+		*StateTreeViewModel, CachedLinkedIDs, CachedHierarchyOrder,
+		CachedSelectedMin, CachedSelectedMax))
+	{
+		return;
+	}
+
+	RebuildOverlaySections();
+}
+
+void SStateTreeOutliner::RebuildOverlaySections()
+{
+	if (!TopSectionContainer || !BottomSectionContainer || !CompactTreeView || CachedLinkedIDs.IsEmpty())
+	{
+		return;
+	}
+
+	auto IsStateItemVisible = [CompactTreeView=CompactTreeView](FGuid ID)
+		{
+			return CompactTreeView->IsStateItemVisible(ID);
+		};
+
+	UE::StateTree::Editor::Private::RebuildOverlaySections(
+		CachedLinkedIDs, CachedHierarchyOrder, CachedSelectedMin, CachedSelectedMax,
+		IsStateItemVisible,
+		TopSectionContainer.ToSharedRef(),
+		BottomSectionContainer.ToSharedRef()
+		);
+}
+
+void SStateTreeOutliner::HandleTreeViewScrolled(double /*ScrollOffset*/)
+{
+	RebuildOverlaySections();
 }
 
 UStateTreeState* SStateTreeOutliner::GetFirstSelectedState() const
