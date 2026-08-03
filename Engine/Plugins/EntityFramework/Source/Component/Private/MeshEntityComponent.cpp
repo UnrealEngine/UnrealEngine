@@ -316,25 +316,6 @@ namespace verse {
 	{
 		Super::OnBeginSimulationInternal();
 
-		if (mesh_component_cvars::UpdateOverlapConnectorWhenSubscriptionChanges.GetValueOnGameThread())
-		{
-			// Make a lambda which calls the overlap connector setup whenever the listeners on an overlap event change
-			auto OverlapSubscriptionChangedLambda = [WeakThis = MakeWeakObjectPtr(this)](const event&)
-			{
-				if (mesh_component* Mesh = WeakThis.Get())
-				{
-					Mesh->SetupOverlapConnector();
-				}
-			};
-
-			TNonNullPtr<subscribable_event_intrnl> LocalEntityEnteredEvent = GetEntityEnteredEvent();
-			TNonNullPtr<subscribable_event_intrnl> LocalEntityExitedEvent = GetEntityExitedEvent();
-			EntityEnteredOverlapListenerHandle = LocalEntityEnteredEvent->AddListenersChangedCallback(
-				FEventListenersChanged::CreateLambda(OverlapSubscriptionChangedLambda));
-			EntityExitedOverlapListenerHandle = LocalEntityExitedEvent->AddListenersChangedCallback(
-				FEventListenersChanged::CreateLambda(OverlapSubscriptionChangedLambda));
-		}
-
 		// Do the initial setup of the overlap connector
 		SetupOverlapConnector();
 
@@ -1083,12 +1064,28 @@ namespace verse {
 		// be getting called on a subscription change
 		if (bShouldUpdateOverlaps && mesh_component_cvars::UpdateOverlapConnectorWhenSubscriptionChanges.GetValueOnGameThread())
 		{
-			// We only need to update overlaps if we're queryable and we are listening to entered or exited events
 			TNonNullPtr<subscribable_event_intrnl> LocalEntityEnteredEvent = GetEntityEnteredEvent();
 			TNonNullPtr<subscribable_event_intrnl> LocalEntityExitedEvent = GetEntityExitedEvent();
-			const bool bHasOverlapListeners = LocalEntityEnteredEvent->HasListeners() || LocalEntityExitedEvent->HasListeners();
 
-			bShouldUpdateOverlaps &= bHasOverlapListeners;
+			if (!EntityEnteredOverlapListenerHandle.IsValid())
+			{
+				// Set up the callbacks the first time this is called
+				auto OverlapSubscriptionChangedLambda = [WeakThis = MakeWeakObjectPtr(this)](const event&)
+				{
+					if (mesh_component* Mesh = WeakThis.Get())
+					{
+						Mesh->SetupOverlapConnector();
+					}
+				};
+
+				EntityEnteredOverlapListenerHandle = LocalEntityEnteredEvent->AddListenersChangedCallback(
+					FEventListenersChanged::CreateLambda(OverlapSubscriptionChangedLambda));
+				EntityExitedOverlapListenerHandle = LocalEntityExitedEvent->AddListenersChangedCallback(
+					FEventListenersChanged::CreateLambda(OverlapSubscriptionChangedLambda));			
+			}
+
+			// We only need to update overlaps if we're queryable and we are listening to entered or exited events
+			bShouldUpdateOverlaps = bShouldUpdateOverlaps && (LocalEntityEnteredEvent->HasListeners() || LocalEntityExitedEvent->HasListeners());
 		}
 
 		// Connect/Disconnect the overlap update connector based on bShouldUpdateOverlaps
