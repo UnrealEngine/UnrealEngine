@@ -70,6 +70,13 @@ private:
 	void OnOpenPluginTab(const class FWidgetPath& InWidgetPath);
 
 	/**
+	 * Opens (or toggles, when bToggle is true) the AI Assistant tab in the panel drawer of the window under
+	 * InWidgetPath. Resolves that window's sub-tab-manager, falling back to the global tab manager (e.g. for
+	 * the main editor window or a floating window). If InWidgetPath is invalid, opens a standalone tab instead.
+	 */
+	void InvokeAssistantInPanelDrawer(const class FWidgetPath& InWidgetPath, bool bToggle);
+
+	/**
 	 * This function will be bound to a Command. It will use AI Assistant to query the Slate UI at the current mouse position.
 	 */
 	void OnSlateQuery();

@@ -140,43 +140,45 @@ void FAIAssistantModule::OnOpenPluginTab()
 
 void FAIAssistantModule::OnTogglePluginTabBasedOnCursorLocation()
 {
-	FWidgetPath WidgetPath = UE::AIAssistant::SlateQuerier::GetWidgetPathUnderCursor();
-
-	TSharedPtr<FTabManager> TabManager;
-	if (WidgetPath.IsValid())
-	{
-		TabManager = FGlobalTabmanager::Get()->GetSubTabManagerForWindow(WidgetPath.GetWindow());
-	}
-
-
-	if (TabManager)
-	{
-		// Leave the parent window to null so it will use the primary area
-		TabManager->TryToggleTabInPanelDrawer(AIAssistantTabName, {});
-	}
-	else
-	{
-		OnOpenPluginTab();
-	}
+	InvokeAssistantInPanelDrawer(UE::AIAssistant::SlateQuerier::GetWidgetPathUnderCursor(), /*bToggle*/ true);
 }
 
 void FAIAssistantModule::OnOpenPluginTab(const FWidgetPath& InWidgetPath)
 {
-	TSharedPtr<FTabManager> TabManager;
-	if (InWidgetPath.IsValid())
+	InvokeAssistantInPanelDrawer(InWidgetPath, /*bToggle*/ false);
+}
+
+void FAIAssistantModule::InvokeAssistantInPanelDrawer(const FWidgetPath& InWidgetPath, bool bToggle)
+{
+	if (!InWidgetPath.IsValid())
 	{
-		TabManager = FGlobalTabmanager::Get()->GetSubTabManagerForWindow(InWidgetPath.GetWindow());
+		// No window under the cursor to target a panel drawer in - open the assistant as a standalone tab.
+		EnsureAssistantPanelOpen();
+		return;
+	}
+
+	const TSharedRef<SWindow> HoveredWindow = InWidgetPath.GetWindow();
+
+	TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetSubTabManagerForWindow(HoveredWindow);
+	if (!TabManager)
+	{
+		TabManager = FGlobalTabmanager::Get();
 	}
 
 
-	if (TabManager)
+	TSharedPtr<SDockTab> AIAssistantTab;
+	if (bToggle)
 	{
-		// Leave the parent window to null so it will use the primary area
-		TabManager->TryOpenTabInPanelDrawer(AIAssistantTabName, {});
+		AIAssistantTab = TabManager->TryToggleTabInPanelDrawer(AIAssistantTabName, HoveredWindow);
 	}
 	else
 	{
-		OnOpenPluginTab();
+		AIAssistantTab = TabManager->TryOpenTabInPanelDrawer(AIAssistantTabName, HoveredWindow);
+	}
+
+	if (!AIAssistantTab)
+	{
+		EnsureAssistantPanelOpen();
 	}
 }
 
