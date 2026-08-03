@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCharacterSubsystem.h"
-#include "MassEntityWorldUtils.h"
+#include "MassWorldUtils.h"
 
 #include "MassCharacterTypes.h"
 #include "Misc/DataValidation.h"

@@ -39,6 +39,10 @@ void UMassEntitySettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 	ChunkMemorySize = UE::Mass::SanitizeChunkMemorySize(ChunkMemorySize);
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UE::Mass::SetDefaultChunkMemorySize(ChunkMemorySize);
+	}
 }
 
 void UMassEntitySettings::BeginDestroy()
@@ -226,6 +230,7 @@ void UMassEntitySettings::PostEditChangeProperty(FPropertyChangedEvent& Property
 		else if (PropName == ChunkMemorySizeName)
 		{
 			ChunkMemorySize = UE::Mass::SanitizeChunkMemorySize(ChunkMemorySize);
+			UE::Mass::SetDefaultChunkMemorySize(ChunkMemorySize);
 		}
 
 		BuildPhases();

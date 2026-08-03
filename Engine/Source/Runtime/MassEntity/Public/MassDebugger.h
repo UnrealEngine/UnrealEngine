@@ -169,6 +169,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @return whether any range has been configured.
 	 */
 	MASSENTITY_API extern bool GetDebugEntitiesRange(int32& OutBegin, int32& OutEnd);
+	/** Sets the range of entity indices considered "debugged"; INDEX_NONE for both bounds clears the selection. */
+	MASSENTITY_API extern void SetDebugEntityRange(const int32 InDebugEntityBegin, const int32 InDebugEntityEnd);
 	MASSENTITY_API extern bool IsDebuggingEntity(FMassEntityHandle Entity, FColor* OutEntityColor = nullptr);
 	MASSENTITY_API extern FColor GetEntityDebugColor(FMassEntityHandle Entity);
 

@@ -8,7 +8,7 @@
 #include "MassReplicationTypes.h"
 #include "MassReplicationSubsystem.h"
 #include "MassEntityUtils.h"
-#include "MassEntityWorldUtils.h"
+#include "MassWorldUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassReplicationTrait)
 

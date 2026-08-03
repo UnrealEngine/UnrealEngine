@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassProcessingPhaseManager.h"
-#include "MassEntityWorldUtils.h"
+#include "MassWorldUtils.h"
 #include "MassProcessingTypes.h"
 #include "MassDebugger.h"
 #include "MassProcessor.h"

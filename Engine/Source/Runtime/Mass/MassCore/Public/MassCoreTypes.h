@@ -17,6 +17,27 @@ namespace UE::Mass
 	template<typename T>
 	static constexpr bool TAlwaysFalse = false;
 
+	/** Compiled-in default chunk memory size; also the fallback when the `mass.DefaultChunkMemorySize`
+	 *  console variable is set to a non-positive value. */
+	inline constexpr uint32 DefaultChunkMemorySizeFallback = 128 * 1024;
+
+	/**
+	 * Chunk memory size (in bytes) used for archetypes created without an explicit
+	 * FMassArchetypeCreationParams::ChunkMemorySize. The value comes from the ini-settable
+	 * `mass.DefaultChunkMemorySize` console variable (UMassEntitySettings pushes its configured
+	 * ChunkMemorySize value there), with non-positive values falling back to
+	 * DefaultChunkMemorySizeFallback. Entity managers cache the value (sanitized) at initialization time,
+	 * so changes affect only subsequently created managers.
+	 */
+	UE_API uint32 GetDefaultChunkMemorySize();
+
+	/**
+	 * Sets the `mass.DefaultChunkMemorySize` console variable at ECVF_SetByProjectSetting priority; used by
+	 * UMassEntitySettings to publish its configured ChunkMemorySize. Note the priority: values set from the
+	 * command line or an interactive console `set` outrank the project setting, by design.
+	 */
+	UE_API void SetDefaultChunkMemorySize(uint32 InChunkMemorySize);
+
 	/**
 	 * FExecutionLimiter is used to limit the execution of a query to a set entity count.
 	 */

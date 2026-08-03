@@ -10,7 +10,7 @@
 #include "MassClientBubbleInfoBase.h"
 #include "MassReplicationSettings.h"
 #include "MassEntityUtils.h"
-#include "MassEntityWorldUtils.h"
+#include "MassWorldUtils.h"
 #include "MassNetworkSubsystem.h"
 #include "VisualLogger/VisualLogger.h"
 

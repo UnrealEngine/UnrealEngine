@@ -481,7 +481,8 @@ private:
 	 */
 	uint32 EntityOrderVersion = 0;
 
-	/** Defaults to UMassEntitySettings.ChunkMemorySize. In near future will support being set via constructor. */
+	/** Set at construction: FMassArchetypeCreationParams::ChunkMemorySize if provided, otherwise the
+	 *  constructor's FallbackChunkMemorySize; sanitized (clamped to the supported range) either way. */
 	const uint32 ChunkMemorySize = 0;
 
 	/**
@@ -536,7 +537,9 @@ private:
 	friend FMassDebugger;
 
 public:
-	explicit FMassArchetypeData(const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
+	/** FallbackChunkMemorySize is used when CreationParams doesn't carry a chunk memory size; the creating
+	 *  entity manager passes the default it cached at initialization time (see FMassEntityManager::DefaultChunkMemorySize). */
+	FMassArchetypeData(const FMassArchetypeCreationParams& CreationParams, const uint32 FallbackChunkMemorySize);
 
 	TConstArrayView<FMassArchetypeFragmentConfig> GetFragmentConfigs() const
 	{

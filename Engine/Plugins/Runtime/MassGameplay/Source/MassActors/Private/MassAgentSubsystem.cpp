@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassAgentSubsystem.h"
-#include "MassEntityWorldUtils.h"
+#include "MassWorldUtils.h"
 #include "MassCommandBuffer.h"
 #include "Engine/World.h"
 #include "MassEntityManager.h"
