@@ -14,6 +14,7 @@ void SDockingSplitter::Construct( const FArguments& InArgs, const TSharedRef<FTa
 	[
 		SAssignNew(Splitter, SSplitter)
 		. Orientation( PersistentNode->GetOrientation() )
+		. PhysicalSplitterHandleSize( PhysicalSplitterHandleSize )
 	];
 
 	this->SetSizeCoefficient(PersistentNode->GetSizeCoefficient());
@@ -42,6 +43,8 @@ void SDockingSplitter::AddChildNode( const TSharedRef<SDockingNode>& InChild, in
 
 	// Whatever node we added in, we are now its parent.
 	InChild->SetParentNode( SharedThis(this) );
+
+	OnSubtreeStructureChanged();
 }
 
 void SDockingSplitter::OnResized()
@@ -69,6 +72,8 @@ void SDockingSplitter::ReplaceChild( const TSharedRef<SDockingNode>& InChildToRe
 	Slot[Replacement];
 
 	Replacement->SetParentNode( SharedThis(this) );
+
+	OnSubtreeStructureChanged();
 }
 
 void SDockingSplitter::RemoveChild( const TSharedRef<SDockingNode>& ChildToRemove )
@@ -83,6 +88,8 @@ void SDockingSplitter::RemoveChildAt( int32 IndexOfChildToRemove )
 	// Keep children consisten between the DockNode list and the generic widget list in the SSplitter.
 	Children.RemoveAt(IndexOfChildToRemove);
 	Splitter->RemoveAt(IndexOfChildToRemove);
+
+	OnSubtreeStructureChanged();
 }
 
 bool SDockingSplitter::DoesDirectionMatchOrientation( SDockingNode::RelativeDirection InDirection, EOrientation InOrientation )

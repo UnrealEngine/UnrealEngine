@@ -26,6 +26,7 @@ public:
 	SLATE_BEGIN_ARGS( SStandaloneAssetEditorToolkitHost ){}
 		SLATE_EVENT(FRequestAssetEditorClose, OnRequestClose)
 		SLATE_EVENT(FAssetEditorClosing, OnClose)
+		SLATE_ARGUMENT_DEFAULT(UE::Slate::StatusBarCreationOptions, StatusBarCreationOptions) = UE::Slate::DefaultStatusBarCreationOptions;
 	SLATE_END_ARGS()
 
 	/** SCompoundWidget interface */
@@ -161,9 +162,6 @@ private:
 
 	/** A delegate which is called any time the LevelEditor's active viewport changes. */
 	FOnActiveViewportChanged OnActiveViewportChangedDelegate;
-
-	/** Reference to bottom status bar, containing dockable tabs */
-	TSharedPtr<SWidget> StatusBarWidget;
 
 	SVerticalBox::FSlot* ToolbarSlot;
 

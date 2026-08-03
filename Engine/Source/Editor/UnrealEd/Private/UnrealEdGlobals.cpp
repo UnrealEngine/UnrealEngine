@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "UnrealEdGlobals.h"
+#include "StatusBarSubsystem.h"
 #include "Stats/Stats.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "EditorModeTools.h"
@@ -323,6 +324,13 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 			{
 				if (FSlateApplication::IsInitialized())
 				{
+					// Real editor UI (UnrealEditor / UEFN) is coming up: let top-level docking areas get a status bar.
+					// Gated here so that a standalone program reusing the docking system doesn't opt in by default.
+					if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
+					{
+						StatusBarSubsystem->ConnectToGlobalTabManager();
+					}
+
 					MainFrameModule.CreateDefaultMainFrame(bStartImmersive, bStartPIE);
 				}
 				else

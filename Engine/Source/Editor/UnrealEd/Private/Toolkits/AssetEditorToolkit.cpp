@@ -248,6 +248,7 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 		NewMajorTab->SetContent
 		( 
 			SAssignNew( NewStandaloneHost, SStandaloneAssetEditorToolkitHost, NewTabManager, AppIdentifier )
+			.StatusBarCreationOptions(static_cast<UE::Slate::StatusBarCreationOptions>(GetStatusBarCreationOptions()))
 			.Visibility_Lambda([ObjectsToEditWeak,VisibilityWhileCompiling]()
 				{
 					for (const TWeakObjectPtr<UObject> Object : ObjectsToEditWeak)

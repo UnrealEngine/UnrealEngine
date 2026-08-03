@@ -10,7 +10,9 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "GlobalStatusBarExtension.h"
 #include "Internationalization/Text.h"
+#include "WidgetDrawerConfig.h"
 #include "Styling/SlateColor.h"
+#include "Templates/Function.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 #include "StatusBarSubsystem.generated.h"
@@ -21,7 +23,6 @@ class SStatusBar;
 class SWindow;
 class SWidget;
 class SDockTab;
-struct FWidgetDrawerConfig;
 struct FSlateBrush;
 
 template<typename ObjectType> 
@@ -94,6 +95,11 @@ public:
 	UE_API virtual void Deinitialize() override final;
 
 	/**
+	 * Connects the status bar system to the global tab manager so that top-level docking areas get a status bar.
+	 */
+	UE_API void ConnectToGlobalTabManager();
+
+	/**
 	 * Focuses the debug console or opens the output log drawer on the status bar for status bar residing in the passed in parent window 
 	 *
 	 * @param ParentWindow			The parent window of the status bar 
@@ -140,13 +146,33 @@ public:
 	 */
 	UE_API bool ForceDismissDrawer();
 
-	/** 
-	 * Creates a new instance of a status bar widget
+	UE_EXPERIMENTAL(5.9, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	typedef TPair<FName, FText> FTabIdAndButtonLabel;
+
+	/**
+	 * Creates a new status bar widget under an app-level StatusBarName. An app may own several bars
+	 * under the same name (e.g. its main window plus torn-off floating windows); each call adds another.
 	 *
-	 * @param StatusBarName	The name of the status bar for updating it later. This name must be unique. You can use the instance number of an fname to generate a unique fname for comparison but a non-unique one for serialization of status bar data. I.E all asset editors of a specific type will be saved the same but at runtime will be indentified uniquely. This is usally what you want.
-	 * @param ParentTab	Parent tab of the status bar.
+	 * @param StatusBarName       The name of the status bar, used to address it later. It must be unique per application
+	 *                            or editor instance that hosts a status bar. Note that one editor
+	 *                            may own several status bars, one per subwindow, and they all use this same name.
+	 *                            Sharing a name across instances would make their messages and drawers bleed into each
+	 *                            other, and unregistering one would drop the others' registrations.
+	 * @param InParentTab         Parent tab of the status bar.
+	 * @param InPanelDrawer       Hooks that drive/reflect the host window's panel drawer. Pass a default-constructed value for a bar with no panel drawer.
+	 * @param InSummonableTabs    Tabs offered by the bar's panel-drawer summon button; empty for none.
+	 * @param CreateStatusBarOptions Sections to hide.
 	 */
-	UE_API TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.9, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	UE_API TSharedRef<SWidget> MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<FTabIdAndButtonLabel>&& InSummonableTabs, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	/**
+	 * Creates a status bar with no panel-drawer controls, equivalent to passing a default-constructed FStatusBarPanelDrawerArgs.
+	 * The bar simply won't show a panel-drawer summon button. Prefer the overload above when panel-drawer control is needed.
+	 */
+	UE_API TSharedRef<SWidget> MakeStatusBarWidget(FName StatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
 
 	/**
 	 * @return true if a status bar was found for the active window
@@ -159,60 +185,44 @@ public:
 	UE_API bool ActiveWindowBehindNotificationHasStatusBar();
 
 	/**
-	 * Creates a new instance of a status bar widget
-	 *
-	 * @param StatusBarName	The name of the status bar to add the drawer to
-	 * @param Drawer		The drawer to add to the status bar
-	 * @param SlotIndex		The position at which to add the new drawer
+	 * Registers a drawer against the app as a whole. It is applied to every status bar under
+	 * StatusBarName, including bars created after this call.
 	 */
 	UE_API void RegisterDrawer(FName StatusBarName, FWidgetDrawerConfig&& Drawer, int32 SlotIndex = INDEX_NONE);
 
-	/**
-	 * Unregisters and destroys the drawer with the given DrawerId 
-	 *
-	 * @param StatusBarName	The name of the status bar to unregister the drawer from
-	 * @param DrawerId		the unique name id of the drawer to unregister
-	 */
+	/** Removes the drawer from every status bar under StatusBarName. */
 	UE_API void UnregisterDrawer(FName StatusBarName, FName DrawerId);
 
-	/** 
-	 * Pushes a new status bar message
+	/**
+	 * Drops all status bar bookkeeping for an app-level StatusBarName: its retained drawer registrations
+	 * and any sub-area status bar entries. Call this when the owning host is torn down — the name is unique per
+	 * host instance and never reused, so otherwise its registrations linger for the whole session.
+	 */
+	UE_API void UnregisterStatusBar(FName StatusBarName);
+
+	/**
+	 * Pushes a new status bar message to every status bar under StatusBarName. The returned handle
+	 * identifies the message across all of them for a later Pop/Clear.
 	 *
-	 * @param StatusBarName	The name of the status bar to push messages to
-	 * @param InMessage		The message to display
-	 * @param InHintText	Optional hint text message.  This message will be highlighted to make it stand out
-	 * @return	A handle to the message for clearing it later
+	 * Messages apply to the bars that exist when they are pushed; unlike drawer registrations they are not replayed, so
+	 * a bar created while a message is up (a window torn off mid-operation) does not show it.
 	 */
 	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText);
 	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage);
 
 	/**
-	 * Pushes a new status bar message with a custom icon brush and color.
-	 * Useful for contextual indicators (e.g. a red record icon during recording).
-	 *
-	 * @param StatusBarName The name of the status bar to push messages to
-	 * @param InMessage The message to display
-	 * @param InHintText Optional hint text. Highlighted to stand out
-	 * @param InIconBrush Custom icon brush. Pass nullptr to use the default help icon
-	 * @param InIconColor Color/opacity for the icon, supports dynamic attributes for pulsing effects
-	 * @return A handle to the message for clearing it later
+	 * Pushes a new status bar message with a custom icon brush and color to every status bar under StatusBarName.
 	 */
 	UE_API FStatusBarMessageHandle PushStatusBarMessage(FName StatusBarName, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText,
 		const TAttribute<const FSlateBrush*>& InIconBrush, const TAttribute<FSlateColor>& InIconColor);
 
 	/**
-	 * Removes a message from the status bar.  When messages are removed the previous message on the stack (if any) is displayed
-	 *
-	 * @param StatusBarName	The name of the status bar to remove from
-	 * @param InHandle		Handle to the status bar message to remove
+	 * Removes a message from every status bar under StatusBarName. Each bar keeps its own message stack, so
+	 * when a message is removed that bar's previous message (if any) is displayed again.
 	 */
 	UE_API void PopStatusBarMessage(FName StatusBarName, FStatusBarMessageHandle InHandle);
 
-	/**
-	 * Removes all messages from the status bar
-	 *
-	 * @param StatusBarName	The name of the status bar to remove from
-	 */
+	/** Removes all messages from every status bar under StatusBarName. */
 	UE_API void ClearStatusBarMessages(FName StatusBarName);
 
 	/**
@@ -232,9 +242,6 @@ public:
 	UE_API TUniquePtr<IGlobalStatusBarExtension> UnregisterGlobalStatusBarExtension(IGlobalStatusBarExtension* Extension);
 
 
-	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
-	typedef TPair<FName, FText> FTabIdAndButtonLabel;
-
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FRegisterPanelDrawerSummonDelegate, TArray<FTabIdAndButtonLabel>& /*OutTabIdsAndLabels*/, const TSharedRef<SDockTab>& /*InParentTab*/);
@@ -247,7 +254,25 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API void UnregisterPanelDrawerSummon(FDelegateHandle ResgistrationHandle);
 
 private:
-	/** IProgressNotificationHandler interface */
+	/**
+	 * Creates a status bar widget for a top-level docking area. Bound to FGlobalTabmanager::OnCreateDockAreaStatusBar.
+	 *
+	 * The docking side supplies the panel-drawer control hooks (already bound to its window and tab manager) along with
+	 * the host's creation options; this resolves the editor-owned summonable tabs and builds the widget.
+	 *
+	 * @param InStatusBarCreationOptions The host's options, carried opaquely through Slate; cast back to ECreateStatusBarOptions here.
+	 */
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_API TSharedRef<SWidget> CreateDockAreaStatusBar(FName StatusBarName, const TSharedRef<SDockTab>& InMajorTab, UE::Slate::FStatusBarPanelDrawerArgs InPanelDrawer, UE::Slate::StatusBarCreationOptions InStatusBarCreationOptions);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	/**
+	 * IProgressNotificationHandler interface.
+	 *
+	 * Progress is shown on a single bar rather than broadcast the way messages and drawers are: Start picks the bar
+	 * whose tab is foreground in the active window, so the progress appears where the user is actually working, and
+	 * Update/Cancel then resolve to whichever bar owns the handle so it stays on that same bar for its lifetime.
+	 */
 	UE_API virtual void StartProgressNotification(FProgressNotificationHandle Handle, FText DisplayText, int32 TotalWorkToDo) override;
 	UE_API virtual void UpdateProgressNotification(FProgressNotificationHandle Handle, int32 TotalWorkDone, int32 UpdatedTotalWorkToDo, FText UpdatedDisplayText) override;
 	UE_API virtual void CancelProgressNotification(FProgressNotificationHandle Handle) override;
@@ -273,19 +298,53 @@ private:
 	static UE_API const FString GetOneTimeStateWithFallback(const FString StoreId, const FString SectionName, const FString KeyName, const FString FallbackIniLocation, const FString FallbackIniKey);
 	static UE_API void SetOneTimeStateWithFallback(const FString StoreId, const FString SectionName, const FString KeyName, const FString FallbackIniLocation, const FString FallbackIniKey);
 
-	UE_API TSharedPtr<SStatusBar> GetStatusBar(FName StatusBarName) const;
+	/**
+	 * Visits every status bar registered under StatusBarName. Func receives each bar and returns true to stop
+	 * iterating early. An entry whose widget has already been destroyed is skipped - see the StatusBars member.
+	 * @return true if Func stopped the iteration early.
+	 */
+	UE_API bool ForEachStatusBar(FName StatusBarName, TFunctionRef<bool(const TSharedRef<SStatusBar>&)> Func) const;
+
+	/**
+	 * Visits every status bar across all app names. Func receives each bar's data and the bar itself, and returns
+	 * true to stop iterating early. An entry whose widget has already been destroyed is skipped.
+	 * @return true if Func stopped the iteration early.
+	 */
+	UE_API bool ForEachStatusBar(TFunctionRef<bool(const FStatusBarData&, const TSharedRef<SStatusBar>&)> Func) const;
 	UE_API TSharedRef<SWidget> OnGetContentBrowser();
-	UE_API void OnContentBrowserOpened(FName StatusBarWithDrawerName);
+	/** StatusBarWithDrawerName is required by FOnStatusBarDrawerOpened but unused: bars of one editor share a name, so the opener is identified by OpenerBar's widget instance instead. */
+	UE_API void OnContentBrowserOpened(FName StatusBarWithDrawerName, TWeakPtr<SStatusBar> OpenerBar);
 	UE_API void OnContentBrowserDismissed(const TSharedPtr<SWidget>& NewlyFocusedWidget);
 	UE_API void HandleDeferredOpenContentBrowser(TSharedPtr<SWindow> ParentWindow);
 
 	UE_API TSharedRef<SWidget> OnGetOutputLog();
-	UE_API void OnOutputLogOpened(FName StatusBarWithDrawerName);
+	/** StatusBarWithDrawerName is required by FOnStatusBarDrawerOpened but unused: bars of one editor share a name, so the opener is identified by OpenerBar's widget instance instead. */
+	UE_API void OnOutputLogOpened(FName StatusBarWithDrawerName, TWeakPtr<SStatusBar> OpenerBar);
 	UE_API void OnOutputLogDismised(const TSharedPtr<SWidget>& NewlyFocusedWidget);
 
 	UE_API void OnDebugConsoleDrawerClosed();
 private:
-	TMap<FName, FStatusBarData> StatusBars;
+	/**
+	 * Storage keyed by the app-level StatusBarName. An app may own several bars under one name (its main window plus
+	 * torn-off floating windows).
+	 *
+	 * An entry can outlive its bar: FStatusBarData holds the widget weakly, and the docking system silently replaces a
+	 * tab's bar when the resolved name or host area changes. Entries whose widget has gone are dropped the next time a
+	 * bar is created (under any name), so the map can hold entries pointing at nothing in between - which is why the
+	 * iteration helpers skip them rather than assuming every entry is usable.
+	 */
+	TMap<FName, TArray<FStatusBarData>> StatusBars;
+
+	/** An app-level drawer registration retained so it can be replayed onto status bars created after RegisterDrawer was called. */
+	struct FRegisteredDrawer
+	{
+		FWidgetDrawerConfig Config;
+		int32 SlotIndex = INDEX_NONE;
+	};
+
+	/** Drawers registered against an app-level StatusBarName, kept in registration order. Replayed onto every status bar created under that name; entries are removed by UnregisterDrawer. */
+	TMap<FName, TArray<FRegisteredDrawer>> RegisteredDrawersByName;
+
 	TWeakPtr<SWidget> PreviousKeyboardFocusedWidget;
 	/** The floating content browser that is opened via the content browser button in the status bar */
 	TSharedPtr<SWidget> StatusBarContentBrowser;

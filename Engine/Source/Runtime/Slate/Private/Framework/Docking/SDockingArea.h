@@ -13,6 +13,8 @@
 #include "Framework/Docking/SDockingSplitter.h"
 #include "Framework/Docking/SPanelDrawerArea.h"
 
+class SBorder;
+class SDockingTabStack;
 class STabSidebar;
 
 namespace UE::Slate::Private
@@ -60,6 +62,8 @@ public:
 
 	SLATE_API void Construct( const FArguments& InArgs, const TSharedRef<FTabManager>& InTabManager, const TSharedRef<FTabManager::FArea>& PersistentNode );
 
+	SLATE_API ~SDockingArea();
+
 	virtual Type GetNodeType() const override
 	{
 		return SDockingNode::DockArea;
@@ -71,6 +75,30 @@ public:
 
 	/** Returns the window that this dock area resides in directly and also manages */
 	SLATE_API TSharedPtr<SWindow> GetParentWindow() const;
+
+	/** Returns true if this docking area directly owns a window, as opposed to being a sub-area nested under a MajorTab */
+	SLATE_API bool IsTopLevelDockingArea() const;
+
+	/** Returns true if this area has a status-bar slot. Only top-level areas (those that own a window) have one. */
+	SLATE_API bool HasStatusBarSlot() const;
+
+	/**
+	 * Sets the widget shown in this area's status-bar slot. Display only: the caller (the tab manager that
+	 * owns the bar) is responsible for the widget's lifetime. No-op if this area has no status-bar slot.
+	 */
+	SLATE_API void SetStatusBarContent(const TSharedRef<SWidget>& InStatusBar);
+
+	/** Empties this area's status-bar slot. The previously shown widget is detached but kept alive by its owner. */
+	SLATE_API void ClearStatusBarContent();
+
+	/**
+	 * Returns every leaf SDockingTabStack whose top edge meets this area's top edge.
+	 * Collapsed branches are skipped.
+	 */
+	SLATE_API TArray<TSharedRef<SDockingTabStack>> GetTabStacksAtTopOfArea() const;
+
+	/** Returns true if the given tab stack is one of the leaf stacks whose top edge meets this area's top edge (see GetTabStacksAtTopOfArea). */
+	SLATE_API bool IsTabStackAtTopOfArea(const TSharedRef<const SDockingTabStack>& InTabStack) const;
 
 	SLATE_API virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	SLATE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
@@ -181,9 +209,6 @@ public:
 	/** Associate a PanelDrawer to this area */
 	void SetPanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerArea);
 
-	/** Detach the PanelDrawer but doesn't setup or use the restore mechanism */
-	void DetachPanelDrawerArea();
-
 	/** Used to set the state of the PanelDrawer associated to this area */
 	bool RestorePanelDrawerArea();
 
@@ -210,9 +235,6 @@ protected:
 
 private:
 
-	/** Return the top docking area that is owning the window in which this docking area live */
-	TSharedPtr<SDockingArea> GetTopLevelDockingArea() const;
-
 	SLATE_API EVisibility TargetCrossVisibility() const;
 	SLATE_API EVisibility TargetCrossCenterVisibility() const;
 	/** Dock a tab along the outer edge of this DockArea */
@@ -223,6 +245,22 @@ private:
 
 	/** We were placed in a window and it is being activated */
 	SLATE_API void OnOwningWindowActivated();
+
+	/** Called when this area's node tree changes at any depth; re-syncs the tab stack subscriptions and the status bar. */
+	virtual void OnSubtreeStructureChanged() override;
+
+	/** Subscribes to every tab stack under this area for foreground-tab tracking, dropping subscriptions to stacks that left. */
+	void RefreshChildStackSubscriptions();
+
+	/**
+	 * Points the status bar at the tab that is actually foreground in this area right now, or clears it when the area
+	 * has none. Resolving from the area's own state keeps the bar correct no matter which node moved, whereas priming
+	 * it from an individual stack leaves whichever stack happened to be touched last in charge.
+	 */
+	void RefreshStatusBarFromForegroundTab();
+
+	/** Fires when the foreground tab changes in one of our child tab stacks. */
+	void OnChildStackForegroundTabChanged(TSharedPtr<SDockTab> NewTab, TSharedPtr<SDockTab> PreviousTab);
 	
 	SLATE_API virtual void OnLiveTabAdded() override;
 
@@ -235,8 +273,7 @@ private:
 	 */
 	SLATE_API void UpdateWindowChromeAndSidebar();
 
-	bool RestorePanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerAreaOverride);
-private:	
+private:
 	/** Left and right sidebar widgets */
 	TSharedPtr<STabSidebar> LeftSidebar;
 	TSharedPtr<STabSidebar> RightSidebar;
@@ -269,8 +306,20 @@ private:
 	/** True if this area can ever show sidebars (minor tab areas only) */
 	bool bCanHaveSidebar;
 
+	/** Container for the deferred status bar */
+	TSharedPtr<SBorder> StatusBarContainer;
+
+	/** Per-child-stack subscriptions for foreground-tab-changed events. Held as (weak stack, handle) pairs and scanned linearly to unsubscribe on teardown or re-parent. */
+	TArray<TPair<TWeakPtr<SDockingTabStack>, FDelegateHandle>> ChildStackSubscriptions;
+
+	/** The window-chrome title bar widget built by SetParentWindow. Used to source the panel drawer's top padding from the actual title bar's measured height. */
+	TWeakPtr<SWidget> WindowTitleBarWidget;
+
 	/** Optional Panel drawer for this area */
 	TWeakPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawerPtr;
+
+	/** The main dock area content built in Construct */
+	TWeakPtr<SWidget> MainAreaContentWidget;
 
 	/** Layout data for the PanelDrawer, also include the keep alive tabs */
 	TSharedPtr<UE::Slate::Private::FPanelDrawerData> HiddenPanelDrawerTabToReopenOnRestore;

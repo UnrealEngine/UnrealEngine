@@ -442,11 +442,6 @@ FReply SDockingTabWell::StartDraggingTab( TSharedRef<SDockTab> TabToStartDraggin
 #endif
 		TSharedPtr<SDockingArea> DockArea = GetDockArea();
 
-		if (TabToStartDragging->GetTabRole() == ETabRole::MajorTab)
-		{
-			DockArea->DetachPanelDrawerArea();
-		}
-
 		// Start dragging.
 		TSharedRef<FDockingDragOperation> DragDropOperation =
 			FDockingDragOperation::New(
@@ -503,6 +498,11 @@ void SDockingTabWell::OnDragLeave( const FDragDropEvent& DragDropEvent )
 			// Update the DragAndDrop operation based on this change.
 			const int32 LastForegroundTabIndex = Tabs.Find(TabBeingDragged.ToSharedRef());
 
+			// Clear TabBeingDraggedPtr before BringTabToFront so that GetForegroundTab()
+			// returns the newly-foregrounded tab (not the departing dragged tab) when
+			// RefreshParentContent fires inside BringTabToFront.
+			this->TabBeingDraggedPtr.Reset();
+
 			if ( Tabs.Num() > 1 )
 			{
 				// Also stop showing its content; switch to the next tab that was active.
@@ -517,14 +517,10 @@ void SDockingTabWell::OnDragLeave( const FDragDropEvent& DragDropEvent )
 			}
 
 			// Remove the tab from the well when it is dragged out
-			Tabs.Remove(TabBeingDraggedPtr.ToSharedRef());
+			Tabs.Remove(TabBeingDragged.ToSharedRef());
 
 			// The user is pulling a tab out of this TabWell.
 			TabBeingDragged->SetParent();
-
-			// We are no longer dragging a tab in this tab well, so stop
-			// showing it in the TabWell.
-			this->TabBeingDraggedPtr.Reset();
 
 			// We may have removed the last tab that this DockNode had.
 			if (Tabs.Num() == 0)
@@ -699,6 +695,8 @@ void SDockingTabWell::BringTabToFront( int32 TabIndexToActivate )
 				}
 
 				GlobalTabManager->GetPrivateApi().OnTabForegrounded(NewForegroundTab, PreviousForegroundTab);
+
+				OnForegroundTabChanged.Broadcast(NewForegroundTab, PreviousForegroundTab);
 			}
 		}
 	}

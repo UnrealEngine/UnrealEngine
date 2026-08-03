@@ -6,11 +6,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SComboButton.h"
-#include "Widgets/Images/SImage.h"
 #include "Widgets/Text/SRichTextBlock.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -568,18 +564,21 @@ SStatusBar::~SStatusBar()
 	CloseDrawerImmediately();
 }
 
-void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons)
+void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InSummonableTabs)
 {
 	ParentTab = InParentTab;
+	PanelDrawerControls = MoveTemp(InPanelDrawer);
+	StatusBarName = InStatusBarName;
 	bCreateSourceControlSection = InArgs._CreateSourceControlSection;
-
-	UpArrow = FAppStyle::Get().GetBrush("StatusBar.ContentBrowserUp");
-	DownArrow = FAppStyle::Get().GetBrush("StatusBar.ContentBrowserDown");
 
 	const FSlateBrush* StatusBarBackground = FAppStyle::Get().GetBrush("Brushes.Panel");
 
 	TSharedPtr<SHorizontalBox> MainContentBox;
-	TSharedPtr<SWidget> SummonPanelDrawerWidget = MakeSummonPanelDrawer(MoveTemp(PanelDrawerSummons));
+	TSharedPtr<SWidget> SummonPanelDrawerWidget;
+	if (PanelDrawerControls.IsValid())
+	{
+		SummonPanelDrawerWidget = MakeSummonPanelDrawer(MoveTemp(InSummonableTabs));
+	}
 
 	ChildSlot
 	[
@@ -622,7 +621,15 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)
 				.AutoWidth()
-				.Padding(1.0f, 0.0f)
+				// The progress area collapses itself to zero size when there are no active notifications,
+				// but the slot's leading separator pixel would otherwise still take up space. Sample the
+				// progress widget's visibility per-frame so the gap only appears when the bar is shown.
+				.Padding(TAttribute<FMargin>::CreateLambda([this]()
+				{
+					return (ProgressBar.IsValid() && ProgressBar->GetVisibility().IsVisible())
+						? FMargin(1.f, 0.f, 0.f, 0.f)
+						: FMargin(0.f);
+				}))
 				[
 					SNew(SBorder)
 					.BorderImage(StatusBarBackground)
@@ -641,6 +648,7 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 		MainContentBox->AddSlot()
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Fill)
+			.Padding(1.f, 0.f, 0.f, 0.f)
 			.AutoWidth()
 			[
 				SummonPanelDrawerWidget.ToSharedRef()
@@ -782,11 +790,6 @@ TSharedRef<SWidget> SStatusBar::MakeStatusBarToolBarWidget()
 	RegisterStatusBarMenu();
 	
 	FToolMenuContext MenuContext;
-	if (bCreateSourceControlSection)
-	{
-		RegisterSourceControlStatus();
-	}
-
 	return UToolMenus::Get()->GenerateWidget(GetToolbarName(), MenuContext);
 }
 
@@ -834,18 +837,9 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 	{
 		return {};
 	}
-	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
-	TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTabPtr);
 
-	if (!TabManager || !TabManager->HasPanelDrawer(ParentTabPtr->GetParentWindow()))
-	{
-		return {};
-	}
-
-	TabManager->RegisterOnPanelDrawerStateChanges(
-		FTabManager::FOnPanelDrawerStateChanged::FDelegate::CreateSP(this, &SStatusBar::UpdateSummonPanelDrawerArrowRotation)
-		);
-
+	// The arrow chevron is driven by an attribute on the image widget, which polls the drawer's open state
+	// through PanelDrawerControls.IsPanelDrawerOpen each frame; no state-change subscription is needed.
 
 	// Todo add its own style when more mature and less a proof of concept
 	const float StatusBarHalfHeight = FAppStyle::Get().GetFloat("StatusBar.Height") / 2;
@@ -878,9 +872,9 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 						.VAlign(VAlign_Center)
 						.AutoWidth()
 						[
-							SAssignNew(PanelDrawerArrow, SImage)
+							SNew(SImage)
+								.Image(this, &SStatusBar::GetPanelDrawerArrowBrush)
 								.ColorAndOpacity(FSlateColor::UseForeground())
-								
 						]
 						+ SHorizontalBox::Slot()
 						.VAlign(VAlign_Center)
@@ -911,9 +905,9 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 					.OnClicked(this, &SStatusBar::ClosePanelDrawer)
 					[
 
-						SAssignNew(PanelDrawerArrow, SImage)
+						SNew(SImage)
+						.Image(this, &SStatusBar::GetPanelDrawerArrowBrush)
 						.ColorAndOpacity(FSlateColor::UseForeground())
-
 					]
 				]
 			];
@@ -943,9 +937,6 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 				];
 		}
 	}
-	
-
-	UpdateSummonPanelDrawerArrowRotation(*TabManager.Get());
 
 	return HorizontalBox;
 }
@@ -987,7 +978,9 @@ bool SStatusBar::IsAnyOtherDrawerOpened(const FName DrawerId) const
 
 FName SStatusBar::GetStatusBarName() const
 {
-	return WidgetDrawer->GetDrawerName();
+	// Shared across every bar of one editor instance (its main window plus any torn-off floating windows).
+	// Drawer routing tells bars apart by widget instance, not by this name, so it does not need to be per-bar.
+	return StatusBarName;
 }
 
 FSlateColor SStatusBar::GetIconColorAndOpacity() const
@@ -1017,13 +1010,28 @@ FReply SStatusBar::OnDrawerButtonClicked(const FName DrawerId)
 void SStatusBar::RegisterStatusBarMenu()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
-	if (ToolMenus->IsMenuRegistered(GetToolbarName()))
+	const FName ToolbarName = GetToolbarName();
+
+	// Ask IsMenuRegistered rather than FindMenu: extending a menu before it is registered leaves an unregistered
+	// placeholder that FindMenu still returns, and taking that for "already set up" skips the RegisterMenu below,
+	// leaving the toolbar without its SlimHorizontalToolBar type and StatusBarToolBar style so it renders clipped.
+	// SLevelEditor extends "LevelEditor.StatusBar.ToolBar" by name, so this really happens.
+	if (!ToolMenus->IsMenuRegistered(ToolbarName))
 	{
-		return;
+		UToolMenu* ToolBar = ToolMenus->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+		ToolBar->StyleName = "StatusBarToolBar";
 	}
 
-	UToolMenu* ToolBar = ToolMenus->RegisterMenu(GetToolbarName(), NAME_None, EMultiBoxType::SlimHorizontalToolBar);
-	ToolBar->StyleName = "StatusBarToolBar";
+	// Every bar of an app shares this menu, so a bar that wants the source control section adds it when no earlier
+	// bar has: creation options can differ between instances of one app.
+	if (bCreateSourceControlSection)
+	{
+		UToolMenu* Menu = ToolMenus->FindMenu(ToolbarName);
+		if (Menu && !Menu->FindSection("SourceControl"))
+		{
+			RegisterSourceControlStatus();
+		}
+	}
 }
 
 void SStatusBar::RegisterSourceControlStatus()
@@ -1031,6 +1039,8 @@ void SStatusBar::RegisterSourceControlStatus()
 	// Source Control preferences
 	FSourceControlMenuHelpers::CheckSourceControlStatus();
 	{
+		// Extend the shared app toolbar (e.g. "LevelEditor.StatusBar.ToolBar") so the SourceControl section
+		// applies to every bar of the app, which all share that one toolbar menu.
 		UToolMenu* SourceControlMenu = UToolMenus::Get()->ExtendMenu(GetToolbarName());
 		FToolMenuSection& Section = SourceControlMenu->FindOrAddSection("SourceControl");
 
@@ -1127,40 +1137,32 @@ void SStatusBar::DismissProgressBar()
 	ProgressNotifications.Empty();
 }
 
-void SStatusBar::UpdateSummonPanelDrawerArrowRotation(const FTabManager& TabManager)
+const FSlateBrush* SStatusBar::GetPanelDrawerArrowBrush() const
 {
 	// Todo add its own style when more mature and less a proof of concept
-	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
-	if (TabManager.IsPanelDrawerOpen(ParentTabPtr->GetParentWindow()))
+	if (PanelDrawerControls.IsValid() && PanelDrawerControls.IsPanelDrawerOpen.Execute())
 	{
-		PanelDrawerArrow->SetImage(FAppStyle::Get().GetBrush(TEXT("Icons.ChevronRight")));
+		return FAppStyle::Get().GetBrush(TEXT("Icons.ChevronRight"));
 	}
-	else
-	{
-		PanelDrawerArrow->SetImage(FAppStyle::Get().GetBrush(TEXT("Icons.ChevronLeft")));
-	}
+
+	return FAppStyle::Get().GetBrush(TEXT("Icons.ChevronLeft"));
 }
 
 FReply SStatusBar::ToggleTabInPanelDrawer(FName TabId)
 {
-	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
-	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTabPtr))
+	if (PanelDrawerControls.IsValid())
 	{
-		constexpr bool bForceInPanelDrawer = true;
-		TabManager->TryToggleTabInPanelDrawer(TabId, ParentTabPtr->GetParentWindow(), bForceInPanelDrawer);
+		PanelDrawerControls.ToggleTabInPanelDrawer.Execute(TabId);
 	}
-
 	return FReply::Handled();
 }
 
 FReply SStatusBar::ClosePanelDrawer()
 {
-	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
-	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTabPtr))
+	if (PanelDrawerControls.IsValid())
 	{
-		TabManager->ClosePanelDrawer(ParentTabPtr->GetParentWindow());
+		PanelDrawerControls.ClosePanelDrawer.Execute();
 	}
-
 	return FReply::Handled();
 }
 
@@ -1205,7 +1207,10 @@ TSharedRef<SWidget> SStatusBar::OnGetProgressBarMenuContent()
 
 FName SStatusBar::GetToolbarName() const
 {
-	return FName(*(WidgetDrawer->GetSerializableName() + ".ToolBar"));
+	// Key the menu off the number-stripped (plain) name so all bars of one app share a single registered
+	// UToolMenu: hosts hand out per-instance numbered names (e.g. FName("MaterialEditor", 42)), and keying
+	// off the full name would register a menu per instance that is never freed.
+	return FName(*(StatusBarName.GetPlainNameString() + TEXT(".ToolBar")));
 }
 
 #undef LOCTEXT_NAMESPACE

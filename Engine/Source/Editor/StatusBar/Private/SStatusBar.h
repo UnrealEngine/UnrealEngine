@@ -65,7 +65,7 @@ struct FStatusBarProgress
 
 class SStatusBar : public SCompoundWidget
 {
-	SLATE_BEGIN_ARGS(SStatusBar)	
+	SLATE_BEGIN_ARGS(SStatusBar)
 	{}
 		SLATE_ARGUMENT_DEFAULT(bool, CreateSourceControlSection) = true;
 	SLATE_END_ARGS()
@@ -75,7 +75,7 @@ public:
 
 	/** SWidget interface */
 	virtual bool SupportsKeyboardFocus() const { return false; }
-	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons);
+	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, UE::Slate::FStatusBarPanelDrawerArgs&& InPanelDrawer, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InSummonableTabs);
 
 	/**
 	 * Pushes a new status bar message
@@ -177,7 +177,7 @@ public:
 	/** Is any drawer other than the one specified by DrawerId opened */
 	bool IsAnyOtherDrawerOpened(const FName DrawerId) const;
 
-	/** Get unique name of this status bar */
+	/** App-level name, shared across every bar of one editor instance. (Drawer routing tells bars apart by widget instance, not by this name.) */
 	FName GetStatusBarName() const;
 
 private:
@@ -203,14 +203,15 @@ private:
 	void OpenProgressBar();
 	void DismissProgressBar();
 	
-	void UpdateSummonPanelDrawerArrowRotation(const FTabManager& TabManager);
+	/** Polled by the summon button's arrow image attribute; flips the chevron based on the drawer's current open state. */
+	const FSlateBrush* GetPanelDrawerArrowBrush() const;
 	FReply ToggleTabInPanelDrawer(FName TabId);
 	FReply ClosePanelDrawer();
 
 	TSharedRef<SWidget> OnGetProgressBarMenuContent();
 
 	FName GetToolbarName() const;
-	
+
 private:
 	
 	TArray<FStatusBarMessage> MessageStack;
@@ -220,11 +221,11 @@ private:
 	TSharedPtr<SWidgetDrawer> WidgetDrawer;
 	TSharedPtr<SStatusBarProgressArea> ProgressBar;
 
-	TSharedPtr<SImage> PanelDrawerArrow;
-	static TUniquePtr<FSlateRoundedBoxBrush> SummonPanelDrawerRoundedBox;
+	/** App-level unique name (e.g. "BlueprintEditorApp"). */
+	FName StatusBarName;
 
-	const FSlateBrush* UpArrow = nullptr;
-	const FSlateBrush* DownArrow = nullptr;
+	UE::Slate::FStatusBarPanelDrawerArgs PanelDrawerControls;
+	static TUniquePtr<FSlateRoundedBoxBrush> SummonPanelDrawerRoundedBox;
 
 	/** Whether or not to create the source control section. */
 	bool bCreateSourceControlSection = true;

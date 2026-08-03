@@ -785,7 +785,7 @@ TSharedRef<SDockTab> FAssetManagerEditorModule::SpawnReferenceViewerTab(const FS
 		.TabRole(NomadTab)
 		.OnTabClosed_Raw(this, &FAssetManagerEditorModule::OnReferenceViewerTabClosed);
 
-	TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer).ParentTab(NewTab);
+	TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer);
 	ReferenceViewerUI = ReferenceViewerWidget;
 	NewTab->SetContent(ReferenceViewerWidget);
 
@@ -938,7 +938,7 @@ void FAssetManagerEditorModule::OpenReferenceViewerTab(const TArray<FAssetIdenti
 	if (CurrentAssetTab)
 	{
 		// Initialize Tab
-		TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer).ParentTab(CurrentAssetTab.ToSharedRef());
+		TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer);
 		ReferenceViewerUI = ReferenceViewerWidget;
 		CurrentAssetTab->SetContent(ReferenceViewerWidget);
 		CurrentAssetTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FAssetManagerEditorModule::OnReferenceViewerTabClosed));
