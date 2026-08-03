@@ -967,12 +967,17 @@ TestPhysicsHook<epic_internal> := module:
                 then:
                     Hit := First.Hit
                     if:
-                        Src := Hit.SourceComponent?
+                        Src := Hit.SourceMeshHit.GetMeshComponent[]
                     then:
-                        if (Src <> LeftRightCube) then return Fail("Expected Hit.SourceComponent to be LeftRightCube")
+                        if (Src <> LeftRightCube) then return Fail("Expected SourceMeshHit's component to be LeftRightCube")
                     else:
-                        return Fail("Hit.SourceComponent was empty; expected LeftRightCube")
-                    if (Hit.TargetComponent <> SphereMesh) then return Fail("Expected Hit.TargetComponent to be SphereMesh")
+                        return Fail("SourceMeshHit had no accessible mesh_component; expected LeftRightCube")
+                    if:
+                        Tgt := Hit.TargetMeshHit.GetMeshComponent[]
+                    then:
+                        if (Tgt <> SphereMesh) then return Fail("Expected TargetMeshHit's component to be SphereMesh")
+                    else:
+                        return Fail("TargetMeshHit had no accessible mesh_component; expected SphereMesh")
                 else:
                     return Fail("OverlapHistory[0] was unexpectedly empty")
                 return Succeed()
@@ -1057,7 +1062,13 @@ TestPhysicsHook<epic_internal> := module:
                 if:
                     First := Hits[0]
                 then:
-                    if (First.TargetComponent <> LeftRightCube) then return Fail("First sweep hit's TargetComponent was not LeftRightCube")
+                    var TargetIsCube:logic = false
+                    if:
+                        TargetComponent := First.TargetMeshHit.GetMeshComponent[]
+                        TargetComponent = LeftRightCube
+                    then:
+                        set TargetIsCube = true
+                    if (not TargetIsCube?) then return Fail("First sweep hit's TargetMeshHit did not name LeftRightCube")
                     # The hit mesh_part is carried by TargetMeshHit. collision_element contents are
                     # placeholder data and no longer list mesh_parts.
                     if:
@@ -1292,7 +1303,10 @@ TestPhysicsHook<epic_internal> := module:
                 Sleep(0.1)
                 var CubeHits:int = 0
                 for (Hit : SphereMesh.Entity.FindOverlapHits()):
-                    if (Hit.TargetComponent = LeftRightCube):
+                    if:
+                        TargetComponent := Hit.TargetMeshHit.GetMeshComponent[]
+                        TargetComponent = LeftRightCube
+                    then:
                         set CubeHits += 1
                         if (Hit.TargetMeshHit.GetMeshPart[]):
                             return Fail("An overlap hit named a target mesh_part. While overlaps report no shape index, only a part claiming the whole body may be named - and neither half of the LeftRightCube claims one, they claim shapes. If overlaps have since started reporting the shape, this test is what needs updating, not the converter.")
@@ -1326,7 +1340,10 @@ TestPhysicsHook<epic_internal> := module:
                 var FoundLeft:logic = false
                 var FoundRight:logic = false
                 for (Hit : SphereMesh.Entity.FindSweepHits(Displacement)):
-                    if (Hit.TargetComponent = LeftRightCube):
+                    if:
+                        TargetComponent := Hit.TargetMeshHit.GetMeshComponent[]
+                        TargetComponent = LeftRightCube
+                    then:
                         set CubeHits += 1
                         if:
                             TargetPart := Hit.TargetMeshHit.GetMeshPart[]

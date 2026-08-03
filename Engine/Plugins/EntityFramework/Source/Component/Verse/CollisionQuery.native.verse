@@ -5,6 +5,9 @@ using { /Verse.org/SpatialMath }
 
 # Native callable "constructor" for mesh_hit, so that native code may create this.
 # NOTE: functions with <constructor> can't be <native_callable>
+# Stays @experimental because HitMeshPart is: it copies that field, and a use of an experimental
+# definition only stops warning when it sits inside a definition that is itself @experimental.
+@experimental
 @available{MinUploadedAtFNVersion := 4300}
 MakeMeshHit<constructor><epic_internal>(MeshHitData:mesh_hit_data) := mesh_hit:
     HitEntity := MeshHitData.HitEntity
@@ -86,6 +89,14 @@ mesh_hit<public> := class<computes><final><epic_internal>:
     HitMeshPart<epic_internal>:?mesh_part
 
 
+# The deprecated overlap_hit fields have no defaults, so this factory still has to supply them, and
+# initializing a @deprecated field warns exactly like reading one. Marking the factory @deprecated is
+# the only suppression Verse offers: a use only stops warning inside an enclosing definition that
+# carries the attribute itself. @experimental likewise, for the MakeMeshHit calls below. Neither
+# attribute reaches the generated native binding, and this has no Verse callers, so nothing else sees
+# them - the fields keep their own @deprecated so authors still get the migration warning.
+@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHit/TargetMeshHit instead."}
+@experimental
 @available{MinUploadedAtFNVersion := 4300}
 MakeOverlapHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:?component, InTargetComponent:component, InSourceGlobalTransform:transform, InSourceVolume:collision_volume, InTargetVolume:collision_element):overlap_hit =
     overlap_hit:
@@ -144,6 +155,9 @@ overlap_hit<public><native> := struct<epic_internal>:
     #@doc("Axis aligned world-space bounds, guaranteed to contain the intersection of the source and target meshes")
     #IntersectionBounds<public>:bounded_box
 
+# @deprecated/@experimental for the same reason as MakeOverlapHit - see the comment there.
+@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHit/TargetMeshHit instead."}
+@experimental
 @available{MinUploadedAtFNVersion := 4300}
 MakeSweepHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:?component, InTargetComponent:component, InSourceStartGlobalTransform:transform, InSourceHitTranslation:vector3, InSourceHitDistance:float, InContactPosition:vector3, InContactNormal:vector3, InContactFaceNormal:vector3, InSourceVolume:collision_volume, InTargetVolume:collision_element):sweep_hit =
     sweep_hit:
@@ -250,6 +264,10 @@ collision_volume_pair<epic_internal><native> := struct<epic_internal>:
     TargetVolume<public><native>:collision_element
 
 
+# @deprecated/@experimental for the same reason as MakeOverlapHit - see the comment there. Here the
+# @deprecated also covers collision_volume_pair itself, which the body has to construct.
+@deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHit/TargetMeshHit instead."}
+@experimental
 @available{MinUploadedAtFNVersion := 4300}
 MakeCollisionHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InSourceVolume:collision_element, InTargetVolume:collision_element):collision_hit =
     collision_hit:
