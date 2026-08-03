@@ -15,36 +15,36 @@ namespace AutomationScripts.Oplog
 	/// The outcome of a call to <see cref="IoChunkAssigner.BuildIoChunks"/>.
 	/// </summary>
 	/// <param name="FileCount">Files added across all containers, being the export data files plus the bulkdata IoChunks.</param>
-	/// <param name="PayloadCount">Payloads accounted for. Lower than the number assigned if any could not be resolved.</param>
-	/// <param name="CookedIoChunkCount">Cooked IoChunks handed to a container as they are.</param>
-	/// <param name="SplitIoChunkCount">Cooked IoChunks whose payloads did not all want the same container.</param>
-	/// <param name="RebuiltIoChunkCount">
-	/// IoChunks created to hold the rebuilt payloads. Higher than <paramref name="SplitIoChunkCount"/> when a
-	/// rebuild drags in bulkdata that did not need splitting, as rebuilding is all or nothing per export data file.
-	/// </param>
-	/// <param name="DefunctIoChunkCount">Cooked IoChunks no longer addressed by anything, their payloads having moved into rebuilt ones.</param>
-	/// <param name="EmptyIoChunkCount">Cooked FIoChunkIds whose payloads total zero bytes, so cooking wrote no chunk for them.</param>
+	/// <param name="BulkDataPayloadCount">The number of bulkdata payloads that were successfully resolved.</param>
+	/// <param name="UnmodifiedIoChunkCount">IoChunks that were not modified during assignment.</param>
+	/// <param name="SplitIoChunkCount">IoChunks that were split due to their bulkdata payloads assigned to different containers.</param>
+	/// <param name="ModifiedIoChunkCount">IoChunks that existed at cook time but have been modified by the assignment process but still exist and will be written to containers. </param>
+	/// <param name="CreatedIoChunkCount">IoChunks that were newly created during the assignment process and did not exist at cook time.</param>
+	/// <param name="DefunctIoChunkCount">IoChunks that have had all data removed as part of the assignment process and will not be written to containers.</param>
+	/// <param name="EmptyIoChunkCount">Empty IoChunks that were never assigned data during cooking.</param>
 	public readonly record struct IoChunkAssignerResult(
 		int FileCount,
-		int PayloadCount,
-		int CookedIoChunkCount,
+		int BulkDataPayloadCount,
+		int UnmodifiedIoChunkCount,
 		int SplitIoChunkCount,
-		int RebuiltIoChunkCount,
+		int ModifiedIoChunkCount,
+		int CreatedIoChunkCount,
 		int DefunctIoChunkCount,
 		int EmptyIoChunkCount)
 	{
 		/// <summary>Whether any of the package's bulkdata had to be rebuilt into new IoChunks.</summary>
-		public bool WasSplit => RebuiltIoChunkCount > 0;
+		public bool WasSplit => ModifiedIoChunkCount + CreatedIoChunkCount > 0;
 
-		/// <summary>Adds another result to this one, for totalling over many packages.</summary>
+		/// <summary>Adds another result to this one, for totaling over many packages.</summary>
 		public IoChunkAssignerResult Combine(IoChunkAssignerResult other)
 		{
 			return new IoChunkAssignerResult(
 				FileCount + other.FileCount,
-				PayloadCount + other.PayloadCount,
-				CookedIoChunkCount + other.CookedIoChunkCount,
+				BulkDataPayloadCount + other.BulkDataPayloadCount,
+				UnmodifiedIoChunkCount + other.UnmodifiedIoChunkCount,
 				SplitIoChunkCount + other.SplitIoChunkCount,
-				RebuiltIoChunkCount + other.RebuiltIoChunkCount,
+				ModifiedIoChunkCount + other.ModifiedIoChunkCount,
+				CreatedIoChunkCount + other.CreatedIoChunkCount,
 				DefunctIoChunkCount + other.DefunctIoChunkCount,
 				EmptyIoChunkCount + other.EmptyIoChunkCount);
 		}
@@ -166,7 +166,7 @@ namespace AutomationScripts.Oplog
 					Log.Logger.LogError("{PackageName}: {Count} bulkdata payloads were assigned but the package has no export data to patch.", packageName, PayloadAssignments.Count);
 				}
 
-				return new IoChunkAssignerResult(0, 0, 0, 0, 0, 0, 0);
+				return new IoChunkAssignerResult();
 			}
 
 			List<ResolvedPayload> payloads = ResolvePayloads(packageName);
@@ -186,14 +186,15 @@ namespace AutomationScripts.Oplog
 				});
 			}
 
-			// Cooked IoChunks are keyed by their cooked FIoChunkId, rebuilt ones by the properties that decide
-			// which payloads can share one. The list keeps creation order so files are added deterministically.
-			Dictionary<CbObjectId, ContainerChunkFile> cookedIoChunks = new();
+			// Unmodified IoChunks are keyed by their cooked FIoChunkId, rebuilt ones by the properties that
+			// decide which payloads can share one. The list keeps creation order so files are added
+			// deterministically.
+			Dictionary<CbObjectId, ContainerChunkFile> unmodifiedIoChunks = new();
 			Dictionary<(int PackageFileIndex, IoChunkType ChunkType, ContainerChunk Target), ContainerChunkFile> rebuiltIoChunks = new();
 			List<(ContainerChunk Target, ContainerChunkFile IoChunk)> bulkDataIoChunkOrder = new();
 
-			// The cooked IoChunks that a rebuild has taken over from, to work out how many of them the rebuilt
-			// IoChunks no longer stand in for.
+			// The cooked IoChunks that a rebuild has taken over from, to work out which of them a rebuilt IoChunk
+			// modifies in place and which are left defunct.
 			HashSet<CbObjectId> replacedCookedChunkIds = new();
 
 			// The next cooked index per package file and bulkdata type. The type is already part of the
@@ -206,9 +207,9 @@ namespace AutomationScripts.Oplog
 
 				if (payloadBytesByChunkId[cookedChunkId] == 0)
 				{
-					// Cooking wrote no chunk for this payload's group, so there is nothing to hand over or
-					// rebuild. The payload still owns a slot in the bulkdata map, which is applied by position,
-					// so a rebuilt map has to carry its entry through.
+					// This payload's IoChunk is empty, so there is nothing to hand over or rebuild. The payload
+					// still owns a slot in the bulkdata map, which is applied by position, so a rebuilt map has
+					// to carry its entry through.
 					if (requiresSplit[resolved.PackageFileIndex])
 					{
 						PreservePayloadMapEntry(packageIoChunks[resolved.PackageFileIndex], resolved);
@@ -236,19 +237,19 @@ namespace AutomationScripts.Oplog
 
 					AssignPayloadToIoChunk(packageIoChunks[resolved.PackageFileIndex], rebuiltIoChunk, resolved.Payload);
 				}
-				else if (!cookedIoChunks.ContainsKey(cookedChunkId))
+				else if (!unmodifiedIoChunks.ContainsKey(cookedChunkId))
 				{
 					// Reusing the payload's own cooked index and type reproduces the cooked IoChunk exactly, so
 					// there is nothing to patch and no segments to gather. Size is left unset as the IoStore
 					// utilities take it from the cook package store.
-					ContainerChunkFile cookedIoChunk = CreateBulkDataIoChunk(
+					ContainerChunkFile unmodifiedIoChunk = CreateBulkDataIoChunk(
 						PackageFiles[resolved.PackageFileIndex],
 						packageName,
 						resolved.ChunkId,
 						resolved.ChunkId.BulkDataCookedIndex);
 
-					cookedIoChunks.Add(cookedChunkId, cookedIoChunk);
-					bulkDataIoChunkOrder.Add((resolved.Target, cookedIoChunk));
+					unmodifiedIoChunks.Add(cookedChunkId, unmodifiedIoChunk);
+					bulkDataIoChunkOrder.Add((resolved.Target, unmodifiedIoChunk));
 				}
 			}
 
@@ -266,13 +267,19 @@ namespace AutomationScripts.Oplog
 				totalFiles++;
 			}
 
+			// A rebuilt IoChunk either kept the FIoChunkId of a cooked one, modifying it in place, or carries an
+			// FIoChunkId of its own. The cooked IoChunks left without a rebuilt one to keep their FIoChunkId
+			// alive are the ones that go defunct.
+			int modifiedIoChunkCount = CountModifiedIoChunks(replacedCookedChunkIds, rebuiltIoChunks.Values);
+
 			return new IoChunkAssignerResult(
 				totalFiles,
 				payloads.Count,
-				cookedIoChunks.Count,
+				unmodifiedIoChunks.Count,
 				splitIoChunkCount,
-				rebuiltIoChunks.Count,
-				CountDefunctIoChunks(replacedCookedChunkIds, rebuiltIoChunks.Values),
+				modifiedIoChunkCount,
+				rebuiltIoChunks.Count - modifiedIoChunkCount,
+				replacedCookedChunkIds.Count - modifiedIoChunkCount,
 				CountEmptyIoChunks(payloadBytesByChunkId));
 		}
 
@@ -322,11 +329,10 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// Totals up the payload bytes behind each cooked FIoChunkId. Cooking appends every payload of a type
-		/// into one archive per cooked index and only writes the chunk if that archive ended up with bytes, so a
-		/// group totalling zero bytes has no IoChunk to hand over even though its payloads still carry a chunk
-		/// id. Nanite resources with no streaming pages are the common case, as the encoder forces their payload
-		/// non inline before it knows whether there is anything to stream.
+		/// Calculates the total number of bulkdata payload bytes assigned to each IoChunk. Note that due to
+		/// a bug in cooking output it is possible to create empty IoChunks that have no bytes assigned. Although
+		/// these IoChunks do not exist there will be bulkdata payloads referencing them (with 0 size) in the
+		/// package headers bulkdata map, so these entries need to be maintained.
 		/// </summary>
 		private static Dictionary<CbObjectId, long> SumPayloadBytesByChunkId(List<ResolvedPayload> payloads)
 		{
@@ -343,7 +349,7 @@ namespace AutomationScripts.Oplog
 			return payloadBytesByChunkId;
 		}
 
-		/// <summary>Counts the cooked FIoChunkIds that cooking never wrote a chunk for.</summary>
+		/// <summary>Calculates how many IoChunks are empty because all of their assigned payloads are 0 size.</summary>
 		private static int CountEmptyIoChunks(Dictionary<CbObjectId, long> payloadBytesByChunkId)
 		{
 			int emptyIoChunkCount = 0;
@@ -360,10 +366,8 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// Returns, per export data file, whether its bulkdata has to be rebuilt, which is only needed when the
-		/// payloads of one of its cooked IoChunks disagree about the container they belong in. Groups that
-		/// cooking wrote no chunk for are ignored, as an IoChunk that does not exist cannot be split and letting
-		/// one force a rebuild would rebuild an entire export data file's bulkdata for nothing.
+		/// Returns, per export data file, whether its bulkdata IoChunks need to be rebuilt, which is will
+		/// only occur when the payloads for one of its cooked IoChunks are assigned to different containers.
 		/// </summary>
 		/// <param name="splitIoChunkCount">The number of cooked IoChunks whose payloads disagreed.</param>
 		private bool[] FindSegmentsRequiringSplit(List<ResolvedPayload> payloads, Dictionary<CbObjectId, long> payloadBytesByChunkId, out int splitIoChunkCount)
@@ -401,28 +405,24 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// Counts how many of the cooked IoChunks that a rebuild took over from are left without an IoChunk of
-		/// their own. A rebuilt IoChunk given the default cooked index keeps the FIoChunkId of the cooked one it
-		/// replaces, so that one is still addressable. The rest survive only as segments of the rebuilt IoChunks.
+		/// Counts the rebuilt IoChunks that modify a cooked IoChunk in place. A rebuilt IoChunk given the default
+		/// cooked index reproduces the FIoChunkId of the cooked one it took over from, so that FIoChunkId still
+		/// names a chunk in the build, just one holding fewer payloads than cooking put in it. The rest carry an
+		/// FIoChunkId that cooking never wrote and so are new IoChunks.
 		/// </summary>
-		private static int CountDefunctIoChunks(HashSet<CbObjectId> replacedCookedChunkIds, IEnumerable<ContainerChunkFile> rebuiltIoChunks)
+		private static int CountModifiedIoChunks(HashSet<CbObjectId> replacedCookedChunkIds, IEnumerable<ContainerChunkFile> rebuiltIoChunks)
 		{
-			if (replacedCookedChunkIds.Count == 0)
-			{
-				return 0;
-			}
-
-			int defunctIoChunkCount = replacedCookedChunkIds.Count;
+			int modifiedIoChunkCount = 0;
 
 			foreach (ContainerChunkFile rebuiltIoChunk in rebuiltIoChunks)
 			{
 				if (replacedCookedChunkIds.Contains(rebuiltIoChunk.ChunkId))
 				{
-					defunctIoChunkCount--;
+					modifiedIoChunkCount++;
 				}
 			}
 
-			return defunctIoChunkCount;
+			return modifiedIoChunkCount;
 		}
 
 		/// <summary>
@@ -471,9 +471,9 @@ namespace AutomationScripts.Oplog
 		}
 
 		/// <summary>
-		/// Copies a payload's cooked bulkdata map entry through unchanged, for payloads that cooking wrote no
-		/// IoChunk for. They are not moving anywhere but their slot in the map still has to be filled. This is
-		/// the one entry that keeps its duplicate offset, the point being to leave it exactly as cooked.
+		/// Copies a payload's cooked bulkdata map entry through unchanged, for payloads belonging to an empty
+		/// IoChunk. They are not moving anywhere but their slot in the map still has to be filled. This is the
+		/// one entry that keeps its duplicate offset, the point being to leave it exactly as cooked.
 		/// </summary>
 		private static void PreservePayloadMapEntry(ContainerChunkFile packageIoChunk, ResolvedPayload resolved)
 		{

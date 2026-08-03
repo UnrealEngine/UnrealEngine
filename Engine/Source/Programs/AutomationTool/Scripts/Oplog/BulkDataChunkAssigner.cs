@@ -379,19 +379,20 @@ namespace AutomationScripts.Oplog
 		private const Int64 MaxMidResSize = 1024 * 1024;
 
 		/// <summary>
-		/// Reports what the <see cref="IoChunkAssigner"/> calls added up to across every package, followed by
-		/// the number of files that ended up in each container that survived.
+		/// Reports the results of IoChunkAssigner.BuildIoChunks <see cref="IoChunkAssignerResult"/> 
 		/// </summary>
 		private static void LogAssignerResult(ChunkAssignments assignments, IoChunkAssignerResult totals, int splitPackages)
 		{
 			Log.Logger.LogInformation("Files assigned: {Count}", totals.FileCount);
-			Log.Logger.LogInformation("Payloads assigned: {Count}", totals.PayloadCount);
-			Log.Logger.LogInformation("IoChunks kept as cooked: {Count}", totals.CookedIoChunkCount);
-			Log.Logger.LogInformation("IoChunks split across containers: {Count}", totals.SplitIoChunkCount);
-			Log.Logger.LogInformation("IoChunks rebuilt: {Count} across {Packages} packages", totals.RebuiltIoChunkCount, splitPackages);
-			Log.Logger.LogInformation("IoChunks left with no FIoChunkId of their own: {Count}", totals.DefunctIoChunkCount);
-			Log.Logger.LogInformation("IoChunks that cooking never wrote: {Count}", totals.EmptyIoChunkCount);
+			Log.Logger.LogInformation("Bulkdata payloads assigned: {Count}", totals.BulkDataPayloadCount);
+			Log.Logger.LogInformation("IoChunks split across containers: {Count} in {Packages} packages", totals.SplitIoChunkCount, splitPackages);
+			Log.Logger.LogInformation("IoChunks unmodified: {Count}", totals.UnmodifiedIoChunkCount);
+			Log.Logger.LogInformation("IoChunks modified: {Count}", totals.ModifiedIoChunkCount);
+			Log.Logger.LogInformation("IoChunks created: {Count}", totals.CreatedIoChunkCount);
+			Log.Logger.LogInformation("IoChunks defunct: {Count}", totals.DefunctIoChunkCount);
+			Log.Logger.LogInformation("IoChunks empty: {Count}", totals.EmptyIoChunkCount);
 
+			Log.Logger.LogInformation("Container assignment breakdown:");
 			// Note that these are IoChunk counts rather than payload counts, as a cooked IoChunk that was handed
 			// over untouched no longer says how many payloads are inside it.
 			foreach (ContainerChunk container in assignments.ContainerChunks)
@@ -464,7 +465,7 @@ namespace AutomationScripts.Oplog
 
 			if (bulkMetaData.Tags.TryGetValue("Width", out var tagValue))
 			{
-				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 128)
+				if (uint.TryParse(tagValue, out uint MipWidth) && MipWidth >= 256)
 				{
 					return true;
 				}
