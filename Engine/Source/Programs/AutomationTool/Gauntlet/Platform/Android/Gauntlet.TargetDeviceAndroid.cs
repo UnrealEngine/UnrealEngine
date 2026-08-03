@@ -106,6 +106,16 @@ namespace Gauntlet
 		[AutoParam((int)(60 * 15))]
 		public int MaxInstallTime { get; protected set; }
 
+		/// <summary>Slowest install throughput we tolerate before calling the transfer hung. Calibrate against observed rack throughput.</summary>
+		private const long MinInstallBytesPerSecond = 1024 * 1024;
+
+		/// <summary>MaxInstallTime is a floor, so large APKs scale past it instead of tripping a constant that nobody revisits as the build grows.</summary>
+		private int GetApkInstallTimeout(string ApkPath)
+		{
+			long Size = File.Exists(ApkPath) ? new FileInfo(ApkPath).Length : 0;
+			return Math.Max(MaxInstallTime, (int)(Size / MinInstallBytesPerSecond));
+		}
+
 		/// <summary>
 		/// Path to a command line if installed
 		/// </summary>
@@ -345,6 +355,13 @@ namespace Gauntlet
 			return string.Format("{0} ({1})", Name, DeviceName);
 		}
 
+		/// <summary>Package name prefixes that FullClean must never uninstall. Mirrors the iOS allow-list in TargetDeviceIOS.FullClean.</summary>
+		private static readonly string[] PackageAllowList = new string[]
+		{
+			"com.mobilelabsinc.",
+			"io.appium."
+		};
+
 		public void FullClean()
 		{
 			string StorageLocation = RunAdbDeviceCommand(AndroidPlatform.GetStorageQueryCommand()).Output.Trim();
@@ -363,6 +380,13 @@ namespace Gauntlet
 
 			foreach (string Package in Packages)
 			{
+				// Device farm agents own the adb/trust relationship, so removing them can strand the device offline
+				if (PackageAllowList.Any(Allowed => Package.StartsWith(Allowed, StringComparison.OrdinalIgnoreCase)))
+				{
+					Log.Info("Skipping uninstall of allow-listed package {PackageName}", Package);
+					continue;
+				}
+
 				Log.Info("Uninstalling {PackageName}...", Package);
 				RunAdbDeviceCommand(string.Format("uninstall {0}", Package));
 
@@ -545,13 +569,14 @@ namespace Gauntlet
 				{
 					Log.Info("Installing non-AFS apk before Launching the {0}", Build.AndroidPackageName);
 
-					string QuotedSourcePath = Build.SourceApkPath.Replace("AFS_", "");
+					string ApkPath = Build.SourceApkPath.Replace("AFS_", "");
+					string QuotedSourcePath = ApkPath;
 					if (QuotedSourcePath.Contains(" "))
 					{
 						QuotedSourcePath = '"' + QuotedSourcePath + '"';
 					}
 
-					IProcessResult AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath));
+					IProcessResult AdbResult = RunAdbDeviceCommand(string.Format("install -r {0}", QuotedSourcePath), TimeoutSec: GetApkInstallTimeout(ApkPath));
 					if (AdbResult.ExitCode != 0)
 					{
 						throw new DeviceException("Failed to install non-AFS APK {0}. Error {1}", QuotedSourcePath, AdbResult.Output);
@@ -1058,7 +1083,7 @@ namespace Gauntlet
 					Log.Info("Installing {0} to {1}", SourcePath, Name);
 
 					AdbCommand = string.Format("install {0}", QuotedSourcePath);
-					AdbResult = RunAdbDeviceCommand(AdbCommand);
+					AdbResult = RunAdbDeviceCommand(AdbCommand, TimeoutSec: GetApkInstallTimeout(SourcePath));
 
 					if (AdbResult.ExitCode != 0)
 					{
