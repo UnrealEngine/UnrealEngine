@@ -2488,16 +2488,17 @@ namespace AutomationTool
 			{
 				using (FileStream fileStream = new FileStream(SourcePath, FileMode.Open, FileAccess.Read, FileShare.None, 4096, FileOptions.SequentialScan))
 				{
-					// deal with LastBaseDir substitution
-					DestPath = OptimizePath(DestPath);
-
 					long fileSize = fileStream.Length;
 					if (fileSize <= FILE_BUFFERSIZE)
 					{
-						// just start over as full transfer if smaller file
+						// Restart as a full transfer for a small file. Pass the ORIGINAL (un-optimized) DestPath - _Normal calls
+						// OptimizePath itself; optimizing here would advance LastBaseDir and emit a "^^/name" the Server misroutes.
 						fileStream.Close();
 						return FileWriteInternal_Normal(SourcePath, DestPath, bLog);
 					}
+
+					// deal with LastBaseDir substitution (chunked/resumable path only - large files)
+					DestPath = OptimizePath(DestPath);
 
 					if (bLog > 0)
 					{
