@@ -38,15 +38,33 @@ bool UEntityPrefabThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 		return false;
 	}
 
-	// Check whether the prefab has renderable geometry (including child entities) by querying
-	// bounds on the class default object. If bounds are degenerate the engine will fall back to
-	// the class icon rather than attempting a 3D render that would crash in CreateView.
 	verse::entity* DefaultObject = Cast<verse::entity>(Prefab->GeneratedClass->GetDefaultObject());
 	if (!DefaultObject)
 	{
 		return false;
 	}
 
+	// Unfortunately one thing we have to guard against is the possibility that our prefab would crash our
+	//  attempted preview instantiation due to having a CDO nested directly underneath it during a nested 
+	//  edit-in-place. Someday if/when edit-in-place is changed to not do that, we can remove this check.
+	bool bFoundAnotherCDO = false;
+	FForEachEntityHelper::ForEachEntityAndDescendants(DefaultObject, [&bFoundAnotherCDO](TNotNull<verse::entity*> SubEntity)
+	{
+		if (SubEntity->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			bFoundAnotherCDO = true;
+		}
+		// continue iterating unless we find one
+		return !bFoundAnotherCDO;
+	}, /*bIncludeStartingEntity*/ false);
+	if (bFoundAnotherCDO)
+	{
+		return false;
+	}
+
+	// Check whether the prefab has renderable geometry (including child entities) by querying
+	// bounds on the class default object. If bounds are degenerate the engine will fall back to
+	// the class icon rather than attempting a 3D render that would crash in CreateView.
 	FBoxSphereBounds Bounds(ForceInitToZero);
 	const bool bHasGeometry = UE::SceneGraphUtil::GetEntityBounds(DefaultObject, Bounds);
 	return bHasGeometry && FMath::IsFinite(Bounds.SphereRadius) && Bounds.SphereRadius > 0.0f;
