@@ -2506,8 +2506,8 @@ void FPixelShaderInOut_MainPS(
 		#if MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING
 		{
 			#if !SUBSTRATE_ENABLED
-			float3 AdjustedDualBlendAdd = Out.MRT[0];
-			float3 AdjustedDualBlendMul = Out.MRT[1];
+			float3 AdjustedDualBlendAdd = Out.MRT[0].xyz;
+			float3 AdjustedDualBlendMul = Out.MRT[1].xyz;
 			#endif
 
 			// Add early out threshold?
