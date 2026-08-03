@@ -1718,7 +1718,8 @@ PyObject* PurgeObjectReferences(PyObject* InSelf, PyObject* InArgs, PyObject* In
 PyObject* GenerateClass(PyObject* InSelf, PyObject* InArgs)
 {
 	PyObject* PyObj = nullptr;
-	if (!PyArg_ParseTuple(InArgs, "O:generate_class", &PyObj))
+	PyObject* PyMetaDataObj = nullptr;
+	if (!PyArg_ParseTuple(InArgs, "O|O:generate_class", &PyObj, &PyMetaDataObj))
 	{
 		return nullptr;
 	}
@@ -1738,10 +1739,26 @@ PyObject* GenerateClass(PyObject* InSelf, PyObject* InArgs)
 	}
 	
 	// We only need to generate classes for types without meta-data, as any types with meta-data have already been generated
-	if (!FPyWrapperObjectMetaData::GetMetaData(PyType) && !UPythonGeneratedClass::GenerateClass(PyType))
+	if (!FPyWrapperObjectMetaData::GetMetaData(PyType))
 	{
-		PyUtil::SetPythonError(PyExc_Exception, TEXT("generate_class"), *FString::Printf(TEXT("Failed to generate an Unreal class for the Python type '%s'"), *PyUtil::GetFriendlyTypename(PyType)));
-		return nullptr;
+		UPythonGeneratedClass* GeneratedClass = UPythonGeneratedClass::GenerateClass(PyType);
+		if (!GeneratedClass)
+		{
+			PyUtil::SetPythonError(PyExc_Exception, TEXT("generate_class"), *FString::Printf(TEXT("Failed to generate an Unreal class for the Python type '%s'"), *PyUtil::GetFriendlyTypename(PyType)));
+			return nullptr;
+		}
+
+		// Applied after generation rather than inside the builder for two reasons: the class already
+		// carries its final name here, so these keys do not depend on metadata surviving the rename
+		// the builder performs, and an explicit ToolTip wins over the one derived from the type's
+		// doc string instead of being overwritten by it.
+		if (PyMetaDataObj && PyMetaDataObj != Py_None)
+		{
+			PyCoreUtil::ApplyMetaData(PyMetaDataObj, [GeneratedClass](const FString& InMetaDataKey, const FString& InMetaDataValue)
+			{
+				GeneratedClass->SetMetaData(*InMetaDataKey, *InMetaDataValue);
+			});
+		}
 	}
 
 	Py_RETURN_NONE;
@@ -1750,7 +1767,8 @@ PyObject* GenerateClass(PyObject* InSelf, PyObject* InArgs)
 PyObject* GenerateStruct(PyObject* InSelf, PyObject* InArgs)
 {
 	PyObject* PyObj = nullptr;
-	if (!PyArg_ParseTuple(InArgs, "O:generate_struct", &PyObj))
+	PyObject* PyMetaDataObj = nullptr;
+	if (!PyArg_ParseTuple(InArgs, "O|O:generate_struct", &PyObj, &PyMetaDataObj))
 	{
 		return nullptr;
 	}
@@ -1770,10 +1788,24 @@ PyObject* GenerateStruct(PyObject* InSelf, PyObject* InArgs)
 	}
 
 	// We only need to generate structs for types without meta-data, as any types with meta-data have already been generated
-	if (!FPyWrapperStructMetaData::GetMetaData(PyType) && !UPythonGeneratedStruct::GenerateStruct(PyType))
+	if (!FPyWrapperStructMetaData::GetMetaData(PyType))
 	{
-		PyUtil::SetPythonError(PyExc_Exception, TEXT("generate_struct"), *FString::Printf(TEXT("Failed to generate an Unreal struct for the Python type '%s'"), *PyUtil::GetFriendlyTypename(PyType)));
-		return nullptr;
+		UPythonGeneratedStruct* GeneratedStruct = UPythonGeneratedStruct::GenerateStruct(PyType);
+		if (!GeneratedStruct)
+		{
+			PyUtil::SetPythonError(PyExc_Exception, TEXT("generate_struct"), *FString::Printf(TEXT("Failed to generate an Unreal struct for the Python type '%s'"), *PyUtil::GetFriendlyTypename(PyType)));
+			return nullptr;
+		}
+
+		// Applied after generation so the keys land on the struct under its final name, matching
+		// how generate_class applies them.
+		if (PyMetaDataObj && PyMetaDataObj != Py_None)
+		{
+			PyCoreUtil::ApplyMetaData(PyMetaDataObj, [GeneratedStruct](const FString& InMetaDataKey, const FString& InMetaDataValue)
+			{
+				GeneratedStruct->SetMetaData(*InMetaDataKey, *InMetaDataValue);
+			});
+		}
 	}
 
 	Py_RETURN_NONE;
@@ -1782,7 +1814,8 @@ PyObject* GenerateStruct(PyObject* InSelf, PyObject* InArgs)
 PyObject* GenerateEnum(PyObject* InSelf, PyObject* InArgs)
 {
 	PyObject* PyObj = nullptr;
-	if (!PyArg_ParseTuple(InArgs, "O:generate_enum", &PyObj))
+	PyObject* PyMetaDataObj = nullptr;
+	if (!PyArg_ParseTuple(InArgs, "O|O:generate_enum", &PyObj, &PyMetaDataObj))
 	{
 		return nullptr;
 	}
@@ -1802,10 +1835,24 @@ PyObject* GenerateEnum(PyObject* InSelf, PyObject* InArgs)
 	}
 
 	// We only need to generate enums for types without meta-data, as any types with meta-data have already been generated
-	if (!FPyWrapperEnumMetaData::GetMetaData(PyType) && !UPythonGeneratedEnum::GenerateEnum(PyType))
+	if (!FPyWrapperEnumMetaData::GetMetaData(PyType))
 	{
-		PyUtil::SetPythonError(PyExc_Exception, TEXT("generate_enum"), *FString::Printf(TEXT("Failed to generate an Unreal enum for the Python type '%s'"), *PyUtil::GetFriendlyTypename(PyType)));
-		return nullptr;
+		UPythonGeneratedEnum* GeneratedEnum = UPythonGeneratedEnum::GenerateEnum(PyType);
+		if (!GeneratedEnum)
+		{
+			PyUtil::SetPythonError(PyExc_Exception, TEXT("generate_enum"), *FString::Printf(TEXT("Failed to generate an Unreal enum for the Python type '%s'"), *PyUtil::GetFriendlyTypename(PyType)));
+			return nullptr;
+		}
+
+		// INDEX_NONE targets the enum itself rather than one of its enumerators; per-enumerator
+		// meta-data is declared with unreal.uvalue(..., meta={...}) instead.
+		if (PyMetaDataObj && PyMetaDataObj != Py_None)
+		{
+			PyCoreUtil::ApplyMetaData(PyMetaDataObj, [GeneratedEnum](const FString& InMetaDataKey, const FString& InMetaDataValue)
+			{
+				GeneratedEnum->SetMetaData(*InMetaDataKey, *InMetaDataValue, INDEX_NONE);
+			});
+		}
 	}
 
 	Py_RETURN_NONE;
@@ -2190,9 +2237,9 @@ PyMethodDef PyCoreMethods[] = {
 	{ "load_package", PyCFunctionCast(&LoadPackage), METH_VARARGS, "load_package(name: str) -> Optional[Package] -- load an Unreal package with the given name" },
 	{ "get_default_object", PyCFunctionCast(&GetDefaultObject), METH_VARARGS, "get_default_object(type: Union[Class, type]) -> Any -- get the Unreal class default object (CDO) of the given type" },
 	{ "purge_object_references", PyCFunctionCast(&PurgeObjectReferences), METH_VARARGS | METH_KEYWORDS, "purge_object_references(obj: Object, include_inners: bool = True) -> None -- purge all references to the given Unreal object from any living Python objects" },
-	{ "generate_class", PyCFunctionCast(&GenerateClass), METH_VARARGS, "generate_class(class_type: type) -> None -- generate an Unreal class for the given Python type" },
-	{ "generate_struct", PyCFunctionCast(&GenerateStruct), METH_VARARGS, "generate_struct(struct_type: type) -> None -- generate an Unreal struct for the given Python type" },
-	{ "generate_enum", PyCFunctionCast(&GenerateEnum), METH_VARARGS, "generate_enum(enum_type: type) -> None -- generate an Unreal enum for the given Python type" },
+	{ "generate_class", PyCFunctionCast(&GenerateClass), METH_VARARGS, "generate_class(class_type: type, meta: Mapping[str, object] = None) -> None -- generate an Unreal class for the given Python type, optionally applying class meta-data" },
+	{ "generate_struct", PyCFunctionCast(&GenerateStruct), METH_VARARGS, "generate_struct(struct_type: type, meta: Mapping[str, object] = None) -> None -- generate an Unreal struct for the given Python type, optionally applying struct meta-data" },
+	{ "generate_enum", PyCFunctionCast(&GenerateEnum), METH_VARARGS, "generate_enum(enum_type: type, meta: Mapping[str, object] = None) -> None -- generate an Unreal enum for the given Python type, optionally applying enum meta-data" },
 	{ "flush_generated_type_reinstancing", PyCFunctionCast(&FlushGeneratedTypeReinstancing), METH_NOARGS, "flush_generated_type_reinstancing() -> None -- flush any pending reinstancing requests for Python generated types" },
 	{ "collect_garbage", PyCFunctionCast(&CollectGarbage), METH_NOARGS, "collect_garbage() -> None -- run Unreal garbage collection" },
 	{ "get_type_from_class", PyCFunctionCast(&GetTypeFromClass), METH_VARARGS, "get_type_from_class(class_: Class) -> type -- get the best matching Python type for the given Unreal class" },
