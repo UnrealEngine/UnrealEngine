@@ -177,10 +177,12 @@ class SAppleWebBrowserWidget : public SViewport
 
 	void CutSelectedTextToClipboard()
 	{
+#if !PLATFORM_TVOS
 		if (WebViewWrapper != nil)
 		{
 			[(id)WebViewWrapper.WebView cut:nil];
 		}
+#endif
 	}
 
 	bool CanExecuteCopy() const
@@ -190,10 +192,12 @@ class SAppleWebBrowserWidget : public SViewport
 
 	void CopySelectedTextToClipboard()
 	{
+#if !PLATFORM_TVOS
 		if (WebViewWrapper != nil)
 		{
 			[(id)WebViewWrapper.WebView copy:nil];
 		}
+#endif
 	}
 
 	bool CanExecutePaste() const
@@ -213,6 +217,7 @@ class SAppleWebBrowserWidget : public SViewport
 
 	void PasteTextFromClipboard()
 	{
+#if !PLATFORM_TVOS
 		FString PastedText;
 		FPlatformApplicationMisc::ClipboardPaste(PastedText);
 
@@ -220,6 +225,7 @@ class SAppleWebBrowserWidget : public SViewport
 		{
 			[(id)WebViewWrapper.WebView paste:nil];
 		}
+#endif
 	}
 
 	bool UsingIndirectRendering() const
@@ -1421,7 +1427,11 @@ private:
 
 -(bool)isVisible;
 {
+#if !PLATFORM_TVOS
 	return ![self.WebViewContainer isHidden];
+#else
+	return false;
+#endif
 }
 
 -(void)stopLoading;
