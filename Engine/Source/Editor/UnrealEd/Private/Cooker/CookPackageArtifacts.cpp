@@ -1375,8 +1375,7 @@ void FIncrementalCookAttachments::AppendCommitAttachments(UE::Cook::Artifact::FA
 FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage* Package,
 	const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 	bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
-	bool bGenerated, TArray<FName>&& RuntimeDependencies,
-	TConstArrayView<UObject*> Imports, TConstArrayView<UObject*> Exports,
+	bool bGenerated, TArray<FName>&& RuntimeDependencies, const UE::Cook::FImportsCheckerData& ImportsCheckerData,
 	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
 	TConstArrayView<FReplicatedLogData> InLogMessages)
 {
@@ -1400,7 +1399,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 	}
 
 	Result.BuildDefinitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
-	Result.ImportsCheckerData = UE::Cook::FImportsCheckerData::FromObjectLists(Imports, Exports);
+	Result.ImportsCheckerData = ImportsCheckerData;
 	Result.LogMessages = InLogMessages;
 
 	return Result;

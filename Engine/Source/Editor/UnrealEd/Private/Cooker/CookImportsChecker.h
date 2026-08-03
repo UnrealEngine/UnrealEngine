@@ -10,11 +10,11 @@
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
+#include "UObject/SoftObjectPath.h"
 
 class FCbFieldView;
 class FCbWriter;
 class UCookOnTheFlyServer;
-class UPackage;
 namespace UE { class FLogRecord; }
 
 struct FEDLCookCheckerThreadState;
@@ -54,18 +54,41 @@ private:
 struct FImportsCheckerData
 {
 public:
-	TArray<FImportExportNode> Imports;
 	TArray<FImportExportNode> Exports;
+	TArray<FImportExportNode> Imports;
+	TArray<FImportExportNode> SoftImports;
 
 	bool IsEmpty() const;
 	void Save(FCbWriter& Writer) const;
 	bool TryLoad(const FCbFieldView& Field);
+	void Reset();
 
-	static FImportsCheckerData FromObjectLists(TConstArrayView<UObject*> Imports,
-		TConstArrayView<UObject*> Exports);
-	static TArray<FImportExportNode> ObjectListToNodeList(TConstArrayView<UObject*> Objects);
+	static FImportsCheckerData FromObjectLists(TConstArrayView<UObject*> Exports, TConstArrayView<UObject*> Imports,
+		TConstArrayView<FSoftObjectPath> SoftImports, FName OwnerPackageName);
 
 private:
+	/**
+	 * Convert a list of Objects into a list of ImportExportNodes, creating parents as necessary. The resultant list
+	 * holds all input objects and any required parents.
+	 */
+	static TArray<FImportExportNode> ObjectListToNodeList(TConstArrayView<UObject*> Objects);
+	/**
+	 * Convert a list of SoftObjectPaths into a list of ImportExportNodes, creating parents as necessary. Ignores nodes
+	 * that are not valid for FImportsCheckerData such as objects in script packages. The resultant list holds all input
+	 * objects and any required parents.
+	 * 
+	 * @param OwnerPackageName The name of the package holding the SoftObjectPaths. SoftObjectPaths to this package
+	 *                         will be ignored since self-references are irrelevant.
+	 */
+	static TArray<FImportExportNode> SoftObjectListToNodeList(TConstArrayView<FSoftObjectPath> Objects,
+		FName OwnerPackageName);
+	/**
+	 * Modify the InOutList to remove any nodes that are already present in ParentList, unless those nodes are required
+	 * as parent nodes for other nodes in InOutList that are not present in ParentList.
+	 */
+	static void RemoveUnneededDuplicates(TConstArrayView<FImportExportNode> ParentList,
+		TArray<FImportExportNode>& InOutList);
+
 	friend FCbWriter& operator<<(FCbWriter& Writer, const FImportsCheckerData& Data)
 	{
 		Data.Save(Writer);
@@ -88,11 +111,7 @@ struct FEDLCookChecker
 
 	void Reset();
 
-	void AddImport(TObjectPtr<UObject> Import, UPackage* ImportingPackage);
-	void AddImports(TConstArrayView<UE::Cook::FImportExportNode> Imports, FName ImportingPackageName);
-	void AddExport(UObject* Export);
-	void AddExports(TConstArrayView<UE::Cook::FImportExportNode> Exports);
-	void Add(UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName);
+	void Add(const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName);
 	void AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize);
 	void AddPackageWithUnknownExports(FName LongPackageName);
 
@@ -181,6 +200,17 @@ public: // FEDLNodeHash is public only so that GetTypeHash can be defined
 private:
 
 	/**
+	 * Information about an importer of an FEDLNodeData. Contains the importer's packagename and data about the type
+	 * of import. We only need to know which package is doing the import, not each object within the package, so we
+	 * track by package name instead of node id.
+	 */
+	struct FEDLNodeImportData
+	{
+		FName PackageName;
+		bool bHard : 1 = false;
+	};
+
+	/**
 	 * Node representing either the Create event or Serialize event of a UObject in the graph of runtime dependencies between UObjects.
 	 */
 	struct FEDLNodeData
@@ -195,10 +225,10 @@ private:
 		FEDLNodeID ID;
 		/**
 		 * Tracks references to this node's UObjects from other packages (which is the reverse of the references
-		 * from each node that we track in NodePrereqs.)
-		 * We only need this information from each package, so we track by package name instead of node id.
+		 * from each node that we track in NodePrereqs.) Sorted by PackageName and unique; an importing package
+		 * appears at most once and its FEDLNodeImportData is the union of all of its references to this node.
 		 */
-		TArray<FName> ImportingPackagesSorted;
+		TArray<FEDLNodeImportData> ImportingPackagesSorted;
 		/**
 		 * ID of the node representing the UObject parent of this node's UObject. NodeIDInvalid if the UObject has no parent.
 		 * The ParentID always refers to the node for the Create event of the parent UObject.
@@ -228,7 +258,7 @@ private:
 	FEDLNodeID FindNode(const FEDLNodeHash& NodeHash);
 	template <typename AddNodeType>
 	void AddImportExportNodeList(TConstArrayView<UE::Cook::FImportExportNode> NodeList, AddNodeType&& AddNode);
-	void RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName);
+	void RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName, bool bHard);
 	void Merge(FEDLCookChecker&& Other);
 	bool CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNodeID>& Stack, const FEDLNodeID& Visit, FEDLNodeID& FailNode);
 	void AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID);
@@ -270,23 +300,7 @@ struct FEDLCookCheckerThreadState : public TThreadSingleton<FEDLCookCheckerThrea
 {
 	FEDLCookCheckerThreadState();
 
-	void AddImport(TObjectPtr<UObject> Import, UPackage* ImportingPackage)
-	{
-		Checker.AddImport(Import, ImportingPackage);
-	}
-	void AddImports(TConstArrayView<UE::Cook::FImportExportNode> Imports, FName ImportingPackageName)
-	{
-		Checker.AddImports(Imports, ImportingPackageName);
-	}
-	void AddExport(UObject* Export)
-	{
-		Checker.AddExport(Export);
-	}
-	void AddExports(TConstArrayView<UE::Cook::FImportExportNode> Exports)
-	{
-		Checker.AddExports(Exports);
-	}
-	void Add(UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
+	void Add(const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
 	{
 		Checker.Add(ImportsCheckerData, PackageName);
 	}
@@ -316,7 +330,7 @@ namespace UE::Cook
 
 inline bool FImportsCheckerData::IsEmpty() const
 {
-	return Imports.IsEmpty() && Exports.IsEmpty();
+	return Exports.IsEmpty() && Imports.IsEmpty() && SoftImports.IsEmpty();
 }
 
 } // namespace UE::Cook

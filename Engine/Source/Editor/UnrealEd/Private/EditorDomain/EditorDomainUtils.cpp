@@ -2234,8 +2234,8 @@ bool TrySavePackage(UPackage* Package)
 			UE::Cook::FIncrementalCookAttachments::Collect(
 				Package, nullptr /* TargetPlatform */, MoveTemp(ExistingResultDependencies),
 				false /* bHasSaveResult */, TConstArrayView<FName>() /* UntrackedSoftPackageReferences */,
-				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>(), TConstArrayView<UObject*>(),
-				TConstArrayView<UObject*>(), TConstArrayView<UE::SavePackageUtilities::FPreloadDependency>(),
+				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>(),
+				UE::Cook::FImportsCheckerData(), TConstArrayView<UE::SavePackageUtilities::FPreloadDependency>(),
 				TConstArrayView<UE::Cook::FReplicatedLogData>());
 		UE::Cook::Artifact::FAppendPackageMetaDataContext Context;
 		CookAttachments.AppendCommitAttachments(Context);

@@ -367,8 +367,7 @@ struct FIncrementalCookAttachments
 	static FIncrementalCookAttachments Collect(const UPackage* Package,
 		const ITargetPlatform* TargetPlatform, FBuildResultDependenciesMap&& InResultDependencies,
 		bool bHasSaveResult, TConstArrayView<FName> UntrackedSoftPackageReferences, FGenerationHelper* GenerationHelper,
-		bool bGenerated, TArray<FName>&& RuntimeDependencies,
-		TConstArrayView<UObject*> Imports, TConstArrayView<UObject*> Exports,
+		bool bGenerated, TArray<FName>&& RuntimeDependencies, const UE::Cook::FImportsCheckerData& ImportsCheckerData,
 		TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies,
 		TConstArrayView<FReplicatedLogData> LogMessages);
 };

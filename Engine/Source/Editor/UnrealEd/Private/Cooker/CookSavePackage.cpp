@@ -745,9 +745,11 @@ void FSaveCookedPackageContext::FinishPlatform()
 		COTFS.LogHandler->FlushIncrementalCookLogs();
 
 		// Collect dependencies from all sources and record them.
+		CalculateImportsCheckerData();
 		CalculatePlatformAgnosticRuntimeDependencies();
 		CalculatePlatformRuntimeDependencies();
-		// Note CalculateCookDependencies mutates this->SaveResult; it moves BuildResultDependencies out of it
+		// Note CalculateCookDependencies mutates this->SavePackageResult, including stealing some of its data with
+		// MoveTemp and moving BuildResultDependencies out of it. It must come last in the Calculate functions.
 		CalculateCookDependencies(GenerationHelper.GetReference(), bGenerated,
 			OverridePackageDependencies.GetPtrOrNull() /** const, not modified */,
 			GeneratedPackageBuildResultDependencies.GetPtrOrNull() /** non-const, function sets it to empty */);
@@ -950,6 +952,27 @@ void FSaveCookedPackageContext::FinishPackage()
 	}
 }
 
+void FSaveCookedPackageContext::CalculateImportsCheckerData()
+{
+	if (HasSavePackageResult())
+	{
+		// Convert the SoftPackageReferences from the SavePackageResults into SoftObjectReferences. In the future
+		// we might receive an expanded list of SoftObjectPaths that include all of the objects within the package.
+		TArray<FSoftObjectPath> SoftObjectReferences;
+		SoftObjectReferences.Reserve(SavePackageResult.SoftPackageReferences.Num());
+		for (FName ReferencePackageName : SavePackageResult.SoftPackageReferences)
+		{
+			SoftObjectReferences.Add(FSoftObjectPath(FTopLevelAssetPath(ReferencePackageName, NAME_None)));
+		}
+		ImportsCheckerData = FImportsCheckerData::FromObjectLists(SavePackageResult.Exports,
+			SavePackageResult.Imports, SoftObjectReferences, Package->GetFName());
+	}
+	else
+	{
+		ImportsCheckerData.Reset();
+	}
+}
+
 void FSaveCookedPackageContext::CalculatePlatformAgnosticRuntimeDependencies()
 {
 	if (bPlatformAgnosticDependenciesCalculated)
@@ -1108,8 +1131,6 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 	FBuildResultDependenciesMap BuildResultDependencies;
 	TArray<FName> PlatformRuntimeDependencies;
 	TConstArrayView<FName> UntrackedSoftPackageReferences;
-	TConstArrayView<UObject*> Imports;
-	TConstArrayView<UObject*> Exports;
 	TConstArrayView<UE::SavePackageUtilities::FPreloadDependency> PreloadDependencies;
 
 	PlatformRuntimeDependencies = GetPlatformRuntimeDependencies();
@@ -1174,8 +1195,6 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 		BuildResultDependencies.Append(MoveTemp(LocalSavePackageResult->BuildResultDependencies));
 		PlatformRuntimeDependencies.Append(MoveTemp(LocalSavePackageResult->SoftPackageReferences));
 		UntrackedSoftPackageReferences = LocalSavePackageResult->UntrackedSoftPackageReferences;
-		Imports = LocalSavePackageResult->Imports;
-		Exports = LocalSavePackageResult->Exports;
 		PreloadDependencies = LocalSavePackageResult->PreloadDependencies;
 	}
 	const FBuildResultDependenciesMap* LoadDependencies = PackageData.GetLoadDependencies();
@@ -1186,7 +1205,7 @@ void FSaveCookedPackageContext::CalculateCookDependencies(FGenerationHelper* Gen
 
 	PlatformCookAttachments = FIncrementalCookAttachments::Collect(Package, TargetPlatform,
 		MoveTemp(BuildResultDependencies), bHasSavePackageResult, UntrackedSoftPackageReferences, GenerationHelper,
-		bGenerated, MoveTemp(PlatformRuntimeDependencies), Imports, Exports, PreloadDependencies,
+		bGenerated, MoveTemp(PlatformRuntimeDependencies), ImportsCheckerData, PreloadDependencies,
 		PackageData.GetLogMessages());
 }
 
@@ -1215,14 +1234,7 @@ void FSaveCookedPackageContext::RecordCookImportsCheckerData()
 	if (HasSavePackageResult())
 	{
 		FEDLCookCheckerThreadState& CookChecker = FEDLCookCheckerThreadState::Get();
-		for (UObject* Import : SavePackageResult.Imports)
-		{
-			CookChecker.AddImport(Import, Package);
-		}
-		for (UObject* Export : SavePackageResult.Exports)
-		{
-			CookChecker.AddExport(Export);
-		}
+		CookChecker.Add(ImportsCheckerData, Package->GetFName());
 		for (UE::SavePackageUtilities::FPreloadDependency& PreloadDependency : SavePackageResult.PreloadDependencies)
 		{
 			CookChecker.AddArc(PreloadDependency.TargetObject, PreloadDependency.bTargetIsSerialize,

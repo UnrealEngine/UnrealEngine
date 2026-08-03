@@ -2,8 +2,11 @@
 
 #include "CookImportsChecker.h"
 
+#include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
+#include "Containers/BitArray.h"
+#include "Containers/StringView.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/PackageTracker.h"
@@ -15,6 +18,7 @@
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeExit.h"
@@ -27,6 +31,7 @@
 #include "Templates/TypeHash.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/SoftObjectPath.h"
 
 LLM_DEFINE_TAG(EDLCookChecker);
 
@@ -327,8 +332,24 @@ void FEDLCookChecker::FEDLNodeData::Merge(FEDLCookChecker::FEDLNodeData&& Other)
 	bIsExport = bIsExport || Other.bIsExport;
 
 	ImportingPackagesSorted.Append(Other.ImportingPackagesSorted);
-	Algo::Sort(ImportingPackagesSorted, FNameFastLess());
-	ImportingPackagesSorted.SetNum(Algo::Unique(ImportingPackagesSorted), EAllowShrinking::Yes);
+	Algo::SortBy(ImportingPackagesSorted,
+		[](const FEDLNodeImportData& ImportData) { return ImportData.PackageName; }, FNameFastLess());
+	// Coalesce neighboring FEDLNodeImportData with duplicate packagenames.
+	int32 NumWritten = 0;
+	for (int32 Index = 0; Index < ImportingPackagesSorted.Num(); ++Index)
+	{
+		const FEDLNodeImportData& ImportData = ImportingPackagesSorted[Index];
+		FEDLNodeImportData* Previous = NumWritten > 0 ? &ImportingPackagesSorted[NumWritten - 1] : nullptr;
+		if (Previous && Previous->PackageName == ImportData.PackageName)
+		{
+			Previous->bHard = Previous->bHard || ImportData.bHard;
+		}
+		else
+		{
+			ImportingPackagesSorted[NumWritten++] = ImportData;
+		}
+	}
+	ImportingPackagesSorted.SetNum(NumWritten, EAllowShrinking::Yes);
 }
 
 FEDLCookCheckerThreadState::FEDLCookCheckerThreadState()
@@ -354,27 +375,22 @@ void FEDLCookChecker::Reset()
 	bIsActive = false;
 }
 
-void FEDLCookChecker::AddImport(TObjectPtr<UObject> Import, UPackage* ImportingPackage)
-{
-	if (bIsActive)
-	{
-		if (!Import->GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn))
-		{
-			LLM_SCOPE_BYTAG(EDLCookChecker);
-			FEDLNodeID NodeId = FindOrAddNode(FEDLNodeHash(Import, EObjectEvent::Serialize));
-			RecordImportFromPackage(NodeId, ImportingPackage->GetFName());
-		}
-	}
-}
-
-void FEDLCookChecker::RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName)
+void FEDLCookChecker::RecordImportFromPackage(FEDLNodeID NodeId, FName ImportingPackageName, bool bHard)
 {
 	FEDLNodeData& NodeData = Nodes[NodeId];
-	TArray<FName>& Sorted = NodeData.ImportingPackagesSorted;
-	int32 InsertionIndex = Algo::LowerBound(Sorted, ImportingPackageName, FNameFastLess());
-	if (InsertionIndex == Sorted.Num() || Sorted[InsertionIndex] != ImportingPackageName)
+	TArray<FEDLNodeImportData>& Sorted = NodeData.ImportingPackagesSorted;
+	int32 InsertionIndex = Algo::LowerBoundBy(Sorted, ImportingPackageName,
+		[](const FEDLNodeImportData& ImportData) { return ImportData.PackageName; }, FNameFastLess());
+	if (InsertionIndex == Sorted.Num() || Sorted[InsertionIndex].PackageName != ImportingPackageName)
 	{
-		Sorted.Insert(ImportingPackageName, InsertionIndex);
+		Sorted.Insert(FEDLNodeImportData{ ImportingPackageName, bHard }, InsertionIndex);
+	}
+	else
+	{
+		// The package already references this node; the recorded reference is the union of all of its references,
+		// so a hard reference from any of them makes the recorded reference hard.
+		FEDLNodeImportData& ImportData = Sorted[InsertionIndex];
+		ImportData.bHard = ImportData.bHard || bHard;
 	}
 }
 
@@ -420,7 +436,7 @@ void FEDLCookChecker::AddImportExportNodeList(TConstArrayView<UE::Cook::FImportE
 	}
 }
 
-void FEDLCookChecker::AddImports(TConstArrayView<UE::Cook::FImportExportNode> Imports, FName ImportingPackageName)
+void FEDLCookChecker::Add(const UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
 {
 	if (!bIsActive)
 	{
@@ -428,39 +444,7 @@ void FEDLCookChecker::AddImports(TConstArrayView<UE::Cook::FImportExportNode> Im
 	}
 	LLM_SCOPE_BYTAG(EDLCookChecker);
 
-	AddImportExportNodeList(Imports,
-		[ImportingPackageName, this]
-		(const UE::Cook::FImportExportNode& ImportNode, FEDLNodeID NodeID, FEDLNodeID ParentNodeID)
-		{
-			RecordImportFromPackage(NodeID, ImportingPackageName);
-		});
-}
-
-void FEDLCookChecker::AddExport(UObject* Export)
-{
-	if (bIsActive)
-	{
-		LLM_SCOPE_BYTAG(EDLCookChecker);
-		FEDLNodeID SerializeID = FindOrAddNode(FEDLNodeHash(Export, EObjectEvent::Serialize));
-		Nodes[SerializeID].bIsExport = true;
-		FEDLNodeID CreateID = FindOrAddNode(FEDLNodeHash(Export, EObjectEvent::Create));
-		Nodes[CreateID].bIsExport = true;
-
-		// every export must be created before it can be serialized...
-		// these arcs are implicit and not listed in any table.
-		AddDependency(SerializeID, CreateID); 
-	}
-}
-
-void FEDLCookChecker::AddExports(TConstArrayView<UE::Cook::FImportExportNode> Exports)
-{
-	if (!bIsActive)
-	{
-		return;
-	}
-	LLM_SCOPE_BYTAG(EDLCookChecker);
-
-	AddImportExportNodeList(Exports,
+	AddImportExportNodeList(ImportsCheckerData.Exports,
 		[this](const UE::Cook::FImportExportNode& ExportNode, FEDLNodeID SerializeID, FEDLNodeID ParentNodeID)
 		{
 			// AddImportExportNodeList added the Serialize node for us, we also need to add the Create node
@@ -474,12 +458,20 @@ void FEDLCookChecker::AddExports(TConstArrayView<UE::Cook::FImportExportNode> Ex
 			// these arcs are implicit and not listed in any table.
 			AddDependency(SerializeID, CreateID);
 		});
-}
 
-void FEDLCookChecker::Add(UE::Cook::FImportsCheckerData& ImportsCheckerData, FName PackageName)
-{
-	AddImports(ImportsCheckerData.Imports, PackageName);
-	AddExports(ImportsCheckerData.Exports);
+	AddImportExportNodeList(ImportsCheckerData.Imports,
+		[PackageName, this]
+		(const UE::Cook::FImportExportNode& ImportNode, FEDLNodeID NodeID, FEDLNodeID ParentNodeID)
+		{
+			RecordImportFromPackage(NodeID, PackageName, true /* bHard */);
+		});
+
+	AddImportExportNodeList(ImportsCheckerData.SoftImports,
+		[PackageName, this]
+		(const UE::Cook::FImportExportNode& ImportNode, FEDLNodeID NodeID, FEDLNodeID ParentNodeID)
+		{
+			RecordImportFromPackage(NodeID, PackageName, false /* bHard */);
+		});
 }
 
 void FEDLCookChecker::AddArc(UObject* DepObject, bool bDepIsSerialize, UObject* Export, bool bExportIsSerialize)
@@ -721,8 +713,24 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, bool bFullReferencesExp
 	FEDLCookChecker Accumulator = AccumulateAndClear();
 
 	FString SeverityStr;
+	FString SoftSeverityStr;
 	GConfig->GetString(TEXT("CookSettings"), TEXT("CookContentMissingSeverity"), SeverityStr, GEditorIni);
+	GConfig->GetString(TEXT("CookSettings"), TEXT("CookSoftContentMissingSeverity"), SoftSeverityStr, GEditorIni);
 	ELogVerbosity::Type MissingContentSeverity = ParseLogVerbosityFromString(SeverityStr);
+	ELogVerbosity::Type MissingSoftContentSeverity = MissingContentSeverity;
+	if (!SoftSeverityStr.IsEmpty())
+	{
+		MissingSoftContentSeverity = ParseLogVerbosityFromString(SoftSeverityStr);
+	}
+	else
+	{
+		// During shakedown of this new warning, clamp its default severity.
+		if (MissingSoftContentSeverity < ELogVerbosity::Verbose // lower integers is higher severity
+			&& MissingSoftContentSeverity != ELogVerbosity::NoLogging) // Except for NoLogging
+		{
+			MissingSoftContentSeverity = ELogVerbosity::Verbose;
+		}
+	}
 	const ITargetPlatform* TargetPlatform = COTFS.PlatformManager->GetNumSessionPlatforms() == 0 ?
 		nullptr : COTFS.PlatformManager->GetSessionPlatforms()[0];
 	if (!TargetPlatform)
@@ -764,6 +772,16 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, bool bFullReferencesExp
 					continue;
 				}
 
+				bool bHasHardImport = false;
+				for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
+				{
+					if (ImportData.bHard)
+					{
+						bHasHardImport = true;
+						break;
+					}
+				}
+
 				const FEDLNodeData* NodeDataOfExportPackage = &NodeData;
 				while (NodeDataOfExportPackage->ParentID != NodeIDInvalid)
 				{
@@ -771,32 +789,20 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, bool bFullReferencesExp
 					check(Accumulator.Nodes.IsValidIndex(ParentNodeIndex));
 					NodeDataOfExportPackage = &Accumulator.Nodes[ParentNodeIndex];
 				}
+				FName TargetPackageName = NodeDataOfExportPackage->Name;
+				FString TargetPackageNameStr = TargetPackageName.ToString();
+				UPackage* TargetPackage = nullptr;
 
-				const TCHAR* ReasonExportIsMissing = TEXT("");
-				if (NodeDataOfExportPackage->bIsExport)
-				{
-					ReasonExportIsMissing = TEXT("the object was stripped out of the target package when saved");
-				}
-				else
-				{
-					UE::Cook::FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
-						NodeDataOfExportPackage->Name);
-					if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == UE::Cook::ECookResult::Failed)
-					{
-						ReasonExportIsMissing = TEXT("the target package was not cookable for the target platform");
-					}
-					else if (COTFS.PackageTracker->NeverCookPackageList.Contains(NodeDataOfExportPackage->Name))
-					{
-						ReasonExportIsMissing = TEXT("the target package was marked NeverCook");
-					}
-					else if (PlatformSpecificNeverCook && PlatformSpecificNeverCook->Contains(NodeDataOfExportPackage->Name))
-					{
-						ReasonExportIsMissing = TEXT("the target package was marked NeverCook for the target platform");
-					}
-					else
+				auto TryLoadTargetPackageForDiagnostics =
+					[&TargetPackage, TargetPackageName, &LoadDurationSinceGC, &LoadDuration, bHasHardImport]()
 					{
 						bool bAllowedToLoadTargetPackage = LoadDuration < LoadDurationMax;
-						UPackage* TargetPackage = nullptr;
+						if (!bHasHardImport)
+						{
+							// We have too many missing soft imports currently, so do not allow expensive diagnostics for missing
+							// soft imports.
+							bAllowedToLoadTargetPackage = false;
+						}
 						if (bAllowedToLoadTargetPackage)
 						{
 							if (LoadDurationSinceGC > LoadDurationBeforeGC)
@@ -809,39 +815,84 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, bool bFullReferencesExp
 							{
 								FScopedDurationTimer Timer(PackageLoadTime);
 								TargetPackage = LoadPackage(nullptr,
-									FPackagePath::FromPackageNameChecked(NodeDataOfExportPackage->Name), LOAD_Quiet);
+									FPackagePath::FromPackageNameChecked(TargetPackageName), LOAD_Quiet);
 							}
 							LoadDurationSinceGC += PackageLoadTime;
 							LoadDuration += PackageLoadTime;
 						}
+						return TargetPackage != nullptr;
+					};
 
-						if (TargetPackage && !UAssetManager::Get().ShouldCookForPlatform(TargetPackage, TargetPlatform))
-						{
-							ReasonExportIsMissing = TEXT("UAssetManager.ShouldCookForPlatform returns false for the target package");
-						}
-						else
-						{
-							ReasonExportIsMissing = TEXT("the target package was not cooked");
-						}
+				const TCHAR* UnknownReasonForNotCookedMessage = TEXT("the target package was not cooked");
+				const TCHAR* ReasonExportIsMissing = TEXT("");
+				if (NodeDataOfExportPackage->bIsExport)
+				{
+					ReasonExportIsMissing = TEXT("the object was stripped out of the target package when saved");
+				}
+				else
+				{
+					FPackagePath TargetPackagePath;
+					UE::Cook::FPackageData* TargetPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(
+						TargetPackageName);
+					if (TargetPackageData && TargetPackageData->GetCookResults(TargetPlatform) == UE::Cook::ECookResult::Failed)
+					{
+						ReasonExportIsMissing = TEXT("the target package failed to cook or contained only types that are not cookable for the target platform");
+					}
+					else if (COTFS.PackageTracker->NeverCookPackageList.Contains(TargetPackageName))
+					{
+						ReasonExportIsMissing = TEXT("the target package was marked NeverCook");
+					}
+					else if (PlatformSpecificNeverCook && PlatformSpecificNeverCook->Contains(TargetPackageName))
+					{
+						ReasonExportIsMissing = TEXT("the target package was marked NeverCook for the target platform");
+					}
+					else if (!FPackagePath::TryFromMountedName(TargetPackageNameStr, TargetPackagePath))
+					{
+						ReasonExportIsMissing = TEXT("the target package is not in a mounted path on disk");
+					}
+					else if (!FPackageName::DoesPackageExist(TargetPackageNameStr))
+					{
+						ReasonExportIsMissing = TEXT("the target package does not exist on disk");
+					}
+					else if (!TryLoadTargetPackageForDiagnostics())
+					{
+						ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
+					}
+					else if (!UAssetManager::Get().ShouldCookForPlatform(TargetPackage, TargetPlatform))
+					{
+						ReasonExportIsMissing = TEXT("UAssetManager.ShouldCookForPlatform returns false for the target package");
+					}
+					else
+					{
+						ReasonExportIsMissing = UnknownReasonForNotCookedMessage;
 					}
 				}
 
 #if !NO_LOGGING
-				for (FName PackageName : NodeData.ImportingPackagesSorted)
+				constexpr const UTF8CHAR* HardReferenceFormat =
+					UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
+					UTF8TEXT("\n\tSource package: {Source}")
+					UTF8TEXT("\n\tTarget package: {Target}")
+					UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
+					UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}");
+				constexpr const UTF8CHAR* SoftReferenceFormat =
+					UTF8TEXT("Content is missing from cook (SOFT REFERENCE). Source package has a soft reference to an object in target package but {Reason}.")
+					UTF8TEXT("\n\tSource package: {Source}")
+					UTF8TEXT("\n\tTarget package: {Target}")
+					UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
+					UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}");
+
+				for (const FEDLNodeImportData& ImportData : NodeData.ImportingPackagesSorted)
 				{
+					FName PackageName = ImportData.PackageName;
 					FString SourceInstigator = UE::Cook::InstigatorChainToString(
 						COTFS.GetInstigatorChain(PackageName), PackageName.ToString());
 
 					UE::FLogRecord Record;
 					Record.SetCategory(LogSavePackage.GetCategoryName());
-					Record.SetVerbosity(MissingContentSeverity);
+					Record.SetVerbosity(ImportData.bHard ? MissingContentSeverity : MissingSoftContentSeverity);
 					Record.SetTime(UE::FLogTime::Now());
-					Record.SetFormat(UTF8TEXT("Content is missing from cook. Source package referenced an object in target package but {Reason}.")
-						UTF8TEXT("\n\tSource package: {Source}")
-						UTF8TEXT("\n\tTarget package: {Target}")
-						UTF8TEXT("\n\tReferenced object: {ReferencedObject}")
-						UTF8TEXT("\n\tSourceInstigator: {SourceInstigator}")
-					);
+					Record.SetFormat(ImportData.bHard ? HardReferenceFormat : SoftReferenceFormat);
 					{
 						FCbWriter Writer;
 						Writer.BeginObject();
@@ -936,7 +987,14 @@ void FEDLCookChecker::WriteToCompactBinary(FCbWriter& Writer)
 		for (const FEDLNodeData& Node : Nodes)
 		{
 			Writer << Node.Name;
-			Writer << Node.ImportingPackagesSorted;
+			// Transmit the importing packages as a flat array of (PackageName, bHard) pairs
+			Writer.BeginArray();
+			for (const FEDLNodeImportData& ImportData : Node.ImportingPackagesSorted)
+			{
+				Writer << ImportData.PackageName;
+				Writer << static_cast<bool>(ImportData.bHard);
+			}
+			Writer.EndArray();
 			Writer << Node.ParentID;
 			Writer << static_cast<uint8>(Node.ObjectEvent);
 			Writer << Node.bIsExport;
@@ -1003,7 +1061,22 @@ bool FEDLCookChecker::ReadFromCompactBinary(FCbFieldView Field)
 		Node.ID = NodeID;
 		if (!LoadFromCompactBinary(NodeIter, Node.Name)) { return false; }
 		++NodeIter;
-		if (!LoadFromCompactBinary(NodeIter, Node.ImportingPackagesSorted)) { return false; }
+		{
+			FCbArrayView ImportsArrayView = (*NodeIter).AsArrayView();
+			const uint64 NumImports = ImportsArrayView.Num() / 2;
+			if (NumImports > MAX_int32) { return false; }
+			Node.ImportingPackagesSorted.Reserve(static_cast<int32>(NumImports));
+			for (FCbFieldViewIterator ImportIter = ImportsArrayView.CreateViewIterator(); ImportIter;)
+			{
+				FEDLNodeImportData& ImportData = Node.ImportingPackagesSorted.Emplace_GetRef();
+				if (!LoadFromCompactBinary(ImportIter, ImportData.PackageName)) { return false; }
+				++ImportIter;
+				bool bHard;
+				if (!LoadFromCompactBinary(ImportIter, bHard)) { return false; }
+				ImportData.bHard = bHard;
+				++ImportIter;
+			}
+		}
 		++NodeIter;
 		if (!LoadFromCompactBinary(NodeIter, Node.ParentID)) { return false; }
 		++NodeIter;
@@ -1099,18 +1172,27 @@ bool FImportExportNode::TryLoad(const FCbFieldView& Field)
 void FImportsCheckerData::Save(FCbWriter& Writer) const
 {
 	Writer.BeginObject();
-	Writer << "Imports" << Imports;
 	Writer << "Exports" << Exports;
+	Writer << "Imports" << Imports;
+	Writer << "SoftImports" << SoftImports;
 	Writer.EndObject();
 }
 
 bool FImportsCheckerData::TryLoad(const FCbFieldView& Field)
 {
-	bool bImports = false;
 	bool bExports = false;
+	bool bImports = false;
 	for (FCbFieldViewIterator ElementView(Field.CreateViewIterator()); ElementView; )
 	{
 		const FCbFieldViewIterator Last = ElementView;
+		if (ElementView.GetName().Equals(UTF8TEXTVIEW("Exports")))
+		{
+			bExports = true;
+			if (!LoadFromCompactBinary(ElementView++, Exports))
+			{
+				return false;
+			}
+		}
 		if (ElementView.GetName().Equals(UTF8TEXTVIEW("Imports")))
 		{
 			bImports = true;
@@ -1119,10 +1201,9 @@ bool FImportsCheckerData::TryLoad(const FCbFieldView& Field)
 				return false;
 			}
 		}
-		if (ElementView.GetName().Equals(UTF8TEXTVIEW("Exports")))
+		if (ElementView.GetName().Equals(UTF8TEXTVIEW("SoftImports")))
 		{
-			bExports = true;
-			if (!LoadFromCompactBinary(ElementView++, Exports))
+			if (!LoadFromCompactBinary(ElementView++, SoftImports))
 			{
 				return false;
 			}
@@ -1135,8 +1216,15 @@ bool FImportsCheckerData::TryLoad(const FCbFieldView& Field)
 	return bImports && bExports;
 }
 
-FImportsCheckerData FImportsCheckerData::FromObjectLists(TConstArrayView<UObject*> Imports,
-	TConstArrayView<UObject*> Exports)
+void FImportsCheckerData::Reset()
+{
+	Exports.Reset();
+	Imports.Reset();
+	SoftImports.Reset();
+}
+
+FImportsCheckerData FImportsCheckerData::FromObjectLists(TConstArrayView<UObject*> Exports,
+	TConstArrayView<UObject*> Imports, TConstArrayView<FSoftObjectPath> SoftImports, FName OwnerPackageName)
 {
 	FImportsCheckerData Result;
 	TArray<UObject*> FilteredImports;
@@ -1148,8 +1236,10 @@ FImportsCheckerData FImportsCheckerData::FromObjectLists(TConstArrayView<UObject
 			FilteredImports.Add(Import);
 		}
 	}
-	Result.Imports = ObjectListToNodeList(FilteredImports);
 	Result.Exports = ObjectListToNodeList(Exports);
+	Result.Imports = ObjectListToNodeList(FilteredImports);
+	Result.SoftImports = SoftObjectListToNodeList(SoftImports, OwnerPackageName);
+	RemoveUnneededDuplicates(Result.Imports, Result.SoftImports);
 	return Result;
 }
 
@@ -1205,6 +1295,171 @@ TArray<FImportExportNode> FImportsCheckerData::ObjectListToNodeList(TConstArrayV
 	}
 
 	return Result;
+}
+
+TArray<FImportExportNode> FImportsCheckerData::SoftObjectListToNodeList(TConstArrayView<FSoftObjectPath> Objects,
+	FName OwnerPackageName)
+{
+	TArray<FImportExportNode> Result;
+
+	// We do not need a stack as we do in ObjectListToNodeList because we have all the parent names already in each
+	// SoftObjectPath and can iterate from Parent to Child. Nodes are shared between paths that have a common prefix
+	// by looking up (ParentId, ObjectName) in a map.
+	TMap<TPair<int32, FName>, int32> NodeIndices;
+	NodeIndices.Reserve(Objects.Num());
+	auto FindOrAddNode = [&Result, &NodeIndices](int32 ParentIndex, FName ObjectName)
+		{
+			TPair<int32, FName> Key(ParentIndex, ObjectName);
+			if (int32* ExistingIndex = NodeIndices.Find(Key))
+			{
+				return *ExistingIndex;
+			}
+
+			int32 NodeIndex = Result.Num();
+			FImportExportNode& Node = Result.Emplace_GetRef();
+			Node.ObjectName = ObjectName;
+			Node.ParentId = ParentIndex;
+			NodeIndices.Add(Key, NodeIndex);
+			return NodeIndex;
+		};
+
+	TStringBuilder<256> PackageNameStr;
+	for (const FSoftObjectPath& Path : Objects)
+	{
+		FName PackageName = Path.GetLongPackageFName();
+		if (PackageName.IsNone() // Ignore null SoftObjectPaths
+			|| PackageName == OwnerPackageName) // Ignore self-references
+		{
+			continue;
+		}
+		PackageNameStr.Reset();
+		PackageNameStr << PackageName;
+		if (FPackageName::IsScriptPackage(PackageNameStr) // Ignore ScriptPackages
+			|| !FPackageName::IsValidTextForLongPackageName(PackageNameStr)) // Ignore invalid PackageNames
+		{
+			continue;
+		}
+
+		int32 ParentIndex = FindOrAddNode(-1, PackageName);
+		FName AssetName = Path.GetAssetFName();
+		if (!AssetName.IsNone())
+		{
+			ParentIndex = FindOrAddNode(ParentIndex, AssetName);
+
+			// Add a node for each subobject in the subpath. Subobjects are delimited from each other by '.', but
+			// also accept ':' in case the path uses the subobject delimiter for more than just the asset.
+			const FUtf8String& SubPath = Path.GetSubPathUtf8String();
+			int32 SegmentStart = 0;
+			auto AddSegment = [&ParentIndex, &FindOrAddNode, &SubPath, &SegmentStart](int32 SegmentEnd)
+				{
+					if (SegmentEnd > SegmentStart)
+					{
+						ParentIndex = FindOrAddNode(ParentIndex,
+							FName(FUtf8StringView(*SubPath + SegmentStart, SegmentEnd - SegmentStart)));
+					}
+				};
+			for (int32 CharIndex = 0; CharIndex < SubPath.Len(); ++CharIndex)
+			{
+				if (SubPath[CharIndex] == UTF8CHAR('.') || SubPath[CharIndex] == UTF8CHAR(':'))
+				{
+					AddSegment(CharIndex);
+					SegmentStart = CharIndex + 1;
+				}
+			}
+			AddSegment(SubPath.Len());
+		}
+	}
+
+	return Result;
+}
+
+void FImportsCheckerData::RemoveUnneededDuplicates(TConstArrayView<FImportExportNode> ParentList,
+	TArray<FImportExportNode>& InOutList)
+{
+	if (ParentList.IsEmpty() || InOutList.IsEmpty())
+	{
+		return;
+	}
+
+	// Map each node in ParentList by (ParentId, ObjectName) so that we can test whether a node from InOutList has the
+	// same objectpath as a node in ParentList without having to build the path strings.
+	TMap<TPair<int32, FName>, int32> ParentListIndices;
+	ParentListIndices.Reserve(ParentList.Num());
+	for (int32 Index = 0; Index < ParentList.Num(); ++Index)
+	{
+		const FImportExportNode& Node = ParentList[Index];
+		ParentListIndices.Add(TPair<int32, FName>(Node.ParentId, Node.ObjectName), Index);
+	}
+
+	// In both lists a node always comes after its parent, so a single forward pass can map each node in InOutList onto
+	// the node with the same objectpath in ParentList: a node exists in ParentList only if its parent does, and its
+	// parent's index in ParentList has already been calculated by the time we reach the node.
+	TArray<int32> IndexInParentList;
+	IndexInParentList.SetNumUninitialized(InOutList.Num());
+	TBitArray<> NodesToKeep(false, InOutList.Num());
+	for (int32 Index = 0; Index < InOutList.Num(); ++Index)
+	{
+		const FImportExportNode& Node = InOutList[Index];
+		int32 ParentIndexInParentList = INDEX_NONE;
+		bool bParentIsInParentList = true;
+		if (Node.ParentId != -1)
+		{
+			check(Node.ParentId < Index);
+			ParentIndexInParentList = IndexInParentList[Node.ParentId];
+			bParentIsInParentList = ParentIndexInParentList != INDEX_NONE;
+		}
+		int32* FoundIndex = bParentIsInParentList ?
+			ParentListIndices.Find(TPair<int32, FName>(ParentIndexInParentList, Node.ObjectName)) : nullptr;
+		IndexInParentList[Index] = FoundIndex ? *FoundIndex : INDEX_NONE;
+		// Keep the node if it is not a duplicate. The loop below adds back the duplicates that are still needed.
+		NodesToKeep[Index] = FoundIndex == nullptr;
+	}
+
+	// Keep any duplicate that is still needed as a parent of a node we are keeping. Children always come after their
+	// parents, so iterating in reverse propagates the requirement up the entire outer chain.
+	int32 NumToKeep = 0;
+	for (int32 Index = InOutList.Num() - 1; Index >= 0; --Index)
+	{
+		if (!NodesToKeep[Index])
+		{
+			continue;
+		}
+		++NumToKeep;
+		int32 ParentId = InOutList[Index].ParentId;
+		if (ParentId != -1)
+		{
+			NodesToKeep[ParentId] = true;
+		}
+	}
+	if (NumToKeep == InOutList.Num())
+	{
+		return;
+	}
+
+	// Compact the kept nodes into the front of the list, remapping the ParentIds onto their new indices. A kept node's
+	// parent is always kept, and always has a lower index, so its new index is already known when we reach the child.
+	TArray<int32> RemappedIndices;
+	RemappedIndices.SetNumUninitialized(InOutList.Num());
+	int32 NextIndex = 0;
+	for (int32 Index = 0; Index < InOutList.Num(); ++Index)
+	{
+		if (!NodesToKeep[Index])
+		{
+			RemappedIndices[Index] = INDEX_NONE;
+			continue;
+		}
+
+		FImportExportNode Node = InOutList[Index];
+		if (Node.ParentId != -1)
+		{
+			Node.ParentId = RemappedIndices[Node.ParentId];
+			check(Node.ParentId != INDEX_NONE);
+		}
+		RemappedIndices[Index] = NextIndex;
+		InOutList[NextIndex++] = Node;
+	}
+	check(NextIndex == NumToKeep);
+	InOutList.SetNum(NumToKeep);
 }
 
 }
