@@ -794,6 +794,10 @@
 				<Property Name="BuildSizeLimit" Value=""/>
 				<Regex Pattern="(?&lt;!\w)$(TargetPlatform):([0-9]+)" Capture="BuildSizeLimit" Input="$(CheckBuildSizePlatforms)"/>
 
+				<!-- Mac packaging re-signs the executable inside the .app bundle in place which modifies files recorded in the compile step's manifest -->
+				<Property Name="PackageIgnoreModifiedFiles" Value=""/>
+				<Property Name="PackageIgnoreModifiedFiles" Value="$(RootDir)/$(ProjectPath)/Binaries/$(TargetPlatform)/*.app/...;$(RootDir)/Engine/Binaries/$(TargetPlatform)/*.app/..." If="$(IsTargetPlatformMac)"/>
+
 				<!-- Build the client and if necessary a server-->
 				<Agent Name="Compile $(PlatformAgentName)" Type="$(CompileAgentType)">
 
@@ -1043,7 +1047,7 @@
 					</Do>
 
 					<!-- Package -->
-					<Node Name="$(PlatformPackageNodeName)" Requires="$(PlatformPublishStageDependencyName)">
+					<Node Name="$(PlatformPackageNodeName)" Requires="$(PlatformPublishStageDependencyName)" IgnoreModified="$(PackageIgnoreModifiedFiles)">
 						<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
 							<Property Name="ArchiveDirectory" Value="$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)$(VariationTitle)/$(PackageConfiguration)" />
 							<Command Name="BuildCookRun" Arguments="$(BCRArgs) -configuration=$(PackageConfiguration) $(StageAndPackageArguments) -skipbuild -skipcook -skipstage -skippak -package $(PackageOnlyArguments) -archive -archivedirectory=&quot;$(ArchiveDirectory)&quot;" />
