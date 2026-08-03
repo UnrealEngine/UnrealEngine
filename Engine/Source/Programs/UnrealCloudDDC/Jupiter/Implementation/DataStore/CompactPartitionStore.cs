@@ -79,49 +79,74 @@ internal sealed class DictionaryRecordStore : IPartitionRecordStore
 /// <summary>
 /// A pointer-free, columnar in-memory store for a single partition of single-value records (Blob, Cid, Ref).
 ///
-/// The bulk of the data lives in an immutable <see cref="Snapshot"/> made of a handful of large primitive
-/// arrays
-///
-/// The payload buffer is ragged (offset-indexed), so it stores both fixed-stride records (Blob, Cid) and the
-/// variable-length Ref records with the same layout - a fixed-stride table is simply the case where every
-/// offset is a multiple of the stride. Keys are still fixed length (a 20-byte hash for all current tables).
-///
-/// Recent writes accumulate in a small bounded write-delta and are folded into a freshly built snapshot once
-/// the delta fills. Readers are lock-free: a single volatile read of the immutable <see cref="State"/> yields a
-/// coherent (snapshot, delta) pair, so look-up order within it never races a merge. Writers serialize on a lock
-/// and publish a new immutable State via a copy-on-write reference swap.
+/// The bulk of the data lives in an immutable <see cref="Snapshot"/> made of a handful of large primitive arrays
+/// The write path is lock-free: recent writes land in a <see cref="ConcurrentDictionary{TKey,TValue}"/> delta
+/// layered over the snapshot, with no per-write copying. When the delta reaches the (adaptive) merge cadence it is folded into a
+/// freshly built snapshot. That merge runs on a single thread that does NOT block concurrent readers or writers:
+/// it builds the new snapshot, publishes it with one volatile reference swap, then removes only the folded keys
+/// from the delta with a value-matched remove so any write that landed mid-merge keeps its newer value.
 /// </summary>
 internal sealed class CompactPartitionStore : IPartitionRecordStore
 {
-	/// <summary>Number of buffered writes tolerated before the delta is folded into a new snapshot.</summary>
-	private const int DefaultDeltaMergeThreshold = 64;
+	/// <summary>Floor for the adaptive merge cadence: the delta is folded after at least this many writes.</summary>
+	private const int DefaultMinMergeThreshold = 4096;
 
-	private readonly int _deltaMergeThreshold;
-	private readonly Lock _writeLock = new Lock();
+	/// <summary>Upper bound on the cadence so a very large partition still bounds how big the (pointer-rich) live delta can grow.</summary>
+	private const int MaxMergeThreshold = 32768;
 
-	private volatile State _state;
+	private readonly int _minMergeThreshold;
 
-	public CompactPartitionStore(int deltaMergeThreshold = DefaultDeltaMergeThreshold)
+	private readonly ConcurrentDictionary<DataStorePartitionKey, DeltaEntry> _delta = new ConcurrentDictionary<DataStorePartitionKey, DeltaEntry>(Environment.ProcessorCount, capacity: 1024);
+
+	private volatile Snapshot _snapshot = Snapshot.Empty;
+
+	private readonly Lock _mergeLock = new Lock();
+
+	private int _writesSinceMerge;
+	private long _reportedBytes;
+
+	public CompactPartitionStore(int minMergeThreshold = DefaultMinMergeThreshold)
 	{
-		if (deltaMergeThreshold <= 0)
+		if (minMergeThreshold <= 0)
 		{
-			throw new ArgumentOutOfRangeException(nameof(deltaMergeThreshold));
+			throw new ArgumentOutOfRangeException(nameof(minMergeThreshold));
 		}
-
-		_deltaMergeThreshold = deltaMergeThreshold;
-		_state = State.CreateEmpty();
+		_minMergeThreshold = minMergeThreshold;
 	}
 
-	public bool IsEmpty => _state.LogicalCount == 0;
+	public bool IsEmpty => Count == 0;
 
-	public int Count => _state.LogicalCount;
+	public int Count
+	{
+		get
+		{
+			Snapshot snapshot = _snapshot;
+			int count = snapshot.Count;
+			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in _delta)
+			{
+				bool inSnapshot = snapshot.IndexOf(pair.Key) >= 0;
+				if (pair.Value.IsTombstone)
+				{
+					if (inSnapshot)
+					{
+						count--;
+					}
+				}
+				else if (!inSnapshot)
+				{
+					count++;
+				}
+			}
+			return count < 0 ? 0 : count;
+		}
+	}
 
 	public bool TryGetValue(DataStorePartitionKey key, out DataStorePartitionValue value)
 	{
-		// One volatile read yields a coherent (snapshot, delta) pair: the delta always shadows the snapshot, so
-		// checking the delta first and the snapshot second can never miss a key that is present in either.
-		State state = _state;
-		if (state.Delta.TryGetValue(key, out DeltaEntry entry))
+		// Probe the live delta first, then the immutable snapshot. A merge publishes the rebuilt snapshot BEFORE
+		// removing the folded keys from the delta, so a delta miss here always reads a snapshot that already
+		// carries the key - there is no window for a false negative.
+		if (_delta.TryGetValue(key, out DeltaEntry entry))
 		{
 			if (entry.IsTombstone)
 			{
@@ -132,7 +157,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			return true;
 		}
 
-		Snapshot snapshot = state.Snapshot;
+		Snapshot snapshot = _snapshot;
 		int index = snapshot.IndexOf(key);
 		if (index >= 0)
 		{
@@ -147,67 +172,53 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 	public long Upsert(DataStorePartitionKey key, DataStorePartitionValue value)
 	{
 		byte[] payload = value.GetFirstRow();
-		DeltaEntry newEntry = new DeltaEntry(payload, value.CreationTime.Ticks, value.IsFinalized);
+		long previousSize = EffectiveSize(key);
 
-		lock (_writeLock)
-		{
-			State current = _state;
-			bool existed = TryGetEffectiveSize(current, key, out long previousSize);
+		// lock-free publish of the write; overwrites any prior delta entry or tombstone for this key
+		_delta[key] = new DeltaEntry(payload, value.CreationTime.Ticks, value.IsFinalized);
 
-			Dictionary<DataStorePartitionKey, DeltaEntry> newDelta = new Dictionary<DataStorePartitionKey, DeltaEntry>(current.Delta);
-			newDelta[key] = newEntry;
-
-			int logicalCount = current.LogicalCount + (existed ? 0 : 1);
-			PublishOrMerge(current.Snapshot, newDelta, logicalCount);
-
-			return payload.Length - previousSize;
-		}
+		long opDelta = payload.Length - (previousSize < 0 ? 0 : previousSize);
+		Interlocked.Add(ref _reportedBytes, opDelta);
+		return opDelta + MaybeMerge();
 	}
 
 	public long Remove(DataStorePartitionKey key)
 	{
-		lock (_writeLock)
+		long previousSize = EffectiveSize(key);
+		if (previousSize < 0)
 		{
-			State current = _state;
-			if (!TryGetEffectiveSize(current, key, out long previousSize))
-			{
-				// nothing present to remove
-				return 0;
-			}
-
-			Dictionary<DataStorePartitionKey, DeltaEntry> newDelta = new Dictionary<DataStorePartitionKey, DeltaEntry>(current.Delta);
-			if (current.Snapshot.IndexOf(key) >= 0)
-			{
-				// the snapshot still holds it - keep a tombstone so reads shadow the snapshot entry until the next merge
-				newDelta[key] = DeltaEntry.Tombstone;
-			}
-			else
-			{
-				// only the delta held it - drop the entry outright
-				newDelta.Remove(key);
-			}
-
-			PublishOrMerge(current.Snapshot, newDelta, current.LogicalCount - 1);
-			return -previousSize;
+			// not present
+			return 0;
 		}
+
+		// Always shadow with a tombstone (rather than dropping a delta-only entry): it overrides any delta upsert
+		// and shadows a snapshot entry, and is resolved at the next merge. Deciding "drop vs tombstone" from the
+		// snapshot would race a concurrent merge that moves the key from the delta into the snapshot.
+		_delta[key] = DeltaEntry.Tombstone;
+
+		long opDelta = -previousSize;
+		Interlocked.Add(ref _reportedBytes, opDelta);
+		return opDelta + MaybeMerge();
 	}
 
 	public void Clear()
 	{
-		lock (_writeLock)
+		lock (_mergeLock)
 		{
-			_state = State.CreateEmpty();
+			_delta.Clear();
+			_snapshot = Snapshot.Empty;
+			Interlocked.Exchange(ref _writesSinceMerge, 0);
+			Interlocked.Exchange(ref _reportedBytes, 0);
 		}
 	}
 
 	public IEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Enumerate()
 	{
-		State state = _state;
-		Snapshot snapshot = state.Snapshot;
+		Snapshot snapshot = _snapshot;
 		for (int i = 0; i < snapshot.Count; i++)
 		{
 			DataStorePartitionKey key = snapshot.GetKey(i);
-			if (state.Delta.ContainsKey(key))
+			if (_delta.ContainsKey(key))
 			{
 				// updated or tombstoned by the delta - emitted (or suppressed) by the delta pass below instead
 				continue;
@@ -215,7 +226,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			yield return (key, snapshot.GetValue(i));
 		}
 
-		foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in state.Delta)
+		foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in _delta)
 		{
 			if (!pair.Value.IsTombstone)
 			{
@@ -224,71 +235,108 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		}
 	}
 
-	/// <summary>Publishes the new state, folding the delta into a rebuilt snapshot first if it has grown too large. Caller must hold the write lock.</summary>
-	private void PublishOrMerge(Snapshot snapshot, Dictionary<DataStorePartitionKey, DeltaEntry> delta, int logicalCount)
+	/// <summary>Current byte size of the value stored under a key, or -1 if absent or tombstoned</summary>
+	private long EffectiveSize(DataStorePartitionKey key)
 	{
-		if (delta.Count >= _deltaMergeThreshold)
+		if (_delta.TryGetValue(key, out DeltaEntry entry))
 		{
-			Snapshot merged = Snapshot.Build(snapshot, delta);
-			_state = new State(merged, new Dictionary<DataStorePartitionKey, DeltaEntry>(), merged.Count);
+			return entry.IsTombstone ? -1 : entry.Payload!.Length;
 		}
-		else
+		Snapshot snapshot = _snapshot;
+		int index = snapshot.IndexOf(key);
+		return index >= 0 ? snapshot.GetPayloadLength(index) : -1;
+	}
+
+	/// <summary>Adaptive cadence: fold after at least the snapshot's own size in writes (clamped), so merge cost amortizes to O(1) per write.</summary>
+	private int MergeThreshold()
+	{
+		int n = _snapshot.Count;
+		if (n < _minMergeThreshold)
 		{
-			_state = new State(snapshot, delta, logicalCount);
+			return _minMergeThreshold;
 		}
+		return n > MaxMergeThreshold ? MaxMergeThreshold : n;
+	}
+
+	/// <summary>Counts the write and, when the cadence is reached, attempts a merge. Returns any byte-accounting correction to fold into the caller's reported delta.</summary>
+	private long MaybeMerge()
+	{
+		if (Interlocked.Increment(ref _writesSinceMerge) < MergeThreshold())
+		{
+			return 0;
+		}
+		return TryMerge();
 	}
 
 	/// <summary>
-	/// Looks up the current byte size of the value stored under a key. Returns false (and size 0) when the key
-	/// is absent or tombstoned. Presence is decided explicitly rather than by a zero size so that a legitimately
-	/// empty payload is still counted as present, matching the dictionary store.
+	/// Folds the current delta into a freshly built snapshot. Only one thread merges at a time and it does NOT
+	/// block concurrent readers or writers. The new snapshot is published before the folded keys are removed from
+	/// the delta, and the removal is value-matched so a write that landed during the merge keeps its newer value.
 	/// </summary>
-	private static bool TryGetEffectiveSize(State state, DataStorePartitionKey key, out long size)
+	private long TryMerge()
 	{
-		if (state.Delta.TryGetValue(key, out DeltaEntry entry))
+		if (!_mergeLock.TryEnter())
 		{
-			if (entry.IsTombstone)
+			// another thread is already merging; this write is in the delta and will be folded by that merge or the next
+			return 0;
+		}
+		try
+		{
+			if (Volatile.Read(ref _writesSinceMerge) < MergeThreshold())
 			{
-				size = 0;
-				return false;
+				// a merge already drained the backlog between our threshold check and acquiring the lock
+				return 0;
 			}
-			size = entry.Payload!.Length;
-			return true;
-		}
 
-		int index = state.Snapshot.IndexOf(key);
-		if (index >= 0)
+			KeyValuePair<DataStorePartitionKey, DeltaEntry>[] folded = _delta.ToArray();
+			Interlocked.Exchange(ref _writesSinceMerge, 0);
+			if (folded.Length == 0)
+			{
+				return 0;
+			}
+
+			Dictionary<DataStorePartitionKey, DeltaEntry> foldedMap = new Dictionary<DataStorePartitionKey, DeltaEntry>(folded.Length);
+			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in folded)
+			{
+				foldedMap[pair.Key] = pair.Value;
+			}
+
+			Snapshot merged = Snapshot.Build(_snapshot, foldedMap);
+			_snapshot = merged; // publish BEFORE clearing folded keys so a concurrent reader never misses a key mid-swap
+
+			foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in folded)
+			{
+				// value-matched: leaves in place any key a writer overwrote during the merge (its newer value wins)
+				_delta.TryRemove(pair);
+			}
+
+			// Resync the reported byte total to the exact value so per-op best-effort drift cannot accumulate.
+			long exact = merged.TotalPayloadBytes + RemainingDeltaBytes();
+			long correction = exact - Interlocked.Read(ref _reportedBytes);
+			Interlocked.Add(ref _reportedBytes, correction);
+			return correction;
+		}
+		finally
 		{
-			size = state.Snapshot.GetPayloadLength(index);
-			return true;
+			_mergeLock.Exit();
 		}
-
-		size = 0;
-		return false;
 	}
 
-	/// <summary>
-	/// An immutable snapshot of the partition together with the bounded write-delta layered on top of it.
-	/// Published as a single volatile reference so readers always observe a coherent pair.
-	/// </summary>
-	private sealed class State
+	private long RemainingDeltaBytes()
 	{
-		public readonly Snapshot Snapshot;
-		public readonly Dictionary<DataStorePartitionKey, DeltaEntry> Delta; // never mutated after publish
-		public readonly int LogicalCount;
-
-		public State(Snapshot snapshot, Dictionary<DataStorePartitionKey, DeltaEntry> delta, int logicalCount)
+		long total = 0;
+		foreach (KeyValuePair<DataStorePartitionKey, DeltaEntry> pair in _delta)
 		{
-			Snapshot = snapshot;
-			Delta = delta;
-			LogicalCount = logicalCount;
+			if (!pair.Value.IsTombstone)
+			{
+				total += pair.Value.Payload!.Length;
+			}
 		}
-
-		public static State CreateEmpty() => new State(Snapshot.Empty, new Dictionary<DataStorePartitionKey, DeltaEntry>(), 0);
+		return total;
 	}
 
 	/// <summary>A pending write held in the delta. A null payload marks a tombstone shadowing a snapshot entry.</summary>
-	private readonly struct DeltaEntry
+	private readonly struct DeltaEntry : IEquatable<DeltaEntry>
 	{
 		public readonly byte[]? Payload;
 		public readonly long Ticks;
@@ -306,6 +354,18 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		public bool IsTombstone => Payload == null;
 
 		public DataStorePartitionValue ToValue() => new DataStorePartitionValue(Payload!, Finalized, new DateTime(Ticks, DateTimeKind.Utc));
+
+		// Identity on the payload reference, so the merge's value-matched delta removal only removes the exact
+		// entry it folded - a concurrent overwrite produces a new payload instance and is therefore left in place.
+		public bool Equals(DeltaEntry other) => Ticks == other.Ticks && Finalized == other.Finalized && ReferenceEquals(Payload, other.Payload);
+
+		public override bool Equals(object? obj) => obj is DeltaEntry other && Equals(other);
+
+		public override int GetHashCode() => HashCode.Combine(Ticks, Finalized, Payload?.Length ?? 0);
+
+		public static bool operator ==(DeltaEntry left, DeltaEntry right) => left.Equals(right);
+
+		public static bool operator !=(DeltaEntry left, DeltaEntry right) => !left.Equals(right);
 	}
 
 	/// <summary>
@@ -338,6 +398,8 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		public static readonly Snapshot Empty = new Snapshot(0, 0, Array.Empty<byte>(), Array.Empty<byte>(), new int[] { 0 }, Array.Empty<long>(), Array.Empty<ulong>());
 
 		public int Count => _count;
+
+		public long TotalPayloadBytes => _offsets[_count];
 
 		public DataStorePartitionKey GetKey(int index)
 		{

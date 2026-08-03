@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -28,7 +29,7 @@ namespace Jupiter.Tests.Unit
 		public void CompactStoreRoundTripsFixedStrideBlobRecords()
 		{
 			// a tiny merge threshold forces the snapshot to be rebuilt many times during the inserts
-			CompactPartitionStore store = new CompactPartitionStore(deltaMergeThreshold: 8);
+			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
 
 			List<DataStorePartitionKey> keys = new List<DataStorePartitionKey>();
 			Dictionary<int, DataStoreBlobRecord> expected = new Dictionary<int, DataStoreBlobRecord>();
@@ -65,7 +66,7 @@ namespace Jupiter.Tests.Unit
 		{
 			// Ref records carry a variable-length inline payload, so this exercises the ragged (offset-indexed)
 			// payload buffer - the whole point of supporting the Ref table in the compact store.
-			CompactPartitionStore store = new CompactPartitionStore(deltaMergeThreshold: 8);
+			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
 
 			List<DataStorePartitionKey> keys = new List<DataStorePartitionKey>();
 			Dictionary<int, DataStoreRefRecord> expected = new Dictionary<int, DataStoreRefRecord>();
@@ -106,7 +107,7 @@ namespace Jupiter.Tests.Unit
 			const int Operations = 5000;
 			const int KeySpace = 200; // small key space => frequent overwrites, deletes and re-inserts
 
-			CompactPartitionStore compact = new CompactPartitionStore(deltaMergeThreshold: 16);
+			CompactPartitionStore compact = new CompactPartitionStore(minMergeThreshold: 16);
 			DictionaryRecordStore reference = new DictionaryRecordStore();
 
 			DataStorePartitionKey[] keys = new DataStorePartitionKey[KeySpace];
@@ -177,7 +178,7 @@ namespace Jupiter.Tests.Unit
 		public void CompactStoreStaysCorrectAcrossManyMerges()
 		{
 			// threshold of 4 forces a merge roughly every few writes, exercising the snapshot rebuild + binary search
-			CompactPartitionStore store = new CompactPartitionStore(deltaMergeThreshold: 4);
+			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 4);
 
 			for (int i = 0; i < 50; i++)
 			{
@@ -220,7 +221,7 @@ namespace Jupiter.Tests.Unit
 		[TestMethod]
 		public async Task CompactStoreHandlesConcurrentReadersAndWritersAsync()
 		{
-			CompactPartitionStore store = new CompactPartitionStore(deltaMergeThreshold: 32);
+			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
 			const int Writers = 4;
 			const int PerWriter = 500;
 			const int Total = Writers * PerWriter;
@@ -274,9 +275,83 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		public async Task CompactStoreStaysConsistentUnderContendedConcurrentWritesAsync()
+		{
+			// Many threads hammer a small, shared key space with a low merge floor, so merges run constantly and
+			// concurrently with overlapping upserts and deletes. Every value carries a self-describing payload
+			// At quiescence, Count must also agree with Enumerate.
+			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 8);
+			const int Threads = 8;
+			const int KeyCount = 24;
+			const int IterationsPerThread = 3000;
+
+			DataStorePartitionKey[] keys = new DataStorePartitionKey[KeyCount];
+			for (int i = 0; i < KeyCount; i++)
+			{
+				keys[i] = MakeKey(i);
+			}
+
+			using CancellationTokenSource cts = new CancellationTokenSource();
+
+			List<Task> workers = new List<Task>();
+			for (int t = 0; t < Threads; t++)
+			{
+				int threadId = t;
+				workers.Add(Task.Run(() =>
+				{
+					Random rng = new Random(threadId + 1);
+					for (int it = 0; it < IterationsPerThread; it++)
+					{
+						DataStorePartitionKey key = keys[rng.Next(KeyCount)];
+						if (rng.Next(5) == 0)
+						{
+							store.Remove(key);
+						}
+						else
+						{
+							store.Upsert(key, new DataStorePartitionValue(EncodePayload(threadId, it), isFinalized: true));
+						}
+					}
+				}));
+			}
+
+			// readers run concurrently; any value they observe must be a well-formed payload (no torn/mixed buffers)
+			List<Task> readers = new List<Task>();
+			for (int r = 0; r < 4; r++)
+			{
+				readers.Add(Task.Run(() =>
+				{
+					while (!cts.IsCancellationRequested)
+					{
+						foreach (DataStorePartitionKey key in keys)
+						{
+							if (store.TryGetValue(key, out DataStorePartitionValue value))
+							{
+								AssertWellFormedPayload(value.GetFirstRow(), Threads, IterationsPerThread);
+							}
+						}
+					}
+				}));
+			}
+
+			await Task.WhenAll(workers);
+			await cts.CancelAsync();
+			await Task.WhenAll(readers);
+
+			// at quiescence every surviving value must still be well formed and Count must match Enumerate
+			int enumerated = 0;
+			foreach ((DataStorePartitionKey _, DataStorePartitionValue value) in store.Enumerate())
+			{
+				AssertWellFormedPayload(value.GetFirstRow(), Threads, IterationsPerThread);
+				enumerated++;
+			}
+			Assert.AreEqual(enumerated, store.Count, "Count disagreed with Enumerate at quiescence");
+		}
+
+		[TestMethod]
 		public void CompactStoreClearResetsState()
 		{
-			CompactPartitionStore store = new CompactPartitionStore(deltaMergeThreshold: 4);
+			CompactPartitionStore store = new CompactPartitionStore(minMergeThreshold: 4);
 			for (int i = 0; i < 20; i++)
 			{
 				store.Upsert(MakeKey(i), new DataStorePartitionValue(MakePayload(i), isFinalized: true));
@@ -298,6 +373,35 @@ namespace Jupiter.Tests.Unit
 				set[Convert.ToHexString(key.Bytes)] = Tuple.Create(value.GetFirstRow(), value.IsFinalized, value.CreationTime.Ticks);
 			}
 			return set;
+		}
+
+		// A self-describing, variable-length payload encoding (threadId, iteration) plus a derived body, so any
+		// corruption (torn slice, wrong length, mixed buffer) is detectable from the bytes alone.
+		private static byte[] EncodePayload(int threadId, int iteration)
+		{
+			int length = 8 + (iteration % 33); // 8..40 bytes, variable to exercise the ragged payload buffer
+			byte[] payload = new byte[length];
+			BinaryPrimitives.WriteInt32LittleEndian(payload, threadId);
+			BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(4), iteration);
+			for (int i = 8; i < length; i++)
+			{
+				payload[i] = (byte)(((threadId * 31) + iteration + i) & 0xFF);
+			}
+			return payload;
+		}
+
+		private static void AssertWellFormedPayload(byte[] payload, int threads, int iterations)
+		{
+			Assert.IsTrue(payload.Length >= 8, "payload truncated below its header");
+			int threadId = BinaryPrimitives.ReadInt32LittleEndian(payload);
+			int iteration = BinaryPrimitives.ReadInt32LittleEndian(payload.AsSpan(4));
+			Assert.IsTrue(threadId >= 0 && threadId < threads, $"corrupt threadId {threadId}");
+			Assert.IsTrue(iteration >= 0 && iteration < iterations, $"corrupt iteration {iteration}");
+			Assert.AreEqual(8 + (iteration % 33), payload.Length, "payload length inconsistent with its encoded iteration");
+			for (int i = 8; i < payload.Length; i++)
+			{
+				Assert.AreEqual((byte)(((threadId * 31) + iteration + i) & 0xFF), payload[i], $"payload body corrupt at {i}");
+			}
 		}
 
 		private static DataStorePartitionKey MakeKey(int index)
