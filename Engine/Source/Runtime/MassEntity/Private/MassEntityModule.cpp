@@ -3,8 +3,6 @@
 #include "Features/IModularFeatures.h"
 #include "MassDebugger.h"
 #include "Mass/Element.h"
-#include "MassEntityHooks.h"
-#include "MassEntitySettings.h"
 #include "MassEntityTypes.h"
 #include "MassLogging.h"
 #include "MassProcessingTypes.h"
@@ -16,11 +14,6 @@
 #include "Trace/MassRewindDebuggerIntegration.h"
 
 #define LOCTEXT_NAMESPACE "Mass"
-
-namespace UE::Mass::Private
-{
-	std::atomic<bool> bModuleDefaultsPublished = false;
-} // namespace UE::Mass::Private
 
 // UE_MASS_RECORDING_ENABLED hand-mirrors the shape of UE_DEBUG_RECORDING_ENABLED (see MassLogging.h);
 // catch the mirrors drifting apart in the direction that would silently stop Mass recording.
@@ -63,6 +56,10 @@ IMPLEMENT_MODULE(FMassEntityModule, MassEntity)
 
 void FMassEntityModule::StartupModule()
 {
+#if WITH_UNREAL_DEVELOPER_TOOLS
+	FModuleManager::Get().LoadModule("MassEntityTestSuite");
+#endif // WITH_UNREAL_DEVELOPER_TOOLS
+
 #if MASS_DO_PARALLEL
 	UE_LOGF(LogMass, Log, "MassEntity running with MULTITHREADING support.");
 #else
@@ -78,25 +75,9 @@ void FMassEntityModule::StartupModule()
 	UE::Mass::Relations::RegisterChildOfRelation();
 	UE::Mass::FElementBitSet::OnModuleInitialized();
 
-	UE::Mass::Utils::BindWorldUtilsHooks();
-	UE::Mass::BindSystemAccessHooks();
-
-	// Force the settings CDO into existence: its PostInitProperties pushes the configured ChunkMemorySize
-	// into the MassCore-owned mass.DefaultChunkMemorySize console variable, and that has to happen before
-	// any entity manager caches the value at Initialize time. The flag pins that ordering for the
-	// load-order diagnostic in FMassEntityManager::Initialize - set it only after the push has happened.
-	GetDefault<UMassEntitySettings>();
-	UE::Mass::Private::bModuleDefaultsPublished.store(true, std::memory_order_release);
-
 #if UE_DEBUG_RECORDING_ENABLED
 	UE::Mass::Logging::BindHooks(&UE::Mass::Private::VisualLoggerHooks);
 #endif // UE_DEBUG_RECORDING_ENABLED
-
-#if WITH_UNREAL_DEVELOPER_TOOLS
-	// Loaded last on purpose: everything the module publishes (hooks, settings-sourced console variables)
-	// has to be in place before another module's startup can run against it.
-	FModuleManager::Get().LoadModule("MassEntityTestSuite");
-#endif // WITH_UNREAL_DEVELOPER_TOOLS
 }
 
 void FMassEntityModule::ShutdownModule()
@@ -113,10 +94,6 @@ void FMassEntityModule::ShutdownModule()
 	FMassDebugger::ShutdownDebugger();
 #endif
 	UE::Mass::FElementBitSet::OnModuleShutdown();
-
-	UE::Mass::Private::bModuleDefaultsPublished.store(false, std::memory_order_release);
-	UE::Mass::Utils::UnbindWorldUtilsHooks();
-	UE::Mass::UnbindSystemAccessHooks();
 
 #if UE_DEBUG_RECORDING_ENABLED
 	UE::Mass::Logging::BindHooks(nullptr);

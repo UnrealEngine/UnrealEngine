@@ -9,7 +9,7 @@
 #include "InstancedActorsTypes.h"
 #include "InstancedActorsVisualizationProcessor.h"
 #include "MassEntityTemplateRegistry.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassCommonFragments.h"
 #include "MassActorSubsystem.h"
 

@@ -1,35 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCoreTypes.h"
-#include "HAL/IConsoleManager.h"
-
-namespace UE::Mass
-{
-	namespace Private
-	{
-		int32 DefaultChunkMemorySize = DefaultChunkMemorySizeFallback;
-		FAutoConsoleVariableRef CVarDefaultChunkMemorySize(TEXT("mass.DefaultChunkMemorySize"), DefaultChunkMemorySize
-			, TEXT("Chunk memory size (in bytes) used for archetypes created without an explicit chunk memory size. ")
-			TEXT("Entity managers cache the value at initialization time (sanitized, non-positive values falling back ")
-			TEXT("to the compiled-in default), so changes affect only subsequently created managers."), ECVF_Default);
-	} // namespace Private
-
-	uint32 GetDefaultChunkMemorySize()
-	{
-		return Private::DefaultChunkMemorySize > 0
-			? static_cast<uint32>(Private::DefaultChunkMemorySize)
-			: DefaultChunkMemorySizeFallback;
-	}
-
-	void SetDefaultChunkMemorySize(const uint32 InChunkMemorySize)
-	{
-		// FAutoConsoleVariableRef doesn't expose its IConsoleVariable, so look it up by name - fine here,
-		// since this cpp is where that name is registered.
-		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mass.DefaultChunkMemorySize"));
-		check(ConsoleVariable);
-		ConsoleVariable->Set(static_cast<int32>(InChunkMemorySize), ECVF_SetByProjectSetting);
-	}
-} // namespace UE::Mass
 
 FString LexToString(const EMassObservedOperationFlags Value)
 {

@@ -68,9 +68,6 @@ struct FMassObserverManager
 	using FCreationNotificationHandle = UE::Mass::ObserverManager::FCreationNotificationHandle;
 	using FCreationContext = UE::Mass::ObserverManager::FCreationContext;
 
-	/** Required by the reflection machinery; creates a non-functional instance bound to an inert dummy manager. */
-	UE_DEPRECATED_FORGAME(5.9, "FMassObserverManager's default constructor no longer binds to the default UMassEntitySubsystem's"
-		" entity manager and the resulting instance is non-functional. Construct with the owning FMassEntityManager instead.")
 	MASSENTITY_API FMassObserverManager();
 
 	FMassEntityManager& GetEntityManager();
@@ -277,8 +274,7 @@ protected:
 
 	/**
 	 * The owning EntityManager. No need for it to be a UPROPERTY since by design we don't support creation of
-	 * FMassObserverManager outside a FMassEntityManager instance. Reflection-created default instances bind
-	 * to a shared, inert, never-initialized dummy manager instead (see the default constructor).
+	 * FMassObserverManager outside a FMassEntityManager instance
 	 */
 	FMassEntityManager& EntityManager;
 

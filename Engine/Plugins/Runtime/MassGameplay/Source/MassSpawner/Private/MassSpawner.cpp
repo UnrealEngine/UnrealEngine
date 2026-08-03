@@ -13,7 +13,7 @@
 #include "MassEntityManager.h"
 #include "MassEntitySubsystem.h"
 #include "MassEntityUtils.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassExecutor.h"
 #include "MassProcessingContext.h"
 #include "MassSimulationSubsystem.h"
