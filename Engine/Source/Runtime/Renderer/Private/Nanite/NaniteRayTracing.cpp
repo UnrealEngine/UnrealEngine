@@ -1955,7 +1955,7 @@ namespace Nanite
 		}
 
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, uint64(CLASNumBlocksAllocated) * CLASPoolBlockSize);
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, uint64(CLASNumRequiredBlocks + GetEstimatedNumBlocksForClusters(CLASNumDeferredClusters)) * CLASPoolBlockSize);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, (uint64(CLASNumRequiredBlocks) + GetEstimatedNumBlocksForClusters(CLASNumDeferredClusters)) * CLASPoolBlockSize);
 	}
 
 	void FRayTracingManager::Update(FRHICommandListBase& RHICmdList)
