@@ -436,7 +436,7 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 		RootParametersSize += RootDescriptorCost;
 	}
 
-#if WITH_NVAPI
+	// The slot must be bound whenever the shader bytecode declares it, even without NVAPI available at runtime, or pipeline creation is rejected.
 	if (QBSS.bNeedsNvIntrinsicsSpace)
 	{
 		check(RootParameterCount < MaxRootParameters);
@@ -447,7 +447,6 @@ FD3D12RootSignatureDesc::FD3D12RootSignatureDesc(const FD3D12QuantizedBoundShade
 		RootParameterCount++;
 		RootParametersSize += RootDescriptorCost;
 	}
-#endif
 
 	if (bUseShaderDiagnosticBuffer)
 	{
