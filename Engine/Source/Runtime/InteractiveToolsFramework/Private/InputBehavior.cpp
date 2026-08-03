@@ -8,13 +8,16 @@
 
 bool operator<(const FInputCaptureRequest& l, const FInputCaptureRequest& r)
 {
-	if (l.Source->GetPriority() == r.Source->GetPriority())
+	const FInputCapturePriority LeftPriority = l.Source->GetPriority();
+	const FInputCapturePriority RightPriority = r.Source->GetPriority();
+
+	if (LeftPriority == RightPriority)
 	{
 		return l.HitDepth < r.HitDepth;
 	}
 	else
 	{
-		return l.Source->GetPriority() < r.Source->GetPriority();
+		return LeftPriority < RightPriority;
 	}
 }
 
