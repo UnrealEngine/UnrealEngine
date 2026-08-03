@@ -74,12 +74,29 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.Padding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
-			.AutoWidth()
+			.FillWidth(1.f)
 			[
 				SNew(STextBlock)
+				.AutoWrapText(true)
 				.ColorAndOpacity(FStyleColors::Error)
-				.Visibility_Lambda([&ModelInterface = ModelInterface]{ return ModelInterface->HasSubmitToolTag() ? EVisibility::Collapsed : EVisibility::All; })
+				.Visibility_Lambda([this]{ return bAreFieldsValid && !ModelInterface->HasSubmitToolTag() ? EVisibility::Visible : EVisibility::Collapsed; })
 				.Text(FText::FromString(TEXT("Required validations have failed or need to finish running.")))
+			]
+		]
+		+SScrollBox::Slot()
+		.Padding(5, 5)
+		.AutoSize()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
+			.FillWidth(1.f)
+			[
+				SNew(STextBlock)
+				.AutoWrapText(true)
+				.ColorAndOpacity(FStyleColors::Error)
+				.Visibility_Lambda([this]{ return bAreFieldsValid ? EVisibility::Collapsed : EVisibility::Visible; })
+				.Text(FText::FromString(TEXT("Not all tags/fields required for integration are valid. See log for details.")))
 			]
 		]
 		+SScrollBox::Slot()
@@ -101,7 +118,7 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
 				.ToolTipText_Lambda([this]
 					{
-						return bAreFieldsValid ? FText::GetEmpty() : FText::FromString(TEXT("Not all Integration fields are valid. Check the log for details."));
+						return bAreFieldsValid ? FText::GetEmpty() : FText::FromString(TEXT("Not all tags/fields required for integration are valid. See log for details."));
 					})
 				.IsEnabled_Lambda([this]
 					{
