@@ -173,6 +173,8 @@ namespace Nanite
 		uint32 GetRequestedCLASBlockSize() const;
 		uint32 GetMaxPageInstallBatchSize() const;
 
+		uint32 GetEstimatedNumBlocksForClusters(uint32 NumClusters) const;
+
 		struct FInternalData
 		{
 			TSet<FPrimitiveSceneInfo*> Primitives;
@@ -270,9 +272,18 @@ namespace Nanite
 		uint32 CLASPoolNumBlocks = 0;
 		uint32 CLASNumRequiredBlocks = 0;
 		uint32 CLASNumBlocksAllocated = 0;
+		uint32 CLASNumClustersInRequiredBlocks = 0;
+
+		// Sum of blocks reserved by builds that have been dispatched but whose allocation result has not landed.
+		uint32 CLASNumReservedBlocksInFlight = 0;
 
 		// set of GPUPageIndices that failed allocation
 		TSet<uint32> PagesFailedAllocation;
+
+		uint32 NumPagesDeferredForCLASBudget = 0;
+		uint32 MaxDeferredPageBlocks = 0;
+		uint32 CLASNumDeferredClusters = 0;
+		uint32 EstimatedPageBlocksHighWaterMark = 0;
 
 		TRefCountPtr<FRDGPooledBuffer> BLASStagingBuffer;
 
@@ -289,6 +300,7 @@ namespace Nanite
 
 			uint32 NumAllocatedBlocks = 0;	// blocks currently held; 0 while the CLAS allocation has failed or not completed
 			uint32 NumRequiredBlocks = 0;	// blocks the page needs; valid even when the allocation failed
+			uint32 NumReservedBlocks = 0;	// blocks reserved at dispatch, released when the allocation result lands
 		};
 
 		TMap<uint32, FInstalledPage> InstalledPages;

@@ -250,6 +250,7 @@ DECLARE_MEMORY_STAT(TEXT("Staging Size"), STAT_NaniteRayTracingStagingSize, STAT
 DECLARE_MEMORY_STAT(TEXT("Scratch Size"), STAT_NaniteRayTracingScratchSize, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Builds"), STAT_NaniteRayTracingCLASBuilds, STATGROUP_NaniteRayTracing);
 DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Allocation Failures"), STAT_NaniteRayTracingCLASAllocationFailures, STATGROUP_NaniteRayTracing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("CLAS Budget Deferrals"), STAT_NaniteRayTracingCLASBudgetDeferrals, STATGROUP_NaniteRayTracing);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("BLAS Builds"), STAT_NaniteRayTracingBLASBuilds, STATGROUP_NaniteRayTracing);
 
@@ -1033,15 +1034,19 @@ namespace Nanite
 					}
 				}
 
-				if (PagesFailedAllocation.Num() > 0)
-				{
-					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Nanite Ray Tracing CLAS Buffer overflow detected, increase 'r.RayTracing.Nanite.CLASBufferSize' to avoid rendering artifacts."))));
+				const uint32 NumFreeBlocks = CLASPoolNumBlocks - CLASNumBlocksAllocated;
+				const bool bPageCannotFit = MaxDeferredPageBlocks > NumFreeBlocks;
 
-					// Only covers pages whose allocation result has been read back, so this reads low during an install burst
-					// it is a floor on what the resident set needs, not a high water mark.
-					const double RequiredMB = (double(CLASNumRequiredBlocks) * CLASPoolBlockSize) / (1024.0 * 1024.0);
-					const double AvailableMB = (double(CLASPoolNumBlocks) * CLASPoolBlockSize) / (1024.0 * 1024.0);
-					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT(" %d page(s) failed to allocate. Required = %.2f MB, buffer limited to %.2f MB"), PagesFailedAllocation.Num(), RequiredMB, AvailableMB)));
+				if (PagesFailedAllocation.Num() > 0 || bPageCannotFit)
+				{
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Nanite Ray Tracing CLAS Buffer is over budget, increase 'r.RayTracing.Nanite.CLASBufferSize' to avoid rendering artifacts."))));
+
+					const double RequiredMB = FUnitConversion::Convert(double(CLASNumRequiredBlocks) * CLASPoolBlockSize, EUnit::Bytes, EUnit::Megabytes);
+					const double AvailableMB = FUnitConversion::Convert(double(CLASPoolNumBlocks) * CLASPoolBlockSize, EUnit::Bytes, EUnit::Megabytes);
+					const double EstimatedDeferredMB = FUnitConversion::Convert(double(GetEstimatedNumBlocksForClusters(CLASNumDeferredClusters)) * CLASPoolBlockSize, EUnit::Bytes, EUnit::Megabytes);
+
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT(" Required = %.2f MB (%.2f MB measured + %.2f MB estimated for deferred pages), buffer limited to %.2f MB"),
+						RequiredMB + EstimatedDeferredMB, RequiredMB, EstimatedDeferredMB, AvailableMB)));
 				}
 			});
 #endif
@@ -1933,6 +1938,7 @@ namespace Nanite
 			CLASPoolNumBlocks = 0;
 			CLASNumRequiredBlocks = 0;
 			CLASNumBlocksAllocated = 0;
+			CLASNumReservedBlocksInFlight = 0;
 			bPendingCLASAllocatorReadback = false;
 
 			BLASStagingBuffer = nullptr;
@@ -1949,7 +1955,7 @@ namespace Nanite
 		}
 
 		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASAllocatedSize, uint64(CLASNumBlocksAllocated) * CLASPoolBlockSize);
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, uint64(CLASNumRequiredBlocks) * CLASPoolBlockSize);
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASRequiredSize, uint64(CLASNumRequiredBlocks + GetEstimatedNumBlocksForClusters(CLASNumDeferredClusters)) * CLASPoolBlockSize);
 	}
 
 	void FRayTracingManager::Update(FRHICommandListBase& RHICmdList)
@@ -2229,6 +2235,16 @@ namespace Nanite
 		PagesFailedAllocation.Reset();
 		CLASNumRequiredBlocks = 0;
 		CLASNumBlocksAllocated = 0;
+		CLASNumClustersInRequiredBlocks = 0;
+		NumPagesDeferredForCLASBudget = 0;
+		MaxDeferredPageBlocks = 0;
+		CLASNumDeferredClusters = 0;
+
+		// CLASPoolNumBlocks can change here, so allow a page to warn again against the new pool.
+		EstimatedPageBlocksHighWaterMark = 0;
+
+		// Every reservation is owned by an installed page, and InstalledPages was just emptied.
+		CLASNumReservedBlocksInFlight = 0;
 	}
 
 	uint32 FRayTracingManager::GetRequestedCLASBlockSize() const
@@ -2529,6 +2545,29 @@ namespace Nanite
 		ClusterBuildDescBuffer 				= nullptr;
 		ScratchBuffer 						= nullptr;
 		StagingBuffer 						= nullptr;
+	}
+
+	uint32 FRayTracingManager::GetEstimatedNumBlocksForClusters(uint32 NumClusters) const
+	{
+		checkSlow(IsInRenderingThread());
+
+		if (NumClusters == 0)
+		{
+			return 0;
+		}
+
+		if (CLASNumClustersInRequiredBlocks == 0)
+		{
+			// When we don't have actual build results to estimate the size from, use worse case based on CLASMaxSize.
+			const uint32 CLASAlignment = GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment;
+			check(CLASAlignment > 0 && CLASMaxSize > 0);
+			const uint32 MaxClusterAlignedSize = AlignArbitrary(CLASMaxSize, CLASAlignment);
+			const uint32 MaxClustersPerBlock = FMath::Max(1u, CLASPoolBlockSize / MaxClusterAlignedSize);
+
+			return FMath::DivideAndRoundUp(NumClusters, MaxClustersPerBlock);
+		}
+
+		return FMath::Max(1u, uint32((uint64(NumClusters) * CLASNumRequiredBlocks) / CLASNumClustersInRequiredBlocks));
 	}
 
 	uint32 FRayTracingManager::GetMaxPageInstallBatchSize() const
@@ -2900,6 +2939,14 @@ namespace Nanite
 		{
 			FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
 
+			if (InstalledPage.NumRequiredBlocks > 0)
+			{
+				CLASNumClustersInRequiredBlocks -= InstalledPage.NumClusters;
+			}
+			CLASNumRequiredBlocks -= InstalledPage.NumRequiredBlocks;
+			CLASNumBlocksAllocated -= InstalledPage.NumAllocatedBlocks;
+			CLASNumReservedBlocksInFlight -= InstalledPage.NumReservedBlocks;
+
 			CLASDataAllocator.Free(InstalledPage.BaseIndex, InstalledPage.NumClusters);
 
 			InstalledPage.BaseIndex = UINT32_MAX;
@@ -2915,9 +2962,6 @@ namespace Nanite
 			// Bump the slot generation so any in-flight CLAS readback from a prior install of this slot is rejected
 			++GPUPageIndexToVersion.FindChecked(PageInfo.GPUPageIndex);
 
-			CLASNumRequiredBlocks -= InstalledPage.NumRequiredBlocks;
-			CLASNumBlocksAllocated -= InstalledPage.NumAllocatedBlocks;
-
 			InstalledPages.Remove(PageInfo.GPUPageIndex);
 			PagesFailedAllocation.Remove(PageInfo.GPUPageIndex);
 		}
@@ -2931,6 +2975,10 @@ namespace Nanite
 
 	void FRayTracingManager::ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder)
 	{
+		NumPagesDeferredForCLASBudget = 0;
+		MaxDeferredPageBlocks = 0;
+		CLASNumDeferredClusters = 0;
+
 		if (PendingCLASBuildPages.IsEmpty())
 		{
 			return;
@@ -2990,11 +3038,48 @@ namespace Nanite
 			TArray<FPageInfo> PagesToBuild;
 			PagesToBuild.Reserve(BatchSize);
 
+			const uint32 NumFreeBlocks = CLASPoolNumBlocks - CLASNumBlocksAllocated;
+
 			for (auto It = PendingCLASBuildPages.CreateIterator(); It; ++It)
 			{
 				if (ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
 				{
-					PagesToBuild.Add(*It);
+					const FPageInfo PageInfo = *It;
+
+					// CLAS builds are only dispatched when we are able to reserve enough blocks in the CLAS pool to reduce the likelihood of building CLAS and then failing to allocate space for them.
+					// Pages whose block count doesn't fit are deferred for retry next frame when space frees up.
+					// We reserve enough space for the estimated number of blocks based on the results of previous CLAS builds.
+
+					const uint32 EstimatedNumBlocks = GetEstimatedNumBlocksForClusters(PageInfo.NumClusters);
+
+					if (EstimatedNumBlocks > CLASPoolNumBlocks)
+					{
+						// The estimate can never fit the pool, so no amount of waiting admits this page.
+						// Dispatch it and let the GPU allocator pack it for real rather than deferring it forever.
+						if (EstimatedNumBlocks > EstimatedPageBlocksHighWaterMark)
+						{
+							UE_LOGF(LogRenderer, Warning,
+								"Nanite Ray Tracing page %u requires up to %u CLAS blocks but the pool only holds %u. Increase r.RayTracing.Nanite.CLASBufferSize.",
+								PageInfo.GPUPageIndex, EstimatedNumBlocks, CLASPoolNumBlocks);
+
+							EstimatedPageBlocksHighWaterMark = EstimatedNumBlocks;
+						}
+					}
+					else if (CLASNumReservedBlocksInFlight + EstimatedNumBlocks > NumFreeBlocks)
+					{
+						// Not enough estimated room this update. The page stays in PendingCLASBuildPages.
+						++NumPagesDeferredForCLASBudget;
+						MaxDeferredPageBlocks = FMath::Max(MaxDeferredPageBlocks, EstimatedNumBlocks);
+						CLASNumDeferredClusters += PageInfo.NumClusters;
+						continue;
+					}
+
+					FInstalledPage& InstalledPage = InstalledPages.FindChecked(PageInfo.GPUPageIndex);
+					check(InstalledPage.NumReservedBlocks == 0);
+					InstalledPage.NumReservedBlocks = EstimatedNumBlocks;
+					CLASNumReservedBlocksInFlight += EstimatedNumBlocks;
+
+					PagesToBuild.Add(PageInfo);
 					It.RemoveCurrent();
 				}
 
@@ -3036,6 +3121,8 @@ namespace Nanite
 		}
 
 		bPendingCLASAllocatorReadback = true;
+
+		SET_DWORD_STAT(STAT_NaniteRayTracingCLASBudgetDeferrals, NumPagesDeferredForCLASBudget);
 	}
 
 	void FRayTracingManager::ProcessReadbackResults(FRDGBuilder& GraphBuilder)
@@ -3107,9 +3194,18 @@ namespace Nanite
 							continue;
 						}
 
+						// NumRequiredBlocks is non-zero only once an allocation result has landed,
+						// so it also serves as the marker for whether this page already contributes to CLASNumClustersInRequiredBlocks.
+						const bool bWasCountedInRequiredBlocks = InstalledPage->NumRequiredBlocks > 0;
+
 						CLASNumRequiredBlocks -= InstalledPage->NumRequiredBlocks;
 						CLASNumRequiredBlocks += Result.NumRequiredBlocks;
 						InstalledPage->NumRequiredBlocks = Result.NumRequiredBlocks;
+
+						if (!bWasCountedInRequiredBlocks)
+						{
+							CLASNumClustersInRequiredBlocks += InstalledPage->NumClusters;
+						}
 
 						const bool bAllocated = (Result.Flags & NANITE_RAYTRACING_PAGE_ALLOC_FLAG_ALLOCATED) != 0;
 						const uint32 AllocatedBlocks = bAllocated ? Result.NumRequiredBlocks : 0u;
@@ -3117,6 +3213,10 @@ namespace Nanite
 						CLASNumBlocksAllocated -= InstalledPage->NumAllocatedBlocks;
 						CLASNumBlocksAllocated += AllocatedBlocks;
 						InstalledPage->NumAllocatedBlocks = AllocatedBlocks;
+
+						// The real allocation is booked now, so the estimated reservation taken at dispatch can go.
+						CLASNumReservedBlocksInFlight -= InstalledPage->NumReservedBlocks;
+						InstalledPage->NumReservedBlocks = 0;
 
 						if (bAllocated)
 						{
@@ -3205,14 +3305,30 @@ namespace Nanite
 #if DO_GUARD_SLOW
 		{
 			uint32 SumAllocatedBlocks = 0;
+			uint32 SumReservedBlocks = 0;
+			uint32 SumClustersInRequiredBlocks = 0;
 			for (const TPair<uint32, FInstalledPage>& InstalledPage : InstalledPages)
 			{
 				SumAllocatedBlocks += InstalledPage.Value.NumAllocatedBlocks;
+				SumReservedBlocks += InstalledPage.Value.NumReservedBlocks;
+
+				if (InstalledPage.Value.NumRequiredBlocks > 0)
+				{
+					SumClustersInRequiredBlocks += InstalledPage.Value.NumClusters;
+				}
 			}
 
 			checkfSlow(CLASNumBlocksAllocated == SumAllocatedBlocks,
 				TEXT("Nanite Ray Tracing CLAS occupancy running total (%u) does not match the sum over installed pages (%u)"),
 				CLASNumBlocksAllocated, SumAllocatedBlocks);
+
+			checkfSlow(CLASNumReservedBlocksInFlight == SumReservedBlocks,
+				TEXT("Nanite Ray Tracing CLAS reservation running total (%u) does not match the sum over installed pages (%u)"),
+				CLASNumReservedBlocksInFlight, SumReservedBlocks);
+
+			checkfSlow(CLASNumClustersInRequiredBlocks == SumClustersInRequiredBlocks,
+				TEXT("Nanite Ray Tracing CLAS cluster in required blocks running total (%u) does not match the sum over installed pages (%u)"),
+				CLASNumClustersInRequiredBlocks, SumClustersInRequiredBlocks);
 		}
 #endif // DO_GUARD_SLOW
 	}
@@ -3706,7 +3822,7 @@ namespace Nanite
 
 			PassParameters->CLASPoolBlockSize = CLASPoolBlockSize;
 			PassParameters->CLASPoolNumBlocks = CLASPoolNumBlocks;
-			PassParameters->CLASNumRequiredBlocks = CLASNumRequiredBlocks;
+			PassParameters->CLASNumRequiredBlocks = CLASNumRequiredBlocks + GetEstimatedNumBlocksForClusters(CLASNumDeferredClusters);
 			PassParameters->CLASBufferSize = CLASBuffer->GetSize();
 			PassParameters->NumCLAS = CLASDataAllocator.GetSparselyAllocatedSize();
 			PassParameters->CLASAllocator = GraphBuilder.CreateSRV(CLASAllocatorBufferRDG);
