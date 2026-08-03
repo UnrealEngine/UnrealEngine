@@ -15,6 +15,7 @@ struct FLoadTimeProfilerTracePrivate
 	static void OutputSuspendAsyncLoading();
 	static void OutputResumeAsyncLoading();
 	static void OutputNewAsyncPackage(const void* AsyncPackage);
+	static void OutputFinishAsyncPackage(const void* AsyncPackage);
 	static void OutputDestroyAsyncPackage(const void* AsyncPackage);
 	static void OutputNewLinker(const void* Linker);
 	static void OutputDestroyLinker(const void* Linker);
@@ -81,6 +82,9 @@ struct FLoadTimeProfilerTracePrivate
 #define TRACE_LOADTIME_NEW_ASYNC_PACKAGE(AsyncPackage) \
 	FLoadTimeProfilerTracePrivate::OutputNewAsyncPackage(AsyncPackage)
 
+#define TRACE_LOADTIME_FINISH_ASYNC_PACKAGE(AsyncPackage) \
+	FLoadTimeProfilerTracePrivate::OutputFinishAsyncPackage(AsyncPackage);
+
 #define TRACE_LOADTIME_DESTROY_ASYNC_PACKAGE(AsyncPackage) \
 	FLoadTimeProfilerTracePrivate::OutputDestroyAsyncPackage(AsyncPackage);
 
@@ -134,6 +138,7 @@ struct FLoadTimeProfilerTracePrivate
 #define TRACE_LOADTIME_BEGIN_REQUEST(...)
 #define TRACE_LOADTIME_END_REQUEST(...)
 #define TRACE_LOADTIME_NEW_ASYNC_PACKAGE(...)
+#define TRACE_LOADTIME_FINISH_ASYNC_PACKAGE(...)
 #define TRACE_LOADTIME_DESTROY_ASYNC_PACKAGE(...)
 #define TRACE_LOADTIME_NEW_LINKER(...)
 #define TRACE_LOADTIME_DESTROY_LINKER(...)

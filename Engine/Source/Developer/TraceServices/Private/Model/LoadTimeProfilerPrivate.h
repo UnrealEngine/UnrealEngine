@@ -32,11 +32,14 @@ public:
 	virtual ITable<FPackagesTableRow>* CreatePackageDetailsTable(double IntervalStart, double IntervalEnd) const override;
 	virtual ITable<FExportsTableRow>* CreateExportDetailsTable(double IntervalStart, double IntervalEnd) const override;
 	virtual ITable<FRequestsTableRow>* CreateRequestsTable(double IntervalStart, double IntervalEnd) const override;
+
 	virtual const ITable<FLoadRequest>& GetRequestsTable() const override { return RequestsTable; }
+
 	const FClassInfo& AddClassInfo(const TCHAR* ClassName);
 	FLoadRequest& CreateRequest();
 	FPackageInfo& CreatePackage();
 	FPackageExportInfo& CreateExport();
+
 	CpuTimelineInternal& EditCpuTimeline(uint32 ThreadId);
 	uint64 BeginIoDispatcherBatch(uint64 BatchId, double Time);
 	void EndIoDispatcherBatch(uint64 BatchHandle, double Time, uint64 TotalSize);
@@ -49,13 +52,6 @@ private:
 	void DistributeBytesAcrossFrames(uint64 ByteCount, double StartTime, double EndTime, uint64 FLoaderFrame::* FrameVariable);
 
 	static constexpr double LoaderFrameLength = 1.0 / 60.0;
-
-	struct FPackageLoad
-	{
-		const FPackageInfo* Package = nullptr;
-		double StartTime = 0.0;
-		double EndTime = 0.0;
-	};
 
 	struct FIoDispatcherBatch
 	{
@@ -109,11 +105,14 @@ private:
 	TPagedArray<FPackageExportInfo> Exports;
 	TArray<TSharedRef<CpuTimelineInternal>> CpuTimelines;
 	TMap<uint32, uint32> CpuTimelinesThreadMap;
+	
 	TTableView<FLoadRequest> RequestsTable;
+
 	TTableLayout<FLoadTimeProfilerAggregatedStats> AggregatedStatsTableLayout;
 	TTableLayout<FPackagesTableRow> PackagesTableLayout;
 	TTableLayout<FExportsTableRow> ExportsTableLayout;
 	TTableLayout<FRequestsTableRow> RequestsTableLayout;
+
 	TPagedArray<FLoaderFrame> Frames;
 	bool bHasCreatedCounters = false;
 	IEditableCounter* ActiveIoDispatcherBatchesCounter = nullptr;

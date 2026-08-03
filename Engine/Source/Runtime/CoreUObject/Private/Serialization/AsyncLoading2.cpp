@@ -12633,6 +12633,7 @@ void FAsyncPackage2::FinishUPackage()
 		LinkerRoot->SetFlags(RF_WasLoaded);
 		LinkerRoot->ClearFlags(RF_WillBeLoaded);
 		LinkerRoot->SetLoadTime((float)(FPlatformTime::Seconds() - LoadStartTime));
+		TRACE_LOADTIME_FINISH_ASYNC_PACKAGE(this);
 	}
 }
 
