@@ -49,6 +49,7 @@ void UE2EModularTestSuite::SetupTestSuite_Implementation()
 	}
 
 	Env = NewObject<UMTFEnv>(this);
+	Env->SetDeclaredAdditionalClientPrewarm(GetAdditionalClientPrewarmCount());
 
 	PostWorldsTickedHandle = Env->OnPostWorldsTicked.AddUObject(this, &UE2EModularTestSuite::OnPostWorldsTicked);
 

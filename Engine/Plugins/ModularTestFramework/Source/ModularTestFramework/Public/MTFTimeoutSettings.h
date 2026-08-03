@@ -46,6 +46,11 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
 	double Scale = 1.0;
 
+	// Upper bound on JIP additional-client slots the pool pre-spawns. Demand comes from the resolved suites' declared
+	// counts; this caps the concurrent worker-editor footprint on memory-limited agents. Over-cap demand cold-spawns.
+	UPROPERTY(config, EditAnywhere, Category = "Pool")
+	int32 MaxConcurrentWarmAdditionalClients = 2;
+
 	UMTFTimeoutSettings();
 
 	static MODULARTESTFRAMEWORK_API const UMTFTimeoutSettings* Get();

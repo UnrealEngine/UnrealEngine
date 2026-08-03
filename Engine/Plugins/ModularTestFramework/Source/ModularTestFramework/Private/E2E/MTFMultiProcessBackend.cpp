@@ -902,7 +902,7 @@ void FMTFMultiProcessBackend::AdvanceInit()
 				{
 					if (UE::MTF::E2E::FMTFE2EWarmPool* PrewarmPool = FModularTestFrameworkModule::GetPool())
 					{
-						const int32 PrewarmCount = E2ESuite->GetAdditionalClientPrewarmCount();
+						const int32 PrewarmCount = FMath::Min(E2ESuite->GetAdditionalClientPrewarmCount(), UMTFTimeoutSettings::Get()->MaxConcurrentWarmAdditionalClients);
 						for (int32 PrewarmIndex = 0; PrewarmIndex < PrewarmCount; ++PrewarmIndex)
 						{
 							PrewarmPool->PreSpawnAdditionalClient(RequestedClientCount + PrewarmIndex);

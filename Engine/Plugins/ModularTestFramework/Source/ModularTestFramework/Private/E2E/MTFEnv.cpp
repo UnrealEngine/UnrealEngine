@@ -191,17 +191,21 @@ int32 UMTFEnv::ClaimAdditionalClientSlot(bool& bOutGrew)
 		return INDEX_NONE;
 	}
 
+	int32 NewIdx = Clients.Num();
 	for (int32 Idx = BaselineClientCount; Idx < Clients.Num(); ++Idx)
 	{
 		if (Clients[Idx] == nullptr && !PendingAdditionalClientIndices.Contains(Idx))
 		{
-			bOutGrew = false;
-			return Idx;
+			NewIdx = Idx;
+			break;
 		}
 	}
 
-	bOutGrew = true;
-	return Clients.Num();
+	bOutGrew = (NewIdx == Clients.Num());
+
+	WarnIfAdditionalClientDrift(NewIdx);
+
+	return NewIdx;
 }
 
 void UMTFEnv::FinalizeAdditionalClientSlot(int32 NewIdx, bool bGrew)
@@ -212,6 +216,38 @@ void UMTFEnv::FinalizeAdditionalClientSlot(int32 NewIdx, bool bGrew)
 	}
 
 	PendingAdditionalClientIndices.Add(NewIdx);
+}
+
+void UMTFEnv::SetDeclaredAdditionalClientPrewarm(int32 Count)
+{
+	DeclaredAdditionalClientPrewarm = Count;
+}
+
+void UMTFEnv::WarnIfAdditionalClientDrift(int32 NewIdx) const
+{
+	// Only suites that opted into prewarm (declared > 0) are held to their count; a suite declaring 0 opted out and cold-spawns silently.
+	if (DeclaredAdditionalClientPrewarm <= 0)
+	{
+		return;
+	}
+
+	const int32 ConcurrentAdditionalClients = (NewIdx - BaselineClientCount) + 1;
+	if (ConcurrentAdditionalClients <= DeclaredAdditionalClientPrewarm)
+	{
+		return;
+	}
+
+	const FString DriftMessage = FString::Printf(TEXT("Test claimed %d concurrent additional client(s) but the suite's GetAdditionalClientPrewarmCount declares %d; client %d cold-spawns. Raise the declared count to prewarm it."), ConcurrentAdditionalClients, DeclaredAdditionalClientPrewarm, NewIdx);
+
+	// Route through the owning suite so the warning lands in the test report; FAutomation's warning-log capture is off by default.
+	if (UModularTestSuite* OwningSuite = GetTypedOuter<UModularTestSuite>())
+	{
+		OwningSuite->AddWarning(DriftMessage);
+	}
+	else
+	{
+		UE_LOGF(LogModularTest, Warning, "%ls", *DriftMessage);
+	}
 }
 
 int32 UMTFEnv::RequestAdditionalClient()

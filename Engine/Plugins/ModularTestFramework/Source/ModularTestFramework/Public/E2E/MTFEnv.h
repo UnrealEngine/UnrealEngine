@@ -358,6 +358,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MTF|E2E")
 	MODULARTESTFRAMEWORK_API int32 RequestAdditionalClient();
 
+	// Set by the suite from its GetAdditionalClientPrewarmCount so RequestAdditionalClient can warn when a test out-claims it.
+	MODULARTESTFRAMEWORK_API void SetDeclaredAdditionalClientPrewarm(int32 Count);
+
 	// Op-taking overloads share the contract above, including the INDEX_NONE return before backend finalize stamps the baseline roster.
 	template <
 		uint64 InitHash, auto InitDebugSource, typename TInitLambda,
@@ -560,8 +563,12 @@ private:
 	// INDEX_NONE before the first successful TryFinalize; otherwise the suite's declared baseline width.
 	int32 BaselineClientCount = INDEX_NONE;
 
+	// The suite's declared GetAdditionalClientPrewarmCount; a claim beyond it warns that the declaration under-counts.
+	int32 DeclaredAdditionalClientPrewarm = 0;
+
 	MODULARTESTFRAMEWORK_API int32 ClaimAdditionalClientSlot(bool& bOutGrew);
 	MODULARTESTFRAMEWORK_API void FinalizeAdditionalClientSlot(int32 NewIdx, bool bGrew);
+	void WarnIfAdditionalClientDrift(int32 NewIdx) const;
 
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UClass>, TObjectPtr<UMTFEditorOpHandler>> EditorHandlerInstances;

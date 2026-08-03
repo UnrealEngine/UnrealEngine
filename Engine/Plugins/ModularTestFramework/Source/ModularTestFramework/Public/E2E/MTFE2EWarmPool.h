@@ -154,7 +154,7 @@ namespace UE::MTF::E2E
 		bool ClaimAdditionalClient(int32 ReservedIdx, const FMTFOpInvocation& InitOp, const FMTFOpInvocation& CleanupOp, FMessageAddress& OutAddress, FName& OutRoleTag);
 
 		// Spawns an unclaimed slot for ClientRoleName(ReservedIdx) so the first ClaimAdditionalClient reuses a warm worker instead of blocking its test on a cold boot. No-op when the slot already exists.
-		void PreSpawnAdditionalClient(int32 ReservedIdx);
+		MODULARTESTFRAMEWORK_API void PreSpawnAdditionalClient(int32 ReservedIdx);
 
 		// Releases a slot held by ClaimAdditionalClient back to the unclaimed warm-pool set. Sends Reset for slots past Spawning so the worker rolls back to a clean state; Spawning slots just clear bClaimed and let the spawn complete normally. Counterpart to the env-side AbandonAdditionalClientSlot - both must be called when a Join-In-Progress finalize fails terminally.
 		void AbandonAdditionalClientSlot(FName RoleTag);
