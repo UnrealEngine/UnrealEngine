@@ -15,7 +15,8 @@ UAISense_Prediction::UAISense_Prediction(const FObjectInitializer& ObjectInitial
 
 float UAISense_Prediction::Update()
 {
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 
 	for (const FAIPredictionEvent& Event : RegisteredEvents)
 	{

@@ -37,6 +37,39 @@ FAISenseID UAISenseConfig::GetSenseID() const
 }
 
 //----------------------------------------------------------------------//
+// FScopedListenerContainerAccess
+//----------------------------------------------------------------------//
+FScopedListenerContainerAccess::FScopedListenerContainerAccess(UAIPerceptionSystem& InSystem)
+	: System(InSystem)
+	, Container(InSystem.ListenerContainer)
+{
+	// Listener iteration is game-thread only; the container and depth counter are not thread-safe.
+	ensureMsgf(IsInGameThread(), TEXT("FScopedListenerContainerAccess must be created on the game thread; listener iteration is not thread-safe"));
+	++System.ListenerIterationDepth;
+}
+
+FScopedListenerContainerAccess::~FScopedListenerContainerAccess()
+{
+	checkSlow(System.ListenerIterationDepth > 0);
+	--System.ListenerIterationDepth;
+
+	// Deliberately no flush here: a scope can close inside an async-trace delegate (e.g.
+	// UAISense_Sight::OnPendingQueryProcessed) while the non-recursive QueriesListAccessDetector is held, and
+	// flushing would re-enter it through the listener-removal notifications. Deferred changes drain at a
+	// single point in Tick instead, so an out-of-Tick change lands no later than the next Tick.
+}
+
+FScopedListenerContainerAccess UAIPerceptionSystem::GetListenersScoped()
+{
+	return FScopedListenerContainerAccess(*this);
+}
+
+AIPerception::FListenerMap& UAIPerceptionSystem::GetListenersMap()
+{
+	return ListenerContainer;
+}
+
+//----------------------------------------------------------------------//
 // UAIPerceptionSystem
 //----------------------------------------------------------------------//
 UAIPerceptionSystem::UAIPerceptionSystem(const FObjectInitializer& ObjectInitializer)
@@ -45,6 +78,7 @@ UAIPerceptionSystem::UAIPerceptionSystem(const FObjectInitializer& ObjectInitial
 	, bHandlePawnNotification(false)
 	, NextStimuliAgingTick(0.)
 	, CurrentTime(0.)
+	, ListenerIterationDepth(0)
 {
 	StimuliSourceEndPlayDelegate.BindDynamic(this, &UAIPerceptionSystem::OnPerceptionStimuliSourceEndPlay);
 }
@@ -194,21 +228,25 @@ void UAIPerceptionSystem::Tick(float DeltaSeconds)
 		{
 			bNeedsUpdate |= SenseInstance != nullptr && SenseInstance->ProgressTime(DeltaSeconds);
 		}
+		
+		FScopedListenerContainerAccess ListenerAccess(*this);
+		AIPerception::FListenerMap& Listeners = ListenerAccess.Get();
 
 		if (bNeedsUpdate)
 		{
 			// first update cached location of all listener, and remove invalid listeners
-			for (AIPerception::FListenerMap::TIterator ListenerIt(ListenerContainer); ListenerIt; ++ListenerIt)
+			for (AIPerception::FListenerMap::TIterator ListenerIt(Listeners); ListenerIt; ++ListenerIt)
 			{
-				if (ListenerIt->Value.Listener.IsValid())
-				{
-					ListenerIt->Value.CacheLocation();
-				}
-				else
+				if (!ListenerIt->Value.Listener.IsValid())
 				{
 					OnListenerRemoved(ListenerIt->Value);
 					ListenerIt.RemoveCurrent();
 				}
+				else if (!ListenerIt->Value.IsPendingRemoval())
+				{
+					ListenerIt->Value.CacheLocation();
+				}
+				// else: deferred-unregistered this tick; leave it for the flush, don't cache.
 			}
 
 			for (UAISense* const SenseInstance : Senses)
@@ -226,9 +264,14 @@ void UAIPerceptionSystem::Tick(float DeltaSeconds)
 
 			if (bNeedsUpdate || bStimuliDelivered || bSomeListenersNeedUpdateDueToStimuliAging)
 			{
-				for (AIPerception::FListenerMap::TIterator ListenerIt(ListenerContainer); ListenerIt; ++ListenerIt)
+				for (AIPerception::FListenerMap::TIterator ListenerIt(Listeners); ListenerIt; ++ListenerIt)
 				{
-					check(ListenerIt->Value.Listener.IsValid());
+					// Skip entries that are gone (owner destroyed) or deferred-unregistered this tick; both
+					// linger in the map until the flush.
+					if (!ListenerIt->Value.Listener.IsValid() || ListenerIt->Value.IsPendingRemoval())
+					{
+						continue;
+					}
 
 					if (ListenerIt->Value.HasAnyNewStimuli())
 					{
@@ -238,17 +281,25 @@ void UAIPerceptionSystem::Tick(float DeltaSeconds)
 			}
 		}
 	}
+
+	// Single deliberate drain point for add/removes deferred while a scope was open - this Tick's own
+	// iteration, or an out-of-Tick scope since the last Tick. Runs at depth 0, so listener notifications
+	// never fire on an arbitrary caller's stack; the scope destructor never flushes (see it).
+	FlushPendingListenerChanges();
 }
 
 bool UAIPerceptionSystem::AgeStimuli(const float Amount)
 {
 	ensure(Amount >= 0.f);
 	bool bTagged = false;
+	
+	FScopedListenerContainerAccess ListenerAccess(*this);
+	AIPerception::FListenerMap& Listeners = ListenerAccess.Get();
 
-	for (AIPerception::FListenerMap::TIterator ListenerIt(ListenerContainer); ListenerIt; ++ListenerIt)
+	for (AIPerception::FListenerMap::TIterator ListenerIt(Listeners); ListenerIt; ++ListenerIt)
 	{
 		FPerceptionListener& Listener = ListenerIt->Value;
-		if (Listener.Listener.IsValid())
+		if (Listener.Listener.IsValid() && !Listener.IsPendingRemoval())
 		{
 			// AgeStimuli will return true if this listener requires an update after stimuli aging
 			if (Listener.Listener->AgeStimuli(Amount))
@@ -306,18 +357,31 @@ void UAIPerceptionSystem::UpdateListener(UAIPerceptionComponent& Listener)
 
 	if (ListenerId != FPerceptionListenerID::InvalidID())
 	{
-		FPerceptionListener& ListenerEntry = ListenerContainer[ListenerId];
-		ListenerEntry.UpdateListenerProperties(Listener);
-		OnListenerUpdate(ListenerEntry);
+		// Find, not operator[]: a listener awaiting deferred registration has an id but isn't in the map yet,
+		// and operator[] would insert a bogus entry. Its state is captured at flush, so a miss is a no-op.
+		// Never returns a pending-removal entry: UnregisterListener flags the entry and clears the component's
+		// own id before returning, so a flagged component next arrives with an invalid id and takes the else
+		// branch. A guard here can't fire.
+		if (FPerceptionListener* ListenerEntry = ListenerContainer.Find(ListenerId))
+		{
+			ListenerEntry->UpdateListenerProperties(Listener);
+			OnListenerUpdate(*ListenerEntry);
+		}
 	}
 	else
-	{			
+	{
 		const FPerceptionListenerID NewListenerId = FPerceptionListenerID::GetNextID();
 		Listener.StoreListenerId(NewListenerId);
-		FPerceptionListener& ListenerEntry = ListenerContainer.Add(NewListenerId, FPerceptionListener(Listener));
-		ListenerEntry.CacheLocation();
-				
-		OnNewListener(ListenerContainer[NewListenerId]);
+
+		if (IsIteratingListeners())
+		{
+			// Defer: adding now could rehash the map under the active iterator.
+			ListenersPendingRegistration.AddUnique(&Listener);
+		}
+		else
+		{
+			AddListenerToContainer(NewListenerId, Listener);
+		}
 	}
 }
 
@@ -350,17 +414,147 @@ void UAIPerceptionSystem::UnregisterListener(UAIPerceptionComponent& Listener)
 
 	const FPerceptionListenerID ListenerId = Listener.GetListenerId();
 
-	// can already be removed from ListenerContainer as part of cleaning up 
-	// listeners with invalid WeakObjectPtr to UAIPerceptionComponent
-	if (ListenerId != FPerceptionListenerID::InvalidID() && ListenerContainer.Contains(ListenerId))
+	if (ListenerId == FPerceptionListenerID::InvalidID())
 	{
-		check(ListenerContainer[ListenerId].Listener.IsValid() == false
-			|| ListenerContainer[ListenerId].Listener.Get() == &Listener);
-		OnListenerRemoved(ListenerContainer[ListenerId]);
-		ListenerContainer.Remove(ListenerId);
+		return;
+	}
 
-		// mark it as unregistered
+	if (IsIteratingListeners())
+	{
+		// Defer: removing now would corrupt the active iterator. Flag the entry so the processing loops
+		// skip it right away - its weak ptr stays valid until the owner is destroyed, so IsValid() alone
+		// wouldn't catch a same-tick deferred unregister.
+		if (FPerceptionListener* ListenerEntry = ListenerContainer.Find(ListenerId))
+		{
+			ListenersPendingRemoval.AddUnique(ListenerId);
+			ListenerEntry->MarkPendingRemoval();
+		}
+
+		// Cancel any deferred registration for this component.
+		ListenersPendingRegistration.RemoveAll([&Listener](const TWeakObjectPtr<UAIPerceptionComponent>& Pending)
+		{
+			return Pending.Get() == &Listener;
+		});
+
+		// Mark it unregistered now so a not-yet-inserted (deferred) listener stops being iterated.
 		Listener.StoreListenerId(FPerceptionListenerID::InvalidID());
+		return;
+	}
+
+	// Drop any not-yet-flushed registration for this component; it may only be pending (valid id, not in
+	// the map yet) if it was deferred-registered from a scope outside Tick.
+	ListenersPendingRegistration.RemoveAll([&Listener](const TWeakObjectPtr<UAIPerceptionComponent>& Pending)
+	{
+		return Pending.Get() == &Listener;
+	});
+
+	// The entry may already be gone (removed by the invalid-listener cleanup loop, or never inserted); the
+	// identity assertion and the found/removed result come from RemoveListenerFromContainer.
+	RemoveListenerFromContainer(ListenerId, &Listener);
+	Listener.StoreListenerId(FPerceptionListenerID::InvalidID());
+}
+
+void UAIPerceptionSystem::SnapshotListeners(TArray<FPerceptionListenerSnapshot>& OutSnapshot) const
+{
+	// Produced on the game thread so it doesn't race live mutation; the snapshot is UObject-free and
+	// safe to read from any thread afterwards.
+	ensureMsgf(IsInGameThread(), TEXT("SnapshotListeners must be called on the game thread"));
+
+	OutSnapshot.Reset();
+	OutSnapshot.Reserve(ListenerContainer.Num());
+	for (const TPair<FPerceptionListenerID, FPerceptionListener>& Pair : ListenerContainer)
+	{
+		const FPerceptionListener& Listener = Pair.Value;
+
+		// Match the live processing loops: skip destroyed owners and listeners deferred-unregistered this tick.
+		if (!Listener.Listener.IsValid() || Listener.IsPendingRemoval())
+		{
+			continue;
+		}
+
+		FPerceptionListenerSnapshot& Snapshot = OutSnapshot.AddDefaulted_GetRef();
+		Snapshot.ListenerID = Listener.GetListenerID();
+		Snapshot.CachedLocation = Listener.CachedLocation;
+		Snapshot.CachedDirection = Listener.CachedDirection;
+		Snapshot.TeamIdentifier = Listener.TeamIdentifier;
+		Snapshot.Filter = Listener.Filter;
+	}
+}
+
+void UAIPerceptionSystem::AddListenerToContainer(const FPerceptionListenerID ListenerId, UAIPerceptionComponent& Listener)
+{
+	// Raw mutation must never happen mid-iteration - callers defer while iterating.
+	ensureMsgf(!IsIteratingListeners(), TEXT("AddListenerToContainer called during listener iteration; registration must defer"));
+	// ListenerId is a freshly generated id; the caller guarantees it isn't already present.
+	checkSlow(!ListenerContainer.Contains(ListenerId));
+
+	FPerceptionListener& ListenerEntry = ListenerContainer.Add(ListenerId, FPerceptionListener(Listener));
+	ListenerEntry.CacheLocation();
+	OnNewListener(ListenerContainer[ListenerId]);
+}
+
+bool UAIPerceptionSystem::RemoveListenerFromContainer(const FPerceptionListenerID ListenerId, const UAIPerceptionComponent* ExpectedListener)
+{
+	// Raw mutation must never happen mid-iteration - callers defer while iterating.
+	ensureMsgf(!IsIteratingListeners(), TEXT("RemoveListenerFromContainer called during listener iteration; removal must defer"));
+
+	// May already be gone (e.g. RemoveCurrent'd by the invalid-listener cleanup loop) - then it's a no-op.
+	if (FPerceptionListener* ListenerEntry = ListenerContainer.Find(ListenerId))
+	{
+		check(ExpectedListener == nullptr
+			|| ListenerEntry->Listener.IsValid() == false
+			|| ListenerEntry->Listener.Get() == ExpectedListener);
+
+		OnListenerRemoved(*ListenerEntry);
+		ListenerContainer.Remove(ListenerId);
+		return true;
+	}
+	return false;
+}
+
+void UAIPerceptionSystem::FlushPendingListenerChanges()
+{
+	ensureMsgf(!IsIteratingListeners(), TEXT("FlushPendingListenerChanges must run after listener iteration has finished"));
+
+	// The add/remove notifications below can open their own scoped access and enqueue further changes.
+	// Guard against re-entry (the loop below drains those) and never let those enqueues realloc the arrays
+	// we're iterating - drain into locals instead.
+	if (bFlushingListenerChanges)
+	{
+		return;
+	}
+	TGuardValue<bool> FlushGuard(bFlushingListenerChanges, true);
+
+	while (ListenersPendingRemoval.Num() > 0 || ListenersPendingRegistration.Num() > 0)
+	{
+		const TArray<FPerceptionListenerID> RemovalsToProcess = MoveTemp(ListenersPendingRemoval);
+		ListenersPendingRemoval.Reset();
+
+		const TArray<TWeakObjectPtr<UAIPerceptionComponent>> RegistrationsToProcess = MoveTemp(ListenersPendingRegistration);
+		ListenersPendingRegistration.Reset();
+
+		for (const FPerceptionListenerID& ListenerId : RemovalsToProcess)
+		{
+			RemoveListenerFromContainer(ListenerId);
+		}
+
+		for (const TWeakObjectPtr<UAIPerceptionComponent>& WeakListener : RegistrationsToProcess)
+		{
+			UAIPerceptionComponent* ListenerComp = WeakListener.Get();
+			if (ListenerComp == nullptr)
+			{
+				continue;
+			}
+
+			// InvalidID => unregistered before the flush; already present => nothing to do.
+			const FPerceptionListenerID ListenerId = ListenerComp->GetListenerId();
+			if (ListenerId == FPerceptionListenerID::InvalidID() || ListenerContainer.Contains(ListenerId))
+			{
+				continue;
+			}
+
+			AddListenerToContainer(ListenerId, *ListenerComp);
+		}
 	}
 }
 
@@ -444,16 +638,17 @@ void UAIPerceptionSystem::OnListenerRemoved(const FPerceptionListener& NewListen
 void UAIPerceptionSystem::OnListenerForgetsActor(const UAIPerceptionComponent& Listener, AActor& ActorToForget)
 {
 	const FPerceptionListenerID ListenerId = Listener.GetListenerId();
-
+	
 	if (ListenerId != FPerceptionListenerID::InvalidID())
 	{
-		FPerceptionListener& ListenerEntry = ListenerContainer[ListenerId];
-		
-		for (UAISense* Sense : Senses)
+		if (FPerceptionListener* ListenerEntry = ListenerContainer.Find(ListenerId))
 		{
-			if (Sense != nullptr && Sense->NeedsNotificationOnForgetting() && ListenerEntry.HasSense(Sense->GetSenseID()))
+			for (UAISense* Sense : Senses)
 			{
-				Sense->OnListenerForgetsActor(ListenerEntry, ActorToForget);
+				if (Sense != nullptr && Sense->NeedsNotificationOnForgetting() && ListenerEntry->HasSense(Sense->GetSenseID()))
+				{
+					Sense->OnListenerForgetsActor(*ListenerEntry, ActorToForget);
+				}
 			}
 		}
 	}
@@ -462,16 +657,17 @@ void UAIPerceptionSystem::OnListenerForgetsActor(const UAIPerceptionComponent& L
 void UAIPerceptionSystem::OnListenerForgetsAll(const UAIPerceptionComponent& Listener)
 {
 	const FPerceptionListenerID ListenerId = Listener.GetListenerId();
-
+	
 	if (ListenerId != FPerceptionListenerID::InvalidID())
 	{
-		FPerceptionListener& ListenerEntry = ListenerContainer[ListenerId];
-
-		for (UAISense* Sense : Senses)
+		if (FPerceptionListener* ListenerEntry = ListenerContainer.Find(ListenerId))
 		{
-			if (Sense != nullptr && Sense->NeedsNotificationOnForgetting() && ListenerEntry.HasSense(Sense->GetSenseID()))
+			for (UAISense* Sense : Senses)
 			{
-				Sense->OnListenerForgetsAll(ListenerEntry);
+				if (Sense != nullptr && Sense->NeedsNotificationOnForgetting() && ListenerEntry->HasSense(Sense->GetSenseID()))
+				{
+					Sense->OnListenerForgetsAll(*ListenerEntry);
+				}
 			}
 		}
 	}
@@ -512,14 +708,21 @@ bool UAIPerceptionSystem::DeliverDelayedStimuli(UAIPerceptionSystem::EDelayedSti
 	{
 		FDelayedStimulus& DelayedStimulus = DelayedStimuli[Index];
 		
-		if (DelayedStimulus.ListenerId != FPerceptionListenerID::InvalidID() && ListenerContainer.Contains(DelayedStimulus.ListenerId))
+		if (DelayedStimulus.ListenerId != FPerceptionListenerID::InvalidID())
 		{
-			FPerceptionListener& ListenerEntry = ListenerContainer[DelayedStimulus.ListenerId];
-			// this has been already checked during tick, so if it's no longer the case then it's a bug
-			check(ListenerEntry.Listener.IsValid());
-
-			// deliver
-			ListenerEntry.RegisterStimulus(DelayedStimulus.Instigator.Get(), DelayedStimulus.Stimulus);
+			if (FPerceptionListener* ListenerEntry = ListenerContainer.Find(DelayedStimulus.ListenerId))
+			{
+				// Skip a destroyed owner, or a listener that deferred-unregistered this tick (still in the
+				// map, weak ptr still valid, flagged for removal).
+				// Gate independent of FPerceptionListener::RegisterStimulus: the delayed path
+				// (RegisterDelayedStimulus, used by the Hearing senses) stores a raw ListenerId with no flag
+				// check, so this is what keeps a flagged listener out of it. Keep it.
+				if (ListenerEntry->Listener.IsValid() && !ListenerEntry->IsPendingRemoval())
+				{
+					// deliver
+					ListenerEntry->RegisterStimulus(DelayedStimulus.Instigator.Get(), DelayedStimulus.Stimulus);
+				}
+			}
 		}
 
 		++Index;

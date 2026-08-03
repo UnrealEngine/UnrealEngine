@@ -64,16 +64,18 @@ FPerceptionListener::FPerceptionListener()
 	: CachedLocation(FVector::ZeroVector)
 	, CachedDirection(FVector::UpVector)
 	, bHasStimulusToProcess(false)
+	, bPendingRemoval(false)
 	, ListenerID(FPerceptionListenerID::InvalidID())
 {
 
 }
 
-FPerceptionListener::FPerceptionListener(UAIPerceptionComponent& InListener) 
+FPerceptionListener::FPerceptionListener(UAIPerceptionComponent& InListener)
 	: Listener(&InListener)
 	, CachedLocation(FVector::ZeroVector)
 	, CachedDirection(FVector::UpVector)
 	, bHasStimulusToProcess(false)
+	, bPendingRemoval(false)
 	, ListenerID(FPerceptionListenerID::InvalidID())
 {
 	UpdateListenerProperties(InListener);
@@ -99,6 +101,14 @@ void FPerceptionListener::UpdateListenerProperties(UAIPerceptionComponent& InLis
 
 void FPerceptionListener::RegisterStimulus(AActor* Source, const FAIStimulus& Stimulus)
 {
+	// Drop stimuli flagged for deferred removal: ProcessStimuli skips this entry, so anything queued now
+	// never drains and would resurface against a later registration of the same component.
+	if (IsPendingRemoval())
+	{
+		UE_LOG(LogAIPerception, VeryVerbose, TEXT("FPerceptionListener::RegisterStimulus: dropping stimulus for listener '%s' - pending deferred removal."), *GetBodyActorName().ToString());
+		return;
+	}
+
 	bHasStimulusToProcess = true;
 	Listener->RegisterStimulus(Source, Stimulus);
 }

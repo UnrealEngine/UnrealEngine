@@ -91,7 +91,8 @@ void UAISense_Touch::OnListenerRemovedImpl(const FPerceptionListener& RemovedLis
 
 float UAISense_Touch::Update()
 {
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 
 	for (const FAITouchEvent& Event : RegisteredEvents)
 	{

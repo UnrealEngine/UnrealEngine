@@ -25,7 +25,8 @@ UAISense_Team::UAISense_Team(const FObjectInitializer& ObjectInitializer) :
 
 float UAISense_Team::Update()
 {
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 	
 	for (AIPerception::FListenerMap::TIterator ListenerIt(ListenersMap); ListenerIt; ++ListenerIt)
 	{

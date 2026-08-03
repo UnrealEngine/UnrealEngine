@@ -9,6 +9,7 @@
 #include "AIPerceptionTypes.generated.h"
 
 class UAIPerceptionComponent;
+class UAIPerceptionSystem;
 class UAISense;
 
 //////////////////////////////////////////////////////////////////////////
@@ -257,6 +258,10 @@ struct FPerceptionListener
 private:
 	uint32 bHasStimulusToProcess : 1;
 
+	/** Set when a deferred UnregisterListener has queued this entry for removal; the perception system's
+	 *  own processing loops skip it. */
+	uint32 bPendingRemoval : 1;
+
 	FPerceptionListenerID ListenerID;
 
 	AIMODULE_API FPerceptionListener();
@@ -270,10 +275,20 @@ public:
 
 	AIMODULE_API void CacheLocation();
 
+	/**
+	 * Queues a stimulus against this listener's owning component. Silently dropped (VeryVerbose log only, no
+	 * return signal) once the listener is flagged for deferred removal - see IsPendingRemoval().
+	 */
 	AIMODULE_API void RegisterStimulus(AActor* Source, const FAIStimulus& Stimulus);
 
 	inline bool HasAnyNewStimuli() const { return bHasStimulusToProcess; }
 	AIMODULE_API void ProcessStimuli();
+
+	/** True once a deferred unregister has queued this listener for removal. */
+	inline bool IsPendingRemoval() const
+	{
+		return bPendingRemoval;
+	}
 
 	inline bool HasSense(FAISenseID SenseID) const { return Filter.ShouldRespondToChannel(SenseID); }
 
@@ -294,6 +309,26 @@ private:
 	friend class UAIPerceptionSystem;
 	inline void SetListenerID(FPerceptionListenerID InListenerID) { ListenerID = InListenerID; }
 	inline void MarkForStimulusProcessing() { bHasStimulusToProcess = true; }
+	// UnregisterListener also invalidates the owning component's stored id right after flagging, so no later
+	// Find resolves back to a flagged entry. Load-bearing - keep the two steps together.
+	inline void MarkPendingRemoval()
+	{
+		bPendingRemoval = true;
+	}
+};
+
+/**
+ * Read-only, UObject-free copy of a listener's perception-relevant state, produced by
+ * UAIPerceptionSystem::SnapshotListeners on the game thread. Holds no object references, so it stays
+ * valid and safe to read from any thread once the snapshot has been taken.
+ */
+struct FPerceptionListenerSnapshot
+{
+	FPerceptionListenerID ListenerID;
+	FVector CachedLocation = FVector::ZeroVector;
+	FVector CachedDirection = FVector::ForwardVector;
+	FGenericTeamId TeamIdentifier;
+	FPerceptionChannelAllowList Filter;
 };
 
 struct FPerceptionStimuliSource
@@ -306,3 +341,34 @@ namespace AIPerception
 {
 	typedef TMap<FPerceptionListenerID, FPerceptionListener> FListenerMap;
 }
+
+/**
+ * Scoped, non-copyable handle to a UAIPerceptionSystem's listener map. For the handle's lifetime it
+ * raises the owning system's listener-iteration depth, so listener registrations/unregistrations
+ * triggered from perception callbacks defer their container mutation instead of invalidating a live
+ * iterator. Handles nest: the system defers while any handle is alive.
+ *
+ * Keep it as a named local for the whole iteration: binding Get() through a temporary would drop the
+ * depth at the end of the full expression, before the loop runs.
+ */
+struct [[nodiscard]] FScopedListenerContainerAccess : public FNoncopyable
+{
+	/** Raises the owning system's listener-iteration depth. Must be constructed on the game thread. */
+	AIMODULE_API explicit FScopedListenerContainerAccess(UAIPerceptionSystem& InSystem);
+
+	/** Lowers the owning system's listener-iteration depth. */
+	AIMODULE_API ~FScopedListenerContainerAccess();
+
+	/** The listener map, safe to iterate for this handle's lifetime. */
+	AIPerception::FListenerMap& Get() const
+	{
+		return Container;
+	}
+
+private:
+	/** Owning perception system whose iteration depth is held raised. */
+	UAIPerceptionSystem& System;
+
+	/** The system's listener map, exposed through Get(). */
+	AIPerception::FListenerMap& Container;
+};

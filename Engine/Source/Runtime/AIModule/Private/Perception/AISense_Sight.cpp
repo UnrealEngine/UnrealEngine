@@ -317,7 +317,8 @@ float UAISense_Sight::Update()
 	QueryOperations.Reserve(InitialInvalidItemsSize);
 	InvalidTargets.Reserve(InitialInvalidItemsSize);
 
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 
 	int32 InRangeItr = 0;
 	int32 OutOfRangeItr = 0;
@@ -669,7 +670,8 @@ void UAISense_Sight::OnPendingQueryProcessed(const int32 SightQueryIndex, const 
 	FAISightQuery SightQuery = SightQueriesPending[SightQueryIndex];
 	SightQueriesPending.RemoveAtSwap(SightQueryIndex, EAllowShrinking::No);
 
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 	FPerceptionListener* Listener = ListenersMap.Find(SightQuery.ObserverId);
 	if (Listener == nullptr)
 	{
@@ -750,7 +752,8 @@ void UAISense_Sight::UnregisterSource(AActor& SourceActor)
 
 		// notify all interested observers that this source is no longer
 		// visible		
-		AIPerception::FListenerMap& ListenersMap = *GetListeners();
+		FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+		AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 		auto RemoveQuery = [this,&ListenersMap,&AsTargetId,&TargetActor](TArray<FAISightQuery>& SightQueries, const int32 QueryIndex)->EReverseForEachResult
 		{
 			FAISightQuery* SightQuery = &SightQueries[QueryIndex];
@@ -809,7 +812,8 @@ bool UAISense_Sight::RegisterTarget(AActor& TargetActor, const TFunction<void(FA
 
 	// generate all pairs and add them to current Sight Queries
 	bool bNewQueriesAdded = false;
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 	const FVector TargetLocation = TargetActor.GetActorLocation();
 
 	for (AIPerception::FListenerMap::TConstIterator ItListener(ListenersMap); ItListener; ++ItListener)

@@ -137,8 +137,14 @@ protected:
 
 	AIMODULE_API void SetSenseID(FAISenseID Index);
 
+	/** Returns a scoped handle to the listener map. Keep it as a named local for the whole iteration:
+	 *	while it is alive, listener add/removes triggered from callbacks defer instead of invalidating a
+	 *	live iterator. */
+	AIMODULE_API FScopedListenerContainerAccess GetListenersScoped();
+
 	/** returning pointer rather then a reference to prevent users from
 	 *	accidentally creating copies by creating non-reference local vars */
+	UE_DEPRECATED_FORGAME(6.0, "Use GetListenersScoped() so listener iteration is guarded against mid-iteration container mutation.")
 	AIMODULE_API AIPerception::FListenerMap* GetListeners();
 
 	/** To be called only for BP-generated classes */

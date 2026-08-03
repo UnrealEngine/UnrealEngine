@@ -40,7 +40,11 @@ public:
 	AIMODULE_API virtual TStatId GetStatId() const override;
 	// FTickableGameObject end
 
-protected:	
+protected:
+	// Iterate only through GetListenersScoped() so listener add/removes triggered mid-iteration defer
+	// instead of invalidating the iterator. Direct access is deprecated for game/licensee code and will
+	// be made private in a future release.
+	UE_DEPRECATED_FORGAME(6.0, "Access the listener map via GetListenersScoped() / FScopedListenerContainerAccess instead.")
 	AIPerception::FListenerMap ListenerContainer;
 
 	UPROPERTY()
@@ -89,6 +93,19 @@ public:
 	/** Registers listener if not registered */
 	AIMODULE_API void UpdateListener(UAIPerceptionComponent& Listener);
 	AIMODULE_API void UnregisterListener(UAIPerceptionComponent& Listener);
+
+	/** Returns a scoped handle to the listener map. Keep it as a named local for the whole iteration:
+	 *	while it is alive, listener add/removes triggered from callbacks defer instead of invalidating a
+	 *	live iterator. */
+	AIMODULE_API FScopedListenerContainerAccess GetListenersScoped();
+
+	/** returning a reference to prevent users from accidentally creating copies */
+	UE_DEPRECATED_FORGAME(6.0, "Use GetListenersScoped() so listener iteration is guarded against mid-iteration container mutation.")
+	AIMODULE_API AIPerception::FListenerMap& GetListenersMap();
+
+	/** Copies the thread-safe listener fields into OutSnapshot. Must be called on the game thread; the
+	 *	resulting snapshot holds no object references and is safe to read from any thread afterwards. */
+	AIMODULE_API void SnapshotListeners(TArray<FPerceptionListenerSnapshot>& OutSnapshot) const;
 
 	template<typename FEventClass, typename FSenseClass = typename FEventClass::FSenseClass>
 	void OnEvent(const FEventClass& Event)
@@ -194,12 +211,11 @@ protected:
 	AIMODULE_API void OnListenerRemoved(const FPerceptionListener& UpdatedListener);
 	AIMODULE_API void PerformSourceRegistration();
 
-	/** Returns true if aging resulted in tagging any of the listeners to process 
+	/** Returns true if aging resulted in tagging any of the listeners to process
 	 *	its stimuli (@see MarkForStimulusProcessing)*/
 	AIMODULE_API bool AgeStimuli(const float Amount);
 
 	friend class UAISense;
-	inline AIPerception::FListenerMap& GetListenersMap() { return ListenerContainer; }
 
 	friend class UAISystem;
 	AIMODULE_API virtual void OnNewPawn(APawn& Pawn);
@@ -210,6 +226,38 @@ protected:
 private:
 	/** cached world's timestamp */
 	double CurrentTime;
+
+	/** Nesting depth of active listener iterations (see FScopedListenerContainerAccess). While non-zero,
+	 *  listener add/remove is deferred instead of mutating ListenerContainer mid-iteration. */
+	uint32 ListenerIterationDepth;
+
+	/** True while ListenerContainer is being iterated, so structural changes must defer. */
+	bool IsIteratingListeners() const
+	{
+		return ListenerIterationDepth > 0;
+	}
+
+	/** Listeners whose removal was deferred while iterating; drained by FlushPendingListenerChanges. */
+	TArray<FPerceptionListenerID> ListenersPendingRemoval;
+
+	/** Listeners whose registration was deferred while iterating; drained by FlushPendingListenerChanges. */
+	TArray<TWeakObjectPtr<UAIPerceptionComponent>> ListenersPendingRegistration;
+
+	/** Guards FlushPendingListenerChanges against re-entry from its own add/remove notifications. */
+	bool bFlushingListenerChanges = false;
+
+	/** Adds a listener entry to ListenerContainer and notifies the senses. */
+	void AddListenerToContainer(FPerceptionListenerID ListenerId, UAIPerceptionComponent& Listener);
+
+	/** Removes ListenerId from ListenerContainer, notifying the senses. Returns true if an entry was found
+	 *  and removed. When ExpectedListener is non-null, asserts the stored entry is that component (or has
+	 *  already been invalidated). */
+	bool RemoveListenerFromContainer(FPerceptionListenerID ListenerId, const UAIPerceptionComponent* ExpectedListener = nullptr);
+
+	/** Applies listener add/removes deferred during iteration; no-op when nothing is pending. */
+	void FlushPendingListenerChanges();
+
+	friend struct FScopedListenerContainerAccess;
 };
 
 //////////////////////////////////////////////////////////////////////////

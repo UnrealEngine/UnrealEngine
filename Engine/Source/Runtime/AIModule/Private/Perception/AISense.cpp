@@ -59,10 +59,17 @@ void UAISense::PostInitProperties()
 	}
 }
 
-AIPerception::FListenerMap* UAISense::GetListeners() 
+FScopedListenerContainerAccess UAISense::GetListenersScoped()
 {
 	check(PerceptionSystemInstance);
-	return &(PerceptionSystemInstance->GetListenersMap());
+	return PerceptionSystemInstance->GetListenersScoped();
+}
+
+AIPerception::FListenerMap* UAISense::GetListeners()
+{
+	check(PerceptionSystemInstance);
+	// Deprecated: returns the raw, unguarded map. Prefer GetListenersScoped() for mid-iteration safety.
+	return &(PerceptionSystemInstance->ListenerContainer);
 }
 
 void UAISense::OnNewPawn(APawn& NewPawn)

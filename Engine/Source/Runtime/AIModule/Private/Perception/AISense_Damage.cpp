@@ -80,7 +80,8 @@ UAISense_Damage::UAISense_Damage(const FObjectInitializer& ObjectInitializer) : 
 
 float UAISense_Damage::Update()
 {
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 
 	for (const FAIDamageEvent& Event : RegisteredEvents)
 	{
@@ -90,12 +91,15 @@ float UAISense_Damage::Update()
 			UAIPerceptionComponent* PerceptionComponent = PerceptionListener->GetPerceptionComponent();
 			if (PerceptionComponent != nullptr && PerceptionComponent->GetListenerId().IsValid())
 			{
-				// this has to succeed, will assert a failure
-				FPerceptionListener& Listener = ListenersMap[PerceptionComponent->GetListenerId()];
-
-				if (Listener.HasSense(GetSenseID()))
+				// Find, not operator[]: a component awaiting deferred registration has a valid id but isn't in
+				// the map yet, and operator[] would insert a default entry mid-iteration and risk rehashing the
+				// map under a live listener iterator. A miss is fine - the listener registers at the next flush.
+				if (FPerceptionListener* Listener = ListenersMap.Find(PerceptionComponent->GetListenerId()))
 				{
-					Listener.RegisterStimulus(Event.Instigator, FAIStimulus(*this, Event.Amount, Event.Location, Event.HitLocation, FAIStimulus::SensingSucceeded, Event.Tag));
+					if (Listener->HasSense(GetSenseID()))
+					{
+						Listener->RegisterStimulus(Event.Instigator, FAIStimulus(*this, Event.Amount, Event.Location, Event.HitLocation, FAIStimulus::SensingSucceeded, Event.Tag));
+					}
 				}
 			}
 		}

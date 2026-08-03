@@ -122,7 +122,8 @@ void UAISense_Hearing::OnListenerRemovedImpl(const FPerceptionListener& RemovedL
 
 float UAISense_Hearing::Update()
 {
-	AIPerception::FListenerMap& ListenersMap = *GetListeners();
+	FScopedListenerContainerAccess ListenersAccess = GetListenersScoped();
+	AIPerception::FListenerMap& ListenersMap = ListenersAccess.Get();
 	UAIPerceptionSystem* PerceptionSys = GetPerceptionSystem();
 	const float SpeedOfSoundSqScalar = SpeedOfSoundSq > 0.f ? 1.f / SpeedOfSoundSq : 0.f;
 
