@@ -2,6 +2,7 @@
 
 #include "NetworkPredictionSettings.h"
 #include "Engine/Engine.h"
+#include "NetworkPredictionLog.h"
 #include "NetworkPredictionWorldManager.h"
 #include "UObject/UObjectIterator.h"
 #include "GameFramework/HUD.h"
@@ -15,6 +16,19 @@
 void UNetworkPredictionSettingsObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// The tick groups only have to hold their relative order when the phases are actually scheduled as tick functions,
+	// so this is only worth complaining about in PhasedTickFunctions. Reported at edit time because the alternative is
+	// discovering it at PIE, where OnWorldBeginPlay quietly falls back to UnifiedWorldPreActorTick and the tick groups
+	// configured here simply never take effect.
+	//
+	// Deliberately not gated on which property changed: the ordering can also be broken by switching TickPhaseMode into
+	// PhasedTickFunctions while the groups still hold values left over from an earlier edit.
+	if (Settings.TickPhaseMode == ENetworkPredictionTickPhaseMode::PhasedTickFunctions && !Settings.AreTickGroupsCorrectlyOrdered())
+	{
+		UE_LOGF(LogNetworkPrediction, Error, "Tick groups are out of order (ProduceInput: %d, Simulation: %d, FinalizeFrame: %d). ProduceInput must be <= Simulation and Simulation must be <= FinalizeFrame. PhasedTickFunctions will fall back to UnifiedWorldPreActorTick until this is corrected.",
+			(int32)Settings.ProduceInputTickGroup.GetValue(), (int32)Settings.SimulationTickGroup.GetValue(), (int32)Settings.FinalizeFrameTickGroup.GetValue());
+	}
 
 	for (TObjectIterator<UNetworkPredictionWorldManager> It; It; ++It)
 	{

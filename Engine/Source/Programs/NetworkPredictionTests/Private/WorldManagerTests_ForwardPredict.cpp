@@ -7,15 +7,22 @@
 #include "NetworkPredictionProxy.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 namespace UE::Net::Private
 {
 
 constexpr int32 PredictionTestFixedFrameRate = 60;
 
+// Every scenario below runs twice, once per scheduling path. Both are expected to produce identical results: the
+// phase split is meant to change only when the work happens in the frame, never what the work is.
+#define GENERATE_NP_TICK_PHASE_MODE() GENERATE(ENetworkPredictionTickPhaseMode::UnifiedWorldPreActorTick, ENetworkPredictionTickPhaseMode::PhasedTickFunctions)
+
 TEST_CASE("NetworkPrediction, single authority object")
 {
-	FNetPredictionTestWorld TestWorld(nullptr, NM_DedicatedServer);
+	const ENetworkPredictionTickPhaseMode TickPhaseMode = GENERATE_NP_TICK_PHASE_MODE();
+
+	FNetPredictionTestWorld TestWorld(nullptr, NM_DedicatedServer, TickPhaseMode);
 
 	FNetPredictionTestDriver SimObject(TestWorld.WorldManager, NM_DedicatedServer, nullptr, nullptr);
 	SimObject.Proxy.InitForNetworkRole(ENetRole::ROLE_Authority, false);
@@ -94,9 +101,9 @@ struct FSingleSimulatedObjectWorld
 
 	FNetPredictionTestObject SimObject;
 
-	FSingleSimulatedObjectWorld(ENetRole ClientRole)
-		: ServerWorld(nullptr, NM_DedicatedServer)
-		, ClientWorld(nullptr, NM_Client)
+	FSingleSimulatedObjectWorld(ENetRole ClientRole, ENetworkPredictionTickPhaseMode TickPhaseMode)
+		: ServerWorld(nullptr, NM_DedicatedServer, TickPhaseMode)
+		, ClientWorld(nullptr, NM_Client, TickPhaseMode)
 		, SimObject(ServerWorld.WorldManager, ClientWorld.WorldManager, ClientRole)
 	{
 	}
@@ -123,7 +130,7 @@ TEST_CASE("NetworkPrediction, one sim proxy object updates sim state on client",
 {
 	constexpr ENetRole ClientRole = ENetRole::ROLE_SimulatedProxy;
 
-	FSingleSimulatedObjectWorld TestWorld(ENetRole::ROLE_SimulatedProxy);
+	FSingleSimulatedObjectWorld TestWorld(ENetRole::ROLE_SimulatedProxy, GENERATE_NP_TICK_PHASE_MODE());
 
 	float ExpectedAutoCounterValue = 0.0f;
 
@@ -156,7 +163,7 @@ TEST_CASE("NetworkPrediction, one autonomous proxy object updates sim state on c
 	ON_SCOPE_EXIT { NetworkPredictionCVars::EnableTimeDilation->Set(bDefaultEnableTimeDilation); };
 
 	constexpr ENetRole ClientRole = ENetRole::ROLE_AutonomousProxy;
-	FSingleSimulatedObjectWorld TestWorld(ENetRole::ROLE_AutonomousProxy);
+	FSingleSimulatedObjectWorld TestWorld(ENetRole::ROLE_AutonomousProxy, GENERATE_NP_TICK_PHASE_MODE());
 
 	float ExpectedServerAutoCounterValue = 0.0f;
 

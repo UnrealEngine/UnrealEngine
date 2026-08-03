@@ -5,6 +5,7 @@
 
 #include "Services/NetworkPredictionServiceRegistry.h"
 #include "NetworkPredictionSerialization.h"
+#include "NetworkPredictionTickFunctions.h"
 
 #include "NetworkPredictionWorldManager.generated.h"
 
@@ -35,6 +36,8 @@ public:
 	// Subsystem Init/Deinit
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
+	UE_API virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	UE_API virtual void OnWorldEndPlay(UWorld& InWorld) override;
 
 	// Returns unique ID for a new simulation instance regardless of type.
 	// Clients set bForClient to get a negative, temp ID to use until server version comes in
@@ -94,7 +97,30 @@ public:
 
 	const FFixedTickState& GetFixedTickState() const { return FixedTickState; }
 	const FVariableTickState& GetVariableTickState() const { return VariableTickState; }
-	
+
+	// How this world's phases are actually being scheduled. Resolved once during startup rather than read from
+	// Settings, because settings can be edited while the world runs and switching schedulers mid frame would
+	// leave a partially advanced frame stranded between the two paths.
+	ENetworkPredictionTickPhaseMode GetTickPhaseMode() const { return ResolvedTickPhaseMode; }
+
+	// Phase tick functions, for systems that want to order themselves against a specific phase.
+	// Null unless the phase is actually registered with the tick graph, which only happens in
+	// ENetworkPredictionTickPhaseMode::PhasedTickFunctions
+	FTickFunction* GetProduceInputTickFunction()
+	{
+		return ProduceInputTickFunction.IsTickFunctionRegistered() ? &ProduceInputTickFunction : nullptr;
+	}
+
+	FTickFunction* GetSimulationTickFunction()
+	{
+		return SimulationTickFunction.IsTickFunctionRegistered() ? &SimulationTickFunction : nullptr;
+	}
+
+	FTickFunction* GetFinalizeFrameTickFunction()
+	{
+		return FinalizeFrameTickFunction.IsTickFunctionRegistered() ? &FinalizeFrameTickFunction : nullptr;
+	}
+
 private:
 
 	FNetworkPredictionSettings Settings;
@@ -107,6 +133,53 @@ private:
 	UE_API void ReconcileSimulationsPostNetworkUpdate();
 	UE_API void BeginNewSimulationFrame(UWorld* InWorld, ELevelTick InLevelTick, float InDeltaSeconds);
 
+	// ---------------------------------------
+	//	Phase building blocks
+	//
+	// The phases are composed from these so that both tick phase modes share one implementation. Note that the
+	// two modes call them in different orders: UnifiedWorldPreActorTick interleaves the fixed input polling with
+	// the fixed tick loop exactly as it always has, whereas PhasedTickFunctions hoists the first poll of the
+	// frame into the ProduceInput phase so it can sit in its own tick group.
+	// ---------------------------------------
+
+	void LockServicesForFrame();
+	void DrainDeferredServiceConfig();
+
+	void AccumulateFixedTickTime();
+	bool IsFixedTickStepDue() const;
+	void ProduceFixedTickInput();
+	void TickFixedSimulations(bool bProduceInputForFirstStep);
+
+	void AccumulateIndependentTickTime();
+	void ProduceIndependentTickInput();
+	void TickIndependentSimulations();
+
+	void RunInterpolation();
+	void FinalizeSimulations();
+	void CallServerRPCs();
+
+	// Returns false if the tick functions could not be registered, in which case the caller is expected to fall
+	// back to the OnWorldPreActorTick delegate rather than leave the world without a scheduler.
+	bool RegisterPhaseTickFunctions(UWorld& InWorld);
+	bool RegisterPhaseTickFunction(FTickFunction& TickFunction, ETickingGroup TickGroup, ULevel* Level, const TCHAR* PhaseName);
+	void UnregisterPhaseTickFunctions();
+
+	void BindBeginNewSimulationFrameDelegate();
+
+	// The three phases of a simulation frame: driven by the phase tick functions in PhasedTickFunctions, and back to
+	// back by BeginNewSimulationFrame_Internal in UnifiedWorldPreActorTick
+	friend struct FNetworkPredictionProduceInputTickFunction;
+	friend struct FNetworkPredictionSimulationTickFunction;
+	friend struct FNetworkPredictionFinalizeFrameTickFunction;
+	//
+	// DeltaTimeSeconds must be the world's dilated and clamped delta, which is what both the phase tick functions and
+	// OnWorldPreActorTick are handed. The raw value from OnWorldTickStart is not interchangeable: UWorld::Tick applies
+	// time dilation and frame time clamping between the two, so advancing on the raw delta would make PhasedTickFunctions
+	// simulate at a different rate than UnifiedWorldPreActorTick whenever slomo or a frame time clamp is active.
+	UE_API void ProduceInputPhase(float DeltaTimeSeconds);
+	UE_API void SimulationTickPhase(float DeltaTimeSeconds);
+	UE_API void FinalizeFramePhase(float DeltaTimeSeconds);
+
 	// For ease of unit testing
 	friend struct UE::Net::Private::FNetPredictionTestWorld;
 	UE_API void OnWorldPreTick_Internal(float InDeltaSeconds, float InFixedFrameRate);
@@ -116,6 +189,29 @@ private:
 	FDelegateHandle PreTickDispatchHandle;
 	FDelegateHandle PostTickDispatchHandle;
 	FDelegateHandle PreWorldActorTickHandle;
+
+	FNetworkPredictionProduceInputTickFunction ProduceInputTickFunction;
+	FNetworkPredictionSimulationTickFunction SimulationTickFunction;
+	FNetworkPredictionFinalizeFrameTickFunction FinalizeFrameTickFunction;
+
+	ENetworkPredictionTickPhaseMode ResolvedTickPhaseMode = ENetworkPredictionTickPhaseMode::UnifiedWorldPreActorTick;
+
+	// World delta for the frame being simulated, already dilated and clamped by UWorld::Tick. Written by whichever entry
+	// point is driving the frame -- BeginNewSimulationFrame_Internal, or each individual phase -- so that every helper
+	// below advances time by the same amount.
+	//
+	// Deliberately not captured in OnWorldPreTick: that runs from OnWorldTickStart, before UWorld::Tick applies dilation
+	// and clamping, so the delta available there is the raw one.
+	float CachedFrameDeltaTimeSeconds = 0.f;
+
+	// Whether ProduceInputPhase already produced the input cmd for this frame's first fixed step, so that
+	// SimulationTickPhase knows not to poll for it again. Single-sourcing the decision here keeps the poll count
+	// tied to the step count without depending on nothing having touched the fixed tick accumulator in between.
+	// Unused by UnifiedWorldPreActorTick, which polls inline in the loop.
+	//
+	// Describes a single frame: SimulationTickPhase consumes it and resets it, so that a frame where ProduceInputPhase
+	// does not run cannot inherit a stale true and tick its first step on the previous frame's input cmd.
+	bool bFixedInputProducedThisFrame = false;
 
 	int32 InstanceSpawnCounter = 1;
 	int32 TempClientSpawnCount = -2; // negative IDs for client to use before getting server assigned id

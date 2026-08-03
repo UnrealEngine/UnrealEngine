@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Engine/EngineBaseTypes.h"
 #include "NetworkPredictionConfig.h"
 #include "Templates/SubclassOf.h"
 
@@ -21,6 +22,36 @@ struct FNetworkPredictionSettings
 	// Replicated Manager class
 	UPROPERTY(config, EditAnywhere, Category = Global)
 	TSubclassOf<ANetworkPredictionReplicatedManager> ReplicatedManagerClassOverride;
+
+	// ------------------------------------------------------------------------------------------
+
+	// How the tick phases are scheduled within the game frame. This is resolved once when a world starts up,
+	// so changing it while a world is running has no effect until that world is reloaded. Changing this from the
+	// default is experimental.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental))
+	ENetworkPredictionTickPhaseMode TickPhaseMode = ENetworkPredictionTickPhaseMode::UnifiedWorldPreActorTick;
+
+	// Tick group that produces the input cmd for the upcoming simulation step.
+	// Must be <= SimulationTickGroup.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental, EditCondition="TickPhaseMode==ENetworkPredictionTickPhaseMode::PhasedTickFunctions", EditConditionHides))
+	TEnumAsByte<ETickingGroup> ProduceInputTickGroup = TG_PrePhysics;
+
+	// Tick group that advances the simulation.
+	// Must be >= ProduceInputTickGroup and <= FinalizeFrameTickGroup.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental, EditCondition="TickPhaseMode==ENetworkPredictionTickPhaseMode::PhasedTickFunctions", EditConditionHides))
+	TEnumAsByte<ETickingGroup> SimulationTickGroup = TG_PrePhysics;
+
+	// Tick group that interpolates, finalizes the frame onto the drivers, and sends the server RPCs.
+	// Must be >= SimulationTickGroup.
+	UPROPERTY(config, EditAnywhere, Category = TickConfiguration, meta=(Experimental, EditCondition="TickPhaseMode==ENetworkPredictionTickPhaseMode::PhasedTickFunctions", EditConditionHides))
+	TEnumAsByte<ETickingGroup> FinalizeFrameTickGroup = TG_PrePhysics;
+
+	// Returns whether the configured tick groups keep the phases in their required relative order.
+	bool AreTickGroupsCorrectlyOrdered() const
+	{
+		return ProduceInputTickGroup.GetValue() <= SimulationTickGroup.GetValue()
+			&& SimulationTickGroup.GetValue() <= FinalizeFrameTickGroup.GetValue();
+	}
 
 	// ------------------------------------------------------------------------------------------
 

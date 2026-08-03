@@ -7,6 +7,7 @@
 #include "NetworkPredictionSerialization.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 namespace UE::Net::Private
 {
@@ -19,9 +20,9 @@ struct FTestPossession
 	FNetPredictionTestObject Object1;
 	FNetPredictionTestObject Object2;
 
-	FTestPossession(UNetworkPredictionSettingsObject* Settings)
-		: ServerWorld(Settings, NM_DedicatedServer)
-		, ClientWorld(Settings, NM_Client)
+	FTestPossession(UNetworkPredictionSettingsObject* Settings, ENetworkPredictionTickPhaseMode TickPhaseMode)
+		: ServerWorld(Settings, NM_DedicatedServer, TickPhaseMode)
+		, ClientWorld(Settings, NM_Client, TickPhaseMode)
 		, Object1(ServerWorld.WorldManager, ClientWorld.WorldManager, ROLE_AutonomousProxy)
 		, Object2(ServerWorld.WorldManager, ClientWorld.WorldManager, ROLE_SimulatedProxy)
 	{
@@ -60,7 +61,8 @@ TEST_CASE("NetworkPrediction interpolation mode, one simulated proxy", "[possess
 	UNetworkPredictionSettingsObject* Settings = NewObject<UNetworkPredictionSettingsObject>();
 	Settings->Settings.SimulatedProxyNetworkLOD = ENetworkLOD::Interpolated;
 
-	FTestPossession Worlds(Settings);
+	// Runs once per scheduling path; the phase split must not change interpolation results.
+	FTestPossession Worlds(Settings, GENERATE(ENetworkPredictionTickPhaseMode::UnifiedWorldPreActorTick, ENetworkPredictionTickPhaseMode::PhasedTickFunctions));
 		
 	Worlds.Object1.ServerObject.DebugName = TEXT("Obj1Server");
 	Worlds.Object1.ClientObject.DebugName = TEXT("Obj1Client");
