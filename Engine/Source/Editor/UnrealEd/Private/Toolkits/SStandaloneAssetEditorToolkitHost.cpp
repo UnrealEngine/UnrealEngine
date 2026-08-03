@@ -33,6 +33,9 @@ void SStandaloneAssetEditorToolkitHost::Construct( const SStandaloneAssetEditorT
 
 	// Asset editors have non-unique names. For example every material editor is just "MaterialEditor" so the base app name plus a unique number to generate uniqueness. This number is not used across sessions and should never be saved.
 	StatusBarName = FName(AppName, ++StatusBarIdGenerator);
+	// The docking system builds this app's status bar itself, so hand its creation options to the tab manager
+	// now (alongside the name) for the docking path to pick up when it creates the bar.
+	InTabManager->SetStatusBarName(StatusBarName, InArgs._StatusBarCreationOptions);
 
 	MyTabManager = InTabManager;
 
@@ -197,53 +200,22 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 
 	checkf(RestoredUI.IsValid(), TEXT("The layout must have a primary dock area"));
 
-	UE::Editor::Toolbars::ECreateStatusBarOptions StatusBarCreationOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default;
-	if (HostedAssetEditorToolkit.IsValid())
-	{
-		StatusBarCreationOptions = HostedAssetEditorToolkit->GetStatusBarCreationOptions();
-	}
-
 	TSharedRef<SWidget> AssetEditorContent = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.Padding(FMargin(0.0f, 0.0f, 0.0f, 2.0f))
 		.AutoHeight()
 		.Expose(ToolbarSlot)
 		+ SVerticalBox::Slot()
-		.Padding(4.f, 2.f, 4.f, 2.f)
+		.Padding(4.f, 2.f, 4.f, 0.f)
 		.FillHeight(1.0f)
 		[
 			RestoredUI.ToSharedRef()
 		];
 
 
-	/**
-	 * The ordering is important here, otherwise the status bar won't have a summon tab in PanelDrawer widget.
-	 * The layout and panel drawer area must be restored before creating the status bar.
-	 */
-	if (TSharedPtr<SWidget> PanelDrawer = MyTabManager->RestorePanelDrawer(AssetEditorContent, ParentWindow.ToSharedRef()))
-	{
-		AssetEditorContent = PanelDrawer.ToSharedRef();
-	}
-
-	if (IStatusBarService* StatusBarService = GetStatusBarService())
-	{
-		StatusBarWidget = StatusBarService->MakeStatusBarWidget(StatusBarName, HostTab.ToSharedRef(), StatusBarCreationOptions);
-	}
-
 	this->ChildSlot
 	[
-		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.FillHeight(1.f)
-		[
-			AssetEditorContent
-		]
-		+ SVerticalBox::Slot()
-		.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-		.AutoHeight()
-		[
-			StatusBarWidget.IsValid() ? StatusBarWidget.ToSharedRef() : SNullWidget::NullWidget
-		]
+		AssetEditorContent
 	];
 }
 
@@ -319,12 +291,11 @@ void SStandaloneAssetEditorToolkitHost::SetToolbar(TSharedPtr<SWidget> Toolbar)
 
 void SStandaloneAssetEditorToolkitHost::RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex)
 {
-	if (StatusBarWidget.IsValid())
+	// Guard the service, consistent with the destructor: this can run late enough that the status bar
+	// service isn't available (and the bar is built by the docking system, so there's nothing else to gate on).
+	if (IStatusBarService* StatusBarService = GetStatusBarService())
 	{
-		if (IStatusBarService* StatusBarService = GetStatusBarService())
-		{
-			StatusBarService->RegisterDrawer(StatusBarName, MoveTemp(Drawer), SlotIndex);
-		}
+		StatusBarService->RegisterDrawer(StatusBarName, MoveTemp(Drawer), SlotIndex);
 	}
 }
 
@@ -354,7 +325,14 @@ void SStandaloneAssetEditorToolkitHost::UnbindEditorCloseRequestFromHostTab()
 SStandaloneAssetEditorToolkitHost::~SStandaloneAssetEditorToolkitHost()
 {
 	ShutdownToolkitHost();
-	
+
+	// StatusBarName is unique per host instance and never reused, so drop its status bar registrations here
+	// or they leak for the session. Guard the service: it may already be gone during editor shutdown.
+	if (IStatusBarService* StatusBarService = GetStatusBarService())
+	{
+		StatusBarService->UnregisterStatusBar(StatusBarName);
+	}
+
 	CommonActions->RemoveFromRoot();
 }
 

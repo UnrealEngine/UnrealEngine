@@ -118,6 +118,12 @@ public:
 
 	SLATE_API void BringToFront( const TSharedRef<SDockTab>& TabToBringToFront );
 
+	/** Subscribe to changes in the foreground tab of this stack. */
+	FDelegateHandle OnForegroundTabChanged_Subscribe(FOnActiveTabChanged::FDelegate&& Delegate);
+
+	/** Unsubscribe from foreground tab changes. */
+	void OnForegroundTabChanged_Unsubscribe(FDelegateHandle Handle);
+
 	/** Set the content that the DockNode is presenting. */
 	SLATE_API void SetNodeContent( const TSharedRef<SWidget>& InContent, const FDockingStackOptionalContent& OptionalContent);
 
@@ -147,6 +153,12 @@ public:
 	SLATE_API void SetTabWellHidden( bool bShouldHideTabWell );
 	SLATE_API bool IsTabWellHidden() const;
 
+	/** @return true if this tab stack's manager is the global tab manager */
+	bool IsUsingGlobalTabManager() const;
+
+	/** Re-runs SetNodeContent for the foreground tab */
+	void RefreshForegroundTabContent();
+
 	SLATE_API virtual TSharedPtr<FTabManager::FLayoutNode> GatherPersistentLayout() const override;
 
 	SLATE_API TSharedPtr<SDockTab> GetSelectedTabFromWell();
@@ -163,11 +175,32 @@ public:
 	 * various window chrome elements (app icons, minimize, close, etc.)
 	 */
 	SLATE_API void ClearReservedSpace();
+
 	/**
 	 * Add some extra padding so that the corresponding window chrome element
 	 * does not overlap our tabs.
 	 */
+	UE_DEPRECATED(5.9, "Use the static ReserveSpaceForWindowChromes instead; it reserves space for every chrome element across the whole top row of the dock area.")
 	SLATE_API void ReserveSpaceForWindowChrome(EChromeElement Element, bool bIncludePaddingForMenuBar, bool bOnlyMinorTabs);
+
+	/**
+	 * Add some extra padding to a dock area's top row so that the window chrome elements (app icon, menu bar,
+	 * minimize/maximize/close) do not overlap its tabs.
+	 *
+	 * Installs the reservation as a padding attribute on every stack, so it re-evaluates each frame and tracks live
+	 * geometry changes. This replaces any padding a previous call installed on those stacks.
+	 *
+	 * @param TopDockingTabStacks       The stacks along the top of the dock area, ordered left to right. The order is
+	 *                                  significant: each stack is credited the width of the siblings sitting between it
+	 *                                  and the window edge, since those already hold its tabs clear of the chrome.
+	 *                                  See SDockingArea::GetTabStacksAtTopOfArea.
+	 * @param bIncludePaddingForMenuBar Whether to also reserve room for a menu bar hosted in the title bar.
+	 * @param bOnlyMinorTabs            True when the row holds only minor tabs, which need slightly more top padding.
+	 * @param GetExistingAreaMargin     Polled every frame. Returns the clearance the dock area already provides by other
+	 *                                  means (expanded sidebars, an open panel drawer); it is deducted from the chrome margin.
+	 */
+	static SLATE_API void ReserveSpaceForWindowChromes(TArrayView<const TSharedRef<SDockingTabStack>> TopDockingTabStacks, bool bIncludePaddingForMenuBar, bool bOnlyMinorTabs, TFunction<FMargin()> GetExistingAreaMargin);
+
 
 	//~ Begin SWidget
 	SLATE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
@@ -238,13 +271,13 @@ protected:
 
 private:
 
+	static FMargin GetWindowMarginForChromes(bool bIncludePaddingForMenuBar, bool bOnlyMinorTabs);
+
 	/** Minimum pixel size enforced on the SSplitter slot containing this stack. Set from FTabManager::FStack::SetMinSize(). */
 	float NodeMinSize = 0.f;
 
 	/** Data that persists across sessions and when the widget associated with this node is removed. */
 	TArray<FTabManager::FTab> Tabs;
-
-
 	/**
 	 * Creates a SDockingTabStack by adding a new split to this stack's parent splitter and attaching the new SDockingTabStack.
 	 * 
@@ -320,6 +353,12 @@ private:
 	TSharedPtr<SBorder> ContentSlot;
 
 	FOverlayManagement OverlayManagement;
+
+	/** The panel drawer this stack installed into its content overlay (global tab manager case), tracked so re-parenting doesn't stack duplicate drawers. */
+	TWeakPtr<SWidget> InstalledPanelDrawer;
+
+	/** The window the installed panel drawer was created for, so we only rebuild it when the stack actually moves windows. */
+	TWeakPtr<SWindow> InstalledPanelDrawerWindow;
 
 	SLATE_API TSharedRef<SWidget> MakeContextMenu(const TSharedPtr<SDockTab>& InTab);
 

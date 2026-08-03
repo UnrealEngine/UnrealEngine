@@ -37,7 +37,13 @@ struct FPanelDrawerData
 class SPanelDrawerArea : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SPanelDrawerArea) {}
+	SLATE_BEGIN_ARGS(SPanelDrawerArea)
+		: _TopBandWidget(SNullWidget::NullWidget)
+		{}
+		/**
+		 * Optional widget that fills the top region of the drawer's panel content.
+		 */
+		SLATE_ARGUMENT(TSharedRef<SWidget>, TopBandWidget)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SWidget>& InContent);
@@ -52,7 +58,6 @@ public:
 	bool IsOpen() const;
 	bool IsHostingTab(TSharedPtr<SDockTab> InDockTab) const;
 	TSharedPtr<SDockTab> GetHostedTab() const;
-	FSimpleDelegate& GetOnExternalStateChanged();
 	TSharedPtr<UE::Slate::Private::FPanelDrawerData> GetHostedPanelDrawerData() const;
 
 private:
@@ -89,6 +94,9 @@ private:
 	TSharedPtr<SWidget> PanelDrawerContent;
 	TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData;
 
+	/** Widget placed at the top of the drawer's panel content; supplied by the caller (defaults to SNullWidget). */
+	TSharedRef<SWidget> TopBandWidget = SNullWidget::NullWidget;
+
 	// Animation Data
 	bool bRequestedAnimation = false;
 	FCurveSequence OpenCloseAnimation;
@@ -98,7 +106,5 @@ private:
 	float DesiredOpenWidth = 0.f;
 	// The animated include also sliding in of the splitter handle
 	float AnimatedSlideWidth = 0.f;
-
-	FSimpleDelegate OnExternalStateChange;
 };
 }
