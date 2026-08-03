@@ -11046,5 +11046,11 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_CurveBelowThreshold::M
 			UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromCurve(Database, FrameRanges, CurveName), Threshold));
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_CurveActive::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+		UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromCurveActive(Database, FrameRanges, CurveName));
+}
+
 #undef UE_ANIMDATABASE_ISPC
 #undef LOCTEXT_NAMESPACE

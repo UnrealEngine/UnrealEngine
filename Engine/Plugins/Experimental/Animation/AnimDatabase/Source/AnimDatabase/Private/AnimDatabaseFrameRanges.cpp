@@ -1349,6 +1349,82 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromLoo
 	return Out;
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromFrameRate: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromFrameRate: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (AnimSequence->GetSamplingFrameRate() == FrameRate)
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromNotFrameRate: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromNotFrameRate: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (AnimSequence->GetSamplingFrameRate() != FrameRate)
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequenceIndex(const UAnimDatabase* Database, const int32 SequenceIdx)
 {
 	if (!Database)
@@ -3330,6 +3406,16 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Looped::MakeFrameRange
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_NotLooped::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotLooped(Database, FrameRanges);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_FrameRate::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrameRate(Database, FrameRanges, FrameRate);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_NotFrameRate::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotFrameRate(Database, FrameRanges, FrameRate);
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotify::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

@@ -465,6 +465,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromLooped(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
 
+	/** Make a set of FrameRanges for just the animations which are sampled at the given frame rate in a set of frame ranges */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate);
+
+	/** Make a set of FrameRanges for just the animations which are not sampled at the given frame rate in a set of frame ranges */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromNotFrameRate(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFrameRate& FrameRate);
+
 	/** Make a set of FrameRanges for a single sequence in a database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSequenceIndex(const UAnimDatabase* Database, const int32 SequenceIdx);
@@ -986,6 +994,40 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Looped Frame Ran
 class UAnimDatabaseFrameRangesFunction_NotLooped : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges which are sampled at the given frame rate */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Rate Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_FrameRate : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame rate the animations must be sampled at */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FFrameRate FrameRate = FFrameRate(60, 1);
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges which are not sampled at the given frame rate */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Frame Rate Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_NotFrameRate : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame rate the animations must not be sampled at */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FFrameRate FrameRate = FFrameRate(60, 1);
 
 public:
 

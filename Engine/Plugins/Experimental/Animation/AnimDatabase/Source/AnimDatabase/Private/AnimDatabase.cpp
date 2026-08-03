@@ -7058,6 +7058,8 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 #if WITH_EDITOR
 	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
 
+	const FFrameRate DatabaseFrameRate = Database->GetFrameRate();
+
 	// Sample and modify pose data
 
 	const int32 TotalFrameNum = FilteredFrameRanges.FrameRangeSet->GetTotalFrameNum();
@@ -7132,8 +7134,26 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 		const int32 FrameNum = FilteredFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx];
 		const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx];
 
+		UAnimSequence* RangeAnimSequence = Database->GetAnimSequence(RangeSequenceIdx);
+
+		// The pose data is keyed using database frame indices, so when a sequence is sampled at a different frame rate to the database those indices
+		// don't correspond to the keys of that sequence and we would end up keying the wrong frames.
+
+		const FFrameRate SequenceFrameRate = RangeAnimSequence->GetSamplingFrameRate();
+
+		if (SequenceFrameRate != DatabaseFrameRate)
+		{
+			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseModifyPoseData: Skipping AnimSequence '{Sequence}' because its FrameRate ({SequenceNumerator}/{SequenceDenominator}) does not match the FrameRate of the AnimDatabase ({DatabaseNumerator}/{DatabaseDenominator}).",
+				RangeAnimSequence->GetName(),
+				SequenceFrameRate.Numerator,
+				SequenceFrameRate.Denominator,
+				DatabaseFrameRate.Numerator,
+				DatabaseFrameRate.Denominator);
+			continue;
+		}
+
 		SetAnimSequencePoseData(
-			Database->GetAnimSequence(RangeSequenceIdx),
+			RangeAnimSequence,
 			Controllers[SequenceControllerIndices[RangeSequenceIdx]],
 			StartFrame,
 			PoseData.ConstSlice(FrameOffset, FrameNum),

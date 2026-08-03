@@ -2728,6 +2728,23 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Frame ranges where the given curve is present in the data */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Curve Active Frame Ranges"))
+class UAnimDatabaseFrameRangesFunction_CurveActive : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the curve which must be present for a frame to be included */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName CurveName = NAME_None;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Entry specifying a frame attribute function */
 USTRUCT(BlueprintType)
 struct FAnimDatabaseFrameAttributeEntry
