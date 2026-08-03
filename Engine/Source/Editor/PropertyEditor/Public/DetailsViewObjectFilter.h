@@ -31,6 +31,13 @@ struct FDetailsViewObjectRoot
 	{}
 
 	TArray<UObject*> Objects;
+
+	/**
+	 * Optional. Narrows the class whose properties this root displays. Must be a superclass of the
+	 * root's computed common base class; ignored if it is not, so the override can only ever narrow,
+	 * never widen or redirect. Unset reproduces prior behaviour exactly.
+	 */
+	TWeakObjectPtr<const UClass> DisplayClassOverride;
 };
 
 /**

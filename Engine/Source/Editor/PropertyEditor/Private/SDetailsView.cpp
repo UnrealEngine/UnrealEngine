@@ -842,6 +842,9 @@ void SDetailsView::SetObjectArrayPrivate(const TArray<UObject*>& InObjects)
 
 		FObjectPropertyNode* RootNode = RootPropertyNodes[RootIndex]->AsObjectNode();
 
+		// Must be set before PostSetObject drives InitNode -> Finalize -> SetBestBaseClass below.
+		RootNode->SetDisplayClassOverride(Root.DisplayClassOverride.Get());
+
 		for(const TWeakObjectPtr<UObject> Object : Root.Objects)
 		{
 			if (Object.IsValid())

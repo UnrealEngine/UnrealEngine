@@ -147,6 +147,10 @@ public:
 	 * @return True if Struct is one of the sparse data structures used by this object
 	 */
 	bool IsSparseDataStruct(const UScriptStruct* Struct) const;
+
+	/** See FDetailsViewObjectRoot::DisplayClassOverride. Applied by SetBestBaseClass; narrow-only. */
+	void SetDisplayClassOverride(const UClass* InDisplayClass) { DisplayClassOverride = InDisplayClass; }
+
 protected:
 	/** FPropertyNode interface */
 	virtual void InitBeforeNodeFlags() override;
@@ -176,6 +180,9 @@ private:
 
 	/** The lowest level base class for objects in this list. */
 	TWeakObjectPtr<UClass>					BaseClass;
+
+	/** See FDetailsViewObjectRoot::DisplayClassOverride. */
+	TWeakObjectPtr<const UClass>			DisplayClassOverride;
 
 	/**
 	 * The property passed to Pre/PostEditChange calls.  

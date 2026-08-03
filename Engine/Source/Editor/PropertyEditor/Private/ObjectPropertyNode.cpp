@@ -905,4 +905,13 @@ void FObjectPropertyNode::SetBestBaseClass()
 			}
 		}
 	}
+
+	// The override may move BaseClass toward an existing ancestor and not widen access
+	if (const UClass* Override = DisplayClassOverride.Get())
+	{
+		if (BaseClass.IsValid() && BaseClass->IsChildOf(Override))
+		{
+			BaseClass = const_cast<UClass*>(Override);
+		}
+	}
 }
