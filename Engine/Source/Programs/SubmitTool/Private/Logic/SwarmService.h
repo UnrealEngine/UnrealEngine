@@ -27,6 +27,12 @@ public:
 
 
 	const TUniquePtr<FSwarmReview>& GetReview() const { return Review; }
+
+	// True once we've heard back from Swarm and nothing is in flight, so callers can tell "this CL has no review" apart from "we haven't looked yet".
+	bool IsReviewStateKnown() const { return bReviewFetchCompleted && !IsReviewFetchInFlight(); }
+
+	bool IsReviewFetchInFlight() const { return FetchSwarmRequest.IsValid() && FetchSwarmRequest->GetStatus() == EHttpRequestStatus::Processing; }
+
 	bool GetCurrentReviewUrl(FString& OutUrl) const
 	{
 		if(Review.IsValid())
@@ -62,6 +68,7 @@ private:
 	FString ReviewsURL();
 
 private:
+	TSharedPtr<IHttpRequest> FetchSwarmRequest;
 	TSharedPtr<IHttpRequest> CreateSwarmRequest;
 	TSharedPtr<IHttpRequest> UpdateSwarmRequest;
 
@@ -69,6 +76,7 @@ private:
 	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetSwarmURLTask;
 	FString SwarmURL;
 	TUniquePtr<FSwarmReview> Review = nullptr;
+	bool bReviewFetchCompleted = false;
 
 	TArray<TSharedPtr<FUserData>>* Users = nullptr;
 	TArray<TSharedPtr<FString>>* Groups = nullptr;

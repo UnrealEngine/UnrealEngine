@@ -265,6 +265,9 @@ public:
 		return false;
 	}
 
+	// True while we're still waiting on Swarm to tell us whether this changelist has a review. Callers must not offer to create one until this is false.
+	bool IsSwarmReviewPending() const { return SwarmService.IsValid() && !SwarmService->IsReviewStateKnown(); }
+
 private:	
 	const FSubmitToolParameters Parameters;
 	void OnChangelistRefresh(ETaskArea InChangeType);

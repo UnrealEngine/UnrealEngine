@@ -223,14 +223,19 @@ void STagWidget::Construct(const FArguments& InArgs)
 							{
 								return FText::FromString(TEXT("Update the review in Swarm"));
 							}
+							else if (ModelInterface->IsSwarmReviewPending())
+							{
+								return FText::FromString(TEXT("Checking Swarm for an existing review for this changelist..."));
+							}
 							else
 							{
 								return FText::FromString(TEXT("Request a review using the current users as reviewers."));
 							}})
-						.IsEnabled_Lambda([&ModelInterface = ModelInterface]() { 
+						.IsEnabled_Lambda([&ModelInterface = ModelInterface]() {
 							if (!ModelInterface->HasSwarmReview())
 							{
-								return ModelInterface->GetInputEnabled() && ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
+								// Don't offer to create a review until Swarm has told us there isn't one already, otherwise we'd create a duplicate.
+								return !ModelInterface->IsSwarmReviewPending() && ModelInterface->GetInputEnabled() && ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
 							}
 							else
 							{
@@ -246,6 +251,10 @@ void STagWidget::Construct(const FArguments& InArgs)
 								if (ModelInterface->HasSwarmReview())
 								{
 									return FText::FromString(TEXT("Update"));
+								}
+								else if (ModelInterface->IsSwarmReviewPending())
+								{
+									return FText::FromString(TEXT("..."));
 								}
 								else
 								{

@@ -28,23 +28,29 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 	if (Changelist.IsEmpty())
 	{
+		// There is no changelist to have a review, so the state is as known as it will get.
+		bReviewFetchCompleted = true;
 		return;
 	}
 
-	const TSharedRef<IHttpRequest> HttpRequest = FHttpModule::Get().CreateRequest();
-	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json; charset=utf-8"));
-	HttpRequest->SetHeader(TEXT("Authorization"), *ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetAuthTicket().ToString());
+	// Kept as a member so callers can see that a re-fetch is in flight and hold off on offering to create a review.
+	FetchSwarmRequest = FHttpModule::Get().CreateRequest();
+	FetchSwarmRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json; charset=utf-8"));
+	FetchSwarmRequest->SetHeader(TEXT("Authorization"), *ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetAuthTicket().ToString());
 
-	HttpRequest->SetURL(FString::Format(TEXT("{0}?change={1}&max={2}"),
+	FetchSwarmRequest->SetURL(FString::Format(TEXT("{0}?change={1}&max={2}"),
 		{
 			ReviewsURL(),
 			Changelist, // get the review for a specific CL
 			1 // we only want a single review.
 		}));
-	HttpRequest->SetVerb(TEXT("GET"));
+	FetchSwarmRequest->SetVerb(TEXT("GET"));
 
-	HttpRequest->OnProcessRequestComplete().BindLambda([OnComplete, this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully)
+	FetchSwarmRequest->OnProcessRequestComplete().BindLambda([OnComplete, this](FHttpRequestPtr Request, FHttpResponsePtr Response, bool bConnectedSuccessfully)
 		{
+			// Swarm has answered, so the UI can stop treating the review state as unknown. Set this before OnComplete so callbacks see the settled state.
+			bReviewFetchCompleted = true;
+
 			if (!bConnectedSuccessfully || !Response.IsValid())
 			{
 				OnComplete.ExecuteIfBound(Review, TEXT("Connection Failed"));
@@ -80,7 +86,11 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 			}
 		});
 
-	HttpRequest->ProcessRequest();
+	if (!FetchSwarmRequest->ProcessRequest())
+	{
+		// The request never left (no Swarm URL, for instance), so don't leave the UI waiting on a response that isn't coming.
+		bReviewFetchCompleted = true;
+	}
 }
 
 void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
@@ -186,6 +196,7 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 					if (FJsonObjectConverter::JsonObjectToUStruct<FSwarmReview>(JsonObj->GetObjectField(TEXT("review")).ToSharedRef(), &ReviewObj))
 					{
 						Review = MakeUnique<FSwarmReview>(ReviewObj);
+						bReviewFetchCompleted = true;
 					}
 					FString ReviewId = JsonObj->GetObjectField(TEXT("review"))->GetStringField(TEXT("id"));
 					FString ReviewURL = BuildReviewURL(ReviewId);

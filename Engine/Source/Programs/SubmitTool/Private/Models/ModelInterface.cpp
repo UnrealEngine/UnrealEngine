@@ -577,6 +577,13 @@ void FModelInterface::ShowSwarmReview()
 
 void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 {
+	if (IsSwarmReviewPending())
+	{
+		// Swarm hasn't told us yet whether this changelist already has a review; creating one now risks a duplicate.
+		UE_LOGF(LogSubmitTool, Warning, "Swarm: Still waiting on Swarm to report the review for this changelist, review request ignored");
+		return;
+	}
+
 	if (!HasSwarmReview() && SwarmService.IsValid())
 	{
 		if (!HasShelvedFiles())
