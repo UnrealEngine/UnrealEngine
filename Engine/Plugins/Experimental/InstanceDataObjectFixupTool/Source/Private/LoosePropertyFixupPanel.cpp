@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "InstanceDataObjectFixupPanel.h"
+#include "LoosePropertyFixupPanel.h"
 
 #include "AsyncDetailViewDiff.h"
 #include "DetailTreeNode.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
-#include "InstanceDataObjectFixupDetailCustomization.h"
+#include "LoosePropertyNameWidgetOverride.h"
 #include "Misc/StringOutputDevice.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyHandle.h"
@@ -26,7 +26,7 @@
 #include "UObject/InstanceDataTransforms.h"
 #include "UObject/UObjectThreadContext.h"
 
-#define LOCTEXT_NAMESPACE "InstanceDataObjectFixupPanel"
+#define LOCTEXT_NAMESPACE "LoosePropertyFixupPanel"
 
 static const FName NAME_IsLooseMetadata(TEXT("IsLoose"));
 
@@ -77,7 +77,7 @@ static void* ResolvePath(const FPropertyPath& Path, void* Value)
 }
 
 
-bool FInstanceDataObjectFixupPanel::CanConvert(const FPropertyPath& SourcePropertyPath, FProperty* DestinationProperty)
+bool FLoosePropertyFixupPanel::CanConvert(const FPropertyPath& SourcePropertyPath, FProperty* DestinationProperty)
 {
 	FProperty* SourceProperty = SourcePropertyPath.GetLeafMostProperty().Property.Get();
 
@@ -165,7 +165,7 @@ static bool IsPathOverridden(UObject* Object, const FPropertyPath& Path)
 	EOverriddenPropertyOperation Override = FOverridableManager::Get().GetOverriddenPropertyOperation(Object, VisitorPath);
 	return (Override != EOverriddenPropertyOperation::None);
 }
-FInstanceDataObjectFixupPanel::FInstanceDataObjectFixupPanel(
+FLoosePropertyFixupPanel::FLoosePropertyFixupPanel(
 	const TObjectPtr<UObject>& InstanceDataObject,
 	EViewFlags ViewFlags, 
 	const TWeakPtr<TMap<FTopLevelAssetPath,
@@ -251,19 +251,19 @@ static bool RemoveCustomizationsWithLooseProperties(const FFieldVariant& FieldVa
 	return false;
 }
 
-void FInstanceDataObjectFixupPanel::RefreshDetailsView()
+void FLoosePropertyFixupPanel::RefreshDetailsView()
 {
 	DetailsView->SetObject(InstanceDataObject, true);
 }
 
-TSharedPtr<IDetailsView>& FInstanceDataObjectFixupPanel::GenerateDetailsView(bool bScrollbarOnLeft)
+TSharedPtr<IDetailsView>& FLoosePropertyFixupPanel::GenerateDetailsView(bool bScrollbarOnLeft)
 {
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.bUpdatesFromSelection = false;
 	DetailsViewArgs.bHideSelectionTip = true;
 	DetailsViewArgs.ExternalScrollbar = SAssignNew(LinkableScrollBar, SLinkableScrollBar);
 	DetailsViewArgs.ScrollbarAlignment = bScrollbarOnLeft ? HAlign_Left : HAlign_Right;
-	DetailsViewArgs.DetailsNameWidgetOverrideCustomization = MakeShared<FInstanceDataObjectNameWidgetOverride>(SharedThis(this));
+	DetailsViewArgs.DetailsNameWidgetOverrideCustomization = MakeShared<FLoosePropertyNameWidgetOverride>(SharedThis(this));
 	DetailsViewArgs.bResolveInstanceDataObjects.Emplace(true);
 	DetailsViewArgs.bShowLooseProperties = !HasViewFlag(EViewFlags::HideLooseProperties);
 	DetailsViewArgs.bLockable = false;                                               
@@ -305,27 +305,27 @@ TSharedPtr<IDetailsView>& FInstanceDataObjectFixupPanel::GenerateDetailsView(boo
 	return DetailsView;
 }
 
-void FInstanceDataObjectFixupPanel::SetDiffAgainstLeft(const TSharedPtr<FAsyncDetailViewDiff>& InDiffAgainstLeft)
+void FLoosePropertyFixupPanel::SetDiffAgainstLeft(const TSharedPtr<FAsyncDetailViewDiff>& InDiffAgainstLeft)
 {
 	DiffAgainstLeft = InDiffAgainstLeft;
 }
 
-void FInstanceDataObjectFixupPanel::SetDiffAgainstRight(const TSharedPtr<FAsyncDetailViewDiff>& InDiffAgainstRight)
+void FLoosePropertyFixupPanel::SetDiffAgainstRight(const TSharedPtr<FAsyncDetailViewDiff>& InDiffAgainstRight)
 {
 	DiffAgainstRight = InDiffAgainstRight;
 }
 
-TSharedPtr<FAsyncDetailViewDiff> FInstanceDataObjectFixupPanel::GetDiffAgainstLeft() const
+TSharedPtr<FAsyncDetailViewDiff> FLoosePropertyFixupPanel::GetDiffAgainstLeft() const
 {
 	return DiffAgainstLeft.Pin();
 }
 
-TSharedPtr<FAsyncDetailViewDiff> FInstanceDataObjectFixupPanel::GetDiffAgainstRight() const
+TSharedPtr<FAsyncDetailViewDiff> FLoosePropertyFixupPanel::GetDiffAgainstRight() const
 {
 	return DiffAgainstRight.Pin();
 }
 
-bool FInstanceDataObjectFixupPanel::AreAllConflictsRedirected() const
+bool FLoosePropertyFixupPanel::AreAllConflictsRedirected() const
 {
 	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
 
@@ -333,7 +333,7 @@ bool FInstanceDataObjectFixupPanel::AreAllConflictsRedirected() const
 	return Owner == nullptr || !Repository.RequiresFixup(Owner);
 }
 
-void FInstanceDataObjectFixupPanel::AutoApplyMarkDeletedActions()
+void FLoosePropertyFixupPanel::AutoApplyMarkDeletedActions()
 {
 	const TSharedPtr<FAsyncDetailViewDiff> Diff = DiffAgainstRight.Pin();
 	if (!Diff)
@@ -362,7 +362,7 @@ void FInstanceDataObjectFixupPanel::AutoApplyMarkDeletedActions()
 		});
 }
 
-bool FInstanceDataObjectFixupPanel::HasViewFlag(EViewFlags Flag)
+bool FLoosePropertyFixupPanel::HasViewFlag(EViewFlags Flag)
 {
 	return static_cast<uint8>(Flag) & static_cast<uint8>(ViewFlags);
 }
@@ -430,7 +430,7 @@ static int32 GetLastSharedStructSegment(const UE::FPropertyPathName& PathA, cons
 	return LastStructIndex;
 }
 
-UE::FInstanceDataTransformSet* FInstanceDataObjectFixupPanel::GetStagedTransformsForStruct(UStruct* ClassOrStruct)
+UE::FInstanceDataTransformSet* FLoosePropertyFixupPanel::GetStagedTransformsForStruct(UStruct* ClassOrStruct)
 {
 	check(ClassOrStruct);
 	if (TSharedPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>> Transforms = StagedTransforms.Pin())
@@ -445,7 +445,7 @@ UE::FInstanceDataTransformSet* FInstanceDataObjectFixupPanel::GetStagedTransform
 	return nullptr;
 }
 
-void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, const FPropertyPath& To)
+void FLoosePropertyFixupPanel::RedirectProperty(const FPropertyPath& From, const FPropertyPath& To)
 {
 	TArray<UE::FPropertyPathName> FromPathNames = From.ToPropertyPathName();
 	TArray<UE::FPropertyPathName> ToPathNames = To.ToPropertyPathName();
@@ -489,12 +489,12 @@ void FInstanceDataObjectFixupPanel::RedirectProperty(const FPropertyPath& From, 
 	}
 }
 
-void FInstanceDataObjectFixupPanel::OnRedirectProperty(FPropertyPath From, FPropertyPath To)
+void FLoosePropertyFixupPanel::OnRedirectProperty(FPropertyPath From, FPropertyPath To)
 {
 	RedirectProperty(From, To);
 }
 
-bool FInstanceDataObjectFixupPanel::PropertyNeedsRedirect(const FPropertyPath& Path) const
+bool FLoosePropertyFixupPanel::PropertyNeedsRedirect(const FPropertyPath& Path) const
 {
 	if (Path.GetLeafMostProperty().Property->HasAnyPropertyFlags(CPF_SkipSerialization))
 	{
@@ -516,7 +516,7 @@ bool FInstanceDataObjectFixupPanel::PropertyNeedsRedirect(const FPropertyPath& P
 	return UE::FPropertyBagRepository::Get().RequiresFixup(Owner, PathNames[0]);
 }
 
-void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPath)
+void FLoosePropertyFixupPanel::MarkForDelete(const FPropertyPath& CurrentPath)
 {
 	TArray<UE::FPropertyPathName> srcPathNames = CurrentPath.ToPropertyPathName();
 
@@ -538,7 +538,7 @@ void FInstanceDataObjectFixupPanel::MarkForDelete(const FPropertyPath& CurrentPa
 	}
 }
 
-void FInstanceDataObjectFixupPanel::OnMarkForDelete(FPropertyPath Path)
+void FLoosePropertyFixupPanel::OnMarkForDelete(FPropertyPath Path)
 {
 	MarkForDelete(Path);
 }

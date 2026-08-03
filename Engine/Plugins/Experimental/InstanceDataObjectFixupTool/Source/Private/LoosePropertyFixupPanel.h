@@ -6,11 +6,11 @@
 #include "AsyncDetailViewDiff.h"
 #include "UObject/Object.h"
 #include "Templates/SharedPointer.h"
-#include <UObject/InstanceDataTransforms.h>
+#include "UObject/InstanceDataTransforms.h"
 
 class SLinkableScrollBar;
 
-class FInstanceDataObjectFixupPanel : public TSharedFromThis<FInstanceDataObjectFixupPanel>
+class FLoosePropertyFixupPanel : public TSharedFromThis<FLoosePropertyFixupPanel>
 {
 public:
 	enum class EViewFlags : uint8
@@ -27,7 +27,7 @@ public:
 		DefaultRightPanel = HideLooseProperties,
 	};
 
-	FInstanceDataObjectFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, const TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>>& StagedTransforms);
+	FLoosePropertyFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, const TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>>& StagedTransforms);
 
 	void RefreshDetailsView();
 	TSharedPtr<IDetailsView>& GenerateDetailsView(bool bScrollbarOnLeft = false);
@@ -50,13 +50,13 @@ public:
 
 	bool HasViewFlag(EViewFlags Flag);
 
-	// Initialized by SInstanceDataObjectFixupTool
+	// Initialized by SLoosePropertyDiffView
 	TSharedPtr<IDetailsView> DetailsView;
 	TSharedPtr<SLinkableScrollBar> LinkableScrollBar;
 
 private:
-	friend class FInstanceDataObjectFixupSpecification; // for access to Redirects
-	friend class FInstanceDataObjectNameWidgetOverride;
+	friend class FLoosePropertyDiffSpecification; // for access to Redirects
+	friend class FLoosePropertyNameWidgetOverride;
 
 	UE::FInstanceDataTransformSet* GetStagedTransformsForStruct(UStruct* ClassOrStruct);
 

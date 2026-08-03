@@ -5,6 +5,7 @@
 #include "CardLayoutCvar.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EntityDetailsDisplayManager.h"
+#include "HAL/IConsoleManager.h"
 #include "InstanceDataObjectFixupToolModule.h"
 #include "PropertyPath.h"
 #include "ToolMenuSection.h"
@@ -29,26 +30,6 @@ static FAutoConsoleVariableRef CVarGuardBandMultiplier(
 	TEXT("DetailsPanel.Overrides.EnableResetToDefault"),
 	bEnableResetToDefault,
 	TEXT("Enable the menu entry to only reset an overriden value back to default without clearing the override."));
-
-static bool bEnableDataRecoveryTool = false;
-
-
-static FAutoConsoleVariableRef CVarEnableDataRecoveryTool(
-	TEXT("IDO.EnableDataRecoveryTool"),
-	bEnableDataRecoveryTool,
-	TEXT("Enable the menu entry to fixup unknown properties in the data recovery tool."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
-		{
-			if (bEnableDataRecoveryTool)
-			{
-				FInstanceDataObjectFixupToolModule::Get().RegisterTabSpawners();
-			}
-			else
-			{
-				FInstanceDataObjectFixupToolModule::Get().UnregisterTabSpawners();
-			}
-		}));
-
 
 FOverridesMenuBuilder::FOnClearOverrideRequested FOverridesMenuBuilder::OnClearOverrideRequestedEvent;
 
@@ -280,6 +261,9 @@ void FOverridesMenuBuilder::InitializeMenu()
 	static const FName PropertyMenuName = "PropertyMenu";
 	const FName ActiveMenu = bIsCategoryOverride ? CategoryMenuName : PropertyMenuName;
 
+	const IConsoleVariable* CVarLoosePropertyFixupToolEnable = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.LoosePropertyFixupTool.Enable"));
+	const bool bLoosePropertyFixupToolEnabled = CVarLoosePropertyFixupToolEnable && CVarLoosePropertyFixupToolEnable->GetBool();
+
 	ToolMenu = UToolMenus::Get()->
 						RegisterMenu(ActiveMenu,
 							NAME_None,
@@ -329,11 +313,11 @@ void FOverridesMenuBuilder::InitializeMenu()
 	if (Cast<verse::component>(Object))
 	{
 		ActionList->MapAction(
-			Commands.OpenDataRecoveryTool,
-			FExecuteAction::CreateSP(this, &FOverridesMenuBuilder::OpenDataRecoveryTool),
+			Commands.OpenLoosePropertyFixupTool,
+			FExecuteAction::CreateSP(this, &FOverridesMenuBuilder::OpenLoosePropertyFixupTool),
 			FCanExecuteAction(),
 			FIsActionChecked(),
-			FIsActionButtonVisible::CreateSP(this, &FOverridesMenuBuilder::IsDataRecoveryToolVisible),
+			FIsActionButtonVisible::CreateLambda([bLoosePropertyFixupToolEnabled] { return bLoosePropertyFixupToolEnabled; }),
 			EUIActionRepeatMode::RepeatDisabled);
 	}
 
@@ -351,7 +335,7 @@ void FOverridesMenuBuilder::InitializeMenu()
 		if (Cast<verse::component>(Object))
 		{
 			const bool bAddRemoveComponentButton = UE::Editor::SceneGraph::IsCardlayoutEnabled();
-			const bool bAddFixupTool = UE::FPropertyBagRepository::Get().RequiresFixup(Object.Get()) && IsDataRecoveryToolVisible();
+			const bool bAddFixupTool = bLoosePropertyFixupToolEnabled && UE::FPropertyBagRepository::Get().RequiresFixup(Object.Get());
 
 			if (bAddRemoveComponentButton || bAddFixupTool)
 			{
@@ -363,7 +347,7 @@ void FOverridesMenuBuilder::InitializeMenu()
 				if (bAddFixupTool)
 				{
 					OverrideSection.AddSeparator(TEXT("Fixup"));
-					OverrideSection.AddMenuEntryWithCommandList(Commands.OpenDataRecoveryTool, ActionList);
+					OverrideSection.AddMenuEntryWithCommandList(Commands.OpenLoosePropertyFixupTool, ActionList);
 				}
 			}
 			
@@ -420,14 +404,14 @@ bool FOverridesMenuBuilder::IsResetToDefaultVisible() const
 	return bEnableResetToDefault;
 }
 
-void FOverridesMenuBuilder::OpenDataRecoveryTool() const
+void FOverridesMenuBuilder::OpenLoosePropertyFixupTool() const
 {
 	if (verse::component* Component = Cast<verse::component>(Object))
 	{
 		if (verse::entity* Entity = Component->GetEntity(); ensureMsgf(Entity, TEXT("Could not open instance data transforms editor. Component not associated with entity")))
 		{
 			FTopLevelAssetPath ClassPath = Object->GetClass()->GetClassPathName();
-			FInstanceDataObjectFixupToolModule::Get().CreateDataRecoveryToolDialog(ClassPath);
+			FInstanceDataObjectFixupToolModule::Get().OpenLoosePropertyFixupTool(ClassPath);
 		}
 	}
 	else
@@ -435,10 +419,5 @@ void FOverridesMenuBuilder::OpenDataRecoveryTool() const
 		const FString TypeName = Object.IsValid() ? *Object->GetClass()->GetName() : TEXT("nullptr");
 		ensureMsgf(false, TEXT("Could not open instance data transforms editor. Object is not component. Type is: [%s]"), *TypeName);
 	}
-}
-
-bool FOverridesMenuBuilder::IsDataRecoveryToolVisible() const
-{
-	return bEnableDataRecoveryTool;
 }
 #undef LOCTEXT_NAMESPACE

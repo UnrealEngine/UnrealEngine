@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataRecoveryTool.h"
+#include "SLoosePropertyFixupTool.h"
 
 #include "DataStorage/Features.h"
 #include "DetailTreeNode.h"
-#include "InstanceDataObjectFixupTool.h"
+#include "SLoosePropertyDiffView.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
@@ -20,30 +20,29 @@
 #include "TedsAlertColumns.h"
 #include "TedsQueryNode.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
-#include "TedsQueryStack/Public/TedsRowQueryResultsNode.h"
-#include "TedsTableViewer/Public/Widgets/STedsSearchBox.h"
-#include "TedsTableViewer/Public/Widgets/STedsTableViewer.h"
+#include "TedsRowQueryResultsNode.h"
+#include "Widgets/STedsSearchBox.h"
+#include "Widgets/STedsTableViewer.h"
 #include "UObject/InstanceDataTransforms.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/STedsHierarchyViewer.h"
 #include "Serialization/ObjectWriter.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/PropertyBagRepository.h"
 
-#include "DataRecoveryToolStyle.h"
+#include "InstanceDataObjectFixupToolStyle.h"
 
 #include "Widgets/Layout/SSeparator.h"
 
 #define USE_OPEN_EXTERNAL_BUTTON 0
 
-#define LOCTEXT_NAMESPACE "DataRecoveryTool"
+#define LOCTEXT_NAMESPACE "SLoosePropertyFixupTool"
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-void SDataRecoveryTool::Construct(const FArguments& InArgs)
+void SLoosePropertyFixupTool::Construct(const FArguments& InArgs)
 {
-	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
-	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
+	const float NoPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.None");
+	const float SmallPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.Small");
 
 	SelectedClassPath =  MakeShared<FTopLevelAssetPath>(InArgs._SelectedClassPath.IsSet() ? *InArgs._SelectedClassPath : nullptr);
 	StagedTransforms = MakeShared<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>>();
@@ -75,11 +74,11 @@ void SDataRecoveryTool::Construct(const FArguments& InArgs)
 		];
 }
 
-TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
+TSharedRef<SWidget> SLoosePropertyFixupTool::MakeTopBar()
 {
-	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
-	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
-	const float NormalPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Normal");
+	const float NoPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.None");
+	const float SmallPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.Small");
+	const float NormalPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.Normal");
 	TSharedRef<SHorizontalBox> TopBarContent = SNew(SHorizontalBox);
 
 	if (UE::FInstanceDataTransforms::Get().IsSerializationEnabled())
@@ -93,7 +92,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 				.VAlign(VAlign_Center)
 				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.OnClicked(this, &SDataRecoveryTool::OnSaveAndApplyClicked)
+				.OnClicked(this, &SLoosePropertyFixupTool::OnSaveAndApplyClicked)
 				[
 					SNew(SImage)
 					.Image(FAppStyle::GetBrush("Icons.Save"))
@@ -125,7 +124,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 				.VAlign(VAlign_Center)
 				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.OnClicked(this, &SDataRecoveryTool::OnApplyClicked)
+				.OnClicked(this, &SLoosePropertyFixupTool::OnApplyClicked)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -188,37 +187,37 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTopBar()
 
 
 
-TSharedRef<SWidget> SDataRecoveryTool::MakeClassesPanel()
+TSharedRef<SWidget> SLoosePropertyFixupTool::MakeClassesPanel()
 {
 	return MakePanel(LOCTEXT("ClassesTitle", "CLASSES"), MakeTEDSTableViewer());
 }
 
-TSharedRef<SWidget> SDataRecoveryTool::MakeRightPanel()
+TSharedRef<SWidget> SLoosePropertyFixupTool::MakeRightPanel()
 {
 	return MakePanel(LOCTEXT("MappingsTitle", "MAPPINGS"), MakeDiffSection());
 }
 
-TSharedRef<SWidget> SDataRecoveryTool::MakeDiffSection()
+TSharedRef<SWidget> SLoosePropertyFixupTool::MakeDiffSection()
 {
-	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+	const float NoPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.None");
 
 	return
 		SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
 		.Padding(NoPadding)
 		[
-			SAssignNew(DiffView, SInstanceDataObjectFixupTool)
+			SAssignNew(DiffView, SLoosePropertyDiffView)
 			.SelectedClassPath(SelectedClassPath)
 			.StagedTransforms(StagedTransforms)
 		];
 }
 
 
-FReply SDataRecoveryTool::OnApplyClicked() const
+FReply SLoosePropertyFixupTool::OnApplyClicked() const
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
-	using namespace UE::DataRecoveryTool::Utils;
+	using namespace UE::InstanceDataObjectFixupTool::Utils;
 	// for now just apply the transforms to all instances of every listed class. This may be slow!
 
 	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
@@ -279,7 +278,7 @@ FReply SDataRecoveryTool::OnApplyClicked() const
 	return FReply::Handled();
 }
 
-FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
+FReply SLoosePropertyFixupTool::OnSaveAndApplyClicked() const
 {
 	// save then apply transforms to all instances of this class
 	// TODO: struct transforms wont be applied to instances of that struct in other classes. This will require a reload unfortunately
@@ -330,7 +329,7 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 			{
 				if (UObject* Ido = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Instance))
 				{
-					if (!UE::DataRecoveryTool::Utils::Snapshot::IsASnapshot(Instance) && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+					if (!UE::InstanceDataObjectFixupTool::Utils::Snapshot::IsASnapshot(Instance) && UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
 					{
 						UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Ido, Instance);
 
@@ -349,7 +348,7 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 			}
 			else
 			{
-				UE::DataRecoveryTool::Utils::UpdateTedsIdoAlertColumn(Storage, Row, InstanceWithUnknownPropertiesCount);
+				UE::InstanceDataObjectFixupTool::Utils::UpdateTedsIdoAlertColumn(Storage, Row, InstanceWithUnknownPropertiesCount);
 			}
 
 			DiffView->GenerateDetailsViews();
@@ -359,10 +358,10 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 	return OnApplyClicked();
 }
 
-TSharedRef<SWidget> SDataRecoveryTool::MakePanel(const FText& InTitle, const TSharedRef<SWidget>& InContent, const TOptional<FOnGetContent>& InMenuContent)
+TSharedRef<SWidget> SLoosePropertyFixupTool::MakePanel(const FText& InTitle, const TSharedRef<SWidget>& InContent, const TOptional<FOnGetContent>& InMenuContent)
 {
-	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
-	const float BigPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Big");
+	const float NoPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.None");
+	const float BigPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.Big");
 
 	TSharedRef<SHorizontalBox> Header =
 		SNew(SHorizontalBox)
@@ -424,7 +423,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakePanel(const FText& InTitle, const TSh
 		];
 }
 
-void SDataRecoveryTool::OnListSelectionChanged(UE::Editor::DataStorage::RowHandle RowHandle, ESelectInfo::Type Info)
+void SLoosePropertyFixupTool::OnListSelectionChanged(UE::Editor::DataStorage::RowHandle RowHandle, ESelectInfo::Type Info)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -465,7 +464,7 @@ void SDataRecoveryTool::OnListSelectionChanged(UE::Editor::DataStorage::RowHandl
 	DiffView->GenerateDetailsViews();
 }
 
-void SDataRecoveryTool::SetSelectedClass()
+void SLoosePropertyFixupTool::SetSelectedClass()
 {
 	if (!ClassesTableViewer)
 	{
@@ -492,9 +491,9 @@ void SDataRecoveryTool::SetSelectedClass()
 	);
 }
 
-TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
+TSharedRef<SWidget> SLoosePropertyFixupTool::MakeTEDSTableViewer()
 {
-	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
+	const float SmallPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.Small");
 
 	using namespace UE::Editor::DataStorage;
 
@@ -545,7 +544,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 		.QueryStack(ReferenceQueryResultsNode)
 		.Columns({ FTypedElementClassTypeInfoColumn::StaticStruct(), FTedsAlertColumn::StaticStruct() })
 		.ListSelectionMode(ESelectionMode::Single)
-		.OnSelectionChanged(this, &SDataRecoveryTool::OnListSelectionChanged);
+		.OnSelectionChanged(this, &SLoosePropertyFixupTool::OnListSelectionChanged);
 
 	if (SelectedClassPath.IsValid())
 	{
@@ -566,11 +565,11 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 		];
 }
 
-void SDataRecoveryTool::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void SLoosePropertyFixupTool::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 }
 
-void SDataRecoveryTool::SetDockTab(const TSharedRef<SDockTab>& DockTab)
+void SLoosePropertyFixupTool::SetDockTab(const TSharedRef<SDockTab>& DockTab)
 {
 	OwningDockTab = DockTab;
 }

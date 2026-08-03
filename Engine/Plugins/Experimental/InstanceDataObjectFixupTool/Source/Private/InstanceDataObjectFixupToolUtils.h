@@ -9,7 +9,7 @@
 #include "TedsAlerts.h"
 
 
-namespace UE::DataRecoveryTool::Utils
+namespace UE::InstanceDataObjectFixupTool::Utils
 {
 	TObjectPtr<UObject> GetInstanceDataObjectFromSelectedClassPath(const FTopLevelAssetPath& ClassPath, TObjectPtr<UObject>* OutOwner = nullptr);
 

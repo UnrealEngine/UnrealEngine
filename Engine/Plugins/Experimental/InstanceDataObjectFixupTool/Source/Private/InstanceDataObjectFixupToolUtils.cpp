@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DataRecoveryToolUtils.h"
+#include "InstanceDataObjectFixupToolUtils.h"
 #include "UObject/PropertyBagRepository.h"
 
-#define LOCTEXT_NAMESPACE "DataRecoveryToolModule"
+#define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolUtils"
 
 
-TObjectPtr<UObject> UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelectedClassPath(const FTopLevelAssetPath& ClassPath,
+TObjectPtr<UObject> UE::InstanceDataObjectFixupTool::Utils::GetInstanceDataObjectFromSelectedClassPath(const FTopLevelAssetPath& ClassPath,
 	TObjectPtr<UObject>* OutOwner)
 {
 	const UClass* LoadedClass = Cast<UClass>(StaticLoadObject(UClass::StaticClass(), nullptr, ClassPath.ToString()));
@@ -21,7 +21,7 @@ TObjectPtr<UObject> UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelect
 	return FoundInstance ? FPropertyBagRepository::Get().FindInstanceDataObject(FoundInstance) : nullptr;
 }
 
-void UE::DataRecoveryTool::Utils::ApplyTransforms(const TWeakPtr<TMap<FTopLevelAssetPath, FInstanceDataTransformSet>>& StagedTransformsWeak,
+void UE::InstanceDataObjectFixupTool::Utils::ApplyTransforms(const TWeakPtr<TMap<FTopLevelAssetPath, FInstanceDataTransformSet>>& StagedTransformsWeak,
 	UObject*& IDO, TNotNull<UObject*> Owner)
 {
 	const TSharedPtr StagedTransforms = StagedTransformsWeak.Pin();
@@ -38,7 +38,7 @@ void UE::DataRecoveryTool::Utils::ApplyTransforms(const TWeakPtr<TMap<FTopLevelA
 	}
 }
 
-bool UE::DataRecoveryTool::Utils::ContainsPath(const FTopLevelAssetPath& Parent, const FTopLevelAssetPath& Candidate)
+bool UE::InstanceDataObjectFixupTool::Utils::ContainsPath(const FTopLevelAssetPath& Parent, const FTopLevelAssetPath& Candidate)
 {
 	const FString ParentPackage = Parent.GetPackageName().ToString();
 	const FString CandidatePackage = Candidate.GetPackageName().ToString();
@@ -46,12 +46,12 @@ bool UE::DataRecoveryTool::Utils::ContainsPath(const FTopLevelAssetPath& Parent,
 	return CandidatePackage.StartsWith(ParentPackage, ESearchCase::IgnoreCase);
 }
 
-bool UE::DataRecoveryTool::Utils::Snapshot::IsASnapshot(const UObject* Instance)
+bool UE::InstanceDataObjectFixupTool::Utils::Snapshot::IsASnapshot(const UObject* Instance)
 {
 	return Instance->HasAllFlags(FlagsToAdd);
 }
 
-void UE::DataRecoveryTool::Utils::UpdateTedsIdoAlertColumn(
+void UE::InstanceDataObjectFixupTool::Utils::UpdateTedsIdoAlertColumn(
 	Editor::DataStorage::ICoreProvider* Storage,
 	Editor::DataStorage::RowHandle Row,
 	const uint32 InstanceWithIdoCount

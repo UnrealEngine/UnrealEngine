@@ -2,35 +2,58 @@
 
 #include "InstanceDataObjectFixupToolModule.h"
 
-#include "DataRecoveryTool.h"
+#include "InstanceDataObjectFixupToolStyle.h"
+#include "SLoosePropertyFixupTool.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupToolModule"
 
-FName DataRecoveryToolDialogName = TEXT("DataRecoveryToolDialog");
+namespace InstanceDataObjectFixupToolModuleLocals
+{
+	const FName LoosePropertyFixupTabName("LoosePropertyFixupTool");
+
+	bool bEnableLoosePropertyFixupTool = false;
+
+	FAutoConsoleVariableRef CVarEnableLoosePropertyFixupTool(
+		TEXT("IDO.LoosePropertyFixupTool.Enable"),
+		bEnableLoosePropertyFixupTool,
+		TEXT("Enable the loose property fixup tool, for reassigning or discarding saved data that no longer matches a type's properties."),
+		ECVF_ReadOnly);
+}
 
 void FInstanceDataObjectFixupToolModule::StartupModule()
 {
+	FInstanceDataObjectFixupToolStyle::Initialize();
 
+	if (IsLoosePropertyFixupToolEnabled())
+	{
+		RegisterTabSpawners();
+	}
 }
 
+void FInstanceDataObjectFixupToolModule::ShutdownModule()
+{
+	UnregisterTabSpawners();
+	FInstanceDataObjectFixupToolStyle::Shutdown();
+}
 
-void FInstanceDataObjectFixupToolModule::RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath) const
+void FInstanceDataObjectFixupToolModule::RegisterTabSpawners()
 {
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(
-		DataRecoveryToolDialogName,
-		FOnSpawnTab::CreateLambda([this, ClassPath](const FSpawnTabArgs& Args)
+		InstanceDataObjectFixupToolModuleLocals::LoosePropertyFixupTabName,
+		FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& Args)
 			{
-				return CreateDataRecoveryToolTab(ClassPath);
+				return CreateLoosePropertyFixupToolTab();
 			}))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
-		.SetDisplayName(LOCTEXT("DataRecoveryTool_DisplayName", "Data Recovery Tool"))
-		.SetTooltipText(LOCTEXT("DataRecoveryTool_DisplayNameToolTip", "Opens the Data recovery Tool"))
+		.SetDisplayName(LOCTEXT("LoosePropertyFixupTabTitle", "Property Fixup"))
+		.SetTooltipText(LOCTEXT("LoosePropertyFixupTabTooltip", "Opens the Property Fixup tool"))
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Convert"));
 }
 
@@ -38,51 +61,41 @@ void FInstanceDataObjectFixupToolModule::UnregisterTabSpawners() const
 {
 	if (FSlateApplication::IsInitialized())
 	{
-		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(DataRecoveryToolDialogName);
+		FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(InstanceDataObjectFixupToolModuleLocals::LoosePropertyFixupTabName);
 	}
 }
 
-void FInstanceDataObjectFixupToolModule::ShutdownModule()
+TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateLoosePropertyFixupToolTab() const
 {
-	UnregisterTabSpawners();
-}
-
-TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolTab(const TOptional<FTopLevelAssetPath>& ClassPath) const
-{
-	const TSharedRef<SDataRecoveryTool> DataRecoveryTool = SNew(SDataRecoveryTool)
-		.SelectedClassPath(ClassPath);
+	const TSharedRef<SLoosePropertyFixupTool> FixupTool = SNew(SLoosePropertyFixupTool)
+		.SelectedClassPath(PendingClassPath);
 
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		[
-			DataRecoveryTool
+			FixupTool
 		];
 
-	DataRecoveryTool->SetDockTab(DockTab);
+	FixupTool->SetDockTab(DockTab);
 
 	return DockTab;
 }
 
-bool FInstanceDataObjectFixupToolModule::IsDataRecoveryToolEnabled() const
+bool FInstanceDataObjectFixupToolModule::IsLoosePropertyFixupToolEnabled() const
 {
-	if (const IConsoleVariable* CVarEnableDataRecoveryTool = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.EnableDataRecoveryTool")))
-	{
-		return CVarEnableDataRecoveryTool->GetBool();
-	}
-
-	return false;
+	return InstanceDataObjectFixupToolModuleLocals::bEnableLoosePropertyFixupTool;
 }
 
-void FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const
+void FInstanceDataObjectFixupToolModule::OpenLoosePropertyFixupTool(const TOptional<FTopLevelAssetPath>& ClassPath)
 {
-	if (!IsDataRecoveryToolEnabled())
+	if (!IsLoosePropertyFixupToolEnabled())
 	{
 		return;
 	}
 
-	RegisterTabSpawners(ClassPath);
+	PendingClassPath = ClassPath;
 
-	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(DataRecoveryToolDialogName))
+	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(InstanceDataObjectFixupToolModuleLocals::LoosePropertyFixupTabName))
 	{
 		DockTab->DrawAttention();
 	}

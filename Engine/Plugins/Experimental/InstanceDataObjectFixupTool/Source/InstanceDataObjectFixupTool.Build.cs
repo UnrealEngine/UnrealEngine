@@ -29,9 +29,6 @@ namespace UnrealBuildTool.Rules
 					"TedsTableViewer",
 					"InputCore",
 					"ToolWidgets",
-					"TedsOutliner",
-					"SceneOutliner",
-					"EditorWidgets",
 				}
 			);
 		}

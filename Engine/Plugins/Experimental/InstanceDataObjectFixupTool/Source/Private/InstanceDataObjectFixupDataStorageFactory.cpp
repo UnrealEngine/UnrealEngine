@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "InstanceDataObjectFixupToolTedsQueries.h"
+#include "InstanceDataObjectFixupDataStorageFactory.h"
 
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -14,11 +14,11 @@
 #include "TedsAlerts.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(InstanceDataObjectFixupToolTedsQueries)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(InstanceDataObjectFixupDataStorageFactory)
 
-#define LOCTEXT_NAMESPACE "FixupToolTedsQueries"
+#define LOCTEXT_NAMESPACE "InstanceDataObjectFixupDataStorageFactory"
 
-void UInstanceDataObjectFixupToolTedsQueryFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
@@ -49,7 +49,7 @@ void UInstanceDataObjectFixupToolTedsQueryFactory::RegisterQueries(UE::Editor::D
 		.Compile());
 }
 
-void UInstanceDataObjectFixupToolTedsQueryFactory::ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row)
+void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row)
 {
 	FNotificationInfo Info(LOCTEXT("PlaceholderResolutionSuggestion", "Please fix your Verse code and/or rename the Verse class back to the original name."));
 	
@@ -57,41 +57,23 @@ void UInstanceDataObjectFixupToolTedsQueryFactory::ShowFixUpToolForPlaceholders(
 	FSlateNotificationManager::Get().AddNotification(Info);
 }
 
-void UInstanceDataObjectFixupToolTedsQueryFactory::ShowFixUpToolForLooseProperties(UE::Editor::DataStorage::RowHandle Row)
-{
-	ShowFixUpTool(Row, true);
-}
-
-void UInstanceDataObjectFixupToolTedsQueryFactory::ShowFixUpTool(UE::Editor::DataStorage::RowHandle Row, bool bRecurseIntoObject)
+void UInstanceDataObjectFixupDataStorageFactory::ShowFixUpToolForLooseProperties(UE::Editor::DataStorage::RowHandle Row)
 {
 	using namespace UE::Editor::DataStorage;
+
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Row))
+	if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Row))
 	{
-		if (bRecurseIntoObject)
-		{
-			UObject* Owner = ObjectColumn->Object.Get();
-			TOptional<FTopLevelAssetPath> ClassPath;
+		UObject* Owner = ObjectColumn->Object.Get();
+		TOptional<FTopLevelAssetPath> ClassPath;
 
-			UE::FPropertyBagRepository::Get().FindNestedInstanceDataObject(Owner, true,
-				[Owner, &ClassPath](UObject* NestedObject)
-				{
-					ClassPath = Owner->GetClass()->GetClassPathName();
-				});
-
-
-			FInstanceDataObjectFixupToolModule::Get().CreateDataRecoveryToolDialog(ClassPath);
-			
-		}
-		else
-		{
-			UObject* Owner = ObjectColumn->Object.Get();
-			if (TObjectPtr<UObject> InstanceDataObject = UE::FPropertyBagRepository::Get().FindInstanceDataObject(Owner))
+		UE::FPropertyBagRepository::Get().FindNestedInstanceDataObject(Owner, true,
+			[Owner, &ClassPath](UObject*)
 			{
-				FTopLevelAssetPath ClassPath = Owner->GetClass()->GetClassPathName();
-				FInstanceDataObjectFixupToolModule::Get().CreateDataRecoveryToolDialog(ClassPath);
-			}
-		}
+				ClassPath = Owner->GetClass()->GetClassPathName();
+			});
+
+		FInstanceDataObjectFixupToolModule::Get().OpenLoosePropertyFixupTool(ClassPath);
 	}
 }
 #undef LOCTEXT_NAMESPACE

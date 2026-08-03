@@ -1,29 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "InstanceDataObjectFixupTool.h"
+#include "SLoosePropertyDiffView.h"
 
-#include "DataRecoveryToolStyle.h"
-#include "InstanceDataObjectFixupPanel.h"
+#include "InstanceDataObjectFixupToolStyle.h"
+#include "LoosePropertyFixupPanel.h"
 #include "DetailTreeNode.h"
 #include "SlateOptMacros.h"
 #include "SDetailsSplitter.h"
 #include "Widgets/Layout/LinkableScrollBar.h"
 #include "Widgets/Input/SButton.h"
 #include "UObject/PropertyBagRepository.h"
-#include "DataRecoveryToolUtils.h"
+#include "InstanceDataObjectFixupToolUtils.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Engine.h"
 
 #define USE_SNAPSHOT_INSTANCE 1
 
-#define LOCTEXT_NAMESPACE "InstanceDataObjectFixupTool"
+#define LOCTEXT_NAMESPACE "SLoosePropertyDiffView"
 
-class FInstanceDataObjectFixupSpecification : public TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>
+class FLoosePropertyDiffSpecification : public TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>
 {
 public:
 	using Super = TTreeDiffSpecification<TWeakPtr<FDetailTreeNode>>;
 	
-	FInstanceDataObjectFixupSpecification(const TSharedPtr<FInstanceDataObjectFixupPanel>& InLeftPanel, const TSharedPtr<FInstanceDataObjectFixupPanel>& InRightPanel)
+	FLoosePropertyDiffSpecification(const TSharedPtr<FLoosePropertyFixupPanel>& InLeftPanel, const TSharedPtr<FLoosePropertyFixupPanel>& InRightPanel)
 		: LeftPanel(InLeftPanel)
 		, RightPanel(InRightPanel)
 	{}
@@ -65,14 +65,14 @@ public:
 		return true;
 	}
 	
-	const TWeakPtr<FInstanceDataObjectFixupPanel> LeftPanel;
-	const TWeakPtr<FInstanceDataObjectFixupPanel> RightPanel;
+	const TWeakPtr<FLoosePropertyFixupPanel> LeftPanel;
+	const TWeakPtr<FLoosePropertyFixupPanel> RightPanel;
 };
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SInstanceDataObjectFixupTool::Construct(const FArguments& InArgs)
+void SLoosePropertyDiffView::Construct(const FArguments& InArgs)
 {
-	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
+	const float NoPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.None");
 
 	SelectedClassPath = InArgs._SelectedClassPath;
 	StagedTransforms = InArgs._StagedTransforms;
@@ -85,7 +85,7 @@ void SInstanceDataObjectFixupTool::Construct(const FArguments& InArgs)
 	];
 }
 
-void SInstanceDataObjectFixupTool::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+void SLoosePropertyDiffView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	if (PanelDiff != nullptr)
 	{ 
@@ -93,21 +93,21 @@ void SInstanceDataObjectFixupTool::Tick(const FGeometry& AllottedGeometry, const
 	}
 }
 
-void SInstanceDataObjectFixupTool::SetDockTab(const TSharedRef<SDockTab>& DockTab)
+void SLoosePropertyDiffView::SetDockTab(const TSharedRef<SDockTab>& DockTab)
 {
 	OwningDockTab = DockTab;
 }
 
-void SInstanceDataObjectFixupTool::ResetDiff()
+void SLoosePropertyDiffView::ResetDiff()
 {
 	Border->SetContent(SNullWidget::NullWidget);
 	PanelDiff.Reset();
 }
 
-TObjectPtr<UObject> SInstanceDataObjectFixupTool::CreateInstanceDataObjectSnapshot()
+TObjectPtr<UObject> SLoosePropertyDiffView::CreateInstanceDataObjectSnapshot()
 {
-	using namespace UE::DataRecoveryTool::Utils;
-	using namespace UE::DataRecoveryTool::Utils::Snapshot;
+	using namespace UE::InstanceDataObjectFixupTool::Utils;
+	using namespace UE::InstanceDataObjectFixupTool::Utils::Snapshot;
 
 
 	const TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
@@ -147,11 +147,11 @@ TObjectPtr<UObject> SInstanceDataObjectFixupTool::CreateInstanceDataObjectSnapsh
 	return UE::FPropertyBagRepository::Get().FindInstanceDataObject(OwnerSnapshot);
 }
 
-TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
+TSharedRef<SWidget> SLoosePropertyDiffView::MakeDiffViewPanel()
 {
-	const float NoPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.None");
-	const float SmallPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Small");
-	const float NormalPadding = FDataRecoveryToolStyle::Get().GetFloat("DataRecoveryTool.Padding.Normal");
+	const float NoPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.None");
+	const float SmallPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.Small");
+	const float NormalPadding = FInstanceDataObjectFixupToolStyle::Get().GetFloat("LoosePropertyFixupTool.Padding.Normal");
 
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -163,7 +163,7 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 			+ SScrollBox::Slot()
 			[
 				SAssignNew(Splitter, SDetailsSplitter)
-				.RowHighlightColor_Static(&SInstanceDataObjectFixupTool::GetRowHighlightColor)
+				.RowHighlightColor_Static(&SLoosePropertyDiffView::GetRowHighlightColor)
 			]
 		]
 		+ SVerticalBox::Slot()
@@ -182,8 +182,8 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.ToolTipText(LOCTEXT("ResetChangesOnInstance_Tooltip", "Undo all mappings for this class type"))
-				.OnClicked(this, &SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot)
-				.IsEnabled_Raw(this, &SInstanceDataObjectFixupTool::CanResetInstanceDataObjectSnapshot)
+				.OnClicked(this, &SLoosePropertyDiffView::OnResetInstanceDataObjectSnapshot)
+				.IsEnabled_Raw(this, &SLoosePropertyDiffView::CanResetInstanceDataObjectSnapshot)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -212,8 +212,8 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 				.ContentPadding(NormalPadding)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.ToolTipText(LOCTEXT("AutoMarkForDeletion_Tooltip", "Mark remaining conflicts for deletion"))
-				.OnClicked(this, &SInstanceDataObjectFixupTool::OnAutoMarkForDeletion)
-				.IsEnabled_Raw(this, &SInstanceDataObjectFixupTool::CanAutoMarkForDeletion)
+				.OnClicked(this, &SLoosePropertyDiffView::OnAutoMarkForDeletion)
+				.IsEnabled_Raw(this, &SLoosePropertyDiffView::CanAutoMarkForDeletion)
 				[
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
@@ -236,7 +236,7 @@ TSharedRef<SWidget> SInstanceDataObjectFixupTool::MakeDiffViewPanel()
 		];
 }
 
-void SInstanceDataObjectFixupTool::GenerateDetailsViews()
+void SLoosePropertyDiffView::GenerateDetailsViews()
 {
 
 #if USE_SNAPSHOT_INSTANCE
@@ -256,7 +256,7 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 		return;
 	}
 
-	UObject* InstanceDataObject = UE::DataRecoveryTool::Utils::GetInstanceDataObjectFromSelectedClassPath(*ClassPath);
+	UObject* InstanceDataObject = UE::InstanceDataObjectFixupTool::Utils::GetInstanceDataObjectFromSelectedClassPath(*ClassPath);
 	if (!InstanceDataObject)
 	{
 		ResetDiff();
@@ -265,13 +265,13 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 #endif
 
 	UObject* Owner = const_cast<UObject*>(UE::FPropertyBagRepository::Get().FindInstanceForDataObject(InstanceDataObject));
-	UE::DataRecoveryTool::Utils::ApplyTransforms(StagedTransforms, InstanceDataObject, Owner);
+	UE::InstanceDataObjectFixupTool::Utils::ApplyTransforms(StagedTransforms, InstanceDataObject, Owner);
 
 	constexpr int32 LeftIndex = 0;
 	constexpr int32 RightIndex = 1;
 
-	Panels[LeftIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultLeftPanel, StagedTransforms);
-	Panels[RightIndex] = MakeShared<FInstanceDataObjectFixupPanel>(InstanceDataObject, FInstanceDataObjectFixupPanel::EViewFlags::DefaultRightPanel, StagedTransforms);
+	Panels[LeftIndex] = MakeShared<FLoosePropertyFixupPanel>(InstanceDataObject, FLoosePropertyFixupPanel::EViewFlags::DefaultLeftPanel, StagedTransforms);
+	Panels[RightIndex] = MakeShared<FLoosePropertyFixupPanel>(InstanceDataObject, FLoosePropertyFixupPanel::EViewFlags::DefaultRightPanel, StagedTransforms);
 
 	// generate the panels
 	Panels[LeftIndex]->GenerateDetailsView(true);
@@ -280,7 +280,7 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 	// diff the panels
 	PanelDiff = MakeShared<FAsyncDetailViewDiff>(
 		Panels[LeftIndex]->DetailsView.ToSharedRef(), Panels[RightIndex]->DetailsView.ToSharedRef());
-	PanelDiff->SetDiffSpecification<FInstanceDataObjectFixupSpecification>(Panels[LeftIndex], Panels[RightIndex]);
+	PanelDiff->SetDiffSpecification<FLoosePropertyDiffSpecification>(Panels[LeftIndex], Panels[RightIndex]);
 
 	SLinkableScrollBar::LinkScrollBars(Panels[LeftIndex]->LinkableScrollBar.ToSharedRef(), Panels[RightIndex]->LinkableScrollBar.ToSharedRef(),
 		TAttribute<TArray<FVector2f>>::CreateRaw(PanelDiff.Get(), &FAsyncDetailViewDiff::GenerateScrollSyncRate)); // TODO: Make work w/ CreateShared
@@ -298,16 +298,16 @@ void SInstanceDataObjectFixupTool::GenerateDetailsViews()
 		Splitter->AddSlot(
 			SDetailsSplitter::Slot()
 			.DetailsView(Panel->DetailsView.ToSharedRef())
-			.DifferencesWithRightPanel(Panel.Get(), &FInstanceDataObjectFixupPanel::GetDiffAgainstRight)
+			.DifferencesWithRightPanel(Panel.Get(), &FLoosePropertyFixupPanel::GetDiffAgainstRight)
 			.IsReadonly_Lambda([Panel = Panel.ToWeakPtr()]() { return Panel.IsValid() ?
-				Panel.Pin()->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::ReadonlyValues) : true; })
+				Panel.Pin()->HasViewFlag(FLoosePropertyFixupPanel::EViewFlags::ReadonlyValues) : true; })
 		);
 	}
 }
 
 	
 
-FLinearColor SInstanceDataObjectFixupTool::GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode)
+FLinearColor SLoosePropertyDiffView::GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode)
 {
 	switch (DiffNode->DiffResult)
 	{
@@ -327,9 +327,9 @@ FLinearColor SInstanceDataObjectFixupTool::GetRowHighlightColor(const TUniquePtr
 	}
 }
 
-bool SInstanceDataObjectFixupTool::IsResolved() const
+bool SLoosePropertyDiffView::IsResolved() const
 {
-	for (const TSharedPtr<FInstanceDataObjectFixupPanel>& Panel : Panels)
+	for (const TSharedPtr<FLoosePropertyFixupPanel>& Panel : Panels)
 	{
 		if (Panel == nullptr)
 		{
@@ -344,21 +344,21 @@ bool SInstanceDataObjectFixupTool::IsResolved() const
 	return true;
 }
 
-FReply SInstanceDataObjectFixupTool::OnAutoMarkForDeletion() const
+FReply SLoosePropertyDiffView::OnAutoMarkForDeletion() const
 {
-	for (const TSharedPtr<FInstanceDataObjectFixupPanel>& Panel : Panels)
+	for (const TSharedPtr<FLoosePropertyFixupPanel>& Panel : Panels)
 	{
 		Panel->AutoApplyMarkDeletedActions();
 	}
 	return FReply::Handled();
 }
 
-bool SInstanceDataObjectFixupTool::CanAutoMarkForDeletion() const
+bool SLoosePropertyDiffView::CanAutoMarkForDeletion() const
 {
 	return !IsResolved();
 }
 
-FReply SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot()
+FReply SLoosePropertyDiffView::OnResetInstanceDataObjectSnapshot()
 {
 	TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
 	if (ClassPath == nullptr)
@@ -371,7 +371,7 @@ FReply SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot()
 		for (const TPair<FTopLevelAssetPath, UE::FInstanceDataTransformSet>& TransformPair : *Transforms)
 		{
 			if (FTopLevelAssetPath TransformPath = TransformPair.Key;
-				UE::DataRecoveryTool::Utils::ContainsPath(*ClassPath, TransformPath))
+				UE::InstanceDataObjectFixupTool::Utils::ContainsPath(*ClassPath, TransformPath))
 			{
 				if (UE::FInstanceDataTransformSet* TransformSet = Transforms->Find(TransformPath))
 				{
@@ -398,7 +398,7 @@ FReply SInstanceDataObjectFixupTool::OnResetInstanceDataObjectSnapshot()
 
 }
 
-bool SInstanceDataObjectFixupTool::CanResetInstanceDataObjectSnapshot() const
+bool SLoosePropertyDiffView::CanResetInstanceDataObjectSnapshot() const
 {
 	TSharedPtr<FTopLevelAssetPath> ClassPath = SelectedClassPath.Pin();
 	if (ClassPath == nullptr)
@@ -411,7 +411,7 @@ bool SInstanceDataObjectFixupTool::CanResetInstanceDataObjectSnapshot() const
 		for (const TPair<FTopLevelAssetPath, UE::FInstanceDataTransformSet>& TransformPair : *Transforms)
 		{
 			if (FTopLevelAssetPath TransformPath = TransformPair.Key;
-				UE::DataRecoveryTool::Utils::ContainsPath(*ClassPath, TransformPath))
+				UE::InstanceDataObjectFixupTool::Utils::ContainsPath(*ClassPath, TransformPath))
 			{
 				UE::FInstanceDataTransformSet* TransformSet = Transforms->Find(TransformPath);
 				if (TransformSet && TransformSet->Operations.Num() > 0)
@@ -425,7 +425,7 @@ bool SInstanceDataObjectFixupTool::CanResetInstanceDataObjectSnapshot() const
 	return false;
 }
 
-UE::FInstanceDataTransformSet* SInstanceDataObjectFixupTool::GetSelectedStagedTransforms() const
+UE::FInstanceDataTransformSet* SLoosePropertyDiffView::GetSelectedStagedTransforms() const
 {
 	if (const TSharedPtr<FTopLevelAssetPath> SelectedPath = SelectedClassPath.Pin())
 	{

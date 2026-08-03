@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 
-#include "InstanceDataObjectFixupDetailCustomization.h"
+#include "LoosePropertyNameWidgetOverride.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailChildrenBuilder.h"
-#include "InstanceDataObjectFixupPanel.h"
+#include "LoosePropertyFixupPanel.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -17,25 +17,26 @@
 static bool bEnableTypeConversions = true;
 
 static FAutoConsoleVariableRef CVarEnableTypeConversions(
-	TEXT("IDO.DataRecoveryTool.TypeConversions"),
+	TEXT("IDO.LoosePropertyFixupTool.TypeConversions"),
 	bEnableTypeConversions,
-	TEXT("Enable the menu entry to convert types in the data recovery tool"));
+	TEXT("Enable the menu entry to convert types in the loose property fixup tool."),
+	ECVF_ReadOnly);
 
-#define LOCTEXT_NAMESPACE "InstanceDataObjectFixupDetails"
+#define LOCTEXT_NAMESPACE "LoosePropertyNameWidgetOverride"
 
 /////////////////////////////////////////////////////////////////
-// FInstanceDataObjectNameWidgetOverride
+// FLoosePropertyNameWidgetOverride
 /////////////////////////////////////////////////////////////////
 
-FInstanceDataObjectNameWidgetOverride::FInstanceDataObjectNameWidgetOverride(const TSharedRef<FInstanceDataObjectFixupPanel>& InDiffPanel)
+FLoosePropertyNameWidgetOverride::FLoosePropertyNameWidgetOverride(const TSharedRef<FLoosePropertyFixupPanel>& InDiffPanel)
 	: DiffPanel(InDiffPanel)
 {
 }
 
-TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::CustomizeName(TSharedRef<SWidget> InnerNameContent, FPropertyPath& Path)
+TSharedRef<SWidget> FLoosePropertyNameWidgetOverride::CustomizeName(TSharedRef<SWidget> InnerNameContent, FPropertyPath& Path)
 {
 	const TSharedRef<SWidget> NameContent = SNew(SWidgetSwitcher)
-		.WidgetIndex(this, &FInstanceDataObjectNameWidgetOverride::GetNameWidgetIndex, Path)
+		.WidgetIndex(this, &FLoosePropertyNameWidgetOverride::GetNameWidgetIndex, Path)
 		+SWidgetSwitcher::Slot()
 		[
 			InnerNameContent
@@ -44,7 +45,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::CustomizeName(TShared
 		[
 			SNew(SComboButton)
 			.Visibility(EVisibility::Visible)
-			.OnGetMenuContent_Raw(this, &FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu, Path)
+			.OnGetMenuContent_Raw(this, &FLoosePropertyNameWidgetOverride::GeneratePropertyRedirectMenu, Path)
 			.ButtonContent()
 			[
 				InnerNameContent
@@ -54,14 +55,14 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::CustomizeName(TShared
 }
 
 
-TSet<FPropertyPath> FInstanceDataObjectNameWidgetOverride::GetRedirectOptions(const UStruct* Struct, void* Value) const
+TSet<FPropertyPath> FLoosePropertyNameWidgetOverride::GetRedirectOptions(const UStruct* Struct, void* Value) const
 {
 	TSet<FPropertyPath> Result;
 	GetRedirectOptions(Struct, Value, {}, Result);
 	return Result;
 }
 
-void FInstanceDataObjectNameWidgetOverride::GetRedirectOptions(const UStruct* Struct, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const
+void FLoosePropertyNameWidgetOverride::GetRedirectOptions(const UStruct* Struct, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const
 {
 	for (FProperty* SubProperty : TFieldRange<FProperty>(Struct))
 	{
@@ -89,7 +90,7 @@ void FInstanceDataObjectNameWidgetOverride::GetRedirectOptions(const UStruct* St
     }
 }
 
-void FInstanceDataObjectNameWidgetOverride::GetRedirectOptions(const FProperty* Property, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const
+void FLoosePropertyNameWidgetOverride::GetRedirectOptions(const FProperty* Property, void* Value, const FPropertyPath& Path, TSet<FPropertyPath>& OutPaths) const
 {
 	if (Property->GetBoolMetaData(TEXT("isLoose")))
 	{
@@ -155,11 +156,11 @@ void FInstanceDataObjectNameWidgetOverride::GetRedirectOptions(const FProperty* 
 	}
 }
 
-int32 FInstanceDataObjectNameWidgetOverride::GetNameWidgetIndex(FPropertyPath Path) const
+int32 FLoosePropertyNameWidgetOverride::GetNameWidgetIndex(FPropertyPath Path) const
 {
-	if (const TSharedPtr<FInstanceDataObjectFixupPanel> Panel = DiffPanel.Pin())
+	if (const TSharedPtr<FLoosePropertyFixupPanel> Panel = DiffPanel.Pin())
 	{
-		if (Panel->HasViewFlag(FInstanceDataObjectFixupPanel::EViewFlags::AllowRemapLooseProperties))
+		if (Panel->HasViewFlag(FLoosePropertyFixupPanel::EViewFlags::AllowRemapLooseProperties))
 		{
 			if (Panel->PropertyNeedsRedirect(Path))
 			{
@@ -201,11 +202,11 @@ static bool PropertiesAreMatchingTypes(const FProperty* A, const FProperty* B)
 	return UE::FPropertyTypeName(A) == UE::FPropertyTypeName(B);
 }
 
-TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu(FPropertyPath Path) const
+TSharedRef<SWidget> FLoosePropertyNameWidgetOverride::GeneratePropertyRedirectMenu(FPropertyPath Path) const
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 	
-	const TSharedPtr<FInstanceDataObjectFixupPanel> Panel = DiffPanel.Pin();
+	const TSharedPtr<FLoosePropertyFixupPanel> Panel = DiffPanel.Pin();
 	if (!Panel)
 	{
 		return MenuBuilder.MakeWidget();
@@ -216,7 +217,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 		FText DisplayName = LOCTEXT("MarkForDeletion", "Mark For Deletion");
 		FText Tooltip = LOCTEXT("MarkForDeletionTooltip", "Mark this property for deletion");
 		MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Delete"))
-					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnMarkForDelete, Path))
+					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FLoosePropertyFixupPanel::OnMarkForDelete, Path))
 					, NAME_None);
 	}
 	MenuBuilder.EndSection();
@@ -245,7 +246,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 					FText DisplayName = GetCleanVersePath(Option);
 					FText Tooltip = FText::Format(LOCTEXT("MovePropertyTooltip", "Move property to '{0}'"), DisplayName);
 					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
-					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+					, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FLoosePropertyFixupPanel::OnRedirectProperty, Path, Option))
 					, NAME_None);
 				}
 			}
@@ -272,7 +273,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 				FText DisplayName = GetCleanVersePath(Option);
 				FText Tooltip = FText::Format(LOCTEXT("RenamePropertyTooltip", "Rename property to '{0}'"), DisplayName);
 				MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
-				, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+				, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FLoosePropertyFixupPanel::OnRedirectProperty, Path, Option))
 				, NAME_None);
 			}
 		}
@@ -300,7 +301,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 					FText DisplayName = GetCleanVersePath(Option);
 					FText Tooltip = FText::Format(LOCTEXT("ConvertPropertyTooltip", "Convert property to '{0}'"), DisplayName);
 					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
-						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FLoosePropertyFixupPanel::OnRedirectProperty, Path, Option))
 						, NAME_None);
 				}
 			}
@@ -326,7 +327,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 					FText DisplayName = GetCleanVersePath(Option);
 					FText Tooltip = FText::Format(LOCTEXT("ConvertPropertyTooltip", "Convert property to '{0}'"), DisplayName);
 					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
-						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FLoosePropertyFixupPanel::OnRedirectProperty, Path, Option))
 						, NAME_None);
 				}
 			}

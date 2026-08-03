@@ -8,10 +8,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Docking/SDockTab.h"
 
-#define UE_API INSTANCEDATAOBJECTFIXUPTOOL_API
-
 class SDetailsSplitter;
-class FInstanceDataObjectFixupPanel;
+class FLoosePropertyFixupPanel;
 struct FPropertySoftPath;
 class IStructureDetailsView;
 namespace UE
@@ -21,14 +19,14 @@ namespace UE
 
 /**
  * This tool diffs multiple property bags of one format against the same number of property bags of another format.
- * 
+ *
  */
-class SInstanceDataObjectFixupTool : public SCompoundWidget
+class SLoosePropertyDiffView : public SCompoundWidget
 {
 public:
 	using FStagedTransformMap = TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>;
 
-	SLATE_BEGIN_ARGS(SInstanceDataObjectFixupTool)
+	SLATE_BEGIN_ARGS(SLoosePropertyDiffView)
 	{}
 		SLATE_ARGUMENT(TWeakPtr<FTopLevelAssetPath>, SelectedClassPath)
 		SLATE_ARGUMENT(TWeakPtr<FStagedTransformMap>, StagedTransforms)
@@ -36,14 +34,14 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	UE_API void Construct(const FArguments& InArgs);
-	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
-	
-	UE_API void SetDockTab(const TSharedRef<SDockTab>& DockTab);
-	UE_API void GenerateDetailsViews();
-	static UE_API FLinearColor GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
-	UE_API bool IsResolved() const;
-	
+	void Construct(const FArguments& InArgs);
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	void SetDockTab(const TSharedRef<SDockTab>& DockTab);
+	void GenerateDetailsViews();
+	static FLinearColor GetRowHighlightColor(const TUniquePtr<FAsyncDetailViewDiff::DiffNodeType>& DiffNode);
+	bool IsResolved() const;
+
 private:
 	void ResetDiff();
 	TObjectPtr<UObject> CreateInstanceDataObjectSnapshot();
@@ -59,7 +57,7 @@ private:
 	UE::FInstanceDataTransformSet* GetSelectedStagedTransforms() const;
 
 	TWeakPtr<SDockTab> OwningDockTab;
-	TStaticArray<TSharedPtr<FInstanceDataObjectFixupPanel>, 2> Panels;
+	TStaticArray<TSharedPtr<FLoosePropertyFixupPanel>, 2> Panels;
 	TSharedPtr<FAsyncDetailViewDiff> PanelDiff;
 
 	TSharedPtr<SDetailsSplitter> Splitter;
@@ -69,7 +67,5 @@ private:
 	TSharedPtr<SBorder> Border;
 	TWeakPtr<FTopLevelAssetPath> SelectedClassPath;
 
-	
-};
 
-#undef UE_API
+};

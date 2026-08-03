@@ -31,6 +31,6 @@ public:
 	/** Clears an active override */
 	TSharedPtr<FUICommandInfo> ClearOverride;
 
-	/** Open Data Recovery Tool */
-	TSharedPtr<FUICommandInfo> OpenDataRecoveryTool;
+	/** Open Loose Property Fixup Tool */
+	TSharedPtr<FUICommandInfo> OpenLoosePropertyFixupTool;
 };

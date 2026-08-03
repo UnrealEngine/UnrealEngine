@@ -17,15 +17,19 @@ public:
 		return FModuleManager::LoadModuleChecked<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool");
 	}
 
-	UE_API void CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const;
-
-	UE_API void RegisterTabSpawners(const TOptional<FTopLevelAssetPath>& ClassPath = {}) const;
-	UE_API void UnregisterTabSpawners() const;
+	/** Opens the loose property fixup tool, focused on ClassPath if the tab is not already open. No-op unless the tool is enabled. */
+	UE_API void OpenLoosePropertyFixupTool(const TOptional<FTopLevelAssetPath>& ClassPath);
 
 private:
-	TSharedRef<SDockTab> CreateDataRecoveryToolTab(const TOptional<FTopLevelAssetPath>& ClassPath = {}) const;
+	void RegisterTabSpawners();
+	void UnregisterTabSpawners() const;
 
-	bool IsDataRecoveryToolEnabled() const;
+	TSharedRef<SDockTab> CreateLoosePropertyFixupToolTab() const;
+
+	bool IsLoosePropertyFixupToolEnabled() const;
+
+	/** Class for the next spawned tab to select. Set by OpenLoosePropertyFixupTool, read by CreateLoosePropertyFixupToolTab. */
+	TOptional<FTopLevelAssetPath> PendingClassPath;
 };
 
 #undef UE_API
