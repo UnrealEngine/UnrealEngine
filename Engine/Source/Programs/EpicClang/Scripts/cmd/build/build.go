@@ -929,10 +929,10 @@ const buildVersionFileName = "Build.version"
 // version, and the AutoRTFM/EpicTSAN source overlays. The synced upstream LLVM
 // tree is intentionally excluded (it is fully pinned by gitTag), as is any
 // generated file, so the id changes exactly when our fork changes and is
-// byte-stable across rebuilds on a given checkout. It is forced into the
-// compiler's version-control revision (so it appears in the version string and
-// in PCH validation) and written to the deployed build version file, so
-// UnrealBuildTool can key its caches on the precise compiler build.
+// byte-stable across rebuilds, across checkouts, and across hosts. It is forced
+// into the compiler's version-control revision (so it appears in the version
+// string and in PCH validation) and written to the deployed build version file,
+// so UnrealBuildTool can key its caches on the precise compiler build.
 func (b *Builder) computeBuildId(llvmVersion LLVMVersion) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "tag\x00%s\x00", llvmVersion.gitTag())
@@ -2770,7 +2770,8 @@ func hash(s string) string {
 // hashDirInto walks dir in a deterministic (lexical) order and folds every file's
 // directory-relative path and content into h. A non-existent directory is skipped
 // so a missing optional overlay does not change the result. Paths are normalized
-// to forward slashes so the hash is independent of the host OS.
+// to forward slashes so the hash is independent of the host OS, and every file is
+// treated as text with its line endings folded to LF.
 func hashDirInto(h io.Writer, dir string) error {
 	if !isDir(dir) {
 		return nil
@@ -2790,6 +2791,7 @@ func hashDirInto(h io.Writer, dir string) error {
 		if err != nil {
 			return err
 		}
+		content = bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
 		// Length-prefix the path and content so the boundaries between the path,
 		// the content, and the next file are unambiguous.
 		fmt.Fprintf(h, "file\x00%s\x00%d\x00", filepath.ToSlash(rel), len(content))
