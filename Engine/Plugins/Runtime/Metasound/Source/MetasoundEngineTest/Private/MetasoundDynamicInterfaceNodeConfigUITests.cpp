@@ -5,6 +5,7 @@
 #include "CQTest.h"
 
 #include "EdGraph/EdGraphPin.h"
+#include "Framework/Application/SlateApplication.h"
 #include "IAutomationDriverModule.h"
 #include "IAutomationDriver.h"
 #include "IDriverElement.h"
@@ -27,6 +28,7 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundVertex.h"
 #include "IMetasoundEditor.h"
+#include "Misc/App.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundDynamicInterfaceNodeConfigUITests"
@@ -132,6 +134,17 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 	// Pattern: "SubInterface.<Name>" for spinboxes, "Variant.<Name>" for combo boxes.
 	static const FString ChannelsSpinBoxTag = TEXT("SubInterface.Channels");
 	static const FString TypeComboBoxTag = TEXT("Variant.Type");
+
+	// AutomationDriver resolves widget visibility by hit-testing the platform's window stack.
+	// A null RHI never draws the window, and offscreen rendering never puts the window on screen.
+	static bool CanDriveWidgets()
+	{
+		return FApp::CanEverRender()
+			&& FSlateApplication::IsInitialized()
+			&& !FSlateApplication::Get().IsRenderingOffScreen();
+	}
+
+	static const FString SkipReason = TEXT("Skipped: driving AutomationDriver widgets needs an on-screen, rendering window; this session has none (-nullrhi or -RenderOffScreen).");
 
 	
 #if USING_ADDRESS_SANITISER || USING_THREAD_SANITISER || USING_INSTRUMENTATION
@@ -430,6 +443,12 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	{
 		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
 
+		if (!CanDriveWidgets())
+		{
+			AddInfo(SkipReason);
+			return;
+		}
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{
@@ -466,6 +485,12 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	{
 		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
 
+		if (!CanDriveWidgets())
+		{
+			AddInfo(SkipReason);
+			return;
+		}
+
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
 			{
@@ -501,6 +526,12 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	TEST_METHOD(DetailsPanel_ShowsBothSubInterfaceAndVariantRows)
 	{
 		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
+		if (!CanDriveWidgets())
+		{
+			AddInfo(SkipReason);
+			return;
+		}
 
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
@@ -541,6 +572,12 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	TEST_METHOD(SubInterfaceSpinbox_ShowsDefaultValue)
 	{
 		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
+		if (!CanDriveWidgets())
+		{
+			AddInfo(SkipReason);
+			return;
+		}
 
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
@@ -722,6 +759,12 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	TEST_METHOD(SpinboxInteraction_UpdatesSubInterfaceCount)
 	{
 		using namespace Metasound::Test::DynamicInterfaceNodeConfigUITests;
+
+		if (!CanDriveWidgets())
+		{
+			AddInfo(SkipReason);
+			return;
+		}
 
 		TestCommandBuilder
 			.Do(TEXT("Create test context"), [this]()
