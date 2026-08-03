@@ -34,10 +34,10 @@
 namespace UE::ControlRigEditor::ConstraintListDetail
 {
 /**
- * Content for one entry of the bake toolbar. Sized to the toolbar style's shared content height so the split control's
- * two halves come out equal, and centred because a toolbar button stretches its content to the row height.
+ * Content for one entry of the button row's toolbar. Sized to the toolbar style's shared content height so the split
+ * control's two halves come out equal, and centred because a toolbar button stretches its content to the row height.
  */
-static TSharedRef<SWidget> MakeBakeToolBarEntryContent(const FToolBarStyle& InToolBarStyle, const FText& InLabel)
+static TSharedRef<SWidget> MakeToolBarEntryContent(const FToolBarStyle& InToolBarStyle, const FText& InLabel)
 {
 	return SNew(SBox)
 		.HeightOverride(FControlRigEditorStyle::Get().GetFloat("ControlRig.Constraints.BakeToolBarContentHeight"))
@@ -47,6 +47,36 @@ static TSharedRef<SWidget> MakeBakeToolBarEntryContent(const FToolBarStyle& InTo
 			.TextStyle(&InToolBarStyle.LabelStyle)
 			.Text(InLabel)
 		];
+}
+
+/**
+ * Adds an entry that shows nothing but its label. A slim toolbar button always reserves room for an icon whether or not
+ * it has one, so handing the button its label as a custom widget replaces that content wholesale and leaves the entry
+ * only as wide as its text. The label style is the toolbar's own, which is what the replaced content would have used.
+ */
+static void AddLabelOnlyToolBarButton(
+	FToolBarBuilder& InToolBarBuilder,
+	const FToolBarStyle& InToolBarStyle,
+	const FText& InLabel,
+	const TAttribute<FText>& InToolTip,
+	const FUIAction& InAction
+	)
+{
+	const TSharedPtr<FToolBarButtonBlock> Button = InToolBarBuilder.AddToolBarButton(InAction, NAME_None, InLabel, InToolTip);
+	Button->SetCustomWidget(MakeToolBarEntryContent(InToolBarStyle, InLabel));
+}
+
+/** As above, for an entry backed by a command, which supplies both the label and the keyboard shortcut. */
+static void AddLabelOnlyToolBarButton(
+	FToolBarBuilder& InToolBarBuilder,
+	const FToolBarStyle& InToolBarStyle,
+	const TSharedPtr<const FUICommandInfo>& InCommand,
+	const TAttribute<FText>& InToolTip
+	)
+{
+	const TSharedPtr<FToolBarButtonBlock> Button =
+		InToolBarBuilder.AddToolBarButton(InCommand, NAME_None, TAttribute<FText>(), InToolTip);
+	Button->SetCustomWidget(MakeToolBarEntryContent(InToolBarStyle, InCommand->GetLabel()));
 }
 }
 
@@ -97,7 +127,7 @@ void SConstraintList::Construct(
 		.AutoHeight()
 		.Padding(0.f, 4.f, 0.f, 0.f)
 		[
-			CreateBakeButtonRow()
+			CreateButtonRow()
 		]
 	];
 }
@@ -192,50 +222,18 @@ TSharedRef<SWidget> SConstraintList::CreateConstraintListView()
 		.OnSelectionChanged(this, &SConstraintList::OnListViewSelectionChanged);
 }
 
-TSharedRef<SWidget> SConstraintList::CreateBakeButtonRow()
+TSharedRef<SWidget> SConstraintList::CreateButtonRow()
 {
 	FSlimHorizontalToolBarBuilder ToolBarBuilder(CommandList, FMultiBoxCustomization::None);
 	ToolBarBuilder.SetStyle(&FControlRigEditorStyle::Get(), "ControlRig.Constraints.BakeToolBar");
-	// The row is only ever two entries wide, so collapsing them into an overflow menu would only hide them.
+	// The row is only ever a handful of entries wide, so collapsing them into an overflow menu would only hide them.
 	ToolBarBuilder.SetAllowWrapButton(false);
 
-	// These entries are label-only, but a slim toolbar button always reserves room for an icon whether or not it has one.
-	// Handing each button its label as a custom widget replaces that content wholesale, so an entry ends up only as wide
-	// as its text. The label style is the toolbar's own, which is what the replaced content would have used.
-	const FToolBarStyle& ToolBarStyle =
-		FControlRigEditorStyle::Get().GetWidgetStyle<FToolBarStyle>("ControlRig.Constraints.BakeToolBar");
+	const FToolBarStyle& ToolBarStyle = FControlRigEditorStyle::Get().GetWidgetStyle<FToolBarStyle>("ControlRig.Constraints.BakeToolBar");
 
-	const TSharedPtr<const FUICommandInfo> QuickBakeCommand = FControlRigConstraintsCommands::Get().QuickBake;
-	const TSharedPtr<FToolBarButtonBlock> QuickBakeButton = ToolBarBuilder.AddToolBarButton(
-		QuickBakeCommand,
-		NAME_None,
-		TAttribute<FText>(),
-		TAttribute<FText>(this, &SConstraintList::GetQuickBakeToolTipText)
-		);
-	QuickBakeButton->SetCustomWidget(ConstraintListDetail::MakeBakeToolBarEntryContent(ToolBarStyle, QuickBakeCommand->GetLabel()));
-
-	constexpr bool bSimpleComboBox = true;
-	ToolBarBuilder.AddComboButton(
-		FUIAction(),
-		FOnGetContent::CreateSPLambda(this, [this]{ return CreateQuickBakeMenu(BakeViewModel.ToSharedRef()); }),
-		TAttribute<FText>(),
-		LOCTEXT("QuickBakeSettingsTooltip", "Edit the settings the quick bake uses."),
-		TAttribute<FSlateIcon>(),
-		bSimpleComboBox
-		);
-
-	const FUIAction BakeAction(
-		FExecuteAction::CreateSP(this, &SConstraintList::OpenBakeDialog),
-		FCanExecuteAction::CreateSP(BakeViewModel.ToSharedRef(), &FBakeConstraintsViewModel::CanBake)
-		);
-	const FText BakeLabel = LOCTEXT("Bake", "Bake...");
-	const TSharedPtr<FToolBarButtonBlock> BakeButton = ToolBarBuilder.AddToolBarButton(
-		BakeAction,
-		NAME_None,
-		BakeLabel,
-		TAttribute<FText>(this, &SConstraintList::GetBakeToolTipText)
-		);
-	BakeButton->SetCustomWidget(ConstraintListDetail::MakeBakeToolBarEntryContent(ToolBarStyle, BakeLabel));
+	AddCompensateEntries(ToolBarBuilder, ToolBarStyle);
+	AddQuickBakeEntries(ToolBarBuilder, ToolBarStyle);
+	AddBakeEntry(ToolBarBuilder, ToolBarStyle);
 
 	return SNew(SHorizontalBox)
 
@@ -252,6 +250,98 @@ TSharedRef<SWidget> SConstraintList::CreateBakeButtonRow()
 		[
 			ToolBarBuilder.MakeWidget()
 		];
+}
+
+void SConstraintList::AddCompensateEntries(FToolBarBuilder& InToolBarBuilder, const FToolBarStyle& InToolBarStyle)
+{
+	const FUIAction CompensateKeyAction(
+		FExecuteAction::CreateSP(this, &SConstraintList::CompensateKey),
+		FCanExecuteAction::CreateSP(this, &SConstraintList::CanCompensate)
+		);
+	ConstraintListDetail::AddLabelOnlyToolBarButton(
+		InToolBarBuilder,
+		InToolBarStyle,
+		LOCTEXT("CompensateKey", "Compensate Key"),
+		TAttribute<FText>(this, &SConstraintList::GetCompensateKeyToolTipText),
+		CompensateKeyAction
+		);
+
+	const FUIAction CompensateAllKeysAction(
+		FExecuteAction::CreateSP(this, &SConstraintList::CompensateAllKeys),
+		FCanExecuteAction::CreateSP(this, &SConstraintList::CanCompensate)
+		);
+	ConstraintListDetail::AddLabelOnlyToolBarButton(
+		InToolBarBuilder,
+		InToolBarStyle,
+		LOCTEXT("CompensateAll", "Compensate All"),
+		TAttribute<FText>(this, &SConstraintList::GetCompensateAllKeysToolTipText),
+		CompensateAllKeysAction
+		);
+}
+
+void SConstraintList::AddQuickBakeEntries(FToolBarBuilder& InToolBarBuilder, const FToolBarStyle& InToolBarStyle)
+{
+	const TSharedPtr<const FUICommandInfo> QuickBakeCommand = FControlRigConstraintsCommands::Get().QuickBake;
+	ConstraintListDetail::AddLabelOnlyToolBarButton(
+		InToolBarBuilder,
+		InToolBarStyle,
+		QuickBakeCommand,
+		TAttribute<FText>(this, &SConstraintList::GetQuickBakeToolTipText)
+		);
+
+	constexpr bool bSimpleComboBox = true;
+	InToolBarBuilder.AddComboButton(
+		FUIAction(),
+		FOnGetContent::CreateSPLambda(this, [this]{ return CreateQuickBakeMenu(BakeViewModel.ToSharedRef()); }),
+		TAttribute<FText>(),
+		LOCTEXT("QuickBakeSettingsTooltip", "Edit the settings the quick bake uses."),
+		TAttribute<FSlateIcon>(),
+		bSimpleComboBox
+		);
+}
+
+void SConstraintList::AddBakeEntry(FToolBarBuilder& InToolBarBuilder, const FToolBarStyle& InToolBarStyle)
+{
+	const FUIAction BakeAction(
+		FExecuteAction::CreateSP(this, &SConstraintList::OpenBakeDialog),
+		FCanExecuteAction::CreateSP(BakeViewModel.ToSharedRef(), &FBakeConstraintsViewModel::CanBake)
+		);
+	ConstraintListDetail::AddLabelOnlyToolBarButton(
+		InToolBarBuilder,
+		InToolBarStyle,
+		LOCTEXT("Bake", "Bake..."),
+		TAttribute<FText>(this, &SConstraintList::GetBakeToolTipText),
+		BakeAction
+		);
+}
+
+bool SConstraintList::CanCompensate() const
+{
+	return ListView.IsValid() && ListViewModel->CanCompensate(ListView->GetSelectedItems());
+}
+
+void SConstraintList::CompensateKey()
+{
+	ListViewModel->CompensateKey(ListView->GetSelectedItems());
+}
+
+void SConstraintList::CompensateAllKeys()
+{
+	ListViewModel->CompensateAllKeys(ListView->GetSelectedItems());
+}
+
+FText SConstraintList::GetCompensateKeyToolTipText() const
+{
+	return CanCompensate()
+		? LOCTEXT("CompensateKeyTooltip", "Compensate the selected constraints' transform key at the current time.")
+		: LOCTEXT("CompensateKeyUnavailableTooltip", "Select one or more constraints with a dynamic offset to compensate first.");
+}
+
+FText SConstraintList::GetCompensateAllKeysToolTipText() const
+{
+	return CanCompensate()
+		? LOCTEXT("CompensateAllKeysTooltip", "Compensate all of the selected constraints' transform keys.")
+		: LOCTEXT("CompensateAllKeysUnavailableTooltip", "Select one or more constraints with a dynamic offset to compensate first.");
 }
 
 FText SConstraintList::GetQuickBakeToolTipText() const

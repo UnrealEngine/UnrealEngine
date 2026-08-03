@@ -10,9 +10,7 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
-class SMenuAnchor;
 class STableViewBase;
-class UTickableConstraint;
 
 namespace UE::ControlRigEditor
 {
@@ -35,7 +33,7 @@ class FConstraintsListViewModel;
 /** Fired when the row's delete button is pressed; carries the item to delete. */
 DECLARE_DELEGATE_OneParam(FOnDeleteConstraintListItem, const TSharedPtr<FConstraintListItem>& /*InItem*/);
 
-/** Row widget for the constraints list: drag handle, the constraint relationship (SClickableConstraintRelationship), and a delete button. */
+/** Row widget for the constraints list: drag handle, the constraint relationship (SClickableConstraintRelationship), key status and a delete button. */
 class SConstraintListRow : public STableRow<TSharedPtr<FConstraintListItem>>
 {
 public:
@@ -56,18 +54,11 @@ public:
 		const TSharedPtr<FConstraintListItem>& InItem, const TSharedPtr<FConstraintsListViewModel>& InViewModel
 		);
 
-	//~ Begin SWidget interface
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	//~ End SWidget interface
-
 private:
 
 	/** The item this row displays. */
 	TSharedPtr<FConstraintListItem> Item;
 	TSharedPtr<FConstraintsListViewModel> ViewModel;
-
-	/** Anchors the right-click context menu to the row so it re-fits on screen as its deferred-sized content grows. */
-	TSharedPtr<SMenuAnchor> ContextMenuAnchor;
 
 	/** Whether this row is selected; forwarded to the relationship widget. */
 	TAttribute<bool> IsSelected;
@@ -75,20 +66,12 @@ private:
 	/** Fired when the delete button is pressed. */
 	FOnDeleteConstraintListItem OnDeleteItem;
 
-	/** Builds the row content: drag handle, constraint relationship, delete button. */
+	/** Builds the row content: drag handle, constraint relationship, key status and delete button. */
 	TSharedRef<SWidget> MakeRowContent(const FArguments& InArgs);
 	TSharedRef<SWidget> CreateButtonArea(const FArguments& InArgs);
 
-	/** Builds the right-click context menu for this row (edit properties, compensate). */
-	TSharedRef<SWidget> CreateContextMenu();
-	/** Builds the inline details view of InConstraint's properties shown in the context menu's "Edit Constraint" section. */
-	static TSharedRef<SWidget> CreateConstraintDetailsView(UTickableConstraint* InConstraint);
-
 	/** Row background brush; switches to a blue outline when the row is selected. */
 	const FSlateBrush* GetRowBackgroundBrush() const;
-
-	/** Opens the row's context menu, used as the edit surface for the item. */
-	FReply OnEditClicked();
 
 	/** Forwards the delete request for this row's item. */
 	FReply OnDeleteClicked();

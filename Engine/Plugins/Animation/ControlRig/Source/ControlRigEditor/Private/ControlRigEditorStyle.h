@@ -287,10 +287,7 @@ public:
 			Set("ControlRig.Constraints.Keyed", new IMAGE_BRUSH_SVG("Slate/ConstraintKeyed", Icon16x16));
 			Set("ControlRig.Constraints.Unkeyed", new IMAGE_BRUSH_SVG("Slate/ConstraintUnkeyed", Icon16x16));
 
-			// Edit button on a constraint list row; summons the row's context menu.
-			Set("ControlRig.Constraints.Edit", new IMAGE_BRUSH_SVG("Slate/AllowAllEdits", Icon16x16));
-
-			// Icon-only action buttons on a constraint list row (edit / delete): an always-visible rounded box
+			// Icon-only action buttons on a constraint list row (key status / delete): an always-visible rounded box
 			// that brightens on hover and darkens when pressed.
 			Set("ControlRig.Constraints.IconButton", FButtonStyle()
 				.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, 4.f))
