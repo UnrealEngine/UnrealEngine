@@ -5,14 +5,26 @@
 #include "SpatialMath/Transform.h"
 #include "SceneGraph.origin.gen.h"
 #include "SceneGraph.entity_origin.gen.h"
-#include "SceneGraph.actor.gen.h"
+#include "SceneGraph.actor_data.gen.h"
 #include "SceneGraph.actor_origin.gen.h"
 #include "SceneGraph.socket_origin.gen.h"
 #include "UpdateConnector.h"
 
+#include "Origin.generated.h"
+
 class AActor;
 enum class ETeleportType : uint8;
 enum class EUpdateTransformFlags : int32;
+
+// Struct encapsulating the replicated data for actor origin
+USTRUCT()
+struct FActorOriginData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	TWeakObjectPtr<AActor> WeakActor;
+};
 
 namespace verse
 {
@@ -73,7 +85,7 @@ class actor_origin : public UObject
 {
 	ACTOR_ORIGIN_DEF();
 	
-	TVal<TNonNullPtr<UObject>> Actor{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+	TVal<FActorOriginData> ActorData;
 	TWeakObjectPtr<const AActor> PreviousReplicatedActor = nullptr;
 	
 protected:
@@ -89,7 +101,7 @@ protected:
 	void HandleTransformUpdated(USceneComponent* UpdatedComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport);
 	void OnTransformChanged() const;
 	
-	ENTITY_API virtual void OnRep_Actor();
+	ENTITY_API virtual void OnRep_ActorData();
 	
 public:
 	ENTITY_API virtual bool IsSupportedForNetworking() const override;

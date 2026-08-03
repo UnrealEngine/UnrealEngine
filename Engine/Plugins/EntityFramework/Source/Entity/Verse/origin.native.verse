@@ -27,16 +27,17 @@ entity_origin<native><public> := class<final>(origin):
 
     GetTransform<override>()<transacts>:transform = Entity.GetGlobalTransform()
 
-@import_as("/Script/CoreUObject.UObject")
-actor<native><epic_internal> := class:
+@replicatable
+@import_as("/Script/Entity.FActorOriginData")
+actor_data<native><epic_internal> := struct<concrete> {}    # Internal structure is opaque
     
 @doc("class to provide alternative origin to the 'transform_component' as an actor. This class should never be public and is intended for internal use only.")
 actor_origin<native><epic_internal> := class(origin):
     @editable
     @replicated("RepNotify")
-    Actor<native><epic_internal>:actor
+    ActorData<native><epic_internal>:actor_data
     
-    OnRep_Actor<native>():void
+    OnRep_ActorData<native>():void
     
     GetTransform<native><override>()<transacts>:transform
 

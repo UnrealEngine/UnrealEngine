@@ -13,7 +13,7 @@
 #include "VerseString.h"
 
 #include "SceneGraph.entity_origin.gen.ipp"
-#include "SceneGraph.actor.gen.ipp"
+#include "SceneGraph.actor_data.gen.ipp"
 #include "SceneGraph.actor_origin.gen.ipp"
 #include "SceneGraph.socket_origin.gen.ipp"
 
@@ -155,7 +155,7 @@ void actor_origin::OnTransformChanged() const
     }
 }
 
-void actor_origin::OnRep_Actor()
+void actor_origin::OnRep_ActorData()
 {
 	const AActor* PreviousActor = PreviousReplicatedActor.Get();
 	UnregisterTransformChangedDelegate(PreviousActor);
@@ -197,7 +197,9 @@ void actor_origin::SetActorNative(TNonNullPtr<AActor> InActor)
 {
 	UnregisterTransformChangedDelegate(GetActorNative());
 	
-	Actor.Init(InActor.Get(), this);
+	FActorOriginData NewData;
+	NewData.WeakActor = InActor;
+	ActorData.Init(NewData, this);
 
 	RegisterTransformChangedDelegate(GetActorNative());
 	
@@ -206,7 +208,7 @@ void actor_origin::SetActorNative(TNonNullPtr<AActor> InActor)
 
 const AActor* actor_origin::GetActorNative() const
 {
-	return Actor.Get().IsInitialized() ? Cast<AActor>(Actor.Get().Get()) : nullptr;
+	return ActorData->WeakActor.Get();
 }
 
 void actor_origin::GetTransform(FVTransform& OutTransform) const
