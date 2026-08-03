@@ -14,12 +14,17 @@
 
 #include "RelativeBodyAnimAttributes.h"
 
+// Shared Message Log category for bake/modifier warnings and errors (Window > Developer Tools >
+// Message Log). Lets bake failures pop the editor's message-log notification toast instead of
+// only going to the Output Log.
+inline const FName RelativeBodyBakeLogName(TEXT("RelativeBodyBake"));
 
 class UAnimSequence;
 class UPhysicsAsset;
 class USkeletalMesh;
 class URelativeBodyBakeAnimNotify;
 class URelativePropsBakeAnimNotify;
+class URelativeGraphBakeAnimNotify;
 struct FPropsInfo;
 
 // Contact query result. Both points are in world space.
@@ -141,6 +146,12 @@ struct FRelativeBodyBakeUtils
 		URelativePropsBakeAnimNotify* Notify,
 		const FBakeData& Data,
 		const FBakeSampleData& Sampled);
+
+	// Write the full graph (all edges, body and/or prop) to the unified graph notify.
+	static void WriteGraphNotify(
+		URelativeGraphBakeAnimNotify* Notify,
+		const FBakeData& BakeData,
+		const FBakeSampleData& SampleData);
 
 	// Build per-bone RefToPose skin matrices (InvBindPose x WorldBoneTfm) always use LOD 0
 	static void BuildSkinMatrices(

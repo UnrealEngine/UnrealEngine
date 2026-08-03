@@ -10,6 +10,7 @@
 #include "Distance/DistTriangle3Triangle3.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Logging/MessageLog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
@@ -19,6 +20,8 @@
 #include "RelativePropsAnimModifier.h"
 #include "RelativeBodyUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+
+#define LOCTEXT_NAMESPACE "RelativeBodyBakeUtils"
 
 // ---------------------------------------------------------------------------
 // FMeshAndTree
@@ -43,6 +46,15 @@ void FMeshTreeHelper::UpdateVerts(const TArray<FVector>& UpdatedVerts)
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+// Find an existing node by bone name, or INDEX_NONE. Require only one node per bone
+int32 FindNodeIdxForBone(const FBakeData& BakeData, FName BoneName)
+{
+	return BakeData.AttributeGraph.Nodes.IndexOfByPredicate([BoneName](const FRelativeBodyNodeData& Node)
+	{
+		return Node.BoneName == BoneName;
+	});
+}
 
 // Append a graph node plus its parallel BakeMeshData and BakeFloorEdge slots in lockstep.
 // Mesh source is default-constructed; caller fills it (typically via BuildMeshSource).
@@ -351,6 +363,12 @@ void BuildBodyNodesAndPairs(
 			continue;
 		}
 
+		if (FindNodeIdxForBone(OutBakeData, BoneName) != INDEX_NONE)
+		{
+			FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.DuplicateBodyNode", "Duplicate node entry for bone '{0}', skipped"), FText::FromName(BoneName)));
+			continue;
+		}
+
 		const int32 GraphNodeIdx = AddBakeNode(
 			OutBakeData,
 			BoneName,
@@ -621,12 +639,12 @@ void AppendPropToBakeData(
 	FMeshDescription* PropMesh = PropInfo.GetMeshDescription(0);
 	if (!PropMesh)
 	{
-		UE_LOGF(LogAnimation, Warning, "RelativePropsAnimModifier: Bad propdata. Reason: PropsMeshDescription Error!");
+		FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BakeUtils.BadPropMeshDesc", "RelativePropsAnimModifier: Bad propdata. Reason: PropsMeshDescription Error!"));
 		return;
 	}
 	if (PropInfo.PropStaticMeshAsset && PropInfo.PropAnimSequence && !PropInfo.PropSkeletalMeshAsset)
 	{
-		UE_LOGF(LogAnimation, Warning, "RelativePropsAnimModifier: Bad propdata. Reason: Need SkeletalMesh to support Prop Animation!");
+		FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BakeUtils.BadPropNeedsSkelMesh", "RelativePropsAnimModifier: Bad propdata. Reason: Need SkeletalMesh to support Prop Animation!"));
 		return;
 	}
 
@@ -646,7 +664,13 @@ void AppendPropToBakeData(
 
 	if (AttachBone == NAME_None)
 	{
-		UE_LOGF(LogAnimation, Warning, "RelativePropsAnimModifier: Bad propdata. Reason: Attach socket/bone '%ls' not found!", *PropInfo.SocketName.ToString());
+		FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.BadPropAttachNotFound", "Prop attach socket/bone '{0}' not found!"), FText::FromName(PropInfo.SocketName)));
+		return;
+	}
+
+	if (FindNodeIdxForBone(OutBakeData, AttachBone) != INDEX_NONE)
+	{
+		FMessageLog(RelativeBodyBakeLogName).Warning(FText::Format(LOCTEXT("BakeUtils.DuplicateAttachBone", "Duplicate attach bone '{0}', skipped"), FText::FromName(AttachBone)));
 		return;
 	}
 
@@ -748,8 +772,17 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		return;
 	}
 	
-	// Floor node
+	// Floor node. A hit here (before we've added it ourselves) means a real skeleton bone is
+	// named "Floor" and collided with this reserved synthetic name -- not safe to paper over by
+	// reusing that node (it would apply the floor's Normal/UpVector constraint against a real,
+	// movable body as if it were the immovable floor). Bail on floor entirely rather than corrupt it.
 	const int32 NumGraphNodes = OutBakeData.AttributeGraph.Nodes.Num();
+	if (FindNodeIdxForBone(OutBakeData, FName("Floor")) != INDEX_NONE)
+	{
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("BakeUtils.FloorNameCollision", "A body/prop bone is already named 'Floor' skipping floor node/edges entirely."));
+		return;
+	}
+
 	int32 FloorNodeIdx = AddBakeNode(
 		OutBakeData,
 		FName("Floor"),
@@ -758,7 +791,7 @@ void FRelativeBodyBakeUtils::BuildBakeData(
 		false,
 		false,
 		false);
-	
+
 	// Add floor edges for nodes requesting them
 	for (int32 GraphNodeIdx = 0; GraphNodeIdx < NumGraphNodes; ++GraphNodeIdx)
 	{
@@ -886,6 +919,16 @@ void FRelativeBodyBakeUtils::WritePropsNotify(
 			Notify->PropsPairsLocalReference[NotifyOffset] = FrameData.LocalPairPts[FullPairIdx];
 		}
 	}
+}
+
+void FRelativeBodyBakeUtils::WriteGraphNotify(
+	URelativeGraphBakeAnimNotify* Notify,
+	const FBakeData& BakeData,
+	const FBakeSampleData& SampleData)
+{
+	Notify->GraphData = BakeData.AttributeGraph;
+	Notify->SampleTimes = SampleData.SampleTimes;
+	Notify->SamplePairs = SampleData.PairSamples;
 }
 
 void FRelativeBodyBakeUtils::BuildSkinMatrices(
@@ -1098,3 +1141,5 @@ void FRelativeBodyBakeUtils::SampleFramePairVerts(
 			ContactThreshold);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

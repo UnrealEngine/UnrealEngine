@@ -1,11 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "RelativeBodyVolumeShape.h"
 #include "Animation/BoneReference.h"
 #include "UObject/NameTypes.h"
-#include "UObject/ObjectMacros.h"
-
-#include "RelativeBodyVolumeShape.h"
 
 #include "RelativeEffectorTypes.generated.h"
 

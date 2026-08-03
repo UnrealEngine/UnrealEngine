@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "RelativeBodyAnimAttributes.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
 
 #include "RelativeBodyAnimNotifies.generated.h"
@@ -15,6 +16,25 @@ UCLASS(MinimalAPI)
 class URelativeBodyAnimNotifyBase : public UAnimNotify
 {
 	GENERATED_BODY()
+};
+
+/** 
+ * Graph-based data bake notify data
+ */
+UCLASS(MinimalAPI)
+class URelativeGraphBakeAnimNotify : public URelativeBodyAnimNotifyBase
+{
+	GENERATED_BODY()
+	
+public:
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Graph"))
+	FRelativeBodyGraphData GraphData;
+	
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Samples"))
+	TArray<float> SampleTimes;
+	
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Samples"))
+	TArray<FRelativeBodyFrameData> SamplePairs;
 };
 
 

@@ -82,7 +82,7 @@ void FRelativeIKCacheNotifyData::SetupRelativeIKNotifyInfoMontage()
 			for (const FAnimNotifyEvent& NotifyEvent : SeqRef->Notifies)
 			{
 				const TObjectPtr<UAnimNotify>& Notify = NotifyEvent.Notify;
-				if (Cast<URelativeBodyBakeAnimNotify>(Notify) || Cast<URelativePropsBakeAnimNotify>(Notify))
+				if (Cast<URelativeGraphBakeAnimNotify>(Notify))
 				{
 					UpdateAnimSeqData(AnimSeq);
 
@@ -116,8 +116,7 @@ void FRelativeIKCacheNotifyData::UpdateRelativeIKNotifyInfoAnimSeq(UAnimInstance
 					// TODO: This loop only really works w/ at most one of each notify
 					for (const FAnimNotifyEvent& NotifyEvent : Sequence->Notifies)
 					{
-						if (Cast<URelativeBodyBakeAnimNotify>(NotifyEvent.Notify)
-							|| Cast<URelativePropsBakeAnimNotify>(NotifyEvent.Notify))
+						if (Cast<URelativeGraphBakeAnimNotify>(NotifyEvent.Notify))
 						{
 							MaxBlend = ActivePlayer.EffectiveBlendWeight;
 							MaxNotifyRecord = &ActivePlayer;
@@ -172,22 +171,17 @@ void FRelativeIKCacheNotifyData::UpdateAnimSeqData(UAnimSequence* Sequence)
 		return;
 	}
 
-	// TODO: This loop only really works w/ at most one of each notify
+	// TODO: This loop only really works w/ at most one notify
 	for (const FAnimNotifyEvent& NotifyEvent : CacheSourceAnimSequence->Notifies)
 	{
-		if (URelativeBodyBakeAnimNotify* BakedNotifyInfo = Cast<URelativeBodyBakeAnimNotify>(NotifyEvent.Notify))
+		if (URelativeGraphBakeAnimNotify* BakedNotifyInfo = Cast<URelativeGraphBakeAnimNotify>(NotifyEvent.Notify))
 		{
 			UpdateCacheNotifyInfo(BakedNotifyInfo);
-		}
-		else if (URelativePropsBakeAnimNotify* PropInfo = Cast<URelativePropsBakeAnimNotify>(NotifyEvent.Notify))
-		{
-			UpdateCachePropNotifyInfo(PropInfo);
+			break;
 		}
 	}
 
-	CachedUID = HashCombine(
-		GetTypeHash(Sequence->GetPackage()->GetFName()),
-		GetTypeHash(Sequence->GetFName()));
+	CachedUID = HashCombine(GetTypeHash(Sequence->GetPackage()->GetFName()), GetTypeHash(Sequence->GetFName()));
 }
 
 void FRelativeIKCacheNotifyData::ResetCacheNotifyInfo()
@@ -195,39 +189,22 @@ void FRelativeIKCacheNotifyData::ResetCacheNotifyInfo()
 	CachedUID = 0;
 	SegmentStartTime = -1.0f;
 	SegmentEndTime = -1.0f;
+	AnimSampleRate = 30.0f;
 	CachedNotifyInfo = nullptr;
-	CachedPropNotifyInfo = nullptr;
 }
 
-void FRelativeIKCacheNotifyData::UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo)
+void FRelativeIKCacheNotifyData::UpdateCacheNotifyInfo(URelativeGraphBakeAnimNotify* NotifyInfo)
 {
-	if (NotifyInfo->OffsetTransformsForBones.IsEmpty() || CachedNotifyInfo)
+	if (NotifyInfo->GraphData.Nodes.IsEmpty() || CachedNotifyInfo)
 	{
 		return;
 	}
 
 	CachedNotifyInfo = NotifyInfo;
-	MeshSampleRate = 30.0f;
-	if (CachedNotifyInfo->BodyPairsSampleTime.Num() >= 2)
+	if (CachedNotifyInfo->SampleTimes.Num() >= 2)
 	{
-		const float DeltaT = CachedNotifyInfo->BodyPairsSampleTime[1] - CachedNotifyInfo->BodyPairsSampleTime[0];
-		MeshSampleRate = FMath::RoundToFloat(1.0f / DeltaT);
-	}
-}
-
-void FRelativeIKCacheNotifyData::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo)
-{
-	if (NotifyInfo->bPropsPairsIsParentDominates.IsEmpty() || CachedPropNotifyInfo)
-	{
-		return;
-	}
-
-	CachedPropNotifyInfo = NotifyInfo;
-	PropSampleRate = 30.0f;
-	if (CachedPropNotifyInfo->PropsPairsSampleTime.Num() >= 2)
-	{
-		const float DeltaT = CachedPropNotifyInfo->PropsPairsSampleTime[1] - CachedPropNotifyInfo->PropsPairsSampleTime[0];
-		PropSampleRate = FMath::RoundToFloat(1.0f / DeltaT);
+		const float DeltaT = CachedNotifyInfo->SampleTimes[1] - CachedNotifyInfo->SampleTimes[0];
+		AnimSampleRate = FMath::RoundToFloat(1.0f / DeltaT);
 	}
 }
 
@@ -253,12 +230,14 @@ void FRelativeIKCacheNotifyData::SampleCompSpacePose(TArray<FTransform>& OutPose
 	}
 }
 
-void FRelativeIKCacheNotifyData::ComputePairBoneSpeeds(TArray<double>& OutFrameSpeeds, float Time, float SampleRate, int32 NumSamples, const TArray<FName>& PairBones)
+void FRelativeIKCacheNotifyData::ComputePairBoneSpeeds(TArray<double>& OutFrameSpeeds, float Time, float SampleRate, int32 NumSamples, const FRelativeBodyGraphData& GraphData)
 {
-	int32 NumBodyPairs = PairBones.Num();
-	OutFrameSpeeds.SetNumZeroed(NumBodyPairs);
+	const TArray<FRelativeBodyNodeData>& Nodes = GraphData.Nodes;
+	const TArray<FRelativeBodyEdgeNodeData>& EdgeNodes = GraphData.EdgeNodes;
+	int32 NumEdgeNodes = EdgeNodes.Num();
+	OutFrameSpeeds.Init(0, NumEdgeNodes);
 
-	if (!CacheSourceAnimSequence || PairBones.IsEmpty() || NumSamples <= 0)
+	if (!CacheSourceAnimSequence || Nodes.IsEmpty() || NumSamples <= 0)
 	{
 		return;
 	}
@@ -294,9 +273,10 @@ void FRelativeIKCacheNotifyData::ComputePairBoneSpeeds(TArray<double>& OutFrameS
 	SampleCompSpacePose(PoseA, BoneContainer, RefSkel, TimeA);
 	SampleCompSpacePose(PoseB, BoneContainer, RefSkel, TimeB);
 
-	for (int32 Idx = 0; Idx < PairBones.Num(); ++Idx)
+	for (int32 Idx = 0; Idx < NumEdgeNodes; ++Idx)
 	{
-		const int32 BoneIdx = RefSkel.FindBoneIndex(PairBones[Idx]);
+		const int32 NodeIdx = EdgeNodes[Idx].NodeIndex;
+		const int32 BoneIdx = RefSkel.FindBoneIndex(Nodes[NodeIdx].BoneName);
 		if (!PoseA.IsValidIndex(BoneIdx))
 		{
 			continue;
@@ -309,7 +289,7 @@ void FRelativeIKCacheNotifyData::ComputePairBoneSpeeds(TArray<double>& OutFrameS
 	}
 }
 
-TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(float Time, float SampleRate, int32 SmoothRadius, int32 NumSamples, int32 NumBodies, const TArray<FVector3f>& PairLocalVerts, const TArray<double>& PairBoneSpeeds)
+TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(float Time, float SampleRate, int32 SmoothRadius, int32 NumSamples, int32 NumBodies, const TArray<FRelativeBodyFrameData>& FrameData, const TArray<double>& PairBoneSpeeds)
 {
 	if (NumSamples <= 0)
 	{
@@ -336,10 +316,11 @@ TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(fl
 			float SumWeight = 0.0f;
 			for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
 			{
+				const TArray<FVector3f>& Points = FrameData[FrameIdx].LocalPairPts;
 				const float Sigma = 0.25f * static_cast<float>(Rad);
 				const float SmoothDist = static_cast<float>(FrameIdx) - Time * SampleRate;
 				const float SmoothWeight = FMath::Exp(-0.5f * (SmoothDist * SmoothDist) / (Sigma * Sigma));
-				SmoothedPoints[BodyIdx] += SmoothWeight * PairLocalVerts[NumBodies * FrameIdx + BodyIdx];
+				SmoothedPoints[BodyIdx] += SmoothWeight * Points[BodyIdx];
 				SumWeight += SmoothWeight;
 			}
 			SmoothedPoints[BodyIdx] /= SumWeight;
@@ -355,19 +336,19 @@ TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(fl
 		int32 SampleIdx2 = FMath::Clamp(SampleIdx + 1, 0, NumSamples - 1);
 		if (SampleIdx == SampleIdx2)
 		{
-			return {PairLocalVerts.GetData() + NumBodies * SampleIdx, NumBodies};
+			return {FrameData[SampleIdx].LocalPairPts.GetData(), NumBodies};
 		}
 
 		float Lambda = static_cast<float>(SampleIdx2) - Time * SampleRate;
 		SmoothedPoints.SetNumUninitialized(NumBodies);
 		for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
 		{
-			SmoothedPoints[BodyIdx] = Lambda * PairLocalVerts[NumBodies * SampleIdx + BodyIdx]
-				+ (1.f - Lambda) * PairLocalVerts[NumBodies * SampleIdx2 + BodyIdx];
+			SmoothedPoints[BodyIdx] = Lambda * FrameData[SampleIdx].LocalPairPts[BodyIdx]
+				+ (1.f - Lambda) * FrameData[SampleIdx2].LocalPairPts[BodyIdx];
 		}
 		return SmoothedPoints;
 	}
-
+	
 	SmoothedPoints.SetNumUninitialized(NumBodies);
 	for (int BodyIdx = 0; BodyIdx < NumBodies; ++BodyIdx)
 	{
@@ -375,10 +356,11 @@ TConstArrayView<FVector3f> FRelativeIKCacheNotifyData::ApplyTemporalSmoothing(fl
 		float SumWeight = 0.0f;
 		for (int32 FrameIdx = MinSmoothIdx; FrameIdx <= MaxSmoothIdx; ++FrameIdx)
 		{
+			const TArray<FVector3f>& Points = FrameData[FrameIdx].LocalPairPts;
 			const float Sigma = 0.25f * static_cast<float>(SmoothRadius);
 			const float SmoothDist = static_cast<float>(FrameIdx) - Time * SampleRate;
 			const float SmoothWeight = FMath::Exp(-0.5f * (SmoothDist * SmoothDist) / (Sigma * Sigma));
-			SmoothedPoints[BodyIdx] += SmoothWeight * PairLocalVerts[NumBodies * FrameIdx + BodyIdx];
+			SmoothedPoints[BodyIdx] += SmoothWeight * Points[BodyIdx];
 			SumWeight += SmoothWeight;
 		}
 		SmoothedPoints[BodyIdx] /= SumWeight;
@@ -395,189 +377,44 @@ void LoadAttribsFromNotifyData(
 	bool bAdaptiveTemporalSmoothing,
 	int32 TemporalSmoothingRadius)
 {
+	TObjectPtr<const URelativeGraphBakeAnimNotify> GraphNotify = CacheData.CachedNotifyInfo;
+	
 	OutGraphData.UID = CacheData.CachedUID;
 	OutGraphData.Nodes.Reset();
 	OutGraphData.Edges.Reset();
 	OutGraphData.EdgeNodes.Reset();
 	OutFrameData.LocalPairPts.Reset();
-
-	TObjectPtr<const URelativeBodyBakeAnimNotify> BodyNotify = CacheData.CachedNotifyInfo;
-	TObjectPtr<const URelativePropsBakeAnimNotify> PropNotify = CacheData.CachedPropNotifyInfo;
-
-	TArray<FName> NodeNames;
-	if (BodyNotify != nullptr && BodyNotify->NumSamples > 0)
+	
+	if (!GraphNotify || GraphNotify->SampleTimes.IsEmpty())
 	{
-		int32 NumBones = BodyNotify->OffsetTransformsForBones.Num();
-		int32 NumEdges = BodyNotify->bBodyPairsIsParentDominates.Num();
-		int32 NumEdgeNodes = BodyNotify->BodyPairs.Num();
-
-		TArray<double> PairSpeeds;
-		int32 NumBodySamples = BodyNotify->NumSamples;
-		if (bAdaptiveTemporalSmoothing)
-		{
-			CacheData.ComputePairBoneSpeeds(PairSpeeds,
-				CacheData.AnimSeqPlayHead,
-				CacheData.MeshSampleRate,
-				NumBodySamples,
-				BodyNotify->BodyPairs);
-		}
-
-		TConstArrayView<FVector3f> FramePointView = CacheData.ApplyTemporalSmoothing(
+		return;
+	}
+	
+	OutGraphData = GraphNotify->GraphData;
+	OutGraphData.UID = CacheData.CachedUID;
+	
+	OutFrameData.LocalPairPts.Reset(GraphNotify->SamplePairs[0].LocalPairPts.Num());
+	
+	TArray<double> PairSpeeds;
+	const int32 NumSamples = GraphNotify->SampleTimes.Num();
+	const int32 NumEdgeNodes = GraphNotify->GraphData.EdgeNodes.Num();
+	if (bAdaptiveTemporalSmoothing)
+	{
+		// TODO: A more accurate pair-based sampler, along w/ smoothing needs to be in bake
+		CacheData.ComputePairBoneSpeeds(PairSpeeds,
 			CacheData.AnimSeqPlayHead,
-			CacheData.MeshSampleRate,
-			TemporalSmoothingRadius,
-			NumBodySamples, NumEdgeNodes,
-			BodyNotify->BodyPairsLocalReference,
-			PairSpeeds);
-
-		NodeNames.Reserve(2 * NumBones);
-		OutGraphData.Nodes.Reserve(NumBones);
-		for (const TPair<FName, FTransform>& BodyTfmPair : BodyNotify->OffsetTransformsForBones)
-		{
-			FName BoneName = BodyTfmPair.Key;
-			if (NodeNames.Contains(BoneName))
-			{
-				continue;
-			}
-
-			NodeNames.Add(BoneName);
-			FRelativeBodyNodeData& NewNode = OutGraphData.Nodes.AddDefaulted_GetRef();
-			NewNode.BoneName = BoneName;
-			NewNode.bAttachBone = false;
-			NewNode.bAllowScale = false;
-			NewNode.bForceFixed = false;
-			NewNode.LocalOffsetTfm = BodyTfmPair.Value;
-		}
-
-		OutGraphData.EdgeNodes.Reserve(NumEdgeNodes);
-		for (int32 EdgeNodeIdx = 0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
-		{
-			FName BodyPairName = BodyNotify->BodyPairs[EdgeNodeIdx];
-			int32 NodeIdx = NodeNames.Find(BodyPairName);
-			ensure(NodeIdx != INDEX_NONE && NodeIdx < 128);
-
-			FRelativeBodyEdgeNodeData& EdgeNode = OutGraphData.EdgeNodes.AddDefaulted_GetRef();
-			EdgeNode.NodeIndex = static_cast<int8>(NodeIdx);
-			EdgeNode.bPelvisOffsetAnchor = false;
-		}
-
-		OutGraphData.Edges.Reserve(NumEdges);
-		OutFrameData.LocalPairPts.Reserve(2 * NumEdges);
-		for (int32 BodyPairIdx = 0; BodyPairIdx < NumEdges; ++BodyPairIdx)
-		{
-			FRelativeBodyPairData& NewEdge = OutGraphData.Edges.AddDefaulted_GetRef();
-			NewEdge.ConstraintType = ERelativeBodyNodeConstraintType::Full;
-			NewEdge.PlaneNormal = FVector3f::ZeroVector;
-
-			OutFrameData.LocalPairPts.Add(FramePointView[2 * BodyPairIdx + 0]);
-			OutFrameData.LocalPairPts.Add(FramePointView[2 * BodyPairIdx + 1]);
-		}
+			CacheData.AnimSampleRate,
+			NumSamples,
+			GraphNotify->GraphData);
 	}
 
-	if (PropNotify != nullptr && PropNotify->NumSamples > 0)
-	{
-		int32 NumPropBones = PropNotify->OffsetTransformsForBones.Num();
-		int32 NumEdges = PropNotify->bPropsPairsIsParentDominates.Num();
-		int32 NumEdgeNodes = PropNotify->PropsPairs.Num();
-
-		TArray<double> PairSpeeds;
-		int32 NumPropSamples = PropNotify->NumSamples;
-		if (bAdaptiveTemporalSmoothing)
-		{
-			CacheData.ComputePairBoneSpeeds(PairSpeeds,
-				CacheData.AnimSeqPlayHead,
-				CacheData.PropSampleRate,
-				NumPropSamples,
-				PropNotify->PropsPairs);
-		}
-
-		TConstArrayView<FVector3f> FramePointView = CacheData.ApplyTemporalSmoothing(
-			CacheData.AnimSeqPlayHead,
-			CacheData.PropSampleRate,
-			TemporalSmoothingRadius,
-			NumPropSamples, NumEdgeNodes,
-			PropNotify->PropsPairsLocalReference,
-			PairSpeeds);
-
-		OutGraphData.Nodes.Reserve(OutGraphData.Nodes.Num() + NumPropBones);
-		for (const TPair<FName, FTransform>& BodyTfmPair : PropNotify->OffsetTransformsForBones)
-		{
-			FName BoneName = BodyTfmPair.Key;
-			if (NodeNames.Contains(BoneName))
-			{
-				continue;
-			}
-
-			NodeNames.Add(BoneName);
-			FRelativeBodyNodeData& NewNode = OutGraphData.Nodes.AddDefaulted_GetRef();
-			NewNode.BoneName = BoneName;
-			NewNode.bAttachBone = false;
-			NewNode.bAllowScale = false;
-			NewNode.bForceFixed = false;
-			NewNode.LocalOffsetTfm = BodyTfmPair.Value;
-		}
-
-		for (int32 EdgeNodeIdx = 0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
-		{
-			FName PropPairName = PropNotify->PropsPairs[EdgeNodeIdx];
-			if (PropPairName != FName("Floor"))
-			{
-				continue;
-			}
-
-			int32 NodeIdx = NodeNames.Find(PropPairName);
-			FRelativeBodyNodeData* FloorNode = nullptr;
-			if (NodeIdx != INDEX_NONE)
-			{
-				FloorNode = &OutGraphData.Nodes[NodeIdx];
-			}
-			else
-			{
-				NodeNames.Add(PropPairName);
-				FloorNode = &OutGraphData.Nodes.AddDefaulted_GetRef();
-			}
-
-			FloorNode->BoneName = PropPairName;
-			FloorNode->bAttachBone = false;
-			FloorNode->bAllowScale = false;
-			FloorNode->bForceFixed = true;
-			FloorNode->LocalOffsetTfm = FTransform::Identity;
-		}
-
-		int32 PairOffset = OutGraphData.EdgeNodes.Num() / 2;
-		OutGraphData.EdgeNodes.Reserve(OutGraphData.EdgeNodes.Num() + NumEdgeNodes);
-		for (int32 EdgeNodeIdx = 0; EdgeNodeIdx < NumEdgeNodes; ++EdgeNodeIdx)
-		{
-			FName PropPairName = PropNotify->PropsPairs[EdgeNodeIdx];
-			int32 NodeIdx = NodeNames.Find(PropPairName);
-			ensure(NodeIdx != INDEX_NONE && NodeIdx < 128);
-
-			FRelativeBodyEdgeNodeData& EdgeNode = OutGraphData.EdgeNodes.AddDefaulted_GetRef();
-			EdgeNode.NodeIndex = static_cast<int8>(NodeIdx);
-			EdgeNode.bPelvisOffsetAnchor = false;
-		}
-
-		OutGraphData.Edges.Reserve(OutGraphData.Edges.Num() + NumEdges);
-		OutFrameData.LocalPairPts.Reserve(OutFrameData.LocalPairPts.Num() + 2 * NumEdges);
-		for (int32 PropPairIdx = 0; PropPairIdx < NumEdges; ++PropPairIdx)
-		{
-			int32 PairIdx = PropPairIdx + PairOffset;
-			int32 NodeIdxA = OutGraphData.EdgeNodes[2 * PairIdx + 0].NodeIndex;
-			int32 NodeIdxB = OutGraphData.EdgeNodes[2 * PairIdx + 1].NodeIndex;
-
-			bool bFloorConstraint = (OutGraphData.Nodes[NodeIdxB].BoneName == FName("Floor"));
-
-			OutGraphData.Nodes[NodeIdxA].bAttachBone = true;
-			OutGraphData.Nodes[NodeIdxA].bAllowScale = true;
-
-			FRelativeBodyPairData& NewEdge = OutGraphData.Edges.AddDefaulted_GetRef();
-			NewEdge.ConstraintType = bFloorConstraint ? ERelativeBodyNodeConstraintType::Normal : ERelativeBodyNodeConstraintType::Full;
-			NewEdge.PlaneNormal = bFloorConstraint ? FVector3f::UpVector : FVector3f::ZeroVector;
-
-			OutFrameData.LocalPairPts.Add(FramePointView[2 * PropPairIdx + 0]);
-			OutFrameData.LocalPairPts.Add(FramePointView[2 * PropPairIdx + 1]);
-		}
-	}
+	OutFrameData.LocalPairPts = CacheData.ApplyTemporalSmoothing(
+		CacheData.AnimSeqPlayHead,
+		CacheData.AnimSampleRate,
+		TemporalSmoothingRadius,
+		NumSamples, NumEdgeNodes,
+		GraphNotify->SamplePairs,
+		PairSpeeds);
 }
 
 void ResetCacheNotifyData(FRelativeIKCacheNotifyData& CacheData)

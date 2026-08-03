@@ -8,6 +8,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StaticMesh.h"
+#include "Logging/MessageLog.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "RelativeBodyAnimNotifies.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -33,39 +34,38 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 {
 	if (!InAnimation)
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativePropsAnimNotify. Reason: Invalid Animation");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("PropsBake.InvalidAnim", "Cannot create RelativePropsAnimNotify. Reason: Invalid Animation"));
 		return;
 	}
 	if (!SkeletalMeshAsset)
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativePropsAnimNotify. Reason: Invalid SkeletalMeshComponent");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("PropsBake.InvalidSkelMesh", "Cannot create RelativePropsAnimNotify. Reason: Invalid SkeletalMeshComponent"));
 		return;
 	}
 	if (!PropsNotifyClass || PropsNotifyClass == URelativeBodyAnimNotifyBase::StaticClass())
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativePropsAnimNotify. Reason: Must specify valid relative props notify subclass to create");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("PropsBake.InvalidNotifyClass", "Cannot create RelativePropsAnimNotify. Reason: Must specify valid relative props notify subclass to create"));
 		return;
 	}
 	if (!PhysicsAssetOverride)
 	{
-		UE_LOGF(LogAnimation, Warning, "RelativePropsAnimModifier: No physics asset override specified, using skeletal mesh physics asset!");
+		FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("PropsBake.NoPhysAssetOverride", "RelativePropsAnimModifier: No physics asset override specified, using skeletal mesh physics asset!"));
 	}
 
 	UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
 	if (!PhysicsAsset)
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativePropsAnimNotify. Reason: Must specify valid physics asset");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("PropsBake.InvalidPhysAsset", "Cannot create RelativePropsAnimNotify. Reason: Must specify valid physics asset"));
 		return;
 	}
 
 	FBakeData BakeData;
 	FRelativeBodyBakeUtils::BuildBakeData(BakeData, SkeletalMeshAsset, PhysicsAsset, InAnimation, DomainBodyNames, ContactBodyNames, PropsData, bPropsFloorInfoBaking);
 
-	// Translator emits nothing if every prop was invalid; bail before sampling.
-	if (BakeData.AttributeGraph.Edges.Num() <= BakeData.BodyEdgeCount)
-	{
-		return;
-	}
+	// Translator emits nothing if every prop was invalid -- skip prop-notify writing only,
+	// body data still needs to bake and write below (this modifier doubles as the main
+	// body-data baker for older content, so no-prop-data is a normal, expected state).
+	const bool bHasPropData = BakeData.AttributeGraph.Edges.Num() > BakeData.BodyEdgeCount;
 
 	FBakeSampleData SampleData;
 	FRelativeBodyBakeUtils::SampleFramePairVerts(SampleData, BakeData, SampleRate, ContactThreshold);
@@ -85,7 +85,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 		}
 	}
 
-	if (PropsNotifyClass->IsChildOf(URelativePropsBakeAnimNotify::StaticClass()))
+	if (bHasPropData && PropsNotifyClass->IsChildOf(URelativePropsBakeAnimNotify::StaticClass()))
 	{
 		FName TrackName("RelProps-<" + SkeletalMeshAsset->GetName() + ">");
 		if (!UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName))

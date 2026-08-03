@@ -8,6 +8,7 @@
 #include "Animation/AnimSequence.h"
 #include "RelativeBodyAnimNotifies.h"
 #include "Engine/SkeletalMesh.h"
+#include "Logging/MessageLog.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 
 #define LOCTEXT_NAMESPACE "RelativeBodyAnimModifier"
@@ -16,28 +17,28 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 {
 	if (!InAnimation)
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("BodyBake.InvalidAnim", "Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation"));
 		return;
 	}
 	if (!SkeletalMeshAsset)
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("BodyBake.InvalidSkelMesh", "Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent"));
 		return;
 	}
 	if (!NotifyClass || NotifyClass == URelativeBodyAnimNotifyBase::StaticClass())
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid relative body notify subclass to create");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("BodyBake.InvalidNotifyClass", "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid relative body notify subclass to create"));
 		return;
 	}
 	if (!PhysicsAssetOverride)
 	{
-		UE_LOGF(LogAnimation, Warning, "RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!");
+		FMessageLog(RelativeBodyBakeLogName).Warning(LOCTEXT("BodyBake.NoPhysAssetOverride", "RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!"));
 	}
 
 	UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
 	if (!PhysicsAsset)
 	{
-		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid physics asset");
+		FMessageLog(RelativeBodyBakeLogName).Error(LOCTEXT("BodyBake.InvalidPhysAsset", "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid physics asset"));
 		return;
 	}
 
