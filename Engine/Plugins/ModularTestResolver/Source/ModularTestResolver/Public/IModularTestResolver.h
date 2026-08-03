@@ -13,6 +13,8 @@
 
 #define UE_API MODULARTESTRESOLVER_API
 
+class IModularTestResolver;
+
 template <typename T>
 struct TModularTestResolutionResult
 {
@@ -34,6 +36,9 @@ public:
 
 	/** Get the resolved name of the plugin that was queried. */
 	virtual const FString& GetResolvedName() const = 0;
+
+	/** Get the resolver that produced this handle, or null if that resolver has since been destroyed. */
+	virtual TSharedPtr<IModularTestResolver> GetResolver() const = 0;
 };
 using FModularTestResolvedPluginResult = TModularTestResolutionResult<IModularTestResolvedPluginHandle>;
 
@@ -54,6 +59,9 @@ public:
 
 	/** Get the parsed test configuration for this parent plugin. */
 	virtual const FModularTestConfig& GetTestConfig() const = 0;
+
+	/** Get the resolver that produced this handle, or null if that resolver has since been destroyed. */
+	virtual TSharedPtr<IModularTestResolver> GetResolver() const = 0;
 };
 using FModularTestResolvedConfigResult = TModularTestResolutionResult<IModularTestResolvedConfigHandle>;
 
@@ -65,8 +73,11 @@ using FModularTestResolvedConfigResult = TModularTestResolutionResult<IModularTe
  * Multiple resolvers may be registered simultaneously. The framework runs them in descending priority order (a waterfall).
  * Each resolver receives only the inputs not yet handled by a higher-priority resolver.
  * Resolvers for which IsEnabled() returns false are skipped and never take part in the waterfall.
+ *
+ * Concrete resolvers must be allocated via MakeShared, since resolved handles retain a TWeakPtr back to
+ * their resolver (via TSharedFromThis) so callers can reach it without extending its lifetime.
  */
-class IModularTestResolver : public IModularFeature
+class IModularTestResolver : public IModularFeature, public TSharedFromThis<IModularTestResolver>
 {
 public:
 	static UE_API const FName FeatureName;

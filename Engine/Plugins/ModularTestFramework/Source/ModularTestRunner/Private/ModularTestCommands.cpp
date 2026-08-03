@@ -64,6 +64,7 @@
 #include "HAL/PlatformTime.h"
 #include "ModularTest.h"
 #include "E2E/MTFE2EWarmPool.h"
+#include "Templates/SharedPointer.h"
 
 static FTSTicker::FDelegateHandle GBootstrapTickerHandle;
 
@@ -373,7 +374,8 @@ class FModularTestRunnerModule : public IModuleInterface
 public:
 	void StartupModule() override
 	{
-		IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, &LocalResolver);
+		LocalResolver = MakeShared<FLocalModularTestResolver>();
+		IModularFeatures::Get().RegisterModularFeature(IModularTestResolver::FeatureName, LocalResolver.Get());
 
 		SetTagFilterFromCommandLine();
 
@@ -386,7 +388,8 @@ public:
 	{
 		FModularTestRunner::CancelTests();
 
-		IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, &LocalResolver);
+		IModularFeatures::Get().UnregisterModularFeature(IModularTestResolver::FeatureName, LocalResolver.Get());
+		LocalResolver.Reset();
 
 		FModularTestRegistry::Get().Clear();
 		UE::MTF::ClearActiveTestCompanionPlugins();
@@ -429,7 +432,7 @@ private:
 	}
 
 	FDelegateHandle BootstrapHandle;
-	FLocalModularTestResolver LocalResolver;
+	TSharedPtr<FLocalModularTestResolver> LocalResolver;
 };
 
 IMPLEMENT_MODULE(FModularTestRunnerModule, ModularTestRunner)
