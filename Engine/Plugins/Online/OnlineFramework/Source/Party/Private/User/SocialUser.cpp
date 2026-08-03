@@ -120,6 +120,12 @@ TAutoConsoleVariable<bool> CVarSocialUserRemoveInvitationOnJoinPartyCompleteEnab
 	TEXT("When enabled, will remove invitation on join party complete, instead of remove immediately")
 );
 
+TAutoConsoleVariable<bool> CVarIsOnlineChecksAllPresence(
+	TEXT("onlineframework.party.IsOnlineChecksAllPresence"),
+	true,
+	TEXT("When enabled, USocialUser::IsOnline() keeps checking the remaining social subsystems after an Epic presence op reports offline/unknown, instead of returning that verdict outright.")
+);
+
 //////////////////////////////////////////////////////////////////////////
 // FSocialQuery_UserInfo
 //////////////////////////////////////////////////////////////////////////
@@ -1460,10 +1466,22 @@ bool USocialUser::IsOnline() const
 						TOnlineResult<FGetCachedPresence> GetCachedPresenceResult = Presence->GetCachedPresence({ LocalUserAccountId, TargetAccountId });
 						if (GetCachedPresenceResult.IsOk())
 						{
-							return GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::Online
-								|| GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::Away
-								|| GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::ExtendedAway
-								|| GetCachedPresenceResult.GetOkValue().Presence->Status == EUserPresenceStatus::DoNotDisturb;
+							const EUserPresenceStatus Status = GetCachedPresenceResult.GetOkValue().Presence->Status;
+							const bool bOnlineHere = Status == EUserPresenceStatus::Online
+								|| Status == EUserPresenceStatus::Away
+								|| Status == EUserPresenceStatus::ExtendedAway
+								|| Status == EUserPresenceStatus::DoNotDisturb;
+
+							if (bOnlineHere)
+							{
+								return true;
+							}
+
+							// Fall through to the remaining subsystems rather than returning it
+							if (!CVarIsOnlineChecksAllPresence.GetValueOnAnyThread())
+							{
+								return false;
+							}
 						}
 					}
 				}
