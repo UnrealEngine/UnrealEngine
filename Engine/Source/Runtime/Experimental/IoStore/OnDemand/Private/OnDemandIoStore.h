@@ -734,7 +734,6 @@ public:
 	virtual void						ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
 	virtual TUniquePtr<IAnalyticsRecording> StartAnalyticsRecording() const override;
 	virtual void						OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler) override;
-	virtual void						SetDevelopmentExtension(FSharedOnDemandDevelopmentExtension Ext) override;
 	virtual bool						IsDevelopmentModeEnabled() const override;
 	virtual void						CancelInstallRequest(FSharedInternalInstallRequest InstallRequest) override;
 	virtual void						UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority) override;
@@ -742,7 +741,7 @@ public:
 	virtual EOnDemandInstallPressure	GetInstallPressure() const override;
 	virtual FOnDemandInstallPressureChanged* TryGetOnInstallPressureChangedDelegate() override;
 
-	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt.Get(); }
+	IOnDemandDevelopmentExtension*		TryGetDevelopmentExtension() { return DevExt; }
 	TArray<FSharedOnDemandContainer>	GetMountedContainers(EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::None) const;
 	void								FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted);
 
@@ -796,7 +795,10 @@ private:
 	bool									bTicking = false;
 	bool									bTickRequested = false;
 	TFuture<void>							TickFuture;
-	FSharedOnDemandDevelopmentExtension		DevExt;
+	// non-owning; the implementation is a game-registered modular feature that owns its own lifetime
+	IOnDemandDevelopmentExtension*			DevExt = nullptr;
+	FDelegateHandle							DevExtRegisteredHandle;
+	FDelegateHandle							DevExtUnregisteredHandle;
 };
 
 } // namespace UE::IoStore

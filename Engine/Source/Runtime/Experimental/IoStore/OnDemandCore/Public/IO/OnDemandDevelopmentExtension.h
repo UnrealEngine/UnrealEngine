@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/StringFwd.h"
+#include "Features/IModularFeature.h"
 #include "IO/IoStatus.h"
 #include "Serialization/PackageStore.h"
 
@@ -30,9 +31,17 @@ namespace UE::IoStore
  * IoStore/OnDemand/Private.
  */
 class IOnDemandDevelopmentExtension
+	: public IModularFeature
 {
 public:
 	virtual ~IOnDemandDevelopmentExtension() = default;
+
+	// game code registers its implementation under this name; FOnDemandIoStore pulls it on init
+	static const FName& GetModularFeatureName()
+	{
+		static const FName Name(TEXT("OnDemandDevelopmentExtension"));
+		return Name;
+	}
 
 	/** Called when the on-demand package store finds an unreferenced package store entry
 	 *
@@ -63,6 +72,15 @@ public:
 		FUtf8StringView Filename,
 		FStringView PackageName,
 		bool bDevMode) = 0;
+
+	/**
+	 * Called on the issuing thread when an I/O request is enqueued; default no-op.
+	 * Intended use: capture the caller stack keyed by ChunkId for later unsafe-load attribution.
+	 */
+	virtual void OnChunkRequestIssued(const FIoChunkId& ChunkId) {}
+
+	/** Completion counterpart to OnChunkRequestIssued (release per-request state). Default no-op. */
+	virtual void OnChunkRequestCompleted(const FIoChunkId& ChunkId) {}
 };
 
 } // namespace UE::IoStore

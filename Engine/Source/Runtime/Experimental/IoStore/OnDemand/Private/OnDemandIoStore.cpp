@@ -21,8 +21,12 @@
 #include "IndexedCacheStorageManager.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoContainerHeader.h"
+#include "IO/IoDispatcher.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/OnDemandDevelopmentExtension.h"
+#include "IO/OnDemandError.h"
+#include "Features/IModularFeatures.h"
 #include "Misc/PathTypes.h"
 #include "Serialization/PackageStore.h"
 #include "IasCache.h"
@@ -272,6 +276,15 @@ FOnDemandIoStore::FOnDemandIoStore()
 
 FOnDemandIoStore::~FOnDemandIoStore()
 {
+#if !UE_BUILD_SHIPPING
+	// clear so the dispatcher can't call back after we're destroyed
+	if (FIoDispatcher::IsInitialized())
+	{
+		FIoDispatcher::Get().SetIoRequestIssuedHook({});
+		FIoDispatcher::Get().SetIoRequestCompletedHook({});
+	}
+#endif // !UE_BUILD_SHIPPING
+
 	FEncryptionKeyManager::Get().OnKeyAdded().RemoveAll(this);
 
 	if (OnMountPakHandle.IsValid())
@@ -283,6 +296,11 @@ FOnDemandIoStore::~FOnDemandIoStore()
 	{
 		FCoreDelegates::OnPostFork.Remove(OnServerPostForkHandle);
 	}
+
+#if !UE_BUILD_SHIPPING
+	IModularFeatures::Get().OnModularFeatureRegistered().Remove(DevExtRegisteredHandle);
+	IModularFeatures::Get().OnModularFeatureUnregistered().Remove(DevExtUnregisteredHandle);
+#endif
 
 	if (TickFuture.IsValid())
 	{
@@ -304,6 +322,61 @@ FOnDemandIoStore::~FOnDemandIoStore()
 FIoStatus FOnDemandIoStore::Initialize()
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+
+#if !UE_BUILD_SHIPPING
+	// forward I/O lifecycle to the dev extension (non-shipping only)
+	if (FIoDispatcher::IsInitialized())
+	{
+		FIoDispatcher::Get().SetIoRequestIssuedHook(
+			[this](const FIoChunkId& ChunkId)
+			{
+				if (IsDevModeEnabled())
+				{
+					if (IOnDemandDevelopmentExtension* Ext = DevExt)
+					{
+						Ext->OnChunkRequestIssued(ChunkId);
+					}
+				}
+			});
+		FIoDispatcher::Get().SetIoRequestCompletedHook(
+			[this](const FIoChunkId& ChunkId)
+			{
+				if (IsDevModeEnabled())
+				{
+					if (IOnDemandDevelopmentExtension* Ext = DevExt)
+					{
+						Ext->OnChunkRequestCompleted(ChunkId);
+					}
+				}
+			});
+	}
+
+	// pull the game-registered dev extension; handle either registration order
+	{
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+		const FName DevExtFeature = IOnDemandDevelopmentExtension::GetModularFeatureName();
+		if (ModularFeatures.IsModularFeatureAvailable(DevExtFeature))
+		{
+			DevExt = &ModularFeatures.GetModularFeature<IOnDemandDevelopmentExtension>(DevExtFeature);
+		}
+		DevExtRegisteredHandle = ModularFeatures.OnModularFeatureRegistered().AddLambda(
+			[this, DevExtFeature](const FName& Type, IModularFeature* Feature)
+			{
+				if (Type == DevExtFeature)
+				{
+					DevExt = static_cast<IOnDemandDevelopmentExtension*>(Feature);
+				}
+			});
+		DevExtUnregisteredHandle = ModularFeatures.OnModularFeatureUnregistered().AddLambda(
+			[this, DevExtFeature](const FName& Type, IModularFeature* Feature)
+			{
+				if (Type == DevExtFeature && DevExt == static_cast<IOnDemandDevelopmentExtension*>(Feature))
+				{
+					DevExt = nullptr;
+				}
+			});
+	}
+#endif // !UE_BUILD_SHIPPING
 
 	TIoStatusOr<FOnDemandInstallCacheConfig> InstallCacheConfig = Config::TryParseInstallCacheConfig(FCommandLine::Get());
 
@@ -591,7 +664,16 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 	FOnDemandInstallProgressed&& OnProgress)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	
+
+	// Installer is null before OnPostFork on forking servers, or if the cache failed init
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning,
+			"FOnDemandIoStore::Install called before Installer was initialized; returning invalid request. "
+			"This commonly happens on forking servers before OnPostFork, or when the install cache failed to initialize.");
+		return FOnDemandInstallRequest();
+	}
+
 	FSharedInternalInstallRequest InstallRequest = Installer->EnqueueInstallRequest(
 		MoveTemp(Args),
 		MoveTemp(OnCompleted),
@@ -603,18 +685,51 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Purge called before Installer was initialized; ignoring.");
+		if (OnCompleted)
+		{
+			FOnDemandPurgeResult Result;
+			Result.Error = OnDemand::InstallCacheNotInitializedError();
+			OnCompleted(MoveTemp(Result));
+		}
+		return;
+	}
 	Installer->EnqueuePurgeRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
 void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Defrag called before Installer was initialized; ignoring.");
+		if (OnCompleted)
+		{
+			FOnDemandDefragResult Result;
+			Result.Error = OnDemand::InstallCacheNotInitializedError();
+			OnCompleted(MoveTemp(Result));
+		}
+		return;
+	}
 	Installer->EnqueueDefragRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
 void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Verify called before Installer was initialized; ignoring.");
+		if (OnCompleted)
+		{
+			FOnDemandVerifyCacheResult Result;
+			Result.Error = OnDemand::InstallCacheNotInitializedError();
+			OnCompleted(MoveTemp(Result));
+		}
+		return;
+	}
 	Installer->EnqueueVerifyRequest(MoveTemp(OnCompleted));
 }
 
@@ -1567,6 +1682,17 @@ TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetMountedContainers(EOnDeman
 void FOnDemandIoStore::FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted)
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
+	if (!Installer.IsValid())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::FlushLastAccess called before Installer was initialized; ignoring.");
+		if (OnCompleted)
+		{
+			FOnDemandFlushLastAccessResult Result;
+			Result.Error = OnDemand::InstallCacheNotInitializedError();
+			OnCompleted(MoveTemp(Result));
+		}
+		return;
+	}
 	Installer->EnqueueFlushLastAccessRequest(MoveTemp(Args), MoveTemp(OnCompleted));
 }
 
@@ -1770,6 +1896,8 @@ void FOnDemandIoStore::CancelInstallRequest(FSharedInternalInstallRequest Instal
 
 void FOnDemandIoStore::UpdateInstallRequestPriority(FSharedInternalInstallRequest InstallRequest, int32 NewPriority)
 {
+	// a valid request implies a valid Installer
+	check(InstallRequest.IsValid());
 	Installer->UpdateInstallRequestPriority(InstallRequest, NewPriority);
 }
 
@@ -1791,7 +1919,8 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 	{
 		CacheUsage.InstallCache = InstallCache->GetCacheUsage();
 
-		if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
+		// InstallCache can be valid while Installer is still null -- gate on Installer
+		if (Installer.IsValid() && EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
 		{
 			TArray<FOnDemandInstallHandleCacheUsage>& UsageByHandle = CacheUsage.InstallCache.ReferencedBytesByHandle;
 			Installer->GetCacheUsageByHandle(UsageByHandle);
@@ -1924,11 +2053,6 @@ TUniquePtr<IAnalyticsRecording> FOnDemandIoStore::StartAnalyticsRecording() cons
 void FOnDemandIoStore::OnImmediateAnalytic(FOnDemandImmediateAnalyticHandler EventHandler)
 {
 	OnDemandSetImmediateAnalyticHandler(MoveTemp(EventHandler));
-}
-
-void FOnDemandIoStore::SetDevelopmentExtension(TSharedPtr<IOnDemandDevelopmentExtension> Ext)
-{
-	DevExt = Ext;
 }
 
 bool FOnDemandIoStore::IsDevelopmentModeEnabled() const

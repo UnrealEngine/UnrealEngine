@@ -7418,11 +7418,25 @@ void FAsyncPackage2::ImportPackagesRecursiveInner(FAsyncLoadingThreadState2& Thr
 
 			// This should never fail since we just did the insert.
 			ImportedPackage->AddRef();
+
+			// import registration; parent = Desc.UPackageName
+			if (FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
+			{
+				FCoreDelegates::GetOnAsyncLoadPackageRecursive().Broadcast(
+					ImportedPackage->Desc.UPackageName, Desc.UPackageName);
+			}
 		}
 		else
 		{
 			UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("ImportPackages: UpdatePackage"),
 				TEXT("Imported package with id '%s' is already being loaded."), *FormatPackageId(ImportedPackageId));
+
+			// also broadcast for already-in-flight imports, else later parents miss attribution (#11)
+			if (FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
+			{
+				FCoreDelegates::GetOnAsyncLoadPackageRecursive().Broadcast(
+					ImportedPackage->Desc.UPackageName, Desc.UPackageName);
+			}
 
 			// When using ALT, we could end up with a package that is finishing its loading on the GT and the last ref released.
 			// In such a case, we need to avoid taking a ref otherwise we would end up with a use-after-free.
@@ -12741,10 +12755,19 @@ int32 FAsyncLoadingThread2::LoadPackageInternal(const FPackagePath& InPackagePat
 	SCOPED_CUSTOM_LOADTIMER(LoadAsyncPackageInternal)
 		ADD_CUSTOM_LOADTIMER_META(LoadAsyncPackageInternal, PackageName, *WriteToString<256>(PackageNameToLoad));
 
-	if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound())
+	// skip the PackageName compute when no listener is bound
+	if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound() || FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
 	{
 		const FName PackageName = InCustomName.IsNone() ? PackageNameToLoad : InCustomName;
-		FCoreDelegates::GetOnAsyncLoadPackage().Broadcast(PackageName.ToString());
+		if (FCoreDelegates::GetOnAsyncLoadPackage().IsBound())
+		{
+			FCoreDelegates::GetOnAsyncLoadPackage().Broadcast(PackageName.ToString());
+		}
+		// top-level: NAME_None means "no parent"
+		if (FCoreDelegates::GetOnAsyncLoadPackageRecursive().IsBound())
+		{
+			FCoreDelegates::GetOnAsyncLoadPackageRecursive().Broadcast(PackageName, NAME_None);
+		}
 	}
 
 	// Generate new request ID and add it immediately to the global request list (it needs to be there before we exit

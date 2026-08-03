@@ -322,6 +322,18 @@ public:
 	// Events
 	CORE_API FIoSignatureErrorDelegate& OnSignatureError();
 
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Fired on the issuing thread when an I/O request is enqueued; dev-mode tooling only.
+	 * Contract: register before I/O starts, clear only at shutdown when quiescent (reads are lock-free).
+	 * Default-construct to clear.
+	 */
+	using FIoRequestHook = TFunction<void(const FIoChunkId&)>;
+	CORE_API void SetIoRequestIssuedHook(FIoRequestHook Hook);
+	/** Hook fired when an I/O request completes (success or failure). See SetIoRequestIssuedHook. */
+	CORE_API void SetIoRequestCompletedHook(FIoRequestHook Hook);
+#endif // !UE_BUILD_SHIPPING
+
 	static CORE_API bool			IsInitialized();
 	static CORE_API FIoStatus		Initialize();
 	static CORE_API void			InitializePostSettings();

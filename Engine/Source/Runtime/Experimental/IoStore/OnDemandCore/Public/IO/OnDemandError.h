@@ -201,6 +201,12 @@ UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 18,  InstallCacheDefragError_Ove
 UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 19, InstallPressureRejectedError,
 	"Install request rejected due to installer pressure");
 
+// Returned to completion callbacks when a cache operation (purge/defrag/verify/
+// flush) is issued before the install cache exists (pre post-fork init) or after
+// init failed, so async callers observe a failure instead of never being called.
+UE_DECLARE_ERROR(UE_API, UE::IoStore::OnDemand, 20, InstallCacheNotInitializedError,
+	"Install cache not initialized.");
+
 // Pushable form of FInstallCacheErrorState. Use this when the cache layer
 // wants to annotate an error that originated at a lower level (e.g. a
 // MakeCasError result bubbling up from a defrag read) rather than mint a new
