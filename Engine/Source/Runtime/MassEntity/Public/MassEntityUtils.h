@@ -4,49 +4,36 @@
 
 #include "MassProcessingTypes.h"
 #include "MassArchetypeTypes.h"
-#include <atomic>
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
-// Not needed by this header - included for source compatibility with code that got the world-bound
-// utility functions (moved to MassWorldUtils.h) via this header.
-#include "MassWorldUtils.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_9
+#include "Templates/SharedPointer.h"
 
-#define UE_API MASSENTITY_API
-
-class UObject;
+class UWorld;
+class USubsystem;
 struct FMassEntityManager;
 struct FMassEntityHandle;
 
 namespace UE::Mass::Utils
 {
 
-/**
- * Function pointer bridging to world-aware code: given an owner object, determines the processor execution
- * flags from the owner's world. Bound by the MassEntity module's startup (see MassWorldUtils.cpp)
- * and cleared at its shutdown; call through DetermineProcessorExecutionFlagsForOwner below rather than
- * directly. Published atomically (release-store on bind, acquire-load on read), following the same
- * publication discipline as UE::Mass::Logging's hooks, since a module teardown (hot reload, plugin/module
- * unload) can overlap in-flight readers.
- */
-using FDetermineOwnerExecutionFlagsFn = EProcessorExecutionFlags (*)(const UObject* Owner, EProcessorExecutionFlags ExecutionFlagsOverride);
-UE_API extern std::atomic<FDetermineOwnerExecutionFlagsFn> DetermineOwnerExecutionFlagsHook;
+/** returns the current execution mode for the processors calculated from the world network mode */
+MASSENTITY_API extern EProcessorExecutionFlags GetProcessorExecutionFlagsForWorld(const UWorld& World);
+
+/** based on the given World (which can be null) and 'ExecutionFlagsOverride', the function determines the execution flags to use */
+MASSENTITY_API extern EProcessorExecutionFlags DetermineProcessorExecutionFlags(const UWorld* World, EProcessorExecutionFlags ExecutionFlagsOverride = EProcessorExecutionFlags::None);
+
+/** based on the given World (which can be null), the function determines additional level tick types for the processing phases */
+uint8 DetermineProcessorSupportedTickTypes(const UWorld* World);
 
 /**
- * Determines the execution flags to use for processors owned (directly or indirectly) by Owner, based on the
- * world Owner belongs to (if any) and 'ExecutionFlagsOverride'. World interpretation is delegated to
- * DetermineOwnerExecutionFlagsHook; with the hook unbound (which is unexpected while the MassEntity module
- * is loaded, and gets flagged with an ensure) the function falls back to the override, or
- * EProcessorExecutionFlags::All when no override is given.
- * Named distinctly from the UWorld-flavored DetermineProcessorExecutionFlags (MassWorldUtils.h) so
- * calls never silently switch overloads based on which headers a translation unit happens to include.
+ * Checks the Mass system traits registered for the given USubsystem-derived class and reports whether the
+ * subsystem is game-thread-only. Returns true (the safer option) when no traits are registered for the class.
  */
-UE_API extern EProcessorExecutionFlags DetermineProcessorExecutionFlagsForOwner(const UObject* Owner, EProcessorExecutionFlags ExecutionFlagsOverride = EProcessorExecutionFlags::None);
+MASSENTITY_API extern bool IsGameThreadOnlySubsystem(const TSubclassOf<USubsystem> SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
 
 /**
  * Fills OutEntityCollections with per-archetype FMassArchetypeEntityCollection instances.
  * @param DuplicatesHandling used to inform the function whether to expect duplicates.
  */
-UE_API extern void CreateEntityCollections(const FMassEntityManager& EntityManager, const TConstArrayView<FMassEntityHandle> Entities
+MASSENTITY_API extern void CreateEntityCollections(const FMassEntityManager& EntityManager, const TConstArrayView<FMassEntityHandle> Entities
 	, const FMassArchetypeEntityCollection::EDuplicatesHandling DuplicatesHandling, TArray<FMassArchetypeEntityCollection>& OutEntityCollections);
 
 /**
@@ -102,6 +89,9 @@ inline void AbstractSort(const int32 NumElements, TPred&& Predicate, TSwap&& Swa
 	}
 }
 
+MASSENTITY_API extern FMassEntityManager* GetEntityManager(const UObject* WorldContextObject);
+MASSENTITY_API extern FMassEntityManager* GetEntityManager(const UWorld* World);
+MASSENTITY_API extern FMassEntityManager& GetEntityManagerChecked(const UWorld& World);
+
 } // namespace UE::Mass::Utils
 
-#undef UE_API

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSpringMovementTrait.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 
 #include "MassEntityTemplateRegistry.h"
 #include "MassMovementFragments.h"

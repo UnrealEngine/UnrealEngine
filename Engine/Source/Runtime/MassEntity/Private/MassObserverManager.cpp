@@ -2,6 +2,7 @@
 
 #include "MassObserverManager.h"
 #include "MassEntityManager.h"
+#include "MassEntitySubsystem.h"
 #include "MassExecutor.h"
 #include "MassProcessingTypes.h"
 #include "MassObserverRegistry.h"
@@ -190,22 +191,10 @@ void FMassObserversMap::DebugAddUniqueProcessors(TArray<const UMassProcessor*>& 
 //----------------------------------------------------------------------//
 FMassArchetypeEntityCollection FMassObserverManager::FCollectionRefOrHandle::DummyCollection;
 
-namespace UE::Mass::ObserverManager::Private
-{
-	/**
-	 * Owning-manager stand-in for reflection-created FMassObserverManager instances, letting EntityManager
-	 * remain a reference without binding such instances to any live manager's state. Never initialized.
-	 */
-	FMassEntityManager& GetReflectionDummyEntityManager()
-	{
-		static const TSharedRef<FMassEntityManager> DummyManager = MakeShared<FMassEntityManager>();
-		return DummyManager.Get();
-	}
-} // namespace UE::Mass::ObserverManager::Private
-
 FMassObserverManager::FMassObserverManager()
-	: FMassObserverManager(UE::Mass::ObserverManager::Private::GetReflectionDummyEntityManager())
+	: EntityManager(GetMutableDefault<UMassEntitySubsystem>()->GetMutableEntityManager())
 {
+
 }
 
 FMassObserverManager::FMassObserverManager(FMassEntityManager& Owner)
@@ -231,7 +220,8 @@ void FMassObserverManager::Initialize()
 
 	UObject* Owner = EntityManager.GetOwner();
 	check(Owner);
-	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlagsForOwner(Owner);
+	const UWorld* World = Owner->GetWorld();
+	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(World);
 
 	TMap<const TSubclassOf<UMassProcessor>, UMassProcessor*> TransientProcessorsMap;
 	using UE::Mass::ObserverManager::Private::AddRegisteredObserverProcessorInstances;

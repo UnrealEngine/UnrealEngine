@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassCharacterTrajectoryTrait.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 
 #include "MassDebugLogging.h"
 #include "Components/SkeletalMeshComponent.h"

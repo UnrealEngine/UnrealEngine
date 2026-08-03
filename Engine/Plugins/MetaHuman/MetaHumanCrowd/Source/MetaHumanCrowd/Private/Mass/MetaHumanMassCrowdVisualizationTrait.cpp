@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mass/MetaHumanMassCrowdVisualizationTrait.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 
 #include "Mass/MetaHumanCrowdAppearanceProvider.h"
 

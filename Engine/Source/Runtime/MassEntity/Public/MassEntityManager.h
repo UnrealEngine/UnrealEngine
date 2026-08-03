@@ -1549,15 +1549,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// caches from worker threads.
 	std::atomic<uint32> QueryCacheFullRebuildSerial = 0;
 
-	/**
-	 * Chunk memory size used for archetypes created without an explicit
-	 * FMassArchetypeCreationParams::ChunkMemorySize. Cached from the mass.DefaultChunkMemorySize console
-	 * variable (sanitized) at Initialize time and fixed for this manager's lifetime, to keep the behavior
-	 * and memory layout of the manager's archetypes consistent regardless of subsequent changes to the
-	 * console variable.
-	 */
-	uint32 DefaultChunkMemorySize = UE::Mass::DefaultChunkMemorySizeFallback;
-
 	// Map of hash of sorted fragment list to archetypes with that hash
 	TMap<uint32, TArray<TSharedPtr<FMassArchetypeData>>> FragmentHashToArchetypeMap;
 

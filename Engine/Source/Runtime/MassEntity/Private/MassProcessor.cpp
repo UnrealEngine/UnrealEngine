@@ -2,6 +2,7 @@
 
 #include "MassProcessor.h"
 #include "MassArchetypeData.h"
+#include "MassEntitySettings.h"
 #include "MassProcessorDependencySolver.h"
 #include "MassLogging.h"
 #include "Engine/World.h"
@@ -770,7 +771,12 @@ void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcess
 	TArray<TObjectPtr<UMassProcessor>> ExistingProcessors(ChildPipeline.GetMutableProcessors());
 	ChildPipeline.Reset();
 
-	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlagsForOwner(this, InWorldExecutionFlags);
+	const UWorld* World = GetWorld();
+	const UMassEntitySettings* Settings = GetDefault<UMassEntitySettings>();
+	check(Settings);
+
+	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(World, InWorldExecutionFlags);
+	const FMassProcessingPhaseConfig& PhaseConfig = Settings->GetProcessingPhaseConfig(ProcessingPhase);
 
 	for (FMassProcessorOrderInfo& ProcessorInfo : InOutOrderedProcessors)
 	{

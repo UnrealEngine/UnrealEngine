@@ -8,7 +8,7 @@
 #include "MassEntityQuery.h"
 #include "MassEntityTypes.h"
 #include "MassEntityUtils.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassExecutionContext.h"
 #include "MassLODFragments.h"
 #include "MassLODTypes.h"

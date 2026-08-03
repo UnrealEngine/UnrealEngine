@@ -2,7 +2,7 @@
 
 
 #include "MassCharacterTraits.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 
 #include "MassActorSubsystem.h"
 #include "MassCharacterCVarRegistry.h"

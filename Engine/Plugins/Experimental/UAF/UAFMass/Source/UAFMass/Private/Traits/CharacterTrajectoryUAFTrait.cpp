@@ -5,7 +5,7 @@
 #include "Component/AnimNextComponent.h"
 #include "Fragments/MassUAFComponentFragment.h"
 #include "MassDebugLogging.h"
-#include "MassWorldUtils.h"
+#include "MassEntityWorldUtils.h"
 #include "MassEntityTemplateRegistry.h"
 #include "MassEntityView.h"
 

@@ -135,7 +135,7 @@ struct FMassSubsystemRequirements
 	}
 
 protected:
-	UE_DEPRECATED(5.9, "Use UE::Mass::Utils::IsGameThreadOnlySubsystem from MassWorldUtils.h instead.")
+	UE_DEPRECATED(5.9, "Use UE::Mass::Utils::IsGameThreadOnlySubsystem from MassEntityUtils.h instead.")
 	MASSENTITY_API static bool IsGameThreadOnlySubsystem(const UClass* SubsystemClass, const TSharedRef<FMassEntityManager>& EntityManager);
 
 	FMassSystemBitSet RequiredConstSystems;
