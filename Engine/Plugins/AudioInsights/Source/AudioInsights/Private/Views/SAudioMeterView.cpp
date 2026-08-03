@@ -219,15 +219,14 @@ namespace UE::Audio::Insights
 					[
 						SAssignNew(NameBox, SBox)
 						.MaxDesiredWidth(ComputeNameMaxWidth(InAudioMeterInfo->NumChannels))
+						.MinDesiredHeight(InArgs._NameMinDesiredHeight)
 						[
-							SNew(STextBlock)
+							SAssignNew(NameTextBlock, STextBlock)
 							.Text_Lambda([this]()
 							{
 								return NameText;
 							})
-							.Justification(ETextJustify::Left)
 							.ColorAndOpacity(InArgs._NameTextColor)
-							.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 						]
 					]
 #if WITH_EDITOR && ENABLE_AUDIO_DEBUG
@@ -265,6 +264,15 @@ namespace UE::Audio::Insights
 				]
 			]
 		];
+
+		if (InArgs._DisplayOptions.IsSet())
+		{
+			AudioMeterWidget->SetDisplayOptions(InArgs._DisplayOptions.GetValue());
+		}
+
+		NameEllipsisMode = InArgs._NameEllipsisMode;
+		bNameWordWrap = InArgs._bNameWordWrap;
+		UpdateNameTextBlock();
 	}
 
 	void SAudioMeterView::SetAudioMeterChannelInfo(const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo)
@@ -290,6 +298,69 @@ namespace UE::Audio::Insights
 	void SAudioMeterView::SetName(const FText& InName)
 	{
 		NameText = InName;
+	}
+
+	void SAudioMeterView::SetDisplayOptions(const FAudioMeterDisplayOptions& InDisplayOptions)
+	{
+		AudioMeterWidget->SetDisplayOptions(InDisplayOptions);
+	}
+
+	void SAudioMeterView::SetNameEllipsisMode(const EAudioMeterNameEllipsisMode InNameEllipsisMode)
+	{
+		NameEllipsisMode = InNameEllipsisMode;
+		UpdateNameTextBlock();
+	}
+
+	void SAudioMeterView::SetNameWordWrap(const bool bInNameWordWrap)
+	{
+		bNameWordWrap = bInNameWordWrap;
+		UpdateNameTextBlock();
+	}
+
+	float SAudioMeterView::GetNameDesiredHeight() const
+	{
+		return NameTextBlock->GetDesiredSize().Y;
+	}
+
+	void SAudioMeterView::UpdateNameTextBlock()
+	{
+		NameTextBlock->SetAutoWrapText(bNameWordWrap);
+
+		// Asset names rarely contain spaces, so allow mid-word breaks or wrapping would have no break points
+		NameTextBlock->SetWrappingPolicy(bNameWordWrap ? ETextWrappingPolicy::AllowPerCharacterWrapping : ETextWrappingPolicy::DefaultWrapping);
+
+		if (bNameWordWrap)
+		{
+			// Wrapped names do not overflow, so the ellipsis mode is inert; keep a consistent alignment regardless of the mode's justification
+			NameTextBlock->SetJustification(ETextJustify::Left);
+
+			return;
+		}
+
+		switch (NameEllipsisMode)
+		{
+			// Ellipsis at the start; the end of the name stays visible
+			case EAudioMeterNameEllipsisMode::Start:
+				NameTextBlock->SetJustification(ETextJustify::Right);
+				NameTextBlock->SetOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+				break;
+
+			// Ellipsis in the middle; both ends stay visible
+			case EAudioMeterNameEllipsisMode::Middle:
+				NameTextBlock->SetJustification(ETextJustify::Left);
+				NameTextBlock->SetOverflowPolicy(ETextOverflowPolicy::MiddleEllipsis);
+				break;
+
+			// Ellipsis at the end; the start of the name stays visible
+			case EAudioMeterNameEllipsisMode::End:
+				NameTextBlock->SetJustification(ETextJustify::Left);
+				NameTextBlock->SetOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+				break;
+
+			default:
+				checkNoEntry();
+				break;
+		}
 	}
 } // namespace UE::Audio::Insights
 

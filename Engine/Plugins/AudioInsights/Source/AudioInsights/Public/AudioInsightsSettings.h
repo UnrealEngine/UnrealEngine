@@ -3,6 +3,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "LoudnessMeterSettings.h"
+#include "Settings/AudioMetersPanelDashboardSettings.h"
 #include "Settings/CacheSettings.h"
 #include "Settings/OutputMeterDashboardSettings.h"
 
@@ -27,6 +28,10 @@ public:
 	/** Settings for the Output Meter dashboard tab (not visible to the user) */
 	UPROPERTY(config)
 	FOutputMeterDashboardSettings OutputMeterDashboardSettings;
+
+	// Settings for the Audio Meters panel (not visible to the user)
+	UPROPERTY(config)
+	FAudioMetersPanelDashboardSettings AudioMetersPanelDashboardSettings;
 
 	static FString GetAudioInsightsConfigFilename();
 
