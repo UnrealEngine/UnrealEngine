@@ -7,7 +7,6 @@ WaterAdvanced.ush
 #pragma once
 
 static const float TWOPI = 2. * PI;
-static const bool AlignTexture = true;
 
 void BracketAngle(float2 Velocity, float BracketAngleDelta, out float2 VelocityDir0, out float2 VelocityDir1, out float BlendAlpha)
 {
@@ -34,10 +33,13 @@ void BracketAngle(float2 Velocity, float BracketAngleDelta, out float2 VelocityD
 		BlendAlpha = Fractional / AngleDelta;
 	}
 	else
-	{
-		// edge case where angle delta is 0, this turns off bracketing
-		VelocityDir0 = normalize(Velocity);
-		VelocityDir1 = VelocityDir0;		
+	{      
+		const float VelocityMag = length(Velocity);
+
+        // zero velocity has no heading - fall back to an arbitrary *unit* axis rather than
+        // dividing by zero. ComputeTextureBasis needs unit length, so don't use (0,0).
+		VelocityDir0 = VelocityMag > 1e-8 ? Velocity / VelocityMag : float2(1, 0);
+		VelocityDir1 = VelocityDir0;
 		BlendAlpha = 0.0;
 	}
 }
@@ -75,28 +77,45 @@ float3 SimVelocityToSurfaceVelocity(float2 SimVelocity, float3 SimNormal)
 	return float3(SimVelocity, Vz);
 }
 
+// Texture basis for the flow-aligned frame, shared by AdvectUVAlignedToVelocity (to project the
+// sample position) and RotateNormalToFlow (to map the sampled normal into it) so
+// the two can't drift apart. VAxis is the flow direction and must be unit length -
+// a short axis scales the whole projection, rescaling the texture and the
+// advection rate with it. TextureAxis (cos,sin) rotates the basis within the frame.
+void ComputeTextureBasis(float2 VAxis, float2 TextureAxis, out float2 UAxis, out float2 VTex)
+{
+	VTex = float2(VAxis.x * TextureAxis.x - VAxis.y * TextureAxis.y,
+	              VAxis.x * TextureAxis.y + VAxis.y * TextureAxis.x);
+	UAxis = float2(-VTex.y, VTex.x);
+}
+
 // vAxis: flow direction (advection always runs along this).
 // TextureAxis (cos,sin): rotates the sampled texture relative to the flow -
 //   (1,0) = features aligned to flow, (0,1) = rotated 90 deg. Lets textures
 //   authored at an angle be corrected without changing the advection direction.
-float2 CalculateUV(float2 vAxis, float2 TextureAxis, float2 position, float Time, float Speed, float2 Offset)
+float2 AdvectUVAlignedToVelocity(float2 VelocityDir, float2 TextureAxis, float2 Position, float Time, float Speed, float2 Offset)
 {
 	// texture basis = flow frame rotated by TextureAxis (cos,sin)
-	const float2 vTex = float2(vAxis.x * TextureAxis.x - vAxis.y * TextureAxis.y,
-	                           vAxis.x * TextureAxis.y + vAxis.y * TextureAxis.x);
-	const float2 uAxis = float2(-vTex.y, vTex.x);
-	
+	float2 uAxis, vTex;
+	ComputeTextureBasis(VelocityDir, TextureAxis, uAxis, vTex);
+
 	// project the position onto the basis vectors
-	float2 uv = float2(dot(position, uAxis), dot(position, vTex));
-    
+	float2 uv = float2(dot(Position, uAxis), dot(Position, vTex));
+
 	// advection runs along the flow regardless of texture rotation; offset on both axes
 	uv -= float2(-TextureAxis.y, TextureAxis.x) * (Time * Speed) + Offset;
-	
+
 	return uv;
 }
 
+// Standard non velocity aligned semi lagrangian advection
+float2 AdvectUVSimple(float2 Velocity, float2 Position, float Time, float2 Offset)
+{
+	return Position - Velocity * Time + Offset;
+}
+
 // Rotates a tangent-space normal so its bumps line up with the advected texture,
-// which was sampled in CalculateUV's flow-aligned (TextureAxis-rotated) frame.
+// which was sampled in AdvectUVAlignedToVelocity's flow-aligned (TextureAxis-rotated) frame.
 // Pass the original (un-bracketed) Velocity and the same TextureAxis used to
 // sample. Rotates XY only; Z is left for DeriveNormalZ. No-op at zero velocity.
 float3 RotateNormalToFlow(float3 N, float2 Velocity, float2 TextureAxis)
@@ -109,15 +128,14 @@ float3 RotateNormalToFlow(float3 N, float2 Velocity, float2 TextureAxis)
 
 	const float2 vAxis = Velocity / VelocityMag;
 
-	// same basis CalculateUV builds: flow frame rotated by TextureAxis
-	const float2 vTex = float2(vAxis.x * TextureAxis.x - vAxis.y * TextureAxis.y,
-	                           vAxis.x * TextureAxis.y + vAxis.y * TextureAxis.x);
-	const float2 uAxis = float2(-vTex.y, vTex.x);
+	// same basis AdvectUVAlignedToVelocity builds: flow frame rotated by TextureAxis
+	float2 uAxis, vTex;
+	ComputeTextureBasis(vAxis, TextureAxis, uAxis, vTex);
 
 	return float3(N.x * uAxis + N.y * vTex, N.z);
 }
 
-float ComputeMipLevel(float2 uv, int2 sz)
+float ComputeMipLevel(float2 uv, float2 sz)
 {	
 	const float2 dxval = ddx(uv) * sz;
 	const float2 dyval = ddy(uv) * sz;
@@ -126,7 +144,7 @@ float ComputeMipLevel(float2 uv, int2 sz)
 	const float DDYLengthSquared = dot(dyval, dyval);
 	const float MaxLengthSquared = max(DDXLengthSquared, DDYLengthSquared);
 	
-	return 0.5f * log2(max(MaxLengthSquared, 1e-8f));
+	return 0.5f * log2(max(MaxLengthSquared, 1e-8));
 }
 
 // Per-phase mip levels for the bracketed advection paths.
@@ -134,7 +152,8 @@ float ComputeMipLevel(float2 uv, int2 sz)
 // Mips are derived from the *original* (un-bracketed) velocity so they stay
 // continuous across the direction/magnitude discontinuities that bracketing
 // introduces; sampling each bracketed velocity at its own mip would otherwise
-// produce visible seams. PhaseTimes holds the advection time per phase - only
+// produce visible seams. 
+// PhaseTimes holds the advection time per phase - only
 // the components a caller uses need be meaningful (e.g. two-phase callers read
 // .xy and pass 0 for .z; single-phase callers pass the same time for all).
 // In the vertex shader (no ddx/ddy) the bias is returned directly.
@@ -148,12 +167,12 @@ float3 ComputeBracketedAdvectionMips(float2 UV, float2 Velocity, float3 PhaseTim
 	float3 MipLevels = TheMipBias;
 
 #if !VERTEXSHADER
-	const float2 uv0 = (UV - Velocity * PhaseTimes.x) * AdvectedTextureScale;
-	const float2 uv1 = (UV - Velocity * PhaseTimes.y) * AdvectedTextureScale;
-	const float2 uv2 = (UV - Velocity * PhaseTimes.z) * AdvectedTextureScale;
+	const float2 uv0 = AdvectUVSimple(Velocity, UV, PhaseTimes.x, float2(0, 0)) * AdvectedTextureScale;
+	const float2 uv1 = AdvectUVSimple(Velocity, UV, PhaseTimes.y, float2(0, 0)) * AdvectedTextureScale;
+	const float2 uv2 = AdvectUVSimple(Velocity, UV, PhaseTimes.z, float2(0, 0)) * AdvectedTextureScale;
 
 	MipLevels = float3(ComputeMipLevel(uv0, TexDims), ComputeMipLevel(uv1, TexDims), ComputeMipLevel(uv2, TexDims));
-	MipLevels = clamp(MipLevels + TheMipBias, 0, Levels);
+	MipLevels = clamp(MipLevels + TheMipBias, 0, Levels - 1);
 #endif
 
 	return MipLevels;
@@ -199,18 +218,20 @@ void Compute2Phases(const float PulseLength, const float Time,
 }
 
 float4 AdvectionNoInterpolation(float2 UV, float2 Velocity, float t,
-  float AdvectedTextureScale, float TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
+  float AdvectedTextureScale, float TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler,
+  bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
 	float2 AdvectedUV;
 
 	if (AlignAdvectedTextureToVelocity)
 	{
 		const float VelocityMag = length(Velocity);
-		
+
 		if (VelocityMag > 1e-8)
 		{
 			const float2 VelocityDir = Velocity / VelocityMag;
-			AdvectedUV = CalculateUV(VelocityDir, TextureAxis, UV, t, VelocityMag, float2(0, 0));
+
+			AdvectedUV = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t, VelocityMag, float2(0, 0));
 		}
 		else
 		{
@@ -219,7 +240,7 @@ float4 AdvectionNoInterpolation(float2 UV, float2 Velocity, float t,
 	}
 	else
 	{
-		AdvectedUV = UV - Velocity * t;
+		AdvectedUV = AdvectUVSimple(Velocity, UV, t, float2(0, 0));
 	}
 
 	// scale uv
@@ -229,7 +250,8 @@ float4 AdvectionNoInterpolation(float2 UV, float2 Velocity, float t,
 }
 
 float4 AdvectionInterpolation2(float2 UV, float2 Velocity, float t0, float t1, float lerpV,
-  float AdvectedTextureScale, float2 TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler, float2 CycleCount, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
+  float AdvectedTextureScale, float2 TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler,
+  float2 CycleCount, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
 	// advect uv, offset position somewhat randomly by the cycle count
 	float2 OffsetRandX = float2(PseudoRandom(float2(CycleCount.x, 537)), PseudoRandom(float2(CycleCount.x, 913))) * 1024.;
@@ -245,8 +267,9 @@ float4 AdvectionInterpolation2(float2 UV, float2 Velocity, float t0, float t1, f
 		if (VelocityMag > 1e-8)
 		{
 			const float2 VelocityDir = Velocity / VelocityMag;
-			AdvectedUV0 = CalculateUV(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
-			AdvectedUV1 = CalculateUV(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
+
+			AdvectedUV0 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
+			AdvectedUV1 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
 		}
 		else
 		{
@@ -256,10 +279,10 @@ float4 AdvectionInterpolation2(float2 UV, float2 Velocity, float t0, float t1, f
 	}
 	else
 	{
-		AdvectedUV0 = UV - Velocity * t0 + OffsetRandX;
-		AdvectedUV1 = UV - Velocity * t1 + OffsetRandY;
+		AdvectedUV0 = AdvectUVSimple(Velocity, UV, t0, OffsetRandX);
+		AdvectedUV1 = AdvectUVSimple(Velocity, UV, t1, OffsetRandY);
 	}
-				
+
 	// scale uv
 	const float2 uv0 = AdvectedUV0 * AdvectedTextureScale;
 	const float2 uv1 = AdvectedUV1 * AdvectedTextureScale;
@@ -273,7 +296,8 @@ float4 AdvectionInterpolation2(float2 UV, float2 Velocity, float t0, float t1, f
 }
 
 float4 AdvectionInterpolation3(float2 UV, float2 Velocity, float t0, float t1, float t2, float lerp0, float lerp1, float lerp2,
-  float AdvectedTextureScale, float3 TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler, float3 CycleCount, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
+  float AdvectedTextureScale, float3 TexMipLevel, Texture2D<float4> Tex, SamplerState TexSampler,
+  float3 CycleCount, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
 	// advect uvs
 	float2 OffsetRandX = float2(PseudoRandom(float2(CycleCount.x, 537)), PseudoRandom(float2(CycleCount.x, 913))) * 1024.;
@@ -290,23 +314,23 @@ float4 AdvectionInterpolation3(float2 UV, float2 Velocity, float t0, float t1, f
 		if (VelocityMag > 1e-8)
 		{
 			const float2 VelocityDir = Velocity / VelocityMag;
-			AdvectedUV0 = CalculateUV(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
-			AdvectedUV1 = CalculateUV(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
-			AdvectedUV2 = CalculateUV(VelocityDir, TextureAxis, UV, t2, VelocityMag, OffsetRandZ);
+
+			AdvectedUV0 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t0, VelocityMag, OffsetRandX);
+			AdvectedUV1 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t1, VelocityMag, OffsetRandY);
+			AdvectedUV2 = AdvectUVAlignedToVelocity(VelocityDir, TextureAxis, UV, t2, VelocityMag, OffsetRandZ);
 		}
 		else
 		{
 			AdvectedUV0 = UV;
 			AdvectedUV1 = UV;
 			AdvectedUV2 = UV;
-
 		}
 	}
 	else
 	{
-		AdvectedUV0 = UV - Velocity * t0 + OffsetRandX;
-		AdvectedUV1 = UV - Velocity * t1 + OffsetRandY;
-		AdvectedUV2 = UV - Velocity * t2 + OffsetRandZ;
+		AdvectedUV0 = AdvectUVSimple(Velocity, UV, t0, OffsetRandX);
+		AdvectedUV1 = AdvectUVSimple(Velocity, UV, t1, OffsetRandY);
+		AdvectedUV2 = AdvectUVSimple(Velocity, UV, t2, OffsetRandZ);
 	}
 	
 	// scale uvs
@@ -338,7 +362,7 @@ float4 AdvectTexture_2Phase(float3 WorldPosition, float2 Velocity, float Speed, 
 	Texture2D<float4> Tex, SamplerState TexSampler, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
 	const float2 UV = WorldPosition.xy;
-	
+
 	const float2 FullScaledVelocity = Velocity * Speed;
 
 	float lerp0, t0, t1;
@@ -354,7 +378,7 @@ float4 AdvectTexture_3Phase(float3 WorldPosition, float2 Velocity, float Speed, 
 	Texture2D<float4> Tex, SamplerState TexSampler, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
 	const float2 UV = WorldPosition.xy;
-	
+
 	const float2 FullScaledVelocity = Velocity * Speed;
 
 	float lerp0, lerp1, lerp2, t0, t1, t2;
@@ -371,12 +395,23 @@ float4 AdvectTexture_1Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	Texture2D<float4> Tex, SamplerState TexSampler, bool AlignAdvectedTextureToVelocity, float2 TextureAxis)
 {
 	const float2 UV = WorldPosition.xy;
-		
-	// includes the advection speed scale, which can be spatially varying and is split out for mip calculation
-	float2 FullScaledVelocity = Velocity * Speed;
-	const float3 FullScaledVelocity3D = SimVelocityToSurfaceVelocity(FullScaledVelocity, SimNormal);	
-	FullScaledVelocity = FullScaledVelocity3D.xy;
-	
+
+	// Steep-area slowdown. SimNormal.z is cos(slope), which is exactly the factor by
+	// which a top-down texture layout amplifies apparent motion *along* the surface
+	// (a given XY velocity covers 1/cos as much surface distance). Multiplying it back
+	// out makes steep water advect at the horizontal speed instead of the faster true
+	// surface speed - a deliberate art choice, not a correctness fix. Assumes
+	// SimNormal is unit length with +Z up (it is - heightfield normal).
+	//
+	// Strength 1 cancels the factor exactly; less than 1 leaves some of the speed-up
+	// in. The lerp floors the scale at (1 - Strength), so it can never reach zero and
+	// feed normalize() a zero vector - keep Strength below 1. At some point expose it.
+	const float SteepSlowdownStrength = .75;
+	const float SteepSpeedScale = lerp(1.0, SimNormal.z, SteepSlowdownStrength);
+
+	// includes the advection speed scale, which can be spatially varying
+	const float2 FullScaledVelocity = Velocity * Speed * SteepSpeedScale;
+
 	// bracket velocity based on angle
 	float2 VelocityDir0;
 	float2 VelocityDir1;
@@ -389,16 +424,16 @@ float4 AdvectTexture_1Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	float VelocityMagnitude1;
 	float VelocityMagnitudeBlendAlpha;
 	BracketValue(VelocityMagnitude, BracketMagnitudeDelta, VelocityMagnitude0, VelocityMagnitude1, VelocityMagnitudeBlendAlpha);
-	
+
 	// store all combinations of bracketed velocity dir and magnitude
 	float2 Velocities[4];
 	Velocities[0] = VelocityDir0 * VelocityMagnitude0;
 	Velocities[1] = VelocityDir0 * VelocityMagnitude1;
 	Velocities[2] = VelocityDir1 * VelocityMagnitude0;
 	Velocities[3] = VelocityDir1 * VelocityMagnitude1;
-		
+
 	// mip levels from the original (un-bracketed) velocity; single phase, so all phases use Time
-	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, Velocity, Time, AdvectedTextureScale, TheMipBias, Tex);
+	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, FullScaledVelocity, Time, AdvectedTextureScale, TheMipBias, Tex);
 
 	// advect each bracketed velocity (no temporal phase blending) and interpolate across brackets
 	float4 TextureSamples[4];
@@ -422,10 +457,21 @@ float4 AdvectTexture_2Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 {
 	const float2 UV = WorldPosition.xy;
 
-	// includes the advection speed scale, which can be spatially varying and is split out for mip calculation
-	float2 FullScaledVelocity = Velocity * Speed;
-	const float3 FullScaledVelocity3D = SimVelocityToSurfaceVelocity(FullScaledVelocity, SimNormal);
-	FullScaledVelocity = FullScaledVelocity3D.xy;
+	// Steep-area slowdown. SimNormal.z is cos(slope), which is exactly the factor by
+	// which a top-down texture layout amplifies apparent motion *along* the surface
+	// (a given XY velocity covers 1/cos as much surface distance). Multiplying it back
+	// out makes steep water advect at the horizontal speed instead of the faster true
+	// surface speed - a deliberate art choice, not a correctness fix. Assumes
+	// SimNormal is unit length with +Z up (it is - heightfield normal).
+	//
+	// Strength 1 cancels the factor exactly; less than 1 leaves some of the speed-up
+	// in. The lerp floors the scale at (1 - Strength), so it can never reach zero and
+	// feed normalize() a zero vector - keep Strength below 1. At some point expose it.
+	const float SteepSlowdownStrength = .75;
+	const float SteepSpeedScale = lerp(1.0, SimNormal.z, SteepSlowdownStrength);
+
+	// includes the advection speed scale, which can be spatially varying
+	const float2 FullScaledVelocity = Velocity * Speed * SteepSpeedScale;
 
 	// bracket velocity based on angle
 	float2 VelocityDir0;
@@ -453,7 +499,7 @@ float4 AdvectTexture_2Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	Compute2Phases(PulseLength, Time, lerpV, t0, t1, CycleCount);
 
 	// mip levels from the original (un-bracketed) velocity (see ComputeBracketedAdvectionMips)
-	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, Velocity, float3(t0, t1, 0), AdvectedTextureScale, TheMipBias, Tex);
+	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, FullScaledVelocity, float3(t0, t1, 0), AdvectedTextureScale, TheMipBias, Tex);
 
 	// perform two phase advection for each of the bracketed velocities and interpolate
 	float4 TextureSamples[4];
@@ -477,10 +523,21 @@ float4 AdvectTexture_3Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 {
 	const float2 UV = WorldPosition.xy;
 
-	// includes the advection speed scale, which can be spatially varying and is split out for mip calculation
-	float2 FullScaledVelocity = Velocity * Speed;
-	const float3 FullScaledVelocity3D = SimVelocityToSurfaceVelocity(FullScaledVelocity, SimNormal);
-	FullScaledVelocity = FullScaledVelocity3D.xy;
+	// Steep-area slowdown. SimNormal.z is cos(slope), which is exactly the factor by
+	// which a top-down texture layout amplifies apparent motion *along* the surface
+	// (a given XY velocity covers 1/cos as much surface distance). Multiplying it back
+	// out makes steep water advect at the horizontal speed instead of the faster true
+	// surface speed - a deliberate art choice, not a correctness fix. Assumes
+	// SimNormal is unit length with +Z up (it is - heightfield normal).
+	//
+	// Strength 1 cancels the factor exactly; less than 1 leaves some of the speed-up
+	// in. The lerp floors the scale at (1 - Strength), so it can never reach zero and
+	// feed normalize() a zero vector - keep Strength below 1. At some point expose it.
+	const float SteepSlowdownStrength = .75;
+	const float SteepSpeedScale = lerp(1.0, SimNormal.z, SteepSlowdownStrength);
+
+	// includes the advection speed scale, which can be spatially varying
+	const float2 FullScaledVelocity = Velocity * Speed * SteepSpeedScale;
 
 	// bracket velocity based on angle
 	float2 VelocityDir0;
@@ -508,7 +565,7 @@ float4 AdvectTexture_3Phase_Bracketed(float3 WorldPosition, float2 Velocity, flo
 	Compute3Phases(PulseLength, Time, lerp0, lerp1, lerp2, t0, t1, t2, CycleCount);
 
 	// mip levels from the original (un-bracketed) velocity (see ComputeBracketedAdvectionMips)
-	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, Velocity, float3(t0, t1, t2), AdvectedTextureScale, TheMipBias, Tex);
+	const float3 MipLevels = ComputeBracketedAdvectionMips(UV, FullScaledVelocity, float3(t0, t1, t2), AdvectedTextureScale, TheMipBias, Tex);
 
 	// perform three phase advection for each of the bracketed velocities and interpolate
 	float4 TextureSamples[4];
