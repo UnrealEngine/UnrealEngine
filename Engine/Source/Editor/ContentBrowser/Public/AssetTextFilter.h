@@ -173,11 +173,11 @@ public:
 	CONTENTBROWSER_API bool PassesFilter(FAssetFilterType InItem, FStringView InItemVersePath);
 
 	/** Test the given value against the strings extracted from the current item */
-	virtual bool TestBasicStringExpression(
+	CONTENTBROWSER_API virtual bool TestBasicStringExpression(
 		const FTextFilterString& InValue, const ETextFilterTextComparisonMode InTextComparisonMode) const override;
 
 	/** Perform a complex expression test for the current item */
-	virtual bool TestComplexExpression(
+	CONTENTBROWSER_API virtual bool TestComplexExpression(
 		const FName& InKey,
 		const FTextFilterString& InValue,
 		const ETextFilterComparisonOperation InComparisonOperation,
