@@ -12,6 +12,7 @@
 #include "MassDebugger.h"
 #include "Misc/Fork.h"
 #include "Misc/CoreDelegates.h"
+#include "MassEntityHooks.h"
 #include "Algo/Find.h"
 #include "MassEntityUtils.h"
 #include "MassEntityBuilder.h"
@@ -195,6 +196,20 @@ void FMassEntityManager::Initialize(const FMassEntityManagerStorageInitParams& I
 	}
 
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
+
+	// Load-order guard: the MassEntity module's startup publishes the settings-configured chunk memory size
+	// to the console variable read below and then raises the flag; a manager initialized before that would
+	// silently cache the compiled-in default for its whole lifetime. The console variable is the confirmed
+	// long-term configuration route (it's the one knob usable without the MassEntity module, and remains
+	// console-tunable), but this guard is deliberate DEBT against the future file-move CL: it ties the
+	// diagnostic to the MassEntity module and must be re-homed, not moved with the type - standalone
+	// MassCore-only binaries have no settings push and must not inherit it as-is.
+	ensureMsgf(UE::Mass::Private::bModuleDefaultsPublished.load(std::memory_order_acquire)
+		, TEXT("%hs called before the MassEntity module published its configured defaults - the cached default chunk memory size may not reflect settings"), __FUNCTION__);
+
+	// Fixed for the manager's lifetime from here on, so that this manager's archetypes stay consistent in
+	// behavior and memory layout regardless of subsequent changes to the console variable.
+	DefaultChunkMemorySize = UE::Mass::SanitizeChunkMemorySize(UE::Mass::GetDefaultChunkMemorySize());
 
 	Visit(UE::Mass::Private::FEntityStorageInitializer{&EntityStorage}, InitializationParams);
 #if WITH_MASSENTITY_DEBUG
@@ -443,7 +458,7 @@ FMassArchetypeHandle FMassEntityManager::CreateArchetype(const FMassElementBitSe
 		++ArchetypeDataVersion;
 
 		// Create a new archetype
-		FMassArchetypeData* NewArchetype = new FMassArchetypeData(CreationParams);
+		FMassArchetypeData* NewArchetype = new FMassArchetypeData(CreationParams, DefaultChunkMemorySize);
 		NewArchetype->Initialize(*this, NonSparseComposition, ArchetypeDataVersion, SparseElementsStorage);
 		ArchetypeDataPtr = HashRow.Add_GetRef(MakeShareable(NewArchetype));
 		AllArchetypes.Add(ArchetypeDataPtr);
@@ -505,7 +520,7 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FM
 		++ArchetypeDataVersion;
 
 		// Create a new archetype
-		FMassArchetypeData* NewArchetype = new FMassArchetypeData(FMassArchetypeCreationParams(SourceArchetypeRef));
+		FMassArchetypeData* NewArchetype = new FMassArchetypeData(FMassArchetypeCreationParams(SourceArchetypeRef), DefaultChunkMemorySize);
 		NewArchetype->InitializeWithSimilar(*this, SourceArchetypeRef, MoveTemp(NonSparseComposition), Groups, ArchetypeDataVersion, SparseElementsStorage);
 		NewArchetype->CopyDebugNamesFrom(SourceArchetypeRef);
 

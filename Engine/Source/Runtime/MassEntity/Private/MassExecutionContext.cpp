@@ -4,7 +4,6 @@
 #include "MassArchetypeData.h"
 #include "MassEntityManager.h"
 #include "Mass/EntityLinkFragments.h"
-#include "MassSubsystemAccess.h"
 #include "MassProcessor.h"
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugger.h"
@@ -15,15 +14,18 @@
 // FMassExecutionContext
 //-----------------------------------------------------------------------------
 FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds, const bool bInFlushDeferredCommands)
-	: SubsystemAccessPtr(MakeUnique<FMassSubsystemAccess>(&InEntityManager))
-	, DeltaTimeSeconds(InDeltaTimeSeconds)
+	: SystemAccess(&InEntityManager)
 	, EntityManager(InEntityManager.AsShared())
+	, DeltaTimeSeconds(InDeltaTimeSeconds)
 	, bFlushDeferredCommands(bInFlushDeferredCommands)
 {
 }
 
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other)
-	: EntityManager(Other.EntityManager)
+	// no-init construction: the operator= call below copy-assigns SystemAccess anyway, so this skips both
+	// the instance-cache preallocation and a redundant copy.
+	: SystemAccess(NoInit)
+	, EntityManager(Other.EntityManager)
 {
 	// Delegate to operator= so copy logic lives in one place; operator= intentionally
 	// excludes QueriesStack and processing callbacks (see comment in operator= body).
@@ -38,20 +40,16 @@ FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other,
 	SetDeferredCommandBuffer(InCommandBuffer);
 }
 
-// Hand-written because TUniquePtr<FMassSubsystemAccess> is not copyable (need deep copy via
-// MakeUnique), and because we intentionally skip QueriesStack and processing callbacks - callers
+// Hand-written because we intentionally skip QueriesStack and processing callbacks - callers
 // manage those explicitly after copy. Every data member of FMassExecutionContext must appear here;
 // if you add a member to the struct, add it to this operator too.
-// @todo MassCore migration: once FMassSubsystemAccess no longer needs to be pimpl'd behind
-// TUniquePtr (i.e. once the MassSubsystemAccess.h include can be removed from this header),
-// revert to an inline member and = default this operator.
 FMassExecutionContext& FMassExecutionContext::operator=(const FMassExecutionContext& Other)
 {
 	if (this != &Other)
 	{
 		LinkedEntityView = Other.LinkedEntityView;
 		CachedIndirectEntityView = Other.CachedIndirectEntityView;
-		SubsystemAccessPtr = MakeUnique<FMassSubsystemAccess>(*Other.SubsystemAccessPtr);
+		SystemAccess = Other.SystemAccess;
 		DeferredCommandBuffer = Other.DeferredCommandBuffer;
 		EntityListView = Other.EntityListView;
 		EntityCollection = Other.EntityCollection;
@@ -126,22 +124,22 @@ void FMassExecutionContext::SetCurrentArchetype(FMassArchetypeData& Archetype)
 
 bool FMassExecutionContext::CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
 {
-	return SubsystemAccessPtr->CacheSubsystemRequirements(SubsystemRequirements);
+	return SystemAccess.CacheSystemRequirements(SubsystemRequirements);
 }
 
 void FMassExecutionContext::GetSubsystemRequirementBits(FMassSystemBitSet& OutConstSubsystemsBitSet, FMassSystemBitSet& OutMutableSubsystemsBitSet)
 {
-	SubsystemAccessPtr->GetSubsystemRequirementBits(OutConstSubsystemsBitSet, OutMutableSubsystemsBitSet);
+	SystemAccess.GetSystemRequirementBits(OutConstSubsystemsBitSet, OutMutableSubsystemsBitSet);
 }
 
 void FMassExecutionContext::SetSubsystemRequirementBits(const FMassSystemBitSet& InConstSubsystemsBitSet, const FMassSystemBitSet& InMutableSubsystemsBitSet)
 {
-	SubsystemAccessPtr->SetSubsystemRequirementBits(InConstSubsystemsBitSet, InMutableSubsystemsBitSet);
+	SystemAccess.SetSystemRequirementBits(InConstSubsystemsBitSet, InMutableSubsystemsBitSet);
 }
 
 void FMassExecutionContext::SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
 {
-	SubsystemAccessPtr->SetSubsystemRequirements(SubsystemRequirements);
+	SystemAccess.SetSystemRequirements(SubsystemRequirements);
 }
 
 void FMassExecutionContext::SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection)

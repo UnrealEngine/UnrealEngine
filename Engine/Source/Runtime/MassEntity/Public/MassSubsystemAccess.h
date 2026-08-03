@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassSystemAccess.h"
 #include "MassEntityTypes.h"
 #include "MassRequirements.h"
 #include "MassSystem.h"
@@ -21,7 +22,12 @@
 
 struct FMassEntityManager;
 
-struct FMassSubsystemAccess
+/**
+ * World/engine-aware binding of UE::Mass::FSystemAccess. The access-tracking and instance-caching logic lives
+ * in the base class; this type adds the subsystem-fetching helpers that need the Engine module (world,
+ * game instance, local player, editor).
+ */
+struct FMassSubsystemAccess : UE::Mass::FSystemAccess
 {
 	MASSENTITY_API explicit FMassSubsystemAccess(FMassEntityManager* InEntityManager = nullptr);
 
@@ -35,42 +41,25 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem()
 	{
-		const int32 SystemIndex = GetSystemIndexForSubsystem<T>();
-		if (SystemIndex != INDEX_NONE && ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Undeclared read/write access to subsystem %s"), *GetNameSafe(T::StaticClass())))
-		{
-			return GetSubsystemInternal<T>(SystemIndex);
-		}
-
-		return nullptr;
+		return GetMutableSystem<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T& GetMutableSubsystemChecked()
 	{
-		T* InstancePtr = GetMutableSubsystem<T>();
-		check(InstancePtr);
-		return *InstancePtr;
+		return GetMutableSystemChecked<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T* GetSubsystem()
 	{
-		const int32 SystemIndex = GetSystemIndexForSubsystem<T>();
-		if (SystemIndex != INDEX_NONE && ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Undeclared read-only access to subsystem %s"), *GetNameSafe(T::StaticClass())))
-		{
-			return GetSubsystemInternal<T>(SystemIndex);
-		}
-		return nullptr;
+		return GetSystem<T>();
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T& GetSubsystemChecked()
 	{
-		const T* InstancePtr = GetSubsystem<T>();
-		check(InstancePtr);
-		return *InstancePtr;
+		return GetSystemChecked<T>();
 	}
 
 	//-----------------------------------------------------------------------------
@@ -79,67 +68,59 @@ struct FMassSubsystemAccess
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		check(SubsystemClass);
-		const int32 SystemIndex = FindSubsystemIndex(SubsystemClass);
-		if (SystemIndex != INDEX_NONE && ensureMsgf(MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Undeclared read/write access to subsystem %s"), *GetNameSafe(SubsystemClass)))
-		{
-			return GetSubsystemInternal<T>(SystemIndex, SubsystemClass);
-		}
-
-		return nullptr;
+		return GetMutableSystem<T>(SubsystemClass.Get());
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T& GetMutableSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		check(SubsystemClass);
-		T* InstancePtr = GetMutableSubsystem<T>(SubsystemClass);
-		check(InstancePtr);
-		return *InstancePtr;
+		return GetMutableSystemChecked<T>(SubsystemClass.Get());
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T* GetSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		check(SubsystemClass);
-		const int32 SystemIndex = FindSubsystemIndex(SubsystemClass);
-		if (SystemIndex != INDEX_NONE && ensureMsgf(ConstSubsystemsBitSet.IsBitSet(SystemIndex) || MutableSubsystemsBitSet.IsBitSet(SystemIndex)
-			, TEXT("Undeclared read-only access to subsystem %s"), *GetNameSafe(SubsystemClass)))
-		{
-			return GetSubsystemInternal<T>(SystemIndex, SubsystemClass);
-		}
-		return nullptr;
+		return GetSystem<T>(SubsystemClass.Get());
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	const T& GetSubsystemChecked(const TSubclassOf<USubsystem> SubsystemClass)
 	{
-		check(SubsystemClass);
-		const T* InstancePtr = GetSubsystem<T>(SubsystemClass);
-		check(InstancePtr);
-		return *InstancePtr;
+		return GetSystemChecked<T>(SubsystemClass.Get());
 	}
 
 	//-----------------------------------------------------------------------------
-	// remaining API
+	// remaining Subsystem-themed API, forwarding to the System-themed base implementations
 	//-----------------------------------------------------------------------------
-	MASSENTITY_API bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
-	MASSENTITY_API void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
+	bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
+	{
+		return CacheSystemRequirements(SubsystemRequirements);
+	}
+
+	void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
+	{
+		SetSystemRequirements(SubsystemRequirements);
+	}
 
 	void GetSubsystemRequirementBits(FMassSystemBitSet& OutConstSubsystemsBitSet, FMassSystemBitSet& OutMutableSubsystemsBitSet)
 	{
-		OutConstSubsystemsBitSet = ConstSubsystemsBitSet;
-		OutMutableSubsystemsBitSet = MutableSubsystemsBitSet;
+		GetSystemRequirementBits(OutConstSubsystemsBitSet, OutMutableSubsystemsBitSet);
 	}
 
 	void SetSubsystemRequirementBits(const FMassSystemBitSet& InConstSubsystemsBitSet, const FMassSystemBitSet& InMutableSubsystemsBitSet)
 	{
-		ConstSubsystemsBitSet = InConstSubsystemsBitSet;
-		MutableSubsystemsBitSet = InMutableSubsystemsBitSet;
+		SetSystemRequirementBits(InConstSubsystemsBitSet, InMutableSubsystemsBitSet);
 	}
 
+	/**
+	 * Static helpers for fetching subsystem instances of the various USubsystem categories. The Mass
+	 * system-access path (FMassExecutionContext's typed getters) no longer routes through the templated
+	 * overloads - it resolves instances via UE::Mass::ResolveSystemInstanceHook - so specializing these
+	 * templates does not affect it; the deprecation turns that silent behavior loss into a compile-time
+	 * signal for code that did specialize them.
+	 */
 	template<typename T>
+	UE_DEPRECATED_FORGAME(5.9, "The Mass subsystem access path no longer consults DoesRequireWorld; specializations have no effect.")
 	static constexpr bool DoesRequireWorld()
 	{
 		constexpr bool bIsWorldSubsystem = TIsDerivedFrom<T, UWorldSubsystem>::IsDerived;
@@ -150,6 +131,8 @@ struct FMassSubsystemAccess
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	UE_DEPRECATED_FORGAME(5.9, "The Mass subsystem access path no longer consults FetchSubsystemInstance<T>; specializations have no effect."
+		" Bind UE::Mass::ResolveSystemInstanceHook-level behavior instead.")
 	static T* FetchSubsystemInstance(UWorld* World)
 	{
 		check(World);
@@ -164,7 +147,6 @@ struct FMassSubsystemAccess
 		else if constexpr (TIsDerivedFrom<T, ULocalPlayerSubsystem>::IsDerived)
 		{
 			// note that this default implementation will work only for the first player in a local-coop game
-			// to customize this behavior specialize the FetchSubsystemInstance template function for the type you need.
 			return ULocalPlayer::GetSubsystem<T>(World->GetFirstLocalPlayerFromController());
 		}
 		else
@@ -174,6 +156,8 @@ struct FMassSubsystemAccess
 	}
 
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
+	UE_DEPRECATED_FORGAME(5.9, "The Mass subsystem access path no longer consults FetchSubsystemInstance<T>; specializations have no effect."
+		" Bind UE::Mass::ResolveSystemInstanceHook-level behavior instead.")
 	static T* FetchSubsystemInstance()
 	{
 		if constexpr (TIsDerivedFrom<T, UEngineSubsystem>::IsDerived)
@@ -195,98 +179,5 @@ struct FMassSubsystemAccess
 	static MASSENTITY_API USubsystem* FetchSubsystemInstance(UWorld* World, TSubclassOf<USubsystem> SubsystemClass);
 
 protected:
-	template<typename T>
-	T* GetSubsystemInternal(const int32 SystemIndex)
-	{
-		checkSlow(SystemIndex != INDEX_NONE);
-		if (UNLIKELY(Subsystems.IsValidIndex(SystemIndex) == false))
-		{
-			Subsystems.AddZeroed(SystemIndex - Subsystems.Num() + 1);
-		}
-
-		T* SystemInstance = (T*)Subsystems[SystemIndex];
-		if (SystemInstance == nullptr)
-		{
-			if constexpr (DoesRequireWorld<T>())
-			{
-				SystemInstance = FetchSubsystemInstance<std::remove_const_t<T>>(GetWorld());
-			}
-			else
-			{
-				SystemInstance = FetchSubsystemInstance<std::remove_const_t<T>>();
-			}
-			Subsystems[SystemIndex] = SystemInstance;
-		}
-		return SystemInstance;
-	}
-
-	template<typename T>
-	T* GetSubsystemInternal(const int32 SystemIndex, const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		checkSlow(SystemIndex != INDEX_NONE);
-		if (UNLIKELY(Subsystems.IsValidIndex(SystemIndex) == false))
-		{
-			Subsystems.AddZeroed(SystemIndex - Subsystems.Num() + 1);
-		}
-
-		USubsystem* SystemInstance = (T*)Subsystems[SystemIndex];
-		if (SystemInstance == nullptr)
-		{
-			SystemInstance = FetchSubsystemInstance(GetWorld(), SubsystemClass);
-			Subsystems[SystemIndex] = SystemInstance;
-		}
-		return Cast<T>(SystemInstance);
-	}
-
 	MASSENTITY_API UWorld* GetWorld() const;
-	MASSENTITY_API bool CacheSubsystem(const uint32 SystemIndex);
-	MASSENTITY_API int32 FindSubsystemIndex(const TSubclassOf<USubsystem> SubsystemClass) const;
-
-	/** Helper: resolve the FMassSystemBitSet index for a USubsystem type.
-	 *  Uses TMassExternalSubsystemTraits<T>::FSystem if available, otherwise falls back
-	 *  to a dynamic lookup via FindSubsystemIndex (for old-style specializations). */
-	template<typename T>
-	int32 GetSystemIndexForSubsystem()
-	{
-		if constexpr (requires { typename TMassExternalSubsystemTraits<T>::FSystem; })
-		{
-			return FMassSystemBitSet::GetTypeIndex<typename TMassExternalSubsystemTraits<T>::FSystem>();
-		}
-		else
-		{
-			// Legacy specialization without FSystem - emit deprecation warning
-			NotifyLegacySubsystemTraits<T>();
-			return FindSubsystemIndex(T::StaticClass());
-		}
-	}
-
-	UE_DEPRECATED(5.8, "Static FindSystemIndex is deprecated.")
-	static int32 FindSystemIndex(const TSubclassOf<USubsystem>)
-	{
-		return INDEX_NONE;
-	}
-
-private:
-	// Templated on the (otherwise unused) subsystem type so the deprecated call is type-dependent: diagnosed only
-	// when the wrapper-less branch is actually instantiated for a concrete T, not at parse time in every FORGAME
-	// translation unit that includes this header.
-	template<typename T>
-	UE_DEPRECATED_FORGAME(5.8, "TMassExternalSubsystemTraits<T> must define 'using FSystem = ...'. "
-		"Use UE_DECLARE_MASS_SUBSYSTEM_WRAPPER() to declare the FMassSystem wrapper. See MassSystem.h.")
-	void NotifyLegacySubsystemTraits()
-	{
-	}
-
-protected:
-	FMassSystemBitSet ConstSubsystemsBitSet;
-	FMassSystemBitSet MutableSubsystemsBitSet;
-	TArray<USubsystem*> Subsystems;
-
-	/** Non-owning. Lifetime is guaranteed by the owning FMassExecutionContext which holds
-	 *  a TSharedRef<FMassEntityManager>. We use a raw pointer to avoid unnecessary atomic
-	 *  ref-count overhead on construction and copy (FMassSubsystemAccess is deep-copied
-	 *  when FMassExecutionContext is copied). */
-	FMassEntityManager* EntityManager = nullptr;
-
 };
-

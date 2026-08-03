@@ -3,7 +3,6 @@
 #include "MassArchetypeData.h"
 #include "MassEntityTypes.h"
 #include "MassExecutionContext.h"
-#include "MassEntitySettings.h"
 #include "MassDebugger.h"
 #include "MassRequirements.h"
 #include "Misc/StringBuilder.h"
@@ -222,10 +221,10 @@ namespace UE::Mass
 //-----------------------------------------------------------------------------
 // FMassArchetypeData
 //-----------------------------------------------------------------------------
-FMassArchetypeData::FMassArchetypeData(const FMassArchetypeCreationParams& CreationParams)
+FMassArchetypeData::FMassArchetypeData(const FMassArchetypeCreationParams& CreationParams, const uint32 FallbackChunkMemorySize)
 	: NumEntitiesPerChunk(UE::Mass::Private::UninitializedInt32)
 	, EntityListOffsetWithinChunk(UE::Mass::Private::UninitializedInt32)
-	, ChunkMemorySize(UE::Mass::SanitizeChunkMemorySize(CreationParams.ChunkMemorySize ? CreationParams.ChunkMemorySize : GetDefault<UMassEntitySettings>()->ChunkMemorySize))
+	, ChunkMemorySize(UE::Mass::SanitizeChunkMemorySize(CreationParams.ChunkMemorySize ? CreationParams.ChunkMemorySize : FallbackChunkMemorySize))
 {
 #if WITH_MASSENTITY_DEBUG
 	DebugNames.Add(CreationParams.DebugName);

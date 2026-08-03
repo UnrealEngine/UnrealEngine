@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityTemplateRegistry.h"
+#include "MassWorldUtils.h"
 #include "MassCommonTypes.h"
 #include "MassSpawnerTypes.h"
 #include "MassEntityManager.h"

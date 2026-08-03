@@ -3,6 +3,7 @@
 #include "MassPhysicsProcessors.h"
 
 #include "Chaos/ChaosUserEntity.h"
+#include "Engine/World.h"
 #include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
 #include "MassExecutionContext.h"
