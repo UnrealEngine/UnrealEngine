@@ -114,7 +114,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MySpinBox->SetTextJustification(Justification);
 	MySpinBox->SetTextBlockFont(Font);
 	MySpinBox->SetTextClearKeyboardFocusOnCommit(ClearKeyboardFocusOnCommit);
-	MySpinBox->SetTextSelectAllTextOnCommit(ClearKeyboardFocusOnCommit);
+	MySpinBox->SetTextSelectAllTextOnCommit(SelectAllTextOnCommit);
 
 	// Always set the value last so that the max/min values are taken into account.
 	TAttribute<float> ValueBinding = PROPERTY_BINDING(float, Value);
