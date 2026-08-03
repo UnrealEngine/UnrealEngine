@@ -124,6 +124,12 @@ namespace EpicGames.IoStore
 		/// </summary>
 		public bool IsMemoryMapped => (Flags & BulkDataFlags.MemoryMappedPayload) != 0;
 
+		/// <summary>
+		/// Gets whether the payload is stored a second time in the .uptnl file alongside its own copy, which the
+		/// runtime reads instead whenever that optional file turns out to be installed.
+		/// </summary>
+		public bool IsDuplicateNonOptional => (Flags & BulkDataFlags.DuplicateNonOptionalPayload) != 0;
+
 		// Additional meta data
 
 		/// <summary>
