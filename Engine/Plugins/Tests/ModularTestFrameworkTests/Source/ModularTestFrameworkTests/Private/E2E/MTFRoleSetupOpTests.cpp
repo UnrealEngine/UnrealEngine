@@ -274,6 +274,25 @@ static bool ServerSeesConnectionCount(UMTFEnv* Env, UMTFServerRole* Server, int3
 		}, ExpectedCount);
 }
 
+static int32 SampleServerConnectionCount(UMTFServerRole* Server)
+{
+	return Server->RunInline(MTF_OP(TEXT("SampleServerConnectionCount")),
+		[](UWorld* ServerWorld) -> int32
+		{
+			UNetDriver* ServerNetDriver = ServerWorld != nullptr ? ServerWorld->GetNetDriver() : nullptr;
+
+			return ServerNetDriver != nullptr ? ServerNetDriver->ClientConnections.Num() : -1;
+		});
+}
+
+static int32 SettleThenSampleServerConnectionCount(UMTFEnv* Env, UMTFServerRole* Server, int32 ExpectedCount)
+{
+	// Poll return ignored: a settle timeout surfaces through the caller's exact-count assert on the sample.
+	ServerSeesConnectionCount(Env, Server, ExpectedCount);
+
+	return SampleServerConnectionCount(Server);
+}
+
 FString UMTFRoleSetupOp_JIPAbandonFreesServerSlot::GetTags_Implementation() const
 {
 	return TEXT("[Slow]");
@@ -296,15 +315,15 @@ void UMTFRoleSetupOp_JIPAbandonFreesServerSlot::RunTest_E2E_Implementation(UMTFE
 
 	TEST_ASSERT_TRUE(TEXT("Server sees baseline+1 connections after join"), ServerSeesConnectionCount(Env, Server, 2));
 
-	bool bAbandonedClientLeft = false;
+	int32 PostAbandonCount = -1;
 	{
 		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
 
 		Env->AbandonAdditionalClientSlot(FirstIdx);
-		bAbandonedClientLeft = ServerSeesConnectionCount(Env, Server, 1);
+		PostAbandonCount = SettleThenSampleServerConnectionCount(Env, Server, 1);
 	}
 
-	TEST_ASSERT_TRUE(TEXT("Abandoned client actually leaves the server"), bAbandonedClientLeft);
+	TEST_ASSERT_EQUAL_INT(TEXT("Abandoned client has left the server at settle"), PostAbandonCount, 1);
 
 	int32 SecondIdx = INDEX_NONE;
 	{
@@ -316,7 +335,8 @@ void UMTFRoleSetupOp_JIPAbandonFreesServerSlot::RunTest_E2E_Implementation(UMTFE
 		TEST_REQUIRE_TRUE(TEXT("Second JIP ready"), Env->WaitForAdditionalClientReady(SecondIdx));
 	}
 
-	TEST_ASSERT_TRUE(TEXT("Reused slot holds exactly one extra connection"), ServerSeesConnectionCount(Env, Server, 2));
+	const int32 ReusedSlotCount = SettleThenSampleServerConnectionCount(Env, Server, 2);
+	TEST_ASSERT_EQUAL_INT(TEXT("Reused slot holds exactly one extra connection at settle"), ReusedSlotCount, 2);
 }
 
 FString UMTFRoleSetupOp_JIPAbandonPendingBeforeReady::GetTags_Implementation() const
@@ -351,7 +371,8 @@ void UMTFRoleSetupOp_JIPAbandonPendingBeforeReady::RunTest_E2E_Implementation(UM
 
 	Env->TickAll(30);
 
-	TEST_ASSERT_TRUE(TEXT("Pending abandon leaves exactly one extra connection, no ghost"), ServerSeesConnectionCount(Env, Server, 2));
+	const int32 PostReclaimCount = SettleThenSampleServerConnectionCount(Env, Server, 2);
+	TEST_ASSERT_EQUAL_INT(TEXT("Pending abandon leaves exactly one extra connection, no ghost at settle"), PostReclaimCount, 2);
 }
 
 FString UMTFRoleSetupOp_JIPAbandonPendingBeforeReady_MP::GetTags_Implementation() const
@@ -390,18 +411,13 @@ void UMTFRoleSetupOp_JIPAbandonPendingBeforeReady_MP::RunTest_E2E_Implementation
 
 	Env->TickAll(30);
 
-	TEST_ASSERT_TRUE(TEXT("MP: pending abandon leaves exactly one extra connection, no ghost at settle"), ServerSeesConnectionCount(Env, Server, 2));
+	const int32 PostReclaimCount = SettleThenSampleServerConnectionCount(Env, Server, 2);
+	TEST_ASSERT_EQUAL_INT(TEXT("MP: pending abandon leaves exactly one extra connection, no ghost at settle"), PostReclaimCount, 2);
 
 	Env->TickAll(30);
 
-	// A poll cannot prove stability; a one-shot sample after the second settle window can.
-	const int32 SampledConnections = Server->RunInline(MTF_OP(TEXT("JIPAbandonPendingSampleConnectionCount")),
-		[](UWorld* ServerWorld) -> int32
-		{
-			UNetDriver* ServerNetDriver = ServerWorld != nullptr ? ServerWorld->GetNetDriver() : nullptr;
-
-			return ServerNetDriver != nullptr ? ServerNetDriver->ClientConnections.Num() : -1;
-		});
+	// A poll cannot prove stability; a bare sample after the second settle window can (re-polling for 2 would latch a ghost's 3->2 return and hide it).
+	const int32 SampledConnections = SampleServerConnectionCount(Server);
 
 	TEST_ASSERT_EQUAL_INT(TEXT("MP: connection count samples exactly 2 after a second settle window"), SampledConnections, 2);
 }
@@ -470,15 +486,15 @@ void UMTFRoleSetupOp_JIPEndTestTrimFreesServerSlot::RunTest_E2E_Implementation(U
 
 	TEST_ASSERT_TRUE(TEXT("Server sees the extra connection"), ServerSeesConnectionCount(Env, Server, 2));
 
-	bool bTrimmedClientLeft = false;
+	int32 PostTrimCount = -1;
 	{
 		[[maybe_unused]] FMTFScopedSuspendErrorCapture Suppress;
 
 		Env->EndTest();
-		bTrimmedClientLeft = ServerSeesConnectionCount(Env, Server, 1);
+		PostTrimCount = SettleThenSampleServerConnectionCount(Env, Server, 1);
 	}
 
-	TEST_ASSERT_TRUE(TEXT("EndTest-trimmed client actually leaves the server"), bTrimmedClientLeft);
+	TEST_ASSERT_EQUAL_INT(TEXT("EndTest-trimmed client has left the server at settle"), PostTrimCount, 1);
 }
 
 FString UMTFRoleSetupOp_JIPAbandonReusesSlot::GetTags_Implementation() const
