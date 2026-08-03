@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoviePipelinePIEExecutor.h"
+#include "MoviePipelinePIEInitializationScreen.h"
 #include "MoviePipelinePrimaryConfig.h"
 #include "MoviePipelineShotConfig.h"
 #include "MoviePipeline.h"
@@ -9,6 +10,7 @@
 #include "MoviePipelinePostRenderFileDisplayProcessor.h"
 #include "MovieRenderPipelineCoreModule.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/CoreDelegates.h"
 #include "MovieRenderPipelineDataTypes.h"
 #include "MovieRenderPipelineSettings.h"
 #include "Editor/EditorEngine.h"
@@ -33,7 +35,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelinePIEExecutor)
 
 #define LOCTEXT_NAMESPACE "MoviePipelinePIEExecutor"
-
 
 const TArray<FString> UMoviePipelinePIEExecutor::FValidationMessageGatherer::AllowList = { "LogMovieRenderPipeline", "LogMovieRenderPipelineIO", "LogMoviePipelineExecutor", "LogImageWriteQueue", "LogAppleProResMedia", "LogAvidDNxMedia"};
 
@@ -77,6 +78,7 @@ UMoviePipelinePIEExecutor::UMoviePipelinePIEExecutor()
 	, RemainingInitializationFrames(-1)
 	, bPreviousUseFixedTimeStep(false)
 	, PreviousFixedTimeStepDelta(1 / 30.0)
+	, InitializationScreen(MakeUnique<FMoviePipelinePIEInitializationScreen>())
 	, bAllowUnsavedLevels(false)
 {
 	if (!IsTemplate() && FSlateApplication::IsInitialized())
@@ -88,11 +90,111 @@ UMoviePipelinePIEExecutor::UMoviePipelinePIEExecutor()
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Allow deprecated OnIndividualJobFinishedDelegate to destruct.
+UMoviePipelinePIEExecutor::~UMoviePipelinePIEExecutor() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 void UMoviePipelinePIEExecutor::SetAllowUsingUnsavedLevels(const bool bShouldAllow)
 {
 	UE_LOGF(LogMovieRenderPipeline, Log, "Updating the PIE Executor to allow using unsaved levels.");
 	
 	bAllowUnsavedLevels = bShouldAllow;
+}
+
+void UMoviePipelinePIEExecutor::ClearInitializationScreen()
+{
+	if (ActiveMoviePipeline)
+	{
+		ActiveMoviePipeline->OnMoviePipelineEngineSystemsFlushed().RemoveAll(this);
+	}
+
+	InitializationScreen->Stop();
+}
+
+void UMoviePipelinePIEExecutor::InitializeActivePipeline(UMoviePipelineExecutorJob* InJob)
+{
+	if (!ActiveMoviePipeline)
+	{
+		return;
+	}
+
+	OnIndividualJobStartedImpl(InJob);
+
+	if (InitializationScreen->IsActive())
+	{
+		ActiveMoviePipeline->OnMoviePipelineEngineSystemsFlushed().AddUObject(this, &UMoviePipelinePIEExecutor::OnEngineSystemsFlushed);
+	}
+
+	if (UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline))
+	{
+		PipelineAsLegacy->Initialize(InJob);
+		if (CustomInitializationTime.IsSet())
+		{
+			PipelineAsLegacy->SetInitializationTime(CustomInitializationTime.GetValue());
+		}
+	}
+	else if (UMovieGraphPipeline* PipelineAsGraph = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
+	{
+		PipelineAsGraph->Initialize(InJob, FMovieGraphInitConfig());
+		if (CustomInitializationTime.IsSet())
+		{
+			PipelineAsGraph->SetInitializationTime(CustomInitializationTime.GetValue());
+		}
+	}
+}
+
+void UMoviePipelinePIEExecutor::OnEngineSystemsFlushed()
+{
+	// Engine systems being flushed is the last bit of "initialization" that the initialization screen needs to capture.
+	ClearInitializationScreen();
+}
+
+void UMoviePipelinePIEExecutor::UnbindPIEStartupDelegates()
+{
+	UE::Editor::PIE::OnCancel.RemoveAll(this);
+	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	UE::Editor::PIE::OnPreEnd.RemoveAll(this);
+
+	if (PIEStartupWatchdogHandle.IsValid())
+	{
+		FCoreDelegates::OnBeginFrame.Remove(PIEStartupWatchdogHandle);
+		PIEStartupWatchdogHandle.Reset();
+	}
+}
+
+void UMoviePipelinePIEExecutor::UnbindAllPIEDelegates()
+{
+	UnbindPIEStartupDelegates();
+	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	FCoreDelegates::OnBeginFrame.RemoveAll(this);
+}
+
+void UMoviePipelinePIEExecutor::RestoreEditorState()
+{
+	FApp::SetUseFixedTimeStep(bPreviousUseFixedTimeStep);
+	FApp::SetFixedDeltaTime(PreviousFixedTimeStepDelta);
+
+	ValidationMessageGatherer.StopGathering();
+	ValidationMessageGatherer.OpenLog();
+}
+
+void UMoviePipelinePIEExecutor::FailPIEStartup(const FText& InFailureReason)
+{
+	UnbindAllPIEDelegates();
+	ClearInitializationScreen();
+
+	if (FSlateApplication::IsInitialized())
+	{
+		if (const TSharedPtr<SWindow> CustomWindow = WeakCustomWindow.Pin())
+		{
+			FSlateApplication::Get().RequestDestroyWindow(CustomWindow.ToSharedRef());
+		}
+	}
+	WeakCustomWindow.Reset();
+
+	RestoreEditorState();
+	OnPipelineErrored(nullptr, true, InFailureReason);
+	OnExecutorFinishedImpl();
 }
 
 void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
@@ -192,6 +294,9 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	WeakCustomWindow = CustomWindow;
 	FSlateApplication::Get().AddWindow(CustomWindow, !IsRenderingOffscreen());
 
+	ClearInitializationScreen();
+	InitializationScreen->Start(CustomWindow, IsRenderingOffscreen());
+
 	// Initialize our own copy of the Editor Play settings which we will adjust defaults on.
 	ULevelEditorPlaySettings* PlayInEditorSettings = NewObject<ULevelEditorPlaySettings>();
 	PlayInEditorSettings->SetPlayNetMode(EPlayNetMode::PIE_Standalone);
@@ -225,17 +330,23 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 	FApp::SetUseFixedTimeStep(true);
 	FApp::SetFixedDeltaTime(InJob->GetConfiguration()->GetEffectiveFrameRate(LevelSequence).AsInterval());
 
+	// Listen for PIE startup and cancellation since there is no way to pass delegates through the request.
+	// OnPreEnd lets us distinguish cancellation of a pre-existing PIE session that is being replaced by this request.
+	bIgnoreNextPIEStartupCancel = false;
+	UE::Editor::PIE::OnPreEnd.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEPreEnd);
+	UE::Editor::PIE::OnCancel.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupCancelled);
+	UE::Editor::PIE::OnPostStarted.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupFinished);
+	PIEStartupWatchdogHandle = FCoreDelegates::OnBeginFrame.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupWatchdogTick);
+
 	// Kick off an async request to start a play session. This won't happen until the next frame.
 	GEditor->RequestPlaySession(Params);
-
-	// Listen for PIE startup since there's no current way to pass a delegate through the request.
-	UE::Editor::PIE::OnPostStarted.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEStartupFinished);
 }
 
 void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 {
-	// Immediately un-bind our delegate so that we don't catch all PIE startup requests in the future.
-	UE::Editor::PIE::OnPostStarted.RemoveAll(this);
+	// Immediately un-bind our delegates so that we don't catch all PIE startup requests in the future.
+	UnbindPIEStartupDelegates();
+	bIgnoreNextPIEStartupCancel = false;
 
 	// Hack to find out the PIE world since it is not provided by the delegate.
 	UWorld* ExecutingWorld = nullptr;
@@ -286,6 +397,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 
 	// Ensure the pipeline class we're using is compatible with the job's configuration type
 	UMoviePipelineExecutorJob* CurrentJob = Queue->GetJobs()[CurrentPipelineIndex];
+
 	const bool bNeedsGraphPipeline = CurrentJob->IsUsingGraphConfiguration() || CurrentJob->IsUsingBasicConfiguration();
 	if (bNeedsGraphPipeline && !PipelineClass->IsChildOf(UMovieGraphPipeline::StaticClass()))
 	{
@@ -308,7 +420,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	// This solves cases where there are engine systems that need to finish loading before we do anything.
 	const UMoviePipelinePIEExecutorSettings* ExecutorSettings = GetDefault<UMoviePipelinePIEExecutorSettings>();
 
-	// We tick each frame to update the Window Title, and kick off latent pipeling initialization.
+	// We tick each frame to update the Window Title, and kick off latent pipeline initialization.
 	FCoreDelegates::OnBeginFrame.AddUObject(this, &UMoviePipelinePIEExecutor::OnTick);
 
 	// Listen for when the pipeline thinks it has finished.
@@ -322,23 +434,7 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	
 	if (ExecutorSettings->InitialDelayFrameCount == 0)
 	{
-		OnIndividualJobStartedImpl(CurrentJob);
-		if (PipelineAsLegacy)
-		{
-			PipelineAsLegacy->Initialize(CurrentJob);
-			if (CustomInitializationTime.IsSet())
-			{
-				PipelineAsLegacy->SetInitializationTime(CustomInitializationTime.GetValue());
-			}
-		}
-		else if (UMovieGraphPipeline* PipelineAsGraph = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
-		{
-			PipelineAsGraph->Initialize(CurrentJob, FMovieGraphInitConfig());
-			if (CustomInitializationTime.IsSet())
-			{
-				PipelineAsGraph->SetInitializationTime(CustomInitializationTime.GetValue());
-			}
-		}
+		InitializeActivePipeline(CurrentJob);
 		RemainingInitializationFrames = -1;
 	}
 	else
@@ -348,6 +444,39 @@ void UMoviePipelinePIEExecutor::OnPIEStartupFinished(bool)
 	
 	// Listen for PIE shutdown in case the user hits escape to close it. 
 	UE::Editor::PIE::OnEnd.AddUObject(this, &UMoviePipelinePIEExecutor::OnPIEEnded);
+}
+
+void UMoviePipelinePIEExecutor::OnPIEStartupCancelled()
+{
+	if (bIgnoreNextPIEStartupCancel)
+	{
+		// StartQueuedPlaySessionRequestImpl tears down an existing in-process PIE session before restoring
+		// and starting our queued request. Consume the cancellation generated by that teardown.
+		bIgnoreNextPIEStartupCancel = false;
+		return;
+	}
+
+	const FText FailureReason = LOCTEXT("PIEStartupCancelled", "Play In Editor was canceled before Movie Pipeline initialization completed.");
+	FailPIEStartup(FailureReason);
+}
+
+void UMoviePipelinePIEExecutor::OnPIEPreEnd(bool)
+{
+	// OnPreEnd can only reach us while our own request is still waiting for OnPostStarted, so this teardown
+	// belongs to a pre-existing PIE session that the editor is closing to make room for our request.
+	bIgnoreNextPIEStartupCancel = true;
+}
+
+void UMoviePipelinePIEExecutor::OnPIEStartupWatchdogTick()
+{
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		return;
+	}
+
+	const FText FailureReason = LOCTEXT("PIEStartupRequestLost",
+		"Play In Editor startup ended before Movie Pipeline initialization could begin.");
+	FailPIEStartup(FailureReason);
 }
 
 void UMoviePipelinePIEExecutor::OnTick()
@@ -371,25 +500,7 @@ void UMoviePipelinePIEExecutor::OnTick()
 	{
 		if (RemainingInitializationFrames == 0)
 		{
-			OnIndividualJobStartedImpl(CurrentJob);
-			
-			UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline);
-			if (PipelineAsLegacy)
-			{
-				PipelineAsLegacy->Initialize(CurrentJob);
-				if (CustomInitializationTime.IsSet())
-				{
-					PipelineAsLegacy->SetInitializationTime(CustomInitializationTime.GetValue());
-				}
-			}
-			else if (UMovieGraphPipeline* PipelineAsGraph = Cast<UMovieGraphPipeline>(ActiveMoviePipeline))
-			{
-				PipelineAsGraph->Initialize(CurrentJob, FMovieGraphInitConfig());
-				if (CustomInitializationTime.IsSet())
-				{
-					PipelineAsGraph->SetInitializationTime(CustomInitializationTime.GetValue());
-				}
-			}
+			InitializeActivePipeline(CurrentJob);
 		}
 
 		RemainingInitializationFrames--;
@@ -447,6 +558,9 @@ void UMoviePipelinePIEExecutor::OnJobShotFinished(FMoviePipelineOutputData InOut
 
 void UMoviePipelinePIEExecutor::BeginDestroy()
 {
+	UnbindAllPIEDelegates();
+	ClearInitializationScreen();
+
 	// Ensure we're no longer gathering, otherwise it tries to call a callback on the now dead uobject.
 	ValidationMessageGatherer.StopGathering();
 
@@ -455,6 +569,9 @@ void UMoviePipelinePIEExecutor::BeginDestroy()
 
 void UMoviePipelinePIEExecutor::OnExecutorFinishedImpl()
 {
+	UnbindAllPIEDelegates();
+	ClearInitializationScreen();
+
 	Super::OnExecutorFinishedImpl();
 
 	const UMovieRenderGraphEditorSettings* EditorSettings = GetDefault<UMovieRenderGraphEditorSettings>();
@@ -507,7 +624,10 @@ bool UMoviePipelinePIEExecutor::GetSupportsPostRenderActions_Implementation()
 
 void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 {
-	UE::Editor::PIE::OnEnd.RemoveAll(this);
+	// OnEnd is broadcast before EndPlayMap cancels its now-obsolete play-session request. Unbind OnCancel
+	// here so that normal teardown cannot be mistaken for a startup cancellation.
+	UnbindAllPIEDelegates();
+	ClearInitializationScreen();
 
 	CachedOutputDataParams = FMoviePipelineOutputData();
 
@@ -539,13 +659,7 @@ void UMoviePipelinePIEExecutor::OnPIEEnded(bool)
 	// Delay for one frame so that PIE can finish shut down. It's not a huge fan of us starting up on the same frame.
 	GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UMoviePipelinePIEExecutor::DelayedFinishNotification));
 
-	// Restore the previous settings.
-	FApp::SetUseFixedTimeStep(bPreviousUseFixedTimeStep);
-	FApp::SetFixedDeltaTime(PreviousFixedTimeStepDelta);
-
-	// Stop capturing logging messages
-	ValidationMessageGatherer.StopGathering();
-	ValidationMessageGatherer.OpenLog();
+	RestoreEditorState();
 }
 
 void UMoviePipelinePIEExecutor::DelayedFinishNotification()

@@ -80,6 +80,8 @@ public class MovieRenderPipelineEditor : ModuleRules
 				"Projects",		// For IPluginManager
 				"NamingTokensUI",
 				"CinematicCamera",
+				"RenderCore",
+				"RHI",
 			}
         );
 

@@ -9,6 +9,8 @@
 
 #define UE_API MOVIERENDERPIPELINEEDITOR_API
 
+class FMoviePipelinePIEInitializationScreen;
+class SWindow;
 class UMoviePipeline;
 
 // These are deprecated, see OnIndividualShotWorkFinishedDelegate which contains both the job and the data actually rendered.
@@ -32,6 +34,7 @@ class UMoviePipelinePIEExecutor : public UMoviePipelineLinearExecutorBase
 	
 public:
 	UE_API UMoviePipelinePIEExecutor();
+	UE_API virtual ~UMoviePipelinePIEExecutor() override;
 
 public:
 	/** Deprecated. Use OnIndividualJobWorkFinished instead. */
@@ -106,19 +109,61 @@ private:
 
 	/** Called before PIE tears down the world during shutdown. Used to detect cancel-via-escape/stop PIE. */
 	UE_API void OnPIEEnded(bool);
+
+	/** Called when PIE startup is canceled before OnPIEStartupFinished can run. */
+	UE_API void OnPIEStartupCancelled();
+
+	/** Marks teardown of a pre-existing PIE session so its cancellation does not cancel our queued request. */
+	UE_API void OnPIEPreEnd(bool);
+
+	/** Fails startup if the editor loses both the queued request and any active PIE session. */
+	UE_API void OnPIEStartupWatchdogTick();
+
 	/** Called when the instance of the pipeline in the PIE world has finished. */
 	UE_API void OnPIEMoviePipelineFinished(FMoviePipelineOutputData InOutputData);
 	UE_API void OnJobShotFinished(FMoviePipelineOutputData InOutputData);
 
 	/** Called a short period of time after OnPIEMoviePipelineFinished to allow Editor the time to fully close PIE before we make a new request. */
 	UE_API void DelayedFinishNotification();
+
+	/** Removes the initialization screen once initialization has completed. */
+	UE_API void ClearInitializationScreen();
+
+	/** Initializes whichever pipeline type is active for this job. */
+	UE_API void InitializeActivePipeline(UMoviePipelineExecutorJob* InJob);
+
+	/** Removes the initialization screen after the pipeline's first engine-system flush and before rendering begins. */
+	UE_API void OnEngineSystemsFlushed();
+
+	/** Unbinds delegates used only while waiting for PIE startup. */
+	UE_API void UnbindPIEStartupDelegates();
+
+	/** Unbinds every PIE and begin-frame delegate owned by this executor. */
+	UE_API void UnbindAllPIEDelegates();
+
+	/** Restores editor timing and validation-log state after PIE exits or fails to start. */
+	UE_API void RestoreEditorState();
+
+	/** Cleans up and reports a fatal PIE startup failure. */
+	UE_API void FailPIEStartup(const FText& InFailureReason);
+
 private:
 	bool bRenderOffscreen;
 	/** If using delayed initialization, how many frames are left before we call Initialize. Will be -1 if not actively counting down. */
 	int32 RemainingInitializationFrames;
 	bool bPreviousUseFixedTimeStep;
 	double PreviousFixedTimeStepDelta;
-	TWeakPtr<class SWindow> WeakCustomWindow;
+	TWeakPtr<SWindow> WeakCustomWindow;
+
+	/** Initialization-screen implementation for the PIE preview window. */
+	TUniquePtr<FMoviePipelinePIEInitializationScreen> InitializationScreen;
+
+	/** Whether the next PIE cancellation belongs to a pre-existing session being replaced by our request. */
+	bool bIgnoreNextPIEStartupCancel = false;
+
+	/** Begin-frame callback that detects a play-session request lost without a cancellation notification. */
+	FDelegateHandle PIEStartupWatchdogHandle;
+
 	TOptional<FDateTime> CustomInitializationTime;
 	FMoviePipelineOutputData CachedOutputDataParams;
 

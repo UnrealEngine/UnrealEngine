@@ -172,6 +172,7 @@ void UMoviePipeline::RenderFrame()
 	// Flush built in systems before we render anything. This maximizes the likelihood that the data is prepared for when
 	// the render thread uses it.
 	FlushAsyncEngineSystems();
+	NotifyMoviePipelineEngineSystemsFlushed();
 
 	// Send any output frames that have been completed since the last render.
 	ProcessOutstandingFinishedFrames();

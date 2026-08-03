@@ -7,6 +7,7 @@
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FMoviePipelineWorkFinishedNative, FMoviePipelineOutputData);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMoviePipelineWorkFinished, FMoviePipelineOutputData, Results);
+DECLARE_MULTICAST_DELEGATE(FMoviePipelineEngineSystemsFlushedNative);
 
 UCLASS(MinimalAPI, BlueprintType, Abstract)
 class UMoviePipelineBase : public UObject
@@ -79,6 +80,22 @@ public:
 	FMoviePipelineWorkFinishedNative& OnMoviePipelineShotWorkFinished() { return OnMoviePipelineShotWorkFinishedImpl(); }
 
 	/**
+	 * Called once, after asynchronous engine systems are first flushed and before the pipeline begins rendering.
+	 * Rendering implementations should call NotifyMoviePipelineEngineSystemsFlushed() at that boundary.
+	 */
+	FMoviePipelineEngineSystemsFlushedNative& OnMoviePipelineEngineSystemsFlushed() { return OnMoviePipelineEngineSystemsFlushedImpl(); }
+
+	/** Notify listeners once that the pipeline's first asynchronous engine-system flush has completed. */
+	void NotifyMoviePipelineEngineSystemsFlushed()
+	{
+		if (!bHasNotifiedMoviePipelineEngineSystemsFlushed)
+		{
+			bHasNotifiedMoviePipelineEngineSystemsFlushed = true;
+			OnMoviePipelineEngineSystemsFlushedImpl().Broadcast();
+		}
+	}
+
+	/**
 	* Called when we have completely finished this pipeline. This means that all frames have been rendered,
 	* all files written to disk, and any post-finalize exports have finished. This Pipeline will call
 	* Shutdown() on itself before calling this delegate to ensure we've unregistered from all delegates
@@ -110,6 +127,7 @@ protected:
 	virtual EMovieRenderPipelineState GetPipelineStateImpl() const { return EMovieRenderPipelineState::Uninitialized; }
 	virtual FMoviePipelineWorkFinishedNative& OnMoviePipelineWorkFinishedImpl() { return OnMoviePipelineWorkFinishedDelegateNative; }
 	virtual FMoviePipelineWorkFinishedNative& OnMoviePipelineShotWorkFinishedImpl() { return OnMoviePipelineShotWorkFinishedDelegateNative; }
+	virtual FMoviePipelineEngineSystemsFlushedNative& OnMoviePipelineEngineSystemsFlushedImpl() { return OnMoviePipelineEngineSystemsFlushedDelegateNative; }
 	virtual bool IsPostShotCallbackNeeded() const { return false; }
 
 	/** Called when we have completely finished. This object will call Shutdown before this and stop ticking. */
@@ -117,4 +135,10 @@ protected:
 
 	/** Called when each shot has finished work if IsFlushDiskWritesPerShot() is set. */
 	FMoviePipelineWorkFinishedNative OnMoviePipelineShotWorkFinishedDelegateNative;
+
+	/** Called once after asynchronous engine systems are first flushed and before rendering begins. */
+	FMoviePipelineEngineSystemsFlushedNative OnMoviePipelineEngineSystemsFlushedDelegateNative;
+
+	/** Whether the one-shot engine-system-flushed notification has already been broadcast. */
+	bool bHasNotifiedMoviePipelineEngineSystemsFlushed = false;
 };
