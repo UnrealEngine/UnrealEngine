@@ -2,17 +2,24 @@
 
 #include "AnimationAssistantToolset.h"
 
+#include "ToolsetRegistry/UToolsetRegistry.h"
+
+#include "SequencerDirectorToolset.h"
+
 #define LOCTEXT_NAMESPACE "FAnimationAssistantToolsetModule"
 
 void FAnimationAssistantToolsetModule::StartupModule()
 {
-	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
+	// Register the module's C++ toolset definitions. The Python toolsets in
+	// this plugin register themselves via toolset_registry.Registration in
+	// init_unreal.py; C++ UToolsetDefinition subclasses must be registered
+	// here so ToolsetRegistry picks them up at runtime.
+	UToolsetRegistry::RegisterToolsetClass(USequencerDirectorToolset::StaticClass());
 }
 
 void FAnimationAssistantToolsetModule::ShutdownModule()
 {
-	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
-	// we call this function before unloading the module.
+	UToolsetRegistry::UnregisterToolsetClass(USequencerDirectorToolset::StaticClass());
 }
 
 #undef LOCTEXT_NAMESPACE
