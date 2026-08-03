@@ -23,7 +23,7 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/WeakObjectPtr.h"
 
-// UnrealEd
+// Engine
 #include "TickableEditorObject.h"
 
 // CharacterEditState
