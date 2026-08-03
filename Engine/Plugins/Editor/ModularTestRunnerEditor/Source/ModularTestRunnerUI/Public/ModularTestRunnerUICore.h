@@ -19,10 +19,12 @@ class FSuiteItem;
 class FTestCaseItem;
 class FAutomationTestExecutionInfo;
 struct ITestItemVisitor;
+struct FSlateBrush;
 struct FTestLogMessage;
 struct FModularTestLiveStatus;
 struct FModularTestPhaseEvent;
 enum class EPluginMountState : uint8;
+enum class EModularTestPhaseOutcome : uint8;
 
 namespace ModularTestRunnerUICore
 {
@@ -65,13 +67,63 @@ namespace ModularTestRunnerUICore
 		TMap<FName, FPreservedTestState> SuiteStates;
 	};
 
+	enum class ERunManifestRowKind : uint8
+	{
+		Test,
+		SuiteSetup,
+		SuiteTeardown
+	};
+
+	enum class ERunManifestDispatch : uint8
+	{
+		Dispatched,
+		ContextExcluded,
+		CollisionExcluded
+	};
+
+	struct FRunManifestRow
+	{
+		FString BroadcastKey;
+
+		// The executor's raw registered path; the live status echoes this exact string, never the normalized key.
+		FString RegisteredPath;
+
+		FString DisplayName;
+		FString SuiteDisplayName;
+		FString PluginName;
+		ERunManifestRowKind Kind = ERunManifestRowKind::Test;
+		ERunManifestDispatch Dispatch = ERunManifestDispatch::Dispatched;
+	};
+
+	// The dispatched set captured at accept; rows carry no order claim because dispatch order is runner-internal.
+	struct FRunManifest
+	{
+		TArray<FRunManifestRow> Rows;
+		int32 RunCount = 1;
+	};
+
+	struct FRunTestState
+	{
+		FString BroadcastKey;
+		EAutomationState Status = EAutomationState::NotRun;
+		double DurationSeconds = 0.0;
+		bool bHasWarnings = false;
+		TArray<FTestLogMessage> Entries;
+	};
+
 	MODULARTESTRUNNERUI_API FString MakeBroadcastKey(const FString& RegisteredPath);
 
 	MODULARTESTRUNNERUI_API bool HasSkipEntry(const FAutomationTestExecutionInfo& Info);
 
 	MODULARTESTRUNNERUI_API bool HasXFailEntry(const FAutomationTestExecutionInfo& Info);
 
+	MODULARTESTRUNNERUI_API bool HasWarningEntry(const FAutomationTestExecutionInfo& Info);
+
 	MODULARTESTRUNNERUI_API EAutomationState MergeTestStatus(EAutomationState CurrentStatus, EAutomationState NewStatus);
+
+	MODULARTESTRUNNERUI_API const FSlateBrush* GetTestStatusBrush(EAutomationState Status);
+
+	MODULARTESTRUNNERUI_API FString DescribeRunOutcome(EModularTestPhaseOutcome Outcome);
 
 	MODULARTESTRUNNERUI_API TSharedPtr<FTestItemBase> LookupByBroadcastKey(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& FullName);
 
@@ -95,11 +147,23 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API TSet<FString> BuildCheckedRunPaths(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible = {});
 
+	MODULARTESTRUNNERUI_API FRunManifest BuildRunManifest(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TSet<FString>& CheckedRunPaths, const TArray<TSharedPtr<FTestItemBase>>& VisibleCheckedTests, const TFunction<bool(const FTestCaseItem&)>& IsApplicable);
+
+	// Empty for dispatched rows, so the label doubles as the row's not-dispatched marker.
+	MODULARTESTRUNNERUI_API FString DescribeManifestRowExclusion(ERunManifestDispatch Dispatch);
+
+	// Empty when no Error entry exists; multi-line errors flatten so the excerpt stays a single row.
+	MODULARTESTRUNNERUI_API FString MakeFirstErrorExcerpt(const TArray<FTestLogMessage>& Entries, int32 MaxChars);
+
+	// Empty when no total exists yet; completed counts accumulate across passes while the total stays per-pass.
+	MODULARTESTRUNNERUI_API FString FormatRunTabProgress(int32 CompletedTests, int32 TotalTests, int32 RunCount);
+
+	// Empty when nothing dispatched, so the caller can fall back to an ordinal label.
+	MODULARTESTRUNNERUI_API FString ComputeRunScopeLabel(const FRunManifest& Manifest);
+
 	MODULARTESTRUNNERUI_API void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName, bool bIsExpectedFailure);
 
 	MODULARTESTRUNNERUI_API bool EmitAndResetSummary(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems);
-
-	MODULARTESTRUNNERUI_API FString MakeRunResultLine(const FString& FullPath, const FString& PluginName, EAutomationState Status, double DurationSeconds);
 
 	MODULARTESTRUNNERUI_API void ResetForRun(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TArray<TSharedPtr<FTestItemBase>>& CheckedTests, const TSet<FString>& CheckedPluginNames);
 
@@ -150,7 +214,7 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API FText GetPluginStatusSuffix(const FTestItemPtr& Item);
 
-	MODULARTESTRUNNERUI_API FString FormatPhaseEventLine(const FModularTestPhaseEvent& Event, const FDateTime& Now);
+	MODULARTESTRUNNERUI_API FString FormatPhaseEventBody(const FModularTestPhaseEvent& Event);
 
 	// Unset when no displayable time fraction exists: the phase has no bounded budget, or no start stamp to measure from.
 	MODULARTESTRUNNERUI_API TOptional<float> ComputeBudgetFraction(double PhaseStartSeconds, double PhaseBudgetSeconds, double NowSeconds);

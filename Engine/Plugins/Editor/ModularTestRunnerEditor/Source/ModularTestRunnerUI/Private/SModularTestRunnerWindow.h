@@ -22,6 +22,12 @@ class SHeaderRow;
 class SModularTestRunTabs;
 class SWindow;
 
+namespace ModularTestRunnerUICore
+{
+	struct FRunManifest;
+	struct FRunTestState;
+}
+
 using FTestItemPtr = TSharedPtr<FTestItemBase>;
 
 class SModularTestRunnerWindow : public SCompoundWidget
@@ -53,6 +59,9 @@ private:
 	MODULARTESTRUNNERUI_API void OpenRunConfigDialog();
 	void CloseRunConfigDialog();
 	MODULARTESTRUNNERUI_API void HandleRunConfigAccepted();
+	void HandleRunDispatched(const ModularTestRunnerUICore::FRunManifest& Manifest);
+	void HandleRunTestStateChanged(const ModularTestRunnerUICore::FRunTestState& State);
+	void HandleRunPhaseEvent(const FModularTestPhaseEvent& Event);
 	void RequestCancelRun();
 	void OnRunStateChanged() const;
 	MODULARTESTRUNNERUI_API void OnFilterTextChanged(const FText& InText);

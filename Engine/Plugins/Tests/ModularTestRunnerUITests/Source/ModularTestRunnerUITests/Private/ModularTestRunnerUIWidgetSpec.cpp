@@ -17,9 +17,12 @@
 #include "IDetailsView.h"
 #include "InputCoreTypes.h"
 #include "Layout/Geometry.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "ModularTestLiveEvents.h"
+#include "MTFAutomationShim.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSpinBox.h"
@@ -289,6 +292,21 @@ void FModularTestRunnerWindowTestAccessor::ReleaseViewModel(SModularTestRunnerWi
 	Window.ViewModel.Reset();
 }
 
+void FModularTestRunnerWindowTestAccessor::DriveViewModelPhaseEvent(FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event)
+{
+	ViewModel.HandlePhaseEvent(Event);
+}
+
+void FModularTestRunnerWindowTestAccessor::DriveViewModelTestStart(FModularTestViewModel& ViewModel, FAutomationTestBase* StartedTest)
+{
+	ViewModel.OnTestStart(StartedTest);
+}
+
+void FModularTestRunnerWindowTestAccessor::DriveViewModelTestEnd(FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest)
+{
+	ViewModel.OnTestEnd(CompletedTest);
+}
+
 int32 FModularTestRunTabsTestAccessor::GetRunTabCount(const SModularTestRunTabs& Tabs)
 {
 	return Tabs.RunTabEntries.Num();
@@ -324,6 +342,16 @@ FText FModularTestRunTabsTestAccessor::GetRunTabProgressText(const SModularTestR
 	return Tabs.GetRunTabProgressText(Tabs.RunTabEntries[EntryIndex]);
 }
 
+EVisibility FModularTestRunTabsTestAccessor::GetRunTabProgressVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabProgressVisibility(Tabs.RunTabEntries[EntryIndex]);
+}
+
+FText FModularTestRunTabsTestAccessor::GetRunTabElapsedText(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabElapsedText(Tabs.RunTabEntries[EntryIndex]);
+}
+
 bool FModularTestRunTabsTestAccessor::CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex)
 {
 	return Tabs.CanCloseRunTab(Tabs.RunTabEntries[EntryIndex]);
@@ -357,6 +385,107 @@ FReply FModularTestRunTabsTestAccessor::ClickStop(SModularTestRunTabs& Tabs)
 bool FModularTestRunTabsTestAccessor::IsStopRunRequestedBound(const SModularTestRunTabs& Tabs)
 {
 	return Tabs.OnStopRunRequested.IsBound();
+}
+
+const FModularTestRunRowState* FModularTestRunTabsTestAccessor::FindRowState(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey)
+{
+	return Tabs.RunTabEntries[EntryIndex]->RowStates.Find(BroadcastKey);
+}
+
+int32 FModularTestRunTabsTestAccessor::GetLogNodeCount(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->LogNodes.Num();
+}
+
+const FModularTestRunLogNode& FModularTestRunTabsTestAccessor::GetLogNode(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 NodeIndex)
+{
+	return *Tabs.RunTabEntries[EntryIndex]->LogNodes[NodeIndex];
+}
+
+int32 FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->FilteredLogNodes.Num();
+}
+
+int32 FModularTestRunTabsTestAccessor::GetLogKindCount(const SModularTestRunTabs& Tabs, int32 EntryIndex, EModularTestRunLogKind Kind)
+{
+	return SModularTestRunTabs::GetLogKindCount(*Tabs.RunTabEntries[EntryIndex], Kind);
+}
+
+void FModularTestRunTabsTestAccessor::ToggleLogKind(SModularTestRunTabs& Tabs, int32 EntryIndex, EModularTestRunLogKind Kind, bool bShow)
+{
+	Tabs.OnLogKindToggled(bShow ? ECheckBoxState::Checked : ECheckBoxState::Unchecked, Tabs.RunTabEntries[EntryIndex], Kind);
+}
+
+void FModularTestRunTabsTestAccessor::EvictLogNodes(SModularTestRunTabs& Tabs, int32 EntryIndex, int32 MaxNodes, int32 EvictionChunk)
+{
+	SModularTestRunTabs::EvictExcessLogNodes(Tabs.RunTabEntries[EntryIndex], MaxNodes, EvictionChunk);
+}
+
+void FModularTestRunTabsTestAccessor::SetLogScope(SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey)
+{
+	SModularTestRunTabs::SetLogScope(Tabs.RunTabEntries[EntryIndex], BroadcastKey);
+}
+
+const FModularTestLiveStatus& FModularTestRunTabsTestAccessor::GetEntryLiveSnapshot(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->LiveSnapshot;
+}
+
+int32 FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->CompletedTests;
+}
+
+bool FModularTestRunTabsTestAccessor::HasTerminalOutcome(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->bHasTerminalOutcome;
+}
+
+FText FModularTestRunTabsTestAccessor::GetRunTabOutcomeText(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabOutcomeText(Tabs.RunTabEntries[EntryIndex]);
+}
+
+EVisibility FModularTestRunTabsTestAccessor::GetRunTabOutcomeVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabOutcomeVisibility(Tabs.RunTabEntries[EntryIndex]);
+}
+
+const FSlateBrush* FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.GetRunTabOutcomeBrush(Tabs.RunTabEntries[EntryIndex]);
+}
+
+FModularTestRunTabTally FModularTestRunTabsTestAccessor::GetRunTabTally(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return SModularTestRunTabs::ResolveRunTabTally(Tabs.RunTabEntries[EntryIndex]);
+}
+
+int32 FModularTestRunTabsTestAccessor::GetManifestGroupCount(const SModularTestRunTabs& Tabs, int32 EntryIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->ManifestTreeRoots.Num();
+}
+
+FString FModularTestRunTabsTestAccessor::GetManifestGroupLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex)
+{
+	return Tabs.RunTabEntries[EntryIndex]->ManifestTreeRoots[GroupIndex]->GroupLabel;
+}
+
+TArray<FString> FModularTestRunTabsTestAccessor::GetManifestGroupRowNames(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex)
+{
+	const SModularTestRunTabs::FRunTabEntry& Entry = *Tabs.RunTabEntries[EntryIndex];
+
+	TArray<FString> RowNames;
+	for (const TSharedPtr<SModularTestRunTabs::FManifestTreeItem>& Child : Entry.ManifestTreeRoots[GroupIndex]->Children)
+	{
+		if (Child.IsValid() && Entry.Manifest.Rows.IsValidIndex(Child->RowIndex))
+		{
+			RowNames.Add(Entry.Manifest.Rows[Child->RowIndex].DisplayName);
+		}
+	}
+
+	return RowNames;
 }
 
 FText FModularTestRunConfigDialogTestAccessor::GetCheckedTestsSummary(const SModularTestRunConfigDialog& Dialog)
@@ -640,7 +769,6 @@ namespace
 		Config.CheckedTestCount = 1;
 		Config.RunCount = 1;
 		Config.Backend = EMTFBackend::InProcess;
-		Config.StartedAt = FDateTime::Now();
 
 		return Config;
 	}
@@ -816,6 +944,16 @@ EMTFTestContext UModularTestRunnerUIServerOnlyTest::GetRequiredContext_Implement
 EMTFTestContext UModularTestRunnerUIServerOnlySuite::GetSupportedContexts_Implementation() const
 {
 	return EMTFTestContext::Server;
+}
+
+FText UModularTestRunnerUISpacedSuite::GetDisplayName_Implementation() const
+{
+	return FText::FromString(TEXT("Spaced Suite Name"));
+}
+
+FText UModularTestRunnerUIUnderscoredSuite::GetDisplayName_Implementation() const
+{
+	return FText::FromString(TEXT("Spaced_Suite_Name"));
 }
 
 TSubclassOf<UModularTestSuite> UModularTestRunnerUIWidgetSpec::GetTestSuite_Implementation() const
@@ -1842,6 +1980,454 @@ void UModularTestRunnerUIWidgetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("RunManifest"), [this]()
+	{
+		It(TEXT("Manifest_GroupsDispatchedRowsAndAddsLifecyclePairs"), [this]()
+		{
+			const FString SuiteDisplayName = GetDefault<UModularTestRunnerUISuite>()->GetDisplayName().ToString();
+			const TSharedPtr<FTestCaseItem> LeafA = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> LeafB = MakeShared<FTestCaseItem>(TEXT("PluginB"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+
+			const FString PathA = ModularTestRunnerUICore::MakeRegisteredTestPath(LeafA);
+			const FString PathB = ModularTestRunnerUICore::MakeRegisteredTestPath(LeafB);
+
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
+			TEST_REQUIRE_TRUE(TEXT("The first leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, PathA, LeafA));
+			TEST_REQUIRE_TRUE(TEXT("The second leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, PathB, LeafB));
+
+			TSet<FString> CheckedRunPaths;
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(PathA));
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(PathB));
+
+			const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf) { return Leaf.IsValid(); };
+			const ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, { LeafA, LeafB }, IsApplicable);
+
+			const auto FindRow = [&Manifest](const FString& BroadcastKey, ModularTestRunnerUICore::ERunManifestRowKind Kind) -> const ModularTestRunnerUICore::FRunManifestRow*
+			{
+				return Manifest.Rows.FindByPredicate([&BroadcastKey, Kind](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.BroadcastKey == BroadcastKey && Row.Kind == Kind; });
+			};
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Two dispatched tests in two suite buckets produce two test rows plus two lifecycle pairs"), Manifest.Rows.Num(), 6);
+
+			const ModularTestRunnerUICore::FRunManifestRow* TestRowA = FindRow(ModularTestRunnerUICore::MakeBroadcastKey(PathA), ModularTestRunnerUICore::ERunManifestRowKind::Test);
+			TEST_REQUIRE_TRUE(TEXT("The first leaf lands a test row keyed by its broadcast key"), TestRowA != nullptr);
+			TEST_ASSERT_TRUE(TEXT("The test row is marked dispatched"), TestRowA->Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The test row carries the leaf display name"), TestRowA->DisplayName, LeafA->GetDisplayName());
+			TEST_ASSERT_EQUAL_STRING(TEXT("The test row carries its suite display name"), TestRowA->SuiteDisplayName, SuiteDisplayName);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The test row carries its plugin name"), TestRowA->PluginName, TEXT("PluginA"));
+
+			const FString SetupKeyA = ModularTestRunnerUICore::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.PluginA.%ls.SuiteSetup"), *SuiteDisplayName));
+			const FString TeardownKeyB = ModularTestRunnerUICore::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.PluginB.%ls.SuiteTeardown"), *SuiteDisplayName));
+			TEST_ASSERT_TRUE(TEXT("The first bucket carries a SuiteSetup row on the executor's lifecycle key"), FindRow(SetupKeyA, ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup) != nullptr);
+			TEST_ASSERT_TRUE(TEXT("The second bucket carries a SuiteTeardown row on the executor's lifecycle key"), FindRow(TeardownKeyB, ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown) != nullptr);
+		});
+
+		It(TEXT("Manifest_CarriesContextExcludedCheckedRowsAsNotDispatched"), [this]()
+		{
+			const TSharedPtr<FTestCaseItem> SmokeLeaf = MakeShared<FTestCaseItem>(TEXT("PluginA"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> ServerLeaf = MakeShared<FTestCaseItem>(TEXT("ServerPlugin"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUIServerOnlyTest>());
+			TEST_REQUIRE_FALSE(TEXT("The Server-required leaf is not applicable in this host"), ServerLeaf->IsValid());
+
+			const FString SmokePath = ModularTestRunnerUICore::MakeRegisteredTestPath(SmokeLeaf);
+			const FString ServerPath = ModularTestRunnerUICore::MakeRegisteredTestPath(ServerLeaf);
+
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
+			TEST_REQUIRE_TRUE(TEXT("The smoke leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, SmokePath, SmokeLeaf));
+			TEST_REQUIRE_TRUE(TEXT("The server leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, ServerPath, ServerLeaf));
+
+			TSet<FString> CheckedRunPaths;
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(SmokePath));
+
+			const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf) { return Leaf.IsValid(); };
+			const ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, { SmokeLeaf, ServerLeaf }, IsApplicable);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One dispatched test, its lifecycle pair, and one excluded row"), Manifest.Rows.Num(), 4);
+
+			const ModularTestRunnerUICore::FRunManifestRow* ExcludedRow = Manifest.Rows.FindByPredicate([](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::ContextExcluded; });
+			TEST_REQUIRE_TRUE(TEXT("The checked but context-excluded leaf is carried as a not-dispatched row"), ExcludedRow != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The excluded row names the leaf"), ExcludedRow->DisplayName, ServerLeaf->GetDisplayName());
+			TEST_ASSERT_EQUAL_STRING(TEXT("The excluded row keeps its plugin"), ExcludedRow->PluginName, TEXT("ServerPlugin"));
+			TEST_ASSERT_TRUE(TEXT("A not-dispatched row carries no broadcast key, so no result can route to it"), ExcludedRow->BroadcastKey.IsEmpty());
+
+			const bool bHasServerLifecycleRow = Manifest.Rows.ContainsByPredicate([](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.PluginName == TEXT("ServerPlugin") && Row.Kind != ModularTestRunnerUICore::ERunManifestRowKind::Test; });
+			TEST_ASSERT_FALSE(TEXT("A bucket with nothing dispatched earns no lifecycle rows"), bHasServerLifecycleRow);
+		});
+
+		It(TEXT("Manifest_CarriesCollisionCasualtiesAsNotDispatched"), [this]()
+		{
+			const TSharedPtr<FTestCaseItem> SpaceLeaf = MakeShared<FTestCaseItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>(), TEXT("My Test"));
+			const TSharedPtr<FTestCaseItem> UnderscoreLeaf = MakeShared<FTestCaseItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>(), TEXT("My_Test"));
+
+			const FString SpacePath = ModularTestRunnerUICore::MakeRegisteredTestPath(SpaceLeaf);
+			const FString UnderscorePath = ModularTestRunnerUICore::MakeRegisteredTestPath(UnderscoreLeaf);
+
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
+			TEST_REQUIRE_TRUE(TEXT("The first leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, SpacePath, SpaceLeaf));
+			TEST_REQUIRE_FALSE(TEXT("The colliding leaf is refused the shared key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, UnderscorePath, UnderscoreLeaf));
+
+			TSet<FString> CheckedRunPaths;
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(SpacePath));
+
+			const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf) { return Leaf.IsValid(); };
+			const ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, { SpaceLeaf, UnderscoreLeaf }, IsApplicable);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("One dispatched test, its lifecycle pair, and one collision casualty"), Manifest.Rows.Num(), 4);
+
+			const ModularTestRunnerUICore::FRunManifestRow* CasualtyRow = Manifest.Rows.FindByPredicate([](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::CollisionExcluded; });
+			TEST_REQUIRE_TRUE(TEXT("The checked leaf whose key was refused is carried as a collision casualty"), CasualtyRow != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The casualty row names the refused leaf"), CasualtyRow->DisplayName, UnderscoreLeaf->GetDisplayName());
+			TEST_ASSERT_TRUE(TEXT("A casualty carries no broadcast key, so it cannot render the winning row's results"), CasualtyRow->BroadcastKey.IsEmpty());
+		});
+
+		It(TEXT("Manifest_LifecycleKeyCollisionTwinsAreCarriedNotRouted"), [this]()
+		{
+			const TSharedPtr<FTestCaseItem> SpacedLeaf = MakeShared<FTestCaseItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISpacedSuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> UnderscoredLeaf = MakeShared<FTestCaseItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUIUnderscoredSuite>(), GetDefault<UModularTestRunnerUIFilterLeafTest>());
+
+			const FString SpacedPath = ModularTestRunnerUICore::MakeRegisteredTestPath(SpacedLeaf);
+			const FString UnderscoredPath = ModularTestRunnerUICore::MakeRegisteredTestPath(UnderscoredLeaf);
+
+			// Distinct test names keep the TEST keys apart, so both leaves dispatch while their suites' lifecycle keys collide.
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
+			TEST_REQUIRE_TRUE(TEXT("The spaced-suite leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, SpacedPath, SpacedLeaf));
+			TEST_REQUIRE_TRUE(TEXT("The underscored-suite leaf registers a distinct broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, UnderscoredPath, UnderscoredLeaf));
+
+			TSet<FString> CheckedRunPaths;
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(SpacedPath));
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(UnderscoredPath));
+
+			const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf) { return Leaf.IsValid(); };
+			const ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, { SpacedLeaf, UnderscoredLeaf }, IsApplicable);
+
+			TArray<const ModularTestRunnerUICore::FRunManifestRow*> SetupRows;
+			for (const ModularTestRunnerUICore::FRunManifestRow& Row : Manifest.Rows)
+			{
+				if (Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup)
+				{
+					SetupRows.Add(&Row);
+				}
+			}
+
+			// The executor collides lifecycle registration on raw paths, so both twins dispatch a pair.
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both suite buckets carry a SuiteSetup row"), SetupRows.Num(), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Two tests and two lifecycle pairs land"), Manifest.Rows.Num(), 6);
+
+			const bool bOneRouted = (SetupRows[0]->Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched) != (SetupRows[1]->Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched);
+			TEST_ASSERT_TRUE(TEXT("Exactly one twin owns the shared normalized key"), bOneRouted);
+
+			const ModularTestRunnerUICore::FRunManifestRow* CollisionSetup = SetupRows[0]->Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::CollisionExcluded ? SetupRows[0] : SetupRows[1];
+			TEST_ASSERT_TRUE(TEXT("The losing twin is marked a collision casualty"), CollisionSetup->Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::CollisionExcluded);
+			TEST_ASSERT_TRUE(TEXT("The losing twin carries no routing key"), CollisionSetup->BroadcastKey.IsEmpty());
+			TEST_ASSERT_FALSE(TEXT("The losing twin keeps its raw registered path"), CollisionSetup->RegisteredPath.IsEmpty());
+		});
+
+		It(TEXT("Manifest_ExclusionLabelsNameTheReason"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("A dispatched row carries no exclusion label"), ModularTestRunnerUICore::DescribeManifestRowExclusion(ModularTestRunnerUICore::ERunManifestDispatch::Dispatched).IsEmpty());
+			TEST_ASSERT_EQUAL_STRING(TEXT("A context-excluded row names its reason"), ModularTestRunnerUICore::DescribeManifestRowExclusion(ModularTestRunnerUICore::ERunManifestDispatch::ContextExcluded), TEXT("not dispatched: context"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A collision casualty names its reason"), ModularTestRunnerUICore::DescribeManifestRowExclusion(ModularTestRunnerUICore::ERunManifestDispatch::CollisionExcluded), TEXT("not dispatched: name collision"));
+		});
+
+		It(TEXT("Manifest_FirstErrorExcerptFlattensAndTruncates"), [this]()
+		{
+			TArray<FTestLogMessage> Entries;
+			Entries.Add(FTestLogMessage{ TEXT("informational"), EAutomationEventType::Info });
+			Entries.Add(FTestLogMessage{ TEXT("first\r\nerror line"), EAutomationEventType::Error });
+			Entries.Add(FTestLogMessage{ TEXT("second error"), EAutomationEventType::Error });
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The excerpt takes the first Error entry and flattens its line breaks"), ModularTestRunnerUICore::MakeFirstErrorExcerpt(Entries, 120), TEXT("first error line"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A tight budget truncates with an ellipsis"), ModularTestRunnerUICore::MakeFirstErrorExcerpt(Entries, 8), TEXT("first..."));
+
+			TArray<FTestLogMessage> NoErrors;
+			NoErrors.Add(FTestLogMessage{ TEXT("informational"), EAutomationEventType::Info });
+			TEST_ASSERT_TRUE(TEXT("No Error entry yields no excerpt"), ModularTestRunnerUICore::MakeFirstErrorExcerpt(NoErrors, 120).IsEmpty());
+		});
+
+		It(TEXT("Scope_LabelFollowsTheCheckedShape"), [this]()
+		{
+			const auto MakeManifest = [](const TArray<TPair<const TCHAR*, const TCHAR*>>& NamesAndSuites) -> ModularTestRunnerUICore::FRunManifest
+			{
+				ModularTestRunnerUICore::FRunManifest Manifest;
+
+				for (const TPair<const TCHAR*, const TCHAR*>& NameAndSuite : NamesAndSuites)
+				{
+					ModularTestRunnerUICore::FRunManifestRow Row;
+					Row.BroadcastKey = FString::Printf(TEXT("ModularTest.Plugin.%ls.%ls"), NameAndSuite.Value, NameAndSuite.Key);
+					Row.DisplayName = NameAndSuite.Key;
+					Row.SuiteDisplayName = NameAndSuite.Value;
+					Row.PluginName = TEXT("Plugin");
+					Manifest.Rows.Add(Row);
+				}
+
+				return Manifest;
+			};
+
+			TEST_ASSERT_TRUE(TEXT("An empty dispatch has no scope"), ModularTestRunnerUICore::ComputeRunScopeLabel(MakeManifest({})).IsEmpty());
+			TEST_ASSERT_EQUAL_STRING(TEXT("A single test names the tab after itself"), ModularTestRunnerUICore::ComputeRunScopeLabel(MakeManifest({ { TEXT("SoleTest"), TEXT("SuiteA") } })), TEXT("SoleTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("One suite's tests name the tab after the suite"), ModularTestRunnerUICore::ComputeRunScopeLabel(MakeManifest({ { TEXT("TestA"), TEXT("SuiteA") }, { TEXT("TestB"), TEXT("SuiteA") } })), TEXT("SuiteA"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Tests across suites fall back to a count"), ModularTestRunnerUICore::ComputeRunScopeLabel(MakeManifest({ { TEXT("TestA"), TEXT("SuiteA") }, { TEXT("TestB"), TEXT("SuiteB") }, { TEXT("TestC"), TEXT("SuiteB") } })), TEXT("3 tests"));
+
+			ModularTestRunnerUICore::FRunManifest LongNameManifest = MakeManifest({ { TEXT("A_Very_Long_Spec_Inner_Path_That_Never_Stops_Describing_Itself"), TEXT("SuiteA") } });
+			const FString CappedLabel = ModularTestRunnerUICore::ComputeRunScopeLabel(LongNameManifest);
+			TEST_ASSERT_TRUE(TEXT("An overlong single-test label is capped"), CappedLabel.Len() <= 40);
+			TEST_ASSERT_TRUE(TEXT("The capped label keeps its leading identity"), CappedLabel.StartsWith(TEXT("A_Very_Long_Spec")));
+
+			ModularTestRunnerUICore::FRunManifest ExcludedOnlyManifest = MakeManifest({ { TEXT("SoleTest"), TEXT("SuiteA") } });
+			ExcludedOnlyManifest.Rows[0].Dispatch = ModularTestRunnerUICore::ERunManifestDispatch::ContextExcluded;
+			TEST_ASSERT_TRUE(TEXT("Not-dispatched rows carry no scope"), ModularTestRunnerUICore::ComputeRunScopeLabel(ExcludedOnlyManifest).IsEmpty());
+		});
+
+		It(TEXT("Progress_PassMathDividesAccumulatedCounts"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("No total yields no progress text"), ModularTestRunnerUICore::FormatRunTabProgress(0, 0, 3).IsEmpty());
+
+			// The snapshot counts suite lifecycle work alongside tests, so the unit word cannot claim to be the chips' test count.
+			TEST_ASSERT_EQUAL_STRING(TEXT("A single pass keeps the plain count"), ModularTestRunnerUICore::FormatRunTabProgress(8, 12, 1), TEXT("8 / 12 checks"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Accumulated counts divide into the current pass"), ModularTestRunnerUICore::FormatRunTabProgress(14, 12, 3), TEXT("pass 2/3 - 2 / 12 checks"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A finished multi-pass run reads as its final pass, full"), ModularTestRunnerUICore::FormatRunTabProgress(36, 12, 3), TEXT("pass 3/3 - 12 / 12 checks"));
+		});
+
+		It(TEXT("Manifest_RowsCarryTheRawRegisteredPath"), [this]()
+		{
+			const TSharedPtr<FTestCaseItem> SpacedLeaf = MakeShared<FTestCaseItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>(), TEXT("My Test"));
+
+			const FString RawPath = ModularTestRunnerUICore::MakeRegisteredTestPath(SpacedLeaf);
+			TEST_REQUIRE_TRUE(TEXT("The raw registered path keeps its space"), RawPath.Contains(TEXT("My Test")));
+
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
+			TEST_REQUIRE_TRUE(TEXT("The leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, RawPath, SpacedLeaf));
+
+			TSet<FString> CheckedRunPaths;
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(RawPath));
+
+			const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Leaf) { return Leaf.IsValid(); };
+			const ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, { SpacedLeaf }, IsApplicable);
+
+			const ModularTestRunnerUICore::FRunManifestRow* TestRow = Manifest.Rows.FindByPredicate([](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::Test; });
+			TEST_REQUIRE_TRUE(TEXT("The dispatched leaf lands a test row"), TestRow != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The row carries the executor's raw path, spaces intact"), TestRow->RegisteredPath, RawPath);
+			TEST_ASSERT_TRUE(TEXT("The broadcast key stays normalized"), TestRow->BroadcastKey.Contains(TEXT("My_Test")));
+		});
+
+		It(TEXT("Manifest_SpacedSuiteNamesSplitLifecycleKeysFromPaths"), [this]()
+		{
+			const TSharedPtr<FTestCaseItem> Leaf = MakeShared<FTestCaseItem>(TEXT("Plugin"), GetDefault<UModularTestRunnerUISpacedSuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
+
+			const FString RawPath = ModularTestRunnerUICore::MakeRegisteredTestPath(Leaf);
+			TEST_REQUIRE_TRUE(TEXT("The spaced suite name reaches the raw registered path"), RawPath.Contains(TEXT("Spaced Suite Name")));
+
+			TMap<FString, TSharedPtr<FTestItemBase>> TestItems;
+			TEST_REQUIRE_TRUE(TEXT("The leaf registers its broadcast key"), ModularTestRunnerUICore::TryAddBroadcastKey(TestItems, RawPath, Leaf));
+
+			TSet<FString> CheckedRunPaths;
+			CheckedRunPaths.Add(ModularTestRunnerUICore::MakeBroadcastKey(RawPath));
+
+			const TFunction<bool(const FTestCaseItem&)> IsApplicable = [](const FTestCaseItem& Candidate) { return Candidate.IsValid(); };
+			const ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, { Leaf }, IsApplicable);
+
+			const ModularTestRunnerUICore::FRunManifestRow* SetupRow = Manifest.Rows.FindByPredicate([](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup; });
+			TEST_REQUIRE_TRUE(TEXT("The spaced bucket earns a SuiteSetup row"), SetupRow != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The lifecycle broadcast key normalizes the suite name's spaces"), SetupRow->BroadcastKey, TEXT("ModularTest.Plugin.Spaced_Suite_Name.SuiteSetup"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The lifecycle registered path keeps the suite name's spaces"), SetupRow->RegisteredPath, TEXT("ModularTest.Plugin.Spaced Suite Name.SuiteSetup"));
+
+			const ModularTestRunnerUICore::FRunManifestRow* TeardownRow = Manifest.Rows.FindByPredicate([](const ModularTestRunnerUICore::FRunManifestRow& Row) { return Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown; });
+			TEST_REQUIRE_TRUE(TEXT("The spaced bucket earns a SuiteTeardown row"), TeardownRow != nullptr);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The teardown broadcast key normalizes the same way"), TeardownRow->BroadcastKey, TEXT("ModularTest.Plugin.Spaced_Suite_Name.SuiteTeardown"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The teardown registered path stays raw"), TeardownRow->RegisteredPath, TEXT("ModularTest.Plugin.Spaced Suite Name.SuiteTeardown"));
+		});
+
+		It(TEXT("Widget_RunTabs_LiveSnapshotLandsOnTheLiveEntryOnly"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			FModularTestRunTabConfig PassesConfig = MakeRunTabConfig();
+			PassesConfig.RunCount = 3;
+			Tabs->AddRunTab(PassesConfig);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			FModularTestLiveStatus Snapshot = MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0);
+			Snapshot.CompletedTests = 14;
+			Snapshot.CurrentTestPath = TEXT("ModularTest.Plugin.Suite.My Test");
+			Snapshot.DetailText = TEXT("waiting on the backend");
+			Tabs->UpdateLiveProgress(Snapshot);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("The live entry keeps the snapshot's current test path"), FModularTestRunTabsTestAccessor::GetEntryLiveSnapshot(*Tabs, 0).CurrentTestPath, TEXT("ModularTest.Plugin.Suite.My Test"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The live entry keeps the snapshot's detail text"), FModularTestRunTabsTestAccessor::GetEntryLiveSnapshot(*Tabs, 0).DetailText, TEXT("waiting on the backend"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A multi-pass tab renders the pass math"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("pass 2/3 - 2 / 12 checks - RunTest"));
+
+			Tabs->FreezeLiveTab();
+
+			FModularTestLiveStatus LateSnapshot = MakeRunningStatus(TEXT("RunTest"), 6.0, 0.0);
+			LateSnapshot.CurrentTestPath = TEXT("ModularTest.Other.Suite.Other Test");
+			Tabs->UpdateLiveProgress(LateSnapshot);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A frozen tab keeps its final snapshot"), FModularTestRunTabsTestAccessor::GetEntryLiveSnapshot(*Tabs, 0).CurrentTestPath, TEXT("ModularTest.Plugin.Suite.My Test"));
+			TEST_ASSERT_TRUE(TEXT("A frozen tab tracks nothing, so its progress line goes away"), FModularTestRunTabsTestAccessor::GetRunTabProgressVisibility(*Tabs, 0) == EVisibility::Collapsed);
+			TEST_ASSERT_TRUE(TEXT("A frozen tab renders no progress text"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).IsEmpty());
+		});
+
+		It(TEXT("Widget_RunTabs_ManifestTreeGroupsRowsWithLifecycleEdges"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			const auto MakeRow = [](const TCHAR* Name, const TCHAR* Suite, ModularTestRunnerUICore::ERunManifestRowKind Kind, ModularTestRunnerUICore::ERunManifestDispatch Dispatch) -> ModularTestRunnerUICore::FRunManifestRow
+			{
+				ModularTestRunnerUICore::FRunManifestRow Row;
+				Row.BroadcastKey = FString::Printf(TEXT("ModularTest.Plugin.%ls.%ls"), Suite, Name);
+				Row.DisplayName = Name;
+				Row.SuiteDisplayName = Suite;
+				Row.PluginName = TEXT("Plugin");
+				Row.Kind = Kind;
+				Row.Dispatch = Dispatch;
+
+				return Row;
+			};
+
+			// Lifecycle rows arrive between test rows on purpose: grouping must sort them to the edges.
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			Manifest.Rows.Add(MakeRow(TEXT("TestA1"), TEXT("SuiteA"), ModularTestRunnerUICore::ERunManifestRowKind::Test, ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("SuiteTeardown"), TEXT("SuiteA"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown, ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("SuiteSetup"), TEXT("SuiteA"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup, ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("TestA2"), TEXT("SuiteA"), ModularTestRunnerUICore::ERunManifestRowKind::Test, ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("ExcludedA"), TEXT("SuiteA"), ModularTestRunnerUICore::ERunManifestRowKind::Test, ModularTestRunnerUICore::ERunManifestDispatch::ContextExcluded));
+			Manifest.Rows.Add(MakeRow(TEXT("TestB1"), TEXT("SuiteB"), ModularTestRunnerUICore::ERunManifestRowKind::Test, ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("SuiteSetup"), TEXT("SuiteB"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup, ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("SuiteTeardown"), TEXT("SuiteB"), ModularTestRunnerUICore::ERunManifestRowKind::SuiteTeardown, ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Two suites group into two tree roots"), FModularTestRunTabsTestAccessor::GetManifestGroupCount(*Tabs, 0), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The first group is the first suite seen"), FModularTestRunTabsTestAccessor::GetManifestGroupLabel(*Tabs, 0, 0), TEXT("SuiteA"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second group is the second suite"), FModularTestRunTabsTestAccessor::GetManifestGroupLabel(*Tabs, 0, 1), TEXT("SuiteB"));
+
+			const TArray<FString> SuiteARows = FModularTestRunTabsTestAccessor::GetManifestGroupRowNames(*Tabs, 0, 0);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The first group carries all five of its rows"), SuiteARows.Num(), 5);
+			TEST_ASSERT_EQUAL_STRING(TEXT("SuiteSetup sorts to the top edge"), SuiteARows[0], TEXT("SuiteSetup"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Dispatched tests keep manifest order"), SuiteARows[1], TEXT("TestA1"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second test follows"), SuiteARows[2], TEXT("TestA2"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The not-dispatched row stays with its suite"), SuiteARows[3], TEXT("ExcludedA"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("SuiteTeardown sorts to the bottom edge"), SuiteARows[4], TEXT("SuiteTeardown"));
+		});
+	});
+
+	Describe(TEXT("RunEventBus"), [this]()
+	{
+		It(TEXT("Bus_WarningEntriesDeriveTheWarnFlag"), [this]()
+		{
+			FAutomationTestExecutionInfo WarnedInfo;
+			WarnedInfo.AddEvent(FAutomationEvent(EAutomationEventType::Warning, TEXT("warned")));
+			TEST_ASSERT_TRUE(TEXT("A Warning entry sets the warn flag"), ModularTestRunnerUICore::HasWarningEntry(WarnedInfo));
+
+			FAutomationTestExecutionInfo CleanInfo;
+			CleanInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("informational")));
+			TEST_ASSERT_FALSE(TEXT("Info-only entries leave the warn flag clear"), ModularTestRunnerUICore::HasWarningEntry(CleanInfo));
+		});
+
+		It(TEXT("Bus_PhaseEventsForwardFromTheViewModel"), [this]()
+		{
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			int32 EventCount = 0;
+			FModularTestPhaseEvent Received;
+			ViewModel->OnRunPhaseEvent.AddLambda([&EventCount, &Received](const FModularTestPhaseEvent& Event)
+			{
+				++EventCount;
+				Received = Event;
+			});
+
+			FModularTestPhaseEvent Emitted;
+			Emitted.Type = EModularTestPhaseEventType::Milestone;
+			Emitted.PluginName = TEXT("PluginA");
+			Emitted.SuiteDisplayName = TEXT("SuiteA");
+			Emitted.MilestoneText = TEXT("Halfway");
+			Emitted.DurationSeconds = 1.5;
+			FModularTestRunnerWindowTestAccessor::DriveViewModelPhaseEvent(*ViewModel, Emitted);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("One handled phase event forwards one broadcast"), EventCount, 1);
+			TEST_ASSERT_TRUE(TEXT("The forwarded event keeps its type"), Received.Type == EModularTestPhaseEventType::Milestone);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The forwarded event keeps its milestone text"), Received.MilestoneText, TEXT("Halfway"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The forwarded event keeps its plugin"), Received.PluginName, TEXT("PluginA"));
+		});
+
+		It(TEXT("Bus_TestLifecycleForwardsFromTheViewModel"), [this]()
+		{
+			FMTFAutomationShim Shim(TEXT("ModularTest.BusProbePlugin.BusProbeSuite.BusProbeTest"), EAutomationTestFlags::None);
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			TArray<ModularTestRunnerUICore::FRunTestState> Received;
+			ViewModel->OnRunTestStateChanged.AddLambda([&Received](const ModularTestRunnerUICore::FRunTestState& State)
+			{
+				Received.Add(State);
+			});
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelTestStart(*ViewModel, &Shim);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The start hook forwards one state"), Received.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The start state reads InProcess"), Received[0].Status == EAutomationState::InProcess);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The start state keys on the automation full name"), Received[0].BroadcastKey, Shim.GetTestFullName());
+			TEST_ASSERT_FALSE(TEXT("The forwarded key is not empty"), Received[0].BroadcastKey.IsEmpty());
+
+			Shim.FinalizeForReporting(/*bInSuccessful*/ true, /*InDuration*/ 0.1);
+			Shim.ReportWarning(TEXT("shim warning"));
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelTestEnd(*ViewModel, &Shim);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The end hook forwards a second state"), Received.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("A finalized passing test forwards Success"), Received[1].Status == EAutomationState::Success);
+			TEST_ASSERT_TRUE(TEXT("A warning entry on a passing test sets the warn flag"), Received[1].bHasWarnings);
+
+			const bool bCarriesWarningEntry = Received[1].Entries.ContainsByPredicate([](const FTestLogMessage& Entry) { return Entry.Text.Contains(TEXT("shim warning")); });
+			TEST_ASSERT_TRUE(TEXT("The end state carries the execution entries"), bCarriesWarningEntry);
+		});
+
+		It(TEXT("Bus_CascadedSkipReadsAsSkippedNotAsAWarnedPass"), [this]()
+		{
+			FMTFAutomationShim Shim(TEXT("ModularTest.BusProbePlugin.BusProbeSuite.CascadedTest"), EAutomationTestFlags::None);
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+
+			TArray<ModularTestRunnerUICore::FRunTestState> Received;
+			ViewModel->OnRunTestStateChanged.AddLambda([&Received](const ModularTestRunnerUICore::FRunTestState& State)
+			{
+				Received.Add(State);
+			});
+
+			// A skip cascaded from a failed SuiteSetup reports success carrying a Warning-typed skip marker.
+			Shim.FinalizeForReporting(/*bInSuccessful*/ true, /*InDuration*/ 0.0);
+			Shim.ReportWarning(TEXT("Skipped: SuiteSetup failed"));
+
+			FModularTestRunnerWindowTestAccessor::DriveViewModelTestEnd(*ViewModel, &Shim);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The end hook forwards one state"), Received.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("A cascaded skip reads as Skipped"), Received[0].Status == EAutomationState::Skipped);
+			TEST_ASSERT_FALSE(TEXT("A skip carries no warn badge, so its own marker cannot read as a warned pass"), Received[0].bHasWarnings);
+		});
+	});
+
 	Describe(TEXT("RunConfigDialog"), [this]()
 	{
 		It(TEXT("Widget_RunConfig_PlayOpensPopupInRunMode"), [this]()
@@ -2254,7 +2840,827 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_EQUAL_INT(TEXT("The Tests view is the active content"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 0);
 		});
 
-		It(TEXT("Widget_RunTabs_RunningFlagCreatesAndSelectsTab"), [this]()
+		It(TEXT("Widget_RunTabs_DispatchBroadcastCreatesAndSelectsTab"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
+			TestRow.DisplayName = TEXT("SoleTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(TestRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatch broadcast creates its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The new run tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 1);
+			TEST_ASSERT_TRUE(TEXT("A run tab shows the tab strip"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Visible);
+			TEST_ASSERT_TRUE(TEXT("The created tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A single-test dispatch names the tab after the test"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 0), TEXT("SoleTest"));
+			TEST_ASSERT_TRUE(TEXT("The tab header counts the manifest's dispatched tests"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("1 test - InProcess")));
+			TEST_ASSERT_TRUE(TEXT("The window wires the tab Stop to its cancel path"), FModularTestRunTabsTestAccessor::IsStopRunRequestedBound(*Tabs));
+		});
+
+		It(TEXT("Widget_RunTabs_TestStateRoutesByManifestKeyAndFrozenTabsAreImmutable"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			const FString ManifestKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = ManifestKey;
+			TestRow.DisplayName = TEXT("SoleTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(TestRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatch broadcast created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			ModularTestRunnerUICore::FRunTestState StartState;
+			StartState.BroadcastKey = ManifestKey;
+			StartState.Status = EAutomationState::InProcess;
+			ViewModel->OnRunTestStateChanged.Broadcast(StartState);
+
+			// Every broadcast can rehash the row-state map, so each read re-finds the row rather than holding a pointer across one.
+			const FModularTestRunRowState* StartedRowState = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, ManifestKey);
+			TEST_REQUIRE_TRUE(TEXT("A manifest-keyed start lands a row state on the live tab"), StartedRowState != nullptr);
+			TEST_ASSERT_TRUE(TEXT("The started row reads InProcess"), StartedRowState->LatestStatus == EAutomationState::InProcess);
+
+			ModularTestRunnerUICore::FRunTestState ForeignState;
+			ForeignState.BroadcastKey = TEXT("ModularTest.ForeignPlugin.ForeignSuite.ForeignTest");
+			ForeignState.Status = EAutomationState::Success;
+			ViewModel->OnRunTestStateChanged.Broadcast(ForeignState);
+
+			TEST_ASSERT_TRUE(TEXT("A key outside the manifest is dropped, never adopted as a row"), FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, ForeignState.BroadcastKey) == nullptr);
+
+			ModularTestRunnerUICore::FRunTestState EndState;
+			EndState.BroadcastKey = ManifestKey;
+			EndState.Status = EAutomationState::Success;
+			EndState.DurationSeconds = 1.25;
+			EndState.bHasWarnings = true;
+			EndState.Entries.Add(FTestLogMessage{ TEXT("warned once"), EAutomationEventType::Warning });
+			ViewModel->OnRunTestStateChanged.Broadcast(EndState);
+
+			const FModularTestRunRowState* CompletedRowState = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, ManifestKey);
+			TEST_REQUIRE_TRUE(TEXT("The completion keeps the row state"), CompletedRowState != nullptr);
+			TEST_ASSERT_TRUE(TEXT("The completed row merges to Success"), CompletedRowState->MergedStatus == EAutomationState::Success);
+			TEST_ASSERT_TRUE(TEXT("The completed row keeps its warn flag"), CompletedRowState->bHasWarnings);
+			TEST_ASSERT_EQUAL_INT(TEXT("The completed row carries its entries"), CompletedRowState->Entries.Num(), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The completion is counted once"), CompletedRowState->CompletionCount, 1);
+
+			Tabs->FreezeLiveTab();
+
+			ModularTestRunnerUICore::FRunTestState LateState;
+			LateState.BroadcastKey = ManifestKey;
+			LateState.Status = EAutomationState::Fail;
+			ViewModel->OnRunTestStateChanged.Broadcast(LateState);
+
+			const FModularTestRunRowState* FrozenRowState = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, ManifestKey);
+			TEST_REQUIRE_TRUE(TEXT("The frozen tab keeps the row state it collected"), FrozenRowState != nullptr);
+			TEST_ASSERT_TRUE(TEXT("A frozen tab never mutates, so the late fail is dropped"), FrozenRowState->MergedStatus == EAutomationState::Success);
+			TEST_ASSERT_EQUAL_INT(TEXT("The frozen row's completion count is unchanged"), FrozenRowState->CompletionCount, 1);
+		});
+
+		It(TEXT("Widget_RunTabs_RowEntriesKeepTheLatestLoudPass"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			const FString ManifestKey = TEXT("ModularTest.Plugin.Suite.RepeatedTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = ManifestKey;
+			TestRow.DisplayName = TEXT("RepeatedTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(TestRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			ModularTestRunnerUICore::FRunTestState FailPass;
+			FailPass.BroadcastKey = ManifestKey;
+			FailPass.Status = EAutomationState::Fail;
+			FailPass.Entries.Add(FTestLogMessage{ TEXT("first pass blew up"), EAutomationEventType::Error });
+			FailPass.Entries.Add(FTestLogMessage{ TEXT("first pass context"), EAutomationEventType::Info });
+			ViewModel->OnRunTestStateChanged.Broadcast(FailPass);
+
+			const FModularTestRunRowState* AfterFail = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, ManifestKey);
+			TEST_REQUIRE_TRUE(TEXT("The failing pass lands a row state"), AfterFail != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("The failing pass carries both of its entries"), AfterFail->Entries.Num(), 2);
+
+			ModularTestRunnerUICore::FRunTestState WarnPass;
+			WarnPass.BroadcastKey = ManifestKey;
+			WarnPass.Status = EAutomationState::Success;
+			WarnPass.bHasWarnings = true;
+			WarnPass.Entries.Add(FTestLogMessage{ TEXT("second pass looked sideways"), EAutomationEventType::Warning });
+			ViewModel->OnRunTestStateChanged.Broadcast(WarnPass);
+
+			const FModularTestRunRowState* AfterWarn = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, ManifestKey);
+			TEST_REQUIRE_TRUE(TEXT("The warning pass keeps the row state"), AfterWarn != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("A warning pass replaces the stored entries rather than appending to them"), AfterWarn->Entries.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The stored entry is the latest loud pass's own"), AfterWarn->Entries[0].Text, TEXT("second pass looked sideways"));
+
+			ModularTestRunnerUICore::FRunTestState CleanPass;
+			CleanPass.BroadcastKey = ManifestKey;
+			CleanPass.Status = EAutomationState::Success;
+			ViewModel->OnRunTestStateChanged.Broadcast(CleanPass);
+
+			const FModularTestRunRowState* AfterClean = FModularTestRunTabsTestAccessor::FindRowState(*Tabs, 0, ManifestKey);
+			TEST_REQUIRE_TRUE(TEXT("The clean pass keeps the row state"), AfterClean != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("A clean pass never clears what the loud pass left to read"), AfterClean->Entries.Num(), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Every pass still counts as a completion"), AfterClean->CompletionCount, 3);
+		});
+
+		It(TEXT("Widget_RunTabs_ForeignRunSnapshotsDropOnceTheRunClockIsAdopted"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			FModularTestLiveStatus OwnSnapshot = MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0);
+			OwnSnapshot.CompletedTests = 3;
+			Tabs->UpdateLiveProgress(OwnSnapshot);
+
+			// A Session Frontend or command-line run drives the same channel, and only its run clock tells it apart.
+			FModularTestLiveStatus ForeignSnapshot = OwnSnapshot;
+			ForeignSnapshot.RunStartSeconds = OwnSnapshot.RunStartSeconds - 60.0;
+			ForeignSnapshot.PhaseDisplayName = TEXT("ForeignPhase");
+			ForeignSnapshot.CompletedTests = 99;
+			ForeignSnapshot.TotalTests = 400;
+			Tabs->UpdateLiveProgress(ForeignSnapshot);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A snapshot from another run's clock never lands its counts"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 0), 3);
+			TEST_ASSERT_EQUAL_STRING(TEXT("A snapshot from another run's clock never lands its phase"), FModularTestRunTabsTestAccessor::GetEntryLiveSnapshot(*Tabs, 0).PhaseDisplayName, TEXT("RunTest"));
+
+			FModularTestLiveStatus OwnFollowUp = OwnSnapshot;
+			OwnFollowUp.CompletedTests = 6;
+			Tabs->UpdateLiveProgress(OwnFollowUp);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The adopted run's own follow-up still lands"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 0), 6);
+		});
+
+		It(TEXT("Widget_RunTabs_PhaseEventsAppendToTheLiveLogOnly"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = TEXT("ModularTest.PluginA.Suite.SoleTest");
+			TestRow.DisplayName = TEXT("SoleTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("PluginA");
+			Manifest.Rows.Add(TestRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatch broadcast created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			FModularTestPhaseEvent RunStarted;
+			RunStarted.Type = EModularTestPhaseEventType::RunStarted;
+			ViewModel->OnRunPhaseEvent.Broadcast(RunStarted);
+
+			FModularTestPhaseEvent Milestone;
+			Milestone.Type = EModularTestPhaseEventType::Milestone;
+			Milestone.PluginName = TEXT("PluginA");
+			Milestone.SuiteDisplayName = TEXT("Suite");
+			Milestone.MilestoneText = TEXT("Halfway there");
+			Milestone.DurationSeconds = 1.5;
+			ViewModel->OnRunPhaseEvent.Broadcast(Milestone);
+
+			FModularTestPhaseEvent ForeignPhase;
+			ForeignPhase.Type = EModularTestPhaseEventType::PhaseCompleted;
+			ForeignPhase.PluginName = TEXT("ForeignPlugin");
+			ForeignPhase.PhaseDisplayName = TEXT("RunTest");
+			ViewModel->OnRunPhaseEvent.Broadcast(ForeignPhase);
+
+			// The spotlight and the header already carry the live phase, so a start row would only pad the stream.
+			FModularTestPhaseEvent LocalPhaseStarted;
+			LocalPhaseStarted.Type = EModularTestPhaseEventType::PhaseStarted;
+			LocalPhaseStarted.PluginName = TEXT("PluginA");
+			LocalPhaseStarted.SuiteDisplayName = TEXT("Suite");
+			LocalPhaseStarted.PhaseDisplayName = TEXT("RunTest");
+			ViewModel->OnRunPhaseEvent.Broadcast(LocalPhaseStarted);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run boundary and the milestone land; the foreign completion and every phase start are dropped"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 2);
+			TEST_ASSERT_TRUE(TEXT("The first row is the run boundary"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0).Text.Contains(TEXT("Run started")));
+			TEST_ASSERT_TRUE(TEXT("The second row is the milestone with its suite bracket"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 1).Text.Contains(TEXT("[Suite] Halfway there")));
+			TEST_ASSERT_FALSE(TEXT("Log rows are stamped once at receipt"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0).TimeStamp.IsEmpty());
+
+			Tabs->FreezeLiveTab();
+			ViewModel->OnRunPhaseEvent.Broadcast(Milestone);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A frozen tab accepts no further log rows"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 2);
+		});
+
+		It(TEXT("Widget_RunTabs_TestCompletionsGroupEntriesWithSeverity"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow FailingRow;
+			FailingRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.FailingTest");
+			FailingRow.DisplayName = TEXT("FailingTest");
+			FailingRow.SuiteDisplayName = TEXT("Suite");
+			FailingRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(FailingRow);
+
+			ModularTestRunnerUICore::FRunManifestRow WarnedRow = FailingRow;
+			WarnedRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.WarnedTest");
+			WarnedRow.DisplayName = TEXT("WarnedTest");
+			Manifest.Rows.Add(WarnedRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			ModularTestRunnerUICore::FRunTestState FailState;
+			FailState.BroadcastKey = FailingRow.BroadcastKey;
+			FailState.Status = EAutomationState::Fail;
+			FailState.DurationSeconds = 0.5;
+			FailState.Entries.Add(FTestLogMessage{ TEXT("assertion blew up"), EAutomationEventType::Error });
+			FailState.Entries.Add(FTestLogMessage{ TEXT("context line"), EAutomationEventType::Info });
+			ViewModel->OnRunTestStateChanged.Broadcast(FailState);
+
+			ModularTestRunnerUICore::FRunTestState WarnState;
+			WarnState.BroadcastKey = WarnedRow.BroadcastKey;
+			WarnState.Status = EAutomationState::Success;
+			WarnState.DurationSeconds = 0.25;
+			WarnState.bHasWarnings = true;
+			WarnState.Entries.Add(FTestLogMessage{ TEXT("looked sideways"), EAutomationEventType::Warning });
+			ViewModel->OnRunTestStateChanged.Broadcast(WarnState);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Each completion appends one group row"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 2);
+
+			const FModularTestRunLogNode& FailNode = FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0);
+			TEST_ASSERT_TRUE(TEXT("The failed group row names the test and outcome"), FailNode.Text.Contains(TEXT("FailingTest")) && FailNode.Text.Contains(TEXT("Fail")));
+			TEST_ASSERT_TRUE(TEXT("The failed group row reads as an error"), FailNode.Severity == EAutomationEventType::Error);
+			TEST_ASSERT_EQUAL_INT(TEXT("The failed group carries its entries as children"), FailNode.Children.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("A failure expands by default"), FailNode.bDefaultExpanded);
+
+			const FModularTestRunLogNode& WarnNode = FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 1);
+			TEST_ASSERT_TRUE(TEXT("A passing test with warnings reads as a warning"), WarnNode.Severity == EAutomationEventType::Warning);
+			TEST_ASSERT_FALSE(TEXT("A pass stays collapsed by default"), WarnNode.bDefaultExpanded);
+		});
+
+		It(TEXT("Widget_RunTabs_KindTogglesAndScopeFilterTheLog"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow PassingRow;
+			PassingRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.PassingTest");
+			PassingRow.DisplayName = TEXT("PassingTest");
+			PassingRow.SuiteDisplayName = TEXT("Suite");
+			PassingRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(PassingRow);
+
+			ModularTestRunnerUICore::FRunManifestRow FailingRow = PassingRow;
+			FailingRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.FailingTest");
+			FailingRow.DisplayName = TEXT("FailingTest");
+			Manifest.Rows.Add(FailingRow);
+
+			ModularTestRunnerUICore::FRunManifestRow WarnedRow = PassingRow;
+			WarnedRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.WarnedTest");
+			WarnedRow.DisplayName = TEXT("WarnedTest");
+			Manifest.Rows.Add(WarnedRow);
+
+			ModularTestRunnerUICore::FRunManifestRow SkippedRow = PassingRow;
+			SkippedRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SkippedTest");
+			SkippedRow.DisplayName = TEXT("SkippedTest");
+			Manifest.Rows.Add(SkippedRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			FModularTestPhaseEvent RunStarted;
+			RunStarted.Type = EModularTestPhaseEventType::RunStarted;
+			ViewModel->OnRunPhaseEvent.Broadcast(RunStarted);
+
+			ModularTestRunnerUICore::FRunTestState PassState;
+			PassState.BroadcastKey = PassingRow.BroadcastKey;
+			PassState.Status = EAutomationState::Success;
+			ViewModel->OnRunTestStateChanged.Broadcast(PassState);
+
+			ModularTestRunnerUICore::FRunTestState FailState;
+			FailState.BroadcastKey = FailingRow.BroadcastKey;
+			FailState.Status = EAutomationState::Fail;
+			FailState.Entries.Add(FTestLogMessage{ TEXT("assertion blew up"), EAutomationEventType::Error });
+			ViewModel->OnRunTestStateChanged.Broadcast(FailState);
+
+			ModularTestRunnerUICore::FRunTestState WarnState;
+			WarnState.BroadcastKey = WarnedRow.BroadcastKey;
+			WarnState.Status = EAutomationState::Success;
+			WarnState.bHasWarnings = true;
+			ViewModel->OnRunTestStateChanged.Broadcast(WarnState);
+
+			ModularTestRunnerUICore::FRunTestState SkipState;
+			SkipState.BroadcastKey = SkippedRow.BroadcastKey;
+			SkipState.Status = EAutomationState::Skipped;
+			ViewModel->OnRunTestStateChanged.Broadcast(SkipState);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The phase count covers the run boundary"), FModularTestRunTabsTestAccessor::GetLogKindCount(*Tabs, 0, EModularTestRunLogKind::Phase), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Each outcome classifies its own group row"), FModularTestRunTabsTestAccessor::GetLogKindCount(*Tabs, 0, EModularTestRunLogKind::Fail), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("A warned pass classifies as a warn row, not a pass row"), FModularTestRunTabsTestAccessor::GetLogKindCount(*Tabs, 0, EModularTestRunLogKind::Warn), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("A clean pass classifies as a pass row"), FModularTestRunTabsTestAccessor::GetLogKindCount(*Tabs, 0, EModularTestRunLogKind::Pass), 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("A skip classifies as a skip row"), FModularTestRunTabsTestAccessor::GetLogKindCount(*Tabs, 0, EModularTestRunLogKind::Skip), 1);
+
+			// The tree owns the per-test roll call, so the log opens on the failure, the warn and the phase progress.
+			TEST_REQUIRE_EQUAL_INT(TEXT("Passes and skips are hidden by default, leaving the boundary, the failure and the warn"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 3);
+
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Pass, true);
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Skip, true);
+			TEST_ASSERT_EQUAL_INT(TEXT("Showing passes and skips brings the whole stream back"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 5);
+
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Phase, false);
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Pass, false);
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Skip, false);
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Fail, false);
+			TEST_ASSERT_EQUAL_INT(TEXT("A warn row has no toggle to hide behind, so it survives every filter"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 1);
+
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Phase, true);
+			FModularTestRunTabsTestAccessor::ToggleLogKind(*Tabs, 0, EModularTestRunLogKind::Fail, true);
+			FModularTestRunTabsTestAccessor::SetLogScope(*Tabs, 0, FailingRow.BroadcastKey);
+			TEST_ASSERT_EQUAL_INT(TEXT("Scoping to one test filters the stream to its rows"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 1);
+
+			FModularTestRunTabsTestAccessor::SetLogScope(*Tabs, 0, FString());
+			TEST_ASSERT_EQUAL_INT(TEXT("Clearing the scope restores the default stream"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 3);
+		});
+
+		It(TEXT("Widget_RunTabs_LogNodeCapEvictsTheOldestChunk"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			for (int32 MilestoneIndex = 0; MilestoneIndex < 5; ++MilestoneIndex)
+			{
+				FModularTestPhaseEvent Milestone;
+				Milestone.Type = EModularTestPhaseEventType::Milestone;
+				Milestone.MilestoneText = FString::Printf(TEXT("milestone %d"), MilestoneIndex);
+				Tabs->RoutePhaseEvent(Milestone);
+			}
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Every milestone landed a row"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 5);
+
+			FModularTestRunTabsTestAccessor::EvictLogNodes(*Tabs, 0, /*MaxNodes*/ 2, /*EvictionChunk*/ 2);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Passing the cap by more than a chunk evicts from the front down to the cap"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The oldest rows are the ones that go"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0).Text, TEXT("milestone 3 (0.0s)"));
+			TEST_ASSERT_EQUAL_INT(TEXT("The kind counts drop with the evicted rows"), FModularTestRunTabsTestAccessor::GetLogKindCount(*Tabs, 0, EModularTestRunLogKind::Phase), 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("The filtered stream rebuilds around what is left"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 2);
+
+			FModularTestRunTabsTestAccessor::EvictLogNodes(*Tabs, 0, /*MaxNodes*/ 2, /*EvictionChunk*/ 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("A stream within a chunk of the cap keeps every row"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 2);
+		});
+
+		It(TEXT("Widget_RunTabs_TabLabelUsesTheRunScopeAndHeaderDropsStarted"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.SoleTest");
+			TestRow.DisplayName = TEXT("SoleTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(TestRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatch broadcast created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			TEST_ASSERT_EQUAL_STRING(TEXT("A single-test run names its tab after the test"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 0), TEXT("SoleTest"));
+			TEST_ASSERT_FALSE(TEXT("The header no longer stamps a start time"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("started")));
+
+			ViewModel->OnRunDispatched.Broadcast(ModularTestRunnerUICore::FRunManifest());
+			TEST_REQUIRE_EQUAL_INT(TEXT("A scopeless dispatch staged a second tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("No scope falls back to the run ordinal"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("Run 2"));
+		});
+
+		It(TEXT("Widget_RunTabs_ElapsedAdoptsTheRunClockAndFrozenReadsTook"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			// The snapshot's run clock started well before the tab; adopting it must swing the elapsed reading.
+			FModularTestLiveStatus Snapshot = MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0);
+			Snapshot.RunStartSeconds = FPlatformTime::Seconds() - 100.0;
+			Tabs->UpdateLiveProgress(Snapshot);
+
+			const FString LiveElapsed = FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString();
+			TEST_REQUIRE_TRUE(TEXT("A live tab reads as elapsed"), LiveElapsed.StartsWith(TEXT("Elapsed: ")));
+
+			const int32 LiveSeconds = FCString::Atoi(*LiveElapsed.RightChop(9));
+			TEST_ASSERT_TRUE(TEXT("The elapsed clock adopted the snapshot's run start"), LiveSeconds >= 99);
+
+			// The executor times the run itself, so its reported duration outranks the tab's own wall clock.
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Completed;
+			RunCompleted.DurationSeconds = 42.0;
+			Tabs->RoutePhaseEvent(RunCompleted);
+
+			TEST_REQUIRE_FALSE(TEXT("The run completion froze the tab"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A frozen tab reads the executor's own duration, not the adopted wall clock"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString(), TEXT("Took 42s"));
+		});
+
+		It(TEXT("Widget_RunTabs_UnreportedFreezeStillReadsAWallClockDuration"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			Tabs->AddRunTab(MakeRunTabConfig());
+			Tabs->FreezeLiveTab();
+
+			// A poll-driven freeze never hears a run completion, so the wall clock is the only duration there is.
+			TEST_ASSERT_TRUE(TEXT("A tab frozen without a run completion still reads a final duration"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString().StartsWith(TEXT("Took ")));
+			TEST_ASSERT_FALSE(TEXT("A tab frozen without a run completion shows no outcome badge"), FModularTestRunTabsTestAccessor::HasTerminalOutcome(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("The badge stays collapsed until an outcome arrives"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeVisibility(*Tabs, 0) == EVisibility::Collapsed);
+		});
+
+		It(TEXT("Widget_RunTabs_RunCompletedStampsTheOutcomeAndFreezes"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			const auto MakeRow = [](const TCHAR* Name, ModularTestRunnerUICore::ERunManifestDispatch Dispatch) -> ModularTestRunnerUICore::FRunManifestRow
+			{
+				ModularTestRunnerUICore::FRunManifestRow Row;
+				Row.BroadcastKey = FString::Printf(TEXT("ModularTest.Plugin.Suite.%ls"), Name);
+				Row.DisplayName = Name;
+				Row.SuiteDisplayName = TEXT("Suite");
+				Row.PluginName = TEXT("Plugin");
+				Row.Dispatch = Dispatch;
+
+				return Row;
+			};
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			Manifest.Rows.Add(MakeRow(TEXT("WarnedTest"), ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("FailingTest"), ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("AbsentTest"), ModularTestRunnerUICore::ERunManifestDispatch::Dispatched));
+			Manifest.Rows.Add(MakeRow(TEXT("ExcludedTest"), ModularTestRunnerUICore::ERunManifestDispatch::ContextExcluded));
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatch broadcast created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+
+			ModularTestRunnerUICore::FRunTestState WarnState;
+			WarnState.BroadcastKey = TEXT("ModularTest.Plugin.Suite.WarnedTest");
+			WarnState.Status = EAutomationState::Success;
+			WarnState.bHasWarnings = true;
+			ViewModel->OnRunTestStateChanged.Broadcast(WarnState);
+
+			ModularTestRunnerUICore::FRunTestState FailState;
+			FailState.BroadcastKey = TEXT("ModularTest.Plugin.Suite.FailingTest");
+			FailState.Status = EAutomationState::Fail;
+			ViewModel->OnRunTestStateChanged.Broadcast(FailState);
+
+			const FModularTestRunTabTally Tally = FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("A passing test with warnings counts as warned, not passed"), Tally.Warned, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The failure counts"), Tally.Failed, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The never-reported test counts as not run"), Tally.NotRun, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("The context-excluded row counts as excluded"), Tally.Excluded, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Nothing counts as a plain pass"), Tally.Passed, 0);
+
+			// No running snapshot ever landed, so only the RunCompleted stamp can carry a real outcome and duration.
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Cancelled;
+			RunCompleted.DurationSeconds = 3.2;
+			ViewModel->OnRunPhaseEvent.Broadcast(RunCompleted);
+
+			TEST_ASSERT_FALSE(TEXT("RunCompleted freezes the tab without waiting for an idle poll"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
+
+			TEST_ASSERT_TRUE(TEXT("The completion stamps an outcome to show"), FModularTestRunTabsTestAccessor::HasTerminalOutcome(*Tabs, 0));
+			TEST_ASSERT_TRUE(TEXT("The outcome badge is visible once stamped"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeVisibility(*Tabs, 0) == EVisibility::Visible);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The badge names the executor's outcome"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeText(*Tabs, 0).ToString(), TEXT("Run cancelled"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The frozen tab reads the completion's duration"), FModularTestRunTabsTestAccessor::GetRunTabElapsedText(*Tabs, 0).ToString(), TEXT("Took 3s"));
+
+			ModularTestRunnerUICore::FRunTestState LateState;
+			LateState.BroadcastKey = TEXT("ModularTest.Plugin.Suite.AbsentTest");
+			LateState.Status = EAutomationState::Success;
+			ViewModel->OnRunTestStateChanged.Broadcast(LateState);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("The frozen tally never moves"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0).NotRun, 1);
+		});
+
+		It(TEXT("Widget_RunTabs_OutcomeBadgeReadsTheExecutorNotTheTally"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Runner ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
+			};
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = TEXT("ModularTest.Plugin.Suite.PassingTest");
+			TestRow.DisplayName = TEXT("PassingTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(TestRow);
+			ViewModel->OnRunDispatched.Broadcast(Manifest);
+
+			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
+			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
+
+			ModularTestRunnerUICore::FRunTestState PassState;
+			PassState.BroadcastKey = TestRow.BroadcastKey;
+			PassState.Status = EAutomationState::Success;
+			ViewModel->OnRunTestStateChanged.Broadcast(PassState);
+
+			// A failed suite lifecycle never reaches the chips, so only the executor's run outcome can report it.
+			FModularTestPhaseEvent RunCompleted;
+			RunCompleted.Type = EModularTestPhaseEventType::RunCompleted;
+			RunCompleted.Outcome = EModularTestPhaseOutcome::Failed;
+			ViewModel->OnRunPhaseEvent.Broadcast(RunCompleted);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Every dispatched test passed, so the chips count no failure"), FModularTestRunTabsTestAccessor::GetRunTabTally(*Tabs, 0).Failed, 0);
+			TEST_ASSERT_EQUAL_STRING(TEXT("A failed run reads FAILED on the badge even with a clean test tally"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeText(*Tabs, 0).ToString(), TEXT("Run FAILED"));
+			TEST_ASSERT_TRUE(TEXT("The strip glyph follows the executor's outcome, not the tally"), FModularTestRunTabsTestAccessor::GetRunTabOutcomeBrush(*Tabs, 0) == ModularTestRunnerUICore::GetTestStatusBrush(EAutomationState::Fail));
+		});
+
+		It(TEXT("Widget_RunTabs_LifecycleScopeKeepsItsPhaseRows"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			const FString SetupKey = TEXT("ModularTest.Plugin.Suite.SuiteSetup");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow SetupRow;
+			SetupRow.BroadcastKey = SetupKey;
+			SetupRow.RegisteredPath = SetupKey;
+			SetupRow.DisplayName = TEXT("SuiteSetup");
+			SetupRow.SuiteDisplayName = TEXT("Suite");
+			SetupRow.PluginName = TEXT("Plugin");
+			SetupRow.Kind = ModularTestRunnerUICore::ERunManifestRowKind::SuiteSetup;
+			Manifest.Rows.Add(SetupRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			FModularTestPhaseEvent SetupCompleted;
+			SetupCompleted.Type = EModularTestPhaseEventType::PhaseCompleted;
+			SetupCompleted.PluginName = TEXT("Plugin");
+			SetupCompleted.SuiteDisplayName = TEXT("Suite");
+			SetupCompleted.PhaseDisplayName = TEXT("SuiteSetup");
+			SetupCompleted.DurationSeconds = 1.5;
+			Tabs->RoutePhaseEvent(SetupCompleted);
+
+			FModularTestPhaseEvent SetupMilestone;
+			SetupMilestone.Type = EModularTestPhaseEventType::Milestone;
+			SetupMilestone.PluginName = TEXT("Plugin");
+			SetupMilestone.SuiteDisplayName = TEXT("Suite");
+			SetupMilestone.PhaseDisplayName = TEXT("SuiteSetup");
+			SetupMilestone.MilestoneText = TEXT("backend ready");
+			Tabs->RoutePhaseEvent(SetupMilestone);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both lifecycle events append"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("A lifecycle completion carries its row's key"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0).BroadcastKey, SetupKey);
+			TEST_ASSERT_EQUAL_STRING(TEXT("A lifecycle milestone carries the same key"), FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 1).BroadcastKey, SetupKey);
+
+			FModularTestRunTabsTestAccessor::SetLogScope(*Tabs, 0, SetupKey);
+			TEST_ASSERT_EQUAL_INT(TEXT("Scoping to the lifecycle row keeps its phase rows"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 2);
+
+			FModularTestPhaseEvent TestPhase;
+			TestPhase.Type = EModularTestPhaseEventType::PhaseCompleted;
+			TestPhase.PluginName = TEXT("Plugin");
+			TestPhase.SuiteDisplayName = TEXT("Suite");
+			TestPhase.PhaseDisplayName = TEXT("RunTest");
+			Tabs->RoutePhaseEvent(TestPhase);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A non-lifecycle phase stays outside the lifecycle scope"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 2);
+
+			FModularTestRunTabsTestAccessor::SetLogScope(*Tabs, 0, FString());
+			TEST_ASSERT_EQUAL_INT(TEXT("Clearing the scope restores the full stream"), FModularTestRunTabsTestAccessor::GetFilteredLogNodeCount(*Tabs, 0), 3);
+		});
+
+		It(TEXT("Widget_RunTabs_LogCapCountsEntryChildren"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the run tabs"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<SModularTestRunTabs> Tabs = SNew(SModularTestRunTabs)
+				.TestsContent()
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Tests content")))
+				];
+
+			const TSharedRef<SWindow> HostWindow = SNew(SWindow).ClientSize(FVector2D(800.0, 600.0)) [ Tabs ];
+			FSlateApplication::Get().AddWindow(HostWindow, false);
+			ON_SCOPE_EXIT
+			{
+				FSlateApplication::Get().DestroyWindowImmediately(HostWindow);
+			};
+
+			const FString TestKey = TEXT("ModularTest.Plugin.Suite.ChattyTest");
+
+			ModularTestRunnerUICore::FRunManifest Manifest;
+			ModularTestRunnerUICore::FRunManifestRow TestRow;
+			TestRow.BroadcastKey = TestKey;
+			TestRow.RegisteredPath = TestKey;
+			TestRow.DisplayName = TEXT("ChattyTest");
+			TestRow.SuiteDisplayName = TEXT("Suite");
+			TestRow.PluginName = TEXT("Plugin");
+			Manifest.Rows.Add(TestRow);
+			Tabs->AddRunTab(MakeRunTabConfig(), Manifest);
+
+			ModularTestRunnerUICore::FRunTestState ChattyState;
+			ChattyState.BroadcastKey = TestKey;
+			ChattyState.Status = EAutomationState::Fail;
+			for (int32 EntryIndex = 0; EntryIndex < 300; ++EntryIndex)
+			{
+				ChattyState.Entries.Add(FTestLogMessage{ FString::Printf(TEXT("entry %d"), EntryIndex), EAutomationEventType::Error });
+			}
+
+			Tabs->RouteTestState(ChattyState);
+			TEST_REQUIRE_EQUAL_INT(TEXT("One completion appends one group"), FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0), 1);
+
+			const FModularTestRunLogNode& FirstGroup = FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, 0);
+			TEST_ASSERT_EQUAL_INT(TEXT("A chatty completion's children truncate to the per-group cap plus the tail row"), FirstGroup.Children.Num(), 257);
+			TEST_ASSERT_TRUE(TEXT("The tail row says what was cut"), FirstGroup.Children.Last()->Text.Contains(TEXT("44 more")));
+
+			for (int32 CompletionIndex = 0; CompletionIndex < 90; ++CompletionIndex)
+			{
+				Tabs->RouteTestState(ChattyState);
+			}
+
+			int64 TotalNodes = 0;
+			for (int32 NodeIndex = 0; NodeIndex < FModularTestRunTabsTestAccessor::GetLogNodeCount(*Tabs, 0); ++NodeIndex)
+			{
+				TotalNodes += 1 + FModularTestRunTabsTestAccessor::GetLogNode(*Tabs, 0, NodeIndex).Children.Num();
+			}
+
+			// The ring deliberately rides one eviction chunk over the cap between sweeps.
+			TEST_ASSERT_TRUE(TEXT("The ring counts entry children, so chatty groups cannot hold unbounded nodes"), TotalNodes <= 22000);
+		});
+
+		It(TEXT("Widget_RunTabs_StuckRunningFlagMintsNoTab"), [this]()
 		{
 			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
 
@@ -2273,20 +3679,14 @@ void UModularTestRunnerUIWidgetSpec::Define()
 				FModularTestRunnerWindowTestAccessor::ReleaseViewModel(*Runner);
 			};
 
-			// The staged flag stands in for a dispatched run; RunCheckedTests refuses while it is set, so this covers the tab gate, not the dispatch.
+			// A wedged run flag refuses the dispatch, so no manifest broadcast fires and no tab may appear.
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
 			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
 
 			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
 
-			TEST_REQUIRE_EQUAL_INT(TEXT("An accept with the run reporting as running creates its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
-			TEST_ASSERT_EQUAL_INT(TEXT("The new run tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 1);
-			TEST_ASSERT_TRUE(TEXT("A run tab shows the tab strip"), FModularTestRunTabsTestAccessor::GetTabStripVisibility(*Tabs) == EVisibility::Visible);
-			TEST_ASSERT_TRUE(TEXT("The created tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The first tab takes the first run ordinal"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 0), TEXT("Run 1"));
-			TEST_ASSERT_TRUE(TEXT("The tab header names the config the run was started with"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 0).ToString().Contains(TEXT("1 test - InProcess - started ")));
-			TEST_ASSERT_TRUE(TEXT("The window wires the tab Stop to its cancel path"), FModularTestRunTabsTestAccessor::IsStopRunRequestedBound(*Tabs));
+			TEST_ASSERT_EQUAL_INT(TEXT("A stuck running flag can no longer mint a tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 0);
 		});
 
 		It(TEXT("Widget_RunTabs_RefusedDispatchLeavesNoTab"), [this]()
@@ -2361,29 +3761,31 @@ void UModularTestRunnerUIWidgetSpec::Define()
 
 			FModularTestRunnerWindowTestAccessor::PauseLiveStatusPolling(*Runner);
 
+			// The staged flag emulates a dispatched run's pending state; the broadcast is what creates the tab.
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, true);
-			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
+			ViewModel->OnRunDispatched.Broadcast(ModularTestRunnerUICore::FRunManifest());
 
 			const TSharedPtr<SModularTestRunTabs> Tabs = FModularTestRunnerWindowTestAccessor::GetRunTabs(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("The window hosts the run tabs shell"), Tabs.IsValid());
-			TEST_REQUIRE_EQUAL_INT(TEXT("The accepted run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
+			TEST_REQUIRE_EQUAL_INT(TEXT("The dispatch broadcast created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
 			TEST_REQUIRE_TRUE(TEXT("The created tab is live"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 
 			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
 			TEST_ASSERT_TRUE(TEXT("An idle snapshot while the run has not started reporting leaves the tab live, because the dispatch can lag the accept"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 
 			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A running snapshot lands its counts and phase on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - RunTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A running snapshot lands its counts and phase on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 checks - RunTest"));
 
 			// The viewmodel flag stays staged, so only the reported run going idle can be what freezes the tab here.
 			FModularTestRunnerWindowTestAccessor::ApplyLiveStatusSnapshot(*Runner, FModularTestLiveStatus());
 
 			TEST_ASSERT_FALSE(TEXT("An idle snapshot freezes a tab whose run already reported, even while the viewmodel flag lags"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The frozen tab keeps its last live counts"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - finished"));
+			TEST_ASSERT_TRUE(TEXT("The frozen tab drops its progress line"), FModularTestRunTabsTestAccessor::GetRunTabProgressVisibility(*Tabs, 0) == EVisibility::Collapsed);
+			TEST_ASSERT_EQUAL_INT(TEXT("The frozen tab still holds the counts its run reported"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 0), 2);
 			TEST_ASSERT_TRUE(TEXT("A frozen tab can close"), FModularTestRunTabsTestAccessor::CanCloseRunTab(*Tabs, 0));
 
-			FModularTestRunnerWindowTestAccessor::HandleRunConfigAccepted(*Runner);
-			TEST_REQUIRE_EQUAL_INT(TEXT("A second accept staged the follow-up tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
+			ViewModel->OnRunDispatched.Broadcast(ModularTestRunnerUICore::FRunManifest());
+			TEST_REQUIRE_EQUAL_INT(TEXT("A second dispatch broadcast staged the follow-up tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 2);
 			TEST_REQUIRE_TRUE(TEXT("The follow-up tab is live and its run never reported"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
 
 			FModularTestRunnerWindowTestAccessor::SetViewModelRunning(*Runner, false);
@@ -2413,7 +3815,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_REQUIRE_EQUAL_INT(TEXT("The first run created its tab"), FModularTestRunTabsTestAccessor::GetRunTabCount(*Tabs), 1);
 
 			Tabs->UpdateLiveProgress(MakeRunningStatus(TEXT("RunTest"), 5.0, 0.0));
-			TEST_ASSERT_EQUAL_STRING(TEXT("Pushed progress lands on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - RunTest"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Pushed progress lands on the live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 checks - RunTest"));
 
 			FModularTestRunTabConfig PassesConfig = MakeRunTabConfig();
 			PassesConfig.RunCount = 3;
@@ -2423,16 +3825,16 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_FALSE(TEXT("Only the newest tab can be live, so a new run freezes its predecessor"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 0));
 			TEST_ASSERT_TRUE(TEXT("The new tab is the live one"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
 			TEST_ASSERT_EQUAL_INT(TEXT("The new tab is selected"), FModularTestRunTabsTestAccessor::GetActiveSwitcherIndex(*Tabs), 2);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The frozen tab keeps its snapshot readable"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - finished"));
+			TEST_ASSERT_EQUAL_INT(TEXT("The frozen tab keeps the counts its run reported"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 0), 2);
 			TEST_ASSERT_EQUAL_STRING(TEXT("The second tab takes the next run ordinal"), FModularTestRunTabsTestAccessor::GetRunTabLabel(*Tabs, 1), TEXT("Run 2"));
-			TEST_ASSERT_TRUE(TEXT("A multi-pass config is named on the header"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 1).ToString().Contains(TEXT("1 test, 3 passes - InProcess - started ")));
+			TEST_ASSERT_TRUE(TEXT("A multi-pass config is named on the header"), FModularTestRunTabsTestAccessor::GetRunTabHeaderText(*Tabs, 1).ToString().Contains(TEXT("1 test, 3 passes - InProcess")));
 
 			FModularTestLiveStatus SecondProgress = MakeRunningStatus(TEXT("SuiteSetup"), 5.0, 900.0);
 			SecondProgress.CompletedTests = 7;
 			Tabs->UpdateLiveProgress(SecondProgress);
 
-			TEST_ASSERT_EQUAL_STRING(TEXT("New progress lands on the new live tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 1).ToString(), TEXT("7 / 12 tests - SuiteSetup"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("The new run's progress never mutates the frozen tab"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 0).ToString(), TEXT("2 / 12 tests - finished"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("New progress lands on the new live tab, divided into its passes"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 1).ToString(), TEXT("pass 1/3 - 7 / 12 checks - SuiteSetup"));
+			TEST_ASSERT_EQUAL_INT(TEXT("The new run's progress never mutates the frozen tab"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 0), 2);
 
 			Tabs->FreezeLiveTab();
 			TEST_REQUIRE_FALSE(TEXT("The explicit freeze lands on the live tab"), FModularTestRunTabsTestAccessor::IsRunTabLive(*Tabs, 1));
@@ -2441,7 +3843,7 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			OrphanProgress.CompletedTests = 9;
 			Tabs->UpdateLiveProgress(OrphanProgress);
 
-			TEST_ASSERT_EQUAL_STRING(TEXT("Progress with no live tab is dropped, never misrouted to a frozen one"), FModularTestRunTabsTestAccessor::GetRunTabProgressText(*Tabs, 1).ToString(), TEXT("7 / 12 tests - finished"));
+			TEST_ASSERT_EQUAL_INT(TEXT("Progress with no live tab is dropped, never misrouted to a frozen one"), FModularTestRunTabsTestAccessor::GetRunTabCompletedTests(*Tabs, 1), 7);
 		});
 
 		It(TEXT("Widget_RunTabs_LiveTabRefusesCloseUntilFrozen"), [this]()

@@ -1516,9 +1516,24 @@ void UModularTestRunnerUIRoutingSpec::Define()
 			NonSkip.AddEvent(FAutomationEvent(EAutomationEventType::Info, TEXT("Completed cleanly")), 0, false);
 			TEST_ASSERT_FALSE(TEXT("A non-skip Info entry does not mark a skip"), ModularTestRunnerUICore::HasSkipEntry(NonSkip));
 
-			FAutomationTestExecutionInfo NonInfoSkip;
-			NonInfoSkip.AddEvent(FAutomationEvent(EAutomationEventType::Error, TEXT("Skipped")), 0, false);
-			TEST_ASSERT_FALSE(TEXT("A 'Skipped'-texted entry that is not Info-typed does not mark a skip"), ModularTestRunnerUICore::HasSkipEntry(NonInfoSkip));
+			FAutomationTestExecutionInfo ErrorTypedSkip;
+			ErrorTypedSkip.AddEvent(FAutomationEvent(EAutomationEventType::Error, TEXT("Skipped")), 0, false);
+			TEST_ASSERT_FALSE(TEXT("An Error-typed 'Skipped' entry does not mark a skip"), ModularTestRunnerUICore::HasSkipEntry(ErrorTypedSkip));
+		});
+
+		It(TEXT("Skip_WarningEntryMarkerMatchesTheCascadeShape"), [this]()
+		{
+			FAutomationTestExecutionInfo BareCascade;
+			BareCascade.AddEvent(FAutomationEvent(EAutomationEventType::Warning, TEXT("Skipped")), 0, false);
+			TEST_ASSERT_TRUE(TEXT("A bare 'Skipped' Warning entry marks a skip"), ModularTestRunnerUICore::HasSkipEntry(BareCascade));
+
+			FAutomationTestExecutionInfo ReasonedCascade;
+			ReasonedCascade.AddEvent(FAutomationEvent(EAutomationEventType::Warning, TEXT("Skipped: SuiteSetup failed")), 0, false);
+			TEST_ASSERT_TRUE(TEXT("A 'Skipped: reason' Warning entry marks a skip, which is the shape a cascaded skip reports"), ModularTestRunnerUICore::HasSkipEntry(ReasonedCascade));
+
+			FAutomationTestExecutionInfo PlainWarning;
+			PlainWarning.AddEvent(FAutomationEvent(EAutomationEventType::Warning, TEXT("looked sideways")), 0, false);
+			TEST_ASSERT_FALSE(TEXT("An unrelated Warning entry does not mark a skip"), ModularTestRunnerUICore::HasSkipEntry(PlainWarning));
 		});
 	});
 
@@ -1757,20 +1772,6 @@ void UModularTestRunnerUIRunSpec::Define()
 
 			const bool bSecondEmit = ModularTestRunnerUICore::EmitAndResetSummary(Tally, RootItems);
 			TEST_ASSERT_FALSE(TEXT("The spent all-excluded tally does not re-emit for a foreign session"), bSecondEmit);
-		});
-	});
-
-	Describe(TEXT("MakeRunResultLine"), [this]()
-	{
-		It(TEXT("Summary_RunResultLineFormat"), [this]()
-		{
-			TEST_ASSERT_EQUAL_STRING(TEXT("The ModularTest.<plugin> prefix strips and a passing result reads Success with a two-decimal duration"), ModularTestRunnerUICore::MakeRunResultLine(TEXT("ModularTest.MyPlugin.MySuite.MyTest"), TEXT("MyPlugin"), EAutomationState::Success, 1.5), TEXT("MySuite.MyTest: Success (1.50s)"));
-
-			TEST_ASSERT_EQUAL_STRING(TEXT("A failing result reads Fail"), ModularTestRunnerUICore::MakeRunResultLine(TEXT("ModularTest.MyPlugin.MySuite.MyTest"), TEXT("MyPlugin"), EAutomationState::Fail, 0.25), TEXT("MySuite.MyTest: Fail (0.25s)"));
-
-			TEST_ASSERT_EQUAL_STRING(TEXT("A skipped result reads Skipped"), ModularTestRunnerUICore::MakeRunResultLine(TEXT("ModularTest.MyPlugin.MySuite.MyTest"), TEXT("MyPlugin"), EAutomationState::Skipped, 2.0), TEXT("MySuite.MyTest: Skipped (2.00s)"));
-
-			TEST_ASSERT_EQUAL_STRING(TEXT("A path without the plugin prefix is left unstripped"), ModularTestRunnerUICore::MakeRunResultLine(TEXT("OtherRoot.Suite.Test"), TEXT("MyPlugin"), EAutomationState::Success, 0.5), TEXT("OtherRoot.Suite.Test: Success (0.50s)"));
 		});
 	});
 
@@ -2063,6 +2064,11 @@ public:
 	{
 		ViewModel.HandlePhaseEvent(Event);
 	}
+
+	static void OnTestEnd(const FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest)
+	{
+		ViewModel.OnTestEnd(CompletedTest);
+	}
 };
 
 namespace
@@ -2146,71 +2152,65 @@ TSubclassOf<UModularTestSuite> UModularTestRunnerUILiveStatusSpec::GetTestSuite_
 void UModularTestRunnerUILiveStatusSpec::Define()
 {
 #if WITH_MODULAR_TEST_RUNNER
-	Describe(TEXT("FormatPhaseEventLine"), [this]()
+	Describe(TEXT("FormatPhaseEventBody"), [this]()
 	{
 		It(TEXT("LiveStatus_PhaseLineShapePerEventType"), [this]()
 		{
-			const FDateTime Now(2026, 7, 25, 14, 30, 5);
-
 			const FModularTestPhaseEvent Started = MakePhaseEvent(EModularTestPhaseEventType::PhaseStarted, TEXT("FixtureSuite"), TEXT("SuiteSetup"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A phase start reads stamp, suite bracket, phase name, started"), ModularTestRunnerUICore::FormatPhaseEventLine(Started, Now), TEXT("14:30:05 [FixtureSuite] SuiteSetup started"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A phase start reads suite bracket, phase name, started"), ModularTestRunnerUICore::FormatPhaseEventBody(Started), TEXT("[FixtureSuite] SuiteSetup started"));
 
 			FModularTestPhaseEvent Milestone = MakePhaseEvent(EModularTestPhaseEventType::Milestone, TEXT("FixtureSuite"), TEXT("SuiteSetup"));
 			Milestone.MilestoneText = TEXT("backend init complete");
 			Milestone.DurationSeconds = 42.3;
-			TEST_ASSERT_EQUAL_STRING(TEXT("A milestone reads its own text and elapsed instead of the phase name"), ModularTestRunnerUICore::FormatPhaseEventLine(Milestone, Now), TEXT("14:30:05 [FixtureSuite] backend init complete (42.3s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A milestone reads its own text and elapsed instead of the phase name"), ModularTestRunnerUICore::FormatPhaseEventBody(Milestone), TEXT("[FixtureSuite] backend init complete (42.3s)"));
 
 			FModularTestPhaseEvent Failed = MakePhaseEvent(EModularTestPhaseEventType::PhaseCompleted, TEXT("FixtureSuite"), TEXT("SuiteSetup"));
 			Failed.Outcome = EModularTestPhaseOutcome::Failed;
 			Failed.DurationSeconds = 145.0;
-			TEST_ASSERT_EQUAL_STRING(TEXT("A failed completion reads the outcome and duration"), ModularTestRunnerUICore::FormatPhaseEventLine(Failed, Now), TEXT("14:30:05 [FixtureSuite] SuiteSetup FAILED (145.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A failed completion reads the outcome and duration"), ModularTestRunnerUICore::FormatPhaseEventBody(Failed), TEXT("[FixtureSuite] SuiteSetup FAILED (145.0s)"));
 
 			const FModularTestPhaseEvent RunStarted = MakePhaseEvent(EModularTestPhaseEventType::RunStarted, TEXT("FixtureSuite"), TEXT("SuiteSetup"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A run start carries no suite bracket even when the event names one"), ModularTestRunnerUICore::FormatPhaseEventLine(RunStarted, Now), TEXT("14:30:05 Run started"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A run start carries no suite bracket even when the event names one"), ModularTestRunnerUICore::FormatPhaseEventBody(RunStarted), TEXT("Run started"));
 
 			FModularTestPhaseEvent RunCompleted = MakePhaseEvent(EModularTestPhaseEventType::RunCompleted, TEXT("FixtureSuite"), TEXT("SuiteSetup"));
 			RunCompleted.DurationSeconds = 300.0;
-			TEST_ASSERT_EQUAL_STRING(TEXT("A run completion carries no suite bracket and no phase name"), ModularTestRunnerUICore::FormatPhaseEventLine(RunCompleted, Now), TEXT("14:30:05 Run complete (300.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A run completion carries no suite bracket and no phase name"), ModularTestRunnerUICore::FormatPhaseEventBody(RunCompleted), TEXT("Run complete (300.0s)"));
 		});
 
 		It(TEXT("LiveStatus_PhaseLineOmitsEmptySuiteBrackets"), [this]()
 		{
-			const FDateTime Now(2026, 7, 25, 14, 30, 5);
-
 			FModularTestPhaseEvent Completed = MakePhaseEvent(EModularTestPhaseEventType::PhaseCompleted, FString(), TEXT("SuiteTeardown"));
 			Completed.DurationSeconds = 1.5;
 
-			const FString CompletedLine = ModularTestRunnerUICore::FormatPhaseEventLine(Completed, Now);
-			TEST_ASSERT_EQUAL_STRING(TEXT("A completion with no suite name reads stamp then phase"), CompletedLine, TEXT("14:30:05 SuiteTeardown complete (1.5s)"));
-			TEST_ASSERT_FALSE(TEXT("An empty suite name leaves no bracket pair behind"), CompletedLine.Contains(TEXT("[")));
+			const FString CompletedBody = ModularTestRunnerUICore::FormatPhaseEventBody(Completed);
+			TEST_ASSERT_EQUAL_STRING(TEXT("A completion with no suite name reads the bare phase"), CompletedBody, TEXT("SuiteTeardown complete (1.5s)"));
+			TEST_ASSERT_FALSE(TEXT("An empty suite name leaves no bracket pair behind"), CompletedBody.Contains(TEXT("[")));
 
 			const FModularTestPhaseEvent Started = MakePhaseEvent(EModularTestPhaseEventType::PhaseStarted, FString(), TEXT("SuiteSetup"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("A start with no suite name reads stamp then phase"), ModularTestRunnerUICore::FormatPhaseEventLine(Started, Now), TEXT("14:30:05 SuiteSetup started"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A start with no suite name reads the bare phase"), ModularTestRunnerUICore::FormatPhaseEventBody(Started), TEXT("SuiteSetup started"));
 
 			FModularTestPhaseEvent Milestone = MakePhaseEvent(EModularTestPhaseEventType::Milestone, FString(), TEXT("SuiteSetup"));
 			Milestone.MilestoneText = TEXT("worker pool warm");
 			Milestone.DurationSeconds = 3.0;
-			TEST_ASSERT_EQUAL_STRING(TEXT("A milestone with no suite name reads stamp then milestone text"), ModularTestRunnerUICore::FormatPhaseEventLine(Milestone, Now), TEXT("14:30:05 worker pool warm (3.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("A milestone with no suite name reads its bare text"), ModularTestRunnerUICore::FormatPhaseEventBody(Milestone), TEXT("worker pool warm (3.0s)"));
 		});
 
 		It(TEXT("LiveStatus_PhaseLineOutcomeTextPerOutcome"), [this]()
 		{
-			const FDateTime Now(2026, 7, 25, 14, 30, 5);
-
-			auto RunLineFor = [&Now](EModularTestPhaseOutcome Outcome)
+			const auto RunBodyFor = [](EModularTestPhaseOutcome Outcome)
 			{
 				FModularTestPhaseEvent Event = MakePhaseEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString());
 				Event.Outcome = Outcome;
 				Event.DurationSeconds = 2.0;
 
-				return ModularTestRunnerUICore::FormatPhaseEventLine(Event, Now);
+				return ModularTestRunnerUICore::FormatPhaseEventBody(Event);
 			};
 
-			TEST_ASSERT_EQUAL_STRING(TEXT("Completed reads as complete"), RunLineFor(EModularTestPhaseOutcome::Completed), TEXT("14:30:05 Run complete (2.0s)"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("Failed reads loud"), RunLineFor(EModularTestPhaseOutcome::Failed), TEXT("14:30:05 Run FAILED (2.0s)"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("TimedOut reads loud"), RunLineFor(EModularTestPhaseOutcome::TimedOut), TEXT("14:30:05 Run TIMED OUT (2.0s)"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("Cancelled reads quiet"), RunLineFor(EModularTestPhaseOutcome::Cancelled), TEXT("14:30:05 Run cancelled (2.0s)"));
-			TEST_ASSERT_EQUAL_STRING(TEXT("Skipped reads quiet"), RunLineFor(EModularTestPhaseOutcome::Skipped), TEXT("14:30:05 Run skipped (2.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Completed reads as complete"), RunBodyFor(EModularTestPhaseOutcome::Completed), TEXT("Run complete (2.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Failed reads loud"), RunBodyFor(EModularTestPhaseOutcome::Failed), TEXT("Run FAILED (2.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("TimedOut reads loud"), RunBodyFor(EModularTestPhaseOutcome::TimedOut), TEXT("Run TIMED OUT (2.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Cancelled reads quiet"), RunBodyFor(EModularTestPhaseOutcome::Cancelled), TEXT("Run cancelled (2.0s)"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("Skipped reads quiet"), RunBodyFor(EModularTestPhaseOutcome::Skipped), TEXT("Run skipped (2.0s)"));
 		});
 	});
 
@@ -2487,128 +2487,7 @@ void UModularTestRunnerUILiveStatusSpec::Define()
 
 	Describe(TEXT("HandlePhaseEvent"), [this]()
 	{
-		It(TEXT("LiveStatus_PhaseEventLandsOnPluginRootAndSuiteRow"), [this]()
-		{
-			const FRoutingFixture Fixture = MakeRoutingFixture();
-			const FModularTestPhaseEvent Completed = MakeRoutedEvent(EModularTestPhaseEventType::PhaseCompleted, RoutedPluginName, Fixture.SuiteDisplayName, TEXT("SuiteSetup"));
-
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, Completed);
-
-			const TArray<TSharedRef<FTestLogMessage>> RootLogs = Fixture.RoutedRoot->GetMessageLogs();
-			TEST_REQUIRE_EQUAL_INT(TEXT("A suite-scoped completion appends exactly one line to its plugin root"), RootLogs.Num(), 1);
-			TEST_ASSERT_TRUE(TEXT("The plugin-root line carries the phase and its outcome"), RootLogs[0]->Text.Contains(TEXT("SuiteSetup complete")));
-
-			TEST_ASSERT_TRUE(TEXT("A benign completion routes quietly"), RootLogs[0]->Type == EAutomationEventType::Info);
-
-			const TArray<TSharedRef<FTestLogMessage>> SuiteLogs = Fixture.SuiteRow->GetMessageLogs();
-			TEST_REQUIRE_EQUAL_INT(TEXT("The owning suite row gains exactly one line"), SuiteLogs.Num(), 1);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The suite row and the plugin root carry the same line"), SuiteLogs[0]->Text, RootLogs[0]->Text);
-
-			TEST_ASSERT_TRUE(TEXT("A plugin-scoped event leaves every other plugin root untouched"), Fixture.UnroutedRoot->GetMessageLogs().IsEmpty());
-		});
-
-		It(TEXT("LiveStatus_LoudPhaseCompletionRoutesAsAnError"), [this]()
-		{
-			const FRoutingFixture Fixture = MakeRoutingFixture();
-
-			// Each event below appends exactly one line to the routed root, so the running count guards every indexed read.
-			auto FireCompletion = [&Fixture](EModularTestPhaseOutcome Outcome)
-			{
-				FModularTestPhaseEvent Completed = MakeRoutedEvent(EModularTestPhaseEventType::PhaseCompleted, RoutedPluginName, Fixture.SuiteDisplayName, TEXT("SuiteSetup"));
-				Completed.Outcome = Outcome;
-
-				FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, Completed);
-			};
-
-			FireCompletion(EModularTestPhaseOutcome::Failed);
-			TEST_REQUIRE_EQUAL_INT(TEXT("The failed completion reached the plugin root"), Fixture.RoutedRoot->GetMessageLogs().Num(), 1);
-			TEST_ASSERT_TRUE(TEXT("A failed phase completion reads loud in the row log"), Fixture.RoutedRoot->GetMessageLogs().Last()->Type == EAutomationEventType::Error);
-
-			FireCompletion(EModularTestPhaseOutcome::TimedOut);
-			TEST_REQUIRE_EQUAL_INT(TEXT("The timed-out completion reached the plugin root"), Fixture.RoutedRoot->GetMessageLogs().Num(), 2);
-			TEST_ASSERT_TRUE(TEXT("A timed-out phase completion reads loud in the row log"), Fixture.RoutedRoot->GetMessageLogs().Last()->Type == EAutomationEventType::Error);
-
-			FireCompletion(EModularTestPhaseOutcome::Cancelled);
-			TEST_REQUIRE_EQUAL_INT(TEXT("The cancelled completion reached the plugin root"), Fixture.RoutedRoot->GetMessageLogs().Num(), 3);
-			TEST_ASSERT_TRUE(TEXT("A cancelled phase completion stays quiet"), Fixture.RoutedRoot->GetMessageLogs().Last()->Type == EAutomationEventType::Info);
-
-			FireCompletion(EModularTestPhaseOutcome::Skipped);
-			TEST_REQUIRE_EQUAL_INT(TEXT("The skipped completion reached the plugin root"), Fixture.RoutedRoot->GetMessageLogs().Num(), 4);
-			TEST_ASSERT_TRUE(TEXT("A skipped phase completion stays quiet"), Fixture.RoutedRoot->GetMessageLogs().Last()->Type == EAutomationEventType::Info);
-
-			FModularTestPhaseEvent Started = MakeRoutedEvent(EModularTestPhaseEventType::PhaseStarted, RoutedPluginName, Fixture.SuiteDisplayName, TEXT("SuiteSetup"));
-			Started.Outcome = EModularTestPhaseOutcome::Failed;
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, Started);
-
-			TEST_REQUIRE_EQUAL_INT(TEXT("The phase start reached the plugin root"), Fixture.RoutedRoot->GetMessageLogs().Num(), 5);
-			TEST_ASSERT_TRUE(TEXT("A phase start stays quiet whatever outcome the event carries"), Fixture.RoutedRoot->GetMessageLogs().Last()->Type == EAutomationEventType::Info);
-
-			FModularTestPhaseEvent RunFailed = MakeRoutedEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString());
-			RunFailed.Outcome = EModularTestPhaseOutcome::Failed;
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, RunFailed);
-
-			TEST_REQUIRE_EQUAL_INT(TEXT("The failed run boundary reached the plugin root"), Fixture.RoutedRoot->GetMessageLogs().Num(), 6);
-			TEST_ASSERT_TRUE(TEXT("A failed run boundary reads as loud as the phase failure inside it"), Fixture.RoutedRoot->GetMessageLogs().Last()->Type == EAutomationEventType::Error);
-
-			FModularTestPhaseEvent RunCancelled = MakeRoutedEvent(EModularTestPhaseEventType::RunCompleted, FString(), FString(), FString());
-			RunCancelled.Outcome = EModularTestPhaseOutcome::Cancelled;
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, RunCancelled);
-
-			TEST_REQUIRE_EQUAL_INT(TEXT("The cancelled run boundary reached the plugin root"), Fixture.RoutedRoot->GetMessageLogs().Num(), 7);
-			TEST_ASSERT_TRUE(TEXT("A run the user cancelled stays quiet"), Fixture.RoutedRoot->GetMessageLogs().Last()->Type == EAutomationEventType::Info);
-		});
-
-		It(TEXT("LiveStatus_RunBoundaryLandsOnEveryPluginRoot"), [this]()
-		{
-			const FRoutingFixture Fixture = MakeRoutingFixture();
-			const FModularTestPhaseEvent RunStarted = MakeRoutedEvent(EModularTestPhaseEventType::RunStarted, FString(), FString(), FString());
-
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, RunStarted);
-
-			const TArray<TSharedRef<FTestLogMessage>> RoutedLogs = Fixture.RoutedRoot->GetMessageLogs();
-			const TArray<TSharedRef<FTestLogMessage>> UnroutedLogs = Fixture.UnroutedRoot->GetMessageLogs();
-			TEST_REQUIRE_TRUE(TEXT("A run boundary reaches both plugin roots once each"), RoutedLogs.Num() == 1 && UnroutedLogs.Num() == 1);
-			TEST_ASSERT_TRUE(TEXT("Both roots read the run-start line"), RoutedLogs[0]->Text.Contains(TEXT("Run started")) && UnroutedLogs[0]->Text.Contains(TEXT("Run started")));
-
-			TEST_ASSERT_TRUE(TEXT("A run boundary names no suite, so no suite row logs it"), Fixture.SuiteRow->GetMessageLogs().IsEmpty());
-		});
-
-		It(TEXT("LiveStatus_EmptySuiteNameEventRoutesToRootOnly"), [this]()
-		{
-			const FRoutingFixture Fixture = MakeRoutingFixture();
-
-			// A suite collected mid-flow still reports its setup completion, and that completion carries no suite name.
-			const FModularTestPhaseEvent Nameless = MakeRoutedEvent(EModularTestPhaseEventType::PhaseCompleted, RoutedPluginName, FString(), TEXT("SuiteSetup"));
-
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, Nameless);
-
-			const TArray<TSharedRef<FTestLogMessage>> RootLogs = Fixture.RoutedRoot->GetMessageLogs();
-			TEST_REQUIRE_EQUAL_INT(TEXT("A nameless completion still reaches its plugin root"), RootLogs.Num(), 1);
-			TEST_ASSERT_FALSE(TEXT("A nameless completion prints no suite bracket"), RootLogs[0]->Text.Contains(TEXT("[")));
-
-			TEST_ASSERT_TRUE(TEXT("A nameless completion reaches no suite row"), Fixture.SuiteRow->GetMessageLogs().IsEmpty());
-		});
-
-		It(TEXT("LiveStatus_MilestoneRoutesLikeASuitePhase"), [this]()
-		{
-			const FRoutingFixture Fixture = MakeRoutingFixture();
-
-			FModularTestPhaseEvent Milestone = MakeRoutedEvent(EModularTestPhaseEventType::Milestone, RoutedPluginName, Fixture.SuiteDisplayName, TEXT("SuiteSetup"));
-			Milestone.MilestoneText = TEXT("backend init complete");
-			Milestone.DurationSeconds = 42.3;
-
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, Milestone);
-
-			const TArray<TSharedRef<FTestLogMessage>> RootLogs = Fixture.RoutedRoot->GetMessageLogs();
-			TEST_REQUIRE_EQUAL_INT(TEXT("A milestone reaches its plugin root"), RootLogs.Num(), 1);
-			TEST_ASSERT_TRUE(TEXT("The milestone line carries its text and elapsed"), RootLogs[0]->Text.Contains(TEXT("backend init complete (42.3s)")));
-
-			const TArray<TSharedRef<FTestLogMessage>> SuiteLogs = Fixture.SuiteRow->GetMessageLogs();
-			TEST_REQUIRE_EQUAL_INT(TEXT("A milestone reaches the owning suite row"), SuiteLogs.Num(), 1);
-			TEST_ASSERT_EQUAL_STRING(TEXT("The suite row and the plugin root carry the same milestone line"), SuiteLogs[0]->Text, RootLogs[0]->Text);
-		});
-
-		It(TEXT("LiveStatus_PanelRefreshFollowsTheRowsAnEventTouched"), [this]()
+		It(TEXT("LiveStatus_PhaseEventsForwardWithoutTouchingTreeRows"), [this]()
 		{
 			const FRoutingFixture Fixture = MakeRoutingFixture();
 
@@ -2618,38 +2497,65 @@ void UModularTestRunnerUILiveStatusSpec::Define()
 				++RefreshCount;
 			});
 
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, MakeRoutedEvent(EModularTestPhaseEventType::PhaseStarted, RoutedPluginName, Fixture.SuiteDisplayName, TEXT("SuiteSetup")));
-			TEST_ASSERT_TRUE(TEXT("One routed event refreshes the panel once"), RefreshCount == 1);
+			int32 ForwardedCount = 0;
+			FModularTestPhaseEvent Forwarded;
+			const FDelegateHandle ForwardHandle = Fixture.ViewModel->OnRunPhaseEvent.AddLambda([&ForwardedCount, &Forwarded](const FModularTestPhaseEvent& Event)
+			{
+				++ForwardedCount;
+				Forwarded = Event;
+			});
 
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, MakeRoutedEvent(EModularTestPhaseEventType::PhaseCompleted, RoutedPluginName, Fixture.SuiteDisplayName, TEXT("SuiteSetup")));
-			TEST_ASSERT_TRUE(TEXT("A second event refreshes again rather than coalescing"), RefreshCount == 2);
+			FModularTestPhaseEvent Completed = MakeRoutedEvent(EModularTestPhaseEventType::PhaseCompleted, RoutedPluginName, Fixture.SuiteDisplayName, TEXT("SuiteSetup"));
+			Completed.Outcome = EModularTestPhaseOutcome::Failed;
+			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, Completed);
 
-			// A refresh costs a full filter pass and an expansion re-apply, and the pinned status row repaints off its own timer.
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*Fixture.ViewModel, MakeRoutedEvent(EModularTestPhaseEventType::PhaseCompleted, TEXT("UnknownParent"), Fixture.SuiteDisplayName, TEXT("SuiteSetup")));
-			TEST_ASSERT_TRUE(TEXT("An event naming no listed plugin refreshes nothing"), RefreshCount == 2);
-			TEST_ASSERT_TRUE(TEXT("An event naming no listed plugin appends to no row"), Fixture.RoutedRoot->GetMessageLogs().Num() == 2 && Fixture.UnroutedRoot->GetMessageLogs().IsEmpty());
+			TEST_REQUIRE_EQUAL_INT(TEXT("The handled event forwards to the run bus"), ForwardedCount, 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The forwarded event keeps its phase"), Forwarded.PhaseDisplayName, TEXT("SuiteSetup"));
+			TEST_ASSERT_TRUE(TEXT("The forwarded event keeps its outcome"), Forwarded.Outcome == EModularTestPhaseOutcome::Failed);
 
+			// Run-scoped content lives on the run tabs; the Tests tab keeps only plugin and suite diagnostics.
+			TEST_ASSERT_TRUE(TEXT("The plugin root gains no phase line"), Fixture.RoutedRoot->GetMessageLogs().IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("The owning suite row gains no phase line"), Fixture.SuiteRow->GetMessageLogs().IsEmpty());
+			TEST_ASSERT_EQUAL_INT(TEXT("No row changed, so the panel never repaints"), RefreshCount, 0);
+
+			Fixture.ViewModel->OnRunPhaseEvent.Remove(ForwardHandle);
 			Fixture.ViewModel->OnDataChanged.Remove(RefreshHandle);
 		});
 
-		It(TEXT("LiveStatus_SpacedSuiteNameMatchesItsNormalizedKey"), [this]()
+		It(TEXT("LiveStatus_TestEndUpdatesStatusWithoutItemLogLines"), [this]()
 		{
-			const FString SpacedSuiteName = TEXT("Fixture Suite Name");
-
 			const TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(RoutedPluginName, EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(RoutedPluginName), true);
-			const TSharedPtr<FTestItemBase> SuiteRow = MakeShared<FSuiteItem>(RoutedPluginName, GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FSuiteItem> SuiteRow = MakeShared<FSuiteItem>(RoutedPluginName, GetDefault<UModularTestRunnerUISuite>());
+			const TSharedPtr<FTestCaseItem> TestRow = MakeShared<FTestCaseItem>(RoutedPluginName, GetDefault<UModularTestRunnerUISuite>(), GetDefault<UModularTestRunnerUISmokeTest>());
 			Root->AddChild(SuiteRow);
+			SuiteRow->AddChild(TestRow);
 
-			// Only the setup path is registered here, so a teardown event proves both lifecycle phases resolve one row.
+			const FString RegisteredKey = ModularTestRunnerUICore::MakeBroadcastKey(ModularTestRunnerUICore::MakeRegisteredTestPath(TestRow));
+
 			TMap<FString, TSharedPtr<FTestItemBase>> ItemsByBroadcastKey;
-			ItemsByBroadcastKey.Add(ModularTestRunnerUICore::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), RoutedPluginName, *SpacedSuiteName)), SuiteRow);
+			ItemsByBroadcastKey.Add(RegisteredKey, TestRow);
 
 			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
 			FModularTestViewModelTestAccessor::SeedTree(*ViewModel, { Root }, MoveTemp(ItemsByBroadcastKey));
 
-			FModularTestViewModelTestAccessor::HandlePhaseEvent(*ViewModel, MakeRoutedEvent(EModularTestPhaseEventType::PhaseCompleted, RoutedPluginName, SpacedSuiteName, TEXT("SuiteTeardown")));
+			int32 RefreshCount = 0;
+			const FDelegateHandle RefreshHandle = ViewModel->OnDataChanged.AddLambda([&RefreshCount]()
+			{
+				++RefreshCount;
+			});
 
-			TEST_ASSERT_EQUAL_INT(TEXT("A spaced suite name normalizes onto its registered key"), SuiteRow->GetMessageLogs().Num(), 1);
+			FMTFAutomationShim Shim(RegisteredKey, EAutomationTestFlags::None);
+			Shim.FinalizeForReporting(/*bInSuccessful*/ true, /*InDuration*/ 0.1);
+			Shim.ReportWarning(TEXT("shim warning"));
+
+			FModularTestViewModelTestAccessor::OnTestEnd(*ViewModel, &Shim);
+
+			TEST_ASSERT_TRUE(TEXT("The completion still lands the row status"), TestRow->GetStatus() == EAutomationState::Success);
+			TEST_ASSERT_EQUAL_INT(TEXT("The status change still repaints the panel"), RefreshCount, 1);
+			TEST_ASSERT_TRUE(TEXT("The test row gains no completion or entry lines"), TestRow->GetMessageLogs().IsEmpty());
+			TEST_ASSERT_TRUE(TEXT("The plugin root gains no per-test result line"), Root->GetMessageLogs().IsEmpty());
+
+			ViewModel->OnDataChanged.Remove(RefreshHandle);
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

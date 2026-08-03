@@ -92,18 +92,6 @@ namespace ModularTestRunnerWindow::Private
 		TSharedPtr<SWidget> NameContent;
 	};
 
-	const FSlateBrush* GetStatusIcon(EAutomationState Status)
-	{
-		switch (Status)
-		{
-		case EAutomationState::Success: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.Success");
-		case EAutomationState::Fail: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.Fail");
-		case EAutomationState::InProcess: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.InProcess");
-		case EAutomationState::Skipped: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.Skipped");
-		default: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.NotRun");
-		}
-	};
-
 	TSharedRef<FFilterBase<FTestItemPtr>> CreateContextFilter(EMTFTestContext Context, const FString& InName, const FText& InDisplayName)
 	{
 		static TSharedRef<FFilterCategory> Category = MakeShared<FFilterCategory>(
@@ -238,6 +226,9 @@ void SModularTestRunnerWindow::Construct(const FArguments& InArgs)
 
 	ViewModel->OnDataChanged.AddSP(this, &SModularTestRunnerWindow::OnDataChanged);
 	ViewModel->OnRunStateChanged.AddSP(this, &SModularTestRunnerWindow::OnRunStateChanged);
+	ViewModel->OnRunDispatched.AddSP(this, &SModularTestRunnerWindow::HandleRunDispatched);
+	ViewModel->OnRunTestStateChanged.AddSP(this, &SModularTestRunnerWindow::HandleRunTestStateChanged);
+	ViewModel->OnRunPhaseEvent.AddSP(this, &SModularTestRunnerWindow::HandleRunPhaseEvent);
 
 	ViewModel->SetVisibilityFilter([this](const TSharedPtr<FTestItemBase>& Item) { return IsItemVisibleForScope(Item); });
 
@@ -498,9 +489,14 @@ SModularTestRunnerWindow::~SModularTestRunnerWindow()
 
 	if (ViewModel.IsValid())
 	{
-		ViewModel->CancelTests();
+		// Detach first: the cancel path fires run events, and a half-destroyed window has no business handling them.
 		ViewModel->OnDataChanged.RemoveAll(this);
 		ViewModel->OnRunStateChanged.RemoveAll(this);
+		ViewModel->OnRunDispatched.RemoveAll(this);
+		ViewModel->OnRunTestStateChanged.RemoveAll(this);
+		ViewModel->OnRunPhaseEvent.RemoveAll(this);
+
+		ViewModel->CancelTests();
 		ViewModel->SetVisibilityFilter({});
 	}
 }
@@ -530,7 +526,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(FTestItemPtr Item,
 	.Padding(4.f, 0.f, 4.f, 0.f)
 	[
 		TSharedRef<SWidget>(SNew(SImage)
-		.Image_Lambda([Item]() { return ModularTestRunnerWindow::Private::GetStatusIcon(Item->GetStatus()); }))
+		.Image_Lambda([Item]() { return ModularTestRunnerUICore::GetTestStatusBrush(Item->GetStatus()); }))
 	]
 
 	// Label
@@ -1280,18 +1276,47 @@ void SModularTestRunnerWindow::HandleRunConfigAccepted()
 	// A re-dispatch inside the poll gap would otherwise inherit the cancelled run's flag for its whole duration.
 	bCancelRequested = false;
 
-	FModularTestRunTabConfig TabConfig;
-	TabConfig.CheckedTestCount = ViewModel->GetCheckedTestItemsCount();
-	TabConfig.RunCount = ViewModel->GetRunCount();
-	TabConfig.Backend = ViewModel->GetBackend();
-	TabConfig.StartedAt = FDateTime::Now();
-
+	// The tab rides the dispatch manifest broadcast, so a refused dispatch never mints one.
 	ViewModel->RunCheckedTests();
+}
 
-	// The flag only reflects synchronous refusals; the runner can still refuse async after it is set, which is why a never-reporting tab stays closable.
-	if (RunTabs.IsValid() && ViewModel->IsRunning())
+void SModularTestRunnerWindow::HandleRunDispatched(const ModularTestRunnerUICore::FRunManifest& Manifest)
+{
+	if (!RunTabs.IsValid())
 	{
-		RunTabs->AddRunTab(TabConfig);
+		return;
+	}
+
+	int32 DispatchedTestCount = 0;
+	for (const ModularTestRunnerUICore::FRunManifestRow& Row : Manifest.Rows)
+	{
+		if (Row.Kind == ModularTestRunnerUICore::ERunManifestRowKind::Test && Row.Dispatch == ModularTestRunnerUICore::ERunManifestDispatch::Dispatched)
+		{
+			++DispatchedTestCount;
+		}
+	}
+
+	FModularTestRunTabConfig TabConfig;
+	TabConfig.CheckedTestCount = DispatchedTestCount;
+	TabConfig.RunCount = Manifest.RunCount;
+	TabConfig.Backend = ViewModel->GetBackend();
+
+	RunTabs->AddRunTab(TabConfig, Manifest);
+}
+
+void SModularTestRunnerWindow::HandleRunTestStateChanged(const ModularTestRunnerUICore::FRunTestState& State)
+{
+	if (RunTabs.IsValid())
+	{
+		RunTabs->RouteTestState(State);
+	}
+}
+
+void SModularTestRunnerWindow::HandleRunPhaseEvent(const FModularTestPhaseEvent& Event)
+{
+	if (RunTabs.IsValid())
+	{
+		RunTabs->RoutePhaseEvent(Event);
 	}
 }
 
@@ -1439,9 +1464,10 @@ FSlateColor SModularTestRunnerWindow::GetRunAutomationIconColor() const
 
 TSharedPtr<SWidget> SModularTestRunnerWindow::OnContextMenuOpening() const
 {
+	// An empty widget still opens as a menu; only an invalid pointer tells the view there is no menu to show.
 	if (!TreeView.IsValid() || TreeView->GetNumItemsSelected() <= 0)
 	{
-		return SNullWidget::NullWidget;
+		return nullptr;
 	}
 
 	TArray<FTestItemPtr> MountableSelection;
@@ -1503,7 +1529,7 @@ TSharedPtr<SWidget> SModularTestRunnerWindow::OnLogContextMenuOpening() const
 {
 	if (!LogListView.IsValid() || LogListView->GetNumItemsSelected() <= 0)
 	{
-		return SNullWidget::NullWidget;
+		return nullptr;
 	}
 
 	FMenuBuilder MenuBuilder(/*bShouldCloseAfterMenuSelection*/ true, nullptr);

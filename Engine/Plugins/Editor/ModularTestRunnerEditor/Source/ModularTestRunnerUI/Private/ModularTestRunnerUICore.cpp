@@ -6,6 +6,7 @@
 #include "ModularTestLiveEvents.h"
 #include "ModularTestLiveStatus.h"
 #include "ModularTestRunner.h"
+#include "ModularTestRunnerStyle.h"
 #include "TestItems.h"
 
 #include "Containers/VersePath.h"
@@ -55,6 +56,8 @@ namespace ModularTestRunnerUICore::Private
 	constexpr double HeadlineElapsedMinSeconds = 5.0;
 
 	constexpr int32 HeadlineActivityMaxChars = 96;
+
+	constexpr int32 RunScopeLabelMaxChars = 40;
 
 	constexpr double PhaseBudgetHardStopMultiplier = 3.0;
 
@@ -170,12 +173,14 @@ namespace ModularTestRunnerUICore
 		return RegisteredPath.Replace(TEXT(" "), TEXT("_"));
 	}
 
-	// Skips report bSuccessful=true; the executor's skip marker is the Info entry text.
+	// Skips report bSuccessful=true; the marker is the entry text, and a skip cascaded from a failed phase types it Warning.
 	bool HasSkipEntry(const FAutomationTestExecutionInfo& Info)
 	{
 		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
 		{
-			if (Entry.Event.Type == EAutomationEventType::Info && (Entry.Event.Message == TEXT("Skipped") || Entry.Event.Message.StartsWith(TEXT("Skipped: "))))
+			const bool bMarkerType = Entry.Event.Type == EAutomationEventType::Info || Entry.Event.Type == EAutomationEventType::Warning;
+
+			if (bMarkerType && (Entry.Event.Message == TEXT("Skipped") || Entry.Event.Message.StartsWith(TEXT("Skipped: "))))
 			{
 				return true;
 			}
@@ -198,12 +203,42 @@ namespace ModularTestRunnerUICore
 		return false;
 	}
 
+	bool HasWarningEntry(const FAutomationTestExecutionInfo& Info)
+	{
+		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
+		{
+			if (Entry.Event.Type == EAutomationEventType::Warning)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
 	// Specs map every inner path to one item; keep the strongest result (Fail beats Success beats Skipped).
 	EAutomationState MergeTestStatus(EAutomationState CurrentStatus, EAutomationState NewStatus)
 	{
 		const bool bKeepCurrent = CurrentStatus == EAutomationState::Fail || (CurrentStatus == EAutomationState::Success && NewStatus == EAutomationState::Skipped);
 
 		return bKeepCurrent ? CurrentStatus : NewStatus;
+	}
+
+	const FSlateBrush* GetTestStatusBrush(EAutomationState Status)
+	{
+		switch (Status)
+		{
+		case EAutomationState::Success: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.Success");
+		case EAutomationState::Fail: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.Fail");
+		case EAutomationState::InProcess: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.InProcess");
+		case EAutomationState::Skipped: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.Skipped");
+		default: return FModularTestRunnerStyle::Get().GetBrush("ModularTestRunner.NotRun");
+		}
+	}
+
+	FString DescribeRunOutcome(EModularTestPhaseOutcome Outcome)
+	{
+		return FString::Printf(TEXT("Run %ls"), Private::OutcomeDisplayText(Outcome));
 	}
 
 	TSharedPtr<FTestItemBase> LookupByBroadcastKey(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const FString& FullName)
@@ -420,6 +455,212 @@ namespace ModularTestRunnerUICore
 		return CheckedRunPaths;
 	}
 
+	FRunManifest BuildRunManifest(const TMap<FString, TSharedPtr<FTestItemBase>>& TestItemsByBroadcastKey, const TSet<FString>& CheckedRunPaths, const TArray<TSharedPtr<FTestItemBase>>& VisibleCheckedTests, const TFunction<bool(const FTestCaseItem&)>& IsApplicable)
+	{
+		FRunManifest Manifest;
+
+		TSet<const FTestItemBase*> RoutedItems;
+		TSet<FString> LifecycleRawSetupPaths;
+		TSet<FString> LifecycleSetupKeys;
+
+		for (const FString& CheckedRunPath : CheckedRunPaths)
+		{
+			const TSharedPtr<FTestItemBase> Item = TestItemsByBroadcastKey.FindRef(CheckedRunPath);
+			if (!Item.IsValid() || Item->GetType() != FTestItemBase::Test)
+			{
+				continue;
+			}
+
+			RoutedItems.Add(Item.Get());
+
+			const FTestCaseDetails Details = static_cast<const FTestCaseItem&>(*Item).GetDetails();
+
+			FRunManifestRow Row;
+			Row.BroadcastKey = CheckedRunPath;
+			Row.RegisteredPath = MakeRegisteredTestPath(Item);
+			Row.DisplayName = Item->GetDisplayName();
+			Row.SuiteDisplayName = Details.SuiteName;
+			Row.PluginName = Details.PluginName;
+			Manifest.Rows.Add(MoveTemp(Row));
+
+			// Lifecycle results arrive on executor-synthesized keys, one pair per suite bucket with a dispatched test.
+			// The executor collides lifecycle registration on raw paths, so one pair lands per raw bucket, not per normalized key.
+			const FString RawSetupPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), *Details.PluginName, *Details.SuiteName);
+			if (!LifecycleRawSetupPaths.Contains(RawSetupPath))
+			{
+				LifecycleRawSetupPaths.Add(RawSetupPath);
+
+				// A normalization twin's pair still dispatches, but its results land on the first owner's keys and cannot route here.
+				const FString SetupKey = MakeBroadcastKey(RawSetupPath);
+				const bool bKeyCollision = LifecycleSetupKeys.Contains(SetupKey);
+				if (!bKeyCollision)
+				{
+					LifecycleSetupKeys.Add(SetupKey);
+				}
+
+				const FString RawTeardownPath = FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteTeardown"), *Details.PluginName, *Details.SuiteName);
+
+				FRunManifestRow SetupRow;
+				SetupRow.BroadcastKey = bKeyCollision ? FString() : SetupKey;
+				SetupRow.RegisteredPath = RawSetupPath;
+				SetupRow.DisplayName = TEXT("SuiteSetup");
+				SetupRow.SuiteDisplayName = Details.SuiteName;
+				SetupRow.PluginName = Details.PluginName;
+				SetupRow.Kind = ERunManifestRowKind::SuiteSetup;
+				SetupRow.Dispatch = bKeyCollision ? ERunManifestDispatch::CollisionExcluded : ERunManifestDispatch::Dispatched;
+				Manifest.Rows.Add(MoveTemp(SetupRow));
+
+				FRunManifestRow TeardownRow;
+				TeardownRow.BroadcastKey = bKeyCollision ? FString() : MakeBroadcastKey(RawTeardownPath);
+				TeardownRow.RegisteredPath = RawTeardownPath;
+				TeardownRow.DisplayName = TEXT("SuiteTeardown");
+				TeardownRow.SuiteDisplayName = Details.SuiteName;
+				TeardownRow.PluginName = Details.PluginName;
+				TeardownRow.Kind = ERunManifestRowKind::SuiteTeardown;
+				TeardownRow.Dispatch = bKeyCollision ? ERunManifestDispatch::CollisionExcluded : ERunManifestDispatch::Dispatched;
+				Manifest.Rows.Add(MoveTemp(TeardownRow));
+			}
+		}
+
+		// A checked visible leaf that no dispatched key routes to was refused its key by normalization, unless context excluded it first.
+		for (const TSharedPtr<FTestItemBase>& CheckedTest : VisibleCheckedTests)
+		{
+			if (!CheckedTest.IsValid() || CheckedTest->GetType() != FTestItemBase::Test || RoutedItems.Contains(CheckedTest.Get()))
+			{
+				continue;
+			}
+
+			const FTestCaseItem& Leaf = static_cast<const FTestCaseItem&>(*CheckedTest);
+			const FTestCaseDetails Details = Leaf.GetDetails();
+
+			// A collision casualty normalizes onto the winner's key, so a not-dispatched row carries no key at all.
+			FRunManifestRow Row;
+			Row.RegisteredPath = MakeRegisteredTestPath(CheckedTest);
+			Row.DisplayName = CheckedTest->GetDisplayName();
+			Row.SuiteDisplayName = Details.SuiteName;
+			Row.PluginName = Details.PluginName;
+			Row.Dispatch = IsApplicable(Leaf) ? ERunManifestDispatch::CollisionExcluded : ERunManifestDispatch::ContextExcluded;
+			Manifest.Rows.Add(MoveTemp(Row));
+		}
+
+		return Manifest;
+	}
+
+	FString FormatRunTabProgress(int32 CompletedTests, int32 TotalTests, int32 RunCount)
+	{
+		if (TotalTests <= 0)
+		{
+			return FString();
+		}
+
+		// The snapshot counts suite lifecycle work alongside tests, so this total is never the test count the chips report.
+		if (RunCount <= 1)
+		{
+			return FString::Printf(TEXT("%d / %d checks"), CompletedTests, TotalTests);
+		}
+
+		// The snapshot accumulates completions across passes while its total names one pass; divide to recover the boundary.
+		const int32 PassIndex = CompletedTests >= TotalTests * RunCount ? RunCount : CompletedTests / TotalTests + 1;
+		const int32 CompletedInPass = CompletedTests - (PassIndex - 1) * TotalTests;
+
+		return FString::Printf(TEXT("pass %d/%d - %d / %d checks"), PassIndex, RunCount, CompletedInPass, TotalTests);
+	}
+
+	FString ComputeRunScopeLabel(const FRunManifest& Manifest)
+	{
+		const FRunManifestRow* SoleRow = nullptr;
+		int32 DispatchedTestCount = 0;
+		bool bSingleSuite = true;
+		FString SuiteScopeKey;
+		FString SuiteScopeLabel;
+
+		for (const FRunManifestRow& Row : Manifest.Rows)
+		{
+			if (Row.Kind != ERunManifestRowKind::Test || Row.Dispatch != ERunManifestDispatch::Dispatched)
+			{
+				continue;
+			}
+
+			++DispatchedTestCount;
+			SoleRow = &Row;
+
+			const FString RowSuiteKey = Row.PluginName + TEXT("/") + Row.SuiteDisplayName;
+			if (SuiteScopeKey.IsEmpty())
+			{
+				SuiteScopeKey = RowSuiteKey;
+				SuiteScopeLabel = Row.SuiteDisplayName;
+			}
+			else if (SuiteScopeKey != RowSuiteKey)
+			{
+				bSingleSuite = false;
+			}
+		}
+
+		if (DispatchedTestCount == 0)
+		{
+			return FString();
+		}
+
+		if (DispatchedTestCount == 1)
+		{
+			FString Label = SoleRow->DisplayName;
+
+			// Spec inner paths are sentence-length; a tab label has to stay a tab label.
+			if (Label.Len() > Private::RunScopeLabelMaxChars)
+			{
+				Label = Label.Left(Private::RunScopeLabelMaxChars - 3) + TEXT("...");
+			}
+
+			return Label;
+		}
+
+		if (bSingleSuite)
+		{
+			return SuiteScopeLabel;
+		}
+
+		return FString::Printf(TEXT("%d tests"), DispatchedTestCount);
+	}
+
+	FString DescribeManifestRowExclusion(ERunManifestDispatch Dispatch)
+	{
+		switch (Dispatch)
+		{
+		case ERunManifestDispatch::Dispatched:
+			return FString();
+		case ERunManifestDispatch::ContextExcluded:
+			return TEXT("not dispatched: context");
+		case ERunManifestDispatch::CollisionExcluded:
+			return TEXT("not dispatched: name collision");
+		}
+
+		return FString();
+	}
+
+	FString MakeFirstErrorExcerpt(const TArray<FTestLogMessage>& Entries, int32 MaxChars)
+	{
+		for (const FTestLogMessage& Entry : Entries)
+		{
+			if (Entry.Type != EAutomationEventType::Error)
+			{
+				continue;
+			}
+
+			FString Excerpt = Entry.Text;
+			Excerpt.ReplaceInline(TEXT("\r"), TEXT(""));
+			Excerpt.ReplaceInline(TEXT("\n"), TEXT(" "));
+
+			if (Excerpt.Len() > MaxChars)
+			{
+				Excerpt = Excerpt.Left(FMath::Max(MaxChars - 3, 0)) + TEXT("...");
+			}
+
+			return Excerpt;
+		}
+
+		return FString();
+	}
+
 	void AccumulateTestEnd(FRunTally& Tally, EAutomationState NewStatus, const FString& PluginName, bool bIsExpectedFailure)
 	{
 		++Tally.Total;
@@ -472,24 +713,6 @@ namespace ModularTestRunnerUICore
 		Tally = FRunTally{};
 
 		return true;
-	}
-
-	FString MakeRunResultLine(const FString& FullPath, const FString& PluginName, EAutomationState Status, double DurationSeconds)
-	{
-		FString ResultPath = FullPath;
-		ResultPath.RemoveFromStart(FString::Printf(TEXT("ModularTest.%ls."), *PluginName));
-
-		const TCHAR* StatusLabel = TEXT("Success");
-		if (Status == EAutomationState::Fail)
-		{
-			StatusLabel = TEXT("Fail");
-		}
-		else if (Status == EAutomationState::Skipped)
-		{
-			StatusLabel = TEXT("Skipped");
-		}
-
-		return FString::Printf(TEXT("%ls: %ls (%.2fs)"), *ResultPath, StatusLabel, DurationSeconds);
 	}
 
 	void ResetForRun(FRunTally& Tally, const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TArray<TSharedPtr<FTestItemBase>>& CheckedTests, const TSet<FString>& CheckedPluginNames)
@@ -945,23 +1168,22 @@ namespace ModularTestRunnerUICore
 		return FText::GetEmpty();
 	}
 
-	FString FormatPhaseEventLine(const FModularTestPhaseEvent& Event, const FDateTime& Now)
+	FString FormatPhaseEventBody(const FModularTestPhaseEvent& Event)
 	{
-		const FString Stamp = Now.ToString(TEXT("%H:%M:%S"));
 		const FString SuiteBracket = Private::MakeSuiteBracket(Event.SuiteDisplayName);
 
 		switch (Event.Type)
 		{
 		case EModularTestPhaseEventType::RunStarted:
-			return FString::Printf(TEXT("%ls Run started"), *Stamp);
+			return TEXT("Run started");
 		case EModularTestPhaseEventType::PhaseStarted:
-			return FString::Printf(TEXT("%ls %ls%ls started"), *Stamp, *SuiteBracket, *Event.PhaseDisplayName);
+			return FString::Printf(TEXT("%ls%ls started"), *SuiteBracket, *Event.PhaseDisplayName);
 		case EModularTestPhaseEventType::Milestone:
-			return FString::Printf(TEXT("%ls %ls%ls (%.1fs)"), *Stamp, *SuiteBracket, *Event.MilestoneText, Event.DurationSeconds);
+			return FString::Printf(TEXT("%ls%ls (%.1fs)"), *SuiteBracket, *Event.MilestoneText, Event.DurationSeconds);
 		case EModularTestPhaseEventType::PhaseCompleted:
-			return FString::Printf(TEXT("%ls %ls%ls %ls (%.1fs)"), *Stamp, *SuiteBracket, *Event.PhaseDisplayName, Private::OutcomeDisplayText(Event.Outcome), Event.DurationSeconds);
+			return FString::Printf(TEXT("%ls%ls %ls (%.1fs)"), *SuiteBracket, *Event.PhaseDisplayName, Private::OutcomeDisplayText(Event.Outcome), Event.DurationSeconds);
 		case EModularTestPhaseEventType::RunCompleted:
-			return FString::Printf(TEXT("%ls Run %ls (%.1fs)"), *Stamp, Private::OutcomeDisplayText(Event.Outcome), Event.DurationSeconds);
+			return FString::Printf(TEXT("Run %ls (%.1fs)"), Private::OutcomeDisplayText(Event.Outcome), Event.DurationSeconds);
 		}
 
 		return FString();

@@ -60,8 +60,9 @@ void FModularTestRunnerStyle::Init()
 	}
 
 	// The automation window's Skipped glyph reads as a pass at a glance; a tinted minus-circle does not.
+	// Gray, not Warning: a skip is deliberate, and yellow belongs to warnings alone.
 	FSlateBrush* SkippedBrush = new FSlateBrush(*FAppStyle::Get().GetBrush("Icons.MinusCircle"));
-	SkippedBrush->TintColor = FStyleColors::Warning;
+	SkippedBrush->TintColor = FStyleColors::AccentGray;
 	Set("ModularTestRunner.Skipped", SkippedBrush);
 
 	Set("ModularTestRunner.TagChip", new FSlateColorBrush(FStyleColors::Recessed));

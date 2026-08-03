@@ -16,9 +16,11 @@
 
 #include "ModularTestRunnerUIWidgetSpec.generated.h"
 
+class FAutomationTestBase;
 class FModularTestViewModel;
 class SCheckBox;
 class SWindow;
+struct FModularTestPhaseEvent;
 
 #if WITH_MODULAR_TEST_RUNNER
 
@@ -82,6 +84,11 @@ public:
 	// Nothing else reaches the viewmodel's run flag without dispatching a real run, and the Stop path only exists while it is set.
 	static void SetViewModelRunning(SModularTestRunnerWindow& Window, bool bRunning);
 
+	// The live framework hooks fire only for real dispatches, so tests feed the viewmodel's handlers directly.
+	static void DriveViewModelPhaseEvent(FModularTestViewModel& ViewModel, const FModularTestPhaseEvent& Event);
+	static void DriveViewModelTestStart(FModularTestViewModel& ViewModel, FAutomationTestBase* StartedTest);
+	static void DriveViewModelTestEnd(FModularTestViewModel& ViewModel, FAutomationTestBase* CompletedTest);
+
 	// The window destructor cancels the runner via its viewmodel; detach it at teardown so tests do not cancel their own live run.
 	static void ReleaseViewModel(SModularTestRunnerWindow& Window);
 };
@@ -97,6 +104,8 @@ public:
 	static FString GetRunTabLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetRunTabHeaderText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FText GetRunTabProgressText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static EVisibility GetRunTabProgressVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FText GetRunTabElapsedText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static bool CanCloseRunTab(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void ClickCloseRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static void SelectRunTab(SModularTestRunTabs& Tabs, int32 EntryIndex);
@@ -104,6 +113,25 @@ public:
 	static EVisibility GetStopButtonVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 	static FReply ClickStop(SModularTestRunTabs& Tabs);
 	static bool IsStopRunRequestedBound(const SModularTestRunTabs& Tabs);
+	static const FModularTestRunRowState* FindRowState(const SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
+	static int32 GetManifestGroupCount(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FString GetManifestGroupLabel(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
+	static TArray<FString> GetManifestGroupRowNames(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 GroupIndex);
+
+	static int32 GetLogNodeCount(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static const FModularTestRunLogNode& GetLogNode(const SModularTestRunTabs& Tabs, int32 EntryIndex, int32 NodeIndex);
+	static int32 GetFilteredLogNodeCount(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static int32 GetLogKindCount(const SModularTestRunTabs& Tabs, int32 EntryIndex, EModularTestRunLogKind Kind);
+	static void ToggleLogKind(SModularTestRunTabs& Tabs, int32 EntryIndex, EModularTestRunLogKind Kind, bool bShow);
+	static void EvictLogNodes(SModularTestRunTabs& Tabs, int32 EntryIndex, int32 MaxNodes, int32 EvictionChunk);
+	static void SetLogScope(SModularTestRunTabs& Tabs, int32 EntryIndex, const FString& BroadcastKey);
+	static const FModularTestLiveStatus& GetEntryLiveSnapshot(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static int32 GetRunTabCompletedTests(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static bool HasTerminalOutcome(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FText GetRunTabOutcomeText(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static EVisibility GetRunTabOutcomeVisibility(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static const FSlateBrush* GetRunTabOutcomeBrush(const SModularTestRunTabs& Tabs, int32 EntryIndex);
+	static FModularTestRunTabTally GetRunTabTally(const SModularTestRunTabs& Tabs, int32 EntryIndex);
 };
 
 // The dialog befriends this class so tests drive its buttons and controls directly, without Slate input simulation.
@@ -158,4 +186,24 @@ class UModularTestRunnerUIServerOnlySuite : public UModularTestSuite
 
 public:
 	virtual EMTFTestContext GetSupportedContexts_Implementation() const override;
+};
+
+// Abstract keeps this fixture out of test discovery; the spec reads it only as a CDO for a suite whose display name carries spaces.
+UCLASS(Abstract)
+class UModularTestRunnerUISpacedSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual FText GetDisplayName_Implementation() const override;
+};
+
+// Abstract keeps this fixture out of test discovery; its display name is the spaced fixture's normalization twin.
+UCLASS(Abstract)
+class UModularTestRunnerUIUnderscoredSuite : public UModularTestSuite
+{
+	GENERATED_BODY()
+
+public:
+	virtual FText GetDisplayName_Implementation() const override;
 };

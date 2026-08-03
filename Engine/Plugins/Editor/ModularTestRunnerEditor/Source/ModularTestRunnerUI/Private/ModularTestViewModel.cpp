@@ -216,6 +216,12 @@ void FModularTestViewModel::OnAfterAllTests()
 
 void FModularTestViewModel::OnTestStart(FAutomationTestBase* StartedTest) const
 {
+	// Broadcast for every automation start, not just tree rows: run-tab consumers filter by their own manifest.
+	ModularTestRunnerUICore::FRunTestState RunState;
+	RunState.BroadcastKey = StartedTest->GetTestFullName();
+	RunState.Status = EAutomationState::InProcess;
+	OnRunTestStateChanged.Broadcast(RunState);
+
 	if (const TSharedPtr<FTestItemBase> Test = GetTestByFullName(StartedTest->GetTestFullName()))
 	{
 		Test->SetStatus(EAutomationState::InProcess);
@@ -228,14 +234,25 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 	FAutomationTestExecutionInfo OutInfo;
 	CompletedTest->GetExecutionInfo(OutInfo);
 
+	EAutomationState NewStatus = OutInfo.bSuccessful ? EAutomationState::Success : EAutomationState::Fail;
+	if (OutInfo.bSuccessful && ModularTestRunnerUICore::HasSkipEntry(OutInfo))
+	{
+		NewStatus = EAutomationState::Skipped;
+	}
+
+	// Broadcast for every automation end, not just tree rows: run-tab consumers filter by their own manifest.
+	ModularTestRunnerUICore::FRunTestState RunState;
+	RunState.BroadcastKey = CompletedTest->GetTestFullName();
+	RunState.Status = NewStatus;
+	RunState.DurationSeconds = OutInfo.Duration;
+	// A skip's own marker is a warning entry, so a skipped test would otherwise badge as a warned pass.
+	RunState.bHasWarnings = OutInfo.bSuccessful && NewStatus != EAutomationState::Skipped && ModularTestRunnerUICore::HasWarningEntry(OutInfo);
+	RunState.Entries = ModularTestRunnerUICore::TranslateExecutionEntries(OutInfo);
+	OnRunTestStateChanged.Broadcast(RunState);
+
+	// Run-scoped lines live on the run tabs; the tree keeps only the status a row paints with.
 	if (const TSharedPtr<FTestItemBase> Test = GetTestByFullName(CompletedTest->GetTestFullName()))
 	{
-		EAutomationState NewStatus = OutInfo.bSuccessful ? EAutomationState::Success : EAutomationState::Fail;
-		if (OutInfo.bSuccessful && ModularTestRunnerUICore::HasSkipEntry(OutInfo))
-		{
-			NewStatus = EAutomationState::Skipped;
-		}
-
 		const EAutomationState CurrentStatus = Test->GetStatus();
 		const EAutomationState MergedStatus = ModularTestRunnerUICore::MergeTestStatus(CurrentStatus, NewStatus);
 		if (MergedStatus != CurrentStatus)
@@ -251,77 +268,13 @@ void FModularTestViewModel::OnTestEnd(FAutomationTestBase* CompletedTest) const
 			ModularTestRunnerUICore::AccumulateTestEnd(RunTally, NewStatus, Test->GetPluginName(), bIsExpectedFailure);
 		}
 
-		const FText Message = FText::Format(NSLOCTEXT("ModularTestRunnerWindow", "CompletionMessage", "Completed in {0} seconds."), {OutInfo.Duration });
-		Test->AddMessageLog(FTestLogMessage{ Message.ToString(), EAutomationEventType::Info });
-		for (const FTestLogMessage& EntryMessage : ModularTestRunnerUICore::TranslateExecutionEntries(OutInfo))
-		{
-			Test->AddMessageLog(EntryMessage);
-		}
-
-		AppendRunSummaryLine(*Test, CompletedTest->GetTestFullName(), NewStatus, OutInfo.Duration);
-
 		OnDataChanged.Broadcast();
-	}
-}
-
-void FModularTestViewModel::AppendRunSummaryLine(const FTestItemBase& Test, const FString& TestFullName, EAutomationState CompletionStatus, double DurationSeconds) const
-{
-	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
-	{
-		if (Root.IsValid() && Root->GetPluginName() == Test.GetPluginName())
-		{
-			const FString Summary = ModularTestRunnerUICore::MakeRunResultLine(TestFullName, Test.GetPluginName(), CompletionStatus, DurationSeconds);
-			Root->AddMessageLog(FTestLogMessage{ Summary, CompletionStatus == EAutomationState::Fail ? EAutomationEventType::Error : EAutomationEventType::Info });
-			return;
-		}
 	}
 }
 
 void FModularTestViewModel::HandlePhaseEvent(const FModularTestPhaseEvent& Event) const
 {
-	// Outcome defaults to Completed on every event, so only a completion may be read for severity.
-	const bool bCompletion = Event.Type == EModularTestPhaseEventType::PhaseCompleted || Event.Type == EModularTestPhaseEventType::RunCompleted;
-	const bool bLoudOutcome = bCompletion && (Event.Outcome == EModularTestPhaseOutcome::Failed || Event.Outcome == EModularTestPhaseOutcome::TimedOut);
-
-	const FTestLogMessage Message{ ModularTestRunnerUICore::FormatPhaseEventLine(Event, FDateTime::Now()), bLoudOutcome ? EAutomationEventType::Error : EAutomationEventType::Info };
-
-	// Run boundaries, and any milestone emitted outside a phase, name no plugin and belong on every root.
-	const bool bAllRoots = Event.PluginName.IsEmpty();
-
-	bool bAppendedLine = false;
-
-	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
-	{
-		if (!Root.IsValid() || (!bAllRoots && Root->GetPluginName() != Event.PluginName))
-		{
-			continue;
-		}
-
-		Root->AddMessageLog(Message);
-		bAppendedLine = true;
-
-		if (!bAllRoots)
-		{
-			break;
-		}
-	}
-
-	if (!bAllRoots && !Event.SuiteDisplayName.IsEmpty())
-	{
-		// Both lifecycle keys resolve to the same suite row, so the setup key stands in for any phase.
-		const FString SuiteKey = ModularTestRunnerUICore::MakeBroadcastKey(FString::Printf(TEXT("ModularTest.%ls.%ls.SuiteSetup"), *Event.PluginName, *Event.SuiteDisplayName));
-		if (const TSharedPtr<FTestItemBase> SuiteItem = GetTestByFullName(SuiteKey))
-		{
-			SuiteItem->AddMessageLog(Message);
-			bAppendedLine = true;
-		}
-	}
-
-	// Each broadcast costs a full filter pass and an expansion re-apply, so an event that reached no row must not pay for one.
-	if (bAppendedLine)
-	{
-		OnDataChanged.Broadcast();
-	}
+	OnRunPhaseEvent.Broadcast(Event);
 }
 
 void FModularTestViewModel::Refresh()
@@ -920,6 +873,10 @@ void FModularTestViewModel::RunCheckedTests()
 	// Filtering by the items' exact registered paths keeps the dispatch identical to the Run button's count.
 	TSet<FString> CheckedRunPaths = ModularTestRunnerUICore::BuildCheckedRunPaths(TestItems, IsApplicable, VisibilityFilter);
 
+	// Captured from the same set the dispatch filter consumes, so the manifest mirrors exactly what dispatches.
+	ModularTestRunnerUICore::FRunManifest Manifest = ModularTestRunnerUICore::BuildRunManifest(TestItems, CheckedRunPaths, VisibleCheckedTests, IsApplicable);
+	Manifest.RunCount = RunCount;
+
 	FModularTestRunParams Params;
 	Params.PluginNames = CheckedPlugins;
 	Params.RunCount = RunCount;
@@ -932,6 +889,17 @@ void FModularTestViewModel::RunCheckedTests()
 	Running = true;
 	IsBeforeAllTestsCalled = false;
 	FModularTestRunner::RunTests(MoveTemp(Params));
+
+	// RunTests can refuse internally without a signal; a sync refusal leaves no dispatch in flight to observe.
+	// A refusal that lands after async discovery is not detectable here; that tab stays closable by hand instead.
+	if (!ModularTestRunnerUICore::IsAutomationDispatchBusyForUI() && !FModularTestRunner::IsDiscovering())
+	{
+		// Nothing fires OnAfterAllTests for a run that never started, so the run gate must reopen here.
+		Running = false;
+		return;
+	}
+
+	OnRunDispatched.Broadcast(Manifest);
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER

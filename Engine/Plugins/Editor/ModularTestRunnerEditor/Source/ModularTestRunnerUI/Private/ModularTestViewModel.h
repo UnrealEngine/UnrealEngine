@@ -68,6 +68,15 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnRunStateChanged);
 	FOnRunStateChanged OnRunStateChanged;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRunDispatched, const ModularTestRunnerUICore::FRunManifest&);
+	FOnRunDispatched OnRunDispatched;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRunTestStateChanged, const ModularTestRunnerUICore::FRunTestState&);
+	FOnRunTestStateChanged OnRunTestStateChanged;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRunPhaseEvent, const FModularTestPhaseEvent&);
+	FOnRunPhaseEvent OnRunPhaseEvent;
+
 private:
 	// The editor-context test companion seeds the tree and drives the live-event handler directly.
 	friend class FModularTestViewModelTestAccessor;
@@ -77,10 +86,9 @@ private:
 
 	void OnBeforeAllTests();
 	void OnAfterAllTests();
-	void OnTestStart(FAutomationTestBase* StartedTest) const;
-	void OnTestEnd(FAutomationTestBase* CompletedTest) const;
+	MODULARTESTRUNNERUI_API void OnTestStart(FAutomationTestBase* StartedTest) const;
+	MODULARTESTRUNNERUI_API void OnTestEnd(FAutomationTestBase* CompletedTest) const;
 	MODULARTESTRUNNERUI_API void HandlePhaseEvent(const FModularTestPhaseEvent& Event) const;
-	void AppendRunSummaryLine(const FTestItemBase& Test, const FString& TestFullName, EAutomationState CompletionStatus, double DurationSeconds) const;
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
