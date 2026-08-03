@@ -7,8 +7,11 @@
 #include "DataStorage/Handles.h"
 #include "Features/IModularFeature.h"
 #include "UObject/NameTypes.h"
+#include "VerseVM/VVMVerseAccessSpecifier.h"
 
 #define UE_API TEDSVERSEPATHREGISTRY_API
+
+class UClass;
 
 namespace UE::Editor::DataStorage
 {
@@ -105,6 +108,63 @@ namespace UE::Editor::DataStorage
 	 *     FVersePath::TryMake's NormalizeDomainCase.
 	 */
 	UE_API FString NormalizeVersePathForLookup(FStringView Path);
+
+	/** Set access levels for a newly created VersePath class row. */
+	struct FVersePathClassRowParams
+	{
+		EVerseAccessLevel ReadAccess        = EVerseAccessLevel::Public;
+		EVerseAccessLevel ConstructorAccess = EVerseAccessLevel::Internal;
+
+		// Set when the levels above came from an asset's persisted policy rather than these defaults.
+		bool bAuthored = false;
+
+		// Scope module paths granted read access; only meaningful when ReadAccess is Scoped.
+		TArray<FString> ReadGrantPaths;
+
+		// Scope module paths granted construct access; only meaningful when ConstructorAccess is Scoped.
+		TArray<FString> ConstructGrantPaths;
+	};
+
+	/**
+	 * Finds or creates the Verse path row for Class and sets Params on it. Returns a compile-adopted
+	 * class row untouched, promotes a Domain or Undetermined stub, and returns InvalidRowHandle on a
+	 * collision with any other kind, an invalid Verse path, or when TEDS is not ready.
+	 * For a prefab class, member rows are reconciled via SyncVersePathClassMemberRows before
+	 * returning; a compile-adopted class row bypasses that as well. Game thread only.
+	 */
+	UE_API RowHandle CreateVersePathClassRow(
+		ICoreProvider& Storage, const UClass& Class, const FVersePathClassRowParams& Params = {});
+
+	/**
+	 * Reconciles the Data kind member rows under Class's Verse path row with the class CDO's
+	 * current OwnedEntities and Components arrays: missing member rows are created (mirroring the
+	 * Verse compile path's shape: field table, ReadAccess Internal, ChildOf to the class row),
+	 * existing ones have their name segment and read access refreshed, and stale ones are removed
+	 * together with their key mappings. Rows adopted by a compile (non-zero
+	 * FVersePathRegistryHandleColumn) are never touched and rows targeted by a grant relation are
+	 * never removed. Does nothing when Class has no mapped row, is not a prefab, or has no CDO.
+	 * Safe to call on every edit of the prefab's members. Game thread only.
+	 */
+	UE_API void SyncVersePathClassMemberRows(ICoreProvider& Storage, const UClass& Class);
+
+	/**
+	 * Moves the row mapped at OldVersePath to Class's current Verse path and recomputes the name
+	 * segment, ancestry and Epic internal tag; the access columns are left alone. OldVersePath need
+	 * not be normalized. Returns InvalidRowHandle when the destination is occupied by a different
+	 * live row or no live row is mapped at OldVersePath. Descendant rows keep their ChildOf edges
+	 * and are re-keyed under the new path; a descendant whose destination key is occupied loses its
+	 * old mapping instead of clobbering the occupant. Game thread only.
+	 */
+	UE_API RowHandle RenameVersePathClassRow(
+		ICoreProvider& Storage, FStringView OldVersePath, const UClass& Class);
+
+	/**
+	 * Removes the row at VersePath and its mapping. A row that is not a class row, was adopted by a
+	 * compile (non-zero FVersePathRegistryHandleColumn), or is the target of any grant relation is
+	 * left in place. Descendant rows are destroyed by the VersePathChildOf cascade; only their key
+	 * mappings are removed here, since the cascade does not clean those up. Game thread only.
+	 */
+	UE_API void RemoveVersePathClassRow(ICoreProvider& Storage, FStringView VersePath);
 } // namespace UE::Editor::DataStorage
 
 #undef UE_API

@@ -47,6 +47,7 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"Slate",
 					"SlateCore",
+					"TedsVersePathRegistry",
 					"TypedElementFramework",
 					"TypedElementRuntime",
 					"UnrealEd",

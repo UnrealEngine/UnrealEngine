@@ -22,6 +22,7 @@ public class TedsVersePathRegistry : ModuleRules
 					"TedsVerseEntityFields",
 					"TedsTypeInfo",
 					"TedsQueryStack",
+					"Projects",
 				});
 	}
 }

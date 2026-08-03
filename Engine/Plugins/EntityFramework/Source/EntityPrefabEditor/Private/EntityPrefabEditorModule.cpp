@@ -4,14 +4,25 @@
 
 #include "ThumbnailRendering/ThumbnailManager.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "DataStorage/Features.h"
+#include "DataStorage/MapKey.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityPrefabThumbnailRenderer.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
 #include "ISettingsModule.h"
 #include "EntityPrefabEditorSettings.h"
+#include "IVerseAccessSpecifierProvider.h"
 
+#include "Containers/VersePath.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/PackageName.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/TopLevelAssetPath.h"
+#include "UObject/UnrealType.h"
+#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "EntityPrefab"
 
@@ -31,7 +42,17 @@ private:
 	void OnPostEngineInit();
 	void OnEnginePreExit();
 
+	void OnInMemoryAssetCreated(UObject* Object);
+	void OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath);
+	void OnInMemoryAssetDeleted(UObject* Object);
+	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& Event);
+
 	bool bThumbnailRendererRegistered;
+
+	FDelegateHandle OnInMemoryAssetCreatedHandle;
+	FDelegateHandle OnAssetRenamedHandle;
+	FDelegateHandle OnInMemoryAssetDeletedHandle;
+	FDelegateHandle OnObjectPropertyChangedHandle;
 };
 
 namespace UE::EntityPrefabEditorModule::Local
@@ -58,6 +79,34 @@ namespace UE::EntityPrefabEditorModule::Local
 		}
 	}));
 
+	UE::Editor::DataStorage::FVersePathClassRowParams MakeParamsForPrefab(const UEntityPrefab& Prefab)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const FVerseAccessSpecifier& ReadAccess = Prefab.GetReadAccess();
+		const FVerseAccessSpecifier& ConstructAccess = Prefab.GetConstructAccess();
+		const TOptional<EVerseAccessLevel> ReadLevel = ReadAccess.GetAccess();
+		const TOptional<EVerseAccessLevel> ConstructLevel = ConstructAccess.GetAccess();
+		if (!ReadLevel.IsSet() && !ConstructLevel.IsSet())
+		{
+			// Nothing authored yet, so the row takes the defaults.
+			return FVersePathClassRowParams{};
+		}
+
+		FVersePathClassRowParams Params;
+		Params.bAuthored = true;
+		Params.ReadAccess = ReadLevel.Get(Params.ReadAccess);
+		Params.ConstructorAccess = ConstructLevel.Get(Params.ConstructorAccess);
+		if (Params.ReadAccess == EVerseAccessLevel::Scoped)
+		{
+			Params.ReadGrantPaths = TArray<FString>(ReadAccess.GetAccessScopes());
+		}
+		if (Params.ConstructorAccess == EVerseAccessLevel::Scoped)
+		{
+			Params.ConstructGrantPaths = TArray<FString>(ConstructAccess.GetAccessScopes());
+		}
+		return Params;
+	}
 }
 
 void FEntityPrefabEditorModule::StartupModule()
@@ -73,6 +122,20 @@ void FEntityPrefabEditorModule::StartupModule()
 			GetMutableDefault<UEntityPrefabEditorSettings>()
 		);
 	}
+
+	// Create a TEDS Verse path row per EntityPrefab otherwise Verse compilation is the only source of these rows
+	// The use case is that when a new EntityPrefab asset is created, it exists in memory only it is saved, however...
+	// the editor needs to be able to edit it and saving it requires the row to exist in order to serialize out edited information.
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	OnInMemoryAssetCreatedHandle = AssetRegistry.OnInMemoryAssetCreated().AddRaw(
+		this, &FEntityPrefabEditorModule::OnInMemoryAssetCreated);
+	OnAssetRenamedHandle = AssetRegistry.OnAssetRenamed().AddRaw(
+		this, &FEntityPrefabEditorModule::OnAssetRenamed);
+	OnInMemoryAssetDeletedHandle = AssetRegistry.OnInMemoryAssetDeleted().AddRaw(
+		this, &FEntityPrefabEditorModule::OnInMemoryAssetDeleted);
+
+	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(
+		this, &FEntityPrefabEditorModule::OnObjectPropertyChanged);
 }
 
 void FEntityPrefabEditorModule::ShutdownModule()
@@ -84,6 +147,15 @@ void FEntityPrefabEditorModule::ShutdownModule()
 
 	UnregisterThumbnailRenderer();
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
+
+	// Removed by handle so a hot reload can't leave a raw delegate into a destroyed module.
+	if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+	{
+		AssetRegistry->OnInMemoryAssetCreated().Remove(OnInMemoryAssetCreatedHandle);
+		AssetRegistry->OnAssetRenamed().Remove(OnAssetRenamedHandle);
+		AssetRegistry->OnInMemoryAssetDeleted().Remove(OnInMemoryAssetDeletedHandle);
+	}
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
 }
 
 void FEntityPrefabEditorModule::OnPostEngineInit()
@@ -96,8 +168,126 @@ void FEntityPrefabEditorModule::OnPostEngineInit()
 
 void FEntityPrefabEditorModule::OnEnginePreExit()
 {
-	// Unregister/destroy existing thumbnail renderer while it's still safe to do before all subsystems are valid 
+	// Unregister/destroy existing thumbnail renderer while it's still safe to do before all subsystems are valid
 	UnregisterThumbnailRenderer();
+}
+
+void FEntityPrefabEditorModule::OnInMemoryAssetCreated(UObject* Object)
+{
+	using namespace UE::Editor::DataStorage;
+
+	UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object);
+	if (!Prefab || !Prefab->GeneratedClass)
+	{
+		return;
+	}
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage)
+	{
+		return;
+	}
+
+	const FVersePathClassRowParams Params = UE::EntityPrefabEditorModule::Local::MakeParamsForPrefab(*Prefab);
+	CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
+}
+
+void FEntityPrefabEditorModule::OnAssetRenamed(const FAssetData& AssetData, const FString& OldObjectPath)
+{
+	using namespace UE::Editor::DataStorage;
+
+	UEntityPrefab* Prefab = Cast<UEntityPrefab>(AssetData.FastGetAsset());
+	if (!Prefab || !Prefab->GeneratedClass)
+	{
+		return;
+	}
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage)
+	{
+		return;
+	}
+
+	// The prefab already has its new name by this point so we can't ask the VersePath from the class.
+	// We can derive it from the given OldObjectPath though.
+	const FSoftObjectPath OldAssetPath(OldObjectPath);
+	const UE::Core::FVersePath OldClassVersePath = FPackageName::GetVersePath(
+		FTopLevelAssetPath(OldAssetPath.GetLongPackageFName(), OldAssetPath.GetAssetFName()));
+	const FString OldVersePath = OldClassVersePath.IsValid()
+		? NormalizeVersePathForLookup(OldClassVersePath.ToString())
+		: FString();
+	const FVersePathClassRowParams Params = UE::EntityPrefabEditorModule::Local::MakeParamsForPrefab(*Prefab);
+
+	const RowHandle OldRow = OldVersePath.IsEmpty()
+		? InvalidRowHandle
+		: Storage->LookupMappedRow(VersePathMappingDomain, FMapKeyView(OldVersePath));
+	if (OldRow != InvalidRowHandle && Storage->IsRowAvailable(OldRow))
+	{
+		RenameVersePathClassRow(*Storage, OldVersePath, *Prefab->GeneratedClass.Get());
+	}
+	else if (Params.bAuthored)
+	{
+		// Create a row for an authored asset that has none; an unauthored prefab is left alone.
+		CreateVersePathClassRow(*Storage, *Prefab->GeneratedClass.Get(), Params);
+	}
+}
+
+void FEntityPrefabEditorModule::OnInMemoryAssetDeleted(UObject* Object)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Do not read GeneratedClass: ForceDeleteObjects clears it before broadcasting this delegate.
+	UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object);
+	if (!Prefab)
+	{
+		return;
+	}
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage)
+	{
+		return;
+	}
+
+	// The asset's own Verse path matches the generated class's row key, because
+	// UBlueprintGeneratedClass::GetVersePath strips "_C" down to the asset name.
+	const FString VersePath = NormalizeVersePathForLookup(Prefab->GetVersePath().ToString());
+	if (!VersePath.IsEmpty())
+	{
+		RemoveVersePathClassRow(*Storage, VersePath);
+	}
+}
+
+void FEntityPrefabEditorModule::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& Event)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// A null property is the undo/redo path; the sync is idempotent, so resync on it too.
+	const FName PropertyName = Event.Property ? Event.Property->GetFName() : NAME_None;
+	if (PropertyName != NAME_None
+		&& PropertyName != UBaseEntity::GetComponentsPropertyFName()
+		&& PropertyName != UBaseEntity::GetOwnedEntitiesPropertyFName())
+	{
+		return;
+	}
+
+	// Member rows mirror the root CDO's direct arrays only, so only the CDO itself matters.
+	if (!Object || !Object->HasAnyFlags(RF_ClassDefaultObject) || !Object->IsA<verse::entity>())
+	{
+		return;
+	}
+	UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object->GetClass()->ClassGeneratedBy);
+	if (!Prefab || !Prefab->GeneratedClass)
+	{
+		return;
+	}
+
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!Storage)
+	{
+		return;
+	}
+	SyncVersePathClassMemberRows(*Storage, *Prefab->GeneratedClass.Get());
 }
 
 void FEntityPrefabEditorModule::RegisterThumbnailRenderer()

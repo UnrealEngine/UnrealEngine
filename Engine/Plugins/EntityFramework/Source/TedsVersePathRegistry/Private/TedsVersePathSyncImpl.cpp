@@ -9,103 +9,23 @@
 #include "HAL/IConsoleManager.h"
 #include "IVerseAccessSpecifierProvider.h"
 #include "Verse/VersePathRegistry.h"
+#include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogTedsVersePathSync, Log, All);
+DEFINE_LOG_CATEGORY(LogTedsVersePathSync);
 
-namespace
-{
-	// When non-zero, every path interned into VersePathMappingDomain is logged
-	// with its source site (CreateOrGetRow / EnsureStubRow / InitialSync / OnVprAppended),
-	// the exact display string, and the string length. Use this to diagnose FName
-	// case conflicts (e.g. /Verse.org vs /verse.org) by seeing which path-source actually
-	// hands each casing.
-	int32 GTedsVprLogPathInterning = 0;
-	FAutoConsoleVariableRef CVarTedsVprLogPathInterning(
-		TEXT("TVPR.LogPathInterning"),
-		GTedsVprLogPathInterning,
-		TEXT("If non-zero, the TedsVersePathRegistry sync layer logs every path interned into VersePathMappingDomain (source site, path string, length)."),
-		ECVF_Default);
-}
+int32 GTedsVprLogPathInterning = 0;
+FAutoConsoleVariableRef CVarTedsVprLogPathInterning(
+	TEXT("TVPR.LogPathInterning"),
+	GTedsVprLogPathInterning,
+	TEXT("If non-zero, the TedsVersePathRegistry sync layer logs every path interned into VersePathMappingDomain (source site, path string, length)."),
+	ECVF_Default);
 
 using namespace UE::Editor::DataStorage;
 using namespace UE::VersePathRegistry;
 
 namespace
 {
-	// Destroy every relation of `RelationType` where `Row` is the Subject.
-	void ClearRelationsWhereSubject(
-		ICoreProvider& Storage,
-		RelationTypeHandle RelationType,
-		RowHandle Row)
-	{
-		if (RelationType == InvalidRelationTypeHandle || Row == InvalidRowHandle)
-		{
-			return;
-		}
-		TArray<RowHandle> Existing;
-		Storage.GetRelationObjects(RelationType, Row, Existing);
-		for (const RowHandle Object : Existing)
-		{
-			Storage.DestroyRelation(RelationType, Row, Object);
-		}
-	}
-
-	// Destroy then create helper for exclusive relations.
-	// If an row is already in an exclusive relationship, this helper will break it and create a new relation.
-	// Needed because default behaviour in ICoreProvider is to silently not override the old relationship
-	// Returns the new relation row, or InvalidRowHandle if CreateRelation still fails.
-	RowHandle DestroyThenCreateExclusiveRelation(
-		ICoreProvider& Storage,
-		RelationTypeHandle RelationType,
-		RowHandle Subject,
-		RowHandle Object)
-	{
-		if (RelationType == InvalidRelationTypeHandle
-			|| Subject == InvalidRowHandle
-			|| Object == InvalidRowHandle)
-		{
-			return InvalidRowHandle;
-		}
-
-		const FTedsRelationTraits* Traits = Storage.GetRelationTypeTraits(RelationType);
-		const bool bObjectExclusive = Traits ? Traits->Object.bExclusive : false;
-		const bool bSubjectExclusive = Traits ? Traits->Subject.bExclusive : false;
-
-		if (bObjectExclusive)
-		{
-			const RowHandle ExistingObject = Storage.GetRelationObject(RelationType, Subject);
-			if (ExistingObject != InvalidRowHandle)
-			{
-				if (ExistingObject == Object)
-				{
-					return InvalidRowHandle;
-				}
-				Storage.DestroyRelation(RelationType, Subject, ExistingObject);
-			}
-		}
-
-		if (bSubjectExclusive)
-		{
-			const RowHandle ExistingSubject = Storage.GetRelationSubject(RelationType, Object);
-			if (ExistingSubject != InvalidRowHandle && ExistingSubject != Subject)
-			{
-				Storage.DestroyRelation(RelationType, ExistingSubject, Object);
-			}
-		}
-
-		return Storage.CreateRelation(RelationType, Subject, Object);
-	}
-
-	// Returns the last segment of a Verse path: the substring after the last
-	// separator as defined by FindLastVersePathSeparator, or the full path when
-	// no separator is present.
-	FStringView GetVersePathLastSegment(FStringView Path)
-	{
-		const int32 LastSep = FindLastVersePathSeparator(Path);
-		return LastSep == INDEX_NONE ? Path : Path.RightChop(LastSep + 1);
-	}
-
 	// Class-like discriminator used when reconstructing path separators from TEDS row data.
 	bool IsVerseClassOrInterfaceRow(ICoreProvider& Storage, RowHandle Row)
 	{
@@ -230,7 +150,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PopulateRowColumns(
 {
 	if (FVersePathNameSegmentColumn* Col = Storage.GetColumn<FVersePathNameSegmentColumn>(Row))
 	{
-		Col->NameSegment = FName(GetVersePathLastSegment(PathData.Path));
+		Col->NameSegment = FName(VersePathRowUtils::GetVersePathLastSegment(PathData.Path));
 	}
 
 	if (FVersePathRegistryHandleColumn* Col = Storage.GetColumn<FVersePathRegistryHandleColumn>(Row))
@@ -281,20 +201,20 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 			const RowHandle ParentRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(NormalizeVersePath(ParentData.Path)));
 			if (ParentRow != InvalidRowHandle)
 			{
-				DestroyThenCreateExclusiveRelation(Storage, VersePathSubClassRelation, Row, ParentRow);
+				VersePathRowUtils::DestroyThenCreateExclusiveRelation(Storage, VersePathSubClassRelation, Row, ParentRow);
 			}
 		}
 	}
 	else
 	{
-		ClearRelationsWhereSubject(Storage, VersePathSubClassRelation, Row);
+		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathSubClassRelation, Row);
 	}
 
 	// Read grants apply to any row that has a Scoped read access level. VPR
 	// populates ReadScopeAccessPaths only when the level is Scoped, so processing
 	// unconditionally is safe and necessary for data fields (e.g. `var X<scoped{...}>`).
 	{
-		ClearRelationsWhereSubject(Storage, VersePathGrantsReadAccessRelation, Row);
+		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsReadAccessRelation, Row);
 
 		FVersePathRegistry& VPR = FVersePathRegistry::Get();
 		for (const FPathHandle GranteeHandle : PathData.ReadScopeAccessPaths)
@@ -317,7 +237,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	// WriteScopeAccessPaths when the write level is Scoped.
 	if (PathData.Kind == EPathKind::Data && PathData.IsVar())
 	{
-		ClearRelationsWhereSubject(Storage, VersePathGrantsWriteAccessRelation, Row);
+		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsWriteAccessRelation, Row);
 
 		FVersePathRegistry& VPR = FVersePathRegistry::Get();
 		for (const FPathHandle GranteeHandle : PathData.WriteScopeAccessPaths)
@@ -337,12 +257,12 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	}
 	else
 	{
-		ClearRelationsWhereSubject(Storage, VersePathGrantsWriteAccessRelation, Row);
+		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsWriteAccessRelation, Row);
 	}
 
 	if (PathData.Kind == EPathKind::Class)
 	{
-		ClearRelationsWhereSubject(Storage, VersePathGrantsConstructionAccessRelation, Row);
+		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsConstructionAccessRelation, Row);
 
 		FVersePathRegistry& VPR = FVersePathRegistry::Get();
 		for (const FPathHandle GranteeHandle : PathData.ConstructorScopeAccessPaths)
@@ -362,7 +282,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::RebuildRelations(
 	}
 	else
 	{
-		ClearRelationsWhereSubject(Storage, VersePathGrantsConstructionAccessRelation, Row);
+		VersePathRowUtils::ClearRelationsWhereSubject(Storage, VersePathGrantsConstructionAccessRelation, Row);
 	}
 }
 
@@ -370,44 +290,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 	ICoreProvider& Storage,
 	const TArray<TPair<RowHandle, FPathData>>& TouchedRows)
 {
-	// For each touched row, walk up the path string to ensure every ancestor has a stub
-	// row in TEDS and that the VersePathChildOf relation chain is fully connected.
-	// We process ancestors from shallowest to deepest so that when we wire a ChildOf
-	// link the parent row already exists.
-
-	// Given a full path string, ensure a row exists for it and return the row.
-	// Stubs are minted into VersePathDomainTable as the best-guess kind. VPR does not report domains
-	auto EnsureStubRow = [&](const FString& Path) -> RowHandle
-		{
-			RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
-			if (Row != InvalidRowHandle)
-			{
-				return Row;
-			}
-
-			Row = Storage.AddRow(VersePathDomainTable);
-			if (GTedsVprLogPathInterning != 0)
-			{
-				UE_LOG(LogTedsVersePathSync, Log,
-					TEXT("Intern[EnsureStubRow]: path='%s' len=%d"),
-					*Path, Path.Len());
-			}
-			Storage.MapRow(VersePathMappingDomain, FMapKey(Path), Row);
-
-			const FStringView Segment = GetVersePathLastSegment(Path);
-			Storage.AddColumn(Row, FVersePathNameSegmentColumn{.NameSegment = FName(Segment)});
-
-			// Hardcoded list mirrors Solaris SemanticProgram.cpp. Compared case-insensitively
-			// because stub paths are domain-normalized to lowercase by NormalizeVersePath.
-			if (Segment.Equals(TEXTVIEW("Verse.org"), ESearchCase::IgnoreCase) ||
-				Segment.Equals(TEXTVIEW("UnrealEngine.com"), ESearchCase::IgnoreCase) ||
-				Segment.Equals(TEXTVIEW("Fortnite.com"), ESearchCase::IgnoreCase))
-			{
-				Storage.AddColumn<FVersePathEpicInternalTag>(Row);
-			}
-			return Row;
-		};
-
+	// Ensures every ancestor of each touched row has a stub row and that the VersePathChildOf
+	// chain is fully connected; the walk itself lives in VersePathRowUtils.
 	for (const TPair<RowHandle, FPathData>& Pair : TouchedRows)
 	{
 		const RowHandle LeafRow = Pair.Key;
@@ -418,59 +302,8 @@ void UTedsVersePathRegistryFactory::FWriterImpl::EnsureVersePathChildOfRelations
 
 		// Normalize before slicing so every ancestor stub inherits the canonical key form.
 		const FString LeafPath = NormalizeVersePath(Pair.Value.Path);
-
-		// Collect all ancestor path strings from root toward the leaf.
-		TArray<FString, TInlineAllocator<8>> AncestorPaths;
-		{
-			FStringView Remaining = LeafPath;
-			while (true)
-			{
-				const int32 Sep = FindLastVersePathSeparator(Remaining);
-				if (Sep <= 0)
-				{
-					break;
-				}
-				AncestorPaths.Add(FString(Remaining.Left(Sep)));
-				Remaining = Remaining.Left(Sep);
-			}
-			Algo::Reverse(AncestorPaths);
-		}
-
-		if (AncestorPaths.IsEmpty())
-		{
-			continue;
-		}
-
-		// Ensure all ancestor stub rows exist, from root toward leaf.
-		for (const FString& AncPath : AncestorPaths)
-		{
-			EnsureStubRow(AncPath);
-		}
-
-		// Wire ChildOf relations from leaf up through ancestors.
-		// Each row points ChildOf to its immediate parent.
-		RowHandle ChildRow = LeafRow;
-		for (int32 i = AncestorPaths.Num() - 1; i >= 0; --i)
-		{
-			const RowHandle ParentRow = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(AncestorPaths[i]));
-			if (ParentRow == InvalidRowHandle)
-			{
-				break;
-			}
-
-			const RowHandle ExistingParent = Storage.GetRelationObject(VersePathChildOfRelation, ChildRow);
-			if (ExistingParent != ParentRow)
-			{
-				const RowHandle RelRow = DestroyThenCreateExclusiveRelation(
-					Storage, VersePathChildOfRelation, ChildRow, ParentRow);
-				if (RelRow != InvalidRowHandle)
-				{
-					++EnsureCreatedCount;
-				}
-			}
-
-			ChildRow = ParentRow;
-		}
+		VersePathRowUtils::EnsureAncestorChain(
+			Storage, VersePathDomainTable, VersePathChildOfRelation, LeafPath, LeafRow);
 	}
 }
 
