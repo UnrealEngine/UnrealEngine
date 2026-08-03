@@ -8,7 +8,6 @@
 #include "Engine/World.h"
 #include "Entity.h"
 #include "MeshEntityComponent.h"
-#include "MeshPartCollisionElementBuilder.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Collision/CollisionQuery.h"
 #include "Physics/VersePhysicsScene.h"
@@ -49,7 +48,6 @@ namespace verse
 		if(Component != nullptr)
 		{
 			Component->QueryConvertor.AddReferencedObjects(Collector);
-			Component->CollisionElementBuilder.AddReferencedObjects(Collector);
 
 			if (Component->PhysicsScene.IsValid())
 			{
@@ -120,20 +118,6 @@ namespace verse
 		}
 	}
 
-	ICollisionElementBuilder* physics_scene_component::GetCollisionElementBuilder()
-	{
-		return CollisionElementBuilder.GetInterface();
-	}
-
-	void physics_scene_component::SetCollisionElementBuilder(const TScriptInterface<ICollisionElementBuilder>& InCollisionElementBuilder)
-	{
-		CollisionElementBuilder = InCollisionElementBuilder;
-		if (PhysicsScene.IsValid())
-		{
-			PhysicsScene->SetCollisionElementBuilder(GetCollisionElementBuilder());
-		}
-	}
-
 	void physics_scene_component::OnAddedToSceneInternal()
 	{
 		Super::OnAddedToSceneInternal();
@@ -166,14 +150,6 @@ namespace verse
 			}
 
 			PhysicsScene->SetQueryConvertor(GetQueryConvertor());
-
-			// Install a default collision element builder so that mesh_part injection works without
-			// depending on UActorEntitySubsystem (which is gated behind a cvar in verse prototypes).
-			if (!GetCollisionElementBuilder())
-			{
-				CollisionElementBuilder = NewObject<UMeshPartCollisionElementBuilder>(this);
-			}
-			PhysicsScene->SetCollisionElementBuilder(GetCollisionElementBuilder());
 
 			PhysicsScene->OnAddedToScene();
 		}

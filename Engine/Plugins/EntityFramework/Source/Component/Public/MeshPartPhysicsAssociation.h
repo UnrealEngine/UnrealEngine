@@ -136,7 +136,17 @@ namespace verse
 		static UE_API FBodyRange GetBodies(TObjectPtr<verse::mesh_part> Part);
 
 		// Given a body and optionally a shape index, find the relevant mesh parts on a mesh component.
-		// If ShapeIndex is INDEX_NONE, this will return all mesh parts which include the RigidBody.
+		//
+		// The two cases match against different claims, because shape claims and body claims are
+		// independent - see the note on FPerBodyAccessor:
+		//
+		// If ShapeIndex is given, this returns the mesh parts that claim that shape.
+		//
+		// If ShapeIndex is INDEX_NONE the caller does not know which shape was involved, so shape
+		// claims cannot be matched at all. It returns the mesh parts that claim the whole body, which
+		// stand for all of it and so are involved in a contact anywhere on it. Parts that only claim
+		// individual shapes are not returned, since which of them was touched is exactly what is
+		// unknown.
 		static UE_API TSet<TNonNullPtr<mesh_part>> FindMeshPartsForBody(const TObjectPtr<mesh_component>& MeshComponent, const FVerseRigidBody* RigidBody, int32 ShapeIndex = INDEX_NONE);
 		static UE_API TSet<TNonNullPtr<mesh_part>> FindMeshPartsForPhysicsObject(const TObjectPtr<mesh_component>& MeshComponent, const Chaos::FPhysicsObjectHandle& PhysicsObject, int32 ShapeIndex = INDEX_NONE);
 

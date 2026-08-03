@@ -507,6 +507,32 @@ namespace FEntityTest
 						TEST_PHYS_TASK(Task, 4.0f);
 					});
 
+				// These three had no spec entry, so they had never run in automation despite being
+				// live tests. Their bodies wait on a cond_rest_timeout of 5s, hence the longer budgets.
+				It("AssociationNOOP", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_AssociationNOOP(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 5.0f);
+					});
+
+				It("CollisionEventMeshPartFiltering", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_CollisionEventMeshPartFiltering(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 8.0f);
+					});
+
+				It("CollisionEventNOOP", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_CollisionEventNOOP(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 8.0f);
+					});
+
 				It("OverlapEnteredEventFires", [this]()
 					{
 						SERVER_SCOPE();
@@ -553,6 +579,122 @@ namespace FEntityTest
 
 						FVerseTask Task = ServerTestPhysicsComponent->Test_FindSweepHits_MeshParts(verse::FExecutionContext::GetActiveContext());
 						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
+				It("SourceMeshPart_UnsetForComponentQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_SourceMeshPart_UnsetForComponentQuery(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
+				It("SourceMeshPart_SetForMeshPartOverlapEvent", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_SourceMeshPart_SetForMeshPartOverlapEvent(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
+				It("SourceMeshPart_SetForMeshPartCollisionEvent", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_SourceMeshPart_SetForMeshPartCollisionEvent(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 5.0f);
+					});
+
+				It("SourceMeshPart_UnsetForMeshComponentCollisionEvent", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_SourceMeshPart_UnsetForMeshComponentCollisionEvent(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 5.0f);
+					});
+
+				It("TargetMeshPart_UnsetForOverlapQuery", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_TargetMeshPart_UnsetForOverlapQuery(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
+				It("TargetMeshParts_MultipleHits", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_TargetMeshParts_MultipleHits(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 3.0f);
+					});
+
+				It("TargetMeshPart_CollisionExitIsPerPart", [this]()
+					{
+						SERVER_SCOPE();
+
+						FVerseTask Task = ServerTestPhysicsComponent->Test_TargetMeshPart_CollisionExitIsPerPart(verse::FExecutionContext::GetActiveContext());
+						TEST_PHYS_TASK(Task, 8.0f);
+					});
+
+				// has_collision_impl::AddReferencedObjects keeps the objects owned by a retained
+				// overlap_hit alive by walking the struct's reflected properties, because the mesh_hit
+				// members are generated private (__VerseOnly_) and unreachable from native code. That
+				// only works if the VNI codegen actually reflects them, which nothing else checks - so
+				// if this breaks, overlap exits start handing Verse collected objects and no test
+				// notices. Pins the assumption rather than the GC behaviour.
+				It("OverlapHitReflectsMeshHitProperties", [this]()
+					{
+						const UStruct* OverlapHitStruct = StaticStruct<verse::overlap_hit>();
+						ENTITY_TEST_NOT_NULL(TEXT("overlap_hit has no reflected UStruct"), OverlapHitStruct);
+
+						int32 NumMeshHitObjectProperties = 0;
+						TStringBuilder<512> FoundProperties;
+						for (const FProperty* Property = OverlapHitStruct->PropertyLink; Property != nullptr; Property = Property->PropertyLinkNext)
+						{
+							FoundProperties << Property->GetName() << TEXT(" ");
+							if (Property->IsA<FObjectPropertyBase>() && Property->GetName().Contains(TEXT("MeshHit")))
+							{
+								++NumMeshHitObjectProperties;
+							}
+						}
+
+						// SourceMeshHit and TargetMeshHit.
+						TestEqual(*FString::Printf(TEXT("overlap_hit should reflect 2 mesh_hit object properties. Found: %s"), FoundProperties.ToString()), NumMeshHitObjectProperties, 2);
+					});
+
+				// Neither end of a hit has to be a mesh_component - see the note on the converters in
+				// CollisionQuery.h. The mesh_part has_collision path used to drop those ends by requiring
+				// Cast<mesh_component>; this pins the exit-builder contract, and TryMakeMeshHitData
+				// behind it, so that cannot come back.
+				//
+				// In C++ rather than Verse because every physics fixture here is a mesh_component and
+				// rigid_body_component exposes no collision surface to Verse, so no Verse test can
+				// produce a non-mesh end.
+				It("NonMeshEndsAreReported", [this]()
+					{
+						SERVER_SCOPE();
+
+						verse::transform_component* SourceComponent = UE::SceneGraphAPI::GetOrCreateTransientComponentByType<verse::transform_component>(ServerEntity.Entity);
+						ENTITY_TEST_NOT_NULL(TEXT("Unable to create source transform_component"), SourceComponent);
+
+						verse::component* TargetComponent = ServerEntity.ReplicationComponent;
+						ENTITY_TEST_NOT_NULL(TEXT("Unable to find target component"), TargetComponent);
+
+						// What a non-mesh end records: the entity, with mesh and mesh_part unset.
+						verse::mesh_hit_data TargetMeshHitData;
+						TargetMeshHitData.HitEntity = ServerEntity.Entity;
+
+						TOptional<verse::collision_hit> ExitHit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshHitData);
+
+						// Comes back unset if either end is required to be a mesh.
+						TestTrue(TEXT("A collision exit between two non-mesh components should be reported"), ExitHit.IsSet());
+						if (ExitHit.IsSet())
+						{
+							TestTrue(TEXT("Exit hit should name the source component"), ExitHit->CollisionVolumes.SourceComponent.IsInitialized() && (ExitHit->CollisionVolumes.SourceComponent.Get() == SourceComponent));
+							TestTrue(TEXT("Exit hit should name the target component"), ExitHit->CollisionVolumes.TargetComponent.IsInitialized() && (ExitHit->CollisionVolumes.TargetComponent.Get() == TargetComponent));
+							TestEqual(TEXT("A collision exit carries no contact points"), ExitHit->ContactPoints.Num(), 0);
+						}
 					});
 
 				It("SetCollidableReplicates", [this]() {

@@ -63,12 +63,6 @@ namespace verse
 		COMPONENT_API ICollisionQueryActorConvertor* GetQueryConvertor();
 		COMPONENT_API void SetQueryConvertor(const TScriptInterface<ICollisionQueryActorConvertor>& InQueryConvertorOwner);
 
-		// Builds the verse::collision_element describing which sub-volume of a hit component was struck.
-		// A default UMeshPartCollisionElementBuilder is installed in OnAddedToSceneInternal if nothing has been set
-		// externally, so mesh_part injection works even when no actor<->entity bridge is present.
-		COMPONENT_API ICollisionElementBuilder* GetCollisionElementBuilder();
-		COMPONENT_API void SetCollisionElementBuilder(const TScriptInterface<ICollisionElementBuilder>& InCollisionElementBuilder);
-
 	protected:
 #if WITH_EDITOR
 		COMPONENT_API virtual void OnTearDownForReInstantiation(TNotNull<UWorld*> InWorld) override final;
@@ -77,6 +71,5 @@ namespace verse
 	private:
 		FVersePhysicsSceneSharedPtr PhysicsScene;
 		TScriptInterface<ICollisionQueryActorConvertor> QueryConvertor;
-		TScriptInterface<ICollisionElementBuilder> CollisionElementBuilder;
 	};
 }

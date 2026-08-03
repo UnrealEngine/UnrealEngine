@@ -1132,11 +1132,7 @@ namespace verse {
 			// Begin Overlap (not supported on mesh_component yet)
 			{},
 			// End Overlap (not supported on mesh_component yet)
-			{},
-			// Only EntityEntered/EntityExited are consumed here (via TargetComponent->GetEntity()),
-			// so skip building the per-hit collision element (TargetVolume) to avoid allocating a
-			// transient mesh_part_collision_element UObject for every overlap hit every frame.
-			/*bBuildCollisionElements=*/ false);
+			{});
 	}
 
 	void mesh_component::OnCollision(FVerseRigidBody* InRigidBody, const Chaos::FCollisionEventData& CollisionEventData)
@@ -1289,7 +1285,11 @@ namespace verse {
 		return bHasMeshParts;
 	}
 
-	void mesh_component::ForEachMeshPart(const TFunction<EVisitResult(verse::mesh_part&, const FObjectProperty&)>& Lambda)
+	// TODO: walks the class chain on every visit, though the mesh_part property set is fixed per class.
+	// Per-instance caching costs memory on every mesh_component for class-identical data; per-class
+	// caching needs invalidation on Verse class reinstancing or the FProperty pointers dangle. Worth
+	// doing if it shows in a profile - this is on the per-hit query path via FindMeshPartsForPhysicsObject.
+	void mesh_component::ForEachMeshPart(TFunctionRef<EVisitResult(verse::mesh_part&, const FObjectProperty&)> Lambda)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::ForEachMeshPart);
 
@@ -1298,18 +1298,15 @@ namespace verse {
 		{
 			for (TFieldIterator<FProperty> It(CurrentClass, EFieldIteratorFlags::ExcludeSuper); It; ++It)
 			{
-				if (const FProperty* Prop = *It)
+				if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(*It))
 				{
-					if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Prop))
+					if (ObjectProperty->PropertyClass->IsChildOf<verse::mesh_part>())
 					{
-						if (ObjectProperty->PropertyClass->IsChildOf<verse::mesh_part>())
+						if (verse::mesh_part* MeshPart = Cast<mesh_part>(ObjectProperty->GetObjectPropertyValue_InContainer(this)))
 						{
-							if (verse::mesh_part* MeshPart = Cast<mesh_part>(ObjectProperty->GetObjectPropertyValue_InContainer(this)))
+							if (Lambda(*MeshPart, *ObjectProperty) == EVisitResult::Stop)
 							{
-								if (Lambda(*MeshPart, *ObjectProperty) == EVisitResult::Stop)
-								{
-									return;
-								}
+								return;
 							}
 						}
 					}

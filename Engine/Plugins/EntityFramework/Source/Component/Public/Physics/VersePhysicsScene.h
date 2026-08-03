@@ -8,7 +8,6 @@
 #define UE_API COMPONENT_API
 
 class FChaosScene;
-class ICollisionElementBuilder;
 class ICollisionQueryActorConvertor;
 class UActorEntitySubsystem;
 class UWorld;
@@ -46,7 +45,7 @@ namespace verse
 
 		UE_API void OverlapRigidBody(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-			const FOverlapHitFunctorRef& InOutHitCollector, bool bBuildCollisionElements = true);
+			const FOverlapHitFunctorRef& InOutHitCollector);
 
 		UE_API void TraceRigidBody(
 			FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FVector3d& InQueryTraceDelta, const FTransform3d& InOwnerTransform,
@@ -84,9 +83,6 @@ namespace verse
 		UE_API void SetQueryConvertor(ICollisionQueryActorConvertor* InQueryConvertor);
 		ICollisionQueryActorConvertor* GetQueryConvertor() { return QueryConvertor; }
 
-		UE_API void SetCollisionElementBuilder(ICollisionElementBuilder* InCollisionElementBuilder);
-		ICollisionElementBuilder* GetCollisionElementBuilder() { return CollisionElementBuilder; }
-
 		UE_API void OnTearDownForReInstantiation();
 
 		// Manage a set of proxies that have not been released so that we can validate proxy pointer passed
@@ -119,7 +115,6 @@ namespace verse
 		FDelegateHandle PostPhysicsTickHandle;
 
 		ICollisionQueryActorConvertor* QueryConvertor;
-		ICollisionElementBuilder* CollisionElementBuilder = nullptr;
 
 		// Used by line traces as the source shape
 		TObjectPtr<collision_point> TraceLinePoint;

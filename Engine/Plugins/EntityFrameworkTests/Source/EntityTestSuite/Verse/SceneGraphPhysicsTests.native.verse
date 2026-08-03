@@ -36,11 +36,18 @@ TestPhysicsHook<epic_internal> := module:
         Test_AssociationNOOP
         Test_CollisionEventNOOP
         Test_CollisionEventMeshPartFiltering
+        Test_SourceMeshPart_UnsetForComponentQuery
+        Test_SourceMeshPart_SetForMeshPartOverlapEvent
+        Test_SourceMeshPart_SetForMeshPartCollisionEvent
+        Test_SourceMeshPart_UnsetForMeshComponentCollisionEvent
+        Test_TargetMeshPart_UnsetForOverlapQuery
+        Test_TargetMeshParts_MultipleHits
+        Test_TargetMeshPart_CollisionExitIsPerPart
 
     # Intentionally no @hide_in_editor
     # For running tests locally in real time in UEFN
     @experimental
-    @available{MinUploadedAtFNVersion := 4100}
+    @available{MinUploadedAtFNVersion := 4300}
     physics_test_visualizer_component<epic_internal> := class<final_super><epic_internal>(component):
 
         @editable
@@ -154,7 +161,7 @@ TestPhysicsHook<epic_internal> := module:
         return "Unknown hit_history_type"
 
     @experimental
-    @available{MinUploadedAtFNVersion := 4100}
+    @available{MinUploadedAtFNVersion := 4300}
     hit_history_entry<final> := class<epic_internal>():
         Type:hit_history_type
         Hit:collision_hit
@@ -258,7 +265,7 @@ TestPhysicsHook<epic_internal> := module:
     ################################################################################################################
 
     @hide_in_editor
-    @available{MinUploadedAtFNVersion := 4100}
+    @available{MinUploadedAtFNVersion := 4300}
     test_physics_component<native><epic_internal> := class<final_super><epic_internal>(component):
         
         # Store entities created during tests so we can clean them up
@@ -319,8 +326,22 @@ TestPhysicsHook<epic_internal> := module:
                     set Result = Test_AssociationNOOP()
                 physics_test.Test_CollisionEventNOOP => 
                     set Result = Test_CollisionEventNOOP()
-                physics_test.Test_CollisionEventMeshPartFiltering => 
+                physics_test.Test_CollisionEventMeshPartFiltering =>
                     set Result = Test_CollisionEventMeshPartFiltering()
+                physics_test.Test_SourceMeshPart_UnsetForComponentQuery =>
+                    set Result = Test_SourceMeshPart_UnsetForComponentQuery()
+                physics_test.Test_SourceMeshPart_SetForMeshPartOverlapEvent =>
+                    set Result = Test_SourceMeshPart_SetForMeshPartOverlapEvent()
+                physics_test.Test_SourceMeshPart_SetForMeshPartCollisionEvent =>
+                    set Result = Test_SourceMeshPart_SetForMeshPartCollisionEvent()
+                physics_test.Test_SourceMeshPart_UnsetForMeshComponentCollisionEvent =>
+                    set Result = Test_SourceMeshPart_UnsetForMeshComponentCollisionEvent()
+                physics_test.Test_TargetMeshPart_UnsetForOverlapQuery =>
+                    set Result = Test_TargetMeshPart_UnsetForOverlapQuery()
+                physics_test.Test_TargetMeshParts_MultipleHits =>
+                    set Result = Test_TargetMeshParts_MultipleHits()
+                physics_test.Test_TargetMeshPart_CollisionExitIsPerPart =>
+                    set Result = Test_TargetMeshPart_CollisionExitIsPerPart()
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
@@ -604,6 +625,10 @@ TestPhysicsHook<epic_internal> := module:
         @experimental 
         Test_CollisionEvents<epic_internal><native_callable>()<suspends>:test_physics_result = 
             # Temp disabled: Known (UE-368790)
+            # Passes when run on its own in the editor, but fails headless and is flaky in CI, so it
+            # is the environment rather than the product. The first check to fail is the continuous
+            # CollisionEvent reporting nothing; enter and exit events do fire headless, as
+            # CollisionEventMeshPartFiltering and TargetMeshPart_CollisionExitIsPerPart show.
             return Succeed(?AdditionalInfo := "Test_CollisionEvents is disabled skipping...")
             <#
             if:
@@ -953,19 +978,26 @@ TestPhysicsHook<epic_internal> := module:
                 return Succeed()
             return Fail("Failed to find simulation entity")
 
+        # An overlap against one half of the LeftRightCube should name that half and only that half,
+        # exactly as the equivalent sweep does in Test_FindSweepHits_MeshParts.
         @experimental
+        @available{MinUploadedAtFNVersion := 4300}
         Test_FindOverlapHits_MeshParts<epic_internal><native_callable>()<suspends>:test_physics_result =
-            # Skip this for now - the internal overlap functions are returning -1 shape index, so
-            # all mesh parts are returned in the result. This needs to be debugged before the test
-            # will pass.
-            return Succeed()
+            # Skipped: overlap results carry a -1 shape index, so only mesh_parts claiming the whole body
+            # are returned, and the LeftRightCube's halves claim shapes. The target part comes back unset
+            # and the assertions below cannot pass. The old behaviour of returning every part could not
+            # pass either - it named Right when the sphere only overlapped Left, which is why this was
+            # disabled originally. Re-enable once overlaps report the shape (see the TODO in
+            # CollisionQuery.cpp's ResolveTargetMeshParts); the body below is written for that end state.
+            # Test_TargetMeshPart_UnsetForOverlapQuery pins current behaviour meanwhile.
+            return Succeed(?AdditionalInfo := "Test_FindOverlapHits_MeshParts is disabled skipping...")
             <#
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
                 # LeftRightCube spans Left=-50..+50 at scale 100, split at Left=0.
                 LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
-                # Sphere at Left=+60 spans Left=+10..+110 — overlaps only the Left mesh_part.
+                # Sphere at Left=+60 spans Left=+10..+110, so it overlaps only the Left mesh_part.
                 SpherePos:vector3 = vector3{Left:=60.0, Up:=0.0, Forward:=0.0} + LocationOffset
                 SphereMesh := Init_Sphere(Sim, SpherePos)
                 SphereMesh.Body.SetCollidable(true)
@@ -979,23 +1011,24 @@ TestPhysicsHook<epic_internal> := module:
                 for (Hit : SphereMesh.Entity.FindOverlapHits()):
                     if (Hit.TargetComponent = LeftRightCube):
                         set SawLeftRightCubeHit = true
+                        # The hit mesh_part is carried by TargetMeshHit. collision_element contents are
+                        # placeholder data and no longer list mesh_parts.
                         if:
-                            MeshPartElem := mesh_part_collision_element[Hit.TargetVolume]
+                            TargetPart := Hit.TargetMeshHit.GetMeshPart[]
                         then:
-                            for (Part : MeshPartElem.MeshParts):
-                                if:
-                                    LeftPart := left_cube_mesh_part[Part]
-                                then:
-                                     set FoundLeft = true
-                                if:
-                                    RightPart := right_cube_mesh_part[Part]
-                                then:
-                                    set FoundRight = true
+                            if:
+                                LeftPart := left_cube_mesh_part[TargetPart]
+                            then:
+                                set FoundLeft = true
+                            if:
+                                RightPart := right_cube_mesh_part[TargetPart]
+                            then:
+                                set FoundRight = true
                         else:
-                            return Fail("Hit on LeftRightCube but TargetVolume isn't a mesh_part_collision_element")
+                            return Fail("Overlap hit on the LeftRightCube named no target mesh_part. Overlap results carry no shape index (FOverlapResult has no such field), so the part cannot be resolved - this is the known gap this test exists to track.")
                 if (not SawLeftRightCubeHit?) then return Fail("FindOverlapHits returned no hits against the LeftRightCube ground")
-                if (not FoundLeft?) then return Fail("Expected Left mesh_part in overlap hit MeshParts but it was missing")
-                if (FoundRight?) then return Fail("Right mesh_part should not be in overlap hit MeshParts (sphere is over Left half only)")
+                if (not FoundLeft?) then return Fail("Expected the overlap hit to name the Left mesh_part but it did not")
+                if (FoundRight?) then return Fail("Right mesh_part should not be named by the overlap hit - the sphere is over the Left half only")
                 return Succeed()
             return Fail("Failed to find simulation entity")
             #>
@@ -1025,27 +1058,293 @@ TestPhysicsHook<epic_internal> := module:
                     First := Hits[0]
                 then:
                     if (First.TargetComponent <> LeftRightCube) then return Fail("First sweep hit's TargetComponent was not LeftRightCube")
+                    # The hit mesh_part is carried by TargetMeshHit. collision_element contents are
+                    # placeholder data and no longer list mesh_parts.
                     if:
-                        MeshPartElem := mesh_part_collision_element[First.TargetVolume]
+                        TargetPart := First.TargetMeshHit.GetMeshPart[]
                     then:
                         var FoundLeft:logic = false
                         var FoundRight:logic = false
-                        for (Part : MeshPartElem.MeshParts):
-                            if:
-                                LeftPart := left_cube_mesh_part[Part]
-                            then:
-                                    set FoundLeft = true
-                            if:
-                                RightPart := right_cube_mesh_part[Part]
-                            then:
-                                set FoundRight = true
-                        if (not FoundLeft?) then return Fail("First sweep hit should contain Left mesh_part")
-                        if (FoundRight?) then return Fail("First sweep hit should not contain Right mesh_part — sphere contacted +Left side first")
+                        if:
+                            LeftPart := left_cube_mesh_part[TargetPart]
+                        then:
+                            set FoundLeft = true
+                        if:
+                            RightPart := right_cube_mesh_part[TargetPart]
+                        then:
+                            set FoundRight = true
+                        if (not FoundLeft?) then return Fail("First sweep hit should resolve to the Left mesh_part")
+                        if (FoundRight?) then return Fail("First sweep hit should not resolve to the Right mesh_part - sphere contacted +Left side first")
                     else:
-                        return Fail("First sweep hit's TargetVolume isn't a mesh_part_collision_element")
+                        return Fail("First sweep hit's TargetMeshHit has no mesh_part; expected the Left mesh_part")
                 else:
                     return Fail("Hits[0] was unexpectedly empty")
                 return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # ----------------------------------------------------------------------
+        # mesh_hit source/target mesh_part rules
+        #
+        # The source mesh_part is only meaningful when a hit is result data for a mesh_part
+        # has_collision callback. Queries whose geometry is a whole mesh_component, and
+        # mesh_component-level callbacks, have no single source part and must leave it unset.
+        # ----------------------------------------------------------------------
+
+        # A sweep issued from a mesh_component must not name a source mesh_part.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_SourceMeshPart_UnsetForComponentQuery<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                StartPos:vector3 = vector3{Left:=200.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartPos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                Sleep(0.1)
+                Displacement:vector3 = vector3{Left:=-200.0, Up:=0.0, Forward:=0.0}
+                var Checked:int = 0
+                for (Hit : SphereMesh.Entity.FindSweepHits(Displacement)):
+                    set Checked += 1
+                    if (Hit.SourceMeshHit.GetMeshPart[]):
+                        return Fail("A sweep issued from a mesh_component reported a source mesh_part; it must be unset")
+                    if:
+                        SourceComp := Hit.SourceMeshHit.GetMeshComponent[]
+                    then:
+                        if (SourceComp <> SphereMesh) then return Fail("SourceMeshHit.GetMeshComponent() should be the querying sphere")
+                    else:
+                        return Fail("SourceMeshHit.GetMeshComponent() failed; expected the querying sphere")
+                if (Checked = 0) then return Fail("Expected at least one sweep hit against the LeftRightCube ground")
+                return Succeed(?AdditionalInfo := "Checked {Checked} sweep hit(s)")
+            return Fail("Failed to find simulation entity")
+
+        # Overlaps delivered through a mesh_part's own has_collision event must name that part.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_SourceMeshPart_SetForMeshPartOverlapEvent<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                LeftHalfPos:vector3 = vector3{Left:=60.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, LeftHalfPos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                set OverlapHistory = array{}
+                set TestEventListeners += array{ LeftRightCube.Left.GetBeginOverlapEvent().Subscribe(Test_Overlap_Entered) }
+                Sleep(0.5)
+                if (OverlapHistory.Length = 0) then return Fail("Expected at least one OverlapEntered event on the Left mesh_part")
+                if:
+                    First := OverlapHistory[0]
+                then:
+                    if:
+                        SourcePart := First.Hit.SourceMeshHit.GetMeshPart[]
+                    then:
+                        var IsLeft:logic = false
+                        if:
+                            LeftPart := left_cube_mesh_part[SourcePart]
+                        then:
+                            set IsLeft = true
+                        if (not IsLeft?) then return Fail("Source mesh_part should be the Left mesh_part the event was subscribed on")
+                    else:
+                        return Fail("A mesh_part overlap event reported no source mesh_part; it must name the subscribed part")
+                else:
+                    return Fail("OverlapHistory[0] was unexpectedly empty")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # Collisions delivered through a mesh_part's own has_collision event must name that part.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_SourceMeshPart_SetForMeshPartCollisionEvent<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                # Drop a dynamic sphere onto the +Left half so it collides with the Left mesh_part.
+                DropPos:vector3 = vector3{Left:=60.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, DropPos)
+                SphereMesh.Body.SetCollidable(true)
+                set HitsHistoryEnteredExited = array{}
+                set TestEventListeners += array{ LeftRightCube.Left.GetBeginCollideEvent().Subscribe(Test_CollisionEvents_CollisionEntered) }
+                SphereMesh.Body.SetDynamic(true)
+                Sleep(2.0)
+                if (HitsHistoryEnteredExited.Length = 0) then return Fail("Expected a CollisionEntered event on the Left mesh_part")
+                if:
+                    First := HitsHistoryEnteredExited[0]
+                then:
+                    if:
+                        SourcePart := First.Hit.SourceMeshHit.GetMeshPart[]
+                    then:
+                        var IsLeft:logic = false
+                        if:
+                            LeftPart := left_cube_mesh_part[SourcePart]
+                        then:
+                            set IsLeft = true
+                        if (not IsLeft?) then return Fail("Collision source mesh_part should be the Left mesh_part the event was subscribed on")
+                    else:
+                        return Fail("A mesh_part collision event reported no source mesh_part; it must name the subscribed part")
+                else:
+                    return Fail("HitsHistoryEnteredExited[0] was unexpectedly empty")
+                return Succeed()
+            return Fail("Failed to find simulation entity")
+
+        # mesh_component-level collision events cover the whole mesh, so they must not name a part.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_SourceMeshPart_UnsetForMeshComponentCollisionEvent<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                DropPos:vector3 = vector3{Left:=60.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, DropPos)
+                SphereMesh.Body.SetCollidable(true)
+                set HitsHistoryEnteredExited = array{}
+                set TestEventListeners += array{ LeftRightCube.CollisionEnteredEvent.Subscribe(Test_CollisionEvents_CollisionEntered) }
+                SphereMesh.Body.SetDynamic(true)
+                Sleep(2.0)
+                if (HitsHistoryEnteredExited.Length = 0) then return Fail("Expected a CollisionEntered event on the mesh_component")
+                for (Entry : HitsHistoryEnteredExited):
+                    if (Entry.Hit.SourceMeshHit.GetMeshPart[]):
+                        return Fail("A mesh_component collision event reported a source mesh_part; it must be unset")
+                return Succeed(?AdditionalInfo := "Checked {HitsHistoryEnteredExited.Length} collision event(s)")
+            return Fail("Failed to find simulation entity")
+
+        # A mesh_component-level collision exit must name the same target mesh_part its enter named.
+        # Enters fan out per target mesh_part, so the transitions behind them are tracked per
+        # (mesh_component, mesh_part) as well: tracking only the component would report a single
+        # part-less exit for what were several per-part enters, and would miss the enter entirely when
+        # a second mesh_part of an already-touching component came into contact.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_TargetMeshPart_CollisionExitIsPerPart<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                # Drop a dynamic sphere onto the +Left half. Subscribing on the sphere's
+                # mesh_component puts the cube on the target side, so the target part is Left/Right.
+                DropPos:vector3 = vector3{Left:=60.0, Up:=150.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, DropPos)
+                SphereMesh.Body.SetCollidable(true)
+                set HitsHistoryEnteredExited = array{}
+                set TestEventListeners += array{ SphereMesh.CollisionEnteredEvent.Subscribe(Test_CollisionEvents_CollisionEntered) }
+                set TestEventListeners += array{ SphereMesh.CollisionExitedEvent.Subscribe(Test_CollisionEvents_CollisionExited) }
+                SphereMesh.Body.SetDynamic(true)
+                Sleep(2.0)
+                var NumEnteredLeft:int = 0
+                for (Entry : HitsHistoryEnteredExited):
+                    if (Entry.Type = hit_history_type.CollisionEntered):
+                        if:
+                            TargetPart := Entry.Hit.TargetMeshHit.GetMeshPart[]
+                            LeftPart := left_cube_mesh_part[TargetPart]
+                        then:
+                            set NumEnteredLeft += 1
+                if (NumEnteredLeft = 0) then return Fail("Expected a CollisionEntered event naming the Left mesh_part the sphere landed on")
+                # Launch the sphere clear of the cube. SetLinearVelocity also wakes the body, which
+                # matters because a body that fell asleep in contact is deliberately kept in the tracked
+                # set rather than reported as an exit.
+                SphereMesh.Body.SetLinearVelocity(vector3{Left:=0.0, Up:=1500.0, Forward:=0.0})
+                Sleep(2.0)
+                var NumExited:int = 0
+                var NumExitedLeft:int = 0
+                for (Entry : HitsHistoryEnteredExited):
+                    if (Entry.Type = hit_history_type.CollisionExited):
+                        set NumExited += 1
+                        if (Entry.Hit.ContactPoints.Length > 0) then return Fail("A collision exit reported {Entry.Hit.ContactPoints.Length} contact point(s); an exit carries none")
+                        if:
+                            TargetPart := Entry.Hit.TargetMeshHit.GetMeshPart[]
+                            LeftPart := left_cube_mesh_part[TargetPart]
+                        then:
+                            set NumExitedLeft += 1
+                if (NumExited = 0) then return Fail("Expected a CollisionExited event once the sphere left the cube")
+                if (NumExitedLeft <> NumExited) then return Fail("{NumExited - NumExitedLeft} of {NumExited} collision exit(s) did not name the Left mesh_part their enter named")
+                return Succeed(?AdditionalInfo := "{NumEnteredLeft} enter(s) and {NumExited} exit(s), all naming the Left mesh_part")
+            return Fail("Failed to find simulation entity")
+
+        # TODO: this documents a known gap, not desired behavior. FOverlapResult carries no shape index
+        # (see the TODO in CollisionQuery.cpp's ResolveTargetMeshParts), so shape claims cannot be matched
+        # and only parts claiming the whole body can be named. LeftRightCube's halves claim one shape each
+        # and no body, so the target part is unset. Once overlaps report the shape, replace this with a
+        # test asserting the overlapped half is named, matching Test_FindSweepHits_MeshParts.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_TargetMeshPart_UnsetForOverlapQuery<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                SpherePos:vector3 = vector3{Left:=60.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, SpherePos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                Sleep(0.1)
+                var CubeHits:int = 0
+                for (Hit : SphereMesh.Entity.FindOverlapHits()):
+                    if (Hit.TargetComponent = LeftRightCube):
+                        set CubeHits += 1
+                        if (Hit.TargetMeshHit.GetMeshPart[]):
+                            return Fail("An overlap hit named a target mesh_part. While overlaps report no shape index, only a part claiming the whole body may be named - and neither half of the LeftRightCube claims one, they claim shapes. If overlaps have since started reporting the shape, this test is what needs updating, not the converter.")
+                if (CubeHits = 0) then return Fail("FindOverlapHits returned no hits against the LeftRightCube ground")
+                return Succeed(?AdditionalInfo := "Checked {CubeHits} overlap hit(s) against the LeftRightCube")
+            return Fail("Failed to find simulation entity")
+
+        # A query touching several target mesh_parts must give a hit per part, each naming its own.
+        # Sweeps report the shape hit, so sweeping across the cube crosses both halves and both resolve.
+        #
+        # NOTE: this covers several parts across one query. The narrower case - one query *result*
+        # resolving to more than one part - needs two parts with overlapping shape claims, which no
+        # current test asset declares, so the per-result fan-out is not yet exercised with >1 part.
+        @experimental
+        @available{MinUploadedAtFNVersion := 4300}
+        Test_TargetMeshParts_MultipleHits<epic_internal><native_callable>()<suspends>:test_physics_result =
+            if:
+                Sim := Entity.GetSimulationEntity[]
+            then:
+                # LeftRightCube spans Left=-50..+50 at scale 100, split at Left=0.
+                LeftRightCube := Init_LeftRightCube(Sim, ?Translation:=LocationOffset)
+                StartPos:vector3 = vector3{Left:=200.0, Up:=0.0, Forward:=0.0} + LocationOffset
+                SphereMesh := Init_Sphere(Sim, StartPos)
+                SphereMesh.Body.SetCollidable(true)
+                LeftRightCube.Left.SetCollidable(true)
+                LeftRightCube.Right.SetCollidable(true)
+                Sleep(0.1)
+                # Sweep clear across the cube so the sphere passes over the +Left half and then the -Left half.
+                Displacement:vector3 = vector3{Left:=-400.0, Up:=0.0, Forward:=0.0}
+                var CubeHits:int = 0
+                var FoundLeft:logic = false
+                var FoundRight:logic = false
+                for (Hit : SphereMesh.Entity.FindSweepHits(Displacement)):
+                    if (Hit.TargetComponent = LeftRightCube):
+                        set CubeHits += 1
+                        if:
+                            TargetPart := Hit.TargetMeshHit.GetMeshPart[]
+                        then:
+                            if:
+                                LeftPart := left_cube_mesh_part[TargetPart]
+                            then:
+                                set FoundLeft = true
+                            if:
+                                RightPart := right_cube_mesh_part[TargetPart]
+                            then:
+                                set FoundRight = true
+                        else:
+                            return Fail("A sweep hit against the LeftRightCube named no target mesh_part; sweeps report a shape index so the part should resolve")
+                if (CubeHits < 2) then return Fail("Expected at least two sweep hits against the LeftRightCube, one per mesh_part crossed, got {CubeHits}")
+                if (not FoundLeft?) then return Fail("Expected a sweep hit naming the Left mesh_part")
+                if (not FoundRight?) then return Fail("Expected a sweep hit naming the Right mesh_part")
+                return Succeed(?AdditionalInfo := "{CubeHits} sweep hit(s) against the cube, naming both Left and Right")
             return Fail("Failed to find simulation entity")
 
         # ----------------------------------------------------------------------

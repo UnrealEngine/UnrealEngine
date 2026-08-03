@@ -16,6 +16,7 @@
 #include "Collision/CollisionChannel.h"
 #include "Collision/CollisionQuery.h"
 #include "Collision/CollisionVolume.h"
+#include "MeshEntityComponent.h"
 #include "Physics/VerseRigidBody.h"
 
 #include "Chaos/ChaosDebugDraw.h"
@@ -245,11 +246,6 @@ namespace verse
 		QueryConvertor = InQueryConvertor;
 	}
 
-	void FVersePhysicsScene::SetCollisionElementBuilder(ICollisionElementBuilder* InCollisionElementBuilder)
-	{
-		CollisionElementBuilder = InCollisionElementBuilder;
-	}
-
 	void FVersePhysicsScene::AddRigidBody(const FVerseRigidBodySharedPtr& InRigidBody, const FTransform& InTransform)
 	{
 		if (!InRigidBody)
@@ -366,7 +362,7 @@ namespace verse
 		// Dispatch only to (currently involved) ∪ (had prior contacts last frame). Bodies
 		// in neither set have nothing to enter, continue, or exit and are skipped entirely.
 		// Sleeping bodies stay in PreviousPriorContacts because their handler kept its
-		// PreviousCollidingComponents populated and re-notified the scene last frame.
+		// PreviousCollisions populated and re-notified the scene last frame.
 		for (FVerseRigidBody* Body : InvolvedBodies)
 		{
 			Body->OnCollision(CollisionEventData);
@@ -414,7 +410,7 @@ namespace verse
 
 	void FVersePhysicsScene::OverlapRigidBody(
 		FVerseRigidBody* InRigidBody, const FTransform3d& InQueryTransform, const FTransform3d& InOwnerTransform,
-		const FOverlapHitFunctorRef& InOutHitCollector, bool bBuildCollisionElements)
+		const FOverlapHitFunctorRef& InOutHitCollector)
 	{
 		using namespace Chaos;
 		// TODO: Use ImplicitObject and go straight to Chaos query API
@@ -499,17 +495,23 @@ namespace verse
 				{
 					// TODO: This should be the child entity that owns the Shape.
 					// Currently we do not support welding so it will always be the rigid body entity.
-					overlap_hit OverlapHit = FromFOverlapResult(Hit, InRigidBody->GetOwner(), InQueryTransform, QueryConvertor, bBuildCollisionElements ? CollisionElementBuilder : nullptr);
-					if (OverlapHit.TargetComponent.IsInitialized())
+					// Null source mesh_part: the query geometry is a whole mesh_component. The owner is
+					// not cast to mesh_component, since a body may be owned by a non-mesh component.
+					for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor))
 					{
-						// TODO: fix when we have verse volumes per collision shape
-						OverlapHit.SourceVolume = GetDummyVolume(SourceDummyShapeIndex);
-						if (!OverlapHit.TargetVolume.IsInitialized())
+						if (OverlapHit.TargetComponent.IsInitialized())
 						{
+							// TODO: fix when we have verse volumes per collision shape
+							//
+							// Unconditional: the converter always supplies a shared placeholder, so a
+							// guard on TargetVolume being unset would never fire and this per-shape-index
+							// pooling - what makes component+volume unique for overlap_hit's equality -
+							// would never apply.
+							OverlapHit.SourceVolume = GetDummyVolume(SourceDummyShapeIndex);
 							OverlapHit.TargetVolume = GetDummyVolume(Hit.GetItemIndex());
-						}
 
-						InOutHitCollector(OverlapHit);
+							InOutHitCollector(OverlapHit);
+						}
 					}
 				}
 			}
@@ -617,18 +619,19 @@ namespace verse
 		{
 			// TODO: This should pass in the child entity that owns each Shape.
 			// Currently we do not support welding so it will always be the rigid body entity.
-			sweep_hit SweepHit = FromFHitResult(Hit, InRigidBody->GetOwner(), InQueryTransform, QueryConvertor, CollisionElementBuilder);
-
-			if (SweepHit.TargetComponent.IsInitialized())
+			// Source mesh_part is deliberately null: the query geometry here is a whole
+			// mesh_component, not one of its mesh_parts.
+			// Owner passed as-is; see the note in OverlapRigidBody.
+			for (sweep_hit& SweepHit : FromFHitResult(Hit, InRigidBody->GetOwner(), nullptr, InQueryTransform, QueryConvertor))
 			{
-				// TODO: fix when we have verse volumes per collision shape
-				SweepHit.SourceVolume = GetDummyVolume(SourceDummyShapeIndex);
-				if (!SweepHit.TargetVolume.IsInitialized())
+				if (SweepHit.TargetComponent.IsInitialized())
 				{
+					// TODO: fix when we have verse volumes per collision shape
+					SweepHit.SourceVolume = GetDummyVolume(SourceDummyShapeIndex);
 					SweepHit.TargetVolume = GetDummyVolume(Hit.ElementIndex);
-				}
 
-				InOutHitCollector(SweepHit);
+					InOutHitCollector(SweepHit);
+				}
 			}
 		}
 	}
@@ -666,17 +669,16 @@ namespace verse
 
 		for (const FOverlapResult& Hit : Hits)
 		{
-			overlap_hit OverlapHit = FromFOverlapResult(Hit, nullptr, InShapeTransform, QueryConvertor, CollisionElementBuilder);
-			if (OverlapHit.TargetComponent.IsInitialized())
+			for (overlap_hit& OverlapHit : FromFOverlapResult(Hit, nullptr, nullptr, InShapeTransform, QueryConvertor))
 			{
-				// TODO: fix when we have verse volumes per collision shape
-				OverlapHit.SourceVolume = GetDummyVolume(0);
-				if (!OverlapHit.TargetVolume.IsInitialized())
+				if (OverlapHit.TargetComponent.IsInitialized())
 				{
+					// TODO: fix when we have verse volumes per collision shape
+					OverlapHit.SourceVolume = GetDummyVolume(0);
 					OverlapHit.TargetVolume = GetDummyVolume(Hit.GetItemIndex());
-				}
 
-				InOutHitCollector(OverlapHit);
+					InOutHitCollector(OverlapHit);
+				}
 			}
 		}
 	}
@@ -716,17 +718,16 @@ namespace verse
 		// NOTE: Hits are already sorted
 		for (const FHitResult& Hit : Hits)
 		{
-			sweep_hit SweepHit = FromFHitResult(Hit, nullptr, InShapeTransform, QueryConvertor, CollisionElementBuilder);
-			if (SweepHit.TargetComponent.IsInitialized())
+			for (sweep_hit& SweepHit : FromFHitResult(Hit, nullptr, nullptr, InShapeTransform, QueryConvertor))
 			{
-				// TODO: fix when we have verse volumes per collision shape
-				SweepHit.SourceVolume = GetDummyVolume(0);
-				if (!SweepHit.TargetVolume.IsInitialized())
+				if (SweepHit.TargetComponent.IsInitialized())
 				{
+					// TODO: fix when we have verse volumes per collision shape
+					SweepHit.SourceVolume = GetDummyVolume(0);
 					SweepHit.TargetVolume = GetDummyVolume(Hit.ElementIndex);
-				}
 
-				InOutHitCollector(SweepHit);
+					InOutHitCollector(SweepHit);
+				}
 			}
 		}
 	}
@@ -760,11 +761,13 @@ namespace verse
 		// NOTE: Hits are already sorted
 		for (const FHitResult& Hit : Hits)
 		{
-			sweep_hit SweepHit = FromFHitResult(Hit, nullptr, FTransform(InTraceStart), QueryConvertor, CollisionElementBuilder);
-			if (SweepHit.TargetComponent.IsInitialized())
+			for (sweep_hit& SweepHit : FromFHitResult(Hit, nullptr, nullptr, FTransform(InTraceStart), QueryConvertor))
 			{
-				SweepHit.SourceVolume = TraceLinePoint;
-				InOutHitCollector(SweepHit);
+				if (SweepHit.TargetComponent.IsInitialized())
+				{
+					SweepHit.SourceVolume = TraceLinePoint;
+					InOutHitCollector(SweepHit);
+				}
 			}
 		}
 	}

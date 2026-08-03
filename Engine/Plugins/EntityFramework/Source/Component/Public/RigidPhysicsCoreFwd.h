@@ -10,7 +10,6 @@
 // UE types used by verse implementation
 //
 class ICollisionQueryActorConvertor;
-class ICollisionElementBuilder;
 class UBodySetup;
 
 struct FCollisionShape;

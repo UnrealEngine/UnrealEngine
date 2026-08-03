@@ -149,8 +149,7 @@ namespace verse
 			const verse::FEntityHitFunctor& EntityEnterFunc,
 			const verse::FEntityHitFunctor& EntityExitFunc,
 			const verse::FOverlapHitFunctor& BeginOverlapFunc,
-			const verse::FOverlapHitFunctor& EndOverlapFunc,
-			bool bBuildCollisionElements = true);
+			const verse::FOverlapHitFunctor& EndOverlapFunc);
 
 		UE_API void SetOnCollisionCallback(const TFunction<void(verse::FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData&)>& InOnCollisionCallback);
 

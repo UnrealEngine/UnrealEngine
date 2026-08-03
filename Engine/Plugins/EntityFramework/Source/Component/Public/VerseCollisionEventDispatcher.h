@@ -41,8 +41,8 @@ namespace verse
 
 		COMPONENT_API void Reset();
 
-		// Returns true if the dispatcher ended this frame with non-empty PreviousCollidingComponents
-		// state. The caller should use that signal to ask the scene to re-dispatch the body next
+		// Returns true if the dispatcher ended this frame with non-empty PreviousCollisions state.
+		// The caller should use that signal to ask the scene to re-dispatch the body next
 		// frame (via FVerseRigidBody::NotifyHadContactThisFrame) so exit events still fire even
 		// when the body has no current-frame collisions.
 		COMPONENT_API bool DispatchCollisions(
@@ -57,13 +57,31 @@ namespace verse
 
 		SIZE_T GetAllocatedSize() const
 		{
-			return PreviousCollidingComponents.GetAllocatedSize();
+			return PreviousCollisions.GetAllocatedSize();
 		}
 
 	private:
 		TObjectPtr<collision_volume_internal> GetDummyCollisionVolume();
 
-		TMap<TObjectPtr<verse::component>, const IPhysicsProxyBase*> PreviousCollidingComponents;
+		// Collisions from the previous frame, keyed per (entity, mesh_component, mesh_part) rather than
+		// per component so enters and exits are symmetric: a contact resolving to several parts reports
+		// a hit for each, so each must report its own exit. Keying on the component alone gave one exit
+		// for several enters, and no enter at all for a second part of an already-touching component.
+		//
+		// The proxy is retained because an entry absent this frame may have a sleeping body rather than
+		// no contact. Note it is OUR proxy, not the target's - identical for every entry - so
+		// IsValidProxy checks our own body, not the target's. A target released while ours sleeps is
+		// carried forward with no exit; pre-existing, and why the exit builder validates the target too.
+		//
+		// The target component is retained for the exit hit's deprecated CollisionVolumes, which the key
+		// cannot supply for a non-mesh target.
+		struct FTrackedCollision
+		{
+			const IPhysicsProxyBase* Proxy = nullptr;
+			TObjectPtr<verse::component> TargetComponent;
+		};
+		using FTrackedCollisionMap = TMap<mesh_hit_data, FTrackedCollision, FDefaultSetAllocator, TMeshHitDataIdentityKeyFuncs<FTrackedCollision>>;
+		FTrackedCollisionMap PreviousCollisions;
 		TObjectPtr<collision_volume_internal> DummyCollisionVolume;
 	};
 

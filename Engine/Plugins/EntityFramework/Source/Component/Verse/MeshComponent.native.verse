@@ -88,18 +88,18 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
 
     @experimental
     @transient
-    @available{MinUploadedAtFNVersion := 4100} # generator version dependency
+    @available{MinUploadedAtFNVersion := 4300} # generator version dependency
     CollisionEnteredEvent<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
 
     @experimental
     @transient
-    @available{MinUploadedAtFNVersion := 4100} # generator version dependency
+    @available{MinUploadedAtFNVersion := 4300} # generator version dependency
     CollisionEvent<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
 
     @experimental
     @transient
-    @available{MinUploadedAtFNVersion := 4100} # generator version dependency
-    CollisionExitedEvent<epic_internal><native>:listenable(generator(collision_volume_pair)) = subscribable_event_intrnl(generator(collision_volume_pair)){}
+    @available{MinUploadedAtFNVersion := 4300} # generator version dependency
+    CollisionExitedEvent<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
 
     @experimental
     GetRigidBody<epic_internal><native>()<transacts>:rigid_body

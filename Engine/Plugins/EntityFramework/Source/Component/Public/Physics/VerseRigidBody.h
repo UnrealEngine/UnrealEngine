@@ -111,11 +111,19 @@ namespace verse
 		bool GetCanAffectNavigation() const { return bCanAffectNavigation; }
 		UE_API void SetCanAffectNavigation(bool bInCanAffectNavigation);
 
-		UE_API void VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor, bool bBuildCollisionElements = true);
+		UE_API void VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor);
 
 		component* GetOwner() const { return Owner; }
 
 		UE_API TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const;
+
+		// This body's physics object, or null if it has no valid body instance. Prefer this and
+		// OwnsPhysicsObject to GetAllPhysicsObjects, which returns a TArray by value and so allocates
+		// per call - both of these are on the per-hit scene query path.
+		UE_API Chaos::FPhysicsObject* GetPhysicsObject() const;
+
+		// True if InPhysicsObject belongs to this body.
+		UE_API bool OwnsPhysicsObject(const Chaos::FPhysicsObject* InPhysicsObject) const;
 
 		UE_API IPhysicsProxyBase* GetPhysicsProxy() const;
 

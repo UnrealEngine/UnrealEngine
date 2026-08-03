@@ -33,84 +33,6 @@ namespace verse
 {
 	HAS_COLLISION_IMPL_IMPL();
 
-	namespace
-	{
-		uint32 HashCollisionElementIdentity(const TNonNullPtr<verse::collision_volume>& Volume)
-		{
-			if (!Volume.IsInitialized())
-			{
-				return 0;
-			}
-			if (const verse::mesh_part_collision_element* MeshPartElement = Cast<verse::mesh_part_collision_element>(Volume.Get()))
-			{
-				uint32 Hash = 0;
-				for (const TNonNullPtr<verse::mesh_part>& Part : MeshPartElement->MeshParts.Get())
-				{
-					// XOR so order of TSet::Array() iteration doesn't change the hash.
-					Hash ^= PointerHash(Part.Get());
-				}
-				return Hash;
-			}
-			return PointerHash(Volume.Get());
-		}
-
-		bool CollisionElementsMatchByIdentity(const TNonNullPtr<verse::collision_volume>& A, const TNonNullPtr<verse::collision_volume>& B)
-		{
-			if (A == B)
-			{
-				return true;
-			}
-			if (!A.IsInitialized() || !B.IsInitialized())
-			{
-				return false;
-			}
-			const verse::mesh_part_collision_element* AMesh = Cast<verse::mesh_part_collision_element>(A.Get());
-			const verse::mesh_part_collision_element* BMesh = Cast<verse::mesh_part_collision_element>(B.Get());
-			if (!AMesh || !BMesh)
-			{
-				return false;
-			}
-			const TArray<TNonNullPtr<verse::mesh_part>>& AParts = AMesh->MeshParts.Get();
-			const TArray<TNonNullPtr<verse::mesh_part>>& BParts = BMesh->MeshParts.Get();
-			if (AParts.Num() != BParts.Num())
-			{
-				return false;
-			}
-			for (const TNonNullPtr<verse::mesh_part>& Part : AParts)
-			{
-				if (!BParts.Contains(Part))
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-	}
-
-	uint32 has_collision_impl::FOverlapHitIdentityKeyFuncs::GetKeyHash(const verse::overlap_hit& Hit)
-	{
-		uint32 Hash = 0;
-		if (Hit.SourceComponent.IsSet())
-		{
-			Hash = HashCombine(Hash, PointerHash(Hit.SourceComponent.GetValue().Get()));
-		}
-		if (Hit.TargetComponent.IsInitialized())
-		{
-			Hash = HashCombine(Hash, PointerHash(Hit.TargetComponent.Get()));
-		}
-		Hash = HashCombine(Hash, HashCollisionElementIdentity(Hit.SourceVolume));
-		Hash = HashCombine(Hash, HashCollisionElementIdentity(Hit.TargetVolume));
-		return Hash;
-	}
-
-	bool has_collision_impl::FOverlapHitIdentityKeyFuncs::Matches(const verse::overlap_hit& L, const verse::overlap_hit& R)
-	{
-		return L.SourceComponent == R.SourceComponent
-			&& L.TargetComponent == R.TargetComponent
-			&& CollisionElementsMatchByIdentity(L.SourceVolume, R.SourceVolume)
-			&& CollisionElementsMatchByIdentity(L.TargetVolume, R.TargetVolume);
-	}
-
 	void has_collision_impl::OnInitializedInternal(TNonNullPtr<mesh_part> InOwner)
 	{
 		// Store the owning mesh part
@@ -187,6 +109,7 @@ namespace verse
 	void has_collision_impl::OnEndSimulationInternal()
 	{
 		FExecutionManager::Get().Unregister(OverlapUpdateConnector);
+		ResetTrackedContacts();
 	}
 
 	bool has_collision_impl::IsSupportedForNetworking() const
@@ -215,7 +138,7 @@ namespace verse
 		//
 		// NOTE: This section is just inside a lambda rather than a scope so that we can "early exit"
 		// with "return", without creating too many embedded scopes.
-		TSet<overlap_hit, FOverlapHitIdentityKeyFuncs> NewOverlaps;
+		TMap<mesh_hit_data, overlap_hit, FDefaultSetAllocator, TMeshHitDataIdentityKeyFuncs<overlap_hit>> NewOverlaps;
 		NewOverlaps.Reserve(OldOverlaps.Num());
 		[&]()
 		{
@@ -246,18 +169,12 @@ namespace verse
 
 			// I'm not sure if this HAS to be non-null
 			ICollisionQueryActorConvertor* QueryConverter = Scene->GetQueryConvertor();
-			ICollisionElementBuilder* CollisionElementBuilder = Scene->GetCollisionElementBuilder();
 
 			UWorld* World = MeshComponent->GetWorld();
 			if (!World)
 			{
 				return;
 			}
-
-			FOverlapHitFunctor HitCollector = [&](const overlap_hit& Hit)
-			{
-				NewOverlaps.Add(Hit);
-			};
 
 			//
 			// NOTE: The following is adapted from FVersePhysicsScene::OverlapRigidBody,
@@ -351,14 +268,29 @@ namespace verse
 
 					for (const FOverlapResult& ShapeHit : ShapeHits)
 					{
-						overlap_hit OverlapHit = FromFOverlapResult(ShapeHit, Body->GetOwner(), ComponentToQuery, QueryConverter, CollisionElementBuilder);
-						if (!OverlapHit.TargetComponent.IsInitialized())
-						{
-							continue;
-						}
+						// Owner is passed as the source mesh_part: these overlaps are reported through
+						// the mesh_part's own has_collision event, so the hit's SourceMeshHit should
+						// identify that part. The target mesh data comes back alongside the hits so each
+						// one can be given a stable identity for the entered/exited diff below.
+						TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
+						TArray<overlap_hit, TInlineAllocator<2>> ShapeOverlapHits = FromFOverlapResult(ShapeHit, MeshComponent, Owner, ComponentToQuery, QueryConverter, &HitTargetMeshHitData);
 
-						OverlapHit.SourceVolume = MakeMeshPartCollisionElement({ TNonNullPtr<mesh_part>(Owner) });
-						HitCollector(OverlapHit);
+						for (int32 HitIndex = 0; HitIndex < ShapeOverlapHits.Num(); ++HitIndex)
+						{
+							overlap_hit& OverlapHit = ShapeOverlapHits[HitIndex];
+							if (!OverlapHit.TargetComponent.IsInitialized())
+							{
+								continue;
+							}
+
+							mesh_hit_data TargetMeshHitData;
+							if (HitTargetMeshHitData.IsValidIndex(HitIndex))
+							{
+								TargetMeshHitData = HitTargetMeshHitData[HitIndex];
+							}
+
+							NewOverlaps.Add(TargetMeshHitData, OverlapHit);
+						}
 					}
 				}
 			}
@@ -367,25 +299,54 @@ namespace verse
 		// Ok! Now that we've got our hits for this frame, trigger callbacks based on what changed,
 		// exactly how the rigid_body::GenerateOverlapEvents does it for whole-body overlap detection.
 
+		// Signalling from here on, so a listener disabling collision defers its reset instead of
+		// clearing OldOverlaps underneath us. Set and cleared plainly rather than with a scope guard
+		// because there is no early return between here and the clear below.
+		bSignallingContacts = true;
+
+		// The identity is only a tracking key, so it is dropped again when handing hits to Verse.
 		if (OverlapExitedEvent->HasListeners())
 		{
-			TSet<overlap_hit, FOverlapHitIdentityKeyFuncs> EndedOverlaps = OldOverlaps.Difference(NewOverlaps);
-			if (EndedOverlaps.Num() > 0)
+			TArray<overlap_hit> EndedOverlaps;
+			for (const TPair<mesh_hit_data, overlap_hit>& OldOverlap : OldOverlaps)
 			{
-				OverlapExitedEvent->Signal(FVerseValue(EndedOverlaps.Array()));
+				if (!NewOverlaps.Contains(OldOverlap.Key))
+				{
+					EndedOverlaps.Add(OldOverlap.Value);
+				}
+			}
+			if (!EndedOverlaps.IsEmpty())
+			{
+				OverlapExitedEvent->Signal(FVerseValue(EndedOverlaps));
 			}
 		}
 
 		if (OverlapEnteredEvent->HasListeners())
 		{
-			TSet<overlap_hit, FOverlapHitIdentityKeyFuncs> StartedOverlaps = NewOverlaps.Difference(OldOverlaps);
-			if (StartedOverlaps.Num() > 0)
+			TArray<overlap_hit> StartedOverlaps;
+			for (const TPair<mesh_hit_data, overlap_hit>& NewOverlap : NewOverlaps)
 			{
-				OverlapEnteredEvent->Signal(FVerseValue(StartedOverlaps.Array()));
+				if (!OldOverlaps.Contains(NewOverlap.Key))
+				{
+					StartedOverlaps.Add(NewOverlap.Value);
+				}
+			}
+			if (!StartedOverlaps.IsEmpty())
+			{
+				OverlapEnteredEvent->Signal(FVerseValue(StartedOverlaps));
 			}
 		}
 
 		Swap(OldOverlaps, NewOverlaps);
+
+		// Applied after the swap so that this frame's entries are dropped too. A listener that turned
+		// collision off also unregistered this update, so nothing would ever retire them and
+		// AddReferencedObjects would keep them rooted for the lifetime of this object.
+		bSignallingContacts = false;
+		if (bResetTrackedContactsPending)
+		{
+			ResetTrackedContacts();
+		}
 	}
 
 	// Returns true if any shape in any body is physically collidable
@@ -472,6 +433,7 @@ namespace verse
 		else if (OverlapUpdateConnector.IsConnected() && !IsCollidableInternal.Get())
 		{
 			FExecutionManager::Get().Unregister(OverlapUpdateConnector);
+			ResetTrackedContacts();
 		}
 	}
 
@@ -642,12 +604,22 @@ namespace verse
 			!CollisionEventSubscribable.HasListeners() &&
 			!CollisionExitedEventSubscribable.HasListeners())
 		{
+			// CurrCollisions too: it is otherwise only cleared at the top of UpdateCurrCollisions,
+			// which this path skips, so last frame's contacts would stay tracked - and rooted by
+			// AddReferencedObjects - until some later frame that has listeners again.
 			PrevCollisions.Reset();
+			CurrCollisions.Reset();
 			return;
 		}
 
 		// Get lists of currently touching components and parts
 		UpdateCurrCollisions(CollisionEventData);
+
+		// Signalling from here on. The loops below hold an iterator into CurrCollisions and a raw
+		// FCollision* into PrevCollisions across their Signal calls, so a listener reaching
+		// ResetTrackedContacts has to defer - see bSignallingContacts. Set and cleared plainly rather
+		// than with a scope guard because there is no early return between here and the clear below.
+		bSignallingContacts = true;
 
 		// Run new and continuing contact callbacks
 		for (TPair<TObjectPtr<component>, FCollision> CurrCollision : CurrCollisions)
@@ -678,13 +650,16 @@ namespace verse
 								EnteredCollision(Part)
 						for Part in PrevCollision.Parts:
 							ExitedCollision(Part)
+
+					The null key - hits that map to no mesh_part - is just another part here, so it
+					enters, continues and exits like every other one.
 				*/
 
-				for (const TPair<TNonNullPtr<mesh_part>, TArray<collision_hit>>& CurrPartHits : CurrCollision.Value.MeshPartHits)
+				for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& CurrPartHits : CurrCollision.Value.MeshPartHits)
 				{
 					if (PrevCollision->MeshPartHits.Contains(CurrPartHits.Key))
 					{
-						CollisionEventSubscribable.Signal(FVerseValue(CurrPartHits.Value)); // TODO: Only send hits for Part
+						CollisionEventSubscribable.Signal(FVerseValue(CurrPartHits.Value.Hits)); // TODO: Only send hits for Part
 
 						// Remove the part from the prev collision - because we'll trigger "exited" events for all
 						// elements that remain.
@@ -692,20 +667,11 @@ namespace verse
 					}
 					else
 					{
-						CollisionEnteredEventSubscribable.Signal(FVerseValue(CurrPartHits.Value)); // TODO Only send hits for Part
+						CollisionEnteredEventSubscribable.Signal(FVerseValue(CurrPartHits.Value.Hits)); // TODO Only send hits for Part
 					}
 				}
 
-				for (const TPair<TNonNullPtr<mesh_part>, TArray<collision_hit>>& PrevPartHits : PrevCollision->MeshPartHits)
-				{
-					CollisionExitedEventSubscribable.Signal(FVerseValue(PrevPartHits.Value));
-				}
-
-				// Fire a "collision continued" event for all hits that were against non-parts (ie, components with no mesh part specifications)
-				if (CurrCollision.Value.MeshComponentHits.Num() > 0)
-				{
-					CollisionEventSubscribable.Signal(FVerseValue(CurrCollision.Value.MeshComponentHits));
-				}
+				SignalCollisionExits(CollisionExitedEventSubscribable, *PrevCollision);
 
 				// In the next phase we'll loop over all prev collisions checking for presence
 				// in the curr collisions list. Rather than actually performing the check in the
@@ -715,41 +681,44 @@ namespace verse
 			}
 			else
 			{
-				// Run callback for new collisions against mesh parts
-				for (const TPair<TNonNullPtr<mesh_part>, TArray<collision_hit>>& CurrPartHits : CurrCollision.Value.MeshPartHits)
+				// Run callback for new collisions
+				for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& CurrPartHits : CurrCollision.Value.MeshPartHits)
 				{
-					CollisionEnteredEventSubscribable.Signal(FVerseValue(CurrPartHits.Value)); // TODO: only send hits from Part
-				}
-
-				// Run callback for new collisions against non-part components
-				if (CurrCollision.Value.MeshComponentHits.Num() > 0)
-				{
-					CollisionEnteredEventSubscribable.Signal(FVerseValue(CurrCollision.Value.MeshComponentHits));
+					CollisionEnteredEventSubscribable.Signal(FVerseValue(CurrPartHits.Value.Hits)); // TODO: only send hits from Part
 				}
 			}
 		}
 
 		// Run lost contact callbacks.
-		// 
+		//
 		// NOTE: Since we removed all elements which appeared in both sets, we are guaranteed that
 		// any elements that remain in the prev set will be "lost" contacts.
-		for (TPair<TObjectPtr<component>, FCollision> PrevCollision : PrevCollisions)
+		for (const TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
 		{
-			// Run callback for lost contact with mesh parts
-			for (const TPair<TNonNullPtr<mesh_part>, TArray<collision_hit>>& PrevPartHits : PrevCollision.Value.MeshPartHits)
-			{
-				CollisionExitedEventSubscribable.Signal(FVerseValue(PrevPartHits.Value)); // TODO: Add hits only from Part
-			}
-
-			// Run callback for lost contact with non-part components
-			if (PrevCollision.Value.MeshComponentHits.Num() > 0)
-			{
-				CollisionExitedEventSubscribable.Signal(FVerseValue(PrevCollision.Value.MeshComponentHits));
-			}
+			SignalCollisionExits(CollisionExitedEventSubscribable, PrevCollision.Value);
 		}
 
 		// Put previous where current is
 		Swap(PrevCollisions, CurrCollisions);
+
+		// Only the target identity is needed next frame. The hits were signalled above, and holding on
+		// to them would keep the mesh_hit objects they carry alive across frames with nothing
+		// referencing them for GC - exits are rebuilt from TargetMeshHitData instead.
+		for (TPair<TObjectPtr<component>, FCollision>& PrevCollision : PrevCollisions)
+		{
+			for (TPair<TObjectPtr<mesh_part>, FPartCollision>& PrevPartHits : PrevCollision.Value.MeshPartHits)
+			{
+				PrevPartHits.Value.Hits.Reset();
+			}
+		}
+
+		// Applied before the re-dispatch check below, so that a listener which turned collision off
+		// leaves nothing tracked and we do not ask to be called again for it.
+		bSignallingContacts = false;
+		if (bResetTrackedContactsPending)
+		{
+			ResetTrackedContacts();
+		}
 
 		// If we still have anything to track, ask the scene to re-dispatch us next frame
 		// so we can fire exit events even if no collisions involve us next frame.
@@ -816,7 +785,6 @@ namespace verse
 					const IPhysicsProxyBase* OtherProxy = bSwapOrder ? Hit.Proxy1 : Hit.Proxy2;
 					component* OtherComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(OtherProxy);
 					const int32 OwnShapeIndex = bSwapOrder ? Hit.ShapeIndex2 : Hit.ShapeIndex1;
-					const int32 OtherShapeIndex = bSwapOrder ? Hit.ShapeIndex1 : Hit.ShapeIndex2;
 
 					// Skip contacts that aren't on one of the shapes of this mesh_part
 					if (!OwnShapeIndices.Contains(OwnShapeIndex))
@@ -824,39 +792,50 @@ namespace verse
 						continue; // Collision was with this body, but different mesh_part
 					}
 
-					// Try to find the corresponding mesh parts on the other side of this collision
-					if (TObjectPtr<mesh_component> OtherMeshComponent = Cast<mesh_component>(OtherComponent))
+					// Not a scenegraph object, so there is nothing to report or track.
+					if (OtherComponent == nullptr)
 					{
-						// If there was a verse component on the other end of the collision, add it to
-						// our list of currently touching components
-						FCollision& CurrCollision = CurrCollisions.FindOrAdd(OtherComponent);
+						continue;
+					}
 
-						// Get the collision hit objects for this collision
-						collision_hit CollisionHit = FromFCollidingData(Hit, bSwapOrder);
-						CollisionHit.CollisionVolumes.SourceComponent = Owner ? Owner->GetOwner() : nullptr;
-						CollisionHit.CollisionVolumes.TargetComponent = OtherMeshComponent;
-						CollisionHit.CollisionVolumes.SourceVolume = Owner ? MakeMeshPartCollisionElement({ TNonNullPtr<mesh_part>(Owner) }) : MakeMeshPartCollisionElement({});
-						CollisionHit.CollisionVolumes.TargetVolume = MakeMeshPartCollisionElement({});
+					// Owner is the source mesh_part: this collision is reported through that part's
+					// own has_collision event, so SourceMeshHit should identify it. One hit comes back
+					// per target mesh_part that was hit. The other end need not be a mesh - see
+					// TryMakeMeshHitData - so it is tracked as whatever component it is.
+					TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
+					TArray<collision_hit, TInlineAllocator<2>> CollisionHits = FromFCollidingData(Hit, bSwapOrder, Owner, &HitTargetMeshHitData);
 
-						// If we hit a part or parts on the other component, store this hit as a "part" hit.
-						// Otherwise store it as a component hit.
-						if (OtherShapeIndex != INDEX_NONE)
+					// Tracked only once we know the contact produces something reportable. Adding the
+					// entry first would leave an empty one behind for a contact that can never report,
+					// and PrevCollisions being non-empty asks the scene to re-dispatch us every frame.
+					if (CollisionHits.IsEmpty())
+					{
+						continue;
+					}
+
+					FCollision& CurrCollision = CurrCollisions.FindOrAdd(OtherComponent);
+					CurrCollision.TargetComponent = OtherComponent;
+
+					for (int32 HitIndex = 0; HitIndex < CollisionHits.Num(); ++HitIndex)
+					{
+						if (!HitTargetMeshHitData.IsValidIndex(HitIndex))
 						{
-							const TSet<TNonNullPtr<mesh_part>> OtherMeshParts = FMeshPartPhysicsAssociation::FindMeshPartsForBody(OtherMeshComponent, OtherMeshComponent->GetVerseRigidBody(), OtherShapeIndex);
-							if (OtherMeshParts.Num() > 0)
-							{
-								CollisionHit.CollisionVolumes.TargetVolume = MakeMeshPartCollisionElement(OtherMeshParts);
-								for (TNonNullPtr<mesh_part> OtherMeshPart : OtherMeshParts)
-								{
-									TArray<collision_hit>& Hits = CurrCollision.MeshPartHits.FindOrAdd(OtherMeshPart);
-									Hits.Add(CollisionHit);
-								}
-
-								continue;
-							}
+							continue;
 						}
 
-						CurrCollision.MeshComponentHits.Add(CollisionHit);
+						collision_hit& CollisionHit = CollisionHits[HitIndex];
+						CollisionHit.CollisionVolumes.SourceComponent = Owner ? Owner->GetOwner() : nullptr;
+						CollisionHit.CollisionVolumes.TargetComponent = OtherComponent;
+
+						// File each hit under the target mesh_part it was built for. Hits whose
+						// target part could not be resolved go under the null key, which is
+						// diffed across frames like any other part.
+						const mesh_hit_data& TargetMeshHitData = HitTargetMeshHitData[HitIndex];
+						mesh_part* TargetMeshPartKey = TargetMeshHitData.HitMeshPart.IsSet() ? TargetMeshHitData.HitMeshPart.GetValue().Get() : nullptr;
+
+						FPartCollision& PartCollision = CurrCollision.MeshPartHits.FindOrAdd(TargetMeshPartKey);
+						PartCollision.TargetMeshHitData = TargetMeshHitData;
+						PartCollision.Hits.Add(CollisionHit);
 					}
 				}
 			}
@@ -864,10 +843,114 @@ namespace verse
 	}
 
 
-	TObjectPtr<mesh_part_collision_element> has_collision_impl::MakeMeshPartCollisionElement(const TSet<TNonNullPtr<mesh_part>> MeshParts)
+	void has_collision_impl::ResetTrackedContacts()
 	{
-		TObjectPtr<mesh_part_collision_element> CollisionElement = NewObject<mesh_part_collision_element>();
-		CollisionElement->MeshParts.Init(MeshParts.Array(), CollisionElement);
-		return CollisionElement;
+		// Re-entered from a Verse listener: Signal runs subscribers inline, so SetCollidable(false) or
+		// removing the part from its parent lands here while the pass that is signalling still holds
+		// pointers into these containers. Defer rather than free them underneath it.
+		if (bSignallingContacts)
+		{
+			bResetTrackedContactsPending = true;
+			return;
+		}
+
+		bResetTrackedContactsPending = false;
+
+		// Called when overlap or collision processing stops. Only the per-frame updates retire these
+		// entries, so without this they would stay tracked - and rooted by AddReferencedObjects - for
+		// this object's lifetime. Re-enabling starts from empty deliberately: a fresh subscriber should
+		// see enters for what is touching, not exits for what stopped while nothing listened.
+		OldOverlaps.Empty();
+		CurrCollisions.Reset();
+		PrevCollisions.Reset();
 	}
+
+	void has_collision_impl::SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision) const
+	{
+		component* SourceComponent = Owner ? Owner->GetOwner().Get() : nullptr;
+
+		// Checked once rather than per part: MakeCollisionExitHit would reject every one of them, and
+		// this mirrors the guard the mesh_component-level dispatcher applies before its exit loop.
+		if (!IsValid(SourceComponent) || !IsValid(Collision.TargetComponent.Get()))
+		{
+			return;
+		}
+
+		for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& PartHits : Collision.MeshPartHits)
+		{
+			TOptional<collision_hit> ExitHit = MakeCollisionExitHit(SourceComponent, Collision.TargetComponent.Get(), PartHits.Value.TargetMeshHitData, Owner);
+			if (!ExitHit.IsSet())
+			{
+				continue;
+			}
+
+			// Signalled per part, matching the per-part enter and continue events.
+			TArray<collision_hit> ExitHits;
+			ExitHits.Add(MoveTemp(*ExitHit));
+			CollisionExitedEventSubscribable.Signal(FVerseValue(ExitHits));
+		}
+	}
+
+	void has_collision_impl::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+	{
+		Super::AddReferencedObjects(InThis, Collector);
+
+		has_collision_impl* This = CastChecked<has_collision_impl>(InThis);
+
+		TArray<TObjectPtr<UObject>> ReferencedObjects;
+		ReferencedObjects.Reserve((This->OldOverlaps.Num() + This->CurrCollisions.Num() + This->PrevCollisions.Num()) * 4);
+
+		auto AddMeshHitData = [&ReferencedObjects](const mesh_hit_data& MeshHitData)
+		{
+			if (MeshHitData.HitEntity.IsInitialized())
+			{
+				ReferencedObjects.Add(MeshHitData.HitEntity.Get());
+			}
+			if (MeshHitData.HitMeshComponent.IsSet())
+			{
+				ReferencedObjects.Add(MeshHitData.HitMeshComponent.GetValue().Get());
+			}
+			if (MeshHitData.HitMeshPart.IsSet())
+			{
+				ReferencedObjects.Add(MeshHitData.HitMeshPart.GetValue().Get());
+			}
+		};
+
+		// Overlap exits replay the last known hit, so whole overlap_hit values are retained, and each
+		// owns mesh_hit objects Verse dereferences when the exit is signalled. Reported via a reflected
+		// property walk, which reaches the generated __VerseOnly_ members that direct access cannot -
+		// as rigid_body::AddReferencedObjects already does for its own retained overlap_hits.
+		//
+		// Collisions need no equivalent: they retain only the target identity and rebuild exits, so no
+		// built hit outlives its frame.
+		for (TPair<mesh_hit_data, overlap_hit>& OldOverlap : This->OldOverlaps)
+		{
+			// The key's fields are all directly reachable, so it needs no reflection walk.
+			AddMeshHitData(OldOverlap.Key);
+
+			Collector.AddPropertyReferences(StaticStruct<verse::overlap_hit>(), &OldOverlap.Value, This);
+		}
+
+		for (const TMap<TObjectPtr<component>, FCollision>* Collisions : { &This->CurrCollisions, &This->PrevCollisions })
+		{
+			for (const TPair<TObjectPtr<component>, FCollision>& Collision : *Collisions)
+			{
+				if (Collision.Value.TargetComponent != nullptr)
+				{
+					ReferencedObjects.Add(Collision.Value.TargetComponent);
+				}
+				for (const TPair<TObjectPtr<mesh_part>, FPartCollision>& PartHits : Collision.Value.MeshPartHits)
+				{
+					if (PartHits.Key != nullptr)
+					{
+						ReferencedObjects.Add(PartHits.Key);
+					}
+					AddMeshHitData(PartHits.Value.TargetMeshHitData);
+				}
+			}
+		}
+
+		Collector.AddReferencedObjects(ReferencedObjects);
+	}
+
 } // namespace verse

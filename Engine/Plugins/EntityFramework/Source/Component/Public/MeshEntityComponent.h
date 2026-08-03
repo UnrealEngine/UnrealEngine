@@ -170,6 +170,17 @@ namespace verse {
 		
 		UE_API TArray<TNonNullPtr<verse::mesh_part>> GetMeshParts() const;
 
+		enum class EVisitResult : uint8
+		{
+			Continue,
+			Stop,
+		};
+
+		// Iterates over each mesh part. The lambda returns EVisitResult::Continue to keep iterating, or EVisitResult::Stop to break out early.
+		// Prefer this to GetMeshParts when the parts are only being visited: it builds no array, and the
+		// visitor is only ever called during the visit, so TFunctionRef keeps the lambda off the heap.
+		UE_API void ForEachMeshPart(TFunctionRef<EVisitResult(verse::mesh_part&, const FObjectProperty&)> Lambda);
+
 #if WITH_EDITOR
 
 	public:
@@ -383,12 +394,6 @@ namespace verse {
 	private:
 		TVal<::FBoundedBox> CachedLocalBounds;
 
-		enum class EVisitResult : uint8
-		{
-			Continue,
-			Stop,
-		};
-
 		// Synchronously and safely destroy the current Impl (drains render resources via the live, fully-typed
 		// impl before freeing it). Use this instead of Impl.Reset() wherever the impl may be in-world.
 		void DestroyImplSafely();
@@ -406,10 +411,6 @@ namespace verse {
 
 		// Bound to Scalability::OnScalabilitySettingsChanged so quality slider changes propagate in real time
 		void OnScalabilitySettingsChanged(const Scalability::FQualityLevels& NewLevels);
-
-		// Iterates over each mesh part. The lambda returns EVisitResult::Continue to keep iterating, or EVisitResult::Stop to break out early.
-		void ForEachMeshPart(const TFunction<EVisitResult(verse::mesh_part&, const FObjectProperty&)>& Lambda);
-		void ForEachMeshPart(const TFunction<EVisitResult(const verse::mesh_part&, const FObjectProperty&)>& Lambda) const;
 
 	};
 

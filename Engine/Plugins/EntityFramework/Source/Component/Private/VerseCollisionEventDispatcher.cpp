@@ -4,6 +4,7 @@
 #include "EventsData.h"
 #include "ExecutionManager.h"
 #include "MeshEntityComponent.h"
+#include "MeshPart.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "RigidBodyComponent.h"
@@ -44,9 +45,34 @@ namespace verse
 
 	void FVerseCollisionEventDispatcher::AddReferencedObjects(FReferenceCollector& Collector)
 	{
-		TArray<TObjectPtr<verse::component>> ComponentsArray;
-		PreviousCollidingComponents.GenerateKeyArray(ComponentsArray);
-		Collector.AddReferencedObjects(ComponentsArray);
+		// Keeps everything named by a tracked collision alive so that the exit hit built from it next
+		// frame stays constructible. Copies are collected rather than the stored keys themselves, as the
+		// previous per-component tracking also did: references are kept but not nulled in place, and it
+		// is the IsValidProxy check in DispatchCollisions that retires stale entries.
+		TArray<TObjectPtr<UObject>> ReferencedObjects;
+		ReferencedObjects.Reserve(PreviousCollisions.Num() * 4);
+		for (const TPair<mesh_hit_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
+		{
+			if (PreviousCollision.Value.TargetComponent != nullptr)
+			{
+				ReferencedObjects.Add(PreviousCollision.Value.TargetComponent);
+			}
+
+			const mesh_hit_data& TargetMeshHitData = PreviousCollision.Key;
+			if (TargetMeshHitData.HitEntity.IsInitialized())
+			{
+				ReferencedObjects.Add(TargetMeshHitData.HitEntity.Get());
+			}
+			if (TargetMeshHitData.HitMeshComponent.IsSet())
+			{
+				ReferencedObjects.Add(TargetMeshHitData.HitMeshComponent.GetValue().Get());
+			}
+			if (TargetMeshHitData.HitMeshPart.IsSet())
+			{
+				ReferencedObjects.Add(TargetMeshHitData.HitMeshPart.GetValue().Get());
+			}
+		}
+		Collector.AddReferencedObjects(ReferencedObjects);
 		Collector.AddReferencedObject(DummyCollisionVolume);
 	}
 
@@ -56,7 +82,7 @@ namespace verse
 
 	void FVerseCollisionEventDispatcher::Reset()
 	{
-		PreviousCollidingComponents.Reset();
+		PreviousCollisions.Reset();
 	}
 
 	TObjectPtr<collision_volume_internal> FVerseCollisionEventDispatcher::GetDummyCollisionVolume()
@@ -85,49 +111,84 @@ namespace verse
 			|| (CollisionExitEvent != nullptr && CollisionExitEvent->HasListeners());
 		if (!bAnyListeners)
 		{
-			PreviousCollidingComponents.Reset();
+			PreviousCollisions.Reset();
 			return false;
 		}
 
 		// TODO: CollisionEvents dispatches a generator so we should be creating collision_hit objects
 		// on demand as the user iterates the generator, but for now we have to pass all events
 
-		// TODO: The CollisionEnter/Exit below are based on new component interactions but should
-		// probably be based on new shape interactions? However shapes are exposed to verse yet.
+		// TODO: The CollisionEnter/Exit below are based on new (component, mesh_part) interactions but
+		// should probably be based on new shape interactions. However shapes are not exposed to verse yet.
 
-		// Get the set of new collisions
-		TMap<TObjectPtr<component>, const IPhysicsProxyBase*> CurrentCollidingComponents;
-		TArray<Chaos::FCollidingDataIndex> CollisionEnterEventIndices;
-		for (Chaos::FCollisionEventDataIterator It(MakeArrayView(Proxies), CollisionEventData); It; ++It)
+		// A single pass over this frame's contacts: builds each hit once and records which target it
+		// was built for, so that enter and exit transitions are tracked per (entity, mesh_component,
+		// mesh_part). A contact resolving to several target mesh_parts yields a hit per part, and each
+		// part enters and exits on its own.
+		FTrackedCollisionMap CurrentCollisions;
+		TArray<collision_hit> CollisionEnterHits;
+		TArray<collision_hit> CollisionHits;
+		for (Chaos::FCollisionEventDataIterator It(Proxies, CollisionEventData); It; ++It)
 		{
 			const Chaos::FCollidingDataIndex CollidingDataIndex = It.GetCurrentCollidingDataIndex();
-			if (CollidingDataIndex.IsValid())
+			if (!CollidingDataIndex.IsValid())
 			{
-				const Chaos::FCollidingData& Hit = CollisionEventData.CollisionData.AllCollisionsArray[CollidingDataIndex.GetIndex()];
+				continue;
+			}
 
-				if (PhysicsScene->IsValidProxy(Hit.Proxy1) && PhysicsScene->IsValidProxy(Hit.Proxy2) && 
-					CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy1) &&
-					CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy2))
+			const Chaos::FCollidingData& Hit = CollisionEventData.CollisionData.AllCollisionsArray[CollidingDataIndex.GetIndex()];
+			if (!PhysicsScene->IsValidProxy(Hit.Proxy1) || !PhysicsScene->IsValidProxy(Hit.Proxy2)
+				|| !CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy1)
+				|| !CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy2))
+			{
+				continue;
+			}
+
+			const bool bSwapOrder = (CollidingDataIndex.GetProxyIndex() != 0);
+			const IPhysicsProxyBase* CurrentProxy = bSwapOrder ? Hit.Proxy2 : Hit.Proxy1;
+
+			// Source mesh_part is deliberately left unset: these are mesh_component-level collision
+			// events, not mesh_part has_collision callbacks.
+			TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
+			TArray<collision_hit, TInlineAllocator<2>> ContactHits = FromFCollidingData(Hit, bSwapOrder, nullptr, &HitTargetMeshHitData);
+
+			for (int32 HitIndex = 0; HitIndex < ContactHits.Num(); ++HitIndex)
+			{
+				collision_hit& CollisionHit = ContactHits[HitIndex];
+
+				// Only report hits against scenegraph objects
+				if (!CollisionHit.CollisionVolumes.SourceComponent.IsInitialized()
+					|| !CollisionHit.CollisionVolumes.TargetComponent.IsInitialized()
+					|| !HitTargetMeshHitData.IsValidIndex(HitIndex))
 				{
-					const IPhysicsProxyBase* CurrentProxy = (CollidingDataIndex.GetProxyIndex() == 0) ? Hit.Proxy1 : Hit.Proxy2;
-					const IPhysicsProxyBase* OtherProxy = (CollidingDataIndex.GetProxyIndex() == 0) ? Hit.Proxy2 : Hit.Proxy1;
-					component* OtherComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(OtherProxy);
-
-					if (OtherComponent != nullptr)
-					{
-						CurrentCollidingComponents.Add(OtherComponent, CurrentProxy);
-
-						if (!PreviousCollidingComponents.Contains(OtherComponent))
-						{
-							CollisionEnterEventIndices.Add(It.GetCurrentCollidingDataIndex());
-						}
-					}
+					continue;
 				}
+
+				// TEMP: report a dummy collision volume until we are creating verse collision volumes
+				//       for mesh_components, and until the deprecated collision_volume type is removed.
+				CollisionHit.CollisionVolumes.SourceVolume = GetDummyCollisionVolume();
+				CollisionHit.CollisionVolumes.TargetVolume = GetDummyCollisionVolume();
+
+				const mesh_hit_data& TargetMeshHitData = HitTargetMeshHitData[HitIndex];
+
+				// Several contacts can land on the same target mesh_part in one frame; only the first
+				// counts as entering it. Each still reports its own continued hit, since they describe
+				// different contact points.
+				const bool bEnteredEarlierThisFrame = CurrentCollisions.Contains(TargetMeshHitData);
+				CurrentCollisions.Add(TargetMeshHitData, FTrackedCollision{ CurrentProxy, CollisionHit.CollisionVolumes.TargetComponent.Get() });
+
+				if (!bEnteredEarlierThisFrame && !PreviousCollisions.Contains(TargetMeshHitData))
+				{
+					CollisionEnterHits.Add(CollisionHit);
+				}
+
+				// The continued event reports every current contact, including those that just entered.
+				CollisionHits.Add(CollisionHit);
 			}
 		}
 
 		// Not strictly necessary, but we can skip everything below if we know there's nothing to do
-		if (CurrentCollidingComponents.IsEmpty() && PreviousCollidingComponents.IsEmpty())
+		if (CurrentCollisions.IsEmpty() && PreviousCollisions.IsEmpty())
 		{
 			return false;
 		}
@@ -135,117 +196,77 @@ namespace verse
 		// Get the set of expired collisions
 		// NOTE: Sleeping bodies will still be colliding, but won't be included in CollisionEventData
 		// so we need to pretend that any previously colliding components with sleeping bodies are
-		// still in the CurrentCollidingComponents list.
+		// still in the CurrentCollisions map.
 		// 
 		// TODO: Ideally we would be tracking PreviouslyCollisionProxies, but there's no way to
 		// know when a proxy is destroyed, so if a proxy is missing from the collision list
 		// this frame it might be sleeping or destroyed - and we can't ask it which it is.
 		// Perhaps the Enter/Stay/Exist info should come from the physics event system
 		// since it had all that information available at some point.
-		TSet<TObjectPtr<component>> CollisionExitComponents;
-		for (TPair<TObjectPtr<verse::component>, const IPhysicsProxyBase*>& PreviousComponent : PreviousCollidingComponents)
+		TArray<TPair<mesh_hit_data, FTrackedCollision>> CollisionExitTargets;
+		for (const TPair<mesh_hit_data, FTrackedCollision>& PreviousCollision : PreviousCollisions)
 		{
-			if (!CurrentCollidingComponents.Contains(PreviousComponent.Key))
+			if (CurrentCollisions.Contains(PreviousCollision.Key))
 			{
-				if (PhysicsScene->IsValidProxy(PreviousComponent.Value) && (ComponentHasSleepingRigidBody(Component) || ComponentHasSleepingRigidBody(PreviousComponent.Key)))
-				{
-					CurrentCollidingComponents.Add(PreviousComponent);
-				}
-				else
-				{
-					// Here this component might be invalid
-					CollisionExitComponents.Add(PreviousComponent.Key);
-				}
+				continue;
+			}
+
+			component* PreviousComponent = PreviousCollision.Value.TargetComponent.Get();
+
+			if (PhysicsScene->IsValidProxy(PreviousCollision.Value.Proxy) && IsValid(PreviousComponent) && (ComponentHasSleepingRigidBody(Component) || ComponentHasSleepingRigidBody(PreviousComponent)))
+			{
+				CurrentCollisions.Add(PreviousCollision);
+			}
+			else
+			{
+				// Here the target component might already be destroyed, which is why the exit hit is
+				// rebuilt from the recorded mesh_hit_data rather than by re-reading anything off it.
+				CollisionExitTargets.Add(PreviousCollision);
 			}
 		}
 
-		// Remember the previously colliding components (include sleeping ones that aren't in the collision list)
-		PreviousCollidingComponents = MoveTemp(CurrentCollidingComponents);
+		// Remember the collisions we are tracking (include sleeping ones that aren't in the collision list)
+		PreviousCollisions = MoveTemp(CurrentCollisions);
 
-		// TEMP: Utility to convert FCollidingData to collision_hit and fill in dummy shapes until we add verse shape support
-		const auto& CreateCollisionHit = [this](const Chaos::FCollisionEventData& CollisionEventData, Chaos::FCollidingDataIndex CollidingDataIndex) -> collision_hit
-			{
-				const Chaos::FCollidingData& Hit = CollisionEventData.CollisionData.AllCollisionsArray[CollidingDataIndex.GetIndex()];
-				bool bSwapOrder = (CollidingDataIndex.GetProxyIndex() != 0);
-
-				collision_hit CollisionHit = FromFCollidingData(Hit, bSwapOrder);
-
-				// TEMP: report a dummy collision volume until we are creating verse collision volumes for mesh_components
-				CollisionHit.CollisionVolumes.SourceVolume = GetDummyCollisionVolume();
-				CollisionHit.CollisionVolumes.TargetVolume = GetDummyCollisionVolume();
-
-				return CollisionHit;
-			};
-
-		// Dispatch new hits
+		// Dispatch new, continued and expired hits.
 		// TODO: when we have full generator support we should build and dispatch on demand
 		// but for now we have to pre-build the whole array of hits
-		TArray<collision_hit> CollisionEnterHits;
-		for (Chaos::FCollidingDataIndex CollidingDataIndex : CollisionEnterEventIndices)
-		{
-			collision_hit CollisionHit = CreateCollisionHit(CollisionEventData, CollidingDataIndex);
-
-			// Only collect hits against scenegraph objects
-			if (CollisionHit.CollisionVolumes.SourceComponent.IsInitialized() && CollisionHit.CollisionVolumes.TargetComponent.IsInitialized())
-			{
-				CollisionEnterHits.Add(CollisionHit);
-			}
-		}
 		if (!CollisionEnterHits.IsEmpty() && (CollisionEnterEvent != nullptr))
 		{
 			CollisionEnterEvent->Signal(FVerseValue(CollisionEnterHits));
 		}
 
-		// Dispatch continued hits
-		// TODO: when we have full generator support we should build and dispatch on demand
-		// but for now we have to pre-build the whole array of hits
-		TArray<collision_hit> CollisionHits;
-		for (Chaos::FCollisionEventDataIterator It(Proxies, CollisionEventData); It; ++It)
-		{
-			Chaos::FCollidingDataIndex CollidingDataIndex = It.GetCurrentCollidingDataIndex();
-			const Chaos::FCollidingData& Hit = CollisionEventData.CollisionData.AllCollisionsArray[CollidingDataIndex.GetIndex()];
-
-			if (CollidingDataIndex.IsValid() && PhysicsScene->IsValidProxy(Hit.Proxy1) && PhysicsScene->IsValidProxy(Hit.Proxy2) &&
-				CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy1) &&
-				CollisionEventData.PhysicsProxyToCollisionIndices.PhysicsProxyToIndicesMap.Find(Hit.Proxy2))
-			{
-				collision_hit CollisionHit = CreateCollisionHit(CollisionEventData, CollidingDataIndex);
-
-				// Only collect hits against scenegraph objects
-				if (CollisionHit.CollisionVolumes.SourceComponent.IsInitialized() && CollisionHit.CollisionVolumes.TargetComponent.IsInitialized())
-				{
-					CollisionHits.Add(CollisionHit);
-				}
-			}
-		}
 		if (!CollisionHits.IsEmpty() && (CollisionEvent != nullptr))
 		{
 			CollisionEvent->Signal(FVerseValue(CollisionHits));
 		}
 
-		// Dispatch expired hits
-		// TODO: when we have full generator support we should build and dispatch on demand
-		// but for now we have to pre-build the whole array of hits
-		TArray<collision_volume_pair> CollisionVolumePairs;
-		for (const TObjectPtr<component>& CollisionExitComponent : CollisionExitComponents)
+		// Exits report a collision_hit with no contact points, matching the enter and continue events
+		// and the mesh_part-level exit event on has_collision_impl. One is reported per target
+		// mesh_part that stopped touching, pairing with the per-part enters above.
+		TArray<collision_hit> CollisionExitHits;
+		for (const TPair<mesh_hit_data, FTrackedCollision>& CollisionExitTarget : CollisionExitTargets)
 		{
-			collision_volume_pair CollisionVolumePair;
-			CollisionVolumePair.SourceComponent = Component;
-			CollisionVolumePair.TargetComponent = CollisionExitComponent;
+			TOptional<collision_hit> CollisionExitHit = MakeCollisionExitHit(Component.Get(), CollisionExitTarget.Value.TargetComponent.Get(), CollisionExitTarget.Key);
+			if (!CollisionExitHit.IsSet())
+			{
+				continue;
+			}
 
-			CollisionVolumePair.SourceVolume = GetDummyCollisionVolume();
-			CollisionVolumePair.TargetVolume = GetDummyCollisionVolume();
+			// TEMP: report a dummy collision volume until we are creating verse collision volumes for mesh_components
+			CollisionExitHit->CollisionVolumes.SourceVolume = GetDummyCollisionVolume();
+			CollisionExitHit->CollisionVolumes.TargetVolume = GetDummyCollisionVolume();
 
-			CollisionVolumePairs.Add(CollisionVolumePair);
+			CollisionExitHits.Add(MoveTemp(*CollisionExitHit));
 		}
-		if (!CollisionVolumePairs.IsEmpty() && (CollisionExitEvent != nullptr))
+		if (!CollisionExitHits.IsEmpty() && (CollisionExitEvent != nullptr))
 		{
-			CollisionExitEvent->Signal(FVerseValue(CollisionVolumePairs));
+			CollisionExitEvent->Signal(FVerseValue(CollisionExitHits));
 		}
 
 		// True if we still have something to track next frame (sleeping bodies, or
-		// components we're currently in contact with that may need exit events later).
-		return !PreviousCollidingComponents.IsEmpty();
+		// meshes we're currently in contact with that may need exit events later).
+		return !PreviousCollisions.IsEmpty();
 	}
 
 } // verse

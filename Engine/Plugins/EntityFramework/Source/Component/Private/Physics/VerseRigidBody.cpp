@@ -251,6 +251,23 @@ namespace verse
 		return {};
 	}
 
+	Chaos::FPhysicsObject* FVerseRigidBody::GetPhysicsObject() const
+	{
+		const FBodyInstance& BodyInstance = GetBodyInstance();
+		return BodyInstance.IsValidBodyInstance() ? BodyInstance.GetPhysicsActor()->GetPhysicsObject() : nullptr;
+	}
+
+	bool FVerseRigidBody::OwnsPhysicsObject(const Chaos::FPhysicsObject* InPhysicsObject) const
+	{
+		if (InPhysicsObject == nullptr)
+		{
+			return false;
+		}
+
+		const FBodyInstance& BodyInstance = GetBodyInstance();
+		return BodyInstance.IsValidBodyInstance() && (BodyInstance.GetPhysicsActor()->GetPhysicsObject() == InPhysicsObject);
+	}
+
 	IPhysicsProxyBase* FVerseRigidBody::GetPhysicsProxy() const
 	{
 		return GetBodyInstance().GetPhysicsActor();
@@ -689,7 +706,7 @@ namespace verse
 		return BodySetup;
 	}
 
-	void FVerseRigidBody::VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor, bool bBuildCollisionElements)
+	void FVerseRigidBody::VisitOverlaps(const FTransform3d& InTransform, const FOverlapHitFunctorRef& OverlapVisitor)
 	{
 		if (!GetBodyInstance().IsValidBodyInstance())
 		{
@@ -700,7 +717,7 @@ namespace verse
 			[&OverlapVisitor](const overlap_hit& Hit)
 			{
 				OverlapVisitor(Hit);
-			}, bBuildCollisionElements);
+			});
 	}
 
 	void FVerseRigidBody::OnPostPhysicsTick()

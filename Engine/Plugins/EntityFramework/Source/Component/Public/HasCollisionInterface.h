@@ -24,6 +24,7 @@ namespace verse
 	class mesh_part;
 	class mesh_part_collision_element;
 	class listenable;
+	class subscribable_event_intrnl;
 	class FVerseRigidBody;
 	class FVersePhysicsScene;
 	class has_ue_physics_properties_impl;
@@ -33,6 +34,15 @@ namespace verse
 		HAS_COLLISION_IMPL_DEF();
 
 	public:
+
+		// Keeps alive what the cross-frame tracking below names, since it lives in plain members rather
+		// than UPROPERTYs: the entities, mesh_components and mesh_parts held as identity, plus - via a
+		// reflected property walk, see the definition - the objects owned by the retained overlap_hits.
+		//
+		// Deliberately reports pending-kill objects too: skipping them would let them be freed while the
+		// tracking still points at them, and those pointers have no staleness detection. Validity is
+		// checked where an exit hit is built instead.
+		UE_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 		// Verse API
 		UE_API bool GetCollidableImpl() const;
@@ -70,34 +80,55 @@ namespace verse
 		// Called per frame when collision is enabled to update overlap callbacks
 		UE_API void FindOverlaps(float);
 
-		// Matches overlap_hits by logical identity (source/target components and the mesh_part set wrapped by
-		// each volume), so two hits representing the same pair across frames compare equal even though
-		// FindOverlaps allocates fresh collision_elements each frame.
-		struct FOverlapHitIdentityKeyFuncs : BaseKeyFuncs<verse::overlap_hit, verse::overlap_hit, false>
-		{
-			static FORCEINLINE const verse::overlap_hit& GetSetKey(const verse::overlap_hit& Element) { return Element; }
-			static uint32 GetKeyHash(const verse::overlap_hit& Hit);
-			static bool   Matches(const verse::overlap_hit& A, const verse::overlap_hit& B);
-		};
+		// Overlaps with this object from the previous frame, keyed by the target mesh that was hit. The
+		// source side is not part of the key: within one FindOverlaps call every body comes from Owner's
+		// mesh_component (see FMeshPartPhysicsAssociation::FBodyIterator), so it is constant.
+		TMap<verse::mesh_hit_data, verse::overlap_hit, FDefaultSetAllocator, TMeshHitDataIdentityKeyFuncs<verse::overlap_hit>> OldOverlaps;
 
-		// List of overlaps with this object from the previous frame
-		TSet<verse::overlap_hit, FOverlapHitIdentityKeyFuncs> OldOverlaps;
+		// One target mesh_part's worth of a collision with one component.
+		struct FPartCollision
+		{
+			// Retained across frames so an exit can be rebuilt from it.
+			mesh_hit_data TargetMeshHitData;
+
+			// This frame's hits, cleared once signalled - holding them would leave mesh_hit objects that
+			// nothing reports to the collector. See AddReferencedObjects.
+			TArray<collision_hit> Hits;
+		};
 
 		struct FCollision
 		{
-			// Arrays of hits on particular mesh_parts
-			TMap<TNonNullPtr<mesh_part>, TArray<collision_hit>> MeshPartHits;
+			// Keyed by target mesh_part. The null key holds hits that map to no part, as a key rather than
+			// a separate array so they take part in the same enter/continue/exit diff; an array cannot be
+			// diffed, which is why they previously only ever reported "continue".
+			TMap<TObjectPtr<mesh_part>, FPartCollision> MeshPartHits;
 
-			// Array of hits on mesh that occurred on bodies or shapes that are not mapped to a mesh part
-			TArray<collision_hit> MeshComponentHits;
+			// For the exit hit's deprecated CollisionVolumes; not recoverable from TargetMeshHitData when
+			// the target is not a mesh.
+			TObjectPtr<component> TargetComponent;
 		};
 
 		// Collision event handling
 		void OnCollisionCallback(FVerseRigidBody* RigidBody, const Chaos::FCollisionEventData& CollisionEventData);
 		void UpdateCurrCollisions(const Chaos::FCollisionEventData& CollisionEventData);
 
+		// One exit per target mesh_part of a collision that has ended, rebuilt from the recorded target
+		// rather than replayed - see MakeCollisionExitHit.
+		void SignalCollisionExits(subscribable_event_intrnl& CollisionExitedEventSubscribable, const FCollision& Collision) const;
+
+		// Drops all cross-frame overlap and collision tracking. Call whenever the per-frame updates
+		// that would otherwise retire those entries stop running. Defers while bSignallingContacts.
+		void ResetTrackedContacts();
+
 		TMap<TObjectPtr<component>, FCollision> CurrCollisions;
 		TMap<TObjectPtr<component>, FCollision> PrevCollisions;
+
+		// Set while FindOverlaps or OnCollisionCallback is signalling Verse. Signal invokes subscribers
+		// inline, so "disable my collision when I get hit" reaches ResetTrackedContacts while those
+		// passes still hold iterators and raw pointers into the containers above. It defers to this flag
+		// instead of freeing that storage mid-iteration; the pass applies it when done.
+		bool bSignallingContacts = false;
+		bool bResetTrackedContactsPending = false;
 
 		UPROPERTY()
 		TObjectPtr<mesh_part> Owner;
@@ -106,8 +137,6 @@ namespace verse
 		bool bPendingCollisionMaterialRep = false;
 
 		bool bPendingCollisionMaterialPhysicsActor = false;
-
-		static TObjectPtr<mesh_part_collision_element> MakeMeshPartCollisionElement(const TSet<TNonNullPtr<mesh_part>> MeshParts);
 
 
 		// Temporary material registered with the chaos material manager.

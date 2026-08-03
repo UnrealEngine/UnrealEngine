@@ -7,6 +7,7 @@
 #include "SpatialMath/Transform.h"
 #include "UObject/Interface.h"
 
+#include "SceneGraph.mesh_hit_data.gen.h"
 #include "SceneGraph.collision_hit.gen.h"
 #include "SceneGraph.collision_volume_pair.gen.h"
 #include "SceneGraph.contact_point.gen.h"
@@ -28,6 +29,68 @@ namespace Chaos
 
 namespace verse
 {
+	struct mesh_hit_data
+	{
+		MESH_HIT_DATA_BODY();
+
+	public:
+		COMPONENT_API mesh_hit_data();
+
+		// Verse API
+		// HitEntity is the entity of whatever component this end resolved to, mesh or not; the mesh
+		// fields are unset for a non-mesh end. Ends with no component at all - bare-volume queries and
+		// line traces - anchor on the simulation entity. See mesh_hit_data in CollisionQuery.native.verse.
+		TNonNullPtr<verse::entity> HitEntity{ EDefaultConstructNonNullPtr::UnsafeDoNotUse };
+		TOptional<TNonNullPtr<verse::mesh_component>> HitMeshComponent;
+		TOptional<TNonNullPtr<verse::mesh_part>> HitMeshPart;
+	};
+
+	// Identity of one end of a hit - which entity, mesh_component and mesh_part - so the same hit
+	// compares equal across frames even though fresh hit values are built each frame. Used by the
+	// enter/continue/exit tracking. Keyed on mesh_hit_data because native code cannot read a hit's
+	// TargetMeshHit back (mesh_hit is an opaque UObject handle natively), so it keys on what it passed in.
+	//
+	// A KeyFuncs rather than operator==/GetTypeHash on mesh_hit_data, so nothing general-purpose is
+	// implied about equality of that Verse-facing struct and adding a field cannot silently change
+	// event behaviour.
+	//
+	// HitEntity participates because HitMeshComponent is unset for non-mesh ends, which would otherwise
+	// all collapse onto one entry. For a mesh end it is derived from the component, so changes nothing.
+	template <typename ValueType>
+	struct TMeshHitDataIdentityKeyFuncs : TDefaultMapKeyFuncs<verse::mesh_hit_data, ValueType, false>
+	{
+		using KeyInitType = typename TDefaultMapKeyFuncs<verse::mesh_hit_data, ValueType, false>::KeyInitType;
+
+		static bool Matches(KeyInitType A, KeyInitType B)
+		{
+			return GetEntity(A) == GetEntity(B) && GetMeshComponent(A) == GetMeshComponent(B) && GetMeshPart(A) == GetMeshPart(B);
+		}
+
+		static uint32 GetKeyHash(KeyInitType Key)
+		{
+			return HashCombine(HashCombine(PointerHash(GetEntity(Key)), PointerHash(GetMeshComponent(Key))), PointerHash(GetMeshPart(Key)));
+		}
+
+	private:
+		// HitEntity is non-optional but can still be uninitialized on a default-constructed key.
+		static const verse::entity* GetEntity(KeyInitType Key)
+		{
+			return Key.HitEntity.IsInitialized() ? Key.HitEntity.Get() : nullptr;
+		}
+
+		// Both are optional on mesh_hit_data: the component is unset when the end of the hit has no
+		// mesh, and the part when no mesh_part could be resolved.
+		static const verse::mesh_component* GetMeshComponent(KeyInitType Key)
+		{
+			return Key.HitMeshComponent.IsSet() ? Key.HitMeshComponent.GetValue().Get() : nullptr;
+		}
+
+		static const verse::mesh_part* GetMeshPart(KeyInitType Key)
+		{
+			return Key.HitMeshPart.IsSet() ? Key.HitMeshPart.GetValue().Get() : nullptr;
+		}
+	};
+
 	struct overlap_hit
 	{
 		OVERLAP_HIT_BODY();
@@ -138,9 +201,34 @@ namespace verse
 			;
 	}
 
-	COMPONENT_API overlap_hit FromFOverlapResult(const FOverlapResult& Hit, component* SourceComponent, const FTransform SourceTransform, ICollisionQueryActorConvertor* QueryConvertor, ICollisionElementBuilder* CollisionElementBuilder = nullptr);
-	COMPONENT_API sweep_hit FromFHitResult(const FHitResult& Hit, component* SourceComponent, const FTransform SourceStartTransform, ICollisionQueryActorConvertor* QueryConvertor, ICollisionElementBuilder* CollisionElementBuilder = nullptr);
-	COMPONENT_API collision_hit FromFCollidingData(const Chaos::FCollidingData& Hit, bool bSwapOrder);
+	// One hit per target mesh_part the result resolves to, each with its own TargetMeshHit; a single
+	// hit with the part unset when none applies. See
+	// FMeshPartPhysicsAssociation::FindMeshPartsForPhysicsObject for how results with no shape index
+	// resolve.
+	//
+	// Either end may be a component that is not a mesh - an actor-backed entity resolves to its
+	// transform_component, and coronado_ball_component and modular_vehicle_component derive from
+	// component while dispatching collision events. Those ends name the entity with the mesh unset,
+	// which is why mesh_hit's mesh accessors are <decides>. Nothing is returned when a result resolves
+	// to no component, or to one with no entity yet.
+	//
+	// SourceComponent feeds SourceMeshHit and the deprecated SourceComponent field. Null only for
+	// queries whose geometry is not an object - bare-volume queries and line traces - which anchor on
+	// the simulation entity.
+	//
+	// SourceMeshPart is supplied only for mesh_part has_collision callbacks; null everywhere else.
+	// OutTargetMeshHitData receives one entry per returned hit naming its target, since native code
+	// cannot read a hit's TargetMeshHit back.
+	COMPONENT_API TArray<overlap_hit, TInlineAllocator<2>> FromFOverlapResult(const FOverlapResult& Hit, component* SourceComponent, mesh_part* SourceMeshPart, const FTransform SourceTransform, ICollisionQueryActorConvertor* QueryConvertor, TArray<mesh_hit_data, TInlineAllocator<2>>* OutTargetMeshHitData = nullptr);
+	COMPONENT_API TArray<sweep_hit, TInlineAllocator<2>> FromFHitResult(const FHitResult& Hit, component* SourceComponent, mesh_part* SourceMeshPart, const FTransform SourceStartTransform, ICollisionQueryActorConvertor* QueryConvertor);
+	COMPONENT_API TArray<collision_hit, TInlineAllocator<2>> FromFCollidingData(const Chaos::FCollidingData& Hit, bool bSwapOrder, mesh_part* SourceMeshPart = nullptr, TArray<mesh_hit_data, TInlineAllocator<2>>* OutTargetMeshHitData = nullptr);
+
+	// Builds the collision_hit for a collision that has ended. No contact points, by definition. The
+	// target comes from the mesh_hit_data recorded on enter, so an exit names the same target its enter
+	// did and nothing is read off a component that may since have been destroyed. TargetComponent is
+	// separate because the deprecated CollisionVolumes needs it and it is not recoverable from the
+	// recorded data for a non-mesh target. Unset when either end is gone or the Verse call fails.
+	COMPONENT_API TOptional<collision_hit> MakeCollisionExitHit(component* SourceComponent, component* TargetComponent, const mesh_hit_data& TargetMeshHitData, mesh_part* SourceMeshPart = nullptr);
 }
 
 // To be injected into the physics scene and passed to the query methods to facilitate
@@ -158,22 +246,4 @@ class ICollisionQueryActorConvertor
 
 public:
 	virtual verse::component* GetEntityComponent(const FActorInstanceHandle& ActorHandle, USceneComponent* ActorComponent) = 0;
-};
-
-// Builds the verse::collision_element that describes which sub-volume of a hit component was struck
-// (e.g., a mesh_part within a mesh_component). Lives separately from ICollisionQueryActorConvertor
-// so the Component module can supply this independently of whether the actor<->entity bridge
-// (ActorEntitySubsystem) is active.
-UINTERFACE(MinimalAPI)
-class UCollisionElementBuilder : public UInterface
-{
-	GENERATED_BODY()
-};
-
-class ICollisionElementBuilder
-{
-	GENERATED_BODY()
-
-public:
-	virtual verse::collision_element* BuildCollisionElement(verse::component* HitComponent, const Chaos::FPhysicsObjectHandle& PhysicsObject, int32 ElementIndex) = 0;
 };

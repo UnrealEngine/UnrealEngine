@@ -51,9 +51,11 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
     # Hence, keep <epic_internal> forever, @deprecated, and remap to the correctly-named <public> versions
     @deprecated
     @experimental
+    @available{MinUploadedAtFNVersion := 4300}
     GetCollisionEnteredEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = GetBeginCollideEvent()
     @deprecated
     @experimental
+    @available{MinUploadedAtFNVersion := 4300}
     GetCollisionExitedEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = GetEndCollideEvent()
     @deprecated
     @experimental
@@ -65,7 +67,8 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetBeginCollideEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = 
+    @available{MinUploadedAtFNVersion := 4300}
+    GetBeginCollideEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) =
         if:
             Part := mesh_part[Self]
         then:
@@ -74,7 +77,8 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetCollisionEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = 
+    @available{MinUploadedAtFNVersion := 4300}
+    GetCollisionEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) =
         if:
             Part := mesh_part[Self]
         then:
@@ -83,7 +87,8 @@ has_collision<epic_internal><native> := interface<epic_internal>(has_mesh_part_s
 
     # Temp workaround: Once <native> can be written in interfaces, use the listenable that lives on the interfaces directly.
     @experimental
-    GetEndCollideEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) = 
+    @available{MinUploadedAtFNVersion := 4300}
+    GetEndCollideEvent<epic_internal><final><native_callable>():listenable(generator(collision_hit)) =
         if:
             Part := mesh_part[Self]
         then:
@@ -119,10 +124,13 @@ has_collision_impl<epic_internal><native><final> := class<epic_internal>():
     GetCollisionMaterialImpl<epic_internal><native>()<reads>:collision_material
     SetCollisionMaterialImpl<epic_internal><native>(In:collision_material):void
     @experimental
+    @available{MinUploadedAtFNVersion := 4300}
     CollisionEnteredEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
     @experimental
+    @available{MinUploadedAtFNVersion := 4300}
     CollisionEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
     @experimental
+    @available{MinUploadedAtFNVersion := 4300}
     CollisionExitedEventImpl<epic_internal><native>:listenable(generator(collision_hit)) = subscribable_event_intrnl(generator(collision_hit)){}
 
     @experimental
