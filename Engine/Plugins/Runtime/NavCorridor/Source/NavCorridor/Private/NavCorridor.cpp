@@ -32,6 +32,12 @@ namespace UE::NavCorridor::Private
 	static FAutoConsoleVariableRef CVarUseSimplifyConcavePortalsFix(TEXT("ai.nav.bUseSimplifyConcavePortalsFix"),
 		bUseSimplifyConcavePortalsFix, TEXT("True by default. Set to false to revert to previous corridor behavior when simplifying."), ECVF_Cheat);
 	
+	static bool bUseApproxDistanceSegmentSegmentFix = true;
+	static FAutoConsoleVariableRef CVarUseApproxDistanceSegmentSegmentFix(TEXT("ai.nav.bUseApproxDistanceSegmentSegmentFix"),
+		bUseApproxDistanceSegmentSegmentFix,
+		TEXT("True by default. Degenerate portals used to get a squared distance, which was wrong because the "
+			"thresholds it is compared against are absolute distances. Set to false to restore that behavior."), ECVF_Cheat);
+
 	/** Epsilon used when testing if 3 points for a convex corner.
 	 * The check is done using signed distance of the corner points to the segment from first to last points.
 	 * This is how much it can be concave. */
@@ -54,7 +60,9 @@ namespace UE::NavCorridor::Private
 		const FVector Mid = (StartB + EndB) * 0.5;
 		if (Seg.IsNearlyZero())
 		{
-			return FVector::DistSquared2D(Mid, StartA);
+			// Segment A is degenerate, measure to its start point. Must stay an absolute distance to match the
+			// non-degenerate branch below, since callers compare the result against absolute thresholds.
+			return bUseApproxDistanceSegmentSegmentFix ? FVector::Dist2D(Mid, StartA) : FVector::DistSquared2D(Mid, StartA);
 		}
 		return FMath::Abs(UE::AI::SignedDistancePointLine2D(Mid, StartA, EndA));
 	}
@@ -1543,7 +1551,8 @@ void FNavCorridor::BuildFromPathPoints(const FNavigationPath& Path, TConstArrayV
 				UE_VLOG_SEGMENT_THICK(PathQuerier, LogNavCorridorPath, Log, Offset + Portal.Location, Offset + NextPortal.Location, FColor(255, 128, 128), 2, TEXT_EMPTY);
 			}
 
-			UE_VLOG_LOCATION(PathQuerier, LogNavCorridorPath, Log, Offset + Portal.Location, 5.f, Portal.bIsPinnedLocation ? FColor(75, 75, 75) : FColor::White, TEXT("%d%s"), PortalIndex, Portal.bIsPinnedLocation ? TEXT(" (Pinned)" : TEXT_EMPTY));
+			UE_VLOG_LOCATION(PathQuerier, LogNavCorridorPath, Log, Offset + Portal.Location, 5.f, 
+				Portal.bIsPinnedLocation ? FColor(75, 75, 75) : FColor::White, TEXT("%d%s"), PortalIndex, Portal.bIsPinnedLocation ? TEXT(" (Pinned)") : TEXT_EMPTY);
 		}
 	}
 #endif // ENABLE_VISUAL_LOG
