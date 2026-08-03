@@ -14,6 +14,7 @@
 #include "Kismet/GameplayStatics.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
+#include <d3dcommon.h> // Skip D3D11 header guard in earlier Windows SDK
 #include <D3D11.h>
 #include <D3D12.h>
 #include "nvapi.h"

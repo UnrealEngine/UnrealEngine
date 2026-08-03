@@ -8,6 +8,7 @@
 PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING
 
 THIRD_PARTY_INCLUDES_START
+	#include <d3dcommon.h> // Skip D3D11 header guard in earlier Windows SDK
 	#include <d3d11_4.h>
 	#include <dxgi1_6.h>
 	#include <dxgidebug.h>

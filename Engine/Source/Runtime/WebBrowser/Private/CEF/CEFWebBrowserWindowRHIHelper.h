@@ -15,6 +15,7 @@ class FSlateUpdatableTexture;
 #include "Microsoft/COMPointer.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
+#include <d3dcommon.h> // Skip D3D11 header guard in earlier Windows SDK
 #include "d3d11.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif // PLATFORM_WINDOWS

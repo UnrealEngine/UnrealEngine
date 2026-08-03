@@ -18,6 +18,7 @@
 
 THIRD_PARTY_INCLUDES_START
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
+#include <d3dcommon.h> // Skip D3D11 header guard in earlier Windows SDK
 #include <d3d11.h>
 #include <mfobjects.h>
 #include <mftransform.h>

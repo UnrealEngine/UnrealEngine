@@ -4,6 +4,7 @@
 
 #if DVP_SUPPORTED_PLATFORM
 #include "Windows/AllowWindowsPlatformTypes.h"
+	#include <d3dcommon.h> // Skip D3D11 header guard in earlier Windows SDK
 	#include "dvpapi_d3d11.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 
