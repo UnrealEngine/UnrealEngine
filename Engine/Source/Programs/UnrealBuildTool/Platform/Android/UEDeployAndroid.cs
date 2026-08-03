@@ -27,7 +27,7 @@ namespace UnrealBuildTool
 		private const string BUNDLETOOL_JAR = "bundletool-all-1.18.1.jar";
 
 		// classpath of default android build tools gradle plugin
-		private const string ANDROID_TOOLS_BUILD_GRADLE_VERSION = "com.android.tools.build:gradle:8.6.1";
+		private const string ANDROID_TOOLS_BUILD_GRADLE_VERSION = "com.android.tools.build:gradle:8.13.0";
 
 		// default NDK version if not set
 		private const string DEFAULT_NDK_VERSION = "27.2.12479018";
@@ -42,7 +42,7 @@ namespace UnrealBuildTool
 				new AliasedXMLNamespace { Alias = "tools", Url = "http://schemas.android.com/tools" } };
 
 		// Minimum Android SDK that must be used for Java compiling
-		readonly int MinimumSDKLevel = 34;
+		readonly int MinimumSDKLevel = 36;
 
 		// Minimum SDK version needed for App Bundles
 		readonly int MinimumSDKLevelForBundle = 21;
@@ -3120,7 +3120,7 @@ LD_HWASAN=1 exec $cmd";
 			Text.AppendLine("\t<!-- Application Definition -->");
 			Text.AppendLine("\t<application android:label=\"@string/app_name\"");
 			Text.AppendLine("\t             android:icon=\"@drawable/icon\"");
-
+			
 			bool bRequestedLegacyExternalStorage = false;
 			if (ExtraApplicationNodeTags != null)
 			{
@@ -3141,6 +3141,12 @@ LD_HWASAN=1 exec $cmd";
 				Text.AppendLine("\t				android:requestLegacyExternalStorage=\"true\"");
 			}
 
+			if (TargetSDKVersion >= 36)
+			{
+				// opt out of new back button behavior for now
+				Text.AppendLine("\t             android:enableOnBackInvokedCallback=\"false\"");
+			}
+
 			// Max supported aspect ratio
 			string MaxAspectRatioString = MaxAspectRatioValue.ToString("f", System.Globalization.CultureInfo.InvariantCulture);
 			if (TargetSDKVersion >= 29)
@@ -3153,6 +3159,11 @@ LD_HWASAN=1 exec $cmd";
 				Text.AppendLine(String.Format("\t\t\tandroid:maxAspectRatio=\"{0}\"", MaxAspectRatioString));
 			}
 			Text.AppendLine("\t             android:hasCode=\"true\">");
+			if (TargetSDKVersion >= 36)
+			{
+				// for now allow restricted resizability TODO: remove for 37
+				Text.AppendLine("\t\t<property android:name=\"android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY\" android:value=\"true\"/>");
+			}
 			if (bShowLaunchImage)
 			{
 				// normal application settings
