@@ -4,6 +4,7 @@
 #include "Mass/EntityTimerProcessor.h"
 #include "IEntityTimerInterface.h"
 #include "MassExecutionContext.h"
+#include "Engine/World.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Verse.Verse.gen.h"
 

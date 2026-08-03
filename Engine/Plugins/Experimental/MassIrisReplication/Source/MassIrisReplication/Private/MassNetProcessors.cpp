@@ -12,6 +12,7 @@
 #include "MassEntityView.h"
 #include "Mass/EntityFragments.h"
 #include "MassExecutionContext.h"
+#include "Engine/World.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"

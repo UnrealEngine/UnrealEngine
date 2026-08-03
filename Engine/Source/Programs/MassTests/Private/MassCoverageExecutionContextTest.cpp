@@ -15,9 +15,10 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::LLT
 {
 
-// @todo SubsystemAccessChecked requires a live UWorld for UWorldSubsystem instances.
-// LLT creates FMassEntityManager with GetTransientPackageAsObject() (not a UWorld),
-// so FMassSubsystemAccess::FetchSubsystemInstance will hit check(World) and crash.
+// @todo SubsystemAccessChecked's Checked getters check() on the null instance an LLT manager produces:
+// created with GetTransientPackageAsObject() (not a UWorld), world subsystems resolve to null. Resolution
+// itself now handles world-less managers gracefully, so this could be revived as a null-and-no-crash test
+// of the non-Checked getters.
 DISABLED_TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Coverage::ExecutionContext::SubsystemAccessChecked", "[Mass][Coverage][ExecutionContext]")
 {
 }
