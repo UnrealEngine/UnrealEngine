@@ -82,6 +82,14 @@ namespace EpicGames.Horde.Storage.Backends
 			}
 		}
 
+		/// <summary>
+		/// Default timeout for a storage request.
+		/// </summary>
+		/// <remarks>
+		/// The timeout is set to 300 seconds to ensure we do not cut short the retry policy for sending storage messages.
+		/// </remarks>
+		public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(300);
+
 		readonly string _basePath;
 		readonly Func<HttpClient> _createClient;
 		readonly Func<HttpClient> _createUploadRedirectClient;
@@ -506,6 +514,7 @@ namespace EpicGames.Horde.Storage.Backends
 			HttpClient CreateClient()
 			{
 				HttpClient httpClient = _httpClientFactory.CreateClient(HordeHttpClient.StorageHttpClientName);
+				httpClient.Timeout = HttpStorageBackend.DefaultTimeout;
 				if (accessToken != null)
 				{
 					httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

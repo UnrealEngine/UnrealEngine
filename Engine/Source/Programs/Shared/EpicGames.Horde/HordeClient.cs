@@ -227,16 +227,19 @@ namespace EpicGames.Horde
 		{
 			HttpClient CreateClient()
 			{
+				HttpClient httpClient;
 				if (accessToken != null)
 				{
-					HttpClient httpClient = CreateUnauthenticatedHttpClient();
+					httpClient = CreateUnauthenticatedHttpClient();
 					httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-					return httpClient;
 				}
 				else
 				{
-					return CreateAuthenticatedHttpClient();
+					httpClient = CreateAuthenticatedHttpClient();
 				}
+
+				httpClient.Timeout = HttpStorageBackend.DefaultTimeout;
+				return httpClient;
 			}
 
 			// Upload redirect clients talk directly to S3 (or similar) via presigned URLs.
