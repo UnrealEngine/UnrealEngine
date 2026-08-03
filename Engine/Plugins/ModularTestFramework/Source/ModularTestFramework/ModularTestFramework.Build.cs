@@ -45,10 +45,11 @@ public class ModularTestFramework : ModuleRules
 			PrivateDependencyModuleNames.Add("AutomationController");
 		}
 
-		// UnrealEd: in-process backend uses RequestPlaySession.
+		// UnrealEd + MainFrame: in-process backend uses RequestPlaySession, gated on the editor main window existing.
 		if (Target.bBuildEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.Add("MainFrame");
 
 			// PythonScriptPlugin: worker pre-handshake pass executes companion Python tests so @unreal.uclass handlers exist before TryFindTypeSlow.
 			PrivateDependencyModuleNames.Add("PythonScriptPlugin");

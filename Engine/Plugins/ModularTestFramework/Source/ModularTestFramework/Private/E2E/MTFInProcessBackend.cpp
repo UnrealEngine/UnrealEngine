@@ -12,6 +12,7 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "Editor/UnrealEdEngine.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/GameInstance.h"
@@ -944,10 +945,10 @@ public:
 
 		if (Phase == EStartupPhase::Queued)
 		{
-			// InProcess PIE needs the level editor's viewport; a host without the LevelEditor module (lean editor host, commandlet) asserts in GeneratePIEViewportWindow.
-			if (!FModuleManager::Get().IsModuleLoaded(TEXT("LevelEditor")))
+			IMainFrameModule* MainFrame = FModuleManager::GetModulePtr<IMainFrameModule>(TEXT("MainFrame"));
+			if (MainFrame == nullptr || !MainFrame->GetParentWindow().IsValid())
 			{
-				const FString Reason = TEXT("InProcess PIE backend unavailable without the level editor; run world tests via a child editor");
+				const FString Reason = TEXT("InProcess PIE backend needs the editor main window; run world tests via a child editor");
 				UE_LOGF(LogMTFE2EInProc, Display, "%ls", *Reason);
 				MarkSkipped(Reason);
 				return false;
