@@ -5,6 +5,10 @@
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 
+#ifndef UE_AES_TEST_HOOKS
+	#define UE_AES_TEST_HOOKS 0
+#endif
+
 // AES-256 implementation - using ECB mode for multiple blocks
 
 // The currently implemented approach has the shortcoming that it encrypts and decrypts each
@@ -113,4 +117,25 @@ struct FAES
 	* @param NumKeyBytes length of Key byte array, must be 32
 	*/
 	static CORE_API void DecryptData(uint8* Contents, uint64 NumBytes, const uint8* KeyBytes, uint32 NumKeyBytes);
+
+	/**
+	 * True if AES block encryption/decryption is hardware-accelerated on this CPU (x86 AES-NI or ARMv8 AES).
+	 */
+	static CORE_API bool HasHardwareAcceleration();
 };
+
+#if UE_AES_TEST_HOOKS
+/**
+ * Test-only SW + HW FAES access
+ */
+struct FAESTestHooks
+{
+	static CORE_API void EncryptSW(uint8* Contents, uint64 NumBytes, const FAES::FAESKey& Key);
+	static CORE_API void DecryptSW(uint8* Contents, uint64 NumBytes, const FAES::FAESKey& Key);
+
+	static CORE_API bool IsHardwareAvailable();
+
+	static CORE_API void EncryptHW(uint8* Contents, uint64 NumBytes, const FAES::FAESKey& Key);
+	static CORE_API void DecryptHW(uint8* Contents, uint64 NumBytes, const FAES::FAESKey& Key);
+};
+#endif
