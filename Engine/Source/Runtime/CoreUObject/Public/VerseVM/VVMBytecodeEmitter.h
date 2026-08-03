@@ -11,6 +11,7 @@
 #include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMValue.h"
 
 namespace Verse
@@ -31,9 +32,10 @@ struct FOpEmitter
 		}
 	};
 
-	FOpEmitter(FAllocationContext Context, VUniqueString& FilePath, VUniqueString& ProcedureName, bool bCanAccessEpicInternal, uint32 NumPositionalParameters, uint32 NumNamedParameters)
+	FOpEmitter(FAllocationContext Context, VUniqueString& FilePath, VUniqueString& ProcedureName, VPackage* Package, bool bCanAccessEpicInternal, uint32 NumPositionalParameters, uint32 NumNamedParameters)
 		: FilePath(Context, FilePath)
 		, ProcedureName(Context, ProcedureName)
+		, Package(Context, Package)
 		, bCanAccessEpicInternal(bCanAccessEpicInternal)
 		, NumRegisters(FRegisterIndex::PARAMETER_START + NumPositionalParameters + NumNamedParameters)
 		, NumPositionalParameters(NumPositionalParameters)
@@ -46,6 +48,11 @@ struct FOpEmitter
 	VUniqueString& GetFilePath()
 	{
 		return *FilePath;
+	}
+
+	VPackage* GetPackage()
+	{
+		return Package.Get();
 	}
 
 	VUniqueString& GetProcedureName()
@@ -241,6 +248,8 @@ struct FOpEmitter
 private:
 	TWriteBarrier<VUniqueString> FilePath;
 	TWriteBarrier<VUniqueString> ProcedureName;
+	// The package being compiled, or null for internal helpers.
+	TWriteBarrier<VPackage> Package;
 	bool bCanAccessEpicInternal{false};
 	uint32 NumRegisters;
 	uint32 NumPositionalParameters;

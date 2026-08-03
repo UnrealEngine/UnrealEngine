@@ -1336,7 +1336,7 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 	if (!MarkSuperFieldsCreatedFunction)
 	{
-		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, 2, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"));
+		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, 2, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"), /*InPackage*/ nullptr);
 		MarkSuperFieldsCreatedFunction.Set(Context, &VFunction::New(Context, NativeProcedure, VValue()));
 	}
 

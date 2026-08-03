@@ -394,7 +394,7 @@ struct
 void VTask::InitializeGlobals(FAllocationContext Context)
 {
 	VUniqueString& FunctionName = VUniqueString::New(Context, "__SpawnReturnImpl__");
-	FOpEmitter Emitter(Context, FunctionName, FunctionName, true, 0, 0);
+	FOpEmitter Emitter(Context, FunctionName, FunctionName, /*Package*/ nullptr, true, 0, 0);
 	// We capture ResultRegister here, so we can't let register allocation change it.
 	// There is really only one way to allocate this function, but this is here just
 	// to safeguard in case we ever add more registers.

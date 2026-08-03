@@ -54,8 +54,8 @@ void VIntrinsics::Initialize(FAllocationContext Context)
 VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 {
-	auto MakeFunction = [](FAllocationContext Context, uint32 NumPositionalParameters, VNativeProcedure::FThunkFn Thunk, FUtf8StringView QualifiedName) -> VFunction& {
-		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, NumPositionalParameters, Thunk, VUniqueString::New(Context, QualifiedName));
+	auto MakeFunction = [&BuiltInPackage](FAllocationContext Context, uint32 NumPositionalParameters, VNativeProcedure::FThunkFn Thunk, FUtf8StringView QualifiedName) -> VFunction& {
+		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, NumPositionalParameters, Thunk, VUniqueString::New(Context, QualifiedName), &BuiltInPackage);
 		return VFunction::New(Context, NativeProcedure, GlobalFalse());
 	};
 

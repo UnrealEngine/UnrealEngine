@@ -7,6 +7,7 @@
 #include "VerseVM/VVMBytecodePrinting.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMDebugger.h"
+#include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMValue.h"
 
@@ -26,6 +27,7 @@ Verse::VProcedure& Verse::FOpEmitter::MakeProcedure(FAllocationContext Context)
 		RegisterNames.Num());
 
 	Procedure.FilePath.Set(Context, *FilePath);
+	Procedure.Package.Set(Context, Package.Get());
 	Procedure.Name.Set(Context, *ProcedureName);
 	Procedure.bCanAccessEpicInternal = bCanAccessEpicInternal;
 
