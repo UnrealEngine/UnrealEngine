@@ -214,6 +214,7 @@ static void AddInternalOITComposePass(
 
 	if (!(bValidSceneColor || bModulate) ||
 		!OITData.SampleDataTexture ||
+		!OITData.SampleDataTexture->HasBeenProduced() ||
 		!OITData.SampleCountTexture)
 		return;
 
