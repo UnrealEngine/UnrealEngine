@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using System.IO;
 
 namespace UnrealBuildTool.Rules
@@ -36,16 +37,30 @@ namespace UnrealBuildTool.Rules
 						FirebaseBaseIOSDir + "include",
 					}
 				);
-				
+
+
+				ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, Target.BuildEnvironment == TargetBuildEnvironment.Unique ? DirectoryReference.FromFile(Target.ProjectFile) : null, Target.Platform);
+				bool bFirebaseAnalyticsEnabled = true;
+				bool bConfigAnalyticsEnabled;
+				if (EngineConfig.TryGetValue("Firebase", "FirebaseAnalyticsEnabled", out bConfigAnalyticsEnabled))
+				{
+					bFirebaseAnalyticsEnabled = bConfigAnalyticsEnabled;
+				}
+
+				PublicDefinitions.Add("WITH_FIREBASE_ANALYTICS=" + (bFirebaseAnalyticsEnabled ? "1" : "0"));
+
+				if (bFirebaseAnalyticsEnabled)
+				{
+					PublicAdditionalFrameworks.Add(
+						new Framework(
+						"FirebaseAnalytics",
+						Path.Combine(FirebaseBaseIOSDir, "FirebaseAnalytics.framework.zip"),
+						""
+						)
+					);
+				}
+
 				// Firebase frameworks for cloud messaging (notifications)
-				PublicAdditionalFrameworks.Add(
-					new Framework(
-					"FirebaseAnalytics",
-					Path.Combine(FirebaseBaseIOSDir, "FirebaseAnalytics.framework.zip"),
-					""
-					)
-				);
-				
 				PublicAdditionalFrameworks.Add(
 					new Framework(
 					"FirebaseCore",
@@ -110,13 +125,16 @@ namespace UnrealBuildTool.Rules
                     )
                 );
                                                                                                                                 
-                PublicAdditionalFrameworks.Add(
-                    new Framework(
-                    "GoogleAppMeasurement",
-                    Path.Combine(FirebaseBaseIOSDir, "GoogleAppMeasurement.framework.zip"),
-                    ""
-                    )
-                );
+                if (bFirebaseAnalyticsEnabled)
+                {
+                    PublicAdditionalFrameworks.Add(
+                        new Framework(
+                        "GoogleAppMeasurement",
+                        Path.Combine(FirebaseBaseIOSDir, "GoogleAppMeasurement.framework.zip"),
+                        ""
+                        )
+                    );
+                }
 			}
 
 			PublicIncludePathModuleNames.Add("Launch");

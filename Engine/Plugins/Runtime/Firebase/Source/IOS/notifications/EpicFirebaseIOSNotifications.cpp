@@ -34,10 +34,12 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 
 -(void)SetupFirebase : (Boolean) enableAnalytics
 {
+#if WITH_FIREBASE_ANALYTICS
 	if (enableAnalytics)
 	{
 		[FIRAnalytics setAnalyticsCollectionEnabled:YES];
 	}
+#endif
     [FIRMessaging messaging].delegate = self;
     [UNUserNotificationCenter currentNotificationCenter].delegate = self;
     

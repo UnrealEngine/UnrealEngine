@@ -7,6 +7,7 @@
 
 		<setBoolFromProperty result="bEnabled" ini="Engine" section="Firebase" property="FirebaseEnabled" default="false"/>
 		<setBoolFromProperty result="bDisableAutoInit" ini="Engine" section="Firebase" property="FirebaseDisableAutoInit" default="false"/>
+		<setBoolFromProperty result="bAnalyticsEnabled" ini="Engine" section="Firebase" property="FirebaseAnalyticsEnabled" default="true"/>
 		<setStringFromProperty result="FirebaseService" ini="Engine" section="Firebase" property="FirebaseService" default="com.epicgames.unreal.notifications.EpicFirebaseMessagingService"/>
 		<if condition="bEnabled">
 			<true>
@@ -19,7 +20,7 @@
 	</init>
 
 	<registerBuildSettings>
-		<insertValue value="Firebase[FirebaseEnabled,FirebaseDisableAutoInit,FirebaseService]"/>
+		<insertValue value="Firebase[FirebaseEnabled,FirebaseDisableAutoInit,FirebaseAnalyticsEnabled,FirebaseService]"/>
 		<insertNewline/>
 	</registerBuildSettings>
 	
@@ -36,7 +37,7 @@
 				</addElements>
 				<if condition="bDisableAutoInit">
 					<true>
-						<addElements tag="$ServiceElement">
+						<addElements tag="application">
 							<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
 							<meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
 						</addElements>
@@ -47,6 +48,13 @@
 						<addAttribute tag="$removeFirebaseInit" name="tools:node" value="remove" />
 						<addElement tag="application" name="removeFirebaseInit" />
 					</true>
+				</if>
+				<if condition="bAnalyticsEnabled">
+					<false>
+						<addElements tag="application">
+							<meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+						</addElements>
+					</false>
 				</if>
 				<addElement tag="application" name="ServiceElement" />
 			</true>
@@ -69,10 +77,19 @@
 			<true>
 				<!-- Needs to be same version number as play-services -->
 				<insert>dependencies {
-	implementation 'com.google.firebase:firebase-core:21.1.1'
 	implementation 'com.google.firebase:firebase-messaging:23.0.8'
 }
-
+</insert>
+				<!-- firebase-core is not required for notifications only. -->
+				<if condition="bAnalyticsEnabled">
+					<true>
+						<insert>dependencies {
+							implementation 'com.google.firebase:firebase-core:21.1.1'
+						}
+</insert>
+					</true>
+				</if>
+				<insert>
 // init firebase
 apply plugin: 'com.google.gms.google-services'
 </insert>

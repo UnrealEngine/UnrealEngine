@@ -25,7 +25,6 @@ import com.google.firebase.FirebaseOptions;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
-import com.google.firebase.analytics.FirebaseAnalytics;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -411,7 +410,19 @@ public class EpicFirebaseMessagingService extends FirebaseMessagingService {
 		EnsureFirebaseIsInitialized(context);
 		FirebaseMessaging.getInstance().setAutoInitEnabled(true);
 		if (enableAnalytics) {
-			FirebaseAnalytics.getInstance(context).setAnalyticsCollectionEnabled(true);
+			enableAnalyticsCollection(context);
+		}
+	}
+
+	private static void enableAnalyticsCollection(@NonNull Context context) {
+		try {
+			Class<?> analyticsClass = Class.forName("com.google.firebase.analytics.FirebaseAnalytics");
+			Object analytics = analyticsClass.getMethod("getInstance", Context.class).invoke(null, context);
+			analyticsClass.getMethod("setAnalyticsCollectionEnabled", boolean.class).invoke(analytics, true);
+		} catch (ClassNotFoundException e) {
+			Log.debug("Firebase Analytics is not linked, leaving collection disabled");
+		} catch (Exception e) {
+			Log.error("Failed to enable Firebase Analytics collection", e);
 		}
 	}
 
