@@ -25,6 +25,7 @@ class UCompositePassTransform2D;
  *  - Frame edges: drag to crop; Shift feathers the edge (softness), and a right-click during a softness drag
  *    cycles the feather falloff shape.
  *  - Flip buttons (top-right): mirror horizontally / vertically.
+ *  - Help "?" button (below the flip buttons): hover for an extended tool-tip listing all tools and shortcuts.
  *  - Ctrl-drag in empty space translates; Ctrl-click passes through to viewport selection (remapped through the
  *    pass's transform when the pass drives the Main Render layer, so picks land on the warped pixels).
  *
@@ -164,6 +165,21 @@ public:
 	float GetScreenRotationAngle(EHandle InHandle) const;
 
 	/**
+	 * Draws the rotate-cursor glyph (a circular arrow) centered at InLocalCenter in the given widget geometry.
+	 * The rotation handle widget calls this to render itself as an obvious rotate control while idle; on hover
+	 * it reverts to the plain circle instead, since the cursor itself becomes the rotate arrow then (see
+	 * ComputeCursorState) and two overlapping arrows would read as clutter. Wraps PaintCursorGlyph.
+	 */
+	void PaintRotationHandleGlyph(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& AllottedGeometry, const FVector2f& InLocalCenter, float InAngleRad) const;
+
+	/**
+	 * True while a rotation drag is live — via the rotation handle, the empty-space Ctrl catcher, or a Ctrl+corner
+	 * drag. The rotation handle uses this to light its gold ball (and drop the idle rotate glyph) for the whole
+	 * rotation, even when the drag captured the gizmo root rather than the handle widget itself.
+	 */
+	bool IsRotationActive() const;
+
+	/**
 	 * On-screen size (width, height) of the center-scale box: a camera-aspect rectangle whose dimensions
 	 * track the frame's displayed scale (so it grows/shrinks with a scale drag). Used to draw the box and
 	 * to resolve clicks within the central cluster.
@@ -232,6 +248,12 @@ private:
 
 	/** Slot position (top-left corner) for a flip toggle button widget, in local widget coordinates. */
 	FVector2D GetFlipButtonSlotPosition(bool bInHorizontal) const;
+
+	/** Center (local widget coords) of the help "?" button — one slot below the flip button pair. */
+	FVector2f GetHelpButtonCenter() const;
+
+	/** Slot position (top-left corner) for the help "?" button widget, in local widget coordinates. */
+	FVector2D GetHelpButtonSlotPosition() const;
 
 	/** Raises PostEditChangeProperty on the pass for the named property, and (on the final change) keys it in Sequencer. */
 	void NotifyPropertyChanged(const FName& InPropertyName, bool bInFinal) const;

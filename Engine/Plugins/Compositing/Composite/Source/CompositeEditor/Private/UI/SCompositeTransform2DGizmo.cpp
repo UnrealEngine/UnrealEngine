@@ -27,6 +27,13 @@
 #include "Styling/AppStyle.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/SLeafWidget.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SToolTip.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Framework/Commands/InputChord.h"
+#include "Framework/Commands/UICommandInfo.h"
+#include "LevelViewportActions.h"
 
 #define LOCTEXT_NAMESPACE "CompositeTransform2DGizmo"
 
@@ -57,6 +64,8 @@ namespace
 
 	constexpr float FlipButtonSize = 27.0f;       // Flip toggle button (square) edge length.
 	constexpr float FlipButtonSpacing = 7.5f;     // Vertical gap between the horizontal- and vertical-flip buttons.
+	constexpr float FlipButtonEdgePadding = 8.0f; // Gap from the frame's right/top edge to the button chip's near side (distinct from FlipButtonSpacing, which is the inter-button gap).
+	constexpr float FlipButtonEdgeInset = 1.5f;   // Multiplier that pushes the chips further inside the frame edge so they don't crowd it.
 
 	// Cursor-still dwell before a handle's hint tool-tip appears. The timer restarts on any cursor movement, so
 	// the hint only shows once the cursor has rested this long over the handle — much calmer than Slate's eager
@@ -189,9 +198,20 @@ namespace
 			const FSlateBrush* OuterBrush = bRotationHandle ? &OuterCircleBrushRot : FCoreStyle::Get().GetBrush("GenericWhiteBox");
 			const FSlateBrush* InnerBrush = bRotationHandle ? &InnerCircleBrushRot : FCoreStyle::Get().GetBrush("GenericWhiteBox");
 
+			// The rotation handle also counts as "hot" whenever a rotation drag is live even if this widget has
+			// neither hover nor capture — e.g. the empty-space Ctrl catcher rotate captures the gizmo root, not
+			// this handle — so the gold ball lights (and replaces the idle glyph) for the whole rotation.
+			bool bRotationActive = false;
+			if (bRotationHandle)
+			{
+				const TSharedPtr<SCompositeTransform2DGizmo> Owner = OwnerGizmo.Pin();
+				bRotationActive = Owner.IsValid() && Owner->IsRotationActive();
+			}
+			const bool bHot = IsHovered() || HasMouseCapture() || bRotationActive;
+
 			const FLinearColor FillColor = bSoftnessMode
-				? (IsHovered() || HasMouseCapture() ? SoftnessHoveredColor : SoftnessColor)
-				: (IsHovered() || HasMouseCapture() ? HandleHoveredColor : HandleColor);
+				? (bHot ? SoftnessHoveredColor : SoftnessColor)
+				: (bHot ? HandleHoveredColor : HandleColor);
 
 			// Soften gizmo: a fading stack of the edge diamond, offset toward the crop source (outward from
 			// center), reading as the feather gradient — solid at the feather limit, fading toward the crop edge.
@@ -226,6 +246,20 @@ namespace
 						DiamondGeo.ToPaintGeometry(DiamondGeo.GetLocalSize() - FVector2D(4.0, 4.0), FSlateLayoutTransform(FVector2D(2.0, 2.0))),
 						InnerBrush, ESlateDrawEffect::None, FLinearColor(FillColor.R, FillColor.G, FillColor.B, FillColor.A * Op));
 				}
+				return LayerId + 1;
+			}
+
+			// Idle rotation handle: draw it as the rotate-cursor glyph (a circular arrow) so its purpose is obvious.
+			// On hover / drag, fall through to the plain circle instead — the cursor itself becomes the rotate arrow
+			// then (see ComputeCursorState / GlyphForHandle), and two overlapping rotate arrows would read as clutter.
+			if (bRotationHandle && !bHot)
+			{
+				if (TSharedPtr<SCompositeTransform2DGizmo> Owner = OwnerGizmo.Pin())
+				{
+					Owner->PaintRotationHandleGlyph(OutDrawElements, LayerId, AllottedGeometry,
+						FVector2f(AllottedGeometry.GetLocalSize()) * 0.5f, /*InAngleRad*/ 0.0f);
+				}
+				// PaintRotationHandleGlyph draws on LayerId and LayerId + 1.
 				return LayerId + 1;
 			}
 
@@ -562,6 +596,227 @@ namespace
 		/** Cursor screen position at the previous tool-tip poll, to detect real movement. */
 		mutable FVector2f LastCursorScreenPos = FVector2f::ZeroVector;
 	};
+
+	/** Human-readable shortcut for a command's primary binding, or InFallback when unbound / the command set isn't registered. */
+	FText GizmoHelpChordText(const TSharedPtr<FUICommandInfo>& InCommand, const FText& InFallback)
+	{
+		if (InCommand.IsValid())
+		{
+			const TSharedRef<const FInputChord> Chord = InCommand->GetActiveChord(EMultipleKeyBindingIndex::Primary);
+			if (Chord->IsValidChord())
+			{
+				return Chord->GetInputText();
+			}
+		}
+		return InFallback;
+	}
+
+	/** Adds a section header row to the help panel. */
+	void AddGizmoHelpSection(const TSharedRef<SVerticalBox>& InBox, const FText& InText)
+	{
+		InBox->AddSlot()
+		.AutoHeight()
+		.Padding(0.0f, 9.0f, 0.0f, 1.0f)
+		[
+			SNew(STextBlock)
+			.Text(InText)
+			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+			.ColorAndOpacity(FSlateColor(FLinearColor(FColor::FromHex(TEXT("F0F0F0")))))
+		];
+	}
+
+	/** Adds a "label  value" row (label in a fixed-width column; value in white) to the help panel. */
+	void AddGizmoHelpRow(const TSharedRef<SVerticalBox>& InBox, const FText& InLabel, const FText& InValue)
+	{
+		const FSlateFontInfo RowFont = FCoreStyle::GetDefaultFontStyle("Regular", 9);
+		InBox->AddSlot()
+		.AutoHeight()
+		.Padding(0.0f, 1.5f, 0.0f, 1.5f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 10.0f, 0.0f)
+			[
+				SNew(SBox)
+				.WidthOverride(128.0f)   // fixed name column (design grid-template-columns: 128px 1fr)
+				[
+					SNew(STextBlock)
+					.Text(InLabel)
+					.Font(RowFont)
+					.Margin(FMargin(14.0f, 0.0f, 0.0f, 0.0f))   // name indented within its column, per design
+					.ColorAndOpacity(FSlateColor(FLinearColor(FColor::FromHex(TEXT("8F8F8F")))))
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(InValue)
+				.Font(RowFont)
+				.ColorAndOpacity(FSlateColor(FLinearColor(FColor::FromHex(TEXT("E2E2E2")))))
+			]
+		];
+	}
+
+	/**
+	 * Builds the extended help panel body: a title plus sections of (tool -> shortcut) rows. Almost every row is
+	 * curated text (the tools are modifier+mouse gestures, not key chords); the one genuine key binding — Game
+	 * View (G) — is live-queried via FLevelViewportCommands so it tracks any remap.
+	 */
+	TSharedRef<SWidget> BuildGizmoHelpPanel()
+	{
+		TSharedPtr<FUICommandInfo> GameViewCmd;
+		if (FLevelViewportCommands::IsRegistered())
+		{
+			GameViewCmd = FLevelViewportCommands::Get().ToggleGameView;
+		}
+		const FText GameViewKey = GizmoHelpChordText(GameViewCmd, LOCTEXT("HelpKeyGameView", "G"));
+
+		const TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+
+		Box->AddSlot()
+		.AutoHeight()
+		.Padding(0.0f, 0.0f, 0.0f, 9.0f)
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("HelpTitle", "Transform 2D - Tools & Shortcuts"))
+			.Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+			.ColorAndOpacity(FSlateColor(FLinearColor(FColor::FromHex(TEXT("F4F4F4")))))
+		];
+
+		AddGizmoHelpSection(Box, LOCTEXT("HelpSecMove", "MOVE"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpMove", "Move"), LOCTEXT("HelpMoveVal", "drag center / Ctrl+drag"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpConstrain", "Constrain axis"), LOCTEXT("HelpConstrainVal", "Shift + drag"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpMoveArm", "Move along arm"), LOCTEXT("HelpMoveArmVal", "drag crosshair arm"));
+
+		AddGizmoHelpSection(Box, LOCTEXT("HelpSecScale", "SCALE"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpScaleUniform", "Uniform"), LOCTEXT("HelpScaleUniformVal", "drag corner"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpScaleNonUniform", "Non-uniform"), LOCTEXT("HelpScaleNonUniformVal", "Shift + drag corner"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpScaleCenter", "From center"), LOCTEXT("HelpScaleCenterVal", "Alt + drag corner"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpScaleAxis", "One axis"), LOCTEXT("HelpScaleAxisVal", "drag box edge"));
+
+		AddGizmoHelpSection(Box, LOCTEXT("HelpSecRotate", "ROTATE"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpRotate", "Rotate"), LOCTEXT("HelpRotateVal", "drag handle / Ctrl+drag corner"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpRotateSnap", "Snap"), LOCTEXT("HelpRotateSnapVal", "Shift while rotating"));
+
+		AddGizmoHelpSection(Box, LOCTEXT("HelpSecCrop", "CROP & FEATHER"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpCropSide", "Crop side"), LOCTEXT("HelpCropSideVal", "drag frame edge"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpCropAll", "Crop all"), LOCTEXT("HelpCropAllVal", "Alt + drag edge"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpFeatherSide", "Feather side"), LOCTEXT("HelpFeatherSideVal", "Shift + drag edge"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpFeatherAll", "Feather all"), LOCTEXT("HelpFeatherAllVal", "Ctrl + drag edge"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpFalloff", "Cycle falloff"), LOCTEXT("HelpFalloffVal", "Shift-drag edge, right-click"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpResetCrop", "Reset crop"), LOCTEXT("HelpResetCropVal", "double-click edge"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpResetFeather", "Reset feather"), LOCTEXT("HelpResetFeatherVal", "Shift + double-click edge"));
+
+		AddGizmoHelpSection(Box, LOCTEXT("HelpSecFrame", "FRAME"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpFlip", "Flip H / V"), LOCTEXT("HelpFlipVal", "top-right buttons"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpResetAll", "Reset all"), LOCTEXT("HelpResetAllVal", "double-click"));
+		AddGizmoHelpRow(Box, LOCTEXT("HelpHideGameView", "Hide (Game View)"), GameViewKey);
+
+		return Box;
+	}
+
+	/**
+	 * Extended help tool-tip for the gizmo's "?" button: a Content-Browser-style panel listing every tool and its
+	 * shortcut. Built lazily in OnOpening() so the live-queried key bindings are current. Attached as a real
+	 * IToolTip (not bound tool-tip text), so it uses Slate's standard summon delay rather than the handles'
+	 * longer rest-in-place dwell.
+	 */
+	class SGizmoHelpToolTip : public SToolTip
+	{
+	public:
+		SLATE_BEGIN_ARGS(SGizmoHelpToolTip) {}
+			SLATE_ARGUMENT(TWeakPtr<SCompositeTransform2DGizmo>, OwnerGizmo)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs)
+		{
+			OwnerGizmo = InArgs._OwnerGizmo;
+
+			// Compact panel chrome: solid #383838 fill, #4a4a4a 1px outline, 4px corners.
+			// Static so the brush outlives this Construct call.
+			static const FSlateRoundedBoxBrush PanelBrush(
+				FSlateColor(FLinearColor(FColor::FromHex(TEXT("383838")))), 4.0f,
+				FSlateColor(FLinearColor(FColor::FromHex(TEXT("4A4A4A")))), 1.0f);
+
+			// Content padding inside the panel border, in (Left, Top, Right, Bottom) order:
+			// 15px on the sides and bottom, with a slightly tighter 12px top so the title hugs the top border.
+			static const FMargin PanelContentMargin(15.0f, 12.0f, 15.0f, 15.0f);
+
+			SToolTip::Construct(
+				SToolTip::FArguments()
+				.TextMargin(PanelContentMargin)
+				.BorderImage(&PanelBrush));
+		}
+
+		// Slate selects a widget's tool-tip only when !IsEmpty(), and it checks this BEFORE calling OnOpening().
+		// A default-constructed SToolTip has no text/content and reports empty, which would skip the tool-tip
+		// entirely — so report non-empty (while the gizmo lives) to let OnOpening() build the panel.
+		virtual bool IsEmpty() const override { return !OwnerGizmo.IsValid(); }
+
+		// Rebuild on every open so the live key-binding rows reflect the current bindings.
+		virtual void OnOpening() override { SetContentWidget(BuildGizmoHelpPanel()); }
+		virtual void OnClosed() override { ResetContentWidget(); }
+
+	private:
+		TWeakPtr<SCompositeTransform2DGizmo> OwnerGizmo;
+	};
+
+	/** Small "?" chip below the flip buttons; hovering it shows the SGizmoHelpToolTip panel. Hover-only (swallows clicks). */
+	class SGizmoHelpButton : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SGizmoHelpButton) {}
+			SLATE_ARGUMENT(TWeakPtr<SCompositeTransform2DGizmo>, OwnerGizmo)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs)
+		{
+			OwnerGizmo = InArgs._OwnerGizmo;
+			SetCursor(EMouseCursor::Default);
+
+			// A real IToolTip widget → Slate's standard summon delay (the flip/handle hints use a longer custom
+			// rest-in-place dwell via bound tool-tip text instead).
+			SetToolTip(SNew(SGizmoHelpToolTip).OwnerGizmo(OwnerGizmo));
+		}
+
+		virtual FVector2D ComputeDesiredSize(float) const override
+		{
+			return FVector2D(FlipButtonSize, FlipButtonSize);
+		}
+
+		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+		{
+			// Same rounded dark chip as the flip buttons — a consistent look and a clear target over bright plates.
+			static const FSlateRoundedBoxBrush BackingBrush(FLinearColor(0.0f, 0.0f, 0.0f, 0.7f), 5.0f);
+			FSlateDrawElement::MakeBox(
+				OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), &BackingBrush,
+				ESlateDrawEffect::None, FLinearColor(0.0f, 0.0f, 0.0f, 0.7f));
+
+			// Engine "?" help glyph, white (light gold on hover, matching the flip buttons). Drawn at an explicit
+			// size centered in the chip (the source SVG is a flat 16px mark with no baked outline).
+			const FSlateBrush* HelpBrush = FAppStyle::Get().GetBrush(TEXT("Icons.Help"));
+			const FLinearColor GlyphTint = IsHovered() ? FLinearColor(1.0f, 0.85f, 0.5f, 1.0f) : FLinearColor::White;
+			const FVector2f Center(AllottedGeometry.GetLocalSize() * 0.5f);
+			constexpr float GlyphSize = 16.5f;
+			const FPaintGeometry GlyphGeo = AllottedGeometry.ToPaintGeometry(
+				FVector2f(GlyphSize, GlyphSize), FSlateLayoutTransform(FVector2f(Center - FVector2f(GlyphSize * 0.5f))));
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, GlyphGeo, HelpBrush, ESlateDrawEffect::None, GlyphTint);
+
+			return LayerId + 1;
+		}
+
+		// Swallow left-clicks: an unhandled press would fall through the SelfHitTestInvisible root/canvas to the
+		// level viewport and deselect the pass (hiding the gizmo). Hover-only otherwise.
+		virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+		{
+			return MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton ? FReply::Handled() : FReply::Unhandled();
+		}
+
+	private:
+		TWeakPtr<SCompositeTransform2DGizmo> OwnerGizmo;
+	};
 }
 
 void SCompositeTransform2DGizmo::Construct(const FArguments& InArgs, UCompositePassTransform2D* InPass)
@@ -686,6 +941,16 @@ void SCompositeTransform2DGizmo::Construct(const FArguments& InArgs, UCompositeP
 			.bHorizontal(bHorizontal)
 		];
 	}
+
+	// Help "?" button: a third chip stacked directly below the flip pair. Hovering it shows an extended
+	// tool-tip listing the gizmo's tools and shortcuts (see SGizmoHelpToolTip).
+	Canvas->AddSlot()
+	.Position(TAttribute<FVector2D>::CreateSP(this, &SCompositeTransform2DGizmo::GetHelpButtonSlotPosition))
+	.Size(TAttribute<FVector2D>::CreateLambda([]() { return FVector2D(FlipButtonSize, FlipButtonSize); }))
+	[
+		SNew(SGizmoHelpButton)
+		.OwnerGizmo(SharedThis(this))
+	];
 }
 
 void SCompositeTransform2DGizmo::ShowForPass(UCompositePassTransform2D* InPass)
@@ -1687,6 +1952,24 @@ void SCompositeTransform2DGizmo::PaintPivotCrosshair(FSlateWindowElementList& Ou
 	}
 }
 
+void SCompositeTransform2DGizmo::PaintRotationHandleGlyph(FSlateWindowElementList& OutDrawElements, int32 LayerId, const FGeometry& AllottedGeometry, const FVector2f& InLocalCenter, float InAngleRad) const
+{
+	// Reuse the rotate cursor art (circular arrow) so the idle handle reads unmistakably as a rotate control.
+	PaintCursorGlyph(OutDrawElements, LayerId, AllottedGeometry, InLocalCenter, ECursorGlyph::Rotate, InAngleRad);
+}
+
+bool SCompositeTransform2DGizmo::IsRotationActive() const
+{
+	if (!ActiveHandle.IsSet())
+	{
+		return false;
+	}
+	const EHandle Active = ActiveHandle.GetValue();
+	// The empty-space Ctrl catcher rotate starts a drag on EHandle::Rotation (capturing the root); a Ctrl+corner
+	// drag rotates via a corner handle with bCornerRotate latched.
+	return Active == EHandle::Rotation || (IsCornerHandle(Active) && bCornerRotate);
+}
+
 void SCompositeTransform2DGizmo::PaintCentralCluster(FSlateWindowElementList& OutDrawElements, int32 InHaloLayer, int32 InCoreLayer, const FGeometry& AllottedGeometry) const
 {
 	const FVector2f C = OutputUVToLocal(InputUVToOutputUV(GetCornerInputUV(EHandle::Center)));
@@ -2290,9 +2573,10 @@ FVector2f SCompositeTransform2DGizmo::GetHandleCenter(EHandle InHandle) const
 FVector2f SCompositeTransform2DGizmo::GetFlipButtonCenter(bool bInHorizontal) const
 {
 	// Pinned just inside the top-right of the displayed image rect, so the buttons stay put regardless
-	// of the frame's rotation / scale / flip. H above V.
+	// of the frame's rotation / scale / flip. H above V. Inset by 1.5x a button-half + padding so the
+	// chips don't crowd the frame's right/top edge.
 	const FSlateRect ImageRect = GetImageRect();
-	const float Margin = FlipButtonSize * 0.5f + 8.0f;
+	const float Margin = (FlipButtonSize * 0.5f + FlipButtonEdgePadding) * FlipButtonEdgeInset;
 	const FVector2f Anchor(ImageRect.Right - Margin, ImageRect.Top + Margin);
 	return bInHorizontal ? Anchor : Anchor + FVector2f(0.0f, FlipButtonSize + FlipButtonSpacing);
 }
@@ -2300,6 +2584,18 @@ FVector2f SCompositeTransform2DGizmo::GetFlipButtonCenter(bool bInHorizontal) co
 FVector2D SCompositeTransform2DGizmo::GetFlipButtonSlotPosition(bool bInHorizontal) const
 {
 	const FVector2f Center = GetFlipButtonCenter(bInHorizontal);
+	return FVector2D(Center.X - FlipButtonSize * 0.5f, Center.Y - FlipButtonSize * 0.5f);
+}
+
+FVector2f SCompositeTransform2DGizmo::GetHelpButtonCenter() const
+{
+	// One slot below the vertical (lower) flip button, same corner-anchored column.
+	return GetFlipButtonCenter(/*bInHorizontal*/ false) + FVector2f(0.0f, FlipButtonSize + FlipButtonSpacing);
+}
+
+FVector2D SCompositeTransform2DGizmo::GetHelpButtonSlotPosition() const
+{
+	const FVector2f Center = GetHelpButtonCenter();
 	return FVector2D(Center.X - FlipButtonSize * 0.5f, Center.Y - FlipButtonSize * 0.5f);
 }
 
