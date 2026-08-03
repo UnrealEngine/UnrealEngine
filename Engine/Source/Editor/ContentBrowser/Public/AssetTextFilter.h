@@ -35,10 +35,10 @@ public:
 	 * Create a compiled filter which can safely be used on other threads.
 	 * Combines the primary text filter with custom saved filters. 
 	 */
-	TSharedPtr<FCompiledAssetTextFilter> Compile();
+	CONTENTBROWSER_API TSharedPtr<FCompiledAssetTextFilter> Compile();
 
 	/** Returns true if the filter contains no primary text and no custom saved queries */
-	bool IsEmpty() const;
+	CONTENTBROWSER_API bool IsEmpty() const;
 
 	/** Provides a set of saved filters/queries to be performed asynchronously alongside the main text filtering. */
 	void SetCustomTextFilters(TArray<FText> InQueries);
@@ -163,14 +163,14 @@ public:
 	 * Clone a copy of this which shares filtering data but can be used on a different thread to the original. 
 	 * Each FCompiledAssetTextFilter should only be used on a single thread at once. 
 	 */
-	FCompiledAssetTextFilter CloneForThreading();
+	CONTENTBROWSER_API FCompiledAssetTextFilter CloneForThreading();
 
 	/**
      * Non-const method to check an item against the filter, using member fields to amortize memory allocations for
 	 * many such checks 
      */
-	bool PassesFilter(FAssetFilterType InItem);
-	bool PassesFilter(FAssetFilterType InItem, FStringView InItemVersePath);
+	CONTENTBROWSER_API bool PassesFilter(FAssetFilterType InItem);
+	CONTENTBROWSER_API bool PassesFilter(FAssetFilterType InItem, FStringView InItemVersePath);
 
 	/** Test the given value against the strings extracted from the current item */
 	virtual bool TestBasicStringExpression(

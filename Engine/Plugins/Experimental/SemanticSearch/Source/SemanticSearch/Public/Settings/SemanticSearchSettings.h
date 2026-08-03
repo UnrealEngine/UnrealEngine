@@ -57,7 +57,7 @@ public:
 	static SEMANTICSEARCH_API FString GetDefaultAudioExclusionRegex();
 
 	// Regex actually in effect: the built-in default, or the user's Custom text from config.
-	SEMANTICSEARCH_API FString GetEffectiveAudioExclusionRegex() const
+	FString GetEffectiveAudioExclusionRegex() const
 	{
 		return AudioExclusionRegexSource == ESemanticSearchAudioRegexSource::Custom
 			? AudioExclusionRegexPattern
@@ -207,4 +207,19 @@ public:
 		meta = (ClampMin = "0.1", ClampMax = "3.0",
 			ToolTip = "Maximum L2 distance for 'Find Similar' results. Lower values are stricter."))
 	float SimilarityDistanceCutoff = 0.5f;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (ToolTip = "When true, unified search folds a lexical name/path match over ALL items into the results so unindexed and unsupported assets still appear. Matching uses the Content Browser's own text search and its Search Asset Path / Search Asset Class options, so it mirrors the search bar exactly. When false, only indexed (vector + BM25) hits are shown."))
+	bool bUnifiedLexicalCoverage = true;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (EditCondition = "bUnifiedLexicalCoverage", EditConditionHides,
+			ClampMin = "0.0", ClampMax = "10.0",
+			ToolTip = "RRF weight of the lexical (name/path) source relative to the semantic + keyword sources. Higher values push literal name matches up the results; 0 keeps coverage but lets semantic/keyword ranking dominate. Fused as LexicalWeight / (RRFConstant + lexical rank)."))
+	float LexicalRRFWeight = 1.0f;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (ClampMin = "0", ClampMax = "2000",
+			ToolTip = "Idle delay in milliseconds after the last keystroke before the semantic embedding query is sent. Lexical (name/path) filtering still updates live on every keystroke; this only debounces the backend embedding call. Pressing Enter fires immediately regardless."))
+	int32 LiveSearchDebounceMs = 250;
 };

@@ -5,11 +5,14 @@
 #include "ContentBrowser/SearchResultScoreStore.h"
 #include "AnalyticsEventAttribute.h"
 #include "AssetProcessorManager.h"
+#include "AssetTextFilter.h"
 #include "AssetViewTypes.h"
+#include "Algo/StableSort.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/HashTable.h"
+#include "Containers/Ticker.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "EngineAnalytics.h"
@@ -25,6 +28,7 @@
 #include "Interfaces/IVectorIndex.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
+#include "Settings/ContentBrowserSettings.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Templates/SharedPointer.h"
@@ -75,6 +79,76 @@ namespace Private
 		}
 	}
 
+	// Rank (lower = more specific) of where Query matches Name, used as the lexical source's
+	// rank in RRF. Splits tokens on separators and camelCase, so "tree" is a token prefix in
+	// "TreeSomething" but only a mid-word substring in "Street_Sign".
+	static int32 ClassifyLexicalSpecificity(const FString& Name, const FString& Query)
+	{
+		if (Query.IsEmpty())
+		{
+			return 5;
+		}
+		if (Name.Equals(Query, ESearchCase::IgnoreCase))
+		{
+			return 0; // exact name
+		}
+		if (Name.StartsWith(Query, ESearchCase::IgnoreCase))
+		{
+			return 1; // name prefix
+		}
+
+		const int32 NameLen = Name.Len();
+		const int32 QueryLen = Query.Len();
+		int32 Best = 5; // not found in the name (matched via path/class instead)
+
+		// NOTE: FString::Find clamps a FromStart StartPosition to Len-1, so once From passes
+		// the last possible match it would re-find the final occurrence forever. Bound the
+		// loop by the last position a match can start at, and break if Find fails to advance.
+		for (int32 From = 0; From + QueryLen <= NameLen; )
+		{
+			const int32 Idx = Name.Find(Query, ESearchCase::IgnoreCase, ESearchDir::FromStart, From);
+			if (Idx == INDEX_NONE || Idx < From)
+			{
+				break;
+			}
+
+			// Is the match at the start of a token? (idx 0 handled by the prefix case above.)
+			const TCHAR Prev = Name[Idx - 1];
+			const TCHAR Cur = Name[Idx];
+			const bool bAtTokenStart =
+				!FChar::IsAlnum(Prev)                                  // separator boundary (_ - . space /)
+				|| (FChar::IsUpper(Cur) && FChar::IsLower(Prev))        // camelCase boundary
+				|| (FChar::IsDigit(Cur) != FChar::IsDigit(Prev));       // letter<->digit boundary
+
+			if (bAtTokenStart)
+			{
+				const int32 EndIdx = Idx + QueryLen;
+				bool bAtTokenEnd = EndIdx >= NameLen;
+				if (!bAtTokenEnd)
+				{
+					const TCHAR Next = Name[EndIdx];
+					const TCHAR Last = Name[EndIdx - 1];
+					bAtTokenEnd = !FChar::IsAlnum(Next)
+						|| (FChar::IsUpper(Next) && FChar::IsLower(Last))
+						|| (FChar::IsDigit(Next) != FChar::IsDigit(Last));
+				}
+				Best = FMath::Min(Best, bAtTokenEnd ? 2 : 3); // whole token vs token prefix
+			}
+			else
+			{
+				Best = FMath::Min(Best, 4); // mid-word substring
+			}
+
+			if (Best <= 2)
+			{
+				break; // nothing more specific to find among later occurrences
+			}
+			From = Idx + 1;
+		}
+
+		return Best;
+	}
+
 	// ---------------------------------------------------------------------------
 
 	class FSemanticSearchAssetViewOverride : public ICBSearchOverrideInstance, public TSharedFromThis<FSemanticSearchAssetViewOverride>
@@ -84,28 +158,59 @@ namespace Private
 
 		virtual bool HasPendingResults() const override { return bHasInFlightRequest; }
 
-		virtual void OnSearchTextChanged(const FText& NewText) override {}
-
-		virtual void OnSearchTextCommitted(const FText& NewText, ETextCommit::Type) override
+		// Live search: lexical re-runs every keystroke; the embedding call is debounced.
+		virtual void OnSearchTextChanged(const FText& NewText) override
 		{
 			if (NewText.EqualTo(ActiveQuery))
 			{
 				return;
 			}
 
-			RequestQuickFrontendListRefresh();
+			bDebounceNextSemantic = true;
 			ActiveQuery = NewText;
+			RequestQuickFrontendListRefresh();
+		}
+
+		virtual void OnSearchTextCommitted(const FText& NewText, ETextCommit::Type) override
+		{
+			// Enter fires the semantic query immediately (bypasses the debounce).
+			bDebounceNextSemantic = false;
+
+			if (!NewText.EqualTo(ActiveQuery))
+			{
+				ActiveQuery = NewText;
+				RequestQuickFrontendListRefresh();
+				return;
+			}
+
+			// Text unchanged: flush any pending debounced embedding so Enter is immediate.
+			if (DebounceHandle.IsValid())
+			{
+				CancelDebounce();
+				SubmitQueryAsync(ActiveQuery.ToString());
+			}
 		}
 
 		virtual void OnItemsAvailable(TArrayView<const TSharedPtr<FAssetViewItem>> Items) override
 		{
 			CurrentItems.Append(Items);
 
-			// When the search completed with zero matches, the SearchAsync callback
-			// left bHasInFlightRequest true so the CB keeps ticking.  Finalize here
-			// so the amortization counter can reset on this tick.
+			// Finalize path for a re-armed phase-2 injection (see DispatchHybridSearch).
+			// The asset view only runs its end-of-work terminal SortList when bWasWorking is
+			// true, which requires the working state to span at least two ticks. So when phase 2
+			// re-arms bHasInFlightRequest to fold in newly-arrived semantic results, we keep it
+			// set for one extra tick (PendingFinalizeTicks) before clearing — otherwise the
+			// working state would collapse on the same tick the items are drained, bWasWorking
+			// would be false, and the new results would sit unsorted at the end until the 8s
+			// SortDelaySeconds elapsed. Clearing the flag here is synchronous inside the amortize
+			// loop, so the amortization counter still resets cleanly (no stuck "Applying filter…").
 			if (bHasActiveResults && bHasInFlightRequest)
 			{
+				if (PendingFinalizeTicks > 0)
+				{
+					--PendingFinalizeTicks;
+					return; // stay "working" one more tick so the terminal sort sees bWasWorking
+				}
 				bHasInFlightRequest = false;
 				UE_LOGF(LogSemanticSearchCB, Verbose, "OnItemsAvailable: finalizing in-flight request (Epoch=%u, Query='%ls', IncomingItems=%d, CurrentItems=%d, LastMatched=%d)",
 					ActiveEpoch, *ActiveQuery.ToString(), Items.Num(), CurrentItems.Num(), LastMatchedItems.Num());
@@ -137,9 +242,36 @@ namespace Private
 
 		virtual bool IsSortOverridden() const override { return !ActiveQuery.IsEmpty(); }
 
+		// Order accumulated results by fused RRF score. Needed because PublishResults only
+		// appends, so the override owns display order.
 		virtual void SortItemList(TArrayView<TSharedPtr<FAssetViewItem>> Items) override
 		{
+			if (ItemScoreByID.IsEmpty() || Items.Num() < 2)
+			{
+				return;
+			}
 
+			// Cache each item's score so the comparator is a cheap lookup.
+			TMap<const FAssetViewItem*, float> ScoreCache;
+			ScoreCache.Reserve(Items.Num());
+			for (const TSharedPtr<FAssetViewItem>& Item : Items)
+			{
+				float Score = 0.0f;
+				if (Item.IsValid())
+				{
+					FString Path;
+					if (Item->GetItem().AppendItemObjectPath(Path))
+					{
+						Score = ItemScoreByID.FindRef(GetAssetIndexID(Path));
+					}
+				}
+				ScoreCache.Add(Item.Get(), Score);
+			}
+
+			Algo::StableSort(Items, [&ScoreCache](const TSharedPtr<FAssetViewItem>& A, const TSharedPtr<FAssetViewItem>& B)
+			{
+				return ScoreCache.FindRef(A.Get()) > ScoreCache.FindRef(B.Get());
+			});
 		}
 
 		// Gate hybrid SearchAsync on receiving the full item set: running the
@@ -152,6 +284,35 @@ namespace Private
 			UE_LOGF(LogSemanticSearchCB, Verbose, "OnAllKnownItemsAvailable (Epoch=%u, Query='%ls', CurrentItems=%d, PendingEmbedding=%ls)",
 				ActiveEpoch, *ActiveQuery.ToString(), CurrentItems.Num(), PendingQueryEmbedding.IsSet() ? TEXT("yes") : TEXT("no"));
 			bAllKnownItemsAvailable = true;
+
+			// Phase 1: publish lexical name/path matches immediately (covers unindexed assets);
+			// the debounced semantic pass folds in later. PublishItemsOnce dedups against the
+			// phase-2 publish so nothing reaches the view twice.
+			{
+				const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+				const bool bCoverage = Settings && Settings->bUnifiedLexicalCoverage
+					&& !bIsSimilaritySearch && !ActiveQuery.IsEmpty();
+				if (bCoverage)
+				{
+					ComputeLexicalMatches();
+					LastMatchedItems = LexicalMatchedItems;
+					LastMatchedIDs = LexicalMatchedIDs;
+					UE_LOGF(LogSemanticSearchCB, Verbose, "OnAllKnownItemsAvailable: phase-1 lexical publish (%d items)", LastMatchedItems.Num());
+					PublishMatchingItems();
+				}
+			}
+
+			// Finalize the pass on the phase-1 (lexical) results instead of holding the asset
+			// view in its "working" state for the whole semantic round-trip. Previously we left
+			// bHasInFlightRequest=true until the embedding came back (~0.5s), which pinned the
+			// view's amortize/progress state the entire time and forced a progress-bar collapse
+			// (+ terminal repaint) at phase 2 on *every* search — the flicker, present even when
+			// the semantic pass changed nothing. The view now completes right after phase 1;
+			// phase 2 briefly re-engages it (and re-sorts to fold in the semantic ranking) only
+			// when it actually has new items to inject (see DispatchHybridSearch). The embedding
+			// request keeps running on its own async path regardless of this flag.
+			bHasActiveResults = true;
+			bHasInFlightRequest = false;
 
 			if (!PendingQueryEmbedding.IsSet())
 			{
@@ -182,6 +343,13 @@ namespace Private
 			bHasActiveResults = false;
 			bAllKnownItemsAvailable = false;
 			PendingQueryEmbedding.Reset();
+			LastMatchedIDs.Reset();
+			PublishedIDs.Reset();
+			LexicalMatchedItems.Reset();
+			LexicalMatchedIDs.Reset();
+			ItemScoreByID.Reset();
+			PendingFinalizeTicks = 0;
+			CancelDebounce();
 			FSearchResultScoreStore::Get().Clear();
 
 			if (ActiveQuery.IsEmpty())
@@ -189,9 +357,17 @@ namespace Private
 				SetUserSearching(false);
 				return;
 			}
+
+			SetUserSearching(true);
+			// Keep the view ticking until the search finishes (HasPendingResults reads this).
+			bHasInFlightRequest = true;
+
+			if (bDebounceNextSemantic)
+			{
+				ScheduleDebouncedSemantic();
+			}
 			else
 			{
-				SetUserSearching(true);
 				SubmitQueryAsync(ActiveQuery.ToString());
 			}
 		}
@@ -211,7 +387,9 @@ namespace Private
 			const int64 AssetID = GetAssetIndexID(AssetPath);
 
 			++ActiveEpoch;
-			bHasInFlightRequest = true;
+			// Don't hold the "working" state across the async embedding extraction — the view
+			// finalizes at OnAllKnownItemsAvailable and phase 2 re-engages it when the similar
+			// items are published (mirrors the text-search path; avoids the semantic-wait flicker).
 			bIsSimilaritySearch = true;
 			const uint32 Epoch = ActiveEpoch;
 
@@ -251,20 +429,24 @@ namespace Private
 				});
 		}
 
-		// Route a "no matches" outcome through the same path the SearchAsync callback
-		// uses for zero-match hybrid searches: keep bHasInFlightRequest=true and mark
-		// results active so OnItemsAvailable finalizes on the next tick.  Skipping
-		// this leaves the CB stuck on "Applying filter…" forever.
+		// "No matches" outcome. The view is already finalized at OnAllKnownItemsAvailable, so
+		// just mark results active and clear the in-flight flag — nothing is published, the view
+		// stays idle showing no results, and the "Applying filter…" spinner never appears.
 		void FinalizeEmptyResults()
 		{
 			LastMatchedItems.Reset();
+			LastMatchedIDs.Reset();
 			bHasActiveResults = true;
-			bHasInFlightRequest = true;
+			bHasInFlightRequest = false;
 			FSearchResultScoreStore::Get().Clear();
 		}
 
 		void SubmitQueryAsync(FString QueryText)
 		{
+			// A semantic query is now actually being dispatched; subsequent filter passes
+			// default back to immediate unless another keystroke re-arms the debounce.
+			bDebounceNextSemantic = false;
+
 			// Parse slash commands
 			static const FString FindSimilarPrefix = TEXT("/find-similar ");
 			const bool bIsFindSimilar = QueryText.StartsWith(FindSimilarPrefix);
@@ -287,11 +469,19 @@ namespace Private
 			if (!Provider)
 			{
 				UE_LOGF(LogSemanticSearchCB, Warning, "No embedding provider registered.");
+				// No semantic pass will run. The pass finalizes at OnAllKnownItemsAvailable, so
+				// phase-1 lexical results stand and the spinner clears on their own.
+				bHasActiveResults = true;
 				return;
 			}
 
+			// Note: do NOT set bHasInFlightRequest here. The embedding request runs on its own
+			// async path and doesn't need the view held "working"; holding it across the round-trip
+			// is exactly what produced the ~0.5s flicker. Phase 2 re-engages the view only if it has
+			// new items to inject. (This path can run after the view already finalized at
+			// OnAllKnownItemsAvailable — on the debounced keystroke path — so re-holding here would
+			// also strand the spinner with nothing left to clear it.)
 			++ActiveEpoch;
-			bHasInFlightRequest = true;
 			const uint32 Epoch = ActiveEpoch;
 
 			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
@@ -315,7 +505,8 @@ namespace Private
 					else
 					{
 						UE_LOGF(LogSemanticSearchCB, Warning, "Query embedding failed: %ls", *Response.ErrorMessage);
-						Self->bHasInFlightRequest = false;
+						// Let the finalize branch end the pass; keep any phase-1 lexical results.
+						Self->bHasActiveResults = true;
 					}
 				});
 			}, nullptr);
@@ -343,7 +534,9 @@ namespace Private
 				Epoch, *ActiveQuery.ToString(), CurrentItems.Num(), bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
 			if (CurrentItems.IsEmpty())
 			{
-				bHasInFlightRequest = false;
+				// Nothing to publish: let the finalize branch end the pass, else the spinner
+				// sticks with bHasInFlightRequest never clearing.
+				bHasActiveResults = true;
 				return;
 			}
 
@@ -527,7 +720,7 @@ namespace Private
 										});
 
 									AsyncTask(ENamedThreads::GameThread,
-										[WeakSelf, Epoch, DispatchStartSeconds, Scores = MoveTemp(Scores),
+										[WeakSelf, Epoch, bSimilarity, DispatchStartSeconds, Scores = MoveTemp(Scores),
 										 ScoreEntryIDs = MoveTemp(ScoreEntryIDs),
 										 ScoreEntryValues = MoveTemp(ScoreEntryValues),
 										 ScoreHashTable = MoveTemp(ScoreHashTable)]() mutable
@@ -540,19 +733,31 @@ namespace Private
 											}
 
 											const int32 NumScores = Scores.Num();
-											GTSelf->LastMatchedItems.Reset(NumScores);
-											GTSelf->LastMatchedItems.SetNum(NumScores);
+											// Extract the hybrid (semantic + BM25) block in RRF order. Kept separate
+											// from LastMatchedItems so we can fuse the lexical coverage layer below.
+											TArray<TSharedPtr<FAssetViewItem>> HybridItems;
+											TArray<int64> HybridIDs;
+											HybridItems.SetNum(NumScores);
+											HybridIDs.SetNum(NumScores);
 											constexpr int32 ExtractMinBatchSize = 8192;
 											ParallelFor(TEXT("SemanticSearchCB_ExtractAssetData"), NumScores, ExtractMinBatchSize,
-												[&Scores, &GTSelf](int32 i)
+												[&Scores, &HybridItems, &HybridIDs](int32 i)
 												{
 													FScoreEntry& Entry = Scores[i];
 													if (Entry.Item.IsValid())
 													{
 														Entry.Item->GetItem().Legacy_TryGetAssetData(Entry.AssetData);
 													}
-													GTSelf->LastMatchedItems[i] = MoveTemp(Entry.Item);
+													HybridIDs[i] = Entry.ID;
+													HybridItems[i] = MoveTemp(Entry.Item);
 												});
+
+											// Fold the hybrid (semantic + caption-BM25) RRF score into the fused
+											// per-asset score SortItemList orders by, as the third RRF input.
+											for (int32 i = 0; i < ScoreEntryIDs.Num(); ++i)
+											{
+												GTSelf->ItemScoreByID.FindOrAdd(ScoreEntryIDs[i]) += ScoreEntryValues[i].RRFScore;
+											}
 											FSearchResultScoreStore::Get().Set(MoveTemp(ScoreEntryIDs), MoveTemp(ScoreEntryValues), MoveTemp(ScoreHashTable));
 
 											// Eager-fetch captions + keywords for the tooltip. DDC hits are cheap;
@@ -584,19 +789,27 @@ namespace Private
 													}
 												});
 
+											// Phase 2: inject the semantic/keyword hits phase 1 didn't already show.
+											// The pass was already finalized at phase 1 (view idle), so we only
+											// disturb the view when there is something new to add. Re-arming the
+											// "working" state (bHasInFlightRequest + PendingFinalizeTicks) makes the
+											// asset view run one short work cycle whose terminal SortList re-folds the
+											// semantic RRF ranking into the *whole* list — so new hits interleave by
+											// score rather than appending behind the lexical block, and already-shown
+											// items get re-ranked. When the semantic pass surfaces nothing new,
+											// PublishItemsOnce returns 0, we leave the view idle, and there is no
+											// re-sort, no progress-bar cycle, and no flicker.
 											GTSelf->bHasActiveResults = true;
-
-											if (!GTSelf->LastMatchedItems.IsEmpty())
+											const int32 NumNewlyPublished = GTSelf->PublishItemsOnce(HybridItems, HybridIDs);
+											if (NumNewlyPublished > 0)
 											{
-												UE_LOGF(LogSemanticSearchCB, Verbose, "Publish: publishing %d matching items (Epoch=%u, Query='%ls', Similarity=%ls)",
-													GTSelf->LastMatchedItems.Num(), GTSelf->ActiveEpoch, *GTSelf->ActiveQuery.ToString(), GTSelf->bIsSimilaritySearch ? TEXT("yes") : TEXT("no"));
-												GTSelf->bHasInFlightRequest = false;
-												GTSelf->PublishMatchingItems();
+												GTSelf->bHasInFlightRequest = true;
+												GTSelf->PendingFinalizeTicks = 1;
 											}
 
 											const double ElapsedMs = (FPlatformTime::Seconds() - DispatchStartSeconds) * 1000.0;
-											UE_LOGF(LogSemanticSearchCB, Verbose, "DispatchHybridSearch: end-to-end latency %.4f ms (Epoch=%u, Query='%ls', Published=%d)",
-												ElapsedMs, Epoch, *GTSelf->ActiveQuery.ToString(), GTSelf->LastMatchedItems.Num());
+											UE_LOGF(LogSemanticSearchCB, Verbose, "DispatchHybridSearch: phase-2 %d hybrid items, end-to-end %.4f ms (Epoch=%u, Query='%ls', Similarity=%ls)",
+												HybridItems.Num(), ElapsedMs, Epoch, *GTSelf->ActiveQuery.ToString(), bSimilarity ? TEXT("yes") : TEXT("no"));
 										});
 								});
 					});
@@ -605,17 +818,216 @@ namespace Private
 
 		void PublishMatchingItems()
 		{
-			PublishResults(MakeArrayView(LastMatchedItems));
+			PublishItemsOnce(LastMatchedItems, LastMatchedIDs);
+		}
+
+		// Publish only assets not already shown this pass. The asset view accumulates published
+		// items and its dedup only skips assets with an aliased path, which unindexed assets
+		// lack, so republishing one would duplicate it and assert in ValidateWidgetGeneration.
+		// Returns the number of genuinely-new items published (0 == nothing changed).
+		int32 PublishItemsOnce(TConstArrayView<TSharedPtr<FAssetViewItem>> Items, TConstArrayView<int64> IDs)
+		{
+			const int32 Count = FMath::Min(Items.Num(), IDs.Num());
+			TArray<TSharedPtr<FAssetViewItem>> NewItems;
+			NewItems.Reserve(Count);
+			for (int32 i = 0; i < Count; ++i)
+			{
+				bool bAlreadyPublished = false;
+				PublishedIDs.Add(IDs[i], &bAlreadyPublished);
+				if (!bAlreadyPublished && Items[i].IsValid())
+				{
+					NewItems.Add(Items[i]);
+				}
+			}
+			if (!NewItems.IsEmpty())
+			{
+				PublishResults(NewItems);
+			}
+			return NewItems.Num();
+		}
+
+		// Lexical coverage pass: reuse the Content Browser's own matcher (FAssetTextFilter) over
+		// all current items so unindexed assets still match by name. Parallelized with one
+		// FCompiledAssetTextFilter clone per worker, mirroring SAssetView.
+		void ComputeLexicalMatches()
+		{
+			LexicalMatchedItems.Reset();
+			LexicalMatchedIDs.Reset();
+
+			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+			if (!Settings || !Settings->bUnifiedLexicalCoverage)
+			{
+				return;
+			}
+			if (bIsSimilaritySearch || ActiveQuery.IsEmpty() || CurrentItems.IsEmpty())
+			{
+				return;
+			}
+
+			// Inherit the search box's own field options (Search Asset Path / Class) so coverage
+			// matches the user's search exactly, instead of always searching paths (which would
+			// match incidental substrings like "tree" inside ".../Kit_StreetSign/...").
+			const UContentBrowserSettings* CBSettings = GetDefault<UContentBrowserSettings>();
+			const bool bIncludePath = CBSettings && CBSettings->GetIncludeAssetPaths();
+			const bool bIncludeClass = CBSettings && CBSettings->GetIncludeClassNames();
+
+			TSharedRef<FAssetTextFilter> TextFilter = MakeShared<FAssetTextFilter>();
+			TextFilter->SetIncludeAssetPath(bIncludePath);
+			TextFilter->SetIncludeClassName(bIncludeClass);
+			TextFilter->SetIncludeCollectionNames(false);
+			TextFilter->SetRawFilterText(ActiveQuery);
+			if (TextFilter->IsEmpty())
+			{
+				return;
+			}
+
+			TSharedPtr<FCompiledAssetTextFilter> Compiled = TextFilter->Compile();
+			if (!Compiled)
+			{
+				return;
+			}
+
+			const int32 NumItems = CurrentItems.Num();
+			// One byte per item (not a bit-packed TBitArray) so parallel writes don't race.
+			TArray<uint8> Passed;
+			Passed.Init(0, NumItems);
+
+			constexpr int32 LexicalMinBatchSize = 1024;
+			TArray<FCompiledAssetTextFilter> Contexts;
+			auto CreateContext = [&Compiled](int32 /*ContextIndex*/, int32 /*NumContexts*/)
+			{
+				return Compiled->CloneForThreading();
+			};
+			auto DoWork = [this, &Passed](FCompiledAssetTextFilter& Filter, int32 Index)
+			{
+				const TSharedPtr<FAssetViewItem>& Item = CurrentItems[Index];
+				if (Item.IsValid() && Item->GetItem().IsFile() && Filter.PassesFilter(Item->GetItem()))
+				{
+					Passed[Index] = 1;
+				}
+			};
+			ParallelForWithTaskContext(TEXT("SemanticSearchCB_LexicalMatch"), Contexts, NumItems,
+				LexicalMinBatchSize, CreateContext, DoWork, EParallelForFlags::None);
+
+			// Rank matches by name specificity (ClassifyLexicalSpecificity); this is the lexical
+			// source's rank fed to RRF below, not a hardcoded cross-source ordering.
+			const FString QueryStr = ActiveQuery.ToString().TrimStartAndEnd();
+			struct FLexEntry
+			{
+				TSharedPtr<FAssetViewItem> Item;
+				int64 ID = -1;
+				int32 Tier = 5;
+				int32 NameLen = 0;
+				FString Name;
+			};
+			TArray<FLexEntry> Entries;
+			TSet<int64> SeenIDs;
+			for (int32 i = 0; i < NumItems; ++i)
+			{
+				if (!Passed[i])
+				{
+					continue;
+				}
+				const TSharedPtr<FAssetViewItem>& Item = CurrentItems[i];
+				FString Path;
+				if (!Item->GetItem().AppendItemObjectPath(Path))
+				{
+					continue;
+				}
+				// Dedup by asset ID: a duplicate in the published list asserts in the tile view.
+				const int64 ID = GetAssetIndexID(Path);
+				bool bAlreadySeen = false;
+				SeenIDs.Add(ID, &bAlreadySeen);
+				if (bAlreadySeen)
+				{
+					continue;
+				}
+				FString Name = Item->GetItem().GetItemName().ToString();
+				const int32 Tier = ClassifyLexicalSpecificity(Name, QueryStr);
+				const int32 NameLen = Name.Len();
+				Entries.Add(FLexEntry{ Item, ID, Tier, NameLen, MoveTemp(Name) });
+			}
+
+			// Most specific first, then shorter names, then alphabetical (stable).
+			Entries.Sort([](const FLexEntry& A, const FLexEntry& B)
+			{
+				if (A.Tier != B.Tier) { return A.Tier < B.Tier; }
+				if (A.NameLen != B.NameLen) { return A.NameLen < B.NameLen; }
+				return A.Name < B.Name;
+			});
+
+			// Emit the lexical source's RRF contribution: LexWeight / (k + rank + 1).
+			const int32 RRFk = Settings->RRFConstant;
+			const float LexWeight = Settings->LexicalRRFWeight;
+			LexicalMatchedItems.Reserve(Entries.Num());
+			LexicalMatchedIDs.Reserve(Entries.Num());
+			for (int32 Rank = 0; Rank < Entries.Num(); ++Rank)
+			{
+				FLexEntry& E = Entries[Rank];
+				LexicalMatchedItems.Add(E.Item);
+				LexicalMatchedIDs.Add(E.ID);
+				ItemScoreByID.FindOrAdd(E.ID) += LexWeight / static_cast<float>(RRFk + Rank + 1);
+			}
+		}
+
+		// Debounce the embedding query until typing pauses.
+		void ScheduleDebouncedSemantic()
+		{
+			CancelDebounce();
+
+			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+			const int32 DelayMs = Settings ? Settings->LiveSearchDebounceMs : 250;
+			const float DelaySec = FMath::Max(0, DelayMs) / 1000.0f;
+			const uint32 Epoch = ActiveEpoch;
+
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			DebounceHandle = FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda([WeakSelf, Epoch](float) -> bool
+				{
+					// Ticker fires on the game thread; guard on epoch in case a reset raced in.
+					if (TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin())
+					{
+						if (Self->ActiveEpoch == Epoch)
+						{
+							Self->DebounceHandle.Reset();
+							Self->SubmitQueryAsync(Self->ActiveQuery.ToString());
+						}
+					}
+					return false; // one-shot
+				}), DelaySec);
+		}
+
+		void CancelDebounce()
+		{
+			if (DebounceHandle.IsValid())
+			{
+				FTSTicker::GetCoreTicker().RemoveTicker(DebounceHandle);
+				DebounceHandle.Reset();
+			}
 		}
 
 		FText ActiveQuery;
 		TArray<TSharedPtr<FAssetViewItem>> CurrentItems;
 		TArray<TSharedPtr<FAssetViewItem>> LastMatchedItems;
+		TArray<int64> LastMatchedIDs;
+		// Asset IDs already handed to the asset view this pass (dedup for PublishItemsOnce).
+		TSet<int64> PublishedIDs;
+		// Lexical coverage results from phase 1 (specificity rank order; IDs parallel to items).
+		TArray<TSharedPtr<FAssetViewItem>> LexicalMatchedItems;
+		TArray<int64> LexicalMatchedIDs;
+		// Fused RRF score per asset (lexical + semantic + caption-BM25); drives SortItemList.
+		TMap<int64, float> ItemScoreByID;
+		FTSTicker::FDelegateHandle DebounceHandle;
 		TOptional<TArray<float>> PendingQueryEmbedding;
 		uint32 PendingQueryEmbeddingEpoch = 0;
 		uint32 ActiveEpoch = 0;
+		// When phase 2 re-arms bHasInFlightRequest to inject new results, this keeps the view
+		// "working" for one extra tick so its end-of-work terminal SortList sees bWasWorking=true
+		// and actually re-sorts (see the OnItemsAvailable finalize branch). 0 otherwise.
+		int32 PendingFinalizeTicks = 0;
 		bool bHasInFlightRequest = false;
 		bool bHasActiveResults = false;
+		bool bDebounceNextSemantic = false;
 		bool bIsSimilaritySearch = false;
 		bool bAllKnownItemsAvailable = false;
 	};

@@ -1498,6 +1498,13 @@ float SContentBrowser::GetFavoritesAreaMinSize() const
 
 FText SContentBrowser::GetHighlightedText() const
 {
+	// When a search override owns the query the built-in TextFilter is empty; use the search
+	// box text so result tiles still highlight the matched name.
+	if (LegacyContentSourceWidgets->AssetSearchOverrideInstance
+		&& LegacyContentSourceWidgets->AssetSearchOverrideInstance->IsOverrideActive())
+	{
+		return LegacyContentSourceWidgets->SearchBoxPtr->GetText();
+	}
 	return TextFilter->GetRawFilterText();
 }
 
