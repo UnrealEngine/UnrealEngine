@@ -5,6 +5,7 @@
 #include "CommonUIPrivate.h"
 #include "CommonUITypes.h"
 #include "Engine/GameInstance.h"
+#include "EnhancedInputDeveloperSettings.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
 #include "Input/CommonUIInputTypes.h"
@@ -278,6 +279,55 @@ void UCommonActivatableWidget::ReleaseSlateResources(bool bReleaseChildren)
 	OnSlateReleased().Broadcast();
 }
 
+#if !UE_BUILD_SHIPPING
+void UCommonActivatableWidget::WarnIfActivatableMappingContextFilteredOut()
+{
+	// Do Not Filter contexts are never dropped. Short-circuit before GetInputModeQuery(), which ensures against being called for that option.
+	if (!InputMapping || !InputMapping->ShouldFilterMappingByInputMode())
+	{
+		return;
+	}
+
+	// Input-mode filtering must be enabled for the filter to drop anything.
+	if (!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering)
+	{
+		return;
+	}
+
+	const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer();
+	if (!LocalPlayer)
+	{
+		return;
+	}
+
+	const UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+	if (!InputSystem)
+	{
+		return;
+	}
+
+	// Same predicate RebuildControlMappings uses to decide whether to apply this context's mappings.
+	const FGameplayTagContainer CurrentInputMode = InputSystem->GetInputMode();
+	const bool bFilteredOut = !InputMapping->GetInputModeQuery().Matches(CurrentInputMode);
+	if (bFilteredOut && !bWarnedInputMappingContextFilteredOut)
+	{
+		UE_LOGF(LogCommonUI, Warning,
+			"[%ls] pushed input mapping context [%ls], but the current input mode [%ls] filters it out — it will stop processing input "
+			"while this widget is active. If this widget's input is meant to work in this mode, set the context's Input Mode Filter Options "
+			"to Use Custom Query with a query that matches this input mode.",
+			*GetName(), *InputMapping->GetName(), *CurrentInputMode.ToString());
+	}
+	bWarnedInputMappingContextFilteredOut = bFilteredOut;
+}
+#endif // !UE_BUILD_SHIPPING
+
+void UCommonActivatableWidget::HandleEnhancedInputMappingsRebuilt()
+{
+#if !UE_BUILD_SHIPPING
+	WarnIfActivatableMappingContextFilteredOut();
+#endif
+}
+
 void UCommonActivatableWidget::NativeOnActivated()
 {
 	if (ensureMsgf(bIsActive, TEXT("[%s] has called NativeOnActivated, but isn't actually activated! Never call this directly - call ActivateWidget()"), *GetName()))
@@ -290,6 +340,19 @@ void UCommonActivatableWidget::NativeOnActivated()
 
 		ActivateMappingContext();
 		UpdateInputModeTags();
+#if !UE_BUILD_SHIPPING
+		if (CommonUI::IsEnhancedInputSupportEnabled() && InputMapping)
+		{
+			bWarnedInputMappingContextFilteredOut = false;
+			if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+			{
+				if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+				{
+					InputSystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &UCommonActivatableWidget::HandleEnhancedInputMappingsRebuilt);
+				}
+			}
+		}
+#endif
 		BP_OnActivated();
 		OnActivated().Broadcast();
 		BP_OnWidgetActivated.Broadcast();
@@ -308,6 +371,17 @@ void UCommonActivatableWidget::NativeOnDeactivated()
 
 		DeactivateMappingContext();
 		UpdateInputModeTags();
+#if !UE_BUILD_SHIPPING
+		// Stop re-checking now that this widget's context is no longer applied.
+		if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				InputSystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &UCommonActivatableWidget::HandleEnhancedInputMappingsRebuilt);
+			}
+		}
+		bWarnedInputMappingContextFilteredOut = false;
+#endif
 
 		// Cancel any holds that were active
 		ClearActiveHoldInputs();

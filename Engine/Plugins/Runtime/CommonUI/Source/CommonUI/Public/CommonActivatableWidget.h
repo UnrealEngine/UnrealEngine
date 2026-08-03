@@ -292,6 +292,16 @@ private:
 
 	TOptional<TSoftObjectPtr<UCommonInputActionDomain>> CalculatedActionDomainCache;
 
+	UFUNCTION()
+	void HandleEnhancedInputMappingsRebuilt();
+
+#if !UE_BUILD_SHIPPING
+	void WarnIfActivatableMappingContextFilteredOut();
+
+	/** Tracks whether the last rebuild found InputMapping filtered out, so the warning logs once per drop rather than every rebuild. */
+	bool bWarnedInputMappingContextFilteredOut = false;
+#endif
+
 protected:
 	
 	UPROPERTY(EditAnywhere, Category = Activation, meta = (InlineEditConditionToggle = "ActivatedVisibility"))
