@@ -220,7 +220,7 @@ namespace AutomationTool.Tasks
 					continue;
 				}
 
-				int split = entry.IndexOf(' ');
+				int split = entry.IndexOf(' ', StringComparison.Ordinal);
 				string fileType = (split < 0) ? entry : entry.Substring(0, split).Trim();
 				string pattern = (split < 0) ? "" : entry.Substring(split + 1).Trim();
 				if (fileType.Length == 0 || pattern.Length == 0)
