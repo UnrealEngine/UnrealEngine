@@ -4,10 +4,34 @@
 #include "InstancedStaticMeshComponentHelper.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
 #include "Mass/EntityFragments.h"
+#include "MassExecutionContext.h"
+#include "MassObserverProcessor.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StaticMeshSceneProxyDesc.h"
 
 namespace UE::MassEngine::Mesh
 {
+	bool IsDestroyEntityPass(FMassExecutionContext& ExecutionContext)
+	{
+		const FMassObserverExecutionContext* ObserverContext = ExecutionContext.GetAuxData().GetPtr<FMassObserverExecutionContext>();
+		return ObserverContext && ObserverContext->GetOperationType() == EMassObservedOperation::DestroyEntity;
+	}
+
+	const FMatrix& GetTombstoneMatrix()
+	{
+		// Translation stays at the origin rather than somewhere distinctive: the slot is still uploaded, so a far-away point
+		// would widen the GPU-side instance bounds past the CPU bounds this sentinel exists to exclude it from.
+		static const FMatrix TombstoneMatrix = FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector).ToMatrixWithScale();
+		return TombstoneMatrix;
+	}
+
+	bool IsTombstoneInstance(const FInstancedStaticMeshInstanceData& InstanceData)
+	{
+		// Whole-matrix match, since a zero scale alone is also how a caller hides an instance it still owns.
+		// Zero tolerance keeps this to the sentinel itself rather than a ball around the origin; an instance zero-scaled at exactly the group origin matches too, harmlessly.
+		return InstanceData.Transform.Equals(GetTombstoneMatrix(), 0.0);
+	}
+
 	void InitializePrimitiveFragmentsFromComponent(TNotNull<const UActorComponent*> Component, FTransformFragment& TransformFragment, FMassRenderPrimitiveFragment& RenderPrimitiveFragment)
 	{
 		// Initialize properties not handled by InitializeFromPrimitiveComponent
@@ -36,34 +60,39 @@ namespace UE::MassEngine::Mesh
 		RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragment.GetTransform());
 	}
 
-	FBoxSphereBounds CalculateInstancedStaticMeshBounds(const FTransformFragment& TransformFragment, const FMassRenderISMFragment& RenderISMFragment, const EBoundsType BoundsType)
+	void CalculateInstancedStaticMeshBounds(const FTransformFragment& TransformFragment, const FMassRenderISMFragment& RenderISMFragment, FBoxSphereBounds& OutLocalBounds, FBoxSphereBounds& OutWorldBounds)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassEngine::CalculateISMBounds);
+
 		UStaticMesh* StaticMesh = RenderISMFragment.InstancedStaticMeshSceneProxyDesc ? RenderISMFragment.InstancedStaticMeshSceneProxyDesc->StaticMesh : nullptr;
 		checkf(StaticMesh, TEXT("Expecting a valid static mesh at this point"));
 
-		if (RenderISMFragment.PerInstanceSMData.Num() > 0)
+		OutLocalBounds = FBoxSphereBounds(FVector::ZeroVector, FVector::ZeroVector, 0.f);
+		OutWorldBounds = OutLocalBounds;
+
+		const FBox InstanceBounds = StaticMesh->GetBounds().GetBox();
+		if (RenderISMFragment.PerInstanceSMData.Num() == 0 || !InstanceBounds.IsValid)
 		{
-			const bool bWorldSpace = (BoundsType != EBoundsType::LocalBounds);
-			const FBox InstanceBounds = (BoundsType == EBoundsType::NavigationBounds) ? FInstancedStaticMeshComponentHelper::GetInstanceNavigationBounds(RenderISMFragment) : StaticMesh->GetBounds().GetBox();
-			const FMatrix ComponentTransformMatrix = TransformFragment.GetTransform().ToMatrixWithScale();
-			if (InstanceBounds.IsValid)
-			{
-				FBoxSphereBounds::Builder BoundsBuilder;
-				for (const FInstancedStaticMeshInstanceData& InstanceSMData : RenderISMFragment.PerInstanceSMData)
-				{
-					if (bWorldSpace)
-					{
-						BoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform * ComponentTransformMatrix);
-					}
-					else
-					{
-						BoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform);
-					}
-				}
-				return BoundsBuilder;
-			}
+			return;
 		}
-		return FBoxSphereBounds(FVector::ZeroVector, FVector::ZeroVector, 0.f);
+
+		const FMatrix ComponentTransformMatrix = TransformFragment.GetTransform().ToMatrixWithScale();
+		FBoxSphereBounds::Builder LocalBoundsBuilder;
+		FBoxSphereBounds::Builder WorldBoundsBuilder;
+		for (const FInstancedStaticMeshInstanceData& InstanceSMData : RenderISMFragment.PerInstanceSMData)
+		{
+			// Tombstoned slots would stretch the bounds back to the group origin with nothing rendering there.
+			if (IsTombstoneInstance(InstanceSMData))
+			{
+				continue;
+			}
+
+			LocalBoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform);
+			WorldBoundsBuilder += InstanceBounds.TransformBy(InstanceSMData.Transform * ComponentTransformMatrix);
+		}
+
+		OutLocalBounds = LocalBoundsBuilder;
+		OutWorldBounds = WorldBoundsBuilder;
 	}
 
 	void InitializeISMFragmentsFromComponent(TNotNull<const UActorComponent*> Component, FTransformFragment& TransformFragment, FMassRenderPrimitiveFragment& RenderPrimitiveFragment, FMassRenderISMFragment& RenderISMFragment)
@@ -77,6 +106,8 @@ namespace UE::MassEngine::Mesh
 
 		RenderISMFragment.InstancedStaticMeshSceneProxyDesc->bCollisionEnabled = !!RenderISMFragment.InstancedStaticMeshSceneProxyDesc->bCollisionEnabled && !ISMComponent->bDisableCollision;
 		RenderISMFragment.AdditionalRandomSeeds = ISMComponent->AdditionalRandomSeeds;
+		// Every copied instance is live; see the header for what an empty source component costs the caller.
+		RenderISMFragment.NumLiveInstances = ISMComponent->PerInstanceSMData.Num();
 		// @todo optimize the TArray to TSparseArray copy here
 		RenderISMFragment.PerInstanceSMData.Reset();
 		RenderISMFragment.PerInstanceSMData.Reserve(ISMComponent->PerInstanceSMData.Num());
@@ -87,8 +118,7 @@ namespace UE::MassEngine::Mesh
 		RenderISMFragment.PerInstanceSMCustomData = ISMComponent->PerInstanceSMCustomData;
 		RenderISMFragment.InstancingRandomSeed = ISMComponent->InstancingRandomSeed;
 
-		RenderPrimitiveFragment.LocalBounds = CalculateInstancedStaticMeshBounds(TransformFragment, RenderISMFragment, EBoundsType::LocalBounds);
-		RenderPrimitiveFragment.WorldBounds = CalculateInstancedStaticMeshBounds(TransformFragment, RenderISMFragment, EBoundsType::WorldBounds);
+		CalculateInstancedStaticMeshBounds(TransformFragment, RenderISMFragment, RenderPrimitiveFragment.LocalBounds, RenderPrimitiveFragment.WorldBounds);
 	}
 
 

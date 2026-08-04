@@ -8,6 +8,7 @@
 #include "Physics/MassEnginePhysicsFragments.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "StaticMeshComponentHelper.h"
+#include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshSceneProxyDesc.h"
 
@@ -38,6 +39,17 @@ void FMassBaseStaticMeshRenderStateHelper::NotifyRenderStateChanged()
 {
 	Super::NotifyRenderStateChanged();
 
+	if (bDestroyingRenderState)
+	{
+		// This notify's queued drain re-reads GetUObject and GetStaticMesh, which by then resolve through a dead entity.
+		// DestroyRenderState follows up with NotifyStaticMeshComponentDestroyed_Concurrent, clearing the entry by key alone.
+		return;
+	}
+
+	// The creation leg cannot be guarded the same way, the sink queue being a FIFO with no removal.
+	// Reaching here from CreateRenderState is safe only while that processor precedes UWorld::StartAsyncSendAllEndOfFrameUpdates,
+	// which UMassCreateRenderStateProcessor checks for itself. The other callers are unguarded, and the drain does dereference the component -
+	// NotifyStaticMeshChanged_Concurrent reads GetUObject and GetStaticMesh, the latter resolving through the entity's fragment. Closed by the payload split; see UE-389924.
 	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
 }
 #endif
@@ -54,7 +66,7 @@ UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetMaterial(const int3
 
 const FCollisionResponseContainer& FMassBaseStaticMeshRenderStateHelper::GetCollisionResponseToChannels() const
 {
-	if (FMassPhysicsCollisionSettingsFragment* CollisionSettingsFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>(EntityHandle))
+	if (const FMassPhysicsCollisionSettingsFragment* CollisionSettingsFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>(EntityHandle))
 	{
 		return CollisionSettingsFragment->CollisionResponse;
 	}
@@ -126,7 +138,7 @@ void FMassBaseStaticMeshRenderStateHelper::InitializeSceneProxyDescDynamicProper
 
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 	TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials = GetOverrideMaterials();
-	SceneProxyDesc.OverrideMaterials = (TArrayView<TObjectPtr<UMaterialInterface>>&)OverrideMaterials; // ugly cast, but just making it work for now. It would mean to change the SceneProxyDesc to fix this.
+	SceneProxyDesc.OverrideMaterials = reinterpret_cast<TArrayView<TObjectPtr<UMaterialInterface>>&>(OverrideMaterials); // ugly cast, but just making it work for now. It would mean to change the SceneProxyDesc to fix this.
 	SceneProxyDesc.NaniteResources = GetNaniteResources();
 	SceneProxyDesc.SetMaterialRelevance(GetMaterialRelevance(GetScene()->GetShaderPlatform()));
 	SceneProxyDesc.SetCollisionResponseToChannels(GetCollisionResponseToChannels());
@@ -136,10 +148,10 @@ void FMassBaseStaticMeshRenderStateHelper::InitializeSceneProxyDescDynamicProper
 	// Add MeshPaintTexture/MeshPaintTextureCoordinateIndex support
 }
 
-FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateSceneProxy(ESceneProxyCreationError* OutError)
+FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateSceneProxy(EMassSceneProxyCreationError* OutError)
 {
 	check(GetWorld());
-	FSceneInterface* Scene = GetScene();
+	const FSceneInterface* Scene = GetScene();
 	UStaticMesh* StaticMesh = GetStaticMesh();
 	check(Scene);
 	check(StaticMesh);
@@ -149,7 +161,7 @@ FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateSceneProxy(ESc
 
 	if (OutError)
 	{
-		*OutError = ESceneProxyCreationError::None;
+		*OutError = EMassSceneProxyCreationError::None;
 	}
 
 	InitializeSceneProxyDescDynamicProperties();
@@ -169,11 +181,11 @@ FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateSceneProxy(ESc
 		switch (SceneProxyCreationError)
 		{
 		case FStaticMeshComponentHelper::ESceneProxyCreationError::WaitingPSOs:
-			*OutError = ESceneProxyCreationError::WaitingPSOs;
+			*OutError = EMassSceneProxyCreationError::WaitingPSOs;
 			break;
 
 		default:
-			*OutError = ESceneProxyCreationError::InvalidMesh;
+			*OutError = EMassSceneProxyCreationError::InvalidMesh;
 			break;
 		}
 	}
@@ -232,6 +244,23 @@ void FMassBaseStaticMeshRenderStateHelper::PostStaticMeshCompilation()
 UStaticMesh* FMassBaseStaticMeshRenderStateHelper::GetStaticMesh() const
 {
 	return GetStaticMeshSceneProxyDesc().StaticMesh;
+}
+
+void FMassBaseStaticMeshRenderStateHelper::DestroyRenderState(FMassDestroyRenderStateContext* Context)
+{
+#if WITH_EDITOR
+	// Suppresses the static-mesh change notify that Super's teardown raises through NotifyRenderStateChanged (see that override).
+	TGuardValue<bool> DestroyingRenderStateGuard(bDestroyingRenderState, true);
+#endif
+
+	Super::DestroyRenderState(Context);
+
+#if WITH_EDITOR
+	// Clear this helper's entry in the editor's mesh-to-component reverse-lookup cache.
+	// The generic change notify cannot express stop-tracking for non-UObject components (its clear conditions are RF_BeginDestroyed on GetUObject or a null mesh),
+	// so use the explicit unregistration; a later recreation re-registers via the creation path's NotifyRenderStateChanged.
+	FObjectCacheEventSink::NotifyStaticMeshComponentDestroyed_Concurrent(this);
+#endif
 }
 
 IPrimitiveComponent* FMassBaseStaticMeshRenderStateHelper::GetPrimitiveComponentInterface()
@@ -350,6 +379,7 @@ const FPrimitiveSceneProxyDesc& FMassStaticMeshRenderStateHelper::GetSceneProxyD
 
 FStaticMeshSceneProxyDesc& FMassStaticMeshRenderStateHelper::GetStaticMeshSceneProxyDesc()
 {
+	// Mutable getter: this overload hands out write access to the desc, so resolve the fragment mutably rather than laundering through a const binding.
 	FMassRenderStaticMeshFragment& RenderStaticMeshFragment = GetMutableRenderStaticMeshFragment();
 	checkf(RenderStaticMeshFragment.StaticMeshSceneProxyDesc, TEXT("Expecting a valid scene proxy desc"));
 	return *RenderStaticMeshFragment.StaticMeshSceneProxyDesc;

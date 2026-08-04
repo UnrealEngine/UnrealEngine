@@ -23,7 +23,7 @@ enum EShaderPlatform : uint16;
 /**
  * Helper to handle all the communication to the renderer from Mass for all type of primitives
  */
-struct FMassPrimitiveRenderStateHelper : public FMassRenderStateHelper, public IPrimitiveComponent
+struct FMassPrimitiveRenderStateHelper : FMassRenderStateHelper, IPrimitiveComponent
 {
 public:
 	using Super = FMassRenderStateHelper;
@@ -61,7 +61,7 @@ public:
 	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	bool IsPSOPrecaching() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
-	void UpdateVisibility();
+	virtual void UpdateVisibility() override;
 	void UpdateTransform();
 
 	EComponentMobility::Type GetMobility() const;
@@ -122,7 +122,7 @@ protected:
 	virtual void ResetSceneProxyDescUnsupportedProperties();
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() = 0;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const = 0;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError) = 0;
+	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError) = 0;
 	FPrimitiveSceneDesc BuildSceneDesc();
 
 	friend class UMassCreateRenderSceneProxyProcessor;

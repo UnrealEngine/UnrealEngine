@@ -232,6 +232,13 @@ void UMassStaticMeshDestroyRenderStateProcessor::ConfigureQueries(const TSharedR
 
 void UMassStaticMeshDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
+	// On the DestroyEntity path the render-fragment observers are already notified by the destroy pass itself (OnPreEntitiesDestroyed runs them with the full composition),
+	// and the deferred removal below would target an entity that is dead by flush time, so the command buffer validates and drops it - pure queue and validation overhead.
+	if (UE::MassEngine::Mesh::IsDestroyEntityPass(ExecutionContext))
+	{
+		return;
+	}
+
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
 		[](FMassExecutionContext& Context)
 		{

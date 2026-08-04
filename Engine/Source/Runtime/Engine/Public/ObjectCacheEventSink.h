@@ -33,6 +33,13 @@ struct  FObjectCacheEventSink
 		NotifyMaterialChanged_Concurrent(InMaterial);
 	}
 	static ENGINE_API void NotifyStaticMeshChanged_Concurrent(IStaticMeshComponent*);
+	/**
+	 * Explicit unregistration for IStaticMeshComponent implementers being destroyed.
+	 * The change notify above can only express stop-tracking through RF_BeginDestroyed on GetUObject or a null GetStaticMesh,
+	 * neither of which a non-UObject component can satisfy at drain time; this always clears the component's cache entry,
+	 * queued or not, without evaluating the component.
+	 */
+	static ENGINE_API void NotifyStaticMeshComponentDestroyed_Concurrent(IStaticMeshComponent*);
 	static ENGINE_API void NotifySkinnedMeshChanged_Concurrent(ISkinnedMeshComponent*);
 	static ENGINE_API void NotifyMaterialDestroyed_Concurrent(UMaterialInterface*);
 	static ENGINE_API void NotifyCompositeTextureChanged_Concurrent(UTexture*);

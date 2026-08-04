@@ -3,7 +3,9 @@
 #include "Mesh/MassEngineRenderStateProcessors.h"
 
 #include "AI/MassEngineNavigationProcessors.h"
+#include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
+#include "Mesh/MassEngineMeshUtils.h"
 #include "MassExecutionContext.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassDestroyRenderStateContext.h"
@@ -11,6 +13,8 @@
 #include "Mesh/MassISMRenderStateHelper.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
+#include "RenderDeferredCleanup.h"
+#include "RenderingThread.h"
 #include "StaticMeshComponentHelper.h"
 #include "StaticMeshSceneProxyDesc.h"
 #if WITH_EDITOR
@@ -18,6 +22,23 @@
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEngineRenderStateProcessors)
+
+namespace UE::MassEngine::Mesh
+{
+	// Keeps stolen render state helpers alive until BeginCleanup deletes them on the game thread, once the render thread has drained.
+	// Chosen over a ticker hop because it survives engine shutdown; see the call site for what the fence does not cover.
+	class FMassRenderStateHelperCleanup : public FDeferredCleanupInterface
+	{
+	public:
+		explicit FMassRenderStateHelperCleanup(TArray<TSharedPtr<FMassRenderStateHelper>>&& InHelpers)
+			: Helpers(MoveTemp(InHelpers))
+		{
+		}
+
+	private:
+		TArray<TSharedPtr<FMassRenderStateHelper>> Helpers;
+	};
+}
 
 // ----------------------------------------------------------------------//
 // UMassCreateRenderStateProcessor
@@ -32,9 +53,26 @@ UMassCreateRenderStateProcessor::UMassCreateRenderStateProcessor(const FObjectIn
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SetupRenderState);
 }
 
+#if WITH_EDITOR
+void UMassCreateRenderStateProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Super::InitializeInternal(Owner, EntityManager);
+
+	// Proxy creation notifies the editor object cache with a raw helper pointer, which is only safe outside the end-of-frame queue window
+	// where it would be deferred onto a FIFO with no removal API (see FMassBaseStaticMeshRenderStateHelper::NotifyRenderStateChanged).
+	ensureMsgf(GetProcessingPhase() != EMassProcessingPhase::FrameEnd,
+		TEXT("%s must not run in the FrameEnd processing phase: render state creation would queue editor object-cache events that can outlive the entity they point at. Move it to a phase that precedes end-of-frame updates."),
+		*GetClass()->GetName());
+}
+#endif // WITH_EDITOR
+
 void UMassCreateRenderStateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadWrite);
+	// Present on ISM group entities only: lets Execute skip proxy creation for groups whose instances are all tombstoned, and rebuild their bounds.
+	EntityQuery.AddRequirement<FMassRenderISMFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery.AddRequirement<FMassRenderPrimitiveFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::Optional);
 	EntityQuery.AddTagRequirement<FMassSceneProxyCreatedTag>(EMassFragmentPresence::None);
 }
 
@@ -46,12 +84,37 @@ void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager,
 		[&BatchingContext](FMassExecutionContext& Context)
 		{
 			const TArrayView<FMassRenderStateFragment>& RenderStateFragments = Context.GetMutableFragmentView<FMassRenderStateFragment>();
+			const TConstArrayView<FMassRenderISMFragment> ISMDescFragments = Context.GetFragmentView<FMassRenderISMFragment>();
+			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const TArrayView<FMassRenderPrimitiveFragment> RenderPrimitiveFragments = Context.GetMutableFragmentView<FMassRenderPrimitiveFragment>();
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
+				// An ISM group with no live instances must not build a proxy - it would be a zombie rendering nothing.
+				// Destroy it instead of skipping: the tombstone paths already queue this destroy themselves (the command dedupes),
+				// but a group populated empty by an external producer has no pending destroy and would otherwise re-match this query forever.
+				if (!ISMDescFragments.IsEmpty() && ISMDescFragments[*EntityIt].NumLiveInstances == 0)
+				{
+					Context.Defer().DestroyEntity(Context.GetEntity(*EntityIt));
+					continue;
+				}
+
 				FMassPrimitiveRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
 				if (!Helper.IsRenderStateCreated() && Helper.ShouldCreateRenderState())
 				{
+					// Rebuilding here coalesces every instance move and removal since the last proxy into a single walk of the group.
+					// This covers proxy creation only. UpdateInstances is owned by UMassDirtyRenderISMInstanceProcessor's drain, which refreshes on the line before it.
+					// UpdateTransform is owned by nobody: it publishes LocalBounds and GetBounds() as they stand, and no caller refreshes first,
+					// so a group whose root transform moves would republish stale bounds. Nothing writes a group's transform today; see UE-389924.
+					if (!ISMDescFragments.IsEmpty())
+					{
+						checkf(ISMDescFragments.Num() == TransformFragments.Num() && ISMDescFragments.Num() == RenderPrimitiveFragments.Num(),
+							TEXT("An ISM group must carry the transform and primitive fragments the bounds rebuild reads and writes"));
+
+						UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(TransformFragments[*EntityIt], ISMDescFragments[*EntityIt],
+							RenderPrimitiveFragments[*EntityIt].LocalBounds, RenderPrimitiveFragments[*EntityIt].WorldBounds);
+					}
+
 					if (!BatchingContext.IsInitialized())
 					{
 						BatchingContext.Initialize(Helper.GetWorld());
@@ -187,8 +250,17 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 {
 	FMassDestroyRenderStateContext BatchingContext(nullptr);
 
+	// The scene keeps a raw pointer to each helper's PrimitiveSceneData until a later FScene::Update consumes the proxy removal, so the helpers must outlive it:
+	// steal them here and hand them to the deferred-cleanup fence below, which deletes them on the game thread once the render thread has caught up.
+	TArray<TSharedPtr<FMassRenderStateHelper>> HelpersPendingRelease;
+	HelpersPendingRelease.Reserve(EntityQuery.GetNumMatchingEntities(MakeArrayView(&ExecutionContext.GetEntityCollection(), 1)));
+
+	// On the DestroyEntity path the entity and its tags cease to exist right after this observer runs, so the FMassSceneProxyCreatedTag removal is pure waste;
+	// it is only meaningful on the explicit fragment-removal path.
+	const bool bEntityDestroyed = UE::MassEngine::Mesh::IsDestroyEntityPass(ExecutionContext);
+
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&BatchingContext](FMassExecutionContext& Context)
+		[&BatchingContext, &HelpersPendingRelease, bEntityDestroyed](FMassExecutionContext& Context)
 		{
 			const TArrayView<FMassRenderStateFragment>& RenderStateFragments = Context.GetMutableFragmentView<FMassRenderStateFragment>();
 
@@ -200,13 +272,25 @@ void UMassDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager
 					BatchingContext.Initialize(Helper.GetScene());
 				}
 				Helper.DestroyRenderState(&BatchingContext);
-				RenderStateFragments[*EntityIt].DestroyRenderStateHelper();
-				Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(Context.GetEntity(*EntityIt));
+				// A stolen helper outlives its entity, but its fragment getters resolve through the dead EntityHandle:
+				// nothing on it may be called after this point; it is kept alive only so the scene's raw FPrimitiveSceneInfoData pointer stays valid until the deferred delete.
+				HelpersPendingRelease.Add(RenderStateFragments[*EntityIt].ReleaseRenderStateHelper());
+				if (!bEntityDestroyed)
+				{
+					Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(Context.GetEntity(*EntityIt));
+				}
 			}
 		});
 
 	if (BatchingContext.IsInitialized())
 	{
 		BatchingContext.Process();
+	}
+
+	if (!HelpersPendingRelease.IsEmpty())
+	{
+		// Narrows the dangling window rather than closing it: the FPrimitiveSceneInfo holding the raw pointer survives until the next FScene::Update,
+		// which this fence does not run. Closing it means moving the payload out of the helper entirely, tracked separately.
+		BeginCleanup(new UE::MassEngine::Mesh::FMassRenderStateHelperCleanup(MoveTemp(HelpersPendingRelease)));
 	}
 }

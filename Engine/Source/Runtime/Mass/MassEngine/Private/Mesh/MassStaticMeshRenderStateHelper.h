@@ -6,6 +6,7 @@
 
 class FColorVertexBuffer;
 class UMaterialInterface;
+struct FStaticMeshComponentLODInfo;
 struct FStaticMeshSceneProxyDesc;
 struct FMassRenderStaticMeshFragment;
 namespace Nanite
@@ -62,6 +63,11 @@ public:
 	virtual int32 GetNumMaterials() const override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 #if WITH_EDITOR
+	/**
+	 * Emits the static-mesh reverse-lookup change notify on top of the base primitive notify.
+	 * Suppressed while DestroyRenderState runs: the change notify's queued drain dereferences this helper (GetUObject / GetStaticMesh),
+	 * which a helper being torn down cannot survive - the destroy path emits the dereference-free unregistration instead.
+	 */
 	virtual void NotifyRenderStateChanged() override;
 #endif
 	//~ End FMassPrimitiveRenderStateHelper interface
@@ -70,7 +76,8 @@ protected:
 	//~ Begin FMassPrimitiveRenderStateHelper interface
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;
 	virtual void InitializeSceneProxyDescDynamicProperties() override;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError = nullptr) override;
+	virtual FPrimitiveSceneProxy* CreateSceneProxy(EMassSceneProxyCreationError* OutError = nullptr) override;
+	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context) override;
 	//~ End FMassPrimitiveRenderStateHelper interface
 
 	//~ Begin FMassMeshRenderStateHelper interface
@@ -85,6 +92,11 @@ protected:
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+#endif
+
+#if WITH_EDITOR
+	/** True for the duration of DestroyRenderState, so NotifyRenderStateChanged can skip the notify whose drain would dereference this dying helper. */
+	bool bDestroyingRenderState = false;
 #endif
 
 	friend class FMeshComponentHelper;

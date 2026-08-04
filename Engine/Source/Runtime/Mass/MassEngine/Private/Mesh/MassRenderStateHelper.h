@@ -17,7 +17,7 @@ struct FMassRenderStateHelper;
 class FRegisterComponentContext;
 struct FMassDestroyRenderStateContext;
 
-enum class ESceneProxyCreationError
+enum class EMassSceneProxyCreationError
 {
 	None,
 	WaitingPSOs,
@@ -33,7 +33,16 @@ struct FMassRenderStateFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FMassRenderStateFragment() = default;
-	void DestroyRenderStateHelper();
+
+	/**
+	 * Steals the helper so its destruction can be deferred.
+	 * The render scene holds a raw pointer to the helper's PrimitiveSceneData for as long as the removed FPrimitiveSceneInfo lives,
+	 * which outlasts the removal render command itself, so ordering the release behind a render command is not sufficient.
+	 * Hand the returned reference to the deferred-cleanup fence instead (see UMassDestroyRenderStateProcessor::Execute).
+	 * That fence narrows the window rather than closing it - the FPrimitiveSceneInfo is not destroyed until the next FScene::Update,
+	 * which the cleanup flush does not run - so do not treat it as a guarantee; the call site documents what remains.
+	 */
+	TSharedPtr<FMassRenderStateHelper> ReleaseRenderStateHelper();
 
 	template<typename T = FMassRenderStateHelper>
 	const T& GetRenderStateHelper() const requires TIsDerivedFrom<T, FMassRenderStateHelper>::Value
@@ -84,10 +93,10 @@ public:
 	FMassRenderStateHelper(FMassEntityHandle InEntityHandle, TNotNull<FMassEntityManager*> InEntityManager);
 	virtual ~FMassRenderStateHelper() = default;
 
-	void MarkRenderStateDirty();
-	bool IsRenderStateDirty() const;
+	virtual void MarkRenderStateDirty();
+	virtual bool IsRenderStateDirty() const;
 	bool IsRenderStateDelayed() const;
-	bool IsRenderStateCreated() const;
+	virtual bool IsRenderStateCreated() const;
 	virtual bool ShouldCreateRenderState() const;
 	virtual void CreateRenderState(FRegisterComponentContext* Context);
 	virtual void DestroyRenderState(FMassDestroyRenderStateContext* Context);
@@ -98,8 +107,8 @@ public:
 	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted);
 #endif
 
-	UWorld* GetWorld() const;
-	FSceneInterface* GetScene() const;
+	virtual UWorld* GetWorld() const;
+	virtual FSceneInterface* GetScene() const;
 
 	FMassEntityManager& GetEntityManager() const;
 

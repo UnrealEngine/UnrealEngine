@@ -1264,6 +1264,7 @@ struct FObjectCacheEventSinkPrivate
 	static void NotifyRenderStateChanged_Concurrent(const IPrimitiveComponent*);
 	static void NotifyMaterialChanged_Concurrent(UMaterialInterface*);
 	static void NotifyStaticMeshChanged_Concurrent(IStaticMeshComponent*);
+	static void NotifyStaticMeshComponentDestroyed_Concurrent(IStaticMeshComponent*);
 	static void NotifySkinnedMeshChanged_Concurrent(ISkinnedMeshComponent*);
 	static void NotifyMaterialDestroyed_Concurrent(UMaterialInterface*);
 	static void NotifyCompositeTextureChanged_Concurrent(UTexture*);
@@ -1275,6 +1276,7 @@ struct FObjectCacheEventSinkPrivate
 		ERenderStateChanged,
 		EMaterialChanged,
 		EStaticMeshChanged,
+		EStaticMeshComponentDestroyed,
 		ECompositeTextureChanged,
 		ESkinnedAssetChanged,
 	};
@@ -1452,6 +1454,23 @@ void FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(IStaticMeshCompon
 	}
 }
 
+void FObjectCacheEventSink::NotifyStaticMeshComponentDestroyed_Concurrent(IStaticMeshComponent* StaticMeshComponent)
+{
+	using namespace ObjectCacheContextImpl;
+
+	if (GetObjectReverseLookupMode() != EObjectReverseLookupMode::Temporary)
+	{
+		if (FObjectCacheEventSinkPrivate::ShouldQueueSinkEvents())
+		{
+			FObjectCacheEventSinkPrivate::AddNotifyEvent(FObjectCacheEventSinkPrivate::EStaticMeshComponentDestroyed, nullptr, nullptr, StaticMeshComponent, nullptr, nullptr, nullptr);
+		}
+		else
+		{
+			FObjectCacheEventSinkPrivate::NotifyStaticMeshComponentDestroyed_Concurrent(StaticMeshComponent);
+		}
+	}
+}
+
 void FObjectCacheEventSink::NotifySkinnedMeshChanged_Concurrent(ISkinnedMeshComponent* SkinnedMeshComponent)
 {
 	using namespace ObjectCacheContextImpl;
@@ -1536,6 +1555,9 @@ void FObjectCacheEventSinkPrivate::ProcessQueuedNotifyEvents()
 			break;
 		case EStaticMeshChanged:
 			NotifyStaticMeshChanged_Concurrent(Event->StaticMeshComponent);
+			break;
+		case EStaticMeshComponentDestroyed:
+			NotifyStaticMeshComponentDestroyed_Concurrent(Event->StaticMeshComponent);
 			break;
 		case ECompositeTextureChanged:
 			NotifyCompositeTextureChanged_Concurrent(Event->Texture);
@@ -1649,6 +1671,15 @@ void FObjectCacheEventSinkPrivate::NotifyMaterialChanged_Concurrent(UMaterialInt
 			}
 		}
 	}
+}
+
+void FObjectCacheEventSinkPrivate::NotifyStaticMeshComponentDestroyed_Concurrent(IStaticMeshComponent* StaticMeshComponent)
+{
+	check(StaticMeshComponent);
+	using namespace ObjectCacheContextImpl;
+
+	// Key-only removal: the component may already be freed by drain time, so it must not be dereferenced here.
+	GStaticMeshToComponentLookupCache.Update(StaticMeshComponent, {});
 }
 
 void FObjectCacheEventSinkPrivate::NotifyStaticMeshChanged_Concurrent(IStaticMeshComponent* StaticMeshComponent)

@@ -97,17 +97,35 @@ void FMassPrimitiveRenderStateHelper::UpdateVisibility()
 	// Update SceneProxyDesc.bIsVisible as it's dependant on component and component cluster visibility
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	SceneProxyDesc.bIsVisible = RenderPrimitiveFragment.bIsVisible;
+#if WITH_EDITOR
+	// Editor views (Simulate) consult DrawInEditor: it must reflect game visibility (or a hidden proxy stays visible in Simulate-in-editor)
+	// AND the editor fragment's hidden-in-editor state.
+	// Re-derive both terms every update - accumulating onto the previous value would latch false permanently once the entity is game-hidden.
+	const FMassEditorVisualizationMeshFragment* EditorMeshFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassEditorVisualizationMeshFragment>(EntityHandle);
+	const bool bHiddenInEditor = EditorMeshFragment && EditorMeshFragment->bHiddenInEditor;
+	SceneProxyDesc.bIsVisibleEditor = !bHiddenInEditor && SceneProxyDesc.bIsVisible;
+#endif // WITH_EDITOR
 }
 
 void FMassPrimitiveRenderStateHelper::UpdateTransform()
 {
-	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
+	if (!IsRenderStateCreated())
+	{
+		// Destroyed-but-not-recreated window: FScene::UpdatePrimitiveTransformInternal treats a null proxy as "add from scratch"
+		// and would create a proxy behind Mass's back (ProxyState still None), double-adding once the create pass runs.
+		// The recreate republishes the transform, so dropping the update here is lossless.
+		return;
+	}
+
+	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
 
 	FSceneInterface* Scene = GetScene();
 	checkf(Scene, TEXT("Expecting a scene if this method is called"));
 
 	SceneDesc.RenderMatrix = GetRenderMatrix();
 	SceneDesc.AttachmentRootPosition = GetTransform().GetTranslation();
+	// Published as they stand: for an ISM group these are only as fresh as the last proxy build or instance refresh, since no caller refreshes here.
+	// Nothing writes a group's root transform today, so this cannot go stale in tree; see UE-389924.
 	SceneDesc.LocalBounds = RenderPrimitiveFragment.LocalBounds;
 	SceneDesc.Bounds = GetBounds();
 
@@ -117,7 +135,7 @@ void FMassPrimitiveRenderStateHelper::UpdateTransform()
 #if WITH_EDITOR
 void FMassPrimitiveRenderStateHelper::UpdateSelection()
 {
-	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
+	const FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	if (PrimitiveSceneData.SceneProxy)
 	{
 		PrimitiveSceneData.SceneProxy->SetSelection_GameThread(SceneProxyDesc.ShouldRenderSelected());
@@ -126,7 +144,7 @@ void FMassPrimitiveRenderStateHelper::UpdateSelection()
 
 void FMassPrimitiveRenderStateHelper::UpdateLevelInstanceEditingState()
 {
-	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
+	const FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	if (PrimitiveSceneData.SceneProxy)
 	{
 		PrimitiveSceneData.SceneProxy->SetLevelInstanceEditingState_GameThread(SceneProxyDesc.GetLevelInstanceEditingState());
@@ -152,12 +170,16 @@ void FMassPrimitiveRenderStateHelper::InitializeSceneProxyDescDynamicProperties(
 #else
 	SceneProxyDesc.World = nullptr;
 #endif // !WITH_STATE_STREAM
+
+	// Refresh from the fragment so a recreation picks up runtime custom-data changes, not the construction-time snapshot.
+	CustomPrimitiveData = GetRenderPrimitiveFragment().CustomPrimitiveData;
+
 	SceneProxyDesc.CustomPrimitiveData = &CustomPrimitiveData;
 	SceneProxyDesc.Scene = GetScene();
 	SceneProxyDesc.PrimitiveComponentInterface = this;
 	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene->GetFeatureLevel();
 	TConstArrayView<URuntimeVirtualTexture*> RuntimeVirtualTextures = GetRuntimeVirtualTextures();
-	SceneProxyDesc.RuntimeVirtualTextures = (TArrayView<URuntimeVirtualTexture*>&)RuntimeVirtualTextures; // ugly cast, but just making it work for now. It would mean to change the SceneProxyDesc to fix this.
+	SceneProxyDesc.RuntimeVirtualTextures = reinterpret_cast<TArrayView<URuntimeVirtualTexture*>&>(RuntimeVirtualTextures); // ugly cast, but just making it work for now. It would mean to change the SceneProxyDesc to fix this.
 	SceneProxyDesc.bUsePSOPrecacheFallbackMaterial = UsePSOPrecacheFallbackMaterial();
 #if MESH_DRAW_COMMAND_STATS
 	static FName NAME_FastGeoPrimitiveComponent(TEXT("FastGeoPrimitiveComponent"));
@@ -169,7 +191,7 @@ void FMassPrimitiveRenderStateHelper::InitializeSceneProxyDescDynamicProperties(
 
 FPrimitiveSceneDesc FMassPrimitiveRenderStateHelper::BuildSceneDesc()
 {
-	FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetMutableRenderPrimitiveFragment();
+	const FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GetRenderPrimitiveFragment();
 
 	check(GetSceneProxy());
 
@@ -199,12 +221,12 @@ void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContex
 #if WITH_EDITOR
 	NotifyRenderStateChanged();
 #endif
-	
+
 	FSceneInterface* Scene = GetScene();
 	check(Scene);
 
-	ESceneProxyCreationError Error = ESceneProxyCreationError::None;
-	if (FPrimitiveSceneProxy* SceneProxy = CreateSceneProxy(&Error))
+	EMassSceneProxyCreationError Error = EMassSceneProxyCreationError::None;
+	if (CreateSceneProxy(&Error))
 	{
 		//SceneProxy->SetPrimitiveColor(GetDebugColor());
 		check(GetSceneProxy());
@@ -213,7 +235,7 @@ void FMassPrimitiveRenderStateHelper::CreateRenderState(FRegisterComponentContex
 
 		ProxyState = EProxyCreationState::Created;
 	}
-	else if (Error == ESceneProxyCreationError::WaitingPSOs)
+	else if (Error == EMassSceneProxyCreationError::WaitingPSOs)
 	{
 		ProxyState = EProxyCreationState::Delayed;
 	}
@@ -604,7 +626,7 @@ void FMassPrimitiveRenderStateHelper::GetStreamingRenderAssetInfo(FStreamingText
 #if WITH_EDITOR
 HHitProxy* FMassPrimitiveRenderStateHelper::CreateMeshHitProxy(const int32 SectionIndex, const int32 MaterialIndex)
 {
-	if (FMassTypeElementFragment* TypeElementFragment = GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
+	if (const FMassTypeElementFragment* TypeElementFragment = GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
 	{
 		return new HTypeElementHandleHitProxy(TypeElementFragment->TypeElementHandle, MaterialIndex, SectionIndex);
 	}
@@ -615,7 +637,7 @@ HHitProxy* FMassPrimitiveRenderStateHelper::CreateMeshHitProxy(const int32 Secti
 HHitProxy* FMassPrimitiveRenderStateHelper::CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
 {
 #if WITH_EDITOR
-	if (FMassTypeElementFragment* TypeElementFragment = GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
+	if (const FMassTypeElementFragment* TypeElementFragment = GetEntityManager().GetFragmentDataPtr<FMassTypeElementFragment>(EntityHandle))
 	{
 		HTypeElementHandleHitProxy* HitProxy = new HTypeElementHandleHitProxy(TypeElementFragment->TypeElementHandle);
 		OutHitProxies.Add(HitProxy);

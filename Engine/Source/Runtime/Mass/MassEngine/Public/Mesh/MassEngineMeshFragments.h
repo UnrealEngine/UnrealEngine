@@ -238,6 +238,13 @@ struct FMassRenderISMFragment : public FMassFragment
 
 	TSharedPtr<FInstancedStaticMeshSceneProxyDesc> InstancedStaticMeshSceneProxyDesc = nullptr;
 	int32 InstancingRandomSeed = 0;
+
+	// Number of instances whose PerInstanceSMData slot is not tombstoned.
+	// The group entity destroys itself when this reaches zero, so an all-tombstone array is never used to rebuild a zombie SceneProxy.
+	// INVARIANT: PerInstanceSMData must never get a hole - GPU instance ordinals derive from the array's iteration order
+	// while FMassRenderISMInstanceFragment::InstanceIndex stores the slot index.
+	// Never RemoveAt; removed slots are tombstoned in place (UE::MassEngine::Mesh::GetTombstoneMatrix) and this count tracks the live remainder.
+	int32 NumLiveInstances = 0;
 };
 
 template<>
@@ -273,6 +280,7 @@ struct FMassRenderISMInstanceFragment : public FMassFragment
 	UPROPERTY(Transient, VisibleAnywhere, Category = Debug)
 	int32 HitProxyIndex = -1;
 #endif // WITH_EDITORONLY_DATA
+
 };
 
 /**

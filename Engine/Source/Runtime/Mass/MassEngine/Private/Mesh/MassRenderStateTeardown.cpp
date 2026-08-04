@@ -1,0 +1,123 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "Mesh/MassRenderStateTeardown.h"
+
+#include "Engine/World.h"
+#include "MassEntityManager.h"
+#include "MassEntitySubsystem.h"
+#include "MassEntityUtils.h"
+#include "MassExecutionContext.h"
+#include "Mesh/MassEngineMeshFragments.h"
+#include "Mesh/MassRenderStateHelper.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(MassRenderStateTeardown)
+
+namespace UE::MassEngine::Mesh
+{
+	void DestroyAllRenderStateEntities(FMassEntityManager& EntityManager)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassEngine::DestroyAllRenderStateEntities);
+
+		auto DestroyMatchingEntities = [&EntityManager](TFunctionRef<void(FMassEntityQuery&)> ConfigureQuery)
+		{
+			FMassEntityQuery Query(EntityManager.AsShared());
+			ConfigureQuery(Query);
+
+			TArray<FMassEntityHandle> Entities;
+			FMassExecutionContext Context(EntityManager);
+			Query.ForEachEntityChunk(Context, [&Entities](FMassExecutionContext& ChunkContext)
+			{
+				for (FMassExecutionContext::FEntityIterator EntityIt = ChunkContext.CreateEntityIterator(); EntityIt; ++EntityIt)
+				{
+					Entities.Add(ChunkContext.GetEntity(*EntityIt));
+				}
+			});
+
+			if (Entities.Num() > 0)
+			{
+				TArray<FMassArchetypeEntityCollection> Collections;
+				UE::Mass::Utils::CreateEntityCollections(EntityManager, Entities, FMassArchetypeEntityCollection::NoDuplicates, Collections);
+				EntityManager.BatchDestroyEntityChunks(Collections);
+			}
+		};
+
+		// Run the destruction gameplay teardown already deferred, so their observers release proxies while the entities they reference are still alive.
+		EntityManager.FlushCommands();
+
+		// ISM instance entities first: their destroy observer dereferences the linked group entity, so the groups must still be alive when it runs.
+		// The flush in between drains the commands that observer defers (e.g. the proxy-recreation tag removal on the linked group).
+		DestroyMatchingEntities([](FMassEntityQuery& Query)
+		{
+			Query.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadOnly);
+		});
+		EntityManager.FlushCommands();
+
+		// Then everything still holding render state: the ISM group entities plus any non-gameplay-owned primitive entity.
+		DestroyMatchingEntities([](FMassEntityQuery& Query)
+		{
+			Query.AddRequirement<FMassRenderStateFragment>(EMassFragmentAccess::ReadOnly);
+		});
+		EntityManager.FlushCommands();
+	}
+}
+
+bool UMassRenderStateTeardownSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+
+	const UWorld* World = Cast<UWorld>(Outer);
+	if (!World)
+	{
+		return false;
+	}
+
+	// Only the world types that run Mass render state processors need the sweep; preview, RPC and inactive worlds would just register a delegate that never has anything to do.
+	switch (World->WorldType)
+	{
+	case EWorldType::Game:
+	case EWorldType::PIE:
+	case EWorldType::Editor:
+		return true;
+
+	default:
+		return false;
+	}
+}
+
+void UMassRenderStateTeardownSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	PostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &UMassRenderStateTeardownSubsystem::OnPostWorldCleanup);
+}
+
+void UMassRenderStateTeardownSubsystem::Deinitialize()
+{
+	FWorldDelegates::OnPostWorldCleanup.Remove(PostWorldCleanupHandle);
+
+	Super::Deinitialize();
+}
+
+void UMassRenderStateTeardownSubsystem::OnPostWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
+{
+	// Only sweep the full-cleanup path: that is the one that deinitializes the entity manager (discarding pending commands) and releases the FScene.
+	if (World != GetWorld() || !bCleanupResources)
+	{
+		return;
+	}
+
+	// A world built with InitializeScenes(false) never had an FScene, so no proxy was ever created and there is nothing to release.
+	// Deliberately silent rather than an ensure: the sweep only exists to get proxies out before the scene is deleted.
+	if (World->Scene == nullptr)
+	{
+		return;
+	}
+
+	if (UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World))
+	{
+		UE::MassEngine::Mesh::DestroyAllRenderStateEntities(EntitySubsystem->GetMutableEntityManager());
+	}
+}

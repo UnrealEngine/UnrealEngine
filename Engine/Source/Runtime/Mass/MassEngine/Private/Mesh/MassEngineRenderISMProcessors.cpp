@@ -17,6 +17,50 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEngineRenderISMProcessors)
 
+namespace UE::MassEngine::Mesh
+{
+	// Returns true when this tombstone removed the group's last live instance, i.e. the caller must defer destruction of the ISM group entity.
+	static bool DecrementLiveInstanceCount(FMassRenderISMFragment& ISMDescFragment)
+	{
+		if (!ensureMsgf(ISMDescFragment.NumLiveInstances > 0, TEXT("ISM group live-instance count underflow: tombstoning more slots than were ever live")))
+		{
+			return false;
+		}
+		--ISMDescFragment.NumLiveInstances;
+		return ISMDescFragment.NumLiveInstances == 0;
+	}
+
+	// Tombstones the entity's slot and severs the entity-to-slot link; every removal site must go through here so the steps stay in lockstep.
+	// Returns true when this removed the group's last live instance, i.e. the caller must defer destruction of the ISM group entity.
+	static bool TombstoneInstance(FMassRenderISMFragment& ISMDescFragment, FMassRenderISMInstanceFragment& ISMInstanceFragment)
+	{
+		checkf(ISMDescFragment.PerInstanceSMData.IsValidIndex(ISMInstanceFragment.InstanceIndex), TEXT("The entity is out of sync with its instance"));
+		ISMDescFragment.PerInstanceSMData[ISMInstanceFragment.InstanceIndex] = GetTombstoneMatrix();
+#if WITH_EDITOR
+		// A dead slot must not stay pickable: BuildInstanceData and UpdateInstances both pack a zero-color placeholder for nulled slots,
+		// keeping editor data aligned with instance ordinals while denying picking a typed-element handle.
+		if (ISMDescFragment.PerInstanceHitProxy.IsValidIndex(ISMInstanceFragment.HitProxyIndex))
+		{
+			ISMDescFragment.PerInstanceHitProxy[ISMInstanceFragment.HitProxyIndex] = nullptr;
+		}
+#endif // WITH_EDITOR
+		ISMInstanceFragment.InstanceIndex = INDEX_NONE;
+		return DecrementLiveInstanceCount(ISMDescFragment);
+	}
+
+	// Rebuilds a group's bounds from its live instances; the walk is proportional to the group size, so callers must coalesce.
+	// Must run before the proxy is refreshed, since UpdateInstances publishes these bounds through BuildSceneDesc.
+	// The rebuild-before-create half of that contract is discharged by UMassCreateRenderStateProcessor instead.
+	static void RefreshGroupBounds(const FMassEntityView& GroupView)
+	{
+		const FMassRenderISMFragment& ISMDescFragment = GroupView.GetFragmentData<FMassRenderISMFragment>();
+		const FTransformFragment& TransformFragment = GroupView.GetFragmentData<FTransformFragment>();
+		FMassRenderPrimitiveFragment& RenderPrimitiveFragment = GroupView.GetFragmentData<FMassRenderPrimitiveFragment>();
+
+		CalculateInstancedStaticMeshBounds(TransformFragment, ISMDescFragment, RenderPrimitiveFragment.LocalBounds, RenderPrimitiveFragment.WorldBounds);
+	}
+}
+
 //----------------------------------------------------------------------//
 // UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor
 //----------------------------------------------------------------------//
@@ -234,6 +278,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 				}
 				FMassRenderISMInstanceFragment ISMInfoFragment;
 				ISMInfoFragment.InstanceIndex = ISMDescFragment.PerInstanceSMData.Add(TransformFragments[*EntityIt].GetTransform().ToMatrixWithScale());
+				ISMDescFragment.NumLiveInstances++;
 #if WITH_EDITOR
 				ISMInfoFragment.HitProxyIndex = ISMDescFragment.PerInstanceHitProxy.Add(new HTypeElementHandleHitProxy(TypeElementFragments.Num() ? TypeElementFragments[*EntityIt].TypeElementHandle : FTypedElementHandle{}));
 #endif // WITH_EDITOR
@@ -273,8 +318,8 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 #endif // WITH_EDITOR
 
 			RenderPrimitiveFragment.bIsVisible = true;
-			RenderPrimitiveFragment.LocalBounds = UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(TransformFragment, ISMDescFragment, UE::MassEngine::Mesh::EBoundsType::LocalBounds);
-			RenderPrimitiveFragment.WorldBounds = UE::MassEngine::Mesh::CalculateInstancedStaticMeshBounds(TransformFragment, ISMDescFragment, UE::MassEngine::Mesh::EBoundsType::WorldBounds);
+			// Bounds are left to UMassCreateRenderStateProcessor, which computes them before building the proxy later in this same phase tick
+			// (SetupRenderState, then CreateRenderState via ExecuteAfter). Nothing reads them in between.
 
 			RenderStateFragment.CreateRenderStateHelper<FMassISMRenderStateHelper>(ISMEntityHandle, &EntityManager, RenderPrimitiveFragment, Batch.OverrideMaterialsFragment, ISMDescFragment);
 		}
@@ -287,6 +332,9 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 UMassDirtyRenderISMInstanceProcessor::UMassDirtyRenderISMInstanceProcessor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	// SignalEntities destroys proxies and calls FScene::UpdatePrimitiveInstances, so it cannot run off the game thread.
+	// The sibling render state processors all declare this; this one did not.
+	bRequiresGameThreadExecution = true;
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::SetupRenderState;
 }
@@ -310,10 +358,14 @@ void UMassDirtyRenderISMInstanceProcessor::InitializeInternal(UObject& Owner, co
 void UMassDirtyRenderISMInstanceProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>();
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderISMFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddLinkedEntityRequirement<FMassRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
+	// Declared for the bounds rebuild in the drain below. FMassEntityView bypasses requirement checking, so nothing would assert,
+	// but the write only stays safe while these processors are kept off each other's threads.
+	EntityQuery.AddLinkedEntityRequirement<FTransformFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddLinkedEntityRequirement<FMassRenderPrimitiveFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 }
 
 void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, FMassSignalNameLookup& EntitySignals)
@@ -321,21 +373,44 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 	const UObject* EntityManagerOwner = ExecutionContext.GetEntityManagerChecked().GetOwner();
 	check(EntityManagerOwner);
 
+	// One batching context for the whole pass: slow-path proxy destroys across all chunks collapse into a single BatchRemovePrimitives,
+	// mirroring UMassDestroyRenderStateProcessor.
+	FMassDestroyRenderStateContext BatchingContext(nullptr);
+
+	// Groups whose recreate has already been scheduled by the slow path this pass; dedupes the deferred RemoveTag per group.
+	TSet<FMassEntityHandle> SlowPathGroups;
+
+	// Drained once after all chunks: a group's instances can span chunks, and both the bounds rebuild and UpdateInstances cover the whole group.
+	// Handles rather than pointers, so the fragments are re-resolved after the query iteration that could invalidate them.
+	TSet<FMassEntityHandle> GroupsToRefresh;
+
 	TArray<FName> SignalsForEntity;
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&EntitySignals, &SignalsForEntity](FMassExecutionContext& Context)
+		[&EntitySignals, &SignalsForEntity, &BatchingContext, &GroupsToRefresh, &SlowPathGroups](FMassExecutionContext& Context)
 		{
-			const TConstArrayView<FMassRenderISMInstanceFragment> ISMInfoFragments = Context.GetFragmentView<FMassRenderISMInstanceFragment>();
+			const TArrayView<FMassRenderISMInstanceFragment> ISMInfoFragments = Context.GetMutableFragmentView<FMassRenderISMInstanceFragment>();
 			const FMassRenderISMLinkFragment LinkedISMEntityFragment = Context.GetConstSharedFragment<FMassRenderISMLinkFragment>();
-			FMassRenderISMFragment* ISMDescFragment = Context.GetIndirectFragmentPtr<FMassRenderISMFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
+			FMassRenderISMFragment* ISMDescFragment = Context.GetLinkedEntityFragmentPtr<FMassRenderISMFragment>();
 			checkf(ISMDescFragment, TEXT("Expecting a ISM desc fragment"));
-			FMassRenderStateFragment* RenderStateFragment = Context.GetIndirectFragmentPtr<FMassRenderStateFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
+			FMassRenderStateFragment* RenderStateFragment = Context.GetLinkedEntityFragmentPtr<FMassRenderStateFragment>();
 			checkf(RenderStateFragment, TEXT("Expecting a render state fragment"));
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 
+			// Either kind of change - a moved slot or a tombstoned one - invalidates the group's cached bounds; a moved slot also needs pushing to the GPU.
+			bool bGroupInstanceDataChanged = false;
+
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
-				const int32 InstanceIndex = ISMInfoFragments[*EntityIt].InstanceIndex;
+				FMassRenderISMInstanceFragment& ISMInfo = ISMInfoFragments[*EntityIt];
+				const int32 InstanceIndex = ISMInfo.InstanceIndex;
+
+				if (InstanceIndex == INDEX_NONE)
+				{
+					// Already tombstoned by the destroy observer; its deferred RemoveElements has not flushed yet.
+					// Same tolerance as the destroy observer itself - indexing or re-tombstoning here would corrupt the slot at [-1] and double-decrement the live count.
+					continue;
+				}
+
 				checkf(ISMDescFragment->PerInstanceSMData.IsValidIndex(InstanceIndex), TEXT("The entity is out of sync with its instance"));
 #if WITH_EDITOR
 				const int32 HitProxyIndex = ISMInfoFragments[*EntityIt].HitProxyIndex;
@@ -349,34 +424,73 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				const bool bTransformChanged = SignalsForEntity.Contains(UE::Mass::Signals::TransformChanged);
 				if (SignalsForEntity.Num() == 1 && bTransformChanged)
 				{
+					// Fast path: just update the CPU-side slot.
+					// The group is queued for one UpdateInstances after the signal pass (instances can span chunks), pushing the change to the GPU without tearing the SceneProxy down.
 					ISMDescFragment->PerInstanceSMData[InstanceIndex] = TransformFragments[*EntityIt].GetTransform().ToMatrixWithScale();
-					// @TODO optimize this to use updatable ISM Scene proxy, but for now Trigger an ISM recreation
-					RenderStateFragment->GetRenderStateHelper().DestroyRenderState(nullptr);
-					Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
+					bGroupInstanceDataChanged = true;
 				}
 				else
 				{
+					// Slow path: the signal set is not a pure TransformChanged, so a full rebuild is required - the in-place update only refreshes transforms.
+					// Never RemoveAt here: shifting the array invalidates every other instance's cached InstanceIndex and flickers entities that did not change.
+					const bool bGroupHasNoLiveInstances = UE::MassEngine::Mesh::TombstoneInstance(*ISMDescFragment, ISMInfo);
+					bGroupInstanceDataChanged = true;
+
+					FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+					if (!BatchingContext.IsInitialized())
+					{
+						BatchingContext.Initialize(GroupHelper.GetScene());
+					}
+					GroupHelper.DestroyRenderState(&BatchingContext);
 					Context.Defer().RemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>(Context.GetEntity(*EntityIt));
 
-					// Delete the ism entity if this is the last instance in the desc
-					if (ISMDescFragment->PerInstanceSMData.Num() == 1)
+					if (bGroupHasNoLiveInstances)
 					{
+						// Last live instance: destroy the group entity instead of scheduling a recreate that would rebuild a zombie proxy from an all-tombstone array.
 						Context.Defer().DestroyEntity(LinkedISMEntityFragment.LinkedEntityHandle);
 					}
 					else
 					{
-						// Remove the transform of that instance and trigger a SetupRenderState
-						ISMDescFragment->PerInstanceSMData.RemoveAt(InstanceIndex);
-#if WITH_EDITOR
-						ISMDescFragment->PerInstanceHitProxy.RemoveAt(HitProxyIndex);
-#endif // WITH_EDITOR
-						// @TODO optimize this to use updatable ISM Scene proxy, but for now Trigger an ISM recreation
-						RenderStateFragment->GetRenderStateHelper().DestroyRenderState(nullptr);
-						Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
+						// Schedule the recreate once per group, not once per slow-path instance, and never for a group whose destroy is queued above.
+						bool bAlreadyScheduled = false;
+						SlowPathGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle, &bAlreadyScheduled);
+						if (!bAlreadyScheduled)
+						{
+							Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
+						}
 					}
 				}
 			}
+
+			if (bGroupInstanceDataChanged)
+			{
+				GroupsToRefresh.Add(LinkedISMEntityFragment.LinkedEntityHandle);
+			}
 		});
+
+	if (BatchingContext.IsInitialized())
+	{
+		BatchingContext.Process();
+	}
+
+	// Only groups still carrying a live proxy: the bounds feed UpdateInstances through BuildSceneDesc, so they must be rebuilt on the line before it.
+	// Groups the slow path tore down are skipped instead - UpdateInstances would no-op on the null proxy, and the bounds get overwritten by
+	// UMassCreateRenderStateProcessor once the deferred tag removal flushes, which is the next phase tick rather than this one.
+	// Emptied groups are skipped too, their deferred destroy taking the proxy with it.
+	for (const FMassEntityHandle GroupHandle : GroupsToRefresh)
+	{
+		if (SlowPathGroups.Contains(GroupHandle))
+		{
+			continue;
+		}
+
+		const FMassEntityView GroupView(EntityManager, GroupHandle);
+		if (GroupView.GetFragmentData<FMassRenderISMFragment>().NumLiveInstances > 0)
+		{
+			UE::MassEngine::Mesh::RefreshGroupBounds(GroupView);
+			GroupView.GetFragmentData<FMassRenderStateFragment>().GetRenderStateHelper<FMassISMRenderStateHelper>().UpdateInstances();
+		}
+	}
 }
 
 // ----------------------------------------------------------------------//
@@ -384,6 +498,8 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 //----------------------------------------------------------------------//
 UMassISMDestroyRenderStateProcessor::UMassISMDestroyRenderStateProcessor()
 {
+	// The base class ctor already registered the transform/mesh/visualization types because its ConfigureQueries cannot express the real requirements (see the @Todo there),
+	// so this observer also fires for non-ISM entities and relies on the INDEX_NONE skip in Execute to stay correct.
 	ObservedTypes.Add(FMassRenderISMInstanceFragment::StaticStruct());
 	ObservedTypes.Add(FMassRenderISMLinkFragment::StaticStruct());
 	ObservedTypes.Add(FMassRenderISMCandidateTag::StaticStruct());
@@ -395,26 +511,49 @@ void UMassISMDestroyRenderStateProcessor::ConfigureQueries(const TSharedRef<FMas
 
 	EntityQuery.AddRequirement<FMassRenderISMInstanceFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddConstSharedRequirement<FMassRenderISMLinkFragment>();
-	EntityQuery.AddLinkedEntityRequirement<FMassRenderISMFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadOnly);
-	EntityQuery.AddLinkedEntityRequirement<FMassRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddLinkedEntityRequirement<FMassRenderISMFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
+	// ReadWrite: Execute mutates the group's render state through the fragment's helper (DestroyRenderState), matching UMassDestroyRenderStateProcessor's declaration.
+	EntityQuery.AddLinkedEntityRequirement<FMassRenderStateFragment, FMassRenderISMLinkFragment>(EMassFragmentAccess::ReadWrite);
 }
 
 void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext)
 {
+	// On the DestroyEntity path the observed entity's fragments cease to exist with it right after this observer runs,
+	// so deferring their removal would only queue an extra archetype move per entity for nothing; it is only meaningful on the explicit fragment-removal path.
+	const bool bEntityDestroyed = UE::MassEngine::Mesh::IsDestroyEntityPass(ExecutionContext);
+
+	// The proxy destroy + recreation schedule targets the shared ISM group entity,
+	// so issue it once per group rather than once per destroyed instance (a group's instances can span chunks).
+	TSet<FMassEntityHandle> ProcessedGroups;
+
+	// One batching context for the whole pass: proxy destroys across all affected groups collapse
+	// into a single BatchRemovePrimitives, mirroring UMassDestroyRenderStateProcessor.
 	FMassDestroyRenderStateContext BatchingContext(nullptr);
 
-	TArray<FMassEntityHandle> EntitiesToDestroy;
-
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&BatchingContext, &EntitiesToDestroy](FMassExecutionContext& Context)
+		[&EntityManager, bEntityDestroyed, &ProcessedGroups, &BatchingContext](FMassExecutionContext& Context)
 		{
 			const TArrayView<FMassRenderISMInstanceFragment> ISMInfoFragments = Context.GetMutableFragmentView<FMassRenderISMInstanceFragment>();
 			const FMassRenderISMLinkFragment LinkedISMEntityFragment = Context.GetConstSharedFragment<FMassRenderISMLinkFragment>();
+
+			// The group can already be gone: it destroys itself at zero live instances, and its collection may be processed first in a shared flush.
+			// Every instance here is then necessarily tombstoned already, so there is nothing left to do.
+			if (!EntityManager.IsEntityValid(LinkedISMEntityFragment.LinkedEntityHandle))
+			{
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+				{
+					ensureMsgf(ISMInfoFragments[*EntityIt].InstanceIndex == INDEX_NONE, TEXT("Instance with a live slot outlived its ISM group entity"));
+				}
+				return;
+			}
+
 			FMassRenderISMFragment* ISMDescFragment = Context.GetIndirectFragmentPtr<FMassRenderISMFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
 			checkf(ISMDescFragment, TEXT("Expecting a ISM desc fragment"));
 			FMassRenderStateFragment* RenderStateFragment = Context.GetIndirectFragmentPtr<FMassRenderStateFragment>(LinkedISMEntityFragment.LinkedEntityHandle);
 			checkf(RenderStateFragment, TEXT("Expecting a render state fragment"));
 
+			bool bAnyInstanceTombstoned = false;
+			bool bGroupHasNoLiveInstances = false;
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				const int32 InstanceIndex = ISMInfoFragments[*EntityIt].InstanceIndex;
@@ -425,39 +564,47 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 				{
 					continue;
 				}
-				checkf(ISMDescFragment->PerInstanceSMData.IsValidIndex(InstanceIndex), TEXT("The entity is out of sync with its instance"));
-#if WITH_EDITOR
-				const int32 HitProxyIndex = ISMInfoFragments[*EntityIt].HitProxyIndex;
-				checkf(ISMDescFragment->PerInstanceHitProxy.IsValidIndex(HitProxyIndex), TEXT("The entity is out of sync with its instance type element"));
-				checkf(ISMDescFragment->PerInstanceSMData.Num() == ISMDescFragment->PerInstanceHitProxy.Num(), TEXT("The ISM entity is out of sync"))
-#endif // WITH_EDITOR
+				bGroupHasNoLiveInstances |= UE::MassEngine::Mesh::TombstoneInstance(*ISMDescFragment, ISMInfoFragments[*EntityIt]);
+				bAnyInstanceTombstoned = true;
 
-				// Whether we remove one instance or it is the last one, let destroy the render state.
-				if (!BatchingContext.IsInitialized())
+				if (!bEntityDestroyed)
 				{
-					BatchingContext.Initialize(RenderStateFragment->GetRenderStateHelper().GetScene());
+					Context.Defer().RemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>(Context.GetEntity(*EntityIt));
 				}
-				RenderStateFragment->GetRenderStateHelper().DestroyRenderState(&BatchingContext);
+			}
 
-				// Delete the ism entity if this is the last instance in the desc
-				if (ISMDescFragment->PerInstanceSMData.Num() == 1)
+			// Mirror the dirty-transform path: destroy the current proxy and schedule recreation so the tombstoned slots are reflected on the GPU.
+			// Unlike the original RemoveAt approach, the instance count stays the same, which avoids the stale-index corruption that was causing the visible flicker.
+			if (bAnyInstanceTombstoned)
+			{
+				if (bGroupHasNoLiveInstances)
 				{
-					EntitiesToDestroy.Add(LinkedISMEntityFragment.LinkedEntityHandle);
+					// Last live instance gone: destroy the group entity rather than scheduling a recreate that would rebuild a zombie proxy from an all-tombstone array.
+					// Marked processed so a later chunk, which can only carry already-dead instances of it, does not schedule one either.
+					ProcessedGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle);
+					FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+					if (!BatchingContext.IsInitialized())
+					{
+						BatchingContext.Initialize(GroupHelper.GetScene());
+					}
+					GroupHelper.DestroyRenderState(&BatchingContext);
+					Context.Defer().DestroyEntity(LinkedISMEntityFragment.LinkedEntityHandle);
 				}
 				else
 				{
-					// Remove the transform of that instance and trigger a CreateRenderState
-					ISMDescFragment->PerInstanceSMData.RemoveAt(InstanceIndex);
-#if WITH_EDITOR
-					ISMDescFragment->PerInstanceHitProxy.RemoveAt(HitProxyIndex);
-#endif // WITH_EDITOR
-					Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
+					bool bAlreadyProcessed = false;
+					ProcessedGroups.Add(LinkedISMEntityFragment.LinkedEntityHandle, &bAlreadyProcessed);
+					if (!bAlreadyProcessed)
+					{
+						FMassPrimitiveRenderStateHelper& GroupHelper = RenderStateFragment->GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+						if (!BatchingContext.IsInitialized())
+						{
+							BatchingContext.Initialize(GroupHelper.GetScene());
+						}
+						GroupHelper.DestroyRenderState(&BatchingContext);
+						Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(LinkedISMEntityFragment.LinkedEntityHandle);
+					}
 				}
-
-				FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
-
-				ISMInfoFragments[*EntityIt].InstanceIndex = INDEX_NONE;
-				Context.Defer().RemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>(EntityHandle);
 			}
 		});
 
@@ -466,8 +613,6 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 		BatchingContext.Process();
 	}
 
-	if (EntitiesToDestroy.Num())
-	{
-		ExecutionContext.Defer().DestroyEntities(EntitiesToDestroy);
-	}
+	// Bounds are deliberately NOT rebuilt here. This observer fires once per removal batch, so rebuilding per invocation walks the whole group
+	// over and over during a teardown; UMassCreateRenderStateProcessor does it once instead, when it rebuilds the proxy this pass tore down.
 }

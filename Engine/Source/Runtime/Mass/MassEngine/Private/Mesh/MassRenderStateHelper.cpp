@@ -3,6 +3,7 @@
 #include "Mesh/MassRenderStateHelper.h"
 
 #include "Engine/World.h"
+#include "MassCommandBuffer.h"
 #include "MassEngineTypes.h"
 #include "MassEntityManager.h"
 #include "MassSignalSubsystem.h"
@@ -11,9 +12,9 @@
 // ----------------------------------------------------------------------//
 // FMassRenderStateFragment
 //----------------------------------------------------------------------//
-void FMassRenderStateFragment::DestroyRenderStateHelper()
+TSharedPtr<FMassRenderStateHelper> FMassRenderStateFragment::ReleaseRenderStateHelper()
 {
-	RenderStateHelper = nullptr;
+	return MoveTemp(RenderStateHelper);
 }
 
 // ----------------------------------------------------------------------//
@@ -32,7 +33,7 @@ UWorld* FMassRenderStateHelper::GetWorld() const
 
 FSceneInterface* FMassRenderStateHelper::GetScene() const
 {
-	if (UWorld* World = GetWorld())
+	if (const UWorld* World = GetWorld())
 	{
 		return World->Scene;
 	}
@@ -104,7 +105,29 @@ void FMassRenderStateHelper::MarkRenderStateDirty()
 {
 	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !bRenderStateDirty)
 	{
+		check(IsInGameThread());
+
+		// Destroy now and clear the created tag so the owning create path rebuilds next pass.
+		// Deferring the destruction is not safe: dirty can mean the proxy's cached material state
+		// (e.g. the raw MaterialUB captured in its Nanite shading pipelines) already references a uniform buffer released by a shader recompile,
+		// and any dispatch before a deferred rebuild binds freed memory.
+		// Destroying within the notifying frame guarantees no further dispatch through the stale material state;
+		// the rebuild lands on the next create pass, the same one-frame proxy gap the RenderStateDirty signal path always had.
+		DestroyRenderState(nullptr);
+		// Set after the destroy call, which resets the flag: dirty means "destroyed, rebuild pending" until the create path clears it.
 		bRenderStateDirty = true;
+
+		// This can be reached from engine callbacks outside any Mass processing window (e.g. FStaticMeshCompilingManager -> PostStaticMeshCompilation),
+		// where nothing is guaranteed to flush a deferred command; remove the tag synchronously in that case so the recreate cannot be lost.
+		FMassEntityManager& Manager = GetEntityManager();
+		if (Manager.IsProcessing())
+		{
+			Manager.Defer().RemoveTag<FMassSceneProxyCreatedTag>(EntityHandle);
+		}
+		else
+		{
+			Manager.RemoveTagFromEntity(EntityHandle, FMassSceneProxyCreatedTag::StaticStruct());
+		}
 
 		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(GetWorld()))
 		{

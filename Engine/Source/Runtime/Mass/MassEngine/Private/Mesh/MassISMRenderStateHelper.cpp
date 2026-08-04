@@ -7,7 +7,9 @@
 #include "MassEntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "NaniteSceneProxy.h"
+#include "RenderingThread.h"
 #include "SceneInterface.h"
+#include "StaticMeshComponentLODInfo.h"
 
 FMassISMRenderStateHelper::FMassISMRenderStateHelper(const FMassEntityHandle InEntityHandle, const TNotNull<FMassEntityManager*> InEntityManager, const FMassRenderPrimitiveFragment& RenderPrimitiveFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const FMassRenderISMFragment& RenderStaticMeshFragment)
 	: Super(InEntityHandle, InEntityManager, RenderPrimitiveFragment, OverrideMaterialsFragment)
@@ -18,6 +20,7 @@ void FMassISMRenderStateHelper::ResetSceneProxyDescUnsupportedProperties()
 {
 	Super::ResetSceneProxyDescUnsupportedProperties();
 
+	// Mutable on purpose: the desc is written below; a const fragment binding would only mask the mutation (TSharedPtr does not propagate const).
 	FMassRenderISMFragment& RenderISMFragment = GetMutableRenderISMFragment();
 
 	checkf(RenderISMFragment.InstancedStaticMeshSceneProxyDesc, TEXT("Expecting a valid scene proxy desc"));
@@ -27,11 +30,11 @@ void FMassISMRenderStateHelper::ResetSceneProxyDescUnsupportedProperties()
 #endif// WITH_EDITOR 
 }
 
-TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRenderStateHelper::BuildInstanceData()
+TSharedPtr<FMassMutableInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRenderStateHelper::BuildInstanceData()
 {
 	FInstanceSceneDataBuffers InstanceSceneDataBuffers{};
-	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-	auto View = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
+	const FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
+	const auto View = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
 
 	// PrimitiveLocalToWorld
 	InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(GetRenderMatrix(), AccessTag);
@@ -86,22 +89,108 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRenderStateHel
 
 		View.Flags.bHasPerInstanceEditorData = true;
 		View.InstanceEditorData.Reserve(RenderISMFragment.PerInstanceHitProxy.Num());
-		for (HHitProxy* HitProxy : RenderISMFragment.PerInstanceHitProxy)
+		for (const HHitProxy* HitProxy : RenderISMFragment.PerInstanceHitProxy)
 		{
-			View.InstanceEditorData.Add(FInstanceEditorData::Pack(HitProxy->Id.GetColor(), bSelected));
+			// Tombstoned slots carry a nulled hit proxy but must still occupy their ordinal so the editor data stays aligned with the instance buffer.
+			View.InstanceEditorData.Add(HitProxy ? FInstanceEditorData::Pack(HitProxy->Id.GetColor(), bSelected) : FInstanceEditorData::Pack(FColor(EForceInit::ForceInitToZero), false));
 		}
 	}
 #endif // WITH_EDITOR
 	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 	InstanceSceneDataBuffers.ValidateData();
 
-	DataProxy = MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
+	DataProxy = MakeShared<FMassMutableInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
 	return DataProxy;
+}
+
+void FMassISMRenderStateHelper::UpdateInstances()
+{
+	// Mutation must happen on the render thread: BeginWriteAccess from the game thread races FGPUScene::UploadGeneral,
+	// whose GetInstanceDataHeader trips ValidateAccess while our writer tag is live (mirrors InstanceDataUpdateUtils).
+	FSceneInterface* Scene = GetScene();
+	checkf(Scene, TEXT("Expecting a scene if UpdateInstances is called"));
+
+	if (GetSceneProxy() == nullptr || !DataProxy.IsValid())
+	{
+		return;
+	}
+
+	// Snapshot on the game thread so the render command cannot read fragments while they are being mutated.
+	// Flattening the TSparseArray is safe only because tombstones stay in place, keeping sparse-iteration order equal to the slot index.
+	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
+	TArray<FInstancedStaticMeshInstanceData> SnapshotInstanceData;
+	SnapshotInstanceData.Reserve(RenderISMFragment.PerInstanceSMData.Num());
+	for (const FInstancedStaticMeshInstanceData& SM : RenderISMFragment.PerInstanceSMData)
+	{
+		SnapshotInstanceData.Add(SM);
+	}
+	const FMatrix SnapshotRenderMatrix = GetRenderMatrix();
+
+#if WITH_EDITOR
+	// Editor data travels with the transforms, or a slot whose hit proxy was nulled by a tombstone stays pickable as the removed instance.
+	// Packed here because hit proxies are game-thread objects; left empty when the group has none, which tells the render command to skip them.
+	TArray<uint32> SnapshotInstanceEditorData;
+	if (RenderISMFragment.PerInstanceHitProxy.Num() > 0)
+	{
+		const FMassEditorVisualizationMeshFragment* EditorMeshFragment = GetEditorMeshFragment();
+		const bool bSelected = EditorMeshFragment ? EditorMeshFragment->bShouldRenderSelected : false;
+
+		SnapshotInstanceEditorData.Reserve(RenderISMFragment.PerInstanceHitProxy.Num());
+		for (const HHitProxy* HitProxy : RenderISMFragment.PerInstanceHitProxy)
+		{
+			SnapshotInstanceEditorData.Add(HitProxy ? FInstanceEditorData::Pack(HitProxy->Id.GetColor(), bSelected) : FInstanceEditorData::Pack(FColor(EForceInit::ForceInitToZero), false));
+		}
+	}
+#endif // WITH_EDITOR
+
+	// Capture the proxy by TSharedPtr so it lives at least until the RT lambda runs even if the
+	// helper or the underlying entity goes away in the meantime.
+	TSharedPtr<FMassMutableInstanceDataSceneProxy, ESPMode::ThreadSafe> SnapshotDataProxy = DataProxy;
+
+	ENQUEUE_RENDER_COMMAND(MassISMUpdateInstances)(
+		[SnapshotDataProxy = MoveTemp(SnapshotDataProxy),
+		 SnapshotInstanceData = MoveTemp(SnapshotInstanceData),
+#if WITH_EDITOR
+		 SnapshotInstanceEditorData = MoveTemp(SnapshotInstanceEditorData),
+#endif // WITH_EDITOR
+		 SnapshotRenderMatrix](FRHICommandList& /*RHICmdList*/) mutable
+		{
+			FInstanceSceneDataBuffers& Buffers = SnapshotDataProxy->GetMutableInstanceSceneDataBuffers();
+
+			const FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(SnapshotDataProxy.Get()));
+			const FInstanceSceneDataBuffers::FWriteView View = Buffers.BeginWriteAccess(AccessTag);
+
+			Buffers.SetPrimitiveLocalToWorld(SnapshotRenderMatrix, AccessTag);
+
+			View.InstanceToPrimitiveRelative.Reset(SnapshotInstanceData.Num());
+			for (const FInstancedStaticMeshInstanceData& SM : SnapshotInstanceData)
+			{
+				FRenderTransform InstanceToPrimitive = SM.Transform;
+				FRenderTransform LocalToPrimitiveRelativeWorld = InstanceToPrimitive * View.PrimitiveToRelativeWorld;
+				LocalToPrimitiveRelativeWorld.Orthogonalize();
+				View.InstanceToPrimitiveRelative.Add(LocalToPrimitiveRelativeWorld);
+			}
+
+#if WITH_EDITOR
+			if (SnapshotInstanceEditorData.Num() > 0)
+			{
+				View.InstanceEditorData = MoveTemp(SnapshotInstanceEditorData);
+			}
+#endif // WITH_EDITOR
+
+			Buffers.EndWriteAccess(AccessTag);
+			Buffers.ValidateData();
+		});
+
+	// Notify the renderer that instance data changed. UpdatePrimitiveInstances enqueues its work
+	// after the mutation command above, so the GPU re-upload reads post-mutation buffers.
+	FPrimitiveSceneDesc Desc = BuildSceneDesc();
+	Scene->UpdatePrimitiveInstances(&Desc);
 }
 
 FPrimitiveSceneProxy* FMassISMRenderStateHelper::CreateStaticMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, const bool bCreateNanite)
 {
-	FMassRenderISMFragment& RenderISMFragment = GetMutableRenderISMFragment();
+	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
 
 	check(GetWorld());
 	check(RenderISMFragment.InstancedStaticMeshSceneProxyDesc);
@@ -146,7 +235,7 @@ void FMassISMRenderStateHelper::InitializeSceneProxyDescDynamicProperties()
 #if WITH_EDITOR
 	FStaticMeshSceneProxyDesc& SceneProxyDesc = GetStaticMeshSceneProxyDesc();
 
-	FMassRenderISMFragment& RenderISMFragment = GetMutableRenderISMFragment();
+	const FMassRenderISMFragment& RenderISMFragment = GetRenderISMFragment();
 	SceneProxyDesc.bHasPerInstanceHitProxies = RenderISMFragment.PerInstanceHitProxy.Num() > 0;
 #endif // WITH_EDITOR
 }
@@ -163,6 +252,7 @@ const FPrimitiveSceneProxyDesc& FMassISMRenderStateHelper::GetSceneProxyDesc() c
 
 FStaticMeshSceneProxyDesc& FMassISMRenderStateHelper::GetStaticMeshSceneProxyDesc()
 {
+	// Mutable getter: this overload hands out write access to the desc, so resolve the fragment mutably rather than laundering through a const binding.
 	FMassRenderISMFragment& RenderISMFragment = GetMutableRenderISMFragment();
 	checkf(RenderISMFragment.InstancedStaticMeshSceneProxyDesc, TEXT("Expecting a valid scene proxy desc"));
 	return *RenderISMFragment.InstancedStaticMeshSceneProxyDesc;
