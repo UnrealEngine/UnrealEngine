@@ -771,7 +771,7 @@ class TConcurrentLinearBulkObjectAllocator
 	using ThisType = TConcurrentLinearBulkObjectAllocator<BlockAllocationTag>;
 	struct FAllocation
 	{
-		virtual ~FAllocation() = default;
+		AUTORTFM_OVERRIDE_MAY_DISABLE virtual ~FAllocation() = default;
 		FAllocation* Next = nullptr;
 	};
 
