@@ -17,7 +17,6 @@ distribute it. Output is byte-identical to the previous redirected form.
  3 files changed, 35 insertions(+), 15 deletions(-)
 
 diff --git a/compiler-rt/lib/dfsan/CMakeLists.txt b/compiler-rt/lib/dfsan/CMakeLists.txt
-index 37c386d2de1f..3d56d139bf83 100644
 --- a/compiler-rt/lib/dfsan/CMakeLists.txt
 +++ b/compiler-rt/lib/dfsan/CMakeLists.txt
 @@ -62,11 +62,12 @@ add_custom_command(OUTPUT ${dfsan_abilist_filename}
@@ -38,7 +37,6 @@ index 37c386d2de1f..3d56d139bf83 100644
  add_dependencies(dfsan dfsan_abilist)
  install(FILES ${dfsan_abilist_filename}
 diff --git a/llvm/cmake/modules/AddLLVM.cmake b/llvm/cmake/modules/AddLLVM.cmake
-index d3e9377c8d2f..f58d6dab57a6 100644
 --- a/llvm/cmake/modules/AddLLVM.cmake
 +++ b/llvm/cmake/modules/AddLLVM.cmake
 @@ -101,8 +101,14 @@ endfunction()
@@ -97,7 +95,6 @@ index d3e9377c8d2f..f58d6dab57a6 100644
        VERBATIM
        COMMENT "Creating export file for ${target_name}")
 diff --git a/llvm/tools/llvm-shlib/CMakeLists.txt b/llvm/tools/llvm-shlib/CMakeLists.txt
-index ede3c5034e04..0efa57995cc2 100644
 --- a/llvm/tools/llvm-shlib/CMakeLists.txt
 +++ b/llvm/tools/llvm-shlib/CMakeLists.txt
 @@ -108,8 +108,16 @@ if(LLVM_BUILD_LLVM_C_DYLIB AND NOT MSVC)

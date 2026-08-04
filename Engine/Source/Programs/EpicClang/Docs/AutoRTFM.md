@@ -1,6 +1,6 @@
 # AutoRTFM Compiler Design
 
-Last updated: 2026-07-17
+Last updated: 2026-07-27
 
 This document describes the Clang and LLVM modifications that implement AutoRTFM's
 compiler instrumentation. For a user-facing overview of AutoRTFM (open/closed code,
@@ -95,9 +95,12 @@ Source Code
     |  Sema::ActOnFinishFunctionBody → ModeTracker::RecordFunctionBody
     |     (CFG-based call-edge harvest + open-only-block detection per function)
     |  Sema::ActOnEndOfTranslationUnit → ModeTracker::Finalize
-    |     (resolves/freezes the remainder of infer functions never queried on
-    |      demand; external -autortfm-mappings disable overrides applied; validates
-    |      enabled→disabled calls and emits standard Clang diagnostics)
+    |     (runs for complete TUs and for prefix TUs, i.e. precompiled-header
+    |      builds; records reachable bodies the hook above never saw; resolves
+    |      the remainder of infer functions, freezing disable always and enable
+    |      only on a complete closure; applies external -autortfm-mappings
+    |      disable overrides; validates enabled→disabled calls; stamps what it
+    |      settled onto the declarations when an AST file is being produced)
     |  __autortfm_get_mode constant evaluation and CodeGen query the same
     |     ModeTracker, which resolves each infer function on demand by driving its
     |     callee closure and freezing the result (never returns infer)
@@ -256,16 +259,26 @@ to accommodate these new values.
 **Mode resolution** (`clang/AutoRTFM/ModeResolution.cpp`):
 
 The frontend owns the entirety of AutoRTFM mode logic. A per-Translation-Unit
-`clang::AutoRTFM::ModeTracker` is allocated lazily on first request and torn down
-in Sema's destructor. It:
+`clang::AutoRTFM::ModeTracker` is constructed by Sema's constructor whenever
+`-fautortfm` is on, and torn down with that Sema. It:
 
 - Receives every function body via `Sema::ActOnFinishFunctionBody` →
-  `RecordFunctionBody(Sema&, FunctionDecl*, Stmt*)`. The body is walked through
+  `RecordFunctionBody(FunctionDecl*, Stmt*)`. The body is walked through
   `clang::CFG` (with `AddImplicitDtors` + `AddTemporaryDtors`) and a `CallEdgeCollector`
   to gather direct call edges, including implicit constructor calls
   (`CXXConstructExpr`) and CFG-injected destructor edges
   (`CFGAutomaticObjDtor` / `CFGTemporaryDtor`). Lambda call operators are NOT walked
   here (they are recorded separately when their own definitions finish).
+- Recovers, at `Finalize`, the bodies this hook never sees, via
+  `RecordReachableBodies`. It walks outward from the recorded call graph and
+  records any reachable callee that has a body but no entry, until the reachable
+  set is closed. Two kinds arrive that way: an implicit special member, which
+  Sema's `DefineImplicit*` paths synthesize without calling
+  `ActOnFinishFunctionBody`, and a body deserialized from an AST file (a
+  precompiled header or a C++20 module), which is parsed only once, while that
+  file is produced. Only reachable callees are pulled in, so the deserialization
+  cost is proportional to what the translation unit uses rather than to the size
+  of the AST file. See `Lit/AutoRTFM/Disable/Function/PrecompiledHeader.cpp`.
 - Computes per-call `Guarded` flags by:
   - Detecting open-only basic blocks via CFG dominance from guard conditions
     (`if (autortfm_is_closed()) ...`, `if (autortfm_is_context_status(on_track))`,
@@ -282,7 +295,7 @@ in Sema's destructor. It:
     flow.
 - Resolves modes on demand, closure-locally, and once. `ResolveMode(FD)` returns
   the final mode for a FunctionDecl and never returns `infer`. It:
-  1. Returns immediately if `FD` is already frozen (has a final side-table entry)
+  1. Returns immediately if `FD` is already frozen (has a final `ResolvedModes` entry)
      or has a non-`infer` declared mode (`GetMode`, or an external `disable`
      mapping).
   2. Otherwise *drives* `FD`'s transitive callee closure to a recorded state,
@@ -303,7 +316,7 @@ in Sema's destructor. It:
      closure's `called-by` graph. Every remaining member becomes `enable`.
      Mutually recursive `infer` functions are resolved together as one closure,
      so the path never returns `infer`.
-  4. Freezes every closure member's result into the side table, immutably, *when
+  4. Freezes every closure member's result into `ResolvedModes`, immutably, *when
      the closure was complete*. A function's mode depends only on its transitive
      callee closure - a property of the source, not of instantiation or emission
      order - so a complete closure yields the same answer on every query: the
@@ -312,13 +325,71 @@ in Sema's destructor. It:
      value is returned as a sound provisional answer but is *not* frozen, so a
      later query (once the missing body is recorded) or `Finalize` resolves it on
      the full closure. `Finalize` resolves and freezes the global remainder
-     (functions never queried, now with a complete call graph) before validation.
+     (functions never queried) before validation.
+
+     The two answers freeze differently. `disable` always comes from a callee
+     already known to be disabled, so nothing learned later can take it back.
+     `enable` is the *absence* of any reachable disable, so it is only frozen on
+     a complete closure. `ComputeIncompleteMembers` selects the members to leave
+     unfrozen: those with an unguarded edge to a callee whose mode `GetMode`
+     cannot decide or to an `infer` callee with no recorded body, plus
+     everything reaching one of those through the called-by graph. This applies
+     where the graph can still grow, meaning an on-demand query or a prefix. The
+     `Finalize` of a complete translation unit freezes everything instead: its
+     pending instantiations and `RecordReachableBodies` have run, so a callee it
+     cannot decide is one nothing later can decide either, and leaving the
+     member at `infer` would only hide it from the validators that skip `infer`.
 - Applies external mapping files (`-autortfm-mappings`) lazily via
   `ApplyExternalMappings`. The same parser
   (`llvm/AutoRTFM/ParseExternalMappings.cpp`) is shared with the LLVM-side
   InstrumentationPass. Functions whose mangled name matches a `disable` entry
-  are stamped to `disable` in the side table; the open-to-closed rewrite
+  are stamped to `disable` in `ResolvedModes`; the open-to-closed rewrite
   mappings are still applied by the LLVM-side InstrumentationPass.
+- Distinguishes *frozen* from *decided*. `HasFrozenMode` means an answer has been
+  written, into `ResolvedModes` or as an `AutoRTFMResolvedMode` attribute from an
+  AST file. `IsDecidedMode` is that plus "the declaration fixes a non-`infer`
+  mode", and is the test to use before relying on a mode, since most functions are
+  decided without ever being frozen.
+- Runs `Finalize` for a *prefix* translation unit, the precompiled-header
+  compilation, as well as for a complete one. A prefix is the only point at which
+  its bodies are visible, so validating there reports each violation once instead
+  of once per consumer. Clangd's preamble is a prefix, so header violations
+  surface as preamble diagnostics.
+
+  A prefix has not read its main file, defined vtables, or, without
+  `-fpch-instantiate-templates`, run pending instantiations, so its call graph is
+  partial and only verdicts resting on settled facts are reached there. Infer
+  resolution freezes `enable` only over a complete closure.
+  `ValidateDisabledCalls` needs an `enable` caller, and an inferred caller with an
+  unguarded `disable` edge resolves to `disable` by that edge and is exempt.
+  `ValidateCallerMustBeEnabled` reads only unconditionally declared modes and
+  `ValidateVirtualOverrideModes` skips `infer`. `ValidateInferBodies` is deferred
+  to consumers, since a body the headers only declare is routinely defined by one.
+- Stamps what this translation unit settled onto the declarations via
+  `StampSettledFacts` when an AST file is about to be produced, so for a prefix or
+  a clang module. This is sound because a mode depends only on the transitive
+  callee closure, which cannot differ between translation units. Three implicit,
+  spelling-less attributes carry the facts, and `Sema::InstantiateAttrs` skips all
+  three so none travels from a template pattern to a specialization needing its
+  own answer.
+  - `AutoRTFMResolvedMode(mode)` carries the derived mode. `CurrentMode` adopts it
+    after the external-mapping check, so a mapping still overrides it, and a mode
+    that came *from* a mapping is never stamped.
+  - `AutoRTFMInferredDisableReason(callee)` names the callee a derived `disable`
+    came from. `InferredDisableReasonOf` falls back to it so the diagnostic names
+    the explicitly disabled root rather than an `AUTORTFM_INFER` declaration.
+  - `AutoRTFMValidated` records that every outgoing edge was decided, so a
+    consumer neither re-records nor re-validates the body. It is transitive, since
+    a consumer skips a marked body rather than walking through it. Guaranteed-open
+    edges count, `ValidateCallerMustBeEnabled` and `ValidateInferBodies` both
+    reading them. Nothing is marked if any validator was switched off.
+
+  The marks assume a consumer is compiled with the same `-autortfm-mappings` set
+  as the AST file was, and `AutoRTFMFunctionMappingFiles` is not a `LANGOPT` that
+  `ASTReader` compares. A consumer that adds a `disable` entry the file lacks
+  still reads the right *mode*, `CurrentMode` checking the mappings first, but
+  does not re-validate a marked body against it.
+
 - Validates the call graph at `Sema::ActOnEndOfTranslationUnit` (via
   `Finalize`). For each unguarded call edge from an AutoRTFM-enabled function to
   a disabled function, emits a primary `err_autortfm_call_disabled_from_enabled`

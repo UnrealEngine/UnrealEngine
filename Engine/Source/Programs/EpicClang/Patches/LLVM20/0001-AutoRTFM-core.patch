@@ -3,10 +3,10 @@ Subject: AutoRTFM core
 ---
  clang/include/clang/AST/ASTContext.h          |  9 ++
  clang/include/clang/AST/Stmt.h                |  2 +-
- clang/include/clang/Basic/Attr.td             | 49 +++++++++++
+ clang/include/clang/Basic/Attr.td             | 93 +++++++++++++++++++
  .../include/clang/Basic/DiagnosticASTKinds.td | 22 +++++
  .../clang/Basic/DiagnosticFrontendKinds.td    |  3 +
- .../clang/Basic/DiagnosticSemaKinds.td        | 86 +++++++++++++++++++
+ .../clang/Basic/DiagnosticSemaKinds.td        | 86 +++++++++++++++++
  clang/include/clang/Basic/Features.def        |  3 +
  clang/include/clang/Basic/LangOptions.def     |  1 +
  clang/include/clang/Basic/LangOptions.h       |  6 ++
@@ -14,28 +14,28 @@ Subject: AutoRTFM core
  clang/include/clang/Basic/TokenKinds.def      |  4 +
  clang/include/clang/Driver/Options.td         | 11 +++
  clang/include/clang/Sema/Sema.h               |  9 ++
- clang/lib/AST/CMakeLists.txt                  |  5 ++
+ clang/lib/AST/CMakeLists.txt                  |  5 +
  clang/lib/AST/ComputeDependence.cpp           |  2 +
  clang/lib/AST/ExprConstant.cpp                | 13 +++
  clang/lib/AST/ItaniumMangle.cpp               | 16 ++++
  clang/lib/Analysis/CFG.cpp                    |  6 +-
  clang/lib/CodeGen/BackendUtil.cpp             | 14 +++
  clang/lib/CodeGen/CGCall.cpp                  | 33 +++++++
- clang/lib/CodeGen/CGDeclCXX.cpp               | 20 +++++
+ clang/lib/CodeGen/CGDeclCXX.cpp               | 20 ++++
  clang/lib/CodeGen/CMakeLists.txt              |  2 +
- clang/lib/CodeGen/CodeGenModule.cpp           |  5 ++
+ clang/lib/CodeGen/CodeGenModule.cpp           |  5 +
  clang/lib/Driver/ToolChain.cpp                |  3 +-
- clang/lib/Driver/ToolChains/Clang.cpp         |  5 ++
+ clang/lib/Driver/ToolChains/Clang.cpp         |  5 +
  clang/lib/Frontend/InitPreprocessor.cpp       |  3 +
  clang/lib/Parse/ParseExpr.cpp                 | 16 +++-
  clang/lib/Parse/ParseExprCXX.cpp              | 16 +++-
- clang/lib/Sema/Sema.cpp                       | 18 ++++
- clang/lib/Sema/SemaDecl.cpp                   | 54 ++++++++++++
- clang/lib/Sema/SemaDeclAttr.cpp               | 25 ++++++
+ clang/lib/Sema/Sema.cpp                       | 28 ++++++
+ clang/lib/Sema/SemaDecl.cpp                   | 54 +++++++++++
+ clang/lib/Sema/SemaDeclAttr.cpp               | 25 +++++
  clang/lib/Sema/SemaExpr.cpp                   | 16 +++-
  clang/lib/Sema/SemaLambda.cpp                 |  7 ++
  clang/lib/Sema/SemaOverload.cpp               |  9 ++
- .../lib/Sema/SemaTemplateInstantiateDecl.cpp  | 73 ++++++++++++++++
+ .../lib/Sema/SemaTemplateInstantiateDecl.cpp  | 86 +++++++++++++++++
  lld/COFF/InputFiles.cpp                       | 38 +++++++-
  llvm/include/llvm/Bitcode/LLVMBitCodes.h      |  3 +
  llvm/include/llvm/IR/Attributes.td            |  4 +
@@ -54,10 +54,9 @@ Subject: AutoRTFM core
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  .../Instrumentation/MemorySanitizer.cpp       |  2 +-
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 53 files changed, 666 insertions(+), 20 deletions(-)
+ 53 files changed, 733 insertions(+), 20 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
-index 65be782c1ba4..763c33b33619 100644
 --- a/clang/include/clang/AST/ASTContext.h
 +++ b/clang/include/clang/AST/ASTContext.h
 @@ -113,6 +113,10 @@ class VarTemplateDecl;
@@ -84,7 +83,6 @@ index 65be782c1ba4..763c33b33619 100644
    interp::Context &getInterpContext();
  
 diff --git a/clang/include/clang/AST/Stmt.h b/clang/include/clang/AST/Stmt.h
-index 405c6166adb1..bbb620ac0d83 100644
 --- a/clang/include/clang/AST/Stmt.h
 +++ b/clang/include/clang/AST/Stmt.h
 @@ -531,7 +531,7 @@ protected:
@@ -97,10 +95,9 @@ index 405c6166adb1..bbb620ac0d83 100644
      unsigned IsType : 1; // true if operand is a type, false if an expression.
    };
 diff --git a/clang/include/clang/Basic/Attr.td b/clang/include/clang/Basic/Attr.td
-index 2a3a29bd2ee1..39f72a6aacd3 100644
 --- a/clang/include/clang/Basic/Attr.td
 +++ b/clang/include/clang/Basic/Attr.td
-@@ -2177,6 +2177,55 @@ def NoConvergent : InheritableAttr {
+@@ -2177,6 +2177,99 @@ def NoConvergent : InheritableAttr {
  
  def : MutualExclusions<[Convergent, NoConvergent]>;
  
@@ -153,11 +150,54 @@ index 2a3a29bd2ee1..39f72a6aacd3 100644
 +  let PragmaAttributeSupport = 1;
 +}
 +
++def AutoRTFMResolvedMode : InheritableAttr {
++  // This attribute has no spellings as it is only ever created implicitly.
++  // It carries the AutoRTFM mode that inference settled on for a function
++  // whose body lives in an AST file, stamped there while that file was
++  // produced. A mode depends only on the transitive callee closure, which is
++  // a property of the source, so a frozen answer is the same in every
++  // translation unit and a consumer can read it here instead of re-deriving
++  // it from a call graph it would first have to rebuild.
++  let Spellings = [];
++  let Args = [UnsignedArgument<"Mode">];
++  let Subjects = SubjectList<[Function]>;
++  let SemaHandler = 0;
++  let Documentation = [InternalOnly];
++}
++
++def AutoRTFMInferredDisableReason : InheritableAttr {
++  // This attribute has no spellings as it is only ever created implicitly.
++  // It names the callee whose own disabled mode is why inference settled on
++  // `disable` for the annotated function, and accompanies an
++  // AutoRTFMResolvedMode carrying that answer. Following the reason from one
++  // function to the next reaches the explicitly disabled function at the root,
++  // which is what the disabled-call diagnostic reports as the cause. Without
++  // it a consumer that reads a mode out of an AST file, rather than deriving
++  // it, has no way to name anything but the immediate callee.
++  let Spellings = [];
++  let Args = [DeclArgument<Function, "Reason">];
++  let Subjects = SubjectList<[Function]>;
++  let SemaHandler = 0;
++  let Documentation = [InternalOnly];
++}
++
++def AutoRTFMValidated : InheritableAttr {
++  // This attribute has no spellings as it is only ever created implicitly.
++  // It marks a function whose outgoing call edges were all decidable, and were
++  // decided, while the AST file that owns its body was produced, and for which
++  // the same holds of everything reachable from it. Consumers of that file
++  // neither re-record nor re-validate such a body, and do not walk through it
++  // looking for one that still needs either.
++  let Spellings = [];
++  let Subjects = SubjectList<[Function]>;
++  let SemaHandler = 0;
++  let Documentation = [InternalOnly];
++}
++
  def NoInline : DeclOrStmtAttr {
    let Spellings = [CustomKeyword<"__noinline__">, GCC<"noinline">,
                     CXX11<"clang", "noinline">, C23<"clang", "noinline">,
 diff --git a/clang/include/clang/Basic/DiagnosticASTKinds.td b/clang/include/clang/Basic/DiagnosticASTKinds.td
-index ac53778339a2..d7dcabc0d076 100644
 --- a/clang/include/clang/Basic/DiagnosticASTKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticASTKinds.td
 @@ -1041,4 +1041,26 @@ def warn_unpacked_field
@@ -188,7 +228,6 @@ index ac53778339a2..d7dcabc0d076 100644
 +  "__autortfm_declcall can only be used with a call expression">;
  }
 diff --git a/clang/include/clang/Basic/DiagnosticFrontendKinds.td b/clang/include/clang/Basic/DiagnosticFrontendKinds.td
-index f3593f531334..bfd59046d8ae 100644
 --- a/clang/include/clang/Basic/DiagnosticFrontendKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticFrontendKinds.td
 @@ -386,4 +386,7 @@ def warn_hlsl_langstd_minimal :
@@ -200,7 +239,6 @@ index f3593f531334..bfd59046d8ae 100644
 +
  }
 diff --git a/clang/include/clang/Basic/DiagnosticSemaKinds.td b/clang/include/clang/Basic/DiagnosticSemaKinds.td
-index 7180447e250c..42a39a9dc3b6 100644
 --- a/clang/include/clang/Basic/DiagnosticSemaKinds.td
 +++ b/clang/include/clang/Basic/DiagnosticSemaKinds.td
 @@ -12908,4 +12908,90 @@ def err_acc_update_as_body
@@ -295,7 +333,6 @@ index 7180447e250c..42a39a9dc3b6 100644
 +
  } // end of sema component.
 diff --git a/clang/include/clang/Basic/Features.def b/clang/include/clang/Basic/Features.def
-index c82b6d9b5f6c..f774e01b9752 100644
 --- a/clang/include/clang/Basic/Features.def
 +++ b/clang/include/clang/Basic/Features.def
 @@ -316,5 +316,8 @@ FEATURE(cxx_abi_relative_vtable, LangOpts.CPlusPlus && LangOpts.RelativeCXXABIVT
@@ -308,7 +345,6 @@ index c82b6d9b5f6c..f774e01b9752 100644
  #undef EXTENSION
  #undef FEATURE
 diff --git a/clang/include/clang/Basic/LangOptions.def b/clang/include/clang/Basic/LangOptions.def
-index 1bcec212fd33..d3329ec3445c 100644
 --- a/clang/include/clang/Basic/LangOptions.def
 +++ b/clang/include/clang/Basic/LangOptions.def
 @@ -158,6 +158,7 @@ LANGOPT(NoBuiltin         , 1, 0, "disable builtin functions")
@@ -320,7 +356,6 @@ index 1bcec212fd33..d3329ec3445c 100644
  LANGOPT(DllExportInlines  , 1, 1, "dllexported classes dllexport inline methods")
  LANGOPT(RelaxedTemplateTemplateArgs, 1, 1, "C++17 relaxed matching of template template arguments")
 diff --git a/clang/include/clang/Basic/LangOptions.h b/clang/include/clang/Basic/LangOptions.h
-index 16c35bcf4933..c2c4bc9e8d8b 100644
 --- a/clang/include/clang/Basic/LangOptions.h
 +++ b/clang/include/clang/Basic/LangOptions.h
 @@ -534,6 +534,12 @@ public:
@@ -337,7 +372,6 @@ index 16c35bcf4933..c2c4bc9e8d8b 100644
  
    CoreFoundationABI CFRuntime = CoreFoundationABI::Unspecified;
 diff --git a/clang/include/clang/Basic/Sanitizers.def b/clang/include/clang/Basic/Sanitizers.def
-index f234488eaa80..f8dbbbb1f0b3 100644
 --- a/clang/include/clang/Basic/Sanitizers.def
 +++ b/clang/include/clang/Basic/Sanitizers.def
 @@ -196,6 +196,9 @@ SANITIZER_GROUP("bounds", Bounds, ArrayBounds | LocalBounds)
@@ -351,7 +385,6 @@ index f234488eaa80..f8dbbbb1f0b3 100644
  // can be used to disable all the sanitizers.
  SANITIZER_GROUP("all", All, ~SanitizerMask())
 diff --git a/clang/include/clang/Basic/TokenKinds.def b/clang/include/clang/Basic/TokenKinds.def
-index 8902a20b07ff..93a774c51876 100644
 --- a/clang/include/clang/Basic/TokenKinds.def
 +++ b/clang/include/clang/Basic/TokenKinds.def
 @@ -793,6 +793,10 @@ KEYWORD(__builtin_bit_cast               , KEYALL)
@@ -366,7 +399,6 @@ index 8902a20b07ff..93a774c51876 100644
  // The "EMPTY ## X" is used to prevent early macro-expansion of the keyword.
  #ifndef KEYWORD_ATTRIBUTE
 diff --git a/clang/include/clang/Driver/Options.td b/clang/include/clang/Driver/Options.td
-index 02e5c4cbb4bf..d4b31cc81dea 100644
 --- a/clang/include/clang/Driver/Options.td
 +++ b/clang/include/clang/Driver/Options.td
 @@ -1704,6 +1704,17 @@ defm coro_aligned_allocation : BoolFOption<"coro-aligned-allocation",
@@ -388,7 +420,6 @@ index 02e5c4cbb4bf..d4b31cc81dea 100644
    LangOpts<"ExperimentalLibrary">, DefaultFalse,
    PosFlag<SetTrue, [], [ClangOption, CC1Option, CLOption],
 diff --git a/clang/include/clang/Sema/Sema.h b/clang/include/clang/Sema/Sema.h
-index d8cc0171c22c..dcc8b095f1ae 100644
 --- a/clang/include/clang/Sema/Sema.h
 +++ b/clang/include/clang/Sema/Sema.h
 @@ -193,6 +193,10 @@ class UnresolvedSetImpl;
@@ -415,7 +446,6 @@ index d8cc0171c22c..dcc8b095f1ae 100644
    /// initialized but before it parses anything.
    void Initialize();
 diff --git a/clang/lib/AST/CMakeLists.txt b/clang/lib/AST/CMakeLists.txt
-index cb13c5225b71..7f27c7f6abf3 100644
 --- a/clang/lib/AST/CMakeLists.txt
 +++ b/clang/lib/AST/CMakeLists.txt
 @@ -133,6 +133,11 @@ add_clang_library(clangAST
@@ -431,7 +461,6 @@ index cb13c5225b71..7f27c7f6abf3 100644
    clangBasic
    clangLex
 diff --git a/clang/lib/AST/ComputeDependence.cpp b/clang/lib/AST/ComputeDependence.cpp
-index 07c4419e3cf4..8975e8889767 100644
 --- a/clang/lib/AST/ComputeDependence.cpp
 +++ b/clang/lib/AST/ComputeDependence.cpp
 @@ -89,6 +89,8 @@ ExprDependence clang::computeDependence(UnaryExprOrTypeTraitExpr *E) {
@@ -444,7 +473,6 @@ index 07c4419e3cf4..8975e8889767 100644
      return Deps;
    if ((Deps & ExprDependence::Value) && (Deps & ExprDependence::Instantiation))
 diff --git a/clang/lib/AST/ExprConstant.cpp b/clang/lib/AST/ExprConstant.cpp
-index 209b269122a8..6c0da44aee2a 100644
 --- a/clang/lib/AST/ExprConstant.cpp
 +++ b/clang/lib/AST/ExprConstant.cpp
 @@ -49,6 +49,7 @@
@@ -475,7 +503,6 @@ index 209b269122a8..6c0da44aee2a 100644
  
    llvm_unreachable("unknown expr/type trait");
 diff --git a/clang/lib/AST/ItaniumMangle.cpp b/clang/lib/AST/ItaniumMangle.cpp
-index f84ccefd34ca..740872125f83 100644
 --- a/clang/lib/AST/ItaniumMangle.cpp
 +++ b/clang/lib/AST/ItaniumMangle.cpp
 @@ -5376,6 +5376,22 @@ recurse:
@@ -502,7 +529,6 @@ index f84ccefd34ca..740872125f83 100644
      break;
    }
 diff --git a/clang/lib/Analysis/CFG.cpp b/clang/lib/Analysis/CFG.cpp
-index 304bbb2b422c..792694f2b5e6 100644
 --- a/clang/lib/Analysis/CFG.cpp
 +++ b/clang/lib/Analysis/CFG.cpp
 @@ -2023,7 +2023,7 @@ void CFGBuilder::addImplicitDtorsForDestructor(const CXXDestructorDecl *DD) {
@@ -533,7 +559,6 @@ index 304bbb2b422c..792694f2b5e6 100644
          appendMemberDtor(Block, FI);
        }
 diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.cpp
-index 3e65eeb3755d..b30ba6f752b2 100644
 --- a/clang/lib/CodeGen/BackendUtil.cpp
 +++ b/clang/lib/CodeGen/BackendUtil.cpp
 @@ -22,6 +22,7 @@
@@ -565,7 +590,6 @@ index 3e65eeb3755d..b30ba6f752b2 100644
        addKCFIPass(TargetTriple, LangOpts, PB);
      }
 diff --git a/clang/lib/CodeGen/CGCall.cpp b/clang/lib/CodeGen/CGCall.cpp
-index f790e78cd55a..ae9d2da8826d 100644
 --- a/clang/lib/CodeGen/CGCall.cpp
 +++ b/clang/lib/CodeGen/CGCall.cpp
 @@ -25,6 +25,7 @@
@@ -630,7 +654,6 @@ index f790e78cd55a..ae9d2da8826d 100644
    // indirect call, add the "guard_nocf" attribute to this call to indicate that
    // Control Flow Guard checks should not be added, even if the call is inlined.
 diff --git a/clang/lib/CodeGen/CGDeclCXX.cpp b/clang/lib/CodeGen/CGDeclCXX.cpp
-index 1c2fecea1a6a..c19fa931ef19 100644
 --- a/clang/lib/CodeGen/CGDeclCXX.cpp
 +++ b/clang/lib/CodeGen/CGDeclCXX.cpp
 @@ -17,6 +17,7 @@
@@ -682,7 +705,6 @@ index 1c2fecea1a6a..c19fa931ef19 100644
  
  /// Create a stub function, suitable for being passed to atexit,
 diff --git a/clang/lib/CodeGen/CMakeLists.txt b/clang/lib/CodeGen/CMakeLists.txt
-index 868ec847b963..6c6f7276af7f 100644
 --- a/clang/lib/CodeGen/CMakeLists.txt
 +++ b/clang/lib/CodeGen/CMakeLists.txt
 @@ -143,6 +143,8 @@ add_clang_library(clangCodeGen
@@ -695,7 +717,6 @@ index 868ec847b963..6c6f7276af7f 100644
    vt_gen
    intrinsics_gen
 diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
-index eb8d3ceeeba4..6899d1ae143e 100644
 --- a/clang/lib/CodeGen/CodeGenModule.cpp
 +++ b/clang/lib/CodeGen/CodeGenModule.cpp
 @@ -37,6 +37,7 @@
@@ -725,7 +746,6 @@ index eb8d3ceeeba4..6899d1ae143e 100644
  
  void CodeGenModule::addUsedGlobal(llvm::GlobalValue *GV) {
 diff --git a/clang/lib/Driver/ToolChain.cpp b/clang/lib/Driver/ToolChain.cpp
-index acf9d264d631..7385c91005bc 100644
 --- a/clang/lib/Driver/ToolChain.cpp
 +++ b/clang/lib/Driver/ToolChain.cpp
 @@ -1475,7 +1475,8 @@ SanitizerMask ToolChain::getSupportedSanitizers() const {
@@ -739,7 +759,6 @@ index acf9d264d631..7385c91005bc 100644
        getTriple().getArch() == llvm::Triple::x86_64 ||
        getTriple().getArch() == llvm::Triple::arm ||
 diff --git a/clang/lib/Driver/ToolChains/Clang.cpp b/clang/lib/Driver/ToolChains/Clang.cpp
-index 57b7d2bd4698..318fbe8ea4dd 100644
 --- a/clang/lib/Driver/ToolChains/Clang.cpp
 +++ b/clang/lib/Driver/ToolChains/Clang.cpp
 @@ -7497,6 +7497,11 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
@@ -755,7 +774,6 @@ index 57b7d2bd4698..318fbe8ea4dd 100644
    Args.addOptOutFlag(CmdArgs, options::OPT_fassume_sane_operator_new,
                       options::OPT_fno_assume_sane_operator_new);
 diff --git a/clang/lib/Frontend/InitPreprocessor.cpp b/clang/lib/Frontend/InitPreprocessor.cpp
-index 17f624e96453..6aaf8f9b965d 100644
 --- a/clang/lib/Frontend/InitPreprocessor.cpp
 +++ b/clang/lib/Frontend/InitPreprocessor.cpp
 @@ -389,6 +389,9 @@ static void InitializeStandardPredefinedMacros(const TargetInfo &TI,
@@ -769,7 +787,6 @@ index 17f624e96453..6aaf8f9b965d 100644
      Builder.defineMacro("__hlsl_clang");
      // HLSL Version
 diff --git a/clang/lib/Parse/ParseExpr.cpp b/clang/lib/Parse/ParseExpr.cpp
-index 2fab1dfed4a0..2880f18d929f 100644
 --- a/clang/lib/Parse/ParseExpr.cpp
 +++ b/clang/lib/Parse/ParseExpr.cpp
 @@ -1545,6 +1545,8 @@ ExprResult Parser::ParseCastExpression(CastParseKind ParseKind,
@@ -817,7 +834,6 @@ index 2fab1dfed4a0..2880f18d929f 100644
      break;
    }
 diff --git a/clang/lib/Parse/ParseExprCXX.cpp b/clang/lib/Parse/ParseExprCXX.cpp
-index 33a90e0cb8a4..fea177fbda4b 100644
 --- a/clang/lib/Parse/ParseExprCXX.cpp
 +++ b/clang/lib/Parse/ParseExprCXX.cpp
 @@ -1452,11 +1452,19 @@ ExprResult Parser::ParseLambdaExpressionAfterIntroducer(
@@ -845,7 +861,6 @@ index 33a90e0cb8a4..fea177fbda4b 100644
  
    TypeResult TrailingReturnType;
 diff --git a/clang/lib/Sema/Sema.cpp b/clang/lib/Sema/Sema.cpp
-index e0eac690e6e6..840dfa5f2ce2 100644
 --- a/clang/lib/Sema/Sema.cpp
 +++ b/clang/lib/Sema/Sema.cpp
 @@ -12,6 +12,7 @@
@@ -890,12 +905,28 @@ index e0eac690e6e6..840dfa5f2ce2 100644
 +    // infer-resolution pass, apply external mappings, and emit any
 +    // enabled->disabled-call diagnostics.
 +    if (AutoRTFMModeTracker)
-+      AutoRTFMModeTracker->Finalize(*this);
++      AutoRTFMModeTracker->Finalize();
    } else {
      // If we are building a TU prefix for serialization, it is safe to transfer
      // these over, even though they are not parsed. The end of the TU should be
+@@ -1207,6 +1225,16 @@ void Sema::ActOnEndOfTranslationUnit() {
+       llvm::TimeTraceScope TimeScope("PerformPendingInstantiations");
+       PerformPendingInstantiations();
+     }
++
++    // The function bodies parsed into this prefix are never parsed again:
++    // every consumer of the resulting AST file deserializes them without
++    // replaying a parser action, so ActOnFinishFunctionBody never fires for
++    // them there. This is the only point at which the frontend sees them, and
++    // validating here reports each violation once instead of once per
++    // consumer. Finalize decides only the verdicts that rest on settled facts,
++    // so the vtables and instantiations a prefix lacks cannot mislead it.
++    if (AutoRTFMModeTracker)
++      AutoRTFMModeTracker->Finalize();
+   }
+ 
+   DiagnoseUnterminatedPragmaAlignPack();
 diff --git a/clang/lib/Sema/SemaDecl.cpp b/clang/lib/Sema/SemaDecl.cpp
-index 41d5f9f2f342..e4cfa8d15fa8 100644
 --- a/clang/lib/Sema/SemaDecl.cpp
 +++ b/clang/lib/Sema/SemaDecl.cpp
 @@ -11,6 +11,7 @@
@@ -967,14 +998,13 @@ index 41d5f9f2f342..e4cfa8d15fa8 100644
 +  // tracker so the whole-TU infer-resolution pass (and on-demand
 +  // __autortfm_get_mode resolver) has the edges it needs.
 +  if (FD && Body && AutoRTFMModeTracker) {
-+    AutoRTFMModeTracker->RecordFunctionBody(*this, FD, Body);
++    AutoRTFMModeTracker->RecordFunctionBody(FD, Body);
 +  }
 +
    return dcl;
  }
  
 diff --git a/clang/lib/Sema/SemaDeclAttr.cpp b/clang/lib/Sema/SemaDeclAttr.cpp
-index f351663c6824..7103f217e0b9 100644
 --- a/clang/lib/Sema/SemaDeclAttr.cpp
 +++ b/clang/lib/Sema/SemaDeclAttr.cpp
 @@ -23,6 +23,7 @@
@@ -1017,7 +1047,6 @@ index f351663c6824..7103f217e0b9 100644
      handleNullableTypeAttr(S, D, AL);
      break;
 diff --git a/clang/lib/Sema/SemaExpr.cpp b/clang/lib/Sema/SemaExpr.cpp
-index 23d0f9532d4f..bd054d045234 100644
 --- a/clang/lib/Sema/SemaExpr.cpp
 +++ b/clang/lib/Sema/SemaExpr.cpp
 @@ -30,6 +30,7 @@
@@ -1074,7 +1103,6 @@ index 23d0f9532d4f..bd054d045234 100644
        assert(Param && "can't use default arguments without a known callee");
  
 diff --git a/clang/lib/Sema/SemaLambda.cpp b/clang/lib/Sema/SemaLambda.cpp
-index 981856fbf25a..c9a4707d17bd 100644
 --- a/clang/lib/Sema/SemaLambda.cpp
 +++ b/clang/lib/Sema/SemaLambda.cpp
 @@ -1830,6 +1830,13 @@ static void addFunctionPointerConversion(Sema &S, SourceRange IntroducerRange,
@@ -1092,7 +1120,6 @@ index 981856fbf25a..c9a4707d17bd 100644
  }
  
 diff --git a/clang/lib/Sema/SemaOverload.cpp b/clang/lib/Sema/SemaOverload.cpp
-index 16ecea67aea9..d120ace49723 100644
 --- a/clang/lib/Sema/SemaOverload.cpp
 +++ b/clang/lib/Sema/SemaOverload.cpp
 @@ -20,6 +20,7 @@
@@ -1126,7 +1153,6 @@ index 16ecea67aea9..d120ace49723 100644
                 Context.DeclarationNames.getCXXOperatorName(OO_Call), LParenLoc);
    OpLocInfo.setCXXOperatorNameRange(SourceRange(LParenLoc, RParenLoc));
 diff --git a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
-index 0c25b87439a9..267fd4dc53da 100644
 --- a/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
 +++ b/clang/lib/Sema/SemaTemplateInstantiateDecl.cpp
 @@ -265,6 +265,28 @@ static Expr *instantiateDependentFunctionAttrCondition(
@@ -1199,7 +1225,7 @@ index 0c25b87439a9..267fd4dc53da 100644
  // Constructs and adds to New a new instance of CUDALaunchBoundsAttr using
  // template A as the base and arguments from TemplateArgs.
  static void instantiateDependentCUDALaunchBoundsAttr(
-@@ -790,6 +846,23 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
+@@ -790,6 +846,36 @@ void Sema::InstantiateAttrs(const MultiLevelTemplateArgumentList &TemplateArgs,
        continue;
      }
  
@@ -1210,6 +1236,19 @@ index 0c25b87439a9..267fd4dc53da 100644
 +
 +    if (isa<AutoRTFMNoSanitizeAttr>(TmplAttr)) {
 +      New->addAttr(AutoRTFMNoSanitizeAttr::CreateImplicit(getASTContext()));
++      continue;
++    }
++
++    // These attributes record what one translation unit worked out about one
++    // particular function, not anything its author declared, so they must not
++    // travel from a template pattern to its specializations. Two
++    // specializations of one pattern legitimately have different callee
++    // closures and therefore different modes, so a copied attribute would hand
++    // all but one of them an answer computed for a different one. Nothing
++    // stamps a pattern today, and this keeps it that way. See
++    // StampSettledFacts in ModeResolution.cpp.
++    if (isa<AutoRTFMResolvedModeAttr, AutoRTFMInferredDisableReasonAttr,
++            AutoRTFMValidatedAttr>(TmplAttr)) {
 +      continue;
 +    }
 +
@@ -1224,7 +1263,6 @@ index 0c25b87439a9..267fd4dc53da 100644
              dyn_cast<CUDALaunchBoundsAttr>(TmplAttr)) {
        instantiateDependentCUDALaunchBoundsAttr(*this, TemplateArgs,
 diff --git a/lld/COFF/InputFiles.cpp b/lld/COFF/InputFiles.cpp
-index 7b105fb4c17a..4aa7c2a93eeb 100644
 --- a/lld/COFF/InputFiles.cpp
 +++ b/lld/COFF/InputFiles.cpp
 @@ -676,9 +676,43 @@ void ObjFile::handleComdatSelection(
@@ -1274,7 +1312,6 @@ index 7b105fb4c17a..4aa7c2a93eeb 100644
    case IMAGE_COMDAT_SELECT_SAME_SIZE:
      if (leaderChunk->getSize() != getSection(sym)->SizeOfRawData) {
 diff --git a/llvm/include/llvm/Bitcode/LLVMBitCodes.h b/llvm/include/llvm/Bitcode/LLVMBitCodes.h
-index 9eb38c3e4482..c466c8225762 100644
 --- a/llvm/include/llvm/Bitcode/LLVMBitCodes.h
 +++ b/llvm/include/llvm/Bitcode/LLVMBitCodes.h
 @@ -789,6 +789,9 @@ enum AttributeKindCodes {
@@ -1288,7 +1325,6 @@ index 9eb38c3e4482..c466c8225762 100644
  
  enum ComdatSelectionKindCodes {
 diff --git a/llvm/include/llvm/IR/Attributes.td b/llvm/include/llvm/IR/Attributes.td
-index 4396ec4d04c4..06e1b6e427f9 100644
 --- a/llvm/include/llvm/IR/Attributes.td
 +++ b/llvm/include/llvm/IR/Attributes.td
 @@ -473,3 +473,7 @@ def : MergeRule<"adjustCallerStackProbeSize">;
@@ -1300,7 +1336,6 @@ index 4396ec4d04c4..06e1b6e427f9 100644
 +def AutoRTFM : IntAttr<"autortfm", IntersectPreserve, [FnAttr]>;
 +def AutoRTFMNoSanitize : EnumAttr<"autortfm_no_sanitize", IntersectAnd, [FnAttr]>;
 diff --git a/llvm/include/llvm/IR/CallingConv.h b/llvm/include/llvm/IR/CallingConv.h
-index 55e32028e3ed..2c2875c71fdb 100644
 --- a/llvm/include/llvm/IR/CallingConv.h
 +++ b/llvm/include/llvm/IR/CallingConv.h
 @@ -270,6 +270,9 @@ namespace CallingConv {
@@ -1314,7 +1349,6 @@ index 55e32028e3ed..2c2875c71fdb 100644
      MaxID = 1023
    };
 diff --git a/llvm/lib/AsmParser/LLParser.cpp b/llvm/lib/AsmParser/LLParser.cpp
-index fa0079bac435..553c2d815e84 100644
 --- a/llvm/lib/AsmParser/LLParser.cpp
 +++ b/llvm/lib/AsmParser/LLParser.cpp
 @@ -1640,6 +1640,18 @@ bool LLParser::parseEnumAttribute(Attribute::AttrKind Attr, AttrBuilder &B,
@@ -1337,7 +1371,6 @@ index fa0079bac435..553c2d815e84 100644
      return parseRangeAttr(B);
    case Attribute::Initializes:
 diff --git a/llvm/lib/Bitcode/Reader/BitcodeReader.cpp b/llvm/lib/Bitcode/Reader/BitcodeReader.cpp
-index 551dfd4af88b..cf175092645d 100644
 --- a/llvm/lib/Bitcode/Reader/BitcodeReader.cpp
 +++ b/llvm/lib/Bitcode/Reader/BitcodeReader.cpp
 @@ -2252,6 +2252,10 @@ static Attribute::AttrKind getAttrFromCode(uint64_t Code) {
@@ -1361,7 +1394,6 @@ index 551dfd4af88b..cf175092645d 100644
            bool HasValue = (Record[i++] == 4);
            SmallString<64> KindStr;
 diff --git a/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp b/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp
-index 31c96400dd0f..5414bf3eb142 100644
 --- a/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp
 +++ b/llvm/lib/Bitcode/Writer/BitcodeWriter.cpp
 @@ -908,6 +908,10 @@ static uint64_t getAttrKindEncoding(Attribute::AttrKind Kind) {
@@ -1376,7 +1408,6 @@ index 31c96400dd0f..5414bf3eb142 100644
      return bitc::ATTR_KIND_NO_EXT;
    case Attribute::Captures:
 diff --git a/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp b/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp
-index 6ab6d18213ba..fd650f974631 100644
 --- a/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp
 +++ b/llvm/lib/CodeGen/TargetLoweringObjectFileImpl.cpp
 @@ -678,6 +678,15 @@ getELFSectionNameForGlobal(const GlobalObject *GO, SectionKind Kind,
@@ -1396,7 +1427,6 @@ index 6ab6d18213ba..fd650f974631 100644
      // For distinguishing between .text.${text-section-prefix}. (with trailing
      // dot) and .text.${function-name}
 diff --git a/llvm/lib/ExecutionEngine/Orc/TargetProcess/UnwindInfoManager.cpp b/llvm/lib/ExecutionEngine/Orc/TargetProcess/UnwindInfoManager.cpp
-index c0807115c839..05c819fd89bb 100644
 --- a/llvm/lib/ExecutionEngine/Orc/TargetProcess/UnwindInfoManager.cpp
 +++ b/llvm/lib/ExecutionEngine/Orc/TargetProcess/UnwindInfoManager.cpp
 @@ -50,7 +50,7 @@ llvm_orc_rt_alt_UnwindInfoManager_deregister(const char *Data, uint64_t Size) {
@@ -1409,7 +1439,6 @@ index c0807115c839..05c819fd89bb 100644
  static std::unique_ptr<UnwindInfoManager> Instance;
  static int (*RemoveFindDynamicUnwindSections)(void *) = nullptr;
 diff --git a/llvm/lib/IR/Attributes.cpp b/llvm/lib/IR/Attributes.cpp
-index ceb31856283c..91d8de25aebc 100644
 --- a/llvm/lib/IR/Attributes.cpp
 +++ b/llvm/lib/IR/Attributes.cpp
 @@ -22,6 +22,7 @@
@@ -1435,7 +1464,6 @@ index ceb31856283c..91d8de25aebc 100644
  }
  
 diff --git a/llvm/lib/Passes/PassBuilder.cpp b/llvm/lib/Passes/PassBuilder.cpp
-index 0918b1e5dd2c..1927b820aa20 100644
 --- a/llvm/lib/Passes/PassBuilder.cpp
 +++ b/llvm/lib/Passes/PassBuilder.cpp
 @@ -76,6 +76,7 @@
@@ -1447,7 +1475,6 @@ index 0918b1e5dd2c..1927b820aa20 100644
  #include "llvm/CodeGen/AtomicExpand.h"
  #include "llvm/CodeGen/BasicBlockSectionsProfileReader.h"
 diff --git a/llvm/lib/Passes/PassRegistry.def b/llvm/lib/Passes/PassRegistry.def
-index 0eb050c8adb0..fe89d26fbe6f 100644
 --- a/llvm/lib/Passes/PassRegistry.def
 +++ b/llvm/lib/Passes/PassRegistry.def
 @@ -47,6 +47,8 @@ MODULE_ALIAS_ANALYSIS("globals-aa", GlobalsAA())
@@ -1460,7 +1487,6 @@ index 0eb050c8adb0..fe89d26fbe6f 100644
  MODULE_PASS("annotation2metadata", Annotation2MetadataPass())
  MODULE_PASS("assign-guid", AssignGUIDPass())
 diff --git a/llvm/lib/Target/X86/X86CallingConv.td b/llvm/lib/Target/X86/X86CallingConv.td
-index 72b103b0bb0c..1edb06b29cf0 100644
 --- a/llvm/lib/Target/X86/X86CallingConv.td
 +++ b/llvm/lib/Target/X86/X86CallingConv.td
 @@ -1208,3 +1208,5 @@ def CSR_SysV64_RegCall_NoSSE : CalleeSavedRegs<(add RBX, RBP,
@@ -1470,7 +1496,6 @@ index 72b103b0bb0c..1edb06b29cf0 100644
 +
 +include "llvm/AutoRTFM/CallingConv.td"
 diff --git a/llvm/lib/Target/X86/X86RegisterInfo.cpp b/llvm/lib/Target/X86/X86RegisterInfo.cpp
-index 4faf8bca4f9e..e894785476f8 100644
 --- a/llvm/lib/Target/X86/X86RegisterInfo.cpp
 +++ b/llvm/lib/Target/X86/X86RegisterInfo.cpp
 @@ -324,6 +324,8 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
@@ -1492,7 +1517,6 @@ index 4faf8bca4f9e..e894785476f8 100644
      if (Is64Bit)
        return CSR_64_TLS_Darwin_RegMask;
 diff --git a/llvm/lib/Transforms/IPO/FunctionAttrs.cpp b/llvm/lib/Transforms/IPO/FunctionAttrs.cpp
-index 17f946e5acdf..5b60580ee77d 100644
 --- a/llvm/lib/Transforms/IPO/FunctionAttrs.cpp
 +++ b/llvm/lib/Transforms/IPO/FunctionAttrs.cpp
 @@ -33,6 +33,7 @@
@@ -1514,7 +1538,6 @@ index 17f946e5acdf..5b60580ee77d 100644
        // indirect call and omit it from the node set used below.
        Res.HasUnknownCall = true;
 diff --git a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
-index 5c437437fe36..89a52658de21 100644
 --- a/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
 +++ b/llvm/lib/Transforms/Instrumentation/CMakeLists.txt
 @@ -27,6 +27,17 @@ add_llvm_component_library(LLVMInstrumentation
@@ -1536,7 +1559,6 @@ index 5c437437fe36..89a52658de21 100644
    ${LLVM_MAIN_INCLUDE_DIR}/llvm/Transforms
  
 diff --git a/llvm/lib/Transforms/Instrumentation/MemorySanitizer.cpp b/llvm/lib/Transforms/Instrumentation/MemorySanitizer.cpp
-index 06f98439f78a..2c07a241fedf 100644
 --- a/llvm/lib/Transforms/Instrumentation/MemorySanitizer.cpp
 +++ b/llvm/lib/Transforms/Instrumentation/MemorySanitizer.cpp
 @@ -4702,7 +4702,7 @@ struct MemorySanitizerVisitor : public InstVisitor<MemorySanitizerVisitor> {
@@ -1549,7 +1571,6 @@ index 06f98439f78a..2c07a241fedf 100644
        break;
      }
 diff --git a/llvm/lib/Transforms/Utils/CodeExtractor.cpp b/llvm/lib/Transforms/Utils/CodeExtractor.cpp
-index 526132f5e533..3975cbaea90d 100644
 --- a/llvm/lib/Transforms/Utils/CodeExtractor.cpp
 +++ b/llvm/lib/Transforms/Utils/CodeExtractor.cpp
 @@ -924,6 +924,8 @@ Function *CodeExtractor::constructFunctionDeclaration(
