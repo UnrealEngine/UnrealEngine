@@ -4,7 +4,6 @@
 
 #include "UObject/GCObject.h"
 #include "Containers/StaticArray.h"
-#include "MassCoreTypes.h"
 #include "MassEntityTypes.h"
 #include "MassProcessingTypes.h"
 #include "MassObserverManager.h"
@@ -108,38 +107,21 @@ public:
 		{
 			UE_AUTORTFM_OPEN
 			{
-				const int32 PreviousCount = ScopedProcessingCount.fetch_add(1, std::memory_order_relaxed);
-				// A detector, not an airtight gate: only the scope performing the 0->1 transition gets checked, so an
-				// off-game-thread open that overlaps an already-open window nests silently and goes undetected. Every
-				// legitimate off-game-thread scope nests inside a window already opened on the game thread, so any
-				// firing indicates a real bug.
-				testableEnsureMsgf(PreviousCount > 0 || IsInGameThread()
-					, TEXT("Opening the first Mass processing scope of a window is only supported on the game thread. ")
-					  TEXT("Off-thread scopes must nest inside a window opened by the game thread."));
+				ScopedProcessingCount.fetch_add(1, std::memory_order_relaxed);
 			};
 			AutoRTFM::PushOnAbortHandler(this, [this]
 				{
-					ScopedProcessingCount.fetch_sub(1, std::memory_order_release);
+					ScopedProcessingCount.fetch_sub(1, std::memory_order_relaxed);
 				});
 		}
 		~FScopedProcessing()
 		{
 			UE_AUTORTFM_OPEN
 			{
-				// Release-order so a thread that observes the count reach 0 also observes all writes made under the scope.
-				ScopedProcessingCount.fetch_sub(1, std::memory_order_release);
+				ScopedProcessingCount.fetch_sub(1, std::memory_order_relaxed);
 			};
 			AutoRTFM::PopOnAbortHandler(this);
 		}
-
-		// Copying would decrement the counter on destruction without ever having incremented it, and the AutoRTFM
-		// abort-handler bookkeeping is keyed on `this`. Instances are only ever created via guaranteed-elision
-		// prvalue initialization from NewProcessingScope().
-		FScopedProcessing(const FScopedProcessing&) = delete;
-		FScopedProcessing(FScopedProcessing&&) = delete;
-		FScopedProcessing& operator=(const FScopedProcessing&) = delete;
-		FScopedProcessing& operator=(FScopedProcessing&&) = delete;
-
 	private:
 		std::atomic<int32>& ScopedProcessingCount;
 	};
@@ -958,41 +940,13 @@ public:
 	}
 
 	/**
-	 * Indicates whether any processing scope is currently open for this manager: processor execution, observer
-	 * execution, or a whole asynchronous phase window being in flight (including its tail, after the individual
-	 * processor tasks have finished but before deferred commands get flushed).
-	 * @note a false result does NOT mean entity data is quiescent - deferred command flushing restructures archetype
-	 *	data while IsProcessing() reads false (see IsFlushingCommands()). Code deciding between direct synchronous
-	 *	mutation and deferred commands should use RequiresDeferredCommands() instead.
+	 * Indicates whether there are processors out there performing operations on this instance of MassEntityManager.
+	 * Used to ensure that mutating operations (like entity destruction) are not performed while processors are running,
+	 * which rely on the assumption that the data layout doesn't change during calculations.
 	 */
 	bool IsProcessing() const
 	{
 		return ProcessingScopeCount > 0;
-	}
-
-	/**
-	 * Indicates the manager is inside FlushCommands, i.e. deferred commands are being executed and archetype data
-	 * may be undergoing structural changes on the game thread. Note that IsProcessing() is generally false during
-	 * this window (observers running as part of the flush do open transient processing scopes). Intended for
-	 * diagnostics and debug tooling; gameplay code deciding between direct calls and deferred commands should use
-	 * RequiresDeferredCommands() instead.
-	 */
-	bool IsFlushingCommands() const
-	{
-		return bCommandBufferFlushingInProgress;
-	}
-
-	/**
-	 * Authoritative answer to "must entity mutations be routed through the command buffer right now?". True when
-	 * processors are executing (IsProcessing()) or when called from any thread other than the game thread - direct
-	 * structural changes are only ever safe on the game thread while no processing is in flight. Synchronous mutation
-	 * from within command execution during FlushCommands (game thread by definition) is sanctioned and returns false.
-	 * @note Only a false returned on the game thread licenses direct synchronous mutation. The check-and-act pattern
-	 *	is sound there because processing windows can only be opened from the game thread.
-	 */
-	bool RequiresDeferredCommands() const
-	{
-		return !IsInGameThread() || IsProcessing();
 	}
 
 	FMassCommandBuffer& Defer() const

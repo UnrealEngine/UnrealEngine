@@ -107,26 +107,14 @@ void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FProcessing
 	}
 }
 
-// Keeps the owning EntityManager's processing scope open across the whole async dispatch-to-flush window
-// so IsProcessing() never transiently reads false mid-pipeline.
-struct FAsyncProcessingWindow
-{
-	explicit FAsyncProcessingWindow(FMassEntityManager& EntityManager)
-		: ProcessingScope(EntityManager.NewProcessingScope())
-	{}
-	FMassEntityManager::FScopedProcessing ProcessingScope;
-};
-
 struct FMassExecutorDoneTask
 {
-	FMassExecutorDoneTask(FMassExecutionContext&& InExecutionContext, TFunction<void()> InOnDoneNotification, TFunction<void()> InOnPreCommandFlushNotification, const FString& InDebugName, ENamedThreads::Type InDesiredThread
-		, TSharedPtr<FAsyncProcessingWindow> InWindow)
+	FMassExecutorDoneTask(FMassExecutionContext&& InExecutionContext, TFunction<void()> InOnDoneNotification, TFunction<void()> InOnPreCommandFlushNotification, const FString& InDebugName, ENamedThreads::Type InDesiredThread)
 		: ExecutionContext(InExecutionContext)
 		, OnDoneNotification(InOnDoneNotification)
 		, OnPreCommandFlushNotification(InOnPreCommandFlushNotification)
 		, DebugName(InDebugName)
 		, DesiredThread(InDesiredThread)
-		, Window(MoveTemp(InWindow))
 	{
 	}
 	static TStatId GetStatId()
@@ -157,11 +145,6 @@ struct FMassExecutorDoneTask
 
 		UE_LOGF(LogMass, VeryVerbose, "MassExecutor %ls tasks DONE", *DebugName);
 
-		// All per-processor tasks have completed (this task is prerequisite-gated on them), so releasing the window
-		// is expected to close the last processing scope. It has to happen before flushing deferred commands -
-		// FMassEntityManager::FlushCommands refuses to run while IsProcessing() is true.
-		Window.Reset();
-
 		if (OnPreCommandFlushNotification)
 		{
 			OnPreCommandFlushNotification();
@@ -177,14 +160,12 @@ private:
 	TFunction<void()> OnPreCommandFlushNotification;
 	FString DebugName;
 	ENamedThreads::Type DesiredThread;
-	TSharedPtr<FAsyncProcessingWindow> Window;
 };
 
 struct FMassExecutorDispatchTask
 {
 	FMassExecutorDispatchTask(const FMassExecutionContext& InExecutionContext, const TSharedPtr<FMassEntityManager>& InEntityManager, UMassProcessor& InProcessor
-		, TFunction<void()> InOnDoneNotification, TFunction<void()> InOnPreCommandFlushNotification, const FString& InDebugName, ENamedThreads::Type InDesiredEndTaskThread
-		, TSharedPtr<FAsyncProcessingWindow> InWindow)
+		, TFunction<void()> InOnDoneNotification, TFunction<void()> InOnPreCommandFlushNotification, const FString& InDebugName, ENamedThreads::Type InDesiredEndTaskThread)
 		: ExecutionContext(InExecutionContext)
 		, OnDoneNotification(InOnDoneNotification)
 		, OnPreCommandFlushNotification(InOnPreCommandFlushNotification)
@@ -192,7 +173,6 @@ struct FMassExecutorDispatchTask
 		, EntityManager(InEntityManager)
 		, Processor(InProcessor)
 		, DesiredEndTaskThread(InDesiredEndTaskThread)
-		, Window(MoveTemp(InWindow))
 	{
 	}
 	static TStatId GetStatId()
@@ -218,17 +198,8 @@ struct FMassExecutorDispatchTask
 		{
 			const FGraphEventArray Prerequisites = { CompletionEvent };
 
-			// Hand the window over to the done task, making it the sole owner. This task must not retain
-			// a reference past its DoTask - a lingering second owner would keep the processing scope open
-			// when the done task's flush expects to have closed the last one.
 			CompletionEvent = TGraphTask<FMassExecutorDoneTask>::CreateTask(&Prerequisites)
-				.ConstructAndDispatchWhenReady(MoveTemp(ExecutionContextThread), OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), DesiredEndTaskThread, MoveTemp(Window));
-		}
-		else
-		{
-			// No processor tasks were dispatched, so no done task will run - close the processing window here.
-			// Note that no command flush happens on this path.
-			Window.Reset();
+				.ConstructAndDispatchWhenReady(MoveTemp(ExecutionContextThread), OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), DesiredEndTaskThread);
 		}
 
 		if (CompletionEvent.IsValid())
@@ -244,17 +215,11 @@ private:
 	TSharedPtr<FMassEntityManager> EntityManager;
 	UMassProcessor& Processor;
 	ENamedThreads::Type DesiredEndTaskThread;
-	TSharedPtr<FAsyncProcessingWindow> Window;
 };
 
 FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext&& ProcessingContext, TFunction<void()> OnDoneNotification, ENamedThreads::Type CurrentThread, TFunction<void()> OnPreCommandFlushNotification)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MassExecutor_RunParallel);
-
-	// Open the processing window on the calling thread, before any task gets dispatched, so IsProcessing() is
-	// already true when this function returns and holds without interruption until the done task closes the
-	// window just before flushing deferred commands.
-	TSharedPtr<FAsyncProcessingWindow> Window = MakeShared<FAsyncProcessingWindow>(*ProcessingContext.GetEntityManager());
 
 	// We need to transfer ProcessingContext's ExecutionContext - otherwise ProcessingContext's destructor will attempt
 	// flushing stored commands.
@@ -266,7 +231,7 @@ FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContex
 		FGraphEventArray Prerequisites;
 		DispatchEvent  = TGraphTask<FMassExecutorDispatchTask>::CreateTask(&Prerequisites)
 			.ConstructAndDispatchWhenReady(ExecutionContext, ProcessingContext.GetEntityManager(), Processor
-				, OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), CurrentThread, MoveTemp(Window));
+				, OnDoneNotification, OnPreCommandFlushNotification, Processor.GetName(), CurrentThread);
 	}
 
 	return DispatchEvent;

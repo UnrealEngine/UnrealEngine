@@ -221,7 +221,7 @@ void UMassCharacterSubsystem::UnregisterCharacterComponent(UMassCharacterCompone
 		CharacterComponent->ClearEntityHandle();
 
 		// Destroy the entity
-		if (EntityManager->RequiresDeferredCommands())
+		if (EntityManager->IsProcessing())
 		{
 			// need to request via command buffer since we can't move entities while processing is happening
 			EntityManager->Defer().DestroyEntity(Entity);

@@ -202,10 +202,10 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 			{
 				const FMassEntityHandle Entity = AgentComp.GetEntityHandle();
 
-				// remove fragments that have been added for the puppet agent
-				if (EntityManager->RequiresDeferredCommands())
-				{
-					// need to request via command buffer since we can't move entities while processing is happening
+			    // remove fragments that have been added for the puppet agent
+			    if (EntityManager->IsProcessing())
+			    {
+				    // need to request via command buffer since we can't move entities while processing is happening
 					FMassArchetypeCompositionDescriptor Composition = AgentComp.GetPuppetSpecificAddition();
 					EntityManager->Defer().PushCommand<FMassDeferredRemoveCommand>([Entity, Composition](FMassEntityManager& InOutEntityManager)
 						{
@@ -215,11 +215,11 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 							}
 							InOutEntityManager.RemoveCompositionFromEntity(Entity, Composition);
 						});
-				}
-				else
-				{
+			    }
+			    else
+			    {
 					EntityManager->RemoveCompositionFromEntity(Entity, AgentComp.GetPuppetSpecificAddition());
-				}
+			    }
 			}
 			AgentComp.PuppetUnregistrationDone();
 		}
@@ -243,7 +243,7 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 			AgentComp.ClearEntityHandle();
 
 			// Destroy the entity
-			if (EntityManager->RequiresDeferredCommands())
+			if (EntityManager->IsProcessing())
 			{
 				// need to request via command buffer since we can't move entities while processing is happening
 				EntityManager->Defer().DestroyEntity(Entity);
