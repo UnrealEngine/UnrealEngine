@@ -91,10 +91,13 @@ void FPropertyPathNameTree::FNode::SetTag(const FPropertyTag& Tag)
 			LocalValue->Tag.ArrayIndex = INDEX_NONE;
 			LocalValue->Tag.SizeOffset = INDEX_NONE;
 			LocalValue->Tag.BoolVal = 0;
+			LocalValue->Tag.SerializeType = EPropertyTagSerializeType::Unknown;
+			LocalValue->Tag.SavedTagFlags = 0;
+			LocalValue->Tag.SavedSerializeType = EPropertyTagSerializeType::Unknown;
 		}
 		else
 		{
-			ensureMsgf(LocalValue->Tag.GetType() == Tag.GetType() && LocalValue->Tag.SerializeType == Tag.SerializeType,
+			ensureMsgf(LocalValue->Tag.GetType() == Tag.GetType(),
 				TEXT("Tag mismatch in property path name tree for property %s of type %s."),
 				*WriteToString<32>(Tag.Name), *WriteToString<64>(Tag.GetType()));
 		}
@@ -115,8 +118,8 @@ void AppendHash(FBlake3& Builder, const FPropertyPathNameTree& Tree)
 		const FPropertyPathNameTree::FValue& Value = Tree.Nodes.FindChecked(Key);
 
 		// Most of the tag is represented in the key and does not need to be hashed twice.
+		// SerializeType is excluded because it records how a value was serialized rather than anything about the schema.
 		Builder.Update(&Value.Tag.PropertyGuid, sizeof(Value.Tag.PropertyGuid));
-		Builder.Update(&Value.Tag.SerializeType, sizeof(Value.Tag.SerializeType));
 
 		if (Value.SubTree)
 		{

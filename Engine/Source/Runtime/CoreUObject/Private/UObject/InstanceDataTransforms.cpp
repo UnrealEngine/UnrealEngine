@@ -6,6 +6,7 @@
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/PropertyPathFunctions.h"
+#include "UObject/PropertyTag.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
@@ -102,6 +103,8 @@ namespace UE::Private
 		FPropertyTag WriteTag(const_cast<FProperty*>(SourceProperty), SourceIndex, (uint8*)SourceData);
 		StructuredWriter.GetSlot() << WriteTag;
 		WriteTag.SerializeTaggedProperty(StructuredWriter.GetSlot(), const_cast<FProperty*>(SourceProperty), (uint8*)SourceData, (uint8*)SourceData);
+		WriteTag.UpdateSavedTag(StructuredWriter.GetSlot().GetUnderlyingArchive());
+
 		if (FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(Src.Object))
 		{
 			FOverridableSerializationLogic::Disable();

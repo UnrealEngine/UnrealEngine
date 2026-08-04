@@ -2072,27 +2072,12 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 						}
 
 						Tag.SerializeTaggedProperty(PropertySlot, Property, DataPtr, DefaultValue);
+						Tag.UpdateSavedTag(UnderlyingArchive);
 
 						// restore the original custom property list after serializing
 						if (SavedCustomPropertyList)
 						{
 							UnderlyingArchive.ArCustomPropertyList = SavedCustomPropertyList;
-						}
-
-						// set the tag's size
-						Tag.Size = IntCastChecked<int32>(UnderlyingArchive.Tell() - DataOffset);
-
-						if (Tag.Size > 0 && !UnderlyingArchive.IsTextFormat())
-						{
-							// mark our current location
-							DataOffset = UnderlyingArchive.Tell();
-
-							// go back and re-serialize the size now that we know it
-							UnderlyingArchive.Seek(Tag.SizeOffset);
-							UnderlyingArchive << Tag.Size;
-
-							// return to the current location
-							UnderlyingArchive.Seek(DataOffset);
 						}
 					}
 				}
@@ -3459,6 +3444,12 @@ void UScriptStruct::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*
 		{
 			SerializeTaggedProperties(Slot, (uint8*)NotNullGet(Value), this, (uint8*)Defaults);
 		}
+	}
+
+	if (UnderlyingArchive.IsSaving() && !UnderlyingArchive.IsTextFormat())
+	{
+		FPropertyTagScope::NotifySerializeType(UnderlyingArchive,
+			(bItemSerialized || bUseBinarySerialization) ? EPropertyTagSerializeType::BinaryOrNative : EPropertyTagSerializeType::Property);
 	}
 
 	if (StructFlags & STRUCT_PostSerializeNative)

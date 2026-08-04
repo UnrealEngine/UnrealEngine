@@ -6,15 +6,49 @@
 
 #if WITH_TESTS
 
+#include "Containers/Map.h"
 #include "Serialization/Formatters/JsonArchiveInputFormatter.h"
 #include "Serialization/Formatters/JsonArchiveOutputFormatter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/StructuredArchive.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "UObject/PropertyTag.h"
+
+bool FTestTaggedPropertySerializationAcceptedNestingDeclined::Serialize(FArchive& Ar)
+{
+	Ar << Value;
+
+	FTestTaggedPropertySerializationDeclined Nested;
+	FTestTaggedPropertySerializationDeclined::StaticStruct()->SerializeItem(Ar, &Nested, nullptr);
+
+	return true;
+}
 
 namespace UE
 {
+
+/** Reads the serialize type from every tag written by tagged property serialization, keyed by property name. */
+static TMap<FName, EPropertyTagSerializeType> ReadTagSerializeTypes(const TArray<uint8>& Data)
+{
+	TMap<FName, EPropertyTagSerializeType> SerializeTypeByName;
+
+	FMemoryReader Ar(Data, /*bIsPersistent*/ true);
+	while (!Ar.AtEnd() && !Ar.IsError())
+	{
+		FPropertyTag Tag;
+		Ar << Tag;
+		if (Tag.Name.IsNone())
+		{
+			break;
+		}
+
+		SerializeTypeByName.Add(Tag.Name, Tag.SerializeType);
+		Ar.Seek(Ar.Tell() + Tag.Size);
+	}
+
+	return SerializeTypeByName;
+}
 
 TEST_CASE_NAMED(FTaggedPropertySerializationTest, "CoreUObject::Serialization::TaggedPropertySerialization", "[Core][UObject][EngineFilter]")
 {
@@ -70,6 +104,60 @@ TEST_CASE_NAMED(FTaggedPropertySerializationTest, "CoreUObject::Serialization::T
 			CHECK(Struct.Array[3] == 0);
 		}
 	#endif
+	}
+
+	SECTION("Serialize type records how the value was serialized")
+	{
+		TArray<uint8> Data;
+		{
+			FTestTaggedPropertySerializationSerializeTypes Struct;
+			Struct.Declined.Value = 1;
+			Struct.Accepted.Value = 2;
+			Struct.AcceptedNestingDeclined.Value = 3;
+			Struct.DeclinedArray.AddDefaulted(2);
+			Struct.DeclinedArray[0].Value = 4;
+			Struct.DeclinedArray[1].Value = 5;
+			Struct.Int32Value = 6;
+
+			FMemoryWriter Ar(Data, /*bIsPersistent*/ true);
+			FTestTaggedPropertySerializationSerializeTypes::StaticStruct()->SerializeItem(Ar, &Struct, nullptr);
+		}
+
+		const TMap<FName, EPropertyTagSerializeType> SerializeTypeByName = ReadTagSerializeTypes(Data);
+		REQUIRE(SerializeTypeByName.Num() == 6);
+
+		// A native serializer that declined to serialize wrote tagged properties, so the tag must say so.
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("Declined"))) == EPropertyTagSerializeType::Property);
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("DeclinedArray"))) == EPropertyTagSerializeType::Property);
+
+		// A native serializer that serialized the value keeps the pessimistic format, including when it serialized a
+		// declining struct of its own while doing so.
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("Accepted"))) == EPropertyTagSerializeType::BinaryOrNative);
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("AcceptedNestingDeclined"))) == EPropertyTagSerializeType::BinaryOrNative);
+
+		// An empty container serializes no element, so there is nothing to observe and the predicted format stands.
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("EmptyDeclinedArray"))) == EPropertyTagSerializeType::BinaryOrNative);
+
+		// A property that is neither binary nor natively serialized was never mistagged.
+		CHECK(SerializeTypeByName.FindRef(FName(TEXT("Int32Value"))) == EPropertyTagSerializeType::Property);
+
+		// Rewriting the tag flags must not disturb the data.
+		{
+			FTestTaggedPropertySerializationSerializeTypes Struct;
+
+			FMemoryReader Ar(Data, /*bIsPersistent*/ true);
+			FTestTaggedPropertySerializationSerializeTypes::StaticStruct()->SerializeItem(Ar, &Struct, nullptr);
+
+			CHECK(!Ar.IsError());
+			CHECK(Struct.Declined.Value == 1);
+			CHECK(Struct.Accepted.Value == 2);
+			CHECK(Struct.AcceptedNestingDeclined.Value == 3);
+			REQUIRE(Struct.DeclinedArray.Num() == 2);
+			CHECK(Struct.DeclinedArray[0].Value == 4);
+			CHECK(Struct.DeclinedArray[1].Value == 5);
+			CHECK(Struct.EmptyDeclinedArray.IsEmpty());
+			CHECK(Struct.Int32Value == 6);
+		}
 	}
 }
 

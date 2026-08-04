@@ -30,4 +30,95 @@ public:
 	TArray<int32> Array;
 };
 
+/** A native serializer that declines to serialize, falling back to tagged property serialization. */
+USTRUCT()
+struct FTestTaggedPropertySerializationDeclined
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 Value = 0;
+
+	bool Serialize(FArchive&) { return false; }
+};
+
+template <>
+struct TStructOpsTypeTraits<FTestTaggedPropertySerializationDeclined> : public TStructOpsTypeTraitsBase2<FTestTaggedPropertySerializationDeclined>
+{
+	enum { WithSerializer = true };
+};
+
+/** A native serializer that serializes the value itself. */
+USTRUCT()
+struct FTestTaggedPropertySerializationAccepted
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 Value = 0;
+
+	bool Serialize(FArchive& Ar)
+	{
+		Ar << Value;
+		return true;
+	}
+};
+
+template <>
+struct TStructOpsTypeTraits<FTestTaggedPropertySerializationAccepted> : public TStructOpsTypeTraitsBase2<FTestTaggedPropertySerializationAccepted>
+{
+	enum { WithSerializer = true };
+};
+
+/**
+ * A native serializer that serializes the value itself, but serializes a declining struct while doing so.
+ *
+ * The nested struct has no property tag of its own, so it records its format against the tag for this value. This
+ * exists to verify that such a record cannot downgrade a tag for a value that really was serialized natively.
+ */
+USTRUCT()
+struct FTestTaggedPropertySerializationAcceptedNestingDeclined
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 Value = 0;
+
+	bool Serialize(FArchive& Ar);
+};
+
+template <>
+struct TStructOpsTypeTraits<FTestTaggedPropertySerializationAcceptedNestingDeclined> : public TStructOpsTypeTraitsBase2<FTestTaggedPropertySerializationAcceptedNestingDeclined>
+{
+	enum { WithSerializer = true };
+};
+
+USTRUCT()
+struct FTestTaggedPropertySerializationSerializeTypes
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FTestTaggedPropertySerializationDeclined Declined;
+
+	UPROPERTY()
+	FTestTaggedPropertySerializationAccepted Accepted;
+
+	UPROPERTY()
+	FTestTaggedPropertySerializationAcceptedNestingDeclined AcceptedNestingDeclined;
+
+	UPROPERTY()
+	TArray<FTestTaggedPropertySerializationDeclined> DeclinedArray;
+
+	UPROPERTY()
+	TArray<FTestTaggedPropertySerializationDeclined> EmptyDeclinedArray;
+
+	UPROPERTY()
+	int32 Int32Value = 0;
+};
+
 #endif // WITH_TESTS

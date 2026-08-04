@@ -54,6 +54,11 @@ public:
 	bool	bExperimentalOverridableLogic = false; // Remember if property had CPF_ExperimentalOverridableLogic when saved
 	TOptional<bool>	bExperimentalExternalObjects; // Remember if property had CPF_ExperimentalOverridableLogic|CPF_ExperimentalExternalObjects when saved and the object enabled serialization of external objects for that property
 
+	/** The property tag flags byte saved to a binary archive by operator<<. */
+	uint8 SavedTagFlags = 0;
+	/** The serialize type observed when the associated property is saved by SerializeTaggedProperty. */
+	EPropertyTagSerializeType SavedSerializeType = EPropertyTagSerializeType::Unknown;
+
 	// Constructors.
 	FPropertyTag();
 	UE_INTERNAL COREUOBJECT_API FPropertyTag(FProperty* Property, int32 InIndex, uint8* Value);
@@ -70,12 +75,17 @@ public:
 	void SetType(UE::FPropertyTypeName TypeName);
 
 	// Serializer.
-	friend FArchive& operator<<(FArchive& Ar, FPropertyTag& Tag);
 	friend void operator<<(FStructuredArchive::FSlot Slot, FPropertyTag& Tag);
 
 	// Property serializer.
-	void SerializeTaggedProperty(FArchive& Ar, FProperty* Property, uint8* Value, const uint8* Defaults) const;
-	UE_INTERNAL COREUOBJECT_API void SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProperty* Property, uint8* Value, const uint8* Defaults) const;
+	UE_INTERNAL void SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProperty* Property, uint8* Value, const uint8* Defaults) const;
+
+	/**
+	 * Rewrites previously serialized size and flags for a tag serialized with operator<<.
+	 *
+	 * Expected usage is Ar << Tag, then Tag.SerializeTaggedProperty(...), then Tag.UpdateSavedTag(Ar).
+	 */
+	UE_INTERNAL void UpdateSavedTag(FArchive& Ar);
 
 private:
 	friend void LoadPropertyTagNoFullType(FStructuredArchive::FSlot Slot, FPropertyTag& Tag);
@@ -84,23 +94,47 @@ private:
 
 struct UE_INTERNAL FPropertyTagScope
 {
-	FPropertyTagScope(const FPropertyTag* InCurrentPropertyTag)
-	: PropertyTagToRestore(CurrentPropertyTag)
+	FPropertyTagScope(const FArchive& Archive, const FPropertyTag* CurrentPropertyTag)
+	: StateToRestore(State)
 	{
-		CurrentPropertyTag = InCurrentPropertyTag;
+		State.CurrentArchive = &Archive;
+		State.CurrentPropertyTag = CurrentPropertyTag;
+		State.ObservedSerializeType = EPropertyTagSerializeType::Unknown;
 	}
 
 	~FPropertyTagScope()
 	{
-		CurrentPropertyTag = PropertyTagToRestore;
+		State = StateToRestore;
 	}
 
-	static UE_FORCEINLINE_HINT const FPropertyTag* GetCurrentPropertyTag()
+	inline static const FPropertyTag* GetCurrentPropertyTag()
 	{
-		return CurrentPropertyTag;
+		return State.CurrentPropertyTag;
 	}
-private:
-	const FPropertyTag* PropertyTagToRestore;
 
-	static thread_local const FPropertyTag* CurrentPropertyTag;
+	inline static void NotifySerializeType(const FArchive& Ar, EPropertyTagSerializeType SerializeType)
+	{
+		// BinaryOrNative takes precedence over Property when merging types from multiple serialize operations.
+		if (State.CurrentArchive == &Ar && State.CurrentPropertyTag &&
+			State.ObservedSerializeType != EPropertyTagSerializeType::BinaryOrNative)
+		{
+			State.ObservedSerializeType = SerializeType;
+		}
+	}
+
+	inline static EPropertyTagSerializeType GetObservedSerializeType()
+	{
+		return State.ObservedSerializeType;
+	}
+
+private:
+	struct FState
+	{
+		const FArchive* CurrentArchive = nullptr;
+		const FPropertyTag* CurrentPropertyTag = nullptr;
+		EPropertyTagSerializeType ObservedSerializeType = EPropertyTagSerializeType::Unknown;
+	};
+	FState StateToRestore;
+
+	static thread_local FState State;
 };

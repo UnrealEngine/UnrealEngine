@@ -11,6 +11,7 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/PropertyHelper.h"
+#include "UObject/PropertyTag.h"
 #include "UObject/PropertyTypeName.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogOptionalProperty, Log, All);
@@ -288,20 +289,8 @@ void FOptionalProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<v
 			ValueSlot << ValueTag;
 
 			// Serialize the value.
-			int64 ValueStartOffset = UnderlyingArchive.Tell();
 			ValueTag.SerializeTaggedProperty(ValueSlot, GetValueProperty(), static_cast<uint8*>(ValueData), static_cast<const uint8*>(ValueDefaults));
-			
-			// If saving to a non-text archive, save the size of the serialized value so it can be skipped over on load if it's the wrong type.
-			const int64 ValueEndOffset = UnderlyingArchive.Tell();
-			ValueTag.Size = IntCastChecked<int32>(ValueEndOffset - ValueStartOffset);
-			if (ValueTag.Size > 0 && !UnderlyingArchive.IsTextFormat())
-			{
-				// The tag serialization set ValueTag.SizeOffset to the archive offset where a placeholder size field was serialized.
-				// Now that we know the size of the serialized value, seek back to the size field and serialize the true value over the placeholder.
-				UnderlyingArchive.Seek(ValueTag.SizeOffset);
-				UnderlyingArchive << ValueTag.Size;
-				UnderlyingArchive.Seek(ValueEndOffset);
-			}
+			ValueTag.UpdateSavedTag(UnderlyingArchive);
 		}
 	}
 	else if (bIsLoading)

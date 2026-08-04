@@ -12,6 +12,7 @@
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyHelper.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectThreadContext.h"
 
@@ -58,7 +59,7 @@ enum class EPropertyTagExtension : uint8
 
 ENUM_CLASS_FLAGS(EPropertyTagExtension);
 
-thread_local const FPropertyTag* FPropertyTagScope::CurrentPropertyTag = nullptr;
+thread_local FPropertyTagScope::FState FPropertyTagScope::State;
 
 /*-----------------------------------------------------------------------------
 FPropertyTag
@@ -448,14 +449,6 @@ void operator<<(FStructuredArchive::FSlot Slot, FPropertyTag& Tag)
 		Tag.SetType(Tag.TypeName);
 	}
 
-	if (UnderlyingArchive.IsSaving())
-	{
-		// Store the serialized offset of the Size field.
-		// UStruct::SerializeTaggedProperties will rewrite it after the property has been serialized.
-		Tag.SizeOffset = UnderlyingArchive.Tell();
-	}
-	Slot << SA_ATTRIBUTE(TEXT("Size"), Tag.Size);
-
 	EPropertyTagFlags PropertyTagFlags = EPropertyTagFlags::None;
 	EPropertyTagExtension PropertyTagExtensions = CalculatePropertyExtensionFlags(UnderlyingArchive, Tag);
 
@@ -487,6 +480,15 @@ void operator<<(FStructuredArchive::FSlot Slot, FPropertyTag& Tag)
 		}
 	}
 
+	if (UnderlyingArchive.IsSaving())
+	{
+		// Store the offset of the serialized Size field and the saved flags.
+		// These are used by UpdateSavedTag to rewrite the size and flags after serializing the property.
+		Tag.SizeOffset = UnderlyingArchive.Tell();
+		Tag.SavedTagFlags = uint8(PropertyTagFlags);
+	}
+	// Size and Flags *must* be written together because UpdateSavedTag depends on it.
+	Slot << SA_ATTRIBUTE(TEXT("Size"), Tag.Size);
 	Slot << SA_ATTRIBUTE(TEXT("Flags"), PropertyTagFlags);
 
 	if (UnderlyingArchive.IsLoading())
@@ -519,12 +521,6 @@ void operator<<(FStructuredArchive::FSlot Slot, FPropertyTag& Tag)
 	}
 }
 
-// Property serializer.
-void FPropertyTag::SerializeTaggedProperty(FArchive& Ar, FProperty* Property, uint8* Value, const uint8* Defaults) const
-{
-	SerializeTaggedProperty(FStructuredArchiveFromArchive(Ar).GetSlot(), Property, Value, Defaults);
-}
-
 #if UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING
 UE_TRACE_EVENT_BEGIN(Cpu, SerializeTaggedProperty, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PropertyName)
@@ -541,10 +537,17 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	const int64 StartOfProperty = UnderlyingArchive.Tell();
 
+#if WITH_EDITOR
+	static const FName NAME_SerializeTaggedProperty = FName("SerializeTaggedProperty");
+	FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_SerializeTaggedProperty);
+	FArchive::FScopeAddDebugData A(UnderlyingArchive, Property->GetFName());
+#endif
+
+	FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Property);
+	FPropertyTagScope CurrentPropertyTagScope(UnderlyingArchive, this);
+
 	if (!UnderlyingArchive.IsTextFormat() && Property->GetClass() == FBoolProperty::StaticClass())
 	{
-		// ensure that the property scope gets recorded for boolean properties even though the data is stored in the tag
-		FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Property);
 		UnderlyingArchive.Serialize(nullptr, 0); 
 
 		FBoolProperty* Bool = (FBoolProperty*)Property;
@@ -557,17 +560,9 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 	}
 	else
 	{
-#if WITH_EDITOR
-		static const FName NAME_SerializeTaggedProperty = FName("SerializeTaggedProperty");
-		FArchive::FScopeAddDebugData P(UnderlyingArchive, NAME_SerializeTaggedProperty);
-		FArchive::FScopeAddDebugData A(UnderlyingArchive, Property->GetFName());
-#endif
-		FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Property);
-		FPropertyTagScope CurrentPropertyTagScope(this);
-		
 #if UE_INTERNAL_LINKER_BOUNDS
 		// Update archive bounds with tagged property known size:
-		FArchiveBoundsScope ArchiveBounds(UnderlyingArchive.SetBounds(Size)); 
+		FArchiveBoundsScope ArchiveBounds(UnderlyingArchive.SetBounds(Size));
 #endif // UE_INTERNAL_LINKER_BOUNDS
 
 		Property->SerializeItem(Slot, Value, Defaults);
@@ -588,4 +583,46 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 		UnderlyingArchive.ClearCriticalError();
 #endif//UE_INTERNAL_LINKER_BOUNDS
 	}
+
+	if (UnderlyingArchive.IsSaving())
+	{
+		// ConvertFromType overloads call this through a const reference, but are only loading.
+		// Callers that save have a mutable reference and the const_cast here is lower-cost than
+		// changing a public API.
+		FPropertyTag& MutableTag = const_cast<FPropertyTag&>(*this);
+		MutableTag.Size = IntCastChecked<int32>(EndOfProperty - StartOfProperty);
+		MutableTag.SavedSerializeType = FPropertyTagScope::GetObservedSerializeType();
+	}
+}
+
+void FPropertyTag::UpdateSavedTag(FArchive& Ar)
+{
+	if (SizeOffset == INDEX_NONE || !Ar.IsSaving() || Ar.IsTextFormat())
+	{
+		return;
+	}
+
+	const bool bSaveTagFlags =
+		SavedSerializeType == EPropertyTagSerializeType::Property &&
+		SerializeType == EPropertyTagSerializeType::BinaryOrNative;
+
+	if (Size <= 0 && !bSaveTagFlags)
+	{
+		return;
+	}
+
+	const int64 OffsetToRestore = Ar.Tell();
+	Ar.Seek(SizeOffset);
+	Ar << Size;
+
+	if (bSaveTagFlags)
+	{
+		uint8 TagFlags = uint8(EPropertyTagFlags(SavedTagFlags) & ~EPropertyTagFlags::HasBinaryOrNativeSerialize);
+		Ar << TagFlags;
+
+		SerializeType = EPropertyTagSerializeType::Property;
+		SavedTagFlags = TagFlags;
+	}
+
+	Ar.Seek(OffsetToRestore);
 }
