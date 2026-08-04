@@ -1294,6 +1294,14 @@ void FClusterDAG::ReduceMesh( uint32 MeshIndex )
 		AssemblyInstanceData[ LastClusterRef.InstanceIndex ].LODBounds		= LODBounds;
 		AssemblyInstanceData[ LastClusterRef.InstanceIndex ].ParentLODError	= 1e10f;
 	}
+	else
+	{
+		LastCluster.GroupIndex = Groups.Num();
+
+		// Clear the root cluster's external edges
+		FMemory::Memzero(LastCluster.ExternalEdges.GetData(), LastCluster.ExternalEdges.Num());
+		LastCluster.NumExternalEdges = 0;
+	}
 	
 	FClusterGroup RootClusterGroup;
 	RootClusterGroup.Children.Add( LastClusterRef );
@@ -1303,12 +1311,7 @@ void FClusterDAG::ReduceMesh( uint32 MeshIndex )
 	RootClusterGroup.MipLevel			= LastCluster.MipLevel;
 	RootClusterGroup.MeshIndex			= MeshIndex;
 	RootClusterGroup.bRoot				= true;
-	LastCluster.GroupIndex 				= Groups.Num();
 	Groups.Add(RootClusterGroup);
-
-	// Clear the root cluster's external edges
-	FMemory::Memzero(LastCluster.ExternalEdges.GetData(), LastCluster.ExternalEdges.Num());
-	LastCluster.NumExternalEdges = 0;
 }
 
 template< typename FPartitioner, typename FPartitionFunc >
@@ -1630,6 +1633,8 @@ void FClusterDAG::FindCut(
 	float MinError = 0.0f;
 
 	const FClusterGroup& RootGroup = Groups.Last();
+	SelectedGroups.Add( Groups.Num() - 1 );
+
 	for( FClusterRef Child : RootGroup.Children )
 	{
 		SelectedClusters.Add(Child);
@@ -1642,13 +1647,14 @@ void FClusterDAG::FindCut(
 		{
 			const FMatrix44f& Transform = Child.GetTransform(*this);
 			RootLODError *= Transform.GetScaleVector().GetMax();
+
+			// Ensure the assembly part's root is in the selection set
+			SelectedGroups.FindOrAdd( RootCluster.GroupIndex );
 		}
 
 		NumTris += RootCluster.NumTris;
 		MinError = RootLODError;
 	}
-	SelectedGroups.Add( Groups.Num() - 1 );
-	SelectedGroups2.Add( Groups.Num() - 1 );
 
 	auto LargestError = [ this ]( FClusterRef A, FClusterRef B )
 	{
@@ -1713,7 +1719,7 @@ void FClusterDAG::FindCut(
 		MinError = LODError;
 
 		bool bAlreadyAdded = false;
-		SelectedGroups.FindOrAdd( Cluster.GeneratingGroupIndex, &bAlreadyAdded );
+		SelectedGroups.FindOrAdd( Cluster.GeneratingGroupIndex );
 		SelectedGroups2.FindOrAdd( uint64(Cluster.GeneratingGroupIndex) << 32 | ClusterRef.InstanceIndex, &bAlreadyAdded );
 		// There will be other parent clusters with the same LODError from the same GeneratingGroupIndex still on the heap.
 		if( !bAlreadyAdded )
