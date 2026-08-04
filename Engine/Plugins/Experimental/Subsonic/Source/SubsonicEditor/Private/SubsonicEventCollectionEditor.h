@@ -148,36 +148,25 @@ namespace UE::Subsonic
 			// has-findings state with what was last reported.
 			void RefreshValidationDiagnostics();
 
-			// Findings the last pass recorded against the action at the given handle, or nullptr when it
-			// has none. Omission does not indicate validity. Info-severity findings are discarded outright,
-			// and a Warning / Error finding the pass could not attribute to a specific event and action
-			// index raises bHasValidationFindings without being recorded against any row.
+			// Findings the last pass recorded against the action at the given handle, or nullptr when it has none.
 			const FActionDiagnostic* FindActionDiagnostic(const Core::FActionHandle& ActionHandle) const;
 
-			// Inserts action. If the handle variant points at an event, adds to end of event array.
-			// If it points to an action, inserts before the given action.
 			Core::FSubsonicEventActionDefinition* InsertAction(const FHandleVariant& InHandleVariant);
 
-			// Appends a new action of the given concrete struct type to the end of the event's action
-			// array, named from the event. Backs the event-level Add Action button's type menu.
 			void AddActionOfType(const Core::FEventHandle EventHandle, const UScriptStruct* ActionStruct);
 
-			// Inserts an independent copy of the action at the given handle immediately after it. Backs
-			// the per-action-row duplicate button. Local rows only (the source is resolved local-first).
+			// Inserts an independent copy of the action at the given handle immediately after it.
 			void DuplicateAction(const Core::FActionHandle ActionHandle);
 
 			// Adds an independent copy of the event under a unique name and drops it into inline rename.
-			// Resolves the source from the effective set, so duplicating an inherited row yields a local
-			// event rather than a second override.
 			void DuplicateEvent(FName EventName);
 
-			// Adds a new event under a unique "NewEvent_N" name, refreshes the tree, selects the new row,
-			// and drops its name text box into rename mode (focused, text selected) so the user can rename
-			// it immediately. Backs the Add Event button.
+			// Adds a new event under a unique "NewEvent_N" name, refreshes the editor, and selecting the new
+			// row. Focuses and selects the event's name so the user can immediately perform an edit.
 			void AddEvent();
 
-			// Inserts a deep copy of a picked event (bindings scrubbed for cross-collection use) under a
-			// unique name, then drops it into inline rename. Backs the Add Event picker dropdown.
+			// Inserts a deep copy of a picked event (bindings scrubbed for cross-collection use) from
+			// the "Add Existing Event" flow under a unique name, then drops it into inline rename.
 			void HandlePickEvent(FName EventName, const FSoftObjectPath& SourceCollection);
 
 			// Returns an event name unique within the effective set: a named base used as-is when free, else
@@ -187,44 +176,26 @@ namespace UE::Subsonic
 			// Selects a freshly added event and drops its name box into inline rename once the row realizes.
 			void BeginInlineRename(FName EventName);
 
-			// Applies a committed event-name edit: re-keys the Events map through its key handle inside one
-			// transaction, migrates the per-user favorite, and rebuilds the tree. Returns the event's name
-			// after the attempt -- the new name once the rename takes, the current one when the edit was
-			// empty, unchanged, over-length, or rejected as a duplicate.
+			// Applies a committed event-name edit
 			FName CommitEventRename(const TSharedRef<FHandleVariant>& HandleRef, const TSharedPtr<IPropertyHandle>& EventNameProperty, const FText& NewText);
 
 			// Reselects the event row and returns keyboard focus to the event list, deferred one tick.
-			// Needed once an inline rename commits: SEditableTextBox clears keyboard focus on commit, and a
-			// rename that takes rebuilds the tree and drops the list's selection, so the tab is left with
-			// nothing focused -- arrow navigation and every edit chord stay dead until a row is clicked.
 			void RestoreEventTreeFocus(FName EventName);
 
-			// Selects the action row at the given handle once the owning event card and its nested action
-			// list are realized. Sibling of SelectEventInTree for action rows, which live in the per-card
-			// nested lists rather than in the event list.
+			// Selects the action row at the given handle.
 			void SelectActionInTree(const Core::FActionHandle& ActionHandle);
 
 			// Moves an action to the position relative to TargetAction per the given DropZone.
 			void MoveDroppedAction(const Core::FActionHandle& SourceAction, const FHandleVariant& HandleVariant, EItemDropZone DropZone);
 
-			// Event Tree edit commands. Mapped onto EventTreeCommands, which the event list and every
-			// nested action list route their unhandled key presses through, and which backs the
-			// right-click menu so each entry renders its own chord. Deliberately not mapped onto the
-			// toolkit command list: that would take Ctrl+C / Ctrl+V from the Inspector and Variables
-			// details panels, which have their own per-property copy and paste.
 			void BindEventTreeCommands();
 			TSharedPtr<SWidget> BuildEventTreeContextMenu();
 			FReply HandleEventTreeKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
 
-			// Whether one of the tree's own list views holds keyboard focus, as opposed to a control inside
-			// a row. Gates the key handler: keys bubble up the focus path, so a press inside a row's event
-			// name box reaches the list too, and several of the chords are bare keys that a text box leaves
-			// unhandled on key-down.
+			// Whether one of the tree's own list views holds keyboard focus, as opposed to a control inside a row.
 			bool IsEventTreeListFocused() const;
 
-			// The one selected row across the event list and every nested action list, or null when
-			// nothing is selected. Every list is single-selection and the selection handlers keep at most
-			// one row selected across all of them.
+			// Returns handle to selected event or row.
 			TSharedPtr<FHandleVariant> GetSelectedHandle() const;
 
 			void CopySelection() const;
@@ -252,9 +223,7 @@ namespace UE::Subsonic
 			// Adds every clipboard event under a unique name, then drops the first into inline rename.
 			void PasteEvents(const FSubsonicEventCollectionClipboardData& ClipboardData);
 
-			// Inserts every clipboard action into the event at InsertIndex (appending when the index is
-			// past the end), rebuilds the pasted actions' transient editor state, and drops any binding
-			// the destination cannot resolve.
+			// Inserts every clipboard action into the event at InsertIndex (appending when the index is past the end)
 			void PasteActions(const FSubsonicEventCollectionClipboardData& ClipboardData, const Core::FEventHandle& EventHandle, int32 InsertIndex);
 
 			void BuildTransport();
@@ -296,8 +265,7 @@ namespace UE::Subsonic
 			void RebuildEventTree(bool bRebuildListView = false);
 
 			// Rebuilds the event tree and force-refreshes the Variables and Inspector views so all three
-			// re-derive their rows from the collection's current (effective) data. Shared by the
-			// references-change path, undo, and the ancestor-change handler.
+			// re-derive their rows from the collection's current (effective) data.
 			void RefreshAllViews();
 
 			// Resolves the authoring-collection path a favorite for EventName keys against: this collection

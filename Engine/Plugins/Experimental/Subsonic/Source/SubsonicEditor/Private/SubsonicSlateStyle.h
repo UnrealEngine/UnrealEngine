@@ -12,6 +12,13 @@
 
 namespace UE::Subsonic::Editor
 {
+	// Registers the "SubsonicStyle" set on construction and unregisters it on destruction, so its
+	// lifetime is the editor module's. Parented to the AudioWidgets style, so any key not set here
+	// resolves through that set rather than rendering as a missing-brush placeholder.
+	//
+	// Two key prefixes: "SubsonicEditor.*" for toolbar, transport, and row iconography loaded from
+	// Content/Editor/Slate/Icons; "SubsonicEventCollection.*" for the asset color and the generated
+	// card and row brushes.
 	class FSlateStyle final : public FSlateStyleSet
 	{
 	public:
