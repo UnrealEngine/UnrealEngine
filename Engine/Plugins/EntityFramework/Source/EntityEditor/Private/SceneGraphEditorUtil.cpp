@@ -944,7 +944,7 @@ bool UE::SceneGraphEditorUtil::CanReadComponentClassFromScope(
 
 	RowHandle TargetRow = InvalidRowHandle;
 	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, ComponentClass, TargetRow);
-	return Provider == nullptr || Provider->CanRead(Storage, ScopeVersePathRow, TargetRow) != EAccessResult::Hidden;
+	return Provider == nullptr || Provider->CanRead(Storage, ScopeVersePathRow, TargetRow).Result != EAccessResult::Hidden;
 }
 
 bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(
@@ -959,7 +959,7 @@ bool UE::SceneGraphEditorUtil::CanConstructClassFromScope(
 
 	RowHandle TargetRow = InvalidRowHandle;
 	IVerseAccessSpecifierProvider* Provider = SceneGraphEditorUtilLocals::ResolveClassAccessCheck(Storage, ScopeVersePathRow, ClassToConstruct, TargetRow);
-	return Provider == nullptr || Provider->CanConstruct(Storage, ScopeVersePathRow, TargetRow) >= MinAccessLevel;
+	return Provider == nullptr || Provider->CanConstruct(Storage, ScopeVersePathRow, TargetRow).Result >= MinAccessLevel;
 }
 
 bool UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
@@ -1014,7 +1014,7 @@ bool UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
 		return true;
 	}
 
-	return Provider->CanRead(Storage, ScopeVersePathRow, FieldRow) >= MinAccessLevel;
+	return Provider->CanRead(Storage, ScopeVersePathRow, FieldRow).Result >= MinAccessLevel;
 }
 
 UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(

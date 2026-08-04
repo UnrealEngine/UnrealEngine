@@ -367,7 +367,7 @@ namespace
 					VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(Args[0])));
 				const RowHandle TargetRow = Storage->LookupMappedRow(
 					VersePathMappingDomain, FMapKeyView(NormalizeVersePathForLookup(Args[1])));
-				const EAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow);
+				const EAccessResult Result = Provider->CanRead(*Storage, ScopeRow, TargetRow).Result;
 				const TCHAR* ResultStr =
 					Result == EAccessResult::Full ? TEXT("Full") : Result == EAccessResult::Partial ? TEXT("Partial") : TEXT("Hidden");
 				UE_LOG(LogTedsVerseAccessProvider, Log, TEXT("TVPR.CanRead('%s', '%s') = %s"),

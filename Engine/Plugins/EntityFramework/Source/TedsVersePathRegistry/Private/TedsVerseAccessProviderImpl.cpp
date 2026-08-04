@@ -11,6 +11,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "IVerseAccessSpecifierProvider.h"
+#include "UObject/Class.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseFields/VerseFieldsColumns.h"
 #include "VerseFields/VerseFieldsRelations.h"
@@ -84,7 +85,7 @@ namespace
 		}
 		if (Builder.Len() == 0)
 		{
-			Builder.Appendf(TEXT("<row %" UINT64_FMT ">"), Row);
+			Builder.Appendf(TEXT("<row %llu>"), Row);
 		}
 		return FString(Builder);
 	}
@@ -99,26 +100,6 @@ namespace
 		}
 		return TEXT("?");
 	}
-
-	// When non-zero, FAccessProviderImpl::Dispatch bypasses the TEDS-mirrored access logic
-	// and delegates to FVersePathRegistry::CanRead / CanWrite / CanConstruct using the
-	// FPathHandle reconstructed from FVersePathRegistryHandleColumn on Scope and Target.
-	// Rows that lack the column resolve to EAccessResult::Hidden.
-	//
-	// Note that VPR is missing some functionality. 
-	// VPR requires verse paths to fields - inner sub entities and components of those do not
-	// have verse paths due to them needing virtual classes.  TEDS tracks this through EntityFieldTag
-	// and ComponentFieldTag for now.
-	// Additionally, fields + types added to TEDS without serializing back through the verse compiler/asset
-	// would not be queriable via VPR until a full roundtrip is made
-	int32 GTedsVprAccessDeferToVpr = 0;
-	FAutoConsoleVariableRef CVarTedsVprAccessDeferToVpr(
-		TEXT("TVPR.AccessSpecifier.DeferToVPR"),
-		GTedsVprAccessDeferToVpr,
-		TEXT("If non-zero, IVerseAccessSpecifierProvider access checks (CanRead/CanWrite/CanConstruct) "
-			 "are forwarded to FVersePathRegistry using FVersePathRegistryHandleColumn on both rows. "
-			 "Rows missing the column resolve to Hidden."),
-		ECVF_Default);
 
 	// Walk up via GetRelationObject(VersePathChildOf); returns the first row for which Predicate is true.
 	template <typename PredicateType>
@@ -138,6 +119,27 @@ namespace
 			Current = Storage.GetRelationObject(ChildOfRelation, Current);
 		}
 		return InvalidRowHandle;
+	}
+} // namespace
+
+namespace
+{
+	// Build a result that presents a TypeInfo row as VisibleTypeRow. VisibleClass mirrors the row's
+	// FTypedElementClassTypeInfoColumn and stays null when the row names no UClass.
+	UE::Editor::DataStorage::FVerseAccessResult MakeTypedResult(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::EAccessResult AccessResult,
+		UE::Editor::DataStorage::RowHandle TypeInfoRow)
+	{
+		using namespace UE::Editor::DataStorage;
+		FVerseAccessResult Out;
+		Out.Result = AccessResult;
+		Out.VisibleTypeRow = TypeInfoRow;
+		if (const FTypedElementClassTypeInfoColumn* Column = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(TypeInfoRow))
+		{
+			Out.VisibleClass = Column->TypeInfo.Get();
+		}
+		return Out;
 	}
 } // namespace
 
@@ -186,142 +188,154 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveScopedAccess(
 	EVerseAccessLevel Level,
 	EAccessVerb Verb) const
 {
+	const bool bLog = GTedsVprAccessLogVerbose != 0;
+	const TCHAR* VerbStr = TEXT("?");
 	FString ScopeRowPath, TargetRowPath;
-	if (GTedsVprAccessLogVerbose != 0)
+	if (bLog)
 	{
-		const TCHAR* VerbStr = TEXT("?");
 		switch (Verb)
 		{
 		case EAccessVerb::Read: VerbStr = TEXT("Read"); break;
 		case EAccessVerb::Write: VerbStr = TEXT("Write"); break;
 		case EAccessVerb::Construct: VerbStr = TEXT("Construct"); break;
 		}
-		
+
 		ScopeRowPath = DebugGetVersePathForRow(Storage, ScopeRow, VersePathChildOfRelation);
 		TargetRowPath = DebugGetVersePathForRow(Storage, SubjectRow, VersePathChildOfRelation);
-		
+	}
+
+	auto DoResolve = [&, this]()
+		{
+			switch (Level)
+			{
+			case EVerseAccessLevel::Public:
+				return true;
+
+			case EVerseAccessLevel::EpicInternal:
+				// Granted if the scope row sits under a Domain row tagged FVersePathEpicInternalTag
+				return FindEnclosingRow(Storage, VersePathChildOfRelation, ScopeRow,
+					[&Storage](RowHandle Candidate)
+					{
+						return Storage.HasColumns<FVersePathEpicInternalTag>(Candidate);
+					}) != InvalidRowHandle;
+
+			case EVerseAccessLevel::Internal:
+				{
+					RowHandle ContextModule = FindEnclosingModule(Storage, ScopeRow);
+					RowHandle TargetModule = FindEnclosingModule(Storage, SubjectRow);
+
+					if (ContextModule == TargetModule && ContextModule != InvalidRowHandle)
+					{
+						return true;
+					}
+					if (Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, TargetModule))
+					{
+						return true;
+					}
+					return false;
+				}
+
+			case EVerseAccessLevel::Scoped:
+				{
+					// Scoped access is strictly the explicit grants list. Unlike Internal, the
+					// enclosing module does not get implicit access; a field declared
+					// `<scoped{X}>` in module Y means only X (and modules nested inside X) can
+					// read it, not Y itself.
+					RowHandle ContextModule = FindEnclosingModule(Storage, ScopeRow);
+					const RelationTypeHandle GrantsRelation = SelectGrantsRelation(Verb);
+					TArray<RowHandle> SubjectAncestors;
+					SubjectAncestors.Add(SubjectRow);
+					for (RowHandle Current = Storage.GetRelationObject(VersePathChildOfRelation, SubjectRow);
+						Current != InvalidRowHandle;
+						Current = Storage.GetRelationObject(VersePathChildOfRelation, Current))
+					{
+						SubjectAncestors.Add(Current);
+					}
+
+					bool bGrantedScoped = false;
+					for (RowHandle Ancestor : SubjectAncestors)
+					{
+						Storage.ForEachRelationObject(GrantsRelation, Ancestor, [this, ContextModule, &Storage, &bGrantedScoped](RowHandle GrantedModule)
+						{
+							if (ContextModule == GrantedModule)
+							{
+								bGrantedScoped = true;
+							}
+							if (Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, GrantedModule))
+							{
+								bGrantedScoped = true;
+							}
+							// TODO: ForEachRelationObject has no mechanism to early out
+							// Fortunately it isn't expected that there are a lot of granted modules typically
+						});
+						if (bGrantedScoped)
+						{
+							break;
+						}
+					}
+					return bGrantedScoped;
+				}
+
+			case EVerseAccessLevel::Protected:
+				{
+					RowHandle ContextClass = FindEnclosingScopeClass(Storage, ScopeRow);
+					RowHandle TargetClass = FindEnclosingScopeClass(Storage, SubjectRow);
+					if (ContextClass == InvalidRowHandle || TargetClass == InvalidRowHandle)
+					{
+						return false;
+					}
+
+					if (Storage.IsDescendantOf(VersePathSubClassRelation, ContextClass, TargetClass) || ContextClass == TargetClass)
+					{
+						return true;
+					}
+
+					if (Storage.HasColumns<FVersePathKindInterfaceTag>(TargetClass))
+					{
+						bool bImplementsTarget = false;
+						Storage.ForEachRelationObject(VersePathImplementsRelation, ContextClass,
+							[TargetClass, &bImplementsTarget](RowHandle Iface)
+							{
+								if (Iface == TargetClass)
+								{
+									bImplementsTarget = true;
+								}
+								// TODO: ForEachRelationObject has no mechanism to early out
+							});
+						if (bImplementsTarget)
+						{
+							return true;
+						}
+					}
+					return false;
+				}
+
+			case EVerseAccessLevel::Private:
+				{
+					RowHandle ContextClass = FindEnclosingScopeClass(Storage, ScopeRow);
+					RowHandle TargetClass = FindEnclosingScopeClass(Storage, SubjectRow);
+					return ContextClass != InvalidRowHandle && ContextClass == TargetClass;
+				}
+
+			default:
+				return false;
+			}
+		};
+
+	const bool bGranted = DoResolve();
+
+	if (bLog)
+	{
 		UE_LOG(LogTedsVerseAccess, Log,
-			TEXT("ResolveScopedAccess verb=%s level=%s scope='%s' subject='%s'"),
+			TEXT("ResolveScopedAccess verb=%s level=%s scope='%s' subject='%s' -> %s"),
 			VerbStr,
 			*LexToString(Level),
 			*ScopeRowPath,
-			*TargetRowPath);
+			*TargetRowPath,
+			bGranted ? TEXT("true") : TEXT("false"));
 	}
 
-	switch (Level)
-	{
-	case EVerseAccessLevel::Public:
-		return true;
-
-	case EVerseAccessLevel::EpicInternal:
-		// Granted if the scope row sits under a Domain row tagged FVersePathEpicInternalTag
-		return FindEnclosingRow(Storage, VersePathChildOfRelation, ScopeRow,
-			[&Storage](RowHandle Candidate)
-			{
-				return Storage.HasColumns<FVersePathEpicInternalTag>(Candidate);
-			}) != InvalidRowHandle;
-
-	case EVerseAccessLevel::Internal:
-		{
-			RowHandle ContextModule = FindEnclosingModule(Storage, ScopeRow);
-			RowHandle TargetModule = FindEnclosingModule(Storage, SubjectRow);
-
-			if (ContextModule == TargetModule && ContextModule != InvalidRowHandle)
-			{
-				return true;
-			}
-			if (Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, TargetModule))
-			{
-				return true;
-			}
-			return false;
-		}
-
-	case EVerseAccessLevel::Scoped:
-		{
-			// Scoped access is strictly the explicit grants list. Unlike Internal, the
-			// enclosing module does not get implicit access; a field declared
-			// `<scoped{X}>` in module Y means only X (and modules nested inside X) can
-			// read it, not Y itself.
-			RowHandle ContextModule = FindEnclosingModule(Storage, ScopeRow);
-			const RelationTypeHandle GrantsRelation = SelectGrantsRelation(Verb);
-			TArray<RowHandle> SubjectAncestors;
-			SubjectAncestors.Add(SubjectRow);
-			for (RowHandle Current = Storage.GetRelationObject(VersePathChildOfRelation, SubjectRow);
-				Current != InvalidRowHandle;
-				Current = Storage.GetRelationObject(VersePathChildOfRelation, Current))
-			{
-				SubjectAncestors.Add(Current);
-			}
-
-			bool bGranted = false;
-			for (RowHandle Ancestor : SubjectAncestors)
-			{
-				Storage.ForEachRelationObject(GrantsRelation, Ancestor, [this, ContextModule, &Storage, &bGranted](RowHandle GrantedModule)
-				{
-					if (ContextModule == GrantedModule)
-					{
-						bGranted = true;
-					}
-					if (Storage.IsDescendantOf(VersePathChildOfRelation, ContextModule, GrantedModule))
-					{
-						bGranted = true;
-					}
-					// TODO: ForEachRelationObject has no mechanism to early out
-					// Fortunately it isn't expected that there are a lot of granted modules typically
-				});
-				if (bGranted)
-				{
-					break;
-				}
-			}
-			return bGranted;
-		}
-
-	case EVerseAccessLevel::Protected:
-		{
-			RowHandle ContextClass = FindEnclosingScopeClass(Storage, ScopeRow);
-			RowHandle TargetClass = FindEnclosingScopeClass(Storage, SubjectRow);
-			if (ContextClass == InvalidRowHandle || TargetClass == InvalidRowHandle)
-			{
-				return false;
-			}
-
-			if (Storage.IsDescendantOf(VersePathSubClassRelation, ContextClass, TargetClass) || ContextClass == TargetClass)
-			{
-				return true;
-			}
-
-			if (Storage.HasColumns<FVersePathKindInterfaceTag>(TargetClass))
-			{
-				bool bImplementsTarget = false;
-				Storage.ForEachRelationObject(VersePathImplementsRelation, ContextClass,
-					[TargetClass, &bImplementsTarget](RowHandle Iface)
-					{
-						if (Iface == TargetClass)
-						{
-							bImplementsTarget = true;
-						}
-						// TODO: ForEachRelationObject has no mechanism to early out
-					});
-				if (bImplementsTarget)
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-
-	case EVerseAccessLevel::Private:
-		{
-			RowHandle ContextClass = FindEnclosingScopeClass(Storage, ScopeRow);
-			RowHandle TargetClass = FindEnclosingScopeClass(Storage, SubjectRow);
-			return ContextClass != InvalidRowHandle && ContextClass == TargetClass;
-		}
-
-	default:
-		return false;
-	}
+	return bGranted;
 }
 
 bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
@@ -394,7 +408,7 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckVprRowAccess(
 	return ResolveScopedAccess(Storage, ScopeRow, TargetRow, Level, Verb);
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
+FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle FieldRow,
@@ -410,16 +424,16 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckField(
 	const EAccessResult Phase1Field = CheckFieldAccess(Storage, ScopeRow, FieldRow, Verb);
 	if (Phase1Field == EAccessResult::Hidden)
 	{
-		return EAccessResult::Hidden;
+		return FVerseAccessResult{};
 	}
 
 	const EAccessResult Phase2Declared = CheckDeclaredType(Storage, ScopeRow, FieldRow, Verb);
 	if (Phase2Declared == EAccessResult::Hidden)
 	{
-		return EAccessResult::Hidden;
+		return FVerseAccessResult{};
 	}
 
-	const EAccessResult Phase3Value = CheckValueType(Storage, ScopeRow, FieldRow, Verb);
+	const FVerseAccessResult Phase3Value = CheckValueType(Storage, ScopeRow, FieldRow, Verb);
 	return Combine(Phase2Declared, Phase3Value);
 }
 
@@ -474,16 +488,15 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckDeclaredT
 	RowHandle FieldRow,
 	EAccessVerb Verb) const
 {
-	// TODO: Phase 2 -- declared-type access check .
-	// Field rows in VerseEntityFields don't currently carry the declared type (only the per-field
-	// access columns, the value-memento, and the kind tag -- see VerseFieldsFactory.cpp).
-	// The UClass* is plumbed into FindOrCreate{Entity,Component}FieldRow (EntityClass / KeyClass
-	// parameters in VerseFieldsAPI.cpp) but discarded inside FindOrCreateFieldRowInternal.
+	// Phase 2: access to the field's declared type. 
+	// Can only ever be Full or Hidden. The verse language denies access if the exact field type
+	// is not visible to the caller/context.
+	// TODO: Not yet implemented
 	(void)Storage; (void)ScopeRow; (void)FieldRow; (void)Verb;
 	return EAccessResult::Full;
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValueType(
+FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValueType(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle FieldRow,
@@ -495,13 +508,13 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckValueType
 	if (ValueRow == InvalidRowHandle)
 	{
 		// No value yet -- nothing to gate against on this phase.
-		return EAccessResult::Full;
+		return FVerseAccessResult{ .Result = EAccessResult::Full };
 	}
 
 	const FTypedElementClassTypeInfoColumn* ValueClass = Storage.GetColumn<FTypedElementClassTypeInfoColumn>(ValueRow);
 	if (!ValueClass || !ValueClass->TypeInfo.IsValid())
 	{
-		return EAccessResult::Hidden;
+		return FVerseAccessResult{ .Result = EAccessResult::Hidden };
 	}
 
 	const RowHandle ValueTypeRow = Storage.LookupMappedRow(
@@ -543,10 +556,13 @@ RowHandle UTedsVersePathRegistryFactory::FAccessProviderImpl::ResolveVersePathFo
 	return Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePathStr));
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Combine(EAccessResult A, EAccessResult B)
+FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Combine(
+	EAccessResult Phase2Declared, const FVerseAccessResult& Phase3Value)
 {
 	// Underlying enum order is Hidden(0) < Partial(1) < Full(2); pick the more restrictive.
-	return static_cast<uint8>(A) <= static_cast<uint8>(B) ? A : B;
+	FVerseAccessResult Out = Phase3Value;
+	Out.Result = static_cast<uint8>(Phase2Declared) <= static_cast<uint8>(Phase3Value.Result) ? Phase2Declared : Phase3Value.Result;
+	return Out;
 }
 
 bool UTedsVersePathRegistryFactory::FAccessProviderImpl::TypeAccessibleAtRow(
@@ -592,7 +608,7 @@ bool UTedsVersePathRegistryFactory::FAccessProviderImpl::TypeAccessibleAtRow(
 	return ResolveScopedAccess(Storage, ScopeRow, TypeRow, Level, Verb);
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeComposed(
+FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeComposed(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle TypeInfoRow,
@@ -649,7 +665,7 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeCompo
 		LogMissingExpectedColumn(VersePathRow, TEXT("supplied VersePath"));
 		if (TypeAccessibleAtRow(Storage, ScopeRow, VersePathRow, Verb))
 		{
-			return EAccessResult::Full;
+			return MakeTypedResult(Storage, EAccessResult::Full, TypeInfoRow);
 		}
 	}
 
@@ -658,7 +674,7 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeCompo
 	// the access check against THAT row.
 	if (TypeInfoRow == InvalidRowHandle)
 	{
-		return EAccessResult::Hidden;
+		return FVerseAccessResult{};
 	}
 
 	const FHierarchyHandle Hierarchy = Storage.FindHierarchyByName(TypeInfo::ClassHierarchyName);
@@ -688,14 +704,14 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CheckTypeCompo
 		LogMissingExpectedColumn(AncestorVersePathRow, TEXT("ancestor VersePath"));
 		if (TypeAccessibleAtRow(Storage, ScopeRow, AncestorVersePathRow, Verb))
 		{
-			return EAccessResult::Partial;
+			return MakeTypedResult(Storage, EAccessResult::Partial, Ancestor);
 		}
 	}
 
-	return EAccessResult::Hidden;
+	return FVerseAccessResult{};
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
+FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 	ICoreProvider& Storage,
 	RowHandle ScopeRow,
 	RowHandle TargetRow,
@@ -719,46 +735,7 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 			*DebugGetVersePathForRow(Storage, TargetRow, VersePathChildOfRelation),
 			TargetRow);
 	}
-
-	// Opt-in shim: forward to FVersePathRegistry using the registry handles mirrored on
-	// both rows. If either row lacks FVersePathRegistryHandleColumn, the row is not known
-	// to VPR and the answer is Hidden by definition.
-	if (GTedsVprAccessDeferToVpr != 0)
-	{
-		const FVersePathRegistryHandleColumn* ScopeHandleCol =
-			Storage.GetColumn<FVersePathRegistryHandleColumn>(ScopeRow);
-		const FVersePathRegistryHandleColumn* TargetHandleCol =
-			Storage.GetColumn<FVersePathRegistryHandleColumn>(TargetRow);
-		if (!ScopeHandleCol || !TargetHandleCol)
-		{
-			if (bLog)
-			{
-				UE_LOG(LogTedsVerseAccess, Log,
-					TEXT("Dispatch defer-to-VPR: missing handle column (scope=%p target=%p) -> Hidden"),
-					ScopeHandleCol, TargetHandleCol);
-			}
-			return EAccessResult::Hidden;
-		}
-
-		const UE::VersePathRegistry::FPathHandle ScopeHandle{ScopeHandleCol->Index, ScopeHandleCol->Generation};
-		const UE::VersePathRegistry::FPathHandle TargetHandle{TargetHandleCol->Index, TargetHandleCol->Generation};
-		const UE::VersePathRegistry::FVersePathRegistry& VPR = UE::VersePathRegistry::FVersePathRegistry::Get();
-
-		bool bGranted = false;
-		switch (Verb)
-		{
-		case EAccessVerb::Read:      bGranted = VPR.CanRead(ScopeHandle, TargetHandle); break;
-		case EAccessVerb::Write:     bGranted = VPR.CanWrite(ScopeHandle, TargetHandle); break;
-		case EAccessVerb::Construct: bGranted = VPR.CanConstruct(ScopeHandle, TargetHandle); break;
-		}
-		const EAccessResult Result = bGranted ? EAccessResult::Full : EAccessResult::Hidden;
-		if (bLog)
-		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch defer-to-VPR -> %s"), ResultToString(Result));
-		}
-		return Result;
-	}
-
+	
 	// Branch 1: entity/component field rows.
 	if (Storage.HasColumns<FTedsEntityFieldTag>(TargetRow) ||
 		Storage.HasColumns<FTedsComponentFieldTag>(TargetRow))
@@ -767,10 +744,10 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 		{
 			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch branch=Field"));
 		}
-		const EAccessResult Result = CheckField(Storage, ScopeRow, TargetRow, Verb);
+		const FVerseAccessResult Result = CheckField(Storage, ScopeRow, TargetRow, Verb);
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result));
+			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result.Result));
 		}
 		return Result;
 	}
@@ -784,10 +761,10 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 		}
 
 		const RowHandle VersePathRow = ResolveVersePathForTypeInfo(Storage, TargetRow, TEXT("Dispatch"));
-		const EAccessResult Result = CheckTypeComposed(Storage, ScopeRow, TargetRow, VersePathRow, Verb);
+		const FVerseAccessResult Result = CheckTypeComposed(Storage, ScopeRow, TargetRow, VersePathRow, Verb);
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result));
+			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result.Result));
 		}
 		return Result;
 	}
@@ -810,12 +787,13 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 		{
 			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch branch=VprRow"));
 		}
-		const EAccessResult Result = CheckVprRowAccess(Storage, ScopeRow, TargetRow, Verb)
-			? EAccessResult::Full
-			: EAccessResult::Hidden;
+		// TargetRow is a VersePath row, not a TypeInfo row 
+		// FVerseAccessResult::VisibleTypeRow + VisibleClass are deliberately default here.
+		const FVerseAccessResult Result{ CheckVprRowAccess(Storage, ScopeRow, TargetRow, Verb)
+			? EAccessResult::Full : EAccessResult::Hidden };
 		if (bLog)
 		{
-			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result));
+			UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch result=%s"), ResultToString(Result.Result));
 		}
 		return Result;
 	}
@@ -824,16 +802,16 @@ EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::Dispatch(
 	{
 		UE_LOG(LogTedsVerseAccess, Log, TEXT("Dispatch no-matching-branch -> Hidden"));
 	}
-	return EAccessResult::Hidden;
+	return FVerseAccessResult{};
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanRead(
+FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanRead(
 	ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const
 {
 	return Dispatch(Storage, ScopeRow, TargetRow, EAccessVerb::Read);
 }
 
-EAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanConstruct(
+FVerseAccessResult UTedsVersePathRegistryFactory::FAccessProviderImpl::CanConstruct(
 	ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const
 {
 	return Dispatch(Storage, ScopeRow, TargetRow, EAccessVerb::Construct);

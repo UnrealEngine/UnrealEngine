@@ -62,6 +62,29 @@ namespace UE::Editor::DataStorage
 	};
 
 	/**
+	 * The outcome of an access query
+	 *
+	 * Identity of Result:
+	 *   Full    - Query returns true.  If the target has a type (ie. is a value), the full target type may be displayed.
+	 *   Partial - Query returns true.  If the target has a type it is not fully accessible.  VisibleTypeRow + VisibleClass populated with upcastable type.
+	 *   Hidden  - Query returns false.
+	 *
+	 * VisibleTypeRow is the type row that the editor should present the result as. VisibleClass is a convenience mirror for consumers that are still UClass-typed
+	 * and is expected to be removed once they move to rows.
+	 *
+	 * A Full result may legitimately carry no identity, for example, the target may be a non-type VersePath row (module, function),
+	 * a Field row with no value. Callers must handle that and must not treat it as an error.
+	 *
+	 * Pointers are valid for the duration of the call only; do not cache VisibleClass across frames.
+	 */
+	struct FVerseAccessResult
+	{
+		EAccessResult Result = EAccessResult::Hidden;
+		RowHandle VisibleTypeRow = InvalidRowHandle;
+		const UClass* VisibleClass = nullptr;
+	};
+
+	/**
 	 * Tri-state composed access queries dispatching on target row tag columns.
 	 * Accepts Field rows (FTedsEntityFieldTag/FTedsComponentFieldTag), Type rows (FTypeInfoTag),
 	 * or VPR-mirrored rows (FVersePathReadAccessColumn etc.). Scope row is expected to live in
@@ -72,8 +95,8 @@ namespace UE::Editor::DataStorage
 	public:
 		virtual ~IVerseAccessSpecifierProvider() = default;
 
-		virtual EAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
-		virtual EAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
+		virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
+		virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const = 0;
 	};
 
 	/** Returns the active provider, or nullptr if the TedsVersePathRegistry module is not running. */

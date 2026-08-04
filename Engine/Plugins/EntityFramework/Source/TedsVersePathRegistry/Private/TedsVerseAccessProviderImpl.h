@@ -12,6 +12,7 @@
 class UTedsVersePathRegistryFactory::FAccessProviderImpl final : public UE::Editor::DataStorage::IVerseAccessSpecifierProvider
 {
 	using EAccessResult = UE::Editor::DataStorage::EAccessResult;
+	using FVerseAccessResult = UE::Editor::DataStorage::FVerseAccessResult;
 	using RowHandle = UE::Editor::DataStorage::RowHandle;
 
 public:
@@ -30,8 +31,8 @@ public:
 	virtual ~FAccessProviderImpl() override = default;
 
 	//~ Begin IVerseAccessSpecifierProvider
-	virtual EAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
-	virtual EAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
+	virtual FVerseAccessResult CanRead(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
+	virtual FVerseAccessResult CanConstruct(ICoreProvider& Storage, RowHandle ScopeRow, RowHandle TargetRow) const override;
 	//~ End IVerseAccessSpecifierProvider
 
 private:
@@ -43,7 +44,7 @@ private:
 	};
 
 	// Three-branch dispatch: field rows, type-info rows, VPR-mirrored rows.
-	EAccessResult Dispatch(
+	FVerseAccessResult Dispatch(
 		ICoreProvider& Storage,
 		RowHandle ScopeRow,
 		RowHandle TargetRow,
@@ -53,7 +54,7 @@ private:
 	// Three-phase access model -- runs the per-field check, the declared-type check, and the
 	// value-type check (in that order) and combines the results. See CheckField impl for the
 	// merge rule.
-	EAccessResult CheckField(
+	FVerseAccessResult CheckField(
 		ICoreProvider& Storage,
 		RowHandle ScopeRow,
 		RowHandle FieldRow,
@@ -68,11 +69,8 @@ private:
 		RowHandle FieldRow,
 		EAccessVerb Verb) const;
 
-	// Phase 2: access to the field's declared type (independent of the runtime value's actual
-	// class). NOT IMPLEMENTED -- the declared type isn't tracked on Field rows today. Stub
-	// returns Full until an FVerseFieldDeclaredTypeColumn (or equivalent) is added to the
-	// VerseEntityFields table and populated from the UClass*/KeyClass already plumbed through
-	// FindOrCreate{Entity,Component}FieldRow.
+	// Phase 2: access to the field's declared type. Contractually binary: Full or Hidden, NEVER
+	// Partial, and it never sets VisibleTypeRow or VisibleClass. NOT IMPLEMENTED; stub returns Full.
 	EAccessResult CheckDeclaredType(
 		ICoreProvider& Storage,
 		RowHandle ScopeRow,
@@ -83,7 +81,7 @@ private:
 	// VerseFieldValueOf to the value row, reads its FTypedElementClassTypeInfoColumn, resolves
 	// both the TypeInfo row and the corresponding VPR-mirrored VersePath row, then delegates
 	// to CheckTypeComposed for the direct-and-ancestor walk.
-	EAccessResult CheckValueType(
+	FVerseAccessResult CheckValueType(
 		ICoreProvider& Storage,
 		RowHandle ScopeRow,
 		RowHandle FieldRow,
@@ -94,7 +92,7 @@ private:
 	// corresponding VersePath row (which carries the FVerse{Read,Write,Constructor}AccessColumn
 	// data). Either may be InvalidRowHandle -- direct check is skipped when VersePathRow is
 	// invalid, ancestor walk is skipped when TypeInfoRow is invalid.
-	EAccessResult CheckTypeComposed(
+	FVerseAccessResult CheckTypeComposed(
 		ICoreProvider& Storage,
 		RowHandle ScopeRow,
 		RowHandle TypeInfoRow,
@@ -121,7 +119,7 @@ private:
 	// Combine two phase results under the ordering Hidden < Partial < Full -- equivalent to
 	// min() over the underlying uint8. Used by CheckField to merge the declared-type and
 	// value-type results; any Hidden in either component yields Hidden.
-	static EAccessResult Combine(EAccessResult A, EAccessResult B);
+	static FVerseAccessResult Combine(EAccessResult Phase2, const FVerseAccessResult& Phase3);
 
 	// Branch 3: VPR-mirrored rows. Resolves CanRead/CanConstruct via TEDS relation
 	// walking on the VersePathChildOf hierarchy for all access levels.
